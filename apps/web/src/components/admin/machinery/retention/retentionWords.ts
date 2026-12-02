@@ -92,6 +92,7 @@ export const COUNT_LABEL: Readonly<Record<string, string>> = {
   reconciled: 'Reconciled',
   expired: 'Expired',
   seasonExpired: 'Season ended',
+  pruned: 'Records deleted',
   passes: 'Passes',
 };
 
@@ -116,14 +117,16 @@ export const firstDue = (day: string) => `Read-only · first due ${day}`;
 export const NOBODY_WAITING = 'Nobody has asked';
 /** Work its own walk retries: the failing pieces and the oldest one's day. */
 export const FAILING_UNIT = 'pieces';
-export const failingSinceSub = (day: string) => `Since ${day} · retried every night`;
-export const FAILING_RETRIED = 'Retried every night by its own sweep';
+export const failingSinceSub = (day: string, nightly: boolean) =>
+  `Since ${day} · ${nightly ? 'retried every night' : 'retried on each run'}`;
+export const failingRetried = (nightly: boolean) =>
+  nightly ? 'Retried every night by its own sweep' : 'Retried on each run by its own sweep';
 
 // ── Account deletions ──────────────────────────────────────────────────────────────────────────
 
 /** The irreversible job's note (the board's white rule), with the seventh step. */
 export const DELETION_NOTE =
-  'Asking to leave wipes the profile at once (name, photo, bio, home town, home location and drive-time bands) and makes the account read-only. Every hour after that, their words come off anything older than 30 days. Only the login waits out the 30 days, so canceling gives back the login, not what was wiped. Then this job runs seven steps, each its own transaction, and nothing it does comes back.';
+  'Asking to leave wipes the profile at once (name, photo, email, bio, home town, home location and drive-time bands) and makes the account read-only. Every hour after that, their words come off anything older than 30 days. Only the login waits out the 30 days, so canceling gives back the login, not what was wiped. Then this job runs seven steps, each its own transaction, and nothing it does comes back.';
 
 export const DELETIONS = 'Account deletions';
 export const LEAVING_LINK = 'Leaving';
@@ -180,14 +183,15 @@ export const STAGE_NAME: Readonly<Record<DeletionStage, string>> = {
 };
 
 export const STAGE_WHAT: Readonly<Record<DeletionStage, string>> = {
-  lock: 'Shuts the account, reading included, so nothing new lands behind the steps',
+  lock: 'Locks the account, even the few things it could still do while read-only (a block, a support message, an export), so nothing new lands behind the steps. From here it can’t be canceled',
   redact:
-    'Clears what they wrote on anything that stays: report and thickness notes, hazard descriptions, photo captions, comments and flag notes. Deletes their edit history, their bounties and anything they never published',
+    'Clears what they wrote on anything that stays: post titles and text, report and thickness notes, hazard descriptions, access alert notes, photo captions, comments and flag notes. Deletes their edit history, their bounties, recordings they never published and uploads nothing uses',
   erase:
-    'Deletes the private rows: Strava and Google Photos connections, notifications, push tokens, saved lakes, blocks, support tickets, client signals, and any data export not already sent to them',
+    'Deletes the private rows: their Strava connection and any Google Photos picker in progress, notifications, push tokens, saved lakes, blocks either way, support tickets, client signals, the days they opened the app, and any data export not emailed to them. One emailed and not yet expired stays for them to download',
   tracks:
-    'Deletes recordings that were never published. A track linked to a visible report stays, cut from its Strava activity',
-  photos: 'Deletes abandoned uploads. Photos on reports stay until their season ends',
+    'Deletes every recording that isn’t on a visible report. A track on a visible report stays on the map, cut from its Strava activity and its photo links',
+  photos:
+    'Deletes uploads no report or hazard uses. Photos on a report or hazard stay, and so does one held for a moderation decision, with its caption, time and location taken off',
   consent:
     'Cuts each terms acceptance and Know Before You Go record from the account, to be deleted six years on',
   tombstone:

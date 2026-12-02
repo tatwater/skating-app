@@ -315,3 +315,13 @@ export const retryingWords = (n: number) => `${n.toLocaleString('en-US')} retryi
 /** The same, where it stands alone (the status bar): "2 retrying on their own". */
 export const retryingOnTheirOwnWords = (n: number) =>
   `${n.toLocaleString('en-US')} retrying on ${n === 1 ? 'its' : 'their'} own`;
+
+// ── A cron nobody runs by hand ──────────────────────────────────────────────────────────────────
+
+/**
+ * Where *Run now* would be, for a cron no one runs by hand (Weather's walk and watch, every Retention
+ * cron): *Runs on schedule only* and why, one line (the kit's `ScheduleOnlyBar`).
+ */
+export const SCHEDULE_ONLY = 'Runs on schedule only';
+export const scheduleOnlyLine = (why: string | null) =>
+  why === null || why.length === 0 ? SCHEDULE_ONLY : `${SCHEDULE_ONLY} · ${why}`;

@@ -21,7 +21,7 @@ import * as F from './familyWords';
 import { useFamilyPage } from './useFamilyPage';
 
 /**
- * **The cron-family page scaffold, wired** (B01-8g, D400) — what a family's route mounts inside
+ * **The cron-family page scaffold, wired** (B01-8g, D375) — what a family's route mounts inside
  * Machinery's frame (its sidebar from `useMachinerySidebar`, the lamp the frame's):
  *
  * - {@link FamilyPage} — the reads (`useFamilyPage`: the console's one Health summary, the day reads),
@@ -33,7 +33,8 @@ import { useFamilyPage } from './useFamilyPage';
  *   *All · Did something · Failed*; a cron with nothing to do yet says so instead, and its runs
  *   aren't read), and the bar (`FamilyActionBar`).
  *
- * Kit candidates, proposed and never added here (§12.3): `WeekBars`, `ScheduleOnlyPill`.
+ * A kit candidate, proposed and never added here (§12.3): `WeekBars`. A schedule-only cron's bar is
+ * the kit's `ScheduleOnlyBar`, Weather's line too.
  */
 
 export { FamilyCronDetail, type FamilyCronDetailProps } from './FamilyCronDetail';

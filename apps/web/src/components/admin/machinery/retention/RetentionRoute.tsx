@@ -15,7 +15,7 @@ import { retentionSpecOf } from './retentionSpec';
 import * as R from './retentionWords';
 
 /**
- * **Machinery › Retention, wired** (B01-8g-1, D400–D405) — the page `/admin/machinery/retention`
+ * **Machinery › Retention, wired** (B01-8g-1, D375–D380) — the page `/admin/machinery/retention`
  * mounts: the family scaffold (`../family/FamilyPage`, its reads its own: the console's one Health
  * summary and the two day reads) with Retention's spec, built from the page's own two reads:
  *

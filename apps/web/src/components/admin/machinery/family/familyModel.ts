@@ -1,6 +1,7 @@
 import type { api } from '@skating/convex/api';
 import {
   type CronSchedule,
+  cronSchedulePeriodMs,
   FAMILY_BAR_DAYS,
   FAMILY_TOTAL_DAYS,
   type FamilyCronGroup,
@@ -11,6 +12,7 @@ import {
   type HealthFamily,
   type HealthVerdict,
   healthCounts,
+  sixHourlyTimes,
 } from '@skating/core';
 import type { FunctionReturnType } from 'convex/server';
 import type { ReactNode } from 'react';
@@ -176,8 +178,8 @@ export function troubleTone(t: DayTrouble): 'red' | 'amber' {
 /**
  * **A row's week of bars** ({@link FAMILY_BAR_DAYS}, oldest first, today last): each day's sum of
  * `key` (the spec's bar count). A rolled-up day is red or amber where it had trouble (Health's own
- * rule over the day's failures), else `ok`; a day the rollup hasn't written is `none` (no record,
- * never quiet). Today is live: its count from today's read, its tone the cron's verdict now when that
+ * rule over the day's failures), else `ok`; a day the rollup hasn't written, or wrote before it kept
+ * work (`recorded: false`), is `none` (no record, never quiet). Today is live: its count from today's read, its tone the cron's verdict now when that
  * is red or amber. A read not answered draws every day it covers as `none`.
  */
 export function weekBarsOf(
@@ -203,7 +205,9 @@ export function weekBarsOf(
       continue;
     }
     const rolled = days?.find((d) => d.day === day);
-    if (rolled === undefined) {
+    // A day rolled up before work was kept (`recorded: false`) is missing history, like a day the
+    // rollup never wrote: no record, never a quiet day.
+    if (rolled === undefined || rolled.recorded === false) {
       bars.push({ day, value: 0, tone: 'none' });
       continue;
     }
@@ -214,9 +218,9 @@ export function weekBarsOf(
   return bars;
 }
 
-/** The oldest failing piece's first failure, read where the summary carries it (a later widen). */
+/** The oldest failing piece's first failure (the summary's `failingSince`), or `null`. */
 function failingSinceOf(cron: FamilySummaryCron): number | null {
-  const since = (cron as { failingSince?: number | null }).failingSince;
+  const since = cron.failingSince;
   return typeof since === 'number' && Number.isFinite(since) ? since : null;
 }
 
@@ -361,7 +365,8 @@ export function nextWords(at: number, now: number, timeZone?: string): string {
 /**
  * **A schedule in words** (D346): an interval cron its interval and when it last ran (*Every 6 hours
  * · last 14:01*); a fixed-time cron its cadence and its next run in the viewer's clock (*Daily · next
- * tomorrow 02:30*), the registry's UTC time its tooltip.
+ * tomorrow 02:30*; a six-hourly one *Every 6 hours · next 14:05*), the registry's UTC time (or four
+ * times) its tooltip.
  */
 export function scheduleOf(
   schedule: CronSchedule,
@@ -373,6 +378,13 @@ export function scheduleOf(
     const parts = [F.every(intervalWords(schedule.every))];
     if (reading.lastAt !== null) parts.push(F.last(shortWhen(reading.lastAt, now, timeZone)));
     return { text: parts.join(' · '), title: null };
+  }
+  if ('sixHourly' in schedule) {
+    // Four fixed times a day: its cadence and its next run, the four UTC times its tooltip.
+    const times = sixHourlyTimes(schedule.sixHourly).map(([h, m]) => `${pad(h)}:${pad(m)}`);
+    const parts = [F.every(intervalWords(cronSchedulePeriodMs(schedule)))];
+    if (reading.nextAt !== null) parts.push(F.next(nextWords(reading.nextAt, now, timeZone)));
+    return { text: parts.join(' · '), title: F.fixedTimesTitle(times) };
   }
   const daily = 'daily' in schedule;
   const fixed = daily ? schedule.daily : schedule.weekly;
@@ -544,7 +556,8 @@ export function familyStatsOf<Job extends string>(
       label: F.STAT_LAST_RUN,
       value: outcome === 'killed' ? HEALTH_WORD_TITLE.cutOff : HEALTH_WORD_TITLE.failed,
       tone: s.verdict.tone === 'red' ? 'bad' : 'warn',
-      sub: `${shortWhen(tick, s.now, tz)} · ${F.streakWords(streak, !('every' in s.schedule))}`,
+      // Across days only for a daily cron: a six-hourly one's tries are hours apart.
+      sub: `${shortWhen(tick, s.now, tz)} · ${F.streakWords(streak, 'daily' in s.schedule)}`,
     };
   } else if (tick === null) {
     lastRun = { key: 'lastRun', label: F.STAT_LAST_RUN, value: F.NOT_YET, tone: 'dim' };
@@ -583,7 +596,7 @@ export function familyStatsOf<Job extends string>(
 }
 
 /**
- * **A run's outcome words** with its passes (D405): a chained run's continuations as *First pass · N
+ * **A run's outcome words** with its passes (D380): a chained run's continuations as *First pass · N
  * more followed* after what it changed. `null` (the runs pane's own words) for a run with no passes,
  * and for a failed or cut-off run, whose error says more.
  */

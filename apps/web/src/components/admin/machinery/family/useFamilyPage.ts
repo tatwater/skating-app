@@ -22,7 +22,7 @@ import {
 import * as F from './familyWords';
 
 /**
- * **A family page's reads, wired** (B01-8g, D400) — everything the scaffold draws, through the
+ * **A family page's reads, wired** (B01-8g, D375) — everything the scaffold draws, through the
  * console's one read layer:
  *
  * - **The console's one Health summary** (`useHealthSummary`, read once by the layout and paced

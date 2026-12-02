@@ -2,13 +2,13 @@ import type { Meta, StoryObj } from '@storybook/react-vite';
 import { expect, userEvent, waitFor, within } from 'storybook/test';
 
 import { expectNoSidewaysScroll, must } from '@/components/kit/storyKit';
-
+import { SCHEDULE_ONLY } from '../words/machineryWords';
 import { FamilyBoard } from './familyBoard';
-import { ALL_OK_SUMMARY, FLOOR_DAYS } from './familyFixtures';
+import { ALL_OK_SUMMARY, FLOOR_DAYS, UNRECORDED_DAYS } from './familyFixtures';
 import * as F from './familyWords';
 
 /**
- * The cron-family scaffold (D400) in the console's frame at board 6.9's size (1440 × 1590), on the
+ * The cron-family scaffold (D375) in the console's frame at board 6.9's size (1440 × 1590), on the
  * cron pieces' clock (14:12 on Wed 14 Oct 2026, New York), with a stand-in family on Retention's
  * thirteen crons and three groups: a red sweep, two crons retrying on their own (one a failure, one
  * work its own walk retries), one not recorded yet, one that has never had anything to do, the rest
@@ -83,10 +83,10 @@ export const BusyDay: Story = {
       expect(bars).toEqual(['ok', 'ok', 'ok', 'ok', 'red', 'red', 'red']);
     });
     // Nothing to press: the reason in words, never a disabled button.
-    const pill = slot(detail, 'schedule-only');
-    await expect(pill).toHaveTextContent(F.SCHEDULE_ONLY);
-    await expect(slot(pill, 'schedule-only-reason')).toBeVisible();
-    await expect(within(pill).queryByRole('button')).toBeNull();
+    const bar = slot(detail, 'family-actions');
+    await expect(slot(bar, 'schedule-only')).toHaveTextContent(`${SCHEDULE_ONLY} · `);
+    await expect(slot(bar, 'schedule-only')).toBeVisible();
+    await expect(within(bar).queryByRole('button')).toBeNull();
     // No dollars, nothing about the ice.
     await expect(canvasElement).not.toHaveTextContent('$');
     await expect(canvasElement).not.toHaveTextContent(/\b(ice|frozen|safe|skateable)\b/i);
@@ -106,7 +106,7 @@ export const PressARow: Story = {
     );
     const detail = detailOf(canvasElement);
     await expect(slot(detail, 'detail-state')).toHaveTextContent('On time');
-    await expect(slot(detail, 'detail-schedule')).toHaveTextContent(/^Every 6 hours · last /);
+    await expect(slot(detail, 'detail-schedule')).toHaveTextContent(/^Every 6 hours · next /);
     const filters = within(detail).getByRole('group', { name: 'Which runs' });
     await expect(within(filters).getByText('Did something')).toBeVisible();
     await expect(within(filters).getByText('Failed')).toBeVisible();
@@ -129,6 +129,26 @@ export const FloorTotal: Story = {
   },
 };
 export const FloorTotalLight: Story = { ...FloorTotal, ...light };
+
+/**
+ * Two days rolled up before work was kept (`recorded: false`): the totals are a floor, and those
+ * days' bars are no record (a dotted stub), never a quiet day.
+ */
+export const UnrecordedDays: Story = {
+  args: { initialJob: 'expire bounties', days: UNRECORDED_DAYS },
+  play: async ({ canvasElement }) => {
+    await expect(slot(detailOf(canvasElement), 'stat-month')).toHaveTextContent(/at least \d+/);
+    await waitFor(() => {
+      const tones = [
+        ...rowOf(canvasElement, /^Expire bounties/).querySelectorAll<HTMLElement>(
+          '[data-slot="week-bar"]',
+        ),
+      ].map((b) => b.dataset.tone);
+      expect(tones.slice(4, 6)).toEqual(['none', 'none']);
+    });
+  },
+};
+export const UnrecordedDaysLight: Story = { ...UnrecordedDays, ...light };
 
 /** The days read failed: a toast with *Try again*, its totals and bars not drawn as current. */
 export const ReadFailure: Story = {
@@ -160,10 +180,11 @@ export const ReadFailureLight: Story = { ...ReadFailure, ...light };
 export const ScheduleOnly: Story = {
   args: { initialJob: 'sweep expired exports' },
   play: async ({ canvasElement }) => {
-    const pill = slot(detailOf(canvasElement), 'schedule-only');
-    await expect(pill).toHaveAccessibleName(F.BAR);
-    await expect(slot(pill, 'schedule-only-reason')).toHaveTextContent(
-      'It deletes for good, so it only runs on its schedule',
+    const bar = slot(detailOf(canvasElement), 'family-actions');
+    await expect(bar).toHaveAccessibleName(F.BAR);
+    // Weather's line, word for word: *Runs on schedule only · <why>*.
+    await expect(slot(bar, 'schedule-only')).toHaveTextContent(
+      `${SCHEDULE_ONLY} · It deletes for good, so it only runs on its schedule`,
     );
   },
 };
@@ -220,7 +241,7 @@ export const Phone: Story = {
     await expectNoSidewaysScroll(pageOf(canvasElement));
     await userEvent.click(rowOf(canvasElement, /^Sweep orphan photos/));
     await within(canvasElement).findByRole('button', { name: F.BACK_TO_LIST });
-    await expect(slot(detailOf(canvasElement), 'schedule-only-reason')).toBeVisible();
+    await expect(slot(detailOf(canvasElement), 'schedule-only')).toBeVisible();
     // The runs in their narrow layout: nothing sideways.
     await expectNoSidewaysScroll(pageOf(canvasElement));
   },

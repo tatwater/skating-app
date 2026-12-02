@@ -9,6 +9,7 @@ import { stubJsdomAnimations } from '../../body/tabs/jsdomStubs';
 import { FAILED_READ } from '../../reads/readFailureFixtures';
 import type { HealthSummaryView } from '../machineryTypes';
 import { utcDayStart } from '../readClock';
+import { SCHEDULE_ONLY } from '../words/machineryWords';
 import {
   FAMILY_DAYS,
   FAMILY_SUMMARY,
@@ -249,10 +250,9 @@ describe('the page', () => {
 
   it('a schedule-only cron says so with its reason in words, no button', () => {
     mount();
-    const pill = slot('schedule-only', detail());
-    expect(pill).toHaveTextContent(F.SCHEDULE_ONLY);
-    expect(pill).toHaveTextContent('It deletes for good');
-    expect(within(pill).queryByRole('button')).toBeNull();
+    const bar = slot('family-actions', detail());
+    expect(slot('schedule-only', bar)).toHaveTextContent(`${SCHEDULE_ONLY} · It deletes for good`);
+    expect(within(bar).queryByRole('button')).toBeNull();
   });
 
   it('a run-now cron is Health’s press, for a viewer who may run crons', () => {

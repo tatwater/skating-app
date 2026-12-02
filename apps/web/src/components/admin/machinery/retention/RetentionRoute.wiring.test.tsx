@@ -194,10 +194,12 @@ describe('the page', () => {
     h.search = { job: 'expire bounties' };
     mount();
     expect(detail()).toHaveAttribute('data-job', 'expire bounties');
-    const pill = slot('schedule-only', detail());
-    expect(pill).toHaveAccessibleName(R.BAR_NOUN);
-    expect(pill).toHaveTextContent(R.SCHEDULE_ONLY_REASON['expire bounties']);
-    expect(within(pill).queryByRole('button')).toBeNull();
+    const bar = slot('family-actions', detail());
+    expect(bar).toHaveAccessibleName(R.BAR_NOUN);
+    expect(slot('schedule-only', bar)).toHaveTextContent(
+      `Runs on schedule only · ${R.SCHEDULE_ONLY_REASON['expire bounties']}`,
+    );
+    expect(within(bar).queryByRole('button')).toBeNull();
     expect(slot('runs-pane-stub', detail())).toHaveAttribute(
       'data-empty-worked',
       'Nothing changed in the last 30 days',

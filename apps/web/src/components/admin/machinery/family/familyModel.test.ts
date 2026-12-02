@@ -91,6 +91,23 @@ describe('a row', () => {
     expect(r.when).toBe('Failed');
     expect(r.trouble).toEqual({ text: 'failed 3 times in a row · needs a person', tone: 'red' });
   });
+  test('a six-hourly cron: its next run in the viewer’s clock, its four UTC times its tooltip', () => {
+    const r = row('prune forecast cache');
+    expect(r.schedule).toBe('Every 6 hours · next 16:15');
+    expect(r.scheduleTitle).toBe('Runs at 02:15, 08:15, 14:15 and 20:15 UTC');
+    // Past the day's last time, the next is tomorrow's first.
+    expect(
+      scheduleOf(
+        { sixHourly: { hourUTC: 2, minuteUTC: 5 } },
+        { nextAt: Date.UTC(2026, 9, 15, 2, 5), lastAt: null },
+        Date.UTC(2026, 9, 15, 0, 30),
+        'UTC',
+      ),
+    ).toEqual({
+      text: 'Every 6 hours · next 02:05',
+      title: 'Runs at 02:05, 08:05, 14:05 and 20:05 UTC',
+    });
+  });
   test('an interval cron: its interval and when it last ran, then the family’s sub-line', () => {
     const r = row('finalize account deletions');
     expect(r.schedule).toBe('Every hour · last 13:48');
@@ -144,6 +161,21 @@ describe('the bars', () => {
     const rows = familyGroupsOf(FIXTURE_SPEC, unread).flatMap((g) => g.rows);
     expect(rows.every((x) => x.bars.every((b) => b.tone === 'none' && b.value === 0))).toBe(true);
   });
+  test('a day rolled up before work was kept is no record, never a quiet day', () => {
+    const days = FAMILY_DAYS.days.map((d) =>
+      d.day === DAY_MS - DAY ? { ...d, work: [], recorded: false } : d,
+    );
+    const bars = weekBarsOf(
+      'expire bounties',
+      'expired',
+      days,
+      undefined,
+      healthVerdict('ok'),
+      NOW,
+    );
+    expect(bars.at(-2)).toEqual({ day: DAY_MS - DAY, value: 0, tone: 'none' });
+    expect(bars.at(-3)?.tone).toBe('ok');
+  });
   test('today is no record when today’s answer is for another day', () => {
     const bars = weekBarsOf(
       'expire bounties',
@@ -182,6 +214,16 @@ describe('totals', () => {
     expect(whole?.value).toMatch(/^\d+$/);
     expect(whole?.sub).toMatch(/runs that changed something$/);
   });
+  test('the last 30 days: a day rolled up before work was kept makes the total a floor', () => {
+    const days = {
+      ...FAMILY_DAYS,
+      days: FAMILY_DAYS.days.map((d) =>
+        d.day === DAY_MS - 10 * DAY ? { ...d, work: [], recorded: false } : d,
+      ),
+    };
+    const month = familyStatsOf(FIXTURE_SPEC, one('expire bounties', crons(FAMILY_SUMMARY, days)));
+    expect(month[2]?.value).toMatch(/^at least \d+$/);
+  });
   test('nothing is drawn as current while a day read isn’t in', () => {
     const unread = familyCronsOf(FIXTURE_SPEC, FAMILY_SUMMARY.crons, FAMILY_DAYS, undefined, NOW);
     const month = familyStatsOf(FIXTURE_SPEC, one('expire bounties', unread))[2];
@@ -199,9 +241,15 @@ describe('the detail’s stats', () => {
     });
     expect(clean).toMatchObject({ value: 'Sun 11', sub: '02:30' });
   });
-  test('an interval cron failing once: in amber, *in a row*', () => {
+  test('a six-hourly cron failing once: in amber, never *days running*', () => {
     const [last] = familyStatsOf(FIXTURE_SPEC, one('prune forecast cache'));
-    expect(last).toMatchObject({ value: 'Failed', tone: 'warn', sub: '11:48 · failed once' });
+    expect(last).toMatchObject({ value: 'Failed', tone: 'warn', sub: '10:15 · failed once' });
+    const twice = one('prune forecast cache');
+    const again = familyStatsOf(FIXTURE_SPEC, {
+      ...twice,
+      reading: { ...twice.reading, facts: { ...twice.reading.facts, failStreak: 2 } },
+    })[0];
+    expect(again?.sub).toBe('10:15 · failed 2 times in a row');
   });
   test('a good tick says whether it changed something; nothing recorded says *Not yet*', () => {
     expect(familyStatsOf(FIXTURE_SPEC, one('finalize account deletions'))[0]).toMatchObject({

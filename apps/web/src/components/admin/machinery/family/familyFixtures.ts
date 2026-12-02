@@ -1,10 +1,14 @@
 import type { Id } from '@skating/convex/dataModel';
 import {
   type CronSchedule,
+  cronNextDueAt,
+  cronSchedulePeriodMs,
   FAMILY_TOTAL_DAYS,
   type FamilyDayWork,
   RETENTION_COUNTS,
+  RETENTION_DAILY_TIMES,
   RETENTION_GROUPS,
+  RETENTION_SIX_HOURLY_TIMES,
   type RetentionJob,
 } from '@skating/core';
 import { cronRun, NOW, ZONE } from '../crons/cronFixtures';
@@ -30,43 +34,38 @@ const DAY = 24 * HOUR;
 export const DAY_MS = Math.floor(NOW / DAY) * DAY;
 
 const every = (ms: number): CronSchedule => ({ every: ms });
-const daily = (hourUTC: number, minuteUTC: number): CronSchedule => ({
-  daily: { hourUTC, minuteUTC },
+const daily = (job: keyof typeof RETENTION_DAILY_TIMES): CronSchedule => ({
+  daily: { ...RETENTION_DAILY_TIMES[job] },
+});
+const sixHourly = (job: keyof typeof RETENTION_SIX_HOURLY_TIMES): CronSchedule => ({
+  sixHourly: { ...RETENTION_SIX_HOURLY_TIMES[job] },
 });
 
+/** The registry's schedules (core's fixed times; the three hourly crons are intervals). */
 export const SCHEDULES: Readonly<Record<RetentionJob, CronSchedule>> = {
   'finalize account deletions': every(HOUR),
   'sweep expired exports': every(HOUR),
   'prune photo picker sessions': every(HOUR),
-  'prune oauth states': every(6 * HOUR),
-  'prune weather cache': every(6 * HOUR),
-  'prune forecast cache': every(6 * HOUR),
-  'sweep orphan photos': daily(6, 30),
-  'expire departed skaters photos': daily(6, 10),
-  'purge last season notifications': daily(6, 0),
-  'purge removed photos': daily(6, 20),
-  'sweep photo files': daily(6, 40),
-  'expire bounties': every(6 * HOUR),
-  'expire access alerts': every(6 * HOUR),
+  'prune oauth states': sixHourly('prune oauth states'),
+  'prune weather cache': sixHourly('prune weather cache'),
+  'prune forecast cache': sixHourly('prune forecast cache'),
+  'sweep orphan photos': daily('sweep orphan photos'),
+  'expire departed skaters photos': daily('expire departed skaters photos'),
+  'purge last season notifications': daily('purge last season notifications'),
+  'purge removed photos': daily('purge removed photos'),
+  'sweep photo files': daily('sweep photo files'),
+  'expire bounties': sixHourly('expire bounties'),
+  'expire access alerts': sixHourly('expire access alerts'),
 };
 
 /** The count each row's bars draw: its spec's first change. */
 export const barKeyOf = (job: RetentionJob) => RETENTION_COUNTS[job].changed[0] ?? 'deleted';
 
-/** A fixed-time cron's last due at or before `now`; an interval's two-fifths of a period ago. */
+/** A fixed-time cron's last due at or before `now` (core's rule); an interval's two-fifths of a period ago. */
 function lastDue(schedule: CronSchedule, now: number): number {
   if ('every' in schedule) return now - Math.round(schedule.every * 0.4);
-  const fixed = 'daily' in schedule ? schedule.daily : schedule.weekly;
-  const d = new Date(now);
-  let due = Date.UTC(
-    d.getUTCFullYear(),
-    d.getUTCMonth(),
-    d.getUTCDate(),
-    fixed.hourUTC,
-    fixed.minuteUTC,
-  );
-  if (due > now) due -= DAY;
-  return due;
+  // The first due time after `now`, a period back: the last one at or before it.
+  return (cronNextDueAt(schedule, now) ?? now) - cronSchedulePeriodMs(schedule);
 }
 
 /** A cron on time: its last tick when due, a run at that tick (it changed something). */
@@ -205,6 +204,16 @@ export function familyToday(): FamilyTodayRead {
 export const FAMILY_DAYS = familyDays();
 /** A rollup that missed two days: every total is a floor (*at least N*). */
 export const FLOOR_DAYS = familyDays([5, 6]);
+/**
+ * Days rolled up before the rollup kept work (`recorded: false`): yesterday and the day before, as on
+ * the first days after the deploy that began keeping it. Their trouble stays; their work is unknown.
+ */
+export const UNRECORDED_DAYS: FamilyDaysRead = {
+  ...FAMILY_DAYS,
+  days: FAMILY_DAYS.days.map((d) =>
+    d.day >= DAY_MS - 2 * DAY ? { ...d, work: [], recorded: false } : d,
+  ),
+};
 export const FAMILY_TODAY = familyToday();
 
 /** What each Retention cron's runs table draws, in the stand-in's words: its changes, and passes. */

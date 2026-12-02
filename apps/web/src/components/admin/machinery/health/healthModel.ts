@@ -240,7 +240,7 @@ export type HealthPageInputs = {
 
 // ── Where a row goes ───────────────────────────────────────────────────────────────────────────
 
-/** The built pages, by family: core's one table of where a family's page is (D400). */
+/** The built pages, by family: core's one table of where a family's page is (D375). */
 const BUILT_PAGE: Partial<Record<HealthFamily, string>> = HEALTH_FAMILY_PATH;
 
 /**

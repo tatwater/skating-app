@@ -2,19 +2,21 @@ import { healthTitleOf } from '@skating/core';
 import { type RefObject, useState } from 'react';
 
 import { ActionBar } from '@/components/kit/action-bar';
+import { ScheduleOnlyBar } from '@/components/kit/schedule-only-bar';
 import { runNowGate } from '../health/healthModel';
 import * as H from '../health/healthWords';
 import type { HealthWrites } from '../health/useHealthWrites';
 import type { HealthSummaryView } from '../machineryTypes';
+import { scheduleOnlyLine } from '../words/machineryWords';
 import type { FamilyAction } from './familyModel';
 import * as F from './familyWords';
-import { ScheduleOnlyPill } from './ScheduleOnlyPill';
 
 /**
  * **A cron's action bar**, from its family's `FamilyAction`:
  *
- * - `scheduleOnly` — *Runs on schedule only* with its reason in plain words (R1: nothing to press, so
- *   nothing a tap can't explain); drawn for every viewer.
+ * - `scheduleOnly` — *Runs on schedule only · <reason>*, one plain line in the bar (R1: nothing to
+ *   press, so nothing a tap can't explain; the kit's `ScheduleOnlyBar`, Weather's line too); drawn
+ *   for every viewer.
  * - `runNow` — Health's own press (`useHealthWrites`: the audit, the receipt, a refusal as a toast),
  *   for a viewer with `machinery.crons`; drawn disabled with the reason as its tooltip only where the
  *   summary already knows the server would refuse (Health's `runNowGate`). Nothing for anyone else.
@@ -38,7 +40,13 @@ export function FamilyActionBar({
   const [busy, setBusy] = useState(false);
   switch (action.kind) {
     case 'scheduleOnly':
-      return <ScheduleOnlyPill kicker={noun} label={F.SCHEDULE_ONLY} reason={action.reason} />;
+      return (
+        <ScheduleOnlyBar
+          data-slot="family-actions"
+          label={noun}
+          text={scheduleOnlyLine(action.reason)}
+        />
+      );
     case 'custom':
       return <>{action.render()}</>;
     default: {

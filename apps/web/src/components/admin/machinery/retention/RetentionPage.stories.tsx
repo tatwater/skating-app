@@ -5,11 +5,13 @@ import { expectNoSidewaysScroll, must } from '@/components/kit/storyKit';
 
 import { ALL_OK_SUMMARY } from '../family/familyFixtures';
 import * as F from '../family/familyWords';
+import { SCHEDULE_ONLY } from '../words/machineryWords';
 import { RetentionBoard } from './retentionBoard';
 import {
   DELETIONS_EMPTY,
   DELETIONS_NO_PEOPLE,
   DELETIONS_QUIET,
+  RETENTION_UNRECORDED_DAYS,
   WAITING_CAPPED,
 } from './retentionFixtures';
 import * as R from './retentionWords';
@@ -88,13 +90,12 @@ export const FailedSweep: Story = {
     const detail = detailOf(canvasElement);
     await expect(detail).toHaveAttribute('data-job', 'sweep orphan photos');
     await expect(slot(detail, 'stat-lastRun')).toHaveTextContent('failed 3 days running');
-    const pill = slot(detail, 'schedule-only');
-    await expect(pill).toHaveAccessibleName(R.BAR_NOUN);
-    await expect(slot(pill, 'schedule-only-kicker')).toHaveTextContent(R.BAR_NOUN);
-    await expect(slot(pill, 'schedule-only-reason')).toHaveTextContent(
-      R.SCHEDULE_ONLY_REASON['sweep orphan photos'],
+    const bar = slot(detail, 'family-actions');
+    await expect(bar).toHaveAccessibleName(R.BAR_NOUN);
+    await expect(slot(bar, 'schedule-only')).toHaveTextContent(
+      `${SCHEDULE_ONLY} · ${R.SCHEDULE_ONLY_REASON['sweep orphan photos']}`,
     );
-    await expect(within(pill).queryByRole('button')).toBeNull();
+    await expect(within(bar).queryByRole('button')).toBeNull();
     await noIceNoDollars(canvasElement);
     await expectNoSidewaysScroll(pageOf(canvasElement));
   },
@@ -144,7 +145,7 @@ export const AccountDeletions: Story = {
     ]);
     await expect(slot(detail, 'deletion-stays')).toHaveTextContent('Consent records');
     await expect(slot(detail, 'deletion-stays')).not.toHaveTextContent('Privacy →');
-    await expect(slot(slot(detail, 'schedule-only'), 'schedule-only-reason')).toHaveTextContent(
+    await expect(slot(detail, 'schedule-only')).toHaveTextContent(
       R.SCHEDULE_ONLY_REASON['finalize account deletions'],
     );
     await noIceNoDollars(canvasElement);
@@ -208,6 +209,30 @@ export const FailingSince: Story = {
   },
 };
 
+/**
+ * The first days after the rollup began keeping work: two days before it read as no record, so the
+ * week reads *at least N*, their bars dotted stubs, and *Last 30 days* a floor — never a quiet zero.
+ */
+export const DaysNotKeptYet: Story = {
+  args: { initialJob: 'expire bounties', days: RETENTION_UNRECORDED_DAYS },
+  play: async ({ canvasElement }) => {
+    await expect(slot(detailOf(canvasElement), 'stat-month')).toHaveTextContent(/at least \d+/);
+    // The row and its bars read fresh in one retry (never a node held across an await).
+    await waitFor(() =>
+      expect(
+        [
+          ...within(canvasElement)
+            .getByRole('option', { name: /^Expire bounties/ })
+            .querySelectorAll<HTMLElement>('[data-slot="week-bar"]'),
+        ]
+          .slice(4, 6)
+          .map((b) => b.dataset.tone),
+      ).toEqual(['none', 'none']),
+    );
+  },
+};
+export const DaysNotKeptYetLight: Story = { ...DaysNotKeptYet, ...light };
+
 /** Past every read's cap: *100+*, never a made-up exact figure. */
 export const WaitingCapped: Story = {
   args: { initialJob: 'sweep expired exports', waiting: WAITING_CAPPED },
@@ -250,7 +275,7 @@ export const Phone: Story = {
       within(canvasElement).getByRole('option', { name: /^Sweep orphan photos/ }),
     );
     await within(canvasElement).findByRole('button', { name: F.BACK_TO_LIST });
-    await expect(slot(detailOf(canvasElement), 'schedule-only-reason')).toBeVisible();
+    await expect(slot(detailOf(canvasElement), 'schedule-only')).toBeVisible();
     await expectNoSidewaysScroll(pageOf(canvasElement));
   },
 };

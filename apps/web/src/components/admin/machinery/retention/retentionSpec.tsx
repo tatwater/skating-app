@@ -16,11 +16,11 @@ import {
 import * as R from './retentionWords';
 
 /**
- * **Machinery › Retention, as it hands itself to the family scaffold** (B01-8g-1, D400–D405): its
+ * **Machinery › Retention, as it hands itself to the family scaffold** (B01-8g-1, D375–D380): its
  * thirteen sweeps in the board's three groups, each row's sub-line from its week and what it has
  * waiting, its bars on what it removed, the ruler as the band, *Waiting* and *Failing* beside the
  * scaffold's stats, *Account deletions* under finalize, and *Runs on schedule only* with a reason for
- * every one of them (R1, D402: none can be pressed). Built from the page's own two reads, so it is
+ * every one of them (R1, D377: none can be pressed). Built from the page's own two reads, so it is
  * rebuilt when they answer.
  */
 export type RetentionSpecInputs = RetentionReads & {

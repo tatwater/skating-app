@@ -2,6 +2,7 @@ import { meterRunRefusal } from '@skating/core';
 import { type RefObject, useState } from 'react';
 
 import { ActionBar, type ActionBarItem } from '@/components/kit/action-bar';
+import { ScheduleOnlyBar } from '@/components/kit/schedule-only-bar';
 import type { RunnableJob, WeatherWrites } from './useWeatherWrites';
 import {
   APPENDS,
@@ -60,29 +61,12 @@ export function WeatherActions({
     void write().finally(() => setBusy(null));
   };
   if (RUNS_ON_SCHEDULE_ONLY.includes(cron.job)) {
-    const why = cron.runNowRefusal;
     return (
-      <ActionBar
+      <ScheduleOnlyBar
         data-slot="weather-actions"
-        aria-label={W.BAR}
-        groups={[
-          {
-            id: 'cron',
-            label: W.BAR,
-            items: [
-              {
-                kind: 'control',
-                id: 'scheduled',
-                control: (
-                  <span data-slot="weather-scheduled-only" className={SCHEDULED_ONLY}>
-                    {W.scheduledOnly(why)}
-                  </span>
-                ),
-              },
-            ],
-          },
-        ]}
-        {...(pane !== undefined && { pane })}
+        label={W.BAR}
+        text={W.scheduledOnly(cron.runNowRefusal)}
+        lineSlot="weather-scheduled-only"
       />
     );
   }
@@ -122,9 +106,6 @@ export function WeatherActions({
     />
   );
 }
-
-/** The plain line where *Run now* would be: the bar's kicker voice, not a button's. */
-const SCHEDULED_ONLY = 'min-w-0 px-(--space-2) text-assist leading-snug text-fg2';
 
 /**
  * The sentence a press of `cron` would be refused with, or `null`: the server's `runNowRefusal`

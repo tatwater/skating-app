@@ -82,6 +82,15 @@ describe('the spec', () => {
     expect(reasons.size).toBe(RETENTION_JOBS.length);
   });
 
+  it('every count a cron reports has a word', () => {
+    for (const job of RETENTION_JOBS) {
+      for (const key of RETENTION_COUNTS[job].keys) expect(R.COUNT_LABEL[key]).toBeTruthy();
+    }
+    expect(runColumnsOf('finalize account deletions').map((c) => c.label)).toContain(
+      'Records deleted',
+    );
+  });
+
   it('bars and columns name only counts each cron reports, the bar count among its changes', () => {
     for (const job of RETENTION_JOBS) {
       const keys = RETENTION_COUNTS[job].keys as readonly string[];
@@ -162,11 +171,19 @@ describe('a row’s sub-line', () => {
   });
 });
 
+const DAILY = { daily: { hourUTC: 6, minuteUTC: 20 } };
+const HOURLY = { every: 3_600_000 };
+
 describe('the detail’s own stats', () => {
-  const cron = (failing: number, failStreak = 0, capped = false) =>
-    ({ facts: { failing, failStreak, parked: 0, lastFailedAt: null }, capped }) as never;
-  const ctx = (failing = 0, failingSince: number | null = null, failStreak = 0) => ({
-    cron: cron(failing, failStreak),
+  const cron = (failing: number, failStreak = 0, capped = false, schedule: object = DAILY) =>
+    ({ facts: { failing, failStreak, parked: 0, lastFailedAt: null }, capped, schedule }) as never;
+  const ctx = (
+    failing = 0,
+    failingSince: number | null = null,
+    failStreak = 0,
+    schedule: object = DAILY,
+  ) => ({
+    cron: cron(failing, failStreak, false, schedule),
     failingSince,
     now: NOW,
     timeZone: ZONE,
@@ -204,7 +221,18 @@ describe('the detail’s own stats', () => {
       sub: 'Since Sun 11 · retried every night',
     });
     const [, fallback] = statsOf('purge removed photos', ctx(2), READS);
-    expect(fallback?.sub).toBe(R.FAILING_RETRIED);
+    expect(fallback?.sub).toBe('Retried every night by its own sweep');
+    // An hourly sweep's failing work (an export it couldn't delete) is retried on its next run.
+    const hourly = statsOf('sweep expired exports', ctx(1, NOW - DAY, 0, HOURLY), {
+      waiting: undefined,
+      deletions: undefined,
+    });
+    expect(hourly).toEqual([
+      expect.objectContaining({ key: 'failing', sub: 'Since Tue 13 · retried on each run' }),
+    ]);
+    expect(statsOf('sweep expired exports', ctx(1, null, 0, HOURLY), NONE)[0]?.sub).toBe(
+      'Retried on each run by its own sweep',
+    );
     // A cron failing ticks on its own streak is the scaffold's, not this tile's.
     expect(statsOf('expire bounties', ctx(2, null, 3), READS)).toEqual([]);
   });

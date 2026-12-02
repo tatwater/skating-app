@@ -12,7 +12,7 @@ import * as F from './familyWords';
 import type { FamilyPageData } from './useFamilyPage';
 
 /**
- * **A cron family's page, drawn** (D400) from what the wired page hands it: Machinery's sidebar the
+ * **A cron family's page, drawn** (D375) from what the wired page hands it: Machinery's sidebar the
  * page's height, and beside it the head (the family's word, its kicker, its needs-a-hand and
  * retrying counts), the family's band (Retention's ruler), then the list pane and the selected
  * cron's detail, the bar at the detail's foot.

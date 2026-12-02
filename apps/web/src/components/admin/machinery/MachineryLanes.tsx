@@ -80,7 +80,7 @@ export const MACHINERY_LANES = [
   // Summer aerial (B05-3, D365): a build orchestrated from the laptop, so Local; beside Imagery.
   { id: 'aerial', label: SUMMER_AERIAL, where: LOCAL_TAG },
   { id: 'weather', label: WEATHER, where: CONVEX_TAG },
-  // The cron families on the scaffold (B01-8g, D400), after the pipelines: Retention (B01-8g-1).
+  // The cron families on the scaffold (B01-8g, D375), after the pipelines: Retention (B01-8g-1).
   { id: 'retention', label: RETENTION_LANE, where: CONVEX_TAG },
 ] as const;
 export type MachineryLaneId =
@@ -91,7 +91,7 @@ export type MachineryLaneId =
 export const MACHINERY_FAMILY_LANES = ['retention'] as const satisfies readonly MachineryLaneId[];
 export type MachineryFamilyLaneId = (typeof MACHINERY_FAMILY_LANES)[number];
 
-/** A family's lane, when it has one (a scaffold page lands with its lane, D400); else Health's. */
+/** A family's lane, when it has one (a scaffold page lands with its lane, D375); else Health's. */
 export function laneOfFamily(family: string): MachineryLaneId {
   return (MACHINERY_FAMILY_LANES as readonly string[]).includes(family)
     ? (family as MachineryFamilyLaneId)

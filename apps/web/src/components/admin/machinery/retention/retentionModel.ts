@@ -61,7 +61,7 @@ export const BAR_COUNT: Readonly<Record<RetentionJob, string>> = {
 
 /** Each sweep's runs table: the counts worth a column (its passes are the outcome's words). */
 export const RUN_COLUMNS: Readonly<Record<RetentionJob, readonly string[]>> = {
-  'finalize account deletions': ['due', 'started', 'overdue'],
+  'finalize account deletions': ['due', 'started', 'overdue', 'pruned'],
   'sweep expired exports': ['deleted', 'kept'],
   'prune photo picker sessions': ['deleted', 'passes'],
   'prune oauth states': ['deleted', 'passes'],
@@ -184,6 +184,8 @@ export function statsOf(
   const failing = at.cron.facts.failing;
   if (failing > 0 && at.cron.facts.failStreak === 0) {
     const since = at.failingSince;
+    // The nightly sweeps retry their work each night; the hourly ones on their next run.
+    const nightly = 'daily' in at.cron.schedule;
     out.push({
       key: 'failing',
       label: R.STAT_FAILING,
@@ -191,8 +193,8 @@ export function statsOf(
       unit: R.FAILING_UNIT,
       sub:
         since === null
-          ? R.FAILING_RETRIED
-          : R.failingSinceSub(dayWords(since, at.now, at.timeZone)),
+          ? R.failingRetried(nightly)
+          : R.failingSinceSub(dayWords(since, at.now, at.timeZone), nightly),
       tone: 'warn',
     });
   }

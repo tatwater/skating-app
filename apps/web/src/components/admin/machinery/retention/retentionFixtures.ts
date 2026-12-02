@@ -1,7 +1,13 @@
 import type { Id } from '@skating/convex/dataModel';
 import { DELETION_GRACE_MS, type DeletionStageRecord, type RetentionJob } from '@skating/core';
 
-import { barKeyOf, FAMILY_DAYS, FAMILY_TODAY, NOW } from '../family/familyFixtures';
+import {
+  barKeyOf,
+  FAMILY_DAYS,
+  FAMILY_TODAY,
+  NOW,
+  UNRECORDED_DAYS,
+} from '../family/familyFixtures';
 import type { FamilyDaysRead, FamilyTodayRead } from '../family/familyModel';
 import {
   BAR_COUNT,
@@ -34,6 +40,11 @@ function rekey<D extends { work: readonly { job: string; counts: Record<string, 
 
 /** The scaffold's 30 days and today, counted under Retention's own bar keys. */
 export const RETENTION_DAYS: FamilyDaysRead = { ...FAMILY_DAYS, days: FAMILY_DAYS.days.map(rekey) };
+/** Yesterday and the day before rolled up before work was kept: their totals a floor, their bars no record. */
+export const RETENTION_UNRECORDED_DAYS: FamilyDaysRead = {
+  ...UNRECORDED_DAYS,
+  days: UNRECORDED_DAYS.days.map(rekey),
+};
 export const RETENTION_TODAY: FamilyTodayRead = {
   ...FAMILY_TODAY,
   today: rekey(FAMILY_TODAY.today),

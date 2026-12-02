@@ -1,7 +1,7 @@
 /**
- * **Every word the cron-family scaffold draws itself** (B01-8g, D400) — the head's counts, the list's
- * and the detail's own labels, the stats every family shares, the action bar's *Runs on schedule
- * only*, the read failures' toasts. A family's own words (its title, groups, sub-lines, stats and
+ * **Every word the cron-family scaffold draws itself** (B01-8g, D375) — the head's counts, the list's
+ * and the detail's own labels, the stats every family shares, the read failures' toasts (*Runs on
+ * schedule only* is Machinery's, `scheduleOnlyLine`). A family's own words (its title, groups, sub-lines, stats and
  * sections) come in through its page spec, never from here. Relaxed and plain; no decision numbers,
  * no phase tokens, no dollars. Machinery only, never the ice (D3).
  */
@@ -35,6 +35,9 @@ export const last = (when: string) => `last ${when}`;
 export const tomorrow = (time: string) => `tomorrow ${time}`;
 /** A fixed-time cron's tooltip: the registry's own time. */
 export const fixedTimeTitle = (when: string) => `Runs at ${when} UTC`;
+/** A six-hourly cron's tooltip: its four times (*Runs at 02:05, 08:05, 14:05 and 20:05 UTC*). */
+export const fixedTimesTitle = (times: readonly string[]) =>
+  `Runs at ${times.length > 1 ? `${times.slice(0, -1).join(', ')} and ${times.at(-1)}` : (times[0] ?? '')} UTC`;
 
 /**
  * Work that keeps failing and is retried by its own walk (the D356 amendment): amber however old,
@@ -84,7 +87,6 @@ export const NOTHING_TO_DO_HINT =
 
 /** The action bar. */
 export const BAR = 'This cron';
-export const SCHEDULE_ONLY = 'Runs on schedule only';
 
 /** The reads' toasts (D268: never inline). */
 export const DAYS_FAILED = 'The last 30 days didn’t load.';
