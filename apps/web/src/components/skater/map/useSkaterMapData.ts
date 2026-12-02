@@ -6,6 +6,7 @@ import {
   hasWeatherFilter,
   isRegionOffscreen,
   landmarkLabelFeatures,
+  type MapRow,
   mapFilters,
   resolvePutInName,
   SUB_AREA_MIN_RENDER_ZOOM,
@@ -16,7 +17,9 @@ import { useQuery } from 'convex/react';
 import { useEffect, useMemo, useState } from 'react';
 import { useFeedFilters } from '@/lib/feedFiltersStore';
 import { bodyFeaturesToFeatureCollection, hazardsToFeatureCollection } from '@/lib/hazardMap';
-import { subAreasToFeatureCollection, waterBodiesToFeatureCollection } from '@/lib/waterMap';
+import { useMapTiles } from '@/lib/mapTileSubscriptions';
+import { useOutlines } from '@/lib/outlineCache';
+import { mapRowsToFeatureCollection, subAreasToFeatureCollection } from '@/lib/waterMap';
 import type { PutInMarkModel } from './MapMarksLayer';
 import {
   bountyCountsByBody,
@@ -36,7 +39,11 @@ import type { MapSpec } from './mapSpec';
 /**
  * Every read the map makes, and what it derives from them. **Every read is skipped while the pane
  * is hidden**, so a page with no map (Settings, a profile) holds no map subscriptions; and the
- * viewport read is skipped once the region is off screen, where it can't find anything (D49, A01).
+ * viewport reads are skipped once the region is off screen, where they can't find anything (D49, A01).
+ *
+ * The lakes come from the map's tiles (`useMapTiles`: one shared subscription per tile, B01-3x,
+ * D390) and the viewer's favorites (`waterBodyFavorites.mapRowsForUser`, pinned at every zoom); their
+ * outlines from the device's cache (`useOutlines`: fetched once per `(id, stamp, lod)`, D391).
  *
  * The per-lake reads (put-ins, places, hazards, features, tracks) follow the spec's focus — never
  * the viewport — which is what keeps them off the read path that's been fixed for cost twice.
@@ -48,6 +55,21 @@ export interface ViewportQuery {
 }
 
 const NO_IDS: ReadonlySet<string> = new Set();
+
+/**
+ * A map row as the label builder reads a body (until it reads rows itself): its anchor as the
+ * interior point, and an inactive row marked removed — the builder asks only whether it is active.
+ */
+export function rowAsLabelable(row: MapRow): LabelableBody {
+  return {
+    _id: row.id,
+    name: row.name,
+    centroid: row.centroid,
+    interiorPoint: row.anchor,
+    ...(row.surfaceAreaSqM !== undefined ? { surfaceAreaSqM: row.surfaceAreaSqM } : {}),
+    ...(row.standing !== 'active' ? { removedAt: 0 } : {}),
+  };
+}
 
 /** The last defined value, so a re-keyed subscription doesn't blink the map between pans. */
 function useRetained<T>(value: T | undefined, reset: boolean): T | undefined {
@@ -73,16 +95,23 @@ export function useSkaterMapData({
   const offscreen = query ? isRegionOffscreen(query.viewport) : false;
   const viewportArgs = visible && query && !offscreen ? query : 'skip';
 
-  const bodiesNow = useQuery(api.waterBodies.listInViewport, viewportArgs);
-  const bodies = useRetained(bodiesNow, viewportArgs === 'skip');
-
   const selfFlagged = useQuery(api.contentFlags.myAccessFlags, visible ? {} : 'skip');
-  const favorites = useQuery(api.waterBodyFavorites.listForUser, visible ? {} : 'skip');
-  const favoriteKey = favorites?.map((f) => f.waterBodyId).join(',') ?? '';
+  // The favorites as map rows: the star, the weather-dim exemption, and pinned at every zoom (D49).
+  const favorites = useQuery(api.waterBodyFavorites.mapRowsForUser, visible ? {} : 'skip');
+  const favoriteKey = favorites?.map((f) => f.id).join(',') ?? '';
   // biome-ignore lint/correctness/useExhaustiveDependencies: keyed on content, not identity.
   const favoriteIds = useMemo(
-    () => new Set<string>((favorites ?? []).map((f) => f.waterBodyId)),
+    () => new Set<string>((favorites ?? []).map((f) => f.id)),
     [favoriteKey],
+  );
+
+  const tiles = useMapTiles(query, viewportArgs !== 'skip', favorites);
+  const { rows, lod } = tiles;
+  const outlineOf = useOutlines(tiles.outlineRows, lod, tiles.tileOf);
+  // The rows as the weather dim reads a body: its anchor is the weather sample's point.
+  const dimmable = useMemo(
+    () => rows?.map((row) => ({ _id: row.id, interiorPoint: row.anchor, centroid: row.centroid })),
+    [rows],
   );
 
   // The weather discovery dim (A06h / D166): the same saved filters the feed uses.
@@ -97,16 +126,16 @@ export function useSkaterMapData({
   );
   const viewer = useQuery(api.profiles.current, weatherOn ? {} : 'skip');
   const weatherDimmed = useMemo(() => {
-    if (!weatherOn || !bodies) return NO_IDS;
+    if (!weatherOn || !dimmable) return NO_IDS;
     // The server's one rule (`viewerDriveTime`): the travel base while it's in force, else home,
     // and polygons only for the origin they were drawn from — so the map dims what the feed shows.
     const { bands, origin } = viewerDriveTime(viewer, Date.now());
-    return weatherDimmedBodyIds(bodies, discovery, matchedCells, {
+    return weatherDimmedBodyIds(dimmable, discovery, matchedCells, {
       bands,
       home: origin,
       favorites: favoriteIds,
     });
-  }, [weatherOn, bodies, discovery, matchedCells, viewer, favoriteIds]);
+  }, [weatherOn, dimmable, discovery, matchedCells, viewer, favoriteIds]);
 
   const selfFlaggedKey = (selfFlagged ?? []).join(',');
   // biome-ignore lint/correctness/useExhaustiveDependencies: keyed on content.
@@ -118,10 +147,10 @@ export function useSkaterMapData({
 
   const water = useMemo(
     () =>
-      bodies
-        ? waterBodiesToFeatureCollection(bodies, selfFlaggedIds, weatherDimmed)
+      rows
+        ? mapRowsToFeatureCollection(rows, outlineOf, lod, selfFlaggedIds, weatherDimmed)
         : EMPTY_FEATURES,
-    [bodies, selfFlaggedIds, weatherDimmed],
+    [rows, outlineOf, lod, selfFlaggedIds, weatherDimmed],
   );
 
   // Bays: their own grid query, and not subscribed at all below the zoom they draw at.
@@ -218,7 +247,7 @@ export function useSkaterMapData({
   const bountyCounts = useMemo(() => bountyCountsByBody(bounties), [bounties]);
   const labelsOn = spec.layers.labels;
   const showFavorites = spec.layers.favorites;
-  const labelBodies = useMemo(() => (bodies ?? []) as unknown as LabelableBody[], [bodies]);
+  const labelBodies = useMemo(() => (rows ?? []).map(rowAsLabelable), [rows]);
   const labelInputs = useMemo(
     () => ({ favoriteIds, bountyCounts, dimmedIds, focusId, showFavorites }),
     [favoriteIds, bountyCounts, dimmedIds, focusId, showFavorites],
@@ -255,7 +284,9 @@ export function useSkaterMapData({
   );
 
   return {
-    bodies,
+    rows,
+    outlineOf,
+    lod,
     offscreen,
     water,
     subAreaFeatures,
