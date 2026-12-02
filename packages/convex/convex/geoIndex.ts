@@ -1,7 +1,7 @@
 /**
  * **The neighbor search's own index: its operations** — the gate that switches the search and the
- * mark walker onto `waterBodyGeoCells` (`lib/geoCells.ts`), and (from the writer's territory) the
- * backfill and the audit that come before it.
+ * mark walker onto `waterBodyGeoCells` (`lib/geoCells.ts`), and the backfill and the audit that come
+ * before it.
  *
  * ## On dev, in order
  *
@@ -13,8 +13,14 @@
  * 5. `bodyGeo:seedAll`, then `bodyGeo:computeAll`.
  */
 
-import { v } from 'convex/values';
-import { internalMutation } from './_generated/server';
+import { type BBox, geoCellsFor, polygonBBox } from '@skating/core';
+import { type ObjectType, v } from 'convex/values';
+import { internal } from './_generated/api';
+import type { Doc, Id } from './_generated/dataModel';
+import { internalMutation, internalQuery, type QueryCtx } from './_generated/server';
+import { GEO_ROWS_TAKE, sameBox, syncGeoCells, wouldSyncGeoCells } from './lib/geoCells';
+import { isListed } from './lib/listing';
+import { outlineRowFor } from './lib/mapRows';
 
 /**
  * **Switch the search onto the geo index** (or back, with `ready: false`). Writes the gate's one row.
@@ -34,3 +40,335 @@ export const setGeoIndexReady = internalMutation({
     return { readyAt: readyAt ?? null };
   },
 });
+
+// ── The backfill ────────────────────────────────────────────────────────────────────────────
+
+/**
+ * Shape rows one backfill page takes at most. A shape row is about 1.1 KB and each body writes at most
+ * four small geo rows, so a page is a few hundred KB each way — the 1 s limit, not the bytes, is what
+ * a bigger page would meet.
+ */
+export const GEO_CELLS_PAGE = 200;
+/** Bytes one page's shape rows read at most (the page stops at the row that crosses it). */
+export const GEO_CELLS_PAGE_BYTES = 4 * 1024 * 1024;
+/**
+ * Shape rows one page takes with `checkBoxes`: each reads its body's full outline too — 1.4 KB on
+ * average on dev, but a giant's runs to about a megabyte — so a page of twelve giants stays inside a
+ * mutation's 16 MiB read.
+ */
+export const CHECK_BOXES_PAGE = 12;
+/** Sample ids a run keeps, of each kind it reports. */
+export const SAMPLE_IDS = 20;
+
+const geoTally = v.object({
+  /** Shape rows read: one a listed body. */
+  examined: v.number(),
+  /** Bodies whose rows already agreed. */
+  same: v.number(),
+  /** Rows inserted, deleted and re-boxed (or, dry, that would be). */
+  inserted: v.number(),
+  deleted: v.number(),
+  patched: v.number(),
+  /** With `checkBoxes`: bodies whose full outline was read, and those that poke out of their box. */
+  boxChecked: v.number(),
+  boxShort: v.number(),
+  /** With `checkBoxes`: listed bodies with no full outline row to check. */
+  noOutline: v.number(),
+  /** Up to {@link SAMPLE_IDS} of the `boxShort` bodies' ids. */
+  boxShortIds: v.array(v.id('waterBodies')),
+  /** Bytes this run read and wrote, summed over its pages (the backend's own count). */
+  bytesRead: v.number(),
+  bytesWritten: v.number(),
+  /** The most one page read, and wrote. */
+  maxPageRead: v.number(),
+  maxPageWritten: v.number(),
+});
+type GeoTally = ObjectType<{ t: typeof geoTally }>['t'];
+
+const emptyTally = (): GeoTally => ({
+  examined: 0,
+  same: 0,
+  inserted: 0,
+  deleted: 0,
+  patched: 0,
+  boxChecked: 0,
+  boxShort: 0,
+  noOutline: 0,
+  boxShortIds: [],
+  bytesRead: 0,
+  bytesWritten: 0,
+  maxPageRead: 0,
+  maxPageWritten: 0,
+});
+
+/** Whether `inner` lies inside `outer` (edges included). */
+function boxHolds(outer: BBox, inner: BBox): boolean {
+  return (
+    inner.minLat >= outer.minLat &&
+    inner.minLng >= outer.minLng &&
+    inner.maxLat <= outer.maxLat &&
+    inner.maxLng <= outer.maxLng
+  );
+}
+
+/**
+ * **Every listed body's geo rows, written once** — the twin of `bodyGeo:backfillShapes` and
+ * `bodyGeo:backfillMapRows`: a page of `waterBodyShapes` at a time (one row a listed body since D359's
+ * backfill), each body's geo rows made to say its shape row's box through the one writer, chaining
+ * itself to the end. Idempotent (rows that agree are left alone, so a re-run writes nothing) and
+ * resumable (`cursor`); `dryRun` counts what it would write and writes nothing. Its tally — with the
+ * bytes each page read and wrote, from the backend's own metrics — rides the chain, and the last page
+ * logs the run's total. About 30 MB read for dev's 25k bodies, about 8 MB written.
+ *
+ * **`checkBoxes`** also reads each body's full outline (`waterBodyOutlines`) and counts the bodies whose
+ * outline pokes out of their stored box (`boxShort`, with up to twenty ids). The search's prune is
+ * sound only if every outline lies inside its box, and `importCanonical` stores the ETL's box
+ * unchecked: this must read 0 on dev before the switch. It roughly doubles the run's reads (the full
+ * outlines: about 35 MB on dev) and pages at {@link CHECK_BOXES_PAGE}.
+ *
+ *   pnpm convex run geoIndex:backfillGeoCells '{"dryRun": true, "checkBoxes": true}'
+ *   pnpm convex run geoIndex:backfillGeoCells '{}'
+ */
+export const backfillGeoCells = internalMutation({
+  args: {
+    cursor: v.optional(v.string()),
+    dryRun: v.optional(v.boolean()),
+    checkBoxes: v.optional(v.boolean()),
+    /** A smaller page (at most the run's own) — for a test to reach the chain cheaply. */
+    pageSize: v.optional(v.number()),
+    tally: v.optional(geoTally),
+  },
+  handler: async (ctx, { cursor, dryRun = false, checkBoxes = false, pageSize, tally }) => {
+    const most = checkBoxes ? CHECK_BOXES_PAGE : GEO_CELLS_PAGE;
+    const size =
+      pageSize !== undefined && Number.isFinite(pageSize)
+        ? Math.min(most, Math.max(1, Math.floor(pageSize)))
+        : most;
+    const page = await ctx.db.query('waterBodyShapes').paginate({
+      cursor: cursor ?? null,
+      numItems: size,
+      maximumBytesRead: GEO_CELLS_PAGE_BYTES,
+    });
+    const sum: GeoTally = tally ?? emptyTally();
+    for (const row of page.page) {
+      sum.examined++;
+      const did = dryRun
+        ? await wouldSyncGeoCells(ctx, row.waterBodyId, row.bbox)
+        : await syncGeoCells(ctx, row.waterBodyId, row.bbox);
+      sum.inserted += did.inserted;
+      sum.deleted += did.deleted;
+      sum.patched += did.patched;
+      if (did.inserted + did.deleted + did.patched === 0) sum.same++;
+      if (checkBoxes) {
+        const outline = await outlineRowFor(ctx, row.waterBodyId, 'full');
+        if (outline === null) sum.noOutline++;
+        else {
+          sum.boxChecked++;
+          if (!boxHolds(row.bbox, polygonBBox(outline.polygon))) {
+            sum.boxShort++;
+            if (sum.boxShortIds.length < SAMPLE_IDS) sum.boxShortIds.push(row.waterBodyId);
+          }
+        }
+      }
+    }
+    const m = await ctx.meta.getTransactionMetrics();
+    sum.bytesRead += m.bytesRead.used;
+    sum.bytesWritten += m.bytesWritten.used;
+    sum.maxPageRead = Math.max(sum.maxPageRead, m.bytesRead.used);
+    sum.maxPageWritten = Math.max(sum.maxPageWritten, m.bytesWritten.used);
+    if (page.isDone) {
+      // Named in a fixed order: a tally that rode the scheduler comes back with its keys reordered.
+      const said = (
+        [
+          'examined',
+          'same',
+          'inserted',
+          'deleted',
+          'patched',
+          ...(checkBoxes ? (['boxChecked', 'boxShort', 'noOutline'] as const) : []),
+          'bytesRead',
+          'bytesWritten',
+          'maxPageRead',
+          'maxPageWritten',
+        ] as const
+      )
+        .map((k) => `${k} ${sum[k]}`)
+        .join(', ');
+      const ids =
+        checkBoxes && sum.boxShortIds.length > 0 ? `; short: ${sum.boxShortIds.join(' ')}` : '';
+      console.log(`backfillGeoCells${dryRun ? ' (dry run)' : ''}: ${said}${ids}`);
+    } else {
+      await ctx.scheduler.runAfter(0, internal.geoIndex.backfillGeoCells, {
+        cursor: page.continueCursor,
+        dryRun,
+        checkBoxes,
+        ...(pageSize !== undefined ? { pageSize: size } : {}),
+        tally: sum,
+      });
+    }
+    return { ...sum, isDone: page.isDone };
+  },
+});
+
+// ── The audit ───────────────────────────────────────────────────────────────────────────────
+
+/**
+ * Geo rows one `geo` audit page takes: each reads its body whole (cached within the page) and its shape
+ * row, so the page is bounded by the bodies' bytes, a few KB each on average.
+ */
+export const AUDIT_GEO_PAGE = 100;
+/** Shape rows one `shapes` audit page takes: each reads its body's geo rows, a few small rows. */
+export const AUDIT_SHAPES_PAGE = 200;
+
+/** Every kind of disagreement the audit counts. */
+export const GEO_AUDIT_KINDS = [
+  /** `geo`: a row whose body is gone. */
+  'bodyGone',
+  /** `geo`: a row whose body is unlisted (removed, rejected, merged). */
+  'bodyUnlisted',
+  /** `geo`: a row for a listed body with no shape row to compare its box against. */
+  'noShapeRow',
+  /** `geo`: a row filed in a cell its body's box doesn't name at its rung. */
+  'wrongCell',
+  /** `geo`: a row whose box is not its body's shape row's box. */
+  'boxBehind',
+  /** `shapes`: a cell the body's box names with no row. */
+  'missingCell',
+  /** `shapes`: a row for a cell the box doesn't name, or a second row for one cell. */
+  'extraRow',
+] as const;
+export type GeoAuditKind = (typeof GEO_AUDIT_KINDS)[number];
+
+const zeroCounts = (): Record<GeoAuditKind, number> =>
+  Object.fromEntries(GEO_AUDIT_KINDS.map((k) => [k, 0])) as Record<GeoAuditKind, number>;
+
+const cellKey = (c: { z: number; x: number; y: number }) => `${c.z}/${c.x}/${c.y}`;
+
+/** What one audit page found. The caller sums the counts and chains on `continueCursor`. */
+export interface GeoAuditPage {
+  pass: 'geo' | 'shapes';
+  examined: number;
+  counts: Record<GeoAuditKind, number>;
+  /** Up to {@link SAMPLE_IDS} bodies with a disagreement: ids only, never names. */
+  samples: { kind: GeoAuditKind; waterBodyId: Id<'waterBodies'> }[];
+  continueCursor: string;
+  isDone: boolean;
+}
+
+/**
+ * **Whether the geo index says what the bodies say** — read-only, one page a call (one `.paginate()`),
+ * the caller chaining on `continueCursor` and summing. Two passes, which together are the whole rule:
+ *
+ * - `geo` pages `waterBodyGeoCells`: each row's body exists and is listed, its cell is one
+ *   `geoCellsFor(body box)` names, and its box is the body's shape row's;
+ * - `shapes` pages `waterBodyShapes` (one a listed body): each body's rows are exactly its box's cells,
+ *   one each, none missing.
+ *
+ * Counts of disagreements by kind and up to twenty sample ids, never names. Run on dev after the
+ * backfill; every count must read 0 before the switch. The `geo` pass reads each body whole (the
+ * bodies' bytes, about 70 MB on dev); the `shapes` pass the shape rows and the geo rows (about 40 MB).
+ *
+ *   pnpm convex run geoIndex:auditGeoCells '{"pass": "geo"}'
+ *   pnpm convex run geoIndex:auditGeoCells '{"pass": "shapes", "cursor": "…"}'
+ */
+export const auditGeoCells = internalQuery({
+  args: {
+    pass: v.union(v.literal('geo'), v.literal('shapes')),
+    cursor: v.optional(v.string()),
+    /** A smaller page — for a test to reach the chain cheaply. */
+    pageSize: v.optional(v.number()),
+  },
+  handler: async (ctx, { pass, cursor, pageSize }): Promise<GeoAuditPage> => {
+    const most = pass === 'geo' ? AUDIT_GEO_PAGE : AUDIT_SHAPES_PAGE;
+    const size =
+      pageSize !== undefined && Number.isFinite(pageSize)
+        ? Math.min(most, Math.max(1, Math.floor(pageSize)))
+        : most;
+    const counts = zeroCounts();
+    const samples: GeoAuditPage['samples'] = [];
+    const found = (kind: GeoAuditKind, waterBodyId: Id<'waterBodies'>) => {
+      counts[kind]++;
+      if (samples.length < SAMPLE_IDS) samples.push({ kind, waterBodyId });
+    };
+    const page =
+      pass === 'geo'
+        ? await auditGeoPage(ctx, cursor, size, found)
+        : await auditShapesPage(ctx, cursor, size, found);
+    return { pass, counts, samples, ...page };
+  },
+});
+
+type Found = (kind: GeoAuditKind, waterBodyId: Id<'waterBodies'>) => void;
+
+async function auditGeoPage(ctx: QueryCtx, cursor: string | undefined, size: number, found: Found) {
+  const page = await ctx.db
+    .query('waterBodyGeoCells')
+    .paginate({ cursor: cursor ?? null, numItems: size });
+  // A body's rows sit together (written in one transaction): read it, and its shape row, once.
+  const bodies = new Map<string, Doc<'waterBodies'> | null>();
+  const shapes = new Map<string, Doc<'waterBodyShapes'> | null>();
+  for (const row of page.page) {
+    const id = row.waterBodyId;
+    if (!bodies.has(id)) bodies.set(id, await ctx.db.get(id));
+    const body = bodies.get(id) ?? null;
+    if (body === null) {
+      found('bodyGone', id);
+      continue;
+    }
+    if (!isListed(body)) {
+      found('bodyUnlisted', id);
+      continue;
+    }
+    if (!geoCellsFor(body.bbox).some((c) => cellKey(c) === cellKey(row))) found('wrongCell', id);
+    if (!shapes.has(id)) {
+      shapes.set(
+        id,
+        await ctx.db
+          .query('waterBodyShapes')
+          .withIndex('by_body', (q) => q.eq('waterBodyId', id))
+          .first(),
+      );
+    }
+    const shape = shapes.get(id) ?? null;
+    if (shape === null) found('noShapeRow', id);
+    else if (!sameBox(row.bbox, shape.bbox)) found('boxBehind', id);
+  }
+  return {
+    examined: page.page.length,
+    continueCursor: page.continueCursor,
+    isDone: page.isDone,
+  };
+}
+
+async function auditShapesPage(
+  ctx: QueryCtx,
+  cursor: string | undefined,
+  size: number,
+  found: Found,
+) {
+  const page = await ctx.db
+    .query('waterBodyShapes')
+    .paginate({ cursor: cursor ?? null, numItems: size });
+  for (const shape of page.page) {
+    const id = shape.waterBodyId;
+    const rows = await ctx.db
+      .query('waterBodyGeoCells')
+      .withIndex('by_body', (q) => q.eq('waterBodyId', id))
+      .take(GEO_ROWS_TAKE);
+    const want = new Set(geoCellsFor(shape.bbox).map(cellKey));
+    const have = new Set<string>();
+    let extra = false;
+    for (const r of rows) {
+      const k = cellKey(r);
+      if (!want.has(k) || have.has(k)) extra = true;
+      have.add(k);
+    }
+    if (extra) found('extraRow', id);
+    if ([...want].some((k) => !have.has(k))) found('missingCell', id);
+  }
+  return {
+    examined: page.page.length,
+    continueCursor: page.continueCursor,
+    isDone: page.isDone,
+  };
+}
