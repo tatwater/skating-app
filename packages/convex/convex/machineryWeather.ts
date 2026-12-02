@@ -35,6 +35,7 @@ import {
   type CronCauseTally,
   type CronLiveness,
   callerNow,
+  chainFailStreakOf,
   chainLiveness,
   cronLiveness,
   cronNextDueAt,
@@ -197,7 +198,9 @@ export type WeatherRunView = CronRunView;
  *   For a chained cron, a newer chained run no tick started (the registry walk a corpus load
  *   scheduled, which moves no heartbeat) is its last run instead.
  * - **`openRun`**: the job's newest chained run still open (`chain.open > 0`), at any age — a
- *   `stopped` one stays until the next `openRun` closes it `killed` — or `null`.
+ *   `stopped` one stays until the next `openRun` or the daily sweep
+ *   (`cronRuns.closeStoppedChains`) closes it `killed`, and core's rule reads it as a run cut off
+ *   meanwhile (`settledRunsOf`, Ma93) — or `null`.
  * - **`chainLiveness`**: core's `chainLiveness(openRun.chain, now)` at the read's `now` (`null` with
  *   no open run); the web re-reads it on its clock from `openRun.chain`. **The row's state must take
  *   it** (core's `healthState` reads the open run): the heartbeat's own verdict reads *ok*
@@ -405,15 +408,18 @@ async function cronFactsOf(ctx: QueryCtx, job: WeatherPageJob, now: number): Pro
   let openRun: Run | null = null;
   let chainBusy = false;
   let costed: Run | null = null;
+  let chainFailStreak: number | undefined;
   if ((WEATHER_CHAINED as readonly string[]).includes(job)) {
     let chains = 0;
     let newestChain: Run | null = null;
+    const seen: Run[] = [];
     for (const run of await newestRunsOf(ctx, job)) {
       const open = run.chain !== undefined && run.chain.open > 0;
       if (costed === null && !open && weightedOf(run) !== null) costed = run;
       if (run.chain === undefined) continue;
       newestChain ??= run;
       if (++chains > OPEN_RUN_LOOKBACK) break;
+      seen.push(run);
       if (!open || run.chain === undefined) continue;
       openRun ??= run;
       if (chainLiveness(run.chain, now) !== 'stopped') chainBusy = true;
@@ -424,6 +430,7 @@ async function cronFactsOf(ctx: QueryCtx, job: WeatherPageJob, now: number): Pro
     if (newestChain !== null && (lastRun === null || newestChain.startedAt > lastRun.startedAt)) {
       lastRun = newestChain;
     }
+    chainFailStreak = chainFailStreakOf(seen);
   } else if (weightedOf(lastRun) !== null) {
     costed = lastRun;
   }
@@ -435,7 +442,10 @@ async function cronFactsOf(ctx: QueryCtx, job: WeatherPageJob, now: number): Pro
     schedule,
     liveness: cronLiveness(inputs, schedule, now),
     inputs,
-    facts: cronHeartbeatFactsOf(hb),
+    facts: {
+      ...cronHeartbeatFactsOf(hb),
+      ...(chainFailStreak !== undefined && { chainFailStreak }),
+    },
     lastRun:
       lastRun === null
         ? null

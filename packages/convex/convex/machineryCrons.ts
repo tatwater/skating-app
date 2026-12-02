@@ -72,8 +72,16 @@ export type CronJobView = {
   } | null;
 };
 
-/** What a cron's heartbeat says toward core's `healthState` (its `HealthFacts` less the work counts). */
-export type CronHeartbeatFacts = { failStreak: number; lastFailedAt: number | null };
+/**
+ * What a cron's heartbeat says toward core's `healthState` (its `HealthFacts` less the work counts),
+ * and for a chained job its closed runs in a row that failed or were cut off (core's
+ * `chainFailStreakOf`, from the runs its read already holds; absent for every other job).
+ */
+export type CronHeartbeatFacts = {
+  failStreak: number;
+  lastFailedAt: number | null;
+  chainFailStreak?: number;
+};
 
 /** A heartbeat's facts: its failures in a row (a row from before the widen derived) and last failure. */
 export function cronHeartbeatFactsOf(hb: Doc<'cronHeartbeats'> | null): CronHeartbeatFacts {

@@ -41,10 +41,14 @@ export function useWeatherServer(): WeatherServer {
   return useMemo(() => ({ runNow, repairGapsNow }), [runNow, repairGapsNow]);
 }
 
-/** What the page calls: each resolves whether its write landed. */
+/**
+ * What the page calls: each resolves whether its write landed. `repairGapsNow` is told the cron the
+ * page had selected when it was pressed (`from`): its run lands under the gap repair, so the
+ * receipt says so whenever that is another cron.
+ */
 export type WeatherWrites = {
   runNow: (job: RunnableJob) => Promise<boolean>;
-  repairGapsNow: () => Promise<boolean>;
+  repairGapsNow: (from?: WeatherJob) => Promise<boolean>;
 };
 
 export function useWeatherWrites({
@@ -58,10 +62,10 @@ export function useWeatherWrites({
 }): WeatherWrites {
   const options = useMemo(() => (manager !== undefined ? { manager } : {}), [manager]);
   const receipt = useCallback(
-    (job: WeatherJob, actionId: string) => {
+    (job: WeatherJob, actionId: string, from: WeatherJob = job) => {
       void announce({
         title: W.startedToast(cronLabel(job)),
-        description: W.STARTED_LINE,
+        description: from === job ? W.STARTED_LINE : W.startedElsewhere(cronLabel(job)),
         target: { targetType: 'cronJob', targetId: job },
         actionId,
         undoNeedsReason: false,
@@ -85,16 +89,19 @@ export function useWeatherWrites({
     [server, options, receipt],
   );
 
-  const repairGapsNow = useCallback(async () => {
-    const sent = await said(
-      () => server.repairGapsNow({}),
-      (why) => ({ title: W.notStartedToast(cronLabel(REPAIR)), description: why }),
-      options,
-    );
-    if (!sent.landed) return false;
-    receipt(REPAIR, sent.value.actionId);
-    return true;
-  }, [server, options, receipt]);
+  const repairGapsNow = useCallback(
+    async (from: WeatherJob = REPAIR) => {
+      const sent = await said(
+        () => server.repairGapsNow({}),
+        (why) => ({ title: W.notStartedToast(cronLabel(REPAIR)), description: why }),
+        options,
+      );
+      if (!sent.landed) return false;
+      receipt(REPAIR, sent.value.actionId, from);
+      return true;
+    },
+    [server, options, receipt],
+  );
 
   return useMemo(() => ({ runNow, repairGapsNow }), [runNow, repairGapsNow]);
 }

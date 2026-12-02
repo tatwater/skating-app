@@ -81,7 +81,14 @@ export const NWS = 'refresh nws alerts' satisfies WeatherJob;
 export const HAZARD = 'refresh hazard weather' satisfies WeatherJob;
 
 /** The crons whose runs are archive chains (cells or bays stored, in steps). */
-const APPENDS: readonly WeatherJob[] = [FILTER_APPEND, BAY_APPEND];
+export const APPENDS: readonly WeatherJob[] = [FILTER_APPEND, BAY_APPEND];
+
+/**
+ * The crons no one runs by hand here (the founder's rulings): the registry walk (a ~170 MB read; it
+ * runs on Sundays and after each corpus load) and the season watch (Imagery's own). Their bar has no
+ * button, only a line saying so.
+ */
+export const RUNS_ON_SCHEDULE_ONLY: readonly WeatherJob[] = [WALK, WATCH];
 
 /** Which cron a still-failing key belongs to (`jobFailures`' job). */
 export const FAILING_CRON: Record<FailingWorkView['job'], WeatherJob> = {
@@ -765,7 +772,8 @@ export function assistLine(
       : of
         ? `${n(stored)} of ${n(of)} cells`
         : `${n(stored)} cells`;
-    return { text: W.ASSIST.stopped(chain.steps, done, repairAt), tone: 'bad' };
+    // Cut off once, tried again on its own: amber, as its row reads (Ma93).
+    return { text: W.ASSIST.stopped(chain.steps, done, repairAt), tone: 'warn' };
   }
   if (run !== null && run.outcome === 'failed' && run.error !== null) {
     return { text: W.ASSIST.failedRun(run.error), tone: 'bad' };

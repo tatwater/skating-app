@@ -31,6 +31,7 @@ import {
   type CronLivenessInput,
   type CronSchedule,
   callerNow,
+  chainFailStreakOf,
   chainLiveness,
   cronLiveness,
   cronOpenRunAt,
@@ -249,7 +250,11 @@ const dayOf = (at: number) => Math.floor(at / DAY) * DAY;
 async function chainsOf(
   ctx: QueryCtx,
   job: string,
-): Promise<{ open: Doc<'cronRuns'> | null; newest: Doc<'cronRuns'> | null }> {
+): Promise<{
+  open: Doc<'cronRuns'> | null;
+  newest: Doc<'cronRuns'> | null;
+  chainFailStreak: number;
+}> {
   const runs = await ctx.db
     .query('cronRuns')
     .withIndex('by_job_started', (q) => q.eq('job', job))
@@ -258,13 +263,15 @@ async function chainsOf(
   let open: Doc<'cronRuns'> | null = null;
   let newest: Doc<'cronRuns'> | null = null;
   let chains = 0;
+  const seen: Doc<'cronRuns'>[] = [];
   for (const run of runs) {
     if (run.chain === undefined) continue;
     newest ??= run;
     if (++chains > OPEN_RUN_LOOKBACK) break;
+    seen.push(run);
     if (run.chain.open > 0) open ??= run;
   }
-  return { open, newest };
+  return { open, newest, chainFailStreak: chainFailStreakOf(seen) };
 }
 
 /**
@@ -282,7 +289,7 @@ async function cronViewOf(
   const schedule = cronScheduleOf(entry.schedule);
   const inputs = cronLivenessInputOf(entry, hb);
   const liveness = cronLiveness(inputs, schedule, now);
-  const facts = cronHeartbeatFactsOf(hb);
+  let facts = cronHeartbeatFactsOf(hb);
   // The last run, as the cron cards read it (`machineryCrons.cronJobViews`), so Health, the Overview,
   // the cards and the lanes give one word: a refused run the quiet ticks since haven't superseded is
   // *retried*, a red streak a kill ended is *cut off*, a chain that closed failed after its tick worked
@@ -294,6 +301,7 @@ async function cronViewOf(
   let openRun: HealthCronView['openRun'] = null;
   if ((WEATHER_CHAINED as readonly string[]).includes(entry.name)) {
     const chains = await chainsOf(ctx, entry.name);
+    facts = { ...facts, chainFailStreak: chains.chainFailStreak };
     const chain = chains.open === null ? null : chainViewOf(chains.open.chain);
     if (chains.open !== null && chain !== null) {
       openRun = { startedAt: chains.open.startedAt, chain };

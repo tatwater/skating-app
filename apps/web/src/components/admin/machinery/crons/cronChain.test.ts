@@ -57,7 +57,7 @@ describe('chainProgressOf', () => {
   it('words each state, and a chain that hasn’t reported a step yet', () => {
     expect(chainProgressOf(RUNNING, NOW, ZONE)?.text).toBe('Running · step 9');
     expect(chainProgressOf(QUIET, NOW, ZONE)?.text).toBe('Step 12 · no word since 13:50');
-    expect(chainProgressOf(STOPPED, NOW, ZONE)?.text).toBe('Stopped after step 4');
+    expect(chainProgressOf(STOPPED, NOW, ZONE)?.text).toBe('Cut off after step 4');
     expect(chainProgressOf(CLOSED, NOW, ZONE)?.text).toBe('Done in 77 steps');
     const p = at(14, 0);
     expect(chainProgressOf(open(p, 0), p + 1_000, ZONE)?.text).toBe('Running · starting');
@@ -65,7 +65,7 @@ describe('chainProgressOf', () => {
       'Started · no word since 14:00',
     );
     expect(chainProgressOf(open(p, 0), p + CRON_KILLED_AFTER_MS + 1, ZONE)?.text).toBe(
-      'Stopped before its first step',
+      'Cut off before its first step',
     );
     expect(
       chainProgressOf({ chain: { ...(CLOSED.chain as RunChainView), steps: 1 } }, NOW)?.text,

@@ -444,7 +444,7 @@ export const WeatherQuiet: Story = {
   },
 };
 
-/** A chain that stopped reads stalled, red (the one state rule). */
+/** A chain that stopped is a run cut off: retrying, amber (the one state rule, Ma93). */
 export const WeatherCutOff: Story = {
   args: {
     tails: { weather: weatherLaneTailFromPage(STOPPED_PAGE) },
@@ -452,7 +452,7 @@ export const WeatherCutOff: Story = {
     now: WEATHER_NOW,
   },
   play: async ({ canvasElement }) => {
-    await expect(weatherLane(canvasElement)).toHaveTextContent('stalled');
+    await expect(weatherLane(canvasElement)).toHaveTextContent('retrying');
   },
 };
 

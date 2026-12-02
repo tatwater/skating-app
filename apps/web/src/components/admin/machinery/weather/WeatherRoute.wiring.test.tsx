@@ -370,16 +370,44 @@ describe('the bar', () => {
     expect(writes.runNow).toHaveBeenCalledWith('refresh nws alerts');
   });
 
-  it('Repair gaps now sends its own write', async () => {
-    h.search = { job: 'refresh nws alerts' };
+  it('Repair gaps now, on an archive append, sends its own write, told where it was pressed', async () => {
+    h.search = { job: 'append daily weather archive' };
     mount();
     const bar = screen.getByRole('toolbar', { name: 'This cron' });
     fireEvent.click(within(bar).getByRole('button', { name: /Repair gaps now/ }));
-    await vi.waitFor(() => expect(writes.repairGapsNow).toHaveBeenCalledTimes(1));
+    await vi.waitFor(() =>
+      expect(writes.repairGapsNow).toHaveBeenCalledWith('append daily weather archive'),
+    );
+    expect(writes.runNow).not.toHaveBeenCalled();
+  });
+
+  it.each(['refresh nws alerts', 'refresh hazard weather', 'repair weather archive gaps'] as const)(
+    'no Repair gaps now on %s: only the appends offer it',
+    (job) => {
+      h.search = { job };
+      mount();
+      const bar = screen.getByRole('toolbar', { name: 'This cron' });
+      expect(within(bar).getByRole('button', { name: /Run now/ })).toBeInTheDocument();
+      expect(within(bar).queryByRole('button', { name: /Repair gaps now/ })).toBeNull();
+    },
+  );
+
+  it.each([
+    ['reconcile weather cell registry', 'It runs on Sundays and after each corpus load.'],
+    ['watch for the imagery season to open', 'The season watch runs on its own each morning.'],
+  ] as const)('%s runs on schedule only: said plainly, no button at all', (job, why) => {
+    h.search = { job };
+    mount();
+    const bar = screen.getByRole('toolbar', { name: 'This cron' });
+    expect(within(bar).queryAllByRole('button')).toHaveLength(0);
+    expect(within(bar).getByText(`Runs on schedule only · ${why}`)).toBeInTheDocument();
+    expect(writes.runNow).not.toHaveBeenCalled();
+    expect(writes.repairGapsNow).not.toHaveBeenCalled();
   });
 
   it('a cron the server refuses is drawn disabled and never sent', () => {
-    h.search = { job: 'reconcile weather cell registry' };
+    h.answers['machineryWeather:page'] = () => BUSY_REPAIR_PAGE;
+    h.search = { job: 'repair weather archive gaps' };
     mount();
     const bar = screen.getByRole('toolbar', { name: 'This cron' });
     const run = within(bar).getByRole('button', { name: /Run now/ });
@@ -390,7 +418,7 @@ describe('the bar', () => {
 
   it('Repair gaps now follows the repair’s own refusal', () => {
     h.answers['machineryWeather:page'] = () => BUSY_REPAIR_PAGE;
-    h.search = { job: 'refresh nws alerts' };
+    h.search = { job: 'append daily weather archive' };
     mount();
     const bar = screen.getByRole('toolbar', { name: 'This cron' });
     expect(within(bar).getByRole('button', { name: /Repair gaps now/ })).toHaveAttribute(

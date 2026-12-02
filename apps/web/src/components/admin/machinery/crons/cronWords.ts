@@ -188,9 +188,12 @@ export const CHAIN_WORDS = {
   /** An open chain gone quiet: "Step 12 · no word since 14:02". */
   quiet: (steps: number, since: string) =>
     steps === 0 ? `Started · no word since ${since}` : `Step ${steps} · no word since ${since}`,
-  /** An open chain past the action limit: no batch can still be alive. */
+  /**
+   * An open chain past the action limit: no batch can still be alive, so it reads as the run it is —
+   * cut off (the daily sweep, or the job's next run, closes it so).
+   */
   stopped: (steps: number) =>
-    steps === 0 ? 'Stopped before its first step' : `Stopped after step ${steps}`,
+    steps === 0 ? 'Cut off before its first step' : `Cut off after step ${steps}`,
   /** A closed chain: "Done in 77 steps". */
   done: (steps: number) => (steps === 1 ? 'Done in 1 step' : `Done in ${steps} steps`),
   /** A closed chain's outcome in its row, where its steps have a column of their own. */

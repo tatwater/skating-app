@@ -16,6 +16,7 @@ import {
   type HealthVerdict,
   type HealthWord,
   healthState,
+  settledRunsOf,
   unrecordedFailure,
 } from '@skating/core';
 
@@ -72,7 +73,7 @@ export const NO_WORK: CronWork = { parked: 0, failing: 0 };
  * doesn't carry them yet (a lane tail from an older server) — derived from the heartbeat's last
  * outcome as core derives a row from before the streak was stored.
  */
-type FactsCarried = { failStreak: number; lastFailedAt: number | null };
+type FactsCarried = { failStreak: number; lastFailedAt: number | null; chainFailStreak?: number };
 
 /** What the reading reads of a cron: its schedule, heartbeat inputs, last run and facts. */
 export type CronReadInput = {
@@ -93,22 +94,25 @@ export function cronFactsOf(job: CronReadInput, work: CronWork = NO_WORK): Healt
     lastFailedAt: carried?.lastFailedAt ?? null,
     parked: Math.max(0, work.parked),
     failing: Math.max(0, work.failing),
+    ...(carried?.chainFailStreak !== undefined && { chainFailStreak: carried.chainFailStreak }),
   };
 }
 
 /**
  * When a reading says the cron last did what its word is about: the tick under way or the open
- * chain's start (*running*), the last word of a quiet or stopped chain, the last failure (*failed*,
- * *cut off*, *retrying*), the refused run or the failure it came back from (*retried*), else the
- * last tick; `null` with nothing recorded.
+ * chain's start (*running*), the last word of a quiet chain, the last failure (*failed*, *cut off*,
+ * *retrying* — a dead chain dated by its start, as the run it is, core's `settledRunsOf`), the
+ * refused run or the failure it came back from (*retried*), else the last tick; `null` with nothing
+ * recorded.
  */
 export function cronAtOf(
   word: HealthWord,
   liveness: CronLiveness,
-  lastRun: CoreCronLastRun,
-  open: CronOpenRun | null,
+  given: CoreCronLastRun,
+  givenOpen: CronOpenRun | null,
   facts: Pick<HealthFacts, 'lastFailedAt'>,
 ): number | null {
+  const { lastRun, open } = settledRunsOf(given, givenOpen);
   const tick =
     liveness.state === 'running' || liveness.state === 'killed'
       ? liveness.since
@@ -121,8 +125,6 @@ export function cronAtOf(
       return tick;
     case 'running':
       return open?.liveness === 'running' ? open.startedAt : tick;
-    case 'stalled':
-      return open?.liveness === 'stopped' ? open.progressAt : tick;
     case 'late':
       return open?.liveness === 'quiet' ? open.progressAt : tick;
     case 'failed':

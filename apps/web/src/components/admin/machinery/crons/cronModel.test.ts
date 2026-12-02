@@ -54,6 +54,32 @@ describe('the verdict', () => {
   });
 });
 
+describe('a chained run whose closing step never came (Ma93)', () => {
+  // A daily job that ticked on time this morning; its chain's last word was hours ago.
+  const daily = {
+    schedule: { daily: { hourUTC: 7, minuteUTC: 0 } },
+    inputs: { lastTickAt: at(7, 0), lastOutcome: 'worked' as const },
+    lastRun: { startedAt: at(7, 0), outcome: 'ok' },
+  };
+  const stopped = {
+    startedAt: at(7, 0),
+    chain: { open: 1, steps: 4, progressAt: at(7, 20), lines: 0 },
+  };
+
+  it('reads retrying, dated by its run, never stalled', () => {
+    const r = cronReading(daily, NOW, stopped);
+    expect(r.verdict).toEqual({ word: 'retrying', tone: 'amber' });
+    expect(r.at).toBe(at(7, 0));
+    expect(r.open).toEqual(expect.objectContaining({ liveness: 'stopped' }));
+  });
+
+  it('carries the chain’s own streak from the read: the third in a row is red', () => {
+    const job = { ...daily, facts: { failStreak: 0, lastFailedAt: null, chainFailStreak: 2 } };
+    expect(cronReading(job, NOW, stopped).verdict).toEqual({ word: 'cutOff', tone: 'red' });
+    expect(cronReading(job, NOW).verdict.tone).not.toBe('ok');
+  });
+});
+
 describe('every fixture state', () => {
   it('reads as its name', () => {
     for (const { name, job } of STATE_JOBS) {

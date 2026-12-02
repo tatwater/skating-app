@@ -15,6 +15,9 @@
  *   caught and counted on prune's run (`rollupFailed`), never thrown, so pruning never stops for it;
  *   before each day it checks the transaction's headroom ({@link ROLLUP_HEADROOM}) and stops short
  *   rather than reach a limit (which no catch could take back).
+ * - **dead chains closed** (Ma93) — inside `prune`'s own tick too: each chained job's open run that has
+ *   stopped is closed `killed` (`cronRuns.closeStoppedChains`, a few `by_job_started` ranges), so the
+ *   runs list says *cut off* the next morning rather than at the job's next run.
  * - **when recording began** (Ma157) — inside `prune`'s own tick too: a registered cron with no
  *   heartbeat is stamped `watchedSince` (`cronRuns.watchUnrecordedCrons`), one point read a cron,
  *   so a cron that never runs turns late once its first due time after the stamp has passed.
@@ -49,7 +52,7 @@ import {
   cronScheduleOf,
   SEASON_CRON_RETENTION,
 } from './cronJobs';
-import { watchUnrecordedCrons } from './cronRuns';
+import { closeStoppedChains, watchUnrecordedCrons } from './cronRuns';
 import { IMAGERY_CRON_JOBS } from './imageryLive';
 import { literals } from './lib/validators';
 import { aerialFactsOf } from './machineryRuns';
@@ -386,6 +389,8 @@ export const prune = internalMutation({
     const tick = args.table === undefined ? await tickRollup(ctx, now) : null;
     // When recording began for any cron with no heartbeat yet (Ma157): the cron's own tick only.
     if (args.table === undefined) await watchUnrecordedCrons(ctx, now);
+    // Dead chains closed `killed` (Ma93): the cron's own tick only, a few bounded ranges.
+    const stoppedChains = args.table === undefined ? await closeStoppedChains(ctx, now) : 0;
     const due = await ctx.db
       .query(table)
       .withIndex('by_keep_until', (q) => q.gt('keepUntil', 0).lt('keepUntil', now))
@@ -401,9 +406,13 @@ export const prune = internalMutation({
       deleted: due.length,
       more: full || next !== undefined,
       cronReport: {
-        worked: due.length > 0 || (tick !== null && (tick.rollupDays > 0 || tick.rollupFailed > 0)),
+        worked:
+          due.length > 0 ||
+          stoppedChains > 0 ||
+          (tick !== null && (tick.rollupDays > 0 || tick.rollupFailed > 0)),
         counts: {
           [table]: due.length,
+          ...(args.table === undefined ? { stoppedChains } : {}),
           ...(tick === null
             ? {}
             : { rollupDays: tick.rollupDays, rollupFailed: tick.rollupFailed }),
