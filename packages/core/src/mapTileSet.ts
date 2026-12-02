@@ -11,9 +11,20 @@
  * - {@link outlineKey}: the one key an outline is kept under, on every device and in every store.
  */
 
+import type { MultiPolygon, Polygon } from 'geojson';
 import type { BBox } from './geometry';
 import type { MapRow } from './mapRow';
 import { type MapTileKey, mapTileId, OUTLINE_TILE_MAX_VERTICES, type OutlineLod } from './mapTiles';
+
+/** An outline as the map draws it. */
+export type MapOutline = Polygon | MultiPolygon;
+
+/**
+ * How a client's drawing code asks for an outline it holds: by body id and the stamp its row carries,
+ * at a level of detail; `undefined` until the device has it (the body is then not drawn yet, or drawn
+ * from the other level while this one loads — the client's call). Both apps' data layers provide one.
+ */
+export type OutlineLookup = (id: string, stamp: string, lod: OutlineLod) => MapOutline | undefined;
 
 /** The key an outline is kept under: a stamp names one outline for ever, so this never goes stale. */
 export function outlineKey(id: string, stamp: string, lod: OutlineLod): string {
