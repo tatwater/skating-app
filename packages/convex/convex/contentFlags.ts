@@ -169,6 +169,8 @@ export const flag = mutation({
         ],
         // The flag's own Inbox item (`/admin/flags` retired with B01-5e).
         deepLinkPath: `/admin/inbox?item=flag:${flagId}`,
+        kind: 'safetyFlag',
+        ref: `flag:${flagId}`,
       });
     }
     return flagId;

@@ -596,6 +596,7 @@ export const finishRun = internalMutation({
         : 'The daily check of Clerk sign-in locks stopped before it had checked everyone',
       lines,
       deepLinkPath: '/admin/people',
+      kind: 'clerkLocks',
     });
   },
 });

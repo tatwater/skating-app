@@ -65,6 +65,9 @@ export async function reclaimExportBlob(
         'Delete the file from the Convex dashboard. The row is deliberately being kept so this stays findable; it disappears on its own once the blob is gone.',
       ],
       deepLinkPath: '/admin',
+      // The row, never the storage id: the record outlives the alert, and the id fetches the bundle.
+      kind: 'exportStuck',
+      ref: `dataExports:${row._id}`,
     });
   }
   return false;

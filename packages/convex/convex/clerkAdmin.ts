@@ -139,6 +139,8 @@ export async function retryOrPage(
     heading: `Clerk ${what} failed for ${subject}`,
     lines: [`Last error: ${failure} (after ${attempt + 1} attempt(s)).`, fix],
     deepLinkPath: '/admin/people',
+    // No ref: its subject is a Clerk subject, never stored on the record (N2).
+    kind: 'clerkFailed',
   });
   return 'paged';
 }

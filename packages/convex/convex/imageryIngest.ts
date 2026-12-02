@@ -416,6 +416,8 @@ export const sendNextEmail = internalMutation({
           // The two that ask for *Start imagery* open the Imagery page, where the button is (B01-8b-2);
           // winter and the close are the watch's news, on the Seasons page with the watch.
           deepLinkPath: seasonEmailLink(next.email.kind),
+          kind: 'seasonWatch',
+          ref: next.email.kind,
         });
         return { sent: next.email.kind };
       }
