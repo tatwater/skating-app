@@ -55,9 +55,15 @@ export const NOTHING_TO_DO = 'nothing to do';
 /** A failure's streak, as the last run's sub-line says it: across days for a daily cron. */
 export const streakWords = (n: number, daily: boolean) =>
   n <= 1 ? 'failed once' : daily ? `failed ${n} days running` : `failed ${n} times in a row`;
-/** The month's runs: ticks that changed something. */
-export const monthRuns = (n: number) =>
-  n === 0 ? 'Nothing needed doing' : `${plural(n, 'run', 'runs')} that changed something`;
+/**
+ * The month's runs: ticks that changed something. With a day of the window not counted it is a
+ * floor (*at least 3 runs…*), and a floor of none says nothing rather than *Nothing needed doing*.
+ */
+export const monthRuns = (n: number, floor = false): string | undefined => {
+  if (floor)
+    return n === 0 ? undefined : `at least ${plural(n, 'run', 'runs')} that changed something`;
+  return n === 0 ? 'Nothing needed doing' : `${plural(n, 'run', 'runs')} that changed something`;
+};
 /** A total that may be short (a day not rolled up, or a capped day): *at least 6*. */
 export const atLeast = (n: string) => `at least ${n}`;
 /** A total a read hasn't given. */

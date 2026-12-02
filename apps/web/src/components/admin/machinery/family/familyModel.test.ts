@@ -224,6 +224,16 @@ describe('totals', () => {
     const month = familyStatsOf(FIXTURE_SPEC, one('expire bounties', crons(FAMILY_SUMMARY, days)));
     expect(month[2]?.value).toMatch(/^at least \d+$/);
   });
+  test('a floor’s runs are a floor too, and a floor of none says nothing', () => {
+    const base = one('expire bounties', crons(FAMILY_SUMMARY, FLOOR_DAYS));
+    const floor = { ...base.month, floor: true };
+    expect(familyStatsOf(FIXTURE_SPEC, { ...base, month: { ...floor, worked: 3 } })[2]?.sub).toBe(
+      'at least 3 runs that changed something',
+    );
+    const none = familyStatsOf(FIXTURE_SPEC, { ...base, month: { ...floor, worked: 0 } })[2];
+    expect(none?.sub).toBeUndefined();
+    expect(none?.value).toMatch(/^at least/);
+  });
   test('nothing is drawn as current while a day read isn’t in', () => {
     const unread = familyCronsOf(FIXTURE_SPEC, FAMILY_SUMMARY.crons, FAMILY_DAYS, undefined, NOW);
     const month = familyStatsOf(FIXTURE_SPEC, one('expire bounties', unread))[2];

@@ -612,7 +612,9 @@ export function familyStatsOf<Job extends string>(
         label: F.STAT_MONTH,
         value: totalWords(s.month.counts[key] ?? 0, s.month.floor),
         unit,
-        sub: F.monthRuns(s.month.worked),
+        ...(F.monthRuns(s.month.worked, s.month.floor) !== undefined && {
+          sub: F.monthRuns(s.month.worked, s.month.floor),
+        }),
       }
     : { key: 'month', label: F.STAT_MONTH, value: F.UNKNOWN, unit, tone: 'dim' };
   return [lastRun, lastClean, month];

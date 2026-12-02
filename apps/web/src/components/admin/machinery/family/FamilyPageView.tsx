@@ -1,4 +1,4 @@
-import { type ReactNode, type RefObject, useLayoutEffect, useRef } from 'react';
+import { type ReactNode, type RefObject, useLayoutEffect, useRef, useState } from 'react';
 
 import { Button } from '@/components/kit/button';
 import { SkeletonText } from '@/components/kit/skeleton';
@@ -35,13 +35,17 @@ export type FamilyPageViewProps<Job extends string = string> = {
   onOpen: (job: Job) => void;
   onBack?: () => void;
   /**
-   * The selected cron's detail (with its runs and bar). `narrow`: the page is one pane at a time, so
-   * the runs drop their count columns (their outcome words still say the counts).
+   * The selected cron's detail (with its runs and bar). `narrow`: the page is one pane at a time, or
+   * the detail is narrower than {@link RUNS_WIDE_PX}, so the runs drop their count columns (their
+   * outcome words still say the counts).
    */
   detail: (cron: FamilyCronState<Job>, layout: { narrow: boolean }) => ReactNode;
   detailRef?: RefObject<HTMLElement | null>;
   className?: string;
 };
+
+/** The detail's width below which the runs drop their count columns (a table of five counts fits above). */
+export const RUNS_WIDE_PX = 720;
 
 /** The columns: below their sum, one pane at a time. */
 const COLUMNS = ['--size-lanes', '--size-list', '--size-inspector'] as const;
@@ -63,6 +67,20 @@ export function FamilyPageView<Job extends string>({
   const pane = detailRef ?? ownDetail;
   const listBox = useRef<HTMLDivElement>(null);
   const narrow = !useColumnsFit(root, COLUMNS);
+  // The runs take their narrow layout from the detail's own width, not the page's: three columns
+  // side by side on a mid-width window leave the detail too little room for a table of counts.
+  const [detailWidth, setDetailWidth] = useState<number | null>(null);
+  useLayoutEffect(() => {
+    const el = pane.current;
+    if (el === null || typeof ResizeObserver === 'undefined') return;
+    const measure = () => setDetailWidth(el.getBoundingClientRect().width);
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [pane]);
+  const narrowRuns =
+    narrow || (detailWidth !== null && detailWidth > 0 && detailWidth < RUNS_WIDE_PX);
   const open = chosen && selected !== null;
   const shown = !narrow ? 'all' : open ? 'detail' : 'list';
   const focusList = () => listBox.current?.querySelector<HTMLElement>('[role="listbox"]')?.focus();
@@ -217,7 +235,7 @@ export function FamilyPageView<Job extends string>({
                     ) : shown === 'list' ? null : (
                       // The list alone on a narrow page: no detail drawn behind it, so its runs
                       // aren't read for a pane nobody sees.
-                      detail(selected, { narrow })
+                      detail(selected, { narrow: narrowRuns })
                     )}
                   </section>
                 </div>

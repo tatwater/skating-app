@@ -234,6 +234,27 @@ export const Loading: Story = {
   },
 };
 
+/**
+ * A mid-width window (1,100 px): three columns still fit, the detail is narrow, so its runs take
+ * their narrow layout — nothing in the detail scrolls sideways.
+ */
+export const MidWidth: Story = {
+  args: { className: 'h-[62rem] w-[68.75rem]', initialJob: 'sweep orphan photos' },
+  play: async ({ canvasElement }) => {
+    await expect(pageOf(canvasElement)).not.toHaveAttribute('data-narrow');
+    await waitFor(() => {
+      const scroll = slot(detailOf(canvasElement), 'detail-scroll');
+      expect(scroll.scrollWidth).toBeLessThanOrEqual(scroll.clientWidth);
+      // The narrow runs: one column for the run (its counts in its outcome's words), no *Started*.
+      const heads = [...slot(detailOf(canvasElement), 'detail-runs').querySelectorAll('th')].map(
+        (th) => th.textContent?.trim(),
+      );
+      expect(heads).toContain('Run');
+      expect(heads).not.toContain('Started');
+    });
+  },
+};
+
 /** A phone: the list alone, then a cron chosen takes the page with *Back to the crons*. */
 export const Phone: Story = {
   ...phone,
