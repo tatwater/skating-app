@@ -497,6 +497,10 @@ export const MODERATION_ACTIONS = [
   // A cron run now by a person (*Run now*, *Repair gaps now*): an audited trigger with no inverse, on
   // the `cronJob` target (its id the registry name). Generic, so Health's *Run now* reuses it.
   'run_cron',
+  // ── Machinery › Notifications (B01-8g-2, N5) ─────────────────────────────────────────────────────
+  // *Send a test to me*: a push to the presser's own live phones and an email to their own address,
+  // an audited trigger with no inverse, on the `user` target (its id the presser's own profile).
+  'send_test_notification',
   // ── Machinery › Cost ledger (B01-8f, D227, D360–D363) ───────────────────────────────────────────
   // An invoice added, changed, deleted (soft) and put back, on the `ledgerInvoice` target; a price
   // or a free-tier limit set from an effective day, and its undo, which withdraws that version, on

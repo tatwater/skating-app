@@ -160,6 +160,12 @@ interface CronJobBase {
 export interface CronMutationJob extends CronJobBase {
   kind: 'mutation';
   fn: FunctionReference<'mutation', 'internal'>;
+  /**
+   * Hand the job its run's start (B01-8g-2, N4 (b)): `tickMutation` adds `tickAt` (the dispatcher's
+   * clock, the run row's `startedAt`) to `args`, so work the tick schedules can find its run exactly
+   * (`cronRuns.addToTickRun`'s `exact`). The job's validator must take `tickAt`.
+   */
+  passesTick?: true;
 }
 
 /**
@@ -240,6 +246,8 @@ export const CRON_JOBS: readonly CronJobEntry[] = [
     pipeline: 'notifications',
     retention: CRON_RETENTION,
     record: FREQUENT_CRON_RECORD,
+    // Its delivery batches and their receipts add to its run (B01-8g-2, N4 (b)).
+    passesTick: true,
   },
 
   // Expire bounties past their lifetime (Phase 06, decision 12): flip `open → expired`. Every 6h is ample
@@ -430,6 +438,8 @@ export const CRON_JOBS: readonly CronJobEntry[] = [
     pipeline: 'notifications',
     retention: CRON_RETENTION,
     record: 'every',
+    // Its delivery batches and their receipts add to its run (B01-8g-2, N4 (b)).
+    passesTick: true,
   },
 
   // Parked recurring work heals itself: once a day, a few parked skater prompts, map cards and

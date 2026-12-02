@@ -27,13 +27,18 @@
 
 import {
   ACTIVITY_DEDUP_START_WINDOW_MS,
+  type CronReport,
+  changedSomething,
   clipPathEnds,
+  cronReportOf,
   type DedupActivity,
   dedupActivities,
   FUTURE_REPORT_MESSAGE,
   freshnessRefusal,
   isMinor,
   isValidCoord,
+  NOTIFICATIONS_COUNTS,
+  NOTIFICATIONS_PROMPT_JOB,
   nearestBodyForPoint,
   PUT_IN_CLIP_M,
   pathOpacity,
@@ -58,11 +63,13 @@ import {
   type QueryCtx,
   query,
 } from './_generated/server';
+import { addToTickRun } from './cronRuns';
 import { failedAttempt } from './lib/attempts';
 import { getCurrentProfile, requireContributor, requireProfile } from './lib/auth';
 import { resolveSurvivor } from './lib/bodies';
 import { ACTIVITY_PROMPT_STATES } from './lib/enums';
 import { isListed } from './lib/listing';
+import { addToNotificationDay } from './lib/notificationDays';
 import { enqueueActorNotification } from './lib/notificationQueue';
 import { traced } from './lib/readBudget';
 import {
@@ -452,6 +459,12 @@ export const sweepUnpromptedActivities = internalMutation({
      */
     cutoff: v.optional(v.number()),
     after: v.optional(v.object({ value: v.number(), creationTime: v.number() })),
+    /**
+     * The tick's clock (B01-8g-2): the first pass's, carried by each continuation so its counts reach
+     * the tick's run (`cronRuns.addToTickRun`, the window rule: an hourly cron). Absent on the tick,
+     * and on a pass scheduled before the deploy (which then records nothing).
+     */
+    tickAt: v.optional(v.number()),
   },
   handler: (ctx, args): Promise<PromptSweepResult> =>
     traced(
@@ -459,6 +472,9 @@ export const sweepUnpromptedActivities = internalMutation({
       args,
       async (): Promise<PromptSweepResult> => {
         const now = args.now ?? Date.now();
+        // The cron's own tick reads what is due now; a continuation carries its run's cutoff.
+        const isTick = args.cutoff === undefined;
+        const tickAt = isTick ? Date.now() : args.tickAt;
         const cutoff = args.cutoff ?? now;
         const dueBefore = cutoff - ACTIVITY_PROMPT_DELAY_MS;
         // The batch: due rows from where the last pass stopped, read while the pass can still afford a
@@ -536,9 +552,37 @@ export const sweepUnpromptedActivities = internalMutation({
             cutoff,
             ...(position !== undefined ? { after: position } : {}),
             ...(args.now !== undefined ? { now: args.now } : {}),
+            ...(tickAt !== undefined ? { tickAt } : {}),
           });
         }
-        return { scanned: read.length, ...out, more };
+        const result = { scanned: read.length, ...out, more };
+        // What it reports (D386): a tick that prompted, superseded or settled is a run; a
+        // pass adds to its tick's run, and to the day only when it reached the run (N3: `prompted`).
+        const spec = NOTIFICATIONS_COUNTS[NOTIFICATIONS_PROMPT_JOB];
+        const counts: Record<string, number> = { scanned: read.length, ...out };
+        if (!isTick) {
+          if (tickAt === undefined) return result;
+          const pass = { ...counts, passes: 1 };
+          if (await addToTickRun(ctx, NOTIFICATIONS_PROMPT_JOB, tickAt, pass)) {
+            await addToNotificationDay(ctx, 'prompt', tickAt, pass);
+          }
+          return result;
+        }
+        if (changedSomething(spec, counts) && tickAt !== undefined) {
+          await addToNotificationDay(ctx, 'prompt', tickAt, counts);
+        }
+        return {
+          ...result,
+          cronReport: cronReportOf(spec, counts, {
+            lines: [
+              {
+                kind: out.failed > 0 ? 'warn' : 'line',
+                text: `sweep scanned=${read.length} prompted=${out.prompted} superseded=${out.superseded} settled=${out.settled} failed=${out.failed} parked=${out.parked}${more ? ' (continuing in a new pass)' : ''}`,
+                loggedAt: Date.now(),
+              },
+            ],
+          }),
+        };
       },
     ),
 });
@@ -552,6 +596,8 @@ type PromptSweepResult = {
   failed: number;
   parked: number;
   more: boolean;
+  /** The tick's report (core's `NOTIFICATIONS_COUNTS`); a continuation's counts go to the run. */
+  cronReport?: CronReport;
 };
 
 /** What one skater's prompt did. */

@@ -15,15 +15,59 @@
  * mutation-facing contract — kept as plain HTML here to avoid a Node/JSX bundle for a founder-only email.
  */
 
+import { STAFF_EMAIL_KINDS, type StaffEmailKind } from '@skating/core';
 import { v } from 'convex/values';
 import { internal } from './_generated/api';
-import { internalAction, internalQuery } from './_generated/server';
+import { type ActionCtx, internalAction, internalQuery } from './_generated/server';
 import { clerkEmailForSubject } from './lib/clerkEmail';
 import { emailBlock, renderBlocksHtml, renderBlocksText } from './lib/emailBlocks';
 import { escapeHtml, sendEmail } from './lib/resend';
 import { literals } from './lib/validators';
 
 const STAFF_ROLES = ['moderator', 'admin'] as const;
+
+/**
+ * What every staff-mail sender takes besides its content (B01-8g-2, N6 (b), D390): the
+ * `kind` its record is filed under, and a reference — an Inbox item key, a season email's kind, an
+ * imagery alert's throttle key; never a name, handle, address, Clerk subject or storage id. `kind` is
+ * optional in the validator only so a send scheduled before the deploy still runs (it records
+ * nothing, and says so); every call site passes it (`packages/guards`' `staffMailKinds.test.ts`).
+ */
+const staffMailArgs = {
+  kind: v.optional(literals(STAFF_EMAIL_KINDS)),
+  ref: v.optional(v.string()),
+};
+
+/** Logged, once, when a send names no kind: the email went, its record didn't. */
+export const STAFF_MAIL_UNRECORDED_LOG = 'Staff mail not recorded: the send named no kind';
+
+/**
+ * The staff email's record, once Resend has answered (`staffEmails.record`): kind, time, how many
+ * staff, how many accepted, the reference. Wrapped: a record that fails is logged and the alert stands
+ * — it has already gone, and this action is never retried, so nothing is sent twice. Logs carry the
+ * kind only (N2).
+ */
+async function recordStaffMail(
+  ctx: ActionCtx,
+  kind: StaffEmailKind | undefined,
+  facts: { recipients: number; accepted: number; ref?: string | undefined },
+): Promise<void> {
+  if (kind === undefined) {
+    console.warn(STAFF_MAIL_UNRECORDED_LOG);
+    return;
+  }
+  try {
+    await ctx.runMutation(internal.staffEmails.record, {
+      kind,
+      sentAt: Date.now(),
+      recipients: facts.recipients,
+      accepted: facts.accepted,
+      ...(facts.ref !== undefined ? { ref: facts.ref } : {}),
+    });
+  } catch (err) {
+    console.warn(`Staff mail record failed (${kind}); the email itself was sent`, err);
+  }
+}
 
 /**
  * Send one operator alert. `deepLinkPath` is appended to `WEB_APP_URL` to make the "Open in /admin"
@@ -36,13 +80,16 @@ export const send = internalAction({
     heading: v.string(),
     lines: v.array(v.string()),
     deepLinkPath: v.string(),
+    ...staffMailArgs,
   },
-  handler: async (ctx, { subject, heading, lines, deepLinkPath }) => {
+  handler: async (ctx, { subject, heading, lines, deepLinkPath, kind, ref }) => {
     const to = process.env.OPERATOR_ALERT_EMAIL;
     if (!to) {
       console.warn(
         `Operator alert skipped: OPERATOR_ALERT_EMAIL is unset — ${subject}. (RESEND_API_KEY / RESEND_FROM_EMAIL are checked in lib/resend.)`,
       );
+      // Recorded all the same: *was the alert sent?* is the question the record answers (N6).
+      await recordStaffMail(ctx, kind, { recipients: 0, accepted: 0, ref });
       return;
     }
 
@@ -56,7 +103,15 @@ export const send = internalAction({
     </div>`;
     const text = `${heading}\n\n${lines.join('\n')}\n\nOpen: ${link}`;
 
-    await sendEmail({ to, subject, html, text, context: 'operator alert', meter: ctx });
+    const sent = await sendEmail({
+      to,
+      subject,
+      html,
+      text,
+      context: 'operator alert',
+      meter: ctx,
+    });
+    await recordStaffMail(ctx, kind, { recipients: 1, accepted: sent ? 1 : 0, ref });
   },
 });
 
@@ -126,14 +181,16 @@ export const broadcastToStaff = internalAction({
     blocks: v.optional(v.array(emailBlock)),
     deepLinkPath: v.string(),
     roles: v.optional(v.array(literals(STAFF_ROLES))),
+    ...staffMailArgs,
   },
   handler: async (
     ctx,
-    { subject, heading, lines, blocks, deepLinkPath, roles },
+    { subject, heading, lines, blocks, deepLinkPath, roles, kind, ref },
   ): Promise<{ recipients: number; sent: number }> => {
     const staff = await ctx.runQuery(internal.operatorAlerts.staffSubjects, roles ? { roles } : {});
     if (staff.length === 0) {
       console.warn(`Operator broadcast skipped: no active staff — ${subject}`);
+      await recordStaffMail(ctx, kind, { recipients: 0, accepted: 0, ref });
       return { recipients: 0, sent: 0 };
     }
 
@@ -160,6 +217,7 @@ export const broadcastToStaff = internalAction({
       const mail = { to, subject, html, text, context: 'operator broadcast', meter: ctx };
       if (await sendEmail(mail)) sent += 1;
     }
+    await recordStaffMail(ctx, kind, { recipients: staff.length, accepted: sent, ref });
     return { recipients: staff.length, sent };
   },
 });

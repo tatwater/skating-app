@@ -11046,3 +11046,115 @@ The cache's schema, cap, eviction and the on-ice resolver are unchanged; the fou
 an EAS `preview` build gates the merge.
 
 **Related:** D381, D382, 09b.
+
+## D386 — Notifications' three crons report what they changed, counts and kinds only; the flush stays out of the rollup (B01-8g-2)
+
+**Decided (2026-12-02, the founder's rulings N1 (a) and N2 (a); renumbered from a provisional number
+at B01-8g-2a's PR).** *Flush the notification queue*, *Retry parked notifications* and *Prompt
+unreported skates* return a `cronReport` by core's `cronReportOf` over `NOTIFICATIONS_COUNTS`: a tick
+is a run only when it changed something (D376) — for the flush, wrote to inboxes, dropped at the
+re-check or expired. The flush's counts are its rows taken off the queue, written, dropped, expired,
+failed, parked, delivery batches, reads and the same written and dropped per notification type; a
+continuation adds its counts to its tick's run with `passes`. Every count, line and record is a count
+or a kind: never a recipient's name, handle or id, a message, a read time or a device. A run row for
+every flush tick that worked is measured on dev a day after deploy; the fallback, *a row only when
+something went wrong*, is core's `NOTIFICATIONS_FLUSH_CHANGED_FALLBACK` swapped into the flush's
+`changed`, the one place the rule lives. The flush is not in `FAMILY_COUNTED`: the rollup reads at
+most 48 runs a cron a day and the flush has hundreds; its totals are the day counter's (D388).
+
+**Why:** every successful tick of the three was recorded quiet and its counts thrown away, so
+nothing could say whether the app told people what it promised. The page answers whether the
+machinery delivered, not who got what, and run logs are copied out.
+
+**Related:** D168, D258, D376, D387, D388, [`phase-B01`](./phases/B01-admin-console.md) *B01-8g-2 —
+Notifications*.
+
+## D387 — A flush's or a retry's run follows its messages through Expo, Resend and the receipts (B01-8g-2)
+
+**Decided (2026-12-02, the founder's ruling N4 (b); renumbered at B01-8g-2a's PR).** The two jobs are
+`passesTick`: the dispatcher hands them their run's start as `tickAt`, and every continuation,
+delivery batch and receipt check carries it, so each finds the run by exact equality on its start
+(`addToTickRun`'s `exact`; a minute cron's previous run sits inside the window) and adds its counts and
+lines without moving the run's clock (`followUp`). A run keeps what it still owes (`owed`, `owedUntil`):
+`+n` as it schedules work that will report back, `-1` as each reports — a delivery is owed 31 minutes,
+its receipts 46 (`deliveryOwedUntil`, `receiptsOwedUntil`, from core's 30-minute action limit). A run
+waiting on its receipts never reads as cut off. The job's own next tick stops waiting on what never
+came (`cronRuns.settleOwedRuns`, ten a tick): an `unreported` count, one line saying so, the outcome
+untouched — an unreported delivery leaves the run `ok` (the founder's Health rule: a job's trouble
+that clears itself stays amber, and no new red). A report that lands after takes its `unreported`
+back, so nothing is counted twice. A delivery's record is its own mutation, the action's last call,
+tried again after a write conflict; a record that still fails is logged and settles as
+`unreported`, never breaking or repeating a send.
+
+**Why:** the board's tick detail joins the flush to its delivery and to the receipts a quarter hour
+later; without the run's identity carried through, delivery's outcome could only be a day's total.
+
+**Related:** D356, D373, D376, D386, D388.
+
+## D388 — The day counter: one row a UTC day and writer, summed on read, equal to its runs (B01-8g-2)
+
+**Decided (2026-12-02, the founder's ruling N3 (a); keyed by writer at B01-8g-2a's integration;
+renumbered at its PR).** Notifications' head numbers come from `notificationDays` or one bounded queue
+read, never from anything about how people behave (no *read*, no *live phones*, no *people who take
+email*). A day's row holds the sums of its delivering runs' counts under core's
+`NOTIFICATION_DAY_KEYS`, and is written only by `lib/notificationDays.ts`, only with counts that
+reached a run — a tick's when the tick is a run, an addition's when `addToTickRun` took it — so a day
+equals its runs (a property test over ticks, passes, deliveries, receipts and a UTC midnight). The day
+is the tick's, never the delivery's. **One row per day and writer** (core's
+`NOTIFICATION_DAY_WRITERS`: the flush's and the retry's own ticks with what their settle stops waiting
+on, their continuations, the prompt sweep, delivery's records), summed on read (`dayTotalsOf`): on one
+row a day the flush tick and the records of the minute before it patched the same document, and a
+tick that lost its retries to them failed whole (measured on a local backend, below). "Today" is the
+UTC day, pending the founder's choice of the New York day; the page's one key function
+(`machineryNotifications.pageDayOf`) and the counter's change together. Kept 35 days, swept by *prune
+cron records*.
+
+**Why:** a per-minute cron's totals can't come from reading its runs (hundreds a day), and an
+unbounded scan of inbox rows or tokens reads people.
+
+**Related:** D376, D386, D387.
+
+## D389 — *Send a test to me*: admin-only, audited, one a minute, straight through the transports (B01-8g-2)
+
+**Decided (2026-12-02, the founder's ruling N5 (a); renumbered at B01-8g-2a's PR).** A new capability,
+`machinery.notifications` (admin). The press is refused, as a toast, within a minute of the last press
+by anyone (`TEST_SEND_COOLDOWN_MS`) and when the presser has no live push token and no email on file;
+otherwise it writes one audit row (`send_test_notification`, on the presser's own `user`), a pending
+`staffEmails` record (`kind: 'test'`), and schedules one push per live token through `lib/expoPush` and
+one email through `lib/resend` to the presser's own address — never a skater's device or address, read
+by the presser's id. Receipts are checked as any push's, so a dead token still retires. It goes
+through the transports directly, not the queue: a queue row needs a notification type, and a type
+needs a producer, an inbox rendering and a toggle in both apps (D168); so it writes no inbox row. Both
+the shared minute and the direct path are defaults pending the founder. A real trigger: on dev, only
+the founder presses it.
+
+**Why:** the only way to prove Expo and Resend are wired without waiting for a real event, touching
+nobody else's devices.
+
+**Related:** D168, D268, D340, D390.
+
+## D390 — Every staff email is recorded: its kind, when, how many staff, how many accepted, a reference (B01-8g-2)
+
+**Decided (2026-12-02, the founder's ruling N6 (b); renumbered at B01-8g-2a's PR).** `staffEmails`, one
+row a staff email, written through `lib/staffEmails.ts` by `operatorAlerts.send` (support tickets,
+safety flags, the contradiction pattern, Clerk's daily lock check, a Clerk sync that gave up, a stuck
+export) and `operatorAlerts.broadcastToStaff` (the season watch, the live imagery alert) after Resend
+answers, and by the test send. Its kind is core's `STAFF_EMAIL_KINDS` (a guard holds every call site to
+pass one), its counts how many staff it was meant for (zero when nobody is configured: *was the alert
+sent?* is the question) and how many Resend accepted, and a reference that is never a name, handle,
+address, Clerk subject or storage id. No body, no addresses. A failed record never fails or repeats the
+email. Kept 35 days, swept by *prune cron records*.
+
+**Why:** the safety-flag and support alerts were fire-and-forget; nothing could say whether one went.
+
+**Related:** D386, D389.
+
+## D391 — Notifications lands as two PRs: the record, then the page (B01-8g-2)
+
+**Decided (2026-12-02, the governor, as Retention did, 8e's ruling 3; renumbered at B01-8g-2a's PR).**
+B01-8g-2a is the server: the reports, the run that follows its messages, the day counter, staff mail,
+the test send and the page's reads — nothing linked, `HEALTH_FAMILY_PAGE.notifications` still `mocked`.
+B01-8g-2b, the page, is cut after it merges, so a day of history accrues on dev before the page reads
+it.
+
+**Related:** D375, D386–D390.

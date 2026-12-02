@@ -70,8 +70,18 @@ export const PRUNE_PAGE = 500;
 /** Rows a copy pass reads: each also reads the job's runs at its start, one small range. */
 export const COPY_PAGE = 100;
 
-/** The tables `prune` sweeps, in the order it sweeps them (`cronDays` since B01-8e). */
-export const PRUNED_TABLES = ['cronTicks', 'cronRuns', 'runEvents', 'cronDays'] as const;
+/**
+ * The tables `prune` sweeps, in the order it sweeps them (`cronDays` since B01-8e; Notifications' day
+ * counter and staff mail since B01-8g-2). Each keeps a required `keepUntil` and a `by_keep_until`.
+ */
+export const PRUNED_TABLES = [
+  'cronTicks',
+  'cronRuns',
+  'runEvents',
+  'cronDays',
+  'notificationDays',
+  'staffEmails',
+] as const;
 type PrunedTable = (typeof PRUNED_TABLES)[number];
 
 /** What a prune pass did. */

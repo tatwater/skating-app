@@ -271,6 +271,8 @@ export const alertAdmins = internalMutation({
       blocks: email.blocks,
       deepLinkPath: IMAGERY_PAGE_PATH,
       roles: ['admin'],
+      kind: 'imagery',
+      ref: key,
     });
     return { sent: true };
   },

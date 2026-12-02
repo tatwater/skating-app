@@ -627,6 +627,17 @@ export const UNDO_POLICY: Record<ModerationAction, UndoRule> = {
     capability: 'machinery.weather',
   },
 
+  // ── Machinery › Notifications (B01-8g-2, N5) ───────────────────────────────────────────────────
+  // *Send a test to me*: the push and the email went to the presser's own devices; nothing to put back.
+  send_test_notification: {
+    undo: {
+      kind: 'none',
+      why: 'A test went to your own phones and address; there is nothing to put back.',
+    },
+    takesAway: never,
+    capability: 'machinery.notifications',
+  },
+
   // ── Machinery › Cost ledger (B01-8f, D227, D360–D363) ──────────────────────────────────────────
   // Only a holder of ledger editing undoes (D227). Nothing here touches what a skater sees, so none
   // asks a reason. An add undoes to a delete and a delete to its restore, each through the forward

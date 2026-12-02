@@ -145,6 +145,8 @@ export const create = mutation({
       ],
       // The ticket's own Inbox item (B01-5f: the old Support page is retired).
       deepLinkPath: `/admin/inbox?item=ticket:${ticketId}`,
+      kind: 'supportTicket',
+      ref: `ticket:${ticketId}`,
     });
     return ticketId;
   },

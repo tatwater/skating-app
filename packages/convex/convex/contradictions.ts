@@ -183,6 +183,8 @@ async function flagContradictionPattern(
     ],
     // The flag's own Inbox item (`/admin/flags` retired with B01-5e).
     deepLinkPath: `/admin/inbox?item=flag:${result.flagId}`,
+    kind: 'contradiction',
+    ref: `flag:${result.flagId}`,
   });
 }
 
