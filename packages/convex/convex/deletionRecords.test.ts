@@ -445,7 +445,10 @@ describe('stagesWithPage (pure)', () => {
           }
           const firstAt = steps.findIndex(([s]) => s === rec.stage);
           expect(rec.startedAt).toBe(firstAt);
-          const lastDone = steps.findLastIndex(([s, , d]) => s === rec.stage && d);
+          let lastDone = -1;
+          steps.forEach(([s, , d], j) => {
+            if (s === rec.stage && d) lastDone = j;
+          });
           expect(rec.finishedAt).toBe(lastDone === -1 ? undefined : lastDone);
         }
       }),
@@ -474,7 +477,7 @@ describe('the finalize cron’s report and prune (D401, D403)', () => {
       worked: true,
       counts: { due: 1, started: 1, overdue: 1, redacting: 1 },
     });
-    expect(Object.keys(out.cronReport.counts).sort()).toEqual(
+    expect(Object.keys(out.cronReport.counts ?? {}).sort()).toEqual(
       [...RETENTION_COUNTS['finalize account deletions'].keys].sort(),
     );
   });
@@ -485,7 +488,7 @@ describe('the finalize cron’s report and prune (D401, D403)', () => {
     await t.run((ctx) => ctx.db.patch(ghost.id, { deletionRequestedAt: T0 - DAY }));
     const out = await t.mutation(internal.accountDeletion.finalizeDueDeletions, {});
     expect(out.cronReport.worked).toBe(false);
-    expect(out.cronReport.counts.redacting).toBe(1);
+    expect(out.cronReport.counts?.redacting).toBe(1);
   });
 
   test('sealed records are kept 30 days, then the cron’s own tick deletes them, a few at a time', async () => {
