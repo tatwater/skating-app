@@ -328,63 +328,81 @@ beforeEach(() => {
   opened.length = 0;
 });
 
+/**
+ * The equivalence runs resolve a dense grid of points against Champlain's real-sized shore, both
+ * ways: ~2.5 s here, past the suite's 20 s on CI's coverage-instrumented runner (it timed out there
+ * on #226). Heavy by design, not slow logic — the grid's breadth is the proof.
+ */
+const EQUIVALENCE_TIMEOUT_MS = 120_000;
+
 describe('the offline body cache, filled the new way, answers as the old way did', () => {
-  it('stores the same rows and resolves every point the same — Champlain through the single path', async () => {
-    const bodies = corpus();
-    const old = await device();
-    seedTheOldWay(old, bodies);
+  it(
+    'stores the same rows and resolves every point the same — Champlain through the single path',
+    async () => {
+      const bodies = corpus();
+      const old = await device();
+      seedTheOldWay(old, bodies);
 
-    const fresh = await device();
-    const server = serverOf(
-      () => bodies,
-      () => 's1',
-    );
-    await seedTheNewWay(fresh, server, new DatabaseSync(':memory:'));
-    // Champlain really came alone (past the tile cap), the rest through the tile.
-    expect(server.calls).toContain('outline champlain');
-    expect(server.calls.filter((c) => c.startsWith('outline'))).toEqual(['outline champlain']);
-
-    expect(storedRows(fresh.db())).toEqual(storedRows(old.db()));
-    expect(storedRows(fresh.db())).toHaveLength(bodies.length);
-    await expectSameAnswers(old, fresh, bodies);
-  });
-
-  it('a lake whose stamp moved since the device kept its outline: the new shore, as the old way', async () => {
-    const before = corpus();
-    const after = corpus();
-    // The pond is redrawn: a different shore under a new stamp.
-    const pond = after.find((b) => b._id === 'pond') as StoredBody;
-    pond.polygon = { type: 'Polygon', coordinates: [ring(-73.105, 44.452, 0.006, 0.004, 80, 0.1)] };
-    pond.bbox = bboxOf(pond.polygon);
-
-    // Yesterday: the device saw the old pond and kept its outline (s1) in its outline file.
-    const outlineFile = new DatabaseSync(':memory:');
-    const yesterday = await device();
-    await seedTheNewWay(
-      yesterday,
-      serverOf(
-        () => before,
+      const fresh = await device();
+      const server = serverOf(
+        () => bodies,
         () => 's1',
-      ),
-      outlineFile,
-    );
-    expect(
-      outlineFile.prepare('SELECT COUNT(*) AS n FROM outlines').get() as { n: number },
-    ).toEqual({ n: before.length });
+      );
+      await seedTheNewWay(fresh, server, new DatabaseSync(':memory:'));
+      // Champlain really came alone (past the tile cap), the rest through the tile.
+      expect(server.calls).toContain('outline champlain');
+      expect(server.calls.filter((c) => c.startsWith('outline'))).toEqual(['outline champlain']);
 
-    // Today, a fresh launch over the same outline file: the pond's row carries s2.
-    const stampOf = (b: StoredBody) => (b._id === 'pond' ? 's2' : 's1');
-    const server = serverOf(() => after, stampOf);
-    const today = await device();
-    await seedTheNewWay(today, server, outlineFile);
-    // Everything else came from the file (Champlain too); only the tile was asked, for the pond.
-    expect(server.calls).toEqual([`tile ${mapTileId(TILE)}`]);
-    const old = await device();
-    seedTheOldWay(old, after);
-    expect(storedRows(today.db())).toEqual(storedRows(old.db()));
-    expect(today.cachedBodyPolygon('pond')).toEqual(pond.polygon);
-    await expectSameAnswers(old, today, after);
-  });
+      expect(storedRows(fresh.db())).toEqual(storedRows(old.db()));
+      expect(storedRows(fresh.db())).toHaveLength(bodies.length);
+      await expectSameAnswers(old, fresh, bodies);
+    },
+    EQUIVALENCE_TIMEOUT_MS,
+  );
+
+  it(
+    'a lake whose stamp moved since the device kept its outline: the new shore, as the old way',
+    async () => {
+      const before = corpus();
+      const after = corpus();
+      // The pond is redrawn: a different shore under a new stamp.
+      const pond = after.find((b) => b._id === 'pond') as StoredBody;
+      pond.polygon = {
+        type: 'Polygon',
+        coordinates: [ring(-73.105, 44.452, 0.006, 0.004, 80, 0.1)],
+      };
+      pond.bbox = bboxOf(pond.polygon);
+
+      // Yesterday: the device saw the old pond and kept its outline (s1) in its outline file.
+      const outlineFile = new DatabaseSync(':memory:');
+      const yesterday = await device();
+      await seedTheNewWay(
+        yesterday,
+        serverOf(
+          () => before,
+          () => 's1',
+        ),
+        outlineFile,
+      );
+      expect(
+        outlineFile.prepare('SELECT COUNT(*) AS n FROM outlines').get() as { n: number },
+      ).toEqual({ n: before.length });
+
+      // Today, a fresh launch over the same outline file: the pond's row carries s2.
+      const stampOf = (b: StoredBody) => (b._id === 'pond' ? 's2' : 's1');
+      const server = serverOf(() => after, stampOf);
+      const today = await device();
+      await seedTheNewWay(today, server, outlineFile);
+      // Everything else came from the file (Champlain too); only the tile was asked, for the pond.
+      expect(server.calls).toEqual([`tile ${mapTileId(TILE)}`]);
+      const old = await device();
+      seedTheOldWay(old, after);
+      expect(storedRows(today.db())).toEqual(storedRows(old.db()));
+      expect(today.cachedBodyPolygon('pond')).toEqual(pond.polygon);
+      await expectSameAnswers(old, today, after);
+    },
+    EQUIVALENCE_TIMEOUT_MS,
+  );
 
   it('never seeds the old shore under the new stamp, even when the new one can’t be fetched', async () => {
     const before = corpus();
@@ -429,21 +447,25 @@ describe('the offline body cache, filled the new way, answers as the old way did
     expect(fresh.listCachedBodies()).toEqual([]);
   });
 
-  it('an existing install’s cache (filled the old way) is read as it always was', async () => {
-    // No migration: the table, its columns and their meaning are unchanged, so a cache written by the
-    // previous build answers the same before and after the new writer adds to it.
-    const bodies = corpus();
-    const upgraded = await device();
-    seedTheOldWay(upgraded, bodies.slice(0, 3));
-    const before = probes(bodies).map((c) => upgraded.resolveCachedBody(c));
-    await seedTheNewWay(
-      upgraded,
-      serverOf(
-        () => bodies.slice(0, 3),
-        () => 's1',
-      ),
-      new DatabaseSync(':memory:'),
-    );
-    expect(probes(bodies).map((c) => upgraded.resolveCachedBody(c))).toEqual(before);
-  });
+  it(
+    'an existing install’s cache (filled the old way) is read as it always was',
+    async () => {
+      // No migration: the table, its columns and their meaning are unchanged, so a cache written by the
+      // previous build answers the same before and after the new writer adds to it.
+      const bodies = corpus();
+      const upgraded = await device();
+      seedTheOldWay(upgraded, bodies.slice(0, 3));
+      const before = probes(bodies).map((c) => upgraded.resolveCachedBody(c));
+      await seedTheNewWay(
+        upgraded,
+        serverOf(
+          () => bodies.slice(0, 3),
+          () => 's1',
+        ),
+        new DatabaseSync(':memory:'),
+      );
+      expect(probes(bodies).map((c) => upgraded.resolveCachedBody(c))).toEqual(before);
+    },
+    EQUIVALENCE_TIMEOUT_MS,
+  );
 });
