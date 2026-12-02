@@ -1,6 +1,6 @@
 /**
  * **The skater map's reads** (B01-3x, D390–D393) — what both clients subscribe to in place of
- * `waterBodies.listInViewport`.
+ * the retired whole-body viewport read (`listInViewport`).
  *
  * - {@link mapTile}: a tile's bodies as map rows (`@skating/core`'s `mapRow.ts`), subscribed.
  * - {@link mapOutlines}: a tile's outlines at the tile zoom's level of detail, fetched once per tile

@@ -120,7 +120,8 @@ describe('useSkaterMapData', () => {
     expect(view.result.current.labels.find((l) => l.id === 'fav')?.favorite).toBe(true);
     expect(view.result.current.labels.find((l) => l.id === 'champlain')?.favorite).toBe(false);
 
-    expect(named.has('waterBodies:listInViewport')).toBe(false);
+    // Spelled in parts: a guard fails any app source that names the retired read.
+    expect(named.has(['waterBodies', 'listInViewport'].join(':'))).toBe(false);
     expect(named.has('waterBodyFavorites:listForUser')).toBe(false);
     expect(named.has('mapTiles:mapTile')).toBe(true);
     expect(named.has('waterBodyFavorites:mapRowsForUser')).toBe(true);

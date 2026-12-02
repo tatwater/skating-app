@@ -111,12 +111,7 @@ import {
   writeAudit,
   writeSnapshot,
 } from './lib/audit';
-import {
-  getCurrentProfile,
-  requireCapability,
-  requireContributor,
-  requireProfile,
-} from './lib/auth';
+import { requireCapability, requireContributor, requireProfile } from './lib/auth';
 import { resolveSurvivor } from './lib/bodies';
 import { markGeoStale, outlineStamp, refreshPinnedFacts } from './lib/bodyGeo';
 import { queueLibraryRefresh, stampChanged } from './lib/bodyLibrary';
@@ -226,17 +221,15 @@ import {
  * ~116k without anyone re-measuring. The ladder-grid index removes the coupling entirely: reads
  * scale with what's *on screen*, not with how big the query rectangle or the corpus is.
  *
- * Worst case, this query reads `CELL_ROW_SCAN_BUDGET` cell rows + one hydrating `ctx.db.get` per
- * *distinct candidate* (also ≤ `CELL_ROW_SCAN_BUDGET`, since a candidate comes from a row) + a
- * viewer's favorites — ~3,000 against Convex's 4,096 cap, with the geometry (§theorems 1–2) keeping
- * real viewports orders of magnitude below that.
+ * Worst case, one walk reads `CELL_ROW_SCAN_BUDGET` cell rows + one hydrating read per *distinct
+ * candidate* (also ≤ `CELL_ROW_SCAN_BUDGET`, since a candidate comes from a row) — ~3,000 against
+ * Convex's 4,096 cap, with the geometry (§theorems 1–2) keeping real viewports orders of magnitude
+ * below that. (The map reads it a tile at a time, `mapTiles.mapTile`, B01-3x.)
  */
 /** How many bodies to hand the map. Purely a render budget: at dense z13–14 viewports across the
  *  Phase-02b corpus the old 256 was visibly short, and MapLibre is comfortable with ~1k small
  *  polygons. Truncation keeps the *most prominent* bodies and is logged, never silent (D5). */
 const DEFAULT_VIEWPORT_LIMIT = 1000;
-/** Hard ceiling on the client-supplied limit — the read-budget arithmetic above depends on it. */
-const MAX_VIEWPORT_LIMIT = DEFAULT_VIEWPORT_LIMIT;
 /**
  * Cells one rung may contribute — an *absurdity* guard, not a tight bound. A square viewport at its
  * own zoom covers ≤ 4 cells at any rung (property-tested), but a real map is many tiles wide: a
@@ -266,17 +259,6 @@ const CELL_ROW_SCAN_BUDGET = 1500;
  * map going blank is a worse failure than a slightly shallower read of one dense cell.
  */
 const MIN_ROWS_PER_CELL = 4;
-
-/**
- * `listInViewport.limit` is public, client-supplied input, so guard it (D5/D37 — validate at the
- * trust boundary): a `0`/negative/non-integer value would silently return nothing, and a value past
- * `MAX_VIEWPORT_LIMIT` would break the read-budget arithmetic above. Fall back to the default for
- * anything that isn't a positive integer, and clamp to the ceiling.
- */
-function sanitizeLimit(limit: number | undefined): number {
-  if (limit === undefined || !Number.isInteger(limit) || limit <= 0) return DEFAULT_VIEWPORT_LIMIT;
-  return Math.min(limit, MAX_VIEWPORT_LIMIT);
-}
 
 /**
  * **A body's `states`: the producer's region answer, and nothing else** (D266).
@@ -8248,10 +8230,10 @@ export async function bodiesCoveringBox(
   ctx: QueryCtx,
   box: { minLat: number; minLng: number; maxLat: number; maxLng: number },
   /**
-   * `maxRows` overrides `CELL_ROW_SCAN_BUDGET` for one call. Only `viewportReadStats` passes it —
-   * "what would this viewport do on a tighter row budget?" is the question you have to be able to
-   * answer *before* changing the constant, and it's the only way to exercise the budget-bound
-   * branches without seeding 1,500 cell rows. The public query never sets it.
+   * `maxRows` overrides `CELL_ROW_SCAN_BUDGET` for one call. Only tests pass it — "what would this
+   * viewport do on a tighter row budget?" is the question you have to be able to answer *before*
+   * changing the constant, and it's the only way to exercise the budget-bound branches without
+   * seeding 1,500 cell rows. No public read sets it.
    */
   opts: { zoom?: number; limit: number; maxRows?: number },
 ): Promise<{
@@ -8366,121 +8348,6 @@ export async function mapRowsCoveringBox(
   };
 }
 
-/**
- * Public: water bodies whose **bbox intersects** the viewport (D5/D48), served off the A01 ladder-grid
- * cell index. A body is indexed under every cell its bbox covers, at a level no finer than the zoom
- * it first draws at, so this query is exactly: *scan the cells covering the viewport, at every rung
- * up to the current zoom.* No margin, no large-body outlier list, no read-cap tuning — see
- * `plans/phases/A01-read-path-durability.md` for the two theorems and
- * `packages/core/src/spatialCells.ts` for the math.
- *
- * **Why the reads are bounded.** Every rung scanned is coarser than or equal to the viewport's own
- * zoom, so its cells are at least as large as the viewport and each rung contributes ~4 of them;
- * within a cell, `by_cell`'s trailing `minVisibleZoom` makes the D49 cutoff a *range on the index*,
- * so a wide zoom reads only the bodies it will actually draw. Both halves are geometry, not a tuned
- * constant — which is the entire point, after two crash fixes whose safety rested on numbers
- * measured against a corpus that then grew 11.6× (PR #10, #11).
- *
- * **Listing is free.** Unlisted bodies (removed / rejected / merged) have no cell rows at all, so
- * there is nothing to filter. The `isListed` check below is a cheap belt-and-braces re-read of the
- * hydrated row, not the load-bearing gate it used to be.
- *
- * **Zoom-scored prominence (D49).** `zoom` is **required**: the completeness guarantee is stated
- * against it (a body's index level is ≤ its `minVisibleZoom`), so a query with no zoom has no
- * bounded set of rungs to scan. Both clients have always passed it.
- */
-export const listInViewport = query({
-  args: { viewport: bbox, limit: v.optional(v.number()), zoom: v.number() },
-  handler: async (ctx, { viewport, limit, zoom }) => {
-    const effectiveLimit = sanitizeLimit(limit);
-    // Floor to the integer bucket `minVisibleZoom` uses so a fractional zoom can't fall between
-    // rungs. (Clients already floor via `zoomForViewport`; this is defense-in-depth.)
-    const z = Math.floor(zoom);
-
-    const { byId, truncated, rowsRead } = await bodiesCoveringBox(ctx, viewport, {
-      zoom: z,
-      limit: effectiveLimit,
-    });
-    if (truncated) {
-      console.warn(
-        `listInViewport stopped early at zoom ${z} with ${byId.size} bodies (render budget ${effectiveLimit}, ${rowsRead} cell rows read); the least prominent bodies were omitted (D5/D49/A01).`,
-      );
-    }
-
-    // Favorites are pinned visible at **every zoom** (Phase 04 map highlight): a viewer's favorited body
-    // that intersects the viewport is included even when its `minVisibleZoom` is above the current zoom,
-    // so a small-but-beloved lake never drops out from under its highlight when you zoom out. Bounded by
-    // a user's handful of favorites; follows merges to the survivor and honors the same `listed` gate.
-    const viewer = await getCurrentProfile(ctx);
-    if (viewer) {
-      const favorites = await ctx.db
-        .query('waterBodyFavorites')
-        .withIndex('by_user', (q) => q.eq('userId', viewer._id))
-        .collect();
-      for (const fav of favorites) {
-        let body = await ctx.db.get(fav.waterBodyId);
-        for (let hops = 0; body?.mergedIntoId !== undefined && hops < 8; hops++) {
-          body = await ctx.db.get(body.mergedIntoId);
-        }
-        if (!body || byId.has(body._id)) continue;
-        // A dormant favorite is pinned — the favorite is what keeps it from going dormant again,
-        // and its owner knows something we don't — but a removed one is not (A07b): a takedown must
-        // not stay highlighted at every zoom for the people who favorited it, and `listForUser`
-        // hides the same favorite.
-        if (
-          isListed(body) &&
-          standingOf(body).standing !== 'removed' &&
-          bboxIntersects(body.bbox, viewport)
-        ) {
-          byId.set(body._id, body);
-        }
-      }
-    }
-    return [...byId.values()];
-  },
-});
-
-/**
- * Internal: what one viewport read actually costs (A01). Same scan as `listInViewport`, returning the
- * counters instead of the bodies.
- *
- * This exists because the constants it measures were wrong for a year without anyone noticing — the
- * 256-row clamp was tuned live against a 9,967-body corpus and never revisited after that corpus grew
- * to 116k, and no test could catch it because `convex-test` doesn't model Convex's read cap. A claim
- * about read cost should be checkable against the real deployment:
- * `pnpm exec convex run waterBodies:viewportReadStats '{"viewport": {...}, "zoom": 12}'`.
- *
- * `maxRows` lowers the row budget for one call, and `names` returns *which* bodies survived rather
- * than how many. Together they answer the question you have to settle before touching
- * `CELL_ROW_SCAN_BUDGET`: when the budget binds, is what's left the most prominent bodies from
- * across the viewport, or everything from the corner the scan started in?
- */
-export const viewportReadStats = internalQuery({
-  args: {
-    viewport: bbox,
-    zoom: v.number(),
-    limit: v.optional(v.number()),
-    maxRows: v.optional(v.number()),
-    names: v.optional(v.boolean()),
-  },
-  handler: async (ctx, { viewport, zoom, limit, maxRows, names }) => {
-    const { byId, truncated, rowsRead, cellsScanned } = await bodiesCoveringBox(ctx, viewport, {
-      zoom: Math.floor(zoom),
-      limit: sanitizeLimit(limit),
-      maxRows,
-    });
-    return {
-      bodies: byId.size,
-      cellsScanned,
-      cellRowsRead: rowsRead,
-      // The read the 4,096 cap actually counts: index rows + one hydrating get per distinct body.
-      approxDocumentReads: cellsScanned + rowsRead + byId.size,
-      truncated,
-      ...(names ? { names: [...byId.values()].map((b) => b.name) } : {}),
-    };
-  },
-});
-
 /** Default parking/approach buffer for coord→lake resolution (Phase 02a §6.2 offline flush + map-open framing).
  *  ~300 m covers a lakeside lot / approach so opening from the car still resolves the lake (S1).
  *  Tunable — Phase 07 lifts it behind admin controls, same "don't bury constants" principle as the
@@ -8491,7 +8358,7 @@ const AUTOSELECT_BUFFER_M = 300;
  * Public: resolve a GPS coord to the listed water body it's on / nearest to within a parking-approach
  * buffer. The server side of the **Phase 02a §6.2 offline flush** for a *coord-only* draft — a report captured
  * off a lake the device hadn't cached, so the client couldn't auto-select it locally (see the mobile
- * body cache). Reuses `listInViewport`'s two-tier centroid + large-body lookup (read-cap-safe: the
+ * body cache). Reuses the map's old viewport read's two-tier centroid + large-body lookup (read-cap-safe: the
  * per-point rectangle is small), then ranks candidates with the shared `nearestBodyForPoint`
  * (buffered `pointInPolygon`, smaller-area tie-break). Returns the (already survivor-listed) body id
  * + name, or null when nothing is within the buffer. Also usable online for a "you're at Lake X" hint.
@@ -8574,7 +8441,7 @@ export async function listedBodiesNearCoord(
       minLng: coord.lng - lngMargin,
       maxLng: coord.lng + lngMargin,
     },
-    { limit: MAX_VIEWPORT_LIMIT },
+    { limit: DEFAULT_VIEWPORT_LIMIT },
   );
   if (truncated) {
     console.warn(
@@ -8588,7 +8455,7 @@ export async function listedBodiesNearCoord(
  * Public: full-text search listed water bodies by name for the map's search box. Uses the
  * `search_name` search index (typo-tolerant, prefix match on the last term) and refines out
  * unlisted bodies (removed / rejected / merged) in JS — `listed` is a *derived* predicate, not a
- * stored field, so it can't be a search `filterField` (same reason `listInViewport` refines in JS).
+ * stored field, so it can't be a search `filterField` (same reason the cell walk refines in JS).
  * Overfetches (`max * 4`) so the post-refine count stays stable — this assumes <75% of a term's
  * top index hits are unlisted. That holds while unlisted bodies (merged/removed/rejected) are a
  * small fraction of the corpus; revisit the multiplier (or page the index) if a large dedup/removal

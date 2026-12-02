@@ -5,7 +5,7 @@
  * ## Why tables of their own
  *
  * Convex reads a document whole, and a body is mostly enrichment the map never draws (summary, wind
- * rose, fetch profile, claims). `waterBodies.listInViewport` read up to a thousand of them a pan, and
+ * rose, fetch profile, claims). The retired viewport read (`listInViewport`) read up to a thousand of them a pan, and
  * re-ran for every open map whenever one was patched — and `lib/bodySummary.ts` patches a body on
  * every report, hazard, confirmation and withdrawal. A map row is the half kilobyte the map draws; an
  * outline row is the outline, at two levels of detail. Neither is touched by a summary.

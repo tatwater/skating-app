@@ -2556,7 +2556,7 @@ async function subAreasCoveringBox(
  * served off `waterBodySubAreaCells` on A01's shared ladder grid.
  *
  * **Why this isn't a fan-out over the bodies already on screen.** The plan's first cut called
- * `listForBodies(waterBodyIds[])` with the ids `waterBodies.listInViewport` returned — a read whose
+ * `listForBodies(waterBodyIds[])` with the ids the map's old viewport read returned — a read whose
  * input is the *render budget*, now 1,000. "Sub-areas only exist on a handful of giants" is a fact
  * about today's data, not a bound, and reasoning from today's data is exactly what A01 exists to
  * retire: `MAX_VIEWPORT_LIMIT = 256` was also fine, against a corpus 11.6× smaller than the one it

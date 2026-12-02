@@ -90,7 +90,7 @@ with mobile via `@skating/core` (D7) — this app only adds the web-specific red
 
 The Map page (`/`) is an **interactive** MapLibre GL map (D5/D6/D47/D48/D49). One `MapView` stays
 mounted under a pathless `_map` layout so pan/zoom survive opening a drawer; the map's viewport bbox
-**and current integer zoom** drive `waterBodies.listInViewport`, where the zoom powers the **D49**
+**and current integer zoom** pick the map's tiles (`mapTiles.mapTile`, B01-3x), where the zoom powers the **D49**
 in-query prominence filter (wide views return the few prominent bodies — a boosted Lake Morey
 guaranteed — not a read-capped slice). On open it frames on the browser geolocation fix when inside
 the pilot region (D12/D20), else the default Vermont view. WebGL needs the DOM, so it's **client-only**

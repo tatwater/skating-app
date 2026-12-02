@@ -212,8 +212,12 @@ describe('mapTile', () => {
       for (const tile of keys) {
         for (const row of (await t.query(api.mapTiles.mapTile, { tile })).rows) held.add(row.id);
       }
-      const old = await t.query(api.waterBodies.listInViewport, { viewport, zoom });
-      for (const body of old) expect(held.has(body._id)).toBe(true);
+      // The retired `listInViewport`'s walk over the viewport itself (signed out: no favorites).
+      const old = await t.run(async (ctx) => [
+        ...(await bodiesCoveringBox(ctx, viewport, { zoom, limit: MAP_TILE_LIMIT })).byId.keys(),
+      ]);
+      expect(old.length).toBeGreaterThan(0);
+      for (const id of old) expect(held.has(id)).toBe(true);
     }
   });
 
@@ -452,13 +456,13 @@ const NOTIF_PREFS = {
 };
 
 describe('the favorites', () => {
-  async function viewer(t: T, favorites: Id<'waterBodies'>[]) {
-    const subject = 'user|fav';
+  async function viewer(t: T, favorites: Id<'waterBodies'>[], who = 'fav') {
+    const subject = `user|${who}`;
     await t.run(async (ctx) => {
       const profileId = await ctx.db.insert('profiles', {
         clerkUserId: subject,
-        displayName: 'fav',
-        username: 'fav',
+        displayName: who,
+        username: who,
         driveTimePrefMinutes: 60,
         profileVisibility: 'public' as const,
         notificationPrefs: NOTIF_PREFS,
@@ -507,6 +511,21 @@ describe('the favorites', () => {
     const rows = await asViewer.query(api.waterBodyFavorites.mapRowsForUser, {});
     expect(rows.map((r) => r.id).sort()).toEqual([pinned, dormant, survivor].sort());
     expect(await t.query(api.waterBodyFavorites.mapRowsForUser, {})).toEqual([]);
+  });
+  test("a viewer's rows are their own favorites, never another person's", async () => {
+    const t = harness();
+    const [mine, theirs] = (await seed(t, [
+      { at: [-73.2, 44.5], r: [0.001, 0.001], n: 8, zoom: 12 },
+      { at: [-73.1, 44.5], r: [0.001, 0.001], n: 8, zoom: 12 },
+    ])) as Id<'waterBodies'>[];
+    const asMe = await viewer(t, [mine as Id<'waterBodies'>], 'me');
+    const asThem = await viewer(t, [theirs as Id<'waterBodies'>], 'them');
+    expect((await asMe.query(api.waterBodyFavorites.mapRowsForUser, {})).map((r) => r.id)).toEqual([
+      mine,
+    ]);
+    expect(
+      (await asThem.query(api.waterBodyFavorites.mapRowsForUser, {})).map((r) => r.id),
+    ).toEqual([theirs]);
   });
 });
 

@@ -4,7 +4,7 @@
  *
  * ## Why tiles
  *
- * `waterBodies.listInViewport` took the exact bounds of every settled pan and read the viewer's
+ * The retired viewport read (`listInViewport`) took the exact bounds of every settled pan and read the viewer's
  * favorites, so Convex cached it per person and per pan, and almost never reused an answer: every pan
  * of every map was a fresh read of up to a thousand whole bodies, and every report on a lake in view
  * re-ran it for every open map (the report patches the body's `summary`). A tile is a fixed square of

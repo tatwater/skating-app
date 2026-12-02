@@ -26,7 +26,7 @@ import type { Doc, Id } from './_generated/dataModel';
 import * as recurringWork from './lib/recurringWork';
 import * as libStanding from './lib/standing';
 import schema from './schema';
-import { restoreRefusal } from './waterBodies';
+import { bodiesCoveringBox, MAP_TILE_LIMIT, restoreRefusal } from './waterBodies';
 
 /**
  * The member cards of a Post page (A10 / D186). Every Post here has one Report, so the report-era
@@ -146,8 +146,11 @@ const cellsFor = (t: ReturnType<typeof convexTest>, id: Id<'waterBodies'>) =>
     (await ctx.db.query('waterBodyCells').collect()).filter((c) => c.waterBodyId === id),
   );
 
+/** The bodies the map's cell walk finds in `VIEWPORT` at `zoom` (what each map tile reads). */
 const inViewport = async (t: ReturnType<typeof convexTest>, zoom: number) =>
-  (await t.query(api.waterBodies.listInViewport, { viewport: VIEWPORT, zoom })).map((b) => b._id);
+  t.run(async (ctx) => [
+    ...(await bodiesCoveringBox(ctx, VIEWPORT, { zoom, limit: MAP_TILE_LIMIT })).byId.keys(),
+  ]);
 
 /** Drive a paginated internal mutation to completion, summing the numeric tallies it returns. */
 async function drain<A extends { cursor?: string }>(
