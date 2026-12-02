@@ -36,7 +36,11 @@ function getDb(): SQLite.SQLiteDatabase {
   return db;
 }
 
-/** The body shape `waterBodies.get` returns (the fields the offline cache needs). */
+/**
+ * The fields the offline cache needs: from `waterBodies.get` (a lake's drawer), or from a map row and
+ * the body's **full** outline (the map, at z11 and closer: `cacheableFromRow` in `mapTiles.ts`, D394)
+ * — the same fields with the same meaning either way, proven in `bodyCache.test.ts`.
+ */
 export interface CacheableBody {
   waterBodyId: string;
   name: string;

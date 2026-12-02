@@ -1,4 +1,13 @@
 import { validateStyleMin } from '@maplibre/maplibre-gl-style-spec';
+import {
+  isActiveRow,
+  type MapRow,
+  mapRowFieldsOf,
+  type OutlineLookup,
+  outlineKey,
+  type PartialStandingInput,
+  type StandingInput,
+} from '@skating/core';
 import { describe, expect, it } from 'vitest';
 import {
   boundsToViewport,
@@ -7,10 +16,10 @@ import {
   frameForCoord,
   MAP_FLAVORS,
   type MappableSubArea,
+  mapRowsToFeatureCollection,
   OSM_ATTRIBUTION,
   putInsToFeatureCollection,
   subAreasToFeatureCollection,
-  waterBodiesToFeatureCollection,
   zoomForViewport,
 } from './waterMap';
 
@@ -112,50 +121,127 @@ describe('buildMapStyle', () => {
   });
 });
 
-describe('waterBodiesToFeatureCollection', () => {
-  it('carries _id/name/type as properties for tap + highlight-filter lookup', () => {
-    const fc = waterBodiesToFeatureCollection([
-      {
-        _id: 'wb1',
-        name: 'Lake Morey',
-        type: 'lake',
-        polygon: { type: 'Point', coordinates: [-72.1, 43.9] },
+/**
+ * Today's feature builder, frozen as the oracle (it was `waterBodiesToFeatureCollection`, fed whole
+ * bodies by `listInViewport`): the map-row builder must draw the same features for the same bodies.
+ */
+function todaysFeatures(
+  bodies: readonly (PartialStandingInput & {
+    _id: string;
+    name: string;
+    type: string;
+    polygon: GeoJSON.Geometry;
+  })[],
+  selfFlaggedIds: ReadonlySet<string> = new Set(),
+  weatherDimmedIds: ReadonlySet<string> = new Set(),
+): GeoJSON.FeatureCollection {
+  return {
+    type: 'FeatureCollection',
+    features: bodies.map((body) => ({
+      type: 'Feature',
+      geometry: body.polygon,
+      properties: {
+        _id: body._id,
+        name: body.name,
+        type: body.type,
+        inactive: !isActiveRow(body),
+        selfFlagged: selfFlaggedIds.has(body._id),
+        weatherDimmed: weatherDimmedIds.has(body._id),
       },
-    ]);
-    expect(fc.type).toBe('FeatureCollection');
-    expect(fc.features).toHaveLength(1);
-    expect(fc.features[0]?.properties).toEqual({
+    })),
+  };
+}
+
+const square = (lng: number, lat: number, d = 0.01): GeoJSON.Polygon => ({
+  type: 'Polygon',
+  coordinates: [
+    [
+      [lng, lat],
+      [lng + d, lat],
+      [lng + d, lat + d],
+      [lng, lat + d],
+      [lng, lat],
+    ],
+  ],
+});
+
+/** A body as the server stores it, every standing the map dims for. */
+function body(id: string, over: Partial<StandingInput> = {}) {
+  return {
+    _id: id,
+    name: `Lake ${id}`,
+    type: 'lakePond' as const,
+    polygon: square(-73 + Number(id.slice(2)) / 10, 44),
+    centroid: { lat: 44.005, lng: -73 },
+    bbox: { minLat: 44, minLng: -73, maxLat: 44.01, maxLng: -72.99 },
+    dedupStatus: 'clean' as const,
+    ...over,
+  };
+}
+
+/** The row the server cuts from a body (core's one rule) and a lookup holding its full outline. */
+function rowOf(b: ReturnType<typeof body>, stamp = 's1'): MapRow {
+  return { id: b._id, ...mapRowFieldsOf(b, { stamp, coarseVertices: 5, fullVertices: 5 }) };
+}
+
+describe('mapRowsToFeatureCollection', () => {
+  const bodies = [
+    body('wb1'),
+    body('wb2', { publicAccess: { verdict: 'none', decidedAt: 1 } }),
+    body('wb3', { publicAccess: { verdict: 'open', decidedAt: 1 } }),
+    body('wb4', { removedAt: 1, removalReason: 'junk' }),
+    body('wb5', { dormant: { since: 1, reason: 'inactive' } }),
+    body('wb6', { reviewStatus: 'pending' }),
+    body('wb7', { dedupStatus: 'suspected_duplicate' }),
+  ];
+  const rows = bodies.map((b) => rowOf(b));
+  const full = new Map(bodies.map((b) => [outlineKey(b._id, 's1', 'full'), b.polygon]));
+  const lookup: OutlineLookup = (id, stamp, lod) => full.get(outlineKey(id, stamp, lod));
+
+  it('draws the same features as today for the same bodies — dim, flags and all', () => {
+    const flagged = new Set(['wb1', 'wb4']);
+    const dimmed = new Set(['wb3', 'wb5']);
+    expect(mapRowsToFeatureCollection(rows, lookup, 'full', flagged, dimmed)).toEqual(
+      todaysFeatures(bodies, flagged, dimmed),
+    );
+    expect(mapRowsToFeatureCollection(rows, lookup, 'full')).toEqual(todaysFeatures(bodies));
+  });
+
+  it('dims every non-active standing (A07b): dormant, no public access and removed', () => {
+    const inactive = mapRowsToFeatureCollection(rows, lookup, 'full').features.map(
+      (f) => f.properties?.inactive,
+    );
+    expect(inactive).toEqual([false, true, false, true, true, false, false]);
+  });
+
+  it('keeps every property present, never absent (A06f: the dim expression compares to true)', () => {
+    const [feature] = mapRowsToFeatureCollection(rows.slice(0, 1), lookup, 'full').features;
+    expect(feature?.properties).toEqual({
       _id: 'wb1',
-      name: 'Lake Morey',
-      type: 'lake',
-      // Always present, never absent (A06f): the shared dim expression compares against `true`, and a
-      // missing property evaluates to null inside an `any`, which throws rather than reading false.
+      name: 'Lake wb1',
+      type: 'lakePond',
       inactive: false,
       selfFlagged: false,
       weatherDimmed: false,
     });
   });
 
-  it('dims every non-active standing (A07b), and the viewer’s own reports (A06f)', () => {
-    const body = {
-      _id: 'wb1',
-      name: 'Lake Morey',
-      type: 'lake',
-      polygon: { type: 'Point' as const, coordinates: [-72.1, 43.9] },
-    };
-    const inactive = (over: Record<string, unknown>) =>
-      waterBodiesToFeatureCollection([{ ...body, ...over }]).features[0]?.properties?.inactive;
-    expect(inactive({ publicAccess: { verdict: 'none', decidedAt: 1 } })).toBe(true);
-    expect(inactive({ publicAccess: { verdict: 'open', decidedAt: 1 } })).toBe(false);
-    expect(inactive({ removedAt: 1 })).toBe(true);
-    expect(inactive({ dormant: { since: 1, reason: 'inactive' } })).toBe(true);
-    expect(
-      waterBodiesToFeatureCollection([body], new Set(['wb1'])).features[0]?.properties?.selfFlagged,
-    ).toBe(true);
+  it('draws from the other level while this one loads, and not at all with neither held', () => {
+    const coarse = square(0, 0, 1);
+    const only: OutlineLookup = (id, _stamp, lod) =>
+      id === 'wb1' && lod === 'coarse' ? coarse : undefined;
+    const fc = mapRowsToFeatureCollection(rows.slice(0, 2), only, 'full');
+    expect(fc.features).toHaveLength(1);
+    expect(fc.features[0]?.geometry).toBe(coarse);
   });
 
-  it('is empty for no bodies', () => {
-    expect(waterBodiesToFeatureCollection([]).features).toEqual([]);
+  it('reads the outline under the row’s own stamp (a redrawn lake draws its new shore)', () => {
+    const moved = rowOf(bodies[0] as ReturnType<typeof body>, 's2');
+    expect(mapRowsToFeatureCollection([moved], lookup, 'full').features).toEqual([]);
+  });
+
+  it('is empty for no rows', () => {
+    expect(mapRowsToFeatureCollection([], lookup, 'coarse').features).toEqual([]);
   });
 });
 

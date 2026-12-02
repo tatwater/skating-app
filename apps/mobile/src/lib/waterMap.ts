@@ -16,8 +16,9 @@ import { layers, namedFlavor } from '@protomaps/basemaps';
 import {
   type BBox,
   composeBasemapLayers,
-  isActiveRow,
-  type PartialStandingInput,
+  type MapRow,
+  type OutlineLod,
+  type OutlineLookup,
   REGION_BOUNDS_CORNERS,
 } from '@skating/core';
 import { themes } from '@skating/design';
@@ -281,59 +282,47 @@ export function subAreasToFeatureCollection(
 }
 
 /**
- * The minimal water-body shape the map consumes from `waterBodies.listInViewport`. `polygon` is the
- * stored GeoJSON geometry; water bodies are Polygon/MultiPolygon in practice.
- */
-export interface MappableBody {
-  _id: string;
-  name: string;
-  type: string;
-  polygon: GeoJSON.Geometry;
-  /**
-   * The standing fields (A07b): `removedAt`, `publicAccess`, `dormant`, `reviewStatus`, `dedupStatus`.
-   * Any body that is not `active` draws dimmed — `isActiveRow` reads them all, so the map cannot
-   * show a dormant lake at full opacity by forgetting a case.
-   */
-  removedAt?: number;
-  removalReason?: PartialStandingInput['removalReason'];
-  publicAccess?: PartialStandingInput['publicAccess'];
-  dormant?: PartialStandingInput['dormant'];
-  reviewStatus?: PartialStandingInput['reviewStatus'];
-  dedupStatus?: PartialStandingInput['dedupStatus'];
-}
-
-/**
- * Water bodies → a GeoJSON `FeatureCollection` for the map's `water` source. The string `_id`/name/
- * type ride along as feature properties: a tap reads `_id` to navigate, and the selection-highlight
- * layer filters on `_id` (RN has no `setFeatureState`, so the highlight is a data-driven filter, not
- * a feature-state flag as on web).
+ * Map rows and their outlines → a GeoJSON `FeatureCollection` for the map's `water` source (B01-3x,
+ * D390). The string `_id`/name/type ride along as feature properties: a tap reads `_id` to navigate,
+ * and the selection-highlight layer filters on `_id` (RN has no `setFeatureState`, so the highlight is
+ * a data-driven filter, not a feature-state flag as on web).
+ *
+ * `inactive` is `standing !== 'active'` — the row's cut of `isActiveRow`, so a dormant or removed lake
+ * draws dimmed as it always has. The outline is the one held at `lod`; a body whose outline at this
+ * level hasn't landed draws from the other level if that one is held (a zoom across z11 swaps coarse
+ * for full without the lake blinking out), and isn't drawn until one is.
  *
  * `selfFlaggedIds` are the bodies **this viewer** has reported as having no public access (A06f) —
  * dimmed for them alone, because an unconfirmed report must not change anyone else's map. Carried as
- * a property rather than a filtered layer so both clients share one opacity expression; that RN gap
- * above is exactly why web puts it in properties too instead of using feature-state as favorites do.
+ * a property rather than a filtered layer so both clients share one opacity expression.
  */
-export function waterBodiesToFeatureCollection(
-  bodies: readonly MappableBody[],
+export function mapRowsToFeatureCollection(
+  rows: readonly MapRow[],
+  outlineOf: OutlineLookup,
+  lod: OutlineLod,
   selfFlaggedIds: ReadonlySet<string> = new Set(),
   /** Bodies the active weather filter did not match (A06h / D166) — drawn dimmed, never hidden. */
   weatherDimmedIds: ReadonlySet<string> = new Set(),
 ): GeoJSON.FeatureCollection {
-  return {
-    type: 'FeatureCollection',
-    features: bodies.map((body) => ({
+  const other: OutlineLod = lod === 'full' ? 'coarse' : 'full';
+  const features: GeoJSON.Feature[] = [];
+  for (const row of rows) {
+    const geometry = outlineOf(row.id, row.stamp, lod) ?? outlineOf(row.id, row.stamp, other);
+    if (geometry === undefined) continue;
+    features.push({
       type: 'Feature',
-      geometry: body.polygon,
+      geometry,
       properties: {
-        _id: body._id,
-        name: body.name,
-        type: body.type,
-        inactive: !isActiveRow(body),
-        selfFlagged: selfFlaggedIds.has(body._id),
-        weatherDimmed: weatherDimmedIds.has(body._id),
+        _id: row.id,
+        name: row.name,
+        type: row.type,
+        inactive: row.standing !== 'active',
+        selfFlagged: selfFlaggedIds.has(row.id),
+        weatherDimmed: weatherDimmedIds.has(row.id),
       },
-    })),
-  };
+    });
+  }
+  return { type: 'FeatureCollection', features };
 }
 
 /** A put-in marker as `putIns.listForBody` returns it — a routable coord + its provenance. */
@@ -369,9 +358,9 @@ export function boundsToViewport(bounds: LngLatBounds): BBox {
 }
 
 /**
- * The integer zoom the D49 filter keys off (`listInViewport`'s `zoom` arg). `minVisibleZoom` is a
- * whole-number bucket and the server keeps bodies with `minVisibleZoom <= zoom`, so we floor the
- * map's fractional zoom: a body surfaces the moment the map reaches its bucket, never a level late.
+ * The integer zoom the bays' viewport read keys off (`subAreas.listInViewport`'s `zoom` arg) and the
+ * offline cache's seed floor is compared with. Floored, so a fractional zoom never reads a level late.
+ * (The lakes themselves read tiles, whose keys `mapTileKeys` floors the same way.)
  */
 export function zoomForViewport(mapZoom: number): number {
   return Math.floor(mapZoom);
