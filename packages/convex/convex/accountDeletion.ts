@@ -66,11 +66,14 @@
 
 import {
   consentPurgeAt,
+  cronReportOf,
   DELETED_DATE_OF_BIRTH,
   DELETED_DISPLAY_NAME,
   DELETION_GRACE_MS,
+  type DeletionStage,
   deletedClerkUserId,
   deletedUsername,
+  RETENTION_COUNTS,
 } from '@skating/core';
 import { ConvexError, v } from 'convex/values';
 import { internal } from './_generated/api';
@@ -79,6 +82,13 @@ import { internalMutation, type MutationCtx, mutation } from './_generated/serve
 import { discardReadings } from './consent';
 import { requireProfile } from './lib/auth';
 import { redactAgedContent } from './lib/contentPurge';
+import {
+  type DeletionStagePage,
+  openDeletionRecord,
+  pruneDeletionRecords,
+  recordDeletionStage,
+  sealDeletionRecord,
+} from './lib/deletionRecords';
 import { reclaimExportBlob } from './lib/exportBundles';
 import { refreshPersonRow } from './lib/peopleRows';
 import { deletePhotoAndBlobs, referencedPhotoIds } from './lib/photoOrphans';
@@ -321,6 +331,7 @@ export const finalizeDueDeletions = internalMutation({
 
     let started = 0;
     let skipped = 0;
+    let overdue = 0;
     for (const profile of due) {
       // Belt to the range query's braces — never queue a profile that hasn't actually asked.
       if (profile.deletionRequestedAt === undefined) {
@@ -342,6 +353,7 @@ export const finalizeDueDeletions = internalMutation({
       // parked — a deletion is attempted every lap until it is done.
       if (profile.deletionRequestedAt + DELETION_GRACE_MS + OVERDUE_MS < now) {
         await recordFailure(ctx, 'finalizeDeletions', profile._id, 'Overdue', now, { park: false });
+        overdue++;
       }
     }
     // Counts of accounts that have since been finalized (or whose deletion was canceled) go.
@@ -390,7 +402,23 @@ export const finalizeDueDeletions = internalMutation({
       redacting++;
     }
 
-    return { due: due.length, started, skipped, redacting };
+    // Finalized chains' records past their 30 days (D403): a few a tick, from the cron's own tick.
+    const pruned = await pruneDeletionRecords(ctx, now);
+
+    return {
+      due: due.length,
+      started,
+      skipped,
+      redacting,
+      pruned,
+      // Worked exactly when a chain was handed out (D401): looking at due accounts changes nothing.
+      cronReport: cronReportOf(RETENTION_COUNTS['finalize account deletions'], {
+        due: due.length,
+        started,
+        overdue,
+        redacting,
+      }),
+    };
   },
 });
 
@@ -484,18 +512,36 @@ async function saveTurn(
  * tombstone keeps the profile id, but this is the stage that reads by it, so it runs before the last
  * write, not after it.
  */
-const STAGES = ['lock', 'redact', 'erase', 'tracks', 'photos', 'consent', 'tombstone'] as const;
+export const STAGES = [
+  'lock',
+  'redact',
+  'erase',
+  'tracks',
+  'photos',
+  'consent',
+  'tombstone',
+] as const satisfies readonly DeletionStage[];
 type Stage = (typeof STAGES)[number];
 
 /**
  * What a stage reports back. `cursor` is threaded only by the stages that *keep* some of what they
  * read — see `severTracks` for why re-`take()`ing would loop forever there.
  */
-interface StageResult {
+interface StageResult extends DeletionStagePage {
   more: boolean;
   cursor?: string;
   /** Rows removed by this page — returned so a test or an operator console can watch it converge. */
   deleted?: number;
+}
+
+/** A stage result's counts, as its record keeps them (D403): never a row's content. */
+function pageOf(result: StageResult): DeletionStagePage {
+  const page: DeletionStagePage = {};
+  if (result.deleted !== undefined) page.deleted = result.deleted;
+  if (result.redacted !== undefined) page.redacted = result.redacted;
+  if (result.severed !== undefined) page.severed = result.severed;
+  if (result.kept !== undefined) page.kept = result.kept;
+  return page;
 }
 
 export const finalizeAccount = internalMutation({
@@ -522,6 +568,12 @@ export const finalizeAccount = internalMutation({
 
     const size = pageSizeFor(pageSize);
     const result = await runStage(ctx, profile, stage, cursor, size);
+    // The chain's record (D403): every page of every stage, in the page's own transaction. The
+    // tombstone records itself and seals the record in its own write (`writeTombstone`), since the
+    // seal clears the pointer this would look it up by.
+    if (stage !== 'tombstone') {
+      await recordDeletionStage(ctx, userId, stage, pageOf(result), !result.more, Date.now());
+    }
     if (result.more) {
       // Same stage again — it hit its page limit.
       await ctx.scheduler.runAfter(0, internal.accountDeletion.finalizeAccount, {
@@ -556,6 +608,8 @@ async function runStage(
 ): Promise<StageResult> {
   switch (stage) {
     case 'lock':
+      // The record opens before the lock's own write (idempotent: a re-driven chain finds its own).
+      await openDeletionRecord(ctx, profile, Date.now());
       await lockAccount(ctx, profile);
       return { more: false };
     case 'redact': {
@@ -578,6 +632,10 @@ async function runStage(
       return {
         more: result.more,
         ...(result.cursor !== undefined ? { cursor: result.cursor } : {}),
+        // Counts for the chain's record: words cleared, and the rows this pass removes outright
+        // (unpublished recordings, bounties, abandoned uploads, edit history).
+        redacted: sumOf(result.redacted),
+        deleted: sumOf(result.erased),
       };
     }
     case 'erase':
@@ -592,6 +650,13 @@ async function runStage(
       await writeTombstone(ctx, profile);
       return { more: false };
   }
+}
+
+/** The sum of a count record's values. */
+function sumOf(counts: Readonly<Record<string, number>>): number {
+  let n = 0;
+  for (const v of Object.values(counts)) n += v;
+  return n;
 }
 
 /**
@@ -844,6 +909,8 @@ async function severTracks(
     .withIndex('by_user', (q) => q.eq('userId', userId))
     .paginate({ cursor: cursor ?? null, numItems: size });
 
+  let deleted = 0;
+  let severed = 0;
   for (const activity of page.page) {
     const report =
       activity.linkedReportId !== undefined ? await ctx.db.get(activity.linkedReportId) : null;
@@ -851,6 +918,7 @@ async function severTracks(
     // The D62 rule, which is D58 gate (1): kept iff linked to a *visible* report.
     if (report?.moderationStatus !== 'visible') {
       await ctx.db.delete(activity._id);
+      deleted++;
       continue;
     }
     if (activity.providerActivityId.startsWith(SEVERED_PREFIX)) continue; // idempotent re-run
@@ -858,9 +926,13 @@ async function severTracks(
       providerActivityId: `${SEVERED_PREFIX}${activity._id}`,
       photoUrls: undefined,
     });
+    severed++;
   }
 
-  return page.isDone ? { more: false } : { more: true, cursor: page.continueCursor };
+  const counts = { deleted, severed };
+  return page.isDone
+    ? { more: false, ...counts }
+    : { more: true, cursor: page.continueCursor, ...counts };
 }
 
 /**
@@ -887,7 +959,7 @@ async function erasePhotos(
     .paginate({ cursor: cursor ?? null, numItems: size });
 
   const next = page.isDone ? { more: false } : { more: true as const, cursor: page.continueCursor };
-  if (page.page.length === 0) return next;
+  if (page.page.length === 0) return { ...next, deleted: 0, kept: 0 };
 
   const referenced = await referencedPhotoIds(ctx, userId);
   if (referenced === null) {
@@ -906,12 +978,16 @@ async function erasePhotos(
     console.error(
       `accountDeletion: reference scan for ${userId} hit its cap at finalization — keeping this page of photos rather than guessing. Captions are already cleared by the redact stage; the blobs need an operator to reconcile.`,
     );
-    return next;
+    return { ...next, deleted: 0, kept: page.page.length };
   }
 
   let deleted = 0;
+  let kept = 0;
   for (const photo of page.page) {
-    if (referenced.has(photo._id)) continue;
+    if (referenced.has(photo._id)) {
+      kept++;
+      continue;
+    }
     const result = await deletePhotoAndBlobs(ctx, photo);
     if (result === 'deleted') {
       deleted++;
@@ -930,8 +1006,9 @@ async function erasePhotos(
       coord: undefined,
       placeOnMap: false,
     });
+    kept++;
   }
-  return { ...next, deleted };
+  return { ...next, deleted, kept };
 }
 
 /**
@@ -966,7 +1043,7 @@ async function severConsent(
       purgeAt,
     });
   }
-  return { more: records.length >= size };
+  return { more: records.length >= size, severed: records.length };
 }
 
 /**
@@ -986,11 +1063,16 @@ async function severConsent(
  */
 async function writeTombstone(ctx: MutationCtx, profile: Doc<'profiles'>): Promise<void> {
   const clerkUserId = profile.clerkUserId;
+  const now = Date.now();
   // Finalized: no longer overdue (D258).
   await clearFailure(ctx, 'finalizeDeletions', profile._id);
+  // The chain's record (D403), in the tombstone's own transaction: its last stage, then sealed — kept
+  // 30 days, and its one pointer to this account cleared, so nothing in it leads back to them.
+  await recordDeletionStage(ctx, profile._id, 'tombstone', {}, true, now);
+  await sealDeletionRecord(ctx, profile._id, now);
   await ctx.db.patch(profile._id, {
     status: 'deleted',
-    deletedAt: Date.now(),
+    deletedAt: now,
     deletionRequestedAt: undefined,
     displayName: DELETED_DISPLAY_NAME,
     username: deletedUsername(profile._id),

@@ -94,6 +94,13 @@ to** — each terms acceptance and each Know Before You Go completion, with the 
 birth they were made under — sealed, severed from the account at finalization, and purged six years
 later. See [the consent record](#the-consent-record-sealed-severed-six-years).
 
+And one more, for 30 days and with nothing that names you: **a record that the deletion ran**. Each
+of the seven finalize stages leaves its dates and its counts — how many pages it took, how many rows
+it deleted, cleared, cut from the account or kept — so an operator can confirm a deletion did what it
+should, or catch one that didn't. It never holds a handle, a name, an email or a sign-in; its one
+pointer to the account is cleared in the same write as the tombstone, so once you're gone it reads as
+*a deleted account*, with dates and numbers. It's deleted 30 days after the deletion finishes.
+
 ---
 
 ## Signing back in, and what canceling can't do
@@ -480,6 +487,7 @@ most likely to want their record — and the moment after confirming is too late
 | Bounty gate analytics referencing them | 180 days, self-expiring | existing prune |
 | Your consent records (terms acceptances, Know Before You Go completions) | while the account lives, then six years past finalization, severed | the finalize `consent` stage, then the daily `purgeDue` |
 | A terms reading that never became an acceptance | 30 days, or finalization | daily `pruneReadings`, and the finalize `erase` stage |
+| The record that your deletion ran (dates and counts per stage, no identity) | 30 days past finalization | the hourly finalize cron |
 
 ---
 
