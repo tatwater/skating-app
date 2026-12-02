@@ -16,7 +16,6 @@
  *   outlines, every byte the backend would count.
  */
 
-import { appendFileSync } from 'node:fs';
 import { NEIGHBOR_TESTED, rankNeighbors } from '@skating/core';
 import { convexTest } from 'convex-test';
 import type { Polygon } from 'geojson';
@@ -114,12 +113,6 @@ function oracle(
   return out;
 }
 
-/** The proof's numbers, appended to the file `GEO_PROOF_OUT` names when a proof run sets it. */
-function proofNote(note: object): void {
-  const out = process.env.GEO_PROOF_OUT;
-  if (out !== undefined && out !== '') appendFileSync(out, `${JSON.stringify(note)}\n`);
-}
-
 const runnerOf = (t: T) => ({ runQuery: t.query.bind(t) as unknown as ActionCtx['runQuery'] });
 
 describe('the completeness oracle over a dev-shaped world', () => {
@@ -173,15 +166,6 @@ describe('the completeness oracle over a dev-shaped world', () => {
       expect(answers.get(w.ids[k] as string)).toMatchObject({ survivors: 1, neighbors: [] });
     }
     const shares = cappedShareAt(answers, [12, 24, 32, 48]);
-    proofNote({
-      world: answers.size,
-      mapCellsCapped: oldCapped,
-      mapCellsFindings: oldFindings.length,
-      mapCellsMissed: oldFindings.reduce((n, f) => n + f.missed.length, 0),
-      mapCellsCappedWrong: oldFindings.filter((f) => f.cappedWrong).length,
-      hubOnMapCells: old.get(hub),
-      geoCappedAt: shares,
-    });
     expect(shares[32]).toBe(1 / answers.size);
     expect(shares[48]).toBe(0);
     expect(oldCapped).toBeGreaterThan(0.5);
@@ -242,29 +226,11 @@ describe('what one search reads', () => {
       });
       cells.push(c);
       if (k === w.roles.longLake || k === w.roles.pond) {
-        proofNote({
-          body: k === w.roles.pond ? 'Webster pond' : 'long lake',
-          geoRead: read.bytes,
-          geoCalls: read.calls,
-          geoTested: rows,
-          mapCells: c,
-          tiles: tiles.length,
-        });
       }
     }
     const sorted = (xs: number[]) => [...xs].sort((a, b) => a - b);
     const at = (xs: number[], q: number) => sorted(xs)[Math.floor((xs.length - 1) * q)] as number;
     const sum = (xs: number[]) => xs.reduce((a, b) => a + b, 0);
-    proofNote({
-      bodies: docs.length,
-      geo: { median: at(geo, 0.5), p99: at(geo, 0.99), max: Math.max(...geo), all: sum(geo) },
-      mapCells: {
-        median: at(cells, 0.5),
-        p99: at(cells, 0.99),
-        max: Math.max(...cells),
-        all: sum(cells),
-      },
-    });
     // The geo search reads less in all, and a typical search reads a few kilobytes of index rows and
     // the outlines it tests, where the map's read hydrated the crowded cell's prominent lakes.
     expect(sum(geo)).toBeLessThan(sum(cells));

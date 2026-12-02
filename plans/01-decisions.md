@@ -11158,3 +11158,76 @@ B01-8g-2b, the page, is cut after it merges, so a day of history accrues on dev 
 it.
 
 **Related:** D375, D386–D390.
+
+## D400 — The neighbor search reads its own zoom-free index, behind a gate (B01)
+
+**Decided (2026-12-02; provisional number).** Every listed body is filed in `waterBodyGeoCells` at its
+size rung only (`GEO_LADDER` z6–z16), each row carrying the body's box, written by one function from
+the shape writer and held by a compiler guard, the suite's audit and the drift repair. The neighbor
+search and the mark walker read it once `geoIndex:setGeoIndexReady` has set the gate, after the
+backfill, a three-pass audit reading 0 and `checkBoxes` reading no outline outside its box; until then
+the old search runs unchanged. A walk keeps the index it was folded with to its end. The map keeps
+`waterBodyCells`.
+
+**Why:** the map's index files a body at the coarser of its size and zoom rungs, so prominent lakes
+piled into coarse cells, and a search that took fourteen rows a cell capped 83% of dev and dropped real
+neighbors. Filed by size, a rung holds bodies of comparable size and a column read never truncates. The
+gate gives one PR and one deploy without a search ever reading a half-built index.
+
+**Related:** D359, D364, D381, D383, D401, D402, D403, D404.
+
+## D401 — The search tests the nearest T survivors of an exact prune; capped means more than T came within reach (B01)
+
+**Decided (2026-12-02, the founder's rulings on T and the order; provisional number).** Candidates are
+every listed body whose box meets the padded box; a candidate whose box lies farther than 30 m from the
+body's outline is dropped (it can't touch, proven with fast-check); the survivors are tested nearest
+first, ties by id, the first `NEIGHBOR_TESTED` (32) whole, each outline from its `full` outline row.
+`neighborsCapped` is `survivors > T`. No score, standing, boost or zoom is read. The founder's rule on
+T stands — 32, unless the census shows under about 1% capped at 12 — and dev's census confirms it
+before the switch.
+
+**Why:** nearest first is the only order under which score and zoom changes reach no search, and it
+tests the likely touches first; the exact prune makes *capped* mean real crowding.
+
+**Related:** D400, D402.
+
+## D402 — What marks a neighbor search after the index, and that the marks change at the deploy (B01)
+
+**Decided (2026-12-02; provisional number).** From the shape writer (`shapeMarks`): a body listed marks
+every body whose box meets its padded box, and itself; unlisted, the same around its old box (its
+holders by the shape writer); a moved box or redrawn outline, around both boxes; a rename, its holders.
+A score, standing, boost or zoom change marks nothing. D364's capped boxes, prominence, cells-and-zoom,
+tipping and own-rows rules are deleted. The marks are not gated: between the deploy and the switch an
+old-path search can go unmarked by a rank change, and the switch's full recompute erases it. An answer
+computed under the rule the gate no longer names is kept stale, either way.
+
+**Why:** facts become a function of geometry, listing and names only, so the marks follow those alone;
+keeping both rule sets alive for the hours before the switch isn't worth the code.
+
+**Related:** D364, D400, D401.
+
+## D403 — A failing mark walk halves, parks, is overtaken, and is retried daily (B01)
+
+**Decided (2026-12-02, the founder's ruling on a stuck walk; provisional number).** `geoWalk.drainMarks`
+is an action driving one mutation a page. A page that throws halves the page (columns, bodies, the
+bytes reserve) down to one column; three failures there park the walk (`stage: 'parked'`), mirrored as
+a `geoMarks` failure that reads red under *retry parked body geometry*, whose Run now counts it. Later
+walks fold and run past a parked one; the daily retry un-parks it at the smallest page; a page that
+goes through clears the failure and doubles the page back.
+
+**Why:** a walk that failed the same way forever blocked every mark behind it with nothing on Health.
+Marks only move `staleAt` forward and a walk's skip is its own, so overtaking never hides a mark the
+parked walk owes.
+
+**Related:** D356, D364, D400.
+
+## D404 — The geo index holds listed bodies only (B01)
+
+**Decided (2026-12-02, the founder's ruling; provisional number).** An unlisted body (removed,
+rejected, merged) has no geo rows; its stored neighbors are its last computed ones, refreshed when it
+is listed again, as before.
+
+**Why:** nothing a skater reads shows an unlisted body's neighbors, and the rows would cost every
+search a little.
+
+**Related:** D364, D400.
