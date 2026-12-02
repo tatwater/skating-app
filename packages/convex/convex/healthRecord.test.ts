@@ -354,7 +354,7 @@ describe('dayJobOf (one cron’s day)', () => {
 describe('the rollup in prune’s own tick', () => {
   /** A week of the hourly geometry sweep's ticks, with trouble on two days. */
   async function seedWeek(t: T) {
-    // Four times a day at its fixed times, 02:20, 08:20, 14:20 and 20:20 UTC (D404, B01-8g-1a).
+    // Four times a day at its fixed times, 02:20, 08:20, 14:20 and 20:20 UTC (D377, B01-8g-1a).
     const job = 'expire bounties';
     const ticks: { at: number; code: number }[] = [];
     for (let d = 8; d >= 1; d--) {

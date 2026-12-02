@@ -457,12 +457,12 @@ export const close = action({
  */
 export const PICKER_SESSION_LIFETIME_MS = 3_600_000;
 
-/** Expired picker sessions a page deletes at most (D405: a full page continues itself). */
+/** Expired picker sessions a page deletes at most (D378: a full page continues itself). */
 const PICKER_SESSIONS_PAGE = 200;
 
 /**
  * Cron: rows past their hour. Their token is dead at Google by then; the row goes too. A full page
- * continues itself through `retentionChain.pass` (D405); reports `deleted` (D401).
+ * continues itself through `retentionChain.pass` (D378); reports `deleted` (D374).
  */
 export const pruneSessions = internalMutation({
   args: {},

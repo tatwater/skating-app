@@ -12,10 +12,10 @@
  * four weather archive crons (D350, B01-8c) — the registry walk weekly on Sunday at 05:00, the two
  * appends daily at 07:00 and 07:15, the gap repair daily at 10:00 — the two other weekly crons
  * (B01-8e, so Health can show their next run): the coverage sweep on Saturday at 05:00 and the
- * missing-geometry walk on Wednesday at 05:00 — and Retention's five daily sweeps (D404, B01-8g-1,
+ * missing-geometry walk on Wednesday at 05:00 — and Retention's five daily sweeps (D377, B01-8g-1,
  * core's `RETENTION_DAILY_TIMES`): last season's notifications at 06:00, departed skaters' photos at
  * 06:10, removed photos at 06:20, orphan photos at 06:30, photo files at 06:40 — and its five
- * six-hourly prunes, four fixed times a day from 02:05 to 02:25 UTC (D404 amended, B01-8g-1a, core's
+ * six-hourly prunes, four fixed times a day from 02:05 to 02:25 UTC (D377 amended, B01-8g-1a, core's
  * `RETENTION_SIX_HOURLY_TIMES`), each comment saying why. The comment above each entry is the one that sat above its registration, moved whole.
  *
  * A cron added with a bare `crons.interval` (rather than an entry here) fails `cronJobs.test.ts`.
@@ -247,7 +247,7 @@ export const CRON_JOBS: readonly CronJobEntry[] = [
   {
     name: 'expire bounties',
     // Four fixed UTC times a day, a few minutes from the other six-hourly prunes so their chains
-    // never start together (D404; was every 6 h from the deploy's phase).
+    // never start together (D377; was every 6 h from the deploy's phase).
     schedule: { sixHourly: RETENTION_SIX_HOURLY_TIMES['expire bounties'] },
     kind: 'mutation',
     fn: internal.bounties.expireBounties,
@@ -337,7 +337,7 @@ export const CRON_JOBS: readonly CronJobEntry[] = [
   {
     name: 'prune oauth states',
     // Four fixed UTC times a day, a few minutes from the other six-hourly prunes so their chains
-    // never start together (D404; was every 6 h from the deploy's phase).
+    // never start together (D377; was every 6 h from the deploy's phase).
     schedule: { sixHourly: RETENTION_SIX_HOURLY_TIMES['prune oauth states'] },
     kind: 'mutation',
     fn: internal.strava.pruneOAuthStates,
@@ -448,7 +448,7 @@ export const CRON_JOBS: readonly CronJobEntry[] = [
   // The inbox's season purge (A08 §1.5): every notification created before this season's July 1 goes,
   // read or not. Daily, bounded, and a no-op for eleven months — the day after the boundary is the one
   // that matters, and a bounded pass means it clears over a few ticks rather than one huge transaction.
-  // Daily at 06:00 UTC since D404 (was every 24 h from the deploy's phase), so Retention can show its
+  // Daily at 06:00 UTC since D377 (was every 24 h from the deploy's phase), so Retention can show its
   // next run: the first of Retention's five sweeps, ten minutes apart (core's `RETENTION_DAILY_TIMES`).
   {
     name: 'purge last season notifications',
@@ -481,7 +481,7 @@ export const CRON_JOBS: readonly CronJobEntry[] = [
   {
     name: 'prune weather cache',
     // Four fixed UTC times a day, a few minutes from the other six-hourly prunes so their chains
-    // never start together (D404; was every 6 h from the deploy's phase).
+    // never start together (D377; was every 6 h from the deploy's phase).
     schedule: { sixHourly: RETENTION_SIX_HOURLY_TIMES['prune weather cache'] },
     kind: 'mutation',
     fn: internal.storageHygiene.pruneWeatherCache,
@@ -496,7 +496,7 @@ export const CRON_JOBS: readonly CronJobEntry[] = [
   {
     name: 'prune forecast cache',
     // Four fixed UTC times a day, a few minutes from the other six-hourly prunes so their chains
-    // never start together (D404; was every 6 h from the deploy's phase).
+    // never start together (D377; was every 6 h from the deploy's phase).
     schedule: { sixHourly: RETENTION_SIX_HOURLY_TIMES['prune forecast cache'] },
     kind: 'mutation',
     fn: internal.storageHygiene.pruneForecastCache,
@@ -611,7 +611,7 @@ export const CRON_JOBS: readonly CronJobEntry[] = [
   // orphan costs only storage and the grace window before a photo is even a candidate is 30 days. Each
   // tick starts a lap (or stands down while one is running); the lap walks every photo past grace from
   // a saved position and owes the unshown ones to the photo settlement, which deletes (D258).
-  // Daily at 06:30 UTC since D404 (was every 24 h): after the departed and removed photos' sweeps, and
+  // Daily at 06:30 UTC since D377 (was every 24 h): after the departed and removed photos' sweeps, and
   // before *sweep photo files*, which retries the files all three leave on the ledger.
   {
     name: 'sweep orphan photos',
@@ -626,7 +626,7 @@ export const CRON_JOBS: readonly CronJobEntry[] = [
 
   // A removed photo's purge (B01-5e, D222): daily, the photos whose 30-day clock is due lose their bytes
   // and keep their rows as tombstones (`photoPurge`); a run takes a bounded page and continues itself.
-  // Daily at 06:20 UTC since D404 (was every 24 h): before *sweep photo files*, which retries the files
+  // Daily at 06:20 UTC since D377 (was every 24 h): before *sweep photo files*, which retries the files
   // a purge leaves owed on the ledger.
   {
     name: 'purge removed photos',
@@ -641,7 +641,7 @@ export const CRON_JOBS: readonly CronJobEntry[] = [
 
   // The stored-files sweep (B01-5e, `lib/photoFiles`): rotation attempts that can't be alive are
   // reconciled and doomed files retried — whatever a photo's own watch can no longer reach.
-  // Daily at 06:40 UTC since D404 (was every 24 h): last of Retention's five, so the files the three
+  // Daily at 06:40 UTC since D377 (was every 24 h): last of Retention's five, so the files the three
   // photo sweeps before it leave on the ledger are retried the same morning.
   {
     name: 'sweep photo files',
@@ -672,7 +672,7 @@ export const CRON_JOBS: readonly CronJobEntry[] = [
   {
     name: 'expire access alerts',
     // Four fixed UTC times a day, a few minutes from the other six-hourly prunes so their chains
-    // never start together (D404; was every 6 h from the deploy's phase).
+    // never start together (D377; was every 6 h from the deploy's phase).
     schedule: { sixHourly: RETENTION_SIX_HOURLY_TIMES['expire access alerts'] },
     kind: 'mutation',
     fn: internal.accessAlerts.expireLapsedAlerts,
@@ -689,7 +689,7 @@ export const CRON_JOBS: readonly CronJobEntry[] = [
    * tombstoned continuously, and a skater who leaves in August has photos from a season that ended in
    * June. Waiting for the next boundary would hold those for eleven months for no reason.
    *
-   * Daily at 06:10 UTC since D404 (was every 24 h from the deploy's phase): after the notifications
+   * Daily at 06:10 UTC since D377 (was every 24 h from the deploy's phase): after the notifications
    * purge and before the other photo sweeps, whose ledger *sweep photo files* (06:40) retries.
    */
   {

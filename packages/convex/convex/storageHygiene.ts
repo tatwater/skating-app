@@ -88,7 +88,7 @@ export const WEATHER_CACHE_RETENTION_MS = 24 * HOUR_MS;
  * points and rows accrue per hour *per point*, not per hour per lake.
  *
  * A page of {@link SWEEP_LIMIT}; a full one continues itself through `retentionChain.pass`, bounded
- * per tick and given up on a page that moves nothing (D405). Reports `deleted` (D401).
+ * per tick and given up on a page that moves nothing (D378). Reports `deleted` (D374).
  */
 export const pruneWeatherCache = internalMutation({
   args: {},
@@ -122,7 +122,7 @@ async function prunePage(
 }
 
 /**
- * **The two cache prunes' pages** (D405, `retentionChain`): each its own `take(SWEEP_LIMIT)` of the
+ * **The two cache prunes' pages** (D378, `retentionChain`): each its own `take(SWEEP_LIMIT)` of the
  * due range, deleted. Behind one object, so a test can make a page stick or throw.
  */
 export const chainPages = {
@@ -173,7 +173,7 @@ export const chainPages = {
 export const purgeLastSeasonNotifications = internalMutation({
   args: {
     now: v.optional(v.number()),
-    /** A continuation's tick clock (D401): its counts go to that tick's run. Absent on the tick. */
+    /** A continuation's tick clock (D374): its counts go to that tick's run. Absent on the tick. */
     tickAt: v.optional(v.number()),
   },
   handler: async (ctx, args) => {
@@ -197,7 +197,7 @@ export const purgeLastSeasonNotifications = internalMutation({
     }
     const counts = { deleted: stale.length };
     const result = { deleted: stale.length, truncated, seasonStart };
-    // A continuation adds to its tick's run (D401, Ma20); only the tick itself reports.
+    // A continuation adds to its tick's run (D374, Ma20); only the tick itself reports.
     if (args.tickAt !== undefined) {
       await addToTickRun(ctx, 'purge last season notifications', tickAt, { ...counts, passes: 1 });
       return result;
@@ -224,7 +224,7 @@ export const purgeLastSeasonNotifications = internalMutation({
  * pruner and then the pruner was never written, which is the same shape as A06b's `hasContours`
  * shipping with no producer.
  *
- * Paged and continued as {@link pruneWeatherCache} is (D405).
+ * Paged and continued as {@link pruneWeatherCache} is (D378).
  */
 export const pruneForecastCache = internalMutation({
   args: {},
@@ -274,7 +274,7 @@ export const sweepOrphanPhotos = internalMutation({
     run: v.optional(v.string()),
     /** Test seam: photos examined per pass at most. */
     limit: v.optional(v.number()),
-    /** The tick that started this lap's chain (D401): a pass adds its counts to that tick's run. */
+    /** The tick that started this lap's chain (D374): a pass adds its counts to that tick's run. */
     tickAt: v.optional(v.number()),
   },
   handler: (ctx, args): Promise<OrphanSweepResult> =>
@@ -373,7 +373,7 @@ export const sweepOrphanPhotos = internalMutation({
           `sweepOrphanPhotos: ${counts.failed} photo(s) could not be examined (${counts.parked} newly parked); the walk went on past them`,
         );
       }
-      // The tick reports (D401: `owed` and `deleted` are its changes); a pass adds to its tick's run.
+      // The tick reports (D374: `owed` and `deleted` are its changes); a pass adds to its tick's run.
       if (args.run === undefined) {
         return {
           ...counts,
@@ -417,7 +417,7 @@ type OrphanSweepResult =
       failed: number;
       parked: number;
       lapDone: boolean;
-      /** The tick's report (D401); a pass's return is never read by the recorder. */
+      /** The tick's report (D374); a pass's return is never read by the recorder. */
       cronReport?: ReturnType<typeof cronReportOf>;
     };
 
@@ -576,7 +576,7 @@ export const sweepExpiredExports = internalMutation({
       await clearFailure(ctx, 'expiredExports', row._id);
       deleted++;
     }
-    // D401: a bundle whose blob outlived the delete is `kept` (its row stays for the next lap).
+    // D374: a bundle whose blob outlived the delete is `kept` (its row stays for the next lap).
     return {
       deleted,
       retained,
@@ -620,7 +620,7 @@ const DEPARTED_PAGE = 25;
 export const sweepDepartedPhotos = internalMutation({
   args: {
     cursor: v.optional(v.string()),
-    /** The tick that started this sweep (D401): a later page adds to that tick's run. */
+    /** The tick that started this sweep (D374): a later page adds to that tick's run. */
     tickAt: v.optional(v.number()),
   },
   handler: async (ctx, { cursor, tickAt: carried }) => {
@@ -658,7 +658,7 @@ export const sweepDepartedPhotos = internalMutation({
     }
     const result = { accounts: page.page.length, done: page.isDone, season };
     const counts = { accounts: page.page.length };
-    // The tick reports (D401: handing accounts out is its change); a later page adds to its run.
+    // The tick reports (D374: handing accounts out is its change); a later page adds to its run.
     if (carried !== undefined) {
       await addToContinuedRun(ctx, 'expire departed skaters photos', carried, counts);
       return result;
@@ -696,7 +696,7 @@ export const expireDepartedPhotos = internalMutation({
     season: v.optional(v.number()),
     /** Test seam: force the hazard scan to cap, so the escalation path is reachable in a test. */
     scanCap: v.optional(v.number()),
-    /** The sweep's tick (D401): each page adds what it did to that tick's run. */
+    /** The sweep's tick (D374): each page adds what it did to that tick's run. */
     tickAt: v.optional(v.number()),
   },
   handler: async (ctx, { userId, cursor, season, scanCap, tickAt }) => {

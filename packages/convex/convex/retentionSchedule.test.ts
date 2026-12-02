@@ -1,6 +1,6 @@
 /**
  * **Retention's fixed times and the truth fix** (B01-8g-1): the five daily sweeps run at core's
- * `RETENTION_DAILY_TIMES` (D404), each its own minute among every fixed-time cron, as are the five
+ * `RETENTION_DAILY_TIMES` (D377), each its own minute among every fixed-time cron, as are the five
  * six-hourly prunes' four times a day (`RETENTION_SIX_HOURLY_TIMES`); and the two photo
  * jobs whose own walk retries their parked rows read *retrying* on Health, never *parked* (D356
  * amended), while the rotation's parked rows stay red.
@@ -43,7 +43,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-describe('the five daily sweeps (D404)', () => {
+describe('the five daily sweeps (D377)', () => {
   test('the registry holds each at its fixed UTC time, and no other Retention cron is daily', () => {
     for (const [job, at] of Object.entries(RETENTION_DAILY_TIMES)) {
       const entry = CRON_JOBS.find((e) => e.name === job);
@@ -92,7 +92,7 @@ function takenMinutes(): Map<number, string[]> {
   return taken;
 }
 
-describe('the five six-hourly prunes (D404, amended at B01-8g-1a)', () => {
+describe('the five six-hourly prunes (D377, amended at B01-8g-1a)', () => {
   test('the registry holds each at its four fixed UTC times, and no other cron is six-hourly', () => {
     for (const [job, at] of Object.entries(RETENTION_SIX_HOURLY_TIMES)) {
       expect(cronJob(job)?.schedule, job).toEqual({ sixHourly: at });

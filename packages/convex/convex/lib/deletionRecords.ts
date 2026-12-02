@@ -1,5 +1,5 @@
 /**
- * **The one writer of `deletionRecords`** (B01-8g-1, D403; the founder's R3): an account deletion's
+ * **The one writer of `deletionRecords`** (B01-8g-1, D376; the founder's R3): an account deletion's
  * chain, as it ran — each of the seven stages' times, pages and counts — so an operator can confirm a
  * deletion did what it should, or catch one that didn't.
  *
@@ -131,7 +131,7 @@ export async function recordDeletionStage(
 
 /**
  * Seal the record at the tombstone: finished, kept {@link DELETION_RECORD_KEEP_MS}, and **its pointer
- * to the account cleared** — after this nothing in it leads back to the person (D403).
+ * to the account cleared** — after this nothing in it leads back to the person (D376).
  */
 export async function sealDeletionRecord(
   ctx: MutationCtx,

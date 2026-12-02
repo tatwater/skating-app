@@ -402,7 +402,7 @@ export const finalizeDueDeletions = internalMutation({
       redacting++;
     }
 
-    // Finalized chains' records past their 30 days (D403): a few a tick, from the cron's own tick.
+    // Finalized chains' records past their 30 days (D376): a few a tick, from the cron's own tick.
     const pruned = await pruneDeletionRecords(ctx, now);
 
     return {
@@ -411,7 +411,7 @@ export const finalizeDueDeletions = internalMutation({
       skipped,
       redacting,
       pruned,
-      // Worked exactly when a chain was handed out or a sealed record deleted (D401): looking at due
+      // Worked exactly when a chain was handed out or a sealed record deleted (D374): looking at due
       // accounts changes nothing.
       cronReport: cronReportOf(RETENTION_COUNTS['finalize account deletions'], {
         due: due.length,
@@ -536,7 +536,7 @@ interface StageResult extends DeletionStagePage {
   deleted?: number;
 }
 
-/** A stage result's counts, as its record keeps them (D403): never a row's content. */
+/** A stage result's counts, as its record keeps them (D376): never a row's content. */
 function pageOf(result: StageResult): DeletionStagePage {
   const page: DeletionStagePage = {};
   if (result.deleted !== undefined) page.deleted = result.deleted;
@@ -570,7 +570,7 @@ export const finalizeAccount = internalMutation({
 
     const size = pageSizeFor(pageSize);
     const result = await runStage(ctx, profile, stage, cursor, size);
-    // The chain's record (D403): every page of every stage, in the page's own transaction. The
+    // The chain's record (D376): every page of every stage, in the page's own transaction. The
     // tombstone records itself and seals the record in its own write (`writeTombstone`), since the
     // seal clears the pointer this would look it up by.
     if (stage !== 'tombstone') {
@@ -1068,7 +1068,7 @@ async function writeTombstone(ctx: MutationCtx, profile: Doc<'profiles'>): Promi
   const now = Date.now();
   // Finalized: no longer overdue (D258).
   await clearFailure(ctx, 'finalizeDeletions', profile._id);
-  // The chain's record (D403), in the tombstone's own transaction: its last stage, then sealed — kept
+  // The chain's record (D376), in the tombstone's own transaction: its last stage, then sealed — kept
   // 30 days, and its one pointer to this account cleared, so nothing in it leads back to them.
   await recordDeletionStage(ctx, profile._id, 'tombstone', {}, true, now);
   await sealDeletionRecord(ctx, profile._id, now);

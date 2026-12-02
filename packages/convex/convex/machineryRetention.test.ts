@@ -1,5 +1,5 @@
 /**
- * **Machinery › Retention's own reads** (B01-8g-1, D402, D403): `waiting` (what three crons have due,
+ * **Machinery › Retention's own reads** (B01-8g-1, D375, D376): `waiting` (what three crons have due,
  * capped) and `deletions` (*Account deletions* as the founder ruled it): the gates, the bounds, the
  * caller's clock, and **who sees a handle** — only a viewer with `people.read`, only while the account
  * exists, never from a finalized chain's record.

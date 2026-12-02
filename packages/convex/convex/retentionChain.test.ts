@@ -1,5 +1,5 @@
 /**
- * **The six continuing prunes** (B01-8g-1, D405; the founder's ruling R5): each cron's tick runs one
+ * **The six continuing prunes** (B01-8g-1, D378; the founder's ruling R5): each cron's tick runs one
  * page and, while a page comes back full, `retentionChain.pass` runs the next as its own nested
  * transaction, adding to the tick's run — at most {@link CHAIN_PASSES_MAX} passes a tick, given up on
  * a page that moves nothing or throws. Driven through the real dispatcher (`cronRuns.tickMutation`)

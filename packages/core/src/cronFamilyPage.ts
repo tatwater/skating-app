@@ -1,5 +1,5 @@
 /**
- * **A cron family's page, and what its crons say they changed** (B01-8g, D400, D401).
+ * **A cron family's page, and what its crons say they changed** (B01-8g, D373, D374).
  *
  * Every family is a Machinery page (D357). The family pages after Weather and Imagery share one
  * scaffold: the family's crons grouped as their board groups them, each row's state from Health's one
@@ -26,7 +26,7 @@ import type { HealthFamily } from './healthFamilies';
 /**
  * **Each family's page, by path** — the families whose page is built or being built on a known path.
  * Read with `HEALTH_FAMILY_PAGE`: a path here draws no link until that table says `built` (the page
- * lands with its route, D400). Weather and Imagery predate the scaffold and keep their own pages.
+ * lands with its route, D373). Weather and Imagery predate the scaffold and keep their own pages.
  */
 export const HEALTH_FAMILY_PATH: Readonly<Partial<Record<HealthFamily, string>>> = {
   weather: '/admin/machinery/weather',
@@ -51,7 +51,7 @@ export interface FamilyCronGroup<Job extends string = string> {
   jobs: readonly Job[];
 }
 
-// ── What a cron says it changed (D401) ───────────────────────────────────────────────────────────
+// ── What a cron says it changed (D374) ───────────────────────────────────────────────────────────
 
 /**
  * **What a family cron reports.** `keys` are every count its report carries, in the order its runs

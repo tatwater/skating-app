@@ -74,7 +74,7 @@ const HOUR_MS = 60 * 60 * 1000;
  * dedicated bounties cell index; at alpha scale it never bites.
  */
 const OPEN_BOUNTY_SCAN_CAP = 200;
-/** Bounties the expiry cron retires per page; a full page continues itself (A01, D405). */
+/** Bounties the expiry cron retires per page; a full page continues itself (A01, D378). */
 const EXPIRE_SWEEP_CAP = 500;
 /**
  * Reports the freshness gate weighs for one body+window (A01). It bounds more than the index scan: the
@@ -864,9 +864,9 @@ export async function fulfillBountyOnHelpful(
  * dedicated `by_status_expires` index so a global sweep never full-scans. Run by the `crons.ts` interval.
  *
  * Bounded per page, not per run (A01): a full page continues itself through `retentionChain.pass`,
- * at most 40 more a tick (D405), so a backlog drains in one tick rather than one page a tick. Each
+ * at most 40 more a tick (D378), so a backlog drains in one tick rather than one page a tick. Each
  * patch moves its bounty out of the `open` prefix, so the front of the range is always the next page.
- * Reports `expired` (D401).
+ * Reports `expired` (D374).
  */
 export const expireBounties = internalMutation({
   args: {},

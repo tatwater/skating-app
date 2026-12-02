@@ -1097,7 +1097,7 @@ export const expireLapsedAlerts = internalMutation({
   },
 });
 
-/** Lapsed alerts a page expires at most; a full page continues itself (D405). */
+/** Lapsed alerts a page expires at most; a full page continues itself (D378). */
 const EXPIRE_ALERTS_PAGE = 200;
 
 /** One page of {@link expireLapsedAlerts}, as a pass's nested transaction. */

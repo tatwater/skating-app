@@ -79,12 +79,12 @@ export interface PurgeRunResult {
   cleared: number;
   failed: number;
   more: boolean;
-  /** The tick's report (D401); a continuation's return is never read by the recorder. */
+  /** The tick's report (D374); a continuation's return is never read by the recorder. */
   cronReport?: CronReport;
 }
 
 /**
- * **What a run reports, or adds to its tick's run** (D401, Ma20): the tick (no `tickAt`) returns its
+ * **What a run reports, or adds to its tick's run** (D374, Ma20): the tick (no `tickAt`) returns its
  * report; a continuation adds its counts to the run its tick wrote (`passes` + 1). A tick that changed
  * nothing wrote no run; a continuation that then changed something opens it
  * (`cronRuns.addToTickRun`, B01-8g-1a).
@@ -119,7 +119,7 @@ export const purgeDuePhotos = internalMutation({
     now: v.optional(v.number()),
     /** Test seam: photos a run takes at most (clamped to `PURGE_PAGE`). */
     limit: v.optional(v.number()),
-    /** A continuation's tick clock (D401): its counts go to that tick's run. Absent on the tick. */
+    /** A continuation's tick clock (D374): its counts go to that tick's run. Absent on the tick. */
     tickAt: v.optional(v.number()),
   },
   handler: async (ctx, args): Promise<PurgeRunResult> => {
@@ -280,7 +280,7 @@ const ATTEMPTS_PER_SWEEP = 20;
 export const sweepPhotoFiles = internalMutation({
   args: {
     now: v.optional(v.number()),
-    /** A continuation's tick clock (D401): its counts go to that tick's run. Absent on the tick. */
+    /** A continuation's tick clock (D374): its counts go to that tick's run. Absent on the tick. */
     tickAt: v.optional(v.number()),
   },
   handler: async (

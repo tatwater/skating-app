@@ -1,7 +1,7 @@
 import type { FamilyCronGroupView, FamilyPageSpec } from './familyModel';
 
 /**
- * **The cron-family page scaffold** (B01-8g, D400), as the seams land it: the props each piece takes.
+ * **The cron-family page scaffold** (B01-8g, D373), as the seams land it: the props each piece takes.
  * W-A builds them (with stories in both modes and tests); W-B mounts them for Retention. Until then
  * each renders nothing, and no route links here (`HEALTH_FAMILY_PAGE.retention` stays `mocked`).
  *
