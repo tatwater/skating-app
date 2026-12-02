@@ -63,7 +63,7 @@ vi.mock('convex/react', () => ({
   }),
 }));
 
-const { useSkaterMapData, rowAsLabelable } = await import('./useSkaterMapData');
+const { useSkaterMapData } = await import('./useSkaterMapData');
 const { exploreMapSpec, defineMapSpec } = await import('./mapSpec');
 
 function row(id: string, over: Partial<MapRow> = {}): MapRow {
@@ -143,20 +143,5 @@ describe('useSkaterMapData', () => {
     );
     expect(view.result.current.offscreen).toBe(true);
     expect(subscribedTiles.size).toBe(0);
-  });
-});
-
-describe('rowAsLabelable', () => {
-  it('reads the anchor as the label point, and an inactive row as not active', () => {
-    const active = rowAsLabelable(row('a', { surfaceAreaSqM: 5 }));
-    expect(active).toEqual({
-      _id: 'a',
-      name: 'a',
-      centroid: { lat: 44.5, lng: -73.21 },
-      interiorPoint: { lat: 44.5, lng: -73.2 },
-      surfaceAreaSqM: 5,
-    });
-    expect(rowAsLabelable(row('d', { standing: 'dormant' })).removedAt).toBe(0);
-    expect(rowAsLabelable(row('r', { standing: 'removed' })).removedAt).toBe(0);
   });
 });

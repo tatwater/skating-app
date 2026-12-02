@@ -265,6 +265,24 @@ vi.mock('convex/react', () => ({
   useConvex: () => convexClient,
 }));
 
+/**
+ * The map's real outline hook and cache, one fresh (memory-only: jsdom has no IndexedDB) per test —
+ * the app's cache is a module singleton, and an outline one test fetched would be held for the next.
+ */
+const outlines: { fetcher: unknown } = { fetcher: undefined };
+let tileRenders = 0;
+vi.mock('@/lib/outlineCache', async (importOriginal) => {
+  const real = await importOriginal<typeof import('@/lib/outlineCache')>();
+  return {
+    ...real,
+    useOutlines: (...args: Parameters<typeof real.useOutlines>) => {
+      tileRenders++;
+      return real.useOutlines(args[0], args[1], args[2], outlines.fetcher as never);
+    },
+  };
+});
+const { OutlineCache, OutlineFetcher } = await import('@/lib/outlineCache');
+
 const { useSkaterMapStore, DEFAULT_MAP_LAYERS, NO_OUTLINES } = await import(
   '@/stores/skaterMapStore'
 );
@@ -413,6 +431,8 @@ beforeEach(() => {
   results.clear();
   queryArgs.clear();
   oneShots.length = 0;
+  outlines.fetcher = new OutlineFetcher(new OutlineCache());
+  tileRenders = 0;
   navigate.mockReset();
   toast.mockReset();
   capture.mockReset();
@@ -586,6 +606,22 @@ describe('data into the map', () => {
       'waterBodies:get',
     ]);
     expect(oneShots.map((c) => c.name)).toContain('mapTiles:mapOutlines');
+  });
+
+  it('settles: once every answer is in, the map’s data stops re-rendering (no loop on the real hooks)', async () => {
+    await mount(exploreMapSpec());
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(50);
+    });
+    const settled = tileRenders;
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(500);
+    });
+    expect(tileRenders).toBe(settled);
+    expect((map().sources.get('water') as GeoJSON.FeatureCollection).features).toHaveLength(2);
+    // Each tile's outlines were asked once, not once a render.
+    const tilesAsked = oneShots.filter((c) => c.name === 'mapTiles:mapOutlines');
+    expect(new Set(tilesAsked.map((c) => JSON.stringify(c.args))).size).toBe(tilesAsked.length);
   });
 
   it('draws no shape before its outline lands, labels it meanwhile, and fills it in once it does', async () => {

@@ -25,7 +25,6 @@ import {
   bountyCountsByBody,
   buildLakeLabels,
   hazardMarksFrom,
-  type LabelableBody,
   labelAnchor,
   labelCountIds,
   mergeHazards,
@@ -55,21 +54,7 @@ export interface ViewportQuery {
 }
 
 const NO_IDS: ReadonlySet<string> = new Set();
-
-/**
- * A map row as the label builder reads a body (until it reads rows itself): its anchor as the
- * interior point, and an inactive row marked removed — the builder asks only whether it is active.
- */
-export function rowAsLabelable(row: MapRow): LabelableBody {
-  return {
-    _id: row.id,
-    name: row.name,
-    centroid: row.centroid,
-    interiorPoint: row.anchor,
-    ...(row.surfaceAreaSqM !== undefined ? { surfaceAreaSqM: row.surfaceAreaSqM } : {}),
-    ...(row.standing !== 'active' ? { removedAt: 0 } : {}),
-  };
-}
+const NO_ROWS: readonly MapRow[] = [];
 
 /** The last defined value, so a re-keyed subscription doesn't blink the map between pans. */
 function useRetained<T>(value: T | undefined, reset: boolean): T | undefined {
@@ -200,7 +185,7 @@ export function useSkaterMapData({
   // names — and passing the stored name straight through left those marks with nothing to say, so
   // hovering them did nothing at all while their named neighbors answered. `resolvePutInName` exists
   // so no surface renders a blank where a label was available; the map was the one that didn't ask.
-  const putInInterior = focusBody ? labelAnchor(focusBody as unknown as LabelableBody) : undefined;
+  const putInInterior = focusBody ? labelAnchor(focusBody) : undefined;
   const interiorKey = putInInterior ? `${putInInterior.lat},${putInInterior.lng}` : '';
   // biome-ignore lint/correctness/useExhaustiveDependencies: keyed on the point's value, not its identity.
   const putInMarks = useMemo<PutInMarkModel[]>(
@@ -247,7 +232,7 @@ export function useSkaterMapData({
   const bountyCounts = useMemo(() => bountyCountsByBody(bounties), [bounties]);
   const labelsOn = spec.layers.labels;
   const showFavorites = spec.layers.favorites;
-  const labelBodies = useMemo(() => (rows ?? []).map(rowAsLabelable), [rows]);
+  const labelBodies = rows ?? NO_ROWS;
   const labelInputs = useMemo(
     () => ({ favoriteIds, bountyCounts, dimmedIds, focusId, showFavorites }),
     [favoriteIds, bountyCounts, dimmedIds, focusId, showFavorites],
