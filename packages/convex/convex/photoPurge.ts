@@ -86,8 +86,8 @@ export interface PurgeRunResult {
 /**
  * **What a run reports, or adds to its tick's run** (D401, Ma20): the tick (no `tickAt`) returns its
  * report; a continuation adds its counts to the run its tick wrote (`passes` + 1). A tick that changed
- * nothing wrote no run, so a continuation that then changed something has none to add to: one log
- * line (counts only) says so.
+ * nothing wrote no run; a continuation that then changed something opens it
+ * (`cronRuns.addToTickRun`, B01-8g-1a).
  */
 async function reportOrAdd(
   ctx: MutationCtx,
@@ -96,10 +96,7 @@ async function reportOrAdd(
   counts: Readonly<Record<string, number>>,
 ): Promise<{ cronReport: CronReport } | Record<string, never>> {
   if (tickAt === undefined) return { cronReport: cronReportOf(RETENTION_COUNTS[job], counts) };
-  const added = await addToTickRun(ctx, job, tickAt, { ...counts, passes: 1 });
-  if (!added && RETENTION_COUNTS[job].changed.some((k) => (counts[k] ?? 0) > 0)) {
-    console.warn(`cron "${job}": a pass changed rows after a quiet tick; no run to add them to`);
-  }
+  await addToTickRun(ctx, job, tickAt, { ...counts, passes: 1 });
   return {};
 }
 

@@ -516,6 +516,36 @@ describe('readReport', () => {
     });
   });
 
+  test('a chained prune’s owed pass is kept as an id’s string, and written only as a real one (B01-8g-1a)', async () => {
+    expect(readReport({ cronReport: { worked: true, pendingPass: 'x'.repeat(64) } }, 0)).toEqual({
+      worked: true,
+      pendingPass: 'x'.repeat(64),
+    });
+    for (const junk of ['', 'x'.repeat(65), 7, null]) {
+      expect(readReport({ cronReport: { worked: true, pendingPass: junk } }, 0)).toEqual({
+        worked: true,
+      });
+    }
+    const t = convexTest(schema, probeModules);
+    const entry = PROBES[0] as CronJobEntry;
+    const record = (pendingPass: string) =>
+      t.run((ctx) =>
+        recorder.recordTick(ctx, entry, {
+          startedAt: T0,
+          finishedAt: T0 + 5,
+          trigger: 'cron',
+          report: { worked: true, pendingPass },
+        }),
+      );
+    const real = await t.run((ctx) =>
+      ctx.scheduler.runAfter(60_000, internal.cronRuns.tickMutation, { job: 'p quiet' }),
+    );
+    await record('not an id');
+    await record(real);
+    const runs = (await all(t)).runs;
+    expect(runs.map((r) => r.pendingPass)).toEqual([undefined, real]);
+  });
+
   test('trimText never cuts through a surrogate pair', () => {
     expect(trimText('ab😀', 3)).toBe('ab');
     expect(trimText('abc', 3)).toBe('abc');

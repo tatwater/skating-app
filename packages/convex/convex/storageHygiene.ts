@@ -390,9 +390,8 @@ export const sweepOrphanPhotos = internalMutation({
 
 /**
  * A continuation's counts added to its tick's run (`cronRuns.addToTickRun`, `passes` + 1). A tick that
- * changed nothing wrote no run, so a pass that then changed something has none to add to: one log
- * line says so (counts only), and the work stands unrecorded on the run list (its rows changed all
- * the same).
+ * changed nothing wrote no run; a pass that then changed something opens it (B01-8g-1a), so the work
+ * is on the run list as any tick's is.
  */
 async function addToContinuedRun(
   ctx: MutationCtx,
@@ -403,10 +402,7 @@ async function addToContinuedRun(
 ): Promise<void> {
   // A page that did nothing adds nothing: no write on the row the fan-out's pages share.
   if (!pass && Object.values(counts).every((n) => n === 0)) return;
-  const added = await addToTickRun(ctx, job, tickAt, pass ? { ...counts, passes: 1 } : counts);
-  if (!added && RETENTION_COUNTS[job].changed.some((k) => (counts[k] ?? 0) > 0)) {
-    console.warn(`cron "${job}": a pass changed rows after a quiet tick; no run to add them to`);
-  }
+  await addToTickRun(ctx, job, tickAt, pass ? { ...counts, passes: 1 } : counts);
 }
 
 /** What one pass of the orphan walk did, or why it stood down. */

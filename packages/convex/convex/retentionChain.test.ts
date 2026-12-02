@@ -18,6 +18,8 @@ import {
   CAPPED_DETAIL,
   CHAIN_PAGE_FNS,
   CHAIN_PASSES_MAX,
+  CUT_OFF_REASON,
+  settleCutOffPass,
   stuckPage,
   stuckReason,
   threwReason,
@@ -316,7 +318,7 @@ describe('the give-up rule', () => {
     expect(await count(t, 'oauthStates')).toBe(300);
   });
 
-  test('a pass whose tick wrote no run still runs its pages to the end, and writes no run', async () => {
+  test('a pass whose tick wrote no run runs its pages to the end in the run it opens (B01-8g-1a)', async () => {
     const t = harness();
     await seedOAuthStates(t, 250);
     await t.mutation(internal.retentionChain.pass, {
@@ -326,7 +328,126 @@ describe('the give-up rule', () => {
     });
     await drain(t);
     expect(await count(t, 'oauthStates')).toBe(0);
+    const runs = await runsOf(t, 'prune oauth states');
+    expect(runs).toHaveLength(1);
+    expect(runs[0]).toMatchObject({
+      startedAt: T0,
+      outcome: 'ok',
+      trigger: 'cron',
+      counts: { deleted: 250, passes: 2 },
+    });
+    expect(runs[0]?.pendingPass).toBeUndefined();
+  });
+
+  test('a pass with nothing to do after a quiet tick writes nothing', async () => {
+    const t = harness();
+    await t.mutation(internal.retentionChain.pass, {
+      job: 'prune oauth states',
+      tickAt: T0,
+      pass: 1,
+    });
     expect(await runsOf(t, 'prune oauth states')).toHaveLength(0);
+  });
+});
+
+// ── A pass that dies outside its catch (B01-8g-1a) ──────────────────────────────────────────────
+
+const scheduledOf = (t: T, id: Id<'_scheduled_functions'> | undefined) =>
+  t.run(async (ctx) => (id === undefined ? null : await ctx.db.system.get(id)));
+
+describe('a pass that dies before it can report', () => {
+  test('the run keeps the pass it owes a report, and the chain clears it as it ends', async () => {
+    const t = harness();
+    await seedOAuthStates(t, 2 * 200 + 50);
+    await tick(t, 'prune oauth states');
+    const [owed] = await runsOf(t, 'prune oauth states');
+    const first = await scheduledOf(t, owed?.pendingPass);
+    expect(first).toMatchObject({ name: 'retentionChain:pass', state: { kind: 'pending' } });
+    await drain(t);
+    const [done] = await runsOf(t, 'prune oauth states');
+    expect(done).toMatchObject({ outcome: 'ok', counts: { deleted: 450, passes: 2 } });
+    expect(done?.pendingPass).toBeUndefined();
+    // A tick that needs no pass owes none.
+    vi.setSystemTime(T0 + 6 * HOUR);
+    await seedOAuthStates(t, 3, T0 + 6 * HOUR - 1);
+    await tick(t, 'prune oauth states');
+    const latest = (await runsOf(t, 'prune oauth states')).at(-1);
+    expect(latest).toMatchObject({ counts: { deleted: 3 } });
+    expect(latest?.pendingPass).toBeUndefined();
+  });
+
+  test('a pass that throws outside its catch: the next tick marks its run failed, then picks up the rest', async () => {
+    const t = harness();
+    await seedOAuthStates(t, 4 * 200);
+    const real = strava.chainPages['prune oauth states'];
+    vi.spyOn(strava.chainPages, 'prune oauth states')
+      .mockImplementationOnce(real)
+      .mockImplementationOnce(async () => ({ changed: 0, full: true, counts: { deleted: 0 } }))
+      .mockImplementation(real);
+    // The stuck pass's own log line is outside its catch: made to throw, it kills the pass.
+    const errors = vi.spyOn(console, 'error').mockImplementationOnce(() => {
+      throw new Error('killed');
+    });
+    await tick(t, 'prune oauth states');
+    await drain(t);
+    const [cut] = await runsOf(t, 'prune oauth states');
+    // Cut off: the run still reads ok, owing pass 1, whose scheduled function failed.
+    expect(cut).toMatchObject({ outcome: 'ok', counts: { deleted: 200 } });
+    expect((await scheduledOf(t, cut?.pendingPass))?.state.kind).toBe('failed');
+
+    errors.mockImplementation(() => {});
+    vi.setSystemTime(T0 + 6 * HOUR);
+    await tick(t, 'prune oauth states');
+    await drain(t);
+    const [marked, next] = await runsOf(t, 'prune oauth states');
+    expect(marked).toMatchObject({
+      outcome: 'failed',
+      error: CUT_OFF_REASON,
+      finishedAt: cut?.finishedAt,
+    });
+    expect(marked?.pendingPass).toBeUndefined();
+    // 600 left: its page and two full passes, and a third that found the range empty.
+    expect(next).toMatchObject({ outcome: 'ok', counts: { deleted: 600, passes: 3 } });
+    expect(await count(t, 'oauthStates')).toBe(0);
+    expect(errors).toHaveBeenCalled();
+  });
+
+  test('a canceled pass is cut off too; a pending one is left alone; a ran one owes nothing', async () => {
+    const t = harness();
+    await seedOAuthStates(t, 2 * 200);
+    await tick(t, 'prune oauth states');
+    const [run] = await runsOf(t, 'prune oauth states');
+    const id = run?.pendingPass as Id<'_scheduled_functions'>;
+    // Still pending at the next check: untouched.
+    expect(await t.run((ctx) => settleCutOffPass(ctx, 'prune oauth states'))).toBe(false);
+    expect((await runsOf(t, 'prune oauth states'))[0]?.pendingPass).toBe(id);
+    // A mark left on a pass that ran is cleared, the run untouched.
+    await drain(t);
+    await t.run((ctx) => ctx.db.patch(run?._id as Id<'cronRuns'>, { pendingPass: id }));
+    expect(await t.run((ctx) => settleCutOffPass(ctx, 'prune oauth states'))).toBe(false);
+    const ran = (await runsOf(t, 'prune oauth states'))[0];
+    expect(ran).toMatchObject({ outcome: 'ok' });
+    expect(ran?.pendingPass).toBeUndefined();
+    // Canceled: cut off.
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const canceled = await t.run(async (ctx) => {
+      const sid = await ctx.scheduler.runAfter(60_000, internal.retentionChain.pass, {
+        job: 'prune oauth states',
+        tickAt: T0,
+        pass: 9,
+      });
+      await ctx.scheduler.cancel(sid);
+      return sid;
+    });
+    await t.run((ctx) => ctx.db.patch(run?._id as Id<'cronRuns'>, { pendingPass: canceled }));
+    expect(await t.run((ctx) => settleCutOffPass(ctx, 'prune oauth states'))).toBe(true);
+    expect((await runsOf(t, 'prune oauth states'))[0]).toMatchObject({
+      outcome: 'failed',
+      error: CUT_OFF_REASON,
+    });
+    // No run at all, or a newest run that owes nothing: nothing to settle.
+    expect(await t.run((ctx) => settleCutOffPass(ctx, 'expire bounties'))).toBe(false);
+    expect(await t.run((ctx) => settleCutOffPass(ctx, 'prune oauth states'))).toBe(false);
   });
 });
 

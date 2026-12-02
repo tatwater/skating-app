@@ -3,16 +3,28 @@
  * D401; Ma20 for the Retention walks): each tick returns `cronReport` by core's `cronReportOf` (quiet
  * unless a *changed* count is above zero, a tick whose items only failed quiet too); each later page —
  * the notifications purge's, the orphan lap's, the departed fan-out's, the photo jobs' — adds its
- * counts to the run its tick wrote through `cronRuns.addToTickRun`, and a tick with no run makes its
- * continuations write nothing.
+ * counts to the run its tick wrote through `cronRuns.addToTickRun`; a continuation of a tick that
+ * wrote no run opens the run the tick would have written when it changed something or failed
+ * (B01-8g-1a), and writes nothing otherwise.
  */
 
-import { RETENTION_COUNTS, type RetentionJob, seasonOf, seasonStartMs } from '@skating/core';
+import {
+  CRON_TICK_CODES,
+  cronTickBucketMs,
+  cronTickBucketStart,
+  packTick,
+  RETENTION_COUNTS,
+  type RetentionJob,
+  seasonOf,
+  seasonStartMs,
+  unpackTick,
+} from '@skating/core';
 import type { FunctionReference } from 'convex/server';
 import { convexTest } from 'convex-test';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { internal } from './_generated/api';
 import type { Id } from './_generated/dataModel';
+import { cronJob, cronPeriodMs } from './cronJobs';
 import { addToTickRun, RUN_COUNTS_MAX, RUN_ERROR_MAX, TICK_RUN_WINDOW_MS } from './cronRuns';
 import { PHOTO_ORPHAN_GRACE_MS } from './lib/photoOrphans';
 import * as recurringWork from './lib/recurringWork';
@@ -114,6 +126,46 @@ const tick = (t: T, job: string) => t.mutation(internal.cronRuns.tickMutation, {
 const drain = (t: T) => t.finishAllScheduledFunctions(vi.runAllTimers, 200);
 const runsOf = (t: T, job: string) =>
   t.run(async (ctx) => (await ctx.db.query('cronRuns').collect()).filter((r) => r.job === job));
+const heartbeatOf = (t: T, job: string) =>
+  t.run((ctx) =>
+    ctx.db
+      .query('cronHeartbeats')
+      .withIndex('by_job', (q) => q.eq('job', job))
+      .first(),
+  );
+const tickCodesOf = (t: T, job: string) =>
+  t.run(async (ctx) =>
+    (await ctx.db.query('cronTicks').collect())
+      .filter((r) => r.job === job)
+      .flatMap((r) => r.ticks.map((p) => unpackTick(p).code)),
+  );
+
+/** A quiet tick as the recorder writes one: its heartbeat (last tick `ok`) and its strip mark. */
+async function seedQuietTick(t: T, job: string, at: number, lastRunId?: Id<'cronRuns'>) {
+  const entry = cronJob(job);
+  if (entry === null) throw new Error(job);
+  const bucketMs = cronTickBucketMs(cronPeriodMs(entry.schedule));
+  const bucketStart = cronTickBucketStart(at, bucketMs);
+  await t.run(async (ctx) => {
+    await ctx.db.insert('cronHeartbeats', {
+      job,
+      lastTickAt: at,
+      lastOutcome: 'ok' as const,
+      lastMs: 5,
+      lastOkAt: at,
+      failStreak: 0,
+      ...(lastRunId !== undefined ? { lastRunId } : {}),
+    });
+    await ctx.db.insert('cronTicks', {
+      job,
+      bucketStart,
+      bucketMs,
+      ticks: [packTick(Math.floor((at - bucketStart) / 1000), CRON_TICK_CODES.ok)],
+      ms: [5],
+      keepUntil: bucketStart + bucketMs + 35 * DAY,
+    });
+  });
+}
 
 // ── addToTickRun ────────────────────────────────────────────────────────────────────────────────
 
@@ -142,33 +194,111 @@ describe('addToTickRun', () => {
     expect(rows.later?.counts).toEqual({ deleted: 1 });
   });
 
-  test('no run of its tick (a quiet tick, or yesterday’s run only): false, nothing written', async () => {
+  test('no run of its tick and nothing changed (a quiet tick, or yesterday’s run only): false, nothing written', async () => {
     const t = harness();
     const yesterday = await seedRun(t, 'purge removed photos', T0 - DAY, { purged: 3 });
     const before = await t.run((ctx) => ctx.db.get(yesterday));
-    expect(await t.run((ctx) => addToTickRun(ctx, 'purge removed photos', T0, { purged: 1 }))).toBe(
-      false,
-    );
+    const quiet = { examined: 4, purged: 0, failed: 2, passes: 1 };
+    expect(await t.run((ctx) => addToTickRun(ctx, 'purge removed photos', T0, quiet))).toBe(false);
     expect(await t.run((ctx) => ctx.db.get(yesterday))).toEqual(before);
-    // Just outside the window is another tick's run.
+    // Just outside the window is another tick's run, never added to.
     await seedRun(t, 'purge removed photos', T0 - TICK_RUN_WINDOW_MS - 1);
-    expect(await t.run((ctx) => addToTickRun(ctx, 'purge removed photos', T0, { purged: 1 }))).toBe(
-      false,
-    );
+    expect(await t.run((ctx) => addToTickRun(ctx, 'purge removed photos', T0, quiet))).toBe(false);
+    // A job the registry doesn't hold never gets a run, whatever it says it changed.
     expect(await t.run((ctx) => addToTickRun(ctx, 'other job', T0, { purged: 1 }))).toBe(false);
+    expect(await runsOf(t, 'purge removed photos')).toHaveLength(2);
+  });
+
+  test('no run of its tick but the pass changed something: the run the tick would have written (B01-8g-1a)', async () => {
+    const t = harness();
+    const yesterday = await seedRun(t, 'sweep orphan photos', T0 - DAY, { deleted: 3 });
+    // The quiet tick, as the recorder left it: its heartbeat and its `ok` mark on the strip.
+    const stamp = T0 - 400;
+    await seedQuietTick(t, 'sweep orphan photos', stamp, yesterday);
+    vi.setSystemTime(T0 + 3_000);
+    const counts = { examined: 50, owed: 2, deleted: 0, passes: 1 };
+    expect(await t.run((ctx) => addToTickRun(ctx, 'sweep orphan photos', T0, counts))).toBe(true);
+    const runs = (await runsOf(t, 'sweep orphan photos')).filter((r) => r._id !== yesterday);
+    expect(runs).toHaveLength(1);
+    expect(runs[0]).toMatchObject({
+      startedAt: T0,
+      finishedAt: T0 + 3_000,
+      outcome: 'ok',
+      trigger: 'cron',
+      counts,
+      keepUntil: T0 + 30 * DAY,
+    });
+    expect(runs[0]?.byUserId).toBeUndefined();
+    // The heartbeat's last run is it, and its last tick worked; the strip's mark says so too.
+    const hb = await heartbeatOf(t, 'sweep orphan photos');
+    expect(hb).toMatchObject({ lastRunId: runs[0]?._id, lastOutcome: 'worked' });
+    expect(await tickCodesOf(t, 'sweep orphan photos')).toEqual([CRON_TICK_CODES.worked]);
+    // The next pass adds to it, as to any tick's run.
+    expect(
+      await t.run((ctx) => addToTickRun(ctx, 'sweep orphan photos', T0, { deleted: 2, passes: 1 })),
+    ).toBe(true);
+    const after = await t.run((ctx) => ctx.db.get(runs[0]?._id as Id<'cronRuns'>));
+    expect(after?.counts).toEqual({ examined: 50, owed: 2, deleted: 2, passes: 2 });
+    expect(await tickCodesOf(t, 'sweep orphan photos')).toEqual([CRON_TICK_CODES.worked]);
+  });
+
+  test('a pass that only failed after a quiet tick opens a failed run; its tick stays quiet on the strip', async () => {
+    const t = harness();
+    await seedQuietTick(t, 'expire bounties', T0 - 100);
+    expect(
+      await t.run((ctx) =>
+        addToTickRun(ctx, 'expire bounties', T0, { passes: 1 }, { failure: 'the page broke' }),
+      ),
+    ).toBe(true);
+    const runs = await runsOf(t, 'expire bounties');
+    expect(runs).toHaveLength(1);
+    expect(runs[0]).toMatchObject({ outcome: 'failed', error: 'the page broke', startedAt: T0 });
+    expect(await heartbeatOf(t, 'expire bounties')).toMatchObject({
+      lastRunId: runs[0]?._id,
+      lastOutcome: 'ok',
+    });
+    expect(await tickCodesOf(t, 'expire bounties')).toEqual([CRON_TICK_CODES.ok]);
+  });
+
+  test('a run opened late never moves a newer tick’s heartbeat, nor a mark outside the window', async () => {
+    const t = harness();
+    // The heartbeat's last tick is a later one; the strip's only mark is older than the window.
+    await seedQuietTick(t, 'purge removed photos', T0 - TICK_RUN_WINDOW_MS - 2_000);
+    await t.run(async (ctx) => {
+      const hb = await ctx.db.query('cronHeartbeats').first();
+      if (hb !== null) await ctx.db.patch(hb._id, { lastTickAt: T0 + DAY });
+    });
+    expect(await t.run((ctx) => addToTickRun(ctx, 'purge removed photos', T0, { purged: 1 }))).toBe(
+      true,
+    );
+    const hb = await heartbeatOf(t, 'purge removed photos');
+    expect(hb?.lastRunId).toBeUndefined();
+    expect(hb?.lastOutcome).toBe('ok');
+    expect(await tickCodesOf(t, 'purge removed photos')).toEqual([CRON_TICK_CODES.ok]);
+    // No strip row at all for the bucket: the run is written all the same.
+    expect(await t.run((ctx) => addToTickRun(ctx, 'sweep photo files', T0, { deleted: 1 }))).toBe(
+      true,
+    );
+    expect(await runsOf(t, 'sweep photo files')).toHaveLength(1);
   });
 
   test('a failure marks the run failed with its reason, trimmed; a detail replaces the headline', async () => {
     const t = harness();
     const run = await seedRun(t, 'expire bounties', T0, { expired: 500 });
     await t.run((ctx) =>
-      addToTickRun(ctx, 'expire bounties', T0, { passes: 1 }, 'x'.repeat(RUN_ERROR_MAX + 50)),
+      addToTickRun(
+        ctx,
+        'expire bounties',
+        T0,
+        { passes: 1 },
+        { failure: 'x'.repeat(RUN_ERROR_MAX + 50) },
+      ),
     );
     const row = await t.run((ctx) => ctx.db.get(run));
     expect(row).toMatchObject({ outcome: 'failed', counts: { expired: 500, passes: 1 } });
     expect(row?.error).toHaveLength(RUN_ERROR_MAX);
     await t.run((ctx) =>
-      addToTickRun(ctx, 'expire bounties', T0, { expired: 1 }, undefined, 'the rest wait'),
+      addToTickRun(ctx, 'expire bounties', T0, { expired: 1 }, { detail: 'the rest wait' }),
     );
     expect(await t.run((ctx) => ctx.db.get(run))).toMatchObject({
       outcome: 'failed',

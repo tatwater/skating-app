@@ -6200,6 +6200,13 @@ export default defineSchema({
      * recorded*).
      */
     causes: v.optional(v.array(cronCauseTally)),
+    /**
+     * A chained prune's continuation still owed a report (B01-8g-1a, D405): the pass its tick or its
+     * last pass scheduled. Cleared by the pass as it adds its counts; one the job's next tick finds
+     * failed, canceled or gone died before it could report, and that tick marks this run failed
+     * (`retentionChain.settleCutOffPass`). Absent on every other run.
+     */
+    pendingPass: v.optional(v.id('_scheduled_functions')),
     keepUntil: v.number(),
   })
     .index('by_job_started', ['job', 'startedAt'])
