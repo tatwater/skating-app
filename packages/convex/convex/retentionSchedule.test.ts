@@ -10,9 +10,11 @@ import { convexTest } from 'convex-test';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { api } from './_generated/api';
 import { CRON_JOBS } from './cronJobs';
+import { PICKER_SESSION_LIFETIME_MS } from './googlePhotos';
 import { HEALTH_WORK_OF, healthWorkOf, RETRIED_BY_ITS_WALK } from './lib/cronJobState';
 import type { FailingJob } from './lib/enums';
 import schema from './schema';
+import { WEATHER_CACHE_RETENTION_MS } from './storageHygiene';
 
 const modules = import.meta.glob('./**/*.*s');
 const harness = () => convexTest(schema, modules);
@@ -189,5 +191,12 @@ describe('the photo walks’ parked rows are still retrying (D356 amended)', () 
       failing: 0,
       parked: 1,
     });
+  });
+});
+
+describe('the keep durations the retention ruler draws', () => {
+  test('a picker session lives an hour; a cache row is kept a day past its hour', () => {
+    expect(PICKER_SESSION_LIFETIME_MS).toBe(HOUR);
+    expect(WEATHER_CACHE_RETENTION_MS).toBe(24 * HOUR);
   });
 });

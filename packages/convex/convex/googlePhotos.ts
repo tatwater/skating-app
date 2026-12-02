@@ -279,7 +279,7 @@ export const complete = action({
       if (!session) return await fail('failed');
       opened = { id: session.id, token: token.access_token };
 
-      const tokenExpiresAt = now + (token.expires_in ?? 3600) * 1000;
+      const tokenExpiresAt = now + (token.expires_in ?? PICKER_SESSION_LIFETIME_MS / 1000) * 1000;
       const { stored } = await ctx.runMutation(internal.googlePhotos.storeSession, {
         userId: claim.userId,
         state: args.state,
@@ -450,6 +450,12 @@ export const close = action({
     return null;
   },
 });
+
+/**
+ * A picker session's lifetime when Google's token says none (`expires_in` absent): one hour, Google's
+ * own. A session row is kept no longer than its token (or the picker's own expiry, if sooner).
+ */
+export const PICKER_SESSION_LIFETIME_MS = 3_600_000;
 
 /** Expired picker sessions a page deletes at most (D405: a full page continues itself). */
 const PICKER_SESSIONS_PAGE = 200;

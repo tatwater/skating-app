@@ -78,7 +78,7 @@ const HOUR_MS = 60 * 60 * 1000;
  * 24 hours rather than 1 is pure margin — for clock skew and for a caller that passes a slightly-past
  * `nowMs` — bought at the cost of a day's rows.
  */
-const WEATHER_CACHE_RETENTION_MS = 24 * HOUR_MS;
+export const WEATHER_CACHE_RETENTION_MS = 24 * HOUR_MS;
 
 /**
  * Delete `weatherCache` rows whose hour bucket has passed.
