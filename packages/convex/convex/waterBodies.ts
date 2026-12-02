@@ -1458,59 +1458,63 @@ export const importCanonical = internalMutation({
         const honored = honorSettled(existing, item);
         settledHeld += honored.held ?? 0;
         raisedAgain += honored.raised ?? 0;
-        const patch = {
-          // `name` + `nameClaims` + `searchText` together, because a moderator's pick outranks the
-          // import and the three must never disagree. See `nameFields`.
-          ...nameFields(existing, item, honored.keptName),
-          // A moderator's class outranks the catalogs' (B01-3d), as a moderator's name does, and a
-          // held class *Keep* outranks the ranking (`keptClass`); the import's own ranking is kept
-          // beside it, for a clear to put back.
-          type: existing.moderatorClass ?? honored.keptClass ?? item.type,
-          baseClass: item.type,
-          ...classClaimFields(item),
-          ...classRefusalFields(item),
-          ...absorbedFeatureFields(item),
-          ...duplicateOfFields(item),
-          // **`source` is deliberately NOT patched, and it is not the same question as
-          // `geometrySource`** (second audit, 2026-08-06 — noted because this was "fixed" and then
-          // un-fixed within the hour).
-          //
-          // The audit flagged that a body first imported from OSM and now drawn by NHD keeps
-          // `source: 'osm'` for ever, which reads like staleness. It is not: **`source` and
-          // `externalId` are one pair**, describing where this row *arrived* from, and `externalId`
-          // cannot move — the contour tiles are stamped with it (D93). Patching `source` alone
-          // separates the pair, and `richnessFor` reads exactly that pair to find a body's contour
-          // coverage — so "correcting" it would look up `('nhd', 'way/123')`, match nothing, and
-          // silently drop `hasContours` from the A06c §4.2 prominence score of every body whose geometry
-          // source changed.
-          //
-          // Whose outline we drew is `geometrySource`, which IS patched, three lines down. The two
-          // disagreeing is the design working, not drift.
-          polygon: item.polygon,
-          bbox: item.bbox,
-          centroid: item.centroid,
-          representativePoint: item.centroid,
-          surfaceAreaSqM: item.surfaceAreaSqM,
-          // Out of region: kept as stored, never relabeled out of the map (see `regionStatesOf`).
-          // The rule's ingredient kept apart from the pins; out of region, the stored one stands.
-          // No town holds its shore: the stored rule half stands, pinned or not.
-          ...regionStatesFields(states.length === 0 ? ruleStatesOf(existing) : states, pins),
-          ...scores,
-          ...shapeFields(item),
-          ...mergeFields(item, honored),
-          // Stamped on every touch, so step 6 can find the rows this campaign never mentioned.
-          // Left alone when the caller names no campaign: a partial load must not make the whole
-          // corpus look re-affirmed by a run that only saw one state.
-          ...(campaignId ? { lastCampaignId: campaignId } : {}),
-          // **Every id the record asserts, and nothing it merely fails to mention.** The old rule
-          // withheld `nhdId` entirely so a reconciliation survived a re-import; that was right when
-          // an incoming record was one catalog's view, and too strict now that the merge resolves
-          // all three ids before emitting — it would freeze the corpus at whatever the first
-          // reconciliation guessed. Overwriting unconditionally is the opposite error and a far
-          // worse one; see `assertedCatalogIds`.
-          ...assertedCatalogIds(item),
-        };
-        await ctx.db.patch(existing._id, patch);
+        let patch: Partial<Doc<'waterBodies'>>;
+        // Assigned inside the call, so every writer guard reading this patch's literal still sees it.
+        await ctx.db.patch(
+          existing._id,
+          (patch = {
+            // `name` + `nameClaims` + `searchText` together, because a moderator's pick outranks the
+            // import and the three must never disagree. See `nameFields`.
+            ...nameFields(existing, item, honored.keptName),
+            // A moderator's class outranks the catalogs' (B01-3d), as a moderator's name does, and a
+            // held class *Keep* outranks the ranking (`keptClass`); the import's own ranking is kept
+            // beside it, for a clear to put back.
+            type: existing.moderatorClass ?? honored.keptClass ?? item.type,
+            baseClass: item.type,
+            ...classClaimFields(item),
+            ...classRefusalFields(item),
+            ...absorbedFeatureFields(item),
+            ...duplicateOfFields(item),
+            // **`source` is deliberately NOT patched, and it is not the same question as
+            // `geometrySource`** (second audit, 2026-08-06 — noted because this was "fixed" and then
+            // un-fixed within the hour).
+            //
+            // The audit flagged that a body first imported from OSM and now drawn by NHD keeps
+            // `source: 'osm'` for ever, which reads like staleness. It is not: **`source` and
+            // `externalId` are one pair**, describing where this row *arrived* from, and `externalId`
+            // cannot move — the contour tiles are stamped with it (D93). Patching `source` alone
+            // separates the pair, and `richnessFor` reads exactly that pair to find a body's contour
+            // coverage — so "correcting" it would look up `('nhd', 'way/123')`, match nothing, and
+            // silently drop `hasContours` from the A06c §4.2 prominence score of every body whose geometry
+            // source changed.
+            //
+            // Whose outline we drew is `geometrySource`, which IS patched, three lines down. The two
+            // disagreeing is the design working, not drift.
+            polygon: item.polygon,
+            bbox: item.bbox,
+            centroid: item.centroid,
+            representativePoint: item.centroid,
+            surfaceAreaSqM: item.surfaceAreaSqM,
+            // Out of region: kept as stored, never relabeled out of the map (see `regionStatesOf`).
+            // The rule's ingredient kept apart from the pins; out of region, the stored one stands.
+            // No town holds its shore: the stored rule half stands, pinned or not.
+            ...regionStatesFields(states.length === 0 ? ruleStatesOf(existing) : states, pins),
+            ...scores,
+            ...shapeFields(item),
+            ...mergeFields(item, honored),
+            // Stamped on every touch, so step 6 can find the rows this campaign never mentioned.
+            // Left alone when the caller names no campaign: a partial load must not make the whole
+            // corpus look re-affirmed by a run that only saw one state.
+            ...(campaignId ? { lastCampaignId: campaignId } : {}),
+            // **Every id the record asserts, and nothing it merely fails to mention.** The old rule
+            // withheld `nhdId` entirely so a reconciliation survived a re-import; that was right when
+            // an incoming record was one catalog's view, and too strict now that the merge resolves
+            // all three ids before emitting — it would freeze the corpus at whatever the first
+            // reconciliation guessed. Overwriting unconditionally is the opposite error and a far
+            // worse one; see `assertedCatalogIds`.
+            ...assertedCatalogIds(item),
+          }),
+        );
         // An id the line found only on a tombstone now lives on this body (D331): off the tombstone,
         // so each catalog id is on one row — the live one — and the next campaign finds it there.
         for (const r of followed.redirected) {
@@ -1609,41 +1613,45 @@ export const importCanonical = internalMutation({
         // and every new-region import a season of dead map; the rollover is the honest clock.
         const scores = scoreFields({ surfaceAreaSqM: item.surfaceAreaSqM, active: true });
         const waterBodyKey = `wb_${crypto.randomUUID()}`;
-        const doc: WithoutSystemFields<Doc<'waterBodies'>> = {
-          ...nameFields(undefined, item),
-          type: item.type,
-          baseClass: item.type,
-          ...classClaimFields(item),
-          ...classRefusalFields(item),
-          ...absorbedFeatureFields(item),
-          ...duplicateOfFields(item),
-          source: item.source,
-          externalId: item.externalId,
-          // **Minted at insert, so no row is ever without one.** `mintWaterBodyKeys` exists to
-          // backfill the rows that predate the field; a body created after it should not need that
-          // pass to have run, or the corpus acquires a second class of row whose tile stamp is
-          // pending. Same `wb_` prefix and opaque UUID (D93).
-          waterBodyKey,
-          // Identity alongside the key. Set here so a fresh import needs no backfill to be
-          // reconcilable, and so the day `externalId` stops being an OSM id, this still is one.
-          ...catalogIds(item),
-          polygon: item.polygon,
-          bbox: item.bbox,
-          centroid: item.centroid,
-          representativePoint: item.centroid,
-          surfaceAreaSqM: item.surfaceAreaSqM,
-          ...regionStatesFields(states, []),
-          ...scores,
-          ...shapeFields(item),
-          ...mergeFields(item),
-          // Stamped on every touch, so step 6 can find the rows this campaign never mentioned.
-          // Left alone when the caller names no campaign: a partial load must not make the whole
-          // corpus look re-affirmed by a run that only saw one state.
-          ...(campaignId ? { lastCampaignId: campaignId } : {}),
-          dedupStatus: 'clean' as const, // default (D36)
-          createdAt: now,
-        };
-        const id = await ctx.db.insert('waterBodies', doc);
+        let doc: WithoutSystemFields<Doc<'waterBodies'>>;
+        // Assigned inside the call, so every writer guard reading this insert's literal still sees it.
+        const id = await ctx.db.insert(
+          'waterBodies',
+          (doc = {
+            ...nameFields(undefined, item),
+            type: item.type,
+            baseClass: item.type,
+            ...classClaimFields(item),
+            ...classRefusalFields(item),
+            ...absorbedFeatureFields(item),
+            ...duplicateOfFields(item),
+            source: item.source,
+            externalId: item.externalId,
+            // **Minted at insert, so no row is ever without one.** `mintWaterBodyKeys` exists to
+            // backfill the rows that predate the field; a body created after it should not need that
+            // pass to have run, or the corpus acquires a second class of row whose tile stamp is
+            // pending. Same `wb_` prefix and opaque UUID (D93).
+            waterBodyKey,
+            // Identity alongside the key. Set here so a fresh import needs no backfill to be
+            // reconcilable, and so the day `externalId` stops being an OSM id, this still is one.
+            ...catalogIds(item),
+            polygon: item.polygon,
+            bbox: item.bbox,
+            centroid: item.centroid,
+            representativePoint: item.centroid,
+            surfaceAreaSqM: item.surfaceAreaSqM,
+            ...regionStatesFields(states, []),
+            ...scores,
+            ...shapeFields(item),
+            ...mergeFields(item),
+            // Stamped on every touch, so step 6 can find the rows this campaign never mentioned.
+            // Left alone when the caller names no campaign: a partial load must not make the whole
+            // corpus look re-affirmed by a run that only saw one state.
+            ...(campaignId ? { lastCampaignId: campaignId } : {}),
+            dedupStatus: 'clean' as const, // default (D36)
+            createdAt: now,
+          }),
+        );
         // The merge's partners flagged against it first (B01-7b): a new body settled nothing yet.
         const flagged = await stampRecordPartners({
           _id: id,
@@ -3592,38 +3600,42 @@ export const create = mutation({
 
     // No boost on a new body, and active: it exists because somebody skated it (A07b).
     const scores = scoreFields({ surfaceAreaSqM: derived.surfaceAreaSqM, active: true });
-    const doc: WithoutSystemFields<Doc<'waterBodies'>> = {
-      name: args.name,
-      // A user-drawn body has one name and no catalog claims — but `searchText` is required, so
-      // that a row cannot exist which search is structurally unable to reach.
-      searchText: bodySearchTextFor({ name: args.name }),
-      type: args.type,
-      source: 'user',
-      polygon: derived.polygon,
-      bbox: derived.bbox,
-      centroid: derived.centroid,
-      representativePoint: derived.centroid,
-      surfaceAreaSqM: derived.surfaceAreaSqM,
-      ...scores,
-      createdByUserId: profile._id,
-      reviewStatus: 'pending' as const, // auto-visible, review-after (D37)
-      // The verdict is stamped even when the user confirmed it's new — that stamp is exactly what
-      // feeds the Phase 07 moderator merge queue, which has had nothing flowing into it until now.
-      dedupStatus: status,
-      ...(matches.length > 0
-        ? {
-            duplicateCandidateIds: matches.map((m) => m.ref),
-            // Why each was flagged (B01-7b, GR4): a drawing over a body we carry, with its overlap.
-            dedupEvidence: matches.map((m) => ({
-              otherId: m.ref,
-              reason: 'create-overlap' as const,
-              ...(m.iou !== null ? { iou: m.iou } : {}),
-            })),
-          }
-        : {}),
-      createdAt: now,
-    };
-    const id = await ctx.db.insert('waterBodies', doc);
+    let doc: WithoutSystemFields<Doc<'waterBodies'>>;
+    // Assigned inside the call, so every writer guard reading this insert's literal still sees it.
+    const id = await ctx.db.insert(
+      'waterBodies',
+      (doc = {
+        name: args.name,
+        // A user-drawn body has one name and no catalog claims — but `searchText` is required, so
+        // that a row cannot exist which search is structurally unable to reach.
+        searchText: bodySearchTextFor({ name: args.name }),
+        type: args.type,
+        source: 'user',
+        polygon: derived.polygon,
+        bbox: derived.bbox,
+        centroid: derived.centroid,
+        representativePoint: derived.centroid,
+        surfaceAreaSqM: derived.surfaceAreaSqM,
+        ...scores,
+        createdByUserId: profile._id,
+        reviewStatus: 'pending' as const, // auto-visible, review-after (D37)
+        // The verdict is stamped even when the user confirmed it's new — that stamp is exactly what
+        // feeds the Phase 07 moderator merge queue, which has had nothing flowing into it until now.
+        dedupStatus: status,
+        ...(matches.length > 0
+          ? {
+              duplicateCandidateIds: matches.map((m) => m.ref),
+              // Why each was flagged (B01-7b, GR4): a drawing over a body we carry, with its overlap.
+              dedupEvidence: matches.map((m) => ({
+                otherId: m.ref,
+                reason: 'create-overlap' as const,
+                ...(m.iou !== null ? { iou: m.iou } : {}),
+              })),
+            }
+          : {}),
+        createdAt: now,
+      }),
+    );
     // A drawing in review files no pair (the Inbox decides it, GR2); synced so its approval's sync
     // has nothing to catch up on, and the writer stays the one door.
     await syncBodyTasks(ctx, id, { now });

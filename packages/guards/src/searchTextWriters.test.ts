@@ -114,7 +114,8 @@ test('every writer of what a body is found by rebuilds its search text through t
     for (const m of text.matchAll(/ctx\.db\.(insert|patch|replace)\(/g)) {
       const at = m.index ?? 0;
       const span = callSpan(text, at);
-      const bodyInsert = span.startsWith("ctx.db.insert('waterBodies'");
+      // The table may sit on its own line when the formatter wraps the call (B01-3x's inserts do).
+      const bodyInsert = /^ctx\.db\.insert\(\s*'waterBodies'/.test(span);
       const bodyFields = names(span, 'nameClaims') || names(span, 'moderatorAliases');
       const writesName = names(span, 'name');
       const writesText = names(span, 'searchText');

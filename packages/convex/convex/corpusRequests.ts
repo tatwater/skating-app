@@ -1443,30 +1443,34 @@ async function admitCandidate(
   }
   const place = await resolvePlaceForCoord(ctx, c.centroid);
   const scores = scoreFields({ surfaceAreaSqM: c.surfaceAreaSqM, active: true });
-  const doc: WithoutSystemFields<Doc<'waterBodies'>> = {
-    name: c.name,
-    searchText: bodySearchTextFor({ name: c.name }),
-    type: c.cls,
-    source: '3dhp',
-    externalId: c.externalId,
-    threeDhpId: c.externalId,
-    ...(c.gnisId !== undefined ? { gnisId: c.gnisId } : {}),
-    geometrySource: '3dhp',
-    waterBodyKey: `wb_${crypto.randomUUID()}`,
-    polygon: c.polygon,
-    bbox: c.bbox,
-    centroid: c.centroid,
-    representativePoint: c.centroid,
-    surfaceAreaSqM: c.surfaceAreaSqM,
-    sourceAreaSqM: c.surfaceAreaSqM,
-    ...(place?.state ? { states: [place.state] } : {}),
-    includedByRequest: true,
-    activatedAt: now,
-    ...scores,
-    dedupStatus: 'clean' as const,
-    createdAt: now,
-  };
-  const id = await ctx.db.insert('waterBodies', doc);
+  let doc: WithoutSystemFields<Doc<'waterBodies'>>;
+  // Assigned inside the call, so every writer guard reading this insert's literal still sees it.
+  const id = await ctx.db.insert(
+    'waterBodies',
+    (doc = {
+      name: c.name,
+      searchText: bodySearchTextFor({ name: c.name }),
+      type: c.cls,
+      source: '3dhp',
+      externalId: c.externalId,
+      threeDhpId: c.externalId,
+      ...(c.gnisId !== undefined ? { gnisId: c.gnisId } : {}),
+      geometrySource: '3dhp',
+      waterBodyKey: `wb_${crypto.randomUUID()}`,
+      polygon: c.polygon,
+      bbox: c.bbox,
+      centroid: c.centroid,
+      representativePoint: c.centroid,
+      surfaceAreaSqM: c.surfaceAreaSqM,
+      sourceAreaSqM: c.surfaceAreaSqM,
+      ...(place?.state ? { states: [place.state] } : {}),
+      includedByRequest: true,
+      activatedAt: now,
+      ...scores,
+      dedupStatus: 'clean' as const,
+      createdAt: now,
+    }),
+  );
   await syncWaterBodyCells(ctx, id, {
     bbox: c.bbox,
     minVisibleZoom: scores.minVisibleZoom,

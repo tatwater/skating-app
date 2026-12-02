@@ -1461,11 +1461,12 @@ export const backfillShapes = internalMutation({
  * Bodies one map-row backfill page takes at most. Smaller than the shape backfill's: each body new to
  * the map has its coarse outline computed and two outline rows written in the same execution, so a
  * page is bounded by its compute (Convex's 1 s) before its bytes. Measured on a local backend under
- * load: a page of 200 timed out at 1 s; 50 bodies or 1 MiB read stays far inside it.
+ * load: a page of 200 timed out at 1 s. 50 bodies or 512 KiB read — an import batch's size — and a body
+ * past that read alone.
  */
 export const MAP_ROWS_PAGE = 50;
 /** Bytes one map-row backfill page reads at most (it stops at the body that crosses it). */
-export const MAP_ROWS_PAGE_BYTES = 1024 * 1024;
+export const MAP_ROWS_PAGE_BYTES = 512 * 1024;
 
 const mapTally = v.object({
   examined: v.number(),

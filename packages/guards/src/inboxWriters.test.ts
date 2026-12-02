@@ -151,8 +151,8 @@ function functionsOf(text: string): Fn[] {
 function writesState(call: string, kind: 'insert' | 'patch'): boolean {
   if (kind === 'insert') {
     return (
-      /^insert\('(contentFlags|waterBodyRequests|supportTickets)'/.test(call) ||
-      (/^insert\('waterBodies'/.test(call) && /\breviewStatus\b/.test(call))
+      /^insert\(\s*'(contentFlags|waterBodyRequests|supportTickets)'/.test(call) ||
+      (/^insert\(\s*'waterBodies'/.test(call) && /\breviewStatus\b/.test(call))
     );
   }
   return (
