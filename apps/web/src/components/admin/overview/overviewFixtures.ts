@@ -52,6 +52,7 @@ function summaryCron(job: string, over: Partial<HealthSummaryCron> = {}): Health
     inputs: { lastTickAt: NOW - 2 * MIN, lastOutcome: 'worked' },
     facts: { failStreak: 0, lastFailedAt: null, parked: 0, failing: 0 },
     capped: false,
+    failingSince: null,
     lastRun: null,
     lastOkAt: NOW - 2 * MIN,
     lastError: null,

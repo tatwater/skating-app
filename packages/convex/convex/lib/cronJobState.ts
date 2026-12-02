@@ -93,10 +93,27 @@ export const ERASURE_CONTENT_CRON = 'erase withdrawn content';
 export const ERASURE_SETTLE_CRON = 'settle photos erasure let go of';
 export const LIBRARY_QUEUE_CRON = 'drain the bodies library queue';
 
-/** One cron's work, counted: failing (still in its walk) and parked, each a floor once `capped`. */
-export type CronWork = { failing: number; parked: number; capped: boolean };
+/**
+ * One cron's work, counted: failing (still in its walk) and parked, each a floor once `capped`.
+ * `failingSince` (B01-8g-1a): when the oldest piece counted as failing first failed (`jobFailures`'
+ * `firstFailedAt`, over the rows read: the oldest of those, once `capped`), or `null` with none.
+ */
+export type CronWork = {
+  failing: number;
+  parked: number;
+  capped: boolean;
+  failingSince: number | null;
+};
 
-export const NO_WORK: CronWork = { failing: 0, parked: 0, capped: false };
+export const NO_WORK: CronWork = { failing: 0, parked: 0, capped: false, failingSince: null };
+
+/** The earlier of two times, either of which may be missing. */
+const earlier = (a: number | null, b: number | null): number | null =>
+  a === null ? b : b === null ? a : Math.min(a, b);
+
+/** The oldest `firstFailedAt` among rows read, or `null` with none. */
+const oldestOf = (rows: readonly { firstFailedAt: number }[]): number | null =>
+  rows.reduce<number | null>((min, r) => earlier(min, r.firstFailedAt), null);
 
 /** A count read with one past the cap: to the cap, and whether there were more. */
 const counted = (n: number): { n: number; capped: boolean } => ({
@@ -110,6 +127,14 @@ const counted = (n: number): { n: number; capped: boolean } => ({
  * `undefined` sorts first), failing at `eq(undefined)`. Every row is small (ids, numbers, a class).
  */
 export async function failingWorkOf(ctx: QueryCtx, job: FailingJob): Promise<CronWork> {
+  return (await failingRowsOf(ctx, job)).work;
+}
+
+/** {@link failingWorkOf}, and its parked rows' oldest failure (for {@link healthWorkOf}). */
+async function failingRowsOf(
+  ctx: QueryCtx,
+  job: FailingJob,
+): Promise<{ work: CronWork; parkedSince: number | null }> {
   const parked = await ctx.db
     .query('jobFailures')
     .withIndex('by_job_parked', (q) => q.eq('job', job).gt('parkedAt', 0))
@@ -120,7 +145,15 @@ export async function failingWorkOf(ctx: QueryCtx, job: FailingJob): Promise<Cro
     .take(HEALTH_WORK_CAP + 1);
   const p = counted(parked.length);
   const f = counted(failing.length);
-  return { parked: p.n, failing: f.n, capped: p.capped || f.capped };
+  return {
+    work: {
+      parked: p.n,
+      failing: f.n,
+      capped: p.capped || f.capped,
+      failingSince: oldestOf(failing),
+    },
+    parkedSince: oldestOf(parked),
+  };
 }
 
 /**
@@ -135,15 +168,21 @@ export async function healthWorkOf(ctx: QueryCtx, job: FailingJob): Promise<Cron
       .query('jobFailures')
       .withIndex('by_job_key', (q) => q.eq('job', job).eq('key', CLERK_UNFINISHED_KEY))
       .first();
-    return { failing: unfinished === null ? 0 : 1, parked: 0, capped: false };
+    return {
+      failing: unfinished === null ? 0 : 1,
+      parked: 0,
+      capped: false,
+      failingSince: unfinished?.firstFailedAt ?? null,
+    };
   }
-  const w = await failingWorkOf(ctx, job);
+  const { work: w, parkedSince } = await failingRowsOf(ctx, job);
   if (!RETRIED_BY_ITS_WALK.has(job)) return w;
   const failing = w.failing + w.parked;
   return {
     failing: Math.min(HEALTH_WORK_CAP, failing),
     parked: 0,
     capped: w.capped || failing > HEALTH_WORK_CAP,
+    failingSince: earlier(w.failingSince, parkedSince),
   };
 }
 
@@ -165,7 +204,7 @@ export async function erasureParkedOf(ctx: QueryCtx): Promise<CronWork> {
     n += rows.length;
   }
   const c = counted(n);
-  return { failing: 0, parked: c.n, capped: c.capped };
+  return { failing: 0, parked: c.n, capped: c.capped, failingSince: null };
 }
 
 /** A queue's parked rows (`by_parked_queued`, `gt(0)`), to the cap. */
@@ -178,7 +217,7 @@ export async function queueParkedOf(
     .withIndex('by_parked_queued', (q) => q.gt('parkedAt', 0))
     .take(HEALTH_WORK_CAP + 1);
   const c = counted(rows.length);
-  return { failing: 0, parked: c.n, capped: c.capped };
+  return { failing: 0, parked: c.n, capped: c.capped, failingSince: null };
 }
 
 /** Two counts of one cron's work added, each held to the cap (`capped` once either passes it). */
@@ -189,6 +228,7 @@ export function addWork(a: CronWork, b: CronWork): CronWork {
     failing: Math.min(HEALTH_WORK_CAP, failing),
     parked: Math.min(HEALTH_WORK_CAP, parked),
     capped: a.capped || b.capped || failing > HEALTH_WORK_CAP || parked > HEALTH_WORK_CAP,
+    failingSince: earlier(a.failingSince, b.failingSince),
   };
 }
 

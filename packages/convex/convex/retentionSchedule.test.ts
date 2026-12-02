@@ -30,6 +30,7 @@ type T = ReturnType<typeof harness>;
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
+const DAY = 24 * HOUR;
 /** Tuesday 1 December 2026, 13:00 UTC: far from every fixed time. */
 const T0 = Date.UTC(2026, 11, 1, 13, 0);
 
@@ -174,14 +175,20 @@ async function seedAdmin(t: T) {
   return t.withIdentity({ subject: 'admin' });
 }
 
-async function seedFailure(t: T, job: FailingJob, key: string, parked: boolean) {
+async function seedFailure(
+  t: T,
+  job: FailingJob,
+  key: string,
+  parked: boolean,
+  firstFailedAt = T0 - HOUR,
+) {
   await t.run((ctx) =>
     ctx.db.insert('jobFailures', {
       job,
       key,
       attempts: parked ? 3 : 1,
       errorClass: 'Error',
-      firstFailedAt: T0 - HOUR,
+      firstFailedAt,
       lastFailedAt: T0 - HOUR,
       ...(parked ? { parkedAt: T0 - HOUR } : {}),
     }),
@@ -219,18 +226,21 @@ describe('the photo walks’ parked rows are still retrying (D356 amended)', () 
     const admin = await seedAdmin(t);
     const at = RETENTION_DAILY_TIMES[cron];
     await seedHeartbeat(t, cron, MORNING(at.hourUTC, at.minuteUTC));
-    await seedFailure(t, job, 'a', true);
+    // The parked row failed first: it is the oldest piece still retrying (B01-8g-1a).
+    await seedFailure(t, job, 'a', true, T0 - 3 * DAY);
     await seedFailure(t, job, 'b', false);
     expect(await t.run((ctx) => healthWorkOf(ctx, job))).toEqual({
       failing: 2,
       parked: 0,
       capped: false,
+      failingSince: T0 - 3 * DAY,
     });
     const summary = (await admin.query(api.machineryHealth.summary, { now: T0 })) as {
       crons: { job: string; facts: { failing: number; parked: number }; verdict: unknown }[];
     };
     expect(summary.crons.find((c) => c.job === cron)).toMatchObject({
       facts: { failing: 2, parked: 0 },
+      failingSince: T0 - 3 * DAY,
       verdict: { word: 'retrying', tone: 'amber' },
     });
   });
@@ -245,14 +255,35 @@ describe('the photo walks’ parked rows are still retrying (D356 amended)', () 
       failing: 0,
       parked: 1,
       capped: false,
+      failingSince: null,
     });
     const summary = (await admin.query(api.machineryHealth.summary, { now: T0 })) as {
-      crons: { job: string; facts: { failing: number; parked: number } }[];
+      crons: { job: string; facts: { failing: number; parked: number }; failingSince: unknown }[];
     };
-    expect(summary.crons.find((c) => c.job === 'sweep photo files')?.facts).toMatchObject({
-      failing: 0,
-      parked: 1,
-    });
+    const files = summary.crons.find((c) => c.job === 'sweep photo files');
+    expect(files?.facts).toMatchObject({ failing: 0, parked: 1 });
+    // A parked piece waiting on a person is not retrying: no *since*.
+    expect(files?.failingSince).toBeNull();
+  });
+
+  test('failingSince is the oldest failing piece across a cron’s jobs; a job’s parked rows count only when its walk retries them', async () => {
+    const t = harness();
+    const admin = await seedAdmin(t);
+    // The rotation (parked, waiting on a person) is older, but it isn't retrying.
+    await seedFailure(t, 'photoRotation', 'r', true, T0 - 9 * DAY);
+    await seedFailure(t, 'photoRotation', 's', false, T0 - 2 * DAY);
+    const summary = (await admin.query(api.machineryHealth.summary, { now: T0 })) as {
+      crons: { job: string; failingSince: number | null }[];
+    };
+    expect(summary.crons.find((c) => c.job === 'sweep photo files')?.failingSince).toBe(
+      T0 - 2 * DAY,
+    );
+    // Every cron with nothing failing reads null.
+    expect(
+      summary.crons
+        .filter((c) => c.job !== 'sweep photo files')
+        .every((c) => c.failingSince === null),
+    ).toBe(true);
   });
 });
 

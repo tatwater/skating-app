@@ -53,6 +53,7 @@ export function healthCron(job: string, over: Partial<HealthCronView> = {}): Hea
     inputs: {},
     facts: { failStreak: 0, lastFailedAt: null, parked: 0, failing: 0 },
     capped: false,
+    failingSince: null,
     lastRun: null,
     lastOkAt: null,
     lastError: null,
