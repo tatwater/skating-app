@@ -7020,6 +7020,25 @@ refused or retried.
   {"parked": true}`) **un-parked it**: walked at the smallest page, the row marked, the queue empty,
   the mirror cleared (load 61–160).
 
+**Found at review** (`/code-review` on the branch, before the PR). Fixed, each with a test that fails
+when the fix is undone: a run that took over a walk whose lease had lapsed lost its first failure (the
+page's rollback took the takeover with it, so `recordWalkFailure` saw another chain and stopped) — a
+lapsed lease is now recorded against and adopted; the daily retry always took the parked walk queued
+first, so one that failed every day starved the rest — it now takes the one parked longest (a
+failure re-stamps `parkedAt`); a body pinning two towns of one changed county got two facts rows —
+`markAll` reads each body once; the gate shut again (the step back) left answers the geo index gave
+looking current — the drift and `checkStored` now call them behind both ways; the old
+`bodyGeo.drainMarks` forwarder dropped its run's chain, so a walk in flight at the deploy stalled
+until its lease lapsed — it forwards it; a box filed under more cells than a sync reads back (64)
+would add rows on every sync — the writer refuses it (a broken outline, none in the corpus); and
+`checkBoxes` tested a box against a full outline cut under another stamp — it now counts those as
+`outlineBehind`, which must read 0 with `boxShort`. The daily retry's empty `catch` around the
+un-park now logs. Not changed: the marks change at the deploy, not at the gate (D394), so a score
+change before the switch no longer marks the old search's capped answers — the window is the
+migration's, and step 7's switch sends every such row back; and the `geo` audit page reads bodies
+whole without a byte cap (a page reads at most 100 geo rows, ≈ 25–100 bodies; the largest page on the
+23,050-body fixture read 0.80 MB; a refused page resumes from its cursor with a smaller `pageSize`).
+
 **Not proven on a backend.** The places layer (no towns or counties were loaded, so `townCandidates`
 read nothing and no namesake or pin walk ran — the suite covers both); a Winnipesaukee-size outline
 redraw (the import's 400 redraws were small bodies); and anything at dev's scores (*the calibration*,
@@ -7045,7 +7064,7 @@ worktree pushing to dev; the D364 queue drained or its rows counted.
    live in the shape writer, the new marks. The search and the walker still read the map's cells.
 2. `pnpm convex run geoIndex:backfillGeoCells '{"dryRun": true, "checkBoxes": true}'` — wait for its
    logged total (the chain runs on after `convex run` returns): `examined` ≈ every listed body,
-   `inserted` ≈ 2.2 a body, **`boxShort 0`**, `noOutline 0`. ≈ 50 MB read.
+   `inserted` ≈ 2.2 a body, **`boxShort 0`**, **`outlineBehind 0`**, `noOutline 0`. ≈ 50 MB read.
 3. `pnpm convex run geoIndex:backfillGeoCells '{}'` — ≈ 22 MB read, ≈ 12 MB written. Every page logs,
    before its work, the argument that resumes the run there; a page that throws logs `stopped at`
    with it. To resume: `pnpm convex run geoIndex:backfillGeoCells <that argument>` (it comes quoted).
@@ -7056,7 +7075,7 @@ worktree pushing to dev; the D364 queue drained or its rows counted.
 6. **The census**: `pnpm convex run geoCensus:run '{"watch": ["<Webster Lake>", "<Giles Pond>"]}'` —
    the capped share at T = 12, 24, 32 and 48, the twenty largest, the watched bodies. ≈ 80–90 MB. The
    founder's T call is confirmed here (Ma219).
-7. **Must read 0 before the switch**: step 2's `boxShort`, and every count of step 5. Then
+7. **Must read 0 before the switch**: step 2's `boxShort` and `outlineBehind`, and every count of step 5. Then
    `pnpm convex run geoIndex:setGeoIndexReady '{}'`.
 8. `pnpm convex run bodyGeo:seedAll '{"over": "shapes"}'` (every listed body — a shape row each, which
    step 5's `bodies` pass proved — a library row or not), then `bodyGeo:computeAll '{}'` (or leave it to the

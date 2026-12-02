@@ -83,6 +83,8 @@ const NAMESAKE_PAGE = 16;
 const NAMESAKE_PAGE_BYTES = 4 * 1024 * 1024;
 /** Pin rows one pin page reads. */
 const PIN_PAGE = 200;
+/** Parked walks the daily retry reads to choose the one parked longest. */
+export const PARKED_READ = 50;
 /** What a walk page keeps back, whatever its scale, for the column it is about to read. */
 const WALK_BYTES_RESERVE = 4 * 1024 * 1024;
 
@@ -173,9 +175,11 @@ async function markAll(
   seenAt: number,
   now: number,
 ): Promise<number> {
-  const rows = await factsRowsOf(ctx, ids);
+  // One body can come twice (a county's pins: one row per town it pins); read and marked once.
+  const unique = [...new Set(ids)];
+  const rows = await factsRowsOf(ctx, unique);
   let marked = 0;
-  for (const [k, id] of ids.entries()) {
+  for (const [k, id] of unique.entries()) {
     marked += await markRow(ctx, id, rows[k] ?? null, cappedOnly, seenAt, now);
   }
   return marked;
@@ -603,10 +607,13 @@ export const recordWalkFailure = internalMutation({
       .query('bodyGeoMarkQueue')
       .withIndex('by_stage_at', (q) => q.eq('stage', 'active'))
       .first();
-    if (row === null || row.chain !== chain) return 'gone';
+    // A walk this run took over from a run whose lease lapsed still names the old chain: the page
+    // that would have written this one's rolled back with its throw. Recorded all the same, and
+    // adopted; only a walk another run holds under a live lease is not this run's.
+    if (row === null || (row.chain !== chain && (row.chainUntil ?? 0) > now)) return 'gone';
     const scale = row.pageScale ?? 1;
     // The lease runs on through the pause before the run tries again.
-    const lease = { chainUntil: now + MARKS_LEASE_MS };
+    const lease = { chain, chainUntil: now + MARKS_LEASE_MS };
     if (!atSmallest(scale)) {
       await ctx.db.patch(row._id, { ...lease, pageScale: halved(scale) });
       return 'halved';
@@ -761,10 +768,16 @@ export const retryParkedWalks = internalMutation({
       .withIndex('by_stage_at', (q) => q.eq('stage', 'active'))
       .first();
     if (active !== null) return { unparked: 0 };
-    const parked = await ctx.db
+    // The one parked longest: a failure re-stamps `parkedAt`, so a walk that fails every retry goes
+    // to the back and never starves the others (the queue's own order, `at`, never moves).
+    const candidates = await ctx.db
       .query('bodyGeoMarkQueue')
       .withIndex('by_stage_at', (q) => q.eq('stage', 'parked'))
-      .first();
+      .take(PARKED_READ);
+    const parked = candidates.reduce<MarkRow | null>(
+      (best, r) => (best === null || (r.parkedAt ?? r.at) < (best.parkedAt ?? best.at) ? r : best),
+      null,
+    );
     if (parked === null) return { unparked: 0 };
     const chain = `retry-${now}-${Math.random().toString(36).slice(2, 10)}`;
     await ctx.db.patch(parked._id, {

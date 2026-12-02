@@ -8,7 +8,7 @@
  * 1. Deploy: the writer is live in the shape writer; nothing reads the rows yet.
  * 2. `geoIndex:backfillGeoCells` dry with `checkBoxes`, then for real, then again (writes nothing).
  * 3. The audit's three passes (`bodies`, `geo`, `shapes`) read zero disagreements, and `checkBoxes`
- *    read `boxShort` 0; then the census measures the capped share.
+ *    read `boxShort` and `outlineBehind` 0; then the census measures the capped share.
  * 4. `geoIndex:setGeoIndexReady '{}'` — the search and the walker read the geo index from here on,
  *    and the drift repair treats every facts row computed before as behind.
  * 5. `bodyGeo:seedAll '{"over": "shapes"}'` (every listed body, a library row or not), then
@@ -35,7 +35,7 @@ import { outlineRowFor } from './lib/mapRows';
  *
  * **Its precondition, which it does not check** (a full read of the index is no mutation's): the
  * audit's three passes read 0 disagreements ({@link auditGeoCells} — a listed body missing from the
- * index would be a neighbor no search finds), and the backfill's `checkBoxes` pass read `boxShort` 0
+ * index would be a neighbor no search finds), and the backfill's `checkBoxes` pass read `boxShort` and `outlineBehind` 0
  * (the prune is sound only for an outline inside its stored box). Opened on an index that fails
  * either, the search stores answers that look complete and aren't.
  *
@@ -87,7 +87,12 @@ const geoTally = v.object({
   boxShort: v.number(),
   /** With `checkBoxes`: listed bodies with no full outline row to check. */
   noOutline: v.number(),
-  /** Up to {@link SAMPLE_IDS} of the `boxShort` bodies' ids. */
+  /**
+   * With `checkBoxes`: bodies whose full outline row was cut under another stamp than the shape row's
+   * (their ids join `boxShortIds`); like `boxShort`, it must read 0 before the switch.
+   */
+  outlineBehind: v.number(),
+  /** Up to {@link SAMPLE_IDS} of the `boxShort` and `outlineBehind` bodies' ids. */
   boxShortIds: v.array(v.id('waterBodies')),
   /** Bytes this run read and wrote, summed over its pages (the backend's own count). */
   bytesRead: v.number(),
@@ -107,6 +112,7 @@ const emptyTally = (): GeoTally => ({
   boxChecked: 0,
   boxShort: 0,
   noOutline: 0,
+  outlineBehind: 0,
   boxShortIds: [],
   bytesRead: 0,
   bytesWritten: 0,
@@ -193,7 +199,9 @@ export const backfillGeoCells = internalMutation({
           'inserted',
           'deleted',
           'patched',
-          ...(checkBoxes ? (['boxChecked', 'boxShort', 'noOutline'] as const) : []),
+          ...(checkBoxes
+            ? (['boxChecked', 'boxShort', 'noOutline', 'outlineBehind'] as const)
+            : []),
           'bytesRead',
           'bytesWritten',
           'maxPageRead',
@@ -264,7 +272,11 @@ async function backfillPage(
     if (a.checkBoxes) {
       const outline = await outlineRowFor(ctx, row.waterBodyId, 'full');
       if (outline === null) sum.noOutline++;
-      else {
+      else if (outline.stamp !== row.stamp) {
+        // Cut from another outline than the shape row's: it can't say whether this one fits its box.
+        sum.outlineBehind++;
+        if (sum.boxShortIds.length < SAMPLE_IDS) sum.boxShortIds.push(row.waterBodyId);
+      } else {
         sum.boxChecked++;
         if (!boxHolds(row.bbox, polygonBBox(outline.polygon))) {
           sum.boxShort++;

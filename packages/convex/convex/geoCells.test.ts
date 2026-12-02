@@ -14,7 +14,7 @@ import { internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
 import type { MutationCtx } from './_generated/server';
 import { syncWaterBodyCells } from './lib/cellIndex';
-import { planGeoCells, syncGeoCells, wouldSyncGeoCells } from './lib/geoCells';
+import { GEO_ROWS_TAKE, planGeoCells, syncGeoCells, wouldSyncGeoCells } from './lib/geoCells';
 import schema from './schema';
 
 const modules = import.meta.glob('./**/*.*s');
@@ -204,6 +204,21 @@ describe('the writer', () => {
       expect(did.deleted).toBe(m);
       expect(did.inserted).toBe(geoCellsFor(big).length);
       expect(rowsSay(await rowsOf(ctx, id), big)).toBe(true);
+    });
+  });
+
+  test('a box filed under more cells than a sync reads back is refused, and nothing is written', async () => {
+    const t = harness();
+    const box = around(-72.3, 44.2, 0.004);
+    // A broken outline's box: a stray vertex near the equator makes it ~45° × 75° (z6, > 64 cells).
+    const wild: BBox = { minLng: -75, maxLng: -0.5, minLat: 0.5, maxLat: 45 };
+    expect(geoCellsFor(wild).length).toBeGreaterThan(GEO_ROWS_TAKE);
+    await t.run(async (ctx) => {
+      const id = await bareBody(ctx, box);
+      await syncGeoCells(ctx, id, box);
+      await expect(syncGeoCells(ctx, id, wild)).rejects.toThrow(/refused rather than filed/);
+      await expect(wouldSyncGeoCells(ctx, id, wild)).rejects.toThrow(/refused rather than filed/);
+      expect(rowsSay(await rowsOf(ctx, id), box)).toBe(true);
     });
   });
 

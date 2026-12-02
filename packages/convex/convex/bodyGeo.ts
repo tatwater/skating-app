@@ -1513,7 +1513,9 @@ export const checkStored = internalAction({
         stored.placesRule !== PLACES_RULE ||
         // Stored by the search over the map's cells, checked once the geo index is read: owed its
         // recompute, as the drift's rule 2 says.
-        (fresh.marksV === MARKS_RULE_GEO && (stored.marksV ?? 0) < MARKS_RULE_GEO);
+        (fresh.marksV === MARKS_RULE_GEO && (stored.marksV ?? 0) < MARKS_RULE_GEO) ||
+        // …and the other way, once the gate is shut again.
+        (fresh.marksV !== MARKS_RULE_GEO && stored.marksV === MARKS_RULE_GEO);
       out.push({
         waterBodyId,
         status: behind
@@ -1573,8 +1575,10 @@ export async function computeDueHandler(
   if (parked && !chain) {
     try {
       await ctx.runMutation(internal.geoWalk.retryParkedWalks, {});
-    } catch {
-      // Recorded by the walk's own failure rule when it runs again; the bodies' retry goes on.
+    } catch (err) {
+      // The un-park itself threw (before any walk ran, so no walk records it): said here, and the
+      // bodies' retry goes on.
+      console.error('bodyGeo.computeDue: the daily retry of parked mark walks threw', err);
     }
   }
   let computed = 0;
@@ -2029,6 +2033,9 @@ async function isBehind(
   // Computed by the search over the map's cells, once the geo index is ready to be read: behind by
   // construction (its neighbors may have been cut short), so the switch reaches every row.
   if (geoReady && (row.marksV ?? 0) < MARKS_RULE_GEO) return true;
+  // And the other way: computed over the geo index, once the gate is shut again (the step back) —
+  // behind too, so a rollback reaches every answer the index gave.
+  if (!geoReady && row.marksV === MARKS_RULE_GEO) return true;
   // Places computed by an earlier rule (the sampled points before D266) are behind.
   if (row.placesRule !== PLACES_RULE) return true;
   // Computed before towns carried their states and boundaries (B01-3c) — or stored without them —
@@ -2128,8 +2135,14 @@ export const repairMissing = internalMutation({
  */
 export const drainMarks = internalMutation({
   args: { chain: v.optional(v.string()) },
-  handler: async (ctx): Promise<null> => {
-    await ctx.scheduler.runAfter(0, internal.geoWalk.drainMarks, {});
+  handler: async (ctx, { chain }): Promise<null> => {
+    // Its chain forwarded: a walk the old run held, its lease still fresh, goes on under the same
+    // lease rather than stopping as `held` until the lease lapses.
+    await ctx.scheduler.runAfter(
+      0,
+      internal.geoWalk.drainMarks,
+      chain === undefined ? {} : { chain },
+    );
     return null;
   },
 });

@@ -394,6 +394,38 @@ describe('the walk', () => {
 
 // ── Which index a walk reads ─────────────────────────────────────────────────────────────────
 
+describe('the pins', () => {
+  test('a body pinning two towns of one changed county is marked once, with one facts row', async () => {
+    const t = harness();
+    await openGate(t);
+    const a = await seedBody(t, 'A', [-72, 44], 0.005);
+    await settle(t);
+    await t.run(async (ctx) => {
+      for (const r of await ctx.db.query('bodyGeoFacts').collect()) await ctx.db.delete(r._id);
+      await ctx.db.insert('bodyGeoPins', { waterBodyId: a, key: 'tiger/5000712345' });
+      await ctx.db.insert('bodyGeoPins', { waterBodyId: a, key: 'tiger/5000767890' });
+      await ctx.db.insert('bodyGeoMarkQueue', {
+        stage: 'queued',
+        at: clock,
+        all: [],
+        capped: [],
+        namesakes: [],
+        pins: [],
+        pinCounties: ['tiger/50007'],
+      });
+    });
+    await t.action(internal.geoWalk.drainMarks, {});
+    const rows = await t.run((ctx) =>
+      ctx.db
+        .query('bodyGeoFacts')
+        .withIndex('by_body', (q) => q.eq('waterBodyId', a))
+        .collect(),
+    );
+    expect(rows).toHaveLength(1);
+    expect(rows[0]?.staleAt).toBeDefined();
+  });
+});
+
 describe('which index a walk reads', () => {
   test('fixed at the fold and kept to the walk’s end, whatever the gate does meanwhile', async () => {
     const t = harness();
@@ -599,6 +631,45 @@ describe('a page that fails', () => {
     expect(await queueRows(t)).toEqual([]);
     expect(await failures(t)).toEqual([]);
     expect((await staleOf(t, [a, b])).sort()).toEqual([a, b].sort());
+  });
+
+  test('a run that took over a lapsed walk records its first failure, and adopts the walk', async () => {
+    const { t } = await failingWalk();
+    // 'dead' folds the walk and dies; its lease lapses.
+    expect(await t.mutation(internal.geoWalk.walkPage, { chain: 'dead' })).toMatchObject({
+      state: 'folded',
+    });
+    tick(10 * 60_000);
+    // 'next' takes it over; its first page throws, and rolls back the takeover with it.
+    expect((await t.action(internal.geoWalk.drainMarks, { chain: 'next' })).state).toBe('halved');
+    const [row] = await queueRows(t);
+    expect(row).toMatchObject({ stage: 'active', pageScale: 0.5, chain: 'next' });
+    // A walk another run holds under a live lease is still not this run's to record.
+    expect(
+      await t.mutation(internal.geoWalk.recordWalkFailure, { chain: 'other', errorClass: 'Error' }),
+    ).toBe('gone');
+  });
+
+  test('the daily retry takes the walk parked longest, so one that always fails never starves another', async () => {
+    const { t, failing, parked } = await parkedWalk();
+    // A second walk, near B, parks too.
+    failing.which = 'all';
+    tick();
+    await queueBox(t, { minLng: -70.1, maxLng: -69.9, minLat: 42.9, maxLat: 43.1 });
+    await t.action(internal.geoWalk.drainMarks, {});
+    await walk(t);
+    const rows = await queueRows(t);
+    expect(rows.map((r) => r.stage)).toEqual(['parked', 'parked']);
+    const second = rows.find((r) => r._id !== parked._id) as Doc<'bodyGeoMarkQueue'>;
+    // Day one: the first (parked first) is tried, fails, and is parked again — now the later one.
+    tick(86_400_000);
+    await t.mutation(internal.geoWalk.retryParkedWalks, {});
+    expect((await queueRows(t)).find((r) => r.stage === 'active')?._id).toBe(parked._id);
+    await walk(t);
+    // Day two: the other one, not the first again.
+    tick(86_400_000);
+    await t.mutation(internal.geoWalk.retryParkedWalks, {});
+    expect((await queueRows(t)).find((r) => r.stage === 'active')?._id).toBe(second._id);
   });
 
   test('a later walk passing a parked one never hides a mark it owes', async () => {

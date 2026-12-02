@@ -35,7 +35,9 @@ export interface GeoCellSync {
 /**
  * A body's stored geo rows one sync reads at most — a stated bound on a read inside the shape writer.
  * A body has at most four (theorem 2); one wider than a z6 cell (clamped to the coarsest rung, none in
- * the corpus) has a few more, and would need a box over 40° on a side to reach this.
+ * the corpus) has a few more, and would need a box over 40° on a side to reach this. A box that would
+ * file more is refused ({@link planGeoCells}): past the bound a sync would read a partial set and
+ * insert rows it already has.
  */
 export const GEO_ROWS_TAKE = 64;
 
@@ -88,6 +90,11 @@ export function planGeoCells(stored: Doc<'waterBodyGeoCells'>[], bbox: BBox | nu
   // `lib/cellIndex.ts`' `diffCells`, inline: importing it would close an import cycle
   // (`cellIndex` → `bodyShapes` → here), which `packages/guards`' `importCycles` refuses.
   const desired = bbox === null ? [] : geoCellsFor(bbox);
+  if (desired.length > GEO_ROWS_TAKE) {
+    throw new Error(
+      `A box covering ${desired.length} cells of the geo index (more than ${GEO_ROWS_TAKE}): refused rather than filed — a box that wide is a broken outline`,
+    );
+  }
   const want = new Set(desired.map(cellKey));
   const insert = desired.filter((c) => !seen.has(cellKey(c)));
   const remove = unique.filter((r) => !want.has(cellKey(r)));

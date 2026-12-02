@@ -137,6 +137,15 @@ describe('the switch reaches every row through the drift repair', () => {
     });
     vi.setSystemTime(NOW + 3_000);
     expect(await t.mutation(internal.bodyGeo.repairDrift, {})).toMatchObject({ marked: 0 });
+    // The step back: the gate shut again, the row the geo index gave is behind too, and the check
+    // says so.
+    await t.mutation(internal.geoIndex.setGeoIndexReady, { ready: false });
+    expect(await t.action(internal.bodyGeo.checkStored, { waterBodyIds: [a] })).toMatchObject([
+      { status: 'behind' },
+    ]);
+    vi.setSystemTime(NOW + 4_000);
+    expect(await t.mutation(internal.bodyGeo.repairDrift, {})).toMatchObject({ marked: 1 });
+    expect((await factsOf(t, a))?.staleAt).toBe(NOW + 4_000);
   });
 });
 
@@ -146,6 +155,15 @@ describe('the walker moved', () => {
     expect(await t.mutation(internal.bodyGeo.drainMarks, {})).toBeNull();
     const scheduled = await t.run((ctx) => ctx.db.system.query('_scheduled_functions').collect());
     expect(scheduled.map((s) => s.name)).toContain('geoWalk:drainMarks');
+  });
+
+  test('a run scheduled under the old path keeps its chain, so the walk it held goes on', async () => {
+    const t = harness();
+    expect(await t.mutation(internal.bodyGeo.drainMarks, { chain: 'old-run' })).toBeNull();
+    const scheduled = await t.run((ctx) => ctx.db.system.query('_scheduled_functions').collect());
+    const forwarded = scheduled.find((s) => s.name === 'geoWalk:drainMarks');
+    const args = Array.isArray(forwarded?.args) ? forwarded?.args[0] : forwarded?.args;
+    expect(args).toEqual({ chain: 'old-run' });
   });
 
   test('the daily retry of parked geometry reaches the parked walks, and goes on if that throws', async () => {

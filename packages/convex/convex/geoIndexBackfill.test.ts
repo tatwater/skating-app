@@ -19,6 +19,7 @@ import {
   type GeoAuditPass,
 } from './geoIndex';
 import { syncWaterBodyCells } from './lib/cellIndex';
+import { GEO_ROWS_TAKE } from './lib/geoCells';
 import schema from './schema';
 
 const modules = import.meta.glob('./**/*.*s');
@@ -231,7 +232,7 @@ describe('the backfill', () => {
 
   test('a page that throws logs where it stopped and ends the chain; its logged argument resumes it to the same total', async () => {
     const t = harness();
-    // Two pages of eight: a world-sized box covers 2,048 z6 cells, so eight of them ask for 16,384.
+    // Two pages of eight.
     const boxes = Array.from({ length: 16 }, (_, k) =>
       around(-72.5 + k * 0.05, 44 + (k % 3) * 0.07, 0.002),
     );
@@ -239,10 +240,10 @@ describe('the backfill', () => {
     await wipe(t);
     await t.finishAllScheduledFunctions(() => {});
     offAudit();
-    // The second page's eight bodies made world-sized on their shape rows only: syncing them asks for
-    // more geo rows than a mutation may write, so the page throws as the backend would refuse it.
+    // The second page's eight bodies made world-sized on their shape rows only: the writer refuses a
+    // box filed under more cells than it reads back, so the page throws at its first.
     const giant: BBox = { minLat: -85, maxLat: 85, minLng: -180, maxLng: 179.99 };
-    expect(8 * geoCellsFor(giant).length).toBeGreaterThan(16_000);
+    expect(geoCellsFor(giant).length).toBeGreaterThan(GEO_ROWS_TAKE);
     const shapeOf = (id: Id<'waterBodies'>) =>
       t.run((ctx) =>
         ctx.db
@@ -270,7 +271,7 @@ describe('the backfill', () => {
       .map((c) => String(c[0]))
       .filter((s) => s.startsWith('backfillGeoCells: stopped at'));
     expect(stopped).toHaveLength(1);
-    expect(stopped[0]).toMatch(/Wrote too many documents/);
+    expect(stopped[0]).toMatch(/refused rather than filed/);
     // The chain ended there: no total, and only the first page's rows written.
     expect(lastTotal(log)).toMatch(/^backfillGeoCells: page from /);
     expect(await geoRows(t)).toHaveLength(
@@ -351,6 +352,33 @@ describe('the backfill', () => {
     expect(
       await t.mutation(internal.geoIndex.backfillGeoCells, { checkBoxes: true, pageSize: 1_000 }),
     ).toMatchObject({ examined: 1, boxChecked: 0, noOutline: 1 });
+  });
+
+  test('checkBoxes counts a full outline cut under another stamp, and checks no box against it', async () => {
+    const t = harness();
+    const [a] = await seed(t, BOXES.slice(0, 2));
+    offAudit();
+    await t.run(async (ctx) => {
+      const o = await ctx.db
+        .query('waterBodyOutlines')
+        .withIndex('by_body_lod', (q) =>
+          q.eq('waterBodyId', a as Id<'waterBodies'>).eq('lod', 'full'),
+        )
+        .first();
+      if (o) await ctx.db.patch(o._id, { stamp: 'an older outline' });
+    });
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+    expect(
+      await t.mutation(internal.geoIndex.backfillGeoCells, { checkBoxes: true, dryRun: true }),
+    ).toMatchObject({
+      examined: 2,
+      boxChecked: 1,
+      boxShort: 0,
+      outlineBehind: 1,
+      noOutline: 0,
+      boxShortIds: [a],
+    });
+    expect(lastTotal(log)).toContain('boxChecked 1, boxShort 0, noOutline 0, outlineBehind 1');
   });
 });
 
