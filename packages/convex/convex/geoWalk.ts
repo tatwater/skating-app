@@ -83,8 +83,6 @@ const NAMESAKE_PAGE = 16;
 const NAMESAKE_PAGE_BYTES = 4 * 1024 * 1024;
 /** Pin rows one pin page reads. */
 const PIN_PAGE = 200;
-/** Parked walks the daily retry reads to choose the one parked longest. */
-export const PARKED_READ = 50;
 /** What a walk page keeps back, whatever its scale, for the column it is about to read. */
 const WALK_BYTES_RESERVE = 4 * 1024 * 1024;
 
@@ -768,16 +766,13 @@ export const retryParkedWalks = internalMutation({
       .withIndex('by_stage_at', (q) => q.eq('stage', 'active'))
       .first();
     if (active !== null) return { unparked: 0 };
-    // The one parked longest: a failure re-stamps `parkedAt`, so a walk that fails every retry goes
-    // to the back and never starves the others (the queue's own order, `at`, never moves).
-    const candidates = await ctx.db
+    // The one parked longest, by its own index: a failure re-stamps `parkedAt`, so a walk that fails
+    // every retry goes to the back and never starves the others, however many are parked (the
+    // queue's own order, `at`, never moves). A parked row always carries `parkedAt`.
+    const parked = await ctx.db
       .query('bodyGeoMarkQueue')
-      .withIndex('by_stage_at', (q) => q.eq('stage', 'parked'))
-      .take(PARKED_READ);
-    const parked = candidates.reduce<MarkRow | null>(
-      (best, r) => (best === null || (r.parkedAt ?? r.at) < (best.parkedAt ?? best.at) ? r : best),
-      null,
-    );
+      .withIndex('by_stage_parked', (q) => q.eq('stage', 'parked'))
+      .first();
     if (parked === null) return { unparked: 0 };
     const chain = `retry-${now}-${Math.random().toString(36).slice(2, 10)}`;
     await ctx.db.patch(parked._id, {

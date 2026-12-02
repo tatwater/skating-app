@@ -6819,7 +6819,10 @@ export default defineSchema({
     /** When it was parked — or, once the daily retry has tried it, when that last tried it. */
     parkedAt: v.optional(v.number()),
     retriedAt: v.optional(v.number()),
-  }).index('by_stage_at', ['stage', 'at']),
+  })
+    .index('by_stage_at', ['stage', 'at'])
+    // The daily retry's order: the walk parked longest first (a failure re-stamps `parkedAt`).
+    .index('by_stage_parked', ['stage', 'parkedAt']),
 
   /**
    * **Which bodies pin which town** (D364) — one row a key in a body's facts' pinned half

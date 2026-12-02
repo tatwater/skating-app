@@ -7024,8 +7024,9 @@ refused or retried.
 when the fix is undone: a run that took over a walk whose lease had lapsed lost its first failure (the
 page's rollback took the takeover with it, so `recordWalkFailure` saw another chain and stopped) — a
 lapsed lease is now recorded against and adopted; the daily retry always took the parked walk queued
-first, so one that failed every day starved the rest — it now takes the one parked longest (a
-failure re-stamps `parkedAt`); a body pinning two towns of one changed county got two facts rows —
+first, so one that failed every day starved the rest — it now takes the one parked longest, by a new
+index on `(stage, parkedAt)` (a failure re-stamps `parkedAt`; Greptile found the first fix's read of
+50 could still starve a 51st); a body pinning two towns of one changed county got two facts rows —
 `markAll` reads each body once; the gate shut again (the step back) left answers the geo index gave
 looking current — the drift and `checkStored` now call them behind both ways; the old
 `bodyGeo.drainMarks` forwarder dropped its run's chain, so a walk in flight at the deploy stalled
