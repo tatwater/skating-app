@@ -6807,15 +6807,15 @@ size forces one, is between the seams (server + core + guard, `listInViewport` k
 | Ma198 | Convex's cache retention, and whether a cache hit bills a function call (a viewport subscribes 2–6 tiles and the favorites, where it made one read) | the draft's unknowns | the usage page a week after deploy | owed |
 | Ma199 | A truncated tile is logged on the server only; if one ever truncates, a smaller tile at that zoom | B01-3x | if the log shows one | open |
 | Ma200 | Mobile draws no lakes with no signal, before and after this slice; persisting the last tiles' rows would let the cached outlines draw offline | B01-3x | the founder's call (fork 4) | open |
-| Ma201 | The geometry facts' neighbor search gets its own zoom-free index in the next slice (design draft in the governor's scratchpad, `geo/neighbor-index-draft.md`); it builds on this slice's shape-writer signature, `waterBodyOutlines` and the suite audit, so those change here only as far as this slice needs | B01-3x's integration | the next slice | built (D400–D404, *The neighbor search's own index*) |
+| Ma201 | The geometry facts' neighbor search gets its own zoom-free index in the next slice (design draft in the governor's scratchpad, `geo/neighbor-index-draft.md`); it builds on this slice's shape-writer signature, `waterBodyOutlines` and the suite audit, so those change here only as far as this slice needs | B01-3x's integration | the next slice | built (D392–D396, *The neighbor search's own index*) |
 
-### The neighbor search's own index (D400–D404)
+### The neighbor search's own index (D392–D396)
 
 *Designed 2026-12-01 (the governor's draft, `geo/neighbor-index-draft.md`, corrected against main at
 the seams); built 2026-12-02 on `geo-neighbor-index` (the seams) by three builders — the writer, the
 backfill and the audit; the search and the census; the marks and the walker — integrated on
-`geo-t4-proof` with the proof. Decision and register numbers are provisional (D400–D404, Ma220–Ma231)
-and are renumbered when the PR opens.* Ma201's follow-up.
+`geo-t4-proof` with the proof, whose second half ran the same day on a fresh backend.* Ma201's
+follow-up.
 
 **What was wrong.** On dev, 20,806 of 24,962 listed bodies (83%) stored `neighborsCapped`, and real
 neighbors were missing (Webster Lake and Giles Pond). The neighbor search read the map's own index,
@@ -6909,7 +6909,7 @@ branch onto the same data — the dev migration's own path. I/O from the backend
 |---|---|---|
 | Capped share | 151 of 385 sampled bodies (39%) — **every one capped wrongly** (no more than T survivors); 30 stored lists differ from the brute force, 53 touching pairs missed | the census: 5 / 4 / 4 / 3 bodies at T = 12 / 24 / 32 / 48 (0.031% / 0.025% / 0.025% / 0.019%), **equal to the offline brute force** over all 16,000 |
 | Candidate read per search | `bodyGeo:candidates` 41.6 KB mean (100 fresh recomputes, sequential) | `geoCandidates` median 1.4 KB, p99 5.4 KB, max 91 KB (16,000 searches, one call each) |
-| A recompute's reads | median 49 KB, p90 132 KB, p99 423 KB, max 571 KB, mean 69 KB; largest query 364 KB (whole-body outlines); no places layer loaded | not measured end to end (below); the search half ≈ 1.5 KB + the tested shape rows and full outline rows (0.46 survivors a body) |
+| A recompute's reads | median 49 KB, p90 132 KB, p99 423 KB, max 571 KB, mean 69 KB; largest query 364 KB (whole-body outlines); no places layer loaded | 2,007 fresh recomputes on 23,050 bodies (*the second half*, below): median 3.6 KB, p90 9.9 KB, p99 28.5 KB, max 939 KB, mean 6.1 KB (0.7 KB of it the check's own read of the stored row); largest query 498 KB; no places layer loaded |
 
 - **The migration, in order**: `backfillGeoCells` dry with `checkBoxes` — 16,000 examined, 34,553
   rows to insert (2.16 a body), **`boxShort` 0**, no body without a full outline, 32.1 MB read in 1,334
@@ -6921,7 +6921,8 @@ branch onto the same data — the dev migration's own path. I/O from the backend
   (3.2 KB a body; the draft's 0.2–0.5 GB for dev was high), 205 s in one action; Lake Winnipesaukee 59
   survivors of 125 candidates, the most. The gate set. `geoWalk.drainMarks` run as an action on an
   empty queue for the first time: idle, one page, no error, twice.
-- **The 1 s limit.** This backend binary **does** enforce it, on user (execution) time: a seed mutation
+- **The 1 s limit.** This backend binary **does** enforce it, on user (execution) time — not wall
+  time: a seed mutation
   at 4.93 s wall and 1.02 s user was refused, one at 1.27 s wall and 0.35 s user went through — so the
   B01-7a note that the local backend doesn't enforce it (Co8) is wrong for this binary. User time here
   inflates under load: at a load average of 50–170, a two-document read (`bodyGeo:inputs`) averaged
@@ -6933,10 +6934,16 @@ branch onto the same data — the dev migration's own path. I/O from the backend
   rows and the queue row the batch wrote (main's walk reads cell rows). The branch's geo walk reads the
   geo index and facts rows instead, and its "more to do?" check left the page; **an import beside
   the branch's walk was not run** (below).
-- **`seedAll` pages the Bodies library** (`bodyLibraryRows`): a listed body with no library row is not
-  marked by the switch's recompute step. The fixture had none (seeded below the library), so the branch's
-  full recompute was started by marking every shape row stale instead. On dev every listed body has a
-  library row; a body without one is still caught by the drift's rule 2, a tick at a time (Ma228).
+- **`seedAll` paged the Bodies library** (`bodyLibraryRows`): a listed body with no library row was not
+  marked by the switch's recompute step, and with no facts row neither the drift (which walks facts
+  rows) nor `repairMissing` (which pages the library) could reach it. Fixed before the PR:
+  `seedAll '{"over": "shapes"}'` pages the shape rows, one per listed body (`bodyGeoJobs.test.ts`
+  marks a listed body whose library rows are gone), and step 8 runs it so. `backfillGeoCells` returned
+  no cursor, so a page that threw ended the chain silently; every page now logs, before its work, the
+  argument that resumes the run there, a throwing page logs `stopped at` with it, and each call
+  returns `continueCursor` (`geoIndexBackfill.test.ts` drives a page past the 16,000-document write
+  limit and resumes it from its logged argument to an unbroken run's total). Each fix fails its test
+  when undone.
 
 **Found at integration.** The three builds merged without a conflict; the whole suite then showed
 what each had run against the seams' fixture instead of the live writer: the unmerge's census didn't
@@ -6947,26 +6954,86 @@ one crowded coarse cell of the map's index — about four walker pages a box (it
 the cost gone once the gate is set). The seed's sweep had left a drawn body's geo rows behind; it now
 drops them through the writer.
 
-**Not proven.** The backend was stopped by the session's two-hour limit on background work just after
-the switch, and not restarted: the full recompute over the geo index on the fixture (its capped share
-from stored answers, bytes per recompute median/p99/max, the largest call, the facts equal to a fresh
-recompute row for row), the events at full size (100 activations, a boost of the largest lake, a
-rollover over every body, a Winnipesaukee-size redraw), the walker over the whole z6 cell and at the
-edge of refusal (the densest real column, a 5,000-row fixture column), the park on a backend, an
-import batch beside a running geo walk, and Lake Champlain with 2,000 ponds in its box (the fixtures
-for the last three are built). Each is proven in the suite at its own scale (the property world above;
-`geoWalk.test.ts`'s halving, park, overtaking and daily retry; `geoSearch.test.ts`'s paged column and
-Champlain-sized read), not on a backend (Ma226). The full recompute's ≈ 2.4–2.5 GB on dev is
-arithmetic: today's ≈ 186 KB a recompute less the ≈ 92 KB candidate read, plus ≈ 2–4 KB.
+**The proof's second half** (2026-12-02, 15:31–17:14, the same binary and sandbox, a new instance
+secret and admin key, deleted after; host load averages 20–160 from other work, each timing below
+with its own). The branch deployed with the gate set **before** seeding, so the seed's own writes
+filled the geo index; the fixture again (16,000), plus Lake Champlain's 2,050 shore and inland ponds
+and the 5,000-body column: **23,050 listed bodies**, seeded in 1,160 batches of 20 in 7.6 min, none
+refused or retried.
+
+- **The audit** over the seeded index: 23,050 bodies, 41,815 geo rows, 23,050 shape rows — **0
+  disagreements**, 130 MB read in 762 pages (largest 0.80 MB, user ≤ 0.20 s; load 47–59).
+- **The full recompute over the geo index**: every body, by `computeAll`, in 38.8 min at a load of
+  20–127 — 27,572 stores (a holder re-marked when a neighbor's stamp moved computes twice; the chain
+  stopped once with 484 such rows left, the next `computeAll` took them), none failed, 242 MB read by
+  every `bodyGeo` function (10.5 KB a body). No function came near 1 s: `store` user max 0.42 s,
+  mean 0.03 s (1,530 of its executions were retried write conflicts between stores; none failed);
+  `geoCandidates` max 0.30 s and 498 KB; `inputs` 0.40 s. **The stored answers, all 23,050, equal the
+  offline brute force** (core's `rankNeighbors` over every listed body and the touching test, no
+  index): 0 touching pairs missed, 0 lists different, 0 capped wrongly; capped 8 (0.035%) at T = 32,
+  and by the brute force 17 / 10 / 8 / 6 at T = 12 / 24 / 32 / 48 (0.074% / 0.043% / 0.035% /
+  0.026%). The most survivors: 50, on five bodies of Champlain's crowd.
+- **A recompute's reads**, 2,007 fresh recomputes (`checkStored`, four at a time, each recompute's
+  queries grouped by their parent action; the seven named lakes — Champlain, Winnipesaukee, Sebago,
+  Squam, Webster, both Giles — 300 of Champlain's crowd, 200 of the column, 300 cluster ponds and
+  1,200 others): median 3.6 KB, p90 9.9 KB, p99 28.5 KB, max 939 KB, mean 6.1 KB; the largest
+  single query 498 KB (Champlain's crowd's candidate read); every query and mutation's user time
+  median 0.019 s, p99 0.114 s, max 0.315 s (load 21–44). **All 2,007 read `same`**: the stored
+  facts equal a fresh recompute. *An extrapolation, not a measure*: dev's ~25,000 bodies at the
+  fixture's 10.5 KB is ≈ 0.26 GB, plus the places layer's reads, which this fixture doesn't load —
+  the 2.4–2.5 GB of step 8 below assumed today's non-candidate reads (≈ 94 KB a recompute, from
+  dev's logs) and stays the bound to plan by until dev's logs say otherwise.
+- **A score, a standing and a boost reach no search**: 100 dormant bodies activated through the
+  report's own call (`activateOnEvidence`), the largest active body boosted (`setCuratedBoostImpl`),
+  100 active bodies shelved dormant (`transitionStanding`): the mark queue 0 before and after, **0
+  facts rows marked or computed** since.
+- **The walker at full size**, each box queued as a change and walked to the end, the marked set
+  against the brute force (every listed body whose box meets the box) — **equal every time**:
+
+  | Box | Pages | Read (max page) | Marked = brute | User max · wall max |
+  |---|---|---|---|---|
+  | The densest pond cluster (a z14 cell, 60 ponds) | 2 | 0.10 MB (96 KB) | 60 | 0.03 s · 0.12 s |
+  | Lake Champlain's box, its 2,050 ponds inside | 9 | 2.7 MB (421 KB) | 2,104 | 0.06 s · 0.53 s |
+  | A boundary-sized box (0.5° × 0.5°, the fixture's densest) | 17 | 2.9 MB (682 KB) | 1,939 | 0.15 s · 0.77 s |
+  | The whole z6 cell, beside the import below | 190 | 43.6 MB (1.05 MB) | 21,317 | 0.11 s · 0.87 s |
+
+  Loads 29–120; the whole cell walked in 50 s.
+- **An import beside a running walk**: 20 batches of the real `importCanonical`, 20 bodies each,
+  every outline moved 20 m east, sent while the whole-cell walk ran (load ≈ 110). **Every batch went
+  through, none conflicted** (the driver's own table: 20 calls, 20 ok, 0 refused; median 472 ms, max
+  937 ms; user ≤ 0.23 s). The walker lost one page to them — one execution, retried five times
+  (five log lines, one request), on `waterBodyGeoCells` rows the import wrote — and went on. During
+  the seeding the same: 1,160 seed batches, 0 conflicted; 246 walker retries, none failed. The writer
+  never loses to the walk; main's walk lost 82 of the seed's batches.
+- **The walker at the edge of its refusal**: the column's first 140 facts rows weighted to 600 KB
+  each, then a box over its first 1,009 bodies walked. A full page (128 rows a read) failed — first on
+  time (1.08 s user, 16.1 MB read), then twice on the 16 MiB read; halved each time (no count, Health
+  untouched), it went through at an eighth (15.5 MB, user 0.36 s), slow pages halved it further and
+  quick ones doubled it back; 76 pages, 3 failed, the marked set equal to the brute force (1,009;
+  load 119–126).
+- **The park**: one facts row sized a byte under Convex's 1 MiB document limit without `staleAt`, so
+  the walker's mark can never be written. Walked: the page halved eight times (1 → 1/256, 30 s apart,
+  Health untouched), then failed at the smallest — Health's mirror `geoMarks` attempts 1 (amber), 2,
+  then **parked** at the third (red, its error class), 6.5 min from the queueing (load 70–95). A
+  later walk (the cluster box) queued behind it **overtook it**: folded, walked, its 60 marked, the
+  parked walk still parked. The row mended, the daily retry's own entry (`bodyGeo:computeDue
+  {"parked": true}`) **un-parked it**: walked at the smallest page, the row marked, the queue empty,
+  the mirror cleared (load 61–160).
+
+**Not proven on a backend.** The places layer (no towns or counties were loaded, so `townCandidates`
+read nothing and no namesake or pin walk ran — the suite covers both); a Winnipesaukee-size outline
+redraw (the import's 400 redraws were small bodies); and anything at dev's scores (*the calibration*,
+below). The full recompute's cost on dev is the extrapolation above.
 
 **The calibration.** Main's code read 39% capped on the fixture's sample against dev's 83%: the
 fixture's scores come from area alone (no richness, no boosts), so fewer bodies sit at z6–z8 to crowd
 the coarse cells. The after-numbers don't depend on it — the geo search reads no score — but the
-before-number is a floor, not dev's (Ma231).
+before-number is a floor, not dev's (Ma221).
 
 **T, against the founder's rule.** The ruling was T = 32 unless the census shows under about 1% capped
-at T = 12. The fixture reads 0.031% at 12. Dev's census (step 6 below) decides; if it agrees, the
-ruling says T = 12, and `NEIGHBOR_TESTED` changes before the switch (Ma227).
+at T = 12. The fixture reads 0.031% at 12 (0.074% on the 23,050-body fixture's stored answers).
+`NEIGHBOR_TESTED` stays 32 in this PR. Dev's census (step 6 below) decides; if it agrees, the
+ruling says T = 12, and `NEIGHBOR_TESTED` changes before the switch (Ma219).
 
 #### On dev, in order
 
@@ -6979,18 +7046,20 @@ worktree pushing to dev; the D364 queue drained or its rows counted.
 2. `pnpm convex run geoIndex:backfillGeoCells '{"dryRun": true, "checkBoxes": true}'` — wait for its
    logged total (the chain runs on after `convex run` returns): `examined` ≈ every listed body,
    `inserted` ≈ 2.2 a body, **`boxShort 0`**, `noOutline 0`. ≈ 50 MB read.
-3. `pnpm convex run geoIndex:backfillGeoCells '{}'` — ≈ 22 MB read, ≈ 12 MB written. A page that throws
-   ends the chain without a cursor: run it again from the start (Ma229).
+3. `pnpm convex run geoIndex:backfillGeoCells '{}'` — ≈ 22 MB read, ≈ 12 MB written. Every page logs,
+   before its work, the argument that resumes the run there; a page that throws logs `stopped at`
+   with it. To resume: `pnpm convex run geoIndex:backfillGeoCells <that argument>` (it comes quoted).
 4. Again: `same` equals `examined`, nothing inserted, deleted or patched. ≈ 33 MB read.
 5. **The audit**, each pass chained by cursor until `isDone`, the counts summed:
    `geoIndex:auditGeoCells '{"pass": "bodies"}'`, then `"geo"`, then `"shapes"`. **Every count 0.**
    ≈ 170 MB read in all.
 6. **The census**: `pnpm convex run geoCensus:run '{"watch": ["<Webster Lake>", "<Giles Pond>"]}'` —
    the capped share at T = 12, 24, 32 and 48, the twenty largest, the watched bodies. ≈ 80–90 MB. The
-   founder's T call is confirmed here (Ma227).
+   founder's T call is confirmed here (Ma219).
 7. **Must read 0 before the switch**: step 2's `boxShort`, and every count of step 5. Then
    `pnpm convex run geoIndex:setGeoIndexReady '{}'`.
-8. `pnpm convex run bodyGeo:seedAll '{}'`, then `bodyGeo:computeAll '{}'` (or leave it to the
+8. `pnpm convex run bodyGeo:seedAll '{"over": "shapes"}'` (every listed body — a shape row each, which
+   step 5's `bodies` pass proved — a library row or not), then `bodyGeo:computeAll '{}'` (or leave it to the
    five-minute cron) until nothing is stale: ≈ 2.4–2.5 GB. Parked bodies go to the daily retry.
 9. **Checks**: the capped count equals the census at T; Webster Lake and Giles Pond hold their
    neighbors; `bodyGeo:checkStored` on Lake Winnipesaukee (`m972r6cn2fw2t6f2vkg6cq5ejh8akdje`) and
@@ -7003,26 +7072,23 @@ stored under the other rule is kept stale until recomputed.
 **Owed after**: the narrow, its own small PR after a quiet week — delete the old search (`coverTiles`,
 `TILE_LIMIT`, `MAX_TILES`, `TOUCH_CANDIDATES`, the old walk over `waterBodyCells`, the queue's `capped`
 list and `markForPlace`'s capped branch, the `bodyGeo.drainMarks` forwarder, the gate, `prominence` on
-shape rows) (Ma220); move the listed readers (`listedBodiesNearCoord`, `bayHolders`) onto the geo index
-(Ma221); the console's *capped* copy (Ma222); the 48.2° N padding bound (Ma223); a console action to
-discard a parked walk (Ma224); halving failures shown on Health (Ma225).
+shape rows) (Ma213); move the listed readers (`listedBodiesNearCoord`, `bayHolders`) onto the geo index
+(Ma214); the console's *capped* copy (Ma215); the 48.2° N padding bound (Ma216); a console action to
+discard a parked walk (Ma217); halving failures shown on Health (Ma218).
 
-#### The register (Ma220–Ma231)
+#### The register (Ma213–Ma221)
 
 | # | Item | Found | Lands | Status |
 |---|---|---|---|---|
-| Ma220 | The narrow: delete the old search and walk path (`coverTiles`, `TILE_LIMIT`, `MAX_TILES`, `TOUCH_CANDIDATES`, `bodyShapesCoveringBox` for the search, the walk over `waterBodyCells`), the queue's `capped` list once its queued rows drain, `markForPlace`'s capped branch, the `bodyGeo.drainMarks` forwarder, the gate, and `prominence` on shape rows (nothing else reads it) | the design | a small PR a quiet week after the switch | open |
-| Ma221 | `listedBodiesNearCoord` (coord resolution, tracks, put-ins, access points, hazards, Corpus requests) and `bayHolders` onto the geo index: the box is on the row, so only bodies whose box meets would be read whole | the design | after the narrow | open |
-| Ma222 | The console's *capped* copy (*More bodies stood nearby than the test read*) stays true but now means more than T bodies came within reach, not that the read stopped short | the design | the founder's QA pass | open |
-| Ma223 | The search's pad (`paddedBox`) and the marks' (`neighborPad`) widen longitude by 1.5 × the latitude pad, which covers 30 m only up to about 48.2° N; the corpus tops out near 47.5° | the search's build | if the corpus goes north of 48° | open |
-| Ma224 | A console action to discard a parked walk (its boxes re-queued as a plain stale-mark) | the walker's build | after B01 | open |
-| Ma225 | A walk's halving failures before it parks are not shown on Health (only a parked walk reads red) | the walker's build | after B01 | open |
-| Ma226 | The backend proof's second half, not run: the full recompute over the geo index on the fixture (capped share from stored answers, bytes per recompute, the facts equal to a fresh recompute), the events at full size, the walker over a z6 cell and at the edge of refusal, the park, an import beside a running geo walk, Lake Champlain with 2,000 ponds in its box | the proof (the backend stopped at the session's limit) | before the PR merges, or on dev at steps 8–9 | owed |
-| Ma227 | T: the fixture's census reads 0.031% capped at T = 12, under the founder's 1% — by his ruling T would be 12, not 32; dev's census decides before the switch | the census | step 6 on dev | founder's call |
-| Ma228 | `seedAll` pages `bodyLibraryRows`: a listed body without a library row is not marked by step 8; the drift's rule 2 still finds it, a batch a tick | the proof | check the library's count against the shape rows before step 8 | open |
-| Ma229 | `backfillGeoCells` (like `backfillShapes` and `backfillMapRows`) returns no cursor: a page that throws ends the chain silently, and the resume is a re-run from the start (idempotent) | the proof | if a run on dev stops short | open |
-| Ma230 | The local backend binary `cf39368` enforces the 1 s limit on user time, which inflates under host load (Co8 says it doesn't enforce it) | the proof | dev's logs at steps 3–8 | open |
-| Ma231 | The fixture's calibration: main's code read 39% capped against dev's 83% (scores from area alone) | the proof | a fixture with dev's score histogram, if the before-number is wanted | open |
+| Ma213 | The narrow: delete the old search and walk path (`coverTiles`, `TILE_LIMIT`, `MAX_TILES`, `TOUCH_CANDIDATES`, `bodyShapesCoveringBox` for the search, the walk over `waterBodyCells`), the queue's `capped` list once its queued rows drain, `markForPlace`'s capped branch, the `bodyGeo.drainMarks` forwarder, the gate, and `prominence` on shape rows (nothing else reads it) | the design | a small PR a quiet week after the switch | open |
+| Ma214 | `listedBodiesNearCoord` (coord resolution, tracks, put-ins, access points, hazards, Corpus requests) and `bayHolders` onto the geo index: the box is on the row, so only bodies whose box meets would be read whole | the design | after the narrow | open |
+| Ma215 | The console's *capped* copy (*More bodies stood nearby than the test read*) stays true but now means more than T bodies came within reach, not that the read stopped short | the design | the founder's QA pass | open |
+| Ma216 | The search's pad (`paddedBox`) and the marks' (`neighborPad`) widen longitude by 1.5 × the latitude pad, which covers 30 m only up to about 48.2° N; the corpus tops out near 47.5° | the search's build | if the corpus goes north of 48° | open |
+| Ma217 | A console action to discard a parked walk (its boxes re-queued as a plain stale-mark) | the walker's build | after B01 | open |
+| Ma218 | A walk's halving failures before it parks are not shown on Health (only a parked walk reads red) | the walker's build | after B01 | open |
+| Ma219 | T: the fixture's census reads 0.031% capped at T = 12, under the founder's 1% — by his ruling T would be 12, not 32; dev's census decides before the switch | the census | step 6 on dev | founder's call |
+| Ma220 | The local backend binary `cf39368` enforces the 1 s limit on user time, which inflates under host load (Co8 said it didn't; corrected there) | the proof | dev's logs at steps 3–8 | open |
+| Ma221 | The fixture's calibration: main's code read 39% capped against dev's 83% (scores from area alone) | the proof | a fixture with dev's score histogram, if the before-number is wanted | open |
 
 ### The Body console's owed web items (B01-3o)
 
@@ -14155,7 +14221,7 @@ build, Co26–Co31 from 7c's and Co32–Co37 from 7d's (*What the build found (B
 | Co5 | The task lanes' columns: the console's tokens 236 \| 340 (fork 19, the governor's) wrap the tabs; the boards draw 212 \| 420 | *What the build found (B01-7a)*, *Board differences*; *Ruled on 2026-11-25, second batch* | the founder | 7a's PR | closed 2026-11-25: the lanes keep 236, the list takes 420 (fork 19, amended); built in 7a |
 | Co6 | Which of 7a's open board gaps join it before its PR: the aerial, neighbor distance and bearing, the off-frame pointer, the rows' consequence line and per-name catalog tags, the silent-catalog column, the *Acres* sort, the *Filter* menu. The governor frames it as Class conflicts' gaps. Any the founder leaves out stay owed here | *What the build found (B01-7a)*, *Board differences*; *Ruled on 2026-11-25, second batch* | the founder, then a build | 7a's PR | closed 2026-11-25: (b), the aerial (D312), the distance and bearing and the rows' consequence line built in 7a; what stays owed is Co13 and Co14 |
 | Co7 | The copy pass over 7a's invented words (`corpus/words/corpusWords.ts`): "More may match: narrow the search", and History's raw class values ("Kept the class lakePond", "Set the class to …"); and the Body console rack's two rows, *Aerial* (Imagery's winter pass) and *Summer aerial* (D312), which read as one thing twice | *What the build found (B01-7a)*, *The last round*; the rack's names: Phase B05 | the founder | nothing | open — the rack's half ruled 2026-11-25 (*Winter satellite* and *Summer aerial*, B05 §1.2), built in B05-2; the words' half still open |
-| Co8 | The load's time per batch on the cloud: the local proof's 496–749 ms real can't be checked against the 1 s limit, because the local backend doesn't enforce it | *What the build found (B01-7a)*, *The load proof*; *After merge, on dev*, step 8 | dev, during Co4 | nothing | open |
+| Co8 | The load's time per batch on the cloud: the local proof's 496–749 ms real can't be checked against the 1 s limit, because the local backend doesn't enforce it (*corrected 2026-12-02*: binary `cf39368` does enforce it, on execution time — *The neighbor index — what the proof found*) | *What the build found (B01-7a)*, *The load proof*; *After merge, on dev*, step 8 | dev, during Co4 | nothing | open |
 | Co9 | `load.ts`' scope line is untested: the file runs `main()` on import | *What the build found (B01-7a)*, *Known and left* | a build | nothing | open |
 | Co10 | `displayScore` is rewritten by `transitionStanding` and `backfillCells` without a task sync, so a task's rank is stale until the drift repair re-ranks it | *Known and left* (7a) | a build, or accept | nothing | closed in 7b (D332): every score writer keeps its open tasks' rank in the same transaction (`rankFollowsScore`, held by `corpusTaskWriters.test.ts`), and the import carries the richness term |
 | Co11 | `bodyConsole`'s `outlineTrustedSince` reads the campaign's first `importRuns` row, which is now `build-region`'s, not the load's | *Known and left* (7a) | a build (`lib/campaignRuns.ts`'s rule) | nothing | open |
@@ -17154,7 +17220,10 @@ re-measured it at the final head. It wasn't re-run for this record.
 - **Refused at 453+ records**, with "Too many reads" in `lookupByCatalogIds`: about 8.9 ranges a
   record, a margin of ≈3.0×.
 - **Time on the cloud is unmeasured**, because the local backend doesn't enforce the 1 s limit.
-  Watching the campaign's load is a register row (Co8; *After merge, on dev*, step 8).
+  Watching the campaign's load is a register row (Co8; *After merge, on dev*, step 8). *Corrected
+  2026-12-02 (the neighbor index's proof): the local backend binary `cf39368` does enforce it, on
+  execution (user) time, not wall time — so the 496–749 ms above were wall times under it; dev's
+  logs still say what a batch costs there.*
 - **The loader's caps are unchanged**: 150 records or 512 KiB a batch (`batchNdjson.ts`).
 
 ##### Board differences (7a as built, against boards 4.2 and 4.3)
@@ -29055,7 +29124,7 @@ it closes any dead chain already open.
 two family pages the founder asked for next: **8g-1, Machinery › Retention** (board 6.9: storage
 upkeep and account deletions), designed and seamed here; **8g-2, Machinery › Notifications** (board
 6.6), designed in its own section when its turn comes, on the same scaffold. Its decisions are
-**D375–D380** (provisionally D400–D405 in the design; renumbered at 8g-1a's PR), and a D356 amendment.
+**D375–D380** (provisionally D392–D405 in the design; renumbered at 8g-1a's PR), and a D356 amendment.
 
 ##### The founder's rulings (2026-11-30)
 
@@ -29446,7 +29515,7 @@ asserting the new `cronReport` whole rather than loosening to a partial match.
 (the seams and the server branch were already on main, in a later form; two conflicts, both comment
 lines), then reconciled with the record as merged:
 
-- **Renumbered**: D400–D405 → D375–D380 throughout the page's code. No new decision.
+- **Renumbered**: D392–D405 → D375–D380 throughout the page's code. No new decision.
 - **Six-hourly schedules** (#224's `sixHourly`): the list and the detail say *Every 6 hours · next
   16:15*, the four UTC times the tooltip; a six-hourly cron's failures read *in a row*, never *days
   running* (that was every non-interval schedule; it is the daily ones only now).
