@@ -1,4 +1,4 @@
-import { type ReactNode, type RefObject, useRef } from 'react';
+import { type ReactNode, type RefObject, useLayoutEffect, useRef } from 'react';
 
 import { Button } from '@/components/kit/button';
 import { SkeletonText } from '@/components/kit/skeleton';
@@ -67,6 +67,14 @@ export function FamilyPageView<Job extends string>({
   const shown = !narrow ? 'all' : open ? 'detail' : 'list';
   const focusList = () => listBox.current?.querySelector<HTMLElement>('[role="listbox"]')?.focus();
   const panes = usePaneFocus({ page: root, shown, open, focusList, detailPane: 'detail' });
+  // A cron opened from the list takes focus into its detail. On a narrow page the detail is still
+  // hidden at the press (the URL's `?job=` hasn't drawn it yet), so the focus waits for it.
+  const focusDetail = useRef(false);
+  useLayoutEffect(() => {
+    if (!focusDetail.current || shown === 'list') return;
+    focusDetail.current = false;
+    pane.current?.focus({ preventScroll: true });
+  }, [shown, pane]);
   const backToList = () => {
     if (narrow && onBack !== undefined) {
       panes.askBack();
@@ -116,7 +124,8 @@ export function FamilyPageView<Job extends string>({
           <>
             <FamilyHead
               spec={spec}
-              crons={data.crons.length}
+              // The family's own count, never the summary's: a failed read isn't an empty family.
+              crons={spec.groups.reduce((n, g) => n + g.jobs.length, 0)}
               counts={data.counts}
               className={cn(narrow && open && 'hidden')}
             />
@@ -154,8 +163,12 @@ export function FamilyPageView<Job extends string>({
                       groups={data.groups}
                       selected={selected?.job ?? null}
                       onOpen={(job) => {
+                        focusDetail.current = true;
                         onOpen(job as Job);
-                        pane.current?.focus();
+                        if (shown !== 'list') {
+                          focusDetail.current = false;
+                          pane.current?.focus();
+                        }
                       }}
                     />
                   </section>
@@ -201,7 +214,9 @@ export function FamilyPageView<Job extends string>({
                       >
                         {F.NOTHING_YET}
                       </p>
-                    ) : (
+                    ) : shown === 'list' ? null : (
+                      // The list alone on a narrow page: no detail drawn behind it, so its runs
+                      // aren't read for a pane nobody sees.
                       detail(selected, { narrow })
                     )}
                   </section>

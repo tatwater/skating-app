@@ -29,8 +29,10 @@ const FILL: Record<WeekBarTone, string> = {
   none: 'bg-transparent',
 };
 
-/** The tallest bar's share of the strip, and the stub a zero day keeps. */
+/** The least a day with a count stands. */
 const MIN_SHARE = 0.12;
+/** A trouble day that changed nothing, beside days that did: visible, never the tallest. */
+const TROUBLE_STUB = 0.25;
 
 function WeekBars({ bars, label, className, ...props }: WeekBarsProps) {
   const max = bars.reduce((m, b) => Math.max(m, Number.isFinite(b.value) ? b.value : 0), 0);
@@ -44,10 +46,19 @@ function WeekBars({ bars, label, className, ...props }: WeekBarsProps) {
     >
       {bars.map((b, i) => {
         const value = Number.isFinite(b.value) ? Math.max(0, b.value) : 0;
-        // A day with trouble always stands up, however little it changed: the color is the point.
+        // A day with trouble always stands up, however little it changed: the color is the point —
+        // at its count's height, or a stub of its own when it changed nothing beside busier days
+        // (never the week's tallest for a day that removed nothing). A week of nothing but trouble
+        // draws its trouble days whole.
         const trouble = b.tone === 'red' || b.tone === 'amber';
         const share =
-          max === 0 || value === 0 ? (trouble ? 1 : 0) : Math.max(MIN_SHARE, value / max);
+          value > 0 && max > 0
+            ? Math.max(MIN_SHARE, value / max)
+            : !trouble
+              ? 0
+              : max === 0
+                ? 1
+                : TROUBLE_STUB;
         return (
           <span
             // Seven fixed days, oldest first: the index is the day.

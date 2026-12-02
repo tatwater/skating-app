@@ -288,6 +288,8 @@ describe('the page', () => {
     unmount();
     mount({ summary: undefined, failed: true });
     expect(slot('family-head')).toHaveTextContent('Retention');
+    // The family's own count: a failed read never reads as an empty family.
+    expect(slot('family-kicker')).toHaveTextContent('13 crons');
     expect(document.querySelector('[role="listbox"]')).toBeNull();
   });
 });

@@ -1,6 +1,6 @@
 import { HEALTH_FAMILY_PAGE, healthFamilyOf } from '@skating/core';
 
-import { rowLinkOf } from './health/healthModel';
+import { rowLinkOf } from './health/healthRowLink';
 
 /**
  * **Machinery › Health's place in the URL** (B01-8e-2), validated, never trusted (the route's

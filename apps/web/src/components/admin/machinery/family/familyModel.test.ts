@@ -251,6 +251,26 @@ describe('the detail’s stats', () => {
     })[0];
     expect(again?.sub).toBe('10:15 · failed 2 times in a row');
   });
+  test('a tick still open is the last run, never the one before it described at its start', () => {
+    const base = one('sweep orphan photos');
+    const at = (word: 'failed' | 'cutOff') => ({
+      ...base,
+      verdict: healthVerdict(word),
+      cron: {
+        ...base.cron,
+        inputs: { ...base.cron.inputs, runningSince: NOW - 5 * 60_000 },
+      },
+    });
+    // Failing three nights, tonight's tick running: *Running*, from when it began.
+    expect(familyStatsOf(FIXTURE_SPEC, at('failed'))[0]).toMatchObject({
+      value: 'Running',
+      sub: '14:07',
+    });
+    // Silent past the limit: *Cut off*, in the verdict's tone — not the night before's outcome.
+    const cut = familyStatsOf(FIXTURE_SPEC, at('cutOff'))[0];
+    expect(cut).toMatchObject({ value: 'Cut off', sub: '14:07' });
+    expect(cut?.sub).not.toMatch(/failed|nothing to do/);
+  });
   test('a good tick says whether it changed something; nothing recorded says *Not yet*', () => {
     expect(familyStatsOf(FIXTURE_SPEC, one('finalize account deletions'))[0]).toMatchObject({
       value: 'Today',
@@ -295,6 +315,14 @@ describe('words', () => {
   test('a next run: today, tomorrow, else its weekday', () => {
     expect(nextWords(NOW + 3_600_000, NOW, ZONE)).toBe('15:12');
     expect(nextWords(NOW + DAY, NOW, ZONE)).toBe('tomorrow 14:12');
+    // The night the clocks fall back (a 25-hour day): tomorrow is still tomorrow.
+    expect(
+      nextWords(Date.UTC(2026, 10, 2, 7, 30), Date.UTC(2026, 10, 1, 4, 30), 'America/New_York'),
+    ).toBe('tomorrow 02:30');
+    // And late the evening before they spring forward (tomorrow is a 23-hour day).
+    expect(
+      nextWords(Date.UTC(2027, 2, 14, 7, 30), Date.UTC(2027, 2, 14, 4, 30), 'America/New_York'),
+    ).toBe('tomorrow 03:30');
     expect(nextWords(NOW + 3 * DAY, NOW, ZONE)).toBe('Saturday 14:12');
   });
   test('a weekly schedule names its day; an interval with no tick says only its interval', () => {

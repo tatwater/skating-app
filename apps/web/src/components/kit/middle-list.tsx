@@ -136,7 +136,12 @@ function MiddleList({
   const base = useId();
   const dividerId = `${base}-decided`;
   const optionId = (row: number) => `${base}-row-${row}`;
-  const sectionId = (id: string) => `${base}-section-${id}`;
+  // A section's description, by its place (an id may hold spaces; an IDREF can't).
+  const sectionIndex = useMemo(
+    () => new Map((sections ?? []).map((s, i) => [s.id, i] as const)),
+    [sections],
+  );
+  const sectionId = (id: string) => `${base}-section-${sectionIndex.get(id) ?? 0}`;
 
   // The open rows, grouped or not, and each one's section where it has one.
   const items = useMemo(
@@ -343,7 +348,6 @@ function MiddleList({
           )}
         >
           <span
-            id={sectionId(entry.id)}
             data-slot="middle-list-section-label"
             className="shrink-0 text-kick leading-none font-semibold tracking-kick text-fg3 uppercase"
           >
@@ -458,6 +462,17 @@ function MiddleList({
         </ScrollAreaPrimitive.Content>
       </ScrollAreaPrimitive.Viewport>
       <ScrollBar orientation="vertical" />
+      {/* What each section's rows are described by, always mounted: a virtualized list unmounts
+          a heading scrolled out of view, and a row's description must not go with it. */}
+      {sections !== undefined && (
+        <div hidden data-slot="middle-list-section-names">
+          {sections.map((s) => (
+            <span key={s.id} id={sectionId(s.id)}>
+              {s.label}
+            </span>
+          ))}
+        </div>
+      )}
     </ScrollAreaPrimitive.Root>
   );
 }

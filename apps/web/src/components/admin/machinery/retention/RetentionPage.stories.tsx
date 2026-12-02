@@ -6,6 +6,7 @@ import { expectNoSidewaysScroll, must } from '@/components/kit/storyKit';
 import { ALL_OK_SUMMARY } from '../family/familyFixtures';
 import * as F from '../family/familyWords';
 import { SCHEDULE_ONLY } from '../words/machineryWords';
+import { RetentionRuler } from './RetentionRuler';
 import { RetentionBoard } from './retentionBoard';
 import {
   DELETIONS_EMPTY,
@@ -262,6 +263,36 @@ export const DeletionsReadFailure: Story = {
   },
 };
 export const DeletionsReadFailureLight: Story = { ...DeletionsReadFailure, ...light };
+
+/**
+ * The ruler between a phone and the board, every 20 px from 900 to 1,120: at each width it is the
+ * line with every box placed, or the list — never a line of boxes left invisible (the fonts settling
+ * after an unclean width chose the list used to read no boxes and flip it back).
+ */
+export const RulerAtEveryWidth: Story = {
+  render: () => (
+    <div className="flex flex-col gap-(--space-4) bg-bg">
+      {Array.from({ length: 12 }, (_, i) => 900 + i * 20).map((w) => (
+        <div key={w} data-width={w} style={{ width: w + 40 }}>
+          <RetentionRuler />
+        </div>
+      ))}
+    </div>
+  ),
+  play: async ({ canvasElement }) => {
+    await document.fonts.ready;
+    await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+    await waitFor(() => {
+      const rulers = all(canvasElement, 'retention-ruler');
+      expect(rulers).toHaveLength(12);
+      for (const ruler of rulers) {
+        if (ruler.dataset.layout === 'list') continue;
+        const hidden = all(ruler, 'ruler-group').filter((g) => g.classList.contains('invisible'));
+        expect(hidden).toHaveLength(0);
+      }
+    });
+  },
+};
 
 /** A phone: the ruler as a list, the sweeps alone, then a sweep chosen takes the page. */
 export const Phone: Story = {

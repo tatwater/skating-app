@@ -56,7 +56,12 @@ export const BusyDay: Story = {
       'Marks expired, keeps the row',
     ]);
     const options = within(canvasElement).getAllByRole('option');
-    const deletes = options.filter((o) => o.getAttribute('aria-describedby') === heads[1]?.id);
+    // Each row is described by its section's name (kept outside the scroller, by the section's place).
+    const deletes = options.filter(
+      (o) =>
+        document.getElementById(o.getAttribute('aria-describedby') ?? '')?.textContent ===
+        'Deletes for good',
+    );
     await expect(deletes).toHaveLength(10);
     await expect(must(deletes[0])).toHaveTextContent(/^Sweep expired exports/);
     await expect(must(deletes[5])).toHaveTextContent(/^Sweep orphan photos/);
@@ -247,6 +252,27 @@ export const Phone: Story = {
   },
 };
 export const PhoneLight: Story = { ...phone, ...light };
+
+/**
+ * A phone, from the keys: ↓ then ⏎ on the list opens the cron and focus lands in its detail (never
+ * on the page), so Esc takes it back to the list; nothing of the detail is drawn behind the list.
+ */
+export const PhoneKeys: Story = {
+  ...phone,
+  play: async ({ canvasElement }) => {
+    await waitFor(() => expect(pageOf(canvasElement)).toHaveAttribute('data-narrow'));
+    await expect(canvasElement.querySelector('[data-slot="family-detail"]')).toBeNull();
+    within(canvasElement).getByRole('listbox').focus();
+    await userEvent.keyboard('{ArrowDown}{Enter}');
+    await waitFor(() =>
+      expect(document.activeElement).toBe(canvasElement.querySelector('[data-pane="detail"]')),
+    );
+    await userEvent.keyboard('{Escape}');
+    await waitFor(() =>
+      expect(document.activeElement).toBe(within(canvasElement).getByRole('listbox')),
+    );
+  },
+};
 /** A phone, the detail open (the pill's reason wrapping under its label). */
 export const PhoneDetail: Story = {
   args: { ...phone.args, initialJob: 'purge removed photos' },

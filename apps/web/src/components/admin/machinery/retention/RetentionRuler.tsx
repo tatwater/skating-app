@@ -115,16 +115,22 @@ export function RetentionRuler({ className }: { className?: string }) {
     if (!wide) return;
     const el = box.current;
     if (el === null) return;
-    const read = () =>
+    const read = () => {
+      const found = [...el.querySelectorAll<HTMLElement>('[data-slot="ruler-group"]')];
+      // Only the line draws the boxes: a read while the list is drawn (the fonts settling after an
+      // unclean layout chose it) finds none, and keeps the sizes it had — never an empty set that
+      // would flip the band back to a line of invisible boxes.
+      if (found.length !== groups.length) return;
       setSizes(
-        [...el.querySelectorAll<HTMLElement>('[data-slot="ruler-group"]')].map((g) => {
+        found.map((g) => {
           const r = g.getBoundingClientRect();
           return { w: Math.ceil(r.width), h: Math.ceil(r.height) };
         }),
       );
+    };
     read();
     void document.fonts?.ready.then(read);
-  }, [wide]);
+  }, [wide, groups.length]);
 
   const layout =
     wide && sizes !== null && sizes.length === groups.length

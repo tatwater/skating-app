@@ -353,11 +353,18 @@ const localDate = (at: number, timeZone?: string) =>
     timeZone,
   }).format(at);
 
+/** The calendar day after a `YYYY-MM-DD` key (by the calendar, so a 23- or 25-hour day can't skip it). */
+const dayAfter = (key: string) => {
+  const [y, m, d] = key.split('-').map(Number);
+  return new Date(Date.UTC(y ?? 0, (m ?? 1) - 1, (d ?? 1) + 1)).toISOString().slice(0, 10);
+};
+
 /** A next run in the viewer's clock: *02:30* today, *tomorrow 02:30*, else *Sunday 01:00*. */
 export function nextWords(at: number, now: number, timeZone?: string): string {
   const time = clock(at, timeZone);
-  if (localDate(at, timeZone) === localDate(now, timeZone)) return time;
-  if (localDate(at, timeZone) === localDate(now + DAY, timeZone)) return F.tomorrow(time);
+  const today = localDate(now, timeZone);
+  if (localDate(at, timeZone) === today) return time;
+  if (localDate(at, timeZone) === dayAfter(today)) return F.tomorrow(time);
   const weekday = new Intl.DateTimeFormat('en-US', { weekday: 'long', timeZone }).format(at);
   return `${weekday} ${time}`;
 }
@@ -528,8 +535,10 @@ export function countLabelsOf<Job extends string>(
 /**
  * **The scaffold's stats** (*Last run*, *Last clean run*, *Last 30 days* — never *this season*):
  *
- * - *Last run*: a failed or cut-off last tick in its verdict's tone, with its streak (across days for
- *   a daily cron: *failed 3 days running*); else its day, its time and whether it changed something.
+ * - *Last run*: a tick still open is *Running* (or *Cut off* once silent past the limit), from when it
+ *   began; else the last finished tick: failed or cut off in its verdict's tone, with its streak
+ *   (across days for a daily cron: *failed 3 days running*), or its day, its time and whether it
+ *   changed something.
  * - *Last clean run*: the heartbeat's last good tick.
  * - *Last 30 days*: the spec's bar count summed (*at least N* when a day wasn't counted), the runs
  *   that changed something beneath; nothing while a day read is unanswered or failed.
@@ -539,15 +548,23 @@ export function familyStatsOf<Job extends string>(
   s: FamilyCronState<Job>,
 ): FamilyStat[] {
   const tz = s.timeZone;
-  const tick = lastTickOf(s.cron);
+  const finite = (x: number | undefined): x is number => x !== undefined && Number.isFinite(x);
+  // The last *finished* tick: the outcome on the heartbeat is its, never an open tick's.
+  const tick = finite(s.cron.inputs.lastTickAt) ? s.cron.inputs.lastTickAt : null;
+  const since = s.cron.inputs.runningSince;
+  // A tick still open (begun after the last one finished): it is the last run, whatever the verdict
+  // still says of the one before — running, or cut off once it has gone silent past the limit.
+  const open = finite(since) && (tick === null || since > tick) ? since : null;
   const outcome = s.cron.inputs.lastOutcome;
   let lastRun: FamilyStat;
-  if (s.verdict.word === 'running' && s.cron.inputs.runningSince !== undefined) {
+  if (open !== null) {
+    const cut = s.verdict.word === 'cutOff';
     lastRun = {
       key: 'lastRun',
       label: F.STAT_LAST_RUN,
-      value: HEALTH_WORD_TITLE.running,
-      sub: `${shortWhen(s.cron.inputs.runningSince, s.now, tz)}`,
+      value: cut ? HEALTH_WORD_TITLE.cutOff : HEALTH_WORD_TITLE.running,
+      ...(cut && { tone: s.verdict.tone === 'red' ? ('bad' as const) : ('warn' as const) }),
+      sub: shortWhen(open, s.now, tz),
     };
   } else if (tick !== null && (outcome === 'failed' || outcome === 'killed')) {
     const streak = Math.max(1, s.reading.facts.failStreak);

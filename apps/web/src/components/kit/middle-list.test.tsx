@@ -65,9 +65,10 @@ describe('MiddleList — the cursor in view', () => {
 
 describe('MiddleList — sections', () => {
   const SECTIONS = [
-    { id: 'north', label: 'North shore', items: ITEMS.slice(0, 2) },
+    // Ids with a space: a row's description is one IDREF all the same.
+    { id: 'north shore', label: 'North shore', items: ITEMS.slice(0, 2) },
     { id: 'empty', label: 'Nothing here', items: [] },
-    { id: 'south', label: 'South shore', items: ITEMS.slice(2) },
+    { id: 'south shore', label: 'South shore', items: ITEMS.slice(2) },
   ];
   const mount = () => {
     render(
@@ -94,6 +95,13 @@ describe('MiddleList — sections', () => {
     const desc = (o: Element) =>
       document.getElementById(o.getAttribute('aria-describedby') ?? '')?.textContent;
     expect(options.map(desc)).toEqual(['North shore', 'North shore', 'South shore', 'South shore']);
+    expect(options.every((o) => !/\s/.test(o.getAttribute('aria-describedby') ?? ' '))).toBe(true);
+    // The descriptions sit outside the rows' scroller, so a virtualized list scrolling a heading
+    // out of view never takes a row's description with it.
+    for (const o of options) {
+      const d = document.getElementById(o.getAttribute('aria-describedby') ?? '');
+      expect(d?.closest('[data-slot="middle-list-section-names"]')).not.toBeNull();
+    }
     // One end tab, after the last section.
     expect(list.querySelectorAll('[data-slot="list-end"]')).toHaveLength(1);
     expect(list).toHaveTextContent('All 4');
