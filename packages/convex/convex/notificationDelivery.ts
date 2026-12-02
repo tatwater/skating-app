@@ -239,38 +239,49 @@ export const recordDelivery = internalMutation({
   handler: (ctx, rec) => recordToRun(ctx, rec),
 });
 
+/** How many times a record lost to write conflicts is tried again, and the first wait between. */
+export const RECORD_ATTEMPTS = 4;
+const RECORD_BACKOFF_MS = 250;
+
+/** A Convex write-conflict failure (it did not commit, so trying again counts nothing twice). */
+function isWriteConflict(err: unknown): boolean {
+  return /changed while this mutation was being run/.test(String(err));
+}
+
 /**
- * The record inside another mutation, isolated: a nested transaction (`recordDelivery`), so a record
- * that throws rolls back alone and never takes the stamps or the token retirements with it — a send is
- * never repeated for a record that failed. Logged; the run's `owed` then settles as `unreported`.
+ * **The record, as its own last call from the action** — never folded into the stamps. Every batch
+ * and receipt check of a tick writes the same run row and the same day row, so records conflict; a
+ * record that rode the stamps would take them down with it when Convex's own retries ran out (a
+ * conflict fails the whole transaction at commit, past any `try` inside it), and a re-run would send
+ * twice. Alone, a record lost to conflicts is tried again here ({@link RECORD_ATTEMPTS}, backing off
+ * with jitter: it never committed, so nothing is counted twice); any other failure, or the last, is
+ * logged, and the run's `owed` then settles as `unreported`. Never thrown.
  */
-async function recordIsolated(ctx: MutationCtx, rec: DeliveryRecord | undefined): Promise<void> {
-  if (rec === undefined) return;
-  try {
-    await ctx.runMutation(internal.notificationDelivery.recordDelivery, rec);
-  } catch (err) {
-    console.error(`notificationDelivery: could not add a report to "${rec.run.job}"'s run`, err);
+export async function recordFromAction(ctx: ActionCtx, rec: DeliveryRecord): Promise<void> {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      await ctx.runMutation(internal.notificationDelivery.recordDelivery, rec);
+      return;
+    } catch (err) {
+      if (attempt < RECORD_ATTEMPTS && isWriteConflict(err)) {
+        const wait = RECORD_BACKOFF_MS * 2 ** (attempt - 1);
+        await new Promise((resolve) => setTimeout(resolve, wait + Math.random() * wait));
+        continue;
+      }
+      console.error(`notificationDelivery: could not add a report to "${rec.run.job}"'s run`, err);
+      return;
+    }
   }
 }
 
-/** The record from an action, when nothing else is written: a failure is logged, never thrown. */
-async function recordFromAction(ctx: ActionCtx, rec: DeliveryRecord): Promise<void> {
-  try {
-    await ctx.runMutation(internal.notificationDelivery.recordDelivery, rec);
-  } catch (err) {
-    console.error(`notificationDelivery: could not add a report to "${rec.run.job}"'s run`, err);
-  }
-}
-
-/** Stamp what went out — and, last, the batch's record when it rides this call (`record`). */
+/** Stamp what went out. */
 export const markDelivered = internalMutation({
   args: {
     pushed: v.array(v.id('notifications')),
     emailed: v.array(v.id('notifications')),
     now: v.number(),
-    record: v.optional(recordValidator),
   },
-  handler: async (ctx, { pushed, emailed, now, record }) => {
+  handler: async (ctx, { pushed, emailed, now }) => {
     for (const id of pushed) {
       const row = await ctx.db.get(id);
       if (row && row.pushedAt === undefined) await ctx.db.patch(id, { pushedAt: now });
@@ -279,7 +290,6 @@ export const markDelivered = internalMutation({
       const row = await ctx.db.get(id);
       if (row && row.emailedAt === undefined) await ctx.db.patch(id, { emailedAt: now });
     }
-    await recordIsolated(ctx, record);
   },
 });
 
@@ -290,20 +300,14 @@ export const markDelivered = internalMutation({
  * receipt from fifteen minutes ago must not overrule it.
  */
 export const disableTokens = internalMutation({
-  args: {
-    tokenIds: v.array(v.id('pushTokens')),
-    sentAt: v.number(),
-    /** A receipt check's (or a push-only batch's) record, riding this call (provisional D391). */
-    record: v.optional(recordValidator),
-  },
-  handler: async (ctx, { tokenIds, sentAt, record }) => {
+  args: { tokenIds: v.array(v.id('pushTokens')), sentAt: v.number() },
+  handler: async (ctx, { tokenIds, sentAt }) => {
     const now = Date.now();
     for (const id of tokenIds) {
       const token = await ctx.db.get(id);
       if (!token || token.disabledAt !== undefined || token.lastSeenAt > sentAt) continue;
       await ctx.db.patch(id, { disabledAt: now });
     }
-    await recordIsolated(ctx, record);
   },
 });
 
@@ -385,11 +389,9 @@ function bump(tally: Map<string, number>, key: string): void {
  *
  * **Its run** (provisional D391, N4 (b)): a batch scheduled by a tick carries `run`, and at its end
  * adds what it sent — Expo's tickets, Resend's answers, dead devices — to that tick's run and day
- * (`recordToRun`), owing the run its receipt check in turn. The record rides the batch's last write
- * so the mutations a batch makes stay today's: the email stamps when the batch had an email leg, else
- * the push stamps, else the token retirements; only a batch that wrote nothing else (nothing sent, or
- * no email accepted) makes one more call, `recordDelivery`. A record that fails is logged and never
- * undoes a stamp (`recordIsolated`).
+ * (`recordToRun`), owing the run its receipt check in turn. The record is the batch's last call, on
+ * its own (`recordFromAction`): one mutation more than before, so a record lost to write conflicts on
+ * the run's and the day's rows never takes a stamp with it.
  */
 export const deliverBatch = internalAction({
   args: { notificationIds: v.array(v.id('notifications')), run: v.optional(runValidator) },
@@ -482,7 +484,7 @@ export const deliverBatch = internalAction({
       deadTokens: deadVerdicts,
     };
     const receiptsOwed = receiptsToCheck.length > 0;
-    // The batch's record, once its counts are all known (`emailCounts` empty for a push-only batch).
+    // The batch's record, once its counts are all known.
     const recordOf = (
       emailCounts: Record<string, number>,
       emailLines: CronReportLine[],
@@ -507,12 +509,6 @@ export const deliverBatch = internalAction({
         ...(receiptsOwed ? { owedUntil: receiptsOwedUntil(now) } : {}),
       };
     };
-    // A batch with no email leg is done once its push is: its record rides the push's last write
-    // (the token retirements when there are any, else the push stamps), or goes alone.
-    const emailLeg = rows.some((row) => row.email !== null);
-    const pushRecord = emailLeg ? undefined : recordOf({}, []);
-    const onStamps = pushRecord !== undefined && pushed.size > 0 && deadTokens.size === 0;
-    const onTokens = pushRecord !== undefined && deadTokens.size > 0;
     // The push stamps go down before the email pass starts: the sends above have happened, and a
     // throw anywhere below must not leave them unstamped for a re-run to send twice.
     if (pushed.size > 0) {
@@ -520,14 +516,12 @@ export const deliverBatch = internalAction({
         pushed: [...pushed],
         emailed: [],
         now,
-        ...(onStamps ? { record: pushRecord } : {}),
       });
     }
     if (deadTokens.size > 0) {
       await ctx.runMutation(internal.notificationDelivery.disableTokens, {
         tokenIds: [...deadTokens],
         sentAt: now,
-        ...(onTokens ? { record: pushRecord } : {}),
       });
     }
     if (receiptsToCheck.length > 0) {
@@ -541,8 +535,6 @@ export const deliverBatch = internalAction({
         },
       );
     }
-    // A push-only batch that wrote nothing (nothing sent): the record goes alone.
-    if (pushRecord !== undefined && !onStamps && !onTokens) await recordFromAction(ctx, pushRecord);
 
     // ── Email ────────────────────────────────────────────────────────────────────────────────────
     const emailed: Id<'notifications'>[] = [];
@@ -620,17 +612,16 @@ export const deliverBatch = internalAction({
         }),
       ),
     ];
-    const emailRecord = emailLeg
-      ? recordOf({ emailed: emailed.length, emailFailed }, emailLines)
-      : undefined;
-    if (emailed.length > 0 || emailRecord !== undefined) {
+    if (emailed.length > 0) {
       await ctx.runMutation(internal.notificationDelivery.markDelivered, {
         pushed: [],
         emailed,
         now,
-        ...(emailRecord !== undefined ? { record: emailRecord } : {}),
       });
     }
+    const emailLeg = rows.some((row) => row.email !== null);
+    const record = recordOf(emailLeg ? { emailed: emailed.length, emailFailed } : {}, emailLines);
+    if (record !== undefined) await recordFromAction(ctx, record);
     return {
       rows: rows.length,
       pushMessages: messages.length,
@@ -646,8 +637,7 @@ export const deliverBatch = internalAction({
  * `DeviceNotRegistered` receipt disables the token — unless the device has registered again since
  * the send, which is the newer word; everything else is logged and forgotten — a transient failure
  * on a one-off notification isn't worth a retry queue. With a `run` (provisional D391), what it found
- * is added to its tick's run, settling what the run owed for it; the record rides the token
- * retirements when there are any, else goes alone.
+ * is added to its tick's run, settling what the run owed for it (its last call, on its own).
  */
 export const checkPushReceipts = internalAction({
   args: {
@@ -720,11 +710,9 @@ export const checkPushReceipts = internalAction({
       await ctx.runMutation(internal.notificationDelivery.disableTokens, {
         tokenIds: [...dead],
         sentAt,
-        ...(record !== undefined ? { record } : {}),
       });
-    } else if (record !== undefined) {
-      await recordFromAction(ctx, record);
     }
+    if (record !== undefined) await recordFromAction(ctx, record);
     return { checked: tickets.length, errors, deadTokens: dead.size };
   },
 });

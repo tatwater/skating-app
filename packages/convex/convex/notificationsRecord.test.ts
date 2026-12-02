@@ -654,6 +654,31 @@ describe('a run follows its messages through delivery and receipts', () => {
     run = await onlyRun(t, FLUSH);
     expect(run.counts?.unreported).toBe(1);
   });
+
+  test('a record lost to a write conflict is tried again (it never committed), and lands once', async () => {
+    const t = harness();
+    const { batch } = await deliveringTick(t);
+    stubFetch([
+      { match: /push\/send/, body: EXPO_TICKETS },
+      { match: /api\.resend\.com/, body: { id: 'email-1' } },
+    ]);
+    const add = vi
+      .spyOn(cronRuns, 'addToTickRun')
+      .mockRejectedValueOnce(
+        new Error(
+          'Documents read from or written to the "notificationDays" table changed while this mutation was being run',
+        ),
+      );
+    const sent = t.action(internal.notificationDelivery.deliverBatch, batch.args);
+    for (let i = 0; i < 20 && add.mock.calls.length < 2; i++) {
+      await vi.advanceTimersByTimeAsync(200);
+    }
+    await sent;
+    expect(add).toHaveBeenCalledTimes(2);
+    const run = await onlyRun(t, FLUSH);
+    expect(run.counts).toMatchObject({ pushMessages: 2, emailed: 1 });
+    expect(await dayCounts(t)).toEqual([dayPart(run.counts)]);
+  });
 });
 
 // ── The retry ────────────────────────────────────────────────────────────────────────────────────
