@@ -47,6 +47,8 @@ const h = {
   asked: [] as string[],
   renders: [] as Set<string>[],
   refuse: null as null | { write: string; sentence: string },
+  /** A note save waits on this before it lands (a write still on its way). */
+  hold: null as null | Promise<void>,
   sent: [] as { write: string; args: unknown }[],
   undone: [] as string[],
 };
@@ -204,6 +206,7 @@ const server = {
   setRateNote: async (args: { rateId: string; note?: string }) => {
     refused('setRateNote');
     h.sent.push({ write: 'setRateNote', args });
+    if (h.hold !== null) await h.hold;
     const was = h.rec.rates.find((r) => r.id === args.rateId)?.note ?? null;
     const put = (note: string | null) => {
       h.rec = {
@@ -291,6 +294,7 @@ beforeEach(() => {
   h.asked = [];
   h.renders = [];
   h.refuse = null;
+  h.hold = null;
   h.sent = [];
   h.undone = [];
   undos.clear();
@@ -466,6 +470,27 @@ describe('a version’s note, in place', () => {
     await act(async () => lastToast().action?.onAction());
     await waitFor(() => expect(flyNote()).toBe('shared-cpu-1x'));
     expect(h.undone).toHaveLength(1);
+  });
+
+  it('typing the old note back while a new one is on its way is sent too', async () => {
+    const user = userEvent.setup();
+    let release = () => {};
+    h.hold = new Promise<void>((r) => {
+      release = r;
+    });
+    mount({ rates: true, rate: 'fly.price' });
+    const input = await waitFor(() => noteInput());
+    await user.clear(input);
+    await user.type(input, 'performance-1x{Enter}');
+    // The first save hasn't landed: the read still holds the old note.
+    await user.clear(input);
+    await user.type(input, 'shared-cpu-1x{Enter}');
+    await act(async () => release());
+    const notes = h.sent.filter((x) => x.write === 'setRateNote').map((x) => x.args);
+    expect(notes).toEqual([
+      { rateId: 'rate_fly_price_jul', note: 'performance-1x' },
+      { rateId: 'rate_fly_price_jul', note: 'shared-cpu-1x' },
+    ]);
   });
 
   it('⌘S in the note saves the note, never a new version', async () => {

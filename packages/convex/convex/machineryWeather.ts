@@ -409,6 +409,7 @@ async function cronFactsOf(ctx: QueryCtx, job: WeatherPageJob, now: number): Pro
   let chainBusy = false;
   let costed: Run | null = null;
   let chainFailStreak: number | undefined;
+  let chainNewestAt: number | null | undefined;
   if ((WEATHER_CHAINED as readonly string[]).includes(job)) {
     let chains = 0;
     let newestChain: Run | null = null;
@@ -431,6 +432,7 @@ async function cronFactsOf(ctx: QueryCtx, job: WeatherPageJob, now: number): Pro
       lastRun = newestChain;
     }
     chainFailStreak = chainFailStreakOf(seen);
+    chainNewestAt = newestChain?.startedAt ?? null;
   } else if (weightedOf(lastRun) !== null) {
     costed = lastRun;
   }
@@ -445,6 +447,7 @@ async function cronFactsOf(ctx: QueryCtx, job: WeatherPageJob, now: number): Pro
     facts: {
       ...cronHeartbeatFactsOf(hb),
       ...(chainFailStreak !== undefined && { chainFailStreak }),
+      ...(chainNewestAt !== undefined && { chainNewestAt }),
     },
     lastRun:
       lastRun === null

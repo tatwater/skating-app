@@ -329,7 +329,11 @@ async function cronViewOf(
   let openRun: HealthCronView['openRun'] = null;
   if (entry.chained === true) {
     const chains = await chainsOf(ctx, entry.name);
-    facts = { ...facts, chainFailStreak: chains.chainFailStreak };
+    facts = {
+      ...facts,
+      chainFailStreak: chains.chainFailStreak,
+      chainNewestAt: chains.newest?.startedAt ?? null,
+    };
     const chain = chains.open === null ? null : chainViewOf(chains.open.chain);
     if (chains.open !== null && chain !== null) {
       openRun = { startedAt: chains.open.startedAt, chain };

@@ -28408,7 +28408,9 @@ newest first, that failed or were cut off (core's `chainFailStreakOf`), from the
 A dead run never reads *ok*, *running* or quiet: a property test over every input, and the mutation
 checks below — until a good tick of the job comes after it (`HealthFacts.lastOkAt`, the heartbeat's
 last tick that didn't fail): then the job tried again on its own and found nothing to do (the season's
-gate shut, say), and neither the dead run nor the chain's streak counts any more. Without that, the
+gate shut, say), and neither the dead run nor the chain's streak counts any more. The reads carry the
+newest chain's start beside the streak (`chainNewestAt`), so this holds for a job whose heartbeat
+names no run (the rollover's quiet ticks report none; found by Greptile on the PR). Without that, the
 self-review found, a season that ended on three dead appends would read red all summer with *Run
 now* refused. Every sub-line reads the same streak the verdict does (core's `healthStreakOf`), so a
 red row never says *Failed 0 times in a row*. The hazard recurrence rollover, the fifth chain, is

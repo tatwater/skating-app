@@ -78,6 +78,7 @@ type FactsCarried = {
   lastFailedAt: number | null;
   chainFailStreak?: number;
   lastOkAt?: number | null;
+  chainNewestAt?: number | null;
 };
 
 /** What the reading reads of a cron: its schedule, heartbeat inputs, last run and facts. */
@@ -101,6 +102,7 @@ export function cronFactsOf(job: CronReadInput, work: CronWork = NO_WORK): Healt
     failing: Math.max(0, work.failing),
     ...(carried?.chainFailStreak !== undefined && { chainFailStreak: carried.chainFailStreak }),
     ...(carried?.lastOkAt !== undefined && { lastOkAt: carried.lastOkAt }),
+    ...(carried?.chainNewestAt !== undefined && { chainNewestAt: carried.chainNewestAt }),
   };
 }
 

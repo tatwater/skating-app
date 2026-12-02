@@ -83,6 +83,8 @@ export type CronHeartbeatFacts = {
   chainFailStreak?: number;
   /** The last tick that didn't fail (core's `HealthFacts.lastOkAt`), or `null`. */
   lastOkAt?: number | null;
+  /** A chained job's newest chain's start (core's `HealthFacts.chainNewestAt`), or `null`. */
+  chainNewestAt?: number | null;
 };
 
 /** A heartbeat's facts: its failures in a row (a row from before the widen derived) and last failure. */

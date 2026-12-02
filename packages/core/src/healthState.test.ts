@@ -406,6 +406,14 @@ describe('a chained run whose closing step never came (Ma93)', () => {
       read(beat('ok'), { lastOkAt: stopped.startedAt, chainFailStreak: 2 }, null, stopped).word,
     ).toBe('cutOff');
     expect(unrecordedFailure(closed, { lastFailedAt: null, lastOkAt: later })).toBe(false);
+    // No last run read for it (a job whose quiet ticks name none): the chain's own date stands in.
+    expect(
+      read(beat('ok'), { lastOkAt: later, chainFailStreak: 3, chainNewestAt: stopped.startedAt })
+        .word,
+    ).toBe('ok');
+    expect(read(beat('ok'), { chainFailStreak: 3, chainNewestAt: stopped.startedAt }).tone).toBe(
+      'red',
+    );
     expect(unrecordedFailure(closed, { lastFailedAt: null, lastOkAt: stopped.startedAt })).toBe(
       true,
     );

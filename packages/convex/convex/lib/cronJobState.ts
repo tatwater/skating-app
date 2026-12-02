@@ -224,6 +224,7 @@ export function healthInputOf(
     lastFailedAt: number | null;
     chainFailStreak?: number;
     lastOkAt?: number | null;
+    chainNewestAt?: number | null;
   },
   work: CronWork,
 ): HealthInput {
@@ -238,6 +239,7 @@ export function healthInputOf(
         chainFailStreak: heartbeat.chainFailStreak,
       }),
       ...(heartbeat.lastOkAt !== undefined && { lastOkAt: heartbeat.lastOkAt }),
+      ...(heartbeat.chainNewestAt !== undefined && { chainNewestAt: heartbeat.chainNewestAt }),
       parked: work.parked,
       failing: work.failing,
     },

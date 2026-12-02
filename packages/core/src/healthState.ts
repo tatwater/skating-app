@@ -109,6 +109,12 @@ export interface HealthFacts {
    * or `null`: nothing supersedes them.
    */
   lastOkAt?: number | null;
+  /**
+   * When the job's newest chained run started (the one `chainFailStreak` counts from), so a good tick
+   * since can settle the streak even when no last run is read for it (a job whose heartbeat names no
+   * run: the rollover's quiet ticks report none). Absent: the last run's start stands in.
+   */
+  chainNewestAt?: number | null;
 }
 
 /**
@@ -347,7 +353,9 @@ export function healthStreakOf(input: HealthInput): { streak: number; lastCutOff
   let streak = count(facts.failStreak);
   if (liveness.state === 'killed') streak += 1;
   else if (liveness.state === 'failed') streak = Math.max(streak, 1);
-  const newestChainAt = cutOff ? (open as CronOpenRun).startedAt : (lastRun?.startedAt ?? null);
+  const newestChainAt = cutOff
+    ? (open as CronOpenRun).startedAt
+    : (facts.chainNewestAt ?? lastRun?.startedAt ?? null);
   const chainLive = newestChainAt === null || !supersededBy(facts.lastOkAt, newestChainAt);
   const chain = chainLive ? count(facts.chainFailStreak ?? 0) + (cutOff ? 1 : 0) : 0;
   return {

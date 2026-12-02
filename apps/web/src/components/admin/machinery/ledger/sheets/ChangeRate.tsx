@@ -233,6 +233,8 @@ export function ChangeRateView({
       <SheetBody className="gap-(--space-10)">
         {inForce !== null && (
           <InForceNote
+            // One field per version: a draft or a save in flight never moves to a version set since.
+            key={inForce.id}
             version={inForce}
             canWrite={canWrite}
             onSave={(note) =>
@@ -425,7 +427,9 @@ function InForceNote({
   const skipBlur = useRef(false);
   const save = () => {
     const next = draft.trim();
-    if (next === saved || next === sending.current) return;
+    // Against what the note will be once the save in flight lands, not the read that hasn't caught
+    // up: typing the old note back while a new one is on its way is a change, and is sent.
+    if (next === (sending.current ?? saved)) return;
     sending.current = next;
     void onSave(next).then((landed) => {
       if (!landed && sending.current === next) sending.current = null;

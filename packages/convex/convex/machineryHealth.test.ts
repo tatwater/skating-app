@@ -651,6 +651,42 @@ describe('every chained job is read as a chain (D373)', () => {
     expect(row?.openRun).not.toBeNull();
     expect(row?.verdict).toEqual({ word: 'retrying', tone: 'amber' });
   });
+
+  test('a good tick since settles it, even with no run on the heartbeat (the rollover’s quiet ticks)', async () => {
+    const t = harness();
+    const admin = await seedPerson(t, 'admin', 'admin');
+    const job = 'recompute hazard recurrence at the rollover';
+    for (const daysAgo of [5, 4, 3]) {
+      const startedAt = T0 - daysAgo * DAY;
+      await t.run((ctx) =>
+        ctx.db.insert('cronRuns', {
+          job,
+          startedAt,
+          finishedAt: startedAt + MINUTE,
+          outcome: 'killed',
+          trigger: 'cron',
+          chain: { open: 0, steps: 2, progressAt: startedAt + MINUTE, lines: 1 },
+          keepUntil: T0 + 30 * DAY,
+        }),
+      );
+    }
+    const read = async () =>
+      (await admin.query(api.machineryHealth.summary, { now: T0 })).crons.find((c) => c.job === job)
+        ?.verdict.word;
+    // Three dead in a row, nothing since: red.
+    expect(await read()).toBe('cutOff');
+    // A quiet tick a day later, which names no run: the job tried again and found nothing to do.
+    await t.run((ctx) =>
+      ctx.db.insert('cronHeartbeats', {
+        job,
+        lastTickAt: T0 - 2 * DAY,
+        lastOutcome: 'ok',
+        lastOkAt: T0 - 2 * DAY,
+        failStreak: 0,
+      }),
+    );
+    expect(await read()).toBe('ok');
+  });
 });
 
 describe('summary’s owed passes (the by-hand passes a campaign still owes, Ma103)', () => {
