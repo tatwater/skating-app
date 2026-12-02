@@ -537,6 +537,7 @@ const arbStar = (min: number, max: number) =>
 describe('the prune at the touching test', () => {
   test('a candidate whose box the prune rejects never touches the body, sampled either way', () => {
     let near = 0;
+    let band = 0;
     let touching = 0;
     fc.assert(
       fc.property(
@@ -544,36 +545,52 @@ describe('the prune at the touching test', () => {
         fc.double({ min: -80, max: -66, noNaN: true }),
         arbStar(30, 4_000),
         arbStar(2, 400),
+        fc.nat(),
+        fc.double({ min: 0, max: 0.999, noNaN: true }),
         fc.double({ min: 0, max: 360, noNaN: true }),
         fc.oneof(
-          fc.double({ min: -60, max: 60, noNaN: true }),
-          fc.double({ min: -4_000, max: 6_000, noNaN: true }),
+          fc.double({ min: 20, max: 40, noNaN: true }),
+          fc.double({ min: 0, max: 2_000, noNaN: true }),
         ),
-        (lat, lng, body, other, bearing, extra) => {
-          const b = { lat, lng };
-          const B: Polygon = { type: 'Polygon', coordinates: [star(b, body.radii, body.turn)] };
-          // The candidate's center: past B's own radius on that bearing, by `extra` meters either way.
-          const reach = Math.max(...body.radii) + Math.max(...other.radii);
-          const c = destinationPoint(
-            b,
-            bearing,
-            Math.max(0, reach + extra - Math.max(...other.radii)),
-          );
-          const C: Polygon = { type: 'Polygon', coordinates: [star(c, other.radii, other.turn)] };
+        (lat, lng, body, other, pick, t, bearing, off) => {
+          const B: Polygon = {
+            type: 'Polygon',
+            coordinates: [star({ lat, lng }, body.radii, body.turn)],
+          };
+          // A point of B's shore (a vertex or a point of an edge), and `q` `off` meters from it.
+          const ring = B.coordinates[0] as Position[];
+          const i = (pick + Math.floor(t * (ring.length - 1))) % (ring.length - 1);
+          const a = ring[i] as Position;
+          const z = ring[i + 1] as Position;
+          const f = t * (ring.length - 1) - Math.floor(t * (ring.length - 1));
+          const on = {
+            lng: (a[0] as number) + f * ((z[0] as number) - (a[0] as number)),
+            lat: (a[1] as number) + f * ((z[1] as number) - (a[1] as number)),
+          };
+          const q = destinationPoint(on, bearing, off);
+          // C's first vertex at `q` (always one of its samples), its body away from B.
+          const r0 = other.radii[0] as number;
+          const c = destinationPoint(q, bearing, r0);
+          const C: Polygon = {
+            type: 'Polygon',
+            coordinates: [star(c, other.radii, (bearing + 180) % 360)],
+          };
           const kept = rectNearOutline(polygonBBox(C), B);
           if (kept) near++;
           for (const whole of [true, false]) {
-            const t = touches(B, C, whole);
-            if (t) touching++;
-            if (!kept) expect(t).toBe(false);
+            const hit = touches(B, C, whole);
+            if (hit) touching++;
+            if (hit && off > 25) band++;
+            if (!kept) expect(hit).toBe(false);
           }
         },
       ),
-      { numRuns: 3_000 },
+      { numRuns: 4_000 },
     );
-    // The property ran where it bites: many pairs kept, and many found touching.
-    expect(near).toBeGreaterThan(300);
-    expect(touching).toBeGreaterThan(100);
+    // The property ran where it bites: many pairs kept, many touching, many touching from 25–30 m.
+    expect(near).toBeGreaterThan(1_000);
+    expect(touching).toBeGreaterThan(1_000);
+    expect(band).toBeGreaterThan(100);
   });
 
   test('the search’s padding is the marks’ (D364’s reach rests on it), 30 m clear up to 48.2° N', () => {
