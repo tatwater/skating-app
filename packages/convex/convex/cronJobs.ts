@@ -7,15 +7,16 @@
  *
  * An entry's `name` is the cron's registered name, unchanged from before the move, so Convex keeps
  * its history and its no-overlap rule per name. Its `schedule` is the one it was registered with,
- * byte for byte, except twelve that moved from an interval to a fixed UTC time (D346: a fixed-time
+ * byte for byte, except seventeen that moved from an interval to a fixed UTC time (D346: a fixed-time
  * cron's next run can be shown): *watch for the imagery season to open* (11:30 daily, B01-8b), the
  * four weather archive crons (D350, B01-8c) — the registry walk weekly on Sunday at 05:00, the two
  * appends daily at 07:00 and 07:15, the gap repair daily at 10:00 — the two other weekly crons
  * (B01-8e, so Health can show their next run): the coverage sweep on Saturday at 05:00 and the
  * missing-geometry walk on Wednesday at 05:00 — and Retention's five daily sweeps (D404, B01-8g-1,
  * core's `RETENTION_DAILY_TIMES`): last season's notifications at 06:00, departed skaters' photos at
- * 06:10, removed photos at 06:20, orphan photos at 06:30, photo files at 06:40, each comment saying
- * why. The comment above each entry is the one that sat above its registration, moved whole.
+ * 06:10, removed photos at 06:20, orphan photos at 06:30, photo files at 06:40 — and its five
+ * six-hourly prunes, four fixed times a day from 02:05 to 02:25 UTC (D404 amended, B01-8g-1a, core's
+ * `RETENTION_SIX_HOURLY_TIMES`), each comment saying why. The comment above each entry is the one that sat above its registration, moved whole.
  *
  * A cron added with a bare `crons.interval` (rather than an entry here) fails `cronJobs.test.ts`.
  *
@@ -23,7 +24,14 @@
  * registry is the same at push time and at run time.
  */
 
-import { type CronSchedule, type CronTickContext, RETENTION_DAILY_TIMES } from '@skating/core';
+import {
+  type CronSchedule,
+  type CronTickContext,
+  cronSchedulePeriodMs,
+  RETENTION_DAILY_TIMES,
+  RETENTION_SIX_HOURLY_TIMES,
+  sixHourlyTimes,
+} from '@skating/core';
 import type { FunctionReference } from 'convex/server';
 import type { Value } from 'convex/values';
 import { internal } from './_generated/api';
@@ -37,8 +45,6 @@ import * as waterBodies from './waterBodies';
 import * as weatherAlerts from './weatherAlerts';
 import * as weatherArchive from './weatherArchive';
 
-const DAY_MS = 86_400_000;
-
 /**
  * A cron's schedule as `cronJobs()` takes it: an interval (`crons.interval`'s object), a fixed UTC
  * time each day (`crons.daily`) or each week (`crons.weekly`).
@@ -46,6 +52,8 @@ const DAY_MS = 86_400_000;
 export type CronJobSchedule =
   | { every: { seconds: number } | { minutes: number } | { hours: number } }
   | { daily: { hourUTC: number; minuteUTC: number } }
+  /** Four fixed UTC times a day, six hours apart from `hourUTC` (0–5): core's `CronSchedule`'s. */
+  | { sixHourly: { hourUTC: number; minuteUTC: number } }
   | { weekly: { dayOfWeek: CronDayOfWeek; hourUTC: number; minuteUTC: number } };
 
 /** `crons.weekly`'s day names, Sunday first (so the index is `Date.getUTCDay`'s). */
@@ -199,14 +207,21 @@ export function cronScheduleOf(schedule: CronJobSchedule): CronSchedule {
     return { every: ms };
   }
   if ('daily' in schedule) return { daily: { ...schedule.daily } };
+  if ('sixHourly' in schedule) return { sixHourly: { ...schedule.sixHourly } };
   const { dayOfWeek, hourUTC, minuteUTC } = schedule.weekly;
   return { weekly: { dayOfWeek: CRON_DAYS_OF_WEEK.indexOf(dayOfWeek), hourUTC, minuteUTC } };
 }
 
-/** How often an entry ticks, in ms: its interval, a day, or a week. */
+/** A six-hourly schedule as a cron expression (UTC, as `crons.cron` reads it): its minute, at its four hours. */
+export function sixHourlyCron(at: { hourUTC: number; minuteUTC: number }): string {
+  return `${at.minuteUTC} ${sixHourlyTimes(at)
+    .map(([h]) => h)
+    .join(',')} * * *`;
+}
+
+/** How often an entry ticks, in ms: its interval, six hours, a day, or a week (core's rule). */
 export function cronPeriodMs(schedule: CronJobSchedule): number {
-  const s = cronScheduleOf(schedule);
-  return 'every' in s ? s.every : 'daily' in s ? DAY_MS : 7 * DAY_MS;
+  return cronSchedulePeriodMs(cronScheduleOf(schedule));
 }
 
 export const CRON_JOBS: readonly CronJobEntry[] = [
@@ -231,7 +246,9 @@ export const CRON_JOBS: readonly CronJobEntry[] = [
   // for a ~30-day default lifetime — expiry is not time-critical, and the sweep reads a dedicated index.
   {
     name: 'expire bounties',
-    schedule: { every: { hours: 6 } },
+    // Four fixed UTC times a day, a few minutes from the other six-hourly prunes so their chains
+    // never start together (D404; was every 6 h from the deploy's phase).
+    schedule: { sixHourly: RETENTION_SIX_HOURLY_TIMES['expire bounties'] },
     kind: 'mutation',
     fn: internal.bounties.expireBounties,
     args: {},
@@ -319,7 +336,9 @@ export const CRON_JOBS: readonly CronJobEntry[] = [
   // so it gets swept rather than left to sit.
   {
     name: 'prune oauth states',
-    schedule: { every: { hours: 6 } },
+    // Four fixed UTC times a day, a few minutes from the other six-hourly prunes so their chains
+    // never start together (D404; was every 6 h from the deploy's phase).
+    schedule: { sixHourly: RETENTION_SIX_HOURLY_TIMES['prune oauth states'] },
     kind: 'mutation',
     fn: internal.strava.pruneOAuthStates,
     args: {},
@@ -461,7 +480,9 @@ export const CRON_JOBS: readonly CronJobEntry[] = [
   // dead weight, and A02's per-sample-point weather grid multiplied how fast it accrues.
   {
     name: 'prune weather cache',
-    schedule: { every: { hours: 6 } },
+    // Four fixed UTC times a day, a few minutes from the other six-hourly prunes so their chains
+    // never start together (D404; was every 6 h from the deploy's phase).
+    schedule: { sixHourly: RETENTION_SIX_HOURLY_TIMES['prune weather cache'] },
     kind: 'mutation',
     fn: internal.storageHygiene.pruneWeatherCache,
     args: {},
@@ -474,7 +495,9 @@ export const CRON_JOBS: readonly CronJobEntry[] = [
   // invalidating anything.
   {
     name: 'prune forecast cache',
-    schedule: { every: { hours: 6 } },
+    // Four fixed UTC times a day, a few minutes from the other six-hourly prunes so their chains
+    // never start together (D404; was every 6 h from the deploy's phase).
+    schedule: { sixHourly: RETENTION_SIX_HOURLY_TIMES['prune forecast cache'] },
     kind: 'mutation',
     fn: internal.storageHygiene.pruneForecastCache,
     args: {},
@@ -648,7 +671,9 @@ export const CRON_JOBS: readonly CronJobEntry[] = [
    */
   {
     name: 'expire access alerts',
-    schedule: { every: { hours: 6 } },
+    // Four fixed UTC times a day, a few minutes from the other six-hourly prunes so their chains
+    // never start together (D404; was every 6 h from the deploy's phase).
+    schedule: { sixHourly: RETENTION_SIX_HOURLY_TIMES['expire access alerts'] },
     kind: 'mutation',
     fn: internal.accessAlerts.expireLapsedAlerts,
     args: {},

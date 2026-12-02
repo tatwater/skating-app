@@ -231,6 +231,9 @@ describe('times and days', () => {
     );
     const seconds = weatherCron(NWS, { schedule: { every: 90_000 } });
     expect(scheduleLine(seconds, { at: null, nextAt: null }).parts).toEqual(['Every 90 seconds']);
+    // No weather cron is six-hourly; one that were would read as its six-hour cadence.
+    const six = weatherCron(NWS, { schedule: { sixHourly: { hourUTC: 2, minuteUTC: 5 } } });
+    expect(scheduleLine(six, { at: null, nextAt: null }).parts).toEqual(['Every 6 hours']);
   });
 });
 

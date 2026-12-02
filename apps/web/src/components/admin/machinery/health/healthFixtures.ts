@@ -174,8 +174,20 @@ export const FIXTURE_SPARSE: ReadonlySet<string> = new Set([
 function lastDue(schedule: CronSchedule, now: number, sparse: boolean): number {
   if ('every' in schedule)
     return now - Math.round(Math.min(sparse ? 20 * MIN : schedule.every * 0.4, DAY));
-  const fixed = 'daily' in schedule ? schedule.daily : schedule.weekly;
   const d = new Date(now);
+  if ('sixHourly' in schedule) {
+    const { hourUTC, minuteUTC } = schedule.sixHourly;
+    let due = Date.UTC(
+      d.getUTCFullYear(),
+      d.getUTCMonth(),
+      d.getUTCDate(),
+      (hourUTC % 6) + 18,
+      minuteUTC,
+    );
+    while (due > now) due -= 6 * HOUR;
+    return due;
+  }
+  const fixed = 'daily' in schedule ? schedule.daily : schedule.weekly;
   let due = Date.UTC(
     d.getUTCFullYear(),
     d.getUTCMonth(),

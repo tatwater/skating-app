@@ -70,6 +70,14 @@ describe('schedules (ruling 17)', () => {
     );
     expect(isFixedTime({ every: 1 })).toBe(false);
     expect(isFixedTime({ daily: { hourUTC: 1, minuteUTC: 0 } })).toBe(true);
+    // Retention's six-hourly prunes: four fixed times a day, named by the day's first.
+    expect(scheduleWords({ sixHourly: { hourUTC: 2, minuteUTC: 5 } })).toBe(
+      'Every 6 hours from 02:05 UTC',
+    );
+    expect(scheduleWords({ sixHourly: { hourUTC: 8, minuteUTC: 5 } })).toBe(
+      'Every 6 hours from 02:05 UTC',
+    );
+    expect(isFixedTime({ sixHourly: { hourUTC: 2, minuteUTC: 5 } })).toBe(true);
   });
 });
 

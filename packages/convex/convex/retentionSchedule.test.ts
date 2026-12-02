@@ -1,15 +1,23 @@
 /**
  * **Retention's fixed times and the truth fix** (B01-8g-1): the five daily sweeps run at core's
- * `RETENTION_DAILY_TIMES` (D404), each its own minute among every fixed-time cron; and the two photo
+ * `RETENTION_DAILY_TIMES` (D404), each its own minute among every fixed-time cron, as are the five
+ * six-hourly prunes' four times a day (`RETENTION_SIX_HOURLY_TIMES`); and the two photo
  * jobs whose own walk retries their parked rows read *retrying* on Health, never *parked* (D356
  * amended), while the rotation's parked rows stay red.
  */
 
-import { HEALTH_FAMILY_OF, RETENTION_DAILY_TIMES, RETENTION_JOBS } from '@skating/core';
+import {
+  HEALTH_FAMILY_OF,
+  RETENTION_DAILY_TIMES,
+  RETENTION_JOBS,
+  RETENTION_SIX_HOURLY_TIMES,
+  sixHourlyTimes,
+} from '@skating/core';
 import { convexTest } from 'convex-test';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { api } from './_generated/api';
-import { CRON_JOBS } from './cronJobs';
+import { CRON_JOBS, cronJob, cronPeriodMs, sixHourlyCron } from './cronJobs';
+import crons from './crons';
 import { PICKER_SESSION_LIFETIME_MS } from './googlePhotos';
 import { HEALTH_WORK_OF, healthWorkOf, RETRIED_BY_ITS_WALK } from './lib/cronJobState';
 import type { FailingJob } from './lib/enums';
@@ -57,23 +65,77 @@ describe('the five daily sweeps (D404)', () => {
   });
 
   test('none shares its minute with any other fixed-time cron', () => {
-    const minuteOf = (s: (typeof CRON_JOBS)[number]['schedule']) =>
-      'daily' in s
-        ? s.daily.hourUTC * 60 + s.daily.minuteUTC
-        : 'weekly' in s
-          ? s.weekly.hourUTC * 60 + s.weekly.minuteUTC
-          : null;
-    const ours = new Set(Object.keys(RETENTION_DAILY_TIMES));
-    const taken = new Map<number, string[]>();
-    for (const e of CRON_JOBS) {
-      const m = minuteOf(e.schedule);
-      if (m !== null) taken.set(m, [...(taken.get(m) ?? []), e.name]);
-    }
+    const taken = takenMinutes();
     for (const [job, at] of Object.entries(RETENTION_DAILY_TIMES)) {
       const at_ = at.hourUTC * 60 + at.minuteUTC;
       expect(taken.get(at_), job).toEqual([job]);
     }
-    expect(ours.size).toBe(5);
+    expect(Object.keys(RETENTION_DAILY_TIMES)).toHaveLength(5);
+  });
+});
+
+/** Every fixed-time cron's minutes of the day (a six-hourly cron's four), and who holds each. */
+function takenMinutes(): Map<number, string[]> {
+  const minutesOf = (s: (typeof CRON_JOBS)[number]['schedule']): number[] =>
+    'daily' in s
+      ? [s.daily.hourUTC * 60 + s.daily.minuteUTC]
+      : 'weekly' in s
+        ? [s.weekly.hourUTC * 60 + s.weekly.minuteUTC]
+        : 'sixHourly' in s
+          ? sixHourlyTimes(s.sixHourly).map(([h, m]) => h * 60 + m)
+          : [];
+  const taken = new Map<number, string[]>();
+  for (const e of CRON_JOBS) {
+    for (const m of minutesOf(e.schedule)) taken.set(m, [...(taken.get(m) ?? []), e.name]);
+  }
+  return taken;
+}
+
+describe('the five six-hourly prunes (D404, amended at B01-8g-1a)', () => {
+  test('the registry holds each at its four fixed UTC times, and no other cron is six-hourly', () => {
+    for (const [job, at] of Object.entries(RETENTION_SIX_HOURLY_TIMES)) {
+      expect(cronJob(job)?.schedule, job).toEqual({ sixHourly: at });
+    }
+    const six = CRON_JOBS.filter((e) => 'sixHourly' in e.schedule).map((e) => e.name);
+    expect(six.sort()).toEqual(Object.keys(RETENTION_SIX_HOURLY_TIMES).sort());
+  });
+
+  test('each is registered as a cron expression at its minute, on its four hours', () => {
+    expect(sixHourlyCron(RETENTION_SIX_HOURLY_TIMES['prune oauth states'])).toBe(
+      '5 2,8,14,20 * * *',
+    );
+    expect(sixHourlyCron({ hourUTC: 9, minuteUTC: 0 })).toBe('0 3,9,15,21 * * *');
+    const registered = (crons as unknown as { crons: Record<string, { schedule: unknown }> }).crons;
+    for (const [job, at] of Object.entries(RETENTION_SIX_HOURLY_TIMES)) {
+      expect(registered[job]?.schedule, job).toEqual({ type: 'cron', cron: sixHourlyCron(at) });
+    }
+  });
+
+  test('none of their twenty minutes is any other fixed-time cron’s', () => {
+    const taken = takenMinutes();
+    for (const [job, at] of Object.entries(RETENTION_SIX_HOURLY_TIMES)) {
+      for (const [h, m] of sixHourlyTimes(at)) expect(taken.get(h * 60 + m), job).toEqual([job]);
+    }
+  });
+
+  test('they tick six hours apart, so Health reads them by a six-hour period', () => {
+    for (const job of Object.keys(RETENTION_SIX_HOURLY_TIMES)) {
+      const entry = cronJob(job);
+      expect(entry && cronPeriodMs(entry.schedule), job).toBe(6 * HOUR);
+    }
+  });
+});
+
+describe('two crons share 09:50 UTC (registered at B01-8g-1a, not fixed here)', () => {
+  test('the clash is the known pair, and no other minute is shared by crons that run every day', () => {
+    // The weekly crons share 05:00 on different days, which is no clash.
+    const weekly = new Set(CRON_JOBS.filter((e) => 'weekly' in e.schedule).map((e) => e.name));
+    const shared = [...takenMinutes()]
+      .map(([m, jobs]) => [m, jobs.filter((j) => !weekly.has(j)).sort()] as const)
+      .filter(([, jobs]) => jobs.length > 1);
+    expect(shared).toEqual([
+      [9 * 60 + 50, ['retry parked recurring work', 'retry parked suspension resets']],
+    ]);
   });
 });
 

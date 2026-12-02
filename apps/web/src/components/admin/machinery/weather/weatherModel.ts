@@ -4,6 +4,7 @@ import {
   type CronFailureCause,
   celsiusToFahrenheit,
   chainLiveness,
+  cronSchedulePeriodMs,
   HEALTH_WORD_TONE,
   HEALTH_WORDS,
   type HealthFacts,
@@ -309,8 +310,9 @@ export function scheduleLine(
   timeZone?: string,
 ): { parts: string[]; title: string | null } {
   const s = cron.schedule;
-  if ('every' in s) {
-    const parts = [W.EVERY(intervalWords(s.every))];
+  // No weather cron is six-hourly (Retention's prunes are): read as its interval if one ever is.
+  if ('every' in s || 'sixHourly' in s) {
+    const parts = [W.EVERY(intervalWords(cronSchedulePeriodMs(s)))];
     if (reading.at !== null) parts.push(clock(reading.at, timeZone));
     return { parts, title: null };
   }

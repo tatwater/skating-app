@@ -100,10 +100,14 @@ const utcTime = (hourUTC: number, minuteUTC: number) => `${pad(hourUTC)}:${pad(m
 
 /**
  * A schedule in words, capitalized: "Every 6 hours", "Every minute", "Daily at 11:30 UTC",
- * "Sundays at 03:12 UTC".
+ * "Every 6 hours from 02:05 UTC", "Sundays at 03:12 UTC".
  */
 export function scheduleWords(schedule: CronSchedule): string {
   if ('every' in schedule) return `Every ${intervalWords(schedule.every)}`;
+  if ('sixHourly' in schedule) {
+    const { hourUTC, minuteUTC } = schedule.sixHourly;
+    return `Every 6 hours from ${utcTime(hourUTC % 6, minuteUTC)}`;
+  }
   if ('daily' in schedule) {
     return `Daily at ${utcTime(schedule.daily.hourUTC, schedule.daily.minuteUTC)}`;
   }

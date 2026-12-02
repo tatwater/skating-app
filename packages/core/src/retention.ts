@@ -121,6 +121,22 @@ export const RETENTION_DAILY_TIMES = {
   'sweep photo files': { hourUTC: 6, minuteUTC: 40 },
 } as const satisfies Partial<Record<RetentionJob, { hourUTC: number; minuteUTC: number }>>;
 
+/**
+ * **The five six-hourly prunes' fixed UTC times** (D404, amended at B01-8g-1a; were six-hour
+ * intervals from the deploy's phase, so all five ticked at the same instant and their chains
+ * contended). Each runs at `hourUTC` and six, twelve and eighteen hours after it: 02:05–02:25, then
+ * 08:, 14: and 20: the same minutes, five minutes apart — clear of the weekly 05:00 walks, the 06:00–06:40
+ * daily sweeps, the 07:00 and 07:15 weather appends and 09:40–11:30's fixed jobs. (The six-hourly
+ * metrics rollup and the hourly crons keep their deploy's phase, which no fixed time can know.)
+ */
+export const RETENTION_SIX_HOURLY_TIMES = {
+  'prune oauth states': { hourUTC: 2, minuteUTC: 5 },
+  'prune weather cache': { hourUTC: 2, minuteUTC: 10 },
+  'prune forecast cache': { hourUTC: 2, minuteUTC: 15 },
+  'expire bounties': { hourUTC: 2, minuteUTC: 20 },
+  'expire access alerts': { hourUTC: 2, minuteUTC: 25 },
+} as const satisfies Partial<Record<RetentionJob, { hourUTC: number; minuteUTC: number }>>;
+
 // ── The account deletion chain (D403) ─────────────────────────────────────────────────────────────
 
 /**
