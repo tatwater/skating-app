@@ -6514,7 +6514,7 @@ every writer of a map field proven to pass the one writer.
   ring back); the coarse cut refines only the edges in a new crossing (Champlain 10,755 → 4,746
   positions, ≤ 21 ms for the largest).
 - A backfill page of 200 bodies, each computing its coarse outline and writing two outline rows, hit
-  Convex's 1 s on the local backend under load; the map backfill pages 50 bodies or 1 MiB.
+  Convex's 1 s on the local backend under load; the map backfill pages 50 bodies or 512 KiB.
 
 #### The design
 
@@ -6613,11 +6613,17 @@ Burlington, Champlain and Winnipesaukee; "old" is a 1,920 × 1,080 viewport cent
   on a favorite toggled or a favorite's map row changing.
 - **Sizes**: a map row 530 B as JSON (mean of 402 sampled); a coarse outline 524 B mean, a full
   1.36 KB; Champlain's coarse 118 KB (4,746 positions; fetched alone), its full 267 KB.
-- **The backfill** (`bodyGeo:backfillMapRows`, beside `backfillShapes`, a page of 50 bodies or 1 MiB
-  read, chained, idempotent, `dryRun`, its tally with bytes and the largest page): BACKFILL_NUMBERS.
+- **The backfill** (`bodyGeo:backfillMapRows`, beside `backfillShapes`, a page of 50 bodies or 512 KiB
+  read, chained, idempotent, `dryRun`, its tally with bytes and the largest page), over the 21,677
+  bodies: dry — 67.9 MB read, nothing written, the largest page 0.80 MB; real — 67.9 MB read,
+  65.5 MB written (two outlines and a row a body), the largest page 0.80 MB read and 1.0 MB written,
+  every page inside its limits (16 MiB each way); its re-run 77.5 MB read (the bodies and their rows),
+  `same 21,677`, nothing written.
   A body at the document limit (the giants, 40,000 positions) writes its map row and both outlines in
   one transaction — its full outline fits wherever the body does. The 1 s limit is the binding one:
-  200 bodies a page timed out under load; 50 or 1 MiB does not.
+  pages of 200 (4 MiB) and of 50 (1 MiB) each timed out somewhere under the machine's load (a load
+  average of 100–280 on 10 cores, under which a bare 4,000-row count also timed out); 50 bodies or
+  512 KiB ran clean.
 
 **A month at 1,200 members** (the draft's assumptions: 8 sessions a month in season, 10 settled moves
 a session; a move brings 1–2 new tiles; dense tiles):
