@@ -1,7 +1,6 @@
 import {
   cronSchedulePeriodMs,
   HEALTH_FAMILIES,
-  HEALTH_FAMILY_PAGE,
   HEALTH_FAMILY_TITLE,
   HEALTH_HEARTBEAT_CELLS,
   HEALTH_RELIEVED_BY,
@@ -25,7 +24,6 @@ import { healthLine } from '../crons/CronCard';
 import { scheduleWords, shortWhen } from '../crons/cronFormat';
 import { type CronReading, type CronWork, cronReading } from '../crons/cronModel';
 import { machineryCounts } from '../frame/healthFrame';
-import type { IMAGERY_RUNS_TABS } from '../imagerySearch';
 import { type LedgerAccess, seesDollars, writesLedger } from '../ledger/ledgerGates';
 import type { LedgerTotalsView } from '../ledger/ledgerTypes';
 import { type MeterLimitFacts, meterLimitFacts, meterMonthUnits } from '../ledgerLimits';
@@ -44,7 +42,7 @@ import {
   type MeterTodayView,
   meterFacts,
 } from '../weather/weatherModel';
-import { type WeatherJob, weatherHref } from '../weatherSearch';
+import { familyPageOf, type HealthRowLink, rowLinkOf } from './healthRowLink';
 import * as H from './healthWords';
 
 /**
@@ -69,9 +67,7 @@ const DAY = 24 * HOUR;
 // ── The types ──────────────────────────────────────────────────────────────────────────────────
 
 /** Where a row goes: its family's built page (the cron selected there), or the runs drawer on Health. */
-export type HealthRowLink =
-  | { kind: 'page'; family: HealthFamily | 'onYourMachine'; to: string }
-  | { kind: 'drawer'; job: string };
+export type { HealthRowLink };
 
 /** A *Needs a look* row: every red and amber cron (and laptop run), red first, then oldest first. */
 export type NeedsALookRow = {
@@ -238,41 +234,7 @@ export type HealthPageInputs = {
 
 // ── Where a row goes ───────────────────────────────────────────────────────────────────────────
 
-/** The built pages, by family. */
-const BUILT_PAGE: Partial<Record<HealthFamily, string>> = {
-  weather: '/admin/machinery/weather',
-  imagery: '/admin/machinery/imagery',
-};
-
-/**
- * A cron's link: its built page with it selected, else the runs drawer here. Built or not is core's
- * `HEALTH_FAMILY_PAGE`, the table `validateHealthSearch` reads: a built family's `?job=` is dropped
- * there, so its rows must never link the drawer (the Overview's `cronPath` answers the same way).
- */
-export function rowLinkOf(job: string): HealthRowLink {
-  const family = healthFamilyOf(job);
-  if (family === null || HEALTH_FAMILY_PAGE[family] !== 'built') return { kind: 'drawer', job };
-  if (family === 'weather') {
-    return { kind: 'page', family, to: weatherHref(job as WeatherJob) };
-  }
-  const tab = family === 'imagery' ? IMAGERY_TAB_OF[job] : undefined;
-  if (tab !== undefined) {
-    return { kind: 'page', family, to: `/admin/machinery/imagery?runs=${tab}` };
-  }
-  // A built family (or cron) this map doesn't know yet: its own page, never a dead drawer.
-  return { kind: 'page', family, to: BUILT_PAGE[family] ?? `/admin/machinery/${family}` };
-}
-
-/** The imagery crons, by the page's runs tab (the page's order: poll, pump, index). */
-const IMAGERY_TAB_OF: Readonly<Record<string, (typeof IMAGERY_RUNS_TABS)[number]>> = {
-  'poll for new satellite imagery': 'poll',
-  'pump live satellite imagery': 'pump',
-  'rebuild the live imagery index': 'index',
-};
-
-/** A family's page, when built. */
-export const familyPageOf = (family: HealthFamily): string | null =>
-  HEALTH_FAMILY_PAGE[family] === 'built' ? (BUILT_PAGE[family] ?? null) : null;
+export { familyPageOf, rowLinkOf };
 
 // ── Run now ────────────────────────────────────────────────────────────────────────────────────
 

@@ -38,6 +38,10 @@ import { SkeletonText } from './skeleton';
  *   pass it by — and takes no wash.
  * - **The decided list sits 32 px under the open one** (`space-8` from the end tab to its
  *   heading), in the same listbox, so ↑↓ runs straight on into it.
+ * - **Sections** (`sections` in place of `items`): the open rows grouped under headings in the
+ *   decided heading's look (a kicker and a rule; `space-3` over the first, `space-4` over the rest),
+ *   still one listbox — one Tab stop, ↑↓ and type-ahead running across the groups — and each row
+ *   described by its section's heading. An empty section draws nothing; the end tab follows the last.
  * - **Empty keeps its name**: the list keeps its label, and the end tab says what is empty
  *   ("Nothing open"). **Loading** is skeleton rows in the rows' own box, the list `aria-busy`.
  * - **Virtualized above `virtualizeAbove` rows** (`@tanstack/react-virtual`): only the rows in
@@ -65,10 +69,18 @@ export type MiddleListItem = {
   locked?: boolean;
 };
 
+/** A group of the open rows under its heading (a family's *Deletes for good*). */
+export type MiddleListSection = {
+  /** Stable across renders. */
+  id: string;
+  /** The heading, and what each of its rows is described by. */
+  label: string;
+  items: readonly MiddleListItem[];
+};
+
 export type MiddleListProps = {
   /** The list's name, kept when it's empty or loading ("Open asks"). */
   label: string;
-  items: readonly MiddleListItem[];
   /** The end tab's label; default "All N". */
   endLabel?: string;
   /** What an empty open list says ("Nothing open"). */
@@ -86,22 +98,31 @@ export type MiddleListProps = {
   /** Virtualize when the rows outnumber this (default 100). */
   virtualizeAbove?: number;
   className?: string;
-};
+} & (
+  | { items: readonly MiddleListItem[]; sections?: undefined }
+  | {
+      /** The open rows in groups, in place of `items` (one listbox all the same). */
+      sections: readonly MiddleListSection[];
+      items?: undefined;
+    }
+);
 
 /** How long a type-ahead run waits for its next letter. */
 const TYPE_AHEAD_MS = 500;
 
 type Entry =
-  | { kind: 'row'; item: MiddleListItem; row: number; decided: boolean }
+  | { kind: 'row'; item: MiddleListItem; row: number; decided: boolean; section?: string }
   | { kind: 'end'; label: string; empty: boolean }
-  | { kind: 'divider'; label: string };
+  | { kind: 'divider'; label: string }
+  | { kind: 'section'; id: string; label: string; first: boolean };
 
 /** The scroll lane, as the kit's ScrollArea keeps it: the thumb's stroke and its inset each side. */
 const LANE = '[--scroll-lane:calc(var(--stroke-run)+2*var(--space-1))]';
 
 function MiddleList({
   label,
-  items,
+  items: flat,
+  sections,
   endLabel,
   emptyLabel,
   decided,
@@ -115,11 +136,37 @@ function MiddleList({
   const base = useId();
   const dividerId = `${base}-decided`;
   const optionId = (row: number) => `${base}-row-${row}`;
+  // A section's description, by its place (an id may hold spaces; an IDREF can't).
+  const sectionIndex = useMemo(
+    () => new Map((sections ?? []).map((s, i) => [s.id, i] as const)),
+    [sections],
+  );
+  const sectionId = (id: string) => `${base}-section-${sectionIndex.get(id) ?? 0}`;
 
+  // The open rows, grouped or not, and each one's section where it has one.
+  const items = useMemo(
+    () => (sections === undefined ? (flat ?? []) : sections.flatMap((s) => s.items)),
+    [flat, sections],
+  );
   // Every row in reading order (open, then decided) — what the cursor and type-ahead walk.
   const rows = useMemo(() => [...items, ...(decided?.items ?? [])], [items, decided]);
   const entries = useMemo<Entry[]>(() => {
-    const out: Entry[] = items.map((item, row) => ({ kind: 'row', item, row, decided: false }));
+    const out: Entry[] = [];
+    if (sections === undefined) {
+      items.forEach((item, row) => {
+        out.push({ kind: 'row', item, row, decided: false });
+      });
+    } else {
+      let row = 0;
+      for (const s of sections) {
+        if (s.items.length === 0) continue;
+        out.push({ kind: 'section', id: s.id, label: s.label, first: row === 0 });
+        for (const item of s.items) {
+          out.push({ kind: 'row', item, row, decided: false, section: s.id });
+          row += 1;
+        }
+      }
+    }
     out.push({
       kind: 'end',
       label: items.length === 0 ? emptyLabel : (endLabel ?? `All ${items.length}`),
@@ -132,7 +179,7 @@ function MiddleList({
       });
     }
     return out;
-  }, [items, decided, endLabel, emptyLabel]);
+  }, [items, sections, decided, endLabel, emptyLabel]);
   const entryOfRow = useMemo(() => {
     const map: number[] = [];
     entries.forEach((e, i) => {
@@ -289,6 +336,27 @@ function MiddleList({
         </ListEnd>
       );
     }
+    if (entry.kind === 'section') {
+      return (
+        <div
+          role="presentation"
+          data-slot="middle-list-section"
+          data-section={entry.id}
+          className={cn(
+            'flex items-center gap-(--space-2_5) px-gutter pb-(--space-1)',
+            entry.first ? 'pt-(--space-3)' : 'pt-(--space-4)',
+          )}
+        >
+          <span
+            data-slot="middle-list-section-label"
+            className="shrink-0 text-kick leading-none font-semibold tracking-kick text-fg3 uppercase"
+          >
+            {entry.label}
+          </span>
+          <i aria-hidden="true" className="h-(--stroke-hair) flex-1 bg-line" />
+        </div>
+      );
+    }
     if (entry.kind === 'divider') {
       return (
         <div
@@ -316,7 +384,13 @@ function MiddleList({
         setsize={rows.length}
         active={focused && row === cursor}
         selected={item.id === selectedId}
-        describedBy={entry.decided ? dividerId : undefined}
+        describedBy={
+          entry.decided
+            ? dividerId
+            : entry.section !== undefined
+              ? sectionId(entry.section)
+              : undefined
+        }
         onPress={() => open(row)}
       />
     );
@@ -388,6 +462,17 @@ function MiddleList({
         </ScrollAreaPrimitive.Content>
       </ScrollAreaPrimitive.Viewport>
       <ScrollBar orientation="vertical" />
+      {/* What each section's rows are described by, always mounted: a virtualized list unmounts
+          a heading scrolled out of view, and a row's description must not go with it. */}
+      {sections !== undefined && (
+        <div hidden data-slot="middle-list-section-names">
+          {sections.map((s) => (
+            <span key={s.id} id={sectionId(s.id)}>
+              {s.label}
+            </span>
+          ))}
+        </div>
+      )}
     </ScrollAreaPrimitive.Root>
   );
 }
@@ -510,7 +595,8 @@ function SkeletonListRow() {
 }
 
 function entryKey(entry: Entry): string {
-  return entry.kind === 'row' ? `row-${entry.item.id}` : entry.kind;
+  if (entry.kind === 'row') return `row-${entry.item.id}`;
+  return entry.kind === 'section' ? `section-${entry.id}` : entry.kind;
 }
 
 /** The root font size in px, for the virtualizer's first guess (measured right after). */
@@ -524,6 +610,7 @@ function rootRem(): number {
 /** A first guess at an entry's height, in px; every rendered entry is measured. */
 function estimate(entry: Entry, rem: number): number {
   if (entry.kind === 'row') return 3.75 * rem;
+  if (entry.kind === 'section') return 1.75 * rem;
   return entry.kind === 'end' ? 1.75 * rem : 2.75 * rem;
 }
 

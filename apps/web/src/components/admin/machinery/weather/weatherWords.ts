@@ -358,10 +358,11 @@ export const STARTED_LINE = 'It runs in the background. Its run shows here once 
 /** A press whose run lands under another cron than the one selected: where to look for it. */
 export const startedElsewhere = (name: string) =>
   `It runs in the background. Its run shows under ${name}.`;
-/** Where *Run now* would be, for a cron no one runs by hand: *Runs on schedule only* and why. */
-export const SCHEDULED_ONLY = 'Runs on schedule only';
-export const scheduledOnly = (why: string | null) =>
-  why === null || why.length === 0 ? SCHEDULED_ONLY : `${SCHEDULED_ONLY} · ${why}`;
+/** Where *Run now* would be, for a cron no one runs by hand: Machinery's one line (`scheduleOnlyLine`). */
+export {
+  SCHEDULE_ONLY as SCHEDULED_ONLY,
+  scheduleOnlyLine as scheduledOnly,
+} from '../words/machineryWords';
 export const NOT_STARTED_TOAST = 'Didn’t start';
 export const notStartedToast = (name: string) => `Didn’t start · ${name}`;
 

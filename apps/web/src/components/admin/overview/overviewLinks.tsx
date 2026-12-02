@@ -1,11 +1,13 @@
 import {
   HEALTH_FAMILY_PAGE,
   healthFamilyOf,
+  healthFamilyPathOf,
   type PeopleLane,
   type RunListing,
 } from '@skating/core';
 import { createContext, type ReactElement, type ReactNode, useContext } from 'react';
 
+import { familyHref } from '../machinery/family/familySearch';
 import { healthHref } from '../machinery/healthSearch';
 import type { ImageryRunsTab } from '../machinery/imagerySearch';
 import { weatherHref, weatherJobOf } from '../machinery/weatherSearch';
@@ -111,6 +113,9 @@ export function cronPath(job: string): string {
     if (weather !== null) return weatherHref(weather);
     const tab = IMAGERY_TAB_OF[job];
     if (tab !== undefined) return `/admin/machinery/imagery?runs=${tab}`;
+    // A family on the scaffold (Retention): its page with the cron selected.
+    const path = healthFamilyPathOf(family);
+    if (path !== null && family !== 'imagery') return familyHref(path, { job });
     // A built family whose page this map doesn't know yet: its own page, never a dead drawer.
     return `/admin/machinery/${family}`;
   }

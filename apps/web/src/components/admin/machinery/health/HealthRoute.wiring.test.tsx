@@ -430,6 +430,10 @@ describe('where rows go', () => {
     expect(links).toContain('/admin/machinery/weather');
     expect(links).toContain('/admin/machinery/health');
     expect(links).toContain('/admin/machinery/enrichment');
-    expect(slots('health-family-link').map((a) => a.textContent)).toEqual(['Weather→', 'Imagery→']);
+    expect(slots('health-family-link').map((a) => a.textContent)).toEqual([
+      'Weather→',
+      'Imagery→',
+      'Retention→',
+    ]);
   });
 });

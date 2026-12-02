@@ -125,10 +125,11 @@ export function threwReason(pass: number, error: unknown): string {
 /**
  * The error of a run whose chain's pass died outside its own catch (a system timeout, write
  * conflicts it never got past, a kill), in the words a dead weather chain's run is closed with
- * (`cronRuns.killChain`, D373): `page` is the last page that reported.
+ * (`cronRuns.killChain`, D373: *No word after step N; closed when the next run began*): `page` is
+ * the last page that reported. Shown as is on the runs list, so in plain words, never *tick*.
  */
 export function cutOffReason(page: number): string {
-  return `No word after page ${page}; closed at the job's next tick`;
+  return `No word after page ${page}; closed when the next run began`;
 }
 
 /**
@@ -191,7 +192,7 @@ export async function settleCutOffPass(
 export const SETTLE_SCAN = 3;
 
 /** The headline of a run whose chain reached {@link CHAIN_PASSES_MAX}. */
-export const CAPPED_DETAIL = `Capped at ${CHAIN_PASSES_MAX + 1} pages; the rest wait for the next tick`;
+export const CAPPED_DETAIL = `Capped at ${CHAIN_PASSES_MAX + 1} pages; the rest wait for the next run`;
 
 /**
  * One line per chained page in Convex's log: what it moved and what its transaction used, counts

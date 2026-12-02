@@ -16,6 +16,7 @@ export { CronRunsDrawer, type CronRunsDrawerProps, defaultStripRange } from './C
 export { CronRunsPane, type CronRunsPaneProps } from './CronRunsPane';
 export {
   type CronRunsColumn,
+  type CronRunsEmptyLabels,
   type CronRunsFilterView,
   CronRunsPaneView,
   type CronRunsPaneViewProps,

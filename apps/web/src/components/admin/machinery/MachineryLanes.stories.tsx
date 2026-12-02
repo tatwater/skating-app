@@ -42,9 +42,12 @@ export const Stalled: Story = {
   play: async ({ canvasElement }) => {
     const nav = within(canvasElement).getByRole('navigation', { name: 'Machinery' });
     await expect(within(nav).getByRole('list', { name: 'Pipelines' })).toBeVisible();
-    // Health and the Cost ledger under Machinery, then the five pipelines.
+    // Health and the Cost ledger under Machinery, then the five pipelines and Retention.
     await expect(within(nav).getByRole('list', { name: 'Machinery' })).toBeVisible();
-    await expect(within(nav).getAllByRole('button')).toHaveLength(7);
+    await expect(within(nav).getAllByRole('button')).toHaveLength(8);
+    await expect(within(nav).getByRole('button', { name: /^Retention/ })).toHaveTextContent(
+      'Convex',
+    );
     const corpus = lane(canvasElement);
     await expect(corpus).toHaveTextContent('Local');
     const tail = must(

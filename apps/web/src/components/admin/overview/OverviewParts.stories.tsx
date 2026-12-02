@@ -308,11 +308,11 @@ export const MachineryRows: Story = {
       'href',
       '/admin/machinery/health',
     );
-    // Each row opens where its cron is looked after (Ma96): Weather's own page for a weather cron,
-    // Health's runs drawer for a family with no page built yet.
+    // Each row opens where its cron is looked after (Ma96): a built family's page (Retention's with
+    // the cron selected), Health's runs drawer for a family with no page built yet.
     const href = (r: HTMLElement) => (r.closest('a') ?? r.querySelector('a'))?.getAttribute('href');
     await expect(rows.map(href)).toEqual([
-      '/admin/machinery/health?job=sweep+photo+files',
+      '/admin/machinery/retention?job=sweep+photo+files',
       '/admin/machinery/health?job=compute+body+geometry+facts',
       '/admin/machinery/health?job=flush+notification+queue',
       '/admin/machinery/weather?job=append+daily+weather+archive',

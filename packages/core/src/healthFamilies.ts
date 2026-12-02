@@ -47,7 +47,7 @@ export const HEALTH_FAMILY_PAGE: Readonly<Record<HealthFamily, HealthFamilyPage>
   notifications: 'mocked',
   rollovers: 'mocked',
   analytics: 'mocked',
-  retention: 'mocked',
+  retention: 'built',
   privacy: 'future',
   lists: 'future',
   people: 'future',

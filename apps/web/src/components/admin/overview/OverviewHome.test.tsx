@@ -336,7 +336,8 @@ describe('OverviewHome', () => {
       '/admin/machinery/weather?job=append+daily+weather+archive',
     );
     expect(hrefOf('Pump live satellite imagery')).toBe('/admin/machinery/imagery?runs=pump');
-    expect(hrefOf('Sweep photo files')).toBe('/admin/machinery/health?job=sweep+photo+files');
+    // Retention is built: its cron opens its page with the cron selected.
+    expect(hrefOf('Sweep photo files')).toBe('/admin/machinery/retention?job=sweep+photo+files');
     expect(hrefOf('Prune cron records')).toBe('/admin/machinery/health?job=prune+cron+records');
   });
 

@@ -84,7 +84,10 @@ import {
  *
  * **The same list in place** (`CronRunsPaneView`, board 6.5's *Runs*): no sheet, no tabs and no
  * strip — a section in the page's detail pane, the run's day and its start in columns of their own,
- * older runs loading as the list's end comes into view. One list, two containers.
+ * older runs loading as the list's end comes into view. One list, two containers. **Narrow**
+ * (`narrow`, a phone's pane): one column for the run — its day and time, its outcome wrapping under
+ * them — beside its log button, no count or duration columns (the open row's detail says them), so
+ * nothing scrolls sideways. A long outcome wraps wherever the table doesn't truncate it.
  *
  * **Chained runs** (D349) draw in both: an open chain says how it is going (*Running · step 12*,
  * *Step 12 · no word since 14:02*, *Cut off after step 12*) with no end and no duration; a closed one
@@ -93,6 +96,9 @@ import {
  */
 
 export type CronRunsFilterView = 'all' | 'worked' | 'failed';
+
+/** What an empty list says, by filter, over the defaults (*No runs yet*, *No failed runs*). */
+export type CronRunsEmptyLabels = Readonly<Partial<Record<CronRunsFilterView, string>>>;
 
 /** A count column of a job's runs table: the run's `counts[key]` under `label`. */
 export type CronRunsColumn = { key: string; label: string };
@@ -395,6 +401,9 @@ type RunsSectionProps = {
   filters: boolean;
   /** A run the page names (a `?run=` link): its log starts open, beside the rule's. */
   openRun?: string | undefined;
+  /** In place on a phone's pane: one column for the run, its outcome wrapping under its time. */
+  narrow?: boolean;
+  emptyLabel?: CronRunsEmptyLabels | undefined;
   now: number;
   timeZone: string | undefined;
 };
@@ -415,6 +424,8 @@ function RunsSection({
   layout,
   filters,
   openRun,
+  narrow = false,
+  emptyLabel,
   now,
   timeZone,
 }: RunsSectionProps) {
@@ -438,11 +449,15 @@ function RunsSection({
   const isOpen = (id: string) => toggled.get(id) ?? openByRule.has(id);
   const toggle = (id: string) =>
     setToggled((m) => new Map(m).set(id, !(m.get(id) ?? openByRule.has(id))));
-  const timed = (runs ?? []).some((r) => r.durationMs !== null);
+  // Narrow: no column but the run's and its log button's (the open row's detail says the rest).
+  const slim = narrow && layout === 'pane';
+  const shown = slim ? [] : columns;
+  const timed = !slim && (runs ?? []).some((r) => r.durationMs !== null);
   // A chained job's runs say their steps (board 6.5's *Batches*, which reads *Steps*).
-  const chained = (runs ?? []).some((r) => runChain(r) !== null);
-  const split = layout === 'pane';
-  const span = 4 + columns.length + (timed ? 1 : 0) + (chained ? 1 : 0) + (split ? 1 : 0);
+  const chained = !slim && (runs ?? []).some((r) => runChain(r) !== null);
+  const split = layout === 'pane' && !slim;
+  const span =
+    (slim ? 3 : 4) + shown.length + (timed ? 1 : 0) + (chained ? 1 : 0) + (split ? 1 : 0);
   const right = !filters || current === null ? null : headRight(current, now, timeZone, work);
 
   return (
@@ -480,11 +495,18 @@ function RunsSection({
       <div className="-mx-gutter">
         {/* The drawer's sheet is a panel; in place, the table keeps the kit's own ground (the page's). */}
         {/* In place the columns keep the board's widths and the outcome takes the rest (fixed). */}
-        <Table className={cn(split ? 'table-fixed' : '[--table-ground:var(--panel)]')}>
+        <Table
+          className={cn(
+            split || slim ? 'table-fixed' : '[--table-ground:var(--panel)]',
+            slim && 'w-full',
+          )}
+        >
           <TableHeader>
             <tr>
               <TableHead className="w-[2.125rem] pr-0" />
-              {split ? (
+              {slim ? (
+                <TableHead>{CRON_WORDS.columns.run}</TableHead>
+              ) : split ? (
                 <>
                   <TableHead className="w-[4.25rem]">{CRON_WORDS.columns.day}</TableHead>
                   <TableHead className="w-[5rem] pl-(--space-5_5)">
@@ -504,13 +526,15 @@ function RunsSection({
                   {countLabels?.steps ?? CHAIN_WORDS.steps}
                 </TableHead>
               )}
-              {columns.map((c) => (
+              {shown.map((c) => (
                 <TableHead key={c.key} align="end" className="w-[4.75rem]">
                   {c.label}
                 </TableHead>
               ))}
-              <TableHead className="pl-(--space-5_5)">{CRON_WORDS.columns.outcome}</TableHead>
-              <TableHead className="w-[6.3rem]" />
+              {!slim && (
+                <TableHead className="pl-(--space-5_5)">{CRON_WORDS.columns.outcome}</TableHead>
+              )}
+              <TableHead className={slim ? 'w-[5.5rem]' : 'w-[6.3rem]'} />
             </tr>
           </TableHeader>
           <TableBody>
@@ -530,7 +554,8 @@ function RunsSection({
                     timed={timed}
                     chained={chained}
                     split={split}
-                    columns={columns}
+                    slim={slim}
+                    columns={shown}
                     headlineOf={headlineOf}
                     open={isOpen(row.run.id)}
                     onToggle={() => toggle(row.run.id)}
@@ -566,6 +591,7 @@ function RunsSection({
           status={status}
           empty={rows.length === 0}
           filter={filter}
+          emptyLabel={emptyLabel}
           {...(layout === 'pane' && onLoadMore !== undefined && { onReachEnd: onLoadMore })}
         />
       </div>
@@ -631,6 +657,7 @@ function RunRow({
   timed,
   chained,
   split,
+  slim = false,
   columns,
   headlineOf,
   open,
@@ -642,6 +669,8 @@ function RunRow({
   timed: boolean;
   chained: boolean;
   split: boolean;
+  /** Narrow: the run's time and its outcome, wrapping, in one cell. */
+  slim?: boolean;
   columns: readonly CronRunsColumn[];
   headlineOf: CronRunsViewProps['headlineOf'];
   open: boolean;
@@ -671,7 +700,25 @@ function RunRow({
           className={cn('inline-block size-(--stroke-tick)', DOT_TONE[tone])}
         />
       </TableCell>
-      {split ? (
+      {slim ? (
+        <TableCell data-slot="cron-run-slim" className="whitespace-normal">
+          <span className={cn('block whitespace-nowrap', ink)}>{when}</span>
+          <span
+            data-slot="cron-run-outcome"
+            className={cn(
+              'mt-(--space-1) block font-(family-name:--family-mono) text-mono-sm font-medium [overflow-wrap:anywhere]',
+              ROW_TONE[tone],
+            )}
+          >
+            {outcome}
+          </span>
+          {pressed !== null && (
+            <span data-slot="cron-run-pressed" className="block text-assist text-fg3">
+              {pressed}
+            </span>
+          )}
+        </TableCell>
+      ) : split ? (
         <>
           <TableCell data-slot="cron-run-day" className={cn('truncate', ink)}>
             {dayWords(run.startedAt, now, timeZone)}
@@ -716,30 +763,33 @@ function RunRow({
           {countValueWords(c.key, run.counts?.[c.key] ?? 0)}
         </TableCell>
       ))}
-      <TableCell
-        className={cn(
-          'pl-(--space-5_5)',
-          // In place the row keeps the board's one line: the outcome truncates (its whole text is
-          // its title, and an open row's detail says the error in full).
-          split && 'truncate',
-        )}
-        {...(split && { title: pressed === null ? outcome : `${outcome} · ${pressed}` })}
-      >
-        <span
-          data-slot="cron-run-outcome"
+      {!slim && (
+        <TableCell
           className={cn(
-            'font-(family-name:--family-mono) text-mono-sm font-medium',
-            ROW_TONE[tone],
+            'pl-(--space-5_5)',
+            // In place the row keeps the board's one line: the outcome truncates (its whole text is
+            // its title, and an open row's detail says the error in full). In the drawer a long one
+            // wraps, never widening the table.
+            split ? 'truncate' : '[overflow-wrap:anywhere]',
           )}
+          {...(split && { title: pressed === null ? outcome : `${outcome} · ${pressed}` })}
         >
-          {outcome}
-        </span>
-        {pressed !== null && (
-          <span data-slot="cron-run-pressed" className="ml-(--space-2) text-assist text-fg3">
-            {pressed}
+          <span
+            data-slot="cron-run-outcome"
+            className={cn(
+              'font-(family-name:--family-mono) text-mono-sm font-medium',
+              ROW_TONE[tone],
+            )}
+          >
+            {outcome}
           </span>
-        )}
-      </TableCell>
+          {pressed !== null && (
+            <span data-slot="cron-run-pressed" className="ml-(--space-2) text-assist text-fg3">
+              {pressed}
+            </span>
+          )}
+        </TableCell>
+      )}
       <TableCell align="end">
         <Button
           size="xs"
@@ -849,11 +899,13 @@ function ListFoot({
   status,
   empty,
   filter,
+  emptyLabel,
   onReachEnd,
 }: {
   status: CronRunsStatus;
   empty: boolean;
   filter: CronRunsFilterView;
+  emptyLabel?: CronRunsEmptyLabels | undefined;
   /** In place, the list's end coming into view asks for older runs (there's no sheet to scroll). */
   onReachEnd?: () => void;
 }) {
@@ -868,7 +920,8 @@ function ListFoot({
   if (empty && status === 'done') {
     return (
       <ListEnd data-slot="cron-runs-empty">
-        {filter === 'failed' ? CRON_WORDS.noFailedRuns : CRON_WORDS.noRunsYet}
+        {emptyLabel?.[filter] ??
+          (filter === 'failed' ? CRON_WORDS.noFailedRuns : CRON_WORDS.noRunsYet)}
       </ListEnd>
     );
   }
@@ -947,6 +1000,10 @@ export type CronRunsPaneViewProps = {
    * those read (the newest page first, then as older pages load).
    */
   openRun?: string;
+  /** A phone's pane: one column for the run, its outcome wrapping under its time. */
+  narrow?: boolean;
+  /** What an empty list says, by filter (a family whose runs are only the ticks that did something). */
+  emptyLabel?: CronRunsEmptyLabels;
   now: number;
   timeZone?: string;
   className?: string;
@@ -971,6 +1028,8 @@ export function CronRunsPaneView({
   countLabels,
   foot,
   openRun,
+  narrow = false,
+  emptyLabel,
   now,
   timeZone,
   className,
@@ -1002,6 +1061,8 @@ export function CronRunsPaneView({
         layout="pane"
         filters={filters}
         openRun={openRun}
+        narrow={narrow}
+        emptyLabel={emptyLabel}
         now={now}
         timeZone={timeZone}
       />

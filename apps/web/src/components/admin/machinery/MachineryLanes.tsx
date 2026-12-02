@@ -3,7 +3,7 @@ import type { ReactElement } from 'react';
 
 import { Tag } from '@/components/kit/badge';
 import { Lanes } from '@/components/kit/lanes';
-
+import type { FamilyLaneTail } from './family/familyModel';
 import type { HealthLaneTail } from './frame/healthFrame';
 import type { LedgerLaneTail } from './frame/ledgerFrame';
 import { type ImageryLaneTail, worstCron } from './imagery/imageryModel';
@@ -22,6 +22,7 @@ import {
   laneTailWords,
   MACHINERY_GROUP,
   PIPELINES_GROUP,
+  RETENTION_LANE,
   STATE_WORDS,
   SUMMER_AERIAL,
 } from './words/machineryWords';
@@ -50,6 +51,10 @@ import {
  *   the newest tick's age; *off season*, quiet, while the archive's gate is shut (unless a cron is
  *   red or amber).
  *
+ * - **Retention** (B01-8g-1), *Convex*: a cron family on the scaffold — the worst of its thirteen
+ *   crons' verdicts by the one rule at the clock, from the console's one Health summary (no read of
+ *   its own), else *ok* and the newest tick's age.
+ *
  * - **Cost ledger** (B01-8f-2), in the *Machinery* group under Health: its tail the season's dollars
  *   so far from the tab's one `ledger.totals` read (`frame/ledgerFrame`'s words), quiet; nothing
  *   while that read isn't held, and no dollar for anyone without `machinery.read` (the mode isn't
@@ -75,10 +80,23 @@ export const MACHINERY_LANES = [
   // Summer aerial (B05-3, D365): a build orchestrated from the laptop, so Local; beside Imagery.
   { id: 'aerial', label: SUMMER_AERIAL, where: LOCAL_TAG },
   { id: 'weather', label: WEATHER, where: CONVEX_TAG },
+  // The cron families on the scaffold (B01-8g, D375), after the pipelines: Retention (B01-8g-1).
+  { id: 'retention', label: RETENTION_LANE, where: CONVEX_TAG },
 ] as const;
 export type MachineryLaneId =
   | (typeof MACHINERY_GROUP_LANES)[number]['id']
   | (typeof MACHINERY_LANES)[number]['id'];
+
+/** The lanes that are a cron family's scaffold page, by family (their tails from Health's summary). */
+export const MACHINERY_FAMILY_LANES = ['retention'] as const satisfies readonly MachineryLaneId[];
+export type MachineryFamilyLaneId = (typeof MACHINERY_FAMILY_LANES)[number];
+
+/** A family's lane, when it has one (a scaffold page lands with its lane, D375); else Health's. */
+export function laneOfFamily(family: string): MachineryLaneId {
+  return (MACHINERY_FAMILY_LANES as readonly string[]).includes(family)
+    ? (family as MachineryFamilyLaneId)
+    : 'health';
+}
 
 export type MachineryLanesProps = {
   /**
@@ -96,6 +114,8 @@ export type MachineryLanesProps = {
     aerial?: AerialLaneTailView;
     imagery?: ImageryLaneTail;
     weather?: WeatherLaneTail;
+    /** A scaffold family's worst verdict from the console's one summary (`familyLaneTailOf`). */
+    retention?: FamilyLaneTail;
   }>;
   selected: MachineryLaneId;
   /** The tails' clock (an *ok* lane says how long ago). */
@@ -179,6 +199,10 @@ function tailWords(
       return { word: STATE_WORDS.unpaced, tone: 'default' };
     }
     return laneTailWords(tail.state, tail.at, now);
+  }
+  if (id === 'retention') {
+    const tail = tails.retention;
+    return tail === undefined ? null : imageryTailWords(tail, now);
   }
   if (id === 'weather') {
     const weather = tails.weather;

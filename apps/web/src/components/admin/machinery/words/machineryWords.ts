@@ -24,6 +24,8 @@ export const MACHINERY_GROUP = 'Machinery';
 export const HEALTH_LANE = 'Health';
 /** The Cost ledger lane (B01-8f-2): admins only, as every Machinery lane is. */
 export const LEDGER_LANE = 'Cost ledger';
+/** The Retention lane (B01-8g-1): a cron family's page on the scaffold. */
+export const RETENTION_LANE = 'Retention';
 /** The Summer aerial lane (B05-3): a build's own entry, beside Imagery. */
 export const SUMMER_AERIAL = 'Summer aerial';
 /** The Corpus lane, and the list's page word. */
@@ -313,3 +315,13 @@ export const retryingWords = (n: number) => `${n.toLocaleString('en-US')} retryi
 /** The same, where it stands alone (the status bar): "2 retrying on their own". */
 export const retryingOnTheirOwnWords = (n: number) =>
   `${n.toLocaleString('en-US')} retrying on ${n === 1 ? 'its' : 'their'} own`;
+
+// ── A cron nobody runs by hand ──────────────────────────────────────────────────────────────────
+
+/**
+ * Where *Run now* would be, for a cron no one runs by hand (Weather's walk and watch, every Retention
+ * cron): *Runs on schedule only* and why, one line (the kit's `ScheduleOnlyBar`).
+ */
+export const SCHEDULE_ONLY = 'Runs on schedule only';
+export const scheduleOnlyLine = (why: string | null) =>
+  why === null || why.length === 0 ? SCHEDULE_ONLY : `${SCHEDULE_ONLY} · ${why}`;

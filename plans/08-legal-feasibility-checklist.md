@@ -108,7 +108,7 @@ The **wording** in the terms and privacy policy waits on Q10.
 - [ ] **D378 (B01-8g-1):** each account deletion leaves a record that survives finalization for 30
       days, holding only dates (asked, started, finished, each stage's times) and stage counts — no
       handle, name, email, Clerk subject or pointer to the account. Confirm it may be kept, and for
-      how long (30 days as built; the founder is still being asked), and whether its exact times
+      how long (30 days: the founder's ruling, 2026-12-02, as built), and whether its exact times
       should be coarsened to the day (they can be matched to the tombstone's, phase B01 register
       Ma174).
 

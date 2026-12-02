@@ -9,6 +9,7 @@ import { useTickingNow } from '../body/tabs/tabParts';
 import { isFailed, type Loadable, loaded, read, useConsoleReadSet } from '../reads/consoleReads';
 import { ReadNote } from '../reads/ReadNote';
 import { useHeldRead } from '../shell/presence';
+import { familyLaneTailOf } from './family/familyModel';
 import { healthLaneTail } from './frame/healthFrame';
 import { ledgerLaneTail } from './frame/ledgerFrame';
 import { MachineryStatus } from './frame/MachineryStatus';
@@ -109,7 +110,8 @@ export function MachinerySidebarProvider({ children }: { children: ReactNode }) 
   }, [paced.value]);
   const judgeAt = paced.ask ? null : heldAt;
   // Health's lane counts from the console's one summary read (never a read of its own here).
-  const health = healthLaneTail(useHealthSummary().summary);
+  const summary = useHealthSummary().summary;
+  const health = healthLaneTail(summary);
   // The ledger's small read, once for every page under this frame (the lane, Health, Weather).
   const ledgerTotals = useLedgerTotalsRead(seesDollars(ledgerAccessOf(can)));
   const ledger = ledgerLaneTail(ledgerTotals.totals);
@@ -128,6 +130,8 @@ export function MachinerySidebarProvider({ children }: { children: ReactNode }) 
       (shown === undefined
         ? undefined
         : weatherLaneTailOf((shown as { weather?: unknown }).weather));
+    // A scaffold family's tail: its worst verdict from the summary, re-read on the list's clock.
+    const retention = familyLaneTailOf(summary?.crons, 'retention', tick);
     return (
       <>
         <MachineryLanes
@@ -143,6 +147,7 @@ export function MachinerySidebarProvider({ children }: { children: ReactNode }) 
             ...(shown?.aerial !== undefined && { aerial: laneTailAt(shown.aerial, held) }),
             ...(imagery !== undefined && { imagery }),
             ...(weather !== undefined && { weather }),
+            ...(retention !== undefined && { retention }),
           }}
           selected={selected}
           now={tick}

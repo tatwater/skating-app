@@ -28900,12 +28900,107 @@ asserting the new `cronReport` whole rather than loosening to a partial match.
   On the deploy day a moved cron whose last interval tick fell before a fixed slot it then missed
   reads *late* on Health until its first fixed-time tick (up to six hours for the prunes, a day for
   the dailies, Ma181); deploying just before 02:05 or 06:00 UTC keeps that short.
-- **Still open for the founder:** how long a deletion record is kept — 30 days as built, one constant
-  (`DELETION_RECORD_KEEP_MS`) (Ma179).
+- **How long a deletion record is kept** — ruled by the founder (2026-12-02): 30 days, as built
+  (`DELETION_RECORD_KEEP_MS`). Ma179 closed.
+
+*8g-1b, the page (W-A's scaffold and W-B's Retention page, integrated on `b01-8g1b-page` from
+`origin/main` `344a37a90`, #224's squash).* The eight web commits were cherry-picked over #224
+(the seams and the server branch were already on main, in a later form; two conflicts, both comment
+lines), then reconciled with the record as merged:
+
+- **Renumbered**: D400–D405 → D375–D380 throughout the page's code. No new decision.
+- **Six-hourly schedules** (#224's `sixHourly`): the list and the detail say *Every 6 hours · next
+  16:15*, the four UTC times the tooltip; a six-hourly cron's failures read *in a row*, never *days
+  running* (that was every non-interval schedule; it is the daily ones only now).
+- **A day rolled up before work was kept** (`recorded: false`) is no record in a row's week (a
+  dotted stub), never a quiet day; core already makes a total over it a floor (*at least N*).
+- **`failingSince`** is read off the summary's type: *N failing since <day>* on the row and the
+  *Failing* tile, the fallback kept for `null`. The tile says how the work is retried by the cron's
+  schedule (*every night* for the nightly sweeps, *on each run* for the hourly ones: an overdue
+  deletion or a stuck export is not retried "every night").
+- **Finalize's `pruned`** has a word (*Records*) and a runs column; a test holds every count every
+  Retention cron reports to a word.
+- **One schedule-only line**: the scaffold's dashed pill and Weather's plain line (#223) were two
+  implementations of one thing; the kit's `ScheduleOnlyBar` (promoted here) is both — *Runs on
+  schedule only · <why>* in the bar's assist voice, words not a control. It floats on the kit
+  `Toolbar` directly: `ActionBar`'s narrow switch measures buttons, and a wrapping line resized
+  itself as the bar changed form (a render loop on a phone, caught by the stories). The words live
+  once in `machineryWords`. A departure from board 6.9's dashed pill, by the governor's call.
+- **Plain words on the runs list** (two server strings, a deploy to take effect, no schema change):
+  a cut-off chain's run reads *No word after page N; closed when the next run began* (Weather's
+  words for a dead chain), a capped one *Capped at 41 pages; the rest wait for the next run* —
+  never *tick*. Runs already written keep their words until they age out (30 days).
+- **The seven steps checked against `accountDeletion.ts`**, line by line: *Lock* blocks the few
+  writes read-only allows (a block, a support message, an export) — not reading, as the board
+  said — and ends canceling; *Redact* also clears post titles and text and access-alert notes, and
+  deletes unpublished recordings and unused uploads; *Erase* is a Strava connection and a Google
+  Photos picker in progress (not a Google Photos connection), blocks both ways, the days they opened
+  the app, and leaves an emailed, unexpired export to download; *Tracks* deletes every recording not
+  on a *visible* report, and a kept track loses its photo links too; *Photos* keeps uploads a report
+  or hazard uses, and a held one stripped of caption, time and place. The note adds email to what
+  goes at the request. *Consent* and *Tombstone* were right.
+- **The self-review** (report-only, `xhigh`): the ruler could go blank (an unclean width chose the
+  list, then the fonts settling re-measured no boxes and flipped it back to invisible ones);
+  *Last run* described the previous tick at an open tick's start; a cron opened from the keys on a
+  phone dropped focus to the page; the kicker said *0 crons* when the summary failed; a trouble day
+  that removed nothing drew as the week's tallest bar; a press's busy carried to another cron's bar;
+  *tomorrow* was off on the nights the clocks change; the phone's hidden detail still read its
+  runs; the middle list's section descriptions could unmount under virtualization (and an id with a
+  space broke the IDREF); Health's redirect pulled Health's model into the eager route tree. All
+  fixed, each with a test or story, the main ones mutation-checked. Registered, not built: the same
+  narrow-focus drop on Weather and Imagery (Ma184), the decided divider's description under
+  virtualization (Ma185).
+- **The local-backend proof** (a throwaway backend on 127.0.0.1 under a localhost-only
+  `sandbox-exec` profile, an outbound `curl` refused first; Storybook and the web server under the
+  same profile; data, keys and `.env.local` deleted after). Codegen over the branch equaled the
+  committed `_generated` (before and after a throwaway seed module). Real runs: the weather cache
+  drained 1,300 rows in one run (*First pass · 2 more followed*); the OAuth prune capped at 41
+  pages (8,200 deleted, *the rest wait for the next run*); the forecast prune's first pass canceled
+  in its tick's transaction, and the next tick closed that run `killed` (*No word after page 1;
+  closed when the next run began*) and drained the rest; *Expire bounties* and three more ticked
+  quiet (no run). A due account ran its whole chain to a sealed record (no pointer, *Erase 4*); one
+  seeded mid-chain at *Photos* and a day overdue; three waiting. 29 rolled-up days, two of them
+  `recorded: false`; a nightly sweep failing three nights with a long error; the removed-photo
+  purge's two pieces failing since four days ago. The page was drawn from those reads' real answers
+  (`machineryHealth.summary`, `machineryFamily.days`/`today`, `machineryRetention.waiting`/
+  `deletions`, each cron's `runsPage`) in the story board at 1440 and 360, dark and light: nothing
+  sideways at either width, handles only from the read, the finalized chain as *Deleted account*,
+  a failed `deletions` read a toast with *Try again* and nothing of it drawn. A moderator's
+  `deletions` read is refused (*Requires admin role*): `machinery.read` is admin-only and every admin
+  holds `people.read`, so *without people.read* can't occur today; its story stands in (Ma187).
+  **Health's old `?job=` links** on the real web server (TanStack Start, dummy Clerk keys, offline):
+  `/admin/machinery/health?job=prune oauth states` → 307 to `/admin/machinery/retention?job=prune
+  oauth states` (extra params dropped); a Weather cron → Weather; a cron with no built page → 200
+  on Health. **Not proven**: the page signed in, live — Clerk's handshake can't complete offline,
+  so a browser lands on its sign-in first (Ma186); the founder's look on dev is that proof.
+- **The boards (6.9, its *Account deletions* and *Quiet*)**, read-only, beside the proof's shots:
+  *13 crons* where the board says 11 (two more under *Deletes for good*); no *Running* row or
+  board; *Runs on schedule only · <why>* where the board draws *Run again* (6.9) or the dashed pill
+  (*Account deletions*); *Last 30 days* where it says *This season*, and no *MB freed*; the error
+  lockup (*3 / 3 tries*, the step flow, *Copy error*) is the run's own error line and its log, tries
+  across nights as *failed 3 days running*; no *Orphaned photos* chart; *Deleted by this job*'s
+  handles and per-person counts are R2/R3's rows (handles only while the account exists, a finalized
+  chain *Deleted account* with its dates and totals); seven steps, not six, and *What stays* gains
+  *Consent records*; the steps' words follow the code (above); the status bar keeps the console's
+  keys, not the board's *1 failed · 1 retried · 3,704 removed this week*; the sidebar's tails are
+  the summary's (*Retention CONVEX failed*), the board's badges aside. At 360 (no board), the stat
+  tiles stack and *Account deletions*' heading truncates beside *Leaving* (Ma188).
+- **Costs** (D376's table, unchanged by this PR): the page mounts `machineryFamily.days`
+  (day-keyed, ≤ 4 MB a month), `today`, `waiting` and `deletions` (each paced at ten minutes,
+  ≤ 1,440 calls and ≈ 45, 30 and 15 MB a month for one tab open 8 h a day), and no new summary read
+  (the console's one). On a phone the list alone reads no runs. Typical total ~90–130 MB a month.
+- **After-merge steps on dev**: the web deploys with Vercel on merge. A Convex deploy is optional
+  and only changes the two run strings above (`convex dev --once` from main when dev is quiet,
+  outside 06:00–06:45 UTC and the six-hourly minutes; no schema change). Then look, in order: the
+  Machinery sidebar's *Retention* lane and its state; the list (thirteen crons in three groups, each
+  *next* time in your clock); *Sweep orphan photos* or whichever is red; *Finalize account
+  deletions* (*Account deletions*: who is waiting, by handle; *Leaving →*); a six-hourly prune's runs
+  once one has a backlog; Health's and the Overview's Retention rows opening the page; an old Health
+  link with `?job=` landing on Retention; the usage page a day later.
 
 #### Machinery follow-ups (the register)
 
-Ruling 20's list, with what each design's reading added (8e's from Ma84; 8e-1's build from Ma93; 8e-2's seams from Ma102, 8e-2's build from Ma106; 8f's from Ma120, 8f-1's build from Ma136; 8f-2's seams from Ma141, 8f-2's build from Ma150; the B01-8 follow-ups from Ma158; 8g-1's design from Ma163, renumbered at 8g-1a's PR; 8g-1a's integration from Ma172). Each row says where it would land.
+Ruling 20's list, with what each design's reading added (8e's from Ma84; 8e-1's build from Ma93; 8e-2's seams from Ma102, 8e-2's build from Ma106; 8f's from Ma120, 8f-1's build from Ma136; 8f-2's seams from Ma141, 8f-2's build from Ma150; the B01-8 follow-ups from Ma158; 8g-1's design from Ma163, renumbered at 8g-1a's PR; 8g-1a's integration from Ma172; 8g-1b's build from Ma182). Each row says where it would land.
 
 | # | Item | Found | Lands | Status |
 |---|---|---|---|---|
@@ -29078,9 +29173,16 @@ Ruling 20's list, with what each design's reading added (8e's from Ma84; 8e-1's 
 | Ma176 | Two chains of one deletion at once (a slow chain and the hourly re-queue) still sum the record's `kept` twice; a chain re-driven after it stopped counts it once | B01-8g-1a's self-review | a per-run marker on the record, if it matters | open |
 | Ma177 | The cut-off check reads only the job's newest run: a pass still pending when the next tick starts (six hours later) and dying after leaves the older run reading `ok` | B01-8g-1a's self-review | an index on `pendingPass`, if it is ever seen | open |
 | Ma178 | A chained page's execution time on Convex's own servers is unmeasured: the loaded laptop's local backend ran a forecast-cache page (500 rows, ~1.2 MB) in 3.5–10 s | B01-8g-1a's proof | the first dev run's logs (each page logs its use) | open |
-| Ma179 | How long a sealed deletion record is kept: 30 days as built (`DELETION_RECORD_KEEP_MS`), asked of the founder | B01-8g-1a's integration | the founder | open |
+| Ma179 | How long a sealed deletion record is kept: 30 days as built (`DELETION_RECORD_KEEP_MS`), asked of the founder | B01-8g-1a's integration | the founder: 30 days, as built (2026-12-02) | closed |
 | Ma180 | Health reads a Retention chain's trouble weaker than a weather chain's (D373): a run cut off and closed `killed` at the next tick is superseded by that tick's good `lastOkAt`; a chain that gives up every tick reads amber, never red (no `chain` record, so no `chainFailStreak`); and the day rollup reads ticks, so neither reaches the bars (Ma166) | B01-8g-1a's review after #223 | a streak over `RETENTION_CHAINED` jobs' newest runs in `summary` (one range of three a cron, about 40 MB a month at Health's pace) and failed or killed runs in the rollup, if the founder wants them red | open |
 | Ma181 | On the deploy that fixes ten Retention crons' times, one whose last interval tick fell before a fixed slot it then missed reads *late* until its first fixed-time tick (up to 6 h, or a day for the dailies) | B01-8g-1a's review after #223 | — (the after-merge steps say when to deploy) | open |
+| Ma182 | The scaffold's kit candidate `WeekBars` stays under `family/` (the schedule-only line was promoted, `ScheduleOnlyBar`) | B01-8g-1b's integration | the kit's writer, when 8g-2 or another page wants it | open |
+| Ma183 | A page that showed the board's dashed *Runs on schedule only* pill now shows Weather's plain line, one kit piece for both; the board keeps the pill | B01-8g-1b's integration (the governor's call) | the founder's look; a board update if he keeps the line | open |
+| Ma184 | On a narrow Weather or Imagery page, a cron opened from the keys drops focus to the page (the detail is still hidden at the press, and `usePaneFocus` finds only a detail that is the page's direct child); fixed for the family pages | B01-8g-1b's self-review | the same deferred focus on those two pages, or `usePaneFocus` reaching a nested detail | open |
+| Ma185 | The middle list's decided divider is a virtualized row: scrolled out of view, a decided row loses its description (sections were fixed in 8g-1b) | B01-8g-1b's self-review | the decided label kept mounted, as the sections' are | open |
+| Ma186 | The Retention page wasn't driven signed in, live: Clerk's handshake can't complete offline, so the proof drew the page from a local backend's real reads in the story board, and proved the old-link redirect on the real server | B01-8g-1b's proof | the founder's look on dev | open |
+| Ma187 | *Account deletions* without `people.read` can't happen today (`machinery.read` is admin-only; every admin holds `people.read`); the gate is the read's, shown by a story | B01-8g-1b's proof | if Machinery ever opens to moderators | open |
+| Ma188 | At 360, *Account deletions*' section heading truncates beside *Leaving →* | B01-8g-1b's proof | a spacing pass (the slug wrapping its end) | open |
 
 ## Ruled out
 

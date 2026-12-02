@@ -1,8 +1,10 @@
 import { render, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 
+import { NOW as FAMILY_NOW, FAMILY_SUMMARY } from './family/familyFixtures';
+import { familyLaneTailOf } from './family/familyModel';
 import { at, cron, INDEX, POLL, PUMP } from './imagery/imageryFixtures';
-import { MachineryLanes } from './MachineryLanes';
+import { laneOfFamily, MachineryLanes } from './MachineryLanes';
 
 /**
  * **A held answer is judged as of when it arrived** (B01-8e-2): the frame paces `machineryRuns.lanes`
@@ -64,5 +66,34 @@ describe('the sidebar’s Summer aerial lane', () => {
     expect(word({ state: 'failed', at: ARRIVED })).toBe('failed');
     expect(word({ state: 'never', at: null })).toBe('not run');
     expect(word(undefined)).toBeNull();
+  });
+});
+
+describe('the sidebar’s Retention lane', () => {
+  const word = (retention: ReturnType<typeof familyLaneTailOf>) => {
+    const { unmount } = render(
+      <MachineryLanes
+        tails={{ ...(retention !== undefined && { retention }) }}
+        selected="retention"
+        now={FAMILY_NOW}
+      />,
+    );
+    const lane = screen.getByText('Retention').closest('[data-slot="lane"]') ?? document.body;
+    const w = lane.querySelector('[data-slot="lane-count"]')?.textContent ?? null;
+    unmount();
+    return w;
+  };
+
+  it('says its thirteen crons’ worst verdict from the summary, and nothing before it is held', () => {
+    expect(word(familyLaneTailOf(FAMILY_SUMMARY.crons, 'retention', FAMILY_NOW))).toBe('failed');
+    expect(word({ state: 'ok', at: FAMILY_NOW - 2 * 3_600_000 })).toBe('ok 2 h');
+    expect(word(undefined)).toBeNull();
+    expect(familyLaneTailOf(undefined, 'retention', FAMILY_NOW)).toBeUndefined();
+    expect(familyLaneTailOf(FAMILY_SUMMARY.crons, 'weather', FAMILY_NOW)).toBeUndefined();
+  });
+
+  it('a family page’s lane is its own where it has one, Health’s otherwise', () => {
+    expect(laneOfFamily('retention')).toBe('retention');
+    expect(laneOfFamily('notifications')).toBe('health');
   });
 });
