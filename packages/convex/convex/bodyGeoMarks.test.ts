@@ -1,10 +1,11 @@
 /**
- * **Marks by place** (D364): a boundary change marks only the bodies it can reach, a body's candidate
- * change only the bodies whose neighbor search can read it, and the walker that drains them is paged,
- * idempotent, resumable and held by one run. The property at the end is the proof that matters: after
- * any sequence of boundary changes, body edits, score changes, listing changes, merges, unmerges and
- * pins, draining the marks and recomputing gives every listed body exactly the facts a from-scratch
- * recompute gives it.
+ * **Marks by place** (D364, and the neighbor index's rules after it): a boundary change marks only the
+ * bodies it can reach, a body's shape change (its listing, box or outline) only the bodies whose
+ * neighbor search can read it, and a change of only its score, standing or zoom marks no one. The
+ * walker that drains the marks has its own suite (`geoWalk.test.ts`). The property at the end is the
+ * proof that matters: after any sequence of boundary changes, body edits, listing changes, merges,
+ * unmerges and pins, draining the marks and recomputing gives every listed body exactly the facts a
+ * from-scratch recompute gives it.
  */
 
 import { convexTest } from 'convex-test';
@@ -13,23 +14,16 @@ import type { Polygon } from 'geojson';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
-import { WALK_CELL_ROWS, WALK_COLUMNS } from './geoWalk';
 import { markGeoStale, PLACES_RULE, paddedBox, refreshPinnedFacts } from './lib/bodyGeo';
 import { rebuildBodyLibrary } from './lib/bodyLibrary';
 import { type ShapeSource, syncWaterBodyShape } from './lib/bodyShapes';
 import { syncWaterBodyCells } from './lib/cellIndex';
-import {
-  candidateMarks,
-  cellRegion,
-  coalesceBoxes,
-  type MarkBox,
-  neighborPad,
-  SCAN_CELL_TAKE,
-} from './lib/geoMarks';
+import { coalesceBoxes, type MarkBox, neighborPad, shapeMarks } from './lib/geoMarks';
 import { noteAdminAreasChanged } from './lib/geoStale';
 import { isListed } from './lib/listing';
+import { activateOnEvidence, transitionStanding } from './lib/standing';
 import schema from './schema';
-import { bodyShapesCoveringBox } from './waterBodies';
+import { setCuratedBoostImpl } from './waterBodies';
 
 const modules = import.meta.glob('./**/*.*s');
 const harness = () => convexTest(schema, modules);
@@ -251,83 +245,39 @@ describe('the pure rules', () => {
     );
   });
 
-  test('the scan’s take: a cell of SCAN_CELL_TAKE rows reads whole, one more truncates', async () => {
-    for (const [rows, truncated] of [
-      [SCAN_CELL_TAKE, false],
-      [SCAN_CELL_TAKE + 1, true],
-    ] as const) {
-      const t = harness();
-      // Tiny ponds in one finest cell, none of whose boxes meets the box read: the hydration keeps
-      // none, so only the scan can say `truncated`.
-      for (let k = 0; k < rows; k++)
-        await seedBody(t, `P${k}`, [-72.001 + k * 0.0001, 44.001], 0.00001);
-      const got = await t.run((ctx) =>
-        bodyShapesCoveringBox(
-          ctx,
-          { minLng: -71.9999, maxLng: -71.9998, minLat: 44.0001, maxLat: 44.0002 },
-          {
-            limit: 13,
-          },
-        ),
-      );
-      expect(got.truncated).toBe(truncated);
-    }
-  });
-
-  test('candidateMarks: each change marks what it can reach and nothing when nothing changed', () => {
+  test('shapeMarks: each change marks what it can reach, and nothing when only prominence or name moved', () => {
     const id = 'x' as Id<'waterBodies'>;
-    const cell = { z: 14, x: 4000, y: 6100 };
-    const other = { z: 13, x: 2000, y: 3050 };
-    const shape = {
-      name: 'X',
-      prominence: 1,
-      bbox: cellRegion(cell),
-      stamp: 's1',
-      vertexCount: 4,
-      ring: [],
-    };
-    const side = (over: Partial<typeof shape> = {}, cells = [cell], zoom: number | null = 12) => ({
-      cells,
-      minVisibleZoom: zoom,
-      shape: { ...shape, ...over },
-    });
-    const none = { cells: [], minVisibleZoom: null, shape: null };
+    const bbox = { minLat: 44, minLng: -72, maxLat: 44.01, maxLng: -71.99 };
+    const moved = { minLat: 44, minLng: -71.995, maxLat: 44.01, maxLng: -71.985 };
+    const shape = { name: 'X', prominence: 1, bbox, stamp: 's1', vertexCount: 4, ring: [] };
+    const padded = (b: typeof bbox) => ({ ...neighborPad(b), skip: id });
     // Nothing moved.
-    expect(candidateMarks(id, side(), side())).toEqual({ all: [], capped: [], self: false });
-    // A rename alone: nothing here (the shape writer marks the holders).
-    expect(candidateMarks(id, side(), side({ name: 'Y' }))).toEqual({
+    expect(shapeMarks(id, shape, { ...shape })).toEqual({ all: [], self: false });
+    // Prominence alone, a name alone, both: nothing (no search reads prominence; the shape writer
+    // marks a renamed body's holders).
+    expect(shapeMarks(id, shape, { ...shape, prominence: 99 })).toEqual({ all: [], self: false });
+    expect(shapeMarks(id, shape, { ...shape, name: 'Y' })).toEqual({ all: [], self: false });
+    expect(shapeMarks(id, shape, { ...shape, name: 'Y', prominence: 0 })).toEqual({
       all: [],
-      capped: [],
       self: false,
     });
-    // Prominence: capped searches around its box.
-    const p = candidateMarks(id, side(), side({ prominence: 2 }));
-    expect(p.all).toEqual([]);
-    expect(p.capped).toEqual([{ ...neighborPad(shape.bbox), skip: id }]);
-    // Its outline: every search around both boxes.
-    expect(candidateMarks(id, side(), side({ stamp: 's2' })).all).toHaveLength(2);
-    // Its zoom, its cells: capped searches around every cell, old and new.
-    expect(candidateMarks(id, side(), side({}, [cell], 13)).capped).toHaveLength(2);
-    expect(candidateMarks(id, side(), side({}, [other])).capped).toEqual([
-      { ...neighborPad(cellRegion(cell)), skip: id },
-      { ...neighborPad(cellRegion(other)), skip: id },
-    ]);
-    // Listed and unlisted: every search around its box, capped around its cells, itself when back.
-    expect(candidateMarks(id, none, side())).toMatchObject({ self: true });
-    expect(candidateMarks(id, none, side()).all).toHaveLength(1);
-    expect(candidateMarks(id, side(), none)).toMatchObject({ self: false, all: [] });
-    expect(candidateMarks(id, side(), none).capped).toHaveLength(1);
-    // Unlisted with no shape row (before the backfill): every search around its cells.
-    expect(candidateMarks(id, { ...side(), shape: null }, none).all).toEqual([
-      { ...neighborPad(cellRegion(cell)), skip: id },
-    ]);
-    // Listed with no shape row before (the backfill not there yet): its old outline and prominence
-    // are unknown, so every search around its old cells and its box.
-    expect(candidateMarks(id, { ...side(), shape: null }, side()).all).toEqual([
-      { ...neighborPad(cellRegion(cell)), skip: id },
-      { ...neighborPad(shape.bbox), skip: id },
-    ]);
-    expect(candidateMarks(id, none, none)).toEqual({ all: [], capped: [], self: false });
+    // Listed: every search around its box, and itself.
+    expect(shapeMarks(id, null, shape)).toEqual({ all: [padded(bbox)], self: true });
+    // Unlisted: every search around its old box (its holders are the shape writer's).
+    expect(shapeMarks(id, shape, null)).toEqual({ all: [padded(bbox)], self: false });
+    // Its outline redrawn in the same box: around that box, once.
+    expect(shapeMarks(id, shape, { ...shape, stamp: 's2' })).toEqual({
+      all: [padded(bbox)],
+      self: false,
+    });
+    // Its box moved (with or without a new stamp): around both boxes.
+    for (const stamp of ['s1', 's2']) {
+      expect(shapeMarks(id, shape, { ...shape, bbox: moved, stamp })).toEqual({
+        all: [padded(bbox), padded(moved)],
+        self: false,
+      });
+    }
+    expect(shapeMarks(id, null, null)).toEqual({ all: [], self: false });
   });
 });
 
@@ -460,12 +410,12 @@ describe('a boundary change marks only the bodies it can reach', () => {
   });
 });
 
-// ── A body's candidate change (B) ────────────────────────────────────────────────────────────
+// ── A body's shape change (B) ────────────────────────────────────────────────────────────────
 
-describe('a body’s candidate change marks the searches that can read it', () => {
+describe('a body’s shape change marks the searches that can read it', () => {
   /**
-   * A hub lake ringed by fourteen touching ponds — more than its search tests, so the hub is capped
-   * and tests the twelve most prominent; each pond's own search is not. One pond far away.
+   * A hub lake ringed by fourteen touching ponds — more than the old search tests, so the hub is
+   * capped; each pond's own search is not. One pond far away.
    */
   async function crowd(t: T) {
     const hub = await seedBody(t, 'Hub', [-72, 44], 0.01, { score: 100, zoom: 10 });
@@ -489,36 +439,65 @@ describe('a body’s candidate change marks the searches that can read it', () =
     return { hub, ponds, lone };
   }
 
-  test('the crowd is what it says: the hub capped, testing the twelve most prominent', async () => {
+  test('a score, a standing or a boost change queues nothing and marks no one, through the real paths', async () => {
     const t = harness();
     const c = await crowd(t);
-    const hub = await facts(t, c.hub);
-    expect(hub?.neighborsCapped).toBe(true);
-    // Twelve tested and touching, of the fourteen (which twelve: a tile keeps thirteen by cell rank).
-    expect(hub?.neighbors).toHaveLength(12);
-    expect(hub?.neighbors?.every((n) => c.ponds.includes(n.waterBodyId))).toBe(true);
-    expect((await facts(t, c.ponds[0] as Id<'waterBodies'>))?.neighborsCapped).toBe(false);
-  });
-
-  test('a score that moves a pond into the hub’s twelve marks the hub — and no uncapped search', async () => {
-    const t = harness();
-    const c = await crowd(t);
-    const p0 = c.ponds[0] as Id<'waterBodies'>;
+    const everyone = [c.hub, ...c.ponds, c.lone];
+    const actor = await t.run((ctx) =>
+      ctx.db.insert('profiles', {
+        clerkUserId: 'mod',
+        displayName: 'mod',
+        username: 'mod',
+        driveTimePrefMinutes: 60,
+        profileVisibility: 'public' as const,
+        notificationPrefs: {
+          activityDetected: true,
+          bountyRequest: true,
+          hazardConfirmation: true,
+          bountyAnswered: true,
+          reportRated: true,
+          reportCommented: true,
+          contentFlagResolved: true,
+          favoriteReport: true,
+          nearbyReportDigest: false,
+          greatReportNearby: false,
+          moderatorDecision: false,
+        },
+        dateOfBirth: Date.UTC(1990, 0, 1),
+        reputationPoints: 0,
+        role: 'moderator' as const,
+        status: 'active' as const,
+        createdAt: NOW,
+      }),
+    );
+    const zoomOf = async (id: Id<'waterBodies'>) =>
+      (await t.run((ctx) => ctx.db.get(id)))?.minVisibleZoom;
+    const p3 = c.ponds[3] as Id<'waterBodies'>;
+    const zooms: (number | undefined)[] = [await zoomOf(p3)];
+    // The rollover: a pond shelved dormant (its zoom drops to the dormant rung, its cells move).
     tick();
     await t.run(async (ctx) => {
-      await ctx.db.patch(p0, { displayScore: 1_000 });
-      const body = (await ctx.db.get(p0)) as Doc<'waterBodies'>;
-      await syncWaterBodyCells(ctx, p0, {
-        bbox: body.bbox,
-        minVisibleZoom: body.minVisibleZoom ?? 12,
-        listed: true,
-        shape: body,
-      });
+      const body = (await ctx.db.get(p3)) as Doc<'waterBodies'>;
+      await transitionStanding(ctx, body, { dormant: { since: clock, reason: 'inactive' } });
     });
+    zooms.push(await zoomOf(p3));
+    // A skater's first report brings it back (the evidence hook).
+    tick();
+    expect(await t.run((ctx) => activateOnEvidence(ctx, p3, 'report'))).toBe(true);
+    zooms.push(await zoomOf(p3));
+    // A moderator boosts the hub, then clears the boost.
+    for (const boost of [10, undefined]) {
+      tick();
+      await t.run(async (ctx) => {
+        const mod = (await ctx.db.get(actor)) as Doc<'profiles'>;
+        await setCuratedBoostImpl(ctx, mod, { waterBodyId: c.hub, curatedBoost: boost });
+      });
+    }
+    // Each one moved the body's zoom (so its map cells), and none queued a box or marked a body.
+    expect(new Set(zooms).size).toBeGreaterThan(1);
+    expect(await queueRows(t)).toEqual([]);
     await walk(t);
-    expect(await staleOf(t, [c.hub, ...c.ponds, c.lone])).toEqual([c.hub]);
-    await drainAll(t);
-    expect((await facts(t, c.hub))?.neighbors?.map((n) => n.waterBodyId)).toContain(p0);
+    expect(await staleOf(t, everyone)).toEqual([]);
   });
 
   test('an import that rewrites every body as it was queues nothing', async () => {
@@ -693,296 +672,6 @@ describe('a body’s candidate change marks the searches that can read it', () =
     await drainAll(t);
     expect((await facts(t, a))?.neighbors?.map((n) => n.waterBodyId)).toEqual([b]);
   });
-
-  /**
-   * A finest cell holding fifteen rows — one more than a scan takes, so it truncates and a body in it
-   * is capped: thirteen far-off ponds drawn from zoom 14 (ranked first), the watcher Y and its touching
-   * neighbor N drawn from zoom 15 (dormant). The scan takes fourteen and the probe one more, all
-   * fifteen — Y sees N. One more row ranked ahead of them and the probe stops before N.
-   */
-  async function crowdedCell(t: T) {
-    const y = await seedBody(t, 'Y', [-72.0005, 44.0005], 0.00005, { zoom: 15 });
-    const n = await seedBody(t, 'N', [-72.00035, 44.0005], 0.00005, { zoom: 15 });
-    for (let k = 0; k < 13; k++) {
-      await seedBody(t, `Far ${k}`, [-71.995 + k * 0.0008, 44.01], 0.00001, { zoom: 14 });
-    }
-    return { y, n };
-  }
-
-  test('a body listed again into a crowded cell, ranked ahead, cuts a capped search short', async () => {
-    const t = harness();
-    const { y, n } = await crowdedCell(t);
-    const x = await seedBody(t, 'X', [-71.985, 44.002], 0.00001, { zoom: 14 });
-    const setListed = (listed: boolean) =>
-      t.run(async (ctx) => {
-        await ctx.db.patch(x, { reviewStatus: listed ? undefined : 'rejected' });
-        const body = (await ctx.db.get(x)) as Doc<'waterBodies'>;
-        await syncWaterBodyCells(ctx, x, {
-          bbox: body.bbox,
-          minVisibleZoom: 14,
-          listed,
-          shape: body,
-        });
-      });
-    tick();
-    await setListed(false);
-    await drainAll(t);
-    expect(await facts(t, y)).toMatchObject({ neighborsCapped: true });
-    expect((await facts(t, y))?.neighbors?.map((m) => m.waterBodyId)).toEqual([n]);
-    tick();
-    await setListed(true);
-    await walk(t);
-    expect((await facts(t, y))?.staleAt).toBeDefined();
-    await drainAll(t);
-    expect((await facts(t, y))?.neighbors).toEqual([]);
-  });
-
-  test('a body’s zoom moved ahead in a crowded cell cuts a capped search short', async () => {
-    const t = harness();
-    const { y, n } = await crowdedCell(t);
-    // X ranked behind N (zoom 16, dormant): the cell's sixteenth row, never read.
-    const x = await seedBody(t, 'X', [-71.985, 44.002], 0.00001, { zoom: 16 });
-    await drainAll(t);
-    expect((await facts(t, y))?.neighbors?.map((m) => m.waterBodyId)).toEqual([n]);
-    tick();
-    await t.run(async (ctx) => {
-      await ctx.db.patch(x, { minVisibleZoom: 14 });
-      const body = (await ctx.db.get(x)) as Doc<'waterBodies'>;
-      await syncWaterBodyCells(ctx, x, {
-        bbox: body.bbox,
-        minVisibleZoom: 14,
-        listed: true,
-        shape: body,
-      });
-    });
-    await walk(t);
-    expect((await facts(t, y))?.staleAt).toBeDefined();
-    await drainAll(t);
-    expect((await facts(t, y))?.neighbors).toEqual([]);
-  });
-
-  test('a body’s own zoom moved in a crowded cell marks its own capped search: it reads its own rows', async () => {
-    const t = harness();
-    // Y drawn from zoom 16 is the crowded cell's last row, and the probe reads N; drawn from zoom 14 its
-    // own row is read first (it is the oldest), and the probe stops at X, before N.
-    const y = await seedBody(t, 'Y', [-72.0005, 44.0005], 0.00005, { zoom: 16 });
-    for (let k = 0; k < 13; k++) {
-      await seedBody(t, `Far ${k}`, [-71.995 + k * 0.0008, 44.01], 0.00001, { zoom: 14 });
-    }
-    await seedBody(t, 'X', [-71.985, 44.002], 0.00001, { zoom: 15 });
-    const n = await seedBody(t, 'N', [-72.00035, 44.0005], 0.00005, { zoom: 15 });
-    await drainAll(t);
-    expect(await facts(t, y)).toMatchObject({ neighborsCapped: true });
-    expect((await facts(t, y))?.neighbors?.map((m) => m.waterBodyId)).toEqual([n]);
-    tick();
-    await t.run(async (ctx) => {
-      await ctx.db.patch(y, { minVisibleZoom: 14 });
-      const body = (await ctx.db.get(y)) as Doc<'waterBodies'>;
-      await syncWaterBodyCells(ctx, y, {
-        bbox: body.bbox,
-        minVisibleZoom: 14,
-        listed: true,
-        shape: body,
-      });
-    });
-    // Marked by its own write: the walker's boxes skip it.
-    expect((await facts(t, y))?.staleAt).toBe(clock);
-    await drainAll(t);
-    expect((await facts(t, y))?.neighbors).toEqual([]);
-  });
-
-  test('a capped mark moves the mark of a row being recomputed, which may come back capped', async () => {
-    const t = harness();
-    const c = await crowd(t);
-    const p0 = c.ponds[0] as Id<'waterBodies'>;
-    // p0 is stored uncapped and stale: a computation that read the old ranks may yet store it capped,
-    // and only a mark past the one it read keeps that answer stale.
-    tick();
-    await t.run((ctx) => markGeoStale(ctx, [p0]));
-    const markedAt = (await facts(t, p0))?.staleAt as number;
-    tick();
-    await t.run(async (ctx) => {
-      await ctx.db.patch(c.hub, { displayScore: 500 });
-      const body = (await ctx.db.get(c.hub)) as Doc<'waterBodies'>;
-      await syncWaterBodyCells(ctx, c.hub, {
-        bbox: body.bbox,
-        minVisibleZoom: body.minVisibleZoom ?? 10,
-        listed: true,
-        shape: body,
-      });
-    });
-    await walk(t);
-    expect((await facts(t, p0))?.staleAt).toBeGreaterThan(markedAt);
-    // An uncapped row not being recomputed is left alone.
-    expect(await staleOf(t, c.ponds.slice(1))).toEqual([]);
-  });
-
-  test('a cell tipped past the scan’s take marks the uncapped searches reading it', async () => {
-    const t = harness();
-    // A small pond whose search reads one finest cell holding SCAN_CELL_TAKE rows: uncapped.
-    // (The finest cell holding the watcher spans about −72.0044…−71.9824 by 43.9895…44.0115.)
-    const watcher = await seedBody(t, 'Watcher', [-72.0005, 44.0005], 0.00005, { zoom: 14 });
-    for (let k = 0; k < SCAN_CELL_TAKE - 1; k++) {
-      await seedBody(t, `Crowd ${k}`, [-71.995 + k * 0.0008, 44.01], 0.00001, { zoom: 14 });
-    }
-    await drainAll(t);
-    expect((await facts(t, watcher))?.neighborsCapped).toBe(false);
-    // One more in the same cell, far from the watcher's box: the cell now truncates every scan of it.
-    await seedBody(t, 'Tipper', [-71.984, 44.011], 0.00001, { zoom: 14 });
-    await walk(t);
-    expect((await facts(t, watcher))?.staleAt).toBeDefined();
-    await drainAll(t);
-    expect((await facts(t, watcher))?.neighborsCapped).toBe(true);
-  });
-});
-
-// ── The walker ───────────────────────────────────────────────────────────────────────────────
-
-describe('the walker', () => {
-  const big = (n: number): AreaArg =>
-    // Eleven degrees wide: more cell columns at the finest rung than one page reads.
-    area(
-      `tiger/500010${String(n).padStart(4, '0')}`,
-      `Big ${n}`,
-      'town',
-      [-77.5, 43.5, -66.5, 44.5],
-    );
-
-  test('a box past one page walks in pages, resumes where it stood, and re-walking marks nothing', async () => {
-    const t = harness();
-    const a = await seedBody(t, 'A', [-71.6, 44.4], 0.005);
-    const b = await seedBody(t, 'B', [-72.4, 43.6], 0.005);
-    await drainAll(t);
-    await loadAreas(t, [big(1)]);
-    // Page by page: the box covers far more cells than one page reads.
-    let pages = 0;
-    for (;;) {
-      tick();
-      const r = await t.mutation(internal.geoWalk.drainMarks, { chain: 'test' });
-      pages++;
-      if (r.state === 'idle') break;
-      expect(pages).toBeLessThan(200);
-    }
-    expect(pages).toBeGreaterThan(3);
-    expect((await staleOf(t, [a, b])).sort()).toEqual([a, b].sort());
-    expect(WALK_COLUMNS).toBeGreaterThan(0);
-  });
-
-  test('a walk rewound to its start marks nothing it already marked (idempotent), and resumes', async () => {
-    const t = harness();
-    const a = await seedBody(t, 'A', [-71.6, 44.4], 0.005);
-    const b = await seedBody(t, 'B', [-72.4, 43.6], 0.005);
-    await drainAll(t);
-    await loadAreas(t, [big(3)]);
-    let marked = 0;
-    let rewound = false;
-    for (let k = 0; k < 400; k++) {
-      tick();
-      const r = await t.mutation(internal.geoWalk.drainMarks, { chain: 'test' });
-      marked += r.marked;
-      if (r.state === 'idle') break;
-      const [row] = await queueRows(t);
-      // Halfway through the boxes, as if the walk's place were lost: back to the first cell.
-      if (!rewound && row?.step?.phase === 'boxes' && (row.step.i ?? 0) > 0 && marked > 0) {
-        rewound = true;
-        await t.run((ctx) => ctx.db.patch(row._id, { step: { phase: 'boxes', index: 0 } }));
-      }
-    }
-    expect(rewound).toBe(true);
-    expect(marked).toBe(2);
-    expect((await staleOf(t, [a, b])).sort()).toEqual([a, b].sort());
-  });
-
-  test('one run holds the walk: a second stops; a lapsed lease is taken over', async () => {
-    const t = harness();
-    await seedBody(t, 'A', [-71.6, 44.4], 0.005);
-    await drainAll(t);
-    await loadAreas(t, [big(2)]);
-    tick();
-    expect(await t.mutation(internal.geoWalk.drainMarks, { chain: 'one' })).toMatchObject({
-      state: 'folded',
-    });
-    expect(await t.mutation(internal.geoWalk.drainMarks, { chain: 'two' })).toMatchObject({
-      state: 'held',
-    });
-    // 'one' dies; past its lease, 'two' walks on.
-    clock += 10 * 60_000;
-    vi.setSystemTime(clock);
-    expect(await t.mutation(internal.geoWalk.drainMarks, { chain: 'two' })).toMatchObject({
-      state: 'walking',
-    });
-    expect(await t.mutation(internal.geoWalk.drainMarks, { chain: 'one' })).toMatchObject({
-      state: 'held',
-    });
-    // The drift repair kicks a walk no run holds.
-    clock += 10 * 60_000;
-    vi.setSystemTime(clock);
-    expect(await t.mutation(internal.bodyGeo.repairDrift, {})).toMatchObject({ marksKicked: true });
-    await walk(t);
-    expect(await queueRows(t)).toEqual([]);
-  });
-
-  test('many queued changes fold into one walk, walked by one run, each body marked once', async () => {
-    const t = harness();
-    const a = await seedBody(t, 'A', [-72.05, 44.05], 0.005);
-    await drainAll(t);
-    for (let k = 0; k < 5; k++) {
-      await loadAreas(t, [
-        area(`tiger/50001000${k}0`, `T${k}`, 'town', [-72.1, 44.0, -72.0, 44.1]),
-      ]);
-    }
-    expect(await queueRows(t)).toHaveLength(5);
-    tick();
-    // Folded, each name's towns read, each key's pins, and the one merged box walked: one execution.
-    expect(await t.mutation(internal.geoWalk.drainMarks, { chain: 'c' })).toEqual({
-      state: 'walked',
-      marked: 1,
-    });
-    expect(await queueRows(t)).toEqual([]);
-    expect((await facts(t, a))?.staleAt).toBeDefined();
-  });
-
-  test('a column holding more rows than one read is paged on its own', async () => {
-    const t = harness();
-    const watched = await seedBody(t, 'Watched', [-72.0001, 44.0001], 0.00002, { zoom: 14 });
-    await drainAll(t);
-    // Cell rows beyond one read, in the watched body's cell (rows alone: the walker finds bodies by them).
-    const cell = await t.run(
-      async (ctx) =>
-        (await ctx.db
-          .query('waterBodyCells')
-          .withIndex('by_body', (q) => q.eq('waterBodyId', watched))
-          .first()) as Doc<'waterBodyCells'>,
-    );
-    await t.run(async (ctx) => {
-      for (let k = 0; k < WALK_CELL_ROWS + 5; k++) {
-        await ctx.db.insert('waterBodyCells', {
-          waterBodyId: watched,
-          z: cell.z,
-          x: cell.x,
-          y: cell.y,
-          minVisibleZoom: 14,
-        });
-      }
-    });
-    tick();
-    await t.run((ctx) =>
-      ctx.db.insert('bodyGeoMarkQueue', {
-        stage: 'queued',
-        at: clock,
-        all: [{ ...cellRegion(cell) }],
-        capped: [],
-        namesakes: [],
-        pins: [],
-        pinCounties: [],
-      }),
-    );
-    for (let k = 0; k < 50; k++) {
-      const r = await t.mutation(internal.geoWalk.drainMarks, { chain: 'p' });
-      if (r.state === 'idle') break;
-    }
-    expect((await facts(t, watched))?.staleAt).toBeGreaterThanOrEqual(clock);
-  });
 });
 
 // ── The backfill ─────────────────────────────────────────────────────────────────────────────
@@ -1080,8 +769,14 @@ const TOWNS: [string, string, [number, number, number, number], string][] = [
   ['tiger/5000300004', 'Bristol', [-71.1, 44.95, -71.0, 45.05], 'Bristol city'],
 ];
 
+/**
+ * The changes the property draws. No score op here: a score now marks no one (the rule test above
+ * proves it through the real paths), and the search in this suite is still the map's cells, ranked by
+ * zoom and cut short (behind the geo index's gate), whose answers a score can move unmarked until the
+ * switch's full recompute — the gap the neighbor index accepts between the deploy and the switch. The
+ * property over the geo index's search, scores across the whole range included, is the proof's own.
+ */
 type Op =
-  | { k: 'score'; body: number; score: number; zoom: number }
   | { k: 'rename'; body: number }
   | { k: 'listing'; body: number }
   | { k: 'merge'; body: number; into: number }
@@ -1093,12 +788,6 @@ type Op =
   | { k: 'countyName' };
 
 const opArb: fc.Arbitrary<Op> = fc.oneof(
-  fc.record({
-    k: fc.constant('score' as const),
-    body: fc.nat(17),
-    score: fc.integer({ min: 0, max: 200 }),
-    zoom: fc.integer({ min: 9, max: 14 }),
-  }),
   fc.record({ k: fc.constant('rename' as const), body: fc.nat(17) }),
   fc.record({ k: fc.constant('listing' as const), body: fc.nat(17) }),
   fc.record({ k: fc.constant('merge' as const), body: fc.nat(17), into: fc.nat(17) }),
@@ -1132,14 +821,6 @@ async function applyOp(t: T, ids: Id<'waterBodies'>[], op: Op): Promise<void> {
           }),
     );
   switch (op.k) {
-    case 'score': {
-      const id = ids[op.body % ids.length] as Id<'waterBodies'>;
-      await t.run(async (ctx) => {
-        await ctx.db.patch(id, { displayScore: op.score, minVisibleZoom: op.zoom });
-        await resync(ctx, id);
-      });
-      return;
-    }
     case 'rename': {
       const id = ids[op.body % ids.length] as Id<'waterBodies'>;
       await t.run(async (ctx) => {

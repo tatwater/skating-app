@@ -27,16 +27,8 @@ import {
 } from '@skating/core';
 import type { Id } from '../_generated/dataModel';
 import type { MutationCtx } from '../_generated/server';
-import { type ShapeSource, shapeOf, syncWaterBodyShapeDiff } from './bodyShapes';
-import {
-  candidateMarks,
-  cellRegion,
-  emptyMarks,
-  enqueueGeoMarks,
-  neighborPad,
-  SCAN_CELL_TAKE,
-} from './geoMarks';
-import { markGeoStale, markGeoStaleOnRecell } from './geoStale';
+import { type ShapeSource, syncWaterBodyShapeDiff } from './bodyShapes';
+import { markGeoStaleOnRecell } from './geoStale';
 
 /**
  * The water-body ladder. Its rungs are D49's zoom bounds *exactly* — the coarsest is the widest
@@ -99,11 +91,10 @@ export function diffCells<T extends StoredCell>(
  * **Its shape row moves with it** (D359): `shape` is the body as this transaction leaves it — its name,
  * score, outline and box — and the body's `waterBodyShapes` row is made to say it while listed, or
  * removed with the cells (`lib/bodyShapes.ts`). Required, so no caller can sync the cells and leave
- * the row behind.
- *
- * **And the bodies that can read it are marked** (D364): what changed of its cells and its shape row is
- * queued as boxes for `geoWalk.drainMarks` (`lib/geoMarks.ts` `candidateMarks`) — a capped neighbor
- * search reads other bodies' rank, and every search their listing and outline.
+ * the row behind. The shape writer also moves the neighbor search's own index and queues the marks of
+ * the bodies whose search can read this one (`lib/geoMarks.ts` `shapeMarks`): its listing, box and
+ * outline — never its cells or `minVisibleZoom`, which no search reads (the neighbor index's rules,
+ * after D364's), so a re-cell alone marks no one.
  */
 export async function syncWaterBodyCells(
   ctx: MutationCtx,
@@ -122,8 +113,11 @@ export async function syncWaterBodyCells(
   const { insert, remove } = diffCells(desired, stored);
   // The geometry facts' choke point for a new body (B01-3b; narrowed in B01-3c): a body with no facts
   // row is owed its first computation. A moved cell set alone marks nothing — standing and
-  // prominence move cells, not geometry.
-  const factsRow = await markGeoStaleOnRecell(ctx, waterBodyId);
+  // prominence move cells, not geometry. Asked only of a body with no cell rows (new, unlisted, or
+  // listed again): one with rows was given its facts row when it came into the index, so a rewrite of
+  // a listed body — every body of an import batch — reads no facts row the mark walker may be writing
+  // beside it (a batch lost that write conflict in B01-3x's proof).
+  if (stored.length === 0) await markGeoStaleOnRecell(ctx, waterBodyId);
   for (const row of remove) await ctx.db.delete(row._id);
   for (const cell of insert) {
     await ctx.db.insert('waterBodyCells', {
@@ -136,56 +130,13 @@ export async function syncWaterBodyCells(
   // `minVisibleZoom` is part of the read range, so a stale copy would show or hide it at the wrong
   // zoom (the `setCuratedBoost` path).
   const removed = new Set(remove.map((row) => row._id));
-  let restamped = false;
   for (const row of stored) {
     if (removed.has(row._id)) continue;
     if (row.minVisibleZoom !== body.minVisibleZoom) {
       await ctx.db.patch(row._id, { minVisibleZoom: body.minVisibleZoom });
-      restamped = true;
     }
   }
-  const { before } = await syncWaterBodyShapeDiff(
-    ctx,
-    waterBodyId,
-    body.listed ? body.shape : null,
-  );
-  // **The bodies whose neighbor search can read this one** (D364): what changed of its cells and its
-  // shape row, as `candidateMarks` rules it, queued for the walker. Nothing changed, nothing queued —
-  // an import that rewrites a body as it was marks no one.
-  const marks = candidateMarks(
-    waterBodyId,
-    { cells: stored, minVisibleZoom: stored[0]?.minVisibleZoom ?? null, shape: before },
-    {
-      cells: desired,
-      minVisibleZoom: body.listed ? body.minVisibleZoom : null,
-      shape: body.listed ? shapeOf(body.shape) : null,
-    },
-  );
-  // A cell this body's rows tipped past the scan's take truncates every search that reads it — an
-  // uncapped one included, whose answer is now capped. Only the tipping row does it: a cell already
-  // past the take truncated every search reading it before, and those are capped (marked above).
-  let tipped = false;
-  for (const cell of insert) {
-    const rows = await ctx.db
-      .query('waterBodyCells')
-      .withIndex('by_cell', (q) => q.eq('z', cell.z).eq('x', cell.x).eq('y', cell.y))
-      .take(SCAN_CELL_TAKE + 2);
-    if (rows.length === SCAN_CELL_TAKE + 1) {
-      marks.all.push({ ...neighborPad(cellRegion(cell)), skip: waterBodyId });
-      tipped = true;
-    }
-  }
-  // **Its own search reads its own cell rows too**: a crowded cell's take and a tile's limit count
-  // them, though the boxes above skip it. So it is marked here when a cell its rows tipped now
-  // truncates its search, or when its rows moved or were restamped under a capped search of its own —
-  // or one being computed, which may come back capped from the rows it read.
-  const ownRowsMoved = insert.length > 0 || remove.length > 0 || restamped;
-  const ownSearchMoves =
-    ownRowsMoved &&
-    factsRow !== null &&
-    (factsRow.neighborsCapped === true || factsRow.staleAt !== undefined);
-  if (marks.self || tipped || ownSearchMoves) await markGeoStale(ctx, [waterBodyId]);
-  await enqueueGeoMarks(ctx, { ...emptyMarks(), all: marks.all, capped: marks.capped });
+  await syncWaterBodyShapeDiff(ctx, waterBodyId, body.listed ? body.shape : null);
 }
 
 /**
