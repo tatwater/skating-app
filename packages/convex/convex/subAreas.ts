@@ -2596,12 +2596,12 @@ export const listInViewport = query({
 });
 
 /**
- * Internal: what one sub-area viewport read actually costs — the sibling of
- * `waterBodies.viewportReadStats`, and the reason the budgets above can be called *measured* rather
- * than guessed:
+ * Internal: what one sub-area viewport read actually costs — the sibling of the bodies' read stats
+ * (`mapTiles.tileReadStats` since B01-3x), and the reason the budgets above can be called *measured*
+ * rather than guessed:
  * `pnpm exec convex run subAreas:subAreaReadStats '{"viewport": {...}, "zoom": 12}'`.
  *
- * Run it against the same viewport as the body version and record **both** figures. They don't share
+ * Run it over the same area as the body tiles and record **both** figures. They don't share
  * a read cap (see the budget note above), but they do share a screen, and the pair is the number
  * that says whether the bay layer is worth what it costs.
  */

@@ -576,6 +576,28 @@ describe('the favorites', () => {
   });
 });
 
+describe('tileReadStats', () => {
+  test("counts a tile's bodies and reads, and the bodies still read whole", async () => {
+    const t = harness();
+    await seed(
+      t,
+      Array.from({ length: 4 }, (_, k) => ({
+        at: [-73.2 + k * 0.01, 44.5] as [number, number],
+        r: [0.002, 0.002] as [number, number],
+        n: 8,
+        zoom: 10,
+      })),
+    );
+    const [tile] = mapTileKeys({ minLng: -73.2, maxLng: -73.17, minLat: 44.5, maxLat: 44.5 }, 12);
+    const stats = await t.query(internal.mapTiles.tileReadStats, { tile: tile as MapTileKey });
+    const rows = (await t.query(api.mapTiles.mapTile, { tile: tile as MapTileKey })).rows;
+    expect(stats.bodies).toBe(rows.length);
+    expect(stats.bodies).toBeGreaterThan(0);
+    expect(stats.approxDocumentReads).toBe(stats.cellRowsRead + stats.bodies);
+    expect(stats.truncated).toBe(false);
+  });
+});
+
 describe('the backfill', () => {
   test('dry, real, then a no-op re-run, paged', async () => {
     const t = harness();

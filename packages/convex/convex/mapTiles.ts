@@ -36,7 +36,7 @@ import {
 } from '@skating/core';
 import { ConvexError, v } from 'convex/values';
 import type { Doc, Id } from './_generated/dataModel';
-import { type QueryCtx, query } from './_generated/server';
+import { internalQuery, type QueryCtx, query } from './_generated/server';
 import { PUBLIC_ACCESS_VERDICTS } from './lib/enums';
 import { isListed } from './lib/listing';
 import { coarseOf, mapRowFor, outlineGeomOf, outlineRowFor } from './lib/mapRows';
@@ -194,5 +194,38 @@ export const outline = query({
     return polygon === null
       ? { status: 'gone' as const }
       : { status: 'ok' as const, stamp, polygon };
+  },
+});
+
+/**
+ * Internal: what one tile read costs — the retired `viewportReadStats`'s successor, for the region
+ * runbook's read-count spot check (`docs/adding-a-region.md`):
+ * `pnpm exec convex run mapTiles:tileReadStats '{"tile": {"zoom": 10, "x": 302, "y": 368}}'`.
+ * `cellRowsRead` is the walk's index rows; `approxDocumentReads` adds one map row (or, before the
+ * backfill, one whole body) a body — the read Convex's 4,096-range and 16 MiB limits count;
+ * `bodiesReadWhole` is how many had no map row yet.
+ */
+export const tileReadStats = internalQuery({
+  args: { tile: mapTileKey },
+  returns: v.object({
+    bodies: v.number(),
+    cellRowsRead: v.number(),
+    approxDocumentReads: v.number(),
+    bodiesReadWhole: v.number(),
+    truncated: v.boolean(),
+  }),
+  handler: async (ctx, { tile }) => {
+    const key = tileOrThrow(tile);
+    const { rows, truncated, rowsRead } = await mapRowsCoveringBox(ctx, mapTileScanBox(key), {
+      zoom: key.zoom,
+      limit: MAP_TILE_LIMIT,
+    });
+    return {
+      bodies: rows.length,
+      cellRowsRead: rowsRead,
+      approxDocumentReads: rowsRead + rows.length,
+      bodiesReadWhole: rows.filter((r) => r.body !== null).length,
+      truncated,
+    };
   },
 });
