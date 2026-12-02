@@ -28368,6 +28368,64 @@ with Weather's words. Registered (Ma148, Ma154).
    *Account › Account Analytics › Read*, set on Convex dev as `CLOUDFLARE_ACCOUNT_ID` and
    `CLOUDFLARE_ANALYTICS_TOKEN`.
 
+#### B01-8 follow-ups (2026-12-01)
+
+*Seven items the founder decided after using the Machinery pages on dev, built as one PR on branch
+`machinery-followups` from `origin/main` at `0eb731a40`.* Each item, what changed, and what the
+build found.
+
+##### Item 1 — Weather's bar can't mislead
+
+The founder pressed *Repair gaps now* with *Reconcile weather cell registry* selected and read it as
+acting on that job; it always starts the gap repair. Now *Repair gaps now* shows only on the two
+archive appends (not on the repair, whose *Run now* is the same press; not on the walk, the watch,
+NWS or hazard weather), and its toast says *Its run shows under Repair weather archive gaps.* rather
+than *here*. The registry walk and the season watch get no button at all: a plain line, *Runs on
+schedule only · <the server's own reason>*, since a disabled button's tooltip never shows on a tap.
+No *Run now* for the walk (the founder's ruling, 8c's fork 1 → (a), stands). Board 6.5 draws the
+filter append selected, with *Run now* and *Repair gaps now*, which is unchanged; the plain line is
+the departure, drawn in the bar's assist voice (`text-assist`, `fg2`) beside the *This cron* kicker.
+
+##### Item 2 — A dead chained run reads as cut off (D373, Ma93)
+
+`chainLiveness` called a chain open past the action limit `stopped`; Weather read it as the job's open
+run at any age and `healthState` drew it red *stalled* until the job's next `openRun` closed it
+`killed` — a week for the walk — after which it read *ok* (`unrecordedFailure` counted only
+`failed`). Now core reads a stopped open chain as the finished run it is (`settledRunsOf`: the last
+run, `killed`, no open chain), and `unrecordedFailure` counts `killed` too, so the job reads
+*retrying* (amber). One rule in core serves every surface: Weather's rows and detail, the Weather
+lane, Health's summary (so the rail badge, the Health lane, the lamp and *Needs a look*), and the
+Overview card all go through `healthState` with the same inputs; a convex-test reads all of them at
+one instant, before and after the sweep closes the row, and they agree.
+
+What the build found: **three in a row could never go red.** A chain dies after its head's tick
+worked, so the heartbeat's `failStreak` never moves for it; the brief's *three in a row still go red
+by the existing rule* was not true of chains (nor of chains that closed `failed`, which read amber
+forever). The reads that draw a chained job now carry `chainFailStreak` — its closed runs in a row,
+newest first, that failed or were cut off (core's `chainFailStreakOf`), from the ≤ 3 chains among
+≤ 24 runs they already read — and core adds one for a dead chain still open; three read *cut off*
+(or *failed*), red. The streak is a floor beside the heartbeat's (the larger counts), never a sum.
+A dead run never reads *ok*, *running* or quiet: a property test over every input, and the mutation
+checks below.
+
+The words follow: a dead chain's row, badge and runs-list cell say *Cut off after step N*; the
+append's assist line is amber and says it tries again on its own. The runs-list cell keeps the
+killed run's red (it is one run's outcome, the same as a closed killed run's), while the job reads
+amber.
+
+##### Item 3 — The runs list agrees (the daily sweep)
+
+*Prune cron records*' own daily tick (10:50 UTC) now calls `cronRuns.closeStoppedChains`: for each
+chained job, the newest runs as `openRun` reads them (`by_job_started`, desc: 3 rows, or 24 when a
+non-chain row sits among the newest three), and each open chain among its newest three that has
+stopped is closed `killed` with the line *No word after step N; closed by the daily check for runs
+that stopped*. No new cron; a continuation pass of the prune doesn't sweep. Chained jobs are now
+flagged in the registry (`chained: true`, five of them: the four weather chains and the hazard
+recurrence rollover), and `openRun` refuses an unflagged job, so a new chain can't be left out of the
+sweep. **Cost:** five ranges a day; typically 15 rows of ~1–2 KB, about 20–30 KB a day (under 1 MB a
+month); at the bound (24 rows each, every field full) about 0.8 MB a day. A close writes one patch
+and one line, once per dead run.
+
 #### Machinery follow-ups (the register)
 
 Ruling 20's list, with what each design's reading added (8e's from Ma84; 8e-1's build from Ma93; 8e-2's seams from Ma102, 8e-2's build from Ma106; 8f's from Ma120, 8f-1's build from Ma136; 8f-2's seams from Ma141, 8f-2's build from Ma150). Each row says where it would land.

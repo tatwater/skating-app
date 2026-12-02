@@ -10368,7 +10368,11 @@ reads *retrying*. A laptop run never retries itself, so a failed, marked or stal
 **Why:** the founder's review-3 color rule, and one cron must read the same on every page; a single
 failure that a daily job retries tomorrow isn't yet a person's problem.
 
-**Related:** D3, D258, D341, D343, D349, [`phase-B01`](./phases/B01-admin-console.md) *B01-8e — The design*.
+**Amended 2026-12-01 (D373).** *A stopped chain reads stalled* no longer holds: a chained run that
+died reads as a run cut off — *retrying*, amber — and a chain's own failures in a row count toward
+the three that read red.
+
+**Related:** D3, D258, D341, D343, D349, D373, [`phase-B01`](./phases/B01-admin-console.md) *B01-8e — The design*.
 
 ## D357 — Every cron belongs to one family, and every family is a Machinery page, built or to come (B01-8e)
 
@@ -10792,3 +10796,26 @@ before its first Saturday.
 **Related:** D306, D356, GR24, [`phase-B01`](./phases/B01-admin-console.md) register rows Co39, Co40,
 Co41, Co42, Ma157.
 
+
+## D373 — A chained run that died reads as a run cut off, retried on its own; three in a row are red; the daily prune closes it (B01)
+
+**Decided (2026-12-01, the founder's call on the B01-8 follow-ups, register row Ma93).** A chained
+run (D349) whose closing step never arrives — its chain open past the action limit, so no batch of
+it can still be alive — is no longer the job's live state. Core's one rule (`healthState`, D356)
+reads it as the finished run it is, cut off (`killed`), and a last run that failed **or was cut
+off** where the heartbeat never saw it fail reads *retrying* (amber: it tries again on its own at
+its next run), never *ok* and never *stalled*. A chain's death never moves the heartbeat's streak
+(its head's tick worked), so every read that draws a chained job carries the chain's own streak —
+its closed runs in a row, newest first, that failed or were cut off — and the dead one still open
+counts one more: three in a row are *cut off* (or *failed*), red, by D356's existing threshold. The
+runs list agrees within a day: *prune cron records*' own daily tick closes each chained job's dead
+open run `killed` (no new cron; one indexed `by_job_started` take per chained job), and the reading
+doesn't move when it does. Chained jobs are flagged in the cron registry, and opening a chained run
+for an unflagged job is refused, so a new chain can't be missed by the sweep.
+
+**Why:** a weekly job whose batch Convex killed read red for up to a week and then, once its next
+run closed the row, *ok* — wrong both ways: one dead run is something the job retries itself
+(D356's amber), and a dead run is never fine. The rule is about a job, never the ice (D3).
+
+**Related:** D3, D343, D349, D356, D358, [`phase-B01`](./phases/B01-admin-console.md) *B01-8
+follow-ups*, register row Ma93.
