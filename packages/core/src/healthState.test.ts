@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import type { CronLastRun, CronOpenRun } from './cronJobState';
 import { type CronLiveness, type CronSchedule, cronLiveness } from './cronLiveness';
 import {
+  chainFailStreakOf,
   FAIL_STREAK_RED,
   failStreakOf,
   HEALTH_TONES,
@@ -15,7 +16,6 @@ import {
   healthState,
   healthVerdict,
   RETRIED_WINDOW_MS,
-  chainFailStreakOf,
   runHealth,
   settledRunsOf,
   unrecordedFailure,
