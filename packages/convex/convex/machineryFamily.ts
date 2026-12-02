@@ -77,7 +77,8 @@ const dayOf = (at: number): number => Math.floor(at / DAY_MS) * DAY_MS;
 /**
  * **A rolled-up day, filtered to one family** (pure): its counted crons' `work` and the trouble
  * entries of every cron of the family (as Health's bars count them, without the spells' lengths). A
- * row from before `work` existed reads as no work recorded.
+ * row from before `work` existed says so (`recorded: false`): its empty work is missing history, and
+ * core's `familyTotalsOf` reads a total over it as a floor.
  */
 export function familyDayOf(
   row: Pick<Doc<'cronDays'>, 'day' | 'jobs' | 'work'>,
@@ -86,6 +87,7 @@ export function familyDayOf(
   return {
     day: row.day,
     work: (row.work ?? []).filter((w) => jobs.has(w.job)),
+    ...(row.work === undefined ? { recorded: false } : {}),
     trouble: row.jobs
       .filter((j) => jobs.has(j.job))
       .map((j) => ({

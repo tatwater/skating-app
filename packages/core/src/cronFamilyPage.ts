@@ -113,6 +113,12 @@ export interface FamilyDay {
   /** The UTC midnight. */
   day: number;
   work: readonly FamilyDayWork[];
+  /**
+   * `false`: the rollup wrote this day before it kept work (a row from before `cronDays.work`), so
+   * its empty `work` is missing history, not a recorded zero, and a total over it is a floor.
+   * Absent or `true`: recorded.
+   */
+  recorded?: boolean;
 }
 
 /** One cron's totals over a window. */
@@ -129,8 +135,8 @@ const DAY_MS = 86_400_000;
 /**
  * **One cron's totals over the last `days` days ending with `today`** (pure): the rolled-up days
  * (`cronDays.work`) and today's live work. A day in the window the rollup hasn't written (recording
- * began later, or a rollup stopped short) makes the totals a floor, never a silent zero; so does a
- * capped day. `today` is the UTC midnight of the window's last day.
+ * began later, or a rollup stopped short), or wrote before it kept work (`recorded: false`), makes
+ * the totals a floor, never a silent zero; so does a capped day. `today` is the UTC midnight of the window's last day.
  */
 export function familyTotalsOf(
   job: string,
@@ -148,6 +154,10 @@ export function familyTotalsOf(
   const add = (d: FamilyDay) => {
     if (d.day < from || d.day > today || seen.has(d.day)) return;
     seen.add(d.day);
+    if (d.recorded === false) {
+      floor = true;
+      return;
+    }
     const w = d.work.find((x) => x.job === job);
     if (w === undefined) return;
     worked += w.worked;

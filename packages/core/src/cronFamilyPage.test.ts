@@ -88,4 +88,13 @@ describe('the last 30 days', () => {
   test('another job’s work is not this job’s', () => {
     expect(familyTotalsOf('other', full, day(0, 5), today).counts).toEqual({});
   });
+  test('a day rolled up before work was kept is missing history: a floor, never a zero', () => {
+    // Across the deploy: the oldest days' rows carry no work (`recorded: false`).
+    const before: FamilyDay = { day: today - 29 * DAY, work: [], recorded: false };
+    const t = familyTotalsOf('j', [...full.slice(0, -1), before], day(0, 5), today);
+    expect(t).toEqual({ worked: 29, runs: 29, counts: { deleted: 33 }, floor: true });
+    // A recorded day with no work for this cron is a real zero.
+    const quiet: FamilyDay = { day: today - 29 * DAY, work: [], recorded: true };
+    expect(familyTotalsOf('j', [...full.slice(0, -1), quiet], day(0, 5), today).floor).toBe(false);
+  });
 });

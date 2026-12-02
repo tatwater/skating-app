@@ -553,3 +553,13 @@ describe('days and today', () => {
     expect(todayWorkOf).toBeDefined();
   });
 });
+
+describe('a day rolled up before `work` existed (B01-8g-1a)', () => {
+  test('says so, so the totals over it are a floor; a day with work recorded does not', () => {
+    const jobs = new Set(['sweep expired exports']);
+    const old = familyDayOf({ day: 0, jobs: [] }, jobs);
+    expect(old).toEqual({ day: 0, work: [], trouble: [], recorded: false });
+    const recorded = familyDayOf({ day: 0, jobs: [], work: [] }, jobs);
+    expect(recorded).toEqual({ day: 0, work: [], trouble: [] });
+  });
+});
