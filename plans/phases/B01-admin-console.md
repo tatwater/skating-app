@@ -6938,6 +6938,15 @@ branch onto the same data — the dev migration's own path. I/O from the backend
   full recompute was started by marking every shape row stale instead. On dev every listed body has a
   library row; a body without one is still caught by the drift's rule 2, a tick at a time (Ma228).
 
+**Found at integration.** The three builds merged without a conflict; the whole suite then showed
+what each had run against the seams' fixture instead of the live writer: the unmerge's census didn't
+remake geo rows; a mend that writes a missing shape row now reads as a listing and marks the body (the
+drift test seeded shape rows first); `mendShapes` takes up to T; core's `HEALTH_RELIEVED_BY` needed the
+geometry retry relieving its own parked walks; and a 300-body import's drain, before the gate, walks
+one crowded coarse cell of the map's index — about four walker pages a box (its test's budget raised,
+the cost gone once the gate is set). The seed's sweep had left a drawn body's geo rows behind; it now
+drops them through the writer.
+
 **Not proven.** The backend was stopped by the session's two-hour limit on background work just after
 the switch, and not restarted: the full recompute over the geo index on the fixture (its capped share
 from stored answers, bytes per recompute median/p99/max, the largest call, the facts equal to a fresh
