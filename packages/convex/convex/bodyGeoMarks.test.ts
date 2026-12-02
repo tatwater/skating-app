@@ -8,17 +8,26 @@
  * from-scratch recompute gives it.
  */
 
+import { bboxIntersects, isActive, minVisibleZoomFor } from '@skating/core';
 import { convexTest } from 'convex-test';
 import fc from 'fast-check';
 import type { Polygon } from 'geojson';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import {
+  boxOfPolygon,
+  bruteForce,
+  devShapedWorld,
+  oracleBodies,
+  PROPERTY_SCALE,
+  writeWorld,
+} from '../test/geoWorld';
 import { internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
 import { markGeoStale, PLACES_RULE, paddedBox, refreshPinnedFacts } from './lib/bodyGeo';
 import { rebuildBodyLibrary } from './lib/bodyLibrary';
 import { type ShapeSource, syncWaterBodyShape } from './lib/bodyShapes';
 import { syncWaterBodyCells } from './lib/cellIndex';
-import { coalesceBoxes, type MarkBox, neighborPad, shapeMarks } from './lib/geoMarks';
+import { coalesceBoxes, type MarkBox, neighborPad, shapeMarks, unionBox } from './lib/geoMarks';
 import { noteAdminAreasChanged } from './lib/geoStale';
 import { isListed } from './lib/listing';
 import { activateOnEvidence, transitionStanding } from './lib/standing';
@@ -951,4 +960,250 @@ describe('the proof: drained marks equal a recompute from scratch', () => {
       { numRuns: 25 },
     );
   }, 600_000);
+});
+
+// ── The proof over the geo index: equality, completeness and cost ─────────────────────────────
+
+/**
+ * The changes the property over the geo index draws, each through the path that makes it: a re-score
+ * (the scorer's write, as a corpus load or a reconcile makes one: the score and its zoom, then the
+ * cell writer), a rollover to dormant (`transitionStanding`), a skater's report bringing a dormant body
+ * back (`activateOnEvidence`), a moderator's boost (`setCuratedBoostImpl`), an outline redrawn (moved,
+ * or grown), an unlisting or a relisting, and a rename. Scores run across the whole ladder — z6 to
+ * z14, and dormant (filed at its size) — so prominent lakes land in the coarse cells the map's index
+ * piles them in.
+ */
+type GeoOp =
+  | { k: 'score'; body: number; score: number }
+  | { k: 'rollover'; body: number }
+  | { k: 'activate'; body: number }
+  | { k: 'boost'; body: number; boost: number | undefined }
+  | { k: 'redraw'; body: number; grow: boolean }
+  | { k: 'listing'; body: number }
+  | { k: 'rename'; body: number };
+
+const geoOpArb: fc.Arbitrary<GeoOp> = fc.oneof(
+  fc.record({
+    k: fc.constant('score' as const),
+    body: fc.nat(40),
+    // From a pond's 0.02 (z14) to past the widest rung's 1.0 (z6).
+    score: fc.constantFrom(0.02, 0.2, 0.35, 0.5, 0.65, 0.8, 1.1),
+  }),
+  fc.record({ k: fc.constant('rollover' as const), body: fc.nat(40) }),
+  fc.record({ k: fc.constant('activate' as const), body: fc.nat(40) }),
+  fc.record({
+    k: fc.constant('boost' as const),
+    body: fc.nat(40),
+    boost: fc.constantFrom(0.5, 2, undefined),
+  }),
+  fc.record({ k: fc.constant('redraw' as const), body: fc.nat(40), grow: fc.boolean() }),
+  fc.record({ k: fc.constant('listing' as const), body: fc.nat(40) }),
+  fc.record({ k: fc.constant('rename' as const), body: fc.nat(40) }),
+);
+
+/** The ops that move only a score, a standing or a zoom: they must queue and mark nothing. */
+const RANK_ONLY = new Set<GeoOp['k']>(['score', 'rollover', 'activate', 'boost']);
+
+async function moderatorOf(t: T): Promise<Id<'profiles'>> {
+  return t.run((ctx) =>
+    ctx.db.insert('profiles', {
+      clerkUserId: 'mod',
+      displayName: 'mod',
+      username: 'mod',
+      driveTimePrefMinutes: 60,
+      profileVisibility: 'public' as const,
+      notificationPrefs: {
+        activityDetected: true,
+        bountyRequest: true,
+        hazardConfirmation: true,
+        bountyAnswered: true,
+        reportRated: true,
+        reportCommented: true,
+        contentFlagResolved: true,
+        favoriteReport: true,
+        nearbyReportDigest: false,
+        greatReportNearby: false,
+        moderatorDecision: false,
+      },
+      dateOfBirth: Date.UTC(1990, 0, 1),
+      reputationPoints: 0,
+      role: 'moderator' as const,
+      status: 'active' as const,
+      createdAt: NOW,
+    }),
+  );
+}
+
+async function applyGeoOp(
+  t: T,
+  ids: Id<'waterBodies'>[],
+  mod: Id<'profiles'>,
+  op: GeoOp,
+): Promise<void> {
+  tick();
+  const id = ids[op.body % ids.length] as Id<'waterBodies'>;
+  await t.run(async (ctx) => {
+    const body = (await ctx.db.get(id)) as Doc<'waterBodies'>;
+    const resync = async () => {
+      const b = (await ctx.db.get(id)) as Doc<'waterBodies'>;
+      await syncWaterBodyCells(ctx, id, {
+        bbox: b.bbox,
+        minVisibleZoom: b.minVisibleZoom ?? 12,
+        listed: isListed(b),
+        shape: b,
+      });
+    };
+    switch (op.k) {
+      case 'score': {
+        await ctx.db.patch(id, {
+          displayScore: op.score,
+          minVisibleZoom: minVisibleZoomFor(op.score, isActive(body)),
+        });
+        await resync();
+        return;
+      }
+      case 'rollover':
+        if (!isListed(body)) return;
+        await transitionStanding(ctx, body, { dormant: { since: clock, reason: 'inactive' } });
+        return;
+      case 'activate':
+        await activateOnEvidence(ctx, id, 'report');
+        return;
+      case 'boost': {
+        if (!isListed(body)) return;
+        const actor = (await ctx.db.get(mod)) as Doc<'profiles'>;
+        await setCuratedBoostImpl(ctx, actor, { waterBodyId: id, curatedBoost: op.boost });
+        return;
+      }
+      case 'redraw': {
+        // As the import writes a redrawn outline: patched, re-celled, marked.
+        const rx = (body.bbox.maxLng - body.bbox.minLng) / 2;
+        const ry = (body.bbox.maxLat - body.bbox.minLat) / 2;
+        const cx = (body.bbox.minLng + body.bbox.maxLng) / 2 + (op.grow ? 0 : rx * 0.5);
+        const cy = (body.bbox.minLat + body.bbox.maxLat) / 2;
+        const k = op.grow ? 1.5 : 1;
+        const polygon = ellipse(cx, cy, rx * k, ry * k);
+        await ctx.db.patch(id, {
+          polygon,
+          bbox: boxOfPolygon(polygon),
+          centroid: { lat: cy, lng: cx },
+        });
+        await resync();
+        await markGeoStale(ctx, [id]);
+        return;
+      }
+      case 'listing':
+        await ctx.db.patch(id, {
+          reviewStatus: body.reviewStatus === 'rejected' ? undefined : 'rejected',
+        });
+        await resync();
+        return;
+      case 'rename': {
+        const name = `${body.name}′`;
+        await ctx.db.patch(id, { name });
+        if (isListed(body)) await syncWaterBodyShape(ctx, id, { ...body, name });
+        return;
+      }
+    }
+  });
+}
+
+/** Every body's box and listing, and who holds whom, as they stand. */
+async function standing(t: T, ids: Id<'waterBodies'>[]) {
+  return t.run(async (ctx) => {
+    const bodies = await Promise.all(ids.map((id) => ctx.db.get(id)));
+    const facts = await ctx.db.query('bodyGeoFacts').collect();
+    return { bodies: bodies as (Doc<'waterBodies'> | null)[], facts };
+  });
+}
+
+describe('the proof over the geo index: equality, completeness, and what each change costs', () => {
+  test('over any sequence of changes — scores across the ladder, standings, boosts, outlines, listings, names — every listed body stores the brute-force answer, a fresh recompute equals it, and a score, standing or boost marks no one', async () => {
+    await fc.assert(
+      fc.asyncProperty(
+        fc.integer({ min: 1, max: 1_000 }),
+        fc.array(geoOpArb, { minLength: 1, maxLength: 6 }),
+        async (seed, ops) => {
+          const t = harness();
+          await t.mutation(internal.geoIndex.setGeoIndexReady, {});
+          const w = devShapedWorld(seed, PROPERTY_SCALE);
+          const ids = await writeWorld((fn) => t.run(fn), w.bodies, clock);
+          const mod = await moderatorOf(t);
+          await drainAll(t);
+          for (const op of ops) {
+            const before = await standing(t, ids);
+            const id = ids[op.body % ids.length] as Id<'waterBodies'>;
+            await applyGeoOp(t, ids, mod, op);
+            // Before any computation: what the change queued, walked to its end.
+            const queued = await queueRows(t);
+            await walk(t);
+            const marked = new Set<string>(await staleOf(t, ids));
+            const after = await standing(t, ids);
+            if (RANK_ONLY.has(op.k)) {
+              expect(queued, `${op.k} queued a box`).toEqual([]);
+              expect([...marked], `${op.k} marked a body`).toEqual([]);
+            } else {
+              // A search reads a body only when its box meets the search's padded box, so a change
+              // marks only bodies whose box meets the changed body's padded boxes, old and new (the
+              // walk merges overlapping boxes, so within their union), the body itself and the
+              // bodies holding it.
+              const was = before.bodies[op.body % ids.length] as Doc<'waterBodies'>;
+              const now = after.bodies[op.body % ids.length] as Doc<'waterBodies'>;
+              const reach = unionBox([neighborPad(was.bbox), neighborPad(now.bbox)]) as MarkBox;
+              const holders = new Set(
+                before.facts
+                  .filter((f) => (f.neighbors ?? []).some((n) => n.waterBodyId === id))
+                  .map((f) => f.waterBodyId as string),
+              );
+              for (const m of marked) {
+                const b = after.bodies[ids.indexOf(m as Id<'waterBodies'>)] as Doc<'waterBodies'>;
+                expect(
+                  m === id ||
+                    holders.has(m) ||
+                    (op.k !== 'rename' && bboxIntersects(b.bbox, reach)),
+                  `${op.k} marked a body out of its reach`,
+                ).toBe(true);
+              }
+              // And every listed body that can read the change is marked.
+              if (op.k !== 'rename' && (isListed(was) || isListed(now))) {
+                for (const [k, b] of after.bodies.entries()) {
+                  if (b === null || !isListed(b) || b._id === id) continue;
+                  const meets =
+                    (isListed(was) && bboxIntersects(b.bbox, neighborPad(was.bbox))) ||
+                    (isListed(now) && bboxIntersects(b.bbox, neighborPad(now.bbox)));
+                  if (meets)
+                    expect(marked.has(ids[k] as string), `${op.k} missed a reader`).toBe(true);
+                }
+              }
+              if (op.k === 'rename') {
+                expect([...marked].sort()).toEqual([...holders].sort());
+              }
+            }
+            await drainAll(t);
+          }
+          const drained = await snapshot(t);
+          const now = await standing(t, ids);
+          // Complete: every listed body stores exactly what no index says it must.
+          const answers = bruteForce(oracleBodies(now.bodies));
+          for (const f of now.facts) {
+            const want = answers.get(f.waterBodyId);
+            if (want === undefined) continue;
+            expect(
+              {
+                neighbors: (f.neighbors ?? []).map((n) => n.waterBodyId as string),
+                capped: f.neighborsCapped ?? false,
+              },
+              `the stored answer of ${f.waterBodyId}`,
+            ).toEqual({ neighbors: want.neighbors, capped: want.capped });
+          }
+          // Equal: a from-scratch recompute changes nothing.
+          tick();
+          await t.mutation(internal.bodyGeo.seedAll, {});
+          await drainAll(t);
+          expect(drained).toEqual(await snapshot(t));
+        },
+      ),
+      { numRuns: 12 },
+    );
+  }, 1_200_000);
 });
