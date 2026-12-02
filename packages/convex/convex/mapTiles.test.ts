@@ -512,6 +512,53 @@ describe('the favorites', () => {
     expect(rows.map((r) => r.id).sort()).toEqual([pinned, dormant, survivor].sort());
     expect(await t.query(api.waterBodyFavorites.mapRowsForUser, {})).toEqual([]);
   });
+  test('a bay favorite counts only while the bay is listed, as the favorites list has it', async () => {
+    const t = harness();
+    const [withLiveBay, withDelistedBay] = (await seed(t, [
+      { at: [-73.2, 44.5], r: [0.01, 0.01], n: 8, zoom: 12 },
+      { at: [-73.1, 44.5], r: [0.01, 0.01], n: 8, zoom: 12 },
+    ])) as Id<'waterBodies'>[];
+    const asViewer = await viewer(t, []);
+    await t.run(async (ctx) => {
+      const profile = await ctx.db
+        .query('profiles')
+        .withIndex('by_clerk_user_id', (q) => q.eq('clerkUserId', 'user|fav'))
+        .unique();
+      if (!profile) throw new Error('no viewer');
+      for (const [waterBodyId, removedAt] of [
+        [withLiveBay, undefined],
+        [withDelistedBay, 5],
+      ] as const) {
+        const body = (await ctx.db.get(waterBodyId as Id<'waterBodies'>)) as Doc<'waterBodies'>;
+        const subAreaId = await ctx.db.insert('waterBodySubAreas', {
+          waterBodyId: body._id,
+          name: 'A Bay',
+          searchText: 'A Bay',
+          polygon: body.polygon,
+          bbox: body.bbox,
+          centroid: body.centroid,
+          surfaceAreaSqM: 1000,
+          displayScore: 0,
+          minVisibleZoom: 10,
+          createdByUserId: profile._id,
+          createdAt: 0,
+          updatedAt: 0,
+          ...(removedAt === undefined ? {} : { removedAt }),
+        });
+        await ctx.db.insert('waterBodyFavorites', {
+          userId: profile._id,
+          waterBodyId: body._id,
+          subAreaId,
+          createdAt: 0,
+        });
+      }
+    });
+    const rows = await asViewer.query(api.waterBodyFavorites.mapRowsForUser, {});
+    expect(rows.map((r) => r.id)).toEqual([withLiveBay]);
+    const listed = await asViewer.query(api.waterBodyFavorites.listForUser, {});
+    expect(listed.map((f) => f.waterBodyId)).toEqual([withLiveBay]);
+  });
+
   test("a viewer's rows are their own favorites, never another person's", async () => {
     const t = harness();
     const [mine, theirs] = (await seed(t, [

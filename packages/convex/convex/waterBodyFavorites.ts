@@ -207,27 +207,43 @@ export const mapRowsForUser = query({
       .withIndex('by_user', (q) => q.eq('userId', profile._id))
       .order('desc')
       .take(MAP_FAVORITES_CAP);
+    // Each favorited id resolved once (a lake and its bays are favorited by the same id).
+    const resolved = new Map<string, Infer<typeof mapRowV> | null>();
+    const resolve = async (waterBodyId: Id<'waterBodies'>) => {
+      const known = resolved.get(waterBodyId);
+      if (known !== undefined) return known;
+      let answer: Infer<typeof mapRowV> | null = null;
+      const row = await mapRowFor(ctx, waterBodyId);
+      if (row !== null) answer = { id: waterBodyId, ...mapRowOfRow(row) };
+      else {
+        const body = await resolveSurvivor(ctx, waterBodyId);
+        if (body !== null && isListed(body)) {
+          const survivorRow = body._id === waterBodyId ? null : await mapRowFor(ctx, body._id);
+          answer = {
+            id: body._id,
+            ...(survivorRow === null ? mapRowOf(body) : mapRowOfRow(survivorRow)),
+          };
+        }
+      }
+      resolved.set(waterBodyId, answer);
+      return answer;
+    };
     const seen = new Set<string>();
     const out: Infer<typeof mapRowV>[] = [];
     for (const fav of favorites) {
-      if (seen.has(fav.waterBodyId)) continue;
-      seen.add(fav.waterBodyId);
-      let id = fav.waterBodyId;
-      let row = await mapRowFor(ctx, id);
-      let fields = row === null ? null : mapRowOfRow(row);
-      if (fields === null) {
-        const body = await resolveSurvivor(ctx, id);
-        if (body === null || !isListed(body)) continue;
-        id = body._id;
-        if (id !== fav.waterBodyId) {
-          if (seen.has(id)) continue;
-          seen.add(id);
-          row = await mapRowFor(ctx, id);
+      const lake = await resolve(fav.waterBodyId);
+      if (lake === null || lake.standing === 'removed' || seen.has(lake.id)) continue;
+      if (fav.subAreaId !== undefined) {
+        // A bay's favorite counts only while the bay is listed — `listForUser`'s rule
+        // (`subAreaListed`: not removed, on an active lake), so the map never stars a lake whose
+        // only favorite is a bay the favorites list hides.
+        const subArea = await ctx.db.get(fav.subAreaId);
+        if (subArea === null || subArea.removedAt !== undefined || lake.standing !== 'active') {
+          continue;
         }
-        fields = row === null ? mapRowOf(body) : mapRowOfRow(row);
       }
-      if (fields.standing === 'removed') continue;
-      out.push({ id, ...fields });
+      seen.add(lake.id);
+      out.push(lake);
     }
     return out;
   },
