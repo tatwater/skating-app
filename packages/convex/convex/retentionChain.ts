@@ -26,8 +26,9 @@
  *   chains' case), and the runs pane shows it with its reason; the cron's next tick is its retry, and
  *   a good one writes a new run. Nothing here reschedules itself without having moved the range.
  * - **A pass that dies outside its catch** (Convex's execution limit, write conflicts, a kill): its
- *   run keeps the pass it still owes a report (`cronRuns.pendingPass`), and the job's next tick marks
- *   that run failed ({@link settleCutOffPass}, B01-8g-1a) before its own page picks up the rest.
+ *   run keeps the pass it still owes a report (`cronRuns.pendingPass`), and the job's next tick closes
+ *   that run cut off (`killed`, as D373 closes a dead weather chain's; {@link settleCutOffPass},
+ *   B01-8g-1a) before its own page picks up the rest.
  *
  * Each module keeps its page as a plain function in its `chainPages` (one object a test can spy on, as
  * `cronRuns.recorder`), runs it inline for the tick ({@link runChainTick}), and registers it as an
@@ -127,7 +128,7 @@ export function threwReason(pass: number, error: unknown): string {
  * (`cronRuns.killChain`, D373): `page` is the last page that reported.
  */
 export function cutOffReason(page: number): string {
-  return `No word after page ${page}; closed when the next run began`;
+  return `No word after page ${page}; closed at the job's next tick`;
 }
 
 /**
@@ -136,11 +137,13 @@ export function cutOffReason(page: number): string {
  * silently, and its run would read `ok` with the chain cut short. So each run keeps the pass it still
  * owes a report (`cronRuns.pendingPass`: the tick's first pass, then each pass's next, cleared as the
  * chain ends), and the job's next tick, before its own page, reads its newest run (`by_job_started`,
- * one row) and, when that run still owes a pass, the pass's scheduled-function record (a point read).
+ * its newest three, one range) and, for a run that still owes a pass, the pass's scheduled-function record (a point read).
  * Failed, canceled or gone (Convex keeps the records a week; a tick comes six hours later): the run
  * is closed `killed` with {@link cutOffReason} — **the rule a dead chain already reads by** (D373):
- * a run cut off, which Health reads as one (*retrying* while the heartbeat never saw it fail, three
- * in a row red). Still pending or running: left as it is. Returns whether it closed one.
+ * a run cut off, which the runs list shows as one. Health doesn't hold it past the closing tick when
+ * that tick went well (its `lastOkAt` is newer), and counts no streak of them: these chains have no
+ * `chain` record for D373's streak to read (register Ma180). Still pending or running: left as it
+ * is. Returns whether it closed one.
  *
  * Why not the registry's `chained` flag and `cronRuns.closeStoppedChains` (D373)? Those read a run's
  * `chain` record, which only `cronRuns.openRun` writes for an action chain (its batches each report a
@@ -152,31 +155,40 @@ export async function settleCutOffPass(
   ctx: MutationCtx,
   job: RetentionChainedJob,
 ): Promise<boolean> {
-  const run = await ctx.db
+  // The newest few, not only the newest: a tick whose own page threw rolls this settle back with it
+  // and writes a failed run of its own on top, so the run that owes a pass is then the second.
+  const runs = await ctx.db
     .query('cronRuns')
     .withIndex('by_job_started', (q) => q.eq('job', job))
     .order('desc')
-    .first();
-  if (run?.pendingPass === undefined) return false;
-  const owed = await ctx.db.system.get(run.pendingPass);
-  const kind = owed?.state.kind;
-  if (kind === 'pending' || kind === 'inProgress') return false;
-  if (kind === 'success') {
-    // A pass that ran clears its own mark in the same write; one left behind owes nothing.
-    await ctx.db.patch(run._id, { pendingPass: undefined });
-    return false;
+    .take(SETTLE_SCAN);
+  let closed = false;
+  for (const run of runs) {
+    if (run.pendingPass === undefined) continue;
+    const owed = await ctx.db.system.get(run.pendingPass);
+    const kind = owed?.state.kind;
+    if (kind === 'pending' || kind === 'inProgress') continue;
+    if (kind === 'success') {
+      // A pass that ran clears its own mark in the same write; one left behind owes nothing.
+      await ctx.db.patch(run._id, { pendingPass: undefined });
+      continue;
+    }
+    // Pass n runs page n + 1, so the last page that reported is n (a record gone says nothing: 1).
+    const pass = (owed?.args[0] as { pass?: unknown } | undefined)?.pass;
+    const page = typeof pass === 'number' ? pass : 1;
+    console.error(`cron "${job}": a run's pass never reported; closing that run cut off`);
+    await ctx.db.patch(run._id, {
+      outcome: 'killed',
+      error: errorText(new Error(cutOffReason(page))),
+      pendingPass: undefined,
+    });
+    closed = true;
   }
-  // Pass n runs page n + 1, so the last page that reported is n (a record gone says nothing: 1).
-  const pass = (owed?.args[0] as { pass?: unknown } | undefined)?.pass;
-  const page = typeof pass === 'number' ? pass : 1;
-  console.error(`cron "${job}": its last run's pass never reported; closing that run cut off`);
-  await ctx.db.patch(run._id, {
-    outcome: 'killed',
-    error: errorText(new Error(cutOffReason(page))),
-    pendingPass: undefined,
-  });
-  return true;
+  return closed;
 }
+
+/** A job's newest runs {@link settleCutOffPass} reads: one small range. */
+export const SETTLE_SCAN = 3;
 
 /** The headline of a run whose chain reached {@link CHAIN_PASSES_MAX}. */
 export const CAPPED_DETAIL = `Capped at ${CHAIN_PASSES_MAX + 1} pages; the rest wait for the next tick`;
@@ -256,13 +268,15 @@ export const pass = internalMutation({
           { transactionLimits: await nestedLimits(ctx) },
         ),
       );
-      await logPage(ctx, job, n, page);
     } catch (err) {
       const reason = threwReason(n, err);
       console.error(`cron "${job}": pass ${n} threw; the chain stopped`);
       await addToTickRun(ctx, job, tickAt, { passes: 1 }, { failure: reason, pendingPass: null });
       return null;
     }
+    // After the page committed and outside its catch: a log that throws never reads as a page that
+    // rolled back.
+    await logPage(ctx, job, n, page).catch(() => {});
     if (stuckPage(page)) {
       console.error(`cron "${job}": pass ${n} was full and changed nothing; the chain stopped`);
       await addToTickRun(

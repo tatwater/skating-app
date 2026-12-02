@@ -376,7 +376,7 @@ describe('a pass that dies before it can report', () => {
     expect(latest?.pendingPass).toBeUndefined();
   });
 
-  test('a pass that throws outside its catch: the next tick marks its run failed, then picks up the rest', async () => {
+  test('a pass that throws outside its catch: the next tick closes its run cut off, then picks up the rest', async () => {
     const t = harness();
     await seedOAuthStates(t, 4 * 200);
     const real = strava.chainPages['prune oauth states'];
@@ -446,7 +446,34 @@ describe('a pass that dies before it can report', () => {
       outcome: 'killed',
       error: cutOffReason(9),
     });
-    // No run at all, or a newest run that owes nothing: nothing to settle.
+    // A run that owes a pass under a newer one (a tick whose page threw rolled its settle back and
+    // wrote a failed run on top) is still found and closed.
+    const hidden = await t.run(async (ctx) => {
+      const sid = await ctx.scheduler.runAfter(60_000, internal.retentionChain.pass, {
+        job: 'prune oauth states',
+        tickAt: T0,
+        pass: 2,
+      });
+      await ctx.scheduler.cancel(sid);
+      await ctx.db.patch(run?._id as Id<'cronRuns'>, { outcome: 'ok', pendingPass: sid });
+      await ctx.db.insert('cronRuns', {
+        job: 'prune oauth states',
+        startedAt: T0 + 6 * HOUR,
+        finishedAt: T0 + 6 * HOUR,
+        outcome: 'failed' as const,
+        trigger: 'cron' as const,
+        error: 'the tick’s own page threw',
+        keepUntil: T0 + 30 * DAY,
+      });
+      return sid;
+    });
+    expect(hidden).toBeDefined();
+    expect(await t.run((ctx) => settleCutOffPass(ctx, 'prune oauth states'))).toBe(true);
+    expect(await t.run((ctx) => ctx.db.get(run?._id as Id<'cronRuns'>))).toMatchObject({
+      outcome: 'killed',
+      error: cutOffReason(2),
+    });
+    // No run at all, or newest runs that owe nothing: nothing to settle.
     expect(await t.run((ctx) => settleCutOffPass(ctx, 'expire bounties'))).toBe(false);
     expect(await t.run((ctx) => settleCutOffPass(ctx, 'prune oauth states'))).toBe(false);
   });

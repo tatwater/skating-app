@@ -28853,7 +28853,8 @@ asserting the new `cronReport` whole rather than loosening to a partial match.
   clears it), and the job's next tick reads its newest run (one `by_job_started` row) and that pass's
   scheduled-function record (a point read): failed, canceled or gone closes the run `killed` — *No
   word after page N; closed when the next run began* — by the rule #223 gave a dead weather chain
-  (D373): a run cut off, read by Health as one. Not by D373's flag and daily sweep themselves: those
+  (D373): a run cut off, shown so in its runs list (Health lets the closing tick's good run supersede
+  it and counts no streak of them, Ma180). Not by D373's flag and daily sweep themselves: those
   read the `chain` record only `cronRuns.openRun` writes for an action chain, which these mutation
   passes don't keep (and `openRun` refuses a flagged job without one). Built first as a `failed`
   mark, moved to `killed` at the rebase onto #223 so one rule reads both kinds of dead chain. No new
@@ -28896,6 +28897,9 @@ asserting the new `cronReport` whole rather than loosening to a partial match.
   something changed); one six-hourly prune's run at its minute, with `passes` where its backlog was
   over a page; `cronDays.work` on the first rolled-up day after the deploy; no run left `ok` with a
   `pendingPass` past its next tick; Convex's usage page for the added reads (D376's cost table).
+  On the deploy day a moved cron whose last interval tick fell before a fixed slot it then missed
+  reads *late* on Health until its first fixed-time tick (up to six hours for the prunes, a day for
+  the dailies, Ma181); deploying just before 02:05 or 06:00 UTC keeps that short.
 - **Still open for the founder:** how long a deletion record is kept — 30 days as built, one constant
   (`DELETION_RECORD_KEEP_MS`) (Ma179).
 
@@ -29075,6 +29079,8 @@ Ruling 20's list, with what each design's reading added (8e's from Ma84; 8e-1's 
 | Ma177 | The cut-off check reads only the job's newest run: a pass still pending when the next tick starts (six hours later) and dying after leaves the older run reading `ok` | B01-8g-1a's self-review | an index on `pendingPass`, if it is ever seen | open |
 | Ma178 | A chained page's execution time on Convex's own servers is unmeasured: the loaded laptop's local backend ran a forecast-cache page (500 rows, ~1.2 MB) in 3.5–10 s | B01-8g-1a's proof | the first dev run's logs (each page logs its use) | open |
 | Ma179 | How long a sealed deletion record is kept: 30 days as built (`DELETION_RECORD_KEEP_MS`), asked of the founder | B01-8g-1a's integration | the founder | open |
+| Ma180 | Health reads a Retention chain's trouble weaker than a weather chain's (D373): a run cut off and closed `killed` at the next tick is superseded by that tick's good `lastOkAt`; a chain that gives up every tick reads amber, never red (no `chain` record, so no `chainFailStreak`); and the day rollup reads ticks, so neither reaches the bars (Ma166) | B01-8g-1a's review after #223 | a streak over `RETENTION_CHAINED` jobs' newest runs in `summary` (one range of three a cron, about 40 MB a month at Health's pace) and failed or killed runs in the rollup, if the founder wants them red | open |
+| Ma181 | On the deploy that fixes ten Retention crons' times, one whose last interval tick fell before a fixed slot it then missed reads *late* until its first fixed-time tick (up to 6 h, or a day for the dailies) | B01-8g-1a's review after #223 | — (the after-merge steps say when to deploy) | open |
 
 ## Ruled out
 
