@@ -32,9 +32,11 @@ const square = (lng: number, lat: number, d = 0.01): GeoJSON.Polygon => ({
   ],
 });
 
-const body = (over: Partial<LabelableBody> & { _id: string }): LabelableBody => ({
-  name: over._id,
-  centroid: { lat: 43, lng: -72 },
+/** A map row as the labels read it: active, anchored on the water, unless the test says. */
+const body = (over: Partial<LabelableBody> & { id: string }): LabelableBody => ({
+  name: over.id,
+  standing: 'active',
+  anchor: { lat: 43, lng: -72 },
   ...over,
 });
 
@@ -50,14 +52,20 @@ const baseInputs = {
 };
 
 describe('labelAnchor', () => {
-  it('prefers the interior point, never the shoreline centroid', () => {
+  it('is a map row’s anchor: the server’s cut of the same rule', () => {
+    const anchor = { lat: 1, lng: 1 };
+    expect(labelAnchor(body({ id: 'a', anchor }))).toBe(anchor);
+  });
+
+  it('reads a stored body (the focused lake) by that rule: interior point, never the shoreline centroid', () => {
     const interior = { lat: 1, lng: 1 };
     const rep = { lat: 2, lng: 2 };
-    expect(labelAnchor(body({ _id: 'a', interiorPoint: interior, representativePoint: rep }))).toBe(
+    const centroid = { lat: 43, lng: -72 };
+    expect(labelAnchor({ interiorPoint: interior, representativePoint: rep, centroid })).toBe(
       interior,
     );
-    expect(labelAnchor(body({ _id: 'a', representativePoint: rep }))).toBe(rep);
-    expect(labelAnchor(body({ _id: 'a' }))).toEqual({ lat: 43, lng: -72 });
+    expect(labelAnchor({ representativePoint: rep, centroid })).toBe(rep);
+    expect(labelAnchor({ centroid })).toBe(centroid);
   });
 });
 
@@ -97,10 +105,10 @@ describe('buildLakeLabels', () => {
   it('labels named, unfocused bodies with their slug, star, bounties and dim', () => {
     const labels = buildLakeLabels(
       [
-        body({ _id: 'mascoma', name: 'Mascoma Lake', surfaceAreaSqM: 4.6e6 }),
-        body({ _id: 'crystal', name: 'Crystal Lake' }),
-        body({ _id: 'george', name: 'George Pond', dormant: { since: 1 } as never }),
-        body({ _id: 'unnamed', name: '' }),
+        body({ id: 'mascoma', name: 'Mascoma Lake', surfaceAreaSqM: 4.6e6 }),
+        body({ id: 'crystal', name: 'Crystal Lake' }),
+        body({ id: 'george', name: 'George Pond', standing: 'dormant' }),
+        body({ id: 'unnamed', name: '' }),
       ],
       {
         ...baseInputs,
@@ -120,8 +128,27 @@ describe('buildLakeLabels', () => {
     expect(labels[2]).toMatchObject({ inactive: true, slug: 'Inactive' });
   });
 
+  it('labels a dormant and a removed lake Inactive, ranked under the active ones, favorite or not', () => {
+    const labels = buildLakeLabels(
+      [
+        body({ id: 'removed', standing: 'removed', surfaceAreaSqM: 9e9 }),
+        body({ id: 'dormant', standing: 'dormant', surfaceAreaSqM: 9e9 }),
+        body({ id: 'small', surfaceAreaSqM: 1e3 }),
+      ],
+      { ...baseInputs, favoriteIds: new Set(['removed']) },
+    );
+    expect(labels.map((l) => [l.id, l.inactive, l.slug])).toEqual([
+      ['small', false, null],
+      ['removed', true, 'Inactive'],
+      ['dormant', true, 'Inactive'],
+    ]);
+    // The star still draws on a favorite that went quiet; it lifts it over its peers, not over the
+    // active water.
+    expect(labels[1]?.favorite).toBe(true);
+  });
+
   it('gives the focused lake no label: it is the view', () => {
-    const labels = buildLakeLabels([body({ _id: 'a' }), body({ _id: 'b' })], {
+    const labels = buildLakeLabels([body({ id: 'a' }), body({ id: 'b' })], {
       ...baseInputs,
       focusId: 'a',
     });
@@ -129,7 +156,7 @@ describe('buildLakeLabels', () => {
   });
 
   it('draws no star, and lifts no rank, with the favorites layer off', () => {
-    const labels = buildLakeLabels([body({ _id: 'a' })], {
+    const labels = buildLakeLabels([body({ id: 'a' })], {
       ...baseInputs,
       favoriteIds: new Set(['a']),
       showFavorites: false,
@@ -138,12 +165,12 @@ describe('buildLakeLabels', () => {
   });
 
   it('holds the slug back while the counts load, and for a body the read never asked about', () => {
-    const loading = buildLakeLabels([body({ _id: 'a' })], {
+    const loading = buildLakeLabels([body({ id: 'a' })], {
       ...baseInputs,
       reportCounts: undefined,
     });
     expect(loading[0]?.slug).toBeNull();
-    const unasked = buildLakeLabels([body({ _id: 'a' })], {
+    const unasked = buildLakeLabels([body({ id: 'a' })], {
       ...baseInputs,
       reportCounts: new Map(),
     });
@@ -154,7 +181,7 @@ describe('buildLakeLabels', () => {
     fc.assert(
       fc.property(fc.integer({ min: 0, max: 60 }), fc.integer({ min: 1, max: 30 }), (n, limit) => {
         const bodies = Array.from({ length: n }, (_, i) =>
-          body({ _id: `b${String(i).padStart(2, '0')}` }),
+          body({ id: `b${String(i).padStart(2, '0')}` }),
         );
         const labels = buildLakeLabels(bodies, { ...baseInputs, limit });
         expect(labels.length).toBe(Math.min(n, limit));
@@ -169,16 +196,13 @@ describe('buildLakeLabels', () => {
 
 describe('labelCountIds', () => {
   it('is the labeled set, sorted, so the read’s key is stable', () => {
-    const ids = labelCountIds(
-      [body({ _id: 'z' }), body({ _id: 'a' }), body({ _id: 'm', name: '' })],
-      {
-        favoriteIds: new Set(),
-        bountyCounts: new Map(),
-        dimmedIds: new Set(),
-        focusId: null,
-        showFavorites: true,
-      },
-    );
+    const ids = labelCountIds([body({ id: 'z' }), body({ id: 'a' }), body({ id: 'm', name: '' })], {
+      favoriteIds: new Set(),
+      bountyCounts: new Map(),
+      dimmedIds: new Set(),
+      focusId: null,
+      showFavorites: true,
+    });
     expect(ids).toEqual(['a', 'z']);
   });
 });
