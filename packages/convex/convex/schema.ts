@@ -6614,7 +6614,8 @@ export default defineSchema({
     /**
      * Parked after the last allowed attempt: the drain, the drift repair and the season turning skip
      * it until the body is next written through the audit path, or `bodyLibrary:retryParked`
-     * releases it.
+     * releases it. The daily retry (`recurringJobs.retryParkedDaily`) tries it in place once a day
+     * and, failing, re-stamps this as when it last tried — so it stays parked, at the back.
      */
     parkedAt: v.optional(v.number()),
   })

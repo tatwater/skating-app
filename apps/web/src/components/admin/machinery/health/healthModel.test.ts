@@ -841,7 +841,9 @@ describe('Run now (the gate)', () => {
       expect(healthFamilyOf(owner)).not.toBeNull();
       expect(HEALTH_RUNNABLE_JOBS).toContain(retry);
     }
-    expect(relievedOf('retry parked recurring work')).toHaveLength(5);
+    expect(relievedOf('retry parked recurring work')).toHaveLength(6);
+    // The Bodies library's parked bodies join the daily retry: its red row offers that Run now.
+    expect(RELIEVED_BY['drain the bodies library queue']).toBe('retry parked recurring work');
     expect(relievedOf('roll up operator metrics')).toEqual([]);
   });
 });

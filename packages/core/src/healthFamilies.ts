@@ -244,4 +244,5 @@ export const HEALTH_RELIEVED_BY: Readonly<Record<string, string>> = {
   'demote inactive bodies at the rollover': 'retry parked recurring work',
   'repair inbox items drift': 'retry parked recurring work',
   'repair corpus tasks drift': 'retry parked recurring work',
+  'drain the bodies library queue': 'retry parked recurring work',
 };

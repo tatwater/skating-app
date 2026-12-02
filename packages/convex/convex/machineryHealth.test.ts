@@ -940,6 +940,41 @@ describe('Run now', () => {
     expect(await t.run((ctx) => ctx.db.query('moderationActions').collect())).toHaveLength(1);
   });
 
+  test('the recurring retry is not refused when only Bodies-library bodies are parked', async () => {
+    const t = harness();
+    const admin = await seedPerson(t, 'admin', 'admin');
+    const job = 'retry parked recurring work' as const;
+    const body = await t.run((ctx) =>
+      ctx.db.insert('waterBodies', {
+        name: 'Parked Pond',
+        searchText: 'Parked Pond',
+        type: 'lakePond' as const,
+        source: 'osm' as const,
+        polygon: { type: 'Point', coordinates: [-72, 44] } as never,
+        bbox: { minLat: 44, minLng: -72, maxLat: 44, maxLng: -72 },
+        centroid: { lat: 44, lng: -72 },
+        states: ['VT'],
+        dedupStatus: 'clean' as const,
+        createdAt: T0,
+      }),
+    );
+    // Queued but not parked: the drain's, not the retry's.
+    const row = await t.run((ctx) =>
+      ctx.db.insert('bodyLibraryQueue', { waterBodyId: body, queuedAt: T0, attempts: 1 }),
+    );
+    await expect(admin.mutation(api.machineryHealth.runNow, { job })).rejects.toThrow(
+      NOTHING_PARKED,
+    );
+    await t.run((ctx) => ctx.db.patch(row, { attempts: 3, parkedAt: T0 - HOUR }));
+    const receipt = await admin.mutation(api.machineryHealth.runNow, { job });
+    expect((await t.run((ctx) => ctx.db.get(receipt.actionId)))?.metadata).toMatchObject({
+      parked: 1,
+    });
+    // Health's red row for the drain offers this retry as its Run now.
+    const s = await admin.query(api.machineryHealth.summary, { now: T0 });
+    expect(cronOf(s, 'drain the bodies library queue').facts.parked).toBe(1);
+  });
+
   test('refused within half an hour of a fixed time, on both sides of the edge', async () => {
     const t = harness();
     const admin = await seedPerson(t, 'admin', 'admin');

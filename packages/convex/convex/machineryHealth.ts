@@ -580,15 +580,16 @@ export const RAN_RECENTLY_MS = 10 * MINUTE;
 /** Where one press's parked work lives: a `jobFailures` job (parked, or any failing), or a queue. */
 export type ParkedSource =
   | { failing: FailingJob; any?: true }
-  | { erasure: 'content' | 'settlements' };
+  | { erasure: 'content' | 'settlements' }
+  | { queue: 'bodyLibraryQueue' };
 
 /**
  * **The work each of Health's six relieves** — what *nothing parked* reads at press time, `null` for
  * the rollup (it relieves none). From the retries' own walks: the daily recurring retry walks the
- * prompts, the cards, the Inbox's backfill and the Corpus tasks' backfill when parked, and the
- * rollover's bodies and the Corpus tasks' repair whether parked or failing (`recurringJobs`'
- * `retryOne`); the erasure retry its parked content and photo settlements; the others their
- * `jobFailures` mirror.
+ * prompts, the cards, the Inbox's backfill, the Corpus tasks' backfill and the Bodies library's queue
+ * when parked, and the rollover's bodies and the Corpus tasks' repair whether parked or failing
+ * (`recurringJobs`' `retryOne`); the erasure retry its parked content and photo settlements; the
+ * others their `jobFailures` mirror.
  */
 export const HEALTH_RUN_PARKED: Readonly<
   Record<HealthRunnableJob, readonly ParkedSource[] | null>
@@ -600,6 +601,7 @@ export const HEALTH_RUN_PARKED: Readonly<
     { failing: 'inboxBackfill' },
     { failing: 'corpusTaskBackfill' },
     { failing: 'corpusTaskRepair', any: true },
+    { queue: 'bodyLibraryQueue' },
   ],
   'retry parked erasure work': [{ erasure: 'content' }, { erasure: 'settlements' }],
   'retry parked notifications': [{ failing: 'notifications' }],
@@ -616,9 +618,11 @@ async function parkedFor(ctx: QueryCtx, sources: readonly ParkedSource[]): Promi
     const w =
       'failing' in source
         ? await failingWorkOf(ctx, source.failing)
-        : source.erasure === 'content'
-          ? await erasureParkedOf(ctx)
-          : await queueParkedOf(ctx, 'photoSettlementQueue');
+        : 'queue' in source
+          ? await queueParkedOf(ctx, source.queue)
+          : source.erasure === 'content'
+            ? await erasureParkedOf(ctx)
+            : await queueParkedOf(ctx, 'photoSettlementQueue');
     n += w.parked + ('failing' in source && source.any === true ? w.failing : 0);
   }
   return Math.min(n, WORK_CAP + 1);

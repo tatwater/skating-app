@@ -13,7 +13,12 @@ import {
 import { describe, expect, test } from 'vitest';
 import { CRON_JOBS, HEALTH_RUNNABLE, WEATHER_PAGE_JOBS } from './cronJobs';
 import { IMAGERY_CRON_JOBS } from './imageryLive';
-import { ERASURE_CONTENT_CRON, ERASURE_SETTLE_CRON, HEALTH_WORK_OF } from './lib/cronJobState';
+import {
+  ERASURE_CONTENT_CRON,
+  ERASURE_SETTLE_CRON,
+  HEALTH_WORK_OF,
+  LIBRARY_QUEUE_CRON,
+} from './lib/cronJobState';
 import { HEALTH_RUN_PARKED } from './machineryHealth';
 
 const names = CRON_JOBS.map((j) => j.name);
@@ -53,9 +58,11 @@ describe('which retry relieves whose parked work (core’s `HEALTH_RELIEVED_BY`)
         const owner =
           'failing' in source
             ? HEALTH_WORK_OF[source.failing]
-            : source.erasure === 'content'
-              ? ERASURE_CONTENT_CRON
-              : ERASURE_SETTLE_CRON;
+            : 'queue' in source
+              ? LIBRARY_QUEUE_CRON
+              : source.erasure === 'content'
+                ? ERASURE_CONTENT_CRON
+                : ERASURE_SETTLE_CRON;
         // One owner, one retry: a second would make the web's button ambiguous.
         expect([owner, derived[owner] ?? retry]).toEqual([owner, retry]);
         derived[owner] = retry;
