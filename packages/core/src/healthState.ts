@@ -247,7 +247,7 @@ export function healthCounts(verdicts: readonly HealthVerdict[]): {
  * the next tick's `begin` records a kill — counts as one more on top of the stored streak.
  */
 export function healthState(input: HealthInput, now: number): HealthVerdict {
-  const { liveness, facts } = input;
+  const { liveness } = input;
   const { lastRun, open } = settledRunsOf(input.lastRun, input.open ?? null);
   const beat = livenessVerdict(liveness);
   const said = factsVerdict(input, lastRun, now);
