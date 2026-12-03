@@ -1,4 +1,4 @@
-import { STAFF_EMAIL_KINDS } from '@skating/core';
+import { STAFF_EMAIL_KINDS, seasonEmailLink } from '@skating/core';
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import {
@@ -127,7 +127,7 @@ describe('the badge', () => {
 });
 
 describe('the links', () => {
-  it('a flag or a ticket opens its Inbox item; the watch Seasons; imagery Imagery', () => {
+  it('a flag or a ticket opens its Inbox item; imagery Imagery', () => {
     expect(staffLinkOf(SUPPORT)).toMatchObject({
       to: '/admin/inbox',
       item: 'ticket:k17abcdef0123456789',
@@ -139,8 +139,29 @@ describe('the links', () => {
     expect(staffLinkOf({ kind: 'contradiction', ref: 'flag:abc' })).toMatchObject({
       to: '/admin/inbox',
     });
-    expect(staffLinkOf(SEASON_OPENED)).toMatchObject({ to: '/admin/seasons' });
     expect(staffLinkOf(IMAGERY)).toMatchObject({ to: '/admin/machinery/imagery' });
+  });
+
+  it('a season email points where its own button does: Start imagery to Imagery, news to Seasons', () => {
+    expect(staffLinkOf(SEASON_OPENED)).toMatchObject({ to: '/admin/machinery/imagery' });
+    expect(staffLinkOf({ kind: 'seasonWatch', ref: 'imagery' })).toMatchObject({
+      to: '/admin/machinery/imagery',
+    });
+    expect(staffLinkOf({ kind: 'seasonWatch', ref: 'winter' })).toMatchObject({
+      to: '/admin/seasons',
+    });
+    expect(staffLinkOf({ kind: 'seasonWatch', ref: 'closed' })).toMatchObject({
+      to: '/admin/seasons',
+    });
+    // A kind the rule doesn't know, or none: the watch's own page.
+    expect(staffLinkOf({ kind: 'seasonWatch', ref: null })).toMatchObject({ to: '/admin/seasons' });
+    expect(staffLinkOf({ kind: 'seasonWatch', ref: 'toString' })).toMatchObject({
+      to: '/admin/seasons',
+    });
+    // The one rule the email's button reads.
+    for (const ref of ['opened', 'imagery', 'winter', 'closed']) {
+      expect(staffLinkOf({ kind: 'seasonWatch', ref })?.to).toBe(seasonEmailLink(ref));
+    }
   });
 
   it('a reference of any other shape is no link', () => {

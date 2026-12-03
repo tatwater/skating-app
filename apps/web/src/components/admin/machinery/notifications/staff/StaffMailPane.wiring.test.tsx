@@ -187,7 +187,7 @@ describe('the detail', () => {
     });
   });
 
-  it('a flag opens its item; the watch Seasons; imagery Imagery', () => {
+  it('a flag opens its item; the watch’s Start imagery email Imagery; imagery Imagery', () => {
     const { unmount } = mount(SAFETY.id);
     fireEvent.click(slot('staff-link'));
     expect(navigate).toHaveBeenLastCalledWith({
@@ -197,7 +197,8 @@ describe('the detail', () => {
     unmount();
     const watch = mount(SEASON_OPENED.id);
     fireEvent.click(slot('staff-link'));
-    expect(navigate).toHaveBeenLastCalledWith({ to: '/admin/seasons' });
+    // *Ice watch started* asks for Start imagery: it points where its own button does.
+    expect(navigate).toHaveBeenLastCalledWith({ to: '/admin/machinery/imagery' });
     watch.unmount();
     mount(IMAGERY.id);
     fireEvent.click(slot('staff-link'));

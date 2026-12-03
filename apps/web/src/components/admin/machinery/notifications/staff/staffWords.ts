@@ -150,6 +150,8 @@ export const INBOX_FOR: Readonly<Partial<Record<StaffEmailKind, string>>> = {
 };
 export const SEASONS_FOR = 'The season watch, on the Seasons page.';
 export const IMAGERY_FOR = 'This season’s imagery, under Machinery.';
+/** A season email that asked for *Start imagery*: its button opens Imagery. */
+export const SEASON_IMAGERY_FOR = 'Starting this season’s imagery, under Machinery.';
 
 /** The URL's `mail` names an email the list doesn't hold. */
 export const NOT_IN_LIST = 'That email isn’t in the last 30 days.';

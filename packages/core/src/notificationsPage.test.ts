@@ -15,6 +15,7 @@ import {
   notificationTypeCountKey,
   receiptsOwedUntil,
   STAFF_EMAIL_KINDS,
+  seasonEmailLink,
 } from './notificationsPage';
 
 /** The recorder's count-key rule (`cronRuns.COUNT_KEY`) and its cap (`RUN_COUNTS_MAX`). */
@@ -75,6 +76,14 @@ describe('the Notifications family', () => {
     expect(receiptsOwedUntil(0)).toBe(
       NOTIFICATION_RECEIPT_DELAY_MS + CONVEX_ACTION_LIMIT_MS + 60_000,
     );
+  });
+
+  test('a season email points where its button does: Start imagery to Imagery, the news to Seasons', () => {
+    expect(seasonEmailLink('opened')).toBe('/admin/machinery/imagery');
+    expect(seasonEmailLink('imagery')).toBe('/admin/machinery/imagery');
+    expect(seasonEmailLink('winter')).toBe('/admin/seasons');
+    expect(seasonEmailLink('closed')).toBe('/admin/seasons');
+    expect(seasonEmailLink(null)).toBe('/admin/seasons');
   });
 
   test('staff mail kinds are distinct', () => {

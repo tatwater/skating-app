@@ -1,4 +1,4 @@
-import type { StaffEmailKind } from '@skating/core';
+import { type StaffEmailKind, seasonEmailLink } from '@skating/core';
 
 import { dayMonth } from '../../../shell/consoleTime';
 import { clock } from '../../runs/runFormat';
@@ -71,7 +71,11 @@ export function staffLinkOf(row: Pick<StaffEmailRow, 'kind' | 'ref'>): StaffLink
       };
     }
     case 'seasonWatch':
-      return { to: '/admin/seasons', label: W.SEASONS_LINK, what: W.SEASONS_FOR };
+      // The email's own button (core's `seasonEmailLink`): *opened* and *imagery* ask for Start
+      // imagery, so they point at Imagery; *winter*, *closed* and an unknown kind at Seasons.
+      return seasonEmailLink(row.ref) === '/admin/machinery/imagery'
+        ? { to: '/admin/machinery/imagery', label: W.IMAGERY_LINK, what: W.SEASON_IMAGERY_FOR }
+        : { to: '/admin/seasons', label: W.SEASONS_LINK, what: W.SEASONS_FOR };
     case 'imagery':
       return { to: '/admin/machinery/imagery', label: W.IMAGERY_LINK, what: W.IMAGERY_FOR };
     default:
