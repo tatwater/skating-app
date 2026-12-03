@@ -55,6 +55,7 @@ import { Route as AdminMachineryImageryRouteImport } from './routes/admin.machin
 import { Route as AdminMachineryLedgerRouteImport } from './routes/admin.machinery.ledger'
 import { Route as AdminMachineryNotificationsRouteImport } from './routes/admin.machinery.notifications'
 import { Route as AdminMachineryRetentionRouteImport } from './routes/admin.machinery.retention'
+import { Route as AdminMachineryRolloversRouteImport } from './routes/admin.machinery.rollovers'
 import { Route as AdminMachineryWeatherRouteImport } from './routes/admin.machinery.weather'
 import { Route as AdminPeopleIdRouteImport } from './routes/admin.people.$id'
 import { Route as AdminWaterIndexRouteImport } from './routes/admin.water.index'
@@ -295,6 +296,11 @@ const AdminMachineryRetentionRoute = AdminMachineryRetentionRouteImport.update({
   path: '/retention',
   getParentRoute: () => AdminMachineryRoute,
 } as any)
+const AdminMachineryRolloversRoute = AdminMachineryRolloversRouteImport.update({
+  id: '/rollovers',
+  path: '/rollovers',
+  getParentRoute: () => AdminMachineryRoute,
+} as any)
 const AdminMachineryWeatherRoute = AdminMachineryWeatherRouteImport.update({
   id: '/weather',
   path: '/weather',
@@ -380,6 +386,7 @@ export interface FileRoutesByFullPath {
   '/admin/machinery/ledger': typeof AdminMachineryLedgerRoute
   '/admin/machinery/notifications': typeof AdminMachineryNotificationsRoute
   '/admin/machinery/retention': typeof AdminMachineryRetentionRoute
+  '/admin/machinery/rollovers': typeof AdminMachineryRolloversRoute
   '/admin/machinery/weather': typeof AdminMachineryWeatherRoute
   '/admin/people/$id': typeof AdminPeopleIdRoute
   '/admin/water/$id': typeof AdminWaterIdRoute
@@ -432,6 +439,7 @@ export interface FileRoutesByTo {
   '/admin/machinery/ledger': typeof AdminMachineryLedgerRoute
   '/admin/machinery/notifications': typeof AdminMachineryNotificationsRoute
   '/admin/machinery/retention': typeof AdminMachineryRetentionRoute
+  '/admin/machinery/rollovers': typeof AdminMachineryRolloversRoute
   '/admin/machinery/weather': typeof AdminMachineryWeatherRoute
   '/admin/people/$id': typeof AdminPeopleIdRoute
   '/admin/water/$id': typeof AdminWaterIdRoute
@@ -489,6 +497,7 @@ export interface FileRoutesById {
   '/admin/machinery/ledger': typeof AdminMachineryLedgerRoute
   '/admin/machinery/notifications': typeof AdminMachineryNotificationsRoute
   '/admin/machinery/retention': typeof AdminMachineryRetentionRoute
+  '/admin/machinery/rollovers': typeof AdminMachineryRolloversRoute
   '/admin/machinery/weather': typeof AdminMachineryWeatherRoute
   '/admin/people/$id': typeof AdminPeopleIdRoute
   '/admin/water/$id': typeof AdminWaterIdRoute
@@ -546,6 +555,7 @@ export interface FileRouteTypes {
     | '/admin/machinery/ledger'
     | '/admin/machinery/notifications'
     | '/admin/machinery/retention'
+    | '/admin/machinery/rollovers'
     | '/admin/machinery/weather'
     | '/admin/people/$id'
     | '/admin/water/$id'
@@ -598,6 +608,7 @@ export interface FileRouteTypes {
     | '/admin/machinery/ledger'
     | '/admin/machinery/notifications'
     | '/admin/machinery/retention'
+    | '/admin/machinery/rollovers'
     | '/admin/machinery/weather'
     | '/admin/people/$id'
     | '/admin/water/$id'
@@ -654,6 +665,7 @@ export interface FileRouteTypes {
     | '/admin/machinery/ledger'
     | '/admin/machinery/notifications'
     | '/admin/machinery/retention'
+    | '/admin/machinery/rollovers'
     | '/admin/machinery/weather'
     | '/admin/people/$id'
     | '/admin/water/$id'
@@ -1006,6 +1018,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AdminMachineryRetentionRouteImport
       parentRoute: typeof AdminMachineryRoute
     }
+    '/admin/machinery/rollovers': {
+      id: '/admin/machinery/rollovers'
+      path: '/rollovers'
+      fullPath: '/admin/machinery/rollovers'
+      preLoaderRoute: typeof AdminMachineryRolloversRouteImport
+      parentRoute: typeof AdminMachineryRoute
+    }
     '/admin/machinery/weather': {
       id: '/admin/machinery/weather'
       path: '/weather'
@@ -1114,6 +1133,7 @@ interface AdminMachineryRouteChildren {
   AdminMachineryLedgerRoute: typeof AdminMachineryLedgerRoute
   AdminMachineryNotificationsRoute: typeof AdminMachineryNotificationsRoute
   AdminMachineryRetentionRoute: typeof AdminMachineryRetentionRoute
+  AdminMachineryRolloversRoute: typeof AdminMachineryRolloversRoute
   AdminMachineryWeatherRoute: typeof AdminMachineryWeatherRoute
   AdminMachineryIndexRoute: typeof AdminMachineryIndexRoute
 }
@@ -1128,6 +1148,7 @@ const AdminMachineryRouteChildren: AdminMachineryRouteChildren = {
   AdminMachineryLedgerRoute: AdminMachineryLedgerRoute,
   AdminMachineryNotificationsRoute: AdminMachineryNotificationsRoute,
   AdminMachineryRetentionRoute: AdminMachineryRetentionRoute,
+  AdminMachineryRolloversRoute: AdminMachineryRolloversRoute,
   AdminMachineryWeatherRoute: AdminMachineryWeatherRoute,
   AdminMachineryIndexRoute: AdminMachineryIndexRoute,
 }
