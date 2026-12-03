@@ -477,8 +477,8 @@ export function tickFlowOf(run: NotificationRunView, timeZone?: string): FlowCol
 
   const pushSent = c(k, 'pushMessages');
   const pushSub = [
+    pushSent === 0 ? N.NOTHING_SENT : N.ofSent(pushSent),
     c(k, 'pushErrors') > 0 ? N.pushErrors(c(k, 'pushErrors')) : null,
-    pushSent === 0 ? N.NOTHING_SENT : null,
   ].filter((p): p is string => p !== null);
   const mailSub = [
     c(k, 'emailFailed') > 0 ? N.failed(c(k, 'emailFailed')) : null,
@@ -491,7 +491,7 @@ export function tickFlowOf(run: NotificationRunView, timeZone?: string): FlowCol
       key: 'push',
       label: N.PLATE_PUSH,
       value: fig(c(k, 'pushOk')),
-      unit: N.ticketsOk(pushSent),
+      unit: N.TICKETS_OK,
       tone: 'default',
       ...(waitingDelivery && until !== null
         ? { sub: N.deliveryDueBy(until) }
@@ -517,13 +517,18 @@ export function tickFlowOf(run: NotificationRunView, timeZone?: string): FlowCol
       key: 'receipts',
       label: N.PLATE_RECEIPTS,
       value: fig(c(k, 'receiptsOk')),
-      unit: N.okOf(checked),
+      unit: N.OK,
       tone: 'default',
       ...(owed > 0 && until !== null
         ? { sub: N.receiptsDueBy(until) }
-        : c(k, 'receiptErrors') > 0
-          ? { sub: N.receiptErrors(c(k, 'receiptErrors')) }
-          : pushSent === 0 && { sub: N.NO_RECEIPTS }),
+        : pushSent === 0 && checked === 0
+          ? { sub: N.NO_RECEIPTS }
+          : {
+              sub: [
+                N.ofChecked(checked),
+                ...(c(k, 'receiptErrors') > 0 ? [N.receiptErrors(c(k, 'receiptErrors'))] : []),
+              ].join(' · '),
+            }),
     },
     {
       key: 'retired',

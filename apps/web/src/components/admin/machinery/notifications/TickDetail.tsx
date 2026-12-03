@@ -146,7 +146,7 @@ export function TickDetail({ run, now, timeZone, log, actions }: TickDetailProps
  */
 function Flow({ columns }: { columns: readonly FlowColumn[] }) {
   return (
-    <ol className="m-0 grid list-none grid-cols-[repeat(auto-fit,minmax(min(100%,9.5rem),1fr))] gap-x-(--space-5) gap-y-(--space-4) p-0">
+    <ol className="m-0 grid list-none grid-cols-[repeat(auto-fit,minmax(min(100%,7.5rem),1fr))] gap-x-(--space-4) gap-y-(--space-4) p-0">
       {columns.map((col, i) => (
         <li
           key={col.key}

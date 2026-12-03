@@ -50,7 +50,7 @@ export const skipped = (x: number) => `${n(x)} skipped`;
 export const NOTHING_YET_TODAY = 'Nothing yet today';
 export const skatePrompts = (x: string) => `${x} skate ${x === '1' ? 'prompt' : 'prompts'}`;
 /** The parked prompts are retried by Health's own *Retry parked recurring work*, once a day. */
-export const PROMPTS_RETRIED_ON = 'Prompts are retried by Retry parked recurring work on';
+export const PROMPTS_RETRIED_ON = 'Prompts retry once a day on';
 export const HEALTH_LINK = 'Health';
 /** The last 30 days' total on a tile: a floor when a day of the window may not have been counted. */
 export const month = (total: number, floor: boolean) =>
@@ -193,13 +193,16 @@ export const PLATE_WRITTEN = 'Written';
 export const foldedSub = (rows: number, into: number) =>
   `${plural(rows, 'row', 'rows')} became ${n(into)}: a person’s digests fold into one`;
 export const PLATE_PUSH = 'Push · Expo';
+export const TICKETS_OK = 'tickets ok';
+export const ofSent = (sent: number) => `Of ${n(sent)} sent`;
 export const PLATE_EMAIL = 'Email · Resend';
 export const skippedSub = (x: number) => `${n(x)} skipped: no address or unsubscribe link on file`;
 export const NOTHING_SENT = 'Nothing to send';
 export const PLATE_RECEIPTS = 'Receipts';
 export const receiptsDueBy = (time: string) => `Receipts due by ${time}`;
 export const deliveryDueBy = (time: string) => `Delivery due by ${time}`;
-export const okOf = (checked: number) => `of ${n(checked)} ok`;
+export const OK = 'ok';
+export const ofChecked = (checked: number) => `Of ${n(checked)} checked`;
 export const receiptErrors = (x: number) => `${plural(x, 'error', 'errors')}`;
 export const NO_RECEIPTS = 'No pushes to check';
 export const PLATE_RETIRED = 'Retired';

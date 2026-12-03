@@ -231,9 +231,9 @@ describe('a tick’s detail', () => {
     expect(plate(1, 'true')?.value).toBe('6');
     expect(plate(1, 'dropped')).toMatchObject({ value: '1', tone: 'off' });
     expect(plate(2, 'written')).toMatchObject({ value: '4', tone: 'lit', sub: N.foldedSub(6, 4) });
-    expect(plate(3, 'push')).toMatchObject({ value: '5', unit: 'of 5 tickets ok' });
+    expect(plate(3, 'push')).toMatchObject({ value: '5', unit: 'tickets ok', sub: 'Of 5 sent' });
     expect(plate(3, 'email')?.sub).toBe(N.skippedSub(1));
-    expect(plate(4, 'receipts')).toMatchObject({ value: '4', unit: 'of 5 ok' });
+    expect(plate(4, 'receipts')).toMatchObject({ value: '4', unit: 'ok', sub: 'Of 5 checked' });
     expect(plate(4, 'retired')).toMatchObject({ value: '1', unit: 'phone' });
     expect(plate(4, 'unreported')).toBeUndefined();
   });
@@ -269,9 +269,9 @@ describe('a tick’s detail', () => {
     const keys = flow.flatMap((c) => c.plates.map((p) => `${p.key}:${p.tone}`));
     expect(keys).toEqual(expect.arrayContaining(['expired:off', 'failed:warn', 'unreported:warn']));
     expect(flow[1]?.plates.find((p) => p.key === 'failed')?.sub).toBe(N.failedSub(1));
-    expect(flow[3]?.plates[0]?.sub).toBe('1 error');
+    expect(flow[3]?.plates[0]?.sub).toBe('Of 2 sent · 1 error');
     expect(flow[3]?.plates[1]?.sub).toBe('1 failed');
-    expect(flow[4]?.plates[0]?.sub).toBe('1 error');
+    expect(flow[4]?.plates[0]?.sub).toBe('Of 1 checked · 1 error');
     const nothing = tickFlowOf(flushRun(NOW, { written: 1 }), ZONE);
     expect(nothing[3]?.plates[0]?.sub).toBe(N.NOTHING_SENT);
     expect(nothing[4]?.plates[0]?.sub).toBe(N.NO_RECEIPTS);

@@ -131,7 +131,7 @@ export function NotificationsHead({
       <ul
         data-slot="cron-strip"
         aria-label={N.STRIP_LABEL}
-        className="m-0 grid list-none grid-cols-1 border-0 border-t border-dotted border-line p-0 px-gutter @[48rem]:grid-cols-3"
+        className="m-0 grid list-none grid-cols-1 border-0 border-t border-dotted border-line p-0 px-gutter @[48rem]:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)_minmax(0,1fr)]"
       >
         {cards === null
           ? [0, 1, 2].map((i) => (
@@ -161,6 +161,7 @@ export function NotificationsHead({
                 <div className="flex min-w-0 flex-1 flex-col gap-(--space-1)">
                   <span
                     data-slot="cron-title"
+                    title={card.label}
                     className={cn(
                       'truncate text-row leading-snug font-medium',
                       CARD_TITLE[card.tone],

@@ -220,6 +220,17 @@ describe('the reads', () => {
     },
   );
 
+  it('a read that fails after an answer stops drawing what it held as current', () => {
+    let failing = false;
+    h.answers['machineryNotifications:today'] = () => (failing ? FAILED_READ : TODAY);
+    const { rerender } = mount();
+    expect(slot('tile-inboxes')).toHaveTextContent(/5\s*rows/);
+    failing = true;
+    rerender(tree());
+    expect(slot('tile-inboxes')).toHaveTextContent(N.UNKNOWN);
+    expect(slot('tile-inboxes')).not.toHaveTextContent(/5\s*rows/);
+  });
+
   it('a failed days read is a toast; the tiles say no 30-day line', () => {
     h.answers['machineryNotifications:days'] = () => FAILED_READ;
     mount();
