@@ -11116,17 +11116,20 @@ unbounded scan of inbox rows or tokens reads people.
 
 ## D389 — *Send a test to me*: admin-only, audited, one a minute, straight through the transports (B01-8g-2)
 
-**Decided (2026-12-02, the founder's ruling N5 (a); renumbered at B01-8g-2a's PR).** A new capability,
-`machinery.notifications` (admin). The press is refused, as a toast, within a minute of the last press
-by anyone (`TEST_SEND_COOLDOWN_MS`) and when the presser has no live push token and no email on file;
+**Decided (2026-12-02, the founder's ruling N5 (a); renumbered at B01-8g-2a's PR; the minute made the
+presser's own at B01-8g-2b's).** A new capability,
+`machinery.notifications` (admin). The press is refused, as a toast, within a minute of the presser's
+own last press (`TEST_SEND_COOLDOWN_MS`; another admin's press never refuses it: the founder's ruling at
+8g-2b, read through `staffEmails.pressedBy`, a profile id on test rows only, never returned or drawn)
+and when the presser has no live push token and no email on file;
 otherwise it writes one audit row (`send_test_notification`, on the presser's own `user`), a pending
 `staffEmails` record (`kind: 'test'`), and schedules one push per live token through `lib/expoPush` and
 one email through `lib/resend` to the presser's own address — never a skater's device or address, read
 by the presser's id. Receipts are checked as any push's, so a dead token still retires. It goes
 through the transports directly, not the queue: a queue row needs a notification type, and a type
-needs a producer, an inbox rendering and a toggle in both apps (D168); so it writes no inbox row. Both
-the shared minute and the direct path are defaults pending the founder. A real trigger: on dev, only
-the founder presses it.
+needs a producer, an inbox rendering and a toggle in both apps (D168); so it writes no inbox row — the
+direct path is the founder's ruling at 8g-2b (it stands). A real trigger: on dev, only the founder
+presses it.
 
 **Why:** the only way to prove Expo and Resend are wired without waiting for a real event, touching
 nobody else's devices.
@@ -11231,3 +11234,28 @@ is listed again, as before.
 search a little.
 
 **Related:** D364, D392.
+
+## D397 — Machinery › Notifications' page: counts and kinds, the UTC day said once, a tick followed end to end (B01-8g-2)
+
+**Decided (2026-12-02, the founder's rulings N1–N6 and his calls at B01-8g-2b; the governor's calls on
+the page).** The page is turned on (`HEALTH_FAMILY_PAGE.notifications: 'built'`): its lane in the
+Machinery sidebar (the worst of its three crons' verdicts from the console's one summary), Health's and
+the Overview's rows and Health's old `?job=` links open it with the runs drawer on that cron. Its head
+reads only the day counter and one bounded queue read (N3): *In the queue now*, *Today · to inboxes*,
+*Push · today*, *Email · today* and *Parked*; *Today* is the UTC day, said once in the head, with the
+day's math (`utcDayStart`, `pageDayOf`) kept apart from what the page says, so a console-wide move to
+the viewer's own day changes the words and the key in one place each (the founder intends that pass,
+and skater-facing pages are local). A 30-day total reads *at least N* while the counter's rows don't
+reach back across the window. The flush's stat shows its passes, never a time (a mutation's duration
+isn't measured). *To skaters* lists the flush's runs by the viewer's days, each with its channel tags,
+its kinds and its counts; a tick's detail follows it through Expo's tickets, Resend and the receipts
+(`owed` and `owedUntil` on the runs read), an unreported delivery an amber count on a run that stays
+OK, a failed or cut-off tick red on its row. *To staff* lists `staffEmails` (counts and kinds; a
+season-watch email's link goes where its own button does, `seasonEmailLink`). *Send a test to me*
+floats on both tabs for an admin with `machinery.notifications`; a landed press opens *To staff* on
+the test's record. No name, message, read time or device anywhere (N2).
+
+**Why:** the boards drew people, messages and reads; the rulings keep the page to what the system did,
+and every number to a read whose cost is bounded.
+
+**Related:** D268, D375, D386, D387, D388, D389, D390.
