@@ -1,5 +1,5 @@
 /**
- * **Analytics' prunes and the coverage sweep, recorded** (B01-8h-1, provisional D412–D414): each
+ * **Analytics' prunes and the coverage sweep, recorded** (B01-8h-1, D400–D402): each
  * prune pages under Convex's range limit (1,000 rows a page; the sign-in days and console presence
  * 500 of each), continues while a page comes back full — adding its counts to its tick's run — at
  * most `CHAIN_PASSES_MAX` passes a tick, and gives up on a page that threw or a full page that moved

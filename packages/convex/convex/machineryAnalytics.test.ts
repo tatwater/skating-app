@@ -1,5 +1,5 @@
 /**
- * **Machinery › Analytics' reads** (B01-8h-1, provisional D410): `catalog`, `trend` and `links` —
+ * **Machinery › Analytics' reads** (B01-8h-1, D398): `catalog`, `trend` and `links` —
  * gated to admins, bounded, and answering counts and kinds only (never a `meta` key, a body's id or
  * name, a person, or an error's message).
  */

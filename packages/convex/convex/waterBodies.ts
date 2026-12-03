@@ -9521,7 +9521,7 @@ export async function sweepDueBodySummariesHandler(ctx: ActionCtx): Promise<{
   batches: number;
   cronReport: CronReport;
 }> {
-  // What the tick changed (provisional D412): a run only when it refreshed a card, its mode in
+  // What the tick changed (D400): a run only when it refreshed a card, its mode in
   // words, never a body's name.
   const report = (mode: 'walk' | 'due', refreshed: number, batches: number) => ({
     mode,

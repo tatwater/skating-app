@@ -328,7 +328,7 @@ describe('the due sweep — bodySummaryRefreshes', () => {
     const refreshAt = skated + SUMMARY_WINDOW_MS + 1;
 
     vi.setSystemTime(refreshAt - 1);
-    // Nothing refreshed: a quiet tick, no run (provisional D412).
+    // Nothing refreshed: a quiet tick, no run (D400).
     expect(await t.action(internal.waterBodies.sweepDueBodySummaries, {})).toEqual({
       mode: 'due',
       refreshed: 0,

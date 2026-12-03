@@ -186,7 +186,7 @@ export async function readR2StoredBytes(
 export const readR2Storage = internalAction({
   args: {
     /**
-     * The metrics rollup's tick (B01-8h-1, provisional D411): the read is that rollup's `r2Storage`
+     * The metrics rollup's tick (B01-8h-1, D399): the read is that rollup's `r2Storage`
      * link and records it as it ends — the reading recorded, or the plain cause it failed (never the
      * token, the account id or a URL). Absent, nothing is recorded.
      */

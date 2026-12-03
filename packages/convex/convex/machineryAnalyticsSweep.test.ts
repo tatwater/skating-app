@@ -1,5 +1,5 @@
 /**
- * **The card sweep reports what it changed** (B01-8h-1, provisional D412): *sweep body summaries*,
+ * **The card sweep reports what it changed** (B01-8h-1, D400): *sweep body summaries*,
  * run by the cron dispatcher, is a run only when it refreshed a map card — its two counts and its
  * mode in words, never a body's name — and a quiet tick otherwise.
  */

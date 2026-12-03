@@ -295,7 +295,7 @@ export const CRON_JOBS: readonly CronJobEntry[] = [
     pipeline: 'analytics',
     retention: CRON_RETENTION,
     record: 'every',
-    // A rollup is a run that owes its links (B01-8h-1, provisional D411): each link reports back to
+    // A rollup is a run that owes its links (B01-8h-1, D399): each link reports back to
     // the run its tick wrote, found by the tick's own start.
     passesTick: true,
   },
@@ -316,7 +316,7 @@ export const CRON_JOBS: readonly CronJobEntry[] = [
     pipeline: 'analytics',
     retention: CRON_RETENTION,
     record: 'every',
-    // Its last page opens the tick's run (B01-8h-1, provisional D412): the head's clock rides the
+    // Its last page opens the tick's run (B01-8h-1, D400): the head's clock rides the
     // continuation's args.
     passesTick: true,
   },
@@ -324,9 +324,9 @@ export const CRON_JOBS: readonly CronJobEntry[] = [
   // `bountyGateEvents` retention. The one append-per-attempt analytics table, and the one carrying a
   // user id — so the bound is a privacy decision as much as a storage one.
   //
-  // Daily at 06:50 UTC (B01-8h-1, provisional D413; was every 24 h from the deploy's phase), after
+  // Daily at 06:50 UTC (B01-8h-1, D401; was every 24 h from the deploy's phase), after
   // Retention's 06:00–06:40 sweeps and before the 07:00 weather append (core's
-  // `ANALYTICS_DAILY_TIMES`); its passes add to its run (provisional D414).
+  // `ANALYTICS_DAILY_TIMES`); its passes add to its run (D402).
   {
     name: 'prune bounty gate events',
     schedule: { daily: ANALYTICS_DAILY_TIMES['prune bounty gate events'] },
@@ -340,7 +340,7 @@ export const CRON_JOBS: readonly CronJobEntry[] = [
   },
 
   // `clientSignalEvents` retention — the client-signal rate-limit bookkeeping is worthless past its window.
-  // Daily at 06:55 UTC (B01-8h-1, provisional D413; was every 24 h): it also starts the sign-in days',
+  // Daily at 06:55 UTC (B01-8h-1, D401; was every 24 h): it also starts the sign-in days',
   // console presence and text-length events' prunes, whose passes add to its run.
   {
     name: 'prune client signal events',

@@ -1,5 +1,5 @@
 /**
- * **Every metric's home is held to the code that draws it** (B01-8h-1, provisional D410).
+ * **Every metric's home is held to the code that draws it** (B01-8h-1, D398).
  *
  * Core's `METRIC_HOME` says, for each metric, where else it is drawn: the Overview's Metrics tab,
  * the old Tuning and Dashboard pages, Enrichment. *What we track* shows that column, so it must be

@@ -1,5 +1,5 @@
 /**
- * **Machinery › Analytics' own reads** (B01-8h-1, provisional D410–D416), beside the family
+ * **Machinery › Analytics' own reads** (B01-8h-1, D398–D405), beside the family
  * scaffold's (`machineryFamily.days`/`today`: the five crons' work), Health's one summary (every
  * cron's state, schedule and last run) and the runs reads (`machineryCrons.runsPage` / `runLog`).
  *
@@ -17,16 +17,16 @@
  *
  * Every read is `machinery.read` (admin) and answers counts and kinds: no names, no content.
  *
- * **Cost**, by construction and measured (provisional D410; a throwaway local backend seeded with 30
+ * **Cost**, by construction and measured (D398; a throwaway local backend seeded with 30
  * days of every metric at realistic sizes — the season walk's row with five states and a season of
  * days, `most_reported`'s 20 rows, every text-length kind, five states' coverage — and 120 rollup
  * runs of 14 links; documents and bytes from the backend's own usage log):
  *
  * | read | documents | index ranges | read bytes | answer bytes |
  * | --- | --- | --- | --- | --- |
- * | `catalog` | ≤ 1 + 43 + 1 + 21 (measured 59) | ≤ 46 | 17.2 KB | 10.8 KB |
+ * | `catalog` | ≤ 1 + 43 + 1 + 33 (measured 59 at 14 links) | ≤ 46 | 17.2 KB | 10.8 KB |
  * | `trend` (season reach, the heaviest) | ≤ 1 + 14 (measured 15) | 2 | 49.5 KB | 2.0 KB |
- * | `links` | ≤ 1 + 21 (measured 15) | 2 | 5.5 KB | 3.6 KB |
+ * | `links` | ≤ 1 + 33 (measured 15 at 14 links) | 2 | 5.5 KB | 3.6 KB |
  *
  * (The first document and range are the caller's profile.) A month of one tab open 8 h a day,
  * `catalog` paced at ten minutes: ≤ 1,440 calls, ~25 MB read and ~16 MB answered; `trend` and
@@ -56,7 +56,7 @@ const METRIC_KEY_TUPLE = METRIC_KEYS as unknown as readonly [MetricKey, MetricKe
 const metricKey = literals(METRIC_KEY_TUPLE);
 
 /**
- * A rollup run's link rows a read takes at most: a run has 26, or 27 with the R2 read (D405's
+ * A rollup run's link rows a read takes at most: a run has 27, or 28 with the R2 read (D405's
  * split); a few more for room, and one past it says the read was cut.
  */
 export const LINKS_READ = 32;
@@ -236,7 +236,7 @@ export const trend = query({
   returns: metricTrendView,
   handler: async (ctx, { metric, day }) => {
     await requireCapability(ctx, 'machinery.read');
-    // The window's two UTC days (provisional D410): `day`'s own, and 13 before it.
+    // The window's two UTC days (D398): `day`'s own, and 13 before it.
     const from = day - (METRIC_TREND_DAYS - 1) * DAY_MS;
     if (!isDate(day) || !isDate(from)) throw new ConvexError('That day is not a date.');
     const last = metricDay(day);

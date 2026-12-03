@@ -1,5 +1,5 @@
 /**
- * **Analytics' crons in the registry, held to core** (B01-8h-1, provisional D413): the two daily
+ * **Analytics' crons in the registry, held to core** (B01-8h-1, D401): the two daily
  * prunes at `ANALYTICS_DAILY_TIMES`, each its own minute among every fixed-time cron (the
  * `retentionSchedule.test.ts` shape); the crons handed their tick's clock (`passesTick`) exactly
  * where the record needs it, each one's validator taking it; and the rollup still one of Health's
@@ -53,7 +53,7 @@ function takenMinutes(): Map<number, string[]> {
   return taken;
 }
 
-describe('the two daily prunes (provisional D413)', () => {
+describe('the two daily prunes (D401)', () => {
   test('the registry holds each at its fixed UTC time, and registers it so', () => {
     const registered = (crons as unknown as { crons: Record<string, { schedule: unknown }> }).crons;
     for (const [job, at] of Object.entries(ANALYTICS_DAILY_TIMES)) {

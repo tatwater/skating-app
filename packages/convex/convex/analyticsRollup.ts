@@ -26,23 +26,23 @@
  * here keeps a single transaction's read load bounded by *one* day or *one* point-in-time chunk, never
  * the whole run.
  *
- * **The record** (B01-8h-1, Machinery › Analytics; provisional D411–D414):
+ * **The record** (B01-8h-1, Machinery › Analytics; D399–D402):
  *
- * - **A rollup is a run** (A2 (a), provisional D411). The registry hands `runRollup` its tick's clock
+ * - **A rollup is a run** (A2 (a), D399). The registry hands `runRollup` its tick's clock
  *   (`passesTick`); the tick settles earlier runs' links that never reported, starts every link
  *   ({@link rollupLink}, each its own scheduled transaction, in parallel), and reports `links` and
  *   owes each one. Each link runs its work as a nested transaction (a throw rolls back that link
  *   alone, and is recorded with its class), tallies its capped scans ({@link LinkTally}), and
  *   schedules one small record as its last act (`recordLink` → `lib/rollupLinks.recordRollupLink`):
  *   the heavy transactions never touch the run row.
- * - **Analytics' crons report what they changed** (provisional D412): the coverage sweep opens its
+ * - **Analytics' crons report what they changed** (D400): the coverage sweep opens its
  *   run on its last page; the two prunes report what they deleted.
- * - **The two daily prunes at fixed UTC times** (provisional D413): core's `ANALYTICS_DAILY_TIMES`.
- * - **The prunes page under Convex's range limit and continue themselves** (provisional D414): a
+ * - **The two daily prunes at fixed UTC times** (D401): core's `ANALYTICS_DAILY_TIMES`.
+ * - **The prunes page under Convex's range limit and continue themselves** (D402): a
  *   page deletes at most {@link PRUNE_PAGE} rows (the sign-in days and console presence
  *   {@link SIGN_IN_PRUNE_PAGE} of each), a full page continues ({@link prunePass}) at most
  *   `CHAIN_PASSES_MAX` passes a tick, and a full page that moved nothing gives up (D380's rule).
- * - A backfill is never recorded as a run (provisional D415): it calls the day jobs directly.
+ * - A backfill is never recorded as a run (D403): it calls the day jobs directly.
  */
 
 import {
@@ -133,18 +133,35 @@ const DAY_MS = 24 * HOUR_MS;
  *
  * One object, read at each call, so a test can lower a cap to reach it without thousands of rows
  * (and must put it back): `day` the day-scoped scans, `profile` the profile scan behind the two
- * distribution histograms, `window` the trailing-window scans (point events, bounties, strip
- * coverage), `orphans` each of the orphaned photos' three scans.
+ * distribution histograms, `window` the trailing-window scans (point events, the bounty
+ * funnel), `reportWindow` the trailing-window scans whose rows are mostly reports (strip coverage,
+ * active contributors), `orphans` each of the orphaned photos' three scans, `joins` the hazards a
+ * day's confirmations read one by one.
  *
  * **A link at all its caps stays under half a transaction** (B01-8h-1's proof, D405): the day, the
- * activity and the operational chunks each read past Convex's 32,000 documents with every scan at
- * its cap, so each is split by scan into links of at most core's `ROLLUP_LINK_DOCUMENTS_BOUND`
- * (each link's {@link LinkTally.reads} at its caps, a test). The orphaned photos can't be split —
- * its count needs the photos and every reference to them in one read — so its three scans drop
- * from 10,000 to 5,000 each: past 5,000 photos uploaded in 30 days (or reports or hazards made in
- * 31), the count is written from a short scan and the link says so (`partial`).
+ * pulse, the activity and the operational chunks each read past Convex's 32,000 documents (or near
+ * them) with every scan at its cap, so each is split by scan into links of at most core's
+ * `ROLLUP_LINK_DOCUMENTS_BOUND` (each link's {@link LinkTally.reads} at its caps, a test) and about
+ * half the 16 MiB at the proof's report size (~1 KB). Four caps drop to keep a link there, each
+ * marking its metric partial past it, never a slice written as the whole:
+ *
+ * - `reportWindow` 8,000 (was `window`'s 10,000): strip coverage past 8,000 visible reports in 30
+ *   days, active contributors past 8,000 contributions in 7 days — 10,000 reports are ~10 MiB;
+ * - `orphans` 4,000 each (were 10,000): the orphaned photos' count needs the photos and every
+ *   reference to them in one read, so it can't be split — past 4,000 photos in 30 days, or 4,000
+ *   reports or hazards in 31;
+ * - `joins` 2,000: a day's confirmations read each hazard once, an index range each — 5,000 were
+ *   past Convex's 4,096 ranges (the old day job had the same failure) — past 2,000 hazards
+ *   confirmed in a day.
  */
-export const ROLLUP_CAPS = { day: 5_000, profile: 5_000, window: 10_000, orphans: 5_000 };
+export const ROLLUP_CAPS = {
+  day: 5_000,
+  profile: 5_000,
+  window: 10_000,
+  reportWindow: 8_000,
+  orphans: 4_000,
+  joins: 2_000,
+};
 
 /** How long a `bountyGateEvents` row is kept. Long enough to tune a season; short enough not to be a record. */
 export const GATE_EVENT_RETENTION_DAYS = 180;
@@ -268,7 +285,7 @@ async function capped<T>(
  * so the tick and the backfill run each as its own transaction. This runs all five in one, for a
  * job scheduled before the split (`rollupDayJob`) and for tests at small volume.
  *
- * `cap` bounds the three reads the pulse's rule governs (reports, hazards, signups), so a test can
+ * `cap` bounds the three reads the pulse's rule governs (reports, signups, hazards), so a test can
  * reach it without thousands of rows.
  */
 export async function rollupDay(
@@ -279,15 +296,15 @@ export async function rollupDay(
 ): Promise<void> {
   await rollupDayActivity(ctx, date, cap, tally);
   await rollupDayGate(ctx, date, tally);
-  await rollupDayHazards(ctx, date, tally);
+  await rollupDayHazards(ctx, date, cap, tally);
   await rollupDayFlags(ctx, date, tally);
   await rollupDaySupport(ctx, date, tally);
 }
 
 /**
- * A day's reports, hazards and sign-ups — three of the Metrics pulse's strips, so they follow the
- * pulse's rule (`rollupPulseDay`): a count whose read hits `cap` is saved with no number, never as
- * the day. At its caps, 15,003 documents.
+ * A day's reports and sign-ups — two of the Metrics pulse's strips, so they follow the pulse's rule
+ * (`rollupPulseDay`): a count whose read hits `cap` is saved with no number, never as the day. At
+ * its caps, 10,002 documents (some 7.4 MiB at the proof's report size).
  */
 export async function rollupDayActivity(
   ctx: MutationCtx,
@@ -318,22 +335,6 @@ export async function rollupDayActivity(
     reports === null ? NOT_RECORDED : { scalar: reports.length },
   );
 
-  const hazards = await wholeDay(
-    ctx.db
-      .query('hazards')
-      .withIndex('by_created_at', (q) => q.gte('createdAt', from).lt('createdAt', to)),
-    cap,
-    'hazards',
-    tally,
-  );
-  await put(
-    ctx,
-    tally,
-    'hazards_created',
-    date,
-    hazards === null ? NOT_RECORDED : { scalar: hazards.length },
-  );
-
   // The accounts strip adds these days up, so a partial day here would undercount its total.
   const signups = await wholeDay(
     ctx.db
@@ -353,8 +354,8 @@ export async function rollupDayActivity(
 }
 
 /**
- * A day's bounty-gate decisions and hazard confirmations (each joined to its hazard). At its caps,
- * 15,000 documents.
+ * A day's bounty-gate decisions and hazard confirmations (each joined to its hazard, at most
+ * {@link ROLLUP_CAPS}`.joins` hazards). At its caps, 12,000 documents and some 2,100 index ranges.
  */
 export async function rollupDayGate(
   ctx: MutationCtx,
@@ -399,17 +400,35 @@ export async function rollupDayGate(
     'hazardConfirmations',
     tally,
     ['hazard_confirm_outcomes', 'hazard_age_at_confirm_h'],
-    // Each confirmation reads its hazard.
-    2 * scanCap,
   );
   const outcomes: Record<string, number> = {};
   const confirmAges: number[] = [];
+  // Each hazard read once, at most `joins` of them: every read is an index range, and 5,000 would
+  // pass Convex's 4,096 (the proof, D405). A day confirming more hazards than that is written short.
+  const joinCap = ROLLUP_CAPS.joins;
+  const joined = new Map<Id<'hazards'>, Doc<'hazards'> | null>();
+  let joinsShort = false;
   for (const c of confirmations) {
-    const hazard = await ctx.db.get(c.hazardId);
+    let hazard = joined.get(c.hazardId);
+    if (hazard === undefined) {
+      if (joined.size >= joinCap) {
+        joinsShort = true;
+        continue;
+      }
+      hazard = await ctx.db.get(c.hazardId);
+      joined.set(c.hazardId, hazard);
+    }
     if (!hazard) continue;
     const key = `${hazard.type}:${c.verdict}`;
     outcomes[key] = (outcomes[key] ?? 0) + 1;
     confirmAges.push(hoursBetween(hazard.firstReportedAt, c.createdAt));
+  }
+  tally.scan('confirmedHazards', joined.size, joinCap, joinsShort);
+  if (joinsShort) {
+    console.warn(
+      `analyticsRollup: confirmedHazards hit the ${joinCap}-row scan cap — its metrics are computed from a partial slice.`,
+    );
+    tally.short(['hazard_confirm_outcomes', 'hazard_age_at_confirm_h']);
   }
   await put(ctx, tally, 'hazard_confirm_outcomes', date, { meta: outcomes });
   await put(ctx, tally, 'hazard_age_at_confirm_h', date, {
@@ -418,16 +437,34 @@ export async function rollupDayGate(
 }
 
 /**
- * A day's hazard merges and the season's recurrence clusters. At its caps, 10,000 documents.
+ * A day's hazards: those made (the pulse's rule, as {@link rollupDayActivity}'s: `cap` bounds it), its
+ * merges, and the season's recurrence clusters. At its caps, 15,001 documents.
  */
 export async function rollupDayHazards(
   ctx: MutationCtx,
   date: string,
+  cap: number = ROLLUP_CAPS.day,
   tally: LinkTally = new LinkTally(),
 ): Promise<void> {
   const from = metricDayStart(date);
   const to = from + DAY_MS;
   const scanCap = ROLLUP_CAPS.day;
+
+  const hazards = await wholeDay(
+    ctx.db
+      .query('hazards')
+      .withIndex('by_created_at', (q) => q.gte('createdAt', from).lt('createdAt', to)),
+    cap,
+    'hazards',
+    tally,
+  );
+  await put(
+    ctx,
+    tally,
+    'hazards_created',
+    date,
+    hazards === null ? NOT_RECORDED : { scalar: hazards.length },
+  );
 
   // --- Hazard merges (A05c / D80) -------------------------------------------
   // Auto-merge is the one mechanism in the phase that changes a row without a human, and the unmerge
@@ -889,7 +926,7 @@ async function rollupDistributions(
 
 /**
  * People still showing up: the trailing week's contributors, its `activeContributors` link (D405).
- * At its caps, 10,006 documents.
+ * At its caps, 8,006 documents.
  */
 async function rollupActiveContributors(
   ctx: MutationCtx,
@@ -897,7 +934,7 @@ async function rollupActiveContributors(
   tally: LinkTally = new LinkTally(),
 ): Promise<void> {
   const date = metricDay(now);
-  const cap = ROLLUP_CAPS.window;
+  const cap = ROLLUP_CAPS.reportWindow;
 
   // Distinct people with a standing contribution in the trailing window — the one rule every
   // contributors figure reads (D253): a person who did two kinds is one contributor.
@@ -962,9 +999,9 @@ async function rollupBountyFunnel(
 }
 
 /**
- * Operational health — the flag queue's depth and age, and weather-strip coverage: its
- * `operational` link (D405; the support queue and the orphaned photos are links of their own). At
- * its caps, 15,001 documents.
+ * Operational health — the flag queue's depth and age: its `operational` link (D405; strip
+ * coverage, the support queue and the orphaned photos are links of their own). At its caps, 5,001
+ * documents.
  */
 async function rollupOperational(
   ctx: MutationCtx,
@@ -1003,10 +1040,21 @@ async function rollupOperational(
   await put(ctx, tally, 'flag_oldest_open_age_h', date, {
     scalar: oldest === null ? 0 : hoursBetween(oldest, now),
   });
+}
 
+/**
+ * The trailing 30 days' reports by the strip state each would draw in right now: its
+ * `stripCoverage` link (D405). At its caps, 8,000 documents.
+ */
+async function rollupStripCoverage(
+  ctx: MutationCtx,
+  now: number,
+  tally: LinkTally = new LinkTally(),
+): Promise<void> {
+  const date = metricDay(now);
   // The trailing-30d corpus classified by the strip state it would render in *right now*. Reports
   // older than the window are all `aged` by definition, so scanning further would only pad one bar.
-  const windowCap = ROLLUP_CAPS.window;
+  const windowCap = ROLLUP_CAPS.reportWindow;
   const stripReports = await capped(
     ctx.db
       .query('reports')
@@ -1026,7 +1074,7 @@ async function rollupOperational(
 }
 
 /**
- * Photos referenced by no report or hazard: its `photoOrphans` link (D405). At its caps, 15,000
+ * Photos referenced by no report or hazard: its `photoOrphans` link (D405). At its caps, 12,000
  * documents — the three scans at {@link ROLLUP_CAPS}`.orphans` each.
  */
 async function rollupPhotoOrphans(
@@ -1260,6 +1308,7 @@ export const rollupOperationalJob = internalMutation({
   args: {},
   handler: async (ctx) => {
     await rollupOperational(ctx, Date.now());
+    await rollupStripCoverage(ctx, Date.now());
     await rollupSupportQueue(ctx, Date.now());
     await rollupPhotoOrphans(ctx, Date.now());
   },
@@ -1305,7 +1354,7 @@ async function scheduleRollupJobs(ctx: MutationCtx, now: number): Promise<void> 
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// The rollup's links (B01-8h-1, A2 (a), provisional D411)
+// The rollup's links (B01-8h-1, A2 (a), D399)
 // ─────────────────────────────────────────────────────────────────────────────
 
 /** The links whose work is this module's own: one nested call of {@link rollupLinkWork}. */
@@ -1323,6 +1372,7 @@ export const WORK_LINKS = [
   'activeContributors',
   'bountyFunnel',
   'operational',
+  'stripCoverage',
   'supportQueue',
   'photoOrphans',
 ] as const satisfies readonly RollupLinkKind[];
@@ -1334,6 +1384,7 @@ export const POINT_WORK_LINKS = [
   'activeContributors',
   'bountyFunnel',
   'operational',
+  'stripCoverage',
   'supportQueue',
   'photoOrphans',
 ] as const satisfies readonly WorkLink[];
@@ -1364,7 +1415,7 @@ export const linkWork: Record<
 > = {
   dayActivity: (ctx, date, _now, tally) => rollupDayActivity(ctx, date, ROLLUP_CAPS.day, tally),
   dayGate: (ctx, date, _now, tally) => rollupDayGate(ctx, date, tally),
-  dayHazards: (ctx, date, _now, tally) => rollupDayHazards(ctx, date, tally),
+  dayHazards: (ctx, date, _now, tally) => rollupDayHazards(ctx, date, ROLLUP_CAPS.day, tally),
   dayFlags: (ctx, date, _now, tally) => rollupDayFlags(ctx, date, tally),
   daySupport: (ctx, date, _now, tally) => rollupDaySupport(ctx, date, tally),
   pulse: (ctx, date, _now, tally) => rollupPulseCounts(ctx, date, ROLLUP_CAPS.day, tally),
@@ -1375,6 +1426,7 @@ export const linkWork: Record<
   activeContributors: (ctx, _date, now, tally) => rollupActiveContributors(ctx, now, tally),
   bountyFunnel: (ctx, _date, now, tally) => rollupBountyFunnel(ctx, now, tally),
   operational: (ctx, _date, now, tally) => rollupOperational(ctx, now, tally),
+  stripCoverage: (ctx, _date, now, tally) => rollupStripCoverage(ctx, now, tally),
   supportQueue: (ctx, _date, now, tally) => rollupSupportQueue(ctx, now, tally),
   photoOrphans: (ctx, _date, now, tally) => rollupPhotoOrphans(ctx, now, tally),
 };
@@ -1630,7 +1682,7 @@ export const runRollup = internalMutation({
  * at modest per-day volume. Each step does one day, then schedules the next; the last step fans out the
  * point-in-time jobs. Only the day-scoped half is replayable (a histogram of *current* reputation has
  * no meaning for last Tuesday), and only from rows that still exist: `bountyGateEvents` is forward-only,
- * so backfilled days predating it show honest zeroes. Never recorded as a run (provisional D415): it
+ * so backfilled days predating it show honest zeroes. Never recorded as a run (D403): it
  * calls the day jobs directly, which carry no tick. Run with
  * `pnpm exec convex run analyticsRollup:backfill '{"days":30}'`.
  */
@@ -1670,7 +1722,7 @@ export const backfillStep = internalMutation({
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
-// The prunes (provisional D412–D414)
+// The prunes (D400–D402)
 // ─────────────────────────────────────────────────────────────────────────────
 
 /**
@@ -2076,7 +2128,7 @@ export const SWEEP_BACKSTOP_LINE = `Stopped at the ${SWEEP_MAX_PAGES}-page backs
  * Weekly rather than daily because both figures are properties of the *import*, not of user activity —
  * they move when the ETL runs or an operator re-curates, not when someone posts a report.
  *
- * **Its report** (provisional D412): the head and every middle page change nothing, so they report
+ * **Its report** (D400): the head and every middle page change nothing, so they report
  * `{ pages, bodies }` quietly (no run); the last page writes the two metrics and opens the tick's run
  * with the whole sweep's counts (`pages`, `bodies` listed, `metrics: 2`), found by the head's clock
  * (`tickAt`, carried through the continuation's args; `passesTick`) — or, when the head is the last

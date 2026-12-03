@@ -1,5 +1,5 @@
 /**
- * **Machinery › Analytics' shared facts** (B01-8h-1, provisional D410–D416): the family's five crons
+ * **Machinery › Analytics' shared facts** (B01-8h-1, D398–D405): the family's five crons
  * and what each reports, the two daily prunes' fixed UTC times, the metrics rollup's links (the
  * transactions one rollup fans out to, each recorded), and every metric's home — which link or job
  * writes it, the board's group it sits in, where else it is drawn, and how fresh it should be.
@@ -105,17 +105,18 @@ export const ANALYTICS_DAILY_TIMES = {
  * Ledger's months (it writes no metric); `r2Storage` is the R2 meter's read, an action, only when
  * its token is set.
  *
- * **Split by scan, each under half of a transaction's limits** (B01-8h-1's proof, provisional
- * D417): with every scan at its cap, a link reads at most {@link ROLLUP_LINK_DOCUMENTS_BOUND}
- * documents — half of Convex's 32,000 — and about half its 16 MiB, far from its 4,096 index ranges
- * and its second of compute. Before the split the day, the activity and the operational chunks
- * read 29,828, ~30,000 and 31,993 documents at their caps and Convex refused them; the pulse read
- * 25,015. A metric is written by one link only ({@link METRIC_HOME}); a scan added to a link must
- * keep it under the bound (a Convex test sums each link's caps).
+ * **Split by scan, each under half of a transaction's limits** (B01-8h-1's proof, D405): with
+ * every scan at its cap, a link reads at most {@link ROLLUP_LINK_DOCUMENTS_BOUND} documents — half
+ * of Convex's 32,000 — about half its 16 MiB at the proof's ~1 KB reports, and about half its 4,096
+ * index ranges at most, far from its second of compute. Before the split the day, the pulse, the
+ * activity and the operational chunks read some 60,000, 25,000, 30,000 and 65,000 documents at
+ * their caps (the day's hazard joins alone 5,000 ranges), and the proof saw Convex refuse three. A
+ * metric is written by one link only ({@link METRIC_HOME}); a scan added to a link must keep it
+ * under the bound (a Convex test sums each link's caps).
  */
 export const ROLLUP_LINK_KINDS = [
-  // A day's — reports, hazards and sign-ups; the bounty gate and hazard confirmations; hazard
-  // merges and recurrence; flags resolved; support tickets.
+  // A day's — reports and sign-ups; the bounty gate and hazard confirmations; hazards made,
+  // merged and recurring; flags resolved; support tickets.
   'dayActivity',
   'dayGate',
   'dayHazards',
@@ -126,12 +127,13 @@ export const ROLLUP_LINK_KINDS = [
   'pulsePeople',
   'textLengths',
   'bounties',
-  // Right now — profiles and points; active contributors; the bounty funnel; the flag queue and
+  // Right now — profiles and points; active contributors; the bounty funnel; the flag queue;
   // strip coverage; the support queue; orphaned photos.
   'distributions',
   'activeContributors',
   'bountyFunnel',
   'operational',
+  'stripCoverage',
   'supportQueue',
   'photoOrphans',
   'seasonReach',
@@ -154,7 +156,7 @@ export const ROLLUP_DATED_LINKS = [
 ] as const satisfies readonly RollupLinkKind[];
 
 /**
- * The most documents one link may read with every scan at its cap (provisional D417): half of
+ * The most documents one link may read with every scan at its cap (D405): half of
  * Convex's 32,000 a transaction, so a link at its caps has room for its record's scheduling and a
  * slower day. Its bytes stay about half of the 16 MiB likewise, at the documents' measured sizes.
  */
@@ -168,12 +170,13 @@ export const ROLLUP_LINK_DOCUMENTS_BOUND = 16_000;
 export const ROLLUP_SCANS = [
   // dayActivity
   'reports',
-  'hazards',
   'signups',
   // dayGate
   'bountyGateEvents',
   'hazardConfirmations',
+  'confirmedHazards',
   // dayHazards
+  'hazards',
   'hazardMerges',
   'recurrenceClusters',
   // dayFlags
@@ -199,7 +202,7 @@ export const ROLLUP_SCANS = [
   // activeContributors, bountyFunnel
   'activeContributors',
   'bountyFunnel',
-  // operational
+  // operational, stripCoverage
   'openFlags',
   'stripReports',
   // supportQueue
@@ -270,6 +273,7 @@ export const METRIC_WRITERS = [
   'activeContributors',
   'bountyFunnel',
   'operational',
+  'stripCoverage',
   'supportQueue',
   'photoOrphans',
   'seasonReach',
@@ -352,7 +356,7 @@ export const METRIC_HOME: Readonly<Record<MetricKey, MetricHome>> = {
   contradiction_escalated: { writer: 'counter', group: 'disagreements', drawnOn: ['oldPages'] },
   flag_dispositions: { writer: 'counter', group: 'disagreements', drawnOn: ['oldPages'] },
   // Hazards
-  hazards_created: { writer: 'dayActivity', group: 'hazards', drawnOn: ['overview'] },
+  hazards_created: { writer: 'dayHazards', group: 'hazards', drawnOn: ['overview'] },
   hazard_confirm_outcomes: { writer: 'dayGate', group: 'hazards', drawnOn: ['oldPages'] },
   hazard_age_at_confirm_h: { writer: 'dayGate', group: 'hazards', drawnOn: ['oldPages'] },
   hazard_merges: { writer: 'dayHazards', group: 'hazards', drawnOn: ['oldPages'] },
@@ -375,7 +379,7 @@ export const METRIC_HOME: Readonly<Record<MetricKey, MetricHome>> = {
     group: 'operations',
     drawnOn: ['overview', 'oldPages'],
   },
-  weather_strip_coverage: { writer: 'operational', group: 'operations', drawnOn: ['oldPages'] },
+  weather_strip_coverage: { writer: 'stripCoverage', group: 'operations', drawnOn: ['oldPages'] },
   photo_orphans: { writer: 'photoOrphans', group: 'operations', drawnOn: [] },
   report_rejected_future_skate: { writer: 'counter', group: 'operations', drawnOn: [] },
   // Catalogs
@@ -416,6 +420,7 @@ export const METRIC_EXPECTED_WITHIN_MS: Readonly<Record<MetricWriter, number | n
   activeContributors: 13 * HOUR_MS,
   bountyFunnel: 13 * HOUR_MS,
   operational: 13 * HOUR_MS,
+  stripCoverage: 13 * HOUR_MS,
   supportQueue: 13 * HOUR_MS,
   photoOrphans: 13 * HOUR_MS,
   seasonReach: 13 * HOUR_MS,

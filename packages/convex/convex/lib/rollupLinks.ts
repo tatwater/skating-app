@@ -1,5 +1,5 @@
 /**
- * **The one writer of `metricRollupLinks`** (B01-8h-1, A2 (a), provisional D411): a metrics rollup's
+ * **The one writer of `metricRollupLinks`** (B01-8h-1, A2 (a), D399): a metrics rollup's
  * link, as it ends, keeps one row — its counts and kinds — and adds the same to its tick's run.
  *
  * The rollup's tick (`analyticsRollup.runRollup`, `passesTick`) reports `links` (the links it

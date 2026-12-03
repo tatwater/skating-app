@@ -592,7 +592,7 @@ export const start = internalMutation({
   args: {
     season: v.optional(v.number()),
     /**
-     * The metrics rollup's tick (B01-8h-1, provisional D411): the walk is that rollup's `seasonReach`
+     * The metrics rollup's tick (B01-8h-1, D399): the walk is that rollup's `seasonReach`
      * link, carried page to page, and its last page records the link. Absent (by hand, the
      * backfill), nothing is recorded.
      */

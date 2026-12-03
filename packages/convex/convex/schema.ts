@@ -5919,11 +5919,11 @@ export default defineSchema({
     .index('by_metric_date', ['metric', 'date']),
 
   /**
-   * **One link of one metrics rollup, as it ran** (B01-8h-1, A2 (a), provisional D411): the rollup's
+   * **One link of one metrics rollup, as it ran** (B01-8h-1, A2 (a), D399): the rollup's
    * tick (*roll up operator metrics*) starts its links — each a transaction of its own (core's
-   * `ROLLUP_LINK_KINDS`: a day, its pulse, text lengths and bounties for yesterday and today, the
-   * distributions, activity and operational chunks, the season walk, the Cost Ledger's months, the
-   * R2 read) — and each, as it ends, writes one row here and adds its counts and one line to the
+   * `ROLLUP_LINK_KINDS`, split by scan so each stays under half a transaction at its caps, D405:
+   * nine for each of yesterday and today, seven for right now, the season walk, the Cost Ledger's
+   * months, the R2 read) — and each, as it ends, writes one row here and adds its counts and one line to the
    * tick's run (`cronRuns.addToTickRun`, `exact` on the run's start). The Rollup board's table of
    * the last run's transactions reads these; *What we track* reads the newest run's to say which
    * metric was written from a scan that stopped short, or whose link failed.
@@ -5931,7 +5931,7 @@ export default defineSchema({
    * Counts and kinds only: the metrics it wrote, its capped scans, how many hit their cap, its
    * fullest scan by kind (core's `ROLLUP_SCANS`, never a day, an id or a name), the metric keys
    * written from a short scan, and a failure's class (never its message). Written only by
-   * `lib/rollupLinks.ts`. ~14 a run, four runs a day; kept as long as the run (30 days) and swept by
+   * `lib/rollupLinks.ts`. 27 a run (28 with the R2 read), four runs a day; kept as long as the run (30 days) and swept by
    * *prune cron records* past `keepUntil`.
    */
   metricRollupLinks: defineTable({

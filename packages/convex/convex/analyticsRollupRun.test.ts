@@ -1,5 +1,5 @@
 /**
- * **A rollup recorded in full** (B01-8h-1, A2 (a), provisional D411): the six-hourly rollup's tick is
+ * **A rollup recorded in full** (B01-8h-1, A2 (a), D399): the six-hourly rollup's tick is
  * one run that owes its links; each link is its own transaction, keeps one row and adds its metrics,
  * scans, caps hit and one line to that run; a link that throws is recorded with its class and the
  * others still write; a link that never reports is settled `unreported` by the next tick, the
@@ -686,13 +686,14 @@ describe('the season walk as a link’s tally', () => {
 describe('each link at all its caps stays under half a transaction (D405)', () => {
   /**
    * The most documents each link's capped scans read with every one at its cap (`LinkTally.reads`):
-   * before the split the day read some 60,000, the operational chunk some 65,000, the activity
-   * chunk some 30,000 and the pulse some 25,000 — past Convex's 32,000 or near it.
+   * before the split the day read some 60,000 (and 5,000 index ranges joining its confirmations'
+   * hazards), the operational chunk some 65,000, the activity chunk some 30,000 and the pulse some
+   * 25,000 — past Convex's 32,000 or near it.
    */
   const AT_CAPS: Readonly<Record<(typeof WORK_LINKS)[number], number>> = {
-    dayActivity: 15_003,
-    dayGate: 15_000,
-    dayHazards: 10_000,
+    dayActivity: 10_002,
+    dayGate: 12_000,
+    dayHazards: 15_001,
     dayFlags: 10_000,
     daySupport: 10_000,
     pulse: 15_003,
@@ -700,11 +701,12 @@ describe('each link at all its caps stays under half a transaction (D405)', () =
     textLengths: 15_003,
     bounties: 10_002,
     distributions: 15_001,
-    activeContributors: 10_006,
+    activeContributors: 8_006,
     bountyFunnel: 10_000,
-    operational: 15_001,
+    operational: 5_001,
+    stripCoverage: 8_000,
     supportQueue: 15_000,
-    photoOrphans: 15_000,
+    photoOrphans: 12_000,
   };
 
   test.each(WORK_LINKS)('%s', async (link) => {
@@ -730,8 +732,57 @@ describe('each link at all its caps stays under half a transaction (D405)', () =
     expect(reads).toBeLessThanOrEqual(ROLLUP_LINK_DOCUMENTS_BOUND);
   });
 
-  test('the day’s five links together are what one transaction read before', () => {
-    const day = ['dayActivity', 'dayGate', 'dayHazards', 'dayFlags', 'daySupport'] as const;
-    expect(day.reduce((n, l) => n + AT_CAPS[l], 0)).toBe(60_003);
+  test('a day’s confirmations read at most 2,000 hazards, an index range each', async () => {
+    const t = harness();
+    const who = await seedProfile(t, 'ada');
+    const body = await seedBody(t);
+    ROLLUP_CAPS.joins = 2;
+    await t.run(async (ctx) => {
+      for (let i = 0; i < 3; i++) {
+        const hazard = await ctx.db.insert('hazards', {
+          waterBodyId: body,
+          type: 'pressure_ridge',
+          geometryKind: 'point_radius',
+          geometry: { type: 'Point', coordinates: [0.5, 0.5] },
+          bbox: { minLat: 0.4, minLng: 0.4, maxLat: 0.6, maxLng: 0.6 },
+          createdByUserId: who,
+          photoIds: [],
+          status: 'active',
+          moderationStatus: 'visible',
+          firstReportedAt: T0 - DAY,
+          lastConfirmedAt: T0 - DAY,
+          confirmCount: 0,
+          goneCount: 0,
+          createdAt: T0 - DAY,
+        } as never);
+        // Two confirmations of each: the second reads no hazard again.
+        for (let j = 0; j < 2; j++) {
+          await ctx.db.insert('hazardConfirmations', {
+            hazardId: hazard,
+            userId: who,
+            verdict: 'still_there',
+            via: 'report_flow',
+            createdAt: T0 - HOUR,
+          } as never);
+        }
+      }
+    });
+    const r = await t.run(async (ctx) => {
+      const tally = new LinkTally();
+      await linkWork.dayGate(ctx, TODAY, T0, tally);
+      return tally.result();
+    });
+    expect(r.capsHit).toBe(1);
+    expect([...r.partial].sort()).toEqual(['hazard_age_at_confirm_h', 'hazard_confirm_outcomes']);
+    const outcomes = await t.run((ctx) =>
+      ctx.db
+        .query('metricSnapshots')
+        .withIndex('by_metric_date', (q) =>
+          q.eq('metric', 'hazard_confirm_outcomes').eq('date', TODAY),
+        )
+        .first(),
+    );
+    // Two hazards joined, both confirmations of each counted; the third hazard's left out.
+    expect(outcomes?.meta).toEqual({ 'pressure_ridge:still_there': 4 });
   });
 });
