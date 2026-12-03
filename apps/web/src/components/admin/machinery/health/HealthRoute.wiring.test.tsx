@@ -428,11 +428,14 @@ describe('where rows go', () => {
     mount();
     const links = slots('health-go').map((a) => a.getAttribute('href'));
     expect(links).toContain('/admin/machinery/weather');
-    expect(links).toContain('/admin/machinery/health');
+    // Notifications has its page now (B01-8g-2): its rows open it, never Health's drawer.
+    expect(links).toContain('/admin/machinery/notifications');
+    expect(links).not.toContain('/admin/machinery/health');
     expect(links).toContain('/admin/machinery/enrichment');
     expect(slots('health-family-link').map((a) => a.textContent)).toEqual([
       'Weather→',
       'Imagery→',
+      'Notifications→',
       'Retention→',
     ]);
   });

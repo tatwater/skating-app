@@ -10,9 +10,9 @@ import {
 
 describe('Machinery › Health’s search', () => {
   it('keeps a drawer cron and drops everything else', () => {
-    expect(validateHealthSearch({ job: 'retry parked notifications', run: 'x', q: 'y' })).toEqual({
-      job: 'retry parked notifications',
-    });
+    expect(
+      validateHealthSearch({ job: 'demote inactive bodies at the rollover', run: 'x', q: 'y' }),
+    ).toEqual({ job: 'demote inactive bodies at the rollover' });
     expect(validateHealthSearch({})).toEqual({});
   });
 
@@ -27,7 +27,7 @@ describe('Machinery › Health’s search', () => {
   });
 
   it('drops a name the registry doesn’t hold, and a value of the wrong shape', () => {
-    expect(healthDrawerJobOf('Retry parked notifications')).toBeNull();
+    expect(healthDrawerJobOf('Demote inactive bodies at the rollover')).toBeNull();
     expect(healthDrawerJobOf('nothing like a cron')).toBeNull();
     expect(healthDrawerJobOf(7)).toBeNull();
     expect(healthDrawerJobOf(undefined)).toBeNull();
@@ -39,6 +39,9 @@ describe('Machinery › Health’s search', () => {
     );
     expect(healthRedirectOf('?job=%20expire%20bounties%20')).toBe(
       '/admin/machinery/retention?job=expire+bounties',
+    );
+    expect(healthRedirectOf('?job=flush+notification+queue')).toBe(
+      '/admin/machinery/notifications?job=flush+notification+queue',
     );
     expect(healthRedirectOf('?job=pump+live+satellite+imagery')).toBe(
       '/admin/machinery/imagery?runs=pump',

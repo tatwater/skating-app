@@ -12,6 +12,7 @@ import { taskLaneById } from '../corpus/taskLanes';
 import { familySearchValidator } from '../machinery/family/familySearch';
 import { validateHealthSearch } from '../machinery/healthSearch';
 import { validateImagerySearch } from '../machinery/imagerySearch';
+import { notificationsSearchValidator } from '../machinery/notifications/notificationsSearch';
 import { validateWeatherSearch } from '../machinery/weatherSearch';
 import { modeAt, usesOldShell } from '../shell/consoleNav';
 import { type ActionRow, CORPUS_TASKS, type CorpusTask, INBOX_LANES } from './overviewData';
@@ -429,7 +430,10 @@ describe('a Machinery card row’s cron, where it is looked after (Ma96)', () =>
       expect(target.to).toBe(`/admin/machinery/${family}`);
       // The page's own search keeps what the link asked: the cron selected, or its runs open.
       if (family === 'weather') expect(validateWeatherSearch(search)).toEqual({ job });
-      else if (family === 'retention') {
+      else if (family === 'notifications') {
+        // Its page opens the runs drawer on this cron.
+        expect(notificationsSearchValidator(search)).toEqual({ job });
+      } else if (family === 'retention') {
         // A family on the scaffold: its page keeps the cron selected.
         expect(familySearchValidator(RETENTION_JOBS)(search)).toEqual({ job });
       } else expect(validateImagerySearch(search)).toEqual({ runs: IMAGERY_TAB_OF[job] });

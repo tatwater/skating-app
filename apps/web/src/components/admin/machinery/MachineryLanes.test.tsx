@@ -92,8 +92,23 @@ describe('the sidebar’s Retention lane', () => {
     expect(familyLaneTailOf(FAMILY_SUMMARY.crons, 'weather', FAMILY_NOW)).toBeUndefined();
   });
 
+  it('the Notifications lane says its three crons’ worst verdict, as Retention’s does', () => {
+    const { unmount } = render(
+      <MachineryLanes
+        tails={{ notifications: { state: 'late', at: FAMILY_NOW - 3_600_000 } }}
+        selected="notifications"
+        now={FAMILY_NOW}
+      />,
+    );
+    const lane = screen.getByText('Notifications').closest('[data-slot="lane"]') ?? document.body;
+    expect(lane.querySelector('[data-slot="lane-count"]')?.textContent).toBe('late');
+    expect(lane).toHaveTextContent('Convex');
+    unmount();
+  });
+
   it('a family page’s lane is its own where it has one, Health’s otherwise', () => {
     expect(laneOfFamily('retention')).toBe('retention');
-    expect(laneOfFamily('notifications')).toBe('health');
+    expect(laneOfFamily('notifications')).toBe('notifications');
+    expect(laneOfFamily('rollovers')).toBe('health');
   });
 });
