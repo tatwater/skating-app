@@ -253,4 +253,21 @@ describe('where a metric stands', () => {
       expect(tone).toBe(state === 'fresh' ? 'ok' : state === 'never' ? 'quiet' : 'amber');
     }
   });
+
+  test('the season walk is never stale while its season’s record is closed (July to September)', () => {
+    const august = Date.UTC(2026, 7, 15);
+    const june = Date.UTC(2026, 5, 28);
+    const row = (metric: MetricKey): MetricFreshnessInput => ({
+      metric,
+      updatedAt: june,
+      digest: metricDigestOf({ meta: { season: 2025 } }),
+      writerFailed: false,
+      partialInLastRun: false,
+    });
+    expect(metricFreshnessOf(row('season_reach'), august)).toBe('fresh');
+    expect(metricFreshnessOf(row('most_reported'), august)).toBe('fresh');
+    // Another metric of the same age is stale; in season, the walk's is too.
+    expect(metricFreshnessOf(row('reports_created'), august)).toBe('stale');
+    expect(metricFreshnessOf(row('season_reach'), Date.UTC(2026, 10, 1))).toBe('stale');
+  });
 });

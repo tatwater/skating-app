@@ -469,7 +469,7 @@ describe('a pass that dies outside its own catch never leaves its run reading OK
       vi.runOnlyPendingTimers();
       await t.finishInProgressScheduledFunctions();
     }
-    expect(order).toEqual(['signInDays 1', 'signInDays 2', 'textLengths 1']);
+    expect(order).toEqual(['signInDays 0', 'signInDays 1', 'textLengths 0']);
     expect((await onlyRun(t, SIGNALS)).counts).toEqual({
       deleted: 1,
       signInDays: SIGN_IN_PRUNE_PAGE + 1,
@@ -493,7 +493,8 @@ describe('a pass that dies outside its own catch never leaves its run reading OK
     await tick(t, SIGNALS);
     const closed = await t.run((ctx) => ctx.db.get(run._id));
     expect(closed?.outcome).toBe('killed');
-    expect(closed?.error).toContain(cutOffReason(1));
+    expect(closed?.error).toContain(cutOffReason(0));
+    expect(cutOffReason(0)).toBe('No word from its first page; closed when the next run began');
   });
 
   test('a run whose chain finished owes nothing, and the next tick leaves it be', async () => {

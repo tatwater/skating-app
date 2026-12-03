@@ -129,7 +129,10 @@ export function threwReason(pass: number, error: unknown): string {
  * the last page that reported. Shown as is on the runs list, so in plain words, never *tick*.
  */
 export function cutOffReason(page: number): string {
-  return `No word after page ${page}; closed when the next run began`;
+  // Page 0: a chain's first page never reported (an analytics prune that follows another, D402).
+  return page < 1
+    ? 'No word from its first page; closed when the next run began'
+    : `No word after page ${page}; closed when the next run began`;
 }
 
 /**

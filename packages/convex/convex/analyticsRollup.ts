@@ -10,8 +10,8 @@
  * Three crons, on three cadences, for three different reasons:
  *
  *   - **`runRollup` (every 6h)** recomputes *today and yesterday* plus the point-in-time metrics. It
- *     doesn't do the work inline — it **fans out to per-transaction jobs** (`rollupDayJob` ×2 and the
- *     three point-in-time chunks), so no single mutation reads past Convex's per-transaction budget
+ *     doesn't do the work inline — it **fans out to per-transaction links** (since D405, 27: nine
+ *     parts of each of two days and nine undated ones), so no single mutation reads past Convex's per-transaction budget
  *     even as the corpus grows. Writes replace rather than accumulate, so re-running is idempotent —
  *     near-live dashboard numbers without a separate live-query path, and a missed tick self-heals.
  *   - **`sweepCorpus` (weekly, self-chaining)** computes the two whole-corpus figures. They change
@@ -1602,8 +1602,8 @@ export function rollupStartLine(links: number, r2: boolean): string {
 /**
  * **The recorded rollup's tick** (A2 (a)): first stop waiting on earlier runs' links that never
  * reported (`settleOwedRuns`, counted `unreported` in the rollup's own words); then start every
- * link with the tick's clock, in parallel — the four dated links for yesterday and today, the five
- * undated ones, and the R2 read while its token is set — and report `links` (a change: each will
+ * link with the tick's clock, in parallel — the nine dated links for yesterday and today, the nine
+ * undated ones (D405), and the R2 read while its token is set — and report `links` (a change: each will
  * write, D376), owing each one until the latest of their clocks (core's `rollupLinkOwedUntil`: the
  * season walk's three hours).
  */
@@ -1696,6 +1696,9 @@ export const backfill = internalMutation({
   },
 });
 
+/** How long a backfill step waits before the next day's: a day's nine parts run in seconds. */
+export const BACKFILL_STEP_MS = 30_000;
+
 /**
  * One day of the backfill chain: start each part of `today − offset` (each its own transaction),
  * then schedule the next-newer day — or, at offset 0, fan out the point-in-time parts (stamped
@@ -1711,7 +1714,9 @@ export const backfillStep = internalMutation({
     // Each of the day's parts its own transaction (D405): at every cap, one day is past one.
     await scheduleDayParts(ctx, date, now);
     if (offset > 0) {
-      await ctx.scheduler.runAfter(0, internal.analyticsRollup.backfillStep, {
+      // Paced: a day's parts start before the next day's, so a long backfill never floods the
+      // scheduler ahead of the crons and the live rollup's links.
+      await ctx.scheduler.runAfter(BACKFILL_STEP_MS, internal.analyticsRollup.backfillStep, {
         offset: offset - 1,
       });
       return;
@@ -1830,7 +1835,7 @@ export const prunePage = internalMutation({
 
 /** The headline of a run whose prune reached its pass cap: the rest wait (plain words). */
 export function pruneCappedDetail(kind: PruneKind): string {
-  return `Stopped after ${CHAIN_PASSES_MAX} more pages of ${PRUNE_WORDS[kind]}; the rest wait for the next run`;
+  return `Stopped after ${CHAIN_PASSES_MAX + 1} pages of ${PRUNE_WORDS[kind]}; the rest wait for the next run`;
 }
 /** Why a prune stopped on a full page that deleted nothing (D380's give-up rule). */
 export function pruneStuckReason(kind: PruneKind, pass: number): string {
@@ -1903,9 +1908,13 @@ async function scheduleNextPass(
   more: boolean,
   carry: Record<string, number> | undefined,
 ): Promise<Id<'_scheduled_functions'> | null> {
+  // The next prune's first page is its pass 0, as a tick's own page is: worded page 1.
+  const following = NEXT_PRUNE[kind];
   const next = more
     ? { kind, pass: pass + 1 }
-    : NEXT_PRUNE[kind] && { kind: NEXT_PRUNE[kind], pass: 1 };
+    : following === null
+      ? null
+      : { kind: following, pass: 0 };
   if (next === null) return null;
   return await ctx.scheduler.runAfter(0, internal.analyticsRollup.prunePass, {
     ...next,
@@ -1927,7 +1936,7 @@ export const prunePass = internalMutation({
   args: {
     kind: literals(PRUNE_KINDS),
     tickAt: v.number(),
-    /** 1 for the first continuation. */
+    /** 1 for a prune's first continuation; 0 for the first page of the prune that follows. */
     pass: v.number(),
     carried: carriedArg,
   },
@@ -2196,7 +2205,9 @@ export const sweepCorpus = internalMutation({
     // snapshots together.
     const now = Date.now();
     const date = metricDay(now);
-    const cap = ROLLUP_CAPS.window;
+    // The report-window cap (D405): 10,000 reports beside a page of outlines was past half a
+    // transaction's bytes.
+    const cap = ROLLUP_CAPS.reportWindow;
     const recent = await ctx.db
       .query('reports')
       .withIndex('by_moderation_and_skate_end_time', (q) =>

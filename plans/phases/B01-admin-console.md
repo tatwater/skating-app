@@ -29976,9 +29976,10 @@ scans (51) the link rows' sums, `owed` cleared; the tick never conflicted with a
   pass it owes (`pendingPass`); both prunes' ticks close a run left owing a dead pass as cut off first.
   Each is tested and mutation-checked.
 - The backfill and a rollup with no tick schedule each part as its own transaction
-  (`rollupLinkWork`); the old one-transaction jobs stay registered for calls scheduled before the
+  (`rollupLinkWork`), the backfill a day every 30 s so a long one never floods the scheduler; the old one-transaction jobs stay registered for calls scheduled before the
   deploy (Ma236).
-- `metricDigestOf` leaves the season walk's `season` and `through` out of a row's total; `LINKS_READ`
+- `metricDigestOf` leaves the season walk's `season` and `through` out of a row's total, and the
+  season walk's two metrics never read stale while the season's record is closed (July to September); `LINKS_READ`
   32; a real tick's links read back through `catalog` and `links` in a test.
 - Codegen verified on the local backend (no change to `_generated` beyond the PR's own).
 - The governor's provisional register row for the day link at every cap closes here.
@@ -30195,11 +30196,11 @@ Ruling 20's list, with what each design's reading added (8e's from Ma84; 8e-1's 
 | Ma231 | Nothing records a backfill: it runs as unrecorded parts, and shows only as fresher metrics | B01-8h's design | — | stands (the founder, 2026-12-03, D403) |
 | Ma232 | Every link at its caps at once: under host load the local backend's 15 s I/O timeout killed 18 of 27 (15 on a second tick); each settled `unreported`, never red. A real deployment at every cap is unproven | B01-8h-1a's proof | dev's first rollups and usage page; a stagger of the links' start if dev ever shows a timeout | open |
 | Ma233 | Three caps dropped to keep a link under half (D405): `reportWindow` 8,000, `orphans` 4,000, `joins` 2,000; each metric reads partial past it | B01-8h-1a's proof | revisit when volume nears any | open |
-| Ma234 | The coverage sweep's last page reads up to 10,000 reports beside its 400 bodies in one transaction (~10 MiB and the page's outlines), over half; it is no rollup link | B01-8h-1a's proof | its reports' count in a transaction of its own, if volume nears | open |
+| Ma234 | The coverage sweep's last page reads up to 8,000 reports (was 10,000, cut with the rest at 8h-1a) beside its 400 bodies' outlines in one transaction (~9 MiB), over half; a capped read is still only logged, never marked on `state_coverage` | B01-8h-1a's review | its reports' count in a transaction of its own, with a partial mark, if volume nears | open |
 | Ma235 | The bytes bound is measured at the seeded report (~1 KB); reports with notes near their cap read past half at the 8,000 caps | B01-8h-1a's proof | dev's real report size, from the usage page | open |
 | Ma236 | The pre-split one-transaction jobs (`rollupDayJob`, `rollupPulseDayJob`, `rollupActivityJob`, `rollupOperationalJob`, the rest) stay for calls scheduled before the deploy and for tests | B01-8h-1a's integration | deleted a quiet week after the deploy | open |
 | Ma237 | A refused R2 reading counts `linksFailed` on an OK run: the page must draw it as the outside service's trouble, not the rollup's | ruling 4a | B01-8h-1b | open |
-| Ma238 | A cut-off prune run says *No word after page N* counting that prune's own pages, without naming which of *prune client signal events*' three it was | B01-8h-1a's integration | the run's line naming it, if the founder wants it | open |
+| Ma238 | A cut-off prune run says *No word after page N* (or *from its first page*) counting that prune's own pages, without naming which of *prune client signal events*' three it was | B01-8h-1a's integration | the run's line naming it, if the founder wants it | open |
 | Ma239 | The page's seams (`6b1ad3fe0`) and its builders typed against the old link kinds (`day`, `activity`): PR b takes the 27 | B01-8h-1a's integration | B01-8h-1b | open |
 | Ma240 | `season_reach` keeps its own `capped` list, which `metricDigestOf` doesn't read; only the last run's link says the walk was short | B01-8h-1a's integration | the digest reading a non-empty list, if the page needs it between runs | open |
 | Ma241 | On dev after deploy: the first rollup's run and its 27 links read back, the first 06:50/06:55 prunes, the usage page a day later | B01-8h-1a | the founder's go-ahead | open |

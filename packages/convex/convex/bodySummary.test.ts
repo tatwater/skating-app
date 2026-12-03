@@ -335,7 +335,7 @@ describe('the due sweep — bodySummaryRefreshes', () => {
       batches: 1,
       cronReport: {
         worked: false,
-        detail: 'Refreshed the map cards time changed',
+        detail: 'Refreshed the map cards that time changed',
         counts: { refreshed: 0, batches: 1 },
       },
     });
@@ -394,7 +394,7 @@ describe('the due sweep — bodySummaryRefreshes', () => {
       batches: 1,
       cronReport: {
         worked: true,
-        detail: 'Refreshed the map cards time changed',
+        detail: 'Refreshed the map cards that time changed',
         counts: { refreshed: 1, batches: 1 },
       },
     });

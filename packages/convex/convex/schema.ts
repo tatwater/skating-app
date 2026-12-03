@@ -5952,6 +5952,7 @@ export default defineSchema({
     fullest: v.optional(v.object({ scan: v.string(), rows: v.number(), cap: v.number() })),
     /** Metric keys written from a scan that stopped short (a slice written as the whole). */
     partial: v.array(v.string()),
+    /** When the link's own transaction began; the season walk's is its tick's (it spans many). */
     startedAt: v.number(),
     finishedAt: v.number(),
     keepUntil: v.number(),

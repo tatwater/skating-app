@@ -191,6 +191,8 @@ export async function recordRollupLink(
   };
   return await addToTickRun(ctx, ANALYTICS_ROLLUP_JOB, tickAt, counts, {
     exact: true,
+    // The run's *Took* stays the tick's: a link (the season walk's, hours on) doesn't stretch it.
+    followUp: true,
     owed: late ? 0 : -1,
     lines: [line],
     ...(late

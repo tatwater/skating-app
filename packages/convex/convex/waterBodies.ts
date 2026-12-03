@@ -9534,7 +9534,7 @@ export async function sweepDueBodySummariesHandler(ctx: ActionCtx): Promise<{
         detail:
           mode === 'walk'
             ? 'Walked every body once, on a fresh deployment'
-            : 'Refreshed the map cards time changed',
+            : 'Refreshed the map cards that time changed',
       },
     ),
   });

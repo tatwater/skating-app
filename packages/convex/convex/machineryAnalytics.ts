@@ -24,7 +24,7 @@
  *
  * | read | documents | index ranges | read bytes | answer bytes |
  * | --- | --- | --- | --- | --- |
- * | `catalog` | ≤ 1 + 43 + 1 + 33 (measured 59 at 14 links) | ≤ 46 | 17.2 KB | 10.8 KB |
+ * | `catalog` | ≤ 1 + 43 + 1 + 33 (measured 59 at 14 links; 27 now) | ≤ 46 | 17.2 KB | 10.8 KB |
  * | `trend` (season reach, the heaviest) | ≤ 1 + 14 (measured 15) | 2 | 49.5 KB | 2.0 KB |
  * | `links` | ≤ 1 + 33 (measured 15 at 14 links) | 2 | 5.5 KB | 3.6 KB |
  *

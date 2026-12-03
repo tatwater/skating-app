@@ -29,6 +29,8 @@ import type { CronCountSpec, FamilyCronGroup } from './cronFamilyPage';
 import { CONVEX_ACTION_LIMIT_MS } from './cronLiveness';
 import type { HealthTone } from './healthState';
 import type { MetricKey } from './metrics';
+import { seasonOf } from './season';
+import { seasonRecordWindow } from './seasonRecord';
 
 // ── The family ──────────────────────────────────────────────────────────────────────────────────
 
@@ -484,7 +486,8 @@ export function metricDigestOf(row: {
  * **Where a metric stands**: `never` written; its writer's link `failed` in the last rollup;
  * `notRecorded` (its newest row was saved with no number, a scan at its cap); `partial` (written
  * from a scan that stopped short, by the row or the last rollup's link); `stale` (not written within
- * {@link METRIC_EXPECTED_WITHIN_MS}); else `fresh`.
+ * {@link METRIC_EXPECTED_WITHIN_MS}, the season walk's only while its season's record is open); else
+ * `fresh`.
  */
 export const METRIC_FRESHNESS = [
   'fresh',
@@ -528,7 +531,13 @@ export function metricFreshnessOf(input: MetricFreshnessInput, now: number): Met
   if (input.writerFailed) return 'failed';
   if (input.digest?.notRecorded === true) return 'notRecorded';
   if (input.partialInLastRun || input.digest?.capped === true) return 'partial';
-  const within = METRIC_EXPECTED_WITHIN_MS[METRIC_HOME[input.metric].writer];
+  const writer = METRIC_HOME[input.metric].writer;
+  // The season walk writes nothing while its season's record is closed (1 July to 30 September):
+  // its last row then is last season's, never late.
+  if (writer === 'seasonReach' && seasonRecordWindow(seasonOf(now), now).days.length === 0) {
+    return 'fresh';
+  }
+  const within = METRIC_EXPECTED_WITHIN_MS[writer];
   if (within !== null && now - input.updatedAt > within) return 'stale';
   return 'fresh';
 }

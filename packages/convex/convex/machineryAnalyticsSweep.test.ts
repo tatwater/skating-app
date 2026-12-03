@@ -71,7 +71,7 @@ test('a tick that refreshed nothing is quiet; one that refreshed a card is a run
   expect(runs).toHaveLength(1);
   expect(runs[0]).toMatchObject({
     outcome: 'ok',
-    detail: 'Refreshed the map cards time changed',
+    detail: 'Refreshed the map cards that time changed',
     counts: { refreshed: 1, batches: 1 },
   });
   const json = JSON.stringify(runs);
