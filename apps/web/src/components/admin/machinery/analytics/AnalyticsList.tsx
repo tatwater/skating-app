@@ -6,9 +6,9 @@ import {
 } from '@/components/kit/middle-list';
 import { cn } from '@/lib/utils';
 
-import { CRON_TONE_OF, type CronTone } from '../crons/cronModel';
-import type { FamilyCronGroupView, FamilyCronRowView } from '../family/familyModel';
-import { WeekBars } from '../family/WeekBars';
+import type { CronTone } from '../crons/cronModel';
+import { familyCronItemOf } from '../family/FamilyCronList';
+import type { FamilyCronGroupView } from '../family/familyModel';
 import type { ByHandRowView, TrackingRowView } from './analyticsModel';
 import type { AnalyticsSelection } from './analyticsSearch';
 import * as A from './analyticsWords';
@@ -21,9 +21,8 @@ import * as A from './analyticsWords';
  * its last run's age over a week of bars), then *By hand* (each row's chip says where it runs). One
  * Tab stop; ↑↓ and type-ahead run across the sections.
  *
- * The cron rows are the scaffold's row, drawn here because the scaffold's list has no slot for rows
- * before and after its groups (a seam request): `cronItemOf` matches `FamilyCronList`'s row and goes
- * once that list exports its own.
+ * The cron rows are the scaffold's own (`familyCronItemOf`, the row `FamilyCronList` draws); the
+ * page composes its list around them, since its first and last sections aren't crons.
  */
 
 /** A list row's id: a cron's name, or the page's own rows. */
@@ -67,16 +66,6 @@ const SQUARE: Record<CronTone, string> = {
   hollow: 'bg-transparent inset-ring inset-ring-fg3',
 };
 
-const WHEN: Record<CronTone, string> = {
-  bad: 'text-bad uppercase tracking-micro text-kick font-medium',
-  warn: 'text-warn uppercase tracking-micro text-kick font-medium',
-  live: 'text-fg uppercase tracking-micro text-kick font-medium',
-  quiet: 'text-fg3',
-  hollow: 'text-fg3 uppercase tracking-micro text-kick font-medium',
-};
-
-const TROUBLE = { red: 'text-bad', amber: 'text-warn' } as const;
-
 /** *What we track*'s square: amber for a metric to look at, never red; hollow while unread. */
 const TRACKING_TONE: Record<TrackingRowView['tone'], CronTone> = {
   ok: 'quiet',
@@ -93,65 +82,6 @@ const square = (tone: CronTone, slot: string) => (
     className={cn('block size-(--stroke-tick) shrink-0', SQUARE[tone])}
   />
 );
-
-/** What a reader hears for a row's bars. */
-const barsLabel = (row: FamilyCronRowView) =>
-  `${A.LIST_KICKER}: ${row.bars
-    .map((b) => (b.tone === 'none' ? 'not recorded' : b.value.toLocaleString('en-US')))
-    .join(', ')}`;
-
-/** The scaffold's cron row (`FamilyCronList`'s), until that list exports it. */
-function cronItemOf(row: FamilyCronRowView): MiddleListItem {
-  const tone = CRON_TONE_OF[row.verdict.tone];
-  return {
-    id: row.job,
-    title: row.title,
-    leading: square(tone, 'cron-square'),
-    sub: (
-      <span data-slot="cron-row-sub" data-state={row.verdict.word}>
-        <span
-          data-slot="cron-row-schedule"
-          {...(row.scheduleTitle !== null && { title: row.scheduleTitle })}
-        >
-          {row.schedule}
-        </span>
-        {row.trouble !== null && (
-          <>
-            {' · '}
-            <span data-slot="cron-row-trouble" className={TROUBLE[row.trouble.tone]}>
-              {row.trouble.text}
-            </span>
-          </>
-        )}
-        {row.note !== null && (
-          <>
-            {' · '}
-            <span data-slot="cron-row-note">{row.note}</span>
-          </>
-        )}
-      </span>
-    ),
-    meta: (
-      <span className="relative flex min-w-[calc(7*var(--space-1)_+_6*var(--space-0_5))] justify-end">
-        <span
-          data-slot="cron-row-when"
-          data-state={row.verdict.word}
-          className={cn(
-            'font-(family-name:--family-mono) text-mono-sm whitespace-nowrap',
-            WHEN[tone],
-          )}
-        >
-          {row.when}
-        </span>
-        <WeekBars
-          bars={row.bars}
-          label={barsLabel(row)}
-          className="absolute end-0 top-[calc(100%_+_var(--space-1_5))]"
-        />
-      </span>
-    ),
-  };
-}
 
 function trackingItemOf(row: TrackingRowView): MiddleListItem {
   return {
@@ -210,7 +140,11 @@ export function AnalyticsList({
 }: AnalyticsListProps) {
   const sections: MiddleListSection[] = [
     { id: 'tracking', label: A.GROUP_TITLE.tracking, items: [trackingItemOf(tracking)] },
-    ...groups.map((g) => ({ id: g.id, label: g.title, items: g.rows.map(cronItemOf) })),
+    ...groups.map((g) => ({
+      id: g.id,
+      label: g.title,
+      items: g.rows.map((r) => familyCronItemOf(r)),
+    })),
     { id: 'byHand', label: A.GROUP_TITLE.byHand, items: byHand.map(byHandItemOf) },
   ];
   return (
