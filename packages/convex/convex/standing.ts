@@ -27,15 +27,25 @@
  */
 
 import {
+  type CronReport,
+  DORMANT_ORDERS,
+  DORMANT_PAGE_ENTRIES,
+  DORMANT_STATES_MAX,
   type DormancyReason,
+  type DormantOrder,
+  dormantName,
+  formatSeason,
   INACTIVE_SEASONS,
   isActive,
   MAX_STANDING_NOTE_LENGTH,
   RETENTION_REASONS,
   type RetentionReason,
   retentionReason,
-  seasonOf,
+  SCOPE_ALL,
+  STANDING_BEAT_MS,
+  STANDING_STALE_MS,
   standingOf,
+  standingWindow,
 } from '@skating/core';
 import { ConvexError, v } from 'convex/values';
 import { internal } from './_generated/api';
@@ -46,8 +56,10 @@ import {
   internalQuery,
   type MutationCtx,
   mutation,
+  type QueryCtx,
   query,
 } from './_generated/server';
+import { DRY_RUN_NOTE } from './importRuns';
 import { requireCapability } from './lib/auth';
 import { resolveSurvivor } from './lib/bodies';
 import { isProdDeployment } from './lib/deployment';
@@ -57,11 +69,13 @@ import {
   asItem,
   clearFailure,
   type ItemBudget,
+  type Limits,
   MiB,
   recordFailure,
   runIsolated,
   runItem,
 } from './lib/recurringWork';
+import { type DormantEntryInput, writeDormantPage } from './lib/rolloverDormant';
 import {
   activateBody,
   anyFavorite,
@@ -72,6 +86,7 @@ import {
   SAVED_PUT_IN_TAB_READ,
   savedPutInsOf,
 } from './lib/standing';
+import { literals } from './lib/validators';
 import { bodyAttachmentKind } from './waterBodies';
 
 // ── The moderator's hand ───────────────────────────────────────────────────────────────────────
@@ -387,15 +402,90 @@ export const seedStanding = internalMutation({
 // ── The rollover ───────────────────────────────────────────────────────────────────────────────
 
 /**
+ * **Where a standing walk's bodies come from** (provisional D421): the July pass walks the whole
+ * stored corpus by id — authoritative, and it clears the daily retry's failures on bodies no longer
+ * active; a dry run walks the Bodies library's active lane, largest first, and decides each body by
+ * the same rule (`rolloverOne`, which re-reads the body and answers `notActive` for a stale row), so it
+ * costs the active bodies' rule reads only and its going-dormant list comes out largest first across
+ * every page.
+ *
+ * ⚠ **The one line the founder's answer changes**: *walk the corpus for both* is `return 'corpus';`
+ * here. Everything else — the page's read, the single-body step, the list's order — follows from it.
+ */
+export function walkSourceOf(apply: boolean): WalkSource {
+  return apply ? 'corpus' : 'library';
+}
+export type WalkSource = 'corpus' | 'library';
+
+/** How a walk's going-dormant list is ordered, from where it walks (core's `DORMANT_ORDERS`). */
+export function dormantOrderOf(source: WalkSource): DormantOrder {
+  return source === 'library' ? 'areaDesc' : 'walk';
+}
+
+/** The library's active lane, largest first (an unknown area sorts last: core's `unknownLastKeys`). */
+function activeLane(ctx: QueryCtx) {
+  return ctx.db
+    .query('bodyLibraryRows')
+    .withIndex('by_scope_lane_area_desc', (q) => q.eq('scope', SCOPE_ALL).eq('lane', 'active'))
+    .order('desc');
+}
+
+/** One body a page will decide: its id, and what the page already has in hand about it. */
+interface WalkItem {
+  id: Id<'waterBodies'>;
+  /** The body itself, when the page walks the corpus. */
+  body?: Doc<'waterBodies'>;
+  /** Its library row's completeness, when the page walks the library. */
+  complete?: { have: number; of: number };
+}
+
+/**
+ * One page of a walk's source, at most `numItems`, every row charged at its table's worst case: the
+ * corpus by id, or the library's active lane largest first ({@link walkSourceOf}).
+ */
+async function readWalkPage(
+  ctx: QueryCtx,
+  source: WalkSource,
+  reads: ReadBudget,
+  numItems: number,
+  cursor: string | undefined,
+): Promise<{ items: WalkItem[]; continueCursor: string; isDone: boolean }> {
+  if (source === 'corpus') {
+    const page = await reads.page('waterBody', numItems, (n) =>
+      ctx.db.query('waterBodies').paginate({ cursor: cursor ?? null, numItems: n }),
+    );
+    return {
+      items: page.page.map((body) => ({ id: body._id, body })),
+      continueCursor: page.continueCursor,
+      isDone: page.isDone,
+    };
+  }
+  const page = await reads.page('bodyLibraryRow', numItems, (n) =>
+    activeLane(ctx).paginate({ cursor: cursor ?? null, numItems: n }),
+  );
+  return {
+    items: page.page.map((row) => ({
+      id: row.waterBodyId,
+      complete: { have: row.completeHave, of: row.completeOf },
+    })),
+    continueCursor: page.continueCursor,
+    isDone: page.isDone,
+  };
+}
+
+/**
  * One page of the season rollover: every active body with no evidence of use in the retention
- * window, no standing human decision and no saved put-in becomes dormant (`inactive`).
+ * window, no standing human decision and no saved put-in becomes dormant (`inactive`) — or, dry, is
+ * counted as one that would.
  *
  * `season` is the season being rolled *into*; the window is the `INACTIVE_SEASONS` before it — see
  * `inactivityCutoffMs`. Up to six index reads per active body (three for `lastActivityAt`, one for a
  * favorite, and the saved-put-in rule's two bounded reads — its visible rows, then its hidden
- * coordinates only when it has any: `savedPutInsOf`) plus the demotion's own, each body in its own
- * nested transaction (below). `retainedBy` names what kept each retained body, first reason first (see
- * `retentionReason`): its `put_in` count is the bodies only a put-in kept (D245).
+ * coordinates only when it has any: `savedPutInsOf`), one for its library row when it goes dormant,
+ * plus the demotion's own, each body in its own nested transaction (below). `retainedBy` names what
+ * kept each retained body, first reason first (see `retentionReason`): its `put_in` count is the bodies
+ * only a put-in kept (D245). `dormant` is the page's share of the going-dormant list (provisional
+ * D422), in the order the page met them.
  */
 export const demoteInactiveBodies = internalMutation({
   args: {
@@ -405,83 +495,141 @@ export const demoteInactiveBodies = internalMutation({
     apply: v.optional(v.boolean()),
   },
   handler: async (ctx, { season, cursor, batchSize, apply }): Promise<RolloverPage> => {
-    // **Sized from the worst-case row** (D258): every body read is charged at the document limit
-    // (`lib/readBudget`), with one body's decision kept back past the page, so a page of the
-    // heaviest outlines still fits. Each body is then decided in its own nested transaction under its
-    // own limits (`BODY_ITEM`): a body that throws — or whose own reads run past them — fails alone,
-    // recorded for the daily retry, and stays active. A page that cannot afford its next body throws,
-    // and the walk retries it smaller from the same position (`runStandingRollover`).
-    const reads = new ReadBudget();
+    // **Sized from the worst-case row, under half a transaction** (D258; provisional D428): every row
+    // read is charged at the document limit (`lib/readBudget`) against the page's 8 MiB ceiling, with
+    // one body's decision and the reserve past it kept back, so a page of the heaviest rows still
+    // fits. Each body is then decided in its own nested transaction under its own limits
+    // (`BODY_ITEM`): a body that throws — or whose own reads run past them — fails alone, recorded for
+    // the daily retry, and stays active. A page that cannot afford its next body under the ceiling
+    // throws, and the walk retries it smaller from the same position (`runStandingRollover`).
+    const source = walkSourceOf(apply === true);
+    const reads = pageBudget();
     const numItems = rolloverPageSize(reads, batchSize);
-    const page = await reads.page('waterBody', numItems, (n) =>
-      ctx.db.query('waterBodies').paginate({ cursor: cursor ?? null, numItems: n }),
-    );
+    const page = await readWalkPage(ctx, source, reads, numItems, cursor);
     const kept = { notActive: 0, retained: 0 };
     const retainedBy = emptyRetainedBy();
+    const dormant: DormantEntryInput[] = [];
     let demoted = 0;
     let failed = 0;
     const now = Date.now();
-    for (const body of page.page) {
+    for (const item of page.items) {
       // Not active: nothing to decide, so no nested transaction and no second read of its outline —
       // the rule's own first step (`rolloverBody`), taken here for most of the corpus. A failure it
-      // had is cleared as `rolloverOne` would (an applied run only).
-      if (!isActive(body)) {
+      // had is cleared as `rolloverOne` would (an applied run only). A library row is in the active
+      // lane, so it is always decided (and a stale one answers `notActive` there).
+      if (item.body !== undefined && !isActive(item.body)) {
         kept.notActive++;
-        if (apply === true) await clearFailure(ctx, 'standingRollover', body._id);
+        if (apply === true) await clearFailure(ctx, 'standingRollover', item.id);
         continue;
       }
-      if (!(await affords(ctx, BODY_ITEM))) {
+      if (!(await affords(ctx, BODY_ITEM)) || !(await affordsUnderCeiling(ctx, BODY_ITEM))) {
         throw new OverBudget('standing.demoteInactiveBodies: a page that could not finish');
       }
-      const one = await runIsolated<{ verdict: string }>(
+      const one = await runIsolated<RolloverOneResult>(
         ctx,
         internal.standing.rolloverOne,
-        { season, waterBodyId: body._id, ...(apply !== undefined ? { apply } : {}) },
+        {
+          season,
+          waterBodyId: item.id,
+          ...(apply !== undefined ? { apply } : {}),
+          ...(item.complete !== undefined ? { complete: item.complete } : {}),
+        },
         BODY_ITEM.limits,
       );
       if (!one.ok) {
         failed++;
         // A dry run decides nothing, so it records nothing (D258).
         if (apply === true) {
-          await recordFailure(ctx, 'standingRollover', body._id, one.errorClass, now, {
+          await recordFailure(ctx, 'standingRollover', item.id, one.errorClass, now, {
             scope: String(season),
           });
         }
         continue;
       }
-      const { verdict } = one.value;
+      const { verdict, entry } = one.value;
       if (verdict === 'notActive') kept.notActive++;
-      else if (verdict === 'demoted') demoted++;
-      else if (verdict.startsWith('retained:')) {
+      else if (verdict === 'demoted') {
+        demoted++;
+        if (entry !== undefined) dormant.push({ waterBodyId: item.id, ...entry });
+      } else if (verdict.startsWith('retained:')) {
         kept.retained++;
         const r = verdict.slice('retained:'.length) as RetentionReason;
         if (r in retainedBy) retainedBy[r]++;
       }
     }
+    await logPageMetrics(ctx, source, apply === true, {
+      scanned: page.items.length,
+      demoted,
+      retained: kept.retained,
+      failed,
+    });
     return {
       applied: apply === true,
-      scanned: page.page.length,
+      scanned: page.items.length,
       demoted,
       failed,
       kept,
       retainedBy,
+      dormant,
       cursor: page.continueCursor,
       isDone: page.isDone,
     };
   },
 });
 
-/** One body's decision at the rollover, isolated: the rule's reads and the demotion's writes. */
-const BODY_ITEM: ItemBudget = {
-  limits: { bytesRead: 8 * MiB, documentsRead: 2000, databaseQueries: 200, documentsWritten: 500 },
-  reserve: { bytesRead: 1 * MiB, documentsRead: 100, databaseQueries: 50, documentsWritten: 100 },
+/**
+ * **Half a transaction** (provisional D428, after D405): what one rollover page lets itself spend —
+ * about half of each of Convex's per-transaction limits (16 MiB read, 32,000 documents read, 4,096
+ * index ranges, 16,000 documents written), checked against what the page has really spent
+ * (`getTransactionMetrics().*.used`), nested decisions included, before each body.
+ */
+export const ROLLOVER_PAGE_CEILING: Limits = {
+  bytesRead: 8 * MiB,
+  documentsRead: 16_000,
+  databaseQueries: 2_048,
+  documentsWritten: 8_000,
 };
 
 /**
- * How many bodies a rollover page reads for a requested `batchSize`: the request, capped by what the
- * read budget affords at a worst-case outline each with one body's decision kept back. The walk
- * halves from this — never from the request — so a retry is always a smaller read than the page that
- * failed (a request of 100 reads the same three bodies as one of 3).
+ * One body's decision at the rollover, isolated: the rule's reads, its library row, and the
+ * demotion's writes (the body's scores, its open tasks' rank, its map cells and its bays', its
+ * weather membership, the audit row that refreshes its library row). 4 MiB of reads: a body at the
+ * corpus's largest real outline (~450 KB) reads it a few times over and still has room; with the
+ * reserve and a page of three worst-case rows it fits the 8 MiB ceiling. A body that reads past it
+ * fails alone and is retried daily.
+ */
+export const ROLLOVER_BODY_ITEM: ItemBudget = {
+  limits: { bytesRead: 4 * MiB, documentsRead: 2000, databaseQueries: 200, documentsWritten: 500 },
+  reserve: { bytesRead: 1 * MiB, documentsRead: 100, databaseQueries: 50, documentsWritten: 100 },
+};
+const BODY_ITEM = ROLLOVER_BODY_ITEM;
+
+const LIMIT_KEYS = ['bytesRead', 'documentsRead', 'databaseQueries', 'documentsWritten'] as const;
+
+/**
+ * Whether this page can still decide one more body at its whole limits, with the reserve past it,
+ * under {@link ROLLOVER_PAGE_CEILING} — read from what the transaction has really spent. Asked beside
+ * `affords` (Convex's real remaining), which a nested call's own limits still need.
+ */
+export async function affordsUnderCeiling(ctx: QueryCtx, item: ItemBudget): Promise<boolean> {
+  const m = await ctx.meta.getTransactionMetrics();
+  return LIMIT_KEYS.every(
+    (k) => m[k].used + item.limits[k] + item.reserve[k] <= ROLLOVER_PAGE_CEILING[k],
+  );
+}
+
+/** A page's read budget: the ceiling's bytes, every row at its worst. */
+function pageBudget(): ReadBudget {
+  return new ReadBudget(ROLLOVER_PAGE_CEILING.bytesRead);
+}
+
+/**
+ * How many rows a rollover page reads for a requested `batchSize`: the request, capped by what the
+ * page's budget ({@link ROLLOVER_PAGE_CEILING}) affords at a worst-case row each, with one body's
+ * decision and its reserve kept back — three (8 MiB less 4 + 1 MiB, at 1 MiB a row). The walk halves
+ * from this — never from the request — so a retry is always a smaller read than the page that failed
+ * (a request of 100 reads the same three rows as one of 3). The corpus's rows and the library's are
+ * both at the document limit (an uncapped outline; an uncapped name), so either source sizes alike.
  */
 export function rolloverPageSize(reads: ReadBudget, batchSize: number | undefined): number {
   return sizePage(reads, 'waterBody', {
@@ -490,18 +638,49 @@ export function rolloverPageSize(reads: ReadBudget, batchSize: number | undefine
   });
 }
 
-/** One body's verdict at the rollover — not active, kept (and why), or made dormant. */
-type RolloverVerdict = 'notActive' | 'demoted' | { retained: RetentionReason };
+/**
+ * The page's one log line (counts only, as Analytics' links and Retention's chains log theirs), so the
+ * local-backend proof — and a deployment's logs — read each page's documents, ranges and bytes.
+ */
+async function logPageMetrics(
+  ctx: QueryCtx,
+  source: WalkSource,
+  applied: boolean,
+  c: { scanned: number; demoted: number; retained: number; failed: number },
+): Promise<void> {
+  const m = await ctx.meta.getTransactionMetrics();
+  console.log(
+    `standing rollover page (${source}): ${c.scanned} read, ${c.demoted} ${applied ? 'made dormant' : 'would go dormant'}, ` +
+      `${c.retained} kept, ${c.failed} failed; ` +
+      `${m.documentsRead.used} documents read, ${m.databaseQueries.used} index ranges, ` +
+      `${m.bytesRead.used} bytes read, ${m.documentsWritten.used} written`,
+  );
+}
+
+/** What the going-dormant list keeps about one body, as `rolloverOne` hands it back: a place. */
+interface DormantFacts {
+  name: string;
+  states: string[];
+  areaSqM: number | null;
+  completeHave: number | null;
+  completeOf: number | null;
+}
+
+/** One body's verdict at the rollover — not active, kept (and why), or made dormant (and its entry). */
+type RolloverVerdict = 'notActive' | { demoted: DormantFacts } | { retained: RetentionReason };
 
 /**
  * **The rollover's rule for one body** — the one place it is decided, shared by the page and the
- * body-at-a-time path D258 added for a page that throws. Unchanged by D258.
+ * body-at-a-time path D258 added for a page that throws. Unchanged by D258; since B01-8h-2 a body it
+ * makes (or would make) dormant also hands back its entry on the going-dormant list, read before the
+ * demotion so a dry run and the July pass describe a body alike.
  */
 async function rolloverBody(
   ctx: MutationCtx,
   body: Doc<'waterBodies'>,
   season: number,
   apply: boolean,
+  complete: { have: number; of: number } | undefined,
 ): Promise<RolloverVerdict> {
   if (!isActive(body)) return 'notActive';
   const reason = retentionReason(
@@ -514,35 +693,71 @@ async function rolloverBody(
     season,
   );
   if (reason !== null) return { retained: reason };
+  const entry = await dormantFactsOf(ctx, body, complete);
   if (apply) await demoteBody(ctx, body, { reason: 'inactive' });
-  return 'demoted';
+  return { demoted: entry };
 }
 
 /**
- * The one body at a position of the rollover's walk and where the next starts — read only when a
- * page of a single body has failed (D258), to record that body and step past it. One document always
- * fits a transaction (the document limit is 1 MiB).
+ * A body's entry on the going-dormant list: its name and states cut to core's bounds, its area, and
+ * *what it has* — the library row's completeness, handed in when the page walked the library, else
+ * read (`bodyLibraryRows.by_body`, one point range); `null`s with no row.
+ */
+async function dormantFactsOf(
+  ctx: QueryCtx,
+  body: Doc<'waterBodies'>,
+  complete: { have: number; of: number } | undefined,
+): Promise<DormantFacts> {
+  let have = complete ?? null;
+  if (have === null) {
+    const row = await ctx.db
+      .query('bodyLibraryRows')
+      .withIndex('by_body', (q) => q.eq('waterBodyId', body._id).eq('scope', SCOPE_ALL))
+      .first();
+    if (row !== null) have = { have: row.completeHave, of: row.completeOf };
+  }
+  const area = body.surfaceAreaSqM;
+  return {
+    name: dormantName(body.name),
+    states: (body.states ?? []).slice(0, DORMANT_STATES_MAX),
+    areaSqM: area !== undefined && Number.isFinite(area) && area > 0 ? area : null,
+    completeHave: have?.have ?? null,
+    completeOf: have?.of ?? null,
+  };
+}
+
+/**
+ * The one row at a position of the rollover's walk and where the next starts — read only when a page
+ * of a single row has failed (D258), to record that body and step past it. One document always fits
+ * a transaction (the document limit is 1 MiB). Reads the walk's own source ({@link walkSourceOf}).
  */
 export const rolloverBodyAt = internalQuery({
-  args: { cursor: v.optional(v.string()) },
+  args: { cursor: v.optional(v.string()), apply: v.optional(v.boolean()) },
   handler: async (
     ctx,
-    { cursor },
+    { cursor, apply },
   ): Promise<{ id: Id<'waterBodies'> | null; cursor: string; isDone: boolean }> => {
-    const page = await ctx.db
-      .query('waterBodies')
-      .paginate({ cursor: cursor ?? null, numItems: 1 });
-    return { id: page.page[0]?._id ?? null, cursor: page.continueCursor, isDone: page.isDone };
+    const page = await readWalkPage(ctx, walkSourceOf(apply === true), new ReadBudget(), 1, cursor);
+    return { id: page.items[0]?.id ?? null, cursor: page.continueCursor, isDone: page.isDone };
   },
 });
+
+/** `rolloverOne`'s answer: its verdict, and for a body made (or that would be made) dormant, its entry. */
+type RolloverOneResult = { verdict: string; entry?: DormantFacts };
 
 /**
  * One body at the rollover, as its own (nested) transaction (D258): how every page decides each of
  * its bodies, and the daily retry's path for a body it could not decide. The rule is `rolloverBody`.
+ * `complete` is the library row's completeness when the caller already has it (a dry run's page).
  */
 export const rolloverOne = internalMutation({
-  args: { season: v.number(), waterBodyId: v.string(), apply: v.optional(v.boolean()) },
-  handler: (ctx, { season, waterBodyId, apply }): Promise<{ verdict: string }> =>
+  args: {
+    season: v.number(),
+    waterBodyId: v.string(),
+    apply: v.optional(v.boolean()),
+    complete: v.optional(v.object({ have: v.number(), of: v.number() })),
+  },
+  handler: (ctx, { season, waterBodyId, apply, complete }): Promise<RolloverOneResult> =>
     asItem(waterBodyId, async () => {
       const id = ctx.db.normalizeId('waterBodies', waterBodyId);
       const body = id ? await ctx.db.get(id) : null;
@@ -553,9 +768,11 @@ export const rolloverOne = internalMutation({
         if (apply === true) await clearFailure(ctx, 'standingRollover', waterBodyId);
         return { verdict: 'gone' };
       }
-      const verdict = await rolloverBody(ctx, body, season, apply === true);
+      const verdict = await rolloverBody(ctx, body, season, apply === true, complete);
       if (apply === true) await clearFailure(ctx, 'standingRollover', waterBodyId);
-      return { verdict: typeof verdict === 'string' ? verdict : `retained:${verdict.retained}` };
+      if (typeof verdict === 'string') return { verdict };
+      if ('retained' in verdict) return { verdict: `retained:${verdict.retained}` };
+      return { verdict: 'demoted', entry: verdict.demoted };
     }),
 });
 
@@ -567,6 +784,8 @@ type RolloverPage = {
   failed: number;
   kept: { notActive: number; retained: number };
   retainedBy: Record<RetentionReason, number>;
+  /** The bodies this page made (or would make) dormant, in the order it met them. */
+  dormant: DormantEntryInput[];
   cursor: string;
   isDone: boolean;
 };
@@ -578,6 +797,33 @@ function emptyRetainedBy(): Record<RetentionReason, number> {
     number
   >;
 }
+
+/** One entry on the going-dormant list, as an argument (`rolloverDormantPages.entries`' shape). */
+const dormantEntryArg = v.object({
+  waterBodyId: v.id('waterBodies'),
+  name: v.string(),
+  states: v.array(v.string()),
+  areaSqM: v.union(v.number(), v.null()),
+  completeHave: v.union(v.number(), v.null()),
+  completeOf: v.union(v.number(), v.null()),
+});
+
+/**
+ * Keep one page of a walk's going-dormant list (provisional D422) — the walk's only write to
+ * `rolloverDormantPages`, through the list's one writer (`lib/rolloverDormant.writeDormantPage`).
+ * One insert of at most `DORMANT_PAGE_ENTRIES` entries; the walk numbers the pages.
+ */
+export const keepDormantPage = internalMutation({
+  args: {
+    runId: v.id('importRuns'),
+    season: v.number(),
+    applied: v.boolean(),
+    page: v.number(),
+    order: literals(DORMANT_ORDERS),
+    entries: v.array(dormantEntryArg),
+  },
+  handler: (ctx, args) => writeDormantPage(ctx, { ...args, now: Date.now() }),
+});
 
 /**
  * The campaign id a season's rollover is recorded under — one live row per season, by construction.
@@ -591,14 +837,61 @@ export function rolloverCampaignId(season: number, apply: boolean): string {
 
 /**
  * How long a `running` rollover row is trusted before the gate treats it as a dead action and
- * retries. A live pass over 25,000 bodies at 100 a page is minutes; six hours is generous and still
- * inside the July window.
+ * retries — core's `STANDING_STALE_MS`, the rule the page and the presses read too. A live pass over
+ * 25,000 bodies at three a page is thousands of short transactions, well under an hour; six hours is
+ * generous and still inside the July window.
  */
-const ROLLOVER_STALE_MS = 6 * 60 * 60 * 1000;
+export const ROLLOVER_STALE_MS = STANDING_STALE_MS;
+
+/** A walk's running tallies: what its beats and its finish write, and what a continuation carries. */
+interface WalkTally {
+  pages: number;
+  scanned: number;
+  demoted: number;
+  retained: number;
+  failed: number;
+  dormantPages: number;
+  retainedBy: Record<RetentionReason, number>;
+}
 
 /**
- * The whole rollover, as a run: opens an `importRuns` row, walks every page, closes it. An action
- * because it pages (one paginated query per function), like `regionStats.recompute`.
+ * **A walk's counts** — one shape for its beats and its finish (provisional D423), the counts
+ * `machineryRollovers.standingRunView` reads: `pages` (that moved the walk on), `scanned`, `active`
+ * (`dormant + retained + failed`), `demoted` (a dry run's `wouldDemote`), `retained`, `failed`,
+ * `dormantPages` kept, and every `retainedBy.*`.
+ */
+export function walkCounts(t: WalkTally, applied: boolean): { name: string; value: number }[] {
+  return [
+    { name: 'pages', value: t.pages },
+    { name: 'scanned', value: t.scanned },
+    { name: 'active', value: t.demoted + t.retained + t.failed },
+    { name: applied ? 'demoted' : 'wouldDemote', value: t.demoted },
+    { name: 'retained', value: t.retained },
+    // Bodies a page that threw could not decide one at a time — left active, retried daily.
+    { name: 'failed', value: t.failed },
+    { name: 'dormantPages', value: t.dormantPages },
+    // What kept them, first reason first — `retainedBy.put_in` is the bodies only a put-in kept
+    // (D245), the number a dry run before the first live July is for.
+    ...RETENTION_REASONS.map((r) => ({ name: `retainedBy.${r}`, value: t.retainedBy[r] })),
+  ];
+}
+
+/**
+ * The whole rollover, as a run: opens an `importRuns` row (or takes the one a press opened), walks
+ * every page, closes it. An action because it pages (one paginated query per function), like
+ * `regionStats.recompute`.
+ *
+ * - **It beats** (provisional D423): `importRuns.progress` with {@link walkCounts} once
+ *   `STANDING_BEAT_MS` has passed since the last beat, and at each continuation — by the clock, never
+ *   per page — so the stall rule judges a dead walk (`late`, `stalled`) and the page draws it live.
+ * - **It keeps its going-dormant list whole** (the founder's V2 (c), provisional D422): the bodies its
+ *   pages made (or would make) dormant are buffered here and written as one `rolloverDormantPages` row
+ *   each time the buffer reaches `DORMANT_PAGE_ENTRIES`, before every continuation (so a
+ *   continuation's arguments carry a page count, never a buffer) and at its finish, pages numbered 0,
+ *   1, 2… across continuations. A walk that fails keeps what it wrote, and its counts say how far it
+ *   got.
+ * - **A dry run changes nothing but its record** — its run row, its beats, its pages and its
+ *   continuations — and walks the library's active lane ({@link walkSourceOf}).
  *
  * Callable by hand — `pnpm exec convex run standing:runStandingRollover '{"season": 2029}'` — which
  * is also how a dry run is done (`"apply": false`) before the first live July.
@@ -611,7 +904,8 @@ export const runStandingRollover = internalAction({
     /**
      * Where a run that continued itself is (D258): its run row, its position and its tallies so far.
      * A season's pass is thousands of small pages; one invocation walks at most `pagesPerCall` of
-     * them, or four minutes, then schedules the next — never near the action limit.
+     * them, or four minutes, then schedules the next — never near the action limit. Its going-dormant
+     * entries are written before it continues: it carries only how many pages it kept.
      */
     cont: v.optional(
       v.object({
@@ -623,6 +917,7 @@ export const runStandingRollover = internalAction({
         failed: v.number(),
         pages: v.number(),
         retainedBy: v.record(v.string(), v.number()),
+        dormantPages: v.optional(v.number()),
       }),
     ),
     /** Test seam: pages one invocation walks before it continues itself. */
@@ -644,17 +939,22 @@ export const runStandingRollover = internalAction({
     failed: number;
     retainedBy: Record<RetentionReason, number>;
     pages: number;
+    dormantPages: number;
     continued?: true;
   }> => {
+    const applied = apply === true;
+    const order = dormantOrderOf(walkSourceOf(applied));
     const runId =
       cont?.runId ??
       opened ??
       (await ctx.runMutation(internal.importRuns.start, {
         kind: 'standing_rollover',
-        label: `standing rollover into ${season}${apply === true ? '' : ' (dry)'}`,
-        campaignId: rolloverCampaignId(season, apply === true),
+        label: `standing rollover into ${season}${applied ? '' : ' (dry)'}`,
+        campaignId: rolloverCampaignId(season, applied),
         deployment: process.env.CONVEX_CLOUD_URL ?? 'unknown',
         isProd: isProdDeployment(),
+        // A dry run's row says so (`importRuns.isDryRunRow`): a hand mark on it changed no bodies.
+        ...(applied ? {} : { notes: [DRY_RUN_NOTE] }),
         // Every active body, every state (D218): the rollover is never partial by design.
         scope: { pass: 'rollover', complete: true },
         stages: [
@@ -664,16 +964,58 @@ export const runStandingRollover = internalAction({
           },
         ],
       }));
+    const tally: WalkTally = {
+      pages: cont?.pages ?? 0,
+      scanned: cont?.scanned ?? 0,
+      demoted: cont?.demoted ?? 0,
+      retained: cont?.retained ?? 0,
+      failed: cont?.failed ?? 0,
+      dormantPages: cont?.dormantPages ?? 0,
+      retainedBy: emptyRetainedBy(),
+    };
+    for (const r of RETENTION_REASONS) tally.retainedBy[r] = cont?.retainedBy[r] ?? 0;
+    const result = () => ({
+      scanned: tally.scanned,
+      demoted: tally.demoted,
+      retained: tally.retained,
+      failed: tally.failed,
+      retainedBy: tally.retainedBy,
+      pages: tally.pages,
+      dormantPages: tally.dormantPages,
+    });
+
+    // The going-dormant entries not yet kept: never more than a page and one walk page's worth.
+    const buffer: DormantEntryInput[] = [];
+    /** Keep every full page of the buffer — and, with `all`, the partial one left. */
+    const flush = async (all: boolean) => {
+      while (buffer.length >= DORMANT_PAGE_ENTRIES || (all && buffer.length > 0)) {
+        const entries = buffer
+          .slice(0, DORMANT_PAGE_ENTRIES)
+          .map((e) => ({ ...e, states: [...e.states] }));
+        await ctx.runMutation(internal.standing.keepDormantPage, {
+          runId,
+          season,
+          applied,
+          page: tally.dormantPages,
+          order,
+          entries,
+        });
+        buffer.splice(0, entries.length);
+        tally.dormantPages++;
+      }
+    };
+    let lastBeatAt = Date.now();
+    const beat = async () => {
+      await ctx.runMutation(internal.importRuns.progress, {
+        runId,
+        counts: walkCounts(tally, applied),
+      });
+      lastBeatAt = Date.now();
+    };
+
     try {
       let cursor: string | undefined = cont?.cursor;
       let isDone = false;
-      let scanned = cont?.scanned ?? 0;
-      let demoted = cont?.demoted ?? 0;
-      let retained = cont?.retained ?? 0;
-      let failed = cont?.failed ?? 0;
-      const retainedBy = emptyRetainedBy();
-      for (const r of RETENTION_REASONS) retainedBy[r] = cont?.retainedBy[r] ?? 0;
-      let pages = cont?.pages ?? 0;
       const startedAt = Date.now();
       const perCall = Math.max(1, Math.floor(pagesPerCall ?? PAGES_PER_CALL));
       let walked = 0;
@@ -681,10 +1023,13 @@ export const runStandingRollover = internalAction({
       // time, down to a single body; a single body that still fails is recorded (an applied run
       // only) and stepped past. It never re-reads the page that failed at the size that failed.
       // The size a page really reads (`rolloverPageSize`), so every halving shrinks the read.
-      const fullSize = rolloverPageSize(new ReadBudget(), batchSize);
+      const fullSize = rolloverPageSize(pageBudget(), batchSize);
       let size = fullSize;
       while (!isDone) {
         if (walked >= perCall || Date.now() - startedAt > CALL_MS) {
+          // Before it continues: its entries kept, and a beat with the counts it carries on with.
+          await flush(true);
+          await beat();
           await ctx.scheduler.runAfter(0, internal.standing.runStandingRollover, {
             season,
             ...(apply !== undefined ? { apply } : {}),
@@ -693,18 +1038,18 @@ export const runStandingRollover = internalAction({
             cont: {
               runId,
               ...(cursor !== undefined ? { cursor } : {}),
-              scanned,
-              demoted,
-              retained,
-              failed,
-              pages,
-              retainedBy,
+              scanned: tally.scanned,
+              demoted: tally.demoted,
+              retained: tally.retained,
+              failed: tally.failed,
+              pages: tally.pages,
+              retainedBy: tally.retainedBy,
+              dormantPages: tally.dormantPages,
             },
           });
-          return { scanned, demoted, retained, failed, retainedBy, pages, continued: true };
+          return { ...result(), continued: true };
         }
         walked++;
-        pages++;
         const whole = await runItem<RolloverPage>(ctx, internal.standing.demoteInactiveBodies, {
           season,
           batchSize: size,
@@ -715,60 +1060,67 @@ export const runStandingRollover = internalAction({
           const page = whole.value;
           cursor = page.cursor;
           isDone = page.isDone;
-          scanned += page.scanned;
-          demoted += page.demoted;
-          failed += page.failed;
-          retained += page.kept.retained;
-          for (const r of RETENTION_REASONS) retainedBy[r] += page.retainedBy[r];
+          tally.pages++;
+          tally.scanned += page.scanned;
+          tally.demoted += page.demoted;
+          tally.failed += page.failed;
+          tally.retained += page.kept.retained;
+          for (const r of RETENTION_REASONS) tally.retainedBy[r] += page.retainedBy[r];
+          buffer.push(...page.dormant);
+          await flush(false);
           size = fullSize;
-          continue;
-        }
-        if (size > 1) {
+        } else if (size > 1) {
           size = Math.floor(size / 2);
-          continue;
-        }
-        const at: { id: Id<'waterBodies'> | null; cursor: string; isDone: boolean } =
-          await ctx.runQuery(internal.standing.rolloverBodyAt, {
-            ...(cursor !== undefined ? { cursor } : {}),
-          });
-        if (at.id !== null) {
-          scanned++;
-          failed++;
-          if (apply === true) {
-            await ctx.runMutation(internal.recurringJobs.settle, {
-              job: 'standingRollover',
-              failed: [{ key: at.id, errorClass: whole.errorClass, scope: String(season) }],
-              succeeded: [],
+        } else {
+          const at: { id: Id<'waterBodies'> | null; cursor: string; isDone: boolean } =
+            await ctx.runQuery(internal.standing.rolloverBodyAt, {
+              ...(cursor !== undefined ? { cursor } : {}),
+              ...(apply !== undefined ? { apply } : {}),
             });
+          if (at.id !== null) {
+            tally.scanned++;
+            tally.failed++;
+            if (applied) {
+              await ctx.runMutation(internal.recurringJobs.settle, {
+                job: 'standingRollover',
+                failed: [{ key: at.id, errorClass: whole.errorClass, scope: String(season) }],
+                succeeded: [],
+              });
+            }
           }
+          tally.pages++;
+          cursor = at.cursor;
+          isDone = at.isDone;
+          size = fullSize;
         }
-        cursor = at.cursor;
-        isDone = at.isDone;
-        size = fullSize;
+        if (Date.now() - lastBeatAt >= STANDING_BEAT_MS) await beat();
       }
+      await flush(true);
       await ctx.runMutation(internal.importRuns.finish, {
         runId,
         status: 'succeeded',
         // A dry run changed nothing, so it asks for no registry reconcile (D258).
-        applied: apply === true,
-        counts: [
-          { name: 'scanned', value: scanned },
-          { name: apply === true ? 'demoted' : 'wouldDemote', value: demoted },
-          { name: 'retained', value: retained },
-          // Bodies a page that threw could not decide one at a time — left active, retried daily.
-          { name: 'failed', value: failed },
-          // What kept them, first reason first — `retainedBy.put_in` is the bodies only a put-in
-          // kept (D245), the number a dry run before the first live July is for.
-          ...RETENTION_REASONS.map((r) => ({ name: `retainedBy.${r}`, value: retainedBy[r] })),
-        ],
+        applied,
+        counts: walkCounts(tally, applied),
       });
-      return { scanned, demoted, retained, failed, retainedBy, pages };
+      return result();
     } catch (err) {
+      // Keep what the walk can of its list, so its pages say how far it got; a page it can't keep
+      // is lost with the error, which the run row carries.
+      try {
+        await flush(true);
+      } catch {
+        // The finish below still records the failure and the counts so far.
+      }
       await ctx.runMutation(internal.importRuns.finish, {
         runId,
         status: 'failed',
         error: err instanceof Error ? err.message : String(err),
-        notes: ['Partial rollover — re-run; demotions already made are idempotent.'],
+        counts: walkCounts(tally, applied),
+        notes: [
+          ...(applied ? [] : [DRY_RUN_NOTE]),
+          'Partial rollover — re-run; demotions already made are idempotent.',
+        ],
       });
       throw err;
     }
@@ -781,21 +1133,43 @@ const PAGES_PER_CALL = 400;
 const CALL_MS = 4 * 60 * 1000;
 
 /**
- * The daily cron's entry point, gated on the season boundary.
+ * The tick's report when it starts the walk (provisional D429): one run row on the cron's drawer,
+ * whose words send the reader to the walk's own record on Corpus. Records, never conditions (D3).
+ */
+export function standingStartReport(
+  season: number,
+  prior: Pick<Doc<'importRuns'>, 'status'> | null,
+): CronReport {
+  const into = `the July pass into ${formatSeason(season)}`;
+  const detail =
+    prior === null
+      ? `Started ${into} · its run is on Corpus`
+      : prior.status === 'failed'
+        ? `Started ${into} again, since the last try failed · its run is on Corpus`
+        : `Started ${into} again, since the last try stopped answering · its run is on Corpus`;
+  return { worked: true, detail, counts: { started: 1 } };
+}
+
+/**
+ * The daily cron's entry point, gated on the season boundary — at a fixed 03:05 UTC (provisional
+ * D424, `ROLLOVER_DAILY_TIMES`).
  *
- * A daily interval with a date check rather than a `crons.cron` expression, for the reason
+ * A daily tick with a date check rather than a `crons.cron` expression, for the reason
  * `recurrence.maybeRunRollover` gives: it keeps `crons.ts` uniform and makes the pass retryable
- * across the first two weeks of July. The run row is the idempotence stamp — a `running` or
- * `succeeded` row for this season means nothing to do; a `failed` one is retried tomorrow.
+ * across the first two weeks of July. The window is core's `standingWindow` (1–14 July UTC), the one
+ * rule the page reads too. The run row is the idempotence stamp — a `running` or `succeeded` row for
+ * this season means nothing to do; a `failed` one (or a `running` one past `ROLLOVER_STALE_MS`) is
+ * started again. **A run only when it starts the walk** (provisional D429): then it reports `worked`
+ * ({@link standingStartReport}); every other tick is quiet. A walk that fails on the window's last day
+ * stays failed until next July's window (the walk's own record says how far it got).
  */
 export const maybeRunStandingRollover = internalMutation({
   args: {},
   handler: async (ctx) => {
     const now = Date.now();
-    const date = new Date(now);
-    // July 1–14 UTC (D63's boundary is UTC). Two weeks so a failed run has room to retry.
-    if (date.getUTCMonth() !== 6 || date.getUTCDate() > 14) return { ran: false as const };
-    const season = seasonOf(now);
+    const window = standingWindow(now);
+    if (!window.inWindow) return { ran: false as const };
+    const season = window.season;
     const prior = await ctx.db
       .query('importRuns')
       .withIndex('by_campaign', (q) => q.eq('campaignId', rolloverCampaignId(season, true)))
@@ -812,6 +1186,6 @@ export const maybeRunStandingRollover = internalMutation({
       season,
       apply: true,
     });
-    return { ran: true as const, season };
+    return { ran: true as const, season, cronReport: standingStartReport(season, prior) };
   },
 });
