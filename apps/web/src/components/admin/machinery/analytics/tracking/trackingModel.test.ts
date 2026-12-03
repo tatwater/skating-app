@@ -82,6 +82,20 @@ describe('the table', () => {
     expect(trackingHeadOf(QUIET_TRACKING, NOW)).toEqual([{ text: T.ALL_ON_TIME, tone: null }]);
   });
 
+  it('never says everything was written on time when nothing was written', () => {
+    const none = {
+      ...QUIET_TRACKING,
+      lastRollup: null,
+      metrics: QUIET_TRACKING.metrics.map((m) => ({
+        ...m,
+        date: null,
+        updatedAt: null,
+        digest: null,
+      })),
+    };
+    expect(trackingHeadOf(none, NOW)).toEqual([{ text: T.neverCount(43), tone: null }]);
+  });
+
   it('draws every state at once, each by the one rule', () => {
     const s = statesOf(EVERY_STATE);
     expect(s.flag_queue_depth).toBe('failed');
@@ -300,11 +314,11 @@ describe('when it was last written', () => {
     date: '2026-10-14',
     updatedAt: Date.UTC(2026, 9, 14, 18, 10, 2),
   };
-  it('is the UTC day and the write’s clock in the viewer’s zone, for a six-hourly one', () => {
+  it('is the write’s own day and clock in the viewer’s zone, for a six-hourly one', () => {
     expect(lastWrittenWords(row, 'UTC')).toBe('Wed 14 Oct · 18:10');
     expect(lastWrittenWords(row, 'America/New_York')).toBe('Wed 14 Oct · 14:10');
-    // Far east the clock is the next morning; the day stays the row's UTC day.
-    expect(lastWrittenWords(row, 'Asia/Tokyo')).toBe('Wed 14 Oct · 03:10');
+    // Far east the write is the next morning: its own day, never the UTC day beside a local clock.
+    expect(lastWrittenWords(row, 'Asia/Tokyo')).toBe('Thu 15 Oct · 03:10');
     expect(lastWrittenWords(row, 'Pacific/Honolulu')).toBe('Wed 14 Oct · 08:10');
   });
   it('is the day alone for the weekly sweep, a counter and the catalog', () => {
@@ -331,6 +345,22 @@ describe('a metric’s 14 days', () => {
     const days = trendDaysOf(COMMENTS_TREND, NOW);
     expect(days.find((x) => x.kind === 'notRecorded')?.figure).toBe(T.dayNotRecorded);
     expect(days.some((x) => x.figure === 'at least 5,000')).toBe(true);
+  });
+  it('says a written day of a record with no one-line figure so, with no bar', () => {
+    const cov = metricDigestOf({
+      metric: 'state_coverage',
+      meta: { 'VT:bodies': 9, 'VT:reports': 2 },
+    });
+    const days = trendDaysOf(
+      { metric: 'state_coverage', days: [{ date: '2026-10-14', updatedAt: NOW, digest: cov }] },
+      NOW,
+    );
+    expect(days[13]).toMatchObject({
+      kind: 'written',
+      value: null,
+      figure: T.NO_FIGURE,
+      height: 0,
+    });
   });
   it('draws every day a gap when none was written', () => {
     const days = trendDaysOf(EMPTY_TREND, NOW);

@@ -6,7 +6,7 @@ import {
   type MetricKey,
 } from '@skating/core';
 import { useNavigate, useSearch } from '@tanstack/react-router';
-import { type ReactNode, useCallback, useMemo, useRef, useState } from 'react';
+import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { useRole } from '@/lib/useRole';
 
@@ -84,6 +84,27 @@ const same = <T,>(a: T, b: T) => a === b || JSON.stringify(a) === JSON.stringify
 const anyOpen = (s: AnalyticsSearch) =>
   s.job !== undefined || s.show !== undefined || s.metric !== undefined;
 
+/** The newest run as the runs read has it: its start, and whether every part has reported. */
+export function rollupPhaseOf(
+  run: Pick<CronRunView, 'startedAt' | 'counts'> | undefined,
+): string | null {
+  if (run === undefined) return null;
+  const c = run.counts ?? {};
+  const reported = (c.linksDone ?? 0) + (c.linksFailed ?? 0);
+  return `${run.startedAt}:${reported >= (c.links ?? 0) ? 'done' : 'open'}`;
+}
+
+/** The same for the run `catalog` holds, judged against that run's part count. */
+export function heldRollupPhaseOf(
+  held: RollupLinksRead | null | undefined,
+  run: Pick<CronRunView, 'startedAt' | 'counts'> | undefined,
+): string | null {
+  if (held == null) return null;
+  const parts =
+    run !== undefined && run.startedAt === held.startedAt ? (run.counts?.links ?? 0) : 0;
+  return `${held.startedAt}:${held.more || held.links.length >= parts ? 'done' : 'open'}`;
+}
+
 export function AnalyticsRoute(): ReactNode {
   const navigate = useNavigate();
   const { can } = useRole();
@@ -116,6 +137,16 @@ export function AnalyticsRoute(): ReactNode {
     ? shownRollupRunOf(catalog?.lastRollup, runs, search.run)
     : ({ kind: 'newest' } as const);
   const olderAt = shownRun.kind === 'older' ? shownRun.startedAt : null;
+  // The runs read is live while the rollup shows; `catalog` rests ten minutes after a change. When
+  // the runs read has a newer run than `catalog`'s, or that run has finished reporting while
+  // `catalog` still holds it part-filled, the rest ends: at most two reads a run, so the parts and
+  // their tiles never sit behind *Reported back* (a press of *Run now* lands the same way).
+  const wakeCatalog = pacedCatalog.wake;
+  const runsPhase = rollupPhaseOf(runs?.[0]);
+  const heldPhase = heldRollupPhaseOf(catalog?.lastRollup, runs?.[0]);
+  useEffect(() => {
+    if (runsPhase !== null && runsPhase !== heldPhase) wakeCatalog();
+  }, [runsPhase, heldPhase, wakeCatalog]);
   const { reads: linkReads } = useConsoleReadSet({
     links:
       canRead && olderAt !== null

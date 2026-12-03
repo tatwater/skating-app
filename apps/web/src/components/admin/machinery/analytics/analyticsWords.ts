@@ -23,8 +23,9 @@ export const kicker = (crons: number) => `${plural(crons, 'cron', 'crons')} · o
 export const UTC_NOTE = 'Days run midnight to midnight UTC';
 
 export const TILE_METRICS = 'Metrics tracked';
-export const metricsSub = (rolled: number, counted: number, catalog: number) =>
-  `${n(rolled)} rolled up · ${n(counted)} counted as they happen · ${n(catalog)} catalog`;
+export const metricsSub = (rolled: number, swept: number, counted: number, catalog: number) =>
+  `${n(rolled)} rolled up · ${n(swept)} swept weekly · ${n(counted)} counted as they happen · ${n(catalog)} catalog`;
+export const NO_PART_YET = 'No part of this run has reported back yet.';
 export const TILE_ROLLED = 'Rolled up';
 export const rolledSub = (metrics: number) => `Today and yesterday · ${n(metrics)} metrics`;
 export const TILE_COVERAGE = 'Coverage sweep';

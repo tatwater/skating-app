@@ -73,7 +73,7 @@ export const WhatWeTrack: Story = {
     await expect(slot(canvasElement, 'analytics-kicker')).toHaveTextContent('5 crons · on Convex');
     await expect(slot(canvasElement, 'utc-note')).toHaveTextContent(A.UTC_NOTE);
     await expect(slot(canvasElement, 'tile-metrics')).toHaveTextContent(
-      '4337 rolled up · 5 counted as they happen · 1 catalog',
+      '4335 rolled up · 2 swept weekly · 5 counted as they happen · 1 catalog',
     );
     await expect(slot(canvasElement, 'tile-rolled')).toHaveTextContent(
       '14:10Today and yesterday · 35 metrics',
@@ -276,6 +276,25 @@ export const CappedScans: Story = {
     await expect(slot(canvasElement, 'stat-caps')).toHaveTextContent('Fullest at 100 %');
     await expect(slot(canvasElement, 'stat-metrics')).toHaveTextContent('1 metric written short');
     await noRed(canvasElement);
+  },
+};
+
+/** A run whose parts haven't reported yet: said in words, never an empty table. */
+export const RollupNoPartYet: Story = {
+  args: {
+    ...rollup,
+    catalog: {
+      ...WAITING_CATALOG,
+      lastRollup: {
+        ...(WAITING_CATALOG.lastRollup as NonNullable<typeof WAITING_CATALOG.lastRollup>),
+        links: [],
+      },
+    },
+    rollupRuns: WAITING_RUNS,
+  },
+  play: async ({ canvasElement }) => {
+    await expect(slot(canvasElement, 'rollup-parts-none')).toHaveTextContent(A.NO_PART_YET);
+    await expect(all(canvasElement, 'rollup-part')).toHaveLength(0);
   },
 };
 

@@ -16,6 +16,8 @@ import {
   QUIET_CATALOG,
   QUIET_ROLLUP,
   QUIET_RUNS,
+  WAITING_CATALOG,
+  WAITING_RUNS,
 } from './analyticsFixtures';
 import type { AnalyticsSearch } from './analyticsSearch';
 import * as A from './analyticsWords';
@@ -35,6 +37,7 @@ const h = {
   renders: [] as Set<string>[],
   answers: {} as Record<string, (args: Record<string, unknown>) => unknown>,
   runs: [] as { job: string; filter: string; active: boolean }[],
+  runRows: undefined as readonly unknown[] | undefined,
   narrow: false,
   tracking: [] as { catalog: unknown; now: number; metric: string | undefined }[],
 };
@@ -88,7 +91,11 @@ vi.doMock('../crons/CronRunsDrawer', async (orig) => ({
   ...(await orig<typeof import('../crons/CronRunsDrawer')>()),
   useCronRunsRead: (job: string, filter: string, active: boolean) => {
     h.runs.push({ job, filter, active });
-    return { rows: active ? QUIET_RUNS : undefined, status: 'done', loadMore: () => {} };
+    return {
+      rows: active ? (h.runRows ?? QUIET_RUNS) : undefined,
+      status: 'done',
+      loadMore: () => {},
+    };
   },
 }));
 vi.doMock('../crons/CronRunsPane', () => ({
@@ -149,6 +156,7 @@ beforeEach(() => {
   h.asked = [];
   h.renders = [];
   h.runs = [];
+  h.runRows = undefined;
   h.narrow = false;
   h.tracking = [];
   h.answers = {
@@ -247,6 +255,35 @@ describe('the rollup', () => {
     expect(document.querySelectorAll('[data-slot="rollup-part"]')).toHaveLength(27);
     expect(slot('stat-reported')).toHaveTextContent(/27\s*of 27/);
     expect(slot('runs-stub')).toHaveAttribute('data-job', ANALYTICS_ROLLUP_JOB);
+  });
+
+  it('a run the live runs read has finished ends catalog’s rest, so its parts never lag', () => {
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] });
+    vi.setSystemTime(NOW);
+    h.search = { job: ANALYTICS_ROLLUP_JOB };
+    h.runRows = WAITING_RUNS;
+    let n = 0;
+    h.answers['machineryAnalytics:catalog'] = () =>
+      n === 0
+        ? WAITING_CATALOG
+        : n === 1
+          ? { ...WAITING_CATALOG, coverage: { ...WAITING_CATALOG.coverage, states: 6 } }
+          : QUIET_CATALOG;
+    const { rerender } = mount();
+    const asks = () => asked('machineryAnalytics:catalog').length;
+    n = 1;
+    rerender(tree());
+    const resting = asks();
+    rerender(tree());
+    // Resting, and the runs read agrees with what catalog holds: nothing more is asked.
+    expect(asks()).toBe(resting);
+    // The run finishes reporting: the rest ends at once, not in ten minutes.
+    n = 2;
+    h.runRows = QUIET_RUNS;
+    rerender(tree());
+    rerender(tree());
+    expect(asks()).toBeGreaterThan(resting);
+    expect(document.querySelectorAll('[data-slot="rollup-part"]')).toHaveLength(27);
   });
 
   it('an older run the URL names: its links are read, its parts titled by its time, its log open', () => {

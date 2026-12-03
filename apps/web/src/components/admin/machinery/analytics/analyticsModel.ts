@@ -157,13 +157,16 @@ export function utcDayWords(key: string): string {
 const METRIC_KEYS_HOMED = Object.keys(METRIC_HOME) as MetricKey[];
 
 /**
- * **The metrics by who writes them** (core's `METRIC_HOME`): *rolled up* (the six-hourly rollup's
- * and the weekly coverage sweep's), *counted as they happen*, and the laptop's *catalog*.
+ * **The metrics by who writes them** (core's `METRIC_HOME`): *rolled up* (the six-hourly rollup's,
+ * the 35 its *Rolled up* tile names), *swept weekly* (the coverage sweep's), *counted as they
+ * happen*, and the laptop's *catalog*.
  */
 export const METRIC_KINDS = {
   total: METRIC_KEYS_HOMED.length,
-  rolled: METRIC_KEYS_HOMED.filter((k) => !['counter', 'catalog'].includes(METRIC_HOME[k].writer))
-    .length,
+  rolled: METRIC_KEYS_HOMED.filter(
+    (k) => !['counter', 'catalog', 'coverage'].includes(METRIC_HOME[k].writer),
+  ).length,
+  swept: METRIC_KEYS_HOMED.filter((k) => METRIC_HOME[k].writer === 'coverage').length,
   counted: METRIC_KEYS_HOMED.filter((k) => METRIC_HOME[k].writer === 'counter').length,
   catalog: METRIC_KEYS_HOMED.filter((k) => METRIC_HOME[k].writer === 'catalog').length,
 } as const;
@@ -290,16 +293,24 @@ export function headTilesOf(input: {
     key: 'metrics',
     label: A.TILE_METRICS,
     value: METRIC_KINDS.total.toLocaleString('en-US'),
-    sub: A.metricsSub(METRIC_KINDS.rolled, METRIC_KINDS.counted, METRIC_KINDS.catalog),
+    sub: A.metricsSub(
+      METRIC_KINDS.rolled,
+      METRIC_KINDS.swept,
+      METRIC_KINDS.counted,
+      METRIC_KINDS.catalog,
+    ),
   };
   const rollup = crons?.find((c) => c.job === ANALYTICS_ROLLUP_JOB);
   const tick = rollup === undefined ? null : lastTickOf(rollup.cron);
   const rolled: HeadTile =
     crons === null
       ? { key: 'rolled', label: A.TILE_ROLLED, value: '', loading: true, chars: 5 }
-      : tick === null
-        ? { key: 'rolled', label: A.TILE_ROLLED, value: A.NOT_YET, tone: 'dim' }
-        : { key: 'rolled', label: A.TILE_ROLLED, value: shortWhen(tick, now, timeZone) };
+      : rollup === undefined
+        ? // A summary without the rollup's row says nothing of it: a dash, never *Not yet*.
+          { key: 'rolled', label: A.TILE_ROLLED, value: A.UNKNOWN, tone: 'dim' }
+        : tick === null
+          ? { key: 'rolled', label: A.TILE_ROLLED, value: A.NOT_YET, tone: 'dim' }
+          : { key: 'rolled', label: A.TILE_ROLLED, value: shortWhen(tick, now, timeZone) };
   rolled.sub = A.rolledSub(ROLLUP_METRICS);
   const sweep = crons?.find((c) => c.job === 'sweep water-body coverage');
   const next = sweep?.reading.nextAt ?? null;

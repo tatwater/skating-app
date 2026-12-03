@@ -75,8 +75,10 @@ const states = ANALYTICS_CRONS.map((cron) => ({
 })) as unknown as Parameters<typeof headTilesOf>[0]['crons'];
 
 describe('the page’s counts, from core’s tables', () => {
-  test('43 metrics: 37 rolled up, 5 counted as they happen, 1 catalog', () => {
-    expect(METRIC_KINDS).toEqual({ total: 43, rolled: 37, counted: 5, catalog: 1 });
+  test('43 metrics: 35 rolled up, 2 swept weekly, 5 counted as they happen, 1 catalog', () => {
+    expect(METRIC_KINDS).toEqual({ total: 43, rolled: 35, swept: 2, counted: 5, catalog: 1 });
+    // The head's rolled-up count is the rollup's own, the one its Rolled up tile names.
+    expect(METRIC_KINDS.rolled).toBe(ROLLUP_METRICS);
     expect(METRIC_KINDS.total).toBe(METRIC_KEYS.length);
   });
 
@@ -166,7 +168,12 @@ describe('the head’s tiles', () => {
   test('on time', () => {
     const tiles = headTilesOf({ catalog: QUIET_CATALOG, crons: states, now: NOW, timeZone: ZONE });
     expect(tiles.map((t) => [t.key, t.value, t.unit ?? null, t.sub])).toEqual([
-      ['metrics', '43', null, '37 rolled up · 5 counted as they happen · 1 catalog'],
+      [
+        'metrics',
+        '43',
+        null,
+        '35 rolled up · 2 swept weekly · 5 counted as they happen · 1 catalog',
+      ],
       ['rolled', '14:10', null, 'Today and yesterday · 35 metrics'],
       ['coverage', 'Saturday 01:00', null, 'Next run · 24,953 listed bodies · 5 states'],
       ['edh', '0', '%', 'Measured Mon 3 Aug'],

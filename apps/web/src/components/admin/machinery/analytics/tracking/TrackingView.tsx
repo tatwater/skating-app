@@ -333,7 +333,7 @@ export function MetricDays({
               </span>
             </span>
             <span className="relative flex h-(--stroke-tick) min-w-0 items-center @[36rem]/tracking:h-(--space-14) @[36rem]/tracking:items-end @[36rem]/tracking:justify-center">
-              {d.kind === 'written' ? (
+              {d.kind === 'written' && d.value !== null ? (
                 <span
                   data-slot="day-bar"
                   style={{ ['--h' as string]: Math.max(d.height, 0.02) }}

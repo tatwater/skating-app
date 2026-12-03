@@ -73,6 +73,10 @@ export function RollupParts({
         <p data-slot="rollup-parts-none" className="m-0 text-trim text-row leading-list text-fg2">
           {A.NO_ROLLUP_YET}
         </p>
+      ) : rows.length === 0 ? (
+        <p data-slot="rollup-parts-none" className="m-0 text-trim text-row leading-list text-fg2">
+          {A.NO_PART_YET}
+        </p>
       ) : (
         <div className="min-w-0">
           <Table>

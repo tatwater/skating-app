@@ -15,6 +15,7 @@ import {
   type RollupLinkKind,
 } from '@skating/core';
 
+import { axisDay } from '../../crons/cronFormat';
 import { clock } from '../../runs/runFormat';
 import {
   type AnalyticsCatalogRead,
@@ -117,18 +118,19 @@ export function drawnOnWords(metric: MetricKey): string {
 }
 
 /**
- * **When it was last written**: the row's UTC day (*Wed 14 Oct*) and, for a six-hourly one, the
- * write's clock time in the viewer's zone (*Wed 14 Oct · 14:10*). A dash when never written.
+ * **When it was last written**: for a six-hourly one, the write itself — its day and clock in the
+ * viewer's zone (*Wed 14 Oct · 14:10*; far east, the next morning's day with its clock, never the UTC
+ * day beside a local clock); for the others the row's UTC day (*Wed 14 Oct*). A dash when never
+ * written.
  */
 export function lastWrittenWords(
   row: Pick<MetricLatestRow, 'metric' | 'date' | 'updatedAt'>,
   timeZone?: string,
 ): string {
   if (row.date === null || row.updatedAt === null) return T.NONE;
-  const day = utcDayWords(row.date);
   return isLink(METRIC_HOME[row.metric].writer)
-    ? `${day} · ${clock(row.updatedAt, timeZone)}`
-    : day;
+    ? `${axisDay(row.updatedAt, timeZone)} · ${clock(row.updatedAt, timeZone)}`
+    : utcDayWords(row.date);
 }
 
 // ── The table ───────────────────────────────────────────────────────────────────────────────────
@@ -208,8 +210,9 @@ export function trackingGroupsOf(
 
 /**
  * **The head line**: each amber count there is one of (stale, partial, not recorded, failed — the
- * page's own words, as its list row says them), then the quiet *never written*; with no amber,
- * *Everything written on time* — never a word that says the numbers are right, only written.
+ * page's own words, as its list row says them), then the quiet *never written*; with no amber and
+ * something written, *Everything written on time* — never a word that says the numbers are right,
+ * only written.
  */
 export function trackingHeadOf(catalog: AnalyticsCatalogRead, now: number): TonedPart[] {
   const c = freshnessCountsOf(catalog, now);
@@ -222,7 +225,9 @@ export function trackingHeadOf(catalog: AnalyticsCatalogRead, now: number): Tone
     ...(c.failed > 0 ? [{ text: A.failedCount(c.failed), tone: 'warn' as const }] : []),
   ];
   const never = c.never > 0 ? [{ text: T.neverCount(c.never), tone: null }] : [];
-  return [...(amber.length > 0 ? amber : [{ text: T.ALL_ON_TIME, tone: null }]), ...never];
+  // *Everything written on time* only when something was written: never over 43 never written.
+  const calm = c.fresh > 0 ? [{ text: T.ALL_ON_TIME, tone: null }] : [];
+  return [...(amber.length > 0 ? amber : calm), ...never];
 }
 
 // ── A metric's 14 days ──────────────────────────────────────────────────────────────────────────
@@ -244,7 +249,8 @@ export type TrendDay = {
 /**
  * **The 14 UTC days ending with `endAt`'s**, oldest first: each day's number from its row (a scalar,
  * else its total), a day with no row a gap said as *not written* (never a zero), a row saved with
- * no number *not recorded*. Bars are against the largest of the 14.
+ * no number *not recorded*, a row with no one-line figure (coverage by state) said so with no bar.
+ * Bars are against the largest of the 14.
  */
 export function trendDaysOf(read: AnalyticsTrendRead, endAt: number): TrendDay[] {
   const byDate = new Map(read.days.map((d) => [d.date, d]));
@@ -257,9 +263,10 @@ export function trendDaysOf(read: AnalyticsTrendRead, endAt: number): TrendDay[]
       return { date, kind: 'notRecorded' as const, value: null, figure: T.dayNotRecorded };
     }
     const value = row.digest.scalar ?? row.digest.total;
+    // A row with no one-line figure (a record of mixed counts) is written, but draws no bar.
     const words =
       value === null
-        ? T.NONE
+        ? T.NO_FIGURE
         : row.digest.scalar !== null
           ? scalarWords(read.metric, value)
           : figure(value);

@@ -9,7 +9,7 @@ import { cn } from '@/lib/utils';
 import type { CronTone } from '../crons/cronModel';
 import { familyCronItemOf } from '../family/FamilyCronList';
 import type { FamilyCronGroupView } from '../family/familyModel';
-import type { ByHandRowView, TrackingRowView } from './analyticsModel';
+import { BAR_COUNT, type ByHandRowView, type TrackingRowView } from './analyticsModel';
 import type { AnalyticsSelection } from './analyticsSearch';
 import * as A from './analyticsWords';
 
@@ -48,6 +48,12 @@ export function rowIdOf(selection: AnalyticsSelection): string {
       return selection.job;
   }
 }
+
+/** What a cron's week of bars counts, for a reader (*Deleted, last 7 days: …*). */
+const barLabelOf = (job: string) => {
+  const key = BAR_COUNT[job as keyof typeof BAR_COUNT];
+  return key === undefined ? undefined : A.COUNT_LABEL[key];
+};
 
 export type AnalyticsListProps = {
   tracking: TrackingRowView;
@@ -143,7 +149,7 @@ export function AnalyticsList({
     ...groups.map((g) => ({
       id: g.id,
       label: g.title,
-      items: g.rows.map((r) => familyCronItemOf(r)),
+      items: g.rows.map((r) => familyCronItemOf(r, barLabelOf(r.job))),
     })),
     { id: 'byHand', label: A.GROUP_TITLE.byHand, items: byHand.map(byHandItemOf) },
   ];
