@@ -326,7 +326,12 @@ export const METRIC_HOME: Readonly<Record<MetricKey, MetricHome>> = {
   photo_orphans: { writer: 'operational', group: 'operations', drawnOn: [] },
   report_rejected_future_skate: { writer: 'counter', group: 'operations', drawnOn: [] },
   // Catalogs
-  catalog_edh_coverage: { writer: 'catalog', group: 'catalogs', drawnOn: ['enrichment'] },
+  // The chart is still the old Dashboard's (`CatalogCoverage`); Enrichment dates its last measure.
+  catalog_edh_coverage: {
+    writer: 'catalog',
+    group: 'catalogs',
+    drawnOn: ['oldPages', 'enrichment'],
+  },
 };
 
 /** The metrics one rollup link writes, in `METRICS` order (empty for the ledger and R2 links). */

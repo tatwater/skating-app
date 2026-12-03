@@ -1,3 +1,4 @@
+import fc from 'fast-check';
 import { describe, expect, test } from 'vitest';
 import {
   ANALYTICS_COUNTS,
@@ -5,6 +6,7 @@ import {
   ANALYTICS_GROUPS,
   ANALYTICS_JOBS,
   METRIC_EXPECTED_WITHIN_MS,
+  METRIC_FRESHNESS_TONE,
   METRIC_HOME,
   type MetricFreshnessInput,
   metricDigestOf,
@@ -168,5 +170,50 @@ describe('where a metric stands', () => {
         NOW,
       ),
     ).toBe('partial');
+  });
+
+  /**
+   * The order as a property (D40, safety-sensitive: a wrong order hides a failed writer behind
+   * *fresh*): never ⟹ never whatever else is said; a failed writer outranks a row saved with no
+   * number, which outranks a short scan, which outranks age; a counter or a catalog is never stale;
+   * and nothing but `fresh` and `never` reads other than amber.
+   */
+  test('the order holds for any metric, row, run and clock', () => {
+    const digest = fc.record({
+      scalar: fc.option(fc.double({ noNaN: true, noDefaultInfinity: true }), { nil: null }),
+      total: fc.option(fc.integer(), { nil: null }),
+      parts: fc.nat(50),
+      capped: fc.boolean(),
+      notRecorded: fc.boolean(),
+    });
+    const input = fc.record({
+      metric: fc.constantFrom(...METRIC_KEYS),
+      updatedAt: fc.option(fc.integer({ min: 0, max: NOW }), { nil: null }),
+      digest: fc.option(digest, { nil: null }),
+      writerFailed: fc.boolean(),
+      partialInLastRun: fc.boolean(),
+    });
+    fc.assert(
+      fc.property(input, fc.integer({ min: 0, max: 400 * 24 * HOUR }), (i, ahead) => {
+        const now = NOW + ahead;
+        const state = metricFreshnessOf(i, now);
+        if (i.updatedAt === null) return state === 'never';
+        if (state === 'never') return false;
+        if (i.writerFailed) return state === 'failed';
+        if (i.digest?.notRecorded === true) return state === 'notRecorded';
+        if (i.partialInLastRun || i.digest?.capped === true) return state === 'partial';
+        const writer = METRIC_HOME[i.metric].writer;
+        if (writer === 'counter' || writer === 'catalog') return state === 'fresh';
+        const tone = METRIC_FRESHNESS_TONE[state];
+        if (state !== 'fresh' && tone !== 'amber') return false;
+        const within = METRIC_EXPECTED_WITHIN_MS[writer] as number;
+        return state === (now - i.updatedAt > within ? 'stale' : 'fresh');
+      }),
+      { numRuns: 2_000 },
+    );
+    // Only the two ends are anything but amber; none is red.
+    for (const [state, tone] of Object.entries(METRIC_FRESHNESS_TONE)) {
+      expect(tone).toBe(state === 'fresh' ? 'ok' : state === 'never' ? 'quiet' : 'amber');
+    }
   });
 });
