@@ -11259,3 +11259,121 @@ the test's record. No name, message, read time or device anywhere (N2).
 and every number to a read whose cost is bounded.
 
 **Related:** D268, D375, D386, D387, D388, D389, D390.
+
+## D398 — *What we track* and every metric's home (B01-8h)
+
+**Decided (2026-12-02, the founder's ruling 1 (b); renumbered at B01-8h-1a's PR).** Machinery ›
+Analytics' *What we track* is a freshness table, one row a metric, not six charts: each metric's group,
+the job or link that writes it, the day it was last written, its newest value reduced to numbers (core's
+`metricDigestOf`: never a `meta` key or label, since two metrics' rows name bodies, and never the season
+walk's year or day marker), *stale*, *partial*, *not recorded* or *failed* flagged — every state but
+*fresh* and *never written* amber — and where else it is drawn. A metric's 14 UTC days open on demand.
+Core's `METRIC_HOME` is the one table of every metric's writer, group and surfaces: a key of `METRICS`
+without one fails a test, a Convex test runs each rollup link and compares the keys it writes, and a
+guard holds each surface's files to what the table says it draws. The reads (`catalog`, `trend`,
+`links`) are admin-only, bounded and costed in their module note.
+
+**Why:** the page's question is whether the numbers are being written, on time and from whole reads;
+answering it costs a tenth of drawing every metric's chart.
+
+**Related:** D37, D5, D345, D399.
+
+## D399 — A rollup is recorded in full: its tick a run that owes its links (B01-8h)
+
+**Decided (2026-12-02, the founder's ruling 2 (a); the governor's ruling of 2026-12-03 on an outside
+read; renumbered at B01-8h-1a's PR).** *Roll up operator metrics* is handed its tick's clock
+(`passesTick`): the tick stops waiting on earlier runs' links that never reported (`unreported`, in the
+rollup's own words), starts every link in parallel as its own scheduled transaction, reports `links` and
+owes each one until core's `rollupLinkOwedUntil` (the season walk's three hours). Each link runs its
+work nested, so a throw rolls back that link alone and is kept by its class, and schedules one small
+record as its last act (`lib/rollupLinks.recordRollupLink`): a `metricRollupLinks` row (counts and kinds
+only, kept 30 days) and an exact addition to the run — `linksDone` or `linksFailed`, metrics written,
+capped scans, caps hit, one line. The heavy transactions never touch the run row; records conflict only
+with each other and are retried. A link of ours that fails marks the run failed (Health: *retrying*,
+amber). **A link refused by an outside service** (the R2 meter's read, `OUTSIDE_LINKS` in
+`lib/rollupLinks`) is kept failed with its plain cause and counted `linksFailed`, but the run stays OK
+with an amber line naming the cause, and the reading goes stale where it is drawn. A press on Health
+goes through the same dispatcher and is one run.
+
+**Why:** a stopped scan or a failed link was only a log line, and a chart drawn from a truncated scan
+looks authoritative.
+
+**Related:** D5, D356, D376, D387, D398, D405.
+
+## D400 — Analytics' crons report what they changed (B01-8h)
+
+**Decided (2026-12-02; renumbered at B01-8h-1a's PR).** By core's `ANALYTICS_COUNTS` (D376's rule):
+the rollup its links and metrics; *sweep body summaries* the map cards it refreshed, in batches, its
+mode in words; *sweep water-body coverage* quiet on its head and middle pages, its run opened on its
+last page with the whole sweep's pages, bodies and two metrics (the head's clock carried through the
+continuations), and a partial sweep says so in a warn line; the two prunes what they deleted.
+
+**Related:** D376, D399, D402.
+
+## D401 — Analytics' two daily prunes at 06:50 and 06:55 UTC (B01-8h)
+
+**Decided (2026-12-03, the founder; renumbered at B01-8h-1a's PR).** *Prune bounty gate events* at
+06:50 UTC and *prune client signal events* at 06:55 (core's `ANALYTICS_DAILY_TIMES`), after
+Retention's 06:00–06:40 sweeps and before the 07:00 weather append, each its own minute among every
+fixed-time cron (a Convex test). They were 24-hour intervals from the deploy's phase. Schedule-only:
+neither is pressable.
+
+**Related:** D346, D379.
+
+## D402 — The analytics prunes page under Convex's range limit, continue themselves, and owe one pass at a time (B01-8h)
+
+**Decided (2026-12-02; the governor's ruling of 2026-12-03 on a dead pass; renumbered at B01-8h-1a's
+PR).** Each page deletes at most 1,000 rows (the sign-in days and console presence 500 of each; a page of
+5,000 would be refused whole on a backlog, every delete counting its row read against 4,096 ranges),
+continues while a page comes back full, at most `CHAIN_PASSES_MAX` (40) more a tick, and gives up on a
+page that threw or a full page that deleted nothing (D380's rule: the run failed with its reason).
+*Prune client signal events* runs its own prune, then the sign-in days and console presence, then the
+text-length events, **one after another** (`NEXT_PRUNE`), so each run owes one pass at a time and keeps
+it (`cronRuns.pendingPass`); a pass that dies outside its own catch leaves its run owing it, and the
+cron's next tick closes that run cut off (`retentionChain.settleCutOffPass`, now for any job) rather
+than leaving it reading OK. A quiet tick's counts ride the chain until a pass changes something.
+
+**Related:** D373, D380, D400.
+
+## D403 — No backfill button, and a backfill is no run (B01-8h)
+
+**Decided (2026-12-02, the founder's ruling 3 (a), confirmed 2026-12-03; renumbered at B01-8h-1a's
+PR).** `analyticsRollup:backfill` stays a developer's command, run after a fresh deployment or a
+changed metric definition; it is never recorded as a run (its parts carry no tick). *By hand* shows the
+command to copy.
+
+**Related:** D353, D399.
+
+## D404 — Analytics lands as two PRs: the record, then the page (B01-8h)
+
+**Decided (2026-12-02, the governor, as Retention and Notifications did; renumbered at B01-8h-1a's
+PR).** B01-8h-1a is the server — the rollup's record, the reports, the prunes, every metric's home and
+the page's reads — nothing linked, `HEALTH_FAMILY_PAGE.analytics` still `mocked`. B01-8h-1b, the page,
+is cut after it merges, so the rollup's runs accrue on dev before the page reads them.
+
+**Related:** D375, D391, D398–D403.
+
+## D405 — Every rollup link stays under half a transaction at its caps (B01-8h)
+
+**Decided (2026-12-03, the governor, from B01-8h-1's local-backend proof).** With every scan at its
+cap, the rollup's day, activity and operational chunks were refused by Convex's per-transaction limits
+(29,828 documents and ~16 MiB; 31,993 documents; 94% of the documents limit), the pulse read 25,015,
+and the day's confirmations joined 5,000 hazards one index range each, past the 4,096 ranges: today's
+rollup carried the same latent failure at volume. The links are split by scan, 27 a tick (28 with the R2
+read) — for each of yesterday and today `dayActivity`, `dayGate`, `dayHazards`, `dayFlags`,
+`daySupport`, `pulse`, `pulsePeople`, `textLengths`, `bounties`; right now `distributions`,
+`activeContributors`, `bountyFunnel`, `operational`, `stripCoverage`, `supportQueue`, `photoOrphans`;
+the season walk and the ledger's months — so each link at all its caps reads at most core's
+`ROLLUP_LINK_DOCUMENTS_BOUND` (16,000) documents, about half of 16 MiB at a ~1 KB report, at most about
+half of the 4,096 ranges, and far under its second of compute; a test sums each link's caps. Where a
+link still couldn't fit, a cap drops and its metric is written *partial* past it, never a slice as the
+whole: strip coverage and active contributors at 8,000 rows (were 10,000), the orphaned photos' three
+scans at 4,000 (were 10,000; its count can't be split), a day's confirmations joining at most 2,000
+hazards. The backfill and a rollup with no tick run each part as its own transaction too. A link the
+backend kills (its I/O timeout under load) never reports and is settled `unreported` by the next tick:
+the run never reads failed for it.
+
+**Why:** a scan cap is a runaway backstop, so a link must still fit a transaction with every cap
+reached at once.
+
+**Related:** D5, D37, D399.
