@@ -426,7 +426,7 @@ describe('a row’s words and where it goes', () => {
   it('every built family’s cron links its page; every other cron opens the drawer', () => {
     for (const job of ALL) {
       const link = rowLinkOf(job);
-      const built = ['weather', 'imagery', 'notifications', 'retention'].includes(
+      const built = ['weather', 'imagery', 'notifications', 'analytics', 'retention'].includes(
         healthFamilyOf(job) as string,
       );
       expect(link.kind).toBe(built ? 'page' : 'drawer');
@@ -438,6 +438,14 @@ describe('a row’s words and where it goes', () => {
       kind: 'page',
       family: 'notifications',
       to: '/admin/machinery/notifications?job=retry+parked+notifications',
+    });
+  });
+
+  it('an Analytics cron links its page with the cron selected', () => {
+    expect(rowLinkOf('sweep water-body coverage')).toEqual({
+      kind: 'page',
+      family: 'analytics',
+      to: '/admin/machinery/analytics?job=sweep+water-body+coverage',
     });
   });
 
@@ -488,7 +496,7 @@ describe('the family grouping', () => {
     );
   });
 
-  it('all 53 crons in eleven families; only Weather, Imagery, Notifications and Retention link a page', () => {
+  it('all 53 crons in eleven families; only Weather, Imagery, Notifications, Analytics and Retention link a page', () => {
     const families = familiesOf(inputs(), laptopRunsOf(inputs()));
     expect(families).toHaveLength(12);
     // 53 crons, the two laptop runs, and the three by-hand passes the campaign owes.
@@ -497,6 +505,7 @@ describe('the family grouping', () => {
       ['weather', '/admin/machinery/weather'],
       ['imagery', '/admin/machinery/imagery'],
       ['notifications', '/admin/machinery/notifications'],
+      ['analytics', '/admin/machinery/analytics'],
       ['retention', '/admin/machinery/retention'],
     ]);
     const corpus = families[0]?.rows[0];

@@ -87,7 +87,7 @@ export const BusyDay: Story = {
       within(canvasElement).getByRole('navigation', { name: 'Machinery' }),
     ).toHaveTextContent('Cost ledger');
     // Every job: 53 crons, the two laptop runs and the three passes owed; only Weather, Imagery,
-    // Notifications and Retention link a page.
+    // Notifications, Analytics and Retention link a page.
     await expect(slots(canvasElement, 'health-job-row')).toHaveLength(58);
     // The passes a campaign owes: quiet, waiting on you, each opening the campaign's page.
     const machine = must(
@@ -114,6 +114,7 @@ export const BusyDay: Story = {
       'Weather→',
       'Imagery→',
       'Notifications→',
+      'Analytics→',
       'Retention→',
     ]);
     // Nothing on the page says anything about the ice (D3).

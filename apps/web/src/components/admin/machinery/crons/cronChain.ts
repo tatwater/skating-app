@@ -80,16 +80,21 @@ export function chainProgressOf(
 
 /**
  * The tone a run's row is drawn in. An open chain by its progress (live, quiet, stopped); a run that
- * did its work but met failures on the way amber, so *Done · 3 failed* never reads as a clean run;
- * everything else as before (`runTone`).
+ * did its work but met failures on the way amber, so *Done · 3 failed* never reads as a clean run; an
+ * OK run with parts that never reported back (`counts.unreported`: the rollup's links, a flush's
+ * deliveries) amber too, never the quiet of a run that had nothing to do; everything else as before
+ * (`runTone`).
  */
 export function runRowTone(
-  run: Pick<CronRunRow, 'outcome' | 'chain' | 'causes'>,
+  run: Pick<CronRunRow, 'outcome' | 'chain' | 'causes'> & {
+    counts?: CronRunRow['counts'] | undefined;
+  },
   now: number,
 ): ChainTone {
   if (isOpenChain(run)) return (chainProgressOf(run, now) as ChainProgress).tone;
   const tone = runTone(run);
   if (tone === 'quiet' && causesTotal(runCauses(run)) > 0) return 'warn';
+  if (tone === 'quiet' && (run.counts?.unreported ?? 0) > 0) return 'warn';
   return tone;
 }
 

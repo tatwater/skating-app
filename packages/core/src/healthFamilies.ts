@@ -46,7 +46,7 @@ export const HEALTH_FAMILY_PAGE: Readonly<Record<HealthFamily, HealthFamilyPage>
   imagery: 'built',
   notifications: 'built',
   rollovers: 'mocked',
-  analytics: 'mocked',
+  analytics: 'built',
   retention: 'built',
   privacy: 'future',
   lists: 'future',
@@ -101,7 +101,7 @@ export const HEALTH_FAMILY_OF: Readonly<Record<string, HealthFamily>> = {
   // Rollovers (drawn, not built).
   'recompute hazard recurrence at the rollover': 'rollovers',
   'demote inactive bodies at the rollover': 'rollovers',
-  // Analytics (drawn, not built).
+  // Analytics (built, B01-8h-1).
   'roll up operator metrics': 'analytics',
   'sweep body summaries': 'analytics',
   'sweep water-body coverage': 'analytics',

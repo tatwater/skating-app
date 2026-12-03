@@ -425,7 +425,7 @@ describe('the sidebar and the gate', () => {
     mount();
     const nav = screen.getByRole('navigation', { name: 'Machinery' });
     const lanes = within(nav).getAllByRole('link');
-    expect(lanes).toHaveLength(9);
+    expect(lanes).toHaveLength(10);
     expect(lanes[0]).toHaveAttribute('href', '/admin/machinery/health');
     expect(lanes[0]).toHaveTextContent('Health');
     expect(lanes[1]).toHaveAttribute('href', '/admin/machinery/ledger');
@@ -435,11 +435,14 @@ describe('the sidebar and the gate', () => {
     expect(lanes[5]).toHaveAttribute('href', '/admin/machinery/aerial');
     expect(lanes[5]).toHaveTextContent('Summer aerial');
     expect(lanes[6]).toHaveAttribute('href', '/admin/machinery/weather');
-    // The cron families' pages after the pipelines, in Health's order: Notifications, Retention.
+    // The cron families' pages after the pipelines, in Health's order: Notifications, Analytics,
+    // Retention.
     expect(lanes[7]).toHaveAttribute('href', '/admin/machinery/notifications');
     expect(lanes[7]).toHaveTextContent('Notifications');
-    expect(lanes[8]).toHaveAttribute('href', '/admin/machinery/retention');
-    expect(lanes[8]).toHaveTextContent('Retention');
+    expect(lanes[8]).toHaveAttribute('href', '/admin/machinery/analytics');
+    expect(lanes[8]).toHaveTextContent('Analytics');
+    expect(lanes[9]).toHaveAttribute('href', '/admin/machinery/retention');
+    expect(lanes[9]).toHaveTextContent('Retention');
     expect(lanes[2]).toHaveAttribute('href', '/admin/machinery/corpus');
     expect(lanes[2]).toHaveTextContent('Corpus');
     expect(lanes[2]).toHaveTextContent('Local');

@@ -34,6 +34,7 @@
 import {
   ANALYTICS_ROLLUP_JOB,
   type CronReportLine,
+  ROLLUP_OUTSIDE_LINKS,
   type RollupLinkKind,
   type RollupLinkTally,
 } from '@skating/core';
@@ -96,9 +97,9 @@ export const EMPTY_TALLY: RollupLinkTally = {
 
 /**
  * The links whose failure is an outside service's, not ours: recorded failed with its plain cause,
- * the run left OK with an amber line.
+ * the run left OK with an amber line (core's `ROLLUP_OUTSIDE_LINKS`, which the page reads too).
  */
-export const OUTSIDE_LINKS: ReadonlySet<RollupLinkKind> = new Set(['r2Storage']);
+export const OUTSIDE_LINKS: ReadonlySet<RollupLinkKind> = new Set(ROLLUP_OUTSIDE_LINKS);
 
 /** The line a run gets when a link reports after the run stopped waiting on it. */
 export const LATE_LINK_LINE = 'A part of this rollup reported back after the wait ended';

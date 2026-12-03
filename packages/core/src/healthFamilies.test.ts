@@ -55,6 +55,7 @@ describe('the cron families (D357)', () => {
       'weather',
       'imagery',
       'notifications',
+      'analytics',
       'retention',
     ]);
   });

@@ -189,7 +189,7 @@ export const METRICS = {
   active_contributors: {
     label: 'Active contributors',
     description:
-      'Distinct people with a standing contribution in the trailing 7 days — a report, a hazard, an access alert, a not-publicly-accessible report, a put-in placed or a corpus request (D253) — the number that decides whether every other rate here is signal or noise.',
+      'Distinct people with a standing contribution in the trailing 7 days — a report, a hazard, an access alert, a not-publicly-accessible report, a put-in placed or a corpus request — the number that decides whether every other rate here is signal or noise.',
     kind: 'rollup',
     shape: 'scalar',
   },
@@ -211,7 +211,7 @@ export const METRICS = {
   bounty_time_to_fulfillment_h: {
     label: 'Time to fulfillment',
     description:
-      'Hours from bounty create to the fulfilling report, for bounties fulfilled in the trailing 30 days. Tunes DEFAULT_BOUNTY_LIFETIME_MS — a lifetime far beyond the tail is just clutter.',
+      'Hours from bounty create to the fulfilling report, for bounties fulfilled in the trailing 30 days. Tunes how long a bounty stays open — a lifetime far beyond the tail is just clutter.',
     kind: 'rollup',
     shape: 'buckets',
     edges: HOUR_BUCKETS,
@@ -219,21 +219,21 @@ export const METRICS = {
   bounty_gate_decisions: {
     label: 'Gate decisions',
     description:
-      'Every bounty-create attempt by verdict: allowed / suppressed by fresh eyes / capped by the daily limit. Mostly-suppressed means FRESH_REPORT_HOURS is too long; mostly-capped means MAX_OPEN_BOUNTIES_PER_DAY is too tight.',
+      'Every bounty-create attempt by verdict: allowed / suppressed by fresh eyes / capped by the daily limit. Mostly-suppressed means the fresh-report window is too long; mostly-capped means the daily limit on open bounties is too tight.',
     kind: 'rollup',
     shape: 'meta',
   },
   bounty_weather_reopen_rate: {
     label: 'Weather-reopen rate',
     description:
-      'Share of attempts where a freeze/thaw since the suppressing report flipped a would-be block into an allow. Flat zero through a real thaw means BOUNTY_REOPEN_FREEZING/THAW_DEGREE_HOURS are set too high to ever fire.',
+      'Share of attempts where a freeze/thaw since the suppressing report flipped a would-be block into an allow. Flat zero through a real thaw means the freezing and thawing degree-hour thresholds are set too high to ever fire.',
     kind: 'rollup',
     shape: 'scalar',
   },
   bounty_cap_hit_rate: {
     label: 'Daily-cap hit rate',
     description:
-      'Share of attempts rejected by the rolling per-requester cap. The empirical case for (or against) the deferred per-user activeBountyPostLimit lever — if a handful of requesters account for all of it, the cap is doing its job and the lever is unnecessary.',
+      'Share of attempts rejected by the rolling per-requester cap. The empirical case for (or against) the deferred limit on how many bounties one person can have open — if a handful of requesters account for all of it, the cap is doing its job and the lever is unnecessary.',
     kind: 'rollup',
     shape: 'scalar',
   },
@@ -250,7 +250,7 @@ export const METRICS = {
   point_source_composition: {
     label: 'Point sources',
     description:
-      'Share of awarded points by reason over the trailing 30 days. Tunes POINT_WEIGHTS: if report_submitted dominates, volume is masquerading as trust.',
+      'Share of awarded points by reason over the trailing 30 days. Tunes the points each action earns: if submitted reports dominate, volume is masquerading as trust.',
     kind: 'rollup',
     shape: 'meta',
   },
@@ -280,7 +280,7 @@ export const METRICS = {
   contradiction_count_hist: {
     label: 'Contradictions per contributor',
     description:
-      'Distribution of the private contradictionCount across accounts, hinged on the flag threshold of 3. A long tail past 3 means the threshold is filing more flags than a human can judge.',
+      'Distribution of each account’s private count of contradicted reports, hinged on the flag threshold of 3. A long tail past 3 means the threshold is filing more flags than a human can judge.',
     kind: 'rollup',
     shape: 'buckets',
     edges: CONTRADICTION_COUNT_BUCKETS,
@@ -288,7 +288,7 @@ export const METRICS = {
   flag_dispositions: {
     label: 'Flag dispositions',
     description:
-      'How flags resolved this day, by reason and by upheld-vs-dismissed. Mostly-dismissed auto_low_quality means AUTO_LOW_QUALITY_NET_UNHELPFUL is too low; mostly-dismissed unsafe_false_report means CONTRADICTION_FLAG_THRESHOLD is.',
+      'How flags resolved this day, by reason and by upheld-vs-dismissed. Mostly-dismissed low-quality flags mean the unhelpful-vote threshold that files them is too low; mostly-dismissed false-report flags mean the contradiction threshold is.',
     kind: 'counter',
     shape: 'meta',
   },
@@ -297,14 +297,14 @@ export const METRICS = {
   hazard_confirm_outcomes: {
     label: 'Confirmation outcomes',
     description:
-      'Per hazard type: still-here / healing-but-unsafe / fully-healed verdicts this day. A type that keeps getting "still here" past its stale line is decaying too fast — the empirical check on the whole D52 research table.',
+      'Per hazard type: still-here / healing-but-unsafe / fully-healed verdicts this day. A type that keeps getting "still here" past its stale line is decaying too fast — the empirical check on the whole hazard-decay research table.',
     kind: 'rollup',
     shape: 'meta',
   },
   hazard_age_at_confirm_h: {
     label: 'Age at confirmation',
     description:
-      'Hours between a hazard’s first report and a confirmation, against the per-type fresh/aging cutoffs. Confirmations clustering past agingH mean the tier is short.',
+      'Hours between a hazard’s first report and a confirmation, against each hazard type’s fresh and aging cutoffs. Confirmations clustering past the aging cutoff mean the tier is short.',
     kind: 'rollup',
     shape: 'buckets',
     edges: HOUR_BUCKETS,
@@ -313,14 +313,14 @@ export const METRICS = {
   recurrence_clusters_by_seasons: {
     label: 'Patterns by winters observed',
     description:
-      'Stored cross-season clusters by how many distinct winters each was reported in (A05c / D78). This is what turns "how many patterns go public if I raise RECURRENCE_PUBLIC_MIN_SEASONS" from a guess into a number — the bar is the one constant a skater ever feels, and it should be moved against a distribution rather than a hunch. A pile at 1 is a young corpus, not a broken engine.',
+      'Stored cross-season clusters by how many distinct winters each was reported in. This is what turns "how many patterns go public if I raise the minimum seasons for a public pattern" from a guess into a number — the bar is the one constant a skater ever feels, and it should be moved against a distribution rather than a hunch. A pile at 1 is a young corpus, not a broken engine.',
     kind: 'rollup',
     shape: 'meta',
   },
   hazard_merges: {
     label: 'Automatic merges and unmerges',
     description:
-      'Duplicate pins folded into one row automatically this day, against the ones a moderator pulled back apart (A05c / D80). The unmerge rate is the only empirical evidence AUTOMERGE_MIN_FOOTPRINT_IOU is set right: a rising one means the bar is too low and the machine is collapsing pins that were not the same hazard. Watch it through the first winter.',
+      'Duplicate pins folded into one row automatically this day, against the ones a moderator pulled back apart. The unmerge rate is the only empirical evidence the automatic merge’s footprint-overlap bar is set right: a rising one means the bar is too low and the machine is collapsing pins that were not the same hazard. Watch it through the first winter.',
     kind: 'rollup',
     shape: 'meta',
   },
@@ -329,7 +329,7 @@ export const METRICS = {
   zoom_band_distribution: {
     label: 'Bodies by zoom band',
     description:
-      'Listed water bodies per minVisibleZoom band — how many bodies the displayScore curve makes eligible at each zoom. Compare a band against the 256-row viewport cap: once a band holds far more than that, any dense viewport at that zoom is being truncated, and the curve (not the cap) is the thing to move.',
+      'Listed water bodies by the zoom they first show at — how many bodies the display-score curve makes eligible at each zoom. Compare a band against the 256-row viewport cap: once a band holds far more than that, any dense viewport at that zoom is being truncated, and the curve (not the cap) is the thing to move.',
     kind: 'rollup',
     shape: 'meta',
   },
@@ -388,14 +388,14 @@ export const METRICS = {
   comments_created: {
     label: 'Comments',
     description:
-      'Visible comments written this day, with how many reports they were on (meta.reports) — the Metrics pulse’s comments strip.',
+      'Visible comments written this day, with how many reports they were on — the Metrics pulse’s comments strip.',
     kind: 'rollup',
     shape: 'scalar',
   },
   photos_added: {
     label: 'Photos',
     description:
-      'Photos uploaded this day that belong to a report, with how many reports (meta.reports). A photo never attached is not counted.',
+      'Photos uploaded this day that belong to a report, with how many reports they were on. A photo never attached is not counted.',
     kind: 'rollup',
     shape: 'scalar',
   },
@@ -414,14 +414,14 @@ export const METRICS = {
   signed_in: {
     label: 'Signed in',
     description:
-      'People who opened the app signed in this day (signInDays). Not written for days before that record began.',
+      'People who opened the app signed in this day, from the sign-in days record. Not written for days before that record began.',
     kind: 'rollup',
     shape: 'scalar',
   },
   daily_contributors: {
     label: 'Contributors',
     description:
-      'Distinct people with a standing contribution this day: a report whose skate ended on it, or a hazard, an access alert, a not-publicly-accessible report, a put-in placed or a corpus request made on it (D253). Comments are not contributions.',
+      'Distinct people with a standing contribution this day: a report whose skate ended on it, or a hazard, an access alert, a not-publicly-accessible report, a put-in placed or a corpus request made on it. Comments are not contributions.',
     kind: 'rollup',
     shape: 'scalar',
   },
@@ -461,14 +461,14 @@ export const METRICS = {
   accounts_total: {
     label: 'Accounts',
     description:
-      'Every account that exists, at rollup time. `meta.capped` when the scan stopped short, which makes the number a floor.',
+      'Every account that exists, at rollup time. Marked short when the scan stopped at its cap, which makes the number a floor.',
     kind: 'rollup',
     shape: 'scalar',
   },
   season_reach: {
     label: 'Season reach',
     description:
-      'The season so far, from 1 October: its reports, comments, report photos, kudos and hazards; what they were spread over (posts, reports, people, bodies) and the people signed in and contributing, each counted once; reports by vantage; and the same counts by state. A figure whose walk stopped short is listed in `meta.capped`.',
+      'The season so far, from 1 October: its reports, comments, report photos, kudos and hazards; what they were spread over (posts, reports, people, bodies) and the people signed in and contributing, each counted once; reports by vantage; and the same counts by state. A figure whose walk stopped short is marked as short.',
     kind: 'rollup',
     shape: 'meta',
   },
@@ -491,21 +491,21 @@ export const METRICS = {
   weather_strip_coverage: {
     label: 'Weather-strip coverage',
     description:
-      'Trailing-30-day reports classified by the strip state they’d render in right now — hidden (younger than minAgeHours=6), strip, or aged (older than maxAgeDays=14). Tunes that window directly: a corpus that is mostly `aged` means the strip expires before people stop reading the report.',
+      'Trailing-30-day reports classified by the strip state they’d render in right now — hidden (younger than 6 hours), strip, or aged (older than 14 days). Tunes that window directly: a corpus that is mostly aged means the strip expires before people stop reading the report.',
     kind: 'rollup',
     shape: 'meta',
   },
   report_rejected_future_skate: {
     label: 'Future-skate rejections',
     description:
-      'Reports rejected for a skate time beyond SKATE_TIME_FUTURE_TOLERANCE_MS. Persistent non-zero means real clock skew is costing people reports, not that people are lying.',
+      'Reports rejected for a skate time too far in the future. Persistent non-zero means real clock skew is costing people reports, not that people are lying.',
     kind: 'counter',
     shape: 'scalar',
   },
   state_coverage: {
     label: 'Coverage by state',
     description:
-      'Listed water bodies and trailing-30-day reports per state — which of the Phase-02b regions actually took, and where expansion should go next.',
+      'Listed water bodies and trailing-30-day reports per state — which of the regions we launched in actually took, and where expansion should go next.',
     kind: 'rollup',
     shape: 'meta',
   },
@@ -527,7 +527,7 @@ export const METRICS = {
   catalog_edh_coverage: {
     label: 'Elevation-derived hydrography',
     description:
-      'Share of 3DHP water bodies in our five states traced from LiDAR rather than inherited from the retired NHD. USGS labels this per feature in `workunitid`, so it is their claim, not our inference. Expected to sit near zero for years and then step up a work unit at a time.',
+      'Share of 3DHP water bodies in our five states traced from LiDAR rather than inherited from the retired NHD. USGS labels each feature with the work unit it came from, so it is their claim, not our inference. Expected to sit near zero for years and then step up a work unit at a time.',
     kind: 'external',
     shape: 'scalar',
   },

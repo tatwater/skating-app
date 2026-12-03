@@ -106,9 +106,24 @@ describe('the sidebar’s Retention lane', () => {
     unmount();
   });
 
+  it('the Analytics lane says its five crons’ worst verdict, as Retention’s does', () => {
+    const { unmount } = render(
+      <MachineryLanes
+        tails={{ analytics: { state: 'retrying', at: FAMILY_NOW - 3_600_000 } }}
+        selected="analytics"
+        now={FAMILY_NOW}
+      />,
+    );
+    const lane = screen.getByText('Analytics').closest('[data-slot="lane"]') ?? document.body;
+    expect(lane.querySelector('[data-slot="lane-count"]')?.textContent).toBe('retrying');
+    expect(lane).toHaveTextContent('Convex');
+    unmount();
+  });
+
   it('a family page’s lane is its own where it has one, Health’s otherwise', () => {
     expect(laneOfFamily('retention')).toBe('retention');
     expect(laneOfFamily('notifications')).toBe('notifications');
+    expect(laneOfFamily('analytics')).toBe('analytics');
     expect(laneOfFamily('rollovers')).toBe('health');
   });
 });

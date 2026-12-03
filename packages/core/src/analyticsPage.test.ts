@@ -5,6 +5,7 @@ import {
   ANALYTICS_DAILY_TIMES,
   ANALYTICS_GROUPS,
   ANALYTICS_JOBS,
+  METRIC_DIGEST_NO_TOTAL,
   METRIC_EXPECTED_WITHIN_MS,
   METRIC_FRESHNESS_TONE,
   METRIC_HOME,
@@ -14,6 +15,7 @@ import {
   ROLLUP_DATED_LINKS,
   ROLLUP_LINK_KINDS,
   ROLLUP_LINK_OWED_MS,
+  ROLLUP_OUTSIDE_LINKS,
   type RollupLinkKind,
   rollupLinkMetrics,
   rollupLinkOwedUntil,
@@ -22,6 +24,8 @@ import {
 import { CONVEX_ACTION_LIMIT_MS } from './cronLiveness';
 import { HEALTH_FAMILY_OF } from './healthFamilies';
 import { METRIC_KEYS, METRICS, type MetricKey } from './metrics';
+import { seasonOf } from './season';
+import { seasonRecordWindow } from './seasonRecord';
 
 /** The recorder's count-key rule (`cronRuns.COUNT_KEY`) and its cap (`RUN_COUNTS_MAX`). */
 const COUNT_KEY = /^[A-Za-z][A-Za-z0-9_]{0,63}$/;
@@ -91,6 +95,16 @@ describe('every metric’s home', () => {
   test('a dated link is a metric-writing link', () => {
     for (const link of ROLLUP_DATED_LINKS)
       expect(rollupLinkMetrics(link).length).toBeGreaterThan(0);
+  });
+});
+
+describe('the links that read an outside service', () => {
+  test('are rollup links that write no metric, so a refusal never marks a metric failed', () => {
+    expect(ROLLUP_OUTSIDE_LINKS).toEqual(['r2Storage']);
+    for (const link of ROLLUP_OUTSIDE_LINKS) {
+      expect(ROLLUP_LINK_KINDS).toContain(link);
+      expect(rollupLinkMetrics(link)).toEqual([]);
+    }
   });
 });
 
@@ -181,6 +195,24 @@ describe('a metric row as numbers', () => {
     });
   });
 
+  test('a record of different kinds of count has no total: never bodies and reports in one number', () => {
+    const coverage = metricDigestOf({
+      metric: 'state_coverage',
+      meta: { 'VT:bodies': 900, 'VT:reports': 40, 'NH:bodies': 1200, 'NH:reports': 12 },
+    });
+    expect(coverage).toMatchObject({ scalar: null, total: null, parts: 4, notRecorded: false });
+    const reach = metricDigestOf({
+      metric: 'season_reach',
+      meta: { season: 2026, reports: 30, people: 9, bodies: 4 },
+    });
+    expect(reach).toMatchObject({ total: null, parts: 3, capped: false });
+    // Without its metric, or for a record of one kind, the parts still sum.
+    expect(
+      metricDigestOf({ metric: 'weather_strip_coverage', meta: { strip: 3, aged: 2 } }),
+    ).toMatchObject({ total: 5 });
+    expect(METRIC_DIGEST_NO_TOTAL).toEqual(new Set(['state_coverage', 'season_reach']));
+  });
+
   test('a capped row is a floor; one saved with no number is not recorded', () => {
     expect(metricDigestOf({ scalar: 5000, meta: { capped: true } })).toMatchObject({
       capped: true,
@@ -267,6 +299,9 @@ describe('where a metric stands', () => {
         if (i.partialInLastRun || i.digest?.capped === true) return state === 'partial';
         const writer = METRIC_HOME[i.metric].writer;
         if (writer === 'counter' || writer === 'catalog') return state === 'fresh';
+        // The season walk while its season's record is closed (July to September) is never late.
+        const closed = seasonRecordWindow(seasonOf(now), now).days.length === 0;
+        if (writer === 'seasonReach' && closed) return state === 'fresh';
         const tone = METRIC_FRESHNESS_TONE[state];
         if (state !== 'fresh' && tone !== 'amber') return false;
         const within = METRIC_EXPECTED_WITHIN_MS[writer] as number;

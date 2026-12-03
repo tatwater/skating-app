@@ -54,7 +54,8 @@ const barsLabel = (row: FamilyCronRowView, barLabel: string | undefined) =>
     .map((b) => (b.tone === 'none' ? 'not recorded' : b.value.toLocaleString('en-US')))
     .join(', ')}`;
 
-function itemOf(row: FamilyCronRowView, barLabel: string | undefined): MiddleListItem {
+/** A cron's row on the kit's middle list (a page that adds rows of its own composes its list from it). */
+export function familyCronItemOf(row: FamilyCronRowView, barLabel?: string): MiddleListItem {
   const tone = CRON_TONE_OF[row.verdict.tone];
   return {
     id: row.job,
@@ -136,7 +137,7 @@ export function FamilyCronList({
         sections={groups.map((g) => ({
           id: g.id,
           label: g.title,
-          items: g.rows.map((r) => itemOf(r, barLabel)),
+          items: g.rows.map((r) => familyCronItemOf(r, barLabel)),
         }))}
         emptyLabel={F.NOTHING_YET}
         selectedId={selected}

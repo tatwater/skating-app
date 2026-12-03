@@ -92,6 +92,16 @@ describe('a run’s row', () => {
     expect(runRowTone({ outcome: 'refused', chain: null, causes: [] }, NOW)).toBe('warn');
   });
 
+  it('is amber on an OK run with parts that never reported back, quiet with none', () => {
+    const ok = { outcome: 'ok' as const, chain: null, causes: [] };
+    expect(runRowTone({ ...ok, counts: { unreported: 2, links: 27 } }, NOW)).toBe('warn');
+    expect(runRowTone({ ...ok, counts: { unreported: 0, links: 27 } }, NOW)).toBe('quiet');
+    expect(runRowTone({ ...ok, counts: null }, NOW)).toBe('quiet');
+    expect(runRowTone(ok, NOW)).toBe('quiet');
+    // A failed run stays as it was: the count never softens it.
+    expect(runRowTone({ ...KILLED, counts: { unreported: 3 } }, NOW)).toBe('bad');
+  });
+
   it('says how an open chain goes whatever the page’s words; a closed one the page’s first', () => {
     const page = () => 'page words';
     expect(runOutcomeWordsAt(RUNNING, NOW, ZONE, page, plain)).toBe('Running · step 9');
