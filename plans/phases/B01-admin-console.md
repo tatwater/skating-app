@@ -30031,7 +30031,8 @@ that list. The builders' territories were disjoint; then the seams, the turn-on 
   board's stories in dark; light against the kit's tokens and Retention's and Notifications' pages; 360;
   Paper not used). Fixed: the head and *What we track*'s table both said days are UTC days (now once, in
   the head); the page's fixture drew the two rates as *300 %*. Named, by ruling or by the record: 43
-  metrics (*37 rolled up · 5 counted as they happen · 1 catalog*) where the board has 31; no six charts,
+  metrics (*35 rolled up · 2 swept weekly · 5 counted as they happen · 1 catalog*) where the board has
+  31; no six charts,
   no inbox tile, no per-row trend, the table's columns *Written by · Last written · Newest · State ·
   Drawn on* (D398); the rollup's 27 parts where the board has 5 transactions, its detail with seven stat
   tiles (*Reported back*, *Parts*, the scaffold's three) where the board has four, no run log block above
@@ -30059,8 +30060,34 @@ that list. The builders' territories were disjoint; then the seams, the turn-on 
   13,420 bytes; **`today`** 9 documents, 3,225 bytes. Found: an OK run whose R2 reading was refused said
   nothing of it on its runs row; its words now add *a reading not recorded* (its tone stays OK's, Ma246).
   **Not proven**: the page signed in, live (Ma247); a real R2 refusal or a real capped scan.
+- **The self-review** (report-only, `xhigh`, over `origin/main...b01-8h1b-page`). Fixed, each with a
+  test: the rollup's parts and tiles came from `catalog`, resting ten minutes after a change, while
+  *Reported back* came from the live runs read, so after every tick (and a press of *Run now*) they
+  contradicted each other for up to ten minutes — now a newer or finished run in the runs read ends
+  `catalog`'s rest, at most two reads a run (mutation-checked); a day of a mixed record drew a sliver
+  and a dash (now *No one-line figure*, no bar); *Metrics tracked* said 37 rolled up beside *Rolled
+  up*'s 35 (the coverage sweep's two are *swept weekly*); a six-hourly metric's *Last written* put the
+  UTC day beside the viewer's clock (the write's own day and clock now); *Everything written on time*
+  over 43 never written; a run with no part reported drew an empty table; a summary without the
+  rollup's row read *Not yet*; the bars were read out without what they count. Left, with reasons: a
+  URL naming a rollup run older than the runs read's first page shows the newest run's parts (the runs
+  pane itself only knows the pages it loaded; rare, from a pasted link); *What we track*'s row ages on
+  the ten-minute read clock (its states are judged there too); the rollup's sub-line says *27 parts*
+  with the R2 reading on (the 28th writes no metric, so *35 metrics in 27 parts* stays true).
 - **Size**: ~7,500 lines over ~57 files, past the ~5,000 guide: the page, its two builders' halves, the
   turn-on and the stories are one review (D404's split put the record in #230).
+- **Gates**: `pnpm check-types`; Biome; core; guards; the convex files touched (`machineryAnalytics`);
+  the web unit suite in both projects; the Storybook tests for Analytics, *What we track*, Health,
+  Notifications, Retention, the family scaffold, the runs list, the sidebar and the Overview's parts;
+  the page's and the runs list's unit tests in UTC, UTC+14 and UTC−12. CI runs the full convex and
+  Storybook suites.
+- **After-merge steps on dev**, in order: (1) with the founder's go-ahead, `convex dev --once` from main
+  when dev is quiet — this deploys #230's record too, which isn't on dev yet (no backfill); the web
+  deploys with Vercel on merge. (2) The first rollup run after the deploy read back on the page: its 27
+  parts, *Reported back*, *What we track*'s states. (3) The founder's look: the sidebar's *Analytics*
+  lane, the head, the rollup's detail, *What we track* with a metric's 14 days, *By hand*, Health's and
+  the Overview's links landing here. (4) The first 06:50 and 06:55 prunes and the usage page a day later
+  (Ma241).
 
 #### Machinery follow-ups (the register)
 
