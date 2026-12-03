@@ -75,16 +75,8 @@ const TOO_SOON = 'You just sent a test. Give it a minute.';
 const NOWHERE =
   "There's nowhere to send it yet. Open the app on your phone first, or add an email address.";
 
-/** The press in a detail pane's foot, over a fake server; what it opened is on the frame. */
-export function SendTestBoard({
-  answer = 'accepted',
-  className = 'h-[20rem] w-[47.5rem]',
-}: {
-  answer?: FakeAnswer;
-  className?: string;
-}) {
-  const [opened, setOpened] = useState<string | null>(null);
-  const [said, setSaid] = useState<string | null>(null);
+/** The press's write over a fake server (never the mutation: a real send); `onSaid` its receipt. */
+function useFakeSendTest(answer: FakeAnswer, onSaid?: (title: string) => void) {
   const server = useMemo(
     () => ({
       sendTest: async () => {
@@ -96,15 +88,28 @@ export function SendTestBoard({
     }),
     [answer],
   );
-  const send = useSendTest({
+  return useSendTest({
     server,
     // The receipt as the console's undo layer shows one with no Undo: a plain toast.
     announce: async (r) => {
-      setSaid(String(r.title));
+      onSaid?.(String(r.title));
       toast({ title: r.title, description: r.description });
     },
     userId: 'k12presser',
   });
+}
+
+/** The press in a detail pane's foot, over a fake server; what it opened is on the frame. */
+export function SendTestBoard({
+  answer = 'accepted',
+  className = 'h-[20rem] w-[47.5rem]',
+}: {
+  answer?: FakeAnswer;
+  className?: string;
+}) {
+  const [opened, setOpened] = useState<string | null>(null);
+  const [said, setSaid] = useState<string | null>(null);
+  const send = useFakeSendTest(answer, setSaid);
   return (
     <>
       <div
@@ -118,4 +123,43 @@ export function SendTestBoard({
       <Toaster />
     </>
   );
+}
+
+/**
+ * The page board's two slots (the integrated page's stories): *To staff* from the fixtures, its
+ * selection the board's, and the press over a fake server, its landing handed to the board as the
+ * route hands it (`onSent`: *To staff*, the test's record selected).
+ */
+export function BoardStaffPane({
+  selected,
+  onSelect,
+  read = STAFF_MAIL,
+}: {
+  selected: string | undefined;
+  onSelect: (id: string) => void;
+  /** The list as the live read holds it (after a press: the test's row, still sending). */
+  read?: StaffMailRead;
+}) {
+  return (
+    <StaffMailView
+      status="view"
+      read={read}
+      selected={selected}
+      onSelect={onSelect}
+      onLink={() => {}}
+      now={NOW}
+      timeZone={ZONE}
+    />
+  );
+}
+
+export function BoardSendTest({
+  answer = 'accepted',
+  onSent,
+}: {
+  answer?: FakeAnswer;
+  onSent: (mailId: string) => void;
+}) {
+  const send = useFakeSendTest(answer);
+  return <SendTestBar send={send} onSent={onSent} />;
 }

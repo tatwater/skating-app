@@ -22,7 +22,7 @@ import {
   NOTIFICATIONS_RETRY_JOB,
   type NotificationsJob,
 } from '@skating/core';
-import { type ReactNode, useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 
 import { AppShell, ShellRailItem } from '@/components/kit/app-shell';
 import { Button } from '@/components/kit/button';
@@ -38,7 +38,7 @@ import { CronRunLog } from '../crons/CronRunLog';
 import { useFailureToast } from '../crons/CronRunsDrawer';
 import { CronRunsView } from '../crons/CronRunsView';
 import type { CronJobView } from '../crons/cronViews';
-import { familyCountsOf } from '../family/familyModel';
+import { familyCountsOf, familyLaneTailOf } from '../family/familyModel';
 import { readingOf } from '../health/healthModel';
 import { MachineryLanes } from '../MachineryLanes';
 import type { HealthCronView, HealthSummaryView } from '../machineryTypes';
@@ -69,6 +69,8 @@ import {
 } from './notificationsModel';
 import type { NotificationsTab } from './notificationsSearch';
 import * as N from './notificationsWords';
+import { BoardSendTest, BoardStaffPane, type FakeAnswer } from './staff/staffBoard';
+import { STAFF_MAIL_PENDING } from './staff/staffFixtures';
 
 const MODES: ReadonlyArray<{ key: GoLetter; name: string; icon: typeof faInbox }> = [
   { key: 'O', name: 'Overview', icon: faTachographDigital },
@@ -94,9 +96,15 @@ export type NotificationsBoardProps = {
   failed?: 'queue' | 'today' | 'days';
   /** A viewer with `machinery.crons` (Health's press on the retry). */
   canCrons?: boolean;
-  /** A stand-in for W-B's press (its slot): drawn for a viewer with the capability. */
-  sendTest?: ReactNode | null;
-  staffPane?: ReactNode;
+  /**
+   * A viewer with `machinery.notifications`: W-B's *Send a test to me* over a fake server (never
+   * the mutation), its landing opening *To staff* on the test's record as the route does.
+   */
+  canNotify?: boolean;
+  /** How the fake server answers the press. */
+  sendAnswer?: FakeAnswer;
+  /** The *To staff* record chosen at the start (the URL's `mail`). */
+  initialMail?: string;
   now?: number;
   className?: string;
 };
@@ -241,13 +249,17 @@ export function NotificationsBoard({
   drawer: initialDrawer,
   failed,
   canCrons = true,
-  sendTest = null,
-  staffPane = null,
+  canNotify = true,
+  sendAnswer = 'accepted',
+  initialMail,
   now = NOW,
   className = 'h-[87.5rem] w-[90rem]',
 }: NotificationsBoardProps) {
   const [run, setRun] = useState<string | undefined>(initialRun);
   const [tab, setTab] = useState<NotificationsTab>(initialTab);
+  const [mail, setMail] = useState<string | undefined>(initialMail);
+  // After a press the live read would hold the test's row, still sending: the fixtures' list with it.
+  const [pressed, setPressed] = useState(false);
   const [drawer, setDrawer] = useState<NotificationsJob | undefined>(initialDrawer);
   const q = failed === 'queue' ? undefined : queue;
   const t = failed === 'today' ? undefined : today;
@@ -259,6 +271,7 @@ export function NotificationsBoard({
   const cards = crons.map(({ job, cron }) =>
     cronCardOf(job, cron, cronNoteOf(job, { newest: ticks?.[0], queue: q, today: t }), now, ZONE),
   );
+  const laneTail = familyLaneTailOf(summary.crons, 'notifications', now);
   const counts = familyCountsOf(
     crons.map(({ cron }) => ({ verdict: readingOf(cron, now).verdict })),
   );
@@ -324,18 +337,40 @@ export function NotificationsBoard({
         lamp={<OverviewLamp state="live" />}
       >
         <NotificationsPage
-          search={{ ...(run !== undefined && { run }), ...(tab === 'staff' && { tab: 'staff' }) }}
+          search={{
+            ...(run !== undefined && { run }),
+            ...(tab === 'staff' && { tab: 'staff' }),
+            ...(mail !== undefined && { mail }),
+          }}
           tab={tab}
           onTab={setTab}
-          staffPane={staffPane}
-          sendTest={sendTest}
+          staffPane={
+            <BoardStaffPane
+              selected={mail}
+              onSelect={setMail}
+              {...(pressed && { read: STAFF_MAIL_PENDING })}
+            />
+          }
+          sendTest={
+            canNotify ? (
+              <BoardSendTest
+                answer={sendAnswer}
+                onSent={(id) => {
+                  setPressed(true);
+                  setTab('staff');
+                  setMail(id);
+                }}
+              />
+            ) : null
+          }
           sidebar={
             <MachineryLanes
               tails={{
                 corpus: { state: 'ok', at: now - 2 * 3_600_000 },
                 imagery: { state: 'paused' },
+                ...(laneTail !== undefined && { notifications: laneTail }),
               }}
-              selected="health"
+              selected="notifications"
               now={now}
             />
           }

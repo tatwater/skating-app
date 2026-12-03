@@ -13,6 +13,7 @@ import {
   UNREPORTED_TICK,
 } from './notificationsFixtures';
 import * as N from './notificationsWords';
+import * as W from './staff/staffWords';
 
 /**
  * Machinery › Notifications (board 6.6) in the console's frame at the board's size (1440 × 1400), on
@@ -182,3 +183,49 @@ export const Phone: Story = {
   },
 };
 export const PhoneLight: Story = { ...Phone, ...light };
+
+/** 6.6 | Staff: *To staff* under the page's head and tabs, the press floating at its foot. */
+export const Staff: Story = {
+  args: { initialTab: 'staff' },
+  play: async ({ canvasElement }) => {
+    const page = pageOf(canvasElement);
+    await expect(page).toHaveAttribute('data-tab', 'staff');
+    // The tabs carry no count.
+    await expect(slot(canvasElement, 'tab-staff')).toHaveTextContent(
+      new RegExp(`^${N.TAB_STAFF}$`),
+    );
+    await expect(slot(canvasElement, 'staff-mail')).toBeVisible();
+    await expect(slot(canvasElement, 'send-test-bar')).toBeVisible();
+    await plainPage(canvasElement);
+  },
+};
+export const StaffLight: Story = { ...Staff, ...light };
+
+/** The press lands: its receipt, and the page opens *To staff* on the test's record. */
+export const SendATest: Story = {
+  play: async ({ canvasElement }) => {
+    await userEvent.click(within(canvasElement).getByRole('button', { name: W.SEND_TEST }));
+    await waitFor(() => expect(pageOf(canvasElement)).toHaveAttribute('data-tab', 'staff'));
+    await waitFor(() =>
+      expect(slot(canvasElement, 'staff-detail-badge')).toHaveTextContent(W.BADGE_SENDING),
+    );
+  },
+};
+
+/** A viewer without `machinery.notifications` (a moderator): no press on either tab. */
+export const NoPress: Story = {
+  args: { canNotify: false, initialTab: 'staff' },
+  play: async ({ canvasElement }) => {
+    await expect(slot(canvasElement, 'staff-mail')).toBeVisible();
+    await expect(canvasElement.querySelector('[data-slot="send-test-bar"]')).toBeNull();
+  },
+};
+
+/** *To staff* on a phone: the list, a record chosen takes the page; nothing sideways. */
+export const StaffPhone: Story = {
+  args: { ...phone, initialTab: 'staff' },
+  play: async ({ canvasElement }) => {
+    await expectNoSidewaysScroll(pageOf(canvasElement));
+  },
+};
+export const StaffPhoneLight: Story = { ...StaffPhone, ...light };

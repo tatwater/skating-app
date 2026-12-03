@@ -83,8 +83,9 @@ export const OneMissed: Story = {
     await expect(badge).toHaveTextContent('Sent · 2 of 3');
     await expect(badge).toHaveAttribute('data-tone', 'warn');
     await expect(slot(board, 'stat-people')).toHaveTextContent('Admins and moderators');
+    // *Time to start imagery* asks for Start imagery: it points where its own button does.
     await userEvent.click(slot(board, 'staff-link'));
-    await expect(board).toHaveAttribute('data-linked', '/admin/seasons');
+    await expect(board).toHaveAttribute('data-linked', '/admin/machinery/imagery');
   },
 };
 

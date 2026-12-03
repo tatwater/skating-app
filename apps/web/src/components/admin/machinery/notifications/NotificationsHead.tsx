@@ -163,7 +163,9 @@ export function NotificationsHead({
                   <span
                     data-slot="cron-sub"
                     title={card.sub}
-                    className="truncate text-assist leading-snug text-fg3"
+                    // Two lines before it gives way: the flush's schedule words and its last counts
+                    // don't fit one line of its column at 1440.
+                    className="line-clamp-2 text-assist leading-snug text-fg3"
                   >
                     {card.sub}
                   </span>
