@@ -30,15 +30,19 @@
  * kinds, and a lake's name where the list names lakes: never a person's name or content, so neither
  * read returns who pressed (the audit row keeps that).
  *
- * **Cost.** `seasons`: five seasons × (one pass row ~1 KB, its run row ~2–5 KB, two `importRuns` rows
- * — light on a walk, whose `failures` sample stays empty unless pages threw: up to 200 × ~200 B), and
- * ≤ 5 seed rows → ≤ 25 documents and ≤ 21 index ranges; ~15–50 KB typical, ~0.9 MB with every
- * `importRuns` row at its sample's worst. One call a page open (it changes only in July and on a
- * press): well under 10 MB a month. `dormantPage`: one row
- * of ≤ 500 entries (~75 KB typical at ~150 B an entry, ~320 KB at the entry's worst) and the run's row,
- * per page opened.
+ * **Cost**, measured on a throwaway local backend (B01-8h-2, S-B's proof; the half bound is ~16,000
+ * documents, ~8 MiB, well under 4,096 ranges, 1 s):
  *
- * Measured on a throwaway local backend at the caps (B01-8h-2's proof): see the phase doc.
+ * - `seasons`: five seasons × (the pass row, its run row, two `importRuns` rows and, for a walk that
+ *   kept pages, its first page — for its `order`), and ≤ 5 seed rows → at most 36 documents and 32
+ *   ranges. Typical ~15–50 KB; with every walk failed at its 200-failure sample and its first page at
+ *   500 worst-case entries, 3.52 MB and 32 documents (nine walks, four passes): the first pages are
+ *   ~90% of it. One call a page open; it changes only in July and on a press.
+ * - `dormantPage`: the run's row and one page — at 500 worst-case entries 314 KB, 3 documents.
+ * - `dryRunStanding`: two `importRuns` rows (the newest dry run, this season's July pass) — at their
+ *   200-failure worst 101 KB, 3 documents; writes its run row and the audit row; schedules one.
+ * - `resumePass`: the pass row, its run, one queue row, and the July path's run record — 2.3 KB, 8
+ *   documents, 5 written.
  */
 
 import {
