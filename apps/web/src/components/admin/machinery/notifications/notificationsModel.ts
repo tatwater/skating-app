@@ -1,6 +1,8 @@
 import type { api } from '@skating/convex/api';
 import {
   NOTIFICATION_TYPES,
+  NOTIFICATIONS_DELIVERY_BATCH,
+  NOTIFICATIONS_FLUSH_READ_BUDGET,
   type NotificationDayKey,
   type NotificationsJob,
   type NotificationType,
@@ -38,7 +40,7 @@ import * as N from './notificationsWords';
  * - `staffMail({ day })` — the *To staff* list (D390): the records of the 30 UTC days ending with
  *   `day`, up to its next midnight, newest first, at most 100 (`more` past that); rare rows, not paced.
  * - `sendTest()` — *Send a test to me* (D389, `machinery.notifications`): the receipt, or a refusal
- *   thrown as one sentence (anyone's press under a minute ago; nowhere to send it), a toast.
+ *   thrown as one sentence (your own press under a minute ago; nowhere to send it), a toast.
  *
  * A day's and a run's counts are keyed by core's `NOTIFICATION_DAY_KEYS` / `NOTIFICATION_DELIVERY_KEYS`
  * (`emailSkipped`: due an email with no address or unsubscribe link, never sent; `unreported`: a
@@ -71,27 +73,15 @@ export type SendTestReceipt = FunctionReturnType<typeof api.machineryNotificatio
 const DAY = 86_400_000;
 const MIN = 60_000;
 
-/**
- * The flush's read budget and a delivery batch's size, as the server keeps them
- * (`notifications.FLUSH_READ_BUDGET`, `lib/notificationQueue.DELIVERY_BATCH`): the web can't import
- * the Convex package's constants, so they are restated here (a seam request moves them to core).
- */
-export const FLUSH_READ_BUDGET = 3_000;
-export const DELIVERY_BATCH_ROWS = 200;
-
 /** Due rows this much older than their time mean the every-minute flush is behind (amber). */
 export const FLUSH_BEHIND_MS = 2 * MIN;
 
 /**
- * **A Notifications run as the page reads it**: the runs read's row, and what it still owes
- * (`cronRuns.owed` / `owedUntil`, D387) where the read carries them. `machineryCrons.runsPage` doesn't
- * send them yet (a seam request): until it does, a tick still waiting reads as its counts so far, and
- * never as cut off.
+ * **A Notifications run as the page reads it**: the runs read's row, with what it still owes
+ * (`owed` / `owedUntil`, D387; `null` when nothing is). A tick still waiting reads as its counts so
+ * far, and never as cut off.
  */
-export type NotificationRunView = CronRunView & {
-  owed?: number | null;
-  owedUntil?: number | null;
-};
+export type NotificationRunView = CronRunView;
 
 type Counts = Readonly<Record<string, number>>;
 const c = (counts: Counts | null | undefined, key: string): number => {
@@ -372,7 +362,7 @@ export function tickStatsOf(run: NotificationRunView): FamilyStatView[] {
       key: 'reads',
       label: N.STAT_READS,
       value: fig(c(k, 'reads')),
-      unit: N.readsOf(FLUSH_READ_BUDGET),
+      unit: N.readsOf(NOTIFICATIONS_FLUSH_READ_BUDGET),
       sub: N.READ_BUDGET,
     });
   }
@@ -380,7 +370,7 @@ export function tickStatsOf(run: NotificationRunView): FamilyStatView[] {
     key: 'batches',
     label: N.STAT_BATCHES,
     value: fig(c(k, 'batches')),
-    sub: N.batchSize(DELIVERY_BATCH_ROWS),
+    sub: N.batchSize(NOTIFICATIONS_DELIVERY_BATCH),
   });
   return stats;
 }

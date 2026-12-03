@@ -62,6 +62,8 @@ export function weatherRun(job: string, id: string, over: RunOver = {}): Weather
     durationMs: null,
     chain: null,
     causes: [],
+    owed: null,
+    owedUntil: null,
     ...over,
   };
 }
@@ -572,6 +574,8 @@ export function runsFor(cron: WeatherCronView): WeatherRunView[] {
           chain: last.chain === null ? null : { ...last.chain, open: 0 },
           durationMs: last.durationMs ?? 40 * MIN,
           causes: [],
+          owed: null,
+          owedUntil: null,
         },
   );
 }

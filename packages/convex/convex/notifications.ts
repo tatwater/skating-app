@@ -47,6 +47,7 @@ import {
   NOTIFICATION_TYPES_EVERY_BUILD_KNOWS,
   NOTIFICATIONS_COUNTS,
   NOTIFICATIONS_FLUSH_JOB,
+  NOTIFICATIONS_FLUSH_READ_BUDGET,
   NOTIFICATIONS_RETRY_JOB,
   type NotificationTypeCountKey,
   nextZonedHourMs,
@@ -170,7 +171,7 @@ export const FLUSH_BATCH_CAP = 250;
  * this bounds the *work*, which is what actually varies — a digest user with forty lakes reporting,
  * a report with thirty thumbs in a minute.
  */
-export const FLUSH_READ_BUDGET = 3_000;
+export const FLUSH_READ_BUDGET = NOTIFICATIONS_FLUSH_READ_BUDGET;
 
 /** Profiles classified per scheduled fan-out page. Each costs a band test + at most two queue
  *  upserts, so a few hundred sits far inside a mutation's budget with room for the upserts. */

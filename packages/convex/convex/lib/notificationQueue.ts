@@ -34,6 +34,7 @@ import {
   hazardLifecyclePhase,
   isPassageMarker,
   NOTIFICATION_PREF_KEY_FOR,
+  NOTIFICATIONS_DELIVERY_BATCH,
   type NotificationType,
   type RequestKind,
 } from '@skating/core';
@@ -93,7 +94,7 @@ export const DIGEST_TIMEZONE = 'America/New_York';
  * flush (a mutation) and the transports (an action) both read it, and neither should import the
  * other for a number.
  */
-export const DELIVERY_BATCH = 200;
+export const DELIVERY_BATCH = NOTIFICATIONS_DELIVERY_BATCH;
 
 /** `(recipient, target, kind)` — the collapse-id seed, same shape the report buckets use. */
 export function actorCoalesceKey(
