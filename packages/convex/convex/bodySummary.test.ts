@@ -328,10 +328,16 @@ describe('the due sweep — bodySummaryRefreshes', () => {
     const refreshAt = skated + SUMMARY_WINDOW_MS + 1;
 
     vi.setSystemTime(refreshAt - 1);
+    // Nothing refreshed: a quiet tick, no run (provisional D412).
     expect(await t.action(internal.waterBodies.sweepDueBodySummaries, {})).toEqual({
       mode: 'due',
       refreshed: 0,
       batches: 1,
+      cronReport: {
+        worked: false,
+        detail: 'Refreshed the map cards time changed',
+        counts: { refreshed: 0, batches: 1 },
+      },
     });
     expect((await summaryOf(t, waterBodyId))?.recentReportCount).toBe(1);
 
@@ -381,10 +387,16 @@ describe('the due sweep — bodySummaryRefreshes', () => {
       await ctx.db.insert('bodySummaryRefreshes', { waterBodyId: notDue, refreshAt: NOW + DAY_MS });
     });
 
+    // A card refreshed: a run, with both counts and the mode in words — never a body's name.
     expect(await t.action(internal.waterBodies.sweepDueBodySummaries, {})).toEqual({
       mode: 'due',
       refreshed: 1,
       batches: 1,
+      cronReport: {
+        worked: true,
+        detail: 'Refreshed the map cards time changed',
+        counts: { refreshed: 1, batches: 1 },
+      },
     });
     expect((await summaryOf(t, due))?.recentReportCount).toBe(0);
     expect((await summaryOf(t, notDue))?.recentReportCount).toBe(9);
@@ -428,7 +440,16 @@ describe('the due sweep — bodySummaryRefreshes', () => {
     );
 
     const first = await t.action(internal.waterBodies.sweepDueBodySummaries, {});
-    expect(first).toMatchObject({ mode: 'walk', refreshed: 2 });
+    expect(first).toEqual({
+      mode: 'walk',
+      refreshed: 2,
+      batches: 1,
+      cronReport: {
+        worked: true,
+        detail: 'Walked every body once, on a fresh deployment',
+        counts: { refreshed: 2, batches: 1 },
+      },
+    });
     expect((await summaryOf(t, waterBodyId))?.recentReportCount).toBe(0);
     expect((await summaryOf(t, fresh))?.recentReportCount).toBe(1);
     // The walk filled the table for the card that holds a report.

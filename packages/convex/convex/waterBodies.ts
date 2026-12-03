@@ -11,6 +11,7 @@
  */
 
 import {
+  ANALYTICS_COUNTS,
   type BodyNames,
   bboxIntersects,
   belongsInCorpus,
@@ -20,10 +21,12 @@ import {
   CLAIM_SOURCES,
   CONFIDENCE_LEVELS,
   type CorpusTaskDecision,
+  type CronReport,
   canOverwriteElevation,
   classifyDedup,
   composeNameClaims,
   containedFraction,
+  cronReportOf,
   DEPTH_SOURCE_RANK,
   DEPTH_SOURCES,
   type DedupClassification,
@@ -9512,13 +9515,33 @@ const sweepDueBodySummariesArgs = {};
  * (Its body is exported as `sweepDueBodySummariesHandler`, so the cron dispatcher runs it in-process:
  * `cronRuns.tickAction`, D347.)
  */
-export async function sweepDueBodySummariesHandler(
-  ctx: ActionCtx,
-): Promise<{ mode: 'walk' | 'due'; refreshed: number; batches: number }> {
+export async function sweepDueBodySummariesHandler(ctx: ActionCtx): Promise<{
+  mode: 'walk' | 'due';
+  refreshed: number;
+  batches: number;
+  cronReport: CronReport;
+}> {
+  // What the tick changed (provisional D412): a run only when it refreshed a card, its mode in
+  // words, never a body's name.
+  const report = (mode: 'walk' | 'due', refreshed: number, batches: number) => ({
+    mode,
+    refreshed,
+    batches,
+    cronReport: cronReportOf(
+      ANALYTICS_COUNTS['sweep body summaries'],
+      { refreshed, batches },
+      {
+        detail:
+          mode === 'walk'
+            ? 'Walked every body once, on a fresh deployment'
+            : 'Refreshed the map cards time changed',
+      },
+    ),
+  });
   const state = await ctx.runQuery(internal.waterBodies.summaryBackfillState, {});
   if (state === 'needed') {
     const { swept, pages } = await walkAllBodySummaries(ctx);
-    return { mode: 'walk', refreshed: swept, batches: pages };
+    return report('walk', swept, pages);
   }
   let refreshed = 0;
   let batches = 0;
@@ -9536,7 +9559,7 @@ export async function sweepDueBodySummariesHandler(
     more = batch.more;
     batches++;
   }
-  return { mode: 'due', refreshed, batches };
+  return report('due', refreshed, batches);
 }
 
 export const sweepDueBodySummaries = internalAction({
