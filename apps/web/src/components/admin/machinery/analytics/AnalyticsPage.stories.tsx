@@ -108,6 +108,61 @@ export const WhatWeTrack: Story = {
 };
 export const WhatWeTrackLight: Story = { ...WhatWeTrack, ...light };
 
+/** A metric opened from the URL: its row expanded in *What we track*, its 14 UTC days drawn. */
+export const MetricOpen: Story = {
+  args: { initialSearch: { metric: 'reports_created' } },
+  play: async ({ canvasElement }) => {
+    const pane = slot(canvasElement, 'tracking-pane');
+    const open = slot(pane, 'metric-open');
+    await expect(open).toHaveAttribute('data-metric', 'reports_created');
+    await waitFor(() => expect(all(open, 'metric-day')).toHaveLength(14));
+    await expect(all(open, 'metric-day').at(-1)).toHaveAttribute('data-date', '2026-10-14');
+    await plainPage(canvasElement);
+    await noRed(canvasElement);
+  },
+};
+export const MetricOpenLight: Story = { ...MetricOpen, ...light };
+
+/** The open metric's 14 days failed: the pane's toast, the days held, never drawn as empty. */
+export const MetricTrendFailed: Story = {
+  args: { initialSearch: { metric: 'reports_created' }, trend: 'failed' },
+  play: async ({ canvasElement }) => {
+    await waitFor(() =>
+      expect(document.body.querySelector('[data-slot="toast-title"]')).toBeInTheDocument(),
+    );
+    await expect(slot(canvasElement, 'metric-days-held')).toHaveAttribute('data-state', 'failed');
+    await expect(all(canvasElement, 'metric-day')).toHaveLength(0);
+  },
+};
+
+/** The 3DHP catalog's *By hand* row chosen: its releases and the laptop's command, no button. */
+export const CatalogRow: Story = {
+  args: { initialSearch: { show: 'catalog' } },
+  play: async ({ canvasElement }) => {
+    const list = within(slot(canvasElement, 'analytics-list'));
+    await expect(list.getByRole('option', { name: /Measure the 3DHP catalog/ })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    );
+    const detail = slot(canvasElement, 'catalog-measure');
+    await waitFor(() => expect(all(detail, 'catalog-release').length).toBeGreaterThan(0));
+    await expect(slot(detail, 'catalog-how')).toBeVisible();
+    await expect(within(detail).queryByRole('button', { name: /measure/i })).toBeNull();
+    await plainPage(canvasElement);
+    await noRed(canvasElement);
+  },
+};
+export const CatalogRowLight: Story = { ...CatalogRow, ...light };
+
+/** The catalog's history failed: held, never *Not measured yet*. */
+export const CatalogRowFailed: Story = {
+  args: { initialSearch: { show: 'catalog' }, history: { kind: 'failed' } },
+  play: async ({ canvasElement }) => {
+    await expect(slot(canvasElement, 'catalog-held')).toHaveAttribute('data-state', 'failed');
+    await expect(canvasElement.querySelector('[data-slot="catalog-never"]')).toBeNull();
+  },
+};
+
 /** Stale and short metrics: *What we track*'s row says how many, amber, never red. */
 export const StaleAndPartial: Story = {
   args: { catalog: CAPPED_CATALOG, rollupRuns: CAPPED_RUNS },

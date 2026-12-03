@@ -5,7 +5,8 @@
  * fixture runs, the rollup's press through the scaffold's bar over a stand-in for Health's write,
  * and a failed read through the route's own words and toast keys. The URL's search is held in
  * state, so a story can be driven like the page. *What we track* and the *By hand* details are W-B's
- * panes, drawn in their slots. Story-only; nothing in the app imports it.
+ * panes, drawn in their slots through their views over W-B's fixtures (`tracking/trackingBoard`).
+ * Story-only; nothing in the app imports it.
  */
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import {
@@ -73,8 +74,12 @@ import {
 import { type AnalyticsSearch, searchOfSelection, selectionOf } from './analyticsSearch';
 import { analyticsSpecOf } from './analyticsSpec';
 import * as A from './analyticsWords';
-import { ByHandPane } from './tracking/ByHandPane';
-import { TrackingPane } from './tracking/TrackingPane';
+import {
+  BoardByHandPane,
+  type BoardHistory,
+  BoardTrackingPane,
+  type BoardTrend,
+} from './tracking/trackingBoard';
 
 const MODES: ReadonlyArray<{ key: GoLetter; name: string; icon: typeof faInbox }> = [
   { key: 'O', name: 'Overview', icon: faTachographDigital },
@@ -103,6 +108,10 @@ export type AnalyticsBoardProps = {
   initialSearch?: AnalyticsSearch;
   /** A viewer with `machinery.crons` (Health's press on the rollup). */
   canCrons?: boolean;
+  /** How the open metric's 14 days answer (W-B's board: the fixtures, on their way, or failed). */
+  trend?: BoardTrend;
+  /** How the 3DHP catalog's releases answer (W-B's board). */
+  history?: BoardHistory;
   now?: number;
   className?: string;
 };
@@ -190,6 +199,8 @@ export function AnalyticsBoard({
   failed,
   initialSearch = {},
   canCrons = true,
+  trend = 'view',
+  history,
   now = NOW,
   className = 'h-[132.5rem] w-[90rem]',
 }: AnalyticsBoardProps) {
@@ -292,7 +303,7 @@ export function AnalyticsBoard({
           onSelect={(next) => setSearch(searchOfSelection(next))}
           onBack={() => setSearch({})}
           trackingPane={
-            <TrackingPane
+            <BoardTrackingPane
               catalog={catalog}
               now={now}
               metric={search.metric}
@@ -300,9 +311,17 @@ export function AnalyticsBoard({
                 const { metric: _drop, ...rest } = search;
                 setSearch(metric === undefined ? rest : { ...rest, metric });
               }}
+              trend={trend}
             />
           }
-          byHandPane={selection.kind === 'byHand' ? <ByHandPane which={selection.which} /> : null}
+          byHandPane={
+            selection.kind === 'byHand' ? (
+              <BoardByHandPane
+                which={selection.which}
+                {...(history !== undefined && { history })}
+              />
+            ) : null
+          }
           sidebar={
             <MachineryLanes
               tails={{
