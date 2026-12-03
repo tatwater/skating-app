@@ -60,6 +60,9 @@ const registered = (crons as unknown as { crons: Record<string, Registration> })
  *   B01-8g-1a), five minutes apart: *prune oauth states* at :05 past 02, 08, 14 and 20, *prune
  *   weather cache* :10, *prune forecast cache* :15, *expire bounties* :20, *expire access alerts*
  *   :25; each was `{ type: 'interval', hours: 6 }`.
+ * - Analytics' two daily prunes moved to fixed UTC times (B01-8h-1, provisional D413): *prune
+ *   bounty gate events* 06:50, *prune client signal events* 06:55; each was
+ *   `{ type: 'interval', hours: 24 }`.
  * - The last row, *prune cron records*, is new: the backbone's own retention sweep (D347),
  *   registered as an entry like any other — 53 in all.
  */
@@ -86,16 +89,17 @@ const BEFORE: readonly [string, string, Record<string, unknown>, Record<string, 
     { type: 'weekly', dayOfWeek: 'saturday', hourUTC: 5, minuteUTC: 0 },
     {},
   ],
+  // Moved to fixed UTC times (B01-8h-1, provisional D413): was every 24 h.
   [
     'prune bounty gate events',
     'analyticsRollup:pruneGateEvents',
-    { type: 'interval', hours: 24 },
+    { type: 'daily', hourUTC: 6, minuteUTC: 50 },
     {},
   ],
   [
     'prune client signal events',
     'analyticsRollup:pruneClientSignals',
-    { type: 'interval', hours: 24 },
+    { type: 'daily', hourUTC: 6, minuteUTC: 55 },
     {},
   ],
   // Moved to four fixed UTC times a day (D379, B01-8g-1a): was every 6 h.

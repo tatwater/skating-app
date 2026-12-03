@@ -20,11 +20,24 @@
  * one document). A link that dies before its record never reports: the next tick's
  * `settleOwedRuns(…, rollupUnreportedLine)` counts it `unreported` and says so; the outcome stays.
  *
- * **The seams**: the signature is final; the body throws `not built yet` until S-A builds it.
+ * **A report that lands after its run stopped waiting** is not counted twice (Notifications' rule,
+ * `notificationDelivery.recordToRun`): when the run owes nothing and has `unreported` above zero, the
+ * record takes one back (`unreported: -1`) instead of its own `-1` owed, with a closing line saying
+ * so — `owed + unreported` is always the links still out.
  */
 
-import type { RollupLinkKind, RollupLinkTally } from '@skating/core';
-import type { MutationCtx } from '../_generated/server';
+import {
+  ANALYTICS_ROLLUP_JOB,
+  type CronReportLine,
+  type RollupLinkKind,
+  type RollupLinkTally,
+} from '@skating/core';
+import { internal } from '../_generated/api';
+import type { ActionCtx, MutationCtx } from '../_generated/server';
+import { CRON_RETENTION, cronJob } from '../cronJobs';
+import { addToTickRun } from '../cronRuns';
+
+const DAY_MS = 86_400_000;
 
 /** What one link ended with: its tally, or the class of what it threw. */
 export type RollupLinkOutcome =
@@ -41,16 +54,168 @@ export interface RollupLinkRecord {
   /** When the link's own transaction began. */
   startedAt: number;
   outcome: RollupLinkOutcome;
+  /**
+   * The Cost Ledger's link only: the month rows it wrote (it writes no metric, so its line says
+   * these instead). Never stored on the row.
+   */
+  months?: number;
+}
+
+/** A link's outcome as it travels in a function's arguments: plain, mutable arrays. */
+export type WireOutcome =
+  | { ok: true; tally: RollupLinkTally & { partial: string[] } }
+  | { ok: false; errorClass: string };
+
+/** {@link RollupLinkOutcome} as a function argument (its arrays copied). */
+export function wireOutcome(outcome: RollupLinkOutcome): WireOutcome {
+  if (!outcome.ok) return outcome;
+  const t = outcome.tally;
+  return {
+    ok: true,
+    tally: {
+      ...t,
+      fullest: t.fullest === null ? null : { ...t.fullest },
+      partial: [...t.partial],
+    },
+  };
+}
+
+/** A tally of nothing: a link that wrote no metric and read no capped scan. */
+export const EMPTY_TALLY: RollupLinkTally = {
+  metrics: 0,
+  scans: 0,
+  capsHit: 0,
+  fullest: null,
+  partial: [],
+};
+
+/** The line a run gets when a link reports after the run stopped waiting on it. */
+export const LATE_LINK_LINE = 'A part of this rollup reported back after the wait ended';
+
+const count = (n: number) => n.toLocaleString('en-US');
+const plural = (n: number, one: string, many: string) => `${count(n)} ${n === 1 ? one : many}`;
+
+/**
+ * **A link's one line on its run** — kinds and counts only: the link's kind and the day it covers,
+ * then what it wrote, its scans at their cap, its fullest scan by kind against its cap, and how many
+ * metrics were written from a scan that stopped short. A failed link says its class, never its
+ * message. `warn` when a scan hit its cap, `fail` when the link failed.
+ */
+export function rollupLinkLine(record: RollupLinkRecord, now: number): CronReportLine {
+  const name = record.covers === undefined ? record.link : `${record.link} ${record.covers}`;
+  const { outcome } = record;
+  if (!outcome.ok) {
+    return { kind: 'fail', text: `${name} failed: ${outcome.errorClass}`, loggedAt: now };
+  }
+  const t = outcome.tally;
+  const parts = [name];
+  if (record.link === 'ledgerMonths') {
+    parts.push(`${plural(record.months ?? 0, 'month', 'months')} written`);
+  } else if (record.link === 'r2Storage') {
+    parts.push('reading recorded');
+  } else {
+    parts.push(plural(t.metrics, 'metric', 'metrics'));
+  }
+  if (t.capsHit > 0)
+    parts.push(`${count(t.capsHit)} of ${plural(t.scans, 'scan', 'scans')} at its cap`);
+  if (t.fullest !== null) {
+    parts.push(`fullest ${t.fullest.scan} ${count(t.fullest.rows)} of ${count(t.fullest.cap)}`);
+  }
+  if (t.partial.length > 0) {
+    parts.push(`${plural(t.partial.length, 'metric', 'metrics')} from a partial scan`);
+  }
+  return { kind: t.capsHit > 0 ? 'warn' : 'line', text: parts.join(' · '), loggedAt: now };
 }
 
 /**
  * Keep one link's row and add it to its run. Returns whether the run was found (`addToTickRun`'s
  * answer): `false` when the tick's run was never written (its recorder failed), and the row is
- * kept all the same.
+ * kept all the same — a link's record never opens a run of its own.
  */
 export async function recordRollupLink(
-  _ctx: MutationCtx,
-  _record: RollupLinkRecord,
+  ctx: MutationCtx,
+  record: RollupLinkRecord,
 ): Promise<boolean> {
-  throw new Error('not built yet');
+  const now = Date.now();
+  const { tickAt, link, covers, startedAt, outcome } = record;
+  const tally = outcome.ok ? outcome.tally : EMPTY_TALLY;
+  const runDays = (cronJob(ANALYTICS_ROLLUP_JOB)?.retention ?? CRON_RETENTION).runDays;
+  await ctx.db.insert('metricRollupLinks', {
+    tickAt,
+    link,
+    ...(covers !== undefined ? { covers } : {}),
+    outcome: outcome.ok ? 'ok' : 'failed',
+    ...(outcome.ok ? {} : { errorClass: outcome.errorClass }),
+    metrics: tally.metrics,
+    scans: tally.scans,
+    capsHit: tally.capsHit,
+    ...(tally.fullest !== null ? { fullest: { ...tally.fullest } } : {}),
+    partial: [...tally.partial],
+    startedAt,
+    finishedAt: now,
+    keepUntil: tickAt + runDays * DAY_MS,
+  });
+
+  // The tick's run, by its own start (`exact`); none means its recorder failed, and none is opened.
+  const run = await ctx.db
+    .query('cronRuns')
+    .withIndex('by_job_started', (q) => q.eq('job', ANALYTICS_ROLLUP_JOB).eq('startedAt', tickAt))
+    .first();
+  if (run === null) return false;
+  const late = (run.owed ?? 0) === 0 && (run.counts?.unreported ?? 0) > 0;
+  const line = rollupLinkLine(record, now);
+  const counts: Record<string, number> = {
+    [outcome.ok ? 'linksDone' : 'linksFailed']: 1,
+    metrics: tally.metrics,
+    scans: tally.scans,
+    capsHit: tally.capsHit,
+    ...(late ? { unreported: -1 } : {}),
+  };
+  return await addToTickRun(ctx, ANALYTICS_ROLLUP_JOB, tickAt, counts, {
+    exact: true,
+    owed: late ? 0 : -1,
+    lines: [line],
+    ...(late
+      ? { closingLines: [{ kind: 'line' as const, text: LATE_LINK_LINE, loggedAt: now }] }
+      : {}),
+    ...(outcome.ok ? {} : { failure: line.text }),
+  });
+}
+
+/** How many times an action's record lost to write conflicts is tried again, and the first wait. */
+export const RECORD_ATTEMPTS = 4;
+const RECORD_BACKOFF_MS = 250;
+
+/** A Convex write-conflict failure (it did not commit, so trying again counts nothing twice). */
+function isWriteConflict(err: unknown): boolean {
+  return /changed while this mutation was being run/.test(String(err));
+}
+
+/**
+ * **A link's record from an action** (the R2 read's): the record mutation, tried again with backoff
+ * and jitter while it loses to write conflicts with the other links' records on the run row
+ * (`notificationDelivery.recordFromAction`'s rule: it never committed, so nothing is counted twice);
+ * any other failure, or the last, is logged and the link settles as `unreported`. Never thrown.
+ * Returns whether the record reached its run.
+ */
+export async function recordLinkFromAction(
+  ctx: ActionCtx,
+  record: RollupLinkRecord,
+): Promise<boolean> {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await ctx.runMutation(internal.analyticsRollup.recordLink, {
+        ...record,
+        outcome: wireOutcome(record.outcome),
+      });
+    } catch (err) {
+      if (attempt < RECORD_ATTEMPTS && isWriteConflict(err)) {
+        const wait = RECORD_BACKOFF_MS * 2 ** (attempt - 1);
+        await new Promise((resolve) => setTimeout(resolve, wait + Math.random() * wait));
+        continue;
+      }
+      console.error(`rollup link ${record.link}: its record could not reach the run`);
+      return false;
+    }
+  }
 }

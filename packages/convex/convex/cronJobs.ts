@@ -25,6 +25,7 @@
  */
 
 import {
+  ANALYTICS_DAILY_TIMES,
   type CronSchedule,
   type CronTickContext,
   cronSchedulePeriodMs,
@@ -294,6 +295,9 @@ export const CRON_JOBS: readonly CronJobEntry[] = [
     pipeline: 'analytics',
     retention: CRON_RETENTION,
     record: 'every',
+    // A rollup is a run that owes its links (B01-8h-1, provisional D411): each link reports back to
+    // the run its tick wrote, found by the tick's own start.
+    passesTick: true,
   },
 
   // The whole-corpus sweep (bodies per state, bodies per zoom band). Both are properties of the ETL
@@ -312,31 +316,42 @@ export const CRON_JOBS: readonly CronJobEntry[] = [
     pipeline: 'analytics',
     retention: CRON_RETENTION,
     record: 'every',
+    // Its last page opens the tick's run (B01-8h-1, provisional D412): the head's clock rides the
+    // continuation's args.
+    passesTick: true,
   },
 
   // `bountyGateEvents` retention. The one append-per-attempt analytics table, and the one carrying a
   // user id — so the bound is a privacy decision as much as a storage one.
+  //
+  // Daily at 06:50 UTC (B01-8h-1, provisional D413; was every 24 h from the deploy's phase), after
+  // Retention's 06:00–06:40 sweeps and before the 07:00 weather append (core's
+  // `ANALYTICS_DAILY_TIMES`); its passes add to its run (provisional D414).
   {
     name: 'prune bounty gate events',
-    schedule: { every: { hours: 24 } },
+    schedule: { daily: ANALYTICS_DAILY_TIMES['prune bounty gate events'] },
     kind: 'mutation',
     fn: internal.analyticsRollup.pruneGateEvents,
     args: {},
     pipeline: 'hygiene',
     retention: CRON_RETENTION,
     record: 'every',
+    passesTick: true,
   },
 
   // `clientSignalEvents` retention — the client-signal rate-limit bookkeeping is worthless past its window.
+  // Daily at 06:55 UTC (B01-8h-1, provisional D413; was every 24 h): it also starts the sign-in days',
+  // console presence and text-length events' prunes, whose passes add to its run.
   {
     name: 'prune client signal events',
-    schedule: { every: { hours: 24 } },
+    schedule: { daily: ANALYTICS_DAILY_TIMES['prune client signal events'] },
     kind: 'mutation',
     fn: internal.analyticsRollup.pruneClientSignals,
     args: {},
     pipeline: 'hygiene',
     retention: CRON_RETENTION,
     record: 'every',
+    passesTick: true,
   },
 
   // Expired OAuth connect nonces (Phase 08). They're single-use and 15-minute-lived, so an abandoned
