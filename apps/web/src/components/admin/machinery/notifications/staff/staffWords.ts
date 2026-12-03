@@ -166,7 +166,7 @@ export const BACK_TO_LIST = 'Back to the list';
 export const BAR = 'Delivery';
 export const SEND_TEST = 'Send a test to me';
 export const SEND_TEST_WHAT =
-  'Sends a push to your signed-in phones and an email to your address, straight from here. One a minute, across all of staff.';
+  'Sends a push to your signed-in phones and an email to your address, straight from here. You can send one a minute.';
 /** The refusal's title; the server's sentence follows it. */
 export const NOT_SENT = 'Test not sent';
 /** An accepted press. */

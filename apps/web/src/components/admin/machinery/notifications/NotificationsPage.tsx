@@ -96,7 +96,14 @@ export function NotificationsPage({
   const listBox = useRef<HTMLElement | null>(null);
   const narrow = !useColumnsFit(root, COLUMNS);
   const staff = tab === 'staff';
-  const selectedId = ticks === undefined ? null : selectedTickOf(ticks, search.run);
+  // A tick the URL names that isn't loaded (older than the pages read so far) is not swapped for
+  // the newest: the detail says so, and the list keeps its place.
+  const missing =
+    !staff &&
+    ticks !== undefined &&
+    search.run !== undefined &&
+    !ticks.some((r) => r.id === search.run);
+  const selectedId = ticks === undefined || missing ? null : selectedTickOf(ticks, search.run);
   const selected = ticks?.find((r) => r.id === selectedId) ?? null;
   const open = !staff && search.run !== undefined && selected !== null;
   const shown = staff || !narrow ? 'all' : open ? 'detail' : 'list';
@@ -204,7 +211,7 @@ export function NotificationsPage({
               data-pane="middle"
               aria-label={N.LIST_LABEL}
               className={cn(
-                'flex min-h-0 min-w-0 flex-col border-0 border-solid border-line',
+                'relative flex min-h-0 min-w-0 flex-col border-0 border-solid border-line',
                 narrow ? cn('flex-1', open && 'hidden') : 'border-r',
               )}
             >
@@ -222,6 +229,8 @@ export function NotificationsPage({
                   }
                 }}
               />
+              {/* A phone's list alone: the press floats over it, as it does over a tick. */}
+              {shown === 'list' && sendTest}
             </section>
             <section
               ref={pane as RefObject<HTMLElement>}
@@ -268,12 +277,16 @@ export function NotificationsPage({
                 </div>
               ) : selected === null ? (
                 <div className="flex min-h-0 flex-1 flex-col">
-                  <p
-                    data-slot="no-tick"
-                    className="m-0 px-gutter pt-(--space-7) text-body leading-body text-fg2"
-                  >
-                    {N.NO_TICKS}
-                  </p>
+                  {/* A read that failed (its toast said so) claims nothing; a link to a tick not
+                      loaded yet says so; else there were none. */}
+                  {ticksStatus !== 'error' && (
+                    <p
+                      data-slot="no-tick"
+                      className="m-0 px-gutter pt-(--space-7) text-body leading-body text-fg2"
+                    >
+                      {missing ? N.TICK_NOT_LOADED : N.NO_TICKS}
+                    </p>
+                  )}
                   {sendTest}
                 </div>
               ) : shown === 'list' ? null : (

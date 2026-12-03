@@ -88,16 +88,16 @@ export function notificationCronsOf(
   });
 }
 
-/** One paced read: its answer while it holds one and hasn't failed. */
+/** One paced read: its answer while it holds one and hasn't failed, and its wake for a write. */
 function usePaced<T>(
   asked: Loadable<T>,
   ask: boolean,
   setAsk: (on: boolean) => void,
   key?: number,
-): T | undefined {
+): { value: T | undefined; wake: () => void } {
   const paced = usePacedRead(loaded(asked), NOTIFICATIONS_PACE_MS, same, key);
   if (paced.ask !== ask) setAsk(paced.ask);
-  return isFailed(asked) ? undefined : paced.value;
+  return { value: isFailed(asked) ? undefined : paced.value, wake: paced.wake };
 }
 
 export function NotificationsRoute(): ReactNode {
@@ -124,8 +124,8 @@ export function NotificationsRoute(): ReactNode {
   useFailureToast(isFailed(queueAsked) ? queueAsked : null, N.QUEUE_FAILED, 'notifications-queue');
   useFailureToast(isFailed(todayAsked) ? todayAsked : null, N.TODAY_FAILED, 'notifications-today');
   useFailureToast(isFailed(daysAsked) ? daysAsked : null, N.DAYS_FAILED, 'notifications-days');
-  const queue = usePaced(queueAsked, askQueue, setAskQueue);
-  const today = usePaced(todayAsked, askToday, setAskToday, day);
+  const { value: queue, wake: wakeQueue } = usePaced(queueAsked, askQueue, setAskQueue);
+  const { value: today } = usePaced(todayAsked, askToday, setAskToday, day);
   const days = isFailed(daysAsked) ? undefined : loaded(daysAsked);
 
   // ── The flush's ticks ──
@@ -140,7 +140,11 @@ export function NotificationsRoute(): ReactNode {
   const gate = runNowGate(NOTIFICATIONS_RETRY_JOB, summary, writes !== null);
   const retryPress =
     gate === null || writes === null ? null : (
-      <RetryPress refusal={gate.refusal} onPress={() => writes.runNow(NOTIFICATIONS_RETRY_JOB)} />
+      <RetryPress
+        refusal={gate.refusal}
+        // A landed retry wakes the resting queue read, so *Parked* moves now, not in ten minutes.
+        onPress={() => writes.runNow(NOTIFICATIONS_RETRY_JOB).finally(wakeQueue)}
+      />
     );
   const cards =
     crons?.map(({ job, cron }) =>

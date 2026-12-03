@@ -47,7 +47,15 @@ function itemOf(row: TickRowView): MiddleListItem {
         </span>
       ),
     sub: (
-      <span data-slot="tick-sub" className={cn(row.quiet && 'text-fg3')}>
+      <span data-slot="tick-sub" className={cn(row.quiet && row.trouble === null && 'text-fg3')}>
+        {row.trouble !== null && (
+          <>
+            <span data-slot="tick-trouble" className="text-bad">
+              {row.trouble}
+            </span>
+            {row.sub === '' ? '' : ' · '}
+          </>
+        )}
         {row.sub}
         {row.amber !== null && (
           <>
@@ -84,6 +92,8 @@ export function TickList({ days, status, selected, onOpen, onLoadMore, className
     const list = box.current?.querySelector<HTMLElement>('[role="listbox"]');
     if (list == null) return;
     const check = () => {
+      // A list not drawn (a phone's open tick hides it) measures 0 and would ask for every page.
+      if (list.clientHeight === 0) return;
       if (list.scrollHeight - list.scrollTop - list.clientHeight < NEAR_END_PX) more.current();
     };
     list.addEventListener('scroll', check, { passive: true });
@@ -100,6 +110,16 @@ export function TickList({ days, status, selected, onOpen, onLoadMore, className
           ? N.OLDER_ON_SCROLL
           : undefined;
   const empty = days !== undefined && days.length === 0;
+  // A first page that failed (its toast said so) is no claim that nothing ran: nothing is drawn.
+  if (status === 'error' && empty) {
+    return (
+      <div
+        data-slot="tick-list"
+        data-status={status}
+        className={cn('flex min-h-0 flex-1 flex-col', className)}
+      />
+    );
+  }
   return (
     <div
       ref={box}

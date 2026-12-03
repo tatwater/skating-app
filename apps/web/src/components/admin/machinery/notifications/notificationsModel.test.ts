@@ -120,6 +120,16 @@ describe('a tick, as its row says it', () => {
     expect(tickRowOf(WAITING_TICK, ZONE).waiting).toBe(true);
   });
 
+  it('a failed or cut-off tick says so on its row; an owed or unreported one never does', () => {
+    expect(tickRowOf({ ...DIGEST_TICK, outcome: 'failed', counts: null }, ZONE).trouble).toBe(
+      N.BADGE_FAILED,
+    );
+    expect(tickRowOf({ ...DIGEST_TICK, outcome: 'killed' }, ZONE).trouble).toBe(N.BADGE_CUT_OFF);
+    expect(tickRowOf(DIGEST_TICK, ZONE).trouble).toBeNull();
+    expect(tickRowOf(WAITING_TICK, ZONE).trouble).toBeNull();
+    expect(tickRowOf(UNREPORTED_TICK, ZONE).trouble).toBeNull();
+  });
+
   it('the list in the viewer’s days, newest first', () => {
     const days = tickDaysOf(TICKS, NOW, ZONE);
     expect(days.map((d) => d.label)).toEqual(['Today', 'Tue 13 Oct', 'Mon 12 Oct']);

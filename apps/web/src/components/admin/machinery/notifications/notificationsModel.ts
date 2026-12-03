@@ -221,6 +221,8 @@ export type TickRowView = {
   waiting: boolean;
   /** Only dropped or expired: drawn quieter. */
   quiet: boolean;
+  /** The tick failed, or was cut off: its words in red on the row (the detail says which). */
+  trouble: string | null;
 };
 
 export type TickDayView = { id: string; label: string; rows: TickRowView[] };
@@ -237,6 +239,8 @@ export function tickRowOf(run: NotificationRunView, timeZone?: string): TickRowV
     time: clock(run.startedAt, timeZone),
     waiting: owedOf(run) > 0,
     quiet: tags.length === 1 && tags[0] === 'dropped',
+    trouble:
+      run.outcome === 'failed' ? N.BADGE_FAILED : run.outcome === 'killed' ? N.BADGE_CUT_OFF : null,
   };
 }
 

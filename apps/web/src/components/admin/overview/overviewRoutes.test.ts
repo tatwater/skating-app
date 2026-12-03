@@ -370,12 +370,15 @@ describe('the audit feed’s rows', () => {
     );
   });
 
-  it('opens a cron run now where it is looked after: Weather’s, else Health’s drawer on it', () => {
+  it('opens a cron run now where it is looked after: its family’s page, else Health’s drawer on it', () => {
     expect(
       feedTargetPath({ type: 'cronJob', id: 'append daily weather archive', label: 'x' }),
     ).toBe('/admin/machinery/weather?job=append+daily+weather+archive');
     expect(feedTargetPath({ type: 'cronJob', id: 'retry parked notifications', label: 'x' })).toBe(
-      '/admin/machinery/health?job=retry+parked+notifications',
+      '/admin/machinery/notifications?job=retry+parked+notifications',
+    );
+    expect(feedTargetPath({ type: 'cronJob', id: 'prune cron records', label: 'x' })).toBe(
+      '/admin/machinery/health?job=prune+cron+records',
     );
   });
 

@@ -41,6 +41,8 @@ const h = {
   renders: [] as Set<string>[],
   answers: {} as Record<string, (args: Record<string, unknown>) => unknown>,
   runs: { job: '', filter: '', active: false },
+  /** The flush's runs read's status (`error`: its first page failed, no rows). */
+  runsStatus: 'done' as 'done' | 'error',
 };
 
 const navigate = vi.fn();
@@ -94,6 +96,7 @@ vi.doMock('../crons/CronRunsDrawer', async (orig) => ({
   ...(await orig<typeof import('../crons/CronRunsDrawer')>()),
   useCronRunsRead: (job: string, filter: string, active: boolean) => {
     h.runs = { job, filter, active };
+    if (h.runsStatus === 'error') return { rows: [], status: 'error', loadMore: () => {} };
     return { rows: active ? TICKS : undefined, status: 'done', loadMore: () => {} };
   },
   CronRunsDrawer: (p: { job: string; open: boolean; footOf?: (job: string) => ReactNode }) => (
@@ -148,6 +151,7 @@ beforeEach(() => {
   summary = NOTIFICATIONS_SUMMARY;
   h.can = () => true;
   h.search = {};
+  h.runsStatus = 'done';
   h.asked = [];
   h.renders = [];
   h.answers = {
@@ -316,6 +320,22 @@ describe('the page', () => {
     expect(detail).toHaveAttribute('data-run', UNREPORTED_TICK.id);
     expect(slot('detail-badge', detail)).toHaveAttribute('data-tone', 'warn');
     expect(slot('log-stub', detail)).toHaveAttribute('data-run', UNREPORTED_TICK.id);
+  });
+
+  it('a runs read that failed claims no ticks: no list rows, no *No ticks*', () => {
+    h.runsStatus = 'error';
+    mount();
+    expect(slot('tick-list')).toHaveAttribute('data-status', 'error');
+    expect(document.querySelector('[role="option"]')).toBeNull();
+    expect(document.body).not.toHaveTextContent(N.NO_TICKS);
+    expect(document.querySelector('[data-slot="no-ticks-hint"]')).toBeNull();
+  });
+
+  it('a URL tick not loaded yet is never swapped for the newest', () => {
+    h.search = { run: 'flush-older-than-the-pages' };
+    mount();
+    expect(document.querySelector('[data-slot="tick-detail"]')).toBeNull();
+    expect(slot('no-tick')).toHaveTextContent(N.TICK_NOT_LOADED);
   });
 
   it('*To staff* draws W-B’s pane; a test sent opens it on its record', () => {

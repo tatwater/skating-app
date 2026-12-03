@@ -102,6 +102,12 @@ export function StaffMailView({
   const narrow = !useColumnsFit(root, COLUMNS);
   // On a narrow pane the detail shows only once a row is chosen (or the URL named one).
   const [chosen, setChosen] = useState(selected !== undefined);
+  // A record named later (a test just sent opens *To staff* on it) opens its detail too.
+  const [named, setNamed] = useState(selected);
+  if (selected !== named) {
+    setNamed(selected);
+    if (selected !== undefined) setChosen(true);
+  }
   const mail = status === 'view' ? (read?.mail ?? []) : [];
   const rows = useMemo(() => mail.map((m) => rowViewOf(m, now, timeZone)), [mail, now, timeZone]);
   const shown = shownOf(mail, selected);

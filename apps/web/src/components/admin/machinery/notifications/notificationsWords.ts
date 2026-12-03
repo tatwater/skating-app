@@ -95,6 +95,9 @@ export const LIST_LABEL = 'The flush’s ticks';
 export const DETAIL_LABEL = 'The tick';
 export const BACK_TO_LIST = 'Back to the ticks';
 export const NO_TICKS = 'No ticks in the last 30 days';
+/** The URL names a tick older than the pages read so far: never another tick in its place. */
+export const TICK_NOT_LOADED =
+  'That tick isn’t loaded yet. Older ticks load as you scroll the list.';
 export const NO_TICKS_HINT =
   'A tick is kept when it writes to an inbox, drops a row or lets one expire. Until then, each minute is quiet.';
 export const OLDER_ON_SCROLL = 'Older ticks load as you scroll';
