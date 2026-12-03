@@ -131,6 +131,13 @@ export type CronRunView = {
   durationMs: number | null;
   chain: RunChainView | null;
   causes: CronCauseTally[];
+  /**
+   * Work the run still waits on (`cronRuns.owed`, D387: a Notifications tick's delivery batches and
+   * receipt checks), and when the last of it must have reported by (`owedUntil`); both `null` when
+   * nothing is owed. A run still owed is waiting, never cut off.
+   */
+  owed: number | null;
+  owedUntil: number | null;
 };
 
 /**
@@ -311,6 +318,8 @@ export async function cronRunViewOf(ctx: QueryCtx, run: Doc<'cronRuns'>): Promis
       chain !== null && chain.open > 0 ? null : durationOf(run.job, run.finishedAt - run.startedAt),
     chain,
     causes: causesViewOf(run.causes),
+    owed: run.owed ?? null,
+    owedUntil: run.owedUntil ?? null,
   };
 }
 

@@ -597,6 +597,9 @@ describe('runsPage', () => {
       // Not a chained run: no chain, no causes (B01-8c-2's widening).
       chain: null,
       causes: [],
+      // Owing nothing (D387): both null, never a 0 that would read as all reported.
+      owed: null,
+      owedUntil: null,
     });
     expect(first.page[1]).toMatchObject({ by: null, trigger: 'cron', counts: { landed: 29 } });
     const second = await as.query(api.machineryCrons.runsPage, {
@@ -613,6 +616,36 @@ describe('runsPage', () => {
     });
     expect(failed.page.map((r) => r.counts?.landed)).toEqual([23, 13, 3]);
     expect(failed.page.every((r) => r.outcome === 'failed' && r.job === PUMP)).toBe(true);
+  });
+
+  test('a run still owed carries what it waits on and until when (D387)', async () => {
+    const t = harness();
+    const { as } = await seedUser(t, 'admin');
+    // A flush tick whose delivery batch and receipt check haven't reported, due by 46 minutes on.
+    const owedRun = await seedRun(t, FLUSH, {
+      startedAt: NOW - 2 * MINUTE,
+      finishedAt: NOW - 2 * MINUTE,
+      counts: { written: 3 },
+      owed: 2,
+      owedUntil: NOW + 44 * MINUTE,
+    });
+    // One that has settled: owing nothing, its fields cleared.
+    await seedRun(t, FLUSH, {
+      startedAt: NOW - HOUR,
+      finishedAt: NOW - HOUR,
+      counts: { written: 1 },
+    });
+    const { page: rows } = await as.query(api.machineryCrons.runsPage, {
+      job: FLUSH,
+      filter: 'all',
+      paginationOpts: page(5),
+    });
+    expect(rows.map((r) => [r.id, r.owed, r.owedUntil])).toEqual([
+      [owedRun, 2, NOW + 44 * MINUTE],
+      [expect.anything(), null, null],
+    ]);
+    // A chain-free mutation run still owed: no duration, and never closed as cut off.
+    expect(rows[0]).toMatchObject({ outcome: 'ok', durationMs: null, chain: null });
   });
 
   test('a presser who left is named but shown without a face', async () => {

@@ -44,7 +44,7 @@ export type HealthFamilyPage = 'built' | 'mocked' | 'future' | 'health';
 export const HEALTH_FAMILY_PAGE: Readonly<Record<HealthFamily, HealthFamilyPage>> = {
   weather: 'built',
   imagery: 'built',
-  notifications: 'mocked',
+  notifications: 'built',
   rollovers: 'mocked',
   analytics: 'mocked',
   retention: 'built',
@@ -94,7 +94,7 @@ export const HEALTH_FAMILY_OF: Readonly<Record<string, HealthFamily>> = {
   'poll for new satellite imagery': 'imagery',
   'pump live satellite imagery': 'imagery',
   'rebuild the live imagery index': 'imagery',
-  // Notifications (drawn, not built).
+  // Notifications (built, B01-8g-2).
   'flush notification queue': 'notifications',
   'retry parked notifications': 'notifications',
   'prompt unreported skates': 'notifications',

@@ -30,6 +30,15 @@ describe('Machinery › Health’s old drawer links (Ma105)', () => {
     });
   });
 
+  it('sends a Notifications cron’s `?job=` to its page, its runs drawer open on that cron', () => {
+    expect(thrownBy('?job=prompt+unreported+skates')).toMatchObject({
+      options: {
+        href: '/admin/machinery/notifications?job=prompt+unreported+skates',
+        replace: true,
+      },
+    });
+  });
+
   it('stays on Health for a cron whose family has no page of its own, and for no job', () => {
     expect(thrownBy('?job=prune+cron+records')).toBeUndefined();
     expect(thrownBy('')).toBeUndefined();

@@ -130,7 +130,8 @@ export function MachinerySidebarProvider({ children }: { children: ReactNode }) 
       (shown === undefined
         ? undefined
         : weatherLaneTailOf((shown as { weather?: unknown }).weather));
-    // A scaffold family's tail: its worst verdict from the summary, re-read on the list's clock.
+    // A family's tail: its worst verdict from the summary, re-read on the list's clock.
+    const notifications = familyLaneTailOf(summary?.crons, 'notifications', tick);
     const retention = familyLaneTailOf(summary?.crons, 'retention', tick);
     return (
       <>
@@ -147,6 +148,7 @@ export function MachinerySidebarProvider({ children }: { children: ReactNode }) 
             ...(shown?.aerial !== undefined && { aerial: laneTailAt(shown.aerial, held) }),
             ...(imagery !== undefined && { imagery }),
             ...(weather !== undefined && { weather }),
+            ...(notifications !== undefined && { notifications }),
             ...(retention !== undefined && { retention }),
           }}
           selected={selected}

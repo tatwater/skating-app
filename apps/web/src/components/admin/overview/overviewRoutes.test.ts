@@ -12,6 +12,7 @@ import { taskLaneById } from '../corpus/taskLanes';
 import { familySearchValidator } from '../machinery/family/familySearch';
 import { validateHealthSearch } from '../machinery/healthSearch';
 import { validateImagerySearch } from '../machinery/imagerySearch';
+import { notificationsSearchValidator } from '../machinery/notifications/notificationsSearch';
 import { validateWeatherSearch } from '../machinery/weatherSearch';
 import { modeAt, usesOldShell } from '../shell/consoleNav';
 import { type ActionRow, CORPUS_TASKS, type CorpusTask, INBOX_LANES } from './overviewData';
@@ -369,12 +370,15 @@ describe('the audit feed’s rows', () => {
     );
   });
 
-  it('opens a cron run now where it is looked after: Weather’s, else Health’s drawer on it', () => {
+  it('opens a cron run now where it is looked after: its family’s page, else Health’s drawer on it', () => {
     expect(
       feedTargetPath({ type: 'cronJob', id: 'append daily weather archive', label: 'x' }),
     ).toBe('/admin/machinery/weather?job=append+daily+weather+archive');
     expect(feedTargetPath({ type: 'cronJob', id: 'retry parked notifications', label: 'x' })).toBe(
-      '/admin/machinery/health?job=retry+parked+notifications',
+      '/admin/machinery/notifications?job=retry+parked+notifications',
+    );
+    expect(feedTargetPath({ type: 'cronJob', id: 'prune cron records', label: 'x' })).toBe(
+      '/admin/machinery/health?job=prune+cron+records',
     );
   });
 
@@ -429,7 +433,10 @@ describe('a Machinery card row’s cron, where it is looked after (Ma96)', () =>
       expect(target.to).toBe(`/admin/machinery/${family}`);
       // The page's own search keeps what the link asked: the cron selected, or its runs open.
       if (family === 'weather') expect(validateWeatherSearch(search)).toEqual({ job });
-      else if (family === 'retention') {
+      else if (family === 'notifications') {
+        // Its page opens the runs drawer on this cron.
+        expect(notificationsSearchValidator(search)).toEqual({ job });
+      } else if (family === 'retention') {
         // A family on the scaffold: its page keeps the cron selected.
         expect(familySearchValidator(RETENTION_JOBS)(search)).toEqual({ job });
       } else expect(validateImagerySearch(search)).toEqual({ runs: IMAGERY_TAB_OF[job] });

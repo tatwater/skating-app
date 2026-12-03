@@ -29773,9 +29773,122 @@ disjoint) and needing nothing from the page's seams; then the governor's rulings
   against N1's estimate — the fallback is a one-line change (Ma208). (3) The founder's first press of
   *Send a test to me* comes with the page (8g-2b).
 
+##### What B01-8g-2b's build found
+
+*8g-2b, the page (the page's seams, W-A's page and W-B's *To staff* and the press, integrated on
+`b01-8g2b-page`, rebased onto `origin/main` `fcad77b16`, #228's squash).* The builders' four commits
+were cherry-picked over the seams without a conflict (their territories were disjoint, and W-A's route
+already placed W-B's two slots). Then the turn-on, the server seams, the founder's rulings and the
+governor's calls (D397):
+
+- **Turned on** as Retention was (#225): `HEALTH_FAMILY_PAGE.notifications` is `built`; the sidebar's
+  *Notifications* lane (Convex) sits before Retention, in Health's family order, its tail the worst of
+  the flush's, the retry's and the prompt sweep's verdicts from the console's one summary
+  (`familyLaneTailOf`, no new read); Health's rows, the Overview's `cronPath`, the audit feed's cron
+  links and Health's old `?job=` (Ma105) open `/admin/machinery/notifications?job=…`, which opens the
+  runs drawer on that cron (`run` selects a tick). Health's search keeps a rollover cron as its drawer
+  example now. The tests that pinned *three built families* (core's, Health's model, wiring and story,
+  the Overview's routes, the sidebar's lane count) moved with it; mutation-checked (the family back to
+  `mocked` fails core's test and two web files).
+- **The server seams**: `cronRunViewOf` sends `owed` and `owedUntil` (`null` when nothing is owed; a
+  convex test on an owed run), so the page's *Waiting on receipts* reads from the runs read rather than
+  a type the read didn't fill. The flush's read budget and a delivery batch's size are core's
+  (`NOTIFICATIONS_FLUSH_READ_BUDGET`, `NOTIFICATIONS_DELIVERY_BATCH`), read by the server and the page
+  (the page's restated copies are gone). `packages/guards`' writers inventory lists `useSendTest.ts`.
+- **The one-a-minute limit is the presser's own** (the founder's ruling; D389 amended, Ma206 closed):
+  `staffEmails` widens with an optional `pressedBy` (a profile id, on `test` rows only, never returned
+  by `staffMail` or drawn) and `by_presser_sent`; `lastTestPressAt` reads the presser's newest test
+  row, one row of one `eq` range (no row lacking the field matches it). The refusal says *You just sent
+  a test. Give it a minute.* Mutation-checked: the read back on `by_kind_sent` (anyone's) fails the
+  per-presser test; the insert without `pressedBy` fails three. A test pressed in the minute before the
+  deploy has no presser and refuses nobody's next (Ma228).
+- **A season-watch email's link follows its own button** (the founder's ruling): `seasonEmailLink`
+  moved to core and is read by the email (`imageryIngest` re-exports it) and the tab alike — *Ice watch
+  started* and *Time to start imagery* open Imagery, *Winter set in*, *Ice watch ended* and an unknown
+  kind Seasons; mutation-checked.
+- **Today is the UTC day, labeled** (stands; Ma205 closed): the head's *Today runs midnight to midnight
+  UTC*; the day's math (`utcDayStart` in the route, `pageDayOf` on the server) is apart from the words
+  (`UTC_NOTE`) and the tick list's days (the viewer's clock), so the console-wide pass the founder
+  intends to the viewer's own day is a change in two places (Ma222). The test send goes straight to the
+  transports (stands; Ma204 closed); an unreported delivery stays an amber count on an OK run (stands;
+  Ma207 closed).
+- **The governor's calls**: the *Flush* stat shows passes (a mutation's duration is never measured); a
+  30-day total reads *at least N* while the counter's rows don't reach the window's start; the retry's
+  card keeps *Retry parked notifications* whole, cut with its tooltip; the counts on the summary's last
+  run (W-A's seam 4) are a register row (Ma223). **The kit**: the ruled stat row the page drew three
+  times (the head's tiles, a tick's stats, a staff email's stats) is the kit's `StatRow`, with a story
+  at 60 rem and a phone's width; `StatTile` takes `wrap` for a value of words (the callers' descendant
+  override is gone). The two other candidates stay in the page (Ma224).
+- **The board in stories**: the page's board draws W-B's *To staff* (fixtures) and the press (its write
+  path over a fake server, never the mutation) in W-A's slots; a landing opens *To staff* on the
+  test's record, still sending. Stories for *To staff* at 1440 in both modes and at 360, the press
+  landing, a viewer without the press.
+- **The render-compare** (`machinery-notifications-v5.html` default, `?tab=staff`, `?runs=flush` at
+  1440 beside the board's stories in dark; light against the kit's tokens and Retention's page; 360;
+  Paper not running). Fixed: a cron card's sub-line now takes two lines (the flush's *Every minute ·
+  quiet ticks recorded hourly · 1 helpful* was cut off in its column). Named, by ruling: no recipient,
+  message, read time or device anywhere (the board's names on tick rows, the *User* column, *What it
+  said*, *Read since*, the *People* table, *read* counts; N2, N3, N6); the head's fifth tile is *Parked*
+  where the board has *Staff email · season*, and *Push · today* says tickets ok of sent, not live
+  phones; no *Check push receipts* card or drawer tab (receipts are lines and counts on the flush's
+  run); the drawer is Flush · Retry · Prompt, its columns *Written · Dropped · Expired* (no *Took*: a
+  mutation's time isn't measured) over the shared drawer's 12 hours and its *That's every run kept*;
+  *Flush* in passes where the board has *38 ms*; *Last 30 days* where the board has a season; *Digests
+  go out at 8 pm in each person's own time zone* for *Next digest 20:00*; no *Send it to me again*; the
+  sidebar's lanes are the built pages (no Rollovers or Analytics) with the summary's tails; the press
+  floats over *To staff*'s list too. At 360 the story frame's status bar overlaps its own keys and the
+  kicker truncates (the shared shell; Ma230). Shots in the scratchpad's `8g2/int-shots/`.
+- **The self-review** (report-only, `xhigh`, over `origin/main...b01-8g2b-page`). Fixed, each with a
+  test: the tick list's near-end check ran while a phone's open tick hid the list (it measured 0) and
+  asked for every page of 30 days; a runs read whose first page failed drew *No ticks in the last 30
+  days* under its toast; a failed or cut-off tick's row read like a quiet one; a URL naming a tick not
+  loaded yet opened the newest in its place; the press's description said *one a minute, across all of
+  staff*; a landed *Retry parked now* left *Parked* resting for ten minutes (the queue read is woken
+  now); a narrow *To staff* didn't open a record named later; a phone's tick list had no press.
+  Registered: the *flush is behind* amber judged at the paced read's clock (Ma226); the *Due* plate's
+  kind lines (inbox rows) beside its queue-row total (Ma227); the floor from the oldest row (Ma225); the
+  deploy's minute (Ma228).
+- **The local-backend proof** (a throwaway backend, the cached `precompiled-2026-11-21-cf39368`, on
+  127.0.0.1 under a localhost-only `sandbox-exec` profile, an outbound `curl` to Expo refused first; its
+  admin key from the binary's keygen, a dummy issuer; data, keys and `.env.local` deleted after). The
+  CLI's codegen over the branch equaled the committed `_generated` before and after a throwaway module
+  (the schema widen adds `staffEmails.by_presser_sent` and changes no generated file). Seeded: two
+  admins, a day of flush runs (27, one still owed by two, one with a delivery that never reported), 30
+  days of day rows (two writers a day), staff mail of five kinds and each presser's test. The page's
+  own handlers, called under a stand-in identity (Clerk can't complete offline), answered what the
+  boards draw — **`queue`** 1 document, 571 bytes; **`today`** 3 documents, 1,112 bytes (the two
+  writers summed); **`days`** 59 documents, 16,260 bytes (29 days × 2 writers and the viewer);
+  **`staffMail`** 8–11 documents, 2.2–3.0 KB (no `pressedBy` on the wire); **`runsPage`** of the flush
+  26 documents, 11,582 bytes for 25 runs (`owed 2` and its `owedUntil` on the owed run, `unreported 1`
+  with outcome `ok`), then 3 for the rest. **The press, per presser** (its scheduler stubbed and its
+  writes rolled back, so nothing was scheduled or sent): admin A pressed, then A again → *You just sent
+  a test. Give it a minute.*; admin C, a second later → accepted (2 reads); B, who had pressed a moment
+  before → refused. **Not proven**: the page signed in, live (Ma229, as Ma186); a real send or receipt.
+- **Greptile's first review** (4/5, three findings, all fixed with tests): the re-check's *Still true*
+  subtracted the flush's failed rows twice (its `rows` are the rows it settled; only the retry's
+  `tried` counts failures); a run of several passes compared its summed reads with one pass's budget
+  (*6,000 of 3,000*; now *across 3 passes*, *Each pass stops by 3,000*); on a phone, the browser's Back
+  to a URL without `mail` left *To staff*'s record open (a story, mutation-checked). **CI** caught a
+  *To staff* wiring test that read the rows' times in New York's zone; it reads them through the
+  model's own rule now, and passes in UTC, GMT+11 and GMT−14.
+- **Size**: ~7,000 lines over ~65 files, past the ~5,000 guide: the page, its two builders' halves, the
+  turn-on and the stories are one review (D391's split put the record in #227).
+- **Gates**: `pnpm check-types`; Biome; core; guards; the convex files touched (`machineryNotifications`,
+  `machineryCrons`, `imageryCapture`, `notifications`, `staffEmails`); the web's machinery, overview and
+  kit unit tests; the Storybook tests for Notifications, *To staff*, the press, Health, the Overview,
+  the sidebar and the stat tile.
+- **After-merge steps on dev**, in order: (1) with the founder's go-ahead, `convex dev --once` from main
+  when dev is quiet (the schema widen, `staffEmails.pressedBy` and `by_presser_sent`, and the reads'
+  `owed`/`owedUntil`; no backfill: a test row without a presser refuses nobody). The web deploys with
+  Vercel on merge. (2) The founder's look: the sidebar's *Notifications* lane, the head (*Today* the
+  UTC day), a tick's detail, *To staff*, Health's and the Overview's links landing on the page. (3) His
+  first press of *Send a test to me* (a real send to his phones and address), and of *Retry parked
+  now* when something is parked. (4) A day later, the usage check on the flush's run rows and day rows
+  (Ma208).
+
 #### Machinery follow-ups (the register)
 
-Ruling 20's list, with what each design's reading added (8e's from Ma84; 8e-1's build from Ma93; 8e-2's seams from Ma102, 8e-2's build from Ma106; 8f's from Ma120, 8f-1's build from Ma136; 8f-2's seams from Ma141, 8f-2's build from Ma150; the B01-8 follow-ups from Ma158; 8g-1's design from Ma163, renumbered at 8g-1a's PR; 8g-1a's integration from Ma172; 8g-1b's build from Ma182; 8g-2a's build from Ma202, after B01-3x's Ma189–Ma201). Each row says where it would land.
+Ruling 20's list, with what each design's reading added (8e's from Ma84; 8e-1's build from Ma93; 8e-2's seams from Ma102, 8e-2's build from Ma106; 8f's from Ma120, 8f-1's build from Ma136; 8f-2's seams from Ma141, 8f-2's build from Ma150; the B01-8 follow-ups from Ma158; 8g-1's design from Ma163, renumbered at 8g-1a's PR; 8g-1a's integration from Ma172; 8g-1b's build from Ma182; 8g-2a's build from Ma202, after B01-3x's Ma189–Ma201; 8g-2b's build from Ma222, after the neighbor search's Ma213–Ma221). Each row says where it would land.
 
 | # | Item | Found | Lands | Status |
 |---|---|---|---|---|
@@ -29960,15 +30073,24 @@ Ruling 20's list, with what each design's reading added (8e's from Ma84; 8e-1's 
 | Ma188 | At 360, *Account deletions*' section heading truncates beside *Leaving →* | B01-8g-1b's proof | a spacing pass (the slug wrapping its end) | open |
 | Ma202 | A flush or retry tick's day addition commits with the job's nested transaction, and `tickMutation` keeps the job's work when its recorder throws: the day then holds a tick no run has (its deliveries find no run and add nothing), so the day overstates by that tick | B01-8g-2a's integration | the day addition moved into the recorder's own write, or skipped when the tick's run can't be written; only if the recorder's failure log is ever seen | open |
 | Ma203 | The prompt sweep isn't `passesTick`: its day key is the job's own clock, a moment after the dispatcher's run start, so a tick straddling UTC midnight could count its `prompted` to the next day while its run is on the day before (the property test drives the flush across midnight, not the sweep) | B01-8g-2a's integration | the sweep made `passesTick`, or its day keyed by the run `addToTickRun` found | open |
-| Ma204 | *Send a test to me* goes straight through the transports, skipping the queue and the inbox (D389): it proves Expo and Resend, not the flush or an inbox row | the seams (an open question for the founder) | the founder: through the queue means a notification type, with a producer, an inbox rendering and a toggle in both apps (D168) | open (the default built) |
-| Ma205 | "Today" on the day counter and the page is the UTC day (it turns at 7 or 8 pm in New York); the New York day is the alternative | the seams (for the founder) | the founder: `pageDayOf` and `notificationDayOf` change together; rows already written stay UTC days | open (the default built) |
-| Ma206 | *Send a test to me*'s one-a-minute limit counts anyone's press, not only the presser's | the seams (for the founder) | the founder: `lastTestPressAt` read by the presser's id instead | open (the default built) |
-| Ma207 | A delivery that never reports leaves its run `ok`, with an `unreported` count and a line (no amber, no red) | the seams (for the founder) | the founder: an outcome or a Health state for it, against "no new red" | open (the default built) |
+| Ma204 | *Send a test to me* goes straight through the transports, skipping the queue and the inbox (D389): it proves Expo and Resend, not the flush or an inbox row | the seams (an open question for the founder) | the founder: through the queue means a notification type, with a producer, an inbox rendering and a toggle in both apps (D168) | closed: stands (the founder, 2026-12-02, at 8g-2b) |
+| Ma205 | "Today" on the day counter and the page is the UTC day (it turns at 7 or 8 pm in New York); the New York day is the alternative | the seams (for the founder) | the founder: `pageDayOf` and `notificationDayOf` change together; rows already written stay UTC days | closed: stands, labeled (the founder, 2026-12-02; the console-wide pass is Ma222) |
+| Ma206 | *Send a test to me*'s one-a-minute limit counts anyone's press, not only the presser's | the seams (for the founder) | the founder: `lastTestPressAt` read by the presser's id instead | closed: the presser's own press (the founder, 2026-12-02; built in 8g-2b, `staffEmails.pressedBy`) |
+| Ma207 | A delivery that never reports leaves its run `ok`, with an `unreported` count and a line (no amber, no red) | the seams (for the founder) | the founder: an outcome or a Health state for it, against "no new red" | closed: stands (the founder, 2026-12-02, at 8g-2b) |
 | Ma208 | On dev after deploy: a day later, the flush's run rows and the day rows read back, and Convex's usage page against N1's estimate (≤ ~300 working flush ticks a day in season; the fallback is `NOTIFICATIONS_FLUSH_CHANGED_FALLBACK`); with the page (8g-2b), the founder's first press of *Send a test to me* | B01-8g-2a | after merge | owed |
 | Ma209 | One tick's delivery records contend with each other on its run row, its log lines' place (`runEvents`) and the `delivery` day row: at 20 records at once on a local backend, ~130–140 conflicts logged on `runEvents`, every record landing after retries; a tick schedules few batches, so unmeasured on dev | B01-8g-2a's proof | if dev's logs ever show a record given up (*could not add a report*) | open |
 | Ma210 | *Send a test to me* checks only the profile's own address, while `deliverTest` falls back to Clerk's: an admin with no live phone and no mirrored address is refused (*nowhere to send*) though Clerk could reach them | B01-8g-2a's self-review | the press let through when Clerk may hold an address (and `recipients 0` if it doesn't), or the fallback dropped; the founder's profile mirrors its address, so not today | open |
 | Ma211 | A test press is audited on the presser's own `user` (as briefed), so their People history and `recentActions` (50 rows) list each press as an action on them | B01-8g-2a's self-review | the audit moved to a non-person target (as `run_cron` uses `cronJob`), or filtered from those reads; one a minute and admin-only, so not pressing | open |
 | Ma212 | The prompt sweep's quiet tick (scanned, nothing prompted) and quiet passes don't carry their counts to the pass that opens the run, as the flush and the retry now do; its run shows only the passes from the first that prompted | B01-8g-2a's Greptile review | the sweep made `passesTick` with the flush's carry (with Ma203) | open |
+| Ma222 | The founder intends one pass over the whole console to the viewer's own day and clock (and skater-facing pages must be local); Notifications keeps *today* the UTC day, labeled, with the day's math (`utcDayStart`, `pageDayOf`, `notificationDayOf`) apart from its words (`UTC_NOTE`) | B01-8g-2b (the founder, 2026-12-02) | a console-wide pass; rows already written stay UTC days | open |
+| Ma223 | The cron cards' *last run* counts: the flush's from its newest run (the runs read), the retry's and the prompt sweep's from the queue and the day counter, since Health's summary carries no counts on its last run (W-A's seam 4) | B01-8g-2b's build | counts on the summary's `lastRun`, if a card should say what that run did | open |
+| Ma224 | Two kit candidates stay in the page: the end-to-end plates (*This tick, end to end*, `TickDetail`'s `Flow`) and the cron strip's card (`NotificationsHead`); the ruled stat row was promoted (`StatRow`) | B01-8g-2b's integration | the kit's writer, when a second page draws either | open |
+| Ma225 | A 30-day total is a floor (*at least N*) when the counter's oldest row in the window is after its start, so a window whose first days were quiet reads *at least* though it is exact | B01-8g-2b's self-review | a recorded start for the counter, then a floor only before it | open |
+| Ma226 | *N due* (the flush behind, amber) is judged at the paced queue read's own clock, up to ten minutes old, not at the viewer's now | B01-8g-2b's self-review | judged against the ticking clock, if a stalled flush is ever missed | open |
+| Ma227 | A tick's *Due* plate lists inbox rows by kind (after digests fold) above *Queue rows* (the queue rows taken, folded and expired ones among them), so the lines don't sum to the total | B01-8g-2b's self-review | the founder's QA pass on the plate's words | open |
+| Ma228 | A test pressed in the minute before 8g-2b's deploy has no `pressedBy`, so it refuses nobody's next press | B01-8g-2b's self-review | — | wontfix |
+| Ma229 | The Notifications page wasn't driven signed in, live: Clerk's handshake can't complete offline, so its reads were proven on a local backend through their own handlers and the page drawn in the story board | B01-8g-2b's proof | the founder's look on dev | open |
+| Ma230 | At 360 the story frame's status bar overlaps its own keys, and the page's kicker truncates | B01-8g-2b's render-compare | the shell's phone pass | open |
 
 ## Ruled out
 

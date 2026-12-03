@@ -3,7 +3,7 @@ import { useState } from 'react';
 import { expect, userEvent, waitFor, within } from 'storybook/test';
 
 import { computedColor, JUNCTION_TOLERANCE_PX, resolvePx, sameColor } from './measure';
-import { StatGrid, StatTile, Value } from './stat-tile';
+import { StatGrid, StatRow, StatTile, Value } from './stat-tile';
 import { faceLoaded, must, rootPx } from './storyKit';
 
 const meta = {
@@ -455,5 +455,71 @@ export const FourUp: Story = {
     }
     // The stat step is the surface's: smaller on the console.
     await expect(heights.size).toBe(2);
+  },
+};
+
+// ── The ruled row ────────────────────────────────────────────────────────────────────────────
+
+/** Five tiles of a page's head, each its content's width; a value of words wraps (`wrap`). */
+function HeadRow() {
+  return (
+    <StatRow data-slot="row">
+      <StatTile key="queue" label="In the queue now" value="12" unit="rows" sub="3 settling" />
+      <StatTile key="inboxes" label="Today · to inboxes" value="148" sub="2 dropped" />
+      <StatTile key="push" label="Push · today" value="96" unit="ok of 97" sub="1 phone retired" />
+      <StatTile key="email" label="Email · today" value="31" unit="sent" sub="None failed" />
+      <StatTile
+        key="state"
+        label="This tick"
+        value="Waiting on receipts"
+        wrap
+        tone="dim"
+        sub="Due by 20:46"
+      />
+    </StatRow>
+  );
+}
+
+/**
+ * A ruled row that wraps (a page's head, a detail's stats): a dotted rule before every cell, the
+ * first of each line clipped, so a wrapped tile sits flush with the column; a phone stacks them and
+ * nothing scrolls sideways. Shown wide and at a phone's width.
+ */
+export const Row: Story = {
+  render: () => (
+    <div className="flex flex-col gap-(--space-8)">
+      <div className="w-full max-w-[60rem]">
+        <HeadRow />
+      </div>
+      <div data-slot="narrow" className="w-[20rem]">
+        <HeadRow />
+      </div>
+    </div>
+  ),
+  play: async ({ canvasElement }) => {
+    const rows = [...canvasElement.querySelectorAll<HTMLElement>('[data-slot="row"]')];
+    await expect(rows).toHaveLength(2);
+    for (const row of rows) {
+      const box = row.getBoundingClientRect();
+      const cells = [...row.querySelectorAll<HTMLElement>('[data-slot="stat-cell"]')];
+      await expect(cells).toHaveLength(5);
+      const first = must(cells[0]).getBoundingClientRect().left;
+      for (const cell of cells) {
+        const c = cell.getBoundingClientRect();
+        // Nothing past the row's right edge: a long value wraps instead.
+        await expect(c.right).toBeLessThanOrEqual(box.right + JUNCTION_TOLERANCE_PX);
+        // A cell starting a line has its rule clipped: it starts left of the row, by its inset.
+        if (Math.abs(c.left - first) < 1) {
+          await expect(c.left).toBeLessThan(box.left);
+        }
+      }
+      await expect(row.scrollWidth).toBeLessThanOrEqual(row.clientWidth + 1);
+    }
+    // At a phone's width the words wrap rather than run out of the row.
+    const narrow = must(canvasElement.querySelector<HTMLElement>('[data-slot="narrow"]'));
+    const words = must(narrow.querySelector<HTMLElement>('[data-slot="value"][data-wrap]'));
+    await expect(words.getBoundingClientRect().width).toBeLessThanOrEqual(
+      narrow.getBoundingClientRect().width,
+    );
   },
 };

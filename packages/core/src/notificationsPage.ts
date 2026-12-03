@@ -179,6 +179,22 @@ export const NOTIFICATION_DAY_KEEP_DAYS = 35;
 export const NOTIFICATION_DAY_WRITERS = ['flush', 'retry', 'pass', 'prompt', 'delivery'] as const;
 export type NotificationDayWriter = (typeof NOTIFICATION_DAY_WRITERS)[number];
 
+// ── The flush's bounds (the server's, the page's words) ──────────────────────────────────────────
+
+/**
+ * Document reads one flush transaction spends before it stops and hands the rest to its
+ * continuation (`notifications.FLUSH_READ_BUDGET`): Convex fails a function past 4,096 reads, and the
+ * flush's tally is an estimate, so this leaves a wide margin. The page's *Reads N of 3,000* reads it.
+ */
+export const NOTIFICATIONS_FLUSH_READ_BUDGET = 3_000;
+
+/**
+ * Inbox rows per delivery action (`lib/notificationQueue.DELIVERY_BATCH`): the flush chunks what it
+ * wrote into batches of this many, so one action's reads and sends stay bounded. The page's
+ * *Delivery batches · up to 200 each* reads it.
+ */
+export const NOTIFICATIONS_DELIVERY_BATCH = 200;
+
 // ── What a run still owes (N4 (b)) ────────────────────────────────────────────────────────────────
 
 /** Expo asks for receipts at least 15 minutes after the send (`notificationDelivery`'s delay). */
@@ -216,6 +232,18 @@ export const STAFF_EMAIL_KINDS = [
   'test',
 ] as const;
 export type StaffEmailKind = (typeof STAFF_EMAIL_KINDS)[number];
+
+/**
+ * Where a season email's button goes (the season watch's own four emails, its `staffEmails.ref`): the
+ * *opened* and *imagery* emails ask for *Start imagery*, which lives on Machinery › Imagery; *winter*
+ * and *closed* — and a kind this doesn't know — are the watch's own news, on the Seasons page. The
+ * email's button and the *To staff* tab's link read this one rule.
+ */
+export function seasonEmailLink(
+  kind: string | null,
+): '/admin/machinery/imagery' | '/admin/seasons' {
+  return kind === 'opened' || kind === 'imagery' ? '/admin/machinery/imagery' : '/admin/seasons';
+}
 
 /** How long a staff email record is kept: the page's 30 days and five of slack. */
 export const STAFF_EMAIL_KEEP_DAYS = 35;

@@ -32,6 +32,8 @@ export function weatherRun(startedAt: number, over: Partial<WeatherRunView> = {}
     ...cronRun(APPEND, startedAt, { durationMs: null }),
     chain: null,
     causes: [],
+    owed: null,
+    owedUntil: null,
     ...over,
   };
 }

@@ -321,6 +321,8 @@ export function cronRun(
     durationMs: 2_000,
     chain: null,
     causes: [],
+    owed: null,
+    owedUntil: null,
     ...over,
   };
 }

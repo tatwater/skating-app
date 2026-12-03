@@ -200,7 +200,7 @@ export const outline = query({
 /**
  * Internal: what one tile read costs — the retired `viewportReadStats`'s successor, for the region
  * runbook's read-count spot check (`docs/adding-a-region.md`):
- * `pnpm exec convex run mapTiles:tileReadStats '{"tile": {"zoom": 10, "x": 302, "y": 368}}'`.
+ * `pnpm exec convex run mapTiles:tileReadStats '{"tile": {"zoom": 10, "x": 75, "y": 95}}'` (Burlington at z10).
  * `cellRowsRead` is the walk's index rows; `approxDocumentReads` adds one map row (or, before the
  * backfill, one whole body) a body — the read Convex's 4,096-range and 16 MiB limits count;
  * `bodiesReadWhole` is how many had no map row yet.

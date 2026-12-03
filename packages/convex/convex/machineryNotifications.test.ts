@@ -493,6 +493,8 @@ describe('sendTest', () => {
       pushes: 2,
       pushesOk: 0,
       pending: true,
+      // The presser by id only, for the one-a-minute rule (never returned by `staffMail`).
+      pressedBy: me.id,
     });
     expect(mail[0]?.ref).toBeUndefined();
     expect(mail[0]?.sentAt).toBe(audit[0]?.createdAt);
@@ -509,11 +511,10 @@ describe('sendTest', () => {
     expect(mailed).toEqual([]);
   });
 
-  test("refused within a minute of anyone's last press: at 59 s refused, at 60 s allowed", async () => {
+  test('refused within a minute of the presser’s own last press: at 59 s refused, at 60 s allowed', async () => {
     const t = harness();
     const me = await seedPerson(t, 'founder', 'admin', { email: 'founder@example.test' });
-    const other = await seedPerson(t, 'other', 'admin', { email: 'other@example.test' });
-    const { mailId } = await other.as.mutation(api.machineryNotifications.sendTest, {});
+    const { mailId } = await me.as.mutation(api.machineryNotifications.sendTest, {});
     const pressedAt = (await t.run((ctx) => ctx.db.get(mailId)))?.sentAt ?? NOW;
 
     vi.setSystemTime(pressedAt + TEST_SEND_COOLDOWN_MS - 1000);
@@ -526,6 +527,46 @@ describe('sendTest', () => {
     await me.as.mutation(api.machineryNotifications.sendTest, {});
     expect(await t.run((ctx) => ctx.db.query('staffEmails').collect())).toHaveLength(2);
     expect(await t.run((ctx) => ctx.db.query('moderationActions').collect())).toHaveLength(2);
+  });
+
+  test('another admin’s press never refuses yours, and yours still refuses you (per presser)', async () => {
+    const t = harness();
+    const me = await seedPerson(t, 'founder', 'admin', { email: 'founder@example.test' });
+    const other = await seedPerson(t, 'other', 'admin', { email: 'other@example.test' });
+    // Staff mail of every other kind in the same minute is no press of anyone's.
+    await t.run((ctx) =>
+      ctx.db.insert('staffEmails', {
+        kind: 'supportTicket',
+        sentAt: NOW,
+        recipients: 1,
+        accepted: 1,
+        keepUntil: NOW + 35 * DAY,
+      }),
+    );
+    await other.as.mutation(api.machineryNotifications.sendTest, {});
+    vi.setSystemTime(NOW + 1000);
+    const mine = await me.as.mutation(api.machineryNotifications.sendTest, {});
+    vi.setSystemTime(NOW + 2000);
+    await expect(me.as.mutation(api.machineryNotifications.sendTest, {})).rejects.toThrow(
+      TEST_SENT_RECENTLY,
+    );
+    await expect(other.as.mutation(api.machineryNotifications.sendTest, {})).rejects.toThrow(
+      TEST_SENT_RECENTLY,
+    );
+    const tests = await t.run((ctx) =>
+      ctx.db
+        .query('staffEmails')
+        .withIndex('by_kind_sent', (q) => q.eq('kind', 'test'))
+        .collect(),
+    );
+    expect(tests.map((r) => r.pressedBy)).toEqual([other.id, me.id]);
+    // The presser never reaches the page: `staffMail` answers counts and kinds only.
+    const view = await me.as.query(api.machineryNotifications.staffMail, { day: TODAY });
+    const drawn = view.mail.find((m) => m.id === mine.mailId);
+    expect(drawn).toBeDefined();
+    expect(Object.keys(drawn ?? {})).not.toContain('pressedBy');
+    expect(JSON.stringify(view)).not.toContain(me.id);
+    expect(JSON.stringify(view)).not.toContain(other.id);
   });
 
   test('refused when the presser has no live phone and no address', async () => {

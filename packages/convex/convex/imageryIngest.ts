@@ -45,6 +45,7 @@ import {
   type SeasonWatchSettings,
   type SiteLow,
   type SiteSeries,
+  seasonEmailLink,
   seasonFloorDate,
   thawClose,
   type WinterTally,
@@ -872,10 +873,8 @@ async function followOpenSeason(
 }
 
 /**
- * Where a season email's button goes: the *opened* and *imagery* emails ask for *Start imagery*, which
- * lives on Machinery › Imagery since B01-8b-2; *winter* and *closed* are the watch's own news, kept on
- * the Seasons page beside it.
+ * Where a season email's button goes: core's `seasonEmailLink` (the *opened* and *imagery* emails to
+ * Machinery › Imagery, *winter* and *closed* to Seasons), the one rule the *To staff* tab's link reads
+ * too. Re-exported for this module's callers.
  */
-export function seasonEmailLink(kind: string): string {
-  return kind === 'opened' || kind === 'imagery' ? '/admin/machinery/imagery' : '/admin/seasons';
-}
+export { seasonEmailLink };
