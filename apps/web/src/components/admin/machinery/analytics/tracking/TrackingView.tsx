@@ -118,11 +118,6 @@ export function TrackingView({
           data-slot="tracking-table"
           title={T.TABLE_TITLE}
           {...(total !== undefined && { count: total })}
-          end={
-            <span className="hidden font-(family-name:--family-mono) text-kick leading-none tracking-micro text-fg3 uppercase @[44rem]/tracking:inline">
-              {T.UTC_DAYS}
-            </span>
-          }
         >
           {groups === null ? (
             <div

@@ -417,6 +417,11 @@ export function analyticsLogOf(r: CronRunView): CronLogLineView[] {
 
 // ── `catalog` ───────────────────────────────────────────────────────────────────────────────────
 
+const RATES: ReadonlySet<MetricKey> = new Set([
+  'bounty_weather_reopen_rate',
+  'bounty_cap_hit_rate',
+]);
+
 /** A metric's newest row: written by its writer's last run (a counter a few days back). */
 function rowOf(
   metric: MetricKey,
@@ -444,7 +449,8 @@ function rowOf(
     metric,
     date: key(Math.floor(at / DAY) * DAY),
     updatedAt: at,
-    digest: metricDigestOf({ scalar: 3 }),
+    // The two rates are stored as fractions (3 %), every other figure a count.
+    digest: metricDigestOf({ scalar: RATES.has(metric) ? 0.03 : 3 }),
   };
 }
 

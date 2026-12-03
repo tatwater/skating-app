@@ -18,8 +18,6 @@ const n = (x: number) => x.toLocaleString('en-US');
 
 export const TITLE = 'What we track';
 export const TABLE_TITLE = 'Every metric';
-/** Said once, at the table's rule: *Last written* and the 14 days are UTC days. */
-export const UTC_DAYS = 'Days are UTC days';
 export const TABLE_LABEL = 'Every metric we track';
 
 export const COL_METRIC = 'Metric';

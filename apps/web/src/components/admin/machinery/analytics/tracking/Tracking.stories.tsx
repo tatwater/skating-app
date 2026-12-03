@@ -85,7 +85,9 @@ export const OnThePage: Story = {
       'Catalogs1',
     ]);
     await expect(slot(pane, 'tracking-head')).toHaveTextContent(T.ALL_ON_TIME);
-    await expect(slot(pane, 'tracking-table')).toHaveTextContent(T.UTC_DAYS);
+    // Days are UTC days, said once on the page: in its head, not again at the table.
+    await expect(slot(canvasElement, 'utc-note')).toBeVisible();
+    await expect(pane).not.toHaveTextContent(/UTC days$|Days are UTC/);
     // No six charts, no inbox tile, no per-row trend.
     await expect(canvasElement).not.toHaveTextContent(/Last 14 days|Waiting in the inbox/);
     await plain(canvasElement);
