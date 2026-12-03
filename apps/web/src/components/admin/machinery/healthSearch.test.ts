@@ -43,6 +43,9 @@ describe('Machinery › Health’s search', () => {
     expect(healthRedirectOf('?job=flush+notification+queue')).toBe(
       '/admin/machinery/notifications?job=flush+notification+queue',
     );
+    expect(healthRedirectOf('?job=roll+up+operator+metrics')).toBe(
+      '/admin/machinery/analytics?job=roll+up+operator+metrics',
+    );
     expect(healthRedirectOf('?job=pump+live+satellite+imagery')).toBe(
       '/admin/machinery/imagery?runs=pump',
     );

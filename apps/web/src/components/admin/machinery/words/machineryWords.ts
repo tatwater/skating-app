@@ -26,6 +26,8 @@ export const HEALTH_LANE = 'Health';
 export const LEDGER_LANE = 'Cost ledger';
 /** The Notifications lane (B01-8g-2): the flush, the retry and the prompt sweep's page. */
 export const NOTIFICATIONS_LANE = 'Notifications';
+/** The Analytics lane (B01-8h-1): the rollup, the two sweeps and the two prunes' page. */
+export const ANALYTICS_LANE = 'Analytics';
 /** The Retention lane (B01-8g-1): a cron family's page on the scaffold. */
 export const RETENTION_LANE = 'Retention';
 /** The Summer aerial lane (B05-3): a build's own entry, beside Imagery. */

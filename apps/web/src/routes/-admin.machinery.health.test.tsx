@@ -39,6 +39,15 @@ describe('Machinery › Health’s old drawer links (Ma105)', () => {
     });
   });
 
+  it('sends an Analytics cron’s `?job=` to its page, the cron selected', () => {
+    expect(thrownBy('?job=prune+client+signal+events')).toMatchObject({
+      options: {
+        href: '/admin/machinery/analytics?job=prune+client+signal+events',
+        replace: true,
+      },
+    });
+  });
+
   it('stays on Health for a cron whose family has no page of its own, and for no job', () => {
     expect(thrownBy('?job=prune+cron+records')).toBeUndefined();
     expect(thrownBy('')).toBeUndefined();

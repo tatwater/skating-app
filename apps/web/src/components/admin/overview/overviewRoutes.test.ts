@@ -9,6 +9,7 @@ import {
 import { describe, expect, it } from 'vitest';
 import { routerTarget } from '@/lib/routerTarget';
 import { taskLaneById } from '../corpus/taskLanes';
+import { analyticsSearchValidator } from '../machinery/analytics/analyticsSearch';
 import { familySearchValidator } from '../machinery/family/familySearch';
 import { validateHealthSearch } from '../machinery/healthSearch';
 import { validateImagerySearch } from '../machinery/imagerySearch';
@@ -377,6 +378,9 @@ describe('the audit feed’s rows', () => {
     expect(feedTargetPath({ type: 'cronJob', id: 'retry parked notifications', label: 'x' })).toBe(
       '/admin/machinery/notifications?job=retry+parked+notifications',
     );
+    expect(feedTargetPath({ type: 'cronJob', id: 'sweep body summaries', label: 'x' })).toBe(
+      '/admin/machinery/analytics?job=sweep+body+summaries',
+    );
     expect(feedTargetPath({ type: 'cronJob', id: 'prune cron records', label: 'x' })).toBe(
       '/admin/machinery/health?job=prune+cron+records',
     );
@@ -436,6 +440,9 @@ describe('a Machinery card row’s cron, where it is looked after (Ma96)', () =>
       else if (family === 'notifications') {
         // Its page opens the runs drawer on this cron.
         expect(notificationsSearchValidator(search)).toEqual({ job });
+      } else if (family === 'analytics') {
+        // Its page keeps the cron selected.
+        expect(analyticsSearchValidator(search)).toEqual({ job });
       } else if (family === 'retention') {
         // A family on the scaffold: its page keeps the cron selected.
         expect(familySearchValidator(RETENTION_JOBS)(search)).toEqual({ job });

@@ -436,6 +436,7 @@ describe('where rows go', () => {
       'Weather→',
       'Imagery→',
       'Notifications→',
+      'Analytics→',
       'Retention→',
     ]);
   });

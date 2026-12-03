@@ -13,6 +13,7 @@ import type { AerialLaneTailView, LaneTailView } from './machineryTypes';
 import { type WeatherLaneTail, weatherTailState } from './weather/weatherModel';
 import { SEASON_NOT_OPEN_TAIL, WEATHER } from './weather/weatherWords';
 import {
+  ANALYTICS_LANE,
   CORPUS,
   ENRICHMENT,
   HEALTH_LANE,
@@ -54,6 +55,8 @@ import {
  *
  * - **Notifications** (B01-8g-2), *Convex*: the flush, the retry and the prompt sweep — the worst
  *   of the three crons' verdicts by the same rule, from the same summary, as Retention's.
+ * - **Analytics** (B01-8h-1), *Convex*: the rollup, the two sweeps and the two prunes — the worst of
+ *   the five crons' verdicts by the same rule, from the same summary.
  * - **Retention** (B01-8g-1), *Convex*: a cron family on the scaffold — the worst of its thirteen
  *   crons' verdicts by the one rule at the clock, from the console's one Health summary (no read of
  *   its own), else *ok* and the newest tick's age.
@@ -84,8 +87,10 @@ export const MACHINERY_LANES = [
   { id: 'aerial', label: SUMMER_AERIAL, where: LOCAL_TAG },
   { id: 'weather', label: WEATHER, where: CONVEX_TAG },
   // The cron families (B01-8g, D375), after the pipelines, in Health's family order:
-  // Notifications (B01-8g-2, its own page), Retention (B01-8g-1, on the scaffold).
+  // Notifications (B01-8g-2, its own page), Analytics (B01-8h-1, its own list on the scaffold's
+  // pieces), Retention (B01-8g-1, on the scaffold).
   { id: 'notifications', label: NOTIFICATIONS_LANE, where: CONVEX_TAG },
+  { id: 'analytics', label: ANALYTICS_LANE, where: CONVEX_TAG },
   { id: 'retention', label: RETENTION_LANE, where: CONVEX_TAG },
 ] as const;
 export type MachineryLaneId =
@@ -95,6 +100,7 @@ export type MachineryLaneId =
 /** The lanes that are a cron family's page, by family (their tails from Health's summary). */
 export const MACHINERY_FAMILY_LANES = [
   'notifications',
+  'analytics',
   'retention',
 ] as const satisfies readonly MachineryLaneId[];
 export type MachineryFamilyLaneId = (typeof MACHINERY_FAMILY_LANES)[number];
@@ -124,6 +130,7 @@ export type MachineryLanesProps = {
     weather?: WeatherLaneTail;
     /** A family's worst verdict from the console's one summary (`familyLaneTailOf`). */
     notifications?: FamilyLaneTail;
+    analytics?: FamilyLaneTail;
     retention?: FamilyLaneTail;
   }>;
   selected: MachineryLaneId;
@@ -209,7 +216,7 @@ function tailWords(
     }
     return laneTailWords(tail.state, tail.at, now);
   }
-  if (id === 'notifications' || id === 'retention') {
+  if (id === 'notifications' || id === 'analytics' || id === 'retention') {
     const tail = tails[id];
     return tail === undefined ? null : imageryTailWords(tail, now);
   }
