@@ -29988,9 +29988,83 @@ scans (51) the link rows' sums, `owed` cleared; the tick never conflicted with a
 run read back with its 27 links; the first 06:50 and 06:55 prunes' runs; the usage page a day later
 for `analyticsRollup:rollupLink`, `recordLink` and `machineryAnalytics:catalog` (Ma241).
 
+##### What B01-8h-1b's build found
+
+*8h-1b, the page (the page's seams, W-A's page and W-B's *What we track* and *By hand*, integrated on
+`b01-8h1b-page`, rebased onto `origin/main` `6ae08dcbe`, #230's squash, with `git rebase --onto
+origin/main d3a55cc77`).* The restack was checked by content: against main the branch carries only the
+page's work, the route and its route-tree entries, core's `ROLLUP_OUTSIDE_LINKS` (read by the page and
+the server) with `HEALTH_FAMILY_PATH.analytics`, and `lib/rollupLinks.ts` building `OUTSIDE_LINKS` from
+that list. The builders' territories were disjoint; then the seams, the turn-on and the governor's calls
+(D406):
+
+- **Turned on** as Notifications was (#229): `HEALTH_FAMILY_PAGE.analytics` is `built`; the sidebar's
+  *Analytics* lane (Convex) sits between Notifications and Retention, its tail the worst of the five
+  crons' verdicts from the console's one summary; Health's rows, the Overview's `cronPath`, the audit
+  feed's cron links and Health's old `?job=` (Ma105) open `/admin/machinery/analytics?job=…`, the cron
+  selected. The tests that pinned four built families moved to five; mutation-checked (the family back
+  to `mocked` fails core's test and four web files).
+- **The seams**: the scaffold's cron row is exported (`familyCronItemOf`) and the page's list composes
+  around it (its copy is gone); the page's story board draws W-B's panes through their views
+  (`trackingBoard`), so stories open a metric's 14 days and the catalog's row. In the shared
+  `runRowTone`, **an OK run with parts that never reported back reads amber** (`counts.unreported`), on
+  Notifications' and Retention's runs lists too — the one intended visible change elsewhere;
+  mutation-checked.
+- **The governor's calls**: a failed or cut-off run's dot stays red in the shared runs list (the founder
+  asked; leaving it is the default, Ma245); the long weekday forms stand (*Saturday 01:00*); core's
+  metric descriptions are plain words now — no field paths, settings, constants, decision numbers or
+  phase tokens (*meta.capped*, *workunitid*, *POINT_WEIGHTS*, *D253*, *A05c*, *Phase-02b*), with a test
+  that keeps them out (no guard keyed on them); **coverage by state and the season's reach have no
+  one-line figure** (`METRIC_DIGEST_NO_TOTAL`: their parts are different kinds of count, so their digest
+  keeps its parts and says no total, and their days draw no bar — never bodies and reports in one
+  number; mutation-checked in core and the web); *Elevation-derived water* keeps the share only; *No
+  number saved* stands for a row saved with nothing; `CommandBlock`, `MetricDays` and the parts' meter
+  are register rows (Ma242–Ma244).
+- **The founder's rulings, recorded**: #230's lowered caps (strip coverage and active contributors 8,000
+  rows, the orphaned photos 4,000 a scan, a day's confirmations 2,000 hazards) were accepted by his
+  merge, 2026-12-03 (Ma233); a metric past its cap reads *partial* on the page. No backfill button and no
+  last-backfill date (D403); the prunes at 06:50 and 06:55 UTC (D401).
+- **A flake on main, fixed**: the freshness order's property test (core, #230) drew clocks up to 400
+  days out and didn't model the season walk's closed months, so it failed whenever its clock landed in
+  July to September on a season-walk metric. It reads core's rule now.
+- **The render-compare** (`machinery-analytics-v5.html` default and `?job=rollup` at 1440 beside the
+  board's stories in dark; light against the kit's tokens and Retention's and Notifications' pages; 360;
+  Paper not used). Fixed: the head and *What we track*'s table both said days are UTC days (now once, in
+  the head); the page's fixture drew the two rates as *300 %*. Named, by ruling or by the record: 43
+  metrics (*37 rolled up · 5 counted as they happen · 1 catalog*) where the board has 31; no six charts,
+  no inbox tile, no per-row trend, the table's columns *Written by · Last written · Newest · State ·
+  Drawn on* (D398); the rollup's 27 parts where the board has 5 transactions, its detail with seven stat
+  tiles (*Reported back*, *Parts*, the scaffold's three) where the board has four, no run log block above
+  the runs (the runs pane's own log), no *Backfill 30 days* (D403), no *Tuning →*, no *next 20:10* on an
+  interval cron (D346); the true sub-lines and times (*Every hour*, *Saturday 01:00* in the viewer's
+  clock, the prunes *next tomorrow 02:50/02:55*); the cron rows' week of bars where the board has a
+  hairline; *Elevation-derived water* as a share where the board has *0 / 274,994*; the status bar the
+  console's keys. Shots in the scratchpad's `8h1/int-b/shots/`.
+- **The local-backend proof** (a throwaway backend, the cached `precompiled-2026-11-21-cf39368`, on
+  127.0.0.1 under a localhost-only `sandbox-exec` profile, an outbound `curl` refused first; its admin
+  key from the binary's keygen, a dummy issuer; data, keys and `.env.local` deleted after). The CLI's
+  codegen over the branch equaled the committed `_generated` before and after a throwaway module. The
+  backend's own cron ran a **real rollup tick** at the first push: 27 links all reported (53 metrics, 47
+  scans), read back through `catalog` as the newest run. Seeded besides: 30 days of every metric, 120
+  rollup runs over 30 days with their links (one with two scans at their caps and `comments_created`
+  partial; one with the R2 reading refused, OK, `linksFailed` 1; one failed by a part of ours with two
+  that never reported back; one with three that never reported back), the other four crons' runs (a
+  cut-off prune among them) and 29 cron days. The page's handlers, called under a stand-in identity,
+  answered what the boards draw — **`catalog`** 72 documents, 18,936 bytes (43 metrics, the run, its 27
+  links; coverage by state and the season's reach with no total; the capped comments and a text-length
+  part saved as null reading short); **`trend`** 15 documents, 3.5–4.4 KB (14 days); **`links`** of an
+  older run 25–29 documents, 8.7–10.0 KB (each scenario's parts as seeded: the refusal kept *refused (HTTP
+  403)*, the failed part its class, the never-reported ones absent); **`runsPage`** of the rollup 26
+  documents, 9,879 bytes for 25 runs (`unreported` on OK and failed runs); **`days`** 31 documents,
+  13,420 bytes; **`today`** 9 documents, 3,225 bytes. Found: an OK run whose R2 reading was refused said
+  nothing of it on its runs row; its words now add *a reading not recorded* (its tone stays OK's, Ma246).
+  **Not proven**: the page signed in, live (Ma247); a real R2 refusal or a real capped scan.
+- **Size**: ~7,500 lines over ~57 files, past the ~5,000 guide: the page, its two builders' halves, the
+  turn-on and the stories are one review (D404's split put the record in #230).
+
 #### Machinery follow-ups (the register)
 
-Ruling 20's list, with what each design's reading added (8e's from Ma84; 8e-1's build from Ma93; 8e-2's seams from Ma102, 8e-2's build from Ma106; 8f's from Ma120, 8f-1's build from Ma136; 8f-2's seams from Ma141, 8f-2's build from Ma150; the B01-8 follow-ups from Ma158; 8g-1's design from Ma163, renumbered at 8g-1a's PR; 8g-1a's integration from Ma172; 8g-1b's build from Ma182; 8g-2a's build from Ma202, after B01-3x's Ma189–Ma201; 8g-2b's build from Ma222, after the neighbor search's Ma213–Ma221; 8h-1a's integration from Ma231). Each row says where it would land.
+Ruling 20's list, with what each design's reading added (8e's from Ma84; 8e-1's build from Ma93; 8e-2's seams from Ma102, 8e-2's build from Ma106; 8f's from Ma120, 8f-1's build from Ma136; 8f-2's seams from Ma141, 8f-2's build from Ma150; the B01-8 follow-ups from Ma158; 8g-1's design from Ma163, renumbered at 8g-1a's PR; 8g-1a's integration from Ma172; 8g-1b's build from Ma182; 8g-2a's build from Ma202, after B01-3x's Ma189–Ma201; 8g-2b's build from Ma222, after the neighbor search's Ma213–Ma221; 8h-1a's integration from Ma231; 8h-1b's build from Ma242). Each row says where it would land.
 
 | # | Item | Found | Lands | Status |
 |---|---|---|---|---|
@@ -30195,15 +30269,22 @@ Ruling 20's list, with what each design's reading added (8e's from Ma84; 8e-1's 
 | Ma230 | At 360 the story frame's status bar overlaps its own keys, and the page's kicker truncates | B01-8g-2b's render-compare | the shell's phone pass | open |
 | Ma231 | Nothing records a backfill: it runs as unrecorded parts, and shows only as fresher metrics | B01-8h's design | — | stands (the founder, 2026-12-03, D403) |
 | Ma232 | Every link at its caps at once: under host load the local backend's 15 s I/O timeout killed 18 of 27 (15 on a second tick); each settled `unreported`, never red. A real deployment at every cap is unproven | B01-8h-1a's proof | dev's first rollups and usage page; a stagger of the links' start if dev ever shows a timeout | open |
-| Ma233 | Three caps dropped to keep a link under half (D405): `reportWindow` 8,000, `orphans` 4,000, `joins` 2,000; each metric reads partial past it | B01-8h-1a's proof | revisit when volume nears any | open |
+| Ma233 | Three caps dropped to keep a link under half (D405): `reportWindow` 8,000, `orphans` 4,000, `joins` 2,000; each metric reads partial past it | B01-8h-1a's proof | revisit when volume nears any | accepted (the founder, merging #230, 2026-12-03); the page keeps a metric past its cap reading *partial* (B01-8h-1b) |
 | Ma234 | The coverage sweep's last page reads up to 8,000 reports (was 10,000, cut with the rest at 8h-1a) beside its 400 bodies' outlines in one transaction (~9 MiB), over half; a capped read is still only logged, never marked on `state_coverage` | B01-8h-1a's review | its reports' count in a transaction of its own, with a partial mark, if volume nears | open |
 | Ma235 | The bytes bound is measured at the seeded report (~1 KB); reports with notes near their cap read past half at the 8,000 caps | B01-8h-1a's proof | dev's real report size, from the usage page | open |
 | Ma236 | The pre-split one-transaction jobs (`rollupDayJob`, `rollupPulseDayJob`, `rollupActivityJob`, `rollupOperationalJob`, the rest) stay for calls scheduled before the deploy and for tests | B01-8h-1a's integration | deleted a quiet week after the deploy | open |
-| Ma237 | A refused R2 reading counts `linksFailed` on an OK run: the page must draw it as the outside service's trouble, not the rollup's | ruling 4a | B01-8h-1b | open |
+| Ma237 | A refused R2 reading counts `linksFailed` on an OK run: the page must draw it as the outside service's trouble, not the rollup's | ruling 4a | B01-8h-1b | closed (B01-8h-1b: the part reads *reading not recorded*, amber; the run stays OK, its row says *a reading not recorded*) |
 | Ma238 | A cut-off prune run says *No word after page N* (or *from its first page*) counting that prune's own pages, without naming which of *prune client signal events*' three it was | B01-8h-1a's integration | the run's line naming it, if the founder wants it | open |
-| Ma239 | The page's seams (`6b1ad3fe0`) and its builders typed against the old link kinds (`day`, `activity`): PR b takes the 27 | B01-8h-1a's integration | B01-8h-1b | open |
+| Ma239 | The page's seams (`6b1ad3fe0`) and its builders typed against the old link kinds (`day`, `activity`): PR b takes the 27 | B01-8h-1a's integration | B01-8h-1b | closed (B01-8h-1b reads the 27) |
 | Ma240 | `season_reach` keeps its own `capped` list, which `metricDigestOf` doesn't read; only the last run's link says the walk was short | B01-8h-1a's integration | the digest reading a non-empty list, if the page needs it between runs | open |
 | Ma241 | On dev after deploy: the first rollup's run and its 27 links read back, the first 06:50/06:55 prunes, the usage page a day later | B01-8h-1a | the founder's go-ahead | open |
+| Ma242 | `CommandBlock` (`runs/CopyBlock`), marked a kit candidate and now on five pages and *By hand*: not promoted, since it reaches Machinery's clipboard helper and its toast (`diagnosisPrompt`), which would move with it, with its four-up stories | B01-8h-1b's integration | the kit review | open |
+| Ma243 | `MetricDays` (a metric's 14 UTC days: a bar a day, a day with no row said, never a zero) is kit-shaped; it stays in *What we track* | B01-8h-1b's integration | the kit review, if a second page draws a metric's days | open |
+| Ma244 | The rollup parts' hairline meter (rows read of a scan's cap under its figure) is kit-shaped; it stays in the parts table | B01-8h-1b's integration | the kit review | open |
+| Ma245 | A failed or cut-off run's dot in the shared runs list is red on every family page (Health's rule), though nothing else on Analytics is red; the founder was asked, leaving it red the default | B01-8h-1b's build | the founder's answer: amber would be one shared change | open |
+| Ma246 | An OK run whose R2 reading was refused keeps the OK run's tone on its runs row; its words say *a reading not recorded* | B01-8h-1b's proof | amber on the row, if the founder wants it (`runRowTone`, as for `unreported`) | open |
+| Ma247 | The Analytics page wasn't driven signed in, live: Clerk's handshake can't complete offline, so its reads were proven on a local backend through their own handlers and the page drawn in the story board | B01-8h-1b's proof | the founder's look on dev | open |
+| Ma248 | `METRIC_DIGEST_NO_TOTAL` is kept by hand: a `meta` record added later whose parts are different kinds of count must join it, or its digest sums them | B01-8h-1b's integration | a test over `METRICS`' record shapes, if a third mixed record lands | open |
 
 ## Ruled out
 

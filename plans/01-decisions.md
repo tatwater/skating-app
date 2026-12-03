@@ -11377,3 +11377,28 @@ the run never reads failed for it.
 reached at once.
 
 **Related:** D5, D37, D399.
+
+## D406 — Machinery › Analytics' page: whether the numbers are written, on time and whole (B01-8h)
+
+**Decided (2026-12-03, the founder's rulings 1–5 and his calls of that day; the governor's calls at
+B01-8h-1b).** The page is turned on (`HEALTH_FAMILY_PAGE.analytics: 'built'`): its lane in the
+Machinery sidebar between Notifications and Retention (the worst of its five crons' verdicts from the
+console's one summary); Health's and the Overview's rows and Health's old `?job=` links open it with
+the cron selected. Its head counts the metrics by core's `METRIC_HOME`, the rollup's last run, the
+coverage sweep's next run and the elevation-derived share (the share only); days are UTC days, said
+once in the head. Its list is *What we track* (the freshness table, D398), the five crons on the
+scaffold's row (`familyCronItemOf`), and *By hand* (the backfill's command, no button, no date,
+D403; the 3DHP catalog's releases and the laptop's command). The rollup's detail draws its last run's
+parts from the record (D399): a failed part of ours amber with its class, an outside service's refusal
+as *reading not recorded*, a part at its cap *partial*, parts that never reported back an amber count;
+*Run now* is Health's press. The four others say *Runs on schedule only* with a reason. In the shared
+runs list an OK run with parts that never reported back reads amber; a failed or cut-off run's dot
+stays red (the shared rule, unchanged). A metric whose newest row came from a capped scan reads
+*partial*, so the lowered caps of 8h-1a (accepted 2026-12-03) stay visible. A record whose parts are
+different kinds of count (coverage by state, the season's reach) has no one-line figure, never bodies
+and reports in one number (`METRIC_DIGEST_NO_TOTAL`); every metric's description is plain words.
+
+**Why:** the page answers whether the console's numbers are being written, on time and from whole
+reads, and when not, which and why, without drawing the numbers themselves again.
+
+**Related:** D3, D268, D375, D397, D398, D399, D401, D403, D405.
