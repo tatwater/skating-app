@@ -35,6 +35,7 @@ import {
   metricDay,
   POSITIVE_REACTION_KINDS,
   positiveReactionOf,
+  type RollupLinkTally,
   resolveSeason,
   type Season,
   seasonOf,
@@ -50,6 +51,7 @@ import { firstContributionAt } from './lib/contributions';
 import { latestMetricIn } from './lib/metricReads';
 import { writeMetricSnapshot } from './lib/metrics';
 import { isCountedComment } from './lib/pulse';
+import { wireOutcome } from './lib/rollupLinks';
 
 /** Rows read per transaction. Comments, kudos and photos each read their report too. */
 const PAGE = 300;
@@ -587,7 +589,15 @@ const stageValidator = v.union(...STAGES.map((s) => v.literal(s)));
  * `pnpm --filter @skating/convex exec convex run seasonReach:start '{"season":2025}'` walks a past one.
  */
 export const start = internalMutation({
-  args: { season: v.optional(v.number()) },
+  args: {
+    season: v.optional(v.number()),
+    /**
+     * The metrics rollup's tick (B01-8h-1, D399): the walk is that rollup's `seasonReach`
+     * link, carried page to page, and its last page records the link. Absent (by hand, the
+     * backfill), nothing is recorded.
+     */
+    tickAt: v.optional(v.number()),
+  },
   handler: async (ctx, args) => {
     const now = Date.now();
     const season = resolveSeason(args.season, seasonOf(now));
@@ -606,6 +616,7 @@ export const start = internalMutation({
       stage: STAGES[0],
       cursor: null,
       tally: emptyTally(),
+      ...(args.tickAt !== undefined ? { tickAt: args.tickAt } : {}),
     });
     return { season, walking: true };
   },
@@ -620,9 +631,15 @@ export const step = internalMutation({
     cursor: v.union(v.string(), v.null()),
     // The tally is plain data the walk itself built; its shape is `Tally`.
     tally: v.any(),
+    /**
+     * The metrics rollup's tick, when the walk is its link (optional, so a step scheduled before
+     * the record still runs, recording nothing).
+     */
+    tickAt: v.optional(v.number()),
   },
-  handler: async (ctx, { season, span, stage, cursor, tally }) => {
+  handler: async (ctx, { season, span, stage, cursor, tally, tickAt }) => {
     const page = await walkPage(ctx, stage, span, cursor, tally as Tally);
+    const carry = tickAt !== undefined ? { tickAt } : {};
     if (!page.isDone) {
       await ctx.scheduler.runAfter(0, internal.seasonReach.step, {
         season,
@@ -630,6 +647,7 @@ export const step = internalMutation({
         stage,
         cursor: page.continueCursor,
         tally: page.tally,
+        ...carry,
       });
       return { done: false };
     }
@@ -641,6 +659,7 @@ export const step = internalMutation({
         stage: next,
         cursor: null,
         tally: page.tally,
+        ...carry,
       });
       return { done: false };
     }
@@ -662,6 +681,52 @@ export const step = internalMutation({
         capped: page.tally.capped.includes('mostReported'),
       },
     });
+    // The rollup's link, recorded as the walk ends (B01-8h-1): its own small transaction, so this
+    // page never writes the run row.
+    if (tickAt !== undefined) {
+      await ctx.scheduler.runAfter(0, internal.analyticsRollup.recordLink, {
+        tickAt,
+        link: 'seasonReach',
+        startedAt: tickAt,
+        outcome: wireOutcome({ ok: true, tally: walkTally(page.tally) }),
+      });
+    }
     return { done: true };
   },
 });
+
+/**
+ * **The walk as its rollup link's tally** (B01-8h-1): two metrics written; one capped scan, the
+ * walk itself (`seasonWalk`), at its cap when its tally or a set or the ranking filled, and as full as the nearer of
+ * its two caps (all its ids against {@link TOTAL_ID_CAP}, its bodies against {@link BODY_CAP}). A
+ * capped ranking is `most_reported` written from a partial walk; a capped figure of `season_reach`
+ * is saved as no number (the reads return `null`), so it is not listed.
+ */
+export function walkTally(t: Tally): RollupLinkTally {
+  const ids =
+    Object.values(t.sets).reduce((n, set) => n + set.length, 0) +
+    Object.values(t.states).reduce((n, s) => n + s.people.length, 0) +
+    Object.values(t.bodies).reduce((n, b) => n + b.people.length, 0);
+  const bodies = Object.keys(t.bodies).length;
+  const byIds = {
+    scan: 'seasonWalk' as const,
+    rows: Math.min(ids, TOTAL_ID_CAP),
+    cap: TOTAL_ID_CAP,
+  };
+  const byBodies = { scan: 'seasonWalk' as const, rows: Math.min(bodies, BODY_CAP), cap: BODY_CAP };
+  const fuller = byBodies.rows / byBodies.cap > byIds.rows / byIds.cap ? byBodies : byIds;
+  // At its cap: the whole tally, one set, or the ranking full (`capped` also names figures the walk
+  // couldn't count for other reasons — a sign-in record that never reached the season — which aren't).
+  const full =
+    ids >= TOTAL_ID_CAP ||
+    bodies >= BODY_CAP ||
+    Object.values(t.sets).some((set) => set.length >= SET_ID_CAP) ||
+    t.capped.includes('mostReported');
+  return {
+    metrics: 2,
+    scans: 1,
+    capsHit: full ? 1 : 0,
+    fullest: fuller.rows > 0 ? fuller : null,
+    partial: t.capped.includes('mostReported') ? ['most_reported'] : [],
+  };
+}

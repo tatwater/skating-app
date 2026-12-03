@@ -3,6 +3,7 @@ export * from './accessAlert';
 export * from './activityDedup';
 export * from './aerialBuild';
 export * from './age';
+export * from './analyticsPage';
 export * from './approachLayer';
 export * from './auditVia';
 export * from './badges';

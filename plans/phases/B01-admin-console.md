@@ -6818,7 +6818,8 @@ backfill and the audit; the search and the census; the marks and the walker — 
 follow-up.
 
 **What was wrong.** On dev, 20,806 of 24,962 listed bodies (83%) stored `neighborsCapped`, and real
-neighbors were missing (Webster Lake and Giles Pond). The neighbor search read the map's own index,
+neighbors were thought missing (Webster Lake and Giles Pond; on dev neither has a neighbor within 30 m —
+what was wrong there was the capped flag, corrected 2026-12-03). The neighbor search read the map's own index,
 `waterBodyCells`, where a body is filed at the coarser of its size rung and its zoom rung: every
 active, prominent lake piles into a coarse cell whatever its size. A pond's search scanned every rung
 over its box, took fourteen rows a cell in zoom order, and stopped — so a crowded z6 cell (54 rows over
@@ -7096,6 +7097,12 @@ shape rows) (Ma213); move the listed readers (`listedBodiesNearCoord`, `bayHolde
 (Ma214); the console's *capped* copy (Ma215); the 48.2° N padding bound (Ma216); a console action to
 discard a parked walk (Ma217); halving failures shown on Health (Ma218).
 
+#### On dev, measured (2026-12-03)
+
+The migration ran on dev: 59,090 geo rows for 24,961 bodies; the audits read 252 MB; the full recompute
+read 0.76 GB, 25,550 stores, 0 failures; the census read capped 8, 1, 1 and 1 at T = 12, 24, 32 and 48.
+The founder ruled `NEIGHBOR_TESTED` stays 32 (2026-12-03; Ma219 closed).
+
 #### The register (Ma213–Ma221)
 
 | # | Item | Found | Lands | Status |
@@ -7106,7 +7113,7 @@ discard a parked walk (Ma217); halving failures shown on Health (Ma218).
 | Ma216 | The search's pad (`paddedBox`) and the marks' (`neighborPad`) widen longitude by 1.5 × the latitude pad, which covers 30 m only up to about 48.2° N; the corpus tops out near 47.5° | the search's build | if the corpus goes north of 48° | open |
 | Ma217 | A console action to discard a parked walk (its boxes re-queued as a plain stale-mark) | the walker's build | after B01 | open |
 | Ma218 | A walk's halving failures before it parks are not shown on Health (only a parked walk reads red) | the walker's build | after B01 | open |
-| Ma219 | T: the fixture's census reads 0.031% capped at T = 12, under the founder's 1% — by his ruling T would be 12, not 32; dev's census decides before the switch | the census | step 6 on dev | founder's call |
+| Ma219 | T: the fixture's census reads 0.031% capped at T = 12, under the founder's 1% — by his ruling T would be 12, not 32; dev's census decides before the switch | the census | step 6 on dev | closed: `NEIGHBOR_TESTED` stays 32 (the founder, 2026-12-03) |
 | Ma220 | The local backend binary `cf39368` enforces the 1 s limit on user time, which inflates under host load (Co8 said it didn't; corrected there) | the proof | dev's logs at steps 3–8 | open |
 | Ma221 | The fixture's calibration: main's code read 39% capped against dev's 83% (scores from area alone) | the proof | a fixture with dev's score histogram, if the before-number is wanted | open |
 
@@ -29886,9 +29893,104 @@ governor's calls (D397):
   now* when something is parked. (4) A day later, the usage check on the flush's run rows and day rows
   (Ma208).
 
+#### B01-8h — Analytics
+
+*Machinery › Analytics (board 6.8) on the cron-family scaffold: the six-hourly metrics rollup, the
+map-card and coverage sweeps, the two analytics prunes, and every metric's home. Designed from the
+scout's draft (2026-12-01) and the founder's rulings of 2026-12-02 and 2026-12-03 (D398–D405); seamed
+on `b01-8h1-analytics` (`b66f321e7` the record, `6b1ad3fe0` the page). Two PRs (D404): **B01-8h-1a**,
+the record (server only, nothing linked, `HEALTH_FAMILY_PAGE.analytics` still `mocked`), then
+**B01-8h-1b**, the page, cut after 1a merges.*
+
+##### The rulings
+
+- **Ruling 1 (b)** *What we track* is a freshness table, a metric's 14 days on demand (D398). **Ruling 2 (a)** a
+  rollup is recorded in full (D399). **Ruling 3 (a)** no backfill button, and a backfill is no run (D403,
+  confirmed 2026-12-03). **Ruling 4 (a)** no inbox history tile. **Ruling 5 (a)** nothing of PostHog.
+- The two daily prunes at 06:50 and 06:55 UTC (the founder, 2026-12-03; D401).
+- The governor (2026-12-03): every rollup link under about half of each transaction limit at its caps
+  (D405); a refused R2 reading leaves the run OK with an amber line (D399); a prune pass that dies
+  outside its catch never leaves its run reading OK (D402).
+- Standing: counts and kinds only; stale reads amber, never red; UTC days.
+
+##### What B01-8h-1a's build found
+
+*Integrated on `b01-8h1a-record` (2026-12-03) from the record's seams and two builders' branches (S-A,
+the rollup's record and the prunes; S-B, the reads, every metric's home and the card sweep), rebased
+onto main after #229.*
+
+**The latent limit failure.** S-A's proof on a local backend, every scan at its cap, saw Convex refuse
+three of the rollup's links. These caps are today's code: the rollup on main carries the same failure at
+volume (and the backfill, which ran a whole day in one transaction). The integrator's own proof found two
+more: the day's confirmations read each confirmed hazard by id, an index range each, so 5,000 of them
+passed the 4,096 ranges; and the links reading 10,000 reports came to ~10 MiB at a ~1 KB report.
+
+| link (before) | documents | read | note | → after | documents | ranges | read |
+|---|---|---|---|---|---|---|---|
+| day | 29,828 | 16.2 MiB | refused | dayActivity | 10,006 | 115 | 7.37 MiB |
+| | | | | dayGate | 12,010 | 2,121 | 3.16 MiB |
+| | | | | dayHazards | 15,007 | 118 | 7.04 MiB |
+| | | | | dayFlags | 10,002 | 113 | 2.50 MiB |
+| | | | | daySupport | 10,004 | 115 | 2.18 MiB |
+| pulse | 25,015 | 9.7 MiB | | pulse | 15,009 | 118 | 3.66 MiB |
+| | | | | pulsePeople | 10,008 | 121 | 5.60 MiB |
+| textLengths | 15,004 | 2.9 MiB | | textLengths | 15,006 | 115 | 1.97 MiB |
+| bounties | 10,006 | 3.3 MiB | | bounties | 10,006 | 115 | 2.83 MiB |
+| distributions | 5,007 | 2.5 MiB | | distributions (+ point sources) | 15,009 | 119 | 3.98 MiB |
+| activity | 30,010 | 13.6 MiB | 94% of documents | activeContributors | 8,004 | 117 | 7.91 MiB |
+| | | | | bountyFunnel | 10,004 | 114 | 2.71 MiB |
+| operational | 31,993 | 15.2 MiB | refused | operational (flag queue) | 5,005 | 114 | 1.13 MiB |
+| | | | | stripCoverage | 8,002 | 112 | 7.90 MiB |
+| | | | | supportQueue | 15,004 | 116 | 3.24 MiB |
+| | | | | photoOrphans | 12,002 | 114 | 7.48 MiB |
+
+Limits: 32,000 documents, 4,096 index ranges, 16 MiB a transaction, 1 s of user compute. Each *after*
+row is that link alone with every scan at its cap (seeded: 10,001 reports of ~1 KB — 250-character
+notes, two ice and two surface chips, conditions, two photos — 5,001 hazards, profiles, open flags,
+comments, photos, kudos, sign-ins, posted and fulfilled bounties; 5,000 gate events, confirmations,
+hazard merges, recurrence clusters, actioned and dismissed flags, tickets of each status, aged photos;
+15,003 text-length events; 10,000 point events), read from the backend's own usage log and the link's
+`getTransactionMetrics` line; user compute ≤ 0.052 s each, at a host load average of 50–128. Each link's
+documents at its caps are also a test (`LinkTally.reads` summed, ≤ 16,000).
+
+**The caps that dropped** (each marks its metric *partial* past it; the tally already counts a capped
+read): strip coverage and active contributors 10,000 → 8,000 rows (`reportWindow`); the orphaned
+photos' three scans 10,000 → 4,000 each (its count needs the photos and every reference in one read, so
+it can't be split); a day's confirmations join at most 2,000 hazards, each once (`joins`). The hazard
+merges' scan reads the day's audit rows on hazards up to its cap (`by_target_type_time`) instead of a
+filter over every action of the day, which was unbounded.
+
+**The whole fan-out, measured.** At every cap, at a load average of ~50, 18 of the 27 links were killed
+by the local backend's own I/O timeout (*timed out performing too many system operations*, 15 s wall) —
+15 on a second tick at ~18. Those never report: the next tick past the run's clock settled the first run
+`unreported` 17 with *Stopped waiting on 17 parts of this rollup that never reported back*, its outcome
+`ok` (Ma232). At light volume on a fresh backend all 27 reported: 64 record completions for 27 records
+(37 write conflicts on the run row, at most 5 retries for one), none lost, the run's metrics (55) and
+scans (51) the link rows' sums, `owed` cleared; the tick never conflicted with a record.
+
+**The rest of the build.**
+
+- Rulings: an R2 reading refused by Cloudflare keeps the link `failed` with its plain cause and adds
+  `linksFailed`, the run `ok` with an amber line (*r2Storage · reading not recorded: refused (HTTP
+  403)*). *Prune client signal events* runs its three prunes one after another, so its run keeps the one
+  pass it owes (`pendingPass`); both prunes' ticks close a run left owing a dead pass as cut off first.
+  Each is tested and mutation-checked.
+- The backfill and a rollup with no tick schedule each part as its own transaction
+  (`rollupLinkWork`), the backfill a day every 30 s so a long one never floods the scheduler; the old one-transaction jobs stay registered for calls scheduled before the
+  deploy (Ma236).
+- `metricDigestOf` leaves the season walk's `season` and `through` out of a row's total, and the
+  season walk's two metrics never read stale while the season's record is closed (July to September); `LINKS_READ`
+  32; a real tick's links read back through `catalog` and `links` in a test.
+- Codegen verified on the local backend (no change to `_generated` beyond the PR's own).
+- The governor's provisional register row for the day link at every cap closes here.
+
+**Owed on dev after merge** (the founder's go-ahead for the deploy; no backfill): the first rollup's
+run read back with its 27 links; the first 06:50 and 06:55 prunes' runs; the usage page a day later
+for `analyticsRollup:rollupLink`, `recordLink` and `machineryAnalytics:catalog` (Ma241).
+
 #### Machinery follow-ups (the register)
 
-Ruling 20's list, with what each design's reading added (8e's from Ma84; 8e-1's build from Ma93; 8e-2's seams from Ma102, 8e-2's build from Ma106; 8f's from Ma120, 8f-1's build from Ma136; 8f-2's seams from Ma141, 8f-2's build from Ma150; the B01-8 follow-ups from Ma158; 8g-1's design from Ma163, renumbered at 8g-1a's PR; 8g-1a's integration from Ma172; 8g-1b's build from Ma182; 8g-2a's build from Ma202, after B01-3x's Ma189–Ma201; 8g-2b's build from Ma222, after the neighbor search's Ma213–Ma221). Each row says where it would land.
+Ruling 20's list, with what each design's reading added (8e's from Ma84; 8e-1's build from Ma93; 8e-2's seams from Ma102, 8e-2's build from Ma106; 8f's from Ma120, 8f-1's build from Ma136; 8f-2's seams from Ma141, 8f-2's build from Ma150; the B01-8 follow-ups from Ma158; 8g-1's design from Ma163, renumbered at 8g-1a's PR; 8g-1a's integration from Ma172; 8g-1b's build from Ma182; 8g-2a's build from Ma202, after B01-3x's Ma189–Ma201; 8g-2b's build from Ma222, after the neighbor search's Ma213–Ma221; 8h-1a's integration from Ma231). Each row says where it would land.
 
 | # | Item | Found | Lands | Status |
 |---|---|---|---|---|
@@ -30091,6 +30193,17 @@ Ruling 20's list, with what each design's reading added (8e's from Ma84; 8e-1's 
 | Ma228 | A test pressed in the minute before 8g-2b's deploy has no `pressedBy`, so it refuses nobody's next press | B01-8g-2b's self-review | — | wontfix |
 | Ma229 | The Notifications page wasn't driven signed in, live: Clerk's handshake can't complete offline, so its reads were proven on a local backend through their own handlers and the page drawn in the story board | B01-8g-2b's proof | the founder's look on dev | open |
 | Ma230 | At 360 the story frame's status bar overlaps its own keys, and the page's kicker truncates | B01-8g-2b's render-compare | the shell's phone pass | open |
+| Ma231 | Nothing records a backfill: it runs as unrecorded parts, and shows only as fresher metrics | B01-8h's design | — | stands (the founder, 2026-12-03, D403) |
+| Ma232 | Every link at its caps at once: under host load the local backend's 15 s I/O timeout killed 18 of 27 (15 on a second tick); each settled `unreported`, never red. A real deployment at every cap is unproven | B01-8h-1a's proof | dev's first rollups and usage page; a stagger of the links' start if dev ever shows a timeout | open |
+| Ma233 | Three caps dropped to keep a link under half (D405): `reportWindow` 8,000, `orphans` 4,000, `joins` 2,000; each metric reads partial past it | B01-8h-1a's proof | revisit when volume nears any | open |
+| Ma234 | The coverage sweep's last page reads up to 8,000 reports (was 10,000, cut with the rest at 8h-1a) beside its 400 bodies' outlines in one transaction (~9 MiB), over half; a capped read is still only logged, never marked on `state_coverage` | B01-8h-1a's review | its reports' count in a transaction of its own, with a partial mark, if volume nears | open |
+| Ma235 | The bytes bound is measured at the seeded report (~1 KB); reports with notes near their cap read past half at the 8,000 caps | B01-8h-1a's proof | dev's real report size, from the usage page | open |
+| Ma236 | The pre-split one-transaction jobs (`rollupDayJob`, `rollupPulseDayJob`, `rollupActivityJob`, `rollupOperationalJob`, the rest) stay for calls scheduled before the deploy and for tests | B01-8h-1a's integration | deleted a quiet week after the deploy | open |
+| Ma237 | A refused R2 reading counts `linksFailed` on an OK run: the page must draw it as the outside service's trouble, not the rollup's | ruling 4a | B01-8h-1b | open |
+| Ma238 | A cut-off prune run says *No word after page N* (or *from its first page*) counting that prune's own pages, without naming which of *prune client signal events*' three it was | B01-8h-1a's integration | the run's line naming it, if the founder wants it | open |
+| Ma239 | The page's seams (`6b1ad3fe0`) and its builders typed against the old link kinds (`day`, `activity`): PR b takes the 27 | B01-8h-1a's integration | B01-8h-1b | open |
+| Ma240 | `season_reach` keeps its own `capped` list, which `metricDigestOf` doesn't read; only the last run's link says the walk was short | B01-8h-1a's integration | the digest reading a non-empty list, if the page needs it between runs | open |
+| Ma241 | On dev after deploy: the first rollup's run and its 27 links read back, the first 06:50/06:55 prunes, the usage page a day later | B01-8h-1a | the founder's go-ahead | open |
 
 ## Ruled out
 

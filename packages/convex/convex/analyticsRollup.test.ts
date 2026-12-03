@@ -11,11 +11,12 @@
  *    time-to-fulfillment histogram, not guessed at.
  *  - **honest windows** — a photo uploaded minutes ago is mid-submission, not an orphan.
  */
-import { HOUR_BUCKETS, metricDay, seasonOf } from '@skating/core';
+import { HOUR_BUCKETS, metricDay, ROLLUP_DATED_LINKS, seasonOf } from '@skating/core';
 import { convexTest } from 'convex-test';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { internal } from './_generated/api';
 import type { Id } from './_generated/dataModel';
+import { POINT_WORK_LINKS } from './analyticsRollup';
 import schema from './schema';
 
 const modules = import.meta.glob('./**/*.*s');
@@ -514,25 +515,48 @@ describe('runRollup — support queue depth', () => {
 });
 
 describe('rollup orchestration (fan-out + chain wiring)', () => {
-  test('runRollup schedules the five per-transaction jobs, not one fat mutation', async () => {
+  test('runRollup schedules each part its own transaction, not one fat mutation', async () => {
     const t = harness();
     await t.mutation(internal.analyticsRollup.runRollup, {});
+    const scheduled = await t.run((ctx) => ctx.db.system.query('_scheduled_functions').collect());
+    const parts = scheduled
+      .filter((f) => f.name.includes('rollupLinkWork'))
+      .map((f) => {
+        const a = f.args[0] as { link: string; date: string };
+        return `${a.link} ${a.date}`;
+      });
+    // Each of a day's nine parts for yesterday and today, and the six right-now parts (D405): at
+    // every cap the old day, activity and operational jobs each read past a transaction.
+    const now = Date.now();
+    const days = [metricDay(now - DAY), metricDay(now)];
+    expect(parts.sort()).toEqual(
+      [
+        ...ROLLUP_DATED_LINKS.flatMap((l) => days.map((d) => `${l} ${d}`)),
+        ...POINT_WORK_LINKS.map((l) => `${l} ${metricDay(now)}`),
+      ].sort(),
+    );
     const jobs = await pendingJobs(t);
-    // Two day rollups + the three point-in-time chunks — each its own transaction (the read-budget fix).
-    expect(jobs.filter((n) => n.includes('rollupDayJob'))).toHaveLength(2);
-    expect(jobs.some((n) => n.includes('rollupDistributionsJob'))).toBe(true);
-    expect(jobs.some((n) => n.includes('rollupActivityJob'))).toBe(true);
-    expect(jobs.some((n) => n.includes('rollupOperationalJob'))).toBe(true);
+    expect(jobs.some((n) => n.includes('rollupDayJob') || n.includes('rollupPulseDayJob'))).toBe(
+      false,
+    );
   });
 
-  test('backfill self-chains one day per transaction rather than looping in one', async () => {
+  test('backfill self-chains one day per step, each of its parts its own transaction', async () => {
     const t = harness();
     await t.mutation(internal.analyticsRollup.backfill, { days: 5 });
-    // Kicks a single `backfillStep` — each step does one day then schedules the next, so at no point is
-    // more than one day's read load in a transaction (the fix for a long backfill blowing the budget).
+    // Kicks a single `backfillStep` — each step starts one day's parts then schedules the next, so no
+    // transaction ever holds more than one part of one day (the fix for a long backfill blowing the
+    // budget, and since D405 for one day at its caps).
     const jobs = await pendingJobs(t);
     expect(jobs.filter((n) => n.includes('backfillStep'))).toHaveLength(1);
     expect(jobs.some((n) => n.includes('rollupDayJob'))).toBe(false);
+    await t.mutation(internal.analyticsRollup.backfillStep, { offset: 1 });
+    const after = await t.run((ctx) => ctx.db.system.query('_scheduled_functions').collect());
+    const parts = after
+      .filter((f) => f.name.includes('rollupLinkWork'))
+      .map((f) => f.args[0] as { link: string; date: string });
+    expect(parts.map((a) => a.link).sort()).toEqual([...ROLLUP_DATED_LINKS].sort());
+    expect(new Set(parts.map((a) => a.date))).toEqual(new Set([metricDay(Date.now() - DAY)]));
   });
 
   test('backfill clamps the window to [1, 365] days', async () => {

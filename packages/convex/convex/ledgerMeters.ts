@@ -18,7 +18,12 @@
 
 import { v } from 'convex/values';
 import { internal } from './_generated/api';
-import { internalAction, internalMutation, type MutationCtx } from './_generated/server';
+import {
+  type ActionCtx,
+  internalAction,
+  internalMutation,
+  type MutationCtx,
+} from './_generated/server';
 import {
   apiCallDayMs,
   FLY_PROVIDER,
@@ -34,6 +39,7 @@ import {
   r2MeterConfig,
   r2StoredBytesOf,
 } from './lib/r2Meter';
+import { EMPTY_TALLY, recordLinkFromAction } from './lib/rollupLinks';
 
 const DAY_MS = 86_400_000;
 
@@ -178,25 +184,51 @@ export async function readR2StoredBytes(
  * never a failed job. Scheduled by *roll up operator metrics*' fan-out only.
  */
 export const readR2Storage = internalAction({
-  args: {},
-  handler: async (ctx): Promise<{ recorded: boolean; cause?: string }> => {
-    const config = r2MeterConfig();
-    if (config === null) return { recorded: false };
-    const nowMs = Date.now();
-    const reading = await readR2StoredBytes(config, nowMs);
-    if (reading.kind === 'failed') {
-      console.warn(`R2 storage read: ${reading.cause}; nothing recorded`);
-      return { recorded: false, cause: reading.cause };
+  args: {
+    /**
+     * The metrics rollup's tick (B01-8h-1, D399): the read is that rollup's `r2Storage`
+     * link and records it as it ends — the reading recorded, or the plain cause it failed (never the
+     * token, the account id or a URL). Absent, nothing is recorded.
+     */
+    tickAt: v.optional(v.number()),
+  },
+  handler: async (ctx, { tickAt }): Promise<{ recorded: boolean; cause?: string }> => {
+    const startedAt = Date.now();
+    const result = await readAndRecordR2(ctx);
+    if (tickAt !== undefined) {
+      await recordLinkFromAction(ctx, {
+        tickAt,
+        link: 'r2Storage',
+        startedAt,
+        outcome: result.recorded
+          ? { ok: true, tally: EMPTY_TALLY }
+          : { ok: false, errorClass: result.cause ?? R2_NOT_CONFIGURED },
+      });
     }
-    try {
-      await ctx.runMutation(internal.ledgerMeters.recordR2Storage, { bytes: reading.bytes, nowMs });
-    } catch {
-      console.warn('R2 storage read: the reading could not be recorded');
-      return { recorded: false, cause: 'the reading could not be recorded' };
-    }
-    return { recorded: true };
+    return result;
   },
 });
+
+/** The R2 link's failure when the token went missing between the tick and the read. */
+const R2_NOT_CONFIGURED = 'not configured';
+
+async function readAndRecordR2(ctx: ActionCtx): Promise<{ recorded: boolean; cause?: string }> {
+  const config = r2MeterConfig();
+  if (config === null) return { recorded: false };
+  const nowMs = Date.now();
+  const reading = await readR2StoredBytes(config, nowMs);
+  if (reading.kind === 'failed') {
+    console.warn(`R2 storage read: ${reading.cause}; nothing recorded`);
+    return { recorded: false, cause: reading.cause };
+  }
+  try {
+    await ctx.runMutation(internal.ledgerMeters.recordR2Storage, { bytes: reading.bytes, nowMs });
+  } catch {
+    console.warn('R2 storage read: the reading could not be recorded');
+    return { recorded: false, cause: 'the reading could not be recorded' };
+  }
+  return { recorded: true };
+}
 
 /**
  * Attempts read per backfill pass. The binding limit is the transaction's 4,096 index ranges: a pass

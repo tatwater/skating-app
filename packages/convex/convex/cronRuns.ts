@@ -46,6 +46,7 @@
  */
 
 import {
+  ANALYTICS_COUNTS,
   CHAIN_LINES_TAIL,
   CONVEX_ACTION_LIMIT_MS,
   CRON_CAUSE_SAMPLE_MAX,
@@ -810,11 +811,15 @@ export function unreportedLine(n: number): string {
  * and per run a patch, a line's place read and its insert). A report that arrives after still adds its
  * counts. Returns the runs it settled — each one's start and the `unreported` it was given — so a
  * caller that keeps its own sums (the Notifications day counter) adds the same without reading again.
+ *
+ * `line` words the settle for the job's own owed work (B01-8h-1: the metrics rollup's links, core's
+ * `rollupUnreportedLine`); absent, delivery's ({@link unreportedLine}).
  */
 export async function settleOwedRuns(
   ctx: MutationCtx,
   job: string,
   now: number,
+  line: (n: number) => string = unreportedLine,
 ): Promise<SettledRun[]> {
   const due = await ctx.db
     .query('cronRuns')
@@ -830,9 +835,7 @@ export async function settleOwedRuns(
       owed: undefined,
       owedUntil: undefined,
     });
-    await appendRunLines(ctx, run, [], now, [
-      { kind: 'warn', text: unreportedLine(n), loggedAt: now },
-    ]);
+    await appendRunLines(ctx, run, [], now, [{ kind: 'warn', text: line(n), loggedAt: now }]);
     settled.push({ startedAt: run.startedAt, unreported: n });
   }
   return settled;
@@ -886,15 +889,19 @@ export async function addOrCarry(
   return undefined;
 }
 
-/** Every family cron's count spec (core's `RETENTION_COUNTS`, `NOTIFICATIONS_COUNTS`), by job. */
+/**
+ * Every family cron's count spec (core's `RETENTION_COUNTS`, `NOTIFICATIONS_COUNTS`, and since
+ * B01-8h-1 `ANALYTICS_COUNTS`), by job.
+ */
 const COUNT_SPECS: Readonly<Record<string, CronCountSpec | undefined>> = {
   ...RETENTION_COUNTS,
   ...NOTIFICATIONS_COUNTS,
+  ...ANALYTICS_COUNTS,
 };
 
 /**
  * Whether a continuation's counts changed something: its job's spec (core's `RETENTION_COUNTS`,
- * `NOTIFICATIONS_COUNTS`) when it has one, else any count but `passes` above zero.
+ * `NOTIFICATIONS_COUNTS`, `ANALYTICS_COUNTS`) when it has one, else any count but `passes` above zero.
  */
 function continuationChanged(job: string, counts: Readonly<Record<string, number>>): boolean {
   const spec = COUNT_SPECS[job];
