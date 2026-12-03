@@ -1281,6 +1281,7 @@ export const rollupLink = internalMutation({
       );
       outcome = one.ok ? { ok: true, tally: one.value } : { ok: false, errorClass: one.errorClass };
     }
+    await logLink(ctx, link, covers, outcome).catch(() => {});
     if (!outcome.ok) {
       console.error(`analyticsRollup: the ${link} link failed (${outcome.errorClass})`);
     }
@@ -1295,6 +1296,28 @@ export const rollupLink = internalMutation({
     return null;
   },
 });
+
+/**
+ * One line per link in Convex's log: what it did and what its transaction used, counts only — the
+ * documents read, index ranges and bytes against Convex's 32,000, 4,096 and 16 MiB, which the proof
+ * on a local backend reads (the transaction's metrics include the nested call's).
+ */
+async function logLink(
+  ctx: MutationCtx,
+  link: RollupLinkKind,
+  covers: string | undefined,
+  outcome: RollupLinkOutcome,
+): Promise<void> {
+  const m = await ctx.meta.getTransactionMetrics();
+  const did = outcome.ok
+    ? `${outcome.tally.metrics} metrics, ${outcome.tally.capsHit} of ${outcome.tally.scans} scans at their cap`
+    : `failed (${outcome.errorClass})`;
+  console.log(
+    `rollup link ${link}${covers === undefined ? '' : ` ${covers}`}: ${did}; ` +
+      `${m.documentsRead.used} documents read, ${m.databaseQueries.used} index ranges, ` +
+      `${m.bytesRead.used} bytes read, ${m.documentsWritten.used} written`,
+  );
+}
 
 /** The tick's one line: the links it started, by kind and count (plain words). */
 export function rollupStartLine(links: number, r2: boolean): string {
