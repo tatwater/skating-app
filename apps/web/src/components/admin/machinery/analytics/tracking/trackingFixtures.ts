@@ -292,7 +292,8 @@ const release = (date: string, name: string, live: number, liveTotal: number) =>
   scalar: 0,
   meta: {
     release: name,
-    archive: { total: 274_994, elevationDerived: 0, share: 0 },
+    // 14 bodies the measure couldn't label: neither elevation-derived nor NHD's.
+    archive: { total: 274_994, elevationDerived: 0, nhdFallback: 274_980, share: 0 },
     live: { total: liveTotal, elevationDerived: live, share: live / liveTotal },
   },
 });

@@ -379,7 +379,9 @@ describe('the 3DHP catalog’s releases', () => {
       ['2026-08-03', 'FY26'],
       ['2025-08-21', 'FY25'],
     ]);
-    expect(sideWords(r[0]?.archive ?? { total: null, derived: null, share: null })).toBe(
+    // The NHD count is the measure's own, never total less derived (14 bodies carried no label).
+    expect(r[0]?.archive.nhd).toBe(274_980);
+    expect(sideWords(r[0]?.archive ?? { total: null, derived: null, share: null, nhd: null })).toBe(
       '0 of 274,994 · 0 %',
     );
     expect(r[0]?.live).toMatchObject({ total: 276_584, derived: 1_590 });
@@ -387,8 +389,10 @@ describe('the 3DHP catalog’s releases', () => {
   });
   it('reads a missing or odd field as not given, never guessed', () => {
     const [one] = catalogReleasesOf(CATALOG_ONE);
-    expect(one?.archive).toEqual({ total: null, derived: null, share: 0 });
-    expect(sideWords(one?.live ?? { total: null, derived: null, share: null })).toBe(T.NONE);
+    expect(one?.archive).toEqual({ total: null, derived: null, share: 0, nhd: null });
+    expect(sideWords(one?.live ?? { total: null, derived: null, share: null, nhd: null })).toBe(
+      T.NONE,
+    );
     const [odd] = catalogReleasesOf([
       { date: '2026-08-03', scalar: null, meta: { release: '<b>x</b> long name here!', live: 4 } },
     ]);

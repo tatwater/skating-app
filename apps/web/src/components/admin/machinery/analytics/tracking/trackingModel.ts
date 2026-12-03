@@ -287,7 +287,14 @@ export function trendDaysOf(read: AnalyticsTrendRead, endAt: number): TrendDay[]
 
 // ── The 3DHP catalog's releases ─────────────────────────────────────────────────────────────────
 
-export type CatalogSide = { total: number | null; derived: number | null; share: number | null };
+export type CatalogSide = {
+  total: number | null;
+  derived: number | null;
+  share: number | null;
+  /** The bodies the measure labeled NHD fallbacks (its `nhdFallback`): never total less derived, which
+   *  would count the bodies it couldn't label as NHD's too. */
+  nhd: number | null;
+};
 
 /** One measured release, as numbers and its release's name (*FY26*). */
 export type CatalogRelease = {
@@ -310,6 +317,7 @@ function sideOf(raw: unknown): CatalogSide {
     total: num(s?.total),
     derived: num(s?.elevationDerived),
     share: num(s?.share),
+    nhd: num(s?.nhdFallback),
   };
 }
 

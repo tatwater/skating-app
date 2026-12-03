@@ -412,7 +412,8 @@ export const Catalog: Story = {
       'Elevation-derived0 of 274,994FY26 release · measured Mon 3 Aug',
     );
     await expect(slot(canvasElement, 'catalog-upstream')).toHaveTextContent('1,590 of 276,584');
-    await expect(slot(canvasElement, 'catalog-nhd')).toHaveTextContent('274,994');
+    // The measure's own NHD count: 14 bodies it couldn't label are not counted as NHD's.
+    await expect(slot(canvasElement, 'catalog-nhd')).toHaveTextContent('274,980');
     const releases = all(canvasElement, 'catalog-release');
     await expect(releases.map((r) => r.dataset.date)).toEqual(['2026-08-03', '2025-08-21']);
     await expect(slot(releases[0] as HTMLElement, 'release-corpus')).toHaveTextContent(

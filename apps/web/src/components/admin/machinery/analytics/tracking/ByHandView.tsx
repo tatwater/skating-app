@@ -136,7 +136,7 @@ function Stats({ newest, count }: { newest: CatalogRelease; count: number }) {
     {
       key: 'nhd',
       label: T.STAT_NHD,
-      value: a.derived !== null && a.total !== null ? n(a.total - a.derived) : T.NONE,
+      value: a.nhd !== null ? n(a.nhd) : T.NONE,
       sub: T.NHD_SUB,
     },
     { key: 'measures', label: T.STAT_MEASURES, value: n(count), sub: T.MEASURES_SUB },
