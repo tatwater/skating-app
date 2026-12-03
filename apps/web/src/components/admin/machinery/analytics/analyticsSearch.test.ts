@@ -21,6 +21,10 @@ describe('the Analytics page’s search', () => {
     });
   });
 
+  test('keeps What we track chosen from the list', () => {
+    expect(analyticsSearchValidator({ show: ' tracking ' })).toEqual({ show: 'tracking' });
+  });
+
   test('drops another family’s cron, an unknown row or metric, and anything of the wrong shape', () => {
     expect(
       analyticsSearchValidator({ job: 'expire bounties', show: 'tuning', metric: 'nope', run: 3 }),
@@ -32,6 +36,7 @@ describe('the Analytics page’s search', () => {
     expect(selectionOf({})).toEqual({ kind: 'tracking' });
     expect(selectionOf({ metric: 'signups' })).toEqual({ kind: 'tracking' });
     expect(selectionOf({ show: 'backfill' })).toEqual({ kind: 'byHand', which: 'backfill' });
+    expect(selectionOf({ show: 'tracking', metric: 'signups' })).toEqual({ kind: 'tracking' });
     expect(selectionOf({ show: 'backfill', job: 'sweep body summaries' })).toEqual({
       kind: 'job',
       job: 'sweep body summaries',
@@ -45,5 +50,6 @@ describe('the Analytics page’s search', () => {
       `${PATH}?job=roll+up+operator+metrics&run=${ID}`,
     );
     expect(analyticsHref(PATH, { show: 'catalog' })).toBe(`${PATH}?show=catalog`);
+    expect(analyticsHref(PATH, { show: 'tracking' })).toBe(`${PATH}?show=tracking`);
   });
 });
