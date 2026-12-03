@@ -71,7 +71,7 @@ export function StaffBoard({
 /** How the fake server answers a press. */
 export type FakeAnswer = 'accepted' | 'tooSoon' | 'nowhere' | 'hang';
 
-const TOO_SOON = 'A test just went out. Give it a minute.';
+const TOO_SOON = 'You just sent a test. Give it a minute.';
 const NOWHERE =
   "There's nowhere to send it yet. Open the app on your phone first, or add an email address.";
 

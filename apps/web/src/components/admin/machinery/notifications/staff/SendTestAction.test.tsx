@@ -23,7 +23,7 @@ const { SendTestBar } = await import('./SendTestAction');
 const { useSendTest } = await import('./useSendTest');
 
 /** The server's refusals, as `machineryNotifications` words them. */
-const TEST_SENT_RECENTLY = 'A test just went out. Give it a minute.';
+const TEST_SENT_RECENTLY = 'You just sent a test. Give it a minute.';
 const NOWHERE_TO_SEND =
   "There's nowhere to send it yet. Open the app on your phone first, or add an email address.";
 

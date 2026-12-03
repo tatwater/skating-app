@@ -6444,6 +6444,11 @@ export default defineSchema({
    * test to me* (`kind: 'test'`, inserted at the press so the one-a-minute rule holds, its counts
    * patched when the sends are done, its pushes counted too). A handful a season; kept 35 days and
    * swept by *prune cron records*.
+   *
+   * `pressedBy` (B01-8g-2b, D389 as ruled): a test row's presser, by profile id only — so the
+   * one-a-minute rule reads the presser's own last press (`by_presser_sent`). Set on `test` rows and
+   * nowhere else; never returned by `staffMail`, never drawn. Every other kind lacks it (the index
+   * isn't sparse: the rule's range is an `eq` on an id, which no row without it matches).
    */
   staffEmails: defineTable({
     kind: literals(STAFF_EMAIL_KINDS),
@@ -6459,10 +6464,13 @@ export default defineSchema({
     pushesOk: v.optional(v.number()),
     /** A test send still sending (inserted at the press, cleared when its action reports). */
     pending: v.optional(v.boolean()),
+    /** A test send's presser (`kind: 'test'` only): an id, never a name or address. */
+    pressedBy: v.optional(v.id('profiles')),
     keepUntil: v.number(),
   })
     .index('by_sent', ['sentAt'])
     .index('by_kind_sent', ['kind', 'sentAt'])
+    .index('by_presser_sent', ['pressedBy', 'sentAt'])
     .index('by_keep_until', ['keepUntil']),
 
   // ── B01 server reads: colleague presence ──────────────────────────────────────────────────────

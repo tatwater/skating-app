@@ -56,7 +56,7 @@ export const TooSoon: Story = {
     await userEvent.click(press(canvasElement));
     await waitFor(() => expect(toastOf(canvasElement)).toHaveTextContent(W.NOT_SENT));
     await expect(toastOf(canvasElement)).toHaveTextContent(
-      'A test just went out. Give it a minute.',
+      'You just sent a test. Give it a minute.',
     );
     // Never inline, and nothing opened.
     await expect(board).not.toHaveTextContent(/minute/);

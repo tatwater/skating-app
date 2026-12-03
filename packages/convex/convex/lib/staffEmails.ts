@@ -28,6 +28,8 @@ export type StaffEmailFacts = {
   pushes?: number;
   pushesOk?: number;
   pending?: boolean;
+  /** A test send's presser (`kind: 'test'` only): the one-a-minute rule reads their own last press. */
+  pressedBy?: Id<'profiles'>;
 };
 
 /** A count made storable: whole, at least zero (the test send's finish patches through it too). */
@@ -50,6 +52,9 @@ export async function recordStaffEmail(
     ...(facts.pushes !== undefined ? { pushes: count(facts.pushes) } : {}),
     ...(facts.pushesOk !== undefined ? { pushesOk: count(facts.pushesOk) } : {}),
     ...(facts.pending === true ? { pending: true } : {}),
+    ...(facts.kind === 'test' && facts.pressedBy !== undefined
+      ? { pressedBy: facts.pressedBy }
+      : {}),
     keepUntil: facts.sentAt + STAFF_EMAIL_KEEP_DAYS * DAY_MS,
   });
 }

@@ -11,8 +11,8 @@ import * as W from './staffWords';
 
 /**
  * ***Send a test to me*'s one write path** (B01-8g-2, N5 (a), D389): `machineryNotifications.sendTest`
- * (`machinery.notifications`, admins). A refusal — the server's sentence (a test went out under a
- * minute ago, anyone's; nowhere to send it), a throw, a failed send — is one toast titled *Test not
+ * (`machinery.notifications`, admins). A refusal — the server's sentence (your own test under a
+ * minute ago; nowhere to send it), a throw, a failed send — is one toast titled *Test not
  * sent*, in the server's own words, wherever the operator is (D268); never inline. A landing raises
  * the receipt (*Test on its way*) with no Undo — a send can't be taken back, and the audit row says
  * who pressed it — and answers the test's record id, for the page to open *To staff* on it.

@@ -18,8 +18,8 @@
  *   ending with `day` (`staffEmails.by_sent`, newest first, at most {@link STAFF_MAIL_LISTED} + 1).
  *   Kind, time, counts, a reference: never a body, an address or a name. Rare rows; not paced.
  * - **`sendTest()`** — *Send a test to me* (N5 (a)): `machinery.notifications` (admin-only). Refused,
- *   thrown, one sentence each (a toast): within core's `TEST_SEND_COOLDOWN_MS` of the last press,
- *   anyone's ({@link TEST_SENT_RECENTLY}); the presser with no live phone and no address on file
+ *   thrown, one sentence each (a toast): within core's `TEST_SEND_COOLDOWN_MS` of the presser's own
+ *   last press ({@link TEST_SENT_RECENTLY}); the presser with no live phone and no address on file
  *   ({@link NOWHERE_TO_SEND}). Otherwise one audit row (`send_test_notification` on the presser's own
  *   `user`), a `staffEmails` row (`kind: 'test'`, `pending`) inserted at the press, and
  *   {@link deliverTest} scheduled. A real send: nobody but the founder presses it on dev.
@@ -29,10 +29,10 @@
  *
  * Every read is `machinery.read` (admin) and answers counts and kinds: nothing about a person (N2).
  *
- * **The seams**: argument and return validators are final. Two founder
- * defaults, each kept in one place so a different ruling is a small change: the one-a-minute rule
- * counts anyone's last press ({@link testSentRecently}'s read), and the page's day is the UTC day
- * (`pageDayOf`). The test goes straight through the transports — no queue row, no inbox row, no
+ * **The seams**: argument and return validators are final. The one-a-minute rule counts the
+ * presser's own last press (the founder's ruling, 2026-12-02: {@link testSentRecently}'s read, by
+ * `staffEmails.pressedBy`), and the page's day is the UTC day (`pageDayOf`, a founder default kept
+ * in one place). The test goes straight through the transports — no queue row, no inbox row, no
  * notification type (a type needs a producer, an inbox rendering and a toggle in both apps, D168).
  */
 
@@ -74,8 +74,8 @@ export const PARKED_CAP = 20;
 /** Staff email records `staffMail` lists at most; one more read says there were more. */
 export const STAFF_MAIL_LISTED = 100;
 
-/** The press refused within a minute of the last (N5). Plain words: it is a toast. */
-export const TEST_SENT_RECENTLY = 'A test just went out. Give it a minute.';
+/** The press refused within a minute of the presser's own last (N5). Plain words: it is a toast. */
+export const TEST_SENT_RECENTLY = 'You just sent a test. Give it a minute.';
 /** The press refused when the presser has no live phone and no address on file (N5). */
 export const NOWHERE_TO_SEND =
   "There's nowhere to send it yet. Open the app on your phone first, or add an email address.";
@@ -269,14 +269,18 @@ export const staffMail = query({
 // ── Send a test to me (N5 (a), D389) ─────────────────────────────────────────────────
 
 /**
- * **The one-a-minute rule**: the newest test press, **anyone's** (founder default, 2026-12-02) — one
- * index range, one row. A ruling for *your own last press* changes this read (and needs the presser
- * on the record, a schema change); nothing else reads the rule.
+ * **The one-a-minute rule**: the presser's own newest test press (the founder's ruling, 2026-12-02;
+ * D389) — one index range on `by_presser_sent`, one row. Another admin's press never refuses yours.
+ * Only `test` rows carry `pressedBy`, and the range is an `eq` on an id, so no other row matches.
+ * Nothing else reads the rule.
  */
-async function lastTestPressAt(ctx: QueryCtx | MutationCtx): Promise<number | null> {
+async function lastTestPressAt(
+  ctx: QueryCtx | MutationCtx,
+  presser: Id<'profiles'>,
+): Promise<number | null> {
   const last = await ctx.db
     .query('staffEmails')
-    .withIndex('by_kind_sent', (q) => q.eq('kind', 'test'))
+    .withIndex('by_presser_sent', (q) => q.eq('pressedBy', presser))
     .order('desc')
     .first();
   return last?.sentAt ?? null;
@@ -317,7 +321,7 @@ export const sendTest = mutation({
   handler: async (ctx) => {
     const me = await requireCapability(ctx, 'machinery.notifications');
     const now = Date.now();
-    if (testSentRecently(await lastTestPressAt(ctx), now)) {
+    if (testSentRecently(await lastTestPressAt(ctx, me._id), now)) {
       throw new ConvexError(TEST_SENT_RECENTLY);
     }
     const pushes = (await liveTokensOf(ctx, me._id)).length;
@@ -333,9 +337,11 @@ export const sendTest = mutation({
       metadata: { pushes, email: hasAddress },
       createdAt: now,
     });
-    // Inserted at the press, so a second press within the minute reads it (the rule above).
+    // Inserted at the press, so the presser's second press within the minute reads it (the rule
+    // above). The presser by id only: `staffMail` never returns it.
     const mailId = await recordStaffEmail(ctx, {
       kind: 'test',
+      pressedBy: me._id,
       sentAt: now,
       recipients: hasAddress ? 1 : 0,
       accepted: 0,
