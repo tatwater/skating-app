@@ -362,6 +362,13 @@ describe('a rollup run’s words in its runs list', () => {
         counts: { links: 27, linksDone: 25, metrics: 30, capsHit: 2, unreported: 2 },
       }),
     ).toBe('25 of 27 parts · 30 metrics · 2 caps hit · 2 never reported back');
+    // An R2 reading refused on an OK run: said on its row as the service's, never a failure.
+    expect(
+      rollupRunHeadline({
+        outcome: 'ok',
+        counts: { links: 28, linksDone: 27, linksFailed: 1, metrics: 56, capsHit: 0 },
+      }),
+    ).toBe('28 of 28 parts · 56 metrics · a reading not recorded');
     expect(rollupRunHeadline(FAILED_RUNS[0] as never)).toBeNull();
     expect(rollupRunHeadline({ outcome: 'ok', counts: null })).toBeNull();
   });

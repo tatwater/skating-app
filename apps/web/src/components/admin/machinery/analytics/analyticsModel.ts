@@ -599,7 +599,8 @@ export function shownRollupRunOf(
 
 /**
  * **A rollup run's words in its runs list**: its parts reported of those started, the metrics it
- * wrote, its caps hit, and how many never reported back. `null` (the runs pane's own words) for a
+ * wrote, its caps hit, how many never reported back, and on an OK run the readings an outside
+ * service refused (its failed parts can only be those: a failed part of ours fails the run). `null` (the runs pane's own words) for a
  * failed or cut-off run, whose error says more, and for a run with no counts.
  */
 export function rollupRunHeadline(run: Pick<CronRunView, 'outcome' | 'counts'>): string | null {
@@ -610,6 +611,7 @@ export function rollupRunHeadline(run: Pick<CronRunView, 'outcome' | 'counts'>):
   const words = [A.rollupRunWords(reported, parts, c.metrics ?? 0)];
   if ((c.capsHit ?? 0) > 0) words.push(A.capsHitWords(c.capsHit ?? 0));
   if ((c.unreported ?? 0) > 0) words.push(A.neverReported(c.unreported ?? 0));
+  if ((c.linksFailed ?? 0) > 0) words.push(A.readingsNotRecorded(c.linksFailed ?? 0));
   return words.join(' · ');
 }
 

@@ -164,6 +164,9 @@ export const rollupRunWords = (reported: number, parts: number, metrics: number)
   `${n(reported)} of ${plural(parts, 'part', 'parts')} · ${plural(metrics, 'metric', 'metrics')}`;
 export const capsHitWords = (x: number) => `${plural(x, 'cap', 'caps')} hit`;
 export const neverReported = (x: number) => `${n(x)} never reported back`;
+/** An OK run's parts an outside service refused (the R2 reading): the service's, not the rollup's. */
+export const readingsNotRecorded = (x: number) =>
+  x === 1 ? 'a reading not recorded' : `${n(x)} readings not recorded`;
 
 /** Each part of a rollup, by what it counts. */
 export const LINK_WORDS: Readonly<Record<RollupLinkKind, string>> = {
