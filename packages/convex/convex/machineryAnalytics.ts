@@ -17,21 +17,39 @@
  *
  * Every read is `machinery.read` (admin) and answers counts and kinds: no names, no content.
  *
- * **Cost** (one tab open 8 h a day, 30 days): `catalog` reads 43 point ranges and ≤ 17 more rows,
- * ~25–40 KB a call (the heaviest rows are the season walk's two and the text lengths, a few KB each),
- * paced at ten minutes: ≤ 1,440 calls and ≤ ~60 MB a month. `trend` ≤ 14 rows (≤ ~45 KB for the
- * heaviest metric) and `links` ≤ 20 rows (~8 KB), each only when opened.
+ * **Cost**, by construction and measured (provisional D410; a throwaway local backend seeded with 30
+ * days of every metric at realistic sizes — the season walk's row with five states and a season of
+ * days, `most_reported`'s 20 rows, every text-length kind, five states' coverage — and 120 rollup
+ * runs of 14 links; documents and bytes from the backend's own usage log):
  *
- * **The seams**: argument and return validators are final; bodies throw `not built yet` until S-B.
+ * | read | documents | index ranges | read bytes | answer bytes |
+ * | --- | --- | --- | --- | --- |
+ * | `catalog` | ≤ 1 + 43 + 1 + 21 (measured 59) | ≤ 46 | 17.2 KB | 10.8 KB |
+ * | `trend` (season reach, the heaviest) | ≤ 1 + 14 (measured 15) | 2 | 49.5 KB | 2.0 KB |
+ * | `links` | ≤ 1 + 21 (measured 15) | 2 | 5.5 KB | 3.6 KB |
+ *
+ * (The first document and range are the caller's profile.) A month of one tab open 8 h a day,
+ * `catalog` paced at ten minutes: ≤ 1,440 calls, ~25 MB read and ~16 MB answered; `trend` and
+ * `links` only when opened. A real season's walk row grows with its days (one `firstTimers` entry a
+ * day), which is what bounds `trend`'s bytes.
  */
 
-import { METRIC_KEYS, type MetricKey, ROLLUP_LINK_KINDS } from '@skating/core';
-import { v } from 'convex/values';
-import { query } from './_generated/server';
+import {
+  ANALYTICS_ROLLUP_JOB,
+  METRIC_KEYS,
+  METRIC_TREND_DAYS,
+  type MetricDigest,
+  type MetricKey,
+  metricDay,
+  metricDigestOf,
+  ROLLUP_LINK_KINDS,
+  type RollupLinkKind,
+} from '@skating/core';
+import { ConvexError, type Infer, v } from 'convex/values';
+import type { Doc } from './_generated/dataModel';
+import { type QueryCtx, query } from './_generated/server';
 import { requireCapability } from './lib/auth';
 import { literals } from './lib/validators';
-
-const NOT_BUILT = 'not built yet';
 
 /** Core's metric keys as the tuple `literals()` takes (there are 43; the type can't see it). */
 const METRIC_KEY_TUPLE = METRIC_KEYS as unknown as readonly [MetricKey, MetricKey, ...MetricKey[]];
@@ -103,29 +121,138 @@ export const metricTrendView = v.object({
   days: v.array(v.object({ date: v.string(), updatedAt: v.number(), digest: metricDigestView })),
 });
 
+const DAY_MS = 86_400_000;
+/** An epoch ms a `Date` can hold (`metricDay` throws past ±8.64e15). */
+const isDate = (ms: number) => Number.isFinite(new Date(ms).getTime());
+const KNOWN_METRICS: ReadonlySet<string> = new Set(METRIC_KEYS);
+const LINK_ORDER: ReadonlyMap<RollupLinkKind, number> = new Map(
+  ROLLUP_LINK_KINDS.map((k, i) => [k, i]),
+);
+
+/** A metric's newest row (`by_metric_date`, desc: the latest UTC day wins), or `null`. */
+async function newestRow(ctx: QueryCtx, metric: MetricKey) {
+  return ctx.db
+    .query('metricSnapshots')
+    .withIndex('by_metric_date', (q) => q.eq('metric', metric))
+    .order('desc')
+    .first();
+}
+
+/** A row as numbers only: its day, its clock, its digest (never `meta` itself). */
+function digestView(row: Doc<'metricSnapshots'>): {
+  date: string;
+  updatedAt: number;
+  digest: MetricDigest;
+} {
+  return { date: row.date, updatedAt: row.updatedAt, digest: metricDigestOf(row) };
+}
+
+/** One link row as the page reads it: counts and kinds, a `partial` of known metric keys only. */
+function linkView(row: Doc<'metricRollupLinks'>): Infer<typeof rollupLinkView> {
+  return {
+    link: row.link,
+    covers: row.covers ?? null,
+    outcome: row.outcome,
+    errorClass: row.errorClass ?? null,
+    metrics: row.metrics,
+    scans: row.scans,
+    capsHit: row.capsHit,
+    fullest:
+      row.fullest === undefined
+        ? null
+        : { scan: row.fullest.scan, rows: row.fullest.rows, cap: row.fullest.cap },
+    partial: row.partial.filter((k): k is MetricKey => KNOWN_METRICS.has(k)),
+    startedAt: row.startedAt,
+    finishedAt: row.finishedAt,
+  };
+}
+
+/**
+ * One run's links (`by_tick` `eq`, at most {@link LINKS_READ}, one more read to say there were
+ * more), in core's `ROLLUP_LINK_KINDS` order, a dated link's yesterday before its today.
+ */
+async function linksOf(ctx: QueryCtx, startedAt: number): Promise<Infer<typeof rollupLinksView>> {
+  const rows = await ctx.db
+    .query('metricRollupLinks')
+    .withIndex('by_tick', (q) => q.eq('tickAt', startedAt))
+    .take(LINKS_READ + 1);
+  const links = rows
+    .slice(0, LINKS_READ)
+    .map(linkView)
+    .sort(
+      (a, b) =>
+        (LINK_ORDER.get(a.link) ?? 0) - (LINK_ORDER.get(b.link) ?? 0) ||
+        (a.covers ?? '').localeCompare(b.covers ?? ''),
+    );
+  return { startedAt, links, more: rows.length > LINKS_READ };
+}
+
+/** The listed states in a `state_coverage` row: its `<state>:bodies` keys, counted (not named). */
+function statesCounted(row: Doc<'metricSnapshots'> | null): number | null {
+  if (row === null) return null;
+  const meta = row.meta;
+  if (typeof meta !== 'object' || meta === null || Array.isArray(meta)) return 0;
+  // The Overview's coverage read leaves out bodies with no state (`unknown:`); so does this count.
+  return Object.keys(meta).filter((k) => k.endsWith(':bodies') && !k.startsWith('unknown:')).length;
+}
+
 export const catalog = query({
   args: {},
   returns: catalogView,
   handler: async (ctx) => {
     await requireCapability(ctx, 'machinery.read');
-    throw new Error(NOT_BUILT);
+    const rows = await Promise.all(METRIC_KEYS.map((metric) => newestRow(ctx, metric)));
+    const metrics = METRIC_KEYS.map((metric, i) => {
+      const row = rows[i] ?? null;
+      return row === null
+        ? { metric, date: null, updatedAt: null, digest: null }
+        : { metric, ...digestView(row) };
+    });
+    const byMetric = (m: MetricKey) => rows[METRIC_KEYS.indexOf(m)] ?? null;
+    const bands = byMetric('zoom_band_distribution');
+    const states = byMetric('state_coverage');
+    const run = await ctx.db
+      .query('cronRuns')
+      .withIndex('by_job_started', (q) => q.eq('job', ANALYTICS_ROLLUP_JOB))
+      .order('desc')
+      .first();
+    return {
+      metrics,
+      lastRollup: run === null ? null : await linksOf(ctx, run.startedAt),
+      coverage: {
+        date: bands?.date ?? states?.date ?? null,
+        bodies: bands?.scalar ?? null,
+        states: statesCounted(states),
+      },
+    };
   },
 });
 
 export const trend = query({
   args: { metric: metricKey, day: v.number() },
   returns: metricTrendView,
-  handler: async (ctx) => {
+  handler: async (ctx, { metric, day }) => {
     await requireCapability(ctx, 'machinery.read');
-    throw new Error(NOT_BUILT);
+    // The window's two UTC days (provisional D410): `day`'s own, and 13 before it.
+    const from = day - (METRIC_TREND_DAYS - 1) * DAY_MS;
+    if (!isDate(day) || !isDate(from)) throw new ConvexError('That day is not a date.');
+    const last = metricDay(day);
+    const first = metricDay(from);
+    const rows = await ctx.db
+      .query('metricSnapshots')
+      .withIndex('by_metric_date', (q) =>
+        q.eq('metric', metric).gte('date', first).lte('date', last),
+      )
+      .take(METRIC_TREND_DAYS);
+    return { metric, days: rows.map(digestView) };
   },
 });
 
 export const links = query({
   args: { startedAt: v.number() },
   returns: rollupLinksView,
-  handler: async (ctx) => {
+  handler: async (ctx, { startedAt }) => {
     await requireCapability(ctx, 'machinery.read');
-    throw new Error(NOT_BUILT);
+    return linksOf(ctx, startedAt);
   },
 });
