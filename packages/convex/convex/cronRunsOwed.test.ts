@@ -9,9 +9,11 @@
  */
 
 import {
+  ANALYTICS_ROLLUP_JOB,
   CRON_KILLED_AFTER_MS,
   CRON_REPORT_MAX_LINES,
   NOTIFICATION_DAY_KEEP_DAYS,
+  rollupUnreportedLine,
   STAFF_EMAIL_KEEP_DAYS,
 } from '@skating/core';
 import { convexTest } from 'convex-test';
@@ -380,6 +382,22 @@ describe('settleOwedRuns stops waiting on what never reported', () => {
     expect(await t.run((ctx) => settleOwedRuns(ctx, FLUSH, T0))).toEqual([]);
   });
 
+  test('a job words its own owed work (the metrics rollup’s links, B01-8h-1)', async () => {
+    const t = harness();
+    const due = await seedRun(t, ANALYTICS_ROLLUP_JOB, T0 - 2 * 3_600_000, {
+      counts: { links: 14, linksDone: 13 },
+      owed: 1,
+      owedUntil: T0 - MINUTE,
+    });
+    expect(
+      await t.run((ctx) => settleOwedRuns(ctx, ANALYTICS_ROLLUP_JOB, T0, rollupUnreportedLine)),
+    ).toEqual([{ startedAt: T0 - 2 * 3_600_000, unreported: 1 }]);
+    expect((await runOf(t, due))?.counts).toEqual({ links: 14, linksDone: 13, unreported: 1 });
+    expect((await linesOf(t, due)).map((l) => [l.kind, l.text])).toEqual([
+      ['warn', rollupUnreportedLine(1)],
+    ]);
+  });
+
   test('the words', () => {
     expect(unreportedLine(1)).toBe(
       'Stopped waiting on 1 delivery batch or receipt check that never reported back',
@@ -453,8 +471,10 @@ describe('the day counter and the staff mail record', () => {
     expect(row?.pending).toBeUndefined();
   });
 
-  test('both are swept by prune cron records', async () => {
-    expect(PRUNED_TABLES).toEqual(expect.arrayContaining(['notificationDays', 'staffEmails']));
+  test('all three are swept by prune cron records', async () => {
+    expect(PRUNED_TABLES).toEqual(
+      expect.arrayContaining(['notificationDays', 'staffEmails', 'metricRollupLinks']),
+    );
     const t = harness();
     await t.run(async (ctx) => {
       await ctx.db.insert('notificationDays', {
@@ -471,10 +491,25 @@ describe('the day counter and the staff mail record', () => {
         accepted: 2,
         keepUntil: T0 - DAY,
       });
+      // The metrics rollup's link records (B01-8h-1) are swept the same way, after both.
+      await ctx.db.insert('metricRollupLinks', {
+        tickAt: T0 - 31 * DAY,
+        link: 'day',
+        covers: '2026-11-01',
+        outcome: 'ok',
+        metrics: 13,
+        scans: 11,
+        capsHit: 0,
+        partial: [],
+        startedAt: T0 - 31 * DAY,
+        finishedAt: T0 - 31 * DAY,
+        keepUntil: T0 - DAY,
+      });
     });
     await t.mutation(internal.cronRunJobs.prune, { table: 'notificationDays' });
     await t.finishAllScheduledFunctions(vi.runAllTimers);
     expect(await t.run((ctx) => ctx.db.query('notificationDays').collect())).toEqual([]);
     expect(await t.run((ctx) => ctx.db.query('staffEmails').collect())).toEqual([]);
+    expect(await t.run((ctx) => ctx.db.query('metricRollupLinks').collect())).toEqual([]);
   });
 });

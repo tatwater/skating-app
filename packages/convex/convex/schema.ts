@@ -65,6 +65,7 @@ import {
   REQUEST_STATUSES,
   RESTRICTIONS,
   REVIEW_REASONS,
+  ROLLUP_LINK_KINDS,
   SIGHTINGS,
   SIZE_OPTIONS,
   SKATE_END_PRECISIONS,
@@ -5916,6 +5917,47 @@ export default defineSchema({
   })
     // Point lookup for the upsert + the per-metric date-range read every chart makes.
     .index('by_metric_date', ['metric', 'date']),
+
+  /**
+   * **One link of one metrics rollup, as it ran** (B01-8h-1, A2 (a), provisional D411): the rollup's
+   * tick (*roll up operator metrics*) starts its links — each a transaction of its own (core's
+   * `ROLLUP_LINK_KINDS`: a day, its pulse, text lengths and bounties for yesterday and today, the
+   * distributions, activity and operational chunks, the season walk, the Cost Ledger's months, the
+   * R2 read) — and each, as it ends, writes one row here and adds its counts and one line to the
+   * tick's run (`cronRuns.addToTickRun`, `exact` on the run's start). The Rollup board's table of
+   * the last run's transactions reads these; *What we track* reads the newest run's to say which
+   * metric was written from a scan that stopped short, or whose link failed.
+   *
+   * Counts and kinds only: the metrics it wrote, its capped scans, how many hit their cap, its
+   * fullest scan by kind (core's `ROLLUP_SCANS`, never a day, an id or a name), the metric keys
+   * written from a short scan, and a failure's class (never its message). Written only by
+   * `lib/rollupLinks.ts`. ~14 a run, four runs a day; kept as long as the run (30 days) and swept by
+   * *prune cron records* past `keepUntil`.
+   */
+  metricRollupLinks: defineTable({
+    /** The run's start: the rollup tick's clock (`passesTick`), equal to its `cronRuns.startedAt`. */
+    tickAt: v.number(),
+    link: literals(ROLLUP_LINK_KINDS),
+    /** A dated link's UTC day (`YYYY-MM-DD`); absent for the undated ones. */
+    covers: v.optional(v.string()),
+    outcome: v.union(v.literal('ok'), v.literal('failed')),
+    /** A failed link's error class (`lib/readBudget`'s `errorClassOf`), never its message. */
+    errorClass: v.optional(v.string()),
+    /** Metric rows written (each `writeMetricSnapshot` that landed). */
+    metrics: v.number(),
+    /** Capped scans read, and how many came back at their cap. */
+    scans: v.number(),
+    capsHit: v.number(),
+    /** The scan that came nearest its cap, by kind (core's `ROLLUP_SCANS`). */
+    fullest: v.optional(v.object({ scan: v.string(), rows: v.number(), cap: v.number() })),
+    /** Metric keys written from a scan that stopped short (a slice written as the whole). */
+    partial: v.array(v.string()),
+    startedAt: v.number(),
+    finishedAt: v.number(),
+    keepUntil: v.number(),
+  })
+    .index('by_tick', ['tickAt'])
+    .index('by_keep_until', ['keepUntil']),
 
   /**
    * One row per ETL run — the durable version of the summary every loader used to print to a

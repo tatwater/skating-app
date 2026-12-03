@@ -72,7 +72,8 @@ export const COPY_PAGE = 100;
 
 /**
  * The tables `prune` sweeps, in the order it sweeps them (`cronDays` since B01-8e; Notifications' day
- * counter and staff mail since B01-8g-2). Each keeps a required `keepUntil` and a `by_keep_until`.
+ * counter and staff mail since B01-8g-2; the metrics rollup's link records since B01-8h-1). Each
+ * keeps a required `keepUntil` and a `by_keep_until`.
  */
 export const PRUNED_TABLES = [
   'cronTicks',
@@ -81,6 +82,7 @@ export const PRUNED_TABLES = [
   'cronDays',
   'notificationDays',
   'staffEmails',
+  'metricRollupLinks',
 ] as const;
 type PrunedTable = (typeof PRUNED_TABLES)[number];
 

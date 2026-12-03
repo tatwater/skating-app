@@ -202,6 +202,7 @@ One line per table: what it's for, and the decision or phase that made it. Group
 | `corpusTaskCounts` | Corpus's stored task counts — each lane's and tab's open tasks, and Place names' open rows (`open:placeNames`, moved by its own writer, B01-7c) — moved by the task writer with each row, so a count is the tally of the rows; Corpus's sidebar and the Overview's Corpus card read them — B01-7 |
 | `corpusTaskJobRuns` | where the Corpus tasks' chained jobs stand — the backfill and the drift repair, from B01-7b the partner backfill and the orphan bays' measure, and from B01-7c the re-fits' backfill and Place names' count: the phase, the cursor, whether it is done — B01-7 |
 | `metricSnapshots` | pre-aggregated numbers every `/admin` chart reads, one row per (metric, day) — charts never scan the corpus — 07-2 |
+| `metricRollupLinks` | one link of one metrics rollup as it ran — a day, its pulse, the point-in-time chunks, the season walk, the ledger's months, the R2 read — keyed by its run's start: the metric rows it wrote, its capped scans and how many hit their cap, its fullest scan by kind, the metrics written from a short scan, a failure's class; counts and kinds only; kept 30 days, swept by *prune cron records* — B01-8h-1 |
 
 ### The Cost Ledger
 
