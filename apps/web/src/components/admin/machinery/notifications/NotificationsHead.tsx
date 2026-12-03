@@ -3,7 +3,7 @@ import type { ReactNode } from 'react';
 
 import { Button } from '@/components/kit/button';
 import { SkeletonText } from '@/components/kit/skeleton';
-import { StatTile } from '@/components/kit/stat-tile';
+import { StatRow, StatTile } from '@/components/kit/stat-tile';
 import { cn } from '@/lib/utils';
 
 import type { CronTone } from '../crons/cronModel';
@@ -103,30 +103,21 @@ export function NotificationsHead({
         </span>
       </div>
 
-      {/* Each tile its content's width and a dotted rule before it, the first rule in a row clipped
-          away, so a tile wrapped to the next row sits flush (a phone stacks them). */}
-      <div
-        data-slot="head-tiles"
-        className="overflow-hidden px-gutter pt-(--space-3_5) pb-(--space-3_5)"
-      >
-        <div className="-ms-(--space-4) flex flex-wrap gap-y-(--space-3_5)">
-          {tiles.map((t) => (
-            <div
-              key={t.key}
-              className="min-w-0 max-w-full border-0 border-s-(length:--stroke-hair) border-dotted border-line px-(--space-4) py-(--space-0_5) [&_[data-slot=value]]:whitespace-normal"
-            >
-              <StatTile
-                data-slot={`tile-${t.key}`}
-                label={t.label}
-                value={t.value}
-                {...(t.unit !== undefined && { unit: t.unit })}
-                {...(t.tone !== undefined && t.tone !== 'default' && { tone: t.tone })}
-                sub={<TileSub tile={t} healthLink={healthLink} />}
-              />
-            </div>
-          ))}
-        </div>
-      </div>
+      {/* The kit's ruled row: each tile its content's width, a phone stacks them. */}
+      <StatRow data-slot="head-tiles" className="px-gutter pt-(--space-3_5) pb-(--space-3_5)">
+        {tiles.map((t) => (
+          <StatTile
+            key={t.key}
+            data-slot={`tile-${t.key}`}
+            label={t.label}
+            value={t.value}
+            wrap
+            {...(t.unit !== undefined && { unit: t.unit })}
+            {...(t.tone !== undefined && t.tone !== 'default' && { tone: t.tone })}
+            sub={<TileSub tile={t} healthLink={healthLink} />}
+          />
+        ))}
+      </StatRow>
 
       <ul
         data-slot="cron-strip"

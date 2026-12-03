@@ -3,7 +3,7 @@ import type { ReactNode } from 'react';
 import { Badge } from '@/components/kit/badge';
 import { Plate } from '@/components/kit/plate';
 import { Section } from '@/components/kit/section-slug';
-import { StatTile } from '@/components/kit/stat-tile';
+import { StatRow, StatTile } from '@/components/kit/stat-tile';
 import {
   Table,
   TableBody,
@@ -76,27 +76,18 @@ export function TickDetail({ run, now, timeZone, log, actions }: TickDetailProps
         data-slot="detail-scroll"
         className="flex min-h-0 flex-1 flex-col gap-(--space-6) overflow-y-auto px-gutter pb-[calc(var(--space-20)_+_var(--space-8))]"
       >
-        <div
-          data-slot="detail-stats"
-          className="shrink-0 overflow-hidden pt-(--space-3_5) pb-(--space-1)"
-        >
-          <div className="-ms-(--space-4) flex flex-wrap gap-y-(--space-3_5)">
-            {stats.map((s) => (
-              <div
-                key={s.key}
-                className="min-w-0 max-w-full border-0 border-s-(length:--stroke-hair) border-dotted border-line px-(--space-4) py-(--space-0_5)"
-              >
-                <StatTile
-                  data-slot={`stat-${s.key}`}
-                  label={s.label}
-                  value={s.value}
-                  {...(s.unit !== undefined && { unit: s.unit })}
-                  {...(s.sub !== undefined && { sub: s.sub })}
-                />
-              </div>
-            ))}
-          </div>
-        </div>
+        <StatRow data-slot="detail-stats" className="shrink-0 pt-(--space-3_5) pb-(--space-1)">
+          {stats.map((s) => (
+            <StatTile
+              key={s.key}
+              data-slot={`stat-${s.key}`}
+              label={s.label}
+              value={s.value}
+              {...(s.unit !== undefined && { unit: s.unit })}
+              {...(s.sub !== undefined && { sub: s.sub })}
+            />
+          ))}
+        </StatRow>
 
         <Section data-slot="tick-flow" title={N.SECTION_FLOW}>
           <Flow columns={flow} />

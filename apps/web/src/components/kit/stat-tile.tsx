@@ -42,18 +42,30 @@ type ValueProps = Omit<ComponentProps<'span'>, 'children'> & {
   /** Its unit or qualifier ("in 11 posts", "weighted", "MB") — set in the gray slot. */
   unit?: ReactNode;
   tone?: StatTone;
+  /**
+   * A value of words ("Waiting on receipts", "Tue 13 Oct 14:02") may wrap between them; off, the
+   * value and its unit hold one line (a figure never breaks).
+   */
+  wrap?: boolean;
 };
 
 /**
  * A value with its unit: the digits, then the unit 7 px on, with no space character between them.
  * A visually hidden space keeps a screen reader from running the two words together.
  */
-function Value({ value, unit, tone = 'default', className, ...props }: ValueProps) {
+function Value({ value, unit, tone = 'default', wrap = false, className, ...props }: ValueProps) {
   return (
     <span
       data-slot="value"
       data-tone={tone}
-      className={cn('block whitespace-nowrap', VALUE_TYPE, VALUE_TONE[tone], className)}
+      data-wrap={wrap ? '' : undefined}
+      className={cn(
+        'block',
+        wrap ? 'whitespace-normal' : 'whitespace-nowrap',
+        VALUE_TYPE,
+        VALUE_TONE[tone],
+        className,
+      )}
       {...props}
     >
       <span
@@ -80,7 +92,7 @@ function Value({ value, unit, tone = 'default', className, ...props }: ValueProp
 }
 
 type StatTileProps = Omit<ComponentProps<'div'>, 'children'> &
-  Pick<ValueProps, 'value' | 'unit' | 'tone'> & {
+  Pick<ValueProps, 'value' | 'unit' | 'tone' | 'wrap'> & {
     /** What is counted ("Reports"), written capitalized; set as a kicker. */
     label: ReactNode;
     /** The sub-line under the value ("2 new · 4 returning"). Starts with a capital. */
@@ -104,6 +116,7 @@ function StatTile({
   value,
   unit,
   tone = 'default',
+  wrap = false,
   sub,
   loading = false,
   chars,
@@ -122,7 +135,11 @@ function StatTile({
       <span data-slot="stat-label" className={KICK}>
         {label}
       </span>
-      {loading ? <SkeletonStat chars={width} /> : <Value value={value} unit={unit} tone={tone} />}
+      {loading ? (
+        <SkeletonStat chars={width} />
+      ) : (
+        <Value value={value} unit={unit} tone={tone} wrap={wrap} />
+      )}
       {sub != null &&
         (loading ? (
           // A trimmed line is exactly one cap height tall: the skeleton paints that band only.
@@ -195,9 +212,51 @@ function StatGrid({
   );
 }
 
+type StatRowProps = ComponentProps<'div'> & {
+  /** The cells' inset either side of their rule: `space-4` (default) or the tighter `space-3`. */
+  inset?: 'default' | 'tight';
+};
+
+/**
+ * Stat tiles in a **ruled row that wraps** (the head of a page, a detail's stats): each cell its
+ * content's width with a dotted rule before it, the first rule of every row clipped away, so a tile
+ * wrapped to the next row sits flush with the column and a phone stacks them. The row clips its own
+ * overflow; its rules are padding, never margin (R9), as the grid's are. Use `StatGrid` where the
+ * columns are fixed.
+ */
+function StatRow({ inset = 'default', className, children, ...props }: StatRowProps) {
+  const cells = Children.toArray(children).filter(isValidElement);
+  const pad = inset === 'tight' ? 'px-(--space-3)' : 'px-(--space-4)';
+  return (
+    <div data-slot="stat-row" className={cn('overflow-hidden', className)} {...props}>
+      <div
+        className={cn(
+          'flex flex-wrap gap-y-(--space-3_5)',
+          inset === 'tight' ? '-ms-(--space-3)' : '-ms-(--space-4)',
+        )}
+      >
+        {cells.map((cell) => (
+          <div
+            key={String(cell.key)}
+            data-slot="stat-cell"
+            className={cn(
+              'min-w-0 max-w-full border-0 border-s-(length:--stroke-hair) border-dotted border-line py-(--space-0_5)',
+              pad,
+            )}
+          >
+            {cell}
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 export {
   StatGrid,
   type StatGridProps,
+  StatRow,
+  type StatRowProps,
   StatTile,
   type StatTileProps,
   type StatTone,

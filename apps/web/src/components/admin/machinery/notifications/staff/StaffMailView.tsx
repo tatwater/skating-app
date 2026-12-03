@@ -4,7 +4,7 @@ import { Badge } from '@/components/kit/badge';
 import { Button } from '@/components/kit/button';
 import { MiddleList, type MiddleListItem } from '@/components/kit/middle-list';
 import { Section } from '@/components/kit/section-slug';
-import { StatTile } from '@/components/kit/stat-tile';
+import { StatRow, StatTile } from '@/components/kit/stat-tile';
 import { isTextEntry } from '@/lib/keys';
 import { cn } from '@/lib/utils';
 
@@ -274,29 +274,24 @@ export function StaffMailDetail({
         data-slot="staff-detail-scroll"
         className="flex min-h-0 flex-1 flex-col gap-(--space-6) overflow-y-auto px-gutter pb-[calc(var(--space-20)_+_var(--space-8))]"
       >
-        <div
+        <StatRow
           data-slot="staff-detail-stats"
-          className="shrink-0 overflow-hidden border-0 border-b border-solid border-line pt-(--space-3_5) pb-(--space-3)"
+          inset="tight"
+          className="shrink-0 border-0 border-b border-solid border-line pt-(--space-3_5) pb-(--space-3)"
         >
-          <div className="-ms-(--space-3) flex flex-wrap gap-y-(--space-3_5)">
-            {stats.map((s) => (
-              <div
-                key={s.key}
-                data-slot="stat-cell"
-                className="min-w-0 max-w-full border-0 border-s-(length:--stroke-hair) border-dotted border-line px-(--space-3) py-(--space-0_5) [&_[data-slot=value]]:whitespace-normal"
-              >
-                <StatTile
-                  data-slot={`stat-${s.key}`}
-                  label={s.label}
-                  value={s.value}
-                  {...(s.unit !== undefined && { unit: s.unit })}
-                  {...(s.tone !== undefined && s.tone !== 'default' && { tone: s.tone })}
-                  {...(s.sub !== undefined && { sub: s.sub })}
-                />
-              </div>
-            ))}
-          </div>
-        </div>
+          {stats.map((s) => (
+            <StatTile
+              key={s.key}
+              data-slot={`stat-${s.key}`}
+              label={s.label}
+              value={s.value}
+              wrap
+              {...(s.unit !== undefined && { unit: s.unit })}
+              {...(s.tone !== undefined && s.tone !== 'default' && { tone: s.tone })}
+              {...(s.sub !== undefined && { sub: s.sub })}
+            />
+          ))}
+        </StatRow>
         {(test === 'sending' || test === 'nothing') && (
           <p
             data-slot="staff-test-note"
