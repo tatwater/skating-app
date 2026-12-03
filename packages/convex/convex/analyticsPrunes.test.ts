@@ -30,7 +30,7 @@ import {
   TEXT_LENGTH_EVENT_KEEP_DAYS,
 } from './analyticsRollup';
 import { recordTextLength } from './lib/textLengths';
-import { CHAIN_PASSES_MAX } from './retentionChain';
+import { CHAIN_PASSES_MAX, cutOffReason } from './retentionChain';
 import schema from './schema';
 
 const modules = import.meta.glob('./**/*.*s');
@@ -288,13 +288,16 @@ describe('prune client signal events', () => {
     await drain(t);
     const run = await onlyRun(t, SIGNALS);
     expect(run.startedAt).toBeGreaterThanOrEqual(T0);
-    // Five pages of sign-in days (the last 100), the text-length chain's one quiet page.
+    // Five pages of sign-in days (the last 100), then the text-length prune's one quiet page — one
+    // chain, one after the other, so its quiet page adds to the run the sign-in days opened.
     expect(run.counts).toEqual({
       deleted: 0,
       signInDays: 2_100,
       presence: 2_050,
-      passes: 5,
+      textLengths: 0,
+      passes: 6,
     });
+    expect(run.pendingPass).toBeUndefined();
     expect(await count(t, 'signInDays')).toBe(0);
     expect(await count(t, 'consolePresence')).toBe(0);
     expect(run.outcome).toBe('ok');
@@ -406,5 +409,102 @@ describe('sweep water-body coverage', () => {
         .unique(),
     );
     expect(snap?.scalar).toBe(401);
+  });
+});
+
+describe('a pass that dies outside its own catch never leaves its run reading OK (D402)', () => {
+  const scheduled = (t: T) => t.run((ctx) => ctx.db.system.query('_scheduled_functions').collect());
+  const pendingPasses = async (t: T) =>
+    (await scheduled(t)).filter((f) => f.name.includes('prunePass') && f.state.kind === 'pending');
+  /** The pass the run owes, killed before it runs (as Convex's limits or a kill would). */
+  async function killOwed(t: T, job: string): Promise<Doc<'cronRuns'>> {
+    const run = await onlyRun(t, job);
+    const owed = run.pendingPass;
+    if (owed === undefined) throw new Error('the run owes no pass');
+    await t.run((ctx) => ctx.scheduler.cancel(owed));
+    return run;
+  }
+
+  test('the gate events: the next tick closes the run cut off', async () => {
+    const t = harness();
+    await seedGateEvents(t, PRUNE_PAGE + 10, OLD);
+    await tick(t, GATE);
+    const run = await killOwed(t, GATE);
+    expect(run.outcome).toBe('ok');
+    vi.setSystemTime(T0 + DAY);
+    await tick(t, GATE);
+    const closed = await t.run((ctx) => ctx.db.get(run._id));
+    expect(closed?.outcome).toBe('killed');
+    expect(closed?.error).toContain(cutOffReason(1));
+    expect(closed?.pendingPass).toBeUndefined();
+  });
+
+  test('the client signals’ three prunes run one after another, the run owing one pass at a time', async () => {
+    const t = harness();
+    const who = await seedProfile(t, 'ada');
+    await seedMany(t, SIGN_IN_PRUNE_PAGE + 1, 'signInDays', () => ({
+      userId: who,
+      day: '2024-01-01',
+      firstAt: 0,
+    }));
+    await t.run(async (ctx) => {
+      await ctx.db.insert('clientSignalEvents', { userId: who, signal: 'x', createdAt: 0 });
+      await recordTextLength(ctx, 'flag_note', 'xxx', T0 - (TEXT_LENGTH_EVENT_KEEP_DAYS + 1) * DAY);
+    });
+    await tick(t, SIGNALS);
+    // Step the chain one scheduled pass at a time: never two at once, and always the one owed.
+    const order: string[] = [];
+    for (;;) {
+      const pending = await pendingPasses(t);
+      expect(pending.length).toBeLessThanOrEqual(1);
+      const run = await onlyRun(t, SIGNALS);
+      if (pending.length === 0) {
+        expect(run.pendingPass).toBeUndefined();
+        break;
+      }
+      const owed = pending[0] as (typeof pending)[number];
+      expect(run.pendingPass).toBe(owed._id);
+      const args = owed.args[0] as { kind: string; pass: number };
+      order.push(`${args.kind} ${args.pass}`);
+      vi.runOnlyPendingTimers();
+      await t.finishInProgressScheduledFunctions();
+    }
+    expect(order).toEqual(['signInDays 1', 'signInDays 2', 'textLengths 1']);
+    expect((await onlyRun(t, SIGNALS)).counts).toEqual({
+      deleted: 1,
+      signInDays: SIGN_IN_PRUNE_PAGE + 1,
+      presence: 0,
+      textLengths: 1,
+      passes: 3,
+    });
+  });
+
+  test('the client signals: a sign-in pass killed, the next tick closes the run cut off', async () => {
+    const t = harness();
+    const who = await seedProfile(t, 'ada');
+    await t.run(async (ctx) => {
+      await ctx.db.insert('clientSignalEvents', { userId: who, signal: 'x', createdAt: 0 });
+      await ctx.db.insert('signInDays', { userId: who, day: '2024-01-01', firstAt: 0 });
+    });
+    await tick(t, SIGNALS);
+    const run = await killOwed(t, SIGNALS);
+    expect(run.counts).toEqual({ deleted: 1 });
+    vi.setSystemTime(T0 + DAY);
+    await tick(t, SIGNALS);
+    const closed = await t.run((ctx) => ctx.db.get(run._id));
+    expect(closed?.outcome).toBe('killed');
+    expect(closed?.error).toContain(cutOffReason(1));
+  });
+
+  test('a run whose chain finished owes nothing, and the next tick leaves it be', async () => {
+    const t = harness();
+    await seedGateEvents(t, PRUNE_PAGE + 10, OLD);
+    await tick(t, GATE);
+    await drain(t);
+    const run = await onlyRun(t, GATE);
+    expect(run.pendingPass).toBeUndefined();
+    vi.setSystemTime(T0 + DAY);
+    await tick(t, GATE);
+    expect((await t.run((ctx) => ctx.db.get(run._id)))?.outcome).toBe('ok');
   });
 });

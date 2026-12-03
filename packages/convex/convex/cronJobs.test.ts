@@ -505,14 +505,14 @@ describe('the dispatchers run their job (what they record: crons.test.ts)', () =
 
   test('the backbone jobs answer empty on an empty database', async () => {
     const t = convexTest(schema, modules);
-    // The walk's last table (Notifications' staff mail since B01-8g-2): nothing left after it.
-    await expect(t.mutation(internal.cronRunJobs.prune, { table: 'staffEmails' })).resolves.toEqual(
-      {
-        deleted: 0,
-        more: false,
-        cronReport: { worked: false, counts: { staffEmails: 0 } },
-      },
-    );
+    // The walk's last table (the metrics rollup's link records since B01-8h-1): nothing after it.
+    await expect(
+      t.mutation(internal.cronRunJobs.prune, { table: 'metricRollupLinks' }),
+    ).resolves.toEqual({
+      deleted: 0,
+      more: false,
+      cronReport: { worked: false, counts: { metricRollupLinks: 0 } },
+    });
     await expect(
       t.mutation(internal.cronRunJobs.copyImageryRuns, { dryRun: true }),
     ).resolves.toEqual({ dryRun: true, copied: 0, alreadyCopied: 0, quiet: 0, more: false });

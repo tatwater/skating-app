@@ -229,8 +229,11 @@ describe('rollupMonths', () => {
     const jobs = await t.run((ctx) => ctx.db.system.query('_scheduled_functions').take(100));
     const byName = (name: string) => jobs.filter((j) => j.name.includes(name));
     expect(byName('ledgerRollup:rollupMonths').map((j) => j.state.kind)).toEqual(['failed']);
-    const metrics = byName('analyticsRollup:rollupDayJob');
-    expect(metrics.length).toBe(2);
+    // The day's parts for yesterday and today, each its own transaction (D405).
+    const metrics = byName('analyticsRollup:rollupLinkWork').filter((j) =>
+      (j.args[0] as { link: string }).link.startsWith('day'),
+    );
+    expect(metrics.length).toBe(10);
     expect(metrics.every((j) => j.state.kind === 'success')).toBe(true);
     // Once it stops throwing, the next tick rolls the month.
     rec.throwRollup = false;

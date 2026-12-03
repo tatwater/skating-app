@@ -10,12 +10,15 @@ import {
   METRIC_TREND_DAYS,
   type MetricKey,
   metricDay,
+  ROLLUP_DATED_LINKS,
   type RollupLinkKind,
+  rollupLinkMetrics,
 } from '@skating/core';
 import { convexTest } from 'convex-test';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
-import { api } from './_generated/api';
+import { api, internal } from './_generated/api';
 import type { Doc } from './_generated/dataModel';
+import { POINT_LINKS } from './analyticsRollup';
 import { NOTIFICATION_PREF_DEFAULTS } from './lib/enums';
 import { LINKS_READ } from './machineryAnalytics';
 import schema from './schema';
@@ -235,26 +238,26 @@ describe('catalog', () => {
     const newest = T0 - HOUR;
     await seedRun(t, older);
     await seedRun(t, newest);
-    await seedLink(t, older, 'activity');
+    await seedLink(t, older, 'activeContributors');
     await seedLink(t, newest, 'pulse', {
       covers: TODAY,
       partial: ['comments_created', 'retired_metric'],
       capsHit: 1,
       fullest: { scan: 'comments', rows: 5_000, cap: 5_000 },
     });
-    await seedLink(t, newest, 'day', {
+    await seedLink(t, newest, 'dayActivity', {
       covers: TODAY,
       outcome: 'failed',
       errorClass: 'readLimit',
       metrics: 0,
     });
-    await seedLink(t, newest, 'day', { covers: YESTERDAY });
+    await seedLink(t, newest, 'dayActivity', { covers: YESTERDAY });
     const out = await admin.query(api.machineryAnalytics.catalog, {});
     expect(out.lastRollup?.startedAt).toBe(newest);
     expect(out.lastRollup?.more).toBe(false);
     expect(out.lastRollup?.links.map((l) => [l.link, l.covers])).toEqual([
-      ['day', YESTERDAY],
-      ['day', TODAY],
+      ['dayActivity', YESTERDAY],
+      ['dayActivity', TODAY],
       ['pulse', TODAY],
     ]);
     expect(out.lastRollup?.links[1]).toMatchObject({ outcome: 'failed', errorClass: 'readLimit' });
@@ -277,7 +280,7 @@ describe('catalog', () => {
     const t = harness();
     const admin = await seedPerson(t, 'admin', 'admin');
     await seedRun(t, T0 - HOUR);
-    for (let i = 0; i <= LINKS_READ; i++) await seedLink(t, T0 - HOUR, 'day');
+    for (let i = 0; i <= LINKS_READ; i++) await seedLink(t, T0 - HOUR, 'dayActivity');
     const out = await admin.query(api.machineryAnalytics.catalog, {});
     expect(out.lastRollup?.links).toHaveLength(LINKS_READ);
     expect(out.lastRollup?.more).toBe(true);
@@ -338,13 +341,13 @@ describe('links', () => {
     const run = T0 - HOUR;
     await seedLink(t, run, 'r2Storage', { metrics: 0 });
     await seedLink(t, run, 'textLengths', { covers: TODAY });
-    await seedLink(t, run, 'day', { covers: TODAY });
-    await seedLink(t, run - 1, 'activity');
+    await seedLink(t, run, 'dayActivity', { covers: TODAY });
+    await seedLink(t, run - 1, 'activeContributors');
     await seedLink(t, run + 1, 'operational');
     const out = await admin.query(api.machineryAnalytics.links, { startedAt: run });
     expect(out.startedAt).toBe(run);
     expect(out.more).toBe(false);
-    expect(out.links.map((l) => l.link)).toEqual(['day', 'textLengths', 'r2Storage']);
+    expect(out.links.map((l) => l.link)).toEqual(['dayActivity', 'textLengths', 'r2Storage']);
   });
 
   test('an unknown run is empty', async () => {
@@ -355,5 +358,44 @@ describe('links', () => {
       links: [],
       more: false,
     });
+  });
+});
+
+describe('a real rollup, read back', () => {
+  test('a tick’s links as the record wrote them reach catalog and links, every one in order', async () => {
+    vi.spyOn(console, 'log').mockImplementation(() => {});
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const t = harness();
+    const admin = await seedPerson(t, 'admin', 'admin');
+    await t.mutation(internal.cronRuns.tickMutation, { job: ANALYTICS_ROLLUP_JOB });
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+    const run = await t.run((ctx) =>
+      ctx.db
+        .query('cronRuns')
+        .withIndex('by_job_started', (q) => q.eq('job', ANALYTICS_ROLLUP_JOB))
+        .first(),
+    );
+    if (run === null) throw new Error('no run');
+    const out = await admin.query(api.machineryAnalytics.catalog, {});
+    const read = await admin.query(api.machineryAnalytics.links, { startedAt: run.startedAt });
+    expect(out.lastRollup).toEqual(read);
+    expect(read.more).toBe(false);
+    // Every link the tick started (no R2 token here), each read back once, in core's order.
+    const links = read.links.map((l) => `${l.link}${l.covers === null ? '' : ` ${l.covers}`}`);
+    expect(links).toEqual([
+      ...ROLLUP_DATED_LINKS.flatMap((l) => [`${l} ${YESTERDAY}`, `${l} ${TODAY}`]),
+      ...POINT_LINKS,
+    ]);
+    expect(read.links.length).toBe(run.counts?.links);
+    expect(read.links.reduce((n, l) => n + l.metrics, 0)).toBe(run.counts?.metrics);
+    expect(read.links.every((l) => l.outcome === 'ok' && l.errorClass === null)).toBe(true);
+    // The metrics the links wrote are the catalog's newest rows.
+    const written = new Set(out.metrics.filter((m) => m.date !== null).map((m) => m.metric));
+    for (const l of ROLLUP_DATED_LINKS.filter((k) => k !== 'textLengths')) {
+      for (const m of rollupLinkMetrics(l)) {
+        if (m === 'signed_in') continue; // no sign-in record yet: never written
+        expect(written.has(m), m).toBe(true);
+      }
+    }
   });
 });

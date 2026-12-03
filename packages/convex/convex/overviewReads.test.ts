@@ -1067,7 +1067,13 @@ describe('the day pulse rollup', () => {
     const t = harness();
     await t.mutation(internal.analyticsRollup.runRollup, {});
     const jobs = await t.run((ctx) => ctx.db.system.query('_scheduled_functions').collect());
-    expect(jobs.filter((j) => j.name.includes('rollupPulseDayJob'))).toHaveLength(2);
+    // Its two links a day, each its own transaction (D405).
+    const pulse = jobs.filter(
+      (j) =>
+        j.name.includes('rollupLinkWork') &&
+        ['pulse', 'pulsePeople'].includes((j.args[0] as { link: string }).link),
+    );
+    expect(pulse).toHaveLength(4);
     expect(jobs.some((j) => j.name.includes('seasonReach'))).toBe(true);
   });
 
@@ -1075,8 +1081,14 @@ describe('the day pulse rollup', () => {
     const t = harness();
     await t.mutation(internal.analyticsRollup.backfillStep, { offset: 2 });
     const jobs = await t.run((ctx) => ctx.db.system.query('_scheduled_functions').collect());
-    expect(jobs.filter((j) => j.name.includes('rollupPulseDayJob')).map((j) => j.args[0])).toEqual([
-      { date: '2026-11-11' },
+    const pulse = jobs
+      .filter((j) => j.name.includes('rollupLinkWork'))
+      .map((j) => j.args[0] as { link: string; date: string })
+      .filter((a) => a.link === 'pulse' || a.link === 'pulsePeople')
+      .map((a) => [a.link, a.date]);
+    expect(pulse.sort()).toEqual([
+      ['pulse', '2026-11-11'],
+      ['pulsePeople', '2026-11-11'],
     ]);
   });
 });

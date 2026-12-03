@@ -92,11 +92,22 @@ const linesOf = (t: T, id: Id<'cronRuns'>) =>
   );
 
 describe('the dispatcher hands a passesTick job its run’s start', () => {
-  test('the flush and the retry take it; no other job is flagged', () => {
+  test('the flush, the retry and Analytics’ four take it; no other job is flagged', () => {
     const flagged = CRON_JOBS.filter((j) => j.kind === 'mutation' && j.passesTick === true).map(
       (j) => j.name,
     );
-    expect(flagged.sort()).toEqual([FLUSH, RETRY].sort());
+    // Analytics' (B01-8h-1): the rollup's links and the prunes' passes add to the tick's own run,
+    // and the coverage sweep's last page opens it.
+    expect(flagged.sort()).toEqual(
+      [
+        FLUSH,
+        RETRY,
+        ANALYTICS_ROLLUP_JOB,
+        'sweep water-body coverage',
+        'prune bounty gate events',
+        'prune client signal events',
+      ].sort(),
+    );
   });
 
   test('the flush’s validator takes `tickAt`: a tick with it is recorded, never failed', async () => {
@@ -494,11 +505,11 @@ describe('the day counter and the staff mail record', () => {
       // The metrics rollup's link records (B01-8h-1) are swept the same way, after both.
       await ctx.db.insert('metricRollupLinks', {
         tickAt: T0 - 31 * DAY,
-        link: 'day',
+        link: 'dayActivity',
         covers: '2026-11-01',
         outcome: 'ok',
-        metrics: 13,
-        scans: 11,
+        metrics: 3,
+        scans: 3,
         capsHit: 0,
         partial: [],
         startedAt: T0 - 31 * DAY,

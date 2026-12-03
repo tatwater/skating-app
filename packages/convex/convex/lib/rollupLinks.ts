@@ -13,8 +13,13 @@
  *   lines: [one line], failure? })` with `linksDone` or `linksFailed` 1, `metrics`, `scans`,
  *   `capsHit` — a failed link marks the run failed (Health: *retrying*, amber, D356 row 8), and the
  *   rest of the links go on;
- * - the line is kinds and counts only (*day 2026-10-13 · 13 metrics · fullest recurrenceClusters 14
- *   of 5,000*), never an id, a name or an error's message.
+ * - the line is kinds and counts only (*dayHazards 2026-10-13 · 2 metrics · fullest
+ *   recurrenceClusters 14 of 5,000*), never an id, a name or an error's message.
+ * - **A link that reads an outside service** ({@link OUTSIDE_LINKS}: the R2 meter's read) and was
+ *   refused there is kept `failed` with its plain cause and counted `linksFailed`, but its run stays
+ *   OK: its line is amber (`warn`) and names the cause, and the reading it would have written goes
+ *   stale where it is drawn (the governor's ruling, 2026-12-03). Our own link failing still fails the
+ *   run.
  *
  * Small records conflict only with each other on the run row, and Convex retries them (each reads
  * one document). A link that dies before its record never reports: the next tick's
@@ -89,6 +94,12 @@ export const EMPTY_TALLY: RollupLinkTally = {
   partial: [],
 };
 
+/**
+ * The links whose failure is an outside service's, not ours: recorded failed with its plain cause,
+ * the run left OK with an amber line.
+ */
+export const OUTSIDE_LINKS: ReadonlySet<RollupLinkKind> = new Set(['r2Storage']);
+
 /** The line a run gets when a link reports after the run stopped waiting on it. */
 export const LATE_LINK_LINE = 'A part of this rollup reported back after the wait ended';
 
@@ -99,13 +110,20 @@ const plural = (n: number, one: string, many: string) => `${count(n)} ${n === 1 
  * **A link's one line on its run** — kinds and counts only: the link's kind and the day it covers,
  * then what it wrote, its scans at their cap, its fullest scan by kind against its cap, and how many
  * metrics were written from a scan that stopped short. A failed link says its class, never its
- * message. `warn` when a scan hit its cap, `fail` when the link failed.
+ * message. `warn` when a scan hit its cap or an outside service refused the link, `fail` when the
+ * link failed.
  */
 export function rollupLinkLine(record: RollupLinkRecord, now: number): CronReportLine {
   const name = record.covers === undefined ? record.link : `${record.link} ${record.covers}`;
   const { outcome } = record;
   if (!outcome.ok) {
-    return { kind: 'fail', text: `${name} failed: ${outcome.errorClass}`, loggedAt: now };
+    return OUTSIDE_LINKS.has(record.link)
+      ? {
+          kind: 'warn',
+          text: `${name} · reading not recorded: ${outcome.errorClass}`,
+          loggedAt: now,
+        }
+      : { kind: 'fail', text: `${name} failed: ${outcome.errorClass}`, loggedAt: now };
   }
   const t = outcome.tally;
   const parts = [name];
@@ -178,7 +196,7 @@ export async function recordRollupLink(
     ...(late
       ? { closingLines: [{ kind: 'line' as const, text: LATE_LINK_LINE, loggedAt: now }] }
       : {}),
-    ...(outcome.ok ? {} : { failure: line.text }),
+    ...(outcome.ok || OUTSIDE_LINKS.has(link) ? {} : { failure: line.text }),
   });
 }
 

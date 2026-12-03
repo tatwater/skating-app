@@ -14,6 +14,7 @@ import {
   ROLLUP_DATED_LINKS,
   ROLLUP_LINK_KINDS,
   ROLLUP_LINK_OWED_MS,
+  type RollupLinkKind,
   rollupLinkMetrics,
   rollupLinkOwedUntil,
   rollupUnreportedLine,
@@ -79,7 +80,12 @@ describe('every metric’s home', () => {
     expect([...byLinks].sort()).toEqual([...rollups].sort());
     expect(rollupLinkMetrics('ledgerMonths')).toEqual([]);
     expect(rollupLinkMetrics('r2Storage')).toEqual([]);
-    expect(rollupLinkMetrics('day')).toHaveLength(13);
+    // The day's thirteen across its five links, every metric of a link only its own.
+    expect(
+      ['dayActivity', 'dayGate', 'dayHazards', 'dayFlags', 'daySupport'].flatMap((l) =>
+        rollupLinkMetrics(l as RollupLinkKind),
+      ),
+    ).toHaveLength(13);
   });
 
   test('a dated link is a metric-writing link', () => {
@@ -90,7 +96,7 @@ describe('every metric’s home', () => {
 
 describe('the run waits on its links', () => {
   test('a mutation link is owed an hour, the walk three, the R2 read the action limit', () => {
-    expect(rollupLinkOwedUntil('day', 0)).toBe(ROLLUP_LINK_OWED_MS);
+    expect(rollupLinkOwedUntil('dayActivity', 0)).toBe(ROLLUP_LINK_OWED_MS);
     expect(rollupLinkOwedUntil('seasonReach', 0)).toBe(3 * HOUR);
     expect(rollupLinkOwedUntil('r2Storage', 0)).toBe(CONVEX_ACTION_LIMIT_MS + 60_000);
   });
@@ -116,6 +122,37 @@ describe('a metric row as numbers', () => {
     const named = metricDigestOf({ meta: { 'Lake Mascoma': 3, Other: 2, nested: { a: 1 } } });
     expect(named).toMatchObject({ total: 5, parts: 2 });
     expect(JSON.stringify(named)).not.toContain('Mascoma');
+  });
+
+  test('the season walk’s year and day mark the row, never add to its total', () => {
+    // `season_reach`: its only top-level number is the season; its counts are nested.
+    expect(
+      metricDigestOf({
+        meta: { season: 2026, through: '2026-12-01', counts: { reports: 40 }, capped: [] },
+      }),
+    ).toMatchObject({ total: null, parts: 0, capped: false });
+    // `most_reported`: the season, the day, its rows (bodies by name) and its flag.
+    const most = metricDigestOf({
+      meta: {
+        season: 2026,
+        through: '2026-12-01',
+        rows: [{ name: 'Lake Mascoma', reports: 4 }],
+        capped: false,
+      },
+    });
+    expect(most).toEqual({
+      scalar: null,
+      total: null,
+      parts: 0,
+      capped: false,
+      notRecorded: false,
+    });
+    expect(JSON.stringify(most)).not.toContain('Mascoma');
+    // A count beside the markers still sums.
+    expect(metricDigestOf({ meta: { season: 2026, reports: 3, kudos: 2 } })).toMatchObject({
+      total: 5,
+      parts: 2,
+    });
   });
 
   test('a capped row is a floor; one saved with no number is not recorded', () => {
@@ -144,7 +181,7 @@ describe('where a metric stands', () => {
   test('never written, then fresh, then stale past its writer’s window', () => {
     expect(metricFreshnessOf(base('reports_created', null), NOW)).toBe('never');
     expect(metricFreshnessOf(base('reports_created', 6 * HOUR), NOW)).toBe('fresh');
-    const day = METRIC_EXPECTED_WITHIN_MS.day as number;
+    const day = METRIC_EXPECTED_WITHIN_MS.dayActivity as number;
     expect(metricFreshnessOf(base('reports_created', day), NOW)).toBe('fresh');
     expect(metricFreshnessOf(base('reports_created', day + 1), NOW)).toBe('stale');
     expect(metricFreshnessOf(base('state_coverage', 7 * 24 * HOUR), NOW)).toBe('fresh');

@@ -51,6 +51,7 @@ import {
   type AnalyticsJob,
   bountiesOnDay,
   CONTRADICTION_COUNT_BUCKETS,
+  CONTRIBUTION_KINDS,
   changedSomething,
   countBy,
   cronReportOf,
@@ -84,7 +85,7 @@ import {
 } from '@skating/core';
 import { v } from 'convex/values';
 import { internal } from './_generated/api';
-import type { Doc } from './_generated/dataModel';
+import type { Doc, Id } from './_generated/dataModel';
 import { internalMutation, type MutationCtx } from './_generated/server';
 import {
   addToTickRun,
@@ -92,12 +93,11 @@ import {
   carriedArg,
   nestedLimits,
   settleOwedRuns,
-  type TickRunAddition,
 } from './cronRuns';
 import { contributorsBetween } from './lib/contributions';
 import { isListed } from './lib/listing';
 import { type MetricPayload, writeMetricSnapshot } from './lib/metrics';
-import { readOpenFlags } from './lib/openFlags';
+import { OPEN_FLAG_STATUSES, readOpenFlags } from './lib/openFlags';
 import { isCountedComment } from './lib/pulse';
 import { r2MeterConfig } from './lib/r2Meter';
 import { asFailure, errorClassOf } from './lib/readBudget';
@@ -110,7 +110,12 @@ import {
   wireOutcome,
 } from './lib/rollupLinks';
 import { literals } from './lib/validators';
-import { CHAIN_PASSES_MAX, type ChainPageResult, stuckPage } from './retentionChain';
+import {
+  CHAIN_PASSES_MAX,
+  type ChainPageResult,
+  settleCutOffPass,
+  stuckPage,
+} from './retentionChain';
 
 const HOUR_MS = 60 * 60 * 1000;
 const DAY_MS = 24 * HOUR_MS;
@@ -129,9 +134,17 @@ const DAY_MS = 24 * HOUR_MS;
  * One object, read at each call, so a test can lower a cap to reach it without thousands of rows
  * (and must put it back): `day` the day-scoped scans, `profile` the profile scan behind the two
  * distribution histograms, `window` the trailing-window scans (point events, bounties, strip
- * coverage).
+ * coverage), `orphans` each of the orphaned photos' three scans.
+ *
+ * **A link at all its caps stays under half a transaction** (B01-8h-1's proof, D405): the day, the
+ * activity and the operational chunks each read past Convex's 32,000 documents with every scan at
+ * its cap, so each is split by scan into links of at most core's `ROLLUP_LINK_DOCUMENTS_BOUND`
+ * (each link's {@link LinkTally.reads} at its caps, a test). The orphaned photos can't be split —
+ * its count needs the photos and every reference to them in one read — so its three scans drop
+ * from 10,000 to 5,000 each: past 5,000 photos uploaded in 30 days (or reports or hazards made in
+ * 31), the count is written from a short scan and the link says so (`partial`).
  */
-export const ROLLUP_CAPS = { day: 5_000, profile: 5_000, window: 10_000 };
+export const ROLLUP_CAPS = { day: 5_000, profile: 5_000, window: 10_000, orphans: 5_000 };
 
 /** How long a `bountyGateEvents` row is kept. Long enough to tune a season; short enough not to be a record. */
 export const GATE_EVENT_RETENTION_DAYS = 180;
@@ -161,10 +174,20 @@ export class LinkTally {
   readonly partial = new Set<MetricKey>();
   /** The metric keys written (a test holds them to core's `rollupLinkMetrics`). */
   readonly written = new Set<MetricKey>();
+  /**
+   * The most documents the link's capped scans can read, every one at its cap (D405): what a test
+   * holds under core's `ROLLUP_LINK_DOCUMENTS_BOUND`. Not stored.
+   */
+  reads = 0;
 
-  /** One capped read: `rows` it read (kept at most `cap`), and whether the cap stopped it. */
-  scan(scan: RollupScan, rows: number, cap: number, hit: boolean): void {
+  /**
+   * One capped read: `rows` it read (kept at most `cap`), whether the cap stopped it, and the most
+   * documents it can read (`reads`: the cap, one more for a read that asks one past it, twice the
+   * cap for one that joins each row).
+   */
+  scan(scan: RollupScan, rows: number, cap: number, hit: boolean, reads = cap): void {
     this.scans++;
+    this.reads += reads;
     if (hit) this.capsHit++;
     const kept = Math.min(rows, cap);
     if (kept === 0 || cap <= 0) return;
@@ -216,10 +239,11 @@ async function capped<T>(
   scan: RollupScan,
   tally: LinkTally,
   partial: readonly MetricKey[],
+  reads = cap,
 ): Promise<T[]> {
   const out = await rows;
   const hit = out.length >= cap;
-  tally.scan(scan, out.length, cap, hit);
+  tally.scan(scan, out.length, cap, hit, reads);
   if (hit) {
     console.warn(
       `analyticsRollup: ${scan} hit the ${cap}-row scan cap — its metric is computed from a partial slice.`,
@@ -238,9 +262,14 @@ async function capped<T>(
  * only these are replayable: their inputs are timestamped rows, so the backfill runs this same code
  * over past days and lands on the same numbers the live job would have.
  *
- * Reports, hazards and signups are three of the Metrics pulse's strips, so they follow the pulse's
- * rule (`rollupPulseDay`): a count whose read hits `cap` is saved with no number, never as the day.
- * `cap` bounds those three reads only, so a test can reach it without thousands of rows.
+ * **Five parts, each its own link** (D405): {@link rollupDayActivity}, {@link rollupDayGate},
+ * {@link rollupDayHazards}, {@link rollupDayFlags} and {@link rollupDaySupport}. Together, with
+ * every scan at its cap, they read some 60,000 documents — nearly twice what one transaction may —
+ * so the tick and the backfill run each as its own transaction. This runs all five in one, for a
+ * job scheduled before the split (`rollupDayJob`) and for tests at small volume.
+ *
+ * `cap` bounds the three reads the pulse's rule governs (reports, hazards, signups), so a test can
+ * reach it without thousands of rows.
  */
 export async function rollupDay(
   ctx: MutationCtx,
@@ -248,10 +277,26 @@ export async function rollupDay(
   cap: number = ROLLUP_CAPS.day,
   tally: LinkTally = new LinkTally(),
 ): Promise<void> {
+  await rollupDayActivity(ctx, date, cap, tally);
+  await rollupDayGate(ctx, date, tally);
+  await rollupDayHazards(ctx, date, tally);
+  await rollupDayFlags(ctx, date, tally);
+  await rollupDaySupport(ctx, date, tally);
+}
+
+/**
+ * A day's reports, hazards and sign-ups — three of the Metrics pulse's strips, so they follow the
+ * pulse's rule (`rollupPulseDay`): a count whose read hits `cap` is saved with no number, never as
+ * the day. At its caps, 15,003 documents.
+ */
+export async function rollupDayActivity(
+  ctx: MutationCtx,
+  date: string,
+  cap: number = ROLLUP_CAPS.day,
+  tally: LinkTally = new LinkTally(),
+): Promise<void> {
   const from = metricDayStart(date);
   const to = from + DAY_MS;
-  const scanCap = ROLLUP_CAPS.day;
-
   // --- Activity -------------------------------------------------------------
   // Reports are keyed on **skate-end time**, not creation: the number that matters is how much ice
   // got read that day, and an offline report that syncs on Tuesday still describes Monday's ice.
@@ -305,6 +350,20 @@ export async function rollupDay(
     date,
     signups === null ? NOT_RECORDED : { scalar: signups.length },
   );
+}
+
+/**
+ * A day's bounty-gate decisions and hazard confirmations (each joined to its hazard). At its caps,
+ * 15,000 documents.
+ */
+export async function rollupDayGate(
+  ctx: MutationCtx,
+  date: string,
+  tally: LinkTally = new LinkTally(),
+): Promise<void> {
+  const from = metricDayStart(date);
+  const to = from + DAY_MS;
+  const scanCap = ROLLUP_CAPS.day;
 
   // --- Bounty gate ----------------------------------------------------------
   const gateEvents = await capped(
@@ -340,6 +399,8 @@ export async function rollupDay(
     'hazardConfirmations',
     tally,
     ['hazard_confirm_outcomes', 'hazard_age_at_confirm_h'],
+    // Each confirmation reads its hazard.
+    2 * scanCap,
   );
   const outcomes: Record<string, number> = {};
   const confirmAges: number[] = [];
@@ -354,17 +415,31 @@ export async function rollupDay(
   await put(ctx, tally, 'hazard_age_at_confirm_h', date, {
     buckets: histogram(confirmAges, HOUR_BUCKETS),
   });
+}
+
+/**
+ * A day's hazard merges and the season's recurrence clusters. At its caps, 10,000 documents.
+ */
+export async function rollupDayHazards(
+  ctx: MutationCtx,
+  date: string,
+  tally: LinkTally = new LinkTally(),
+): Promise<void> {
+  const from = metricDayStart(date);
+  const to = from + DAY_MS;
+  const scanCap = ROLLUP_CAPS.day;
 
   // --- Hazard merges (A05c / D80) -------------------------------------------
   // Auto-merge is the one mechanism in the phase that changes a row without a human, and the unmerge
   // rate is the only empirical check on its bar. Read off the audit table's day slice — every merge
   // writes a row precisely so this can be counted rather than guessed.
-  const mergeActions = await capped(
+  // The day's audit rows on hazards (every merge and unmerge is one, `lib/hazardMerge`), at most the
+  // cap of them: a filter in the query would read every action of the day past it, unbounded.
+  const hazardActions = await capped(
     ctx.db
       .query('moderationActions')
-      .withIndex('by_created_at', (q) => q.gte('createdAt', from).lt('createdAt', to))
-      .filter((q) =>
-        q.or(q.eq(q.field('action'), 'merge_hazards'), q.eq(q.field('action'), 'unmerge_hazards')),
+      .withIndex('by_target_type_time', (q) =>
+        q.eq('targetType', 'hazard').gte('createdAt', from).lt('createdAt', to),
       )
       .take(scanCap),
     scanCap,
@@ -373,7 +448,8 @@ export async function rollupDay(
     ['hazard_merges'],
   );
   const merges: Record<string, number> = {};
-  for (const action of mergeActions) {
+  for (const action of hazardActions) {
+    if (action.action !== 'merge_hazards' && action.action !== 'unmerge_hazards') continue;
     // Split automatic from moderator-initiated: a moderator merging two pins by hand is a healthy
     // signal, and an automatic merge they later undo is the one that says the bar is wrong.
     const key =
@@ -411,6 +487,17 @@ export async function rollupDay(
     bySeasons[key] = (bySeasons[key] ?? 0) + 1;
   }
   await put(ctx, tally, 'recurrence_clusters_by_seasons', date, { meta: bySeasons });
+}
+
+/** A day's flags resolved, actioned and dismissed. At its caps, 10,000 documents. */
+export async function rollupDayFlags(
+  ctx: MutationCtx,
+  date: string,
+  tally: LinkTally = new LinkTally(),
+): Promise<void> {
+  const from = metricDayStart(date);
+  const to = from + DAY_MS;
+  const scanCap = ROLLUP_CAPS.day;
 
   // --- Operational latency --------------------------------------------------
   // Read off `by_status_resolved_at` per terminal status, so the scan touches only the flags resolved
@@ -441,6 +528,17 @@ export async function rollupDay(
       HOUR_BUCKETS,
     ),
   });
+}
+
+/** A day's support tickets opened and resolved. At its caps, 10,000 documents. */
+export async function rollupDaySupport(
+  ctx: MutationCtx,
+  date: string,
+  tally: LinkTally = new LinkTally(),
+): Promise<void> {
+  const from = metricDayStart(date);
+  const to = from + DAY_MS;
+  const scanCap = ROLLUP_CAPS.day;
 
   const tickets = await capped(
     ctx.db
@@ -495,6 +593,20 @@ export async function rollupDay(
  * a test can reach it without thousands of rows.
  */
 export async function rollupPulseDay(
+  ctx: MutationCtx,
+  date: string,
+  cap: number = ROLLUP_CAPS.day,
+  tally: LinkTally = new LinkTally(),
+): Promise<void> {
+  await rollupPulseCounts(ctx, date, cap, tally);
+  await rollupPulsePeople(ctx, date, cap, tally);
+}
+
+/**
+ * The pulse's comments, photos and kudos for one UTC day: its `pulse` link (D405). At its caps,
+ * 15,003 documents.
+ */
+export async function rollupPulseCounts(
   ctx: MutationCtx,
   date: string,
   cap: number = ROLLUP_CAPS.day,
@@ -566,14 +678,29 @@ export async function rollupPulseDay(
     date,
     kinds === null ? NOT_RECORDED : { scalar: kinds.length, meta: countBy(kinds) },
   );
+}
 
+/**
+ * The pulse's contributors and sign-ins for one UTC day: its `pulsePeople` link (D405). At its
+ * caps, 10,007 documents.
+ */
+export async function rollupPulsePeople(
+  ctx: MutationCtx,
+  date: string,
+  cap: number = ROLLUP_CAPS.day,
+  tally: LinkTally = new LinkTally(),
+): Promise<void> {
+  const from = metricDayStart(date);
+  const to = from + DAY_MS;
   const contributors = await contributorsBetween(ctx, from, to, cap);
-  // Its rows are read across six kinds of contribution; the people it found stand for them.
+  // Its rows are read across six kinds of contribution, sharing the cap (one more each to tell it
+  // stopped short); the people it found stand for them.
   tally.scan(
     'contributors',
     contributors.capped ? cap : contributors.people.size,
     cap,
     contributors.capped,
+    cap + CONTRIBUTION_KINDS.length,
   );
   if (contributors.capped) warnCapped('contributors', cap);
   await put(
@@ -678,7 +805,7 @@ async function wholeDay<T>(
   tally: LinkTally,
 ): Promise<T[] | null> {
   const rows = await query.take(cap + 1);
-  tally.scan(scan, rows.length, cap, rows.length > cap);
+  tally.scan(scan, rows.length, cap, rows.length > cap, cap + 1);
   if (rows.length <= cap) return rows;
   warnCapped(scan, cap);
   return null;
@@ -695,7 +822,11 @@ async function wholeDay<T>(
 // well inside Convex's per-transaction read budget (see the scan-cap note above); `runRollup` and
 // `backfill` fan them out rather than calling all three in one transaction.
 
-/** Contributor distributions — one full-`profiles` scan, two histograms. The heaviest single scan. */
+/**
+ * Contributor distributions — one full-`profiles` scan, two histograms — and where the trailing
+ * month's points came from: the trust group's metrics, one link (D405). At its caps, 15,001
+ * documents.
+ */
 async function rollupDistributions(
   ctx: MutationCtx,
   now: number,
@@ -708,7 +839,7 @@ async function rollupDistributions(
   // One past the cap, so exactly the cap is a whole count, never "N+" (B01-3c).
   const scanned = await ctx.db.query('profiles').take(cap + 1);
   const short = scanned.length > cap;
-  tally.scan('profiles', scanned.length, cap, short);
+  tally.scan('profiles', scanned.length, cap, short, cap + 1);
   if (short) {
     console.warn(
       `analyticsRollup: profiles hit the ${cap}-row scan cap — its metric is computed from a partial slice.`,
@@ -737,10 +868,30 @@ async function rollupDistributions(
     ),
     scalar: live.length,
   });
+
+  // Summed by *delta*, not by row count: the question is which reasons the points came from, and
+  // POINT_WEIGHTS deliberately makes a corroboration worth more than a submission.
+  const windowCap = ROLLUP_CAPS.window;
+  const pointEvents = await capped(
+    ctx.db
+      .query('pointEvents')
+      .withIndex('by_created_at', (q) => q.gte('createdAt', now - TRAILING_30_DAYS * DAY_MS))
+      .take(windowCap),
+    windowCap,
+    'pointEvents',
+    tally,
+    ['point_source_composition'],
+  );
+  const bySource: Record<string, number> = {};
+  for (const e of pointEvents) bySource[e.reason] = (bySource[e.reason] ?? 0) + e.delta;
+  await put(ctx, tally, 'point_source_composition', date, { meta: bySource });
 }
 
-/** Activity + reputation flow — active contributors, the bounty funnel, and point-source composition. */
-async function rollupActivity(
+/**
+ * People still showing up: the trailing week's contributors, its `activeContributors` link (D405).
+ * At its caps, 10,006 documents.
+ */
+async function rollupActiveContributors(
   ctx: MutationCtx,
   now: number,
   tally: LinkTally = new LinkTally(),
@@ -763,6 +914,7 @@ async function rollupActivity(
     contributorsCapped ? cap : contributors.size,
     cap,
     contributorsCapped,
+    cap + CONTRIBUTION_KINDS.length,
   );
   if (contributorsCapped) {
     console.warn(
@@ -771,7 +923,19 @@ async function rollupActivity(
     tally.short(['active_contributors']);
   }
   await put(ctx, tally, 'active_contributors', date, { scalar: contributors.size });
+}
 
+/**
+ * The bounty funnel over the trailing 90 days, and the time to fulfill one over 30: its
+ * `bountyFunnel` link (D405). At its caps, 10,000 documents.
+ */
+async function rollupBountyFunnel(
+  ctx: MutationCtx,
+  now: number,
+  tally: LinkTally = new LinkTally(),
+): Promise<void> {
+  const date = metricDay(now);
+  const cap = ROLLUP_CAPS.window;
   const bounties = await capped(
     ctx.db
       .query('bounties')
@@ -795,25 +959,13 @@ async function rollupActivity(
     buckets: histogram(fulfillmentHours, HOUR_BUCKETS),
     scalar: fulfillmentHours.length,
   });
-
-  // Summed by *delta*, not by row count: the question is which reasons the points came from, and
-  // POINT_WEIGHTS deliberately makes a corroboration worth more than a submission.
-  const pointEvents = await capped(
-    ctx.db
-      .query('pointEvents')
-      .withIndex('by_created_at', (q) => q.gte('createdAt', now - TRAILING_30_DAYS * DAY_MS))
-      .take(cap),
-    cap,
-    'pointEvents',
-    tally,
-    ['point_source_composition'],
-  );
-  const bySource: Record<string, number> = {};
-  for (const e of pointEvents) bySource[e.reason] = (bySource[e.reason] ?? 0) + e.delta;
-  await put(ctx, tally, 'point_source_composition', date, { meta: bySource });
 }
 
-/** Operational health — flag-queue depth/age, support-queue depth, weather-strip coverage, orphaned photos. */
+/**
+ * Operational health — the flag queue's depth and age, and weather-strip coverage: its
+ * `operational` link (D405; the support queue and the orphaned photos are links of their own). At
+ * its caps, 15,001 documents.
+ */
 async function rollupOperational(
   ctx: MutationCtx,
   now: number,
@@ -824,7 +976,13 @@ async function rollupOperational(
 
   // Open flags — the one definition every count of open flags reads (`lib/openFlags`).
   const { flags: openFlags, capped: flagsCapped } = await readOpenFlags(ctx, cap);
-  tally.scan('openFlags', openFlags.length, cap, flagsCapped);
+  tally.scan(
+    'openFlags',
+    openFlags.length,
+    cap,
+    flagsCapped,
+    OPEN_FLAG_STATUSES.length * (cap + 1),
+  );
   if (flagsCapped) {
     console.warn(
       `analyticsRollup: openFlags hit the ${cap}-row scan cap — the flag queue is computed from a partial slice.`,
@@ -846,8 +1004,6 @@ async function rollupOperational(
     scalar: oldest === null ? 0 : hoursBetween(oldest, now),
   });
 
-  await rollupSupportQueue(ctx, now, tally);
-
   // The trailing-30d corpus classified by the strip state it would render in *right now*. Reports
   // older than the window are all `aged` by definition, so scanning further would only pad one bar.
   const windowCap = ROLLUP_CAPS.window;
@@ -867,8 +1023,18 @@ async function rollupOperational(
     meta: countBy(stripReports.map((r) => reportStripState(r.skateEndTime, now).kind)),
     scalar: stripReports.length,
   });
+}
 
-  await put(ctx, tally, 'photo_orphans', date, {
+/**
+ * Photos referenced by no report or hazard: its `photoOrphans` link (D405). At its caps, 15,000
+ * documents — the three scans at {@link ROLLUP_CAPS}`.orphans` each.
+ */
+async function rollupPhotoOrphans(
+  ctx: MutationCtx,
+  now: number,
+  tally: LinkTally = new LinkTally(),
+): Promise<void> {
+  await put(ctx, tally, 'photo_orphans', metricDay(now), {
     scalar: await countOrphanPhotos(ctx, now, tally),
   });
 }
@@ -877,7 +1043,8 @@ async function rollupOperational(
 const OPEN_TICKET_STATUSES = ['open', 'in_progress'] as const;
 
 /**
- * The support queue's daily depth (`support_queue_depth`, B01): every ticket open at any point of
+ * The support queue's daily depth (`support_queue_depth`, B01), its `supportQueue` link (D405; at
+ * its caps 15,000 documents): every ticket open at any point of
  * the day, by category — for **today so far and yesterday**, re-measured on every tick.
  *
  * A ticket's open span runs from `createdAt` to `resolvedAt` (no reopen path exists), so the tickets
@@ -888,7 +1055,11 @@ const OPEN_TICKET_STATUSES = ['open', 'in_progress'] as const;
  * replays it: tickets are erased with their submitter's account (D33), and a replay over a thinned
  * table would overwrite the days this series alone remembers.
  */
-async function rollupSupportQueue(ctx: MutationCtx, now: number, tally: LinkTally): Promise<void> {
+async function rollupSupportQueue(
+  ctx: MutationCtx,
+  now: number,
+  tally: LinkTally = new LinkTally(),
+): Promise<void> {
   const today = metricDayStart(metricDay(now));
   const yesterday = today - DAY_MS;
   const cap = ROLLUP_CAPS.day;
@@ -950,7 +1121,7 @@ async function rollupSupportQueue(ctx: MutationCtx, now: number, tally: LinkTall
 async function countOrphanPhotos(ctx: MutationCtx, now: number, tally: LinkTally): Promise<number> {
   const photoFrom = now - TRAILING_30_DAYS * DAY_MS;
   const photoTo = now - DAY_MS;
-  const cap = ROLLUP_CAPS.window;
+  const cap = ROLLUP_CAPS.orphans;
   const photos = await capped(
     ctx.db
       .query('photos')
@@ -994,8 +1165,13 @@ async function countOrphanPhotos(ctx: MutationCtx, now: number, tally: LinkTally
 // ─────────────────────────────────────────────────────────────────────────────
 // Scheduled jobs — each is its own transaction, so no single mutation reads past the budget
 // ─────────────────────────────────────────────────────────────────────────────
+//
+// Since the split (D405) the tick, the backfill and a rollup called with no tick all run each part
+// as its own transaction ({@link rollupLinkWork}). The jobs below keep their old one-transaction
+// shape for calls already scheduled when the split deploys, and for tests at small volume: at
+// every cap the day's, the pulse's, the activity and the operational ones read past a transaction.
 
-/** One UTC day of the day-scoped rollups, as a schedulable unit. */
+/** One UTC day of the day-scoped rollups in one transaction (see the note above). */
 export const rollupDayJob = internalMutation({
   args: { date: v.string() },
   handler: (ctx, { date }) => rollupDay(ctx, date),
@@ -1068,37 +1244,56 @@ export const rollupTextLengthsDayJob = internalMutation({
   handler: (ctx, { date }) => rollupTextLengthsDay(ctx, date),
 });
 
-/** The point-in-time chunks, each a separate transaction (see the scan-cap note). */
+/** The point-in-time chunks as they were before the split (see the note above). */
 export const rollupDistributionsJob = internalMutation({
   args: {},
   handler: (ctx) => rollupDistributions(ctx, Date.now()),
 });
 export const rollupActivityJob = internalMutation({
   args: {},
-  handler: (ctx) => rollupActivity(ctx, Date.now()),
+  handler: async (ctx) => {
+    await rollupActiveContributors(ctx, Date.now());
+    await rollupBountyFunnel(ctx, Date.now());
+  },
 });
 export const rollupOperationalJob = internalMutation({
   args: {},
-  handler: (ctx) => rollupOperational(ctx, Date.now()),
+  handler: async (ctx) => {
+    await rollupOperational(ctx, Date.now());
+    await rollupSupportQueue(ctx, Date.now());
+    await rollupPhotoOrphans(ctx, Date.now());
+  },
 });
+
+/** Every work link a day's parts, for `date` (the dated links), each its own transaction. */
+async function scheduleDayParts(ctx: MutationCtx, date: string, now: number): Promise<void> {
+  for (const link of ROLLUP_DATED_LINKS) {
+    await ctx.scheduler.runAfter(0, internal.analyticsRollup.rollupLinkWork, { link, date, now });
+  }
+}
+
+/** Every right-now work link, each its own transaction, stamped on `now`'s day. */
+async function schedulePointParts(ctx: MutationCtx, now: number): Promise<void> {
+  for (const link of POINT_WORK_LINKS) {
+    await ctx.scheduler.runAfter(0, internal.analyticsRollup.rollupLinkWork, {
+      link,
+      date: metricDay(now),
+      now,
+    });
+  }
+}
 
 /**
  * The jobs a full rollup fans out to when it carries no tick (`runRollup` called directly, or by a
- * cron scheduled before the record): `runAfter(0)`, so no ordering — the point-in-time and two-day
- * metrics, the season's reach walk, the Cost Ledger's month rollup and — with its token set — R2's
- * stored-bytes read. None of them is recorded.
+ * cron scheduled before the record): `runAfter(0)`, so no ordering — each part of the two days and
+ * of right now its own transaction (D405), the season's reach walk, the Cost Ledger's month rollup
+ * and — with its token set — R2's stored-bytes read. None of them is recorded.
  */
 async function scheduleRollupJobs(ctx: MutationCtx, now: number): Promise<void> {
-  await ctx.scheduler.runAfter(0, internal.analyticsRollup.rollupDayJob, {
-    date: metricDay(now - DAY_MS),
-  });
-  await ctx.scheduler.runAfter(0, internal.analyticsRollup.rollupDayJob, { date: metricDay(now) });
   for (const date of [metricDay(now - DAY_MS), metricDay(now)]) {
-    await ctx.scheduler.runAfter(0, internal.analyticsRollup.rollupPulseDayJob, { date });
+    await scheduleDayParts(ctx, date, now);
   }
-  await ctx.scheduler.runAfter(0, internal.analyticsRollup.rollupDistributionsJob, {});
-  await ctx.scheduler.runAfter(0, internal.analyticsRollup.rollupActivityJob, {});
-  await ctx.scheduler.runAfter(0, internal.analyticsRollup.rollupOperationalJob, {});
+  await schedulePointParts(ctx, now);
   // The season so far, counted once each (B01): its own self-chaining walk (`seasonReach.ts`).
   await ctx.scheduler.runAfter(0, internal.seasonReach.start, {});
   // The Cost Ledger's months (B01-8f, ruling 4): its own transaction, so it never stops this one.
@@ -1115,15 +1310,33 @@ async function scheduleRollupJobs(ctx: MutationCtx, now: number): Promise<void> 
 
 /** The links whose work is this module's own: one nested call of {@link rollupLinkWork}. */
 export const WORK_LINKS = [
-  'day',
+  'dayActivity',
+  'dayGate',
+  'dayHazards',
+  'dayFlags',
+  'daySupport',
   'pulse',
+  'pulsePeople',
   'textLengths',
   'bounties',
   'distributions',
-  'activity',
+  'activeContributors',
+  'bountyFunnel',
   'operational',
+  'supportQueue',
+  'photoOrphans',
 ] as const satisfies readonly RollupLinkKind[];
 type WorkLink = (typeof WORK_LINKS)[number];
+
+/** The right-now work links: written once a tick, stamped on today. */
+export const POINT_WORK_LINKS = [
+  'distributions',
+  'activeContributors',
+  'bountyFunnel',
+  'operational',
+  'supportQueue',
+  'photoOrphans',
+] as const satisfies readonly WorkLink[];
 
 /** The links a {@link rollupLink} mutation runs: every kind but the R2 read, which is an action. */
 export const MUTATION_LINKS = [
@@ -1134,9 +1347,7 @@ export const MUTATION_LINKS = [
 
 /** The undated links the tick starts once each, after the dated ones (core's `ROLLUP_DATED_LINKS`). */
 export const POINT_LINKS = [
-  'distributions',
-  'activity',
-  'operational',
+  ...POINT_WORK_LINKS,
   'seasonReach',
   'ledgerMonths',
 ] as const satisfies readonly RollupLinkKind[];
@@ -1144,20 +1355,28 @@ export const POINT_LINKS = [
 /**
  * **Each work link's body**: one object a test can spy on to make a link throw (as
  * `cronRuns.recorder`), whatever the link. A dated link reads `date`; the point-in-time ones `now`.
- * The pulse's own scheduling of its day's text lengths and bounties stays in `rollupPulseDayJob`
- * (the backfill's path): as links, those are started by the tick.
+ * Each is one part of a split chunk (D405) and reads at most core's `ROLLUP_LINK_DOCUMENTS_BOUND`
+ * documents at its caps.
  */
 export const linkWork: Record<
   WorkLink,
   (ctx: MutationCtx, date: string, now: number, tally: LinkTally) => Promise<void>
 > = {
-  day: (ctx, date, _now, tally) => rollupDay(ctx, date, ROLLUP_CAPS.day, tally),
-  pulse: (ctx, date, _now, tally) => rollupPulseDay(ctx, date, ROLLUP_CAPS.day, tally),
+  dayActivity: (ctx, date, _now, tally) => rollupDayActivity(ctx, date, ROLLUP_CAPS.day, tally),
+  dayGate: (ctx, date, _now, tally) => rollupDayGate(ctx, date, tally),
+  dayHazards: (ctx, date, _now, tally) => rollupDayHazards(ctx, date, tally),
+  dayFlags: (ctx, date, _now, tally) => rollupDayFlags(ctx, date, tally),
+  daySupport: (ctx, date, _now, tally) => rollupDaySupport(ctx, date, tally),
+  pulse: (ctx, date, _now, tally) => rollupPulseCounts(ctx, date, ROLLUP_CAPS.day, tally),
+  pulsePeople: (ctx, date, _now, tally) => rollupPulsePeople(ctx, date, ROLLUP_CAPS.day, tally),
   textLengths: (ctx, date, _now, tally) => rollupTextLengthsDay(ctx, date, ROLLUP_CAPS.day, tally),
   bounties: (ctx, date, _now, tally) => rollupBountiesDay(ctx, date, ROLLUP_CAPS.day, tally),
   distributions: (ctx, _date, now, tally) => rollupDistributions(ctx, now, tally),
-  activity: (ctx, _date, now, tally) => rollupActivity(ctx, now, tally),
+  activeContributors: (ctx, _date, now, tally) => rollupActiveContributors(ctx, now, tally),
+  bountyFunnel: (ctx, _date, now, tally) => rollupBountyFunnel(ctx, now, tally),
   operational: (ctx, _date, now, tally) => rollupOperational(ctx, now, tally),
+  supportQueue: (ctx, _date, now, tally) => rollupSupportQueue(ctx, now, tally),
+  photoOrphans: (ctx, _date, now, tally) => rollupPhotoOrphans(ctx, now, tally),
 };
 
 const tallyValidator = v.object({
@@ -1322,8 +1541,9 @@ async function logLink(
 /** The tick's one line: the links it started, by kind and count (plain words). */
 export function rollupStartLine(links: number, r2: boolean): string {
   return (
-    `${links} links: 2 days, their pulses, text lengths and bounties; distributions, activity, ` +
-    `operational; the season walk; the ledger's months${r2 ? '; the R2 read' : ''}`
+    `${links} links: ${ROLLUP_DATED_LINKS.length} for each of 2 days, ` +
+    `${POINT_WORK_LINKS.length} for right now, the season walk, the ledger's months` +
+    `${r2 ? ', the R2 read' : ''}`
   );
 }
 
@@ -1425,8 +1645,9 @@ export const backfill = internalMutation({
 });
 
 /**
- * One day of the backfill chain: roll up `today − offset`, then schedule the next-newer day — or, at
- * offset 0, fan out the point-in-time jobs (stamped today, once, at the end). `now` is re-read each
+ * One day of the backfill chain: start each part of `today − offset` (each its own transaction),
+ * then schedule the next-newer day — or, at offset 0, fan out the point-in-time parts (stamped
+ * today, once, at the end). `now` is re-read each
  * step; across a multi-second backfill the day keys are stable enough (the boundary case just
  * recomputes an adjacent day on the next scheduled rollup).
  */
@@ -1435,17 +1656,15 @@ export const backfillStep = internalMutation({
   handler: async (ctx, { offset }) => {
     const now = Date.now();
     const date = metricDay(now - offset * DAY_MS);
-    await rollupDay(ctx, date);
-    await ctx.scheduler.runAfter(0, internal.analyticsRollup.rollupPulseDayJob, { date });
+    // Each of the day's parts its own transaction (D405): at every cap, one day is past one.
+    await scheduleDayParts(ctx, date, now);
     if (offset > 0) {
       await ctx.scheduler.runAfter(0, internal.analyticsRollup.backfillStep, {
         offset: offset - 1,
       });
       return;
     }
-    await ctx.scheduler.runAfter(0, internal.analyticsRollup.rollupDistributionsJob, {});
-    await ctx.scheduler.runAfter(0, internal.analyticsRollup.rollupActivityJob, {});
-    await ctx.scheduler.runAfter(0, internal.analyticsRollup.rollupOperationalJob, {});
+    await schedulePointParts(ctx, now);
     await ctx.scheduler.runAfter(0, internal.seasonReach.start, {});
   },
 });
@@ -1571,29 +1790,37 @@ export function pruneThrewReason(kind: PruneKind, pass: number, errorClass: stri
 }
 
 /**
- * A pass's counts added to its tick's run, found by the tick's own start (`exact`: the registry hands
- * these crons their tick, `passesTick`) — or carried on while that tick wrote no run (Retention's
- * `cronRuns.addOrCarry`, by `exact`): this pass's counts summed into what it carries, and the run
- * opened with the sum once it changed something, failed, or says the rest wait. Returns what the
- * next pass carries.
+ * **The prune that follows each in its cron's one chain** (D402, the governor's ruling of
+ * 2026-12-03): *prune client signal events* runs its own prune, then the sign-in days and console
+ * presence, then the text-length events — one after another, never side by side, so its run owes
+ * one pass at a time and keeps it (`cronRuns.pendingPass`). A pass that dies outside its own catch
+ * (Convex's limits, a kill) then leaves its run owing that pass, and the cron's next tick closes the
+ * run cut off (`retentionChain.settleCutOffPass`, D380's rule) rather than leaving it reading OK.
  */
-async function addOrCarryExact(
-  ctx: MutationCtx,
+export const NEXT_PRUNE: Readonly<Record<PruneKind, PruneKind | null>> = {
+  gateEvents: null,
+  clientSignals: 'signInDays',
+  signInDays: 'textLengths',
+  textLengths: null,
+};
+
+/**
+ * What a pass's counts do to its tick's run: with nothing carried, they are added to the run the
+ * tick wrote (`write`); with counts carried (the tick wrote no run: it deleted nothing), this
+ * pass's are summed into them — written once the sum changed something or the pass failed (which
+ * opens the run, `cronRuns.addToTickRun`), else carried on to the next pass (`carry`).
+ */
+function passCounts(
   job: AnalyticsJob,
-  tickAt: number,
   counts: Readonly<Record<string, number>>,
   carried: Readonly<Record<string, number>> | undefined,
-  add: TickRunAddition = {},
-): Promise<Record<string, number> | undefined> {
-  if (carried === undefined) {
-    await addToTickRun(ctx, job, tickAt, counts, { ...add, exact: true });
-    return undefined;
-  }
+  failing: boolean,
+): { write?: Record<string, number>; carry?: Record<string, number> } {
+  if (carried === undefined) return { write: { ...counts } };
   const total: Record<string, number> = { ...carried };
   for (const [k, n] of Object.entries(counts)) total[k] = (total[k] ?? 0) + n;
-  if (!changedSomething(ANALYTICS_COUNTS[job], total) && add.failure === undefined) return total;
-  await addToTickRun(ctx, job, tickAt, total, { ...add, exact: true });
-  return undefined;
+  if (!changedSomething(ANALYTICS_COUNTS[job], total) && !failing) return { carry: total };
+  return { write: total };
 }
 
 /** One line per prune page in Convex's log: counts and what its transaction used (D380's proof). */
@@ -1612,12 +1839,37 @@ async function logPrunePage(
 }
 
 /**
- * **One continuation page of a prune** (provisional D414; `retentionChain.pass`'s shape): the page
- * through a nested call under `cronRuns.nestedLimits` (a throw rolls back that page alone and is
- * caught here), D380's give-up rule (a page that threw, or a full page that deleted nothing, ends the
- * chain and marks the run failed with its reason: Health reads *retrying*), its counts added to the
- * tick's run (`passes` + 1, {@link addOrCarryExact}), and the next pass scheduled while the page came
- * back full and this pass is under `CHAIN_PASSES_MAX` — past it, the run says the rest wait.
+ * The pass a chain owes next: this prune's next page while its page came back full and under
+ * `CHAIN_PASSES_MAX`, else the next prune's first ({@link NEXT_PRUNE}), else none. Scheduled with
+ * what it carries; its id is what the run now owes.
+ */
+async function scheduleNextPass(
+  ctx: MutationCtx,
+  kind: PruneKind,
+  tickAt: number,
+  pass: number,
+  more: boolean,
+  carry: Record<string, number> | undefined,
+): Promise<Id<'_scheduled_functions'> | null> {
+  const next = more
+    ? { kind, pass: pass + 1 }
+    : NEXT_PRUNE[kind] && { kind: NEXT_PRUNE[kind], pass: 1 };
+  if (next === null) return null;
+  return await ctx.scheduler.runAfter(0, internal.analyticsRollup.prunePass, {
+    ...next,
+    tickAt,
+    ...(carry !== undefined ? { carried: carry } : {}),
+  });
+}
+
+/**
+ * **One continuation page of a prune** (D402; `retentionChain.pass`'s shape): the page through a
+ * nested call under `cronRuns.nestedLimits` (a throw rolls back that page alone and is caught here),
+ * D380's give-up rule (a page that threw, or a full page that deleted nothing, ends this prune and
+ * marks the run failed with its reason: Health reads *retrying*), its counts added to the tick's run
+ * (`passes` + 1, `exact`; or carried while the tick wrote none), and the pass owed next scheduled
+ * ({@link scheduleNextPass}) and kept as the run's `pendingPass` — the next page while full and
+ * under `CHAIN_PASSES_MAX` (past it, the run says the rest wait), else the next prune's first.
  */
 export const prunePass = internalMutation({
   args: {
@@ -1630,7 +1882,8 @@ export const prunePass = internalMutation({
   returns: v.null(),
   handler: async (ctx, { kind, tickAt, pass, carried }): Promise<null> => {
     const job = PRUNE_JOB[kind];
-    let page: ChainPageResult;
+    let page: ChainPageResult | null = null;
+    let failure: string | undefined;
     try {
       page = (await ctx.runMutation(
         internal.analyticsRollup.prunePage,
@@ -1640,35 +1893,32 @@ export const prunePass = internalMutation({
     } catch (err) {
       const errorClass = errorClassOf(err);
       console.error(`prune ${kind}: pass ${pass} threw (${errorClass}); the prune stopped`);
-      await addOrCarryExact(ctx, job, tickAt, { passes: 1 }, carried, {
-        failure: pruneThrewReason(kind, pass, errorClass),
-      });
-      return null;
+      failure = pruneThrewReason(kind, pass, errorClass);
     }
-    await logPrunePage(ctx, kind, pass, page).catch(() => {});
-    const own = { ...page.counts, passes: 1 };
-    if (stuckPage(page)) {
-      console.error(`prune ${kind}: pass ${pass} was full and deleted nothing; the prune stopped`);
-      await addOrCarryExact(ctx, job, tickAt, own, carried, {
-        failure: pruneStuckReason(kind, pass),
-      });
-      return null;
+    if (page !== null) {
+      await logPrunePage(ctx, kind, pass, page).catch(() => {});
+      if (stuckPage(page)) {
+        console.error(
+          `prune ${kind}: pass ${pass} was full and deleted nothing; the prune stopped`,
+        );
+        failure = pruneStuckReason(kind, pass);
+      }
     }
-    const capped = page.full && pass >= CHAIN_PASSES_MAX;
-    const next = await addOrCarryExact(
-      ctx,
+    const more = page !== null && failure === undefined && page.full && pass < CHAIN_PASSES_MAX;
+    const capped = page !== null && failure === undefined && page.full && pass >= CHAIN_PASSES_MAX;
+    const { write, carry } = passCounts(
       job,
-      tickAt,
-      own,
+      { ...(page?.counts ?? {}), passes: 1 },
       carried,
-      capped ? { detail: pruneCappedDetail(kind) } : {},
+      failure !== undefined,
     );
-    if (page.full && !capped) {
-      await ctx.scheduler.runAfter(0, internal.analyticsRollup.prunePass, {
-        kind,
-        tickAt,
-        pass: pass + 1,
-        ...(next !== undefined ? { carried: next } : {}),
+    const next = await scheduleNextPass(ctx, kind, tickAt, pass, more, carry);
+    if (write !== undefined) {
+      await addToTickRun(ctx, job, tickAt, write, {
+        exact: true,
+        pendingPass: next,
+        ...(failure !== undefined ? { failure } : {}),
+        ...(capped ? { detail: pruneCappedDetail(kind) } : {}),
       });
     }
     return null;
@@ -1676,9 +1926,10 @@ export const prunePass = internalMutation({
 });
 
 /**
- * A prune's tick page, inline: the report (by core's `ANALYTICS_COUNTS`), and — given the tick's
- * clock, with the page full and something deleted — its first continuation. A full page that deleted
- * nothing reports `failed` with its reason and continues nowhere.
+ * A prune's tick page, inline: settles a run an earlier tick left owing a pass (cut off, D380), and
+ * reports (by core's `ANALYTICS_COUNTS`) — given the tick's clock, owing the chain's first pass: its
+ * next page while full and something moved, else the next prune's first ({@link NEXT_PRUNE}). A full
+ * page that deleted nothing reports `failed` with its reason and moves on to the next prune.
  */
 async function pruneTick(
   ctx: MutationCtx,
@@ -1688,27 +1939,33 @@ async function pruneTick(
 ) {
   const spec = ANALYTICS_COUNTS[PRUNE_JOB[kind]];
   if (page.full) await logPrunePage(ctx, kind, 0, page);
-  if (stuckPage(page)) {
-    return cronReportOf(spec, page.counts, {
-      outcome: 'failed',
-      detail: pruneStuckReason(kind, 0),
-    });
+  const stuck = stuckPage(page);
+  if (stuck) {
+    console.warn(`prune ${kind}: its first page was full and deleted nothing`);
   }
-  if (page.full && tickAt !== undefined) {
-    await ctx.scheduler.runAfter(0, internal.analyticsRollup.prunePass, { kind, tickAt, pass: 1 });
+  let next: Id<'_scheduled_functions'> | null = null;
+  if (tickAt !== undefined) {
+    // The tick's own counts ride the chain while it writes no run (it deleted nothing, didn't fail).
+    const carry = stuck ? undefined : carriedAfterTick(PRUNE_JOB[kind], page.counts);
+    next = await scheduleNextPass(ctx, kind, tickAt, 0, page.full && !stuck, carry);
   }
-  return cronReportOf(spec, page.counts);
+  return cronReportOf(spec, page.counts, {
+    ...(stuck ? { outcome: 'failed' as const, detail: pruneStuckReason(kind, 0) } : {}),
+    ...(next !== null ? { pendingPass: next } : {}),
+  });
 }
 
 /**
  * `bountyGateEvents` retention. The one append-per-attempt table in the analytics set, and the one
  * carrying `requesterId` — so the bound is as much "don't accumulate a permanent behavioral record"
- * as it is storage. Daily at 06:50 UTC (provisional D413); a page of {@link PRUNE_PAGE} a
- * transaction, continued while full (provisional D414), at most `CHAIN_PASSES_MAX` more a tick.
+ * as it is storage. Daily at 06:50 UTC (D401); a page of {@link PRUNE_PAGE} a transaction, continued
+ * while full (D402), at most `CHAIN_PASSES_MAX` more a tick. A run an earlier tick left owing a pass
+ * is closed cut off first.
  */
 export const pruneGateEvents = internalMutation({
   args: { tickAt: v.optional(v.number()) },
   handler: async (ctx, { tickAt }) => {
+    if (tickAt !== undefined) await settleCutOffPass(ctx, PRUNE_JOB.gateEvents);
     const page = await prunePages.gateEvents(ctx, Date.now());
     return {
       deleted: page.counts.deleted ?? 0,
@@ -1720,32 +1977,21 @@ export const pruneGateEvents = internalMutation({
 /**
  * `clientSignalEvents` retention. These rows exist only to rate-limit the client analytics signal, so
  * they're worthless once past the (1h) window — kept a couple days for margin, then dropped. Daily at
- * 06:55 UTC (provisional D413), a page a transaction, continued while full (provisional D414).
+ * 06:55 UTC (D401), a page a transaction, continued while full (D402).
  *
- * The tick also starts the sign-in record's retention (D254) and the text-length events' (each its own
- * chain of passes): with the tick's clock, as passes of this cron's run — their `signInDays`,
- * `presence`, `textLengths` and `passes` add to it, and a quiet tick's counts ride them until one
- * changes something (`carried`). Without it (called directly), as the unrecorded prunes they were.
+ * The tick also runs the sign-in record's retention (D254) and the text-length events', after its
+ * own, as one chain ({@link NEXT_PRUNE}): with the tick's clock, as passes of this cron's run — their
+ * `signInDays`, `presence`, `textLengths` and `passes` add to it, and a quiet tick's counts ride them
+ * until one changes something (`carried`). Without it (called directly), as the unrecorded prunes
+ * they were.
  */
 export const pruneClientSignals = internalMutation({
   args: { tickAt: v.optional(v.number()) },
   handler: async (ctx, { tickAt }) => {
+    if (tickAt !== undefined) await settleCutOffPass(ctx, PRUNE_JOB.clientSignals);
     const page = await prunePages.clientSignals(ctx, Date.now());
     const cronReport = await pruneTick(ctx, 'clientSignals', page, tickAt);
-    if (tickAt !== undefined) {
-      const job = PRUNE_JOB.clientSignals;
-      // The tick's counts when it wrote no run (it deleted nothing and didn't fail), else nothing.
-      const wroteRun = cronReport.worked || cronReport.outcome === 'failed';
-      const carried = wroteRun ? undefined : carriedAfterTick(job, page.counts);
-      for (const kind of ['signInDays', 'textLengths'] as const) {
-        await ctx.scheduler.runAfter(0, internal.analyticsRollup.prunePass, {
-          kind,
-          tickAt,
-          pass: 1,
-          ...(carried !== undefined ? { carried } : {}),
-        });
-      }
-    } else {
+    if (tickAt === undefined) {
       await ctx.scheduler.runAfter(0, internal.analyticsRollup.pruneSignInDays, {});
       await ctx.scheduler.runAfter(0, internal.analyticsRollup.pruneTextLengthEvents, {});
     }

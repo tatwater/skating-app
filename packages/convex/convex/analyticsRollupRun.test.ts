@@ -11,6 +11,7 @@ import {
   ANALYTICS_ROLLUP_JOB,
   metricDay,
   ROLLUP_DATED_LINKS,
+  ROLLUP_LINK_DOCUMENTS_BOUND,
   ROLLUP_LINK_KINDS,
   ROLLUP_SCANS,
   type RollupLinkKind,
@@ -50,7 +51,7 @@ const T0 = Date.UTC(2026, 11, 2, 12, 0);
 const TODAY = metricDay(T0);
 const YESTERDAY = metricDay(T0 - DAY);
 const JOB = ANALYTICS_ROLLUP_JOB;
-/** The links a tick starts without the R2 token: two days of four, then five. */
+/** The links a tick starts without the R2 token: two days of nine, then eight (D405). */
 const LINKS = 2 * ROLLUP_DATED_LINKS.length + POINT_LINKS.length;
 
 const caps = { ...ROLLUP_CAPS };
@@ -224,10 +225,11 @@ describe('a tick is one run that owes its links', () => {
       scans: sum(rows, 'scans'),
       capsHit: 0,
     });
-    // 13 day metrics a day, as the board's line says.
-    const day = rows.find((r) => r.link === 'day' && r.covers === TODAY);
-    expect(day?.metrics).toBe(13);
-    expect(day?.keepUntil).toBe(run.startedAt + 30 * DAY);
+    // A day's 13 metrics across its five links, as before the split (D405).
+    const dayLinks = ['dayActivity', 'dayGate', 'dayHazards', 'dayFlags', 'daySupport'];
+    const day = rows.filter((r) => dayLinks.includes(r.link) && r.covers === TODAY);
+    expect(sum(day, 'metrics')).toBe(13);
+    expect(day[0]?.keepUntil).toBe(run.startedAt + 30 * DAY);
     // One line from the tick and one from each link, every link's line its own.
     const lines = await linesOf(t, run._id);
     expect(lines).toHaveLength(1 + LINKS);
@@ -325,29 +327,37 @@ describe('a link that fails', () => {
   test('is recorded with its class; the run fails (retrying), and the other links still write', async () => {
     const t = harness();
     await seedRecords(t);
-    vi.spyOn(linkWork, 'activity').mockRejectedValue(new Error('secret words about someone'));
+    vi.spyOn(linkWork, 'bountyFunnel').mockRejectedValue(new Error('secret words about someone'));
     await tick(t);
     await drain(t);
     const run = await onlyRun(t);
     expect(run.outcome).toBe('failed');
-    expect(run.error).toBe('activity failed: Error');
+    expect(run.error).toBe('bountyFunnel failed: Error');
     expect(run.counts).toMatchObject({ links: LINKS, linksDone: LINKS - 1, linksFailed: 1 });
     expect(run.owed).toBeUndefined();
     const rows = await linkRows(t, run.startedAt);
     const failed = rows.filter((r) => r.outcome === 'failed');
     expect(failed.map((r) => [r.link, r.errorClass, r.metrics])).toEqual([
-      ['activity', 'Error', 0],
+      ['bountyFunnel', 'Error', 0],
     ]);
     // Its writes rolled back alone: no activity metric, every other link's written.
     const written = new Set(
       (await t.run((ctx) => ctx.db.query('metricSnapshots').collect())).map((r) => r.metric),
     );
-    for (const m of rollupLinkMetrics('activity')) expect(written.has(m), m).toBe(false);
-    for (const link of ['day', 'distributions', 'operational', 'seasonReach'] as const) {
+    for (const m of rollupLinkMetrics('bountyFunnel')) expect(written.has(m), m).toBe(false);
+    for (const link of [
+      'dayActivity',
+      'dayGate',
+      'distributions',
+      'activeContributors',
+      'operational',
+      'photoOrphans',
+      'seasonReach',
+    ] as const) {
       for (const m of rollupLinkMetrics(link)) expect(written.has(m), m).toBe(true);
     }
     const texts = (await linesOf(t, run._id)).map((l) => l.text);
-    expect(texts).toContain('activity failed: Error');
+    expect(texts).toContain('bountyFunnel failed: Error');
     expect(JSON.stringify([texts, run, rows])).not.toContain('secret words');
   });
 });
@@ -413,7 +423,7 @@ describe('a link that never reports', () => {
     expect(
       await t.mutation(internal.analyticsRollup.recordLink, {
         tickAt: T0,
-        link: 'activity',
+        link: 'activeContributors',
         startedAt: T0,
         outcome: { ok: false, errorClass: 'Error' },
       }),
@@ -434,8 +444,9 @@ describe('a capped scan', () => {
     const [row] = (await linkRows(t, run.startedAt)).filter((r) => r.link === 'distributions');
     expect(row).toMatchObject({
       outcome: 'ok',
-      metrics: 3,
-      scans: 1,
+      // The trust group's four: the profiles' three and the points' composition (D405).
+      metrics: 4,
+      scans: 2,
       capsHit: 1,
       fullest: { scan: 'profiles', rows: 2, cap: 2 },
     });
@@ -449,7 +460,7 @@ describe('a capped scan', () => {
     const line = (await linesOf(t, run._id)).find((l) => l.text.startsWith('distributions'));
     expect(line).toMatchObject({
       kind: 'warn',
-      text: 'distributions · 3 metrics · 1 of 1 scan at its cap · fullest profiles 2 of 2 · 3 metrics from a partial scan',
+      text: 'distributions · 4 metrics · 1 of 2 scans at its cap · fullest profiles 2 of 2 · 3 metrics from a partial scan',
     });
   });
 
@@ -521,7 +532,7 @@ describe('the R2 read is a link while its token is set', () => {
     );
   });
 
-  test('a reading refused: the link failed with its plain cause, never the token or the account', async () => {
+  test('a reading refused: the link failed with its plain cause, the run stays OK with an amber line, never the token or the account', async () => {
     vi.stubEnv(R2_METER_ENV.accountId, 'acct-secret');
     vi.stubEnv(R2_METER_ENV.token, 'tok-secret');
     vi.stubGlobal(
@@ -532,11 +543,17 @@ describe('the R2 read is a link while its token is set', () => {
     await tick(t);
     await drain(t);
     const run = await onlyRun(t);
-    expect(run.outcome).toBe('failed');
-    expect(run.error).toBe('r2Storage failed: refused (HTTP 403)');
+    // An outside service's refusal never fails the rollup (the governor's ruling, 2026-12-03).
+    expect(run.outcome).toBe('ok');
+    expect(run.error).toBeUndefined();
+    expect(run.counts).toMatchObject({ links: LINKS + 1, linksDone: LINKS, linksFailed: 1 });
     const [row] = (await linkRows(t, run.startedAt)).filter((r) => r.link === 'r2Storage');
-    expect(row?.errorClass).toBe('refused (HTTP 403)');
-    const texts = (await linesOf(t, run._id)).map((l) => l.text);
+    expect(row).toMatchObject({ outcome: 'failed', errorClass: 'refused (HTTP 403)' });
+    const lines = await linesOf(t, run._id);
+    expect(
+      lines.filter((l) => l.text.startsWith('r2Storage')).map((l) => [l.kind, l.text]),
+    ).toEqual([['warn', 'r2Storage · reading not recorded: refused (HTTP 403)']]);
+    const texts = lines.map((l) => l.text);
     expect(JSON.stringify([texts, run, row])).not.toMatch(/secret|graphql|https?:/i);
   });
 });
@@ -570,8 +587,8 @@ describe('counts and kinds only', () => {
       if (r.fullest !== undefined) expect(ROLLUP_SCANS).toContain(r.fullest.scan);
     }
     for (const text of texts) expect(text).not.toMatch(/fullest \S*\d{4}-\d{2}-\d{2}/);
-    // The gate events' scan is named by its kind on the day's line.
-    expect(texts.some((x) => x.startsWith(`day ${TODAY} · 13 metrics`))).toBe(true);
+    // The gate events' scan is named by its kind on its link's line.
+    expect(texts.some((x) => x.startsWith(`dayGate ${TODAY} · 5 metrics`))).toBe(true);
   });
 });
 
@@ -663,5 +680,58 @@ describe('the season walk as a link’s tally', () => {
     const ids = emptyTally();
     ids.sets.posts = Array.from({ length: 30 }, (_, i) => `p${i}`);
     expect(walkTally(ids).fullest).toEqual({ scan: 'seasonWalk', rows: 30, cap: TOTAL_ID_CAP });
+  });
+});
+
+describe('each link at all its caps stays under half a transaction (D405)', () => {
+  /**
+   * The most documents each link's capped scans read with every one at its cap (`LinkTally.reads`):
+   * before the split the day read some 60,000, the operational chunk some 65,000, the activity
+   * chunk some 30,000 and the pulse some 25,000 — past Convex's 32,000 or near it.
+   */
+  const AT_CAPS: Readonly<Record<(typeof WORK_LINKS)[number], number>> = {
+    dayActivity: 15_003,
+    dayGate: 15_000,
+    dayHazards: 10_000,
+    dayFlags: 10_000,
+    daySupport: 10_000,
+    pulse: 15_003,
+    pulsePeople: 10_007,
+    textLengths: 15_003,
+    bounties: 10_002,
+    distributions: 15_001,
+    activeContributors: 10_006,
+    bountyFunnel: 10_000,
+    operational: 15_001,
+    supportQueue: 15_000,
+    photoOrphans: 15_000,
+  };
+
+  test.each(WORK_LINKS)('%s', async (link) => {
+    const t = harness();
+    const who = await seedRecords(t);
+    // A photo in the orphan count's window, so its reference scans run too.
+    await t.run((ctx) =>
+      ctx.db.insert('photos', {
+        storageId: 's',
+        thumbStorageId: 't',
+        uploaderId: who,
+        placeOnMap: false,
+        moderationStatus: 'visible' as const,
+        createdAt: T0 - 2 * DAY,
+      }),
+    );
+    const reads = await t.run(async (ctx) => {
+      const tally = new LinkTally();
+      await linkWork[link](ctx, TODAY, T0, tally);
+      return tally.reads;
+    });
+    expect(reads).toBe(AT_CAPS[link]);
+    expect(reads).toBeLessThanOrEqual(ROLLUP_LINK_DOCUMENTS_BOUND);
+  });
+
+  test('the day’s five links together are what one transaction read before', () => {
+    const day = ['dayActivity', 'dayGate', 'dayHazards', 'dayFlags', 'daySupport'] as const;
+    expect(day.reduce((n, l) => n + AT_CAPS[l], 0)).toBe(60_003);
   });
 });

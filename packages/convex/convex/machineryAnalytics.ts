@@ -55,8 +55,11 @@ import { literals } from './lib/validators';
 const METRIC_KEY_TUPLE = METRIC_KEYS as unknown as readonly [MetricKey, MetricKey, ...MetricKey[]];
 const metricKey = literals(METRIC_KEY_TUPLE);
 
-/** A rollup run's link rows a read takes at most (a run has 13 or 14; one more says it was cut). */
-export const LINKS_READ = 20;
+/**
+ * A rollup run's link rows a read takes at most: a run has 26, or 27 with the R2 read (D405's
+ * split); a few more for room, and one past it says the read was cut.
+ */
+export const LINKS_READ = 32;
 
 /** A metric row as numbers (core's `MetricDigest`). */
 export const metricDigestView = v.object({

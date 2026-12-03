@@ -144,7 +144,8 @@ export function cutOffReason(page: number): string {
  * a run cut off, which the runs list shows as one. Health doesn't hold it past the closing tick when
  * that tick went well (its `lastOkAt` is newer), and counts no streak of them: these chains have no
  * `chain` record for D373's streak to read (register Ma180). Still pending or running: left as it
- * is. Returns whether it closed one.
+ * is. Returns whether it closed one. Analytics' two prunes keep the same mark and are settled the
+ * same way (B01-8h-1, D402: their passes add to their tick's run, one owed pass at a time).
  *
  * Why not the registry's `chained` flag and `cronRuns.closeStoppedChains` (D373)? Those read a run's
  * `chain` record, which only `cronRuns.openRun` writes for an action chain (its batches each report a
@@ -152,10 +153,7 @@ export function cutOffReason(page: number): string {
  * `chain` record, so the daily sweep would never see them; a flagged job without one would also be
  * refused by `openRun`. They keep this one mark instead, and close their dead run the same way.
  */
-export async function settleCutOffPass(
-  ctx: MutationCtx,
-  job: RetentionChainedJob,
-): Promise<boolean> {
+export async function settleCutOffPass(ctx: MutationCtx, job: string): Promise<boolean> {
   // The newest few, not only the newest: a tick whose own page threw rolls this settle back with it
   // and writes a failed run of its own on top, so the run that owes a pass is then the second.
   const runs = await ctx.db

@@ -99,20 +99,41 @@ export const ANALYTICS_DAILY_TIMES = {
 // ── The rollup's links (A2 (a)) ───────────────────────────────────────────────────────────────
 
 /**
- * **The transactions one rollup fans out to**, each a link of its run. `day`, `pulse`,
- * `textLengths` and `bounties` run twice, for yesterday and today (a dated link, `covers` its UTC
- * day); the rest once. `seasonReach` starts a walk that reports when its last page writes;
- * `ledgerMonths` is the Cost Ledger's months (it writes no metric); `r2Storage` is the R2 meter's
- * read, an action, only when its token is set.
+ * **The transactions one rollup fans out to**, each a link of its run, each its own transaction.
+ * The nine dated links run twice, for yesterday and today (`covers` its UTC day); the rest once.
+ * `seasonReach` starts a walk that reports when its last page writes; `ledgerMonths` is the Cost
+ * Ledger's months (it writes no metric); `r2Storage` is the R2 meter's read, an action, only when
+ * its token is set.
+ *
+ * **Split by scan, each under half of a transaction's limits** (B01-8h-1's proof, provisional
+ * D417): with every scan at its cap, a link reads at most {@link ROLLUP_LINK_DOCUMENTS_BOUND}
+ * documents — half of Convex's 32,000 — and about half its 16 MiB, far from its 4,096 index ranges
+ * and its second of compute. Before the split the day, the activity and the operational chunks
+ * read 29,828, ~30,000 and 31,993 documents at their caps and Convex refused them; the pulse read
+ * 25,015. A metric is written by one link only ({@link METRIC_HOME}); a scan added to a link must
+ * keep it under the bound (a Convex test sums each link's caps).
  */
 export const ROLLUP_LINK_KINDS = [
-  'day',
+  // A day's — reports, hazards and sign-ups; the bounty gate and hazard confirmations; hazard
+  // merges and recurrence; flags resolved; support tickets.
+  'dayActivity',
+  'dayGate',
+  'dayHazards',
+  'dayFlags',
+  'daySupport',
+  // A day's pulse — comments, photos and kudos; contributors and sign-ins.
   'pulse',
+  'pulsePeople',
   'textLengths',
   'bounties',
+  // Right now — profiles and points; active contributors; the bounty funnel; the flag queue and
+  // strip coverage; the support queue; orphaned photos.
   'distributions',
-  'activity',
+  'activeContributors',
+  'bountyFunnel',
   'operational',
+  'supportQueue',
+  'photoOrphans',
   'seasonReach',
   'ledgerMonths',
   'r2Storage',
@@ -121,11 +142,23 @@ export type RollupLinkKind = (typeof ROLLUP_LINK_KINDS)[number];
 
 /** The links that cover one UTC day, run for yesterday and for today. */
 export const ROLLUP_DATED_LINKS = [
-  'day',
+  'dayActivity',
+  'dayGate',
+  'dayHazards',
+  'dayFlags',
+  'daySupport',
   'pulse',
+  'pulsePeople',
   'textLengths',
   'bounties',
 ] as const satisfies readonly RollupLinkKind[];
+
+/**
+ * The most documents one link may read with every scan at its cap (provisional D417): half of
+ * Convex's 32,000 a transaction, so a link at its caps has room for its record's scheduling and a
+ * slower day. Its bytes stay about half of the 16 MiB likewise, at the documents' measured sizes.
+ */
+export const ROLLUP_LINK_DOCUMENTS_BOUND = 16_000;
 
 /**
  * **The scans a link reads to a cap, by kind** — a link's `fullest` names one of these, never a
@@ -133,38 +166,46 @@ export const ROLLUP_DATED_LINKS = [
  * every `capped`/`wholeDay` read to one (a Convex test).
  */
 export const ROLLUP_SCANS = [
-  // day
+  // dayActivity
   'reports',
   'hazards',
   'signups',
+  // dayGate
   'bountyGateEvents',
   'hazardConfirmations',
+  // dayHazards
   'hazardMerges',
   'recurrenceClusters',
+  // dayFlags
   'actionedFlags',
   'dismissedFlags',
+  // daySupport
   'supportTickets',
   'resolvedTickets',
   // pulse
   'comments',
   'photos',
   'ratings',
+  // pulsePeople
   'contributors',
   'signIns',
   // textLengths, bounties
   'textLengthEvents',
   'bountiesPosted',
   'bountiesFulfilled',
-  // distributions, activity
+  // distributions
   'profiles',
+  'pointEvents',
+  // activeContributors, bountyFunnel
   'activeContributors',
   'bountyFunnel',
-  'pointEvents',
   // operational
   'openFlags',
+  'stripReports',
+  // supportQueue
   'openTickets',
   'ticketsResolvedSince',
-  'stripReports',
+  // photoOrphans
   'orphanPhotos',
   'photoReferences',
   // seasonReach
@@ -216,13 +257,21 @@ export function rollupUnreportedLine(n: number): string {
  * event site (`counter`), or the laptop's 3DHP pass (`catalog`).
  */
 export const METRIC_WRITERS = [
-  'day',
+  'dayActivity',
+  'dayGate',
+  'dayHazards',
+  'dayFlags',
+  'daySupport',
   'pulse',
+  'pulsePeople',
   'textLengths',
   'bounties',
   'distributions',
-  'activity',
+  'activeContributors',
+  'bountyFunnel',
   'operational',
+  'supportQueue',
+  'photoOrphans',
   'seasonReach',
   'coverage',
   'counter',
@@ -265,29 +314,33 @@ export interface MetricHome {
  */
 export const METRIC_HOME: Readonly<Record<MetricKey, MetricHome>> = {
   // Activity
-  reports_created: { writer: 'day', group: 'activity', drawnOn: ['overview', 'oldPages'] },
-  signups: { writer: 'day', group: 'activity', drawnOn: ['overview', 'oldPages'] },
-  active_contributors: { writer: 'activity', group: 'activity', drawnOn: ['oldPages'] },
+  reports_created: { writer: 'dayActivity', group: 'activity', drawnOn: ['overview', 'oldPages'] },
+  signups: { writer: 'dayActivity', group: 'activity', drawnOn: ['overview', 'oldPages'] },
+  active_contributors: { writer: 'activeContributors', group: 'activity', drawnOn: ['oldPages'] },
   comments_created: { writer: 'pulse', group: 'activity', drawnOn: ['overview'] },
   photos_added: { writer: 'pulse', group: 'activity', drawnOn: ['overview'] },
   positive_reactions: { writer: 'pulse', group: 'activity', drawnOn: ['overview'] },
-  signed_in: { writer: 'pulse', group: 'activity', drawnOn: ['overview'] },
-  daily_contributors: { writer: 'pulse', group: 'activity', drawnOn: ['overview'] },
+  signed_in: { writer: 'pulsePeople', group: 'activity', drawnOn: ['overview'] },
+  daily_contributors: { writer: 'pulsePeople', group: 'activity', drawnOn: ['overview'] },
   text_lengths: { writer: 'textLengths', group: 'activity', drawnOn: ['overview'] },
   accounts_total: { writer: 'distributions', group: 'activity', drawnOn: ['overview'] },
   season_reach: { writer: 'seasonReach', group: 'activity', drawnOn: ['overview'] },
   most_reported: { writer: 'seasonReach', group: 'activity', drawnOn: ['overview'] },
   // Bounties
-  bounty_outcomes: { writer: 'activity', group: 'bounties', drawnOn: ['oldPages'] },
-  bounty_time_to_fulfillment_h: { writer: 'activity', group: 'bounties', drawnOn: ['oldPages'] },
-  bounty_gate_decisions: { writer: 'day', group: 'bounties', drawnOn: [] },
-  bounty_weather_reopen_rate: { writer: 'day', group: 'bounties', drawnOn: ['oldPages'] },
-  bounty_cap_hit_rate: { writer: 'day', group: 'bounties', drawnOn: ['oldPages'] },
+  bounty_outcomes: { writer: 'bountyFunnel', group: 'bounties', drawnOn: ['oldPages'] },
+  bounty_time_to_fulfillment_h: {
+    writer: 'bountyFunnel',
+    group: 'bounties',
+    drawnOn: ['oldPages'],
+  },
+  bounty_gate_decisions: { writer: 'dayGate', group: 'bounties', drawnOn: [] },
+  bounty_weather_reopen_rate: { writer: 'dayGate', group: 'bounties', drawnOn: ['oldPages'] },
+  bounty_cap_hit_rate: { writer: 'dayGate', group: 'bounties', drawnOn: ['oldPages'] },
   bounties_posted: { writer: 'bounties', group: 'bounties', drawnOn: ['overview'] },
   bounties_fulfilled: { writer: 'bounties', group: 'bounties', drawnOn: ['overview'] },
   // Trust
   reputation_points_hist: { writer: 'distributions', group: 'trust', drawnOn: ['oldPages'] },
-  point_source_composition: { writer: 'activity', group: 'trust', drawnOn: ['oldPages'] },
+  point_source_composition: { writer: 'distributions', group: 'trust', drawnOn: ['oldPages'] },
   contradiction_count_hist: { writer: 'distributions', group: 'trust', drawnOn: ['oldPages'] },
   // Disagreements (counted as they happen)
   contradiction_detected: { writer: 'counter', group: 'disagreements', drawnOn: ['oldPages'] },
@@ -299,11 +352,11 @@ export const METRIC_HOME: Readonly<Record<MetricKey, MetricHome>> = {
   contradiction_escalated: { writer: 'counter', group: 'disagreements', drawnOn: ['oldPages'] },
   flag_dispositions: { writer: 'counter', group: 'disagreements', drawnOn: ['oldPages'] },
   // Hazards
-  hazards_created: { writer: 'day', group: 'hazards', drawnOn: ['overview'] },
-  hazard_confirm_outcomes: { writer: 'day', group: 'hazards', drawnOn: ['oldPages'] },
-  hazard_age_at_confirm_h: { writer: 'day', group: 'hazards', drawnOn: ['oldPages'] },
-  hazard_merges: { writer: 'day', group: 'hazards', drawnOn: ['oldPages'] },
-  recurrence_clusters_by_seasons: { writer: 'day', group: 'hazards', drawnOn: ['oldPages'] },
+  hazards_created: { writer: 'dayActivity', group: 'hazards', drawnOn: ['overview'] },
+  hazard_confirm_outcomes: { writer: 'dayGate', group: 'hazards', drawnOn: ['oldPages'] },
+  hazard_age_at_confirm_h: { writer: 'dayGate', group: 'hazards', drawnOn: ['oldPages'] },
+  hazard_merges: { writer: 'dayHazards', group: 'hazards', drawnOn: ['oldPages'] },
+  recurrence_clusters_by_seasons: { writer: 'dayHazards', group: 'hazards', drawnOn: ['oldPages'] },
   // The map (weekly)
   zoom_band_distribution: { writer: 'coverage', group: 'map', drawnOn: ['overview', 'oldPages'] },
   state_coverage: { writer: 'coverage', group: 'map', drawnOn: ['overview', 'oldPages'] },
@@ -311,19 +364,19 @@ export const METRIC_HOME: Readonly<Record<MetricKey, MetricHome>> = {
   flag_queue_depth: { writer: 'operational', group: 'operations', drawnOn: ['overview'] },
   flag_oldest_open_age_h: { writer: 'operational', group: 'operations', drawnOn: ['overview'] },
   flag_time_to_resolution_h: {
-    writer: 'day',
+    writer: 'dayFlags',
     group: 'operations',
     drawnOn: ['overview', 'oldPages'],
   },
-  support_volume: { writer: 'day', group: 'operations', drawnOn: ['oldPages'] },
-  support_queue_depth: { writer: 'operational', group: 'operations', drawnOn: ['overview'] },
+  support_volume: { writer: 'daySupport', group: 'operations', drawnOn: ['oldPages'] },
+  support_queue_depth: { writer: 'supportQueue', group: 'operations', drawnOn: ['overview'] },
   support_time_to_resolution_h: {
-    writer: 'day',
+    writer: 'daySupport',
     group: 'operations',
     drawnOn: ['overview', 'oldPages'],
   },
   weather_strip_coverage: { writer: 'operational', group: 'operations', drawnOn: ['oldPages'] },
-  photo_orphans: { writer: 'operational', group: 'operations', drawnOn: [] },
+  photo_orphans: { writer: 'photoOrphans', group: 'operations', drawnOn: [] },
   report_rejected_future_skate: { writer: 'counter', group: 'operations', drawnOn: [] },
   // Catalogs
   // The chart is still the old Dashboard's (`CatalogCoverage`); Enrichment dates its last measure.
@@ -350,13 +403,21 @@ const HOUR_MS = 3_600_000;
  * 13 hours, two missed rollups and an hour; the season walk the same; the weekly sweep 8 days.
  */
 export const METRIC_EXPECTED_WITHIN_MS: Readonly<Record<MetricWriter, number | null>> = {
-  day: 13 * HOUR_MS,
+  dayActivity: 13 * HOUR_MS,
+  dayGate: 13 * HOUR_MS,
+  dayHazards: 13 * HOUR_MS,
+  dayFlags: 13 * HOUR_MS,
+  daySupport: 13 * HOUR_MS,
   pulse: 13 * HOUR_MS,
+  pulsePeople: 13 * HOUR_MS,
   textLengths: 13 * HOUR_MS,
   bounties: 13 * HOUR_MS,
   distributions: 13 * HOUR_MS,
-  activity: 13 * HOUR_MS,
+  activeContributors: 13 * HOUR_MS,
+  bountyFunnel: 13 * HOUR_MS,
   operational: 13 * HOUR_MS,
+  supportQueue: 13 * HOUR_MS,
+  photoOrphans: 13 * HOUR_MS,
   seasonReach: 13 * HOUR_MS,
   coverage: 8 * 24 * HOUR_MS,
   counter: null,
@@ -366,7 +427,8 @@ export const METRIC_EXPECTED_WITHIN_MS: Readonly<Record<MetricWriter, number | n
 /**
  * A metric row's payload reduced to numbers (A1 (b), counts only): never a `meta` key or label,
  * since some name bodies. `scalar` as stored; `total` a histogram's or a record's numbers summed
- * (top level only); `parts` how many buckets or numeric entries; `capped` the row says its scan
+ * (top level only, leaving out a marker of which row it is: the season walk's `season` year and
+ * `through` day); `parts` how many buckets or numeric entries; `capped` the row says its scan
  * stopped short (`meta.capped`); `notRecorded` it was saved with no number for that reason.
  */
 export interface MetricDigest {
@@ -378,6 +440,12 @@ export interface MetricDigest {
 }
 
 const finite = (n: unknown): n is number => typeof n === 'number' && Number.isFinite(n);
+
+/**
+ * A row's `meta` entries that say which row it is, not how many of anything: its scan's flag, and
+ * the season walk's season (a year) and the day it counted through. Never summed into a total.
+ */
+const DIGEST_MARKERS: ReadonlySet<string> = new Set(['capped', 'season', 'through']);
 
 /** A stored row's {@link MetricDigest} (pure). */
 export function metricDigestOf(row: {
@@ -399,7 +467,7 @@ export function metricDigestOf(row: {
     total = nums.reduce((a, b) => a + b, 0);
   } else if (meta !== null) {
     const nums = Object.entries(meta)
-      .filter(([k, n]) => k !== 'capped' && finite(n))
+      .filter(([k, n]) => !DIGEST_MARKERS.has(k) && finite(n))
       .map(([, n]) => n as number);
     parts = nums.length;
     total = nums.length === 0 ? null : nums.reduce((a, b) => a + b, 0);
