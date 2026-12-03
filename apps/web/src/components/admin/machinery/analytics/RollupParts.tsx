@@ -49,11 +49,14 @@ export function RollupParts({
       data-slot="rollup-parts"
       title={title}
       {...(Array.isArray(rows) && { count: rows.length })}
-      end={
-        <span className="font-(family-name:--family-mono) text-kick leading-none tracking-micro text-fg3 uppercase">
-          {A.PARTS_END}
-        </span>
-      }
+      // A phone's rule keeps its title whole: the count ends it, without the note.
+      {...(!narrow && {
+        end: (
+          <span className="font-(family-name:--family-mono) text-kick leading-none tracking-micro text-fg3 uppercase">
+            {A.PARTS_END}
+          </span>
+        ),
+      })}
       {...(className !== undefined && { className })}
     >
       {rows === undefined ? (
@@ -75,9 +78,6 @@ export function RollupParts({
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead className="w-(--space-4) pr-0">
-                  <span className="sr-only">{A.COL_OUTCOME}</span>
-                </TableHead>
                 <TableHead>{A.COL_PART}</TableHead>
                 {!narrow && <TableHead>{A.COL_COVERS}</TableHead>}
                 <TableHead align="end">{A.COL_METRICS}</TableHead>
@@ -94,14 +94,15 @@ export function RollupParts({
                   data-state={r.state}
                   data-tone={r.tone}
                 >
-                  <TableCell className="pr-0">
+                  <TableCell lead>
                     <span
                       aria-hidden="true"
                       data-slot="part-square"
-                      className={cn('inline-block size-(--stroke-tick)', SQUARE[r.tone])}
+                      className={cn(
+                        'me-(--space-2_5) inline-block size-(--stroke-tick) align-middle',
+                        SQUARE[r.tone],
+                      )}
                     />
-                  </TableCell>
-                  <TableCell lead>
                     <span data-slot="part-name">{r.part}</span>
                     {narrow && (
                       <span className="block text-assist leading-list text-fg3">
@@ -115,7 +116,7 @@ export function RollupParts({
                     )}
                   </TableCell>
                   {!narrow && (
-                    <TableCell>
+                    <TableCell className="whitespace-nowrap">
                       <span data-slot="part-covers">{r.covers}</span>
                     </TableCell>
                   )}
@@ -167,12 +168,14 @@ function Fullest({ row }: { row: RollupPartRow }) {
   return (
     <span
       data-slot="part-fullest"
-      className="flex min-w-[12rem] flex-col gap-(--space-1)"
+      className="flex min-w-[9rem] flex-col gap-(--space-1)"
       title={`${pct} %`}
     >
       <span className="flex items-baseline justify-between gap-(--space-3)">
-        <span>{f.scan}</span>
-        <span className="font-(family-name:--family-mono) text-mono-sm leading-none text-fg3 tabular-nums">
+        <span className="min-w-0 truncate" title={f.scan}>
+          {f.scan}
+        </span>
+        <span className="shrink-0 font-(family-name:--family-mono) text-mono-sm leading-none whitespace-nowrap text-fg3 tabular-nums">
           {f.rows.toLocaleString('en-US')} / {f.cap.toLocaleString('en-US')}
         </span>
       </span>

@@ -324,6 +324,7 @@ describe('a run’s parts', () => {
       '1 metric written short',
     ]);
     expect(capped[1]?.fullest).toMatchObject({ scan: 'Strip reports', fraction: 1 });
+    expect(capped.every((r) => r.tone === 'warn')).toBe(true);
   });
 
   test('a scan the page doesn’t know yet keeps its own kind', () => {
