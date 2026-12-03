@@ -795,6 +795,9 @@ const ACTION_WORDS: Record<AuditAction, string> = {
   run_cron: 'Ran a cron now',
   // Machinery › Notifications (B01-8g-2): a test to oneself. Words for the copy pass.
   send_test_notification: 'Sent a test notification',
+  // Machinery › Rollovers (B01-8h-2): words for the copy pass.
+  dry_run_rollover: 'Ran a rollover dry run',
+  resume_rollover_pass: 'Resumed the Pre-Season Pass',
   // Machinery › Cost ledger (B01-8f): invoices and rates. Words for the copy pass.
   add_invoice: 'Added invoice',
   change_invoice: 'Changed invoice',

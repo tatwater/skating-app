@@ -627,10 +627,16 @@ export const runStandingRollover = internalAction({
     ),
     /** Test seam: pages one invocation walks before it continues itself. */
     pagesPerCall: v.optional(v.number()),
+    /**
+     * A run already opened for this walk (B01-8h-2): *Dry run now* opens its `importRuns` row in the
+     * press's own transaction, so two presses can't both start one, and hands it here. Absent, the
+     * walk opens its own (the July tick, a `convex run`). Ignored once `cont` carries the run.
+     */
+    runId: v.optional(v.id('importRuns')),
   },
   handler: async (
     ctx,
-    { season, apply, batchSize, cont, pagesPerCall },
+    { season, apply, batchSize, cont, pagesPerCall, runId: opened },
   ): Promise<{
     scanned: number;
     demoted: number;
@@ -642,6 +648,7 @@ export const runStandingRollover = internalAction({
   }> => {
     const runId =
       cont?.runId ??
+      opened ??
       (await ctx.runMutation(internal.importRuns.start, {
         kind: 'standing_rollover',
         label: `standing rollover into ${season}${apply === true ? '' : ' (dry)'}`,

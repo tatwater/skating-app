@@ -80,6 +80,7 @@ describe('the capability map (D217)', () => {
       'machinery.enrichment',
       'machinery.crons',
       'machinery.notifications',
+      'machinery.rollovers',
       'machinery.ledger',
       'season.read',
       'season.settings',

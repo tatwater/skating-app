@@ -73,8 +73,9 @@ export const COPY_PAGE = 100;
 /**
  * The tables `prune` sweeps, in the order it sweeps them (`cronDays` since B01-8e; Notifications' day
  * counter and staff mail since B01-8g-2; the metrics rollup's link records since B01-8h-1; reports
- * no fold reached since D407, a backstop: a folded report is deleted as it is folded). Each keeps a
- * required `keepUntil` and a `by_keep_until`.
+ * no fold reached since D407, a backstop: a folded report is deleted as it is folded; the standing
+ * walks' going-dormant pages since B01-8h-2). Each keeps a required `keepUntil` and a
+ * `by_keep_until`.
  */
 export const PRUNED_TABLES = [
   'cronTicks',
@@ -85,6 +86,7 @@ export const PRUNED_TABLES = [
   'staffEmails',
   'metricRollupLinks',
   'cronRunReports',
+  'rolloverDormantPages',
 ] as const;
 type PrunedTable = (typeof PRUNED_TABLES)[number];
 

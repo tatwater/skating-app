@@ -30,6 +30,7 @@ import {
   DEDUP_REASONS,
   DELETION_STAGES,
   DEPTH_SOURCES,
+  DORMANT_ORDERS,
   ELEVATION_SOURCES,
   HAZARD_TYPES,
   ICE_TYPES,
@@ -6171,6 +6172,47 @@ export default defineSchema({
     // neither index is sparse: read each with `eq` on a defined value only, never a bare range.
     .index('by_listed_started', ['listedIn', 'startedAt'])
     .index('by_parent', ['parentRunId', 'startedAt']),
+
+  /**
+   * **A standing walk's going-dormant list, one page of it** (B01-8h-2, the founder's V2 (c),
+   * provisional D422): every body the July pass made dormant — or a dry run would — kept whole, in
+   * pages of at most core's `DORMANT_PAGE_ENTRIES` (500: under the 8,192-item array cap, and about
+   * 300 KB at the entry's worst, under the 1 MiB document limit). Written by the walk as it goes
+   * (`lib/rolloverDormant.writeDormantPage`, its one writer), read one page at a time when the
+   * season's detail is opened (`machineryRollovers.dormantPage`). A place's name, states, area and
+   * completeness: never a person.
+   *
+   * `order` says how the run's pages read: `areaDesc` for a dry run (it walks the library's active
+   * lane largest first, provisional D421), `walk` for the July pass (by id; each page sorted largest
+   * first within itself). Kept past the run's finish by core's `dormantKeepUntil` (a dry run's 30
+   * days, the July pass's 400) and swept by *prune cron records* past `keepUntil`.
+   */
+  rolloverDormantPages: defineTable({
+    runId: v.id('importRuns'),
+    /** The season the walk rolled (or would roll) into. */
+    season: v.number(),
+    /** `false` for a dry run (nothing was made dormant). */
+    applied: v.boolean(),
+    /** 0, 1, 2… in the order written. */
+    page: v.number(),
+    order: literals(DORMANT_ORDERS),
+    entries: v.array(
+      v.object({
+        waterBodyId: v.id('waterBodies'),
+        /** Cut to core's `DORMANT_NAME_MAX` at the write. */
+        name: v.string(),
+        /** At most core's `DORMANT_STATES_MAX`. */
+        states: v.array(v.string()),
+        areaSqM: v.union(v.number(), v.null()),
+        completeHave: v.union(v.number(), v.null()),
+        completeOf: v.union(v.number(), v.null()),
+      }),
+    ),
+    writtenAt: v.number(),
+    keepUntil: v.number(),
+  })
+    .index('by_run_page', ['runId', 'page'])
+    .index('by_keep_until', ['keepUntil']),
 
   /**
    * A run's log, line by line (D341, B01-8a): what the run logger saw — start, stages, the counts at
