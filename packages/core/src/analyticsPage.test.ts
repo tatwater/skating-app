@@ -14,6 +14,7 @@ import {
   ROLLUP_DATED_LINKS,
   ROLLUP_LINK_KINDS,
   ROLLUP_LINK_OWED_MS,
+  ROLLUP_OUTSIDE_LINKS,
   type RollupLinkKind,
   rollupLinkMetrics,
   rollupLinkOwedUntil,
@@ -91,6 +92,16 @@ describe('every metric’s home', () => {
   test('a dated link is a metric-writing link', () => {
     for (const link of ROLLUP_DATED_LINKS)
       expect(rollupLinkMetrics(link).length).toBeGreaterThan(0);
+  });
+});
+
+describe('the links that read an outside service', () => {
+  test('are rollup links that write no metric, so a refusal never marks a metric failed', () => {
+    expect(ROLLUP_OUTSIDE_LINKS).toEqual(['r2Storage']);
+    for (const link of ROLLUP_OUTSIDE_LINKS) {
+      expect(ROLLUP_LINK_KINDS).toContain(link);
+      expect(rollupLinkMetrics(link)).toEqual([]);
+    }
   });
 });
 

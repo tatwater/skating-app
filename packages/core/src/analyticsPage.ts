@@ -144,6 +144,14 @@ export const ROLLUP_LINK_KINDS = [
 ] as const;
 export type RollupLinkKind = (typeof ROLLUP_LINK_KINDS)[number];
 
+/**
+ * **The links that read an outside service** (the R2 meter's read, from Cloudflare). One refused is
+ * the service's trouble, not ours: the link is kept `failed` with its plain cause, its line is amber
+ * (*reading not recorded*), it counts `linksFailed`, and **the run stays OK** (D399, register Ma237).
+ * The server's link writer and the page read this one list.
+ */
+export const ROLLUP_OUTSIDE_LINKS = ['r2Storage'] as const satisfies readonly RollupLinkKind[];
+
 /** The links that cover one UTC day, run for yesterday and for today. */
 export const ROLLUP_DATED_LINKS = [
   'dayActivity',

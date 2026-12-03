@@ -7,7 +7,7 @@ import { type FamilySearch, familyHref, familySearchValidator } from '../family/
  * Health's `?job=` for these crons lands here once the page is built, Ma105) and two more:
  *
  * - `show` — one of the list's two *By hand* rows: `backfill` (the rollups' backfill, a
- *   developer's command, never a button: A3 (a)) or `catalog` (the laptop's 3DHP measure);
+ *   developer's command, never a button: D403) or `catalog` (the laptop's 3DHP measure);
  * - `metric` — a metric of core's `METRICS` whose 14 days are open in *What we track*.
  *
  * What the list selects ({@link selectionOf}): a cron when `job` is set (it wins), else a *By hand*
