@@ -104,9 +104,10 @@ export function StaffMailView({
   const [chosen, setChosen] = useState(selected !== undefined);
   // A record named later (a test just sent opens *To staff* on it) opens its detail too.
   const [named, setNamed] = useState(selected);
+  // A selection cleared (the browser's Back to the list) closes it again.
   if (selected !== named) {
     setNamed(selected);
-    if (selected !== undefined) setChosen(true);
+    setChosen(selected !== undefined);
   }
   const mail = status === 'view' ? (read?.mail ?? []) : [];
   const rows = useMemo(() => mail.map((m) => rowViewOf(m, now, timeZone)), [mail, now, timeZone]);

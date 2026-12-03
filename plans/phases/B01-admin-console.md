@@ -29864,6 +29864,13 @@ governor's calls (D397):
   writes rolled back, so nothing was scheduled or sent): admin A pressed, then A again → *You just sent
   a test. Give it a minute.*; admin C, a second later → accepted (2 reads); B, who had pressed a moment
   before → refused. **Not proven**: the page signed in, live (Ma229, as Ma186); a real send or receipt.
+- **Greptile's first review** (4/5, three findings, all fixed with tests): the re-check's *Still true*
+  subtracted the flush's failed rows twice (its `rows` are the rows it settled; only the retry's
+  `tried` counts failures); a run of several passes compared its summed reads with one pass's budget
+  (*6,000 of 3,000*; now *across 3 passes*, *Each pass stops by 3,000*); on a phone, the browser's Back
+  to a URL without `mail` left *To staff*'s record open (a story, mutation-checked). **CI** caught a
+  *To staff* wiring test that read the rows' times in New York's zone; it reads them through the
+  model's own rule now, and passes in UTC, GMT+11 and GMT−14.
 - **Size**: ~7,000 lines over ~65 files, past the ~5,000 guide: the page, its two builders' halves, the
   turn-on and the stories are one review (D391's split put the record in #227).
 - **Gates**: `pnpm check-types`; Biome; core; guards; the convex files touched (`machineryNotifications`,

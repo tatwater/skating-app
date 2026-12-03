@@ -25,6 +25,8 @@ export type StaffBoardProps = {
   status?: 'loading' | 'failed' | 'view';
   /** The record selected at the start (the URL's `mail`). */
   initial?: string;
+  /** A stand-in for the browser's Back: clears the selection as a URL without `mail` would. */
+  browserBack?: boolean;
   className?: string;
 };
 
@@ -41,6 +43,7 @@ export function StaffBoard({
   read = STAFF_MAIL,
   status = 'view',
   initial,
+  browserBack = false,
   className = 'h-[42rem] w-[71.25rem]',
 }: StaffBoardProps) {
   const [selected, setSelected] = useState(initial);
@@ -62,6 +65,11 @@ export function StaffBoard({
           timeZone={ZONE}
         />
       </div>
+      {browserBack && (
+        <button type="button" data-slot="browser-back" onClick={() => setSelected(undefined)}>
+          Back
+        </button>
+      )}
       <Toaster />
       <FailedToast on={status === 'failed'} />
     </>

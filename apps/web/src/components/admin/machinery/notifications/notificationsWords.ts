@@ -166,6 +166,9 @@ export const ONE_PASS = 'All in one pass';
 export const STAT_READS = 'Reads';
 export const readsOf = (budget: number) => `of ${n(budget)}`;
 export const READ_BUDGET = 'The flush’s read budget';
+/** A run of several passes: its reads summed across them, each held to the budget alone. */
+export const readsAcross = (passes: number) => `across ${n(passes)} passes`;
+export const perPassBudget = (budget: number) => `Each pass stops by ${n(budget)}`;
 export const STAT_BATCHES = 'Delivery batches';
 export const batchSize = (rows: number) => `Up to ${n(rows)} rows each`;
 

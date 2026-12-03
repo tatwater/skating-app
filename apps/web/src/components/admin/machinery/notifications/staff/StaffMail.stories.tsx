@@ -223,6 +223,23 @@ export const Phone: Story = {
 
 export const PhoneLight: Story = { ...light, args: Phone.args, play: Phone.play };
 
+/** A phone: the browser's Back to a URL without `mail` closes the record, back to the list. */
+export const PhoneBrowserBack: Story = {
+  args: { ...phone, browserBack: true },
+  play: async ({ canvasElement }) => {
+    const board = slot(canvasElement, 'staff-board');
+    await waitFor(() => expect(board.querySelector('[data-narrow]')).not.toBeNull());
+    const detail = must(board.querySelector<HTMLElement>('[data-pane="detail"]'));
+    await userEvent.click(
+      within(listOf(board)).getByRole('option', { name: /Imagery needs a look/ }),
+    );
+    await waitFor(() => expect(detail).toBeVisible());
+    await userEvent.click(slot(canvasElement, 'browser-back'));
+    await waitFor(() => expect(listOf(board)).toBeVisible());
+    await expect(detail).not.toBeVisible();
+  },
+};
+
 /** A phone opened on a record (the page's *Send a test* opens To staff on its test). */
 export const PhoneOnARecord: Story = {
   args: { ...phone, read: STAFF_MAIL_PENDING, initial: STAFF_MAIL_PENDING.mail[0]?.id ?? '' },

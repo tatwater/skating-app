@@ -223,6 +223,25 @@ describe('a tick’s detail', () => {
     expect(tickStatsOf(flushRun(NOW, {}, { durationMs: 38 }))[1]?.sub).toBe('38 ms');
   });
 
+  it('a run of several passes reads its total across them, the budget each pass’s', () => {
+    const many = tickStatsOf(flushRun(NOW, { written: 900, reads: 6_000, passes: 2 }));
+    expect(many.find((s) => s.key === 'reads')).toMatchObject({
+      value: '6,000',
+      unit: N.readsAcross(3),
+      sub: N.perPassBudget(3_000),
+    });
+  });
+
+  it('the re-check: the flush’s settled rows less what dropped; the retry’s tried less its failures', () => {
+    const still = (counts: Record<string, number>) =>
+      tickFlowOf(flushRun(NOW, counts), ZONE)[1]?.plates.find((p) => p.key === 'true')?.value;
+    // The flush's fallback wrote one row and failed another: `rows` holds only the one it settled.
+    expect(still({ rows: 1, written: 1, failed: 1 })).toBe('1');
+    expect(still({ rows: 7, written: 4, dropped: 1 })).toBe('6');
+    // The retry tried three, one failed again and one dropped.
+    expect(still({ tried: 3, written: 1, dropped: 1, failed: 1 })).toBe('1');
+  });
+
   it('end to end: due, re-check, inboxes, sent on, after 15 min', () => {
     const flow = tickFlowOf(DIGEST_TICK, ZONE);
     expect(flow.map((c) => c.label)).toEqual([

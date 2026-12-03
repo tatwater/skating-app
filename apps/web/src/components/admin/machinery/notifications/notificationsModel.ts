@@ -366,8 +366,9 @@ export function tickStatsOf(run: NotificationRunView): FamilyStatView[] {
       key: 'reads',
       label: N.STAT_READS,
       value: fig(c(k, 'reads')),
-      unit: N.readsOf(NOTIFICATIONS_FLUSH_READ_BUDGET),
-      sub: N.READ_BUDGET,
+      // The budget is each pass's: a run of several passes says its total across them.
+      unit: passes > 1 ? N.readsAcross(passes) : N.readsOf(NOTIFICATIONS_FLUSH_READ_BUDGET),
+      sub: passes > 1 ? N.perPassBudget(NOTIFICATIONS_FLUSH_READ_BUDGET) : N.READ_BUDGET,
     });
   }
   stats.push({
@@ -400,13 +401,16 @@ export type FlowColumn = { key: string; label: string; plates: FlowPlate[] };
  */
 export function tickFlowOf(run: NotificationRunView, timeZone?: string): FlowColumn[] {
   const k = run.counts;
-  const rows = c(k, 'rows') || c(k, 'tried');
+  // The flush's `rows` are the rows it settled (a row that failed isn't among them); the retry's
+  // `tried` counts every row it tried, the failed ones too.
+  const settled = c(k, 'rows') > 0 || !(k !== null && 'tried' in k);
+  const rows = settled ? c(k, 'rows') : c(k, 'tried');
   const written = c(k, 'written');
   const drop = c(k, 'dropped');
   const exp = c(k, 'expired');
   const fail = c(k, 'failed');
   const park = c(k, 'parked');
-  const stillTrue = Math.max(0, rows - drop - exp - fail);
+  const stillTrue = Math.max(0, rows - drop - exp - (settled ? 0 : fail));
   const owed = owedOf(run);
   const until = typeof run.owedUntil === 'number' ? clock(run.owedUntil, timeZone) : null;
 

@@ -20,6 +20,7 @@ import {
   SUPPORT,
   TEST_DONE,
 } from './staffFixtures';
+import { whenOf } from './staffMailModel';
 import * as W from './staffWords';
 
 /**
@@ -133,9 +134,14 @@ describe('the list', () => {
     mount();
     const rows = options();
     expect(rows).toHaveLength(STAFF_MAIL.mail.length);
-    expect(rows[0]).toHaveTextContent(/Test.*Test send.*13:47.*2 phones · 2 ok · Email accepted/);
-    expect(rows[1]).toHaveTextContent(/Imagery.*Imagery needs a look.*Tue 13 Oct.*Admins · 2 of 2/);
-    expect(rows[2]).toHaveTextContent(/Alert.*New support ticket.*Mon 12 Oct.*Founder’s address/);
+    // Each row's time is the viewer's clock (the runner's zone here): read through the model's rule.
+    const when = (at: number) => whenOf(at, NOW);
+    expect(rows[0]).toHaveTextContent(/Test.*Test send.*2 phones · 2 ok · Email accepted/);
+    expect(rows[0]).toHaveTextContent(when(TEST_DONE.sentAt));
+    expect(rows[1]).toHaveTextContent(/Imagery.*Imagery needs a look.*Admins · 2 of 2/);
+    expect(rows[1]).toHaveTextContent(when(IMAGERY.sentAt));
+    expect(rows[2]).toHaveTextContent(/Alert.*New support ticket.*Founder’s address/);
+    expect(rows[2]).toHaveTextContent(when(SUPPORT.sentAt));
     const watch = rows.find((r) => r.textContent?.includes('Ice watch started'));
     expect(watch).toHaveTextContent(
       /Ice watch.*Season watch · Ice watch started.*Every active staff member · 3 of 3/,
