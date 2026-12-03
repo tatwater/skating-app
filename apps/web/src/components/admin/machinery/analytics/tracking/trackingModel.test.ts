@@ -9,6 +9,7 @@ import {
   METRIC_WRITERS,
   type MetricDigest,
   type MetricKey,
+  metricDigestOf,
   ROLLUP_LINK_KINDS,
 } from '@skating/core';
 import fc from 'fast-check';
@@ -282,6 +283,14 @@ describe('the newest value’s line', () => {
     );
     expect(newestLine('reports_created', null)).toBe(T.NONE);
     expect(newestLine('most_reported', d({}))).toBe(T.NO_FIGURE);
+  });
+  it('never adds bodies and reports into one number: coverage by state has no one-line figure', () => {
+    const coverage = metricDigestOf({
+      metric: 'state_coverage',
+      meta: { 'VT:bodies': 900, 'VT:reports': 40 },
+    });
+    expect(newestLine('state_coverage', coverage)).toBe(T.NO_FIGURE);
+    expect(newestLine('state_coverage', coverage)).not.toMatch(/940/);
   });
 });
 

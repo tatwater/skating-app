@@ -214,6 +214,11 @@ describe('catalog', () => {
       total: 5,
       parts: 2,
     });
+    // Bodies and reports are never added into one number: the coverage record has no total.
+    expect(out.metrics.find((m) => m.metric === 'state_coverage')?.digest).toMatchObject({
+      total: null,
+      parts: 4,
+    });
   });
 
   test('coverage: the bands’ total, and the listed states counted (not named, unknown left out)', async () => {

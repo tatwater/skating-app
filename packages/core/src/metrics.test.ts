@@ -146,6 +146,19 @@ describe('the metric vocabulary', () => {
     }
   });
 
+  it('describes every metric in plain words — the console draws them, so no code names', () => {
+    // A backtick, a field path (`meta.capped`), a constant (`POINT_WEIGHTS`), a camelCase or a
+    // snake_case name, a setting's value (`=6`), a decision number or a phase token: the page draws
+    // the description to a person, not a developer.
+    const code =
+      /`|\bmeta\.|\b[A-Z][A-Z0-9]*_[A-Z0-9_]+\b|\b[a-z]+[A-Z][A-Za-z0-9]*\b|\b[a-z]+_[a-z_]+\b|=\d|\bD\d{1,3}\b|\b[AB]\d{2}|\bPhase[- ]\d|§/;
+    for (const key of METRIC_KEYS) {
+      expect({ key, description: METRICS[key].description }).not.toEqual(
+        expect.objectContaining({ description: expect.stringMatching(code) }),
+      );
+    }
+  });
+
   it('splits the keys into exactly three families, so every metric has exactly one writer', () => {
     // The real invariant is not "there are two families" but "no key is left without a writer, and
     // no key has two". A third family (A07a's external catalog measurements) is admitted by naming

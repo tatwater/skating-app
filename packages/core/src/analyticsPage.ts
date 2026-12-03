@@ -463,8 +463,20 @@ const finite = (n: unknown): n is number => typeof n === 'number' && Number.isFi
  */
 const DIGEST_MARKERS: ReadonlySet<string> = new Set(['capped', 'season', 'through']);
 
-/** A stored row's {@link MetricDigest} (pure). */
+/**
+ * **The records whose parts are different kinds of count**, so no one total is honest: coverage by
+ * state lists each state's bodies beside its reports, and the season's reach counts reports, people
+ * and bodies side by side. Their digest keeps how many parts it holds and says no total; the page
+ * says it has no one-line figure, never bodies and reports added into one number.
+ */
+export const METRIC_DIGEST_NO_TOTAL: ReadonlySet<MetricKey> = new Set<MetricKey>([
+  'state_coverage',
+  'season_reach',
+]);
+
+/** A stored row's {@link MetricDigest} (pure); `metric`, when given, says whether it has a total. */
 export function metricDigestOf(row: {
+  metric?: string;
   scalar?: number;
   buckets?: readonly number[];
   meta?: unknown;
@@ -490,7 +502,8 @@ export function metricDigestOf(row: {
       .filter(([k, n]) => !DIGEST_MARKERS.has(k) && finite(n))
       .map(([, n]) => n as number);
     parts = nums.length;
-    total = nums.length === 0 ? null : nums.reduce((a, b) => a + b, 0);
+    const mixed = METRIC_DIGEST_NO_TOTAL.has(row.metric as MetricKey);
+    total = nums.length === 0 || mixed ? null : nums.reduce((a, b) => a + b, 0);
   }
   const nothing = meta?.capped === true || (missing > 0 && missing === entries.length);
   return { scalar, total, parts, capped, notRecorded: nothing && scalar === null && parts === 0 };

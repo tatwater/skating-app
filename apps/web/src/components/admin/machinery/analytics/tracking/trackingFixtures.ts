@@ -94,7 +94,7 @@ function writtenAt(metric: MetricKey, rollupAt: number, now: number): number {
 
 /** One metric's newest row: its payload's digest, written at `at`. */
 export function rowAt(metric: MetricKey, at: number, payload = payloadOf(metric)): MetricLatestRow {
-  return { metric, date: key(at), updatedAt: at, digest: metricDigestOf(payload) };
+  return { metric, date: key(at), updatedAt: at, digest: metricDigestOf({ metric, ...payload }) };
 }
 
 const never = (metric: MetricKey): MetricLatestRow => ({
