@@ -124,6 +124,32 @@ describe('a metric row as numbers', () => {
     expect(JSON.stringify(named)).not.toContain('Mascoma');
   });
 
+  test('a text-length kind at its cap (saved as null) makes the row short; every kind, not recorded', () => {
+    const kind = { writes: 3, bands: { to50: 3 }, longest: 40, cap: 280 };
+    const one = metricDigestOf({
+      meta: { report_notes: null, photo_caption: kind, flag_note: kind },
+    });
+    expect(one).toMatchObject({ capped: true, notRecorded: false });
+    const all = metricDigestOf({
+      meta: { report_notes: null, photo_caption: null, flag_note: null },
+    });
+    expect(all).toMatchObject({ capped: true, notRecorded: true });
+    const now = Date.UTC(2026, 11, 2, 14);
+    expect(
+      metricFreshnessOf(
+        {
+          metric: 'text_lengths',
+          updatedAt: now - 60_000,
+          digest: one,
+          writerFailed: false,
+          partialInLastRun: false,
+        },
+        now,
+      ),
+    ).toBe('partial');
+    expect(metricDigestOf({ meta: { photo_caption: kind, flag_note: kind } }).capped).toBe(false);
+  });
+
   test('the season walk’s year and day mark the row, never add to its total', () => {
     // `season_reach`: its only top-level number is the season; its counts are nested.
     expect(

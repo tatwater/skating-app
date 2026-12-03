@@ -436,7 +436,8 @@ export const METRIC_EXPECTED_WITHIN_MS: Readonly<Record<MetricWriter, number | n
  * since some name bodies. `scalar` as stored; `total` a histogram's or a record's numbers summed
  * (top level only, leaving out a marker of which row it is: the season walk's `season` year and
  * `through` day); `parts` how many buckets or numeric entries; `capped` the row says its scan
- * stopped short (`meta.capped`); `notRecorded` it was saved with no number for that reason.
+ * stopped short (`meta.capped`, or a part saved as `null`: a text-length kind at its cap);
+ * `notRecorded` it was saved with no number for that reason (every part `null`).
  */
 export interface MetricDigest {
   scalar: number | null;
@@ -465,7 +466,11 @@ export function metricDigestOf(row: {
     typeof row.meta === 'object' && row.meta !== null && !Array.isArray(row.meta)
       ? (row.meta as Record<string, unknown>)
       : null;
-  const capped = meta?.capped === true;
+  // A part saved as `null` is one whose read stopped at its cap (the text lengths' kinds; the season
+  // walk's first-timers it couldn't tell): the row is short there.
+  const entries = meta === null ? [] : Object.entries(meta).filter(([k]) => !DIGEST_MARKERS.has(k));
+  const missing = entries.filter(([, n]) => n === null).length;
+  const capped = meta?.capped === true || missing > 0;
   let total: number | null = null;
   let parts = 0;
   if (row.buckets !== undefined) {
@@ -479,7 +484,8 @@ export function metricDigestOf(row: {
     parts = nums.length;
     total = nums.length === 0 ? null : nums.reduce((a, b) => a + b, 0);
   }
-  return { scalar, total, parts, capped, notRecorded: capped && scalar === null && parts === 0 };
+  const nothing = meta?.capped === true || (missing > 0 && missing === entries.length);
+  return { scalar, total, parts, capped, notRecorded: nothing && scalar === null && parts === 0 };
 }
 
 /**
