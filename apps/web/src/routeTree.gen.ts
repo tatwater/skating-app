@@ -47,6 +47,7 @@ import { Route as SkaterWaterIdRouteImport } from './routes/_skater.water.$id'
 import { Route as AdminBodyIdRouteImport } from './routes/admin.body.$id'
 import { Route as AdminMachineryIndexRouteImport } from './routes/admin.machinery.index'
 import { Route as AdminMachineryAerialRouteImport } from './routes/admin.machinery.aerial'
+import { Route as AdminMachineryAnalyticsRouteImport } from './routes/admin.machinery.analytics'
 import { Route as AdminMachineryCorpusRouteImport } from './routes/admin.machinery.corpus'
 import { Route as AdminMachineryEnrichmentRouteImport } from './routes/admin.machinery.enrichment'
 import { Route as AdminMachineryHealthRouteImport } from './routes/admin.machinery.health'
@@ -252,6 +253,11 @@ const AdminMachineryAerialRoute = AdminMachineryAerialRouteImport.update({
   path: '/aerial',
   getParentRoute: () => AdminMachineryRoute,
 } as any)
+const AdminMachineryAnalyticsRoute = AdminMachineryAnalyticsRouteImport.update({
+  id: '/analytics',
+  path: '/analytics',
+  getParentRoute: () => AdminMachineryRoute,
+} as any)
 const AdminMachineryCorpusRoute = AdminMachineryCorpusRouteImport.update({
   id: '/corpus',
   path: '/corpus',
@@ -366,6 +372,7 @@ export interface FileRoutesByFullPath {
   '/water/$id': typeof SkaterWaterIdRoute
   '/admin/body/$id': typeof AdminBodyIdRoute
   '/admin/machinery/aerial': typeof AdminMachineryAerialRoute
+  '/admin/machinery/analytics': typeof AdminMachineryAnalyticsRoute
   '/admin/machinery/corpus': typeof AdminMachineryCorpusRoute
   '/admin/machinery/enrichment': typeof AdminMachineryEnrichmentRoute
   '/admin/machinery/health': typeof AdminMachineryHealthRoute
@@ -417,6 +424,7 @@ export interface FileRoutesByTo {
   '/water/$id': typeof SkaterWaterIdRoute
   '/admin/body/$id': typeof AdminBodyIdRoute
   '/admin/machinery/aerial': typeof AdminMachineryAerialRoute
+  '/admin/machinery/analytics': typeof AdminMachineryAnalyticsRoute
   '/admin/machinery/corpus': typeof AdminMachineryCorpusRoute
   '/admin/machinery/enrichment': typeof AdminMachineryEnrichmentRoute
   '/admin/machinery/health': typeof AdminMachineryHealthRoute
@@ -473,6 +481,7 @@ export interface FileRoutesById {
   '/_skater/water/$id': typeof SkaterWaterIdRoute
   '/admin/body/$id': typeof AdminBodyIdRoute
   '/admin/machinery/aerial': typeof AdminMachineryAerialRoute
+  '/admin/machinery/analytics': typeof AdminMachineryAnalyticsRoute
   '/admin/machinery/corpus': typeof AdminMachineryCorpusRoute
   '/admin/machinery/enrichment': typeof AdminMachineryEnrichmentRoute
   '/admin/machinery/health': typeof AdminMachineryHealthRoute
@@ -529,6 +538,7 @@ export interface FileRouteTypes {
     | '/water/$id'
     | '/admin/body/$id'
     | '/admin/machinery/aerial'
+    | '/admin/machinery/analytics'
     | '/admin/machinery/corpus'
     | '/admin/machinery/enrichment'
     | '/admin/machinery/health'
@@ -580,6 +590,7 @@ export interface FileRouteTypes {
     | '/water/$id'
     | '/admin/body/$id'
     | '/admin/machinery/aerial'
+    | '/admin/machinery/analytics'
     | '/admin/machinery/corpus'
     | '/admin/machinery/enrichment'
     | '/admin/machinery/health'
@@ -635,6 +646,7 @@ export interface FileRouteTypes {
     | '/_skater/water/$id'
     | '/admin/body/$id'
     | '/admin/machinery/aerial'
+    | '/admin/machinery/analytics'
     | '/admin/machinery/corpus'
     | '/admin/machinery/enrichment'
     | '/admin/machinery/health'
@@ -938,6 +950,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AdminMachineryAerialRouteImport
       parentRoute: typeof AdminMachineryRoute
     }
+    '/admin/machinery/analytics': {
+      id: '/admin/machinery/analytics'
+      path: '/analytics'
+      fullPath: '/admin/machinery/analytics'
+      preLoaderRoute: typeof AdminMachineryAnalyticsRouteImport
+      parentRoute: typeof AdminMachineryRoute
+    }
     '/admin/machinery/corpus': {
       id: '/admin/machinery/corpus'
       path: '/corpus'
@@ -1087,6 +1106,7 @@ const SkaterRouteWithChildren =
 
 interface AdminMachineryRouteChildren {
   AdminMachineryAerialRoute: typeof AdminMachineryAerialRoute
+  AdminMachineryAnalyticsRoute: typeof AdminMachineryAnalyticsRoute
   AdminMachineryCorpusRoute: typeof AdminMachineryCorpusRoute
   AdminMachineryEnrichmentRoute: typeof AdminMachineryEnrichmentRoute
   AdminMachineryHealthRoute: typeof AdminMachineryHealthRoute
@@ -1100,6 +1120,7 @@ interface AdminMachineryRouteChildren {
 
 const AdminMachineryRouteChildren: AdminMachineryRouteChildren = {
   AdminMachineryAerialRoute: AdminMachineryAerialRoute,
+  AdminMachineryAnalyticsRoute: AdminMachineryAnalyticsRoute,
   AdminMachineryCorpusRoute: AdminMachineryCorpusRoute,
   AdminMachineryEnrichmentRoute: AdminMachineryEnrichmentRoute,
   AdminMachineryHealthRoute: AdminMachineryHealthRoute,
