@@ -809,6 +809,31 @@ describe('a change of schedule is never a late spell (D407)', () => {
     expect(again?.scheduleChangedAt).toBe(T0 + 2 * HOUR);
   });
 
+  test('recorder to rollup: a first new tick with milliseconds stamps the change, and its day reads no spell', async () => {
+    const t = harness();
+    const job = 'prune bounty gate events';
+    const day = TODAY - DAY;
+    const first = day + 6 * HOUR + 50 * MINUTE + 2_123;
+    await seedTicks(t, job, [{ at: day - 2 * DAY + 10 * HOUR, code: OK }]);
+    await t.run((ctx) =>
+      ctx.db.insert('cronHeartbeats', {
+        job,
+        lastTickAt: day - 2 * DAY + 10 * HOUR,
+        scheduleKey: '{"every":{"hours":24}}',
+      }),
+    );
+    // The first tick under the new schedule, as the recorder writes it (the row keeps whole seconds).
+    await t.run((ctx) => recorder.recordTick(ctx, entryOf(job), worked(first)));
+    await t.run((ctx) => rollup.days(ctx, T0));
+    const row = await t.run((ctx) =>
+      ctx.db
+        .query('cronDays')
+        .withIndex('by_day', (q) => q.eq('day', day))
+        .first(),
+    );
+    expect(row?.jobs.find((j) => j.job === job)).toBeUndefined();
+  });
+
   test('an older tick recorded late never stamps a change: it may have run under the old schedule', async () => {
     const t = harness();
     const job = 'prune bounty gate events';

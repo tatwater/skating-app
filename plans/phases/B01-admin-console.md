@@ -30152,13 +30152,13 @@ that list. The builders' territories were disjoint; then the seams, the turn-on 
   the page lands; and the lane's jobs' ticks wake a lane whose fold died with reports waiting, before
   they settle (`wakeIfWaiting`, one range). A report written in the second before its run's settle is
   folded after it and so reads as late in the run's lines; its counts land once.
-- **Mutation checks**: 23, each failing a test — the reporter writing the run itself, the wake writing
+- **Mutation checks**: 24, each failing a test — the reporter writing the run itself, the wake writing
   a pending lane, the fold keeping its reports or dropping its run-less ones, no late rule, no token
   check, no linger, a full page waiting, the fold idling after finding reports, `owed` not counted
   down, a failure not marked, the delivery day not added, the recorder not waking, reports not pruned,
   a fold not isolated, the settle never waking, the line room capped at one report's, the day rollup
   judging the change's gap from the old tick or not at all, the watch ignoring a reschedule, an older
-  tick stamping a change, a row from before the widen read as a change.
+  tick stamping a change, a row from before the widen read as a change, the change compared in milliseconds against ticks kept in seconds (Greptile).
 
 #### Machinery follow-ups (the register)
 

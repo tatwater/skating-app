@@ -226,16 +226,19 @@ export function dayJobOf(
   let stalledSpells = 0;
   let stalledMs = 0;
   const points = [...(before !== null && before < day ? [before] : []), ...inDay.map((t) => t.at)];
+  // At the tick rows' precision (whole seconds, `packTick`): a change stamped by a tick at 06:50:02.123
+  // is that tick, which the row keeps as 06:50:02.
+  const changedAt = scheduleChangedAt === null ? null : Math.floor(scheduleChangedAt / 1000) * 1000;
   for (let i = 0; i < points.length; i++) {
     const next = i + 1 < points.length ? (points[i + 1] as number) : null;
     const b = next ?? end;
     // The gap across a change of schedule (its next tick, if any, at or after the change) is judged
     // from the change: the new schedule's first due time after it, never one before it.
     const across =
-      scheduleChangedAt !== null &&
-      (points[i] as number) < scheduleChangedAt &&
-      (next ?? Number.POSITIVE_INFINITY) >= scheduleChangedAt;
-    const a = across ? (scheduleChangedAt as number) : (points[i] as number);
+      changedAt !== null &&
+      (points[i] as number) < changedAt &&
+      (next ?? Number.POSITIVE_INFINITY) >= changedAt;
+    const a = across ? (changedAt as number) : (points[i] as number);
     const { lateAt, stallAt } = spellThresholds(schedule, quietFloorMs, a);
     const clip = (from: number, to: number) => Math.max(0, Math.min(to, end) - Math.max(from, day));
     const stalled = clip(stallAt, b);
