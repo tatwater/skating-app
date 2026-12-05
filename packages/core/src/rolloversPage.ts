@@ -1,5 +1,5 @@
 /**
- * **Machinery › Rollovers' pure rules** (B01-8h-2, provisional D420–D428): the two once-a-year jobs
+ * **Machinery › Rollovers' pure rules** (B01-8h-2, D409–D419): the two once-a-year jobs
  * that carry the corpus from one season into the next, their windows, the countdown to the next one,
  * the standing walk's record (its live beat, the going-dormant list it keeps in pages), and the words
  * the page's two presses refuse with.
@@ -50,7 +50,7 @@ export const ROLLOVER_JOB_KEY: Readonly<Record<RolloverJob, 'standing' | 'recurr
 export const STANDING_WINDOW_DAYS = 14;
 
 /**
- * **The two daily checks' fixed UTC times** (provisional D424, after D379's rule for daily jobs; were
+ * **The two daily checks' fixed UTC times** (D412, after D379's rule for daily jobs; were
  * 24-hour intervals from the deploy's phase, so the page could say neither *checked* nor *next*).
  * 03:00 and 03:05 UTC: clear of every other fixed-time cron (the six-hourly prunes' 02:05–02:25, the
  * weekly 05:00 walks, 06:00–06:55, 07:00, 07:15, 09:40–11:30). The first check of 1 July is the first
@@ -139,7 +139,7 @@ export function rolloverCountdown(now: number): RolloverCountdown {
 export const STANDING_BEAT_MS = MINUTE_MS;
 
 /**
- * **The going-dormant list, kept whole, in pages** (the founder's V2 (c), provisional D422): every body
+ * **The going-dormant list, kept whole, in pages** (the founder's V2 (c), D410): every body
  * a standing walk made (or, dry, would make) dormant, as one `rolloverDormantPages` row per this many
  * entries — under Convex's 8,192-item array cap with room, and at the entry's worst
  * ({@link DORMANT_ENTRY_MAX_BYTES}) about 300 KB, under the 1 MiB document limit with room.
@@ -171,14 +171,6 @@ export interface DormantEntry {
 }
 
 /**
- * How a stored list is ordered: `areaDesc` — largest first across every page (a dry run walks the
- * library's active lane largest first, provisional D421); `walk` — the order the July pass reached
- * them (it walks the whole corpus by id), each page sorted largest first within itself.
- */
-export const DORMANT_ORDERS = ['areaDesc', 'walk'] as const;
-export type DormantOrder = (typeof DORMANT_ORDERS)[number];
-
-/**
  * How long a walk's going-dormant pages are kept past its finish: a dry run's 30 days (the preview is
  * for the coming July, and a newer dry run replaces it); the July pass's 400 days (its list stays
  * until the next July's has been written). Swept by *prune cron records* past `keepUntil`.
@@ -202,18 +194,51 @@ export function dormantName(name: string): string {
 // ── The presses ──────────────────────────────────────────────────────────────────────────────────
 
 /**
- * *Dry run now* is refused within this long of the last dry run's finish (the founder's V1 (a)): a
- * dry run reads every active body's rule reads (and, as the July pass does, the corpus if it walks
- * it), and a week's corpus changes little.
+ * *Dry run now* is refused within this long of the last dry run's successful finish (the founder's V1
+ * (a)): a dry run reads the whole corpus, as the July pass does, and a week's corpus changes little. A
+ * dry run that failed starts no wait: it has no numbers to wait on.
  */
 export const DRY_RUN_COOLDOWN_MS = 7 * DAY_MS;
 
 /**
- * How long a `running` standing walk is trusted before it is treated as dead (`standing.ts`'
- * `ROLLOVER_STALE_MS`, the gate's rule; a test holds them equal): a press refuses a dry run while one
- * is running inside it.
+ * How long a `running` standing walk is trusted after its last beat before it is treated as dead
+ * (`standing.ts`' `ROLLOVER_STALE_MS`, the gate's rule; a test holds them equal). The walk beats once a
+ * minute ({@link STANDING_BEAT_MS}), so six hours of silence is a dead action, never a slow one.
  */
 export const STANDING_STALE_MS = 6 * 60 * 60 * 1000;
+
+/** What {@link standingWalkGoing} reads of a walk's `importRuns` row. */
+export interface StandingWalkFacts {
+  status: 'running' | 'succeeded' | 'failed';
+  startedAt: number;
+  /** Its last beat; a row that never beat is judged from its start. */
+  progressAt?: number | null;
+}
+
+/**
+ * **Whether a standing walk is still going at `now`** — the one rule the daily check, *Dry run now* and
+ * the dead-row close read: `running`, and its last beat (else its start) inside
+ * {@link STANDING_STALE_MS}. By the last beat, never the start, so a long walk that is beating is never
+ * judged dead and never gets a second walk beside it.
+ */
+export function standingWalkGoing(run: StandingWalkFacts | null, now: number): boolean {
+  return (
+    run !== null &&
+    run.status === 'running' &&
+    now - (run.progressAt ?? run.startedAt) < STANDING_STALE_MS
+  );
+}
+
+/**
+ * **What follows a July walk that failed** (or stopped answering), for the season it rolled into: inside
+ * that season's window the next daily check starts it again (`nextCheck`); once the window has closed it
+ * waits for next July's pass (`nextJuly`) — there is no press to start it by hand (the founder's ruling,
+ * 2026-12-05). `seasons` carries each season's window end so the page can say which.
+ */
+export type StandingRetry = 'nextCheck' | 'nextJuly';
+export function standingRetryOf(windowEndMs: number, now: number): StandingRetry {
+  return now < windowEndMs ? 'nextCheck' : 'nextJuly';
+}
 
 /** The presses' refusals (each a toast): relaxed words, one place, read by the server and the tests. */
 export const ROLLOVER_REFUSALS = {

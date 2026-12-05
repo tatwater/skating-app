@@ -675,13 +675,15 @@ describe('every chained job is read as a chain (D373)', () => {
         ?.verdict.word;
     // Three dead in a row, nothing since: red.
     expect(await read()).toBe('cutOff');
-    // A quiet tick a day later, which names no run: the job tried again and found nothing to do.
+    // A quiet tick since, which names no run: the job tried again and found nothing to do. Today's
+    // 03:00 UTC check (a fixed time since B01-8h-2, D412), so the job isn't late on its schedule.
+    const quietAt = Date.UTC(2026, 11, 1, 3, 0);
     await t.run((ctx) =>
       ctx.db.insert('cronHeartbeats', {
         job,
-        lastTickAt: T0 - 2 * DAY,
+        lastTickAt: quietAt,
         lastOutcome: 'ok',
-        lastOkAt: T0 - 2 * DAY,
+        lastOkAt: quietAt,
         failStreak: 0,
       }),
     );

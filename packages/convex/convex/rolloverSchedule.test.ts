@@ -1,5 +1,5 @@
 /**
- * **The rollovers' two daily checks in the registry, held to core** (B01-8h-2, provisional D424): each
+ * **The rollovers' two daily checks in the registry, held to core** (B01-8h-2, D412): each
  * at its `ROLLOVER_DAILY_TIMES` UTC time, registered so, and each its own minute among every
  * fixed-time cron (the `retentionSchedule.test.ts` / `analyticsSchedule.test.ts` shape).
  */
@@ -31,7 +31,7 @@ function takenMinutes(): Map<number, string[]> {
   return taken;
 }
 
-describe('the two daily checks (provisional D424)', () => {
+describe('the two daily checks (D412)', () => {
   test('the registry holds each at its fixed UTC time, and registers it so', () => {
     const registered = (crons as unknown as { crons: Record<string, { schedule: unknown }> }).crons;
     for (const [job, at] of Object.entries(ROLLOVER_DAILY_TIMES)) {

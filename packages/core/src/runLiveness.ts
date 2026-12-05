@@ -86,7 +86,7 @@ export const RUN_QUIET_MS: Readonly<Record<string, number>> = {
   floor_prune: 3 * MINUTE,
   standing_seed: 3 * MINUTE,
   absorbed_retire: 3 * MINUTE,
-  // The standing rollover's walk (B01-8h-2, provisional D423): it beats once a minute and at each
+  // The standing rollover's walk (B01-8h-2, D411): it beats once a minute and at each
   // continuation (core's `STANDING_BEAT_MS`), a page a mutation of seconds, so three minutes is one
   // slow page and a margin. Before B01-8h-2 it never beat, so it had no
   // verdict. Provisional (Ma1's mechanic): tuned from the first dry run's events.

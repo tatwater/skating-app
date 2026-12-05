@@ -30,7 +30,6 @@ import {
   DEDUP_REASONS,
   DELETION_STAGES,
   DEPTH_SOURCES,
-  DORMANT_ORDERS,
   ELEVATION_SOURCES,
   HAZARD_TYPES,
   ICE_TYPES,
@@ -6175,17 +6174,16 @@ export default defineSchema({
 
   /**
    * **A standing walk's going-dormant list, one page of it** (B01-8h-2, the founder's V2 (c),
-   * provisional D422): every body the July pass made dormant — or a dry run would — kept whole, in
+   * D410): every body the July pass made dormant — or a dry run would — kept whole, in
    * pages of at most core's `DORMANT_PAGE_ENTRIES` (500: under the 8,192-item array cap, and about
    * 300 KB at the entry's worst, under the 1 MiB document limit). Written by the walk as it goes
    * (`lib/rolloverDormant.writeDormantPage`, its one writer), read one page at a time when the
    * season's detail is opened (`machineryRollovers.dormantPage`). A place's name, states, area and
    * completeness: never a person.
    *
-   * `order` says how the run's pages read: `areaDesc` for a dry run (it walks the library's active
-   * lane largest first, provisional D421), `walk` for the July pass (by id; each page sorted largest
-   * first within itself). Kept past the run's finish by core's `dormantKeepUntil` (a dry run's 30
-   * days, the July pass's 400) and swept by *prune cron records* past `keepUntil`.
+   * Both kinds of walk read the corpus by id, so the pages follow the walk, each sorted largest first
+   * within itself. Kept past the run's finish by core's `dormantKeepUntil` (a dry run's 30 days, the
+   * July pass's 400) and swept by *prune cron records* past `keepUntil`.
    */
   rolloverDormantPages: defineTable({
     runId: v.id('importRuns'),
@@ -6195,7 +6193,6 @@ export default defineSchema({
     applied: v.boolean(),
     /** 0, 1, 2… in the order written. */
     page: v.number(),
-    order: literals(DORMANT_ORDERS),
     entries: v.array(
       v.object({
         waterBodyId: v.id('waterBodies'),

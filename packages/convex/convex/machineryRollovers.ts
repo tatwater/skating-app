@@ -1,5 +1,5 @@
 /**
- * **Machinery › Rollovers' own reads and presses** (B01-8h-2, provisional D420–D428), beside Health's
+ * **Machinery › Rollovers' own reads and presses** (B01-8h-2, D409–D419), beside Health's
  * one summary (the two crons' verdicts, schedules and last ticks), the family scaffold's days and the
  * runs reads (`machineryCrons.runsPage` / `runLog`: the recurrence pass's chained runs, the standing
  * tick's reports).
@@ -46,28 +46,25 @@
  */
 
 import {
-  DORMANT_ORDERS,
   DRY_RUN_COOLDOWN_MS,
-  INACTIVE_SEASONS,
   ROLLOVER_RECURRENCE_JOB,
   ROLLOVER_REFUSALS,
   ROLLOVER_STANDING_JOB,
   rolloverCountdown,
-  STANDING_STALE_MS,
   seasonOf,
+  seasonStartMs,
+  standingWalkGoing,
   standingWindow,
 } from '@skating/core';
 import { ConvexError, type Infer, v } from 'convex/values';
 import { internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
-import { type MutationCtx, mutation, type QueryCtx, query } from './_generated/server';
+import { mutation, type QueryCtx, query } from './_generated/server';
 import { passOf, rollover } from './corpusPasses';
 import { isDryRunRow } from './importRuns';
 import { composed, writeAudit } from './lib/audit';
 import { requireCapability } from './lib/auth';
-import { isProdDeployment } from './lib/deployment';
-import { literals } from './lib/validators';
-import { rolloverCampaignId } from './standing';
+import { closeDeadWalk, DEAD_WALK_ERRORS, newestWalk, rolloverStartArgs } from './standing';
 
 /** Seasons before the asked one that `seasons` reads (the asked one and the next are always read). */
 export const SEASONS_BACK = 3;
@@ -90,24 +87,31 @@ export const standingRunView = v.object({
   stallWaitUntil: v.union(v.number(), v.null()),
   /**
    * The walk's counts so far (at its last beat) or at its finish: `pages` walked, bodies `scanned`
-   * (the July pass: every stored body; a dry run: the library's active lane), `active` among them
-   * (`dormant + retained + failed`), `dormant` (made dormant, or for a dry run would be), `retained`,
-   * `failed` (left active, tried again daily). A count the run never wrote is `null` (a run from before
-   * B01-8h-2 kept no `pages`).
+   * (every stored body, the July pass and a dry run alike), `active` among them
+   * (`dormant + retained + failed`), `dormant` (made dormant, or for a dry run would be), `carried`
+   * among those (made dormant by an earlier try of the same July's pass, listed again), `retained`,
+   * `failed` (left active, tried again daily), and what its pages read in all (`documentsRead`,
+   * `bytesRead`: the cost the page warns a dry run with). A count the run never wrote is `null` (a run
+   * from before B01-8h-2 kept no `pages`).
    */
   counts: v.object({
     pages: v.union(v.number(), v.null()),
     scanned: v.union(v.number(), v.null()),
     active: v.union(v.number(), v.null()),
     dormant: v.union(v.number(), v.null()),
+    carried: v.union(v.number(), v.null()),
     retained: v.union(v.number(), v.null()),
     failed: v.union(v.number(), v.null()),
+    documentsRead: v.union(v.number(), v.null()),
+    bytesRead: v.union(v.number(), v.null()),
   }),
   /** What kept each retained body, first reason first (core's `RETENTION_REASONS`, each present). */
   retainedBy: v.record(v.string(), v.number()),
-  /** Going-dormant pages kept (`rolloverDormantPages`), and their order; `0` and `null` for none. */
+  /**
+   * Going-dormant pages kept (`rolloverDormantPages`; `0` for none), in the order the walk reached the
+   * bodies, each page largest first within itself.
+   */
   dormantPages: v.number(),
-  dormantOrder: v.union(literals(DORMANT_ORDERS), v.null()),
   /** The error that ended a failed walk, cut; `null` otherwise. */
   error: v.union(v.string(), v.null()),
 });
@@ -151,6 +155,12 @@ export const passView = v.object({
 /** One season's two rollovers: the season they roll into, its pass, its July walk, its newest dry run. */
 export const rolloverSeasonView = v.object({
   season: v.number(),
+  /**
+   * The season's standing window's end (exclusive: 15 July 00:00 UTC). A July walk that failed, or
+   * stopped answering, is started again by the next daily check before it and waits for next July
+   * after it — core's `standingRetryOf`, judged on the browser's clock; there is no press for it.
+   */
+  standingWindowEndMs: v.number(),
   pass: v.union(passView, v.null()),
   standing: v.union(standingRunView, v.null()),
   dryRun: v.union(standingRunView, v.null()),
@@ -171,13 +181,44 @@ export const standingSeedView = v.object({
 });
 
 /**
- * `seasons`' answer, newest season first: the asked season + 1 down to the asked − SEASONS_BACK; and
- * the newest standing seeds (`importRuns.by_kind_started`, `eq('standing_seed')`, desc, at most
- * {@link SEEDS_READ}), for *By hand*. Dry runs are on their seasons (`dryRun`).
+ * **What the last measured walk cost** — the newest standing walk that finished (the July pass or a dry
+ * run: both read the whole corpus) and counted its reads. *Dry run now* is warned with it before the
+ * press (`seasons`) and receipted with it after (`dryRunStanding`): a count the page words, never a
+ * verdict. `null` until a walk since B01-8h-2 has finished.
+ */
+export const measuredWalkView = v.object({
+  runId: v.id('importRuns'),
+  applied: v.boolean(),
+  season: v.number(),
+  startedAt: v.number(),
+  finishedAt: v.number(),
+  pages: v.union(v.number(), v.null()),
+  scanned: v.union(v.number(), v.null()),
+  documentsRead: v.number(),
+  bytesRead: v.number(),
+});
+
+/**
+ * The newest *Dry run now* press: when, the season it previewed and the run it opened, from its audit
+ * row (`dry_run_rollover`) — **never who pressed it** (the audit row keeps that; Machinery names no one).
+ */
+export const dryRunPressView = v.object({
+  at: v.number(),
+  season: v.union(v.number(), v.null()),
+  runId: v.union(v.id('importRuns'), v.null()),
+});
+
+/**
+ * `seasons`' answer, newest season first: the asked season + 1 down to the asked − SEASONS_BACK; the
+ * newest standing seeds (`importRuns.by_kind_started`, `eq('standing_seed')`, desc, at most
+ * {@link SEEDS_READ}), for *By hand*; the last measured walk's cost; and the newest press of *Dry run
+ * now*. Dry runs are on their seasons (`dryRun`).
  */
 export const rolloverSeasonsView = v.object({
   seasons: v.array(rolloverSeasonView),
   seeds: v.array(standingSeedView),
+  lastMeasured: v.union(measuredWalkView, v.null()),
+  lastDryRunPress: v.union(dryRunPressView, v.null()),
 });
 
 /** One stored page of a walk's going-dormant list. */
@@ -188,7 +229,6 @@ export const dormantPageView = v.object({
   page: v.number(),
   /** Pages the run kept in all (`counts.dormantPages`), so the page can say *page 3 of 48*. */
   pages: v.number(),
-  order: literals(DORMANT_ORDERS),
   entries: v.array(
     v.object({
       waterBodyId: v.id('waterBodies'),
@@ -227,14 +267,10 @@ function cutError(error: string | undefined): string | null {
 /**
  * A standing walk's row as {@link standingRunView}: counts by name (`demoted` for the July pass,
  * `wouldDemote` for a dry run, read as `dormant`), `active` as the row has it or else the three it
- * is the sum of, every `retainedBy.*` present, and the order of its stored pages (the first page's,
- * one point read, only when it kept any). Never `markedFailed.byUserId` or any other person.
+ * is the sum of, and every `retainedBy.*` present. No read past the row. Never
+ * `markedFailed.byUserId` or any other person.
  */
-async function standingRunOf(
-  ctx: QueryCtx,
-  run: ImportRun,
-  applied: boolean,
-): Promise<Infer<typeof standingRunView>> {
+function standingRunOf(run: ImportRun, applied: boolean): Infer<typeof standingRunView> {
   const dormant = countOf(run, applied ? 'demoted' : 'wouldDemote');
   const retained = countOf(run, 'retained');
   const failed = countOf(run, 'failed');
@@ -245,14 +281,6 @@ async function standingRunOf(
   for (const c of run.counts) {
     if (c.name.startsWith(RETAINED_BY)) retainedBy[c.name.slice(RETAINED_BY.length)] = c.value;
   }
-  const dormantPages = countOf(run, 'dormantPages') ?? 0;
-  const first =
-    dormantPages > 0
-      ? await ctx.db
-          .query('rolloverDormantPages')
-          .withIndex('by_run_page', (q) => q.eq('runId', run._id).eq('page', 0))
-          .first()
-      : null;
   return {
     runId: run._id,
     applied,
@@ -267,27 +295,53 @@ async function standingRunOf(
       scanned: countOf(run, 'scanned'),
       active,
       dormant,
+      carried: countOf(run, 'carried'),
       retained,
       failed,
+      documentsRead: countOf(run, 'documentsRead'),
+      bytesRead: countOf(run, 'bytesRead'),
     },
     retainedBy,
-    dormantPages,
-    dormantOrder: first?.order ?? null,
+    dormantPages: countOf(run, 'dormantPages') ?? 0,
     error: cutError(run.error),
   };
 }
 
-/** A season's walk under its campaign id — the July pass or its newest dry run — newest first. */
-async function newestWalk(
-  ctx: QueryCtx | MutationCtx,
-  season: number,
-  applied: boolean,
-): Promise<ImportRun | null> {
-  return await ctx.db
-    .query('importRuns')
-    .withIndex('by_campaign', (q) => q.eq('campaignId', rolloverCampaignId(season, applied)))
-    .order('desc')
-    .first();
+/**
+ * The last measured walk among `runs` ({@link measuredWalkView}): the newest by its finish of those
+ * that succeeded and counted their reads; `null` when none has.
+ */
+export function lastMeasuredOf(
+  runs: readonly (ImportRun | null)[],
+): Infer<typeof measuredWalkView> | null {
+  let best: Infer<typeof measuredWalkView> | null = null;
+  for (const run of runs) {
+    if (run === null || run.status !== 'succeeded' || run.finishedAt === undefined) continue;
+    const documentsRead = countOf(run, 'documentsRead');
+    const bytesRead = countOf(run, 'bytesRead');
+    if (documentsRead === null || bytesRead === null) continue;
+    if (best !== null && best.finishedAt >= run.finishedAt) continue;
+    const season = seasonOfCampaign(run.campaignId);
+    if (season === null) continue;
+    best = {
+      runId: run._id,
+      applied: !isDryRunRow(run),
+      season,
+      startedAt: run.startedAt,
+      finishedAt: run.finishedAt,
+      pages: countOf(run, 'pages'),
+      scanned: countOf(run, 'scanned'),
+      documentsRead,
+      bytesRead,
+    };
+  }
+  return best;
+}
+
+/** The season a walk's campaign id names (`standing.rolloverCampaignId`), or `null`. */
+function seasonOfCampaign(campaignId: string | undefined): number | null {
+  const m = /^standing-rollover-(\d+)(-dry)?$/.exec(campaignId ?? '');
+  return m === null ? null : Number(m[1]);
 }
 
 /** A pass row and its run's facts as {@link passView}: no clock, no verdict, never who decided. */
@@ -348,6 +402,7 @@ export const seasons = query({
     await requireCapability(ctx, 'machinery.read');
     if (!Number.isInteger(season)) throw new Error('machineryRollovers.seasons: a whole season');
     const out: Infer<typeof rolloverSeasonView>[] = [];
+    const walks: (ImportRun | null)[] = [];
     for (let s = season + 1; s >= season - SEASONS_BACK; s--) {
       const pass = await ctx.db
         .query('corpusPasses')
@@ -355,11 +410,13 @@ export const seasons = query({
         .first();
       const standing = await newestWalk(ctx, s, true);
       const dryRun = await newestWalk(ctx, s, false);
+      walks.push(standing, dryRun);
       out.push({
         season: s,
+        standingWindowEndMs: standingWindow(seasonStartMs(s)).windowEndMs,
         pass: pass === null ? null : await passOfRow(ctx, pass),
-        standing: standing === null ? null : await standingRunOf(ctx, standing, true),
-        dryRun: dryRun === null ? null : await standingRunOf(ctx, dryRun, false),
+        standing: standing === null ? null : standingRunOf(standing, true),
+        dryRun: dryRun === null ? null : standingRunOf(dryRun, false),
       });
     }
     const seeds = await ctx.db
@@ -367,9 +424,37 @@ export const seasons = query({
       .withIndex('by_kind_started', (q) => q.eq('kind', 'standing_seed'))
       .order('desc')
       .take(SEEDS_READ);
-    return { seasons: out, seeds: seeds.map(seedOf) };
+    return {
+      seasons: out,
+      seeds: seeds.map(seedOf),
+      lastMeasured: lastMeasuredOf(walks),
+      lastDryRunPress: await lastDryRunPressOf(ctx),
+    };
   },
 });
+
+/** The newest *Dry run now* press, from its audit row: when, and what it opened — never who. */
+async function lastDryRunPressOf(ctx: QueryCtx): Promise<Infer<typeof dryRunPressView> | null> {
+  const row = await ctx.db
+    .query('moderationActions')
+    .withIndex('by_target_action', (q) =>
+      q
+        .eq('targetType', 'cronJob')
+        .eq('targetId', ROLLOVER_STANDING_JOB)
+        .eq('action', 'dry_run_rollover'),
+    )
+    .order('desc')
+    .first();
+  if (row === null) return null;
+  const meta = (row.metadata ?? {}) as { season?: unknown; runId?: unknown };
+  const runId =
+    typeof meta.runId === 'string' ? ctx.db.normalizeId('importRuns', meta.runId) : null;
+  return {
+    at: row.createdAt,
+    season: typeof meta.season === 'number' ? meta.season : null,
+    runId,
+  };
+}
 
 export const dormantPage = query({
   args: { runId: v.id('importRuns'), page: v.number() },
@@ -394,7 +479,6 @@ export const dormantPage = query({
       page,
       // The run's count, or — while a walk is between its page and its next beat — this page's place.
       pages: Math.max(countOf(run, 'dormantPages') ?? 0, page + 1),
-      order: row.order,
       entries: row.entries,
     };
   },
@@ -403,44 +487,13 @@ export const dormantPage = query({
 // ── The presses ─────────────────────────────────────────────────────────────────────────────────
 
 /**
- * **The dry run's `importRuns.start`, as the walk opens one** (`standing.runStandingRollover`): the
- * same kind, label, campaign id, scope and stage, so a run the press opened reads exactly as one the
- * walk opened itself. Kept beside the walk's by a test (`machineryRollovers.test.ts`).
- */
-export function dryRunStartArgs(season: number) {
-  return {
-    kind: 'standing_rollover' as const,
-    label: `standing rollover into ${season} (dry)`,
-    campaignId: rolloverCampaignId(season, false),
-    deployment: process.env.CONVEX_CLOUD_URL ?? 'unknown',
-    isProd: isProdDeployment(),
-    scope: { pass: 'rollover' as const, complete: true },
-    stages: [
-      {
-        name: 'rollover',
-        detail: `demoteInactiveBodies — active bodies with nothing in the last ${INACTIVE_SEASONS} seasons and no boost, favorite or saved put-in become dormant`,
-      },
-    ],
-  };
-}
-
-/** Whether a standing walk is going: `running` and its last beat (else its start) inside the stale bound. */
-function walkIsGoing(run: ImportRun | null, now: number): boolean {
-  return (
-    run !== null &&
-    run.status === 'running' &&
-    now - (run.progressAt ?? run.startedAt) < STANDING_STALE_MS
-  );
-}
-
-/**
  * Why *Dry run now* is refused at `now`, or `null`: inside 1–14 July; a dry run into `next` (or this
- * season's July pass) going; the newest dry run into `next` succeeded within the cooldown.
+ * season's July pass) still going (core's `standingWalkGoing`: by its last beat); the newest dry run
+ * into `next` succeeded within the cooldown — a failed one starts no wait.
  */
-async function dryRunRefusal(ctx: MutationCtx, now: number, next: number): Promise<string | null> {
+function dryRunRefusal(now: number, dry: ImportRun | null, july: ImportRun | null): string | null {
   if (standingWindow(now).inWindow) return ROLLOVER_REFUSALS.dryRunInWindow;
-  const dry = await newestWalk(ctx, next, false);
-  if (walkIsGoing(dry, now) || walkIsGoing(await newestWalk(ctx, seasonOf(now), true), now)) {
+  if (standingWalkGoing(dry, now) || standingWalkGoing(july, now)) {
     return ROLLOVER_REFUSALS.dryRunRunning;
   }
   if (
@@ -456,19 +509,34 @@ async function dryRunRefusal(ctx: MutationCtx, now: number, next: number): Promi
 
 export const dryRunStanding = mutation({
   args: {},
-  /** The dry run's record and the season it previews (the coming July's). */
-  returns: v.object({ runId: v.id('importRuns'), season: v.number() }),
+  /**
+   * The dry run's record, the season it previews (the coming July's), and what the last measured walk
+   * read (`null` before any has): the cost the page states as the run starts.
+   */
+  returns: v.object({
+    runId: v.id('importRuns'),
+    season: v.number(),
+    expected: v.union(measuredWalkView, v.null()),
+  }),
   handler: async (ctx) => {
     const me = await requireCapability(ctx, 'machinery.rollovers');
     const now = Date.now();
-    const { next } = rolloverCountdown(now);
-    const refusal = await dryRunRefusal(ctx, now, next);
+    const { current, next } = rolloverCountdown(now);
+    const dry = await newestWalk(ctx, next, false);
+    const july = await newestWalk(ctx, current, true);
+    const refusal = dryRunRefusal(now, dry, july);
     if (refusal !== null) throw new ConvexError(refusal);
-    // The press opens the run, in its own transaction: a second press landing beside this one read
-    // the same campaign range, so it conflicts, retries, and reads this row running — one run.
+    // A dry run that stopped answering is closed, so its row never stays `running` (D418).
+    if (dry !== null && dry.status === 'running') {
+      await closeDeadWalk(ctx, dry, now, DEAD_WALK_ERRORS.dryRun);
+    }
+    const expected = lastMeasuredOf([dry, july, await newestWalk(ctx, current, false)]);
+    // The press opens the run, in its own transaction and with the walk's own arguments: a second
+    // press landing beside this one read the same campaign range, so it conflicts, retries, and reads
+    // this row running — one run.
     const runId: Id<'importRuns'> = await ctx.runMutation(
       internal.importRuns.start,
-      dryRunStartArgs(next),
+      rolloverStartArgs(next, false),
     );
     await writeAudit(ctx, {
       actorId: me._id,
@@ -476,8 +544,8 @@ export const dryRunStanding = mutation({
       targetType: 'cronJob',
       targetId: ROLLOVER_STANDING_JOB,
       reason: composed`Started a dry run of next July's standing pass`,
-      // Counts only: the season it previews.
-      metadata: { season: next },
+      // Counts and ids only: the season it previews and the run it opened.
+      metadata: { season: next, runId },
       createdAt: now,
     });
     await ctx.scheduler.runAfter(0, internal.standing.runStandingRollover, {
@@ -485,7 +553,7 @@ export const dryRunStanding = mutation({
       apply: false,
       runId,
     });
-    return { runId, season: next };
+    return { runId, season: next, expected };
   },
 });
 

@@ -1,8 +1,9 @@
 /**
- * **The standing rollover's daily tick** (B01-8h-2, provisional D424, D429): its gate is core's
+ * **The standing rollover's daily tick** (B01-8h-2, D412, D417–D419): its gate is core's
  * `standingWindow` (1–14 July UTC, the page's own rule, boundary milliseconds included), and it is a
  * run only when it starts the walk — `worked`, a line that sends the reader to the walk's record on
- * Corpus — and quiet on every other tick.
+ * Corpus — and quiet on every other tick. A walk is judged dead by its last beat, never its start, and
+ * a dead row is closed before anything starts beside it.
  */
 
 import { STANDING_STALE_MS } from '@skating/core';
@@ -10,7 +11,7 @@ import { convexTest } from 'convex-test';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { internal } from './_generated/api';
 import schema from './schema';
-import { ROLLOVER_STALE_MS, rolloverCampaignId } from './standing';
+import { DEAD_WALK_ERRORS, ROLLOVER_STALE_MS, rolloverCampaignId } from './standing';
 
 const modules = import.meta.glob('./**/*.*s');
 const harness = () => convexTest(schema, modules);
@@ -33,22 +34,23 @@ const scheduledWalks = (t: T) =>
     ),
   );
 
-/** A July pass already on record for the season, in the given state. */
+/** A July pass (or, `dry`, a dry run into the season) on record, in the given state. */
 async function priorRun(
   t: T,
   status: 'running' | 'succeeded' | 'failed',
   startedAt: number,
-): Promise<void> {
-  await t.run((ctx) =>
+  { progressAt = startedAt, dry = false, season = SEASON } = {},
+) {
+  return await t.run((ctx) =>
     ctx.db.insert('importRuns', {
       kind: 'standing_rollover',
-      label: `standing rollover into ${SEASON}`,
-      campaignId: rolloverCampaignId(SEASON, true),
+      label: `standing rollover into ${season}`,
+      campaignId: rolloverCampaignId(season, !dry),
       deployment: 'test',
       isProd: false,
       status,
       startedAt,
-      progressAt: startedAt,
+      progressAt,
       ...(status === 'running' ? {} : { finishedAt: startedAt + 1 }),
       counts: [],
       stages: [],
@@ -90,7 +92,7 @@ describe('the window, to the millisecond (one rule with the page)', () => {
   });
 });
 
-describe('a run only when it starts the walk (provisional D429)', () => {
+describe('a run only when it starts the walk (D417)', () => {
   const IN_WINDOW = Date.UTC(SEASON, 6, 3, 3, 5);
 
   test('quiet after this season’s pass succeeded', async () => {
@@ -101,10 +103,10 @@ describe('a run only when it starts the walk (provisional D429)', () => {
     expect(await scheduledWalks(t)).toEqual([]);
   });
 
-  test('quiet while a walk is running inside the stale rule; started again once past it', async () => {
+  test('quiet while a walk is running inside the stale rule; started again once past it, the dead row closed', async () => {
     vi.useFakeTimers({ now: IN_WINDOW });
     const t = harness();
-    await priorRun(t, 'running', IN_WINDOW - ROLLOVER_STALE_MS + 1);
+    const dead = await priorRun(t, 'running', IN_WINDOW - ROLLOVER_STALE_MS + 1);
     expect(await tick(t)).toEqual({ ran: false, season: SEASON });
     vi.setSystemTime(IN_WINDOW + 1);
     expect(await tick(t)).toEqual({
@@ -116,6 +118,61 @@ describe('a run only when it starts the walk (provisional D429)', () => {
         counts: { started: 1 },
       },
     });
+    // The dead row never stays `running` beside its successor.
+    expect(await t.run((ctx) => ctx.db.get(dead))).toMatchObject({
+      status: 'failed',
+      finishedAt: IN_WINDOW + 1,
+      error: DEAD_WALK_ERRORS.restarted,
+    });
+  });
+
+  test('a long walk still beating is never judged dead by its start (no second walk beside it)', async () => {
+    vi.useFakeTimers({ now: IN_WINDOW });
+    const t = harness();
+    const long = await priorRun(t, 'running', IN_WINDOW - 2 * ROLLOVER_STALE_MS, {
+      progressAt: IN_WINDOW - 60_000,
+    });
+    expect(await tick(t)).toEqual({ ran: false, season: SEASON });
+    expect(await scheduledWalks(t)).toEqual([]);
+    expect((await t.run((ctx) => ctx.db.get(long)))?.status).toBe('running');
+  });
+
+  test('a July walk that stopped answering after the window is closed, quietly, and waits for next July', async () => {
+    const after = Date.UTC(SEASON, 6, 16, 3, 5);
+    vi.useFakeTimers({ now: after });
+    const t = harness();
+    const dead = await priorRun(t, 'running', Date.UTC(SEASON, 6, 14, 3, 5), {
+      progressAt: after - ROLLOVER_STALE_MS,
+    });
+    expect(await tick(t)).toEqual({ ran: false });
+    expect(await scheduledWalks(t)).toEqual([]);
+    expect(await t.run((ctx) => ctx.db.get(dead))).toMatchObject({
+      status: 'failed',
+      error: DEAD_WALK_ERRORS.afterWindow,
+    });
+  });
+
+  test('a dry run that stopped answering is closed by any check; one still beating is left alone', async () => {
+    const now = Date.UTC(SEASON, 10, 2, 3, 5);
+    vi.useFakeTimers({ now });
+    const t = harness();
+    const dead = await priorRun(t, 'running', now - 2 * DAY, {
+      dry: true,
+      season: SEASON + 1,
+      progressAt: now - ROLLOVER_STALE_MS,
+    });
+    expect(await tick(t)).toEqual({ ran: false });
+    expect(await t.run((ctx) => ctx.db.get(dead))).toMatchObject({
+      status: 'failed',
+      error: DEAD_WALK_ERRORS.dryRun,
+    });
+    const live = await priorRun(t, 'running', now - DAY, {
+      dry: true,
+      season: SEASON + 1,
+      progressAt: now - ROLLOVER_STALE_MS + 60_000,
+    });
+    expect(await tick(t)).toEqual({ ran: false });
+    expect((await t.run((ctx) => ctx.db.get(live)))?.status).toBe('running');
   });
 
   test('a failed walk is started again inside the window, and says so', async () => {

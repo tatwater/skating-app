@@ -755,7 +755,7 @@ export const CRON_JOBS: readonly CronJobEntry[] = [
    * row is absent, resumes it while the row is computing and its run has stopped, and does nothing
    * once the pass has opened. The run is its own `cronRuns` row (D349), so the tick records quiet.
    *
-   * At a fixed 03:00 UTC (provisional D424, core's `ROLLOVER_DAILY_TIMES`; it was every 24 hours from
+   * At a fixed 03:00 UTC (D412, core's `ROLLOVER_DAILY_TIMES`; it was every 24 hours from
    * whenever the last deploy set its phase), so the page can say when it last checked and when it next
    * will; the first check of 1 July is the first of exactly seven inside the window.
    */
@@ -782,9 +782,9 @@ export const CRON_JOBS: readonly CronJobEntry[] = [
    * finish" is a fact, and gated on that row so the daily tick outside July 1–14 costs one indexed
    * read. Removal stays a human act (D48).
    *
-   * At a fixed 03:05 UTC (provisional D424, core's `ROLLOVER_DAILY_TIMES`; it was every 24 hours), five
+   * At a fixed 03:05 UTC (D412, core's `ROLLOVER_DAILY_TIMES`; it was every 24 hours), five
    * minutes after the recurrence check; fourteen checks inside 1–14 July. The tick is a run only when
-   * it starts the walk (provisional D429); the walk's own record is its `importRuns` row.
+   * it starts the walk (D417); the walk's own record is its `importRuns` row.
    */
   {
     name: 'demote inactive bodies at the rollover',

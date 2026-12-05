@@ -63,7 +63,7 @@ const registered = (crons as unknown as { crons: Record<string, Registration> })
  * - Analytics' two daily prunes moved to fixed UTC times (B01-8h-1, D401): *prune
  *   bounty gate events* 06:50, *prune client signal events* 06:55; each was
  *   `{ type: 'interval', hours: 24 }`.
- * - The two rollover checks moved to fixed UTC times (provisional D424, B01-8h-2): *recompute hazard
+ * - The two rollover checks moved to fixed UTC times (D412, B01-8h-2): *recompute hazard
  *   recurrence at the rollover* 03:00, *demote inactive bodies at the rollover* 03:05; each was
  *   `{ type: 'interval', hours: 24 }`.
  * - The last row, *prune cron records*, is new: the backbone's own retention sweep (D347),
@@ -230,14 +230,14 @@ const BEFORE: readonly [string, string, Record<string, unknown>, Record<string, 
     { type: 'interval', hours: 1 },
     {},
   ],
-  // Moved to a fixed UTC time (provisional D424, B01-8h-2): was every 24 h.
+  // Moved to a fixed UTC time (D412, B01-8h-2): was every 24 h.
   [
     'recompute hazard recurrence at the rollover',
     'recurrence:maybeRunRollover',
     { type: 'daily', hourUTC: 3, minuteUTC: 0 },
     {},
   ],
-  // Moved to a fixed UTC time (provisional D424, B01-8h-2): was every 24 h.
+  // Moved to a fixed UTC time (D412, B01-8h-2): was every 24 h.
   [
     'demote inactive bodies at the rollover',
     'standing:maybeRunStandingRollover',
@@ -510,13 +510,13 @@ describe('the dispatchers run their job (what they record: crons.test.ts)', () =
 
   test('the backbone jobs answer empty on an empty database', async () => {
     const t = convexTest(schema, modules);
-    // The walk's last table (the standing walks' going-dormant pages since B01-8h-2): nothing after it.
+    // The walk's last table (reports no fold reached, since D407): nothing after it.
     await expect(
-      t.mutation(internal.cronRunJobs.prune, { table: 'rolloverDormantPages' }),
+      t.mutation(internal.cronRunJobs.prune, { table: 'cronRunReports' }),
     ).resolves.toEqual({
       deleted: 0,
       more: false,
-      cronReport: { worked: false, counts: { rolloverDormantPages: 0 } },
+      cronReport: { worked: false, counts: { cronRunReports: 0 } },
     });
     await expect(
       t.mutation(internal.cronRunJobs.copyImageryRuns, { dryRun: true }),

@@ -1,8 +1,8 @@
 /**
- * **The standing walk's record** (B01-8h-2, provisional D421–D423, D428): the July pass and a dry run
- * as `standing.runStandingRollover` walks them — its counts, its going-dormant list kept whole in
- * pages, its beat, the dry run's walk over the Bodies library's active lane, and what a dry run may
- * write (its record, and nothing else).
+ * **The standing walk's record** (B01-8h-2, D409–D411, D416, D418): the July pass and a dry run as
+ * `standing.runStandingRollover` walks them — its counts, its going-dormant list kept whole in pages,
+ * its beat, a dry run walking the whole corpus as the July pass does, what a dry run may write (its
+ * record, and nothing else), and a walk killed outright whose next try still lists every body.
  */
 
 import {
@@ -10,6 +10,7 @@ import {
   RETENTION_REASONS,
   type RetentionReason,
   STANDING_BEAT_MS,
+  STANDING_STALE_MS,
   seasonStartMs,
 } from '@skating/core';
 import { convexTest } from 'convex-test';
@@ -22,11 +23,11 @@ import { DOC_MAX, ReadBudget } from './lib/readBudget';
 import * as libStanding from './lib/standing';
 import schema from './schema';
 import {
+  DEAD_WALK_ERRORS,
   ROLLOVER_BODY_ITEM,
   ROLLOVER_PAGE_CEILING,
   rolloverPageSize,
   walkCounts,
-  walkSourceOf,
 } from './standing';
 
 const modules = import.meta.glob('./**/*.*s');
@@ -36,6 +37,7 @@ type T = ReturnType<typeof harness>;
 /** The season the walks roll into; its retention window starts at the '26/'27 season. */
 const SEASON = 2029;
 const CUTOFF = seasonStartMs(SEASON - 3);
+const DAY_MS = 86_400_000;
 
 const POLYGON: Polygon = {
   type: 'Polygon',
@@ -163,14 +165,6 @@ async function keep(t: T, id: Id<'waterBodies'>, why: Keep): Promise<void> {
   });
 }
 
-/** Every body's Bodies library rows, refreshed now (what a dry run walks). */
-async function refreshLibrary(t: T): Promise<void> {
-  const ids = await t.run(async (ctx) =>
-    (await ctx.db.query('waterBodies').collect()).map((b) => b._id),
-  );
-  for (const waterBodyId of ids) await t.mutation(internal.bodyLibrary.refreshOne, { waterBodyId });
-}
-
 const runsOf = (t: T) =>
   t.run(async (ctx) =>
     (await ctx.db.query('importRuns').collect()).filter((r) => r.kind === 'standing_rollover'),
@@ -244,12 +238,19 @@ describe('the July pass (the corpus by id)', () => {
     if (!run) throw new Error('no run');
     expect(run.status).toBe('succeeded');
     const retainedBy = { activity: 1, curated: 1, favorited: 1, put_in: 1 };
-    expect(new Map(run.counts.map((c) => [c.name, c.value]))).toEqual(
+    const counts = new Map(run.counts.map((c) => [c.name, c.value]));
+    // What its pages read in all: the cost a dry run is warned with, measured, never zero.
+    expect(counts.get('documentsRead')).toBeGreaterThan(11);
+    expect(counts.get('bytesRead')).toBeGreaterThan(0);
+    counts.delete('documentsRead');
+    counts.delete('bytesRead');
+    expect(counts).toEqual(
       new Map([
         ['pages', result.pages],
         ['scanned', 11],
         ['active', 9],
         ['demoted', 4],
+        ['carried', 0],
         ['retained', 4],
         ['failed', 1],
         ['dormantPages', 1],
@@ -261,7 +262,7 @@ describe('the July pass (the corpus by id)', () => {
     const pages = await pagesOf(t, run._id);
     expect(pages).toHaveLength(1);
     const [page] = pages;
-    expect(page).toMatchObject({ page: 0, season: SEASON, applied: true, order: 'walk' });
+    expect(page).toMatchObject({ page: 0, season: SEASON, applied: true });
     const entries = page?.entries ?? [];
     expect(entries.length).toBeLessThanOrEqual(DORMANT_PAGE_ENTRIES);
     expect(entries.map((e) => e.waterBodyId as string).sort()).toEqual(await dormantNow(t));
@@ -313,8 +314,11 @@ describe('the July pass (the corpus by id)', () => {
     expect(cont).toHaveLength(1);
     expect(Object.keys(cont[0] ?? {}).sort()).toEqual(
       [
+        'bytesRead',
+        'carried',
         'cursor',
         'demoted',
+        'documentsRead',
         'dormantPages',
         'failed',
         'pages',
@@ -346,7 +350,7 @@ describe('the July pass (the corpus by id)', () => {
   }, 300_000);
 });
 
-describe('the beat (provisional D423)', () => {
+describe('the beat (D411)', () => {
   test('once a minute by the clock and at a continuation, never once a page', async () => {
     const T0 = Date.UTC(2029, 0, 10, 12);
     vi.useFakeTimers({ now: T0 });
@@ -410,42 +414,40 @@ describe('the beat (provisional D423)', () => {
   });
 });
 
-describe('a dry run (provisional D421): the library’s active lane, largest first', () => {
-  test('its list is largest first across every page, and it decides by the same rule', async () => {
+describe('a dry run (D409): the whole corpus, as the July pass walks it', () => {
+  test('it reads every stored body and decides each active one by the same rule, writing none', async () => {
     const t = harness();
     const areas = [3_000, 9_000_000, 50, 7_000, undefined, 120_000];
     for (const [i, a] of areas.entries()) await seedBody(t, `Pond ${i}`, a);
     const kept = await seedBody(t, 'Kept', 500_000);
     await keep(t, kept, 'favorited');
-    await refreshLibrary(t);
+    await seedBody(t, 'Shelved', 1_000, { dormant: { since: 1, reason: 'moderator' } });
     const result = await t.action(internal.standing.runStandingRollover, {
       season: SEASON,
       batchSize: 1,
     });
-    // The lane's rows read (seven active), and nothing applied.
-    expect(result).toMatchObject({ scanned: 7, demoted: 6, retained: 1, failed: 0 });
+    // Every stored body read — the shelved one too, as the July pass reads it — and nothing applied.
+    expect(result).toMatchObject({ scanned: 8, demoted: 6, retained: 1, failed: 0, pages: 8 });
     const [run] = await runsOf(t);
     if (!run) throw new Error('no run');
     expect(run.campaignId).toBe(`standing-rollover-${SEASON}-dry`);
+    expect(run.counts).toEqual(expect.arrayContaining([{ name: 'wouldDemote', value: 6 }]));
     const pages = await pagesOf(t, run._id);
-    expect(pages.every((p) => p.order === 'areaDesc' && !p.applied)).toBe(true);
-    const listed = pages.flatMap((p) => p.entries.map((e) => e.areaSqM));
-    expect(listed).toEqual([9_000_000, 120_000, 7_000, 3_000, 50, null]);
+    expect(pages.every((p) => !p.applied)).toBe(true);
+    for (const p of pages) expect(largestFirst(p.entries.map((e) => e.areaSqM))).toBe(true);
+    expect(pages.flatMap((p) => p.entries.map((e) => e.name)).sort()).toEqual(
+      areas.map((_, i) => `Pond ${i}`).sort(),
+    );
     expect(await dormantNow(t)).toEqual([]);
   });
 
-  test('the source is one function: the July pass walks the corpus, a dry run the library', () => {
-    expect(walkSourceOf(true)).toBe('corpus');
-    expect(walkSourceOf(false)).toBe('library');
-  });
-
   /**
-   * The property the founder's question rests on: over small random worlds — standings, retention
-   * reasons, areas, and a library row left stale — a dry run's going-dormant set is the July pass's
-   * whenever the library is fresh, and never names a body the July pass would keep (a stale row can
-   * only hide one from it).
+   * The ruling's promise — a dry run mimics the real call: over small random worlds (standings,
+   * retention reasons, areas, bodies shelved long ago), the dry run's going-dormant set, its counts
+   * and its pages' shape are the July pass's over the same world, and the July pass's list is what it
+   * really did.
    */
-  test('its set is the July pass’s over the same world whenever the library is fresh (property)', async () => {
+  test('its list and counts are the July pass’s over any world (property)', async () => {
     await fc.assert(
       fc.asyncProperty(
         fc.array(
@@ -459,58 +461,144 @@ describe('a dry run (provisional D421): the library’s active lane, largest fir
               'favorited',
               'put_in',
             ),
-            shelved: fc.boolean(),
-            // Brought back after its row was written, so its row still says shelved.
-            staleActive: fc.boolean(),
+            shelved: fc.constantFrom<'no' | 'moderator' | 'inactive'>(
+              'no',
+              'no',
+              'moderator',
+              'inactive',
+            ),
           }),
-          { minLength: 1, maxLength: 6 },
+          { minLength: 1, maxLength: 7 },
         ),
         async (world) => {
           vi.restoreAllMocks();
           vi.spyOn(console, 'log').mockImplementation(() => {});
           skaterId = undefined;
           const t = harness();
-          const ids: Id<'waterBodies'>[] = [];
           for (const [i, b] of world.entries()) {
             const id = await seedBody(
               t,
               `Pond ${i}`,
               b.area,
-              b.shelved
-                ? { dormant: { since: 1, reason: 'moderator' } }
-                : b.staleActive
-                  ? { dormant: { since: 1, reason: 'inactive' } }
-                  : {},
+              b.shelved === 'no' ? {} : { dormant: { since: 1, reason: b.shelved } },
             );
-            ids.push(id);
             await keep(t, id, b.keep);
           }
-          await refreshLibrary(t);
-          const stale = ids.filter((_, i) => world[i]?.staleActive && !world[i]?.shelved);
-          for (const id of stale) await t.run((ctx) => ctx.db.patch(id, { dormant: undefined }));
-
           await t.action(internal.standing.runStandingRollover, { season: SEASON });
           const [dryRun] = await runsOf(t);
           if (!dryRun) throw new Error('no dry run');
-          const dryPages = await pagesOf(t, dryRun._id);
-          const dry = dryPages.flatMap((p) => p.entries);
-          expect(largestFirst(dry.map((e) => e.areaSqM))).toBe(true);
+          const dry = (await pagesOf(t, dryRun._id)).flatMap((p) => p.entries);
+          // Dry: the shelved-as-unused bodies are the only `inactive` ones, as before it ran.
+          const shelvedBefore = world.filter((b) => b.shelved === 'inactive').length;
+          expect((await dormantNow(t)).length).toBe(shelvedBefore);
 
           await t.action(internal.standing.runStandingRollover, { season: SEASON, apply: true });
           const live = (await runsOf(t)).find((r) => r._id !== dryRun._id);
           if (!live) throw new Error('no July run');
           const july = (await pagesOf(t, live._id)).flatMap((p) => p.entries);
-          const drySet = dry.map((e) => e.waterBodyId as string).sort();
-          const julySet = july.map((e) => e.waterBodyId as string).sort();
-          if (stale.length === 0) expect(drySet).toEqual(julySet);
-          else for (const id of drySet) expect(julySet).toContain(id);
-          // And the July pass's list is what it really did.
-          expect(julySet).toEqual(await dormantNow(t));
+          expect(dry.map((e) => e.waterBodyId as string).sort()).toEqual(
+            july.map((e) => e.waterBodyId as string).sort(),
+          );
+          // The same counts, but for the name the dry run gives its would-be demotions.
+          const named = (r: Doc<'importRuns'>) =>
+            new Map(
+              r.counts
+                .filter((c) => c.name !== 'documentsRead' && c.name !== 'bytesRead')
+                .map((c) => [c.name === 'wouldDemote' ? 'demoted' : c.name, c.value]),
+            );
+          expect(named(dryRun)).toEqual(named(live));
+          // And the July pass's list is what it really did: this July's demotions, nothing older.
+          expect(july).toHaveLength((await dormantNow(t)).length - shelvedBefore);
         },
       ),
       { numRuns: 12 },
     );
   }, 300_000);
+});
+
+describe('a walk killed outright (D418): the next try lists every body this July made dormant', () => {
+  test('the dead row closed by the next check, the bodies it demoted listed again, nothing older', async () => {
+    // Inside the season's own window, as the real July pass runs.
+    const JULY = 2027;
+    const T0 = Date.UTC(JULY, 6, 2, 3, 5);
+    vi.useFakeTimers({ now: T0 });
+    const t = harness();
+    const idle: Id<'waterBodies'>[] = [];
+    for (let i = 0; i < 8; i++) idle.push(await seedBody(t, `Idle ${i}`, 1_000 * (i + 1)));
+    const used = await seedBody(t, 'Used', 50_000);
+    await keep(t, used, 'favorited');
+    // Shelved as unused last season: not this July's doing, so never on this July's list.
+    const old = await seedBody(t, 'Shelved last year', 2_000, {
+      dormant: { since: Date.UTC(JULY - 1, 6, 3), reason: 'inactive' },
+    });
+
+    // The first try: it demotes every idle body, then dies before it keeps a page — what a killed
+    // action leaves: the bodies dormant, the row `running` with its last beat, no list.
+    await t.action(internal.standing.runStandingRollover, { season: JULY, apply: true });
+    const [first] = await runsOf(t);
+    if (!first) throw new Error('no run');
+    await t.run(async (ctx) => {
+      for (const p of await ctx.db.query('rolloverDormantPages').collect()) {
+        await ctx.db.delete(p._id);
+      }
+      await ctx.db.patch(first._id, {
+        status: 'running',
+        finishedAt: undefined,
+        progressAt: T0,
+        counts: [],
+      });
+      // Two of its bodies were brought back by a report meanwhile (then lost it): decided afresh.
+      for (const id of idle.slice(0, 2)) await ctx.db.patch(id, { dormant: undefined });
+    });
+
+    // Six hours and more of silence: the next check closes it and starts the pass again.
+    vi.setSystemTime(T0 + STANDING_STALE_MS + DAY_MS);
+    const tick = await t.mutation(internal.standing.maybeRunStandingRollover, {});
+    expect(tick).toMatchObject({ ran: true, season: JULY });
+    expect(await t.run((ctx) => ctx.db.get(first._id))).toMatchObject({
+      status: 'failed',
+      error: DEAD_WALK_ERRORS.restarted,
+    });
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+
+    const second = (await runsOf(t)).find((r) => r._id !== first._id);
+    if (!second) throw new Error('no second try');
+    expect(second.status).toBe('succeeded');
+    const listed = (await pagesOf(t, second._id)).flatMap((p) => p.entries);
+    expect(listed.map((e) => e.waterBodyId as string).sort()).toEqual(
+      idle.map((id) => id as string).sort(),
+    );
+    expect(listed.map((e) => e.waterBodyId)).not.toContain(old);
+    expect(second.counts).toEqual(
+      expect.arrayContaining([
+        { name: 'demoted', value: 8 },
+        { name: 'carried', value: 6 },
+        { name: 'retained', value: 1 },
+      ]),
+    );
+  }, 120_000);
+
+  test('a continuation of a run closed meanwhile walks no further', async () => {
+    vi.useFakeTimers();
+    const t = harness();
+    for (let i = 0; i < 6; i++) await seedBody(t, `Pond ${i}`, 1_000);
+    const first = await t.action(internal.standing.runStandingRollover, {
+      season: SEASON,
+      apply: true,
+      batchSize: 1,
+      pagesPerCall: 2,
+    });
+    expect(first).toMatchObject({ continued: true, pages: 2 });
+    const [run] = await runsOf(t);
+    if (!run) throw new Error('no run');
+    // Marked failed (or closed as dead) between its invocations.
+    await t.run((ctx) => ctx.db.patch(run._id, { status: 'failed', finishedAt: Date.now() }));
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+    const [after] = await runsOf(t);
+    expect(after?.status).toBe('failed');
+    expect(after?.counts).toEqual(expect.arrayContaining([{ name: 'pages', value: 2 }]));
+    expect((await dormantNow(t)).length).toBe(2);
+  }, 120_000);
 });
 
 describe('a dry run changes nothing but its record', () => {
@@ -520,7 +608,6 @@ describe('a dry run changes nothing but its record', () => {
     for (let i = 0; i < 5; i++) await seedBody(t, `Pond ${i}`, 1_000 * (i + 1));
     const used = await seedBody(t, 'Used', 77_000);
     await keep(t, used, 'activity');
-    await refreshLibrary(t);
     const tables = Object.keys(schema.tables) as (keyof typeof schema.tables)[];
     const RECORD = new Set<string>(['importRuns', 'rolloverDormantPages']);
     const snapshot = () =>
@@ -554,7 +641,7 @@ describe('a dry run changes nothing but its record', () => {
   }, 120_000);
 });
 
-describe('half a transaction (provisional D428)', () => {
+describe('half a transaction (D416)', () => {
   test('a page reads three rows at their worst, and its worst fits under the ceiling', () => {
     expect(rolloverPageSize(new ReadBudget(ROLLOVER_PAGE_CEILING.bytesRead), 100)).toBe(3);
     expect(rolloverPageSize(new ReadBudget(ROLLOVER_PAGE_CEILING.bytesRead), 1)).toBe(1);
@@ -581,9 +668,12 @@ describe('half a transaction (provisional D428)', () => {
       pages: 4,
       scanned: 11,
       demoted: 3,
+      carried: 1,
       retained: 2,
       failed: 1,
       dormantPages: 1,
+      documentsRead: 120,
+      bytesRead: 4_096,
       retainedBy: { activity: 1, curated: 0, favorited: 1, put_in: 0 },
     };
     expect(walkCounts(tally, false)).toEqual([
@@ -591,9 +681,12 @@ describe('half a transaction (provisional D428)', () => {
       { name: 'scanned', value: 11 },
       { name: 'active', value: 6 },
       { name: 'wouldDemote', value: 3 },
+      { name: 'carried', value: 1 },
       { name: 'retained', value: 2 },
       { name: 'failed', value: 1 },
       { name: 'dormantPages', value: 1 },
+      { name: 'documentsRead', value: 120 },
+      { name: 'bytesRead', value: 4_096 },
       { name: 'retainedBy.activity', value: 1 },
       { name: 'retainedBy.curated', value: 0 },
       { name: 'retainedBy.favorited', value: 1 },

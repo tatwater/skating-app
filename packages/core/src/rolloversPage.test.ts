@@ -15,7 +15,11 @@ import {
   ROLLOVER_REFUSALS,
   recurrenceWindow,
   rolloverCountdown,
+  STANDING_BEAT_MS,
+  STANDING_STALE_MS,
   STANDING_WINDOW_DAYS,
+  standingRetryOf,
+  standingWalkGoing,
   standingWindow,
 } from './rolloversPage';
 import { seasonStartMs } from './season';
@@ -91,6 +95,55 @@ describe('rolloverCountdown', () => {
         expect(c.dayOfWindow === null).toBe(!standingWindow(now).inWindow);
       }),
     );
+  });
+});
+
+describe('a walk going, and what follows one that failed', () => {
+  const T = utc(2027, 7, 3, 3, 5);
+  it('judges a running walk by its last beat, else its start', () => {
+    const started = T - 10 * STANDING_STALE_MS;
+    expect(standingWalkGoing(null, T)).toBe(false);
+    // Started long ago but beating: going, so it never gets a second walk beside it.
+    expect(standingWalkGoing({ status: 'running', startedAt: started, progressAt: T - 1 }, T)).toBe(
+      true,
+    );
+    expect(
+      standingWalkGoing(
+        { status: 'running', startedAt: started, progressAt: T - STANDING_STALE_MS + 1 },
+        T,
+      ),
+    ).toBe(true);
+    expect(
+      standingWalkGoing(
+        { status: 'running', startedAt: started, progressAt: T - STANDING_STALE_MS },
+        T,
+      ),
+    ).toBe(false);
+    // A row that never beat is judged from its start.
+    expect(standingWalkGoing({ status: 'running', startedAt: T - 1 }, T)).toBe(true);
+    expect(standingWalkGoing({ status: 'running', startedAt: T - STANDING_STALE_MS }, T)).toBe(
+      false,
+    );
+    for (const status of ['succeeded', 'failed'] as const) {
+      expect(standingWalkGoing({ status, startedAt: T, progressAt: T }, T)).toBe(false);
+    }
+    // Six hours of silence is many missed beats, never one slow page.
+    expect(STANDING_STALE_MS).toBeGreaterThan(100 * STANDING_BEAT_MS);
+  });
+
+  it('starts a failed July walk again inside its window, and leaves it for next July after', () => {
+    fc.assert(
+      fc.property(instant, (now) => {
+        const w = standingWindow(now);
+        expect(standingRetryOf(w.windowEndMs, now)).toBe(
+          now < w.windowEndMs ? 'nextCheck' : 'nextJuly',
+        );
+      }),
+    );
+    const end = standingWindow(utc(2027, 7, 1)).windowEndMs;
+    expect(end).toBe(utc(2027, 7, 15));
+    expect(standingRetryOf(end, utc(2027, 7, 14, 23, 59, 59_999))).toBe('nextCheck');
+    expect(standingRetryOf(end, utc(2027, 7, 15))).toBe('nextJuly');
   });
 });
 

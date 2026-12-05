@@ -1,7 +1,8 @@
 /**
- * **Machinery › Rollovers' reads and presses** (B01-8h-2, V1 (a)–V4 (a)): `seasons` over every shape
- * a season's record takes, newest first, with no person in the answer; `dormantPage` a page at a time;
- * *Dry run now* end to end (one run row, the press's; nothing written but its own record) and at each
+ * **Machinery › Rollovers' reads and presses** (B01-8h-2, D410, D413–D415, D418): `seasons` over every
+ * shape a season's record takes, newest first, with no person in the answer, the last measured walk's
+ * cost and the newest press; `dormantPage` a page at a time; *Dry run now* end to end (one run row, the
+ * press's; nothing written but its own record), its receipt carrying the expected cost, and at each
  * refusal's edge; *Resume the pass* only for a stopped pass. Under the harness's limits.
  *
  * Timers are faked so nothing scheduled runs on its own: a press is a real trigger on a deployment,
@@ -17,20 +18,17 @@ import {
   ROLLOVER_REFUSALS,
   ROLLOVER_STANDING_JOB,
   STANDING_STALE_MS,
+  seasonStartMs,
+  standingWindow,
 } from '@skating/core';
 import { convexTest } from 'convex-test';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { api, internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
 import { DRY_RUN_NOTE } from './importRuns';
-import {
-  dryRunStartArgs,
-  ERROR_MAX,
-  SEASONS_BACK,
-  SEED_COUNTS_MAX,
-  SEEDS_READ,
-} from './machineryRollovers';
+import { ERROR_MAX, SEASONS_BACK, SEED_COUNTS_MAX, SEEDS_READ } from './machineryRollovers';
 import schema from './schema';
+import { DEAD_WALK_ERRORS, rolloverStartArgs } from './standing';
 
 const modules = import.meta.glob('./**/*.*s');
 const harness = () => convexTest(schema, modules);
@@ -114,7 +112,7 @@ async function seedPage(
   t: T,
   runId: Id<'importRuns'>,
   page: number,
-  order: 'areaDesc' | 'walk',
+  applied: boolean,
   bodyId: Id<'waterBodies'>,
   n = 1,
 ) {
@@ -122,9 +120,8 @@ async function seedPage(
     ctx.db.insert('rolloverDormantPages', {
       runId,
       season: NEXT,
-      applied: order === 'walk',
+      applied,
       page,
-      order,
       entries: Array.from({ length: n }, (_, i) => ({
         waterBodyId: bodyId,
         name: `Pond ${page}.${i}`,
@@ -292,7 +289,7 @@ describe('seasons', () => {
         { name: 'dormantPages', value: 1 },
       ],
     });
-    await seedPage(t, dry, 0, 'areaDesc', body);
+    await seedPage(t, dry, 0, false, body);
     // An older dry run into the same season: only the newest is read.
     await seedWalk(t, NEXT, false, { startedAt: NOW - 40 * DAY });
 
@@ -310,11 +307,14 @@ describe('seasons', () => {
         { name: 'demoted', value: 1440 },
         { name: 'retained', value: 50 },
         { name: 'failed', value: 1 },
+        { name: 'carried', value: 12 },
         ...RETAINED,
         { name: 'dormantPages', value: 3 },
+        { name: 'documentsRead', value: 140_000 },
+        { name: 'bytesRead', value: 96_000_000 },
       ],
     });
-    await seedPage(t, july, 0, 'walk', body);
+    await seedPage(t, july, 0, true, body);
 
     // 2025: the pass open, its run closed; a July walk from before B01-8h-2 — no `pages`, no
     // `failed`, no `active`: `null`s, never zeros.
@@ -390,8 +390,10 @@ describe('seasons', () => {
     expect(answer.seasons).toHaveLength(SEASONS_BACK + 2);
 
     const [s27, s26, s25, s24, s23] = answer.seasons;
+    const windowEnd = (y: number) => standingWindow(seasonStartMs(y)).windowEndMs;
     expect(s27).toEqual({
       season: 2027,
+      standingWindowEndMs: windowEnd(2027),
       pass: null,
       standing: null,
       dryRun: {
@@ -403,15 +405,25 @@ describe('seasons', () => {
         progressAt: NOW - MINUTE,
         markedFailed: false,
         stallWaitUntil: null,
-        counts: { pages: 30, scanned: 90, active: 85, dormant: 40, retained: 45, failed: 0 },
+        counts: {
+          pages: 30,
+          scanned: 90,
+          active: 85,
+          dormant: 40,
+          carried: null,
+          retained: 45,
+          failed: 0,
+          documentsRead: null,
+          bytesRead: null,
+        },
         retainedBy: {},
         dormantPages: 1,
-        dormantOrder: 'areaDesc',
         error: null,
       },
     });
     expect(s26).toEqual({
       season: 2026,
+      standingWindowEndMs: Date.UTC(2026, 6, 15),
       pass: {
         state: 'computing',
         startedAt: NOW - 150 * DAY,
@@ -450,12 +462,14 @@ describe('seasons', () => {
           scanned: 24900,
           active: 1500,
           dormant: 1440,
+          carried: 12,
           retained: 50,
           failed: 1,
+          documentsRead: 140_000,
+          bytesRead: 96_000_000,
         },
         retainedBy: { activity: 40, curated: 3, favorited: 2, put_in: 5 },
         dormantPages: 3,
-        dormantOrder: 'walk',
         error: null,
       },
       dryRun: null,
@@ -481,7 +495,6 @@ describe('seasons', () => {
       },
       retainedBy: {},
       dormantPages: 0,
-      dormantOrder: null,
     });
     expect(s24?.pass).toMatchObject({ state: 'done', doneAt: Date.UTC(2024, 6, 2), run: null });
     expect(s24?.standing).toMatchObject({
@@ -501,6 +514,19 @@ describe('seasons', () => {
     expect(s24?.standing?.error?.endsWith('…')).toBe(true);
     expect(s23?.pass).toMatchObject({ state: 'ended', endedOpen: 7, run: null });
     expect(answer.seeds).toEqual([]);
+    // The last measured walk: 2026's July pass, the only one that counted its reads.
+    expect(answer.lastMeasured).toEqual({
+      runId: july,
+      applied: true,
+      season: 2026,
+      startedAt: Date.UTC(2026, 6, 1, 3, 5),
+      finishedAt: Date.UTC(2026, 6, 1, 4, 0),
+      pages: 8300,
+      scanned: 24900,
+      documentsRead: 140_000,
+      bytesRead: 96_000_000,
+    });
+    expect(answer.lastDryRunPress).toBeNull();
 
     // No person anywhere: not the marker's id, not the waiter's, not who closed the pass.
     const serialized = JSON.stringify(answer);
@@ -610,6 +636,67 @@ describe('seasons', () => {
   });
 });
 
+describe('seasons: what a dry run costs, and when one was last pressed', () => {
+  const measured = (documentsRead: number, bytesRead: number) => [
+    { name: 'pages', value: 8_300 },
+    { name: 'scanned', value: 25_000 },
+    { name: 'documentsRead', value: documentsRead },
+    { name: 'bytesRead', value: bytesRead },
+  ];
+
+  test('the newest finished walk that counted its reads, dry or July; never a running or failed one', async () => {
+    const t = harness();
+    const admin = await seedPerson(t, 'admin', 'admin');
+    await seedWalk(t, SEASON, true, {
+      startedAt: Date.UTC(2026, 6, 1, 3, 5),
+      finishedAt: Date.UTC(2026, 6, 1, 5),
+      counts: measured(100, 1_000),
+    });
+    // Newer, but failed: no wait, and no measure.
+    await seedWalk(t, NEXT, false, {
+      status: 'failed',
+      startedAt: NOW - 3 * DAY,
+      finishedAt: NOW - 3 * DAY + HOUR,
+      counts: measured(5, 50),
+    });
+    const { lastMeasured } = await admin.as.query(api.machineryRollovers.seasons, {
+      season: SEASON,
+    });
+    expect(lastMeasured).toMatchObject({ applied: true, season: 2026, bytesRead: 1_000 });
+
+    // A dry run into last season, finished after the July pass: the newest measure, by its finish.
+    const dry = await seedWalk(t, SEASON, false, {
+      startedAt: Date.UTC(2026, 7, 1),
+      finishedAt: Date.UTC(2026, 7, 1, 2),
+      counts: measured(90, 900),
+      notes: [DRY_RUN_NOTE],
+    });
+    const again = await admin.as.query(api.machineryRollovers.seasons, { season: SEASON });
+    expect(again.lastMeasured).toEqual({
+      runId: dry,
+      applied: false,
+      season: 2026,
+      startedAt: Date.UTC(2026, 7, 1),
+      finishedAt: Date.UTC(2026, 7, 1, 2),
+      pages: 8_300,
+      scanned: 25_000,
+      documentsRead: 90,
+      bytesRead: 900,
+    });
+  });
+
+  test('a press is read as when and what it opened, never who', async () => {
+    const t = harness();
+    const admin = await seedPerson(t, 'admin', 'admin');
+    const { runId } = await admin.as.mutation(api.machineryRollovers.dryRunStanding, {});
+    const { lastDryRunPress } = await admin.as.query(api.machineryRollovers.seasons, {
+      season: SEASON,
+    });
+    expect(lastDryRunPress).toEqual({ at: NOW, season: NEXT, runId });
+    expect(JSON.stringify(lastDryRunPress)).not.toContain(admin.id);
+  });
+});
+
 // ── dormantPage ─────────────────────────────────────────────────────────────────────────────────
 
 describe('dormantPage', () => {
@@ -620,8 +707,8 @@ describe('dormantPage', () => {
     const runId = await seedWalk(t, NEXT, false, {
       counts: [{ name: 'dormantPages', value: 2 }],
     });
-    await seedPage(t, runId, 0, 'areaDesc', body, DORMANT_PAGE_ENTRIES);
-    await seedPage(t, runId, 1, 'areaDesc', body, 3);
+    await seedPage(t, runId, 0, false, body, DORMANT_PAGE_ENTRIES);
+    await seedPage(t, runId, 1, false, body, 3);
 
     const first = await admin.as.query(api.machineryRollovers.dormantPage, { runId, page: 0 });
     expect(first).toMatchObject({
@@ -630,7 +717,6 @@ describe('dormantPage', () => {
       applied: false,
       page: 0,
       pages: 2,
-      order: 'areaDesc',
     });
     expect(first?.entries).toHaveLength(DORMANT_PAGE_ENTRIES);
     const second = await admin.as.query(api.machineryRollovers.dormantPage, { runId, page: 1 });
@@ -660,7 +746,7 @@ describe('dormantPage', () => {
     const admin = await seedPerson(t, 'admin', 'admin');
     const body = await seedBodyRow(t);
     const runId = await seedWalk(t, NEXT, false, { status: 'running' });
-    await seedPage(t, runId, 0, 'areaDesc', body);
+    await seedPage(t, runId, 0, false, body);
     const page = await admin.as.query(api.machineryRollovers.dormantPage, { runId, page: 0 });
     expect(page?.pages).toBe(1);
   });
@@ -717,8 +803,10 @@ describe('dryRunStanding', () => {
       action: 'dry_run_rollover',
       targetType: 'cronJob',
       targetId: ROLLOVER_STANDING_JOB,
-      metadata: { season: NEXT },
+      metadata: { season: NEXT, runId: receipt.runId },
     });
+    // Nothing measured yet: the receipt says so rather than guessing a cost.
+    expect(receipt.expected).toBeNull();
     const jobs = (await scheduled(t)).filter((f) => !queued.has(f._id));
     expect(jobs).toHaveLength(1);
     expect(jobs[0]?.name).toBe('standing:runStandingRollover');
@@ -736,6 +824,8 @@ describe('dryRunStanding', () => {
         { name: 'wouldDemote', value: 4 },
       ]),
     );
+    // A dry run's row, as the walk would open it itself: it says it changed nothing.
+    expect(finished[0]?.notes).toEqual([DRY_RUN_NOTE]);
     // Only its own record moved: the run, its going-dormant pages, the one audit row.
     const changed = tables.filter(
       (table) => JSON.stringify(before[table]) !== JSON.stringify(after[table]),
@@ -749,12 +839,32 @@ describe('dryRunStanding', () => {
     expect(after.waterBodies).toEqual(before.waterBodies);
   });
 
-  test('the run the press opens reads exactly as the one the walk opens itself', async () => {
+  test('the run the press opens reads exactly as the one the walk opens itself: one set of arguments', async () => {
     const t = harness();
+    const admin = await seedPerson(t, 'admin', 'admin');
     await t.action(internal.standing.runStandingRollover, { season: NEXT, apply: false });
-    const [own] = await walks(t);
-    const args = dryRunStartArgs(NEXT);
-    expect(own).toMatchObject({
+    // Failed, so the press isn't held by the week's wait.
+    await t.run(async (ctx) => {
+      const own = await ctx.db.query('importRuns').first();
+      if (own) await ctx.db.patch(own._id, { status: 'failed' });
+    });
+    const { runId } = await admin.as.mutation(api.machineryRollovers.dryRunStanding, {});
+    const [own, pressed] = await walks(t);
+    const fields = (r: Doc<'importRuns'> | undefined) => ({
+      kind: r?.kind,
+      label: r?.label,
+      campaignId: r?.campaignId,
+      deployment: r?.deployment,
+      isProd: r?.isProd,
+      scope: r?.scope,
+      stages: r?.stages,
+    });
+    expect(pressed?._id).toBe(runId);
+    expect(fields(pressed)).toEqual(fields(own));
+    // Opened running with the dry run's note, as the walk's own start has it.
+    expect(pressed).toMatchObject({ status: 'running', notes: [DRY_RUN_NOTE] });
+    const args = rolloverStartArgs(NEXT, false);
+    expect(fields(pressed)).toEqual({
       kind: args.kind,
       label: args.label,
       campaignId: args.campaignId,
@@ -763,6 +873,50 @@ describe('dryRunStanding', () => {
       scope: args.scope,
       stages: args.stages,
     });
+  });
+
+  test('its receipt carries what the last measured walk read, for the page to warn with', async () => {
+    const t = harness();
+    const admin = await seedPerson(t, 'admin', 'admin');
+    const july = await seedWalk(t, SEASON, true, {
+      startedAt: Date.UTC(2026, 6, 1, 3, 5),
+      finishedAt: Date.UTC(2026, 6, 1, 5),
+      counts: [
+        { name: 'pages', value: 8_300 },
+        { name: 'scanned', value: 25_000 },
+        { name: 'documentsRead', value: 150_000 },
+        { name: 'bytesRead', value: 98_000_000 },
+      ],
+    });
+    const receipt = await admin.as.mutation(api.machineryRollovers.dryRunStanding, {});
+    expect(receipt.expected).toEqual({
+      runId: july,
+      applied: true,
+      season: SEASON,
+      startedAt: Date.UTC(2026, 6, 1, 3, 5),
+      finishedAt: Date.UTC(2026, 6, 1, 5),
+      pages: 8_300,
+      scanned: 25_000,
+      documentsRead: 150_000,
+      bytesRead: 98_000_000,
+    });
+  });
+
+  test('a dry run that stopped answering is closed as the next one starts', async () => {
+    const t = harness();
+    const admin = await seedPerson(t, 'admin', 'admin');
+    const dead = await seedWalk(t, NEXT, false, {
+      status: 'running',
+      startedAt: NOW - DAY,
+      finishedAt: undefined,
+      progressAt: PRESS - STANDING_STALE_MS,
+    });
+    await expectPress(admin.as, null);
+    expect(await t.run((ctx) => ctx.db.get(dead))).toMatchObject({
+      status: 'failed',
+      error: DEAD_WALK_ERRORS.dryRun,
+    });
+    expect((await walks(t)).filter((w) => w.status === 'running')).toHaveLength(1);
   });
 
   test('two presses in one instant: one run, the second refused', async () => {
@@ -826,6 +980,18 @@ describe('dryRunStanding', () => {
         });
         await expectPress(admin.as, refusal);
       }
+    });
+
+    test('a long dry run still beating is going, however long ago it started', async () => {
+      const t = harness();
+      const admin = await seedPerson(t, 'admin', 'admin');
+      await seedWalk(t, NEXT, false, {
+        status: 'running',
+        startedAt: NOW - 3 * STANDING_STALE_MS,
+        finishedAt: undefined,
+        progressAt: PRESS - MINUTE,
+      });
+      await expectPress(admin.as, ROLLOVER_REFUSALS.dryRunRunning);
     });
 
     test('a running row with no beat is judged from its start', async () => {

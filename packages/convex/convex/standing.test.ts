@@ -171,17 +171,6 @@ async function drain<A extends { cursor?: string }>(
   return totals;
 }
 
-/**
- * Every body's Bodies library rows, refreshed now: a dry run walks the library's active lane
- * (provisional D421), so a dry run over seeded bodies reads them only once they have rows.
- */
-async function refreshLibrary(t: ReturnType<typeof convexTest>) {
-  const ids = await t.run(async (ctx) =>
-    (await ctx.db.query('waterBodies').collect()).map((b) => b._id),
-  );
-  for (const waterBodyId of ids) await t.mutation(internal.bodyLibrary.refreshOne, { waterBodyId });
-}
-
 // ─────────────────────────────────────────────────────────────────────────────────────────────────
 // 1. The campaign walk — every state, through the import and both prunes
 // ─────────────────────────────────────────────────────────────────────────────────────────────────
@@ -1049,9 +1038,8 @@ describe('the season rollover', () => {
       });
     }
 
-    // The whole walk, page by page (a page is sized from the heaviest outline, D258). A dry run walks
-    // the library's active lane (provisional D421), so the bodies' rows come first.
-    await refreshLibrary(t);
+    // The whole walk, page by page (a page is sized from the heaviest outline, D258); a dry run walks
+    // the same corpus (D409).
     const dry = await t.action(internal.standing.runStandingRollover, { season: SEASON });
     expect(dry).toMatchObject({
       demoted: 3,
@@ -1090,7 +1078,6 @@ describe('the season rollover', () => {
       }
     });
 
-    await refreshLibrary(t);
     const result = await t.action(internal.standing.runStandingRollover, { season: SEASON });
     expect(result).toMatchObject({
       scanned: 4,
@@ -1233,9 +1220,8 @@ describe('the season rollover', () => {
    * D258, the class "a dry run writes nothing": over any corpus, any bodies whose decision throws, any
    * pages that fail and shrink to the single-body path, and any failures already recorded (parked or
    * mid-retry), a dry run leaves every table exactly as it was — but for its own record: its run row,
-   * under its `-dry` id, which is how its counts are read, and its going-dormant pages (provisional
-   * D422) — and schedules nothing. It walks the library's active lane (provisional D421), so every
-   * body has its rows first.
+   * under its `-dry` id, which is how its counts are read, and its going-dormant pages (D410) — and
+   * schedules nothing. It walks the whole corpus, as the July pass does (D409).
    */
   test('a dry run writes nothing: over any state, every table is unchanged but for its own run row and pages, and nothing is scheduled', async () => {
     const tables = Object.keys(schema.tables) as (keyof typeof schema.tables)[];
@@ -1272,7 +1258,6 @@ describe('the season rollover', () => {
               );
             }
           }
-          await refreshLibrary(t);
           const poison = new Set(ids.filter((_, i) => bodies[i]?.poison).map(String));
           const real = libStanding.lastActivityAt;
           vi.spyOn(libStanding, 'lastActivityAt').mockImplementation(async (ctx, id) => {
@@ -1303,11 +1288,7 @@ describe('the season rollover', () => {
           // Its pages are its own and say so: dry, and of this run only.
           const pages = await t.run((ctx) => ctx.db.query('rolloverDormantPages').collect());
           for (const page of pages) {
-            expect(page).toMatchObject({
-              runId: runs.at(-1)?._id,
-              applied: false,
-              order: 'areaDesc',
-            });
+            expect(page).toMatchObject({ runId: runs.at(-1)?._id, applied: false });
           }
           // Nothing new was scheduled (the seeding's own jobs are what was there before).
           expect(await scheduled()).toEqual(scheduledBefore);

@@ -1,6 +1,6 @@
 /**
- * **The going-dormant list's writer** (B01-8h-2, V2 (c), provisional D422): one row a page, cut to
- * core's bounds, a July page sorted largest first within itself, a dry run's kept in the order handed,
+ * **The going-dormant list's writer** (B01-8h-2, V2 (c), D410): one row a page, cut to core's bounds,
+ * every page sorted largest first within itself (a dry run's as the July pass's: both walk the corpus),
  * swept by *prune cron records*.
  */
 
@@ -84,7 +84,7 @@ const entry = (
 });
 
 describe('writeDormantPage', () => {
-  test("a July page is sorted largest first within itself, cut to core's bounds", async () => {
+  test("a page is sorted largest first within itself, cut to core's bounds", async () => {
     const t = harness();
     const { runId, bodies } = await seed(t, 3);
     const [a, b, c] = bodies as [Id<'waterBodies'>, Id<'waterBodies'>, Id<'waterBodies'>];
@@ -94,7 +94,6 @@ describe('writeDormantPage', () => {
         season: 2027,
         applied: true,
         page: 0,
-        order: 'walk',
         entries: [
           entry(a, 10),
           { ...entry(b, null), states: ['NH', 'VT', 'ME', 'MA', 'NY', 'CT', 'RI', 'QC'] },
@@ -110,7 +109,7 @@ describe('writeDormantPage', () => {
     expect(row?.keepUntil).toBe(NOW + DORMANT_APPLIED_KEEP_MS);
   });
 
-  test("a dry run's page keeps the order it was handed (largest first across the run)", async () => {
+  test("a dry run's page is sorted alike, and kept 30 days", async () => {
     const t = harness();
     const { runId, bodies } = await seed(t, 2);
     const [a, b] = bodies as [Id<'waterBodies'>, Id<'waterBodies'>];
@@ -120,13 +119,12 @@ describe('writeDormantPage', () => {
         season: 2027,
         applied: false,
         page: 4,
-        order: 'areaDesc',
         entries: [entry(a, 10), entry(b, 9_000)],
         now: NOW,
       }),
     );
     const row = await t.run((ctx) => ctx.db.get(id as Id<'rolloverDormantPages'>));
-    expect(row?.entries.map((e) => e.waterBodyId)).toEqual([a, b]);
+    expect(row?.entries.map((e) => e.waterBodyId)).toEqual([b, a]);
     expect(row?.keepUntil).toBe(NOW + DORMANT_DRY_KEEP_MS);
     expect(row?.page).toBe(4);
   });
@@ -135,7 +133,7 @@ describe('writeDormantPage', () => {
     const t = harness();
     const { runId, bodies } = await seed(t, 1);
     const one = bodies[0] as Id<'waterBodies'>;
-    const base = { runId, season: 2027, applied: false, page: 0, order: 'areaDesc' as const };
+    const base = { runId, season: 2027, applied: false, page: 0 };
     expect(await t.run((ctx) => writeDormantPage(ctx, { ...base, entries: [], now: NOW }))).toBe(
       null,
     );

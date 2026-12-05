@@ -61,6 +61,7 @@ import {
   settleFailures,
 } from './lib/recurringWork';
 import { literals } from './lib/validators';
+import { affordsUnderCeiling, ROLLOVER_BODY_ITEM } from './standing';
 import { recordCardFailure } from './waterBodies';
 
 const failedItem = v.object({
@@ -316,14 +317,17 @@ async function retryOne(
   if (job === 'corpusRepair') return retryCorpusRepair(ctx, cutoff, now);
   if (job === 'bodyLibrary') return retryLibraryBody(ctx, cutoff, now);
   // The rollover's bodies: any failing one, least recently failed first (parked ones by when they
-  // were last tried). Only what failed before the run began.
+  // were last tried). Only what failed before the run began. Each under the walk's own body limits
+  // and the walk's page ceiling — half of each transaction limit (D416): a retry that can't afford
+  // one more body under it waits for a fresh transaction, as a lane's counts do.
   const row = await nextFailingRetry(ctx, 'standingRollover', cutoff);
   if (!row) return 'none';
+  if (!(await affordsUnderCeiling(ctx, ROLLOVER_BODY_ITEM))) return 'defer';
   const one = await runIsolated<unknown>(
     ctx,
     internal.standing.rolloverOne,
     { season: Number(row.scope), waterBodyId: row.key, apply: true },
-    RETRY_ITEM.limits,
+    ROLLOVER_BODY_ITEM.limits,
   );
   if (one.ok) return 'freed';
   await recordFailure(ctx, 'standingRollover', row.key, one.errorClass, now, {
