@@ -235,7 +235,7 @@ function isWriteConflict(err: unknown): boolean {
  * fold going idle beside it). Alone, a record lost to conflicts is tried again here ({@link RECORD_ATTEMPTS}, backing off
  * with jitter: it never committed, so nothing is counted twice); any other failure, or the last, is
  * logged, and the run's `owed` then settles as `unreported`. Never thrown. Returns whether the
- * record reached its run.
+ * report was written (its run may still drop it at the fold, when the run was never written).
  */
 export async function recordFromAction(ctx: ActionCtx, rec: DeliveryRecord): Promise<boolean> {
   for (let attempt = 1; ; attempt++) {

@@ -121,3 +121,21 @@ export async function wakeFold(ctx: MutationCtx, lane: string, now = Date.now())
   });
   return true;
 }
+
+/**
+ * **A backstop for a fold chain that died** (called by the lane's jobs' ticks, before their settle):
+ * when a report waits in `lane` (one range, `first`), {@link wakeFold} — which wakes an idle lane, or
+ * one pending longer than {@link FOLD_STUCK_MS}, and leaves a live chain alone. Nothing waiting, no
+ * write. Returns whether it woke the lane.
+ */
+export async function wakeIfWaiting(
+  ctx: MutationCtx,
+  lane: string,
+  now = Date.now(),
+): Promise<boolean> {
+  const waiting = await ctx.db
+    .query('cronRunReports')
+    .withIndex('by_lane', (q) => q.eq('lane', lane))
+    .first();
+  return waiting !== null && (await wakeFold(ctx, lane, now));
+}

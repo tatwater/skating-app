@@ -188,8 +188,10 @@ export const RECOVERS_ONLY_BY_WORK: ReadonlySet<string> = new Set([IMAGERY_CRON_
  * plain `ok` ticks, and a day of backing off must not read as a recovery that never happened.
  *
  * `scheduleChangedAt` (D407): when the cron's schedule was seen to change (the heartbeat's). The gap
- * from the last tick before it to the next tick is never a spell: the thresholds are the new
- * schedule's, and the tick they want was due before the new schedule was deployed (on dev, 4 Dec: the
+ * from the last tick before it to the next tick is judged from the change, not from that tick: the
+ * thresholds are the new schedule's, and the tick they would want from the old tick was due before
+ * the new schedule was deployed. A cron that never ticks again after the change still reads late,
+ * then stalled, from the new schedule's first due time after it (on dev, 4 Dec: the
  * two Analytics prunes moved from every 24 hours to 06:50 and 06:55 by a deploy after 06:50 on 3 Dec,
  * and their on-time first ticks read late against a 3 Dec tick they could never have had).
  */
@@ -225,17 +227,15 @@ export function dayJobOf(
   let stalledMs = 0;
   const points = [...(before !== null && before < day ? [before] : []), ...inDay.map((t) => t.at)];
   for (let i = 0; i < points.length; i++) {
-    const a = points[i] as number;
     const next = i + 1 < points.length ? (points[i + 1] as number) : null;
     const b = next ?? end;
-    // The gap across a change of schedule (its next tick, if any, at or after the change).
-    if (
+    // The gap across a change of schedule (its next tick, if any, at or after the change) is judged
+    // from the change: the new schedule's first due time after it, never one before it.
+    const across =
       scheduleChangedAt !== null &&
-      a < scheduleChangedAt &&
-      (next ?? Infinity) >= scheduleChangedAt
-    ) {
-      continue;
-    }
+      (points[i] as number) < scheduleChangedAt &&
+      (next ?? Number.POSITIVE_INFINITY) >= scheduleChangedAt;
+    const a = across ? (scheduleChangedAt as number) : (points[i] as number);
     const { lateAt, stallAt } = spellThresholds(schedule, quietFloorMs, a);
     const clip = (from: number, to: number) => Math.max(0, Math.min(to, end) - Math.max(from, day));
     const stalled = clip(stallAt, b);

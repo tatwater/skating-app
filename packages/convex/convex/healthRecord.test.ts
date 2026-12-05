@@ -727,6 +727,18 @@ describe('a change of schedule is never a late spell (D407)', () => {
     }
   });
 
+  test('a cron that never ticks after the change reads late, then stalled, from the change on', () => {
+    // The watch saw the change at 10:50 on 4 Dec and the new function never ran: 4 Dec is quiet
+    // (its first due time after the change is 06:50 on 5 Dec), 5 Dec is late from 06:50 plus grace.
+    const seen = DEC4 + 10 * HOUR + 50 * MINUTE;
+    expect(dayJobOf('j', daily, 0, DEC4, OLD_TICK, [], true, seen)).toBeNull();
+    expect(dayJobOf('j', daily, 0, DEC4 + DAY, OLD_TICK, [], true, seen)?.lateSpells).toBe(1);
+    // Ten days of a daily schedule from the change: stalled, on every day after.
+    expect(dayJobOf('j', daily, 0, DEC4 + 11 * DAY, OLD_TICK, [], true, seen)?.stalledSpells).toBe(
+      1,
+    );
+  });
+
   test('a gap after the change is judged as ever, and so is one wholly before it', () => {
     // 5 Dec with no tick: late from 06:50 + grace, the change long behind it.
     expect(dayJobOf('j', daily, 0, DEC4 + DAY, FIRST_NEW, [], true, FIRST_NEW)?.lateSpells).toBe(1);
@@ -795,6 +807,22 @@ describe('a change of schedule is never a late spell (D407)', () => {
     await t.mutation(internal.cronRuns.tickMutation, { job });
     const again = await t.run((ctx) => ctx.db.get(hb?._id as Id<'cronHeartbeats'>));
     expect(again?.scheduleChangedAt).toBe(T0 + 2 * HOUR);
+  });
+
+  test('an older tick recorded late never stamps a change: it may have run under the old schedule', async () => {
+    const t = harness();
+    const job = 'prune bounty gate events';
+    const id = await t.run((ctx) =>
+      ctx.db.insert('cronHeartbeats', {
+        job,
+        lastTickAt: T0 + HOUR,
+        scheduleKey: '{"every":{"hours":24}}',
+      }),
+    );
+    await t.run((ctx) => recorder.recordTick(ctx, entryOf(job), worked(T0)));
+    const hb = await t.run((ctx) => ctx.db.get(id));
+    expect(hb?.scheduleChangedAt).toBeUndefined();
+    expect(hb?.scheduleKey).toBe('{"every":{"hours":24}}');
   });
 
   test('the day rollup skips the gap across a stamped change, as dev’s prunes needed', async () => {

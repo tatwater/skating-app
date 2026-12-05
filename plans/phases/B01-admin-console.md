@@ -30136,21 +30136,29 @@ that list. The builders' territories were disjoint; then the seams, the turn-on 
   (from every 24 hours to 06:50 and 06:55, #230), and the day rollup judged the gap from their last
   old tick on 2 Dec against the new schedule, which wanted a tick at 06:50 on 3 Dec — before the
   deploy. A heartbeat now keeps its schedule and when a change was first seen (the recorder's first
-  tick under it, or the cron records' daily tick, now run before the day rollup), and the gap across
-  the change is never a spell; a gap after it is judged as ever. The live rule still reads such a cron
-  late until its first new tick (Ma250).
+  tick under it — never an older tick recorded late — or the cron records' daily tick, now run
+  before the day rollup), and the gap across the change is judged from the change, not from the old
+  tick: the on-time first tick is no spell, and a cron that never ticks again still reads late, then
+  stalled, from the new schedule's first due time. The live rule still reads such a cron late until
+  its first new tick (Ma250).
 - **Retention and Weather don't share the problem**: their continuations add to a run one pass at a
   time (a chain), except the departed sweep's per-account passes (Ma170, unchanged: each pass's run
   patch rides its own deletes, and departures are rare). Weather's chain resends a lost step itself.
 - **Bounds**: a fold reads at most 16 reports (`FOLD_PAGE`, each ≤ 50 lines), and per run one point
   read, its last line's place, a patch and at most its line room; a test folds a full page of the
   widest reports over 16 runs under half of every limit. One `take` a fold, no `.paginate()`.
-- **Mutation checks**: 18, each failing a test — the reporter writing the run itself, the wake writing
+- **Nothing holds a lane up**: each run's reports fold in a nested transaction, so one the fold can't
+  add is dropped and logged (its run settles it `unreported`: counted once at most) and the rest of
+  the page lands; and the lane's jobs' ticks wake a lane whose fold died with reports waiting, before
+  they settle (`wakeIfWaiting`, one range). A report written in the second before its run's settle is
+  folded after it and so reads as late in the run's lines; its counts land once.
+- **Mutation checks**: 23, each failing a test — the reporter writing the run itself, the wake writing
   a pending lane, the fold keeping its reports or dropping its run-less ones, no late rule, no token
   check, no linger, a full page waiting, the fold idling after finding reports, `owed` not counted
   down, a failure not marked, the delivery day not added, the recorder not waking, reports not pruned,
-  the day rollup judging the change's gap, the watch ignoring a reschedule, a row from before the
-  widen read as a change.
+  a fold not isolated, the settle never waking, the line room capped at one report's, the day rollup
+  judging the change's gap from the old tick or not at all, the watch ignoring a reschedule, an older
+  tick stamping a change, a row from before the widen read as a change.
 
 #### Machinery follow-ups (the register)
 
@@ -30376,7 +30384,7 @@ Ruling 20's list, with what each design's reading added (8e's from Ma84; 8e-1's 
 | Ma247 | The Analytics page wasn't driven signed in, live: Clerk's handshake can't complete offline, so its reads were proven on a local backend through their own handlers and the page drawn in the story board | B01-8h-1b's proof | the founder's look on dev | open |
 | Ma248 | `METRIC_DIGEST_NO_TOTAL` is kept by hand: a `meta` record added later whose parts are different kinds of count must join it, or its digest sums them | B01-8h-1b's integration | a test over `METRICS`' record shapes, if a third mixed record lands | open |
 | Ma249 | Reports that land at the same instant on an idle fold lane conflict on its row (`cronFoldLanes`): each reads it idle and wakes it. Locally 16 conflicts at 20 and 19 at 50, every one retried and landing; a tick's receipt checks land together 15 minutes on, when its lane has usually gone idle, and a tick schedules few | The record-contention fix's proof | dev's insights a day after deploy (`cronFoldLanes` conflicts on `notificationDelivery:recordDelivery`); a wake scheduled for the receipt checks' time, if they show | open |
-| Ma250 | Health's live rule (core's `cronLiveness`) still judges a rescheduled cron against its new schedule until its first tick under it, so a cron moved by a deploy after its new time reads late until then; only the day rollup skips the gap (D407) | The record-contention fix (the 4 Dec late spells) | the live rule reading `scheduleChangedAt`, which is stamped no earlier than the daily watch or the first tick | open |
+| Ma250 | Health's live rule (core's `cronLiveness`) still judges a rescheduled cron against its new schedule until its first tick under it, so a cron moved by a deploy after its new time reads late until then; only the day rollup judges the gap from the change (D407) | The record-contention fix (the 4 Dec late spells) | the live rule reading `scheduleChangedAt`, which is stamped no earlier than the daily watch or the first tick | open |
 | Ma251 | The folds add function calls: one to four a burst plus three empty ones before a lane idles — about five a rollup tick, and up to five a working flush tick (≲ 1,500 a day at N1's ~300 working ticks in season) | The record-contention fix | the usage page a day after deploy | open |
 
 ## Ruled out

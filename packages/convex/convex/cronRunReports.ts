@@ -8,7 +8,8 @@
  * of reports to their runs exactly as each reporter used to add itself (`cronRuns.addToTickRun`'s
  * `followUp`, `exact` rule): counts summed, lines appended after the run's own, `owed` counted down,
  * a failure marking the run failed — then deletes them, in the same transaction, so a report is
- * counted once or not at all.
+ * counted once or not at all. Each run's reports are folded in a nested transaction of their own
+ * ({@link foldGroup}), so one that can't be added is dropped and logged and never holds up the lane.
  *
  * - **A report that lands after its run stopped waiting** (the job's tick settled it: `owed` moved to
  *   `unreported`) takes one `unreported` back instead of its own `-1` owed, with the lane's closing
@@ -24,14 +25,16 @@
  * (`cronRuns.RUN_ADDED_LINES_MAX` past its own) inserted, and per day row a read and a write.
  */
 
+import { CRON_REPORT_MAX_LINES } from '@skating/core';
 import { v } from 'convex/values';
 import { internal } from './_generated/api';
-import type { Doc } from './_generated/dataModel';
+import type { Doc, Id } from './_generated/dataModel';
 import { internalMutation, type MutationCtx } from './_generated/server';
 import {
   appendRunLines,
   errorText,
   owedMarks,
+  RUN_ADDED_LINES_MAX,
   readCounts,
   readLines,
   sumCounts,
@@ -182,7 +185,15 @@ export async function foldReports(
         ? { outcome: 'failed' as const, error: errorText(new Error(failure)) }
         : {}),
     });
-    await appendRunLines(ctx, run, lines, now, closing);
+    // Several reports' lines at once: each may bring a report's worth, up to the run's room.
+    await appendRunLines(
+      ctx,
+      run,
+      lines,
+      now,
+      closing,
+      CRON_REPORT_MAX_LINES + RUN_ADDED_LINES_MAX,
+    );
     if (lane.deliveryDay) await addToNotificationDay(ctx, 'delivery', tickAt, day);
     result.runs++;
   }
@@ -193,6 +204,68 @@ export async function foldReports(
     );
   }
   return result;
+}
+
+/**
+ * **One run's reports folded in a transaction of their own** (nested under {@link fold}): a throw
+ * rolls back this run's addition alone, so one report the fold can't add never holds up the reports
+ * behind it in the lane. Reads the reports by id; any already gone (folded by a fold that overlapped
+ * a re-wake) are skipped, so none is counted twice.
+ */
+export const foldGroup = internalMutation({
+  args: { lane: v.string(), ids: v.array(v.id('cronRunReports')) },
+  returns: v.object({
+    folded: v.number(),
+    runs: v.number(),
+    dropped: v.number(),
+    late: v.number(),
+  }),
+  handler: async (ctx, { lane, ids }): Promise<FoldResult> => {
+    const config = foldLaneNamed(lane);
+    const reports: Doc<'cronRunReports'>[] = [];
+    for (const id of ids) {
+      const r = await ctx.db.get(id);
+      if (r !== null) reports.push(r);
+    }
+    if (config === null || reports.length === 0) return { folded: 0, runs: 0, dropped: 0, late: 0 };
+    return await foldReports(ctx, config, reports, Date.now());
+  },
+});
+
+/**
+ * `reports` folded run by run, each through {@link foldGroup}. A run whose fold throws has its
+ * reports deleted as unfoldable and logged (counted `dropped`): its run settles them `unreported` at
+ * the job's next tick past its clock, so they are counted once at most, never twice — and the lane
+ * goes on.
+ */
+async function foldIsolated(
+  ctx: MutationCtx,
+  lane: string,
+  reports: readonly Doc<'cronRunReports'>[],
+): Promise<FoldResult> {
+  const groups = new Map<string, Id<'cronRunReports'>[]>();
+  for (const r of reports) {
+    const key = `${r.job}\u0000${r.tickAt}`;
+    groups.set(key, [...(groups.get(key) ?? []), r._id]);
+  }
+  const total: FoldResult = { folded: 0, runs: 0, dropped: 0, late: 0 };
+  for (const ids of groups.values()) {
+    try {
+      const done = await ctx.runMutation(internal.cronRunReports.foldGroup, { lane, ids });
+      total.folded += done.folded;
+      total.runs += done.runs;
+      total.dropped += done.dropped;
+      total.late += done.late;
+    } catch (err) {
+      console.error(
+        `cronRunReports: ${ids.length} report(s) in "${lane}" could not be folded; dropped`,
+        err instanceof Error ? err.message : String(err),
+      );
+      for (const id of ids) if ((await ctx.db.get(id)) !== null) await ctx.db.delete(id);
+      total.dropped += ids.length;
+    }
+  }
+  return total;
 }
 
 /**
@@ -219,7 +292,7 @@ export const fold = internalMutation({
       .take(FOLD_PAGE);
     const now = Date.now();
     if (config !== null && reports.length > 0) {
-      const done = await foldReports(ctx, config, reports, now);
+      const done = await foldIsolated(ctx, lane, reports);
       console.log(
         `fold "${lane}": ${done.folded} report(s) into ${done.runs} run(s)` +
           `${done.late > 0 ? `, ${done.late} late` : ''}${done.dropped > 0 ? `, ${done.dropped} dropped` : ''}`,

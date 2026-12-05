@@ -11421,14 +11421,18 @@ had (counts summed, lines after the run's own, `owed` counted down, a late repor
 `delivery` day given only what a run took) and deletes them in the same transaction. A reporter wakes
 the lane only when no fold is pending; the fold clears `pending` only in a transaction that read no
 report left, so serializability leaves no report without a fold coming; a run that owes work wakes
-its lane when the recorder writes it, so a burst finds a fold already pending. *Reported back* lags
+its lane when the recorder writes it, so a burst finds a fold already pending; each run's reports
+fold in a nested transaction, so one that can't be added is dropped and logged rather than holding up
+the lane; and the job's own tick wakes a lane whose fold died with reports waiting, before it
+settles. *Reported back* lags
 its last report by about a second. Locally, 28 records a tick, three ticks: 0 conflicts, against 24–27
 on main; 50 delivery records at once: 0 when the tick had woken the lane, 19 retried (none lost) when
 all 50 land on an idle lane at once, against 163 and 6 given up on main.
 
 **Also:** a cron's heartbeat keeps its schedule (`scheduleKey`) and when a change was first seen
-(`scheduleChangedAt`, by the recorder or the cron records' daily tick), and the day rollup never
-judges the quiet gap across that change: on 4 Dec the Analytics prunes, moved from every 24 hours to
+(`scheduleChangedAt`, by the recorder's newest tick or the cron records' daily tick), and the day
+rollup judges the quiet gap across that change from the change, not from the tick before it, so a
+cron that never ticks again still reads late from the new schedule's first due time: on 4 Dec the Analytics prunes, moved from every 24 hours to
 06:50 and 06:55 by a deploy after 06:50 on 3 Dec, read one late spell each though they ticked on time,
 judged against a 3 Dec tick they could never have had.
 

@@ -24,7 +24,8 @@ import {
   type RunReport,
   reportToRun,
 } from './cronRunReports';
-import { addToTickRun, RUN_ADDED_LINES_MAX } from './cronRuns';
+import * as cronRuns from './cronRuns';
+import { addToTickRun, RUN_ADDED_LINES_MAX, settleOwedRuns } from './cronRuns';
 import {
   FOLD_DELAY_MS,
   FOLD_LINGER_STEPS,
@@ -395,7 +396,9 @@ describe('the fold adds reports as the reporters did', () => {
     });
     await fold(t, ROLLUP);
     const lines = await linesOf(t, id);
-    expect(lines.length).toBeLessThanOrEqual(1 + 200 + RUN_ADDED_LINES_MAX);
+    // As the reports adding themselves would have kept: the run's room (200 + 100, less its own
+    // line), its last four kept for the closing words, of which one is used.
+    expect(lines).toHaveLength(1 + (200 + RUN_ADDED_LINES_MAX - 1 - 4) + 1);
     expect(lines.at(-1)?.text).toBe(LATE_LINK_LINE);
   });
 
@@ -550,6 +553,49 @@ describe('the chain', () => {
     expect((await linesOf(t, id)).map((l) => l.seq)).toEqual([...Array(29).keys()]);
     expect(await reportsOf(t)).toEqual([]);
     expect(await laneOf(t, ROLLUP)).toMatchObject({ pending: false });
+  });
+});
+
+describe('nothing holds a lane up', () => {
+  test('one run’s fold that throws drops its reports, logged; the others in the page still land', async () => {
+    const t = harness();
+    const bad = await seedRun(t, ROLLUP, T0, { owed: 1 });
+    const good = await seedRun(t, ROLLUP, T0 + 1, { owed: 1 });
+    await t.run(async (ctx) => {
+      await reportToRun(ctx, report(ROLLUP, T0));
+      await reportToRun(ctx, report(ROLLUP, T0 + 1));
+    });
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+    vi.spyOn(cronRuns, 'appendRunLines').mockRejectedValueOnce(new Error('lines broke'));
+    const [f] = await folds(t);
+    await foldOnce(t, f?.args as never);
+    expect(errors).toHaveBeenCalled();
+    // The failed run's addition rolled back whole; its report is gone, never to be counted twice.
+    expect((await runOf(t, bad))?.counts).toEqual({ links: 3 });
+    expect((await runOf(t, bad))?.owed).toBe(1);
+    expect((await runOf(t, good))?.counts).toMatchObject({ linksDone: 1 });
+    expect(await reportsOf(t)).toEqual([]);
+  });
+
+  test('the tick’s settle wakes a lane whose fold died with reports waiting; an idle empty lane is left alone', async () => {
+    const t = harness();
+    await seedRun(t, ROLLUP, T0, { owed: 1 });
+    await t.run((ctx) => reportToRun(ctx, report(ROLLUP, T0)));
+    // The chain died: its fold never runs, the lane stays pending.
+    const [dead] = await folds(t);
+    await t.run((ctx) => ctx.scheduler.cancel(dead?.id as Id<'_scheduled_functions'>));
+    vi.setSystemTime(T0 + FOLD_STUCK_MS - 1);
+    await t.run((ctx) => settleOwedRuns(ctx, ROLLUP, Date.now()));
+    expect(await folds(t)).toEqual([]);
+    vi.setSystemTime(T0 + FOLD_STUCK_MS);
+    await t.run((ctx) => settleOwedRuns(ctx, ROLLUP, Date.now()));
+    const [revived] = await folds(t);
+    expect(revived?.args.token).toBe(T0 + FOLD_STUCK_MS);
+    await foldOnce(t, revived?.args as never);
+    expect(await reportsOf(t)).toEqual([]);
+    // Nothing waiting on the delivery lane: the settle writes no lane row for it.
+    await t.run((ctx) => settleOwedRuns(ctx, FLUSH, Date.now()));
+    expect(await laneOf(t, DELIVERY_LANE)).toBeNull();
   });
 });
 

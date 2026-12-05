@@ -93,7 +93,7 @@ import {
 import { retryOnWriteConflict } from './lib/chainRun';
 import { cronCauseTally, cronReportLine } from './lib/cronValidators';
 import { type CRON_OUTCOMES, type CRON_RUN_OUTCOMES, CRON_TRIGGERS } from './lib/enums';
-import { foldLaneOf, wakeFold } from './lib/foldLanes';
+import { foldLaneOf, wakeFold, wakeIfWaiting } from './lib/foldLanes';
 import type { Begun } from './lib/imageryPump';
 import { literals } from './lib/validators';
 
@@ -113,7 +113,7 @@ const MIB = 1024 * KIB;
  * The recorder itself reads two rows by index (the heartbeat, the bucket) and writes at most a
  * heartbeat, a bucket, a run row and its lines ({@link CRON_REPORT_MAX_LINES} of at most 500
  * characters); a run that owes work reads and may write its fold lane's row (D407), one more of each. Against Convex's 4,096 ranges, 32,000 documents read, 16,000 written and 16 MiB each
- * way, the job loses 8 ranges, 8 reads, 208 writes, 1.06 MiB of reads and 1.5 MiB of writes — far
+ * way, the job loses 9 ranges, 9 reads, 209 writes, 1.06 MiB of reads and 1.5 MiB of writes — far
  * inside the headroom every budgeting job already keeps (`lib/readBudget`: 3,500 ranges, 28,000
  * documents, 12 MiB).
  */
@@ -582,7 +582,9 @@ async function recordTick(
   // a kill found late) never moves the last good or last failed tick back, as `lastTickAt` doesn't.
   const newest = (at: number | undefined) => at === undefined || tick.startedAt >= at;
   const fields = {
-    ...scheduleFields(entry, hb, tick.startedAt),
+    // A schedule change is stamped only by the newest tick: an older one recorded late (a kill found
+    // late, a manual run finishing after a newer tick) may have run under the old schedule.
+    ...(tick.startedAt >= (hb?.lastTickAt ?? 0) ? scheduleFields(entry, hb, tick.startedAt) : {}),
     lastTickAt: Math.max(hb?.lastTickAt ?? 0, tick.startedAt),
     lastOutcome: out.heartbeat,
     lastMs: ms,
@@ -793,7 +795,8 @@ export function owedMarks(
 /**
  * Lines a later addition brings to its run, appended after the run's own (B01-8g-2): the run's last
  * line read for its place (`by_cron_run_seq`, desc, one row), at most {@link RUN_ADDED_LINES_MAX} lines
- * past the most a report may carry, the rest dropped. The last {@link RUN_CLOSING_LINES} of that room
+ * past the most a report may carry, the rest dropped (`max`: the most taken from `raw` before the
+ * room is checked, one report's worth unless a caller adds several reports at once, D407). The last {@link RUN_CLOSING_LINES} of that room
  * are kept for `closing` — the words that say how the run's owed work ended — so a run whose added
  * lines are spent still says it stopped waiting. Kept as long as the run's own lines.
  */
@@ -803,8 +806,9 @@ export async function appendRunLines(
   raw: readonly CronReportLine[],
   now: number,
   closing: readonly CronReportLine[] = [],
+  max: number = CRON_REPORT_MAX_LINES,
 ): Promise<number> {
-  const lines = readLines(raw, now, CRON_REPORT_MAX_LINES) ?? [];
+  const lines = readLines(raw, now, max) ?? [];
   const ending = readLines(closing, now, RUN_CLOSING_LINES) ?? [];
   if (lines.length === 0 && ending.length === 0) return 0;
   const last = await ctx.db
@@ -859,6 +863,12 @@ export function unreportedLine(n: number): string {
  * counts. Returns the runs it settled — each one's start and the `unreported` it was given — so a
  * caller that keeps its own sums (the Notifications day counter) adds the same without reading again.
  *
+ * First, for a job whose reports are folded (D407), a lane with reports waiting whose fold is idle or
+ * stuck past `FOLD_STUCK_MS` is woken (`lib/foldLanes.wakeIfWaiting`: one range, `first`): the tick is
+ * the backstop for a fold chain that died. A report still waiting when this settle runs is then
+ * folded after it as a late one — its counts land once, and the run's lines say it came after the
+ * wait (true for every report but one written in the second before the settle).
+ *
  * `line` words the settle for the job's own owed work (B01-8h-1: the metrics rollup's links, core's
  * `rollupUnreportedLine`); absent, delivery's ({@link unreportedLine}).
  */
@@ -868,6 +878,9 @@ export async function settleOwedRuns(
   now: number,
   line: (n: number) => string = unreportedLine,
 ): Promise<SettledRun[]> {
+  // Reports waiting on a fold that died are folded before anything waits much longer (D407).
+  const lane = foldLaneOf(job);
+  if (lane !== null) await wakeIfWaiting(ctx, lane.lane, now);
   const due = await ctx.db
     .query('cronRuns')
     .withIndex('by_job_owed_until', (q) =>

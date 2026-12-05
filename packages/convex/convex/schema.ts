@@ -6271,9 +6271,10 @@ export default defineSchema({
     scheduleKey: v.optional(v.string()),
     /**
      * When a change of schedule was first seen (D407): the first recorded tick under a new
-     * `scheduleKey`, or the cron records' daily tick, whichever came first. The day rollup never
-     * judges the quiet gap that runs across it (`cronRunJobs.dayJobOf`): the tick it would want was
-     * due under a schedule the cron didn't have yet. Absent until a change is seen.
+     * `scheduleKey` (never an older tick recorded late), or the cron records' daily tick, whichever
+     * came first. The day rollup judges the quiet gap that runs across it from this instant, not from
+     * the tick before it (`cronRunJobs.dayJobOf`): from that tick, the new schedule would want a tick
+     * due before the cron had it. Absent until a change is seen.
      */
     scheduleChangedAt: v.optional(v.number()),
   }).index('by_job', ['job']),
@@ -6366,13 +6367,13 @@ export default defineSchema({
    * **A report owed to a run, waiting to be folded in** (D407; widen-only, new): work that follows a
    * tick — a rollup link, a delivery batch, a receipt check — writes its counts, lines and change to
    * what the run owes here, its own row, and never the run row or the run's lines, which a burst of
-   * reporters all wrote at once (`lib/runReports.reportToRun`). One fold at a time per lane
+   * reporters all wrote at once (`cronRunReports.reportToRun`). One fold at a time per lane
    * (`cronRunReports.fold`, woken through `cronFoldLanes`) adds a page of them to their runs and
    * deletes them, so a row lives seconds. `keepUntil` (seven days) is a backstop only: a row the fold
    * never reached (its lane stuck) is swept by `cronRunJobs.prune`.
    */
   cronRunReports: defineTable({
-    /** The fold lane (`lib/runReports.foldLaneOf`): the job, or a group of jobs sharing a day row. */
+    /** The fold lane (`lib/foldLanes.foldLaneOf`): the job, or a group of jobs sharing a day row. */
     lane: v.string(),
     job: v.string(),
     /** The run's own start: the tick's `tickAt`. */
