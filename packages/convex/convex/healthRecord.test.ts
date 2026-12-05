@@ -34,7 +34,10 @@ import {
   heldBackOf,
   nextFailStreak,
   recorder,
+  scheduleFields,
+  scheduleKeyOf,
   type Tick,
+  watchUnrecordedCrons,
 } from './cronRuns';
 import { IMAGERY_CRON_JOBS } from './imageryLive';
 import {
@@ -700,6 +703,140 @@ describe('the rollup in prune’s own tick', () => {
     }
     await t.mutation(internal.cronRuns.tickMutation, { job: 'prune cron records' });
     expect(await t.run((ctx) => ctx.db.query('cronDays').collect())).toHaveLength(7);
+  });
+});
+
+describe('a change of schedule is never a late spell (D407)', () => {
+  // Dev, 4 Dec: the prunes moved from every 24 h to 06:50 UTC by a deploy after 06:50 on 3 Dec. Their
+  // last tick under the old schedule was on 2 Dec; the first under the new one, on time, on 4 Dec.
+  const daily = { daily: { hourUTC: 6, minuteUTC: 50 } };
+  const DEC4 = TODAY + DAY;
+  const DEC3 = TODAY;
+  const OLD_TICK = DEC3 - DAY + 10 * HOUR;
+  const FIRST_NEW = DEC4 + 6 * HOUR + 50 * MINUTE + 2_000;
+
+  test('the gap across the change counts on neither day; judged without it, it reads late', () => {
+    const ticks = [{ at: FIRST_NEW, code: OK }];
+    // The miscount, as it was: one late spell on 4 Dec (and the whole of 3 Dec's evening).
+    expect(dayJobOf('j', daily, 0, DEC4, OLD_TICK, ticks)?.lateSpells).toBe(1);
+    expect(dayJobOf('j', daily, 0, DEC3, OLD_TICK, [])?.lateSpells).toBe(1);
+    // Seen at the first new tick, or at the cron records' daily tick before it: nothing on either day.
+    for (const seen of [FIRST_NEW, DEC4 + 6 * HOUR]) {
+      expect(dayJobOf('j', daily, 0, DEC4, OLD_TICK, ticks, true, seen)).toBeNull();
+      expect(dayJobOf('j', daily, 0, DEC3, OLD_TICK, [], true, seen)).toBeNull();
+    }
+  });
+
+  test('a gap after the change is judged as ever, and so is one wholly before it', () => {
+    // 5 Dec with no tick: late from 06:50 + grace, the change long behind it.
+    expect(dayJobOf('j', daily, 0, DEC4 + DAY, FIRST_NEW, [], true, FIRST_NEW)?.lateSpells).toBe(1);
+    // A gap that ended at a tick before the change.
+    const every6 = { every: 6 * HOUR };
+    expect(
+      dayJobOf(
+        'j',
+        every6,
+        0,
+        DEC3,
+        DEC3 - 16 * HOUR,
+        [
+          { at: DEC3 + 6 * HOUR, code: OK },
+          { at: DEC3 + 12 * HOUR, code: OK },
+          { at: DEC3 + 18 * HOUR, code: OK },
+        ],
+        true,
+        DEC3 + 13 * HOUR,
+      )?.lateSpells,
+    ).toBe(1);
+  });
+
+  test('the heartbeat keeps the schedule; a new one is a change, a row from before the widen is not', () => {
+    const entry = { schedule: { daily: { hourUTC: 6, minuteUTC: 50 } } } as CronJobEntry;
+    const key = scheduleKeyOf(entry);
+    expect(scheduleFields(entry, null, T0)).toEqual({ scheduleKey: key });
+    expect(scheduleFields(entry, {}, T0)).toEqual({ scheduleKey: key });
+    expect(scheduleFields(entry, { scheduleKey: key }, T0)).toEqual({ scheduleKey: key });
+    expect(scheduleFields(entry, { scheduleKey: '{"every":{"hours":24}}' }, T0)).toEqual({
+      scheduleKey: key,
+      scheduleChangedAt: T0,
+    });
+  });
+
+  test('the recorder and the cron records’ daily tick stamp a change; the rollup reads it', async () => {
+    const t = harness();
+    const job = 'prune bounty gate events';
+    const entry = entryOf(job);
+    // Recorded under another schedule, then rescheduled: the daily watch sees it first.
+    await t.run(async (ctx) => {
+      await ctx.db.insert('cronHeartbeats', {
+        job,
+        lastTickAt: OLD_TICK - DAY,
+        scheduleKey: '{"every":{"hours":24}}',
+      });
+    });
+    await t.run((ctx) => watchUnrecordedCrons(ctx, T0));
+    const hb = await t.run((ctx) =>
+      ctx.db
+        .query('cronHeartbeats')
+        .withIndex('by_job', (q) => q.eq('job', job))
+        .first(),
+    );
+    expect(hb).toMatchObject({ scheduleKey: scheduleKeyOf(entry), scheduleChangedAt: T0 });
+    // The next tick under the same schedule leaves the stamp alone.
+    vi.setSystemTime(T0 + HOUR);
+    await t.mutation(internal.cronRuns.tickMutation, { job });
+    const after = await t.run((ctx) => ctx.db.get(hb?._id as Id<'cronHeartbeats'>));
+    expect(after?.scheduleChangedAt).toBe(T0);
+    // A recorder that finds an older key stamps its tick.
+    await t.run((ctx) =>
+      ctx.db.patch(hb?._id as Id<'cronHeartbeats'>, { scheduleKey: '{"every":{"hours":1}}' }),
+    );
+    vi.setSystemTime(T0 + 2 * HOUR);
+    await t.mutation(internal.cronRuns.tickMutation, { job });
+    const again = await t.run((ctx) => ctx.db.get(hb?._id as Id<'cronHeartbeats'>));
+    expect(again?.scheduleChangedAt).toBe(T0 + 2 * HOUR);
+  });
+
+  test('the day rollup skips the gap across a stamped change, as dev’s prunes needed', async () => {
+    const t = harness();
+    const job = 'prune bounty gate events';
+    const day = TODAY - DAY;
+    // The last old tick two days before `day`; the first new one on time on `day`, which stamped it.
+    const first = day + 6 * HOUR + 50 * MINUTE + 2_000;
+    await seedTicks(t, job, [
+      { at: day - 2 * DAY + 10 * HOUR, code: OK },
+      { at: first, code: OK },
+    ]);
+    await t.run(async (ctx) => {
+      await ctx.db.insert('cronHeartbeats', {
+        job,
+        lastTickAt: first,
+        scheduleKey: scheduleKeyOf(entryOf(job)),
+        scheduleChangedAt: first,
+      });
+    });
+    await t.run((ctx) => rollup.days(ctx, T0));
+    const row = await t.run((ctx) =>
+      ctx.db
+        .query('cronDays')
+        .withIndex('by_day', (q) => q.eq('day', day))
+        .first(),
+    );
+    expect(row?.jobs.find((j) => j.job === job)).toBeUndefined();
+    // Without the stamp the same ticks read late on that day.
+    const t2 = harness();
+    await seedTicks(t2, job, [
+      { at: day - 2 * DAY + 10 * HOUR, code: OK },
+      { at: first, code: OK },
+    ]);
+    await t2.run((ctx) => rollup.days(ctx, T0));
+    const row2 = await t2.run((ctx) =>
+      ctx.db
+        .query('cronDays')
+        .withIndex('by_day', (q) => q.eq('day', day))
+        .first(),
+    );
+    expect(row2?.jobs.find((j) => j.job === job)?.lateSpells).toBe(1);
   });
 });
 

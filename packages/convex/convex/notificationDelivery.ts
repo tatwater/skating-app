@@ -49,7 +49,7 @@ import {
   internalQuery,
   type MutationCtx,
 } from './_generated/server';
-import { addToTickRun } from './cronRuns';
+import { reportToRun } from './cronRunReports';
 import { canReceiveNotifications } from './lib/auth';
 import { clerkEmailForSubject } from './lib/clerkEmail';
 import {
@@ -58,7 +58,6 @@ import {
   isDeviceNotRegistered,
   sendExpoPush,
 } from './lib/expoPush';
-import { addToNotificationDay } from './lib/notificationDays';
 import { renderNotificationEmail, webPathForTarget } from './lib/notificationEmail';
 import { DIGEST_TIMEZONE } from './lib/notificationQueue';
 import { resolveNotifications } from './lib/notificationResolve';
@@ -187,49 +186,29 @@ const recordValidator = v.object({
 type DeliveryRecord = Infer<typeof recordValidator>;
 
 /** The line a run gets when a batch or a receipt check reports after the run stopped waiting on it. */
-export const LATE_REPORT_LINE =
-  'A delivery batch or receipt check reported back after the wait ended';
+export { LATE_REPORT_LINE } from './lib/foldLanes';
 
 /**
- * **Add a batch's or a receipt check's report to its tick's run, and to the run's day** — the one
- * place delivery writes the record. The run is found by its own start (`exact`: a minute cron's
- * previous run sits inside the window) and its clock stays the tick's (`followUp`); the day gets the
- * same counts only when the run took them (`addToTickRun` returned `true`), so a day's sums stay its
- * runs' sums.
- *
- * **A report that lands after its run stopped waiting** (`settleOwedRuns` counted it `unreported`) is
- * not counted twice: when the run owes nothing and has `unreported` above zero, the report takes one
- * back (`unreported: -1`) instead of its `-1` owed. Each settle moves what is owed into `unreported`,
- * and each report takes one from `owed` while it is above zero, else from `unreported`, so `owed +
- * unreported` is always the work still out: a report never drives either below zero, and when every
- * late report has landed `unreported` is back to what truly never came. One point read (`by_job_
- * started`, `eq`) before the addition.
+ * **A batch's or a receipt check's report for its tick's run** — the one place delivery writes the
+ * record. Since D407 it writes only a report of its own (`cronRunReports.reportToRun`): every batch
+ * and check of a tick used to patch the same run row, read the run's last line to append after it
+ * and patch the same `delivery` day row, so they conflicted (a local storm of 50 gave up 6 records
+ * past Convex's retries, Ma209). Notifications' delivery fold adds the reports, about a second later,
+ * by the rules the record had: found by the run's own start, the run's clock left as the tick's, the
+ * day given the same counts only when the run took them, and **a report that lands after its run
+ * stopped waiting** taking one `unreported` back instead of its `-1` owed, with a line saying so —
+ * `owed + unreported` is always the work still out. A report for a run never written is dropped at
+ * the fold. Returns whether the report was written.
  */
 export async function recordToRun(ctx: MutationCtx, rec: DeliveryRecord): Promise<boolean> {
-  const { run, lines } = rec;
-  const current = await ctx.db
-    .query('cronRuns')
-    .withIndex('by_job_started', (q) => q.eq('job', run.job).eq('startedAt', run.tickAt))
-    .first();
-  // No run at the tick's start (its record was lost): `addToTickRun` finds none either, by `exact`.
-  const late =
-    current !== null && (current.owed ?? 0) === 0 && (current.counts?.unreported ?? 0) > 0;
-  const counts = late
-    ? { ...rec.counts, unreported: (rec.counts.unreported ?? 0) - 1 }
-    : { ...rec.counts };
-  const owed = late ? rec.owed + 1 : rec.owed;
-  const reached = await addToTickRun(ctx, run.job, run.tickAt, counts, {
-    exact: true,
-    followUp: true,
-    lines,
-    ...(late
-      ? { closingLines: [{ kind: 'line' as const, text: LATE_REPORT_LINE, loggedAt: Date.now() }] }
-      : {}),
-    owed,
+  return await reportToRun(ctx, {
+    job: rec.run.job,
+    tickAt: rec.run.tickAt,
+    counts: rec.counts,
+    lines: rec.lines,
+    owed: rec.owed,
     ...(rec.owedUntil !== undefined ? { owedUntil: rec.owedUntil } : {}),
   });
-  if (reached) await addToNotificationDay(ctx, 'delivery', run.tickAt, counts);
-  return reached;
 }
 
 /** The record as its own mutation: for a batch or a check with no other write to ride. */
@@ -249,11 +228,11 @@ function isWriteConflict(err: unknown): boolean {
 }
 
 /**
- * **The record, as its own last call from the action** — never folded into the stamps. Every batch
- * and receipt check of a tick writes the same run row and the same day row, so records conflict; a
- * record that rode the stamps would take them down with it when Convex's own retries ran out (a
- * conflict fails the whole transaction at commit, past any `try` inside it), and a re-run would send
- * twice. Alone, a record lost to conflicts is tried again here ({@link RECORD_ATTEMPTS}, backing off
+ * **The record, as its own last call from the action** — never folded into the stamps: a record that
+ * rode the stamps would take them down with it if it ever lost Convex's own retries (a conflict fails
+ * the whole transaction at commit, past any `try` inside it), and a re-run would send twice. Since
+ * D407 a record writes only its own report and reads its fold lane's row, so a conflict is rare (the
+ * fold going idle beside it). Alone, a record lost to conflicts is tried again here ({@link RECORD_ATTEMPTS}, backing off
  * with jitter: it never committed, so nothing is counted twice); any other failure, or the last, is
  * logged, and the run's `owed` then settles as `unreported`. Never thrown. Returns whether the
  * record reached its run.
@@ -388,10 +367,10 @@ function bump(tally: Map<string, number>, key: string): void {
  * the flush (and the retry); safe to run twice.
  *
  * **Its run** (D387, N4 (b)): a batch scheduled by a tick carries `run`, and at its end
- * adds what it sent — Expo's tickets, Resend's answers, dead devices — to that tick's run and day
- * (`recordToRun`), owing the run its receipt check in turn. The record is the batch's last call, on
- * its own (`recordFromAction`): one mutation more than before, so a record lost to write conflicts on
- * the run's and the day's rows never takes a stamp with it.
+ * reports what it sent — Expo's tickets, Resend's answers, dead devices — to that tick's run and day
+ * (`recordToRun`, a report the delivery fold adds, D407), owing the run its receipt check in turn.
+ * The record is the batch's last call, on its own (`recordFromAction`), so a record lost to a write
+ * conflict never takes a stamp with it.
  */
 export const deliverBatch = internalAction({
   args: { notificationIds: v.array(v.id('notifications')), run: v.optional(runValidator) },
@@ -630,8 +609,8 @@ export const deliverBatch = internalAction({
       emailLines,
     );
     const reported = record !== undefined && (await recordFromAction(ctx, record));
-    // The receipt check, scheduled only now: it carries the run only when this batch's record, which
-    // owes the run that check (+1), reached it — so a check whose debt was never registered can
+    // The receipt check, scheduled only now: it carries the run only when this batch's report, which
+    // owes the run that check (+1), was written — so a check whose debt was never registered can
     // never pay off the batch's own (a lost record then settles as `unreported`, as it should). A
     // ticket's dead device is already retired above; only a receipt's verdict waits for this, and a
     // batch killed in its email pass loses that one check (the device's next push finds it again).

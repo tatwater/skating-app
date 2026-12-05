@@ -89,7 +89,7 @@ import {
   termsReaderVia,
   welcomeStep,
 } from './lib/consentValidators';
-import { cronCauseTally, cronChain } from './lib/cronValidators';
+import { cronCauseTally, cronChain, cronReportLine } from './lib/cronValidators';
 import {
   ACCESS_ALERT_KINDS,
   ACCESS_ALERT_STATUSES,
@@ -6263,6 +6263,19 @@ export default defineSchema({
      * every row a tick created.
      */
     watchedSince: v.optional(v.number()),
+    /**
+     * The schedule the cron was last seen under (D407): the registry's `schedule`, as JSON, written by
+     * the recorder at every recorded tick and by the cron records' daily tick. Absent on a row from
+     * before the widen until either writes it.
+     */
+    scheduleKey: v.optional(v.string()),
+    /**
+     * When a change of schedule was first seen (D407): the first recorded tick under a new
+     * `scheduleKey`, or the cron records' daily tick, whichever came first. The day rollup never
+     * judges the quiet gap that runs across it (`cronRunJobs.dayJobOf`): the tick it would want was
+     * due under a schedule the cron didn't have yet. Absent until a change is seen.
+     */
+    scheduleChangedAt: v.optional(v.number()),
   }).index('by_job', ['job']),
 
   /**
@@ -6348,6 +6361,52 @@ export default defineSchema({
     // the field is optional and the index not sparse, so the lower bound is required.
     .index('by_job_owed_until', ['job', 'owedUntil'])
     .index('by_keep_until', ['keepUntil']),
+
+  /**
+   * **A report owed to a run, waiting to be folded in** (D407; widen-only, new): work that follows a
+   * tick — a rollup link, a delivery batch, a receipt check — writes its counts, lines and change to
+   * what the run owes here, its own row, and never the run row or the run's lines, which a burst of
+   * reporters all wrote at once (`lib/runReports.reportToRun`). One fold at a time per lane
+   * (`cronRunReports.fold`, woken through `cronFoldLanes`) adds a page of them to their runs and
+   * deletes them, so a row lives seconds. `keepUntil` (seven days) is a backstop only: a row the fold
+   * never reached (its lane stuck) is swept by `cronRunJobs.prune`.
+   */
+  cronRunReports: defineTable({
+    /** The fold lane (`lib/runReports.foldLaneOf`): the job, or a group of jobs sharing a day row. */
+    lane: v.string(),
+    job: v.string(),
+    /** The run's own start: the tick's `tickAt`. */
+    tickAt: v.number(),
+    /** The server's clock at the report. */
+    at: v.number(),
+    counts: v.record(v.string(), v.number()),
+    lines: v.array(cronReportLine),
+    /** The change to the run's `owed`: −1 for itself, +n for work it scheduled that will report. */
+    owed: v.number(),
+    owedUntil: v.optional(v.number()),
+    /** The work failed in a way that fails its run (our own rollup link, never an outside one). */
+    failure: v.optional(v.string()),
+    keepUntil: v.number(),
+  })
+    .index('by_lane', ['lane'])
+    .index('by_keep_until', ['keepUntil']),
+
+  /**
+   * **Whether a fold lane has a fold on its way** (D407; widen-only, new): one row per lane (two
+   * today: the metrics rollup, Notifications' delivery), so never swept. A reporter reads it in the
+   * transaction that writes its report: `pending` means a fold will reach the report, so it writes
+   * nothing here; otherwise it sets `pending` and schedules the fold. The fold clears `pending` only
+   * in a transaction that found no report left. A fold whose `token` isn't the lane's `wokenAt` was
+   * replaced and stops; a `pending` lane woken more than `FOLD_STUCK_MS` ago is woken again.
+   */
+  cronFoldLanes: defineTable({
+    lane: v.string(),
+    pending: v.boolean(),
+    /** When the lane's live fold chain was woken: its token. */
+    wokenAt: v.number(),
+    /** When a fold last went idle (nothing left), for the proof and a reader's curiosity. */
+    idleAt: v.optional(v.number()),
+  }).index('by_lane', ['lane']),
 
   /**
    * **One UTC day of the crons' trouble, rolled up** (B01-8e, D358): Health's seven-day bars. One
