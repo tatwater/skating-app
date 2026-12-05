@@ -9,10 +9,10 @@
  *
  * - inserts the link's row (`tickAt`, `link`, `covers`, its tally or its failure's class, its clock,
  *   `keepUntil` as long as the run's);
- * - `cronRuns.addToTickRun(ctx, 'roll up operator metrics', tickAt, counts, { exact: true, owed: -1,
- *   lines: [one line], failure? })` with `linksDone` or `linksFailed` 1, `metrics`, `scans`,
- *   `capsHit` — a failed link marks the run failed (Health: *retrying*, amber, D356 row 8), and the
- *   rest of the links go on;
+ * - a report for the tick's run (`cronRunReports.reportToRun`, D407: `owed: -1`, one line, a
+ *   failure?) with `linksDone` or `linksFailed` 1, `metrics`, `scans`, `capsHit` — a failed link
+ *   marks the run failed when it is folded in (Health: *retrying*, amber, D356 row 8), and the rest
+ *   of the links go on;
  * - the line is kinds and counts only (*dayHazards 2026-10-13 · 2 metrics · fullest
  *   recurrenceClusters 14 of 5,000*), never an id, a name or an error's message.
  * - **A link that reads an outside service** ({@link OUTSIDE_LINKS}: the R2 meter's read) and was
@@ -21,14 +21,18 @@
  *   stale where it is drawn (the governor's ruling, 2026-12-03). Our own link failing still fails the
  *   run.
  *
- * Small records conflict only with each other on the run row, and Convex retries them (each reads
- * one document). A link that dies before its record never reports: the next tick's
- * `settleOwedRuns(…, rollupUnreportedLine)` counts it `unreported` and says so; the outcome stays.
+ * **The record writes no row another record writes** (D407): dev showed 4–5 of a tick's 28 records
+ * giving up on write conflicts every six hours (each patched the run row and read the run's last line
+ * to append after it), which Convex's scheduler then ran again. A record now keeps its link row and
+ * writes its run a report of its own (`cronRunReports.reportToRun`); the rollup's one fold adds the
+ * reports to the run about a second later, by the rules above. A link that dies before its record
+ * never reports: the next tick's `settleOwedRuns(…, rollupUnreportedLine)` counts it `unreported` and
+ * says so; the outcome stays.
  *
  * **A report that lands after its run stopped waiting** is not counted twice (Notifications' rule,
- * `notificationDelivery.recordToRun`): when the run owes nothing and has `unreported` above zero, the
- * record takes one back (`unreported: -1`) instead of its own `-1` owed, with a closing line saying
- * so — `owed + unreported` is always the links still out.
+ * applied by the fold): when the run owes nothing and has `unreported` above zero, the report takes
+ * one back (`unreported: -1`) instead of its own `-1` owed, with a closing line saying so —
+ * `owed + unreported` is always the links still out.
  */
 
 import {
@@ -41,7 +45,7 @@ import {
 import { internal } from '../_generated/api';
 import type { ActionCtx, MutationCtx } from '../_generated/server';
 import { CRON_RETENTION, cronJob } from '../cronJobs';
-import { addToTickRun } from '../cronRuns';
+import { reportToRun } from '../cronRunReports';
 
 const DAY_MS = 86_400_000;
 
@@ -101,8 +105,8 @@ export const EMPTY_TALLY: RollupLinkTally = {
  */
 export const OUTSIDE_LINKS: ReadonlySet<RollupLinkKind> = new Set(ROLLUP_OUTSIDE_LINKS);
 
-/** The line a run gets when a link reports after the run stopped waiting on it. */
-export const LATE_LINK_LINE = 'A part of this rollup reported back after the wait ended';
+/** The line a run gets when a link reports after the run stopped waiting on it (the fold's). */
+export { LATE_LINK_LINE } from './foldLanes';
 
 const count = (n: number) => n.toLocaleString('en-US');
 const plural = (n: number, one: string, many: string) => `${count(n)} ${n === 1 ? one : many}`;
@@ -147,9 +151,11 @@ export function rollupLinkLine(record: RollupLinkRecord, now: number): CronRepor
 }
 
 /**
- * Keep one link's row and add it to its run. Returns whether the run was found (`addToTickRun`'s
- * answer): `false` when the tick's run was never written (its recorder failed), and the row is
- * kept all the same — a link's record never opens a run of its own.
+ * Keep one link's row and write its run a report (D407): its counts (`linksDone` or `linksFailed` 1,
+ * `metrics`, `scans`, `capsHit`), its one line, `-1` owed, and a failure for our own link that
+ * failed. The rollup's fold adds it to the run. Returns whether the report was written (always, for
+ * this job): a run that was never written (its recorder failed) drops the report at the fold — a
+ * link's record never opens a run — and the link row is kept all the same.
  */
 export async function recordRollupLink(
   ctx: MutationCtx,
@@ -174,31 +180,18 @@ export async function recordRollupLink(
     finishedAt: now,
     keepUntil: tickAt + runDays * DAY_MS,
   });
-
-  // The tick's run, by its own start (`exact`); none means its recorder failed, and none is opened.
-  const run = await ctx.db
-    .query('cronRuns')
-    .withIndex('by_job_started', (q) => q.eq('job', ANALYTICS_ROLLUP_JOB).eq('startedAt', tickAt))
-    .first();
-  if (run === null) return false;
-  const late = (run.owed ?? 0) === 0 && (run.counts?.unreported ?? 0) > 0;
   const line = rollupLinkLine(record, now);
-  const counts: Record<string, number> = {
-    [outcome.ok ? 'linksDone' : 'linksFailed']: 1,
-    metrics: tally.metrics,
-    scans: tally.scans,
-    capsHit: tally.capsHit,
-    ...(late ? { unreported: -1 } : {}),
-  };
-  return await addToTickRun(ctx, ANALYTICS_ROLLUP_JOB, tickAt, counts, {
-    exact: true,
-    // The run's *Took* stays the tick's: a link (the season walk's, hours on) doesn't stretch it.
-    followUp: true,
-    owed: late ? 0 : -1,
+  return await reportToRun(ctx, {
+    job: ANALYTICS_ROLLUP_JOB,
+    tickAt,
+    counts: {
+      [outcome.ok ? 'linksDone' : 'linksFailed']: 1,
+      metrics: tally.metrics,
+      scans: tally.scans,
+      capsHit: tally.capsHit,
+    },
     lines: [line],
-    ...(late
-      ? { closingLines: [{ kind: 'line' as const, text: LATE_LINK_LINE, loggedAt: now }] }
-      : {}),
+    owed: -1,
     ...(outcome.ok || OUTSIDE_LINKS.has(link) ? {} : { failure: line.text }),
   });
 }
@@ -214,10 +207,11 @@ function isWriteConflict(err: unknown): boolean {
 
 /**
  * **A link's record from an action** (the R2 read's): the record mutation, tried again with backoff
- * and jitter while it loses to write conflicts with the other links' records on the run row
+ * and jitter while it loses to a write conflict (rare since D407: a record only reads its fold lane's
+ * row, which the fold writes as it goes idle)
  * (`notificationDelivery.recordFromAction`'s rule: it never committed, so nothing is counted twice);
  * any other failure, or the last, is logged and the link settles as `unreported`. Never thrown.
- * Returns whether the record reached its run.
+ * Returns whether the report was written.
  */
 export async function recordLinkFromAction(
   ctx: ActionCtx,

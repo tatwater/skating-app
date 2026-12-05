@@ -21,6 +21,7 @@ import {
 import { convexTest } from 'convex-test';
 import fc from 'fast-check';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { foldNow } from '../test/folds';
 import { internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
 import {
@@ -412,6 +413,7 @@ describe('a link that never reports', () => {
         tally: { metrics: 6, scans: 8, capsHit: 0, fullest: null, partial: [] },
       },
     });
+    expect(await foldNow(t)).toEqual([{ folded: 1, runs: 1, dropped: 0, late: 1 }]);
     const run = await t.run((ctx) => ctx.db.get(first._id));
     expect(run?.owed).toBeUndefined();
     expect(run?.counts).toMatchObject({ links: LINKS, linksDone: LINKS, unreported: 0 });
@@ -427,7 +429,10 @@ describe('a link that never reports', () => {
         startedAt: T0,
         outcome: { ok: false, errorClass: 'Error' },
       }),
-    ).toBe(false);
+    ).toBe(true);
+    // The fold finds no run at the tick's start: the report is dropped, and no run is opened.
+    expect(await foldNow(t)).toEqual([{ folded: 0, runs: 0, dropped: 1, late: 0 }]);
+    expect(await t.run((ctx) => ctx.db.query('cronRunReports').collect())).toEqual([]);
     expect(await runsOf(t)).toEqual([]);
     expect(await linkRows(t)).toHaveLength(1);
   });
@@ -626,6 +631,7 @@ describe('the record’s sums hold whatever the links do (property)', () => {
                 : { ok: false, errorClass: 'Error' },
           });
         for (const [i, f] of fates.entries()) if (f.kind !== 'silent') await record(i, f);
+        await foldNow(t);
         const silent = fates.filter((f) => f.kind === 'silent').length;
         const before = await t.run((ctx) => ctx.db.get(run._id));
         // Owed is the links still out: cleared exactly when none is.
@@ -636,6 +642,7 @@ describe('the record’s sums hold whatever the links do (property)', () => {
         for (const [i, f] of fates.entries()) {
           if (f.kind === 'silent' && f.late) await record(i, { kind: 'ok', metrics: 1 });
         }
+        await foldNow(t);
         const after = await t.run((ctx) => ctx.db.get(run._id));
         const rows = await linkRows(t, run.startedAt);
         const c = after?.counts ?? {};

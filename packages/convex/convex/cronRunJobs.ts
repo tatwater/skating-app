@@ -72,8 +72,9 @@ export const COPY_PAGE = 100;
 
 /**
  * The tables `prune` sweeps, in the order it sweeps them (`cronDays` since B01-8e; Notifications' day
- * counter and staff mail since B01-8g-2; the metrics rollup's link records since B01-8h-1). Each
- * keeps a required `keepUntil` and a `by_keep_until`.
+ * counter and staff mail since B01-8g-2; the metrics rollup's link records since B01-8h-1; reports
+ * no fold reached since D407, a backstop: a folded report is deleted as it is folded). Each keeps a
+ * required `keepUntil` and a `by_keep_until`.
  */
 export const PRUNED_TABLES = [
   'cronTicks',
@@ -83,6 +84,7 @@ export const PRUNED_TABLES = [
   'notificationDays',
   'staffEmails',
   'metricRollupLinks',
+  'cronRunReports',
 ] as const;
 type PrunedTable = (typeof PRUNED_TABLES)[number];
 
@@ -132,7 +134,7 @@ const RUN_ROW_BYTES = 2 * 1024;
 
 /**
  * What must be left of the transaction before a day is rolled up: one day's worst read (53 jobs × 2
- * ranges, ≤ 53 × 27 tick rows of ≤ ~3 KB, 200 import runs of ≤ ~8 KB; and since B01-8g, a run range
+ * ranges and a heartbeat's point read, D407, ≤ 53 × 27 tick rows of ≤ ~3 KB, 200 import runs of ≤ ~8 KB; and since B01-8g, a run range
  * for each counted cron, ≤ {@link ROLLUP_RUNS_PER_JOB} + 1 rows of ≤ ~2 KB: 13 ranges, 637 rows,
  * ~1.3 MB for Retention) with room to spare, and the pass after it (500 deletes, each a read). Below
  * it the tick stops rolling and says so; the next tick goes on from the newest day written.
@@ -184,6 +186,14 @@ export const RECOVERS_ONLY_BY_WORK: ReadonlySet<string> = new Set([IMAGERY_CRON_
  * `quietRecovers` false (a job that holds back after a failure, {@link RECOVERS_ONLY_BY_WORK}): only
  * a tick that did work counts a failure recovered — its quiet ticks inside a backoff are stored as
  * plain `ok` ticks, and a day of backing off must not read as a recovery that never happened.
+ *
+ * `scheduleChangedAt` (D407): when the cron's schedule was seen to change (the heartbeat's). The gap
+ * from the last tick before it to the next tick is judged from the change, not from that tick: the
+ * thresholds are the new schedule's, and the tick they would want from the old tick was due before
+ * the new schedule was deployed. A cron that never ticks again after the change still reads late,
+ * then stalled, from the new schedule's first due time after it (on dev, 4 Dec: the
+ * two Analytics prunes moved from every 24 hours to 06:50 and 06:55 by a deploy after 06:50 on 3 Dec,
+ * and their on-time first ticks read late against a 3 Dec tick they could never have had).
  */
 export function dayJobOf(
   job: string,
@@ -193,6 +203,7 @@ export function dayJobOf(
   before: number | null,
   ticks: readonly { at: number; code: number }[],
   quietRecovers = true,
+  scheduleChangedAt: number | null = null,
 ): DayJob | null {
   const end = day + DAY_MS;
   const inDay = ticks.filter((t) => t.at >= day && t.at < end).sort((a, b) => a.at - b.at);
@@ -216,8 +227,15 @@ export function dayJobOf(
   let stalledMs = 0;
   const points = [...(before !== null && before < day ? [before] : []), ...inDay.map((t) => t.at)];
   for (let i = 0; i < points.length; i++) {
-    const a = points[i] as number;
-    const b = i + 1 < points.length ? (points[i + 1] as number) : end;
+    const next = i + 1 < points.length ? (points[i + 1] as number) : null;
+    const b = next ?? end;
+    // The gap across a change of schedule (its next tick, if any, at or after the change) is judged
+    // from the change: the new schedule's first due time after it, never one before it.
+    const across =
+      scheduleChangedAt !== null &&
+      (points[i] as number) < scheduleChangedAt &&
+      (next ?? Number.POSITIVE_INFINITY) >= scheduleChangedAt;
+    const a = across ? (scheduleChangedAt as number) : (points[i] as number);
     const { lateAt, stallAt } = spellThresholds(schedule, quietFloorMs, a);
     const clip = (from: number, to: number) => Math.max(0, Math.min(to, end) - Math.max(from, day));
     const stalled = clip(stallAt, b);
@@ -303,8 +321,12 @@ export async function rollupDay(ctx: MutationCtx, day: number, now: number): Pro
     if (rows.length > 0 || beforeAt !== null) recorded = true;
     // Before its first tick, a cron is measured from when recording began for it (Ma157), as the
     // live rule measures it — so the wait for a first tick that comes late counts on its day too.
-    // One point read, only for a cron with no tick before the day.
-    const since = beforeAt === null ? await startBeforeDayOf(ctx, entry, day) : null;
+    // One point read: the heartbeat, which also says when the schedule last changed (D407).
+    const hb = await ctx.db
+      .query('cronHeartbeats')
+      .withIndex('by_job', (q) => q.eq('job', entry.name))
+      .first();
+    const since = beforeAt === null ? startBeforeDayFrom(hb, entry, day) : null;
     const counted = dayJobOf(
       entry.name,
       cronScheduleOf(entry.schedule),
@@ -313,6 +335,7 @@ export async function rollupDay(ctx: MutationCtx, day: number, now: number): Pro
       beforeAt ?? since,
       ticksOf(rows),
       !RECOVERS_ONLY_BY_WORK.has(entry.name),
+      hb?.scheduleChangedAt ?? null,
     );
     if (counted !== null) jobs.push(counted);
     // A family page's cron: what it changed that day, in `work` — never `jobs` (D376).
@@ -404,6 +427,15 @@ export async function startBeforeDayOf(
     .query('cronHeartbeats')
     .withIndex('by_job', (q) => q.eq('job', entry.name))
     .first();
+  return startBeforeDayFrom(hb, entry, day);
+}
+
+/** {@link startBeforeDayOf} from a heartbeat already read (pure). */
+export function startBeforeDayFrom(
+  hb: Pick<Doc<'cronHeartbeats'>, 'lastTickAt' | 'watchedSince'> | null,
+  entry: Pick<CronJobEntry, 'retention'>,
+  day: number,
+): number | null {
   if (hb?.lastTickAt !== undefined && hb.lastTickAt < day) return hb.lastTickAt;
   const at = hb?.watchedSince;
   if (at === undefined || at >= day) return null;
@@ -462,10 +494,11 @@ export const prune = internalMutation({
   handler: async (ctx, args): Promise<PruneResult> => {
     const table: PrunedTable = args.table ?? 'cronTicks';
     const now = Date.now();
+    // When recording began for any cron with no heartbeat yet (Ma157), and a schedule changed since
+    // a cron last ticked (D407): the cron's own tick only, before the day rollup, which reads both.
+    if (args.table === undefined) await watchUnrecordedCrons(ctx, now);
     // The day rollup rides the cron's own tick only (never a continuation): caught, never thrown.
     const tick = args.table === undefined ? await tickRollup(ctx, now) : null;
-    // When recording began for any cron with no heartbeat yet (Ma157): the cron's own tick only.
-    if (args.table === undefined) await watchUnrecordedCrons(ctx, now);
     // Dead chains closed `killed` (Ma93): the cron's own tick only, in a transaction of their own.
     if (args.table === undefined) {
       await ctx.scheduler.runAfter(0, internal.cronRuns.sweepStoppedChains, {});
