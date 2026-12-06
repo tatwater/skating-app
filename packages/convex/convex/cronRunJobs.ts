@@ -67,6 +67,14 @@ const DAY_MS = 86_400_000;
 
 /** Rows a prune pass deletes: each delete reads its row (a range), so 500 is ~500 of 4,096. */
 export const PRUNE_PAGE = 500;
+
+/**
+ * A table whose rows are heavy reads fewer a pass, so one pass stays under half a transaction (D416):
+ * a going-dormant page is up to ~314 KB (500 entries at their worst), so 16 of them read ~5 MB.
+ */
+export const PRUNE_PAGE_OF: Readonly<Partial<Record<string, number>>> = {
+  rolloverDormantPages: 16,
+};
 /** Rows a copy pass reads: each also reads the job's runs at its start, one small range. */
 export const COPY_PAGE = 100;
 
@@ -511,9 +519,9 @@ export const prune = internalMutation({
     const due = await ctx.db
       .query(table)
       .withIndex('by_keep_until', (q) => q.gt('keepUntil', 0).lt('keepUntil', now))
-      .take(PRUNE_PAGE);
+      .take(PRUNE_PAGE_OF[table] ?? PRUNE_PAGE);
     for (const row of due) await ctx.db.delete(row._id);
-    const full = due.length === PRUNE_PAGE;
+    const full = due.length === (PRUNE_PAGE_OF[table] ?? PRUNE_PAGE);
     const next = PRUNED_TABLES[PRUNED_TABLES.indexOf(table) + 1];
     if (full) await ctx.scheduler.runAfter(0, internal.cronRunJobs.prune, { table });
     else if (next !== undefined) {

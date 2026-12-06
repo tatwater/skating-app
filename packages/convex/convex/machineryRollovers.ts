@@ -493,9 +493,8 @@ export const dormantPage = query({
  */
 function dryRunRefusal(now: number, dry: ImportRun | null, july: ImportRun | null): string | null {
   if (standingWindow(now).inWindow) return ROLLOVER_REFUSALS.dryRunInWindow;
-  if (standingWalkGoing(dry, now) || standingWalkGoing(july, now)) {
-    return ROLLOVER_REFUSALS.dryRunRunning;
-  }
+  if (standingWalkGoing(dry, now)) return ROLLOVER_REFUSALS.dryRunRunning;
+  if (standingWalkGoing(july, now)) return ROLLOVER_REFUSALS.julyPassRunning;
   if (
     dry !== null &&
     dry.status === 'succeeded' &&

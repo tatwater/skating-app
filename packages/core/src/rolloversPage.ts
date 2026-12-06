@@ -230,14 +230,32 @@ export function standingWalkGoing(run: StandingWalkFacts | null, now: number): b
 }
 
 /**
- * **What follows a July walk that failed** (or stopped answering), for the season it rolled into: inside
- * that season's window the next daily check starts it again (`nextCheck`); once the window has closed it
- * waits for next July's pass (`nextJuly`) — there is no press to start it by hand (the founder's ruling,
- * 2026-12-05). `seasons` carries each season's window end so the page can say which.
+ * The first standing daily check (03:05 UTC, {@link ROLLOVER_DAILY_TIMES}) at or after `at`.
+ */
+export function nextStandingCheckMs(at: number): number {
+  const { hourUTC, minuteUTC } = ROLLOVER_DAILY_TIMES[ROLLOVER_STANDING_JOB];
+  const day = Math.floor(at / DAY_MS) * DAY_MS;
+  const today = day + hourUTC * 60 * MINUTE_MS + minuteUTC * MINUTE_MS;
+  return today >= at ? today : today + DAY_MS;
+}
+
+/**
+ * **What follows a July walk that failed, or stopped answering**, for the season it rolled into: the
+ * daily check that would start it again is the first at or after `now` — for a walk still `running`,
+ * the first after it has been silent {@link STANDING_STALE_MS} — and if that check falls before the
+ * season's window end, it does (`nextCheck`); otherwise the walk waits for next July's pass
+ * (`nextJuly`): there is no press to start it by hand (the founder's ruling, 2026-12-05). `seasons`
+ * carries each season's window end so the page can ask this on its clock.
  */
 export type StandingRetry = 'nextCheck' | 'nextJuly';
-export function standingRetryOf(windowEndMs: number, now: number): StandingRetry {
-  return now < windowEndMs ? 'nextCheck' : 'nextJuly';
+export function standingRetryOf(
+  windowEndMs: number,
+  now: number,
+  walk: StandingWalkFacts,
+): StandingRetry {
+  const deadAt =
+    walk.status === 'running' ? (walk.progressAt ?? walk.startedAt) + STANDING_STALE_MS : now;
+  return nextStandingCheckMs(Math.max(now, deadAt)) < windowEndMs ? 'nextCheck' : 'nextJuly';
 }
 
 /** The presses' refusals (each a toast): relaxed words, one place, read by the server and the tests. */
@@ -246,6 +264,8 @@ export const ROLLOVER_REFUSALS = {
   dryRunInWindow: 'The real pass runs these two weeks, so there’s nothing to preview.',
   /** A dry run asked for while one is going. */
   dryRunRunning: 'A dry run is already going. Its numbers land here when it’s done.',
+  /** A dry run asked for while this season's July pass is still going (after its window, or late). */
+  julyPassRunning: 'The July pass is still going. Try a dry run once it’s done.',
   /** A dry run asked for within the cooldown of the last. */
   dryRunRecent: 'A dry run finished this week. The numbers won’t have moved much yet.',
   /** *Resume the pass* asked for when this season's pass isn't stopped. */

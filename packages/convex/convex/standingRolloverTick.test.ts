@@ -83,7 +83,16 @@ describe('the window, to the millisecond (one rule with the page)', () => {
     if (starts) {
       expect(result).toEqual(STARTED);
       const walks = await scheduledWalks(t);
-      expect(walks.map((w) => w.args[0])).toEqual([{ season: SEASON, apply: true }]);
+      // The check opened the run in its own transaction and handed it on: a first try carries nothing.
+      const runs = await t.run((ctx) => ctx.db.query('importRuns').collect());
+      expect(runs).toHaveLength(1);
+      expect(runs[0]).toMatchObject({
+        status: 'running',
+        campaignId: rolloverCampaignId(SEASON, true),
+      });
+      expect(walks.map((w) => w.args[0])).toEqual([
+        { season: SEASON, apply: true, runId: runs[0]?._id },
+      ]);
     } else {
       // Quiet: no report, so the cron records no run; nothing scheduled.
       expect(result).toEqual({ ran: false });
@@ -118,6 +127,13 @@ describe('a run only when it starts the walk (D417)', () => {
         counts: { started: 1 },
       },
     });
+    // The restart opens its own run and lists again what this July made dormant since the first try.
+    const [walk] = await scheduledWalks(t);
+    expect(walk?.args[0]).toMatchObject({
+      season: SEASON,
+      apply: true,
+      carrySince: IN_WINDOW - ROLLOVER_STALE_MS + 1,
+    });
     // The dead row never stays `running` beside its successor.
     expect(await t.run((ctx) => ctx.db.get(dead))).toMatchObject({
       status: 'failed',
@@ -149,6 +165,29 @@ describe('a run only when it starts the walk (D417)', () => {
     expect(await t.run((ctx) => ctx.db.get(dead))).toMatchObject({
       status: 'failed',
       error: DEAD_WALK_ERRORS.afterWindow,
+    });
+  });
+
+  test('a second check right after the first finds its run and starts nothing beside it', async () => {
+    vi.useFakeTimers({ now: IN_WINDOW });
+    const t = harness();
+    expect(await tick(t)).toMatchObject({ ran: true });
+    expect(await tick(t)).toEqual({ ran: false, season: SEASON });
+    expect(await scheduledWalks(t)).toHaveLength(1);
+  });
+
+  test('a dry run pressed in late June that stopped answering is closed in July too', async () => {
+    vi.useFakeTimers({ now: IN_WINDOW });
+    const t = harness();
+    await priorRun(t, 'succeeded', IN_WINDOW - DAY);
+    const dead = await priorRun(t, 'running', Date.UTC(SEASON, 5, 30, 12), {
+      dry: true,
+      progressAt: Date.UTC(SEASON, 5, 30, 12, 10),
+    });
+    await tick(t);
+    expect(await t.run((ctx) => ctx.db.get(dead))).toMatchObject({
+      status: 'failed',
+      error: DEAD_WALK_ERRORS.dryRun,
     });
   });
 

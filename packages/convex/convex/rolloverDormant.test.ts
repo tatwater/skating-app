@@ -7,14 +7,16 @@
 import {
   DORMANT_APPLIED_KEEP_MS,
   DORMANT_DRY_KEEP_MS,
+  DORMANT_ENTRY_MAX_BYTES,
   DORMANT_NAME_MAX,
   DORMANT_PAGE_ENTRIES,
   DORMANT_STATES_MAX,
 } from '@skating/core';
 import { convexTest } from 'convex-test';
 import { describe, expect, test } from 'vitest';
+import { internal } from './_generated/api';
 import type { Id } from './_generated/dataModel';
-import { PRUNED_TABLES } from './cronRunJobs';
+import { PRUNE_PAGE_OF, PRUNED_TABLES } from './cronRunJobs';
 import { type DormantEntryInput, writeDormantPage } from './lib/rolloverDormant';
 import schema from './schema';
 
@@ -150,7 +152,31 @@ describe('writeDormantPage', () => {
     expect(rows).toHaveLength(0);
   });
 
-  test('is swept by prune cron records', () => {
+  test('is swept by prune cron records, a few heavy pages a pass', async () => {
     expect(PRUNED_TABLES).toContain('rolloverDormantPages');
+    const t = harness();
+    const { runId, bodies } = await seed(t, 1);
+    const one = bodies[0] as Id<'waterBodies'>;
+    const n = (PRUNE_PAGE_OF.rolloverDormantPages ?? 0) + 4;
+    // At the entry's worst a page is ~314 KB: 16 of them stay under half a transaction's 16 MiB.
+    expect(
+      (PRUNE_PAGE_OF.rolloverDormantPages ?? 0) * DORMANT_PAGE_ENTRIES * DORMANT_ENTRY_MAX_BYTES,
+    ).toBeLessThan(8 * 2 ** 20);
+    await t.run(async (ctx) => {
+      for (let page = 0; page < n; page++) {
+        await writeDormantPage(ctx, {
+          runId,
+          season: 2027,
+          applied: false,
+          page,
+          entries: [entry(one, 1)],
+          now: NOW - 31 * 86_400_000,
+        });
+      }
+    });
+    const first = await t.mutation(internal.cronRunJobs.prune, { table: 'rolloverDormantPages' });
+    expect(first).toMatchObject({ deleted: PRUNE_PAGE_OF.rolloverDormantPages, more: true });
+    const left = await t.run((ctx) => ctx.db.query('rolloverDormantPages').collect());
+    expect(left).toHaveLength(4);
   });
 });

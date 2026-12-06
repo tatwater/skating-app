@@ -1022,8 +1022,9 @@ describe('dryRunStanding', () => {
         finishedAt: undefined,
         progressAt: Date.UTC(2026, 6, 15, 0, 59),
       });
+      // Said as the July pass, never as a dry run that isn't there.
       await expect(admin.as.mutation(api.machineryRollovers.dryRunStanding, {})).rejects.toThrow(
-        ROLLOVER_REFUSALS.dryRunRunning,
+        ROLLOVER_REFUSALS.julyPassRunning,
       );
     });
 

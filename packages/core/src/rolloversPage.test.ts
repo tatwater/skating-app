@@ -10,6 +10,7 @@ import {
   DORMANT_STATES_MAX,
   dormantKeepUntil,
   dormantName,
+  nextStandingCheckMs,
   ROLLOVER_DAILY_TIMES,
   ROLLOVER_JOBS,
   ROLLOVER_REFUSALS,
@@ -131,19 +132,46 @@ describe('a walk going, and what follows one that failed', () => {
     expect(STANDING_STALE_MS).toBeGreaterThan(100 * STANDING_BEAT_MS);
   });
 
-  it('starts a failed July walk again inside its window, and leaves it for next July after', () => {
+  it('names the next check that would start a failed walk again, and next July past the window', () => {
+    const end = standingWindow(utc(2027, 7, 1)).windowEndMs;
+    expect(end).toBe(utc(2027, 7, 15));
+    const failed = { status: 'failed' as const, startedAt: utc(2027, 7, 1, 3, 5) };
+    // The 14 July 03:05 check is the window's last: a walk failed before it is started again by it.
+    expect(standingRetryOf(end, utc(2027, 7, 14, 3, 4), failed)).toBe('nextCheck');
+    expect(standingRetryOf(end, utc(2027, 7, 14, 3, 5), failed)).toBe('nextCheck');
+    // One failed after it waits: the next check (15 July 03:05) is outside the window.
+    expect(standingRetryOf(end, utc(2027, 7, 14, 3, 6), failed)).toBe('nextJuly');
+    expect(standingRetryOf(end, utc(2027, 7, 14, 23, 59), failed)).toBe('nextJuly');
+    // A walk still running is started again only once it has been silent six hours: one that went
+    // quiet at 22:00 on 13 July is only five hours quiet at the 14 July check, so it waits.
+    const quiet = (at: number) => ({
+      status: 'running' as const,
+      startedAt: utc(2027, 7, 13, 3, 5),
+      progressAt: at,
+    });
+    expect(standingRetryOf(end, utc(2027, 7, 13, 23), quiet(utc(2027, 7, 13, 22)))).toBe(
+      'nextJuly',
+    );
+    expect(standingRetryOf(end, utc(2027, 7, 13, 23), quiet(utc(2027, 7, 13, 20)))).toBe(
+      'nextCheck',
+    );
+  });
+
+  it('agrees with the checks themselves at every instant (property)', () => {
     fc.assert(
-      fc.property(instant, (now) => {
-        const w = standingWindow(now);
-        expect(standingRetryOf(w.windowEndMs, now)).toBe(
-          now < w.windowEndMs ? 'nextCheck' : 'nextJuly',
+      fc.property(instant, fc.integer({ min: 0, max: 3 * DAY }), (now, ago) => {
+        const end = standingWindow(now).windowEndMs;
+        const failed = { status: 'failed' as const, startedAt: now - ago };
+        const check = nextStandingCheckMs(now);
+        expect(check).toBeGreaterThanOrEqual(now);
+        expect(check - now).toBeLessThan(DAY);
+        expect(new Date(check).getUTCHours() * 60 + new Date(check).getUTCMinutes()).toBe(185);
+        // `nextCheck` exactly when that check is inside the window, so the check would act.
+        expect(standingRetryOf(end, now, failed) === 'nextCheck').toBe(
+          standingWindow(check).inWindow && standingWindow(check).windowEndMs === end,
         );
       }),
     );
-    const end = standingWindow(utc(2027, 7, 1)).windowEndMs;
-    expect(end).toBe(utc(2027, 7, 15));
-    expect(standingRetryOf(end, utc(2027, 7, 14, 23, 59, 59_999))).toBe('nextCheck');
-    expect(standingRetryOf(end, utc(2027, 7, 15))).toBe('nextJuly');
   });
 });
 

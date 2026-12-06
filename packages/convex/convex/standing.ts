@@ -42,7 +42,6 @@ import {
   SCOPE_ALL,
   STANDING_BEAT_MS,
   STANDING_STALE_MS,
-  seasonStartMs,
   standingOf,
   standingWalkGoing,
   standingWindow,
@@ -419,12 +418,16 @@ async function readWalkPage(
  * Whether a body that is no longer active was made dormant by **an earlier try of this season's July
  * pass** — a walk that died (a killed action, a deploy) after its pages demoted bodies but before it
  * kept their entries. The restarted walk lists them too, so the newest July run's list is whole
- * however many tries it took (D418): dormant as `inactive` — the rollover's own reason —
- * since the season's first instant (its window opens 1 July 00:00 UTC). An applied walk only; a dry
- * run demotes nothing and previews a season whose window hasn't opened.
+ * however many tries it took (D418): dormant as `inactive` — the rollover's own reason — since the
+ * season's first try started (`carrySince`, which the daily check hands a restart). A first try, a
+ * dry run and a walk run by hand carry nothing, so a seed's demotions are never the pass's.
  */
-function madeDormantThisJuly(body: Doc<'waterBodies'>, season: number): boolean {
-  return body.dormant?.reason === 'inactive' && body.dormant.since >= seasonStartMs(season);
+function madeDormantThisJuly(body: Doc<'waterBodies'>, carrySince: number | undefined): boolean {
+  return (
+    carrySince !== undefined &&
+    body.dormant?.reason === 'inactive' &&
+    body.dormant.since >= carrySince
+  );
 }
 
 /**
@@ -449,8 +452,10 @@ export const demoteInactiveBodies = internalMutation({
     cursor: v.optional(v.string()),
     batchSize: v.optional(v.number()),
     apply: v.optional(v.boolean()),
+    /** A restart's first try's start: bodies made dormant as unused since are listed again (D418). */
+    carrySince: v.optional(v.number()),
   },
-  handler: async (ctx, { season, cursor, batchSize, apply }): Promise<RolloverPage> => {
+  handler: async (ctx, { season, cursor, batchSize, apply, carrySince }): Promise<RolloverPage> => {
     // **Sized from the worst-case row, under half a transaction** (D258; D416): every row
     // read is charged at the document limit (`lib/readBudget`) against the page's 8 MiB ceiling, with
     // one body's decision and the reserve past it kept back, so a page of the heaviest rows still
@@ -474,7 +479,7 @@ export const demoteInactiveBodies = internalMutation({
       // the rule's own first step (`rolloverBody`), taken here for most of the corpus. A failure it
       // had is cleared as `rolloverOne` would (an applied run only).
       if (!isActive(body)) {
-        if (applied && madeDormantThisJuly(body, season)) {
+        if (applied && madeDormantThisJuly(body, carrySince)) {
           // An earlier try made it dormant and may have died before keeping its entry.
           demoted++;
           carried++;
@@ -845,7 +850,7 @@ export const DEAD_WALK_ERRORS = {
   restarted: 'It stopped answering for six hours, so the next daily check started the pass again.',
   /** The July pass, closed after its window: next July's pass covers what it didn't reach. */
   afterWindow:
-    'It stopped answering for six hours after the July window closed, so it waits for next July.',
+    'It stopped answering, and the July window closed before a check could start it again, so it waits for next July.',
   /** A dry run, closed by a press that starts another or by the daily check. */
   dryRun: 'It stopped answering for six hours.',
 } as const;
@@ -968,15 +973,20 @@ export const runStandingRollover = internalAction({
     /** Test seam: pages one invocation walks before it continues itself. */
     pagesPerCall: v.optional(v.number()),
     /**
-     * A run already opened for this walk (B01-8h-2): *Dry run now* opens its `importRuns` row in the
-     * press's own transaction, so two presses can't both start one, and hands it here. Absent, the
-     * walk opens its own (the July tick, a `convex run`). Ignored once `cont` carries the run.
+     * A run already opened for this walk (B01-8h-2): *Dry run now* and the daily check open its
+     * `importRuns` row in their own transaction, so two can't both start one, and hand it here.
+     * Absent, the walk opens its own (a `convex run`). Ignored once `cont` carries the run.
      */
     runId: v.optional(v.id('importRuns')),
+    /**
+     * A restart of this July's pass: when its first try started. Bodies made dormant as unused since
+     * then are listed again, so the newest run's list is whole (D418). The daily check sets it.
+     */
+    carrySince: v.optional(v.number()),
   },
   handler: async (
     ctx,
-    { season, apply, batchSize, cont, pagesPerCall, runId: opened },
+    { season, apply, batchSize, cont, pagesPerCall, runId: opened, carrySince },
   ): Promise<{
     scanned: number;
     demoted: number;
@@ -1044,11 +1054,19 @@ export const runStandingRollover = internalAction({
       }
     };
     let lastBeatAt = Date.now();
+    // A beat that throws never ends the walk (as `regionStats.recompute`'s): the next one carries the
+    // same counts, and a walk that stops beating for good is judged by the stall rule.
     const beat = async () => {
-      await ctx.runMutation(internal.importRuns.progress, {
-        runId,
-        counts: walkCounts(tally, applied),
-      });
+      try {
+        await ctx.runMutation(internal.importRuns.progress, {
+          runId,
+          counts: walkCounts(tally, applied),
+        });
+      } catch (err) {
+        console.error(
+          `standing rollover: a beat failed: ${err instanceof Error ? err.message : err}`,
+        );
+      }
       lastBeatAt = Date.now();
     };
 
@@ -1074,6 +1092,7 @@ export const runStandingRollover = internalAction({
             ...(apply !== undefined ? { apply } : {}),
             ...(batchSize !== undefined ? { batchSize } : {}),
             ...(pagesPerCall !== undefined ? { pagesPerCall } : {}),
+            ...(carrySince !== undefined ? { carrySince } : {}),
             cont: {
               runId,
               ...(cursor !== undefined ? { cursor } : {}),
@@ -1097,6 +1116,7 @@ export const runStandingRollover = internalAction({
           batchSize: size,
           ...(cursor !== undefined ? { cursor } : {}),
           ...(apply !== undefined ? { apply } : {}),
+          ...(carrySince !== undefined ? { carrySince } : {}),
         });
         if (whole.ok) {
           const page = whole.value;
@@ -1217,10 +1237,13 @@ export const maybeRunStandingRollover = internalMutation({
     const now = Date.now();
     const window = standingWindow(now);
     const season = window.season;
-    // A dry run that stopped answering (into the coming July): nothing else would ever close it.
-    const dry = await newestWalk(ctx, season + 1, false);
-    if (dry !== null && dry.status === 'running' && !standingWalkGoing(dry, now)) {
-      await closeDeadWalk(ctx, dry, now, DEAD_WALK_ERRORS.dryRun);
+    // A dry run that stopped answering — into the coming July, or into this one (pressed in late June)
+    // — would otherwise stay `running` for good.
+    for (const into of [season + 1, season]) {
+      const dry = await newestWalk(ctx, into, false);
+      if (dry !== null && dry.status === 'running' && !standingWalkGoing(dry, now)) {
+        await closeDeadWalk(ctx, dry, now, DEAD_WALK_ERRORS.dryRun);
+      }
     }
     const prior = await newestWalk(ctx, season, true);
     const dead = prior !== null && prior.status === 'running' && !standingWalkGoing(prior, now);
@@ -1233,9 +1256,26 @@ export const maybeRunStandingRollover = internalMutation({
     // died mid-walk: the demotions it made are idempotent, and the next try lists them again.
     if (standingWalkGoing(prior, now)) return { ran: false as const, season };
     if (dead) await closeDeadWalk(ctx, prior, now, DEAD_WALK_ERRORS.restarted);
+    // A restart lists again what this July's earlier tries made dormant: since the first one started.
+    const first =
+      prior === null
+        ? null
+        : await ctx.db
+            .query('importRuns')
+            .withIndex('by_campaign', (q) => q.eq('campaignId', rolloverCampaignId(season, true)))
+            .order('asc')
+            .first();
+    // The run is opened here, in the check's own transaction, so a second check (a *Run now*, a
+    // retried tick) reads it and never schedules a second walk beside it.
+    const runId: Id<'importRuns'> = await ctx.runMutation(
+      internal.importRuns.start,
+      rolloverStartArgs(season, true),
+    );
     await ctx.scheduler.runAfter(0, internal.standing.runStandingRollover, {
       season,
       apply: true,
+      runId,
+      ...(first !== null ? { carrySince: first.startedAt } : {}),
     });
     return { ran: true as const, season, cronReport: standingStartReport(season, prior) };
   },
