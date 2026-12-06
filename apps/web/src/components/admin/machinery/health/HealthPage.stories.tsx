@@ -114,6 +114,7 @@ export const BusyDay: Story = {
       'Weather→',
       'Imagery→',
       'Notifications→',
+      'Rollovers→',
       'Analytics→',
       'Retention→',
     ]);

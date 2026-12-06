@@ -10,9 +10,9 @@ import {
 
 describe('Machinery › Health’s search', () => {
   it('keeps a drawer cron and drops everything else', () => {
-    expect(
-      validateHealthSearch({ job: 'demote inactive bodies at the rollover', run: 'x', q: 'y' }),
-    ).toEqual({ job: 'demote inactive bodies at the rollover' });
+    expect(validateHealthSearch({ job: 'reset lapsed suspensions', run: 'x', q: 'y' })).toEqual({
+      job: 'reset lapsed suspensions',
+    });
     expect(validateHealthSearch({})).toEqual({});
   });
 
@@ -27,7 +27,7 @@ describe('Machinery › Health’s search', () => {
   });
 
   it('drops a name the registry doesn’t hold, and a value of the wrong shape', () => {
-    expect(healthDrawerJobOf('Demote inactive bodies at the rollover')).toBeNull();
+    expect(healthDrawerJobOf('Reset lapsed suspensions')).toBeNull();
     expect(healthDrawerJobOf('nothing like a cron')).toBeNull();
     expect(healthDrawerJobOf(7)).toBeNull();
     expect(healthDrawerJobOf(undefined)).toBeNull();
@@ -42,6 +42,9 @@ describe('Machinery › Health’s search', () => {
     );
     expect(healthRedirectOf('?job=flush+notification+queue')).toBe(
       '/admin/machinery/notifications?job=flush+notification+queue',
+    );
+    expect(healthRedirectOf('?job=demote+inactive+bodies+at+the+rollover')).toBe(
+      '/admin/machinery/rollovers?job=demote+inactive+bodies+at+the+rollover',
     );
     expect(healthRedirectOf('?job=roll+up+operator+metrics')).toBe(
       '/admin/machinery/analytics?job=roll+up+operator+metrics',

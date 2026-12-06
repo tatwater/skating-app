@@ -45,7 +45,7 @@ export const HEALTH_FAMILY_PAGE: Readonly<Record<HealthFamily, HealthFamilyPage>
   weather: 'built',
   imagery: 'built',
   notifications: 'built',
-  rollovers: 'mocked',
+  rollovers: 'built',
   analytics: 'built',
   retention: 'built',
   privacy: 'future',
@@ -98,7 +98,7 @@ export const HEALTH_FAMILY_OF: Readonly<Record<string, HealthFamily>> = {
   'flush notification queue': 'notifications',
   'retry parked notifications': 'notifications',
   'prompt unreported skates': 'notifications',
-  // Rollovers (drawn, not built).
+  // Rollovers (built, B01-8h-2).
   'recompute hazard recurrence at the rollover': 'rollovers',
   'demote inactive bodies at the rollover': 'rollovers',
   // Analytics (built, B01-8h-1).

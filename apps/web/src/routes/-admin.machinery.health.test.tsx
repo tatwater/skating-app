@@ -39,6 +39,15 @@ describe('Machinery › Health’s old drawer links (Ma105)', () => {
     });
   });
 
+  it('sends a Rollovers cron’s `?job=` to its page, its runs drawer open on that cron', () => {
+    expect(thrownBy('?job=recompute+hazard+recurrence+at+the+rollover')).toMatchObject({
+      options: {
+        href: '/admin/machinery/rollovers?job=recompute+hazard+recurrence+at+the+rollover',
+        replace: true,
+      },
+    });
+  });
+
   it('sends an Analytics cron’s `?job=` to its page, the cron selected', () => {
     expect(thrownBy('?job=prune+client+signal+events')).toMatchObject({
       options: {

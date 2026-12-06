@@ -132,6 +132,7 @@ export function MachinerySidebarProvider({ children }: { children: ReactNode }) 
         : weatherLaneTailOf((shown as { weather?: unknown }).weather));
     // A family's tail: its worst verdict from the summary, re-read on the list's clock.
     const notifications = familyLaneTailOf(summary?.crons, 'notifications', tick);
+    const rollovers = familyLaneTailOf(summary?.crons, 'rollovers', tick);
     const analytics = familyLaneTailOf(summary?.crons, 'analytics', tick);
     const retention = familyLaneTailOf(summary?.crons, 'retention', tick);
     return (
@@ -150,6 +151,7 @@ export function MachinerySidebarProvider({ children }: { children: ReactNode }) 
             ...(imagery !== undefined && { imagery }),
             ...(weather !== undefined && { weather }),
             ...(notifications !== undefined && { notifications }),
+            ...(rollovers !== undefined && { rollovers }),
             ...(analytics !== undefined && { analytics }),
             ...(retention !== undefined && { retention }),
           }}
