@@ -206,8 +206,26 @@ type World = {
 /** A side row as it was recorded, its answer aside: rewritten, it is a new row. */
 const orphanOf = (row: Doc<'subAreaRefits'>): string => {
   const { settledAt: _settled, ...rest } = row;
-  return JSON.stringify(rest, Object.keys(rest).sort());
+  return canonical(rest);
 };
+
+/** JSON with every object's keys sorted, at every depth (a replacer array would drop nested keys). */
+function canonical(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map(canonical).join(',')}]`;
+  if (value !== null && typeof value === 'object') {
+    const entries = Object.entries(value as Record<string, unknown>)
+      .filter(([, v]) => v !== undefined)
+      .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+    return `{${entries.map(([k, v]) => `${JSON.stringify(k)}:${canonical(v)}`).join(',')}}`;
+  }
+  return JSON.stringify(value);
+}
+
+/** Each bay's lake now, in `w.bays` order (`undefined` for a bay gone outright). */
+const bayLakes = (w: World) =>
+  w.t.run(async (ctx) =>
+    Promise.all(w.bays.map(async (id) => (await ctx.db.get(id))?.waterBodyId)),
+  );
 
 async function person(t: T, subject: string, role: 'moderator' | 'admin'): Promise<Who> {
   const id = await t.run((ctx) =>
@@ -310,19 +328,28 @@ async function apply(w: World, e: Ev): Promise<void> {
     case 'unmerge': {
       const actionId = pick(w.merges, e.i);
       if (!actionId) return;
-      const undone = await attempt(() =>
-        w.mod.as.mutation(api.undo.run, { actionId, reason: 'Not the same' }),
-      );
+      const lakesBefore = await bayLakes(w);
+      // A refusal and a void result read alike from `attempt`: the flag tells them apart.
+      const undone = { ok: false };
+      await attempt(async () => {
+        await w.mod.as.mutation(api.undo.run, { actionId, reason: 'Not the same' });
+        undone.ok = true;
+      });
       await drain(t);
-      if (undone === undefined) return;
-      // The merge's rows the unmerge left on the survivor, its bays put back on their own lake.
+      if (!undone.ok) return;
+      // The merge's rows this unmerge left on the survivor: a bay it moved off a lake, whose row the
+      // merge wrote against that lake.
+      const lakesAfter = await bayLakes(w);
       const left = await t.run(async (ctx) => {
         const out: Doc<'subAreaRefits'>[] = [];
-        for (const row of await ctx.db.query('subAreaRefits').collect()) {
-          const bay = await ctx.db.get(row.subAreaId);
-          if (row.cause === 'merge' && bay !== null && bay.waterBodyId !== row.waterBodyId) {
-            out.push(row);
-          }
+        for (const [i, bay] of w.bays.entries()) {
+          const was = lakesBefore[i];
+          if (was === undefined || was === lakesAfter[i]) continue;
+          const row = await ctx.db
+            .query('subAreaRefits')
+            .withIndex('by_sub_area', (q) => q.eq('subAreaId', bay))
+            .first();
+          if (row !== null && row.cause === 'merge' && row.waterBodyId === was) out.push(row);
         }
         return out;
       });
@@ -458,8 +485,10 @@ async function invariants(t: T, orphans: ReadonlySet<string>): Promise<string[]>
       // merge wrote against the survivor's shore stays behind its unmerge, on the other lake: it
       // stands for nothing, `refitRowStands`.) And a re-fit the lane would offer lies inside the lake
       // (D10). A row an unmerge left behind is excused on whichever lake the bay is on: a later merge
-      // onto that lake that asks nothing new leaves it there, disagreeing or answered, and the lane,
-      // reading it by `refitRowStands`, passes over both.
+      // onto that lake that asks nothing new leaves it there, and the lane, reading it by
+      // `refitRowStands`, passes over it while it disagrees or is answered. (One that agrees and is
+      // unanswered does stand, and the lane reads the undone merge's figures as this review's: that
+      // is the unmerge's to settle, not this check's, and this check never caught it.)
       const rows = sideRows.filter((r) => r.subAreaId === bay._id);
       if (rows.length > 1) holes.push(`${bay.name}: ${rows.length} side rows`);
       const [row] = rows;
