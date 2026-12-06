@@ -45,6 +45,7 @@ import {
 import { taskLaneItemOf, taskRowOf } from './lib/corpusTaskViews';
 import { HOLDS_SCAN } from './lib/corpusViews/refits';
 import { inboxBatch } from './lib/inboxItems';
+import { mergeLoadOf, refitRowCost } from './lib/mergeLoad';
 import { REFIT_ASKED_AGAIN, REFIT_SHORE_MOVED, REFIT_UNDO_OF_UNDO } from './lib/undoHandlersCorpus';
 import schema from './schema';
 import { putBackRefitRow, reclipSubAreasToParent } from './subAreas';
@@ -1298,6 +1299,25 @@ describe('the side row through a merge and its unmerge, and a review asked again
       expect(spent[i], k).toBeLessThanOrEqual(S.BAY_REFIT_ROW_COST[k]);
     }
     expect((await sideRowOf(t, bay))[0]).toMatchObject({ cause: 'campaign', waterBodyId: lake });
+  });
+
+  test('the merge’s weight estimate charges a chord bay’s side row at the row’s own size', async () => {
+    const { t, lake, bay } = await cornerBay();
+    await reimport(t, lakeAt(HELD_BACK));
+    const survivor = await survivorAt(t, -72.25);
+    const weigh = () =>
+      t.run(async (ctx) => {
+        const loser = (await ctx.db.get(lake)) as Doc<'waterBodies'>;
+        return (await mergeLoadOf(ctx, loser, survivor)).cost;
+      });
+    const [row] = (await sideRowOf(t, bay)) as Doc<'subAreaRefits'>[];
+    const withRow = await weigh();
+    await t.run((ctx) => ctx.db.delete((row as Doc<'subAreaRefits'>)._id));
+    const without = await weigh();
+    const charged = refitRowCost(row as unknown as Record<string, unknown>);
+    expect(withRow.bytesRead - without.bytesRead).toBe(charged.bytesRead);
+    expect(withRow.bytesWritten - without.bytesWritten).toBe(charged.bytesWritten);
+    expect(charged.bytesRead).toBeGreaterThan(0);
   });
 
   test('a row left by an undone merge never reads as a later review of the same outcome', async () => {

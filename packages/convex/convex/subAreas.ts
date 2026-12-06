@@ -990,11 +990,14 @@ export async function putBackRefitRow(
   ctx: MutationCtx,
   subAreaId: Id<'waterBodySubAreas'>,
   before: Omit<Doc<'subAreaRefits'>, '_id' | '_creationTime'> | null,
-): Promise<void> {
+  /** Whether the row as it stands now may be replaced (`null`: there is none); omitted, always. */
+  replaceable?: (now: Doc<'subAreaRefits'> | null) => boolean,
+): Promise<boolean> {
   const [keep, ...extra] = await ctx.db
     .query('subAreaRefits')
     .withIndex('by_sub_area', (q) => q.eq('subAreaId', subAreaId))
     .take(2);
+  if (replaceable !== undefined && !replaceable(keep ?? null)) return false;
   if (before === null) {
     if (keep !== undefined) await ctx.db.delete(keep._id);
   } else if (keep === undefined) {
@@ -1003,6 +1006,7 @@ export async function putBackRefitRow(
     await ctx.db.replace(keep._id, before);
   }
   for (const twin of extra) await ctx.db.delete(twin._id);
+  return true;
 }
 
 /**

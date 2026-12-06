@@ -786,7 +786,7 @@ async function runPage(ctx: MutationCtx, state: PageState): Promise<void> {
             break;
           }
           done++;
-          if (!(await fieldsBack(ctx, after, beforeOf(cs, after), refitRow)))
+          if (!(await fieldsBack(ctx, after, beforeOf(cs, after), refitRow, survivorId)))
             leave(state.left, table, after.id);
         }
       } else if (phase === 'sides') {
@@ -1042,6 +1042,8 @@ async function fieldsBack(
   before: Snap | null,
   /** The bay's side row as it stood before the merge, when the merge replaced or wrote it. */
   refitRow?: RefitRowBefore,
+  /** The merge's survivor: a row it wrote there for this bay never outlives the unmerge. */
+  survivorId?: Id<'waterBodies'>,
 ): Promise<boolean> {
   const id = ctx.db.normalizeId(after.table, after.id);
   const row = id ? ((await ctx.db.get(id)) as Record<string, unknown> | null) : null;
@@ -1057,14 +1059,18 @@ async function fieldsBack(
   // The bay's side row goes back with its review: the row the merge wrote for its own question would
   // otherwise stay behind, and stand later for a review of the same outcome (its figures the undone
   // merge's), while the review put back had none.
-  // Only while the review itself went back: a review written since on a field the merge didn't touch
-  // (a settle, a stale mouth) keeps the row it was written with.
-  if (
-    after.table === 'waterBodySubAreas' &&
-    refitRow !== undefined &&
-    REVIEW_FIELDS.every((k) => sameJson({ ...row, ...patch }[k], before[k]))
-  ) {
-    await putBackRefitRow(ctx, id as Id<'waterBodySubAreas'>, rowOfSnap(refitRow.row));
+  // When the review itself went back, or the row is still one the merge wrote (on the survivor,
+  // answered since or not): never left to outlive its unmerge. A review written since on a field the
+  // merge didn't touch, with a row of its own (a campaign's stale mouth), keeps that row.
+  if (after.table === 'waterBodySubAreas' && refitRow !== undefined) {
+    const reviewBack = REVIEW_FIELDS.every((k) => sameJson({ ...row, ...patch }[k], before[k]));
+    await putBackRefitRow(
+      ctx,
+      id as Id<'waterBodySubAreas'>,
+      rowOfSnap(refitRow.row),
+      (now) =>
+        reviewBack || (now !== null && now.cause === 'merge' && now.waterBodyId === survivorId),
+    );
   }
   // A bay the merge's re-clip put under review, put back without one, asks nothing again (B01-7c,
   // GR18): its re-fit leaves here. A bay that still asks is re-homed by the last page's re-cell of

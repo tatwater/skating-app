@@ -209,7 +209,10 @@ type World = {
   bays: Id<'waterBodySubAreas'>[];
   merges: Id<'moderationActions'>[];
   /** Each merge's bays' side rows just before and just after it (`rowKeyOf`, `null`: none). */
-  mergeRows: Map<Id<'moderationActions'>, { before: (string | null)[]; after: (string | null)[] }>;
+  mergeRows: Map<
+    Id<'moderationActions'>,
+    { before: (string | null)[]; after: (string | null)[]; questions: string[] }
+  >;
   /** Settles and redraws, newest last: the undo's candidates. */
   answers: Id<'moderationActions'>[];
   /** The first lake's last campaign: its id, shore and name flag, and whether the islet was sent. */
@@ -222,6 +225,17 @@ const rowKeyOf = (row: Doc<'subAreaRefits'> | null): string | null => {
   const { _id: _rowId, _creationTime: _created, ...rest } = row;
   return canonical(rest);
 };
+
+/** Each bay's re-fit question now (its review, stale note and settle), in `w.bays` order. */
+const bayQuestions = (w: World) =>
+  w.t.run(async (ctx) =>
+    Promise.all(
+      w.bays.map(async (id) => {
+        const bay = await ctx.db.get(id);
+        return canonical([bay?.mouthReview, bay?.mouthStale, bay?.refitSettled]);
+      }),
+    ),
+  );
 
 /** Each bay's side row now, in `w.bays` order. */
 const bayRows = (w: World) =>
@@ -412,12 +426,13 @@ async function apply(w: World, e: Ev): Promise<string[]> {
       if (!a || !b) return [];
       const [survivor, loser] = e.into ? [b, a] : [a, b];
       const before = await bayRows(w);
+      const questions = await bayQuestions(w);
       const r = await attempt(() =>
         w.mod.as.mutation(api.waterBodies.merge, { survivorId: survivor._id, loserId: loser._id }),
       );
       if (r) {
         w.merges.push(r.actionId);
-        w.mergeRows.set(r.actionId, { before, after: await bayRows(w) });
+        w.mergeRows.set(r.actionId, { before, after: await bayRows(w), questions });
       }
       await drain(t);
       return [];
@@ -426,6 +441,19 @@ async function apply(w: World, e: Ev): Promise<string[]> {
       const actionId = pick(w.merges, e.i);
       if (!actionId) return [];
       const lakesBefore = await bayLakes(w);
+      const merged = await t.run((ctx) =>
+        Promise.all(
+          w.bays.map(
+            async (id) =>
+              (
+                await ctx.db
+                  .query('subAreaRefits')
+                  .withIndex('by_sub_area', (q) => q.eq('subAreaId', id))
+                  .first()
+              )?.cause === 'merge',
+          ),
+        ),
+      );
       // A refusal and a void result read alike from `attempt`: the flag tells them apart.
       const undone = { ok: false };
       await attempt(async () => {
@@ -434,10 +462,13 @@ async function apply(w: World, e: Ev): Promise<string[]> {
       });
       await drain(t);
       if (!undone.ok) return [];
-      // Each bay the unmerge moved back has the side row it had before the merge, when the merge
-      // replaced or wrote it; and no bay it moved back keeps a row its merge wrote on the lake it left.
+      // No bay the unmerge moved back keeps a row its merge wrote on the lake it left, answered or
+      // not; and each has the side row it had before the merge, when the merge replaced or wrote it,
+      // whenever its question went back too or its row was still a merge's. (A question written since
+      // with a row of its own, a campaign's stale mouth say, keeps that row.)
       const lakesAfter = await bayLakes(w);
       const rows = await bayRows(w);
+      const questions = await bayQuestions(w);
       const recorded = w.mergeRows.get(actionId);
       const holes: string[] = [];
       await t.run(async (ctx) => {
@@ -454,6 +485,7 @@ async function apply(w: World, e: Ev): Promise<string[]> {
           if (
             recorded &&
             recorded.before[i] !== recorded.after[i] &&
+            (questions[i] === recorded.questions[i] || merged[i]) &&
             rows[i] !== recorded.before[i]
           ) {
             holes.push(`Bay ${i}: the unmerge didn't put back the row its merge replaced`);
@@ -721,6 +753,27 @@ describe('the re-fit kind, pinned histories', () => {
     expect(read?._id).toBe(row?._id);
     // And the whole history holds every invariant, the unmerges' included.
     await run(steps);
+  });
+
+  test('a merge’s row answered since still goes with its unmerge', async () => {
+    // fast-check's (seed -1459689245, path 194, shrunk), against the first cut of the guard: the
+    // re-fit taken on the survivor answered the merge's row, and the unmerge left it there.
+    const w = await run([
+      { k: 'campaign', shore: 2, named: false },
+      { k: 'merge', into: true },
+      { k: 'settle', bay: 0, take: 0 },
+      { k: 'unmerge', i: 0 },
+    ]);
+    const bay0 = w.bays[0] as Id<'waterBodySubAreas'>;
+    const { bay, rows } = await w.t.run(async (ctx) => ({
+      bay: (await ctx.db.get(bay0)) as Doc<'waterBodySubAreas'>,
+      rows: await ctx.db
+        .query('subAreaRefits')
+        .withIndex('by_sub_area', (q) => q.eq('subAreaId', bay0))
+        .collect(),
+    }));
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ cause: 'campaign', waterBodyId: bay.waterBodyId });
   });
 
   test('held back, merged away and re-homed, settled as drawn, unmerged, undone', async () => {

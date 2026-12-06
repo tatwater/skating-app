@@ -11549,7 +11549,7 @@ backend, not on the deployment** (register Sh12).
 | Asks | 104 |
 | Landmark asks | 35 |
 | Flags | 95 |
-| Reports in two bays | 309 (311 before a bay's side row was read and snapshotted, 2026-12-06) |
+| Reports in two bays | 311 |
 
 **What this changed elsewhere:**
 - **The seed's proof pair** now uses at most 38.4% of a threshold, execution time being the
@@ -20217,9 +20217,9 @@ first):
 - **One cause, one fix.** The merge's change set now records, for each bay it changed whose side row
   its re-derivation replaced or wrote, the row as it stood before (`refitRowsBefore`, `null` for none),
   and the unmerge puts that row back — whole, its answer too, or deletes the merge's when there was
-  none — with the bay, in the same page, only when the bay itself is put back and its question went
-  back with it (a review written since on a field the merge didn't touch — a settle, a stale mouth —
-  keeps the row it was written with) (`putBackRefitRow`).
+  none — with the bay, in the same page, when the bay itself is put back and either its question went
+  back with it or the row is still one the merge wrote, answered since or not (`putBackRefitRow`). A
+  question written since with a row of its own (a campaign's stale mouth on the survivor) keeps it.
   The row follows the review it records: the unmerge puts the review back, so it puts its record back.
   A survivor's own bay is no longer rewritten by a merge at all: re-asked the same question against
   the shore it already stood on (a merge never moves the survivor's outline), its row keeps its
@@ -20232,7 +20232,8 @@ first):
   one bay-sized outline and, from a campaign, the old shore near the bay); it shares the ceiling the
   bays' own before-images already meet, the 16 parts the unmerge reads (`CHANGE_SET_PARTS_MAX`, about
   3.2 MB), past which an unmerge is refused as a record with parts missing. The merge's weight
-  estimate (`mergeLoad`) charges each bay the row's two reads and its snapshot, and an unmerge page a
+  estimate (`mergeLoad`) charges each live chord bay's row at its own size (`refitRowCost`: it can
+  outweigh the bay), and an unmerge page a
   bay with a row to put back the row's reads and writes (measured against its reservation). Not proven
   on a local backend at the merge's own refusal: dev's corpus has one chord bay.
 - **A review asked again kept a stale row when only a nested field moved.** `sameRefitRecord` compared

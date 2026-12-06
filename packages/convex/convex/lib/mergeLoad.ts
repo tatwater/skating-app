@@ -310,26 +310,24 @@ export const PER_ROW: Record<MergeMoveKind | 'survivorSubAreas' | 'survivorLandm
   // look (5) and patched up to three times (re-point, re-derive, delist): 8 reads, 4 writes with its
   // snapshot; calls: 3 patches, its cells' range and up to 8 cell inserts/deletes, a delist's audit row
   // (insert, its target, its link's range and insert, an inline library refresh ≈ 10), and the range
-  // its reports' joins are read by (R12): 26. A chord bay's side row (GR20, about a bay's size) is
-  // read before the move and after it, and its before-image snapshotted for the unmerge: 2 reads, 1
-  // write, 2 ranges more.
+  // its reports' joins are read by (R12): 26. (A chord bay's side row is charged at its own size:
+  // `refitRowCost`.)
   subAreas: () => ({
-    reads: 10,
-    writes: 5,
-    documentsRead: 32,
+    reads: 8,
+    writes: 4,
+    documentsRead: 30,
     documentsWritten: 22,
-    databaseQueries: 28,
+    databaseQueries: 26,
   }),
   // the survivor's own bays: re-clipped (a re-derive and a note: 2 patches), cells (1 + 8), a
   // retirement's audit row ≈ 10: 21 calls; read by the check, the before-image read, the re-clip and
-  // the change set's look, written twice and snapshotted. Its side row as the loser's bay's: 2 reads,
-  // 1 write, 2 ranges more.
+  // the change set's look, written twice and snapshotted.
   survivorSubAreas: () => ({
-    reads: 9,
-    writes: 4,
-    documentsRead: 30,
+    reads: 7,
+    writes: 3,
+    documentsRead: 28,
     documentsWritten: 20,
-    databaseQueries: 23,
+    databaseQueries: 21,
   }),
   // a moved label: read by the check, `landmarksBefore`, the move's read, the twin's index and the
   // change set's get (5), patched (and its twin) and snapshotted: 6 reads, 3 writes; calls: its get 1,
@@ -377,6 +375,24 @@ export function rowCost(
         : 0,
   };
   return { ...spend, timeMs: timeOf(spend) + (per.extraMs ?? 0) };
+}
+
+/**
+ * **A chord bay's side row (GR20), at its own size** — it can hold an outline larger than the bay's
+ * (a held-back re-fit) and the old shore near it: read before the move, by the re-derivation's write
+ * and after it (3 reads, 3 ranges), replaced and snapshotted for the unmerge (2 writes, 1 document).
+ */
+export function refitRowCost(row: Record<string, unknown>): MergeCost {
+  const size = getDocumentSize(row as never);
+  const spend = {
+    bytesRead: 3 * size,
+    bytesWritten: 2 * size,
+    documentsRead: 3,
+    documentsWritten: 1,
+    databaseQueries: 3,
+    geometryPoints: 0,
+  };
+  return { ...spend, timeMs: timeOf(spend) };
 }
 
 /** What a merge of these two bodies spends before any row: its fixed part and the bodies' weight. */
@@ -430,6 +446,7 @@ export async function mergeLoadOf(
   ) as Record<MergeMoveKind, MergeCount>;
   let stopped = !fitsOneTransaction(cost);
 
+  const db = ctx.db;
   /** Stream `rows` into `kind`'s count, charging each; false once the merge is too big. */
   const tally = async (
     kind: MergeMoveKind | 'survivorSubAreas' | 'survivorLandmarks',
@@ -447,6 +464,20 @@ export async function mergeLoadOf(
       if (seen >= limit) break;
       seen++;
       add(cost, rowCost(kind, row, survivorPoints));
+      // A live chord bay's side row, which the merge reads, may rewrite and snapshots (GR20).
+      if (
+        (kind === 'subAreas' || kind === 'survivorSubAreas') &&
+        row.mouth !== undefined &&
+        row.removedAt === undefined
+      ) {
+        const side = await db
+          .query('subAreaRefits')
+          .withIndex('by_sub_area', (q) =>
+            q.eq('subAreaId', row._id as Doc<'waterBodySubAreas'>['_id']),
+          )
+          .first();
+        if (side !== null) add(cost, refitRowCost(side as unknown as Record<string, unknown>));
+      }
       if (into) into.count++;
       if (!fitsOneTransaction(cost)) {
         stopped = true;
@@ -457,7 +488,6 @@ export async function mergeLoadOf(
     return true;
   };
 
-  const db = ctx.db;
   const asRows = <T>(q: AsyncIterable<T>) => q as unknown as AsyncIterable<Record<string, unknown>>;
   // The asks first: their re-keys are the merge's most expensive rows. (A group past RETARGET_CAP
   // always passes a threshold first: 1,000 asks are 10,000 calls.)
