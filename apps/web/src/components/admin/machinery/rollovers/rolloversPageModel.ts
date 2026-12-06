@@ -687,8 +687,19 @@ export function firstSeasonOf(seasons: RolloverSeasonsRead | null | undefined, n
   return inThisJuly(row, now) ? current : next;
 }
 
-/** A season's standing: the chip, and each job's part of the sub-line. */
-export type SeasonStatus = 'running' | 'failed' | 'stopped' | 'ended' | 'done' | 'notRun';
+/**
+ * A season's standing: the chip, and each job's part of the sub-line. A job with no record in a season
+ * already begun counts too — *Not yet* inside its window, *Not run* after — so a season where one job
+ * ran and the other never did never reads *Done*.
+ */
+export type SeasonStatus =
+  | 'running'
+  | 'failed'
+  | 'stopped'
+  | 'ended'
+  | 'notYet'
+  | 'notRun'
+  | 'done';
 
 function seasonParts(row: RolloverSeasonRow, now: number) {
   const parts: SubPart[] = [];
@@ -740,8 +751,25 @@ function seasonParts(row: RolloverSeasonRow, now: number) {
     if (pass.run?.trigger === 'manual') parts.push({ text: R.PASS_BY_HAND });
   }
   // Trouble first, as the head's tile ranks it: a failed walk beside a computing pass is Failed.
-  const order: SeasonStatus[] = ['failed', 'stopped', 'running', 'ended', 'done'];
-  const status = order.find((s) => states.includes(s)) ?? 'notRun';
+  // A job with no record in a season already begun: not yet inside its window, not run after.
+  const begun = now >= seasonStartMs(row.season);
+  const thisSeason = row.season === rolloverCountdown(now).current;
+  if (begun && walk === null) {
+    states.push(thisSeason && standingWindow(now).inWindow ? 'notYet' : 'notRun');
+  }
+  if (begun && pass === null) {
+    states.push(thisSeason && recurrenceWindow(now).inWindow ? 'notYet' : 'notRun');
+  }
+  const order: SeasonStatus[] = [
+    'failed',
+    'stopped',
+    'running',
+    'ended',
+    'notYet',
+    'notRun',
+    'done',
+  ];
+  const status = order.find((s) => states.includes(s)) ?? (begun ? 'notRun' : 'notYet');
   return { parts, status, byHand: pass?.run?.trigger === 'manual' };
 }
 
@@ -755,6 +783,7 @@ const STATUS_CHIP: Record<SeasonStatus, ChipView> = {
   stopped: { text: R.CHIP.stopped, tone: 'warn' },
   ended: { text: R.CHIP.ended, tone: 'warn' },
   done: { text: R.CHIP.done, tone: 'default' },
+  notYet: { text: R.CHIP.notYet, tone: 'dim' },
   notRun: { text: R.CHIP.notRun, tone: 'dim' },
 };
 
@@ -789,18 +818,20 @@ function nextRowOf(row: RolloverSeasonRow, now: number): ListRowView {
 
 function seasonRowOf(row: RolloverSeasonRow, section: 'now' | 'past', now: number): ListRowView {
   const { parts, status, byHand } = seasonParts(row, now);
-  // Inside July's window before the first check: not yet, never *didn't run*.
-  const notYet = status === 'notRun' && section === 'now' && standingWindow(now).inWindow;
   return {
     id: seasonRowId(row.season),
     section,
     selection: { kind: 'season', season: row.season },
     title: R.into(seasonSpan(row.season)),
     chips: [
-      notYet ? { text: R.CHIP.notYet, tone: 'dim' as const } : STATUS_CHIP[status],
+      STATUS_CHIP[status],
       ...(byHand ? [{ text: R.CHIP.byHand, tone: 'default' as const }] : []),
     ],
-    sub: parts.length === 0 ? [{ text: notYet ? R.NOT_STARTED_YET : R.NEITHER_RAN }] : parts,
+    // Inside July's window before the first check: not started yet, never *didn't run*.
+    sub:
+      parts.length === 0
+        ? [{ text: status === 'notYet' ? R.NOT_STARTED_YET : R.NEITHER_RAN }]
+        : parts,
     meta: R.julyOf(row.season),
   };
 }
@@ -1008,13 +1039,10 @@ export function detailHeadOf(
       stopped: { text: R.BADGE.stopped, tone: 'warn' },
       ended: { text: R.BADGE.ended, tone: 'warn' },
       done: { text: R.BADGE.done, tone: 'default' },
+      notYet: { text: R.BADGE.notYet, tone: 'dim' },
       notRun: { text: R.BADGE.notRun, tone: 'dim' },
     };
-    const notYet =
-      status === 'notRun' &&
-      row.season === rolloverCountdown(now).current &&
-      standingWindow(now).inWindow;
-    return { title, date, badge: notYet ? { text: R.BADGE.notYet, tone: 'dim' } : BADGES[status] };
+    return { title, date, badge: BADGES[status] };
   }
   const dry = selectedWalkOf(seasons, selection);
   if (dry !== null) {

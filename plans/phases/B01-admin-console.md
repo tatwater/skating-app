@@ -30408,6 +30408,9 @@ territories were disjoint. Then the seams, the turn-on and the governor's calls 
   drawer ignores `?run=` (the shared drawer can't open a run; Ma260); for up to ten minutes after 1 July
   00:00 UTC the read is still keyed on the old season, so *Next* is missing until Machinery's read clock
   ticks (the governor's call to key it there; Ma263).
+- **Greptile's review** (4/5): a season where one job ran and the other never did read *Done* on its
+  chip and badge while the tile said *Didn't run*. A job with no record in a season already begun now
+  counts — *Not yet* inside its window, *Not run* after — with a test for either job missing.
 - **Size**: ~10,000 lines over ~50 files, past the ~5,000 guide: the page, its two builders' halves,
   their fixtures, stories and tests, and the turn-on are one review (D408 put the record in #233).
 - **Gates**: `pnpm check-types`; Biome; core; guards; the web unit suite in both projects; the Storybook

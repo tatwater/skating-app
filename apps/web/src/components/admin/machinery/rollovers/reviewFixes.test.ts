@@ -146,3 +146,30 @@ describe('a season the read doesn’t cover', () => {
     expect(v).toEqual({ kind: 'outOfRange', season: 2019 });
   });
 });
+
+describe('a season where one job ran and the other never did (Greptile)', () => {
+  const done = walkRow({ applied: true, startedAt: utc(2027, 7, 1, 3, 5) });
+  const read = seasonsRead(2027, { 2027: { standing: done } });
+
+  it('after the window: Not run on the chip and the badge, never Done', () => {
+    const at = utc(2027, 7, 20, 12);
+    const row = listRowsOf(read, at, 'UTC').find((r) => r.id === 'season:2027');
+    expect(row?.chips[0]).toEqual({ text: R.CHIP.notRun, tone: 'dim' });
+    expect(detailHeadOf(read, { kind: 'season', season: 2027 }, at, 'UTC').badge?.text).toBe(
+      R.BADGE.notRun,
+    );
+  });
+
+  it('inside the recurrence window: Not yet', () => {
+    const row = listRowsOf(read, JULY_3, 'UTC').find((r) => r.id === 'season:2027');
+    expect(row?.chips[0]).toEqual({ text: R.CHIP.notYet, tone: 'dim' });
+  });
+
+  it('a pass that ran with no standing walk is not Done either', () => {
+    const at = utc(2027, 7, 20, 12);
+    const passOnly = seasonsRead(2027, { 2027: { pass: passRow({ state: 'done' }) } });
+    expect(
+      listRowsOf(passOnly, at, 'UTC').find((r) => r.id === 'season:2027')?.chips[0]?.text,
+    ).toBe(R.CHIP.notRun);
+  });
+});
