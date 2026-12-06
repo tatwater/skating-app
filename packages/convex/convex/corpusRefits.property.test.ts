@@ -11,6 +11,12 @@
  * - a lake's own sync plans nothing for a re-fit (GR18), and each intake question has its one task;
  * - a bay's question is its side row's (one row a bay; on its lake, the same outcome, unanswered),
  *   and a re-fit the lane would offer lies inside the bay's lake (D10);
+ * - an unmerge puts back, with each bay it moves back, the side row its merge replaced (or none, when
+ *   the merge wrote the bay its first), so no row of an undone merge is left to stand for a later
+ *   review of the same outcome;
+ * - a held-back review a campaign asks (again) records that campaign's move: the shore it moved from,
+ *   near the bay — the same campaign sent again over a shore that changed only away from the re-fit
+ *   included, whose record differs only below the top level;
  * - every count row equals its tally, and the repair finds nothing (bodies, bays and lane counts).
  *
  * `CORPUS_PROPERTY_RUNS` scales the runs (the report runs it at 20×).
@@ -21,11 +27,12 @@ import {
   NOTIFICATION_PREF_DEFAULTS,
   refitFacetOf,
   refitOutcomeOf,
+  shoreNear,
 } from '@skating/core';
 import { ConvexError } from 'convex/values';
 import { convexTest } from 'convex-test';
 import fc from 'fast-check';
-import type { Polygon } from 'geojson';
+import type { MultiPolygon, Polygon } from 'geojson';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { api, internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
@@ -96,6 +103,13 @@ const OTHER: Polygon[] = [
   { type: 'Polygon', coordinates: [rect(-73.5, 44.0, -72.3, 45.0)] },
 ];
 const OSM = ['way/1', 'way/2'] as const;
+/**
+ * An islet near the east bay, inside its old-shore window but north-west of its mouth, away from any
+ * re-fit's water: the same campaign sent again with it toggled moves only the shore near the bay.
+ */
+const NEAR_ISLET = rect(-72.9, 44.4, -72.89, 44.405);
+const withIslet = (shore: Polygon, islet: boolean): Polygon =>
+  islet ? { type: 'Polygon', coordinates: [...shore.coordinates, NEAR_ISLET] } : shore;
 
 /** The two chord bays drawn on the first lake: its south-east and south-west corners. */
 const MOUTHS = [
@@ -144,6 +158,7 @@ function record(lake: number, polygon: Polygon, named: boolean) {
 
 type Ev =
   | { k: 'campaign'; shore: number; named: boolean }
+  | { k: 'resend' }
   | { k: 'other'; shore: number }
   | { k: 'merge'; into: boolean }
   | { k: 'unmerge'; i: number }
@@ -164,6 +179,7 @@ const ev: fc.Arbitrary<Ev> = fc.oneof(
       named: fc.boolean(),
     }),
   },
+  { weight: 2, arbitrary: fc.constant({ k: 'resend' as const }) },
   {
     weight: 1,
     arbitrary: fc.record({ k: fc.constant('other' as const), shore: fc.nat(OTHER.length - 1) }),
@@ -192,22 +208,35 @@ type World = {
   admin: Who;
   bays: Id<'waterBodySubAreas'>[];
   merges: Id<'moderationActions'>[];
+  /** Each merge's bays' side rows just before and just after it (`rowKeyOf`, `null`: none). */
+  mergeRows: Map<Id<'moderationActions'>, { before: (string | null)[]; after: (string | null)[] }>;
   /** Settles and redraws, newest last: the undo's candidates. */
   answers: Id<'moderationActions'>[];
-  /**
-   * The side rows an unmerge left behind (`orphanOf`): a row the merge wrote against the survivor's
-   * shore stays on the survivor after its unmerge puts the bay back, and stands for nothing. It keeps
-   * standing for nothing when a later merge carries the bay back onto that lake without re-deriving a
-   * new question, so its lake can't tell it apart: the history can.
-   */
-  orphans: Set<string>;
+  /** The first lake's last campaign: its id, shore and name flag, and whether the islet was sent. */
+  last: { id: string; shore: number; named: boolean; islet: boolean };
 };
 
-/** A side row as it was recorded, its answer aside: rewritten, it is a new row. */
-const orphanOf = (row: Doc<'subAreaRefits'>): string => {
-  const { settledAt: _settled, ...rest } = row;
+/** A side row as stored, whole (its answer too), or `null`: none. */
+const rowKeyOf = (row: Doc<'subAreaRefits'> | null): string | null => {
+  if (row === null) return null;
+  const { _id: _rowId, _creationTime: _created, ...rest } = row;
   return canonical(rest);
 };
+
+/** Each bay's side row now, in `w.bays` order. */
+const bayRows = (w: World) =>
+  w.t.run(async (ctx) =>
+    Promise.all(
+      w.bays.map(async (id) =>
+        rowKeyOf(
+          await ctx.db
+            .query('subAreaRefits')
+            .withIndex('by_sub_area', (q) => q.eq('subAreaId', id))
+            .first(),
+        ),
+      ),
+    ),
+  );
 
 /** JSON with every object's keys sorted, at every depth (a replacer array would drop nested keys). */
 function canonical(value: unknown): string {
@@ -274,7 +303,16 @@ async function world(): Promise<World> {
     });
     bays.push(subAreaId);
   }
-  return { t, mod, admin, bays, merges: [], answers: [], orphans: new Set() };
+  return {
+    t,
+    mod,
+    admin,
+    bays,
+    merges: [],
+    mergeRows: new Map(),
+    answers: [],
+    last: { id: 'c-0', shore: 0, named: true, islet: false },
+  };
 }
 
 /** A refusal (a ConvexError) changes nothing and is part of the history; anything else is a bug. */
@@ -296,38 +334,97 @@ async function drain(t: T) {
 
 let campaigns = 0;
 
-async function apply(w: World, e: Ev): Promise<void> {
+/**
+ * What a campaign on the first lake must have recorded: each live bay on it that the campaign asked a
+ * held-back review of carries the campaign's id and the shore it moved from, near the bay as it stood
+ * (`boxes`, read before the import). Only when the shore moved and the lake is live: a held-back
+ * review the campaign didn't re-derive keeps its own record.
+ */
+async function campaignRecorded(
+  w: World,
+  before: Doc<'waterBodies'>,
+  boxes: (Doc<'waterBodySubAreas'>['bbox'] | undefined)[],
+  campaignId: string,
+): Promise<string[]> {
+  return w.t.run(async (ctx) => {
+    const holes: string[] = [];
+    const lake = await ctx.db.get(before._id);
+    if (!lake || lake.removedAt !== undefined || before.removedAt !== undefined) return holes;
+    if (canonical(lake.polygon) === canonical(before.polygon)) return holes;
+    for (const [i, id] of w.bays.entries()) {
+      const bay = await ctx.db.get(id);
+      const box = boxes[i];
+      if (!bay || !box || bay.waterBodyId !== lake._id || bay.removedAt !== undefined) continue;
+      if (bay.mouth === undefined || refitOutcomeOf(bay) !== 'kept') continue;
+      const row = await currentRefitRow(ctx, bay);
+      if (row === null) {
+        holes.push(`${bay.name}: a held-back review the campaign asked has no row`);
+        continue;
+      }
+      const near = shoreNear(before.polygon as unknown as Polygon | MultiPolygon, box);
+      if (
+        row.campaignId !== campaignId ||
+        canonical(row.shoreBefore) !== canonical(near ?? undefined)
+      ) {
+        holes.push(`${bay.name}: its held-back review records another campaign's move`);
+      }
+    }
+    return holes;
+  });
+}
+
+async function apply(w: World, e: Ev): Promise<string[]> {
   const { t } = w;
   switch (e.k) {
     case 'campaign':
+    case 'resend':
     case 'other': {
-      const lake = e.k === 'campaign' ? 0 : 1;
+      const lake = e.k === 'other' ? 1 : 0;
       const body = await lakeOf(t, lake);
       // A merged-away record is the survivor's now: the import would re-create it, which is
       // another story (the import's own suites); skipped here.
-      if (!body || body.mergedIntoId !== undefined) return;
-      const shore = (e.k === 'campaign' ? SHORES : OTHER)[e.shore] as Polygon;
+      if (!body || body.mergedIntoId !== undefined) return [];
+      if (e.k === 'other') {
+        await t.mutation(internal.waterBodies.importCanonical, {
+          campaignId: `c-${++campaigns}`,
+          bodies: [record(lake, OTHER[e.shore] as Polygon, false)],
+        });
+        return [];
+      }
+      // A campaign moves the shore; the last one sent again toggles the islet near the east bay.
+      w.last =
+        e.k === 'campaign'
+          ? { id: `c-${++campaigns}`, shore: e.shore, named: e.named, islet: false }
+          : { ...w.last, islet: !w.last.islet };
+      const shore = withIslet(SHORES[w.last.shore] as Polygon, w.last.islet);
+      const boxes = await t.run((ctx) =>
+        Promise.all(w.bays.map(async (id) => (await ctx.db.get(id))?.bbox)),
+      );
       await t.mutation(internal.waterBodies.importCanonical, {
-        campaignId: `c-${++campaigns}`,
-        bodies: [record(lake, shore, e.k === 'campaign' ? e.named : false)],
+        campaignId: w.last.id,
+        bodies: [record(lake, shore, w.last.named)],
       });
-      return;
+      return campaignRecorded(w, body, boxes, w.last.id);
     }
     case 'merge': {
       const a = await lakeOf(t, 0);
       const b = await lakeOf(t, 1);
-      if (!a || !b) return;
+      if (!a || !b) return [];
       const [survivor, loser] = e.into ? [b, a] : [a, b];
+      const before = await bayRows(w);
       const r = await attempt(() =>
         w.mod.as.mutation(api.waterBodies.merge, { survivorId: survivor._id, loserId: loser._id }),
       );
-      if (r) w.merges.push(r.actionId);
+      if (r) {
+        w.merges.push(r.actionId);
+        w.mergeRows.set(r.actionId, { before, after: await bayRows(w) });
+      }
       await drain(t);
-      return;
+      return [];
     }
     case 'unmerge': {
       const actionId = pick(w.merges, e.i);
-      if (!actionId) return;
+      if (!actionId) return [];
       const lakesBefore = await bayLakes(w);
       // A refusal and a void result read alike from `attempt`: the flag tells them apart.
       const undone = { ok: false };
@@ -336,12 +433,14 @@ async function apply(w: World, e: Ev): Promise<void> {
         undone.ok = true;
       });
       await drain(t);
-      if (!undone.ok) return;
-      // The merge's rows this unmerge left on the survivor: a bay it moved off a lake, whose row the
-      // merge wrote against that lake.
+      if (!undone.ok) return [];
+      // Each bay the unmerge moved back has the side row it had before the merge, when the merge
+      // replaced or wrote it; and no bay it moved back keeps a row its merge wrote on the lake it left.
       const lakesAfter = await bayLakes(w);
-      const left = await t.run(async (ctx) => {
-        const out: Doc<'subAreaRefits'>[] = [];
+      const rows = await bayRows(w);
+      const recorded = w.mergeRows.get(actionId);
+      const holes: string[] = [];
+      await t.run(async (ctx) => {
         for (const [i, bay] of w.bays.entries()) {
           const was = lakesBefore[i];
           if (was === undefined || was === lakesAfter[i]) continue;
@@ -349,12 +448,19 @@ async function apply(w: World, e: Ev): Promise<void> {
             .query('subAreaRefits')
             .withIndex('by_sub_area', (q) => q.eq('subAreaId', bay))
             .first();
-          if (row !== null && row.cause === 'merge' && row.waterBodyId === was) out.push(row);
+          if (row !== null && row.cause === 'merge' && row.waterBodyId === was) {
+            holes.push(`Bay ${i}: the unmerge left its merge's row behind`);
+          }
+          if (
+            recorded &&
+            recorded.before[i] !== recorded.after[i] &&
+            rows[i] !== recorded.before[i]
+          ) {
+            holes.push(`Bay ${i}: the unmerge didn't put back the row its merge replaced`);
+          }
         }
-        return out;
       });
-      for (const row of left) w.orphans.add(orphanOf(row));
-      return;
+      return holes;
     }
     case 'settle': {
       const bay = w.bays[e.bay] as Id<'waterBodySubAreas'>;
@@ -364,27 +470,27 @@ async function apply(w: World, e: Ev): Promise<void> {
           .withIndex('by_key', (q) => q.eq('key', refitTaskKeyOf(bay)).eq('status', 'open'))
           .first(),
       );
-      if (!task) return;
+      if (!task) return [];
       const take = (['refit', 'drawn', 'reclip', 'asIs'] as const)[e.take] as 'refit';
       const r = await attempt(() =>
         w.mod.as.mutation(api.corpusRefits.settleRefit, { taskId: task._id, take }),
       );
       if (r) w.answers.push(r.actionId);
       await drain(t);
-      return;
+      return [];
     }
     case 'undo': {
       const actionId = pick(w.answers, e.i);
-      if (!actionId) return;
+      if (!actionId) return [];
       await attempt(() => w.mod.as.mutation(api.undo.run, { actionId, reason: 'Back' }));
       await drain(t);
-      return;
+      return [];
     }
     case 'redraw': {
       const bay = (await t.run((ctx) =>
         ctx.db.get(w.bays[e.bay] as Id<'waterBodySubAreas'>),
       )) as Doc<'waterBodySubAreas'> | null;
-      if (!bay) return;
+      if (!bay) return [];
       const before = await t.run(
         async (ctx) =>
           (
@@ -426,7 +532,7 @@ async function apply(w: World, e: Ev): Promise<void> {
       );
       if (after !== undefined && after !== before) w.answers.push(after);
       await drain(t);
-      return;
+      return [];
     }
     case 'removeBay':
     case 'restoreBay': {
@@ -437,25 +543,25 @@ async function apply(w: World, e: Ev): Promise<void> {
           : w.mod.as.mutation(api.subAreas.restore, { subAreaId }),
       );
       await drain(t);
-      return;
+      return [];
     }
     case 'removeLake':
     case 'restoreLake': {
       const body = await lakeOf(t, e.lake);
-      if (!body || body.mergedIntoId !== undefined) return;
+      if (!body || body.mergedIntoId !== undefined) return [];
       await attempt(() =>
         e.k === 'removeLake'
           ? w.admin.as.mutation(api.waterBodies.remove, { waterBodyId: body._id, reason: 'junk' })
           : w.admin.as.mutation(api.waterBodies.restore, { waterBodyId: body._id }),
       );
       await drain(t);
-      return;
+      return [];
     }
   }
 }
 
 /** What the invariants find wrong: each a sentence, so a failing step names its hole. */
-async function invariants(t: T, orphans: ReadonlySet<string>): Promise<string[]> {
+async function invariants(t: T): Promise<string[]> {
   return t.run(async (ctx) => {
     const holes: string[] = [];
     const bodies = await ctx.db.query('waterBodies').collect();
@@ -481,23 +587,13 @@ async function invariants(t: T, orphans: ReadonlySet<string>): Promise<string[]>
         holes.push(`${bay.name}: ${mine.length} open re-fits, asks nothing`);
       }
       // The independent review's widening. The question a bay asks on its lake is its side row's: an
-      // undo that put an older question back over a newer one leaves the two disagreeing. (A row a
-      // merge wrote against the survivor's shore stays behind its unmerge, on the other lake: it
-      // stands for nothing, `refitRowStands`.) And a re-fit the lane would offer lies inside the lake
-      // (D10). A row an unmerge left behind is excused on whichever lake the bay is on: a later merge
-      // onto that lake that asks nothing new leaves it there, and the lane, reading it by
-      // `refitRowStands`, passes over it while it disagrees or is answered. (One that agrees and is
-      // unanswered does stand, and the lane reads the undone merge's figures as this review's: that
-      // is the unmerge's to settle, not this check's, and this check never caught it.)
+      // undo that put an older question back over a newer one leaves the two disagreeing. And a re-fit
+      // the lane would offer lies inside the lake (D10). No row is excused: an unmerge puts back the
+      // row its merge replaced with the bay (checked at the unmerge), so none is left behind.
       const rows = sideRows.filter((r) => r.subAreaId === bay._id);
       if (rows.length > 1) holes.push(`${bay.name}: ${rows.length} side rows`);
       const [row] = rows;
-      if (
-        outcome !== null &&
-        row !== undefined &&
-        row.waterBodyId === bay.waterBodyId &&
-        !orphans.has(orphanOf(row))
-      ) {
+      if (outcome !== null && row !== undefined && row.waterBodyId === bay.waterBodyId) {
         if (row.outcome !== outcome) {
           holes.push(`${bay.name}: asks ${outcome}, its side row says ${row.outcome}`);
         } else if (row.settledAt !== undefined) {
@@ -556,10 +652,9 @@ async function invariants(t: T, orphans: ReadonlySet<string>): Promise<string[]>
 
 async function run(events: Ev[]): Promise<World> {
   const w = await world();
-  expect(await invariants(w.t, w.orphans), 'after the first load').toEqual([]);
+  expect(await invariants(w.t), 'after the first load').toEqual([]);
   for (const [n, e] of events.entries()) {
-    await apply(w, e);
-    const holes = await invariants(w.t, w.orphans);
+    const holes = [...(await apply(w, e)), ...(await invariants(w.t))];
     if (holes.length > 0) {
       throw new Error(`after step ${n} (${JSON.stringify(e)}):\n${holes.join('\n')}`);
     }
@@ -587,11 +682,12 @@ describe('the re-fit kind, under random histories', () => {
 });
 
 describe('the re-fit kind, pinned histories', () => {
-  test('a merge’s row left by its unmerge stays behind when a later merge carries the bay back', async () => {
-    // fast-check's counterexample (seed -1820243201, path 4, shrunk): the second merge onto the
-    // survivor re-fits the bay quietly and asks nothing new, so the first merge's `kept` row is on
-    // the bay's lake again while the bay asks the campaign's `refitted`.
-    const w = await run([
+  test('an unmerge takes its merge’s row with it, so a later merge carrying the bay back finds none', async () => {
+    // fast-check's counterexample (seed -1820243201, path 4, shrunk), from before the unmerge put the
+    // row back: the merge wrote Bay 0 a `kept` row against the survivor's shore, its unmerge left it
+    // there, and the second merge onto the survivor (re-fitting quietly, asking nothing new) brought
+    // the bay back to it while the bay asked the campaign's `refitted`.
+    const steps: Ev[] = [
       { k: 'campaign', shore: 2, named: false },
       { k: 'campaign', shore: 0, named: false },
       { k: 'merge', into: true },
@@ -603,7 +699,8 @@ describe('the re-fit kind, pinned histories', () => {
       { k: 'unmerge', i: 1 },
       { k: 'undo', i: 0 },
       { k: 'merge', into: true },
-    ]);
+    ];
+    const w = await run(steps.slice(0, 4));
     const bay0 = w.bays[0] as Id<'waterBodySubAreas'>;
     const { bay, row, read } = await w.t.run(async (ctx) => {
       const bay = (await ctx.db.get(bay0)) as Doc<'waterBodySubAreas'>;
@@ -613,10 +710,17 @@ describe('the re-fit kind, pinned histories', () => {
         .first();
       return { bay, row, read: await currentRefitRow(ctx, bay) };
     });
+    // The unmerge put back the campaign's own row with the campaign's review: it reads as its own.
     expect(refitOutcomeOf(bay)).toBe('refitted');
-    expect(row).toMatchObject({ waterBodyId: bay.waterBodyId, outcome: 'kept', cause: 'merge' });
-    // The lane doesn't read it as this review's.
-    expect(read).toBeNull();
+    expect(row).toMatchObject({
+      waterBodyId: bay.waterBodyId,
+      outcome: 'refitted',
+      cause: 'campaign',
+    });
+    expect(row?.settledAt).toBeUndefined();
+    expect(read?._id).toBe(row?._id);
+    // And the whole history holds every invariant, the unmerges' included.
+    await run(steps);
   });
 
   test('held back, merged away and re-homed, settled as drawn, unmerged, undone', async () => {
