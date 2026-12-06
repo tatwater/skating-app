@@ -176,7 +176,7 @@ export type CountdownView = {
 };
 
 /**
- * A job's countdown at `now`: inside its window *Day 3 · of the window · Into 2027–28*; else *260 ·
+ * A job's countdown at `now`: inside its window *Day 3 · of 14 · Into 2027–28*; else *260 ·
  * days · To 1 Jul 2027* — core's window and `rolloverCountdown`, the words apart.
  */
 export function countdownOf(key: JobKey, now: number): CountdownView {
@@ -185,7 +185,7 @@ export function countdownOf(key: JobKey, now: number): CountdownView {
     const day = Math.floor((now - w.windowStartMs) / DAY) + 1;
     return {
       value: R.dayOf(day),
-      unit: R.OF_THE_WINDOW,
+      unit: R.ofWindow(Math.round((w.windowEndMs - w.windowStartMs) / DAY)),
       sub: R.into(seasonSpan(w.season)),
       dayOfWindow: day,
       daysToNext: null,

@@ -62,11 +62,11 @@ export const JOB_SUB = {
   recurrence: 'Acts 1–7 Jul · the Pre-Season Pass’s patterns',
 } as const;
 
-/** The countdown: *260 days · To 1 Jul 2027*, or inside the window *Day 3 · of the window*. */
+/** The countdown: *260 days · To 1 Jul 2027*, or inside the window *Day 3 of 14 · Into 2027–28*. */
 export const daysUnit = (days: number) => (days === 1 ? 'day' : 'days');
 export const toJuly = (day: string) => `To ${day}`;
 export const dayOf = (day: number) => `Day ${day}`;
-export const OF_THE_WINDOW = 'of the window';
+export const ofWindow = (days: number) => `of ${days}`;
 /** A season by the winter it rolls into: *Into 2027–28*. */
 export const into = (span: string) => `Into ${span}`;
 

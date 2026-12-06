@@ -162,9 +162,7 @@ export const JulyLive: Story = {
   args: july(JULY_LIVE, JULY_3),
   play: async ({ canvasElement }) => {
     const standing = row(canvasElement, 'standing');
-    await expect(slot(standing, 'job-countdown')).toHaveTextContent(
-      `Day 3 ${R.OF_THE_WINDOW}Into 2027–28`,
-    );
+    await expect(slot(standing, 'job-countdown')).toHaveTextContent('Day 3 of 14Into 2027–28');
     await expect(slot(standing, 'duration-right')).toHaveTextContent('page 118 of about 8,334');
     await expect(slot(standing, 'run-bar')).toHaveAttribute('data-kind', 'live');
     await expect(slot(standing, 'run-bar-edge')).toBeInTheDocument();

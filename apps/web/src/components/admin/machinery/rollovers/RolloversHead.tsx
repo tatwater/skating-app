@@ -161,7 +161,7 @@ function JobRow({
         // A phone: the square and name over the countdown, the bar a line of its own, then the
         // check and the buttons. Wide: the board's six columns.
         'grid min-w-0 grid-cols-[var(--stroke-tick)_minmax(0,1fr)_auto] items-center gap-x-(--space-3) gap-y-(--space-3) py-(--space-3_5)',
-        '@[64rem]:grid-cols-[var(--stroke-tick)_13rem_9.5rem_minmax(0,1fr)_7rem_auto] @[64rem]:gap-x-(--space-5_5)',
+        '@[64rem]:grid-cols-[var(--stroke-tick)_13.5rem_8.5rem_minmax(0,1fr)_9.5rem_12rem] @[64rem]:gap-x-(--space-4)',
         !last && 'border-0 border-b border-dotted border-line',
       )}
     >
@@ -169,9 +169,12 @@ function JobRow({
         aria-hidden="true"
         data-slot="job-square"
         data-tone={row.tone}
-        className={cn('size-(--stroke-tick) shrink-0', SQUARE[row.tone])}
+        className={cn(
+          'size-(--stroke-tick) shrink-0 self-start mt-[0.45em] @[64rem]:mt-0 @[64rem]:self-center',
+          SQUARE[row.tone],
+        )}
       />
-      <span className="flex min-w-0 flex-col gap-(--space-1_5)">
+      <span className="col-span-2 flex min-w-0 flex-col gap-(--space-1_5) @[64rem]:col-span-1">
         <b data-slot="job-title" className="truncate text-row leading-snug font-medium text-fg">
           {row.title}
         </b>
@@ -181,7 +184,7 @@ function JobRow({
       </span>
       <span
         data-slot="job-countdown"
-        className="flex min-w-0 flex-col items-end gap-(--space-1_5) @[64rem]:items-start"
+        className="col-start-2 col-end-4 flex min-w-0 flex-col gap-(--space-1_5) @[64rem]:col-start-auto @[64rem]:col-end-auto"
       >
         <span className="font-(family-name:--family-mono) text-stat leading-none font-medium whitespace-nowrap text-fg">
           <span data-slot="countdown-value" className="tabular-nums">
@@ -208,7 +211,7 @@ function JobRow({
       <span
         data-slot="job-checked"
         className={cn(
-          'col-start-2 min-w-0 font-(family-name:--family-mono) leading-none whitespace-nowrap @[64rem]:col-start-auto @[64rem]:text-right',
+          'col-span-3 min-w-0 font-(family-name:--family-mono) leading-none whitespace-nowrap @[64rem]:col-span-1 @[64rem]:text-right',
           row.checked == null ? 'text-fg3 text-mono-sm' : CHECKED[row.checked.tone],
         )}
         {...(row.checked != null && { 'data-tone': row.checked.tone })}
@@ -221,7 +224,10 @@ function JobRow({
           row.checked.text
         )}
       </span>
-      <span data-slot="job-actions" className="flex shrink-0 items-center justify-end">
+      <span
+        data-slot="job-actions"
+        className="col-span-3 flex shrink-0 items-center @[64rem]:col-span-1 @[64rem]:justify-end"
+      >
         <Button
           size="xs"
           data-slot="job-runs"
@@ -253,7 +259,7 @@ function Duration({ view }: { view: DurationView | null | undefined }) {
   if (view === null) return <div data-slot="job-duration" data-state="failed" />;
   return (
     <div data-slot="job-duration" className="flex min-w-0 flex-col gap-(--space-2)">
-      <span className="flex min-w-0 items-baseline gap-(--space-2_5) whitespace-nowrap">
+      <span className="flex min-w-0 flex-wrap items-baseline gap-x-(--space-2_5) gap-y-(--space-1_5) whitespace-nowrap">
         <span
           data-slot="duration-kick"
           data-tone={view.kickTone}
@@ -285,7 +291,8 @@ function Duration({ view }: { view: DurationView | null | undefined }) {
         data-tone={view.footTone}
         title={view.foot}
         className={cn(
-          'truncate text-assist leading-snug',
+          // Two lines before it gives way: what follows a failed walk is the part that matters.
+          'line-clamp-2 text-assist leading-snug',
           view.footTone === 'warn' ? 'text-warn' : 'text-fg3',
         )}
       >

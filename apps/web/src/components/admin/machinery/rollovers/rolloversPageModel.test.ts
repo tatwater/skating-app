@@ -96,7 +96,7 @@ describe('the countdown, in UTC days', () => {
     });
     expect(countdownOf('standing', JULY_3)).toMatchObject({
       value: 'Day 3',
-      unit: R.OF_THE_WINDOW,
+      unit: 'of 14',
       sub: 'Into 2027–28',
     });
     // 10 July: the standing window still open, the recurrence's shut — a year to its next.
@@ -117,6 +117,7 @@ describe('the countdown, in UTC days', () => {
           if (w.inWindow) {
             expect(view.dayOfWindow).toBe(Math.floor((now - w.windowStartMs) / DAY) + 1);
             expect(view.value).toBe(R.dayOf(view.dayOfWindow ?? 0));
+            expect(view.unit).toBe(R.ofWindow(key === 'standing' ? 14 : 7));
             expect(view.sub).toBe(R.into(seasonSpan(w.season)));
             if (key === 'standing') expect(view.dayOfWindow).toBe(c.dayOfWindow);
           } else {

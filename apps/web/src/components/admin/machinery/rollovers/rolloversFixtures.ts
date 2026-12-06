@@ -400,17 +400,20 @@ export const JULY_RESTARTED: RolloverSeasonsRead = seasonsRead(
   { lastMeasured: LAST_OCT_MEASURE },
 );
 
+/** The July pass, done on its first day. */
+const JULY_1_PASS: StandingRunRow = {
+  ...JULY_PASS,
+  startedAt: utc(2027, 7, 1, 3, 5),
+  finishedAt: utc(2027, 7, 1, 3, 48),
+};
+
 /** 4 Jul 2027: the July pass done; the recurrence pass computing, its run silent two hours: stopped. */
 export const RECURRENCE_STOPPED: RolloverSeasonsRead = seasonsRead(
   JULY_SEASON,
   {
     2027: {
       dryRun: OCT_DRY,
-      standing: {
-        ...JULY_PASS,
-        startedAt: utc(2027, 7, 1, 3, 5),
-        finishedAt: utc(2027, 7, 1, 3, 48),
-      },
+      standing: JULY_1_PASS,
       pass: passRow({
         state: 'computing',
         startedAt: utc(2027, 7, 1, 3),
@@ -421,7 +424,7 @@ export const RECURRENCE_STOPPED: RolloverSeasonsRead = seasonsRead(
       }),
     },
   },
-  { lastMeasured: LAST_OCT_MEASURE },
+  { lastMeasured: measuredOf(JULY_1_PASS, 2027) },
 );
 
 /** 1 Jul 2027, 01:30 UTC: the windows are open, neither check has run yet. */
@@ -471,7 +474,6 @@ export function rolloverCron(
   return settled(
     healthCron(job, {
       schedule: { daily: { ...ROLLOVER_DAILY_TIMES[job] } },
-      record: 'sparse',
       inputs: { lastTickAt: tick, lastOutcome: 'ok' },
       lastOkAt: tick,
       ...over,
