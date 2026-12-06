@@ -366,7 +366,8 @@ describe('a By hand row', () => {
         status: 'Done',
         tone: 'default',
         applied: W.SEED_APPLIED,
-        when: '16 Sep 21:04',
+        time: '21:04',
+        day: '16 Sep',
         counts: [
           { name: 'Scanned', value: '24,953' },
           { name: 'Demoted', value: '23,520' },

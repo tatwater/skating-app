@@ -513,7 +513,9 @@ export type SeedView = {
   status: string;
   tone: 'default' | 'warn';
   applied: string | null;
-  when: string;
+  /** When it started: the time in the viewer's clock, and its day. */
+  time: string;
+  day: string;
   counts: { name: string; value: string }[];
 };
 
@@ -546,7 +548,8 @@ export function seedViewOf(seed: StandingSeedRow, now: number, timeZone?: string
           : W.WALK_STATE.done,
     tone: seed.status === 'failed' ? 'warn' : 'default',
     applied: seed.applied === null ? null : seed.applied ? W.SEED_APPLIED : W.SEED_DRY,
-    when: whenWords(seed.startedAt, now, timeZone),
+    time: clock(seed.startedAt, timeZone),
+    day: dayWords(seed.startedAt, now, timeZone),
     counts: seed.counts.map((c) => ({ name: humanize(c.name), value: n(c.value) })),
   };
 }

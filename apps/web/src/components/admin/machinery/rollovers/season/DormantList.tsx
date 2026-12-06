@@ -235,7 +235,7 @@ export function DormantPageView({
   );
   return (
     <div data-slot="dormant-page" data-page={page} className="flex flex-col gap-(--space-3)">
-      <div className="min-w-0 overflow-x-auto">
+      <div data-slot="dormant-scroll" className="-mx-(--gap-gutter) min-w-0 overflow-x-auto">
         {state.kind === 'view' && state.read !== null ? (
           <EntriesTable entries={state.read.entries} applied={applied} linkTo={linkTo} />
         ) : (
@@ -254,7 +254,7 @@ function Head({ applied }: { applied: boolean }) {
         <TableHead>{W.colName(applied)}</TableHead>
         <TableHead>{W.COL_STATE}</TableHead>
         <TableHead align="end">{W.COL_AREA}</TableHead>
-        <TableHead>{W.COL_HAS}</TableHead>
+        <TableHead className="pl-(--space-8)">{W.COL_HAS}</TableHead>
       </TableRow>
     </TableHeader>
   );
@@ -288,7 +288,7 @@ function EntriesTable({
             <TableCell align="end" mono className={cn(e.areaSqM === null && 'text-fg3')}>
               {e.areaSqM === null ? W.EMPTY : W.acresWords(e.areaSqM)}
             </TableCell>
-            <TableCell className={cn(e.completeHave === null && 'text-fg3')}>
+            <TableCell className={cn('pl-(--space-8)', e.completeHave === null && 'text-fg3')}>
               {e.completeHave === null || e.completeOf === null
                 ? W.EMPTY
                 : W.hasWords(e.completeHave, e.completeOf)}

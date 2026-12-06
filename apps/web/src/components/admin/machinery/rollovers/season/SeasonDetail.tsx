@@ -128,7 +128,7 @@ export function SeasonDetailView({
           />
           {view.kind === 'season' && <Recurrence view={view.recurrence} linkTo={linkTo} />}
           <Section data-slot="season-gates" title={W.GATES_TITLE}>
-            <LabelRows rows={GATES} />
+            <LabelRows className={WIDE_LABELS} rows={GATES} />
           </Section>
         </>
       ) : view.kind === 'seed' ? (
@@ -174,6 +174,12 @@ function Stats({ stats }: { stats: readonly StatView[] }) {
     </StatRow>
   );
 }
+
+/**
+ * The board's label column (124 px) for the notes and the gates: the kit's 76 px cuts *Recurrence*
+ * and wraps *Coming back* (a kit candidate: a wider label column on `LabelRows`).
+ */
+const WIDE_LABELS = '[&_[data-slot=label-row]]:grid-cols-[7.75rem_minmax(0,1fr)]';
 
 const META =
   'font-(family-name:--family-mono) text-kick leading-none tracking-micro whitespace-nowrap text-fg3 uppercase';
@@ -243,6 +249,7 @@ function Standing({
         )}
         <LabelRows
           data-slot="standing-notes"
+          className={WIDE_LABELS}
           rows={[
             ...(standing.putInsKept !== null
               ? [{ label: W.NOTE_PUT_INS, value: W.notePutIns(standing.putInsKept) }]
@@ -375,7 +382,12 @@ function Seed({ seed }: { seed: SeedView }) {
           {...(seed.applied !== null && { sub: seed.applied })}
           {...(seed.tone === 'warn' && { tone: 'warn' as const })}
         />
-        <StatTile data-slot="season-stat-when" label={W.STAT_STARTED} value={seed.when} wrap />
+        <StatTile
+          data-slot="season-stat-when"
+          label={W.STAT_STARTED}
+          value={seed.time}
+          sub={seed.day}
+        />
       </StatRow>
       <Section data-slot="season-seed" title={W.SEED_TITLE}>
         <div className="flex flex-col gap-(--space-3)">
