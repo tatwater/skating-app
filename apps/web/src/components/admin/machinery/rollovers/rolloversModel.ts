@@ -9,12 +9,18 @@ import type { FunctionReturnType } from 'convex/server';
  * season's preview, live or past). Its own reads (`machineryRollovers.ts`):
  *
  * - `seasons({ season })` — the coming July's and the last few seasons' pass rows, July walks and
- *   newest dry runs: the job rows, the list and the season's stats. **No clock**: every liveness and
- *   the countdown are judged here on the browser's clock (core's `chainLiveness`, `runLiveness`,
+ *   newest dry runs: the job rows, the list and the season's stats; each season's standing window end
+ *   (core's `standingRetryOf` says whether a failed July walk is started again by the next daily check
+ *   or waits for next July — there is no press for it, D419); `lastMeasured`, what the last finished
+ *   walk read (`documentsRead`, `bytesRead`, `pages`: *Dry run now* reads the whole corpus, as July
+ *   does, D409, and the page warns with this before a press); `lastDryRunPress`, when the last press
+ *   happened and what it opened, never who. **No clock**: every liveness and the countdown are judged
+ *   here on the browser's clock (core's `chainLiveness`, `runLiveness`, `standingWalkGoing`,
  *   `rolloverCountdown`), so the read is mounted once (it changes only in July and on a press);
  * - `dormantPage({ runId, page })` — one stored page of a walk's going-dormant list, while the
  *   season's detail shows it (the founder's V2 (c));
- * - the presses, `dryRunStanding({})` (V1 (a)) and `resumePass({})` (V4 (a)), `machinery.rollovers`.
+ * - the presses, `dryRunStanding({})` (V1 (a); its receipt carries `expected`, the last measured
+ *   walk's reads) and `resumePass({})` (V4 (a), the recurrence pass's only), `machinery.rollovers`.
  *
  * Counts and kinds, and a lake's name in the going-dormant list: never a person (no *by Teagan*).
  * Days are UTC days and the page says so. A read failure or a refusal is a toast (D268). The model
@@ -32,4 +38,6 @@ export type DormantPageRead = FunctionReturnType<typeof api.machineryRollovers.d
 /** One body on a going-dormant list (a place: its name, states, area, completeness). */
 export type DormantEntryRow = NonNullable<DormantPageRead>['entries'][number];
 export type DryRunReceipt = FunctionReturnType<typeof api.machineryRollovers.dryRunStanding>;
+/** What the last measured walk read: the cost *Dry run now* is warned with (`null` before any). */
+export type MeasuredWalk = NonNullable<RolloverSeasonsRead['lastMeasured']>;
 export type ResumeReceipt = FunctionReturnType<typeof api.machineryRollovers.resumePass>;

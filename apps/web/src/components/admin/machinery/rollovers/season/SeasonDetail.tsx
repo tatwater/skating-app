@@ -8,10 +8,14 @@ import type { RolloversSelection } from '../rolloversSearch';
  * - the stats (*Going dormant* N of N active, *Use counts from* — the first day of the three seasons
  *   the rule reads, *Last dry run* or *The July pass*), each from the season's walk and core;
  * - **Corpus standing** — the walk's split (what kept each active body: a boost, a favorite, use in
- *   the window, a put-in; and going dormant), its notes (put-ins keep a body; one report brings it
- *   back; nothing is deleted), and **the going-dormant list, whole** (V2 (c)): `dormantPage` read one
- *   stored page at a time (the URL's `page`), a lake's name, states, area and completeness, *page N of
- *   N*, and a link to Corpus's dormant lane for what is dormant now (V3 (a));
+ *   the window, a put-in; and going dormant, `carried` among them on a restarted July pass), its notes
+ *   (put-ins keep a body; one report brings it back; nothing is deleted), and **the going-dormant
+ *   list, whole** (V2 (c)): `dormantPage` read one stored page at a time (the URL's `page`), a lake's
+ *   name, states, area and completeness, *page N of N* (pages hold up to 500, fewer at each
+ *   continuation: never assume 500 a page), each page largest first, the pages in the order the walk
+ *   reached them; and a link to Corpus's dormant lane for what is dormant now (V3 (a)). A failed or
+ *   stopped July walk says how far it got and, by core's `standingRetryOf` on the season's window end,
+ *   whether the next daily check starts it again or it waits for next July (D419);
  * - **Hazard recurrence** — the pass's run only: whether it opened, is computing, stopped or done,
  *   its steps and bodies stepped over, and a link to Corpus's pass for what it found (V3 (a): no
  *   patterns table here);
