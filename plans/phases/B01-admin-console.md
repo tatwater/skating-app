@@ -30096,6 +30096,9 @@ that list. The builders' territories were disjoint; then the seams, the turn-on 
   Notifications, Retention, the family scaffold, the runs list, the sidebar and the Overview's parts;
   the page's and the runs list's unit tests in UTC, UTC+14 and UTC−12. CI runs the full convex and
   Storybook suites.
+- **Greptile's one finding**: *Still from NHD* counted the catalog's total less its elevation-derived
+  bodies, which counts the bodies the measure couldn't label as NHD's too; it reads the measure's saved
+  `nhdFallback` now.
 - **After-merge steps on dev**, in order: (1) with the founder's go-ahead, `convex dev --once` from main
   when dev is quiet — this deploys #230's record too, which isn't on dev yet (no backfill); the web
   deploys with Vercel on merge. (2) The first rollup run after the deploy read back on the page: its 27
@@ -30159,6 +30162,135 @@ that list. The builders' territories were disjoint; then the seams, the turn-on 
   a fold not isolated, the settle never waking, the line room capped at one report's, the day rollup
   judging the change's gap from the old tick or not at all, the watch ignoring a reschedule, an older
   tick stamping a change, a row from before the widen read as a change, the change compared in milliseconds against ticks kept in seconds (Greptile).
+
+#### B01-8h-2 — Rollovers
+
+*Machinery › Rollovers (board 6.7) on the cron-family scaffold: the two once-a-year jobs that carry the
+corpus from one season into the next — corpus standing (active bodies nobody used in three seasons go
+dormant, D48) and hazard recurrence (the Pre-Season Pass's compute half, B01-7d). Designed from the
+scout's draft (2026-12-01) and the founder's rulings V1–V4 (2026-12-02) and of 2026-12-05 (D408–D419);
+seamed on `b01-8h2-rollovers` (`c2a207020` the record, `fb701265e` the page). Two PRs (D408):
+**B01-8h-2a**, the record (server only, nothing linked, `HEALTH_FAMILY_PAGE.rollovers` still
+`mocked`), then **B01-8h-2b**, the page, cut after 2a merges. Board 6.7 is not being redrawn (the
+founder, 2026-12-05): the page names its differences from the board.*
+
+##### The rulings
+
+- **V1 (a)** a guarded *Dry run now* (D413); **V2 (c)** every going-dormant body kept, in pages (D410);
+  **V3 (a)** the recurrence half links to Corpus (D415); **V4 (a)** *Resume the pass* only for a stopped
+  pass (D414).
+- The founder, 2026-12-05: *Dry run now* walks the whole corpus exactly as the July pass does, and the
+  page warns that it is expensive (D409); a standing pass that fails after 14 July waits for next July,
+  with no new press (D419); *Resume the pass* is the recurrence pass's only, and a failed dry run starts
+  no cooldown (D413, D414). A per-profile permission for expensive runs is registered, not built (Ma253).
+- The governor: every transaction under half of each limit at its caps (D416); the beat once a minute
+  (D411); the two checks at 03:00 and 03:05 UTC (D412); the standing check a run only when it starts the
+  walk (D417); a killed walk's list whole and its row closed (D418).
+
+##### What B01-8h-2a's build found
+
+*Finished on `b01-8h2a-record` (2026-12-05) from the record's seams and two builders' branches (S-A, the
+standing walk; S-B, the reads and the presses), paused half-built on 2026-12-03 and restacked with `git
+rebase --onto origin/main d3a55cc77` after #230's squash, then onto #232's branch (`record-contention`,
+D407), which opened first. Each restack was checked by content (`git range-diff`: every commit's diff
+identical; the only conflicts were *prune cron records*' table list and its empty-database test, where
+#232's reports stay swept last).*
+
+**The rulings, built.** A dry run reads the corpus by id, page for page as the July pass, and decides
+each active body by the same rule; the Bodies library's lane, the list's `order` and its plumbing are
+gone, and the pages are sorted largest first within themselves. Every page counts what it read, so a
+walk's `documentsRead` and `bytesRead` are its cost: `seasons.lastMeasured` (the newest finished walk
+that counted, dry or July) is what the page warns with before a press, and the press's receipt carries
+it as `expected`; `seasons.lastDryRunPress` says when a press happened and what it opened, from the
+audit row, which alone keeps who. The press opens its run through the walk's own
+`standing.rolloverStartArgs` (the dry-run note included: the copy S-B kept lacked it). `seasons` derives
+the list's order from nothing (one order now) instead of reading each walk's first page, carries each
+season's window end, and core's `standingRetryOf` says whether the next daily check would start a failed
+walk again or it waits for next July.
+
+**The gaps the paused builders named, closed.** The daily retry decides a rollover body under the
+walk's body limits and page ceiling, waiting for a fresh transaction past it. A walk is judged dead by
+its last beat (core's `standingWalkGoing`, one rule for the check and the press), so a long walk that
+beats never gets a second beside it. The check opens the July run in its own transaction (a second check
+reads it), closes a dead row before it starts the pass again — or after the window, quietly — and closes
+a dead dry run into this July or the next; a continuation of a closed run stops. A restart lists again
+every body this July's pass made dormant since its first try started (`carried`), so the newest run's
+list is whole however many tries it took.
+
+**The self-review** (report-only, `xhigh`, over `origin/record-contention...b01-8h2a-record`). Fixed,
+each with a test: `standingRetryOf` compared with the window's end, so between the 14 July check and
+midnight it promised a retry no check would make; *prune cron records* read 500 going-dormant pages a
+pass (~314 KB each at worst, past 16 MiB) — now 16 (`PRUNE_PAGE_OF`); a beat that threw ended the walk
+(now logged, the walk goes on — one line left untested: the action's nested call can't be made to fail
+in convex-test); a dead dry run pressed in late June was never closed in July; any seed demotion after 1
+July was carried as the pass's (now only since the first try's start, which the check hands a restart);
+the check scheduled the walk without opening its run, so a *Run now* landing beside it could start a
+second (the press had the fix, the check didn't); a press during this season's July pass said a dry run
+was going (`julyPassRunning`). Left, registered: the daily retry's demotions aren't on the list (Ma252);
+a body whose decision reads past 4 MiB now fails each July and each day (the walk and the retry share
+the body limit, by the ruling; the proof's heaviest decision read ~0.5 MiB) (Ma255); *Resume the pass*
+on a pass whose unrecorded run is still going (Ma256, as `startNow` always could); the cost counts
+committed pages only (Ma257).
+
+**The local-backend proof** (a throwaway backend, the cached `precompiled-2026-11-21-cf39368`, on
+127.0.0.1 under a localhost-only `sandbox-exec` profile — an outbound `curl` refused first; the admin key
+from the binary's keygen, never printed; a dummy issuer; pushed with crons stubbed; three stages of under
+two hours, the data directory kept between them; data, keys and `.env.local` deleted after). Seeded
+through the real import (`importCanonical`): 25,000 listed bodies in Vermont — 300 of 8,000-point
+outlines (~321 KB each), 2,000 of 500 points, 22,700 of 40 — every one active, 1,389 kept (347 by a
+report, 348 by a boost, 347 by a favorite, 347 by a put-in), 23,611 due to go dormant; the first 1,200
+renamed to 130 four-byte characters. Each figure below is from the backend's own function log
+(`convex logs --jsonl`: documents, bytes, user compute) and the page's `getTransactionMetrics` line, at
+a host load average of 2–7.
+
+| | pages | read | documents | wall | largest page |
+|---|---|---|---|---|---|
+| *Dry run now*, whole corpus | 8,338 | 204.5 MB | 51,041 | 66 min | 0.96 MB, 7 documents, 108 ranges, 0 written, ≤ 0.040 s user |
+| July pass A, killed at page 967 | 967 | 219.6 MB | 35,995 | 11 min | 1.46 MB, 44 documents, 162 ranges, 29 written, 0.017 s user |
+| July pass B (the restart), whole corpus | 8,334 | 258.0 MB | 276,317 | 43 min | 0.65 MB; most documents 52, most writes 33, ≤ 0.027 s user |
+
+- **A dry run writes nothing but its record.** A read-only digest of the backend's own store before
+  the press and after the walk: `importRuns` +1, `moderationActions` +1 (the press's audit row),
+  `rolloverDormantPages` +66, the walk's scheduled continuations; nothing else (the import's own geo
+  walk, still draining, patched `bodyGeoMarkQueue` throughout and is left out). 23,611 would go dormant,
+  in 66 pages (not 48: each continuation keeps its partial page). Six pages of three heavy bodies hit
+  the local backend's I/O timeout (*too many system operations*, 15 s wall) and were retried smaller,
+  as built; the dry run's heavy pages took 11–15 s of wall each, its light ones ~0.3 s.
+- **A walk killed outright, and its restart.** A was stopped mid-invocation by stopping the backend: its
+  row stayed `running` (last beat at page 887) and its pages listed 2,367 of the 2,740 bodies dormant
+  since — 373 lost with its buffer. B, started as the check starts a restart, walked the whole corpus:
+  23,611 listed, exactly the bodies dormant as unused since 1 July — none missing, none extra, none
+  twice — with 2,740 `carried` (A's 2,735 and 5 the daily retry made dormant before A began). B ran on
+  the code before the self-review, which carried since 1 July; the final code carries since the first
+  try's start, which would leave out those 5 (the retry's, not the pass's). The check's own close and
+  restart, and the narrower carry, are proven in convex-test, not on the backend (its clock is
+  December).
+- **At the caps.** Every transaction stayed under half of each limit — 8 MiB, 16,000 documents, 2,048
+  ranges, 1 s: the largest page read 1.46 MB; the most documents 52, writes 33, ranges 162 (the
+  backend's count, about 90 of them its fixed start); user compute ≤ 0.040 s a page. The daily retry
+  at its cap (five heaviest bodies, one transaction) read 1.64 MB, 76 documents, 0.020 s. A going-dormant
+  page of 500 entries with 120 four-byte names is 312 KB as returned, 500 items.
+- **The reads and the presses.** `dormantPage` at that page: 3 documents, 297 KB, 0.013 s. `seasons`:
+  4 documents, 3.3 KB (bound: 5 seasons × the pass, its run and two walk rows, 5 seeds and one audit row
+  — 31 documents; a walk row keeps no failure sample, so the 3.5 MB worst S-B measured, nine-tenths of it
+  first pages, is gone). `dryRunStanding`: 3 documents, 2.8 KB; its receipt `expected: null` before any
+  measure. Refused as built: a second press within the week (`dryRunRecent`), a press during the July
+  pass, a moderator; *Resume the pass* with no pass this season (`passNotStopped`).
+- **Not run on the backend**: the check firing (December); the final code's restart path end to end
+  (above); *Resume the pass* end to end (S-B's earlier proof: 2.3 KB, 8 documents, 5 written); the 1 s
+  limit beyond user compute. Codegen over the branch equaled the committed `_generated` before the seed
+  module and after it was deleted.
+
+**Size**: ~4,800 lines over 31 files, under the guide.
+
+**Gates**: `pnpm check-types`; Biome; core; guards; the convex suites for standing, rollovers,
+recurring jobs, cron runs and reports, machinery and corpus passes, then the full convex suite once.
+
+**Owed on dev after merge** (Ma254): with the founder's go-ahead, `convex dev --once` from main when dev
+is quiet, no backfill — the two checks move to 03:00 and 03:05 UTC (#232's schedule note keeps Health from
+reading the move as a late spell; Ma250); then one dry run, by the founder's own press or go-ahead — it
+reads the whole corpus (~205 MB at 25,000 bodies here, about a fifth of the free plan's month) — so the
+page has real numbers.
 
 #### Machinery follow-ups (the register)
 
@@ -30386,6 +30518,14 @@ Ruling 20's list, with what each design's reading added (8e's from Ma84; 8e-1's 
 | Ma249 | Reports that land at the same instant on an idle fold lane conflict on its row (`cronFoldLanes`): each reads it idle and wakes it. Locally 16 conflicts at 20 and 19 at 50, every one retried and landing; a tick's receipt checks land together 15 minutes on, when its lane has usually gone idle, and a tick schedules few | The record-contention fix's proof | dev's insights a day after deploy (`cronFoldLanes` conflicts on `notificationDelivery:recordDelivery`); a wake scheduled for the receipt checks' time, if they show | open |
 | Ma250 | Health's live rule (core's `cronLiveness`) still judges a rescheduled cron against its new schedule until its first tick under it, so a cron moved by a deploy after its new time reads late until then; only the day rollup judges the gap from the change (D407) | The record-contention fix (the 4 Dec late spells) | the live rule reading `scheduleChangedAt`, which is stamped no earlier than the daily watch or the first tick | open |
 | Ma251 | The folds add function calls: one to four a burst plus three empty ones before a lane idles — about five a rollup tick, and up to five a working flush tick (≲ 1,500 a day at N1's ~300 working ticks in season) | The record-contention fix | the usage page a day after deploy | open |
+| Ma252 | Bodies the daily retry makes dormant after the July pass (ones the walk left `failed`) are on no going-dormant list: the list is the walk's, and its `failed` count still includes them | B01-8h-2a's review | append them to the season's newest July run's list, if the founder wants the list to follow the retry | open |
+| Ma253 | A per-profile permission for expensive runs (*Dry run now* reads the whole corpus), toggled on People like role and posting, instead of every admin | the founder, 2026-12-05 | a later People change | open |
+| Ma254 | On dev after deploy: the two checks at 03:00 and 03:05 UTC (Ma250's note on a reschedule), then one dry run by the founder's press or go-ahead, so the page has real numbers and the warning a real cost | B01-8h-2a | the founder's go-ahead | open |
+| Ma255 | A body's rollover decision is limited to 4 MiB of reads in the walk and the daily retry alike (D416): a body whose demotion reads more fails each July and each day and stays active. The proof's heaviest read ~0.5 MiB | B01-8h-2a's review | a larger limit for the retry's fresh transaction, if dev ever parks one | open |
+| Ma256 | *Resume the pass* restarts a `computing` pass with no run on record even if its unrecorded run is still going (`passRunLiveness` reads no run as stopped), as `startNow` always could | B01-8h-2a's review | record every start's run, or refuse a pass changed recently | open |
+| Ma257 | A walk's measured cost counts its committed pages only: a page retried smaller, and the single-body path's read, aren't in `documentsRead`/`bytesRead`, so the warning can read a little low | B01-8h-2a's review | the page says *about*; count failed attempts if it matters | open |
+| Ma258 | The daily retry's other lanes (prompts, cards, the Inbox, the rest) still give a piece 8 MiB against Convex's real remaining, so one retry transaction can pass half a transaction; only the rollover lane is under the walk's ceiling | B01-8h-2a's build | a retry-wide ceiling, with the lanes' owners | open |
+| Ma259 | The page's seams (`fb701265e`) and its builders' briefs typed against the record before 2a (the list's `order`, the library lane, the first page's read, no cost or press fields) | B01-8h-2a | B01-8h-2b, rebased onto 2a as `b01-8h2b-page` | open |
 
 ## Ruled out
 

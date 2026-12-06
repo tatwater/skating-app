@@ -11441,3 +11441,138 @@ where it fails; reporters that never write a row another reporter writes cannot 
 counter's split, D388, was the same principle).
 
 **Related:** D376, D386, D387, D388, D399, D405.
+
+## D408 — Rollovers lands as two PRs: the record, then the page (B01-8h)
+
+**Decided (2026-12-03, the governor, as Retention, Notifications and Analytics did; numbered at
+B01-8h-2a's PR).** B01-8h-2a is the server — the standing walk's beat and going-dormant list, the two
+daily checks at fixed times, the reads and the two presses — nothing linked,
+`HEALTH_FAMILY_PAGE.rollovers` still `mocked`. B01-8h-2b, the page, is cut after it merges.
+
+**Related:** D375, D404, D409–D419.
+
+## D409 — *Dry run now* walks the whole corpus, as the July pass does (B01-8h)
+
+**Decided (2026-12-05, the founder: a dry run must mimic the real call).** A dry run reads every stored
+body by id and decides each active one by the July pass's own rule (`rolloverOne`, `apply: false`):
+the same pages, the same reads, the same counts under `wouldDemote`. It once walked the Bodies
+library's active lane (cheaper, but not the call it previews); that lane, its order and its plumbing
+are gone. Every page counts what it read (`documentsRead`, `bytesRead`), so the page can warn before a
+press with what the last measured walk cost — `seasons.lastMeasured` and the press's receipt
+(`expected`) carry it as counts, never a verdict — and the audit row (`dry_run_rollover`, with the run
+it opened) keeps who pressed; the reads say when a press happened (`lastDryRunPress`), never who.
+
+**Why:** a preview that reads differently from the July pass can't say what July will cost or do.
+
+**Related:** D3, D258, D410, D413, D416.
+
+## D410 — The going-dormant list is kept whole, in pages (B01-8h)
+
+**Decided (2026-12-02, the founder's V2 (c)).** Every body a standing walk made dormant (or, dry, would
+make) is kept as `rolloverDormantPages` rows of at most 500 entries — a place's name (cut to 120
+characters), states, area and the library's completeness, never a person — written by the walk each
+time its buffer fills, before every continuation and at its finish, numbered without a gap; read a page
+at a time when a season's detail opens (`machineryRollovers.dormantPage`). Each page is sorted largest
+first within itself; the run's pages follow the walk. Kept 30 days past a dry run, 400 past the July
+pass, swept by *prune cron records*.
+
+**Why:** the founder's question is whether a lake he cares about is about to go dormant; the first
+year's list is large, and the record must hold all of it.
+
+**Related:** D48, D409, D416, D418.
+
+## D411 — The standing walk beats once a minute and counts its pages (B01-8h)
+
+**Decided (2026-12-03, the governor).** The walk calls `importRuns.progress` once `STANDING_BEAT_MS`
+(a minute) has passed and at each continuation — by the clock, never per page — with one shape of
+counts for beats and finish (`pages`, `scanned`, `active`, `demoted`/`wouldDemote`, `carried`,
+`retained`, `failed`, `dormantPages`, `documentsRead`, `bytesRead`, `retainedBy.*`), so the stall rule
+judges it (`RUN_QUIET_MS.standing_rollover`, three minutes, provisional with Ma1).
+
+**Why:** a beat every few pages would re-run every reader of `importRuns` hundreds of times a July.
+
+**Related:** D218, D341, D342.
+
+## D412 — The two rollover checks at 03:00 and 03:05 UTC (B01-8h)
+
+**Decided (2026-12-03, the governor, after D379's rule for daily jobs).** *Recompute hazard recurrence
+at the rollover* runs at 03:00 UTC and *demote inactive bodies at the rollover* at 03:05 (were every 24
+hours from the deploy's phase), so the page can say when each last checked and next will; the first
+check of 1 July is the first of exactly seven and fourteen inside the windows.
+
+**Related:** D346, D379.
+
+## D413 — *Dry run now*: guarded, audited, refused in July, while one runs, or within a week (B01-8h)
+
+**Decided (2026-12-02, the founder's V1 (a); 2026-12-05, a failed dry run starts no wait).** An admin's
+press (`machinery.rollovers`) opens the dry run's `importRuns` row in its own transaction through the
+walk's own start arguments (`standing.rolloverStartArgs`, its dry-run note included), writes one audit
+row and schedules the walk on that row. Refused, each a toast in core's words: inside 1–14 July UTC;
+while a dry run into the coming July or this season's July pass is still going (core's
+`standingWalkGoing`, by its last beat); within seven days of the last dry run's successful finish. A
+dry run that stopped answering is closed as the next press starts one. It writes nothing but its run,
+its pages, the audit row and its continuations.
+
+**Related:** D3, D268, D409, D418.
+
+## D414 — *Resume the pass* only when this season's Pre-Season Pass has stopped (B01-8h)
+
+**Decided (2026-12-02, the founder's V4 (a); 2026-12-05, recurrence only).** The press resumes this
+season's pass through the July path (`corpusPasses.rollover`, `trigger: 'manual'`, the window waived)
+only when it is `computing` and its run stopped, closed or is absent; it never begins a missing pass,
+and it is the recurrence pass's alone — no press restarts a standing walk (D419).
+
+**Related:** D327, D328, Co33.
+
+## D415 — The recurrence half of Rollovers links to Corpus (B01-8h)
+
+**Decided (2026-12-02, the founder's V3 (a)).** Rollovers shows the Pre-Season Pass's run — when it
+opened, whether it is running, stopped or done — and links to Corpus for what it found; `seasons`
+returns the pass's facts and its run's, never patterns or decisions.
+
+**Related:** D327, D345.
+
+## D416 — Every rollover transaction stays under half of each limit at its caps (B01-8h)
+
+**Decided (2026-12-03, the governor, D405's rule).** A standing page spends at most an 8 MiB, 16,000
+document, 2,048 range, 8,000 write ceiling (`ROLLOVER_PAGE_CEILING`), checked against
+`getTransactionMetrics().*.used` before each body beside Convex's real remaining; a body's decision is
+limited to 4 MiB (`ROLLOVER_BODY_ITEM`), so a page reads three worst-case rows. Today's page read about
+11–12 MiB at its caps. The daily retry decides a rollover body under the same body limits and ceiling,
+waiting for a fresh transaction past it. Each page logs its metrics; the proof measured the caps
+(*What B01-8h-2a's build found*).
+
+**Related:** D258, D405.
+
+## D417 — The standing check is a run only when it starts the walk (B01-8h)
+
+**Decided (2026-12-03, the governor, D376's rule).** The daily check reports `worked` — *Started the
+July pass into '27/'28 · its run is on Corpus*, with *again, since the last try failed / stopped
+answering* on a restart — only when it schedules the walk; every other tick is quiet. The walk's own
+record is its `importRuns` row.
+
+**Related:** D376, D411.
+
+## D418 — A walk killed outright: the next try lists what it made dormant, and its row is closed (B01-8h)
+
+**Decided (2026-12-05, the governor, from gaps the paused build named).** A walk is judged dead by its
+last beat, never its start (core's `standingWalkGoing`), so a long walk that beats never gets a second
+beside it. A dead row is closed (`failed`, with why) by the check that starts the pass again, by a later
+check once the window has passed, or — a dry run — by any check or the next press; a continuation of a
+closed run stops. The next try of a July pass lists every body this July's pass made dormant (dormant as
+unused since the season's first instant: `carried`), so the newest run's list is whole however many
+tries it took.
+
+**Why:** a killed action loses the entries it held in memory, and a `running` row nobody closes reads
+as alive forever.
+
+**Related:** D342, D410, D411.
+
+## D419 — A standing walk that fails after 14 July waits for next July (B01-8h)
+
+**Decided (2026-12-05, the founder).** The check acts only inside 1–14 July UTC, so a July walk that
+fails (or stops answering) after the window stays failed, its counts, error and pages kept; next July's
+pass covers what it didn't reach. There is no press to restart it. `seasons` carries each season's
+window end so the page can say so (core's `standingRetryOf`).
+
+**Related:** D414, D418.

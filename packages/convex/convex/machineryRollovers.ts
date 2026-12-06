@@ -1,5 +1,5 @@
 /**
- * **Machinery › Rollovers' own reads and presses** (B01-8h-2, D409–D419), beside Health's
+ * **Machinery › Rollovers' own reads and presses** (B01-8h-2, D408–D419), beside Health's
  * one summary (the two crons' verdicts, schedules and last ticks), the family scaffold's days and the
  * runs reads (`machineryCrons.runsPage` / `runLog`: the recurrence pass's chained runs, the standing
  * tick's reports).
@@ -14,13 +14,15 @@
  * - **`dormantPage({ runId, page })`** — one stored page of a walk's going-dormant list (the founder's
  *   V2 (c)): `rolloverDormantPages.by_run_page`, `eq`/`eq`, `first()`. Read only while a season's
  *   detail shows the list.
- * - **`dryRunStanding({})`** — *Dry run now* (V1 (a)): next July's standing pass, dry. Opens the run
- *   (the `importRuns` row, under the dry campaign id, so two presses can't both start one) and
- *   schedules the walk with it; one audit row (`dry_run_rollover`). Refused, each a toast (core's
- *   `ROLLOVER_REFUSALS`): inside 1–14 July; while a dry run (or the July pass) is running; within
- *   `DRY_RUN_COOLDOWN_MS` of the last dry run's finish. **A dry run changes nothing but its own
- *   record**: its run row, its going-dormant pages, the audit row and its scheduled functions.
- * - **`resumePass({})`** — *Resume the pass* (V4 (a)): this season's Pre-Season Pass, when it is
+ * - **`dryRunStanding({})`** — *Dry run now* (V1 (a), D413): next July's standing pass, dry — the whole
+ *   corpus, as the July pass reads it (D409). Opens the run through the walk's own start arguments
+ *   (under the dry campaign id, so two presses can't both start one) and schedules the walk with it;
+ *   one audit row (`dry_run_rollover`, with the run it opened). Refused, each a toast (core's
+ *   `ROLLOVER_REFUSALS`): inside 1–14 July; while a dry run, or this season's July pass, is still going
+ *   (core's `standingWalkGoing`); within `DRY_RUN_COOLDOWN_MS` of the last dry run's successful finish.
+ *   Its receipt carries what the last measured walk read (`expected`). **A dry run changes nothing but
+ *   its own record**: its run row, its going-dormant pages, the audit row and its scheduled functions.
+ * - **`resumePass({})`** — *Resume the pass* (V4 (a), D414): this season's Pre-Season Pass, when it is
  *   `computing` and its run has stopped (or has none), resumed through the July path
  *   (`corpusPasses.rollover`, `trigger: 'manual'`, the window waived). One audit row
  *   (`resume_rollover_pass`). Refused otherwise (`ROLLOVER_REFUSALS.passNotStopped`). Never starts a
@@ -30,19 +32,20 @@
  * kinds, and a lake's name where the list names lakes: never a person's name or content, so neither
  * read returns who pressed (the audit row keeps that).
  *
- * **Cost**, measured on a throwaway local backend (B01-8h-2, S-B's proof; the half bound is ~16,000
- * documents, ~8 MiB, well under 4,096 ranges, 1 s):
+ * **Cost**, measured on a throwaway local backend over 25,000 bodies (B01-8h-2a's proof; the half bound
+ * is ~16,000 documents, ~8 MiB, well under 4,096 ranges, 1 s):
  *
- * - `seasons`: five seasons × (the pass row, its run row, two `importRuns` rows and, for a walk that
- *   kept pages, its first page — for its `order`), and ≤ 5 seed rows → at most 36 documents and 32
- *   ranges. Typical ~15–50 KB; with every walk failed at its 200-failure sample and its first page at
- *   500 worst-case entries, 3.52 MB and 32 documents (nine walks, four passes): the first pages are
- *   ~90% of it. One call a page open; it changes only in July and on a press.
- * - `dormantPage`: the run's row and one page — at 500 worst-case entries 314 KB, 3 documents.
- * - `dryRunStanding`: two `importRuns` rows (the newest dry run, this season's July pass) — at their
- *   200-failure worst 101 KB, 3 documents; writes its run row and the audit row; schedules one.
+ * - `seasons`: five seasons × (the pass row, its run row, two `importRuns` rows), ≤ 5 seed rows and the
+ *   newest press's audit row — at most 31 documents and 32 ranges; a walk row keeps no failure sample,
+ *   so it stays small (measured 4 documents, 3.3 KB). One call a page open; it changes only in July and
+ *   on a press.
+ * - `dormantPage`: the run's row and one page — at 500 entries with 120 four-byte names 297 KB read, 3
+ *   documents, 0.013 s.
+ * - `dryRunStanding`: three `importRuns` rows (the newest dry runs into next July and this one, this
+ *   season's July pass) — 3 documents, 2.8 KB measured; writes its run row and the audit row (and closes
+ *   a dead dry run); schedules one. The walk it starts read 204.5 MB over 8,338 pages.
  * - `resumePass`: the pass row, its run, one queue row, and the July path's run record — 2.3 KB, 8
- *   documents, 5 written.
+ *   documents, 5 written (S-B's proof).
  */
 
 import {

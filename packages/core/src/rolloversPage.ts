@@ -1,5 +1,5 @@
 /**
- * **Machinery › Rollovers' pure rules** (B01-8h-2, D409–D419): the two once-a-year jobs
+ * **Machinery › Rollovers' pure rules** (B01-8h-2, D408–D419): the two once-a-year jobs
  * that carry the corpus from one season into the next, their windows, the countdown to the next one,
  * the standing walk's record (its live beat, the going-dormant list it keeps in pages), and the words
  * the page's two presses refuse with.
