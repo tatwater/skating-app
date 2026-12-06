@@ -23,6 +23,7 @@ import type { MultiPolygon, Polygon, Position } from 'geojson';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { api, internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
+import { readSnapshot } from './lib/audit';
 import { outlineStamp } from './lib/bodyGeo';
 import { corpusCan } from './lib/corpusRules';
 import {
@@ -43,9 +44,12 @@ import {
 } from './lib/corpusTasks';
 import { taskLaneItemOf, taskRowOf } from './lib/corpusTaskViews';
 import { HOLDS_SCAN } from './lib/corpusViews/refits';
+import { inboxBatch } from './lib/inboxItems';
 import { REFIT_ASKED_AGAIN, REFIT_SHORE_MOVED, REFIT_UNDO_OF_UNDO } from './lib/undoHandlersCorpus';
 import schema from './schema';
-import { reclipSubAreasToParent } from './subAreas';
+import { putBackRefitRow, reclipSubAreasToParent } from './subAreas';
+import { UNMERGE_ROW_STEPS } from './unmerge';
+import type { MergeChangeSet, MergeRowAfter } from './waterBodies';
 
 const modules = import.meta.glob('./**/*.*s');
 
@@ -1175,6 +1179,125 @@ describe('the side row through a merge and its unmerge, and a review asked again
     const read = await t.run((ctx) => currentRefitRow(ctx, back));
     expect(read?._id).toBe(rows[0]?._id);
     await settledState(t, bay);
+  });
+
+  test('a review written since on a field the merge didn’t touch keeps its own row through the unmerge', async () => {
+    const { t, mod, lake, bay } = await cornerBay();
+    await reimport(t, lakeAt(HELD_BACK));
+    const survivor = await survivorAt(t, -72.25);
+    const merged = await mod.as.mutation(api.waterBodies.merge, {
+      survivorId: survivor._id,
+      loserId: lake,
+    });
+    await drain(t);
+    // A campaign on the survivor leaves the mouth stale: an islet at its south end, the south shore
+    // moved off it. The outline and the mouth stay as the merge left them.
+    const stale: Polygon = {
+      type: 'Polygon',
+      coordinates: [
+        rect(-73.5, 43.98, -72.25, 45.0).coordinates[0] as Position[],
+        rect(-72.702, 43.998, -72.698, 44.002).coordinates[0] as Position[],
+      ],
+    };
+    await reimport(t, stale, 'campaign-2026-11-01', 'way/2');
+    const asked = await bayOf(t, bay);
+    expect(asked.mouthStale).toBeDefined();
+    const [own] = await sideRowOf(t, bay);
+    expect(own).toMatchObject({ outcome: 'stale', cause: 'campaign' });
+    await mod.as.mutation(api.undo.run, { actionId: merged.actionId, reason: 'Not the same' });
+    await drain(t);
+    const back = await bayOf(t, bay);
+    expect(back.waterBodyId).toBe(lake);
+    expect(back.mouthStale).toBe(asked.mouthStale);
+    // The stale question keeps the row it was asked with, never the held-back one from before the merge.
+    const rows = await sideRowOf(t, bay);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]?._id).toBe(own?._id);
+    expect(rows[0]).toMatchObject({ outcome: 'stale', cause: 'campaign' });
+  });
+
+  test('a merge asking a survivor’s own bay the same question keeps its record (no merge row to undo)', async () => {
+    const { t, mod, lake, bay } = await cornerBay();
+    await reimport(t, lakeAt(HELD_BACK));
+    const [own] = await sideRowOf(t, bay);
+    // A loser beside it: the lake survives, its shore unchanged, and its bay is re-clipped against it.
+    await reimport(t, rect(-73.5, 44.0, -72.6, 45.0), 'campaign-base', 'way/2');
+    const loser = (await t.run((ctx) =>
+      ctx.db
+        .query('waterBodies')
+        .withIndex('by_external_id', (q) => q.eq('source', 'osm').eq('externalId', 'way/2'))
+        .first(),
+    )) as Doc<'waterBodies'>;
+    await mod.as.mutation(api.waterBodies.merge, { survivorId: lake, loserId: loser._id });
+    await drain(t);
+    const rows = await sideRowOf(t, bay);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toEqual(own);
+  });
+
+  test('the put-back inserts a row the bay lost and deletes a twin', async () => {
+    const { t, bay } = await cornerBay();
+    await reimport(t, lakeAt(HELD_BACK));
+    const [own] = (await sideRowOf(t, bay)) as Doc<'subAreaRefits'>[];
+    const { _id, _creationTime, ...fields } = own as Doc<'subAreaRefits'>;
+    await t.run(async (ctx) => {
+      await ctx.db.delete(_id);
+      await putBackRefitRow(ctx, bay, fields);
+    });
+    expect((await sideRowOf(t, bay)).map(({ _id: _a, _creationTime: _b, ...f }) => f)).toEqual([
+      fields,
+    ]);
+    await t.run(async (ctx) => {
+      await ctx.db.insert('subAreaRefits', { ...fields, at: fields.at + 1 });
+      await putBackRefitRow(ctx, bay, { ...fields, outcome: 'refitted' });
+    });
+    const after = await sideRowOf(t, bay);
+    expect(after).toHaveLength(1);
+    expect(after[0]?.outcome).toBe('refitted');
+    await t.run((ctx) => putBackRefitRow(ctx, bay, null));
+    expect(await sideRowOf(t, bay)).toEqual([]);
+  });
+
+  test('a bay put back with its row costs no more than the unmerge page reserves for it', async () => {
+    const { t, mod, lake, bay } = await cornerBay();
+    await reimport(t, lakeAt(HELD_BACK));
+    const survivor = await survivorAt(t, -72.25);
+    const merged = await mod.as.mutation(api.waterBodies.merge, {
+      survivorId: survivor._id,
+      loserId: lake,
+    });
+    await drain(t);
+    const cs = (await t.run((ctx) =>
+      readSnapshot<MergeChangeSet>(ctx, merged.actionId),
+    )) as MergeChangeSet;
+    const S = UNMERGE_ROW_STEPS;
+    const after = (cs.rowsAfter ?? []).find((r) => r.id === bay) as MergeRowAfter;
+    const refitRow = S.refitRowBeforeOf(cs, after);
+    expect(refitRow?.row).toMatchObject({ cause: 'campaign', waterBodyId: lake });
+    const axes = [
+      'bytesRead',
+      'documentsRead',
+      'databaseQueries',
+      'documentsWritten',
+      'bytesWritten',
+    ] as const;
+    const spent = await t.run(async (ctx) => {
+      const at = async () => {
+        const m = await ctx.meta.getTransactionMetrics();
+        return axes.map((k) => m[k].used);
+      };
+      let used: number[] = [];
+      await inboxBatch(ctx, async () => {
+        const before = await at();
+        expect(await S.fieldsBack(ctx, after, S.beforeOf(cs, after), refitRow)).toBe(true);
+        used = (await at()).map((n, i) => n - (before[i] as number));
+      });
+      return used;
+    });
+    for (const [i, k] of axes.entries()) {
+      expect(spent[i], k).toBeLessThanOrEqual(S.BAY_REFIT_ROW_COST[k]);
+    }
+    expect((await sideRowOf(t, bay))[0]).toMatchObject({ cause: 'campaign', waterBodyId: lake });
   });
 
   test('a row left by an undone merge never reads as a later review of the same outcome', async () => {

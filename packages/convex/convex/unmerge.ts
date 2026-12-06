@@ -36,7 +36,7 @@
  * restamps.
  */
 
-import { bodyLabel, bodySearchTextFor, refitOutcomeOf } from '@skating/core';
+import { bodyLabel, bodySearchTextFor, refitOutcomeOf, sameJson } from '@skating/core';
 import { ConvexError, v } from 'convex/values';
 import { internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
@@ -84,7 +84,6 @@ import { syncMapRowOfBody } from './lib/mapRows';
 import { OPEN_FLAG_STATUSES } from './lib/openFlags';
 import { DOC_MAX, ROW_MAX } from './lib/readBudget';
 import { mirrorReportSubAreas } from './lib/reportSubAreas';
-import { sameJson } from './lib/sameJson';
 import { zoomSortKey } from './lib/scoring';
 import { unmergeRunningOn } from './lib/unmergeState';
 import { putBackRefitRow, scheduleRestamp, syncCellsForParent } from './subAreas';
@@ -665,12 +664,12 @@ const BAY_SHAPE_COST: TxCost = {
 
 /**
  * A bay put back with the side row its merge replaced (`refitRowsBefore`): as {@link BAY_SHAPE_COST},
- * and the row — read by its index range, read again by its replace, and written — up to a document
- * each, plus a twin deleted.
+ * and the row — its range (the row and at most one twin), read again by its replace, and written — up
+ * to a document each, plus the twin deleted.
  */
 const BAY_REFIT_ROW_COST: TxCost = {
-  bytesRead: BAY_SHAPE_COST.bytesRead + 2 * DOC_MAX,
-  documentsRead: BAY_SHAPE_COST.documentsRead + 2,
+  bytesRead: BAY_SHAPE_COST.bytesRead + 3 * DOC_MAX,
+  documentsRead: BAY_SHAPE_COST.documentsRead + 3,
   databaseQueries: BAY_SHAPE_COST.databaseQueries + 1,
   documentsWritten: BAY_SHAPE_COST.documentsWritten + 2,
   bytesWritten: BAY_SHAPE_COST.bytesWritten + DOC_MAX,
@@ -982,6 +981,9 @@ type Snap = { id: string; creationTime: number } & Record<string, unknown>;
 /** A bay's side row as it stood before the merge (`refitRowsBefore`). */
 type RefitRowBefore = NonNullable<MergeChangeSet['refitRowsBefore']>[number];
 
+/** The fields a bay's re-fit question is read from: its side row goes back only with all three. */
+const REVIEW_FIELDS = ['mouthReview', 'mouthStale', 'refitSettled'] as const;
+
 /** A side row's before-image as a document's fields (`null`: none), its id and creation time dropped. */
 function rowOfSnap(
   snap: RefitRowBefore['row'],
@@ -1055,7 +1057,13 @@ async function fieldsBack(
   // The bay's side row goes back with its review: the row the merge wrote for its own question would
   // otherwise stay behind, and stand later for a review of the same outcome (its figures the undone
   // merge's), while the review put back had none.
-  if (after.table === 'waterBodySubAreas' && refitRow !== undefined) {
+  // Only while the review itself went back: a review written since on a field the merge didn't touch
+  // (a settle, a stale mouth) keeps the row it was written with.
+  if (
+    after.table === 'waterBodySubAreas' &&
+    refitRow !== undefined &&
+    REVIEW_FIELDS.every((k) => sameJson({ ...row, ...patch }[k], before[k]))
+  ) {
     await putBackRefitRow(ctx, id as Id<'waterBodySubAreas'>, rowOfSnap(refitRow.row));
   }
   // A bay the merge's re-clip put under review, put back without one, asks nothing again (B01-7c,
@@ -1556,6 +1564,8 @@ export const UNMERGE_ROW_STEPS = {
   movedCost,
   SHAPE_COST,
   BAY_SHAPE_COST,
+  BAY_REFIT_ROW_COST,
+  refitRowBeforeOf,
   SIDE_COST,
   SMALL_COST,
 };

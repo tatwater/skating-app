@@ -46,6 +46,7 @@ import {
   SUB_AREA_MIN_RENDER_ZOOM,
   type SubAreaCandidate,
   type SubAreaMouth,
+  sameJson,
   samplePath,
   searchTextFor,
   seasonEndMs,
@@ -96,7 +97,6 @@ import { isListed } from './lib/listing';
 import { isSuppressed } from './lib/putInSuppression';
 import { syncReportSubAreas } from './lib/reportSubAreas';
 import { approveNamedBayRequest, bayNames, namesMeet } from './lib/requestDecisions';
-import { sameJson } from './lib/sameJson';
 import { hazardCenter } from './lib/sampling';
 import { bbox, geoJson, subAreaMouth } from './lib/validators';
 
@@ -911,6 +911,23 @@ async function writeRefitRow(
   if (onlyIfDiffers && keep !== undefined && extra.length === 0 && sameRefitRecord(keep, row)) {
     return false;
   }
+  // A merge never moves the survivor's outline: a review asked again as it stood, by a merge, of a bay
+  // whose row already stands on that lake was asked against this very shore. Its record stays — the
+  // campaign and the old shore it names with it — so an unmerge has nothing of the merge's to undo. (A
+  // merge's own row is compared as any other: one left by an unmerge recorded before the put-back
+  // existed must not be kept by this.)
+  if (
+    onlyIfDiffers &&
+    cause.kind === 'merge' &&
+    keep !== undefined &&
+    extra.length === 0 &&
+    keep.cause !== 'merge' &&
+    keep.settledAt === undefined &&
+    keep.outcome === outcome &&
+    keep.waterBodyId === subArea.waterBodyId
+  ) {
+    return false;
+  }
   if (keep === undefined) await ctx.db.insert('subAreaRefits', row);
   else await ctx.db.replace(keep._id, row);
   for (const twin of extra) await ctx.db.delete(twin._id);
@@ -977,7 +994,7 @@ export async function putBackRefitRow(
   const [keep, ...extra] = await ctx.db
     .query('subAreaRefits')
     .withIndex('by_sub_area', (q) => q.eq('subAreaId', subAreaId))
-    .take(8);
+    .take(2);
   if (before === null) {
     if (keep !== undefined) await ctx.db.delete(keep._id);
   } else if (keep === undefined) {

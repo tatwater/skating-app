@@ -183,6 +183,7 @@ export * from './reviewEvidence';
 export * from './rolloversPage';
 export * from './runListings';
 export * from './runLiveness';
+export * from './sameJson';
 export * from './samplePoints';
 export * from './sarGeocode';
 export * from './sarSelection';

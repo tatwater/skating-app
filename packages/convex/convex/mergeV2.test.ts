@@ -2011,7 +2011,8 @@ describe('the time ceilings, pinned (R12)', () => {
       landmarkAsks: 35,
       // 104 since `reviewing` was narrowed out (D283): a flag's open check is one point read, not two.
       flags: 104,
-      reportsInTwoBays: 311,
+      // 309 since each bay's side row is read twice and snapshotted for the unmerge (was 311).
+      reportsInTwoBays: 309,
     });
   });
 });

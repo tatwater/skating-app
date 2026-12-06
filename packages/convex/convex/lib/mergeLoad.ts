@@ -310,23 +310,26 @@ export const PER_ROW: Record<MergeMoveKind | 'survivorSubAreas' | 'survivorLandm
   // look (5) and patched up to three times (re-point, re-derive, delist): 8 reads, 4 writes with its
   // snapshot; calls: 3 patches, its cells' range and up to 8 cell inserts/deletes, a delist's audit row
   // (insert, its target, its link's range and insert, an inline library refresh ≈ 10), and the range
-  // its reports' joins are read by (R12): 26.
+  // its reports' joins are read by (R12): 26. A chord bay's side row (GR20, about a bay's size) is
+  // read before the move and after it, and its before-image snapshotted for the unmerge: 2 reads, 1
+  // write, 2 ranges more.
   subAreas: () => ({
-    reads: 8,
-    writes: 4,
-    documentsRead: 30,
+    reads: 10,
+    writes: 5,
+    documentsRead: 32,
     documentsWritten: 22,
-    databaseQueries: 26,
+    databaseQueries: 28,
   }),
   // the survivor's own bays: re-clipped (a re-derive and a note: 2 patches), cells (1 + 8), a
   // retirement's audit row ≈ 10: 21 calls; read by the check, the before-image read, the re-clip and
-  // the change set's look, written twice and snapshotted.
+  // the change set's look, written twice and snapshotted. Its side row as the loser's bay's: 2 reads,
+  // 1 write, 2 ranges more.
   survivorSubAreas: () => ({
-    reads: 7,
-    writes: 3,
-    documentsRead: 28,
+    reads: 9,
+    writes: 4,
+    documentsRead: 30,
     documentsWritten: 20,
-    databaseQueries: 21,
+    databaseQueries: 23,
   }),
   // a moved label: read by the check, `landmarksBefore`, the move's read, the twin's index and the
   // change set's get (5), patched (and its twin) and snapshotted: 6 reads, 3 writes; calls: its get 1,

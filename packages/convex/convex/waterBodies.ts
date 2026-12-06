@@ -82,6 +82,7 @@ import {
   referenceLinkError,
   resolveUpsert,
   SATELLITE_IMAGERY_MODES,
+  sameJson,
   satelliteImageryAvailable,
   standingOf,
   stateOfSubdivision,
@@ -198,7 +199,6 @@ import {
   mirrorFailure,
   runIsolated,
 } from './lib/recurringWork';
-import { sameJson } from './lib/sameJson';
 import { takeCapped } from './lib/scan';
 import { rescoreKeepingRichness, richnessFor, scoreFields, zoomSortKey } from './lib/scoring';
 import { activateBody, demoteBody, transitionStanding } from './lib/standing';
