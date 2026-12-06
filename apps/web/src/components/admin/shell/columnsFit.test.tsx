@@ -169,3 +169,44 @@ describe('usePaneFocus over three panes', () => {
     expect(inTab).toHaveFocus();
   });
 });
+
+/**
+ * A page that wraps its panes (Rollovers: the list and the detail sit two divs down): the detail
+ * is still found, so focus in the list it just hid moves into it rather than staying put.
+ */
+function WrappedPanes({ shown }: { shown: 'list' | 'detail' }) {
+  const page = useRef<HTMLDivElement>(null);
+  const list = useRef<HTMLElement>(null);
+  const panes = usePaneFocus({
+    page,
+    shown,
+    open: true,
+    focusList: () => list.current?.focus(),
+    detailPane: 'detail',
+  });
+  return (
+    <div ref={page} {...panes.pageProps}>
+      <div>
+        <div>
+          <section ref={list} data-pane="middle" tabIndex={-1} hidden={shown !== 'list'}>
+            <button type="button">In the list</button>
+          </section>
+          <section data-pane="detail" tabIndex={-1} hidden={shown !== 'detail'}>
+            <button type="button">In the detail</button>
+          </section>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+describe('usePaneFocus over wrapped panes', () => {
+  it('moves focus from the hidden list into a detail pane that is not a direct child', () => {
+    const { rerender } = render(<WrappedPanes shown="list" />);
+    act(() => screen.getByRole('button', { name: 'In the list' }).focus());
+    rerender(<WrappedPanes shown="detail" />);
+    expect(document.querySelector('[data-pane="detail"]')).toHaveFocus();
+    rerender(<WrappedPanes shown="list" />);
+    expect(document.querySelector('[data-pane="middle"]')).toHaveFocus();
+  });
+});
