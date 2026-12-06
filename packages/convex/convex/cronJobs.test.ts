@@ -63,6 +63,9 @@ const registered = (crons as unknown as { crons: Record<string, Registration> })
  * - Analytics' two daily prunes moved to fixed UTC times (B01-8h-1, D401): *prune
  *   bounty gate events* 06:50, *prune client signal events* 06:55; each was
  *   `{ type: 'interval', hours: 24 }`.
+ * - The two rollover checks moved to fixed UTC times (D412, B01-8h-2): *recompute hazard
+ *   recurrence at the rollover* 03:00, *demote inactive bodies at the rollover* 03:05; each was
+ *   `{ type: 'interval', hours: 24 }`.
  * - The last row, *prune cron records*, is new: the backbone's own retention sweep (D347),
  *   registered as an entry like any other — 53 in all.
  */
@@ -227,16 +230,18 @@ const BEFORE: readonly [string, string, Record<string, unknown>, Record<string, 
     { type: 'interval', hours: 1 },
     {},
   ],
+  // Moved to a fixed UTC time (D412, B01-8h-2): was every 24 h.
   [
     'recompute hazard recurrence at the rollover',
     'recurrence:maybeRunRollover',
-    { type: 'interval', hours: 24 },
+    { type: 'daily', hourUTC: 3, minuteUTC: 0 },
     {},
   ],
+  // Moved to a fixed UTC time (D412, B01-8h-2): was every 24 h.
   [
     'demote inactive bodies at the rollover',
     'standing:maybeRunStandingRollover',
-    { type: 'interval', hours: 24 },
+    { type: 'daily', hourUTC: 3, minuteUTC: 5 },
     {},
   ],
   // Moved to a fixed UTC time (D346, B01-8b): was every 24 h.

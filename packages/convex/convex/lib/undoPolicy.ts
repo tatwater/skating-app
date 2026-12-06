@@ -638,6 +638,23 @@ export const UNDO_POLICY: Record<ModerationAction, UndoRule> = {
     capability: 'machinery.notifications',
   },
 
+  // ── Machinery › Rollovers (B01-8h-2, V1 (a), V4 (a)) ───────────────────────────────────────────
+  // A dry run changed nothing but its own record; a resumed pass is the July path, which no person
+  // would put back (its run finishes on its own, and what it files Corpus decides).
+  dry_run_rollover: {
+    undo: { kind: 'none', why: 'A dry run changes nothing; it finishes on its own.' },
+    takesAway: never,
+    capability: 'machinery.rollovers',
+  },
+  resume_rollover_pass: {
+    undo: {
+      kind: 'none',
+      why: 'The pass picked up where it stopped; it finishes on its own like the July run.',
+    },
+    takesAway: never,
+    capability: 'machinery.rollovers',
+  },
+
   // ── Machinery › Cost ledger (B01-8f, D227, D360–D363) ──────────────────────────────────────────
   // Only a holder of ledger editing undoes (D227). Nothing here touches what a skater sees, so none
   // asks a reason. An add undoes to a delete and a delete to its restore, each through the forward

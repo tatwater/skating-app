@@ -155,6 +155,10 @@ const VERB: Record<AuditAction, string> = {
   run_cron: 'Ran {t} now',
   // Machinery › Notifications (B01-8g-2): a test push and email to oneself. Invented, for the copy pass.
   send_test_notification: 'Sent a test notification to themselves',
+  // Machinery › Rollovers (B01-8h-2): a dry run of next July's standing pass, and a stopped
+  // Pre-Season Pass resumed. Invented, for the copy pass.
+  dry_run_rollover: 'Ran a dry run of next July’s pass',
+  resume_rollover_pass: 'Resumed this season’s Pre-Season Pass',
   // Machinery › Cost ledger (B01-8f): invoices and rates. Invented, for the copy pass.
   add_invoice: 'Added {t}',
   change_invoice: 'Changed {t}',

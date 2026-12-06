@@ -1038,7 +1038,8 @@ describe('the season rollover', () => {
       });
     }
 
-    // The whole walk, page by page (a page is sized from the heaviest outline, D258).
+    // The whole walk, page by page (a page is sized from the heaviest outline, D258); a dry run walks
+    // the same corpus (D409).
     const dry = await t.action(internal.standing.runStandingRollover, { season: SEASON });
     expect(dry).toMatchObject({
       demoted: 3,
@@ -1218,10 +1219,11 @@ describe('the season rollover', () => {
   /**
    * D258, the class "a dry run writes nothing": over any corpus, any bodies whose decision throws, any
    * pages that fail and shrink to the single-body path, and any failures already recorded (parked or
-   * mid-retry), a dry run leaves every table exactly as it was — but for its own run row, under its
-   * `-dry` id, which is how its counts are read — and schedules nothing.
+   * mid-retry), a dry run leaves every table exactly as it was — but for its own record: its run row,
+   * under its `-dry` id, which is how its counts are read, and its going-dormant pages (D410) — and
+   * schedules nothing. It walks the whole corpus, as the July pass does (D409).
    */
-  test('a dry run writes nothing: over any state, every table is unchanged but for its own run row, and nothing is scheduled', async () => {
+  test('a dry run writes nothing: over any state, every table is unchanged but for its own run row and pages, and nothing is scheduled', async () => {
     const tables = Object.keys(schema.tables) as (keyof typeof schema.tables)[];
     await fc.assert(
       fc.asyncProperty(
@@ -1268,7 +1270,7 @@ describe('the season rollover', () => {
             t.run(async (ctx) => {
               const out: Record<string, unknown[]> = {};
               for (const table of tables) {
-                if (table === 'importRuns') continue;
+                if (table === 'importRuns' || table === 'rolloverDormantPages') continue;
                 out[table] = await ctx.db.query(table).collect();
               }
               return out;
@@ -1283,6 +1285,11 @@ describe('the season rollover', () => {
           const runs = await t.run((ctx) => ctx.db.query('importRuns').collect());
           expect(runs.length).toBe(runsBefore.length + 1);
           expect(runs.at(-1)?.campaignId).toBe(`standing-rollover-${SEASON}-dry`);
+          // Its pages are its own and say so: dry, and of this run only.
+          const pages = await t.run((ctx) => ctx.db.query('rolloverDormantPages').collect());
+          for (const page of pages) {
+            expect(page).toMatchObject({ runId: runs.at(-1)?._id, applied: false });
+          }
           // Nothing new was scheduled (the seeding's own jobs are what was there before).
           expect(await scheduled()).toEqual(scheduledBefore);
           vi.restoreAllMocks();

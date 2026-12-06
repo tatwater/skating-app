@@ -67,14 +67,23 @@ const DAY_MS = 86_400_000;
 
 /** Rows a prune pass deletes: each delete reads its row (a range), so 500 is ~500 of 4,096. */
 export const PRUNE_PAGE = 500;
+
+/**
+ * A table whose rows are heavy reads fewer a pass, so one pass stays under half a transaction (D416):
+ * a going-dormant page is up to ~314 KB (500 entries at their worst), so 16 of them read ~5 MB.
+ */
+export const PRUNE_PAGE_OF: Readonly<Partial<Record<string, number>>> = {
+  rolloverDormantPages: 16,
+};
 /** Rows a copy pass reads: each also reads the job's runs at its start, one small range. */
 export const COPY_PAGE = 100;
 
 /**
  * The tables `prune` sweeps, in the order it sweeps them (`cronDays` since B01-8e; Notifications' day
- * counter and staff mail since B01-8g-2; the metrics rollup's link records since B01-8h-1; reports
- * no fold reached since D407, a backstop: a folded report is deleted as it is folded). Each keeps a
- * required `keepUntil` and a `by_keep_until`.
+ * counter and staff mail since B01-8g-2; the metrics rollup's link records since B01-8h-1; the
+ * standing walks' going-dormant pages since B01-8h-2; reports no fold reached since D407, a backstop
+ * swept last: a folded report is deleted as it is folded). Each keeps a required `keepUntil` and a
+ * `by_keep_until`.
  */
 export const PRUNED_TABLES = [
   'cronTicks',
@@ -84,6 +93,7 @@ export const PRUNED_TABLES = [
   'notificationDays',
   'staffEmails',
   'metricRollupLinks',
+  'rolloverDormantPages',
   'cronRunReports',
 ] as const;
 type PrunedTable = (typeof PRUNED_TABLES)[number];
@@ -509,9 +519,9 @@ export const prune = internalMutation({
     const due = await ctx.db
       .query(table)
       .withIndex('by_keep_until', (q) => q.gt('keepUntil', 0).lt('keepUntil', now))
-      .take(PRUNE_PAGE);
+      .take(PRUNE_PAGE_OF[table] ?? PRUNE_PAGE);
     for (const row of due) await ctx.db.delete(row._id);
-    const full = due.length === PRUNE_PAGE;
+    const full = due.length === (PRUNE_PAGE_OF[table] ?? PRUNE_PAGE);
     const next = PRUNED_TABLES[PRUNED_TABLES.indexOf(table) + 1];
     if (full) await ctx.scheduler.runAfter(0, internal.cronRunJobs.prune, { table });
     else if (next !== undefined) {

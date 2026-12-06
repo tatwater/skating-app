@@ -180,6 +180,7 @@ export * from './reputation';
 export * from './reputationConfig';
 export * from './retention';
 export * from './reviewEvidence';
+export * from './rolloversPage';
 export * from './runListings';
 export * from './runLiveness';
 export * from './samplePoints';

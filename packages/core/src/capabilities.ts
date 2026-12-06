@@ -186,6 +186,10 @@ export const CAPABILITIES = {
     'admin',
     "Send a test push and email to your own phones and address, from Notifications (B01-8g-2): a real send, so only the presser's own devices.",
   ),
+  'machinery.rollovers': write(
+    'admin',
+    "Preview next July's standing pass with a dry run, and resume this season's Pre-Season Pass when its run has stopped, from Rollovers (B01-8h-2).",
+  ),
   'machinery.ledger': granted(
     'admin',
     'canEditLedger',

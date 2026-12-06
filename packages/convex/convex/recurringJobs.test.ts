@@ -18,6 +18,7 @@ import { NOTIFICATION_FRESH_MS } from './lib/notificationQueue';
 import * as recurringWork from './lib/recurringWork';
 import { enqueueReportNotice, recordQueueFailure } from './notifications';
 import schema from './schema';
+import * as standing from './standing';
 import { recordCardFailure } from './waterBodies';
 
 const modules = import.meta.glob('./**/*.*s');
@@ -891,6 +892,50 @@ describe('the retries and passes at their edges', () => {
       more: false,
     });
     expect(await t.run((ctx) => ctx.db.query('jobFailures').collect())).toEqual([]);
+  });
+
+  test("the rollover's daily retry: each body under the walk's own limits, and never past the walk's page ceiling", async () => {
+    vi.useFakeTimers({ now: T0 });
+    const t = harness();
+    const bodies = [await seedBody(t, 'osm/retry-a'), await seedBody(t, 'osm/retry-b')];
+    await t.run(async (ctx) => {
+      for (const [i, key] of bodies.entries()) {
+        await ctx.db.insert('jobFailures', {
+          job: 'standingRollover',
+          key,
+          scope: '2027',
+          attempts: 1,
+          errorClass: 'Error',
+          firstFailedAt: T0 - (2 - i) * DAY,
+          lastFailedAt: T0 - (2 - i) * DAY,
+        });
+      }
+    });
+    const isolated = vi.spyOn(recurringWork, 'runIsolated');
+    // The second body finds the transaction past what the ceiling lets one more body spend.
+    const ceiling = vi.spyOn(standing, 'affordsUnderCeiling');
+    ceiling.mockResolvedValueOnce(true).mockResolvedValueOnce(false);
+    try {
+      expect(await t.mutation(internal.recurringJobs.retryParkedDaily, {})).toEqual({
+        freed: 1,
+        failed: 0,
+        more: true,
+      });
+      const rollovers = isolated.mock.calls.filter(
+        ([, , args]) => typeof args === 'object' && args !== null && 'waterBodyId' in args,
+      );
+      expect(rollovers.map(([, , , limits]) => limits)).toEqual([
+        standing.ROLLOVER_BODY_ITEM.limits,
+      ]);
+      // It waits for a fresh transaction, at the same job, rather than going on past the ceiling.
+      const next = await t.run((ctx) => ctx.db.system.query('_scheduled_functions').collect());
+      expect(next.filter((f) => f.name.includes('retryParkedDaily'))).toHaveLength(1);
+      await t.finishAllScheduledFunctions(vi.runAllTimers);
+      expect(await t.run((ctx) => ctx.db.query('jobFailures').collect())).toEqual([]);
+    } finally {
+      vi.restoreAllMocks();
+      vi.useRealTimers();
+    }
   });
 
   test("a registry walk reads only its own tier's failures since it began, however many old ones there are", async () => {

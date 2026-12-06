@@ -501,6 +501,12 @@ export const MODERATION_ACTIONS = [
   // *Send a test to me*: a push to the presser's own live phones and an email to their own address,
   // an audited trigger with no inverse, on the `user` target (its id the presser's own profile).
   'send_test_notification',
+  // ── Machinery › Rollovers (B01-8h-2, V1 (a), V4 (a)) ────────────────────────────────────────────
+  // *Dry run now* (a preview of next July's standing pass: it writes only its own record) and
+  // *Resume the pass* (this season's stopped Pre-Season Pass, the July path outside its window):
+  // audited triggers with no inverse, on the `cronJob` target (its id the registry name).
+  'dry_run_rollover',
+  'resume_rollover_pass',
   // ── Machinery › Cost ledger (B01-8f, D227, D360–D363) ───────────────────────────────────────────
   // An invoice added, changed, deleted (soft) and put back, on the `ledgerInvoice` target; a price
   // or a free-tier limit set from an effective day, and its undo, which withdraws that version, on
