@@ -21,6 +21,7 @@ import type {
   RolloverSeasonsRead,
   StandingRunRow,
 } from '../rolloversModel';
+import { walkStateOf } from '../rolloversPageModel';
 import { SEED_COUNTS } from '../rolloversWords';
 import * as W from './seasonWords';
 
@@ -151,16 +152,14 @@ export function walkState(
   return { kind: 'trouble', lines };
 }
 
-/** A walk's state in one word (a stat's value). */
-export function walkWord(state: WalkState): string {
-  switch (state.kind) {
-    case 'done':
-      return W.WALK_STATE.done;
-    case 'running':
-      return W.WALK_STATE.running;
-    case 'trouble':
-      return W.WALK_STATE.stopped;
-  }
+/**
+ * A walk's state in one word (a stat's value), by the page's one rule (`walkStateOf`, the job row's
+ * and the list's): a late walk still beating reads *Running* (amber, its quiet in the lines), a walk
+ * that failed *Failed*, one past the stale bound *Stopped* — never a second answer beside the row's.
+ */
+export function walkWord(walk: StandingRunRow, now: number): string {
+  const s = walkStateOf(walk, now);
+  return s === 'going' ? W.WALK_STATE.running : W.WALK_STATE[s];
 }
 
 // ── The split ───────────────────────────────────────────────────────────────────────────────────
@@ -293,7 +292,7 @@ function whenStat(
   return {
     key: 'when',
     label: W.STAT_JULY_PASS,
-    value: walkWord(state),
+    value: walkWord(walk, now),
     sub: dayWords(walk.startedAt, now, timeZone),
     ...(state.kind === 'trouble' && { tone: 'warn' as const }),
   };
@@ -518,7 +517,7 @@ export function seedViewOf(seed: StandingSeedRow, now: number, timeZone?: string
       seed.status === 'running'
         ? W.WALK_STATE.running
         : seed.status === 'failed'
-          ? W.WALK_STATE.stopped
+          ? W.WALK_STATE.failed
           : W.WALK_STATE.done,
     tone: seed.status === 'failed' ? 'warn' : 'default',
     applied: seed.applied === null ? null : seed.applied ? W.SEED_APPLIED : W.SEED_DRY,
@@ -569,7 +568,7 @@ export function detailViewOf({
       stats.push({
         key: 'status',
         label: W.STAT_STATUS,
-        value: walkWord(state),
+        value: walkWord(walk, now),
         ...(state.kind === 'trouble' && { tone: 'warn' as const }),
       });
       return {

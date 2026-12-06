@@ -64,6 +64,7 @@ export const WALK_STATE = {
   running: 'Running',
   done: 'Done',
   stopped: 'Stopped',
+  failed: 'Failed',
   notRun: 'Not run',
 } as const;
 

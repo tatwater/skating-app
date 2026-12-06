@@ -106,6 +106,18 @@ export const seasonSpan = (season: number) =>
 
 const fig = (x: number) => x.toLocaleString('en-US');
 
+/**
+ * An expected walk's length, rough: to the minute once it's a minute or more (*about 43 m*, *about 1 h
+ * 6 m*), never *about 43 m 00*; under a minute, as the runs write it.
+ */
+export function roughTook(ms: number): string {
+  const minutes = Math.round(Math.max(0, ms) / 60_000);
+  if (minutes < 1) return tookWords(ms);
+  const h = Math.floor(minutes / 60);
+  const m = minutes % 60;
+  return h === 0 ? `${m} m` : m === 0 ? `${h} h` : `${h} h ${m} m`;
+}
+
 /** A quiet's length, for *No word for …*: *4 min*, *1 h 12 min*. */
 export function quietWords(ms: number): string {
   const minutes = Math.max(1, Math.floor(Math.max(0, ms) / 60_000));
@@ -131,7 +143,8 @@ export const walkFacts = (walk: StandingRunRow): StandingWalkFacts => ({
 export type WalkState = 'going' | 'stopped' | 'failed' | 'done';
 export function walkStateOf(walk: StandingRunRow, now: number): WalkState {
   if (walk.status === 'succeeded') return 'done';
-  if (walk.status === 'failed') return 'failed';
+  // Marked failed by hand is failed, whatever its row still says (as the detail reads it).
+  if (walk.status === 'failed' || walk.markedFailed) return 'failed';
   return standingWalkGoing(walkFacts(walk), now) ? 'going' : 'stopped';
 }
 
@@ -256,7 +269,7 @@ function expectedView(measured: MeasuredWalk | null, timeZone?: string): Duratio
   return {
     kick: R.EXPECTED,
     kickTone: 'default',
-    main: R.about(tookWords(measured.finishedAt - measured.startedAt)),
+    main: R.about(roughTook(measured.finishedAt - measured.startedAt)),
     right: measured.pages === null ? null : R.pages(measured.pages),
     bar: { kind: 'full' },
     foot: measured.applied ? R.measuredByJuly(day) : R.measuredByDry(day),

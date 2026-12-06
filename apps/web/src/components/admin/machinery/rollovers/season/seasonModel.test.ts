@@ -262,7 +262,7 @@ describe('a past season (into 2026–27)', () => {
     });
     if (late.kind !== 'season') throw new Error('kind');
     expect(late.stats[0]).toMatchObject({ tone: 'warn', sub: W.SUB_BEFORE_STOP });
-    expect(late.stats[2]).toMatchObject({ value: 'Stopped', tone: 'warn' });
+    expect(late.stats[2]).toMatchObject({ value: 'Failed', tone: 'warn' });
     expect(JSON.stringify(late)).not.toMatch(/Dry run now|Resume the pass/);
   });
 

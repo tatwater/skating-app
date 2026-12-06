@@ -7,7 +7,7 @@ import {
 } from '@skating/core';
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
-
+import { tookWords } from '../crons/cronFormat';
 import {
   AT_REST,
   DRY_FAILED,
@@ -51,6 +51,7 @@ import {
   listRowsOf,
   quietWords,
   recurrenceDurationOf,
+  roughTook,
   rowIdOf,
   seasonSpan,
   seedCountsWords,
@@ -167,6 +168,14 @@ describe('the standing row', () => {
     expect(standingDurationOf(JULY_DONE, JULY_20, 'Pacific/Honolulu').foot).toBe(
       'Measured by the July pass on 8 Jul',
     );
+  });
+
+  it('an expected length is rough: to the minute, never seconds once it is a minute', () => {
+    expect(roughTook(43 * 60_000)).toBe('43 m');
+    expect(roughTook(66 * 60_000 + 20_000)).toBe('1 h 6 m');
+    expect(roughTook(120 * 60_000)).toBe('2 h');
+    expect(roughTook(6_200)).toBe(tookWords(6_200));
+    expect(standingDurationOf(JULY_DONE, JULY_20, 'UTC').main).toBe('about 43 m');
   });
 
   it('with no measure: not measured yet, a dashed empty bar', () => {

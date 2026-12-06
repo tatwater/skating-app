@@ -195,6 +195,8 @@ export const OCT_DRY = walkRow({
   finishedAt: utc(2026, 10, 14, 16, 26),
   progressAt: utc(2026, 10, 14, 16, 26),
   counts: WHOLE,
+  // What kept the 1,356 (the board's split).
+  retainedBy: { activity: 27, curated: 122, favorited: 9, put_in: 1_198 },
   dormantPages: 1,
 });
 
@@ -304,7 +306,8 @@ export const JULY_LIVE: RolloverSeasonsRead = seasonsRead(
         startedAt: JULY_3 - 2 * MIN,
         finishedAt: null,
         progressAt: JULY_3 - 30_000,
-        counts: { pages: 118, scanned: 354, retained: 642, dormant: 27, carried: 0 },
+        counts: { pages: 118, scanned: 354, active: 669, retained: 642, dormant: 27, carried: 0 },
+        retainedBy: { activity: 12, curated: 60, favorited: 5, put_in: 565 },
       }),
     },
   },
@@ -338,6 +341,8 @@ export const JULY_PASS = walkRow({
   finishedAt: utc(2027, 7, 9, 3, 48),
   progressAt: utc(2027, 7, 9, 3, 48),
   counts: { ...WHOLE, dormant: 23_611, retained: 1_389, carried: 0, active: 25_000 },
+  // The proof's 1,389 kept: by a report, a boost, a favorite and a put-in.
+  retainedBy: { activity: 347, curated: 348, favorited: 347, put_in: 347 },
   dormantPages: 66,
 });
 export const JULY_DONE: RolloverSeasonsRead = seasonsRead(
@@ -381,6 +386,8 @@ export const JULY_FAILED_AFTER_WINDOW: RolloverSeasonsRead = seasonsRead(
         finishedAt: utc(2027, 7, 14, 3, 40),
         progressAt: utc(2027, 7, 14, 3, 40),
         counts: { pages: 4_210, dormant: 11_903, retained: 702 },
+        // Its list so far, kept: about 360 a page.
+        dormantPages: 33,
         error: 'a page read past its limit',
       }),
     },

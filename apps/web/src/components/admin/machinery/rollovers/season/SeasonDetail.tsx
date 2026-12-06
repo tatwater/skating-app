@@ -177,9 +177,11 @@ function Stats({ stats }: { stats: readonly StatView[] }) {
 
 /**
  * The board's label column (124 px) for the notes and the gates: the kit's 76 px cuts *Recurrence*
- * and wraps *Coming back* (a kit candidate: a wider label column on `LabelRows`).
+ * and wraps *Coming back* (a kit candidate: a wider label column on `LabelRows`). On a phone the label
+ * sits over its text, so the text keeps the pane's width.
  */
-const WIDE_LABELS = '[&_[data-slot=label-row]]:grid-cols-[7.75rem_minmax(0,1fr)]';
+const WIDE_LABELS =
+  '[&_[data-slot=label-row]]:grid-cols-1 [&_[data-slot=label-row]]:gap-y-(--space-1_5) sm:[&_[data-slot=label-row]]:grid-cols-[7.75rem_minmax(0,1fr)]';
 
 const META =
   'font-(family-name:--family-mono) text-kick leading-none tracking-micro whitespace-nowrap text-fg3 uppercase';

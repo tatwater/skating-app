@@ -1,13 +1,20 @@
-import { CRON_KILLED_AFTER_MS } from '@skating/core';
+import { CRON_KILLED_AFTER_MS, rolloverCountdown as rolloverCountdownOf } from '@skating/core';
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 
 import { passStopped } from './passRule';
+import { MOMENTS } from './rolloversFixtures';
 import type { PassRow } from './rolloversModel';
-import { julyWordOf, listRowsOf, passRunStateOf, recurrenceDurationOf } from './rolloversPageModel';
+import {
+  detailHeadOf,
+  julyWordOf,
+  listRowsOf,
+  passRunStateOf,
+  recurrenceDurationOf,
+} from './rolloversPageModel';
 import * as R from './rolloversWords';
 import { passOf, rowOf, seasonsOf } from './season/seasonFixtures';
-import { resumeShown } from './season/seasonModel';
+import { detailViewOf, resumeShown } from './season/seasonModel';
 
 /**
  * **One stopped rule** (B01-8h-2b): the job row's *Stopped*, the head's tile, the list's chip and
@@ -80,4 +87,31 @@ describe('one stopped rule for the row, the tile, the list and the press', () =>
     expect(passStopped({ ...passWith(null), state: 'open' }, AT)).toBe(false);
     expect(passStopped(null, AT)).toBe(false);
   });
+});
+
+describe('one walk word for the row, the tile, the badge and the detail', () => {
+  it.each(MOMENTS)(
+    '$name: the July pass stat says what the tile and the badge say',
+    ({ seasons, now }) => {
+      const { current } = rolloverCountdownOf(now);
+      const row = seasons.seasons.find((r) => r.season === current) ?? null;
+      if (row === null || row.standing === null) return;
+      const view = detailViewOf({
+        selection: { kind: 'season', season: current },
+        row,
+        walk: null,
+        seed: null,
+        now,
+        timeZone: 'UTC',
+      });
+      if (view.kind !== 'season') throw new Error('kind');
+      const stat = view.stats.find((st) => st.key === 'when');
+      const word = R.JULY_WORD[julyWordOf('standing', row, now)];
+      expect(stat?.value).toBe(word);
+      // The badge is the season's, the worse of its two jobs: it names the walk while its pass is quiet.
+      if (row.pass?.state === 'computing') return;
+      const badge = detailHeadOf(seasons, { kind: 'season', season: current }, now, 'UTC').badge;
+      expect(badge?.text.startsWith(word)).toBe(true);
+    },
+  );
 });
