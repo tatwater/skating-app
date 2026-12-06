@@ -11576,3 +11576,47 @@ pass covers what it didn't reach. There is no press to restart it. `seasons` car
 window end so the page can say so (core's `standingRetryOf`).
 
 **Related:** D414, D418.
+
+## D420 — Rollovers says each state by one rule, the press's own (B01-8h)
+
+**Decided (2026-12-05, the governor, at B01-8h-2b's integration).** Every word on the page about a
+Pre-Season Pass that has stopped — the job row's *Stopped*, the head's tile, the list's chip, the
+season's detail — and *Resume the pass* itself come from one function (`rollovers/passRule.passStopped`,
+the server's gate read on the page's clock); every word about a standing walk — the row, the tile, the
+chip, the badge and the detail's stats — from one (`walkStateOf`: failed, marked failed, past the stale
+bound by core's `standingWalkGoing`, or going). A season's chip and badge rank trouble first, as the
+tile does. Liveness and the countdown tick on the browser's clock; `seasons`' argument stays on
+Machinery's read clock.
+
+**Why:** the builders' two copies disagreed — a stopped pass with no press beside it, a failed walk
+reading *Stopped* on the detail beside *Failed* on the row, a running chip beside a failed tile.
+
+**Related:** D414, D418, D419.
+
+## D421 — On Rollovers a season's days are UTC days, an event's day and time are the viewer's (B01-8h)
+
+**Decided (2026-12-05, the governor).** July's windows, the countdown, *day 3 of the window* and a
+season's *1 Jul 2027* are UTC days from core; a run's day and time (a dry run, a seed, what measured
+the expected time, a pass computed, the last check, the next check, a press) are in the viewer's clock.
+The head says which is which, once: *July's windows and season dates are UTC days · run times are in
+your time zone*. The gates name their check times in UTC, as rules.
+
+**Related:** D406.
+
+## D422 — A standing seed is drawn by the names its script writes (B01-8h)
+
+**Decided (2026-12-05, the governor).** The *By hand* seed's tallies are worded only for the names
+`scripts/seed-destinations`' `standing.ts` writes (`scanned`, `demoted`, `kept.<reason>`,
+`keepList.<outcome>`); any other name is left out, never drawn raw. The run's label is not drawn (it
+carries a build token).
+
+**Related:** D218.
+
+## D423 — Board 6.7 is not redrawn; the first dry run on dev is the founder's press (B01-8h)
+
+**Decided (2026-12-05, the founder).** The page names its departures from board 6.7 in its PR and the
+phase doc rather than having the board redrawn. *Dry run now* is first pressed on dev by the founder
+himself, after the deploy: it reads the whole corpus (about 205 MB at 25,000 bodies) and changes
+nothing.
+
+**Related:** D340, D409, D413.
