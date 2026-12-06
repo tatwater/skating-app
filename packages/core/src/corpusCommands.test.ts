@@ -50,6 +50,18 @@ const campaign = (
   extra: Partial<CorpusResumeCampaign> = {},
 ): CorpusResumeCampaign => ({ campaignId: 'n7-20260807', flags, runId: RUN, ...extra });
 
+/**
+ * The placeholders (`<profileId>`) a pasted line's words carry that its campaign didn't: read from
+ * the words the shell would see, so a quoted one counts, and anything the campaign recorded itself
+ * is echoed back as it was (`'--actor= <A'` is its actor, one literal word, not a placeholder).
+ */
+function madeUpPlaceholders(line: string, campaign: CorpusResumeCampaign): string[] {
+  const input = JSON.stringify(campaign);
+  return (pasteWords(line) ?? [])
+    .flatMap((w) => w.match(/<[A-Za-z][\w-]*>/g) ?? [])
+    .filter((p) => !input.includes(p));
+}
+
 /** The pass a printed line runs: its `RUN_CORPUS_PASS`, or its verb for a by-hand pass. */
 function passOfLine(line: string): string {
   const words = pasteWords(line);
@@ -89,6 +101,21 @@ describe('corpusResumeCommands', () => {
     ]);
     expect(result.commands[4]?.comment).toMatch(/^Needed/);
     for (const c of result.commands) expect(c.comment.length).toBeGreaterThan(0);
+  });
+
+  it('echoes a recorded actor holding " <A" back as one quoted word, not a placeholder', () => {
+    // The counterexample fast-check once found: the placeholder check matched inside the quotes.
+    const recorded = campaign(['--actor= <A']);
+    const result = corpusResumeCommands(recorded, passes({ 'load-sub-areas': 'failed' }));
+    const line = result.commands[0]?.command ?? '';
+    expect(line).toContain("'--actor= <A'");
+    expect(pasteWords(line)).toContain('--actor= <A');
+    expect(line).toMatch(/(^| )<[A-Za-z]/); // what the old check, blind to quotes, tripped on
+    expect(madeUpPlaceholders(line, recorded)).toEqual([]);
+    // A placeholder the builder made up counts, quoted or not; one the campaign recorded doesn't.
+    expect(madeUpPlaceholders("pnpm x '--actor=<profileId>'", recorded)).toEqual(['<profileId>']);
+    expect(madeUpPlaceholders("pnpm 'a <run>'", recorded)).toEqual(['<run>']);
+    expect(madeUpPlaceholders("pnpm '--actor=<me>'", campaign(['--actor=<me>']))).toEqual([]);
   });
 
   it('reads the default inventory, and a dry sub-area pass, as the script does', () => {
@@ -512,7 +539,7 @@ describe('properties', () => {
           expect(words, command).not.toBeNull();
           expect(words).not.toContain('--prod');
           // No placeholder (`<profileId>`) ever stands in for a value.
-          expect(command).not.toMatch(/(^| )<[A-Za-z]/);
+          expect(madeUpPlaceholders(command, c), command).toEqual([]);
           expect(comment.length).toBeGreaterThan(0);
         }
       }),

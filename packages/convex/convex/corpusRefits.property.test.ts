@@ -38,6 +38,7 @@ import {
 } from './lib/corpusTaskRepair';
 import {
   countKeysOf,
+  currentRefitRow,
   liveReasons,
   planBodyTasks,
   refitRowStands,
@@ -193,7 +194,38 @@ type World = {
   merges: Id<'moderationActions'>[];
   /** Settles and redraws, newest last: the undo's candidates. */
   answers: Id<'moderationActions'>[];
+  /**
+   * The side rows an unmerge left behind (`orphanOf`): a row the merge wrote against the survivor's
+   * shore stays on the survivor after its unmerge puts the bay back, and stands for nothing. It keeps
+   * standing for nothing when a later merge carries the bay back onto that lake without re-deriving a
+   * new question, so its lake can't tell it apart: the history can.
+   */
+  orphans: Set<string>;
 };
+
+/** A side row as it was recorded, its answer aside: rewritten, it is a new row. */
+const orphanOf = (row: Doc<'subAreaRefits'>): string => {
+  const { settledAt: _settled, ...rest } = row;
+  return canonical(rest);
+};
+
+/** JSON with every object's keys sorted, at every depth (a replacer array would drop nested keys). */
+function canonical(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map(canonical).join(',')}]`;
+  if (value !== null && typeof value === 'object') {
+    const entries = Object.entries(value as Record<string, unknown>)
+      .filter(([, v]) => v !== undefined)
+      .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+    return `{${entries.map(([k, v]) => `${JSON.stringify(k)}:${canonical(v)}`).join(',')}}`;
+  }
+  return JSON.stringify(value);
+}
+
+/** Each bay's lake now, in `w.bays` order (`undefined` for a bay gone outright). */
+const bayLakes = (w: World) =>
+  w.t.run(async (ctx) =>
+    Promise.all(w.bays.map(async (id) => (await ctx.db.get(id))?.waterBodyId)),
+  );
 
 async function person(t: T, subject: string, role: 'moderator' | 'admin'): Promise<Who> {
   const id = await t.run((ctx) =>
@@ -242,7 +274,7 @@ async function world(): Promise<World> {
     });
     bays.push(subAreaId);
   }
-  return { t, mod, admin, bays, merges: [], answers: [] };
+  return { t, mod, admin, bays, merges: [], answers: [], orphans: new Set() };
 }
 
 /** A refusal (a ConvexError) changes nothing and is part of the history; anything else is a bug. */
@@ -296,8 +328,32 @@ async function apply(w: World, e: Ev): Promise<void> {
     case 'unmerge': {
       const actionId = pick(w.merges, e.i);
       if (!actionId) return;
-      await attempt(() => w.mod.as.mutation(api.undo.run, { actionId, reason: 'Not the same' }));
+      const lakesBefore = await bayLakes(w);
+      // A refusal and a void result read alike from `attempt`: the flag tells them apart.
+      const undone = { ok: false };
+      await attempt(async () => {
+        await w.mod.as.mutation(api.undo.run, { actionId, reason: 'Not the same' });
+        undone.ok = true;
+      });
       await drain(t);
+      if (!undone.ok) return;
+      // The merge's rows this unmerge left on the survivor: a bay it moved off a lake, whose row the
+      // merge wrote against that lake.
+      const lakesAfter = await bayLakes(w);
+      const left = await t.run(async (ctx) => {
+        const out: Doc<'subAreaRefits'>[] = [];
+        for (const [i, bay] of w.bays.entries()) {
+          const was = lakesBefore[i];
+          if (was === undefined || was === lakesAfter[i]) continue;
+          const row = await ctx.db
+            .query('subAreaRefits')
+            .withIndex('by_sub_area', (q) => q.eq('subAreaId', bay))
+            .first();
+          if (row !== null && row.cause === 'merge' && row.waterBodyId === was) out.push(row);
+        }
+        return out;
+      });
+      for (const row of left) w.orphans.add(orphanOf(row));
       return;
     }
     case 'settle': {
@@ -399,7 +455,7 @@ async function apply(w: World, e: Ev): Promise<void> {
 }
 
 /** What the invariants find wrong: each a sentence, so a failing step names its hole. */
-async function invariants(t: T): Promise<string[]> {
+async function invariants(t: T, orphans: ReadonlySet<string>): Promise<string[]> {
   return t.run(async (ctx) => {
     const holes: string[] = [];
     const bodies = await ctx.db.query('waterBodies').collect();
@@ -428,11 +484,20 @@ async function invariants(t: T): Promise<string[]> {
       // undo that put an older question back over a newer one leaves the two disagreeing. (A row a
       // merge wrote against the survivor's shore stays behind its unmerge, on the other lake: it
       // stands for nothing, `refitRowStands`.) And a re-fit the lane would offer lies inside the lake
-      // (D10).
+      // (D10). A row an unmerge left behind is excused on whichever lake the bay is on: a later merge
+      // onto that lake that asks nothing new leaves it there, and the lane, reading it by
+      // `refitRowStands`, passes over it while it disagrees or is answered. (One that agrees and is
+      // unanswered does stand, and the lane reads the undone merge's figures as this review's: that
+      // is the unmerge's to settle, not this check's, and this check never caught it.)
       const rows = sideRows.filter((r) => r.subAreaId === bay._id);
       if (rows.length > 1) holes.push(`${bay.name}: ${rows.length} side rows`);
       const [row] = rows;
-      if (outcome !== null && row !== undefined && row.waterBodyId === bay.waterBodyId) {
+      if (
+        outcome !== null &&
+        row !== undefined &&
+        row.waterBodyId === bay.waterBodyId &&
+        !orphans.has(orphanOf(row))
+      ) {
         if (row.outcome !== outcome) {
           holes.push(`${bay.name}: asks ${outcome}, its side row says ${row.outcome}`);
         } else if (row.settledAt !== undefined) {
@@ -489,32 +554,71 @@ async function invariants(t: T): Promise<string[]> {
   });
 }
 
-async function run(events: Ev[]) {
+async function run(events: Ev[]): Promise<World> {
   const w = await world();
-  expect(await invariants(w.t), 'after the first load').toEqual([]);
+  expect(await invariants(w.t, w.orphans), 'after the first load').toEqual([]);
   for (const [n, e] of events.entries()) {
     await apply(w, e);
-    const holes = await invariants(w.t);
+    const holes = await invariants(w.t, w.orphans);
     if (holes.length > 0) {
       throw new Error(`after step ${n} (${JSON.stringify(e)}):\n${holes.join('\n')}`);
     }
   }
+  return w;
 }
 
 describe('the re-fit kind, under random histories', () => {
   test.each(['first', 'second', 'third', 'fourth'])(
     'after every step, every live review has its one task on its bay’s lake (%s draw)',
     async () => {
-      await fc.assert(fc.asyncProperty(fc.array(ev, { minLength: 8, maxLength: 24 }), run), {
-        numRuns: 5 * RUNS,
-        endOnFailure: true,
-      });
+      const histories = fc.array(ev, { minLength: 8, maxLength: 24 });
+      await fc.assert(
+        fc.asyncProperty(histories, async (events) => {
+          await run(events);
+        }),
+        {
+          numRuns: 5 * RUNS,
+          endOnFailure: true,
+        },
+      );
     },
     240_000 * RUNS,
   );
 });
 
 describe('the re-fit kind, pinned histories', () => {
+  test('a merge’s row left by its unmerge stays behind when a later merge carries the bay back', async () => {
+    // fast-check's counterexample (seed -1820243201, path 4, shrunk): the second merge onto the
+    // survivor re-fits the bay quietly and asks nothing new, so the first merge's `kept` row is on
+    // the bay's lake again while the bay asks the campaign's `refitted`.
+    const w = await run([
+      { k: 'campaign', shore: 2, named: false },
+      { k: 'campaign', shore: 0, named: false },
+      { k: 'merge', into: true },
+      { k: 'unmerge', i: 0 },
+      { k: 'settle', bay: 0, take: 0 },
+      { k: 'merge', into: false },
+      { k: 'campaign', shore: 1, named: false },
+      { k: 'removeLake', lake: 0 },
+      { k: 'unmerge', i: 1 },
+      { k: 'undo', i: 0 },
+      { k: 'merge', into: true },
+    ]);
+    const bay0 = w.bays[0] as Id<'waterBodySubAreas'>;
+    const { bay, row, read } = await w.t.run(async (ctx) => {
+      const bay = (await ctx.db.get(bay0)) as Doc<'waterBodySubAreas'>;
+      const row = await ctx.db
+        .query('subAreaRefits')
+        .withIndex('by_sub_area', (q) => q.eq('subAreaId', bay0))
+        .first();
+      return { bay, row, read: await currentRefitRow(ctx, bay) };
+    });
+    expect(refitOutcomeOf(bay)).toBe('refitted');
+    expect(row).toMatchObject({ waterBodyId: bay.waterBodyId, outcome: 'kept', cause: 'merge' });
+    // The lane doesn't read it as this review's.
+    expect(read).toBeNull();
+  });
+
   test('held back, merged away and re-homed, settled as drawn, unmerged, undone', async () => {
     await run([
       { k: 'campaign', shore: 2, named: true },
