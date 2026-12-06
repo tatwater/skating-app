@@ -396,6 +396,8 @@ const REFIT_WRITERS: Record<string, string> = {
 const REFIT_ROW_HELPERS: Record<string, string> = {
   'subAreas.ts#writeRefitRow': 'the newest review’s row, replaced (GR20)',
   'subAreas.ts#markRefitRowSettled': 'the row answered, or asking again (an undo)',
+  'subAreas.ts#putBackRefitRow':
+    'the row a merge replaced, back with its bay (the unmerge’s `fieldsBack`: it syncs a bay asking nothing, its last page’s re-cell the rest)',
 };
 const REFIT_FIELD = /\b(mouthReview|mouthStale|refitSettled)\b/;
 const REFIT_TABLE = /'subAreaRefits'/;

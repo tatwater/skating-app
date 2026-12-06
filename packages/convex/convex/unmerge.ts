@@ -84,9 +84,10 @@ import { syncMapRowOfBody } from './lib/mapRows';
 import { OPEN_FLAG_STATUSES } from './lib/openFlags';
 import { DOC_MAX, ROW_MAX } from './lib/readBudget';
 import { mirrorReportSubAreas } from './lib/reportSubAreas';
+import { sameJson } from './lib/sameJson';
 import { zoomSortKey } from './lib/scoring';
 import { unmergeRunningOn } from './lib/unmergeState';
-import { scheduleRestamp, syncCellsForParent } from './subAreas';
+import { putBackRefitRow, scheduleRestamp, syncCellsForParent } from './subAreas';
 import {
   type MergeChangeSet,
   type MergeRowAfter,
@@ -662,6 +663,19 @@ const BAY_SHAPE_COST: TxCost = {
   bytesWritten: SHAPE_COST.bytesWritten + 3 * ROW_MAX.small,
 };
 
+/**
+ * A bay put back with the side row its merge replaced (`refitRowsBefore`): as {@link BAY_SHAPE_COST},
+ * and the row — read by its index range, read again by its replace, and written — up to a document
+ * each, plus a twin deleted.
+ */
+const BAY_REFIT_ROW_COST: TxCost = {
+  bytesRead: BAY_SHAPE_COST.bytesRead + 2 * DOC_MAX,
+  documentsRead: BAY_SHAPE_COST.documentsRead + 2,
+  databaseQueries: BAY_SHAPE_COST.databaseQueries + 1,
+  documentsWritten: BAY_SHAPE_COST.documentsWritten + 2,
+  bytesWritten: BAY_SHAPE_COST.bytesWritten + DOC_MAX,
+};
+
 /** A side row marked undone: it, its undone check, its target, and the row written. */
 const SIDE_COST: TxCost = {
   // Its audit row refreshes the body's library row in a nested call (`noteAuditedAction`): the body,
@@ -760,13 +774,20 @@ async function runPage(ctx: MutationCtx, state: PageState): Promise<void> {
         const table = phase === 'bays' ? 'waterBodySubAreas' : 'bodyLandmarks';
         const rows = (cs.rowsAfter ?? []).filter((r) => r.table === table);
         for (; from < rows.length; from++) {
-          if (!(await room(phase === 'bays' ? BAY_SHAPE_COST : SHAPE_COST))) {
+          const after = rows[from] as MergeRowAfter;
+          const refitRow = refitRowBeforeOf(cs, after);
+          const cost =
+            phase === 'landmarks'
+              ? SHAPE_COST
+              : refitRow === undefined
+                ? BAY_SHAPE_COST
+                : BAY_REFIT_ROW_COST;
+          if (!(await room(cost))) {
             stopped = true;
             break;
           }
           done++;
-          const after = rows[from] as MergeRowAfter;
-          if (!(await fieldsBack(ctx, after, beforeOf(cs, after))))
+          if (!(await fieldsBack(ctx, after, beforeOf(cs, after), refitRow)))
             leave(state.left, table, after.id);
         }
       } else if (phase === 'sides') {
@@ -958,6 +979,24 @@ async function favoriteBack(
 /** A row as a snapshot stores it (`snapshotDoc`): its id and creation time renamed. */
 type Snap = { id: string; creationTime: number } & Record<string, unknown>;
 
+/** A bay's side row as it stood before the merge (`refitRowsBefore`). */
+type RefitRowBefore = NonNullable<MergeChangeSet['refitRowsBefore']>[number];
+
+/** A side row's before-image as a document's fields (`null`: none), its id and creation time dropped. */
+function rowOfSnap(
+  snap: RefitRowBefore['row'],
+): Omit<Doc<'subAreaRefits'>, '_id' | '_creationTime'> | null {
+  if (snap === null) return null;
+  const { id: _id, creationTime: _creationTime, ...row } = snap;
+  return row;
+}
+
+/** The side row the merge replaced or wrote for one bay it changed, or `undefined` when it didn't. */
+function refitRowBeforeOf(cs: MergeChangeSet, after: MergeRowAfter): RefitRowBefore | undefined {
+  if (after.table !== 'waterBodySubAreas') return undefined;
+  return cs.refitRowsBefore?.find((r) => r.subAreaId === after.id);
+}
+
 /** The before-image of a row the merge changed (`subAreasBefore`, `survivorSubAreasBefore`, `landmarksBefore`). */
 function beforeOf(cs: MergeChangeSet, after: MergeRowAfter): Snap | null {
   const images = (after.table === 'waterBodySubAreas'
@@ -999,6 +1038,8 @@ async function fieldsBack(
   ctx: MutationCtx,
   after: MergeRowAfter,
   before: Snap | null,
+  /** The bay's side row as it stood before the merge, when the merge replaced or wrote it. */
+  refitRow?: RefitRowBefore,
 ): Promise<boolean> {
   const id = ctx.db.normalizeId(after.table, after.id);
   const row = id ? ((await ctx.db.get(id)) as Record<string, unknown> | null) : null;
@@ -1011,6 +1052,12 @@ async function fieldsBack(
     patch[k] = before[k];
   }
   await ctx.db.patch(id, patch as never);
+  // The bay's side row goes back with its review: the row the merge wrote for its own question would
+  // otherwise stay behind, and stand later for a review of the same outcome (its figures the undone
+  // merge's), while the review put back had none.
+  if (after.table === 'waterBodySubAreas' && refitRow !== undefined) {
+    await putBackRefitRow(ctx, id as Id<'waterBodySubAreas'>, rowOfSnap(refitRow.row));
+  }
   // A bay the merge's re-clip put under review, put back without one, asks nothing again (B01-7c,
   // GR18): its re-fit leaves here. A bay that still asks is re-homed by the last page's re-cell of
   // its lake (`syncCellsForParent`), which has the lake in hand.
@@ -1102,22 +1149,6 @@ async function recomputeDerived(
   // The pass's tasks (B01-7d, GR35): each pin's back on the lake its pin went back to, the loser's
   // patterns asked again while they stand — re-synced in a job of their own.
   await schedulePassResync(ctx, bodies);
-}
-
-/** Two values the same as stored JSON, key order aside. */
-function sameJson(a: unknown, b: unknown): boolean {
-  return canonical(a) === canonical(b);
-}
-
-function canonical(value: unknown): string {
-  if (Array.isArray(value)) return `[${value.map(canonical).join(',')}]`;
-  if (value !== null && typeof value === 'object') {
-    const entries = Object.entries(value as Record<string, unknown>)
-      .filter(([, v]) => v !== undefined)
-      .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
-    return `{${entries.map(([k, v]) => `${JSON.stringify(k)}:${canonical(v)}`).join(',')}}`;
-  }
-  return JSON.stringify(value) ?? 'null';
 }
 
 // ── The later pages ────────────────────────────────────────────────────────────────────────────────
