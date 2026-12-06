@@ -144,10 +144,10 @@ export function RolloversPage({
   );
   const tiles = useMemo(() => headTilesOf({ seasons, crons, now }), [seasons, crons, now]);
   const listRows = useMemo(
-    () => (seasons == null ? seasons : listRowsOf(seasons, now)),
-    [seasons, now],
+    () => (seasons == null ? seasons : listRowsOf(seasons, now, timeZone)),
+    [seasons, now, timeZone],
   );
-  const head = detailHeadOf(seasons, selection, now);
+  const head = detailHeadOf(seasons, selection, now, timeZone);
 
   return (
     <div
@@ -283,10 +283,11 @@ export function RolloversPage({
                     <SkeletonText className="text-body" width="70%" />
                   </div>
                 ) : seasons === null ? null : (
-                  // W-B's body: the season's stats, its standing and recurrence, the gates.
+                  // W-B's body: the season's stats, its standing and recurrence, the gates. A flex
+                  // column under the head, so the body (its own scroll column) fills the pane.
                   <div
-                    data-slot="season-detail"
-                    className="flex min-h-0 flex-1 flex-col overflow-y-auto"
+                    data-slot="season-detail-pane"
+                    className="flex min-h-0 flex-1 flex-col overflow-hidden"
                   >
                     {seasonDetail}
                   </div>

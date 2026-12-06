@@ -25,7 +25,7 @@ import * as W from './seasonWords';
 
 /**
  * Machinery › Rollovers, a season's detail (board 6.7's right pane, under the head W-A draws): a
- * preview with today's dry run, the first year's list of 23,611 in 47 pages, a list swept past its
+ * preview with today's dry run, the first year's list of 23,611 in 66 pages, a list swept past its
  * keep, last July's pass (a restarted one: 12 carried), a July pass that failed too late (it waits
  * for next July: amber, no press), the recurrence pass computing, stopped, opened and ended, a seed
  * from *By hand*, a page's failed read (a toast; the table holds its box), and a phone's 360. The
@@ -64,7 +64,7 @@ export const Preview: Story = {
     const board = boardOf(canvasElement);
     await expect(slotIn(canvasElement, 'season-stat-dormant')).toHaveTextContent('56');
     await expect(slotIn(canvasElement, 'season-stat-useFrom')).toHaveTextContent('1 Jul 2024');
-    await expect(slotIn(canvasElement, 'standing-meta')).toHaveTextContent('8,334 pages');
+    await expect(slotIn(canvasElement, 'standing-meta')).toHaveTextContent('8,338 pages');
     // Closed until asked: no page read.
     await expect(board).toHaveAttribute('data-asked', '');
     await expect(board).not.toHaveTextContent(/\bby (?!hand\b|use\b|a\b|the\b)[A-Za-z]+/);
@@ -90,26 +90,26 @@ export const PreviewListOpenLight: Story = {
   play: PreviewListOpen.play,
 };
 
-/** The first year: 23,611 going dormant in 47 pages of up to 500 — paged to the last. */
+/** The first year: 23,611 going dormant in 66 pages of up to 500 — paged to the last. */
 export const FirstYear: Story = {
   args: {
     row: rowOf(2027, { dryRun: FIRST_YEAR }),
-    pages: (p) => dormantPageOf(FIRST_YEAR, p, p === 46 ? 211 : 500),
+    pages: (p) => dormantPageOf(FIRST_YEAR, p, p === 65 ? 146 : 361),
   },
   play: async ({ canvasElement }) => {
     const board = boardOf(canvasElement);
     await userEvent.click(toggleOf(canvasElement));
     await waitFor(() =>
-      expect(slotIn(canvasElement, 'dormant-page-of')).toHaveTextContent('Page 1 of 47'),
+      expect(slotIn(canvasElement, 'dormant-page-of')).toHaveTextContent('Page 1 of 66'),
     );
     await userEvent.click(within(board).getByRole('button', { name: W.LAST }));
     await waitFor(() =>
-      expect(slotIn(canvasElement, 'dormant-page-of')).toHaveTextContent('Page 47 of 47'),
+      expect(slotIn(canvasElement, 'dormant-page-of')).toHaveTextContent('Page 66 of 66'),
     );
     await waitFor(() =>
-      expect(board.querySelectorAll('[data-slot="dormant-row"]')).toHaveLength(211),
+      expect(board.querySelectorAll('[data-slot="dormant-row"]')).toHaveLength(146),
     );
-    await expect(board).toHaveAttribute('data-asked', '0,46');
+    await expect(board).toHaveAttribute('data-asked', '0,65');
   },
 };
 

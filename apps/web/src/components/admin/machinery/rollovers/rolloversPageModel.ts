@@ -1,6 +1,4 @@
 import {
-  type ChainLiveness,
-  chainLiveness,
   type JobWindow,
   nextStandingCheckMs,
   RECURRENCE_ADVISORIES_PUBLIC,
@@ -21,6 +19,7 @@ import type { CronTone } from '../crons/cronModel';
 import { lastTickOf, readingOf } from '../health/healthModel';
 import type { HealthCronView } from '../machineryTypes';
 import { HEALTH_WORD_TITLE } from '../words/machineryWords';
+import { passRunLiveness, passStopped } from './passRule';
 import type {
   MeasuredWalk,
   PassRow,
@@ -36,11 +35,12 @@ import * as R from './rolloversWords';
  * `seasons`, the console's one Health summary and core's rules, each a pure function of an instant —
  * so a story, a test and the page judge alike, in any time zone.
  *
- * - **Days are UTC days** (the windows, the countdown, *day 3 of the window*, a run's date): the math
- *   is core's (`standingWindow`, `recurrenceWindow`, `rolloverCountdown`), the words are
- *   {@link utcDay} — so a console-wide move to the viewer's own day changes this file's two
- *   formatters and nothing else. Clock times (*Checked 03:05*, the next check) are the viewer's
- *   (`shortWhen`, with the zone passed in).
+ * - **A season's days are UTC days** (the windows, the countdown, *day 3 of the window*, *1 Jul
+ *   2027*): the math is core's (`standingWindow`, `recurrenceWindow`, `rolloverCountdown`), the words
+ *   {@link utcDay} — so a console-wide move to the viewer's own day changes this file's formatters
+ *   and nothing else. **An event's day and time are the viewer's** (a dry run's or seed's day, what
+ *   measured the expected time, *Checked 03:05*, the next check: {@link eventDay}, `shortWhen`, with
+ *   the zone passed in). The head says which is which, once.
  * - **Liveness** is core's: a walk's `runLiveness` (late and stalled amber), whether it is still going
  *   by its last beat (`standingWalkGoing`), what follows a failed or stopped July walk
  *   (`standingRetryOf`: the next check, or next July — no press, D419), a pass's run by
@@ -78,6 +78,26 @@ export function utcDay(at: number): string {
 /** A UTC day without its year: *14 Oct*. */
 export function utcDayShort(at: number): string {
   const p = utcParts(at);
+  return `${p.day} ${p.month}`;
+}
+const eventParts = (at: number, timeZone?: string) => {
+  const parts = new Intl.DateTimeFormat('en-US', {
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+    ...(timeZone !== undefined && { timeZone }),
+  }).formatToParts(at);
+  const get = (type: string) => parts.find((p) => p.type === type)?.value ?? '';
+  return { day: get('day'), month: get('month'), year: get('year') };
+};
+/** An event's day in the viewer's clock: *14 Oct 2026*. */
+export function eventDay(at: number, timeZone?: string): string {
+  const p = eventParts(at, timeZone);
+  return `${p.day} ${p.month} ${p.year}`;
+}
+/** An event's day in the viewer's clock, without its year: *14 Oct*. */
+export function eventDayShort(at: number, timeZone?: string): string {
+  const p = eventParts(at, timeZone);
   return `${p.day} ${p.month}`;
 }
 /** The winter a season rolls into: *2027–28*. */
@@ -147,13 +167,9 @@ export function retryOf(row: RolloverSeasonRow, walk: StandingRunRow, now: numbe
  */
 export type PassRunState = 'running' | 'quiet' | 'stopped';
 export function passRunStateOf(pass: PassRow, now: number): PassRunState {
-  const run = pass.run;
-  if (run === null || run.chainOpen === null || run.progressAt === null) return 'stopped';
-  const live: ChainLiveness = chainLiveness(
-    { open: run.chainOpen, progressAt: run.progressAt, steps: run.steps ?? 0, lines: 0 },
-    now,
-  );
-  return live === 'running' ? 'running' : live === 'quiet' ? 'quiet' : 'stopped';
+  // The page's one stopped rule (`passRule`): the press and every *Stopped* agree.
+  if (passStopped(pass, now)) return 'stopped';
+  return passRunLiveness(pass, now) === 'quiet' ? 'quiet' : 'running';
 }
 
 const rowOf = (seasons: RolloverSeasonsRead, season: number) =>
@@ -224,7 +240,7 @@ export type DurationView = {
 const fillOf = (page: number | null, of: number | null) =>
   page === null || of === null || of <= 0 ? null : Math.min(1, Math.max(0, page / of));
 
-function expectedView(measured: MeasuredWalk | null): DurationView {
+function expectedView(measured: MeasuredWalk | null, timeZone?: string): DurationView {
   if (measured === null) {
     return {
       kick: R.EXPECTED,
@@ -236,7 +252,7 @@ function expectedView(measured: MeasuredWalk | null): DurationView {
       footTone: 'default',
     };
   }
-  const day = utcDayShort(measured.finishedAt);
+  const day = eventDayShort(measured.finishedAt, timeZone);
   return {
     kick: R.EXPECTED,
     kickTone: 'default',
@@ -331,7 +347,7 @@ export function standingDurationOf(
   if (dry !== null && walkStateOf(dry, now) === 'going') {
     return liveWalkView(dry, measured, now, timeZone);
   }
-  const base = expectedView(measured);
+  const base = expectedView(measured, timeZone);
   if (dry !== null && (measured === null || dry.startedAt > measured.finishedAt)) {
     const state = walkStateOf(dry, now);
     if (state === 'failed')
@@ -360,7 +376,7 @@ function newestComputed(seasons: RolloverSeasonsRead) {
 export function recurrenceDurationOf(
   seasons: RolloverSeasonsRead,
   now: number,
-  _timeZone?: string,
+  timeZone?: string,
 ): DurationView {
   const { current } = rolloverCountdown(now);
   const pass = rowOf(seasons, current)?.pass ?? null;
@@ -402,7 +418,7 @@ export function recurrenceDurationOf(
       footTone: 'default',
     };
   }
-  const day = utcDayShort(done.computedAt);
+  const day = eventDayShort(done.computedAt, timeZone);
   const p = done.pass;
   const ended = p.state === 'ended' && (p.endedOpen ?? 0) > 0;
   return {
@@ -772,7 +788,12 @@ function seasonRowOf(row: RolloverSeasonRow, section: 'now' | 'past', now: numbe
   };
 }
 
-function dryRowOf(row: RolloverSeasonRow, dry: StandingRunRow, now: number): ListRowView {
+function dryRowOf(
+  row: RolloverSeasonRow,
+  dry: StandingRunRow,
+  now: number,
+  timeZone?: string,
+): ListRowView {
   const s = walkStateOf(dry, now);
   const sub: SubPart[] = [{ text: R.into(seasonSpan(row.season)) }];
   if (s === 'going') sub.push({ text: R.onPage(dry.counts.pages) });
@@ -793,22 +814,22 @@ function dryRowOf(row: RolloverSeasonRow, dry: StandingRunRow, now: number): Lis
           : []),
     ],
     sub,
-    meta: utcDayShort(dry.startedAt),
+    meta: eventDayShort(dry.startedAt, timeZone),
   };
 }
 
 type Seed = RolloverSeasonsRead['seeds'][number];
 
-/** A seed's tallies in words: only the names with a word, never a raw name. */
+/** A seed's tallies on its list row: what it made dormant and read, in that order; never a raw name. */
 export function seedCountsWords(seed: Seed): string {
-  const words = seed.counts.flatMap((c) => {
-    const word = R.SEED_COUNT[c.name];
-    return word === undefined ? [] : [word(fig(c.value))];
+  const words = R.SEED_LIST_COUNTS.flatMap((name) => {
+    const count = seed.counts.find((c) => c.name === name);
+    return count === undefined ? [] : [R.SEED_COUNTS[name]?.phrase(fig(count.value)) ?? ''];
   });
   return words.length === 0 ? R.NO_COUNTS : words.join(' · ');
 }
 
-function seedRowOf(seed: Seed): ListRowView {
+function seedRowOf(seed: Seed, timeZone?: string): ListRowView {
   const status =
     seed.status === 'running'
       ? { text: R.CHIP.running, tone: 'live' as const }
@@ -824,7 +845,7 @@ function seedRowOf(seed: Seed): ListRowView {
     title: R.SEED_TITLE,
     chips: [{ text: R.CHIP.seed, tone: 'default' }, status],
     sub: [{ text: seedCountsWords(seed) }],
-    meta: utcDayShort(seed.startedAt),
+    meta: eventDayShort(seed.startedAt, timeZone),
   };
 }
 
@@ -835,7 +856,11 @@ function seedRowOf(seed: Seed): ListRowView {
  * dry runs on their seasons and the standing seeds, newest first). No per-lake recomputes: they stay
  * on the Body console and Corpus.
  */
-export function listRowsOf(seasons: RolloverSeasonsRead, now: number): ListRowView[] {
+export function listRowsOf(
+  seasons: RolloverSeasonsRead,
+  now: number,
+  timeZone?: string,
+): ListRowView[] {
   const { current, next } = rolloverCountdown(now);
   const rows: ListRowView[] = [];
   const thisRow = rowOf(seasons, current);
@@ -850,9 +875,11 @@ export function listRowsOf(seasons: RolloverSeasonsRead, now: number): ListRowVi
   }
   const byHand: { at: number; row: ListRowView }[] = [];
   for (const s of seasons.seasons) {
-    if (s.dryRun !== null) byHand.push({ at: s.dryRun.startedAt, row: dryRowOf(s, s.dryRun, now) });
+    if (s.dryRun !== null)
+      byHand.push({ at: s.dryRun.startedAt, row: dryRowOf(s, s.dryRun, now, timeZone) });
   }
-  for (const seed of seasons.seeds) byHand.push({ at: seed.startedAt, row: seedRowOf(seed) });
+  for (const seed of seasons.seeds)
+    byHand.push({ at: seed.startedAt, row: seedRowOf(seed, timeZone) });
   byHand.sort((a, b) => b.at - a.at);
   rows.push(...byHand.map((b) => b.row));
   return rows;
@@ -876,6 +903,31 @@ export function selectedWalkOf(
     if (s.dryRun !== null && s.dryRun.runId === selection.runId) return { row: s, walk: s.dryRun };
   }
   return null;
+}
+
+/** What the season's detail is handed for a selection, once `seasons` has answered (`null` before). */
+export type DetailInputView = {
+  /** The season's row; for a *By hand* dry run, its season's row (*Use counts from*). */
+  row: RolloverSeasonRow | null;
+  /** The selected *By hand* dry run. */
+  walk: StandingRunRow | null;
+  /** The selected standing seed. */
+  seed: RolloverSeasonsRead['seeds'][number] | null;
+};
+export function detailInputOf(
+  seasons: RolloverSeasonsRead | null | undefined,
+  selection: RolloversSelection,
+): DetailInputView | null {
+  if (seasons == null) return null;
+  if (selection.kind === 'season') {
+    return { row: rowOf(seasons, selection.season), walk: null, seed: null };
+  }
+  const dry = selectedWalkOf(seasons, selection);
+  return {
+    row: dry?.row ?? null,
+    walk: dry?.walk ?? null,
+    seed: seasons.seeds.find((s) => s.runId === selection.runId) ?? null,
+  };
 }
 
 /** The selected season's row, if the read holds it. */
@@ -909,6 +961,7 @@ export function detailHeadOf(
   seasons: RolloverSeasonsRead | null | undefined,
   selection: RolloversSelection,
   now: number,
+  timeZone?: string,
 ): DetailHeadView {
   if (selection.kind === 'season') {
     const title = R.into(seasonSpan(selection.season));
@@ -946,14 +999,18 @@ export function detailHeadOf(
   if (dry !== null) {
     return {
       title: R.DRY_RUN_TITLE,
-      date: utcDay(dry.walk.startedAt),
+      date: eventDay(dry.walk.startedAt, timeZone),
       badge: walkBadge(dry.walk, now, false),
     };
   }
   const seed = seasons?.seeds.find((s) => s.runId === selection.runId);
   if (seed !== undefined) {
-    const row = seedRowOf(seed);
-    return { title: R.SEED_TITLE, date: utcDay(seed.startedAt), badge: row.chips[1] ?? null };
+    const row = seedRowOf(seed, timeZone);
+    return {
+      title: R.SEED_TITLE,
+      date: eventDay(seed.startedAt, timeZone),
+      badge: row.chips[1] ?? null,
+    };
   }
   return { title: R.BY_HAND_TITLE, date: '', badge: null };
 }

@@ -150,16 +150,16 @@ describe('the going-dormant list', () => {
     mount({ row: FIRST });
     fireEvent.click(toggle());
     await flush();
-    expect(slot('dormant-page-of')).toHaveTextContent('Page 1 of 47');
+    expect(slot('dormant-page-of')).toHaveTextContent('Page 1 of 66');
     fireEvent.click(screen.getByRole('button', { name: W.NEXT }));
     await flush();
-    expect(slot('dormant-page-of')).toHaveTextContent('Page 2 of 47');
+    expect(slot('dormant-page-of')).toHaveTextContent('Page 2 of 66');
     fireEvent.click(screen.getByRole('button', { name: W.LAST }));
     await flush();
-    expect(slot('dormant-page-of')).toHaveTextContent('Page 47 of 47');
+    expect(slot('dormant-page-of')).toHaveTextContent('Page 66 of 66');
     expect(screen.getByRole('button', { name: W.NEXT })).toBeDisabled();
     const pagesAsked = new Set(asked().map((a) => a.args.page));
-    expect([...pagesAsked].sort((a, b) => Number(a) - Number(b))).toEqual([0, 1, 46]);
+    expect([...pagesAsked].sort((a, b) => Number(a) - Number(b))).toEqual([0, 1, 65]);
     // A page of 480: nothing assumes 500 a page.
     expect(all('dormant-row')).toHaveLength(480);
   });
@@ -168,13 +168,13 @@ describe('the going-dormant list', () => {
     mount({ row: FIRST, initialPage: 12 });
     await flush();
     expect(asked().at(-1)?.args).toEqual({ runId: FIRST_YEAR.runId, page: 12 });
-    expect(slot('dormant-page-of')).toHaveTextContent('Page 13 of 47');
+    expect(slot('dormant-page-of')).toHaveTextContent('Page 13 of 66');
   });
 
   it('a page past the list’s end reads its last page', async () => {
     mount({ row: FIRST, initialPage: 300 });
     await flush();
-    expect(asked().at(-1)?.args.page).toBe(46);
+    expect(asked().at(-1)?.args.page).toBe(65);
   });
 
   it('a failed read is a toast with Try again, and the table holds its box: never an empty list', async () => {
@@ -240,14 +240,16 @@ describe('the detail', () => {
       'put_in',
       'dormant',
     ]);
-    expect(slot('season-gates')).toHaveTextContent('Acts 1–14 July, UTC');
+    expect(slot('season-gates')).toHaveTextContent('Acts 1–14 July at its daily check, 03:05 UTC');
     expect(document.body.textContent).not.toMatch(/\bby (?!hand\b|use\b|a\b|the\b)[A-Za-z]+/);
   });
 
-  it('a seed picked from By hand: its label and counts', () => {
+  it('a seed picked from By hand: its counts in words, never its label or a raw name', () => {
     mount({ row: null, selection: { kind: 'walk', runId: SEED.runId } });
-    expect(slot('seed-label')).toHaveTextContent('standing-seed-20260916');
-    expect(slot('seed-counts')).toHaveTextContent('23,520');
+    expect(document.querySelector('[data-slot="seed-label"]')).toBeNull();
+    expect(document.body).not.toHaveTextContent(/A07b|kept\.|keepList|alreadyInactive/);
+    expect(slot('seed-counts')).toHaveTextContent('Made dormant23,520');
+    expect(slot('seed-counts')).toHaveTextContent('Keep list: names not found31');
     expect(asked()).toEqual([]);
   });
 });

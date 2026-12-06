@@ -47,9 +47,10 @@ export function walkOf(
     runId: id('k17walk0000000001'),
     applied: false,
     status: 'succeeded',
-    startedAt: NOW - 10 * MIN,
-    finishedAt: NOW - 10 * MIN + 161_000,
-    progressAt: NOW - 10 * MIN + 161_000,
+    // The proof's pace (B01-8h-2a): the whole corpus, 25,000 bodies, in 66 minutes.
+    startedAt: NOW - 80 * MIN,
+    finishedAt: NOW - 14 * MIN,
+    progressAt: NOW - 14 * MIN,
     markedFailed: false,
     stallWaitUntil: null,
     retainedBy: {},
@@ -60,60 +61,63 @@ export function walkOf(
   };
 }
 
-/** Today's dry run into 2027–28: 56 going dormant of 1,412 active (the board's). */
+/**
+ * Today's dry run into 2027–28: 56 going dormant of 1,412 active (the board's), over the whole corpus
+ * as the proof walked it — 8,338 pages, 51,041 documents, 204.5 MB, 66 minutes.
+ */
 export const DRY_RUN_56 = walkOf({
   runId: id('k17dryrun00000056'),
   counts: {
-    pages: 8334,
-    scanned: 24953,
+    pages: 8338,
+    scanned: 25_000,
     active: 1412,
     dormant: 56,
     carried: null,
     retained: 1356,
     failed: 0,
-    documentsRead: 33_420,
+    documentsRead: 51_041,
     bytesRead: 204_500_000,
   },
   retainedBy: { activity: 27, curated: 122, favorited: 9, put_in: 1198 },
   dormantPages: 1,
 });
 
-/** The first year's dry run: 23,611 going dormant, in 47 pages. */
+/** The first year's dry run, the proof's: 23,611 going dormant of 25,000, in 66 pages (not 48). */
 export const FIRST_YEAR = walkOf({
   runId: id('k17dryrunfirst0001'),
   startedAt: NOW - 2 * DAY,
-  finishedAt: NOW - 2 * DAY + 163_000,
-  progressAt: NOW - 2 * DAY + 163_000,
+  finishedAt: NOW - 2 * DAY + 66 * MIN,
+  progressAt: NOW - 2 * DAY + 66 * MIN,
   counts: {
     pages: 8338,
-    scanned: 25044,
-    active: 25044,
+    scanned: 25_000,
+    active: 25_000,
     dormant: 23611,
-    retained: 1433,
+    retained: 1389,
     failed: 0,
-    documentsRead: 33_510,
+    documentsRead: 51_041,
     bytesRead: 204_500_000,
   },
-  retainedBy: { activity: 41, curated: 140, favorited: 12, put_in: 1240 },
-  dormantPages: 47,
+  retainedBy: { activity: 347, curated: 348, favorited: 347, put_in: 347 },
+  dormantPages: 66,
 });
 
 /** A dry run swept past its keep: its pages are gone (`dormantPage` answers `null`). */
 export const SWEPT = walkOf({
   runId: id('k17dryrunswept001'),
   startedAt: NOW - 40 * DAY,
-  finishedAt: NOW - 40 * DAY + 160_000,
-  progressAt: NOW - 40 * DAY + 160_000,
+  finishedAt: NOW - 40 * DAY + 66 * MIN,
+  progressAt: NOW - 40 * DAY + 66 * MIN,
   counts: { ...DRY_RUN_56.counts },
   retainedBy: DRY_RUN_56.retainedBy,
   dormantPages: 1,
 });
 
-/** A dry run on its way: page 4,100, 12,400 bodies so far, beating a minute ago. */
+/** A dry run on its way: page 4,100, 12,400 bodies so far (half an hour in), beating a minute ago. */
 export const DRY_RUNNING = walkOf({
   runId: id('k17dryrunlive0001'),
   status: 'running',
-  startedAt: NOW - 80_000,
+  startedAt: NOW - 33 * MIN,
   finishedAt: null,
   progressAt: NOW - 60_000,
   counts: { pages: 4100, scanned: 12_400, active: 700, dormant: 27, retained: 673, failed: 0 },
@@ -126,8 +130,8 @@ export const DRY_FAILED = walkOf({
   runId: id('k17dryrunfail0001'),
   status: 'failed',
   startedAt: NOW - 3 * HOUR,
-  finishedAt: NOW - 3 * HOUR + 50_000,
-  progressAt: NOW - 3 * HOUR + 50_000,
+  finishedAt: NOW - 3 * HOUR + 18 * MIN,
+  progressAt: NOW - 3 * HOUR + 18 * MIN,
   counts: { pages: 2210, scanned: 6630, active: 380, dormant: 14, retained: 366, failed: 0 },
   retainedBy: { activity: 7, curated: 33, favorited: 2, put_in: 324 },
   dormantPages: 1,
@@ -138,19 +142,20 @@ export const DRY_FAILED = walkOf({
 export const JULY_2026 = walkOf({
   runId: id('k17july2026000001'),
   applied: true,
+  // The proof's restarted July pass: 8,334 pages, 276,317 documents, 258 MB, 43 minutes.
   startedAt: Date.UTC(2026, 6, 3, 3, 5),
-  finishedAt: Date.UTC(2026, 6, 3, 3, 8, 2),
-  progressAt: Date.UTC(2026, 6, 3, 3, 8, 2),
+  finishedAt: Date.UTC(2026, 6, 3, 3, 48),
+  progressAt: Date.UTC(2026, 6, 3, 3, 48),
   counts: {
-    pages: 8301,
-    scanned: 24890,
+    pages: 8334,
+    scanned: 25_000,
     active: 1484,
     dormant: 71,
     carried: 12,
     retained: 1413,
     failed: 0,
-    documentsRead: 33_380,
-    bytesRead: 203_900_000,
+    documentsRead: 276_317,
+    bytesRead: 258_000_000,
   },
   retainedBy: { activity: 30, curated: 120, favorited: 8, put_in: 1255 },
   dormantPages: 1,
@@ -162,8 +167,8 @@ export const JULY_FAILED_LATE = walkOf({
   applied: true,
   status: 'failed',
   startedAt: Date.UTC(2026, 6, 14, 3, 5),
-  finishedAt: Date.UTC(2026, 6, 14, 3, 6, 40),
-  progressAt: Date.UTC(2026, 6, 14, 3, 6, 40),
+  finishedAt: Date.UTC(2026, 6, 14, 3, 38),
+  progressAt: Date.UTC(2026, 6, 14, 3, 38),
   counts: { pages: 4120, scanned: 12_360, active: 720, dormant: 33, retained: 687, failed: 0 },
   retainedBy: { activity: 15, curated: 58, favorited: 4, put_in: 610 },
   dormantPages: 1,
@@ -249,9 +254,9 @@ export const MEASURED: MeasuredWalk = {
   season: 2027,
   startedAt: DRY_RUN_56.startedAt,
   finishedAt: DRY_RUN_56.finishedAt as number,
-  pages: 8334,
-  scanned: 24953,
-  documentsRead: 33_420,
+  pages: 8338,
+  scanned: 25_000,
+  documentsRead: 51_041,
   bytesRead: 204_500_000,
 };
 
@@ -262,24 +267,33 @@ export const MEASURED_JULY: MeasuredWalk = {
   season: 2026,
   startedAt: JULY_2026.startedAt,
   finishedAt: JULY_2026.finishedAt as number,
-  pages: 8301,
-  scanned: 24890,
-  documentsRead: 33_380,
-  bytesRead: 203_900_000,
+  pages: 8334,
+  scanned: 25_000,
+  documentsRead: 276_317,
+  bytesRead: 258_000_000,
 };
 
+/** A standing seed as the script writes it (`scripts/seed-destinations`' `standing.ts`). */
 export const SEED: StandingSeedRow = {
   runId: id('k17seed2026091601'),
-  label: 'standing-seed-20260916',
+  label: 'corpus standing seed (A07b)',
   campaignId: null,
   status: 'succeeded',
   startedAt: Date.UTC(2026, 8, 16, 21, 4),
   finishedAt: Date.UTC(2026, 8, 16, 21, 40),
   applied: true,
   counts: [
-    { name: 'scanned', value: 24953 },
-    { name: 'demoted', value: 23520 },
-    { name: 'keptActive', value: 1433 },
+    { name: 'scanned', value: 25_000 },
+    { name: 'demoted', value: 23_520 },
+    { name: 'kept.alreadyInactive', value: 0 },
+    { name: 'kept.keepList', value: 212 },
+    { name: 'kept.userCreated', value: 9 },
+    { name: 'kept.curated', value: 348 },
+    { name: 'kept.includedByRequest', value: 4 },
+    { name: 'kept.attached', value: 907 },
+    { name: 'keepList.matched', value: 212 },
+    { name: 'keepList.ambiguous', value: 6 },
+    { name: 'keepList.unmatched', value: 31 },
   ],
 };
 

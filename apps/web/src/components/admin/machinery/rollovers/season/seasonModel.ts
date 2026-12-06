@@ -1,6 +1,4 @@
 import {
-  type ChainLiveness,
-  chainLiveness,
   DRY_RUN_COOLDOWN_MS,
   INACTIVE_SEASONS,
   RETENTION_REASONS,
@@ -15,14 +13,15 @@ import {
 } from '@skating/core';
 import { overviewHref } from '../../../overview/overviewLinks';
 import { dayMonth } from '../../../shell/consoleTime';
-import { clock, humanize, quietWords, tookWords } from '../../runs/runFormat';
+import { clock, quietWords, tookWords } from '../../runs/runFormat';
+import { passRunLiveness, passStopped } from '../passRule';
 import type {
   MeasuredWalk,
-  PassRow,
   RolloverSeasonRow,
   RolloverSeasonsRead,
   StandingRunRow,
 } from '../rolloversModel';
+import { SEED_COUNTS } from '../rolloversWords';
 import * as W from './seasonWords';
 
 /**
@@ -395,31 +394,8 @@ export function standingViewOf(
 
 // ── Hazard recurrence ───────────────────────────────────────────────────────────────────────────
 
-/** The pass's run liveness at `now`: `null` when it has no run, or a run with no chain record. */
-export function passRunLiveness(pass: PassRow, now: number): ChainLiveness | null {
-  const run = pass.run;
-  if (run === null || run.chainOpen === null) return null;
-  return chainLiveness(
-    {
-      open: run.chainOpen,
-      steps: run.steps ?? 0,
-      progressAt: run.progressAt ?? run.startedAt,
-      lines: 0,
-    },
-    now,
-  );
-}
-
-/**
- * Whether the pass has **stopped**: `computing`, and its run's liveness `stopped` or `closed`, or no
- * run on record — the July path's one gate (`corpusPasses.rollover` via `passRunLiveness`) read on
- * the page's clock.
- */
-export function passStopped(pass: PassRow | null, now: number): boolean {
-  if (pass === null || pass.state !== 'computing') return false;
-  const live = passRunLiveness(pass, now);
-  return live === null || live === 'stopped' || live === 'closed';
-}
+/** The page's one stopped rule (`../passRule`), re-exported for the detail's callers. */
+export { passRunLiveness, passStopped };
 
 export type RecurrenceView = {
   line: string;
@@ -509,7 +485,6 @@ export const GATES: readonly GateRow[] = [
 
 export type SeedView = {
   runId: string;
-  label: string;
   status: string;
   tone: 'default' | 'warn';
   applied: string | null;
@@ -539,7 +514,6 @@ export type DetailView =
 export function seedViewOf(seed: StandingSeedRow, now: number, timeZone?: string): SeedView {
   return {
     runId: seed.runId,
-    label: seed.label,
     status:
       seed.status === 'running'
         ? W.WALK_STATE.running
@@ -550,7 +524,11 @@ export function seedViewOf(seed: StandingSeedRow, now: number, timeZone?: string
     applied: seed.applied === null ? null : seed.applied ? W.SEED_APPLIED : W.SEED_DRY,
     time: clock(seed.startedAt, timeZone),
     day: dayWords(seed.startedAt, now, timeZone),
-    counts: seed.counts.map((c) => ({ name: humanize(c.name), value: n(c.value) })),
+    // Only the names the seed script writes, in its order, in words (`SEED_COUNTS`): never a raw name.
+    counts: seed.counts.flatMap((c) => {
+      const words = SEED_COUNTS[c.name];
+      return words === undefined ? [] : [{ name: words.label, value: n(c.value) }];
+    }),
   };
 }
 

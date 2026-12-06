@@ -391,9 +391,7 @@ function Seed({ seed }: { seed: SeedView }) {
       </StatRow>
       <Section data-slot="season-seed" title={W.SEED_TITLE}>
         <div className="flex flex-col gap-(--space-3)">
-          <span data-slot="seed-label" className={cn(META, 'normal-case')}>
-            {seed.label}
-          </span>
+          {/* Not the run's own label: a script's label can carry a build token (*A07b*). */}
           {seed.counts.length === 0 ? (
             <p className="m-0 text-trim text-assist leading-list text-fg3">{W.SEED_NO_COUNTS}</p>
           ) : (

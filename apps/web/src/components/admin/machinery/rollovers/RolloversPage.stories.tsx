@@ -6,6 +6,7 @@ import { expectNoSidewaysScroll, must } from '@/components/kit/storyKit';
 import { SCHEDULE_ONLY } from '../words/machineryWords';
 import { RolloversBoard } from './rolloversBoard';
 import {
+  DRY_FAILED,
   DRY_RUNNING,
   JULY_1_EARLY,
   JULY_3,
@@ -18,6 +19,7 @@ import {
   JULY_FAILED_IN_WINDOW,
   JULY_LIVE,
   JULY_NOT_YET,
+  JULY_PASS,
   JULY_RESTARTED,
   NOTHING_YET,
   RECURRENCE_STOPPED,
@@ -26,6 +28,8 @@ import {
   STANDING_FAILED_SUMMARY,
 } from './rolloversFixtures';
 import * as R from './rolloversWords';
+import { dormantPageOf } from './season/seasonFixtures';
+import * as W from './season/seasonWords';
 
 /**
  * Machinery › Rollovers (board 6.7) in the console's frame at 1440 wide, on the cron pieces' clock (Wed
@@ -33,8 +37,11 @@ import * as R from './rolloversWords';
  * run; the off-season with nothing run yet; a dry run going; the July pass live on page 118 (day 3 of
  * the window), done, failed inside the window (the next check starts it again) and after it (it waits
  * for next July), a killed walk restarted; the recurrence pass stopped (the press in its cell); a past
- * season not run; Health's own red; a read failure's toast; the runs drawer; in both modes, and at a
- * phone's 360. W-B's detail body and presses are W-B's (stood in by the board). Counts and kinds only.
+ * season not run; Health's own red; a read failure's toast; the runs drawer; *Dry run now*'s confirm
+ * with a measured cost and with none, its landing and a refusal; the going-dormant list closed until
+ * asked, open on a later page from the URL, and its failed read; in both modes, and at a phone's 360.
+ * W-B's detail body and presses are drawn through their own views, over a fake read and a fake server
+ * (never the real mutations). Counts and kinds only.
  */
 const meta = {
   title: 'Admin/Machinery/Rollovers',
@@ -58,6 +65,11 @@ const light = { globals: { surface: 'admin', mode: 'light' } } as const;
 const phone = { className: 'h-[50rem] w-[22.5rem]' } as const;
 const july = (seasons: typeof JULY_LIVE, now: number) =>
   ({ seasons, now, summary: rolloverSummary(now) }) as const;
+const frame = (root: ParentNode) => slot(root, 'board-frame');
+const toastTitle = () => document.body.querySelector<HTMLElement>('[data-slot="toast-title"]');
+const dialog = () => document.body.querySelector<HTMLElement>('[role="alertdialog"]');
+/** The July pass's 66 pages: up to 500 a page, fewer at each continuation. */
+const julyPages = (p: number) => dormantPageOf(JULY_PASS, p, p === 65 ? 146 : 361);
 
 /** Nothing about the ice, no dollar, no decision number, phase token or person. */
 async function plainPage(root: HTMLElement) {
@@ -95,12 +107,14 @@ export const AtRest: Story = {
     );
     await expect(slot(standing, 'run-bar')).toHaveAttribute('data-kind', 'full');
     await expect(slot(standing, 'job-checked')).toHaveTextContent('Checked Tue 13 23:05');
-    await expect(slot(standing, 'press-stand-in')).toHaveTextContent('Dry run now');
+    // Today's dry run finished: Dry run now is held a week, its reason a tooltip, never a toast.
+    await expect(slot(standing, 'dry-run-press')).toHaveTextContent(W.DRY_RUN);
+    await expect(slot(standing, 'dry-run-press')).toHaveAttribute('data-refused');
     const recurrence = row(canvasElement, 'recurrence');
     await expect(slot(recurrence, 'job-duration')).toHaveTextContent(R.NEVER_WHOLE);
     await expect(slot(recurrence, 'run-bar')).toHaveAttribute('data-kind', 'none');
     // Resume the pass is drawn only while a pass has stopped.
-    await expect(recurrence.querySelector('[data-slot="press-stand-in"]')).toBeNull();
+    await expect(recurrence.querySelector('[data-slot="resume-press"]')).toBeNull();
     const list = within(slot(canvasElement, 'rollovers-list'));
     await expect(list.getAllByRole('option')[0]).toHaveAttribute('aria-selected', 'true');
     await expect(list.getAllByRole('option')[0]).toHaveTextContent('Into 2027–28');
@@ -111,8 +125,16 @@ export const AtRest: Story = {
       '1 Jul 2027 · 56 going dormant',
       R.NEITHER_RAN,
       'Into 2027–28 · 56 would go dormant · kept 1,356',
-      '23,520 made dormant · kept 1,433 active',
+      '23,520 made dormant · 25,000 read',
     ]);
+    // W-B's detail under the head: the preview's stats, its standing, the list closed and unread.
+    await expect(slot(canvasElement, 'season-stat-dormant')).toHaveTextContent('56');
+    await expect(slot(canvasElement, 'season-standing')).toHaveTextContent(
+      'Corpus standing · dry run',
+    );
+    await expect(slot(canvasElement, 'dormant-toggle')).toHaveTextContent(W.SHOW_LIST);
+    await expect(frame(canvasElement)).toHaveAttribute('data-asked', '');
+    await expect(slot(canvasElement, 'season-gates')).toHaveTextContent('never during 1–14 July');
     // No board words the record doesn't hold: no person, no promote table, no bodies to recompute.
     await expect(canvasElement).not.toHaveTextContent(
       /what it will promote|to recompute|by Teagan/i,
@@ -169,7 +191,9 @@ export const JulyLive: Story = {
     await expect(slot(standing, 'duration-foot')).toHaveTextContent(
       'Kept 642 · going dormant 27 so far',
     );
-    await expect(slot(standing, 'press-stand-in')).toBeDisabled();
+    // Inside 1–14 July: Dry run now is held, its reason on the tooltip.
+    await expect(slot(standing, 'dry-run-press')).toHaveAttribute('data-refused');
+    await expect(slot(canvasElement, 'standing-live')).toHaveTextContent('page 118');
     await expect(slot(canvasElement, 'tile-july')).toHaveTextContent(
       'RunningStanding running · recurrence done',
     );
@@ -187,8 +211,9 @@ export const JulyDone: Story = {
   args: july(JULY_DONE, JULY_20),
   play: async ({ canvasElement }) => {
     const standing = row(canvasElement, 'standing');
+    // What measured it is an event, in the viewer's clock: 03:48 UTC on 9 Jul is the 8th in New York.
     await expect(slot(standing, 'duration-foot')).toHaveTextContent(
-      'Measured by the July pass on 9 Jul',
+      'Measured by the July pass on 8 Jul',
     );
     await expect(slot(canvasElement, 'tile-july')).toHaveTextContent('Done');
     await noRed(canvasElement);
@@ -213,7 +238,7 @@ export const FailedInWindow: Story = {
 
 /** Failed after the window: it waits for next July — amber, and no press for it. */
 export const FailedAfterWindow: Story = {
-  args: july(JULY_FAILED_AFTER_WINDOW, JULY_20),
+  args: { ...july(JULY_FAILED_AFTER_WINDOW, JULY_20), initialSearch: { season: 2027 } },
   play: async ({ canvasElement }) => {
     const standing = row(canvasElement, 'standing');
     await expect(slot(standing, 'duration-foot')).toHaveTextContent(
@@ -222,10 +247,12 @@ export const FailedAfterWindow: Story = {
     await expect(all(canvasElement, 'row-sub')[1]).toHaveTextContent(
       'walk failed on page 4,210 · waits for next July',
     );
-    // The only press on the row is Dry run now's place; nothing starts the July pass by hand.
-    await expect(all(standing, 'press-stand-in').map((b) => b.textContent)).toEqual([
-      'Dry run now',
-    ]);
+    // The only press on the row is Dry run now; nothing starts the July pass by hand.
+    await expect(
+      [...standing.querySelectorAll<HTMLElement>('button')].map((b) => b.textContent),
+    ).toEqual([R.RUNS, W.DRY_RUN]);
+    await expect(slot(canvasElement, 'standing-trouble')).toHaveTextContent(W.RETRY_NEXT_JULY);
+    await expect(canvasElement.querySelector('[data-slot="resume-press"]')).toBeNull();
     await noRed(canvasElement);
   },
 };
@@ -238,6 +265,8 @@ export const KilledAndRestarted: Story = {
     const standing = row(canvasElement, 'standing');
     await expect(slot(standing, 'duration-right')).toHaveTextContent('page 2,104 of about 8,334');
     await expect(slot(canvasElement, 'detail-badge')).toHaveTextContent('Running · page 2,104');
+    // The restart lists again what the killed try made dormant.
+    await expect(slot(canvasElement, 'season-standing')).toHaveTextContent(W.carriedLine(2_740));
     await noRed(canvasElement);
   },
 };
@@ -250,7 +279,9 @@ export const RecurrenceStopped: Story = {
     await expect(recurrence).toHaveAttribute('data-tone', 'warn');
     await expect(slot(recurrence, 'duration-kick')).toHaveTextContent(R.STOPPED_PASS);
     await expect(slot(recurrence, 'duration-main')).toHaveTextContent('after 41 steps');
-    await expect(slot(recurrence, 'press-stand-in')).toHaveTextContent('Resume the pass');
+    await expect(slot(recurrence, 'resume-press')).toHaveTextContent(W.RESUME);
+    // The detail says it stopped too, by the same rule.
+    await expect(slot(canvasElement, 'season-recurrence')).toHaveAttribute('data-tone', 'warn');
     await expect(slot(canvasElement, 'tile-july')).toHaveTextContent(
       'StoppedStanding done · recurrence stopped',
     );
@@ -379,3 +410,116 @@ export const JulyLivePhone: Story = {
   },
 };
 export const JulyLivePhoneLight: Story = { ...JulyLivePhone, ...light };
+
+/** The confirm, warned with the last measured walk: what it reads, how big and how long. */
+export const ConfirmMeasured: Story = {
+  args: { seasons: DRY_FAILED },
+  play: async ({ canvasElement }) => {
+    // A failed dry run starts no week's wait: the press is open.
+    const press = slot(row(canvasElement, 'standing'), 'dry-run-press');
+    await expect(press).not.toHaveAttribute('data-refused');
+    await userEvent.click(press);
+    await waitFor(() => expect(dialog()).not.toBeNull());
+    const cost = slot(must(dialog()), 'dry-run-cost');
+    await expect(cost).toHaveTextContent('so it’s expensive');
+    await expect(cost).toHaveTextContent(
+      'read about 205 MB over 8,334 pages and took about 66 minutes',
+    );
+    await expect(must(dialog())).toHaveTextContent(W.CONFIRM_CHANGES_NOTHING);
+    // Opening it wrote nothing.
+    await expect(frame(canvasElement)).toHaveAttribute('data-calls', '');
+  },
+};
+export const ConfirmMeasuredLight: Story = { ...ConfirmMeasured, ...light };
+
+/** Nothing measured yet: the confirm still warns, and says there's no size to show. */
+export const ConfirmUnmeasured: Story = {
+  args: { seasons: NOTHING_YET },
+  play: async ({ canvasElement }) => {
+    await userEvent.click(slot(row(canvasElement, 'standing'), 'dry-run-press'));
+    await waitFor(() => expect(dialog()).not.toBeNull());
+    await expect(slot(must(dialog()), 'dry-run-cost')).toHaveTextContent(W.COST_UNMEASURED);
+  },
+};
+
+/** A landing: the receipt's estimate is the warning's measure, and the coming season is selected. */
+export const DryRunLanded: Story = {
+  args: { seasons: DRY_FAILED, initialSearch: { season: 2026 } },
+  play: async ({ canvasElement }) => {
+    await userEvent.click(slot(row(canvasElement, 'standing'), 'dry-run-press'));
+    await waitFor(() => expect(dialog()).not.toBeNull());
+    await userEvent.click(
+      within(must(dialog())).getByRole('button', { name: /Start the dry run/ }),
+    );
+    await waitFor(() => expect(toastTitle()).toHaveTextContent(W.STARTED));
+    await expect(document.body).toHaveTextContent(W.startedLine('about 66 minutes'));
+    await expect(frame(canvasElement)).toHaveAttribute('data-calls', 'dryRun');
+    await waitFor(() =>
+      expect(frame(canvasElement)).toHaveAttribute('data-search', '{"season":2027}'),
+    );
+  },
+};
+
+/** A refusal that still comes back: the server's sentence in a toast, never inline; nothing selected. */
+export const DryRunRefused: Story = {
+  args: { seasons: DRY_FAILED, answer: 'recent', initialSearch: { season: 2026 } },
+  play: async ({ canvasElement }) => {
+    await userEvent.click(slot(row(canvasElement, 'standing'), 'dry-run-press'));
+    await waitFor(() => expect(dialog()).not.toBeNull());
+    await userEvent.click(
+      within(must(dialog())).getByRole('button', { name: /Start the dry run/ }),
+    );
+    await waitFor(() => expect(toastTitle()).toHaveTextContent(W.NOT_STARTED));
+    await expect(frame(canvasElement)).toHaveAttribute('data-search', '{"season":2026}');
+    await expect(pageOf(canvasElement)).not.toHaveTextContent(W.NOT_STARTED);
+  },
+};
+
+/** The July pass's list, opened from the URL on a later page: read at once, that page only. */
+export const ListOnLaterPage: Story = {
+  args: {
+    ...july(JULY_DONE, JULY_20),
+    initialSearch: { season: 2027, page: 12 },
+    pages: julyPages,
+  },
+  play: async ({ canvasElement }) => {
+    await waitFor(() =>
+      expect(slot(canvasElement, 'dormant-page-of')).toHaveTextContent('Page 13 of 66'),
+    );
+    await expect(frame(canvasElement)).toHaveAttribute('data-asked', '12');
+    await expect(all(canvasElement, 'dormant-row')).toHaveLength(361);
+    await plainPage(canvasElement);
+  },
+};
+export const ListOnLaterPageLight: Story = { ...ListOnLaterPage, ...light };
+
+/** The list's page didn't load: a toast with Try again, never an empty list. */
+export const ListPageFailed: Story = {
+  args: { ...july(JULY_DONE, JULY_20), initialSearch: { season: 2027 }, pages: () => 'fail' },
+  play: async ({ canvasElement }) => {
+    await expect(frame(canvasElement)).toHaveAttribute('data-asked', '');
+    await userEvent.click(slot(canvasElement, 'dormant-toggle'));
+    await waitFor(() => expect(toastTitle()).toHaveTextContent(W.LIST_FAILED));
+    await expect(canvasElement.querySelectorAll('[data-slot="dormant-row"]')).toHaveLength(0);
+    await expect(canvasElement).not.toHaveTextContent(W.listEmpty(true));
+  },
+};
+
+/** A phone, the season's detail open with its list on a page: nothing sideways. */
+export const PhoneDetail: Story = {
+  args: {
+    ...july(JULY_DONE, JULY_20),
+    ...phone,
+    initialSearch: { season: 2027, page: 1 },
+    pages: julyPages,
+  },
+  play: async ({ canvasElement }) => {
+    await within(canvasElement).findByRole('button', { name: R.BACK_TO_LIST });
+    await waitFor(() =>
+      expect(slot(canvasElement, 'dormant-page-of')).toHaveTextContent('Page 2 of 66'),
+    );
+    // The list's table scrolls in its own box by design; nothing else moves sideways.
+    await expectNoSidewaysScroll(pageOf(canvasElement), { except: ['dormant-scroll'] });
+  },
+};
+export const PhoneDetailLight: Story = { ...PhoneDetail, ...light };

@@ -4,11 +4,13 @@
  * through the shared drawer's view over a fixture strip, and a failed read through the route's own
  * words and toast key. The URL's search is held in state, so a story can be driven like the page.
  *
- * W-B's slots (the season's detail body, *Dry run now*, *Resume the pass*) are W-B's to draw: this
- * board stands their presses in with plain buttons in the place and on the rule W-B's draw them (*Dry
- * run now* on the standing row, disabled inside 1–14 July; *Resume the pass* on the recurrence row
- * only while the pass is stopped), and leaves the detail's body empty, until the governor's
- * integration hands it W-B's own board pieces. Story-only; nothing in the app imports it.
+ * W-B's slots are drawn through their own views, as the route wires them: the season's detail body
+ * (`SeasonDetailView`, handed what `detailInputOf` picks, its list's pages over a fake read) and the
+ * two presses (`RolloverPressesView`) over a fake server — never the real mutations (a dry run reads
+ * the whole corpus and writes its record; a resume restarts the pass). The fake dry run's receipt
+ * carries `expected` as the server's does, the read's own `lastMeasured`. What the presses called and
+ * what the fake read was asked are on the frame (`data-calls`, `data-asked`). Story-only; nothing in
+ * the app imports it.
  */
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import {
@@ -25,13 +27,10 @@ import {
   ROLLOVER_JOB_KEY,
   ROLLOVER_JOBS,
   type RolloverJob,
-  rolloverCountdown,
-  standingWindow,
 } from '@skating/core';
-import { type ReactNode, useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 
 import { AppShell, ShellRailItem } from '@/components/kit/app-shell';
-import { Button } from '@/components/kit/button';
 import { RailViewer } from '@/components/kit/rail-item';
 import { ScheduleOnlyBar } from '@/components/kit/schedule-only-bar';
 import { Toaster } from '@/components/kit/toast';
@@ -50,9 +49,17 @@ import { scheduleOnlyLine } from '../words/machineryWords';
 import { RolloversPage } from './RolloversPage';
 import { AT_REST, lastCheckAt, NOW, OCT_SUMMARY, ZONE } from './rolloversFixtures';
 import type { RolloverSeasonsRead } from './rolloversModel';
-import { firstSeasonOf, passRunStateOf, stripRangeOf } from './rolloversPageModel';
-import { type RolloversSearch, selectionOf } from './rolloversSearch';
+import { detailInputOf, firstSeasonOf, stripRangeOf } from './rolloversPageModel';
+import { type RolloversSearch, type RolloversSelection, selectionOf } from './rolloversSearch';
 import * as R from './rolloversWords';
+import { RolloverPressesView } from './season/RolloverPresses';
+import { SeasonDetailView } from './season/SeasonDetail';
+import {
+  type FakeAnswer,
+  type FakePage,
+  FakePageReader,
+  useFakeWrites,
+} from './season/seasonBoard';
 
 const MODES: ReadonlyArray<{ key: GoLetter; name: string; icon: typeof faInbox }> = [
   { key: 'O', name: 'Overview', icon: faTachographDigital },
@@ -73,6 +80,12 @@ export type RolloversBoardProps = {
   /** The URL at the start. */
   initialSearch?: RolloversSearch;
   now?: number;
+  /** The going-dormant list's pages, by number, over a fake read (`'hang'` never answers). */
+  pages?: (page: number) => FakePage;
+  /** How the fake server answers a press. */
+  answer?: FakeAnswer;
+  /** The viewer holds `machinery.rollovers` (without it, neither press is drawn). */
+  canPress?: boolean;
   className?: string;
 };
 
@@ -84,14 +97,13 @@ function Toasts({ failed }: { failed: boolean }) {
   return null;
 }
 
-/** A stand-in for W-B's press, in its place: a plain button with W-B's words. */
-function PressStandIn({ label, disabled }: { label: string; disabled?: boolean }) {
-  return (
-    <Button size="xs" data-slot="press-stand-in" disabled={disabled === true}>
-      {label}
-    </Button>
-  );
-}
+/** A link drawn plainly (the board records where it would go). */
+// biome-ignore lint/a11y/useAnchorContent: the caller renders its label into it
+const plainLink = (href: string) => <a href={href} onClick={(e) => e.preventDefault()} />;
+
+/** A selection's place in the URL (the route's `searchOfSelection`: the drawer and page dropped). */
+const searchOf = (next: RolloversSelection): RolloversSearch =>
+  next.kind === 'walk' ? { walk: next.runId } : { season: next.season };
 
 /** A cron of the family as the drawer's `jobs` would send it, at `now`. */
 function jobViewOf(summary: HealthSummaryView, job: RolloverJob, now: number): CronJobView | null {
@@ -181,25 +193,47 @@ export function RolloversBoard({
   summaryLoading = false,
   initialSearch = {},
   now = NOW,
+  pages = () => 'hang',
+  answer = 'accepted',
+  canPress = true,
   className = 'h-[75rem] w-[90rem]',
 }: RolloversBoardProps) {
   const [search, setSearch] = useState<RolloversSearch>(initialSearch);
+  const [calls, setCalls] = useState<string[]>([]);
+  const [asked, setAsked] = useState<number[]>([]);
+  const onCall = useMemo(() => (w: string) => setCalls((c) => [...c, w]), []);
+  const onAsked = useMemo(() => (p: number) => setAsked((a) => [...a, p]), []);
   const seasons = seasonsIn === 'loading' ? undefined : seasonsIn === 'failed' ? null : seasonsIn;
   const selection = selectionOf(search, firstSeasonOf(seasons, now));
   const crons = summaryLoading
     ? undefined
     : summary.crons.filter((c) => (ROLLOVER_JOBS as readonly string[]).includes(c.job));
   const counts = familyCountsOf((crons ?? []).map((c) => ({ verdict: readingOf(c, now).verdict })));
-  const { current } = rolloverCountdown(now);
-  const pass = seasons?.seasons.find((s) => s.season === current)?.pass ?? null;
-  const resume: ReactNode =
-    pass !== null && pass.state === 'computing' && passRunStateOf(pass, now) === 'stopped' ? (
-      <PressStandIn label="Resume the pass" />
-    ) : null;
+  const writes = useFakeWrites(answer, onCall, seasons?.lastMeasured ?? null);
   const { job, run: _run, ...rest } = search;
+  const detail = detailInputOf(seasons, selection);
+  const onSelect = (next: RolloversSelection) => setSearch(searchOf(next));
+  const press = (which: 'standing' | 'recurrence') => (
+    <RolloverPressesView
+      which={which}
+      seasons={seasons}
+      now={now}
+      onSelect={onSelect}
+      canPress={canPress}
+      writes={writes}
+      timeZone={ZONE}
+    />
+  );
 
   return (
     <>
+      <span
+        hidden
+        data-slot="board-frame"
+        data-calls={calls.join(',')}
+        data-asked={asked.join(',')}
+        data-search={JSON.stringify(search)}
+      />
       <AppShell
         className={className}
         railHead={
@@ -253,23 +287,36 @@ export function RolloversBoard({
           selection={selection}
           now={now}
           seasons={seasons}
-          onSelect={(next) =>
-            setSearch(next.kind === 'walk' ? { walk: next.runId } : { season: next.season })
-          }
+          onSelect={onSelect}
           onRuns={(next) => setSearch(next == null ? rest : { ...rest, job: next })}
           onBack={() => setSearch({})}
-          seasonDetail={null}
-          presses={{
-            standing: <PressStandIn label="Dry run now" disabled={standingWindow(now).inWindow} />,
-            recurrence: resume,
-          }}
+          seasonDetail={
+            detail === null ? null : (
+              <SeasonDetailView
+                key={selection.kind === 'season' ? `s${selection.season}` : `w${selection.runId}`}
+                selection={selection}
+                row={detail.row}
+                walk={detail.walk}
+                seed={detail.seed}
+                now={now}
+                page={search.page ?? 0}
+                onPage={(page) => setSearch({ ...search, page: page === 0 ? undefined : page })}
+                timeZone={ZONE}
+                linkTo={plainLink}
+                renderPage={(args) => (
+                  <FakePageReader args={args} pages={pages} linkTo={plainLink} onAsked={onAsked} />
+                )}
+              />
+            )
+          }
+          presses={{ standing: press('standing'), recurrence: press('recurrence') }}
           sidebar={
             <MachineryLanes
               tails={{
                 corpus: { state: 'ok', at: now - 2 * 3_600_000 },
                 imagery: { state: 'paused' },
               }}
-              // The family's own lane lands with the page's turn-on (a seam request): Health's lit.
+              // The family's own lane, lit (the page's turn-on).
               selected={laneOfFamily('rollovers')}
               now={now}
             />

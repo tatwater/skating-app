@@ -66,8 +66,8 @@ describe('the days', () => {
   });
 
   it('an event’s time is the viewer’s clock, today or its day', () => {
-    expect(whenWords(DRY_RUN_56.startedAt, NOW, ZONE)).toBe('Today 11:20');
-    expect(whenWords(DRY_RUN_56.startedAt, NOW, 'Pacific/Kiritimati')).toBe('Today 05:20');
+    expect(whenWords(DRY_RUN_56.startedAt, NOW, ZONE)).toBe('Today 10:10');
+    expect(whenWords(DRY_RUN_56.startedAt, NOW, 'Pacific/Kiritimati')).toBe('Today 04:10');
     expect(whenWords(JULY_2026.startedAt, NOW, 'UTC')).toBe('3 Jul 03:05');
     expect(whenWords(Date.UTC(2025, 6, 3, 3, 5), NOW, 'UTC')).toBe('3 Jul 2025 03:05');
   });
@@ -94,14 +94,14 @@ describe('a preview’s detail (into 2027–28, today’s dry run)', () => {
         sub: W.SUB_AS_OF_DRY_RUN,
       },
       { key: 'useFrom', label: W.STAT_USE_FROM, value: '1 Jul 2024', sub: 'The last 3 seasons' },
-      { key: 'when', label: W.STAT_LAST_DRY_RUN, value: '11:20', sub: 'Today' },
+      { key: 'when', label: W.STAT_LAST_DRY_RUN, value: '10:10', sub: 'Today' },
     ]);
   });
 
   it('its standing: the walk’s head line, done, with its list of one page', () => {
     if (view.standing.kind !== 'walk') throw new Error('no walk');
     expect(view.standing.title).toBe('Corpus standing · dry run');
-    expect(view.standing.meta).toBe('Today 11:20 · 2 m 41 · 8,334 pages · nothing written');
+    expect(view.standing.meta).toBe('Today 10:10 · 1 h 06 · 8,338 pages · nothing written');
     expect(view.standing.state).toEqual({ kind: 'done' });
     expect(view.standing.putInsKept).toBe(1198);
     expect(view.standing.list).toMatchObject({ kind: 'pages', pages: 1, dormant: 56 });
@@ -344,12 +344,12 @@ describe('a By hand row', () => {
     expect(v.kind).toBe('walk');
     if (v.kind !== 'walk') return;
     expect(v.stats.map((s) => s.key)).toEqual(['dormant', 'useFrom', 'when', 'status']);
-    expect(v.stats[0]).toMatchObject({ value: '23,611', unit: 'of 25,044 active' });
+    expect(v.stats[0]).toMatchObject({ value: '23,611', unit: 'of 25,000 active' });
     if (v.standing.kind !== 'walk') throw new Error('no walk');
-    expect(v.standing.list).toMatchObject({ kind: 'pages', pages: 47 });
+    expect(v.standing.list).toMatchObject({ kind: 'pages', pages: 66 });
   });
 
-  it('a seed: its label, status and counts as the script wrote them', () => {
+  it('a seed: its status and counts in words, by the names the script writes; never its label', () => {
     const v = detailViewOf({
       selection: { kind: 'walk', runId: SEED.runId },
       row: null,
@@ -362,16 +362,23 @@ describe('a By hand row', () => {
       kind: 'seed',
       seed: {
         runId: SEED.runId,
-        label: 'standing-seed-20260916',
         status: 'Done',
         tone: 'default',
         applied: W.SEED_APPLIED,
         time: '21:04',
         day: '16 Sep',
         counts: [
-          { name: 'Scanned', value: '24,953' },
-          { name: 'Demoted', value: '23,520' },
-          { name: 'Kept active', value: '1,433' },
+          { name: 'Bodies read', value: '25,000' },
+          { name: 'Made dormant', value: '23,520' },
+          { name: 'Already dormant', value: '0' },
+          { name: 'Kept: on the keep list', value: '212' },
+          { name: 'Kept: added by a skater', value: '9' },
+          { name: 'Kept: a boost', value: '348' },
+          { name: 'Kept: added on request', value: '4' },
+          { name: 'Kept: something on record', value: '907' },
+          { name: 'Keep list: names matched', value: '212' },
+          { name: 'Keep list: names unclear', value: '6' },
+          { name: 'Keep list: names not found', value: '31' },
         ],
       },
     });
@@ -461,12 +468,22 @@ describe('Dry run now: what the read already knows the server would refuse', () 
 describe('the expense warning', () => {
   it('says the size and how long, roughly, from the last measured walk', () => {
     expect(costWords(MEASURED, NOW, ZONE)).toBe(
-      'It reads every lake’s record (24,953 of them last time), the same walk the July pass makes, so it’s expensive. The last full walk, a dry run earlier today, read about 205 MB over 8,334 pages and took about 3 minutes.',
+      'It reads every lake’s record (25,000 of them last time), the same walk the July pass makes, so it’s expensive. The last full walk, a dry run earlier today, read about 205 MB over 8,338 pages and took about 66 minutes.',
     );
     expect(costWords(MEASURED_JULY, NOW, 'UTC')).toContain(
-      'the July pass on 3 Jul, read about 204 MB',
+      'the July pass on 3 Jul, read about 258 MB over 8,334 pages and took about 43 minutes',
     );
-    expect(expectedTook(MEASURED)).toBe('about 3 minutes');
+    // The landing's estimate is the same measure's duration.
+    expect(expectedTook(MEASURED)).toBe('about 66 minutes');
+    // A name the script doesn't write is never drawn, raw or humanized.
+    const odd = detailViewOf({
+      selection: { kind: 'walk', runId: SEED.runId },
+      row: null,
+      walk: null,
+      seed: { ...SEED, counts: [{ name: 'someInternalTally', value: 7 }] },
+      now: NOW,
+    });
+    expect(odd.kind === 'seed' && odd.seed.counts).toEqual([]);
   });
   it('before any walk was measured, says so plainly', () => {
     expect(costWords(null, NOW)).toBe(W.COST_UNMEASURED);

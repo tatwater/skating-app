@@ -59,8 +59,8 @@ export const Confirm: Story = {
     const confirm = confirmOf(canvasElement);
     await expect(confirm).toHaveTextContent(W.CONFIRM_TITLE);
     await expect(confirm).toHaveTextContent('so it’s expensive');
-    await expect(confirm).toHaveTextContent('about 204 MB over 8,301 pages');
-    await expect(confirm).toHaveTextContent('took about 3 minutes');
+    await expect(confirm).toHaveTextContent('about 258 MB over 8,334 pages');
+    await expect(confirm).toHaveTextContent('took about 43 minutes');
     await expect(confirm).toHaveTextContent(W.CONFIRM_CHANGES_NOTHING);
     await expect(boardOf(canvasElement)).toHaveAttribute('data-calls', '');
   },

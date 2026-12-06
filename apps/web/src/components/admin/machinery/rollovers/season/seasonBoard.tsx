@@ -17,6 +17,7 @@ import type { LinkTo } from '../../health/healthParts';
 import type {
   DormantPageRead,
   DryRunReceipt,
+  MeasuredWalk,
   ResumeReceipt,
   RolloverSeasonRow,
   RolloverSeasonsRead,
@@ -47,7 +48,7 @@ function FailedToast({ on }: { on: boolean }) {
 }
 
 /** The list's page over a fake read: what the wired reader draws for the same answer. */
-function FakePageReader({
+export function FakePageReader({
   args,
   pages,
   linkTo,
@@ -150,8 +151,15 @@ export function SeasonBoard({
 /** How the fake server answers a press. */
 export type FakeAnswer = 'accepted' | keyof typeof REFUSALS | 'hang';
 
-/** The presses' writes over a fake server (never the mutations); each call counted on the frame. */
-function useFakeWrites(answer: FakeAnswer, onCall: (which: string) => void) {
+/**
+ * The presses' writes over a fake server (never the mutations); each call counted on the frame. The
+ * dry run's receipt carries `expected` as the server's does: the read's `lastMeasured`.
+ */
+export function useFakeWrites(
+  answer: FakeAnswer,
+  onCall: (which: string) => void,
+  expected: MeasuredWalk | null = MEASURED,
+) {
   const server = useMemo(() => {
     const respond = async <T,>(which: string, value: T): Promise<T> => {
       onCall(which);
@@ -164,11 +172,11 @@ function useFakeWrites(answer: FakeAnswer, onCall: (which: string) => void) {
         respond<DryRunReceipt>('dryRun', {
           runId: 'k17dryrunnew00001' as never,
           season: 2027,
-          expected: MEASURED,
+          expected,
         }),
       resumePass: () => respond<ResumeReceipt>('resume', { action: 'restart', season: 2026 }),
     };
-  }, [answer, onCall]);
+  }, [answer, onCall, expected]);
   return useRolloverWrites({
     server,
     // The receipt as the console's undo layer shows one with no Undo: a plain toast.
@@ -199,7 +207,7 @@ export function PressBoard({
   const [selected, setSelected] = useState<RolloversSelection | null>(null);
   const [calls, setCalls] = useState<string[]>([]);
   const onCall = useMemo(() => (w: string) => setCalls((c) => [...c, w]), []);
-  const writes = useFakeWrites(answer, onCall);
+  const writes = useFakeWrites(answer, onCall, read?.lastMeasured ?? null);
   return (
     <>
       <div

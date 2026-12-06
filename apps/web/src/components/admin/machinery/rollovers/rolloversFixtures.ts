@@ -198,19 +198,31 @@ export const OCT_DRY = walkRow({
   dormantPages: 1,
 });
 
-/** The standing seed of 16 Sep, applied: what the script wrote. */
+/**
+ * The standing seed of 16 Sep, applied: what the script writes (`scripts/seed-destinations`'
+ * `standing.ts` — its label, which carries a build token the page never draws, and its tallies by
+ * their own names).
+ */
 export const SEED = {
   runId: idOf('seed') as never,
-  label: 'standing-seed-20260916',
+  label: 'corpus standing seed (A07b)',
   campaignId: null,
   status: 'succeeded' as const,
   startedAt: utc(2026, 9, 16, 21),
   finishedAt: utc(2026, 9, 16, 21, 40),
   applied: true,
   counts: [
+    { name: 'scanned', value: 25_000 },
     { name: 'demoted', value: 23_520 },
-    { name: 'retained', value: 1_433 },
-    { name: 'someInternalTally', value: 7 },
+    { name: 'kept.alreadyInactive', value: 0 },
+    { name: 'kept.keepList', value: 212 },
+    { name: 'kept.userCreated', value: 9 },
+    { name: 'kept.curated', value: 348 },
+    { name: 'kept.includedByRequest', value: 4 },
+    { name: 'kept.attached', value: 907 },
+    { name: 'keepList.matched', value: 212 },
+    { name: 'keepList.ambiguous', value: 6 },
+    { name: 'keepList.unmatched', value: 31 },
   ],
 };
 
@@ -224,14 +236,14 @@ export const AT_REST: RolloverSeasonsRead = seasonsRead(
 /** The off-season with nothing run yet: no dry run, no measure, no seed. */
 export const NOTHING_YET: RolloverSeasonsRead = seasonsRead(OCT_SEASON);
 
-/** A dry run going now (page 412 of about 8,334), started an hour ago. */
+/** A dry run going now (page 412 of about 8,334), started four minutes ago (the proof's pace). */
 export const DRY_RUNNING: RolloverSeasonsRead = seasonsRead(
   OCT_SEASON,
   {
     2027: {
       dryRun: walkRow({
         status: 'running',
-        startedAt: NOW - HOUR,
+        startedAt: NOW - 4 * MIN,
         finishedAt: null,
         progressAt: NOW - 40_000,
         counts: { pages: 412, scanned: 1_236, retained: 61, dormant: 3 },
@@ -248,7 +260,7 @@ export const DRY_FAILED: RolloverSeasonsRead = seasonsRead(
     2027: {
       dryRun: walkRow({
         status: 'failed',
-        startedAt: NOW - 2 * HOUR,
+        startedAt: NOW - HOUR - 4 * MIN,
         finishedAt: NOW - HOUR,
         counts: { pages: 412 },
         error: 'too many system operations',
@@ -289,7 +301,7 @@ export const JULY_LIVE: RolloverSeasonsRead = seasonsRead(
       standing: walkRow({
         applied: true,
         status: 'running',
-        startedAt: JULY_3 - 9 * MIN,
+        startedAt: JULY_3 - 2 * MIN,
         finishedAt: null,
         progressAt: JULY_3 - 30_000,
         counts: { pages: 118, scanned: 354, retained: 642, dormant: 27, carried: 0 },
@@ -309,7 +321,7 @@ export const JULY_LATE: RolloverSeasonsRead = seasonsRead(
       standing: walkRow({
         applied: true,
         status: 'running',
-        startedAt: JULY_3 - 40 * MIN,
+        startedAt: JULY_3 - 11 * MIN,
         finishedAt: null,
         progressAt: JULY_3 - 9 * MIN,
         counts: { pages: 118, retained: 642, dormant: 27 },
@@ -377,10 +389,11 @@ export const JULY_FAILED_AFTER_WINDOW: RolloverSeasonsRead = seasonsRead(
 );
 
 /**
- * 6 Jul 2027, 12:00 UTC: an earlier try was killed (the next check closed it and started again); the
- * restarted pass is on page 2,104, listing again the 2,740 its earlier try made dormant.
+ * 6 Jul 2027, 03:20 UTC: an earlier try was killed (the 03:05 check closed it and started again); the
+ * restarted pass is on page 2,104 a quarter hour in, listing again the 2,740 its earlier try made
+ * dormant.
  */
-export const JULY_6 = utc(2027, 7, 6, 12);
+export const JULY_6 = utc(2027, 7, 6, 3, 20);
 export const JULY_RESTARTED: RolloverSeasonsRead = seasonsRead(
   JULY_SEASON,
   {
@@ -393,7 +406,15 @@ export const JULY_RESTARTED: RolloverSeasonsRead = seasonsRead(
         startedAt: utc(2027, 7, 6, 3, 5),
         finishedAt: null,
         progressAt: JULY_6 - 20_000,
-        counts: { pages: 2_104, retained: 1_011, dormant: 3_420, carried: 2_740 },
+        counts: {
+          pages: 2_104,
+          scanned: 6_312,
+          active: 4_431,
+          retained: 1_011,
+          dormant: 3_420,
+          carried: 2_740,
+        },
+        retainedBy: { activity: 250, curated: 254, favorited: 253, put_in: 254 },
       }),
     },
   },

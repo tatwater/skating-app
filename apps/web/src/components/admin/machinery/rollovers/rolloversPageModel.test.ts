@@ -151,7 +151,7 @@ describe('the countdown, in UTC days', () => {
 
 describe('the standing row', () => {
   it('at rest: the expected run from the last measure, and which run measured it', () => {
-    expect(standingDurationOf(AT_REST, NOW)).toEqual({
+    expect(standingDurationOf(AT_REST, NOW, 'UTC')).toEqual({
       kick: R.EXPECTED,
       kickTone: 'default',
       main: 'about 1 h 6 m',
@@ -160,7 +160,13 @@ describe('the standing row', () => {
       foot: 'Measured by the dry run on 14 Oct',
       footTone: 'default',
     });
-    expect(standingDurationOf(JULY_DONE, JULY_20).foot).toBe('Measured by the July pass on 9 Jul');
+    expect(standingDurationOf(JULY_DONE, JULY_20, 'UTC').foot).toBe(
+      'Measured by the July pass on 9 Jul',
+    );
+    // What measured it is an event: its day is the viewer's (03:48 UTC on 9 Jul is the 8th in Hawaii).
+    expect(standingDurationOf(JULY_DONE, JULY_20, 'Pacific/Honolulu').foot).toBe(
+      'Measured by the July pass on 8 Jul',
+    );
   });
 
   it('with no measure: not measured yet, a dashed empty bar', () => {
@@ -176,7 +182,7 @@ describe('the standing row', () => {
     expect(standingDurationOf(JULY_LIVE, JULY_3)).toMatchObject({
       kick: R.RUNNING,
       kickTone: 'live',
-      main: '9 m 00',
+      main: '2 m 00',
       right: 'page 118 of about 8,334',
       bar: { kind: 'live', fill: 118 / 8_334 },
       foot: 'Kept 642 · going dormant 27 so far',
@@ -243,7 +249,7 @@ describe('the recurrence row', () => {
   });
 
   it('a pass that computed whole: how long, and where its decisions stand', () => {
-    expect(recurrenceDurationOf(JULY_LIVE, JULY_3)).toMatchObject({
+    expect(recurrenceDurationOf(JULY_LIVE, JULY_3, 'UTC')).toMatchObject({
       kick: R.TOOK,
       main: '6.2 s',
       right: 'Into 2027–28',
@@ -447,7 +453,7 @@ describe('the By season list', () => {
   });
 
   it('a seed’s tallies are words; a name with no word is left out, never drawn raw', () => {
-    expect(seedCountsWords(SEED)).toBe('23,520 made dormant · kept 1,433 active');
+    expect(seedCountsWords(SEED)).toBe('23,520 made dormant · 25,000 read');
     expect(seedCountsWords({ ...SEED, counts: [{ name: 'x', value: 1 }] })).toBe(R.NO_COUNTS);
   });
 
@@ -489,15 +495,22 @@ describe('the detail’s head', () => {
   it('a By hand walk: the dry run or the seed, by day, never by whom', () => {
     const dry = AT_REST.seasons[0]?.dryRun;
     if (dry == null) throw new Error('fixture');
-    expect(detailHeadOf(AT_REST, { kind: 'walk', runId: dry.runId }, NOW)).toEqual({
+    expect(detailHeadOf(AT_REST, { kind: 'walk', runId: dry.runId }, NOW, 'UTC')).toEqual({
       title: R.DRY_RUN_TITLE,
       date: '14 Oct 2026',
       badge: { text: R.BADGE.done, tone: 'default' },
     });
-    expect(detailHeadOf(AT_REST, { kind: 'walk', runId: SEED.runId }, NOW)).toMatchObject({
+    expect(detailHeadOf(AT_REST, { kind: 'walk', runId: SEED.runId }, NOW, 'UTC')).toMatchObject({
       title: R.SEED_TITLE,
       date: '16 Sep 2026',
     });
+    // A run's day is the viewer's (21:00 UTC on 16 Sep is the 17th in Kiritimati); a season's isn't.
+    expect(
+      detailHeadOf(AT_REST, { kind: 'walk', runId: SEED.runId }, NOW, 'Pacific/Kiritimati').date,
+    ).toBe('17 Sep 2026');
+    expect(detailHeadOf(AT_REST, { kind: 'season', season: 2027 }, NOW, 'Etc/GMT+12').date).toBe(
+      '1 Jul 2027',
+    );
     expect(detailHeadOf(AT_REST, { kind: 'walk', runId: 'nope' }, NOW)).toEqual({
       title: R.BY_HAND_TITLE,
       date: '',

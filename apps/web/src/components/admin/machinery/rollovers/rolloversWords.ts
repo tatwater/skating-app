@@ -8,8 +8,9 @@
  * *Dry run · by hand*). A rollover is about records, never the ice (D3): *dormant* is a body's
  * standing on the map, and nothing here speaks of a lake's ice or predicts anything about it.
  *
- * Days are UTC days, and the head says so once ({@link UTC_NOTE}); clock times (*Checked 03:05*, the
- * next check) are the viewer's own, as every Machinery page writes them.
+ * A season's days are UTC days, and the head says so once ({@link UTC_NOTE}); an event's day and time
+ * (a dry run's day, *Checked 03:05*, the next check) are the viewer's own, as every Machinery page
+ * writes them.
  */
 
 import { plural } from '@/lib/ages';
@@ -20,8 +21,9 @@ const n = (x: number) => x.toLocaleString('en-US');
 
 export const TITLE = 'Rollovers';
 export const KICKER = 'Once a year, in July · on Convex';
-/** Said once, plainly: the windows, the countdown and *today* are UTC days. */
-export const UTC_NOTE = 'Days and July’s windows run midnight to midnight UTC';
+/** Said once, plainly: July's windows, the countdown and a season's dates are UTC days; runs are local. */
+export const UTC_NOTE =
+  'July’s windows and season dates are UTC days · run times are in your time zone';
 
 export const TILE_CHECKS = 'Today’s checks';
 /** *2 of 2*: how many of the two daily checks ticked today (the UTC day). */
@@ -188,17 +190,50 @@ export const wouldGoDormant = (dormant: number, kept: number | null) =>
     : `${n(dormant)} would go dormant · kept ${n(kept)}`;
 export const stoppedAt = (page: number | null) =>
   page === null ? 'stopped' : `stopped on page ${n(page)}`;
-/** A seed's tallies, by the names its script writes; a name with no word here isn't drawn. */
-export const SEED_COUNT: Readonly<Record<string, (count: string) => string>> = {
-  demoted: (c) => `${c} made dormant`,
-  shelved: (c) => `${c} made dormant`,
-  wouldDemote: (c) => `${c} would go dormant`,
-  retained: (c) => `kept ${c} active`,
-  kept: (c) => `kept ${c} active`,
-  active: (c) => `${c} active`,
-  scanned: (c) => `${c} read`,
-  failed: (c) => `${c} failed`,
+/**
+ * **A standing seed's tallies, by the names its script writes** (`scripts/seed-destinations`'
+ * `standing.ts`: `scanned`, `demoted`, `kept.<reason>` from `standing.seedStanding`'s six reasons, and
+ * the keep list's `keepList.<outcome>`) — each a label for the detail's table and a phrase for the
+ * list's line. A name with no entry here is never drawn (no raw name reaches the screen).
+ */
+export const SEED_COUNTS: Readonly<
+  Record<string, { label: string; phrase: (c: string) => string }>
+> = {
+  scanned: { label: 'Bodies read', phrase: (c) => `${c} read` },
+  demoted: { label: 'Made dormant', phrase: (c) => `${c} made dormant` },
+  'kept.alreadyInactive': {
+    label: 'Already dormant',
+    phrase: (c) => `${c} already dormant`,
+  },
+  'kept.keepList': { label: 'Kept: on the keep list', phrase: (c) => `kept ${c} on the keep list` },
+  'kept.userCreated': {
+    label: 'Kept: added by a skater',
+    phrase: (c) => `kept ${c} added by skaters`,
+  },
+  'kept.curated': { label: 'Kept: a boost', phrase: (c) => `kept ${c} with a boost` },
+  'kept.includedByRequest': {
+    label: 'Kept: added on request',
+    phrase: (c) => `kept ${c} added on request`,
+  },
+  'kept.attached': {
+    label: 'Kept: something on record',
+    phrase: (c) => `kept ${c} with something on record`,
+  },
+  'keepList.matched': {
+    label: 'Keep list: names matched',
+    phrase: (c) => `${c} keep-list names matched`,
+  },
+  'keepList.ambiguous': {
+    label: 'Keep list: names unclear',
+    phrase: (c) => `${c} keep-list names unclear`,
+  },
+  'keepList.unmatched': {
+    label: 'Keep list: names not found',
+    phrase: (c) => `${c} keep-list names not found`,
+  },
 };
+/** The tallies the list's line says (the rest are on the seed's detail). */
+export const SEED_LIST_COUNTS = ['demoted', 'scanned'] as const;
 export const NO_COUNTS = 'No counts recorded';
 
 // ── The detail's head ───────────────────────────────────────────────────────────────────────────

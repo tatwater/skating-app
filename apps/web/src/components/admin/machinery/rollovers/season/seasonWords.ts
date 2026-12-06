@@ -180,7 +180,7 @@ export const RUN_IN_CORPUS = 'Its run in Corpus';
 // ── Hazard recurrence ───────────────────────────────────────────────────────────────────────────
 
 export const RECURRENCE_TITLE = 'Hazard recurrence · the run';
-export const PASS_NOT_STARTED = `Not started. The daily check starts the ${PASS_NAME} on 1 July, UTC.`;
+export const PASS_NOT_STARTED = `Not started. The daily check starts the ${PASS_NAME} on 1 July.`;
 export const PASS_NONE_PAST = `No ${PASS_NAME} on record for this season.`;
 export const passComputing = (steps: number | null) =>
   steps === null
@@ -206,9 +206,9 @@ export const CORPUS_DECISIONS = 'Its decisions in Corpus';
 
 export const GATES_TITLE = 'The gates';
 export const GATE_RECURRENCE = 'Recurrence';
-export const GATE_RECURRENCE_TEXT = `Acts 1–${ROLLOVER_WINDOW_DAYS} July, UTC, at its daily check (${RECURRENCE_CHECK_TIME} UTC). It starts the ${PASS_NAME} when there’s none, resumes it if its run stopped, and does nothing once it has opened.`;
+export const GATE_RECURRENCE_TEXT = `Acts 1–${ROLLOVER_WINDOW_DAYS} July at its daily check, ${RECURRENCE_CHECK_TIME} UTC. It starts the ${PASS_NAME} when there’s none, resumes it if its run stopped, and does nothing once it has opened.`;
 export const GATE_STANDING = 'Standing';
-export const GATE_STANDING_TEXT = `Acts 1–${STANDING_WINDOW_DAYS} July, UTC, at its daily check (${STANDING_CHECK_TIME} UTC). A failed walk is tried again the next day; one still running after ${STALE_HOURS} hours is treated as dead. A walk that fails after the last check on ${STANDING_WINDOW_DAYS} July waits for next July.`;
+export const GATE_STANDING_TEXT = `Acts 1–${STANDING_WINDOW_DAYS} July at its daily check, ${STANDING_CHECK_TIME} UTC. A failed walk is tried again the next day; one still running after ${STALE_HOURS} hours is treated as dead. A walk that fails after the last check on ${STANDING_WINDOW_DAYS} July waits for next July.`;
 export const GATE_BY_HAND = 'By hand';
 export const GATE_BY_HAND_TEXT = `Dry run now previews next July without changing anything: once a week at most after one finishes, and never during 1–${STANDING_WINDOW_DAYS} July. Resume the pass appears only when the pass has stopped.`;
 

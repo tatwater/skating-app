@@ -42,7 +42,12 @@ const h = {
   answers: {} as Record<string, (args: Record<string, unknown>) => unknown>,
   drawer: [] as DrawerProps[],
   detail: [] as Record<string, unknown>[],
-  presses: [] as { which: string; seasons: unknown; now: number }[],
+  presses: [] as {
+    which: string;
+    seasons: unknown;
+    now: number;
+    onSelect?: (s: { kind: 'season'; season: number }) => void;
+  }[],
   narrow: false,
 };
 
@@ -105,7 +110,7 @@ vi.doMock('./season/SeasonDetail', () => ({
   },
 }));
 vi.doMock('./season/RolloverPresses', () => ({
-  RolloverPresses: (p: { which: string; seasons: unknown; now: number }) => {
+  RolloverPresses: (p: (typeof h.presses)[number]) => {
     h.presses.push(p);
     return <span data-slot="press-stub" data-which={p.which} />;
   },
@@ -219,19 +224,55 @@ describe('the list, the detail and the URL', () => {
     expect(slot('detail-title')).toHaveTextContent('Into 2027–28');
   });
 
-  it('a dry run chosen by its id is handed as the walk; a seed is a walk the read doesn’t carry', () => {
+  it('a dry run chosen by its id is handed as the walk with its season’s row; a seed as the seed', () => {
     h.search = { walk: OCT_DRY.runId };
     const { unmount } = mount();
-    expect(h.detail.at(-1)).toMatchObject({ row: null, walk: OCT_DRY });
+    // Its season's row too: the detail's *Use counts from* is that season's window.
+    expect(h.detail.at(-1)).toMatchObject({ row: AT_REST.seasons[0], walk: OCT_DRY, seed: null });
     unmount();
     h.search = { walk: SEED.runId };
-    mount();
+    const second = mount();
     expect(h.detail.at(-1)).toMatchObject({
       selection: { kind: 'walk', runId: SEED.runId },
       row: null,
       walk: null,
+      seed: SEED,
     });
     expect(slot('detail-title')).toHaveTextContent(R.SEED_TITLE);
+    second.unmount();
+    // A walk the read doesn't hold: neither, and the detail says so (never a guess).
+    h.search = { walk: 'k17unknown' };
+    mount();
+    expect(h.detail.at(-1)).toMatchObject({ row: null, walk: null, seed: null });
+  });
+
+  it('the detail mounts only once seasons has answered; never while loading or failed', () => {
+    h.answers[SEASONS] = () => undefined;
+    const { unmount } = mount();
+    expect(h.detail).toEqual([]);
+    expect(slot('season-detail-loading')).toBeTruthy();
+    unmount();
+    h.answers[SEASONS] = () => FAILED_READ;
+    mount();
+    expect(h.detail).toEqual([]);
+  });
+
+  it('paging back to the first page drops it from the URL; a press’s landing selects its season, the page dropped', () => {
+    h.search = { season: 2027, page: 3 };
+    mount();
+    const onPage = must(h.detail.at(-1), 'detail').onPage as (n: number) => void;
+    act(() => onPage(0));
+    expect(navigate).toHaveBeenLastCalledWith({
+      to: PATH,
+      search: { season: 2027 },
+      replace: true,
+    });
+    act(() => h.presses.at(-2)?.onSelect?.({ kind: 'season', season: 2027 }));
+    expect(navigate).toHaveBeenLastCalledWith({
+      to: PATH,
+      search: { season: 2027 },
+      replace: true,
+    });
   });
 
   it('a row chosen pushes; a change while one is open replaces', () => {

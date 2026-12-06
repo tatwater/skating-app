@@ -9,6 +9,7 @@ import type { DryRunReceipt, ResumeReceipt, RolloverSeasonsRead } from '../rollo
 import {
   DRY_RUN_56,
   MEASURED,
+  MEASURED_JULY,
   NOW,
   REFUSALS,
   SEASONS,
@@ -110,9 +111,9 @@ describe('Dry run now', () => {
     await flush();
     const words = (dialog() as HTMLElement).textContent ?? '';
     expect(words).toContain('so it’s expensive');
-    expect(words).toContain('about 204 MB over 8,301 pages');
-    expect(words).toContain('took about 3 minutes');
-    expect(words).toContain('24,890 of them last time');
+    expect(words).toContain('about 258 MB over 8,334 pages');
+    expect(words).toContain('took about 43 minutes');
+    expect(words).toContain('25,000 of them last time');
     expect(words).toContain(W.CONFIRM_CHANGES_NOTHING);
   });
 
@@ -123,16 +124,19 @@ describe('Dry run now', () => {
     expect(dialog()).toHaveTextContent(W.COST_UNMEASURED);
   });
 
-  it('landed: the receipt with no Undo, the coming season selected', async () => {
-    mount({ which: 'standing', seasons: SEASONS_FRESH });
+  it('landed: the receipt with no Undo, the coming season selected; its estimate the warning’s', async () => {
+    // The server's receipt carries the read's own measure as `expected`.
+    dryRunStanding.mockResolvedValue({ ...RECEIPT, expected: MEASURED_JULY });
+    mount({ which: 'standing', seasons: SEASONS_JULY_MEASURED });
     fireEvent.click(press());
     await flush();
+    expect(dialog()).toHaveTextContent('took about 43 minutes');
     fireEvent.click(go());
     await flush();
     expect(announce).toHaveBeenCalledWith(
       expect.objectContaining({
         title: W.STARTED,
-        description: W.startedLine('about 3 minutes'),
+        description: W.startedLine('about 43 minutes'),
         undoable: false,
         target: { targetType: 'cronJob', targetId: 'demote inactive bodies at the rollover' },
       }),
@@ -140,6 +144,18 @@ describe('Dry run now', () => {
     expect(onSelect).toHaveBeenCalledWith({ kind: 'season', season: 2027 });
     await waitFor(() => expect(dialog()).toBeNull());
     expect(toasts).not.toHaveBeenCalled();
+  });
+
+  it('landed with nothing measured: no estimate, never a guessed one', async () => {
+    dryRunStanding.mockResolvedValue({ ...RECEIPT, expected: null });
+    mount({ which: 'standing', seasons: SEASONS_FRESH });
+    fireEvent.click(press());
+    await flush();
+    fireEvent.click(go());
+    await flush();
+    expect(announce).toHaveBeenCalledWith(
+      expect.objectContaining({ description: W.startedLine(null) }),
+    );
   });
 
   it.each(Object.entries(REFUSALS))(
@@ -190,7 +206,7 @@ describe('Dry run now', () => {
     mount({ which: 'standing', seasons: SEASONS_JULY_MEASURED });
     fireEvent.focus(press());
     const tip = await screen.findByText(
-      new RegExp(W.lastPressed('Today 11:20').replace('.', '\\.')),
+      new RegExp(W.lastPressed('Today 10:10').replace('.', '\\.')),
     );
     expect(tip.textContent).not.toMatch(/\bby\b/);
   });
