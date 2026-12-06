@@ -8,14 +8,18 @@ import type { Receipt } from '../../../shell/undo';
 import type { DryRunReceipt, ResumeReceipt, RolloverSeasonsRead } from '../rolloversModel';
 import {
   DRY_RUN_56,
+  DRY_RUNNING,
   MEASURED,
   MEASURED_JULY,
   NOW,
+  PASS_DONE,
   REFUSALS,
+  rowOf,
   SEASONS,
   SEASONS_FRESH,
   SEASONS_JULY_MEASURED,
   SEASONS_STOPPED,
+  seasonsOf,
   ZONE,
 } from './seasonFixtures';
 import * as W from './seasonWords';
@@ -94,6 +98,27 @@ describe('Dry run now', () => {
     fireEvent.click(go());
     await flush();
     expect(dryRunStanding).toHaveBeenCalledTimes(1);
+  });
+
+  it('a refusal arriving while the confirm is open closes it; it never reopens by itself', async () => {
+    const { rerender } = mount({ which: 'standing', seasons: SEASONS_FRESH });
+    fireEvent.click(press());
+    await flush();
+    expect(dialog()).not.toBeNull();
+    // Someone else's dry run starts: the press is held and the confirm goes.
+    const going = seasonsOf({
+      seasons: [rowOf(2027, { dryRun: DRY_RUNNING }), rowOf(2026, { pass: PASS_DONE })],
+      lastMeasured: null,
+      lastDryRunPress: null,
+    });
+    rerender(<Harness which="standing" seasons={going} />);
+    await flush();
+    expect(dialog()).toBeNull();
+    // It fails (no week's wait): the press is open again, and the confirm stays shut.
+    rerender(<Harness which="standing" seasons={SEASONS_FRESH} />);
+    await flush();
+    expect(dialog()).toBeNull();
+    expect(dryRunStanding).not.toHaveBeenCalled();
   });
 
   it('Cancel writes nothing', async () => {

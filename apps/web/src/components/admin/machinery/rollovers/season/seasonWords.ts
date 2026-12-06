@@ -76,6 +76,8 @@ export const standingTitle = (applied: boolean) =>
 export const NO_WALK_PREVIEW =
   'No dry run yet for next July. Dry run now, on the Corpus standing row, previews it.';
 export const NO_WALK_PAST = 'No July pass on record for this season.';
+/** A season asked by URL that the page's read doesn't cover. */
+export const OUT_OF_RANGE = 'This season is outside the ones this page reads.';
 export const NO_WALK_NOT_YET = 'The July pass hasn’t run yet for this season.';
 export const pagesWords = (pages: number) => `${n(pages)} ${pages === 1 ? 'page' : 'pages'}`;
 export const NOTHING_WRITTEN = 'nothing written';
@@ -105,7 +107,7 @@ export const RETRY_NEXT_CHECK = `The next daily check, at ${STANDING_CHECK_TIME}
 export const RETRY_AFTER_QUIET = `Once it’s been quiet ${STALE_HOURS} hours, the next daily check starts it again.`;
 /** A July walk that failed too late for a check before 15 July (`nextJuly`; no press, D419). */
 export const RETRY_NEXT_JULY =
-  'The July window has closed, so it waits for next July’s pass. There’s nothing to press for it.';
+  'No daily check is left in this July’s window, so it waits for next July’s pass. There’s nothing to press for it.';
 export const DRY_STOPPED =
   'Its numbers stop there. A dry run that didn’t finish starts no week’s wait, so another can start once July’s window allows.';
 export const DRY_QUIET = `Once it’s been quiet ${STALE_HOURS} hours, Dry run now can start a fresh one.`;
@@ -199,7 +201,6 @@ export const passEnded = (open: number) => `Ended with ${n(open)} undecided`;
 export const stepsWords = (steps: number) => `${n(steps)} ${steps === 1 ? 'step' : 'steps'}`;
 export const steppedOver = (bodies: number) =>
   `${n(bodies)} ${bodies === 1 ? 'body' : 'bodies'} stepped over`;
-export const byHandRun = 'its last run started by hand';
 export const CORPUS_DECIDE = 'Decide in Corpus';
 export const CORPUS_DECISIONS = 'Its decisions in Corpus';
 

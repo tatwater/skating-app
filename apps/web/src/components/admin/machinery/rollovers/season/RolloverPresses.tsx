@@ -1,4 +1,4 @@
-import { type ReactNode, useRef, useState } from 'react';
+import { type ReactNode, useEffect, useRef, useState } from 'react';
 
 import {
   AlertDialog,
@@ -104,6 +104,11 @@ function DryRunPress({
   const busy = useRef(false);
   const refusal = dryRunRefusal(seasons, now);
   const pressed = seasons.lastDryRunPress;
+  // A refusal that arrives while the confirm is open closes it for good: when the refusal clears,
+  // the confirm never comes back on its own (it is one click from a whole-corpus walk).
+  useEffect(() => {
+    if (refusal !== null && !busy.current) setOpen(false);
+  }, [refusal]);
   if (refusal !== null) {
     return (
       <Tooltip>

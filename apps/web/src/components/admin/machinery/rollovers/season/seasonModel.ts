@@ -4,6 +4,7 @@ import {
   RETENTION_REASONS,
   type RetentionReason,
   ROLLOVER_REFUSALS,
+  recurrenceWindow,
   rolloverCountdown,
   runLiveness,
   seasonStartMs,
@@ -13,7 +14,7 @@ import {
 } from '@skating/core';
 import { overviewHref } from '../../../overview/overviewLinks';
 import { dayMonth } from '../../../shell/consoleTime';
-import { clock, quietWords, tookWords } from '../../runs/runFormat';
+import { clock, tookWords } from '../../runs/runFormat';
 import { passRunLiveness, passStopped } from '../passRule';
 import type {
   MeasuredWalk,
@@ -21,7 +22,7 @@ import type {
   RolloverSeasonsRead,
   StandingRunRow,
 } from '../rolloversModel';
-import { walkStateOf } from '../rolloversPageModel';
+import { quietWords, walkStateOf } from '../rolloversPageModel';
 import { SEED_COUNTS } from '../rolloversWords';
 import * as W from './seasonWords';
 
@@ -122,12 +123,18 @@ export function walkState(
     now,
   );
   if (!failed && walk.status === 'succeeded') return { kind: 'done' };
-  if (!failed && (live.state === 'running' || live.state === 'notRecorded')) {
+  // Past the stale bound (core's `standingWalkGoing`, the row's and the server's one rule) a
+  // `running` row is dead, however its beats read: it says where it stopped, never *Running*.
+  const dead = !failed && walkStateOf(walk, now) === 'stopped';
+  if (!failed && !dead && (live.state === 'running' || live.state === 'notRecorded')) {
     return { kind: 'running', line: W.runningLine(walk.counts.pages, walk.counts.scanned) };
   }
   const lines: string[] = [];
-  if (failed) {
+  if (failed || dead) {
     lines.push(W.stoppedAt(walk.counts.pages, walk.counts.scanned));
+    if (dead && 'quietMs' in live && live.quietMs !== null) {
+      lines.push(W.quietFor(quietWords(live.quietMs)));
+    }
   } else if (live.state === 'late' || live.state === 'stalled' || live.state === 'waiting') {
     lines.push(W.runningLine(walk.counts.pages, walk.counts.scanned));
     lines.push(W.quietFor(quietWords(live.quietMs)));
@@ -143,10 +150,10 @@ export function walkState(
       progressAt: walk.progressAt,
     });
     if (retry === 'nextJuly') lines.push(W.RETRY_NEXT_JULY);
-    else if (failed) lines.push(W.RETRY_NEXT_CHECK);
+    else if (failed || dead) lines.push(W.RETRY_NEXT_CHECK);
     else if (live.state !== 'late') lines.push(W.RETRY_AFTER_QUIET);
   } else if (!walk.applied) {
-    if (failed) lines.push(W.DRY_STOPPED);
+    if (failed || dead) lines.push(W.DRY_STOPPED);
     else if (live.state !== 'late') lines.push(W.DRY_QUIET);
   }
   return { kind: 'trouble', lines };
@@ -352,9 +359,8 @@ function listFacts(walk: StandingRunRow, state: WalkState, season: number | null
         ? 'empty'
         : state.kind === 'running'
           ? 'soon'
-          : dormant === null && state.kind !== 'done'
-            ? 'soon'
-            : 'noneKept';
+          : // A walk that failed or stopped makes no more pages: never *the first page shows up*.
+            'noneKept';
   return {
     runId: walk.runId,
     applied: walk.applied,
@@ -413,7 +419,11 @@ export function recurrenceViewOf(
   const { current } = rolloverCountdown(now);
   if (pass === null) {
     return {
-      line: row.season > current ? W.PASS_NOT_STARTED : W.PASS_NONE_PAST,
+      // Inside 1–7 July before the check has started it: not started, never *none on record*.
+      line:
+        row.season > current || (row.season === current && recurrenceWindow(now).inWindow)
+          ? W.PASS_NOT_STARTED
+          : W.PASS_NONE_PAST,
       tone: 'default',
       facts: [],
       link: null,
@@ -600,7 +610,8 @@ export function detailViewOf({
   const state = shown === null ? null : walkState(shown, now, windowEnd, timeZone);
   const noWalk = preview
     ? W.NO_WALK_PREVIEW
-    : now < seasonStartMs(row.season)
+    : now < seasonStartMs(row.season) ||
+        (row.season === rolloverCountdown(now).current && standingWindow(now).inWindow)
       ? W.NO_WALK_NOT_YET
       : W.NO_WALK_PAST;
   return {

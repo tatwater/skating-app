@@ -148,6 +148,7 @@ export const CHIP = {
   running: 'Running',
   done: 'Done',
   notRun: 'Not run',
+  notYet: 'Not yet',
   failed: 'Failed',
   stopped: 'Stopped',
   ended: 'Ended',
@@ -179,6 +180,8 @@ export const passWaiting = (waiting: number) =>
 export const PASS_DONE = 'pass done';
 export const passEnded = (undecided: number) => `pass ended with ${n(undecided)} undecided`;
 export const NEITHER_RAN = 'Neither job ran';
+/** This July's row inside the window before the first daily check. */
+export const NOT_STARTED_YET = 'Neither job has started yet';
 export const PASS_BY_HAND = 'pass run by hand';
 export const julyOf = (season: number) => `Jul ${season}`;
 
@@ -242,6 +245,7 @@ export const BADGE = {
   preview: 'Preview',
   done: 'Done',
   notRun: 'Not run',
+  notYet: 'Not yet',
   failed: 'Failed',
   stopped: 'Stopped',
   ended: 'Ended',
@@ -261,12 +265,6 @@ export const CRON_BAR = 'This cron';
 export const SCHEDULE_ONLY_REASON = {
   standing: 'It acts only 1–14 July. Dry run now previews it any other time.',
   recurrence: 'It acts only 1–7 July. A stopped pass picks up from its row.',
-} as const;
-/** An empty tab: a quiet check writes no run, so the strip is where the checks show. */
-export const EMPTY_RUNS = {
-  all: 'Nothing to do yet — its checks are on the strip',
-  worked: 'Nothing to do yet — its checks are on the strip',
-  failed: 'No failed runs in the last 35 days',
 } as const;
 export const COUNT_LABELS: Readonly<Record<string, string>> = { started: 'walks started' };
 export const STRIP_DAYS = 35;

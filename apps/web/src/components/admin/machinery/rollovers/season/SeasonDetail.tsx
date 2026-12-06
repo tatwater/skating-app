@@ -149,7 +149,7 @@ export function SeasonDetailView({
           data-slot="season-out-of-range"
           className="m-0 pt-(--space-3_5) text-trim text-row leading-body text-fg2"
         >
-          {W.NO_WALK_PAST}
+          {W.OUT_OF_RANGE}
         </p>
       )}
     </div>

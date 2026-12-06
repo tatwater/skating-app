@@ -350,16 +350,17 @@ export function standingDurationOf(
   const july = thisRow?.standing ?? null;
   const dry = rowOf(seasons, next)?.dryRun ?? null;
   const measured = seasons.lastMeasured;
+  const dryGoing = dry !== null && walkStateOf(dry, now) === 'going';
   if (july !== null && thisRow !== null) {
     const state = walkStateOf(july, now);
     if (state === 'going') return liveWalkView(july, measured, now, timeZone);
-    if (state === 'failed' || state === 'stopped') {
+    // A dry run pressed after the window shows live over this July's trouble (the tile, the list and
+    // the season's detail keep saying it failed); inside the window none can start.
+    if ((state === 'failed' || state === 'stopped') && !dryGoing) {
       return troubleWalkView(thisRow, july, measured, now, timeZone);
     }
   }
-  if (dry !== null && walkStateOf(dry, now) === 'going') {
-    return liveWalkView(dry, measured, now, timeZone);
-  }
+  if (dry !== null && dryGoing) return liveWalkView(dry, measured, now, timeZone);
   const base = expectedView(measured, timeZone);
   if (dry !== null && (measured === null || dry.startedAt > measured.finishedAt)) {
     const state = walkStateOf(dry, now);
@@ -676,7 +677,7 @@ export function inThisJuly(row: RolloverSeasonRow | null, now: number): boolean 
   if (standingWindow(now).inWindow) return true;
   if (row === null) return false;
   if (row.standing !== null && walkStateOf(row.standing, now) === 'going') return true;
-  return row.pass !== null && row.pass.state === 'computing';
+  return row.pass !== null && row.pass.state === 'computing' && !passStopped(row.pass, now);
 }
 
 /** The season the list's first row is, and the page's default selection. */
@@ -738,7 +739,8 @@ function seasonParts(row: RolloverSeasonRow, now: number) {
     }
     if (pass.run?.trigger === 'manual') parts.push({ text: R.PASS_BY_HAND });
   }
-  const order: SeasonStatus[] = ['running', 'failed', 'stopped', 'ended', 'done'];
+  // Trouble first, as the head's tile ranks it: a failed walk beside a computing pass is Failed.
+  const order: SeasonStatus[] = ['failed', 'stopped', 'running', 'ended', 'done'];
   const status = order.find((s) => states.includes(s)) ?? 'notRun';
   return { parts, status, byHand: pass?.run?.trigger === 'manual' };
 }
@@ -787,16 +789,18 @@ function nextRowOf(row: RolloverSeasonRow, now: number): ListRowView {
 
 function seasonRowOf(row: RolloverSeasonRow, section: 'now' | 'past', now: number): ListRowView {
   const { parts, status, byHand } = seasonParts(row, now);
+  // Inside July's window before the first check: not yet, never *didn't run*.
+  const notYet = status === 'notRun' && section === 'now' && standingWindow(now).inWindow;
   return {
     id: seasonRowId(row.season),
     section,
     selection: { kind: 'season', season: row.season },
     title: R.into(seasonSpan(row.season)),
     chips: [
-      STATUS_CHIP[status],
+      notYet ? { text: R.CHIP.notYet, tone: 'dim' as const } : STATUS_CHIP[status],
       ...(byHand ? [{ text: R.CHIP.byHand, tone: 'default' as const }] : []),
     ],
-    sub: parts.length === 0 ? [{ text: R.NEITHER_RAN }] : parts,
+    sub: parts.length === 0 ? [{ text: notYet ? R.NOT_STARTED_YET : R.NEITHER_RAN }] : parts,
     meta: R.julyOf(row.season),
   };
 }
@@ -1006,7 +1010,11 @@ export function detailHeadOf(
       done: { text: R.BADGE.done, tone: 'default' },
       notRun: { text: R.BADGE.notRun, tone: 'dim' },
     };
-    return { title, date, badge: BADGES[status] };
+    const notYet =
+      status === 'notRun' &&
+      row.season === rolloverCountdown(now).current &&
+      standingWindow(now).inWindow;
+    return { title, date, badge: notYet ? { text: R.BADGE.notYet, tone: 'dim' } : BADGES[status] };
   }
   const dry = selectedWalkOf(seasons, selection);
   if (dry !== null) {
