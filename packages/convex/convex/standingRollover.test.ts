@@ -20,9 +20,11 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
 import { DOC_MAX, ReadBudget } from './lib/readBudget';
+import * as recurringWork from './lib/recurringWork';
 import * as libStanding from './lib/standing';
 import schema from './schema';
 import {
+  CARRIED_ITEM,
   DEAD_WALK_ERRORS,
   ROLLOVER_BODY_ITEM,
   ROLLOVER_PAGE_CEILING,
@@ -577,6 +579,35 @@ describe('a walk killed outright (D418): the next try lists every body this July
       ]),
     );
   }, 120_000);
+
+  test('a carried body is read only with room under the ceiling: a page without it is retried smaller', async () => {
+    const JULY = 2027;
+    const T0 = Date.UTC(JULY, 6, 2, 3, 5);
+    vi.useFakeTimers({ now: T0 });
+    const t = harness();
+    const ids: Id<'waterBodies'>[] = [];
+    for (let i = 0; i < 4; i++) {
+      ids.push(
+        await seedBody(t, `Carried ${i}`, 1_000 * (i + 1), {
+          dormant: { since: T0, reason: 'inactive' },
+        }),
+      );
+    }
+    // The first carried body finds no room: its page throws and is read again smaller.
+    const affords = vi.spyOn(recurringWork, 'affords');
+    affords.mockImplementationOnce(async (_ctx, item) => item !== CARRIED_ITEM);
+    await t.action(internal.standing.runStandingRollover, {
+      season: JULY,
+      apply: true,
+      carrySince: T0,
+    });
+    expect(affords.mock.calls.some(([, item]) => item === CARRIED_ITEM)).toBe(true);
+    const [run] = await runsOf(t);
+    if (!run) throw new Error('no run');
+    const listed = (await pagesOf(t, run._id)).flatMap((p) => p.entries.map((e) => e.waterBodyId));
+    expect([...listed].sort()).toEqual([...ids].sort());
+    expect(run.counts).toEqual(expect.arrayContaining([{ name: 'carried', value: 4 }]));
+  });
 
   test('a continuation of a run closed meanwhile walks no further', async () => {
     vi.useFakeTimers();

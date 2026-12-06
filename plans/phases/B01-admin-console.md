@@ -30271,9 +30271,9 @@ a host load average of 2–7.
   at its cap (five heaviest bodies, one transaction) read 1.64 MB, 76 documents, 0.020 s. A going-dormant
   page of 500 entries with 120 four-byte names is 312 KB as returned, 500 items.
 - **The reads and the presses.** `dormantPage` at that page: 3 documents, 297 KB, 0.013 s. `seasons`:
-  4 documents, 3.3 KB (bound: 5 seasons × the pass, its run and two walk rows, 5 seeds and one audit row
-  — 31 documents; a walk row keeps no failure sample, so the 3.5 MB worst S-B measured, nine-tenths of it
-  first pages, is gone). `dryRunStanding`: 3 documents, 2.8 KB; its receipt `expected: null` before any
+  4 documents, 3.3 KB (bound: 5 seasons × the pass, its run and two walk rows, 5 seeds, one audit row
+  and, since Greptile's review, the last measure's own read of ≤ 15 walk rows — 46 documents; a walk row
+  keeps no failure sample, so the 3.5 MB worst S-B measured, nine-tenths of it first pages, is gone). `dryRunStanding`: 3 documents, 2.8 KB; its receipt `expected: null` before any
   measure. Refused as built: a second press within the week (`dryRunRecent`), a press during the July
   pass, a moderator; *Resume the pass* with no pass this season (`passNotStopped`).
 - **Not run on the backend**: the check firing (December); the final code's restart path end to end
@@ -30281,7 +30281,13 @@ a host load average of 2–7.
   limit beyond user compute. Codegen over the branch equaled the committed `_generated` before the seed
   module and after it was deleted.
 
-**Size**: ~4,800 lines over 31 files, under the guide.
+**Greptile's review** (4/5): a newer dry run that failed, or one still running, hid the last measure
+from the warning and the receipt — the measure now has its own read, the newest five walks of each of
+the three campaigns; and a restart page's carried bodies read their library rows without checking the
+page's room, so a page mixing a decision and two carried bodies could pass the ceiling — each carried
+read now asks first, and a page without room is retried smaller. Each with a test.
+
+**Size**: ~4,900 lines over 31 files, under the guide.
 
 **Gates**: `pnpm check-types`; Biome; core; guards; the convex suites for standing, rollovers,
 recurring jobs, cron runs and reports, machinery and corpus passes, then the full convex suite once.

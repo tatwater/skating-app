@@ -62,7 +62,7 @@ import { DRY_RUN_NOTE } from './importRuns';
 import { requireCapability } from './lib/auth';
 import { resolveSurvivor } from './lib/bodies';
 import { isProdDeployment } from './lib/deployment';
-import { OverBudget, ReadBudget, sizePage } from './lib/readBudget';
+import { DOC_MAX, OverBudget, ReadBudget, sizePage } from './lib/readBudget';
 import {
   affords,
   asItem,
@@ -480,7 +480,14 @@ export const demoteInactiveBodies = internalMutation({
       // had is cleared as `rolloverOne` would (an applied run only).
       if (!isActive(body)) {
         if (applied && madeDormantThisJuly(body, carrySince)) {
-          // An earlier try made it dormant and may have died before keeping its entry.
+          // An earlier try made it dormant and may have died before keeping its entry. Its entry
+          // reads its library row, so the page checks it has room first, as before a decision.
+          if (
+            !(await affords(ctx, CARRIED_ITEM)) ||
+            !(await affordsUnderCeiling(ctx, CARRIED_ITEM))
+          ) {
+            throw new OverBudget('standing.demoteInactiveBodies: a page that could not finish');
+          }
           demoted++;
           carried++;
           dormant.push({ waterBodyId: body._id, ...(await dormantFactsOf(ctx, body)) });
@@ -568,6 +575,12 @@ export const ROLLOVER_BODY_ITEM: ItemBudget = {
   reserve: { bytesRead: 1 * MiB, documentsRead: 100, databaseQueries: 50, documentsWritten: 100 },
 };
 const BODY_ITEM = ROLLOVER_BODY_ITEM;
+
+/** A carried body's entry: its library row's read, one worst-case document (D418). */
+export const CARRIED_ITEM: ItemBudget = {
+  limits: { bytesRead: DOC_MAX, documentsRead: 2, databaseQueries: 2, documentsWritten: 0 },
+  reserve: { bytesRead: 0, documentsRead: 0, databaseQueries: 0, documentsWritten: 0 },
+};
 
 const LIMIT_KEYS = ['bytesRead', 'documentsRead', 'databaseQueries', 'documentsWritten'] as const;
 

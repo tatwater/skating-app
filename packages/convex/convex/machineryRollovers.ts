@@ -35,14 +35,15 @@
  * **Cost**, measured on a throwaway local backend over 25,000 bodies (B01-8h-2a's proof; the half bound
  * is ~16,000 documents, ~8 MiB, well under 4,096 ranges, 1 s):
  *
- * - `seasons`: five seasons × (the pass row, its run row, two `importRuns` rows), ≤ 5 seed rows and the
- *   newest press's audit row — at most 31 documents and 32 ranges; a walk row keeps no failure sample,
- *   so it stays small (measured 4 documents, 3.3 KB). One call a page open; it changes only in July and
- *   on a press.
+ * - `seasons`: five seasons × (the pass row, its run row, two `importRuns` rows), ≤ 5 seed rows, the
+ *   newest press's audit row and the last measure's three ranges of ≤ 5 walks — at most 46 documents
+ *   and 35 ranges; a walk row keeps no failure sample, so it stays small (measured before the measure
+ *   had its own read: 4 documents, 3.3 KB). One call a page open; it changes only in July and on a
+ *   press.
  * - `dormantPage`: the run's row and one page — at 500 entries with 120 four-byte names 297 KB read, 3
  *   documents, 0.013 s.
- * - `dryRunStanding`: three `importRuns` rows (the newest dry runs into next July and this one, this
- *   season's July pass) — 3 documents, 2.8 KB measured; writes its run row and the audit row (and closes
+ * - `dryRunStanding`: the newest dry run into next July and this season's July pass, then the last
+ *   measure's ≤ 15 walk rows — 3 documents, 2.8 KB measured before that read; writes its run row and the audit row (and closes
  *   a dead dry run); schedules one. The walk it starts read 204.5 MB over 8,338 pages.
  * - `resumePass`: the pass row, its run, one queue row, and the July path's run record — 2.3 KB, 8
  *   documents, 5 written (S-B's proof).
@@ -67,7 +68,13 @@ import { passOf, rollover } from './corpusPasses';
 import { isDryRunRow } from './importRuns';
 import { composed, writeAudit } from './lib/audit';
 import { requireCapability } from './lib/auth';
-import { closeDeadWalk, DEAD_WALK_ERRORS, newestWalk, rolloverStartArgs } from './standing';
+import {
+  closeDeadWalk,
+  DEAD_WALK_ERRORS,
+  newestWalk,
+  rolloverCampaignId,
+  rolloverStartArgs,
+} from './standing';
 
 /** Seasons before the asked one that `seasons` reads (the asked one and the next are always read). */
 export const SEASONS_BACK = 3;
@@ -341,6 +348,35 @@ export function lastMeasuredOf(
   return best;
 }
 
+/** How many of each campaign's newest walks the last measure is looked for among. */
+export const MEASURE_LOOKBACK = 5;
+
+/**
+ * **The last measured walk, read on its own** — not only the newest attempt, which a running or failed
+ * walk would hide: the newest {@link MEASURE_LOOKBACK} walks of the coming July's dry runs, this July's
+ * dry runs and this July's pass (`importRuns.by_campaign`, desc, three ranges, ≤ 15 small rows).
+ */
+export async function lastMeasuredWalk(
+  ctx: QueryCtx,
+  season: number,
+): Promise<Infer<typeof measuredWalkView> | null> {
+  const runs: ImportRun[] = [];
+  for (const [into, applied] of [
+    [season + 1, false],
+    [season, false],
+    [season, true],
+  ] as const) {
+    runs.push(
+      ...(await ctx.db
+        .query('importRuns')
+        .withIndex('by_campaign', (q) => q.eq('campaignId', rolloverCampaignId(into, applied)))
+        .order('desc')
+        .take(MEASURE_LOOKBACK)),
+    );
+  }
+  return lastMeasuredOf(runs);
+}
+
 /** The season a walk's campaign id names (`standing.rolloverCampaignId`), or `null`. */
 function seasonOfCampaign(campaignId: string | undefined): number | null {
   const m = /^standing-rollover-(\d+)(-dry)?$/.exec(campaignId ?? '');
@@ -405,7 +441,6 @@ export const seasons = query({
     await requireCapability(ctx, 'machinery.read');
     if (!Number.isInteger(season)) throw new Error('machineryRollovers.seasons: a whole season');
     const out: Infer<typeof rolloverSeasonView>[] = [];
-    const walks: (ImportRun | null)[] = [];
     for (let s = season + 1; s >= season - SEASONS_BACK; s--) {
       const pass = await ctx.db
         .query('corpusPasses')
@@ -413,7 +448,6 @@ export const seasons = query({
         .first();
       const standing = await newestWalk(ctx, s, true);
       const dryRun = await newestWalk(ctx, s, false);
-      walks.push(standing, dryRun);
       out.push({
         season: s,
         standingWindowEndMs: standingWindow(seasonStartMs(s)).windowEndMs,
@@ -430,7 +464,7 @@ export const seasons = query({
     return {
       seasons: out,
       seeds: seeds.map(seedOf),
-      lastMeasured: lastMeasuredOf(walks),
+      lastMeasured: await lastMeasuredWalk(ctx, season),
       lastDryRunPress: await lastDryRunPressOf(ctx),
     };
   },
@@ -532,7 +566,7 @@ export const dryRunStanding = mutation({
     if (dry !== null && dry.status === 'running') {
       await closeDeadWalk(ctx, dry, now, DEAD_WALK_ERRORS.dryRun);
     }
-    const expected = lastMeasuredOf([dry, july, await newestWalk(ctx, current, false)]);
+    const expected = await lastMeasuredWalk(ctx, current);
     // The press opens the run, in its own transaction and with the walk's own arguments: a second
     // press landing beside this one read the same campaign range, so it conflicts, retries, and reads
     // this row running — one run.

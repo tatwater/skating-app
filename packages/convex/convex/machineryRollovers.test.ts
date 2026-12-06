@@ -902,6 +902,37 @@ describe('dryRunStanding', () => {
     });
   });
 
+  test('a measure survives a newer attempt that failed or is running: the receipt and the read keep it', async () => {
+    const t = harness();
+    const admin = await seedPerson(t, 'admin', 'admin');
+    const measured = await seedWalk(t, NEXT, false, {
+      startedAt: NOW - 20 * DAY,
+      finishedAt: NOW - 20 * DAY + HOUR,
+      counts: [
+        { name: 'pages', value: 8_300 },
+        { name: 'documentsRead', value: 51_000 },
+        { name: 'bytesRead', value: 200_000_000 },
+      ],
+      notes: [DRY_RUN_NOTE],
+    });
+    // Newer, and failed: it starts no wait, and it must not hide the measure.
+    await seedWalk(t, NEXT, false, {
+      status: 'failed',
+      startedAt: NOW - 2 * DAY,
+      finishedAt: NOW - 2 * DAY + HOUR,
+      notes: [DRY_RUN_NOTE],
+    });
+    const { lastMeasured } = await admin.as.query(api.machineryRollovers.seasons, {
+      season: SEASON,
+    });
+    expect(lastMeasured).toMatchObject({ runId: measured, bytesRead: 200_000_000 });
+    const receipt = await admin.as.mutation(api.machineryRollovers.dryRunStanding, {});
+    expect(receipt.expected).toMatchObject({ runId: measured, documentsRead: 51_000 });
+    // And while the new one runs, the read still has it.
+    const during = await admin.as.query(api.machineryRollovers.seasons, { season: SEASON });
+    expect(during.lastMeasured).toMatchObject({ runId: measured });
+  });
+
   test('a dry run that stopped answering is closed as the next one starts', async () => {
     const t = harness();
     const admin = await seedPerson(t, 'admin', 'admin');
