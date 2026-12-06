@@ -30179,6 +30179,8 @@ founder, 2026-12-05): the page names its differences from the board.*
 - **V1 (a)** a guarded *Dry run now* (D413); **V2 (c)** every going-dormant body kept, in pages (D410);
   **V3 (a)** the recurrence half links to Corpus (D415); **V4 (a)** *Resume the pass* only for a stopped
   pass (D414).
+- The founder, 2026-12-05: board 6.7 is not redrawn (the page names its departures), and the first dry
+  run on dev is his own press (D423).
 - The founder, 2026-12-05: *Dry run now* walks the whole corpus exactly as the July pass does, and the
   page warns that it is expensive (D409); a standing pass that fails after 14 July waits for next July,
   with no new press (D419); *Resume the pass* is the recurrence pass's only, and a failed dry run starts
@@ -30298,9 +30300,132 @@ reading the move as a late spell; Ma250); then one dry run, by the founder's own
 reads the whole corpus (~205 MB at 25,000 bodies here, about a fifth of the free plan's month) — so the
 page has real numbers.
 
+##### What B01-8h-2b's build found
+
+*8h-2b, the page (the page's seams, W-A's page and W-B's season detail and presses, integrated on
+`b01-8h2b-page`, stacked on #233's `b01-8h2a-record` at `7a7b38178`, itself on #232 — both open when
+this PR opened, so it merges after them, in that order, and is restacked onto main with `git rebase
+--onto origin/main 7a7b38178` once they squash).* W-A fast-forwarded and W-B merged in; their
+territories were disjoint. Then the seams, the turn-on and the governor's calls (D420–D423):
+
+- **Wired as W-B asked.** The route mounts `SeasonDetail` only once `seasons` has answered (`row:
+  null` is *outside the read's range*, never loading), handed the season's row — or a *By hand* dry
+  run with its season's row (*Use counts from*), or the standing seed — through one picker
+  (`detailInputOf`); its pane is a flex column under the head; paging back to the first page drops
+  `page` from the URL; a press's landing selects its season (`onSelect`), the page dropped. The page's
+  story board draws W-B's own views over a fake read and a fake server whose receipt carries the
+  read's own `lastMeasured`, as the server's does.
+- **Turned on** as Analytics was (#231): `HEALTH_FAMILY_PAGE.rollovers` is `built`; the sidebar's
+  *Rollovers* lane (Convex) sits between Notifications and Analytics, its tail the worse of the two
+  crons' verdicts from the console's one summary; Health's rows, the Overview's `cronPath`, the audit
+  feed's cron links and Health's old `?job=` (Ma105) open `/admin/machinery/rollovers?job=…`, the runs
+  drawer on that cron. Health's search kept a rollover cron as its drawer example; it is *reset lapsed
+  suspensions* (People, no page) now. The writers' inventory gains `useRolloverPresses`. The drawer's
+  empty-tab words (S2) are not threaded: the drawer folds the 35 quiet checks into one row, so an empty
+  tab shows only with no checks at all; the words are gone. S3 (the standing tick's run carries no walk
+  id, so its drawer row can't link the walk) is Ma261. Mutation-checked: the family back to `mocked`
+  fails core's test and four web files.
+- **One rule for each state** (D420). The builders' two stopped rules disagreed on a run with no
+  progress stamp; `passRule.passStopped` is the one now, called by the row, the tile, the chip, the
+  detail and *Resume the pass*, with a property that ties them at every instant. The detail's walk
+  stats read the row's `walkStateOf` (a failed walk said *Stopped* on the detail beside *Failed* on the
+  row, the tile and the badge), and a walk marked failed is failed on the row too.
+- **The seed's tallies** are worded only for the names `standing.ts` writes (D422): the guessed names
+  (`retained`, `shelved`, `wouldDemote`, `keptActive`…) are gone, and the run's label, which carries a
+  build token (*A07b*), is never drawn.
+- **Days** (D421): an event's day is the viewer's now (a dry run's or seed's day, what measured the
+  expected time, a pass computed), where W-A had UTC days; a season's stay UTC. The head says which is
+  which once; the gates no longer repeat *UTC* on their days. Tested in UTC, UTC+14 and UTC−12.
+- **The governor's other calls, as built**: the going-dormant list starts closed and reads nothing
+  until opened (at once when the URL names a later page); the gate says *never during 1–14 July*; the
+  middle tile reads *Last July* outside July; the pager stays W-B's (the only other hand-rolled pair on
+  main, the Imagery tab's, steps frames, not a list's pages) and is registered with the split bar, the
+  wider label column and W-A's `RunBar` (Ma262).
+- **The expense warning** (the founder's ruling, D409): its numbers are `seasons.lastMeasured`'s, and
+  the landing toast's *when it's done* is the receipt's `expected`, the same measure (a story and a test
+  check both say *about 66 minutes* for the proof's walk); with no measure it says so. The confirm can't
+  be skipped (mutation-checked: a press that writes fails three tests). The builders' fixtures claimed a
+  whole walk of 25,000 bodies took about three minutes; they carry the proof's pace now (66 minutes and
+  8,338 pages for the dry run, 43 minutes and 258 MB for the July pass, 66 pages for 23,611). Its words:
+  *Start a dry run now?* — *It reads every lake's record (25,000 of them last time), the same walk the
+  July pass makes, so it's expensive. The last full walk, a dry run on 14 Oct, read about 205 MB over
+  8,338 pages and took about 66 minutes.* — *It changes nothing: no body goes dormant. It writes only
+  its own record and its list of what would.* — *Once it finishes, the next one waits 7 days.*; unmeasured,
+  *It reads every lake's record, the same walk the July pass makes, so it's expensive. It hasn't been
+  measured here yet, so there's no size to show.*; landed, *Dry run started* — *Its numbers show up on
+  next July's preview when it's done, in about 66 minutes if it runs like last time.*
+- **The render-compare** (`machinery-rollovers-v5.html` default, `?live=1` and `?runs=standing` at 1440
+  beside the integrated stories in dark; light against the kit's tokens and the Analytics page; 360;
+  Paper not used; shots in the scratchpad's `8h2/int-b/shots/`). Fixed: the board fixtures drew an empty
+  split (no `retainedBy`) and a failed walk with no list; *about 43 m 00* (now *about 43 m*); on a phone
+  the notes' and gates' 124 px label column squeezed their text to a third (the label sits over its text
+  below `sm`). **Departures from board 6.7, by ruling or the record (not redrawn, D423)**: three head
+  tiles (*Today's checks*, *This July*/*Last July*, *Hazard advisories*) where the board has four with
+  *Live passes so far* and *Demoted so far*; inside July the rows' middle is the window's day (*Day 3 of
+  14*), the bar and the page *118 of about 8,334* where the board has *118 of 250 pages*; real page counts
+  and durations (*about 1 h 6 m*, not *2 m 41 s*); no *by Teagan* anywhere (*Dry run · by hand*); no
+  *Bodies to recompute* tile, no *Hazard recurrence · what it will promote* table and no per-lake
+  *Recompute now* rows (V3: the run and a link to Corpus); the going-dormant list closed until asked,
+  in pages, with *What's dormant now →* for a past July instead of *All 56 in Bodies →*; *What it has*
+  as completeness (*7 of 10*); the gates in the code's words; the seed as *Seed* with its tallies, not
+  its script's label; *Dry run now* disabled with its reason while a dry run this week holds it (the
+  board draws it live); the drawer's rows only where a check did something — the dry runs aren't drawer
+  rows, 35 quiet checks fold into one row, the strip is 35 days not *since 17 Sep*, times in the
+  viewer's clock; the lane's tail the summary's word, never *Early Jul*; no status-bar words of its own;
+  the detail's head title at the kit's detail size where the board's is a small tracked caption.
+- **The local-backend proof** (a throwaway backend, the cached `precompiled-2026-11-21-cf39368`, on
+  127.0.0.1 under a localhost-only `sandbox-exec` profile, an outbound `curl` refused first; its admin
+  key from the binary's keygen, never printed; a dummy issuer; crons stubbed for the push and restored
+  byte for byte; data, keys and `.env.local` deleted after; December's clock). 3,000 bodies through the
+  real import (30 heavy outlines, 300 medium). Produced by the real paths: a July pass into 2026 killed
+  at page 520 (its row closed by the record's own `closeDeadWalk`, called directly since the daily check
+  can't fire in December), its restart with `carrySince` (1,001 pages, 2,400 dormant, 1,291 carried, 5
+  pages), a dry run by the real `dryRunStanding` press (1,001 pages, 300 going dormant of 600 active, 3
+  pages of 120/120/60; a second press refused in the server's words); the seed's row through the run
+  log's own mutations with exactly `standing.ts`' names. Costs from the backend's function log —
+  **`seasons`** 3–8 documents, 2.9–7.5 KB read, 1.1–2.4 KB returned; **`dormantPage`** 3 documents a
+  page, 9–64 KB read (a 500-entry page 64 KB read, 74 KB returned); **`dryRunStanding`** 4 documents, 3.9
+  KB (refused: 3, 2.8 KB). The press's `expected` deep-equals the `lastMeasured` read just before it.
+  Fed through the page's own model, the real answers drew what the boards draw: the failed walk amber
+  with *Got to page 520 · 1,248 went dormant · waits for next July* on the row, *Failed* on the tile, the
+  list and the detail, no press for it; the restart's split ending *Made dormant 2,400 · 1,291 from an
+  earlier try*; the seed's eleven tallies all worded; the warning *…read about 22 MB over 1,001 pages and
+  took about 1 minute*, and the landing's *about 1 minute*. Codegen equaled the committed `_generated`
+  before the module and after. Found: imported bodies carry no completeness, so *What it has* reads *—*
+  for them (the fixtures' *N of 10* is for bodies that have it); a restart's *of N active* counts what
+  its earlier try made dormant (Ma264); with the standing walk done and no recurrence pass, the tile's
+  large word is *Didn't run* (the worse of the two, by W-A's ranking; its line names both). **Not
+  proven**: the page signed in, live (Clerk can't complete offline); the July check firing; a 25,000-body
+  walk's pace (8h-2a's proof has it).
+- **The self-review** (report-only, `xhigh`, over `origin/b01-8h2a-record...b01-8h2b-page`). Fixed,
+  each with a test: a season's chip and badge said *Running* beside a *Failed* tile (trouble first now);
+  a dry run pressed after a failed July never went live on the standing row; the confirm, unmounted by a
+  refusal while open, came back by itself when the refusal cleared — one click from a whole-corpus walk
+  (mutation-checked); inside July before the first check the list and detail said nothing ran (*Not
+  yet*); a dead walk read *Running* in the detail and promised a first page; a walk failing on 14 July
+  before midnight said the window had closed; a stopped pass held its season under *This July* for
+  months; a season outside the read said no July pass ran; two quiet formatters. Left, with reasons: the
+  drawer ignores `?run=` (the shared drawer can't open a run; Ma260); for up to ten minutes after 1 July
+  00:00 UTC the read is still keyed on the old season, so *Next* is missing until Machinery's read clock
+  ticks (the governor's call to key it there; Ma263).
+- **Greptile's review** (4/5): a season where one job ran and the other never did read *Done* on its
+  chip and badge while the tile said *Didn't run*. A job with no record in a season already begun now
+  counts — *Not yet* inside its window, *Not run* after — with a test for either job missing.
+- **Size**: ~10,000 lines over ~50 files, past the ~5,000 guide: the page, its two builders' halves,
+  their fixtures, stories and tests, and the turn-on are one review (D408 put the record in #233).
+- **Gates**: `pnpm check-types`; Biome; core; guards; the web unit suite in both projects; the Storybook
+  tests for Rollovers, its season detail and presses, the sidebar, Health and the Overview's parts; the
+  page's units in UTC, UTC+14 and UTC−12. No Convex file changed. CI runs the full suites.
+- **After-merge steps on dev**, in order: (1) with the founder's go-ahead, `convex dev --once` from main
+  when dev is quiet — this deploys #232 and #233 too, no backfill; the web deploys with Vercel on merge.
+  (2) The founder's own first press of *Dry run now* (D423): it reads the whole corpus, about 205 MB at
+  25,000 bodies, and changes nothing; its numbers then fill the preview and the warning. (3) His look:
+  the sidebar's *Rollovers* lane, the head, the two rows, *By season*, a season's detail and its list,
+  Health's and the Overview's links landing here.
+
 #### Machinery follow-ups (the register)
 
-Ruling 20's list, with what each design's reading added (8e's from Ma84; 8e-1's build from Ma93; 8e-2's seams from Ma102, 8e-2's build from Ma106; 8f's from Ma120, 8f-1's build from Ma136; 8f-2's seams from Ma141, 8f-2's build from Ma150; the B01-8 follow-ups from Ma158; 8g-1's design from Ma163, renumbered at 8g-1a's PR; 8g-1a's integration from Ma172; 8g-1b's build from Ma182; 8g-2a's build from Ma202, after B01-3x's Ma189–Ma201; 8g-2b's build from Ma222, after the neighbor search's Ma213–Ma221; 8h-1a's integration from Ma231; 8h-1b's build from Ma242; the record-contention fix from Ma249). Each row says where it would land.
+Ruling 20's list, with what each design's reading added (8e's from Ma84; 8e-1's build from Ma93; 8e-2's seams from Ma102, 8e-2's build from Ma106; 8f's from Ma120, 8f-1's build from Ma136; 8f-2's seams from Ma141, 8f-2's build from Ma150; the B01-8 follow-ups from Ma158; 8g-1's design from Ma163, renumbered at 8g-1a's PR; 8g-1a's integration from Ma172; 8g-1b's build from Ma182; 8g-2a's build from Ma202, after B01-3x's Ma189–Ma201; 8g-2b's build from Ma222, after the neighbor search's Ma213–Ma221; 8h-1a's integration from Ma231; 8h-1b's build from Ma242; the record-contention fix from Ma249; 8h-2a from Ma252; 8h-2b's integration from Ma260). Each row says where it would land.
 
 | # | Item | Found | Lands | Status |
 |---|---|---|---|---|
@@ -30531,7 +30656,13 @@ Ruling 20's list, with what each design's reading added (8e's from Ma84; 8e-1's 
 | Ma256 | *Resume the pass* restarts a `computing` pass with no run on record even if its unrecorded run is still going (`passRunLiveness` reads no run as stopped), as `startNow` always could | B01-8h-2a's review | record every start's run, or refuse a pass changed recently | open |
 | Ma257 | A walk's measured cost counts its committed pages only: a page retried smaller, and the single-body path's read, aren't in `documentsRead`/`bytesRead`, so the warning can read a little low | B01-8h-2a's review | the page says *about*; count failed attempts if it matters | open |
 | Ma258 | The daily retry's other lanes (prompts, cards, the Inbox, the rest) still give a piece 8 MiB against Convex's real remaining, so one retry transaction can pass half a transaction; only the rollover lane is under the walk's ceiling | B01-8h-2a's build | a retry-wide ceiling, with the lanes' owners | open |
-| Ma259 | The page's seams (`fb701265e`) and its builders' briefs typed against the record before 2a (the list's `order`, the library lane, the first page's read, no cost or press fields) | B01-8h-2a | B01-8h-2b, rebased onto 2a as `b01-8h2b-page` | open |
+| Ma259 | The page's seams (`fb701265e`) and its builders' briefs typed against the record before 2a (the list's `order`, the library lane, the first page's read, no cost or press fields) | B01-8h-2a | B01-8h-2b, rebased onto 2a as `b01-8h2b-page` | done (B01-8h-2b: built against 2a's record) |
+| Ma260 | Rollovers' runs drawer ignores `?run=` (the search keeps it; the shared `CronRunsDrawer` can't open a run's log), so a link naming a run opens the drawer on its cron only | B01-8h-2b's review | an `openRun` on the shared drawer, then wire it | open |
+| Ma261 | The standing check's run (the tick that started a walk) carries no walk id, so its drawer row can't link the walk's run on Machinery › Corpus; its words say *its run is on Corpus* instead | B01-8h-2b (W-A's S3) | carry the walk's `runId` on the tick's report | open |
+| Ma262 | Kit candidates from Rollovers: the standing split bar and its key, a wider label column on `LabelRows` (124 px, the label over its text on a phone), W-A's `RunBar` (expected, live, part, none), and the going-dormant list's pager (*First · Previous · Page N of N · Next · Last*; no second list pager on main) | B01-8h-2b | the kit's writer, when a second page wants one | open |
+| Ma263 | For up to ten minutes after 1 July 00:00 UTC, `seasons` is still asked with the old season (Machinery's read clock, by the governor's call), so the coming July's *Next* row is missing until the clock ticks | B01-8h-2b's review | key the argument on the page's clock at a season's turn, if it matters | open |
+| Ma264 | A restarted July pass's *of N active* counts the bodies its earlier try made dormant (`active = dormant + retained + failed`): true to its list, more than were active when the restart walked | B01-8h-2b's proof | the copy pass (*active when July began*), or carried apart | open |
+| Ma265 | Rollovers' copy for the founder's QA pass: the expense warning and the landing (*What B01-8h-2b's build found*), the tile's large *Didn't run* when one job did and one didn't, *Neither job has started yet*, the seed's tally labels | B01-8h-2b | the founder's QA pass | open |
 
 ## Ruled out
 

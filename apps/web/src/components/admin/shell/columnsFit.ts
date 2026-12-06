@@ -62,7 +62,7 @@ export type PanesShown = 'all' | 'list' | 'detail';
  *
  * Spread `pageProps` on the page; call `askBack()` before closing the record from its way back, so
  * focus lands on the list once it is drawn. The record's pane is `[data-pane="<detailPane>"]`, a
- * direct child of the page; the list's panes are `listPanes` (`lanes` and `middle` unless said). A
+ * direct child of the page or, failing one, the first further down; the list's panes are `listPanes` (`lanes` and `middle` unless said). A
  * page with more than one detail pane (the Body console's map and tab) names the one on screen, and
  * focus moving from one to the other is the same move as from the list.
  */
@@ -117,10 +117,15 @@ export function usePaneFocus({
       : page.current?.contains(active) === true && hidden(active);
     if (!asked && !lost) return;
     if (shown === 'list') toList.current();
-    else
-      page.current
-        ?.querySelector<HTMLElement>(`:scope > [data-pane="${detailPane}"]`)
-        ?.focus({ preventScroll: true });
+    else {
+      // A direct child first; a page that wraps its panes (Rollovers) has it further down.
+      const el = page.current;
+      const selector = `[data-pane="${detailPane}"]`;
+      (
+        el?.querySelector<HTMLElement>(`:scope > ${selector}`) ??
+        el?.querySelector<HTMLElement>(selector)
+      )?.focus({ preventScroll: true });
+    }
   }, [shown, open, detailPane]);
   return {
     pageProps: {

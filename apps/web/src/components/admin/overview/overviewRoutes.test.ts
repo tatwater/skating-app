@@ -14,6 +14,7 @@ import { familySearchValidator } from '../machinery/family/familySearch';
 import { validateHealthSearch } from '../machinery/healthSearch';
 import { validateImagerySearch } from '../machinery/imagerySearch';
 import { notificationsSearchValidator } from '../machinery/notifications/notificationsSearch';
+import { rolloversSearchValidator } from '../machinery/rollovers/rolloversSearch';
 import { validateWeatherSearch } from '../machinery/weatherSearch';
 import { modeAt, usesOldShell } from '../shell/consoleNav';
 import { type ActionRow, CORPUS_TASKS, type CorpusTask, INBOX_LANES } from './overviewData';
@@ -378,6 +379,9 @@ describe('the audit feed’s rows', () => {
     expect(feedTargetPath({ type: 'cronJob', id: 'retry parked notifications', label: 'x' })).toBe(
       '/admin/machinery/notifications?job=retry+parked+notifications',
     );
+    expect(
+      feedTargetPath({ type: 'cronJob', id: 'demote inactive bodies at the rollover', label: 'x' }),
+    ).toBe('/admin/machinery/rollovers?job=demote+inactive+bodies+at+the+rollover');
     expect(feedTargetPath({ type: 'cronJob', id: 'sweep body summaries', label: 'x' })).toBe(
       '/admin/machinery/analytics?job=sweep+body+summaries',
     );
@@ -440,6 +444,9 @@ describe('a Machinery card row’s cron, where it is looked after (Ma96)', () =>
       else if (family === 'notifications') {
         // Its page opens the runs drawer on this cron.
         expect(notificationsSearchValidator(search)).toEqual({ job });
+      } else if (family === 'rollovers') {
+        // Its page opens the runs drawer on this cron.
+        expect(rolloversSearchValidator(search)).toEqual({ job });
       } else if (family === 'analytics') {
         // Its page keeps the cron selected.
         expect(analyticsSearchValidator(search)).toEqual({ job });
