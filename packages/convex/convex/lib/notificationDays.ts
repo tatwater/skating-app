@@ -4,8 +4,8 @@
  * core's `NOTIFICATION_DAY_KEYS` (counts and kinds, never a person, N2).
  *
  * **Only a run's counts come here.** A caller adds a tick's counts only when the tick is a run (its
- * report `worked`), and an addition's only when `cronRuns.addToTickRun` reached the run (it returned
- * `true`), so a day's totals equal the sums of its runs' counts under these keys — the property the
+ * report `worked`), and an addition's only when it reached the run (`cronRuns.addToTickRun` returned
+ * `true`, or since D407 the delivery fold found the run), so a day's totals equal the sums of its runs' counts under these keys — the property the
  * server's tests hold. The day is the tick's (`tickAt`'s UTC midnight), never the moment the addition
  * lands: a receipt checked after midnight counts to its tick's day, as it does on its run.
  *

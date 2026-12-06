@@ -29893,6 +29893,21 @@ governor's calls (D397):
   now* when something is parked. (4) A day later, the usage check on the flush's run rows and day rows
   (Ma208).
 
+##### What dev showed after 8g-2, and what changed (D407)
+
+*Fixed with Analytics' records on `record-contention` (2026-12-05).* Dev's delivery volume is still
+low, so no delivery record has given up there; but the records had the rollup's shape (Ma209), and a
+local storm of 50 at once gave up 6 past Convex's retries (163 conflicts, every one on `runEvents`;
+each was tried again by `recordFromAction` and landed). A batch's or a receipt check's record now
+writes only its own report (`cronRunReports`), and Notifications' delivery fold — one lane for the
+flush and the retry, since both add to the `delivery` day row — adds the reports to their runs and
+the day a second later, by the rules the record had (late reports, a run never written, the day only
+what a run took). The receipt check still carries the run only when its batch's report was written.
+Local proof: 20 and 50 records at once with the lane woken by the tick, 0 conflicts; landing all at
+once on an idle lane (a tick's receipt checks, 15 minutes on), 16 and 19 conflicts on the lane's row,
+each retried and landing, none lost (Ma249); sums exact, owed cleared, the run showing the last report
+0.45–0.9 s after it landed.
+
 #### B01-8h — Analytics
 
 *Machinery › Analytics (board 6.8) on the cron-family scaffold: the six-hourly metrics rollup, the
@@ -30089,9 +30104,65 @@ that list. The builders' territories were disjoint; then the seams, the turn-on 
   the Overview's links landing here. (4) The first 06:50 and 06:55 prunes and the usage page a day later
   (Ma241).
 
+##### What dev showed after 8h-1, and what changed (D407)
+
+*`record-contention` (2026-12-05), from the governor's read-only pass on dev that day.*
+
+- **What dev showed**: `analyticsRollup:recordLink` failed permanently on write conflicts on
+  `runEvents` 4–5 times every six-hourly tick (50 in 72 hours, 431 retried conflicts), while every run
+  showed 28 of 28 parts with exact sums. **What re-ran them**: Convex's scheduler. `recordLink` is
+  only ever scheduled (each link's last act, `runAfter(0)`; the season walk's last page the same), and
+  a scheduled mutation that loses its last retry to a conflict is a system error the scheduler runs
+  again (*System error executing job …, sleeping* in the backend), all or nothing each time, so no
+  link was lost or counted twice. The R2 read's record is called from its action instead
+  (`recordLinkFromAction`: four tries with backoff), and one that ran out of tries was lost and
+  settled `unreported` at the next tick — never counted twice, but lost. The conflicts were the records
+  themselves: each patched the run row and read the run's last line (`by_cron_run_seq`, desc) to
+  append after it, so any other record's line landing first changed what it had read.
+- **What changed**: a record keeps its link row and writes its run a report of its own
+  (`cronRunReports`), reading only its lane's row (`cronFoldLanes`); the rollup's fold adds the reports
+  to the run about a second after they land and deletes them. The tick wakes the lane as its run is
+  written, so the records find a fold pending and never write the lane. *Reported back*, `links`,
+  `catalog` and the runs read keep their shapes: the run row carries the same counts, `owed` and
+  lines, a second later.
+- **The local proof** (the cached `precompiled-2026-11-21-cf39368` on 127.0.0.1 under a
+  localhost-only `sandbox-exec` profile, outbound `curl`s to Expo and Resend refused first; dummy
+  Cloudflare variables so the R2 read ran and was refused, making 28 records; its data and keys
+  deleted after). Three full rollups pressed through the dispatcher: on main 26, 27 and 24 conflicts on
+  `runEvents` (none past the runner's retries on this idle host); after, 0, 0 and 0, every run 28
+  parts, metrics 53 = the rows' 53, scans 47 = 47, `owed` cleared, 29 lines with distinct places, the
+  run's last line 0.49–0.58 s after the last link row. The same script, before and after.
+- **The late spells on 4 Dec were a miscount**: the two prunes were not added on 3 Dec but moved
+  (from every 24 hours to 06:50 and 06:55, #230), and the day rollup judged the gap from their last
+  old tick on 2 Dec against the new schedule, which wanted a tick at 06:50 on 3 Dec — before the
+  deploy. A heartbeat now keeps its schedule and when a change was first seen (the recorder's first
+  tick under it — never an older tick recorded late — or the cron records' daily tick, now run
+  before the day rollup), and the gap across the change is judged from the change, not from the old
+  tick: the on-time first tick is no spell, and a cron that never ticks again still reads late, then
+  stalled, from the new schedule's first due time. The live rule still reads such a cron late until
+  its first new tick (Ma250).
+- **Retention and Weather don't share the problem**: their continuations add to a run one pass at a
+  time (a chain), except the departed sweep's per-account passes (Ma170, unchanged: each pass's run
+  patch rides its own deletes, and departures are rare). Weather's chain resends a lost step itself.
+- **Bounds**: a fold reads at most 16 reports (`FOLD_PAGE`, each ≤ 50 lines), and per run one point
+  read, its last line's place, a patch and at most its line room; a test folds a full page of the
+  widest reports over 16 runs under half of every limit. One `take` a fold, no `.paginate()`.
+- **Nothing holds a lane up**: each run's reports fold in a nested transaction, so one the fold can't
+  add is dropped and logged (its run settles it `unreported`: counted once at most) and the rest of
+  the page lands; and the lane's jobs' ticks wake a lane whose fold died with reports waiting, before
+  they settle (`wakeIfWaiting`, one range). A report written in the second before its run's settle is
+  folded after it and so reads as late in the run's lines; its counts land once.
+- **Mutation checks**: 24, each failing a test — the reporter writing the run itself, the wake writing
+  a pending lane, the fold keeping its reports or dropping its run-less ones, no late rule, no token
+  check, no linger, a full page waiting, the fold idling after finding reports, `owed` not counted
+  down, a failure not marked, the delivery day not added, the recorder not waking, reports not pruned,
+  a fold not isolated, the settle never waking, the line room capped at one report's, the day rollup
+  judging the change's gap from the old tick or not at all, the watch ignoring a reschedule, an older
+  tick stamping a change, a row from before the widen read as a change, the change compared in milliseconds against ticks kept in seconds (Greptile).
+
 #### Machinery follow-ups (the register)
 
-Ruling 20's list, with what each design's reading added (8e's from Ma84; 8e-1's build from Ma93; 8e-2's seams from Ma102, 8e-2's build from Ma106; 8f's from Ma120, 8f-1's build from Ma136; 8f-2's seams from Ma141, 8f-2's build from Ma150; the B01-8 follow-ups from Ma158; 8g-1's design from Ma163, renumbered at 8g-1a's PR; 8g-1a's integration from Ma172; 8g-1b's build from Ma182; 8g-2a's build from Ma202, after B01-3x's Ma189–Ma201; 8g-2b's build from Ma222, after the neighbor search's Ma213–Ma221; 8h-1a's integration from Ma231; 8h-1b's build from Ma242). Each row says where it would land.
+Ruling 20's list, with what each design's reading added (8e's from Ma84; 8e-1's build from Ma93; 8e-2's seams from Ma102, 8e-2's build from Ma106; 8f's from Ma120, 8f-1's build from Ma136; 8f-2's seams from Ma141, 8f-2's build from Ma150; the B01-8 follow-ups from Ma158; 8g-1's design from Ma163, renumbered at 8g-1a's PR; 8g-1a's integration from Ma172; 8g-1b's build from Ma182; 8g-2a's build from Ma202, after B01-3x's Ma189–Ma201; 8g-2b's build from Ma222, after the neighbor search's Ma213–Ma221; 8h-1a's integration from Ma231; 8h-1b's build from Ma242; the record-contention fix from Ma249). Each row says where it would land.
 
 | # | Item | Found | Lands | Status |
 |---|---|---|---|---|
@@ -30281,7 +30352,7 @@ Ruling 20's list, with what each design's reading added (8e's from Ma84; 8e-1's 
 | Ma206 | *Send a test to me*'s one-a-minute limit counts anyone's press, not only the presser's | the seams (for the founder) | the founder: `lastTestPressAt` read by the presser's id instead | closed: the presser's own press (the founder, 2026-12-02; built in 8g-2b, `staffEmails.pressedBy`) |
 | Ma207 | A delivery that never reports leaves its run `ok`, with an `unreported` count and a line (no amber, no red) | the seams (for the founder) | the founder: an outcome or a Health state for it, against "no new red" | closed: stands (the founder, 2026-12-02, at 8g-2b) |
 | Ma208 | On dev after deploy: a day later, the flush's run rows and the day rows read back, and Convex's usage page against N1's estimate (≤ ~300 working flush ticks a day in season; the fallback is `NOTIFICATIONS_FLUSH_CHANGED_FALLBACK`); with the page (8g-2b), the founder's first press of *Send a test to me* | B01-8g-2a | after merge | owed |
-| Ma209 | One tick's delivery records contend with each other on its run row, its log lines' place (`runEvents`) and the `delivery` day row: at 20 records at once on a local backend, ~130–140 conflicts logged on `runEvents`, every record landing after retries; a tick schedules few batches, so unmeasured on dev | B01-8g-2a's proof | if dev's logs ever show a record given up (*could not add a report*) | open |
+| Ma209 | One tick's delivery records contend with each other on its run row, its log lines' place (`runEvents`) and the `delivery` day row: at 20 records at once on a local backend, ~130–140 conflicts logged on `runEvents`, every record landing after retries; a tick schedules few batches, so unmeasured on dev | B01-8g-2a's proof | if dev's logs ever show a record given up (*could not add a report*) | closed 2026-12-05 — D407: a record writes only its own report (`cronRunReports`) and reads its lane's row; Notifications' delivery fold adds the reports to the run and the `delivery` day a second later. Locally, 20 and 50 records at once with the lane woken: 0 conflicts (main: 41, and 163 with 6 given up); on an idle lane, Ma249 |
 | Ma210 | *Send a test to me* checks only the profile's own address, while `deliverTest` falls back to Clerk's: an admin with no live phone and no mirrored address is refused (*nowhere to send*) though Clerk could reach them | B01-8g-2a's self-review | the press let through when Clerk may hold an address (and `recipients 0` if it doesn't), or the fallback dropped; the founder's profile mirrors its address, so not today | open |
 | Ma211 | A test press is audited on the presser's own `user` (as briefed), so their People history and `recentActions` (50 rows) list each press as an action on them | B01-8g-2a's self-review | the audit moved to a non-person target (as `run_cron` uses `cronJob`), or filtered from those reads; one a minute and admin-only, so not pressing | open |
 | Ma212 | The prompt sweep's quiet tick (scanned, nothing prompted) and quiet passes don't carry their counts to the pass that opens the run, as the flush and the retry now do; its run shows only the passes from the first that prompted | B01-8g-2a's Greptile review | the sweep made `passesTick` with the flush's carry (with Ma203) | open |
@@ -30312,6 +30383,9 @@ Ruling 20's list, with what each design's reading added (8e's from Ma84; 8e-1's 
 | Ma246 | An OK run whose R2 reading was refused keeps the OK run's tone on its runs row; its words say *a reading not recorded* | B01-8h-1b's proof | amber on the row, if the founder wants it (`runRowTone`, as for `unreported`) | open |
 | Ma247 | The Analytics page wasn't driven signed in, live: Clerk's handshake can't complete offline, so its reads were proven on a local backend through their own handlers and the page drawn in the story board | B01-8h-1b's proof | the founder's look on dev | open |
 | Ma248 | `METRIC_DIGEST_NO_TOTAL` is kept by hand: a `meta` record added later whose parts are different kinds of count must join it, or its digest sums them | B01-8h-1b's integration | a test over `METRICS`' record shapes, if a third mixed record lands | open |
+| Ma249 | Reports that land at the same instant on an idle fold lane conflict on its row (`cronFoldLanes`): each reads it idle and wakes it. Locally 16 conflicts at 20 and 19 at 50, every one retried and landing; a tick's receipt checks land together 15 minutes on, when its lane has usually gone idle, and a tick schedules few | The record-contention fix's proof | dev's insights a day after deploy (`cronFoldLanes` conflicts on `notificationDelivery:recordDelivery`); a wake scheduled for the receipt checks' time, if they show | open |
+| Ma250 | Health's live rule (core's `cronLiveness`) still judges a rescheduled cron against its new schedule until its first tick under it, so a cron moved by a deploy after its new time reads late until then; only the day rollup judges the gap from the change (D407) | The record-contention fix (the 4 Dec late spells) | the live rule reading `scheduleChangedAt`, which is stamped no earlier than the daily watch or the first tick | open |
+| Ma251 | The folds add function calls: one to four a burst plus three empty ones before a lane idles — about five a rollup tick, and up to five a working flush tick (≲ 1,500 a day at N1's ~300 working ticks in season) | The record-contention fix | the usage page a day after deploy | open |
 
 ## Ruled out
 

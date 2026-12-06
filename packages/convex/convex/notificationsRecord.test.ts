@@ -16,9 +16,10 @@ import {
 } from '@skating/core';
 import { convexTest } from 'convex-test';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { foldNow } from '../test/folds';
 import { internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
-import * as cronRuns from './cronRuns';
+import * as cronRunReports from './cronRunReports';
 import { recorder, unreportedLine } from './cronRuns';
 import { dayTotalsOf } from './lib/notificationDays';
 import * as recurringWork from './lib/recurringWork';
@@ -582,6 +583,9 @@ describe('a run follows its messages through delivery and receipts', () => {
     ]);
     vi.setSystemTime(T0 + 5_000);
     await t.action(internal.notificationDelivery.deliverBatch, batch.args);
+    // The batch wrote a report, not the run: the run is as the tick left it until the fold.
+    expect((await onlyRun(t, FLUSH)).counts).toEqual(run.counts);
+    await foldNow(t);
 
     let after = await onlyRun(t, FLUSH);
     expect(after.finishedAt).toBe(run.finishedAt);
@@ -612,6 +616,7 @@ describe('a run follows its messages through delivery and receipts', () => {
     stubFetch([{ match: /getReceipts/, body: { data: { 'ticket-1': { status: 'ok' } } } }]);
     vi.setSystemTime(T0 + 16 * MINUTE);
     await t.action(internal.notificationDelivery.checkPushReceipts, check.args);
+    await foldNow(t);
 
     after = await onlyRun(t, FLUSH);
     expect(after.counts).toMatchObject({ receiptsChecked: 1, receiptsOk: 1, receiptErrors: 0 });
@@ -645,6 +650,7 @@ describe('a run follows its messages through delivery and receipts', () => {
       { match: /api\.resend\.com/, body: { id: 'email-1' } },
     ]);
     await t.action(internal.notificationDelivery.deliverBatch, batch.args);
+    await foldNow(t);
     after = await onlyRun(t, FLUSH);
     expect(after.counts).toMatchObject({ unreported: 0, pushMessages: 2, emailed: 1 });
     expect(after.owed).toBe(1);
@@ -671,6 +677,8 @@ describe('a run follows its messages through delivery and receipts', () => {
       { match: /api\.resend\.com/, body: { id: 'email-2' } },
     ]);
     await t.action(internal.notificationDelivery.deliverBatch, batch?.args as never);
+    // The fold finds no run at the tick's start and drops the report: nothing else is credited.
+    expect(await foldNow(t)).toEqual([{ folded: 0, runs: 0, dropped: 1, late: 0 }]);
     const after = await onlyRun(t, FLUSH);
     expect(after._id).toBe(run._id);
     expect(after.counts).toEqual(before.counts);
@@ -684,10 +692,11 @@ describe('a run follows its messages through delivery and receipts', () => {
       { match: /push\/send/, body: EXPO_TICKETS },
       { match: /api\.resend\.com/, body: { id: 'email-1' } },
     ]);
-    vi.spyOn(cronRuns, 'addToTickRun').mockRejectedValue(new Error('record down'));
+    vi.spyOn(cronRunReports, 'reportToRun').mockRejectedValue(new Error('record down'));
     const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
     await t.action(internal.notificationDelivery.deliverBatch, batch.args);
     expect(errors).toHaveBeenCalled();
+    await foldNow(t);
     const [row] = await t.run((ctx) => ctx.db.query('notifications').collect());
     expect(row?.pushedAt).toEqual(expect.any(Number));
     expect(row?.emailedAt).toEqual(expect.any(Number));
@@ -699,7 +708,7 @@ describe('a run follows its messages through delivery and receipts', () => {
     let run = await onlyRun(t, FLUSH);
     expect(run.owed).toBe(1);
     expect(run.counts?.pushMessages).toBeUndefined();
-    vi.mocked(cronRuns.addToTickRun).mockRestore();
+    vi.mocked(cronRunReports.reportToRun).mockRestore();
     // Its receipt check was never owed to the run (the record that owed it was lost), so it carries
     // no run and can't pay off the batch's own debt: the batch still settles as unreported.
     const [check] = await pending(t, 'notificationDelivery:checkPushReceipts');
@@ -708,6 +717,7 @@ describe('a run follows its messages through delivery and receipts', () => {
     stubFetch([{ match: /getReceipts/, body: { data: { 'ticket-1': { status: 'ok' } } } }]);
     vi.setSystemTime(T0 + 16 * MINUTE);
     await t.action(internal.notificationDelivery.checkPushReceipts, check?.args as never);
+    await foldNow(t);
     run = await onlyRun(t, FLUSH);
     expect(run.owed).toBe(1);
     expect(run.counts?.receiptsChecked).toBeUndefined();
@@ -725,6 +735,7 @@ describe('a run follows its messages through delivery and receipts', () => {
     await t.run((ctx) => ctx.db.patch(wendell, { email: undefined }));
     stubFetch([{ match: /push\/send/, body: EXPO_TICKETS }]);
     await t.action(internal.notificationDelivery.deliverBatch, batch.args);
+    await foldNow(t);
     const after = await onlyRun(t, FLUSH);
     expect(after.counts).toMatchObject({ emailed: 0, emailFailed: 0, emailSkipped: 1 });
     const lines = await linesOf(t, run._id);
@@ -743,10 +754,10 @@ describe('a run follows its messages through delivery and receipts', () => {
       { match: /api\.resend\.com/, body: { id: 'email-1' } },
     ]);
     const add = vi
-      .spyOn(cronRuns, 'addToTickRun')
+      .spyOn(cronRunReports, 'reportToRun')
       .mockRejectedValueOnce(
         new Error(
-          'Documents read from or written to the "notificationDays" table changed while this mutation was being run',
+          'Documents read from or written to the "cronFoldLanes" table changed while this mutation was being run',
         ),
       );
     const sent = t.action(internal.notificationDelivery.deliverBatch, batch.args);
@@ -755,6 +766,7 @@ describe('a run follows its messages through delivery and receipts', () => {
     }
     await sent;
     expect(add).toHaveBeenCalledTimes(2);
+    await foldNow(t);
     const run = await onlyRun(t, FLUSH);
     expect(run.counts).toMatchObject({ pushMessages: 2, emailed: 1 });
     expect(await dayCounts(t)).toEqual([dayPart(run.counts)]);
@@ -798,6 +810,7 @@ describe('the retry reports, and follows its messages', () => {
     expect(runArgOf(batch)).toEqual({ job: RETRY, tickAt: run.startedAt });
     stubFetch([{ match: /push\/send/, body: { data: [{ status: 'ok', id: 'r-1' }] } }]);
     await t.action(internal.notificationDelivery.deliverBatch, batch?.args as never);
+    await foldNow(t);
     const after = await onlyRun(t, RETRY);
     expect(after.counts).toMatchObject({ pushMessages: 1, pushOk: 1 });
     expect(after.owed).toBe(1);

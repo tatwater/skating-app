@@ -34,7 +34,8 @@
  *   owes each one. Each link runs its work as a nested transaction (a throw rolls back that link
  *   alone, and is recorded with its class), tallies its capped scans ({@link LinkTally}), and
  *   schedules one small record as its last act (`recordLink` → `lib/rollupLinks.recordRollupLink`):
- *   the heavy transactions never touch the run row.
+ *   the heavy transactions never touch the run row, nor since D407 do the records — each writes a
+ *   report of its own, and one fold at a time adds them (`cronRunReports`).
  * - **Analytics' crons report what they changed** (D400): the coverage sweep opens its
  *   run on its last page; the two prunes report what they deleted.
  * - **The two daily prunes at fixed UTC times** (D401): core's `ANALYTICS_DAILY_TIMES`.
@@ -1481,10 +1482,10 @@ const recordArgs = {
 
 /**
  * **A link's record, its own small transaction** (the Notifications delivery record's shape): one
- * row kept, one addition to the tick's run (`lib/rollupLinks.recordRollupLink`). Scheduled by each
- * link as its last act — the season walk's last page, the R2 read's end — so the heavy transactions
- * never write the run row: records conflict only with each other there, each reading one run row
- * and its last line, and Convex retries them.
+ * link row kept, one report for the tick's run (`lib/rollupLinks.recordRollupLink`). Scheduled by
+ * each link as its last act — the season walk's last page, the R2 read's end — so the heavy
+ * transactions never write the run row; and since D407 the records don't either: each writes only
+ * its own rows and reads its fold lane's, and the rollup's one fold adds the reports to the run.
  */
 export const recordLink = internalMutation({
   args: recordArgs,

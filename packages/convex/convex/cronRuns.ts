@@ -93,6 +93,7 @@ import {
 import { retryOnWriteConflict } from './lib/chainRun';
 import { cronCauseTally, cronReportLine } from './lib/cronValidators';
 import { type CRON_OUTCOMES, type CRON_RUN_OUTCOMES, CRON_TRIGGERS } from './lib/enums';
+import { foldLaneOf, wakeFold, wakeIfWaiting } from './lib/foldLanes';
 import type { Begun } from './lib/imageryPump';
 import { literals } from './lib/validators';
 
@@ -111,15 +112,15 @@ const MIB = 1024 * KIB;
  * tracked will count the overage"): one more document read or written past its limit, at most 1 MiB.
  * The recorder itself reads two rows by index (the heartbeat, the bucket) and writes at most a
  * heartbeat, a bucket, a run row and its lines ({@link CRON_REPORT_MAX_LINES} of at most 500
- * characters). Against Convex's 4,096 ranges, 32,000 documents read, 16,000 written and 16 MiB each
- * way, the job loses 8 ranges, 8 reads, 208 writes, 1.06 MiB of reads and 1.5 MiB of writes — far
+ * characters); a run that owes work reads and may write its fold lane's row (D407), one more of each. Against Convex's 4,096 ranges, 32,000 documents read, 16,000 written and 16 MiB each
+ * way, the job loses 9 ranges, 9 reads, 209 writes, 1.06 MiB of reads and 1.5 MiB of writes — far
  * inside the headroom every budgeting job already keeps (`lib/readBudget`: 3,500 ranges, 28,000
  * documents, 12 MiB).
  */
 export const RECORDER_RESERVE = {
-  databaseQueries: 8,
-  documentsRead: 8,
-  documentsWritten: 8 + CRON_REPORT_MAX_LINES,
+  databaseQueries: 9,
+  documentsRead: 9,
+  documentsWritten: 9 + CRON_REPORT_MAX_LINES,
   bytesRead: MIB + 64 * KIB,
   bytesWritten: MIB + 512 * KIB,
 } as const;
@@ -437,12 +438,30 @@ async function heartbeatOf(ctx: MutationCtx, job: string): Promise<Doc<'cronHear
  * read per registered cron (53), a write only for a cron with no row. A row it writes is the
  * recorder's to fill at the cron's first tick; it never moves a stamp it finds. Returns how many it
  * stamped.
+ *
+ * It also keeps each heartbeat's schedule (D407): a row whose `scheduleKey` isn't the registry's
+ * gets the key, and `scheduleChangedAt: now` when it held another (`scheduleFields`) — a write only
+ * for a cron whose schedule changed since it was last seen.
  */
 export async function watchUnrecordedCrons(ctx: MutationCtx, now: number): Promise<number> {
   let stamped = 0;
-  for (const job of CRON_JOBS.map((entry) => entry.name)) {
-    if ((await heartbeatOf(ctx, job)) !== null) continue;
-    await ctx.db.insert('cronHeartbeats', { job, watchedSince: now });
+  for (const entry of CRON_JOBS) {
+    const hb = await heartbeatOf(ctx, entry.name);
+    if (hb !== null) {
+      // A schedule changed since the cron's last recorded tick (D407): seen here first when the
+      // deploy landed after its last due time, so the day rollup that follows doesn't judge the
+      // gap across it.
+      if (hb.scheduleKey !== scheduleKeyOf(entry)) {
+        await ctx.db.patch(hb._id, scheduleFields(entry, hb, now));
+      }
+      continue;
+    }
+    const job = entry.name;
+    await ctx.db.insert('cronHeartbeats', {
+      job,
+      watchedSince: now,
+      scheduleKey: scheduleKeyOf(entry),
+    });
     stamped++;
   }
   return stamped;
@@ -519,6 +538,10 @@ async function recordTick(
         : {}),
       keepUntil: tick.startedAt + entry.retention.runDays * DAY_MS,
     });
+    // A run that owes work wakes its lane's fold now (D407), so the reports of that work find a fold
+    // pending and only read the lane: one point read, a write and a scheduled call when it was idle.
+    const lane = r?.owed !== undefined ? foldLaneOf(job) : null;
+    if (lane !== null) await wakeFold(ctx, lane.lane);
     const at = Date.now();
     const keepUntil = tick.startedAt + entry.retention.lineDays * DAY_MS;
     for (const [seq, line] of (r?.lines ?? []).entries()) {
@@ -559,6 +582,9 @@ async function recordTick(
   // a kill found late) never moves the last good or last failed tick back, as `lastTickAt` doesn't.
   const newest = (at: number | undefined) => at === undefined || tick.startedAt >= at;
   const fields = {
+    // A schedule change is stamped only by the newest tick: an older one recorded late (a kill found
+    // late, a manual run finishing after a newer tick) may have run under the old schedule.
+    ...(tick.startedAt >= (hb?.lastTickAt ?? 0) ? scheduleFields(entry, hb, tick.startedAt) : {}),
     lastTickAt: Math.max(hb?.lastTickAt ?? 0, tick.startedAt),
     lastOutcome: out.heartbeat,
     lastMs: ms,
@@ -578,6 +604,26 @@ async function recordTick(
   if (hb === null) await ctx.db.insert('cronHeartbeats', { job, ...fields });
   else await ctx.db.patch(hb._id, fields);
   return 'recorded';
+}
+
+/** The registry's schedule for `entry`, as the heartbeat keeps it (D407). */
+export function scheduleKeyOf(entry: Pick<CronJobEntry, 'schedule'>): string {
+  return JSON.stringify(entry.schedule);
+}
+
+/**
+ * **A heartbeat's schedule fields at `at`** (D407): the key always; `scheduleChangedAt: at` when the
+ * row held another key — a reschedule seen for the first time. A row from before the widen (no key)
+ * takes the key without a change: what it ran under before is unknown.
+ */
+export function scheduleFields(
+  entry: Pick<CronJobEntry, 'schedule'>,
+  hb: Pick<Doc<'cronHeartbeats'>, 'scheduleKey'> | null,
+  at: number,
+): Pick<Doc<'cronHeartbeats'>, 'scheduleKey' | 'scheduleChangedAt'> {
+  const scheduleKey = scheduleKeyOf(entry);
+  const changed = hb?.scheduleKey !== undefined && hb.scheduleKey !== scheduleKey;
+  return { scheduleKey, ...(changed ? { scheduleChangedAt: at } : {}) };
 }
 
 /** The recorder, behind an object a test can spy on (its throwing is a failure order to prove). */
@@ -658,6 +704,9 @@ export interface TickRunAddition {
  *
  * Reads one row (one index range) and patches it: concurrent passes (the departed sweep's accounts)
  * conflict on the row, and Convex retries the later against the first's write, so the sums hold.
+ * Work that reports back in bursts (the rollup's links, delivery batches and receipt checks) no
+ * longer comes here itself: it writes a report of its own (`cronRunReports.reportToRun`, D407), and
+ * one fold at a time adds the reports by the same rules.
  * Opening a run adds the heartbeat's point read and the tick's bucket row (two `eq`s), and their
  * patches. Returns whether it wrote a run.
  */
@@ -709,7 +758,7 @@ export async function addToTickRun(
 }
 
 /** `add` summed into `base`, key by key; a new key past {@link RUN_COUNTS_MAX} is dropped. */
-function sumCounts(
+export function sumCounts(
   base: Readonly<Record<string, number>> | undefined,
   add: Readonly<Record<string, number>>,
 ): Record<string, number> {
@@ -746,18 +795,20 @@ export function owedMarks(
 /**
  * Lines a later addition brings to its run, appended after the run's own (B01-8g-2): the run's last
  * line read for its place (`by_cron_run_seq`, desc, one row), at most {@link RUN_ADDED_LINES_MAX} lines
- * past the most a report may carry, the rest dropped. The last {@link RUN_CLOSING_LINES} of that room
+ * past the most a report may carry, the rest dropped (`max`: the most taken from `raw` before the
+ * room is checked, one report's worth unless a caller adds several reports at once, D407). The last {@link RUN_CLOSING_LINES} of that room
  * are kept for `closing` — the words that say how the run's owed work ended — so a run whose added
  * lines are spent still says it stopped waiting. Kept as long as the run's own lines.
  */
-async function appendRunLines(
+export async function appendRunLines(
   ctx: MutationCtx,
   run: Pick<Doc<'cronRuns'>, '_id' | 'job' | 'startedAt'>,
   raw: readonly CronReportLine[],
   now: number,
   closing: readonly CronReportLine[] = [],
+  max: number = CRON_REPORT_MAX_LINES,
 ): Promise<number> {
-  const lines = readLines(raw, now, CRON_REPORT_MAX_LINES) ?? [];
+  const lines = readLines(raw, now, max) ?? [];
   const ending = readLines(closing, now, RUN_CLOSING_LINES) ?? [];
   if (lines.length === 0 && ending.length === 0) return 0;
   const last = await ctx.db
@@ -812,6 +863,12 @@ export function unreportedLine(n: number): string {
  * counts. Returns the runs it settled — each one's start and the `unreported` it was given — so a
  * caller that keeps its own sums (the Notifications day counter) adds the same without reading again.
  *
+ * First, for a job whose reports are folded (D407), a lane with reports waiting whose fold is idle or
+ * stuck past `FOLD_STUCK_MS` is woken (`lib/foldLanes.wakeIfWaiting`: one range, `first`): the tick is
+ * the backstop for a fold chain that died. A report still waiting when this settle runs is then
+ * folded after it as a late one — its counts land once, and the run's lines say it came after the
+ * wait (true for every report but one written in the second before the settle).
+ *
  * `line` words the settle for the job's own owed work (B01-8h-1: the metrics rollup's links, core's
  * `rollupUnreportedLine`); absent, delivery's ({@link unreportedLine}).
  */
@@ -821,6 +878,9 @@ export async function settleOwedRuns(
   now: number,
   line: (n: number) => string = unreportedLine,
 ): Promise<SettledRun[]> {
+  // Reports waiting on a fold that died are folded before anything waits much longer (D407).
+  const lane = foldLaneOf(job);
+  if (lane !== null) await wakeIfWaiting(ctx, lane.lane, now);
   const due = await ctx.db
     .query('cronRuns')
     .withIndex('by_job_owed_until', (q) =>
