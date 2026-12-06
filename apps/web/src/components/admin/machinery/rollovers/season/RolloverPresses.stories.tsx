@@ -93,6 +93,17 @@ export const Landing: Story = {
   },
 };
 
+/** The kit's shortcut confirms it too: Ctrl+Enter in the confirm starts the dry run. */
+export const ConfirmByShortcut: Story = {
+  args: { read: SEASONS_FRESH },
+  play: async ({ canvasElement }) => {
+    await openConfirm(canvasElement);
+    goOf(canvasElement).focus();
+    await userEvent.keyboard('{Control>}{Enter}{/Control}');
+    await waitFor(() => expect(boardOf(canvasElement)).toHaveAttribute('data-calls', 'dryRun'));
+  },
+};
+
 const refused = (answer: keyof typeof REFUSALS): Story => ({
   args: { read: SEASONS_FRESH, answer },
   play: async ({ canvasElement }) => {

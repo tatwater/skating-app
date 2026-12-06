@@ -183,7 +183,7 @@ function DryRunPress({
           </AlertDialogBody>
           <AlertDialogFooter>
             <AlertDialogCancel disabled={sending} />
-            <AlertDialogAction data-slot="dry-run-go" loading={sending} onClick={confirm}>
+            <AlertDialogAction loading={sending} onClick={confirm}>
               {W.CONFIRM_ACTION}
             </AlertDialogAction>
           </AlertDialogFooter>
