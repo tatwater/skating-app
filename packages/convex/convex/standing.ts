@@ -770,19 +770,21 @@ export type RetryRolloverResult = {
  * (`rolloverBody`, applied), recorded on the season's newest July run — so a lake the retry makes
  * dormant is on that run's going-dormant list, and the run's counts stay true.
  *
- * - **While that run is still `running`, nothing is decided** (`waiting`): its walk rewrites the
- *   run's counts and numbers its pages from memory, so a page or a count written beside it could be
- *   overwritten or collide. The failure row is left as it was, for a later day once the run has
- *   closed (finished, failed, or closed as dead by the daily check); a walk that reaches the body
- *   decides it itself and clears the row.
+ * - **While that run's walk may still be writing, nothing is decided** (`waiting`,
+ *   {@link walkMayStillWrite}): the walk rewrites the run's counts and numbers its pages from
+ *   memory, so a page or a count written beside it could be overwritten or collide. The failure row
+ *   is left as it was, for a later day; a walk that reaches the body decides it itself and clears the
+ *   row. A walk silent past the stale bound is dead and writes nothing more, closed or not.
  * - **A body it makes dormant is appended as a page of its own** after the run's last, through the
  *   list's one writer (`writeDormantPage`) — never by rewriting the last page, which can hold
  *   `DORMANT_PAGE_ENTRIES` entries. Its number is the run's `dormantPages`, or past any page a walk
  *   killed between beats kept beyond that count: one index probe, which reads nothing in the usual
- *   case and one page otherwise.
+ *   case and one page otherwise. Kept as long as the run's own pages (from its finish). A run that
+ *   keeps no list (no `dormantPages` count: from before D410) gets no page — one lake would read as
+ *   its whole list — only its counts move.
  * - **The counts move with the decision** ({@link retriedCounts}), the body leaving `failed` only
  *   when the run counted it there: its failure was last recorded at or after the run started. With no
- *   retry while a run walks, that is the run's own record of it, or a retry's after the run closed.
+ *   retry while a walk writes, that is the run's own record of it, or a retry's after the run closed.
  * - With no July run for the season, it is decided and nothing else is written.
  *
  * A later try of the same July (a restart, D418) lists the body again under its own run, as
@@ -793,15 +795,16 @@ export const retryRolloverOne = internalMutation({
   args: { season: v.number(), waterBodyId: v.string() },
   handler: (ctx, { season, waterBodyId }): Promise<RetryRolloverResult> =>
     asItem(waterBodyId, async () => {
+      const now = Date.now();
       const run = await newestWalk(ctx, season, true);
-      if (run?.status === 'running') return { verdict: 'waiting' };
+      if (run !== null && walkMayStillWrite(run, now)) return { verdict: 'waiting' };
       const failure = await failureOf(ctx, 'standingRollover', waterBodyId);
       const one = await decideOne(ctx, season, waterBodyId, true);
       if (run === null) return { verdict: one.verdict };
       const id = ctx.db.normalizeId('waterBodies', waterBodyId);
+      const from = countIn(run.counts, 'dormantPages');
       let page: number | null = null;
-      if (one.entry !== undefined && id !== null) {
-        const from = countIn(run.counts, 'dormantPages') ?? 0;
+      if (one.entry !== undefined && id !== null && from !== null) {
         const past = await ctx.db
           .query('rolloverDormantPages')
           .withIndex('by_run_page', (q) => q.eq('runId', run._id).gte('page', from))
@@ -814,7 +817,8 @@ export const retryRolloverOne = internalMutation({
           applied: true,
           page,
           entries: [{ waterBodyId: id, ...one.entry }],
-          now: Date.now(),
+          now,
+          keepFrom: run.finishedAt ?? now,
         });
       }
       const counted = failure !== null && failure.lastFailedAt >= run.startedAt;
@@ -825,6 +829,28 @@ export const retryRolloverOne = internalMutation({
         : { verdict: one.verdict, listed: { runId: run._id, page } };
     }),
 });
+
+/**
+ * Whether a standing walk's action may still write its run's counts and pages: running and beating
+ * inside the stale bound (core's `standingWalkGoing`), or marked failed by hand (D342) while its
+ * loader hasn't closed it and its last beat is inside that bound — a hand mark doesn't stop a walk
+ * mid-invocation, and *Undo* puts the row back to `running`. Silent past the bound, it is dead
+ * (an invocation is at most a few minutes), whatever its row says.
+ */
+export function walkMayStillWrite(
+  run: Pick<
+    Doc<'importRuns'>,
+    'status' | 'startedAt' | 'progressAt' | 'markedFailed' | 'loaderFinish'
+  >,
+  now: number,
+): boolean {
+  if (standingWalkGoing(run, now)) return true;
+  return (
+    run.markedFailed !== undefined &&
+    run.loaderFinish === undefined &&
+    now - (run.progressAt ?? run.startedAt) < STANDING_STALE_MS
+  );
+}
 
 type RunCount = { name: string; value: number };
 

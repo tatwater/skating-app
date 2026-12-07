@@ -11669,17 +11669,24 @@ the run's last (never by rewriting a full page), and the run's counts move with 
 `demoted` and `dormantPages` up, `failed` down; a body kept active moves from `failed` to `retained`
 and its reason; one no longer active, or gone, leaves `failed` and `active`. The page and the counts
 are written in the decision's own transaction. A body leaves `failed` only when its failure was last
-recorded at or after the run started (the run counted it). While that run is still `running`, the
-retry decides nothing: the walk rewrites its counts and numbers its pages from memory, so the failure
-row is left as it was and the rollover lane waits for a later day. With no July run for the season,
-the body is decided and nothing else is written.
+recorded at or after the run started (the run counted it). While that run's walk may still write —
+running and beating inside the stale bound, or marked failed by hand with its loader not yet closed and
+its last beat inside it — the retry decides nothing: the walk rewrites its counts and numbers its pages
+from memory, so the failure row is left as it was and the rollover lane waits for a later day. A walk
+silent past the bound is dead, closed or not, and the retry goes on. The page is kept as long as the
+run's own (counted from its finish). A run with no `dormantPages` count (from before D410) gets no page
+— one lake would read as its whole list — only its counts move. With no July run for the season, the
+body is decided and nothing else is written.
 
 **Why:** the list answers whether a lake went dormant this July; a lake the retry shelved silently,
 still counted as undecided, made it wrong in both places. Waiting is cheaper than coordinating with a
 walk that holds its counts in memory, and a dead walk is closed by the next daily check (D418).
 
-**Accepted:** a newest try that died before reaching a body an earlier try failed, followed by a retry
-that failed it again after the try closed, reads that run's `failed` one low once the body is decided.
+**Accepted:** `failed` can read one low per body in two corners: a newest try that died before
+reaching a body an earlier try failed, followed by a retry that failed it again after the try closed;
+and a walk killed within a beat of failing a body (its row keeps the last beat's counts, which never
+counted it). Each retried lake is a page of its own, so many retried lakes make many short pages; a
+batch of them would need to read the last page back.
 A restart lists a body the retry demoted again under its own run, as `carried` (D418): each run's list
 has it once.
 

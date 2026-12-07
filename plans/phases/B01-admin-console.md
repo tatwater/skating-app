@@ -30497,25 +30497,36 @@ territories were disjoint. Then the seams, the turn-on and the governor's calls 
   page number is found by one probe of `by_run_page` from the run's `dormantPages` up: empty in the
   usual case, one page when a killed walk kept pages past its last beat. A list and its counts never
   disagree: they are written in the decision's transaction, or not at all.
-- **While the run walks, the retry waits.** The walk rewrites its counts and numbers its pages from
-  memory, so the retry decides nothing then: the failure row is untouched and the rollover lane stops
-  for that day (the next lane goes on); the walk decides the body itself if it reaches it. A dead walk
-  is closed by the next daily check, so the wait is a day or two at most.
+- **While the walk may still write, the retry waits** (`walkMayStillWrite`: running and beating
+  inside the stale bound, or marked failed by hand with its loader not yet closed and its last beat
+  inside it). The walk rewrites its counts and numbers its pages from memory, so the retry decides
+  nothing then: the failure row is untouched and the rollover lane stops for that day (the next lane
+  goes on); the walk decides the body itself if it reaches it. A walk silent past the bound is dead,
+  closed or not, so the wait is hours. A run from before the list (no `dormantPages`) gets no page,
+  only its counts; a retry's page is kept from the run's finish, swept with its own.
 - **Which run counted it.** A body leaves `failed` only when its failure was last recorded at or after
   the run started. With no retry while a run walks, that is the run's own failure, or a retry's after
   the run closed. The one case it misreads: a newest try that died before it reached a body that an
-  earlier try failed, and a retry that failed it again after that try closed — its `failed` then reads
-  one low. A restart (D418) lists the body again under its own run as `carried`; each run's list has
+  earlier try failed, and a retry that failed it again after that try closed; and a walk killed within
+  a beat of failing a body — its `failed` then reads one low. A restart (D418) lists the body again under its own run as `carried`; each run's list has
   it once.
 - **`?run=` on Rollovers**: `CronRunsDrawer` takes `openRun` and hands it to `CronRunsView`'s runs
   list, as the pane already did; the route passes the URL's `run` and drops it on a tab change or
   close.
+- **The self-review** (report-only, `xhigh`) found, fixed with tests: a walk marked failed by hand is
+  still writing until its loader closes (now waits); a dead `running` walk the daily check never
+  closes (another season's, run by hand) stalled the lane for good (now judged by its last beat); a
+  run from before the list got a one-lake list; a late page outlived the run's own. Left, in D425: a
+  killed walk's last-beat lag on `failed`; one page per retried lake; the retry's run and page reads
+  share the body's 4 MiB limit (Ma255).
 - **Tests**: `standingRolloverRetry.test.ts` (a closed run: listed once on a page of its own, the
   counts and the season's read moved, a second day lists nothing; kept active; failing again; a
-  running run, then closed; a restart carrying it; a page a killed walk kept past its beat; a failure
-  from before the newest try; no July run; `retriedCounts`' rules); the drawer and route wiring tests.
-  Mutation-checked by hand: the running guard, the waiting mapping, the page probe, the list write,
-  the counted rule, the `failed` floor, and each of the three `openRun` hand-offs.
+  running run, then closed; a dead running walk; a hand-marked run before and after its loader
+  closes; a restart carrying it; a page a killed walk kept past its beat; a failure from before the
+  newest try; a run from before the list; the page's keep; no July run; `retriedCounts`' rules); the
+  drawer and route wiring tests. Mutation-checked by hand: the running and marked guards, the stale
+  bound, the waiting mapping, the page probe, the list write, the no-list guard, the keep, the
+  counted rule, the `failed` floor, and each of the three `openRun` hand-offs.
 - **Owed on dev after merge**: `convex dev --once` from main, with the founder's go-ahead; no backfill
   (a lake an earlier retry made dormant, before this, stays off its run's list).
 

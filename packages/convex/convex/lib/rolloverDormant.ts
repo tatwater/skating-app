@@ -41,6 +41,11 @@ export interface DormantPageInput {
   page: number;
   entries: readonly DormantEntryInput[];
   now: number;
+  /**
+   * What the page's keep is counted from (`now` otherwise): a page the daily retry appends to a
+   * closed run counts from the run's finish, so it is swept with the run's own pages.
+   */
+  keepFrom?: number;
 }
 
 /**
@@ -50,7 +55,7 @@ export interface DormantPageInput {
  */
 export async function writeDormantPage(
   ctx: MutationCtx,
-  { runId, season, applied, page, entries, now }: DormantPageInput,
+  { runId, season, applied, page, entries, now, keepFrom = now }: DormantPageInput,
 ): Promise<Id<'rolloverDormantPages'> | null> {
   if (entries.length === 0) return null;
   if (entries.length > DORMANT_PAGE_ENTRIES) {
@@ -77,7 +82,7 @@ export async function writeDormantPage(
     page,
     entries: kept,
     writtenAt: now,
-    keepUntil: dormantKeepUntil(applied, now),
+    keepUntil: dormantKeepUntil(applied, keepFrom),
   });
 }
 

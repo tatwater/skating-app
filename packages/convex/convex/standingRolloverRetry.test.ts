@@ -7,6 +7,7 @@
  * `failed` for `retained`; with no July run it is decided and nothing else is written.
  */
 
+import { dormantKeepUntil, STANDING_STALE_MS } from '@skating/core';
 import { convexTest } from 'convex-test';
 import type { Polygon } from 'geojson';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
@@ -302,8 +303,12 @@ describe('a restart (D418) after the retry listed it', () => {
 });
 
 describe('runs the walk did not leave whole', () => {
-  /** A closed July run written by hand: its counts as given, started at `startedAt`. */
-  async function closedRun(t: T, counts: Record<string, number>, startedAt = T0) {
+  /** A closed July run written by hand: its counts as given, started at T0, `over` on top. */
+  async function closedRun(
+    t: T,
+    counts: Record<string, number>,
+    over: Partial<Omit<Doc<'importRuns'>, '_id' | '_creationTime'>> = {},
+  ) {
     return await t.run((ctx) =>
       ctx.db.insert('importRuns', {
         kind: 'standing_rollover',
@@ -312,16 +317,100 @@ describe('runs the walk did not leave whole', () => {
         deployment: 'test',
         isProd: false,
         status: 'failed',
-        startedAt,
-        progressAt: startedAt + 1,
-        finishedAt: startedAt + 1,
+        startedAt: T0,
+        progressAt: T0 + 1,
+        finishedAt: T0 + 1,
         counts: Object.entries(counts).map(([name, value]) => ({ name, value })),
         stages: [],
         failures: [],
         failuresTotal: 0,
+        ...over,
       }),
     );
   }
+
+  const COUNTS = { active: 2, demoted: 1, retained: 0, failed: 1, dormantPages: 1 };
+
+  test('a walk still running but silent past the stale bound is dead: the retry lists on it', async () => {
+    const t = harness();
+    const body = await seedBody(t, 'Behind a dead walk', 5);
+    await failing(t, body, T0 + 10);
+    const runId = await closedRun(t, COUNTS, {
+      status: 'running',
+      finishedAt: undefined,
+      progressAt: T0 + 10,
+    });
+    // Inside the bound it may still write: the lake waits.
+    vi.setSystemTime(T0 + 10 + STANDING_STALE_MS - 1);
+    expect(await retry(t)).toEqual({ freed: 0, failed: 0, more: false });
+    expect(await isDormant(t, body)).toBe(false);
+    // Past it, nothing can: decided and listed, its keep counted from now (no finish yet).
+    vi.setSystemTime(T0 + 10 + STANDING_STALE_MS);
+    expect(await retry(t)).toEqual({ freed: 1, failed: 0, more: false });
+    const pages = await pagesOf(t, runId);
+    expect(pages.map((p) => p.page)).toEqual([1]);
+    expect(pages[0]?.keepUntil).toBe(dormantKeepUntil(true, T0 + 10 + STANDING_STALE_MS));
+    expect(countsOf(await t.run((ctx) => ctx.db.get(runId)))).toMatchObject({
+      demoted: 2,
+      failed: 0,
+      dormantPages: 2,
+    });
+  });
+
+  test('a run marked failed by hand waits while its walk may still write, until its loader closes it', async () => {
+    const t = harness();
+    const body = await seedBody(t, 'Behind a mark', 6);
+    await failing(t, body, T0 + 10);
+    const admin = await seedPerson(t, 'admin', 'admin');
+    const actionId = await t.run((ctx) =>
+      ctx.db.insert('moderationActions', {
+        actorId: admin.id,
+        action: 'mark_run_failed',
+        targetType: 'importRun',
+        targetId: 'x',
+        reason: 'stuck',
+        createdAt: T0,
+      }),
+    );
+    const runId = await closedRun(t, COUNTS, {
+      progressAt: T0 + 20,
+      markedFailed: { byUserId: admin.id, at: T0 + 30, reason: 'stuck', actionId },
+    });
+    vi.setSystemTime(T0 + 60_000);
+    expect(await retry(t)).toEqual({ freed: 0, failed: 0, more: false });
+    expect(await isDormant(t, body)).toBe(false);
+    // The loader's own close came in: the walk writes no more.
+    await t.run((ctx) =>
+      ctx.db.patch(runId, { loaderFinish: { status: 'failed', at: T0 + 40_000 } }),
+    );
+    expect(await retry(t)).toEqual({ freed: 1, failed: 0, more: false });
+    expect((await pagesOf(t, runId)).map((p) => p.page)).toEqual([1]);
+  });
+
+  test('a run that keeps no list (from before the list): no page of one lake, only its counts', async () => {
+    const t = harness();
+    const body = await seedBody(t, 'Old run', 7);
+    await failing(t, body, T0 + 10);
+    const runId = await closedRun(t, { active: 9, demoted: 6, retained: 2, failed: 1 });
+    vi.setSystemTime(T0 + DAY);
+    expect(await retry(t)).toEqual({ freed: 1, failed: 0, more: false });
+    expect(await isDormant(t, body)).toBe(true);
+    expect(await pagesOf(t, runId)).toEqual([]);
+    const counts = countsOf(await t.run((ctx) => ctx.db.get(runId)));
+    expect(counts).toEqual({ active: 9, demoted: 7, retained: 2, failed: 0 });
+  });
+
+  test('a page the retry appends is kept as long as the run’s own: from its finish', async () => {
+    const t = harness();
+    const body = await seedBody(t, 'Late in the year', 8);
+    await failing(t, body, T0 + 10);
+    const runId = await closedRun(t, COUNTS, { finishedAt: T0 + 5 * DAY });
+    vi.setSystemTime(T0 + 150 * DAY);
+    await retry(t);
+    const [kept] = await pagesOf(t, runId);
+    expect(kept).toMatchObject({ page: 1, writtenAt: T0 + 150 * DAY });
+    expect(kept?.keepUntil).toBe(dormantKeepUntil(true, T0 + 5 * DAY));
+  });
 
   async function failing(t: T, key: Id<'waterBodies'>, at: number) {
     await t.run((ctx) =>
