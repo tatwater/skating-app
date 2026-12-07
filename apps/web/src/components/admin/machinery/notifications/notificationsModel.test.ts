@@ -416,7 +416,7 @@ describe('the cron strip', () => {
   it('the retry’s parked rows, the prompt sweep’s prompts today', () => {
     const at = { newest: undefined, queue: QUEUE_BEHIND, today: TODAY };
     expect(cronNoteOf('retry parked notifications', at)).toBe('2 parked');
-    expect(cronNoteOf('prompt unreported skates', at)).toBe('2 prompted today');
+    expect(cronNoteOf('prompt unreported skates', at)).toBe('2 prompted today, UTC');
     const none = { newest: undefined, queue: undefined, today: undefined };
     expect(cronNoteOf('retry parked notifications', none)).toBeNull();
     expect(cronNoteOf('prompt unreported skates', none)).toBeNull();

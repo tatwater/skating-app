@@ -20,7 +20,8 @@ import {
 import type { FunctionReturnType } from 'convex/server';
 
 import { shortAge } from '@/lib/ages';
-import { axisDay, shortWhen, tookWords } from '../crons/cronFormat';
+import { calendarWeekdayDayMonth } from '../../shell/timeWords';
+import { shortWhen, tookWords } from '../crons/cronFormat';
 import type { CronRunView } from '../crons/cronViews';
 import {
   type FamilyCronContext,
@@ -146,13 +147,15 @@ export function rollupLinkStateOf(
 
 /**
  * **A UTC day's words** (`2026-10-13` → *Tue 13 Oct*): the one formatter for a metric's day and a
- * part's `covers`. The day is the key's own UTC day, never shifted into the viewer's zone; the page
- * says once that its days are UTC days.
+ * part's `covers`. The day is the key's own UTC day (a stored metric day), never shifted into the
+ * viewer's zone. The head names the viewer's zone for the page's times, so wherever a UTC day is
+ * drawn its own label or value says UTC: a column of them in its head (*Covers · UTC days*), a lone
+ * one beside it ({@link utcDayTagged}).
  */
-export function utcDayWords(key: string): string {
-  const at = Date.parse(`${key}T00:00:00Z`);
-  return Number.isFinite(at) ? axisDay(at, 'UTC') : key;
-}
+export const utcDayWords = (key: string): string => calendarWeekdayDayMonth(key);
+
+/** A lone UTC day, said so: *Tue 13 Oct, UTC*. */
+export const utcDayTagged = (key: string): string => A.utcDay(utcDayWords(key));
 
 const METRIC_KEYS_HOMED = Object.keys(METRIC_HOME) as MetricKey[];
 
@@ -345,7 +348,7 @@ export function headTilesOf(input: {
             label: A.TILE_EDH,
             value: percentWords(share),
             unit: A.EDH_UNIT,
-            sub: A.measured(utcDayWords(edhRow.date)),
+            sub: A.measured(utcDayTagged(edhRow.date)),
           };
   return [metrics, rolled, coverage, edh];
 }
@@ -388,7 +391,8 @@ export function byHandRowsOf(catalog: AnalyticsCatalogRead | undefined): ByHandR
           : share === null || measured === null
             ? A.CATALOG_NEVER
             : A.catalogSub(percentWords(share)),
-      when: catalog === undefined ? A.UNKNOWN : measured === null ? A.NEVER : utcDayWords(measured),
+      when:
+        catalog === undefined ? A.UNKNOWN : measured === null ? A.NEVER : utcDayTagged(measured),
     },
   ];
 }

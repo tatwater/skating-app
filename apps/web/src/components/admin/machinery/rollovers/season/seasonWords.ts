@@ -11,6 +11,8 @@ import {
   STANDING_WINDOW_DAYS,
 } from '@skating/core';
 
+import { calendarDays, fixedTimeWords } from '../../../shell/timeWords';
+
 /**
  * **A season's detail and the two presses, in words** (B01-8h-2; W-B): every string a person reads
  * on the season's body under its head, on *Dry run now*'s confirm and on *Resume the pass*. One place
@@ -25,14 +27,33 @@ import {
 const n = (x: number) => x.toLocaleString('en-US');
 const DAY_MS = 86_400_000;
 const HOUR_MS = 3_600_000;
-const pad = (x: number) => String(x).padStart(2, '0');
-const utcTime = (t: { hourUTC: number; minuteUTC: number }) =>
-  `${pad(t.hourUTC)}:${pad(t.minuteUTC)}`;
+const STANDING_CHECK = ROLLOVER_DAILY_TIMES[ROLLOVER_STANDING_JOB];
+const RECURRENCE_CHECK = ROLLOVER_DAILY_TIMES[ROLLOVER_RECURRENCE_JOB];
 
-/** The standing daily check's fixed time, UTC (*03:05*). */
-export const STANDING_CHECK_TIME = utcTime(ROLLOVER_DAILY_TIMES[ROLLOVER_STANDING_JOB]);
-/** The recurrence daily check's fixed time, UTC (*03:00*). */
-export const RECURRENCE_CHECK_TIME = utcTime(ROLLOVER_DAILY_TIMES[ROLLOVER_RECURRENCE_JOB]);
+/**
+ * The 1 July the gates next act on: this July's while its standing window is still open, else next
+ * July's. A check time on a gate is read at that day's check, so it carries July's clock and zone
+ * (*23:05 EDT* in New York), whatever the season it's read in.
+ */
+function gateJuly(now: number): number {
+  const year = new Date(now).getUTCFullYear();
+  const july = Date.UTC(year, 6, 1);
+  return now < july + STANDING_WINDOW_DAYS * DAY_MS ? july : Date.UTC(year + 1, 6, 1);
+}
+
+/** A daily check's time as the viewer's clock on the first day its gate acts: *23:05 EDT*. */
+const gateCheckTime = (t: { hourUTC: number; minuteUTC: number }, now: number, timeZone?: string) =>
+  fixedTimeWords(t, gateJuly(now) - 1, timeZone);
+
+/** The standing daily check's time on 1 July, the viewer's clock and zone (*23:05 EDT*). */
+export const standingCheckTime = (now: number, timeZone?: string) =>
+  gateCheckTime(STANDING_CHECK, now, timeZone);
+/** The recurrence daily check's time on 1 July, the viewer's clock and zone (*23:00 EDT*). */
+export const recurrenceCheckTime = (now: number, timeZone?: string) =>
+  gateCheckTime(RECURRENCE_CHECK, now, timeZone);
+
+/** A window's days, named and never converted: *1–14 July*. */
+const julyDays = (days: number) => calendarDays(7, 1, days);
 
 const STALE_HOURS = STANDING_STALE_MS / HOUR_MS;
 const COOLDOWN_DAYS = DRY_RUN_COOLDOWN_MS / DAY_MS;
@@ -101,8 +122,12 @@ export function stoppedAt(pages: number | null, scanned: number | null): string 
 export const quietFor = (quiet: string) => `No word from it for ${quiet}.`;
 export const MAY_STILL_GO = 'It may still be going.';
 export const heldUntil = (time: string) => `It’s held until ${time} before it’s called stalled.`;
-/** A July walk that failed, before the window closes (core's `standingRetryOf`: `nextCheck`). */
-export const RETRY_NEXT_CHECK = `The next daily check, at ${STANDING_CHECK_TIME} UTC, starts it again.`;
+/**
+ * A July walk that failed, before the window closes (core's `standingRetryOf`: `nextCheck`): the next
+ * check's time as the viewer's clock and zone at its next occurrence.
+ */
+export const retryNextCheck = (now: number, timeZone?: string) =>
+  `The next daily check, at ${fixedTimeWords(STANDING_CHECK, now, timeZone)}, starts it again.`;
 /** A July walk still `running` but silent: the check starts it again once it is treated as dead. */
 export const RETRY_AFTER_QUIET = `Once it’s been quiet ${STALE_HOURS} hours, the next daily check starts it again.`;
 /** A July walk that failed too late for a check before 15 July (`nextJuly`; no press, D419). */
@@ -208,11 +233,14 @@ export const CORPUS_DECISIONS = 'Its decisions in Corpus';
 
 export const GATES_TITLE = 'The gates';
 export const GATE_RECURRENCE = 'Recurrence';
-export const GATE_RECURRENCE_TEXT = `Acts 1–${ROLLOVER_WINDOW_DAYS} July at its daily check, ${RECURRENCE_CHECK_TIME} UTC. It starts the ${PASS_NAME} when there’s none, resumes it if its run stopped, and does nothing once it has opened.`;
+/** The gates' days are named calendar days (*1–7 July*); their check times the viewer's clock. */
+export const gateRecurrenceText = (now: number, timeZone?: string) =>
+  `Acts ${julyDays(ROLLOVER_WINDOW_DAYS)} at its daily check, ${recurrenceCheckTime(now, timeZone)}. It starts the ${PASS_NAME} when there’s none, resumes it if its run stopped, and does nothing once it has opened.`;
 export const GATE_STANDING = 'Standing';
-export const GATE_STANDING_TEXT = `Acts 1–${STANDING_WINDOW_DAYS} July at its daily check, ${STANDING_CHECK_TIME} UTC. A failed walk is tried again the next day; one still running after ${STALE_HOURS} hours is treated as dead. A walk that fails after the last check on ${STANDING_WINDOW_DAYS} July waits for next July.`;
+export const gateStandingText = (now: number, timeZone?: string) =>
+  `Acts ${julyDays(STANDING_WINDOW_DAYS)} at its daily check, ${standingCheckTime(now, timeZone)}. A failed walk is tried again the next day; one still running after ${STALE_HOURS} hours is treated as dead. A walk that fails after the last check on ${calendarDays(7, STANDING_WINDOW_DAYS, STANDING_WINDOW_DAYS)} waits for next July.`;
 export const GATE_BY_HAND = 'By hand';
-export const GATE_BY_HAND_TEXT = `Dry run now previews next July without changing anything: once a week at most after one finishes, and never during 1–${STANDING_WINDOW_DAYS} July. Resume the pass appears only when the pass has stopped.`;
+export const GATE_BY_HAND_TEXT = `Dry run now previews next July without changing anything: once a week at most after one finishes, and never during ${julyDays(STANDING_WINDOW_DAYS)}. Resume the pass appears only when the pass has stopped.`;
 
 // ── A By hand row ───────────────────────────────────────────────────────────────────────────────
 

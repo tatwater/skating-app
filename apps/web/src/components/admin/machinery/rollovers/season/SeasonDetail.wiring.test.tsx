@@ -240,7 +240,7 @@ describe('the detail', () => {
       'put_in',
       'dormant',
     ]);
-    expect(slot('season-gates')).toHaveTextContent('Acts 1–14 July at its daily check, 03:05 UTC');
+    expect(slot('season-gates')).toHaveTextContent('Acts 1–14 July at its daily check, 23:05 EDT');
     expect(document.body.textContent).not.toMatch(/\bby (?!hand\b|use\b|a\b|the\b)[A-Za-z]+/);
   });
 

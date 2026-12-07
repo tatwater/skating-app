@@ -53,6 +53,7 @@ import {
   statsOf,
   subLineOf,
   trackingRowOf,
+  utcDayTagged,
   utcDayWords,
 } from './analyticsModel';
 import { actionOf } from './analyticsSpec';
@@ -107,6 +108,8 @@ describe('days and numbers, in any zone', () => {
     expect(utcDayWords('2026-10-13')).toBe('Tue 13 Oct');
     expect(utcDayWords('2027-01-01')).toBe('Fri 1 Jan');
     expect(utcDayWords('not a day')).toBe('not a day');
+    // A lone one says it is a UTC day: the head names the viewer's zone for the page's times.
+    expect(utcDayTagged('2026-10-13')).toBe('Tue 13 Oct, UTC');
   });
 
   test('percents', () => {
@@ -174,9 +177,9 @@ describe('the head’s tiles', () => {
         null,
         '35 rolled up · 2 swept weekly · 5 counted as they happen · 1 catalog',
       ],
-      ['rolled', '14:10', null, 'Today and yesterday · 35 metrics'],
+      ['rolled', '14:10', null, 'Today and yesterday, UTC · 35 metrics'],
       ['coverage', 'Saturday 01:00', null, 'Next run · 24,953 listed bodies · 5 states'],
-      ['edh', '0', '%', 'Measured Mon 3 Aug'],
+      ['edh', '0', '%', 'Measured Mon 3 Aug, UTC'],
     ]);
   });
 
@@ -228,7 +231,7 @@ describe('By hand', () => {
         chip: A.CHIP_LOCAL,
         title: A.CATALOG_TITLE,
         sub: '0 % elevation-derived',
-        when: 'Mon 3 Aug',
+        when: 'Mon 3 Aug, UTC',
       },
     ]);
     expect(byHandRowsOf(undefined)[1]).toMatchObject({ sub: A.UNKNOWN, when: A.UNKNOWN });

@@ -9,7 +9,7 @@ import {
   notificationTypeCountKey,
 } from '@skating/core';
 import type { FunctionReturnType } from 'convex/server';
-
+import { isoDay, weekdayDayMonth } from '../../shell/timeWords';
 import { cronSubLine, whenSlot } from '../crons/CronCard';
 import { dayWords, tookWords } from '../crons/cronFormat';
 import type { CronTone } from '../crons/cronModel';
@@ -35,8 +35,10 @@ import * as N from './notificationsWords';
  *   **and writer**, which the server sums per day (`dayTotalsOf`) before answering, so the page sees
  *   one row a day — `days` the 29 UTC days before `day`, oldest first, a day with nothing counted
  *   absent; `today` that day's sum, or `row: null` before anything was counted. Today is paced at ten
- *   minutes; the days are day-keyed (re-run about once a day). **The page's day is the UTC day**
- *   (the server's `pageDayOf`, a founder default): the head says so.
+ *   minutes; the days are day-keyed (re-run about once a day). **The counter's day is the UTC day**
+ *   (the server's `pageDayOf`): rows already written are UTC days, so the tiles drawn from it say
+ *   *today, UTC* on their own labels, while every time on the page is the viewer's (the head names
+ *   the zone once).
  * - `staffMail({ day })` — the *To staff* list (D390): the records of the 30 UTC days ending with
  *   `day`, up to its next midnight, newest first, at most 100 (`more` past that); rare rows, not paced.
  * - `sendTest()` — *Send a test to me* (D389, `machinery.notifications`): the receipt, or a refusal
@@ -245,13 +247,7 @@ export function tickRowOf(run: NotificationRunView, timeZone?: string): TickRowV
 }
 
 /** The viewer's calendar day of an instant, as a key. */
-const localDay = (at: number, timeZone?: string) =>
-  new Intl.DateTimeFormat('en-CA', {
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-    timeZone,
-  }).format(at);
+const localDay = isoDay;
 
 /**
  * **The tick list in days** (the viewer's clock): newest first, each day under its divider (*Today*,
@@ -281,16 +277,7 @@ export function tickDaysOf(
 }
 
 /** A divider's day: *Tue 13 Oct*. */
-function dayLabelOf(at: number, timeZone?: string): string {
-  const parts = new Intl.DateTimeFormat('en-GB', {
-    weekday: 'short',
-    day: 'numeric',
-    month: 'short',
-    timeZone,
-  }).formatToParts(at);
-  const get = (t: string) => parts.find((p) => p.type === t)?.value ?? '';
-  return `${get('weekday')} ${get('day')} ${get('month')}`;
-}
+const dayLabelOf = weekdayDayMonth;
 
 /** The tick shown: the URL's when the list has it, else the newest. */
 export function selectedTickOf(

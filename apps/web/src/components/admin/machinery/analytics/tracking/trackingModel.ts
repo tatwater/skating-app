@@ -15,7 +15,7 @@ import {
   type RollupLinkKind,
 } from '@skating/core';
 
-import { axisDay } from '../../crons/cronFormat';
+import { weekdayDayMonth } from '../../../shell/timeWords';
 import { clock } from '../../runs/runFormat';
 import {
   type AnalyticsCatalogRead,
@@ -26,6 +26,7 @@ import {
   metricFreshness,
   percentWords,
   type TonedPart,
+  utcDayTagged,
   utcDayWords,
 } from '../analyticsModel';
 import * as A from '../analyticsWords';
@@ -120,8 +121,8 @@ export function drawnOnWords(metric: MetricKey): string {
 /**
  * **When it was last written**: for a six-hourly one, the write itself — its day and clock in the
  * viewer's zone (*Wed 14 Oct · 14:10*; far east, the next morning's day with its clock, never the UTC
- * day beside a local clock); for the others the row's UTC day (*Wed 14 Oct*). A dash when never
- * written.
+ * day beside a local clock); for the others the row's UTC day, said so (*Wed 14 Oct, UTC*). A dash
+ * when never written.
  */
 export function lastWrittenWords(
   row: Pick<MetricLatestRow, 'metric' | 'date' | 'updatedAt'>,
@@ -129,8 +130,8 @@ export function lastWrittenWords(
 ): string {
   if (row.date === null || row.updatedAt === null) return T.NONE;
   return isLink(METRIC_HOME[row.metric].writer)
-    ? `${axisDay(row.updatedAt, timeZone)} · ${clock(row.updatedAt, timeZone)}`
-    : utcDayWords(row.date);
+    ? `${weekdayDayMonth(row.updatedAt, timeZone)} · ${clock(row.updatedAt, timeZone)}`
+    : utcDayTagged(row.date);
 }
 
 // ── The table ───────────────────────────────────────────────────────────────────────────────────

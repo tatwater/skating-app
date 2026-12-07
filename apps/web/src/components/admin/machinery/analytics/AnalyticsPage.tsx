@@ -7,6 +7,7 @@ import { isTextEntry } from '@/lib/keys';
 import { cn } from '@/lib/utils';
 
 import { useColumnsFit, usePaneFocus } from '../../shell/columnsFit';
+import { zoneNote } from '../../shell/timeWords';
 import { RUNS_WIDE_PX } from '../family/FamilyPageView';
 import type { FamilyCronState } from '../family/familyModel';
 import type { FamilyPageData } from '../family/useFamilyPage';
@@ -20,7 +21,7 @@ import * as A from './analyticsWords';
  * **The Analytics page, drawn** (B01-8h-1, D398–D405): what the route (W-A, `AnalyticsRoute`) hands
  * it, and the two panes W-B fills from `tracking/` — *What we track* (the freshness table, D398) and
  * the *By hand* rows' detail. Machinery's sidebar the page's height; beside it the head (the kit's
- * `StatRow` of four tiles; days are UTC days, said once), the list (*What we track*, the five crons
+ * `StatRow` of four tiles; the viewer's zone named once, a stored metric day labeled UTC where drawn), the list (*What we track*, the five crons
  * in the scaffold's rows under *Rollups* and *Retention*, *By hand*) and the selected row's detail:
  * `trackingPane` for *What we track*, `byHandPane` for a *By hand* row, else the cron's detail on
  * the family scaffold (`cronDetail`: its stats, the rollup's parts, its runs, its bar). Stale,
@@ -50,7 +51,10 @@ export type AnalyticsPageProps = {
   /** Machinery's sidebar, its lane lit. */
   sidebar: ReactNode;
   /** The scaffold's reading of the five crons (`useFamilyPage`). */
-  data: Pick<FamilyPageData<AnalyticsJob>, 'status' | 'crons' | 'groups' | 'counts'>;
+  data: Pick<
+    FamilyPageData<AnalyticsJob>,
+    'status' | 'crons' | 'groups' | 'counts' | 'now' | 'timeZone'
+  >;
   /** The head's four tiles. */
   tiles: readonly HeadTile[];
   tracking: TrackingRowView;
@@ -158,6 +162,7 @@ export function AnalyticsPage({
         <AnalyticsHead
           crons={FAMILY_CRONS}
           counts={data.counts}
+          zone={zoneNote(data.now, data.timeZone)}
           tiles={tiles}
           className={cn(hideForDetail && 'hidden')}
         />

@@ -53,11 +53,11 @@ import {
   recurrenceDurationOf,
   roughTook,
   rowIdOf,
+  seasonDay,
   seasonSpan,
   seedCountsWords,
   selectionOfRow,
   standingDurationOf,
-  utcDay,
 } from './rolloversPageModel';
 import * as R from './rolloversWords';
 
@@ -87,6 +87,19 @@ function everyString(seasons: RolloverSeasonsRead, now: number, summary = OCT_SU
   for (const row of rows) add(detailHeadOf(seasons, row.selection, now));
   return out;
 }
+
+describe('a season’s day is the calendar day it names', () => {
+  it('never moves 1 July to the evening of 30 June, wherever the runner is', () => {
+    expect(seasonDay(seasonStartMs(2027))).toBe('1 Jul 2027');
+    // The instant before is the last of 30 June, as core keeps the day.
+    expect(seasonDay(seasonStartMs(2027) - 1)).toBe('30 Jun 2027');
+    fc.assert(
+      fc.property(fc.integer({ min: 1990, max: 2090 }), (season) => {
+        expect(seasonDay(seasonStartMs(season))).toBe(`1 Jul ${season}`);
+      }),
+    );
+  });
+});
 
 describe('the countdown, in UTC days', () => {
   it('counts to the coming 1 July outside a window, and says the day inside it', () => {
@@ -124,7 +137,7 @@ describe('the countdown, in UTC days', () => {
           } else {
             expect(view.daysToNext).toBe(c.daysToNext);
             expect(view.value).toBe(c.daysToNext.toLocaleString('en-US'));
-            expect(view.sub).toBe(R.toJuly(utcDay(seasonStartMs(c.next))));
+            expect(view.sub).toBe(R.toJuly(seasonDay(seasonStartMs(c.next))));
           }
         }
         const sub = headTilesOf({ seasons: NOTHING_YET, crons: [], now })[0]?.sub ?? '';
@@ -390,7 +403,8 @@ describe('the head’s tiles', () => {
       sub: 'Standing not yet · recurrence not yet',
     });
     expect(tile(JULY_DONE, JULY_20)).toMatchObject({ value: 'Done' });
-    // A check from yesterday doesn't count as today's (the UTC day).
+    // A check from yesterday doesn't count as today's (the UTC day, which the label says).
+    expect(R.TILE_CHECKS).toMatch(/, UTC$/);
     const early = headTilesOf({
       seasons: JULY_NOT_YET,
       crons: rolloverSummary(JULY_1_EARLY).crons,

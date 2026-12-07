@@ -42,12 +42,11 @@ import {
   detailViewOf,
   dryRunRefusal,
   expectedTook,
-  GATES,
+  gatesOf,
   passStopped,
   resumeShown,
   splitBarParts,
   splitOf,
-  utcDayWords,
   walkState,
   whenWords,
   windowFromWords,
@@ -58,12 +57,40 @@ const DAY = 86_400_000;
 const HOUR = 3_600_000;
 const dry = (season = 2027) => ({ kind: 'season' as const, season });
 
+describe('the gates', () => {
+  const NY = 'America/New_York';
+  const value = (rows: { label: string; value: string }[], label: string) =>
+    rows.find((r) => r.label === label)?.value ?? '';
+
+  it('name July’s days as days, and the checks as the viewer’s clock on 1 July', () => {
+    // Read in December (EST), the checks still say July's clock: they act on 1 July, in EDT.
+    const december = Date.UTC(2026, 11, 7, 15);
+    const rows = gatesOf(december, NY);
+    expect(value(rows, W.GATE_STANDING)).toMatch(
+      /^Acts 1–14 July at its daily check, 23:05 EDT\. .* after the last check on 14 July waits/,
+    );
+    expect(value(rows, W.GATE_RECURRENCE)).toMatch(
+      /^Acts 1–7 July at its daily check, 23:00 EDT\./,
+    );
+    expect(value(rows, W.GATE_BY_HAND)).toContain('never during 1–14 July');
+    expect(value(gatesOf(december, 'UTC'), W.GATE_STANDING)).toContain('daily check, 03:05 UTC.');
+    // Far east the check is the next morning's clock, on the same named days.
+    expect(value(gatesOf(december, 'Pacific/Kiritimati'), W.GATE_STANDING)).toMatch(
+      /^Acts 1–14 July at its daily check, 17:05 GMT\+14\./,
+    );
+    // Inside the window, this July's; after it, next July's (both EDT).
+    expect(value(gatesOf(Date.UTC(2027, 6, 3, 12), NY), W.GATE_STANDING)).toContain('23:05 EDT');
+    expect(value(gatesOf(Date.UTC(2027, 8, 1), NY), W.GATE_STANDING)).toContain('23:05 EDT');
+  });
+
+  it('carry no UTC clock and no UTC day in their words', () => {
+    for (const row of gatesOf(NOW, ZONE)) expect(row.value).not.toMatch(/UTC/);
+  });
+});
+
 describe('the days', () => {
-  it('Use counts from is the first UTC day of the three seasons the rule reads', () => {
+  it('Use counts from is the first day of the three seasons the rule reads, named, never converted', () => {
     expect(windowFromWords(2027)).toBe('1 Jul 2024');
-    expect(utcDayWords(Date.UTC(2024, 6, 1))).toBe('1 Jul 2024');
-    // A UTC day, whatever the machine's zone: the last instant of 30 June is still 30 June.
-    expect(utcDayWords(Date.UTC(2024, 6, 1) - 1)).toBe('30 Jun 2024');
   });
 
   it('an event’s time is the viewer’s clock, today or its day', () => {
@@ -205,9 +232,13 @@ describe('a walk’s state', () => {
   it('a July pass that failed inside the window is started again by the next daily check', () => {
     const failedEarly = walkOf({ ...JULY_FAILED_LATE, finishedAt: Date.UTC(2026, 6, 4, 3, 7) });
     const at = Date.UTC(2026, 6, 4, 9);
-    expect(walkState(failedEarly, at, Date.UTC(2026, 6, 15))).toMatchObject({
+    expect(walkState(failedEarly, at, Date.UTC(2026, 6, 15), 'America/New_York')).toMatchObject({
       kind: 'trouble',
-      lines: [expect.any(String), W.RETRY_NEXT_CHECK],
+      // 03:05 UTC on 5 July is 23:05 on the 4th in New York: the viewer's clock and zone.
+      lines: [expect.any(String), 'The next daily check, at 23:05 EDT, starts it again.'],
+    });
+    expect(walkState(failedEarly, at, Date.UTC(2026, 6, 15), 'UTC')).toMatchObject({
+      lines: [expect.any(String), 'The next daily check, at 03:05 UTC, starts it again.'],
     });
   });
 
@@ -581,7 +612,7 @@ function everyString(): string[] {
       walk(costWords(read.lastMeasured, at));
     }
   }
-  walk(GATES);
+  walk(gatesOf(NOW, ZONE));
   walk(W);
   for (const f of Object.values(W)) {
     if (typeof f !== 'function') continue;

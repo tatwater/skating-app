@@ -172,7 +172,8 @@ export const NHD_SUB = 'Inherited from the dataset USGS retired';
 export const STAT_MEASURES = 'Measurements';
 export const MEASURES_SUB = 'One a release';
 export const RELEASES_TITLE = 'Releases';
-export const COL_MEASURED = 'Measured';
+/** The 3DHP releases' column: each the UTC day it was measured. */
+export const COL_MEASURED = 'Measured · UTC days';
 export const COL_RELEASE = 'Release';
 export const COL_CORPUS = 'In our corpus';
 export const COL_UPSTREAM = 'Published upstream';

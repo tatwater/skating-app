@@ -17,13 +17,15 @@ const n = (x: number) => x.toLocaleString('en-US');
 
 export const TITLE = 'Notifications';
 export const KICKER = 'The inbox, Expo push and Resend email · on Convex';
-/** The head says once, plainly, which day *today* is (the founder's default: the UTC day). */
-export const UTC_NOTE = 'Today runs midnight to midnight UTC';
 
 export const TILE_QUEUE = 'In the queue now';
-export const TILE_INBOXES = 'Today · to inboxes';
-export const TILE_PUSH = 'Push · today';
-export const TILE_EMAIL = 'Email · today';
+/**
+ * The three day-counter tiles: the counter keeps UTC days, so *today* on them is the UTC day and
+ * each says so (the head names the viewer's zone for every time).
+ */
+export const TILE_INBOXES = 'To inboxes · today, UTC';
+export const TILE_PUSH = 'Push · today, UTC';
+export const TILE_EMAIL = 'Email · today, UTC';
 export const TILE_PARKED = 'Parked';
 
 export const ROWS = 'rows';
@@ -73,7 +75,8 @@ export const CRON_TAB = {
 export const QUIET_HOURLY = 'quiet ticks recorded hourly';
 export const parkedNow = (x: string) => `${x} parked`;
 export const prompted = (x: number) => `${n(x)} prompted`;
-export const promptedToday = (x: number) => `${n(x)} prompted today`;
+/** The prompt sweep's count from the day counter: its UTC day, said so. */
+export const promptedToday = (x: number) => `${n(x)} prompted today, UTC`;
 export const STRIP_LABEL = 'The crons';
 export const DRAWER_PIPELINE = 'Notifications';
 /** The retry's press (Health's *Run now*, in this page's words). */

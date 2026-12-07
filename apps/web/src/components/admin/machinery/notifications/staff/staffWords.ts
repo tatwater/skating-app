@@ -8,10 +8,13 @@ import type { StaffEmailKind } from '@skating/core';
 
 // ── The list ─────────────────────────────────────────────────────────────────────────────────
 
-/** The list's title: the 30 UTC days ending today (`staffMail`'s window). */
+/**
+ * The list's title: the 30 days ending today (`staffMail`'s window, keyed by the server's UTC days;
+ * the rows' times are the viewer's, so only the window's edge is UTC, and it isn't said).
+ */
 export const LIST_TITLE = 'Last 30 days';
-/** The kicker beside it: whose days they are, and the order. */
-export const LIST_KICKER = 'UTC days · newest first';
+/** The kicker beside it: the order. */
+export const LIST_KICKER = 'Newest first';
 /** The list's name for a reader. */
 export const LIST_LABEL = 'Email to staff, last 30 days';
 /** An empty window. */

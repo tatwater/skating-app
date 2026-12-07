@@ -1,6 +1,6 @@
 import { type StaffEmailKind, seasonEmailLink } from '@skating/core';
 
-import { dayMonth } from '../../../shell/consoleTime';
+import { sameDay, weekdayDayMonth } from '../../../shell/timeWords';
 import { clock } from '../../runs/runFormat';
 import type { StaffEmailRow } from '../notificationsModel';
 import * as W from './staffWords';
@@ -163,33 +163,12 @@ export function badgeOf(row: StaffEmailRow): { text: string; tone: StaffBadgeTon
   };
 }
 
-const DAY_MS = 86_400_000;
-
-/** The calendar day `at` falls on in `timeZone`, as days since the epoch. */
-function dayNumber(at: number, timeZone?: string): number {
-  const [y, m, d] = new Intl.DateTimeFormat('en-CA', {
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-    timeZone,
-  })
-    .format(at)
-    .split('-')
-    .map(Number);
-  return Date.UTC(y ?? 1970, (m ?? 1) - 1, d ?? 1) / DAY_MS;
-}
-
 /** "Tue 13 Oct": the weekday and the day `at` falls on in `timeZone`. */
-export function weekdayDay(at: number, timeZone?: string): string {
-  const weekday = new Intl.DateTimeFormat('en-US', { weekday: 'short', timeZone }).format(at);
-  return `${weekday} ${dayMonth(at, timeZone)}`;
-}
+export const weekdayDay = weekdayDayMonth;
 
 /** The row's time: the clock today, else the weekday and the day ("Tue 13 Oct"). */
 export function whenOf(at: number, now: number, timeZone?: string): string {
-  return dayNumber(at, timeZone) === dayNumber(now, timeZone)
-    ? clock(at, timeZone)
-    : weekdayDay(at, timeZone);
+  return sameDay(at, now, timeZone) ? clock(at, timeZone) : weekdayDay(at, timeZone);
 }
 
 /** One row as the list draws it. */

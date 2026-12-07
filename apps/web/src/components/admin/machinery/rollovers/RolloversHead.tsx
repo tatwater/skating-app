@@ -14,8 +14,9 @@ import * as R from './rolloversWords';
 /**
  * **Machinery › Rollovers' head** (board 6.7's band): the page's word and kicker (*Once a year, in
  * July · on Convex*), the family's needs-a-hand and retrying counts (Health's verdicts, the page's
- * only red), once and plainly that days are UTC days; the three tiles on the kit's `StatRow`; then the
- * two job rows — each its square, its name and window, its countdown (core's, in UTC days), the
+ * only red), once the viewer's zone (*Times in EST*; a season's days are named calendar days); the
+ * three tiles on the kit's `StatRow`; then the two job rows — each its square, its name and window,
+ * its countdown (core's, in whole days to a named 1 July), the
  * expected run and its bar (filling live by pages while a walk runs; dashed and empty when nothing
  * has measured it), the cron's last check in the viewer's clock, and its action cell: *Runs* (the
  * drawer on its tab) and W-B's press (`presses`). Trouble that clears itself, or waits on a person,
@@ -24,6 +25,8 @@ import * as R from './rolloversWords';
 export type RolloversHeadProps = {
   counts: { needsHand: number; retrying: number };
   tiles: readonly HeadTile[];
+  /** The page's one zone note: *Times in EST*. */
+  zone: string;
   rows: readonly JobRowView[];
   onRuns: (key: JobKey) => void;
   /** W-B's presses for each row's action cell. */
@@ -56,6 +59,7 @@ const KICK_TONE: Record<Tone, string> = {
 export function RolloversHead({
   counts,
   tiles,
+  zone,
   rows,
   onRuns,
   presses,
@@ -93,8 +97,8 @@ export function RolloversHead({
               {F.retrying(counts.retrying)}
             </span>
           )}
-          <span data-slot="utc-note" className="text-fg3">
-            {R.UTC_NOTE}
+          <span data-slot="zone-note" className="text-fg3">
+            {zone}
           </span>
         </span>
       </div>

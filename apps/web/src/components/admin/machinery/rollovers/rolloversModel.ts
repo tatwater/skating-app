@@ -23,8 +23,9 @@ import type { FunctionReturnType } from 'convex/server';
  *   walk's reads) and `resumePass({})` (V4 (a), the recurrence pass's only), `machinery.rollovers`.
  *
  * Counts and kinds, and a lake's name in the going-dormant list: never a person (no *by Teagan*).
- * Days are UTC days and the page says so. A read failure or a refusal is a toast (D268). The model
- * below this line is the builders' to write; these types are the seam.
+ * A season's days are named calendar days; times are the viewer's, the zone named once. A read
+ * failure or a refusal is a toast (D268). The model below this line is the builders' to write;
+ * these types are the seam.
  */
 
 export type RolloverSeasonsRead = FunctionReturnType<typeof api.machineryRollovers.seasons>;

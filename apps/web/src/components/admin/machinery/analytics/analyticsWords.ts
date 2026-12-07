@@ -19,15 +19,14 @@ const n = (x: number) => x.toLocaleString('en-US');
 
 export const TITLE = 'Analytics';
 export const kicker = (crons: number) => `${plural(crons, 'cron', 'crons')} · on Convex`;
-/** Said once, plainly: a day on this page is a UTC day (the console's default for now). */
-export const UTC_NOTE = 'Days run midnight to midnight UTC';
 
 export const TILE_METRICS = 'Metrics tracked';
 export const metricsSub = (rolled: number, swept: number, counted: number, catalog: number) =>
   `${n(rolled)} rolled up · ${n(swept)} swept weekly · ${n(counted)} counted as they happen · ${n(catalog)} catalog`;
 export const NO_PART_YET = 'No part of this run has reported back yet.';
 export const TILE_ROLLED = 'Rolled up';
-export const rolledSub = (metrics: number) => `Today and yesterday · ${n(metrics)} metrics`;
+/** The rollup writes the two stored UTC days, today and yesterday, and says so. */
+export const rolledSub = (metrics: number) => `Today and yesterday, UTC · ${n(metrics)} metrics`;
 export const TILE_COVERAGE = 'Coverage sweep';
 /** The coverage tile's sub-line: its next run, then what the last one listed. */
 export const NEXT_RUN = 'Next run';
@@ -37,6 +36,8 @@ export const NOT_SWEPT = 'Not swept yet';
 export const TILE_EDH = 'Elevation-derived water';
 export const EDH_UNIT = '%';
 export const measured = (day: string) => `Measured ${day}`;
+/** A lone stored metric day, said to be a UTC day (the page's times are the viewer's). */
+export const utcDay = (day: string) => `${day}, UTC`;
 export const NOT_MEASURED = 'Not measured yet';
 export const NOT_YET = 'Not yet';
 /** A figure a read hasn't given (its toast said why). */
@@ -141,7 +142,8 @@ export const PARTS_TITLE = 'The last run’s parts';
 export const partsOfRun = (when: string) => `Parts of the run at ${when}`;
 export const PARTS_END = 'Each its own transaction';
 export const COL_PART = 'Part';
-export const COL_COVERS = 'Covers';
+/** The column of the UTC days a part covers. */
+export const COL_COVERS = 'Covers · UTC days';
 export const COL_METRICS = 'Metrics';
 export const COL_FULLEST = 'Fullest scan · rows of its cap';
 export const COL_OUTCOME = 'Outcome';

@@ -11,6 +11,7 @@ import { cn } from '@/lib/utils';
 
 import { ConsoleStatus } from '../../shell/ConsoleShell';
 import { useColumnsFit, usePaneFocus } from '../../shell/columnsFit';
+import { zoneNote } from '../../shell/timeWords';
 import type { CronRunsStatus } from '../crons/CronRunsView';
 import { NotificationsHead, type NotificationsHeadProps } from './NotificationsHead';
 import { type NotificationRunView, selectedTickOf, tickDaysOf } from './notificationsModel';
@@ -23,7 +24,8 @@ import { TickList } from './TickList';
  * **The Notifications page, drawn** (B01-8g-2, D386–D391): what the route (`NotificationsRoute`) hands
  * it, and the two slots W-B fills from `staff/` — the *To staff* pane and the action bar's *Send a
  * test to me*. Machinery's sidebar the page's height; beside it the head (`NotificationsHead`: the
- * tiles from the day counter and the queue read, *today* the UTC day and said so, the cron strip),
+ * tiles from the day counter and the queue read, its *today* the UTC day and said so on each, the
+ * viewer's zone named once, the cron strip),
  * the tabs, then *To skaters* — the flush's ticks (`TickList`) and the selected tick's detail
  * (`TickDetail`) — or W-B's `staffPane` when `tab` is `staff`. `sendTest` floats at the foot of
  * either (nothing there for a viewer without `machinery.notifications`).
@@ -49,7 +51,7 @@ export type NotificationsPageProps = {
   /** Machinery's sidebar, its lane lit. */
   sidebar: ReactNode;
   /** The head's tiles, cards and counts; the cards `null` while the summary isn't in. */
-  head: Omit<NotificationsHeadProps, 'onOpenRuns' | 'className'>;
+  head: Omit<NotificationsHeadProps, 'onOpenRuns' | 'className' | 'zone'>;
   onOpenRuns: (job: NotificationsJob) => void;
   /** The flush's runs read so far, newest first; `undefined` while the first page loads. */
   ticks: readonly NotificationRunView[] | undefined;
@@ -164,6 +166,7 @@ export function NotificationsPage({
       <div className={cn('flex min-h-0 min-w-0 flex-col', narrow && 'flex-1')}>
         <NotificationsHead
           {...head}
+          zone={zoneNote(now, timeZone)}
           onOpenRuns={onOpenRuns}
           className={cn(hideForDetail && 'hidden')}
         />

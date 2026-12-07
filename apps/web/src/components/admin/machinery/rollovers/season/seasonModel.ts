@@ -14,7 +14,7 @@ import {
 } from '@skating/core';
 import type { SplitPart as BarPart } from '@/components/kit/split-bar';
 import { overviewHref } from '../../../overview/overviewLinks';
-import { dayMonth } from '../../../shell/consoleTime';
+import { dayMonth, sameDay, timeParts } from '../../../shell/timeWords';
 import { clock, tookWords } from '../../runs/runFormat';
 import { passRunLiveness, passStopped } from '../passRule';
 import type {
@@ -23,7 +23,7 @@ import type {
   RolloverSeasonsRead,
   StandingRunRow,
 } from '../rolloversModel';
-import { quietWords, walkStateOf } from '../rolloversPageModel';
+import { quietWords, seasonDay, walkStateOf } from '../rolloversPageModel';
 import { SEED_COUNTS } from '../rolloversWords';
 import * as W from './seasonWords';
 
@@ -31,8 +31,9 @@ import * as W from './seasonWords';
  * **A season's detail and the presses, pure** (B01-8h-2; W-B): the read's rows and the page's clock
  * in, every word and tone out. No clock of its own and no read. Liveness is core's (`runLiveness`
  * for a walk, `chainLiveness` for the pass's run, `standingWalkGoing`, `standingRetryOf`), judged on
- * the page's `now`; the windows and countdown are core's UTC days, apart from the words; a time of
- * day is the viewer's clock (`timeZone`, the browser's when absent).
+ * the page's `now`; the windows and countdown are core's UTC days, their words named calendar days
+ * (*1 Jul 2024*, never converted); a time of day is the viewer's clock (`timeZone`, the browser's
+ * when absent), a daily check's time too.
  *
  * Counts and kinds, and a lake's name on the list: never a person.
  */
@@ -43,27 +44,13 @@ export type StandingSeedRow = RolloverSeasonsRead['seeds'][number];
 export type DryRunPress = NonNullable<RolloverSeasonsRead['lastDryRunPress']>;
 
 const n = (x: number) => x.toLocaleString('en-US');
-const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-
-/** A UTC day as the page says one (*1 Jul 2024*): the season's own days, never the viewer's. */
-export function utcDayWords(at: number): string {
-  const d = new Date(at);
-  return `${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]} ${d.getUTCFullYear()}`;
-}
-
-const yearIn = (at: number, timeZone?: string) =>
-  new Intl.DateTimeFormat('en-US', { year: 'numeric', timeZone }).format(at);
 
 /** An event's day in the viewer's clock: *Today*, *5 Dec*, or *3 Jul 2025* in another year. */
 export function dayWords(at: number, now: number, timeZone?: string): string {
-  if (
-    dayMonth(at, timeZone) === dayMonth(now, timeZone) &&
-    yearIn(at, timeZone) === yearIn(now, timeZone)
-  ) {
-    return 'Today';
-  }
+  if (sameDay(at, now, timeZone)) return 'Today';
+  const year = timeParts(at, timeZone).year;
   const dm = dayMonth(at, timeZone);
-  return yearIn(at, timeZone) === yearIn(now, timeZone) ? dm : `${dm} ${yearIn(at, timeZone)}`;
+  return year === timeParts(now, timeZone).year ? dm : `${dm} ${year}`;
 }
 
 /** An event's day and time in the viewer's clock (*Today 11:20*, *5 Dec 11:20*). */
@@ -73,7 +60,7 @@ export function whenWords(at: number, now: number, timeZone?: string): string {
 
 /** The first day of the window the standing rule reads for a season (*1 Jul 2024* for 2027). */
 export function windowFromWords(season: number): string {
-  return utcDayWords(seasonStartMs(season - INACTIVE_SEASONS));
+  return seasonDay(seasonStartMs(season - INACTIVE_SEASONS));
 }
 
 // ── Which walk a season's detail shows ──────────────────────────────────────────────────────────
@@ -151,7 +138,7 @@ export function walkState(
       progressAt: walk.progressAt,
     });
     if (retry === 'nextJuly') lines.push(W.RETRY_NEXT_JULY);
-    else if (failed || dead) lines.push(W.RETRY_NEXT_CHECK);
+    else if (failed || dead) lines.push(W.retryNextCheck(now, timeZone));
     else if (live.state !== 'late') lines.push(W.RETRY_AFTER_QUIET);
   } else if (!walk.applied) {
     if (failed || dead) lines.push(W.DRY_STOPPED);
@@ -503,9 +490,10 @@ export function recurrenceViewOf(
 // ── The detail ──────────────────────────────────────────────────────────────────────────────────
 
 export type GateRow = { label: string; value: string };
-export const GATES: readonly GateRow[] = [
-  { label: W.GATE_RECURRENCE, value: W.GATE_RECURRENCE_TEXT },
-  { label: W.GATE_STANDING, value: W.GATE_STANDING_TEXT },
+/** The gates, their days named and their check times the viewer's clock on the day they act. */
+export const gatesOf = (now: number, timeZone?: string): GateRow[] => [
+  { label: W.GATE_RECURRENCE, value: W.gateRecurrenceText(now, timeZone) },
+  { label: W.GATE_STANDING, value: W.gateStandingText(now, timeZone) },
   { label: W.GATE_BY_HAND, value: W.GATE_BY_HAND_TEXT },
 ];
 
