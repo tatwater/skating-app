@@ -4,8 +4,9 @@ import { Button } from '@/components/kit/button';
 import { SkeletonText } from '@/components/kit/skeleton';
 import { isTextEntry } from '@/lib/keys';
 import { cn } from '@/lib/utils';
-
 import { useColumnsFit, usePaneFocus } from '../../shell/columnsFit';
+import { zoneNote } from '../../shell/timeWords';
+import { ZoneNote } from '../../shell/ZoneNote';
 import { FamilyCronList } from './FamilyCronList';
 import type { FamilyCronState, FamilyPageSpec } from './familyModel';
 import * as F from './familyWords';
@@ -27,7 +28,8 @@ import type { FamilyPageData } from './useFamilyPage';
 export type FamilyPageViewProps<Job extends string = string> = {
   spec: FamilyPageSpec<Job>;
   sidebar: ReactNode;
-  data: Pick<FamilyPageData<Job>, 'status' | 'crons' | 'groups' | 'counts'>;
+  data: Pick<FamilyPageData<Job>, 'status' | 'crons' | 'groups' | 'counts'> &
+    Partial<Pick<FamilyPageData<Job>, 'now' | 'timeZone'>>;
   /** The cron shown (the URL's, else the most urgent). */
   selected: FamilyCronState<Job> | null;
   /** A cron was chosen from the list (not the default): on a narrow page, the detail takes it. */
@@ -145,6 +147,7 @@ export function FamilyPageView<Job extends string>({
               // The family's own count, never the summary's: a failed read isn't an empty family.
               crons={spec.groups.reduce((n, g) => n + g.jobs.length, 0)}
               counts={data.counts}
+              {...(data.now !== undefined && { zone: zoneNote(data.now, data.timeZone) })}
               className={cn(narrow && open && 'hidden')}
             />
             {data.status === 'view' && (
@@ -253,11 +256,14 @@ export function FamilyHead({
   spec,
   crons,
   counts,
+  zone,
   className,
 }: {
   spec: Pick<FamilyPageSpec, 'title' | 'kicker'>;
   crons: number;
   counts: { needsHand: number; retrying: number };
+  /** The page's one zone note (*Times in EST*). */
+  zone?: string;
   className?: string;
 }) {
   return (
@@ -280,6 +286,9 @@ export function FamilyHead({
       >
         {spec.kicker(crons)}
       </span>
+      {zone !== undefined && (
+        <ZoneNote className="shrink-0 overflow-visible pb-(--space-0_5)">{zone}</ZoneNote>
+      )}
       {(counts.needsHand > 0 || counts.retrying > 0) && (
         <span
           data-slot="family-counts"

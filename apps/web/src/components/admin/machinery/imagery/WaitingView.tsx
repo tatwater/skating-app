@@ -14,9 +14,9 @@ import {
   TableRow,
 } from '@/components/kit/table';
 import { cn } from '@/lib/utils';
-
 import { SentinelLows } from '../../season/SentinelLows';
 import type { LowsState } from '../../season/sentinelLowsModel';
+import { clock } from '../../shell/timeWords';
 import {
   dayWords,
   fahrenheit,
@@ -231,10 +231,7 @@ function WatchWords({
         watch?.staffEmailAt == null
           ? W.THEN_NOT_SENT
           : W.thenSent(
-              `${relativeDay(watch.staffEmailAt, now, timeZone).toLowerCase()} at ${new Intl.DateTimeFormat(
-                'en-GB',
-                { hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone },
-              ).format(watch.staffEmailAt)}`,
+              `${relativeDay(watch.staffEmailAt, now, timeZone).toLowerCase()} at ${clock(watch.staffEmailAt, timeZone)}`,
             ),
     });
   } else {

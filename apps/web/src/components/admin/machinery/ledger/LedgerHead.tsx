@@ -9,6 +9,8 @@ import {
   SelectValue,
 } from '@/components/kit/select';
 
+import { zoneName } from '../../shell/timeWords';
+import { ZoneNote } from '../../shell/ZoneNote';
 import * as L from './ledgerWords';
 
 /**
@@ -26,6 +28,7 @@ export function LedgerHead({
   updatedText,
   season,
   now,
+  timeZone,
   onRates,
   onSeason,
 }: {
@@ -33,6 +36,7 @@ export function LedgerHead({
   /** The season shown. */
   season: number;
   now: number;
+  timeZone?: string;
   onRates?: (() => void) | undefined;
   onSeason?: ((season: number | undefined) => void) | undefined;
 }) {
@@ -59,6 +63,9 @@ export function LedgerHead({
       >
         {[L.LEDGER_KICKER, updatedText].filter(Boolean).join(' · ')}
       </span>
+      <ZoneNote className="shrink-0 overflow-visible pb-(--space-0_5)">
+        {L.zoneNote(zoneName(now, timeZone))}
+      </ZoneNote>
       <span className="ms-auto flex shrink-0 items-center gap-(--space-2_5)">
         <Button size="sm" data-slot="ledger-rates" onClick={onRates}>
           {L.RATES}

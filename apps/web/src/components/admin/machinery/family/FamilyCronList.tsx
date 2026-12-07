@@ -10,7 +10,7 @@ import { WeekBars } from './WeekBars';
  * **A family's crons, in the board's groups** (board 6.9's list pane) on the kit's middle list. Each
  * group is a section under its kicker and rule, in the spec's order — never re-sorted by state (the
  * square says the state). Each row: its square in its verdict's tone (the tone tables Weather's list
- * uses), its title, its schedule (*Daily · next 02:30*, the UTC time its tooltip; *Every 6 hours ·
+ * uses), its title, its schedule (*Daily · next 02:30*, its time with the zone its tooltip; *Every 6 hours ·
  * last 14:01*), why it reads red or amber in that tone (*2 failing since Tue 13*), then the family's
  * sub-line; the right column its last run's age while all is well, else its verdict's word, over a
  * week of bars.

@@ -1,6 +1,6 @@
 import { shortAge } from '@/lib/ages';
 
-import { dayMonth } from '../../shell/consoleTime';
+import { clock, dayMonth, isoDay } from '../../shell/timeWords';
 import { isUnpaced } from '../liveness';
 import { isRebuilt, type RunRowView } from '../machineryTypes';
 import {
@@ -124,24 +124,8 @@ export function subLine(row: RunRowView): string {
 
 const DAY = 86_400_000;
 
-/** The clock in `timeZone` ("14:20"). */
-function clock(at: number, timeZone?: string): string {
-  return new Intl.DateTimeFormat('en-GB', {
-    hour: '2-digit',
-    minute: '2-digit',
-    hourCycle: 'h23',
-    ...(timeZone !== undefined && { timeZone }),
-  }).format(at);
-}
-
 /** The calendar date `at` falls on in `timeZone`. */
-const dateKey = (at: number, timeZone?: string) =>
-  new Intl.DateTimeFormat('en-CA', {
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-    ...(timeZone !== undefined && { timeZone }),
-  }).format(at);
+const dateKey = isoDay;
 
 /** The row's age: a live run's quiet, else when it ended (the clock today, the date before). */
 export function ageOf(row: RunRowView, now: number, timeZone?: string): string {

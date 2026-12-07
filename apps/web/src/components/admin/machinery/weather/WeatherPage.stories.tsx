@@ -72,6 +72,7 @@ export const InSeason: Story = {
     await expect(slot(canvasElement, 'weather-kicker')).toHaveTextContent(
       '7 crons · Open-Meteo and the NWS · on Convex',
     );
+    await expect(slot(canvasElement, 'zone-note')).toHaveTextContent('Times in EST');
     // The sidebar: Weather under Pipelines, after Imagery, with its Convex tag; no dollars.
     const nav = page.getByRole('navigation', { name: 'Machinery' });
     const weather = within(nav).getByRole('button', { name: /^Weather/ });
@@ -106,10 +107,10 @@ export const InSeason: Story = {
     const names = rowNames(canvasElement);
     await expect(names).toHaveLength(7);
     await expect(must(names[0])).toMatch(/^Refresh NWS alerts/);
-    // A fixed-time cron's cadence and next run in the viewer's clock; its UTC time is the tooltip.
+    // A fixed-time cron's cadence and next run in the viewer's clock; its time with the zone the tooltip.
     const rows = slots(canvasElement, 'cron-row-sub');
     const append = must(rows.find((r) => r.textContent?.startsWith('Daily · next 02:00 ·')));
-    await expect(append).toHaveAttribute('title', 'Runs at 07:00 UTC');
+    await expect(append).toHaveAttribute('title', 'Runs at 02:00 EST');
     await expect(canvasElement).toHaveTextContent('Every 15 minutes · 14:01 · 2 active');
     await expect(canvasElement).toHaveTextContent(
       'Weekly · next Sunday 00:00 · and after each load',

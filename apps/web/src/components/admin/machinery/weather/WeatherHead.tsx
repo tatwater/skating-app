@@ -5,9 +5,10 @@ import { Meter } from '@/components/kit/meter';
 import { Note } from '@/components/kit/note';
 import { StatGrid, StatTile } from '@/components/kit/stat-tile';
 import { cn } from '@/lib/utils';
+import { calendarWeekdayDayMonth, clock, zoneNote } from '../../shell/timeWords';
+import { ZoneNote } from '../../shell/ZoneNote';
 import { dayWords } from '../imagery/imageryModel';
 import type { MeterLimitFacts } from '../ledgerLimits';
-import { clock } from '../runs/runFormat';
 import {
   type ArchiveFacts,
   archiveFacts,
@@ -78,6 +79,9 @@ export function WeatherHead({
         >
           {W.HEAD_KICKER}
         </span>
+        <ZoneNote className="shrink-0 overflow-visible pb-(--space-0_5)">
+          {zoneNote(now, timeZone)}
+        </ZoneNote>
       </div>
       <StatGrid
         data-slot="weather-stats"
@@ -142,11 +146,8 @@ function weekdayOrDay(at: number, now: number, timeZone?: string) {
     : dayWords(at, timeZone);
 }
 
-/** A lake date the season stored (`YYYY-MM-DD`), as "Sat 3 Oct": a label, read in UTC. */
-function isoDay(iso: string) {
-  const at = Date.parse(`${iso}T12:00:00Z`);
-  return Number.isFinite(at) ? dayWords(at, 'UTC') : iso;
-}
+/** A lake date the season stored (`YYYY-MM-DD`), as "Sat 3 Oct": the day it names, in no zone. */
+const isoDay = calendarWeekdayDayMonth;
 
 /**
  * Where *Enter one* goes for a meter with no typed limit — the ledger's Rates, opened on that meter's

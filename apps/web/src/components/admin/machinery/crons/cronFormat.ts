@@ -1,12 +1,22 @@
 import type { CronSchedule } from '@skating/core';
 
-import { clock } from '../runs/runFormat';
+import {
+  clock,
+  fixedTimeClock,
+  fixedTimeWords,
+  nextOccurrence,
+  sixHourlyClocks,
+  type TimeParts,
+  timeParts,
+  weekdayDayMonth,
+} from '../../shell/timeWords';
 
 /**
  * **How the cron pieces write a time, a day, a duration and a schedule** — pure, with the zone
  * passed in (the viewer's own when it isn't), so a story or a test pins it. Times are the viewer's
- * local clock, as the console writes them elsewhere; a fixed-time schedule is written in UTC, the
- * zone it is registered in (ruling 17), and its next run in the viewer's clock beside it.
+ * local clock, as the console writes them elsewhere. A fixed-time schedule is registered in UTC and
+ * written as the viewer's clock at its next run, with the zone's short name (*Daily at 04:50 EST*),
+ * so it moves with daylight saving as the wall clock does.
  */
 
 const SECOND = 1_000;
@@ -14,19 +24,31 @@ const MINUTE = 60 * SECOND;
 const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
 
-const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+const SHORT_WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'] as const;
+const MONTHS = [
+  'Jan',
+  'Feb',
+  'Mar',
+  'Apr',
+  'May',
+  'Jun',
+  'Jul',
+  'Aug',
+  'Sep',
+  'Oct',
+  'Nov',
+  'Dec',
+] as const;
 
-/** The calendar parts of an instant in `timeZone`. */
+/** The calendar parts of an instant in `timeZone`, as the lists write them. */
 function partsOf(at: number, timeZone?: string) {
-  const parts = new Intl.DateTimeFormat('en-US', {
-    year: 'numeric',
-    month: 'short',
-    day: 'numeric',
-    weekday: 'short',
-    timeZone,
-  }).formatToParts(at);
-  const get = (type: string) => parts.find((p) => p.type === type)?.value ?? '';
-  return { year: get('year'), month: get('month'), day: get('day'), weekday: get('weekday') };
+  const p: TimeParts = timeParts(at, timeZone);
+  return {
+    year: p.year,
+    month: MONTHS[p.month - 1] ?? '',
+    day: String(p.day),
+    weekday: SHORT_WEEKDAYS[p.weekday] ?? '',
+  };
 }
 
 const sameDay = (a: ReturnType<typeof partsOf>, b: ReturnType<typeof partsOf>) =>
@@ -60,10 +82,7 @@ export function shortWhen(at: number, now: number, timeZone?: string): string {
 }
 
 /** A day on the strip's axis: "Fri 9 Oct" (the strip sets it in caps). */
-export function axisDay(at: number, timeZone?: string): string {
-  const p = partsOf(at, timeZone);
-  return `${p.weekday} ${p.day} ${p.month}`;
-}
+export const axisDay = weekdayDayMonth;
 
 /** A tick's when on its hover plate: "Tue 13 Oct · 18:40", or "Today · 14:05". */
 export function plateWhen(at: number, now: number, timeZone?: string): string {
@@ -93,27 +112,54 @@ export function intervalWords(ms: number): string {
   return unit(Math.round(ms / SECOND), 'second');
 }
 
-const pad = (n: number) => String(n).padStart(2, '0');
-
-/** A fixed UTC time: "11:30 UTC". */
-const utcTime = (hourUTC: number, minuteUTC: number) => `${pad(hourUTC)}:${pad(minuteUTC)} UTC`;
-
 /**
- * A schedule in words, capitalized: "Every 6 hours", "Every minute", "Daily at 11:30 UTC",
- * "Every 6 hours from 02:05 UTC", "Sundays at 03:12 UTC".
+ * A schedule in words, capitalized, its fixed times the viewer's clock at the next run with the
+ * zone's short name: "Every 6 hours", "Every minute", "Daily at 04:50 EST", "Every 6 hours from
+ * 03:05 EST" (the earliest of the four in the viewer's day), "Saturdays at 22:12 EST" (a weekly
+ * cron's day is the viewer's day of its next run, which can be the day before its UTC one).
  */
-export function scheduleWords(schedule: CronSchedule): string {
+export function scheduleWords(schedule: CronSchedule, now: number, timeZone?: string): string {
   if ('every' in schedule) return `Every ${intervalWords(schedule.every)}`;
+  // The words change only when the next run does: a page re-reads every cron's line each second,
+  // so the zone's formatting is done once per next run, not per render.
+  const key = `${JSON.stringify(schedule)}|${timeZone ?? ''}|${nextRunOf(schedule, now)}`;
+  const held = SCHEDULE_WORDS.get(key);
+  if (held !== undefined) return held;
+  const words = fixedScheduleWords(schedule, now, timeZone);
+  if (SCHEDULE_WORDS.size >= 500) SCHEDULE_WORDS.clear();
+  SCHEDULE_WORDS.set(key, words);
+  return words;
+}
+
+/** {@link scheduleWords}' answers, by schedule, zone and next run. */
+const SCHEDULE_WORDS = new Map<string, string>();
+
+/** A fixed-time schedule's next run after `now` (a six-hourly one's soonest of its four). */
+function nextRunOf(schedule: Exclude<CronSchedule, { every: number }>, now: number): number {
+  if ('daily' in schedule) return nextOccurrence(schedule.daily, now);
+  if ('weekly' in schedule) return nextOccurrence(schedule.weekly, now);
+  const { hourUTC, minuteUTC } = schedule.sixHourly;
+  return Math.min(
+    ...[0, 6, 12, 18].map((h) => nextOccurrence({ hourUTC: (hourUTC % 6) + h, minuteUTC }, now)),
+  );
+}
+
+function fixedScheduleWords(
+  schedule: Exclude<CronSchedule, { every: number }>,
+  now: number,
+  timeZone?: string,
+): string {
   if ('sixHourly' in schedule) {
-    const { hourUTC, minuteUTC } = schedule.sixHourly;
-    return `Every 6 hours from ${utcTime(hourUTC % 6, minuteUTC)}`;
+    const { times, zone } = sixHourlyClocks(schedule.sixHourly, now, timeZone);
+    return `Every 6 hours from ${times[0] ?? ''} ${zone}`;
   }
-  if ('daily' in schedule) {
-    return `Daily at ${utcTime(schedule.daily.hourUTC, schedule.daily.minuteUTC)}`;
-  }
+  if ('daily' in schedule) return `Daily at ${fixedTimeWords(schedule.daily, now, timeZone)}`;
   const w = schedule.weekly;
-  const day = WEEKDAYS[w.dayOfWeek];
-  return `${day === undefined ? 'Weekly' : `${day}s`} at ${utcTime(w.hourUTC, w.minuteUTC)}`;
+  if (!Number.isInteger(w.dayOfWeek) || w.dayOfWeek < 0 || w.dayOfWeek > 6) {
+    return `Weekly at ${fixedTimeWords({ hourUTC: w.hourUTC, minuteUTC: w.minuteUTC }, now, timeZone)}`;
+  }
+  const l = fixedTimeClock(w, now, timeZone);
+  return `${l.weekday}s at ${l.clock} ${l.zone}`;
 }
 
 /** Whether a schedule is a fixed time (daily or weekly), whose next run can be named. */

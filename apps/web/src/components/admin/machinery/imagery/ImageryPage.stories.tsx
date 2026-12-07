@@ -61,6 +61,7 @@ export const Running: Story = {
     await expect(slot(canvasElement, 'imagery-kicker')).toHaveTextContent(
       'Winter 2026–27 · polled and pumped on Convex · cut on Fly',
     );
+    await expect(slot(canvasElement, 'zone-note')).toHaveTextContent(/^Times in E[SD]T$/);
     // The sidebar: Pipelines › Corpus and Imagery, Imagery on screen with its Convex tag.
     const nav = page.getByRole('navigation', { name: 'Machinery' });
     const imagery = within(nav).getByRole('button', { name: /^Imagery/ });

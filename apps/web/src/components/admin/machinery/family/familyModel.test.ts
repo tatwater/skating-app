@@ -84,17 +84,17 @@ describe('the most urgent cron', () => {
 });
 
 describe('a row', () => {
-  test('a fixed-time cron: its next run in the viewer’s clock, the UTC time its tooltip', () => {
+  test('a fixed-time cron: its next run in the viewer’s clock, its time with the zone its tooltip', () => {
     const r = row('sweep orphan photos');
     expect(r.schedule).toBe('Daily · next tomorrow 02:30');
-    expect(r.scheduleTitle).toBe('Runs at 06:30 UTC');
+    expect(r.scheduleTitle).toBe('Runs at 02:30 EDT');
     expect(r.when).toBe('Failed');
     expect(r.trouble).toEqual({ text: 'failed 3 times in a row · needs a person', tone: 'red' });
   });
-  test('a six-hourly cron: its next run in the viewer’s clock, its four UTC times its tooltip', () => {
+  test('a six-hourly cron: its next run in the viewer’s clock, its four times with the zone its tooltip', () => {
     const r = row('prune forecast cache');
     expect(r.schedule).toBe('Every 6 hours · next 16:15');
-    expect(r.scheduleTitle).toBe('Runs at 02:15, 08:15, 14:15 and 20:15 UTC');
+    expect(r.scheduleTitle).toBe('Runs at 04:15, 10:15, 16:15 and 22:15 EDT');
     // Past the day's last time, the next is tomorrow's first.
     expect(
       scheduleOf(
@@ -107,6 +107,18 @@ describe('a row', () => {
       text: 'Every 6 hours · next 02:05',
       title: 'Runs at 02:05, 08:05, 14:05 and 20:05 UTC',
     });
+  });
+  test('a fixed time’s tooltip moves with daylight saving, by its next run', () => {
+    const daily = { daily: { hourUTC: 9, minuteUTC: 50 } };
+    const none = { nextAt: null, lastAt: null };
+    const ny = 'America/New_York';
+    // Spring forward is 07:00 UTC on 14 Mar 2027.
+    expect(scheduleOf(daily, none, Date.UTC(2027, 2, 13, 9, 0), ny).title).toBe(
+      'Runs at 04:50 EST',
+    );
+    expect(scheduleOf(daily, none, Date.UTC(2027, 2, 13, 12, 0), ny).title).toBe(
+      'Runs at 05:50 EDT',
+    );
   });
   test('an interval cron: its interval and when it last ran, then the family’s sub-line', () => {
     const r = row('finalize account deletions');
@@ -207,7 +219,7 @@ describe('totals', () => {
       FIXTURE_SPEC,
       one('expire bounties', crons(FAMILY_SUMMARY, FLOOR_DAYS)),
     )[2];
-    expect(month?.label).toBe('Last 30 days');
+    expect(month?.label).toBe('Last 30 UTC days');
     expect(month?.value).toMatch(/^at least \d+$/);
     expect(month?.unit).toBe('expired');
     const whole = familyStatsOf(FIXTURE_SPEC, one('expire bounties'))[2];
@@ -343,7 +355,7 @@ describe('words', () => {
         NOW,
         ZONE,
       ),
-    ).toEqual({ text: 'Weekly', title: 'Runs at Sunday 05:00 UTC' });
+    ).toEqual({ text: 'Weekly', title: 'Runs at Sunday 01:00 EDT' });
     expect(scheduleOf({ every: 6 * 3_600_000 }, { nextAt: null, lastAt: null }, NOW, ZONE)).toEqual(
       {
         text: 'Every 6 hours',

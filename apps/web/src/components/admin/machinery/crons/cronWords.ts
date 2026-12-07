@@ -7,9 +7,10 @@
  * about the ice.
  */
 
+import { utcWeekdayDayMonth } from '../../shell/timeWords';
 import { humanize } from '../runs/runFormat';
 import { HEALTH_WORD_TITLE } from '../words/machineryWords';
-import { axisDay, tookWords } from './cronFormat';
+import { tookWords } from './cronFormat';
 import type { CronCauseName } from './cronViews';
 
 /**
@@ -281,6 +282,7 @@ export function countValueWords(key: string, n: number): string {
     return (n / 10).toLocaleString('en-US', { maximumFractionDigits: 1 });
   }
   if (key.endsWith('Ms') || key.endsWith('MsMax')) return tookWords(n);
-  if (key.startsWith('oldest')) return axisDay(n, 'UTC');
+  // A lake's own date at UTC midnight: written from that date, never the viewer's day.
+  if (key.startsWith('oldest')) return utcWeekdayDayMonth(n);
   return n.toLocaleString('en-US');
 }

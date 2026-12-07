@@ -14,6 +14,12 @@ import {
 import type { FunctionReturnType } from 'convex/server';
 
 import { shortAge } from '@/lib/ages';
+import {
+  calendarWeekdayDayMonth,
+  clock,
+  fixedTimeClock,
+  utcWeekdayDayMonth,
+} from '../../shell/timeWords';
 import type { CronCardState, CronRunsColumn } from '../crons';
 import { healthLine } from '../crons/CronCard';
 import { tookWords } from '../crons/cronFormat';
@@ -28,7 +34,6 @@ import { dayWords } from '../imagery/imageryModel';
 import { foldLaneHealth, laneHealthOf } from '../laneHealth';
 import type { LedgerLimitView } from '../ledger/ledgerTypes';
 import { type MeterLimitFacts, meterLimitFacts } from '../ledgerLimits';
-import { clock } from '../runs/runFormat';
 import type { WeatherJob } from '../weatherSearch';
 import * as W from './weatherWords';
 
@@ -282,17 +287,12 @@ export function selectedCron(
 
 /**
  * A lake day (`dayMs`: UTC midnight of the lake's local date) as "Sat 3 Oct": drawn from its date,
- * in UTC, never in the viewer's zone (which shows the day before in the Northeast).
+ * in UTC, never in the viewer's zone (which shows the day before in the Northeast). A lake's weather
+ * day is the lake's own, never re-cut to the viewer's.
  */
-export const lakeDayWords = (dayMs: number) => dayWords(dayMs, 'UTC');
+export const lakeDayWords = (dayMs: number) => utcWeekdayDayMonth(dayMs);
 /** A lake date (`YYYY-MM-DD`) as {@link lakeDayWords} draws it: from its date, never a zone. */
-export const lakeNightWords = (date: string) => lakeDayWords(Date.parse(`${date}T00:00:00Z`));
-
-/** A fixed UTC time in the registry's terms: "07:00". */
-const utcClock = (h: number, m: number) =>
-  `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
-
-const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+export const lakeNightWords = (date: string) => calendarWeekdayDayMonth(date);
 
 /** An instant's weekday in `timeZone` ("Sunday"). */
 function weekdayOf(at: number, timeZone?: string) {
@@ -300,14 +300,17 @@ function weekdayOf(at: number, timeZone?: string) {
 }
 
 /**
- * The schedule's words in a row (ruling 17): an interval cron its interval and its last tick
- * (*Every 15 minutes · 14:01*); a fixed-time one its cadence and its next run in the viewer's clock
- * (*Daily · next 02:00*, *Weekly · next Sunday 00:00*), the registry's UTC time as its tooltip.
+ * The schedule's words in a row: an interval cron its interval and its last tick (*Every 15 minutes
+ * · 14:01*); a fixed-time one its cadence and its next run in the viewer's clock (*Daily · next
+ * 02:00*, *Weekly · next Sunday 00:00*), its registered UTC time on the viewer's clock as its tooltip
+ * (*Runs at 02:00 EST*), read at the next run — `reading.nextAt` when known, else after `now` — so it
+ * moves with daylight saving as the wall clock does.
  */
 export function scheduleLine(
   cron: Pick<WeatherCronView, 'schedule' | 'job'>,
   reading: Pick<WeatherReading, 'at' | 'nextAt'>,
   timeZone?: string,
+  now?: number,
 ): { parts: string[]; title: string | null } {
   const s = cron.schedule;
   // No weather cron is six-hourly (Retention's prunes are): read as its interval if one ever is.
@@ -317,12 +320,15 @@ export function scheduleLine(
     return { parts, title: null };
   }
   const daily = 'daily' in s;
-  const utc = daily
-    ? utcClock(s.daily.hourUTC, s.daily.minuteUTC)
-    : utcClock(s.weekly.hourUTC, s.weekly.minuteUTC);
-  const title = daily
-    ? W.fixedTimeTitle(utc)
-    : W.fixedTimeTitle(`${WEEKDAYS[s.weekly.dayOfWeek] ?? ''} ${utc}`.trim());
+  const from = reading.nextAt !== null ? reading.nextAt - 1 : now;
+  const local =
+    from === undefined ? null : fixedTimeClock(daily ? s.daily : s.weekly, from, timeZone);
+  const title =
+    local === null
+      ? null
+      : W.fixedTimeTitle(
+          daily ? `${local.clock} ${local.zone}` : `${local.weekday} ${local.clock} ${local.zone}`,
+        );
   const parts: string[] = [daily ? W.DAILY : W.WEEKLY];
   if (reading.nextAt !== null) {
     const time = clock(reading.nextAt, timeZone);
@@ -378,8 +384,9 @@ export function rowSubLine(
   reading: WeatherReading,
   page: Pick<WeatherPageView, 'alerts'>,
   timeZone?: string,
+  now?: number,
 ): { parts: string[]; title: string | null; tail: string | null; tailTone: CronTone } {
-  const { parts, title } = scheduleLine(cron, reading, timeZone);
+  const { parts, title } = scheduleLine(cron, reading, timeZone, now);
   const open = cron.openRun;
   let tail: string | null = null;
   if (open?.chain != null && reading.chain === 'running') tail = W.stepOf(open.chain.steps);

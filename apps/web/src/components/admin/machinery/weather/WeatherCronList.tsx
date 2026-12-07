@@ -16,7 +16,7 @@ import * as W from './weatherWords';
  * or cut off first, then gone quiet or late, then running, then by when each is next due (an
  * interval's estimated for the order only, never drawn). Each row: its square in its state's tone,
  * its name, its schedule in words — an interval cron's interval and last tick, a fixed-time one's
- * cadence and next run in the viewer's clock (the UTC time its tooltip) — then the run's step or
+ * cadence and next run in the viewer's clock (its time with the zone its tooltip) — then the run's step or
  * word or what it last did; the right column the age of its last run while all is well, else its
  * state's word (*Running*, *Late*, *Failed*, *Cut off*, *Not recorded yet*).
  */
@@ -64,7 +64,7 @@ export function WeatherCronList({
 }: WeatherCronListProps) {
   const items: MiddleListItem[] = orderCrons(page.crons, now, page.failing).map(
     ({ cron, reading }) => {
-      const sub = rowSubLine(cron, reading, page, timeZone);
+      const sub = rowSubLine(cron, reading, page, timeZone, now);
       return {
         id: cron.job,
         title: W.CRON_NAMES[cron.job],

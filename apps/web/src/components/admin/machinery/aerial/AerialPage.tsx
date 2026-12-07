@@ -5,9 +5,10 @@ import { Note } from '@/components/kit/note';
 import { SkeletonText } from '@/components/kit/skeleton';
 import { isTextEntry } from '@/lib/keys';
 import { cn } from '@/lib/utils';
-
 import { InspectorProvider } from '../../inspector/inspectorContext';
 import { useColumnsFit, usePaneFocus } from '../../shell/columnsFit';
+import { zoneNote } from '../../shell/timeWords';
+import { ZoneNote } from '../../shell/ZoneNote';
 import type { RunRowModel } from '../runs/runRows';
 import { BACK_TO_LIST } from '../words/machineryWords';
 import * as W from './aerialWords';
@@ -113,7 +114,7 @@ export function AerialPage({
       >
         <div
           data-slot="runs-head"
-          className="flex min-w-0 shrink-0 items-end gap-(--space-3_5) border-0 border-b border-solid border-line px-gutter pt-(--space-4) pb-(--space-3)"
+          className="flex min-w-0 shrink-0 flex-wrap items-end gap-x-(--space-3_5) gap-y-(--space-2) border-0 border-b border-solid border-line px-gutter pt-(--space-4) pb-(--space-3)"
         >
           <h1
             data-slot="page-word"
@@ -127,6 +128,9 @@ export function AerialPage({
           >
             {W.BUILDS_KICKER}
           </span>
+          <ZoneNote className="shrink-0 overflow-visible pb-(--space-0_5)">
+            {zoneNote(now, timeZone)}
+          </ZoneNote>
         </div>
         <BuildsList
           rows={list.rows}

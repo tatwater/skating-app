@@ -26,7 +26,7 @@ import { CRON_STATE_WORDS, CRON_WORDS, countsLine, HEALTH_LINES, workCount } fro
  *   does. Red needs a person (*Stalled*, *Failed* three times running, *Cut off*, *Parked*); amber
  *   is late or retrying on its own (*Late*, *Retrying*, *Retried*).
  * - **When it ran, never a guessed next run** (ruling 17): an interval cron says its interval and
- *   its last run; a daily or weekly one its fixed UTC time and its next run in the viewer's clock.
+ *   its last run; a daily or weekly one its fixed time and its next run, both in the viewer's clock.
  * - **The right slot** holds the last run's time while all is well; otherwise the state's word in
  *   caps (*Running*, *Late*, *Retrying*, *Failed*, *Cut off*, *Not recorded yet*), toned by meaning,
  *   and the sub-line says why (*failed once · it’ll try again on its own*). The word is there for a
@@ -189,7 +189,7 @@ export function cronSubLine(
   timeZone?: string,
   work?: CronWork,
 ): string {
-  const parts = [scheduleWords(job.schedule)];
+  const parts = [scheduleWords(job.schedule, now, timeZone)];
   if (isFixedTime(job.schedule) && reading.nextAt !== null) {
     parts.push(CRON_WORDS.next(shortWhen(reading.nextAt, now, timeZone)));
   }

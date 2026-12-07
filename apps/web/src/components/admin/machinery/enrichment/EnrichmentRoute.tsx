@@ -8,6 +8,7 @@ import { useRole } from '@/lib/useRole';
 import { useTickingNow } from '../../body/tabs/tabParts';
 import { isFailed, type Loadable, loaded, read, useConsoleReadSet } from '../../reads/consoleReads';
 import { useMinuteNow } from '../../shell/presence';
+import { zoneNote } from '../../shell/timeWords';
 import { type RunWrites, useLiveRunWrites } from '../actions/useRunWrites';
 import { useFailureToast } from '../crons/CronRunsDrawer';
 import type { EnrichmentSearch } from '../enrichmentSearch';
@@ -151,6 +152,7 @@ export function EnrichmentRoute() {
         <EnrichmentHead
           head={head}
           narrow={narrow}
+          zone={zoneNote(now)}
           corpusLink={
             <Link
               to="/admin/machinery/corpus"

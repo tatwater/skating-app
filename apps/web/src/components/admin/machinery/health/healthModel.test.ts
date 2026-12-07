@@ -70,6 +70,7 @@ import {
   runNowGate,
   splitColumns,
 } from './healthModel';
+import * as H from './healthWords';
 
 const MIN = 60_000;
 const HOUR = 60 * MIN;
@@ -626,6 +627,37 @@ describe('the by-hand passes a campaign owes (On your machine)', () => {
           expect(b.byHand - a.byHand).toBe(passes.length);
         },
       ),
+    );
+  });
+});
+
+describe('the zones', () => {
+  it('names the viewer’s zone once in the head, by the instant (EDT in October, EST in January)', () => {
+    expect(healthPageOf(inputs()).zone).toBe('Times in EDT');
+    expect(healthPageOf(inputs({ now: Date.UTC(2027, 0, 16, 17) })).zone).toBe('Times in EST');
+    expect(healthPageOf(inputs({ timeZone: 'Etc/GMT-14' })).zone).toBe('Times in GMT+14');
+  });
+
+  it('labels the bars as UTC days, each named by its UTC weekday wherever the viewer is', () => {
+    expect(H.HEALTH_SECTIONS.failures).toBe('Failures · last 7 UTC days');
+    for (const timeZone of ['Etc/GMT-14', 'Etc/GMT+11', ZONE]) {
+      const bars = barsOf(inputs({ timeZone }), []) ?? [];
+      expect(bars.slice(0, 6).map((b) => b.label)).toEqual([
+        'Thu',
+        'Fri',
+        'Sat',
+        'Sun',
+        'Mon',
+        'Tue',
+      ]);
+    }
+  });
+
+  it('writes a schedule as the viewer’s clock at its next run, with the zone', () => {
+    const view = healthPageOf(inputs());
+    const rows = view.families.flatMap((f) => f.rows);
+    expect(rows.find((r) => r.key === 'append daily weather archive')?.schedule).toBe(
+      'Daily at 03:00 EDT',
     );
   });
 });

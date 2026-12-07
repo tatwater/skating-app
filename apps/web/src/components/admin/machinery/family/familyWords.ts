@@ -10,9 +10,9 @@ import { plural } from '@/lib/ages';
 
 /** The list pane's title when a family names none. */
 export const LIST_TITLE = 'Crons';
-/** The list pane's kicker: what the bars count, over how long. */
+/** The list pane's kicker: what the bars count, over how long (the rollup's UTC days, said so). */
 export const listKicker = (barLabel: string | undefined) =>
-  barLabel === undefined ? 'Last 7 days' : `${barLabel} · last 7 days`;
+  barLabel === undefined ? 'Last 7 UTC days' : `${barLabel} · last 7 UTC days`;
 /** The list's accessible name. */
 export const listLabel = (title: string) => `${title} crons`;
 /** The detail pane's accessible name. */
@@ -33,11 +33,14 @@ export const WEEKLY = 'Weekly';
 export const next = (when: string) => `next ${when}`;
 export const last = (when: string) => `last ${when}`;
 export const tomorrow = (time: string) => `tomorrow ${time}`;
-/** A fixed-time cron's tooltip: the registry's own time. */
-export const fixedTimeTitle = (when: string) => `Runs at ${when} UTC`;
-/** A six-hourly cron's tooltip: its four times (*Runs at 02:05, 08:05, 14:05 and 20:05 UTC*). */
-export const fixedTimesTitle = (times: readonly string[]) =>
-  `Runs at ${times.length > 1 ? `${times.slice(0, -1).join(', ')} and ${times.at(-1)}` : (times[0] ?? '')} UTC`;
+/** A fixed-time cron's tooltip: its time on the viewer's clock, with the zone (*Runs at 04:50 EST*). */
+export const fixedTimeTitle = (when: string) => `Runs at ${when}`;
+/**
+ * A six-hourly cron's tooltip: its four times on the viewer's clock (*Runs at 03:05, 09:05, 15:05
+ * and 21:05 EST*).
+ */
+export const fixedTimesTitle = (times: readonly string[], zone?: string) =>
+  `Runs at ${times.length > 1 ? `${times.slice(0, -1).join(', ')} and ${times.at(-1)}` : (times[0] ?? '')}${zone === undefined ? '' : ` ${zone}`}`;
 
 /**
  * Work that keeps failing and is retried by its own walk (the D356 amendment): amber however old,
@@ -48,7 +51,8 @@ export const failingSince = (n: string, day: string) => `${n} failing since ${da
 /** The detail's own stats, every family's. */
 export const STAT_LAST_RUN = 'Last run';
 export const STAT_LAST_CLEAN = 'Last clean run';
-export const STAT_MONTH = 'Last 30 days';
+/** The month's stat, summed from the rollup's UTC days. */
+export const STAT_MONTH = 'Last 30 UTC days';
 export const NOT_YET = 'Not yet';
 export const DID_SOMETHING = 'did something';
 export const NOTHING_TO_DO = 'nothing to do';

@@ -56,6 +56,9 @@ export const BusyDay: Story = {
     await expect(slot(canvasElement, 'health-kicker')).toHaveTextContent(
       '53 crons on Convex · 5 by hand · live',
     );
+    // The zone, once in the head; the bars say their days are UTC days themselves.
+    await expect(slot(canvasElement, 'zone-note')).toHaveTextContent('Times in EDT');
+    await expect(canvasElement).toHaveTextContent('Failures · last 7 UTC days');
     await expect(slot(canvasElement, 'health-needs-hand')).toHaveTextContent(
       '1 stalled · 2 failed · 1 parked',
     );

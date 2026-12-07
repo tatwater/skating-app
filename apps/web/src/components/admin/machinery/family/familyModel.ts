@@ -12,19 +12,18 @@ import {
   type HealthFamily,
   type HealthVerdict,
   healthCounts,
-  sixHourlyTimes,
 } from '@skating/core';
 import type { FunctionReturnType } from 'convex/server';
 import type { ReactNode } from 'react';
 
 import { shortAge } from '@/lib/ages';
+import { clock, dayNumber, fixedTimeClock, sixHourlyClocks } from '../../shell/timeWords';
 import { healthLine } from '../crons/CronCard';
 import { dayWords, intervalWords, shortWhen } from '../crons/cronFormat';
 import type { CronReading } from '../crons/cronModel';
 import { countLabel, countsLine } from '../crons/cronWords';
 import { lastTickOf, readingOf, workOfCron } from '../health/healthModel';
 import type { HealthRunnableJob } from '../machineryTypes';
-import { clock } from '../runs/runFormat';
 import { HEALTH_WORD_TITLE } from '../words/machineryWords';
 import * as F from './familyWords';
 
@@ -133,7 +132,7 @@ export type FamilyCronRowView = {
   sub: string;
   /** The schedule's words (*Daily · next 02:30*, *Every 6 hours · last 14:01*). */
   schedule: string;
-  /** A fixed-time cron's registry time (*Runs at 06:30 UTC*), its tooltip; `null` for an interval. */
+  /** A fixed-time cron's time on the viewer's clock (*Runs at 01:30 EST*), its tooltip; `null` for an interval. */
   scheduleTitle: string | null;
   /** Why it reads red or amber (*2 failing since Tue 13*), in its tone; `null` while all is well. */
   trouble: { text: string; tone: 'red' | 'amber' } | null;
@@ -344,30 +343,12 @@ export function selectedJobOf<Job extends string>(
 
 // ── Words ───────────────────────────────────────────────────────────────────────────────────────
 
-const pad = (n: number) => String(n).padStart(2, '0');
-const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
-
-/** An instant's calendar date in `timeZone`, as a sortable key (`2026-10-14`). */
-const localDate = (at: number, timeZone?: string) =>
-  new Intl.DateTimeFormat('en-CA', {
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-    timeZone,
-  }).format(at);
-
-/** The calendar day after a `YYYY-MM-DD` key (by the calendar, so a 23- or 25-hour day can't skip it). */
-const dayAfter = (key: string) => {
-  const [y, m, d] = key.split('-').map(Number);
-  return new Date(Date.UTC(y ?? 0, (m ?? 1) - 1, (d ?? 1) + 1)).toISOString().slice(0, 10);
-};
-
 /** A next run in the viewer's clock: *02:30* today, *tomorrow 02:30*, else *Sunday 01:00*. */
 export function nextWords(at: number, now: number, timeZone?: string): string {
   const time = clock(at, timeZone);
-  const today = localDate(now, timeZone);
-  if (localDate(at, timeZone) === today) return time;
-  if (localDate(at, timeZone) === dayAfter(today)) return F.tomorrow(time);
+  const days = dayNumber(at, timeZone) - dayNumber(now, timeZone);
+  if (days === 0) return time;
+  if (days === 1) return F.tomorrow(time);
   const weekday = new Intl.DateTimeFormat('en-US', { weekday: 'long', timeZone }).format(at);
   return `${weekday} ${time}`;
 }
@@ -375,8 +356,8 @@ export function nextWords(at: number, now: number, timeZone?: string): string {
 /**
  * **A schedule in words** (D346): an interval cron its interval and when it last ran (*Every 6 hours
  * · last 14:01*); a fixed-time cron its cadence and its next run in the viewer's clock (*Daily · next
- * tomorrow 02:30*; a six-hourly one *Every 6 hours · next 14:05*), the registry's UTC time (or four
- * times) its tooltip.
+ * tomorrow 02:30*; a six-hourly one *Every 6 hours · next 14:05*), its registered UTC time (or four
+ * times) on the viewer's clock at the next run, with the zone, its tooltip.
  */
 export function scheduleOf(
   schedule: CronSchedule,
@@ -390,18 +371,22 @@ export function scheduleOf(
     return { text: parts.join(' · '), title: null };
   }
   if ('sixHourly' in schedule) {
-    // Four fixed times a day: its cadence and its next run, the four UTC times its tooltip.
-    const times = sixHourlyTimes(schedule.sixHourly).map(([h, m]) => `${pad(h)}:${pad(m)}`);
+    // Four fixed times a day: its cadence and its next run, the four on the viewer's clock its tooltip.
+    const { times, zone } = sixHourlyClocks(schedule.sixHourly, now, timeZone);
     const parts = [F.every(intervalWords(cronSchedulePeriodMs(schedule)))];
     if (reading.nextAt !== null) parts.push(F.next(nextWords(reading.nextAt, now, timeZone)));
-    return { text: parts.join(' · '), title: F.fixedTimesTitle(times) };
+    return { text: parts.join(' · '), title: F.fixedTimesTitle(times, zone) };
   }
   const daily = 'daily' in schedule;
-  const fixed = daily ? schedule.daily : schedule.weekly;
-  const utc = `${pad(fixed.hourUTC)}:${pad(fixed.minuteUTC)}`;
+  // The registered UTC time on the viewer's clock at its next run (a weekly one's day moves with it).
+  const local = fixedTimeClock(
+    'daily' in schedule ? schedule.daily : schedule.weekly,
+    now,
+    timeZone,
+  );
   const title = daily
-    ? F.fixedTimeTitle(utc)
-    : F.fixedTimeTitle(`${WEEKDAYS[schedule.weekly.dayOfWeek] ?? ''} ${utc}`.trim());
+    ? F.fixedTimeTitle(`${local.clock} ${local.zone}`)
+    : F.fixedTimeTitle(`${local.weekday} ${local.clock} ${local.zone}`);
   const parts = [daily ? F.DAILY : F.WEEKLY];
   if (reading.nextAt !== null) parts.push(F.next(nextWords(reading.nextAt, now, timeZone)));
   return { text: parts.join(' · '), title };

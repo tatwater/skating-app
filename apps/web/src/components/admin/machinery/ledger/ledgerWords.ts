@@ -77,6 +77,11 @@ export const monthSpan = (first: LedgerMonth, last: LedgerMonth) =>
 
 /** When the rollup last changed a month (never "checked": a quiet month keeps its older time). */
 export const lastChanged = (when: string) => `Last changed ${when}`;
+/**
+ * The head's one zone note: its times are the viewer's, while every billing day and month is the
+ * provider's UTC one (*Times in EST · billing days in UTC*).
+ */
+export const zoneNote = (zone: string) => `Times in ${zone} · billing days in UTC`;
 export const RATES = 'Rates';
 export const ADD_INVOICE = 'Add invoice';
 export const SEASON_PICKER = 'Season';

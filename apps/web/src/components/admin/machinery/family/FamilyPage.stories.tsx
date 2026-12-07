@@ -41,6 +41,7 @@ export const BusyDay: Story = {
   play: async ({ canvasElement }) => {
     await expect(slot(canvasElement, 'page-word')).toHaveTextContent('Retention');
     await expect(slot(canvasElement, 'family-kicker')).toHaveTextContent('13 crons · on Convex');
+    await expect(slot(canvasElement, 'zone-note')).toHaveTextContent('Times in EDT');
     await expect(slot(canvasElement, 'family-needs-hand')).toHaveTextContent('1 needs a hand');
     await expect(slot(canvasElement, 'family-retrying')).toHaveTextContent(
       '2 retrying on their own',
@@ -70,9 +71,9 @@ export const BusyDay: Story = {
     await expect(detail).toHaveAttribute('data-job', 'sweep orphan photos');
     await expect(slot(detail, 'detail-state')).toHaveTextContent('Failed');
     await expect(slot(detail, 'detail-schedule')).toHaveTextContent('Daily · next tomorrow 02:30');
-    await expect(slot(detail, 'detail-schedule')).toHaveAttribute('title', 'Runs at 06:30 UTC');
+    await expect(slot(detail, 'detail-schedule')).toHaveAttribute('title', 'Runs at 02:30 EDT');
     await expect(slot(detail, 'stat-lastRun')).toHaveTextContent('02:30 · failed 3 days running');
-    await expect(slot(detail, 'stat-month')).toHaveTextContent('Last 30 days');
+    await expect(slot(detail, 'stat-month')).toHaveTextContent('Last 30 UTC days');
     // The red row's trouble in red; the walk's own retries amber, with their age.
     await expect(canvasElement).toHaveTextContent(
       'Daily · next tomorrow 02:30 · failed 3 times in a row · needs a person',

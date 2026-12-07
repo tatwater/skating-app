@@ -4,8 +4,8 @@ import { type ReactNode, useRef } from 'react';
 import { Badge } from '@/components/kit/badge';
 import { SkeletonText } from '@/components/kit/skeleton';
 import { cn } from '@/lib/utils';
-
 import { useColumnsFit } from '../../shell/columnsFit';
+import { ZoneNote } from '../../shell/ZoneNote';
 import type { HealthRunnableJob } from '../machineryTypes';
 import { EveryJob } from './EveryJob';
 import { FailureBars } from './FailureBars';
@@ -173,6 +173,7 @@ function HealthHead({ view }: { view: HealthPageView }) {
       >
         {H.headKicker(view.cronCount, view.byHand)}
       </span>
+      <ZoneNote className="shrink-0 overflow-visible pb-(--space-0_5)">{view.zone}</ZoneNote>
       <span className="ms-auto flex items-end gap-(--space-6)">
         <Callout
           slot="health-needs-hand"

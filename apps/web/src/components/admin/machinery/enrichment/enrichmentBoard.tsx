@@ -23,6 +23,7 @@ import type { GoLetter } from '@/lib/keys';
 
 import { OverviewLamp } from '../../overview/overviewStatus';
 import type { ChainStatus } from '../../reads/joinChain';
+import { zoneNote } from '../../shell/timeWords';
 import type { RunWrites } from '../actions/useRunWrites';
 import { type BoardCalls, fixtureTail, StoryWrites } from '../corpus/runBoard';
 import { MachineryLanes } from '../MachineryLanes';
@@ -173,6 +174,7 @@ export function EnrichmentBoard({
               <EnrichmentHead
                 head={model}
                 narrow={narrow}
+                zone={zoneNote(NOW, ZONE)}
                 corpusLink={
                   <a
                     href="#corpus"

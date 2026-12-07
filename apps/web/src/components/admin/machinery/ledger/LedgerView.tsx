@@ -76,6 +76,7 @@ export function LedgerView({
   onShowAll,
   season,
   now,
+  timeZone,
   className,
 }: LedgerViewProps) {
   const root = useRef<HTMLDivElement>(null);
@@ -138,6 +139,7 @@ export function LedgerView({
               updatedText={page.view.updatedText}
               season={shownSeason}
               now={now}
+              {...(timeZone !== undefined && { timeZone })}
               onRates={onRates}
               onSeason={onSeason}
             />
@@ -152,6 +154,7 @@ export function LedgerView({
               updatedText={null}
               season={shownSeason}
               now={now}
+              {...(timeZone !== undefined && { timeZone })}
               onRates={onRates}
               onSeason={onSeason}
             />
