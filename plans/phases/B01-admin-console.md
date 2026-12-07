@@ -30560,9 +30560,9 @@ named calendar days; skater pages are the viewer's for every instant, a lake's w
   four clocks are read at its soonest run's offset, so a daylight-saving change never mixes two.
 - **Stays UTC, labeled:** Notifications' three day-counter tiles and the prompt card (*today, UTC*);
   Analytics' metric days, rollup covers, catalog days (*· UTC days*, *, UTC*); Health's failure bars
-  and a family's bars and 30-day total (*last 7 UTC days*); the Overview's metric charts (*Days here are
+  and a family's or Analytics' bars and 30-day total (*7 UTC days*, *Last 7 UTC days*); the Overview's metric charts (*Days here are
   UTC days*); the Body console's hazard strips (*Today (UTC)*, server-counted by UTC day); a person's
-  staff weeks (*9 weeks, UTC days*); the meters, Quotas, the cost panel (*By month (UTC)*) and the
+  staff weeks (*9 UTC weeks*); the meters, Quotas, the cost panel (*By month (UTC)*) and the
   Ledger (*Times in EST · billing days in UTC*). Lake days (weather `dayMs`, the cron *oldest* counts,
   an Inbox flag's weather day) keep their UTC formatter, named as the lake's.
 - **Calendar days, unchanged on screen but named so:** season dates, a rollover's *1 Jul 2030*, the
