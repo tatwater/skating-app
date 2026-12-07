@@ -65,7 +65,7 @@ import { OPEN_RUN_LOOKBACK, OPEN_RUN_SCAN } from './cronRuns';
 import { seasonRowFor } from './imageryLive';
 import { apiCallDayMs, openMeteoCallWeight } from './lib/apiMeter';
 import { composed, writeAudit } from './lib/audit';
-import { requireCapability } from './lib/auth';
+import { requireCapability, requireHeld } from './lib/auth';
 import { type CronWork, cronHealth, cronWorkOf, workOf, worstHealth } from './lib/cronJobState';
 import type { FAILING_JOBS } from './lib/enums';
 import { literals } from './lib/validators';
@@ -892,6 +892,9 @@ export const repairGapsNow = mutation({
   args: {},
   handler: async (ctx): Promise<WeatherReceipt> => {
     const actor = await requireCapability(ctx, 'machinery.weather');
+    // Refetching the archive's gaps spends Open-Meteo calls: the expensive-runs grant too (D425). Its
+    // own cron runs it without this press; *Run now* on any other cron stays under the meter's guard.
+    requireHeld(actor, 'machinery.expensive');
     return await runNowImpl(ctx, actor, REPAIR_GAPS_JOB);
   },
 });

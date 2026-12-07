@@ -386,6 +386,14 @@ export default defineSchema({
      * never restores it.
      */
     canEditLedger: v.optional(v.boolean()),
+    /**
+     * May start the expensive runs (Rollovers' dry run and resume, Season's history fill, Weather's
+     * gap repair, Imagery's retry of failed cuts) and give or take this from another admin (D425) — a
+     * per-person grant like `canEditLedger`, held, given and taken by the same rules
+     * (`lib/grantHolders`): opt-in, so absent ⇒ not held; `machinery.expensive` needs the admin role
+     * too; cleared with the admin role.
+     */
+    canRunExpensive: v.optional(v.boolean()),
     status: literals(USER_STATUSES), // suspend/ban (D37); deleted (D33)
     statusReason: v.optional(v.string()),
     suspendedUntil: v.optional(v.number()), // temp suspension; null on ban = indefinite (D37)
@@ -574,9 +582,15 @@ export default defineSchema({
     deletedAt: v.number(),
     /**
      * An admin who holds ledger editing (D227) — never sent to a client; it lets "is anyone else an
-     * editor" read light rows instead of every admin's profile (`lib/ledgerEditors`).
+     * editor" read light rows instead of every admin's profile (`lib/grantHolders`).
      */
     ledgerEditor: v.boolean(),
+    /**
+     * An admin who holds the expensive-runs grant (D425), as `ledgerEditor` is for the ledger: never
+     * sent to a client. Written only when true, so a row from before the grant reads as not holding
+     * it — which is right, since no one held it then.
+     */
+    expensiveRunner: v.optional(v.boolean()),
     /** Raw trust points, so the list can derive the trust class without reading the profile. */
     reputationPoints: v.number(),
     createdAt: v.number(),

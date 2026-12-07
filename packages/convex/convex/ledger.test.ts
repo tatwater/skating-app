@@ -8,7 +8,7 @@ import { convexTest } from 'convex-test';
 import { describe, expect, test } from 'vitest';
 import { api, internal } from './_generated/api';
 import type { Id } from './_generated/dataModel';
-import { LAST_EDITOR_MESSAGE } from './lib/ledgerEditors';
+import { LAST_EDITOR_MESSAGE } from './lib/grantHolders';
 import { disciplineRefusal, LEDGER_NEUTRAL_REFUSAL } from './lib/peopleCan';
 import { markReady, refreshPersonRow } from './lib/peopleRows';
 import { undoState } from './lib/undo';

@@ -9,8 +9,9 @@
  * - every `requireCapability` inside an exported `mutation` names a **write** capability (the type
  *   system already holds queries to reads: a query's context only matches the read overload);
  * - every capability named exists in the map;
- * - a per-person grant (D227) is set only by the module that holds its rules, so no write skips the
- *   audit row or the last-holder check.
+ * - a second gate (`requireHeld`, D425) names a write capability, inside a mutation;
+ * - a per-person grant (D227, D425) is set only by the module that holds its rules, so no write skips
+ *   the audit row or the last-holder check.
  */
 
 import { readdirSync, readFileSync } from 'node:fs';
@@ -82,8 +83,25 @@ describe('every operator gate names a capability (D217)', () => {
     expect(wrong.map((c) => `${c.file} ${c.fn?.name}: ${c.capability}`)).toEqual([]);
   });
 
+  // A second gate on a caller already let through (`requireHeld(me, 'machinery.expensive')`, D425).
+  const held = FILES.flatMap((f) =>
+    [...f.text.matchAll(/requireHeld\(\w+, '([^']+)'\)/g)].map((m) => ({
+      file: f.name,
+      capability: m[1] as string,
+      fn: enclosing(f.text, m.index ?? 0),
+    })),
+  );
+
+  test('a second gate names a write capability in the map, inside a mutation', () => {
+    expect(held.length).toBeGreaterThan(0);
+    const wrong = held.filter(
+      (c) => c.fn?.kind !== 'mutation' || !CAPABILITIES[c.capability as Capability]?.write,
+    );
+    expect(wrong.map((c) => `${c.file} ${c.fn?.name}: ${c.capability}`)).toEqual([]);
+  });
+
   test('every capability in the map is used by at least one gate or is a field check', () => {
-    const used = new Set(calls.map((c) => c.capability));
+    const used = new Set([...calls, ...held].map((c) => c.capability));
     const fieldChecks = new Set(
       FILES.flatMap((f) =>
         [...f.text.matchAll(/hasCapability\([^,]+, '([^']+)'\)/g)].map((m) => m[1]),
@@ -97,7 +115,8 @@ describe('every operator gate names a capability (D217)', () => {
 
   test('a per-person grant is set only by its rules module (D227)', () => {
     const RULES: Record<(typeof GRANTS)[number], string> = {
-      canEditLedger: join('lib', 'ledgerEditors.ts'),
+      canEditLedger: join('lib', 'grantHolders.ts'),
+      canRunExpensive: join('lib', 'grantHolders.ts'),
     };
     for (const grant of GRANTS) {
       const setters = FILES.filter((f) =>

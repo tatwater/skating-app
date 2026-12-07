@@ -24,7 +24,6 @@ import { asUndoOf, composed, fitComposed } from './audit';
 import { hasCapability } from './auth';
 import { authorDeletedRefusal, contentFactsOn } from './authorDeletion';
 import { reopenTask, withReopening } from './corpusTasks';
-import { seesLedgerGrants } from './ledgerEditors';
 import { ownContentRefusal } from './ownContent';
 import { type PersonWrite, refusalFor, writeRefusal } from './peopleCan';
 import { factsOfRow, personRowOf, rowlessProfile } from './peopleRows';
@@ -136,11 +135,11 @@ export async function undoState(
 type Audience = 'read' | 'write';
 
 /**
- * A person-rule refusal as `viewer` may read it: the last-editor sentence names who holds the ledger,
- * a holder's to read (as on the person page) — or the undo's own write, which keeps its words.
+ * A person-rule refusal as `viewer` may read it: a last-holder sentence names who holds a grant, a
+ * holder's to read (as on the person page) — or the undo's own write, which keeps its words.
  */
 function personRefusalFor(why: string, viewer: UndoViewer, audience: Audience): string {
-  return refusalFor(why, audience === 'write' || seesLedgerGrants(viewer));
+  return refusalFor(why, audience === 'write' ? 'write' : viewer);
 }
 
 /**

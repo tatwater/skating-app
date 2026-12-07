@@ -5,7 +5,7 @@
  * words, each audit row — and Start and Pause undoing each other through `api.undo.run`.
  */
 
-import { CRON_KILLED_AFTER_MS } from '@skating/core';
+import { CRON_KILLED_AFTER_MS, EXPENSIVE_RUN_REFUSAL } from '@skating/core';
 import type { FunctionReference } from 'convex/server';
 import { convexTest } from 'convex-test';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
@@ -55,7 +55,13 @@ const NOTIF_PREFS = {
   moderatorDecision: false,
 };
 
-async function seedPerson(t: T, subject: string, role: 'member' | 'moderator' | 'admin') {
+/** A person; an admin holds expensive runs (D425) unless `expensive` says not. */
+async function seedPerson(
+  t: T,
+  subject: string,
+  role: 'member' | 'moderator' | 'admin',
+  expensive = role === 'admin',
+) {
   const id = await t.run((ctx) =>
     ctx.db.insert('profiles', {
       clerkUserId: subject,
@@ -68,6 +74,7 @@ async function seedPerson(t: T, subject: string, role: 'member' | 'moderator' | 
       reputationPoints: 0,
       role,
       status: 'active' as const,
+      ...(expensive ? { canRunExpensive: true } : {}),
       createdAt: Date.now(),
     }),
   );
@@ -354,6 +361,22 @@ describe('the triggers', () => {
       trigger: 'manual',
       byUserId: admin.id,
     });
+  });
+
+  test('Retry failed refuses an admin without expensive runs, and requeues nothing (D425)', async () => {
+    const t = harness();
+    const plain = await seedPerson(t, 'plain', 'admin', false);
+    const failed = await granule(t, { status: 'failed', attempts: 2, refusals: 1, settledAt: NOW });
+    await expect(plain.as.mutation(api.machineryImagery.retryFailed, {})).rejects.toThrow(
+      EXPENSIVE_RUN_REFUSAL,
+    );
+    expect(await t.run((ctx) => ctx.db.get(failed))).toMatchObject({ status: 'failed' });
+    expect(await audit(t)).toEqual([]);
+    expect(await scheduled(t)).toEqual([]);
+    // The rest of the bar asks no grant: *Try again now* answers by its own rule.
+    await expect(plain.as.mutation(api.machineryImagery.tryAgainNow, {})).rejects.toThrow(
+      NOTHING_WAITING,
+    );
   });
 
   test('Try again now: refused with nothing waiting; lifts a backoff and a pending re-read', async () => {

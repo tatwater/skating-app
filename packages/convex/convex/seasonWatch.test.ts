@@ -1,4 +1,4 @@
-import { DEFAULT_SEASON_WATCH_SETTINGS } from '@skating/core';
+import { DEFAULT_SEASON_WATCH_SETTINGS, EXPENSIVE_RUN_REFUSAL } from '@skating/core';
 import { convexTest } from 'convex-test';
 import type { Polygon } from 'geojson';
 import { afterEach, describe, expect, test, vi } from 'vitest';
@@ -29,7 +29,13 @@ const NOTIF_PREFS = {
   moderatorDecision: false,
 };
 
-async function seedUser(t: T, subject: string, role: 'member' | 'moderator' | 'admin') {
+/** A person; an admin holds expensive runs (D425) unless `expensive` says not. */
+async function seedUser(
+  t: T,
+  subject: string,
+  role: 'member' | 'moderator' | 'admin',
+  expensive = role === 'admin',
+) {
   const id = await t.run((ctx) =>
     ctx.db.insert('profiles', {
       clerkUserId: subject,
@@ -42,6 +48,7 @@ async function seedUser(t: T, subject: string, role: 'member' | 'moderator' | 'a
       reputationPoints: 0,
       role,
       status: 'active' as const,
+      ...(expensive ? { canRunExpensive: true } : {}),
       createdAt: Date.now(),
     }),
   );
@@ -592,6 +599,22 @@ describe('the review fixes', () => {
     });
     const [doc] = await t.query(internal.seasonWatch.seasonSeries, { season: 'winter-2026-27' });
     expect(doc).toMatchObject({ source: 'forecast', firstDate: '2026-10-01', lows: [4, -1] });
+  });
+
+  test('Fill history refuses an admin without expensive runs; a settings save still fills (D425)', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-10-06T12:00:00Z'));
+    const t = convexTest(schema, modules);
+    await seedLakes(t, 13);
+    const plain = await seedUser(t, 'plain', 'admin', false);
+    await expect(plain.as.mutation(api.seasonWatch.requestHistoryFill, {})).rejects.toThrow(
+      EXPENSIVE_RUN_REFUSAL,
+    );
+    expect(await t.run((ctx) => ctx.db.system.query('_scheduled_functions').collect())).toEqual([]);
+    // The fill a save books is the save's, not the press's: no grant asked.
+    await expect(t.mutation(internal.seasonWatch.scheduleHistoryFill, {})).resolves.toMatchObject({
+      requests: 22,
+    });
   });
 
   test('a large history fill cannot start while one is still running, whoever clicks', async () => {

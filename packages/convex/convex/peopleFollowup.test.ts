@@ -19,7 +19,7 @@ import {
   writePersonAudit,
 } from './lib/audit';
 import { rebuildBodyLibrary } from './lib/bodyLibrary';
-import { LAST_EDITOR_MESSAGE } from './lib/ledgerEditors';
+import { LAST_EDITOR_MESSAGE } from './lib/grantHolders';
 import { LEDGER_NEUTRAL_REFUSAL } from './lib/peopleCan';
 import { markReady, refreshPersonRow } from './lib/peopleRows';
 import { ReadBudget } from './lib/readBudget';

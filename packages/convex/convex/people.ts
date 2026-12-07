@@ -19,6 +19,7 @@ import {
   DELETION_GRACE_MS,
   deriveTrustClass,
   effectiveBountyLimitOf,
+  type Grant,
   isLeaving,
   lastDays,
   MAX_OPEN_BOUNTIES_PER_DAY,
@@ -47,12 +48,13 @@ import { auditTargetLabels, targetKey } from './lib/auditReads';
 import { hasCapability, isSuspendedNow, requireCapability } from './lib/auth';
 import { readVerdictCounts, VERDICT_COUNT_CAP } from './lib/contentVerdicts';
 import {
-  isLastLedgerEditor,
-  isLedgerEditor,
-  ledgerActionsHiddenFrom,
-  seesLedgerGrants,
-  withoutLedgerGrantsFor,
-} from './lib/ledgerEditors';
+  GRANT_SPECS,
+  grantActionsHiddenFrom,
+  holds,
+  isLastHolder,
+  seesHolders,
+  withoutHiddenGrantRows,
+} from './lib/grantHolders';
 import { flagBodyId, OPEN_FLAG_STATUSES } from './lib/openFlags';
 import {
   no,
@@ -381,7 +383,7 @@ async function withStaffColumns(
   );
   const seen = new Map(presence.rows.map((p) => [p.userId as string, p.seenAt]));
   const week = thisWeekOf(now);
-  const ledgerHidden = ledgerActionsHiddenFrom(viewer);
+  const hiddenActions = grantActionsHiddenFrom(viewer);
   // The week's rows only while the request can still afford them whole — the cap and the document
   // past it that `capped` charges; otherwise every count is a floor of zero, said as capped — never
   // a number shown as whole.
@@ -403,7 +405,7 @@ async function withStaffColumns(
       : { page: [] as Doc<'moderationActions'>[], isDone: false };
   const decided = new Map<string, number>();
   for (const r of page.page) {
-    if (!isDecision(r, ledgerHidden)) continue;
+    if (!isDecision(r, hiddenActions)) continue;
     decided.set(r.actorId as string, (decided.get(r.actorId as string) ?? 0) + 1);
   }
   return rows.map((row) => {
@@ -890,19 +892,21 @@ async function rightsSinceOf(
 }
 
 /**
- * When a holder's ledger grant was given: the newest `grant_ledger_editor` row on them. `capped` when
- * the request's budget couldn't afford the read — `null` then is "can't say", not "not recorded".
+ * When a holder's grant was given: the newest give row of that grant on them (`grant_ledger_editor`,
+ * `grant_expensive_runs`). `capped` when the request's budget couldn't afford the read — `null` then
+ * is "can't say", not "not recorded".
  */
-async function ledgerSinceOf(
+async function grantSinceOf(
   ctx: QueryCtx,
   budget: ReadBudget,
   userId: Id<'profiles'>,
+  grant: Grant,
 ): Promise<{ at: number | null; capped: boolean }> {
   const row = await budget.measured('moderationAction', () =>
     ctx.db
       .query('moderationActions')
       .withIndex('by_target_action', (q) =>
-        q.eq('targetType', 'user').eq('targetId', userId).eq('action', 'grant_ledger_editor'),
+        q.eq('targetType', 'user').eq('targetId', userId).eq('action', GRANT_SPECS[grant].give),
       )
       .order('desc')
       .first(),
@@ -1043,9 +1047,10 @@ export const person = query({
     budget.reserve('small', 64 + 2 * PEOPLE_BACKFILLS.length);
     // The helpers' reads are reserved before the page's own: each `takeCapped` below sizes itself by
     // what is left, so a reserve after them could find a heavily flagged person's reads had spent it,
-    // and throw. The ledger check reads admins' People rows once for every lever, and only for a
-    // holder (`lib/ledgerEditors`, behind `isLastLedgerEditor`).
-    if (isLedgerEditor(target)) budget.reserve('personRow', 200);
+    // and throw. Each grant's check reads admins' People rows once for every lever, and only for a
+    // holder (`lib/grantHolders`, behind `isLastHolder`).
+    if (holds(target, 'canEditLedger')) budget.reserve('personRow', 200);
+    if (holds(target, 'canRunExpensive')) budget.reserve('personRow', 200);
     budget.reserve('verdict', VERDICT_COUNT_CAP + 1);
     const stored = await readStoredCounts(ctx);
     // The status note's setter, named from their row.
@@ -1061,11 +1066,15 @@ export const person = query({
     const publicAccess = await profileAccess(ctx, target, viewer);
 
     // ── When a holder's grant was given (holders only), while the budget is whole ──
-    const ledgerVisible = target.role === 'admin' && seesLedgerGrants(viewer);
-    const ledgerSince =
-      ledgerVisible && isLedgerEditor(target)
-        ? await ledgerSinceOf(ctx, budget, userId)
+    const visibleGrant = (grant: Grant) => target.role === 'admin' && seesHolders(viewer, grant);
+    const sinceOf = async (grant: Grant) =>
+      visibleGrant(grant) && holds(target, grant)
+        ? await grantSinceOf(ctx, budget, userId, grant)
         : { at: null, capped: false };
+    const ledgerVisible = visibleGrant('canEditLedger');
+    const expensiveVisible = visibleGrant('canRunExpensive');
+    const ledgerSince = await sinceOf('canEditLedger');
+    const expensiveSince = await sinceOf('canRunExpensive');
 
     // ── The status note: the write that set their terms as they stand (`lib/statusTerms`) ──
     let statusNote: {
@@ -1187,7 +1196,6 @@ export const person = query({
     // ── The levers, and whether this viewer may pull each: the write's own refusal ──
     const discipline = viewerCan(viewer, 'people.discipline');
     const roles = viewerCan(viewer, 'people.role');
-    const seesLedger = seesLedgerGrants(viewer);
     const answer = async (
       write: PersonWrite,
       allowed: boolean,
@@ -1196,8 +1204,8 @@ export const person = query({
     ) => {
       if (!allowed) return no(cannotUse(viewer, family));
       const why = await writeRefusal(ctx, viewer, target, write);
-      // The last-editor sentence names who holds the ledger: a holder's to read, no one else's.
-      return why === null ? yes(needsReason) : no(refusalFor(why, seesLedger));
+      // A last-holder sentence names who holds a grant: a holder's to read, no one else's.
+      return why === null ? yes(needsReason) : no(refusalFor(why, viewer));
     };
     const lever = (write: PersonWrite) => answer(write, discipline, 'discipline');
     const restrict = await lever({ kind: 'right', permission: 'reports', allowed: false });
@@ -1205,12 +1213,27 @@ export const person = query({
       lever({ kind: 'right', permission, allowed: true });
     const flaggingOff = await lever({ kind: 'right', permission: 'flagging', allowed: false });
     const roleCan = (role: UserRole) => answer({ kind: 'role', role }, roles, 'role');
-    const grantWhy = ledgerVisible
-      ? await writeRefusal(ctx, viewer, target, { kind: 'ledgerGrant' })
-      : null;
-    const revokeWhy = ledgerVisible
-      ? await writeRefusal(ctx, viewer, target, { kind: 'ledgerRevoke' })
-      : null;
+    // A grant's give and take, for a viewer who holds it (only they see the row, D227, D425).
+    const grantCan = async (grant: Grant) => {
+      const give = await writeRefusal(ctx, viewer, target, { kind: 'grantGive', grant });
+      const take = await writeRefusal(ctx, viewer, target, { kind: 'grantTake', grant });
+      return {
+        grant: give === null ? yes(false) : no(give),
+        revoke: take === null ? yes(true) : no(take),
+      };
+    };
+    /** A holder's facts about a grant on this admin, for a viewer who holds it. */
+    const grantFacts = async (grant: Grant, since: { at: number | null; capped: boolean }) => ({
+      editor: holds(target, grant),
+      /** The last holder who can act: their switch can't be turned off (D227, D425). */
+      last: await isLastHolder(ctx, grant, target),
+      /**
+       * When the grant they hold was given; `null` when not a holder, or no row says — or, with
+       * `sinceCapped`, when the read couldn't be afforded and it can't be said.
+       */
+      since: since.at,
+      sinceCapped: since.capped,
+    });
 
     const hidden = await readVerdictCounts(ctx, userId);
     const contradictions = target.contradictionCount;
@@ -1287,19 +1310,9 @@ export const person = query({
         appealsCapped,
       },
       hidden,
-      ledger: ledgerVisible
-        ? {
-            editor: isLedgerEditor(target),
-            /** The last editor who can act: their switch can't be turned off (D227). */
-            last: await isLastLedgerEditor(ctx, target),
-            /**
-             * When the grant they hold was given; `null` when not a holder, or no row says — or, with
-             * `sinceCapped`, when the read couldn't be afforded and it can't be said.
-             */
-            since: ledgerSince.at,
-            sinceCapped: ledgerSince.capped,
-          }
-        : null,
+      ledger: ledgerVisible ? await grantFacts('canEditLedger', ledgerSince) : null,
+      /** Expensive runs (D425), drawn as `ledger` is: only for a viewer who holds it. */
+      expensive: expensiveVisible ? await grantFacts('canRunExpensive', expensiveSince) : null,
       /**
        * Whether this viewer can open the person's public profile — the profile read's own rule
        * (`profileAccess`): not deleted, not leaving, not blocked either way. `private` when it opens
@@ -1333,12 +1346,8 @@ export const person = query({
           moderator: await roleCan('moderator'),
           member: await roleCan('member'),
         },
-        ledger: ledgerVisible
-          ? {
-              grant: grantWhy === null ? yes(false) : no(grantWhy),
-              revoke: revokeWhy === null ? yes(true) : no(revokeWhy),
-            }
-          : null,
+        ledger: ledgerVisible ? await grantCan('canEditLedger') : null,
+        expensive: expensiveVisible ? await grantCan('canRunExpensive') : null,
       },
     };
   },
@@ -1515,9 +1524,9 @@ const SKATER_ACTIONS: ReadonlySet<string> = new Set([
   'author_resolve_access_alert',
 ]);
 /**
- * A decision: a row the staffer made as staff, which the viewer may see — never a ledger grant row
- * unless they see who holds it (D227), never a ledger record row (its metadata carries dollars)
- * unless they read the ledger (B01-8f): `hidden` is `ledgerActionsHiddenFrom(viewer)`.
+ * A decision: a row the staffer made as staff, which the viewer may see — never a grant's give or take
+ * row unless they see who holds it (D227, D425), never a ledger record row (its metadata carries
+ * dollars) unless they read the ledger (B01-8f): `hidden` is `grantActionsHiddenFrom(viewer)`.
  */
 function isDecision(row: Doc<'moderationActions'>, hidden: ReadonlySet<string>): boolean {
   return row.actorId !== undefined && !SKATER_ACTIONS.has(row.action) && !hidden.has(row.action);
@@ -1649,7 +1658,7 @@ export const history = query({
       );
     }
 
-    const visible = withoutLedgerGrantsFor(
+    const visible = withoutHiddenGrantRows(
       viewer,
       sources.flatMap((s) => s.rows),
     );
@@ -1698,7 +1707,7 @@ export async function decisionsPage(
 ) {
   const userId = profileIdOf(ctx, raw);
   if (userId === null) return null;
-  const ledgerHidden = ledgerActionsHiddenFrom(viewer);
+  const hiddenActions = grantActionsHiddenFrom(viewer);
   const budget = queryBudget(ctx);
   // A page asks only for the rows it can shape after its own read: a row read but not shaped would
   // lie behind the page's cursor, and the next page would start past it — never shown.
@@ -1709,7 +1718,7 @@ export async function decisionsPage(
       .withIndex('by_actor', (q) => q.eq('actorId', userId))
       .order('desc')
       .filter((q) => {
-        const hidden = [...SKATER_ACTIONS, ...ledgerHidden];
+        const hidden = [...SKATER_ACTIONS, ...hiddenActions];
         return q.and(...hidden.map((a) => q.neq(q.field('action'), a)));
       })
       .paginate({
@@ -1805,7 +1814,7 @@ export async function staffStatsPage(
   if (userId === null) return null;
   const target = await budget.one('profile', () => ctx.db.get(userId));
   if (!target || ROLE_RANK[target.role] < ROLE_RANK.moderator) return null;
-  const ledgerHidden = ledgerActionsHiddenFrom(viewer);
+  const hiddenActions = grantActionsHiddenFrom(viewer);
   const staffer = target._id;
   const chainsReady = (await preparationOf(budget, ctx)).pending.includes('undoChains') === false;
 
@@ -1826,7 +1835,7 @@ export async function staffStatsPage(
         maximumBytesRead: DECISION_BYTES,
       }),
   );
-  const decisions = page.page.filter((r) => isDecision(r, ledgerHidden));
+  const decisions = page.page.filter((r) => isDecision(r, hiddenActions));
   const oldestRead =
     page.page.length > 0 ? (page.page[page.page.length - 1] as Audit).createdAt : end;
   const readAllAfter = (t: number) => page.isDone || oldestRead < t;
@@ -1986,7 +1995,7 @@ export async function staffSeasonPage(
   const span = seasonRecordSpan(season, now);
   const head = { season, opensOn: seasonRecordWindow(season, now).opensOn, empty: span === null };
   if (span === null) return { ...head, overturned: null, pending: [] as PeopleBackfill[] };
-  const ledgerHidden = ledgerActionsHiddenFrom(viewer);
+  const hiddenActions = grantActionsHiddenFrom(viewer);
   const staffer = target._id;
   const chainsReady = (await preparationOf(budget, ctx)).pending.includes('undoChains') === false;
   const page = await budget.capped(DECISION_BYTES, DECISION_ROWS, () =>
@@ -2007,7 +2016,7 @@ export async function staffSeasonPage(
       }),
   );
   const inSeason = page.page.filter(
-    (r) => r.createdAt >= span.from && r.createdAt < span.to && isDecision(r, ledgerHidden),
+    (r) => r.createdAt >= span.from && r.createdAt < span.to && isDecision(r, hiddenActions),
   );
   const checked = inSeason.slice(0, SEASON_CHECKED);
   const reversed = await reversedByOthers(ctx, budget, page.page, checked, staffer);

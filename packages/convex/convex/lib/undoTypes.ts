@@ -61,7 +61,7 @@ export interface UndoCall {
  */
 export type UndoViewer = Pick<
   Doc<'profiles'>,
-  '_id' | 'role' | 'canEditLedger' | 'deletionRequestedAt'
+  '_id' | 'role' | 'canEditLedger' | 'canRunExpensive' | 'deletionRequestedAt'
 >;
 
 export interface UndoHandler {

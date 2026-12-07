@@ -22,7 +22,7 @@ const WRITERS = [
   'admin.ts',
   'ledger.ts',
   'accessAlerts.ts',
-  join('lib', 'ledgerEditors.ts'),
+  join('lib', 'grantHolders.ts'),
   'corpusWrites.ts',
   'corpusDuplicates.ts',
   'corpusBays.ts',

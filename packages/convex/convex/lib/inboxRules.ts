@@ -212,7 +212,10 @@ export function capabilitiesFor(
 
 /** What a viewer without `capability` is told — `requireCapability`'s own words. */
 export function capabilityRefusal(
-  viewer: Pick<Doc<'profiles'>, 'role' | 'canEditLedger' | 'deletionRequestedAt'>,
+  viewer: Pick<
+    Doc<'profiles'>,
+    'role' | 'canEditLedger' | 'canRunExpensive' | 'deletionRequestedAt'
+  >,
   capability: Capability,
 ): string | null {
   if (!hasCapability(viewer, capability)) return `Requires ${CAPABILITIES[capability].role} role`;

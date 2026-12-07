@@ -4,7 +4,13 @@
  * One table says who may do each operator thing. The server gates a function by naming a
  * capability (`requireCapability(ctx, 'people.role')` in `packages/convex/convex/lib/auth.ts`); the
  * console asks the same table before it draws a control, and the rail hides a mode the caller can't
- * use. A control the server would refuse is never drawn. To move the line, change a row here.
+ * use. To move the line, change a row here.
+ *
+ * **A control the server would refuse is never drawn — with one exception.** An admin without the
+ * expensive-runs grant (`machinery.expensive`, below) still sees each expensive press, drawn disabled
+ * with a tooltip that says what it needs and where it is given, so they know the run exists and who
+ * can start it (the founder, 7 Dec 2026). That is the only control the console draws for a viewer the
+ * server would refuse by capability; every other row hides its controls from a viewer who lacks it.
  *
  * Each row is the minimum role and whether the capability **writes**. The flag picks the server's
  * gate: a read stays open to an operator who has asked to delete their account (they keep their
@@ -18,7 +24,10 @@
  * sufficient, and the person must also hold a named grant stored on their profile. The cost ledger
  * (its invoices and rates) is the first — being an admin does not let you edit it; an admin who
  * holds `canEditLedger` can. Such a row names its `grant`, and every check below (and the server's
- * `requireCapability` / `hasCapability`) reads it, so a grant row is still one row in one map.
+ * `requireCapability` / `hasCapability`) reads it, so a grant row is still one row in one map. The
+ * second is `canRunExpensive` (`machinery.expensive`): the presses that start a run whose reads or
+ * calls cost real money, which an admin needs on top of the press's own capability. Both grants are
+ * held, given and taken by the same rules (`lib/grantHolders` on the server).
  */
 
 import type { UserRole } from './types';
@@ -32,8 +41,16 @@ export function roleMeets(role: UserRole, minRole: UserRole): boolean {
 }
 
 /** The per-person grants a capability can require, each a boolean field on the profile (D227). */
-export const GRANTS = ['canEditLedger'] as const;
+export const GRANTS = ['canEditLedger', 'canRunExpensive'] as const;
 export type Grant = (typeof GRANTS)[number];
+
+/**
+ * What an admin without expensive runs is told, in one sentence for both places it is read: the
+ * disabled press's tooltip, and the toast when the server refuses a press anyway (the grant taken
+ * while the page was open, D425).
+ */
+export const EXPENSIVE_RUN_REFUSAL =
+  'This run is expensive, so it needs the expensive-runs permission. Someone who has it can give it to you on People.';
 
 /** The grants a person holds, read straight off their profile: absent means not held. */
 export type HeldGrants = Partial<Record<Grant, boolean>>;
@@ -194,6 +211,11 @@ export const CAPABILITIES = {
     'admin',
     'canEditLedger',
     'Edit the cost ledger (invoices and rates), and give or take that right from another admin (D227).',
+  ),
+  'machinery.expensive': granted(
+    'admin',
+    'canRunExpensive',
+    "Start an expensive run (Rollovers' dry run and resume, Season's history fill, Weather's gap repair, Imagery's retry of failed cuts), on top of that press's own capability, and give or take that right from another admin (D425).",
   ),
 
   // ── Season ────────────────────────────────────────────────────────────────────────────────────

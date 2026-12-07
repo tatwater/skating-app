@@ -11,6 +11,7 @@ import {
   CRON_KILLED_AFTER_MS,
   cronLiveness,
   cronOpenRunAt,
+  EXPENSIVE_RUN_REFUSAL,
   HEALTH_WORDS,
   type HealthWord,
   healthState,
@@ -96,7 +97,13 @@ const NOTIF_PREFS = {
   moderatorDecision: false,
 };
 
-async function seedPerson(t: T, subject: string, role: 'member' | 'moderator' | 'admin') {
+/** A person; an admin holds expensive runs (D425) unless `expensive` says not. */
+async function seedPerson(
+  t: T,
+  subject: string,
+  role: 'member' | 'moderator' | 'admin',
+  expensive = role === 'admin',
+) {
   const id = await t.run((ctx) =>
     ctx.db.insert('profiles', {
       clerkUserId: subject,
@@ -109,6 +116,7 @@ async function seedPerson(t: T, subject: string, role: 'member' | 'moderator' | 
       reputationPoints: 0,
       role,
       status: 'active' as const,
+      ...(expensive ? { canRunExpensive: true } : {}),
       createdAt: Date.now(),
     }),
   );
@@ -942,6 +950,19 @@ describe('runNow', () => {
     await expect(as.mutation(api.machineryWeather.runNow, { job: HAZARD })).rejects.toThrow(
       'Open-Meteo has already counted 7,400 weighted calls today',
     );
+    await expect(as.mutation(api.machineryWeather.runNow, { job: NWS })).resolves.toBeDefined();
+  });
+
+  test('repairGapsNow refuses an admin without expensive runs; runNow never asks for it (D425)', async () => {
+    const t = harness();
+    const { as } = await seedPerson(t, 'plain', 'admin', false);
+    await openSeason(t);
+    await expect(as.mutation(api.machineryWeather.repairGapsNow, {})).rejects.toThrow(
+      EXPENSIVE_RUN_REFUSAL,
+    );
+    expect(await t.run((ctx) => ctx.db.query('moderationActions').collect())).toEqual([]);
+    expect(await scheduledTicks(t)).toEqual([]);
+    // *Run now* stays under the meter's guard alone.
     await expect(as.mutation(api.machineryWeather.runNow, { job: NWS })).resolves.toBeDefined();
   });
 

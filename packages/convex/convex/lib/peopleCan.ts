@@ -8,35 +8,38 @@
  *   status levers — suspend, ban, lift — are also refused while the account is in its deletion
  *   window: a status write there would overwrite or outlast the deletion (a lapsing suspension would
  *   unlock an account partway through it), and a lift was already refused there (#113). Suspending
- *   or banning the last ledger editor who can act is refused (D252).
+ *   or banning the last holder of a grant (ledger editing, expensive runs) who can act is refused
+ *   (D252, D425).
  * - **Flagging** can't be switched off on staff: they are exempt from it (D222).
  * - **Roles**: never your own; never on an account being finalized or deleted; a demotion of the
- *   last ledger editor is refused (D227).
+ *   last holder of a grant is refused (D227, D425).
  * - **A reason is asked only when something is taken away** (D226): a give-back's audit row gets a
  *   default reason, marked so History can leave it out.
  */
 
-import { canUse, isLeaving, ROLE_RANK } from '@skating/core';
+import { canUse, type Grant, isLeaving, ROLE_RANK } from '@skating/core';
 import { ConvexError } from 'convex/values';
 import type { Doc } from '../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../_generated/server';
 import { sameReason } from './audit';
 import {
-  isLastLedgerEditor,
-  LAST_EDITOR_MESSAGE,
-  type LedgerFacts,
-  ledgerGrantRefusal,
-  ledgerRevokeRefusal,
-} from './ledgerEditors';
+  type GrantFacts,
+  type GrantViewer,
+  giveRefusal,
+  grantOfLastHolderMessage,
+  lastHolderRefusal,
+  seesHolders,
+  takeRefusal,
+} from './grantHolders';
 
 type Profile = Doc<'profiles'>;
 
 /**
  * What the rule reads of a person: a profile, or the People row's copy of these facts
  * (`lib/peopleRows.factsOfRow` — undo state reads a row per History line, and the row carries the
- * ledger grant, so the last-editor refusal is the same from either).
+ * grants, so the last-holder refusal is the same from either).
  */
-export type PersonFacts = LedgerFacts;
+export type PersonFacts = GrantFacts;
 type Ctx = QueryCtx | MutationCtx;
 
 /** Whether a control may be drawn and pressed, and if not, why — in words the page can show. */
@@ -60,16 +63,21 @@ export const DISCIPLINE_REFUSALS = {
 } as const;
 
 /**
- * What a viewer who doesn't hold ledger editing reads in place of the last-editor refusal (D252,
- * D227): who holds the grant is the holders' to know. The write's own refusal still names it when
+ * What a viewer who doesn't hold a grant reads in place of its last-holder refusal (D252, D227,
+ * D425): who holds the grant is the holders' to know. The write's own refusal still names it when
  * someone presses the lever (accepted by the founder); a read handing it to everyone who opens the
  * page would be wider.
  */
 export const LEDGER_NEUTRAL_REFUSAL = 'This isn’t available for this account right now.';
 
-/** A refusal as `viewer` may read it: the last-editor sentence only for a holder. */
-export function refusalFor(why: string, viewerSeesLedger: boolean): string {
-  return why === LAST_EDITOR_MESSAGE && !viewerSeesLedger ? LEDGER_NEUTRAL_REFUSAL : why;
+/**
+ * A refusal as `viewer` may read it: a grant's last-holder sentence only for a holder of that grant —
+ * or for the write itself (`viewer` `'write'`), which keeps its own words.
+ */
+export function refusalFor(why: string, viewer: GrantViewer | 'write'): string {
+  const grant: Grant | undefined = grantOfLastHolderMessage(why);
+  if (grant === undefined || viewer === 'write' || seesHolders(viewer, grant)) return why;
+  return LEDGER_NEUTRAL_REFUSAL;
 }
 
 export const ROLE_REFUSALS = {
@@ -100,9 +108,8 @@ export async function disciplineRefusal(
   }
   if (target.status === 'deleted') return DISCIPLINE_REFUSALS.statusDeleted;
   if (leaving) return DISCIPLINE_REFUSALS.statusLeaving;
-  // Never no ledger editor (D252): a suspended or banned holder can neither edit nor pass it on.
-  if (await isLastLedgerEditor(ctx, target)) return LAST_EDITOR_MESSAGE;
-  return null;
+  // Never no holder (D252, D425): a suspended or banned holder can neither use nor pass it on.
+  return lastHolderRefusal(ctx, target);
 }
 
 /**
@@ -120,8 +127,10 @@ export type PersonWrite =
   | { kind: 'ban' }
   | { kind: 'lift' }
   | { kind: 'role'; role: Profile['role'] }
-  | { kind: 'ledgerGrant' }
-  | { kind: 'ledgerRevoke' };
+  /** Give a per-person grant (ledger editing, expensive runs). */
+  | { kind: 'grantGive'; grant: Grant }
+  /** Take one. */
+  | { kind: 'grantTake'; grant: Grant };
 
 /** Why `actor` may not make `write` to `target`, or `null` — the one rule. */
 export async function writeRefusal(
@@ -149,10 +158,10 @@ export async function writeRefusal(
       );
     case 'role':
       return roleRefusal(ctx, actor, target, write.role);
-    case 'ledgerGrant':
-      return ledgerGrantRefusal(target);
-    case 'ledgerRevoke':
-      return ledgerRevokeRefusal(ctx, target);
+    case 'grantGive':
+      return giveRefusal(write.grant, target);
+    case 'grantTake':
+      return takeRefusal(ctx, write.grant, target);
   }
 }
 
@@ -168,7 +177,7 @@ export function writeTakesAway(target: Pick<Profile, 'role'>, write: PersonWrite
     case 'role':
       return roleChangeTakesAway(target.role, write.role);
     case 'lift':
-    case 'ledgerGrant':
+    case 'grantGive':
       return false;
     default:
       return true;
@@ -201,14 +210,8 @@ export async function roleRefusal(
   if (target._id === actor._id) return ROLE_REFUSALS.self;
   if (gone(target)) return ROLE_REFUSALS.gone;
   if (role === target.role) return ROLE_REFUSALS.current;
-  // A demotion out of admin takes ledger editing with it, refused for the last editor (D227).
-  if (
-    role !== 'admin' &&
-    target.canEditLedger === true &&
-    (await isLastLedgerEditor(ctx, target))
-  ) {
-    return LAST_EDITOR_MESSAGE;
-  }
+  // A demotion out of admin takes every grant with it, refused for a grant's last holder (D227, D425).
+  if (role !== 'admin') return lastHolderRefusal(ctx, target);
   return null;
 }
 
@@ -234,7 +237,7 @@ export function reasonFor(
 
 /** Whether the viewer can use a write capability right now (the role, and not on their way out). */
 export function viewerCan(
-  viewer: Pick<Profile, 'role' | 'deletionRequestedAt' | 'canEditLedger'>,
+  viewer: GrantViewer,
   capability: 'people.discipline' | 'people.role',
 ): boolean {
   return canUse(viewer.role, isLeaving(viewer), capability, viewer);

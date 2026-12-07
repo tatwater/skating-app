@@ -52,6 +52,20 @@ describe('the capability map (D217)', () => {
     expect(canUse('admin', true, 'machinery.ledger', { canEditLedger: true })).toBe(false);
   });
 
+  it('the expensive-runs row is admin and its own grant, opt-in (D425)', () => {
+    expect(grantFor('machinery.expensive')).toBe('canRunExpensive');
+    expect(CAPABILITIES['machinery.expensive'].write).toBe(true);
+    // Missing is not held: an admin has it only when granted.
+    expect(can('admin', 'machinery.expensive')).toBe(false);
+    expect(can('admin', 'machinery.expensive', { canRunExpensive: false })).toBe(false);
+    expect(can('admin', 'machinery.expensive', { canRunExpensive: true })).toBe(true);
+    // One grant never stands in for the other.
+    expect(can('admin', 'machinery.expensive', { canEditLedger: true })).toBe(false);
+    expect(can('admin', 'machinery.ledger', { canRunExpensive: true })).toBe(false);
+    expect(can('moderator', 'machinery.expensive', { canRunExpensive: true })).toBe(false);
+    expect(canUse('admin', true, 'machinery.expensive', { canRunExpensive: true })).toBe(false);
+  });
+
   it('every grant a row names is a known grant, and every grant is used', () => {
     const named = new Set(ALL.map(grantFor).filter((g) => g !== undefined));
     expect([...named].sort()).toEqual([...GRANTS].sort());
@@ -82,6 +96,7 @@ describe('the capability map (D217)', () => {
       'machinery.notifications',
       'machinery.rollovers',
       'machinery.ledger',
+      'machinery.expensive',
       'season.read',
       'season.settings',
       'body.remove',

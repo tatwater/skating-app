@@ -58,9 +58,9 @@ import { MODERATION_ACTIONS, MODERATION_STATUSES, MODERATION_TARGET_TYPES } from
 import { refreshEraseClock } from './lib/eraseClock';
 import { closeFlag } from './lib/flagResolution';
 import { flagSubject, flagSubjectOf } from './lib/flagSubject';
+import { withoutHiddenGrantRows } from './lib/grantHolders';
 import { flagSource, itemToDecide } from './lib/inboxItems';
 import { assertInboxVerb } from './lib/inboxRules';
-import { withoutLedgerGrantsFor } from './lib/ledgerEditors';
 import { ownContentRefusal } from './lib/ownContent';
 import {
   assertWrite,
@@ -1941,7 +1941,7 @@ export async function listActionsPage(
   }
 
   // Who holds ledger editing is for holders only (D227), in History as on the People row.
-  const visible = withoutLedgerGrantsFor(viewer, rows);
+  const visible = withoutHiddenGrantRows(viewer, rows);
   // At most one label read per distinct target and one profile read per distinct actor, plus each
   // row's undo state (a few indexed reads) — a full page of 100 stays well inside 4,096 calls.
   // The labels and the page's undo states at once — the undo states in one reading, their refusal

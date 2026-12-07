@@ -52,7 +52,7 @@ import {
   type QueryCtx,
   query,
 } from './_generated/server';
-import { requireCapability } from './lib/auth';
+import { requireCapability, requireHeld } from './lib/auth';
 import { resolveSurvivor } from './lib/bodies';
 import { busyUntil, setBusyUntil } from './lib/dailyThrottle';
 import { isListed } from './lib/listing';
@@ -685,7 +685,9 @@ export const removeFieldDate = mutation({
 export const requestHistoryFill = mutation({
   args: {},
   handler: async (ctx) => {
-    await requireCapability(ctx, 'season.settings');
+    const me = await requireCapability(ctx, 'season.settings');
+    // The press only: a settings save's fill (`scheduleHistoryFill`) asks no grant (D425).
+    requireHeld(me, 'machinery.expensive');
     // A fill from nothing is ~6,000 weighted Open-Meteo calls spread over a day and a half; a click
     // during one is told when it ends (a save during one books a re-plan instead).
     const busy = await busyUntil(ctx, FILL_KEY);

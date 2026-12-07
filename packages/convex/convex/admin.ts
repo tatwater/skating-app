@@ -13,7 +13,7 @@ import type { Doc, Id } from './_generated/dataModel';
 import { type MutationCtx, mutation, query } from './_generated/server';
 import { typed, writePersonAudit } from './lib/audit';
 import { requireCapability } from './lib/auth';
-import { clearLedgerGrantOnDemotion } from './lib/ledgerEditors';
+import { clearGrantsOnDemotion } from './lib/grantHolders';
 import { reasonFor, roleChangeTakesAway, writeRefusal } from './lib/peopleCan';
 import { refreshPersonRow } from './lib/peopleRows';
 import { trustClassFor } from './lib/reputation';
@@ -82,7 +82,7 @@ export const userSearch = query({
  * `role` and audits `grant_role` with the prior role. Idempotent (re-granting the same role still
  * records the decision).
  *
- * Moving an admin down to moderator also clears their ledger editing (D227, `lib/ledgerEditors.ts`),
+ * Moving an admin down to moderator also clears their ledger editing (D227, `lib/grantHolders.ts`),
  * and is refused while they are the last person who can edit the ledger.
  *
  * Self-targeting is refused, same as `revokeRole` — `grantRole(self, 'moderator')` is a *demotion*
@@ -121,8 +121,8 @@ export async function grantRoleImpl(
     role === 'admin' ? 'Made an admin' : 'Made a moderator',
   );
 
-  // An admin moved down to moderator loses ledger editing with the role (D227), audited first.
-  await clearLedgerGrantOnDemotion(ctx, actor, target, role);
+  // An admin moved down to moderator loses every grant with the role (D227, D425), audited first.
+  await clearGrantsOnDemotion(ctx, actor, target, role);
   await ctx.db.patch(userId, { role });
   const actionId = await writePersonAudit(ctx, {
     actorId: actor._id,
@@ -142,7 +142,7 @@ export async function grantRoleImpl(
 /**
  * Revoke all elevated roles back to `member` (D37 — **admin-only**). Guards against an admin revoking
  * **their own** role (which could lock the last admin out). Audits `revoke_role` with the prior role.
- * An admin's ledger editing goes with the role (D227), and the last editor can't be revoked.
+ * An admin's grants go with the role (D227, D425), and a grant's last holder can't be revoked.
  */
 export const revokeRole = mutation({
   // A demotion asks why (D226); revoking from someone with no role takes nothing away.
@@ -170,8 +170,8 @@ export async function revokeRoleImpl(
     'No role to revoke',
   );
 
-  // Leaving admin takes ledger editing with it (D227), audited first; refused for the last editor.
-  await clearLedgerGrantOnDemotion(ctx, actor, target, 'member');
+  // Leaving admin takes every grant with it (D227, D425), audited first; refused for a last holder.
+  await clearGrantsOnDemotion(ctx, actor, target, 'member');
   await ctx.db.patch(userId, { role: 'member' });
   const actionId = await writePersonAudit(ctx, {
     actorId: actor._id,
