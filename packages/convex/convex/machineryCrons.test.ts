@@ -26,6 +26,7 @@ import { convexTest } from 'convex-test';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { api } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
+import type { QueryCtx } from './_generated/server';
 import {
   CRON_JOBS,
   CRON_RECORDS_JOB,
@@ -33,12 +34,14 @@ import {
   cronPeriodMs,
   FREQUENT_CRON_RECORD,
   scheduleKeyOf,
+  scheduleMoved,
   scheduleOfKey,
   scheduleSinceOf,
 } from './cronJobs';
-import { TICK_ROW_MAX } from './cronRuns';
+import { TICK_ROW_MAX, watchUnrecordedCrons } from './cronRuns';
 import {
   CRON_JOB_NAMES,
+  cronJobViews,
   cronLivenessInputOf,
   RUNS_PAGE_SIZE,
   STRIP_MAX_TICKS,
@@ -972,11 +975,101 @@ describe('a cron whose schedule a deploy moved (Ma250)', () => {
     );
   });
 
-  test('scheduleOfKey reads every registry schedule back', () => {
+  test('scheduleOfKey reads every registry schedule back, and nothing the registry could not hold', () => {
     for (const entry of CRON_JOBS) {
       expect(scheduleOfKey(scheduleKeyOf(entry))).not.toBeNull();
+      expect(scheduleMoved(entry, scheduleKeyOf(entry))).toBe(false);
     }
     expect(scheduleOfKey('{"every":{"weeks":1}}')).toBeNull();
     expect(scheduleOfKey('{"daily":{"hourUTC":"x","minuteUTC":0}}')).toBeNull();
+    expect(scheduleOfKey('{"daily":{"hourUTC":24,"minuteUTC":0}}')).toBeNull();
+    expect(scheduleOfKey('{"daily":{"hourUTC":3,"minuteUTC":1.5}}')).toBeNull();
+    expect(scheduleOfKey('{"weekly":{"dayOfWeek":"funday","hourUTC":1,"minuteUTC":0}}')).toBeNull();
+    expect(scheduleOfKey('{"weekly":{"dayOfWeek":"saturday","hourUTC":5,"minuteUTC":0}}')).toEqual({
+      weekly: { dayOfWeek: 6, hourUTC: 5, minuteUTC: 0 },
+    });
+  });
+
+  test('a key in another field order or unit is the same schedule, never a move', () => {
+    const daily = { schedule: DAILY, record: 'every' as const };
+    const hourly = { schedule: { every: { hours: 1 } }, record: 'every' as const };
+    expect(scheduleMoved(daily, '{"daily":{"minuteUTC":0,"hourUTC":3}}')).toBe(false);
+    expect(scheduleMoved(hourly, '{"every":{"minutes":60}}')).toBe(false);
+    expect(scheduleMoved(hourly, '{"every":{"minutes":61}}')).toBe(true);
+    expect(scheduleMoved(daily, '{"daily":{"hourUTC":3,"minuteUTC":5}}')).toBe(true);
+    expect(scheduleMoved(daily, 'not json')).toBe(true);
+    expect(scheduleMoved(daily, undefined)).toBe(false);
+    const reordered = { lastTickAt: LAST, scheduleKey: '{"daily":{"minuteUTC":0,"hourUTC":3}}' };
+    expect(scheduleSinceOf(daily, reordered, KEPT)).toBeUndefined();
+  });
+
+  test('the records’ heartbeat is read once a query, however many crons moved', async () => {
+    const t = harness();
+    const STANDING = 'demote inactive bodies at the rollover';
+    await seedHeartbeat(t, JOB, { lastTickAt: LAST, lastOutcome: 'ok', scheduleKey: OLD_KEY });
+    await seedHeartbeat(t, STANDING, { lastTickAt: LAST, lastOutcome: 'ok', scheduleKey: OLD_KEY });
+    await seedHeartbeat(t, CRON_RECORDS_JOB, {
+      lastTickAt: KEPT,
+      lastOkAt: KEPT,
+      lastOutcome: 'ok',
+    });
+    const reads = await t.run(async (ctx) => {
+      const tables: string[] = [];
+      const db = new Proxy(ctx.db, {
+        get(target, prop) {
+          const value = Reflect.get(target, prop, target);
+          if (prop !== 'query') return typeof value === 'function' ? value.bind(target) : value;
+          return (table: string) => {
+            tables.push(table);
+            return (value as (t: string) => unknown).call(target, table);
+          };
+        },
+      });
+      const views = await cronJobViews({ ...ctx, db } as unknown as QueryCtx, [JOB, STANDING], AT);
+      expect(views.map((v) => v.inputs.scheduleSince)).toEqual([KEPT, KEPT]);
+      return tables.filter((table) => table === 'cronHeartbeats').length;
+    });
+    // One for each cron, one for the records.
+    expect(reads).toBe(3);
+  });
+
+  // The trade-off the founder accepted (D424, 7 Dec 2026): a move is judged from when it was seen,
+  // as D407's rollup judges it, so these two read on time for a while. Pinned so a change is a choice.
+  test('accepted: a moved cron that misses its first run reads on time again once the move is seen', async () => {
+    const t = harness();
+    const { as } = await seedUser(t, 'admin');
+    // Deployed 6 Dec 01:00 (unknown to the read); the cron never fires at 03:00.
+    await seedHeartbeat(t, JOB, { lastTickAt: LAST, lastOutcome: 'ok', scheduleKey: OLD_KEY });
+    await seedHeartbeat(t, CRON_RECORDS_JOB, {
+      lastTickAt: KEPT - DAY,
+      lastOkAt: KEPT - DAY,
+      lastOutcome: 'ok',
+    });
+    expect((await verdict(as, Date.UTC(2026, 11, 6, 5, 0)))?.liveness.state).toBe('late');
+    await t.run((ctx) => watchUnrecordedCrons(ctx, KEPT));
+    const seen = await verdict(as, Date.UTC(2026, 11, 6, 11, 0));
+    expect(seen?.inputs.scheduleSince).toBe(KEPT);
+    expect(seen?.liveness).toMatchObject({ state: 'ok', nextAt: DUE });
+    // Late again one period on: its next due time and the grace.
+    expect((await verdict(as, DUE + GRACE + 1))?.liveness.state).toBe('late');
+  });
+
+  test('accepted: a cron that went late under its old schedule after the records’ tick is forgiven', async () => {
+    const t = harness();
+    const { as } = await seedUser(t, 'admin');
+    // Every 24 hours from 4 Dec 12:00 reads late from 6 Dec 12:00, after the records' 10:50 tick.
+    await seedHeartbeat(t, JOB, {
+      lastTickAt: Date.UTC(2026, 11, 4, 12, 0),
+      lastOutcome: 'ok',
+      scheduleKey: OLD_KEY,
+    });
+    await seedHeartbeat(t, CRON_RECORDS_JOB, {
+      lastTickAt: KEPT,
+      lastOkAt: KEPT,
+      lastOutcome: 'ok',
+    });
+    const view = await verdict(as, Date.UTC(2026, 11, 7, 1, 0));
+    expect(view?.inputs.scheduleSince).toBe(KEPT);
+    expect(view?.liveness.state).toBe('ok');
   });
 });

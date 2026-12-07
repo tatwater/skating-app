@@ -801,6 +801,26 @@ describe('a change of schedule is never a late spell (D407)', () => {
     });
   });
 
+  test('a key in another field order is the same schedule: no stamp, no rewrite (Ma250)', async () => {
+    const t = harness();
+    const job = 'prune bounty gate events';
+    const entry = entryOf(job);
+    const schedule = entry.schedule as { daily: { hourUTC: number; minuteUTC: number } };
+    const reordered = JSON.stringify({
+      daily: { minuteUTC: schedule.daily.minuteUTC, hourUTC: schedule.daily.hourUTC },
+    });
+    expect(reordered).not.toBe(scheduleKeyOf(entry));
+    expect(scheduleFields(entry, { lastTickAt: T0 - HOUR, scheduleKey: reordered }, T0)).toEqual({
+      scheduleKey: scheduleKeyOf(entry),
+    });
+    const id = await t.run((ctx) =>
+      ctx.db.insert('cronHeartbeats', { job, lastTickAt: T0 - HOUR, scheduleKey: reordered }),
+    );
+    await t.run((ctx) => watchUnrecordedCrons(ctx, T0));
+    expect(await t.run((ctx) => ctx.db.get(id))).toMatchObject({ scheduleKey: reordered });
+    expect((await t.run((ctx) => ctx.db.get(id)))?.scheduleChangedAt).toBeUndefined();
+  });
+
   test('the records’ daily tick bounds a move by its own last good tick (Ma250)', async () => {
     const t = harness();
     const job = 'prune bounty gate events';

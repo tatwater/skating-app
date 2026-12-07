@@ -93,6 +93,7 @@ import {
   cronPeriodMs,
   overdueBeforeChange,
   scheduleKeyOf,
+  scheduleMoved,
 } from './cronJobs';
 import { retryOnWriteConflict } from './lib/chainRun';
 import { cronCauseTally, cronReportLine } from './lib/cronValidators';
@@ -443,9 +444,11 @@ async function heartbeatOf(ctx: MutationCtx, job: string): Promise<Doc<'cronHear
  * recorder's to fill at the cron's first tick; it never moves a stamp it finds. Returns how many it
  * stamped.
  *
- * It also keeps each heartbeat's schedule (D407): a row whose `scheduleKey` isn't the registry's
- * gets the key, and `scheduleChangedAt: now` when it held another (`scheduleFields`) — a write only
- * for a cron whose schedule changed since it was last seen.
+ * It also keeps each heartbeat's schedule (D407): a row with no `scheduleKey`, or one holding
+ * another schedule (compared by what the rule reads, `scheduleMoved`), gets the registry's key, and
+ * a seen move is stamped `scheduleChangedAt: now` (`scheduleFields`) — unless the cron was already
+ * overdue under its old schedule by this tick's own last good run (Ma250, D424), when it gets no
+ * stamp and loses an older one. A write only for a row with no key or a moved schedule.
  */
 export async function watchUnrecordedCrons(ctx: MutationCtx, now: number): Promise<number> {
   let stamped = 0;
@@ -457,7 +460,7 @@ export async function watchUnrecordedCrons(ctx: MutationCtx, now: number): Promi
       // A schedule changed since the cron's last recorded tick (D407): seen here first when the
       // deploy landed after its last due time, so the day rollup that follows doesn't judge the
       // gap across it.
-      if (hb.scheduleKey !== scheduleKeyOf(entry)) {
+      if (hb.scheduleKey === undefined || scheduleMoved(entry, hb.scheduleKey)) {
         if (keptAt === null) keptAt = await schedulesKeptAt(ctx);
         await ctx.db.patch(hb._id, scheduleFields(entry, hb, now, keptAt));
       }
@@ -586,10 +589,7 @@ async function recordTick(
 
   const failed = out.heartbeat === 'failed' || out.heartbeat === 'killed';
   // A move's lower bound (Ma250), read only when this tick finds another schedule's key.
-  const keptAt =
-    hb?.scheduleKey !== undefined && hb.scheduleKey !== scheduleKeyOf(entry)
-      ? await schedulesKeptAt(ctx)
-      : undefined;
+  const keptAt = scheduleMoved(entry, hb?.scheduleKey) ? await schedulesKeptAt(ctx) : undefined;
   // An older tick recorded after a newer one (a manual run beside the cron's, finishing later, or
   // a kill found late) never moves the last good or last failed tick back, as `lastTickAt` doesn't.
   const newest = (at: number | undefined) => at === undefined || tick.startedAt >= at;
@@ -650,7 +650,7 @@ export function scheduleFields(
   keptAt?: number,
 ): Pick<Doc<'cronHeartbeats'>, 'scheduleKey' | 'scheduleChangedAt'> {
   const scheduleKey = scheduleKeyOf(entry);
-  if (hb?.scheduleKey === undefined || hb.scheduleKey === scheduleKey) return { scheduleKey };
+  if (hb === null || !scheduleMoved(entry, hb.scheduleKey)) return { scheduleKey };
   const late = overdueBeforeChange(entry, hb, changeLandedAfter(hb, keptAt));
   return { scheduleKey, scheduleChangedAt: late ? undefined : at };
 }

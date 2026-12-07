@@ -28,7 +28,6 @@ import {
   ANALYTICS_DAILY_TIMES,
   type CronSchedule,
   type CronTickContext,
-  cronNextDueAt,
   cronOverdueAt,
   cronQuietFloorMs,
   cronSchedulePeriodMs,
@@ -231,16 +230,48 @@ export function scheduleKeyOf(entry: Pick<CronJobEntry, 'schedule'>): string {
   return JSON.stringify(entry.schedule);
 }
 
+const intIn = (n: unknown, lo: number, hi: number): boolean =>
+  Number.isInteger(n) && (n as number) >= lo && (n as number) <= hi;
+
+/** Whether a schedule core's rule reads is one the registry could hold (a whole UTC time, a positive interval). */
+function scheduleIsValid(s: CronSchedule): boolean {
+  if ('every' in s) return Number.isFinite(s.every) && s.every > 0;
+  const t = 'daily' in s ? s.daily : 'sixHourly' in s ? s.sixHourly : s.weekly;
+  const day = 'weekly' in s ? intIn(s.weekly.dayOfWeek, 0, 6) : true;
+  return day && intIn(t.hourUTC, 0, 23) && intIn(t.minuteUTC, 0, 59);
+}
+
 /** A heartbeat's `scheduleKey` as core's rule reads it, or `null` when it no longer parses as one. */
 export function scheduleOfKey(key: string): CronSchedule | null {
   try {
     const schedule = cronScheduleOf(JSON.parse(key) as CronJobSchedule);
-    const period = cronSchedulePeriodMs(schedule);
-    const due = 'every' in schedule ? 0 : cronNextDueAt(schedule, 0);
-    return period > 0 && Number.isFinite(due) ? schedule : null;
+    return scheduleIsValid(schedule) ? schedule : null;
   } catch {
     return null;
   }
+}
+
+/** One text per schedule as the rule reads it: `{ minutes: 60 }` and `{ hours: 1 }` are one. */
+function canonicalOf(s: CronSchedule): string {
+  if ('every' in s) return `every ${s.every}`;
+  if ('daily' in s) return `daily ${s.daily.hourUTC}:${s.daily.minuteUTC}`;
+  if ('sixHourly' in s) return `sixHourly ${s.sixHourly.hourUTC % 6}:${s.sixHourly.minuteUTC}`;
+  return `weekly ${s.weekly.dayOfWeek} ${s.weekly.hourUTC}:${s.weekly.minuteUTC}`;
+}
+
+/**
+ * **Whether a heartbeat's kept schedule is another than the entry's** (D407, Ma250): compared by what
+ * the rule reads, never by the key's text, so a key written in another field order or unit is the
+ * same schedule. A key that no longer parses is another. No key (a row from before the widen) is
+ * never a move: what it ran under is unknown.
+ */
+export function scheduleMoved(
+  entry: Pick<CronJobEntry, 'schedule'>,
+  key: string | undefined,
+): boolean {
+  if (key === undefined) return false;
+  const kept = scheduleOfKey(key);
+  return kept === null || canonicalOf(kept) !== canonicalOf(cronScheduleOf(entry.schedule));
 }
 
 /**
@@ -277,6 +308,11 @@ export function overdueBeforeChange(
   if (!Number.isFinite(from)) return false;
   const old = hb.scheduleKey === undefined ? null : scheduleOfKey(hb.scheduleKey);
   if (old === null) return true;
+  // The old schedule's quiet floor follows the record mode it ran under, which no heartbeat keeps
+  // (the key is the schedule alone, and adding the mode to it would read every kept key as a move):
+  // the entry's mode stands in. Only a deploy that changes a cron's mode and its schedule at once
+  // can misjudge here: moved to `every` the old schedule is judged more strictly (no forgiveness, the
+  // safe side), moved to `sparse` more leniently, by at most its hour's floor.
   return cronOverdueAt(old, cronQuietFloorMs(entry.record), from, at) !== null;
 }
 
@@ -308,8 +344,8 @@ export function scheduleSinceOf(
   hb: ScheduleFacts | null,
   keptAt: number | undefined,
 ): number | undefined {
-  if (hb === null || hb.scheduleKey === undefined) return undefined;
-  if (hb.scheduleKey === scheduleKeyOf(entry)) return hb.scheduleChangedAt;
+  if (hb === null) return undefined;
+  if (!scheduleMoved(entry, hb.scheduleKey)) return hb.scheduleChangedAt;
   const landed = changeLandedAfter(hb, keptAt);
   if (!Number.isFinite(landed) || overdueBeforeChange(entry, hb, landed)) return undefined;
   return landed;

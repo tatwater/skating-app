@@ -41,7 +41,7 @@ import {
   type CronRecordMode,
   cronJob,
   cronScheduleOf,
-  scheduleKeyOf,
+  scheduleMoved,
   scheduleSinceOf,
 } from './cronJobs';
 import { requireCapability } from './lib/auth';
@@ -222,17 +222,30 @@ export function cronLivenessInputOf(
 }
 
 /**
- * {@link cronLivenessInputOf} as a read builds it: with the cron records' last good tick, read (one
- * point read) only when the heartbeat holds another schedule's key — a move the records' daily tick
- * hasn't seen yet (Ma250).
+ * The cron records' last good tick, read once per query (Ma250): a read of many moved crons — Health
+ * reads every cron — shares one point read. Keyed by the query's own `db`, so no query sees another's.
+ */
+const keptAtByQuery = new WeakMap<object, Promise<number | undefined>>();
+export function recordsKeptAt(ctx: QueryCtx): Promise<number | undefined> {
+  let kept = keptAtByQuery.get(ctx.db);
+  if (kept === undefined) {
+    kept = heartbeatOf(ctx, CRON_RECORDS_JOB).then((hb) => hb?.lastOkAt);
+    keptAtByQuery.set(ctx.db, kept);
+  }
+  return kept;
+}
+
+/**
+ * {@link cronLivenessInputOf} as a read builds it: with the cron records' last good tick, read
+ * ({@link recordsKeptAt}, once a query) only when the heartbeat holds another schedule — a move the
+ * records' daily tick hasn't seen yet (Ma250).
  */
 export async function cronLivenessInput(
   ctx: QueryCtx,
   entry: Pick<CronJobEntry, 'record' | 'schedule'>,
   hb: Doc<'cronHeartbeats'> | null,
 ): Promise<CronLivenessInput> {
-  const unseen = hb?.scheduleKey !== undefined && hb.scheduleKey !== scheduleKeyOf(entry);
-  const keptAt = unseen ? (await heartbeatOf(ctx, CRON_RECORDS_JOB))?.lastOkAt : undefined;
+  const keptAt = scheduleMoved(entry, hb?.scheduleKey) ? await recordsKeptAt(ctx) : undefined;
   return cronLivenessInputOf(entry, hb, keptAt);
 }
 
