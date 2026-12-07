@@ -45,6 +45,7 @@ import {
   GATES,
   passStopped,
   resumeShown,
+  splitBarParts,
   splitOf,
   utcDayWords,
   walkState,
@@ -155,6 +156,22 @@ describe('the split', () => {
       value: 71,
       sub: '12 from an earlier try',
     });
+  });
+
+  it('on the kit’s bar: the dormant hatched and keyed last, the undecided amber, the rest on the ramp', () => {
+    const w = walkOf({ ...JULY_2026, counts: { ...JULY_2026.counts, failed: 3 } });
+    const bar = splitBarParts(splitOf(w, 2026) ?? []);
+    expect(bar.map((p) => [p.key, p.tone, p.trailing])).toEqual([
+      ...RETENTION_REASONS.map((r) => [r, undefined, undefined]),
+      ['failed', 'warn', undefined],
+      ['dormant', 'hatched', true],
+    ]);
+    expect(bar.at(-1)).toMatchObject({
+      label: 'Made dormant',
+      value: 71,
+      sub: '12 from an earlier try',
+    });
+    expect(bar[0]?.sub).toBeUndefined();
   });
 
   it('a walk that never wrote its active count draws no split', () => {

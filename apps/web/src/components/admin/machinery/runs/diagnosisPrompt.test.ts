@@ -10,6 +10,7 @@ vi.mock('@/components/kit/toast', async (orig) => ({
 }));
 
 const {
+  copyCommand,
   copyFromLog,
   DIAGNOSIS_FAILURES,
   DIAGNOSIS_LINES,
@@ -256,6 +257,21 @@ describe('the copy', () => {
     writeText.mockRejectedValue(new Error('denied'));
     await expect(copyFromLog('x', 'prompt')).resolves.toBe(false);
     expect(toasts).toHaveBeenCalledWith(expect.objectContaining({ tone: 'bad' }));
+  });
+
+  it('copies a command quietly, and resolves that it landed', async () => {
+    writeText.mockResolvedValue(undefined);
+    await expect(copyCommand('pnpm install')).resolves.toBe(true);
+    expect(writeText).toHaveBeenCalledWith('pnpm install');
+    expect(toasts).not.toHaveBeenCalled();
+  });
+
+  it('toasts a command’s refused copy, and resolves that it didn’t land', async () => {
+    writeText.mockRejectedValue(new Error('denied'));
+    await expect(copyCommand('pnpm install')).resolves.toBe(false);
+    expect(toasts).toHaveBeenCalledWith(
+      expect.objectContaining({ title: PROMPT_WORDS.copyFailed, tone: 'bad' }),
+    );
   });
 
   it('toasts a browser with no clipboard at all', async () => {

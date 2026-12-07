@@ -2,6 +2,7 @@ import type { MetricKey } from '@skating/core';
 import { Fragment, type ReactNode } from 'react';
 
 import { FactList } from '@/components/kit/fact-list';
+import { type MetricDay, MetricDays } from '@/components/kit/metric-days';
 import { Section } from '@/components/kit/section-slug';
 import { SkeletonText } from '@/components/kit/skeleton';
 import {
@@ -267,12 +268,13 @@ export type TrendState =
   | { kind: 'view'; read: AnalyticsTrendRead };
 
 /**
- * **A metric's 14 UTC days**: a small bar a day of its number (a scalar, or a total), its figure
- * and its day, the newest last; a day with no row is a gap said as *not written*, a row saved with
- * no number *not recorded*. Bars stand in columns on a wide pane and lie in rows on a narrow one.
- * On its way or failed (toasted): a skeleton of its box, never empty days.
+ * **A metric's 14 UTC days** on the kit's `MetricDays`: a small bar a day of its number (a scalar,
+ * or a total), its figure and its day, the newest last; a day with no row is a gap said as *not
+ * written*, a row saved with no number *not recorded* (`trendDaysOf`). Bars stand in columns from
+ * 36 rem of the tracking pane (its container) and lie in rows under it. On its way or failed
+ * (toasted): a skeleton of its box, never empty days.
  */
-export function MetricDays({
+export function TrendDays({
   label,
   state,
   endAt,
@@ -282,84 +284,26 @@ export function MetricDays({
   /** The last of the 14 (the read clock's `now`). */
   endAt: number;
 }) {
-  if (state.kind !== 'view') {
-    return (
-      <div
-        data-slot="metric-days-held"
-        data-state={state.kind}
-        {...(state.kind === 'loading' && { 'aria-busy': true })}
-        className="flex flex-col gap-(--space-2)"
-      >
-        <SkeletonText className="text-kick" width="10rem" />
-        <SkeletonText className="text-row" width="100%" />
-        <SkeletonText className="text-row" width="80%" />
-      </div>
-    );
-  }
-  const days = trendDaysOf(state.read, endAt);
+  const days =
+    state.kind === 'view'
+      ? trendDaysOf(state.read, endAt).map(
+          (d): MetricDay => ({
+            key: d.date,
+            day: d.day,
+            short: [d.day.split(' ')[0] ?? '', d.day.split(' ')[1] ?? ''],
+            value: d.kind === 'written' ? d.value : null,
+            figure: d.figure,
+            note: d.kind !== 'written',
+            kind: d.kind,
+          }),
+        )
+      : [];
   return (
-    <section
-      data-slot="metric-days"
+    <MetricDays
+      title={T.DAYS_TITLE}
       aria-label={T.DAYS_LABEL(label)}
-      className="flex min-w-0 flex-col gap-(--space-3)"
-    >
-      <h3 className="m-0 text-kick leading-none font-semibold tracking-kick text-fg3 uppercase">
-        {T.DAYS_TITLE}
-      </h3>
-      <ol className="m-0 grid list-none gap-(--space-1_5) p-0 @[36rem]/tracking:grid-cols-14 @[36rem]/tracking:gap-(--space-1)">
-        {days.map((d) => (
-          <li
-            key={d.date}
-            data-slot="metric-day"
-            data-date={d.date}
-            data-kind={d.kind}
-            title={`${d.day} · ${d.figure}`}
-            className="grid min-w-0 grid-cols-[6.5rem_minmax(0,1fr)_auto] items-center gap-(--space-2) @[36rem]/tracking:flex @[36rem]/tracking:flex-col-reverse @[36rem]/tracking:items-stretch @[36rem]/tracking:gap-(--space-1)"
-          >
-            <span
-              data-slot="day-words"
-              className="truncate text-assist leading-none text-fg3 @[36rem]/tracking:hidden"
-            >
-              {d.day}
-            </span>
-            {/* A column's day: its weekday over its date, so 14 fit without cutting. */}
-            <span
-              aria-hidden="true"
-              className="hidden flex-col items-center gap-(--space-0_5) text-assist leading-none text-fg3 @[36rem]/tracking:flex"
-            >
-              <span>{d.day.split(' ')[0]}</span>
-              <span className="font-(family-name:--family-mono) tabular-nums">
-                {d.day.split(' ')[1]}
-              </span>
-            </span>
-            <span className="relative flex h-(--stroke-tick) min-w-0 items-center @[36rem]/tracking:h-(--space-14) @[36rem]/tracking:items-end @[36rem]/tracking:justify-center">
-              {d.kind === 'written' && d.value !== null ? (
-                <span
-                  data-slot="day-bar"
-                  style={{ ['--h' as string]: Math.max(d.height, 0.02) }}
-                  className="block h-full w-[calc(var(--h)*100%)] bg-fg2 @[36rem]/tracking:h-[calc(var(--h)*100%)] @[36rem]/tracking:w-full"
-                />
-              ) : (
-                <span
-                  aria-hidden="true"
-                  className="block h-0 w-full border-0 border-t-(length:--stroke-hair) border-dotted border-line2"
-                />
-              )}
-            </span>
-            <span
-              data-slot="day-figure"
-              className={cn(
-                'text-right leading-tight @[36rem]/tracking:text-center',
-                d.kind === 'written'
-                  ? 'font-(family-name:--family-mono) text-mono-sm text-fg2 tabular-nums'
-                  : 'text-assist text-fg3',
-              )}
-            >
-              {d.figure}
-            </span>
-          </li>
-        ))}
-      </ol>
-    </section>
+      state={state.kind === 'view' ? 'ready' : state.kind}
+      days={days}
+    />
   );
 }

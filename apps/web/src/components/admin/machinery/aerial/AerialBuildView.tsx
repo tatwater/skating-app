@@ -1,7 +1,7 @@
 import { AERIAL_COUNTS } from '@skating/core';
 import { type ReactNode, type RefObject, useState } from 'react';
-
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/kit/collapsible';
+import { CommandBlock, CopyIconButton } from '@/components/kit/command-block';
 import { FactList } from '@/components/kit/fact-list';
 import { Note, Quote } from '@/components/kit/note';
 import { PersonLockup } from '@/components/kit/person-lockup';
@@ -15,7 +15,7 @@ import type { RunWrites } from '../actions/useRunWrites';
 import { ElapsedValue, type TailFor } from '../corpus/CampaignView';
 import { StageBar } from '../corpus/StageBar';
 import type { AerialBuildPageView, AerialStageRunView, LivenessView } from '../machineryTypes';
-import { CommandBlock, CopyIconButton } from '../runs/CopyBlock';
+import { copyCommand } from '../runs/diagnosisPrompt';
 import { HeartbeatStat } from '../runs/HeartbeatStat';
 import { clock, count, elapsedParts } from '../runs/runFormat';
 import type { HeadBadge } from '../runs/runModel';
@@ -382,11 +382,7 @@ function PathValue({
       <span className="min-w-0 flex-1">
         <Code>{path}</Code>
       </span>
-      <CopyIconButton
-        text={path}
-        label="Copy this path"
-        {...(onCopy !== undefined && { onCopy })}
-      />
+      <CopyIconButton text={path} label="Copy this path" onCopy={onCopy ?? copyCommand} />
     </span>
   );
 }
@@ -676,7 +672,7 @@ function WhatToCheck({
   fly: { comment: string; command: string } | null;
   onCopy: AerialBuildViewProps['onCopyCommand'];
 }) {
-  const copy = onCopy === undefined ? {} : { onCopy };
+  const copy = { onCopy: onCopy ?? copyCommand };
   return (
     <Section data-slot="aerial-what-to-check" title={W.WHAT_TO_CHECK} level={3}>
       <div className="flex flex-col gap-(--space-3)">
@@ -712,7 +708,7 @@ function WhatToWatch({
   items: readonly W.WatchItem[];
   onCopy: AerialBuildViewProps['onCopyCommand'];
 }) {
-  const copy = onCopy === undefined ? {} : { onCopy };
+  const copy = { onCopy: onCopy ?? copyCommand };
   return (
     <Section data-slot="aerial-what-to-watch" title={W.WHAT_TO_WATCH} level={3}>
       <ul className="m-0 flex list-none flex-col gap-(--space-4) p-0">
@@ -761,7 +757,7 @@ function Machine({
         <p className="m-0 text-assist leading-(--lead-list) text-fg2">{W.YOUR_MACHINE_LEAD}</p>
         {pilotMissing && <Note data-slot="aerial-pilot-missing">{W.PILOT_NEEDS_NAME}</Note>}
         {narrowed && <Note data-slot="aerial-narrowed">{W.NARROWED_NO_SELECT}</Note>}
-        <CommandBlock lines={commands} {...(onCopy !== undefined && { onCopy })} />
+        <CommandBlock lines={commands} onCopy={onCopy ?? copyCommand} />
       </div>
     </Section>
   );

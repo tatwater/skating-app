@@ -242,15 +242,13 @@ export type TrendDay = {
   value: number | null;
   /** The day's figure in words (a floor when short; *not written*, *not recorded*). */
   figure: string;
-  /** The bar's height against the 14's largest, 0–1. */
-  height: number;
 };
 
 /**
  * **The 14 UTC days ending with `endAt`'s**, oldest first: each day's number from its row (a scalar,
  * else its total), a day with no row a gap said as *not written* (never a zero), a row saved with
  * no number *not recorded*, a row with no one-line figure (coverage by state) said so with no bar.
- * Bars are against the largest of the 14.
+ * The bars' heights against the largest of the 14 are the kit's (`MetricDays`).
  */
 export function trendDaysOf(read: AnalyticsTrendRead, endAt: number): TrendDay[] {
   const byDate = new Map(read.days.map((d) => [d.date, d]));
@@ -277,12 +275,7 @@ export function trendDaysOf(read: AnalyticsTrendRead, endAt: number): TrendDay[]
       figure: row.digest.capped && value !== null ? T.atLeast(words) : words,
     };
   });
-  const max = Math.max(0, ...days.map((d) => d.value ?? 0));
-  return days.map((d) => ({
-    ...d,
-    day: utcDayWords(d.date),
-    height: d.value === null || max <= 0 ? 0 : Math.max(0, d.value) / max,
-  }));
+  return days.map((d) => ({ ...d, day: utcDayWords(d.date) }));
 }
 
 // ── The 3DHP catalog's releases ─────────────────────────────────────────────────────────────────

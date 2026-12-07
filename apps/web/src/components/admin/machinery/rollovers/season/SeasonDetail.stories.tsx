@@ -100,11 +100,11 @@ export const FirstYear: Story = {
     const board = boardOf(canvasElement);
     await userEvent.click(toggleOf(canvasElement));
     await waitFor(() =>
-      expect(slotIn(canvasElement, 'dormant-page-of')).toHaveTextContent('Page 1 of 66'),
+      expect(slotIn(canvasElement, 'pager-page-of')).toHaveTextContent('Page 1 of 66'),
     );
     await userEvent.click(within(board).getByRole('button', { name: W.LAST }));
     await waitFor(() =>
-      expect(slotIn(canvasElement, 'dormant-page-of')).toHaveTextContent('Page 66 of 66'),
+      expect(slotIn(canvasElement, 'pager-page-of')).toHaveTextContent('Page 66 of 66'),
     );
     await waitFor(() =>
       expect(board.querySelectorAll('[data-slot="dormant-row"]')).toHaveLength(146),

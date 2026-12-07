@@ -215,6 +215,16 @@ export function copyFailedToast(manager?: ToastManager): void {
 }
 
 /**
+ * **A command's copy** (the kit's `CommandBlock`, `CopyButton`, `CopyIconButton`): to the clipboard,
+ * a refusal toasted (D268). Resolves whether it landed, so the button says *Copied* only then.
+ */
+export async function copyCommand(text: string): Promise<boolean> {
+  const ok = await writeClipboard(text);
+  if (!ok) copyFailedToast();
+  return ok;
+}
+
+/**
  * **A log's copies, once it offers the prompt**: each copy to the clipboard as the kit's own does,
  * and two toasts — a refused clipboard, and, for the prompt, that it went nowhere but the clipboard.
  */

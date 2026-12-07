@@ -14,6 +14,8 @@ import {
   standingWindow,
 } from '@skating/core';
 
+import type { RunBarState } from '@/components/kit/run-bar';
+
 import { shortWhen, tookWords } from '../crons/cronFormat';
 import type { CronTone } from '../crons/cronModel';
 import { lastTickOf, readingOf } from '../health/healthModel';
@@ -232,11 +234,8 @@ export function countdownOf(key: JobKey, now: number): CountdownView {
 
 // ── A job row's middle: the expected run, live, or its trouble ─────────────────────────────────
 
-export type BarView =
-  | { kind: 'none' }
-  | { kind: 'full' }
-  | { kind: 'live'; fill: number | null }
-  | { kind: 'part'; fill: number };
+/** The row's bar: the kit's run bar's states. */
+export type BarView = RunBarState;
 
 export type Tone = 'default' | 'live' | 'warn';
 

@@ -338,8 +338,7 @@ describe('a metric’s 14 days', () => {
     expect(days[0]?.date).toBe('2026-10-01');
     expect(days[13]).toMatchObject({ date: '2026-10-14', day: 'Wed 14 Oct', figure: '3' });
     expect(days[4]).toMatchObject({ kind: 'notWritten', value: null, figure: T.NOT_WRITTEN });
-    expect(days[1]).toMatchObject({ kind: 'written', value: 0, figure: '0', height: 0 });
-    expect(days[6]?.height).toBe(1);
+    expect(days[1]).toMatchObject({ kind: 'written', value: 0, figure: '0' });
   });
   it('says a day saved with no number, and a short day as a floor', () => {
     const days = trendDaysOf(COMMENTS_TREND, NOW);
@@ -359,12 +358,11 @@ describe('a metric’s 14 days', () => {
       kind: 'written',
       value: null,
       figure: T.NO_FIGURE,
-      height: 0,
     });
   });
   it('draws every day a gap when none was written', () => {
     const days = trendDaysOf(EMPTY_TREND, NOW);
-    expect(days.every((x) => x.kind === 'notWritten' && x.height === 0)).toBe(true);
+    expect(days.every((x) => x.kind === 'notWritten' && x.value === null)).toBe(true);
   });
   it('ends on the given instant’s UTC day in any zone', () => {
     const late = Date.UTC(2026, 9, 14, 23, 59);

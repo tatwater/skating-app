@@ -5,6 +5,7 @@ import { Button } from '@/components/kit/button';
 import { LabelRows } from '@/components/kit/label-rows';
 import { Note } from '@/components/kit/note';
 import { Section } from '@/components/kit/section-slug';
+import { SplitBar } from '@/components/kit/split-bar';
 import { StatRow, StatTile } from '@/components/kit/stat-tile';
 import { cn } from '@/lib/utils';
 
@@ -22,6 +23,7 @@ import {
   type StandingSeedRow,
   type StandingView,
   type StatView,
+  splitBarParts,
 } from './seasonModel';
 import * as W from './seasonWords';
 
@@ -273,60 +275,9 @@ function Standing({
   );
 }
 
-/** The split bar and its key (a kit candidate: no split bar in the kit yet). */
-const FILL = ['bg-fg1', 'bg-fg2', 'bg-fg3', 'bg-line2'] as const;
-const HATCH =
-  'bg-[repeating-linear-gradient(135deg,var(--line2)_0_2px,transparent_2px_6px)] shadow-[inset_0_0_0_1px_var(--line2)]';
-
+/** The walk's split on the kit's bar (`splitBarParts`). */
 function Split({ parts }: { parts: readonly SplitPart[] }) {
-  const fillOf = (p: SplitPart, i: number) =>
-    p.key === 'dormant' ? HATCH : p.warn === true ? 'bg-warn' : (FILL[i] ?? 'bg-line2');
-  return (
-    <div data-slot="standing-split" className="flex flex-col gap-(--space-2_5)">
-      <div role="img" aria-label={W.SPLIT_LABEL} className="flex h-(--space-5) gap-[2px]">
-        {parts.map((p, i) =>
-          p.value > 0 ? (
-            <i
-              key={p.key}
-              data-slot="split-part"
-              data-key={p.key}
-              className={cn('block min-w-[3px]', fillOf(p, i))}
-              style={{ flexGrow: p.value, flexBasis: 0 }}
-            />
-          ) : null,
-        )}
-      </div>
-      <dl className="m-0 flex flex-wrap gap-x-(--space-5) gap-y-(--space-3)">
-        {parts.map((p, i) => (
-          <div
-            key={p.key}
-            data-slot="split-key"
-            data-key={p.key}
-            className={cn(
-              'flex flex-col gap-(--space-1_5)',
-              p.key === 'dormant' && 'sm:ms-auto sm:items-end',
-            )}
-          >
-            <dt
-              className={cn(
-                'flex items-center gap-(--space-1_5) text-kick leading-none font-semibold tracking-kick uppercase',
-                p.warn === true ? 'text-warn' : 'text-fg3',
-              )}
-            >
-              <i aria-hidden="true" className={cn('inline-block size-[9px]', fillOf(p, i))} />
-              {p.label}
-            </dt>
-            <dd className="m-0 font-(family-name:--family-mono) text-row leading-none text-fg">
-              {p.value.toLocaleString('en-US')}
-            </dd>
-            {p.sub !== undefined && (
-              <dd className="m-0 text-trim text-assist leading-list text-fg3">{p.sub}</dd>
-            )}
-          </div>
-        ))}
-      </dl>
-    </div>
-  );
+  return <SplitBar data-slot="standing-split" label={W.SPLIT_LABEL} parts={splitBarParts(parts)} />;
 }
 
 function Recurrence({ view, linkTo }: { view: RecurrenceView; linkTo: LinkTo }) {

@@ -1,5 +1,6 @@
 import type { ReactNode, RefObject } from 'react';
 
+import { CommandBlock, CopyButton } from '@/components/kit/command-block';
 import { FactList } from '@/components/kit/fact-list';
 import { type LogLine, RunError } from '@/components/kit/log';
 import { Note } from '@/components/kit/note';
@@ -14,9 +15,8 @@ import { historyWhen } from '../../shell/consoleTime';
 import { RunActions } from '../actions/RunActions';
 import type { RunWrites } from '../actions/useRunWrites';
 import { type AfterwardsFor, ElapsedValue, type TailFor } from '../corpus/CampaignView';
-import { CommandBlock, CopyButton } from '../runs/CopyBlock';
 import { corpusPromptLine } from '../runs/diagnosisFacts';
-import { diagnosisPrompt } from '../runs/diagnosisPrompt';
+import { copyCommand, diagnosisPrompt } from '../runs/diagnosisPrompt';
 import { HeartbeatStat } from '../runs/HeartbeatStat';
 import { count, elapsedParts } from '../runs/runFormat';
 import {
@@ -297,12 +297,7 @@ export function EnrichmentRunView({
           title={W.RUN_AGAIN}
           level={3}
           {...(again.kind === 'command' && {
-            end: (
-              <CopyButton
-                text={again.command}
-                {...(onCopyCommand !== undefined && { onCopy: onCopyCommand })}
-              />
-            ),
+            end: <CopyButton text={again.command} onCopy={onCopyCommand ?? copyCommand} />,
           })}
         >
           {again.kind === 'none' ? (
@@ -313,7 +308,7 @@ export function EnrichmentRunView({
             <div className="flex flex-col gap-(--space-2)">
               <CommandBlock
                 lines={[{ comment: again.comment, command: again.command }]}
-                {...(onCopyCommand !== undefined && { onCopy: onCopyCommand })}
+                onCopy={onCopyCommand ?? copyCommand}
               />
               {again.notes.map((note) => (
                 <Note key={note} data-slot="run-again-note">
@@ -399,7 +394,7 @@ function StepsBody({
           timeZone,
           rule,
         )}
-        {...(onCopy !== undefined && { onCopy })}
+        onCopy={onCopy ?? copyCommand}
       />
     </div>
   );

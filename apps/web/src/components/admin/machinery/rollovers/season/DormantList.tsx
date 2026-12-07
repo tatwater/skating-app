@@ -2,6 +2,7 @@ import { api } from '@skating/convex/api';
 import { cloneElement, type ReactNode, useState } from 'react';
 
 import { Button } from '@/components/kit/button';
+import { Pager, type PagerWords } from '@/components/kit/pager';
 import { Skeleton } from '@/components/kit/skeleton';
 import {
   Table,
@@ -35,6 +36,15 @@ import * as W from './seasonWords';
  * A page's read failure is a toast with *Try again*, and the table holds its box: never drawn as an
  * empty list. A page that comes back `null` was swept past its keep (or never written), and says so.
  */
+
+/** The pager's words: the list's own. */
+const PAGER: PagerWords = {
+  first: W.FIRST,
+  previous: W.PREVIOUS,
+  next: W.NEXT,
+  last: W.LAST,
+  pageOf: W.pageOf,
+};
 
 /** A page's read, as the page view draws it. */
 export type DormantState =
@@ -242,7 +252,14 @@ export function DormantPageView({
           <HeldTable failed={state.kind === 'failed'} applied={applied} />
         )}
       </div>
-      <Pager page={page} pages={pages} onPage={onPage} />
+      <Pager
+        data-slot="dormant-pager"
+        aria-label={W.PAGER_LABEL}
+        page={page}
+        pages={pages}
+        onPage={onPage}
+        words={PAGER}
+      />
     </div>
   );
 }
@@ -318,55 +335,5 @@ function HeldTable({ failed, applied }: { failed: boolean; applied: boolean }) {
         />
       ))}
     </div>
-  );
-}
-
-/** *Page N of N* with First · Previous · Next · Last. A kit candidate (no pager in the kit yet). */
-function Pager({
-  page,
-  pages,
-  onPage,
-}: {
-  page: number;
-  pages: number;
-  onPage: (p: number) => void;
-}) {
-  if (pages <= 1) {
-    return (
-      <span
-        data-slot="dormant-pager"
-        className="font-(family-name:--family-mono) text-mono-sm text-fg3"
-      >
-        {W.pageOf(1, Math.max(1, pages))}
-      </span>
-    );
-  }
-  const last = pages - 1;
-  return (
-    <nav
-      data-slot="dormant-pager"
-      aria-label={W.PAGER_LABEL}
-      className="flex flex-wrap items-center gap-x-(--space-2) gap-y-(--space-2)"
-    >
-      <Button variant="outline" size="xs" disabled={page <= 0} onClick={() => onPage(0)}>
-        {W.FIRST}
-      </Button>
-      <Button variant="outline" size="xs" disabled={page <= 0} onClick={() => onPage(page - 1)}>
-        {W.PREVIOUS}
-      </Button>
-      <span
-        data-slot="dormant-page-of"
-        aria-live="polite"
-        className="px-(--space-1) font-(family-name:--family-mono) text-mono-sm whitespace-nowrap text-fg2"
-      >
-        {W.pageOf(page + 1, pages)}
-      </span>
-      <Button variant="outline" size="xs" disabled={page >= last} onClick={() => onPage(page + 1)}>
-        {W.NEXT}
-      </Button>
-      <Button variant="outline" size="xs" disabled={page >= last} onClick={() => onPage(last)}>
-        {W.LAST}
-      </Button>
-    </nav>
   );
 }

@@ -1,12 +1,12 @@
 import { api } from '@skating/convex/api';
 import type { Id } from '@skating/convex/dataModel';
 
+import { CommandBlock } from '@/components/kit/command-block';
 import { FactList } from '@/components/kit/fact-list';
 import { CellLoader } from '@/components/kit/meter';
 import { Section } from '@/components/kit/section-slug';
 import { useRole } from '@/lib/useRole';
 import { cn } from '@/lib/utils';
-
 import { isFailed, type Loadable, read, useConsoleReadSet } from '../../reads/consoleReads';
 import { useFailureToast } from '../crons/CronRunsDrawer';
 import { useMachineryReadClock } from '../readClock';
@@ -16,8 +16,8 @@ import {
   type AfterwardsView,
   afterwardsModel,
 } from './afterwardsModel';
-import { CommandBlock } from './CopyBlock';
 import { AFTER_WORDS as W } from './commandWords';
+import { copyCommand } from './diagnosisPrompt';
 
 /**
  * **Afterwards on Convex** (board 6.2, after *Path*; Enrichment's run page too in B01-8d-2): the
@@ -62,7 +62,7 @@ export type AfterwardsProps = {
 };
 
 export function Afterwards({ model, onCopy, chartHref, className }: AfterwardsProps) {
-  const copy = onCopy === undefined ? {} : { onCopy };
+  const copy = { onCopy: onCopy ?? copyCommand };
   return (
     <Section data-slot="afterwards" title={W.title} level={3} className={className}>
       {model === undefined ? (

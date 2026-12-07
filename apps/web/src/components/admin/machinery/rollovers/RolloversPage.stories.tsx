@@ -484,7 +484,7 @@ export const ListOnLaterPage: Story = {
   },
   play: async ({ canvasElement }) => {
     await waitFor(() =>
-      expect(slot(canvasElement, 'dormant-page-of')).toHaveTextContent('Page 13 of 66'),
+      expect(slot(canvasElement, 'pager-page-of')).toHaveTextContent('Page 13 of 66'),
     );
     await expect(frame(canvasElement)).toHaveAttribute('data-asked', '12');
     await expect(all(canvasElement, 'dormant-row')).toHaveLength(361);
@@ -516,7 +516,7 @@ export const PhoneDetail: Story = {
   play: async ({ canvasElement }) => {
     await within(canvasElement).findByRole('button', { name: R.BACK_TO_LIST });
     await waitFor(() =>
-      expect(slot(canvasElement, 'dormant-page-of')).toHaveTextContent('Page 2 of 66'),
+      expect(slot(canvasElement, 'pager-page-of')).toHaveTextContent('Page 2 of 66'),
     );
     // The list's table scrolls in its own box by design; nothing else moves sideways.
     await expectNoSidewaysScroll(pageOf(canvasElement), { except: ['dormant-scroll'] });

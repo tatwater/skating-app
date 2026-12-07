@@ -12,6 +12,7 @@ import {
   standingWalkGoing,
   standingWindow,
 } from '@skating/core';
+import type { SplitPart as BarPart } from '@/components/kit/split-bar';
 import { overviewHref } from '../../../overview/overviewLinks';
 import { dayMonth } from '../../../shell/consoleTime';
 import { clock, tookWords } from '../../runs/runFormat';
@@ -215,6 +216,22 @@ export function splitOf(walk: StandingRunRow, season: number | null): SplitPart[
     ...(carried > 0 && { sub: W.carriedLine(carried) }),
   });
   return parts;
+}
+
+/**
+ * The split on the kit's bar: the dormant part hatched and keyed at the far end (the outcome, not a
+ * cause), the undecided amber, the reasons on the gray ramp in the rule's order.
+ */
+export function splitBarParts(parts: readonly SplitPart[]): BarPart[] {
+  return parts.map((p) => ({
+    key: p.key,
+    label: p.label,
+    value: p.value,
+    ...(p.key === 'dormant'
+      ? { tone: 'hatched' as const, trailing: true }
+      : p.warn === true && { tone: 'warn' as const }),
+    ...(p.sub !== undefined && { sub: p.sub }),
+  }));
 }
 
 // ── The stats ───────────────────────────────────────────────────────────────────────────────────
