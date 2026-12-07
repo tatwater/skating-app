@@ -36,6 +36,7 @@ import {
   INACTIVE_SEASONS,
   isActive,
   MAX_STANDING_NOTE_LENGTH,
+  nextStandingCheckMs,
   RETENTION_REASONS,
   type RetentionReason,
   retentionReason,
@@ -801,16 +802,19 @@ export const retryRolloverOne = internalMutation({
       if (run !== null && walkMayStillWrite(run, now)) return { verdict: 'waiting' };
       // A `running` row silent past the bound is a dead walk: closed here, as the daily check would
       // close it, so a continuation the scheduler delays past the bound stops (`walkIsOpen`) rather
-      // than resuming over what this retry writes.
+      // than resuming over what this retry writes. Its words say what comes next: a check still to
+      // come inside the season's window starts the pass again; otherwise it waits for next July.
       if (run?.status === 'running') {
         const window = standingWindow(now);
+        const checkToCome =
+          window.inWindow &&
+          window.season === season &&
+          nextStandingCheckMs(now) < window.windowEndMs;
         await closeDeadWalk(
           ctx,
           run,
           now,
-          window.inWindow && window.season === season
-            ? DEAD_WALK_ERRORS.restarted
-            : DEAD_WALK_ERRORS.afterWindow,
+          checkToCome ? DEAD_WALK_ERRORS.restartPending : DEAD_WALK_ERRORS.afterWindow,
         );
       }
       const failure = await failureOf(ctx, 'standingRollover', waterBodyId);
@@ -1029,6 +1033,12 @@ export async function newestWalk(
 export const DEAD_WALK_ERRORS = {
   /** The July pass, closed by the daily check that starts it again. */
   restarted: 'It stopped answering for six hours, so the next daily check started the pass again.',
+  /**
+   * The July pass, closed by the daily retry before it writes beside it (D425), with a check still
+   * to come inside the window: that check starts the pass again.
+   */
+  restartPending:
+    'It stopped answering for six hours, so it was closed. The next daily check starts the pass again.',
   /** The July pass, closed after its window: next July's pass covers what it didn't reach. */
   afterWindow:
     'It stopped answering, and the July window closed before a check could start it again, so it waits for next July.',

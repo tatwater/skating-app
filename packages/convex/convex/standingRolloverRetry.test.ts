@@ -356,12 +356,15 @@ describe('runs the walk did not leave whole', () => {
     expect(after).toMatchObject({
       status: 'failed',
       finishedAt: T0 + 10 + STANDING_STALE_MS,
-      error: DEAD_WALK_ERRORS.restarted,
+      error: DEAD_WALK_ERRORS.restartPending,
     });
     expect(await t.query(internal.standing.walkIsOpen, { runId })).toBe(false);
   });
 
-  test('a dead walk closed after its window says it waits for next July', async () => {
+  test.each([
+    ['after the window', Date.UTC(JULY, 7, 1)],
+    ['on its last day, after the last check', Date.UTC(JULY, 6, 14, 3, 6)],
+  ])('a dead walk closed %s says it waits for next July', async (_, at) => {
     const t = harness();
     const body = await seedBody(t, 'After the window', 9);
     await failing(t, body, T0 + 10);
@@ -370,7 +373,7 @@ describe('runs the walk did not leave whole', () => {
       finishedAt: undefined,
       progressAt: T0 + 10,
     });
-    vi.setSystemTime(Date.UTC(JULY, 7, 1));
+    vi.setSystemTime(at);
     expect(await retry(t)).toEqual({ freed: 1, failed: 0, more: false });
     expect(await t.run((ctx) => ctx.db.get(runId))).toMatchObject({
       status: 'failed',

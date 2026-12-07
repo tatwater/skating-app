@@ -30502,8 +30502,10 @@ territories were disjoint. Then the seams, the turn-on and the governor's calls 
   inside it). The walk rewrites its counts and numbers its pages from memory, so the retry decides
   nothing then: the failure row is untouched and the rollover lane stops for that day (the next lane
   goes on); the walk decides the body itself if it reaches it. A walk silent past the bound is dead,
-  so the wait is hours; a `running` row is closed first (D418's words), so a continuation the
-  scheduler held past the bound stops rather than writing over the retry (Greptile's P1). A run from before the list (no `dormantPages`) gets no page,
+  so the wait is hours; a `running` row is closed first, so a continuation the scheduler held past
+  the bound stops rather than writing over the retry (Greptile's P1). Its words say the next check
+  starts the pass again only when a check is still to come inside the window (Greptile's P2);
+  otherwise it waits for next July. A run from before the list (no `dormantPages`) gets no page,
   only its counts; a retry's page is kept from the run's finish, swept with its own.
 - **Which run counted it.** A body leaves `failed` only when its failure was last recorded at or after
   the run started. With no retry while a run walks, that is the run's own failure, or a retry's after
