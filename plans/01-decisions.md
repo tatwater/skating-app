@@ -11692,3 +11692,47 @@ A restart lists a body the retry demoted again under its own run, as `carried` (
 has it once.
 
 **Related:** D258, D410, D416, D418.
+
+## D425 — Expensive runs are a per-person grant, given like ledger editing (B01, Ma253)
+
+**Decided (2026-12-07, the founder's rulings).** Five presses start a run whose reads or calls cost
+real money: Rollovers' *Dry run now* and *Resume the pass*, Season's *Fill history*, Weather's
+*Repair gaps now* and Imagery's *Retry failed cuts*. Each now needs a per-person grant,
+`canRunExpensive` on the profile, on top of the capability it already asked: a capability row,
+`machinery.expensive`, is the admin role **and** the grant, and each of the five mutations asks it
+(`requireHeld`) after its own gate — so a moderator is refused by the role exactly as before, and an
+admin without the grant by the grant. Only the human press is gated: the July window's daily check
+still resumes a stopped pass, a settings save still books its own history fill, the gap repair's
+cron still runs, and Weather's *Run now* stays under the plan meter's guard alone.
+
+- **Opt-in.** An admin does not hold it unless given it; a missing field is not held. The schema
+  only widens (one optional boolean on `profiles`, and its copy on `peopleRows`, `expensiveRunner`,
+  written only when true); nothing is backfilled.
+- **Held, given and taken exactly as ledger editing is (D227, D252)** — by one rule, not a copy:
+  `lib/ledgerEditors.ts` became `lib/grantHolders.ts`, keyed by grant. Only a holder gives or takes
+  it, on an admin's People page (*Expensive runs*, under *Ledger editing*); giving asks no reason,
+  taking asks one; a holder steps down only once another holder can act; **never no holder** — the
+  last holder who can still act can't be revoked, demoted out of admin, suspended or banned, with
+  the ledger's same refusals and the same masked words for a viewer who doesn't hold it; a demotion
+  clears it in the same mutation with its own audit row, and neither a promotion back nor the undo
+  of the demotion restores it; give and take undo each other, and only a holder undoes either. Who
+  holds it is the holders' to know, as for the ledger: the People row and the give and take rows in
+  any history reach only a holder.
+- **The founder holds it from day one,** seeded by `expensiveRuns:seedRunner` with his handle, as
+  `ledger:seedEditor` seeds the ledger: idempotent for the same person, refused while anyone else
+  holds it (a seed starts the grant, it never adds to one), audited as the system. It runs after the
+  deploy; until then nobody can press the five.
+- **The one exception to "a control the server would refuse is never drawn" (D217).** An admin
+  without the grant sees each of the five presses where it would be, drawn disabled but still
+  focusable, its tooltip — and its accessible description, so a screen reader reads it — saying the
+  run is expensive and needs the expensive-runs permission, which someone who has it can give on
+  People. *Resume the pass* says someone with it has to press it. The rule and this exception are
+  stated together in core's `capabilities.ts` header. A press that still reaches the server (the
+  grant taken while the page was open) is refused in those same words, as a toast (D268).
+
+**Why:** a dry run reads the whole corpus (about 205 MB at 25,000 bodies, D423), and the others spend
+Open-Meteo calls or paid imagery jobs; who may spend that follows who pays, which no role models —
+the same reason as the ledger's. Showing the press to an admin who can't use it says the run exists
+and who can start it, which hiding it would not.
+
+**Related:** D217, D226, D227, D252, D268, D409, D413, D414, D423.
