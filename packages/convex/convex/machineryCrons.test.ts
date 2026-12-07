@@ -26,7 +26,16 @@ import { convexTest } from 'convex-test';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { api } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
-import { CRON_JOBS, cronPeriodMs, FREQUENT_CRON_RECORD } from './cronJobs';
+import {
+  CRON_JOBS,
+  CRON_RECORDS_JOB,
+  cronJob,
+  cronPeriodMs,
+  FREQUENT_CRON_RECORD,
+  scheduleKeyOf,
+  scheduleOfKey,
+  scheduleSinceOf,
+} from './cronJobs';
 import { TICK_ROW_MAX } from './cronRuns';
 import {
   CRON_JOB_NAMES,
@@ -786,7 +795,7 @@ describe('the rule’s inputs carry who started a run under way (Ma27 (b))', () 
   const hb = (fields: Partial<Doc<'cronHeartbeats'>>) =>
     ({ job: 'x', ...fields }) as Doc<'cronHeartbeats'>;
   test('the trigger with its stamp, never without one; the rule doesn’t read it', () => {
-    const entry = { record: 'every' as const };
+    const entry = { record: 'every' as const, schedule: { every: { minutes: 3 } } };
     const pressed = hb({
       runningSince: 5,
       runningTrigger: 'manual',
@@ -807,5 +816,167 @@ describe('the rule’s inputs carry who started a run under way (Ma27 (b))', () 
     expect(cronLiveness({ runningSince: 5, runningTrigger: 'cron' }, schedule, at)).toEqual(
       cronLiveness({ runningSince: 5 }, schedule, at),
     );
+  });
+});
+
+describe('a cron whose schedule a deploy moved (Ma250)', () => {
+  // Dev on 7 Dec: the recurrence check moved from every 24 hours to 03:00 UTC by a deploy on 6 Dec,
+  // after the cron records' daily tick at 10:50, and its last tick ran on the old phase on 5 Dec.
+  const JOB = 'recompute hazard recurrence at the rollover';
+  const OLD_KEY = '{"every":{"hours":24}}';
+  const LAST = Date.UTC(2026, 11, 5, 18, 0);
+  const KEPT = Date.UTC(2026, 11, 6, 10, 50);
+  const AT = Date.UTC(2026, 11, 7, 1, 41);
+  const DUE = Date.UTC(2026, 11, 7, 3, 0);
+  /** A daily job's grace: a twelfth of a day, at most an hour. */
+  const GRACE = HOUR;
+
+  type As = Awaited<ReturnType<typeof seedUser>>['as'];
+  async function verdict(as: As, now: number) {
+    vi.setSystemTime(now);
+    const [view] = await as.query(api.machineryCrons.jobs, { names: [JOB], now });
+    const summary = await as.query(api.machineryHealth.summary, { now });
+    const health = summary.crons.find((c) => c.job === JOB);
+    // Health and the cron cards read one verdict, and the web's clock re-reads it from the inputs.
+    expect(health?.inputs).toEqual(view?.inputs);
+    expect(view?.liveness).toEqual(cronLiveness(view?.inputs ?? {}, view?.schedule ?? DAILY, now));
+    return view;
+  }
+  const DAILY = { daily: { hourUTC: 3, minuteUTC: 0 } };
+
+  test('the registry has it at 03:00 UTC', () => {
+    const entry = cronJob(JOB);
+    expect(entry?.schedule).toEqual(DAILY);
+    expect(scheduleKeyOf(entry ?? { schedule: DAILY })).not.toBe(OLD_KEY);
+  });
+
+  test('not late before its first due time under the new schedule, though its old tick is', async () => {
+    const t = harness();
+    const { as } = await seedUser(t, 'admin');
+    await seedHeartbeat(t, JOB, { lastTickAt: LAST, lastOutcome: 'ok', scheduleKey: OLD_KEY });
+    await seedHeartbeat(t, CRON_RECORDS_JOB, {
+      lastTickAt: KEPT,
+      lastOkAt: KEPT,
+      lastOutcome: 'ok',
+    });
+    const view = await verdict(as, AT);
+    expect(view?.inputs.scheduleSince).toBe(KEPT);
+    expect(view?.liveness).toMatchObject({ state: 'ok', lastTickAt: LAST, nextAt: DUE });
+    expect(view?.liveness).toMatchObject({ quietMs: AT - LAST });
+    // Through the grace on its first new due time, and late past it with no run.
+    expect((await verdict(as, DUE + GRACE))?.liveness.state).toBe('ok');
+    expect((await verdict(as, DUE + GRACE + 1))?.liveness.state).toBe('late');
+  });
+
+  test('once the change is seen, it is judged from the change', async () => {
+    const t = harness();
+    const { as } = await seedUser(t, 'admin');
+    await seedHeartbeat(t, JOB, {
+      lastTickAt: LAST,
+      lastOutcome: 'ok',
+      scheduleKey: scheduleKeyOf({ schedule: DAILY }),
+      scheduleChangedAt: KEPT + DAY,
+    });
+    const view = await verdict(as, KEPT + DAY + HOUR);
+    expect(view?.inputs.scheduleSince).toBe(KEPT + DAY);
+    expect(view?.liveness).toMatchObject({ state: 'ok', nextAt: DUE + DAY });
+    expect((await verdict(as, DUE + DAY + GRACE + 1))?.liveness.state).toBe('late');
+  });
+
+  test('with nothing to say when the move landed, it is judged from its last tick (late)', async () => {
+    const t = harness();
+    const { as } = await seedUser(t, 'admin');
+    await seedHeartbeat(t, JOB, { lastTickAt: LAST, lastOutcome: 'ok', scheduleKey: OLD_KEY });
+    const view = await verdict(as, AT);
+    expect(view?.inputs.scheduleSince).toBe(LAST);
+    expect(view?.liveness.state).toBe('late');
+  });
+
+  test('a cron already late under its old schedule stays late after the move', async () => {
+    const t = harness();
+    const { as } = await seedUser(t, 'admin');
+    // Every 24 hours reads late past 48 hours of quiet: by 5 Dec 18:00, before the records' tick.
+    const stale = Date.UTC(2026, 11, 3, 17, 0);
+    await seedHeartbeat(t, JOB, { lastTickAt: stale, lastOutcome: 'ok', scheduleKey: OLD_KEY });
+    await seedHeartbeat(t, CRON_RECORDS_JOB, {
+      lastTickAt: KEPT,
+      lastOkAt: KEPT,
+      lastOutcome: 'ok',
+    });
+    const view = await verdict(as, AT);
+    expect(view?.inputs.scheduleSince).toBeUndefined();
+    expect(view?.liveness.state).toBe('late');
+  });
+
+  test('an unchanged schedule reads as before: a missed run is late, and the records go unread', async () => {
+    const t = harness();
+    const { as } = await seedUser(t, 'admin');
+    const key = scheduleKeyOf({ schedule: DAILY });
+    await seedHeartbeat(t, JOB, {
+      lastTickAt: Date.UTC(2026, 11, 5, 3, 0),
+      lastOutcome: 'ok',
+      scheduleKey: key,
+    });
+    await seedHeartbeat(t, CRON_RECORDS_JOB, { lastTickAt: AT, lastOkAt: AT, lastOutcome: 'ok' });
+    const view = await verdict(as, AT);
+    expect(view?.inputs.scheduleSince).toBeUndefined();
+    expect(view?.liveness).toMatchObject({ state: 'late', nextAt: Date.UTC(2026, 11, 6, 3, 0) });
+  });
+
+  test('a new cron never run is quiet until its first due time after recording began, then late', async () => {
+    const t = harness();
+    const { as } = await seedUser(t, 'admin');
+    await seedHeartbeat(t, JOB, {
+      watchedSince: KEPT,
+      scheduleKey: scheduleKeyOf({ schedule: DAILY }),
+    });
+    expect((await verdict(as, AT))?.liveness).toMatchObject({
+      state: 'never',
+      nextAt: DUE,
+      overdue: null,
+    });
+    expect((await verdict(as, DUE + GRACE + 1))?.liveness).toMatchObject({ overdue: 'late' });
+  });
+
+  test('a never-run cron moved before its first due time is quiet until the new one', async () => {
+    const t = harness();
+    const { as } = await seedUser(t, 'admin');
+    await seedHeartbeat(t, JOB, { watchedSince: LAST - DAY, scheduleKey: OLD_KEY });
+    await seedHeartbeat(t, CRON_RECORDS_JOB, {
+      lastTickAt: KEPT,
+      lastOkAt: KEPT,
+      lastOutcome: 'ok',
+    });
+    expect((await verdict(as, AT))?.liveness).toMatchObject({ state: 'never', overdue: null });
+  });
+
+  test('scheduleSinceOf, by hand', () => {
+    const entry = { schedule: { daily: { hourUTC: 3, minuteUTC: 0 } }, record: 'every' as const };
+    const key = scheduleKeyOf(entry);
+    expect(scheduleSinceOf(entry, null, KEPT)).toBeUndefined();
+    // A row from before the keys: nothing tells.
+    expect(scheduleSinceOf(entry, { lastTickAt: LAST }, KEPT)).toBeUndefined();
+    expect(scheduleSinceOf(entry, { lastTickAt: LAST, scheduleKey: key }, KEPT)).toBeUndefined();
+    expect(
+      scheduleSinceOf(entry, { lastTickAt: LAST, scheduleKey: key, scheduleChangedAt: 7 }, KEPT),
+    ).toBe(7);
+    expect(scheduleSinceOf(entry, { lastTickAt: LAST, scheduleKey: OLD_KEY }, KEPT)).toBe(KEPT);
+    // A records' tick older than the cron's own last tick is no bound: the tick is.
+    expect(scheduleSinceOf(entry, { lastTickAt: KEPT, scheduleKey: OLD_KEY }, LAST)).toBe(KEPT);
+    // An old key that no longer parses can't be judged: no forgiveness.
+    expect(scheduleSinceOf(entry, { lastTickAt: LAST, scheduleKey: '{"hourly":1}' }, KEPT)).toBe(
+      undefined,
+    );
+    expect(scheduleSinceOf(entry, { lastTickAt: LAST, scheduleKey: 'not json' }, KEPT)).toBe(
+      undefined,
+    );
+  });
+
+  test('scheduleOfKey reads every registry schedule back', () => {
+    for (const entry of CRON_JOBS) {
+      expect(scheduleOfKey(scheduleKeyOf(entry))).not.toBeNull();
+    }
+    expect(scheduleOfKey('{"every":{"weeks":1}}')).toBeNull();
+    expect(scheduleOfKey('{"daily":{"hourUTC":"x","minuteUTC":0}}')).toBeNull();
   });
 });

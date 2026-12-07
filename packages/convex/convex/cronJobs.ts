@@ -28,6 +28,9 @@ import {
   ANALYTICS_DAILY_TIMES,
   type CronSchedule,
   type CronTickContext,
+  cronNextDueAt,
+  cronOverdueAt,
+  cronQuietFloorMs,
   cronSchedulePeriodMs,
   RETENTION_DAILY_TIMES,
   RETENTION_SIX_HOURLY_TIMES,
@@ -39,6 +42,7 @@ import {
 import type { FunctionReference } from 'convex/server';
 import type { Value } from 'convex/values';
 import { internal } from './_generated/api';
+import type { Doc } from './_generated/dataModel';
 import type { ActionCtx } from './_generated/server';
 import * as bodyGeo from './bodyGeo';
 import * as clerkReconcile from './clerkReconcile';
@@ -220,6 +224,95 @@ export function cronScheduleOf(schedule: CronJobSchedule): CronSchedule {
   if ('sixHourly' in schedule) return { sixHourly: { ...schedule.sixHourly } };
   const { dayOfWeek, hourUTC, minuteUTC } = schedule.weekly;
   return { weekly: { dayOfWeek: CRON_DAYS_OF_WEEK.indexOf(dayOfWeek), hourUTC, minuteUTC } };
+}
+
+/** The registry's schedule for `entry`, as the heartbeat keeps it (D407). */
+export function scheduleKeyOf(entry: Pick<CronJobEntry, 'schedule'>): string {
+  return JSON.stringify(entry.schedule);
+}
+
+/** A heartbeat's `scheduleKey` as core's rule reads it, or `null` when it no longer parses as one. */
+export function scheduleOfKey(key: string): CronSchedule | null {
+  try {
+    const schedule = cronScheduleOf(JSON.parse(key) as CronJobSchedule);
+    const period = cronSchedulePeriodMs(schedule);
+    const due = 'every' in schedule ? 0 : cronNextDueAt(schedule, 0);
+    return period > 0 && Number.isFinite(due) ? schedule : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The cron whose own tick keeps every heartbeat's schedule (`cronRuns.watchUnrecordedCrons`, run by
+ * `cronRunJobs.prune`): its last good tick is the latest instant every heartbeat's key is known to
+ * have matched the code then deployed (Ma250).
+ */
+export const CRON_RECORDS_JOB = 'prune cron records';
+
+/** What the schedule helpers below read of a heartbeat. */
+type ScheduleFacts = Pick<
+  Doc<'cronHeartbeats'>,
+  'lastTickAt' | 'watchedSince' | 'scheduleKey' | 'scheduleChangedAt'
+>;
+
+/**
+ * **Whether a cron was already overdue under the schedule its heartbeat last saw, at `at`** (Ma250):
+ * measured from its last tick (never ticked: when recording began), or from that schedule's own
+ * change if later, by core's thresholds. Asked at an instant no later than the new schedule could
+ * have landed, so a `true` is a cron that was late before the move — a move never clears it. An old
+ * key that no longer parses can't be judged, so it reads `true` (the safe side); a row with neither
+ * a tick nor a start had nothing to be late from.
+ */
+export function overdueBeforeChange(
+  entry: Pick<CronJobEntry, 'record'>,
+  hb: ScheduleFacts,
+  at: number,
+): boolean {
+  const from = Math.max(
+    hb.lastTickAt ?? hb.watchedSince ?? Number.NEGATIVE_INFINITY,
+    hb.scheduleChangedAt ?? Number.NEGATIVE_INFINITY,
+  );
+  // Neither ticked nor watched: there is nothing it could have been late from.
+  if (!Number.isFinite(from)) return false;
+  const old = hb.scheduleKey === undefined ? null : scheduleOfKey(hb.scheduleKey);
+  if (old === null) return true;
+  return cronOverdueAt(old, cronQuietFloorMs(entry.record), from, at) !== null;
+}
+
+/**
+ * **The latest instant a schedule change not yet seen is known to have landed after** (Ma250): the
+ * cron's last tick (the recorder kept the old key then), its record's start, an earlier change, and
+ * the cron records' last good tick (`keptAt`, which kept the old key too) — never later than the
+ * deploy that moved it.
+ */
+export function changeLandedAfter(hb: ScheduleFacts, keptAt: number | undefined): number {
+  return Math.max(
+    hb.lastTickAt ?? Number.NEGATIVE_INFINITY,
+    hb.watchedSince ?? Number.NEGATIVE_INFINITY,
+    hb.scheduleChangedAt ?? Number.NEGATIVE_INFINITY,
+    keptAt ?? Number.NEGATIVE_INFINITY,
+  );
+}
+
+/**
+ * **When the cron's current schedule began to apply, as core's rule reads it** (`scheduleSince`,
+ * Ma250): the heartbeat's `scheduleChangedAt` when its key is the registry's; before a change is seen
+ * (the key is another schedule's), the latest instant it is known to have landed after
+ * ({@link changeLandedAfter}). Absent when the cron was already overdue under its old schedule by
+ * then ({@link overdueBeforeChange}), or when nothing tells: a row from before the keys, or no
+ * heartbeat.
+ */
+export function scheduleSinceOf(
+  entry: Pick<CronJobEntry, 'schedule' | 'record'>,
+  hb: ScheduleFacts | null,
+  keptAt: number | undefined,
+): number | undefined {
+  if (hb === null || hb.scheduleKey === undefined) return undefined;
+  if (hb.scheduleKey === scheduleKeyOf(entry)) return hb.scheduleChangedAt;
+  const landed = changeLandedAfter(hb, keptAt);
+  if (!Number.isFinite(landed) || overdueBeforeChange(entry, hb, landed)) return undefined;
+  return landed;
 }
 
 /** A six-hourly schedule as a cron expression (UTC, as `crons.cron` reads it): its minute, at its four hours. */

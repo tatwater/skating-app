@@ -13,7 +13,9 @@
  * `stalled` past `RUN_STALLED_FACTOR`·*E*, `late` past `RUN_LATE_FACTOR`·*E* (a fixed-time job:
  * past its next due time plus a twelfth of *E*, at most an hour), else `failed` if the last tick
  * failed or was killed, else `ok`. `nextAt` only for fixed-time schedules (ruling 17: an
- * interval's phase is set at deploy and can't be read).
+ * interval's phase is set at deploy and can't be read). A schedule moved after the last tick (or
+ * after `watchedSince`) is judged from when the move began to apply (`scheduleSince`, Ma250): the
+ * thresholds and `nextAt` from there, the quiet still from the last tick.
  *
  * **Sparse recording** (B01-8b's fork 1): a cron recorded `sparse` writes a quiet tick only when it
  * is its first in its UTC hour, so a healthy one-minute job's `lastTickAt` can be an hour (and one
@@ -128,6 +130,16 @@ export interface CronLivenessInput {
    * is recorded: the cron is quiet until its first due time after this, then late.
    */
   watchedSince?: number;
+  /**
+   * When the cron's current schedule began to apply, if that is after its last tick (or, never
+   * ticked, after `watchedSince`) — a deploy that moved it (Ma250). The read resolves it
+   * (`machineryCrons.cronLivenessInput`): the heartbeat's `scheduleChangedAt` once a change is seen,
+   * or, before then, the latest instant the change is known to have landed after. Absent when the
+   * cron was already overdue under its old schedule by then: a move never clears a cron that was
+   * late before it. The rule measures the quiet's thresholds from the later of the two, so a cron
+   * isn't judged by a due time its new schedule never had; `quietMs` still counts from the last tick.
+   */
+  scheduleSince?: number;
 }
 
 /** An entry's quiet floor, from its recording mode: one helper, so every read agrees. */
@@ -200,17 +212,37 @@ export function cronLiveness(
     if (!finite(hb.watchedSince)) return { state: 'never' };
     // Recording began for it at `watchedSince`: measured from there as from a last tick (Ma157).
     const since = hb.watchedSince;
-    const quiet = overdueOf(hb, schedule, since, now);
+    const quiet = overdueOf(hb, schedule, judgedFrom(hb, since), now);
     return { state: 'never', since, nextAt: quiet.nextAt, overdue: quiet.overdue };
   }
   const lastTickAt = hb.lastTickAt;
-  const { quietMs, expectedMs, nextAt, overdue } = overdueOf(hb, schedule, lastTickAt, now);
+  const { expectedMs, nextAt, overdue } = overdueOf(hb, schedule, judgedFrom(hb, lastTickAt), now);
+  const quietMs = Math.max(0, now - lastTickAt);
   const base = { lastTickAt, quietMs, expectedMs, nextAt };
   if (overdue !== null) return { state: overdue, ...base };
   if (hb.lastOutcome === 'failed' || hb.lastOutcome === 'killed') {
     return { state: 'failed', ...base };
   }
   return { state: 'ok', ...base };
+}
+
+/** Where the rule measures from: `from` (the last tick, or `watchedSince`), or a later schedule change. */
+function judgedFrom(hb: Pick<CronLivenessInput, 'scheduleSince'>, from: number): number {
+  return finite(hb.scheduleSince) && hb.scheduleSince > from ? hb.scheduleSince : from;
+}
+
+/**
+ * Whether a cron measured from `from` under `schedule` is overdue at `at` (`late` or `stalled`, else
+ * `null`): the rule's own thresholds, for the read and the recorder to ask whether a cron was
+ * already overdue under its old schedule when a new one landed (Ma250).
+ */
+export function cronOverdueAt(
+  schedule: CronSchedule,
+  quietFloorMs: number,
+  from: number,
+  at: number,
+): 'late' | 'stalled' | null {
+  return overdueOf({ quietFloorMs }, schedule, from, at).overdue;
 }
 
 /**

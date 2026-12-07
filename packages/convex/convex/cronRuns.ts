@@ -82,13 +82,17 @@ import type { Doc, Id } from './_generated/dataModel';
 import { internalAction, internalMutation, type MutationCtx } from './_generated/server';
 import {
   CRON_JOBS,
+  CRON_RECORDS_JOB,
   CRON_RETENTION,
   type CronActionJob,
   type CronJobEntry,
   type CronMutationJob,
   chainedCronJobs,
+  changeLandedAfter,
   cronJob,
   cronPeriodMs,
+  overdueBeforeChange,
+  scheduleKeyOf,
 } from './cronJobs';
 import { retryOnWriteConflict } from './lib/chainRun';
 import { cronCauseTally, cronReportLine } from './lib/cronValidators';
@@ -445,6 +449,8 @@ async function heartbeatOf(ctx: MutationCtx, job: string): Promise<Doc<'cronHear
  */
 export async function watchUnrecordedCrons(ctx: MutationCtx, now: number): Promise<number> {
   let stamped = 0;
+  // This tick's own last good run, read once and only for a change (Ma250): every key matched then.
+  let keptAt: number | undefined | null = null;
   for (const entry of CRON_JOBS) {
     const hb = await heartbeatOf(ctx, entry.name);
     if (hb !== null) {
@@ -452,7 +458,8 @@ export async function watchUnrecordedCrons(ctx: MutationCtx, now: number): Promi
       // deploy landed after its last due time, so the day rollup that follows doesn't judge the
       // gap across it.
       if (hb.scheduleKey !== scheduleKeyOf(entry)) {
-        await ctx.db.patch(hb._id, scheduleFields(entry, hb, now));
+        if (keptAt === null) keptAt = await schedulesKeptAt(ctx);
+        await ctx.db.patch(hb._id, scheduleFields(entry, hb, now, keptAt));
       }
       continue;
     }
@@ -578,13 +585,20 @@ async function recordTick(
   }
 
   const failed = out.heartbeat === 'failed' || out.heartbeat === 'killed';
+  // A move's lower bound (Ma250), read only when this tick finds another schedule's key.
+  const keptAt =
+    hb?.scheduleKey !== undefined && hb.scheduleKey !== scheduleKeyOf(entry)
+      ? await schedulesKeptAt(ctx)
+      : undefined;
   // An older tick recorded after a newer one (a manual run beside the cron's, finishing later, or
   // a kill found late) never moves the last good or last failed tick back, as `lastTickAt` doesn't.
   const newest = (at: number | undefined) => at === undefined || tick.startedAt >= at;
   const fields = {
     // A schedule change is stamped only by the newest tick: an older one recorded late (a kill found
     // late, a manual run finishing after a newer tick) may have run under the old schedule.
-    ...(tick.startedAt >= (hb?.lastTickAt ?? 0) ? scheduleFields(entry, hb, tick.startedAt) : {}),
+    ...(tick.startedAt >= (hb?.lastTickAt ?? 0)
+      ? scheduleFields(entry, hb, tick.startedAt, keptAt)
+      : {}),
     lastTickAt: Math.max(hb?.lastTickAt ?? 0, tick.startedAt),
     lastOutcome: out.heartbeat,
     lastMs: ms,
@@ -606,24 +620,39 @@ async function recordTick(
   return 'recorded';
 }
 
-/** The registry's schedule for `entry`, as the heartbeat keeps it (D407). */
-export function scheduleKeyOf(entry: Pick<CronJobEntry, 'schedule'>): string {
-  return JSON.stringify(entry.schedule);
+/** The heartbeat's key for an entry's schedule (D407), kept with the registry (`cronJobs.ts`). */
+export { scheduleKeyOf };
+
+/**
+ * **When every heartbeat's schedule was last kept** (Ma250): the cron records' last good tick, whose
+ * `watchUnrecordedCrons` gave each row the key then deployed. One point read; read only when a key
+ * differs.
+ */
+export async function schedulesKeptAt(ctx: MutationCtx): Promise<number | undefined> {
+  return (await heartbeatOf(ctx, CRON_RECORDS_JOB))?.lastOkAt;
 }
 
 /**
  * **A heartbeat's schedule fields at `at`** (D407): the key always; `scheduleChangedAt: at` when the
  * row held another key — a reschedule seen for the first time. A row from before the widen (no key)
- * takes the key without a change: what it ran under before is unknown.
+ * takes the key without a change: what it ran under before is unknown. A cron that was already
+ * overdue under its old schedule by the latest instant the move is known to have landed after
+ * (`keptAt`, the cron records' last good tick, with the row's own facts; Ma250) gets no stamp, and
+ * loses an older one: a move never clears a cron that was late before it, in the rule or the rollup.
  */
 export function scheduleFields(
-  entry: Pick<CronJobEntry, 'schedule'>,
-  hb: Pick<Doc<'cronHeartbeats'>, 'scheduleKey'> | null,
+  entry: Pick<CronJobEntry, 'schedule' | 'record'>,
+  hb: Pick<
+    Doc<'cronHeartbeats'>,
+    'scheduleKey' | 'lastTickAt' | 'watchedSince' | 'scheduleChangedAt'
+  > | null,
   at: number,
+  keptAt?: number,
 ): Pick<Doc<'cronHeartbeats'>, 'scheduleKey' | 'scheduleChangedAt'> {
   const scheduleKey = scheduleKeyOf(entry);
-  const changed = hb?.scheduleKey !== undefined && hb.scheduleKey !== scheduleKey;
-  return { scheduleKey, ...(changed ? { scheduleChangedAt: at } : {}) };
+  if (hb?.scheduleKey === undefined || hb.scheduleKey === scheduleKey) return { scheduleKey };
+  const late = overdueBeforeChange(entry, hb, changeLandedAfter(hb, keptAt));
+  return { scheduleKey, scheduleChangedAt: late ? undefined : at };
 }
 
 /** The recorder, behind an object a test can spy on (its throwing is a failure order to prove). */

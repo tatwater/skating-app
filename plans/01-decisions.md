@@ -11620,3 +11620,19 @@ himself, after the deploy: it reads the whole corpus (about 205 MB at 25,000 bod
 nothing.
 
 **Related:** D340, D409, D413.
+
+## D424 — A moved cron is judged from when its move landed, never clearing a cron already late (B01-8h)
+
+**Decided (2026-12-07, the governor).** Health's live rule (core's `cronLiveness`) measures a cron
+whose schedule changed after its last tick from when the new schedule began to apply
+(`scheduleSince`), not from that tick: the heartbeat's `scheduleChangedAt` once the change is seen,
+and before then the latest instant the deploy is known to have landed after — the cron's own last
+tick and the cron records' last good tick, both of which kept the old key. The quiet shown still
+counts from the last tick, and `failed` reads as before. A cron already overdue under its old schedule
+by that instant gets no forgiveness: the read leaves it judged from its last tick, and the recorder and
+the records' daily tick withhold the stamp (clearing an older one), so the day rollup counts its spell
+too. An old key that no longer parses is judged the same way. What remains: a deploy that lands after
+the new due time but before the records' next tick still reads late until that tick (10:50 UTC) or the
+cron's first new run.
+
+**Related:** D343, D407.
