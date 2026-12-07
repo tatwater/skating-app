@@ -8,7 +8,7 @@ import { isFailed, type Loadable, read, useConsoleReadSet } from '../../../reads
 import { useFailureToast } from '../../crons/CronRunsDrawer';
 import { utcDayStart } from '../../readClock';
 import type { AnalyticsCatalogRead, AnalyticsTrendRead } from '../analyticsModel';
-import { MetricDays, TrackingView, type TrendState } from './TrackingView';
+import { TrackingView, TrendDays, type TrendState } from './TrackingView';
 import * as T from './trackingWords';
 
 /**
@@ -78,5 +78,5 @@ export function MetricTrend({
       : asked === undefined
         ? { kind: 'loading' }
         : { kind: 'view', read: asked };
-  return <MetricDays label={label} state={state} endAt={day} />;
+  return <TrendDays label={label} state={state} endAt={day} />;
 }

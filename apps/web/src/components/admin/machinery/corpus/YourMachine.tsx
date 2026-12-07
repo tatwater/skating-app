@@ -1,7 +1,8 @@
+import { CommandBlock, CopyButton } from '@/components/kit/command-block';
 import { Note } from '@/components/kit/note';
 import { Section } from '@/components/kit/section-slug';
-import { CommandBlock, CopyButton } from '../runs/CopyBlock';
 import { MACHINE_WORDS as W } from '../runs/commandWords';
+import { copyCommand } from '../runs/diagnosisPrompt';
 import { copyTextOf, type YourMachineModel } from './machineModel';
 
 /**
@@ -24,7 +25,7 @@ export function YourMachine({
 }) {
   if (model.kind === 'hidden') return null;
   const again = model.kind === 'commands' ? model.lead === 'again' : model.again;
-  const copy = onCopy === undefined ? {} : { onCopy };
+  const copy = { onCopy: onCopy ?? copyCommand };
   return (
     <Section
       data-slot="your-machine"

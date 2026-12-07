@@ -1,6 +1,7 @@
 import { CATALOG_COVERAGE_COMMAND } from '@skating/core';
 import type { ReactNode } from 'react';
 
+import { CommandBlock } from '@/components/kit/command-block';
 import { Section } from '@/components/kit/section-slug';
 import { SkeletonText } from '@/components/kit/skeleton';
 import { StatTile } from '@/components/kit/stat-tile';
@@ -13,7 +14,7 @@ import {
   TableRow,
 } from '@/components/kit/table';
 
-import { CommandBlock } from '../../runs/CopyBlock';
+import { copyCommand } from '../../runs/diagnosisPrompt';
 import type { CatalogHistoryRead } from '../analyticsModel';
 import { type CatalogRelease, catalogReleasesOf, sideWords } from './trackingModel';
 import * as T from './trackingWords';
@@ -97,7 +98,7 @@ export function BackfillView({ onCopy }: CopyProps) {
           <CommandBlock
             className="max-w-[40rem]"
             lines={[{ comment: T.BACKFILL_COMMENT, command: T.BACKFILL_COMMAND }]}
-            {...(onCopy !== undefined && { onCopy })}
+            onCopy={onCopy ?? copyCommand}
           />
         </Section>
       </Body>
@@ -236,7 +237,7 @@ export function CatalogView({ state, onCopy }: CopyProps & { state: CatalogHisto
           <CommandBlock
             className="max-w-[40rem]"
             lines={[{ comment: T.CATALOG_COMMENT, command: CATALOG_COVERAGE_COMMAND }]}
-            {...(onCopy !== undefined && { onCopy })}
+            onCopy={onCopy ?? copyCommand}
           />
         </Section>
       </Body>

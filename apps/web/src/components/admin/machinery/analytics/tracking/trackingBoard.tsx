@@ -15,7 +15,7 @@ import { useFailureToast } from '../../crons/CronRunsDrawer';
 import type { AnalyticsCatalogRead, AnalyticsTrendRead } from '../analyticsModel';
 import type { AnalyticsByHand } from '../analyticsSearch';
 import { BackfillView, type CatalogHistoryState, CatalogView } from './ByHandView';
-import { MetricDays, TrackingView, type TrendState } from './TrackingView';
+import { TrackingView, TrendDays, type TrendState } from './TrackingView';
 import {
   CATALOG_HISTORY,
   COMMENTS_TREND,
@@ -63,7 +63,7 @@ function BoardDays({
     trend === 'view' ? { kind: 'view', read: boardTrendOf(metric) } : { kind: trend };
   return (
     <>
-      <MetricDays label={label} state={state} endAt={now} />
+      <TrendDays label={label} state={state} endAt={now} />
       <Docked on={trend === 'failed'} title={T.TREND_FAILED} id={T.TREND_FAILED_KEY} />
     </>
   );

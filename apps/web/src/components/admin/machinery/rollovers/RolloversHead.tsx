@@ -1,20 +1,14 @@
 import type { ReactNode } from 'react';
 
 import { Button } from '@/components/kit/button';
+import { RunBar } from '@/components/kit/run-bar';
 import { SkeletonText } from '@/components/kit/skeleton';
 import { StatRow, StatTile } from '@/components/kit/stat-tile';
 import { cn } from '@/lib/utils';
 
 import type { CronTone } from '../crons/cronModel';
 import * as F from '../family/familyWords';
-import type {
-  BarView,
-  DurationView,
-  HeadTile,
-  JobKey,
-  JobRowView,
-  Tone,
-} from './rolloversPageModel';
+import type { DurationView, HeadTile, JobKey, JobRowView, Tone } from './rolloversPageModel';
 import * as R from './rolloversWords';
 
 /**
@@ -299,51 +293,5 @@ function Duration({ view }: { view: DurationView | null | undefined }) {
         {view.foot}
       </span>
     </div>
-  );
-}
-
-/**
- * A run's bar: full at rest (the run it is measured by), dashed and empty when nothing has measured
- * it, filling by pages while a walk runs (a tick at its edge), amber to where a stopped walk got. A
- * kit candidate (`RunBar`), proposed and not added here.
- */
-export function RunBar({ bar, warn }: { bar: BarView; warn: boolean }) {
-  if (bar.kind === 'none') {
-    return (
-      <span
-        data-slot="run-bar"
-        data-kind="none"
-        aria-hidden="true"
-        className="block h-(--space-2) w-full border border-dashed border-line2"
-      />
-    );
-  }
-  const fill = bar.kind === 'full' ? 1 : bar.kind === 'part' ? bar.fill : (bar.fill ?? 1);
-  const live = bar.kind === 'live';
-  return (
-    <span
-      data-slot="run-bar"
-      data-kind={bar.kind}
-      aria-hidden="true"
-      className="relative block h-(--space-2) w-full bg-panel inset-ring inset-ring-line"
-    >
-      <i
-        data-slot="run-bar-fill"
-        style={{ width: `${fill * 100}%` }}
-        className={cn(
-          'absolute inset-y-0 left-0 block',
-          warn ? 'bg-warn' : live ? 'bg-fg shadow-glow-w' : 'bg-fg3',
-          // A computing pass has no pages to count: the bar says it runs, never how far.
-          live && bar.fill === null && 'opacity-40',
-        )}
-      />
-      {live && bar.fill !== null && (
-        <b
-          data-slot="run-bar-edge"
-          style={{ left: `${bar.fill * 100}%` }}
-          className={cn('absolute -inset-y-(--space-1) block w-px', warn ? 'bg-warn' : 'bg-fg')}
-        />
-      )}
-    </span>
   );
 }

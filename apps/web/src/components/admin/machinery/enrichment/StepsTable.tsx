@@ -1,3 +1,4 @@
+import { CopyIconButton } from '@/components/kit/command-block';
 import { StatusDot, type StatusDotTone } from '@/components/kit/status-dot';
 import {
   Table,
@@ -9,7 +10,7 @@ import {
 } from '@/components/kit/table';
 import { cn } from '@/lib/utils';
 
-import { CopyIconButton } from '../runs/CopyBlock';
+import { copyCommand } from '../runs/diagnosisPrompt';
 import type { StepRowModel } from './enrichmentModel';
 import * as W from './enrichmentWords';
 
@@ -100,7 +101,7 @@ export function StepsTable({
                   <CopyIconButton
                     text={r.command}
                     label={W.COPY_STEP(r.step)}
-                    {...(onCopy !== undefined && { onCopy })}
+                    onCopy={onCopy ?? copyCommand}
                   />
                 )}
               </TableCell>

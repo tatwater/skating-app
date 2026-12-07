@@ -109,6 +109,22 @@ describe('What we track', () => {
     });
     expect(all('metric-day')).toHaveLength(14);
     expect(all('metric-day').filter((d) => d.dataset.kind === 'notWritten')).toHaveLength(2);
+    // A day with a number draws a bar and says it in the mono; a gap draws none and says why in prose.
+    for (const d of all('metric-day')) {
+      const written = d.dataset.kind === 'written';
+      const figure = d.querySelector('[data-slot="day-figure"]');
+      expect(figure?.classList.contains('text-mono-sm')).toBe(written);
+      if (!written) expect(d.querySelector('[data-slot="day-bar"]')).toBeNull();
+    }
+    const bars = all('metric-day').map((d) =>
+      d.querySelector<HTMLElement>('[data-slot="day-bar"]')?.style.getPropertyValue('--h'),
+    );
+    expect(bars).toContain('1');
+    // The columns' two short lines are the day's words split: its weekday over its date.
+    const last = all('metric-day').at(-1);
+    expect(last?.querySelector('[aria-hidden="true"]')?.textContent).toBe(
+      last?.querySelector('[data-slot="day-words"]')?.textContent?.split(' ').slice(0, 2).join(''),
+    );
   });
 
   it('holds the days’ box while the read is on its way', () => {

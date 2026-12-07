@@ -150,13 +150,13 @@ describe('the going-dormant list', () => {
     mount({ row: FIRST });
     fireEvent.click(toggle());
     await flush();
-    expect(slot('dormant-page-of')).toHaveTextContent('Page 1 of 66');
+    expect(slot('pager-page-of')).toHaveTextContent('Page 1 of 66');
     fireEvent.click(screen.getByRole('button', { name: W.NEXT }));
     await flush();
-    expect(slot('dormant-page-of')).toHaveTextContent('Page 2 of 66');
+    expect(slot('pager-page-of')).toHaveTextContent('Page 2 of 66');
     fireEvent.click(screen.getByRole('button', { name: W.LAST }));
     await flush();
-    expect(slot('dormant-page-of')).toHaveTextContent('Page 66 of 66');
+    expect(slot('pager-page-of')).toHaveTextContent('Page 66 of 66');
     expect(screen.getByRole('button', { name: W.NEXT })).toBeDisabled();
     const pagesAsked = new Set(asked().map((a) => a.args.page));
     expect([...pagesAsked].sort((a, b) => Number(a) - Number(b))).toEqual([0, 1, 65]);
@@ -168,7 +168,7 @@ describe('the going-dormant list', () => {
     mount({ row: FIRST, initialPage: 12 });
     await flush();
     expect(asked().at(-1)?.args).toEqual({ runId: FIRST_YEAR.runId, page: 12 });
-    expect(slot('dormant-page-of')).toHaveTextContent('Page 13 of 66');
+    expect(slot('pager-page-of')).toHaveTextContent('Page 13 of 66');
   });
 
   it('a page past the list’s end reads its last page', async () => {
