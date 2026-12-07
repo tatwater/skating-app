@@ -67,13 +67,17 @@ describe('the gates', () => {
     const december = Date.UTC(2026, 11, 7, 15);
     const rows = gatesOf(december, NY);
     expect(value(rows, W.GATE_STANDING)).toMatch(
-      /^Acts 1–14 July at its daily check, 23:05 EDT\. .* after the last check on 14 July waits/,
+      /^Acts 1–14 July at its daily check, 23:05 EDT, the day before each\. .* after the window’s last check waits/,
     );
     expect(value(rows, W.GATE_RECURRENCE)).toMatch(
-      /^Acts 1–7 July at its daily check, 23:00 EDT\./,
+      /^Acts 1–7 July at its daily check, 23:00 EDT, the day before each\./,
     );
     expect(value(rows, W.GATE_BY_HAND)).toContain('never during 1–14 July');
     expect(value(gatesOf(december, 'UTC'), W.GATE_STANDING)).toContain('daily check, 03:05 UTC.');
+    // Just west of Greenwich the check is still on the named day (02:05 on 1 July at UTC−1).
+    expect(value(gatesOf(december, 'Etc/GMT+1'), W.GATE_STANDING)).toContain(
+      'daily check, 02:05 GMT-1.',
+    );
     // Far east the check is the next morning's clock, on the same named days.
     expect(value(gatesOf(december, 'Pacific/Kiritimati'), W.GATE_STANDING)).toMatch(
       /^Acts 1–14 July at its daily check, 17:05 GMT\+14\./,

@@ -229,6 +229,22 @@ describe('a fixed UTC time, as the viewer’s clock', () => {
     ).toEqual({ times: ['02:05', '08:05', '14:05', '20:05'], zone: 'UTC' });
   });
 
+  it('reads a six-hourly cron’s four clocks at one offset across a daylight-saving change', () => {
+    // The day before spring forward and fall back in New York: the soonest run's zone names all four.
+    expect(sixHourlyClocks({ hourUTC: 2, minuteUTC: 5 }, at('2027-03-13T12:00:00Z'), NY)).toEqual({
+      times: ['03:05', '09:05', '15:05', '21:05'],
+      zone: 'EST',
+    });
+    expect(sixHourlyClocks({ hourUTC: 2, minuteUTC: 5 }, at('2027-11-06T12:00:00Z'), NY)).toEqual({
+      times: ['04:05', '10:05', '16:05', '22:05'],
+      zone: 'EDT',
+    });
+    // Off the hour: Kathmandu's +5:45.
+    expect(
+      sixHourlyClocks({ hourUTC: 2, minuteUTC: 5 }, at('2027-01-16T12:00:00Z'), 'Asia/Kathmandu'),
+    ).toEqual({ times: ['01:50', '07:50', '13:50', '19:50'], zone: 'GMT+5:45' });
+  });
+
   it('comes round within a period of now, on the registered minute', () => {
     fc.assert(
       fc.property(

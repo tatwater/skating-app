@@ -314,8 +314,14 @@ export function sixHourlyClocks(
   timeZone?: string,
 ): { times: string[]; zone: string } {
   const all = [0, 6, 12, 18].map((h) =>
-    fixedTimeClock({ hourUTC: (t.hourUTC % 6) + h, minuteUTC: t.minuteUTC }, now, timeZone),
+    nextOccurrence({ hourUTC: (t.hourUTC % 6) + h, minuteUTC: t.minuteUTC }, now),
   );
-  const soonest = all.reduce((a, b) => (b.at < a.at ? b : a));
-  return { times: all.map((l) => l.clock).sort(), zone: soonest.zone };
+  // All four read at the soonest run's offset, so a daylight-saving change inside the next day
+  // never mixes two offsets under one zone name.
+  const soonest = Math.min(...all);
+  const p = timeParts(soonest, timeZone);
+  const offset =
+    Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute) - Math.floor(soonest / 60_000) * 60_000;
+  const times = all.map((at) => clock(at + offset, 'UTC')).sort();
+  return { times, zone: zoneName(soonest, timeZone) };
 }

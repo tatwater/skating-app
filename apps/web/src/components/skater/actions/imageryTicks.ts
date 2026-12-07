@@ -68,7 +68,11 @@ export function dayOf(iso: string, timeZone?: string): string | null {
     });
     DAY_KEYS.set(key, f);
   }
-  return f.format(at);
+  // Built from the parts, never `en-CA`'s whole string, whose shape is ICU's to change.
+  const parts = f.formatToParts(at);
+  const get = (type: Intl.DateTimeFormatPartTypes) =>
+    parts.find((p) => p.type === type)?.value ?? '';
+  return `${get('year')}-${get('month')}-${get('day')}`;
 }
 
 /** A day key as days since the epoch: calendar arithmetic on the key, in no zone. */

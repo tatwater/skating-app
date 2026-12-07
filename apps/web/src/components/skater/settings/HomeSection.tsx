@@ -38,15 +38,16 @@ export function travelDays(
   count = 28,
   timeZone?: string,
 ): { value: string; label: string }[] {
-  const [y, m, d] = new Intl.DateTimeFormat('en-CA', {
+  // From the parts, never `en-CA`'s whole string, whose shape is ICU's to change.
+  const parts = new Intl.DateTimeFormat('en-US', {
     year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
+    month: 'numeric',
+    day: 'numeric',
     timeZone,
-  })
-    .format(now)
-    .split('-')
-    .map(Number);
+  }).formatToParts(now);
+  const [y, m, d] = (['year', 'month', 'day'] as const).map((type) =>
+    Number(parts.find((p) => p.type === type)?.value),
+  );
   const today = Date.UTC(y ?? 1970, (m ?? 1) - 1, d ?? 1);
   const out: { value: string; label: string }[] = [];
   for (let i = 1; i <= count; i++) {
