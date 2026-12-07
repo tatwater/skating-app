@@ -25,6 +25,9 @@ describe('dayHeights', () => {
     expect(dayHeights([0, 0])).toEqual([DAY_SLIVER, DAY_SLIVER]);
     expect(dayHeights([-1, null])).toEqual([DAY_SLIVER, null]);
   });
+  it('keeps a number that isn’t finite out of the scale, as a day without one', () => {
+    expect(dayHeights([Number.NaN, 4, Number.POSITIVE_INFINITY])).toEqual([null, 1, null]);
+  });
   it('never lets a tiny day under the sliver', () => {
     expect(dayHeights([1, 1_000])).toEqual([DAY_SLIVER, 1]);
   });
@@ -75,14 +78,14 @@ const days = (container: HTMLElement) => [
 describe('MetricDays', () => {
   it('is a section named for a reader, its kicker the caller’s', () => {
     render(
-      <MetricDays title="The last 3 days" aria-label="Reports, the last 3 days" days={DAYS} />,
+      <MetricDays heading="The last 3 days" aria-label="Reports, the last 3 days" days={DAYS} />,
     );
     expect(screen.getByRole('region', { name: 'Reports, the last 3 days' })).toBeInTheDocument();
     expect(screen.getByRole('heading', { level: 3 })).toHaveTextContent('The last 3 days');
   });
 
   it('draws a bar for a day with a number, at its height, and a dotted rule for one without', () => {
-    const { container } = render(<MetricDays title="T" aria-label="L" days={DAYS} />);
+    const { container } = render(<MetricDays heading="T" aria-label="L" days={DAYS} />);
     const [mon, tue, wed] = days(container);
     const h = (el?: HTMLElement) =>
       el?.querySelector<HTMLElement>('[data-slot="day-bar"]')?.style.getPropertyValue('--h');
@@ -93,7 +96,7 @@ describe('MetricDays', () => {
   });
 
   it('says a number in the mono and words about a day in prose ink', () => {
-    const { container } = render(<MetricDays title="T" aria-label="L" days={DAYS} />);
+    const { container } = render(<MetricDays heading="T" aria-label="L" days={DAYS} />);
     const [mon, tue] = days(container);
     expect(mon?.querySelector('[data-slot="day-figure"]')).toHaveClass('text-mono-sm');
     expect(tue?.querySelector('[data-slot="day-figure"]')).toHaveClass('text-assist', 'text-fg3');
@@ -101,7 +104,7 @@ describe('MetricDays', () => {
   });
 
   it('titles each day with its words and figure, and carries its key and kind', () => {
-    const { container } = render(<MetricDays title="T" aria-label="L" days={DAYS} />);
+    const { container } = render(<MetricDays heading="T" aria-label="L" days={DAYS} />);
     const [mon, tue] = days(container);
     expect(tue).toHaveAttribute('title', 'Tue 13 Oct · Not written');
     expect(tue).toHaveAttribute('data-date', '2026-10-13');
@@ -110,15 +113,22 @@ describe('MetricDays', () => {
   });
 
   it('draws the day’s words for rows and its two short lines for columns', () => {
-    const { container } = render(<MetricDays title="T" aria-label="L" days={DAYS} />);
+    const { container } = render(<MetricDays heading="T" aria-label="L" days={DAYS} />);
     const [mon] = days(container);
     expect(mon?.querySelector('[data-slot="day-words"]')?.textContent).toBe('Mon 12 Oct');
     expect(mon?.querySelector('[aria-hidden="true"]')?.textContent).toBe('Mon12');
   });
 
+  it('gives each day a column, however many days there are', () => {
+    const { container } = render(<MetricDays heading="T" aria-label="L" days={DAYS} />);
+    expect(container.querySelector('ol')?.style.getPropertyValue('--days')).toBe(
+      'repeat(3, minmax(0, 1fr))',
+    );
+  });
+
   it('holds its box while on its way, busy, with no days', () => {
     const { container } = render(
-      <MetricDays title="T" aria-label="L" days={DAYS} state="loading" />,
+      <MetricDays heading="T" aria-label="L" days={DAYS} state="loading" />,
     );
     const held = container.querySelector('[data-slot="metric-days-held"]');
     expect(held).toHaveAttribute('data-state', 'loading');
@@ -128,7 +138,9 @@ describe('MetricDays', () => {
   });
 
   it('holds its box after a failure, not busy, with no days', () => {
-    const { container } = render(<MetricDays title="T" aria-label="L" days={[]} state="failed" />);
+    const { container } = render(
+      <MetricDays heading="T" aria-label="L" days={[]} state="failed" />,
+    );
     const held = container.querySelector('[data-slot="metric-days-held"]');
     expect(held).toHaveAttribute('data-state', 'failed');
     expect(held?.hasAttribute('aria-busy')).toBe(false);

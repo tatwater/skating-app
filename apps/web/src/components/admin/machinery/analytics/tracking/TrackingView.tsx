@@ -300,7 +300,7 @@ export function TrendDays({
       : [];
   return (
     <MetricDays
-      title={T.DAYS_TITLE}
+      heading={T.DAYS_TITLE}
       aria-label={T.DAYS_LABEL(label)}
       state={state.kind === 'view' ? 'ready' : state.kind}
       days={days}

@@ -18,11 +18,12 @@ import { Button } from './button';
  *   *Copied* (`copiedLabel`) for two seconds once the copy landed.
  * - **`CopyButton`** — the outline button for a section's end that copies a whole block's text;
  *   *Copied* replaces its label in the same cell, so the button never changes width, and a polite
- *   live region says it to a reader.
+ *   live region says it to a reader (and is the button's name meanwhile, said once).
  *
  * **Where a copy goes is the caller's** (`onCopy`, required): the clipboard and what to say when
  * the browser refuses it (a toast) belong to the page, so nothing here can fail silently. It
- * resolves whether the copy landed; *Copied* shows only when it didn't resolve `false`.
+ * resolves whether the copy landed; *Copied* shows only when it didn't resolve `false` (or throw),
+ * and a second copy restarts its two seconds.
  */
 
 export type CommandLine = { comment: string; command: string };
@@ -34,16 +35,23 @@ export const COPIED_MS = 2_000;
 
 /** A copy that says *Copied* for {@link COPIED_MS} after it lands. */
 function useCopied(onCopy: OnCopy) {
+  // Each landed copy counts, so a second copy restarts the two seconds; 0 is never copied.
+  const [landed, setLanded] = useState(0);
   const [copied, setCopied] = useState(false);
   useEffect(() => {
-    if (!copied) return;
+    if (landed === 0) return;
+    setCopied(true);
     const t = setTimeout(() => setCopied(false), COPIED_MS);
     return () => clearTimeout(t);
-  }, [copied]);
+  }, [landed]);
   const copy = (text: string) => {
-    void Promise.resolve(onCopy(text)).then((ok) => {
-      if (ok !== false) setCopied(true);
-    });
+    // A copy that throws or rejects didn't land: the caller's own toast is its business.
+    void new Promise<boolean | undefined>((resolve) => resolve(onCopy(text))).then(
+      (ok) => {
+        if (ok !== false) setLanded((n) => n + 1);
+      },
+      () => undefined,
+    );
   };
   return { copied, copy };
 }
@@ -69,11 +77,11 @@ function CopyButton({
     <Button size="sm" data-slot="copy-button" className={className} onClick={() => copy(text)}>
       {/* Both labels share one cell, so the button keeps the longer one's width. */}
       <span className="grid">
-        <span className={cn('col-start-1 row-start-1', copied && 'invisible')}>{label}</span>
-        <span
-          aria-hidden={!copied}
-          className={cn('col-start-1 row-start-1', !copied && 'invisible')}
-        >
+        <span aria-hidden={copied} className={cn('col-start-1 row-start-1', copied && 'invisible')}>
+          {label}
+        </span>
+        {/* Hidden from a reader: the live region below says it once, and names the button. */}
+        <span aria-hidden="true" className={cn('col-start-1 row-start-1', !copied && 'invisible')}>
           {copiedLabel}
         </span>
       </span>

@@ -298,6 +298,10 @@ export const Opened: Story = {
     await expect(days.filter((d) => d.dataset.kind === 'notWritten')).toHaveLength(2);
     await expect(days[13]).toHaveAttribute('data-date', '2026-10-14');
     await expect(slot(days[4] as HTMLElement, 'day-figure')).toHaveTextContent(T.NOT_WRITTEN);
+    // A wide pane stands the days in one row of columns: laid out by the pane, its container.
+    await waitFor(() =>
+      expect(new Set(days.map((d) => Math.round(d.getBoundingClientRect().top))).size).toBe(1),
+    );
     await noRed(canvasElement);
   },
 };
@@ -366,6 +370,14 @@ export const PhoneOpened: Story = {
   play: async ({ canvasElement }) => {
     await expectNoSidewaysScroll(slot(canvasElement, 'tracking-scroll'));
     await expect(all(canvasElement, 'metric-day')).toHaveLength(14);
+    // A phone's pane lays them in rows, a day a line.
+    await waitFor(() =>
+      expect(
+        new Set(
+          all(canvasElement, 'metric-day').map((d) => Math.round(d.getBoundingClientRect().top)),
+        ).size,
+      ).toBe(14),
+    );
     await expect(slot(canvasElement, 'metric-open')).toHaveTextContent('Overview');
   },
 };

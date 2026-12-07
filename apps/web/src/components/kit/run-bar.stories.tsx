@@ -67,19 +67,34 @@ const STATES: readonly {
   },
 ];
 
+/** A job row's bar cell on a wide page, and a phone's whole width. */
+const WIDTHS = [
+  { key: 'wide', px: 448 },
+  { key: 'narrow', px: 328 },
+] as const;
+
 const quads = (root: HTMLElement) => [...root.querySelectorAll<HTMLElement>('[data-theme-scope]')];
 
 export const States: Story = {
   render: () => (
     <ThemePair surface="admin" columns="lg" heading>
       {() => (
-        <div className="flex w-full max-w-[28rem] flex-col gap-(--space-5)">
-          {STATES.map((s) => (
-            <div key={s.key} data-state={s.key} className="flex flex-col gap-(--space-2)">
-              <span className="font-(family-name:--family-mono) text-mono-sm text-fg2">
-                {s.words}
-              </span>
-              <RunBar bar={s.bar} {...(s.warn !== undefined && { warn: s.warn })} />
+        <div className="flex flex-col gap-(--space-8)">
+          {WIDTHS.map((w) => (
+            <div
+              key={w.key}
+              data-width={w.key}
+              className="flex flex-col gap-(--space-5)"
+              style={{ width: w.px, maxWidth: '100%' }}
+            >
+              {STATES.map((s) => (
+                <div key={s.key} data-state={s.key} className="flex flex-col gap-(--space-2)">
+                  <span className="font-(family-name:--family-mono) text-mono-sm text-fg2">
+                    {s.words}
+                  </span>
+                  <RunBar bar={s.bar} {...(s.warn !== undefined && { warn: s.warn })} />
+                </div>
+              ))}
             </div>
           ))}
         </div>
@@ -89,8 +104,10 @@ export const States: Story = {
   play: async ({ canvasElement }) => {
     await expect(quads(canvasElement)).toHaveLength(2);
     for (const q of quads(canvasElement)) {
-      for (const s of STATES) {
-        const row = must(q.querySelector<HTMLElement>(`[data-state="${s.key}"]`));
+      for (const [w, s] of WIDTHS.flatMap((w) => STATES.map((s) => [w, s] as const))) {
+        const row = must(
+          q.querySelector<HTMLElement>(`[data-width="${w.key}"] [data-state="${s.key}"]`),
+        );
         const bar = must(row.querySelector<HTMLElement>('[data-slot="run-bar"]'));
         const fill = row.querySelector<HTMLElement>('[data-slot="run-bar-fill"]');
         if (s.share === undefined) {

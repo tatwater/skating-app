@@ -65,6 +65,38 @@ describe('CopyIconButton', () => {
     expect(screen.getByRole('button', { name: 'Copy this path' })).toHaveClass('text-fg3');
   });
 
+  it('restarts its two seconds on a second copy', async () => {
+    vi.useFakeTimers();
+    render(<CopyIconButton text="ls" onCopy={() => true} />);
+    await press(screen.getByRole('button', { name: 'Copy this command' }));
+    act(() => {
+      vi.advanceTimersByTime(COPIED_MS - 500);
+    });
+    await press(screen.getByRole('button', { name: 'Copied' }));
+    act(() => {
+      vi.advanceTimersByTime(COPIED_MS - 1);
+    });
+    expect(screen.getByRole('button', { name: 'Copied' })).toBeInTheDocument();
+    act(() => {
+      vi.advanceTimersByTime(1);
+    });
+    expect(screen.getByRole('button', { name: 'Copy this command' })).toBeInTheDocument();
+  });
+
+  it('treats a copy that rejects or throws as not landed, never as an unhandled error', async () => {
+    for (const onCopy of [
+      () => Promise.reject(new Error('denied')),
+      () => {
+        throw new Error('denied');
+      },
+    ]) {
+      const { unmount } = render(<CopyIconButton text="ls" onCopy={onCopy} />);
+      await press(screen.getByRole('button', { name: 'Copy this command' }));
+      expect(screen.queryByRole('button', { name: 'Copied' })).toBeNull();
+      unmount();
+    }
+  });
+
   it('never says Copied when the copy was refused', async () => {
     render(<CopyIconButton text="ls" onCopy={async () => false} />);
     await press(screen.getByRole('button', { name: 'Copy this command' }));
@@ -88,8 +120,10 @@ describe('CopyButton', () => {
     const [label, copied] = [...container.querySelectorAll('.grid > span')];
     expect(label).toHaveClass('invisible');
     expect(copied).not.toHaveClass('invisible');
-    expect(copied).toHaveAttribute('aria-hidden', 'false');
+    expect(copied).toHaveAttribute('aria-hidden', 'true');
     expect(container.querySelector('[aria-live="polite"]')?.textContent).toBe('Copied');
+    // Said once: the live region names the button, the visible word stays out of its name.
+    expect(screen.getByRole('button', { name: 'Copied' })).toBe(button);
   });
 
   it('keeps its label and an empty live region before a press or after a refusal', async () => {
@@ -100,5 +134,6 @@ describe('CopyButton', () => {
     expect(label?.textContent).toBe('Copy');
     expect(copied).toHaveClass('invisible');
     expect(container.querySelector('[aria-live="polite"]')?.textContent).toBe('');
+    expect(screen.getByRole('button', { name: 'Copy' })).toBeInTheDocument();
   });
 });

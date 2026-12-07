@@ -9,7 +9,8 @@ import { Button } from './button';
  * · Next · Last* under a list read a page at a time.
  *
  * - **Pages count from 0** (`page`), as a paged read does; *Page N of N* says them from 1.
- * - **One page or none**: only *Page 1 of 1*, quiet — no buttons that could go nowhere.
+ * - **One page or none**, on the first: only *Page 1 of 1*, quiet — no buttons that could go
+ *   nowhere.
  * - **At an end**, *First* and *Previous* (or *Next* and *Last*) are disabled, never hidden, so the
  *   row never shifts under the pointer. A page past the known end (a link naming a later page
  *   than the count knows yet) is said as it is and keeps only *First* and *Previous*.
@@ -41,7 +42,7 @@ export const PAGER_WORDS: PagerWords = {
 type PagerProps = Omit<HTMLAttributes<HTMLElement>, 'children'> & {
   /** The page shown, from 0. */
   page: number;
-  /** How many pages there are; 0 or 1 draws only *Page 1 of 1*. */
+  /** How many pages there are; 0 or 1 (on the first page) draws only *Page 1 of 1*. */
   pages: number;
   /** A press: the page to show, from 0. */
   onPage: (page: number) => void;
@@ -59,8 +60,14 @@ function Pager({
   className,
   ...props
 }: PagerProps) {
-  const w = { ...PAGER_WORDS, ...words };
-  if (pages <= 1) {
+  const w: PagerWords = {
+    first: words?.first ?? PAGER_WORDS.first,
+    previous: words?.previous ?? PAGER_WORDS.previous,
+    next: words?.next ?? PAGER_WORDS.next,
+    last: words?.last ?? PAGER_WORDS.last,
+    pageOf: words?.pageOf ?? PAGER_WORDS.pageOf,
+  };
+  if (pages <= 1 && page <= 0) {
     return (
       <span
         data-slot="pager"
@@ -71,7 +78,7 @@ function Pager({
       </span>
     );
   }
-  const last = pages - 1;
+  const last = Math.max(1, pages) - 1;
   return (
     <nav
       data-slot="pager"
@@ -90,7 +97,7 @@ function Pager({
         aria-live="polite"
         className="px-(--space-1) font-(family-name:--family-mono) text-mono-sm whitespace-nowrap text-fg2"
       >
-        {w.pageOf(page + 1, pages)}
+        {w.pageOf(page + 1, Math.max(1, pages))}
       </span>
       <Button variant="outline" size="xs" disabled={page >= last} onClick={() => onPage(page + 1)}>
         {w.next}

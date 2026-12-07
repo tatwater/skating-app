@@ -58,7 +58,7 @@ const meta = {
   parameters: { layout: 'fullscreen' },
   globals: { surface: 'admin' },
   args: {
-    title: 'The last 14 days',
+    heading: 'The last 14 days',
     'aria-label': 'Reports filed, the last 14 days',
     days: REPORTS,
   },
@@ -172,6 +172,29 @@ export const OneBigDay: Story = {
       }
     });
     await expect(wide.scrollWidth).toBeLessThanOrEqual(wide.clientWidth);
+  },
+};
+
+/** A week, not two: seven columns share the whole width, none left empty. */
+export const Week: Story = {
+  args: {
+    heading: 'The last 7 days',
+    'aria-label': 'Reports filed, the last 7 days',
+    days: fortnight([3, 0, 5, 'notWritten', 9, 2, 4]),
+  },
+  render: (args) => pair(args),
+  play: async ({ canvasElement }) => {
+    for (const q of quads(canvasElement)) {
+      const wide = must(q.querySelector<HTMLElement>('[data-width="wide"]'));
+      await waitFor(() => {
+        const days = dayEls(wide);
+        expect(days).toHaveLength(7);
+        const list = must(wide.querySelector('ol')).getBoundingClientRect();
+        const last = must(days[6]).getBoundingClientRect();
+        expect(Math.abs(last.right - list.right)).toBeLessThanOrEqual(1);
+        expect(new Set(days.map((d) => Math.round(d.getBoundingClientRect().top))).size).toBe(1);
+      });
+    }
   },
 };
 

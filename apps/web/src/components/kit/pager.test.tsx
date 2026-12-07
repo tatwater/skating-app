@@ -26,6 +26,20 @@ describe('Pager', () => {
     }
   });
 
+  it('keeps a way back from a later page while the count still says one page or none', async () => {
+    for (const pages of [0, 1]) {
+      const { onPage, unmount } = pager(5, pages);
+      expect(screen.getByText('Page 6 of 1')).toBeInTheDocument();
+      expect(button('Next')).toBeDisabled();
+      expect(button('Last')).toBeDisabled();
+      await userEvent.click(button('First'));
+      expect(onPage).toHaveBeenLastCalledWith(0);
+      await userEvent.click(button('Previous'));
+      expect(onPage).toHaveBeenLastCalledWith(4);
+      unmount();
+    }
+  });
+
   it('says the page from 1 and the count with grouping', () => {
     const { container } = pager(1_233, 4_000);
     expect(container.querySelector('[data-slot="pager-page-of"]')?.textContent).toBe(
@@ -96,6 +110,21 @@ describe('Pager', () => {
     expect(button('Newest')).toBeInTheDocument();
     expect(button('Last')).toBeInTheDocument();
     expect(screen.getByText('1 / 3')).toBeInTheDocument();
+  });
+
+  it('keeps a default for a word the caller left undefined', () => {
+    const words: { pageOf?: (p: number, n: number) => string; first?: string } = {};
+    render(
+      <Pager
+        aria-label="Pages"
+        page={0}
+        pages={3}
+        onPage={() => {}}
+        words={{ pageOf: words.pageOf, first: words.first } as never}
+      />,
+    );
+    expect(button('First')).toBeInTheDocument();
+    expect(screen.getByText('Page 1 of 3')).toBeInTheDocument();
   });
 
   it('lets the caller name its slot', () => {

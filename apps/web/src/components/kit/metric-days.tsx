@@ -12,11 +12,14 @@ import { SkeletonText } from './skeleton';
  *   as its share of the days' largest, never less than a sliver (2 %), so a day of 0 still shows it
  *   was counted. A negative number stands as a sliver.
  * - **A day without a number is never a zero**: it draws a dotted rule where the bar would be, and
- *   its figure is the caller's words for why (*Not written*, *Not recorded*), in prose ink
- *   (`note`); a figure for a number is in the mono.
- * - **Two layouts by the nearest container's width** (the caller's `@container`): under 36 rem the
- *   days lie in rows (the day's words, the bar, the figure); from 36 rem they stand in columns,
- *   one per day, the day's two short lines (`short`) under each bar, so 14 fit without cutting.
+ *   its figure is the caller's words for why (*Not written*, *Not recorded*). A figure is in the
+ *   mono unless the caller marks it `note` (words about the day, in prose ink) — the caller's
+ *   call, since a day can have a record but no single number to draw.
+ * - **Two layouts by the nearest container's width** (the caller's `@container`, never its own —
+ *   so a page lays its days out by its pane, and must not put another container between them):
+ *   under 36 rem the days lie in rows (the day's words, the bar, the figure); from 36 rem they
+ *   stand in columns, one per day however many, the day's two short lines (`short`) under each
+ *   bar, so two weeks fit without cutting.
  * - **On its way or failed** (`state`): a skeleton of its box, never empty days. A failure is the
  *   caller's to say elsewhere (a toast).
  *
@@ -44,7 +47,7 @@ export type MetricDay = {
 type MetricDaysProps = Omit<ComponentProps<'section'>, 'children'> & {
   days: readonly MetricDay[];
   /** The kicker over the days ("The last 14 UTC days"). */
-  title: string;
+  heading: string;
   /** What a reader hears the days as. */
   'aria-label': string;
   /** `ready` unless on its way or failed. */
@@ -55,22 +58,22 @@ type MetricDaysProps = Omit<ComponentProps<'section'>, 'children'> & {
 export const DAY_SLIVER = 0.02;
 
 /**
- * Each day's bar as a share of the days' largest number, 0–1 — `null` for a day without one. A day
- * with a number never stands under {@link DAY_SLIVER}; when no day is above 0, every bar is a
- * sliver.
+ * Each day's bar as a share of the days' largest number, 0–1 — `null` for a day without one (or
+ * with one that isn't a finite number). A day with a number never stands under {@link DAY_SLIVER};
+ * when no day is above 0, every bar is a sliver.
  */
 export function dayHeights(values: readonly (number | null)[]): (number | null)[] {
   const max = Math.max(0, ...values.map((v) => (v !== null && Number.isFinite(v) ? v : 0)));
   return values.map((v) => {
-    if (v === null) return null;
-    const share = max <= 0 || !Number.isFinite(v) ? 0 : Math.max(0, v) / max;
+    if (v === null || !Number.isFinite(v)) return null;
+    const share = max <= 0 ? 0 : Math.max(0, v) / max;
     return Math.max(share, DAY_SLIVER);
   });
 }
 
 function MetricDays({
   days,
-  title,
+  heading,
   state = 'ready',
   'aria-label': label,
   className,
@@ -100,9 +103,13 @@ function MetricDays({
       {...props}
     >
       <h3 className="m-0 text-kick leading-none font-semibold tracking-kick text-fg3 uppercase">
-        {title}
+        {heading}
       </h3>
-      <ol className="m-0 grid list-none gap-(--space-1_5) p-0 @[36rem]:grid-cols-14 @[36rem]:gap-(--space-1)">
+      <ol
+        // A column a day, however many days there are.
+        style={{ ['--days' as string]: `repeat(${Math.max(1, days.length)}, minmax(0, 1fr))` }}
+        className="m-0 grid list-none gap-(--space-1_5) p-0 @[36rem]:grid-cols-(--days) @[36rem]:gap-(--space-1)"
+      >
         {days.map((d, i) => {
           const height = heights[i] ?? null;
           return (

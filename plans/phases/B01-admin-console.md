@@ -1338,11 +1338,11 @@ count above):
 
 | Piece | Status | What it is | Adopted by |
 |---|---|---|---|
-| Pager (`pager`) | ✅ | *First · Previous · Page N of N · Next · Last* under a list read a page at a time: pages from 0, said from 1; one page or none draws only *Page 1 of 1*; the ends disabled, never hidden; the words the caller's (`words`, plain English by default) | Rollovers' going-dormant list |
+| Pager (`pager`) | ✅ | *First · Previous · Page N of N · Next · Last* under a list read a page at a time: pages from 0, said from 1; one page or none draws only *Page 1 of 1* (a later page named before the count knows it keeps *First* and *Previous*, where the page's copy drew *Page 1 of 1* with no way back); the ends disabled, never hidden; the words the caller's (`words`, plain English by default) | Rollovers' going-dormant list |
 | SplitBar (`split-bar`) | ✅ | One whole in its parts: segments by share (a 3 px floor, a part of 0 keyed but not drawn) on the gray ramp by position, a part `warn` (amber) or `hatched`, a `trailing` key at the far end; one `role="img"` name over a `dl` key | Rollovers' standing split (`splitBarParts`) |
 | RunBar (`run-bar`) | ✅ | A job's expected length and a run's progress: `full`, `none` (dashed, empty), `live` (filling, with its edge tick; `fill: null` dimmed and tickless), `part`; `warn` amber; decoration, the words beside it say it | Rollovers' job rows |
 | CommandBlock, CopyButton, CopyIconButton (`command-block`) | ✅ | Shell commands to copy: each comment a prose line over its command, each command its own copy, *Copy all* at a section's end; *Copied* only once the copy landed. `onCopy` is required: the clipboard and the refusal's toast stay the page's (`copyCommand`), so nothing copies silently | Corpus's *Your machine*, the summer aerial page, *By hand*, Enrichment's run page and steps, *Afterwards* |
-| MetricDays (`metric-days`) | ✅ | A number's recent days, a bar a day against the largest (a sliver floor, so a 0 still shows), a day without a number a dotted rule and the caller's words — never a zero; columns from 36 rem of the caller's container, rows under it; a held box while loading or failed | *What we track*'s open row (`TrendDays`) |
+| MetricDays (`metric-days`) | ✅ | A number's recent days, a bar a day against the largest (a sliver floor, so a 0 still shows), a day without a number a dotted rule and the caller's words — never a zero; a column a day however many, from 36 rem of the caller's nearest container (the page must not put another between them), rows under it; a held box while loading or failed | *What we track*'s open row (`TrendDays`) |
 
 **Owed to the kit, found reviewing the adoption (2026-11-13) — all four settled the same day:**
 
