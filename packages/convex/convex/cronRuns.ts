@@ -117,7 +117,8 @@ const MIB = 1024 * KIB;
  * tracked will count the overage"): one more document read or written past its limit, at most 1 MiB.
  * The recorder itself reads two rows by index (the heartbeat, the bucket) and writes at most a
  * heartbeat, a bucket, a run row and its lines ({@link CRON_REPORT_MAX_LINES} of at most 500
- * characters); a run that owes work reads and may write its fold lane's row (D407), one more of each. Against Convex's 4,096 ranges, 32,000 documents read, 16,000 written and 16 MiB each
+ * characters); a run that owes work reads and may write its fold lane's row (D407), one more of each;
+ * a tick that finds its schedule moved reads the cron records' heartbeat (Ma250), one more read. Against Convex's 4,096 ranges, 32,000 documents read, 16,000 written and 16 MiB each
  * way, the job loses 9 ranges, 9 reads, 209 writes, 1.06 MiB of reads and 1.5 MiB of writes — far
  * inside the headroom every budgeting job already keeps (`lib/readBudget`: 3,500 ranges, 28,000
  * documents, 12 MiB).
@@ -638,7 +639,9 @@ export async function schedulesKeptAt(ctx: MutationCtx): Promise<number | undefi
  * takes the key without a change: what it ran under before is unknown. A cron that was already
  * overdue under its old schedule by the latest instant the move is known to have landed after
  * (`keptAt`, the cron records' last good tick, with the row's own facts; Ma250) gets no stamp, and
- * loses an older one: a move never clears a cron that was late before it, in the rule or the rollup.
+ * loses an older one: the move earns a cron that was late before it nothing, in the rule or the
+ * rollup, which judge it from its last tick as they would with no move seen (under the new schedule:
+ * the old one isn't kept).
  */
 export function scheduleFields(
   entry: Pick<CronJobEntry, 'schedule' | 'record'>,

@@ -6315,7 +6315,7 @@ export default defineSchema({
      * the tick before it (`cronRunJobs.dayJobOf`): from that tick, the new schedule would want a tick
      * due before the cron had it. Health's live rule reads it too (`scheduleSince`, Ma250). Absent
      * until a change is seen, and withheld (an older one cleared) when the cron was already overdue
-     * under its old schedule before the change could have landed: a move never clears a late cron.
+     * under its old schedule before the change could have landed: the move earns a late cron nothing.
      */
     scheduleChangedAt: v.optional(v.number()),
   }).index('by_job', ['job']),

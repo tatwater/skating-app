@@ -11621,7 +11621,7 @@ nothing.
 
 **Related:** D340, D409, D413.
 
-## D424 — A moved cron is judged from when its move landed, never clearing a cron already late (B01-8h)
+## D424 — A moved cron is judged from when its move landed, and a cron already late earns nothing by it (B01-8h)
 
 **Decided (2026-12-07, the founder).** Health's live rule (core's `cronLiveness`) measures a cron
 whose schedule changed after its last tick from when the new schedule began to apply
@@ -11636,7 +11636,12 @@ A cron already overdue under its old schedule by that instant gets no forgivenes
 judged from its last tick, and the recorder and the records' daily tick withhold the stamp (clearing
 an older one), so the day rollup counts its spell too. An old key that no longer parses is judged the
 same way. The old schedule is judged with the entry's current record mode: no heartbeat keeps the mode
-it ran under.
+it ran under. "Judged from its last tick" is under the new schedule, as with no move seen, since the
+old one isn't kept once the key moves on: a late cron moved to a slower schedule (hourly to daily) can
+still read on time until the new schedule's first due time after its last tick, as before this rule;
+and the day rollup measures such a cron's gap before the move with the new schedule's thresholds, so
+a faster new schedule can count it stalled where it was late. Both err no further than before this
+rule, and keeping the old verdict would need a field on the heartbeat.
 
 **The trade-off, accepted by the founder on 7 Dec 2026 for consistency with D407:** the deploy's own
 time is never recorded, so a due time between the latest known bound and the moment the move is seen

@@ -88,6 +88,7 @@ import {
   chainViewOf,
   cronHeartbeatFactsOf,
   cronLivenessInput,
+  cronLivenessInputOf,
   heartbeatOf,
   type RunChainView,
 } from './machineryCrons';
@@ -729,7 +730,8 @@ export async function runNowRefusal(
   if (entry === null) throw new Error(`machineryHealth: "${job}" is not in the registry`);
   const hb = await heartbeatOf(ctx, job);
   const schedule = cronScheduleOf(entry.schedule);
-  const liveness = cronLiveness(await cronLivenessInput(ctx, entry, hb), schedule, now);
+  // Only `running` is read here, which a moved schedule never changes: no records read (Ma250).
+  const liveness = cronLiveness(cronLivenessInputOf(entry, hb), schedule, now);
   if (liveness.state === 'running') return { refusal: RUN_NOW_BUSY };
   // The press is the claim: an accepted press is its audit row, written in the mutation that
   // schedules the tick. A second press before that tick records reads it (and, if the two race,

@@ -265,7 +265,8 @@ const titleOf = (name: string) => name.charAt(0).toUpperCase() + name.slice(1);
 
 /**
  * The views of the named crons, in the order asked: each registry name once, unknown names dropped,
- * so the read is at most two point reads (the heartbeat, its last run) per registry entry.
+ * so the read is at most two point reads (the heartbeat, its last run) per registry entry, and one
+ * more a query for the cron records' heartbeat when a schedule moved (Ma250).
  */
 export async function cronJobViews(
   ctx: QueryCtx,

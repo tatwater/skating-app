@@ -291,7 +291,7 @@ type ScheduleFacts = Pick<
  * **Whether a cron was already overdue under the schedule its heartbeat last saw, at `at`** (Ma250):
  * measured from its last tick (never ticked: when recording began), or from that schedule's own
  * change if later, by core's thresholds. Asked at an instant no later than the new schedule could
- * have landed, so a `true` is a cron that was late before the move — a move never clears it. An old
+ * have landed, so a `true` is a cron that was late before the move: the move earns it nothing. An old
  * key that no longer parses can't be judged, so it reads `true` (the safe side); a row with neither
  * a tick nor a start had nothing to be late from.
  */
@@ -306,7 +306,9 @@ export function overdueBeforeChange(
   );
   // Neither ticked nor watched: there is nothing it could have been late from.
   if (!Number.isFinite(from)) return false;
-  const old = hb.scheduleKey === undefined ? null : scheduleOfKey(hb.scheduleKey);
+  // A row from before the keys was never seen to move (`scheduleMoved`): nothing to judge.
+  if (hb.scheduleKey === undefined) return false;
+  const old = scheduleOfKey(hb.scheduleKey);
   if (old === null) return true;
   // The old schedule's quiet floor follows the record mode it ran under, which no heartbeat keeps
   // (the key is the schedule alone, and adding the mode to it would read every kept key as a move):
@@ -1275,7 +1277,7 @@ export const CRON_JOBS: readonly CronJobEntry[] = [
    * a record on the day it expires.
    */
   {
-    name: 'prune cron records',
+    name: CRON_RECORDS_JOB,
     schedule: { daily: { hourUTC: 10, minuteUTC: 50 } },
     kind: 'mutation',
     fn: internal.cronRunJobs.prune,

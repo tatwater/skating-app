@@ -135,8 +135,8 @@ export interface CronLivenessInput {
    * ticked, after `watchedSince`) — a deploy that moved it (Ma250). The read resolves it
    * (`machineryCrons.cronLivenessInput`): the heartbeat's `scheduleChangedAt` once a change is seen,
    * or, before then, the latest instant the change is known to have landed after. Absent when the
-   * cron was already overdue under its old schedule by then: a move never clears a cron that was
-   * late before it. The rule measures the quiet's thresholds from the later of the two, so a cron
+   * cron was already overdue under its old schedule by then: the move earns a cron late before it
+   * nothing, and it is judged from its last tick. The rule measures the quiet's thresholds from the later of the two, so a cron
    * isn't judged by a due time its new schedule never had; `quietMs` still counts from the last tick.
    */
   scheduleSince?: number;

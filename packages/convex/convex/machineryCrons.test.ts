@@ -22,9 +22,10 @@ import {
   MACHINERY_READ_AHEAD_MS,
   packTick,
 } from '@skating/core';
+import { getFunctionName } from 'convex/server';
 import { convexTest } from 'convex-test';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
-import { api } from './_generated/api';
+import { api, internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
 import type { QueryCtx } from './_generated/server';
 import {
@@ -33,6 +34,7 @@ import {
   cronJob,
   cronPeriodMs,
   FREQUENT_CRON_RECORD,
+  overdueBeforeChange,
   scheduleKeyOf,
   scheduleMoved,
   scheduleOfKey,
@@ -988,6 +990,20 @@ describe('a cron whose schedule a deploy moved (Ma250)', () => {
     expect(scheduleOfKey('{"weekly":{"dayOfWeek":"saturday","hourUTC":5,"minuteUTC":0}}')).toEqual({
       weekly: { dayOfWeek: 6, hourUTC: 5, minuteUTC: 0 },
     });
+  });
+
+  test('the records job is the registry’s own cron records tick', () => {
+    expect(getFunctionName(cronJob(CRON_RECORDS_JOB)?.fn as never)).toBe(
+      getFunctionName(internal.cronRunJobs.prune),
+    );
+  });
+
+  test('a row from before the keys is never judged overdue before a move it never had', () => {
+    const entry = { schedule: DAILY, record: 'every' as const };
+    expect(overdueBeforeChange(entry, { lastTickAt: LAST - 30 * DAY }, AT)).toBe(false);
+    expect(
+      overdueBeforeChange(entry, { lastTickAt: LAST - 30 * DAY, scheduleKey: OLD_KEY }, AT),
+    ).toBe(true);
   });
 
   test('a key in another field order or unit is the same schedule, never a move', () => {
