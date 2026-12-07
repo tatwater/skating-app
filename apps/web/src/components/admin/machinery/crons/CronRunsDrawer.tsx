@@ -72,6 +72,8 @@ export type CronRunsDrawerProps = {
   footOf?: (job: string) => ReactNode;
   /** A chained run's count keys in the page's words, over the defaults. */
   countLabels?: Readonly<Record<string, string>>;
+  /** A run the page names (its `?run=`): its log starts open once the run is among those read. */
+  openRun?: string;
   timeZone?: string;
   /** Where the sheet portals (a story's frame). */
   container?: HTMLElement | null;
@@ -110,6 +112,7 @@ export function CronRunsDrawer({
   stripRangeOf,
   footOf,
   countLabels,
+  openRun,
   timeZone,
   container,
 }: CronRunsDrawerProps) {
@@ -199,6 +202,7 @@ export function CronRunsDrawer({
         <LiveCronRunLog key={run.id} run={run} label={label} timeZone={timeZone} />
       )}
       foot={footOf?.(job)}
+      {...(openRun !== undefined && { openRun })}
       now={tick}
       {...(timeZone !== undefined && { timeZone })}
       {...(container !== undefined && { container })}

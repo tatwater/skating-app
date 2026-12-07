@@ -145,6 +145,11 @@ export type CronRunsViewProps = {
   countLabels?: Readonly<Record<string, string>>;
   /** The foot's action (the poll's *Run now*); none, no foot. */
   foot?: ReactNode;
+  /**
+   * A run the page names (a `?run=` link): its log starts open when the run is among those read
+   * (the newest page first, then as older pages load).
+   */
+  openRun?: string;
   now: number;
   timeZone?: string;
   /** Where the sheet portals (a story's frame). */
@@ -193,6 +198,7 @@ function CronRunsBody({
   logFor,
   countLabels,
   foot,
+  openRun,
   now,
   timeZone,
 }: CronRunsViewProps) {
@@ -238,6 +244,7 @@ function CronRunsBody({
           countLabels={countLabels}
           layout="drawer"
           filters
+          openRun={openRun}
           now={now}
           timeZone={timeZone}
         />

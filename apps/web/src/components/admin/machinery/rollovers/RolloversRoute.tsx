@@ -112,11 +112,13 @@ export function RolloversRoute(): ReactNode {
     [navigate],
   );
 
-  const { job, run: _run, ...rest } = search;
+  // `rest` drops the drawer's place: closing it, or a tab change, leaves the named run behind.
+  const { job, run, ...rest } = search;
   const drawer = (
     <CronRunsDrawer
       job={job ?? ROLLOVER_STANDING_JOB}
       open={job !== undefined}
+      {...(run !== undefined && { openRun: run })}
       onClose={() => go(rest, true)}
       tabs={ROLLOVER_JOBS}
       onJobChange={(next) => go({ ...rest, job: next as RolloverJob }, true)}

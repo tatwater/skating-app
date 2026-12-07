@@ -351,4 +351,29 @@ describe('the job rows and the drawer', () => {
       replace: true,
     });
   });
+
+  it('?run= opens that run’s log in the drawer; a tab change or closing drops it', () => {
+    h.search = { job: ROLLOVER_STANDING_JOB, run: 'r1', season: 2027 };
+    mount();
+    const d = must(h.drawer.at(-1), 'drawer');
+    expect(d).toMatchObject({ open: true, job: ROLLOVER_STANDING_JOB, openRun: 'r1' });
+    act(() => d.onJobChange?.(ROLLOVER_RECURRENCE_JOB));
+    expect(navigate).toHaveBeenLastCalledWith({
+      to: PATH,
+      search: { season: 2027, job: ROLLOVER_RECURRENCE_JOB },
+      replace: true,
+    });
+    act(() => d.onClose());
+    expect(navigate).toHaveBeenLastCalledWith({
+      to: PATH,
+      search: { season: 2027 },
+      replace: true,
+    });
+  });
+
+  it('no ?run=, no run named to the drawer', () => {
+    h.search = { job: ROLLOVER_STANDING_JOB };
+    mount();
+    expect(must(h.drawer.at(-1), 'drawer')).not.toHaveProperty('openRun');
+  });
 });
