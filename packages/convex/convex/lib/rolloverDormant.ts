@@ -2,6 +2,8 @@
  * **The going-dormant list's one writer** (B01-8h-2, the founder's V2 (c), D410): a
  * standing walk (`standing.runStandingRollover`, the July pass or a dry run) hands each page of the
  * bodies it made — or would make — dormant here, and this keeps it as one `rolloverDormantPages` row.
+ * The daily retry (`standing.retryRolloverOne`) appends a page of one for each body it makes dormant
+ * after the July run that could not decide it has closed (Ma252).
  *
  * Every entry is cut to core's bounds at the write (the name to `DORMANT_NAME_MAX` characters, the
  * states to `DORMANT_STATES_MAX`), and a page to `DORMANT_PAGE_ENTRIES`, so a row can never pass the

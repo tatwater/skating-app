@@ -30487,6 +30487,38 @@ territories were disjoint. Then the seams, the turn-on and the governor's calls 
   the sidebar's *Rollovers* lane, the head, the two rows, *By season*, a season's detail and its list,
   Health's and the Overview's links landing here.
 
+##### Rollovers follow-ups: the retry's lakes on the list, and `?run=` (Ma252, Ma260)
+
+- **The daily retry's demotions are on the list** (D425). The retry decides a body through
+  `standing.retryRolloverOne`, one nested transaction under the walk's body limits: the decision, the
+  season's newest July run read, and — for a body it makes dormant — a page of its own appended after
+  that run's last through `writeDormantPage`, the run's `demoted`, `failed` and `dormantPages` moved
+  with it (`retriedCounts`; a body kept active moves from `failed` to `retained` and its reason). The
+  page number is found by one probe of `by_run_page` from the run's `dormantPages` up: empty in the
+  usual case, one page when a killed walk kept pages past its last beat. A list and its counts never
+  disagree: they are written in the decision's transaction, or not at all.
+- **While the run walks, the retry waits.** The walk rewrites its counts and numbers its pages from
+  memory, so the retry decides nothing then: the failure row is untouched and the rollover lane stops
+  for that day (the next lane goes on); the walk decides the body itself if it reaches it. A dead walk
+  is closed by the next daily check, so the wait is a day or two at most.
+- **Which run counted it.** A body leaves `failed` only when its failure was last recorded at or after
+  the run started. With no retry while a run walks, that is the run's own failure, or a retry's after
+  the run closed. The one case it misreads: a newest try that died before it reached a body that an
+  earlier try failed, and a retry that failed it again after that try closed — its `failed` then reads
+  one low. A restart (D418) lists the body again under its own run as `carried`; each run's list has
+  it once.
+- **`?run=` on Rollovers**: `CronRunsDrawer` takes `openRun` and hands it to `CronRunsView`'s runs
+  list, as the pane already did; the route passes the URL's `run` and drops it on a tab change or
+  close.
+- **Tests**: `standingRolloverRetry.test.ts` (a closed run: listed once on a page of its own, the
+  counts and the season's read moved, a second day lists nothing; kept active; failing again; a
+  running run, then closed; a restart carrying it; a page a killed walk kept past its beat; a failure
+  from before the newest try; no July run; `retriedCounts`' rules); the drawer and route wiring tests.
+  Mutation-checked by hand: the running guard, the waiting mapping, the page probe, the list write,
+  the counted rule, the `failed` floor, and each of the three `openRun` hand-offs.
+- **Owed on dev after merge**: `convex dev --once` from main, with the founder's go-ahead; no backfill
+  (a lake an earlier retry made dormant, before this, stays off its run's list).
+
 #### Machinery follow-ups (the register)
 
 Ruling 20's list, with what each design's reading added (8e's from Ma84; 8e-1's build from Ma93; 8e-2's seams from Ma102, 8e-2's build from Ma106; 8f's from Ma120, 8f-1's build from Ma136; 8f-2's seams from Ma141, 8f-2's build from Ma150; the B01-8 follow-ups from Ma158; 8g-1's design from Ma163, renumbered at 8g-1a's PR; 8g-1a's integration from Ma172; 8g-1b's build from Ma182; 8g-2a's build from Ma202, after B01-3x's Ma189–Ma201; 8g-2b's build from Ma222, after the neighbor search's Ma213–Ma221; 8h-1a's integration from Ma231; 8h-1b's build from Ma242; the record-contention fix from Ma249; 8h-2a from Ma252; 8h-2b's integration from Ma260). Each row says where it would land.
@@ -30713,7 +30745,7 @@ Ruling 20's list, with what each design's reading added (8e's from Ma84; 8e-1's 
 | Ma249 | Reports that land at the same instant on an idle fold lane conflict on its row (`cronFoldLanes`): each reads it idle and wakes it. Locally 16 conflicts at 20 and 19 at 50, every one retried and landing; a tick's receipt checks land together 15 minutes on, when its lane has usually gone idle, and a tick schedules few | The record-contention fix's proof | dev's insights a day after deploy (`cronFoldLanes` conflicts on `notificationDelivery:recordDelivery`); a wake scheduled for the receipt checks' time, if they show | open |
 | Ma250 | Health's live rule (core's `cronLiveness`) still judges a rescheduled cron against its new schedule until its first tick under it, so a cron moved by a deploy after its new time reads late until then; only the day rollup judges the gap from the change (D407) | The record-contention fix (the 4 Dec late spells) | the live rule reading `scheduleChangedAt`, which is stamped no earlier than the daily watch or the first tick | closed (D424: the rule judges from when the move began to apply — the stamp once seen, before then the cron records' last good tick, which still kept the old key — unless the cron was already overdue under its old schedule by then; the stamp is withheld for such a cron, so the day rollup agrees. On dev the two rollover checks' false *late* cleared on its own at their first new runs, 03:00 and 03:05 UTC on 7 Dec: both read OK at 03:10) |
 | Ma251 | The folds add function calls: one to four a burst plus three empty ones before a lane idles — about five a rollup tick, and up to five a working flush tick (≲ 1,500 a day at N1's ~300 working ticks in season) | The record-contention fix | the usage page a day after deploy | open |
-| Ma252 | Bodies the daily retry makes dormant after the July pass (ones the walk left `failed`) are on no going-dormant list: the list is the walk's, and its `failed` count still includes them | B01-8h-2a's review | append them to the season's newest July run's list, if the founder wants the list to follow the retry | open |
+| Ma252 | Bodies the daily retry makes dormant after the July pass (ones the walk left `failed`) are on no going-dormant list: the list is the walk's, and its `failed` count still includes them | B01-8h-2a's review | append them to the season's newest July run's list, if the founder wants the list to follow the retry | closed (D425: appended once the run has closed, a page of its own, its counts moved; while it walks the retry waits) |
 | Ma253 | A per-profile permission for expensive runs (*Dry run now* reads the whole corpus), toggled on People like role and posting, instead of every admin | the founder, 2026-12-05 | a later People change | open |
 | Ma254 | On dev after deploy: the two checks at 03:00 and 03:05 UTC (Ma250's note on a reschedule), then one dry run by the founder's press or go-ahead, so the page has real numbers and the warning a real cost | B01-8h-2a | the founder's go-ahead | open |
 | Ma255 | A body's rollover decision is limited to 4 MiB of reads in the walk and the daily retry alike (D416): a body whose demotion reads more fails each July and each day and stays active. The proof's heaviest read ~0.5 MiB | B01-8h-2a's review | a larger limit for the retry's fresh transaction, if dev ever parks one | open |
@@ -30721,7 +30753,7 @@ Ruling 20's list, with what each design's reading added (8e's from Ma84; 8e-1's 
 | Ma257 | A walk's measured cost counts its committed pages only: a page retried smaller, and the single-body path's read, aren't in `documentsRead`/`bytesRead`, so the warning can read a little low | B01-8h-2a's review | the page says *about*; count failed attempts if it matters | open |
 | Ma258 | The daily retry's other lanes (prompts, cards, the Inbox, the rest) still give a piece 8 MiB against Convex's real remaining, so one retry transaction can pass half a transaction; only the rollover lane is under the walk's ceiling | B01-8h-2a's build | a retry-wide ceiling, with the lanes' owners | open |
 | Ma259 | The page's seams (`fb701265e`) and its builders' briefs typed against the record before 2a (the list's `order`, the library lane, the first page's read, no cost or press fields) | B01-8h-2a | B01-8h-2b, rebased onto 2a as `b01-8h2b-page` | done (B01-8h-2b: built against 2a's record) |
-| Ma260 | Rollovers' runs drawer ignores `?run=` (the search keeps it; the shared `CronRunsDrawer` can't open a run's log), so a link naming a run opens the drawer on its cron only | B01-8h-2b's review | an `openRun` on the shared drawer, then wire it | open |
+| Ma260 | Rollovers' runs drawer ignores `?run=` (the search keeps it; the shared `CronRunsDrawer` can't open a run's log), so a link naming a run opens the drawer on its cron only | B01-8h-2b's review | an `openRun` on the shared drawer, then wire it | closed (`CronRunsDrawer` takes `openRun`; Rollovers hands it `?run=`, dropped on a tab change or close) |
 | Ma261 | The standing check's run (the tick that started a walk) carries no walk id, so its drawer row can't link the walk's run on Machinery › Corpus; its words say *its run is on Corpus* instead | B01-8h-2b (W-A's S3) | carry the walk's `runId` on the tick's report | open |
 | Ma262 | Kit candidates from Rollovers: the standing split bar and its key, a wider label column on `LabelRows` (124 px, the label over its text on a phone), W-A's `RunBar` (expected, live, part, none), and the going-dormant list's pager (*First · Previous · Page N of N · Next · Last*; no second list pager on main) | B01-8h-2b | the kit's writer, when a second page wants one | open for the wider `LabelRows` column only; the split bar, `RunBar` and the pager are promoted (the kit promotions, 2026-12-07: `split-bar`, `run-bar`, `pager`) |
 | Ma263 | For up to ten minutes after 1 July 00:00 UTC, `seasons` is still asked with the old season (Machinery's read clock, by the governor's call), so the coming July's *Next* row is missing until the clock ticks | B01-8h-2b's review | key the argument on the page's clock at a season's turn, if it matters | open |

@@ -11659,3 +11659,28 @@ two Analytics prunes, 3 Dec) and the two rollover checks (6 Dec) have all ticked
 schedules since, and prod has never run.
 
 **Related:** D343, D407.
+
+## D425 — The daily retry's demotions join the newest July run's list once it has closed (B01-8h)
+
+**Decided (2026-12-07, the governor, closing Ma252).** A body the July walk could not decide is
+retried daily (`standing.retryRolloverOne`, under the walk's body limits). A body the retry makes
+dormant is appended to the season's newest July run's going-dormant list as a page of its own, after
+the run's last (never by rewriting a full page), and the run's counts move with the decision:
+`demoted` and `dormantPages` up, `failed` down; a body kept active moves from `failed` to `retained`
+and its reason; one no longer active, or gone, leaves `failed` and `active`. The page and the counts
+are written in the decision's own transaction. A body leaves `failed` only when its failure was last
+recorded at or after the run started (the run counted it). While that run is still `running`, the
+retry decides nothing: the walk rewrites its counts and numbers its pages from memory, so the failure
+row is left as it was and the rollover lane waits for a later day. With no July run for the season,
+the body is decided and nothing else is written.
+
+**Why:** the list answers whether a lake went dormant this July; a lake the retry shelved silently,
+still counted as undecided, made it wrong in both places. Waiting is cheaper than coordinating with a
+walk that holds its counts in memory, and a dead walk is closed by the next daily check (D418).
+
+**Accepted:** a newest try that died before reaching a body an earlier try failed, followed by a retry
+that failed it again after the try closed, reads that run's `failed` one low once the body is decided.
+A restart lists a body the retry demoted again under its own run, as `carried` (D418): each run's list
+has it once.
+
+**Related:** D258, D410, D416, D418.
