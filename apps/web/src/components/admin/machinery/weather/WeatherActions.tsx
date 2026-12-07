@@ -36,7 +36,8 @@ import * as W from './weatherWords';
  *   Not on the repair itself (its *Run now* is the same press), nor on any other cron. It has no
  *   key: *R* is *Run now*'s, and no key is used twice. It is an expensive run (D425): an admin
  *   without the expensive-runs grant sees it disabled, its tooltip saying what it needs, ahead of
- *   any other refusal. *Run now* needs no grant: the meter's rule guards it.
+ *   any other refusal. *Run now* needs no grant (the meter's rule guards it), except on the repair
+ *   itself, which is this same press and is locked the same way.
  *
  * `null` for a viewer who can't write. A press is busy until its write answers; a refusal is a toast
  * (the write path's).
@@ -81,7 +82,11 @@ export function WeatherActions({
     : repair === undefined
       ? W.SEASON_SHUT_NOTE
       : runRefusal(repair, meterWeighted);
-  const cronRefusal = runRefusal(cron, meterWeighted);
+  // *Run now* on the repair itself is *Repair gaps now* by another door: locked the same way.
+  const cronRefusal =
+    cron.job === REPAIR && !canRunExpensive
+      ? EXPENSIVE_RUN_REFUSAL
+      : runRefusal(cron, meterWeighted);
   const items: ActionBarItem[] = [
     {
       id: 'run',

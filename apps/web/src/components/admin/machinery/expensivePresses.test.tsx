@@ -4,14 +4,14 @@ import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { KeysProvider } from '@/lib/keys';
 
 import { stubJsdomAnimations } from '../body/tabs/jsdomStubs';
-import { FILL_HISTORY, FillHistoryPressView } from '../FillHistoryPress';
+import { FILL_HISTORY, FillHistoryPress, FillHistoryPressView } from '../FillHistoryPress';
 import { ImageryActions } from './imagery/ImageryActions';
 import { NOW as IMAGERY_NOW, RUNNING_PAGE } from './imagery/imageryFixtures';
 import * as IW from './imagery/imageryWords';
 import type { ImageryWrites } from './imagery/useImageryWrites';
 import type { WeatherWrites } from './weather/useWeatherWrites';
 import { WeatherActions } from './weather/WeatherActions';
-import { APPEND_CRON, NORMAL_PAGE } from './weather/weatherFixtures';
+import { APPEND_CRON, NORMAL_PAGE, REPAIR_CRON } from './weather/weatherFixtures';
 import * as WW from './weather/weatherWords';
 
 /**
@@ -20,6 +20,15 @@ import * as WW from './weather/weatherWords';
  * keyboard, its reason both its tooltip and its accessible description, and never sent. Rollovers'
  * two are in `RolloverPresses.test.tsx`. The bar's other presses ask no grant.
  */
+
+/** The viewer, as `useRole` answers (only `FillHistoryPress` asks it here). */
+const role = vi.hoisted(() => ({
+  isLoading: false,
+  held: new Set<string>(['season.settings', 'machinery.expensive']),
+}));
+vi.mock('@/lib/useRole', () => ({
+  useRole: () => ({ isLoading: role.isLoading, can: (c: string) => role.held.has(c) }),
+}));
 
 beforeAll(stubJsdomAnimations);
 
@@ -64,6 +73,24 @@ describe('Weather: Repair gaps now', () => {
     expect(w.repairGapsNow).not.toHaveBeenCalled();
     const run = screen.getByRole('button', { name: WW.RUN_NOW });
     expect(run).not.toHaveAttribute('aria-disabled', 'true');
+  });
+
+  it('Run now on the repair itself is the same press: locked the same way', async () => {
+    const w = writes();
+    render(
+      <WeatherActions
+        page={NORMAL_PAGE}
+        cron={REPAIR_CRON}
+        meterWeighted={null}
+        writes={w}
+        canRunExpensive={false}
+      />,
+      { wrapper: KeysProvider },
+    );
+    const run = screen.getByRole('button', { name: WW.RUN_NOW });
+    await expectLocked(run);
+    fireEvent.click(run);
+    expect(w.runNow).not.toHaveBeenCalled();
   });
 
   it('with the grant, pressed as before', async () => {
@@ -126,6 +153,22 @@ describe('Seasons: Fill history', () => {
     await expectLocked(button);
     fireEvent.click(button);
     expect(onPress).not.toHaveBeenCalled();
+  });
+
+  it('wired: locked only for an admin who may save the settings but lacks the grant', () => {
+    const draw = (isLoading: boolean, held: string[]) => {
+      role.isLoading = isLoading;
+      role.held = new Set(held);
+      const { unmount } = render(<FillHistoryPress busy={false} onPress={vi.fn()} />);
+      const locked = screen.getByRole('button', { name: FILL_HISTORY }).hasAttribute('data-locked');
+      unmount();
+      return locked;
+    };
+    expect(draw(false, ['season.settings'])).toBe(true);
+    expect(draw(false, ['season.settings', 'machinery.expensive'])).toBe(false);
+    // Loading, or on their way out (no settings write at all): as before, the server says why.
+    expect(draw(true, [])).toBe(false);
+    expect(draw(false, [])).toBe(false);
   });
 
   it('with the grant, pressed as before; busy while its write is out', () => {

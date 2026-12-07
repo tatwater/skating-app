@@ -435,8 +435,9 @@ async function takeGrant(
 /**
  * Seed a grant's first holder, idempotently, audited as the system — the ledger's (`ledger.seedEditor`)
  * and the expensive runs' (`expensiveRuns.seedRunner`). A holder already is left alone and nothing is
- * written. With `onlyHolder`, a seed refuses when anyone else holds the grant: it starts a grant, it
- * never adds to one (a holder gives it on People).
+ * written. With `onlyHolder`, a seed refuses when anyone else who can still act holds the grant: it
+ * starts a grant (or restarts one whose holders are all gone), it never adds to one (a holder gives
+ * it on People).
  */
 export async function seedHolder(
   ctx: MutationCtx,
@@ -452,7 +453,9 @@ export async function seedHolder(
       .query('profiles')
       .withIndex('by_role', (q) => q.eq('role', 'admin'))
       .take(ADMIN_READ_LIMIT);
-    if (admins.some((a) => a._id !== profile._id && a[grant] === true)) {
+    // Only a holder who can still act stands in the way: a tombstone or a holder on their way out
+    // keeps the flag, and would otherwise leave the grant with no way back but a hand edit.
+    if (admins.some((a) => a._id !== profile._id && canStillHold(a, grant))) {
       throw new ConvexError('Someone else already holds it; a holder gives it to others on People');
     }
   }

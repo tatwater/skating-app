@@ -82,8 +82,8 @@ export const userSearch = query({
  * `role` and audits `grant_role` with the prior role. Idempotent (re-granting the same role still
  * records the decision).
  *
- * Moving an admin down to moderator also clears their ledger editing (D227, `lib/grantHolders.ts`),
- * and is refused while they are the last person who can edit the ledger.
+ * Moving an admin down to moderator also clears their grants — ledger editing and expensive runs
+ * (D227, D425, `lib/grantHolders.ts`) — and is refused while they are a grant's last holder.
  *
  * Self-targeting is refused, same as `revokeRole` — `grantRole(self, 'moderator')` is a *demotion*
  * dressed as a grant, and it would let the last admin strip their own admin rights (locking support,

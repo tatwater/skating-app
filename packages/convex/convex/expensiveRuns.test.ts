@@ -108,6 +108,21 @@ describe('expensiveRuns.seedRunner (the founder holds it from day one)', () => {
     expect(await rowsOn(t, other.id)).toEqual([]);
   });
 
+  test('a holder who can no longer act never blocks it: the grant can always be started again', async () => {
+    const t = convexTest(schema, modules);
+    await seedUser(t, 'gone', 'admin', { canRunExpensive: true, deletionRequestedAt: Date.now() });
+    await seedUser(t, 'benched', 'admin', {
+      canRunExpensive: true,
+      status: 'suspended',
+      suspendedUntil: Date.now() + DAY,
+    });
+    const next = await seedUser(t, 'next', 'admin');
+    expect(await t.mutation(internal.expensiveRuns.seedRunner, { username: 'next' })).toEqual({
+      seeded: true,
+    });
+    expect((await profile(t, next.id))?.canRunExpensive).toBe(true);
+  });
+
   test('refuses a handle nobody has, and a profile that is not an admin', async () => {
     const t = convexTest(schema, modules);
     await seedUser(t, 'mod', 'moderator');
@@ -163,10 +178,10 @@ describe('give and take: holders only', () => {
     const other = await seedUser(t, 'other', 'admin');
     await expect(
       plain.as.mutation(api.expensiveRuns.grantRunner, { userId: other.id }),
-    ).rejects.toThrow(/expensive-runs permission/);
+    ).rejects.toThrow('Only an admin who has been given expensive runs can do this');
     await expect(
       plain.as.mutation(api.expensiveRuns.grantRunner, { userId: plain.id }),
-    ).rejects.toThrow(/expensive-runs permission/);
+    ).rejects.toThrow('Only an admin who has been given expensive runs can do this');
     expect((await profile(t, other.id))?.canRunExpensive).toBeUndefined();
     expect(await rowsOn(t, other.id)).toEqual([]);
   });
@@ -377,7 +392,7 @@ describe('undo (D226)', () => {
     const give = await newestOn(t, other.id);
     await expect(
       plain.as.mutation(api.undo.run, { actionId: give._id, reason: 'no' }),
-    ).rejects.toThrow(/expensive-runs permission/);
+    ).rejects.toThrow('Only an admin who has been given expensive runs can do this');
     const forPlain = await plain.as.query(api.moderation.listActions, {
       targetType: 'user',
       targetId: other.id,

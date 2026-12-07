@@ -19,6 +19,7 @@ import {
   DELETION_GRACE_MS,
   deriveTrustClass,
   effectiveBountyLimitOf,
+  GRANTS,
   type Grant,
   isLeaving,
   lastDays,
@@ -1043,8 +1044,8 @@ export const person = query({
     const budget = queryBudget(ctx);
     const target = await budget.one('profile', () => ctx.db.get(userId));
     if (!target) return null;
-    // The counts and the backfills' state, twice over (here and in the ledger check).
-    budget.reserve('small', 64 + 2 * PEOPLE_BACKFILLS.length);
+    // The counts and the backfills' state: here, and once more for each grant's holder check.
+    budget.reserve('small', 64 + (1 + GRANTS.length) * PEOPLE_BACKFILLS.length);
     // The helpers' reads are reserved before the page's own: each `takeCapped` below sizes itself by
     // what is left, so a reserve after them could find a heavily flagged person's reads had spent it,
     // and throw. Each grant's check reads admins' People rows once for every lever, and only for a

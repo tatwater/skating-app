@@ -879,6 +879,8 @@ export const runNow = mutation({
   args: { job: literals(WEATHER_RUNNABLE) },
   handler: async (ctx, args): Promise<WeatherReceipt> => {
     const actor = await requireCapability(ctx, 'machinery.weather');
+    // *Run now* on the gap repair is *Repair gaps now* by another door: the same grant (D425).
+    if (args.job === REPAIR_GAPS_JOB) requireHeld(actor, 'machinery.expensive');
     return await runNowImpl(ctx, actor, args.job);
   },
 });

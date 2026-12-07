@@ -187,6 +187,14 @@ export async function requireCapability(
 /** What a caller who holds the role but not the grant is told. */
 const GRANT_REQUIRED: Record<Grant, string> = {
   canEditLedger: 'Only an admin who has been given ledger editing can do this',
+  canRunExpensive: 'Only an admin who has been given expensive runs can do this',
+};
+
+/**
+ * What a press `requireHeld` refuses is told, where it differs from {@link GRANT_REQUIRED}: an
+ * expensive run's own sentence, the one its disabled press shows (D425).
+ */
+const HELD_REQUIRED: Partial<Record<Grant, string>> = {
   canRunExpensive: EXPENSIVE_RUN_REFUSAL,
 };
 
@@ -211,7 +219,9 @@ export function requireHeld(profile: Doc<'profiles'>, capability: WriteCapabilit
   if (hasCapability(profile, capability)) return;
   const grant = grantFor(capability);
   throw new ConvexError(
-    grant !== undefined ? GRANT_REQUIRED[grant] : `Requires ${CAPABILITIES[capability].role} role`,
+    grant !== undefined
+      ? (HELD_REQUIRED[grant] ?? GRANT_REQUIRED[grant])
+      : `Requires ${CAPABILITIES[capability].role} role`,
   );
 }
 

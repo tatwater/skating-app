@@ -11702,8 +11702,11 @@ real money: Rollovers' *Dry run now* and *Resume the pass*, Season's *Fill histo
 `machinery.expensive`, is the admin role **and** the grant, and each of the five mutations asks it
 (`requireHeld`) after its own gate — so a moderator is refused by the role exactly as before, and an
 admin without the grant by the grant. Only the human press is gated: the July window's daily check
-still resumes a stopped pass, a settings save still books its own history fill, the gap repair's
-cron still runs, and Weather's *Run now* stays under the plan meter's guard alone.
+still resumes a stopped pass, the gap repair's cron still runs, and Weather's *Run now* stays under
+the plan meter's guard alone — except on the gap repair itself, which is *Repair gaps now* by another
+door and asks the grant too. A Seasons settings save still books its own history fill without the
+grant; it fills whatever the watch lacks, so it is a way around the press, open for the founder
+(Ma267).
 
 - **Opt-in.** An admin does not hold it unless given it; a missing field is not held. The schema
   only widens (one optional boolean on `profiles`, and its copy on `peopleRows`, `expensiveRunner`,
@@ -11734,5 +11737,8 @@ cron still runs, and Weather's *Run now* stays under the plan meter's guard alon
 Open-Meteo calls or paid imagery jobs; who may spend that follows who pays, which no role models —
 the same reason as the ledger's. Showing the press to an admin who can't use it says the run exists
 and who can start it, which hiding it would not.
+
+A seed refuses only while someone else who can still act holds the grant, so a sole holder who
+leaves or is deleted never strands it: the seed can start it again.
 
 **Related:** D217, D226, D227, D252, D268, D409, D413, D414, D423.

@@ -39,6 +39,7 @@ import {
   toForm,
   type WatchedSite,
 } from '../lib/seasonPreview';
+import { useRole } from '../lib/useRole';
 
 /**
  * Seasons (A06i §6, D213, D214) — **admin-only**. The season watch made legible: why this season's ice
@@ -91,6 +92,9 @@ function AdminSeasons() {
   const removeFieldDate = useSaidMutation(api.seasonWatch.removeFieldDate);
   const requestHistoryFill = useSaidMutation(api.seasonWatch.requestHistoryFill);
   const fill = useAction();
+  // Whether this admin may press *Fill history* (D425); the hint says who can when they can't.
+  const { can, isLoading } = useRole();
+  const holdsExpensive = isLoading || can('machinery.expensive');
 
   const season = archiveSeasonAt(Date.now());
   const saved = overview?.current;
@@ -292,7 +296,11 @@ function AdminSeasons() {
             // Saving fills what a previewed edit lacks; *Fill history*, what the saved settings lack
             // — which is what the table shows while the edit's sample loads or is refused.
             fillHint={
-              derived.resample && editedSites ? 'saving fills them' : 'Fill history fills them'
+              derived.resample && editedSites
+                ? 'saving fills them'
+                : holdsExpensive
+                  ? 'Fill history fills them'
+                  : 'Fill history fills them, pressed by someone with the expensive-runs permission'
             }
           />
         ) : (

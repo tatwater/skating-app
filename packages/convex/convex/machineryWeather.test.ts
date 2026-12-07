@@ -962,7 +962,12 @@ describe('runNow', () => {
     );
     expect(await t.run((ctx) => ctx.db.query('moderationActions').collect())).toEqual([]);
     expect(await scheduledTicks(t)).toEqual([]);
-    // *Run now* stays under the meter's guard alone.
+    // *Run now* on the repair itself is the same press, refused the same way.
+    await expect(
+      as.mutation(api.machineryWeather.runNow, { job: REPAIR_GAPS_JOB }),
+    ).rejects.toThrow(EXPENSIVE_RUN_REFUSAL);
+    expect(await scheduledTicks(t)).toEqual([]);
+    // *Run now* on any other cron stays under the meter's guard alone.
     await expect(as.mutation(api.machineryWeather.runNow, { job: NWS })).resolves.toBeDefined();
   });
 
