@@ -50,7 +50,7 @@ const TROUBLE = { red: 'text-bad', amber: 'text-warn' } as const;
 
 /** What a reader hears for a row's bars. */
 const barsLabel = (row: FamilyCronRowView, barLabel: string | undefined) =>
-  `${barLabel ?? 'Each day'}, last 7 days: ${row.bars
+  `${barLabel ?? 'Each day'}, last 7 UTC days: ${row.bars
     .map((b) => (b.tone === 'none' ? 'not recorded' : b.value.toLocaleString('en-US')))
     .join(', ')}`;
 

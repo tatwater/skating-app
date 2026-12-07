@@ -46,7 +46,7 @@ export const UNKNOWN = '—';
 // ── The list ────────────────────────────────────────────────────────────────────────────────────
 
 export const LIST_TITLE = 'Jobs';
-export const LIST_KICKER = 'Last 7 days';
+export const LIST_KICKER = 'Last 7 UTC days';
 export const LIST_LABEL = 'Analytics jobs';
 export const DETAIL_LABEL = 'The job';
 export const BACK_TO_LIST = 'Back to the jobs';

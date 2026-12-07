@@ -639,7 +639,7 @@ describe('the zones', () => {
   });
 
   it('labels the bars as UTC days, each named by its UTC weekday wherever the viewer is', () => {
-    expect(H.HEALTH_SECTIONS.failures).toBe('Failures · last 7 UTC days');
+    expect(H.HEALTH_SECTIONS.failures).toBe('Failures · 7 UTC days');
     for (const timeZone of ['Etc/GMT-14', 'Etc/GMT+11', ZONE]) {
       const bars = barsOf(inputs({ timeZone }), []) ?? [];
       expect(bars.slice(0, 6).map((b) => b.label)).toEqual([

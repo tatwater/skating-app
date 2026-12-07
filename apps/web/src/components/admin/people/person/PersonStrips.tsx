@@ -296,7 +296,7 @@ function StaffStripCells({
         >
           {/* The server counts the weeks by UTC day, so the strip says so (stored days stay UTC). */}
           <span className={KICK}>
-            Decisions · {plural(bars.length || 9, 'week', 'weeks')}, UTC days
+            Decisions · {plural(bars.length || 9, 'UTC week', 'UTC weeks')}
           </span>
           {value === null ? (
             <span className="text-trim text-assist leading-list text-fg3">
