@@ -774,7 +774,8 @@ export type RetryRolloverResult = {
  *   {@link walkMayStillWrite}): the walk rewrites the run's counts and numbers its pages from
  *   memory, so a page or a count written beside it could be overwritten or collide. The failure row
  *   is left as it was, for a later day; a walk that reaches the body decides it itself and clears the
- *   row. A walk silent past the stale bound is dead and writes nothing more, closed or not.
+ *   row. A walk silent past the stale bound is dead: a `running` row is closed first (as the daily
+ *   check closes one, D418), so a continuation the scheduler held past the bound stops at its start.
  * - **A body it makes dormant is appended as a page of its own** after the run's last, through the
  *   list's one writer (`writeDormantPage`) — never by rewriting the last page, which can hold
  *   `DORMANT_PAGE_ENTRIES` entries. Its number is the run's `dormantPages`, or past any page a walk
@@ -798,6 +799,20 @@ export const retryRolloverOne = internalMutation({
       const now = Date.now();
       const run = await newestWalk(ctx, season, true);
       if (run !== null && walkMayStillWrite(run, now)) return { verdict: 'waiting' };
+      // A `running` row silent past the bound is a dead walk: closed here, as the daily check would
+      // close it, so a continuation the scheduler delays past the bound stops (`walkIsOpen`) rather
+      // than resuming over what this retry writes.
+      if (run?.status === 'running') {
+        const window = standingWindow(now);
+        await closeDeadWalk(
+          ctx,
+          run,
+          now,
+          window.inWindow && window.season === season
+            ? DEAD_WALK_ERRORS.restarted
+            : DEAD_WALK_ERRORS.afterWindow,
+        );
+      }
       const failure = await failureOf(ctx, 'standingRollover', waterBodyId);
       const one = await decideOne(ctx, season, waterBodyId, true);
       if (run === null) return { verdict: one.verdict };

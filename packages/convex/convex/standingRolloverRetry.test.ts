@@ -15,7 +15,7 @@ import { api, internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
 import * as libStanding from './lib/standing';
 import schema from './schema';
-import { retriedCounts, rolloverCampaignId } from './standing';
+import { DEAD_WALK_ERRORS, retriedCounts, rolloverCampaignId } from './standing';
 
 const modules = import.meta.glob('./**/*.*s');
 const harness = () => convexTest(schema, modules);
@@ -350,10 +350,31 @@ describe('runs the walk did not leave whole', () => {
     const pages = await pagesOf(t, runId);
     expect(pages.map((p) => p.page)).toEqual([1]);
     expect(pages[0]?.keepUntil).toBe(dormantKeepUntil(true, T0 + 10 + STANDING_STALE_MS));
-    expect(countsOf(await t.run((ctx) => ctx.db.get(runId)))).toMatchObject({
-      demoted: 2,
-      failed: 0,
-      dormantPages: 2,
+    const after = await t.run((ctx) => ctx.db.get(runId));
+    expect(countsOf(after)).toMatchObject({ demoted: 2, failed: 0, dormantPages: 2 });
+    // Closed first, as the daily check would: a continuation held past the bound stops at its start.
+    expect(after).toMatchObject({
+      status: 'failed',
+      finishedAt: T0 + 10 + STANDING_STALE_MS,
+      error: DEAD_WALK_ERRORS.restarted,
+    });
+    expect(await t.query(internal.standing.walkIsOpen, { runId })).toBe(false);
+  });
+
+  test('a dead walk closed after its window says it waits for next July', async () => {
+    const t = harness();
+    const body = await seedBody(t, 'After the window', 9);
+    await failing(t, body, T0 + 10);
+    const runId = await closedRun(t, COUNTS, {
+      status: 'running',
+      finishedAt: undefined,
+      progressAt: T0 + 10,
+    });
+    vi.setSystemTime(Date.UTC(JULY, 7, 1));
+    expect(await retry(t)).toEqual({ freed: 1, failed: 0, more: false });
+    expect(await t.run((ctx) => ctx.db.get(runId))).toMatchObject({
+      status: 'failed',
+      error: DEAD_WALK_ERRORS.afterWindow,
     });
   });
 

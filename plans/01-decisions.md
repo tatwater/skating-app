@@ -11673,7 +11673,8 @@ recorded at or after the run started (the run counted it). While that run's walk
 running and beating inside the stale bound, or marked failed by hand with its loader not yet closed and
 its last beat inside it — the retry decides nothing: the walk rewrites its counts and numbers its pages
 from memory, so the failure row is left as it was and the rollover lane waits for a later day. A walk
-silent past the bound is dead, closed or not, and the retry goes on. The page is kept as long as the
+silent past the bound is dead: a `running` row is closed first, as the daily check would close it
+(D418), so a continuation the scheduler held past the bound stops at its start; the retry goes on. The page is kept as long as the
 run's own (counted from its finish). A run with no `dormantPages` count (from before D410) gets no page
 — one lake would read as its whole list — only its counts move. With no July run for the season, the
 body is decided and nothing else is written.

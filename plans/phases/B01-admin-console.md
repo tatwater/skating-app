@@ -30502,7 +30502,8 @@ territories were disjoint. Then the seams, the turn-on and the governor's calls 
   inside it). The walk rewrites its counts and numbers its pages from memory, so the retry decides
   nothing then: the failure row is untouched and the rollover lane stops for that day (the next lane
   goes on); the walk decides the body itself if it reaches it. A walk silent past the bound is dead,
-  closed or not, so the wait is hours. A run from before the list (no `dormantPages`) gets no page,
+  so the wait is hours; a `running` row is closed first (D418's words), so a continuation the
+  scheduler held past the bound stops rather than writing over the retry (Greptile's P1). A run from before the list (no `dormantPages`) gets no page,
   only its counts; a retry's page is kept from the run's finish, swept with its own.
 - **Which run counted it.** A body leaves `failed` only when its failure was last recorded at or after
   the run started. With no retry while a run walks, that is the run's own failure, or a retry's after
@@ -30521,11 +30522,11 @@ territories were disjoint. Then the seams, the turn-on and the governor's calls 
   share the body's 4 MiB limit (Ma255).
 - **Tests**: `standingRolloverRetry.test.ts` (a closed run: listed once on a page of its own, the
   counts and the season's read moved, a second day lists nothing; kept active; failing again; a
-  running run, then closed; a dead running walk; a hand-marked run before and after its loader
+  running run, then closed; a dead running walk, closed first, in and after the window; a hand-marked run before and after its loader
   closes; a restart carrying it; a page a killed walk kept past its beat; a failure from before the
   newest try; a run from before the list; the page's keep; no July run; `retriedCounts`' rules); the
   drawer and route wiring tests. Mutation-checked by hand: the running and marked guards, the stale
-  bound, the waiting mapping, the page probe, the list write, the no-list guard, the keep, the
+  bound, the dead walk's close, the waiting mapping, the page probe, the list write, the no-list guard, the keep, the
   counted rule, the `failed` floor, and each of the three `openRun` hand-offs.
 - **Owed on dev after merge**: `convex dev --once` from main, with the founder's go-ahead; no backfill
   (a lake an earlier retry made dormant, before this, stays off its run's list).
