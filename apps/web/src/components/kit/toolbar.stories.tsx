@@ -404,6 +404,50 @@ export const OverflowChooses: Story = {
   },
 };
 
+/**
+ * A disabled action folded into "More" keeps its reason: its tooltip on hover, and its accessible
+ * description — as it had on the bar (an expensive run an admin can't start, for one).
+ */
+export const OverflowKeepsWhy: Story = {
+  args: { onClick: fn() },
+  render: (args) => (
+    <div data-room="" className="w-[14rem]">
+      <Toolbar aria-label="Place actions">
+        <ToolbarOverflow
+          actions={ACTIONS.map((a) =>
+            a.id === 'split'
+              ? {
+                  ...a,
+                  disabled: true,
+                  what: 'This needs a permission you don’t have.',
+                  onClick: args.onClick as () => void,
+                }
+              : a,
+          )}
+        />
+      </Toolbar>
+    </div>
+  ),
+  play: async ({ canvasElement, args }) => {
+    const el = bar(canvasElement);
+    const more = await waitFor(() => btn(el, 'More actions'));
+    await userEvent.click(more);
+    const menu = await within(document.body).findByRole('menu');
+    const split = within(menu).getByRole('menuitem', { name: /Split bay/ });
+    await expect(split).toHaveAttribute('aria-disabled', 'true');
+    await expect(split).toHaveAccessibleDescription('This needs a permission you don’t have.');
+    await userEvent.hover(split);
+    await waitFor(() =>
+      expect(document.body.querySelector('[data-slot="tooltip-body"]')).toHaveTextContent(
+        'This needs a permission you don’t have.',
+      ),
+    );
+    await userEvent.click(split);
+    await expect(args.onClick).not.toHaveBeenCalled();
+    await userEvent.keyboard('{Escape}');
+  },
+};
+
 // ── Four-up and junctions ─────────────────────────────────────────────────────────────────────
 
 export const FourUp: Story = {
