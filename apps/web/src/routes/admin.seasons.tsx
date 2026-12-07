@@ -10,6 +10,7 @@ import { createFileRoute, Link } from '@tanstack/react-router';
 import { useQuery } from 'convex/react';
 import { useEffect, useMemo, useState } from 'react';
 import { AdminEmpty, AdminPageHeader } from '../components/admin/adminUi';
+import { FillHistoryPress } from '../components/admin/FillHistoryPress';
 import {
   FieldDates,
   historyFillHint,
@@ -22,7 +23,6 @@ import {
 } from '../components/admin/SeasonWatch';
 import { useSaidMutation } from '../components/admin/said';
 import { type LakeHit, LakeSearchBox } from '../components/LakeSearch';
-import { Button } from '../components/ui/button';
 import {
   draftRoster,
   editedSitesFor,
@@ -273,14 +273,10 @@ function AdminSeasons() {
         title="Every season, replayed"
         blurb="The same rules the daily check runs, over the lows the watch kept and Open-Meteo's archive before it. Where an edit changes a date, the saved result is struck through beside it."
         actions={
-          <Button
-            variant="outline"
-            size="sm"
-            disabled={fill.busy}
-            onClick={() => fill.run(() => requestHistoryFill({}))}
-          >
-            Fill history
-          </Button>
+          <FillHistoryPress
+            busy={fill.busy}
+            onPress={() => fill.run(() => requestHistoryFill({}))}
+          />
         }
       >
         <p className="text-foreground-muted text-xs">

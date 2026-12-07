@@ -1,4 +1,4 @@
-import { meterRunRefusal } from '@skating/core';
+import { EXPENSIVE_RUN_REFUSAL, meterRunRefusal } from '@skating/core';
 import { type RefObject, useState } from 'react';
 
 import { ActionBar, type ActionBarItem } from '@/components/kit/action-bar';
@@ -34,7 +34,9 @@ import * as W from './weatherWords';
  *   rule read off the repair's own refusal (the meter never refuses it: the repair budgets itself).
  *   It starts the repair, not the selected cron, so its toast says the run shows under the repair.
  *   Not on the repair itself (its *Run now* is the same press), nor on any other cron. It has no
- *   key: *R* is *Run now*'s, and no key is used twice.
+ *   key: *R* is *Run now*'s, and no key is used twice. It is an expensive run (D425): an admin
+ *   without the expensive-runs grant sees it disabled, its tooltip saying what it needs, ahead of
+ *   any other refusal. *Run now* needs no grant: the meter's rule guards it.
  *
  * `null` for a viewer who can't write. A press is busy until its write answers; a refusal is a toast
  * (the write path's).
@@ -44,6 +46,7 @@ export function WeatherActions({
   cron,
   meterWeighted,
   writes,
+  canRunExpensive = true,
   pane,
 }: {
   page: Pick<WeatherPageView, 'crons'>;
@@ -51,6 +54,8 @@ export function WeatherActions({
   /** Today's weighted Open-Meteo calls (`meterToday`), or `null` before it answers. */
   meterWeighted: number | null;
   writes: WeatherWrites | null | undefined;
+  /** The viewer holds expensive runs (D425); without it *Repair gaps now* is drawn locked. */
+  canRunExpensive?: boolean;
   pane?: RefObject<HTMLElement | null>;
 }) {
   const [busy, setBusy] = useState<'run' | 'repair' | null>(null);
@@ -71,8 +76,11 @@ export function WeatherActions({
     );
   }
   const repair = cronOf(page, REPAIR);
-  const repairRefusal =
-    repair === undefined ? W.SEASON_SHUT_NOTE : runRefusal(repair, meterWeighted);
+  const repairRefusal = !canRunExpensive
+    ? EXPENSIVE_RUN_REFUSAL
+    : repair === undefined
+      ? W.SEASON_SHUT_NOTE
+      : runRefusal(repair, meterWeighted);
   const cronRefusal = runRefusal(cron, meterWeighted);
   const items: ActionBarItem[] = [
     {

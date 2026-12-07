@@ -716,6 +716,8 @@ const ACTION_WORDS: Record<AuditAction, string> = {
   revoke_role: 'Revoked role',
   grant_ledger_editor: 'Gave ledger editing',
   revoke_ledger_editor: 'Took ledger editing',
+  grant_expensive_runs: 'Gave expensive runs',
+  revoke_expensive_runs: 'Took expensive runs',
   set_posting_permission: 'Changed posting rights',
   promote_body_feature: 'Promoted hazard to feature',
   demote_body_feature: 'Demoted known feature',

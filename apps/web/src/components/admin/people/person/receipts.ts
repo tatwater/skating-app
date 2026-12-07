@@ -54,5 +54,9 @@ export function receiptFor(
         ? // The board's own words.
           { title: `${name} can edit the ledger`, description: WORDS.ledgerPassOn }
         : { title: WORDS.cannotEditLedger(name) };
+    case 'expensive':
+      return action.grant
+        ? { title: WORDS.canRunExpensive(name), description: WORDS.ledgerPassOn }
+        : { title: WORDS.cannotRunExpensive(name) };
   }
 }

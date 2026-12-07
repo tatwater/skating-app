@@ -82,6 +82,12 @@ export function rowSentence(row: ActionRow, now: number, timeZone?: string): str
       case 'revoke_ledger_editor':
         words = WORDS.tookLedger(who);
         break;
+      case 'grant_expensive_runs':
+        words = WORDS.gaveExpensive(who);
+        break;
+      case 'revoke_expensive_runs':
+        words = WORDS.tookExpensive(who);
+        break;
       default:
         words = `${actionLabel(row.action, row.targetType)}${label !== undefined ? ` · ${label}` : ''}`;
     }

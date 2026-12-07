@@ -118,6 +118,8 @@ export type ImageryBoardProps = {
   lows?: SentinelLowsRead | null;
   /** The viewer can't write: no bar, no switch, no *Run now*. */
   readOnly?: boolean;
+  /** The viewer holds no expensive runs (D425): *Retry failed* drawn locked. */
+  noExpensive?: boolean;
   /** The fake server refuses every write. */
   refuse?: boolean;
   calls?: ImageryCalls;
@@ -152,6 +154,7 @@ export function ImageryBoard({
   detailFor = viewFor,
   lows,
   readOnly = false,
+  noExpensive = false,
   refuse = false,
   calls = { sent: [], undone: [] },
   className = 'h-[66.25rem] w-[90rem]',
@@ -214,7 +217,13 @@ export function ImageryBoard({
           const writes = readOnly ? null : live;
           const actions =
             view === null ? null : (
-              <ImageryActions view={view} now={NOW} writes={writes} pane={pane} />
+              <ImageryActions
+                view={view}
+                now={NOW}
+                writes={writes}
+                canRunExpensive={!noExpensive}
+                pane={pane}
+              />
             );
           return (
             <AppShell

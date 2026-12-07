@@ -106,6 +106,8 @@ export type WeatherBoardProps = {
   initialJob?: WeatherCronView['job'];
   /** The viewer can't write: no bar. */
   readOnly?: boolean;
+  /** The viewer holds no expensive runs (D425): *Repair gaps now* drawn locked. */
+  noExpensive?: boolean;
   /**
    * The ledger's totals the frame holds (their typed limits): the filled ledger's by default (a typed
    * Open-Meteo day limit); `null` when not held — loading, failed, or withheld.
@@ -196,6 +198,7 @@ export function WeatherBoard({
   noLows = false,
   initialJob,
   readOnly = false,
+  noExpensive = false,
   ledger = FILLED_LEDGER.totals,
   typesLimits = true,
   refuse = false,
@@ -331,6 +334,7 @@ export function WeatherBoard({
                             cron={cron}
                             meterWeighted={today?.weighted ?? null}
                             writes={writes}
+                            canRunExpensive={!noExpensive}
                             pane={pane}
                           />
                         }

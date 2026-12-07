@@ -23,11 +23,11 @@ import { WORDS } from './personWords';
  * lever reads its own entry (`lib/peopleCan.writeRefusal` on the server): a right given back
  * (`can.restore`), flagging switched back on (`can.flaggingOn`), the bounty limit raised or lowered
  * (`can.bountyRaise`, `can.bountyLower` — *Set limit* is drawn while either is open, and its dialog
- * allows only the way that is). The one control drawn though refused is the board's: the last
- * ledger editor's *Step down* / *Revoke*, disabled, with why.
+ * allows only the way that is). The one control drawn though refused is the board's: a grant's last
+ * holder's *Step down* / *Revoke* (ledger editing, expensive runs), disabled, with why.
  *
- * The facts under a row are the read's own: since when a right is off (`rightsSince`) and ledger
- * editing held (`ledger.since`), and this season's bounty asks (`bountySeason`) — each a date or a
+ * The facts under a row are the read's own: since when a right is off (`rightsSince`) and a grant
+ * held (`ledger.since`, `expensive.since`), and this season's bounty asks (`bountySeason`) — each a date or a
  * count, *not recorded yet* for `null`, *not found in what this read covers* for a read that
  * stopped short or couldn't be afforded.
  *
@@ -54,7 +54,8 @@ export type PersonAction =
   | { kind: 'lift' }
   | { kind: 'ban'; reason: string }
   | { kind: 'role'; role: Role; reason?: string }
-  | { kind: 'ledger'; grant: boolean; reason?: string };
+  | { kind: 'ledger'; grant: boolean; reason?: string }
+  | { kind: 'expensive'; grant: boolean; reason?: string };
 
 /** One button on a lever row. */
 export type LeverButton =
@@ -99,6 +100,8 @@ export type RoleItem = {
   confirm: boolean;
   /** "Also revokes ledger editing", where the read says it applies. */
   note: string | null;
+  /** What that note says goes with the role (*ledger editing*, *expensive runs*, or both), or `null`. */
+  loses: string | null;
 };
 
 export type LeverRow = {
@@ -124,6 +127,46 @@ const RIGHT_WORDS: Record<Exclude<Permission, 'flagging'>, { label: string; verb
 const LAST_EDITOR = {
   title: 'Give it to another admin first',
   body: 'The ledger always keeps an editor.',
+};
+const LAST_RUNNER = {
+  title: 'Give it to another admin first',
+  body: 'Someone always has to be able to start expensive runs.',
+};
+
+/** A grant's row on an admin's page, as the read draws it — for a viewer who holds that grant. */
+type GrantRowSpec = {
+  key: 'ledger' | 'expensive';
+  label: string;
+  /** Its status while held, and the last holder's. */
+  on: string;
+  onlyOne: string;
+  revokeTitle: string;
+  stepDownTitle: string;
+  offBody: (name: string) => string;
+  last: { title: string; body: string };
+};
+
+const GRANT_ROWS: Record<'ledger' | 'expensive', GrantRowSpec> = {
+  ledger: {
+    key: 'ledger',
+    label: 'Ledger editing',
+    on: 'On',
+    onlyOne: 'On · the only editor',
+    revokeTitle: WORDS.revokeLedgerTitle,
+    stepDownTitle: WORDS.stepDownTitle,
+    offBody: WORDS.ledgerOffBody,
+    last: LAST_EDITOR,
+  },
+  expensive: {
+    key: 'expensive',
+    label: 'Expensive runs',
+    on: 'On',
+    onlyOne: 'On · the only one',
+    revokeTitle: WORDS.revokeExpensiveTitle,
+    stepDownTitle: WORDS.stepDownExpensiveTitle,
+    offBody: WORDS.expensiveOffBody,
+    last: LAST_RUNNER,
+  },
 };
 
 /** A start as a row's sub-line: its date, not recorded, or older than one read covers. */
@@ -243,7 +286,12 @@ export function canDoRows(p: PersonRead, opts: { now: number; timeZone?: string 
 
 /** The role menu's choices: every role `can` allows but the one held. */
 export function roleItems(p: PersonRead): RoleItem[] {
-  const revokesLedger = p.ledger?.editor === true;
+  // What a demotion takes with it, as far as this viewer may know (each grant's row is a holder's).
+  const lost = [
+    ...(p.ledger?.editor === true ? ['ledger editing'] : []),
+    ...(p.expensive?.editor === true ? ['expensive runs'] : []),
+  ];
+  const loses = lost.length === 0 ? null : lost.join(' and ');
   return (['admin', 'moderator', 'member'] as const)
     .filter((role) => role !== p.role && p.can.role[role].ok)
     .map((role) => {
@@ -253,12 +301,67 @@ export function roleItems(p: PersonRead): RoleItem[] {
         label: role === 'member' ? 'Make skater' : `Make ${role}`,
         needsReason: verdict.ok && verdict.needsReason,
         confirm: role === 'admin' && !(verdict.ok && verdict.needsReason),
-        note: revokesLedger && role !== 'admin' ? 'Also revokes ledger editing' : null,
+        note: loses !== null && role !== 'admin' ? WORDS.alsoRevokes(loses) : null,
+        loses: role !== 'admin' ? loses : null,
       };
     });
 }
 
-/** "Account": the role, ledger editing, the suspension, the ban, and what is on the record. */
+/**
+ * A grant's row (ledger editing, expensive runs), drawn only where the read carries it — for a viewer
+ * who holds the grant (D227, D425): *Grant* when they lack it, *Revoke* / *Step down* when they hold
+ * it, and the last holder's drawn refused with why.
+ */
+function grantRow(
+  spec: GrantRowSpec,
+  facts: NonNullable<PersonRead['ledger']>,
+  can: NonNullable<PersonRead['can']['ledger']>,
+  p: PersonRead,
+  opts: { now: number; timeZone?: string; self: boolean },
+): LeverRow {
+  const { editor, last, since, sinceCapped } = facts;
+  const word = opts.self ? 'Step down' : 'Revoke';
+  const act = (grant: boolean, reason?: string): PersonAction => ({
+    kind: spec.key,
+    grant,
+    ...(reason !== undefined && { reason }),
+  });
+  let buttons: LeverButton[] = [];
+  if (!editor && can.grant.ok) {
+    buttons = [{ id: spec.key, label: 'Grant', opens: { kind: 'now', action: act(true) } }];
+  } else if (editor && can.revoke.ok) {
+    buttons = [
+      {
+        id: spec.key,
+        label: word,
+        opens: {
+          kind: 'reason',
+          ask: {
+            title: opts.self ? spec.stepDownTitle : spec.revokeTitle,
+            description: spec.offBody(shownName(p)),
+            confirm: word,
+            action: (reason) => act(false, reason),
+          },
+        },
+      },
+    ];
+  } else if (editor && last) {
+    buttons = [{ id: spec.key, label: word, refused: spec.last }];
+  }
+  return {
+    key: spec.key,
+    label: spec.label,
+    status: editor ? (last ? spec.onlyOne : spec.on) : 'Off',
+    tone: editor ? 'ok' : 'quiet',
+    ...(editor && { second: sinceWords(since, sinceCapped, opts.now, opts.timeZone) }),
+    buttons,
+  };
+}
+
+/**
+ * "Account": the role, ledger editing, expensive runs, the suspension, the ban, and what is on the
+ * record.
+ */
 export function accountRows(
   p: PersonRead,
   opts: {
@@ -288,44 +391,11 @@ export function accountRows(
   });
 
   if (p.ledger !== null && can.ledger !== null) {
-    const { editor, last, since, sinceCapped } = p.ledger;
-    const word = opts.self ? 'Step down' : 'Revoke';
-    let buttons: LeverButton[] = [];
-    if (!editor && can.ledger.grant.ok) {
-      buttons = [
-        {
-          id: 'ledger',
-          label: 'Grant',
-          opens: { kind: 'now', action: { kind: 'ledger', grant: true } },
-        },
-      ];
-    } else if (editor && can.ledger.revoke.ok) {
-      buttons = [
-        {
-          id: 'ledger',
-          label: word,
-          opens: {
-            kind: 'reason',
-            ask: {
-              title: opts.self ? WORDS.stepDownTitle : WORDS.revokeLedgerTitle,
-              description: WORDS.ledgerOffBody(shownName(p)),
-              confirm: word,
-              action: (reason) => ({ kind: 'ledger', grant: false, reason }),
-            },
-          },
-        },
-      ];
-    } else if (editor && last) {
-      buttons = [{ id: 'ledger', label: word, refused: LAST_EDITOR }];
-    }
-    rows.push({
-      key: 'ledger',
-      label: 'Ledger editing',
-      status: editor ? (last ? 'On · the only editor' : 'On') : 'Off',
-      tone: editor ? 'ok' : 'quiet',
-      ...(editor && { second: sinceWords(since, sinceCapped, opts.now, opts.timeZone) }),
-      buttons,
-    });
+    rows.push(grantRow(GRANT_ROWS.ledger, p.ledger, can.ledger, p, opts));
+  }
+  // The expensive-runs row (D425), the ledger's twin: a holder's to see and to change.
+  if (p.expensive !== null && can.expensive !== null) {
+    rows.push(grantRow(GRANT_ROWS.expensive, p.expensive, can.expensive, p, opts));
   }
 
   const note = p.statusNote;

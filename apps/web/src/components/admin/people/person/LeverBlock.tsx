@@ -257,7 +257,10 @@ export function LeverBlock({
             !shown.item.needsReason
               ? WORDS.makeAdminBody
               : shown.item.note !== null
-                ? WORDS.demoteWithLedgerBody(ROLE_WORDS[person.role].toLowerCase())
+                ? WORDS.demoteWithLedgerBody(
+                    ROLE_WORDS[person.role].toLowerCase(),
+                    shown.item.loses ?? undefined,
+                  )
                 : WORDS.demoteBody(ROLE_WORDS[person.role].toLowerCase())
           }
           confirm={shown.item.label}

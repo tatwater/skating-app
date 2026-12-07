@@ -1,3 +1,4 @@
+import { EXPENSIVE_RUN_REFUSAL } from '@skating/core';
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { expect, userEvent, waitFor, within } from 'storybook/test';
 
@@ -122,6 +123,8 @@ export const RefusedJulyPassGoing = refused('july');
 export const RefusedThisWeek = refused('recent');
 export const RefusedNoPermission = refused('role');
 export const RefusedThisWeekLight: Story = { ...light, ...refused('recent') };
+/** The expensive-runs grant taken while the page was open: the server's refusal, a toast (D425). */
+export const RefusedGrantTaken = refused('grant');
 
 /** The read already knows (a dry run finished today): disabled, its reason a tooltip, never a toast. */
 export const HeldThisWeek: Story = {
@@ -167,6 +170,60 @@ export const WithoutTheCapability: Story = {
   play: async ({ canvasElement }) => {
     await expect(within(boardOf(canvasElement)).queryByRole('button')).toBeNull();
   },
+};
+
+/**
+ * An admin without expensive runs (D425): *Dry run now* drawn, disabled, still reachable by keyboard;
+ * its tooltip and its accessible description say what it needs and where it is given.
+ */
+export const LockedDryRun: Story = {
+  args: { read: SEASONS_FRESH, canRunExpensive: false },
+  play: async ({ canvasElement }) => {
+    const press = pressOf(canvasElement);
+    await expect(press).toHaveAttribute('aria-disabled', 'true');
+    await expect(press).toHaveAccessibleDescription(EXPENSIVE_RUN_REFUSAL);
+    press.focus();
+    await expect(press).toHaveFocus();
+    await waitFor(() =>
+      expect(
+        canvasElement.ownerDocument.body.querySelector('[data-slot="tooltip-body"]'),
+      ).toHaveTextContent(EXPENSIVE_RUN_REFUSAL),
+    );
+    await userEvent.click(press);
+    await expect(boardOf(canvasElement)).toHaveAttribute('data-calls', '');
+    await expect(
+      canvasElement.ownerDocument.body.querySelector('[data-slot="dry-run-confirm"]'),
+    ).toBeNull();
+  },
+};
+export const LockedDryRunLight: Story = {
+  ...light,
+  args: LockedDryRun.args,
+  play: LockedDryRun.play,
+};
+
+/** A stopped pass, seen by an admin without expensive runs: someone who has it has to press it. */
+export const LockedResume: Story = {
+  args: { which: 'recurrence', read: SEASONS_STOPPED, canRunExpensive: false },
+  play: async ({ canvasElement }) => {
+    const press = pressOf(canvasElement, W.RESUME);
+    await expect(press).toHaveAttribute('aria-disabled', 'true');
+    await expect(press).toHaveAccessibleDescription(W.RESUME_LOCKED);
+    press.focus();
+    await expect(press).toHaveFocus();
+    await waitFor(() =>
+      expect(
+        canvasElement.ownerDocument.body.querySelector('[data-slot="tooltip-body"]'),
+      ).toHaveTextContent(W.RESUME_LOCKED),
+    );
+    await userEvent.click(press);
+    await expect(boardOf(canvasElement)).toHaveAttribute('data-calls', '');
+  },
+};
+export const LockedResumeLight: Story = {
+  ...light,
+  args: LockedResume.args,
+  play: LockedResume.play,
 };
 
 /** A phone's 360: the confirm fits. */

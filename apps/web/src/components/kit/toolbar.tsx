@@ -4,6 +4,7 @@ import {
   type ReactNode,
   type RefObject,
   useCallback,
+  useId,
   useLayoutEffect,
   useRef,
   useState,
@@ -172,21 +173,39 @@ type ToolbarKeyButtonProps = Omit<ToolbarButtonProps, 'children'> & {
 /**
  * An action-bar button: the label, its key as a key chip, and its tooltip. The key is announced as
  * the button's shortcut (`aria-keyshortcuts`); the chip itself is hidden from a reader, so the
- * button's name is its label alone.
+ * button's name is its label alone. A disabled one stays focusable (the toolbar's default) and its
+ * tooltip — why it can't be pressed — is also its accessible description, so a reader hears why.
  */
 function ToolbarKeyButton({ label, hotkey, what, ...props }: ToolbarKeyButtonProps) {
+  const whyId = useId();
+  const why = props.disabled === true;
   return (
-    <Tooltip>
-      <TooltipTrigger render={<ToolbarButton aria-keyshortcuts={hotkey ?? undefined} {...props} />}>
-        {label}
-        {hotkey !== null && (
-          <Kbd variant="dim" aria-hidden="true">
-            {hotkey}
-          </Kbd>
-        )}
-      </TooltipTrigger>
-      <TooltipContent title={label}>{what}</TooltipContent>
-    </Tooltip>
+    <>
+      <Tooltip>
+        <TooltipTrigger
+          render={
+            <ToolbarButton
+              aria-keyshortcuts={hotkey ?? undefined}
+              {...(why && { 'aria-describedby': whyId })}
+              {...props}
+            />
+          }
+        >
+          {label}
+          {hotkey !== null && (
+            <Kbd variant="dim" aria-hidden="true">
+              {hotkey}
+            </Kbd>
+          )}
+        </TooltipTrigger>
+        <TooltipContent title={label}>{what}</TooltipContent>
+      </Tooltip>
+      {why && (
+        <span id={whyId} className="sr-only">
+          {what}
+        </span>
+      )}
+    </>
   );
 }
 

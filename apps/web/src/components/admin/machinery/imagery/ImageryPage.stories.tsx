@@ -1,3 +1,4 @@
+import { EXPENSIVE_RUN_REFUSAL } from '@skating/core';
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { expect, userEvent, waitFor, within } from 'storybook/test';
 
@@ -381,6 +382,37 @@ export const RetryFailed: Story = {
     await waitFor(() => expect(calls.sent.map((c) => c.write)).toEqual(['retryFailed']));
     await within(document.body).findByText('1 failed cut is back in line');
   },
+};
+
+/**
+ * An admin without expensive runs (D425): *Retry failed* drawn, disabled but focusable, its tooltip
+ * and its description saying what it needs; *Pause* as ever.
+ */
+export const RetryLocked: Story = {
+  args: { calls: { sent: [], undone: [] }, noExpensive: true },
+  play: async ({ canvasElement, args }) => {
+    const bar = within(canvasElement).getByRole('toolbar', { name: 'This season' });
+    const retry = within(bar).getByRole('button', { name: /Retry failed/ });
+    await expect(retry).toHaveAttribute('aria-disabled', 'true');
+    await expect(retry).toHaveAccessibleDescription(EXPENSIVE_RUN_REFUSAL);
+    retry.focus();
+    await expect(retry).toHaveFocus();
+    await waitFor(() =>
+      expect(document.body.querySelector('[data-slot="tooltip-body"]')).toHaveTextContent(
+        EXPENSIVE_RUN_REFUSAL,
+      ),
+    );
+    await userEvent.click(retry);
+    await expect((args.calls as ImageryCalls).sent).toEqual([]);
+    await expect(within(bar).getByRole('button', { name: /Pause/ })).not.toHaveAttribute(
+      'aria-disabled',
+      'true',
+    );
+  },
+};
+export const RetryLockedLight: Story = {
+  ...RetryLocked,
+  globals: { surface: 'admin', mode: 'light' },
 };
 
 /** *Run now* on the poll, while imagery runs. */

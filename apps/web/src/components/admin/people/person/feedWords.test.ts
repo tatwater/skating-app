@@ -60,6 +60,8 @@ describe('a feed row in words', () => {
     expect(say({ action: 'revoke_role' })).toBe('Made Rob Tremblay a skater');
     expect(say({ action: 'grant_ledger_editor' })).toBe('Gave Rob Tremblay ledger editing');
     expect(say({ action: 'revoke_ledger_editor' })).toBe('Took ledger editing from Rob Tremblay');
+    expect(say({ action: 'grant_expensive_runs' })).toBe('Gave Rob Tremblay expensive runs');
+    expect(say({ action: 'revoke_expensive_runs' })).toBe('Took expensive runs from Rob Tremblay');
     expect(say({ action: 'erase' })).toBe('Erased an account · Rob Tremblay');
   });
 
@@ -176,6 +178,13 @@ describe('the receipt', () => {
     });
     expect(say({ kind: 'ledger', grant: false, reason: 'x' })).toEqual({
       title: 'Sarah Berman can’t edit the ledger',
+    });
+    expect(say({ kind: 'expensive', grant: true })).toEqual({
+      title: 'Sarah Berman can start expensive runs',
+      description: 'They can give it to other admins too',
+    });
+    expect(say({ kind: 'expensive', grant: false, reason: 'x' })).toEqual({
+      title: 'Sarah Berman can’t start expensive runs',
     });
     for (const a of [
       { kind: 'lift' },

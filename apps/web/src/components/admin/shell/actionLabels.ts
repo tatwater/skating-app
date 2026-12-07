@@ -71,6 +71,8 @@ const VERB: Record<AuditAction, string> = {
   revoke_role: 'Revoked a role',
   grant_ledger_editor: 'Gave ledger editing',
   revoke_ledger_editor: 'Took ledger editing',
+  grant_expensive_runs: 'Gave expensive runs',
+  revoke_expensive_runs: 'Took expensive runs',
   set_posting_permission: 'Changed posting rights',
   promote_body_feature: 'Promoted a hazard to a known feature',
   demote_body_feature: 'Demoted a known feature',

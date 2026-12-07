@@ -1,3 +1,4 @@
+import { EXPENSIVE_RUN_REFUSAL } from '@skating/core';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { ConvexError } from 'convex/values';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -51,10 +52,12 @@ function Harness({
   which,
   seasons,
   canPress = true,
+  canRunExpensive = true,
 }: {
   which: 'standing' | 'recurrence';
   seasons: RolloverSeasonsRead | null | undefined;
   canPress?: boolean;
+  canRunExpensive?: boolean;
 }) {
   const writes = useRolloverWrites({ server: { dryRunStanding, resumePass }, announce });
   return (
@@ -64,6 +67,7 @@ function Harness({
       now={NOW}
       onSelect={onSelect}
       canPress={canPress}
+      canRunExpensive={canRunExpensive}
       writes={writes}
       timeZone={ZONE}
     />
@@ -280,6 +284,64 @@ describe('Resume the pass', () => {
     fireEvent.click(screen.getByRole('button', { name: W.RESUME }));
     await flush();
     expect(toasts).toHaveBeenCalledWith(expect.objectContaining({ title: W.NOT_RESUMED }));
+    expect(onSelect).not.toHaveBeenCalled();
+  });
+});
+
+describe('an admin without expensive runs (D425)', () => {
+  it.each([
+    ['standing', W.DRY_RUN, SEASONS_FRESH, EXPENSIVE_RUN_REFUSAL],
+    ['recurrence', W.RESUME, SEASONS_STOPPED, W.RESUME_LOCKED],
+  ] as const)(
+    '%s: drawn disabled, reachable by keyboard, its reason read and shown on focus',
+    async (which, name, seasons, why) => {
+      mount({ which, seasons, canRunExpensive: false });
+      const button = screen.getByRole('button', { name });
+      expect(button).toHaveAttribute('aria-disabled', 'true');
+      // Focusable while disabled: it stays in the tab order.
+      expect(button).not.toHaveAttribute('disabled');
+      act(() => button.focus());
+      expect(button).toHaveFocus();
+      // A screen reader hears why with the name.
+      expect(button).toHaveAccessibleDescription(why);
+      // The tooltip says it too, on focus.
+      fireEvent.focus(button);
+      await waitFor(() =>
+        expect(document.querySelector('[data-slot=tooltip-body]')).toHaveTextContent(why),
+      );
+      fireEvent.click(button);
+      await flush();
+      expect(dialog()).toBeNull();
+      expect(dryRunStanding).not.toHaveBeenCalled();
+      expect(resumePass).not.toHaveBeenCalled();
+      expect(toasts).not.toHaveBeenCalled();
+    },
+  );
+
+  it('the grant comes first: locked even where the read would refuse it for its own reason', () => {
+    mount({ which: 'standing', seasons: SEASONS, canRunExpensive: false });
+    expect(screen.getByRole('button', { name: W.DRY_RUN })).toHaveAccessibleDescription(
+      EXPENSIVE_RUN_REFUSAL,
+    );
+  });
+
+  it('Resume the pass stays hidden while the pass hasn’t stopped, grant or not', () => {
+    const { container } = mount({ which: 'recurrence', seasons: SEASONS, canRunExpensive: false });
+    expect(container).toBeEmptyDOMElement();
+  });
+
+  it('the grant taken while the page was open: the server’s refusal is a toast, never inline', async () => {
+    dryRunStanding.mockRejectedValue(new ConvexError(EXPENSIVE_RUN_REFUSAL));
+    resumePass.mockRejectedValue(new ConvexError(EXPENSIVE_RUN_REFUSAL));
+    mount({ which: 'standing', seasons: SEASONS_FRESH });
+    fireEvent.click(press());
+    await flush();
+    fireEvent.click(go());
+    await flush();
+    expect(toasts).toHaveBeenCalledWith(
+      expect.objectContaining({ title: W.NOT_STARTED, description: EXPENSIVE_RUN_REFUSAL }),
+    );
+    expect(document.body).not.toHaveTextContent(EXPENSIVE_RUN_REFUSAL);
     expect(onSelect).not.toHaveBeenCalled();
   });
 });
