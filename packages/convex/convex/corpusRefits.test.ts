@@ -23,6 +23,7 @@ import type { MultiPolygon, Polygon, Position } from 'geojson';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { api, internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
+import { readSnapshot } from './lib/audit';
 import { outlineStamp } from './lib/bodyGeo';
 import { corpusCan } from './lib/corpusRules';
 import {
@@ -33,6 +34,7 @@ import {
 } from './lib/corpusRules/refits';
 import { bayTaskDrift, laneCountDrift } from './lib/corpusTaskRepair';
 import {
+  currentRefitRow,
   leaveBodyTasks,
   planBodyTasks,
   planSubAreaTask,
@@ -42,9 +44,13 @@ import {
 } from './lib/corpusTasks';
 import { taskLaneItemOf, taskRowOf } from './lib/corpusTaskViews';
 import { HOLDS_SCAN } from './lib/corpusViews/refits';
+import { inboxBatch } from './lib/inboxItems';
+import { mergeLoadOf, refitRowCost } from './lib/mergeLoad';
 import { REFIT_ASKED_AGAIN, REFIT_SHORE_MOVED, REFIT_UNDO_OF_UNDO } from './lib/undoHandlersCorpus';
 import schema from './schema';
-import { reclipSubAreasToParent } from './subAreas';
+import { putBackRefitRow, reclipSubAreasToParent } from './subAreas';
+import { UNMERGE_ROW_STEPS } from './unmerge';
+import type { MergeChangeSet, MergeRowAfter } from './waterBodies';
 
 const modules = import.meta.glob('./**/*.*s');
 
@@ -1128,5 +1134,253 @@ describe('a bay’s rename (GR17: a re-fit is found by its bay’s names)', () =
     const [task] = await openRefit(t, bay);
     expect(task?.searchText).toBe('Echo Cove');
     await settledState(t, bay);
+  });
+});
+
+describe('the side row through a merge and its unmerge, and a review asked again', () => {
+  /** The second lake (`way/2`) with its east shore at `maxLng`, the merges' survivor. */
+  async function survivorAt(t: T, maxLng: number) {
+    await reimport(t, lakeAt(maxLng), 'campaign-base', 'way/2');
+    return (await t.run((ctx) =>
+      ctx.db
+        .query('waterBodies')
+        .withIndex('by_external_id', (q) => q.eq('source', 'osm').eq('externalId', 'way/2'))
+        .first(),
+    )) as Doc<'waterBodies'>;
+  }
+  const drain = (t: T) => t.finishAllScheduledFunctions(vi.runAllTimers);
+
+  test('an unmerge puts back the side row its merge replaced', async () => {
+    const { t, mod, lake, bay } = await cornerBay();
+    await reimport(t, lakeAt(HELD_BACK));
+    const [before] = await sideRowOf(t, bay);
+    expect(before).toMatchObject({ outcome: 'kept', cause: 'campaign', waterBodyId: lake });
+    // A survivor whose shore is further out again: the merge asks `kept` against it.
+    const survivor = await survivorAt(t, -72.25);
+    const merged = await mod.as.mutation(api.waterBodies.merge, {
+      survivorId: survivor._id,
+      loserId: lake,
+    });
+    await drain(t);
+    expect((await sideRowOf(t, bay))[0]).toMatchObject({
+      cause: 'merge',
+      waterBodyId: survivor._id,
+    });
+    await mod.as.mutation(api.undo.run, { actionId: merged.actionId, reason: 'Not the same' });
+    await drain(t);
+    const back = await bayOf(t, bay);
+    expect(back.waterBodyId).toBe(lake);
+    expect(back.mouthReview?.outcome).toBe('kept');
+    const rows = await sideRowOf(t, bay);
+    expect(rows).toHaveLength(1);
+    const { _id: _a, _creationTime: _b, ...wanted } = before as Doc<'subAreaRefits'>;
+    const { _id: _c, _creationTime: _d, ...got } = rows[0] as Doc<'subAreaRefits'>;
+    expect(got).toEqual(wanted);
+    // The review the unmerge put back reads as its own again: *Take the re-fit* offered.
+    const read = await t.run((ctx) => currentRefitRow(ctx, back));
+    expect(read?._id).toBe(rows[0]?._id);
+    await settledState(t, bay);
+  });
+
+  test('a review written since on a field the merge didn’t touch keeps its own row through the unmerge', async () => {
+    const { t, mod, lake, bay } = await cornerBay();
+    await reimport(t, lakeAt(HELD_BACK));
+    const survivor = await survivorAt(t, -72.25);
+    const merged = await mod.as.mutation(api.waterBodies.merge, {
+      survivorId: survivor._id,
+      loserId: lake,
+    });
+    await drain(t);
+    // A campaign on the survivor leaves the mouth stale: an islet at its south end, the south shore
+    // moved off it. The outline and the mouth stay as the merge left them.
+    const stale: Polygon = {
+      type: 'Polygon',
+      coordinates: [
+        rect(-73.5, 43.98, -72.25, 45.0).coordinates[0] as Position[],
+        rect(-72.702, 43.998, -72.698, 44.002).coordinates[0] as Position[],
+      ],
+    };
+    await reimport(t, stale, 'campaign-2026-11-01', 'way/2');
+    const asked = await bayOf(t, bay);
+    expect(asked.mouthStale).toBeDefined();
+    const [own] = await sideRowOf(t, bay);
+    expect(own).toMatchObject({ outcome: 'stale', cause: 'campaign' });
+    await mod.as.mutation(api.undo.run, { actionId: merged.actionId, reason: 'Not the same' });
+    await drain(t);
+    const back = await bayOf(t, bay);
+    expect(back.waterBodyId).toBe(lake);
+    expect(back.mouthStale).toBe(asked.mouthStale);
+    // The stale question keeps the row it was asked with, never the held-back one from before the merge.
+    const rows = await sideRowOf(t, bay);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]?._id).toBe(own?._id);
+    expect(rows[0]).toMatchObject({ outcome: 'stale', cause: 'campaign' });
+  });
+
+  test('a merge asking a survivor’s own bay the same question keeps its record (no merge row to undo)', async () => {
+    const { t, mod, lake, bay } = await cornerBay();
+    await reimport(t, lakeAt(HELD_BACK));
+    const [own] = await sideRowOf(t, bay);
+    // A loser beside it: the lake survives, its shore unchanged, and its bay is re-clipped against it.
+    await reimport(t, rect(-73.5, 44.0, -72.6, 45.0), 'campaign-base', 'way/2');
+    const loser = (await t.run((ctx) =>
+      ctx.db
+        .query('waterBodies')
+        .withIndex('by_external_id', (q) => q.eq('source', 'osm').eq('externalId', 'way/2'))
+        .first(),
+    )) as Doc<'waterBodies'>;
+    await mod.as.mutation(api.waterBodies.merge, { survivorId: lake, loserId: loser._id });
+    await drain(t);
+    const rows = await sideRowOf(t, bay);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toEqual(own);
+  });
+
+  test('the put-back inserts a row the bay lost and deletes a twin', async () => {
+    const { t, bay } = await cornerBay();
+    await reimport(t, lakeAt(HELD_BACK));
+    const [own] = (await sideRowOf(t, bay)) as Doc<'subAreaRefits'>[];
+    const { _id, _creationTime, ...fields } = own as Doc<'subAreaRefits'>;
+    await t.run(async (ctx) => {
+      await ctx.db.delete(_id);
+      await putBackRefitRow(ctx, bay, fields);
+    });
+    expect((await sideRowOf(t, bay)).map(({ _id: _a, _creationTime: _b, ...f }) => f)).toEqual([
+      fields,
+    ]);
+    await t.run(async (ctx) => {
+      await ctx.db.insert('subAreaRefits', { ...fields, at: fields.at + 1 });
+      await putBackRefitRow(ctx, bay, { ...fields, outcome: 'refitted' });
+    });
+    const after = await sideRowOf(t, bay);
+    expect(after).toHaveLength(1);
+    expect(after[0]?.outcome).toBe('refitted');
+    await t.run((ctx) => putBackRefitRow(ctx, bay, null));
+    expect(await sideRowOf(t, bay)).toEqual([]);
+  });
+
+  test('a bay put back with its row costs no more than the unmerge page reserves for it', async () => {
+    const { t, mod, lake, bay } = await cornerBay();
+    await reimport(t, lakeAt(HELD_BACK));
+    const survivor = await survivorAt(t, -72.25);
+    const merged = await mod.as.mutation(api.waterBodies.merge, {
+      survivorId: survivor._id,
+      loserId: lake,
+    });
+    await drain(t);
+    const cs = (await t.run((ctx) =>
+      readSnapshot<MergeChangeSet>(ctx, merged.actionId),
+    )) as MergeChangeSet;
+    const S = UNMERGE_ROW_STEPS;
+    const after = (cs.rowsAfter ?? []).find((r) => r.id === bay) as MergeRowAfter;
+    const refitRow = S.refitRowBeforeOf(cs, after);
+    expect(refitRow?.row).toMatchObject({ cause: 'campaign', waterBodyId: lake });
+    const axes = [
+      'bytesRead',
+      'documentsRead',
+      'databaseQueries',
+      'documentsWritten',
+      'bytesWritten',
+    ] as const;
+    const spent = await t.run(async (ctx) => {
+      const at = async () => {
+        const m = await ctx.meta.getTransactionMetrics();
+        return axes.map((k) => m[k].used);
+      };
+      let used: number[] = [];
+      await inboxBatch(ctx, async () => {
+        const before = await at();
+        expect(await S.fieldsBack(ctx, after, S.beforeOf(cs, after), refitRow)).toBe(true);
+        used = (await at()).map((n, i) => n - (before[i] as number));
+      });
+      return used;
+    });
+    for (const [i, k] of axes.entries()) {
+      expect(spent[i], k).toBeLessThanOrEqual(S.BAY_REFIT_ROW_COST[k]);
+    }
+    expect((await sideRowOf(t, bay))[0]).toMatchObject({ cause: 'campaign', waterBodyId: lake });
+  });
+
+  test('the merge’s weight estimate charges a chord bay’s side row at the row’s own size', async () => {
+    const { t, lake, bay } = await cornerBay();
+    await reimport(t, lakeAt(HELD_BACK));
+    const survivor = await survivorAt(t, -72.25);
+    const weigh = () =>
+      t.run(async (ctx) => {
+        const loser = (await ctx.db.get(lake)) as Doc<'waterBodies'>;
+        return (await mergeLoadOf(ctx, loser, survivor)).cost;
+      });
+    const [row] = (await sideRowOf(t, bay)) as Doc<'subAreaRefits'>[];
+    const withRow = await weigh();
+    await t.run((ctx) => ctx.db.delete((row as Doc<'subAreaRefits'>)._id));
+    const without = await weigh();
+    const charged = refitRowCost(row as unknown as Record<string, unknown>);
+    expect(withRow.bytesRead - without.bytesRead).toBe(charged.bytesRead);
+    expect(withRow.bytesWritten - without.bytesWritten).toBe(charged.bytesWritten);
+    expect(charged.bytesRead).toBeGreaterThan(0);
+  });
+
+  test('a row left by an undone merge never reads as a later review of the same outcome', async () => {
+    const { t, mod, lake, bay } = await cornerBay();
+    // Applied unseen on the lake: a `refitted` review, its row the campaign's.
+    await reimport(t, lakeAt(APPLIED));
+    const [own] = await sideRowOf(t, bay);
+    // A survivor 0.05° further in: the merge re-fits the bay again and writes its own `refitted` row.
+    const survivor = await survivorAt(t, -72.65);
+    const first = await mod.as.mutation(api.waterBodies.merge, {
+      survivorId: survivor._id,
+      loserId: lake,
+    });
+    await drain(t);
+    expect((await sideRowOf(t, bay))[0]).toMatchObject({ outcome: 'refitted', cause: 'merge' });
+    await mod.as.mutation(api.undo.run, { actionId: first.actionId, reason: 'Not the same' });
+    await drain(t);
+    // The survivor's shore moves to the lake's, so a second merge carries the bay over and asks
+    // nothing new: the bay's review is still the campaign's.
+    await reimport(t, lakeAt(APPLIED), 'campaign-2026-11-01', 'way/2');
+    await mod.as.mutation(api.waterBodies.merge, { survivorId: survivor._id, loserId: lake });
+    await drain(t);
+    const now = await bayOf(t, bay);
+    expect(now).toMatchObject({ waterBodyId: survivor._id, mouthReview: { outcome: 'refitted' } });
+    // The undone merge's figures never stand for it: the row is the campaign's own.
+    const [row] = await sideRowOf(t, bay);
+    expect(row).toMatchObject({ cause: 'campaign', campaignId: own?.campaignId, at: own?.at });
+    const read = await t.run((ctx) => currentRefitRow(ctx, now));
+    expect(read?.cause).not.toBe('merge');
+    await settledState(t, bay);
+  });
+
+  test('a review asked again whose only change is nested (the old shore) rewrites its row', async () => {
+    const { t, bay } = await cornerBay();
+    await reimport(t, lakeAt(HELD_BACK));
+    const [before] = await sideRowOf(t, bay);
+    // The same campaign sent again with a small island near the bay, outside its re-fit's water: the
+    // re-fit, its figures, the mouth's move and the campaign are as before; the shore it moved from is
+    // the held-back one now, not the drawn one.
+    const island: Polygon = {
+      type: 'Polygon',
+      coordinates: [
+        lakeAt(HELD_BACK).coordinates[0] as Position[],
+        [
+          [-72.9, 44.4],
+          [-72.9, 44.405],
+          [-72.89, 44.405],
+          [-72.89, 44.4],
+          [-72.9, 44.4],
+        ],
+      ],
+    };
+    await reimport(t, island);
+    const [row, ...more] = await sideRowOf(t, bay);
+    expect(more).toEqual([]);
+    expect(row).toMatchObject({
+      outcome: 'kept',
+      campaignId: before?.campaignId,
+      areaRatio: before?.areaRatio,
+      overlap: before?.overlap,
+      notKept: before?.notKept,
+    });
+    expect(row?.shoreBefore).not.toEqual(before?.shoreBefore);
+    expect(JSON.stringify(row?.shoreBefore)).toContain(`[${HELD_BACK},`);
   });
 });

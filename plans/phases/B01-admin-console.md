@@ -14268,7 +14268,7 @@ build, Co26–Co31 from 7c's and Co32–Co37 from 7d's (*What the build found (B
 | Co25 | The console map's zoom-out stops at its fence before its floor: the fence holds the framed view (a step and a half in from the floor), and MapLibre clamps a view to the fence before the floor, so wherever the framed view fills the fence on an axis (the narrow console, a long thin body) the operator can't zoom out past the framing, and the − button stays live (`atMinZoom` reads only the floor) while each press does nothing. Hiding and showing the narrow pane leaves the camera where MapLibre clamped it at 400 × 300 (about 0.34 in), the same seam | *The last round* (7a), *2026-11-27: the narrow console frames its body* | a build (a fence that holds the floor's view) | nothing | open |
 | Co26 | **A campaign line whose lake has more than 16 chord-drawn bays to re-fit is refused.** A moved shore re-derives every chord bay on its lake (D215); after B01-7c's windowed clip a bay costs ~15 ms on a local backend (32 bays 517 ms, 48 ~750 ms, 64 ~1.06 s, 80 timed out of a mutation's 1 s). Past `CHORD_REDERIVES_PER_LOAD_LINE` (16, the governor's interim of 2026-11-29: the 32 first set rested on one local measurement of that lake's line alone, and a cloud batch shares its second with up to 149 other lines, so 16 keeps a real ~2× margin until it is measured) `importCanonical` skips the line before any write, names it in the run's `unresolved` (*"<lake> has N chord-drawn bays to re-fit to its new shore, more than the 16 one load can take, so its outline was left as it was. Re-fitting that many in steps isn't built yet."*) and `tooManyBays` (which `load.ts` counts and names), and re-affirms it as a cap's skip is: the lake keeps its old shore and its bays still fit it. A refused line skips the whole record, so such a lake takes no name, class or flag from any campaign until the fix; a merge into such a lake re-derives every chord bay with no guard (a timeout refuses the merge whole, never half). Dev has one chord bay in all. Owed: **measure a 150-line batch holding one 16-bay and one 32-bay lake on dev**, and set the cap from it; the fix is the re-derivation in steps (a paged, idempotent job per lake, `jobFailures` park and retry, an owed bay marked so it never reads as fitting) — ~400+ lines with its tests, deferred | *What the build found (B01-7c)* | a build (the re-fit in steps); a measurement on dev | nothing today | open |
 | Co27 | **A page of Name or Class conflicts across many large lakes reads each lake whole.** 7a's rows read the body for its claims and names; a page of 100 conflicts each on a ~1 MiB lake would pass a query's 16 MiB. B01-7c gave Chord re-fits' rows the library row instead (they need nothing the library row lacks); 7b's Duplicates and Orphan bays were already bounded. The conflicts' rows need the claims, which the library row doesn't carry | *What the build found (B01-7c)* | a build (claims on a light row) | nothing on dev's data (conflicts sit mostly on small bodies) | open |
-| Co28 | **An unmerge puts back a bay's re-fit review but not the side row the merge replaced.** A merge re-derives a moved bay against the survivor's shore and replaces its `subAreaRefits` row; the unmerge restores the bay and its older review, not the row. Safe since 7c's review fix (`refitRowStands`: a side row stands only on its bay's lake), so such a review offers only *Keep as it is* and its figures read *Not recorded*. Restoring the row widens the merge's change set | *What the build found (B01-7c)* | a build (the merge's change set) | nothing | open |
+| Co28 | **An unmerge puts back a bay's re-fit review but not the side row the merge replaced.** A merge re-derives a moved bay against the survivor's shore and replaces its `subAreaRefits` row; the unmerge restores the bay and its older review, not the row. Safe since 7c's review fix (`refitRowStands`: a side row stands only on its bay's lake), so such a review offers only *Keep as it is* and its figures read *Not recorded*. Restoring the row widens the merge's change set | *What the build found (B01-7c)* | a build (the merge's change set) | nothing | closed (2026-12-06) — the merge's change set records each re-derived bay's side row as it stood (`refitRowsBefore`), and the unmerge puts it back with the bay; see *Found after the merge* (B01-7c) |
 | Co29 | **A re-fit applied again while a `refitted` review is unanswered writes no new side row**, so the review's figures (area, overlap, mouth moved, the old shore) describe the earlier re-fit. Needs a rule for the outline the second re-fit didn't keep | *What the build found (B01-7c)* | a build (a rule, then the write) | nothing (dev has one chord bay) | open |
 | Co30 | **Undoing *Take the re-fit* doesn't bring back landmarks the re-fit retired**, as a redraw's undo doesn't (a bay's creation's undo does) | *What the build found (B01-7c)* | a build (the retirements in the settle's change set) | nothing | open |
 | Co31 | **What board 4.7 draws that 7c doesn't:** the status bar's *Names loaded 12 Oct* (the bar keeps *Last campaign*; the place-name load's run row isn't read for it) and the *Filter ▾* menu (as 7a's Co14) | *What the build found (B01-7c)*, *Differences from boards 4.6, 4.7 and 4.2's email facts* | a build, or the founder accepting them | nothing | open |
@@ -20200,6 +20200,57 @@ counts wait on the founder's load.
 the ~5,000-line guideline and inside the plan's ~18,900–21,900: one PR because the old place-names page
 retires with the lane that replaces it, and the two lanes share the seams, the task writer's branches
 and the census.
+
+**Found after the merge: the side row through an unmerge, and a review asked again** (2026-12-06,
+found while fixing the re-fit property's flaky case, #235; each proven by a `convex-test` that failed
+first):
+
+- **A row left by an undone merge could stand for a later review.** A merge re-derives a moved chord
+  bay against the survivor's shore and replaces its side row (GR20: one a bay); the unmerge put the bay
+  and its older review back and left the merge's row on the survivor. `refitRowStands` passed over it
+  while the bay was elsewhere, but a later merge onto that lake that asked nothing new brought the bay
+  back to it, and when its outcome matched the review's and it was unanswered the lane read the undone
+  merge's figures — cause, date, area, overlap, the outline not kept, the mouth's move — as the
+  review's own, and *Take the re-fit* would have offered that merge's re-fit.
+- **The review an unmerge put back had no record** (Co28): *Keep as it is* only, every figure *Not
+  recorded*.
+- **One cause, one fix.** The merge's change set now records, for each bay it changed whose side row
+  its re-derivation replaced or wrote, the row as it stood before (`refitRowsBefore`, `null` for none),
+  and the unmerge puts that row back — whole, its answer too, or deletes the merge's when there was
+  none — with the bay, in the same page, when the bay itself is put back and either its question went
+  back with it or the row is still one the merge wrote, answered since or not (`putBackRefitRow`). A
+  question written since with a row of its own (a campaign's stale mouth on the survivor) keeps it.
+  The row follows the review it records: the unmerge puts the review back, so it puts its record back.
+  A survivor's own bay is no longer rewritten by a merge at all: re-asked the same question against
+  the shore it already stood on (a merge never moves the survivor's outline), its row keeps its
+  campaign and old shore instead of becoming a merge's, so an unmerge has nothing of the merge's to
+  undo there either.
+  Chosen over making rows self-identifying (a review stamp on bay and row) because that is two widened
+  tables and still leaves the restored review with no record. A change set recorded before this has no
+  list, and its unmerge leaves the row as before (safe since `refitRowStands`, unless that bay is later
+  carried back as above). The change set grows by one side row a bay the merge re-asked (a row holds
+  one bay-sized outline and, from a campaign, the old shore near the bay); it shares the ceiling the
+  bays' own before-images already meet, the 16 parts the unmerge reads (`CHANGE_SET_PARTS_MAX`, about
+  3.2 MB), past which an unmerge is refused as a record with parts missing. The merge's weight
+  estimate (`mergeLoad`) charges each live chord bay's row at its own size (`refitRowCost`: it can
+  outweigh the bay), and an unmerge page a
+  bay with a row to put back the row's reads and writes (measured against its reservation). Not proven
+  on a local backend at the merge's own refusal: dev's corpus has one chord bay.
+- **A review asked again kept a stale row when only a nested field moved.** `sameRefitRecord` compared
+  with `JSON.stringify(o, keys)`, whose replacer array filters nested keys too, so a re-ask differing
+  only in the outline not kept, the old shore, the mouth's move or the re-snapped chord kept the last
+  derivation's record (the same campaign sent again over a shore moved near the bay, say: *Shore
+  before* drew the shore before the earlier move). It now compares each field that defines the record
+  (every field but `at` and `settledAt`; a type fails to compile if the table gains one the list
+  misses) whole and at every depth (core's `sameJson`, the unmerge's comparison, moved there).
+- **The re-fit property** no longer excuses rows an unmerge leaves: each unmerge must put back every
+  moved-back bay's row as it was before its merge and leave none of its merge's behind, and a held-back
+  review a campaign asks records that campaign's move — with a new event, the last campaign sent again
+  with an islet near the east bay toggled. Mutation-checked: without the put-back, or with the old
+  comparison, each property draw fails.
+- **Dev:** Chord re-fits had no rows on dev when 7c merged and dev had one chord bay; not re-checked
+  here (nothing in this fix touches dev). What a check and, only if it finds any, a repair would be is
+  Ma266.
 
 #### B01-7d — The Pre-Season Pass (scoped 2026-11-28)
 
@@ -30663,6 +30714,7 @@ Ruling 20's list, with what each design's reading added (8e's from Ma84; 8e-1's 
 | Ma263 | For up to ten minutes after 1 July 00:00 UTC, `seasons` is still asked with the old season (Machinery's read clock, by the governor's call), so the coming July's *Next* row is missing until the clock ticks | B01-8h-2b's review | key the argument on the page's clock at a season's turn, if it matters | open |
 | Ma264 | A restarted July pass's *of N active* counts the bodies its earlier try made dormant (`active = dormant + retained + failed`): true to its list, more than were active when the restart walked | B01-8h-2b's proof | the copy pass (*active when July began*), or carried apart | open |
 | Ma265 | Rollovers' copy for the founder's QA pass: the expense warning and the landing (*What B01-8h-2b's build found*), the tile's large *Didn't run* when one job did and one didn't, *Neither job has started yet*, the seed's tally labels | B01-8h-2b | the founder's QA pass | open |
+| Ma266 | On dev, a read-only check for side rows an unmerge left before the put-back existed: page `subAreaRefits` (one `.paginate()` an execution, a few hundred rows a page, the bay read by id) and count rows with `cause: 'merge'` whose bay is now on another lake or whose merge has an `unmerge_waterbody` row; and re-asked held-back rows can't be told stale without re-deriving. Only if any are found: the same paged walk, dry run first, deleting each such row (the pre-merge row is gone, so the review reads *Not recorded* and offers *Keep as it is*, as before the leftover could stand) | The side row through an unmerge (B01-7c, *Found after the merge*) | the founder's go-ahead for the read | open |
 
 ## Ruled out
 

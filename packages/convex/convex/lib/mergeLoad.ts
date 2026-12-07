@@ -310,7 +310,8 @@ export const PER_ROW: Record<MergeMoveKind | 'survivorSubAreas' | 'survivorLandm
   // look (5) and patched up to three times (re-point, re-derive, delist): 8 reads, 4 writes with its
   // snapshot; calls: 3 patches, its cells' range and up to 8 cell inserts/deletes, a delist's audit row
   // (insert, its target, its link's range and insert, an inline library refresh ≈ 10), and the range
-  // its reports' joins are read by (R12): 26.
+  // its reports' joins are read by (R12): 26. (A chord bay's side row is charged at its own size:
+  // `refitRowCost`.)
   subAreas: () => ({
     reads: 8,
     writes: 4,
@@ -376,6 +377,24 @@ export function rowCost(
   return { ...spend, timeMs: timeOf(spend) + (per.extraMs ?? 0) };
 }
 
+/**
+ * **A chord bay's side row (GR20), at its own size** — it can hold an outline larger than the bay's
+ * (a held-back re-fit) and the old shore near it: read before the move, by the re-derivation's write
+ * and after it (3 reads, 3 ranges), replaced and snapshotted for the unmerge (2 writes, 1 document).
+ */
+export function refitRowCost(row: Record<string, unknown>): MergeCost {
+  const size = getDocumentSize(row as never);
+  const spend = {
+    bytesRead: 3 * size,
+    bytesWritten: 2 * size,
+    documentsRead: 3,
+    documentsWritten: 1,
+    databaseQueries: 3,
+    geometryPoints: 0,
+  };
+  return { ...spend, timeMs: timeOf(spend) };
+}
+
 /** What a merge of these two bodies spends before any row: its fixed part and the bodies' weight. */
 export function baseCost(survivor: Doc<'waterBodies'>, loser: Doc<'waterBodies'>): MergeCost {
   const cost: MergeCost = { ...MERGE_FIXED };
@@ -427,6 +446,7 @@ export async function mergeLoadOf(
   ) as Record<MergeMoveKind, MergeCount>;
   let stopped = !fitsOneTransaction(cost);
 
+  const db = ctx.db;
   /** Stream `rows` into `kind`'s count, charging each; false once the merge is too big. */
   const tally = async (
     kind: MergeMoveKind | 'survivorSubAreas' | 'survivorLandmarks',
@@ -444,6 +464,20 @@ export async function mergeLoadOf(
       if (seen >= limit) break;
       seen++;
       add(cost, rowCost(kind, row, survivorPoints));
+      // A live chord bay's side row, which the merge reads, may rewrite and snapshots (GR20).
+      if (
+        (kind === 'subAreas' || kind === 'survivorSubAreas') &&
+        row.mouth !== undefined &&
+        row.removedAt === undefined
+      ) {
+        const side = await db
+          .query('subAreaRefits')
+          .withIndex('by_sub_area', (q) =>
+            q.eq('subAreaId', row._id as Doc<'waterBodySubAreas'>['_id']),
+          )
+          .first();
+        if (side !== null) add(cost, refitRowCost(side as unknown as Record<string, unknown>));
+      }
       if (into) into.count++;
       if (!fitsOneTransaction(cost)) {
         stopped = true;
@@ -454,7 +488,6 @@ export async function mergeLoadOf(
     return true;
   };
 
-  const db = ctx.db;
   const asRows = <T>(q: AsyncIterable<T>) => q as unknown as AsyncIterable<Record<string, unknown>>;
   // The asks first: their re-keys are the merge's most expensive rows. (A group past RETARGET_CAP
   // always passes a threshold first: 1,000 asks are 10,000 calls.)

@@ -552,8 +552,11 @@ describe('a redraw that answered a review, undone after the shore moved quietly'
  * was derived against: here the review offers *Keep as it is*, and nothing is written outside the lake.
  */
 describe('a side row derived against another lake', () => {
-  test('held back, merged into a lake whose shore runs further, unmerged: the re-fit is not offered', async () => {
-    const { t, mod, lake, bay } = await asked(HELD_BACK);
+  /** Held back, then merged into a lake whose shore runs further: the merge writes its own row. */
+  async function mergedFurther() {
+    const w = await asked(HELD_BACK);
+    const { t, mod, lake } = w;
+    const [own] = await t.run((ctx) => ctx.db.query('subAreaRefits').collect());
     await reimport(t, lakeAt(-72.1), 'campaign-other', 'way/2');
     const other = await lakeIdOf(t, 'way/2');
     const merge = await mod.as.mutation(api.waterBodies.merge, {
@@ -563,16 +566,59 @@ describe('a side row derived against another lake', () => {
     await drain(t);
     const [moved] = await t.run((ctx) => ctx.db.query('subAreaRefits').collect());
     expect(moved).toMatchObject({ cause: 'merge', outcome: 'kept', waterBodyId: other });
+    return { ...w, own: own as Doc<'subAreaRefits'>, merge };
+  }
+  const openTask = (
+    t: Awaited<ReturnType<typeof mergedFurther>>['t'],
+    bay: Id<'waterBodySubAreas'>,
+  ) =>
+    t.run(
+      async (ctx) =>
+        (await ctx.db
+          .query('corpusTasks')
+          .withIndex('by_key', (q) => q.eq('key', refitTaskKeyOf(bay)).eq('status', 'open'))
+          .first()) as Doc<'corpusTasks'>,
+    );
+
+  test('unmerged: the review comes back with its own row, and its own re-fit is offered', async () => {
+    const { t, mod, lake, bay, own, merge } = await mergedFurther();
     await mod.as.mutation(api.undo.run, { actionId: merge.actionId, reason: 'Not the same' });
     await drain(t);
     const back = (await t.run((ctx) => ctx.db.get(bay))) as Doc<'waterBodySubAreas'>;
     expect(back).toMatchObject({ waterBodyId: lake, mouthReview: { outcome: 'kept' } });
-    const task = (await t.run((ctx) =>
-      ctx.db
-        .query('corpusTasks')
-        .withIndex('by_key', (q) => q.eq('key', refitTaskKeyOf(bay)).eq('status', 'open'))
-        .first(),
-    )) as Doc<'corpusTasks'>;
+    const rows = await t.run((ctx) => ctx.db.query('subAreaRefits').collect());
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ cause: 'campaign', waterBodyId: lake, at: own.at });
+    const task = await openTask(t, bay);
+    const item = await mod.as.query(api.corpusTasks.item, { ref: task._id });
+    expect(JSON.stringify(item)).not.toContain('-72.1');
+    // The lake's own re-fit, inside its shore (D10).
+    await mod.as.mutation(api.corpusRefits.settleRefit, { taskId: task._id, take: 'refit' });
+    const taken = (await t.run((ctx) => ctx.db.get(bay))) as Doc<'waterBodySubAreas'>;
+    expect(taken.bbox.maxLng).toBeLessThanOrEqual(-72.3);
+    expect(taken.bbox.maxLng).toBeGreaterThan(-72.5);
+  });
+
+  test('a merge recorded before its change set kept the row: the re-fit is not offered', async () => {
+    const { t, mod, lake, bay, merge } = await mergedFurther();
+    // As a change set from before `refitRowsBefore`: the unmerge has no row to put back.
+    await t.run(async (ctx) => {
+      const [part, ...more] = await ctx.db
+        .query('auditSnapshots')
+        .withIndex('by_action', (q) => q.eq('actionId', merge.actionId))
+        .collect();
+      expect(more).toEqual([]);
+      const { refitRowsBefore, ...older } = (part as Doc<'auditSnapshots'>).payload as {
+        refitRowsBefore?: unknown[];
+      };
+      expect(refitRowsBefore).toHaveLength(1);
+      await ctx.db.patch((part as Doc<'auditSnapshots'>)._id, { payload: older });
+    });
+    await mod.as.mutation(api.undo.run, { actionId: merge.actionId, reason: 'Not the same' });
+    await drain(t);
+    const back = (await t.run((ctx) => ctx.db.get(bay))) as Doc<'waterBodySubAreas'>;
+    expect(back).toMatchObject({ waterBodyId: lake, mouthReview: { outcome: 'kept' } });
+    const task = await openTask(t, bay);
     await expect(
       mod.as.mutation(api.corpusRefits.settleRefit, { taskId: task._id, take: 'refit' }),
     ).rejects.toThrow(REFIT_NOT_OFFERED.takeRefit);

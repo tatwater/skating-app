@@ -396,6 +396,8 @@ const REFIT_WRITERS: Record<string, string> = {
 const REFIT_ROW_HELPERS: Record<string, string> = {
   'subAreas.ts#writeRefitRow': 'the newest review’s row, replaced (GR20)',
   'subAreas.ts#markRefitRowSettled': 'the row answered, or asking again (an undo)',
+  'subAreas.ts#putBackRefitRow':
+    'the row a merge replaced, back with its bay (the unmerge’s `fieldsBack`: it syncs a bay asking nothing, its last page’s re-cell the rest)',
 };
 const REFIT_FIELD = /\b(mouthReview|mouthStale|refitSettled)\b/;
 const REFIT_TABLE = /'subAreaRefits'/;
@@ -426,12 +428,12 @@ function scanRefitText(
     if (REFIT_TABLE.test(body) && REFIT_TABLE_WRITE.test(body))
       rowWriters.add(`${where}#${fn.name}`);
   }
+  // Every file's calls, not only the helper's own: the unmerge calls `putBackRefitRow` from its own.
   for (const helper of Object.keys(REFIT_ROW_HELPERS)) {
     const [file, name] = helper.split('#') as [string, string];
-    if (file !== where) continue;
     for (const m of bare.matchAll(new RegExp(`\\b${name}\\(`, 'g'))) {
       const fn = enclosing(fns, m.index);
-      if (fn === undefined || fn.name === name) continue;
+      if (fn === undefined || (fn.name === name && where === file)) continue;
       const key = `${where}#${fn.name}`;
       helperCalls.set(key, (helperCalls.get(key) ?? true) && syncs(fn));
     }
@@ -451,6 +453,7 @@ test('every write of a bay’s re-fit question calls the bay’s sync, and the w
   expect([...fieldWriters.entries()].filter(([, calls]) => !calls).map(([k]) => k)).toEqual([]);
   expect([...rowWriters].sort()).toEqual(Object.keys(REFIT_ROW_HELPERS).sort());
   expect(helperCalls.size).toBeGreaterThan(0);
+  expect(helperCalls.get('unmerge.ts#fieldsBack')).toBe(true);
   expect([...helperCalls.entries()].filter(([, calls]) => !calls).map(([k]) => k)).toEqual([]);
 });
 
@@ -483,6 +486,16 @@ test('the re-fit lint sees a review written without the sync, a side row written
   });
   expect([...rowWriters].sort()).toEqual(['subAreas.ts#rowWriter', 'subAreas.ts#writeRefitRow']);
   expect(Object.fromEntries(helperCalls)).toEqual({ 'subAreas.ts#caller': false });
+  // A helper called from another file is held to the same rule.
+  const elsewhere = new Map<string, boolean>();
+  scanRefitText(
+    'unmerge.ts',
+    ['async function back(ctx, id) {', '  await putBackRefitRow(ctx, id, null);', '}'].join('\n'),
+    new Map(),
+    new Set(),
+    elsewhere,
+  );
+  expect(Object.fromEntries(elsewhere)).toEqual({ 'unmerge.ts#back': false });
 });
 
 // ── Place names' one writer (B01-7c, GR26) ─────────────────────────────────────────────────────────────

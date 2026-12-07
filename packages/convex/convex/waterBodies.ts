@@ -82,6 +82,7 @@ import {
   referenceLinkError,
   resolveUpsert,
   SATELLITE_IMAGERY_MODES,
+  sameJson,
   satelliteImageryAvailable,
   standingOf,
   stateOfSubdivision,
@@ -209,6 +210,7 @@ import {
   chordLoadRefusal,
   chordRederivationsOf,
   reclipSubAreasToParent,
+  refitRowOf,
   repointSubAreasOnMerge,
   scheduleRestamp,
   subAreasForBody,
@@ -4609,6 +4611,16 @@ export interface MergeChangeSet {
    * from the before-images, and only while each still holds what the merge wrote — never the row.
    */
   rowsAfter?: MergeRowAfter[];
+  /**
+   * Each changed bay's side row (`subAreaRefits`, GR20) the merge's re-derivation replaced or wrote,
+   * as it stood before (`row: null`: the bay had none). A bay the unmerge puts back gets its row back
+   * with it, so the review it restores reads its own record and never the undone merge's. Absent on a
+   * change set from before it was recorded (the unmerge then leaves the row as the merge wrote it).
+   */
+  refitRowsBefore?: {
+    subAreaId: Id<'waterBodySubAreas'>;
+    row: ReturnType<typeof snapshotDoc<Doc<'subAreaRefits'>>> | null;
+  }[];
 }
 
 /** One row's fields as the merge left them (`MergeChangeSet.rowsAfter`). */
@@ -5091,6 +5103,13 @@ export async function mergeBodyInto(
       ...(await landmarksForBody(ctx, loserId)),
       ...(await landmarksForBody(ctx, survivorId)),
     ];
+    // Each live chord bay's side row (GR20) as it stood: the re-clip's re-derivation can replace it,
+    // and the unmerge puts it back with the bay. Only a chord bay's re-derivation writes one.
+    const refitRowBefore = new Map<string, Awaited<ReturnType<typeof refitRowOf>>>();
+    for (const bay of [...subAreasBefore, ...survivorSubAreasBefore]) {
+      if (bay.mouth === undefined || bay.removedAt !== undefined) continue;
+      refitRowBefore.set(bay._id, await refitRowOf(ctx, bay._id));
+    }
 
     // Named sub-areas move too (Decision 11). Leaving them would strand hand-drawn curation on a
     // tombstone whose `isListed` is permanently false — unreachable from the map and the editor, yet
@@ -5346,6 +5365,19 @@ export async function mergeBodyInto(
         changeSet.subAreasDelisted.push(before._id);
       }
       noteAfter(rowAfterOf('waterBodySubAreas', before, after));
+    }
+    // Each changed bay's side row the merge replaced or wrote, as it stood before.
+    changeSet.refitRowsBefore = [];
+    for (const after of changeSet.rowsAfter ?? []) {
+      if (after.table !== 'waterBodySubAreas' || !refitRowBefore.has(after.id)) continue;
+      const subAreaId = after.id as Id<'waterBodySubAreas'>;
+      const before = refitRowBefore.get(subAreaId) ?? null;
+      if (!sameJson(before, await refitRowOf(ctx, subAreaId))) {
+        changeSet.refitRowsBefore.push({
+          subAreaId,
+          row: before === null ? null : snapshotDoc(before),
+        });
+      }
     }
     // Which labels the moves changed, re-read only where a change can be (R12): every one of the
     // loser's, and of the survivor's only the twins they folded into and those retired by this merge

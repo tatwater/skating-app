@@ -46,6 +46,7 @@ import {
   SUB_AREA_MIN_RENDER_ZOOM,
   type SubAreaCandidate,
   type SubAreaMouth,
+  sameJson,
   samplePath,
   searchTextFor,
   seasonEndMs,
@@ -910,18 +911,102 @@ async function writeRefitRow(
   if (onlyIfDiffers && keep !== undefined && extra.length === 0 && sameRefitRecord(keep, row)) {
     return false;
   }
+  // A merge never moves the survivor's outline: a review asked again as it stood, by a merge, of a bay
+  // whose row already stands on that lake was asked against this very shore. Its record stays — the
+  // campaign and the old shore it names with it — so an unmerge has nothing of the merge's to undo. (A
+  // merge's own row is compared as any other: one left by an unmerge recorded before the put-back
+  // existed must not be kept by this.)
+  if (
+    onlyIfDiffers &&
+    cause.kind === 'merge' &&
+    keep !== undefined &&
+    extra.length === 0 &&
+    keep.cause !== 'merge' &&
+    keep.settledAt === undefined &&
+    keep.outcome === outcome &&
+    keep.waterBodyId === subArea.waterBodyId
+  ) {
+    return false;
+  }
   if (keep === undefined) await ctx.db.insert('subAreaRefits', row);
   else await ctx.db.replace(keep._id, row);
   for (const twin of extra) await ctx.db.delete(twin._id);
   return true;
 }
 
-/** Whether a stored side row records what `next` would, its time and its answer aside. */
+/**
+ * **The fields that define a side row's record** (GR20): every field but its time (`at`) and its
+ * answer (`settledAt`). The type below fails to compile when the table gains a field this list leaves
+ * out, so a new figure can't be missed by the comparison.
+ */
+const REFIT_RECORD_FIELDS = [
+  'subAreaId',
+  'waterBodyId',
+  'outcome',
+  'notKept',
+  'drawnSide',
+  'cause',
+  'campaignId',
+  'areaRatio',
+  'overlap',
+  'mouthMoved',
+  'shoreBefore',
+  'refitMouth',
+] as const satisfies readonly (keyof Doc<'subAreaRefits'>)[];
+type UnlistedRefitField = Exclude<
+  keyof Doc<'subAreaRefits'>,
+  '_id' | '_creationTime' | 'at' | 'settledAt' | (typeof REFIT_RECORD_FIELDS)[number]
+>;
+const _everyRefitFieldListed: [UnlistedRefitField] extends [never] ? true : never = true;
+
+/**
+ * Whether a stored side row records what `next` would, its time and its answer aside: each defining
+ * field compared whole, at every depth (an outline, the old shore, the mouth's move), key order aside.
+ */
 function sameRefitRecord(stored: Doc<'subAreaRefits'>, next: Record<string, unknown>): boolean {
-  const { _id, _creationTime, at: _at, settledAt: _s, ...rest } = stored;
-  const { at: _nextAt, ...wanted } = next;
-  const sorted = (o: Record<string, unknown>) => JSON.stringify(o, Object.keys(o).sort());
-  return sorted(rest) === sorted(wanted);
+  const kept = stored as unknown as Record<string, unknown>;
+  return REFIT_RECORD_FIELDS.every((field) => sameJson(kept[field], next[field]));
+}
+
+/** The bay's side row (GR20: one a bay), or `null` while it has none. */
+export function refitRowOf(
+  ctx: QueryCtx,
+  subAreaId: Id<'waterBodySubAreas'>,
+): Promise<Doc<'subAreaRefits'> | null> {
+  return ctx.db
+    .query('subAreaRefits')
+    .withIndex('by_sub_area', (q) => q.eq('subAreaId', subAreaId))
+    .first();
+}
+
+/**
+ * **The bay's side row as it stood before a merge** (the unmerge's, with the bay it puts back): the
+ * row the merge's re-derivation replaced, whole — its answer too — or, with `null`, none (the merge
+ * wrote the bay its first). The row always follows the review the bay carries: the unmerge puts the
+ * bay's review back, so the row the merge wrote for its own question goes with it, and can never
+ * stand later for a review of the same outcome (B01-7 Corpus, the side row through an unmerge).
+ */
+export async function putBackRefitRow(
+  ctx: MutationCtx,
+  subAreaId: Id<'waterBodySubAreas'>,
+  before: Omit<Doc<'subAreaRefits'>, '_id' | '_creationTime'> | null,
+  /** Whether the row as it stands now may be replaced (`null`: there is none); omitted, always. */
+  replaceable?: (now: Doc<'subAreaRefits'> | null) => boolean,
+): Promise<boolean> {
+  const [keep, ...extra] = await ctx.db
+    .query('subAreaRefits')
+    .withIndex('by_sub_area', (q) => q.eq('subAreaId', subAreaId))
+    .take(2);
+  if (replaceable !== undefined && !replaceable(keep ?? null)) return false;
+  if (before === null) {
+    if (keep !== undefined) await ctx.db.delete(keep._id);
+  } else if (keep === undefined) {
+    await ctx.db.insert('subAreaRefits', before);
+  } else {
+    await ctx.db.replace(keep._id, before);
+  }
+  for (const twin of extra) await ctx.db.delete(twin._id);
+  return true;
 }
 
 /**
