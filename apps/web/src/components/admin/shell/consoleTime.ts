@@ -2,6 +2,14 @@ import type { api } from '@skating/convex/api';
 import { celsiusToFahrenheit, seasonOf, winterWords } from '@skating/core';
 import type { FunctionReturnType } from 'convex/server';
 import type { TapeMark } from '@/components/kit/top-bar-parts';
+import {
+  calendarDayMonth,
+  clock,
+  isoDay as dateKey,
+  dayMonth,
+  dayNumber,
+  weekday,
+} from './timeWords';
 
 /**
  * The console's clock words: the season tape in the top bar, and the time column of a History row.
@@ -9,25 +17,6 @@ import type { TapeMark } from '@/components/kit/top-bar-parts';
  */
 
 const DAY_MS = 86_400_000;
-
-/**
- * The short months, written out rather than asked of `Intl`: ICU's `en-GB` writes September as
- * "Sept" in current releases and "Sep" in older ones, and the console writes it one way.
- */
-const MONTHS = [
-  'Jan',
-  'Feb',
-  'Mar',
-  'Apr',
-  'May',
-  'Jun',
-  'Jul',
-  'Aug',
-  'Sep',
-  'Oct',
-  'Nov',
-  'Dec',
-] as const;
 
 /** What `seasonWatch.tape` sends: the watch's record days, for the tape's marks and badge. */
 export type TapeFacts = FunctionReturnType<typeof api.seasonWatch.tape>;
@@ -51,10 +40,7 @@ export type SeasonTapeModel = {
 const keyDay = (key: string) => Date.parse(`${key}T00:00:00Z`);
 
 /** "3 Oct" for a record day: the calendar day it names, in no zone. */
-function keyDayMonth(key: string): string {
-  const [, m, d] = key.split('-').map(Number);
-  return `${d ?? 1} ${MONTHS[(m ?? 1) - 1]}`;
-}
+const keyDayMonth = calendarDayMonth;
 
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
@@ -163,26 +149,8 @@ export function seasonTape(
 /** A season by the two years it spans, as the console writes it: `2023` is "2023–24" (core's one rule). */
 export const seasonYears = winterWords;
 
-/** "14 Oct": the day and month `at` falls on in `timeZone`, months from `MONTHS`. */
-export function dayMonth(at: number, timeZone?: string): string {
-  return keyDayMonth(dateKey(at, timeZone));
-}
-
-/** The calendar date `at` falls on in `timeZone`, as a sortable key. */
-function dateKey(at: number, timeZone?: string): string {
-  return new Intl.DateTimeFormat('en-CA', {
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-    timeZone,
-  }).format(at);
-}
-
-/** The calendar day `at` falls on in `timeZone`, as a day number (days since the epoch). */
-function dayNumber(at: number, timeZone?: string): number {
-  const [y, m, d] = dateKey(at, timeZone).split('-').map(Number);
-  return Date.UTC(y ?? 1970, (m ?? 1) - 1, d ?? 1) / DAY_MS;
-}
+/** "14 Oct": the day and month `at` falls on in `timeZone` (the console's one formatter). */
+export { dayMonth };
 
 /**
  * A History row's time, as the boards write it: the clock today ("14:41"), the weekday this past
@@ -194,16 +162,7 @@ function dayNumber(at: number, timeZone?: string): number {
  */
 export function historyWhen(at: number, now: number, timeZone?: string): string {
   const daysAgo = dayNumber(now, timeZone) - dayNumber(at, timeZone);
-  if (daysAgo === 0) {
-    return new Intl.DateTimeFormat('en-GB', {
-      hour: '2-digit',
-      minute: '2-digit',
-      hourCycle: 'h23',
-      timeZone,
-    }).format(at);
-  }
-  if (daysAgo > 0 && daysAgo <= 6) {
-    return new Intl.DateTimeFormat('en-GB', { weekday: 'short', timeZone }).format(at);
-  }
+  if (daysAgo === 0) return clock(at, timeZone);
+  if (daysAgo > 0 && daysAgo <= 6) return weekday(at, timeZone);
   return dayMonth(at, timeZone);
 }
