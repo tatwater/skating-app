@@ -14,6 +14,7 @@ import { Section } from '@/components/kit/section-slug';
 import { StatTile } from '@/components/kit/stat-tile';
 import { cn } from '@/lib/utils';
 import { centsWords, changedWhen } from '../machinery/frame/ledgerFrame';
+import { MONTHS } from '../shell/timeWords';
 import { RowLink } from './CountCard';
 import { COST_WORDS, type CostMonth, type CostState } from './overviewData';
 
@@ -135,9 +136,8 @@ const LEGEND: LegendItem[] = GROUPS.map((g) => ({
   ink: chartToneColor(SPEND[g]?.tone ?? 'faint'),
 }));
 
-/** A ledger month's short name (`Oct`): the month is UTC, read in UTC. */
-const monthShort = (at: number) =>
-  new Intl.DateTimeFormat('en-US', { month: 'short', timeZone: 'UTC' }).format(at);
+/** A ledger month's short name (`Oct`): a billing month is UTC, read in UTC (and labeled so). */
+const monthShort = (at: number) => MONTHS[new Date(at).getUTCMonth()] ?? '';
 
 type MonthlySpendProps = Omit<ComponentProps<'section'>, 'title' | 'children'> & {
   /** `undefined` while it loads; `null` while nothing is spent; `'withheld'` / `'failed'`: empty. */
@@ -154,7 +154,8 @@ export function MonthlySpend({ months, className, ...props }: MonthlySpendProps)
   const rows = Array.isArray(months) ? months.map((m) => ({ ...m, name: monthShort(m.at) })) : [];
   return (
     <Section
-      title="By month"
+      // A billing month is the provider's, a UTC month: said in the title, never re-cut.
+      title="By month (UTC)"
       {...(Array.isArray(months) && {
         end: <ChartLegend data-slot="spend-legend" items={LEGEND} />,
       })}

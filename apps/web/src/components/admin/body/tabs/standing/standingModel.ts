@@ -8,7 +8,7 @@ import {
 
 import { listWords } from '@/lib/words';
 import { seasonYears } from '../../../shell/consoleTime';
-import { dayMonth, statusDate } from '../../frame/bodyModel';
+import { dayMonth, recordDate } from '../../frame/bodyModel';
 
 /**
  * The Standing tab's arithmetic: what keeps an active body active at each 1 July rollover, laid on
@@ -100,8 +100,8 @@ export function rolloversBetween(start: number, end: number): number[] {
   return out;
 }
 
-/** "1 Jul 2030" — a rollover, which is a UTC instant, so it reads the same everywhere. */
-const rolloverWords = (at: number): string => statusDate(at, 'UTC');
+/** "1 Jul 2030" — a rollover, the season's 1 July: a named calendar day, the same everywhere. */
+const rolloverWords = (at: number): string => recordDate(at);
 
 const KIND_WORD: Record<ActivityKind, string> = {
   report: 'a report',

@@ -16,6 +16,7 @@ import { cn } from '@/lib/utils';
 import { ConsoleStatus } from '../shell/ConsoleShell';
 import { useColumnsFit, usePaneFocus } from '../shell/columnsFit';
 import { historyWhen } from '../shell/consoleTime';
+import { ZoneNote } from '../shell/ZoneNote';
 import { facetsOf, type InboxQuery } from './inboxSearch';
 import type { HandlerKey, InboxHandler } from './inspector/handlerRegistry';
 import { InboxInspector, type InspectorState } from './inspector/InboxInspector';
@@ -308,6 +309,7 @@ export function InboxView({
               {kicker}
             </span>
           )}
+          <ZoneNote now={now} timeZone={timeZone} className="ms-auto pb-(--space-0_5)" />
         </div>
         {!atZero && (
           <LaneFacets

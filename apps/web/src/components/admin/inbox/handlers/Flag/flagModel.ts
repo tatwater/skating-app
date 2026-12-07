@@ -16,7 +16,7 @@ import {
 import { ageInWords, shortAge } from '@/lib/ages';
 import { TRUST_WORDS } from '../../../people/person/personModel';
 import { VANTAGE_WORDS } from '../../around/aroundModel';
-import { countWords, dayMonth, ordinal, skateSpan, utcDayMonth } from './flagFormat';
+import { countWords, dayMonth, lakeDayMonth, ordinal, skateSpan } from './flagFormat';
 import type {
   ClaimWeatherData,
   FlagItem,
@@ -279,7 +279,7 @@ export function weatherCells(cw: ClaimWeatherData): WeatherCell[] {
   return [
     {
       key: 'low',
-      label: W.low(utcDayMonth(cw.dayMs)),
+      label: W.low(lakeDayMonth(cw.dayMs)),
       value: cw.lowC === null ? null : fahrenheit(cw.lowC),
       unit: cw.lowC === null ? null : W.degF,
       missing: cw.lowC === null ? W.notRecorded : null,

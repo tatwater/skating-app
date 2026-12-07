@@ -9,12 +9,12 @@ import {
   dayKey,
   dayLabel,
   dayTime,
+  lakeDayMonth,
   measuredMeanCm,
   ordinal,
   readingCm,
   skateSpan,
   skateTimes,
-  utcDayMonth,
 } from './flagFormat';
 
 // Absolute instants in the boards' zone, formatted in it: the same answers in every zone that runs.
@@ -73,7 +73,7 @@ describe('times', () => {
     expect(dayTime(at(10, 10, 18, 2), Z)).toBe('10 Oct 18:02');
     expect(dayLabel(at(10, 11, 12), Z)).toBe('Sun 11 Oct');
     expect(dayKey(at(10, 11, 12), Z)).toBe('2026-10-11');
-    expect(utcDayMonth(Date.UTC(2026, 9, 9))).toBe('9 Oct');
+    expect(lakeDayMonth(Date.UTC(2026, 9, 9))).toBe('9 Oct');
   });
 });
 

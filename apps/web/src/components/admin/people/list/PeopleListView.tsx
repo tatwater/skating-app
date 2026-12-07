@@ -11,6 +11,7 @@ import { cn } from '@/lib/utils';
 import { countText } from '../../overview/overviewModel';
 import { ConsoleStatus } from '../../shell/ConsoleShell';
 import { useColumnsFit, usePaneFocus } from '../../shell/columnsFit';
+import { ZoneNote } from '../../shell/ZoneNote';
 import { PeopleList } from './PeopleList';
 import { PEOPLE_LANE_INFO } from './peopleLanes';
 import {
@@ -304,6 +305,7 @@ export function PeopleListView({
           >
             {kickerText(lane, entry, searching)}
           </span>
+          <ZoneNote now={now} className="ms-auto pb-(--space-0_5)" />
         </div>
         {(notReady !== null || reasons.length > 0) && (
           <div

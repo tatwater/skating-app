@@ -12,9 +12,9 @@ import { Note } from '@/components/kit/note';
 import { ToggleGroup, ToggleGroupItem } from '@/components/kit/toggle-group';
 import { isTextEntry } from '@/lib/keys';
 import { cn } from '@/lib/utils';
-
 import { type Count, countText } from '../overview/overviewModel';
 import { useColumnsFit, usePaneFocus } from '../shell/columnsFit';
+import { ZoneNote } from '../shell/ZoneNote';
 import { type CorpusLanesView, itemRefOf } from './corpusTypes';
 import { CorpusInspector, type CorpusInspectorState } from './inspector/CorpusInspector';
 import type { CorpusHandler } from './inspector/handlerRegistry';
@@ -272,6 +272,7 @@ export function CorpusTaskView({
                 {kicker}
               </span>
             )}
+            <ZoneNote now={now} timeZone={timeZone} className="ms-auto pb-(--space-0_5)" />
           </div>
           {what !== null && (
             <p data-slot="corpus-what" className="m-0 truncate text-row leading-none text-fg2">

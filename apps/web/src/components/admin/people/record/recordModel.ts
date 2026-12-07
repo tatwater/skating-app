@@ -10,6 +10,7 @@ import {
 import type { FunctionReturnType } from 'convex/server';
 
 import { historyWhen, seasonYears } from '../../shell/consoleTime';
+import { clock, weekday } from '../../shell/timeWords';
 import { floorText, settledEmpty } from '../answers';
 import { dateWords, firstName, momentWords, personName } from '../person/personModel';
 import { WORDS as PERSON_WORDS } from '../person/personWords';
@@ -969,12 +970,11 @@ type LifeEvent = {
   after: 'up' | 'down';
 };
 
-/** "Sun 4 Oct": a station's day. */
+/** "Sun 4 Oct" (with the year when it isn't `now`'s): a station's day. */
 const dayWords = (at: number, now: number, tz?: string) =>
-  momentWords(at, now, tz).replace(/ \d\d:\d\d$/, '');
+  `${weekday(at, tz)} ${dateWords(at, now, tz)}`;
 /** "14:52": a moment's time. */
-const timeOf = (at: number, now: number, tz?: string) =>
-  /\d\d:\d\d$/.exec(momentWords(at, now, tz))?.[0] ?? '';
+const timeOf = (at: number, _now: number, tz?: string) => clock(at, tz);
 
 /**
  * **Its life** (8.7): a station per event, oldest first — posted, each decision and how it ended,

@@ -11,7 +11,7 @@ import {
   seasonStartMs,
   verdictLabel,
 } from '@skating/core';
-
+import { MONTHS, utcDayMonth } from '../../../shell/timeWords';
 import { dayMonth, statusDate } from '../../frame/bodyModel';
 import { drawingOf, type HazardDrawing, type Shaped } from './hazardDrawing';
 import { CROSSING_WORDS, HAZARDS_WORDS, SHAPE_WORDS, wordsContext } from './hazardsWords';
@@ -311,9 +311,12 @@ export function noSuchDay(i: number, season: Season): boolean {
   return i === LEAP_SLOT && winterWindow(season).days !== AXIS_DAYS;
 }
 
-/** An axis day's date in words ("12 Jan"), the same for every winter set on the axis. */
+/**
+ * An axis day's date in words ("12 Jan"), the same for every winter set on the axis: a UTC day, as
+ * the server counts them, named as the calendar day it is.
+ */
 export function axisDayLabel(i: number): string {
-  return dayMonth(winterWindow(AXIS_SEASON).start + i * DAY, 'UTC');
+  return utcDayMonth(winterWindow(AXIS_SEASON).start + i * DAY);
 }
 
 /** A winter's days placed on the axis: the 29 February slot of a winter without one is empty. */
@@ -596,12 +599,7 @@ export function monthTicks(season: Season): { at: number; label: string }[] {
     const at = Date.UTC(season, 6 + m, 1);
     out.push({
       at: Math.round((at - start) / DAY),
-      label:
-        m % 3 === 0
-          ? new Intl.DateTimeFormat('en-US', { month: 'short', timeZone: 'UTC' })
-              .format(at)
-              .toUpperCase()
-          : '',
+      label: m % 3 === 0 ? (MONTHS[new Date(at).getUTCMonth()] ?? '').toUpperCase() : '',
     });
   }
   return out;

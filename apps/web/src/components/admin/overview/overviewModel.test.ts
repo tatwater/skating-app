@@ -69,6 +69,16 @@ describe('clock words', () => {
     expect(feedWhen(at(1, 23, 59), BOARD_NOON)).toBe('Fri 23:59');
   });
 
+  it('reads the day in the zone it’s given: just past UTC midnight is still yesterday in New York', () => {
+    const NY = 'America/New_York';
+    const now = Date.UTC(2027, 0, 16, 17); // Sat 12:00 in New York
+    // 02:30 UTC on the 16th is 21:30 on Friday the 15th in New York.
+    expect(feedWhen(Date.UTC(2027, 0, 16, 2, 30), now, NY)).toBe('Fri 21:30');
+    expect(feedWhen(Date.UTC(2027, 0, 16, 2, 30), now, 'UTC')).toBe('02:30');
+    // A daylight-saving day of 23 hours is still one day: 00:30 EST on 14 Mar 2027 is that day.
+    expect(feedWhen(Date.UTC(2027, 2, 14, 5, 30), Date.UTC(2027, 2, 15, 3, 59), NY)).toBe('00:30');
+  });
+
   it('writes a date and a time to the second', () => {
     expect(dayMonth(new Date(2026, 9, 3).getTime())).toBe('3 Oct');
     expect(clockSeconds(at(0, 11, 59) + 31_000)).toBe('11:59:31');

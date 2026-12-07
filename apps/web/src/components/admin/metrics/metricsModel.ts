@@ -1,5 +1,6 @@
 import { HOUR_BUCKETS, OBSERVED_FROM, type ObservedFrom } from '@skating/core';
 
+import { calendarDayMonth, calendarWeekdayDayMonth, dayMonth } from '../shell/timeWords';
 import { contributorsSplitSub } from './eachDayWords';
 
 /**
@@ -23,40 +24,20 @@ export type DayKey = string;
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 
-/** A day key's midnight, as an instant. Metric days are UTC, so the key names one calendar day. */
-function dayInstant(day: DayKey): Date {
-  return new Date(`${day}T00:00:00.000Z`);
-}
+/**
+ * The metric charts' days are the stored rows' days, UTC days, never re-cut to the viewer's: the
+ * charts say so once.
+ */
+export const UTC_DAYS_NOTE = 'Days here are UTC days';
 
-const DAY_MONTH = new Intl.DateTimeFormat('en-US', {
-  day: 'numeric',
-  month: 'short',
-  timeZone: 'UTC',
-});
-const WEEKDAY = new Intl.DateTimeFormat('en-US', { weekday: 'short', timeZone: 'UTC' });
-
-/** "7 Oct" — a day key as the boards write a date (day, then month). */
-export function dayLabel(day: DayKey): string {
-  const parts = DAY_MONTH.formatToParts(dayInstant(day));
-  const pick = (type: string) => parts.find((p) => p.type === type)?.value ?? '';
-  return `${pick('day')} ${pick('month')}`;
-}
+/** "7 Oct" — a day key as the boards write a date (day, then month): the day it names, in no zone. */
+export const dayLabel = (day: DayKey): string => calendarDayMonth(day);
 
 /** "Wed 7 Oct" — a hover plate's title. */
-export function dayTitle(day: DayKey): string {
-  return `${WEEKDAY.format(dayInstant(day))} ${dayLabel(day)}`;
-}
+export const dayTitle = (day: DayKey): string => calendarWeekdayDayMonth(day);
 
 /** "11 Oct" — an instant's day and month in the reader's zone (a table's "Last report"). */
-export function instantLabel(at: number, timeZone?: string): string {
-  const parts = new Intl.DateTimeFormat('en-US', {
-    day: 'numeric',
-    month: 'short',
-    timeZone,
-  }).formatToParts(at);
-  const pick = (type: string) => parts.find((p) => p.type === type)?.value ?? '';
-  return `${pick('day')} ${pick('month')}`;
-}
+export const instantLabel = (at: number, timeZone?: string): string => dayMonth(at, timeZone);
 
 /**
  * Which days a season axis labels: the first, then one every `step` days, then the last (today) —

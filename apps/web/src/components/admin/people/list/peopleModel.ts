@@ -5,6 +5,7 @@ import type { FunctionReturnType } from 'convex/server';
 import { shortAge } from '@/lib/ages';
 
 import { type Count, countText } from '../../overview/overviewModel';
+import { weekday } from '../../shell/timeWords';
 import { dateWords, shownName } from '../person/personModel';
 import { type AgeFrom, PEOPLE_LANE_INFO } from './peopleLanes';
 import {
@@ -340,13 +341,11 @@ export function rowAge(row: PersonListRow, from: AgeFrom, now: number): string |
 
 // ── Words ────────────────────────────────────────────────────────────────────────────────────
 
-const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'] as const;
-
 /**
  * "Thu 15 Oct" — a day in the reader's zone, as the board writes a date in a sub-line: the weekday
  * before the person page's own date (`dateWords`), so a day in another year than `now`'s says its
  * year ("Thu 15 Oct 2025") on the row as it does on the page the row opens.
  */
-export function weekdayDate(at: number, now: number): string {
-  return `${WEEKDAYS[new Date(at).getDay()]} ${dateWords(at, now)}`;
+export function weekdayDate(at: number, now: number, timeZone?: string): string {
+  return `${weekday(at, timeZone)} ${dateWords(at, now, timeZone)}`;
 }

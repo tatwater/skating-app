@@ -3,6 +3,15 @@ import { CONTRADICTION_FLAG_THRESHOLD, TRUST_CLASS_LABELS } from '@skating/core'
 import type { FunctionReturnType } from 'convex/server';
 
 import { plural, timeLeftInWords } from '@/lib/ages';
+import {
+  calendarDayMonth,
+  clock,
+  dayMonth,
+  MONTHS,
+  timeParts,
+  utcDayMonth,
+  weekday,
+} from '../../shell/timeWords';
 import { floorText as countText } from '../answers';
 import { FACT_WORDS } from './factWords';
 import { WORDS } from './personWords';
@@ -113,79 +122,26 @@ export function countFact(
 
 // ── Words ────────────────────────────────────────────────────────────────────────────────────
 
-const MONTHS = [
-  'Jan',
-  'Feb',
-  'Mar',
-  'Apr',
-  'May',
-  'Jun',
-  'Jul',
-  'Aug',
-  'Sep',
-  'Oct',
-  'Nov',
-  'Dec',
-] as const;
-
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
 
 /** A count and its word, written out — `lib/ages`' one form, which every person-page word uses. */
 export { plural };
 
-/** One formatter a zone (`''` is the reader's own): building one is the costly part of a call. */
-const FORMATTERS = new Map<string, Intl.DateTimeFormat>();
-function formatter(timeZone?: string): Intl.DateTimeFormat {
-  const key = timeZone ?? '';
-  let f = FORMATTERS.get(key);
-  if (f === undefined) {
-    f = new Intl.DateTimeFormat('en-GB', {
-      weekday: 'short',
-      day: 'numeric',
-      month: 'numeric',
-      year: 'numeric',
-      hour: '2-digit',
-      minute: '2-digit',
-      hourCycle: 'h23',
-      timeZone,
-    });
-    FORMATTERS.set(key, f);
-  }
-  return f;
-}
-
-/** The parts of `at` in `timeZone` (the reader's own when absent). */
-function parts(at: number, timeZone?: string) {
-  const f = formatter(timeZone).formatToParts(at);
-  const get = (type: string) => f.find((p) => p.type === type)?.value ?? '';
-  return {
-    weekday: get('weekday'),
-    day: Number(get('day')),
-    month: Number(get('month')),
-    year: Number(get('year')),
-    time: `${get('hour')}:${get('minute')}`,
-  };
-}
-
 /** "14 Oct" — and "14 Oct 2025" when it isn't `now`'s year. */
 export function dateWords(at: number, now: number, timeZone?: string): string {
-  const p = parts(at, timeZone);
-  const base = `${p.day} ${MONTHS[p.month - 1]}`;
-  return p.year === parts(now, timeZone).year ? base : `${base} ${p.year}`;
+  const year = timeParts(at, timeZone).year;
+  const base = dayMonth(at, timeZone);
+  return year === timeParts(now, timeZone).year ? base : `${base} ${year}`;
 }
 
 /** "Sat 10 Oct 19:48" — a status line's moment, with the year when it isn't `now`'s. */
 export function momentWords(at: number, now: number, timeZone?: string): string {
-  const p = parts(at, timeZone);
-  return `${p.weekday} ${dateWords(at, now, timeZone)} ${p.time}`;
+  return `${weekday(at, timeZone)} ${dateWords(at, now, timeZone)} ${clock(at, timeZone)}`;
 }
 
 /** "1 Oct" for a `YYYY-MM-DD` key: the calendar day it names, in no zone. */
-export function dayKeyWords(key: string): string {
-  const [, m, d] = key.split('-').map(Number);
-  return `${d ?? 1} ${MONTHS[(m ?? 1) - 1]}`;
-}
+export const dayKeyWords = calendarDayMonth;
 
 /** "Oct 2026" for a `YYYY-MM` month key. */
 export function monthKeyWords(key: string): string {
@@ -193,11 +149,11 @@ export function monthKeyWords(key: string): string {
   return `${MONTHS[(m ?? 1) - 1]} ${y ?? ''}`.trim();
 }
 
-/** "14 Oct" for a UTC day start (the staff weeks are counted in UTC days). */
-export function utcDayWords(at: number): string {
-  const d = new Date(at);
-  return `${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]}`;
-}
+/**
+ * "14 Oct" for a UTC day start: the staff weeks are counted by the server in UTC days, so a week's
+ * days are UTC days (the strip says so), never moved into the viewer's zone.
+ */
+export const utcDayWords = utcDayMonth;
 
 /** The role, in the console's words: a member is a skater. */
 export const ROLE_WORDS: Record<Role, string> = {

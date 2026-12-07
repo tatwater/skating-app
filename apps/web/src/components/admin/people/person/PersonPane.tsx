@@ -53,6 +53,9 @@ export function PersonPane(props: PersonPaneProps) {
   return <PersonPage key={props.userId} {...props} />;
 }
 
+/** The reader's zone, for the trend's months: fixed for the page's life. */
+const VIEWER_ZONE = Intl.DateTimeFormat().resolvedOptions().timeZone;
+
 function PersonPage({ userId, returnTo, className }: PersonPaneProps) {
   const { can, userId: viewerId } = useRole();
   const live = useMinuteNow();
@@ -66,7 +69,11 @@ function PersonPage({ userId, returnTo, className }: PersonPaneProps) {
 
   const { reads } = useConsoleReadSet({
     person: valid && people ? read(api.people.person, { userId: id, now: held }) : null,
-    trend: valid && people ? read(api.people.reportTrend, { userId: id, now: held }) : null,
+    // The trend's months are the reader's own (the zone only re-labels the rows the read takes).
+    trend:
+      valid && people
+        ? read(api.people.reportTrend, { userId: id, now: held, timeZone: VIEWER_ZONE })
+        : null,
     history: valid && audit ? read(api.people.history, { userId: id, limit: HISTORY_ROWS }) : null,
     staffStats: valid && audit ? read(api.people.staffStats, { userId: id, now: held }) : null,
     staffSeason: valid && audit ? read(api.people.staffSeason, { userId: id, now: held }) : null,

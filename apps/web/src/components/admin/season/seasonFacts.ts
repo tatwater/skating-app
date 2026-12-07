@@ -13,27 +13,10 @@
 import type { api } from '@skating/convex/api';
 import { celsiusToFahrenheit } from '@skating/core';
 import type { FunctionReturnType } from 'convex/server';
+import { dayMonth } from '../shell/timeWords';
 
-const MONTHS = [
-  'Jan',
-  'Feb',
-  'Mar',
-  'Apr',
-  'May',
-  'Jun',
-  'Jul',
-  'Aug',
-  'Sep',
-  'Oct',
-  'Nov',
-  'Dec',
-] as const;
-
-/** "3 Oct" for an instant. */
-export function dayMonthOf(at: number): string {
-  const d = new Date(at);
-  return `${d.getDate()} ${MONTHS[d.getMonth()]}`;
-}
+/** "3 Oct" for an instant, in the reader's zone (or `timeZone`): the console's one formatter. */
+export const dayMonthOf = (at: number, timeZone?: string): string => dayMonth(at, timeZone);
 
 /** A record's `YYYY-MM-DD` as local midnight (the watch's dates are calendar days, not instants). */
 export function isoDay(date: string): number {

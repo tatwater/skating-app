@@ -53,7 +53,15 @@ import {
   wintersFrom,
   winterWindow,
 } from './hazardsModel';
-import { CROSSING_CLAIM, CROSSING_WORDS, LAKE_CLAIM, SHAPE_WORDS } from './hazardsWords';
+import {
+  CROSSING_CLAIM,
+  CROSSING_WORDS,
+  dateWords,
+  HAZARDS_WORDS,
+  LAKE_CLAIM,
+  SHAPE_WORDS,
+  wordsContext,
+} from './hazardsWords';
 
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
@@ -1314,5 +1322,15 @@ describe('every hazard type maps to a deliberate mark and wording — none by de
     if (item?.kind !== 'point') throw new Error('A crossing draws a point.');
     expect(item.at[0]).toBeCloseTo(-72.15, 6);
     expect(item.at[1]).toBeCloseTo(43.63, 6);
+  });
+});
+
+describe('a record’s day', () => {
+  it('names the watch’s opening day as it is, whatever the runner’s zone', () => {
+    // The record's day is a calendar day kept at its UTC midnight: 3 Oct, never 2 Oct in the west.
+    expect(dateWords(Date.UTC(2026, 9, 3))).toBe('3 Oct 2026');
+    expect(HAZARDS_WORDS.todayLine(wordsContext({ count: 0, unknown: 0 }))).toMatch(
+      /^Today \(UTC\): /,
+    );
   });
 });

@@ -2215,21 +2215,38 @@ const TREND_MONTHS_MAX = 24;
 const REPORTS_ROWS = 3_000;
 const REPORTS_BYTES = 8 * 1024 * 1024;
 
-/** `YYYY-MM` for an instant, UTC. */
-function monthOf(ms: number): string {
-  return new Date(ms).toISOString().slice(0, 7);
+/**
+ * A month formatter for the reader's zone, or UTC when none is named or the name isn't a zone
+ * `Intl` knows (a bad argument never fails the read; it just reads in UTC).
+ */
+function monthFormatter(timeZone: string | undefined): Intl.DateTimeFormat {
+  const options = { year: 'numeric', month: '2-digit' } as const;
+  try {
+    return new Intl.DateTimeFormat('en-CA', { ...options, timeZone: timeZone ?? 'UTC' });
+  } catch {
+    return new Intl.DateTimeFormat('en-CA', { ...options, timeZone: 'UTC' });
+  }
 }
 
-/** The months from `fromMs`'s through `toMs`'s, UTC, oldest first. */
-export function monthsBetween(fromMs: number, toMs: number): string[] {
+/** The UTC month formatter: the default, made once. */
+const UTC_MONTHS = monthFormatter(undefined);
+
+/** `YYYY-MM` for an instant, in the formatter's zone (UTC by default). */
+function monthOf(ms: number, f: Intl.DateTimeFormat = UTC_MONTHS): string {
+  const parts = f.formatToParts(ms);
+  const get = (type: string) => parts.find((p) => p.type === type)?.value ?? '';
+  return `${get('year')}-${get('month')}`;
+}
+
+/** The month keys from `first` through `last` (`YYYY-MM`), oldest first. */
+function monthKeysFrom(first: string, last: string): string[] {
   const out: string[] = [];
-  const d = new Date(fromMs);
-  let y = d.getUTCFullYear();
-  let m = d.getUTCMonth();
-  const end = monthOf(toMs);
+  const [fy, fm] = first.split('-').map(Number);
+  let y = fy ?? 1970;
+  let m = (fm ?? 1) - 1;
   for (;;) {
     const key = `${y}-${String(m + 1).padStart(2, '0')}`;
-    if (key > end) break;
+    if (key > last) break;
     out.push(key);
     m++;
     if (m === 12) {
@@ -2240,16 +2257,40 @@ export function monthsBetween(fromMs: number, toMs: number): string[] {
   return out;
 }
 
+/** The months from `fromMs`'s through `toMs`'s, in the formatter's zone (UTC by default), oldest first. */
+export function monthsBetween(
+  fromMs: number,
+  toMs: number,
+  f: Intl.DateTimeFormat = UTC_MONTHS,
+): string[] {
+  return monthKeysFrom(monthOf(fromMs, f), monthOf(toMs, f));
+}
+
+/** `months` calendar months back from `key` (`YYYY-MM`), as a key: `back('2026-02', 3)` is `2025-11`. */
+function monthsBack(key: string, months: number): string {
+  const [y, m] = key.split('-').map(Number);
+  const i = (y ?? 1970) * 12 + ((m ?? 1) - 1) - months;
+  return `${Math.floor(i / 12)}-${String((i % 12) + 1).padStart(2, '0')}`;
+}
+
 /**
  * A person's reports, for the strip's *Reports* cell and its trend: how many they have up (kept),
  * how many a moderator took down (hidden or removed) and how many they edited — a report its author
  * deleted is neither kept nor hidden, so it is left out — and the same kept and hidden per month
- * (UTC, by the skate's end) over the last `months`. Months before the account existed are absent,
+ * (by the skate's end, in the reader's `timeZone`, UTC when none is sent) over the last `months`.
+ * The zone only re-labels rows already read, so the read costs what it did. Months before the
+ * account existed are absent,
  * not zero. Read newest first, so the trend is whole unless the read stopped inside it; every figure
  * says `capped` when the read stopped short.
  */
 export const reportTrend = query({
-  args: { userId: v.string(), months: v.optional(v.number()), ...nowArg },
+  args: {
+    userId: v.string(),
+    months: v.optional(v.number()),
+    /** The reader's IANA zone, for which month a report falls in; UTC when absent. */
+    timeZone: v.optional(v.string()),
+    ...nowArg,
+  },
   handler: async (ctx, args) => {
     await requireCapability(ctx, 'people.read');
     const now = clock(args.now);
@@ -2263,15 +2304,12 @@ export const reportTrend = query({
         ? Math.floor(args.months)
         : TREND_MONTHS;
     const span = Math.min(TREND_MONTHS_MAX, Math.max(1, asked));
-    const nowDate = new Date(now);
-    const windowStart = Math.max(
-      Date.UTC(nowDate.getUTCFullYear(), nowDate.getUTCMonth() - (span - 1), 1),
-      Date.UTC(
-        new Date(target.createdAt).getUTCFullYear(),
-        new Date(target.createdAt).getUTCMonth(),
-        1,
-      ),
-    );
+    const zone = monthFormatter(args.timeZone);
+    // The window's first month: `span` months back from now's, never before the account's own.
+    const fromKey = monthsBack(monthOf(now, zone), span - 1);
+    const createdKey = monthOf(target.createdAt, zone);
+    // The later of two `YYYY-MM` keys (strings: they sort as the months do).
+    const firstKey = [fromKey, createdKey].sort().at(-1) ?? fromKey;
     const page = await budget.capped(REPORTS_BYTES, REPORTS_ROWS, () =>
       ctx.db
         .query('reports')
@@ -2284,7 +2322,9 @@ export const reportTrend = query({
           maximumBytesRead: REPORTS_BYTES,
         }),
     );
-    const months = new Map(monthsBetween(windowStart, now).map((m) => [m, { kept: 0, hidden: 0 }]));
+    const months = new Map(
+      monthKeysFrom(firstKey, monthOf(now, zone)).map((m) => [m, { kept: 0, hidden: 0 }]),
+    );
     let kept = 0;
     let hidden = 0;
     let edited = 0;
@@ -2294,7 +2334,7 @@ export const reportTrend = query({
       if (down) hidden++;
       else kept++;
       if (r.editedAt !== undefined) edited++;
-      const bucket = months.get(monthOf(r.skateEndTime));
+      const bucket = months.get(monthOf(r.skateEndTime, zone));
       if (bucket) {
         if (down) bucket.hidden++;
         else bucket.kept++;
@@ -2302,7 +2342,9 @@ export const reportTrend = query({
     }
     const last = page.page[page.page.length - 1];
     const capped = !page.isDone;
-    const trendCapped = capped && last !== undefined && last.skateEndTime >= windowStart;
+    // The last row read is inside the window when its month is: the read stopped within the trend.
+    const trendCapped =
+      capped && last !== undefined && monthOf(last.skateEndTime, zone) >= firstKey;
     return {
       total: { count: kept + hidden, capped },
       kept: { count: kept, capped },
