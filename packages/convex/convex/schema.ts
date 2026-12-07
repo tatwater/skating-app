@@ -6313,7 +6313,9 @@ export default defineSchema({
      * `scheduleKey` (never an older tick recorded late), or the cron records' daily tick, whichever
      * came first. The day rollup judges the quiet gap that runs across it from this instant, not from
      * the tick before it (`cronRunJobs.dayJobOf`): from that tick, the new schedule would want a tick
-     * due before the cron had it. Absent until a change is seen.
+     * due before the cron had it. Health's live rule reads it too (`scheduleSince`, Ma250). Absent
+     * until a change is seen, and withheld (an older one cleared) when the cron was already overdue
+     * under its old schedule before the change could have landed: the move earns a late cron nothing.
      */
     scheduleChangedAt: v.optional(v.number()),
   }).index('by_job', ['job']),

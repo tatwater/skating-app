@@ -16,7 +16,7 @@ import { convexTest } from 'convex-test';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { api, internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
-import { type CronJobEntry, cronJob } from './cronJobs';
+import { CRON_RECORDS_JOB, type CronJobEntry, cronJob } from './cronJobs';
 import {
   dayJobOf,
   PRUNED_TABLES,
@@ -772,6 +772,106 @@ describe('a change of schedule is never a late spell (D407)', () => {
       scheduleKey: key,
       scheduleChangedAt: T0,
     });
+  });
+
+  test('a cron already overdue under its old schedule before the move gets no stamp, and loses an older one (Ma250)', () => {
+    const entry = { schedule: { daily: { hourUTC: 6, minuteUTC: 50 } } } as CronJobEntry;
+    const key = scheduleKeyOf(entry);
+    const old = '{"every":{"hours":24}}';
+    // Every 24 hours reads late past 48 hours of quiet: overdue by the records' last good tick.
+    const stale = {
+      lastTickAt: T0 - 3 * DAY - HOUR,
+      scheduleKey: old,
+      scheduleChangedAt: T0 - 4 * DAY,
+    };
+    expect(scheduleFields(entry, stale, T0, T0 - DAY)).toEqual({
+      scheduleKey: key,
+      scheduleChangedAt: undefined,
+    });
+    expect('scheduleChangedAt' in scheduleFields(entry, stale, T0, T0 - DAY)).toBe(true);
+    // Not yet overdue by that bound: stamped, as before.
+    expect(scheduleFields(entry, { ...stale, lastTickAt: T0 - 2 * DAY }, T0, T0 - DAY)).toEqual({
+      scheduleKey: key,
+      scheduleChangedAt: T0,
+    });
+    // An old key that no longer parses can't be judged: no stamp.
+    expect(scheduleFields(entry, { lastTickAt: T0 - HOUR, scheduleKey: 'x' }, T0)).toEqual({
+      scheduleKey: key,
+      scheduleChangedAt: undefined,
+    });
+  });
+
+  test('a key in another field order is the same schedule: no stamp, no rewrite (Ma250)', async () => {
+    const t = harness();
+    const job = 'prune bounty gate events';
+    const entry = entryOf(job);
+    const schedule = entry.schedule as { daily: { hourUTC: number; minuteUTC: number } };
+    const reordered = JSON.stringify({
+      daily: { minuteUTC: schedule.daily.minuteUTC, hourUTC: schedule.daily.hourUTC },
+    });
+    expect(reordered).not.toBe(scheduleKeyOf(entry));
+    expect(scheduleFields(entry, { lastTickAt: T0 - HOUR, scheduleKey: reordered }, T0)).toEqual({
+      scheduleKey: scheduleKeyOf(entry),
+    });
+    const id = await t.run((ctx) =>
+      ctx.db.insert('cronHeartbeats', { job, lastTickAt: T0 - HOUR, scheduleKey: reordered }),
+    );
+    await t.run((ctx) => watchUnrecordedCrons(ctx, T0));
+    expect(await t.run((ctx) => ctx.db.get(id))).toMatchObject({ scheduleKey: reordered });
+    expect((await t.run((ctx) => ctx.db.get(id)))?.scheduleChangedAt).toBeUndefined();
+  });
+
+  test('the records’ daily tick bounds a move by its own last good tick (Ma250)', async () => {
+    const t = harness();
+    const job = 'prune bounty gate events';
+    const old = '{"every":{"hours":24}}';
+    const ids = await t.run(async (ctx) => ({
+      stale: await ctx.db.insert('cronHeartbeats', {
+        job,
+        lastTickAt: T0 - 3 * DAY - HOUR,
+        scheduleKey: old,
+      }),
+      fresh: await ctx.db.insert('cronHeartbeats', {
+        job: 'prune client signal events',
+        lastTickAt: T0 - 2 * DAY,
+        scheduleKey: old,
+      }),
+      records: await ctx.db.insert('cronHeartbeats', {
+        job: CRON_RECORDS_JOB,
+        lastTickAt: T0 - DAY,
+        lastOkAt: T0 - DAY,
+        lastOutcome: 'ok',
+      }),
+    }));
+    await t.run((ctx) => watchUnrecordedCrons(ctx, T0));
+    const stale = await t.run((ctx) => ctx.db.get(ids.stale));
+    const fresh = await t.run((ctx) => ctx.db.get(ids.fresh));
+    expect(stale?.scheduleKey).toBe(scheduleKeyOf(entryOf(job)));
+    expect(stale?.scheduleChangedAt).toBeUndefined();
+    expect(fresh?.scheduleChangedAt).toBe(T0);
+  });
+
+  test('the recorder bounds a move by the records’ last good tick too (Ma250)', async () => {
+    const t = harness();
+    const job = 'prune bounty gate events';
+    const id = await t.run(async (ctx) => {
+      await ctx.db.insert('cronHeartbeats', {
+        job: CRON_RECORDS_JOB,
+        lastTickAt: T0 - DAY,
+        lastOkAt: T0 - DAY,
+        lastOutcome: 'ok',
+      });
+      return await ctx.db.insert('cronHeartbeats', {
+        job,
+        lastTickAt: T0 - 3 * DAY - HOUR,
+        scheduleKey: '{"every":{"hours":24}}',
+        scheduleChangedAt: T0 - 4 * DAY,
+      });
+    });
+    await t.run((ctx) => recorder.recordTick(ctx, entryOf(job), worked(T0)));
+    const hb = await t.run((ctx) => ctx.db.get(id));
+    expect(hb?.scheduleKey).toBe(scheduleKeyOf(entryOf(job)));
+    expect(hb?.scheduleChangedAt).toBeUndefined();
   });
 
   test('the recorder and the cron records’ daily tick stamp a change; the rollup reads it', async () => {

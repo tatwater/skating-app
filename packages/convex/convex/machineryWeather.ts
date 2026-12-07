@@ -73,7 +73,7 @@ import {
   type CronJobView,
   type CronRunView,
   cronHeartbeatFactsOf,
-  cronLivenessInputOf,
+  cronLivenessInput,
   cronRunViewOf,
   heartbeatOf,
   type RunChainView,
@@ -403,7 +403,7 @@ async function cronFactsOf(ctx: QueryCtx, job: WeatherPageJob, now: number): Pro
   }
   const hb = await heartbeatOf(ctx, job);
   const schedule = cronScheduleOf(entry.schedule);
-  const inputs = cronLivenessInputOf(entry, hb);
+  const inputs = await cronLivenessInput(ctx, entry, hb);
   let lastRun = hb?.lastRunId === undefined ? null : await ctx.db.get(hb.lastRunId);
   let openRun: Run | null = null;
   let chainBusy = false;

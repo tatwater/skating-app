@@ -87,6 +87,7 @@ import { literals } from './lib/validators';
 import {
   chainViewOf,
   cronHeartbeatFactsOf,
+  cronLivenessInput,
   cronLivenessInputOf,
   heartbeatOf,
   type RunChainView,
@@ -322,7 +323,7 @@ async function cronViewOf(
   now: number,
 ): Promise<HealthCronView> {
   const schedule = cronScheduleOf(entry.schedule);
-  const inputs = cronLivenessInputOf(entry, hb);
+  const inputs = await cronLivenessInput(ctx, entry, hb);
   const liveness = cronLiveness(inputs, schedule, now);
   let facts = cronHeartbeatFactsOf(hb);
   // The last run, as the cron cards read it (`machineryCrons.cronJobViews`), so Health, the Overview,
@@ -729,6 +730,7 @@ export async function runNowRefusal(
   if (entry === null) throw new Error(`machineryHealth: "${job}" is not in the registry`);
   const hb = await heartbeatOf(ctx, job);
   const schedule = cronScheduleOf(entry.schedule);
+  // Only `running` is read here, which a moved schedule never changes: no records read (Ma250).
   const liveness = cronLiveness(cronLivenessInputOf(entry, hb), schedule, now);
   if (liveness.state === 'running') return { refusal: RUN_NOW_BUSY };
   // The press is the claim: an accepted press is its audit row, written in the mutation that

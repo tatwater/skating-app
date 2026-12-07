@@ -36,10 +36,13 @@ import type { Doc, Id } from './_generated/dataModel';
 import { type QueryCtx, query } from './_generated/server';
 import {
   CRON_JOBS,
+  CRON_RECORDS_JOB,
   type CronJobEntry,
   type CronRecordMode,
   cronJob,
   cronScheduleOf,
+  scheduleMoved,
+  scheduleSinceOf,
 } from './cronJobs';
 import { requireCapability } from './lib/auth';
 import { EVENTS_PAGE_SIZE } from './lib/runEventPage';
@@ -187,13 +190,17 @@ export const RUNS_PAGE_SIZE = 25;
 
 /**
  * What core's rule reads for an entry: its heartbeat's three facts and the entry's quiet floor —
- * the one place a read builds them, so the jobs read, the Overview and the web's clock agree.
+ * the one place a read builds them, so the jobs read, the Overview and the web's clock agree. A read
+ * passes `keptAt` ({@link cronLivenessInput} does) so a move not yet seen is judged from when it
+ * landed (Ma250); without it, from the last tick.
  */
 export function cronLivenessInputOf(
-  entry: Pick<CronJobEntry, 'record'>,
+  entry: Pick<CronJobEntry, 'record' | 'schedule'>,
   hb: Doc<'cronHeartbeats'> | null,
+  keptAt?: number,
 ): CronLivenessInput {
   const floor = cronQuietFloorMs(entry.record);
+  const scheduleSince = scheduleSinceOf(entry, hb, keptAt);
   return {
     ...(hb?.lastTickAt === undefined ? {} : { lastTickAt: hb.lastTickAt }),
     ...(hb?.lastOutcome === undefined ? {} : { lastOutcome: hb.lastOutcome }),
@@ -209,7 +216,37 @@ export function cronLivenessInputOf(
     ...(floor > 0 ? { quietFloorMs: floor } : {}),
     // When recording began for a cron that has never ticked (Ma157): the rule reads it only then.
     ...(hb?.watchedSince === undefined ? {} : { watchedSince: hb.watchedSince }),
+    // When a move of its schedule began to apply (Ma250): the rule judges from it, not an older tick.
+    ...(scheduleSince === undefined ? {} : { scheduleSince }),
   };
+}
+
+/**
+ * The cron records' last good tick, read once per query (Ma250): a read of many moved crons — Health
+ * reads every cron — shares one point read. Keyed by the query's own `db`, so no query sees another's.
+ */
+const keptAtByQuery = new WeakMap<object, Promise<number | undefined>>();
+export function recordsKeptAt(ctx: QueryCtx): Promise<number | undefined> {
+  let kept = keptAtByQuery.get(ctx.db);
+  if (kept === undefined) {
+    kept = heartbeatOf(ctx, CRON_RECORDS_JOB).then((hb) => hb?.lastOkAt);
+    keptAtByQuery.set(ctx.db, kept);
+  }
+  return kept;
+}
+
+/**
+ * {@link cronLivenessInputOf} as a read builds it: with the cron records' last good tick, read
+ * ({@link recordsKeptAt}, once a query) only when the heartbeat holds another schedule — a move the
+ * records' daily tick hasn't seen yet (Ma250).
+ */
+export async function cronLivenessInput(
+  ctx: QueryCtx,
+  entry: Pick<CronJobEntry, 'record' | 'schedule'>,
+  hb: Doc<'cronHeartbeats'> | null,
+): Promise<CronLivenessInput> {
+  const keptAt = scheduleMoved(entry, hb?.scheduleKey) ? await recordsKeptAt(ctx) : undefined;
+  return cronLivenessInputOf(entry, hb, keptAt);
 }
 
 /** A cron's heartbeat: one point read (`by_job`). */
@@ -228,7 +265,8 @@ const titleOf = (name: string) => name.charAt(0).toUpperCase() + name.slice(1);
 
 /**
  * The views of the named crons, in the order asked: each registry name once, unknown names dropped,
- * so the read is at most two point reads (the heartbeat, its last run) per registry entry.
+ * so the read is at most two point reads (the heartbeat, its last run) per registry entry, and one
+ * more a query for the cron records' heartbeat when a schedule moved (Ma250).
  */
 export async function cronJobViews(
   ctx: QueryCtx,
@@ -244,7 +282,7 @@ export async function cronJobViews(
     if (entry === null) continue;
     const hb = await heartbeatOf(ctx, name);
     const schedule = cronScheduleOf(entry.schedule);
-    const inputs = cronLivenessInputOf(entry, hb);
+    const inputs = await cronLivenessInput(ctx, entry, hb);
     const run = hb?.lastRunId === undefined ? null : await ctx.db.get(hb.lastRunId);
     views.push({
       job: name,

@@ -25,6 +25,7 @@ import {
   type CronSchedule,
   cronLiveness,
   cronNextDueAt,
+  cronOverdueAt,
   cronQuietFloorMs,
   cronSchedulePeriodMs,
   sixHourlyTimes,
@@ -254,6 +255,7 @@ describe('cronLiveness, its properties', () => {
           runningSince: fc.option(instant, { nil: undefined }),
           quietFloorMs: floor,
           watchedSince: fc.option(instant, { nil: undefined }),
+          scheduleSince: fc.option(instant, { nil: undefined }),
         }),
         schedule,
         instant,
@@ -433,6 +435,100 @@ describe('a cron that has never ticked (Ma157)', () => {
         expect('nextAt' in ticked && never.state === 'never' ? never.nextAt : null).toBe(
           'nextAt' in ticked ? ticked.nextAt : null,
         );
+      }),
+    );
+  });
+});
+
+describe('a cron whose schedule moved (Ma250)', () => {
+  /** The rollover recurrence check: daily at 03:00 UTC, moved there from every 24 hours. */
+  const CHECK: CronSchedule = { daily: { hourUTC: 3, minuteUTC: 0 } };
+  /** Its last tick, on the old phase. */
+  const LAST = Date.UTC(2026, 11, 5, 18, 0);
+  /** When the move is known to have landed after (the read's bound, or the stamp). */
+  const SINCE = Date.UTC(2026, 11, 6, 10, 50);
+  /** Its first due time under the new schedule after the move. */
+  const DUE = Date.UTC(2026, 11, 7, 3, 0);
+  const at = (now: number, since: number | null = SINCE) =>
+    cronLiveness(
+      {
+        lastTickAt: LAST,
+        lastOutcome: 'ok',
+        ...(since === null ? {} : { scheduleSince: since }),
+      },
+      CHECK,
+      now,
+    );
+
+  it('read late against the new schedule from the old tick (the defect)', () => {
+    expect(at(Date.UTC(2026, 11, 7, 1, 41), null).state).toBe('late');
+  });
+
+  it('is on time until its first new due time and the grace, then late, then stalled', () => {
+    expect(at(Date.UTC(2026, 11, 7, 1, 41))).toEqual({
+      state: 'ok',
+      lastTickAt: LAST,
+      quietMs: Date.UTC(2026, 11, 7, 1, 41) - LAST,
+      expectedMs: DAY,
+      nextAt: DUE,
+    });
+    expect(at(DUE + HOUR).state).toBe('ok');
+    expect(at(DUE + HOUR + 1)).toMatchObject({ state: 'late', nextAt: DUE });
+    expect(at(SINCE + RUN_STALLED_FACTOR * DAY).state).toBe('late');
+    expect(at(SINCE + RUN_STALLED_FACTOR * DAY + 1).state).toBe('stalled');
+  });
+
+  it('a failed last tick still reads failed inside the window', () => {
+    const v = cronLiveness(
+      { lastTickAt: LAST, lastOutcome: 'failed', scheduleSince: SINCE },
+      CHECK,
+      DUE - HOUR,
+    );
+    expect(v.state).toBe('failed');
+  });
+
+  it('a move at or before the last tick changes nothing', () => {
+    for (const since of [LAST, LAST - DAY]) {
+      expect(at(Date.UTC(2026, 11, 7, 1, 41), since)).toEqual(
+        at(Date.UTC(2026, 11, 7, 1, 41), null),
+      );
+    }
+  });
+
+  it('a never-run cron moved after recording began is quiet until the new first due time', () => {
+    const v = (now: number) =>
+      cronLiveness({ watchedSince: LAST, scheduleSince: SINCE }, CHECK, now);
+    expect(v(DUE - MINUTE)).toEqual({ state: 'never', since: LAST, nextAt: DUE, overdue: null });
+    expect(v(DUE + HOUR + 1)).toMatchObject({ state: 'never', overdue: 'late' });
+    expect(cronLiveness({ watchedSince: LAST }, CHECK, DUE - MINUTE)).toMatchObject({
+      overdue: 'late',
+    });
+  });
+
+  it('judges as a cron that ticked at the move would, its quiet still from the last tick', () => {
+    fc.assert(
+      fc.property(schedule, ticked, span, span, (s, hb, gap, d) => {
+        const last = hb.lastTickAt as number;
+        const since = last + gap;
+        const moved = cronLiveness({ ...hb, scheduleSince: since }, s, since + d);
+        const fresh = cronLiveness({ ...hb, lastTickAt: since }, s, since + d);
+        expect(moved.state).toBe(fresh.state);
+        expect('nextAt' in moved && moved.nextAt).toBe('nextAt' in fresh && fresh.nextAt);
+        expect('quietMs' in moved && moved.quietMs).toBe(since + d - last);
+      }),
+    );
+  });
+
+  it('cronOverdueAt is the rule’s own threshold', () => {
+    fc.assert(
+      fc.property(schedule, instant, span, floor, (s, from, d, f) => {
+        const v = cronLiveness(
+          { lastTickAt: from, lastOutcome: 'ok', quietFloorMs: f },
+          s,
+          from + d,
+        );
+        const word = v.state === 'late' || v.state === 'stalled' ? v.state : null;
+        expect(cronOverdueAt(s, f, from, from + d)).toBe(word);
       }),
     );
   });

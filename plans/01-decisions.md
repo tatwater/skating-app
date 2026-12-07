@@ -11620,3 +11620,42 @@ himself, after the deploy: it reads the whole corpus (about 205 MB at 25,000 bod
 nothing.
 
 **Related:** D340, D409, D413.
+
+## D424 — A moved cron is judged from when its move landed, and a cron already late earns nothing by it (B01-8h)
+
+**Decided (2026-12-07, the founder).** Health's live rule (core's `cronLiveness`) measures a cron
+whose schedule changed after its last tick from when the new schedule began to apply
+(`scheduleSince`), not from that tick: the heartbeat's `scheduleChangedAt` once the change is seen,
+and before then the latest instant the deploy is known to have landed after — the cron's own last
+tick and the cron records' last good tick, both of which kept the old key (read once a query). A
+schedule counts as moved when what the rule reads differs, not the key's text. Late, stalled and the
+next due time are measured from the move; the quiet shown still counts from the last tick, and
+`failed` reads as before.
+
+A cron already overdue under its old schedule by that instant gets no forgiveness: the read leaves it
+judged from its last tick, and the recorder and the records' daily tick withhold the stamp (clearing
+an older one), so the day rollup counts its spell too. An old key that no longer parses is judged the
+same way. The old schedule is judged with the entry's current record mode: no heartbeat keeps the mode
+it ran under. "Judged from its last tick" is under the new schedule, as with no move seen, since the
+old one isn't kept once the key moves on: a late cron moved to a slower schedule (hourly to daily) can
+still read on time until the new schedule's first due time after its last tick, as before this rule;
+and the day rollup measures such a cron's gap before the move with the new schedule's thresholds, so
+a faster new schedule can count it stalled where it was late. Both err no further than before this
+rule, and keeping the old verdict would need a field on the heartbeat.
+
+**The trade-off, accepted by the founder on 7 Dec 2026 for consistency with D407:** the deploy's own
+time is never recorded, so a due time between the latest known bound and the moment the move is seen
+can't be told apart from one the cron was never on. Judging from the move, a cron that is moved and
+then misses its first run can read on time for up to about one period of its new schedule before it
+reads late; a cron that went late under its old schedule after the bound but before the deploy is
+forgiven the same way; and a stalled verdict comes up to ten periods after the move rather than after
+the last tick. Both cases are pinned by tests named *accepted:* in `machineryCrons.test.ts`. What
+remains the other way: a deploy that lands after the new due time but before the records' next tick
+(10:50 UTC) still reads late until that tick or the cron's first new run.
+
+**Stamps from before this rule** (D407's, written without the old-schedule check) are trusted as they
+are. A stamp only matters while the cron hasn't ticked since it; on dev the moves D407 stamped (the
+two Analytics prunes, 3 Dec) and the two rollover checks (6 Dec) have all ticked under their new
+schedules since, and prod has never run.
+
+**Related:** D343, D407.
