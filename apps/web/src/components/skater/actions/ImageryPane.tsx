@@ -76,9 +76,19 @@ export interface ImageryViewProps {
   onSelect: (index: number) => void;
   /** The plate's own exit, "Turn off imagery" — floated over the map, it has no Back of its own. */
   onClose?: () => void;
+  /** The zone a pass is dated in: the viewer's own when omitted (a test or story pins one). */
+  timeZone?: string;
 }
 
-export function ImageryView({ band, season, state, onBand, onSelect, onClose }: ImageryViewProps) {
+export function ImageryView({
+  band,
+  season,
+  state,
+  onBand,
+  onSelect,
+  onClose,
+  timeZone,
+}: ImageryViewProps) {
   let body: ReactNode;
   switch (state.kind) {
     case 'unconfigured':
@@ -106,6 +116,7 @@ export function ImageryView({ band, season, state, onBand, onSelect, onClose }: 
           stops={state.stops}
           selected={state.selected}
           onSelect={onSelect}
+          {...(timeZone !== undefined && { timeZone })}
         />
       );
       break;
@@ -204,6 +215,7 @@ export function ImageryPane({
   frame,
   onSearch,
   onClose,
+  timeZone,
 }: {
   waterBodyId: string;
   subAreaId?: string;
@@ -212,13 +224,18 @@ export function ImageryPane({
   onSearch: (edit: { band?: ImageryUrlBand | null; frame?: string | null }) => void;
   /** Floated over the map: the plate's own close. */
   onClose?: () => void;
+  /** The zone a pass's day is read in (ticks, caption, `?frame=`): the viewer's own when omitted. */
+  timeZone?: string;
 }) {
   const { capture } = useAnalytics();
   const result = useQuery(api.waterBodies.get, { waterBodyId: waterBodyId as Id<'waterBodies'> });
   const body = result?.available ? result.body : null;
   const timeline = useFreezeUpTimeline({ body, band: ARCHIVE_BAND[band], enabled: true });
   const stops = timeline.timeline?.stops;
-  const selected = useMemo(() => (stops ? selectedStopFor(stops, frame) : null), [stops, frame]);
+  const selected = useMemo(
+    () => (stops ? selectedStopFor(stops, frame, timeZone) : null),
+    [stops, frame, timeZone],
+  );
 
   useMapSpec(
     useMemo(() => imageryMapSpec(waterBodyId, subAreaId), [waterBodyId, subAreaId]),
@@ -281,7 +298,7 @@ export function ImageryPane({
           ? timeline.loading
             ? { kind: 'loading' }
             : { kind: 'empty' }
-          : { kind: 'ready', axis: buildImageryAxis(stops, band), stops, selected };
+          : { kind: 'ready', axis: buildImageryAxis(stops, band, timeZone), stops, selected };
 
   return (
     <ImageryView
@@ -293,14 +310,17 @@ export function ImageryPane({
         capture('imagery_opened', { band: next });
         // The date travels across a band switch, so radar opens near the day you were looking at.
         const at =
-          selected !== null && stops ? dayOf(stops[selected]?.frame.capturedAt ?? '') : null;
+          selected !== null && stops
+            ? dayOf(stops[selected]?.frame.capturedAt ?? '', timeZone)
+            : null;
         onSearch({ band: next === 'tc' ? null : next, frame: at ?? frame ?? null });
       }}
       onSelect={(index) => {
-        const day = stops ? dayOf(stops[index]?.frame.capturedAt ?? '') : null;
+        const day = stops ? dayOf(stops[index]?.frame.capturedAt ?? '', timeZone) : null;
         if (day) onSearch({ frame: day });
       }}
       {...(onClose ? { onClose } : {})}
+      {...(timeZone !== undefined && { timeZone })}
     />
   );
 }

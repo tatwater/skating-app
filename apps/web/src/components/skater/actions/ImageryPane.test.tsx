@@ -42,6 +42,9 @@ vi.mock('@skating/core', async (load) => ({
 import { ImageryPane } from './ImageryPane';
 import { captionOf, dayStep, tickAt } from './ImageryTimeline';
 
+/** The viewer's zone, pinned: a pass's day is theirs, and CI runs this suite in three zones. */
+const TZ = 'America/New_York';
+
 const DAY = 86_400_000;
 const START = Date.UTC(2026, 10, 16, 15, 30);
 function stop(dayOffset: number, landable: boolean, band = 'visual'): TimelineStop {
@@ -84,7 +87,9 @@ beforeEach(() => {
 
 function mount(props: Partial<Parameters<typeof ImageryPane>[0]> = {}) {
   const onSearch = vi.fn();
-  const utils = render(<ImageryPane waterBodyId="mascoma" onSearch={onSearch} {...props} />);
+  const utils = render(
+    <ImageryPane waterBodyId="mascoma" timeZone={TZ} onSearch={onSearch} {...props} />,
+  );
   return { ...utils, onSearch };
 }
 
@@ -167,7 +172,13 @@ describe('radar (3.15)', () => {
       },
     };
     rerender(
-      <ImageryPane waterBodyId="mascoma" onSearch={onSearch} band="vh" frame="2026-11-20" />,
+      <ImageryPane
+        waterBodyId="mascoma"
+        timeZone={TZ}
+        onSearch={onSearch}
+        band="vh"
+        frame="2026-11-20"
+      />,
     );
     const ticks = [...document.querySelectorAll('[data-tick]')].map((t) =>
       t.getAttribute('data-tick'),
@@ -200,10 +211,10 @@ describe('the honest states', () => {
     const { rerender, onSearch } = mount();
     expect(document.querySelector('[aria-busy="true"]')).not.toBeNull();
     hooks.timeline = { ...hooks.timeline, timeline: { season: 's', stops: [] }, loading: true };
-    rerender(<ImageryPane waterBodyId="mascoma" onSearch={onSearch} />);
+    rerender(<ImageryPane waterBodyId="mascoma" timeZone={TZ} onSearch={onSearch} />);
     expect(document.querySelector('[aria-busy="true"]')).not.toBeNull();
     hooks.timeline = { ...hooks.timeline, loading: false };
-    rerender(<ImageryPane waterBodyId="mascoma" onSearch={onSearch} />);
+    rerender(<ImageryPane waterBodyId="mascoma" timeZone={TZ} onSearch={onSearch} />);
     expect(
       screen.getByText('No satellite passes recorded over this lake this season.'),
     ).toBeInTheDocument();
@@ -245,6 +256,6 @@ describe('the track’s geometry', () => {
       ...stop(1, true),
       frame: { ...stop(1, true).frame, cloudCoverPct: null },
     } as TimelineStop;
-    expect(captionOf(clear)).toEqual({ date: 'Nov 17, 2026', rest: 'Sentinel-2 true color' });
+    expect(captionOf(clear, TZ)).toEqual({ date: 'Nov 17, 2026', rest: 'Sentinel-2 true color' });
   });
 });

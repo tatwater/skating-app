@@ -23,7 +23,7 @@ export type ImageryUrlBand = 'tc' | 'vh';
 export const ARCHIVE_BAND: Readonly<Record<ImageryUrlBand, string>> = { tc: 'visual', vh: 'vh' };
 
 export interface ImageryTick {
-  /** `yyyy-mm-dd` (UTC — a Sentinel pass over the region is mid-morning, the same day locally). */
+  /** `yyyy-mm-dd`: the calendar day the pass falls on in the viewer's zone. */
   day: string;
   /** Days from the axis start. */
   dayIndex: number;
@@ -46,12 +46,32 @@ export interface ImageryAxis {
 const DAY_MS = 86_400_000;
 const MONTHS = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
 
-/** The UTC calendar day of an ISO instant; `null` when it isn't one. */
-export function dayOf(iso: string): string | null {
+/** One formatter a zone, for the day keys. */
+const DAY_KEYS = new Map<string, Intl.DateTimeFormat>();
+
+/**
+ * The calendar day (`yyyy-mm-dd`) an ISO instant falls on in `timeZone` — the viewer's own when
+ * omitted, so a pass sits on the day the skater lived it; `null` when it isn't an instant. Every day
+ * on the track (ticks, months, `?frame=`) is this day, so the strip is one calendar throughout.
+ */
+export function dayOf(iso: string, timeZone?: string): string | null {
   const at = Date.parse(iso);
-  return Number.isNaN(at) ? null : new Date(at).toISOString().slice(0, 10);
+  if (Number.isNaN(at)) return null;
+  const key = timeZone ?? '';
+  let f = DAY_KEYS.get(key);
+  if (f === undefined) {
+    f = new Intl.DateTimeFormat('en-CA', {
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      timeZone,
+    });
+    DAY_KEYS.set(key, f);
+  }
+  return f.format(at);
 }
 
+/** A day key as days since the epoch: calendar arithmetic on the key, in no zone. */
 function dayNumber(day: string): number {
   return Math.round(Date.parse(`${day}T00:00:00Z`) / DAY_MS);
 }
@@ -59,10 +79,11 @@ function dayNumber(day: string): number {
 export function buildImageryAxis(
   stops: readonly TimelineStop[],
   band: ImageryUrlBand,
+  timeZone?: string,
 ): ImageryAxis {
   const byDay = new Map<string, number[]>();
   for (const [i, stop] of stops.entries()) {
-    const day = dayOf(stop.frame.capturedAt);
+    const day = dayOf(stop.frame.capturedAt, timeZone);
     if (day === null) continue;
     byDay.set(day, [...(byDay.get(day) ?? []), i]);
   }
@@ -110,11 +131,12 @@ export function buildImageryAxis(
 export function selectedStopFor(
   stops: readonly TimelineStop[],
   frame: string | undefined,
+  timeZone?: string,
 ): number | null {
   if (frame !== undefined) {
     let onDay: number | null = null;
     for (const [i, stop] of stops.entries()) {
-      if (stop.landable && dayOf(stop.frame.capturedAt) === frame) onDay = i;
+      if (stop.landable && dayOf(stop.frame.capturedAt, timeZone) === frame) onDay = i;
     }
     if (onDay !== null) return onDay;
     const near = nearestLandableStopToDate(stops, `${frame}T12:00:00Z`);
@@ -127,10 +149,14 @@ export function selectedStopFor(
  * The stop a day stands for — its latest usable pass, the one `selectedStopFor` lands on for that
  * day. `null` when the day has nothing usable.
  */
-function dayStop(stops: readonly TimelineStop[], day: string | null): number | null {
+function dayStop(
+  stops: readonly TimelineStop[],
+  day: string | null,
+  timeZone?: string,
+): number | null {
   let found: number | null = null;
   for (const [i, stop] of stops.entries()) {
-    if (stop.landable && dayOf(stop.frame.capturedAt) === day) found = i;
+    if (stop.landable && dayOf(stop.frame.capturedAt, timeZone) === day) found = i;
   }
   return found;
 }
@@ -144,31 +170,36 @@ export function stepUsable(
   stops: readonly TimelineStop[],
   current: number,
   direction: 1 | -1,
+  timeZone?: string,
 ): number {
-  const here = dayOf(stops[current]?.frame.capturedAt ?? '');
+  const here = dayOf(stops[current]?.frame.capturedAt ?? '', timeZone);
   for (let i = current + direction; i >= 0 && i < stops.length; i += direction) {
     const stop = stops[i];
     if (!stop?.landable) continue;
-    const day = dayOf(stop.frame.capturedAt);
+    const day = dayOf(stop.frame.capturedAt, timeZone);
     // `i` is usable and on `day`, so the day has a stop.
-    if (day !== here) return dayStop(stops, day) as number;
+    if (day !== here) return dayStop(stops, day, timeZone) as number;
   }
   return current;
 }
 
 /** The first and last usable days (Home / End), as the stop each day stands for. */
-export function edgeUsable(stops: readonly TimelineStop[], edge: 'first' | 'last'): number | null {
+export function edgeUsable(
+  stops: readonly TimelineStop[],
+  edge: 'first' | 'last',
+  timeZone?: string,
+): number | null {
   const at =
     edge === 'first'
       ? nearestLandableStop(stops, 0, 1)
       : nearestLandableStop(stops, stops.length - 1, -1);
   if (at === null) return null;
-  return dayStop(stops, dayOf(stops[at]?.frame.capturedAt ?? '')) as number;
+  return dayStop(stops, dayOf(stops[at]?.frame.capturedAt ?? '', timeZone), timeZone) as number;
 }
 
 /** A tick's tooltip: the date, and for a hidden day why it can't be shown. */
-export function tickTip(stop: TimelineStop): string {
-  const date = frameDateLabel(stop.frame.capturedAt).replace(/,? \d{4}$/, '');
+export function tickTip(stop: TimelineStop, timeZone?: string): string {
+  const date = frameDateLabel(stop.frame.capturedAt, timeZone).replace(/,? \d{4}$/, '');
   if (stop.landable) return date;
   const caveat = stopCaveat(stop);
   const why =

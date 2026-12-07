@@ -1,5 +1,6 @@
 import { NOTIFICATION_PREF_DEFAULTS, NOTIFICATION_PREF_KEYS } from '@skating/core';
 import { fireEvent, render, screen } from '@testing-library/react';
+import fc from 'fast-check';
 import { describe, expect, it, vi } from 'vitest';
 
 import { ChangeEmailView, type ChangeEmailViewProps } from './ChangeEmail';
@@ -69,13 +70,63 @@ describe('notifications', () => {
 describe('home', () => {
   it('labels the bands and lists the days a base can run to', () => {
     expect(bandsLabel([30, 60, 90])).toBe('30 · 60 · 90 min');
-    const days = travelDays(new Date(2027, 0, 16, 12).getTime(), 3);
-    expect(days.map((d) => d.label)).toEqual([
-      'Sunday, January 17',
-      'Monday, January 18',
-      'Tuesday, January 19',
+    // Saturday 16 Jan 2027, 11:52 in New Hampshire.
+    const days = travelDays(Date.UTC(2027, 0, 16, 16, 52), 3, 'America/New_York');
+    expect(days).toEqual([
+      { value: '2027-01-17', label: 'Sunday, January 17' },
+      { value: '2027-01-18', label: 'Monday, January 18' },
+      { value: '2027-01-19', label: 'Tuesday, January 19' },
     ]);
-    expect(days[0]?.value).toMatch(/^2027-01-1[67]$/);
+  });
+
+  it('starts the days from the viewer’s own date, far east and far west', () => {
+    // 11:00 UTC on 16 Jan is 01:00 on the 17th at UTC+14 and 00:00 on the 16th at UTC−11.
+    const now = Date.UTC(2027, 0, 16, 11, 0);
+    expect(travelDays(now, 2, 'Pacific/Kiritimati')).toEqual([
+      { value: '2027-01-18', label: 'Monday, January 18' },
+      { value: '2027-01-19', label: 'Tuesday, January 19' },
+    ]);
+    expect(travelDays(now, 2, 'Etc/GMT+11')).toEqual([
+      { value: '2027-01-17', label: 'Sunday, January 17' },
+      { value: '2027-01-18', label: 'Monday, January 18' },
+    ]);
+    // At UTC+13 local noon is 23:00 UTC the day before: read through UTC, Sunday the 17th's value
+    // was the 16th.
+    expect(travelDays(Date.UTC(2027, 0, 16, 10, 30), 1, 'Pacific/Tongatapu')).toEqual([
+      { value: '2027-01-17', label: 'Sunday, January 17' },
+    ]);
+  });
+
+  it('runs whole calendar days on, value and label always the same day', () => {
+    fc.assert(
+      fc.property(
+        fc.integer({ min: Date.UTC(2000, 0, 1), max: Date.UTC(2090, 0, 1) }),
+        fc.constantFrom(
+          'UTC',
+          'America/New_York',
+          'Pacific/Kiritimati',
+          'Etc/GMT+11',
+          'Etc/GMT+12',
+        ),
+        (now, zone) => {
+          const days = travelDays(now, 28, zone);
+          const today = new Intl.DateTimeFormat('en-CA', { timeZone: zone }).format(now);
+          days.forEach((d, i) => {
+            const want = new Date(Date.parse(`${today}T00:00:00Z`) + (i + 1) * 86_400_000);
+            expect(d.value).toBe(want.toISOString().slice(0, 10));
+            expect(d.label).toBe(
+              want.toLocaleDateString('en-US', {
+                weekday: 'long',
+                month: 'long',
+                day: 'numeric',
+                timeZone: 'UTC',
+              }),
+            );
+          });
+        },
+      ),
+      { numRuns: 50 },
+    );
   });
 
   const base: HomeSectionProps = {
