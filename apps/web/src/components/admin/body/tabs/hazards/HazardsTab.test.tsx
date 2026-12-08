@@ -1,6 +1,6 @@
 import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { stubJsdomAnimations } from '../jsdomStubs';
 
 const convex = vi.hoisted(() => ({
@@ -42,9 +42,10 @@ vi.mock('@/components/kit/toast', async (original) => ({
 const nav = vi.hoisted(() => ({ navigate: vi.fn() }));
 vi.mock('@tanstack/react-router', () => ({ useNavigate: () => nav.navigate }));
 
-import { seasonOf } from '@skating/core';
+import { dayKeyIn, dayKeyStart, seasonOf } from '@skating/core';
 import { ConvexError } from 'convex/values';
 import { resetConsoleReads } from '@/components/admin/reads/consoleReads';
+import { viewerZone } from '@/lib/viewerZone';
 import { BodyTabHost } from '../../frame/BodyConsoleRoute';
 import { HAZARDS_TAB, HazardsTab } from './HazardsTab';
 import { dailyFrom, FEB_ARCHIVED, FEB_HAZARDS, MASCOMA_FEATURES } from './hazardsFixtures';
@@ -52,6 +53,15 @@ import { axisIndex, dailyClock, winterWindow } from './hazardsModel';
 import { CROSSING_CLAIM } from './hazardsWords';
 
 const BODY = 'k1';
+const HOUR = 3_600_000;
+const DAY = 24 * HOUR;
+/** The runner's own zone, which the tab asks the read to count in. */
+const zone = () => viewerZone();
+/** Noon on a day (a key, its date's UTC midnight) in the runner's zone. */
+const localNoon = (key: number) => dayKeyStart(key, zone()) + 12 * HOUR;
+/** The minute before the runner's own midnight, going into 17 January 2027 (mid-winter). */
+const beforeMidnight = () => dayKeyStart(Date.UTC(2027, 0, 17), zone()) - 60_000;
+type DailyArgs = { season: number; now: number; timeZone?: string };
 /** The line under the strips for the clock's own day (each test that reads it pins the clock). */
 const dayLine = () => document.querySelector('[data-slot="hazards-today"]')?.textContent;
 
@@ -72,13 +82,14 @@ beforeEach(() => {
   convex.results.set('hazards:listForBody', () => []);
   resetConsoleReads();
   // Whatever winter the clock is in: this one bare, the last with one archived hazard in it.
-  convex.results.set('bodyConsole:dailyHazards', (args: { season: number; now: number }) =>
+  convex.results.set('bodyConsole:dailyHazards', (args: DailyArgs) =>
     args.season === seasonOf(Date.now())
-      ? dailyFrom(args.season, [], args.now)
+      ? dailyFrom(args.season, [], args.now, { timeZone: args.timeZone })
       : dailyFrom(
           args.season,
-          [{ first: winterWindow(args.season).start + 60 * 86_400_000, active: false }],
+          [{ first: localNoon(winterWindow(args.season).start + 60 * DAY), active: false }],
           args.now,
+          { timeZone: args.timeZone },
         ),
   );
   // The server's own count (`isWaitingPattern`), never a figure taken from a capped list.
@@ -118,23 +129,26 @@ describe('HazardsTab', () => {
     render(<HazardsTab bodyId={BODY} />);
     const daily = convex.calls
       .filter((c) => c.name === 'bodyConsole:dailyHazards')
-      .map((c) => c.args as { season: number; now: number });
+      .map((c) => c.args as DailyArgs);
     const current = daily[0]?.season ?? Number.NaN;
     expect(new Set(daily.map((d) => d.season))).toEqual(new Set([current, current - 1]));
-    expect(daily.every((d) => d.now % 86_400_000 === 0)).toBe(true);
-    // This winter's clock is today's start (the server counts its whole day); last winter's, its end.
-    const hour = Math.floor(Date.now() / 3_600_000) * 3_600_000;
+    // Both reads count the viewer's own days: asked in their zone, never a bare offset.
+    expect(daily.every((d) => d.timeZone === zone())).toBe(true);
+    // This winter's clock is the start of the viewer's today (the server counts its whole day) —
+    // a midnight in their zone; last winter's, its end.
+    const quarter = Math.floor(Date.now() / (HOUR / 4)) * (HOUR / 4);
     const thisWinter = daily.find((d) => d.season === current);
-    expect(thisWinter?.now).toBe(dailyClock(current, hour));
+    expect(thisWinter?.now).toBe(dailyClock(current, quarter, zone()));
+    expect(thisWinter?.now).toBe(dayKeyStart(dayKeyIn(zone())(quarter), zone()));
     const { start, days } = winterWindow(current - 1);
-    expect(daily.find((d) => d.season === current - 1)?.now).toBe(start + days * 86_400_000);
+    expect(daily.find((d) => d.season === current - 1)?.now).toBe(start + days * DAY);
     expect(screen.getByRole('img', { name: /some unknown/ })).toBeVisible();
   });
 
   it('clears a held winter when the body changes — never parked for a return to it', () => {
     let answers = true;
-    convex.results.set('bodyConsole:dailyHazards', (args: { season: number; now: number }) =>
-      answers ? dailyFrom(args.season, [], args.now) : undefined,
+    convex.results.set('bodyConsole:dailyHazards', (args: DailyArgs) =>
+      answers ? dailyFrom(args.season, [], args.now, { timeZone: args.timeZone }) : undefined,
     );
     const { rerender } = render(<HazardsTab bodyId={BODY} />);
     expect(document.querySelector('[data-slot="hazards-winters"]')).not.toBeNull();
@@ -147,18 +161,19 @@ describe('HazardsTab', () => {
   });
 
   it('keeps the winter it has through the day’s turn, never back to a skeleton', () => {
-    // Mid-winter, so this winter's strip is drawn; the minute before midnight UTC.
-    vi.useFakeTimers({ now: Date.UTC(2027, 0, 16, 23, 59), toFake: ['Date', 'setInterval'] });
+    // Mid-winter, so this winter's strip is drawn; the minute before the viewer's midnight.
+    vi.useFakeTimers({ now: beforeMidnight(), toFake: ['Date', 'setInterval'] });
     try {
-      const first = dailyClock(2026, Date.UTC(2027, 0, 16, 23));
-      convex.results.set('bodyConsole:dailyHazards', (args: { season: number; now: number }) =>
+      const first = dailyClock(2026, beforeMidnight() - HOUR + 60_000, zone());
+      convex.results.set('bodyConsole:dailyHazards', (args: DailyArgs) =>
         // The next day's read hasn't answered yet; the first day's has.
         args.season === 2026 && args.now !== first
           ? undefined
           : dailyFrom(
               args.season,
-              [{ first: winterWindow(args.season).start, active: true }],
+              [{ first: localNoon(winterWindow(args.season).start), active: true }],
               args.now,
+              { timeZone: args.timeZone },
             ),
       );
       render(<HazardsTab bodyId={BODY} />);
@@ -180,17 +195,18 @@ describe('HazardsTab', () => {
   });
 
   it('across the day’s turn, a held winter never reads today as clear', () => {
-    // The hour before midnight UTC: the held answer covers the old day, not the new one.
-    vi.useFakeTimers({ now: Date.UTC(2027, 0, 16, 23, 59), toFake: ['Date', 'setInterval'] });
+    // The hour before the viewer's midnight: the held answer covers the old day, not the new one.
+    vi.useFakeTimers({ now: beforeMidnight(), toFake: ['Date', 'setInterval'] });
     try {
-      const first = dailyClock(2026, Date.UTC(2027, 0, 16, 23));
-      convex.results.set('bodyConsole:dailyHazards', (args: { season: number; now: number }) =>
+      const first = dailyClock(2026, beforeMidnight() - HOUR + 60_000, zone());
+      convex.results.set('bodyConsole:dailyHazards', (args: DailyArgs) =>
         args.season === 2026 && args.now !== first
           ? undefined
           : dailyFrom(
               args.season,
-              [{ first: winterWindow(args.season).start, active: true }],
+              [{ first: localNoon(winterWindow(args.season).start), active: true }],
               args.now,
+              { timeZone: args.timeZone },
             ),
       );
       render(<HazardsTab bodyId={BODY} />);
@@ -206,21 +222,78 @@ describe('HazardsTab', () => {
     }
   });
 
+  describe('in a zone of its own', () => {
+    let was: string | undefined;
+    beforeEach(() => {
+      was = process.env.TZ;
+    });
+    afterEach(() => {
+      if (was === undefined) delete process.env.TZ;
+      else process.env.TZ = was;
+      vi.useRealTimers();
+    });
+
+    it('turns to the new day at a half-hour zone’s midnight, not at the next UTC hour', () => {
+      process.env.TZ = 'Asia/Kolkata';
+      // Ten past midnight on 17 January in India: 18:40 UTC on the 16th.
+      vi.useFakeTimers({ now: Date.UTC(2027, 0, 16, 18, 40), toFake: ['Date', 'setInterval'] });
+      render(<HazardsTab bodyId={BODY} />);
+      const asked = convex.calls
+        .filter((c) => c.name === 'bodyConsole:dailyHazards')
+        .map((c) => c.args as DailyArgs)
+        .find((a) => a.season === 2026);
+      expect(asked?.timeZone).toBe(zone());
+      // The read counts through India's 17 January, which began at 18:30 UTC.
+      expect(asked?.now).toBe(Date.UTC(2027, 0, 16, 18, 30));
+    });
+
+    it('a held winter is never drawn on another zone’s days', () => {
+      process.env.TZ = 'America/New_York';
+      vi.useFakeTimers({ now: Date.UTC(2027, 0, 16, 1), toFake: ['Date', 'setInterval'] });
+      // This winter's read answers for New York only; Tokyo's stays on its way (last winter's,
+      // drawn beside it, answers for both).
+      convex.results.set('bodyConsole:dailyHazards', (args: DailyArgs) =>
+        args.timeZone === 'America/New_York' || args.season !== 2026
+          ? dailyFrom(
+              args.season,
+              [{ first: localNoon(winterWindow(args.season).start), active: true }],
+              args.now,
+              { timeZone: args.timeZone },
+            )
+          : undefined,
+      );
+      const { rerender } = render(<HazardsTab bodyId={BODY} />);
+      expect(dayLine()).toContain('1 reported on the lake');
+      // The laptop lands in Tokyo, where it is already the next day.
+      process.env.TZ = 'Asia/Tokyo';
+      act(() => {
+        vi.advanceTimersByTime(2_000);
+      });
+      rerender(<HazardsTab bodyId={BODY} />);
+      // Tokyo's read is on its way: a skeleton, never New York's answer drawn on Tokyo's today.
+      expect(dayLine()).toBeUndefined();
+      expect(document.querySelector('[data-slot="hazards-winters-loading"]')).not.toBeNull();
+    });
+  });
+
   it('after a failure, the next day’s load is a load, not the answer from before it', () => {
-    vi.useFakeTimers({ now: Date.UTC(2027, 0, 16, 23, 59), toFake: ['Date', 'setInterval'] });
+    vi.useFakeTimers({ now: beforeMidnight(), toFake: ['Date', 'setInterval'] });
     try {
-      const at = (h: number) => dailyClock(2026, Date.UTC(2027, 0, 16, h));
+      // The old day's clock: the start of the viewer's 16 January.
+      const old = dailyClock(2026, beforeMidnight() - HOUR + 60_000, zone());
       let failing = false;
-      convex.results.set('bodyConsole:dailyHazards', (args: { season: number; now: number }) => {
-        if (args.season !== 2026) return dailyFrom(args.season, [], args.now);
-        if (args.now === at(16) && !failing) {
+      convex.results.set('bodyConsole:dailyHazards', (args: DailyArgs) => {
+        const timeZone = args.timeZone;
+        if (args.season !== 2026) return dailyFrom(args.season, [], args.now, { timeZone });
+        if (args.now === old && !failing) {
           return dailyFrom(
             args.season,
-            [{ first: winterWindow(2026).start, active: true }],
-            at(16),
+            [{ first: localNoon(winterWindow(2026).start), active: true }],
+            old,
+            { timeZone },
           );
         }
-        return args.now === at(16) ? new Error('down') : undefined;
+        return args.now === old ? new Error('down') : undefined;
       });
       const { rerender } = render(<HazardsTab bodyId={BODY} />);
       expect(dayLine()).toContain('1 reported on the lake');
@@ -501,7 +574,8 @@ describe('HazardsTab', () => {
   it('a reported crossing on a day is said on its own, and never marked as a hazard’s first report', () => {
     const now = Date.now();
     const season = seasonOf(now);
-    const day = Math.floor(now / 86_400_000) * 86_400_000;
+    // Today as the server keys it: the viewer's calendar day, at its date's UTC midnight.
+    const day = dayKeyIn(zone())(now);
     convex.results.set('bodyConsole:dailyHazards', (args: { season: number }) =>
       args.season === season
         ? {

@@ -257,7 +257,7 @@ function StaffStripCells({
 }: StaffStripProps & { stats: Loadable<StaffStatsRead>; season: Loadable<StaffSeasonRead> }) {
   const strip = useStripFits();
   const value = stats === undefined || isFailed(stats) ? null : stats;
-  const bars = value === null ? [] : weekBars(value, now);
+  const bars = value === null ? [] : weekBars(value, now, timeZone);
   return (
     <div ref={strip.ref} data-slot="staff-strip" className="flex flex-col gap-(--space-2)">
       <StatGrid
@@ -294,10 +294,8 @@ function StaffStripCells({
           data-fact="decision-weeks"
           className="flex min-w-0 flex-col gap-(--space-1)"
         >
-          {/* The server counts the weeks by UTC day, so the strip says so (stored days stay UTC). */}
-          <span className={KICK}>
-            Decisions · {plural(bars.length || 9, 'UTC week', 'UTC weeks')}
-          </span>
+          {/* The server counts the weeks in the viewer's own days, so they need no zone named. */}
+          <span className={KICK}>Decisions · {plural(bars.length || 9, 'week', 'weeks')}</span>
           {value === null ? (
             <span className="text-trim text-assist leading-list text-fg3">
               {stats === undefined ? WORDS.loading : WORDS.couldNotRead}

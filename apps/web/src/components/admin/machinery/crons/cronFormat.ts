@@ -1,9 +1,13 @@
 import type { CronSchedule } from '@skating/core';
+import { zoneOrViewer } from '@/lib/viewerZone';
 
 import {
   clock,
+  dayMonth,
+  dayNumber,
   fixedTimeClock,
   fixedTimeWords,
+  isWeekday,
   nextOccurrence,
   sixHourlyClocks,
   type TimeParts,
@@ -122,7 +126,8 @@ export function scheduleWords(schedule: CronSchedule, now: number, timeZone?: st
   if ('every' in schedule) return `Every ${intervalWords(schedule.every)}`;
   // The words change only when the next run does: a page re-reads every cron's line each second,
   // so the zone's formatting is done once per next run, not per render.
-  const key = `${JSON.stringify(schedule)}|${timeZone ?? ''}|${nextRunOf(schedule, now)}`;
+  // The viewer's zone by its name now, so a device that changes zone is written in the new one.
+  const key = `${JSON.stringify(schedule)}|${zoneOrViewer(timeZone)}|${nextRunOf(schedule, now)}`;
   const held = SCHEDULE_WORDS.get(key);
   if (held !== undefined) return held;
   const words = fixedScheduleWords(schedule, now, timeZone);
@@ -155,7 +160,7 @@ function fixedScheduleWords(
   }
   if ('daily' in schedule) return `Daily at ${fixedTimeWords(schedule.daily, now, timeZone)}`;
   const w = schedule.weekly;
-  if (!Number.isInteger(w.dayOfWeek) || w.dayOfWeek < 0 || w.dayOfWeek > 6) {
+  if (!isWeekday(w.dayOfWeek)) {
     return `Weekly at ${fixedTimeWords({ hourUTC: w.hourUTC, minuteUTC: w.minuteUTC }, now, timeZone)}`;
   }
   const l = fixedTimeClock(w, now, timeZone);
@@ -164,3 +169,25 @@ function fixedScheduleWords(
 
 /** Whether a schedule is a fixed time (daily or weekly), whose next run can be named. */
 export const isFixedTime = (schedule: CronSchedule) => !('every' in schedule);
+
+/**
+ * A fixed-time cron's next run, said beside its schedule's words without repeating them: a daily or
+ * weekly cron's clock is already in *Daily at 05:50 EDT*, so its next run is its day alone (*today*,
+ * *tomorrow*, *15 Oct*); a six-hourly one's four clocks aren't, so its next is its clock (*09:05*,
+ * *Tue 13 09:05*). `null` for an interval, and for a weekly cron whose registered weekday isn't one —
+ * its next day would be made up.
+ */
+export function nextRunWords(
+  schedule: CronSchedule,
+  nextAt: number,
+  now: number,
+  timeZone?: string,
+): string | null {
+  if ('every' in schedule) return null;
+  if ('sixHourly' in schedule) return shortWhen(nextAt, now, timeZone);
+  if ('weekly' in schedule && !isWeekday(schedule.weekly.dayOfWeek)) return null;
+  const days = dayNumber(nextAt, timeZone) - dayNumber(now, timeZone);
+  if (days === 0) return 'today';
+  if (days === 1) return 'tomorrow';
+  return dayMonth(nextAt, timeZone);
+}

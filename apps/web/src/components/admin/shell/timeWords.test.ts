@@ -1,5 +1,5 @@
 import fc from 'fast-check';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   calendarDayMonth,
   calendarDayMonthYear,
@@ -14,6 +14,7 @@ import {
   fixedTimeClock,
   fixedTimeWords,
   isoDay,
+  isWeekday,
   nextOccurrence,
   sameDay,
   sixHourlyClocks,
@@ -219,6 +220,21 @@ describe('a fixed UTC time, as the viewer’s clock', () => {
     expect(l.at).toBe(at('2027-01-17T03:12:00Z'));
   });
 
+  it('names no made-up day for a weekly time whose weekday isn’t one', () => {
+    for (const dayOfWeek of [7, 9, -1, 1.5, Number.NaN]) {
+      expect(isWeekday(dayOfWeek)).toBe(false);
+      const l = fixedTimeClock(
+        { dayOfWeek, hourUTC: 3, minuteUTC: 12 },
+        at('2027-01-13T12:00:00Z'),
+        NY,
+      );
+      // Its clock is still the registered time's, read at its next daily occurrence.
+      expect(l).toMatchObject({ clock: '22:12', zone: 'EST', weekday: '' });
+      expect(l.at).toBe(at('2027-01-14T03:12:00Z'));
+    }
+    expect([0, 1, 2, 3, 4, 5, 6].every(isWeekday)).toBe(true);
+  });
+
   it('writes a six-hourly cron’s four clocks earliest first', () => {
     expect(sixHourlyClocks({ hourUTC: 2, minuteUTC: 5 }, at('2027-01-16T12:00:00Z'), NY)).toEqual({
       times: ['03:05', '09:05', '15:05', '21:05'],
@@ -267,5 +283,30 @@ describe('a fixed UTC time, as the viewer’s clock', () => {
         },
       ),
     );
+  });
+});
+
+describe('the viewer’s own zone, when it changes', () => {
+  const ORIGINAL_TZ = process.env.TZ;
+  afterEach(() => {
+    vi.useRealTimers();
+    if (ORIGINAL_TZ === undefined) delete process.env.TZ;
+    else process.env.TZ = ORIGINAL_TZ;
+  });
+
+  it('writes the new zone’s times on the next render, never a cached formatter’s old zone', () => {
+    vi.useFakeTimers({ now: Date.UTC(2027, 0, 16, 12) });
+    const t = at('2027-01-16T17:05:00Z');
+    process.env.TZ = 'America/New_York';
+    expect(clock(t)).toBe('12:05');
+    expect(zoneNote(t)).toBe('Times in EST');
+    // The device moves to Tokyo; the next render, a second on, writes Tokyo's times.
+    process.env.TZ = 'Asia/Tokyo';
+    vi.advanceTimersByTime(1_000);
+    expect(clock(t)).toBe('02:05');
+    expect(dayMonth(t)).toBe('17 Jan');
+    expect(zoneNote(t)).toBe('Times in GMT+9');
+    // A zone given outright is never the viewer's.
+    expect(clock(t, NY)).toBe('12:05');
   });
 });

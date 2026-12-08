@@ -208,6 +208,7 @@ import type * as lib_putInSuppression from "../lib/putInSuppression.js";
 import type * as lib_r2 from "../lib/r2.js";
 import type * as lib_r2Meter from "../lib/r2Meter.js";
 import type * as lib_readBudget from "../lib/readBudget.js";
+import type * as lib_readerZone from "../lib/readerZone.js";
 import type * as lib_recordReads from "../lib/recordReads.js";
 import type * as lib_recordRules from "../lib/recordRules.js";
 import type * as lib_recurrence from "../lib/recurrence.js";
@@ -521,6 +522,7 @@ declare const fullApi: ApiFromModules<{
   "lib/r2": typeof lib_r2;
   "lib/r2Meter": typeof lib_r2Meter;
   "lib/readBudget": typeof lib_readBudget;
+  "lib/readerZone": typeof lib_readerZone;
   "lib/recordReads": typeof lib_recordReads;
   "lib/recordRules": typeof lib_recordRules;
   "lib/recurrence": typeof lib_recurrence;

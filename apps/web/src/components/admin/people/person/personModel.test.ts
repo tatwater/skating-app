@@ -42,7 +42,6 @@ import {
   trendLabel,
   trustPointsFact,
   undoersOf,
-  utcDayWords,
   weekBars,
   weeksTotal,
 } from './personModel';
@@ -196,7 +195,6 @@ describe('words', () => {
     expect(momentWords(local(10, 10, 19, 48), NOW)).toBe('Sat 10 Oct 19:48');
     expect(dayKeyWords('2026-10-01')).toBe('1 Oct');
     expect(monthKeyWords('2026-02')).toBe('Feb 2026');
-    expect(utcDayWords(Date.UTC(2026, 7, 17))).toBe('17 Aug');
   });
 
   it('names a person by their name, then their handle, else not at all', () => {
@@ -486,6 +484,7 @@ describe('the staff strip', () => {
     const across = weekBars(
       { ...SARAH_STATS, weeks: [{ from: Date.UTC(2026, 8, 28), count: 1, capped: false }] },
       NOW + 9 * DAY,
+      'UTC',
     );
     expect(across[0]?.title).toBe('28 Sep–4 Oct');
     expect(weeksTotal(SARAH_STATS)).toBe('90 in all');
@@ -493,8 +492,29 @@ describe('the staff strip', () => {
     const one = weekBars(
       { ...SARAH_STATS, weeks: [{ from: Date.UTC(2026, 9, 14), count: 1, capped: false }] },
       Date.UTC(2026, 9, 14, 6),
+      'UTC',
     );
     expect(one[0]?.title).toBe('14 Oct');
+  });
+
+  it('names each week by the reader’s days, a week across a clock change included', () => {
+    const NY = 'America/New_York';
+    // The server's weeks in New York: 25 Oct, 1 Nov (169 hours: the clocks go back), 8 Nov.
+    const weeks = [Date.UTC(2026, 9, 25, 4), Date.UTC(2026, 10, 1, 4), Date.UTC(2026, 10, 8, 5)];
+    const stats = {
+      ...SARAH_STATS,
+      weeks: weeks.map((from) => ({ from, count: 1, capped: false })),
+    };
+    const bars = weekBars(stats, Date.UTC(2026, 10, 12, 15), NY);
+    expect(bars.map((b) => b.title)).toEqual(['25–31 Oct', '1–7 Nov', '8–12 Nov']);
+    // The week the clocks go forward is 167 hours: held an hour past its end, it still ends on the 14th.
+    const spring = {
+      ...SARAH_STATS,
+      weeks: [{ from: Date.UTC(2026, 2, 8, 5), count: 1, capped: false }],
+    };
+    expect(weekBars(spring, Date.UTC(2026, 2, 15, 4, 30), NY)[0]?.title).toBe('8–14 Mar');
+    // Eleven hours behind UTC, the same instants fall a day earlier: a week is named where it's read.
+    expect(weekBars(stats, Date.UTC(2026, 10, 12, 15), 'Etc/GMT+11')[0]?.title).toBe('24–31 Oct');
   });
 });
 

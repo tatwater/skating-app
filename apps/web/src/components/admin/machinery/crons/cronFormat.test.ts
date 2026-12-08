@@ -6,6 +6,7 @@ import {
   dayClock,
   intervalWords,
   isFixedTime,
+  nextRunWords,
   plateWhen,
   scheduleWords,
   shortWhen,
@@ -103,6 +104,27 @@ describe('schedules', () => {
     // Fall back, 06:00 UTC on 7 Nov 2027.
     expect(scheduleWords(daily, Date.UTC(2027, 10, 6, 9, 0), NYC)).toBe('Daily at 05:50 EDT');
     expect(scheduleWords(daily, Date.UTC(2027, 10, 6, 12, 0), NYC)).toBe('Daily at 04:50 EST');
+  });
+  it('says a daily or weekly cron’s next run by its day, its clock already in its schedule', () => {
+    const daily = { daily: { hourUTC: 11, minuteUTC: 30 } };
+    // Saturday noon in New York: 11:30 UTC next comes Sunday morning, tomorrow there.
+    expect(nextRunWords(daily, Date.UTC(2027, 0, 17, 11, 30), JAN, NYC)).toBe('tomorrow');
+    expect(nextRunWords(daily, Date.UTC(2027, 0, 16, 23, 30), JAN, NYC)).toBe('today');
+    // At UTC+14 that same instant is already Sunday evening: today there.
+    expect(nextRunWords(daily, Date.UTC(2027, 0, 17, 3, 0), JAN, 'Etc/GMT-14')).toBe('today');
+    const weekly = { weekly: { dayOfWeek: 3, hourUTC: 3, minuteUTC: 12 } };
+    expect(nextRunWords(weekly, Date.UTC(2027, 0, 20, 3, 12), JAN, NYC)).toBe('19 Jan');
+    // A six-hourly cron's four clocks aren't in its words: its next says its clock.
+    const six = { sixHourly: { hourUTC: 2, minuteUTC: 5 } };
+    expect(nextRunWords(six, Date.UTC(2027, 0, 16, 20, 5), JAN, NYC)).toBe('15:05');
+    expect(nextRunWords({ every: 60_000 }, JAN + 60_000, JAN, NYC)).toBeNull();
+  });
+  it('names no made-up day for a weekly cron whose weekday isn’t one', () => {
+    for (const dayOfWeek of [9, -1, 1.5, Number.NaN]) {
+      const weekly = { weekly: { dayOfWeek, hourUTC: 3, minuteUTC: 12 } };
+      expect(nextRunWords(weekly, Date.UTC(2027, 0, 20, 3, 12), JAN, NYC)).toBeNull();
+      expect(scheduleWords(weekly, JAN, NYC)).toBe('Weekly at 22:12 EST');
+    }
   });
 });
 

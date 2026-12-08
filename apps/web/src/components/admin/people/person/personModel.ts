@@ -1,15 +1,21 @@
 import type { api } from '@skating/convex/api';
-import { CONTRADICTION_FLAG_THRESHOLD, TRUST_CLASS_LABELS } from '@skating/core';
+import {
+  CONTRADICTION_FLAG_THRESHOLD,
+  dayKeyIn,
+  dayKeyStart,
+  TRUST_CLASS_LABELS,
+} from '@skating/core';
 import type { FunctionReturnType } from 'convex/server';
 
 import { plural, timeLeftInWords } from '@/lib/ages';
+import { zoneOrViewer } from '@/lib/viewerZone';
 import {
   calendarDayMonth,
   clock,
   dayMonth,
+  isoDay,
   MONTHS,
   timeParts,
-  utcDayMonth,
   weekday,
 } from '../../shell/timeWords';
 import { floorText as countText } from '../answers';
@@ -148,12 +154,6 @@ export function monthKeyWords(key: string): string {
   const [y, m] = key.split('-').map(Number);
   return `${MONTHS[(m ?? 1) - 1]} ${y ?? ''}`.trim();
 }
-
-/**
- * "14 Oct" for a UTC day start: the staff weeks are counted by the server in UTC days, so a week's
- * days are UTC days (the strip says so), never moved into the viewer's zone.
- */
-export const utcDayWords = utcDayMonth;
 
 /** The role, in the console's words: a member is a skater. */
 export const ROLE_WORDS: Record<Role, string> = {
@@ -471,19 +471,32 @@ export function staffSinceFact(
 
 export type WeekBar = { key: string; title: string; count: number; capped: boolean };
 
-/** The nine weeks, oldest first; the last runs to today. */
-export function weekBars(stats: StaffStatsRead, now: number): WeekBar[] {
+/**
+ * The nine weeks, oldest first; the last runs to today. The server counts them in the viewer's own
+ * days (`timeZone`, theirs by default), so each week is named by its days there: a week ends where
+ * the next begins, which a week across a clock change keeps true (it is 167 or 169 hours).
+ */
+export function weekBars(stats: StaffStatsRead, now: number, timeZone?: string): WeekBar[] {
+  const zone = zoneOrViewer(timeZone);
+  const keyOf = dayKeyIn(zone);
   return stats.weeks.map((w, i) => {
-    const last = i === stats.weeks.length - 1;
-    const end = last ? Math.min(w.from + 7 * DAY, now) - 1 : w.from + 7 * DAY - 1;
-    const from = utcDayWords(w.from);
-    const to = utcDayWords(end);
-    const sameMonth = new Date(w.from).getUTCMonth() === new Date(end).getUTCMonth();
+    // The last runs to today, and never past its own seventh midnight (held past it, the page
+    // still names the week the server counted).
+    const next =
+      stats.weeks[i + 1]?.from ?? Math.min(dayKeyStart(keyOf(w.from) + 7 * DAY, zone), now);
+    const end = next - 1;
+    const from = dayMonth(w.from, timeZone);
+    const to = dayMonth(end, timeZone);
+    const sameMonth = isoDay(w.from, timeZone).slice(0, 7) === isoDay(end, timeZone).slice(0, 7);
     return {
       key: String(w.from),
       // "13–19 Aug" within a month, "28 Sep–4 Oct" across one (the board's "12–14 Oct").
       title:
-        from === to ? from : sameMonth ? `${new Date(w.from).getUTCDate()}–${to}` : `${from}–${to}`,
+        from === to
+          ? from
+          : sameMonth
+            ? `${timeParts(w.from, timeZone).day}–${to}`
+            : `${from}–${to}`,
       count: w.count,
       capped: w.capped,
     };

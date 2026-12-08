@@ -79,6 +79,26 @@ async function plainPage(root: HTMLElement) {
   await expect(page).not.toHaveTextContent(/\bD\d{2,3}\b|§|B01-|Teagan|standing-seed/);
 }
 
+/**
+ * The notes' and gates' wide label column (the kit's `labelColumn="wide"`): past the page's `sm`
+ * breakpoint the boards' 124 px beside the text, under it each label over its text.
+ */
+async function wideLabels(root: HTMLElement) {
+  const lists = [slot(root, 'season-gates'), slot(root, 'standing-notes')].map((el) =>
+    el.tagName === 'DL' ? el : must(el.querySelector<HTMLElement>('dl')),
+  );
+  const wide = window.matchMedia('(min-width: 40rem)').matches;
+  for (const list of lists) {
+    await expect(list).toHaveAttribute('data-label-column', 'wide');
+    for (const r of list.querySelectorAll<HTMLElement>('[data-slot="label-row"]')) {
+      const tracks = getComputedStyle(r).gridTemplateColumns.split(' ');
+      await expect(wide ? [tracks.length, tracks[0]] : [tracks.length]).toEqual(
+        wide ? [2, '124px'] : [1],
+      );
+    }
+  }
+}
+
 /** Nothing red on the page (Health's verdicts are the only red, and none is red here). */
 async function noRed(root: HTMLElement) {
   const red = [
@@ -136,6 +156,7 @@ export const AtRest: Story = {
     await expect(slot(canvasElement, 'dormant-toggle')).toHaveTextContent(W.SHOW_LIST);
     await expect(frame(canvasElement)).toHaveAttribute('data-asked', '');
     await expect(slot(canvasElement, 'season-gates')).toHaveTextContent('never during 1–14 July');
+    await wideLabels(canvasElement);
     // No board words the record doesn't hold: no person, no promote table, no bodies to recompute.
     await expect(canvasElement).not.toHaveTextContent(
       /what it will promote|to recompute|by Teagan/i,

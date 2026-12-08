@@ -317,6 +317,88 @@ describe('people.staffStats and people.decisions', () => {
   });
 });
 
+describe('a staffer’s weeks on the reader’s days (the time pass’s leftovers)', () => {
+  const NY = 'America/New_York';
+  const HOUR = 3_600_000;
+  /** A decision `matt` made at `at` (an instant). */
+  const decide = (t: T, matt: Id<'profiles'>, at: number) =>
+    t.run((ctx) =>
+      writeAudit(ctx, {
+        actorId: matt,
+        action: 'hide',
+        targetType: 'report',
+        targetId: `r-${at}`,
+        reason: 'claim',
+        createdAt: at,
+      }),
+    );
+
+  test('cuts the nine weeks on the reader’s calendar days, the Staff lane’s week the same', async () => {
+    const { t } = await setup();
+    await seed(t, 'adm', { role: 'admin' });
+    const matt = await seed(t, 'matt', { role: 'moderator' });
+    // T0 is Saturday 14 Nov, 07:00 in New York. 04:30 UTC on the 14th is the 13th's night there;
+    // 03:00 UTC on 8 Nov is 7 Nov's evening there — this UTC week, last week in New York.
+    await decide(t, matt, Date.UTC(2026, 10, 14, 4, 30));
+    await decide(t, matt, Date.UTC(2026, 10, 8, 3));
+    // 04:30 UTC on 8 Nov: 23:30 on the 7th in New York, in the last hour of the week holding the
+    // 25-hour 1 Nov — 168 hours from its start would leave it out of every week.
+    await decide(t, matt, Date.UTC(2026, 10, 8, 4, 30));
+    const stats = (timeZone?: string) =>
+      as(t, 'adm').query(api.people.staffStats, {
+        userId: matt,
+        now: T0,
+        ...(timeZone === undefined ? {} : { timeZone }),
+      });
+    const utc = await stats();
+    expect(utc?.decisions.thisWeek).toEqual({ count: 3, capped: false });
+    expect(utc?.weeks.at(-1)?.from).toBe(Date.UTC(2026, 10, 8));
+    expect(await stats('UTC')).toEqual(utc);
+    const ny = await stats(NY);
+    expect(ny?.decisions.thisWeek).toEqual({ count: 1, capped: false });
+    expect(ny?.weeks.map((w) => w.count).slice(-2)).toEqual([2, 1]);
+    // Each week starts at a New York midnight; the week holding 1 Nov (clocks back) is 169 hours.
+    const from = (ny?.weeks ?? []).map((w) => w.from);
+    expect(from.at(-1)).toBe(Date.UTC(2026, 10, 8, 5));
+    expect(from.at(-2)).toBe(Date.UTC(2026, 10, 1, 4));
+    expect(from.at(-3)).toBe(Date.UTC(2026, 9, 25, 4));
+    expect(((from.at(-1) ?? 0) - (from.at(-2) ?? 0)) / HOUR).toBe(169);
+    expect(((from.at(-2) ?? 0) - (from.at(-3) ?? 0)) / HOUR).toBe(168);
+    expect(from).toHaveLength(9);
+    // UTC+14: it's already Sunday the 15th there, so this week began 9 Nov there (10:00 UTC on the 8th).
+    const east = await stats('Etc/GMT-14');
+    expect(east?.weeks.at(-1)?.from).toBe(Date.UTC(2026, 10, 8, 10));
+    expect(east?.decisions.thisWeek.count).toBe(1);
+    // The Staff lane's column counts the same week as the strip, in the same zone.
+    const lane = await as(t, 'adm').query(api.people.listPage, {
+      lane: 'staff',
+      now: T0,
+      timeZone: NY,
+    });
+    expect(lane.rows.find((r) => r.userId === matt)?.staff?.decisionsThisWeek).toEqual(
+      ny?.decisions.thisWeek,
+    );
+    const utcLane = await as(t, 'adm').query(api.people.listPage, { lane: 'staff', now: T0 });
+    expect(utcLane.rows.find((r) => r.userId === matt)?.staff?.decisionsThisWeek).toEqual(
+      utc?.decisions.thisWeek,
+    );
+  });
+
+  test('refuses a zone that isn’t a named one, on the strip and on the Staff lane', async () => {
+    const { t } = await setup();
+    await seed(t, 'adm', { role: 'admin' });
+    const matt = await seed(t, 'matt', { role: 'moderator' });
+    for (const timeZone of ['+05:00', 'Etc/Unknown', 'Mars/Olympus']) {
+      await expect(
+        as(t, 'adm').query(api.people.staffStats, { userId: matt, timeZone }),
+      ).rejects.toThrow('That time zone isn’t one we know');
+      await expect(
+        as(t, 'adm').query(api.people.listPage, { lane: 'staff', timeZone }),
+      ).rejects.toThrow('That time zone isn’t one we know');
+    }
+  });
+});
+
 describe('people.reportTrend', () => {
   test('kept, hidden and edited; months before the account are absent; an author’s deletion is neither', async () => {
     const { t, bodyId } = await setup();

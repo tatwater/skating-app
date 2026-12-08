@@ -384,11 +384,17 @@ export function scheduleOf(
     now,
     timeZone,
   );
-  const title = daily
-    ? F.fixedTimeTitle(`${local.clock} ${local.zone}`)
-    : F.fixedTimeTitle(`${local.weekday} ${local.clock} ${local.zone}`);
+  // A weekly cron whose registered weekday isn't one names no day: its time alone, and no next run
+  // (its day would be made up).
+  const named = local.weekday !== '';
+  const title =
+    daily || !named
+      ? F.fixedTimeTitle(`${local.clock} ${local.zone}`)
+      : F.fixedTimeTitle(`${local.weekday} ${local.clock} ${local.zone}`);
   const parts = [daily ? F.DAILY : F.WEEKLY];
-  if (reading.nextAt !== null) parts.push(F.next(nextWords(reading.nextAt, now, timeZone)));
+  if (reading.nextAt !== null && named) {
+    parts.push(F.next(nextWords(reading.nextAt, now, timeZone)));
+  }
   return { text: parts.join(' · '), title };
 }
 

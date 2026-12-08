@@ -220,6 +220,18 @@ describe('times and days', () => {
     });
   });
 
+  test('a weekly cron whose weekday isn’t one: its time alone in the tooltip, and no made-up next day', () => {
+    for (const dayOfWeek of [9, -1, 2.5]) {
+      const odd = weatherCron(WALK, {
+        schedule: { weekly: { dayOfWeek, hourUTC: 5, minuteUTC: 0 } },
+      });
+      expect(scheduleLine(odd, { at: null, nextAt: NOW + 3_600_000 }, ZONE, NOW)).toEqual({
+        parts: ['Weekly', 'and after each load'],
+        title: 'Runs at 00:00 EST',
+      });
+    }
+  });
+
   test('with no next run known, the tooltip reads the time after now; with neither, none', () => {
     expect(scheduleLine(APPEND_CRON, { at: null, nextAt: null }, ZONE, NOW).title).toBe(
       'Runs at 02:00 EST',

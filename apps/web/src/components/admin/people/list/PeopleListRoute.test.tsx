@@ -53,7 +53,7 @@ vi.mock('@/lib/useRole', () => ({
 import { api } from '@skating/convex/api';
 import { PEOPLE_LANES, PEOPLE_PAGE_SIZE } from '@skating/core';
 import { getFunctionName } from 'convex/server';
-
+import { viewerZone } from '@/lib/viewerZone';
 import { resetConsoleReads } from '../../reads/consoleReads';
 import { fakeListPage } from './listPageFake';
 import { resetScrollMemory } from './PeopleList';
@@ -72,6 +72,7 @@ type PageArgs = {
   endCursor?: string;
   pageSize: number;
   now: number;
+  timeZone?: string;
 };
 
 let viewports: ReturnType<typeof measureViewports>;
@@ -103,6 +104,8 @@ describe('the reads', () => {
     mount();
     const args = lastPageCall();
     expect(args).toMatchObject({ lane: 'suspended', cursor: null, pageSize: PEOPLE_PAGE_SIZE });
+    // A staff row's week is the viewer's own: the page is asked in their zone.
+    expect(args).toHaveProperty('timeZone', viewerZone());
     expect(args).not.toHaveProperty('search');
     expect((args?.now ?? 1) % 60_000).toBe(0);
     expect(mocks.calls.get(LANES_READ)?.at(-1)).toEqual({ now: args?.now });
@@ -188,6 +191,48 @@ describe('the chain of pages', () => {
       .map((o) => o.querySelector('[data-slot="person-name"]')?.textContent);
     expect(names).toEqual(['Teagan Atwater', 'Sarah Berman', 'Matt Steinberg']);
     expect(screen.getByText('All 3')).toBeInTheDocument();
+  });
+
+  it('a zone change starts the chain over, never mixing two zones’ weeks', () => {
+    const was = process.env.TZ;
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      process.env.TZ = 'America/New_York';
+      // Past the viewer zone's one-second hold, so the runner's own zone is never the one read.
+      vi.advanceTimersByTime(2_000);
+      mocks.results.set(PAGE_READ, (args: PageArgs) =>
+        args.cursor === null
+          ? { ...page([TEAGAN, SARAH], { isDone: false }), continueCursor: 'c1' }
+          : args.cursor === 'c1'
+            ? page([MATT])
+            : undefined,
+      );
+      const { rerender } = mount();
+      expect(pageCalls().some((a) => a.cursor === 'c1' && a.timeZone === 'America/New_York')).toBe(
+        true,
+      );
+      expect(screen.getByText('Matt Steinberg')).toBeInTheDocument();
+      process.env.TZ = 'Asia/Tokyo';
+      vi.advanceTimersByTime(2_000);
+      // In Tokyo the first page answers and the second is still on its way.
+      mocks.results.set(PAGE_READ, (args: PageArgs) =>
+        args.cursor === null
+          ? { ...page([TEAGAN, SARAH], { isDone: false }), continueCursor: 'c1' }
+          : undefined,
+      );
+      mocks.calls.clear();
+      rerender(<PeopleListRoute />);
+      // The chain starts over in the new zone: its first page first, and no page in the old one.
+      const calls = pageCalls();
+      expect(calls[0]).toMatchObject({ cursor: null, timeZone: 'Asia/Tokyo' });
+      expect(calls.every((a) => a.timeZone === 'Asia/Tokyo')).toBe(true);
+      // New York's second page, counted on another week, is never held beside Tokyo's first.
+      expect(screen.queryByText('Matt Steinberg')).toBeNull();
+    } finally {
+      if (was === undefined) delete process.env.TZ;
+      else process.env.TZ = was;
+      vi.useRealTimers();
+    }
   });
 
   it('keeps loading while a page is on its way, and draws no end until every row is in', () => {

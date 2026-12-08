@@ -18,6 +18,7 @@ import { ReadNote } from '@/components/admin/reads/ReadNote';
 import { useMinuteNow } from '@/components/admin/shell/presence';
 import { useUndo } from '@/components/admin/shell/undo';
 import { useRole } from '@/lib/useRole';
+import { viewerZone } from '@/lib/viewerZone';
 import { firstName, statusDate } from '../../frame/bodyModel';
 import { sendFor, useBodyHold } from '../../frame/currentBody';
 import type { BodyTabProps, BodyTabRegistration } from '../../frame/tabRegistry';
@@ -67,7 +68,8 @@ type DecisionAnswer = { actionId: string; undoable: boolean; undoNeedsReason?: b
  *   have been on the lake — said as *at least*, never as a smaller count or as clear — with the
  *   watch's opening day. A hazard whose end isn't recorded is one mark on the day it was first
  *   reported, and one whose end is recorded is bars for its days on the lake — both from the read's
- *   own `hazards`. The window is the season (1 July on), through the whole of today;
+ *   own `hazards`. The window is the season (1 July on), through the whole of today, counted in
+ *   the viewer's own days (the read is asked in their zone);
  * - **the known features** (`bodyFeatures.listForBody`) and the recurrence patterns still waiting
  *   (`recurrence.listForBodyAdmin`, `body.read`).
  *
@@ -90,11 +92,13 @@ export function HazardsTab(props: BodyTabProps) {
 
 function HazardsReads({ bodyId: id, lit: framed = null, onLitChange }: BodyTabProps) {
   const waterBodyId = id as Id<'waterBodies'>;
-  // The reads hold their arguments for the hour; ages read the minute, so none looks an hour fresher.
-  const now = useHourClock();
+  // The reads hold their arguments for the day; ages read the minute, so none looks a day fresher.
+  const now = useQuarterClock();
   // Since anyone last looked, to the minute: an age lags by a minute at most, never by an hour.
   const ageNow = useMinuteNow();
   const current = seasonOf(now);
+  // The strips count the viewer's own days: the read is asked in their zone.
+  const timeZone = viewerZone();
   // The lit address is the frame's when it has one (the URL keeps it), else the tab's own.
   const [own, setOwn] = useState<string | null>(null);
   const lit = onLitChange === undefined ? own : framed;
@@ -123,7 +127,8 @@ function HazardsReads({ bodyId: id, lit: framed = null, onLitChange }: BodyTabPr
     daily: read(api.bodyConsole.dailyHazards, {
       waterBodyId,
       season,
-      now: dailyClock(season, now),
+      now: dailyClock(season, now, timeZone),
+      timeZone,
     }),
     // Last winter's record sits beside the current one; a past winter is drawn alone.
     lastWinter:
@@ -131,7 +136,8 @@ function HazardsReads({ bodyId: id, lit: framed = null, onLitChange }: BodyTabPr
         ? read(api.bodyConsole.dailyHazards, {
             waterBodyId,
             season: season - 1,
-            now: dailyClock(season - 1, now),
+            now: dailyClock(season - 1, now, timeZone),
+            timeZone,
           })
         : null,
   });
@@ -150,20 +156,25 @@ function HazardsReads({ bodyId: id, lit: framed = null, onLitChange }: BodyTabPr
   });
   const featureView = useMemo(() => readOf(features, (f) => withGlyphs(f)), [features]);
   const { hazards, withArchived, waiting, folded } = got;
-  // The day-by-day reads take the hour: a new hour is a new read, which keeps the winter it had
+  // The day-by-day reads take the day's start: a new day is a new read, which keeps the winter it had
   // until its fresh answer lands rather than going back to a skeleton once an hour.
-  const heldDaily = useHeldThroughClock(got.daily, `daily:${id}:${season}`, now);
+  // Held for its zone too: an answer counted on another zone's days is never drawn on this one's.
+  const heldDaily = useHeldThroughClock(got.daily, `daily:${id}:${season}:${timeZone}`, now);
   const daily = heldDaily.value;
-  const lastWinter = useHeldThroughClock(got.lastWinter, `daily:${id}:${season - 1}`, now).value;
+  const lastWinter = useHeldThroughClock(
+    got.lastWinter,
+    `daily:${id}:${season - 1}:${timeZone}`,
+    now,
+  ).value;
   // Last winter is drawn only beside an empty current one (the view's rule): over a list it is
   // neither waited on nor a failure of the strip that is drawn.
   const beside = season === current && !(Array.isArray(hazards) && hazards.length > 0);
-  // Drawn against the hour the winter on screen was read for: a held answer read before the day
-  // turned has no entry for the new day, which this hour's clock would draw as *No hazard reports*.
+  // Drawn against the clock the winter on screen was read for: a held answer read before the day
+  // turned has no entry for the new day, which this clock would draw as *No hazard reports*.
   const drawnAt = heldDaily.at;
   const winters = useMemo(
-    (): Read<Winters> => wintersOf(daily, beside ? lastWinter : null, drawnAt),
-    [daily, lastWinter, beside, drawnAt],
+    (): Read<Winters> => wintersOf(daily, beside ? lastWinter : null, drawnAt, timeZone),
+    [daily, lastWinter, beside, drawnAt, timeZone],
   );
 
   const body = got.body;
@@ -333,11 +344,13 @@ export function wintersOf(
   daily: Loadable<DailyHazards>,
   lastWinter: Loadable<DailyHazards> | null,
   now: number,
+  timeZone?: string,
 ): Read<Winters> {
   if (isFailed(daily) || isFailed(lastWinter)) return 'error';
   if (daily === undefined || lastWinter === undefined) return undefined;
   const d = daily as DailyHazards;
-  return wintersFrom(lastWinter === null ? [d] : [d, lastWinter as DailyHazards], now) ?? undefined;
+  const reads = lastWinter === null ? [d] : [d, lastWinter as DailyHazards];
+  return wintersFrom(reads, now, timeZone) ?? undefined;
 }
 
 /** Each feature's row with its glyph, by the map's own rule (`featureGlyphOf`). */
@@ -353,7 +366,7 @@ function withGlyphs(features: readonly FeatureInput[]): FeatureRowWithGlyph[] {
  */
 function useHazardsMapData(bodyId: string, lit: string | null): HazardsMapData | undefined {
   const waterBodyId = bodyId as Id<'waterBodies'>;
-  const current = seasonOf(useHourClock());
+  const current = seasonOf(useQuarterClock());
   const season = seasonOfLit(lit, current);
   const { reads: got } = useConsoleReadSet({
     hazards: read(api.hazards.listForBody, { waterBodyId, season }),
@@ -399,14 +412,20 @@ function useHeldThroughClock<T>(
   return { value, at: clock };
 }
 
-/** The reads' clock: on the hour, so the reads it keys hold their arguments for the hour. */
-function useHourClock(): number {
-  const [now, setNow] = useState(() => onTheHour(Date.now()));
+/**
+ * The reads' clock: on the quarter hour. The day-by-day reads key on the start of the viewer's day,
+ * so they turn once a day; a quarter, not an hour, because every zone's midnight falls on a quarter
+ * hour of UTC (India's, Nepal's and Newfoundland's on a half or three quarters), so the strip turns
+ * to the new day within a minute of the viewer's midnight, wherever they are.
+ */
+function useQuarterClock(): number {
+  const [now, setNow] = useState(() => onTheQuarter(Date.now()));
   useEffect(() => {
-    const id = window.setInterval(() => setNow(onTheHour(Date.now())), 60_000);
+    const id = window.setInterval(() => setNow(onTheQuarter(Date.now())), 60_000);
     return () => window.clearInterval(id);
   }, []);
   return now;
 }
 
-const onTheHour = (at: number) => Math.floor(at / 3_600_000) * 3_600_000;
+const QUARTER_MS = 15 * 60_000;
+const onTheQuarter = (at: number) => Math.floor(at / QUARTER_MS) * QUARTER_MS;

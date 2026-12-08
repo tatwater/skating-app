@@ -147,9 +147,9 @@ export const HAZARDS_WORDS = {
 
   /**
    * What the winters' strips count, for their keyboard stop and their table of days. The server
-   * counts by UTC day, so the strips are UTC days and say so.
+   * counts the viewer's own days, so the strips need no zone of their own.
    */
-  stripsName: (_c: WordsContext): string => 'Hazard reports on the lake, by UTC day',
+  stripsName: (_c: WordsContext): string => 'Hazard reports on the lake, by day',
   /** The axis's 29 February in a winter without one: never "not yet", a day that never comes. */
   noSuchDay: (_c: WordsContext): string => 'No 29 February this winter',
   /**
@@ -180,8 +180,8 @@ export const HAZARDS_WORDS = {
   cappedNote: (c: WordsContext): string =>
     `${c.named ? `${seasonWord(c.season)}: ` : ''}The count stopped short of every hazard reported; each day is at least what it shows.`,
 
-  /** Today, under the strips: the strips' own day, a UTC day, so the line says so. */
-  todayLine: (c: WordsContext): string => `Today (UTC): ${HAZARDS_WORDS.day(c)}`,
+  /** Today, under the strips: the strips' own day, which is the viewer's. */
+  todayLine: (c: WordsContext): string => `Today: ${HAZARDS_WORDS.day(c)}`,
 
   /** The archived group's head. */
   archivedGroup: (c: WordsContext): string =>

@@ -44,7 +44,15 @@ import {
   runOutcomeWordsAt,
   runRowTone,
 } from './cronChain';
-import { dayClock, dayWords, isFixedTime, scheduleWords, shortWhen, tookWords } from './cronFormat';
+import {
+  dayClock,
+  dayWords,
+  isFixedTime,
+  nextRunWords,
+  scheduleWords,
+  shortWhen,
+  tookWords,
+} from './cronFormat';
 import {
   type CronReading,
   type CronTone,
@@ -606,8 +614,11 @@ function RunsSection({
   );
 }
 
-/** The table head's right: a schedule and its last run (an interval), or its next (a fixed time). */
-function headRight(
+/**
+ * The table head's right: a schedule and its last run (an interval), or its next (a fixed time) —
+ * its last when the next can't be named.
+ */
+export function headRight(
   job: CronJobView,
   now: number,
   timeZone: string | undefined,
@@ -615,11 +626,14 @@ function headRight(
 ): string {
   const reading = cronReading(job, now, undefined, work);
   const parts = [scheduleWords(job.schedule, now, timeZone)];
-  if (isFixedTime(job.schedule) && reading.nextAt !== null) {
-    parts.push(CRON_WORDS.next(shortWhen(reading.nextAt, now, timeZone)));
-  } else if (reading.at !== null) {
-    parts.push(CRON_WORDS.last(shortWhen(reading.at, now, timeZone)));
-  }
+  // The schedule already says its clock (*Daily at 05:50 EDT*): the next run says its day alone.
+  // A next run that can't be named (a weekly cron with no real weekday) gives way to the last.
+  const next =
+    isFixedTime(job.schedule) && reading.nextAt !== null
+      ? nextRunWords(job.schedule, reading.nextAt, now, timeZone)
+      : null;
+  if (next !== null) parts.push(CRON_WORDS.next(next));
+  else if (reading.at !== null) parts.push(CRON_WORDS.last(shortWhen(reading.at, now, timeZone)));
   return parts.join(' · ');
 }
 

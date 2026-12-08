@@ -272,13 +272,15 @@ export function CorpusTaskView({
                 {kicker}
               </span>
             )}
-            <ZoneNote now={now} timeZone={timeZone} className="ms-auto pb-(--space-0_5)" />
           </div>
           {what !== null && (
             <p data-slot="corpus-what" className="m-0 truncate text-row leading-none text-fg2">
               {what}
             </p>
           )}
+          {/* The zone, said once: a line of its own at the head's end, so it is never cut in the
+              list's narrow column and never takes the kicker's room. */}
+          <ZoneNote now={now} timeZone={timeZone} />
         </div>
         <div
           data-slot="corpus-tools"
@@ -384,14 +386,18 @@ export function CorpusTaskView({
           shown === 'detail' ? 'flex-1' : shown === 'list' && 'hidden',
         )}
       >
-        {narrow && itemOpen && onCloseItem !== undefined && (
+        {/* On a phone the open page hides the list's head, and its zone note with it: said here. */}
+        {narrow && itemOpen && (
           <div
             data-slot="corpus-back"
-            className="flex shrink-0 border-0 border-b border-solid border-line px-gutter py-(--space-2)"
+            className="flex shrink-0 items-center gap-(--space-3_5) border-0 border-b border-solid border-line px-gutter py-(--space-2)"
           >
-            <Button size="xs" onClick={backToList}>
-              {BACK_TO_LIST}
-            </Button>
+            {onCloseItem !== undefined && (
+              <Button size="xs" onClick={backToList}>
+                {BACK_TO_LIST}
+              </Button>
+            )}
+            <ZoneNote now={now} timeZone={timeZone} className="ms-auto" />
           </div>
         )}
         <CorpusInspector

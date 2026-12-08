@@ -3,6 +3,7 @@ import { expect, userEvent, within } from 'storybook/test';
 
 import { computedColor, sameColor } from '@/components/kit/measure';
 import { faceLoaded, must } from '@/components/kit/storyKit';
+import { expectZoneNoteWhole } from '../shell/zoneNoteStory';
 
 import { CorpusBoard, type CorpusBoardProps } from './corpusBoard';
 import { CLASS_BOARD_ROWS, NAME_BOARD_ROWS } from './corpusBoardFixtures';
@@ -238,6 +239,7 @@ export const NamesNarrowestColumns: Story = {
   play: async ({ canvasElement }) => {
     await faceLoaded(slot(canvasElement, 'page-word'));
     await expectListFits(canvasElement);
+    await expectZoneNoteWhole(slot(canvasElement, 'corpus-head'));
   },
 };
 
@@ -246,6 +248,8 @@ export const BelowTheColumns: Story = {
   args: { ...CLASSES, className: 'h-[56.25rem] w-[68.6875rem]' },
   play: async ({ canvasElement }) => {
     await expect(slot(canvasElement, 'corpus-task-page')).toHaveAttribute('data-narrow', '');
+    // The open task has the page, the list's head hidden: the zone is said over it, whole.
+    await expectZoneNoteWhole(slot(canvasElement, 'corpus-back'));
   },
 };
 
@@ -271,5 +275,6 @@ export const NarrowList: Story = {
     await expect(within(canvasElement).queryByRole('button', { name: 'Back to the list' })).toBe(
       null,
     );
+    await expectZoneNoteWhole(slot(canvasElement, 'corpus-head'));
   },
 };

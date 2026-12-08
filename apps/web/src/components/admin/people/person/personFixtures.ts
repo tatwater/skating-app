@@ -355,14 +355,13 @@ export const SARAH_TREND: TrendRead = {
   })),
 };
 
-const weeksOf = (counts: number[]): StaffStatsRead['weeks'] => {
-  const end = Date.UTC(2026, 9, 15);
-  return counts.map((count, i) => ({
-    from: end - (counts.length - i) * 7 * 86_400_000,
+/** The weeks as the server counts them: each starts at a midnight in the reader's (the runner's) zone. */
+const weeksOf = (counts: number[]): StaffStatsRead['weeks'] =>
+  counts.map((count, i) => ({
+    from: new Date(2026, 9, 15 - (counts.length - i) * 7).getTime(),
     count,
     capped: false,
   }));
-};
 
 export const SARAH_STATS: StaffStatsRead = {
   decisions: {

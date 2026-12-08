@@ -288,7 +288,7 @@ export function PeopleListView({
       >
         <div
           data-slot="people-head"
-          className="flex min-w-0 shrink-0 items-end gap-(--space-3_5) border-0 border-b border-solid border-line px-gutter pt-(--space-4) pb-(--space-3)"
+          className="flex min-w-0 shrink-0 flex-wrap items-end gap-x-(--space-3_5) gap-y-(--space-2) border-0 border-b border-solid border-line px-gutter pt-(--space-4) pb-(--space-3)"
         >
           <h1
             data-slot="page-word"
@@ -301,11 +301,13 @@ export function PeopleListView({
               so the head's rhythm holds whichever lane is open. */}
           <span
             data-slot="people-kicker"
-            className="-mt-(--space-0_5) min-w-0 pb-(--space-0_5) text-kick leading-none font-medium tracking-kick text-balance text-fg3 uppercase"
+            className="-mt-(--space-0_5) min-w-0 grow basis-0 pb-(--space-0_5) text-kick leading-none font-medium tracking-kick text-balance text-fg3 uppercase"
           >
             {kickerText(lane, entry, searching)}
           </span>
-          <ZoneNote now={now} className="ms-auto pb-(--space-0_5)" />
+          {/* The zone, said once: a line of its own at the head's end, so it is never cut in the list's
+              narrow column and never takes the kicker's room. */}
+          <ZoneNote now={now} className="basis-full" />
         </div>
         {(notReady !== null || reasons.length > 0) && (
           <div
@@ -368,14 +370,18 @@ export function PeopleListView({
           shown === 'detail' ? 'flex-1' : shown === 'list' && 'hidden',
         )}
       >
-        {narrow && personOpen && onCloseDetail !== undefined && (
+        {/* On a phone the open page hides the list's head, and its zone note with it: said here. */}
+        {narrow && personOpen && (
           <div
             data-slot="people-back"
-            className="flex shrink-0 border-0 border-b border-solid border-line px-gutter py-(--space-2)"
+            className="flex shrink-0 items-center gap-(--space-3_5) border-0 border-b border-solid border-line px-gutter py-(--space-2)"
           >
-            <Button size="xs" onClick={backToList}>
-              {BACK_TO_LIST}
-            </Button>
+            {onCloseDetail !== undefined && (
+              <Button size="xs" onClick={backToList}>
+                {BACK_TO_LIST}
+              </Button>
+            )}
+            <ZoneNote now={now} className="ms-auto" />
           </div>
         )}
         {detail ?? <ListEnd className="mt-(--space-3)">{NO_ONE_OPEN}</ListEnd>}

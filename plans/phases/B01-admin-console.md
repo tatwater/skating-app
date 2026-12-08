@@ -30561,8 +30561,8 @@ named calendar days; skater pages are the viewer's for every instant, a lake's w
 - **Stays UTC, labeled:** Notifications' three day-counter tiles and the prompt card (*today, UTC*);
   Analytics' metric days, rollup covers, catalog days (*· UTC days*, *, UTC*); Health's failure bars
   and a family's or Analytics' bars and 30-day total (*7 UTC days*, *Last 7 UTC days*); the Overview's metric charts (*Days here are
-  UTC days*); the Body console's hazard strips (*Today (UTC)*, server-counted by UTC day); a person's
-  staff weeks (*9 UTC weeks*); the meters, Quotas, the cost panel (*By month (UTC)*) and the
+  UTC days*); the Body console's hazard strips and a person's staff weeks until the leftovers moved
+  them onto the viewer's days (below); the meters, Quotas, the cost panel (*By month (UTC)*) and the
   Ledger (*Times in EST · billing days in UTC*). Lake days (weather `dayMs`, the cron *oldest* counts,
   an Inbox flag's weather day) keep their UTC formatter, named as the lake's.
 - **Calendar days, unchanged on screen but named so:** season dates, a rollover's *1 Jul 2030*, the
@@ -30578,9 +30578,41 @@ named calendar days; skater pages are the viewer's for every instant, a lake's w
   the schedule's next occurrence, the gates' July clock, each UTC label, the two skater fixes and the
   trend's zone.
 
+##### What the leftovers found (2026-12-08)
+
+- **Live counts are the viewer's days** (D427 amended; Ma272). `dailyHazards`, `staffStats` and
+  `listPage` take an optional `timeZone`, refused unless it is an IANA zone name (core's
+  `isIanaTimeZone`: Intl alone accepts `+05:00`). Core's `dayKeyIn` keys an instant to its calendar
+  day in the zone (that date's UTC midnight, so the strip's axis and `dayIndex` are unchanged) and
+  `dayKeyStart` gives the day's first instant; a week starts six day keys back, so a week across a
+  clock change is 167 or 169 hours. The reads keep their index ranges and caps. A hazard first
+  reported in a reader's first hours of the season, before 1 July in UTC, is clamped into the season
+  as a UTC read clamps it. Tested by convex-test at New York's spring and fall days, the evening
+  edge (02:00 UTC is still yesterday in New York), UTC+14 and UTC-11, a fast-check property that
+  every hour a hazard is on the lake falls on a day it counts, and the refusals (an offset, an
+  unknown name).
+- **The web asks in the viewer's zone** (`lib/viewerZone`): the strip's clock is the viewer's
+  midnight, today's place is their day, a week is named by their days. The model's tests run in UTC
+  by construction; the zone tests name their zones; the tab's tests run in the runner's.
+- **The formatter caches are keyed by the resolved zone**, so a viewer whose zone changes while the
+  page is open (a laptop across a border) gets new words within a second; an unusable resolved zone
+  (`Etc/Unknown` when `TZ` is empty) falls back to UTC.
+- **A clock is said once**: a fixed cron's sub-line and its runs head read *Daily at 05:50 EDT · next
+  tomorrow* (Ma270); Family, Weather and Health already said it once.
+- **The zone note is always whole** (Ma271): in a list column it takes its own line under the
+  kicker, and with an item open on a phone it sits on the back strip; story tests at phone width
+  check that its words are never cut, dark and light.
+- **`?frame=` stays the viewer's day** (Ma273); a day with no pass on it now finds its nearest pass
+  from the viewer's local noon of that day, not UTC noon, which at UTC+12 and beyond is already the
+  next day.
+- **A weekly cron with a weekday outside 0–6** reads as a daily time with no day, and its *next* is
+  left out, instead of naming *undefined*.
+- **`LabelRows` has a `labelColumn="wide"`** (Ma262): Rollovers' 124 px column, the label over its
+  text on a phone; Rollovers' stories prove it unchanged.
+
 #### Machinery follow-ups (the register)
 
-Ruling 20's list, with what each design's reading added (8e's from Ma84; 8e-1's build from Ma93; 8e-2's seams from Ma102, 8e-2's build from Ma106; 8f's from Ma120, 8f-1's build from Ma136; 8f-2's seams from Ma141, 8f-2's build from Ma150; the B01-8 follow-ups from Ma158; 8g-1's design from Ma163, renumbered at 8g-1a's PR; 8g-1a's integration from Ma172; 8g-1b's build from Ma182; 8g-2a's build from Ma202, after B01-3x's Ma189–Ma201; 8g-2b's build from Ma222, after the neighbor search's Ma213–Ma221; 8h-1a's integration from Ma231; 8h-1b's build from Ma242; the record-contention fix from Ma249; 8h-2a from Ma252; 8h-2b's integration from Ma260; the local-time pass from Ma268). Each row says where it would land.
+Ruling 20's list, with what each design's reading added (8e's from Ma84; 8e-1's build from Ma93; 8e-2's seams from Ma102, 8e-2's build from Ma106; 8f's from Ma120, 8f-1's build from Ma136; 8f-2's seams from Ma141, 8f-2's build from Ma150; the B01-8 follow-ups from Ma158; 8g-1's design from Ma163, renumbered at 8g-1a's PR; 8g-1a's integration from Ma172; 8g-1b's build from Ma182; 8g-2a's build from Ma202, after B01-3x's Ma189–Ma201; 8g-2b's build from Ma222, after the neighbor search's Ma213–Ma221; 8h-1a's integration from Ma231; 8h-1b's build from Ma242; the record-contention fix from Ma249; 8h-2a from Ma252; 8h-2b's integration from Ma260; the local-time pass from Ma268; its leftovers from Ma275). Each row says where it would land.
 
 | # | Item | Found | Lands | Status |
 |---|---|---|---|---|
@@ -30814,7 +30846,7 @@ Ruling 20's list, with what each design's reading added (8e's from Ma84; 8e-1's 
 | Ma259 | The page's seams (`fb701265e`) and its builders' briefs typed against the record before 2a (the list's `order`, the library lane, the first page's read, no cost or press fields) | B01-8h-2a | B01-8h-2b, rebased onto 2a as `b01-8h2b-page` | done (B01-8h-2b: built against 2a's record) |
 | Ma260 | Rollovers' runs drawer ignores `?run=` (the search keeps it; the shared `CronRunsDrawer` can't open a run's log), so a link naming a run opens the drawer on its cron only | B01-8h-2b's review | an `openRun` on the shared drawer, then wire it | closed (`CronRunsDrawer` takes `openRun`; Rollovers hands it `?run=`, dropped on a tab change or close) |
 | Ma261 | The standing check's run (the tick that started a walk) carries no walk id, so its drawer row can't link the walk's run on Machinery › Corpus; its words say *its run is on Corpus* instead | B01-8h-2b (W-A's S3) | carry the walk's `runId` on the tick's report | open |
-| Ma262 | Kit candidates from Rollovers: the standing split bar and its key, a wider label column on `LabelRows` (124 px, the label over its text on a phone), W-A's `RunBar` (expected, live, part, none), and the going-dormant list's pager (*First · Previous · Page N of N · Next · Last*; no second list pager on main) | B01-8h-2b | the kit's writer, when a second page wants one | open for the wider `LabelRows` column only; the split bar, `RunBar` and the pager are promoted (the kit promotions, 2026-12-07: `split-bar`, `run-bar`, `pager`) |
+| Ma262 | Kit candidates from Rollovers: the standing split bar and its key, a wider label column on `LabelRows` (124 px, the label over its text on a phone), W-A's `RunBar` (expected, live, part, none), and the going-dormant list's pager (*First · Previous · Page N of N · Next · Last*; no second list pager on main) | B01-8h-2b | the kit's writer, when a second page wants one | closed: the split bar, `RunBar` and the pager promoted (the kit promotions, 2026-12-07: `split-bar`, `run-bar`, `pager`); the wide column is `LabelRows`' `labelColumn="wide"` (the leftovers, 2026-12-08) |
 | Ma263 | For up to ten minutes after 1 July 00:00 UTC, `seasons` is still asked with the old season (Machinery's read clock, by the governor's call), so the coming July's *Next* row is missing until the clock ticks | B01-8h-2b's review | key the argument on the page's clock at a season's turn, if it matters | open |
 | Ma264 | A restarted July pass's *of N active* counts the bodies its earlier try made dormant (`active = dormant + retained + failed`): true to its list, more than were active when the restart walked | B01-8h-2b's proof | the copy pass (*active when July began*), or carried apart | open |
 | Ma265 | Rollovers' copy for the founder's QA pass: the expense warning and the landing (*What B01-8h-2b's build found*), the tile's large *Didn't run* when one job did and one didn't, *Neither job has started yet*, the seed's tally labels | B01-8h-2b | the founder's QA pass | open |
@@ -30822,11 +30854,12 @@ Ruling 20's list, with what each design's reading added (8e's from Ma84; 8e-1's 
 | Ma267 | A Seasons settings save books its own history fill (`scheduleHistoryFill`, what the watch lacks) with no expensive-runs grant, so an admin without it can still start a fill by saving — a no-change save included; only the *Fill history* press asks it (D426) | the expensive-runs review | the founder: whether a save should ask the grant too, or plan only what its edit added | closed (D426: the founder chose to plan only what the edit added — a save without the grant fills the lakes the edited version watches that the saved one doesn't, both drawn at the save, `seasonWatch.lakesTheEditBringsIn`; older gaps wait for *Fill history*; a holder's save is unchanged) |
 | Ma268 | Rollovers' *Today's checks* counts the UTC day (*, UTC*): both checks run just after UTC midnight (23:00 and 23:05 in New York the evening before), so the viewer's day would read *0 of 2* nearly all day | the local-time pass | the founder: the viewer's day, or the latest due time of each check instead of a day | closed: stands, the UTC day labeled (the founder, 2026-12-07; D427) |
 | Ma269 | The gates name July's days (*1–14 July*) beside a local clock, and in New York each check lands the evening before its day; they now say *23:05 EDT, the day before each*, and the standing gate's last check names no day | the local-time pass's review | the founder's QA pass on the gate's words | open |
-| Ma270 | A fixed cron's sub-line now says its clock twice (*Daily at 05:50 EDT · next Thu 15 05:50*) where UTC and local used to differ | the local-time pass | drop the clock from *next* for a daily cron, at the founder's QA pass | open |
-| Ma271 | In a narrow list column (Inbox, Bodies, People, Corpus tasks) the zone note gives way first and can read *Times in E…*, its whole text its title; with a person open on a phone the list head, and its note, is hidden | the local-time pass | one note in the console's top bar, if the founder prefers it | open |
-| Ma272 | The hazard strips and a person's staff weeks stay UTC days, labeled: both are counted by UTC day on the server (`dailyHazards`, `thisWeekOf`) | the local-time pass | a zone argument on each read, if the founder wants them on his days | open |
-| Ma273 | The lake sheet's `?frame=` names the viewer's day now, so a link sent across the date line can open a pass one over | the local-time pass | the URL kept on the UTC day, if shared links matter | open |
+| Ma270 | A fixed cron's sub-line now says its clock twice (*Daily at 05:50 EDT · next Thu 15 05:50*) where UTC and local used to differ | the local-time pass | drop the clock from *next* for a daily cron, at the founder's QA pass | closed: the clock is said once — *Daily at 05:50 EDT · next tomorrow* (the leftovers, 2026-12-08) |
+| Ma271 | In a narrow list column (Inbox, Bodies, People, Corpus tasks) the zone note gives way first and can read *Times in E…*, its whole text its title; with a person open on a phone the list head, and its note, is hidden | the local-time pass | one note in the console's top bar, if the founder prefers it | closed: the note is never cut — its own line in a list column, on the back strip with an item open on a phone (the leftovers, 2026-12-08) |
+| Ma272 | The hazard strips and a person's staff weeks stay UTC days, labeled: both are counted by UTC day on the server (`dailyHazards`, `thisWeekOf`) | the local-time pass | a zone argument on each read, if the founder wants them on his days | closed: both are the viewer's days, the reads asked in their zone, the labels without *UTC* (the leftovers, 2026-12-08; D427 amended) |
+| Ma273 | The lake sheet's `?frame=` names the viewer's day now, so a link sent across the date line can open a pass one over | the local-time pass | the URL kept on the UTC day, if shared links matter | closed: the URL stays the viewer's day (D427 rule 5); a day with no pass finds its nearest from the viewer's noon of that day, not UTC noon (the leftovers, 2026-12-08) |
 | Ma274 | On dev after deploy: `people.reportTrend`'s new optional `timeZone` argument — until it is deployed, the person page's trend read is refused by the old validator | the local-time pass | the deploy after merge | owed |
+| Ma275 | On dev after deploy: `bodyConsole.dailyHazards`, `people.staffStats` and `people.listPage` take the new optional `timeZone` — until it is deployed, the old validators refuse the web's reads that pass it: the Hazards tab's strips, a person's staff weeks and the People list's pages | the local-time pass's leftovers | the deploy after merge (with Ma274's) | owed |
 
 ## Ruled out
 

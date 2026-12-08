@@ -131,7 +131,8 @@ export function SeasonDetailView({
           />
           {view.kind === 'season' && <Recurrence view={view.recurrence} linkTo={linkTo} />}
           <Section data-slot="season-gates" title={W.GATES_TITLE}>
-            <LabelRows className={WIDE_LABELS} rows={gatesOf(now, timeZone)} />
+            {/* The board's 124 px labels: the kit's 76 px cuts *Recurrence* and wraps *Coming back*. */}
+            <LabelRows labelColumn="wide" rows={gatesOf(now, timeZone)} />
           </Section>
         </>
       ) : view.kind === 'seed' ? (
@@ -177,14 +178,6 @@ function Stats({ stats }: { stats: readonly StatView[] }) {
     </StatRow>
   );
 }
-
-/**
- * The board's label column (124 px) for the notes and the gates: the kit's 76 px cuts *Recurrence*
- * and wraps *Coming back* (a kit candidate: a wider label column on `LabelRows`). On a phone the label
- * sits over its text, so the text keeps the pane's width.
- */
-const WIDE_LABELS =
-  '[&_[data-slot=label-row]]:grid-cols-1 [&_[data-slot=label-row]]:gap-y-(--space-1_5) sm:[&_[data-slot=label-row]]:grid-cols-[7.75rem_minmax(0,1fr)]';
 
 const META =
   'font-(family-name:--family-mono) text-kick leading-none tracking-micro whitespace-nowrap text-fg3 uppercase';
@@ -254,7 +247,7 @@ function Standing({
         )}
         <LabelRows
           data-slot="standing-notes"
-          className={WIDE_LABELS}
+          labelColumn="wide"
           rows={[
             ...(standing.putInsKept !== null
               ? [{ label: W.NOTE_PUT_INS, value: W.notePutIns(standing.putInsKept) }]

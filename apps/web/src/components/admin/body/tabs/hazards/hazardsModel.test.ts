@@ -1,6 +1,26 @@
-import { HAZARD_TYPE_LABELS, HAZARD_TYPES, isPassageMarker } from '@skating/core';
+import {
+  dayKeyIn,
+  dayKeyStart,
+  HAZARD_TYPE_LABELS,
+  HAZARD_TYPES,
+  isPassageMarker,
+} from '@skating/core';
 import fc from 'fast-check';
-import { describe, expect, it } from 'vitest';
+import { afterAll, describe, expect, it, vi } from 'vitest';
+
+// The cases below are written in UTC hours, so this file runs in UTC whatever the runner's zone
+// (set before the fixtures are built); the reader's own zones are the block that names them, and
+// the tab's tests, which run in the runner's.
+const runnerZone = vi.hoisted(() => {
+  const was = process.env.TZ;
+  process.env.TZ = 'UTC';
+  return was;
+});
+afterAll(() => {
+  if (runnerZone === undefined) delete process.env.TZ;
+  else process.env.TZ = runnerZone;
+});
+
 import { dayX, lastReal } from '@/components/kit/day-strips';
 import { dayMonth } from '../../frame/bodyModel';
 import type { MapPoint } from '../../map/mapDescriptors';
@@ -29,6 +49,7 @@ import {
   archivedRows,
   axisDayLabel,
   axisIndex,
+  type DailyHazards,
   dailyClock,
   dayIndex,
   dayWords,
@@ -48,6 +69,7 @@ import {
   seasonChoices,
   seasonWord,
   stripDays,
+  todayIndex,
   type WinterLine,
   type Winters,
   wintersFrom,
@@ -391,6 +413,120 @@ describe('the day-by-day read’s clock', () => {
     expect(dailyClock(2024, end + 400 * DAY)).toBe(end);
     // Before its window opens, that day.
     expect(dailyClock(2024, start - 10 * DAY + 5 * HOUR)).toBe(start - 10 * DAY);
+  });
+});
+
+describe('the strips on the reader’s own days', () => {
+  const ZONES = [
+    'America/New_York',
+    'Etc/GMT-14',
+    'Etc/GMT+11',
+    'Australia/Lord_Howe',
+    'America/Havana',
+    'America/Santiago',
+    'UTC',
+  ];
+
+  it('the read’s clock is the start of the reader’s day, in their zone (fast-check)', () => {
+    const { start, days } = winterWindow(2026);
+    const end = start + days * DAY;
+    fc.assert(
+      fc.property(
+        fc.constantFrom(...ZONES),
+        fc.integer({ min: start + DAY, max: end - 2 * DAY }),
+        (zone, at) => {
+          const keyOf = dayKeyIn(zone);
+          const clock = dailyClock(2026, at, zone);
+          // The same day as the hour, and its very first instant: the one before is the day before.
+          expect(keyOf(clock)).toBe(keyOf(at));
+          expect(keyOf(clock - 1)).toBe(keyOf(at) - DAY);
+          expect(clock).toBeLessThanOrEqual(at);
+          // A day is 23 to 25 hours (Lord Howe's half-hour shift inside that), never a UTC day.
+          expect(at - clock).toBeLessThan(25 * HOUR);
+          // Every hour of the day hands the same clock: the read turns once a day.
+          expect(dailyClock(2026, clock + 22 * HOUR, zone)).toBe(
+            keyOf(clock + 22 * HOUR) === keyOf(at) ? clock : dayKeyStart(keyOf(at) + DAY, zone),
+          );
+        },
+      ),
+      { numRuns: 400 },
+    );
+  });
+
+  it('a day that loses or gains an hour is still one day', () => {
+    const NY = 'America/New_York';
+    // 14 March 2027 is 23 hours in New York; 1 November 2026 is 25.
+    const spring = dailyClock(2026, Date.UTC(2027, 2, 14, 18), NY);
+    expect(spring).toBe(Date.UTC(2027, 2, 14, 5));
+    expect(dailyClock(2026, Date.UTC(2027, 2, 15, 18), NY) - spring).toBe(23 * HOUR);
+    const fall = dailyClock(2026, Date.UTC(2026, 10, 1, 18), NY);
+    expect(fall).toBe(Date.UTC(2026, 10, 1, 4));
+    expect(dailyClock(2026, Date.UTC(2026, 10, 2, 18), NY) - fall).toBe(25 * HOUR);
+    // Today's place doesn't move inside either day, and moves by one across it.
+    for (const at of [Date.UTC(2027, 2, 14, 5), Date.UTC(2027, 2, 15, 3, 59)]) {
+      expect(todayIndex(at, 2026, NY)).toBe(dayIndex(Date.UTC(2027, 2, 14), 2026));
+    }
+    expect(todayIndex(Date.UTC(2027, 2, 15, 4), 2026, NY)).toBe(
+      dayIndex(Date.UTC(2027, 2, 15), 2026),
+    );
+  });
+
+  it('the evening in the west is still yesterday; the east is already tomorrow', () => {
+    // 02:00 UTC on 16 January 2027: the 15th in New York and at UTC−11, the 16th at UTC+14.
+    const at = Date.UTC(2027, 0, 16, 2);
+    const jan = (d: number) => dayIndex(Date.UTC(2027, 0, d), 2026) as number;
+    expect(todayIndex(at, 2026, 'America/New_York')).toBe(jan(15));
+    expect(todayIndex(at, 2026, 'Etc/GMT+11')).toBe(jan(15));
+    expect(todayIndex(at, 2026, 'UTC')).toBe(jan(16));
+    expect(todayIndex(at, 2026, 'Etc/GMT-14')).toBe(jan(16));
+    // The strips draw today where the reader is, and no day past it is drawn as counted.
+    const read: DailyHazards = {
+      season: 2026,
+      days: [{ at: Date.UTC(2027, 0, 15), count: 1, unknown: 0 }],
+      unknownEnds: 0,
+      hazards: [{ firstReportedDay: Date.UTC(2027, 0, 15), endRecorded: false, active: true }],
+      capped: false,
+      watchOpensOn: null,
+    };
+    const ny = wintersFrom([read], at, 'America/New_York') as Winters;
+    expect(ny.today).toBe(axisIndex(jan(15), 2026));
+    expect(ny.lines[0]?.days[axisIndex(jan(16), 2026)]).toBeNull();
+    const east = wintersFrom([read], at, 'Etc/GMT-14') as Winters;
+    expect(east.today).toBe(axisIndex(jan(16), 2026));
+    expect(east.lines[0]?.days[axisIndex(jan(16), 2026)]).toEqual({
+      count: 0,
+      unknown: 0,
+      reported: 0,
+    });
+  });
+
+  it('a report in a western reader’s first hours of the season counts on 1 July, as the server clamps it', () => {
+    // 02:00 UTC on 1 July 2026 is 30 June's evening in New York: the season's first day all the same.
+    const read = dailyFrom(
+      2026,
+      [{ first: Date.UTC(2026, 6, 1, 2), active: false }],
+      Date.UTC(2026, 6, 1, 3),
+      {
+        timeZone: 'America/New_York',
+      },
+    );
+    expect(read.hazards[0]?.firstReportedDay).toBe(Date.UTC(2026, 6, 1));
+    expect(read.days).toEqual([{ at: Date.UTC(2026, 6, 1), count: 1, unknown: 0 }]);
+  });
+
+  it('a first report the read says is archived is marked by the reader’s day, not a UTC one', () => {
+    // First reported 21:00 in New York on 15 January (02:00 UTC on the 16th).
+    const first = Date.UTC(2027, 0, 16, 2);
+    const now = Date.UTC(2027, 0, 20, 15);
+    for (const [zone, d] of [
+      ['America/New_York', 15],
+      ['UTC', 16],
+    ] as const) {
+      const read = dailyFrom(2026, [{ first, active: false }], now, { timeZone: zone });
+      const marks = firstReports(read, now, zone);
+      expect(marks[dayIndex(Date.UTC(2027, 0, d), 2026) as number]).toBe(1);
+      expect(marks.reduce((a, b) => a + b, 0)).toBe(1);
+    }
   });
 });
 
@@ -1329,8 +1465,10 @@ describe('a record’s day', () => {
   it('names the watch’s opening day as it is, whatever the runner’s zone', () => {
     // The record's day is a calendar day kept at its UTC midnight: 3 Oct, never 2 Oct in the west.
     expect(dateWords(Date.UTC(2026, 9, 3))).toBe('3 Oct 2026');
-    expect(HAZARDS_WORDS.todayLine(wordsContext({ count: 0, unknown: 0 }))).toMatch(
-      /^Today \(UTC\): /,
+    // The strips count the viewer's own days, so today's line names no zone.
+    expect(HAZARDS_WORDS.todayLine(wordsContext({ count: 0, unknown: 0 }))).toBe(
+      'Today: No hazard reports',
     );
+    expect(HAZARDS_WORDS.stripsName(wordsContext())).not.toMatch(/UTC/);
   });
 });

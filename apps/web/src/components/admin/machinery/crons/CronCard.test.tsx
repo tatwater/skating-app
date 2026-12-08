@@ -4,6 +4,7 @@ import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { stubJsdomAnimations } from '../../body/tabs/jsdomStubs';
 import { CronCard } from './CronCard';
 import { CronRunLog, cronLogLine } from './CronRunLog';
+import { headRight } from './CronRunsView';
 import {
   at,
   cronJob,
@@ -127,7 +128,7 @@ describe('the one state rule, on the card', () => {
       'parked',
       'bad',
       'Parked',
-      'Daily at 05:50 EDT · next Thu 15 05:50 · 2 parked · out of tries, needs a person',
+      'Daily at 05:50 EDT · next tomorrow · 2 parked · out of tries, needs a person',
     ],
     [
       'parked-capped',
@@ -272,5 +273,34 @@ describe('the run log', () => {
     viewport.scrollTop = 0;
     fireEvent.scroll(viewport);
     expect(onLoadOlder).toHaveBeenCalled();
+  });
+});
+
+describe('the runs head', () => {
+  const lastRun = (startedAt: number) => ({
+    id: runId('weekly-1'),
+    startedAt,
+    outcome: 'ok' as const,
+    counts: {},
+    detail: null,
+  });
+
+  it('says a fixed cron’s clock once, and its next run by day', () => {
+    const job = cronJob('daily', {
+      schedule: { daily: { hourUTC: 9, minuteUTC: 50 } },
+      inputs: { lastTickAt: at(9, 50), lastOutcome: 'worked' },
+    });
+    expect(headRight(job, NOW, ZONE)).toBe('Daily at 05:50 EDT · next tomorrow');
+  });
+
+  it('a weekly cron with no real weekday names no next run, and says its last instead', () => {
+    const job = cronJob('weekly', {
+      schedule: { weekly: { dayOfWeek: 9, hourUTC: 3, minuteUTC: 12 } },
+      inputs: { lastTickAt: at(3, 12), lastOutcome: 'worked' },
+      lastRun: lastRun(at(3, 12)),
+    });
+    const words = headRight(job, NOW, ZONE);
+    expect(words).not.toMatch(/next|undefined/);
+    expect(words).toMatch(/ · last /);
   });
 });

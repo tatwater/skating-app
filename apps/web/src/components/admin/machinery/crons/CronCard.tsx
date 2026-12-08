@@ -5,7 +5,7 @@ import { Button } from '@/components/kit/button';
 import { cn } from '@/lib/utils';
 
 import { useTickingNow } from '../../body/tabs/tabParts';
-import { isFixedTime, scheduleWords, shortWhen } from './cronFormat';
+import { nextRunWords, scheduleWords, shortWhen } from './cronFormat';
 import {
   type CronCardState,
   type CronReading,
@@ -190,9 +190,10 @@ export function cronSubLine(
   work?: CronWork,
 ): string {
   const parts = [scheduleWords(job.schedule, now, timeZone)];
-  if (isFixedTime(job.schedule) && reading.nextAt !== null) {
-    parts.push(CRON_WORDS.next(shortWhen(reading.nextAt, now, timeZone)));
-  }
+  // The schedule already says its clock (*Daily at 05:50 EDT*): the next run says its day alone.
+  const next =
+    reading.nextAt === null ? null : nextRunWords(job.schedule, reading.nextAt, now, timeZone);
+  if (next !== null) parts.push(CRON_WORDS.next(next));
   const why = healthLine(job, reading, (at) => shortWhen(at, now, timeZone), work);
   if (reading.state === 'running' && job.inputs.runningTrigger === 'manual') {
     parts.push(CRON_WORDS.pressed);

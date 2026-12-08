@@ -240,7 +240,7 @@ export const EarlySeason: Story = {
   },
   play: async ({ canvasElement }) => {
     const q = within(quad(canvasElement));
-    await expect(q.getByText('Today (UTC): No hazard reports')).toBeVisible();
+    await expect(q.getByText('Today: No hazard reports')).toBeVisible();
     await expect(q.queryByText(/The record for 2026–27 begins/)).toBeNull();
   },
 };

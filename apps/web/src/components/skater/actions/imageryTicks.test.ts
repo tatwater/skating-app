@@ -260,6 +260,40 @@ describe('the viewer’s calendar', () => {
     expect(T.selectedStopFor([late()], '2026-11-16', 'Etc/GMT+11')).toBe(0);
   });
 
+  it('with no pass on the URL’s day, opens the pass nearest noon of that day on the viewer’s clock', () => {
+    const at = (iso: string): TimelineStop => ({
+      ...stop(0, true),
+      frame: { ...stop(0, true).frame, capturedAt: iso },
+    });
+    // UTC+14: the 20th runs 19th 10:00 to 20th 10:00 UTC, its noon 19th 22:00 UTC — 16 h after the
+    // first pass, 18 h before the second (UTC noon would pick the second, 4 h away).
+    const east = [at('2026-11-19T06:00:00Z'), at('2026-11-20T16:00:00Z')];
+    expect(T.selectedStopFor(east, '2026-11-20', 'Etc/GMT-14')).toBe(0);
+    // UTC−11: the 20th's noon is 20th 23:00 UTC — 18 h after the first, 14 h before the second.
+    const west = [at('2026-11-20T05:00:00Z'), at('2026-11-21T13:00:00Z')];
+    expect(T.selectedStopFor(west, '2026-11-20', 'Etc/GMT+11')).toBe(1);
+    // In UTC the viewer's noon is UTC noon: 7 h to the first, 25 h to the second.
+    expect(T.selectedStopFor(west, '2026-11-20', 'UTC')).toBe(0);
+    // A day that isn't one opens the latest usable pass.
+    expect(T.selectedStopFor(west, '2026-02-31', 'UTC')).toBe(1);
+  });
+
+  it('names noon of the viewer’s day, through a daylight-saving change', () => {
+    expect(T.localNoonOf('2026-11-20', 'Etc/GMT-14')).toBe('2026-11-19T22:00:00.000Z');
+    expect(T.localNoonOf('2026-11-20', 'Etc/GMT+11')).toBe('2026-11-20T23:00:00.000Z');
+    expect(T.localNoonOf('2026-11-20', 'UTC')).toBe('2026-11-20T12:00:00.000Z');
+    // New York's 23- and 25-hour days: noon is EDT's on the first, EST's on the second.
+    expect(T.localNoonOf('2026-03-08', TZ)).toBe('2026-03-08T16:00:00.000Z');
+    expect(T.localNoonOf('2026-11-01', TZ)).toBe('2026-11-01T17:00:00.000Z');
+    expect(T.localNoonOf('2026-02-31', 'UTC')).toBeNull();
+    expect(T.localNoonOf('20 Nov', 'UTC')).toBeNull();
+  });
+
+  it('reads the viewer’s own zone when none is given', () => {
+    const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    expect(T.localNoonOf('2026-11-20')).toBe(T.localNoonOf('2026-11-20', zone));
+  });
+
   it('never drops or doubles a capture, in any zone', () => {
     fc.assert(
       fc.property(

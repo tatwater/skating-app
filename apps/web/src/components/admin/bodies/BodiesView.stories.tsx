@@ -3,6 +3,7 @@ import { expect, fn, userEvent, waitFor, within } from 'storybook/test';
 
 import { computedColor, sameColor } from '@/components/kit/measure';
 import { faceLoaded, must } from '@/components/kit/storyKit';
+import { expectZoneNoteWhole } from '../shell/zoneNoteStory';
 
 import { resetScrollMemory } from './BodiesTable';
 import { BodiesBoard, type BodiesBoardProps } from './bodiesBoard';
@@ -58,6 +59,8 @@ export const Active: Story = {
     await expect(slot(canvasElement, 'bodies-kicker')).toHaveTextContent(
       '1,412 of 24,871 in the corpus',
     );
+    // The list column's head says the zone whole, on a line of its own.
+    await expectZoneNoteWhole(slot(canvasElement, 'bodies-head'));
     // The lane is chosen, with its count.
     await expect(page.getByRole('button', { name: /^Active/ })).toHaveAttribute(
       'aria-current',

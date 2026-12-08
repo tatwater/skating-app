@@ -18,6 +18,7 @@ import {
   calendarWeekdayDayMonth,
   clock,
   fixedTimeClock,
+  isWeekday,
   utcWeekdayDayMonth,
 } from '../../shell/timeWords';
 import type { CronCardState, CronRunsColumn } from '../crons';
@@ -323,14 +324,19 @@ export function scheduleLine(
   const from = reading.nextAt !== null ? reading.nextAt - 1 : now;
   const local =
     from === undefined ? null : fixedTimeClock(daily ? s.daily : s.weekly, from, timeZone);
+  // A weekly cron whose registered weekday isn't one names no day: its time alone in the tooltip,
+  // and no next run in the row (its day would be made up).
+  const named = daily || isWeekday(s.weekly.dayOfWeek);
   const title =
     local === null
       ? null
       : W.fixedTimeTitle(
-          daily ? `${local.clock} ${local.zone}` : `${local.weekday} ${local.clock} ${local.zone}`,
+          daily || !named
+            ? `${local.clock} ${local.zone}`
+            : `${local.weekday} ${local.clock} ${local.zone}`,
         );
   const parts: string[] = [daily ? W.DAILY : W.WEEKLY];
-  if (reading.nextAt !== null) {
+  if (reading.nextAt !== null && named) {
     const time = clock(reading.nextAt, timeZone);
     parts.push(W.next(daily ? time : `${weekdayOf(reading.nextAt, timeZone)} ${time}`));
   }

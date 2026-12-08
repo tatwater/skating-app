@@ -34,6 +34,18 @@ describe('LabelRows', () => {
     expect(document.querySelectorAll('[data-slot="label-row"]')).toHaveLength(2);
   });
 
+  it('draws the boards’ 76 px label column, or the wide one when asked', () => {
+    const { rerender } = render(<LabelRows rows={[{ label: 'Record', value: 'Kept' }]} />);
+    const list = () => document.querySelector('[data-slot="label-rows"]') as HTMLElement;
+    const row = () => document.querySelector('[data-slot="label-row"]') as HTMLElement;
+    expect(list()).toHaveAttribute('data-label-column', 'standard');
+    expect(row()).toHaveClass('grid-cols-[4.75rem_minmax(0,1fr)]');
+    rerender(<LabelRows labelColumn="wide" rows={[{ label: 'Recurrence', value: 'Kept' }]} />);
+    expect(list()).toHaveAttribute('data-label-column', 'wide');
+    expect(row()).toHaveClass('grid-cols-1', 'sm:grid-cols-[7.75rem_minmax(0,1fr)]');
+    expect(row()).not.toHaveClass('grid-cols-[4.75rem_minmax(0,1fr)]');
+  });
+
   it('keeps a class it is given beside its own', () => {
     render(<LabelRows rows={[]} className="mt-4" />);
     const list = document.querySelector('[data-slot="label-rows"]') as HTMLElement;
