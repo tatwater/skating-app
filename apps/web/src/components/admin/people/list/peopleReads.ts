@@ -102,9 +102,12 @@ export function usePeoplePages(args: PagesArgs | null): PagesState {
   const key = args === null ? '' : args.memoryKey;
   // Read once per list: the size only starts a list.
   const firstSize = useMemo(() => startingPageSize(key), [key]);
+  // A staff row's decisions this week are counted in the viewer's own week: the chain is the
+  // zone's, so a zone change starts it over rather than mix two weeks' pages.
+  const timeZone = viewerZone();
   // The pages asked for, for this list: the first starts at `null`; each read past is pinned.
   const { pages, loadMore, retry, retrying } = useChainedPages<PeoplePage>(
-    key,
+    key === '' ? '' : `${key}|${timeZone}`,
     args === null
       ? null
       : (link, i) =>
@@ -115,8 +118,7 @@ export function usePeoplePages(args: PagesArgs | null): PagesState {
             ...(link.end !== null && { endCursor: link.end }),
             pageSize: i === 0 ? firstSize : PEOPLE_PAGE_SIZE,
             now: args.now,
-            // A staff row's decisions this week are counted in the viewer's own week.
-            timeZone: viewerZone(),
+            timeZone,
           }),
   );
 
