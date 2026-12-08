@@ -173,9 +173,10 @@ export const EveryState: Story = {
     // An interval cron: its interval and its last run, never a next run.
     await expect(slot(card(q, 'ok'), 'cron-when')).toHaveTextContent('12:40');
     await expect(slot(card(q, 'ok'), 'cron-sub').textContent).not.toContain('next');
-    // A daily cron: its fixed time and its next run, both in the viewer's clock (11:30 UTC is 07:30 EDT).
+    // A daily cron: its fixed time in the viewer's clock (11:30 UTC is 07:30 EDT), said once, and
+    // its next run by its day.
     await expect(slot(card(q, 'daily'), 'cron-sub')).toHaveTextContent(
-      'Daily at 07:30 EDT · next Thu 15 07:30',
+      'Daily at 07:30 EDT · next tomorrow',
     );
     // A sparse cron says its quiet checks are kept hourly.
     await expect(slot(card(q, 'sparse'), 'cron-sub')).toHaveTextContent(

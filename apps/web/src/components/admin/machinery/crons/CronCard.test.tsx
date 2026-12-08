@@ -127,7 +127,7 @@ describe('the one state rule, on the card', () => {
       'parked',
       'bad',
       'Parked',
-      'Daily at 05:50 EDT · next Thu 15 05:50 · 2 parked · out of tries, needs a person',
+      'Daily at 05:50 EDT · next tomorrow · 2 parked · out of tries, needs a person',
     ],
     [
       'parked-capped',

@@ -44,7 +44,15 @@ import {
   runOutcomeWordsAt,
   runRowTone,
 } from './cronChain';
-import { dayClock, dayWords, isFixedTime, scheduleWords, shortWhen, tookWords } from './cronFormat';
+import {
+  dayClock,
+  dayWords,
+  isFixedTime,
+  nextRunWords,
+  scheduleWords,
+  shortWhen,
+  tookWords,
+} from './cronFormat';
 import {
   type CronReading,
   type CronTone,
@@ -616,7 +624,9 @@ function headRight(
   const reading = cronReading(job, now, undefined, work);
   const parts = [scheduleWords(job.schedule, now, timeZone)];
   if (isFixedTime(job.schedule) && reading.nextAt !== null) {
-    parts.push(CRON_WORDS.next(shortWhen(reading.nextAt, now, timeZone)));
+    // The schedule already says its clock (*Daily at 05:50 EDT*): the next run says its day alone.
+    const next = nextRunWords(job.schedule, reading.nextAt, now, timeZone);
+    if (next !== null) parts.push(CRON_WORDS.next(next));
   } else if (reading.at !== null) {
     parts.push(CRON_WORDS.last(shortWhen(reading.at, now, timeZone)));
   }

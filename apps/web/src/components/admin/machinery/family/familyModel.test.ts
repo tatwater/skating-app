@@ -108,6 +108,28 @@ describe('a row', () => {
       title: 'Runs at 02:05, 08:05, 14:05 and 20:05 UTC',
     });
   });
+  test('a weekly cron whose weekday isn’t one: its time alone in the tooltip, and no made-up next day', () => {
+    for (const dayOfWeek of [9, -1, 2.5]) {
+      expect(
+        scheduleOf(
+          { weekly: { dayOfWeek, hourUTC: 5, minuteUTC: 0 } },
+          { nextAt: Date.UTC(2027, 0, 17, 5, 0), lastAt: null },
+          Date.UTC(2027, 0, 16, 12, 0),
+          'America/New_York',
+        ),
+      ).toEqual({ text: 'Weekly', title: 'Runs at 00:00 EST' });
+    }
+    // A weekday that is one keeps its day in both.
+    expect(
+      scheduleOf(
+        { weekly: { dayOfWeek: 0, hourUTC: 5, minuteUTC: 0 } },
+        { nextAt: Date.UTC(2027, 0, 17, 5, 0), lastAt: null },
+        Date.UTC(2027, 0, 16, 12, 0),
+        'America/New_York',
+      ),
+    ).toEqual({ text: 'Weekly · next tomorrow 00:00', title: 'Runs at Sunday 00:00 EST' });
+  });
+
   test('a fixed time’s tooltip moves with daylight saving, by its next run', () => {
     const daily = { daily: { hourUTC: 9, minuteUTC: 50 } };
     const none = { nextAt: null, lastAt: null };
