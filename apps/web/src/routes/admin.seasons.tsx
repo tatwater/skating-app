@@ -15,6 +15,7 @@ import {
   FieldDates,
   historyFillHint,
   PreviewTable,
+  previewFillHint,
   SeasonDetail,
   Section,
   SettingsEditor,
@@ -293,15 +294,10 @@ function AdminSeasons() {
           <PreviewTable
             edited={derived.editedRows}
             saved={derived.savedRows}
-            // Saving fills what a previewed edit lacks; *Fill history*, what the saved settings lack
-            // — which is what the table shows while the edit's sample loads or is refused.
-            fillHint={
-              derived.resample && editedSites
-                ? 'saving fills them'
-                : holdsExpensive
-                  ? 'Fill history fills them'
-                  : 'Fill history fills them, pressed by someone with the expensive-runs permission'
-            }
+            // Saving fills what a previewed edit lacks (without the permission, only the lakes it
+            // brings in); *Fill history*, what the saved settings lack — which is what the table
+            // shows while the edit's sample loads or is refused.
+            fillHint={previewFillHint(Boolean(derived.resample && editedSites), holdsExpensive)}
           />
         ) : (
           <AdminEmpty>

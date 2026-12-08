@@ -11704,9 +11704,7 @@ real money: Rollovers' *Dry run now* and *Resume the pass*, Season's *Fill histo
 admin without the grant by the grant. Only the human press is gated: the July window's daily check
 still resumes a stopped pass, the gap repair's cron still runs, and Weather's *Run now* stays under
 the plan meter's guard alone — except on the gap repair itself, which is *Repair gaps now* by another
-door and asks the grant too. A Seasons settings save still books its own history fill without the
-grant; it fills whatever the watch lacks, so it is a way around the press, open for the founder
-(Ma267).
+door and asks the grant too.
 
 - **Opt-in.** An admin does not hold it unless given it; a missing field is not held. The schema
   only widens (one optional boolean on `profiles`, and its copy on `peopleRows`, `expensiveRunner`,
@@ -11732,6 +11730,21 @@ grant; it fills whatever the watch lacks, so it is a way around the press, open 
   People. *Resume the pass* says someone with it has to press it. The rule and this exception are
   stated together in core's `capabilities.ts` header. A press that still reaches the server (the
   grant taken while the page was open) is refused in those same words, as a toast (D268).
+- **A Seasons settings save without the grant fills only the lakes its edit brings in** (the
+  founder, 7 Dec, closing Ma267; the reading of "brings in" is the governor's, open to his
+  narrowing). The save books its own history fill as before, but for an admin without the grant it
+  plans only the lakes the edited version watches that the saved one does not, both drawn by the
+  watch's own sampling at the moment of the save (`seasonWatch.lakesTheEditBringsIn`, one function
+  so the rule can narrow): a lake added to the roster, the ordinary lakes a larger sample takes in,
+  and the one a lake promoted out of the sample pulls in count; a lake removed, a threshold edit and
+  the sample drifting since the last save don't, so a save that changes nothing fills nothing.
+  Older gaps — a lake the saved version already watched with seasons missing — wait for *Fill
+  history*. A holder's save fills whatever the watch lacks, as before. The fill is paced and held
+  one at a time as every fill is; during a running one it books its own wait, of its lakes only,
+  never the whole re-plan's mark, and none when the whole re-plan is already booked. At most 80
+  lakes (ten sentinels, ten pinned, a sample of sixty). The editor's preview says so: a save fills
+  the lakes the edit brings in, and older gaps need someone with the permission to press *Fill
+  history*.
 
 **Why:** a dry run reads the whole corpus (about 205 MB at 25,000 bodies, D423), and the others spend
 Open-Meteo calls or paid imagery jobs; who may spend that follows who pays, which no role models —

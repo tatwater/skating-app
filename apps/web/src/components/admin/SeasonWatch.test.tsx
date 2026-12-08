@@ -7,6 +7,7 @@ import {
   FieldDates,
   historyFillHint,
   PreviewTable,
+  previewFillHint,
   SettingsEditor,
   WatchCard,
   type WatchRow,
@@ -302,6 +303,19 @@ describe('FieldDates', () => {
       place: 'Eagle Lake',
       note: '',
     });
+  });
+
+  it('says what a save fills, and what waits for someone with the permission (D426)', () => {
+    // A holder's save fills whatever the re-drawn lakes lack; with nothing re-drawn, the press does.
+    expect(previewFillHint(true, true)).toBe('saving fills them');
+    expect(previewFillHint(false, true)).toBe('Fill history fills them');
+    // Without it, a save fills only the lakes the edit brings in; older gaps need the press.
+    expect(previewFillHint(true, false)).toBe(
+      'saving fills the lakes this edit brings in; for older gaps, someone with the expensive-runs permission has to press Fill history',
+    );
+    expect(previewFillHint(false, false)).toBe(
+      'to fill them, someone with the expensive-runs permission has to press Fill history',
+    );
   });
 
   it("says how long the fill is spread over, in the server's pacing", () => {
