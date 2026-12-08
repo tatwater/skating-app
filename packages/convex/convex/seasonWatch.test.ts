@@ -1,4 +1,4 @@
-import { DEFAULT_SEASON_WATCH_SETTINGS } from '@skating/core';
+import { DEFAULT_SEASON_WATCH_SETTINGS, EXPENSIVE_RUN_REFUSAL } from '@skating/core';
 import { convexTest } from 'convex-test';
 import type { Polygon } from 'geojson';
 import { afterEach, describe, expect, test, vi } from 'vitest';
@@ -29,7 +29,13 @@ const NOTIF_PREFS = {
   moderatorDecision: false,
 };
 
-async function seedUser(t: T, subject: string, role: 'member' | 'moderator' | 'admin') {
+/** A person; an admin holds expensive runs (D426) unless `expensive` says not. */
+async function seedUser(
+  t: T,
+  subject: string,
+  role: 'member' | 'moderator' | 'admin',
+  expensive = role === 'admin',
+) {
   const id = await t.run((ctx) =>
     ctx.db.insert('profiles', {
       clerkUserId: subject,
@@ -42,6 +48,7 @@ async function seedUser(t: T, subject: string, role: 'member' | 'moderator' | 'a
       reputationPoints: 0,
       role,
       status: 'active' as const,
+      ...(expensive ? { canRunExpensive: true } : {}),
       createdAt: Date.now(),
     }),
   );
@@ -594,6 +601,18 @@ describe('the review fixes', () => {
     expect(doc).toMatchObject({ source: 'forecast', firstDate: '2026-10-01', lows: [4, -1] });
   });
 
+  test('Fill history refuses an admin without expensive runs (D426)', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-10-06T12:00:00Z'));
+    const t = convexTest(schema, modules);
+    await seedLakes(t, 13);
+    const plain = await seedUser(t, 'plain', 'admin', false);
+    await expect(plain.as.mutation(api.seasonWatch.requestHistoryFill, {})).rejects.toThrow(
+      EXPENSIVE_RUN_REFUSAL,
+    );
+    expect(await t.run((ctx) => ctx.db.system.query('_scheduled_functions').collect())).toEqual([]);
+  });
+
   test('a large history fill cannot start while one is still running, whoever clicks', async () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date('2026-10-06T12:00:00Z'));
@@ -636,6 +655,228 @@ describe('the review fixes', () => {
         date: '2019-12-01',
       }),
     ).rejects.toThrow(/not in winter-2026-27/);
+  });
+});
+
+/**
+ * A settings save by an admin without the expensive-runs grant fills only the lakes its edit brings
+ * in (D426): what the edited version watches that the saved one, read at the same moment, does not.
+ */
+describe('a save without the expensive-runs grant', () => {
+  /**
+   * Version 1: the sentinel and a sample of two (Lake 0 and Lake 1, by boost) — Lake 2 and Lake 3
+   * next in line, Far Pond unboosted. Every season is stored for the sentinel and Lake 0; Lake 1, which
+   * the saved version already watches, has none.
+   */
+  async function watchWithGap(t: T) {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-10-06T12:00:00Z'));
+    const clouds = await seedBody(t, 'Upper Lake of the Clouds', 44.258);
+    const lakes = await seedLakes(t, 4);
+    const far = await seedBody(t, 'Far Pond', 45.2);
+    const settings = { ...DEFAULT_SEASON_WATCH_SETTINGS, sampleSize: 2 };
+    await t.run((ctx) =>
+      ctx.db.insert('seasonWatchSettings', {
+        version: 1,
+        settings,
+        sentinels: [{ waterBodyId: clouds, name: 'Upper Lake of the Clouds' }],
+        pinned: [],
+        savedAt: Date.now(),
+      }),
+    );
+    const lows = { name: 'x', lat: 44, lng: -71.65, source: 'archive' as const, updatedAt: 0 };
+    for (const season of ['winter-2026-27', ...historySeasons(Date.now())]) {
+      for (const id of [clouds, lakes[0] as Id<'waterBodies'>]) {
+        await t.run((ctx) =>
+          ctx.db.insert('seasonWatchSeries', {
+            season,
+            waterBodyId: id,
+            firstDate: '2025-09-01',
+            lows: [1],
+            ...lows,
+          }),
+        );
+      }
+    }
+    const plain = await seedUser(t, 'plain', 'admin', false);
+    const holder = await seedUser(t, 'holder', 'admin');
+    return { clouds, lakes, far, settings, plain, holder };
+  }
+
+  /** The fills a save booked: each one's `onlySites`, or `'all'` for the whole fill. */
+  const booked = async (t: T) =>
+    (await scheduled(t, 'scheduleHistoryFill')).map(
+      (j) => (j.args[0] as { onlySites?: string[] }).onlySites ?? 'all',
+    );
+
+  /** Run the fill the save booked, and say which lakes its requests fetch. */
+  async function fetchedBy(t: T, onlySites: Id<'waterBodies'>[]) {
+    const plan = await t.mutation(internal.seasonWatch.scheduleHistoryFill, { onlySites });
+    const fills = await scheduled(t, 'fillSeason');
+    const lakes = new Set(
+      fills.flatMap((f) =>
+        (f.args[0] as { sites: { waterBodyId: string }[] }).sites.map((s) => s.waterBodyId),
+      ),
+    );
+    return { requests: plan.requests, lakes: [...lakes] };
+  }
+
+  test('nothing changed books no fill — though a lake the watch reads still lacks lows', async () => {
+    const t = convexTest(schema, modules);
+    const w = await watchWithGap(t);
+    await w.plain.as.mutation(api.seasonWatch.saveSettings, {
+      settings: w.settings,
+      sentinels: [w.clouds],
+      pinned: [],
+    });
+    expect(await booked(t)).toEqual([]);
+  });
+
+  test('a threshold edit, a lake removed, or the sample drifting since books nothing', async () => {
+    const t = convexTest(schema, modules);
+    const w = await watchWithGap(t);
+    // Lake 3 has risen past both sampled lakes since version 1 was saved: drift, not the edit's.
+    await t.run((ctx) => ctx.db.patch(w.lakes[3] as Id<'waterBodies'>, { curatedBoost: 10 }));
+    await w.plain.as.mutation(api.seasonWatch.saveSettings, {
+      settings: { ...w.settings, sentinelNights: 3 },
+      sentinels: [w.clouds],
+      pinned: [],
+    });
+    // The sentinel removed: the sample takes nothing new in its place (it is drawn apart from it).
+    await w.plain.as.mutation(api.seasonWatch.saveSettings, {
+      settings: { ...w.settings, sentinelNights: 3 },
+      sentinels: [],
+      pinned: [],
+    });
+    expect(await booked(t)).toEqual([]);
+  });
+
+  test('a lake added to the roster is filled, and only it — not the older gap', async () => {
+    const t = convexTest(schema, modules);
+    const w = await watchWithGap(t);
+    await w.plain.as.mutation(api.seasonWatch.saveSettings, {
+      settings: w.settings,
+      sentinels: [w.clouds],
+      pinned: [w.far],
+    });
+    expect(await booked(t)).toEqual([[w.far]]);
+    // Lake 1 lacks every season too, but a save without the grant leaves it to *Fill history*.
+    expect(await fetchedBy(t, [w.far])).toEqual({ requests: 11, lakes: [w.far] });
+  });
+
+  test('a larger sample fills exactly the lakes it takes in', async () => {
+    const t = convexTest(schema, modules);
+    const w = await watchWithGap(t);
+    await w.plain.as.mutation(api.seasonWatch.saveSettings, {
+      settings: { ...w.settings, sampleSize: 4 },
+      sentinels: [w.clouds],
+      pinned: [],
+    });
+    const brought = [w.lakes[2], w.lakes[3]] as Id<'waterBodies'>[];
+    expect(await booked(t)).toEqual([brought]);
+    const fetched = await fetchedBy(t, brought);
+    expect(fetched.lakes.sort()).toEqual([...brought].sort());
+  });
+
+  test('a lake promoted out of the sample fills the one it pulls in, not itself', async () => {
+    const t = convexTest(schema, modules);
+    const w = await watchWithGap(t);
+    await w.plain.as.mutation(api.seasonWatch.saveSettings, {
+      settings: w.settings,
+      sentinels: [w.clouds],
+      pinned: [w.lakes[1] as Id<'waterBodies'>],
+    });
+    expect(await booked(t)).toEqual([[w.lakes[2]]]);
+  });
+
+  test('a holder’s save still fills whatever the watch lacks', async () => {
+    const t = convexTest(schema, modules);
+    const w = await watchWithGap(t);
+    await w.holder.as.mutation(api.seasonWatch.saveSettings, {
+      settings: w.settings,
+      sentinels: [w.clouds],
+      pinned: [],
+    });
+    expect(await booked(t)).toEqual(['all']);
+    expect(await t.mutation(internal.seasonWatch.scheduleHistoryFill, {})).toEqual({
+      requests: 11,
+    });
+  });
+
+  test('a moderator is refused by the role, as before', async () => {
+    const t = convexTest(schema, modules);
+    const w = await watchWithGap(t);
+    const mod = await seedUser(t, 'mod', 'moderator');
+    await expect(
+      mod.as.mutation(api.seasonWatch.saveSettings, {
+        settings: { ...w.settings, sampleSize: 4 },
+        sentinels: [w.clouds],
+        pinned: [],
+      }),
+    ).rejects.toThrow(/admin/);
+    expect(await booked(t)).toEqual([]);
+  });
+
+  test('a lake no longer watched when the fill runs is skipped', async () => {
+    const t = convexTest(schema, modules);
+    const w = await watchWithGap(t);
+    // Far Pond was never brought in by version 1: asked for anyway, it is not watched, so nothing.
+    expect(await fetchedBy(t, [w.far])).toEqual({ requests: 0, lakes: [] });
+    // And a fill of no lakes is no fill, never the whole one (Lake 1 still lacks every season).
+    expect(await fetchedBy(t, [])).toEqual({ requests: 0, lakes: [] });
+  });
+
+  test('a lake merged while its fill waited is filled under its survivor', async () => {
+    const t = convexTest(schema, modules);
+    const w = await watchWithGap(t);
+    await w.plain.as.mutation(api.seasonWatch.saveSettings, {
+      settings: w.settings,
+      sentinels: [w.clouds],
+      pinned: [w.far],
+    });
+    // Far Pond merges into a new lake before the fill runs; the roster follows it there (D36).
+    const survivor = await seedBody(t, 'Far Pond (merged)', 45.21);
+    await t.run((ctx) =>
+      ctx.db.patch(w.far, { dedupStatus: 'merged' as const, mergedIntoId: survivor }),
+    );
+    expect(await fetchedBy(t, [w.far])).toEqual({ requests: 11, lakes: [survivor] });
+  });
+
+  test('with no version saved yet, the edit is weighed against the defaults', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-10-06T12:00:00Z'));
+    const t = convexTest(schema, modules);
+    // The default sentinel, found by name, and 26 ordinary lakes: the default sample takes 24.
+    const clouds = await seedBody(t, 'Upper Lake of the Clouds', 44.258);
+    const lakes = await seedLakes(t, 26);
+    const plain = await seedUser(t, 'plain', 'admin', false);
+    // The first save ever: one more sampled lake than the defaults is the one it brings in.
+    await plain.as.mutation(api.seasonWatch.saveSettings, {
+      settings: { ...DEFAULT_SEASON_WATCH_SETTINGS, sampleSize: 25 },
+      sentinels: [clouds],
+      pinned: [],
+    });
+    expect(await booked(t)).toEqual([[lakes[24]]]);
+  });
+
+  test('during a running fill it waits by its own booking, of its lakes only', async () => {
+    const t = convexTest(schema, modules);
+    const w = await watchWithGap(t);
+    // A holder's fill runs (Lake 1's eleven seasons, small: busy ten minutes past its last request).
+    expect(await t.mutation(internal.seasonWatch.scheduleHistoryFill, {})).toMatchObject({
+      requests: 11,
+    });
+    const asked = await t.mutation(internal.seasonWatch.scheduleHistoryFill, {
+      onlySites: [w.far],
+    });
+    expect(asked.requests).toBe(0);
+    expect(await booked(t)).toEqual([[w.far]]);
+    // It took no whole re-plan's mark: a holder's save after it still books the whole one…
+    await t.mutation(internal.seasonWatch.scheduleHistoryFill, {});
+    expect(await booked(t)).toEqual([[w.far], 'all']);
+    // …and once that is booked, a fill of some lakes needs no booking of its own.
+    await t.mutation(internal.seasonWatch.scheduleHistoryFill, { onlySites: [w.far] });
+    expect(await booked(t)).toEqual([[w.far], 'all']);
   });
 });
 

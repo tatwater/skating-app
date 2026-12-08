@@ -42,6 +42,8 @@ export function usePersonWrites(
   const revokeRole = useMutation(api.admin.revokeRole);
   const grantEditor = useMutation(api.ledger.grantEditor);
   const revokeEditor = useMutation(api.ledger.revokeEditor);
+  const grantRunner = useMutation(api.expensiveRuns.grantRunner);
+  const revokeRunner = useMutation(api.expensiveRuns.revokeRunner);
   const { announce } = useUndo();
 
   return useCallback(
@@ -86,6 +88,10 @@ export function usePersonWrites(
               return action.grant
                 ? grantEditor({ userId })
                 : revokeEditor({ userId, reason: action.reason ?? '' });
+            case 'expensive':
+              return action.grant
+                ? grantRunner({ userId })
+                : revokeRunner({ userId, reason: action.reason ?? '' });
           }
         },
         (why) => ({ title: RECORD_WORDS.refusalOf(person.displayName), description: why }),
@@ -138,6 +144,8 @@ export function usePersonWrites(
       revokeRole,
       grantEditor,
       revokeEditor,
+      grantRunner,
+      revokeRunner,
     ],
   );
 }

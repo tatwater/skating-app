@@ -221,6 +221,7 @@ export function WeatherRoute({ writes: writesOverride }: { writes?: WeatherWrite
                     cron={cron}
                     meterWeighted={today?.weighted ?? null}
                     writes={writes}
+                    canRunExpensive={can('machinery.expensive')}
                     pane={detailRef}
                   />
                 )

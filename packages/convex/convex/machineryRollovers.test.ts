@@ -14,6 +14,7 @@ import {
   CRON_KILLED_AFTER_MS,
   DORMANT_PAGE_ENTRIES,
   DRY_RUN_COOLDOWN_MS,
+  EXPENSIVE_RUN_REFUSAL,
   ROLLOVER_RECURRENCE_JOB,
   ROLLOVER_REFUSALS,
   ROLLOVER_STANDING_JOB,
@@ -65,7 +66,13 @@ const NOTIF_PREFS = {
   moderatorDecision: false,
 };
 
-async function seedPerson(t: T, subject: string, role: 'member' | 'moderator' | 'admin') {
+/** A person; an admin holds expensive runs (D426) unless `expensive` says not. */
+async function seedPerson(
+  t: T,
+  subject: string,
+  role: 'member' | 'moderator' | 'admin',
+  expensive = role === 'admin',
+) {
   const id = await t.run((ctx) =>
     ctx.db.insert('profiles', {
       clerkUserId: subject,
@@ -78,6 +85,7 @@ async function seedPerson(t: T, subject: string, role: 'member' | 'moderator' | 
       reputationPoints: 0,
       role,
       status: 'active' as const,
+      ...(expensive ? { canRunExpensive: true } : {}),
       createdAt: NOW - 100 * DAY,
     }),
   );
@@ -256,6 +264,32 @@ describe('gates', () => {
     expect(await walks(t)).toHaveLength(1);
     expect(await audits(t)).toHaveLength(0);
     expect(await scheduled(t)).toHaveLength(0);
+  });
+
+  test('both presses refuse an admin without expensive runs, and write nothing (D426)', async () => {
+    const t = harness();
+    const plain = await seedPerson(t, 'plain', 'admin', false);
+    await seedPass(t, SEASON, { runId: await seedPassRun(t, CRON_KILLED_AFTER_MS + MINUTE) });
+    await expect(plain.as.mutation(api.machineryRollovers.dryRunStanding, {})).rejects.toThrow(
+      EXPENSIVE_RUN_REFUSAL,
+    );
+    await expect(plain.as.mutation(api.machineryRollovers.resumePass, {})).rejects.toThrow(
+      EXPENSIVE_RUN_REFUSAL,
+    );
+    expect(await walks(t)).toHaveLength(0);
+    expect(await audits(t)).toHaveLength(0);
+    expect(await scheduled(t)).toHaveLength(0);
+    // The same stopped pass, pressed by an admin who holds it: resumed.
+    const holder = await seedPerson(t, 'holder', 'admin');
+    await expect(holder.as.mutation(api.machineryRollovers.resumePass, {})).resolves.toMatchObject({
+      action: 'restart',
+      season: SEASON,
+    });
+    // A moderator holding the grant is still refused by the role, as before.
+    const mod = await seedPerson(t, 'modx', 'moderator', true);
+    await expect(mod.as.mutation(api.machineryRollovers.dryRunStanding, {})).rejects.toThrow(
+      'Requires admin role',
+    );
   });
 });
 

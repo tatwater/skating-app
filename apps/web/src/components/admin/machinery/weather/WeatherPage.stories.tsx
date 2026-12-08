@@ -1,3 +1,4 @@
+import { EXPENSIVE_RUN_REFUSAL } from '@skating/core';
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { expect, userEvent, waitFor, within } from 'storybook/test';
 
@@ -169,6 +170,37 @@ export const PressRepairOnAppend: Story = {
       'It runs in the background. Its run shows under Repair weather archive gaps.',
     );
   },
+};
+
+/**
+ * An admin without expensive runs (D426): *Repair gaps now* drawn, disabled but focusable, its
+ * tooltip and its description saying what it needs; *Run now* as ever.
+ */
+export const RepairLocked: Story = {
+  args: { initialJob: 'append daily weather archive', calls: { sent: [] }, noExpensive: true },
+  play: async ({ canvasElement, args }) => {
+    const bar = within(canvasElement).getByRole('toolbar', { name: 'This cron' });
+    const repair = within(bar).getByRole('button', { name: /Repair gaps now/ });
+    await expect(repair).toHaveAttribute('aria-disabled', 'true');
+    await expect(repair).toHaveAccessibleDescription(EXPENSIVE_RUN_REFUSAL);
+    repair.focus();
+    await expect(repair).toHaveFocus();
+    await waitFor(() =>
+      expect(document.body.querySelector('[data-slot="tooltip-body"]')).toHaveTextContent(
+        EXPENSIVE_RUN_REFUSAL,
+      ),
+    );
+    await userEvent.click(repair);
+    await expect((args.calls as WeatherCalls).sent).toEqual([]);
+    await expect(within(bar).getByRole('button', { name: /Run now/ })).not.toHaveAttribute(
+      'aria-disabled',
+      'true',
+    );
+  },
+};
+export const RepairLockedLight: Story = {
+  ...RepairLocked,
+  globals: { surface: 'admin', mode: 'light' },
 };
 
 /** The registry walk runs on schedule only: a plain line where *Run now* would be, no button. */

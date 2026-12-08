@@ -11692,3 +11692,73 @@ A restart lists a body the retry demoted again under its own run, as `carried` (
 has it once.
 
 **Related:** D258, D410, D416, D418.
+
+## D426 — Expensive runs are a per-person grant, given like ledger editing (B01, Ma253)
+
+**Decided (2026-12-07, the founder's rulings).** Five presses start a run whose reads or calls cost
+real money: Rollovers' *Dry run now* and *Resume the pass*, Season's *Fill history*, Weather's
+*Repair gaps now* and Imagery's *Retry failed cuts*. Each now needs a per-person grant,
+`canRunExpensive` on the profile, on top of the capability it already asked: a capability row,
+`machinery.expensive`, is the admin role **and** the grant, and each of the five mutations asks it
+(`requireHeld`) after its own gate — so a moderator is refused by the role exactly as before, and an
+admin without the grant by the grant. Only the human press is gated: the July window's daily check
+still resumes a stopped pass, the gap repair's cron still runs, and Weather's *Run now* stays under
+the plan meter's guard alone — except on the gap repair itself, which is *Repair gaps now* by another
+door and asks the grant too.
+
+- **Opt-in.** An admin does not hold it unless given it; a missing field is not held. The schema
+  only widens (one optional boolean on `profiles`, and its copy on `peopleRows`, `expensiveRunner`,
+  written only when true); nothing is backfilled.
+- **Held, given and taken exactly as ledger editing is (D227, D252)** — by one rule, not a copy:
+  `lib/ledgerEditors.ts` became `lib/grantHolders.ts`, keyed by grant. Only a holder gives or takes
+  it, on an admin's People page (*Expensive runs*, under *Ledger editing*); giving asks no reason,
+  taking asks one; a holder steps down only once another holder can act; **never no holder** — the
+  last holder who can still act can't be revoked, demoted out of admin, suspended or banned, with
+  the ledger's same refusals and the same masked words for a viewer who doesn't hold it; a demotion
+  clears it in the same mutation with its own audit row, and neither a promotion back nor the undo
+  of the demotion restores it; give and take undo each other, and only a holder undoes either. Who
+  holds it is the holders' to know, as for the ledger: the People row and the give and take rows in
+  any history reach only a holder.
+- **The founder holds it from day one,** seeded by `expensiveRuns:seedRunner` with his handle, as
+  `ledger:seedEditor` seeds the ledger: idempotent for the same person, refused while anyone else
+  holds it (a seed starts the grant, it never adds to one), audited as the system. It runs after the
+  deploy; until then nobody can press the five.
+- **The one exception to "a control the server would refuse is never drawn" (D217).** An admin
+  without the grant sees each of the five presses where it would be, drawn disabled but still
+  focusable, its tooltip — and its accessible description, so a screen reader reads it — saying the
+  run is expensive and needs the expensive-runs permission, which someone who has it can give on
+  People. *Resume the pass* says someone with it has to press it. The rule and this exception are
+  stated together in core's `capabilities.ts` header. A press that still reaches the server (the
+  grant taken while the page was open) is refused in those same words, as a toast (D268).
+- **A Seasons settings save without the grant fills only the lakes its edit brings in** (the
+  founder, 7 Dec, closing Ma267; the reading of "brings in" is the governor's, open to his
+  narrowing). The save books its own history fill as before, but for an admin without the grant it
+  plans only the lakes the edited version watches that the saved one does not, both drawn by the
+  watch's own sampling at the moment of the save (`seasonWatch.lakesTheEditBringsIn`, one function
+  so the rule can narrow): a lake added to the roster, the ordinary lakes a larger sample takes in,
+  and the one a lake promoted out of the sample pulls in count; a lake removed, a threshold edit and
+  the sample drifting since the last save don't, so a save that changes nothing fills nothing.
+  Older gaps — a lake the saved version already watched with seasons missing — wait for *Fill
+  history*. A holder's save fills whatever the watch lacks, as before. The fill is paced and held
+  one at a time as every fill is; during a running one it books its own wait, of its lakes only
+  (each followed to its survivor when it runs), never the whole re-plan's mark, and none when the
+  whole re-plan is already booked. At most 80 lakes (ten sentinels, ten pinned, a sample of sixty).
+  The two draws share one scan of the boost index, so the save reads each lake once. The editor's
+  preview says so: a save fills the lakes the edit brings in, and older gaps need someone with the
+  permission to press *Fill history* (and says the holder's words only once the role has loaded).
+  **Accepted:** the comparison is with the version just before, so an admin who removes a lake and
+  puts it back in a second save fills its older gaps — a deliberate two-step, not an accident; the
+  grant is a cost guard among staff, and remembering every version's lakes would cost more than it
+  saves. A brought-in lake whose fill fails is an older gap from then on, so it waits for the press
+  too. A few saves during a running fill make a few small fills after it, each re-booking behind the
+  one before, which can nudge a booked whole re-plan back by minutes.
+
+**Why:** a dry run reads the whole corpus (about 205 MB at 25,000 bodies, D423), and the others spend
+Open-Meteo calls or paid imagery jobs; who may spend that follows who pays, which no role models —
+the same reason as the ledger's. Showing the press to an admin who can't use it says the run exists
+and who can start it, which hiding it would not.
+
+A seed refuses only while someone else who can still act holds the grant, so a sole holder who
+leaves or is deleted never strands it: the seed can start it again.
+
+**Related:** D217, D226, D227, D252, D268, D409, D413, D414, D423.

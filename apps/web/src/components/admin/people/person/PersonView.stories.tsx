@@ -19,11 +19,13 @@ import {
   ROB_TREND,
   ROB_UNRECORDED,
   SARAH_BY_MODERATOR,
+  SARAH_BY_RUNNER,
   SARAH_DECISIONS,
   SARAH_GRANTED,
   SARAH_GRANTED_HISTORY,
   SARAH_HISTORY,
   SARAH_PAGE,
+  SARAH_RUNNER,
   SARAH_STATS,
   SARAH_TREND,
   SEASON,
@@ -33,6 +35,7 @@ import {
   STATS_CAPPED,
   STATS_PENDING,
   STATS_UNRECORDED,
+  TEAGAN_BOTH,
   TEAGAN_DECISIONS,
   TEAGAN_HISTORY,
   TEAGAN_PAGE,
@@ -170,6 +173,77 @@ export const AdminHoldsInvoices: Story = {
     );
     const menu = await within(document.body).findByRole('menu');
     await expect(within(menu).getAllByText('Also revokes ledger editing')).toHaveLength(2);
+  },
+};
+
+/**
+ * Expensive runs (D426), by a viewer who holds it: its row under ledger editing, *Grant* on an admin
+ * who lacks it; once given, *On*, the receipt, and a demotion that says it goes too.
+ */
+export const GrantExpensiveRuns: Story = {
+  args: { person: SARAH_BY_RUNNER, ...STAFF },
+  render: function Render(args) {
+    const [granted, setGranted] = useState(false);
+    return (
+      <PersonBoard
+        {...args}
+        person={granted ? SARAH_RUNNER : SARAH_BY_RUNNER}
+        onWrite={(action) => {
+          args.onWrite?.(action);
+          if (action.kind === 'expensive' && action.grant) setGranted(true);
+          return true;
+        }}
+      />
+    );
+  },
+  play: async ({ canvasElement }) => {
+    await faceLoaded(slot(canvasElement, 'person-name'));
+    await expect(lever(canvasElement, 'expensive')).toHaveTextContent('Expensive runs');
+    await expect(lever(canvasElement, 'expensive')).toHaveTextContent('Off');
+    await userEvent.click(
+      within(lever(canvasElement, 'expensive')).getByRole('button', { name: 'Grant' }),
+    );
+    await waitFor(() => expect(lever(canvasElement, 'expensive')).toHaveTextContent('On'));
+    await waitFor(() =>
+      expect(slot(canvasElement, 'toast')).toHaveTextContent(
+        'Sarah Berman can start expensive runs',
+      ),
+    );
+    await userEvent.click(
+      within(lever(canvasElement, 'role')).getByRole('button', { name: /Change role/ }),
+    );
+    const menu = await within(document.body).findByRole('menu');
+    await expect(within(menu).getAllByText('Also revokes expensive runs')).toHaveLength(2);
+  },
+};
+export const GrantExpensiveRunsLight: Story = {
+  ...GrantExpensiveRuns,
+  globals: { surface: 'admin', mode: 'light' },
+};
+
+/** The viewer's own page as the only holder of both grants: each Step down disabled, with why. */
+export const OnlyHolderOfBoth: Story = {
+  args: {
+    person: TEAGAN_BOTH,
+    trend: SARAH_TREND,
+    history: TEAGAN_HISTORY,
+    staffStats: TEAGAN_STATS,
+    staffSeason: SEASON,
+    decisions: TEAGAN_DECISIONS,
+  },
+  play: async ({ canvasElement }) => {
+    await faceLoaded(slot(canvasElement, 'person-name'));
+    await expect(lever(canvasElement, 'expensive')).toHaveTextContent('On · the only one');
+    const stepDown = within(lever(canvasElement, 'expensive')).getByRole('button', {
+      name: 'Step down',
+    });
+    await expect(stepDown).toHaveAttribute('aria-disabled', 'true');
+    await userEvent.hover(stepDown);
+    await expect(
+      await within(document.body).findByText(
+        'Someone always has to be able to start expensive runs.',
+      ),
+    ).toBeInTheDocument();
   },
 };
 

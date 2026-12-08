@@ -244,6 +244,8 @@ export const startedLine = (took: string | null) =>
 
 export const RESUME = 'Resume the pass';
 export const RESUME_WHAT = `Start this season’s ${PASS_NAME} again from where its run stopped.`;
+/** *Resume the pass* for an admin without expensive runs (D426): who has to press it, and where it's given. */
+export const RESUME_LOCKED = `Resuming the ${PASS_NAME} is an expensive run, so someone with the expensive-runs permission has to press it. They can also give it to you on People.`;
 export const NOT_RESUMED = 'Pass not resumed';
 export const RESUMED = 'Pass resumed';
 export const RESUMED_LINE = 'It picks up where its run stopped. Its row goes live in a moment.';

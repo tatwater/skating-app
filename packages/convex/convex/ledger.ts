@@ -4,7 +4,7 @@
  * lane's tail and Health's dollars will mount (8f-2).
  *
  * - **Who may edit** is a per-person grant on an admin's profile, given and taken on the People page by
- *   an admin who already holds it (`machinery.ledger`; the rules in `lib/ledgerEditors.ts`, D227).
+ *   an admin who already holds it (`machinery.ledger`; the rules in `lib/grantHolders.ts`, D227).
  * - **Every write** gates on `machinery.ledger` and writes one audit row (`add_invoice`,
  *   `change_invoice`, `delete_invoice`, `restore_invoice`, `set_rate`, `withdraw_rate`,
  *   `note_rate`) naming its author to every admin (D227, amended 2026-11-29); undos in
@@ -63,12 +63,13 @@ import type { Doc, Id } from './_generated/dataModel';
 import { internalMutation, mutation, type QueryCtx, query } from './_generated/server';
 import { requireCapability } from './lib/auth';
 import {
-  grantLedgerEditorImpl,
-  isLedgerEditor,
+  giveGrantImpl,
+  holds,
   LEDGER_RECORD_ACTIONS,
-  revokeLedgerEditorImpl,
-  withoutLedgerGrantsFor,
-} from './lib/ledgerEditors';
+  seedHolder,
+  takeGrantImpl,
+  withoutHiddenGrantRows,
+} from './lib/grantHolders';
 import {
   addInvoiceImpl,
   changeInvoiceImpl,
@@ -152,7 +153,10 @@ export const grantEditor = mutation({
   args: { userId: v.id('profiles'), reason: v.optional(v.string()) },
   handler: async (ctx, { userId, reason }) => {
     const actor = await requireCapability(ctx, 'machinery.ledger');
-    const out = await grantLedgerEditorImpl(ctx, actor, { userId, ...(reason ? { reason } : {}) });
+    const out = await giveGrantImpl(ctx, 'canEditLedger', actor, {
+      userId,
+      ...(reason ? { reason } : {}),
+    });
     return personWriteResult(ctx, actor._id, out.userId, out.actionId);
   },
 });
@@ -165,7 +169,7 @@ export const revokeEditor = mutation({
   args: { userId: v.id('profiles'), reason: v.string() },
   handler: async (ctx, { userId, reason }) => {
     const actor = await requireCapability(ctx, 'machinery.ledger');
-    const out = await revokeLedgerEditorImpl(ctx, actor, { userId, reason });
+    const out = await takeGrantImpl(ctx, 'canEditLedger', actor, { userId, reason });
     return personWriteResult(ctx, actor._id, out.userId, out.actionId);
   },
 });
@@ -189,16 +193,11 @@ export const seedEditor = internalMutation({
       )
       .unique();
     if (!profile) throw new ConvexError(`No profile has the handle ${username}`);
-    if (profile.role !== 'admin') {
-      throw new ConvexError(`${username} is not an admin; make them one first`);
-    }
-    if (profile.canEditLedger === true) return { seeded: false };
-    await grantLedgerEditorImpl(ctx, null, {
-      userId: profile._id,
+    return await seedHolder(ctx, 'canEditLedger', {
+      profile,
       reason: 'The first ledger editor, seeded',
-      seeded: true,
+      onlyHolder: false,
     });
-    return { seeded: true };
   },
 });
 
@@ -485,7 +484,7 @@ export const seedRates = internalMutation({
       )
       .unique();
     if (!profile) throw new ConvexError(`No profile has the handle ${username}`);
-    if (!isLedgerEditor(profile)) {
+    if (!holds(profile, 'canEditLedger')) {
       throw new ConvexError(`${username} can’t edit the ledger; give them ledger editing first`);
     }
     for (const rate of rates) await setRateImpl(ctx, profile, rate);
@@ -754,7 +753,7 @@ export const rates = query({
  * bound: 500 versions and their withdrawals), so it can be cut short below 500 lines (Ma132). Each
  * line names its author to every admin (D227, amended) and says whether its undo is offered
  * (the engine's rule: no read past the row's own undo and its target's newest row). The rows pass
- * `withoutLedgerGrantsFor` as every history does, so a viewer without `machinery.read` would get none
+ * `withoutHiddenGrantRows` as every history does, so a viewer without `machinery.read` would get none
  * (the gate refuses one first).
  */
 export const history = query({
@@ -795,7 +794,7 @@ export const history = query({
       const m = (r.metadata ?? {}) as { meter?: unknown; kind?: unknown };
       return m.meter === target.meter && m.kind === target.rateKind;
     });
-    const rows = withoutLedgerGrantsFor(viewer, kept).sort((a, b) => b.createdAt - a.createdAt);
+    const rows = withoutHiddenGrantRows(viewer, kept).sort((a, b) => b.createdAt - a.createdAt);
     const [states, people] = await Promise.all([
       undoStates(ctx, viewer, rows, target.kind === 'invoice' ? 'one' : 'list'),
       peopleOf(

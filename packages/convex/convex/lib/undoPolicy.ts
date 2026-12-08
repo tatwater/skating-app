@@ -187,6 +187,17 @@ export const UNDO_POLICY: Record<ModerationAction, UndoRule> = {
     takesAway: always,
     capability: 'machinery.ledger',
   },
+  // The expensive-runs grant (D426), by the same rules: only a holder undoes either.
+  grant_expensive_runs: {
+    undo: inverse('revoke_expensive_runs'),
+    takesAway: never,
+    capability: 'machinery.expensive',
+  },
+  revoke_expensive_runs: {
+    undo: inverse('grant_expensive_runs'),
+    takesAway: always,
+    capability: 'machinery.expensive',
+  },
 
   // ── Bodies ──────────────────────────────────────────────────────────────────────────────────────
   // The unmerge (B01-5d, D291): from the change set the merge recorded, through the forward paths.

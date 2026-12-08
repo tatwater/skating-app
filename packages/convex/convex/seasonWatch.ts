@@ -52,7 +52,7 @@ import {
   type QueryCtx,
   query,
 } from './_generated/server';
-import { requireCapability } from './lib/auth';
+import { hasCapability, requireCapability, requireHeld } from './lib/auth';
 import { resolveSurvivor } from './lib/bodies';
 import { busyUntil, setBusyUntil } from './lib/dailyThrottle';
 import { isListed } from './lib/listing';
@@ -232,6 +232,31 @@ export const ensureSettings = internalMutation({
   },
 });
 
+/** The `i`th body by curated boost, most prominent first (`null` past the last). */
+type BoostRanking = (i: number) => Promise<Doc<'waterBodies'> | null>;
+
+/**
+ * The bodies by curated boost, read lazily from one index scan and kept: two draws of the sample in
+ * one transaction (a save comparing two versions, D426) read each body once, not twice.
+ */
+function boostRanking(ctx: QueryCtx): BoostRanking {
+  const scan = ctx.db
+    .query('waterBodies')
+    .withIndex('by_curated_boost')
+    .order('desc')
+    [Symbol.asyncIterator]();
+  const kept: Doc<'waterBodies'>[] = [];
+  let ended = false;
+  return async (i) => {
+    while (kept.length <= i && !ended) {
+      const next = await scan.next();
+      if (next.done) ended = true;
+      else kept.push(next.value);
+    }
+    return kept[i] ?? null;
+  };
+}
+
 /**
  * The bodies to sample: the sentinels, the pinned sites, then the most prominent bodies we hold.
  *
@@ -246,6 +271,8 @@ export const ensureSettings = internalMutation({
 export async function sampleSites(
   ctx: QueryCtx,
   config: Pick<WatchConfig, 'sentinels' | 'pinned'> & { sampleSize: number },
+  /** One {@link boostRanking} shared by several draws in a transaction, so each lake is read once. */
+  ranking?: BoostRanking,
 ) {
   // ⚠ **A roster lake merged into another roster lake is reported**, not folded in: the survivor
   // already votes once, and folding would let a save drop the merged entry unseen. Entries that are
@@ -286,9 +313,10 @@ export async function sampleSites(
   // to clear `corpusFraction` alone. Roster rows are excluded — they are already in the output.
   const rosterIds = new Set([...sentinels.found, ...pinned.found].map((b) => b._id));
   const sample: Doc<'waterBodies'>[] = [];
-  let scanned = 0;
-  for await (const b of ctx.db.query('waterBodies').withIndex('by_curated_boost').order('desc')) {
-    if (++scanned > SAMPLE_SCAN_CAP || sample.length >= config.sampleSize) break;
+  const read = ranking ?? boostRanking(ctx);
+  for (let i = 0; i < SAMPLE_SCAN_CAP && sample.length < config.sampleSize; i++) {
+    const b = await read(i);
+    if (!b) break;
     if (isListed(b) && !rosterIds.has(b._id)) sample.push(b);
   }
 
@@ -536,8 +564,31 @@ export const series = query({
 });
 
 /**
+ * The lakes an edit brings into the watch (D426): those the edited version watches that the version
+ * before it does not, both drawn by `sampleSites` at the same moment. So a lake added to the roster,
+ * the ordinary lakes a larger sample takes in, and the one a promotion out of the sample pulls in all
+ * count; a lake removed, a threshold edit, and the sample drifting since the last save do not.
+ * What a save by an admin without the expensive-runs grant may fill. Kept to this one function so the
+ * rule is easy to narrow (to the lakes the roster names, say) if the founder asks.
+ */
+export async function lakesTheEditBringsIn(
+  ctx: QueryCtx,
+  before: Pick<WatchConfig, 'settings' | 'sentinels' | 'pinned'>,
+  after: Pick<WatchConfig, 'settings' | 'sentinels' | 'pinned'>,
+): Promise<Id<'waterBodies'>[]> {
+  const ranking = boostRanking(ctx);
+  const watched = async (c: typeof before) =>
+    (await sampleSites(ctx, { ...c, sampleSize: c.settings.sampleSize }, ranking)).sites.map(
+      (s) => s.siteId,
+    );
+  const had = new Set<string>(await watched(before));
+  return (await watched(after)).filter((id) => !had.has(id));
+}
+
+/**
  * Save a new settings version. Whatever the new settings watch but has no lows stored is filled in
- * the background.
+ * the background — all of it for a holder of the expensive-runs grant, and for anyone else only the
+ * lakes the edit brings in ({@link lakesTheEditBringsIn}).
  */
 export const saveSettings = mutation({
   args: {
@@ -576,6 +627,16 @@ export const saveSettings = mutation({
     await stampLegacyRows(ctx);
     const previous = await latestSettings(ctx);
     const version = (previous?.version ?? 0) + 1;
+    // A save by an admin without the expensive-runs grant fills only the lakes its edit brings in
+    // (D426), so it is asked before the new version lands: both versions are read at this moment.
+    const holds = hasCapability(admin, 'machinery.expensive');
+    const brought = holds
+      ? null
+      : await lakesTheEditBringsIn(ctx, previous ? configOf(previous) : await defaultConfig(ctx), {
+          settings: args.settings,
+          sentinels,
+          pinned,
+        });
     await ctx.db.insert('seasonWatchSettings', {
       version,
       settings: args.settings,
@@ -586,11 +647,19 @@ export const saveSettings = mutation({
       savedAt: Date.now(),
     });
 
-    // ⚠ **Fill what is missing, not what the save names.** A larger sample, a lake displaced from
-    // the sample, a merged sentinel's survivor (its past seasons stay under the loser's id) and a
-    // fill request that failed all leave a watched lake without lows; only asking the store finds
-    // every one. Scheduled, so the planner reads the version this transaction committed.
-    await ctx.scheduler.runAfter(0, internal.seasonWatch.scheduleHistoryFill, {});
+    // ⚠ **A holder's save fills what is missing, not what the save names.** A larger sample, a lake
+    // displaced from the sample, a merged sentinel's survivor (its past seasons stay under the
+    // loser's id) and a fill request that failed all leave a watched lake without lows; only asking
+    // the store finds every one. Scheduled, so the planner reads the version this transaction
+    // committed. Anyone else's save fills only what its edit brought in, and nothing if it brought
+    // in nothing; older gaps wait for *Fill history* (D426).
+    if (brought === null) {
+      await ctx.scheduler.runAfter(0, internal.seasonWatch.scheduleHistoryFill, {});
+    } else if (brought.length > 0) {
+      await ctx.scheduler.runAfter(0, internal.seasonWatch.scheduleHistoryFill, {
+        onlySites: brought,
+      });
+    }
     return { version };
   },
 });
@@ -685,7 +754,9 @@ export const removeFieldDate = mutation({
 export const requestHistoryFill = mutation({
   args: {},
   handler: async (ctx) => {
-    await requireCapability(ctx, 'season.settings');
+    const me = await requireCapability(ctx, 'season.settings');
+    // The whole fill. A settings save without the grant fills only what its edit brings in (D426).
+    requireHeld(me, 'machinery.expensive');
     // A fill from nothing is ~6,000 weighted Open-Meteo calls spread over a day and a half; a click
     // during one is told when it ends (a save during one books a re-plan instead).
     const busy = await busyUntil(ctx, FILL_KEY);
@@ -779,19 +850,32 @@ function seasonFloorOf(season: string): string {
  *
  * ⚠ **One fill at a time.** Every fill marks itself busy until its last request. A fill asked for
  * while one runs plans nothing now: it books one re-plan for when that fill ends, which then sees
- * only what the first left lacking — so saves during a fill neither queue its work twice nor
- * stretch its hold. A small fill (at most one request a season) runs two minutes apart; a larger one
+ * only what the first left lacking — so holders' saves during a fill neither queue its work twice
+ * nor stretch its hold. A fill of some lakes only (`onlySites`, a save without the grant) books its
+ * own wait instead, unless the whole re-plan is booked: a few saves during a fill make a few small
+ * fills after it, each re-booking behind the one before. A small fill (at most one request a season) runs two minutes apart; a larger one
  * weighs like a fill from nothing on the shared daily Open-Meteo budget and runs 75 minutes apart.
  */
 async function planHistoryFill(
   ctx: MutationCtx,
+  onlySites?: readonly Id<'waterBodies'>[],
 ): Promise<{ requests: number; deferredUntil?: number }> {
   const now = Date.now();
   const busy = await busyUntil(ctx, FILL_KEY);
   // A minute's slack, so the re-plan booked for a fill's end never reads itself as early.
   if (busy !== null && busy > now + 60_000) {
     const booked = await busyUntil(ctx, REPLAN_KEY);
-    if (booked === null || booked < busy) {
+    const wholeBooked = booked !== null && booked >= busy;
+    if (onlySites) {
+      // A fill of some lakes only (a save without the grant, D426) waits for the running one by its
+      // own booking, still of those lakes: it never takes the whole re-plan's mark, so a holder's
+      // save after it still books the whole one; and one already booked covers it.
+      if (!wholeBooked) {
+        await ctx.scheduler.runAt(busy, internal.seasonWatch.scheduleHistoryFill, {
+          onlySites: [...onlySites],
+        });
+      }
+    } else if (!wholeBooked) {
       await setBusyUntil(ctx, REPLAN_KEY, busy);
       await ctx.scheduler.runAt(busy, internal.seasonWatch.scheduleHistoryFill, {});
     }
@@ -800,7 +884,16 @@ async function planHistoryFill(
 
   const row = await latestSettings(ctx);
   const config = row ? configOf(row) : { version: 0, ...(await defaultConfig(ctx)) };
-  const { sites } = await sampleSites(ctx, { ...config, sampleSize: config.settings.sampleSize });
+  const watched = (await sampleSites(ctx, { ...config, sampleSize: config.settings.sampleSize }))
+    .sites;
+  // Still watched when it runs, and among the lakes it was asked for — each followed to its
+  // survivor, since a lake merged while the fill waited is watched under the survivor's id (D36).
+  let only: Set<string> | null = null;
+  if (onlySites) {
+    only = new Set<string>();
+    for (const id of onlySites) only.add((await resolveSurvivor(ctx, id))?._id ?? id);
+  }
+  const sites = only ? watched.filter((s) => only.has(s.siteId)) : watched;
   const current = archiveSeasonAt(now);
   const seasons = fillSeasons(now);
 
@@ -839,10 +932,13 @@ async function planHistoryFill(
   return { requests: requests.length };
 }
 
-/** The history fill a settings save asks for (`saveSettings`), and a re-plan a busy fill booked. */
+/**
+ * The history fill a settings save asks for (`saveSettings`), and a re-plan a busy fill booked.
+ * `onlySites`: a save without the expensive-runs grant fills those lakes only (D426).
+ */
 export const scheduleHistoryFill = internalMutation({
-  args: {},
-  handler: async (ctx) => await planHistoryFill(ctx),
+  args: { onlySites: v.optional(v.array(v.id('waterBodies'))) },
+  handler: async (ctx, { onlySites }) => await planHistoryFill(ctx, onlySites),
 });
 
 /**

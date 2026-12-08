@@ -91,8 +91,15 @@ export const WORDS = {
     'They’re signed out and can’t sign in again until the ban is lifted. The account and everything they posted are kept for an appeal.',
   roleTitle: (name: string, article: string) => `Make ${name} ${article}?`,
   demoteBody: (role: string) => `They lose what the ${role} role gives.`,
-  demoteWithLedgerBody: (role: string) =>
-    `They lose what the ${role} role gives, and ledger editing with it.`,
+  /** A demotion that also takes their grants: `what` is *ledger editing*, *expensive runs*, or both. */
+  demoteWithLedgerBody: (role: string, what = 'ledger editing') =>
+    `They lose what the ${role} role gives, and ${what} with it.`,
+  /** The role menu's note on a demotion that takes grants with it. */
+  alsoRevokes: (what: string) => `Also revokes ${what}`,
+  revokeExpensiveTitle: 'Revoke expensive runs?',
+  stepDownExpensiveTitle: 'Step down from expensive runs?',
+  expensiveOffBody: (name: string) =>
+    `${name} won’t be able to start expensive runs or give that to anyone. Another admin who has it can give it back.`,
   makeAdminBody:
     'An admin can change anyone’s role and read support tickets straight away. An undo won’t reach what they do in the meantime.',
   suspendTitle: (name: string) => `Suspend ${name}?`,
@@ -155,6 +162,8 @@ export const WORDS = {
   madeRole: (who: string, article: string) => `Made ${who} ${article}`,
   gaveLedger: (who: string) => `Gave ${who} ledger editing`,
   tookLedger: (who: string) => `Took ledger editing from ${who}`,
+  gaveExpensive: (who: string) => `Gave ${who} expensive runs`,
+  tookExpensive: (who: string) => `Took expensive runs from ${who}`,
 
   // ── What an open flag is on ──
   flagOn: {
@@ -193,6 +202,8 @@ export const WORDS = {
   isNow: (name: string, article: string) => `${name} is now ${article}`,
   ledgerPassOn: 'They can give it to other admins too',
   cannotEditLedger: (name: string) => `${name} can’t edit the ledger`,
+  canRunExpensive: (name: string) => `${name} can start expensive runs`,
+  cannotRunExpensive: (name: string) => `${name} can’t start expensive runs`,
 
   // ── The write path ──
   anotherOnItsWay: 'Another change is still on its way',

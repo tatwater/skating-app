@@ -191,6 +191,8 @@ export type PressBoardProps = {
   read?: RolloverSeasonsRead | null | undefined;
   answer?: FakeAnswer;
   canPress?: boolean;
+  /** The viewer holds expensive runs (D426); without it each press is drawn locked. */
+  canRunExpensive?: boolean;
   now?: number;
   className?: string;
 };
@@ -201,6 +203,7 @@ export function PressBoard({
   read = SEASONS,
   answer = 'accepted',
   canPress = true,
+  canRunExpensive = true,
   now = NOW,
   className = 'h-[12rem] w-[40rem]',
 }: PressBoardProps): ReactNode {
@@ -222,6 +225,7 @@ export function PressBoard({
           now={now}
           onSelect={setSelected}
           canPress={canPress}
+          canRunExpensive={canRunExpensive}
           writes={writes}
           timeZone={ZONE}
         />

@@ -4,6 +4,7 @@ import {
   type ReactNode,
   type RefObject,
   useCallback,
+  useId,
   useLayoutEffect,
   useRef,
   useState,
@@ -172,21 +173,39 @@ type ToolbarKeyButtonProps = Omit<ToolbarButtonProps, 'children'> & {
 /**
  * An action-bar button: the label, its key as a key chip, and its tooltip. The key is announced as
  * the button's shortcut (`aria-keyshortcuts`); the chip itself is hidden from a reader, so the
- * button's name is its label alone.
+ * button's name is its label alone. A disabled one stays focusable (the toolbar's default) and its
+ * tooltip — why it can't be pressed — is also its accessible description, so a reader hears why.
  */
 function ToolbarKeyButton({ label, hotkey, what, ...props }: ToolbarKeyButtonProps) {
+  const whyId = useId();
+  const why = props.disabled === true;
   return (
-    <Tooltip>
-      <TooltipTrigger render={<ToolbarButton aria-keyshortcuts={hotkey ?? undefined} {...props} />}>
-        {label}
-        {hotkey !== null && (
-          <Kbd variant="dim" aria-hidden="true">
-            {hotkey}
-          </Kbd>
-        )}
-      </TooltipTrigger>
-      <TooltipContent title={label}>{what}</TooltipContent>
-    </Tooltip>
+    <>
+      <Tooltip>
+        <TooltipTrigger
+          render={
+            <ToolbarButton
+              aria-keyshortcuts={hotkey ?? undefined}
+              {...(why && { 'aria-describedby': whyId })}
+              {...props}
+            />
+          }
+        >
+          {label}
+          {hotkey !== null && (
+            <Kbd variant="dim" aria-hidden="true">
+              {hotkey}
+            </Kbd>
+          )}
+        </TooltipTrigger>
+        <TooltipContent title={label}>{what}</TooltipContent>
+      </Tooltip>
+      {why && (
+        <span id={whyId} className="sr-only">
+          {what}
+        </span>
+      )}
+    </>
   );
 }
 
@@ -216,6 +235,42 @@ type ToolbarAction = {
   armed?: boolean;
   loading?: boolean;
 };
+
+/**
+ * An action folded into "More". A disabled one with a `what` keeps its reason, as it had on the bar:
+ * its tooltip on hover and focus, and its accessible description, so a reader hears why.
+ */
+function FoldedAction({ action: a }: { action: ToolbarAction }) {
+  const whyId = useId();
+  const why = a.disabled === true && a.what !== undefined;
+  const item = (
+    <DropdownMenuItem
+      kbd={a.kbd}
+      aria-keyshortcuts={a.kbd}
+      variant={a.danger ? 'danger' : 'default'}
+      disabled={a.disabled === true || a.loading === true}
+      onClick={a.onClick}
+      label={a.label}
+      {...(why && { 'aria-describedby': whyId })}
+    >
+      {a.label}
+      {why && (
+        <span id={whyId} className="sr-only">
+          {a.what}
+        </span>
+      )}
+    </DropdownMenuItem>
+  );
+  if (!why) return item;
+  return (
+    <Tooltip>
+      <TooltipTrigger render={item} />
+      <TooltipContent title={a.label} side="left">
+        {a.what}
+      </TooltipContent>
+    </Tooltip>
+  );
+}
 
 type ToolbarOverflowProps = {
   actions: readonly ToolbarAction[];
@@ -366,16 +421,7 @@ function ToolbarOverflow({
           {/* The bar sits at the pane's foot: the menu opens upward, on its right edge. */}
           <DropdownMenuContent side="top" align="end">
             {folded.map((a) => (
-              <DropdownMenuItem
-                key={a.id}
-                kbd={a.kbd}
-                aria-keyshortcuts={a.kbd}
-                variant={a.danger ? 'danger' : 'default'}
-                disabled={a.disabled === true || a.loading === true}
-                onClick={a.onClick}
-              >
-                {a.label}
-              </DropdownMenuItem>
+              <FoldedAction key={a.id} action={a} />
             ))}
           </DropdownMenuContent>
         </DropdownMenu>

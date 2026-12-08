@@ -21,8 +21,11 @@ import {
   ROB,
   ROB_DELETED,
   SARAH_BY_MODERATOR,
+  SARAH_BY_RUNNER,
   SARAH_GRANTED,
   SARAH_PAGE,
+  SARAH_RUNNER,
+  TEAGAN_BOTH,
   TEAGAN_PAGE,
   yes,
 } from './personFixtures';
@@ -167,6 +170,7 @@ describe('Account', () => {
         needsReason: true,
         confirm: false,
         note: 'Also revokes ledger editing',
+        loses: 'ledger editing',
       },
       {
         role: 'member',
@@ -174,9 +178,70 @@ describe('Account', () => {
         needsReason: true,
         confirm: false,
         note: 'Also revokes ledger editing',
+        loses: 'ledger editing',
       },
     ]);
     expect(roleItems(SARAH_PAGE).every((i) => i.note === null)).toBe(true);
+  });
+
+  it('expensive runs: a holder sees Off with Grant on another admin; giving asks no reason (D426)', () => {
+    const rows = accountRows(SARAH_BY_RUNNER, { now: NOW, self: false });
+    expect(rows.map((r) => r.key).slice(0, 3)).toEqual(['role', 'ledger', 'expensive']);
+    expect(row(rows, 'expensive')).toMatchObject({
+      label: 'Expensive runs',
+      status: 'Off',
+      tone: 'quiet',
+    });
+    expect(row(rows, 'expensive')?.buttons).toEqual([
+      {
+        id: 'expensive',
+        label: 'Grant',
+        opens: { kind: 'now', action: { kind: 'expensive', grant: true } },
+      },
+    ]);
+    // A viewer without it gets no row: the read carries none.
+    expect(accountRows(SARAH_PAGE, { now: NOW, self: false }).map((r) => r.key)).not.toContain(
+      'expensive',
+    );
+  });
+
+  it('expensive runs held beside another holder: Revoke asks why, and a demotion says it goes too', () => {
+    const rows = accountRows(SARAH_RUNNER, { now: NOW, self: false });
+    expect(row(rows, 'expensive')).toMatchObject({ status: 'On', tone: 'ok' });
+    const b = row(rows, 'expensive')?.buttons[0];
+    expect(b).toMatchObject({
+      label: 'Revoke',
+      opens: { kind: 'reason', ask: { title: 'Revoke expensive runs?', confirm: 'Revoke' } },
+    });
+    if (b && 'opens' in b && b.opens.kind === 'reason') {
+      expect(b.opens.ask.action('done')).toEqual({
+        kind: 'expensive',
+        grant: false,
+        reason: 'done',
+      });
+    }
+    expect(roleItems(SARAH_RUNNER).map((i) => [i.role, i.note, i.loses])).toEqual([
+      ['moderator', 'Also revokes expensive runs', 'expensive runs'],
+      ['member', 'Also revokes expensive runs', 'expensive runs'],
+    ]);
+    const both = { ...SARAH_RUNNER, ledger: SARAH_GRANTED.ledger };
+    expect(roleItems(both)[0]?.note).toBe('Also revokes ledger editing and expensive runs');
+  });
+
+  it('the only holder of both: each Step down drawn refused, with its own words', () => {
+    const rows = accountRows(TEAGAN_BOTH, { now: NOW, self: true });
+    expect(rows.map((r) => r.key)).toEqual(['role', 'ledger', 'expensive']);
+    expect(row(rows, 'expensive')).toMatchObject({ status: 'On · the only one' });
+    expect(row(rows, 'expensive')?.buttons).toEqual([
+      {
+        id: 'expensive',
+        label: 'Step down',
+        refused: {
+          title: 'Give it to another admin first',
+          body: 'Someone always has to be able to start expensive runs.',
+        },
+      },
+    ]);
   });
 
   it('making an admin asks a plain confirm; making a moderator acts straight away', () => {

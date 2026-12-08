@@ -615,6 +615,13 @@ describe('the write hook', () => {
       userId: ROB_ID,
       reason: 'Done',
     });
+    await run({ kind: 'expensive', grant: true });
+    expect(called('expensiveRuns:grantRunner')).toHaveBeenLastCalledWith({ userId: ROB_ID });
+    await run({ kind: 'expensive', grant: false, reason: 'Done' });
+    expect(called('expensiveRuns:revokeRunner')).toHaveBeenLastCalledWith({
+      userId: ROB_ID,
+      reason: 'Done',
+    });
     await run({ kind: 'right', permission: 'flagging', allowed: false, reason: 'Floods' });
     expect(called('moderation:setPostingPermission')).toHaveBeenLastCalledWith({
       userId: ROB_ID,
@@ -622,7 +629,7 @@ describe('the write hook', () => {
       allowed: false,
       reason: 'Floods',
     });
-    expect(mocks.announce).toHaveBeenCalledTimes(8);
+    expect(mocks.announce).toHaveBeenCalledTimes(10);
   });
 
   it('reports success as soon as the server answers — the toast never holds it up', async () => {

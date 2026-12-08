@@ -408,6 +408,7 @@ describe('poll', () => {
   });
 });
 
+/** An admin who holds expensive runs (D426), so *Retry failed* is theirs to press. */
 async function seedAdmin(t: T) {
   return await t.run((ctx) =>
     ctx.db.insert('profiles', {
@@ -433,6 +434,7 @@ async function seedAdmin(t: T) {
       reputationPoints: 0,
       role: 'admin' as const,
       status: 'active' as const,
+      canRunExpensive: true,
       createdAt: Date.now(),
     }),
   );

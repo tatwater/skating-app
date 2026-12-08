@@ -212,7 +212,7 @@ export function takedownRefusal(facts: RecordFacts, status: 'hidden' | 'removed'
 /** The viewer as the rule reads them: their role, their grant, whether they are on their way out. */
 export type RecordViewer = Pick<
   Doc<'profiles'>,
-  '_id' | 'role' | 'canEditLedger' | 'deletionRequestedAt'
+  '_id' | 'role' | 'canEditLedger' | 'canRunExpensive' | 'deletionRequestedAt'
 >;
 
 /**

@@ -10,10 +10,12 @@ import { createFileRoute, Link } from '@tanstack/react-router';
 import { useQuery } from 'convex/react';
 import { useEffect, useMemo, useState } from 'react';
 import { AdminEmpty, AdminPageHeader } from '../components/admin/adminUi';
+import { FillHistoryPress } from '../components/admin/FillHistoryPress';
 import {
   FieldDates,
   historyFillHint,
   PreviewTable,
+  previewFillHint,
   SeasonDetail,
   Section,
   SettingsEditor,
@@ -22,7 +24,6 @@ import {
 } from '../components/admin/SeasonWatch';
 import { useSaidMutation } from '../components/admin/said';
 import { type LakeHit, LakeSearchBox } from '../components/LakeSearch';
-import { Button } from '../components/ui/button';
 import {
   draftRoster,
   editedSitesFor,
@@ -39,6 +40,7 @@ import {
   toForm,
   type WatchedSite,
 } from '../lib/seasonPreview';
+import { useRole } from '../lib/useRole';
 
 /**
  * Seasons (A06i §6, D213, D214) — **admin-only**. The season watch made legible: why this season's ice
@@ -91,6 +93,9 @@ function AdminSeasons() {
   const removeFieldDate = useSaidMutation(api.seasonWatch.removeFieldDate);
   const requestHistoryFill = useSaidMutation(api.seasonWatch.requestHistoryFill);
   const fill = useAction();
+  // Whether this admin holds expensive runs (D426): what a save fills, and who can fill the rest.
+  const { can, isLoading } = useRole();
+  const holdsExpensive = !isLoading && can('machinery.expensive');
 
   const season = archiveSeasonAt(Date.now());
   const saved = overview?.current;
@@ -273,14 +278,10 @@ function AdminSeasons() {
         title="Every season, replayed"
         blurb="The same rules the daily check runs, over the lows the watch kept and Open-Meteo's archive before it. Where an edit changes a date, the saved result is struck through beside it."
         actions={
-          <Button
-            variant="outline"
-            size="sm"
-            disabled={fill.busy}
-            onClick={() => fill.run(() => requestHistoryFill({}))}
-          >
-            Fill history
-          </Button>
+          <FillHistoryPress
+            busy={fill.busy}
+            onPress={() => fill.run(() => requestHistoryFill({}))}
+          />
         }
       >
         <p className="text-foreground-muted text-xs">
@@ -293,11 +294,12 @@ function AdminSeasons() {
           <PreviewTable
             edited={derived.editedRows}
             saved={derived.savedRows}
-            // Saving fills what a previewed edit lacks; *Fill history*, what the saved settings lack
-            // — which is what the table shows while the edit's sample loads or is refused.
-            fillHint={
-              derived.resample && editedSites ? 'saving fills them' : 'Fill history fills them'
-            }
+            // Saving fills what a previewed edit lacks (without the permission, only the lakes it
+            // brings in); *Fill history*, what the saved settings lack — which is what the table
+            // shows while the edit's sample loads or is refused.
+            // A save is promised to fill everything only once the role says so (`holdsExpensive` is
+            // false while it loads): a non-holder's save fills only what the edit brings in.
+            fillHint={previewFillHint(Boolean(derived.resample && editedSites), holdsExpensive)}
           />
         ) : (
           <AdminEmpty>

@@ -14,6 +14,7 @@ import {
   CAPABILITIES,
   type Capability,
   can,
+  EXPENSIVE_RUN_REFUSAL,
   type Grant,
   grantFor,
   isLockedOut,
@@ -21,6 +22,7 @@ import {
   type ReadCapability,
   roleMeets,
   type UserRole,
+  type WriteCapability,
 } from '@skating/core';
 import { ConvexError } from 'convex/values';
 import type { Doc } from '../_generated/dataModel';
@@ -185,6 +187,15 @@ export async function requireCapability(
 /** What a caller who holds the role but not the grant is told. */
 const GRANT_REQUIRED: Record<Grant, string> = {
   canEditLedger: 'Only an admin who has been given ledger editing can do this',
+  canRunExpensive: 'Only an admin who has been given expensive runs can do this',
+};
+
+/**
+ * What a press `requireHeld` refuses is told, where it differs from {@link GRANT_REQUIRED}: an
+ * expensive run's own sentence, the one its disabled press shows (D426).
+ */
+const HELD_REQUIRED: Partial<Record<Grant, string>> = {
+  canRunExpensive: EXPENSIVE_RUN_REFUSAL,
 };
 
 /**
@@ -192,10 +203,26 @@ const GRANT_REQUIRED: Record<Grant, string> = {
  * row (D227) also reads the grant off the profile, so a viewer passed without it holds none.
  */
 export function hasCapability(
-  profile: Pick<Doc<'profiles'>, 'role' | 'canEditLedger'> | null | undefined,
+  profile: Pick<Doc<'profiles'>, 'role' | Grant> | null | undefined,
   capability: Capability,
 ): boolean {
   return profile != null && can(profile.role, capability, profile);
+}
+
+/**
+ * A second gate on a caller `requireCapability` already let through: refuse unless the loaded profile
+ * also holds `capability` (a grant row's refusal in its own words). The expensive presses ask it for
+ * `machinery.expensive` on top of their own capability (D426), so a moderator is still refused by the
+ * first gate exactly as before, and an admin without the grant by this one.
+ */
+export function requireHeld(profile: Doc<'profiles'>, capability: WriteCapability): void {
+  if (hasCapability(profile, capability)) return;
+  const grant = grantFor(capability);
+  throw new ConvexError(
+    grant !== undefined
+      ? (HELD_REQUIRED[grant] ?? GRANT_REQUIRED[grant])
+      : `Requires ${CAPABILITIES[capability].role} role`,
+  );
 }
 
 /** The rank comparison itself, shared so the two role gates can't drift on what "at least" means. */

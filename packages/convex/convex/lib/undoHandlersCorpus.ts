@@ -12,6 +12,7 @@
 
 import {
   type DormancyReason,
+  type Grant,
   isLeaving,
   PASS_DECIDED_AGAIN,
   PASS_NOT_WAITING,
@@ -89,6 +90,7 @@ import {
   TASK_LEFT,
 } from './corpusTasks';
 import { flagSubject } from './flagSubject';
+import { GRANT_SPECS, giveGrantImpl, takeGrantImpl } from './grantHolders';
 import { remergeHazards, remergeRefusalOf, unmergePrevOf } from './hazardMerge';
 import {
   closeFlagsUnder,
@@ -110,7 +112,6 @@ import {
   syncInboxSource,
 } from './inboxItems';
 import { capabilitiesFor, capabilityRefusal, OWN_FILING_REFUSAL } from './inboxRules';
-import { grantLedgerEditorImpl, revokeLedgerEditorImpl } from './ledgerEditors';
 import { ownContentRefusal } from './ownContent';
 import { ROW_MAX, type RowKind } from './readBudget';
 import { assertMayDecide, closeRequestPage, closeRow } from './requestDecisions';
@@ -177,32 +178,33 @@ const undoRoleChange: UndoHandler = {
   run: (call) => restoreRole(call, priorRoleOf(call.row) as Role),
 };
 
-// ── Ledger editing (D227): grant ↔ revoke ────────────────────────────────────────────────────────
+// ── Per-person grants (D227, D426): give ↔ take ─────────────────────────────────────────────────
 
 /**
- * grant_ledger_editor → taken again. Through the revoke's own helper, so the last-editor rule holds:
- * the seeded first editor's grant can't be undone while they are the only one.
+ * A give (`grant_ledger_editor`, `grant_expensive_runs`) → taken again. Through the take's own
+ * helper, so the last-holder rule holds: a seeded first holder's grant can't be undone while they are
+ * the only one.
  */
-const undoLedgerGrant: UndoHandler = {
-  undoTakesAway: () => UNDO_POLICY.revoke_ledger_editor.takesAway(),
-  personWrite: () => ({ kind: 'ledgerRevoke' }),
+const undoGive = (grant: Grant): UndoHandler => ({
+  undoTakesAway: () => UNDO_POLICY[GRANT_SPECS[grant].take].takesAway(),
+  personWrite: () => ({ kind: 'grantTake', grant }),
   run: async ({ ctx, actor, row, reason }) => {
-    await revokeLedgerEditorImpl(ctx, actor, { userId: row.targetId as Id<'profiles'>, reason });
+    await takeGrantImpl(ctx, grant, actor, { userId: row.targetId as Id<'profiles'>, reason });
   },
-};
+});
 
-/** revoke_ledger_editor → given back, unless it went with a demotion (undo that instead). */
-const undoLedgerRevoke: UndoHandler = {
+/** A take → given back, unless it went with a demotion (undo that instead). */
+const undoTake = (grant: Grant): UndoHandler => ({
   blocked: (row) =>
     meta(row).cause === 'role_change'
       ? 'This went with a role change. Undoing that does not give it back; a holder gives it again.'
       : null,
-  undoTakesAway: () => UNDO_POLICY.grant_ledger_editor.takesAway(),
-  personWrite: () => ({ kind: 'ledgerGrant' }),
+  undoTakesAway: () => UNDO_POLICY[GRANT_SPECS[grant].give].takesAway(),
+  personWrite: () => ({ kind: 'grantGive', grant }),
   run: async ({ ctx, actor, row, reason }) => {
-    await grantLedgerEditorImpl(ctx, actor, { userId: row.targetId as Id<'profiles'>, reason });
+    await giveGrantImpl(ctx, grant, actor, { userId: row.targetId as Id<'profiles'>, reason });
   },
-};
+});
 
 // ── Access alerts: pin ↔ unpin ────────────────────────────────────────────────────────────────────
 
@@ -1801,8 +1803,10 @@ const undoReopenCorpusTask: UndoHandler = {
 export const CORPUS_UNDO_HANDLERS: Partial<Record<ModerationAction, UndoHandler>> = {
   grant_role: undoRoleChange,
   revoke_role: undoRoleChange,
-  grant_ledger_editor: undoLedgerGrant,
-  revoke_ledger_editor: undoLedgerRevoke,
+  grant_ledger_editor: undoGive('canEditLedger'),
+  revoke_ledger_editor: undoTake('canEditLedger'),
+  grant_expensive_runs: undoGive('canRunExpensive'),
+  revoke_expensive_runs: undoTake('canRunExpensive'),
   resolve_flag: undoFlagDecision,
   dismiss_flag: undoFlagDecision,
   approve_request: undoRequestDecision,

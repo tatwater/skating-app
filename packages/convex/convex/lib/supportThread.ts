@@ -270,7 +270,10 @@ function messageStateRefusal(
  * own filer is its `userId` — the filer its Inbox member carries (`lib/inboxItems.ticketFacts`).
  */
 export function supportUndoRefusal(
-  viewer: Pick<Doc<'profiles'>, '_id' | 'role' | 'canEditLedger' | 'deletionRequestedAt'>,
+  viewer: Pick<
+    Doc<'profiles'>,
+    '_id' | 'role' | 'canEditLedger' | 'canRunExpensive' | 'deletionRequestedAt'
+  >,
   verb: SupportUndoVerb,
   facts: SupportRuleFacts,
 ): string | null {

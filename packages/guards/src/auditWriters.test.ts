@@ -63,7 +63,7 @@ test('every reason an audit writer composes is tagged composed', () => {
  * the backstop that the People modules don't reach around it.
  */
 test('the People writers go through writePersonAudit, never writeAudit', () => {
-  const PEOPLE_MODULES = ['admin.ts', 'peopleJobs.ts', join('lib', 'ledgerEditors.ts')];
+  const PEOPLE_MODULES = ['admin.ts', 'peopleJobs.ts', join('lib', 'grantHolders.ts')];
   const direct = PEOPLE_MODULES.filter((p) =>
     /\bwriteAudit\(/.test(readFileSync(join(CONVEX, p), 'utf8')),
   );

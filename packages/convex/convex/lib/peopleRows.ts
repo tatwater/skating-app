@@ -21,7 +21,7 @@
  *   reads (`lib/peopleFigures`).
  */
 
-import { DELETION_GRACE_MS, restrictionsOf } from '@skating/core';
+import { DELETION_GRACE_MS, type Grant, restrictionsOf } from '@skating/core';
 import type { Doc, Id } from '../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../_generated/server';
 import { ROW_MAX, requestBudget } from './readBudget';
@@ -126,6 +126,10 @@ export function derivePersonRow(
     live: !deleted,
     deletedAt: deleted ? (profile.deletedAt ?? 0) : 0,
     ledgerEditor: !deleted && profile.role === 'admin' && profile.canEditLedger === true,
+    // Only when held (D426): a row from before the grant, which lacks it, then says the same thing.
+    ...(!deleted && profile.role === 'admin' && profile.canRunExpensive === true
+      ? { expensiveRunner: true }
+      : {}),
     reputationPoints: profile.reputationPoints,
     createdAt: profile.createdAt,
     refreshedAt: now,
@@ -183,15 +187,21 @@ function sameFacts(a: PersonRowFields, b: PersonRowFields): boolean {
 }
 
 /**
- * The facts the discipline and ledger rules read of a person (`lib/peopleCan`, `lib/ledgerEditors`),
- * from their light row — where a profile can weigh a whole document. `canEditLedger` is set only for
- * an admin who holds the grant (the row's `ledgerEditor`).
+ * The facts the discipline and grant rules read of a person (`lib/peopleCan`, `lib/grantHolders`),
+ * from their light row — where a profile can weigh a whole document. Each grant is set only for an
+ * admin who holds it (the row's `ledgerEditor`, `expensiveRunner`).
  */
 export function factsOfRow(
   row: Doc<'peopleRows'>,
 ): Pick<
   Doc<'profiles'>,
-  '_id' | 'role' | 'canEditLedger' | 'status' | 'suspendedUntil' | 'deletionRequestedAt'
+  | '_id'
+  | 'role'
+  | 'canEditLedger'
+  | 'canRunExpensive'
+  | 'status'
+  | 'suspendedUntil'
+  | 'deletionRequestedAt'
 > {
   return {
     _id: row.userId,
@@ -200,22 +210,28 @@ export function factsOfRow(
     suspendedUntil:
       row.suspendedUntil > 0 && row.suspendedUntil < OPEN_ENDED ? row.suspendedUntil : undefined,
     deletionRequestedAt: row.leavingUntil > 0 ? row.leavingUntil - DELETION_GRACE_MS : undefined,
-    // A read-side copy, never a grant: the grant is set only by `lib/ledgerEditors` (D227).
+    // Read-side copies, never a grant: a grant is set only by `lib/grantHolders` (D227, D426).
     ...(row.ledgerEditor ? { canEditLedger: row.ledgerEditor } : {}),
+    ...(row.expensiveRunner === true ? { canRunExpensive: row.expensiveRunner } : {}),
   };
 }
 
 /**
- * The request's read of who can edit the ledger (`lib/ledgerEditors`), kept here beside the one
- * writer of the rows it is read from, which forgets it whenever it writes a row — so a mutation's own
- * write is seen, and a query reads it once however many people it asks about.
+ * The request's read of who holds each grant (`lib/grantHolders`), kept here beside the one writer of
+ * the rows it is read from, which forgets it whenever it writes a row — so a mutation's own write is
+ * seen, and a query reads it once a grant however many people it asks about.
  */
-const LEDGER_EDITORS = new WeakMap<object, Promise<Set<string>>>();
-export function rememberedLedgerEditors(ctx: object): Promise<Set<string>> | undefined {
-  return LEDGER_EDITORS.get(ctx);
+const GRANT_HOLDERS = new WeakMap<object, Map<Grant, Promise<Set<string>>>>();
+export function rememberedHolders(ctx: object, grant: Grant): Promise<Set<string>> | undefined {
+  return GRANT_HOLDERS.get(ctx)?.get(grant);
 }
-export function rememberLedgerEditors(ctx: object, read: Promise<Set<string>>): void {
-  LEDGER_EDITORS.set(ctx, read);
+export function rememberHolders(ctx: object, grant: Grant, read: Promise<Set<string>>): void {
+  let held = GRANT_HOLDERS.get(ctx);
+  if (held === undefined) {
+    held = new Map();
+    GRANT_HOLDERS.set(ctx, held);
+  }
+  held.set(grant, read);
 }
 
 const ROWLESS = new WeakMap<object, Map<string, Promise<Doc<'profiles'> | null>>>();
@@ -298,7 +314,7 @@ export async function refreshPersonRow(
     if (!existing) return false;
     await moveCounts(ctx, storedLanesOf(existing), new Set());
     await ctx.db.delete(existing._id);
-    LEDGER_EDITORS.delete(ctx);
+    GRANT_HOLDERS.delete(ctx);
     return true;
   }
   const next = derivePersonRow(profile, existing, now, termsSet);
@@ -311,7 +327,7 @@ export async function refreshPersonRow(
   } else {
     await ctx.db.insert('peopleRows', next);
   }
-  LEDGER_EDITORS.delete(ctx);
+  GRANT_HOLDERS.delete(ctx);
   await moveCounts(ctx, storedLanesOf(existing), storedLanesOf(next));
   return true;
 }

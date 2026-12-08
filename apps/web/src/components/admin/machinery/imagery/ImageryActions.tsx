@@ -1,3 +1,4 @@
+import { EXPENSIVE_RUN_REFUSAL } from '@skating/core';
 import { type RefObject, useState } from 'react';
 
 import { ActionBar, type ActionBarButton } from '@/components/kit/action-bar';
@@ -9,7 +10,9 @@ import type { ImageryWrites } from './useImageryWrites';
 /**
  * **The season's floating bar** (board 6.4's *This season* bar, at the detail column's foot):
  *
- * - ***Retry failed · N*** (R) while any granule failed and imagery runs or is paused;
+ * - ***Retry failed · N*** (R) while any granule failed and imagery runs or is paused — an expensive
+ *   run (D426): an admin without the expensive-runs grant sees it disabled, its tooltip saying what
+ *   it needs;
  * - ***Pause*** (P) while it runs, ***Resume*** (P) while it's paused — each the other's undo;
  * - ***Try again now*** (T) only while the pump backs off or the index waits to re-read.
  *
@@ -34,11 +37,14 @@ export function ImageryActions({
   view,
   now,
   writes,
+  canRunExpensive = true,
   pane,
 }: {
   view: ImageryPageView;
   now: number;
   writes: ImageryWrites | null | undefined;
+  /** The viewer holds expensive runs (D426); without it *Retry failed* is drawn locked. */
+  canRunExpensive?: boolean;
   /** The pane the keys act in. */
   pane?: RefObject<HTMLElement | null>;
 }) {
@@ -56,7 +62,8 @@ export function ImageryActions({
       id: 'retry',
       label: W.retryFailedLabel(view.counts.failed),
       hotkey: 'R',
-      what: W.RETRY_FAILED_WHAT,
+      what: canRunExpensive ? W.RETRY_FAILED_WHAT : EXPENSIVE_RUN_REFUSAL,
+      disabled: !canRunExpensive,
       loading: busy === 'retry',
       onPress: () => run('retry', () => writes.retryFailed(view.season)),
     });

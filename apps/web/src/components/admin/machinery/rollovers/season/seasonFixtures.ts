@@ -1,4 +1,4 @@
-import { ROLLOVER_REFUSALS } from '@skating/core';
+import { EXPENSIVE_RUN_REFUSAL, ROLLOVER_REFUSALS } from '@skating/core';
 
 import type {
   DormantPageRead,
@@ -350,6 +350,8 @@ export const REFUSALS = {
   july: ROLLOVER_REFUSALS.julyPassRunning,
   recent: ROLLOVER_REFUSALS.dryRunRecent,
   role: 'Requires admin role',
+  /** The expensive-runs grant taken while the page was open (D426). */
+  grant: EXPENSIVE_RUN_REFUSAL,
 } as const;
 
 // ── The going-dormant pages ─────────────────────────────────────────────────────────────────────

@@ -37,11 +37,16 @@ export const IDS = {
 export const SELF_REFUSAL = 'You cannot moderate your own account';
 export const LAST_EDITOR =
   'They are the last person who can edit the ledger; give another admin ledger editing first';
+export const LAST_RUNNER =
+  'They are the last person who can start expensive runs; give another admin expensive runs first';
 
 type CanBase = Omit<
   PersonRead['can'],
-  'extend' | 'restore' | 'flaggingOn' | 'bountyRaise' | 'bountyLower'
->;
+  'extend' | 'restore' | 'flaggingOn' | 'bountyRaise' | 'bountyLower' | 'expensive'
+> & {
+  /** Expensive runs (D426): `null` — a viewer who doesn't hold it — unless a fixture says. */
+  expensive?: PersonRead['can']['expensive'];
+};
 
 /**
  * `can` with the levers a fixture derives rather than spells out: a new window answers as `suspend`
@@ -53,6 +58,7 @@ export function canOf(base: CanBase): PersonRead['can'] {
   const giveBack = base.restrict.ok ? yes(false) : base.restrict;
   return {
     ...base,
+    expensive: base.expensive ?? null,
     extend: base.suspend,
     restore: { reports: giveBack, hazards: giveBack, comments: giveBack },
     flaggingOn: giveBack,
@@ -123,6 +129,7 @@ export function personOf(over: Partial<PersonRead> = {}): PersonRead {
       capped: false,
     },
     ledger: null,
+    expensive: null,
     can: CAN_ALL,
     ...over,
   };
@@ -459,6 +466,29 @@ export const SARAH_GRANTED: PersonRead = {
   },
 };
 
+/**
+ * Sarah's page, by a viewer who holds expensive runs as well as the ledger (D426): both grant rows,
+ * each *Grant*.
+ */
+export const SARAH_BY_RUNNER: PersonRead = {
+  ...SARAH_PAGE,
+  expensive: { editor: false, last: false, since: null, sinceCapped: false },
+  can: {
+    ...SARAH_PAGE.can,
+    expensive: { grant: yes(false), revoke: no('They cannot start expensive runs') },
+  },
+};
+
+/** Sarah holds expensive runs now, beside another holder: *Revoke* asks why. */
+export const SARAH_RUNNER: PersonRead = {
+  ...SARAH_BY_RUNNER,
+  expensive: { editor: true, last: false, since: at(10, 14, 11, 58), sinceCapped: false },
+  can: {
+    ...SARAH_BY_RUNNER.can,
+    expensive: { grant: no('They can already start expensive runs'), revoke: yes(true) },
+  },
+};
+
 export const SARAH_GRANTED_HISTORY: HistoryRead = {
   ...SARAH_HISTORY,
   rows: [
@@ -515,6 +545,16 @@ export const TEAGAN_PAGE: PersonRead = personOf({
     ledger: { grant: no('They can already edit the ledger'), revoke: no(LAST_EDITOR) },
   }),
 });
+
+/** Teagan's own page, the only holder of both grants: each *Step down* drawn refused, with why. */
+export const TEAGAN_BOTH: PersonRead = {
+  ...TEAGAN_PAGE,
+  expensive: { editor: true, last: true, since: at(10, 14, 12, 0), sinceCapped: false },
+  can: {
+    ...TEAGAN_PAGE.can,
+    expensive: { grant: no('They can already start expensive runs'), revoke: no(LAST_RUNNER) },
+  },
+};
 
 export const TEAGAN_STATS: StaffStatsRead = {
   ...SARAH_STATS,

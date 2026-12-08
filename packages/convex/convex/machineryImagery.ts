@@ -38,7 +38,7 @@ import {
   tryAgainNowImpl,
   whyNotRunnable,
 } from './imageryLive';
-import { requireCapability } from './lib/auth';
+import { requireCapability, requireHeld } from './lib/auth';
 import { cronHealth, NO_WORK, worstHealth } from './lib/cronJobState';
 import { flyConfigFromEnv } from './lib/fly';
 import { clearBackoff, jobRow } from './lib/imageryPump';
@@ -744,6 +744,8 @@ export const retryFailed = mutation({
   args: {},
   handler: async (ctx): Promise<ImageryReceipt & { requeued: number }> => {
     const actor = await requireCapability(ctx, 'machinery.imagery');
+    // Each cut sent back is a paid imagery job: the expensive-runs grant too (D426).
+    requireHeld(actor, 'machinery.expensive');
     return await retryFailedImpl(ctx, actor);
   },
 });

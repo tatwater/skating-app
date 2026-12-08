@@ -58,9 +58,9 @@ import { MODERATION_ACTIONS, MODERATION_STATUSES, MODERATION_TARGET_TYPES } from
 import { refreshEraseClock } from './lib/eraseClock';
 import { closeFlag } from './lib/flagResolution';
 import { flagSubject, flagSubjectOf } from './lib/flagSubject';
+import { withoutHiddenGrantRows } from './lib/grantHolders';
 import { flagSource, itemToDecide } from './lib/inboxItems';
 import { assertInboxVerb } from './lib/inboxRules';
-import { withoutLedgerGrantsFor } from './lib/ledgerEditors';
 import { ownContentRefusal } from './lib/ownContent';
 import {
   assertWrite,
@@ -1940,8 +1940,8 @@ export async function listActionsPage(
     rows = await ctx.db.query('moderationActions').order('desc').take(limit);
   }
 
-  // Who holds ledger editing is for holders only (D227), in History as on the People row.
-  const visible = withoutLedgerGrantsFor(viewer, rows);
+  // Who holds a grant is for its holders only (D227, D426), in History as on the People row.
+  const visible = withoutHiddenGrantRows(viewer, rows);
   // At most one label read per distinct target and one profile read per distinct actor, plus each
   // row's undo state (a few indexed reads) — a full page of 100 stays well inside 4,096 calls.
   // The labels and the page's undo states at once — the undo states in one reading, their refusal
@@ -1972,7 +1972,7 @@ export async function listActionsPage(
  * Load a user a moderator is about to act on, refused through the one rule the People page's `can`
  * reads (`lib/peopleCan`): never your own account, never an admin unless you are one (D37), never an
  * account being deleted or deleted — and for the status levers, never one in its deletion window nor
- * the last ledger editor (D252).
+ * the last holder of a grant (D252, D426).
  */
 async function loadModeratableUser(
   ctx: MutationCtx,
@@ -2157,7 +2157,7 @@ export async function banImpl(
   const reason = checkedReason(given);
   {
     if (reason.length === 0) throw new ConvexError('A reason is required');
-    // Refused on an account in or past its deletion, and for the last ledger editor (D252), here and
+    // Refused on an account in or past its deletion, and for a grant's last holder (D252), here and
     // in an undo that puts a ban back, which comes through this same writer.
     const target = await loadModeratableUser(ctx, actor, userId, { kind: 'ban' });
     const onFile = kept === undefined ? reason : kept;

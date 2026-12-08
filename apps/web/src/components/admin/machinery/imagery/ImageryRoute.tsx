@@ -191,7 +191,13 @@ export function ImageryRoute({ writes: writesOverride }: { writes?: ImageryWrite
 
   const actions =
     view === null ? null : (
-      <ImageryActions view={view} now={tick} writes={writes} pane={detailRef} />
+      <ImageryActions
+        view={view}
+        now={tick}
+        writes={writes}
+        canRunExpensive={can('machinery.expensive')}
+        pane={detailRef}
+      />
     );
 
   return (

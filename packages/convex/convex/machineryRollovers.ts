@@ -67,7 +67,7 @@ import { mutation, type QueryCtx, query } from './_generated/server';
 import { passOf, rollover } from './corpusPasses';
 import { isDryRunRow } from './importRuns';
 import { composed, writeAudit } from './lib/audit';
-import { requireCapability } from './lib/auth';
+import { requireCapability, requireHeld } from './lib/auth';
 import {
   closeDeadWalk,
   DEAD_WALK_ERRORS,
@@ -556,6 +556,8 @@ export const dryRunStanding = mutation({
   }),
   handler: async (ctx) => {
     const me = await requireCapability(ctx, 'machinery.rollovers');
+    // It reads the whole corpus: an admin also needs the expensive-runs grant (D426).
+    requireHeld(me, 'machinery.expensive');
     const now = Date.now();
     const { current, next } = rolloverCountdown(now);
     const dry = await newestWalk(ctx, next, false);
@@ -602,6 +604,9 @@ export const resumePass = mutation({
   }),
   handler: async (ctx) => {
     const me = await requireCapability(ctx, 'machinery.rollovers');
+    // A resumed pass walks on through the corpus: the expensive-runs grant too (D426). The July
+    // window's daily check resumes it on its own, without this press.
+    requireHeld(me, 'machinery.expensive');
     const now = Date.now();
     const season = seasonOf(now);
     // Never `begin`: a pass that doesn't exist is the window tick's (or `startNow`'s) to start.

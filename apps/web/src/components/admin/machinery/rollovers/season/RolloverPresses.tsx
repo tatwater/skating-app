@@ -15,6 +15,7 @@ import { Button } from '@/components/kit/button';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/kit/tooltip';
 import { useRole } from '@/lib/useRole';
 
+import { LockedPress } from '../../LockedPress';
 import type { RolloverSeasonsRead } from '../rolloversModel';
 import type { RolloversSelection } from '../rolloversSearch';
 import { costWords, dryRunRefusal, resumeShown, whenWords } from './seasonModel';
@@ -39,8 +40,11 @@ import { type RolloverWrites, useLiveRolloverWrites } from './useRolloverPresses
  *   page's clock), never as a disabled button otherwise. It is the recurrence pass's alone: a failed
  *   standing walk has no press (D419).
  *
- * A viewer without `machinery.rollovers` sees neither. While `seasons` is loading or failed, neither
- * is drawn (the warning needs the read). Nothing in a test or story calls the real mutations.
+ * A viewer without `machinery.rollovers` sees neither. An admin without the expensive-runs grant
+ * (`machinery.expensive`, D426) sees each press where it would be drawn, disabled, with what it needs
+ * as its tooltip (`LockedPress`) — *Resume the pass* saying someone who has it has to press it. While
+ * `seasons` is loading or failed, neither is drawn (the warning needs the read). Nothing in a test or
+ * story calls the real mutations.
  */
 export type RolloverPressesProps = {
   which: 'standing' | 'recurrence';
@@ -53,7 +57,14 @@ export type RolloverPressesProps = {
 export function RolloverPresses(props: RolloverPressesProps): ReactNode {
   const { can } = useRole();
   const writes = useLiveRolloverWrites();
-  return <RolloverPressesView {...props} canPress={can('machinery.rollovers')} writes={writes} />;
+  return (
+    <RolloverPressesView
+      {...props}
+      canPress={can('machinery.rollovers')}
+      canRunExpensive={can('machinery.expensive')}
+      writes={writes}
+    />
+  );
 }
 
 /** The presses, from their writes: what the wired press draws, and what a story drives with a fake. */
@@ -63,17 +74,32 @@ export function RolloverPressesView({
   now,
   onSelect,
   canPress,
+  canRunExpensive = true,
   writes,
   timeZone,
 }: RolloverPressesProps & {
   /** The viewer holds `machinery.rollovers`; without it, neither press is drawn. */
   canPress: boolean;
+  /** The viewer holds expensive runs (D426); without it each press is drawn locked. A holder unless said. */
+  canRunExpensive?: boolean;
   writes: RolloverWrites;
   timeZone?: string;
 }): ReactNode {
   if (!canPress || seasons === null || seasons === undefined) return null;
   if (which === 'recurrence') {
-    return resumeShown(seasons, now) ? <ResumePress writes={writes} onSelect={onSelect} /> : null;
+    if (!resumeShown(seasons, now)) return null;
+    return canRunExpensive ? (
+      <ResumePress writes={writes} onSelect={onSelect} />
+    ) : (
+      <LockedPress
+        label={W.RESUME}
+        reason={W.RESUME_LOCKED}
+        render={lockedButton('resume-press')}
+      />
+    );
+  }
+  if (!canRunExpensive) {
+    return <LockedPress label={W.DRY_RUN} render={lockedButton('dry-run-press')} />;
   }
   return (
     <DryRunPress
@@ -84,6 +110,11 @@ export function RolloverPressesView({
       {...(timeZone !== undefined && { timeZone })}
     />
   );
+}
+
+/** A press's button, drawn disabled for a viewer without expensive runs: still focusable. */
+function lockedButton(slot: string) {
+  return <Button variant="outline" size="xs" data-slot={slot} disabled focusableWhenDisabled />;
 }
 
 function DryRunPress({
