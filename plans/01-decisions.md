@@ -11811,4 +11811,13 @@ York the tile would read *0 of 2* until the evening.
 day can't be re-cut on read, so it is labeled rather than converted, and everything else follows
 the reader's clock.
 
+**Amended (2026-12-08, the local-time pass's leftovers, Ma272).** Rule 1 is about *stored* days. A
+count the server works out live from timestamped rows is the viewer's day or week: the Body
+console's hazard strips (`bodyConsole.dailyHazards`), a person's staff weeks (`people.staffStats`)
+and a staff row's *this week* (`people.listPage`) take the viewer's IANA zone as an optional
+`timeZone`, which the server checks as a zone name and never takes as an offset, and count that
+zone's calendar days (a 23- or 25-hour day is one day). The read is bounded exactly as before: same
+index ranges, same caps. Without the argument they count UTC days, as they did. Their labels drop
+*UTC*: *Today: …*, *Decisions · 9 weeks*.
+
 **Related:** D3, D346, D388, D397, D406, D421.
