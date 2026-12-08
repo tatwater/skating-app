@@ -388,7 +388,7 @@ export default defineSchema({
     canEditLedger: v.optional(v.boolean()),
     /**
      * May start the expensive runs (Rollovers' dry run and resume, Season's history fill, Weather's
-     * gap repair, Imagery's retry of failed cuts) and give or take this from another admin (D425) — a
+     * gap repair, Imagery's retry of failed cuts) and give or take this from another admin (D426) — a
      * per-person grant like `canEditLedger`, held, given and taken by the same rules
      * (`lib/grantHolders`): opt-in, so absent ⇒ not held; `machinery.expensive` needs the admin role
      * too; cleared with the admin role.
@@ -586,7 +586,7 @@ export default defineSchema({
      */
     ledgerEditor: v.boolean(),
     /**
-     * An admin who holds the expensive-runs grant (D425), as `ledgerEditor` is for the ledger: never
+     * An admin who holds the expensive-runs grant (D426), as `ledgerEditor` is for the ledger: never
      * sent to a client. Written only when true, so a row from before the grant reads as not holding
      * it — which is right, since no one held it then.
      */

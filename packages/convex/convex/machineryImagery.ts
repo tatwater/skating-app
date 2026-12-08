@@ -744,7 +744,7 @@ export const retryFailed = mutation({
   args: {},
   handler: async (ctx): Promise<ImageryReceipt & { requeued: number }> => {
     const actor = await requireCapability(ctx, 'machinery.imagery');
-    // Each cut sent back is a paid imagery job: the expensive-runs grant too (D425).
+    // Each cut sent back is a paid imagery job: the expensive-runs grant too (D426).
     requireHeld(actor, 'machinery.expensive');
     return await retryFailedImpl(ctx, actor);
   },

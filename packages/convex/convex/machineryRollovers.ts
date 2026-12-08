@@ -556,7 +556,7 @@ export const dryRunStanding = mutation({
   }),
   handler: async (ctx) => {
     const me = await requireCapability(ctx, 'machinery.rollovers');
-    // It reads the whole corpus: an admin also needs the expensive-runs grant (D425).
+    // It reads the whole corpus: an admin also needs the expensive-runs grant (D426).
     requireHeld(me, 'machinery.expensive');
     const now = Date.now();
     const { current, next } = rolloverCountdown(now);
@@ -604,7 +604,7 @@ export const resumePass = mutation({
   }),
   handler: async (ctx) => {
     const me = await requireCapability(ctx, 'machinery.rollovers');
-    // A resumed pass walks on through the corpus: the expensive-runs grant too (D425). The July
+    // A resumed pass walks on through the corpus: the expensive-runs grant too (D426). The July
     // window's daily check resumes it on its own, without this press.
     requireHeld(me, 'machinery.expensive');
     const now = Date.now();

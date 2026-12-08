@@ -34,7 +34,7 @@ import * as W from './weatherWords';
  *   rule read off the repair's own refusal (the meter never refuses it: the repair budgets itself).
  *   It starts the repair, not the selected cron, so its toast says the run shows under the repair.
  *   Not on the repair itself (its *Run now* is the same press), nor on any other cron. It has no
- *   key: *R* is *Run now*'s, and no key is used twice. It is an expensive run (D425): an admin
+ *   key: *R* is *Run now*'s, and no key is used twice. It is an expensive run (D426): an admin
  *   without the expensive-runs grant sees it disabled, its tooltip saying what it needs, ahead of
  *   any other refusal. *Run now* needs no grant (the meter's rule guards it), except on the repair
  *   itself, which is this same press and is locked the same way.
@@ -55,7 +55,7 @@ export function WeatherActions({
   /** Today's weighted Open-Meteo calls (`meterToday`), or `null` before it answers. */
   meterWeighted: number | null;
   writes: WeatherWrites | null | undefined;
-  /** The viewer holds expensive runs (D425); without it *Repair gaps now* is drawn locked. */
+  /** The viewer holds expensive runs (D426); without it *Repair gaps now* is drawn locked. */
   canRunExpensive?: boolean;
   pane?: RefObject<HTMLElement | null>;
 }) {

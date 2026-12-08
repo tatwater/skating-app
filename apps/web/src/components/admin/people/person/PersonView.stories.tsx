@@ -177,7 +177,7 @@ export const AdminHoldsInvoices: Story = {
 };
 
 /**
- * Expensive runs (D425), by a viewer who holds it: its row under ledger editing, *Grant* on an admin
+ * Expensive runs (D426), by a viewer who holds it: its row under ledger editing, *Grant* on an admin
  * who lacks it; once given, *On*, the receipt, and a demotion that says it goes too.
  */
 export const GrantExpensiveRuns: Story = {

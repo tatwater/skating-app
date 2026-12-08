@@ -686,7 +686,7 @@ export const requestHistoryFill = mutation({
   args: {},
   handler: async (ctx) => {
     const me = await requireCapability(ctx, 'season.settings');
-    // The press only: a settings save's fill (`scheduleHistoryFill`) asks no grant (D425).
+    // The press only: a settings save's fill (`scheduleHistoryFill`) asks no grant (D426).
     requireHeld(me, 'machinery.expensive');
     // A fill from nothing is ~6,000 weighted Open-Meteo calls spread over a day and a half; a click
     // during one is told when it ends (a save during one books a re-plan instead).

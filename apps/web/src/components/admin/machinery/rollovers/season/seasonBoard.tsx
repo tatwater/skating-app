@@ -191,7 +191,7 @@ export type PressBoardProps = {
   read?: RolloverSeasonsRead | null | undefined;
   answer?: FakeAnswer;
   canPress?: boolean;
-  /** The viewer holds expensive runs (D425); without it each press is drawn locked. */
+  /** The viewer holds expensive runs (D426); without it each press is drawn locked. */
   canRunExpensive?: boolean;
   now?: number;
   className?: string;

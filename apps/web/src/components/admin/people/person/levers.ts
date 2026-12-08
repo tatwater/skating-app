@@ -309,7 +309,7 @@ export function roleItems(p: PersonRead): RoleItem[] {
 
 /**
  * A grant's row (ledger editing, expensive runs), drawn only where the read carries it — for a viewer
- * who holds the grant (D227, D425): *Grant* when they lack it, *Revoke* / *Step down* when they hold
+ * who holds the grant (D227, D426): *Grant* when they lack it, *Revoke* / *Step down* when they hold
  * it, and the last holder's drawn refused with why.
  */
 function grantRow(
@@ -393,7 +393,7 @@ export function accountRows(
   if (p.ledger !== null && can.ledger !== null) {
     rows.push(grantRow(GRANT_ROWS.ledger, p.ledger, can.ledger, p, opts));
   }
-  // The expensive-runs row (D425), the ledger's twin: a holder's to see and to change.
+  // The expensive-runs row (D426), the ledger's twin: a holder's to see and to change.
   if (p.expensive !== null && can.expensive !== null) {
     rows.push(grantRow(GRANT_ROWS.expensive, p.expensive, can.expensive, p, opts));
   }

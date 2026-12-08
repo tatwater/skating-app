@@ -1,5 +1,5 @@
 /**
- * Expensive runs (D425): a per-person grant on an admin, held, given and taken by the ledger grant's
+ * Expensive runs (D426): a per-person grant on an admin, held, given and taken by the ledger grant's
  * rules (`lib/grantHolders`) — opt-in, given and taken only by a holder, never left with no holder,
  * cleared by a demotion, seeded for the founder, undoable (D226), and read on the People page only by
  * a holder.

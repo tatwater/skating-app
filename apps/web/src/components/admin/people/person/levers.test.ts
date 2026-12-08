@@ -184,7 +184,7 @@ describe('Account', () => {
     expect(roleItems(SARAH_PAGE).every((i) => i.note === null)).toBe(true);
   });
 
-  it('expensive runs: a holder sees Off with Grant on another admin; giving asks no reason (D425)', () => {
+  it('expensive runs: a holder sees Off with Grant on another admin; giving asks no reason (D426)', () => {
     const rows = accountRows(SARAH_BY_RUNNER, { now: NOW, self: false });
     expect(rows.map((r) => r.key).slice(0, 3)).toEqual(['role', 'ledger', 'expensive']);
     expect(row(rows, 'expensive')).toMatchObject({

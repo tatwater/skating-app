@@ -288,7 +288,7 @@ describe('Resume the pass', () => {
   });
 });
 
-describe('an admin without expensive runs (D425)', () => {
+describe('an admin without expensive runs (D426)', () => {
   it.each([
     ['standing', W.DRY_RUN, SEASONS_FRESH, EXPENSIVE_RUN_REFUSAL],
     ['recurrence', W.RESUME, SEASONS_STOPPED, W.RESUME_LOCKED],

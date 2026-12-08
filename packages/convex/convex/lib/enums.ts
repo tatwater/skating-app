@@ -345,7 +345,7 @@ export const MODERATION_ACTIONS = [
   // by an admin who holds it. A demotion out of admin writes its own `revoke_ledger_editor` first.
   'grant_ledger_editor',
   'revoke_ledger_editor',
-  // Gave or took the expensive-runs grant (D425), by the ledger grant's rules: given only by an admin
+  // Gave or took the expensive-runs grant (D426), by the ledger grant's rules: given only by an admin
   // who holds it; a demotion out of admin writes its own `revoke_expensive_runs` first.
   'grant_expensive_runs',
   'revoke_expensive_runs',

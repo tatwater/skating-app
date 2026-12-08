@@ -9,10 +9,10 @@
  *   window: a status write there would overwrite or outlast the deletion (a lapsing suspension would
  *   unlock an account partway through it), and a lift was already refused there (#113). Suspending
  *   or banning the last holder of a grant (ledger editing, expensive runs) who can act is refused
- *   (D252, D425).
+ *   (D252, D426).
  * - **Flagging** can't be switched off on staff: they are exempt from it (D222).
  * - **Roles**: never your own; never on an account being finalized or deleted; a demotion of the
- *   last holder of a grant is refused (D227, D425).
+ *   last holder of a grant is refused (D227, D426).
  * - **A reason is asked only when something is taken away** (D226): a give-back's audit row gets a
  *   default reason, marked so History can leave it out.
  */
@@ -64,7 +64,7 @@ export const DISCIPLINE_REFUSALS = {
 
 /**
  * What a viewer who doesn't hold a grant reads in place of its last-holder refusal (D252, D227,
- * D425): who holds the grant is the holders' to know. The write's own refusal still names it when
+ * D426): who holds the grant is the holders' to know. The write's own refusal still names it when
  * someone presses the lever (accepted by the founder); a read handing it to everyone who opens the
  * page would be wider.
  */
@@ -108,7 +108,7 @@ export async function disciplineRefusal(
   }
   if (target.status === 'deleted') return DISCIPLINE_REFUSALS.statusDeleted;
   if (leaving) return DISCIPLINE_REFUSALS.statusLeaving;
-  // Never no holder (D252, D425): a suspended or banned holder can neither use nor pass it on.
+  // Never no holder (D252, D426): a suspended or banned holder can neither use nor pass it on.
   return lastHolderRefusal(ctx, target);
 }
 
@@ -210,7 +210,7 @@ export async function roleRefusal(
   if (target._id === actor._id) return ROLE_REFUSALS.self;
   if (gone(target)) return ROLE_REFUSALS.gone;
   if (role === target.role) return ROLE_REFUSALS.current;
-  // A demotion out of admin takes every grant with it, refused for a grant's last holder (D227, D425).
+  // A demotion out of admin takes every grant with it, refused for a grant's last holder (D227, D426).
   if (role !== 'admin') return lastHolderRefusal(ctx, target);
   return null;
 }

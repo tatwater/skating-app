@@ -83,7 +83,7 @@ export const userSearch = query({
  * records the decision).
  *
  * Moving an admin down to moderator also clears their grants — ledger editing and expensive runs
- * (D227, D425, `lib/grantHolders.ts`) — and is refused while they are a grant's last holder.
+ * (D227, D426, `lib/grantHolders.ts`) — and is refused while they are a grant's last holder.
  *
  * Self-targeting is refused, same as `revokeRole` — `grantRole(self, 'moderator')` is a *demotion*
  * dressed as a grant, and it would let the last admin strip their own admin rights (locking support,
@@ -121,7 +121,7 @@ export async function grantRoleImpl(
     role === 'admin' ? 'Made an admin' : 'Made a moderator',
   );
 
-  // An admin moved down to moderator loses every grant with the role (D227, D425), audited first.
+  // An admin moved down to moderator loses every grant with the role (D227, D426), audited first.
   await clearGrantsOnDemotion(ctx, actor, target, role);
   await ctx.db.patch(userId, { role });
   const actionId = await writePersonAudit(ctx, {
@@ -142,7 +142,7 @@ export async function grantRoleImpl(
 /**
  * Revoke all elevated roles back to `member` (D37 — **admin-only**). Guards against an admin revoking
  * **their own** role (which could lock the last admin out). Audits `revoke_role` with the prior role.
- * An admin's grants go with the role (D227, D425), and a grant's last holder can't be revoked.
+ * An admin's grants go with the role (D227, D426), and a grant's last holder can't be revoked.
  */
 export const revokeRole = mutation({
   // A demotion asks why (D226); revoking from someone with no role takes nothing away.
@@ -170,7 +170,7 @@ export async function revokeRoleImpl(
     'No role to revoke',
   );
 
-  // Leaving admin takes every grant with it (D227, D425), audited first; refused for a last holder.
+  // Leaving admin takes every grant with it (D227, D426), audited first; refused for a last holder.
   await clearGrantsOnDemotion(ctx, actor, target, 'member');
   await ctx.db.patch(userId, { role: 'member' });
   const actionId = await writePersonAudit(ctx, {

@@ -92,7 +92,7 @@ function AdminSeasons() {
   const removeFieldDate = useSaidMutation(api.seasonWatch.removeFieldDate);
   const requestHistoryFill = useSaidMutation(api.seasonWatch.requestHistoryFill);
   const fill = useAction();
-  // Whether this admin may press *Fill history* (D425); the hint says who can when they can't.
+  // Whether this admin may press *Fill history* (D426); the hint says who can when they can't.
   const { can, isLoading } = useRole();
   const holdsExpensive = isLoading || can('machinery.expensive');
 

@@ -192,7 +192,7 @@ const GRANT_REQUIRED: Record<Grant, string> = {
 
 /**
  * What a press `requireHeld` refuses is told, where it differs from {@link GRANT_REQUIRED}: an
- * expensive run's own sentence, the one its disabled press shows (D425).
+ * expensive run's own sentence, the one its disabled press shows (D426).
  */
 const HELD_REQUIRED: Partial<Record<Grant, string>> = {
   canRunExpensive: EXPENSIVE_RUN_REFUSAL,
@@ -212,7 +212,7 @@ export function hasCapability(
 /**
  * A second gate on a caller `requireCapability` already let through: refuse unless the loaded profile
  * also holds `capability` (a grant row's refusal in its own words). The expensive presses ask it for
- * `machinery.expensive` on top of their own capability (D425), so a moderator is still refused by the
+ * `machinery.expensive` on top of their own capability (D426), so a moderator is still refused by the
  * first gate exactly as before, and an admin without the grant by this one.
  */
 export function requireHeld(profile: Doc<'profiles'>, capability: WriteCapability): void {

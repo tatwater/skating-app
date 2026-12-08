@@ -187,7 +187,7 @@ export const UNDO_POLICY: Record<ModerationAction, UndoRule> = {
     takesAway: always,
     capability: 'machinery.ledger',
   },
-  // The expensive-runs grant (D425), by the same rules: only a holder undoes either.
+  // The expensive-runs grant (D426), by the same rules: only a holder undoes either.
   grant_expensive_runs: {
     undo: inverse('revoke_expensive_runs'),
     takesAway: never,

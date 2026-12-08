@@ -1940,7 +1940,7 @@ export async function listActionsPage(
     rows = await ctx.db.query('moderationActions').order('desc').take(limit);
   }
 
-  // Who holds a grant is for its holders only (D227, D425), in History as on the People row.
+  // Who holds a grant is for its holders only (D227, D426), in History as on the People row.
   const visible = withoutHiddenGrantRows(viewer, rows);
   // At most one label read per distinct target and one profile read per distinct actor, plus each
   // row's undo state (a few indexed reads) — a full page of 100 stays well inside 4,096 calls.
@@ -1972,7 +1972,7 @@ export async function listActionsPage(
  * Load a user a moderator is about to act on, refused through the one rule the People page's `can`
  * reads (`lib/peopleCan`): never your own account, never an admin unless you are one (D37), never an
  * account being deleted or deleted — and for the status levers, never one in its deletion window nor
- * the last holder of a grant (D252, D425).
+ * the last holder of a grant (D252, D426).
  */
 async function loadModeratableUser(
   ctx: MutationCtx,

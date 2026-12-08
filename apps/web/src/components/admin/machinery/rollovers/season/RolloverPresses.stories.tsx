@@ -123,7 +123,7 @@ export const RefusedJulyPassGoing = refused('july');
 export const RefusedThisWeek = refused('recent');
 export const RefusedNoPermission = refused('role');
 export const RefusedThisWeekLight: Story = { ...light, ...refused('recent') };
-/** The expensive-runs grant taken while the page was open: the server's refusal, a toast (D425). */
+/** The expensive-runs grant taken while the page was open: the server's refusal, a toast (D426). */
 export const RefusedGrantTaken = refused('grant');
 
 /** The read already knows (a dry run finished today): disabled, its reason a tooltip, never a toast. */
@@ -173,7 +173,7 @@ export const WithoutTheCapability: Story = {
 };
 
 /**
- * An admin without expensive runs (D425): *Dry run now* drawn, disabled, still reachable by keyboard;
+ * An admin without expensive runs (D426): *Dry run now* drawn, disabled, still reachable by keyboard;
  * its tooltip and its accessible description say what it needs and where it is given.
  */
 export const LockedDryRun: Story = {

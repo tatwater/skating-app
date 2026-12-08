@@ -44,7 +44,7 @@ type CanBase = Omit<
   PersonRead['can'],
   'extend' | 'restore' | 'flaggingOn' | 'bountyRaise' | 'bountyLower' | 'expensive'
 > & {
-  /** Expensive runs (D425): `null` — a viewer who doesn't hold it — unless a fixture says. */
+  /** Expensive runs (D426): `null` — a viewer who doesn't hold it — unless a fixture says. */
   expensive?: PersonRead['can']['expensive'];
 };
 
@@ -467,7 +467,7 @@ export const SARAH_GRANTED: PersonRead = {
 };
 
 /**
- * Sarah's page, by a viewer who holds expensive runs as well as the ledger (D425): both grant rows,
+ * Sarah's page, by a viewer who holds expensive runs as well as the ledger (D426): both grant rows,
  * each *Grant*.
  */
 export const SARAH_BY_RUNNER: PersonRead = {

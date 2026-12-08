@@ -9,8 +9,8 @@
  * - every `requireCapability` inside an exported `mutation` names a **write** capability (the type
  *   system already holds queries to reads: a query's context only matches the read overload);
  * - every capability named exists in the map;
- * - a second gate (`requireHeld`, D425) names a write capability, inside a mutation;
- * - a per-person grant (D227, D425) is set only by the module that holds its rules, so no write skips
+ * - a second gate (`requireHeld`, D426) names a write capability, inside a mutation;
+ * - a per-person grant (D227, D426) is set only by the module that holds its rules, so no write skips
  *   the audit row or the last-holder check.
  */
 
@@ -83,7 +83,7 @@ describe('every operator gate names a capability (D217)', () => {
     expect(wrong.map((c) => `${c.file} ${c.fn?.name}: ${c.capability}`)).toEqual([]);
   });
 
-  // A second gate on a caller already let through (`requireHeld(me, 'machinery.expensive')`, D425).
+  // A second gate on a caller already let through (`requireHeld(me, 'machinery.expensive')`, D426).
   const held = FILES.flatMap((f) =>
     [...f.text.matchAll(/requireHeld\(\w+, '([^']+)'\)/g)].map((m) => ({
       file: f.name,

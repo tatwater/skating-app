@@ -4,7 +4,7 @@ import { type ReactElement, type ReactNode, useId } from 'react';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/kit/tooltip';
 
 /**
- * **An expensive press the viewer can't use** (D425): the one control the console draws though the
+ * **An expensive press the viewer can't use** (D426): the one control the console draws though the
  * server would refuse it (core's `capabilities.ts` header). An admin without the expensive-runs grant
  * sees the press, disabled, with why as its tooltip — on hover and on focus — and as its accessible
  * description, so a screen reader reads the reason with the name. `render` is the press's own button,

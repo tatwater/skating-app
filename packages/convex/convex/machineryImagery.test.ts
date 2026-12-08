@@ -55,7 +55,7 @@ const NOTIF_PREFS = {
   moderatorDecision: false,
 };
 
-/** A person; an admin holds expensive runs (D425) unless `expensive` says not. */
+/** A person; an admin holds expensive runs (D426) unless `expensive` says not. */
 async function seedPerson(
   t: T,
   subject: string,
@@ -363,7 +363,7 @@ describe('the triggers', () => {
     });
   });
 
-  test('Retry failed refuses an admin without expensive runs, and requeues nothing (D425)', async () => {
+  test('Retry failed refuses an admin without expensive runs, and requeues nothing (D426)', async () => {
     const t = harness();
     const plain = await seedPerson(t, 'plain', 'admin', false);
     const failed = await granule(t, { status: 'failed', attempts: 2, refusals: 1, settledAt: NOW });

@@ -15,7 +15,7 @@ import { APPEND_CRON, NORMAL_PAGE, REPAIR_CRON } from './weather/weatherFixtures
 import * as WW from './weather/weatherWords';
 
 /**
- * **The expensive presses an admin without the grant sees** (D425): Weather's *Repair gaps now*,
+ * **The expensive presses an admin without the grant sees** (D426): Weather's *Repair gaps now*,
  * Imagery's *Retry failed* and Seasons' *Fill history* — each drawn disabled, still reachable by
  * keyboard, its reason both its tooltip and its accessible description, and never sent. Rollovers'
  * two are in `RolloverPresses.test.tsx`. The bar's other presses ask no grant.

@@ -66,7 +66,7 @@ const NOTIF_PREFS = {
   moderatorDecision: false,
 };
 
-/** A person; an admin holds expensive runs (D425) unless `expensive` says not. */
+/** A person; an admin holds expensive runs (D426) unless `expensive` says not. */
 async function seedPerson(
   t: T,
   subject: string,
@@ -266,7 +266,7 @@ describe('gates', () => {
     expect(await scheduled(t)).toHaveLength(0);
   });
 
-  test('both presses refuse an admin without expensive runs, and write nothing (D425)', async () => {
+  test('both presses refuse an admin without expensive runs, and write nothing (D426)', async () => {
     const t = harness();
     const plain = await seedPerson(t, 'plain', 'admin', false);
     await seedPass(t, SEASON, { runId: await seedPassRun(t, CRON_KILLED_AFTER_MS + MINUTE) });

@@ -350,7 +350,7 @@ export const REFUSALS = {
   july: ROLLOVER_REFUSALS.julyPassRunning,
   recent: ROLLOVER_REFUSALS.dryRunRecent,
   role: 'Requires admin role',
-  /** The expensive-runs grant taken while the page was open (D425). */
+  /** The expensive-runs grant taken while the page was open (D426). */
   grant: EXPENSIVE_RUN_REFUSAL,
 } as const;
 

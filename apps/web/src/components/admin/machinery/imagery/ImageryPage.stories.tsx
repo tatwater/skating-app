@@ -385,7 +385,7 @@ export const RetryFailed: Story = {
 };
 
 /**
- * An admin without expensive runs (D425): *Retry failed* drawn, disabled but focusable, its tooltip
+ * An admin without expensive runs (D426): *Retry failed* drawn, disabled but focusable, its tooltip
  * and its description saying what it needs; *Pause* as ever.
  */
 export const RetryLocked: Story = {

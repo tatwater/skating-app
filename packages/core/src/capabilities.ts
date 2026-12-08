@@ -47,7 +47,7 @@ export type Grant = (typeof GRANTS)[number];
 /**
  * What an admin without expensive runs is told, in one sentence for both places it is read: the
  * disabled press's tooltip, and the toast when the server refuses a press anyway (the grant taken
- * while the page was open, D425).
+ * while the page was open, D426).
  */
 export const EXPENSIVE_RUN_REFUSAL =
   'This run is expensive, so it needs the expensive-runs permission. Someone who has it can give it to you on People.';
@@ -215,7 +215,7 @@ export const CAPABILITIES = {
   'machinery.expensive': granted(
     'admin',
     'canRunExpensive',
-    "Start an expensive run (Rollovers' dry run and resume, Season's history fill, Weather's gap repair, Imagery's retry of failed cuts), on top of that press's own capability, and give or take that right from another admin (D425).",
+    "Start an expensive run (Rollovers' dry run and resume, Season's history fill, Weather's gap repair, Imagery's retry of failed cuts), on top of that press's own capability, and give or take that right from another admin (D426).",
   ),
 
   // ── Season ────────────────────────────────────────────────────────────────────────────────────

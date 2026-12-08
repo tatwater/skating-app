@@ -118,7 +118,7 @@ export type ImageryBoardProps = {
   lows?: SentinelLowsRead | null;
   /** The viewer can't write: no bar, no switch, no *Run now*. */
   readOnly?: boolean;
-  /** The viewer holds no expensive runs (D425): *Retry failed* drawn locked. */
+  /** The viewer holds no expensive runs (D426): *Retry failed* drawn locked. */
   noExpensive?: boolean;
   /** The fake server refuses every write. */
   refuse?: boolean;

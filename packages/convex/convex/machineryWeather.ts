@@ -879,7 +879,7 @@ export const runNow = mutation({
   args: { job: literals(WEATHER_RUNNABLE) },
   handler: async (ctx, args): Promise<WeatherReceipt> => {
     const actor = await requireCapability(ctx, 'machinery.weather');
-    // *Run now* on the gap repair is *Repair gaps now* by another door: the same grant (D425).
+    // *Run now* on the gap repair is *Repair gaps now* by another door: the same grant (D426).
     if (args.job === REPAIR_GAPS_JOB) requireHeld(actor, 'machinery.expensive');
     return await runNowImpl(ctx, actor, args.job);
   },
@@ -894,7 +894,7 @@ export const repairGapsNow = mutation({
   args: {},
   handler: async (ctx): Promise<WeatherReceipt> => {
     const actor = await requireCapability(ctx, 'machinery.weather');
-    // Refetching the archive's gaps spends Open-Meteo calls: the expensive-runs grant too (D425). Its
+    // Refetching the archive's gaps spends Open-Meteo calls: the expensive-runs grant too (D426). Its
     // own cron runs it without this press; *Run now* on any other cron stays under the meter's guard.
     requireHeld(actor, 'machinery.expensive');
     return await runNowImpl(ctx, actor, REPAIR_GAPS_JOB);

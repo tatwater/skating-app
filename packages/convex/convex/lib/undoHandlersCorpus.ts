@@ -178,7 +178,7 @@ const undoRoleChange: UndoHandler = {
   run: (call) => restoreRole(call, priorRoleOf(call.row) as Role),
 };
 
-// ── Per-person grants (D227, D425): give ↔ take ─────────────────────────────────────────────────
+// ── Per-person grants (D227, D426): give ↔ take ─────────────────────────────────────────────────
 
 /**
  * A give (`grant_ledger_editor`, `grant_expensive_runs`) → taken again. Through the take's own

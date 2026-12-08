@@ -173,7 +173,7 @@ export const PressRepairOnAppend: Story = {
 };
 
 /**
- * An admin without expensive runs (D425): *Repair gaps now* drawn, disabled but focusable, its
+ * An admin without expensive runs (D426): *Repair gaps now* drawn, disabled but focusable, its
  * tooltip and its description saying what it needs; *Run now* as ever.
  */
 export const RepairLocked: Story = {

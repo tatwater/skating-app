@@ -29,7 +29,7 @@ const NOTIF_PREFS = {
   moderatorDecision: false,
 };
 
-/** A person; an admin holds expensive runs (D425) unless `expensive` says not. */
+/** A person; an admin holds expensive runs (D426) unless `expensive` says not. */
 async function seedUser(
   t: T,
   subject: string,
@@ -601,7 +601,7 @@ describe('the review fixes', () => {
     expect(doc).toMatchObject({ source: 'forecast', firstDate: '2026-10-01', lows: [4, -1] });
   });
 
-  test('Fill history refuses an admin without expensive runs; a settings save still fills (D425)', async () => {
+  test('Fill history refuses an admin without expensive runs; a settings save still fills (D426)', async () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date('2026-10-06T12:00:00Z'));
     const t = convexTest(schema, modules);

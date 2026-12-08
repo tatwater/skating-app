@@ -1,6 +1,6 @@
 /**
  * Who holds a per-person grant on an admin's profile, and how it is given and taken: ledger editing
- * (`canEditLedger`, D227) and expensive runs (`canRunExpensive`, D425). One rule for both, so the
+ * (`canEditLedger`, D227) and expensive runs (`canRunExpensive`, D426). One rule for both, so the
  * forward mutations (`ledger.grantEditor` / `revokeEditor`, `expensiveRuns.grantRunner` /
  * `revokeRunner`), their undos (`undoHandlersCorpus.ts`), the seeds and the role changes in
  * `admin.ts` all run the same checks, whichever grant they name:
@@ -299,7 +299,7 @@ export async function isLastHolder(
 
 /**
  * The last-holder sentence for the first grant `target` is the last holder of, or `null` — what a
- * demotion, a suspension and a ban of them are refused with (D227, D252, D425).
+ * demotion, a suspension and a ban of them are refused with (D227, D252, D426).
  */
 export async function lastHolderRefusal(
   ctx: QueryCtx | MutationCtx,

@@ -408,7 +408,7 @@ describe('poll', () => {
   });
 });
 
-/** An admin who holds expensive runs (D425), so *Retry failed* is theirs to press. */
+/** An admin who holds expensive runs (D426), so *Retry failed* is theirs to press. */
 async function seedAdmin(t: T) {
   return await t.run((ctx) =>
     ctx.db.insert('profiles', {

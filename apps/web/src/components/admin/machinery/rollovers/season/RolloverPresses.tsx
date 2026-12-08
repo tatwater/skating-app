@@ -41,7 +41,7 @@ import { type RolloverWrites, useLiveRolloverWrites } from './useRolloverPresses
  *   standing walk has no press (D419).
  *
  * A viewer without `machinery.rollovers` sees neither. An admin without the expensive-runs grant
- * (`machinery.expensive`, D425) sees each press where it would be drawn, disabled, with what it needs
+ * (`machinery.expensive`, D426) sees each press where it would be drawn, disabled, with what it needs
  * as its tooltip (`LockedPress`) — *Resume the pass* saying someone who has it has to press it. While
  * `seasons` is loading or failed, neither is drawn (the warning needs the read). Nothing in a test or
  * story calls the real mutations.
@@ -80,7 +80,7 @@ export function RolloverPressesView({
 }: RolloverPressesProps & {
   /** The viewer holds `machinery.rollovers`; without it, neither press is drawn. */
   canPress: boolean;
-  /** The viewer holds expensive runs (D425); without it each press is drawn locked. A holder unless said. */
+  /** The viewer holds expensive runs (D426); without it each press is drawn locked. A holder unless said. */
   canRunExpensive?: boolean;
   writes: RolloverWrites;
   timeZone?: string;

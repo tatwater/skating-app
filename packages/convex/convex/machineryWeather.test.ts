@@ -97,7 +97,7 @@ const NOTIF_PREFS = {
   moderatorDecision: false,
 };
 
-/** A person; an admin holds expensive runs (D425) unless `expensive` says not. */
+/** A person; an admin holds expensive runs (D426) unless `expensive` says not. */
 async function seedPerson(
   t: T,
   subject: string,
@@ -953,7 +953,7 @@ describe('runNow', () => {
     await expect(as.mutation(api.machineryWeather.runNow, { job: NWS })).resolves.toBeDefined();
   });
 
-  test('repairGapsNow refuses an admin without expensive runs; runNow never asks for it (D425)', async () => {
+  test('repairGapsNow refuses an admin without expensive runs; runNow never asks for it (D426)', async () => {
     const t = harness();
     const { as } = await seedPerson(t, 'plain', 'admin', false);
     await openSeason(t);

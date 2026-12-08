@@ -1214,7 +1214,7 @@ export const person = query({
       lever({ kind: 'right', permission, allowed: true });
     const flaggingOff = await lever({ kind: 'right', permission: 'flagging', allowed: false });
     const roleCan = (role: UserRole) => answer({ kind: 'role', role }, roles, 'role');
-    // A grant's give and take, for a viewer who holds it (only they see the row, D227, D425).
+    // A grant's give and take, for a viewer who holds it (only they see the row, D227, D426).
     const grantCan = async (grant: Grant) => {
       const give = await writeRefusal(ctx, viewer, target, { kind: 'grantGive', grant });
       const take = await writeRefusal(ctx, viewer, target, { kind: 'grantTake', grant });
@@ -1226,7 +1226,7 @@ export const person = query({
     /** A holder's facts about a grant on this admin, for a viewer who holds it. */
     const grantFacts = async (grant: Grant, since: { at: number | null; capped: boolean }) => ({
       editor: holds(target, grant),
-      /** The last holder who can act: their switch can't be turned off (D227, D425). */
+      /** The last holder who can act: their switch can't be turned off (D227, D426). */
       last: await isLastHolder(ctx, grant, target),
       /**
        * When the grant they hold was given; `null` when not a holder, or no row says — or, with
@@ -1312,7 +1312,7 @@ export const person = query({
       },
       hidden,
       ledger: ledgerVisible ? await grantFacts('canEditLedger', ledgerSince) : null,
-      /** Expensive runs (D425), drawn as `ledger` is: only for a viewer who holds it. */
+      /** Expensive runs (D426), drawn as `ledger` is: only for a viewer who holds it. */
       expensive: expensiveVisible ? await grantFacts('canRunExpensive', expensiveSince) : null,
       /**
        * Whether this viewer can open the person's public profile — the profile read's own rule
@@ -1526,7 +1526,7 @@ const SKATER_ACTIONS: ReadonlySet<string> = new Set([
 ]);
 /**
  * A decision: a row the staffer made as staff, which the viewer may see — never a grant's give or take
- * row unless they see who holds it (D227, D425), never a ledger record row (its metadata carries
+ * row unless they see who holds it (D227, D426), never a ledger record row (its metadata carries
  * dollars) unless they read the ledger (B01-8f): `hidden` is `grantActionsHiddenFrom(viewer)`.
  */
 function isDecision(row: Doc<'moderationActions'>, hidden: ReadonlySet<string>): boolean {

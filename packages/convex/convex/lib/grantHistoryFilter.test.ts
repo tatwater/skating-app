@@ -34,7 +34,7 @@ describe("a history's grant and ledger rows", () => {
     ]);
   });
 
-  test('each grant’s rows are its own holders’ to read: one grant never shows the other’s (D425)', () => {
+  test('each grant’s rows are its own holders’ to read: one grant never shows the other’s (D426)', () => {
     const grants = [
       { action: 'grant_ledger_editor' },
       { action: 'revoke_ledger_editor' },

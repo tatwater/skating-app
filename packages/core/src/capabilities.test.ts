@@ -52,7 +52,7 @@ describe('the capability map (D217)', () => {
     expect(canUse('admin', true, 'machinery.ledger', { canEditLedger: true })).toBe(false);
   });
 
-  it('the expensive-runs row is admin and its own grant, opt-in (D425)', () => {
+  it('the expensive-runs row is admin and its own grant, opt-in (D426)', () => {
     expect(grantFor('machinery.expensive')).toBe('canRunExpensive');
     expect(CAPABILITIES['machinery.expensive'].write).toBe(true);
     // Missing is not held: an admin has it only when granted.

@@ -11693,7 +11693,7 @@ has it once.
 
 **Related:** D258, D410, D416, D418.
 
-## D425 — Expensive runs are a per-person grant, given like ledger editing (B01, Ma253)
+## D426 — Expensive runs are a per-person grant, given like ledger editing (B01, Ma253)
 
 **Decided (2026-12-07, the founder's rulings).** Five presses start a run whose reads or calls cost
 real money: Rollovers' *Dry run now* and *Resume the pass*, Season's *Fill history*, Weather's

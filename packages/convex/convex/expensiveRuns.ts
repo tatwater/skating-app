@@ -1,5 +1,5 @@
 /**
- * **Expensive runs** (D425): a per-person grant (`canRunExpensive`) an admin needs, on top of each
+ * **Expensive runs** (D426): a per-person grant (`canRunExpensive`) an admin needs, on top of each
  * press's own capability, to start a run whose reads or calls cost real money — Rollovers' *Dry run
  * now* and *Resume the pass*, Season's *Fill history*, Weather's *Repair gaps now* and Imagery's
  * *Retry failed cuts* (each asks `requireHeld` for `machinery.expensive`). Opt-in: an admin holds it
@@ -45,7 +45,7 @@ export const revokeRunner = mutation({
 });
 
 /**
- * Seed the first holder (the founder, D425), by handle, as the ledger's seed identifies him. Until
+ * Seed the first holder (the founder, D426), by handle, as the ledger's seed identifies him. Until
  * it runs nobody can press an expensive run. Idempotent: the same holder again writes nothing;
  * refused when anyone else already holds it (a holder gives it on People). The audit row has no
  * actor: the system gave it.

@@ -126,7 +126,7 @@ export function derivePersonRow(
     live: !deleted,
     deletedAt: deleted ? (profile.deletedAt ?? 0) : 0,
     ledgerEditor: !deleted && profile.role === 'admin' && profile.canEditLedger === true,
-    // Only when held (D425): a row from before the grant, which lacks it, then says the same thing.
+    // Only when held (D426): a row from before the grant, which lacks it, then says the same thing.
     ...(!deleted && profile.role === 'admin' && profile.canRunExpensive === true
       ? { expensiveRunner: true }
       : {}),
@@ -210,7 +210,7 @@ export function factsOfRow(
     suspendedUntil:
       row.suspendedUntil > 0 && row.suspendedUntil < OPEN_ENDED ? row.suspendedUntil : undefined,
     deletionRequestedAt: row.leavingUntil > 0 ? row.leavingUntil - DELETION_GRACE_MS : undefined,
-    // Read-side copies, never a grant: a grant is set only by `lib/grantHolders` (D227, D425).
+    // Read-side copies, never a grant: a grant is set only by `lib/grantHolders` (D227, D426).
     ...(row.ledgerEditor ? { canEditLedger: row.ledgerEditor } : {}),
     ...(row.expensiveRunner === true ? { canRunExpensive: row.expensiveRunner } : {}),
   };

@@ -106,7 +106,7 @@ export type WeatherBoardProps = {
   initialJob?: WeatherCronView['job'];
   /** The viewer can't write: no bar. */
   readOnly?: boolean;
-  /** The viewer holds no expensive runs (D425): *Repair gaps now* drawn locked. */
+  /** The viewer holds no expensive runs (D426): *Repair gaps now* drawn locked. */
   noExpensive?: boolean;
   /**
    * The ledger's totals the frame holds (their typed limits): the filled ledger's by default (a typed
