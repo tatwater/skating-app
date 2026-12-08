@@ -935,11 +935,6 @@ export function FieldDates({
 }
 
 /**
- * What the history fill covers and how long it runs, roughly — so the button's promise is honest.
- * Both from the server's planner (`overview.historyFill`): the seasons it covers, and its pacing
- * for the lakes watched now.
- */
-/**
  * How the lows a previewed season is missing get filled, after "Lows incomplete for … lakes —".
  * A save fills them when the edit re-drew the lakes; a save by someone without the expensive-runs
  * permission fills only the lakes the edit brings in (D426), and everything else waits for *Fill
@@ -953,6 +948,11 @@ export function previewFillHint(resampled: boolean, holdsExpensive: boolean): st
     : `to fill them, ${press}`;
 }
 
+/**
+ * What the history fill covers and how long it runs, roughly — so the button's promise is honest.
+ * Both from the server's planner (`overview.historyFill`): the seasons it covers, and its pacing
+ * for the lakes watched now.
+ */
 export function historyFillHint(seasons: number, spanMs: number): string {
   const what = `Fills whatever the watched lakes are missing from ${seasons} seasons of Open-Meteo's records.`;
   if (spanMs < 60_000) return what;

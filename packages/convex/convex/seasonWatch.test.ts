@@ -826,6 +826,39 @@ describe('a save without the expensive-runs grant', () => {
     expect(await fetchedBy(t, [])).toEqual({ requests: 0, lakes: [] });
   });
 
+  test('a lake merged while its fill waited is filled under its survivor', async () => {
+    const t = convexTest(schema, modules);
+    const w = await watchWithGap(t);
+    await w.plain.as.mutation(api.seasonWatch.saveSettings, {
+      settings: w.settings,
+      sentinels: [w.clouds],
+      pinned: [w.far],
+    });
+    // Far Pond merges into a new lake before the fill runs; the roster follows it there (D36).
+    const survivor = await seedBody(t, 'Far Pond (merged)', 45.21);
+    await t.run((ctx) =>
+      ctx.db.patch(w.far, { dedupStatus: 'merged' as const, mergedIntoId: survivor }),
+    );
+    expect(await fetchedBy(t, [w.far])).toEqual({ requests: 11, lakes: [survivor] });
+  });
+
+  test('with no version saved yet, the edit is weighed against the defaults', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-10-06T12:00:00Z'));
+    const t = convexTest(schema, modules);
+    // The default sentinel, found by name, and 26 ordinary lakes: the default sample takes 24.
+    const clouds = await seedBody(t, 'Upper Lake of the Clouds', 44.258);
+    const lakes = await seedLakes(t, 26);
+    const plain = await seedUser(t, 'plain', 'admin', false);
+    // The first save ever: one more sampled lake than the defaults is the one it brings in.
+    await plain.as.mutation(api.seasonWatch.saveSettings, {
+      settings: { ...DEFAULT_SEASON_WATCH_SETTINGS, sampleSize: 25 },
+      sentinels: [clouds],
+      pinned: [],
+    });
+    expect(await booked(t)).toEqual([[lakes[24]]]);
+  });
+
   test('during a running fill it waits by its own booking, of its lakes only', async () => {
     const t = convexTest(schema, modules);
     const w = await watchWithGap(t);

@@ -232,6 +232,31 @@ export const ensureSettings = internalMutation({
   },
 });
 
+/** The `i`th body by curated boost, most prominent first (`null` past the last). */
+type BoostRanking = (i: number) => Promise<Doc<'waterBodies'> | null>;
+
+/**
+ * The bodies by curated boost, read lazily from one index scan and kept: two draws of the sample in
+ * one transaction (a save comparing two versions, D426) read each body once, not twice.
+ */
+function boostRanking(ctx: QueryCtx): BoostRanking {
+  const scan = ctx.db
+    .query('waterBodies')
+    .withIndex('by_curated_boost')
+    .order('desc')
+    [Symbol.asyncIterator]();
+  const kept: Doc<'waterBodies'>[] = [];
+  let ended = false;
+  return async (i) => {
+    while (kept.length <= i && !ended) {
+      const next = await scan.next();
+      if (next.done) ended = true;
+      else kept.push(next.value);
+    }
+    return kept[i] ?? null;
+  };
+}
+
 /**
  * The bodies to sample: the sentinels, the pinned sites, then the most prominent bodies we hold.
  *
@@ -246,6 +271,8 @@ export const ensureSettings = internalMutation({
 export async function sampleSites(
   ctx: QueryCtx,
   config: Pick<WatchConfig, 'sentinels' | 'pinned'> & { sampleSize: number },
+  /** One {@link boostRanking} shared by several draws in a transaction, so each lake is read once. */
+  ranking?: BoostRanking,
 ) {
   // ⚠ **A roster lake merged into another roster lake is reported**, not folded in: the survivor
   // already votes once, and folding would let a save drop the merged entry unseen. Entries that are
@@ -286,9 +313,10 @@ export async function sampleSites(
   // to clear `corpusFraction` alone. Roster rows are excluded — they are already in the output.
   const rosterIds = new Set([...sentinels.found, ...pinned.found].map((b) => b._id));
   const sample: Doc<'waterBodies'>[] = [];
-  let scanned = 0;
-  for await (const b of ctx.db.query('waterBodies').withIndex('by_curated_boost').order('desc')) {
-    if (++scanned > SAMPLE_SCAN_CAP || sample.length >= config.sampleSize) break;
+  const read = ranking ?? boostRanking(ctx);
+  for (let i = 0; i < SAMPLE_SCAN_CAP && sample.length < config.sampleSize; i++) {
+    const b = await read(i);
+    if (!b) break;
     if (isListed(b) && !rosterIds.has(b._id)) sample.push(b);
   }
 
@@ -548,8 +576,9 @@ export async function lakesTheEditBringsIn(
   before: Pick<WatchConfig, 'settings' | 'sentinels' | 'pinned'>,
   after: Pick<WatchConfig, 'settings' | 'sentinels' | 'pinned'>,
 ): Promise<Id<'waterBodies'>[]> {
+  const ranking = boostRanking(ctx);
   const watched = async (c: typeof before) =>
-    (await sampleSites(ctx, { ...c, sampleSize: c.settings.sampleSize })).sites.map(
+    (await sampleSites(ctx, { ...c, sampleSize: c.settings.sampleSize }, ranking)).sites.map(
       (s) => s.siteId,
     );
   const had = new Set<string>(await watched(before));
@@ -821,8 +850,10 @@ function seasonFloorOf(season: string): string {
  *
  * ⚠ **One fill at a time.** Every fill marks itself busy until its last request. A fill asked for
  * while one runs plans nothing now: it books one re-plan for when that fill ends, which then sees
- * only what the first left lacking — so saves during a fill neither queue its work twice nor
- * stretch its hold. A small fill (at most one request a season) runs two minutes apart; a larger one
+ * only what the first left lacking — so holders' saves during a fill neither queue its work twice
+ * nor stretch its hold. A fill of some lakes only (`onlySites`, a save without the grant) books its
+ * own wait instead, unless the whole re-plan is booked: a few saves during a fill make a few small
+ * fills after it, each re-booking behind the one before. A small fill (at most one request a season) runs two minutes apart; a larger one
  * weighs like a fill from nothing on the shared daily Open-Meteo budget and runs 75 minutes apart.
  */
 async function planHistoryFill(
@@ -855,8 +886,13 @@ async function planHistoryFill(
   const config = row ? configOf(row) : { version: 0, ...(await defaultConfig(ctx)) };
   const watched = (await sampleSites(ctx, { ...config, sampleSize: config.settings.sampleSize }))
     .sites;
-  // Still watched when it runs, and among the lakes it was asked for.
-  const only = onlySites ? new Set<string>(onlySites) : null;
+  // Still watched when it runs, and among the lakes it was asked for — each followed to its
+  // survivor, since a lake merged while the fill waited is watched under the survivor's id (D36).
+  let only: Set<string> | null = null;
+  if (onlySites) {
+    only = new Set<string>();
+    for (const id of onlySites) only.add((await resolveSurvivor(ctx, id))?._id ?? id);
+  }
   const sites = only ? watched.filter((s) => only.has(s.siteId)) : watched;
   const current = archiveSeasonAt(now);
   const seasons = fillSeasons(now);

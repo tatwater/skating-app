@@ -11740,11 +11740,18 @@ door and asks the grant too.
   the sample drifting since the last save don't, so a save that changes nothing fills nothing.
   Older gaps — a lake the saved version already watched with seasons missing — wait for *Fill
   history*. A holder's save fills whatever the watch lacks, as before. The fill is paced and held
-  one at a time as every fill is; during a running one it books its own wait, of its lakes only,
-  never the whole re-plan's mark, and none when the whole re-plan is already booked. At most 80
-  lakes (ten sentinels, ten pinned, a sample of sixty). The editor's preview says so: a save fills
-  the lakes the edit brings in, and older gaps need someone with the permission to press *Fill
-  history*.
+  one at a time as every fill is; during a running one it books its own wait, of its lakes only
+  (each followed to its survivor when it runs), never the whole re-plan's mark, and none when the
+  whole re-plan is already booked. At most 80 lakes (ten sentinels, ten pinned, a sample of sixty).
+  The two draws share one scan of the boost index, so the save reads each lake once. The editor's
+  preview says so: a save fills the lakes the edit brings in, and older gaps need someone with the
+  permission to press *Fill history* (and says the holder's words only once the role has loaded).
+  **Accepted:** the comparison is with the version just before, so an admin who removes a lake and
+  puts it back in a second save fills its older gaps — a deliberate two-step, not an accident; the
+  grant is a cost guard among staff, and remembering every version's lakes would cost more than it
+  saves. A brought-in lake whose fill fails is an older gap from then on, so it waits for the press
+  too. A few saves during a running fill make a few small fills after it, each re-booking behind the
+  one before, which can nudge a booked whole re-plan back by minutes.
 
 **Why:** a dry run reads the whole corpus (about 205 MB at 25,000 bodies, D423), and the others spend
 Open-Meteo calls or paid imagery jobs; who may spend that follows who pays, which no role models —
