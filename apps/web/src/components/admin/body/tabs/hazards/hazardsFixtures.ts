@@ -105,8 +105,11 @@ export function dailyFrom(
     timeZone?: string;
   } = {},
 ): DailyHazards {
-  const keyOf = dayKeyIn(zoneOrViewer(extra.timeZone));
+  const zoneKey = dayKeyIn(zoneOrViewer(extra.timeZone));
   const { start, days } = winterWindow(season);
+  // Into the season, as the server's `inSeason` clamps a day: a reader west of Greenwich whose
+  // first hours of 1 July (UTC) are still 30 June counts them on 1 July.
+  const keyOf = (ms: number) => Math.min(Math.max(zoneKey(ms), start), start + (days - 1) * DAY);
   const last = Math.min(keyOf(now) + DAY, start + days * DAY);
   const tally = new Map<number, { count: number; unknown: number }>();
   for (const h of hazards) {

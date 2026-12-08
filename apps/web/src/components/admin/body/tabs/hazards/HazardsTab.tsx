@@ -92,8 +92,8 @@ export function HazardsTab(props: BodyTabProps) {
 
 function HazardsReads({ bodyId: id, lit: framed = null, onLitChange }: BodyTabProps) {
   const waterBodyId = id as Id<'waterBodies'>;
-  // The reads hold their arguments for the hour; ages read the minute, so none looks an hour fresher.
-  const now = useHourClock();
+  // The reads hold their arguments for the day; ages read the minute, so none looks a day fresher.
+  const now = useQuarterClock();
   // Since anyone last looked, to the minute: an age lags by a minute at most, never by an hour.
   const ageNow = useMinuteNow();
   const current = seasonOf(now);
@@ -156,16 +156,21 @@ function HazardsReads({ bodyId: id, lit: framed = null, onLitChange }: BodyTabPr
   });
   const featureView = useMemo(() => readOf(features, (f) => withGlyphs(f)), [features]);
   const { hazards, withArchived, waiting, folded } = got;
-  // The day-by-day reads take the hour: a new hour is a new read, which keeps the winter it had
+  // The day-by-day reads take the day's start: a new day is a new read, which keeps the winter it had
   // until its fresh answer lands rather than going back to a skeleton once an hour.
-  const heldDaily = useHeldThroughClock(got.daily, `daily:${id}:${season}`, now);
+  // Held for its zone too: an answer counted on another zone's days is never drawn on this one's.
+  const heldDaily = useHeldThroughClock(got.daily, `daily:${id}:${season}:${timeZone}`, now);
   const daily = heldDaily.value;
-  const lastWinter = useHeldThroughClock(got.lastWinter, `daily:${id}:${season - 1}`, now).value;
+  const lastWinter = useHeldThroughClock(
+    got.lastWinter,
+    `daily:${id}:${season - 1}:${timeZone}`,
+    now,
+  ).value;
   // Last winter is drawn only beside an empty current one (the view's rule): over a list it is
   // neither waited on nor a failure of the strip that is drawn.
   const beside = season === current && !(Array.isArray(hazards) && hazards.length > 0);
-  // Drawn against the hour the winter on screen was read for: a held answer read before the day
-  // turned has no entry for the new day, which this hour's clock would draw as *No hazard reports*.
+  // Drawn against the clock the winter on screen was read for: a held answer read before the day
+  // turned has no entry for the new day, which this clock would draw as *No hazard reports*.
   const drawnAt = heldDaily.at;
   const winters = useMemo(
     (): Read<Winters> => wintersOf(daily, beside ? lastWinter : null, drawnAt, timeZone),
@@ -361,7 +366,7 @@ function withGlyphs(features: readonly FeatureInput[]): FeatureRowWithGlyph[] {
  */
 function useHazardsMapData(bodyId: string, lit: string | null): HazardsMapData | undefined {
   const waterBodyId = bodyId as Id<'waterBodies'>;
-  const current = seasonOf(useHourClock());
+  const current = seasonOf(useQuarterClock());
   const season = seasonOfLit(lit, current);
   const { reads: got } = useConsoleReadSet({
     hazards: read(api.hazards.listForBody, { waterBodyId, season }),
@@ -407,14 +412,20 @@ function useHeldThroughClock<T>(
   return { value, at: clock };
 }
 
-/** The reads' clock: on the hour, so the reads it keys hold their arguments for the hour. */
-function useHourClock(): number {
-  const [now, setNow] = useState(() => onTheHour(Date.now()));
+/**
+ * The reads' clock: on the quarter hour. The day-by-day reads key on the start of the viewer's day,
+ * so they turn once a day; a quarter, not an hour, because every zone's midnight falls on a quarter
+ * hour of UTC (India's, Nepal's and Newfoundland's on a half or three quarters), so the strip turns
+ * to the new day within a minute of the viewer's midnight, wherever they are.
+ */
+function useQuarterClock(): number {
+  const [now, setNow] = useState(() => onTheQuarter(Date.now()));
   useEffect(() => {
-    const id = window.setInterval(() => setNow(onTheHour(Date.now())), 60_000);
+    const id = window.setInterval(() => setNow(onTheQuarter(Date.now())), 60_000);
     return () => window.clearInterval(id);
   }, []);
   return now;
 }
 
-const onTheHour = (at: number) => Math.floor(at / 3_600_000) * 3_600_000;
+const QUARTER_MS = 15 * 60_000;
+const onTheQuarter = (at: number) => Math.floor(at / QUARTER_MS) * QUARTER_MS;

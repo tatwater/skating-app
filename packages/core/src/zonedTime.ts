@@ -165,11 +165,24 @@ export function dayKeyIn(timeZone: string): (ms: number) => number {
 }
 
 /**
- * The instant a calendar day's key (`dayKeyIn`'s) begins in `timeZone`: its local midnight (or the
- * first instant after it, in a zone whose clocks skip midnight).
+ * The instant a calendar day's key (`dayKeyIn`'s) begins in `timeZone`: its local midnight, or, in a
+ * zone whose clocks skip midnight (Havana and Santiago spring from 00:00 to 01:00), the first instant
+ * of the day — the jump itself, never 23:00 the day before.
  */
 export function dayKeyStart(key: number, timeZone: string): number {
   if (timeZone === 'UTC') return key;
   const d = new Date(key);
-  return zonedInstant(d.getUTCFullYear(), d.getUTCMonth() + 1, d.getUTCDate(), 0, timeZone);
+  const at = zonedInstant(d.getUTCFullYear(), d.getUTCMonth() + 1, d.getUTCDate(), 0, timeZone);
+  const keyOf = dayKeyIn(timeZone);
+  if (keyOf(at) === key && keyOf(at - 1) < key) return at;
+  // Midnight doesn't exist that day: the day begins at the jump, found between an instant on the
+  // day before and one on the day (no zone's jump is longer than a few hours).
+  let lo = Math.min(at, key) - 6 * 3_600_000;
+  let hi = Math.max(at, key) + 6 * 3_600_000;
+  while (hi - lo > 1) {
+    const mid = Math.floor((lo + hi) / 2);
+    if (keyOf(mid) < key) lo = mid;
+    else hi = mid;
+  }
+  return hi;
 }

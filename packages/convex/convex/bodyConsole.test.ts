@@ -1751,7 +1751,15 @@ describe('one hazard on a season’s days (fast-check, B01-3n)', () => {
   });
 
   test('in any reader’s zone, every hour a hazard is on the lake falls on a day it counts, and no other day does', () => {
-    const zones = ['UTC', 'America/New_York', 'Etc/GMT-14', 'Etc/GMT+11', 'Asia/Kathmandu'];
+    const zones = [
+      'UTC',
+      'America/New_York',
+      'Etc/GMT-14',
+      'Etc/GMT+11',
+      'Asia/Kathmandu',
+      'America/Havana',
+      'America/Santiago',
+    ];
     fc.assert(
       fc.property(
         fc.record({

@@ -417,7 +417,15 @@ describe('the day-by-day read’s clock', () => {
 });
 
 describe('the strips on the reader’s own days', () => {
-  const ZONES = ['America/New_York', 'Etc/GMT-14', 'Etc/GMT+11', 'Australia/Lord_Howe', 'UTC'];
+  const ZONES = [
+    'America/New_York',
+    'Etc/GMT-14',
+    'Etc/GMT+11',
+    'Australia/Lord_Howe',
+    'America/Havana',
+    'America/Santiago',
+    'UTC',
+  ];
 
   it('the read’s clock is the start of the reader’s day, in their zone (fast-check)', () => {
     const { start, days } = winterWindow(2026);
@@ -490,6 +498,20 @@ describe('the strips on the reader’s own days', () => {
       unknown: 0,
       reported: 0,
     });
+  });
+
+  it('a report in a western reader’s first hours of the season counts on 1 July, as the server clamps it', () => {
+    // 02:00 UTC on 1 July 2026 is 30 June's evening in New York: the season's first day all the same.
+    const read = dailyFrom(
+      2026,
+      [{ first: Date.UTC(2026, 6, 1, 2), active: false }],
+      Date.UTC(2026, 6, 1, 3),
+      {
+        timeZone: 'America/New_York',
+      },
+    );
+    expect(read.hazards[0]?.firstReportedDay).toBe(Date.UTC(2026, 6, 1));
+    expect(read.days).toEqual([{ at: Date.UTC(2026, 6, 1), count: 1, unknown: 0 }]);
   });
 
   it('a first report the read says is archived is marked by the reader’s day, not a UTC one', () => {

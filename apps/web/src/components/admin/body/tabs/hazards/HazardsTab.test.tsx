@@ -1,6 +1,6 @@
 import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { stubJsdomAnimations } from '../jsdomStubs';
 
 const convex = vi.hoisted(() => ({
@@ -136,10 +136,10 @@ describe('HazardsTab', () => {
     expect(daily.every((d) => d.timeZone === zone())).toBe(true);
     // This winter's clock is the start of the viewer's today (the server counts its whole day) —
     // a midnight in their zone; last winter's, its end.
-    const hour = Math.floor(Date.now() / HOUR) * HOUR;
+    const quarter = Math.floor(Date.now() / (HOUR / 4)) * (HOUR / 4);
     const thisWinter = daily.find((d) => d.season === current);
-    expect(thisWinter?.now).toBe(dailyClock(current, hour, zone()));
-    expect(thisWinter?.now).toBe(dayKeyStart(dayKeyIn(zone())(hour), zone()));
+    expect(thisWinter?.now).toBe(dailyClock(current, quarter, zone()));
+    expect(thisWinter?.now).toBe(dayKeyStart(dayKeyIn(zone())(quarter), zone()));
     const { start, days } = winterWindow(current - 1);
     expect(daily.find((d) => d.season === current - 1)?.now).toBe(start + days * DAY);
     expect(screen.getByRole('img', { name: /some unknown/ })).toBeVisible();
@@ -220,6 +220,60 @@ describe('HazardsTab', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  describe('in a zone of its own', () => {
+    let was: string | undefined;
+    beforeEach(() => {
+      was = process.env.TZ;
+    });
+    afterEach(() => {
+      if (was === undefined) delete process.env.TZ;
+      else process.env.TZ = was;
+      vi.useRealTimers();
+    });
+
+    it('turns to the new day at a half-hour zone’s midnight, not at the next UTC hour', () => {
+      process.env.TZ = 'Asia/Kolkata';
+      // Ten past midnight on 17 January in India: 18:40 UTC on the 16th.
+      vi.useFakeTimers({ now: Date.UTC(2027, 0, 16, 18, 40), toFake: ['Date', 'setInterval'] });
+      render(<HazardsTab bodyId={BODY} />);
+      const asked = convex.calls
+        .filter((c) => c.name === 'bodyConsole:dailyHazards')
+        .map((c) => c.args as DailyArgs)
+        .find((a) => a.season === 2026);
+      expect(asked?.timeZone).toBe(zone());
+      // The read counts through India's 17 January, which began at 18:30 UTC.
+      expect(asked?.now).toBe(Date.UTC(2027, 0, 16, 18, 30));
+    });
+
+    it('a held winter is never drawn on another zone’s days', () => {
+      process.env.TZ = 'America/New_York';
+      vi.useFakeTimers({ now: Date.UTC(2027, 0, 16, 1), toFake: ['Date', 'setInterval'] });
+      // This winter's read answers for New York only; Tokyo's stays on its way (last winter's,
+      // drawn beside it, answers for both).
+      convex.results.set('bodyConsole:dailyHazards', (args: DailyArgs) =>
+        args.timeZone === 'America/New_York' || args.season !== 2026
+          ? dailyFrom(
+              args.season,
+              [{ first: localNoon(winterWindow(args.season).start), active: true }],
+              args.now,
+              { timeZone: args.timeZone },
+            )
+          : undefined,
+      );
+      const { rerender } = render(<HazardsTab bodyId={BODY} />);
+      expect(dayLine()).toContain('1 reported on the lake');
+      // The laptop lands in Tokyo, where it is already the next day.
+      process.env.TZ = 'Asia/Tokyo';
+      act(() => {
+        vi.advanceTimersByTime(2_000);
+      });
+      rerender(<HazardsTab bodyId={BODY} />);
+      // Tokyo's read is on its way: a skeleton, never New York's answer drawn on Tokyo's today.
+      expect(dayLine()).toBeUndefined();
+      expect(document.querySelector('[data-slot="hazards-winters-loading"]')).not.toBeNull();
+    });
   });
 
   it('after a failure, the next day’s load is a load, not the answer from before it', () => {

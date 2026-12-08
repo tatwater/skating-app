@@ -1,8 +1,14 @@
 import type { api } from '@skating/convex/api';
-import { CONTRADICTION_FLAG_THRESHOLD, TRUST_CLASS_LABELS } from '@skating/core';
+import {
+  CONTRADICTION_FLAG_THRESHOLD,
+  dayKeyIn,
+  dayKeyStart,
+  TRUST_CLASS_LABELS,
+} from '@skating/core';
 import type { FunctionReturnType } from 'convex/server';
 
 import { plural, timeLeftInWords } from '@/lib/ages';
+import { zoneOrViewer } from '@/lib/viewerZone';
 import {
   calendarDayMonth,
   clock,
@@ -471,9 +477,14 @@ export type WeekBar = { key: string; title: string; count: number; capped: boole
  * the next begins, which a week across a clock change keeps true (it is 167 or 169 hours).
  */
 export function weekBars(stats: StaffStatsRead, now: number, timeZone?: string): WeekBar[] {
+  const zone = zoneOrViewer(timeZone);
+  const keyOf = dayKeyIn(zone);
   return stats.weeks.map((w, i) => {
-    const next = stats.weeks[i + 1]?.from;
-    const end = (next ?? Math.min(w.from + 7 * DAY, now)) - 1;
+    // The last runs to today, and never past its own seventh midnight (held past it, the page
+    // still names the week the server counted).
+    const next =
+      stats.weeks[i + 1]?.from ?? Math.min(dayKeyStart(keyOf(w.from) + 7 * DAY, zone), now);
+    const end = next - 1;
     const from = dayMonth(w.from, timeZone);
     const to = dayMonth(end, timeZone);
     const sameMonth = isoDay(w.from, timeZone).slice(0, 7) === isoDay(end, timeZone).slice(0, 7);

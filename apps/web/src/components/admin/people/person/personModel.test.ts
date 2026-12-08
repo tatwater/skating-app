@@ -507,6 +507,12 @@ describe('the staff strip', () => {
     };
     const bars = weekBars(stats, Date.UTC(2026, 10, 12, 15), NY);
     expect(bars.map((b) => b.title)).toEqual(['25–31 Oct', '1–7 Nov', '8–12 Nov']);
+    // The week the clocks go forward is 167 hours: held an hour past its end, it still ends on the 14th.
+    const spring = {
+      ...SARAH_STATS,
+      weeks: [{ from: Date.UTC(2026, 2, 8, 5), count: 1, capped: false }],
+    };
+    expect(weekBars(spring, Date.UTC(2026, 2, 15, 4, 30), NY)[0]?.title).toBe('8–14 Mar');
     // Eleven hours behind UTC, the same instants fall a day earlier: a week is named where it's read.
     expect(weekBars(stats, Date.UTC(2026, 10, 12, 15), 'Etc/GMT+11')[0]?.title).toBe('24–31 Oct');
   });

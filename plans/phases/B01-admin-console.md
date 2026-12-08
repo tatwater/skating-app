@@ -30603,7 +30603,8 @@ named calendar days; skater pages are the viewer's for every instant, a lake's w
   kicker, and with an item open on a phone it sits on the back strip; story tests at phone width
   check that its words are never cut, dark and light.
 - **`?frame=` stays the viewer's day** (Ma273); a day with no pass on it now finds its nearest pass
-  from the viewer's local noon of that day, not UTC midnight, which in the west was the day before.
+  from the viewer's local noon of that day, not UTC noon, which at UTC+12 and beyond is already the
+  next day.
 - **A weekly cron with a weekday outside 0–6** reads as a daily time with no day, and its *next* is
   left out, instead of naming *undefined*.
 - **`LabelRows` has a `labelColumn="wide"`** (Ma262): Rollovers' 124 px column, the label over its
@@ -30856,7 +30857,7 @@ Ruling 20's list, with what each design's reading added (8e's from Ma84; 8e-1's 
 | Ma270 | A fixed cron's sub-line now says its clock twice (*Daily at 05:50 EDT · next Thu 15 05:50*) where UTC and local used to differ | the local-time pass | drop the clock from *next* for a daily cron, at the founder's QA pass | closed: the clock is said once — *Daily at 05:50 EDT · next tomorrow* (the leftovers, 2026-12-08) |
 | Ma271 | In a narrow list column (Inbox, Bodies, People, Corpus tasks) the zone note gives way first and can read *Times in E…*, its whole text its title; with a person open on a phone the list head, and its note, is hidden | the local-time pass | one note in the console's top bar, if the founder prefers it | closed: the note is never cut — its own line in a list column, on the back strip with an item open on a phone (the leftovers, 2026-12-08) |
 | Ma272 | The hazard strips and a person's staff weeks stay UTC days, labeled: both are counted by UTC day on the server (`dailyHazards`, `thisWeekOf`) | the local-time pass | a zone argument on each read, if the founder wants them on his days | closed: both are the viewer's days, the reads asked in their zone, the labels without *UTC* (the leftovers, 2026-12-08; D427 amended) |
-| Ma273 | The lake sheet's `?frame=` names the viewer's day now, so a link sent across the date line can open a pass one over | the local-time pass | the URL kept on the UTC day, if shared links matter | closed: the URL stays the viewer's day (D427 rule 5); a day with no pass finds its nearest from the viewer's noon of that day, not UTC midnight (the leftovers, 2026-12-08) |
+| Ma273 | The lake sheet's `?frame=` names the viewer's day now, so a link sent across the date line can open a pass one over | the local-time pass | the URL kept on the UTC day, if shared links matter | closed: the URL stays the viewer's day (D427 rule 5); a day with no pass finds its nearest from the viewer's noon of that day, not UTC noon (the leftovers, 2026-12-08) |
 | Ma274 | On dev after deploy: `people.reportTrend`'s new optional `timeZone` argument — until it is deployed, the person page's trend read is refused by the old validator | the local-time pass | the deploy after merge | owed |
 | Ma275 | On dev after deploy: `bodyConsole.dailyHazards`, `people.staffStats` and `people.listPage` take the new optional `timeZone` — until it is deployed, the old validators refuse the web's reads that pass it: the Hazards tab's strips, a person's staff weeks and the People list's pages | the local-time pass's leftovers | the deploy after merge (with Ma274's) | owed |
 

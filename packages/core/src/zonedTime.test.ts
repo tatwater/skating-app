@@ -119,6 +119,8 @@ describe('dayKeyIn / dayKeyStart — a local day as a key', () => {
           'Etc/GMT+11',
           'Asia/Kathmandu',
           'Australia/Lord_Howe',
+          'America/Havana',
+          'America/Santiago',
         ),
         (ms, zone) => {
           const k = dayKeyIn(zone)(ms);
@@ -127,9 +129,24 @@ describe('dayKeyIn / dayKeyStart — a local day as a key', () => {
           const start = dayKeyStart(k, zone);
           expect(start).toBeLessThanOrEqual(ms);
           expect(dayKeyIn(zone)(start)).toBe(k);
+          // The day's very first instant: the one before is the day before.
+          expect(dayKeyIn(zone)(start - 1)).toBe(k - 86_400_000);
           expect(dayKeyStart(k + 86_400_000, zone)).toBeGreaterThan(ms);
         },
       ),
     );
+  });
+
+  it('a day whose midnight is skipped begins at the jump, never 23:00 the day before', () => {
+    // Havana and Santiago spring from 00:00 to 01:00: the day starts at 01:00, its first instant.
+    for (const [zone, day, start] of [
+      ['America/Havana', Date.UTC(2027, 2, 14), Date.UTC(2027, 2, 14, 5)],
+      ['America/Santiago', Date.UTC(2027, 8, 5), Date.UTC(2027, 8, 5, 4)],
+    ] as const) {
+      expect(dayKeyStart(day, zone)).toBe(start);
+      expect(dayKeyIn(zone)(start - 1)).toBe(day - 86_400_000);
+      // The day is 23 hours, and the next starts at its midnight as usual.
+      expect(dayKeyStart(day + 86_400_000, zone) - start).toBe(23 * 3_600_000);
+    }
   });
 });
