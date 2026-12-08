@@ -33,6 +33,57 @@ export const Default: Story = {
   },
 };
 
+/**
+ * The wide label column (Rollovers' notes and gates): the boards' 124 px beside the text, and on a
+ * phone each label over its text, the text the pane's whole width.
+ */
+export const WideLabelColumn: Story = {
+  args: {
+    labelColumn: 'wide',
+    rows: [
+      { label: 'Recurrence', value: 'Runs after the standing pass, on the same pages' },
+      { label: 'Coming back', value: 'A body a skater reports on comes back the next day' },
+    ],
+  },
+  play: async ({ canvasElement }) => {
+    const list = canvasElement.querySelector<HTMLElement>('[data-slot="label-rows"]');
+    await expect(list).toHaveAttribute('data-label-column', 'wide');
+    const rows = [...canvasElement.querySelectorAll<HTMLElement>('[data-slot="label-row"]')];
+    await expect(rows).toHaveLength(2);
+    // `sm` is the page's breakpoint (40rem): past it two columns, the first 124 px; under it one.
+    const wide = window.matchMedia('(min-width: 40rem)').matches;
+    for (const row of rows) {
+      const [term, value] = [...row.children] as HTMLElement[];
+      const tracks = getComputedStyle(row).gridTemplateColumns.split(' ');
+      const t = (term as HTMLElement).getBoundingClientRect();
+      const v = (value as HTMLElement).getBoundingClientRect();
+      if (wide) {
+        await expect(tracks).toHaveLength(2);
+        await expect(tracks[0]).toBe('124px');
+        await expect(Math.round(v.top)).toBe(Math.round(t.top));
+      } else {
+        await expect(tracks).toHaveLength(1);
+        // The label over its text, the text the row's whole width.
+        await expect(v.top).toBeGreaterThanOrEqual(t.bottom);
+        await expect(Math.round(v.width)).toBe(Math.round(row.getBoundingClientRect().width));
+      }
+    }
+  },
+};
+
+/** The default column is the boards' 76 px, at every width. */
+export const StandardLabelColumn: Story = {
+  play: async ({ canvasElement }) => {
+    await expect(canvasElement.querySelector('[data-slot="label-rows"]')).toHaveAttribute(
+      'data-label-column',
+      'standard',
+    );
+    for (const row of canvasElement.querySelectorAll<HTMLElement>('[data-slot="label-row"]')) {
+      await expect(getComputedStyle(row).gridTemplateColumns.split(' ')[0]).toBe('76px');
+    }
+  },
+};
+
 /** All four surface × mode maps: the label's ink and the value's follow each map's tokens. */
 export const FourUp: Story = {
   parameters: { fourUp: true },
