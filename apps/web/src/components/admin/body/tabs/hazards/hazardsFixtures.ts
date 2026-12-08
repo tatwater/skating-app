@@ -1,3 +1,5 @@
+import { dayKeyIn } from '@skating/core';
+import { zoneOrViewer } from '@/lib/viewerZone';
 import { featureGlyphOf } from './featureGlyph';
 import type { FeatureRowWithGlyph } from './HazardsTabView';
 import type { HazardsMapData } from './hazardsMap';
@@ -82,11 +84,12 @@ const LAST_WINTER: { m: number; d: number; active: boolean }[] = [
   { m: 3, d: 8, active: false },
 ];
 
-const UTC_DAY = 86_400_000;
+const DAY = 86_400_000;
 
 /**
  * A season's day-by-day read, built the way `bodyConsole.dailyHazards` builds it: the window is the
- * season (1 July on), counted through the whole of the caller's UTC day. An active hazard counts
+ * season (1 July on), counted through the whole of the caller's day in the caller's zone
+ * (`timeZone`, the runner's by default), each day keyed at its date's UTC midnight. An active hazard counts
  * from its first report through today; an archived one with a recorded end (`ended`) through its
  * end's day; an archived one with none counts on its first day and is unknown after. Each listed
  * hazard says whether it is still active, as the server does since B01-3n; with `legacy`, the read
@@ -97,17 +100,20 @@ export function dailyFrom(
   season: number,
   hazards: readonly { first: number; active: boolean; ended?: number }[],
   now: number,
-  extra: Partial<Pick<DailyHazards, 'capped' | 'watchOpensOn'>> & { legacy?: boolean } = {},
+  extra: Partial<Pick<DailyHazards, 'capped' | 'watchOpensOn'>> & {
+    legacy?: boolean;
+    timeZone?: string;
+  } = {},
 ): DailyHazards {
+  const keyOf = dayKeyIn(zoneOrViewer(extra.timeZone));
   const { start, days } = winterWindow(season);
-  const last = Math.min(Math.floor(now / UTC_DAY) * UTC_DAY + UTC_DAY, start + days * UTC_DAY);
+  const last = Math.min(keyOf(now) + DAY, start + days * DAY);
   const tally = new Map<number, { count: number; unknown: number }>();
   for (const h of hazards) {
-    const firstDay = Math.floor(h.first / UTC_DAY) * UTC_DAY;
-    const endDay =
-      !h.active && h.ended !== undefined ? Math.floor(h.ended / UTC_DAY) * UTC_DAY : null;
-    const through = h.active ? last : endDay === null ? last : Math.min(endDay + UTC_DAY, last);
-    for (let t = Math.max(firstDay, start); t < through; t += UTC_DAY) {
+    const firstDay = keyOf(h.first);
+    const endDay = !h.active && h.ended !== undefined ? keyOf(h.ended) : null;
+    const through = h.active ? last : endDay === null ? last : Math.min(endDay + DAY, last);
+    for (let t = Math.max(firstDay, start); t < through; t += DAY) {
       const d = tally.get(t) ?? { count: 0, unknown: 0 };
       if (h.active || endDay !== null || t === firstDay) d.count++;
       else d.unknown++;
@@ -119,7 +125,7 @@ export function dailyFrom(
     days: [...tally].sort(([a], [b]) => a - b).map(([at, d]) => ({ at, ...d })),
     unknownEnds: hazards.filter((h) => !h.active && h.ended === undefined).length,
     hazards: hazards.map((h) => ({
-      firstReportedDay: Math.floor(h.first / UTC_DAY) * UTC_DAY,
+      firstReportedDay: keyOf(h.first),
       endRecorded: !h.active && h.ended !== undefined,
       ...(extra.legacy === true ? {} : { active: h.active }),
     })),

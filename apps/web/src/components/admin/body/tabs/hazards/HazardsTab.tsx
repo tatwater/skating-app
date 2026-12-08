@@ -18,6 +18,7 @@ import { ReadNote } from '@/components/admin/reads/ReadNote';
 import { useMinuteNow } from '@/components/admin/shell/presence';
 import { useUndo } from '@/components/admin/shell/undo';
 import { useRole } from '@/lib/useRole';
+import { viewerZone } from '@/lib/viewerZone';
 import { firstName, statusDate } from '../../frame/bodyModel';
 import { sendFor, useBodyHold } from '../../frame/currentBody';
 import type { BodyTabProps, BodyTabRegistration } from '../../frame/tabRegistry';
@@ -67,7 +68,8 @@ type DecisionAnswer = { actionId: string; undoable: boolean; undoNeedsReason?: b
  *   have been on the lake — said as *at least*, never as a smaller count or as clear — with the
  *   watch's opening day. A hazard whose end isn't recorded is one mark on the day it was first
  *   reported, and one whose end is recorded is bars for its days on the lake — both from the read's
- *   own `hazards`. The window is the season (1 July on), through the whole of today;
+ *   own `hazards`. The window is the season (1 July on), through the whole of today, counted in
+ *   the viewer's own days (the read is asked in their zone);
  * - **the known features** (`bodyFeatures.listForBody`) and the recurrence patterns still waiting
  *   (`recurrence.listForBodyAdmin`, `body.read`).
  *
@@ -95,6 +97,8 @@ function HazardsReads({ bodyId: id, lit: framed = null, onLitChange }: BodyTabPr
   // Since anyone last looked, to the minute: an age lags by a minute at most, never by an hour.
   const ageNow = useMinuteNow();
   const current = seasonOf(now);
+  // The strips count the viewer's own days: the read is asked in their zone.
+  const timeZone = viewerZone();
   // The lit address is the frame's when it has one (the URL keeps it), else the tab's own.
   const [own, setOwn] = useState<string | null>(null);
   const lit = onLitChange === undefined ? own : framed;
@@ -123,7 +127,8 @@ function HazardsReads({ bodyId: id, lit: framed = null, onLitChange }: BodyTabPr
     daily: read(api.bodyConsole.dailyHazards, {
       waterBodyId,
       season,
-      now: dailyClock(season, now),
+      now: dailyClock(season, now, timeZone),
+      timeZone,
     }),
     // Last winter's record sits beside the current one; a past winter is drawn alone.
     lastWinter:
@@ -131,7 +136,8 @@ function HazardsReads({ bodyId: id, lit: framed = null, onLitChange }: BodyTabPr
         ? read(api.bodyConsole.dailyHazards, {
             waterBodyId,
             season: season - 1,
-            now: dailyClock(season - 1, now),
+            now: dailyClock(season - 1, now, timeZone),
+            timeZone,
           })
         : null,
   });
@@ -162,8 +168,8 @@ function HazardsReads({ bodyId: id, lit: framed = null, onLitChange }: BodyTabPr
   // turned has no entry for the new day, which this hour's clock would draw as *No hazard reports*.
   const drawnAt = heldDaily.at;
   const winters = useMemo(
-    (): Read<Winters> => wintersOf(daily, beside ? lastWinter : null, drawnAt),
-    [daily, lastWinter, beside, drawnAt],
+    (): Read<Winters> => wintersOf(daily, beside ? lastWinter : null, drawnAt, timeZone),
+    [daily, lastWinter, beside, drawnAt, timeZone],
   );
 
   const body = got.body;
@@ -333,11 +339,13 @@ export function wintersOf(
   daily: Loadable<DailyHazards>,
   lastWinter: Loadable<DailyHazards> | null,
   now: number,
+  timeZone?: string,
 ): Read<Winters> {
   if (isFailed(daily) || isFailed(lastWinter)) return 'error';
   if (daily === undefined || lastWinter === undefined) return undefined;
   const d = daily as DailyHazards;
-  return wintersFrom(lastWinter === null ? [d] : [d, lastWinter as DailyHazards], now) ?? undefined;
+  const reads = lastWinter === null ? [d] : [d, lastWinter as DailyHazards];
+  return wintersFrom(reads, now, timeZone) ?? undefined;
 }
 
 /** Each feature's row with its glyph, by the map's own rule (`featureGlyphOf`). */

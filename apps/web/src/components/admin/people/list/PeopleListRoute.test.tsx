@@ -53,7 +53,7 @@ vi.mock('@/lib/useRole', () => ({
 import { api } from '@skating/convex/api';
 import { PEOPLE_LANES, PEOPLE_PAGE_SIZE } from '@skating/core';
 import { getFunctionName } from 'convex/server';
-
+import { viewerZone } from '@/lib/viewerZone';
 import { resetConsoleReads } from '../../reads/consoleReads';
 import { fakeListPage } from './listPageFake';
 import { resetScrollMemory } from './PeopleList';
@@ -103,6 +103,8 @@ describe('the reads', () => {
     mount();
     const args = lastPageCall();
     expect(args).toMatchObject({ lane: 'suspended', cursor: null, pageSize: PEOPLE_PAGE_SIZE });
+    // A staff row's week is the viewer's own: the page is asked in their zone.
+    expect(args).toHaveProperty('timeZone', viewerZone());
     expect(args).not.toHaveProperty('search');
     expect((args?.now ?? 1) % 60_000).toBe(0);
     expect(mocks.calls.get(LANES_READ)?.at(-1)).toEqual({ now: args?.now });

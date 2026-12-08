@@ -72,6 +72,7 @@ vi.mock('@/components/kit/toast', async (original) => ({
   toast: mocks.toast,
 }));
 
+import { viewerZone } from '@/lib/viewerZone';
 import { resetConsoleReads } from '../../reads/consoleReads';
 import { PersonPane } from './PersonPane';
 import { NOW, ROB, ROB_HISTORY, ROB_TREND, SARAH_STATS, SEASON } from './personFixtures';
@@ -137,10 +138,15 @@ describe('the reads', () => {
     expect(mocks.calls.get('people:reportTrend')).toEqual({
       userId: ROB_ID,
       now: NOW,
-      timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+      timeZone: viewerZone(),
     });
     expect(mocks.calls.get('people:history')).toEqual({ userId: ROB_ID, limit: 50 });
-    expect(mocks.calls.get('people:staffStats')).toEqual({ userId: ROB_ID, now: NOW });
+    // The staff weeks are the viewer's own: asked in their zone.
+    expect(mocks.calls.get('people:staffStats')).toEqual({
+      userId: ROB_ID,
+      now: NOW,
+      timeZone: viewerZone(),
+    });
     expect(mocks.calls.get('people:staffSeason')).toEqual({ userId: ROB_ID, now: NOW });
     expect(mocks.calls.get('people:decisions')).toEqual({ userId: ROB_ID, limit: 25 });
     expect(screen.getByRole('heading', { level: 2 })).toHaveTextContent('Rob Tremblay');

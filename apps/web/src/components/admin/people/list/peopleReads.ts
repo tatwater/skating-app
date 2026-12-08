@@ -1,6 +1,7 @@
 import { api } from '@skating/convex/api';
 import { PEOPLE_PAGE_MAX, PEOPLE_PAGE_SIZE, type PeopleLane } from '@skating/core';
 import { useEffect, useMemo } from 'react';
+import { viewerZone } from '@/lib/viewerZone';
 
 import {
   isFailed,
@@ -114,6 +115,8 @@ export function usePeoplePages(args: PagesArgs | null): PagesState {
             ...(link.end !== null && { endCursor: link.end }),
             pageSize: i === 0 ? firstSize : PEOPLE_PAGE_SIZE,
             now: args.now,
+            // A staff row's decisions this week are counted in the viewer's own week.
+            timeZone: viewerZone(),
           }),
   );
 

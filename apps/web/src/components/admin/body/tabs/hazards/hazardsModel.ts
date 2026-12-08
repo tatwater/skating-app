@@ -2,6 +2,8 @@ import {
   BODY_FEATURE_TYPE_LABELS,
   type BodyFeatureType,
   DEFAULT_REMOVAL_THRESHOLD,
+  dayKeyIn,
+  dayKeyStart,
   HAZARD_TYPE_LABELS,
   HAZARD_TYPES,
   type HazardFreshness,
@@ -11,6 +13,7 @@ import {
   seasonStartMs,
   verdictLabel,
 } from '@skating/core';
+import { zoneOrViewer } from '@/lib/viewerZone';
 import { MONTHS, utcDayMonth } from '../../../shell/timeWords';
 import { dayMonth, statusDate } from '../../frame/bodyModel';
 import { drawingOf, type HazardDrawing, type Shaped } from './hazardDrawing';
@@ -279,8 +282,9 @@ export function featureRows(features: readonly FeatureInput[]): FeatureRow[] {
 // ── The winters, a bar per day ──────────────────────────────────────────────────────────────────
 
 /**
- * The strips' window: the whole season, 1 July to the next 1 July (UTC) — the window
- * `bodyConsole.dailyHazards` counts over, so no hazard it counts falls off the strip. Days before 1
+ * The strips' window: the whole season, 1 July to 30 June — the window `bodyConsole.dailyHazards`
+ * counts over, so no hazard it counts falls off the strip. Its days are calendar days, each keyed at
+ * its date's UTC midnight (core's `dayKeyIn`), whatever zone the reader counts them in. Days before 1
  * October are drawn like any other: a hazard first reported in September is a mark in September.
  */
 export function winterWindow(season: Season): { start: number; days: number } {
@@ -312,8 +316,8 @@ export function noSuchDay(i: number, season: Season): boolean {
 }
 
 /**
- * An axis day's date in words ("12 Jan"), the same for every winter set on the axis: a UTC day, as
- * the server counts them, named as the calendar day it is.
+ * An axis day's date in words ("12 Jan"), the same for every winter set on the axis: a calendar
+ * day, keyed at its date's UTC midnight, named as the day it is.
  */
 export function axisDayLabel(i: number): string {
   return utcDayMonth(winterWindow(AXIS_SEASON).start + i * DAY);
@@ -328,18 +332,40 @@ export function onAxis<T>(days: readonly (T | null)[], season: Season): (T | nul
   return out;
 }
 
-/**
- * The clock a winter's day-by-day read (`bodyConsole.dailyHazards`) is handed: the start of the
- * tab's UTC day — the server counts through the whole of it, so the answer turns only on the day,
- * and an hour's turn asks nothing new — and never past the season's end, so a season that is over
- * keeps one argument.
- */
-export function dailyClock(season: Season, hour: number): number {
-  const { start, days } = winterWindow(season);
-  return Math.min(Math.floor(hour / DAY) * DAY, start + days * DAY);
+/** One day-key reader per zone: building an `Intl` formatter is the costly part. */
+const KEYS = new Map<string, (ms: number) => number>();
+
+/** The reader's calendar day an instant falls on, as its key (`dayKeyIn`), in `timeZone`. */
+function dayKeyOf(at: number, timeZone: string): number {
+  let keyOf = KEYS.get(timeZone);
+  if (keyOf === undefined) {
+    keyOf = dayKeyIn(timeZone);
+    KEYS.set(timeZone, keyOf);
+  }
+  return keyOf(at);
 }
 
-/** The UTC day an instant falls on, as an index into `winterWindow(season)`; out of it, `null`. */
+/**
+ * The clock a winter's day-by-day read (`bodyConsole.dailyHazards`) is handed: the start of the
+ * reader's day (in `timeZone`, the viewer's by default — the zone the read is asked to count in) —
+ * the server counts through the whole of it, so the answer turns only on the day, and an hour's turn
+ * asks nothing new — and never past the season's end, so a season that is over keeps one argument.
+ */
+export function dailyClock(season: Season, hour: number, timeZone?: string): number {
+  const zone = zoneOrViewer(timeZone);
+  const { start, days } = winterWindow(season);
+  return Math.min(dayKeyStart(dayKeyOf(hour, zone), zone), start + days * DAY);
+}
+
+/**
+ * Today's place in a winter's window: the index of the reader's calendar day `now` falls on (in
+ * `timeZone`, the viewer's by default) — negative before the window, `days` or more after it.
+ */
+export function todayIndex(now: number, season: Season, timeZone?: string): number {
+  return Math.round((dayKeyOf(now, zoneOrViewer(timeZone)) - winterWindow(season).start) / DAY);
+}
+
+/** A day's key (the server's `at`), as an index into `winterWindow(season)`; out of it, `null`. */
 export function dayIndex(at: number, season: Season): number | null {
   const { start, days } = winterWindow(season);
   const i = Math.floor((at - start) / DAY);
@@ -421,8 +447,9 @@ export type DayOnLake = {
 export function firstReports(
   read: Pick<DailyHazards, 'season' | 'hazards' | 'days'>,
   now: number,
+  timeZone?: string,
 ): number[] {
-  const { start, days } = winterWindow(read.season);
+  const { days } = winterWindow(read.season);
   const out = Array.from({ length: days }, () => 0);
   // A reported crossing is the server's to count (`days[].crossings`), never a hazard's mark.
   const hazards = read.hazards.filter((h) => h.passage !== true);
@@ -445,7 +472,7 @@ export function firstReports(
     const i = dayIndex(d.at, read.season);
     if (i !== null) unknown.set(i, (unknown.get(i) ?? 0) + Math.max(0, d.unknown));
   }
-  const today = Math.floor((now - start) / DAY);
+  const today = todayIndex(now, read.season, timeZone);
   noEnd.forEach((n, i) => {
     if (n === 0 || i + 1 >= days || i + 1 > today) return;
     const grows = (unknown.get(i + 1) ?? 0) - (unknown.get(i) ?? 0);
@@ -479,9 +506,10 @@ export function stripDays(
   read: Pick<DailyHazards, 'season' | 'days'>,
   now: number,
   reported: readonly number[] | null = null,
+  timeZone?: string,
 ): (DayOnLake | null)[] {
-  const { start, days } = winterWindow(read.season);
-  const today = Math.floor((now - start) / DAY);
+  const { days } = winterWindow(read.season);
+  const today = todayIndex(now, read.season, timeZone);
   const empty = (): DayOnLake => ({ count: 0, unknown: 0, reported: 0 });
   const out: (DayOnLake | null)[] = Array.from({ length: days }, (_, i) =>
     i <= today ? empty() : null,
@@ -551,11 +579,15 @@ export type Winters = {
 };
 
 /** The strips from their reads, the season on screen first; each marks its own first reports. */
-export function wintersFrom(reads: readonly DailyHazards[], now: number): Winters | null {
+export function wintersFrom(
+  reads: readonly DailyHazards[],
+  now: number,
+  timeZone?: string,
+): Winters | null {
   const first = reads[0];
   if (first === undefined) return null;
-  const { start, days } = winterWindow(first.season);
-  const today = Math.floor((now - start) / DAY);
+  const { days } = winterWindow(first.season);
+  const today = todayIndex(now, first.season, timeZone);
   const opens = first.watchOpensOn === null ? null : dayIndex(first.watchOpensOn, first.season);
   // Every strip on one axis, date for date (a leap winter beside a common one never a day off).
   return {
@@ -563,7 +595,7 @@ export function wintersFrom(reads: readonly DailyHazards[], now: number): Winter
     months: monthTicks(AXIS_SEASON),
     lines: reads.map((r) => ({
       season: r.season,
-      days: onAxis(stripDays(r, now, firstReports(r, now)), r.season),
+      days: onAxis(stripDays(r, now, firstReports(r, now, timeZone), timeZone), r.season),
       capped: r.capped,
       unknownEnds: r.unknownEnds,
     })),
