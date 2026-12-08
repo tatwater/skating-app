@@ -5,6 +5,7 @@ import { DisplayWord } from '@/components/kit/display-word';
 import { Tabs, TabsList, TabsPanel, TabsTab } from '@/components/kit/tabs';
 import { cn } from '@/lib/utils';
 
+import { ZoneNote } from '../shell/ZoneNote';
 import type { Head } from './overviewModel';
 
 /**
@@ -34,6 +35,10 @@ type OverviewPageProps<V extends string> = Omit<ComponentProps<'div'>, 'children
   heads?: readonly Head[];
   /** The page's word. Default "Overview". */
   title?: string;
+  /** The zone the page writes its times in, named once in the head; the viewer's own when absent. */
+  timeZone?: string | undefined;
+  /** The page's clock, for the zone's name (it moves with daylight saving). */
+  now?: number;
 };
 
 export function OverviewPage<V extends string>({
@@ -42,6 +47,8 @@ export function OverviewPage<V extends string>({
   onValueChange,
   heads = [],
   title = 'Overview',
+  timeZone,
+  now,
   className,
   ...props
 }: OverviewPageProps<V>) {
@@ -65,6 +72,13 @@ export function OverviewPage<V extends string>({
           ))}
         </TabsList>
         {heads.length > 0 && <HeadsRow heads={heads} className="ms-auto" />}
+        {now !== undefined && (
+          <ZoneNote
+            now={now}
+            timeZone={timeZone}
+            className={cn('mb-(--space-1)', heads.length === 0 && 'ms-auto')}
+          />
+        )}
       </div>
       {tabs.map((tab) => (
         <TabsPanel

@@ -16,7 +16,7 @@ import { DormantList, type DormantPageArgs, DormantPageReader } from './DormantL
 import {
   type DetailView,
   detailViewOf,
-  GATES,
+  gatesOf,
   type RecurrenceView,
   type SeedView,
   type SplitPart,
@@ -42,7 +42,8 @@ import * as W from './seasonWords';
  * - **Hazard recurrence** — the pass's run only (not started, computing, stopped, opened, done, ended
  *   with N undecided), its steps and bodies stepped over, and a link to Corpus's Recurrence lane for
  *   what it found (V3 (a): no patterns table here);
- * - **The gates** — each job's window and rule, in the code's words, UTC said plainly.
+ * - **The gates** — each job's window and rule, in the code's words: its days named (*1–14 July*), its
+ *   check time the viewer's clock on the day it acts.
  *
  * `row` is `null` for a season the read doesn't hold (asked by URL, outside its range); `walk` is the
  * selected *By hand* dry run, and `seed` the selected standing seed (from `seasons.seeds`), when
@@ -130,7 +131,7 @@ export function SeasonDetailView({
           />
           {view.kind === 'season' && <Recurrence view={view.recurrence} linkTo={linkTo} />}
           <Section data-slot="season-gates" title={W.GATES_TITLE}>
-            <LabelRows className={WIDE_LABELS} rows={GATES} />
+            <LabelRows className={WIDE_LABELS} rows={gatesOf(now, timeZone)} />
           </Section>
         </>
       ) : view.kind === 'seed' ? (

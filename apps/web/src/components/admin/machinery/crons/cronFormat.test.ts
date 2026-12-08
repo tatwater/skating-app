@@ -50,7 +50,11 @@ describe('durations', () => {
   });
 });
 
-describe('schedules (ruling 17)', () => {
+describe('schedules', () => {
+  // A January Saturday noon in New Hampshire (EST); the same week in July (EDT).
+  const JAN = Date.UTC(2027, 0, 16, 17, 0);
+  const JUL = Date.UTC(2027, 6, 17, 16, 0);
+  const NYC = 'America/New_York';
   it('writes an interval', () => {
     expect(intervalWords(60_000)).toBe('minute');
     expect(intervalWords(180_000)).toBe('3 minutes');
@@ -58,26 +62,47 @@ describe('schedules (ruling 17)', () => {
     expect(intervalWords(21_600_000)).toBe('6 hours');
     expect(intervalWords(86_400_000)).toBe('day');
     expect(intervalWords(90_000)).toBe('90 seconds');
-    expect(scheduleWords({ every: 21_600_000 })).toBe('Every 6 hours');
+    expect(scheduleWords({ every: 21_600_000 }, JAN, NYC)).toBe('Every 6 hours');
   });
-  it('writes a fixed time in UTC', () => {
-    expect(scheduleWords({ daily: { hourUTC: 11, minuteUTC: 30 } })).toBe('Daily at 11:30 UTC');
-    expect(scheduleWords({ weekly: { dayOfWeek: 0, hourUTC: 3, minuteUTC: 12 } })).toBe(
-      'Sundays at 03:12 UTC',
+  it('writes a fixed time as the viewer’s clock at its next run, with the zone', () => {
+    expect(scheduleWords({ daily: { hourUTC: 11, minuteUTC: 30 } }, JAN, NYC)).toBe(
+      'Daily at 06:30 EST',
     );
-    expect(scheduleWords({ weekly: { dayOfWeek: 9, hourUTC: 3, minuteUTC: 12 } })).toBe(
-      'Weekly at 03:12 UTC',
+    expect(scheduleWords({ daily: { hourUTC: 11, minuteUTC: 30 } }, JUL, NYC)).toBe(
+      'Daily at 07:30 EDT',
+    );
+    expect(scheduleWords({ daily: { hourUTC: 11, minuteUTC: 30 } }, JAN, 'UTC')).toBe(
+      'Daily at 11:30 UTC',
+    );
+    // Sunday 03:12 UTC is Saturday evening in New York: the day moves with the clock.
+    expect(scheduleWords({ weekly: { dayOfWeek: 0, hourUTC: 3, minuteUTC: 12 } }, JAN, NYC)).toBe(
+      'Saturdays at 22:12 EST',
+    );
+    expect(
+      scheduleWords({ weekly: { dayOfWeek: 0, hourUTC: 3, minuteUTC: 12 } }, JAN, 'Etc/GMT-14'),
+    ).toBe('Sundays at 17:12 GMT+14');
+    expect(scheduleWords({ weekly: { dayOfWeek: 9, hourUTC: 3, minuteUTC: 12 } }, JAN, NYC)).toBe(
+      'Weekly at 22:12 EST',
     );
     expect(isFixedTime({ every: 1 })).toBe(false);
     expect(isFixedTime({ daily: { hourUTC: 1, minuteUTC: 0 } })).toBe(true);
-    // Retention's six-hourly prunes: four fixed times a day, named by the day's first.
-    expect(scheduleWords({ sixHourly: { hourUTC: 2, minuteUTC: 5 } })).toBe(
-      'Every 6 hours from 02:05 UTC',
+    // Retention's six-hourly prunes: four fixed times a day, named by the viewer's day's first.
+    expect(scheduleWords({ sixHourly: { hourUTC: 2, minuteUTC: 5 } }, JAN, NYC)).toBe(
+      'Every 6 hours from 03:05 EST',
     );
-    expect(scheduleWords({ sixHourly: { hourUTC: 8, minuteUTC: 5 } })).toBe(
+    expect(scheduleWords({ sixHourly: { hourUTC: 8, minuteUTC: 5 } }, JAN, 'UTC')).toBe(
       'Every 6 hours from 02:05 UTC',
     );
     expect(isFixedTime({ sixHourly: { hourUTC: 2, minuteUTC: 5 } })).toBe(true);
+  });
+  it('reads a daily time across daylight saving by its next run, not a fixed offset', () => {
+    const daily = { daily: { hourUTC: 9, minuteUTC: 50 } };
+    // Spring forward, 07:00 UTC on 14 Mar 2027: the 13th's noon looks to the 14th's run.
+    expect(scheduleWords(daily, Date.UTC(2027, 2, 13, 9, 0), NYC)).toBe('Daily at 04:50 EST');
+    expect(scheduleWords(daily, Date.UTC(2027, 2, 13, 12, 0), NYC)).toBe('Daily at 05:50 EDT');
+    // Fall back, 06:00 UTC on 7 Nov 2027.
+    expect(scheduleWords(daily, Date.UTC(2027, 10, 6, 9, 0), NYC)).toBe('Daily at 05:50 EDT');
+    expect(scheduleWords(daily, Date.UTC(2027, 10, 6, 12, 0), NYC)).toBe('Daily at 04:50 EST');
   });
 });
 

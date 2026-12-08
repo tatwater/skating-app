@@ -8,9 +8,9 @@
  * *Dry run · by hand*). A rollover is about records, never the ice (D3): *dormant* is a body's
  * standing on the map, and nothing here speaks of a lake's ice or predicts anything about it.
  *
- * A season's days are UTC days, and the head says so once ({@link UTC_NOTE}); an event's day and time
- * (a dry run's day, *Checked 03:05*, the next check) are the viewer's own, as every Machinery page
- * writes them.
+ * A season's days are named calendar days (*1 Jul 2027*, *1–14 Jul*), never converted; an event's
+ * day and time (a dry run's day, *Checked 03:05*, the next check) are the viewer's own, as every
+ * Machinery page writes them, and the head names the viewer's zone once.
  */
 
 import { plural } from '@/lib/ages';
@@ -21,12 +21,12 @@ const n = (x: number) => x.toLocaleString('en-US');
 
 export const TITLE = 'Rollovers';
 export const KICKER = 'Once a year, in July · on Convex';
-/** Said once, plainly: July's windows, the countdown and a season's dates are UTC days; runs are local. */
-export const UTC_NOTE =
-  'July’s windows and season dates are UTC days · run times are in your time zone';
-
-export const TILE_CHECKS = 'Today’s checks';
-/** *2 of 2*: how many of the two daily checks ticked today (the UTC day). */
+/**
+ * *2 of 2*: how many of the two daily checks ticked today. Today here is the UTC day, and the label
+ * says so: both checks tick just after UTC midnight (the evening before, in the Americas), so the
+ * viewer's own day would read *0 of 2* nearly all day.
+ */
+export const TILE_CHECKS = 'Today’s checks, UTC';
 export const ofChecks = (total: number) => `of ${total}`;
 export const WONT_ACT = 'Won’t act until July';
 export const actingDay = (day: number) => `Acting · day ${day} of the window`;

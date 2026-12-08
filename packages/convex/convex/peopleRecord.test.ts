@@ -346,6 +346,36 @@ describe('people.reportTrend', () => {
     const short = await as(t, 'mod').query(api.people.reportTrend, { userId: rob, months: 1 });
     expect(short?.months.map((m) => m.month)).toEqual(['2026-11']);
   });
+
+  test('a month is the reader’s: the evening of 31 October in New York is October, and an unknown zone reads UTC', async () => {
+    const { t, bodyId } = await setup();
+    await seed(t, 'mod', { role: 'moderator' });
+    const rob = await seed(t, 'rob', { createdAt: Date.UTC(2026, 8, 20) });
+    // 02:00 UTC on 1 November is 22:00 on 31 October in New York.
+    await report(t, rob, bodyId, { skateEndTime: Date.UTC(2026, 10, 1, 2) });
+    const now = Date.UTC(2026, 10, 15);
+    const months = async (timeZone?: string) =>
+      (
+        await as(t, 'mod').query(api.people.reportTrend, {
+          userId: rob,
+          now,
+          months: 2,
+          ...(timeZone !== undefined && { timeZone }),
+        })
+      )?.months;
+    expect(await months('America/New_York')).toEqual([
+      { month: '2026-10', kept: 1, hidden: 0 },
+      { month: '2026-11', kept: 0, hidden: 0 },
+    ]);
+    expect(await months()).toEqual([
+      { month: '2026-10', kept: 0, hidden: 0 },
+      { month: '2026-11', kept: 1, hidden: 0 },
+    ]);
+    expect(await months('Not/AZone')).toEqual(await months('UTC'));
+    // Far east, the account's own month starts the window (20 Sep is 20 Sep there too) and now is
+    // still November.
+    expect((await months('Etc/GMT-14'))?.map((m) => m.month)).toEqual(['2026-10', '2026-11']);
+  });
 });
 
 describe('time to decide on rows from before they recorded the filing', () => {

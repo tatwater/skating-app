@@ -53,13 +53,20 @@ describe('passRows', () => {
     expect(row?.caveat).toBe('94% cloud over the region');
   });
 
-  it('writes a pass’s day first, by its UTC day, and an unreadable one as unknown', () => {
-    // 23:30 UTC on the 13th is the 13th, whatever the reader's zone.
-    expect(passDay('2026-10-13T23:30:00Z')).toEqual({
+  it('writes a pass’s day first, the day it was in the viewer’s zone, and an unreadable one as unknown', () => {
+    // 23:30 UTC on the 13th is still the 13th in New York, and already the 14th at UTC+14.
+    expect(passDay('2026-10-13T23:30:00Z', 'America/New_York')).toEqual({
       day: '13 Oct',
       weekday: 'Tue',
       date: '13 Oct 2026',
     });
+    expect(passDay('2026-10-13T23:30:00Z', 'Etc/GMT-14')).toEqual({
+      day: '14 Oct',
+      weekday: 'Wed',
+      date: '14 Oct 2026',
+    });
+    // 02:00 UTC on the 14th is the evening of the 13th in New York.
+    expect(passDay('2026-10-14T02:00:00Z', 'America/New_York').date).toBe('13 Oct 2026');
     expect(passDay('nope').date).toBe('Unknown date');
   });
 

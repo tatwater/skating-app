@@ -4,6 +4,7 @@ import { Meter } from '@/components/kit/meter';
 import { Note } from '@/components/kit/note';
 import { StatGrid, StatTile } from '@/components/kit/stat-tile';
 import { cn } from '@/lib/utils';
+import { ZoneNote } from '../../shell/ZoneNote';
 
 import { count } from '../runs/runFormat';
 import { type HeadModel, percentOf } from './enrichmentModel';
@@ -30,6 +31,8 @@ export type EnrichmentHeadProps = {
   waitingLink?: ReactNode;
   /** The console's narrow rule: the stats two to a row. */
   narrow?: boolean;
+  /** The page's one zone note (*Times in EST*). */
+  zone?: string;
   className?: string;
 };
 
@@ -38,6 +41,7 @@ export function EnrichmentHead({
   corpusLink,
   waitingLink,
   narrow = false,
+  zone,
   className,
 }: EnrichmentHeadProps) {
   return (
@@ -59,6 +63,9 @@ export function EnrichmentHead({
         >
           {W.HEAD_KICKER}
         </span>
+        {zone !== undefined && (
+          <ZoneNote className="shrink-0 overflow-visible pb-(--space-0_5)">{zone}</ZoneNote>
+        )}
         {corpusLink !== undefined && <span className="ms-auto shrink-0">{corpusLink}</span>}
       </div>
       <StatGrid

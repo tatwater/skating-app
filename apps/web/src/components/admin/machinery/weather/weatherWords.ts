@@ -200,8 +200,8 @@ export const WEEKLY = 'Weekly';
 export const next = (when: string) => `next ${when}`;
 export const last = (when: string) => `last ${when}`;
 export const AFTER_EACH_LOAD = 'and after each load';
-/** A fixed time's tooltip: the registry's own UTC time. */
-export const fixedTimeTitle = (when: string) => `Runs at ${when} UTC`;
+/** A fixed time's tooltip: its registered time on the viewer's clock, with the zone (*Runs at 02:00 EST*). */
+export const fixedTimeTitle = (when: string) => `Runs at ${when}`;
 export const stepOf = (n: number) => `step ${n.toLocaleString('en-US')}`;
 export const noWordSince = (when: string) => `No word since ${when}`;
 export const stoppedAfter = (n: number) => `Cut off after step ${n.toLocaleString('en-US')}`;

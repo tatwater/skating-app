@@ -1,16 +1,24 @@
 import type { TimelineStop } from '@skating/core';
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
+import type { ImageryUrlBand } from './imageryTicks';
+import * as T from './imageryTicks';
 
-import {
-  buildImageryAxis,
-  dayOf,
-  edgeUsable,
-  type ImageryUrlBand,
-  selectedStopFor,
-  stepUsable,
-  tickTip,
-} from './imageryTicks';
+/**
+ * The track's days are the viewer's: every call here pins New York (a 15:30 UTC pass is that
+ * morning there), so the suite reads the same in every zone CI runs it in.
+ */
+const TZ = 'America/New_York';
+const buildImageryAxis = (stops: readonly TimelineStop[], band: ImageryUrlBand) =>
+  T.buildImageryAxis(stops, band, TZ);
+const dayOf = (iso: string) => T.dayOf(iso, TZ);
+const selectedStopFor = (stops: readonly TimelineStop[], frame: string | undefined) =>
+  T.selectedStopFor(stops, frame, TZ);
+const stepUsable = (stops: readonly TimelineStop[], current: number, direction: 1 | -1) =>
+  T.stepUsable(stops, current, direction, TZ);
+const edgeUsable = (stops: readonly TimelineStop[], edge: 'first' | 'last') =>
+  T.edgeUsable(stops, edge, TZ);
+const tickTip = (stop: TimelineStop) => T.tickTip(stop, TZ);
 
 const DAY = 86_400_000;
 const START = Date.UTC(2026, 10, 16, 15, 30); // 16 Nov 2026, a mid-morning pass
@@ -224,6 +232,55 @@ describe('property: the tick rule holds for any archive shape', () => {
         );
         expect(axis.ticks.length).toBe(band === 'tc' ? passDays.size : usableDays.size);
       }),
+    );
+  });
+});
+
+describe('the viewer’s calendar', () => {
+  // A radar pass at 23:30 UTC on 16 Nov: the 17th's morning at UTC+14, the 16th's noon at UTC−11.
+  const late = (minutes = 0): TimelineStop => ({
+    ...stop(0, true, {}, 'vh'),
+    frame: {
+      ...stop(0, true, {}, 'vh').frame,
+      capturedAt: new Date(Date.UTC(2026, 10, 16, 23, 30) + minutes * 60_000).toISOString(),
+    },
+  });
+
+  it('puts a 23:30 UTC capture on the viewer’s own day', () => {
+    expect(T.dayOf(late().frame.capturedAt, 'Etc/GMT-14')).toBe('2026-11-17');
+    expect(T.dayOf(late().frame.capturedAt, 'Etc/GMT+11')).toBe('2026-11-16');
+    expect(T.buildImageryAxis([late()], 'vh', 'Etc/GMT-14').start).toBe('2026-11-17');
+    expect(T.buildImageryAxis([late()], 'vh', 'Etc/GMT+11').start).toBe('2026-11-16');
+    expect(T.tickTip(late(), 'Etc/GMT-14')).toBe('Nov 17');
+    expect(T.tickTip(late(), 'Etc/GMT+11')).toBe('Nov 16');
+  });
+
+  it('opens the URL’s day as the viewer names it', () => {
+    expect(T.selectedStopFor([late()], '2026-11-17', 'Etc/GMT-14')).toBe(0);
+    expect(T.selectedStopFor([late()], '2026-11-16', 'Etc/GMT+11')).toBe(0);
+  });
+
+  it('never drops or doubles a capture, in any zone', () => {
+    fc.assert(
+      fc.property(
+        fc.array(
+          fc.record({ minutes: fc.integer({ min: 0, max: 150 * 1440 }), landable: fc.boolean() }),
+          { maxLength: 40 },
+        ),
+        fc.constantFrom('UTC', 'Etc/GMT-14', 'Etc/GMT+11', 'Etc/GMT+12', 'Asia/Kathmandu', TZ),
+        (raw, zone) => {
+          const stops = raw
+            .map((r) => ({ ...late(r.minutes), landable: r.landable }))
+            .sort((a, b) => a.frame.capturedAt.localeCompare(b.frame.capturedAt));
+          const axis = T.buildImageryAxis(stops, 'tc', zone);
+          // Each capture's own local day has exactly one tick, and no tick stands for no capture.
+          const days = new Set(stops.map((s) => T.dayOf(s.frame.capturedAt, zone)));
+          expect(axis.ticks.map((t) => t.day).sort()).toEqual([...days].sort());
+          for (const t of axis.ticks) {
+            expect(T.dayOf(stops[t.stopIndex]?.frame.capturedAt ?? '', zone)).toBe(t.day);
+          }
+        },
+      ),
     );
   });
 });

@@ -18,7 +18,7 @@ export const HEALTH = 'Health';
 /** The five sections, in the page's order (the board's titles; *Quotas* without the spend). */
 export const HEALTH_SECTIONS = {
   needsALook: 'Needs a look',
-  failures: 'Failures · last 7 days',
+  failures: 'Failures · 7 UTC days',
   heartbeats: 'Heartbeats',
   quotas: 'Quotas',
   everyJob: 'Every job',

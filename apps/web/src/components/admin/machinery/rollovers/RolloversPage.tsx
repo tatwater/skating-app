@@ -7,6 +7,7 @@ import { isTextEntry } from '@/lib/keys';
 import { cn } from '@/lib/utils';
 
 import { useColumnsFit, usePaneFocus } from '../../shell/columnsFit';
+import { zoneNote } from '../../shell/timeWords';
 import type { HealthCronView } from '../machineryTypes';
 import { RolloversHead } from './RolloversHead';
 import { Chip, RolloversList } from './RolloversList';
@@ -179,6 +180,7 @@ export function RolloversPage({
         <RolloversHead
           counts={counts}
           tiles={tiles}
+          zone={zoneNote(now, timeZone)}
           rows={rows}
           onRuns={(key) => onRuns(JOB_OF[key])}
           presses={presses}

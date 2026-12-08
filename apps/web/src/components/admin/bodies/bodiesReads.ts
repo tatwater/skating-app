@@ -13,7 +13,8 @@ import { VANTAGE_LABELS } from '../metrics/metricsModel';
 import type { Count } from '../overview/overviewModel';
 import { isFailed, type Loadable, type ReadFailure } from '../reads/consoleReads';
 import { actionLabel, actorWords } from '../shell/actionLabels';
-import { dayMonth, seasonYears } from '../shell/consoleTime';
+import { seasonYears } from '../shell/consoleTime';
+import { utcDayMonth } from '../shell/timeWords';
 import { askFrom, intakeFrom } from './askWords';
 import {
   type BodiesListData,
@@ -364,7 +365,8 @@ export function vantageWords(byVantage: PreviewFacts['season']['byVantage']): st
  */
 export function seasonCount(season: PreviewFacts['season'], now: number): PreviewCount {
   if (!season.recordOpen) {
-    const opens = dayMonth(seasonRecordOpensMs(currentSeason(now)), 'UTC');
+    // A season date: the calendar day it names (1 Oct), never moved into the viewer's zone.
+    const opens = utcDayMonth(seasonRecordOpensMs(currentSeason(now)));
     return { count: 0, capped: false, sub: `Record begins ${opens}` };
   }
   return { count: season.count, capped: season.capped, sub: vantageWords(season.byVantage) };

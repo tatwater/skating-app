@@ -70,15 +70,20 @@ export interface StopCaption {
   caveat: string | null;
 }
 
-/** `22 Dec 2025` — short, unambiguous, and not locale-guessing about day/month order. */
-export function frameDateLabel(capturedAt: string): string {
+/**
+ * `Dec 22, 2025` — short, unambiguous, and not locale-guessing about day/month order. The capture is
+ * an instant, so it is dated on the viewer's calendar (`timeZone`, the runtime's own when omitted):
+ * a radar pass at 23:30 UTC is the next morning's date for a reader at UTC+14, the same day at
+ * UTC−11, and the day a skater lived it either way.
+ */
+export function frameDateLabel(capturedAt: string, timeZone?: string): string {
   const at = new Date(capturedAt);
   if (Number.isNaN(at.getTime())) return 'unknown date';
   return new Intl.DateTimeFormat('en-US', {
     day: 'numeric',
     month: 'short',
     year: 'numeric',
-    timeZone: 'UTC',
+    timeZone,
   }).format(at);
 }
 
@@ -133,10 +138,10 @@ export function stopCaveat(stop: TimelineStop): string | null {
   return `${Math.round(cloud)}% cloud over the region`;
 }
 
-/** Everything a stop says about itself, assembled. */
-export function stopCaption(stop: TimelineStop): StopCaption {
+/** Everything a stop says about itself, assembled; its date on the viewer's calendar (`timeZone`). */
+export function stopCaption(stop: TimelineStop, timeZone?: string): StopCaption {
   return {
-    date: frameDateLabel(stop.frame.capturedAt),
+    date: frameDateLabel(stop.frame.capturedAt, timeZone),
     source: frameSourceLabel(stop.frame.band),
     caveat: stopCaveat(stop),
   };

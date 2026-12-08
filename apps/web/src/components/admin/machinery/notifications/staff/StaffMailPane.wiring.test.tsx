@@ -147,7 +147,7 @@ describe('the list', () => {
       /Ice watch.*Season watch · Ice watch started.*Every active staff member · 3 of 3/,
     );
     expect(document.body).toHaveTextContent(W.NOBODY);
-    expect(slot('staff-list-title').parentElement).toHaveTextContent('UTC days · newest first');
+    expect(slot('staff-list-title').parentElement).toHaveTextContent('Newest first');
     expect(list()).toHaveTextContent(`All ${STAFF_MAIL.mail.length}`);
   });
 

@@ -77,12 +77,12 @@ export const FailedSweep: Story = {
     // Boxes never sit on a line: each line clear of every box it doesn't own.
     const groups = all(ruler, 'ruler-group').map((g) => g.getBoundingClientRect());
     await expect(groups.every((g) => g.width > 0)).toBe(true);
-    // The list: Sweeps, Removed · last 7 days, the three groups in the board's words, one list.
+    // The list: Sweeps, Removed · last 7 UTC days, the three groups in the board's words, one list.
     await expect(within(canvasElement).getAllByRole('listbox')).toHaveLength(1);
     await expect(all(canvasElement, 'middle-list-section-label').map((h) => h.textContent)).toEqual(
       ['Erases a user', 'Deletes for good', 'Marks expired, keeps the row'],
     );
-    await expect(canvasElement).toHaveTextContent('Removed · last 7 days');
+    await expect(canvasElement).toHaveTextContent('Removed · last 7 UTC days');
     // Sub-lines from the reads: what's waiting, idle until July, the OAuth prune's what.
     await expect(canvasElement).toHaveTextContent(R.IDLE_UNTIL_JULY);
     await expect(canvasElement).toHaveTextContent(R.OAUTH_WHAT);
@@ -212,7 +212,7 @@ export const FailingSince: Story = {
 
 /**
  * The first days after the rollup began keeping work: two days before it read as no record, so the
- * week reads *at least N*, their bars dotted stubs, and *Last 30 days* a floor — never a quiet zero.
+ * week reads *at least N*, their bars dotted stubs, and *Last 30 UTC days* a floor — never a quiet zero.
  */
 export const DaysNotKeptYet: Story = {
   args: { initialJob: 'expire bounties', days: RETENTION_UNRECORDED_DAYS },

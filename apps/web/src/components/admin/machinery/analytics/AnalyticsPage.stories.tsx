@@ -71,17 +71,17 @@ export const WhatWeTrack: Story = {
   play: async ({ canvasElement }) => {
     await expect(slot(canvasElement, 'page-word')).toHaveTextContent(A.TITLE);
     await expect(slot(canvasElement, 'analytics-kicker')).toHaveTextContent('5 crons · on Convex');
-    await expect(slot(canvasElement, 'utc-note')).toHaveTextContent(A.UTC_NOTE);
+    await expect(slot(canvasElement, 'zone-note')).toHaveTextContent('Times in EDT');
     await expect(slot(canvasElement, 'tile-metrics')).toHaveTextContent(
       '4335 rolled up · 2 swept weekly · 5 counted as they happen · 1 catalog',
     );
     await expect(slot(canvasElement, 'tile-rolled')).toHaveTextContent(
-      '14:10Today and yesterday · 35 metrics',
+      '14:10Today and yesterday, UTC · 35 metrics',
     );
     await expect(slot(canvasElement, 'tile-coverage')).toHaveTextContent(
       'Saturday 01:00Next run · 24,953 listed bodies · 5 states',
     );
-    await expect(slot(canvasElement, 'tile-edh')).toHaveTextContent('0 %Measured Mon 3 Aug');
+    await expect(slot(canvasElement, 'tile-edh')).toHaveTextContent('0 %Measured Mon 3 Aug, UTC');
     const list = within(slot(canvasElement, 'analytics-list'));
     await expect(list.getByRole('option', { name: /What we track/ })).toHaveAttribute(
       'aria-selected',

@@ -3,12 +3,12 @@ import { type ReactElement, type ReactNode, useRef, useState } from 'react';
 import { Button } from '@/components/kit/button';
 import { isTextEntry, usePaneKeys } from '@/lib/keys';
 import { cn } from '@/lib/utils';
-
 import { CorpusLanes } from '../corpus/CorpusLanes';
 import type { Count } from '../overview/overviewModel';
 import { type Loadable, loaded } from '../reads/consoleReads';
 import { ConsoleStatus } from '../shell/ConsoleShell';
 import { useColumnsFit, usePaneFocus } from '../shell/columnsFit';
+import { ZoneNote } from '../shell/ZoneNote';
 import { BodiesTable } from './BodiesTable';
 import { BodyPreview, OPEN_LABEL } from './BodyPreview';
 import {
@@ -282,6 +282,7 @@ export function BodiesView({
               {kicker}
             </span>
           )}
+          <ZoneNote now={now} className="ms-auto pb-(--space-0_5)" />
         </div>
         <div ref={tools} data-slot="bodies-tools" className="contents">
           <ListTools

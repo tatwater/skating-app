@@ -13,7 +13,8 @@ import * as N from './notificationsWords';
 
 /**
  * **Machinery › Notifications' head** (board 6.6's band): the page's word and its kicker, the
- * family's needs-a-hand and retrying counts, and once, plainly, that *today* is the UTC day; the five
+ * family's needs-a-hand and retrying counts, and once the viewer's zone (*Times in EST*: every time on
+ * the page is theirs; the day counter's tiles say *today, UTC* on their own labels); the five
  * tiles (N3 (a): the queue read and the day counter only); then the cron strip — Flush · Retry ·
  * Prompt, each its lamp, its name, its schedule and why, its last run's time or its state's word, and
  * *Runs* opening the drawer on its tab. The retry's card carries Health's press (`retryPress`);
@@ -21,6 +22,8 @@ import * as N from './notificationsWords';
  */
 export type NotificationsHeadProps = {
   tiles: readonly HeadTileView[];
+  /** The page's one zone note: *Times in EST*. */
+  zone: string;
   /** The three cards; `null` while the console's summary isn't in (a skeleton). */
   cards: readonly CronCardView[] | null;
   counts: { needsHand: number; retrying: number };
@@ -58,6 +61,7 @@ const WHEN: Record<CronTone, string> = {
 
 export function NotificationsHead({
   tiles,
+  zone,
   cards,
   counts,
   onOpenRuns,
@@ -97,8 +101,8 @@ export function NotificationsHead({
               {F.retrying(counts.retrying)}
             </span>
           )}
-          <span data-slot="utc-note" className="text-fg3">
-            {N.UTC_NOTE}
+          <span data-slot="zone-note" className="text-fg3">
+            {zone}
           </span>
         </span>
       </div>

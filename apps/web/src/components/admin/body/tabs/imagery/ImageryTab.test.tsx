@@ -63,6 +63,7 @@ vi.mock('@/components/useFreezeUpTimeline', () => ({
 import type { Id } from '@skating/convex/dataModel';
 import { ConvexError } from 'convex/values';
 import { resetConsoleReads } from '@/components/admin/reads/consoleReads';
+import { dayMonth } from '@/components/admin/shell/timeWords';
 import { BodyTabHost } from '../../frame/BodyConsoleRoute';
 import { IMAGERY_TAB, ImageryDock, ImageryTab } from './ImageryTab';
 import { granuleOf, MASCOMA_STOPS } from './imageryFixtures';
@@ -253,7 +254,11 @@ describe('ImageryTab', () => {
       </>,
     );
     const card = document.querySelector('[data-slot="pass-card"]') as HTMLElement;
-    expect(within(card).getByText('10 Oct')).toBeVisible();
+    // The live tab writes a pass's day in the viewer's own zone: 15:42 UTC on 10 Oct is the 10th in
+    // New York, the 11th at UTC+14 — whichever zone runs this, the card says that zone's day.
+    expect(
+      within(card).getByText(dayMonth(Date.parse(MASCOMA_STOPS[4]?.frame.capturedAt ?? ''))),
+    ).toBeVisible();
     expect(screen.getByRole('slider', { name: 'Pass' })).toHaveAttribute('aria-valuenow', '5');
     // The season published two bands: the switch offers both.
     expect(screen.getByRole('button', { name: 'Radar' })).toBeVisible();

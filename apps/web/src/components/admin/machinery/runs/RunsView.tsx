@@ -3,10 +3,11 @@ import { type ReactNode, type RefObject, useRef } from 'react';
 import { Button } from '@/components/kit/button';
 import { isTextEntry } from '@/lib/keys';
 import { cn } from '@/lib/utils';
-
 import { InspectorProvider } from '../../inspector/inspectorContext';
 import type { ChainStatus } from '../../reads/joinChain';
 import { useColumnsFit, usePaneFocus } from '../../shell/columnsFit';
+import { zoneNote } from '../../shell/timeWords';
+import { ZoneNote } from '../../shell/ZoneNote';
 import { BACK_TO_LIST, DETAIL_LABEL, RUNS_WORD, runsLaneWords } from '../words/machineryWords';
 import { RunDetail, type RunDetailState, type RunPages } from './RunDetail';
 import { RunList } from './RunList';
@@ -128,7 +129,7 @@ export function RunsView({
       {headNode === undefined ? (
         <div
           data-slot="runs-head"
-          className="flex min-w-0 shrink-0 items-end gap-(--space-3_5) border-0 border-b border-solid border-line px-gutter pt-(--space-4) pb-(--space-3)"
+          className="flex min-w-0 shrink-0 flex-wrap items-end gap-x-(--space-3_5) gap-y-(--space-2) border-0 border-b border-solid border-line px-gutter pt-(--space-4) pb-(--space-3)"
         >
           <h1
             data-slot="page-word"
@@ -142,6 +143,9 @@ export function RunsView({
           >
             {words.kicker}
           </span>
+          <ZoneNote className="shrink-0 overflow-visible pb-(--space-0_5)">
+            {zoneNote(now, timeZone)}
+          </ZoneNote>
         </div>
       ) : (
         // Under a head that spans both columns, the list's own head is the board's *Runs · Newest

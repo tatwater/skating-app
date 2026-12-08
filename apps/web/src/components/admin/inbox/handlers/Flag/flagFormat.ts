@@ -1,4 +1,5 @@
 import { cmToInches, roundTo } from '@skating/core';
+import { clock, dayMonth, utcDayMonth } from '../../../shell/timeWords';
 
 /**
  * **How the flag handler and *Around it* write a time, a distance, a thickness and a count** — pure,
@@ -6,84 +7,19 @@ import { cmToInches, roundTo } from '@skating/core';
  * reader's own zone unless a story pins one.
  */
 
-const MONTHS = [
-  'Jan',
-  'Feb',
-  'Mar',
-  'Apr',
-  'May',
-  'Jun',
-  'Jul',
-  'Aug',
-  'Sep',
-  'Oct',
-  'Nov',
-  'Dec',
-] as const;
-
-const FORMATTERS = new Map<string, Intl.DateTimeFormat>();
-function formatter(timeZone?: string): Intl.DateTimeFormat {
-  const key = timeZone ?? '';
-  let f = FORMATTERS.get(key);
-  if (f === undefined) {
-    f = new Intl.DateTimeFormat('en-GB', {
-      weekday: 'short',
-      day: 'numeric',
-      month: 'numeric',
-      year: 'numeric',
-      hour: '2-digit',
-      minute: '2-digit',
-      hourCycle: 'h23',
-      timeZone,
-    });
-    FORMATTERS.set(key, f);
-  }
-  return f;
-}
-
-/** The calendar parts of `at` in `timeZone`. */
-export function partsOf(at: number, timeZone?: string) {
-  const f = formatter(timeZone).formatToParts(at);
-  const get = (type: string) => f.find((p) => p.type === type)?.value ?? '';
-  return {
-    weekday: get('weekday'),
-    day: Number(get('day')),
-    month: Number(get('month')),
-    year: Number(get('year')),
-    time: `${get('hour')}:${get('minute')}`,
-  };
-}
-
-/** "15:40". */
-export const clock = (at: number, timeZone?: string): string => partsOf(at, timeZone).time;
-
-/** "10 Oct". */
-export function dayMonth(at: number, timeZone?: string): string {
-  const p = partsOf(at, timeZone);
-  return `${p.day} ${MONTHS[p.month - 1]}`;
-}
-
-/** "Sun 11 Oct". */
-export function dayLabel(at: number, timeZone?: string): string {
-  const p = partsOf(at, timeZone);
-  return `${p.weekday} ${p.day} ${MONTHS[p.month - 1]}`;
-}
+export { isoDay as dayKey, weekdayDayMonth as dayLabel } from '../../../shell/timeWords';
+/** "15:40", "10 Oct", "Sun 11 Oct" and a local day's key: the console's one formatter (`shell/timeWords`). */
+export { clock, dayMonth };
 
 /** "10 Oct 18:02". */
 export const dayTime = (at: number, timeZone?: string): string =>
   `${dayMonth(at, timeZone)} ${clock(at, timeZone)}`;
 
-/** A `weatherDays.dayMs` (midnight UTC of a calendar date) as "9 Oct" — a date in no zone. */
-export function utcDayMonth(dayMs: number): string {
-  const d = new Date(dayMs);
-  return `${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]}`;
-}
-
-/** A local calendar key ("2026-10-10"), for grouping by day in the reader's zone. */
-export function dayKey(at: number, timeZone?: string): string {
-  const p = partsOf(at, timeZone);
-  return `${p.year}-${String(p.month).padStart(2, '0')}-${String(p.day).padStart(2, '0')}`;
-}
+/**
+ * A `weatherDays.dayMs` (UTC midnight of the lake's own date) as "9 Oct": the lake's date, read in
+ * UTC, never in the viewer's zone (which would show the day before west of Greenwich).
+ */
+export const lakeDayMonth = utcDayMonth;
 
 /** A skate's time: "15:40–17:05", or "08:40" when only its end is known. */
 export function skateTimes(start: number | null, end: number, timeZone?: string): string {

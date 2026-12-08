@@ -11258,6 +11258,10 @@ the test's record. No name, message, read time or device anywhere (N2).
 **Why:** the boards drew people, messages and reads; the rulings keep the page to what the system did,
 and every number to a read whose cost is bounded.
 
+**Amended by D427 (2026-12-07):** the head no longer says *Today runs midnight to midnight UTC*; it
+says the viewer's zone once (*Times in EST*). The *today* tiles still count the UTC day, since they sit
+beside the counter's UTC-day history, and each says so on its own label.
+
 **Related:** D268, D375, D386, D387, D388, D389, D390.
 
 ## D398 — *What we track* and every metric's home (B01-8h)
@@ -11400,6 +11404,10 @@ and reports in one number (`METRIC_DIGEST_NO_TOTAL`); every metric's description
 
 **Why:** the page answers whether the console's numbers are being written, on time and from whole
 reads, and when not, which and why, without drawing the numbers themselves again.
+
+**Amended by D427 (2026-12-07):** the head says the viewer's zone once instead of *Days run midnight
+to midnight UTC*; a metric's days, the rollup parts' days and the 14-day bars stay UTC days, each
+labeled where it's drawn.
 
 **Related:** D3, D268, D375, D397, D398, D399, D401, D403, D405.
 
@@ -11601,6 +11609,11 @@ the expected time, a pass computed, the last check, the next check, a press) are
 The head says which is which, once: *July's windows and season dates are UTC days · run times are in
 your time zone*. The gates name their check times in UTC, as rules.
 
+**Amended by D427 (2026-12-07):** the head's note becomes the viewer's zone (*Times in EST*); July's
+windows and a season's dates are written as named calendar days (*1–14 July*, *1 Jul 2027*), never
+converted; the gates' and the next check's times are the viewer's clock with the zone, read at the
+check's next occurrence.
+
 **Related:** D406.
 
 ## D422 — A standing seed is drawn by the names its script writes (B01-8h)
@@ -11762,3 +11775,40 @@ A seed refuses only while someone else who can still act holds the grant, so a s
 leaves or is deleted never strands it: the seed can start it again.
 
 **Related:** D217, D226, D227, D252, D268, D409, D413, D414, D423.
+
+## D427 — Stored UTC days are labeled, instants are the viewer's, a lake's weather days are the lake's (B01)
+
+**Decided (2026-12-07, the founder's five rulings for the console-wide time pass, Ma222).**
+1. **Stored per-day counts stay UTC days, labeled *UTC days*** wherever a chart, tile or list is drawn
+   from them: `metricSnapshots` (Analytics, the Overview), `signInDays`, `cronDays` (Health's and a
+   family page's bars), `notificationDays`. A *today* tile beside UTC-day history is the UTC day too,
+   so a page never gives two answers. Every other instant shown as a clock time or a date is in the
+   viewer's zone.
+2. **Season dates and July's windows are named calendar days** (*1–14 July*, *1 July*), never
+   converted — a conversion would start the season on the evening of 30 June in New York. **Check
+   and cron times are the viewer's clock with the zone** (*Daily at 04:50 EST*), read at the time's
+   next occurrence, so a UTC-fixed cron moves an hour at daylight saving as the wall clock does; the
+   crons stay registered in UTC (D346, D350, D379, D401, D412).
+3. **The zone is said once in each page's head** (*Times in EST*, the viewer's short zone name),
+   replacing the pages' UTC notes, except where rule 1 or 4 keeps a UTC label on a chart or tile.
+4. **Provider billing days stay UTC and labeled**: the Open-Meteo meter, OpenRouteService's *today*,
+   Quotas, the cost panel, the Ledger.
+5. **Skater pages are the viewer's zone for every instant**: report and comment times, hazard dates,
+   imagery capture days on the lake sheet. A lake's weather days and nights are the lake's: a
+   `weatherDays.dayMs` is the lake's date at UTC midnight and a weather `startMs` a lake-shifted
+   instant, so they keep their UTC formatter and are never re-cut to the viewer's day.
+
+The console writes every time through one module (`components/admin/shell/timeWords.ts`), whose
+three kinds of day carry distinct names: an instant's (`clock`, `dayMonth`…, the viewer's zone), a
+calendar day's (`calendar…`, in no zone) and a stored UTC or lake day's (`utc…`). Day math for
+storage (core's, the servers' day keys) is untouched.
+
+**Rollovers' *Today's checks*** (the founder, 2026-12-07, at the PR): counted on the UTC day and
+labeled *Today's checks, UTC*. Both checks run just after UTC midnight, so on the viewer's day in New
+York the tile would read *0 of 2* until the evening.
+
+**Why:** the founder reads the console in New York, where a UTC day turns at 7 or 8 pm; a stored
+day can't be re-cut on read, so it is labeled rather than converted, and everything else follows
+the reader's clock.
+
+**Related:** D3, D346, D388, D397, D406, D421.

@@ -164,7 +164,10 @@ describe('OverviewHome', () => {
 
   it('the cost block while it loads holds its place', () => {
     render(<OverviewHome data={{ ...HOME, cost: undefined }} now={NOW} />);
-    expect(screen.getByRole('region', { name: 'By month' })).toHaveAttribute('aria-busy', 'true');
+    expect(screen.getByRole('region', { name: 'By month (UTC)' })).toHaveAttribute(
+      'aria-busy',
+      'true',
+    );
   });
 
   it('draws no Inbox figure while the items’ backfill is still being prepared', () => {
@@ -239,7 +242,10 @@ describe('OverviewHome', () => {
     const cards = document.querySelectorAll('[data-slot="count-card"]');
     expect(cards).toHaveLength(4);
     for (const card of cards) expect(card).toHaveAttribute('aria-busy', 'true');
-    expect(screen.getByRole('region', { name: 'By month' })).toHaveAttribute('aria-busy', 'true');
+    expect(screen.getByRole('region', { name: 'By month (UTC)' })).toHaveAttribute(
+      'aria-busy',
+      'true',
+    );
   });
 
   it('routes every link through the page’s router, and opens a feed row’s target', async () => {

@@ -118,6 +118,7 @@ export function OverviewView({
         value={tab}
         onValueChange={onTabChange}
         heads={heads}
+        now={now}
         tabs={[
           {
             value: 'home',

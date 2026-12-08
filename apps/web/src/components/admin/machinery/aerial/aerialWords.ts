@@ -9,6 +9,7 @@ import {
   NAIP_STATES,
 } from '@skating/core';
 
+import { calendarDayMonthYear } from '../../shell/timeWords';
 import { humanize } from '../runs/runFormat';
 
 /**
@@ -396,16 +397,8 @@ export const KEYS_NOT_REPORTED = 'Their keys weren’t reported';
 export const MAPS_NOT_YET =
   'The console’s maps don’t draw this archive yet. Pointing them at it is the next piece of work.';
 
-/** A day as Afterwards writes a flight: "2 Jun 2018". */
-export function dayWords(iso: string): string {
-  const [y, m, d] = iso.split('-').map(Number);
-  return new Intl.DateTimeFormat('en-GB', {
-    day: 'numeric',
-    month: 'short',
-    year: 'numeric',
-    timeZone: 'UTC',
-  }).format(Date.UTC(y ?? 1970, (m ?? 1) - 1, d ?? 1));
-}
+/** A day as Afterwards writes a flight: "2 Jun 2018" — the calendar day it names, in no zone. */
+export const dayWords = calendarDayMonthYear;
 export const flownWords = (first: string, last: string) => `${dayWords(first)} – ${dayWords(last)}`;
 
 /** Decimal gigabytes, as the write rate's megabytes are (10⁹ bytes): "262", "112". */

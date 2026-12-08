@@ -8,7 +8,8 @@ import * as A from './analyticsWords';
 /**
  * **Machinery › Analytics' head** (board 6.8's band): the page's word and its kicker (*5 crons · on
  * Convex*), the family's needs-a-hand and retrying counts (red and amber are Health's verdicts, the
- * only red on the page), once and plainly that its days are UTC days, then the four tiles on the
+ * only red on the page), once the viewer's zone (*Times in EST*; a stored metric day says *UTC* where
+ * it's drawn), then the four tiles on the
  * kit's ruled row — each its content's width, a phone stacks them; a tile whose read isn't in holds
  * its box as a skeleton.
  */
@@ -16,10 +17,12 @@ export type AnalyticsHeadProps = {
   crons: number;
   counts: { needsHand: number; retrying: number };
   tiles: readonly HeadTile[];
+  /** The page's one zone note: *Times in EST*. */
+  zone: string;
   className?: string;
 };
 
-export function AnalyticsHead({ crons, counts, tiles, className }: AnalyticsHeadProps) {
+export function AnalyticsHead({ crons, counts, tiles, zone, className }: AnalyticsHeadProps) {
   return (
     <header
       data-slot="analytics-head"
@@ -52,8 +55,8 @@ export function AnalyticsHead({ crons, counts, tiles, className }: AnalyticsHead
               {F.retrying(counts.retrying)}
             </span>
           )}
-          <span data-slot="utc-note" className="text-fg3">
-            {A.UTC_NOTE}
+          <span data-slot="zone-note" className="text-fg3">
+            {zone}
           </span>
         </span>
       </div>

@@ -12,6 +12,8 @@ import {
 } from '@skating/core';
 
 import { type AuditAction, type AuditTarget, actionLabel } from '../../shell/actionLabels';
+import { historyWhen } from '../../shell/consoleTime';
+import { dayMonth, dayMonthYear, utcDayMonthYear } from '../../shell/timeWords';
 import { abandonLineOf, mergeUndoWhy, unmergeFactsOf, unmergeLine } from '../../shell/unmergeLine';
 import type { BodyTabKey } from './bodySearch';
 
@@ -112,63 +114,27 @@ export function lengthText(m: number): string {
   return m < 1000 ? `${int.format(m)} m` : `${(m / 1000).toFixed(1)} km`;
 }
 
-const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-
 /**
- * "17 Sep" — the boards' three-letter month. Not `Intl`'s `en-GB` short month, which ICU now
- * writes "Sept" for September.
+ * "17 Sep" — the boards' three-letter month (never ICU's "Sept"), in the viewer's zone unless a
+ * story pins one: the console's one formatter (`shell/timeWords`).
  */
-export function dayMonth(at: number, timeZone?: string): string {
-  const parts = new Intl.DateTimeFormat('en-US', {
-    day: 'numeric',
-    month: 'numeric',
-    timeZone,
-  }).formatToParts(at);
-  const day = parts.find((p) => p.type === 'day')?.value ?? '';
-  const month = Number(parts.find((p) => p.type === 'month')?.value ?? '1');
-  return `${day} ${MONTHS[month - 1] ?? ''}`;
-}
-
-/** The calendar day `at` falls on in `timeZone`, as days since the epoch. */
-function dayNumber(at: number, timeZone?: string): number {
-  const [y, m, d] = new Intl.DateTimeFormat('en-CA', {
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-    timeZone,
-  })
-    .format(at)
-    .split('-')
-    .map(Number);
-  return Date.UTC(y ?? 1970, (m ?? 1) - 1, d ?? 1) / 86_400_000;
-}
+export { dayMonth };
 
 /**
  * A History row's time, as the boards write it: the clock today ("14:41"), the weekday this past
  * week ("Sat"), the day and month before that ("29 Sep") — rows keep day-month, never the year
- * (Review 13 #7). The shell's `historyWhen`, with the boards' three-letter month.
+ * (Review 13 #7). The shell's `historyWhen`.
  */
-export function historyTime(at: number, now: number, timeZone?: string): string {
-  const daysAgo = dayNumber(now, timeZone) - dayNumber(at, timeZone);
-  if (daysAgo === 0) {
-    return new Intl.DateTimeFormat('en-GB', {
-      hour: '2-digit',
-      minute: '2-digit',
-      hourCycle: 'h23',
-      timeZone,
-    }).format(at);
-  }
-  if (daysAgo > 0 && daysAgo <= 6) {
-    return new Intl.DateTimeFormat('en-GB', { weekday: 'short', timeZone }).format(at);
-  }
-  return dayMonth(at, timeZone);
-}
+export const historyTime = historyWhen;
 
 /** A status date in the left panel carries its year: "17 Sep 2026" (Review 13 #7). */
-export function statusDate(at: number, timeZone?: string): string {
-  const year = new Intl.DateTimeFormat('en-US', { year: 'numeric', timeZone }).format(at);
-  return `${dayMonth(at, timeZone)} ${year}`;
-}
+export const statusDate = dayMonthYear;
+
+/**
+ * A calendar day stored at its UTC midnight (a record's day, a season's 1 July, a dataset's
+ * capture day) as "17 Sep 2026": the day it names, never moved into the viewer's zone.
+ */
+export const recordDate = utcDayMonthYear;
 
 /** Staff are named by first name on the console (the founder's cast). */
 export function firstName(displayName: string): string {

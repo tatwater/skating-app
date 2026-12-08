@@ -12,7 +12,13 @@ import {
   parseSarGranuleId,
 } from '@skating/core';
 import type { FunctionArgs, FunctionReturnType } from 'convex/server';
-
+import {
+  calendarWeekdayDayMonth,
+  clock,
+  dayMonth,
+  dayNumber,
+  weekdayDayMonth,
+} from '../../shell/timeWords';
 import { cronReading } from '../crons/cronModel';
 import { laneHealthOf } from '../laneHealth';
 
@@ -332,55 +338,27 @@ export function imageryLaneTailOf(raw: unknown): ImageryLaneTail | undefined {
 // ── Days and times, as the page writes them ────────────────────────────────────────────────────
 
 /** "Sat 3 Oct": an instant's day in `timeZone`. */
-export function dayWords(at: number, timeZone?: string): string {
-  const parts = new Intl.DateTimeFormat('en-GB', {
-    weekday: 'short',
-    day: 'numeric',
-    month: 'short',
-    timeZone,
-  }).formatToParts(at);
-  const get = (t: string) => parts.find((p) => p.type === t)?.value ?? '';
-  return `${get('weekday')} ${get('day')} ${get('month')}`;
-}
+export const dayWords = weekdayDayMonth;
 
 /** "Today", "Yesterday", else "Sat 3 Oct": an instant's day beside the reader's now. */
 export function relativeDay(at: number, now: number, timeZone?: string): string {
-  const key = (x: number) =>
-    new Intl.DateTimeFormat('en-CA', {
-      year: 'numeric',
-      month: '2-digit',
-      day: '2-digit',
-      timeZone,
-    }).format(x);
-  const today = key(now);
-  if (key(at) === today) return TODAY;
   // Yesterday by the calendar, never `now` less 24 hours: the day after a 23-hour day (DST), that
   // lands two days back for the first hour.
-  if (key(at) === addDaysIso(today, -1)) return YESTERDAY;
+  const days = dayNumber(now, timeZone) - dayNumber(at, timeZone);
+  if (days === 0) return TODAY;
+  if (days === 1) return YESTERDAY;
   return dayWords(at, timeZone);
 }
 
 /** "3 Oct": an instant's day in `timeZone`, without its weekday. */
-export function shortDayWords(at: number, timeZone?: string): string {
-  return new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', timeZone }).format(at);
-}
+export const shortDayWords = dayMonth;
 
-/** "Sat 3 Oct" for a calendar day the watch stored (`YYYY-MM-DD`), read in UTC: a label, not an instant. */
-export function isoDayWords(iso: string): string {
-  const at = Date.parse(`${iso}T12:00:00Z`);
-  return Number.isFinite(at) ? dayWords(at, 'UTC') : iso;
-}
+/** "Sat 3 Oct" for a calendar day the watch stored (`YYYY-MM-DD`): the day it names, in no zone. */
+export const isoDayWords = calendarWeekdayDayMonth;
 
 /** "12 Oct 22:51": a capture or a spawn, in `timeZone`. */
 export function dayClock(at: number, timeZone?: string): string {
-  const day = shortDayWords(at, timeZone);
-  const time = new Intl.DateTimeFormat('en-GB', {
-    hour: '2-digit',
-    minute: '2-digit',
-    hourCycle: 'h23',
-    timeZone,
-  }).format(at);
-  return `${day} ${time}`;
+  return `${dayMonth(at, timeZone)} ${clock(at, timeZone)}`;
 }
 
 // ── The sentinels' lows, for the waiting page ──────────────────────────────────────────────────

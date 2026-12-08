@@ -321,9 +321,9 @@ describe('when it was last written', () => {
     expect(lastWrittenWords(row, 'Asia/Tokyo')).toBe('Thu 15 Oct · 03:10');
     expect(lastWrittenWords(row, 'Pacific/Honolulu')).toBe('Wed 14 Oct · 08:10');
   });
-  it('is the day alone for the weekly sweep, a counter and the catalog', () => {
+  it('is the UTC day alone, said so, for the weekly sweep, a counter and the catalog', () => {
     for (const metric of ['state_coverage', 'flag_dispositions', 'catalog_edh_coverage'] as const) {
-      expect(lastWrittenWords({ ...row, metric }, 'Asia/Tokyo')).toBe('Wed 14 Oct');
+      expect(lastWrittenWords({ ...row, metric }, 'Asia/Tokyo')).toBe('Wed 14 Oct, UTC');
     }
   });
   it('is a dash for a metric never written', () => {

@@ -55,7 +55,8 @@ export const Digest: Story = {
   play: async ({ canvasElement }) => {
     await expect(slot(canvasElement, 'page-word')).toHaveTextContent(N.TITLE);
     await expect(slot(canvasElement, 'notifications-kicker')).toHaveTextContent(N.KICKER);
-    await expect(slot(canvasElement, 'utc-note')).toHaveTextContent(N.UTC_NOTE);
+    await expect(slot(canvasElement, 'zone-note')).toHaveTextContent('Times in EDT');
+    await expect(slot(canvasElement, 'tile-push')).toHaveTextContent('Push · today, UTC');
     await expect(slot(canvasElement, 'tile-queue')).toHaveTextContent(/4\s*rows/);
     await expect(slot(canvasElement, 'tile-queue')).toHaveTextContent(
       '1 settling · 3 wait for 8 pm',

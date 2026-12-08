@@ -207,17 +207,32 @@ describe('times and days', () => {
     );
   });
 
-  test('a fixed-time cron: its cadence and next run in the viewer’s clock, the UTC time its tooltip', () => {
+  test('a fixed-time cron: its cadence and next run in the viewer’s clock, its time with the zone its tooltip', () => {
     const r = weatherReading(APPEND_CRON, NOW);
     expect(scheduleLine(APPEND_CRON, r, ZONE)).toEqual({
       parts: ['Daily', 'next 02:00'],
-      title: 'Runs at 07:00 UTC',
+      title: 'Runs at 02:00 EST',
     });
     const w = weatherReading(WALK_CRON, NOW);
     expect(scheduleLine(WALK_CRON, w, ZONE)).toEqual({
       parts: ['Weekly', 'next Sunday 00:00', 'and after each load'],
-      title: 'Runs at Sunday 05:00 UTC',
+      title: 'Runs at Sunday 00:00 EST',
     });
+  });
+
+  test('with no next run known, the tooltip reads the time after now; with neither, none', () => {
+    expect(scheduleLine(APPEND_CRON, { at: null, nextAt: null }, ZONE, NOW).title).toBe(
+      'Runs at 02:00 EST',
+    );
+    expect(scheduleLine(APPEND_CRON, { at: null, nextAt: null }, 'Etc/GMT-14', NOW).title).toBe(
+      'Runs at 21:00 GMT+14',
+    );
+    expect(scheduleLine(APPEND_CRON, { at: null, nextAt: null }, ZONE).title).toBeNull();
+    // A summer next run reads in daylight time.
+    const july = Date.UTC(2027, 6, 14, 7, 0);
+    expect(scheduleLine(APPEND_CRON, { at: null, nextAt: july }, ZONE).title).toBe(
+      'Runs at 03:00 EDT',
+    );
   });
 
   test('an interval cron: its interval and its last tick, never a next-run time', () => {

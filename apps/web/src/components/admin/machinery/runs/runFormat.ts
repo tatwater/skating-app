@@ -17,36 +17,8 @@ const HOUR = 60 * MINUTE;
 /** A whole number as the console writes it: "9,412". */
 export const count = (n: number) => n.toLocaleString('en-US');
 
-/** A wall-clock time in `timeZone`: "12:58". */
-export function clock(at: number, timeZone?: string): string {
-  return new Intl.DateTimeFormat('en-GB', {
-    hour: '2-digit',
-    minute: '2-digit',
-    hourCycle: 'h23',
-    timeZone,
-  }).format(at);
-}
-
-/** A log line's time in `timeZone`, to the second: "13:26:04". */
-export function clockSeconds(at: number, timeZone?: string): string {
-  return new Intl.DateTimeFormat('en-GB', {
-    hour: '2-digit',
-    minute: '2-digit',
-    second: '2-digit',
-    hourCycle: 'h23',
-    timeZone,
-  }).format(at);
-}
-
-/** A calendar date in `timeZone`, as a source's build date is written: "2026-10-11". */
-export function isoDay(at: number, timeZone?: string): string {
-  return new Intl.DateTimeFormat('en-CA', {
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-    timeZone,
-  }).format(at);
-}
+/** The clock and a source's build date, as the console writes every time (`shell/timeWords`). */
+export { clock, clockSeconds, isoDay } from '../../shell/timeWords';
 
 /** A value with its unit, for a stat (the unit set in the gray slot). */
 export type Part = { value: string; unit: string };

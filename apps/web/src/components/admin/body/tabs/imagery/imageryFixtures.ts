@@ -28,7 +28,7 @@ export const granuleOf = (day: number) => `S2B_MSIL2A_202610${String(day).padSta
 export const MASCOMA_STOPS: TimelineStop[] = PASSES.map((p) => ({
   frame: {
     granuleId: granuleOf(p.day),
-    // Mid-morning over New England: the same UTC day as the local one.
+    // Mid-morning over New England: the same day in New York as in UTC.
     capturedAt: `2026-10-${String(p.day).padStart(2, '0')}T15:42:00Z`,
     cloudCoverPct: Math.round((1 - p.clear) * 100),
     bodies: 412,
@@ -45,7 +45,10 @@ export const MASCOMA_OVERRIDES: Record<string, PassOverride> = {
   [granuleOf(11)]: { verdict: 'show', by: 'Teagan', at: new Date(2026, 9, 12, 12, 0).getTime() },
 };
 
-export const MASCOMA_PASSES = passRows(MASCOMA_STOPS, MASCOMA_OVERRIDES);
+/** The boards' zone: a pass's day is the viewer's, pinned so every runner draws the same day. */
+export const MASCOMA_ZONE = 'America/New_York';
+
+export const MASCOMA_PASSES = passRows(MASCOMA_STOPS, MASCOMA_OVERRIDES, MASCOMA_ZONE);
 
 /** A pass whose manifest hasn't landed: coverage inferred, nothing measured. */
 export const INFERRED_STOP: TimelineStop = {

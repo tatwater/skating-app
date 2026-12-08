@@ -6,7 +6,8 @@ import {
 } from '@skating/core';
 
 import type { Completeness } from '../body/completeness';
-import { type Count, clockTime, countText, DAY, dayMonth } from '../overview/overviewModel';
+import { type Count, countText } from '../overview/overviewModel';
+import { clock, dayMonth, dayNumber, weekday } from '../shell/timeWords';
 
 /**
  * The Bodies library as data: what a row of the list is, what the preview reads, the columns and
@@ -145,25 +146,16 @@ export function acresText(areaSqM: number): string {
   return Math.round(acres).toLocaleString('en-US');
 }
 
-const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'] as const;
-
-/** Local midnight of the day `at` falls on. */
-function startOfDay(at: number): number {
-  const d = new Date(at);
-  d.setHours(0, 0, 0, 0);
-  return d.getTime();
-}
-
 /**
  * When a row last changed, as the board's *Changed* column writes it: the clock today ("11:20"),
  * the weekday within the six days before ("Wed"), the day and month before that ("19 Sep").
  * Calendar days in the reader's zone; a change stamped ahead of the clock reads as today.
  */
-export function changedWhen(at: number, now: number): string {
-  const daysAgo = Math.round((startOfDay(now) - startOfDay(at)) / DAY);
-  if (daysAgo <= 0) return clockTime(at);
-  if (daysAgo <= 6) return WEEKDAYS[new Date(at).getDay()] as string;
-  return dayMonth(at);
+export function changedWhen(at: number, now: number, timeZone?: string): string {
+  const daysAgo = dayNumber(now, timeZone) - dayNumber(at, timeZone);
+  if (daysAgo <= 0) return clock(at, timeZone);
+  if (daysAgo <= 6) return weekday(at, timeZone);
+  return dayMonth(at, timeZone);
 }
 
 /** A count of asks as the board writes it: "—" for none, the number otherwise ("3+" a floor). */

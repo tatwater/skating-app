@@ -1,3 +1,5 @@
+import { clock, clockSeconds, dayMonth, dayNumber, weekday } from '../shell/timeWords';
+
 /**
  * The Overview's Home tab as data: the view models its blocks draw, and the pure rules that turn
  * the server's reads into them — counts that say when they were capped, the ages a list row reads
@@ -47,66 +49,23 @@ const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 export const DAY = 24 * HOUR;
 
-const pad2 = (n: number) => String(n).padStart(2, '0');
-const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'] as const;
-const MONTHS = [
-  'Jan',
-  'Feb',
-  'Mar',
-  'Apr',
-  'May',
-  'Jun',
-  'Jul',
-  'Aug',
-  'Sep',
-  'Oct',
-  'Nov',
-  'Dec',
-] as const;
+/** "14:41": the time of day in the viewer's zone (or `timeZone`), 24-hour. */
+export const clockTime = (at: number, timeZone?: string): string => clock(at, timeZone);
 
-/** "14:41" — the local time of day, 24-hour. */
-export function clockTime(at: number): string {
-  const d = new Date(at);
-  return `${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
-}
-
-/** "14:42:31" — to the second (the live mark's *Last checked*). */
-export function clockSeconds(at: number): string {
-  const d = new Date(at);
-  return `${clockTime(at)}:${pad2(d.getSeconds())}`;
-}
-
-/** "3 Oct" — a table cell's date: day and month, no year. */
-export function dayMonth(at: number): string {
-  const d = new Date(at);
-  return `${d.getDate()} ${MONTHS[d.getMonth()]}`;
-}
-
-/** The month's short name ("Oct") for a `YYYY-MM` key or an instant. */
-export function monthName(at: number): string {
-  return MONTHS[new Date(at).getMonth()] ?? '';
-}
-
-/** Local midnight of the day `at` falls on. */
-function startOfDay(at: number): number {
-  const d = new Date(at);
-  d.setHours(0, 0, 0, 0);
-  return d.getTime();
-}
+/** "14:42:31" — to the second (the live mark's *Last checked*), and "3 Oct" — a table cell's date. */
+export { clockSeconds, dayMonth };
 
 /**
  * When a feed row happened, as the board writes it: the time alone today ("14:41"), the weekday and
  * time within the last six days ("Sat 22:14"), the date before that ("3 Oct"). Calendar days in the
- * viewer's zone, so "today" turns over at their midnight, not 24 hours on.
+ * viewer's zone, so "today" turns over at their midnight, not 24 hours on (a daylight-saving day of
+ * 23 or 25 hours is still one day).
  */
-export function feedWhen(at: number, now: number): string {
-  const today = startOfDay(now);
-  const day = startOfDay(at);
-  if (day >= today) return clockTime(at);
-  // Calendar days apart, rounded: a DST change makes one day 23 or 25 hours long.
-  const daysAgo = Math.round((today - day) / DAY);
-  if (daysAgo <= 6) return `${WEEKDAYS[new Date(at).getDay()]} ${clockTime(at)}`;
-  return dayMonth(at);
+export function feedWhen(at: number, now: number, timeZone?: string): string {
+  const daysAgo = dayNumber(now, timeZone) - dayNumber(at, timeZone);
+  if (daysAgo <= 0) return clock(at, timeZone);
+  if (daysAgo <= 6) return `${weekday(at, timeZone)} ${clock(at, timeZone)}`;
+  return dayMonth(at, timeZone);
 }
 
 // ── Heads: what needs a person, what needs a hand ────────────────────────────────────────────

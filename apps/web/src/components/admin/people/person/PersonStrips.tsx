@@ -294,7 +294,10 @@ function StaffStripCells({
           data-fact="decision-weeks"
           className="flex min-w-0 flex-col gap-(--space-1)"
         >
-          <span className={KICK}>Decisions · {plural(bars.length || 9, 'week', 'weeks')}</span>
+          {/* The server counts the weeks by UTC day, so the strip says so (stored days stay UTC). */}
+          <span className={KICK}>
+            Decisions · {plural(bars.length || 9, 'UTC week', 'UTC weeks')}
+          </span>
           {value === null ? (
             <span className="text-trim text-assist leading-list text-fg3">
               {stats === undefined ? WORDS.loading : WORDS.couldNotRead}

@@ -92,7 +92,8 @@ export const AtRest: Story = {
   play: async ({ canvasElement }) => {
     await expect(slot(canvasElement, 'page-word')).toHaveTextContent(R.TITLE);
     await expect(slot(canvasElement, 'rollovers-kicker')).toHaveTextContent(R.KICKER);
-    await expect(slot(canvasElement, 'utc-note')).toHaveTextContent(R.UTC_NOTE);
+    await expect(slot(canvasElement, 'zone-note')).toHaveTextContent('Times in EDT');
+    await expect(slot(canvasElement, 'tile-checks')).toHaveTextContent('Today’s checks, UTC');
     await expect(slot(canvasElement, 'tile-checks')).toHaveTextContent(`2 of 2${R.WONT_ACT}`);
     await expect(slot(canvasElement, 'tile-july')).toHaveTextContent(
       'Didn’t runStanding didn’t run · recurrence didn’t run',

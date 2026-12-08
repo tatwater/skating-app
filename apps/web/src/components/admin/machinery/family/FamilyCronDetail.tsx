@@ -15,7 +15,7 @@ import * as F from './familyWords';
 
 /**
  * **The selected cron** (board 6.9's detail): its head (its title, its schedule — a fixed-time cron's
- * next run in the viewer's clock, the registry's UTC time its tooltip — and its verdict's badge), the
+ * next run in the viewer's clock, its time with the zone its tooltip — and its verdict's badge), the
  * scaffold's stats (*Last run*, *Last clean run*, *Last 30 days*) then the family's, the family's
  * sections, its runs, and the action bar floating at its foot. The runs and the bar come in drawn
  * (the page's wired pane and press; a story's fixtures), so the detail reads nothing itself.

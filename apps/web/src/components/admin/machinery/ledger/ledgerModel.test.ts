@@ -584,3 +584,9 @@ describe('the empty fixture, as the page first opens', () => {
     ).toBe(true);
   });
 });
+
+describe('the head’s zone note', () => {
+  test('names the viewer’s zone for its times and says billing days are UTC', () => {
+    expect(L.zoneNote('EST')).toBe('Times in EST · billing days in UTC');
+  });
+});

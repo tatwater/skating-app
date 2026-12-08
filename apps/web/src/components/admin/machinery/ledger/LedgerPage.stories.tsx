@@ -77,6 +77,9 @@ export const Filled: Story = {
     await expect(slot(canvasElement, 'ledger-kicker')).toHaveTextContent(
       'Metered + invoiced · Last changed',
     );
+    await expect(slot(canvasElement, 'zone-note')).toHaveTextContent(
+      /^Times in E[SD]T · billing days in UTC$/,
+    );
     const t = FILLED_LEDGER.season.totals;
     await expect(slot(canvasElement, 'ledger-stat-season')).toHaveTextContent(
       dollars(t.countedCents),

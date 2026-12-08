@@ -29,13 +29,15 @@ const stop = (over: Partial<TimelineStop> = {}): TimelineStop => ({
 
 describe('frameDateLabel', () => {
   it('reads unambiguously, without guessing day/month order', () => {
-    expect(frameDateLabel('2025-12-22T15:51:05Z')).toBe('Dec 22, 2025');
+    expect(frameDateLabel('2025-12-22T15:51:05Z', 'America/New_York')).toBe('Dec 22, 2025');
   });
 
-  it('⚠ formats in UTC, so a late-afternoon pass does not slide to the previous day', () => {
-    // Sentinel-2 crosses mid-morning local, but radar passes are often after 22:00 UTC. Formatting in
-    // the viewer's zone would date those a day earlier west of Greenwich, and the date is the content.
-    expect(frameDateLabel('2025-11-02T22:51:23Z')).toBe('Nov 2, 2025');
+  it('dates the capture on the viewer’s calendar, not the UTC one', () => {
+    // A radar pass at 23:30 UTC is the next morning at UTC+14 and the same afternoon at UTC−11.
+    expect(frameDateLabel('2025-11-02T23:30:00Z', 'UTC')).toBe('Nov 2, 2025');
+    expect(frameDateLabel('2025-11-02T23:30:00Z', 'Etc/GMT-14')).toBe('Nov 3, 2025');
+    expect(frameDateLabel('2025-11-02T23:30:00Z', 'Etc/GMT+11')).toBe('Nov 2, 2025');
+    expect(frameDateLabel('2025-11-02T22:51:23Z', 'America/New_York')).toBe('Nov 2, 2025');
   });
 
   it('says so rather than rendering Invalid Date', () => {
@@ -115,6 +117,7 @@ describe('stopCaption', () => {
     expect(
       stopCaption(
         stop({ stats: { waterBodyId: 'x', coveragePct: 1, clearPct: 0.5, pixels: 4107 } }),
+        'America/New_York',
       ),
     ).toEqual({
       date: 'Dec 22, 2025',

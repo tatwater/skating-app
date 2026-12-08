@@ -85,9 +85,9 @@ export const OnThePage: Story = {
       'Catalogs1',
     ]);
     await expect(slot(pane, 'tracking-head')).toHaveTextContent(T.ALL_ON_TIME);
-    // Days are UTC days, said once on the page: in its head, not again at the table.
-    await expect(slot(canvasElement, 'utc-note')).toBeVisible();
-    await expect(pane).not.toHaveTextContent(/UTC days$|Days are UTC/);
+    // The viewer's zone is named once, in the head; no UTC note is said for the page.
+    await expect(slot(canvasElement, 'zone-note')).toBeVisible();
+    await expect(pane).not.toHaveTextContent(/Days are UTC|midnight to midnight/);
     // No six charts, no inbox tile, no per-row trend.
     await expect(canvasElement).not.toHaveTextContent(/Last 14 days|Waiting in the inbox/);
     await plain(canvasElement);
@@ -184,12 +184,13 @@ export const EveryState: Story = {
     await expect(
       slot(row(canvasElement, 'report_rejected_future_skate'), 'metric-last'),
     ).toHaveTextContent(T.NONE);
-    // A six-hourly row's last write: its UTC day and the viewer's clock (New York, pinned).
+    // A six-hourly row's last write: its day and clock in the viewer's zone (New York, pinned); a
+    // weekly one's stored UTC day, said so.
     await expect(slot(row(canvasElement, 'reports_created'), 'metric-last')).toHaveTextContent(
       'Wed 14 Oct · 14:10',
     );
     await expect(slot(row(canvasElement, 'state_coverage'), 'metric-last')).toHaveTextContent(
-      /^Sat 10 Oct$/,
+      /^Sat 10 Oct, UTC$/,
     );
     await plain(canvasElement);
     await noRed(canvasElement);

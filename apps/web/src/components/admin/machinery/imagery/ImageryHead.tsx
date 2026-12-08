@@ -4,6 +4,8 @@ import { Button } from '@/components/kit/button';
 import { Note } from '@/components/kit/note';
 import { StatGrid, StatTile } from '@/components/kit/stat-tile';
 import { cn } from '@/lib/utils';
+import { zoneNote } from '../../shell/timeWords';
+import { ZoneNote } from '../../shell/ZoneNote';
 import type { ImageryRunsTab } from '../imagerySearch';
 import { clock } from '../runs/runFormat';
 import { CronCard } from './crons';
@@ -91,6 +93,9 @@ export function ImageryHead({
         >
           {W.headKicker(seasonWords(view.season))}
         </span>
+        <ZoneNote className="shrink-0 overflow-visible pb-(--space-0_5)">
+          {zoneNote(now, timeZone)}
+        </ZoneNote>
         <span className="ms-auto shrink-0">
           <Button
             variant="link"

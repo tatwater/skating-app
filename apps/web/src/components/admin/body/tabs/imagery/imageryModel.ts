@@ -7,6 +7,7 @@ import {
   stopCaveat,
   type TimelineStop,
 } from '@skating/core';
+import { dayMonth, dayMonthYear, weekday } from '../../../shell/timeWords';
 
 /**
  * Body › Imagery's arithmetic: one row per satellite pass over the body this winter, how it fared
@@ -66,27 +67,23 @@ export type PassRow = {
 
 const pct = (fraction: number) => Math.round(fraction * 100);
 
-/*
- * A pass's day is its UTC day, as the archive files it (a pass over New England is mid-morning,
- * the same day locally). Written day-first, the console's way ("13 Oct 2026") — core's
- * `frameDateLabel` documents that form but its en-US format writes "Oct 13, 2026".
+/**
+ * A pass's day, written day-first, the console's way ("13 Oct 2026"): the day its capture instant
+ * falls on in the viewer's zone (`timeZone`, the viewer's own when absent). A pass over New England
+ * is mid-morning, so it's the same day as the archive's UTC one for a reader there.
+ * `{ day: '13 Oct', weekday: 'Tue', date: '13 Oct 2026' }`; an unreadable instant says so.
  */
-const PASS_DAY = new Intl.DateTimeFormat('en-US', {
-  weekday: 'short',
-  day: 'numeric',
-  month: 'short',
-  year: 'numeric',
-  timeZone: 'UTC',
-});
-
-/** `{ day: '13 Oct', weekday: 'Tue', date: '13 Oct 2026' }`; an unreadable instant says so. */
-export function passDay(capturedAt: string): { day: string; weekday: string; date: string } {
+export function passDay(
+  capturedAt: string,
+  timeZone?: string,
+): { day: string; weekday: string; date: string } {
   const at = Date.parse(capturedAt);
   if (Number.isNaN(at)) return { day: 'Unknown date', weekday: '', date: 'Unknown date' };
-  const parts = PASS_DAY.formatToParts(at);
-  const get = (t: string) => parts.find((p) => p.type === t)?.value ?? '';
-  const day = `${get('day')} ${get('month')}`;
-  return { day, weekday: get('weekday'), date: `${day} ${get('year')}` };
+  return {
+    day: dayMonth(at, timeZone),
+    weekday: weekday(at, timeZone),
+    date: dayMonthYear(at, timeZone),
+  };
 }
 
 /** Who sees a pass: the gates, then a person's call over them. */
@@ -102,6 +99,7 @@ export const isShown = (seen: PassSeen) => seen === 'shown' || seen === 'shown-a
 export function passRows(
   stops: readonly TimelineStop[],
   overrides: Readonly<Record<string, PassOverride>> = {},
+  timeZone?: string,
 ): PassRow[] {
   return stops.map((stop) => {
     const id = stop.frame.granuleId;
@@ -112,7 +110,7 @@ export function passRows(
       id,
       capturedAt: stop.frame.capturedAt,
       key: stop.frame.key,
-      ...passDay(stop.frame.capturedAt),
+      ...passDay(stop.frame.capturedAt, timeZone),
       band: stop.frame.band,
       source: frameSourceLabel(stop.frame.band),
       cloudPct: clear === null ? null : 100 - pct(clear),

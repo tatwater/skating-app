@@ -20,6 +20,7 @@ import {
 } from '@skating/core';
 
 import { shortAge } from '@/lib/ages';
+import { clock, dayMonth, sameDay, utcWeekday, weekday, zoneNote } from '../../shell/timeWords';
 import { healthLine } from '../crons/CronCard';
 import { scheduleWords, shortWhen } from '../crons/cronFormat';
 import { type CronReading, type CronWork, cronReading } from '../crons/cronModel';
@@ -35,7 +36,6 @@ import {
   type HealthWeekView,
   isHealthRunnable,
 } from '../machineryTypes';
-import { clock } from '../runs/runFormat';
 import {
   type MeterFacts,
   type MeterHistoryView,
@@ -168,7 +168,7 @@ export type QuotasLedgerView = {
 export type EveryJobRow = {
   key: string;
   title: string;
-  /** *Every 6 hours*, *Daily at 07:00 UTC*, *By hand*. */
+  /** *Every 6 hours*, *Daily at 02:00 EST* (the viewer's clock at its next run), *By hand*. */
   schedule: string;
   verdict: HealthVerdict;
   /** The last recorded tick (or run), `null` for none. */
@@ -193,6 +193,8 @@ export type HealthPageView = {
   /** *53 crons on Convex · N by hand*: the laptop's runs and the by-hand passes owed. */
   cronCount: number;
   byHand: number;
+  /** The head's one zone note: *Times in EST* (the bars are UTC days, and say so themselves). */
+  zone: string;
   /** The callouts' counts: every red and amber row of *Needs a look* (crons and laptop runs). */
   counts: HealthSummaryView['counts'];
   callouts: { red: CalloutPart[]; amber: CalloutPart[] };
@@ -321,7 +323,7 @@ function cronDetail(
   if (line !== null) parts.push(line);
   else if (reading.state === 'late' && reading.at !== null)
     parts.push(H.lateLine(when(reading.at)));
-  else parts.push(scheduleWords(cron.schedule));
+  else parts.push(scheduleWords(cron.schedule, inputs.now, inputs.timeZone));
   const failing = ['failed', 'cutOff', 'retrying', 'stalled'] as const;
   const error = (failing as readonly string[]).includes(reading.state)
     ? errorPart(cron.lastError)
@@ -500,9 +502,8 @@ export function calloutsOf(rows: readonly NeedsALookRow[]): HealthPageView['call
 
 // ── The bars ───────────────────────────────────────────────────────────────────────────────────
 
-/** A UTC day's weekday, short: *Wed*. */
-const weekdayOf = (day: number) =>
-  new Intl.DateTimeFormat('en-US', { weekday: 'short', timeZone: 'UTC' }).format(day);
+/** A stored UTC day's weekday, short: *Wed* (the bars are the rollup's UTC days, labeled so). */
+const weekdayOf = utcWeekday;
 
 type DayJob = HealthWeekView['today']['jobs'][number];
 
@@ -694,7 +695,7 @@ export function heartbeatsOf(
             ? H.WITHIN_THE_HOUR
             : fastest === null
               ? H.NO_TICK_YET
-              : scheduleWords(fastest.schedule),
+              : scheduleWords(fastest.schedule, inputs.now, inputs.timeZone),
     };
   });
 }
@@ -823,7 +824,7 @@ export function familiesOf(
       rows.push({
         key: job,
         title: cron.title,
-        schedule: scheduleWords(cron.schedule),
+        schedule: scheduleWords(cron.schedule, inputs.now, inputs.timeZone),
         verdict: cron.verdict,
         lastAt: lastTickOf(cron),
         link: rowLinkOf(job),
@@ -862,15 +863,10 @@ export function splitColumns<T extends { rows: readonly unknown[] }>(
 export function lastRunWords(at: number | null, now: number, timeZone?: string): string {
   if (at === null) return '—';
   if (now - at < HOUR) return shortAge(now - at);
-  const day = (x: number) =>
-    new Intl.DateTimeFormat('en-CA', { dateStyle: 'short', timeZone }).format(x);
   const time = clock(at, timeZone);
-  if (day(at) === day(now)) return time;
-  if (now - at < 6 * DAY) {
-    const weekday = new Intl.DateTimeFormat('en-US', { weekday: 'short', timeZone }).format(at);
-    return `${weekday} ${time}`;
-  }
-  return new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', timeZone }).format(at);
+  if (sameDay(at, now, timeZone)) return time;
+  if (now - at < 6 * DAY) return `${weekday(at, timeZone)} ${time}`;
+  return dayMonth(at, timeZone);
 }
 
 // ── The page ───────────────────────────────────────────────────────────────────────────────────
@@ -882,6 +878,7 @@ export function healthPageOf(inputs: HealthPageInputs): HealthPageView {
   const quotas = quotasOf(inputs);
   return {
     cronCount: inputs.summary.crons.length,
+    zone: zoneNote(inputs.now, inputs.timeZone),
     byHand: laptop.length + owedRowsOf(inputs).length,
     // The frame's one count (the rail badge's, the Health lane's, the Overview card's).
     counts: machineryCounts(inputs.summary) ?? { needsHand: 0, retrying: 0 },

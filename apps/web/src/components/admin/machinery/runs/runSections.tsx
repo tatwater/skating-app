@@ -8,6 +8,7 @@ import { Section } from '@/components/kit/section-slug';
 import { cn } from '@/lib/utils';
 
 import { useInspectorContext } from '../../inspector/inspectorContext';
+import { utcDayKey } from '../../shell/timeWords';
 import { RUN_WORDS as W } from '../words/runWords';
 import {
   type Count,
@@ -17,7 +18,6 @@ import {
   formatBytes,
   groupCounts,
   humanize,
-  isoDay,
   type Stage,
   stripPrefix,
   TOTALS,
@@ -174,8 +174,9 @@ function TallyGroup({ group }: { group: CountGroup }) {
 export function stageFacts(stage: Stage): string {
   const parts: string[] = [];
   if (stage.detail?.startsWith('MISSING')) parts.push(W.missing);
-  // A source's build date is a calendar date (a publisher's), stored at its UTC midnight.
-  if (stage.sourceAt !== undefined) parts.push(isoDay(stage.sourceAt, 'UTC'));
+  // A source's build date is a calendar date (a publisher's), stored at its UTC midnight: written
+  // from that UTC day, never moved into the viewer's.
+  if (stage.sourceAt !== undefined) parts.push(utcDayKey(stage.sourceAt));
   if (stage.bytes !== undefined) parts.push(formatBytes(stage.bytes));
   const sum = stage.sha256 !== undefined ? 'sha' : stage.md5 !== undefined ? 'md5' : null;
   if (stage.checksumVerified === true) parts.push(`${sum ?? 'checksum'} ${W.checksumOk}`);

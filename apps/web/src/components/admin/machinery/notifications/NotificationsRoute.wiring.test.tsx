@@ -246,7 +246,12 @@ describe('the reads', () => {
 describe('the page', () => {
   it('the head, the three cards from the summary, and the digest hour in the status bar', () => {
     mount();
-    expect(slot('utc-note')).toHaveTextContent(N.UTC_NOTE);
+    // The viewer's zone, named once (the route reads the browser's); the day counter's tiles keep
+    // the UTC day and say so on their own labels.
+    expect(slot('zone-note').textContent).toMatch(/^Times in \S+$/);
+    expect(document.querySelector('[data-slot="utc-note"]')).toBeNull();
+    expect(slot('tile-inboxes')).toHaveTextContent(N.TILE_INBOXES);
+    expect(N.TILE_INBOXES).toMatch(/today, UTC$/);
     const cards = [...document.querySelectorAll<HTMLElement>('[data-slot="cron-card"]')];
     expect(cards.map((c) => c.dataset.job)).toEqual([
       'flush notification queue',

@@ -70,7 +70,7 @@ describe('HazardsTabView — the default board', () => {
         name: /^2026–27: No hazard reports; 2025–26: \d+ days with hazard reports, 8 first reports with no recorded end, \d+ with some unknown$/,
       }),
     ).toBeVisible();
-    expect(within(onLake).getByText('Today: No hazard reports')).toBeVisible();
+    expect(within(onLake).getByText('Today (UTC): No hazard reports')).toBeVisible();
     // Last winter beside this one is marked from its own read, under the caption.
     expect(document.querySelectorAll('[data-slot="day-strip-mark"]').length).toBeGreaterThan(0);
     expect(document.querySelector('[data-slot="day-strips-caption"]')).not.toBeNull();
@@ -395,7 +395,7 @@ describe('HazardsTabView — the winters, a day at a time', () => {
     );
     render(<HazardsTabView {...base} watchOpenedAt={null} winters={winters ?? undefined} />);
     expect(screen.queryByText(/The record for 2026–27 begins/)).toBeNull();
-    expect(screen.getByText('Today: No hazard reports')).toBeVisible();
+    expect(screen.getByText('Today (UTC): No hazard reports')).toBeVisible();
   });
 
   it('a count that stopped short is stated in words, and today reads as a floor', () => {
@@ -415,7 +415,7 @@ describe('HazardsTabView — the winters, a day at a time', () => {
       start + 2 * 86_400_000 + 3_600_000,
     );
     render(<HazardsTabView {...base} archived={FEB.archived} winters={winters ?? undefined} />);
-    expect(screen.getByText('Today: At least 4 reported on the lake')).toBeVisible();
+    expect(screen.getByText('Today (UTC): At least 4 reported on the lake')).toBeVisible();
     expect(
       screen.getByText(
         'The count stopped short of every hazard reported; each day is at least what it shows.',

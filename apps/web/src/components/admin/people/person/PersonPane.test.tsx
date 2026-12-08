@@ -134,7 +134,11 @@ describe('the reads', () => {
     answer();
     render(<PersonPane userId={ROB_ID} />);
     expect(mocks.calls.get('people:person')).toEqual({ userId: ROB_ID, now: NOW });
-    expect(mocks.calls.get('people:reportTrend')).toEqual({ userId: ROB_ID, now: NOW });
+    expect(mocks.calls.get('people:reportTrend')).toEqual({
+      userId: ROB_ID,
+      now: NOW,
+      timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+    });
     expect(mocks.calls.get('people:history')).toEqual({ userId: ROB_ID, limit: 50 });
     expect(mocks.calls.get('people:staffStats')).toEqual({ userId: ROB_ID, now: NOW });
     expect(mocks.calls.get('people:staffSeason')).toEqual({ userId: ROB_ID, now: NOW });

@@ -4,8 +4,14 @@ import { cn } from '@/lib/utils';
 
 import { CoverageByState } from './CoverageByState';
 import { KeepingUp } from './KeepingUp';
-import type { CoverageData, DayKey, KeepingUpData, ShowingUpData } from './metricsModel';
-import { SeasonNotOpen } from './metricsParts';
+import {
+  type CoverageData,
+  type DayKey,
+  type KeepingUpData,
+  type ShowingUpData,
+  UTC_DAYS_NOTE,
+} from './metricsModel';
+import { SeasonNotOpen, SpanTag } from './metricsParts';
 import { ShowingUp } from './ShowingUp';
 
 /**
@@ -61,6 +67,10 @@ export function OverviewMetrics({
       className={cn('flex min-w-0 flex-col gap-(--space-5_5)', className)}
       {...props}
     >
+      {/* The charts' days are the stored metric days, UTC days: said once, over both columns. */}
+      <p data-slot="metrics-utc-days" className="m-0 -mb-(--space-3) self-end">
+        <SpanTag>{UTC_DAYS_NOTE}</SpanTag>
+      </p>
       <div className="mt-(--space-2_5) grid grid-cols-2 gap-x-[2.75rem]">
         <KeepingUp data={keepingUp} days={days} now={now} />
         <ShowingUp

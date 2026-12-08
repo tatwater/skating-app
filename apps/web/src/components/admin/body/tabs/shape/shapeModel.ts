@@ -1,6 +1,7 @@
 import type { api } from '@skating/convex/api';
 import type { FunctionReturnType } from 'convex/server';
 import { type Loadable, mapLoadable, type ReadState } from '@/components/admin/reads/consoleReads';
+import { calendarDayMonth } from '../../../shell/timeWords';
 import { acresFigure, dayMonth, firstName, ringsText } from '../../frame/bodyModel';
 import { type Neighbor, neighborsOf, type TouchingFacts } from '../../frame/touching';
 import type { BodyMapScene } from '../../map/mapDescriptors';
@@ -108,9 +109,10 @@ const int = new Intl.NumberFormat('en-US', { maximumFractionDigits: 0 });
 export function campaignText(id: string): string {
   const m = /(20\d{2})(\d{2})(\d{2})/.exec(id);
   if (m) {
-    const [, y, mo, d] = m;
-    const at = new Date(Number(y), Number(mo) - 1, Number(d), 12);
-    if (at.getMonth() === Number(mo) - 1) return `${dayMonth(at.getTime())} campaign`;
+    // The id's date is a calendar day, named as it is, in no zone.
+    const key = `${m[1]}-${m[2]}-${m[3]}`;
+    const day = calendarDayMonth(key);
+    if (day !== key) return `${day} campaign`;
   }
   return id;
 }

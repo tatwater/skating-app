@@ -7,7 +7,7 @@ import {
   spansMultipleSampleCells,
 } from '@skating/core';
 import { isFailed, type Loadable, type ReadState } from '@/components/admin/reads/consoleReads';
-import { statusDate } from '../../frame/bodyModel';
+import { recordDate } from '../../frame/bodyModel';
 import type { BodyMapScene, MapItem } from '../../map/mapDescriptors';
 
 type LatLng = { lat: number; lng: number };
@@ -139,10 +139,9 @@ export function bathymetryOf(
   searched: { label: string; at: number } | null = null,
 ): Bathymetry {
   // A status date carries its year: a search may be seasons old, and "12 Sep" alone reads as this one.
-  // It is the day the dataset was captured, kept as that day's UTC midnight (D371), so it is shown
-  // in UTC: in the viewer's zone, west of Greenwich it would read as the day before.
-  const when =
-    searched === null ? null : { source: searched.label, when: statusDate(searched.at, 'UTC') };
+  // It is the day the dataset was captured, kept as that day's UTC midnight (D371): a calendar day,
+  // named as it is (in the viewer's zone, west of Greenwich it would read as the day before).
+  const when = searched === null ? null : { source: searched.label, when: recordDate(searched.at) };
   return hasBathymetry
     ? { searched: when, found: 'Contour lines drawn', missing: false }
     : { searched: when, found: 'No contour lines', missing: true };

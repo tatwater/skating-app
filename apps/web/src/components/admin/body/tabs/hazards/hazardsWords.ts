@@ -1,7 +1,7 @@
 import type { Season } from '@skating/core';
 
 import { seasonYears } from '../../../shell/consoleTime';
-import { statusDate } from '../../frame/bodyModel';
+import { recordDate } from '../../frame/bodyModel';
 
 /**
  * **Every headline, empty state, summary and note the Hazards tab can say, in one place** — so a
@@ -78,8 +78,11 @@ export function wordsContext(over: Partial<WordsContext> = {}): WordsContext {
   };
 }
 
-/** "3 Oct 2026": a record's day is a UTC midnight, so it is written in UTC. */
-export const dateWords = (at: number): string => statusDate(at, 'UTC');
+/**
+ * "3 Oct 2026": a record's day (the watch's opening) is a calendar day kept at its UTC midnight, so
+ * it is the day it names, never moved into the viewer's zone.
+ */
+export const dateWords = (at: number): string => recordDate(at);
 
 /** "2026–27": the console's one season word. */
 export const seasonWord: (season: Season) => string = seasonYears;
@@ -142,8 +145,11 @@ export const HAZARDS_WORDS = {
     return `${days}${firsts}${some}${c.capped ? '; each a floor' : ''}`;
   },
 
-  /** What the winters' strips count, for their keyboard stop and their table of days. */
-  stripsName: (_c: WordsContext): string => 'Hazard reports on the lake',
+  /**
+   * What the winters' strips count, for their keyboard stop and their table of days. The server
+   * counts by UTC day, so the strips are UTC days and say so.
+   */
+  stripsName: (_c: WordsContext): string => 'Hazard reports on the lake, by UTC day',
   /** The axis's 29 February in a winter without one: never "not yet", a day that never comes. */
   noSuchDay: (_c: WordsContext): string => 'No 29 February this winter',
   /**
@@ -174,8 +180,8 @@ export const HAZARDS_WORDS = {
   cappedNote: (c: WordsContext): string =>
     `${c.named ? `${seasonWord(c.season)}: ` : ''}The count stopped short of every hazard reported; each day is at least what it shows.`,
 
-  /** Today, under the strips. */
-  todayLine: (c: WordsContext): string => `Today: ${HAZARDS_WORDS.day(c)}`,
+  /** Today, under the strips: the strips' own day, a UTC day, so the line says so. */
+  todayLine: (c: WordsContext): string => `Today (UTC): ${HAZARDS_WORDS.day(c)}`,
 
   /** The archived group's head. */
   archivedGroup: (c: WordsContext): string =>

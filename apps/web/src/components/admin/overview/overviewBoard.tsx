@@ -141,6 +141,7 @@ export function OverviewBoard({
           value={tab}
           onValueChange={setTab}
           heads={heads}
+          now={NOW}
           tabs={[
             {
               value: 'home',

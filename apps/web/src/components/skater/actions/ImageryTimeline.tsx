@@ -58,9 +58,9 @@ export function tickAt(ticks: readonly ImageryTick[], x: number, step: number): 
   return best;
 }
 
-/** The selected stop's caption: the date, what took it, and anything in the way. */
-export function captionOf(stop: TimelineStop): { date: string; rest: string } {
-  const caption = stopCaption(stop);
+/** The selected stop's caption: the date (the viewer's day), what took it, and anything in the way. */
+export function captionOf(stop: TimelineStop, timeZone?: string): { date: string; rest: string } {
+  const caption = stopCaption(stop, timeZone);
   return {
     date: caption.date,
     rest: [caption.source, caption.caveat].filter(Boolean).join(' — '),
@@ -72,11 +72,14 @@ export function ImageryTimeline({
   stops,
   selected,
   onSelect,
+  timeZone,
 }: {
   axis: ImageryAxis;
   stops: readonly TimelineStop[];
   selected: number | null;
   onSelect: (index: number) => void;
+  /** The zone the dates are read in: the viewer's own when omitted (a test pins one). */
+  timeZone?: string;
 }) {
   const host = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(FALLBACK_WIDTH);
@@ -98,7 +101,7 @@ export function ImageryTimeline({
   const selectedTick =
     selected !== null ? axis.ticks.find((t) => t.stopIndex === selected) : undefined;
   const hoverStop = hover ? stops[hover.stopIndex] : undefined;
-  const caption = selectedStop ? captionOf(selectedStop) : null;
+  const caption = selectedStop ? captionOf(selectedStop, timeZone) : null;
 
   const pick = (tick: ImageryTick | null) => {
     if (!tick) return;
@@ -115,11 +118,11 @@ export function ImageryTimeline({
     if (selected === null) return;
     let next: number | null = null;
     if (event.key === 'ArrowLeft' || event.key === 'ArrowDown')
-      next = stepUsable(stops, selected, -1);
+      next = stepUsable(stops, selected, -1, timeZone);
     if (event.key === 'ArrowRight' || event.key === 'ArrowUp')
-      next = stepUsable(stops, selected, 1);
-    if (event.key === 'Home') next = edgeUsable(stops, 'first');
-    if (event.key === 'End') next = edgeUsable(stops, 'last');
+      next = stepUsable(stops, selected, 1, timeZone);
+    if (event.key === 'Home') next = edgeUsable(stops, 'first', timeZone);
+    if (event.key === 'End') next = edgeUsable(stops, 'last', timeZone);
     if (next === null) return;
     event.preventDefault();
     if (next !== selected) onSelect(next);
@@ -135,7 +138,7 @@ export function ImageryTimeline({
             className="pointer-events-none absolute -top-(--space-2) z-1 w-max max-w-[18rem] -translate-x-1/2 -translate-y-full rounded-container border border-solid border-line2 bg-plate-solid px-(--space-3) py-(--space-2) text-assist text-fg2 shadow-plate"
             style={{ left: Math.min(Math.max(x(hover.dayIndex), 72), width - 72) }}
           >
-            {tickTip(hoverStop)}
+            {tickTip(hoverStop, timeZone)}
           </div>
         )}
         <div

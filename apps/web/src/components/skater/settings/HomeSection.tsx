@@ -27,17 +27,40 @@ export function bandsLabel(bands: readonly number[]): string {
   return `${bands.join(' · ')} min`;
 }
 
-/** The days a traveling base can run to: tomorrow through four weeks out, as the picker lists them. */
-export function travelDays(now: number, count = 28): { value: string; label: string }[] {
+/**
+ * The days a traveling base can run to: tomorrow through four weeks out, as the picker lists them.
+ * Each `value` is the viewer's own calendar date (`YYYY-MM-DD` in `timeZone`, the browser's when
+ * omitted) — read from today's date there and counted on as calendar days, never through UTC, which
+ * at UTC+12 and beyond gave the day before.
+ */
+export function travelDays(
+  now: number,
+  count = 28,
+  timeZone?: string,
+): { value: string; label: string }[] {
+  // From the parts, never `en-CA`'s whole string, whose shape is ICU's to change.
+  const parts = new Intl.DateTimeFormat('en-US', {
+    year: 'numeric',
+    month: 'numeric',
+    day: 'numeric',
+    timeZone,
+  }).formatToParts(now);
+  const [y, m, d] = (['year', 'month', 'day'] as const).map((type) =>
+    Number(parts.find((p) => p.type === type)?.value),
+  );
+  const today = Date.UTC(y ?? 1970, (m ?? 1) - 1, d ?? 1);
   const out: { value: string; label: string }[] = [];
-  const start = new Date(now);
-  start.setHours(12, 0, 0, 0);
   for (let i = 1; i <= count; i++) {
-    const d = new Date(start);
-    d.setDate(start.getDate() + i);
+    // A calendar day held at its UTC midnight: written and named in UTC, so it never shifts.
+    const day = new Date(today + i * 86_400_000);
     out.push({
-      value: d.toISOString().slice(0, 10),
-      label: d.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' }),
+      value: day.toISOString().slice(0, 10),
+      label: day.toLocaleDateString('en-US', {
+        weekday: 'long',
+        month: 'long',
+        day: 'numeric',
+        timeZone: 'UTC',
+      }),
     });
   }
   return out;

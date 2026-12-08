@@ -172,6 +172,8 @@ export function FamilyBoard({
       crons,
       groups: familyGroupsOf(spec, crons),
       counts: familyCountsOf(crons),
+      now,
+      timeZone: ZONE,
     };
   }, [spec, summary, status, days, today, failed, now]);
   // The family's lane, tailed from the summary as the frame tails it.

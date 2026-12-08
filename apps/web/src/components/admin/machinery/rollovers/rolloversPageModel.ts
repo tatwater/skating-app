@@ -15,7 +15,7 @@ import {
 } from '@skating/core';
 
 import type { RunBarState } from '@/components/kit/run-bar';
-
+import { calendarDayMonthYear, dayMonth, dayMonthYear, utcDayKey } from '../../shell/timeWords';
 import { shortWhen, tookWords } from '../crons/cronFormat';
 import type { CronTone } from '../crons/cronModel';
 import { lastTickOf, readingOf } from '../health/healthModel';
@@ -39,10 +39,9 @@ import * as R from './rolloversWords';
  *
  * - **A season's days are UTC days** (the windows, the countdown, *day 3 of the window*, *1 Jul
  *   2027*): the math is core's (`standingWindow`, `recurrenceWindow`, `rolloverCountdown`), the words
- *   {@link utcDay} — so a console-wide move to the viewer's own day changes this file's formatters
- *   and nothing else. **An event's day and time are the viewer's** (a dry run's or seed's day, what
- *   measured the expected time, *Checked 03:05*, the next check: {@link eventDay}, `shortWhen`, with
- *   the zone passed in). The head says which is which, once.
+ *   named calendar days ({@link seasonDay}), never converted. **An event's day and time are the
+ *   viewer's** (a dry run's or seed's day, what measured the expected time, *Checked 03:05*, the next check: {@link eventDay}, `shortWhen`, with
+ *   the zone passed in). The head names the viewer's zone once.
  * - **Liveness** is core's: a walk's `runLiveness` (late and stalled amber), whether it is still going
  *   by its last beat (`standingWalkGoing`), what follows a failed or stopped July walk
  *   (`standingRetryOf`: the next check, or next July — no press, D419), a pass's run by
@@ -57,51 +56,19 @@ export const JOB_KEYS: readonly JobKey[] = ['standing', 'recurrence'];
 
 const DAY = 86_400_000;
 
-// ── Days, as the page writes them (UTC) ─────────────────────────────────────────────────────────
+// ── Days, as the page writes them ───────────────────────────────────────────────────────────────
 
-const UTC_PARTS = new Intl.DateTimeFormat('en-US', {
-  day: 'numeric',
-  month: 'short',
-  year: 'numeric',
-  timeZone: 'UTC',
-});
+/**
+ * A season's day (*1 Jul 2027*): a calendar day core keeps at its UTC midnight, named as the day it
+ * is and never converted — read in the viewer's zone, west of Greenwich a season would start on the
+ * evening of 30 June.
+ */
+export const seasonDay = (at: number): string => calendarDayMonthYear(utcDayKey(at));
 
-function utcParts(at: number) {
-  const parts = UTC_PARTS.formatToParts(at);
-  const get = (type: string) => parts.find((p) => p.type === type)?.value ?? '';
-  return { day: get('day'), month: get('month'), year: get('year') };
-}
-
-/** A UTC day: *1 Jul 2027*. */
-export function utcDay(at: number): string {
-  const p = utcParts(at);
-  return `${p.day} ${p.month} ${p.year}`;
-}
-/** A UTC day without its year: *14 Oct*. */
-export function utcDayShort(at: number): string {
-  const p = utcParts(at);
-  return `${p.day} ${p.month}`;
-}
-const eventParts = (at: number, timeZone?: string) => {
-  const parts = new Intl.DateTimeFormat('en-US', {
-    day: 'numeric',
-    month: 'short',
-    year: 'numeric',
-    ...(timeZone !== undefined && { timeZone }),
-  }).formatToParts(at);
-  const get = (type: string) => parts.find((p) => p.type === type)?.value ?? '';
-  return { day: get('day'), month: get('month'), year: get('year') };
-};
 /** An event's day in the viewer's clock: *14 Oct 2026*. */
-export function eventDay(at: number, timeZone?: string): string {
-  const p = eventParts(at, timeZone);
-  return `${p.day} ${p.month} ${p.year}`;
-}
+export const eventDay = (at: number, timeZone?: string): string => dayMonthYear(at, timeZone);
 /** An event's day in the viewer's clock, without its year: *14 Oct*. */
-export function eventDayShort(at: number, timeZone?: string): string {
-  const p = eventParts(at, timeZone);
-  return `${p.day} ${p.month}`;
-}
+export const eventDayShort = (at: number, timeZone?: string): string => dayMonth(at, timeZone);
 /** The winter a season rolls into: *2027–28*. */
 export const seasonSpan = (season: number) =>
   `${season}–${String((season + 1) % 100).padStart(2, '0')}`;
@@ -226,7 +193,7 @@ export function countdownOf(key: JobKey, now: number): CountdownView {
   return {
     value: fig(c.daysToNext),
     unit: R.daysUnit(c.daysToNext),
-    sub: R.toJuly(utcDay(seasonStartMs(c.next))),
+    sub: R.toJuly(seasonDay(seasonStartMs(c.next))),
     dayOfWindow: null,
     daysToNext: c.daysToNext,
   };
@@ -559,7 +526,8 @@ const JULY_RANK: Record<R.JulyWord, number> = {
 };
 
 /**
- * The head's three tiles: *Today's checks* (how many of the two crons ticked today, the UTC day; a
+ * The head's three tiles: *Today's checks* (how many of the two crons ticked today, the UTC day, said
+ * on its label; a
  * Health verdict's trouble in its words; *Won't act until July* outside the windows), *This July* (or
  * *Last July*: each job's word, the worse one large; amber for failed or stopped), and *Hazard
  * advisories* (core's switch: off until two rollovers have been read). A tile whose read isn't in
@@ -789,7 +757,7 @@ const STATUS_CHIP: Record<SeasonStatus, ChipView> = {
 /** The coming July's row: a preview from its newest dry run. */
 function nextRowOf(row: RolloverSeasonRow, now: number): ListRowView {
   const dry = row.dryRun;
-  const date = utcDay(seasonStartMs(row.season));
+  const date = seasonDay(seasonStartMs(row.season));
   const sub: SubPart[] = [{ text: date }];
   if (dry === null) sub.push({ text: R.NO_DRY_RUN });
   else {
@@ -1012,7 +980,7 @@ export function detailHeadOf(
 ): DetailHeadView {
   if (selection.kind === 'season') {
     const title = R.into(seasonSpan(selection.season));
-    const date = utcDay(seasonStartMs(selection.season));
+    const date = seasonDay(seasonStartMs(selection.season));
     const row = selectedRowOf(seasons, selection);
     if (row === null) return { title, date, badge: null };
     const { next } = rolloverCountdown(now);

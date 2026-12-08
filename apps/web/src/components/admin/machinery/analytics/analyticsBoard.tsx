@@ -333,7 +333,7 @@ export function AnalyticsBoard({
               now={now}
             />
           }
-          data={data}
+          data={{ ...data, now, timeZone: ZONE }}
           tiles={headTilesOf({
             catalog,
             crons: loading ? null : data.crons,

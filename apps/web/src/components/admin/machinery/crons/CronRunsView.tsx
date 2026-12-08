@@ -614,7 +614,7 @@ function headRight(
   work?: CronWork,
 ): string {
   const reading = cronReading(job, now, undefined, work);
-  const parts = [scheduleWords(job.schedule)];
+  const parts = [scheduleWords(job.schedule, now, timeZone)];
   if (isFixedTime(job.schedule) && reading.nextAt !== null) {
     parts.push(CRON_WORDS.next(shortWhen(reading.nextAt, now, timeZone)));
   } else if (reading.at !== null) {

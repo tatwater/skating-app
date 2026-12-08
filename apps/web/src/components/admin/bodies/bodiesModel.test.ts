@@ -55,6 +55,13 @@ describe('changedWhen', () => {
     expect(changedWhen(now - 7 * DAY, now)).toBe('9 Jan');
     expect(changedWhen(now - 119 * DAY, now)).toBe('19 Sep');
   });
+  it('reads the calendar day in the zone it’s given, not UTC’s', () => {
+    const NY = 'America/New_York';
+    const sat = Date.UTC(2027, 0, 16, 17); // Sat 12:00 in New York
+    // 03:10 UTC on the 16th is 22:10 on Friday the 15th in New York, and today in UTC.
+    expect(changedWhen(Date.UTC(2027, 0, 16, 3, 10), sat, NY)).toBe('Fri');
+    expect(changedWhen(Date.UTC(2027, 0, 16, 3, 10), sat, 'UTC')).toBe('03:10');
+  });
   it('reads a stamp ahead of the clock as today', () => {
     expect(changedWhen(now + 3 * DAY, now)).toMatch(/^\d\d:\d\d$/);
   });
