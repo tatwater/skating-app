@@ -2,6 +2,7 @@ import type { Meta, StoryObj } from '@storybook/react-vite';
 import { expect, fn, userEvent, waitFor, within } from 'storybook/test';
 
 import { expectControlsInside, expectNoSidewaysScroll, must } from '@/components/kit/storyKit';
+import { expectZoneNoteWhole } from '../shell/zoneNoteStory';
 
 import { InboxBoard } from './inboxBoard';
 import { queryOf } from './inboxSearch';
@@ -448,6 +449,8 @@ export const Narrow: Story = {
     // The open item takes the page, nothing scrolls sideways, every control is in reach.
     await expectNoSidewaysScroll(slot(canvasElement, 'inbox-page'));
     await expectControlsInside(slot(canvasElement, 'inbox-page'), inspector(canvasElement));
+    // The list's head is hidden with the list: the zone is said over the open item, whole.
+    await expectZoneNoteWhole(slot(canvasElement, 'inbox-back'));
     const back = within(canvasElement).getByRole('button', { name: 'Back to the list' });
     await userEvent.click(back);
     await waitFor(() =>
@@ -456,6 +459,7 @@ export const Narrow: Story = {
     await waitFor(() => expect(listbox(canvasElement)).toHaveFocus());
     // With none open, the lanes sit over the list, and still nothing scrolls sideways.
     await expectNoSidewaysScroll(slot(canvasElement, 'inbox-page'));
+    await expectZoneNoteWhole(slot(canvasElement, 'inbox-head'));
   },
 };
 

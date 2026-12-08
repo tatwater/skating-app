@@ -266,7 +266,7 @@ export function BodiesView({
       >
         <div
           data-slot="bodies-head"
-          className="flex min-w-0 shrink-0 items-end gap-(--space-3_5) border-0 border-b border-solid border-line px-gutter pt-(--space-4) pb-(--space-3)"
+          className="flex min-w-0 shrink-0 flex-wrap items-end gap-x-(--space-3_5) gap-y-(--space-2) border-0 border-b border-solid border-line px-gutter pt-(--space-4) pb-(--space-3)"
         >
           <h1
             data-slot="page-word"
@@ -277,12 +277,14 @@ export function BodiesView({
           {kicker !== null && (
             <span
               data-slot="bodies-kicker"
-              className="min-w-0 truncate pb-(--space-0_5) text-kick leading-none font-medium tracking-kick text-fg3 uppercase"
+              className="min-w-0 grow basis-0 truncate pb-(--space-0_5) text-kick leading-none font-medium tracking-kick text-fg3 uppercase"
             >
               {kicker}
             </span>
           )}
-          <ZoneNote now={now} className="ms-auto pb-(--space-0_5)" />
+          {/* The zone, said once: a line of its own at the head's end, so it is never cut in the list's
+              narrow column and never takes the kicker's room. */}
+          <ZoneNote now={now} className="basis-full" />
         </div>
         <div ref={tools} data-slot="bodies-tools" className="contents">
           <ListTools

@@ -4,6 +4,7 @@ import { expect, fn, userEvent, waitFor, within } from 'storybook/test';
 
 import { computedColor, resolvePx, sameColor } from '@/components/kit/measure';
 import { faceLoaded, must } from '@/components/kit/storyKit';
+import { expectZoneNoteWhole } from '../../shell/zoneNoteStory';
 import { PersonView } from '../person/PersonView';
 import {
   NOW as PERSON_NOW,
@@ -371,6 +372,9 @@ export const PhonePerson: Story = {
       await expect(getComputedStyle(el).display).toBe('none');
     }
     await expectNoSidewaysScroll(page);
+    // The list's head is hidden with the list: the zone is said over the person's page, whole.
+    await expectZoneNoteWhole(detail);
+    await expect(slot(detail, 'people-back')).toContainElement(slot(detail, 'zone-note'));
     await userEvent.click(within(detail).getByRole('button', { name: 'Back to the list' }));
     await expect(args.onCloseDetail).toHaveBeenCalled();
   },
@@ -390,6 +394,7 @@ export const PhoneList: Story = {
     await expect(within(page).getByRole('listbox')).toBeVisible();
     await expect(within(page).getByRole('navigation', { name: 'People' })).toBeVisible();
     await expectNoSidewaysScroll(page);
+    await expectZoneNoteWhole(slot(page, 'people-head'));
   },
 };
 
@@ -407,5 +412,7 @@ export const BoardPerson: Story = {
     await expect(
       getComputedStyle(must(page.querySelector('[data-pane="lanes"]'))).display,
     ).not.toBe('none');
+    // The list column's head: the zone note whole beside the lane's word and count, never cut.
+    await expectZoneNoteWhole(slot(page, 'people-head'));
   },
 };

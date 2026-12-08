@@ -131,7 +131,7 @@ export function BodyLeftColumn({
           <RecordLockup kind={identity.kind} name={identity.name} folded={folded} />
         )}
         {/* The console's times are the viewer's: said once, under the body's name. */}
-        <ZoneNote now={now} timeZone={timeZone} className="mt-(--space-2) block" />
+        <ZoneNote now={now} timeZone={timeZone} className="mt-(--space-2) block text-start" />
       </div>
       <div
         ref={scroller}
