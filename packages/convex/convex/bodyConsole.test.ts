@@ -4,6 +4,7 @@
  * retention facts.
  */
 
+import { dayKeyIn, dayKeyStart } from '@skating/core';
 import { convexTest } from 'convex-test';
 import fc from 'fast-check';
 import type { Polygon } from 'geojson';
@@ -1517,6 +1518,173 @@ describe('one rule for a target’s history: the Body console and listActions ag
   });
 });
 
+describe('dailyHazards on the reader’s days (the time pass’s leftovers)', () => {
+  const NY = 'America/New_York';
+  /** A visible pressure ridge on `id`, first reported at `first`. */
+  async function pin(
+    t: T,
+    id: Id<'waterBodies'>,
+    mod: Id<'profiles'>,
+    first: number,
+    extra: Partial<Doc<'hazards'>> = {},
+  ) {
+    return t.run((ctx) =>
+      ctx.db.insert('hazards', {
+        waterBodyId: id,
+        type: 'pressure_ridge',
+        geometryKind: 'point_radius',
+        geometry: { type: 'Point' as const, coordinates: [-72, 44] },
+        radiusMeters: 20,
+        bbox: boxOf(-72, 44, 0.001),
+        createdByUserId: mod,
+        photoIds: [],
+        moderationStatus: 'visible',
+        confirmCount: 0,
+        goneCount: 0,
+        createdAt: first,
+        firstReportedAt: first,
+        lastConfirmedAt: first,
+        status: 'active',
+        ...extra,
+      }),
+    );
+  }
+  const counts = (r: { days: readonly { at: number; count: number; unknown: number }[] }) =>
+    Object.fromEntries(
+      r.days.map((d) => [new Date(d.at).toISOString().slice(0, 10), [d.count, d.unknown]]),
+    );
+
+  test('cuts the same rows on the reader’s calendar days, and today is the reader’s', async () => {
+    const t = harness();
+    const { as, id: mod } = await seedUser(t);
+    const id = await seedBody(t, { name: 'Zoned' });
+    // 03:00 UTC on 10 Jan: the 9th's evening in New York and at UTC−11, the 10th at UTC+14.
+    await pin(t, id, mod, Date.UTC(2027, 0, 10, 3));
+    // Reported 07:00 New York on the 11th; left the lake at 21:00 New York that day (02:00 UTC 12th).
+    await pin(t, id, mod, Date.UTC(2027, 0, 11, 12), {
+      status: 'archived',
+      leftLakeAt: Date.UTC(2027, 0, 12, 2),
+    });
+    const read = (timeZone?: string) =>
+      as.query(api.bodyConsole.dailyHazards, {
+        waterBodyId: id,
+        now: NOW,
+        ...(timeZone === undefined ? {} : { timeZone }),
+      });
+    const utc = await read();
+    expect(counts(utc)).toEqual({
+      '2027-01-10': [1, 0],
+      '2027-01-11': [2, 0],
+      '2027-01-12': [2, 0],
+      '2027-01-13': [1, 0],
+      '2027-01-14': [1, 0],
+      '2027-01-15': [1, 0],
+    });
+    // Naming UTC reads what naming none does: an older client's read is unchanged.
+    expect(await read('UTC')).toEqual(utc);
+    const ny = await read(NY);
+    // New York: the first pin on the 9th, the second gone with the 11th; NOW (07:00 there) is the 15th.
+    expect(counts(ny)).toEqual({
+      '2027-01-09': [1, 0],
+      '2027-01-10': [1, 0],
+      '2027-01-11': [2, 0],
+      '2027-01-12': [1, 0],
+      '2027-01-13': [1, 0],
+      '2027-01-14': [1, 0],
+      '2027-01-15': [1, 0],
+    });
+    expect(ny.hazards.map((h) => [h.firstReportedDay, h.endDay])).toEqual(
+      expect.arrayContaining([
+        [Date.UTC(2027, 0, 9), null],
+        [Date.UTC(2027, 0, 11), Date.UTC(2027, 0, 11)],
+      ]),
+    );
+    // UTC+14: NOW is already the 16th there, so the strip runs a day further.
+    const east = await read('Etc/GMT-14');
+    expect(Object.keys(counts(east)).at(-1)).toBe('2027-01-16');
+    expect(counts(east)['2027-01-12']).toEqual([2, 0]);
+    // UTC−11: the first pin on the 9th, and NOW (01:00 there) still the 15th.
+    const west = await read('Etc/GMT+11');
+    expect(Object.keys(counts(west))[0]).toBe('2027-01-09');
+    expect(Object.keys(counts(west)).at(-1)).toBe('2027-01-15');
+    // Every zone holds the same hazards: only the days they fall on move.
+    for (const r of [ny, east, west]) expect(r.hazards).toHaveLength(utc.hazards.length);
+    // At 02:00 UTC on the 16th it is still the 15th's evening in New York: no day past it is drawn.
+    const evening = await as.query(api.bodyConsole.dailyHazards, {
+      waterBodyId: id,
+      now: Date.UTC(2027, 0, 16, 2),
+      timeZone: NY,
+    });
+    expect(Object.keys(counts(evening)).at(-1)).toBe('2027-01-15');
+  });
+
+  test('a 23- and a 25-hour New York day are each one day, counted once', async () => {
+    const t = harness();
+    const { as, id: mod } = await seedUser(t);
+    const spring = await seedBody(t, { name: 'Spring' });
+    // Spring forward is 07:00 UTC on 14 Mar 2027, so the 14th ends at 04:00 UTC on the 15th: a pin
+    // archived with no recorded end, reported 03:30 UTC on the 15th, is the 14th's in New York.
+    await pin(t, spring, mod, Date.UTC(2027, 2, 15, 3, 30), { status: 'archived' });
+    await pin(t, spring, mod, Date.UTC(2027, 2, 13, 12));
+    vi.setSystemTime(Date.UTC(2027, 2, 16, 12));
+    const r = await as.query(api.bodyConsole.dailyHazards, {
+      waterBodyId: spring,
+      now: Date.UTC(2027, 2, 16, 12),
+      timeZone: NY,
+    });
+    expect(counts(r)).toEqual({
+      '2027-03-13': [1, 0],
+      '2027-03-14': [2, 0],
+      '2027-03-15': [1, 1],
+      '2027-03-16': [1, 1],
+    });
+    const fall = await seedBody(t, { name: 'Fall' });
+    // Fall back is 06:00 UTC on 7 Nov 2027, so the 7th ends at 05:00 UTC on the 8th.
+    await pin(t, fall, mod, Date.UTC(2027, 10, 8, 4, 30), { status: 'archived' });
+    await pin(t, fall, mod, Date.UTC(2027, 10, 6, 12));
+    vi.setSystemTime(Date.UTC(2027, 10, 9, 12));
+    const f = await as.query(api.bodyConsole.dailyHazards, {
+      waterBodyId: fall,
+      now: Date.UTC(2027, 10, 9, 12),
+      timeZone: NY,
+    });
+    expect(f.season).toBe(2027);
+    expect(counts(f)).toEqual({
+      '2027-11-06': [1, 0],
+      '2027-11-07': [2, 0],
+      '2027-11-08': [1, 1],
+      '2027-11-09': [1, 1],
+    });
+  });
+
+  test('the season’s first UTC hours are its first day west of Greenwich, never 30 June', async () => {
+    const t = harness();
+    const { as, id: mod } = await seedUser(t);
+    const id = await seedBody(t, { name: 'Edge' });
+    // 02:00 UTC on 1 July: 22:00 on 30 June in New York, yet inside the season's read.
+    await pin(t, id, mod, Date.UTC(2026, 6, 1, 2), { status: 'archived' });
+    const r = await as.query(api.bodyConsole.dailyHazards, {
+      waterBodyId: id,
+      now: NOW,
+      timeZone: NY,
+    });
+    expect(r.days[0]).toMatchObject({ at: Date.UTC(2026, 6, 1), count: 1, unknown: 0 });
+    expect(r.hazards[0]?.firstReportedDay).toBe(Date.UTC(2026, 6, 1));
+    expect(r.days.some((d) => d.at < Date.UTC(2026, 6, 1))).toBe(false);
+  });
+
+  test('refuses a zone that isn’t a named one: an offset, an unknown name, junk', async () => {
+    const t = harness();
+    const { as } = await seedUser(t);
+    const id = await seedBody(t, { name: 'Refused' });
+    for (const timeZone of ['+05:00', '-0800', 'Etc/Unknown', 'Mars/Olympus', '', 'A'.repeat(80)]) {
+      await expect(
+        as.query(api.bodyConsole.dailyHazards, { waterBodyId: id, now: NOW, timeZone }),
+      ).rejects.toThrow('That time zone isn’t one we know');
+    }
+  });
+});
+
 describe('one hazard on a season’s days (fast-check, B01-3n)', () => {
   const season = 2026;
   const window = winterWindow(season);
@@ -1580,6 +1748,53 @@ describe('one hazard on a season’s days (fast-check, B01-3n)', () => {
   test('a hazard with no recorded end, or an unreadable state, never reads as ended, archived or gone', () => {
     for (const pinned of [20261116, 3, 271]) fc.assert(property, { seed: pinned, numRuns: 300 });
     fc.assert(property, { numRuns: 300 });
+  });
+
+  test('in any reader’s zone, every hour a hazard is on the lake falls on a day it counts, and no other day does', () => {
+    const zones = ['UTC', 'America/New_York', 'Etc/GMT-14', 'Etc/GMT+11', 'Asia/Kathmandu'];
+    fc.assert(
+      fc.property(
+        fc.record({
+          active: fc.boolean(),
+          first: fc.integer({ min: 0, max: 364 * 24 }),
+          leftAfter: fc.option(fc.integer({ min: 0, max: 2_000 }), { nil: undefined }),
+        }),
+        fc.integer({ min: 0, max: 400 * 24 }),
+        fc.constantFrom(...zones),
+        ({ active, first, leftAfter }, nowAfter, zone) => {
+          const keyOf = dayKeyIn(zone);
+          const firstReportedAt = window.start + first * HOUR;
+          const now = firstReportedAt + nowAfter * HOUR;
+          const lastDay = Math.min(dayKeyStart(keyOf(now) + DAY, zone), window.end);
+          const leftLakeAt =
+            leftAfter === undefined ? undefined : firstReportedAt + leftAfter * HOUR;
+          const h = {
+            type: 'pressure_ridge',
+            status: active ? 'active' : 'archived',
+            firstReportedAt,
+            lastConfirmedAt: firstReportedAt,
+            ...(leftLakeAt === undefined ? {} : { leftLakeAt }),
+          } as unknown as Parameters<typeof hazardDays>[0];
+          const r = hazardDays(h, window, lastDay, now, keyOf);
+          // On the lake (or unknown) until the end of the day it left, or through the caller's day.
+          const upto =
+            !active && leftLakeAt !== undefined
+              ? Math.min(dayKeyStart(keyOf(leftLakeAt) + DAY, zone), lastDay)
+              : lastDay;
+          const inSeason = (k: number) => Math.min(Math.max(k, window.start), window.end - DAY);
+          const expected = new Set<number>();
+          for (let at = firstReportedAt; at < upto; at += HOUR) expected.add(inSeason(keyOf(at)));
+          if (upto > firstReportedAt) expected.add(inSeason(keyOf(upto - 1)));
+          expect(r.days.map((d) => d.at)).toEqual([...expected].sort((a, b) => a - b));
+          // Each day once, a day apart: a 23- or 25-hour day is never doubled or dropped.
+          r.days.forEach((d, i) => {
+            if (i > 0) expect(d.at - (r.days[i - 1]?.at ?? 0)).toBe(DAY);
+          });
+          expect(r.firstReportedDay).toBe(inSeason(keyOf(firstReportedAt)));
+        },
+      ),
+      { numRuns: 300 },
+    );
   });
 
   test('an unreadable status is still on the lake; only a recorded archive is not', () => {

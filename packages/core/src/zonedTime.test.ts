@@ -1,6 +1,12 @@
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
-import { zonedInstantOnDayOf, zonedParts } from './zonedTime';
+import {
+  dayKeyIn,
+  dayKeyStart,
+  isIanaTimeZone,
+  zonedInstantOnDayOf,
+  zonedParts,
+} from './zonedTime';
 
 const NY = 'America/New_York';
 const dateOf = (ms: number, zone: string) => {
@@ -58,6 +64,72 @@ describe('zonedInstantOnDayOf — calendar days, not 24-hour steps', () => {
         },
       ),
       { numRuns: 2000 },
+    );
+  });
+});
+
+describe('isIanaTimeZone — a named zone, never an offset', () => {
+  it('takes the names, and refuses offsets, unknowns and junk', () => {
+    for (const z of ['UTC', 'America/New_York', 'Etc/GMT+11', 'Etc/GMT-14', 'Asia/Kathmandu']) {
+      expect(isIanaTimeZone(z)).toBe(true);
+    }
+    for (const z of ['+05:00', '-0800', 'Etc/Unknown', 'Mars/Olympus', '', 'America/', '../UTC']) {
+      expect(isIanaTimeZone(z)).toBe(false);
+    }
+    expect(isIanaTimeZone('A'.repeat(65))).toBe(false);
+  });
+});
+
+describe('dayKeyIn / dayKeyStart — a local day as a key', () => {
+  it('keys an instant by its local date, and finds the day’s local midnight', () => {
+    // 03:00 UTC on 10 Jan is the 9th's evening in New York, the 10th's afternoon at UTC+14.
+    const at = Date.UTC(2027, 0, 10, 3);
+    expect(dayKeyIn('UTC')(at)).toBe(Date.UTC(2027, 0, 10));
+    expect(dayKeyIn(NY)(at)).toBe(Date.UTC(2027, 0, 9));
+    expect(dayKeyIn('Etc/GMT-14')(at)).toBe(Date.UTC(2027, 0, 10));
+    expect(dayKeyIn('Etc/GMT+11')(at)).toBe(Date.UTC(2027, 0, 9));
+    expect(dayKeyStart(Date.UTC(2027, 0, 9), NY)).toBe(Date.UTC(2027, 0, 9, 5));
+    expect(dayKeyStart(Date.UTC(2027, 0, 9), 'UTC')).toBe(Date.UTC(2027, 0, 9));
+  });
+
+  it('counts a 23- and a 25-hour New York day once each', () => {
+    const key = dayKeyIn(NY);
+    // 14 Mar 2027 springs forward (23 hours), 7 Nov 2027 falls back (25 hours).
+    for (const [day, hours] of [
+      [Date.UTC(2027, 2, 14), 23],
+      [Date.UTC(2027, 10, 7), 25],
+    ] as const) {
+      const start = dayKeyStart(day, NY);
+      const end = dayKeyStart(day + 86_400_000, NY);
+      expect(end - start).toBe(hours * 3_600_000);
+      expect(key(start)).toBe(day);
+      expect(key(end - 1)).toBe(day);
+      expect(key(end)).toBe(day + 86_400_000);
+    }
+  });
+
+  it('agrees with zonedParts for every instant and zone, and a day’s start keys to that day', () => {
+    fc.assert(
+      fc.property(
+        fc.integer({ min: Date.UTC(2020, 0, 1), max: Date.UTC(2035, 0, 1) }),
+        fc.constantFrom(
+          'UTC',
+          NY,
+          'Etc/GMT-14',
+          'Etc/GMT+11',
+          'Asia/Kathmandu',
+          'Australia/Lord_Howe',
+        ),
+        (ms, zone) => {
+          const k = dayKeyIn(zone)(ms);
+          const p = zonedParts(ms, zone);
+          expect(k).toBe(Date.UTC(p.year, p.month - 1, p.day));
+          const start = dayKeyStart(k, zone);
+          expect(start).toBeLessThanOrEqual(ms);
+          expect(dayKeyIn(zone)(start)).toBe(k);
+          expect(dayKeyStart(k + 86_400_000, zone)).toBeGreaterThan(ms);
+        },
+      ),
     );
   });
 });

@@ -22,6 +22,8 @@ import {
   archiveSeasonLabel,
   callerNow,
   currentSeason,
+  dayKeyIn,
+  dayKeyStart,
   hoursToMs,
   isPassageMarker,
   libraryStandingOf,
@@ -59,6 +61,7 @@ import {
   mergeLoadOf,
 } from './lib/mergeLoad';
 import { OPEN_FLAG_STATUSES } from './lib/openFlags';
+import { readerZone, readerZoneArg } from './lib/readerZone';
 import { QUEUE_CAP } from './lib/requestDecisions';
 import { type UndoState, undoStates } from './lib/undo';
 import type { UndoViewer } from './lib/undoTypes';
@@ -524,17 +527,57 @@ export function winterWindow(season: Season): { start: number; end: number } {
   return { start: seasonStartMs(season), end: seasonEndMs(season) };
 }
 
+/** A calendar day's key from an instant (core's `dayKeyIn`): UTC days unless a reader's zone. */
+type DayKeyOf = (ms: number) => number;
+const UTC_DAY: DayKeyOf = (ms) => Math.floor(ms / DAY_MS) * DAY_MS;
+
 /**
- * The UTC days a span covers inside a window, as their starts. A span from `from` to `to`
- * (exclusive) counts on every day it overlaps.
+ * A day key held inside a season's days: 1 July to 30 June, named calendar days. A reader west of
+ * Greenwich has the season's first UTC hours on 30 June and one east the last on 1 July; those
+ * count on the season's own first or last day, so a hazard the read holds never falls off the strip.
  */
-export function daysCovered(from: number, to: number, window: { start: number; end: number }) {
-  const out: number[] = [];
+function inSeason(key: number, window: { start: number; end: number }): number {
+  return Math.min(Math.max(key, window.start), window.end - DAY_MS);
+}
+
+/**
+ * The days a span covers inside a window, as their keys (each day's UTC midnight: a UTC day, or a
+ * reader's calendar day with `keyOf`). A span from `from` to `to` (exclusive) counts on every day it
+ * overlaps; a reader's 23- or 25-hour day is one key, counted once.
+ */
+export function daysCovered(
+  from: number,
+  to: number,
+  window: { start: number; end: number },
+  keyOf: DayKeyOf = UTC_DAY,
+) {
   const first = Math.max(from, window.start);
   const last = Math.min(to, window.end);
-  if (last <= first) return out;
-  for (let d = Math.floor(first / DAY_MS) * DAY_MS; d < last; d += DAY_MS) out.push(d);
+  if (last <= first) return [];
+  return dayRange(inSeason(keyOf(first), window), inSeason(keyOf(last - 1), window));
+}
+
+/** The day keys from `first` through `last`, a day apart. */
+function dayRange(first: number, last: number): number[] {
+  const out: number[] = [];
+  for (let d = first; d <= last; d += DAY_MS) out.push(d);
   return out;
+}
+
+/**
+ * The days from an instant's through the day `lastKey` names (inclusive), inside the season: the
+ * days a hazard counts on from its first report. None when the first report is past `lastKey`; a
+ * `lastKey` before the season (a reader's 30 June in its first UTC hours) is its first day.
+ */
+function daysFrom(
+  from: number,
+  lastKey: number,
+  window: { start: number; end: number },
+  keyOf: DayKeyOf,
+): number[] {
+  if (from >= window.end) return [];
+  const first = inSeason(keyOf(Math.max(from, window.start)), window);
+  return dayRange(first, inSeason(lastKey, window));
 }
 
 /**
@@ -573,7 +616,8 @@ export type HazardDays = {
 
 /**
  * **One hazard on a season's days** — the rule `dailyHazards` applies to each, pure so it can be
- * property-tested. `lastDay` is the end of the caller's UTC day (never past the season).
+ * property-tested. `lastDay` is the end of the caller's day (never past the season), and its days
+ * are UTC days, or the reader's with `keyOf` (core's `dayKeyIn`).
  *
  * - A hazard still active counts as established every day from its first report through today.
  * - One whose end is recorded (`leftLakeAt` on an archived pin) counts through the day it left.
@@ -587,8 +631,20 @@ export function hazardDays(
   window: { start: number; end: number },
   lastDay: number,
   now: number,
+  keyOf: DayKeyOf = UTC_DAY,
 ): HazardDays {
-  const firstDay = Math.floor(h.firstReportedAt / DAY_MS) * DAY_MS;
+  const firstDay = inSeason(keyOf(h.firstReportedAt), window);
+  // The caller's last day, and the days from the first report through a day, by key: a recorded
+  // end counts through the day it falls on, never past the caller's day. A caller whose day is
+  // still 30 June (west of Greenwich, in the season's first UTC hours) counts on its 1 July.
+  const lastKey = keyOf(lastDay - 1);
+  const through = (endDay: number | null) =>
+    daysFrom(
+      h.firstReportedAt,
+      endDay === null ? lastKey : Math.min(endDay, lastKey),
+      window,
+      keyOf,
+    );
   if (isPassageMarker(h.type)) {
     // A passage marker says someone got across a ridge there. It never enters a day's hazard count
     // or its unknowns; it is counted on its own, for the days it was live — from its first report
@@ -600,34 +656,28 @@ export function hazardDays(
       h.leftLakeAt ?? Number.POSITIVE_INFINITY,
     );
     const ended = ends <= now;
-    const endDay = ended ? Math.floor(ends / DAY_MS) * DAY_MS : null;
-    const through = endDay === null ? lastDay : Math.min(endDay + DAY_MS, lastDay);
+    const endDay = ended ? keyOf(ends) : null;
     return {
       firstReportedDay: firstDay,
       endRecorded: ended,
       endDay,
       active: stillOnLake(h.status) && !ended,
       passage: true,
-      days: daysCovered(h.firstReportedAt, through, window).map((at) => ({
-        at,
-        as: 'crossings' as const,
-      })),
+      days: through(endDay).map((at) => ({ at, as: 'crossings' as const })),
       unknownEnd: false,
     };
   }
   const active = stillOnLake(h.status);
   // A recorded end counts through its day; a pin still active is on the lake today, whatever any
   // stamp says (an unmerge clears the merge's stamp, but an active pin never reads one).
-  const endDay =
-    !active && h.leftLakeAt !== undefined ? Math.floor(h.leftLakeAt / DAY_MS) * DAY_MS : null;
-  const through = active || endDay === null ? lastDay : Math.min(endDay + DAY_MS, lastDay);
+  const endDay = !active && h.leftLakeAt !== undefined ? keyOf(h.leftLakeAt) : null;
   return {
     firstReportedDay: firstDay,
     endRecorded: endDay !== null,
     endDay,
     active,
     passage: false,
-    days: daysCovered(h.firstReportedAt, through, window).map((at) => ({
+    days: through(active ? null : endDay).map((at) => ({
       at,
       as: active || endDay !== null || at === firstDay ? ('count' as const) : ('unknown' as const),
     })),
@@ -645,7 +695,12 @@ export function hazardDays(
  * - `unknown` — archived hazards with no recorded end (every pin archived before the end was
  *   recorded): each day after the first report is unknown, never counted as clear.
  *
- * Days run through the end of the caller's UTC day (never past it, never past the season). `hazards`
+ * Days are the reader's calendar days in `timeZone` (an IANA name; UTC days when none is named, as
+ * an older client reads them): each day's `at` is that date's UTC midnight, so a 23- or 25-hour day
+ * is one day, and a day's hazards are cut from the same rows whatever the zone — the read, its index
+ * range and its cap are the same in every zone. The season's days are 1 July to 30 June, named; a
+ * reader's first or last few hours of the season's UTC span count on its first or last day. Days run
+ * through the end of the caller's day (never past it, never past the season). `hazards`
  * lists each counted hazard's first-report day, whether its end is recorded (with its end day) and
  * whether it is still active by its record (`active`, B01-3n — so the strip marks an archived hazard
  * on its first-report day from the stored fact, not from the next day's unknown part), so the tab
@@ -662,17 +717,20 @@ export const dailyHazards = query({
     waterBodyId: v.id('waterBodies'),
     season: v.optional(v.number()),
     now: v.optional(v.number()),
+    ...readerZoneArg,
   },
   handler: async (ctx, args) => {
     await requireCapability(ctx, 'body.read');
+    const zone = readerZone(args.timeZone);
     // A merged-away id reads its survivor's hazards, as `waterBodies.get` follows it.
     const waterBodyId = await currentId(ctx, args.waterBodyId);
     // The caller's day, held near the server's; a season outside the browsable range is this one.
     const now = callerNow(args.now, Date.now(), DAY_MS);
     const season = resolveSeason(args.season, currentSeason(now));
     const window = winterWindow(season);
-    // Through the end of the caller's UTC day, never past the season.
-    const lastDay = Math.min(Math.floor(now / DAY_MS) * DAY_MS + DAY_MS, window.end);
+    // Through the end of the caller's day in their zone, never past the season.
+    const keyOf = dayKeyIn(zone);
+    const lastDay = Math.min(dayKeyStart(keyOf(now) + DAY_MS, zone), window.end);
     const hazards = await ctx.db
       .query('hazards')
       .withIndex('by_water_body_first_reported', (q) =>
@@ -695,7 +753,7 @@ export const dailyHazards = query({
     } & Omit<HazardDays, 'days' | 'unknownEnd'>)[] = [];
     for (const h of hazards.slice(0, DAILY_HAZARD_CAP)) {
       if (h.moderationStatus !== 'visible' || h.mergedIntoHazardId !== undefined) continue;
-      const { days: on, unknownEnd, ...facts } = hazardDays(h, window, lastDay, now);
+      const { days: on, unknownEnd, ...facts } = hazardDays(h, window, lastDay, now, keyOf);
       if (unknownEnd) unknownEnds++;
       listed.push({ hazardId: h._id, type: h.type, ...facts });
       for (const day of on) bump(day.at, day.as);

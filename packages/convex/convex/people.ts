@@ -17,6 +17,8 @@ import {
   type Count,
   callerNow,
   DELETION_GRACE_MS,
+  dayKeyIn,
+  dayKeyStart,
   deriveTrustClass,
   effectiveBountyLimitOf,
   GRANTS,
@@ -87,6 +89,7 @@ import {
   type RowKind,
   requestBudget,
 } from './lib/readBudget';
+import { readerZone, readerZoneArg } from './lib/readerZone';
 import { profileAccess } from './lib/reportVisibility';
 import { trustClassFor } from './lib/reputation';
 import { readRoots, readTenure, tenureCappedOf } from './lib/staffTenure';
@@ -370,6 +373,7 @@ async function withStaffColumns(
   now: number,
   rows: PersonListRow[],
   stored: Map<string, Doc<'peopleRows'>>,
+  zone = 'UTC',
 ): Promise<PersonListRow[]> {
   if (rows.length === 0) return rows;
   // Only the rows the lane may show (within the sign-in record's retention), newest first: an older
@@ -383,7 +387,7 @@ async function withStaffColumns(
       .take(n),
   );
   const seen = new Map(presence.rows.map((p) => [p.userId as string, p.seenAt]));
-  const week = thisWeekOf(now);
+  const week = thisWeekOf(now, zone);
   const hiddenActions = grantActionsHiddenFrom(viewer);
   // The week's rows only while the request can still afford them whole — the cap and the document
   // past it that `capped` charges; otherwise every count is a floor of zero, said as capped — never
@@ -428,10 +432,24 @@ async function withStaffColumns(
   });
 }
 
-/** This week, as the staff strip counts it: the seven days to the end of today. */
-function thisWeekOf(now: number): { from: number; to: number } {
-  const to = lastDays(now, 1).to;
-  return { from: to - WEEK_MS, to };
+/**
+ * This week, as the staff strip counts it: the seven days to the end of today — the reader's days
+ * in `zone` (UTC days for a reader who names none), so a week is seven calendar days, 167 or 169
+ * hours across a daylight-saving change.
+ */
+function thisWeekOf(now: number, zone = 'UTC'): { from: number; to: number } {
+  return { from: weekStart(now, zone, 1), to: weekStart(now, zone, 0) };
+}
+
+/**
+ * The start of the week `back` weeks before the one ending tonight: `weekStart(now, zone, 0)` is
+ * the end of today (the reader's next midnight in `zone`), and each week back is seven calendar
+ * days earlier, read at that day's own midnight.
+ */
+function weekStart(now: number, zone: string, back: number): number {
+  if (zone === 'UTC') return lastDays(now, 1).to - back * WEEK_MS;
+  const tomorrow = dayKeyIn(zone)(now) + DAY_MS;
+  return dayKeyStart(tomorrow - back * WEEK_MS, zone);
 }
 
 /**
@@ -569,10 +587,13 @@ export const listPage = query({
     endCursor: v.optional(v.union(v.string(), v.null())),
     pageSize: v.optional(v.number()),
     ...nowArg,
+    /** The reader's IANA zone, for the Staff lane's *this week* (the reader's days); UTC when absent. */
+    ...readerZoneArg,
   },
   handler: async (ctx, args) => {
     const viewer = await requireCapability(ctx, 'people.read');
     const now = clock(args.now);
+    const zone = readerZone(args.timeZone);
     const clean = normalizePeopleListArgs(args);
     if (clean === null) throw new ConvexError('There is no such list of people');
     const { lane, search, pageSize } = clean;
@@ -697,6 +718,7 @@ export const listPage = query({
           now,
           slice.map((r) => toListRow(r, now, flagsBy, appealsBy)),
           new Map(slice.map((r) => [r.userId as string, r])),
+          zone,
         ),
         // The end of what was read: past the cap the page says `count_capped` rather than ask for
         // more pages that could only come back empty.
@@ -1798,7 +1820,8 @@ type Audit = Doc<'moderationActions'>;
  * already shows them everything it counts.
  */
 export const staffStats = query({
-  args: { userId: v.string(), ...nowArg },
+  /** `timeZone`: the reader's IANA zone, whose days the weeks are cut on; UTC days when absent. */
+  args: { userId: v.string(), ...nowArg, ...readerZoneArg },
   handler: async (ctx, args) =>
     staffStatsPage(ctx, await requireCapability(ctx, 'audit.read'), args),
 });
@@ -1807,9 +1830,10 @@ export const staffStats = query({
 export async function staffStatsPage(
   ctx: QueryCtx,
   viewer: Doc<'profiles'>,
-  args: { userId: string; now?: number },
+  args: { userId: string; now?: number; timeZone?: string },
 ) {
   const now = clock(args.now);
+  const zone = readerZone(args.timeZone);
   const budget = queryBudget(ctx);
   const userId = profileIdOf(ctx, args.userId);
   if (userId === null) return null;
@@ -1820,9 +1844,11 @@ export async function staffStatsPage(
   const chainsReady = (await preparationOf(budget, ctx)).pending.includes('undoChains') === false;
 
   // ── One read of their decisions over the nine weeks ──
-  // The week the Staff lane's column counts too (`thisWeekOf`): one window for one figure.
-  const end = thisWeekOf(now).to;
-  const weeksFrom = end - WEEKS * WEEK_MS;
+  // The week the Staff lane's column counts too (`thisWeekOf`): one window for one figure. The weeks
+  // are the reader's: seven of their calendar days each, ending tonight.
+  const end = thisWeekOf(now, zone).to;
+  const weekFrom = (i: number) => weekStart(now, zone, WEEKS - i);
+  const weeksFrom = weekFrom(0);
   const readFrom = weeksFrom - DAY_MS;
   const page = await budget.capped(DECISION_BYTES, DECISION_ROWS, () =>
     ctx.db
@@ -1853,10 +1879,9 @@ export async function staffStatsPage(
   );
 
   const weeks = Array.from({ length: WEEKS }, (_, i) => {
-    const start = end - (WEEKS - i) * WEEK_MS;
-    const count = decisions.filter(
-      (r) => r.createdAt >= start && r.createdAt < start + WEEK_MS,
-    ).length;
+    const start = weekFrom(i);
+    const until = weekFrom(i + 1);
+    const count = decisions.filter((r) => r.createdAt >= start && r.createdAt < until).length;
     return { from: start, count, capped: !readAllAfter(start) };
   });
   const thisWeek = weeks[WEEKS - 1] as { from: number; count: number; capped: boolean };

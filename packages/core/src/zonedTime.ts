@@ -121,3 +121,55 @@ export function zonedInstantOnDayOf(
     timeZone,
   );
 }
+
+/**
+ * Whether `timeZone` is an IANA zone name this runtime knows — `America/New_York`, `UTC`,
+ * `Etc/GMT+11` — and never a bare offset. `Intl` also accepts an offset (`+05:00`, ES2024), which is
+ * a fixed clock with no daylight saving: a reader's day cut by one would be an hour off half the
+ * year, so a zone that crosses a trust boundary to cut days is checked here (B01, D427's leftovers).
+ */
+export function isIanaTimeZone(timeZone: string): boolean {
+  return IANA_NAME.test(timeZone) && isKnownTimeZone(timeZone);
+}
+
+/** An IANA name's shape: letters first, then letters, digits, `_`, `+`, `-`, in `/`-joined parts. */
+const IANA_NAME = /^[A-Za-z][A-Za-z0-9_+-]*(?:\/[A-Za-z0-9_+-]+)*$/;
+
+const DAY_MS = 86_400_000;
+
+/**
+ * **The calendar day an instant falls on in `timeZone`, as a key**: that date's UTC midnight
+ * (`Date.UTC(y, m - 1, d)`), so keys step by exactly a day whatever the day's length — a 23- or
+ * 25-hour local day is one key, counted once. Returns a function holding one formatter, for a read
+ * that keys many instants; in UTC it is the floor to the day, with no formatter.
+ */
+export function dayKeyIn(timeZone: string): (ms: number) => number {
+  if (timeZone === 'UTC') return (ms) => Math.floor(ms / DAY_MS) * DAY_MS;
+  const dtf = new Intl.DateTimeFormat('en-US', {
+    timeZone,
+    year: 'numeric',
+    month: 'numeric',
+    day: 'numeric',
+  });
+  return (ms) => {
+    let year = 0;
+    let month = 1;
+    let day = 1;
+    for (const part of dtf.formatToParts(ms)) {
+      if (part.type === 'year') year = Number(part.value);
+      else if (part.type === 'month') month = Number(part.value);
+      else if (part.type === 'day') day = Number(part.value);
+    }
+    return Date.UTC(year, month - 1, day);
+  };
+}
+
+/**
+ * The instant a calendar day's key (`dayKeyIn`'s) begins in `timeZone`: its local midnight (or the
+ * first instant after it, in a zone whose clocks skip midnight).
+ */
+export function dayKeyStart(key: number, timeZone: string): number {
+  if (timeZone === 'UTC') return key;
+  const d = new Date(key);
+  return zonedInstant(d.getUTCFullYear(), d.getUTCMonth() + 1, d.getUTCDate(), 0, timeZone);
+}
