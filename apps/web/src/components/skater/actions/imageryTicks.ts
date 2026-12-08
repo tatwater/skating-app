@@ -4,7 +4,9 @@ import {
   nearestLandableStopToDate,
   stopCaveat,
   type TimelineStop,
+  zonedInstant,
 } from '@skating/core';
+import { zoneOrViewer } from '@/lib/viewerZone';
 
 /**
  * The imagery timeline's axis (boards 3.14/3.15, the founder's Review 4 rule), pure.
@@ -57,16 +59,18 @@ const DAY_KEYS = new Map<string, Intl.DateTimeFormat>();
 export function dayOf(iso: string, timeZone?: string): string | null {
   const at = Date.parse(iso);
   if (Number.isNaN(at)) return null;
-  const key = timeZone ?? '';
-  let f = DAY_KEYS.get(key);
+  // Filed under the zone's name, the viewer's as the browser has it now: a device that changes zone
+  // reads its days in the new one on the next render.
+  const zone = zoneOrViewer(timeZone);
+  let f = DAY_KEYS.get(zone);
   if (f === undefined) {
     f = new Intl.DateTimeFormat('en-CA', {
       year: 'numeric',
       month: '2-digit',
       day: '2-digit',
-      timeZone,
+      timeZone: zone,
     });
-    DAY_KEYS.set(key, f);
+    DAY_KEYS.set(zone, f);
   }
   // Built from the parts, never `en-CA`'s whole string, whose shape is ICU's to change.
   const parts = f.formatToParts(at);
@@ -129,8 +133,24 @@ export function buildImageryAxis(
 }
 
 /**
+ * Noon on the calendar day `day` (`yyyy-mm-dd`) on the viewer's clock (or `timeZone`'s), as an ISO
+ * instant: the middle of the day `?frame=` names, which is the viewer's day. `null` when it isn't a
+ * day.
+ */
+export function localNoonOf(day: string, timeZone?: string): string | null {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(day);
+  if (m === null) return null;
+  const [year, month, date] = [Number(m[1]), Number(m[2]), Number(m[3])];
+  // A day that doesn't exist (`2026-02-31`) is no day, never the one `Date.UTC` rolls it into.
+  const check = new Date(Date.UTC(year, month - 1, date));
+  if (check.getUTCMonth() !== month - 1 || check.getUTCDate() !== date) return null;
+  return new Date(zonedInstant(year, month, date, 12 * 60, zoneOrViewer(timeZone))).toISOString();
+}
+
+/**
  * The stop the view opens on: the URL's `?frame=` day when a usable pass sits on it, else the usable
- * pass nearest that day, else the latest usable pass. `null` when nothing is usable.
+ * pass nearest noon of that day on the viewer's clock (the day `?frame=` names is the viewer's),
+ * else the latest usable pass. `null` when nothing is usable.
  */
 export function selectedStopFor(
   stops: readonly TimelineStop[],
@@ -143,7 +163,8 @@ export function selectedStopFor(
       if (stop.landable && dayOf(stop.frame.capturedAt, timeZone) === frame) onDay = i;
     }
     if (onDay !== null) return onDay;
-    const near = nearestLandableStopToDate(stops, `${frame}T12:00:00Z`);
+    const noon = localNoonOf(frame, timeZone);
+    const near = noon === null ? null : nearestLandableStopToDate(stops, noon);
     if (near !== null) return near;
   }
   return nearestLandableStop(stops, stops.length - 1, -1);

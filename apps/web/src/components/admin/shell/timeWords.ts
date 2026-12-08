@@ -16,6 +16,8 @@
  * ({@link fixedTimeClock}), so a schedule moves with daylight saving as the clock on the wall does.
  */
 
+import { zoneOrViewer } from '@/lib/viewerZone';
+
 /**
  * The short months, written out rather than asked of `Intl`: ICU's `en-GB` writes September as
  * "Sept" in current releases and "Sep" in older ones, and the console writes it one way.
@@ -67,11 +69,15 @@ const pad = (n: number) => String(n).padStart(2, '0');
 
 // ── An instant, in a zone ────────────────────────────────────────────────────────────────────
 
-/** One formatter a zone: `Intl.DateTimeFormat` is costly to build and a page writes many times. */
+/**
+ * One formatter a zone: `Intl.DateTimeFormat` is costly to build and a page writes many times. The
+ * viewer's own zone is filed under its name as the browser has it now (`viewerZone`), never under
+ * "none", so a device that changes zone is written in the new one on the next render.
+ */
 const PARTS = new Map<string, Intl.DateTimeFormat>();
 function partsFormatter(timeZone?: string): Intl.DateTimeFormat {
-  const key = timeZone ?? '';
-  let f = PARTS.get(key);
+  const zone = zoneOrViewer(timeZone);
+  let f = PARTS.get(zone);
   if (f === undefined) {
     f = new Intl.DateTimeFormat('en-US', {
       year: 'numeric',
@@ -81,9 +87,9 @@ function partsFormatter(timeZone?: string): Intl.DateTimeFormat {
       minute: '2-digit',
       second: '2-digit',
       hourCycle: 'h23',
-      timeZone,
+      timeZone: zone,
     });
-    PARTS.set(key, f);
+    PARTS.set(zone, f);
   }
   return f;
 }
@@ -179,11 +185,11 @@ const ZONES = new Map<string, Intl.DateTimeFormat>();
  * `Intl` has no abbreviation. The instant matters: the name changes with daylight saving.
  */
 export function zoneName(at: number, timeZone?: string): string {
-  const key = timeZone ?? '';
-  let f = ZONES.get(key);
+  const zone = zoneOrViewer(timeZone);
+  let f = ZONES.get(zone);
   if (f === undefined) {
-    f = new Intl.DateTimeFormat('en-US', { timeZoneName: 'short', timeZone });
-    ZONES.set(key, f);
+    f = new Intl.DateTimeFormat('en-US', { timeZoneName: 'short', timeZone: zone });
+    ZONES.set(zone, f);
   }
   return f.formatToParts(at).find((p) => p.type === 'timeZoneName')?.value ?? 'UTC';
 }
@@ -258,11 +264,18 @@ export const utcWeekday = (at: number): string => weekday(at, 'UTC');
 /** A cron's registered time: a UTC hour and minute, and for a weekly one its UTC weekday. */
 export type FixedTime = { hourUTC: number; minuteUTC: number; dayOfWeek?: number };
 
-/** The first instant after `now` a fixed UTC time comes round (daily, or weekly with `dayOfWeek`). */
+/** Whether `day` is a weekday a weekly cron can be registered on: a whole 0 (Sunday) to 6. */
+export const isWeekday = (day: number): boolean => Number.isInteger(day) && day >= 0 && day <= 6;
+
+/**
+ * The first instant after `now` a fixed UTC time comes round (daily, or weekly with `dayOfWeek`). A
+ * weekday that isn't one (`9`, `1.5`) names no day, so the time is read as its next daily
+ * occurrence: its clock is still the registered one, and no made-up day is drawn from it.
+ */
 export function nextOccurrence(t: FixedTime, now: number): number {
   const today = Math.floor(now / DAY_MS) * DAY_MS;
   let at = today + (t.hourUTC * 60 + t.minuteUTC) * 60_000;
-  if (t.dayOfWeek !== undefined) {
+  if (t.dayOfWeek !== undefined && isWeekday(t.dayOfWeek)) {
     const dow = new Date(today).getUTCDay();
     at += ((((t.dayOfWeek - dow) % 7) + 7) % 7) * DAY_MS;
     if (at <= now) at += 7 * DAY_MS;
@@ -278,7 +291,10 @@ export type LocalFixedTime = {
   clock: string;
   /** The zone's short name at that instant: "EST". */
   zone: string;
-  /** The local weekday it falls on, in full ("Saturday"): a weekly cron's day can move. */
+  /**
+   * The local weekday it falls on, in full ("Saturday"): a weekly cron's day can move. Empty for a
+   * weekly time whose registered weekday isn't one — no day is made up for it.
+   */
   weekday: string;
   /** The instant itself. */
   at: number;
@@ -290,10 +306,11 @@ export type LocalFixedTime = {
  */
 export function fixedTimeClock(t: FixedTime, now: number, timeZone?: string): LocalFixedTime {
   const at = nextOccurrence(t, now);
+  const named = t.dayOfWeek === undefined || isWeekday(t.dayOfWeek);
   return {
     clock: clock(at, timeZone),
     zone: zoneName(at, timeZone),
-    weekday: LONG_WEEKDAYS[timeParts(at, timeZone).weekday] ?? '',
+    weekday: named ? (LONG_WEEKDAYS[timeParts(at, timeZone).weekday] ?? '') : '',
     at,
   };
 }
