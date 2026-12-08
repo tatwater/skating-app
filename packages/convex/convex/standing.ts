@@ -36,6 +36,7 @@ import {
   INACTIVE_SEASONS,
   isActive,
   MAX_STANDING_NOTE_LENGTH,
+  nextStandingCheckMs,
   RETENTION_REASONS,
   type RetentionReason,
   retentionReason,
@@ -67,6 +68,7 @@ import {
   affords,
   asItem,
   clearFailure,
+  failureOf,
   type ItemBudget,
   type Limits,
   MiB,
@@ -729,23 +731,193 @@ export const rolloverOne = internalMutation({
     apply: v.optional(v.boolean()),
   },
   handler: (ctx, { season, waterBodyId, apply }): Promise<RolloverOneResult> =>
+    asItem(waterBodyId, () => decideOne(ctx, season, waterBodyId, apply === true)),
+});
+
+/** `rolloverOne`'s body: one body decided by `rolloverBody`, its failure cleared when applied. */
+async function decideOne(
+  ctx: MutationCtx,
+  season: number,
+  waterBodyId: string,
+  apply: boolean,
+): Promise<RolloverOneResult> {
+  const id = ctx.db.normalizeId('waterBodies', waterBodyId);
+  const body = id ? await ctx.db.get(id) : null;
+  // A body that is gone (merged away, deleted) has nothing left to decide: its failure goes with
+  // it, or the daily retry would pick the same row again every turn and never reach the rest.
+  // A failure is cleared only by a decision that was applied: a dry run writes nothing (D258).
+  if (!body) {
+    if (apply) await clearFailure(ctx, 'standingRollover', waterBodyId);
+    return { verdict: 'gone' };
+  }
+  const verdict = await rolloverBody(ctx, body, season, apply);
+  if (apply) await clearFailure(ctx, 'standingRollover', waterBodyId);
+  if (typeof verdict === 'string') return { verdict };
+  if ('retained' in verdict) return { verdict: `retained:${verdict.retained}` };
+  return { verdict: 'demoted', entry: verdict.demoted };
+}
+
+/**
+ * `retryRolloverOne`'s answer: `waiting` while the season's July pass still walks (nothing decided);
+ * otherwise the verdict, and the page a body it made dormant was listed on.
+ */
+export type RetryRolloverResult = {
+  verdict: string;
+  listed?: { runId: Id<'importRuns'>; page: number };
+};
+
+/**
+ * **The daily retry's decision for one body the walk could not decide** (D258; Ma252): the rule
+ * (`rolloverBody`, applied), recorded on the season's newest July run — so a lake the retry makes
+ * dormant is on that run's going-dormant list, and the run's counts stay true.
+ *
+ * - **While that run's walk may still be writing, nothing is decided** (`waiting`,
+ *   {@link walkMayStillWrite}): the walk rewrites the run's counts and numbers its pages from
+ *   memory, so a page or a count written beside it could be overwritten or collide. The failure row
+ *   is left as it was, for a later day; a walk that reaches the body decides it itself and clears the
+ *   row. A walk silent past the stale bound is dead: a `running` row is closed first (as the daily
+ *   check closes one, D418), so a continuation the scheduler held past the bound stops at its start.
+ * - **A body it makes dormant is appended as a page of its own** after the run's last, through the
+ *   list's one writer (`writeDormantPage`) — never by rewriting the last page, which can hold
+ *   `DORMANT_PAGE_ENTRIES` entries. Its number is the run's `dormantPages`, or past any page a walk
+ *   killed between beats kept beyond that count: one index probe, which reads nothing in the usual
+ *   case and one page otherwise. Kept as long as the run's own pages (from its finish). A run that
+ *   keeps no list (no `dormantPages` count: from before D410) gets no page — one lake would read as
+ *   its whole list — only its counts move.
+ * - **The counts move with the decision** ({@link retriedCounts}), the body leaving `failed` only
+ *   when the run counted it there: its failure was last recorded at or after the run started. With no
+ *   retry while a walk writes, that is the run's own record of it, or a retry's after the run closed.
+ * - With no July run for the season, it is decided and nothing else is written.
+ *
+ * A later try of the same July (a restart, D418) lists the body again under its own run, as
+ * `carried` — it went dormant as unused after that July's first try started — so each run's list has
+ * it once, and the newest run's list is whole.
+ */
+export const retryRolloverOne = internalMutation({
+  args: { season: v.number(), waterBodyId: v.string() },
+  handler: (ctx, { season, waterBodyId }): Promise<RetryRolloverResult> =>
     asItem(waterBodyId, async () => {
-      const id = ctx.db.normalizeId('waterBodies', waterBodyId);
-      const body = id ? await ctx.db.get(id) : null;
-      // A body that is gone (merged away, deleted) has nothing left to decide: its failure goes with
-      // it, or the daily retry would pick the same row again every turn and never reach the rest.
-      // A failure is cleared only by a decision that was applied: a dry run writes nothing (D258).
-      if (!body) {
-        if (apply === true) await clearFailure(ctx, 'standingRollover', waterBodyId);
-        return { verdict: 'gone' };
+      const now = Date.now();
+      const run = await newestWalk(ctx, season, true);
+      if (run !== null && walkMayStillWrite(run, now)) return { verdict: 'waiting' };
+      // A `running` row silent past the bound is a dead walk: closed here, as the daily check would
+      // close it, so a continuation the scheduler delays past the bound stops (`walkIsOpen`) rather
+      // than resuming over what this retry writes. Its words say what comes next: a check still to
+      // come inside the season's window starts the pass again; otherwise it waits for next July.
+      if (run?.status === 'running') {
+        const window = standingWindow(now);
+        const checkToCome =
+          window.inWindow &&
+          window.season === season &&
+          nextStandingCheckMs(now) < window.windowEndMs;
+        await closeDeadWalk(
+          ctx,
+          run,
+          now,
+          checkToCome ? DEAD_WALK_ERRORS.restartPending : DEAD_WALK_ERRORS.afterWindow,
+        );
       }
-      const verdict = await rolloverBody(ctx, body, season, apply === true);
-      if (apply === true) await clearFailure(ctx, 'standingRollover', waterBodyId);
-      if (typeof verdict === 'string') return { verdict };
-      if ('retained' in verdict) return { verdict: `retained:${verdict.retained}` };
-      return { verdict: 'demoted', entry: verdict.demoted };
+      const failure = await failureOf(ctx, 'standingRollover', waterBodyId);
+      const one = await decideOne(ctx, season, waterBodyId, true);
+      if (run === null) return { verdict: one.verdict };
+      const id = ctx.db.normalizeId('waterBodies', waterBodyId);
+      const from = countIn(run.counts, 'dormantPages');
+      let page: number | null = null;
+      if (one.entry !== undefined && id !== null && from !== null) {
+        const past = await ctx.db
+          .query('rolloverDormantPages')
+          .withIndex('by_run_page', (q) => q.eq('runId', run._id).gte('page', from))
+          .order('desc')
+          .first();
+        page = past === null ? from : past.page + 1;
+        await writeDormantPage(ctx, {
+          runId: run._id,
+          season,
+          applied: true,
+          page,
+          entries: [{ waterBodyId: id, ...one.entry }],
+          now,
+          keepFrom: run.finishedAt ?? now,
+        });
+      }
+      const counted = failure !== null && failure.lastFailedAt >= run.startedAt;
+      const counts = retriedCounts(run.counts, { verdict: one.verdict, counted, page });
+      if (counts !== null) await ctx.db.patch(run._id, { counts });
+      return page === null
+        ? { verdict: one.verdict }
+        : { verdict: one.verdict, listed: { runId: run._id, page } };
     }),
 });
+
+/**
+ * Whether a standing walk's action may still write its run's counts and pages: running and beating
+ * inside the stale bound (core's `standingWalkGoing`), or marked failed by hand (D342) while its
+ * loader hasn't closed it and its last beat is inside that bound — a hand mark doesn't stop a walk
+ * mid-invocation, and *Undo* puts the row back to `running`. Silent past the bound, it is dead
+ * (an invocation is at most a few minutes), whatever its row says.
+ */
+export function walkMayStillWrite(
+  run: Pick<
+    Doc<'importRuns'>,
+    'status' | 'startedAt' | 'progressAt' | 'markedFailed' | 'loaderFinish'
+  >,
+  now: number,
+): boolean {
+  if (standingWalkGoing(run, now)) return true;
+  return (
+    run.markedFailed !== undefined &&
+    run.loaderFinish === undefined &&
+    now - (run.progressAt ?? run.startedAt) < STANDING_STALE_MS
+  );
+}
+
+type RunCount = { name: string; value: number };
+
+const countIn = (counts: readonly RunCount[], name: string): number | null =>
+  counts.find((c) => c.name === name)?.value ?? null;
+
+/**
+ * **A closed July run's counts once the daily retry has decided one of its bodies** (Ma252), in the
+ * walk's one shape ({@link walkCounts}), `active = demoted + retained + failed` kept.
+ *
+ * - `counted` (the run counted the body as `failed`, and `failed` is above zero): it leaves `failed`
+ *   for `demoted`, or for `retained` and its `retainedBy.<reason>`; no longer active, or gone, it
+ *   leaves `active` too.
+ * - Not counted: a demotion still adds to `demoted` (the body is on the run's list now) and to
+ *   `active`; anything else changes nothing.
+ * - `page`, the page a demotion was listed on, raises `dormantPages` past it.
+ *
+ * `active` moves only on a run that wrote one (the read adds it up otherwise). `null` when nothing
+ * changes.
+ */
+export function retriedCounts(
+  counts: readonly RunCount[],
+  { verdict, counted, page }: { verdict: string; counted: boolean; page: number | null },
+): RunCount[] | null {
+  const next = new Map(counts.map((c) => [c.name, c.value]));
+  const add = (name: string, by: number) => next.set(name, (next.get(name) ?? 0) + by);
+  const addActive = (by: number) => {
+    if (next.has('active')) add('active', by);
+  };
+  const tookFailed = counted && (next.get('failed') ?? 0) > 0;
+  const demoted = verdict === 'demoted';
+  const retained = verdict.startsWith('retained:');
+  if (!tookFailed && !demoted) return null;
+  if (tookFailed) {
+    add('failed', -1);
+    addActive(-1);
+  }
+  if (demoted) {
+    add('demoted', 1);
+    addActive(1);
+  } else if (retained) {
+    add('retained', 1);
+    add(`retainedBy.${verdict.slice('retained:'.length)}`, 1);
+    addActive(1);
+  }
+  if (page !== null) next.set('dormantPages', Math.max(next.get('dormantPages') ?? 0, page + 1));
+  return [...next].map(([name, value]) => ({ name, value }));
+}
 
 /** One page of the rollover. */
 type RolloverPage = {
@@ -861,6 +1033,12 @@ export async function newestWalk(
 export const DEAD_WALK_ERRORS = {
   /** The July pass, closed by the daily check that starts it again. */
   restarted: 'It stopped answering for six hours, so the next daily check started the pass again.',
+  /**
+   * The July pass, closed by the daily retry before it writes beside it (D425), with a check still
+   * to come inside the window: that check starts the pass again.
+   */
+  restartPending:
+    'It stopped answering for six hours, so it was closed. The next daily check starts the pass again.',
   /** The July pass, closed after its window: next July's pass covers what it didn't reach. */
   afterWindow:
     'It stopped answering, and the July window closed before a check could start it again, so it waits for next July.',
@@ -921,7 +1099,8 @@ export function walkCounts(t: WalkTally, applied: boolean): { name: string; valu
     // Of those, the bodies an earlier try of this July's pass made dormant (D418).
     { name: 'carried', value: t.carried },
     { name: 'retained', value: t.retained },
-    // Bodies a page that threw could not decide one at a time — left active, retried daily.
+    // Bodies a page that threw could not decide one at a time — left active, retried daily; the
+    // retry moves each it decides out of it once the run has closed (`retriedCounts`).
     { name: 'failed', value: t.failed },
     { name: 'dormantPages', value: t.dormantPages },
     { name: 'documentsRead', value: t.documentsRead },

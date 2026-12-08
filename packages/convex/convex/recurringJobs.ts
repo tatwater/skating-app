@@ -61,7 +61,7 @@ import {
   settleFailures,
 } from './lib/recurringWork';
 import { literals } from './lib/validators';
-import { affordsUnderCeiling, ROLLOVER_BODY_ITEM } from './standing';
+import { affordsUnderCeiling, type RetryRolloverResult, ROLLOVER_BODY_ITEM } from './standing';
 import { recordCardFailure } from './waterBodies';
 
 const failedItem = v.object({
@@ -319,16 +319,19 @@ async function retryOne(
   // The rollover's bodies: any failing one, least recently failed first (parked ones by when they
   // were last tried). Only what failed before the run began. Each under the walk's own body limits
   // and the walk's page ceiling — half of each transaction limit (D416): a retry that can't afford
-  // one more body under it waits for a fresh transaction, as a lane's counts do.
+  // one more body under it waits for a fresh transaction, as a lane's counts do. A body it makes
+  // dormant goes on the season's newest July run's list, its counts moved with it; while that run
+  // still walks, nothing is decided and the lane waits for a later day (Ma252, `retryRolloverOne`).
   const row = await nextFailingRetry(ctx, 'standingRollover', cutoff);
   if (!row) return 'none';
   if (!(await affordsUnderCeiling(ctx, ROLLOVER_BODY_ITEM))) return 'defer';
-  const one = await runIsolated<unknown>(
+  const one = await runIsolated<RetryRolloverResult>(
     ctx,
-    internal.standing.rolloverOne,
-    { season: Number(row.scope), waterBodyId: row.key, apply: true },
+    internal.standing.retryRolloverOne,
+    { season: Number(row.scope), waterBodyId: row.key },
     ROLLOVER_BODY_ITEM.limits,
   );
+  if (one.ok && one.value.verdict === 'waiting') return 'none';
   if (one.ok) return 'freed';
   await recordFailure(ctx, 'standingRollover', row.key, one.errorClass, now, {
     byDailyRetry: true,

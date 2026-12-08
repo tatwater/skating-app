@@ -152,6 +152,19 @@ describe('open', () => {
     expect(document.querySelectorAll('[data-slot="cron-quiet"]')).toHaveLength(0);
   });
 
+  it('opens the log of a run the page names (its ?run=), beside the ones that open by themselves', () => {
+    // A run that did something and ended well: its log stays shut unless the page names it.
+    const named = pumpRuns()[2] as CronRunView;
+    const logIds = () => new Set(asked('machineryCrons:runLog').map((a) => a.args.runId));
+    const { unmount } = render(<CronRunsDrawer job={PUMP} open onClose={() => {}} tabs={TABS} />);
+    expect(logIds().has(named.id)).toBe(false);
+    unmount();
+    h.asked = [];
+    render(<CronRunsDrawer job={PUMP} open onClose={() => {}} tabs={TABS} openRun={named.id} />);
+    const failed = pumpRuns().filter((r) => r.outcome === 'failed' || r.outcome === 'killed');
+    expect(logIds()).toEqual(new Set([named.id, ...failed.map((r) => r.id)]));
+  });
+
   it('switches tabs through the page when it keeps the URL, in place otherwise', () => {
     const onJobChange = vi.fn();
     const { unmount } = render(
