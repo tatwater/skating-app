@@ -30,6 +30,7 @@
  */
 
 import {
+  appendCostBound,
   archiveSeasonAt,
   type ChainLiveness,
   type CronCauseTally,
@@ -529,8 +530,15 @@ async function expectedCostOf(
     (tier === 'filter' ? filterCells : null) ??
     (typeof lastCells === 'number' && Number.isFinite(lastCells) ? lastCells : null);
   if (cells === null) return last ?? 0;
-  const pastDays = (await startsCold(ctx, tier, now)) ? SEASON_OPEN_PAST_DAYS : APPEND_PAST_DAYS;
-  return cells * archiveRequestWeight(pastDays);
+  const cold = await startsCold(ctx, tier, now);
+  if (tier === 'filter') {
+    // Each cell's routine request, and what the cold budget can add while a cold start may be under
+    // way: the tier starts cold, or its last run left new cells for the next (Ma40).
+    const deferred = f.costed?.counts?.coldDeferred;
+    const coldMayRun = cold || (typeof deferred === 'number' && deferred > 0);
+    return appendCostBound(cells, archiveRequestWeight(APPEND_PAST_DAYS), coldMayRun);
+  }
+  return cells * archiveRequestWeight(cold ? SEASON_OPEN_PAST_DAYS : APPEND_PAST_DAYS);
 }
 
 /**

@@ -139,6 +139,7 @@ export * from './nwsAlerts';
 export * from './oauthRedirect';
 export * from './oauthSession';
 export * from './onboardingCopy';
+export * from './openMeteoAppendPacing';
 export * from './openMeteoBackoff';
 export * from './openMeteoQuota';
 export * from './openMeteoRoute';

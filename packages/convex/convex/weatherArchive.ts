@@ -44,6 +44,7 @@
  */
 
 import {
+  appendPauseMs,
   approximateUtcOffsetSeconds,
   archiveSeasonAt,
   buildBayRankings,
@@ -51,6 +52,8 @@ import {
   buildWeatherCellDigest,
   COLD_CHAIN_MAX_SPAN_DAYS,
   COMPLETE_DAY_MIN_HOURS,
+  coldFits,
+  coldReachDays,
   type ColdChain,
   type ColdChainDay,
   type CronReport,
@@ -66,6 +69,7 @@ import {
   localDayMsAt,
   localDayMsInZone,
   localStampAt,
+  MAX_COLD_PAST_DAYS,
   nightsFieldFor,
   OPEN_METEO_PAID_TRIGGER_PER_DAY,
   type SpreadBayDay,
@@ -149,10 +153,14 @@ export const APPEND_PAST_DAYS = 3;
  * surface useless for its first week, which is precisely the week the season opens and interest
  * peaks.
  *
- * **14 rather than 7, because 14 is free.** Open-Meteo bills `ceil(days / 14) × (vars / 10)`, so
- * 3 days and 14 days are both exactly one billing unit — the cost boundary sits at 15. The only
- * thing extra days cost is Convex write I/O, which is why the *daily* append stays at 3 (it needs
- * an overlap to complete a partial "today", not a fortnight of re-upserts).
+ * ⚠ **Not free, as this said until Ma40.** Open-Meteo bills `ceil(days / 14) × (vars / 10)`, and
+ * the request carries today too (`forecast_days=1`): 14 past days are 15 days, two billing units,
+ * 2.4 weighted calls a cell against a routine append's 1.2. Kept at 14 (the founder's to shrink),
+ * and made affordable by pacing instead: a cold cell is asked only while its run's cold budget lasts
+ * (core's `COLD_START_WEIGHTED_PER_RUN`), the rest the next day, and each reaches back to the oldest
+ * day its tier holds (`coldReachDays`), so a cell asked on the third day holds what one asked on the
+ * first does. The *daily* append stays at 3 (it needs an overlap to complete a partial "today", not
+ * a fortnight of re-upserts).
  */
 export const SEASON_OPEN_PAST_DAYS = 14;
 
@@ -184,6 +192,21 @@ export const GAP_SWEEP_DAYS = 30;
  * (*"30+ nights"*), which is the honest claim and plenty for *"at least three"*.
  */
 export const DIGEST_WINDOW_DAYS = COLD_CHAIN_MAX_SPAN_DAYS;
+
+/**
+ * One archive request's deadline (Ma35): a stalled request — connecting, or an answer that stops
+ * arriving — is cut here rather than held to the action's limit. An answer, even the first touch's
+ * 92 days, arrives in seconds.
+ */
+export const ARCHIVE_FETCH_TIMEOUT_MS = 45_000;
+/** Asks per request (Ma3, Ma35): one more after a timeout, a dropped connection, a 5xx or a cut-off answer. */
+export const ARCHIVE_FETCH_ATTEMPTS = 2;
+/**
+ * How long one append batch may spend starting cells (Ma35). Past it the batch ends where it got to
+ * and the next batch goes on from there, so a slow provider can't run a batch into the action's
+ * limit: the last cell started may still take two deadlines, ~6½ minutes in all.
+ */
+export const APPEND_BATCH_BUDGET_MS = 5 * 60_000;
 
 /** UTC-midnight day key for "today" in the archive's own terms. */
 function todayKey(nowMs: number): number {
@@ -245,6 +268,8 @@ interface FetchedLocalHourly {
   failure?: { failure: FetchFailure; text: string };
   /** The weight metered for the request, ×10 (Open-Meteo's fractional count, as an integer). */
   weighted: number;
+  /** Requests sent: 0 (never sent), 1, or 2 with its retry (Ma35). */
+  asks: number;
   fetchMs: number;
 }
 
@@ -262,19 +287,21 @@ async function fetchLocalHourly(
   pacer?: OpenMeteoPacer,
 ): Promise<FetchedLocalHourly> {
   const days = Math.min(MAX_PAST_DAYS, Math.max(1, pastDays));
-  const weighted = Math.round(openMeteoCallWeight(HOURLY_VARS.length, days + 1) * 10);
+  const each = Math.round(openMeteoCallWeight(HOURLY_VARS.length, days + 1) * 10);
   const started = Date.now();
   let fetchMs = 0;
   // A request never sent (its run's pacer had stopped, or the route is misconfigured) weighed
-  // nothing: the run's `weighted` is what was asked, as the meter's is.
-  let asked = true;
+  // nothing: the run's `weighted` is what was asked, as the meter's is — a retry is asked (and
+  // metered) again, so it weighs again.
+  let askedCount = 0;
   // A pacer's pause before the request is no time spent fetching (D355): taken off, so the run's
   // `fetchMs` and *Slowest fetch* stay Open-Meteo's own.
   let waitedMs = 0;
   const failed = (failure: FetchFailure, text: string): FetchedLocalHourly => ({
     batch: null,
     failure: { failure, text },
-    weighted: asked ? weighted : 0,
+    weighted: each * askedCount,
+    asks: askedCount,
     fetchMs: fetchMs || Math.max(0, Date.now() - started - waitedMs),
   });
   const params = new URLSearchParams({
@@ -295,23 +322,59 @@ async function fetchLocalHourly(
   });
   if (cell.elevationM !== undefined) params.set('elevation', String(cell.elevationM));
 
-  let json: UnixHourlyResponse;
-  try {
-    const answer = await openMeteoGet('forecast', params, {
-      meter: () => meterOpenMeteo(ctx, HOURLY_VARS.length, days + 1),
-      ...(pacer ? { pacer } : {}),
-    });
-    waitedMs = answer.waitedMs ?? 0;
-    if (!answer.ok) {
-      asked = answer.asked;
-      console.warn(`Open-Meteo archive request failed: ${answer.text}`);
-      return failed(answer.failure, answer.text);
+  // **One ask, with a deadline** (Ma35): the body's read shares the request's signal, so a stall
+  // anywhere — connecting, or an answer that stops arriving — ends at the deadline as a thrown
+  // `TimeoutError`, never holding the batch to the action's limit.
+  const askOnce = async (): Promise<
+    | { json: UnixHourlyResponse }
+    | { failure: FetchFailure; text: string; retry: boolean; sent: boolean }
+  > => {
+    let sent = false;
+    try {
+      const answer = await openMeteoGet('forecast', params, {
+        meter: () => meterOpenMeteo(ctx, HOURLY_VARS.length, days + 1),
+        ...(pacer ? { pacer } : {}),
+        timeoutMs: () => ARCHIVE_FETCH_TIMEOUT_MS,
+      });
+      waitedMs += answer.waitedMs ?? 0;
+      sent = answer.asked;
+      if (sent) askedCount++;
+      if (!answer.ok) {
+        console.warn(`Open-Meteo archive request failed: ${answer.text}`);
+        // A refusal or the quota (a 4xx) is no blip, and a request never sent can't be helped by
+        // sending it again; a 5xx, a timeout and a dropped connection are asked once more.
+        const status = answer.failure.status;
+        const retry = sent && (status === undefined || status >= 500);
+        return { failure: answer.failure, text: answer.text, retry, sent };
+      }
+      return { json: (await answer.res.json()) as UnixHourlyResponse };
+    } catch (err) {
+      // The answer stalled past the deadline or arrived cut off: asked once more.
+      console.warn('Open-Meteo archive request threw', err);
+      return { failure: { error: err }, text: thrownText(err), retry: sent, sent };
     }
-    json = (await answer.res.json()) as UnixHourlyResponse;
-  } catch (err) {
-    console.warn('Open-Meteo archive request threw', err);
-    return failed({ error: err }, thrownText(err));
+  };
+
+  let json: UnixHourlyResponse | null = null;
+  let last: { failure: FetchFailure; text: string; sent: boolean } | null = null;
+  for (let n = 1; n <= ARCHIVE_FETCH_ATTEMPTS; n++) {
+    const got = await askOnce();
+    if ('json' in got) {
+      json = got.json;
+      break;
+    }
+    last = got;
+    if (!got.retry || pacer?.stopped) break;
   }
+  if (json === null) {
+    const why = last ?? { failure: { empty: true }, text: 'no answer', sent: false };
+    // Unanswered (no status: a timeout, a dropped connection, a stalled body) after its retry:
+    // counted toward the run's stop, so a provider gone quiet ends the batch, recorded (Ma35).
+    if (why.sent && why.failure.status === undefined) pacer?.unansweredItem(why.failure, why.text);
+    else if (why.sent) pacer?.answered();
+    return failed(why.failure, why.text);
+  }
+  pacer?.answered();
   fetchMs = Math.max(1, Date.now() - started - waitedMs);
 
   const time = json.hourly?.time;
@@ -387,7 +450,12 @@ async function fetchLocalHourly(
     out.push(h);
   }
   if (out.length === 0) return failed({ empty: true }, 'Open-Meteo answered with no usable hour');
-  return { batch: { hours: out, utcOffsetSeconds, timeZone }, weighted, fetchMs };
+  return {
+    batch: { hours: out, utcOffsetSeconds, timeZone },
+    weighted: each * askedCount,
+    asks: askedCount,
+    fetchMs,
+  };
 }
 
 // ─────────────────────────────────────────────────────────────────────────────────────────────────
@@ -1689,10 +1757,11 @@ export async function ingestCellDaysReported(
   days: number | null;
   failure?: { failure: FetchFailure; text: string };
   weighted: number;
+  asks: number;
   fetchMs: number;
 }> {
   const fetched = await fetchLocalHourly(ctx, cell, pastDays, options.pacer);
-  const meta = { weighted: fetched.weighted, fetchMs: fetched.fetchMs };
+  const meta = { weighted: fetched.weighted, asks: fetched.asks, fetchMs: fetched.fetchMs };
   const batch = fetched.batch;
   if (batch === null) {
     return { days: null, ...(fetched.failure ? { failure: fetched.failure } : {}), ...meta };
@@ -1941,13 +2010,19 @@ export const refreshTierDays = internalAction({
     tier: literals(WEATHER_TIERS),
     afterKey: v.optional(v.string()),
     pastDays: v.optional(v.number()),
+    /**
+     * The cold-start rule (Ma40), carried batch to batch with the weighted calls (real) the run has
+     * spent on cold cells so far. Absent (an operator's call), every cell is asked `pastDays`.
+     */
+    cold: v.optional(v.object({ spent: v.number() })),
     /** The run this batch reports to (D349, B01-8c); absent for an operator's unrecorded call. */
     cronRun: v.optional(cronRunArg),
   },
   handler: async (
     ctx,
-    { tier, afterKey, pastDays, cronRun },
+    { tier, afterKey, pastDays, cold, cronRun },
   ): Promise<{ done: boolean; cells: number }> => {
+    const batchStartedAt = Date.now();
     const { cells, isDone: tierDone } = await ctx.runQuery(internal.weatherArchive.pageTierCells, {
       tier,
       ...(afterKey === undefined ? {} : { afterKey }),
@@ -1960,6 +2035,23 @@ export const refreshTierDays = internalAction({
     }
 
     const days = pastDays ?? APPEND_PAST_DAYS;
+    // **The cold cells** (Ma40): with `cold`, a cell holding no row in the cold window is asked a
+    // cold reach while the run's cold budget lasts, and is left unasked past it — tomorrow's run
+    // asks it first, reaching back as far, so the wait loses it no day.
+    const today = todayKey(batchStartedAt);
+    const plan =
+      cold === undefined
+        ? null
+        : await ctx.runQuery(internal.weatherArchive.coldPlanOf, {
+            tier,
+            cellKeys: cells.map((c) => c.cellKey),
+            sinceMs: today - MAX_COLD_PAST_DAYS * DAY_MS,
+          });
+    const coldSet = new Set(plan?.cold ?? []);
+    const coldDays = coldReachDays(today, plan?.oldestDayMs ?? null, SEASON_OPEN_PAST_DAYS);
+    const coldWeight = archiveWeight(coldDays) / 10;
+    let coldSpent = cold?.spent ?? 0;
+
     let lastKey = afterKey;
     // The batch's pacer (D355): waits after a 429, and stops the run's asking when waiting won't
     // help — the batch ends there, and nothing more is scheduled. Never refused, it never waits.
@@ -1967,41 +2059,106 @@ export const refreshTierDays = internalAction({
     let handled = 0;
     for (const cell of cells) {
       if (pacer.stopped) break;
+      // A batch that has run its budget ends where it got to; the next goes on from there (Ma35).
+      if (handled > 0 && Date.now() - batchStartedAt >= APPEND_BATCH_BUDGET_MS) break;
       lastKey = cell.cellKey;
       handled++;
+      let cellDays = days;
+      if (coldSet.has(cell.cellKey)) {
+        if (!coldFits(coldSpent, coldWeight)) {
+          // Not asked today: nothing is written, so tomorrow it is still cold, and asked first.
+          tally.add('coldDeferred');
+          continue;
+        }
+        coldSpent += coldWeight;
+        cellDays = coldDays;
+        tally.add('coldCells');
+      }
       // Per-cell isolation: one cell's transport failure must not abandon the rest of the batch, and
       // the gap sweep will come back for whatever this missed.
       try {
         tallyIngest(
           tally,
           cell.cellKey,
-          await ingestCellDaysReported(ctx, tier, { key: cell.cellKey, ...cell }, days, { pacer }),
+          await ingestCellDaysReported(ctx, tier, { key: cell.cellKey, ...cell }, cellDays, {
+            pacer,
+          }),
         );
       } catch (err) {
         console.warn(`weatherArchive: cell ${cell.cellKey} failed`, err);
-        tallyIngestThrow(tally, cell.cellKey, days, err);
+        tallyIngestThrow(tally, cell.cellKey, cellDays, err);
       }
       // The discovery digest follows the rows it summarizes (Workstream 5). Rebuilt even when the
       // fetch failed: the cell's newest complete day has still moved on, and a digest that keeps
       // describing a chain as of last week is a stale match rather than an honest gap.
       if (tier === 'filter' && !(await rebuildDigestFor(ctx, cell))) tally.add('digestFailed');
     }
-    tally.add('cells', handled);
+    // Cells left for tomorrow's cold budget were not asked: not counted among the batch's cells.
+    tally.add('cells', handled - (tally.counts.coldDeferred ?? 0));
     pacerStopLine(tally, pacer, 'cells');
+    coldLine(tally, coldDays);
 
-    const next = !pacer.stopped && !tierDone && lastKey !== undefined;
+    const next = !pacer.stopped && lastKey !== undefined && (!tierDone || handled < cells.length);
     const so = cronRun ? await endAppendStep(ctx, cronRun, tally, 'cell', next) : undefined;
     if (next) {
-      await ctx.scheduler.runAfter(0, internal.weatherArchive.refreshTierDays, {
+      // **Paced** (Ma47): the next batch starts no sooner than this one's weight at the append's
+      // hourly rate after this one began, so no hour of the run asks past it.
+      const pause = appendPauseMs(batchStartedAt, (tally.counts.weighted ?? 0) / 10, Date.now());
+      await ctx.scheduler.runAfter(pause, internal.weatherArchive.refreshTierDays, {
         tier,
         afterKey: lastKey,
         ...(pastDays === undefined ? {} : { pastDays }),
+        ...(cold === undefined ? {} : { cold: { spent: coldSpent } }),
         ...(cronRun && so ? { cronRun: nextCronRun(cronRun, so) } : {}),
       });
       return { done: false, cells: handled };
     }
     // The cells this batch reached: a stopped pacer leaves the rest of the page unasked.
     return { done: true, cells: handled };
+  },
+});
+
+/**
+ * The batch's line about its cold cells (Ma40), when it had any: how many were asked their cold
+ * reach and how many wait for tomorrow's run, which loses them no day.
+ */
+function coldLine(tally: StepTally, coldDays: number): void {
+  const asked = tally.counts.coldCells ?? 0;
+  const waiting = tally.counts.coldDeferred ?? 0;
+  if (asked === 0 && waiting === 0) return;
+  const what = (n: number) => `${fmt(n)} ${n === 1 ? 'cell' : 'cells'}`;
+  tally.line(
+    'line',
+    waiting === 0
+      ? `${what(asked)} new to the archive, each asked ${coldDays} days back`
+      : `${what(asked)} new to the archive, each asked ${coldDays} days back; ${what(waiting)} past today's budget for new cells wait for tomorrow's run, which reaches back as far`,
+  );
+}
+
+/**
+ * **Which of a batch's cells start cold** (Ma40): those holding no row (a real day or a recorded
+ * gap) on or after `sinceMs` — one `by_cell_day` probe each, a page's worth — and the oldest day the
+ * tier holds on or after it, which a cold cell's reach goes back to (core's `coldReachDays`).
+ */
+export const coldPlanOf = internalQuery({
+  args: { tier: literals(WEATHER_TIERS), cellKeys: v.array(v.string()), sinceMs: v.number() },
+  handler: async (
+    ctx,
+    { tier, cellKeys, sinceMs },
+  ): Promise<{ cold: string[]; oldestDayMs: number | null }> => {
+    const cold: string[] = [];
+    for (const cellKey of cellKeys) {
+      const row = await ctx.db
+        .query('weatherDays')
+        .withIndex('by_cell_day', (q) => q.eq('cellKey', cellKey).gte('dayMs', sinceMs))
+        .first();
+      if (row === null) cold.push(cellKey);
+    }
+    const oldest = await ctx.db
+      .query('weatherDays')
+      .withIndex('by_tier_day', (q) => q.eq('tier', tier).gte('dayMs', sinceMs))
+      .first();
+    return { cold, oldestDayMs: oldest?.dayMs ?? null };
   },
 });
 
@@ -2024,8 +2181,9 @@ function tallyIngest(
   cellKey: string,
   res: Awaited<ReturnType<typeof ingestCellDaysReported>>,
 ): void {
-  // A request never sent (a misconfigured route) weighs nothing and is no call (D355).
-  tally.add('calls', res.weighted > 0 ? 1 : 0);
+  // A request never sent (a misconfigured route) weighs nothing and is no call (D355); a retry is
+  // a second call (Ma35).
+  tally.add('calls', res.asks);
   tally.add('weighted', res.weighted);
   tally.add('fetchMs', res.fetchMs);
   tally.max('fetchMsMax', res.fetchMs);
@@ -2567,7 +2725,7 @@ async function refetchTallied(
       spanDays,
       pacer ? { pacer } : {},
     );
-    tally.add('calls', res.weighted > 0 ? 1 : 0);
+    tally.add('calls', res.asks);
     tally.add('weighted', res.weighted);
     tally.add('fetchMs', res.fetchMs);
     tally.max('fetchMsMax', res.fetchMs);
@@ -2944,8 +3102,9 @@ export async function maybeRefreshFilterTierHandler(
 
   // Cold start? Yesterday is the newest day the sweep would ever have completed, so its absence
   // means this tier holds nothing current — a season that just opened, or a sweep that has been
-  // down long enough for the gap ladder not to help. Reach back a fortnight instead of three days,
-  // which costs the same single Open-Meteo billing unit. See `SEASON_OPEN_PAST_DAYS`.
+  // down a while. Only the run's report reads it now (Ma40): which cells reach back is each cell's
+  // own question (`coldPlanOf`), asked by every run, so a cold start spread over days by the cold
+  // budget still reaches back for the cells it left — see `SEASON_OPEN_PAST_DAYS`.
   const cold = !(await ctx.runQuery(internal.weatherArchive.tierHasDay, {
     tier: 'filter',
     dayMs: todayKey(now) - DAY_MS,
@@ -2966,7 +3125,8 @@ export async function maybeRefreshFilterTierHandler(
     first: (cronRun) =>
       ctx.runAction(internal.weatherArchive.refreshTierDays, {
         tier: 'filter',
-        pastDays,
+        pastDays: APPEND_PAST_DAYS,
+        cold: { spent: 0 },
         ...(cronRun ? { cronRun } : {}),
       }),
   });

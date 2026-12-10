@@ -50,6 +50,9 @@ export function openMeteoRouteFromEnv(
   });
 }
 
+/** Items in a row whose requests went unanswered before a run stops asking (Ma35). */
+export const UNANSWERED_TO_STOP = 3;
+
 /** Why a pacer stopped: the failure and text every later request in its run is filed under. */
 interface PacerStop {
   failure: FetchFailure;
@@ -67,6 +70,8 @@ export class OpenMeteoPacer {
   /** The pause in progress, shared by every request that reaches the pacer while it runs. */
   private waiting: Promise<void> | null = null;
   private stoppedBy: PacerStop | null = null;
+  /** Items in a row whose requests went unanswered (`unansweredItem`). */
+  private unanswered = 0;
   private readonly sleep: (ms: number) => Promise<void>;
   private readonly random: () => number;
 
@@ -117,6 +122,22 @@ export class OpenMeteoPacer {
   /** Stop the run now, filed under `failure` (a misconfiguration: nothing later can be sent). */
   halt(failure: FetchFailure, text: string): void {
     if (this.stoppedBy === null) this.stoppedBy = { failure, text };
+  }
+
+  /**
+   * **One item whose request went unanswered** — timed out or unreachable, after its retry (Ma35).
+   * {@link UNANSWERED_TO_STOP} in a row stop the run, filed under the last: a provider that has
+   * stopped answering would otherwise cost every later item two deadlines each, until the action's
+   * limit killed the batch unrecorded. An answer of any kind ({@link answered}) resets the count.
+   */
+  unansweredItem(failure: FetchFailure, text: string): void {
+    this.unanswered++;
+    if (this.unanswered >= UNANSWERED_TO_STOP) this.halt(failure, text);
+  }
+
+  /** An item that got an answer (good or a refusal): the provider is there. */
+  answered(): void {
+    this.unanswered = 0;
   }
 
   /** Learn from one answer: a status (or `null` for a thrown request) and, if refused, what it said. */
