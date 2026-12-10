@@ -144,6 +144,11 @@ export const isFavorite = query({
  * favorite carries the bay's id and name beside the lake's, so the list can read *"Malletts Bay ·
  * Lake Champlain"* and navigate to `?sub=`; a favorite of a delisted bay is skipped, not surfaced.
  * Empty when signed out.
+ *
+ * **Read from the map rows, not the bodies** (Ma191): a lake's name and standing are on its half-
+ * kilobyte map row (`lib/mapRows.ts`), where its body carries the whole outline. A favorite with no
+ * row — merged away, or not listed — is followed through its body as before ({@link favoriteLakeOf},
+ * the rule `mapRowsForUser` reads by). A bay's own row is read for its name and removal.
  */
 export const listForUser = query({
   args: {},
@@ -162,18 +167,20 @@ export const listForUser = query({
       subAreaId?: Id<'waterBodySubAreas'>;
       subAreaName?: string;
     }[] = [];
+    const lakeOf = favoriteLakeOf(ctx);
     for (const row of rows) {
-      const body = await resolveSurvivor(ctx, row.waterBodyId);
-      if (!body || !isListed(body) || standingOf(body).standing === 'removed') continue;
+      const lake = await lakeOf(row.waterBodyId);
+      if (lake === null || lake.standing === 'removed') continue;
       if (row.subAreaId === undefined) {
-        out.push({ waterBodyId: body._id, name: body.name, createdAt: row.createdAt });
+        out.push({ waterBodyId: lake.id, name: lake.name, createdAt: row.createdAt });
         continue;
       }
       const subArea = await ctx.db.get(row.subAreaId);
-      if (!subArea || !subAreaListed(subArea, body)) continue;
+      // `subAreaListed`'s rule on the row: the bay not removed, on an active lake.
+      if (!subArea || subArea.removedAt !== undefined || lake.standing !== 'active') continue;
       out.push({
-        waterBodyId: body._id,
-        name: body.name,
+        waterBodyId: lake.id,
+        name: lake.name,
         createdAt: row.createdAt,
         subAreaId: subArea._id,
         subAreaName: subArea.name,
@@ -182,6 +189,36 @@ export const listForUser = query({
     return out;
   },
 });
+
+/**
+ * **A favorite's surviving lake, as its map row** (B01-3x, Ma191) — the favorited id's own row, or,
+ * with none (merged away, or not listed), the body followed to its survivor (`mergedIntoId`, D36)
+ * and that survivor's row, cut from the body only when it has none either. `null` for a lake that
+ * isn't listed. Each id resolved once per read (a lake and its bays are favorited by the same id).
+ * Only the no-row case reads a body.
+ */
+function favoriteLakeOf(ctx: QueryCtx) {
+  const resolved = new Map<string, Infer<typeof mapRowV> | null>();
+  return async (waterBodyId: Id<'waterBodies'>): Promise<Infer<typeof mapRowV> | null> => {
+    const known = resolved.get(waterBodyId);
+    if (known !== undefined) return known;
+    let answer: Infer<typeof mapRowV> | null = null;
+    const row = await mapRowFor(ctx, waterBodyId);
+    if (row !== null) answer = { id: waterBodyId, ...mapRowOfRow(row) };
+    else {
+      const body = await resolveSurvivor(ctx, waterBodyId);
+      if (body !== null && isListed(body)) {
+        const survivorRow = body._id === waterBodyId ? null : await mapRowFor(ctx, body._id);
+        answer = {
+          id: body._id,
+          ...(survivorRow === null ? mapRowOf(body) : mapRowOfRow(survivorRow)),
+        };
+      }
+    }
+    resolved.set(waterBodyId, answer);
+    return answer;
+  };
+}
 
 /** Favorites one {@link mapRowsForUser} read takes at most: far past any person's list. */
 export const MAP_FAVORITES_CAP = 500;
@@ -208,26 +245,7 @@ export const mapRowsForUser = query({
       .order('desc')
       .take(MAP_FAVORITES_CAP);
     // Each favorited id resolved once (a lake and its bays are favorited by the same id).
-    const resolved = new Map<string, Infer<typeof mapRowV> | null>();
-    const resolve = async (waterBodyId: Id<'waterBodies'>) => {
-      const known = resolved.get(waterBodyId);
-      if (known !== undefined) return known;
-      let answer: Infer<typeof mapRowV> | null = null;
-      const row = await mapRowFor(ctx, waterBodyId);
-      if (row !== null) answer = { id: waterBodyId, ...mapRowOfRow(row) };
-      else {
-        const body = await resolveSurvivor(ctx, waterBodyId);
-        if (body !== null && isListed(body)) {
-          const survivorRow = body._id === waterBodyId ? null : await mapRowFor(ctx, body._id);
-          answer = {
-            id: body._id,
-            ...(survivorRow === null ? mapRowOf(body) : mapRowOfRow(survivorRow)),
-          };
-        }
-      }
-      resolved.set(waterBodyId, answer);
-      return answer;
-    };
+    const resolve = favoriteLakeOf(ctx);
     const seen = new Set<string>();
     const out: Infer<typeof mapRowV>[] = [];
     for (const fav of favorites) {

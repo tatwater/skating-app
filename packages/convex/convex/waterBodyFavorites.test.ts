@@ -1,7 +1,8 @@
 import { convexTest } from 'convex-test';
-import { describe, expect, test } from 'vitest';
+import { describe, expect, test, vi } from 'vitest';
 import { patchBody } from '../test/bodyFixtures';
 import { api, internal } from './_generated/api';
+import * as bodies from './lib/bodies';
 import schema from './schema';
 
 const modules = import.meta.glob('./**/*.*s');
@@ -159,10 +160,29 @@ describe('waterBodyFavorites.isFavorite / listForUser', () => {
     const survivor = await seedBody(t, 'osm/1', 'Survivor');
     const loser = await seedBody(t, 'osm/2', 'Loser');
     await asUser.mutation(api.waterBodyFavorites.toggle, { waterBodyId: loser });
-    await t.run((ctx) => ctx.db.patch(loser, { mergedIntoId: survivor, dedupStatus: 'merged' }));
+    // A merge unlists the loser, so its map row goes (the one writer runs, as the merge's does).
+    await t.run((ctx) => patchBody(ctx, loser, { mergedIntoId: survivor, dedupStatus: 'merged' }));
+    const resolved = vi.spyOn(bodies, 'resolveSurvivor');
     const list = await asUser.query(api.waterBodyFavorites.listForUser, {});
     expect(list).toHaveLength(1);
-    expect(list[0]?.name).toBe('Survivor');
+    expect(list[0]).toMatchObject({ waterBodyId: survivor, name: 'Survivor' });
+    // With no row of its own, the favorite is followed through its body.
+    expect(resolved).toHaveBeenCalledTimes(1);
+    resolved.mockRestore();
+  });
+
+  test('listForUser reads each favorite’s map row, never its body (Ma191)', async () => {
+    const t = convexTestWithGeo();
+    const asUser = await seedUser(t, 'clerk_a');
+    const morey = await seedBody(t, 'osm/1', 'Lake Morey');
+    const fairlee = await seedBody(t, 'osm/2', 'Lake Fairlee');
+    await asUser.mutation(api.waterBodyFavorites.toggle, { waterBodyId: morey });
+    await asUser.mutation(api.waterBodyFavorites.toggle, { waterBodyId: fairlee });
+    const resolved = vi.spyOn(bodies, 'resolveSurvivor');
+    const list = await asUser.query(api.waterBodyFavorites.listForUser, {});
+    expect(list.map((f) => f.name).sort()).toEqual(['Lake Fairlee', 'Lake Morey']);
+    expect(resolved).not.toHaveBeenCalled();
+    resolved.mockRestore();
   });
 
   test('listForUser is empty when signed out', async () => {
