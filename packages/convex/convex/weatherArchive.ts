@@ -2396,8 +2396,8 @@ function trimQueue(state: PartialRepair, tally: StepTally, toMs: number): void {
  * reaching back the whole {@link GAP_SWEEP_DAYS}), asked back to back, so ~144 at most. A tier's next
  * batch starts at least this long after its last one ended, so any minute sees requests from at most
  * `⌊60 s ÷ pause⌋ + 1` of its batches: at 40 s, two — ≤ 288 a tier, ≤ 576 for both, under 600 even
- * when the provider answers instantly. (The walks' hole repairs are unpaced, as they always were;
- * Ma47 is the minute limit against the appends.)
+ * when the provider answers instantly. (The walks' hole repairs are unpaced, as they always were:
+ * Ma276. The appends are paced on their own clock, `appendPauseMs`, Ma47.)
  */
 export const PARTIAL_REFETCH_PAUSE_MS = 40_000;
 
