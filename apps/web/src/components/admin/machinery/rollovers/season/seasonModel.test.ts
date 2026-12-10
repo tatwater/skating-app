@@ -637,7 +637,11 @@ function everyString(): string[] {
       walk(costWords(read.lastMeasured, at));
     }
   }
-  walk(gatesOf(NOW, ZONE));
+  // Every way a gate's check can fall: the evening before, the day before, the day itself, the day after.
+  for (const zone of [ZONE, 'Pacific/Honolulu', 'UTC', 'Pacific/Kiritimati']) {
+    walk(gatesOf(NOW, zone));
+  }
+  walk(W.gateCheckWords({ hourUTC: 23, minuteUTC: 0 }, NOW, 'Pacific/Kiritimati'));
   walk(W);
   for (const f of Object.values(W)) {
     if (typeof f !== 'function') continue;

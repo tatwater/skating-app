@@ -14,8 +14,8 @@ import {
 import {
   calendarDays,
   dayNumber,
+  fixedTimeClock,
   fixedTimeWords,
-  nextOccurrence,
   timeParts,
 } from '../../../shell/timeWords';
 
@@ -68,9 +68,10 @@ export const gateCheckWords = (
   timeZone?: string,
 ) => {
   const july = gateJuly(now);
-  const at = nextOccurrence(t, july - 1);
+  const local = fixedTimeClock(t, july - 1, timeZone);
+  const at = local.at;
   const shift = dayNumber(at, timeZone) - dayNumber(july, 'UTC');
-  const time = gateCheckTime(t, now, timeZone);
+  const time = `${local.clock} ${local.zone}`;
   if (shift < 0) {
     const evening = timeParts(at, timeZone).hour >= EVENING_HOUR;
     return `${time}, the ${evening ? 'evening' : 'day'} before each of those days`;

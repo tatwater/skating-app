@@ -30558,8 +30558,9 @@ named calendar days; skater pages are the viewer's for every instant, a lake's w
   Rollovers' gates read their check at the 1 July they next act on (*23:05 EDT* read in December),
   and say where it falls against the named July days: *here that’s 23:05 EDT, the evening before each
   of those days* in New York (*the day before* when the clock isn't evening yet; *on each of those
-  days* where it lands on the day itself). A six-hourly cron's
-  four clocks are read at its soonest run's offset, so a daylight-saving change never mixes two.
+  days* where it lands on the day itself; *the day after* far east, for a check later in the UTC day
+  than today's). A six-hourly cron's four clocks are read at its soonest run's offset, so a
+  daylight-saving change never mixes two.
 - **Stays UTC, labeled:** Notifications' three day-counter tiles and the prompt card (*today, UTC*);
   Analytics' metric days, rollup covers, catalog days (*· UTC days*, *, UTC*); Health's failure bars
   and a family's or Analytics' bars and 30-day total (*7 UTC days*, *Last 7 UTC days*); the Overview's metric charts (*Days here are
