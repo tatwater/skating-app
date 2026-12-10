@@ -18,6 +18,8 @@ import {
   CAPTURE_RETRY_MS,
   emptyMarkerKey,
   FAILED_LOG_DAYS,
+  HUNG_CUT_ERROR,
+  HUNG_CUT_MS,
   IMAGERY_PAGE_PATH,
   KEPT_LOG_DAYS,
   MAX_STOPPED_MACHINES,
@@ -57,12 +59,23 @@ interface World {
   deleted: string[];
   machines: Map<
     string,
-    { id: string; name: string; state: string; updated_at?: string; events?: unknown[] }
+    {
+      id: string;
+      name: string;
+      state: string;
+      updated_at?: string;
+      events?: unknown[];
+      config?: { auto_destroy: boolean };
+    }
   >;
   /** Fly's log lines per instance; `'forbidden'` answers 403. */
   flyLogs: Map<string, unknown[]> | 'forbidden';
   destroyed: string[];
   destroyFails: boolean;
+  /** One Machine's own read answers 502 (a Fly blink), while listing still works. */
+  getFails?: boolean;
+  /** Listing the Machines answers 502, so no sweep runs, while each Machine's own read works. */
+  listFails?: boolean;
   spawnBodies: { name: string; config: { env: Record<string, string>; auto_destroy: boolean } }[];
   nextId: number;
 }
@@ -138,9 +151,11 @@ function stub(w: World) {
           return new Response('{}');
         }
         if (id) {
+          if (w.getFails) return new Response('', { status: 502, statusText: 'Bad' });
           const m = w.machines.get(id);
           return m ? json(m) : new Response('', { status: 404 });
         }
+        if (w.listFails) return new Response('', { status: 502, statusText: 'Bad' });
         return json([...w.machines.values()]);
       }
       throw new Error(`unexpected fetch ${req.method} ${req.url}`);
@@ -517,17 +532,112 @@ describe('the settle and the capture', () => {
     void attempt;
   });
 
-  test('a landed cut whose Machine hangs past the wait lands anyway, and its Machine is left live', async () => {
+  test('a landed cut whose Machine hangs past the wait lands anyway, and its Machine is destroyed (Ma32)', async () => {
     const t = convexTest(schema, modules);
     await openSeason(t, { imageryPausedAt: undefined });
     const w = world();
     stub(w);
-    const { gid } = await spawnOne(t, w);
+    const { gid, machineId } = await spawnOne(t, w);
     w.objects.set(`frames/${SEASON}/${G}.json`, { granuleId: G });
     vi.advanceTimersByTime(16 * MIN);
-    expect(await pump(t)).toMatchObject({ landed: 1, destroyed: 0 });
+    // No list, so no sweep: the settle alone destroys it.
+    w.listFails = true;
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    expect(await pump(t)).toMatchObject({ landed: 1, destroyed: 1 });
     expect((await granuleRow(t, gid))?.status).toBe('landed');
+    expect(w.destroyed).toEqual([machineId]);
+    const [a] = await attempts(t);
+    expect(a).toMatchObject({ verdict: 'landed' });
+  });
+
+  test('a cut still running an hour with no frame is a hang: requeued, then failed, each Machine destroyed (Ma32)', async () => {
+    const t = convexTest(schema, modules);
+    await openSeason(t, { imageryPausedAt: undefined });
+    const w = world();
+    stub(w);
+    const { gid, machineId } = await spawnOne(t, w);
+    // Under the hour it is a cut still running, left alone.
+    vi.advanceTimersByTime(HUNG_CUT_MS - MIN);
+    expect(await pump(t)).toMatchObject({ running: 1, destroyed: 0 });
     expect(w.destroyed).toEqual([]);
+    vi.advanceTimersByTime(2 * MIN);
+    const first = await pump(t);
+    expect(first).toMatchObject({ requeued: 1, destroyed: 1 });
+    expect(w.destroyed).toEqual([machineId]);
+    expect(await granuleRow(t, gid)).toMatchObject({ lastError: HUNG_CUT_ERROR });
+    // The same run spawned its second attempt; it hangs too: failed, and destroyed.
+    const second = (await attempts(t)).find((x) => x.attempt === 2);
+    expect(second?.machineId).toBeDefined();
+    vi.advanceTimersByTime(HUNG_CUT_MS + MIN);
+    expect(await pump(t)).toMatchObject({ failed: 1, destroyed: 1 });
+    expect(w.destroyed).toEqual([machineId, second?.machineId]);
+    expect(await granuleRow(t, gid)).toMatchObject({ status: 'failed', lastError: HUNG_CUT_ERROR });
+    expect(w.machines.size).toBe(0);
+  });
+
+  test('a landed cut settled while Fly blinked: its Machine, still running, is cleared once the wait is up — paused, nothing in flight (Ma32)', async () => {
+    const t = convexTest(schema, modules);
+    const season = await openSeason(t, { imageryPausedAt: undefined });
+    const w = world();
+    stub(w);
+    const { gid, machineId } = await spawnOne(t, w);
+    w.objects.set(`frames/${SEASON}/${G}.json`, { granuleId: G });
+    w.getFails = true;
+    vi.spyOn(console, 'log').mockImplementation(() => {});
+    vi.advanceTimersByTime(4 * MIN);
+    // Fly couldn't be read: the frame lands without its exit, and the Machine runs on.
+    expect(await pump(t)).toMatchObject({ landed: 1, destroyed: 0, stopped: 1 });
+    expect((await granuleRow(t, gid))?.status).toBe('landed');
+    expect((await pumpRow(t))?.stoppedMachines).toBe(1);
+    w.getFails = false;
+    await t.run((ctx) => ctx.db.patch(season, { imageryPausedAt: Date.now() }));
+    // Before the wait is up it is left, still owed.
+    expect(await pump(t)).toMatchObject({ destroyed: 0, stopped: 1 });
+    vi.advanceTimersByTime(12 * MIN);
+    expect(await pump(t)).toMatchObject({ destroyed: 1, stopped: 0 });
+    expect(w.destroyed).toEqual([machineId]);
+    expect((await pumpRow(t))?.stoppedMachines).toBe(0);
+  });
+
+  test('a running cut Machine no attempt claims is destroyed after an hour, never sooner, never a backfill’s — and is listed for while paused (Ma32)', async () => {
+    const t = convexTest(schema, modules);
+    const season = await openSeason(t, { imageryPausedAt: undefined });
+    const w = world();
+    w.machines.set('stray', {
+      id: 'stray',
+      name: 'granule-s2c-stray',
+      state: 'started',
+      updated_at: new Date(Date.now() - 30 * MIN).toISOString(),
+    });
+    w.machines.set('other', {
+      id: 'other',
+      name: 'ors',
+      state: 'started',
+      updated_at: '2020-01-01T00:00:00Z',
+    });
+    // A backfill's (`fan-out.sh`): the same names, but Fly destroys it itself when it exits.
+    w.machines.set('backfill', {
+      id: 'backfill',
+      name: 'granule-s2c-backfill',
+      state: 'started',
+      updated_at: '2020-01-01T00:00:00Z',
+      config: { auto_destroy: true },
+    });
+    stub(w);
+    vi.spyOn(console, 'log').mockImplementation(() => {});
+    const { machineId } = await spawnOne(t, w);
+    expect(w.destroyed).toEqual([]);
+    // Paused, and its one cut lands: after this nothing is in flight, and the stray, not yet an
+    // hour old, is counted owed — so the next pump still lists for it.
+    await t.run((ctx) => ctx.db.patch(season, { imageryPausedAt: Date.now() }));
+    w.objects.set(`frames/${SEASON}/${G}.json`, { granuleId: G });
+    w.machines.delete(machineId);
+    vi.advanceTimersByTime(16 * MIN);
+    expect(await pump(t)).toMatchObject({ landed: 1, destroyed: 0, stopped: 1 });
+    vi.advanceTimersByTime(15 * MIN);
+    expect(await pump(t)).toMatchObject({ destroyed: 1, stopped: 0 });
+    // Only the pump's orphan: another app's Machine, and a backfill's, are never the pump's.
+    expect(w.destroyed).toEqual(['stray']);
   });
 
   test('an empty cut copies its marker’s reason onto the granule and its log', async () => {

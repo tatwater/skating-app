@@ -817,7 +817,7 @@ export const pendingCaptures = internalQuery({
 });
 
 /**
- * For the sweep: each stopped Machine's attempt by its Machine id (`by_machine`, `eq` on a defined
+ * For the sweep: each finished Machine's attempt by its Machine id (`by_machine`, `eq` on a defined
  * id), as `settled` (its exit is on it, or it never needed one) or `open`; absent: no attempt claims
  * that Machine.
  */
@@ -829,6 +829,7 @@ export const attemptsByMachine = internalQuery({
       attemptId: Id<'imageryAttempts'>;
       settled: boolean;
       exitRecorded: boolean;
+      spawnedAt: number;
     }[] = [];
     for (const machineId of machineIds) {
       const a = await ctx.db
@@ -841,6 +842,7 @@ export const attemptsByMachine = internalQuery({
         machineId,
         attemptId: a._id,
         settled: a.settledAt !== undefined,
+        spawnedAt: a.spawnedAt,
         exitRecorded:
           a.exitedAt !== undefined || a.exitCode !== undefined || a.oomKilled !== undefined,
       });
@@ -1266,6 +1268,17 @@ export const MAX_STOPPED_MACHINES = 2 * MAX_LIVE_MACHINES;
  * hung after its upload must not keep a landed frame out of the index.
  */
 const LANDED_WAIT_MS = 15 * 60_000;
+/**
+ * **The longest a cut's Machine may run** (Ma32): a cut takes 20 s to a few minutes (a season's
+ * radar leg averaged ~4½), so a Machine still live an hour after its spawn is a cutter that hung —
+ * on a network read before its upload, or after it. Nothing on Fly stops it (`restart: no` and no
+ * `auto_destroy` only act once it exits), so the pump does: the cut settles (landed if its frame is
+ * in, else requeued or failed as `HUNG_CUT_ERROR`) and its Machine is destroyed, running or not.
+ * The sweep holds every other live cut Machine to the same hour.
+ */
+export const HUNG_CUT_MS = 60 * 60_000;
+/** The granule's error for a cut whose Machine was still running at {@link HUNG_CUT_MS}. */
+export const HUNG_CUT_ERROR = 'still running after an hour';
 /** How long an attempt's lines are kept (D348): a failed one's the season, the rest a month. */
 export const FAILED_LOG_DAYS = 200;
 export const KEPT_LOG_DAYS = 30;
@@ -1290,7 +1303,10 @@ interface Capture {
   attempt: Doc<'imageryAttempts'>;
   /** Fly's word on the run (its exit event and start), or `null` when Fly wasn't read or knew nothing. */
   run: MachineRun | null;
-  /** Fly said the Machine is done and still exists (stopped or failed): the settle destroys it. */
+  /**
+   * The settle destroys the Machine: Fly said it is done and still exists (stopped or failed), or
+   * it is still running past its bound (`LANDED_WAIT_MS` with its frame in, `HUNG_CUT_MS` without).
+   */
   destroyable: boolean;
   /** The cutter's upload: its text, `null` when there was none, `undefined` when it couldn't be read. */
   cutterText: string | null | undefined;
@@ -1384,15 +1400,28 @@ async function check(
     if (await exists(config.r2, `frames/${granule.season}/${granule.granuleId}.json`)) {
       if (granule.machineId) {
         try {
-          if ((await readFly()) === 'live' && age < LANDED_WAIT_MS) return { kind: 'running' };
+          if ((await readFly()) === 'live') {
+            if (age < LANDED_WAIT_MS) return { kind: 'running' };
+            // Its frame is in and it is still running past the wait: a cutter hung after its
+            // upload (Ma32). The frame lands, and the settle destroys the Machine.
+            destroyable = true;
+          }
         } catch {
-          // Fly blinked: the frame lands without its exit; the sweep reads it before destroying.
+          // Fly blinked: the frame lands without its exit; the sweep reads it before destroying,
+          // and destroys it even if it never exits (`sweepFinished`).
         }
       }
       return await settle('landed');
     }
+    let hung = false;
     if (granule.machineId) {
-      if ((await readFly()) === 'live') return { kind: 'running' };
+      if ((await readFly()) === 'live') {
+        if (age < HUNG_CUT_MS) return { kind: 'running' };
+        // Running an hour with no frame: a cutter hung before its upload (Ma32). Settled as a
+        // miss — requeued, or failed on its last attempt — and its Machine destroyed.
+        hung = true;
+        destroyable = true;
+      }
     } else if (age < LOST_CLAIM_MS) {
       return { kind: 'young' }; // a claim whose spawn call may still be returning
     }
@@ -1412,7 +1441,7 @@ async function check(
       }
       return await settle('empty', undefined, reason);
     }
-    const fault = exitError(run);
+    const fault = exitError(run) ?? (hung ? HUNG_CUT_ERROR : undefined);
     // Gone without a frame or a nothing-to-cut record. The first miss is always retried: a spawn
     // that never started, a crash and an image too old to write the record all look the same here.
     if (granule.attempts < MAX_ATTEMPTS) {
@@ -1644,20 +1673,26 @@ export const granuleOf = internalQuery({
 });
 
 /**
- * **The stopped-Machine sweep** (D348's keep rule), over one listing:
+ * **The finished-Machine sweep** (D348's keep rule, and Ma32's bound), over one listing:
  *
  * - a stopped cut Machine whose attempt is settled is destroyed — after its exit is read onto the
  *   attempt, if the settle couldn't reach Fly (`recordAttemptExit`); a Fly that can't be read now
  *   leaves it for the next run;
  * - one whose attempt is still open is left: the settle reads its exit first;
  * - one no attempt claims (a spawn whose answer never came, a Machine from before attempts) is
- *   destroyed once Fly says it has been stopped `ORPHAN_STOPPED_MS`.
+ *   destroyed once Fly says it has been stopped `ORPHAN_STOPPED_MS`;
+ * - **a cut Machine still running** (Ma32) is destroyed once its cut is over and its time is up: its
+ *   attempt settled (the frame landed while Fly couldn't be read) and `LANDED_WAIT_MS` past its
+ *   spawn, or no attempt claiming it and running `HUNG_CUT_MS` since Fly last changed it. One whose
+ *   attempt is open is the settle's (`check` holds it to `HUNG_CUT_MS` too); one whose cut is over
+ *   but not yet past the wait is counted as owed, so the next tick lists for it.
  *
  * At most `SWEEP_PER_RUN` a run ({@link sweepWindow}: from a random place in the listing, so
  * Machines that can't be cleared never hold every run's slots), `CHECK_CONCURRENCY` at a time, none
- * started past `deadline`. Answers how many stopped cut Machines are left.
+ * started past `deadline`. Answers how many finished cut Machines are left: the stopped ones, and
+ * the running ones whose cut is over that it looked at and didn't destroy.
  */
-async function sweepStopped(
+async function sweepFinished(
   ctx: ActionCtx,
   fly: FlyConfig,
   machines: readonly FlyMachine[],
@@ -1666,50 +1701,87 @@ async function sweepStopped(
   counts: PumpCounts,
 ): Promise<number> {
   const stopped = machines.filter((m) => isCutMachine(m) && STOPPED_STATES.has(m.state));
-  if (stopped.length === 0) return 0;
-  const batch = sweepWindow(stopped, SWEEP_PER_RUN, Math.random());
+  const running = machines.filter((m) => isCutMachine(m) && LIVE_STATES.has(m.state));
+  if (stopped.length + running.length === 0) return 0;
+  // A window of each, so running Machines — mostly a cut still going, left alone — never crowd the
+  // stopped ones out of a run.
+  const batch = [
+    ...sweepWindow(stopped, SWEEP_PER_RUN, Math.random()),
+    ...sweepWindow(running, SWEEP_PER_RUN, Math.random()),
+  ];
   const known = await ctx.runQuery(internal.imageryLive.attemptsByMachine, {
     machineIds: batch.map((m) => m.id),
   });
   const byMachine = new Map(known.map((k) => [k.machineId, k]));
   let destroyed = 0;
+  let runningOwed = 0;
+  let runningCleared = 0;
   for (let i = 0; i < batch.length; i += CHECK_CONCURRENCY) {
     if (Date.now() >= deadline) break;
     const results = await Promise.all(
-      batch.slice(i, i + CHECK_CONCURRENCY).map(async (m) => {
-        try {
+      batch
+        .slice(i, i + CHECK_CONCURRENCY)
+        .map(async (m): Promise<'destroyed' | 'left' | 'owed'> => {
+          const live = LIVE_STATES.has(m.state);
           const a = byMachine.get(m.id);
-          if (a) {
-            if (!a.settled) return false;
-            if (!a.exitRecorded) {
-              const machine = await getMachine(fly, m.id);
-              if (machine === null) return false; // already gone
-              await ctx.runMutation(internal.imageryLive.recordAttemptExit, {
-                id: a.attemptId,
-                ...(machine.exitCode !== null ? { exitCode: machine.exitCode } : {}),
-                ...(machine.oomKilled !== null ? { oomKilled: machine.oomKilled } : {}),
-                ...(machine.exitedAt !== null ? { exitedAt: machine.exitedAt } : {}),
-                ...(machine.startedAt !== null ? { startedAt: machine.startedAt } : {}),
-              });
+          if (live) {
+            // An open attempt's Machine is the settle's. One whose cut is over is owed a destroy,
+            // and counted until it gets one — so a pump with nothing in flight still lists for it.
+            if (a && !a.settled) return 'left';
+            // No attempt: an orphan of a spawn that timed out after Fly made it — unless Fly destroys
+            // it itself on exit, which marks a backfill's (`fan-out.sh`), not the pump's.
+            const due = a
+              ? now - a.spawnedAt > LANDED_WAIT_MS
+              : !m.autoDestroy && m.updatedAt !== null && now - m.updatedAt > HUNG_CUT_MS;
+            // Owed, not left, until then: a pump with nothing in flight still lists to reach it.
+            if (!due) return a || !m.autoDestroy ? 'owed' : 'left';
+            try {
+              console.log(
+                `imagery pump: destroying ${m.name} (${m.id}), still running ${a ? 'after its cut settled' : 'with no attempt claiming it'}`,
+              );
+              await destroyMachine(fly, m.id);
+              return 'destroyed';
+            } catch {
+              return 'owed'; // Fly blinked: the next run's sweep tries again
             }
-          } else if (m.updatedAt === null || now - m.updatedAt <= ORPHAN_STOPPED_MS) {
-            return false;
-          } else {
-            console.log(
-              `imagery pump: destroying ${m.name} (${m.id}), stopped over an hour with no attempt claiming it`,
-            );
           }
-          await destroyMachine(fly, m.id);
-          return true;
-        } catch {
-          return false; // Fly blinked: the next run's sweep tries again
-        }
-      }),
+          try {
+            if (a) {
+              if (!a.settled) return 'left';
+              if (!a.exitRecorded) {
+                const machine = await getMachine(fly, m.id);
+                if (machine === null) return 'left'; // already gone
+                await ctx.runMutation(internal.imageryLive.recordAttemptExit, {
+                  id: a.attemptId,
+                  ...(machine.exitCode !== null ? { exitCode: machine.exitCode } : {}),
+                  ...(machine.oomKilled !== null ? { oomKilled: machine.oomKilled } : {}),
+                  ...(machine.exitedAt !== null ? { exitedAt: machine.exitedAt } : {}),
+                  ...(machine.startedAt !== null ? { startedAt: machine.startedAt } : {}),
+                });
+              }
+            } else if (m.updatedAt === null || now - m.updatedAt <= ORPHAN_STOPPED_MS) {
+              return 'left';
+            } else {
+              console.log(
+                `imagery pump: destroying ${m.name} (${m.id}), stopped over an hour with no attempt claiming it`,
+              );
+            }
+            await destroyMachine(fly, m.id);
+            return 'destroyed';
+          } catch {
+            return 'left'; // Fly blinked: the next run's sweep tries again
+          }
+        }),
     );
-    destroyed += results.filter(Boolean).length;
+    batch.slice(i, i + CHECK_CONCURRENCY).forEach((m, j) => {
+      if (!LIVE_STATES.has(m.state)) return;
+      if (results[j] === 'destroyed') runningCleared++;
+      if (results[j] === 'owed') runningOwed++;
+    });
+    destroyed += results.filter((r) => r === 'destroyed').length;
   }
   counts.destroyed += destroyed;
-  return stopped.length - destroyed;
+  return stopped.length - (destroyed - runningCleared) + runningOwed;
 }
 
 /**
@@ -1965,7 +2037,7 @@ async function pumpOnce(
     }
     if (machines !== null) {
       listed = true;
-      counts.stopped = await sweepStopped(
+      counts.stopped = await sweepFinished(
         ctx,
         config.fly,
         machines,
@@ -1988,7 +2060,7 @@ async function pumpOnce(
         key: 'imagery-stopped',
         season,
         problem: 'Finished satellite cuts are not being cleared',
-        detail: `${counts.stopped} finished cut Machines are still stopped on Fly, and the pump couldn't destroy them. No new cuts start until fewer than ${MAX_STOPPED_MACHINES} are left; each check tries again. Check FLY_API_TOKEN, or destroy them with \`fly machine destroy\`.`,
+        detail: `${counts.stopped} finished cut Machines are still on Fly, and the pump couldn't destroy them. No new cuts start until fewer than ${MAX_STOPPED_MACHINES} are left; each check tries again. Check FLY_API_TOKEN, or destroy them with \`fly machine destroy\`.`,
       });
     } else if (mayStart && machines !== null) {
       const spawn = await startCuts(
@@ -2054,7 +2126,7 @@ async function pumpOnce(
       ...failures.slice(0, 50).map((f) => ({ kind: 'fail' as const, text: f, loggedAt: at })),
       {
         kind: 'line',
-        text: `Logs copied ${counts.captured}, still owed ${counts.capturesOwed}; Machines cleared ${counts.destroyed}, ${counts.stopped} still stopped`,
+        text: `Logs copied ${counts.captured}, still owed ${counts.capturesOwed}; Machines cleared ${counts.destroyed}, ${counts.stopped} still to clear`,
         loggedAt: at,
       },
       {
