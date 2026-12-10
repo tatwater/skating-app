@@ -241,7 +241,7 @@ describe('the detail', () => {
       'dormant',
     ]);
     expect(slot('season-gates')).toHaveTextContent(
-      'Acts 1–14 July at its daily check, 23:05 EDT, the day before each',
+      'Its daily check acts on 1–14 July; here that’s 23:05 EDT, the evening before each of those days.',
     );
     expect(document.body.textContent).not.toMatch(/\bby (?!hand\b|use\b|a\b|the\b)[A-Za-z]+/);
   });
