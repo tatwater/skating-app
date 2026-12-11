@@ -11,6 +11,7 @@ import {
   waterBodyDisplayName,
 } from '@skating/core';
 
+import { listWords } from '@/lib/words';
 import { type AuditAction, type AuditTarget, actionLabel } from '../../shell/actionLabels';
 import { historyWhen } from '../../shell/consoleTime';
 import { dayMonth, dayMonthYear, utcDayMonthYear } from '../../shell/timeWords';
@@ -432,7 +433,7 @@ export function bodyHistory(rows: readonly HistoryAction[]): HistoryEntry[] {
       id: r.id,
       at: r.createdAt,
       who: r.actor ? firstName(r.actor.displayName) : null,
-      what: actionLabel(r.action, r.targetType),
+      what: pinWords(r) ?? actionLabel(r.action, r.targetType),
       ...(line !== null ? { line } : {}),
       ...(r.action === 'unmerge_waterbody' && r.undoesActionId !== undefined
         ? { unmergeOf: r.undoesActionId }
@@ -441,8 +442,38 @@ export function bodyHistory(rows: readonly HistoryAction[]): HistoryEntry[] {
   });
 }
 
+/** A pinned town as a pin write's row names it; `null` for a key that named no loaded town. */
+type PinnedName = { key: string; name: string | null };
+
+const townsWords = (towns: readonly PinnedName[]) =>
+  listWords(towns.map((t) => t.name ?? 'a town no longer loaded'));
+
+/**
+ * A pin write's line (*Pinned the lake in Hartford*, *Unpinned the lake from Hartford*), from the
+ * towns its row recorded as added and removed; `null` for any other row, or a pin row written before
+ * rows recorded them (its verb's label stands).
+ */
+export function pinWords(r: Pick<HistoryAction, 'action' | 'metadata'>): string | null {
+  if (r.action !== 'set_moderator_towns') return null;
+  const m = r.metadata as { added?: PinnedName[]; removed?: PinnedName[] } | undefined;
+  const added = Array.isArray(m?.added) ? m.added : null;
+  const removed = Array.isArray(m?.removed) ? m.removed : null;
+  if (added === null || removed === null) return null;
+  if (added.length > 0 && removed.length > 0) {
+    return `Pinned the lake in ${townsWords(added)} and unpinned it from ${townsWords(removed)}`;
+  }
+  if (added.length > 0) return `Pinned the lake in ${townsWords(added)}`;
+  if (removed.length > 0) return `Unpinned the lake from ${townsWords(removed)}`;
+  return null;
+}
+
 /** A row's second line ({@link HistoryEntry.line}), from the row alone; `null` for none. */
 function historyLineOf(r: HistoryAction): string | null {
+  // A pin write's reason, when one was typed (an add asks none, so its default isn't shown).
+  if (r.action === 'set_moderator_towns' && pinWords(r) !== null) {
+    const defaulted = (r.metadata as { reasonDefaulted?: boolean } | undefined)?.reasonDefaulted;
+    return defaulted === true || r.reason === undefined || r.reason === '' ? null : r.reason;
+  }
   if (r.action === 'unmerge_waterbody') {
     // The row an abandon wrote says what it did and didn't move back.
     const abandoned = abandonLineOf(r.metadata);

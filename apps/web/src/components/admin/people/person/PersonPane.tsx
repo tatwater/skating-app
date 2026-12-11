@@ -6,6 +6,7 @@ import { useOptionalShell } from '@/components/kit/app-shell';
 import { routerTarget } from '@/lib/routerTarget';
 import { useRole } from '@/lib/useRole';
 import { viewerZone } from '@/lib/viewerZone';
+import { PersonHistoryControls } from '../../history/useHistoryPages';
 import { isFailed, read, readState, useConsoleReadSet } from '../../reads/consoleReads';
 import { ID_SHAPE, useClockFor } from '../../reads/readArgs';
 import { actionLabel } from '../../shell/actionLabels';
@@ -18,6 +19,7 @@ import { consoleHref } from '../record/recordLinks';
 import { type LinkTo, personHref } from './PersonFeeds';
 import { PersonView } from './PersonView';
 import { type PersonRead, shownName } from './personModel';
+import { usePersonHistoryControls } from './usePersonHistoryControls';
 import { usePersonWrites } from './usePersonWrites';
 
 /**
@@ -104,6 +106,12 @@ function PersonPage({
   // Open as the page opens when it came back to a sitting a followed link left.
   const [recordOpen, setRecordOpen] = useState(recordSitting !== null);
   const shell = useOptionalShell();
+  // History's filter and its Older pages (board 5.4 Body | History | Filters), for its block.
+  const historyControls = usePersonHistoryControls(
+    userId,
+    HISTORY_ROWS,
+    valid && audit ? reads.history : null,
+  );
 
   // *Show more* asks a larger page, a new subscription: the rows already drawn hold while it loads,
   // so the list (and the button holding focus) never blanks into a skeleton.
@@ -168,7 +176,7 @@ function PersonPage({
     [subjectId, subjectName, subjectHandle, subjectImage],
   );
   return (
-    <>
+    <PersonHistoryControls.Provider value={historyControls}>
       <PersonView
         // A malformed id, or a viewer without the read, is no such person to this page.
         person={!valid || !people ? null : person}
@@ -227,6 +235,6 @@ function PersonPage({
           container={shell?.main ?? null}
         />
       )}
-    </>
+    </PersonHistoryControls.Provider>
   );
 }

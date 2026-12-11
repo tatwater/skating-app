@@ -221,7 +221,7 @@ describe('every nullable fact absent, block by block', () => {
   it('nothing open: no Open block; nothing hidden: no Hidden row; empty history: only its creation', () => {
     draw({
       person: TEAGAN_PAGE,
-      history: { rows: [], capped: false, pending: [], createdAt: NOW },
+      history: { rows: [], capped: false, next: null, pending: [], createdAt: NOW },
     });
     expect(document.querySelector('[data-slot="open-about"]')).toBeNull();
     expect(document.querySelector('[data-lever="hidden"]')).toBeNull();

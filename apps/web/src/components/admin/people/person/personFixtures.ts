@@ -286,6 +286,7 @@ export const ROB_HISTORY: HistoryRead = {
     }),
   ],
   capped: false,
+  next: null,
   pending: [],
   createdAt: at(1, 14, 12, 0),
 };
@@ -406,6 +407,7 @@ export const SARAH_HISTORY: HistoryRead = {
     }),
   ],
   capped: false,
+  next: null,
   pending: [],
   createdAt: at(1, 9),
 };
@@ -581,6 +583,7 @@ export const TEAGAN_HISTORY: HistoryRead = {
     }),
   ],
   capped: false,
+  next: null,
   pending: [],
   createdAt: at(1, 2),
 };

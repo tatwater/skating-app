@@ -4,6 +4,8 @@ import {
   type FocusEvent,
   type ReactElement,
   type ReactNode,
+  useContext,
+  useId,
   useLayoutEffect,
   useRef,
 } from 'react';
@@ -18,6 +20,15 @@ import { personNameClass } from '@/components/PersonName';
 import { ageInWords } from '@/lib/ages';
 import { cn } from '@/lib/utils';
 import { FLAG_WORDS } from '../../bodies/askWords';
+import {
+  HistoryFilterButton,
+  HistoryFilterPanel,
+  HistoryFilterSummary,
+  HistoryNoMatch,
+  HistoryOlderFoot,
+} from '../../history/HistoryFilterParts';
+import { filteredHead, filterSummary, NO_FILTER, noMatchWords } from '../../history/historyFilter';
+import { type HistoryControls, PersonHistoryControls } from '../../history/useHistoryPages';
 import { isFailed, type Loadable } from '../../reads/consoleReads';
 import { ReadNote } from '../../reads/ReadNote';
 import { historyWhen } from '../../shell/consoleTime';
@@ -386,7 +397,9 @@ function FeedSkeleton() {
 /**
  * The person's History: every action on them and their content and every decision on a flag about
  * them, newest first, each with its way back; capped, it says more happened before; its last line
- * is the account's creation, which has no way back.
+ * is the account's creation, which has no way back. Where the page provides its controls
+ * (`PersonHistoryControls`), the head carries *Filter* and a capped list pages *Older* (board
+ * *5.4 Body | History | Filters*); a filtered list ends without the account's creation.
  */
 export function HistoryBlock({
   history,
@@ -401,27 +414,84 @@ export function HistoryBlock({
 }) {
   const level = useSectionLevel();
   const kept = useFocusKept();
+  const controls = useContext(PersonHistoryControls) as HistoryControls<ActionRow> | null;
+  const panelId = useId();
   if (history === 'not-shown') return null;
   const value = history === undefined || isFailed(history) ? null : history;
-  const rows = value?.rows ?? [];
+  // With controls: the combined pages (the page's own read, or the filter's), else the read alone.
+  const view = controls === null ? null : controls.view;
+  const listed = controls === null ? value : isFailed(view) || view === undefined ? null : view;
+  const rows = controls === null ? (value?.rows ?? []) : ((listed?.rows ?? []) as ActionRow[]);
+  const capped = listed?.capped ?? false;
+  const on = controls?.on ?? false;
+  const whoName =
+    controls === null
+      ? null
+      : (controls.who.people.find((p) => p.id === controls.filter.who)?.name ?? null);
+  const clear = () => controls?.setFilter(NO_FILTER);
+  const head =
+    controls !== null && on && listed !== null
+      ? filteredHead({
+          shown: rows.length,
+          capped,
+          total: controls.total,
+          filtered: true,
+          noun: ['action', 'actions'],
+        })
+      : null;
   return (
     <Section
       level={level}
       title="History"
-      {...(value !== null && { count: { count: rows.length, capped: value.capped } })}
+      {...(listed !== null && !on && { count: { count: rows.length, capped } })}
+      {...(controls !== null && {
+        end: (
+          <span className="flex items-center gap-(--space-2_5)">
+            {head !== null && (
+              <span
+                data-slot="history-head"
+                className="font-(family-name:--family-mono) text-kick leading-none tracking-micro text-fg2 uppercase"
+              >
+                {head}
+              </span>
+            )}
+            <HistoryFilterButton
+              open={controls.panelOpen}
+              on={on}
+              onToggle={() => controls.setPanelOpen(!controls.panelOpen)}
+              {...(controls.panelOpen ? { controls: panelId } : {})}
+            />
+          </span>
+        ),
+      })}
       data-slot="person-history"
       className="pt-(--space-5_5) outline-none"
       aria-busy={history === undefined || undefined}
       {...kept}
     >
-      <ReadNote reads={[history]} data-slot="history-error">
+      {controls !== null &&
+        (controls.panelOpen ? (
+          <HistoryFilterPanel
+            id={panelId}
+            filter={controls.filter}
+            groups={controls.groups}
+            who={controls.who.people}
+            machine={controls.who.machine}
+            onChange={controls.setFilter}
+          />
+        ) : (
+          on && (
+            <HistoryFilterSummary text={filterSummary(controls.filter, whoName)} onClear={clear} />
+          )
+        ))}
+      <ReadNote reads={[controls === null ? history : view]} data-slot="history-error">
         {WORDS.historyFailed}
       </ReadNote>
-      {history === undefined && <FeedSkeleton />}
+      {(controls === null ? history === undefined : view === undefined) && <FeedSkeleton />}
       {/* A read that answered `null` has nothing on record for this id — said so, never a failure
           and never a bare heading. */}
       {history === null && <Note data-slot="history-none">{WORDS.notRecorded}</Note>}
-      {value !== null && (
+      {value !== null && listed !== null && (
         <FeedRows
           rows={rows}
           now={now}
@@ -429,7 +499,7 @@ export function HistoryBlock({
           onUndo={onUndo}
           tail={
             <>
-              {value.capped && (
+              {capped && controls === null && (
                 <li
                   data-slot="history-capped"
                   className="col-span-full py-(--space-1_5) text-assist leading-list text-fg3"
@@ -437,14 +507,29 @@ export function HistoryBlock({
                   {WORDS.moreBefore}
                 </li>
               )}
-              <HistoryRow
-                data-slot="history-created"
-                when={historyWhen(value.createdAt, now, timeZone)}
-              >
-                {WORDS.accountCreated}
-              </HistoryRow>
+              {!on && !(capped && controls !== null) && (
+                <HistoryRow
+                  data-slot="history-created"
+                  when={historyWhen(value.createdAt, now, timeZone)}
+                >
+                  {WORDS.accountCreated}
+                </HistoryRow>
+              )}
             </>
           }
+        />
+      )}
+      {controls !== null && listed !== null && capped && (
+        <HistoryOlderFoot
+          shown={rows.length}
+          pending={controls.olderPending}
+          onOlder={controls.older}
+        />
+      )}
+      {controls !== null && listed !== null && on && !capped && rows.length === 0 && (
+        <HistoryNoMatch
+          words={noMatchWords(controls.filter, 'this person', whoName)}
+          onClear={clear}
         />
       )}
       {value !== null && value.pending.length > 0 && (

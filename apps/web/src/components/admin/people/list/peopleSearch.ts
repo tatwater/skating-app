@@ -2,9 +2,11 @@ import {
   isPeopleLane,
   normalizePeopleListArgs,
   PEOPLE_SEARCH_MAX_CHARS,
+  PERSON_HISTORY_GROUPS,
   type PeopleLane,
 } from '@skating/core';
 import { z } from 'zod';
+import { type HistoryFilterSearch, validateHistorySearch } from '../../history/historyFilter';
 
 /**
  * The People list's place in the URL — the lane and the search, everything that says which list is
@@ -42,7 +44,11 @@ export const peopleSearchSchema = z.object({
   }, z.string().optional()),
 });
 
-export type PeopleSearch = z.infer<typeof peopleSearchSchema>;
+/**
+ * The list's place, and — on a person's page — History's filter (`history/historyFilter`): kept by
+ * Back and by a reload, dropped by opening another person, whose link carries only the list's place.
+ */
+export type PeopleSearch = z.infer<typeof peopleSearchSchema> & HistoryFilterSearch;
 
 /** The route's `validateSearch` — the list route's, and the person route's beside it. */
 export function validatePeopleSearch(raw: Record<string, unknown>): PeopleSearch {
@@ -50,7 +56,7 @@ export function validatePeopleSearch(raw: Record<string, unknown>): PeopleSearch
   const out: PeopleSearch = {};
   if (parsed.lane !== undefined) out.lane = parsed.lane;
   if (parsed.q !== undefined) out.q = parsed.q;
-  return out;
+  return { ...out, ...validateHistorySearch(raw, PERSON_HISTORY_GROUPS) };
 }
 
 // ── The page's view of it ────────────────────────────────────────────────────────────────────
