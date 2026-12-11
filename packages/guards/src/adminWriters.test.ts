@@ -41,6 +41,7 @@ const INVENTORY: Record<string, string> = {
   'components/admin/body/tabs/imagery/ImageryTab.tsx': 'sendFor, through the pick store',
   'components/admin/body/tabs/links/LinksTab.tsx': 'the list queue; sendFor',
   'components/admin/body/tabs/names/NamesTab.tsx': 'the pick store; the list queue; sendFor',
+  'components/admin/body/tabs/names/useTownPins.tsx': 'the pins: sendFor',
   'components/admin/body/tabs/places/PlacesTab.tsx': 'act (sendFor)',
   'components/admin/body/tabs/places/useLandmarkTask.tsx':
     'the landmark tools (drop, move): act (sendFor)',

@@ -40,6 +40,14 @@ import {
   otherClasses,
   stateName,
 } from './namesModel';
+import {
+  PinHead,
+  PinnedStates,
+  PinnedTowns,
+  type PinsProps,
+  type PinView,
+  UnpinAsk,
+} from './TownPins';
 
 /**
  * Body › Names (board 5.4.2), the default view: the name ladder, the aliases, the class and where
@@ -82,6 +90,11 @@ export type NamesViewProps = {
   canEditAliases?: boolean;
   /** The viewer could change the class: with no `onClassChange` yet, the control says so. */
   canEditClass?: boolean;
+  /**
+   * The pins (board *Names | Pin a Town*): the towns row shows who pinned each and its ×, the
+   * Location head the count and *Pin a town*. Absent: the boundaries' towns alone, as before.
+   */
+  pins?: PinsProps;
 };
 
 export function NamesView({
@@ -96,6 +109,7 @@ export function NamesView({
   onClassClear,
   canEditAliases = false,
   canEditClass = false,
+  pins,
 }: NamesViewProps) {
   if (data === undefined) {
     return (
@@ -177,7 +191,7 @@ export function NamesView({
         onClear={onClassClear}
         canEdit={canEditClass}
       />
-      <LocationSection data={data} />
+      <LocationSection data={data} pins={pins} />
     </TabBody>
   );
 }
@@ -442,8 +456,10 @@ function ClassSection({
   );
 }
 
-function LocationSection({ data }: { data: NamesData }) {
+function LocationSection({ data, pins }: { data: NamesData; pins?: PinsProps }) {
   const { admin, states } = data.place;
+  const [unpinning, setUnpinning] = useState<PinView | null>(null);
+  const pinsData = pins?.data !== undefined && !isFailed(pins.data) ? pins.data : null;
   const country = countryOf(states[0] ?? null);
   const fromBoundaries = (fact: (a: AdminPlaces) => ReactNode) =>
     admin === undefined ? (
@@ -458,7 +474,11 @@ function LocationSection({ data }: { data: NamesData }) {
   const known = typeof admin === 'object' && !isFailed(admin);
   const short = townLinesShortWords(data.place.townLinesShort);
   return (
-    <Section title="Location" data-slot="location">
+    <Section
+      title="Location"
+      data-slot="location"
+      end={pins === undefined ? undefined : <PinHead pins={pins} />}
+    >
       <KeyValueList keyWidth="6.5rem">
         {known && (
           <KeyValueRow label="Source">
@@ -466,16 +486,25 @@ function LocationSection({ data }: { data: NamesData }) {
           </KeyValueRow>
         )}
         <KeyValueRow label="Towns">
-          {fromBoundaries((a) =>
-            a.towns.length > 0 ? (
-              <span className="flex flex-col gap-(--space-1_5)">
-                {keyedTowns(a.towns).map(({ name, key }) => (
-                  <span key={key}>{name}</span>
-                ))}
-              </span>
-            ) : (
-              <span className="text-fg3">{IN_NO_TOWN_WORDS}</span>
-            ),
+          {pins !== undefined && !isFailed(pins.data) ? (
+            <PinnedTowns
+              data={pins.data}
+              now={pins.now}
+              timeZone={pins.timeZone}
+              onUnpinAsk={pins.onUnpin === undefined ? undefined : setUnpinning}
+            />
+          ) : (
+            fromBoundaries((a) =>
+              a.towns.length > 0 ? (
+                <span className="flex flex-col gap-(--space-1_5)">
+                  {keyedTowns(a.towns).map(({ name, key }) => (
+                    <span key={key}>{name}</span>
+                  ))}
+                </span>
+              ) : (
+                <span className="text-fg3">{IN_NO_TOWN_WORDS}</span>
+              ),
+            )
           )}
           {short !== null && (
             <span data-slot="town-lines-short" className="mt-(--space-1_5) block text-fg3">
@@ -505,7 +534,9 @@ function LocationSection({ data }: { data: NamesData }) {
           )}
         </KeyValueRow>
         <KeyValueRow label={states.length > 1 ? 'States' : 'State'}>
-          {states.length === 0 ? (
+          {pinsData !== null && pinsData.states.length > 0 ? (
+            <PinnedStates data={pinsData} />
+          ) : states.length === 0 ? (
             <span className="text-fg3">{NOT_RECORDED}</span>
           ) : (
             <span className="flex flex-col gap-(--space-1_5)">
@@ -520,6 +551,15 @@ function LocationSection({ data }: { data: NamesData }) {
         </KeyValueRow>
         {country !== null && <KeyValueRow label="Country">{country}</KeyValueRow>}
       </KeyValueList>
+      {pins?.onUnpin !== undefined && (
+        <UnpinAsk
+          pin={unpinning}
+          data={pinsData}
+          bodyName={pins.bodyName}
+          onClose={() => setUnpinning(null)}
+          onUnpin={pins.onUnpin}
+        />
+      )}
     </Section>
   );
 }

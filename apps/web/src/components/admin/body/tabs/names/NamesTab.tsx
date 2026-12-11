@@ -29,6 +29,7 @@ import {
   namesWithPicks,
   type TownLinesRead,
 } from './namesModel';
+import { useTownPins } from './useTownPins';
 
 /**
  * The Names tab's reads and its data: the body's record (`waterBodies.get`) and the boundaries it
@@ -74,7 +75,8 @@ export function useNamesData(bodyId: string): NamesData | undefined {
  * server has today, `waterBodies.setWaterBodyName` (`body.identity`), with its undo. What no read
  * or mutation serves yet is drawn and says so — the aliases' editor and the class's change are
  * *Not available yet* for a viewer who could use them, each catalog's own claims *Not recorded yet*
- * — and the town lines on the map, from each town's stored outline (`bodyConsole.townLines`).
+ * — the town lines on the map, from each town's stored outline (`bodyConsole.townLines`), and the
+ * pinned towns with their picker (`useTownPins`).
  */
 export function NamesTab({ bodyId, lit = null }: BodyTabProps) {
   const waterBodyId = bodyId as Id<'waterBodies'>;
@@ -149,6 +151,8 @@ export function NamesTab({ bodyId, lit = null }: BodyTabProps) {
     () => sayNotSaved(hold, ALIASES_KEPT_MOVING),
   );
   const editAliases = (aliases: string[]) => void pushAliases(chipChange(shown, aliases));
+  // The pins: who pinned each town, the picker and the one write (`useTownPins`).
+  const pins = useTownPins(bodyId);
   const classPick = useLatestPick<WaterBodyClass | null>(
     `names-class:${bodyId}`,
     loaded === null ? null : classChoice(loaded),
@@ -180,6 +184,7 @@ export function NamesTab({ bodyId, lit = null }: BodyTabProps) {
       onCommunityName={community}
       canEditAliases={canEdit}
       canEditClass={canEdit}
+      pins={pins}
       {...(canEdit
         ? {
             onAliasesChange: editAliases,

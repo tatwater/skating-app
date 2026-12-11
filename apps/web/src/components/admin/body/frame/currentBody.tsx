@@ -80,6 +80,18 @@ export function listChanged(err: unknown): readonly unknown[] | null {
 }
 
 /**
+ * A write built on what another staffer moved meanwhile — a whole list (`list_changed`) or a lot
+ * (`changed_meanwhile`): who moved it, by display name (`null` when the server didn't say).
+ */
+export function changedMeanwhile(err: unknown): { by: string | null } | null {
+  if (!(err instanceof ConvexError)) return null;
+  const data = err.data as { code?: unknown; by?: unknown } | null;
+  if (data === null || typeof data !== 'object') return null;
+  if (data.code !== 'list_changed' && data.code !== 'changed_meanwhile') return null;
+  return { by: typeof data.by === 'string' && data.by !== '' ? data.by : null };
+}
+
+/**
  * A save that didn't land: a toast naming the body ("Not saved · Mascoma Lake") with what failed,
  * there until dismissed. The one wording every write path and queue uses.
  */
@@ -96,7 +108,8 @@ export function notSavedWords(hold: BodyHold, what: string): (why: string) => Re
  * **The one write path.** `body` is the body the write names; `what` says what it was ("The links",
  * "The ruling"), for its refusal. Sends unless the write names another body than the console's own;
  * a refusal (the server's, a server error, a failed send) is a toast naming the body and what was
- * not saved; a list that moved underneath is thrown as it came, for the queue to re-apply; the
+ * not saved; a list or a lot that moved underneath is thrown as it came, for the caller to re-apply
+ * or say (`changedMeanwhile`); the
  * receipt follows a landed write wherever the page is, naming its body, and its failure is never a
  * refusal.
  *
@@ -122,7 +135,7 @@ export async function sendFor(
     return false;
   }
   const answer = await said(write, notSavedWords(hold, what), {
-    passOn: (err) => listChanged(err) !== null,
+    passOn: (err) => listChanged(err) !== null || changedMeanwhile(err) !== null,
   });
   if (!answer.landed) return false;
   try {

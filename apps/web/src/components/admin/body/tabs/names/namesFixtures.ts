@@ -3,6 +3,7 @@
  * reached from stories and tests, never the app (`fixturesStayInStories.test.ts`).
  */
 import type { NamesData } from './namesModel';
+import type { PinsData, TownOffer } from './TownPins';
 
 /** The board: three catalogs, one spelling each; the class the catalogs dispute; two towns. */
 export const MASCOMA_NAMES: NamesData = {
@@ -98,4 +99,48 @@ export const LOW_PLAINS_NAMES: NamesData = {
   // Computed, and no boundary holds it: in no town or county.
   place: { admin: { towns: [], counties: [] }, states: ['NH'], townLines: null },
   failures: [],
+};
+
+/**
+ * Mascoma Lake's pins, invented for the boards *Names | Pin a Town* and *| Pins | States*: the rule
+ * finds Enfield and Lebanon; Hanover is pinned in the same state, Hartford across the river in
+ * Vermont — the one town putting the lake in Vermont.
+ */
+export const MASCOMA_PINS: PinsData = {
+  keys: ['33009-33860', '50027-31900'],
+  pins: [
+    {
+      key: '33009-33860',
+      name: 'Hanover',
+      state: 'NH',
+      openWater: false,
+      pinnedAt: Date.UTC(2026, 10, 2, 15, 0),
+      pinnedBy: { displayName: 'Sarah Whitcomb' },
+    },
+    {
+      key: '50027-31900',
+      name: 'Hartford',
+      state: 'VT',
+      openWater: false,
+      pinnedAt: Date.UTC(2026, 10, 9, 18, 30),
+      pinnedBy: { displayName: 'Matt Lindqvist' },
+    },
+  ],
+  ruleTowns: [
+    { name: 'Enfield', state: 'NH' },
+    { name: 'Lebanon', state: 'NH' },
+  ],
+  ruleStates: ['NH'],
+  states: ['NH', 'VT'],
+  max: 8,
+};
+
+/** The towns the picker offers near Mascoma Lake, nearest first (invented). */
+export const MASCOMA_NEAR: { towns: TownOffer[]; capped: boolean } = {
+  towns: [
+    { key: '33009-12345', name: 'Canaan', state: 'NH', meters: 480 },
+    { key: '33009-23456', name: 'Plainfield', state: 'NH', meters: 2_900 },
+    { key: '50027-45678', name: 'Norwich', state: 'VT', meters: 7_400 },
+  ],
+  capped: false,
 };
