@@ -640,6 +640,35 @@ describe('the settle and the capture', () => {
     expect(w.destroyed).toEqual(['stray']);
   });
 
+  test('running cut Machines past the sweep’s window are owed all the same, and a backfill’s many never crowd them out (Ma32)', async () => {
+    const t = convexTest(schema, modules);
+    await openSeason(t, { imageryPausedAt: undefined });
+    const w = world();
+    const young = new Date(Date.now() - 30 * MIN).toISOString();
+    for (let i = 0; i < 27; i++) {
+      w.machines.set(`s${i}`, {
+        id: `s${i}`,
+        name: `granule-s${i}`,
+        state: 'started',
+        updated_at: young,
+      });
+    }
+    for (let i = 0; i < 30; i++) {
+      w.machines.set(`b${i}`, {
+        id: `b${i}`,
+        name: `granule-b${i}`,
+        state: 'started',
+        updated_at: young,
+        config: { auto_destroy: true },
+      });
+    }
+    stub(w);
+    vi.spyOn(console, 'log').mockImplementation(() => {});
+    await queue(t, G);
+    // Not an hour yet: none destroyed, and every one of the pump's 27 counted — not only the window's.
+    expect(await pump(t)).toMatchObject({ destroyed: 0, stopped: 27 });
+  });
+
   test('an empty cut copies its marker’s reason onto the granule and its log', async () => {
     const t = convexTest(schema, modules);
     await openSeason(t, { imageryPausedAt: undefined });

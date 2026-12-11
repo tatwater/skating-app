@@ -1701,20 +1701,24 @@ async function sweepFinished(
   counts: PumpCounts,
 ): Promise<number> {
   const stopped = machines.filter((m) => isCutMachine(m) && STOPPED_STATES.has(m.state));
-  const running = machines.filter((m) => isCutMachine(m) && LIVE_STATES.has(m.state));
+  // Running: the pump's own only — a backfill's (auto-destroy on, the same names) is never the
+  // sweep's, so a backfill's many Machines can't crowd the pump's out of the window.
+  const running = machines.filter(
+    (m) => isCutMachine(m) && LIVE_STATES.has(m.state) && !m.autoDestroy,
+  );
   if (stopped.length + running.length === 0) return 0;
   // A window of each, so running Machines — mostly a cut still going, left alone — never crowd the
   // stopped ones out of a run.
-  const batch = [
-    ...sweepWindow(stopped, SWEEP_PER_RUN, Math.random()),
-    ...sweepWindow(running, SWEEP_PER_RUN, Math.random()),
-  ];
+  const runningSeen = sweepWindow(running, SWEEP_PER_RUN, Math.random());
+  const batch = [...sweepWindow(stopped, SWEEP_PER_RUN, Math.random()), ...runningSeen];
+  // A running one past the window is owed a look: counted, so a pump with nothing in flight still
+  // lists for it next time.
+  let runningOwed = running.length - runningSeen.length;
   const known = await ctx.runQuery(internal.imageryLive.attemptsByMachine, {
     machineIds: batch.map((m) => m.id),
   });
   const byMachine = new Map(known.map((k) => [k.machineId, k]));
   let destroyed = 0;
-  let runningOwed = 0;
   let runningCleared = 0;
   for (let i = 0; i < batch.length; i += CHECK_CONCURRENCY) {
     if (Date.now() >= deadline) break;
@@ -1728,13 +1732,12 @@ async function sweepFinished(
             // An open attempt's Machine is the settle's. One whose cut is over is owed a destroy,
             // and counted until it gets one — so a pump with nothing in flight still lists for it.
             if (a && !a.settled) return 'left';
-            // No attempt: an orphan of a spawn that timed out after Fly made it — unless Fly destroys
-            // it itself on exit, which marks a backfill's (`fan-out.sh`), not the pump's.
+            // No attempt: an orphan of a spawn that timed out after Fly made it.
             const due = a
               ? now - a.spawnedAt > LANDED_WAIT_MS
-              : !m.autoDestroy && m.updatedAt !== null && now - m.updatedAt > HUNG_CUT_MS;
+              : m.updatedAt !== null && now - m.updatedAt > HUNG_CUT_MS;
             // Owed, not left, until then: a pump with nothing in flight still lists to reach it.
-            if (!due) return a || !m.autoDestroy ? 'owed' : 'left';
+            if (!due) return 'owed';
             try {
               console.log(
                 `imagery pump: destroying ${m.name} (${m.id}), still running ${a ? 'after its cut settled' : 'with no attempt claiming it'}`,
