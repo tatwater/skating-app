@@ -14083,6 +14083,10 @@ merged; Bo26 and Pe17 close with B01-3t and B01-4l. A row is **open** only where
 working: it must be wired to a page and tested. **Sizes are estimates**, tests included: S is under
 150 lines, M is 150–600, L is over 600.
 
+Every register's open rows (this one's, the Inbox's and Machinery's), sorted into before launch,
+the founder's and sometime, are in [`backlog/admin-console-backlog.md`](../backlog/admin-console-backlog.md)
+(2026-12-10). The rows here stay the source of truth.
+
 Status words:
 
 - **done in #n**: merged, and the code shows it.
@@ -30869,6 +30873,7 @@ Ruling 20's list, with what each design's reading added (8e's from Ma84; 8e-1's 
 | Ma279 | The cutter (`scripts/imagery/cut-granule.sh`) has no deadline of its own around its reads and uploads: a hung cut is ended only by the pump's hour (`HUNG_CUT_MS`), with no exit of its own to record | the before-launch fixes (Ma32) | a `timeout` around the cut in the image, under the pump's hour | open |
 | Ma280 | A backfill's Machine (`fan-out.sh`, auto-destroy on, the same `granule-` names) is bounded by nothing: Fly destroys it when it exits, and the pump's sweep leaves it alone by that flag, so a hung one runs until someone destroys it by hand | the before-launch fixes (Ma32) | the backfill's own watch, or the cutter's deadline (Ma279) | open |
 | Ma281 | **Before launch (D248):** an author's delete is erased for good 30 days later unless a moderator holds it, and nothing a skater reads says so: a report's delete confirmation (web `ReportPanel`, mobile `ReportDetail`), a comment's *Delete* (which asks nothing first, on either app), and `PRIVACY.md`'s *Retention, deletion, and export* (which covers account deletion only) | the before-launch triage | the window said where each is deleted, and a sentence in the privacy notice, at the founder's copy pass | open |
+| Ma282 | Machinery Health can keep showing *refresh hazard weather*'s failed tick (*0 hazards refreshed, 5 failed*) after later ticks succeed — seen on dev 2026-12-10 and 2026-12-11. Two ways it can, from the code: the heartbeat's `lastError` is set by a failed tick and never cleared by a good one (`cronRuns.ts`), and Health draws it whenever the cron reads *retrying* (`healthModel.ts` `cronDetail`), which a hazard still counted in `jobFailures` keeps it in after the streak resets (a thrown hazard is never parked, and is tried again only after the 3-hour cadence gate); and a tick that refreshes nothing and fails nothing is quiet and writes no run row, so while the deferred hazards wait out the gate the failed run stays the newest. Which one was seen isn't confirmed on dev | the admin console backlog (2026-12-10) | a dev read of the job's failing keys; then the error line cleared, or dated (*last failed at …*), once a good tick follows | open |
 
 ## Ruled out
 
