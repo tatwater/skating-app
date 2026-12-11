@@ -11,7 +11,13 @@ import {
   STANDING_WINDOW_DAYS,
 } from '@skating/core';
 
-import { calendarDays, dayNumber, fixedTimeWords, nextOccurrence } from '../../../shell/timeWords';
+import {
+  calendarDays,
+  dayNumber,
+  fixedTimeClock,
+  fixedTimeWords,
+  timeParts,
+} from '../../../shell/timeWords';
 
 /**
  * **A season's detail and the two presses, in words** (B01-8h-2; W-B): every string a person reads
@@ -45,20 +51,33 @@ function gateJuly(now: number): number {
 const gateCheckTime = (t: { hourUTC: number; minuteUTC: number }, now: number, timeZone?: string) =>
   fixedTimeWords(t, gateJuly(now) - 1, timeZone);
 
+/** The local hour from which a check the day before reads as *the evening before*. */
+const EVENING_HOUR = 18;
+
 /**
- * A gate's check as the viewer's clock, and — west of Greenwich, where a July day's check lands on
- * the viewer's day before — said so: *23:05 EDT, the day before each*. The window's days stay named
- * July days (never converted), so the clock must not read as if it fell on them.
+ * A gate's check as the viewer's clock, and where it falls against the named July days it acts on.
+ * West of Greenwich a July day's check lands on the viewer's day before — *23:05 EDT, the evening
+ * before each of those days* (*the day before* when that clock isn't evening yet, as in Hawaii);
+ * otherwise on the day itself (*03:05 UTC on each of those days*). *The day after* is unreachable at
+ * today's early-UTC check times, kept so a later time can't read as the wrong day. The window's days
+ * stay named July days (never converted), so the clock must not read as if it fell on them.
  */
-const gateCheckWords = (
+export const gateCheckWords = (
   t: { hourUTC: number; minuteUTC: number },
   now: number,
   timeZone?: string,
 ) => {
   const july = gateJuly(now);
-  const at = nextOccurrence(t, july - 1);
-  const before = dayNumber(at, timeZone) < dayNumber(july, 'UTC');
-  return `${gateCheckTime(t, now, timeZone)}${before ? ', the day before each' : ''}`;
+  const local = fixedTimeClock(t, july - 1, timeZone);
+  const at = local.at;
+  const shift = dayNumber(at, timeZone) - dayNumber(july, 'UTC');
+  const time = `${local.clock} ${local.zone}`;
+  if (shift < 0) {
+    const evening = timeParts(at, timeZone).hour >= EVENING_HOUR;
+    return `${time}, the ${evening ? 'evening' : 'day'} before each of those days`;
+  }
+  if (shift > 0) return `${time}, the day after each of those days`;
+  return `${time} on each of those days`;
 };
 
 /** The standing daily check's time on 1 July, the viewer's clock and zone (*23:05 EDT*). */
@@ -251,10 +270,10 @@ export const GATES_TITLE = 'The gates';
 export const GATE_RECURRENCE = 'Recurrence';
 /** The gates' days are named calendar days (*1–7 July*); their check times the viewer's clock. */
 export const gateRecurrenceText = (now: number, timeZone?: string) =>
-  `Acts ${julyDays(ROLLOVER_WINDOW_DAYS)} at its daily check, ${gateCheckWords(RECURRENCE_CHECK, now, timeZone)}. It starts the ${PASS_NAME} when there’s none, resumes it if its run stopped, and does nothing once it has opened.`;
+  `Its daily check acts on ${julyDays(ROLLOVER_WINDOW_DAYS)}; here that’s ${gateCheckWords(RECURRENCE_CHECK, now, timeZone)}. It starts the ${PASS_NAME} when there’s none, resumes it if its run stopped, and does nothing once it has opened.`;
 export const GATE_STANDING = 'Standing';
 export const gateStandingText = (now: number, timeZone?: string) =>
-  `Acts ${julyDays(STANDING_WINDOW_DAYS)} at its daily check, ${gateCheckWords(STANDING_CHECK, now, timeZone)}. A failed walk is tried again the next day; one still running after ${STALE_HOURS} hours is treated as dead. A walk that fails after the window’s last check waits for next July.`;
+  `Its daily check acts on ${julyDays(STANDING_WINDOW_DAYS)}; here that’s ${gateCheckWords(STANDING_CHECK, now, timeZone)}. A failed walk is tried again the next day; one still running after ${STALE_HOURS} hours is treated as dead. A walk that fails after the window’s last check waits for next July.`;
 export const GATE_BY_HAND = 'By hand';
 export const GATE_BY_HAND_TEXT = `Dry run now previews next July without changing anything: once a week at most after one finishes, and never during ${julyDays(STANDING_WINDOW_DAYS)}. Resume the pass appears only when the pass has stopped.`;
 

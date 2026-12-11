@@ -67,24 +67,45 @@ describe('the gates', () => {
     const december = Date.UTC(2026, 11, 7, 15);
     const rows = gatesOf(december, NY);
     expect(value(rows, W.GATE_STANDING)).toMatch(
-      /^Acts 1–14 July at its daily check, 23:05 EDT, the day before each\. .* after the window’s last check waits/,
+      /^Its daily check acts on 1–14 July; here that’s 23:05 EDT, the evening before each of those days\. .* after the window’s last check waits/,
     );
     expect(value(rows, W.GATE_RECURRENCE)).toMatch(
-      /^Acts 1–7 July at its daily check, 23:00 EDT, the day before each\./,
+      /^Its daily check acts on 1–7 July; here that’s 23:00 EDT, the evening before each of those days\./,
     );
     expect(value(rows, W.GATE_BY_HAND)).toContain('never during 1–14 July');
-    expect(value(gatesOf(december, 'UTC'), W.GATE_STANDING)).toContain('daily check, 03:05 UTC.');
+    expect(value(gatesOf(december, 'UTC'), W.GATE_STANDING)).toContain(
+      'here that’s 03:05 UTC on each of those days.',
+    );
     // Just west of Greenwich the check is still on the named day (02:05 on 1 July at UTC−1).
     expect(value(gatesOf(december, 'Etc/GMT+1'), W.GATE_STANDING)).toContain(
-      'daily check, 02:05 GMT-1.',
+      'here that’s 02:05 GMT-1 on each of those days.',
+    );
+    // Hawaii's check is the day before, but 17:05 isn't evening yet.
+    expect(value(gatesOf(december, 'Pacific/Honolulu'), W.GATE_STANDING)).toContain(
+      'here that’s 17:05 HST, the day before each of those days.',
     );
     // Far east the check is the next morning's clock, on the same named days.
     expect(value(gatesOf(december, 'Pacific/Kiritimati'), W.GATE_STANDING)).toMatch(
-      /^Acts 1–14 July at its daily check, 17:05 GMT\+14\./,
+      /^Its daily check acts on 1–14 July; here that’s 17:05 GMT\+14 on each of those days\./,
     );
     // Inside the window, this July's; after it, next July's (both EDT).
     expect(value(gatesOf(Date.UTC(2027, 6, 3, 12), NY), W.GATE_STANDING)).toContain('23:05 EDT');
     expect(value(gatesOf(Date.UTC(2027, 8, 1), NY), W.GATE_STANDING)).toContain('23:05 EDT');
+  });
+
+  it('say evening only from 18:00, and the day after when a check lands past its named day', () => {
+    const december = Date.UTC(2026, 11, 7, 15);
+    // 04:00 UTC is 18:00 the day before at UTC−10 (evening), 17:59 one minute earlier (not yet).
+    expect(W.gateCheckWords({ hourUTC: 4, minuteUTC: 0 }, december, 'Etc/GMT+10')).toBe(
+      '18:00 GMT-10, the evening before each of those days',
+    );
+    expect(W.gateCheckWords({ hourUTC: 3, minuteUTC: 59 }, december, 'Etc/GMT+10')).toBe(
+      '17:59 GMT-10, the day before each of those days',
+    );
+    // A late-UTC check far east lands on the viewer's next day.
+    expect(W.gateCheckWords({ hourUTC: 23, minuteUTC: 0 }, december, 'Pacific/Kiritimati')).toBe(
+      '13:00 GMT+14, the day after each of those days',
+    );
   });
 
   it('carry no UTC clock and no UTC day in their words', () => {
@@ -616,7 +637,11 @@ function everyString(): string[] {
       walk(costWords(read.lastMeasured, at));
     }
   }
-  walk(gatesOf(NOW, ZONE));
+  // Every way a gate's check can fall: the evening before, the day before, the day itself, the day after.
+  for (const zone of [ZONE, 'Pacific/Honolulu', 'UTC', 'Pacific/Kiritimati']) {
+    walk(gatesOf(NOW, zone));
+  }
+  walk(W.gateCheckWords({ hourUTC: 23, minuteUTC: 0 }, NOW, 'Pacific/Kiritimati'));
   walk(W);
   for (const f of Object.values(W)) {
     if (typeof f !== 'function') continue;
