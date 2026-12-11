@@ -12,7 +12,8 @@ the phase doc is right and this file is stale.
 
 ## The count
 
-The register on `main` holds 424 id-bearing rows. **272 are open**: 267 whose status isn't terminal
+The register at `9e7f4bcde` holds 423 id-bearing rows; with Ma282, which the PR that added this
+file registered, it holds 424. **272 are open**: 267 whose status isn't terminal
 (*open*, *owed*, *blocked on …*, *scheduled*, *in PR #n*, *can't be verified*, or a partial
 *(b) done; (a) open*), plus five marked *done* whose status names a remainder still open (Bo8,
 Bo26, Pe14, Pe20, Sh3). Terminal words are *done*, *closed*, *moot*, *built*, *accepted*, *kept*,
