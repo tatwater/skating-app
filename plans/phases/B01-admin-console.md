@@ -14253,7 +14253,7 @@ Row ids: `Bo` is Bodies, `Pe` is People, `Sh` is shared or engine.
 | Bo1 | The Body console has no phone-width layout. It doesn't stack under the console's one narrow-screen rule (`columnsFit`) the way the Bodies list, People and the record sheet do | `body/frame/BodyConsoleRoute.tsx` | done in #144 (B01-3o) | missing planned | M | — |
 | Bo2 | Shape's touching-bodies read is missing from the four-answers table: on its way, failed, nothing recorded, a value. A settled zero could read as "nothing" | `tabs/shape/ShapeTabRoute.tsx`, `secondaryReads.test.ts` | done in #141 (B01-3n) | correctness | S | — |
 | Bo3 | The same gap for Hazards' patterns-waiting count | `tabs/hazards/HazardsTab.tsx` | done in #144 | correctness | S | — |
-| Bo4 | No console control pins a body into a town. The server write `setModeratorTowns` and its reads exist, and no page calls them | `waterBodies.ts` `setModeratorTowns`; no web caller | blocked on a board | missing planned | M (web) + S (a read to pick towns) | The board below (*Pin a town*) |
+| Bo4 | No console control pins a body into a town. The server write `setModeratorTowns` and its reads exist, and no page calls them | `bodyPins.ts`; `tabs/names/TownPins.tsx`, `useTownPins.tsx` | in progress: branch `b01/body-pins-lots-history` (boards *5.4.2 Names \| Pin a Town*, *\| Pins \| States*) | missing planned | M (web) + S (a read to pick towns) | — (*Pins, lots and History filters* below) |
 | Bo5 | Two towns of one state with one name and one kind read alike | `core/townLabels.ts` `namesakeTells` | the county label is done in #138 (B01-3m). A pair in the *same* county with the same kind would still read alike; blocked on data: TIGER holds no such pair that we know of, and dev hasn't been counted | polish | S | A count of such pairs on dev |
 | Bo6 | `bodyGeo:townCandidates` and `bodyGeo:candidates` peaked near 1.4 s on the largest outlines during a recompute | `bodyGeo.ts` | done in #143 (B01-3p). Measured: the 1 s limit counts JavaScript time, not database round trips, and no call failed. A page now reads one call per column, and a tile returns summaries | performance | — | — |
 | Bo7 | Follow-up to #143 (Greptile P2, open at merge): `townCandidatesPage` can spend its whole document budget on columns and end a page without moving its cursor. The body's attempt then fails with "town candidates made no progress" and keeps its previous answer | `bodyGeo.ts` `townCandidatesPage` | done in #147 (B01-3q: `ReadBudget.reserveFirst`, `CannotAdvance` on a first call too small) | correctness | S | — |
@@ -14271,7 +14271,7 @@ Row ids: `Bo` is Bodies, `Pe` is People, `Sh` is shared or engine.
 | Bo19 | The old editor's *Make official* on an existing launch inserted a second row | `admin.water.$id.tsx` | done in #144 (`putIns.promote`) | correctness (Legacy) | S | — |
 | Bo20 | A failed archive read over a list was said only inside the collapsed group | Hazards tab | done in #144 | polish | S | — |
 | Bo21 | Merge into another body from the console | `ShapeTab.tsx:293` (Unavailable) | done in #173 (B01-5d, D291): the Shape tab's *Merge into* (`MergeFlow.tsx`), with the unmerge | missing planned | L | See *Merge into, and lot editing and removal* below |
-| Bo22 | Lot editing and removal from the console; no server write removes a lot | `accessPoints.ts` (only `setOfficialParking`) | scheduled for B01, not tonight (founder call 2) | missing planned | L | The same block, and the board below |
+| Bo22 | Lot editing and removal from the console; no server write removes a lot | `accessPoints.ts` `lotCard`, `removeLot`, `setOfficialParking`; `tabs/access/LotCard.tsx`, `useLotCard.tsx` | in progress: branch `b01/body-pins-lots-history` (boards *5.4.4 Access \| Edit a Lot*, *\| Remove a Lot*, *\| Lots \| States*) | missing planned | L | — (*Pins, lots and History filters* below) |
 | Bo23 | Task modes: a body opened from a queue with its tool armed, where *Save* returns to the queue | §5.4; `routes/admin.body.$id.tsx` | the wave after the Inbox (founder call 3) | missing planned | L | The Inbox views first |
 | Bo24 | The map's editing tools. Places: drop, move or remove a landmark, draw one as a bay, place an emailed name or a proposal. Access: place a put-in or a lot, link a lot to a put-in, posted rules. Hazards: mark a hazard, draw or redraw a known feature. Shape: bays by chord, freehand or paste (today these send you to the old editor) | the tabs' "Not available yet" controls | done in #182 (B01-6a: bays) and #183 (B01-6b: landmarks, put-ins, lots and links, known features — `LandmarkDrop`, `AccessTask`, `useFeatureTask`); *mark a hazard* dropped (D299: hazards are marked only from the skater apps); posted rules moved to the later non-map wave (the founder's call 1, 2026-11-25) | missing planned | L | A map edit mode on `BodyMap`. B01-3e describes it for a feature's shape: hand the geometry to the map, edit its vertices, take the edited geometry back, with an undo of a vertex move. The point tools (drop, place, link) need design |
 | Bo25 | Editing a known feature's shape (`bodyFeatures.updateShape` is built) | Hazards tab, Unavailable | done in #183 (B01-6b): Hazards' *Edit shape* (`useFeatureTask.tsx`) saves through `bodyFeatures.updateShape` | missing | M | The map edit mode |
@@ -14320,7 +14320,7 @@ Row ids: `Bo` is Bodies, `Pe` is People, `Sh` is shared or engine.
 | Pe21 | Kit promotions: `SearchLane`, `LeverRow`, `RecordRow`, `LifeList`, `LabelRows` | the `kit-candidates/` directories | done in #171 (B01-5's kit pass, `f9cf8592`; the record candidates' tests were done in #142) | kit | M | — |
 | Pe22 | Superseded decisions under Reversed. The flip constant was removed untested; each item shows once, as its newest decision | `lib/contentVerdicts.ts` `isReversed` | blocked on the founder (not yet ruled) | polish | M | His call |
 | Pe23 | No photos and no *Restore all* on the person page | *Where the boards and the code differ* | blocked on the founder (not yet ruled) | missing planned | M | His call |
-| Pe24 | History filters (People and Body) | `people.history` and `bodyConsole.history` take no filter from any page | blocked on a board | missing | M | The board below (*History filters*) |
+| Pe24 | History filters (People and Body) | `core/historyFilter.ts`; `bodyConsole.history`, `bodyConsole.historyActors`, `people.history`; `admin/history/` | in progress: branch `b01/body-pins-lots-history` (board *5.4 Body \| History \| Filters*) | missing | M | The deploy and `auditLinks:backfillActors` after merge (*Pins, lots and History filters* below) |
 | ~~Pe25~~ | Record-sheet cross-links: item to its body, its Report or Post, its Inbox item | `record/RecordOpens.tsx`, `recordLinks.ts`; `contentRecord.ts` `opens` | done on `b01/people-record-links` (board *8.10 People \| On the Record \| Links*), not yet merged → *What the build found (Pe25)* below | missing | S–M | — |
 | Pe26 | The People rows backfill (status terms, B01-4f) on real data | `peopleJobs:backfillRows` | blocked on dev seed data: dev has no suspended or banned person, and seeding is on hold (founder, below) | ops | — | Seeded moderated content |
 | Pe27 | The Post-restore chooser on the phone | roadmap Owed | blocked on another surface (the phone has no restore) | missing | M | — |
@@ -31403,6 +31403,70 @@ Ruling 20's list, with what each design's reading added (8e's from Ma84; 8e-1's 
 | Ma287 | A daily retry re-stamps `parkedAt` on each failure, so a parked piece's first parked time is lost after one retry and its tries are approximate (Privacy and Lists read *Earlier*; Geometry shows `firstFailedAt`); keep the first stamp | 8i's build | `lib/recurringWork` | open |
 | Ma288 | The Clerk check keeps no run when it repaired nothing, so People's head shows no tally (*3 banned, 3 locked*) until a check repairs something; and a stopped check reads red on the page but amber on Health (its unfinished row counts as failing work). Whether a finished check is a run, and whether a stop is red on Health too, are the founder's calls | 8i's build | the founder | done (8i): the founder ruled on 2026-12-12 that a finished check is a run, repairs or none, so the head always has its tally; a stop stays amber on Health, the existing split, with no tone change |
 | Ma289 | Geometry's compute shows no live progress (*This run 34/60*, elapsed, its log): it isn't a chained run and the page reads every ten minutes; Lists' season turn has no July crop; Lists' Corpus lap reads parts, not a percent; its daily retry has no per-library tried/freed | 8i's build | after a look on dev | open |
+
+### Pins, lots and History filters (Bo4, Bo22, Pe24; 2026-12-11)
+
+Built on branch `b01/body-pins-lots-history` from the founder's boards: *5.4.2 Names | Pin a Town*
+and *| Pins | States*; *5.4.4 Access | Edit a Lot*, *| Remove a Lot* and *| Lots | States*; and
+*5.4 Body | History | Filters*. Every name and lot in the stories and tests is invented.
+
+#### What was built
+
+- **Pins (Bo4).** Location's towns row lists the shoreline rule's towns, then each pin with who
+  pinned it and when (a circle and their name, from the newest `set_moderator_towns` row that added
+  it, for a viewer who reads the audit log) and its ×. A state only a pin puts the lake in says so
+  under it (*Added by the pin in Hartford*; *Held by* when the rule gives no state). *Pin a town*
+  opens a picker: the loaded towns near the water, nearest first, in miles (`bodyPins.townsNear`,
+  one page of the cell read over the body's box padded 8 km, at most 120 outlines measured, eight
+  offered), and a prefix search over the lake's states and the near towns' (`bodyPins.findTowns`, at
+  most four states and ten towns). Adding asks no reason; the dialog that unpins asks one and says
+  when the lake leaves a state with the town. Eight pins hold the button with why.
+- **Lots (Bo22).** A lot's mark on the console map is a button on the Access tab (`BodyMapPane`'s
+  `picks`, pointer and keyboard alike) that lights it, and a lit lot opens its inset card
+  (`accessPoints.lotCard`). *Edit a lot* holds the name, amenities, capacity, fee and the bodies it
+  serves, with the put-ins that walk from it; *Save* sends every field and the bodies exactly
+  (`exact`), built on the lot as read (`expected`), and makes the lot official. *Remove lot*
+  (`accessPoints.removeLot`, a reason required) hides the lot — never deletes it, so an import that
+  finds it again leaves it hidden — deletes its links, and leaves each put-in it served with no lot
+  and no walk; its snapshot keeps the links and walks, and its undo (`restore`) puts every one back.
+  An import skips a hidden lot and gives a put-in paired with one no walk. Alerts on a removed lot
+  stay on their authors' records and come back with it.
+- **History filters (Pe24).** One control, *What · When · Who*, on a body's History and a person's.
+  *What* is a verb group (`core/historyFilter.ts`), *When* this season, the last 30 days or a range
+  of calendar days in the viewer's zone, *Who* a staffer or the machine. The filter lives in the
+  page's address (`hwhat`, `hwhen`, `hfrom`, `hto`, `hwho`), so Back keeps it and leaving the page
+  drops it. The head reads the page shown (*Latest 50*, *N shown, newest first*), never a total it
+  didn't count; *Older* follows a cursor. A failed read is a toast with *Try again*. The server
+  filters by group and range on `moderationActions.by_target_time` (a person) and
+  `auditBodyLinks.by_body_actor_time` (a body's actor), one `.paginate()` an execution.
+
+#### What the build found
+
+- **A person's History read its own rows by insertion order** (`by_target`), not by time: a row
+  written with an earlier `createdAt` than its neighbor read out of place. It now always reads
+  `by_target_time`, unfiltered too — so that read needs the new index deployed before the code.
+- **A burst of rows at one instant could page a body's History empty.** A full page now reads its
+  last instant whole (up to 200 rows), and the next cursor is that instant.
+- **The pin write named no one.** A refused pin list (`list_changed`) now carries who moved it
+  (`by`), and its audit row names the towns added and removed; a lot's refusal is
+  `changed_meanwhile`, with `by`. Both are an amber toast naming that staffer's first name, never the
+  red refusal (`changedMeanwhile` in `currentBody.tsx`; `sendFor` passes both on).
+- **A lot edit's undo couldn't put back the bodies it served.** An edit now keeps its links in
+  `prev.links`; an edit saved before that can't be undone, and says so.
+- **Who on a body's History needs each link's actor**, which older links lack: a deploy, then
+  `auditLinks:backfillActors` (the roadmap's *Owed*). Until it runs, *Who* lists no one for those
+  links.
+
+#### Where the build stops short of the boards
+
+- *By the shoreline rule* carries no length of shore: no per-town shore length is stored.
+- The board's lot name holds 80 characters; the server's cap for a lot's name is 200
+  (`MAX_PLACE_NAME_CHARS`), and the card holds the server's.
+- The board's amenities include *Plowed in winter*; a lot records only toilets, a trail and a boat
+  ramp (`ACCESS_AMENITIES`).
+- *Add a body* on *Serves* is drawn *Not available yet*: no body picker is built for a lot.
+- A lot's last body can't be taken out on *Serves*: *Remove lot* is how it comes off.
+- A person's History head keeps its count when the filter is off, rather than *11 actions*.
 
 ## Ruled out
 
