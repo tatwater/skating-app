@@ -14321,7 +14321,7 @@ Row ids: `Bo` is Bodies, `Pe` is People, `Sh` is shared or engine.
 | Pe22 | Superseded decisions under Reversed. The flip constant was removed untested; each item shows once, as its newest decision | `lib/contentVerdicts.ts` `isReversed` | blocked on the founder (not yet ruled) | polish | M | His call |
 | Pe23 | No photos and no *Restore all* on the person page | *Where the boards and the code differ* | blocked on the founder (not yet ruled) | missing planned | M | His call |
 | Pe24 | History filters (People and Body) | `people.history` and `bodyConsole.history` take no filter from any page | blocked on a board | missing | M | The board below (*History filters*) |
-| Pe25 | Record-sheet cross-links: item to its body, its Report or Post, its Inbox item | `record/RecordItem.tsx` (no links) | blocked on a board | missing | S–M | The board below (*Record-sheet cross-links*) |
+| ~~Pe25~~ | Record-sheet cross-links: item to its body, its Report or Post, its Inbox item | `record/RecordOpens.tsx`, `recordLinks.ts`; `contentRecord.ts` `opens` | done on `b01/people-record-links` (board *8.10 People \| On the Record \| Links*), not yet merged → *What the build found (Pe25)* below | missing | S–M | — |
 | Pe26 | The People rows backfill (status terms, B01-4f) on real data | `peopleJobs:backfillRows` | blocked on dev seed data: dev has no suspended or banned person, and seeding is on hold (founder, below) | ops | — | Seeded moderated content |
 | Pe27 | The Post-restore chooser on the phone | roadmap Owed | blocked on another surface (the phone has no restore) | missing | M | — |
 | Pe28 | The ledger editor's seed on dev (`ledger:seedEditor`, §5.7) | — | can't be verified without a dev read (the dev agent's) · on the prod cutover list (`docs/deployment-and-release.md`, *Prod cutover — outstanding*, 2026-12-10) | ops | — | — |
@@ -14606,6 +14606,37 @@ Questions:
   `published` while the content exists. Whether erased content should still link anywhere but its
   body needs design: its ids are gone with it, except what the decision's audit row kept.
 - There is no skater page for a Post: does a Post link to its first Report, or to none?
+
+*Answered by the board **8.10 People | On the Record | Links*** (2026-12): one *Opens* block under
+the verdict; a console link opens in place and closes the sheet, Back reopens it on the same item;
+a skater-app link opens a new tab; one Inbox link per item; a Post opens through each of its
+Reports.
+
+**What the build found (Pe25)** (`b01/people-record-links`, 2026-12-11):
+
+- **Server.** `contentRecord.item` gains `opens`: the body to open (a merged body followed to its
+  survivor, at most 8 hops, with the name it had — `mergedFrom`), the Reports the item opens
+  through (a Post's members in order, a comment's or photo's Report; `status: 'gone'` once erased),
+  an alert's put-in or lot, and its open flags (`count`, a floor at 50, one `flagId` the Inbox
+  resolves to the item gathering them). Every read is budgeted (`measured` for the body chain and
+  the put-in or lot; `parkingArea` joins `ROW_MAX`). Erasure now keeps the body's id, and nothing
+  else, on its `erase` audit row (`metadata.waterBodyId`), so an erased item's lake still opens;
+  items erased before this read *Not recorded yet*. No schema change, no backfill.
+- **The app shows staff nothing taken down.** `reports.get` and `hazards.get` answer `null` for
+  anything not visible, staff included, so the board's "the app shows it to staff only" isn't
+  true: a hidden, removed or deleted Report or hazard says *…, so the app doesn't show it* and draws
+  no link.
+- **Merges move most things.** A merge repoints Reports, hazards and put-ins to the survivor, so
+  *Was on …, since merged into it* shows only where the item still points at the merged body (an
+  access alert, In8).
+- **Back.** The sheet's sitting rides the person's address (`?record=<tab>.<kind>.<type>.<id>`,
+  written with a replace just before the link is followed), so the Body console's and the Inbox's
+  own way back (`from`) returns to it too; `/admin/people` joins the Body console's return paths.
+  Closing the sheet drops it; a reload while it is open reopens it.
+- **Smaller calls.** *They hold its erasure until they're decided* shows only on something its
+  author deleted; the comment's *Author* row is a person (a circle) per the standing rule; a photo
+  verdict opens through its Report (not drawn); the board's town line under the lake isn't drawn
+  (no cheap source); a removed hazard isn't on the Hazards tab's list, so its pin may not light.
 
 **Lot editing and removal** (the Bodies page). Start from **5.4.4 Body | Access** and
 **5.4.4 Access | Link a Lot**. Add **5.4.4 Access | Edit a Lot** and **5.4.4 Access | Remove a
