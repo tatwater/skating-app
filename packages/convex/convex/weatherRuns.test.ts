@@ -508,7 +508,11 @@ describe('Open-Meteo through the Worker, and backing off (D355)', () => {
     expect(seen).toHaveLength(3);
     for (const r of seen) {
       expect(r.url.startsWith(`${PROXY}/v1/forecast?`)).toBe(true);
-      expect(r.init).toEqual({ headers: { 'x-om-proxy-key': KEY } });
+      // The key, and the archive's deadline (Ma35): nothing else.
+      expect(r.init).toEqual({
+        headers: { 'x-om-proxy-key': KEY },
+        signal: expect.any(AbortSignal),
+      });
     }
     const rows = await meter(t);
     expect(rows).toHaveLength(1);
@@ -526,7 +530,11 @@ describe('Open-Meteo through the Worker, and backing off (D355)', () => {
     await seedCells(t, 2);
     const seen = recording();
     await t.action(internal.weatherArchive.refreshTierDays, { tier: 'filter' });
-    expect(seen.map((r) => r.init)).toEqual([undefined, undefined]);
+    // The direct request, with only the archive's deadline added (Ma35): no header.
+    expect(seen.map((r) => r.init)).toEqual([
+      { signal: expect.any(AbortSignal) },
+      { signal: expect.any(AbortSignal) },
+    ]);
     expect(seen.every((r) => r.url.startsWith('https://api.open-meteo.com/v1/forecast?'))).toBe(
       true,
     );
@@ -745,15 +753,19 @@ describe('the filter append records one run of its whole chain (D349)', () => {
     // What is known at the start rides the open, once; no step repeats it.
     expect(rec.opens[0]).toMatchObject({ counts: { pastDays: 3 } });
     expect(c.pastDays).toBeUndefined();
+    // The timeout, the 503, the dropped connection and the cut-off answer are each asked once more
+    // (Ma35), and fail again: four more requests, each metered. A 429, a 404 and an empty answer
+    // are not asked again.
+    const retried = 4;
     expect(c).toMatchObject({
       cells: 100,
       cellsStored: 100 - failed,
       cellsFailed: failed,
-      calls: 100,
-      weighted: 100 * 12,
+      calls: 100 + retried,
+      weighted: (100 + retried) * 12,
       daysWritten: (100 - failed) * 4,
     });
-    expect(urls).toHaveLength(100);
+    expect(urls).toHaveLength(100 + retried);
     expect(c.digestFailed).toBeUndefined();
     // Every step names its slowest request under a `Max` key (the run keeps the largest).
     expect(steps().filter((x) => x.counts?.fetchMsMax !== undefined)).toHaveLength(3);
