@@ -1171,7 +1171,8 @@ describe('pump — settling cuts', () => {
       status: 'spawned',
       attempts: 1,
       machineId: 'm',
-      spawnedAt: 0,
+      // Ten minutes in: running, short of the hour that makes a live cut a hang (Ma32).
+      spawnedAt: Date.now() - 10 * 60_000,
     });
     stub(
       world({

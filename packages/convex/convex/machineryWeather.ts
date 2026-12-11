@@ -30,6 +30,7 @@
  */
 
 import {
+  appendCostBound,
   archiveSeasonAt,
   type ChainLiveness,
   type CronCauseTally,
@@ -490,8 +491,9 @@ async function registryOf(ctx: QueryCtx, tier: 'filter' | 'browse'): Promise<Reg
 }
 
 /**
- * Whether an append of `tier` would start cold (no row for yesterday: fourteen past days, not three),
- * as the appends' heads decide it (`weatherArchive.tierHasDay`, one `.first()`).
+ * Whether an append of `tier` would start cold (no row for yesterday), as the appends' heads decide
+ * it (`weatherArchive.tierHasDay`, one `.first()`): for the browse tier, fourteen past days, not
+ * three; for the filter tier, its cells are asked cold under the day's cold budget (Ma40).
  */
 async function startsCold(ctx: QueryCtx, tier: 'filter' | 'browse', now: number): Promise<boolean> {
   const yesterday = apiCallDayMs(now) - DAY;
@@ -529,8 +531,22 @@ async function expectedCostOf(
     (tier === 'filter' ? filterCells : null) ??
     (typeof lastCells === 'number' && Number.isFinite(lastCells) ? lastCells : null);
   if (cells === null) return last ?? 0;
-  const pastDays = (await startsCold(ctx, tier, now)) ? SEASON_OPEN_PAST_DAYS : APPEND_PAST_DAYS;
-  return cells * archiveRequestWeight(pastDays);
+  const cold = await startsCold(ctx, tier, now);
+  if (tier === 'filter') {
+    // Each cell's routine request, and what the cold budget can add while cells may be asked cold:
+    // the tier starts cold, its last run left new cells for the next, or the registry has grown
+    // past the cells that run saw (a walk's new cells are cold too) (Ma40).
+    const deferred = f.costed?.counts?.coldDeferred;
+    const waiting = typeof deferred === 'number' && deferred > 0 ? deferred : 0;
+    const grew =
+      filterCells !== null &&
+      typeof lastCells === 'number' &&
+      Number.isFinite(lastCells) &&
+      filterCells > lastCells + waiting;
+    const coldMayRun = cold || waiting > 0 || grew;
+    return appendCostBound(cells, archiveRequestWeight(APPEND_PAST_DAYS), coldMayRun);
+  }
+  return cells * archiveRequestWeight(cold ? SEASON_OPEN_PAST_DAYS : APPEND_PAST_DAYS);
 }
 
 /**

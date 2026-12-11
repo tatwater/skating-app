@@ -267,25 +267,36 @@ of every line is the founder — they are provisioning decisions, not code.
 2. **First `convex deploy`** — unblocked by (1). Then every `05` § 2a variable on prod, not only the
    ones named here (`ORS_API_KEY` — without it `isochrones.ts` silently skips polygons;
    `STRAVA_CLIENT_ID` / `_SECRET`; `WEB_APP_URL` — without it operator alerts build bare deep links
-   and the OAuth return is lost). Then the corpus, in the dev order — `run-corpus.sh` is dev-only,
+   and the OAuth return is lost; `CLOUDFLARE_ACCOUNT_ID` / `CLOUDFLARE_ANALYTICS_TOKEN`, once the
+   founder has made the read-only token `05` § 2a describes — without them the Cost Ledger's R2
+   meter is inert, register Ma124). Then the corpus, in the dev order — `run-corpus.sh` is dev-only,
    so each loader with `--prod`: merge → bodies → sub-areas → prune; landmarks (the pass with
    `--refresh-bodies` against prod, then `load-landmarks` and `load-landmark-names`, each
    `--apply --prod` — D202; after the bays, which a landmark's name defers to); depths; enrichment /
-   elevation; access `parking` then `put-ins` `--batch=1`; bathymetry match; bay depths;
+   elevation; access `parking` then `put-ins` `--batch=1`; bathymetry match, then the coverage run
+   against prod (the bathymetry README's *9b. Coverage*: without it the console's *Bathy* switch
+   and the ranking's `hasContours` miss the contoured lakes, register Bo42); bay depths;
    `mintSubAreaKeys`; `restampAllParents`; **then `backfillCells`** — the imports write cell rows
    at insert, but the A06c §4.2 richness terms (put-ins, depth, contours, activity) are computed
    only there (`lib/scoring.ts` `richnessFor`), so without it no body gets its enrichment
-   prominence; then the A07b standing seed; the A10 boost campaigns (`seed-destinations --apply`,
+   prominence; then the listing backfill (`importRunJobs:backfillListed`, `dryRun` first, then
+   real; run again, it lists 0 — until it has run, the Overview's corpus row is absent, register
+   Ma101); then the A07b standing seed; the A10 boost campaigns (`seed-destinations --apply`,
    with `CONVEX_RUN_AS` in the *shell* naming a moderator profile that must exist on prod first —
    it is a `05` § 2e local variable, not a deployment one); `adminAreas`. Once the founder's
    profile exists and is made admin by hand (Phase 07), seed invoice editing on it (D227):
    `pnpm --filter @skating/convex exec convex run --prod ledger:seedEditor '{"username":"teagan"}'`
    (the founder's prod handle; dev's is `admin1`). It refuses a handle with no profile or no admin
-   role, so it runs after both.
-3. **Resend prod key** + the three email vars on prod; the checklist (including why there is
+   role, so it runs after both (register Pe28). **Not** run on prod: the Fly meter's history
+   backfill (`ledgerMeters:backfillFly`, register Ma126) counts attempts settled before the live
+   meter existed, and prod has none.
+3. **Resend prod key** + the four email vars on prod (`RESEND_API_KEY`, `RESEND_FROM_EMAIL`,
+   `OPERATOR_ALERT_EMAIL`, and `SUPPORT_FROM_EMAIL` — without it every support reply is stored
+   `failed`, register In1); the checklist (including why there is
    deliberately no MX record) is in `plans/phases/07-operator-surface.md` § "Resend checklist".
    Then the `broadcastToStaff --prod` smoke (`sent` = `recipients`) before the season opens, and a
-   second staff account (moderator) promoted on prod; after a few weeks of aligned sends, move
+   second staff account (moderator) promoted on prod, and one real support reply to a staff ticket
+   (it reads `sent`); after a few weeks of aligned sends, move
    `_dmarc` from `p=none` to `p=quarantine`.
 4. **Tiles**: `upload-r2.sh … prod/<key>` for each of the four archives (regional, world, bathymetry,
    imagery base) or reuse the dated `dev/` objects, then all four URLs per surface on Vercel and in

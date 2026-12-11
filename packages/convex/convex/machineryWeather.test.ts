@@ -8,6 +8,7 @@
 import {
   archiveSeasonAt,
   CHAIN_QUIET_MS,
+  COLD_START_WEIGHTED_PER_RUN,
   CRON_KILLED_AFTER_MS,
   cronLiveness,
   cronOpenRunAt,
@@ -485,19 +486,42 @@ describe('page', () => {
     expect(cronOf(lane.weather.crons, WALK).lastRun?.id).toBe(afterLoad);
   });
 
-  test('a press’s expected cost: the registry at one request’s weight, cold or not', async () => {
+  test('a press’s expected cost: the registry at one request’s weight, and the cold budget while a cold start may run', async () => {
     const t = harness();
     const { as } = await seedPerson(t, 'admin', 'admin');
     await openSeason(t);
     await seedRegistry(t, 'filter', 3_043);
     const cold = cronOf((await as.query(api.machineryWeather.page, { now: NOW })).crons, APPEND);
-    // No row for yesterday: a cold start, fourteen days plus today (weight 2.4).
+    // No row for yesterday: a cold start. A cold cell asks fourteen days plus today (weight 2.4),
+    // but only while the run's cold budget lasts (Ma40): every cell's routine 1.2, plus what the
+    // budget can add over it — half of it, since a cold request weighs two routine ones.
     expect(archiveRequestWeight(14)).toBeCloseTo(2.4);
-    expect(cold.expectedWeighted).toBeCloseTo(3_043 * 2.4);
+    expect(cold.expectedWeighted).toBeCloseTo(3_043 * 1.2 + COLD_START_WEIGHTED_PER_RUN / 2);
     await seedYesterday(t, 'filter');
     const warm = cronOf((await as.query(api.machineryWeather.page, { now: NOW })).crons, APPEND);
     expect(archiveRequestWeight(3)).toBeCloseTo(1.2);
     expect(warm.expectedWeighted).toBeCloseTo(3_043 * 1.2);
+    // Warm, but the last run left new cells for the next: the cold start isn't over.
+    await seedRun(t, APPEND, { counts: { cells: 1_250, weighted: 30_000, coldDeferred: 1_793 } });
+    const midway = cronOf((await as.query(api.machineryWeather.page, { now: NOW })).crons, APPEND);
+    expect(midway.expectedWeighted).toBeCloseTo(3_043 * 1.2 + COLD_START_WEIGHTED_PER_RUN / 2);
+    // A later run that left none, over fewer cells than the registry holds now: the walk added
+    // cells since, and a new cell is asked cold.
+    await seedRun(t, APPEND, {
+      startedAt: NOW - DAY / 2,
+      finishedAt: NOW - DAY / 2 + 30 * MINUTE,
+      counts: { cells: 2_243, weighted: 26_916 },
+    });
+    const grown = cronOf((await as.query(api.machineryWeather.page, { now: NOW })).crons, APPEND);
+    expect(grown.expectedWeighted).toBeCloseTo(3_043 * 1.2 + COLD_START_WEIGHTED_PER_RUN / 2);
+    // Every registered cell seen by it: warm again.
+    await seedRun(t, APPEND, {
+      startedAt: NOW - DAY / 4,
+      finishedAt: NOW - DAY / 4 + 30 * MINUTE,
+      counts: { cells: 3_043, weighted: 36_516 },
+    });
+    const seen = cronOf((await as.query(api.machineryWeather.page, { now: NOW })).crons, APPEND);
+    expect(seen.expectedWeighted).toBeCloseTo(3_043 * 1.2);
     // The bays: their last run's count of bays; hazard weather: its last run's weighted calls.
     await seedYesterday(t, 'browse');
     await seedRun(t, BAYS, { counts: { cells: 128, weighted: 1_536 } });

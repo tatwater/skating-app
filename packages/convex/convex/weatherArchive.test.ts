@@ -541,7 +541,8 @@ describe('weatherArchive: the season gate (D161)', () => {
 
   test('the first sweep of a season reaches back a fortnight, not three days', async () => {
     // D161 promised D159 "a region-wide freeze map on day one". A 3-day append delivers three days,
-    // which cannot answer a one-week predicate. 14 costs the same single Open-Meteo billing unit.
+    // which cannot answer a one-week predicate. Fourteen and today are two billing units (Ma40), so
+    // a cell new to the archive asks them under the day's cold budget — this one cell fits.
     const t = convexTest(schema, modules);
     await seedBody(t);
     await t.action(internal.weatherArchive.backfillWeatherCells, { tier: 'filter' });
@@ -571,13 +572,15 @@ describe('weatherArchive: the season gate (D161)', () => {
     // Cold archive: nothing held for yesterday, so the first tick reaches back.
     const cold = await t.action(internal.weatherArchive.maybeRefreshFilterTier, {});
     await t.finishInProgressScheduledFunctions();
-    expect(cold.pastDays).toBe(SEASON_OPEN_PAST_DAYS);
+    // The run names the routine reach; the cell, new to the archive, asks the fortnight.
+    expect(cold.pastDays).toBe(APPEND_PAST_DAYS);
     expect(urls[0]).toContain(`past_days=${SEASON_OPEN_PAST_DAYS}`);
 
     // Warm now — the second tick is the cheap daily append again.
     const warm = await t.action(internal.weatherArchive.maybeRefreshFilterTier, {});
     await t.finishInProgressScheduledFunctions();
     expect(warm.pastDays).toBe(APPEND_PAST_DAYS);
+    expect(urls.at(-1)).toContain(`past_days=${APPEND_PAST_DAYS}`);
   });
 });
 

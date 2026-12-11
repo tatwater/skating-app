@@ -104,6 +104,7 @@ describe('machines', () => {
       vi.fn(async () =>
         json([
           { id: '1', name: 'granule-a', state: 'started', updated_at: '2026-10-10T12:00:00Z' },
+          { id: '6', name: 'granule-d', state: 'started', config: { auto_destroy: true } },
           { id: '2', name: 'granule-b', state: 'created' },
           { id: '3', name: 'granule-c', state: 'stopped' },
           { id: '4', name: 'ors', state: 'started' },
@@ -112,9 +113,16 @@ describe('machines', () => {
       ),
     );
     const machines = await listMachines(config);
-    expect(machines[4]).toEqual({ id: '5', name: '', state: 'unknown', updatedAt: null });
+    expect(machines[5]).toEqual({
+      id: '5',
+      name: '',
+      state: 'unknown',
+      updatedAt: null,
+      autoDestroy: false,
+    });
+    expect(machines.map((m) => m.autoDestroy)).toEqual([false, true, false, false, false, false]);
     expect(machines[0]?.updatedAt).toBe(Date.parse('2026-10-10T12:00:00Z'));
-    expect(liveCutMachines(machines)).toBe(2);
+    expect(liveCutMachines(machines)).toBe(3);
   });
 
   it('a failed list throws rather than reading as zero Machines', async () => {

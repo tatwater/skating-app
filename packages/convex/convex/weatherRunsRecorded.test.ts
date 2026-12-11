@@ -275,17 +275,21 @@ describe('the filter append through the dispatcher is one run (D349)', () => {
     expect(run.error).toBeUndefined();
     expect(run.finishedAt).toBeGreaterThanOrEqual(run.startedAt);
     const failed = Object.keys(FAULTS).length;
+    // The timeout, the 503, the dropped connection and the cut-off answer are each asked once more
+    // (Ma35), and fail again: four more requests, each metered. A 429, a 404 and an empty answer
+    // are not asked again.
+    const retried = 4;
     expect(run.counts).toMatchObject({
       pastDays: 3,
       cells: 100,
       cellsStored: 100 - failed,
       cellsFailed: failed,
-      calls: 100,
-      weighted: 100 * 12,
+      calls: 100 + retried,
+      weighted: (100 + retried) * 12,
       daysWritten: (100 - failed) * 4,
     });
     expect(run.counts?.registry).toBeUndefined(); // no walk has measured it yet
-    expect(urls).toHaveLength(100);
+    expect(urls).toHaveLength(100 + retried);
     // Core's real rule, each fault in its own cause, the first sample kept, keyed by cell.
     expect(causeCounts(run)).toEqual({
       timeout: 1,
@@ -346,8 +350,9 @@ describe('the filter append through the dispatcher is one run (D349)', () => {
     runs = await runsOf(t, APPEND);
     expect(runs).toHaveLength(3);
     const cron = runs.find((r) => r.trigger === 'cron' && r._id !== live.runId);
-    // A cold start (no yesterday held): the 14-day append, its tick's own row.
-    expect(cron).toMatchObject({ outcome: 'ok', detail: '14-day append' });
+    // A cold start (no yesterday held): the routine reach named, the cells' cold reach on its own
+    // line (Ma40); its tick's own row.
+    expect(cron).toMatchObject({ outcome: 'ok', detail: '3-day append' });
     expect(cron?.chain).toBeUndefined();
     // The live run was never stepped into.
     const still = runs.find((r) => r._id === live.runId);
@@ -390,7 +395,7 @@ describe('the filter append through the dispatcher is one run (D349)', () => {
     expect(runs[0]).toMatchObject({
       outcome: 'failed',
       chain: { open: 0, steps: 0 },
-      counts: { pastDays: 14 },
+      counts: { pastDays: 3 },
     });
     expect(runs[0]?.error).toContain('the batch fell over');
     expect(runs[0]?.error).not.toContain('latitude');
@@ -438,6 +443,7 @@ describe('the gap repair through the dispatcher is one run over both tiers', () 
       partialDays: 2,
       partialFilled: 2,
       oldestPartialDay: ago(6),
+      // Asked once each, a 503 too: the repair is itself the retry (Ma35).
       calls: 4,
     });
     expect(run.counts?.partialStill ?? 0).toBe(0);

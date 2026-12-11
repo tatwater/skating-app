@@ -2,7 +2,8 @@
  * **Whether a press would spend past the plan trigger** (D158, B01-8c-2): Machinery › Weather's *Run
  * now* refuses a run whose expected Open-Meteo cost, on top of today's meter, would pass
  * {@link OPEN_METEO_PAID_TRIGGER_PER_DAY} — a filter append in season is ~3,650 weighted calls a
- * press, a cold start ~7,300.
+ * press, and one while a cold start may be under way is costed at up to ~5,150
+ * (`appendCostBound`: the cold budget spreads a cold start's ~7,300 over three days, Ma40).
  *
  * One rule, read in two places: the server's `machineryWeather.runNow`, which enforces it on the
  * press against the meter it reads then, and the page, which draws the button disabled with the same

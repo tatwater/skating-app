@@ -15,7 +15,10 @@
  * `stopped` when it exits, so the pump can read its exit event (the code, an out-of-memory kill, the
  * time) — a destroyed Machine is a 404, and the pump looks only every three minutes. The pump then
  * destroys it ({@link destroyMachine}), and a stopped cut Machine it finds while listing is cleared
- * too (`imageryLive`'s sweep). A backfill (`fan-out.sh`) still auto-destroys: nothing reads its exits.
+ * too (`imageryLive`'s sweep). Nothing on Fly bounds a running one, so the pump does (Ma32): a cut
+ * still running an hour is settled as hung and its Machine destroyed, and the sweep destroys a
+ * running cut Machine whose cut is over, or that no attempt claims after an hour. A backfill
+ * (`fan-out.sh`) still auto-destroys: nothing reads its exits, and the sweep leaves it alone.
  */
 
 /** The Machines API. `FLY_API_URL` replaces both hosts (a local stand-in, for a proof). */
@@ -114,6 +117,12 @@ export interface FlyMachine {
   state: string;
   /** When Fly last changed it (its `updated_at`), or `null` when it didn't say. */
   updatedAt: number | null;
+  /**
+   * Whether Fly destroys it when it exits (its `config.auto_destroy`). A live cut spawns with this
+   * off; a backfill (`fan-out.sh`) spawns with it on, under the same `granule-` names — so this is
+   * what keeps the pump's sweep of running Machines off a backfill's (Ma32).
+   */
+  autoDestroy: boolean;
 }
 
 /** An instant Fly sent: epoch ms, or an RFC 3339 string; anything else is `null`. */
@@ -135,12 +144,14 @@ export async function listMachines(config: FlyConfig): Promise<FlyMachine[]> {
     name?: string;
     state?: string;
     updated_at?: unknown;
+    config?: { auto_destroy?: unknown };
   }[];
   return rows.map((m) => ({
     id: m.id,
     name: m.name ?? '',
     state: m.state ?? 'unknown',
     updatedAt: instant(m.updated_at),
+    autoDestroy: m.config?.auto_destroy === true,
   }));
 }
 
