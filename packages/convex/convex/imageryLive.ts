@@ -1713,7 +1713,9 @@ async function sweepFinished(
   const batch = [...sweepWindow(stopped, SWEEP_PER_RUN, Math.random()), ...runningSeen];
   // A running one past the window is owed a look: counted, so a pump with nothing in flight still
   // lists for it next time.
-  let runningOwed = running.length - runningSeen.length;
+  // Every running one is owed until it has actually been checked: past the window, or in it but
+  // left unreached when the run's deadline came.
+  let runningOwed = running.length;
   const known = await ctx.runQuery(internal.imageryLive.attemptsByMachine, {
     machineIds: batch.map((m) => m.id),
   });
@@ -1779,7 +1781,7 @@ async function sweepFinished(
     batch.slice(i, i + CHECK_CONCURRENCY).forEach((m, j) => {
       if (!LIVE_STATES.has(m.state)) return;
       if (results[j] === 'destroyed') runningCleared++;
-      if (results[j] === 'owed') runningOwed++;
+      if (results[j] !== 'owed') runningOwed--;
     });
     destroyed += results.filter((r) => r === 'destroyed').length;
   }

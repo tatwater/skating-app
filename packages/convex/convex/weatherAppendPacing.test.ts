@@ -236,6 +236,35 @@ describe('the cold budget (Ma40)', () => {
     }
   });
 
+  test('a cold cell’s retry is charged to the budget, and asked only while the budget holds it (Ma40)', async () => {
+    const t = harness();
+    await seedCells(t, 3);
+    // Cell 0's first ask answers 503, its retry answers.
+    const calls = stand((url, n) =>
+      indexOf(url) === 0 && n === 1 ? new Response('down', { status: 503 }) : answer(url),
+    );
+    // Room for two cold requests: cell 0 and its retry spend it, so cells 1 and 2 wait.
+    await t.action(internal.weatherArchive.refreshTierDays, {
+      tier: 'filter',
+      pastDays: APPEND_PAST_DAYS,
+      cold: { spent: COLD_START_WEIGHTED_PER_RUN - 4.8 },
+    });
+    expect(calls.map((c) => indexOf(c.url))).toEqual([0, 0]);
+    expect(await daysOf(t, 1)).toHaveLength(0);
+  });
+
+  test('with room for one cold request, a failed one is not asked again (Ma40)', async () => {
+    const t = harness();
+    await seedCells(t, 1);
+    const calls = stand(() => new Response('down', { status: 503 }));
+    await t.action(internal.weatherArchive.refreshTierDays, {
+      tier: 'filter',
+      pastDays: APPEND_PAST_DAYS,
+      cold: { spent: COLD_START_WEIGHTED_PER_RUN - 2.4 },
+    });
+    expect(calls).toHaveLength(1);
+  });
+
   test('an operator’s call (no cold rule) asks every cell what it was told', async () => {
     const t = harness();
     await seedCells(t, 2);

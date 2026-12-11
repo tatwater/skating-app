@@ -2098,7 +2098,8 @@ export const refreshTierDays = internalAction({
       lastKey = cell.cellKey;
       handled++;
       let cellDays = days;
-      if (coldSet.has(cell.cellKey)) {
+      const isCold = coldSet.has(cell.cellKey);
+      if (isCold) {
         if (!coldFits(coldSpent, coldWeight)) {
           // Not asked today: nothing is written, so tomorrow it is still cold, and asked first. Its
           // digest is rebuilt all the same — from no complete day it is cleared, never left
@@ -2107,24 +2108,32 @@ export const refreshTierDays = internalAction({
           if (tier === 'filter' && !(await rebuildDigestFor(ctx, cell))) tally.add('digestFailed');
           continue;
         }
-        coldSpent += coldWeight;
         cellDays = coldDays;
         tally.add('coldCells');
       }
+      // A cold cell's retry is asked only while the budget holds it too: the budget is what was
+      // asked, retries included (Ma40).
+      const attempts = isCold && !coldFits(coldSpent, 2 * coldWeight) ? 1 : ARCHIVE_FETCH_ATTEMPTS;
       // Per-cell isolation: one cell's transport failure must not abandon the rest of the batch, and
       // the gap sweep will come back for whatever this missed.
+      let asked = isCold ? coldWeight * 10 : 0;
       try {
-        tallyIngest(
-          tally,
-          cell.cellKey,
-          await ingestCellDaysReported(ctx, tier, { key: cell.cellKey, ...cell }, cellDays, {
-            pacer,
-          }),
+        const res = await ingestCellDaysReported(
+          ctx,
+          tier,
+          { key: cell.cellKey, ...cell },
+          cellDays,
+          { pacer, attempts },
         );
+        asked = res.weighted;
+        tallyIngest(tally, cell.cellKey, res);
       } catch (err) {
         console.warn(`weatherArchive: cell ${cell.cellKey} failed`, err);
+        asked = askedOf(err)?.weighted ?? asked;
         tallyIngestThrow(tally, cell.cellKey, cellDays, err);
       }
+      // The cold budget is charged what the cell actually asked (×10 → real), a retry included.
+      if (isCold) coldSpent += asked / 10;
       // The discovery digest follows the rows it summarizes (Workstream 5). Rebuilt even when the
       // fetch failed: the cell's newest complete day has still moved on, and a digest that keeps
       // describing a chain as of last week is a stale match rather than an honest gap.

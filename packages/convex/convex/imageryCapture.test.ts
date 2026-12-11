@@ -76,6 +76,8 @@ interface World {
   getFails?: boolean;
   /** Listing the Machines answers 502, so no sweep runs, while each Machine's own read works. */
   listFails?: boolean;
+  /** Listing the Machines takes this long (the clock moves on by it), e.g. past the run's deadline. */
+  listTakesMs?: number;
   spawnBodies: { name: string; config: { env: Record<string, string>; auto_destroy: boolean } }[];
   nextId: number;
 }
@@ -156,6 +158,7 @@ function stub(w: World) {
           return m ? json(m) : new Response('', { status: 404 });
         }
         if (w.listFails) return new Response('', { status: 502, statusText: 'Bad' });
+        if (w.listTakesMs) vi.setSystemTime(Date.now() + w.listTakesMs);
         return json([...w.machines.values()]);
       }
       throw new Error(`unexpected fetch ${req.method} ${req.url}`);
@@ -667,6 +670,27 @@ describe('the settle and the capture', () => {
     await queue(t, G);
     // Not an hour yet: none destroyed, and every one of the pump's 27 counted — not only the window's.
     expect(await pump(t)).toMatchObject({ destroyed: 0, stopped: 27 });
+  });
+
+  test('running cut Machines the sweep had no time to reach are owed, never forgotten (Ma32)', async () => {
+    const t = convexTest(schema, modules);
+    await openSeason(t, { imageryPausedAt: undefined });
+    const w = world();
+    const young = new Date(Date.now() - 30 * MIN).toISOString();
+    for (let i = 0; i < 3; i++) {
+      w.machines.set(`s${i}`, {
+        id: `s${i}`,
+        name: `granule-s${i}`,
+        state: 'started',
+        updated_at: young,
+      });
+    }
+    // The listing answers only once the run's six minutes are up: the sweep reaches none of them.
+    w.listTakesMs = 7 * MIN;
+    stub(w);
+    vi.spyOn(console, 'log').mockImplementation(() => {});
+    await queue(t, G);
+    expect(await pump(t)).toMatchObject({ destroyed: 0, stopped: 3 });
   });
 
   test('an empty cut copies its marker’s reason onto the granule and its log', async () => {
