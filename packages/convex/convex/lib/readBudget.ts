@@ -129,6 +129,8 @@ export const ROW_MAX = {
   reportRevision: DOC_MAX,
   // The approach path is capped, the name and external id are not.
   putIn: DOC_MAX,
+  // A lot's name and amenities, as OSM gave them, no writer caps.
+  parkingArea: DOC_MAX,
   // Its caption is capped at the write; the rest are storage ids, a coordinate and numbers.
   photo: PHOTO_CAPTION_MAX_CHARS * 4 + SLACK,
   // The recorded path and the provider's payload are uncapped.
