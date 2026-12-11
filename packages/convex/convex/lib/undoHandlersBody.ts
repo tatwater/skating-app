@@ -23,9 +23,12 @@ import type { MultiPolygon, Polygon } from 'geojson';
 import type { Doc, Id } from '../_generated/dataModel';
 import type { MutationCtx } from '../_generated/server';
 import {
+  type LotExpected,
   lotRemovalRefusalOf,
   relinkRefusalOf,
+  removeLotImpl,
   removeOfficialLotImpl,
+  restoreLotImpl,
   setOfficialParkingImpl,
   setPutInAccessImpl,
 } from '../accessPoints';
@@ -1138,7 +1141,11 @@ const undoParkingArea: UndoHandler = {
   blocked: (row) => {
     const kind = parkingRowOf(row);
     if (kind === null) return PREDATES;
-    return kind === 'lotEdited' ? 'Undoing a lot’s edit isn’t built yet.' : null;
+    // An edit from before edits kept the lot's links can't say which bodies to put back.
+    if (kind === 'lotEdited' && (meta(row).prev as LotEditPrev).links === undefined) {
+      return 'This edit was saved before a lot’s edits kept the bodies it served, so it can’t be undone.';
+    }
+    return null;
   },
   undoTakesAway: (row) => UNDO_POLICY.set_parking_area.takesAway(parkingRowOf(row) === 'lotPlaced'),
   // A lot's row weighs at most a document (its name is uncapped on an imported lot), as an old
@@ -1217,6 +1224,10 @@ const undoParkingArea: UndoHandler = {
       });
       return;
     }
+    if (kind === 'lotEdited') {
+      await undoLotEdit(ctx, actor, row, reason);
+      return;
+    }
     if (kind === 'lotRemoved') {
       // The lakes it served, as they stand: one merged away since is its survivor; one gone, dropped.
       const lakes: Id<'waterBodies'>[] = [];
@@ -1248,6 +1259,100 @@ const undoParkingArea: UndoHandler = {
         : { clearParking: true }),
       reason,
     });
+  },
+};
+
+/** What a lot's edit replaced (`setOfficialParkingImpl`'s `prev`); `links` since B01's lot card. */
+interface LotEditPrev {
+  coord: LatLng;
+  name: string | null;
+  source: Doc<'parkingAreas'>['source'];
+  amenities: Doc<'parkingAreas'>['amenities'];
+  capacity: number | null;
+  fee: boolean | null;
+  links?: { waterBodyId: Id<'waterBodies'>; inferred: boolean }[];
+}
+
+/**
+ * A lot's edit undone: its fields, its rung and exactly the bodies it served put back — a body merged
+ * away since as its survivor, one gone dropped — each link guessed or asserted as it was. The
+ * compare-and-set is the edit's own result (`after`): a lot changed since is refused, naming who.
+ */
+async function undoLotEdit(
+  ctx: MutationCtx,
+  actor: Doc<'profiles'>,
+  row: Doc<'moderationActions'>,
+  reason: string,
+): Promise<void> {
+  const prev = meta(row).prev as LotEditPrev;
+  const after = meta(row).after as LotExpected | undefined;
+  const lotId = row.targetId as Id<'parkingAreas'>;
+  const links: { waterBodyId: Id<'waterBodies'>; inferred: boolean }[] = [];
+  for (const link of prev.links ?? []) {
+    const body = await resolveSurvivor(ctx, link.waterBodyId);
+    if (body !== null && !links.some((l) => l.waterBodyId === body._id)) {
+      links.push({ waterBodyId: body._id, inferred: link.inferred });
+    }
+  }
+  await setOfficialParkingImpl(ctx, actor, {
+    parkingAreaId: lotId,
+    coord: prev.coord,
+    ...(prev.name !== null ? { name: prev.name } : {}),
+    amenities: prev.amenities,
+    ...(prev.capacity !== null ? { capacity: prev.capacity } : {}),
+    ...(prev.fee !== null ? { fee: prev.fee } : {}),
+    waterBodyIds: links.map((l) => l.waterBodyId),
+    exact: true,
+    source: prev.source,
+    ...(after !== undefined ? { expected: after } : {}),
+    reason,
+  });
+  // The write asserts every link it names; a link that was a guess goes back to being one.
+  for (const link of links.filter((l) => l.inferred)) {
+    const stored = await ctx.db
+      .query('parkingAreaBodies')
+      .withIndex('by_parking_area_water_body', (q) =>
+        q.eq('parkingAreaId', lotId).eq('waterBodyId', link.waterBodyId),
+      )
+      .unique();
+    if (stored !== null && !stored.inferred) await ctx.db.patch(stored._id, { inferred: true });
+  }
+}
+
+const lotIdOf = (row: Doc<'moderationActions'>) => row.targetId as Id<'parkingAreas'>;
+
+/**
+ * A lot's removal and its return (B01, *Remove a lot*): `remove` → put back with every link and
+ * walk (`restoreLotImpl`), `restore` → taken off the map again (`removeLotImpl`, so it asks why).
+ */
+const PARKING_AREA: TargetUndo = {
+  remove: {
+    undoTakesAway: never,
+    refusalCost: () => ({ bytes: ROW_MAX.putIn, reads: 1 }),
+    refusal: async (_ctx, row, read) => {
+      const lot = await read.row('putIn', lotIdOf(row));
+      if (lot === null) return 'That lot no longer exists.';
+      return (lot as Doc<'parkingAreas'>).status === 'visible'
+        ? 'That lot is on the map already.'
+        : null;
+    },
+    run: async ({ ctx, actor, row, reason }) => {
+      await restoreLotImpl(ctx, actor, { parkingAreaId: lotIdOf(row), removalId: row._id, reason });
+    },
+  },
+  restore: {
+    undoTakesAway: () => true,
+    refusalCost: () => ({ bytes: ROW_MAX.putIn, reads: 1 }),
+    refusal: async (_ctx, row, read) => {
+      const lot = await read.row('putIn', lotIdOf(row));
+      if (lot === null) return 'That lot no longer exists.';
+      return (lot as Doc<'parkingAreas'>).status === 'visible'
+        ? null
+        : 'That lot is off the map already.';
+    },
+    run: async ({ ctx, actor, row, reason }) => {
+      await removeLotImpl(ctx, actor, { parkingAreaId: lotIdOf(row), reason });
+    },
   },
 };
 
@@ -1286,4 +1391,5 @@ export const BODY_TARGET_UNDO: Partial<Record<ModerationTargetType, TargetUndo>>
   waterbody: WATER_BODY,
   waterBodySubArea: SUB_AREA,
   bodyLandmark: LANDMARK,
+  parkingArea: PARKING_AREA,
 };

@@ -96,6 +96,7 @@ export * from './hazardRecurrence';
 export * from './hazardWeatherDecay';
 export * from './healthFamilies';
 export * from './healthState';
+export * from './historyFilter';
 export * from './iceThickness';
 export * from './imageClean';
 export * from './imageryArchive';

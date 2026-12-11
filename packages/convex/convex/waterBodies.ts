@@ -86,6 +86,7 @@ import {
   standingOf,
   stateOfSubdivision,
   storedDepthSource,
+  townName,
   WATER_BODY_CLASSES,
 } from '@skating/core';
 import type { WithoutSystemFields } from 'convex/server';
@@ -174,7 +175,7 @@ import {
   ownDrawingRefusal,
 } from './lib/inboxRules';
 import { landmarksForBody, repointLandmarksOnMerge } from './lib/landmarkRows';
-import { assertListUnchanged } from './lib/listCas';
+import { assertListUnchanged, listChangedRefusal } from './lib/listCas';
 import { isListed } from './lib/listing';
 import { mapRowFor, mapRowOf, mapRowOfRow, syncMapRowOfBody } from './lib/mapRows';
 import {
@@ -6123,7 +6124,28 @@ export async function setModeratorTownsImpl(
 ): Promise<Id<'waterBodies'>> {
   const body = await editableBody(ctx, waterBodyId);
   const prev = body.moderatorTownKeys ?? [];
-  assertListUnchanged(prev, expected, 'this body’s pinned towns');
+  const moved = listChangedRefusal(prev, expected, 'this body’s pinned towns');
+  if (moved !== null) {
+    // Who moved it, for the Names tab's toast (*Sarah changed this lake's pins a moment ago*): the
+    // newest pin write's actor — never the machine's, which writes no pins.
+    const last = await ctx.db
+      .query('moderationActions')
+      .withIndex('by_target_action', (q) =>
+        q
+          .eq('targetType', 'waterbody')
+          .eq('targetId', waterBodyId)
+          .eq('action', 'set_moderator_towns'),
+      )
+      .order('desc')
+      .first();
+    const by = last?.actorId === undefined ? null : await ctx.db.get(last.actorId);
+    throw new ConvexError({
+      code: 'list_changed',
+      message: moved,
+      current: [...prev],
+      ...(by !== null ? { by: by.displayName } : {}),
+    });
+  }
   const next = [...new Set(townKeys.map((k) => k.trim()).filter((k) => k !== ''))];
   if (next.length > MAX_MODERATOR_TOWNS) {
     throw new ConvexError(`A body is pinned in at most ${MAX_MODERATOR_TOWNS} towns`);
@@ -6167,7 +6189,25 @@ export async function setModeratorTownsImpl(
   await ctx.db.patch(waterBodyId, townsPatch);
   // The map row carries the states (B01-3x).
   await syncMapRowOfBody(ctx, { ...body, ...townsPatch });
+  // The towns' names for History's line (*pinned the lake in Hartford*), as they stand at the write:
+  // the old facts name what came out, the new ones what went in (a key naming no loaded town, none).
+  const named = (facts: Pick<Doc<'bodyGeoFacts'>, 'pinnedTowns'> | null) =>
+    new Map((facts?.pinnedTowns ?? []).map((p) => [p.key, townName(p)]));
+  const before = named(
+    await ctx.db
+      .query('bodyGeoFacts')
+      .withIndex('by_body', (q) => q.eq('waterBodyId', waterBodyId))
+      .first(),
+  );
   await refreshPinnedFacts(ctx, waterBodyId, next);
+  const after = named(
+    await ctx.db
+      .query('bodyGeoFacts')
+      .withIndex('by_body', (q) => q.eq('waterBodyId', waterBodyId))
+      .first(),
+  );
+  const townsOf = (keys: string[], names: Map<string, string>) =>
+    keys.map((key) => ({ key, name: names.get(key) ?? null }));
   await writeAudit(ctx, {
     actorId: actor._id,
     action: 'set_moderator_towns',
@@ -6177,6 +6217,14 @@ export async function setModeratorTownsImpl(
     metadata: {
       moderatorTownKeys: next,
       prev: { moderatorTownKeys: prev },
+      added: townsOf(
+        next.filter((k) => !prev.includes(k)),
+        after,
+      ),
+      removed: townsOf(
+        prev.filter((k) => !next.includes(k)),
+        before,
+      ),
       ...(said.defaulted ? { reasonDefaulted: true } : {}),
     },
     createdAt: Date.now(),

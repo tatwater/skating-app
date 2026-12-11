@@ -4706,7 +4706,11 @@ export default defineSchema({
     .index('by_action_time', ['action', 'createdAt'])
     // ── B01-8f: a ledger history of every invoice or every rate, newest first — `by_target`'s type
     // prefix runs in target order, so its first 500 would be whichever targets sort last. ──
-    .index('by_target_type_time', ['targetType', 'createdAt']),
+    .index('by_target_type_time', ['targetType', 'createdAt'])
+    // ── B01, History's filters: a person's own rows in a date range, and past an *Older* cursor —
+    // `by_target` runs in creation order, which a backfilled or seeded row's `createdAt` needn't
+    // follow, so a range over it would be a guess. ──
+    .index('by_target_time', ['targetType', 'targetId', 'createdAt']),
 
   /**
    * **A moderator's verdict on someone's content, kept with the person** (D248). One row per
@@ -7470,13 +7474,24 @@ export default defineSchema({
     action: literals(MODERATION_ACTIONS),
     self: v.boolean(),
     createdAt: v.number(),
+    /**
+     * Who wrote the row (History's *Who* filter, B01): the actor's profile, or `machine` for a row no
+     * person wrote. Optional while `auditLinks:backfillActors` fills the links written before it; a
+     * link without it is in no actor's range (`by_body_actor_time` starts past `undefined`).
+     */
+    actor: v.optional(v.union(v.id('profiles'), v.literal('machine'))),
+    /** The row's target kind (History's *What* filter: a bay removed is Places, a lot Access). */
+    targetType: v.optional(literals(MODERATION_TARGET_TYPES)),
   })
     .index('by_action', ['actionId'])
     .index('by_body_time', ['waterBodyId', 'createdAt'])
     .index('by_body_action_time', ['waterBodyId', 'action', 'createdAt'])
     .index('by_body_self_time', ['waterBodyId', 'self', 'createdAt'])
     // A verb among the body's own rows — `bodyOnly` with `action`, in the index, never a filter.
-    .index('by_body_self_action_time', ['waterBodyId', 'self', 'action', 'createdAt']),
+    .index('by_body_self_action_time', ['waterBodyId', 'self', 'action', 'createdAt'])
+    // One actor's rows on the body, by time (History's *Who* filter), and the actors themselves (a
+    // skip scan over the actor key).
+    .index('by_body_actor_time', ['waterBodyId', 'actor', 'createdAt']),
 
   // ── B01-3b: a body's geometry facts, computed at the write ──
   /**

@@ -121,19 +121,45 @@ export function auditRowsOn(
  * for every reader** of a body's history: `bodyConsole.history` reads it once per body in the merge
  * chain, and with `bodyOnly` it holds the rows `moderation.listActions` reads for that `waterbody`
  * target (tested to agree). With a verb, its index range; with `bodyOnly`, the rows on the body
- * itself — never a filter over a page already capped.
+ * itself; with an actor, that actor's rows (History's *Who*) — never a filter over a page already
+ * capped. `window` bounds the instants in the same range.
  */
 export function auditLinksOnBody(
   ctx: QueryCtx,
-  body: { waterBodyId: Id<'waterBodies'>; action?: ModerationAction; bodyOnly?: boolean },
+  body: {
+    waterBodyId: Id<'waterBodies'>;
+    action?: ModerationAction;
+    bodyOnly?: boolean;
+    actor?: Id<'profiles'> | 'machine';
+    window?: LinkWindow;
+  },
   take: number,
 ): Promise<Doc<'auditBodyLinks'>[]> {
-  const { waterBodyId, action, bodyOnly } = body;
+  const { waterBodyId, action, bodyOnly, actor, window } = body;
+  // The time bound on the index's last field — every link index ends in `createdAt`.
+  // biome-ignore lint/suspicious/noExplicitAny: one helper bounds the five indexes' ranges alike
+  const timed = (q: any) => {
+    if (window === undefined) return q;
+    if ('at' in window) return q.eq('createdAt', window.at);
+    const from = q.gte('createdAt', window.lo);
+    return window.hiOpen === true
+      ? from.lt('createdAt', window.hi)
+      : from.lte('createdAt', window.hi);
+  };
+  if (actor !== undefined) {
+    return ctx.db
+      .query('auditBodyLinks')
+      .withIndex('by_body_actor_time', (q) =>
+        timed(q.eq('waterBodyId', waterBodyId).eq('actor', actor)),
+      )
+      .order('desc')
+      .take(take);
+  }
   if (action !== undefined && bodyOnly === true) {
     return ctx.db
       .query('auditBodyLinks')
       .withIndex('by_body_self_action_time', (q) =>
-        q.eq('waterBodyId', waterBodyId).eq('self', true).eq('action', action),
+        timed(q.eq('waterBodyId', waterBodyId).eq('self', true).eq('action', action)),
       )
       .order('desc')
       .take(take);
@@ -142,7 +168,7 @@ export function auditLinksOnBody(
     return ctx.db
       .query('auditBodyLinks')
       .withIndex('by_body_action_time', (q) =>
-        q.eq('waterBodyId', waterBodyId).eq('action', action),
+        timed(q.eq('waterBodyId', waterBodyId).eq('action', action)),
       )
       .order('desc')
       .take(take);
@@ -150,13 +176,21 @@ export function auditLinksOnBody(
   if (bodyOnly === true) {
     return ctx.db
       .query('auditBodyLinks')
-      .withIndex('by_body_self_time', (q) => q.eq('waterBodyId', waterBodyId).eq('self', true))
+      .withIndex('by_body_self_time', (q) =>
+        timed(q.eq('waterBodyId', waterBodyId).eq('self', true)),
+      )
       .order('desc')
       .take(take);
   }
   return ctx.db
     .query('auditBodyLinks')
-    .withIndex('by_body_time', (q) => q.eq('waterBodyId', waterBodyId))
+    .withIndex('by_body_time', (q) => timed(q.eq('waterBodyId', waterBodyId)))
     .order('desc')
     .take(take);
 }
+
+/**
+ * A window of instants an audit read keeps: `[lo, hi]`, or `[lo, hi)` when `hiOpen`; `{ at }` alone
+ * is that one instant (an *Older* page's tie, which no index orders by id).
+ */
+export type LinkWindow = { lo: number; hi: number; hiOpen?: boolean } | { at: number };

@@ -176,6 +176,7 @@ async function notDuplicates(
       targetType: 'waterbody',
       targetId: a._id,
       createdAt: now,
+      actorId: actor._id,
     },
     [b._id],
   );
@@ -312,6 +313,7 @@ export async function redupBodiesImpl(
       targetType: 'waterbody',
       targetId: first.id,
       createdAt: now,
+      actorId: actor._id,
     },
     (prev as DedupPrev[]).slice(1).map((p) => p.id),
   );

@@ -7,6 +7,11 @@
  * `auditLinks:backfill` — the whole log, oldest first, chaining itself page by page. Resumable (pass
  * the cursor it logs) and idempotent (a row already linked is skipped). Until it finishes, a body's
  * History holds only the rows linked so far.
+ *
+ * `auditLinks:backfillActors` — every link written before links carried their row's actor and
+ * target kind (History's *Who* and *What* filters, B01), oldest first, chaining itself. Idempotent:
+ * a link that has both is skipped. Until it finishes, *Who* finds only the rows linked since, and
+ * *What* reads an older removal's row to place it.
  */
 
 import { v } from 'convex/values';
@@ -75,6 +80,7 @@ export const backfill = internalMutation({
           targetType: row.targetType,
           targetId: row.targetId,
           createdAt: row.createdAt,
+          actorId: row.actorId,
         },
         bodies,
       );
@@ -92,5 +98,54 @@ export const backfill = internalMutation({
       continueCursor: page.continueCursor,
       rerunAt: null,
     };
+  },
+});
+
+/** Links one actors page reads at most. */
+const ACTORS_PAGE = 200;
+
+/**
+ * One page of `auditBodyLinks`, oldest first: each link without its row's actor or target kind gets
+ * both, from the audit row it links (the machine for a row no person wrote). A link whose row is
+ * gone keeps neither and is counted. One `.paginate()` a page; the next page is scheduled while
+ * `chain` holds.
+ */
+export const backfillActors = internalMutation({
+  args: {
+    cursor: v.optional(v.string()),
+    pageSize: v.optional(v.number()),
+    chain: v.optional(v.boolean()),
+  },
+  handler: async (ctx, { cursor, pageSize, chain = true }) => {
+    const size =
+      pageSize !== undefined && Number.isFinite(pageSize)
+        ? Math.min(ACTORS_PAGE, Math.max(1, Math.floor(pageSize)))
+        : ACTORS_PAGE;
+    const page = await ctx.db
+      .query('auditBodyLinks')
+      .paginate({ cursor: cursor ?? null, numItems: size });
+    let filled = 0;
+    let orphaned = 0;
+    for (const link of page.page) {
+      if (link.actor !== undefined && link.targetType !== undefined) continue;
+      const row = await ctx.db.get(link.actionId);
+      if (row === null) {
+        orphaned++;
+        continue;
+      }
+      await ctx.db.patch(link._id, {
+        actor: row.actorId ?? 'machine',
+        targetType: row.targetType,
+      });
+      filled++;
+    }
+    if (!page.isDone && chain) {
+      await ctx.scheduler.runAfter(0, internal.auditLinks.backfillActors, {
+        cursor: page.continueCursor,
+        ...(pageSize !== undefined ? { pageSize } : {}),
+        chain,
+      });
+    }
+    return { filled, orphaned, isDone: page.isDone, continueCursor: page.continueCursor };
   },
 });

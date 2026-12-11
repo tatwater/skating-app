@@ -70,8 +70,9 @@ import {
 } from './_generated/server';
 import { loadLiveAlertsForBody } from './accessAlerts';
 import { MAX_ACCESS_ROWS_PER_BODY, MAX_PUT_IN_ROWS_SCANNED } from './lib/accessLimits';
-import { writeAudit } from './lib/audit';
+import { checkedReason, readSnapshot, writeAudit, writeSnapshot } from './lib/audit';
 import { requireCapability, requireContributor } from './lib/auth';
+import { resolveSurvivor } from './lib/bodies';
 import { queueLibraryRefresh, refreshBodyLibrary } from './lib/bodyLibrary';
 import { ACCESS_ALERT_TARGETS, ACCESS_AMENITIES, APPROACH_KINDS } from './lib/enums';
 import {
@@ -273,6 +274,7 @@ export const matchAndImportParking = internalMutation({
     let tooLong = 0;
     let lookupPartial = 0;
     let linksPartial = 0;
+    let removedHeld = 0;
     const notes: { key: string; reason: string }[] = [];
 
     for (const [index, lot] of lots.entries()) {
@@ -309,6 +311,16 @@ export const matchAndImportParking = internalMutation({
         .query('parkingAreas')
         .withIndex('by_external_id', (q) => q.eq('externalId', lot.externalId))
         .unique();
+      // A lot a moderator took off the map stays off it: neither its fields nor its links come back
+      // (B01, *Remove a lot*) — only its removal's undo puts it back.
+      if (existing?.status === 'hidden') {
+        removedHeld++;
+        notes.push({
+          key: lot.externalId,
+          reason: 'a moderator removed this lot from the map — not brought back',
+        });
+        continue;
+      }
 
       let parkingAreaId: Id<'parkingAreas'>;
       if (!existing) {
@@ -372,6 +384,8 @@ export const matchAndImportParking = internalMutation({
       lookupPartial,
       /** Paired lots stored whose nearby-body links waited on a partial lookup, each noted. */
       linksPartial,
+      /** Lots a moderator took off the map, left off it. */
+      removedHeld,
       notes,
     };
   },
@@ -458,13 +472,21 @@ export const matchAndImportPutIns = internalMutation({
       // same reason an operator-held lot does. Where the car goes is a fact about the world; which
       // rung the row sits on is a statement about who last vouched for it.
       let parkingAreaId: Id<'parkingAreas'> | undefined;
+      let walkFromLot = true;
       const parkingExternalId = candidate.parkingExternalId;
       if (parkingExternalId) {
         const lot = await ctx.db
           .query('parkingAreas')
           .withIndex('by_external_id', (q) => q.eq('externalId', parkingExternalId))
           .unique();
-        if (lot) {
+        if (lot?.status === 'hidden') {
+          // A lot a moderator took off the map serves nothing, and its walk goes with it (B01).
+          walkFromLot = false;
+          notes.push({
+            key: candidate.externalId,
+            reason: `paired lot ${parkingExternalId} was removed from the map — not linked`,
+          });
+        } else if (lot) {
           parkingAreaId = lot._id;
           parkingLinked++;
           // The lot may sit beyond `PARKING_INFER_RADIUS_M` of any shoreline while serving a launch
@@ -485,15 +507,26 @@ export const matchAndImportPutIns = internalMutation({
         .withIndex('by_external_id', (q) => q.eq('externalId', candidate.externalId))
         .unique();
 
+      // The walk the candidate measured is from its paired lot: none when that lot was removed.
+      const walk = walkFromLot
+        ? {
+            approachMeters: candidate.approachMeters,
+            approachAscentM: candidate.approachAscentM,
+            approachRouted: candidate.approachRouted,
+            approachPath: candidate.approachPath,
+          }
+        : {
+            approachMeters: undefined,
+            approachAscentM: undefined,
+            approachRouted: undefined,
+            approachPath: undefined,
+          };
       const fields = {
         waterBodyId,
         coord: candidate.point,
         name: candidate.name,
         parkingAreaId,
-        approachMeters: candidate.approachMeters,
-        approachAscentM: candidate.approachAscentM,
-        approachRouted: candidate.approachRouted,
-        approachPath: candidate.approachPath,
+        ...walk,
         // The bay this launch serves (A09), by distance to the outline. Written on insert and on
         // the ordinary update alike, so a re-import after a bay was drawn tags the launch too.
         subAreaId: await resolveSubAreaForPutIn(ctx, waterBodyId, candidate.point),
@@ -514,13 +547,7 @@ export const matchAndImportPutIns = internalMutation({
         // The approach is measured, not asserted — an operator pinning a marker said "you can get on
         // the ice here", not "the walk is 40 m". So the routed numbers refresh while the coordinate,
         // the name and the rung stay exactly as the operator left them.
-        await ctx.db.patch(existing._id, {
-          parkingAreaId,
-          approachMeters: candidate.approachMeters,
-          approachAscentM: candidate.approachAscentM,
-          approachRouted: candidate.approachRouted,
-          approachPath: candidate.approachPath,
-        });
+        await ctx.db.patch(existing._id, { parkingAreaId, ...walk });
         notes.push({
           key: candidate.externalId,
           reason: `an operator owns this put-in on "${nearest.body.name}" — coordinate and name untouched, approach refreshed`,
@@ -946,6 +973,16 @@ export const accessForBody = query({
 /** The most lakes one lot's record names (B01-3h) — bounds its audit row; real lots serve a few. */
 export const MAX_LOT_LAKES = 50;
 
+/** A lot's editable fields as a lot card read them: what an edit's compare-and-set compares. */
+const lotExpectedV = v.object({
+  name: v.union(v.string(), v.null()),
+  amenities: v.array(v.string()),
+  capacity: v.union(v.number(), v.null()),
+  fee: v.union(v.boolean(), v.null()),
+  /** Every body it serves, guessed or asserted, sorted. */
+  waterBodyIds: v.array(v.id('waterBodies')),
+});
+
 /**
  * Create or update an `official` parking area (moderator).
  *
@@ -968,9 +1005,21 @@ export const setOfficialParking = mutation({
     fee: v.optional(v.boolean()),
     waterBodyIds: v.array(v.id('waterBodies')),
     reason: v.optional(v.string()),
+    /**
+     * The lot as the edit was built on (the Access tab's lot card, B01): refused — naming who
+     * changed it — when it moved since. Absent: the later write wins, as before.
+     */
+    expected: v.optional(lotExpectedV),
+    /**
+     * The bodies named are every body it serves: a link not named goes, guessed or asserted alike
+     * (the lot card's *Serves*). Absent: only asserted links not named go, as before.
+     */
+    exact: v.optional(v.boolean()),
   },
   handler: async (ctx, args) => {
     const actor = await requireCapability(ctx, 'body.access');
+    const trimmed = args.reason?.trim();
+    if (trimmed !== undefined && trimmed !== '') checkedReason(trimmed);
     return setOfficialParkingImpl(ctx, actor, args);
   },
 });
@@ -984,6 +1033,66 @@ export interface SetOfficialParkingArgs {
   fee?: boolean | undefined;
   waterBodyIds: Id<'waterBodies'>[];
   reason?: string | undefined;
+  expected?: LotExpected | undefined;
+  exact?: boolean | undefined;
+  /** An undo's: the rung the lot goes back to (an edit made an imported lot official). */
+  source?: Doc<'parkingAreas'>['source'] | undefined;
+}
+
+export type LotExpected = {
+  name: string | null;
+  amenities: string[];
+  capacity: number | null;
+  fee: boolean | null;
+  waterBodyIds: Id<'waterBodies'>[];
+};
+
+/** A lot's fields and links as {@link LotExpected} compares them. */
+export function lotStateOf(
+  lot: Doc<'parkingAreas'>,
+  links: readonly Doc<'parkingAreaBodies'>[],
+): LotExpected {
+  return {
+    name: lot.name ?? null,
+    amenities: [...lot.amenities].sort(),
+    capacity: lot.capacity ?? null,
+    fee: lot.fee ?? null,
+    waterBodyIds: links.map((l) => l.waterBodyId).sort(),
+  };
+}
+
+/** Whether two lot states are the same lot (amenities and bodies in any order). */
+export function sameLotState(a: LotExpected, b: LotExpected): boolean {
+  const sorted = (xs: readonly string[]) => [...xs].sort().join('\u0001');
+  return (
+    a.name === b.name &&
+    a.capacity === b.capacity &&
+    a.fee === b.fee &&
+    sorted(a.amenities) === sorted(b.amenities) &&
+    sorted(a.waterBodyIds) === sorted(b.waterBodyIds)
+  );
+}
+
+/**
+ * Refuse a lot write built on a lot that has moved: `{ code: 'changed_meanwhile', by }`, `by` the
+ * display name of whoever wrote the lot's newest audit row (none for the machine's), so the page can
+ * say *Matt changed this lot a moment ago* and reload it.
+ */
+async function lotChangedRefusal(
+  ctx: MutationCtx,
+  lotId: Id<'parkingAreas'>,
+): Promise<ConvexError<Record<string, string>>> {
+  const last = await ctx.db
+    .query('moderationActions')
+    .withIndex('by_target', (q) => q.eq('targetType', 'parkingArea').eq('targetId', lotId))
+    .order('desc')
+    .first();
+  const by = last?.actorId === undefined ? null : await ctx.db.get(last.actorId);
+  return new ConvexError({
+    code: 'changed_meanwhile',
+    message: 'Someone else changed this lot since you opened it.',
+    ...(by !== null ? { by: by.displayName } : {}),
+  });
 }
 
 /**
@@ -1004,13 +1113,33 @@ export async function setOfficialParkingImpl(
   let parkingAreaId = args.parkingAreaId;
   const existing = parkingAreaId ? await ctx.db.get(parkingAreaId) : null;
   if (parkingAreaId && !existing) throw new ConvexError('Parking area not found');
+  // A lot taken off the map is edited only by putting it back (its removal's undo).
+  if (existing?.status === 'hidden') throw new ConvexError('That lot was removed from the map.');
+  // The links as they stand: what the compare-and-set compares, and what an edit's undo restores.
+  const linksBefore =
+    parkingAreaId === undefined
+      ? []
+      : await ctx.db
+          .query('parkingAreaBodies')
+          .withIndex('by_parking_area', (q) =>
+            q.eq('parkingAreaId', parkingAreaId as Id<'parkingAreas'>),
+          )
+          .take(MAX_ACCESS_ROWS_PER_BODY);
+  if (
+    existing &&
+    args.expected !== undefined &&
+    !sameLotState(lotStateOf(existing, linksBefore), args.expected)
+  ) {
+    throw await lotChangedRefusal(ctx, existing._id);
+  }
   // Only a name this edit introduces is held to the cap: an edit around a lot's name stored past
   // it keeps that name (B01-3h).
   if (name === undefined || name !== existing?.name?.trim()) {
     const tooLong = nameTooLong(name ?? '', 'A lot’s name');
     if (tooLong !== null) throw new ConvexError(tooLong);
   }
-  // What an edit replaced, for the Access tab's undo (D226, §3); a new lot replaced nothing.
+  // What an edit replaced, for the Access tab's undo (D226, §3); a new lot replaced nothing. The
+  // bodies it served, each with whether the link was a guess, so the undo puts back exactly those.
   let prev: Record<string, unknown> | null = null;
   if (parkingAreaId && existing) {
     prev = {
@@ -1020,11 +1149,12 @@ export async function setOfficialParkingImpl(
       amenities: existing.amenities,
       capacity: existing.capacity ?? null,
       fee: existing.fee ?? null,
+      links: linksBefore.map((l) => ({ waterBodyId: l.waterBodyId, inferred: l.inferred })),
     };
     await ctx.db.patch(parkingAreaId, {
       coord: args.coord,
       name,
-      source: 'official',
+      source: args.source ?? 'official',
       amenities: args.amenities,
       capacity: args.capacity,
       fee: args.fee,
@@ -1046,14 +1176,11 @@ export async function setOfficialParkingImpl(
   // Reconcile the association set. An association this pass does not name is removed **only if it
   // was itself asserted** — an OSM inference the operator simply didn't think about is left alone,
   // because silently deleting the ETL's work on every hand edit would make the two paths fight.
-  const existingLinks = await ctx.db
-    .query('parkingAreaBodies')
-    .withIndex('by_parking_area', (q) => q.eq('parkingAreaId', parkingAreaId as Id<'parkingAreas'>))
-    .take(MAX_ACCESS_ROWS_PER_BODY);
+  // `exact` (the lot card's *Serves*) removes a guessed link the edit took out too.
   const wanted = new Set(args.waterBodyIds.map(String));
   const unlinked: Id<'waterBodies'>[] = [];
-  for (const link of existingLinks) {
-    if (!wanted.has(String(link.waterBodyId)) && !link.inferred) {
+  for (const link of linksBefore) {
+    if (!wanted.has(String(link.waterBodyId)) && (!link.inferred || args.exact === true)) {
       await ctx.db.delete(link._id);
       unlinked.push(link.waterBodyId);
     }
@@ -1067,8 +1194,32 @@ export async function setOfficialParkingImpl(
     action: 'set_parking_area',
     targetType: 'parkingArea',
     targetId: parkingAreaId,
-    reason: args.reason ?? 'Set an official parking area',
-    metadata: { coord: args.coord, waterBodyIds: args.waterBodyIds, name, prev },
+    reason: args.reason?.trim() || 'Set an official parking area',
+    metadata: {
+      coord: args.coord,
+      waterBodyIds: args.waterBodyIds,
+      name,
+      prev,
+      // The lot as this write left it, for its undo's compare-and-set (`LotExpected`).
+      ...(prev !== null
+        ? {
+            after: {
+              name: name ?? null,
+              amenities: [...args.amenities].sort(),
+              capacity: args.capacity ?? null,
+              fee: args.fee ?? null,
+              waterBodyIds: [
+                ...new Set([
+                  ...args.waterBodyIds,
+                  ...linksBefore
+                    .filter((l) => l.inferred && args.exact !== true)
+                    .map((l) => l.waterBodyId),
+                ]),
+              ].sort(),
+            },
+          }
+        : {}),
+    },
     createdAt: now,
   });
   // The audit row refreshed the bodies this lot serves now; the ones it stopped serving lost it.
@@ -1188,6 +1339,306 @@ export async function removeOfficialLotImpl(
     await refreshBodyLibrary(ctx, waterBodyId);
   }
 }
+
+// ── Taking a lot off the map, and putting it back (B01, board 5.4.4 Access | Remove a Lot) ─────
+
+/** Put-ins one lot's removal unlinks at most; a lot past it is refused, never part-removed. */
+export const MAX_LOT_PUT_INS = 100;
+
+/** What a lot's removal keeps to put it back exactly: its links and each put-in's walk. */
+export interface LotRemovalSnapshot {
+  links: { waterBodyId: Id<'waterBodies'>; inferred: boolean }[];
+  putIns: {
+    putInId: Id<'putIns'>;
+    approachMeters: number | null;
+    approachAscentM: number | null;
+    approachRouted: boolean | null;
+    approachPath: LatLng[] | null;
+    approachLinkId: string | null;
+  }[];
+}
+
+/**
+ * **Take a lot off the map, everywhere** (moderator, `body.access`; a reason is required): the lot
+ * hidden, not deleted — so an import that finds it again leaves it hidden — its links to every body
+ * deleted (so its alerts annotate no body: they stay on their authors' records and come back with
+ * the lot), and every put-in it served left with no lot, its walk gone with it. One audit row,
+ * `remove` on the lot, written while the links still say which bodies' History it belongs in; the
+ * links and walks kept in its snapshot, so the undo (`restore`) puts every one back. Refused past
+ * `MAX_LOT_LAKES` bodies or {@link MAX_LOT_PUT_INS} put-ins.
+ */
+export const removeLot = mutation({
+  args: {
+    parkingAreaId: v.id('parkingAreas'),
+    reason: v.string(),
+    /** The lot as the card was built on: refused, naming who changed it, when it moved. */
+    expected: v.optional(lotExpectedV),
+  },
+  handler: async (ctx, { parkingAreaId, reason, expected }) => {
+    const actor = await requireCapability(ctx, 'body.access');
+    const typed = checkedReason(reason);
+    if (typed === '') throw new ConvexError('Say why the lot is coming off the map.');
+    return removeLotImpl(ctx, actor, {
+      parkingAreaId,
+      reason: typed,
+      ...(expected !== undefined ? { expected } : {}),
+    });
+  },
+});
+
+export async function removeLotImpl(
+  ctx: MutationCtx,
+  actor: Doc<'profiles'>,
+  args: { parkingAreaId: Id<'parkingAreas'>; reason: string; expected?: LotExpected },
+): Promise<{ actionId: Id<'moderationActions'>; putIns: number }> {
+  const lot = await ctx.db.get(args.parkingAreaId);
+  if (!lot) throw new ConvexError('That lot no longer exists.');
+  if (lot.status !== 'visible') throw new ConvexError('That lot is already off the map.');
+  const links = await ctx.db
+    .query('parkingAreaBodies')
+    .withIndex('by_parking_area', (q) => q.eq('parkingAreaId', lot._id))
+    .take(MAX_LOT_LAKES + 1);
+  if (links.length > MAX_LOT_LAKES) {
+    throw new ConvexError(
+      `That lot serves more than ${MAX_LOT_LAKES} bodies, too many to remove here.`,
+    );
+  }
+  if (args.expected !== undefined && !sameLotState(lotStateOf(lot, links), args.expected)) {
+    throw await lotChangedRefusal(ctx, lot._id);
+  }
+  const putIns = await ctx.db
+    .query('putIns')
+    .withIndex('by_parking_area', (q) => q.eq('parkingAreaId', lot._id))
+    .take(MAX_LOT_PUT_INS + 1);
+  if (putIns.length > MAX_LOT_PUT_INS) {
+    throw new ConvexError(
+      `More than ${MAX_LOT_PUT_INS} put-ins use that lot, too many to unlink here.`,
+    );
+  }
+  const now = Date.now();
+  // The row first, while the links still say which bodies' History it belongs in.
+  const actionId = await writeAudit(ctx, {
+    actorId: actor._id,
+    action: 'remove',
+    targetType: 'parkingArea',
+    targetId: lot._id,
+    reason: args.reason,
+    metadata: {
+      waterBodyIds: links.map((l) => l.waterBodyId),
+      putInIds: putIns.map((p) => p._id),
+      ...(lot.name !== undefined ? { name: lot.name } : {}),
+      prev: { status: lot.status },
+    },
+    createdAt: now,
+  });
+  const snapshot: LotRemovalSnapshot = {
+    links: links.map((l) => ({ waterBodyId: l.waterBodyId, inferred: l.inferred })),
+    putIns: putIns.map((p) => ({
+      putInId: p._id,
+      approachMeters: p.approachMeters ?? null,
+      approachAscentM: p.approachAscentM ?? null,
+      approachRouted: p.approachRouted ?? null,
+      approachPath: p.approachPath ?? null,
+      approachLinkId: p.approachLinkId ?? null,
+    })),
+  };
+  await writeSnapshot(ctx, actionId, snapshot);
+  await ctx.db.patch(lot._id, { status: 'hidden' });
+  for (const link of links) await ctx.db.delete(link._id);
+  const bodies = new Set<Id<'waterBodies'>>(links.map((l) => l.waterBodyId));
+  for (const p of putIns) {
+    // As unlinking a launch from its lot does (`setPutInAccessImpl`'s `clearParking`): the walk
+    // described a walk from this lot, so it goes with it.
+    await ctx.db.patch(p._id, {
+      parkingAreaId: undefined,
+      approachMeters: undefined,
+      approachAscentM: undefined,
+      approachRouted: undefined,
+      approachPath: undefined,
+      approachLinkId: undefined,
+    });
+    bodies.add(p.waterBodyId);
+  }
+  for (const waterBodyId of bodies) {
+    await recomputeAccessKind(ctx, waterBodyId);
+    await refreshBodyLibrary(ctx, waterBodyId);
+  }
+  return { actionId, putIns: putIns.length };
+}
+
+/**
+ * **Put a removed lot back** — its `remove` row's undo: the lot on the map again, a link to every
+ * body it served (a body merged away since is its survivor's; one gone is skipped), and each put-in
+ * it served given back its walk exactly — unless the put-in has another lot now, or is gone, which
+ * it keeps as it is. Written as `restore` on the lot, `prev` its hidden status, so undoing this
+ * removes it again. Answers how many put-ins have their walks back.
+ */
+export async function restoreLotImpl(
+  ctx: MutationCtx,
+  actor: Doc<'profiles'>,
+  args: { parkingAreaId: Id<'parkingAreas'>; removalId: Id<'moderationActions'>; reason: string },
+): Promise<{ putIns: number }> {
+  const lot = await ctx.db.get(args.parkingAreaId);
+  if (!lot) throw new ConvexError('That lot no longer exists.');
+  if (lot.status === 'visible') throw new ConvexError('That lot is on the map already.');
+  const kept = await readSnapshot<LotRemovalSnapshot>(ctx, args.removalId);
+  if (kept === null) throw new ConvexError('That removal kept no record of what it unlinked.');
+  const now = Date.now();
+  await ctx.db.patch(lot._id, { status: 'visible' });
+  const bodies = new Set<Id<'waterBodies'>>();
+  for (const link of kept.links) {
+    const body = await resolveSurvivor(ctx, link.waterBodyId);
+    if (body === null) continue;
+    await linkParkingToBody(ctx, lot._id, body._id, link.inferred);
+    bodies.add(body._id);
+  }
+  let walks = 0;
+  for (const p of kept.putIns) {
+    const putIn = await ctx.db.get(p.putInId);
+    if (putIn === null || putIn.parkingAreaId !== undefined) continue;
+    await ctx.db.patch(putIn._id, {
+      parkingAreaId: lot._id,
+      ...(p.approachMeters !== null ? { approachMeters: p.approachMeters } : {}),
+      ...(p.approachAscentM !== null ? { approachAscentM: p.approachAscentM } : {}),
+      ...(p.approachRouted !== null ? { approachRouted: p.approachRouted } : {}),
+      ...(p.approachPath !== null ? { approachPath: p.approachPath } : {}),
+      ...(p.approachLinkId !== null ? { approachLinkId: p.approachLinkId } : {}),
+    });
+    bodies.add(putIn.waterBodyId);
+    walks++;
+  }
+  await writeAudit(ctx, {
+    actorId: actor._id,
+    action: 'restore',
+    targetType: 'parkingArea',
+    targetId: lot._id,
+    reason: args.reason,
+    metadata: { putIns: walks, prev: { status: 'hidden' } },
+    createdAt: now,
+  });
+  for (const waterBodyId of bodies) {
+    await recomputeAccessKind(ctx, waterBodyId);
+    await refreshBodyLibrary(ctx, waterBodyId);
+  }
+  return { putIns: walks };
+}
+
+/** Put-ins and alerts a lot card lists at most. */
+const LOT_CARD_ROWS = 50;
+
+/**
+ * **One lot, as the Access tab's lot card reads it** (B01, boards *5.4.4 Access | Edit a Lot* and
+ * *| Remove a Lot*): its fields, who last set them and when, every body it serves (guessed or
+ * asserted, each by its library name), the put-ins that walk from it, and the live alerts on it with
+ * their authors — and `expected`, the state an edit or a removal is built on. `null` for a lot that
+ * no longer exists. Bounded: the links to `MAX_LOT_LAKES`, the put-ins and alerts to
+ * {@link LOT_CARD_ROWS} (`putInsCapped` past it).
+ */
+export const lotCard = query({
+  args: { parkingAreaId: v.id('parkingAreas') },
+  handler: async (ctx, { parkingAreaId }) => {
+    await requireCapability(ctx, 'body.read');
+    const lot = await ctx.db.get(parkingAreaId);
+    if (lot === null) return null;
+    const people = new Map<string, Promise<LotPerson>>();
+    const personOf = (id: Id<'profiles'>) => {
+      let found = people.get(id);
+      if (found === undefined) {
+        found = ctx.db
+          .get(id)
+          .then((p) =>
+            p ? { userId: p._id, username: p.username, displayName: p.displayName } : null,
+          );
+        people.set(id, found);
+      }
+      return found;
+    };
+    const nameOf = async (waterBodyId: Id<'waterBodies'>) =>
+      (
+        await ctx.db
+          .query('bodyLibraryRows')
+          .withIndex('by_body', (q) => q.eq('waterBodyId', waterBodyId).eq('scope', '*'))
+          .first()
+      )?.name ?? null;
+    const links = await ctx.db
+      .query('parkingAreaBodies')
+      .withIndex('by_parking_area', (q) => q.eq('parkingAreaId', lot._id))
+      .take(MAX_LOT_LAKES);
+    const bodies = await Promise.all(
+      links.map(async (l) => ({
+        id: l.waterBodyId,
+        name: await nameOf(l.waterBodyId),
+        inferred: l.inferred,
+      })),
+    );
+    const putInRows = await ctx.db
+      .query('putIns')
+      .withIndex('by_parking_area', (q) => q.eq('parkingAreaId', lot._id))
+      .take(LOT_CARD_ROWS + 1);
+    const putIns = await Promise.all(
+      putInRows.slice(0, LOT_CARD_ROWS).map(async (p) => ({
+        id: p._id,
+        name: p.name ?? null,
+        waterBodyId: p.waterBodyId,
+        bodyName: bodies.find((b) => b.id === p.waterBodyId)?.name ?? (await nameOf(p.waterBodyId)),
+        walkMeters: p.approachMeters === undefined ? null : Math.round(p.approachMeters),
+        atLeast: p.approachRouted === false,
+      })),
+    );
+    const now = Date.now();
+    const live: Doc<'accessAlerts'>[] = [];
+    for (const status of ['official', 'active'] as const) {
+      const rows = await ctx.db
+        .query('accessAlerts')
+        .withIndex('by_parking_area_status_kind_expires_at', (q) =>
+          q.eq('parkingAreaId', lot._id).eq('status', status),
+        )
+        .order('desc')
+        .take(LOT_CARD_ROWS);
+      live.push(...rows.filter((a) => status === 'official' || (a.expiresAt ?? 0) > now));
+    }
+    const alerts = await Promise.all(
+      live.slice(0, LOT_CARD_ROWS).map(async (a) => ({
+        id: a._id,
+        reason: a.reason,
+        note: a.note ?? null,
+        createdAt: a.createdAt,
+        official: a.status === 'official',
+        author: await personOf(a.createdByUserId),
+      })),
+    );
+    // Who last set the lot's fields: its newest edit by a person.
+    const edit = await ctx.db
+      .query('moderationActions')
+      .withIndex('by_target_action', (q) =>
+        q.eq('targetType', 'parkingArea').eq('targetId', lot._id).eq('action', 'set_parking_area'),
+      )
+      .order('desc')
+      .first();
+    return {
+      id: lot._id,
+      name: lot.name ?? null,
+      source: lot.source,
+      status: lot.status,
+      coord: lot.coord,
+      amenities: lot.amenities,
+      capacity: lot.capacity ?? null,
+      fee: lot.fee ?? null,
+      edited:
+        edit?.actorId === undefined
+          ? null
+          : { at: edit.createdAt, by: await personOf(edit.actorId) },
+      bodies,
+      putIns,
+      putInsCapped: putInRows.length > LOT_CARD_ROWS,
+      alerts,
+      expected: lotStateOf(lot, links),
+    };
+  },
+});
+
+/** A person as the lot card names them; `null` for an erased account. */
+type LotPerson = { userId: Id<'profiles'>; username: string; displayName: string } | null;
 
 /**
  * Attach a put-in to a parking area, and/or override its derived approach kind (moderator).

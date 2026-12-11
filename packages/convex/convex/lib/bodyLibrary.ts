@@ -838,6 +838,8 @@ export async function linkAuditRow(
     targetType: ModerationTargetType;
     targetId: string;
     createdAt: number;
+    /** Who wrote it — `undefined` for the machine (History's *Who* filter). */
+    actorId: Id<'profiles'> | undefined;
   },
   bodies: readonly Id<'waterBodies'>[],
 ): Promise<number> {
@@ -856,6 +858,8 @@ export async function linkAuditRow(
       action: row.action,
       self: row.targetType === 'waterbody' && row.targetId === waterBodyId,
       createdAt: row.createdAt,
+      actor: row.actorId ?? 'machine',
+      targetType: row.targetType,
     });
     written++;
   }
@@ -907,6 +911,7 @@ export async function noteAuditedAction(
         targetType: entry.targetType,
         targetId: entry.targetId,
         createdAt: entry.createdAt,
+        actorId: entry.actorId,
       },
       concerned,
     );

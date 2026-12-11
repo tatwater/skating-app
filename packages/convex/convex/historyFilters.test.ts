@@ -1,0 +1,391 @@
+/**
+ * History's filters (B01, board *5.4 Body | History | Filters*): one What / When / Who on a body's
+ * History and on a person's, each paged *Older* by a cursor — every row once, in order, a burst of
+ * rows at one instant included — and the body's *Who* list read from the per-body actor index.
+ */
+
+import { compareHistoryRows, type HistoryCursor } from '@skating/core';
+import { convexTest } from 'convex-test';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { api, internal } from './_generated/api';
+import type { Doc, Id } from './_generated/dataModel';
+import schema from './schema';
+
+const modules = import.meta.glob('./**/*.*s');
+const harness = () => convexTest(schema, modules);
+type T = ReturnType<typeof harness>;
+const NOW = Date.UTC(2027, 0, 15, 12);
+const MIN = 60_000;
+
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(NOW);
+});
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+const NOTIF_PREFS = {
+  activityDetected: true,
+  bountyRequest: true,
+  hazardConfirmation: true,
+  bountyAnswered: true,
+  reportRated: true,
+  reportCommented: true,
+  contentFlagResolved: true,
+  favoriteReport: true,
+  nearbyReportDigest: false,
+  greatReportNearby: false,
+  moderatorDecision: false,
+};
+
+let seq = 0;
+async function person(t: T, name: string, role: 'member' | 'moderator' | 'admin' = 'admin') {
+  const subject = `hist-${seq++}`;
+  const id = await t.run((ctx) =>
+    ctx.db.insert('profiles', {
+      clerkUserId: subject,
+      displayName: name,
+      username: subject,
+      dateOfBirth: Date.UTC(1990, 0, 1),
+      driveTimePrefMinutes: 60,
+      profileVisibility: 'public',
+      notificationPrefs: NOTIF_PREFS,
+      reputationPoints: 0,
+      role,
+      status: 'active',
+      createdAt: NOW - 400 * MIN,
+    }),
+  );
+  return { id, as: t.withIdentity({ subject }) };
+}
+
+async function lake(t: T) {
+  return t.run((ctx) =>
+    ctx.db.insert('waterBodies', {
+      name: 'Mascoma Lake',
+      searchText: 'Mascoma Lake',
+      type: 'lakePond' as const,
+      source: 'osm' as const,
+      polygon: {
+        type: 'Polygon' as const,
+        coordinates: [
+          [
+            [-72.01, 43.99],
+            [-71.99, 43.99],
+            [-71.99, 44.01],
+            [-72.01, 44.01],
+            [-72.01, 43.99],
+          ],
+        ],
+      },
+      bbox: { minLat: 43.99, minLng: -72.01, maxLat: 44.01, maxLng: -71.99 },
+      centroid: { lat: 44, lng: -72 },
+      dedupStatus: 'clean' as const,
+      createdAt: NOW - 500 * MIN,
+    }),
+  );
+}
+
+type Row = {
+  action: Doc<'moderationActions'>['action'];
+  at: number;
+  actorId?: Id<'profiles'>;
+};
+
+/** Rows inserted straight into the log, then linked to their bodies as the backfill links them. */
+async function log(t: T, targetType: 'waterbody' | 'user', targetId: string, rows: Row[]) {
+  await t.run(async (ctx) => {
+    for (const r of rows) {
+      await ctx.db.insert('moderationActions', {
+        action: r.action,
+        targetType,
+        targetId,
+        reason: 'Sample',
+        createdAt: r.at,
+        ...(r.actorId !== undefined ? { actorId: r.actorId } : {}),
+      });
+    }
+  });
+  for (let cursor: string | undefined, i = 0; i < 100; i++) {
+    const page = await t.mutation(internal.auditLinks.backfill, {
+      chain: false,
+      ...(cursor !== undefined ? { cursor } : {}),
+    });
+    if (page.isDone) break;
+    cursor = page.continueCursor ?? undefined;
+  }
+}
+
+/** Sixty sample rows on a lake: names by Teagan, standing by Sarah, depth by the machine, and a burst. */
+async function lakeWithHistory() {
+  const t = harness();
+  const teagan = await person(t, 'Teagan Atwater');
+  const sarah = await person(t, 'Sarah Lin');
+  const id = await lake(t);
+  const rows: Row[] = [];
+  for (let i = 0; i < 45; i++) {
+    const kind = i % 3;
+    rows.push(
+      kind === 0
+        ? { action: 'set_water_body_name', at: NOW - i * MIN, actorId: teagan.id }
+        : kind === 1
+          ? { action: 'set_curated_boost', at: NOW - i * MIN, actorId: sarah.id }
+          : { action: 'set_lake_depth', at: NOW - i * MIN },
+    );
+  }
+  // A burst one write made at one instant, straddling a page's edge.
+  for (let i = 0; i < 15; i++) {
+    rows.push({ action: 'hide', at: NOW - 100 * MIN, actorId: sarah.id });
+  }
+  await log(t, 'waterbody', id, rows);
+  return { t, teagan, sarah, id };
+}
+
+type Page = { entries: { id: string; createdAt: number }[]; next: HistoryCursor | null };
+
+/** Every page of a filter, following `next`, at `limit` a page. */
+async function allPages(read: (before: HistoryCursor | undefined) => Promise<Page>) {
+  const seen: { id: string; createdAt: number }[] = [];
+  let before: HistoryCursor | undefined;
+  for (let i = 0; i < 50; i++) {
+    const page = await read(before);
+    seen.push(...page.entries);
+    if (page.next === null) return seen;
+    before = page.next;
+  }
+  throw new Error('History never ended');
+}
+
+const inOrder = (rows: { id: string; createdAt: number }[]) =>
+  [...rows].sort((a, b) =>
+    compareHistoryRows({ at: a.createdAt, id: a.id }, { at: b.createdAt, id: b.id }),
+  );
+
+describe('a body’s History, filtered', () => {
+  test('Older pages through every row once, in order, a burst at one instant included', async () => {
+    const { teagan, id } = await lakeWithHistory();
+    const rows = await allPages((before) =>
+      teagan.as.query(api.bodyConsole.history, {
+        waterBodyId: id,
+        limit: 10,
+        ...(before ? { before } : {}),
+      }),
+    );
+    expect(rows).toHaveLength(60);
+    expect(new Set(rows.map((r) => r.id)).size).toBe(60);
+    expect(rows).toEqual(inOrder(rows));
+  });
+
+  test('a burst bigger than a page never leaves the page empty', async () => {
+    const { teagan, id } = await lakeWithHistory();
+    const page = await teagan.as.query(api.bodyConsole.history, {
+      waterBodyId: id,
+      limit: 5,
+      from: NOW - 100 * MIN,
+      to: NOW - 100 * MIN,
+    });
+    expect(page.entries).toHaveLength(5);
+    expect(page.capped).toBe(true);
+    const rest = await allPages((before) =>
+      teagan.as.query(api.bodyConsole.history, {
+        waterBodyId: id,
+        limit: 5,
+        from: NOW - 100 * MIN,
+        to: NOW - 100 * MIN,
+        ...(before ? { before } : {}),
+      }),
+    );
+    expect(rest).toHaveLength(15);
+  });
+
+  test('What keeps a kind of change, a shared verb by what it acted on', async () => {
+    const { teagan, id } = await lakeWithHistory();
+    const names = await teagan.as.query(api.bodyConsole.history, {
+      waterBodyId: id,
+      group: 'names',
+    });
+    // Names: the renames and the depths.
+    expect(names.entries).toHaveLength(30);
+    expect(new Set(names.entries.map((e) => e.action))).toEqual(
+      new Set(['set_water_body_name', 'set_lake_depth']),
+    );
+    expect(names.next).toBeNull();
+    expect(names.capped).toBe(false);
+    const standing = await teagan.as.query(api.bodyConsole.history, {
+      waterBodyId: id,
+      group: 'standing',
+    });
+    // Standing: the boosts and the body's own hides.
+    expect(standing.entries).toHaveLength(30);
+    const hazards = await teagan.as.query(api.bodyConsole.history, {
+      waterBodyId: id,
+      group: 'hazards',
+    });
+    expect(hazards.entries).toEqual([]);
+    expect(hazards.next).toBeNull();
+  });
+
+  test('a kind of change pages Older too', async () => {
+    const { teagan, id } = await lakeWithHistory();
+    const rows = await allPages((before) =>
+      teagan.as.query(api.bodyConsole.history, {
+        waterBodyId: id,
+        group: 'standing',
+        limit: 7,
+        ...(before ? { before } : {}),
+      }),
+    );
+    expect(rows).toHaveLength(30);
+    expect(new Set(rows.map((r) => r.id)).size).toBe(30);
+    expect(rows).toEqual(inOrder(rows));
+  });
+
+  test('When keeps an instant range, both ends included', async () => {
+    const { teagan, id } = await lakeWithHistory();
+    const page = await teagan.as.query(api.bodyConsole.history, {
+      waterBodyId: id,
+      from: NOW - 9 * MIN,
+      to: NOW - 3 * MIN,
+    });
+    expect(page.entries.map((e) => e.createdAt)).toEqual(
+      [3, 4, 5, 6, 7, 8, 9].map((m) => NOW - m * MIN),
+    );
+  });
+
+  test('Who keeps one staffer or the machine, and lists who has acted', async () => {
+    const { t, teagan, sarah, id } = await lakeWithHistory();
+    const mine = await teagan.as.query(api.bodyConsole.history, {
+      waterBodyId: id,
+      actor: teagan.id,
+    });
+    expect(mine.entries).toHaveLength(15);
+    expect(mine.entries.every((e) => e.actor?.userId === teagan.id)).toBe(true);
+    const machine = await teagan.as.query(api.bodyConsole.history, {
+      waterBodyId: id,
+      actor: 'machine',
+    });
+    expect(machine.entries).toHaveLength(15);
+    expect(machine.entries.every((e) => e.action === 'set_lake_depth')).toBe(true);
+    const both = await teagan.as.query(api.bodyConsole.history, {
+      waterBodyId: id,
+      actor: sarah.id,
+      group: 'names',
+    });
+    expect(both.entries).toEqual([]);
+    const who = await teagan.as.query(api.bodyConsole.historyActors, { waterBodyId: id });
+    expect(who.people.map((p) => p.displayName)).toEqual(['Sarah Lin', 'Teagan Atwater']);
+    expect(who.machine).toBe(true);
+    expect(who.capped).toBe(false);
+    const skater = await person(t, 'Kate', 'member');
+    await expect(
+      skater.as.query(api.bodyConsole.historyActors, { waterBodyId: id }),
+    ).rejects.toThrow();
+  });
+
+  test('a link written before links carried their actor is filled by the backfill', async () => {
+    const { t, teagan, id } = await lakeWithHistory();
+    await t.run(async (ctx) => {
+      for (const link of await ctx.db.query('auditBodyLinks').collect()) {
+        await ctx.db.patch(link._id, { actor: undefined, targetType: undefined });
+      }
+    });
+    const before = await teagan.as.query(api.bodyConsole.historyActors, { waterBodyId: id });
+    expect(before.people).toEqual([]);
+    expect(before.machine).toBe(false);
+    // A shared verb's kind is read from its row until then.
+    const standing = await teagan.as.query(api.bodyConsole.history, {
+      waterBodyId: id,
+      group: 'standing',
+    });
+    expect(standing.entries).toHaveLength(30);
+    let filled = 0;
+    for (let cursor: string | undefined, i = 0; i < 10; i++) {
+      const page = await t.mutation(internal.auditLinks.backfillActors, {
+        chain: false,
+        pageSize: 25,
+        ...(cursor !== undefined ? { cursor } : {}),
+      });
+      filled += page.filled;
+      if (page.isDone) break;
+      cursor = page.continueCursor ?? undefined;
+    }
+    expect(filled).toBe(60);
+    const after = await teagan.as.query(api.bodyConsole.historyActors, { waterBodyId: id });
+    expect(after.people).toHaveLength(2);
+    expect(after.machine).toBe(true);
+    const links = await t.run((ctx) => ctx.db.query('auditBodyLinks').collect());
+    expect(links.every((l) => l.actor !== undefined && l.targetType === 'waterbody')).toBe(true);
+  });
+});
+
+describe('a person’s History, filtered', () => {
+  async function personWithHistory() {
+    const t = harness();
+    const teagan = await person(t, 'Teagan Atwater');
+    const sarah = await person(t, 'Sarah Lin');
+    const kate = await person(t, 'Kate', 'member');
+    const rows: Row[] = [];
+    for (let i = 0; i < 30; i++) {
+      const kind = i % 3;
+      rows.push(
+        kind === 0
+          ? { action: 'suspend', at: NOW - i * MIN, actorId: teagan.id }
+          : kind === 1
+            ? { action: 'set_posting_permission', at: NOW - i * MIN, actorId: sarah.id }
+            : { action: 'grant_role', at: NOW - i * MIN, actorId: teagan.id },
+      );
+    }
+    await log(t, 'user', kate.id, rows);
+    return { t, teagan, sarah, kate };
+  }
+
+  test('What, When and Who narrow it; Older pages through every match once', async () => {
+    const { teagan, sarah, kate } = await personWithHistory();
+    const discipline = await teagan.as.query(api.people.history, {
+      userId: kate.id,
+      group: 'discipline',
+    });
+    expect(discipline?.rows).toHaveLength(10);
+    expect(discipline?.rows.every((r) => r.action === 'suspend')).toBe(true);
+    const window = await teagan.as.query(api.people.history, {
+      userId: kate.id,
+      from: NOW - 4 * MIN,
+      to: NOW - 2 * MIN,
+    });
+    expect(window?.rows.map((r) => r.createdAt)).toEqual([2, 3, 4].map((m) => NOW - m * MIN));
+    const hers = await teagan.as.query(api.people.history, { userId: kate.id, actor: sarah.id });
+    expect(hers?.rows).toHaveLength(10);
+    expect(hers?.rows.every((r) => r.action === 'set_posting_permission')).toBe(true);
+    const none = await teagan.as.query(api.people.history, { userId: kate.id, actor: 'machine' });
+    expect(none?.rows).toEqual([]);
+    expect(none?.next).toBeNull();
+    const seen: string[] = [];
+    let before: HistoryCursor | undefined;
+    for (let i = 0; i < 20; i++) {
+      const page = await teagan.as.query(api.people.history, {
+        userId: kate.id,
+        actor: teagan.id,
+        limit: 6,
+        ...(before ? { before } : {}),
+      });
+      seen.push(...(page?.rows.map((r) => r.id) ?? []));
+      if (!page?.next) break;
+      before = page.next;
+    }
+    expect(seen).toHaveLength(20);
+    expect(new Set(seen).size).toBe(20);
+  });
+
+  test('unfiltered, the first page reads as before and says where Older starts', async () => {
+    const { teagan, kate } = await personWithHistory();
+    const page = await teagan.as.query(api.people.history, { userId: kate.id, limit: 10 });
+    expect(page?.rows).toHaveLength(10);
+    expect(page?.capped).toBe(true);
+    const last = page?.rows[9];
+    expect(page?.next).toEqual({ at: last?.createdAt, id: last?.id });
+    const all = await teagan.as.query(api.people.history, { userId: kate.id, limit: 100 });
+    expect(all?.rows).toHaveLength(30);
+    expect(all?.next).toBeNull();
+  });
+});

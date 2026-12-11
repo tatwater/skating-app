@@ -1,0 +1,473 @@
+/**
+ * The Access tab's lot card (B01, boards *5.4.4 Access | Edit a Lot*, *| Remove a Lot*): its read,
+ * an edit's compare-and-set and its exact *Serves*, a lot taken off the map — hidden, its links and
+ * walks gone, its alerts off every body — an import that leaves it off, and the undo that puts every
+ * link and walk back.
+ */
+
+import { convexTest } from 'convex-test';
+import { describe, expect, test } from 'vitest';
+import { api, internal } from './_generated/api';
+import type { Doc, Id } from './_generated/dataModel';
+import { sameLotState } from './accessPoints';
+import { undoState } from './lib/undo';
+import schema from './schema';
+
+const modules = import.meta.glob('./**/*.*s');
+type T = ReturnType<typeof convexTest>;
+
+const NOTIF_PREFS = {
+  activityDetected: true,
+  bountyRequest: true,
+  hazardConfirmation: true,
+  bountyAnswered: true,
+  reportRated: true,
+  reportCommented: true,
+  contentFlagResolved: true,
+  favoriteReport: true,
+  nearbyReportDigest: false,
+  greatReportNearby: false,
+  moderatorDecision: false,
+};
+
+async function person(t: T, subject: string, role: 'member' | 'moderator' = 'moderator') {
+  const id = await t.run((ctx) =>
+    ctx.db.insert('profiles', {
+      clerkUserId: subject,
+      displayName: subject === 'matt' ? 'Matt Steinberg' : subject,
+      username: subject,
+      driveTimePrefMinutes: 60,
+      profileVisibility: 'public' as const,
+      notificationPrefs: NOTIF_PREFS,
+      dateOfBirth: Date.UTC(1990, 0, 1),
+      reputationPoints: 0,
+      role,
+      status: 'active' as const,
+      createdAt: Date.now(),
+    }),
+  );
+  return { id, as: t.withIdentity({ subject }) };
+}
+
+function square(lat: number, lng: number, half = 0.01) {
+  return {
+    type: 'Polygon' as const,
+    coordinates: [
+      [
+        [lng - half, lat - half],
+        [lng + half, lat - half],
+        [lng + half, lat + half],
+        [lng - half, lat + half],
+        [lng - half, lat - half],
+      ],
+    ],
+  };
+}
+
+/** A square lake, inserted and then canonically imported so an import's body lookup finds it. */
+async function body(t: T, name: string, lat: number) {
+  const half = 0.01;
+  const externalId = `way/${name.replace(/\s+/g, '-')}`;
+  const row = {
+    name,
+    type: 'lakePond' as const,
+    source: 'osm' as const,
+    externalId,
+    osmId: externalId,
+    polygon: square(lat, -72, half),
+    bbox: { minLat: lat - half, minLng: -72 - half, maxLat: lat + half, maxLng: -72 + half },
+    centroid: { lat, lng: -72 },
+    surfaceAreaSqM: 1e6,
+    states: ['VT'],
+  };
+  const id = await t.run((ctx) =>
+    ctx.db.insert('waterBodies', {
+      ...row,
+      searchText: name,
+      dedupStatus: 'clean' as const,
+      createdAt: Date.now(),
+    }),
+  );
+  await t.mutation(internal.waterBodies.importCanonical, { bodies: [row] });
+  return id;
+}
+
+/** Two lakes a lot serves (one asserted, one guessed), two put-ins walking from it, one alert. */
+async function seeded() {
+  const t = convexTest(schema, modules);
+  const mod = await person(t, 'mod');
+  const matt = await person(t, 'matt');
+  const kate = await person(t, 'kate', 'member');
+  const a = await body(t, 'Mascoma Lake', 44);
+  const b = await body(t, 'Crystal Lake', 44.1);
+  const lotId = await t.run(async (ctx) => {
+    const lot = await ctx.db.insert('parkingAreas', {
+      coord: { lat: 44.0105, lng: -72 },
+      source: 'osm',
+      status: 'visible',
+      amenities: ['boat_ramp'],
+      externalId: 'way/lot-1',
+      createdAt: Date.now(),
+    });
+    await ctx.db.insert('parkingAreaBodies', {
+      parkingAreaId: lot,
+      waterBodyId: a,
+      inferred: false,
+      createdAt: Date.now(),
+    });
+    await ctx.db.insert('parkingAreaBodies', {
+      parkingAreaId: lot,
+      waterBodyId: b,
+      inferred: true,
+      createdAt: Date.now(),
+    });
+    return lot;
+  });
+  const putIns = await t.run(async (ctx) => {
+    const one = await ctx.db.insert('putIns', {
+      waterBodyId: a,
+      coord: { lat: 44.0101, lng: -72 },
+      name: 'Town Beach',
+      source: 'osm',
+      status: 'visible',
+      parkingAreaId: lotId,
+      approachMeters: 32,
+      approachRouted: true,
+      approachPath: [
+        { lat: 44.0105, lng: -72 },
+        { lat: 44.0101, lng: -72 },
+      ],
+      createdAt: Date.now(),
+    });
+    const two = await ctx.db.insert('putIns', {
+      waterBodyId: b,
+      coord: { lat: 44.0901, lng: -72 },
+      source: 'osm',
+      status: 'visible',
+      parkingAreaId: lotId,
+      approachMeters: 140,
+      approachRouted: false,
+      createdAt: Date.now(),
+    });
+    return [one, two] as const;
+  });
+  const alertId = await t.run((ctx) =>
+    ctx.db.insert('accessAlerts', {
+      targetType: 'parking_area' as const,
+      parkingAreaId: lotId,
+      waterBodyId: a,
+      reason: 'not_plowed' as const,
+      kind: 'blocker' as const,
+      createdByUserId: kate.id,
+      createdAt: Date.now(),
+      expiresAt: Date.now() + 86_400_000,
+      season: 2026,
+      status: 'active' as const,
+      confirmCount: 0,
+      denyCount: 0,
+    }),
+  );
+  return { t, mod, matt, kate, a, b, lotId, putIns, alertId };
+}
+
+async function newestOn(t: T, targetId: string): Promise<Doc<'moderationActions'>> {
+  const rows = await t.run((ctx) => ctx.db.query('moderationActions').order('desc').collect());
+  const row = rows.find((r) => r.targetId === targetId);
+  if (!row) throw new Error(`no audit row on ${targetId}`);
+  return row;
+}
+
+describe('the lot card', () => {
+  test('reads the lot, the bodies it serves, its put-ins and its live alerts with their authors', async () => {
+    const { t, mod, a, b, lotId, putIns } = await seeded();
+    await t.mutation(internal.bodyLibrary.refreshOne, { waterBodyId: a });
+    await t.mutation(internal.bodyLibrary.refreshOne, { waterBodyId: b });
+    const card = await mod.as.query(api.accessPoints.lotCard, { parkingAreaId: lotId });
+    expect(card?.source).toBe('osm');
+    expect(card?.name).toBeNull();
+    expect(card?.bodies.map((x) => [x.name, x.inferred])).toEqual([
+      ['Mascoma Lake', false],
+      ['Crystal Lake', true],
+    ]);
+    expect(card?.putIns.map((p) => [p.id, p.walkMeters, p.atLeast])).toEqual([
+      [putIns[0], 32, false],
+      [putIns[1], 140, true],
+    ]);
+    expect(card?.putIns[1]?.bodyName).toBe('Crystal Lake');
+    expect(card?.alerts).toHaveLength(1);
+    expect(card?.alerts[0]?.author?.displayName).toBe('kate');
+    expect(card?.edited).toBeNull();
+    expect(card?.expected.waterBodyIds).toEqual([a, b].sort());
+    // A lot that is gone reads `null`; a skater can't read the card.
+    const gone = await t.run(async (ctx) => {
+      const id = await ctx.db.insert('parkingAreas', {
+        coord: { lat: 0, lng: 0 },
+        source: 'osm',
+        status: 'visible',
+        amenities: [],
+        createdAt: 0,
+      });
+      await ctx.db.delete(id);
+      return id;
+    });
+    expect(await mod.as.query(api.accessPoints.lotCard, { parkingAreaId: gone })).toBeNull();
+    const skater = t.withIdentity({ subject: 'kate' });
+    await expect(
+      skater.query(api.accessPoints.lotCard, { parkingAreaId: lotId }),
+    ).rejects.toThrow();
+  });
+
+  test('an edit names who changed the lot when it moved, and makes it official', async () => {
+    const { t, mod, matt, a, b, lotId } = await seeded();
+    const card = await mod.as.query(api.accessPoints.lotCard, { parkingAreaId: lotId });
+    if (card === null) throw new Error('missing');
+    // Matt edits first; the moderator's edit, built on the old lot, is refused naming him.
+    await matt.as.mutation(api.accessPoints.setOfficialParking, {
+      parkingAreaId: lotId,
+      coord: card.coord,
+      name: 'North lot',
+      amenities: ['boat_ramp'],
+      waterBodyIds: [a],
+      expected: card.expected,
+    });
+    const refused = await mod.as
+      .mutation(api.accessPoints.setOfficialParking, {
+        parkingAreaId: lotId,
+        coord: card.coord,
+        name: 'South lot',
+        amenities: [],
+        waterBodyIds: [a],
+        expected: card.expected,
+      })
+      .catch((err) => err);
+    expect(refused.data).toMatchObject({ code: 'changed_meanwhile', by: 'Matt Steinberg' });
+    const after = await mod.as.query(api.accessPoints.lotCard, { parkingAreaId: lotId });
+    expect(after?.name).toBe('North lot');
+    expect(after?.source).toBe('official');
+    expect(after?.edited?.by?.displayName).toBe('Matt Steinberg');
+    // Without `exact`, the guessed link to the lake not named stays.
+    expect(after?.bodies.map((x) => x.id).sort()).toEqual([a, b].sort());
+    // With `exact`, taking a lake out stops the lot serving it, guess or not.
+    await mod.as.mutation(api.accessPoints.setOfficialParking, {
+      parkingAreaId: lotId,
+      coord: card.coord,
+      name: 'North lot',
+      amenities: ['boat_ramp'],
+      waterBodyIds: [a],
+      exact: true,
+      expected: after?.expected,
+    });
+    const narrowed = await mod.as.query(api.accessPoints.lotCard, { parkingAreaId: lotId });
+    expect(narrowed?.bodies.map((x) => x.id)).toEqual([a]);
+    // Its undo puts the guessed link back, a guess again.
+    const edit = await newestOn(t, lotId);
+    await mod.as.mutation(api.undo.run, { actionId: edit._id });
+    const back = await t.run((ctx) =>
+      ctx.db
+        .query('parkingAreaBodies')
+        .withIndex('by_parking_area', (q) => q.eq('parkingAreaId', lotId))
+        .collect(),
+    );
+    expect(back.map((l) => [l.waterBodyId, l.inferred]).sort()).toEqual(
+      [
+        [a, false],
+        [b, true],
+      ].sort(),
+    );
+  });
+
+  test('two lot states compare by value, amenities and bodies in any order', () => {
+    const base = {
+      name: null,
+      amenities: ['trail', 'toilets'],
+      capacity: null,
+      fee: null,
+      waterBodyIds: ['b', 'a'] as unknown as Id<'waterBodies'>[],
+    };
+    expect(
+      sameLotState(base, {
+        ...base,
+        amenities: ['toilets', 'trail'],
+        waterBodyIds: ['a', 'b'] as unknown as Id<'waterBodies'>[],
+      }),
+    ).toBe(true);
+    expect(sameLotState(base, { ...base, capacity: 3 })).toBe(false);
+    expect(sameLotState(base, { ...base, name: 'x' })).toBe(false);
+  });
+});
+
+describe('a lot taken off the map', () => {
+  test('is hidden with its links and walks gone, its alert off every body, its row in both bodies’ History', async () => {
+    const { t, mod, a, b, lotId, putIns, alertId } = await seeded();
+    const card = await mod.as.query(api.accessPoints.lotCard, { parkingAreaId: lotId });
+    await expect(
+      mod.as.mutation(api.accessPoints.removeLot, { parkingAreaId: lotId, reason: '  ' }),
+    ).rejects.toThrow(/Say why/);
+    const answer = await mod.as.mutation(api.accessPoints.removeLot, {
+      parkingAreaId: lotId,
+      reason: 'The lot was sold',
+      expected: card?.expected,
+    });
+    expect(answer.putIns).toBe(2);
+    const lot = await t.run((ctx) => ctx.db.get(lotId));
+    expect(lot?.status).toBe('hidden');
+    const links = await t.run((ctx) =>
+      ctx.db
+        .query('parkingAreaBodies')
+        .withIndex('by_parking_area', (q) => q.eq('parkingAreaId', lotId))
+        .collect(),
+    );
+    expect(links).toEqual([]);
+    for (const id of putIns) {
+      const p = await t.run((ctx) => ctx.db.get(id));
+      expect(p?.parkingAreaId).toBeUndefined();
+      expect(p?.approachMeters).toBeUndefined();
+      expect(p?.approachPath).toBeUndefined();
+    }
+    // Off the skater's map: no lot, and its alert annotates neither lake; the alert itself stays.
+    for (const waterBodyId of [a, b]) {
+      const access = await t.query(api.accessPoints.accessForBody, { waterBodyId });
+      expect(access.parking).toEqual([]);
+      expect(access.alerts.map((x) => x.id)).not.toContain(alertId);
+      const history = await mod.as.query(api.bodyConsole.history, { waterBodyId });
+      expect(history.entries.some((e) => e.action === 'remove' && e.targetId === lotId)).toBe(true);
+    }
+    expect((await t.run((ctx) => ctx.db.get(alertId)))?.status).toBe('active');
+    // Already off: refused; a skater can't remove one.
+    await expect(
+      mod.as.mutation(api.accessPoints.removeLot, { parkingAreaId: lotId, reason: 'again' }),
+    ).rejects.toThrow(/already off the map/);
+    // An edit of a removed lot is refused.
+    await expect(
+      mod.as.mutation(api.accessPoints.setOfficialParking, {
+        parkingAreaId: lotId,
+        coord: { lat: 44.0105, lng: -72 },
+        amenities: [],
+        waterBodyIds: [a],
+      }),
+    ).rejects.toThrow(/removed from the map/);
+  });
+
+  test('an import finds it again and leaves it off, its paired launch with no walk', async () => {
+    const { t, mod, lotId } = await seeded();
+    await mod.as.mutation(api.accessPoints.removeLot, { parkingAreaId: lotId, reason: 'sold' });
+    const result = await t.mutation(internal.accessPoints.matchAndImportParking, {
+      lots: [
+        {
+          externalId: 'way/lot-1',
+          point: { lat: 44.0105, lng: -72 },
+          name: 'Back again',
+          amenities: [],
+          paired: true,
+        },
+      ],
+    });
+    expect(result.removedHeld).toBe(1);
+    const lot = await t.run((ctx) => ctx.db.get(lotId));
+    expect(lot?.status).toBe('hidden');
+    expect(lot?.name).toBeUndefined();
+    const putIn = await t.mutation(internal.accessPoints.matchAndImportPutIns, {
+      putIns: [
+        {
+          externalId: 'node/new-launch',
+          name: 'New launch',
+          point: { lat: 44.0101, lng: -72.001 },
+          parkingExternalId: 'way/lot-1',
+          approachMeters: 50,
+          approachRouted: true,
+        },
+      ],
+    });
+    expect(putIn.notes.some((n) => /removed from the map/.test(n.reason))).toBe(true);
+    const launched = await t.run((ctx) =>
+      ctx.db
+        .query('putIns')
+        .withIndex('by_external_id', (q) => q.eq('externalId', 'node/new-launch'))
+        .unique(),
+    );
+    expect(launched?.parkingAreaId).toBeUndefined();
+    expect(launched?.approachMeters).toBeUndefined();
+  });
+
+  test('its undo puts every link and walk back, and undoing that takes it off again', async () => {
+    const { t, mod, a, b, lotId, putIns, alertId } = await seeded();
+    await mod.as.mutation(api.accessPoints.removeLot, { parkingAreaId: lotId, reason: 'sold' });
+    const removal = await newestOn(t, lotId);
+    const offer = (row: Doc<'moderationActions'>) =>
+      t.run(async (ctx) => {
+        const me = await ctx.db.get(mod.id);
+        const fresh = await ctx.db.get(row._id);
+        if (!me || !fresh) throw new Error('missing');
+        return undoState(ctx, me, fresh, 'one');
+      });
+    expect(await offer(removal)).toEqual({ state: 'available', needsReason: false });
+    await mod.as.mutation(api.undo.run, { actionId: removal._id });
+    expect((await t.run((ctx) => ctx.db.get(lotId)))?.status).toBe('visible');
+    const links = await t.run((ctx) =>
+      ctx.db
+        .query('parkingAreaBodies')
+        .withIndex('by_parking_area', (q) => q.eq('parkingAreaId', lotId))
+        .collect(),
+    );
+    expect(links.map((l) => [l.waterBodyId, l.inferred]).sort()).toEqual(
+      [
+        [a, false],
+        [b, true],
+      ].sort(),
+    );
+    const one = await t.run((ctx) => ctx.db.get(putIns[0]));
+    expect(one?.parkingAreaId).toBe(lotId);
+    expect(one?.approachMeters).toBe(32);
+    expect(one?.approachRouted).toBe(true);
+    expect(one?.approachPath).toHaveLength(2);
+    const two = await t.run((ctx) => ctx.db.get(putIns[1]));
+    expect(two?.approachMeters).toBe(140);
+    expect(two?.approachRouted).toBe(false);
+    const access = await t.query(api.accessPoints.accessForBody, { waterBodyId: a });
+    expect(access.alerts.map((x) => x.id)).toContain(alertId);
+    // The restore's undo takes it off again, and asks why.
+    const restore = await newestOn(t, lotId);
+    expect(restore.action).toBe('restore');
+    expect(await offer(restore)).toEqual({ state: 'available', needsReason: true });
+    await mod.as.mutation(api.undo.run, { actionId: restore._id, reason: 'it was right' });
+    expect((await t.run((ctx) => ctx.db.get(lotId)))?.status).toBe('hidden');
+  });
+
+  test('a put-in linked elsewhere meanwhile keeps its new lot when the old one comes back', async () => {
+    const { t, mod, a, lotId, putIns } = await seeded();
+    await mod.as.mutation(api.accessPoints.removeLot, { parkingAreaId: lotId, reason: 'sold' });
+    const removal = await newestOn(t, lotId);
+    const other = await mod.as.mutation(api.accessPoints.setOfficialParking, {
+      coord: { lat: 44.0102, lng: -72.002 },
+      amenities: [],
+      waterBodyIds: [a],
+    });
+    await mod.as.mutation(api.accessPoints.setPutInAccess, {
+      putInId: putIns[0],
+      parkingAreaId: other,
+    });
+    await mod.as.mutation(api.undo.run, { actionId: removal._id });
+    expect((await t.run((ctx) => ctx.db.get(putIns[0])))?.parkingAreaId).toBe(other);
+    expect((await t.run((ctx) => ctx.db.get(putIns[1])))?.parkingAreaId).toBe(lotId);
+  });
+
+  test('a removal built on a lot that moved is refused, naming who moved it', async () => {
+    const { mod, matt, a, lotId } = await seeded();
+    const card = await mod.as.query(api.accessPoints.lotCard, { parkingAreaId: lotId });
+    await matt.as.mutation(api.accessPoints.setOfficialParking, {
+      parkingAreaId: lotId,
+      coord: { lat: 44.0105, lng: -72 },
+      name: 'Renamed',
+      amenities: ['boat_ramp'],
+      waterBodyIds: [a],
+    });
+    const refused = await mod.as
+      .mutation(api.accessPoints.removeLot, {
+        parkingAreaId: lotId,
+        reason: 'sold',
+        expected: card?.expected,
+      })
+      .catch((err) => err);
+    expect(refused.data).toMatchObject({ code: 'changed_meanwhile', by: 'Matt Steinberg' });
+  });
+});
