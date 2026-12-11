@@ -174,6 +174,41 @@ describe('the map pane and the keyboard', () => {
     const { container } = render(<Still />);
     expect(expectKeyboardOperable(container).length).toBeGreaterThan(0);
   });
+
+  it('makes the marks a tab opens something from into buttons — a click, Enter or Space', async () => {
+    const onPick = vi.fn();
+    const { container } = render(
+      <BodyMapStillView
+        bbox={MASCOMA_BOUNDS}
+        scene={MASCOMA_SCENE}
+        resetKey="access"
+        width={W}
+        height={H}
+        picks={{ prefix: 'putIn:', label: 'Open', onPick }}
+      />,
+    );
+    const marks = [
+      ...container.querySelectorAll<HTMLElement>('[data-slot="body-map-point"][role="button"]'),
+    ];
+    expect(marks.length).toBeGreaterThan(0);
+    expect(marks.every((m) => m.dataset.id?.startsWith('putIn:'))).toBe(true);
+    // Only the marks named: the body's other marks stay plain.
+    expect(
+      container.querySelectorAll('[data-slot="body-map-point"]:not([role="button"])').length,
+    ).toBeGreaterThan(0);
+    const first = marks[0] as HTMLElement;
+    await userEvent.click(first);
+    fireEvent.keyDown(first, { key: 'Enter' });
+    fireEvent.keyDown(first, { key: ' ' });
+    fireEvent.keyDown(first, { key: 'a' });
+    expect(onPick).toHaveBeenCalledTimes(3);
+    expect(onPick).toHaveBeenCalledWith(first.dataset.id);
+    expect(first.getAttribute('aria-label')).toMatch(/^Open/);
+    // The key runs the pick itself (not a click): the audit counts the picks.
+    expect(
+      expectKeyboardOperable(container, { ran: () => onPick.mock.calls.length }).length,
+    ).toBeGreaterThan(0);
+  });
 });
 
 describe('the rack’s width follows the rows it holds', () => {

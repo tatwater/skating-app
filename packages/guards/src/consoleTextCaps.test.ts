@@ -69,6 +69,10 @@ const NO_CAPPED_WRITE: Record<string, string> = {
     'a grid’s spacing in km: a number held to its bounds by min and max, and the write is the grid’s points, never this text',
   'components/admin/inbox/list/LaneFacets.tsx :: #1':
     'the filter menu’s search for a body or a person: a read, never refused for its length',
+  'components/admin/body/tabs/names/TownPins.tsx :: Find a town':
+    'the pin picker’s search for a town: a read, never refused for its length',
+  'components/admin/body/tabs/access/LotCard.tsx :: Capacity in cars':
+    'a lot’s capacity in cars: read as a whole number (five digits at most), never sent as text',
 };
 
 function files(path: string): string[] {

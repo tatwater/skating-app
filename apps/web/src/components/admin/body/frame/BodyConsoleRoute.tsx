@@ -113,6 +113,10 @@ export function BodyConsoleRoute({ registry = BODY_TAB_REGISTRY }: { registry?: 
     (lit: string | null) => go(searchFor(search, { lit }), true),
     [go, search],
   );
+  const lotPicks = useMemo(
+    () => ({ prefix: 'lot:', label: 'Open the lot', onPick: onLitChange }),
+    [onLitChange],
+  );
 
   const boost = useBoostCommit(bodyId);
   // History's filter and its Older pages (board 5.4 Body | History | Filters), for the left column.
@@ -238,6 +242,8 @@ export function BodyConsoleRoute({ registry = BODY_TAB_REGISTRY }: { registry?: 
                       // name opens at once, with no loading in between to remount the map.
                       resetKey={`${bodyId}:${tab}`}
                       mode={mode}
+                      // A lot's card opens from its mark on Access (board 5.4.4 Access | Edit a Lot).
+                      picks={tab === 'access' ? lotPicks : undefined}
                       foot={mapFoot(
                         data.mapFailures,
                         slot.Dock === undefined ? null : (
