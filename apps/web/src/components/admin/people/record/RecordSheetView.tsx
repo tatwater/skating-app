@@ -13,6 +13,8 @@ import { AskDialog } from '../person/AskDialog';
 import { PostChooser } from './PostChooser';
 import { RecordItem } from './RecordItem';
 import { RecordList } from './RecordList';
+import type { RecordLinkTo } from './RecordOpens';
+import type { OpensCan } from './recordLinks';
 import {
   ACTION_KEY,
   type ChoicesRead,
@@ -102,6 +104,10 @@ export type RecordSheetViewProps = {
   narrow?: boolean;
   /** Key hints on the levers; a fine pointer's, by default. */
   keys?: boolean;
+  /** The console pages the viewer may open from an item's *Opens* (8.10). */
+  opensCan?: OpensCan;
+  /** An *Opens* console link, as the router draws it. */
+  linkTo?: RecordLinkTo;
 };
 
 type Ask = {
@@ -165,12 +171,17 @@ function SheetBodyView({
   onUndoEnd,
   narrow: forced,
   keys: keysProp,
+  opensCan,
+  linkTo,
 }: RecordSheetViewProps) {
   const body = useRef<HTMLDivElement>(null);
   const pane = useRef<HTMLDivElement>(null);
   const fits = useColumnsFit(body, ['--size-list', '--size-inspector']);
   const narrow = forced ?? !fits;
-  const [shown, setShown] = useState<'list' | 'item'>('list');
+  // A sheet that opens on an item (Back from a link it followed) opens on it, list or not.
+  const [shown, setShown] = useState<'list' | 'item'>(() =>
+    narrow && selected !== null ? 'item' : 'list',
+  );
   // The window narrowing under an open item keeps its place: the item, not the list.
   const [wasNarrow, setWasNarrow] = useState(narrow);
   if (narrow !== wasNarrow) {
@@ -473,6 +484,8 @@ function SheetBodyView({
                 note={acting.noteOn(selected)}
                 onLever={press}
                 onUndoEnd={onUndoEnd}
+                {...(opensCan !== undefined && { opensCan })}
+                {...(linkTo !== undefined && { linkTo })}
               />
             )}
           </div>

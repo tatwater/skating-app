@@ -74,6 +74,7 @@ vi.mock('@/components/kit/toast', async (original) => ({
 
 import { viewerZone } from '@/lib/viewerZone';
 import { resetConsoleReads } from '../../reads/consoleReads';
+import { ITEM_HIDDEN, page, STANDING } from '../record/recordFixtures';
 import { PersonPane } from './PersonPane';
 import { NOW, ROB, ROB_HISTORY, ROB_TREND, SARAH_STATS, SEASON } from './personFixtures';
 import {
@@ -257,6 +258,73 @@ describe('the record', () => {
     mocks.results.set('people:person', undefined);
     rerender(<PersonPane userId={ROB_ID} />);
     expect(screen.getByRole('dialog')).toHaveTextContent('Nothing on the record');
+  });
+});
+
+describe('the record’s links (8.10)', () => {
+  const SITTING = {
+    tab: 'standing' as const,
+    kind: null,
+    selected: { targetType: 'report' as const, targetId: 'r4oct' },
+  };
+  function answerRecord() {
+    answer({
+      'contentRecord:recordPresence': { deleted: false, reversed: false, pending: [] },
+      'contentRecord:personVerdicts': page(STANDING),
+      'contentRecord:item': ITEM_HIDDEN,
+    });
+  }
+  const bodyLink = () =>
+    screen.queryByText('Open in Body')?.closest<HTMLAnchorElement>('a') ?? null;
+
+  it('Back to a sitting: the sheet is open as the page opens, on the item; closing it drops it', async () => {
+    answerRecord();
+    const onRecordClosed = vi.fn();
+    render(<PersonPane userId={ROB_ID} recordSitting={SITTING} onRecordClosed={onRecordClosed} />);
+    const sheet = await screen.findByRole('dialog');
+    await within(sheet).findByText('Opens');
+    expect(mocks.calls.get('contentRecord:item')).toEqual({
+      targetType: 'report',
+      targetId: 'r4oct',
+    });
+    await userEvent.click(within(sheet).getByRole('button', { name: /Close/ }));
+    expect(onRecordClosed).toHaveBeenCalledOnce();
+  });
+
+  it('a console link goes through the router, closes the sheet, and hands the page the sitting', async () => {
+    answerRecord();
+    const onFollowRecord = vi.fn();
+    const onRecordClosed = vi.fn();
+    render(
+      <PersonPane
+        userId={ROB_ID}
+        recordSitting={SITTING}
+        onFollowRecord={onFollowRecord}
+        onRecordClosed={onRecordClosed}
+      />,
+    );
+    await screen.findByText('Opens');
+    const link = bodyLink() as HTMLAnchorElement;
+    expect(link.getAttribute('href')).toBe(
+      `/admin/body/${encodeURIComponent('body-Mascoma Lake')}`,
+    );
+    await userEvent.click(link);
+    expect(onFollowRecord).toHaveBeenCalledWith({
+      sitting: SITTING,
+      to: { kind: 'body', bodyId: 'body-Mascoma Lake' },
+    });
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    // Closed for the page it leaves to: the sitting stays for Back.
+    expect(onRecordClosed).not.toHaveBeenCalled();
+  });
+
+  it('a viewer who can’t read a body gets no link to one', async () => {
+    answerRecord();
+    mocks.denied.add('body.read');
+    render(<PersonPane userId={ROB_ID} recordSitting={SITTING} />);
+    await screen.findByText('Opens');
+    expect(screen.getByText('Mascoma Lake', { selector: '[data-slot="record-opens-title"]' }));
+    expect(bodyLink()).toBeNull();
   });
 });
 

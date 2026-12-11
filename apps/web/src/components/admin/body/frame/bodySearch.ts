@@ -48,9 +48,16 @@ export type BodyConsoleSearch = {
 /**
  * Where `from` may point. The Corpus list is the console's own home for bodies; the old find-a-lake
  * page still links here while it stands, and a link from there returns there; an Inbox item's
- * *Open in Body →* returns to the item, its lane and filter in its search (`?lane=…&item=…`).
+ * *Open in Body →* returns to the item, its lane and filter in its search (`?lane=…&item=…`); a
+ * record sheet's, to the person with the sheet's sitting (`?record=…`).
  */
-export const RETURN_PATHS = ['/admin/corpus', '/admin/water', '/admin/inbox'] as const;
+export const RETURN_PATHS = [
+  '/admin/corpus',
+  '/admin/water',
+  '/admin/inbox',
+  // A person's record sheet's *Opens* (8.10): back to the person, the sheet on the same item.
+  '/admin/people',
+] as const;
 
 /** Where the place control and ⇧⏎ go when no `from` came with the link: the Corpus list. */
 export const DEFAULT_RETURN = '/admin/corpus';

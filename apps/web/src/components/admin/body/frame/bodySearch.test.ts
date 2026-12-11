@@ -45,6 +45,10 @@ describe('validateBodySearch', () => {
     expect(returnPathOf({ from: inbox })).toBe(inbox);
     // Only the Inbox itself: a look-alike prefix is not a way back.
     expect(validateBodySearch({ from: '/admin/inboxes' })).toEqual({});
+    // A person's record sheet's way back keeps the list's lane and the sheet's sitting.
+    const person = '/admin/people/u1?lane=suspended&record=standing.all.report.r1';
+    expect(validateBodySearch({ from: person })).toEqual({ from: person });
+    expect(validateBodySearch({ from: '/admin/peoples/u1' })).toEqual({});
   });
 
   it('opens on Shape and goes back to the default list without a param', () => {

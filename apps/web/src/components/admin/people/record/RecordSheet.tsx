@@ -1,13 +1,27 @@
 import { api } from '@skating/convex/api';
 import type { Id } from '@skating/convex/dataModel';
 import { useMutation } from 'convex/react';
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import {
+  cloneElement,
+  type MouseEvent,
+  type ReactElement,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 
 import { loaded, read, readState, useConsoleReadSet } from '../../reads/consoleReads';
 import { useMinuteNow } from '../../shell/presence';
 import { useUndo } from '../../shell/undo';
 import { firstName, personName } from '../person/personModel';
+import { plainLinkTo } from './RecordItem';
+import type { RecordLinkTo } from './RecordOpens';
 import { RecordSheetView } from './RecordSheetView';
+import type { RecordSitting } from './recordFollow';
+import type { OpensCan, RecordLink } from './recordLinks';
 import {
   countsPending,
   type EndingUndo,
@@ -41,6 +55,10 @@ import { type RecordServer, type RecordWriteResult, useRecordWrites } from './us
  * - **Standing's count and whether the record is being prepared** come from the person page, which
  *   already reads them (`people.person.hidden`, `contentRecord.recordPresence`); the counts by kind
  *   (`contentRecord.recordCounts`) are the sheet's own, read only while it is open.
+ * - **Following a console link from *Opens*** (8.10) closes the sheet and hands the sitting to
+ *   `onFollow`, which keeps it in the person's address so Back opens the sheet on the same item
+ *   (`initial`, the sitting a page opened with). A skater-app link opens a new tab and leaves the
+ *   sheet as it was; a link opened in a new tab (a modifier, the middle button) leaves it too.
  */
 export type RecordSheetProps = {
   open: boolean;
@@ -49,6 +67,14 @@ export type RecordSheetProps = {
   standing: StandingCount | null;
   pending: boolean;
   container?: HTMLElement | null;
+  /** The console pages the viewer may open from an item's *Opens*. */
+  opensCan?: OpensCan;
+  /** An *Opens* console link, as the router draws it. */
+  linkTo?: RecordLinkTo;
+  /** The sitting the sheet opens on when the page opened with one (Back from a link). */
+  initial?: RecordSitting | null;
+  /** A console link followed in place: where the sheet was, and where it goes. */
+  onFollow?: (follow: { sitting: RecordSitting; to: RecordLink }) => void;
 };
 
 export function RecordSheet(props: RecordSheetProps) {
@@ -77,14 +103,23 @@ export function RecordSheet(props: RecordSheetProps) {
     }
   }
   if (!props.open && !live) return null;
-  return <SheetSitting key={sitting} {...props} here={here} onClosed={() => setLive(false)} />;
+  return (
+    <SheetSitting
+      key={sitting}
+      {...props}
+      // Only a sitting open as the page opened (sitting 0) starts where a followed link left it.
+      initial={sitting === 0 ? (props.initial ?? null) : null}
+      here={here}
+      onClosed={() => setLive(false)}
+    />
+  );
 }
 
 /** The sitting's own state: the tab, the filter, the open item, the chooser, what was restored. */
-export function useSittingState() {
-  const [tab, setTab] = useState<RecordTab>('standing');
-  const [kind, setKind] = useState<RecordKind | null>(null);
-  const [selected, setSelected] = useState<Target | null>(null);
+export function useSittingState(initial: RecordSitting | null = null) {
+  const [tab, setTab] = useState<RecordTab>(initial?.tab ?? 'standing');
+  const [kind, setKind] = useState<RecordKind | null>(initial?.kind ?? null);
+  const [selected, setSelected] = useState<Target | null>(initial?.selected ?? null);
   const [chooser, setChooser] = useState<Target | null>(null);
   const [restored, setRestored] = useState<readonly Restored[]>([]);
   // An answer that superseded nothing hands back the same array: nothing redraws for it.
@@ -145,13 +180,42 @@ function SheetSitting({
   container,
   onClosed,
   here,
+  opensCan,
+  linkTo,
+  initial,
+  onFollow,
 }: RecordSheetProps & {
   here: () => boolean;
   onClosed: () => void;
 }) {
   const now = useMinuteNow();
-  const state = useSittingState();
+  const state = useSittingState(initial);
   const { tab, kind, selected, chooser } = state;
+  // A console link from *Opens*: followed in place, it closes the sheet and leaves the sitting with
+  // the page (`onFollow`); opened elsewhere (a modifier, another button), it leaves the sheet be.
+  const sheetLinkTo = useCallback<RecordLinkTo>(
+    (to) => {
+      const link = (linkTo ?? plainLinkTo)(to) as ReactElement<{
+        onClick?: (event: MouseEvent<HTMLAnchorElement>) => void;
+      }>;
+      return cloneElement(link, {
+        onClick: (event: MouseEvent<HTMLAnchorElement>) => {
+          link.props.onClick?.(event);
+          if (event.defaultPrevented || event.button !== 0) return;
+          if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+          // Handed on, the page closes the sheet as it goes (it keeps the sitting); else it closes
+          // here and the link goes on its own.
+          if (onFollow === undefined) {
+            onOpenChange(false);
+            return;
+          }
+          event.preventDefault();
+          onFollow({ sitting: { tab, kind, selected }, to });
+        },
+      });
+    },
+    [linkTo, onFollow, onOpenChange, tab, kind, selected],
+  );
   const userId = subject.userId;
 
   // Mounted only while open or sliding out: every read here is the open sheet's own.
@@ -286,6 +350,8 @@ function SheetSitting({
       choices={reads.choices}
       now={now}
       onAct={onAct}
+      {...(opensCan !== undefined && { opensCan })}
+      linkTo={sheetLinkTo}
       onUndoRestored={(r: Restored) => {
         if (r.undo === null) return;
         // A Report kept with its Post undoes the Post's restore: the dialog names the Post's.

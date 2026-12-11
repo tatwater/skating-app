@@ -337,10 +337,41 @@ function item(
     decisions: [],
     decisionsCapped: false,
     pending: [],
+    opens: opens(),
     ...o,
     published: (o.published ?? null) as unknown as ItemRead['published'],
   } as ItemRead;
 }
+
+type Opens = ItemRead['opens'];
+type OpensReport = Opens['reports'][number];
+
+/** Where an item opens (8.10): Mascoma Lake, no Report of its own to open through, no open flag. */
+const opens = (o: Partial<Opens> = {}): Opens => ({
+  body: { id: bodyId('Mascoma Lake'), name: 'Mascoma Lake', mergedFrom: null },
+  reports: [],
+  alertAt: null,
+  flags: { count: 0, capped: false, flagId: null },
+  ...o,
+});
+const onBody = (name: string, mergedFrom: string | null = null): Opens['body'] => ({
+  id: bodyId(name),
+  name,
+  mergedFrom,
+});
+const opensReport = (id: string, o: Partial<OpensReport> = {}): OpensReport =>
+  ({
+    id: id as Id<'reports'>,
+    at: at(9, 21, 15, 0),
+    status: 'visible',
+    waterBodyName: 'Mascoma Lake',
+    ...o,
+  }) as OpensReport;
+const flagged = (count: number): Opens['flags'] => ({
+  count,
+  capped: false,
+  flagId: 'flag-open-1' as Opens['flags']['flagId'],
+});
 
 function contentOf(kind: ItemRead['targetType'], d: Doc): ItemRead['content'] {
   const num = (k: string) => (typeof d[k] === 'number' ? (d[k] as number) : 0);
@@ -414,6 +445,10 @@ export const ITEM_DELETED = item({
   published: comment(),
   waterBodyName: 'Lake Morey',
   reportAuthor: LUC,
+  opens: opens({
+    body: onBody('Lake Morey'),
+    reports: [opensReport('rluc', { at: at(9, 20, 16, 30), waterBodyName: 'Lake Morey' })],
+  }),
   authorDeletedAt: at(9, 25, 8, 2),
   // Thirty days after the deletion, nothing else holding it.
   eraseAtIfReleased: at(10, 25, 8, 2),
@@ -432,6 +467,10 @@ export const ITEM_WITHDRAWN = item({
   }),
   waterBodyName: 'Lake Morey',
   reportAuthor: JAMIE,
+  opens: opens({
+    body: onBody('Lake Morey'),
+    reports: [opensReport('rjamie', { at: at(10, 9, 15, 0), waterBodyName: 'Lake Morey' })],
+  }),
   authorDeletedAt: at(10, 9, 22, 15),
   eraseAt: at(11, 8, 22, 15),
   can: { keep: yes(true) },
@@ -443,6 +482,8 @@ export const ITEM_ERASED = item({
   targetId: 'xerased',
   published: null,
   erasedAt: at(3, 6, 4, 0),
+  waterBodyName: 'Crystal Lake',
+  opens: opens({ body: onBody('Crystal Lake') }),
   decisions: [
     decision({
       kind: 'removed',
@@ -470,6 +511,13 @@ export const ITEM_POST = item({
     reportIds: ['m1', 'm2', 'm3'],
   },
   postReportCount: 3,
+  opens: opens({
+    reports: [
+      opensReport('m1', { at: at(9, 26, 15, 0), status: 'hidden' }),
+      opensReport('m2', { at: at(9, 27, 15, 0), status: 'removed' }),
+      opensReport('m3', { at: at(9, 27, 16, 0), status: 'removed' }),
+    ],
+  }),
   decisions: [
     decision({
       at: at(9, 26, 10, 0),
@@ -495,6 +543,7 @@ export const ITEM_UNDO_GONE = item({
   }),
   waterBodyName: null,
   reportAuthor: JAMIE,
+  opens: opens({ body: null, reports: [opensReport('rguess', { status: 'gone', at: null })] }),
   authorDeletedAt: at(9, 29, 7, 45),
   decisions: [
     decision({
@@ -566,6 +615,7 @@ export const ITEM_PHOTO = {
   ...item({
     targetType: 'report',
     targetId: 'ph_3',
+    opens: opens({ reports: [opensReport('rphoto', { at: at(10, 11, 14, 0) })] }),
     decisions: [decision({ kind: 'removed', reason: 'Children’s faces, close up' })],
     can: { restore: yes() },
   }),
@@ -587,3 +637,65 @@ export const ITEM_PHOTO_NONE = {
   content: { at: at(10, 11, 14, 22), text: null, thumbUrl: null },
   can: { restore: no('This was erased, so there is nothing left to act on.') },
 } as unknown as ItemRead;
+
+// ── Where an item opens (8.10) ───────────────────────────────────────────────────────────────
+
+/** A hazard pin hidden this winter: its lake's Hazards tab with the pin lit; the app shows none of it. */
+export const ITEM_HAZARD = item({
+  targetType: 'hazard',
+  targetId: 'hz_pressure',
+  published: {
+    _id: 'hz_pressure',
+    firstReportedAt: at(10, 6, 7, 30),
+    type: 'pressure_ridge',
+    description: 'Ridge from the point to the island, open water on the north side.',
+    subAreaName: 'North Bay',
+    moderationStatus: 'hidden',
+  },
+  decisions: [decision({ reason: 'Placed on the wrong bay' })],
+  can: { restore: yes() },
+});
+
+/** The same pin, up: it opens in the app too. */
+export const ITEM_HAZARD_UP = item({
+  ...ITEM_HAZARD,
+  published: { ...(ITEM_HAZARD.published as unknown as Doc), moderationStatus: 'visible' },
+  can: {},
+});
+
+/** An access alert at a named put-in: its lake's Access tab, the put-in lit. No app page. */
+export const ITEM_ALERT = item({
+  targetType: 'accessAlert',
+  targetId: 'aa_gate',
+  published: {
+    _id: 'aa_gate',
+    createdAt: at(10, 8, 9, 15),
+    reason: 'gate_locked',
+    note: 'Gate chained shut, no sign.',
+  },
+  opens: opens({ alertAt: { kind: 'putIn', id: 'pi_town', name: 'Town beach' } }),
+  decisions: [decision({ kind: 'removed', reason: 'The gate was open the same morning' })],
+  can: { overturn: yes() },
+});
+
+/** The same alert on a lake since merged into another: the link goes to the survivor. */
+export const ITEM_MERGED = item({
+  ...ITEM_ALERT,
+  waterBodyName: null,
+  opens: opens({
+    body: onBody('Mascoma Lake', 'Mascoma Lake (east basin)'),
+    alertAt: { kind: 'lot', id: 'lot_route4', name: null },
+  }),
+});
+
+/** A Report up, with open flags on it: one Inbox link. */
+export const ITEM_FLAGGED = item({
+  ...ITEM_RESTORED,
+  opens: opens({ flags: flagged(3) }),
+});
+
+/** Something its author deleted that open flags hold back from erasure. */
+export const ITEM_FLAGS_HOLD = item({
+  ...ITEM_WITHDRAWN,
+  opens: { ...ITEM_WITHDRAWN.opens, flags: flagged(2) },
+});

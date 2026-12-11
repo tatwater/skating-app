@@ -169,6 +169,47 @@ export const RECORD_WORDS = {
     `${days} ${days === 1 ? 'day' : 'days'} after ${first} deleted it. Who decided what, and why, stays here.`,
   erasedStays: 'Who decided what, and why, stays here.',
 
+  // ── Where it opens (8.10) ──
+  opens: {
+    title: 'Opens',
+    lake: 'Lake',
+    report: 'Report',
+    on: 'On',
+    author: 'Author',
+    hazard: 'Hazard',
+    flags: 'Flags',
+    openInBody: 'Open in Body',
+    openInPeople: 'Open in People',
+    openInInbox: 'Open in Inbox',
+    openReport: 'Open the report',
+    openHazard: 'Open the hazard',
+    erased: 'Erased · nothing left to open',
+    aReport: 'A report',
+    reportOf: (who: string) => `${who}’s report`,
+    mergedFrom: (name: string) => `Was on ${name}, since merged into it`,
+    hazardsTab: 'Its Hazards tab, this pin selected',
+    /** Coined where the put-in or lot has no name of its own. */
+    accessTab: (at: { kind: 'putIn' | 'lot'; name: string | null } | null) =>
+      at === null
+        ? 'Its Access tab'
+        : at.name !== null
+          ? `Its Access tab · ${at.name}`
+          : at.kind === 'lot'
+            ? 'Its Access tab, at its lot'
+            : 'Its Access tab, at its put-in',
+    /**
+     * Coined: the skater app shows only what is up, to staff too — the board's "so the app shows it
+     * to staff only" isn't what the app does.
+     */
+    notShown: {
+      hidden: 'Hidden, so the app doesn’t show it',
+      removed: 'Removed, so the app doesn’t show it',
+      deleted: 'Deleted, so the app doesn’t show it',
+    },
+    flagsOpen: (count: string, kind: string) => `${count} open on this ${kind}`,
+    holdErasure: 'They hold its erasure until they’re decided',
+  },
+
   // ── Its life ──
   life: 'Its life',
   lines: { up: 'Visible to skaters', down: 'Out of sight' },
