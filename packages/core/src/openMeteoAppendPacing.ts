@@ -120,10 +120,11 @@ export function coldFits(
 }
 
 /**
- * **What a press of the filter append may cost, at most** (real weighted calls), for *Run now*'s
- * refusal (D158): every cell's routine request, plus — when a cold start may be under way — what the
+ * **What a press of the filter append is expected to cost** (real weighted calls), for *Run now*'s
+ * refusal (D158): every cell's routine request, plus — when cold cells may be asked — the most the
  * cold budget can add over that (a cold request weighs twice a routine one, so it adds half its
- * weight; a cold cell the budget leaves for tomorrow costs nothing today, less than routine).
+ * weight; a cold cell the budget leaves for tomorrow costs nothing today, less than routine). Not a
+ * ceiling: a request that fails is asked once more (Ma35), and its retry is not in the figure.
  */
 export function appendCostBound(
   cells: number,

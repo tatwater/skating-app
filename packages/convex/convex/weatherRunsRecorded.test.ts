@@ -350,8 +350,9 @@ describe('the filter append through the dispatcher is one run (D349)', () => {
     runs = await runsOf(t, APPEND);
     expect(runs).toHaveLength(3);
     const cron = runs.find((r) => r.trigger === 'cron' && r._id !== live.runId);
-    // A cold start (no yesterday held): the 14-day append, its tick's own row.
-    expect(cron).toMatchObject({ outcome: 'ok', detail: '14-day append' });
+    // A cold start (no yesterday held): the routine reach named, the cells' cold reach on its own
+    // line (Ma40); its tick's own row.
+    expect(cron).toMatchObject({ outcome: 'ok', detail: '3-day append' });
     expect(cron?.chain).toBeUndefined();
     // The live run was never stepped into.
     const still = runs.find((r) => r._id === live.runId);
@@ -394,7 +395,7 @@ describe('the filter append through the dispatcher is one run (D349)', () => {
     expect(runs[0]).toMatchObject({
       outcome: 'failed',
       chain: { open: 0, steps: 0 },
-      counts: { pastDays: 14 },
+      counts: { pastDays: 3 },
     });
     expect(runs[0]?.error).toContain('the batch fell over');
     expect(runs[0]?.error).not.toContain('latitude');
@@ -442,11 +443,11 @@ describe('the gap repair through the dispatcher is one run over both tiers', () 
       partialDays: 2,
       partialFilled: 2,
       oldestPartialDay: ago(6),
-      // Each 503 is asked once more (Ma35).
-      calls: 6,
+      // Asked once each, a 503 too: the repair is itself the retry (Ma35).
+      calls: 4,
     });
     expect(run.counts?.partialStill ?? 0).toBe(0);
-    expect(urls.map(indexOf).sort((a, b) => a - b)).toEqual([0, 1, 4, 4, 50, 50]);
+    expect(urls.map(indexOf).sort((a, b) => a - b)).toEqual([0, 1, 4, 50]);
     expect(causeCounts(run)).toEqual({ serverError: 2 });
     const lines = await linesOf(t, run._id);
     expect(lines).toEqual(

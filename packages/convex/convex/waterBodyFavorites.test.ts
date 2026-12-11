@@ -1,5 +1,5 @@
 import { convexTest } from 'convex-test';
-import { describe, expect, test, vi } from 'vitest';
+import { afterEach, describe, expect, test, vi } from 'vitest';
 import { patchBody } from '../test/bodyFixtures';
 import { api, internal } from './_generated/api';
 import * as bodies from './lib/bodies';
@@ -86,6 +86,11 @@ async function seedBody(
   return body._id;
 }
 
+// A spy on `resolveSurvivor` is put back even when its test fails.
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
 describe('waterBodyFavorites.toggle', () => {
   test('requires authentication', async () => {
     const t = convexTestWithGeo();
@@ -168,7 +173,6 @@ describe('waterBodyFavorites.isFavorite / listForUser', () => {
     expect(list[0]).toMatchObject({ waterBodyId: survivor, name: 'Survivor' });
     // With no row of its own, the favorite is followed through its body.
     expect(resolved).toHaveBeenCalledTimes(1);
-    resolved.mockRestore();
   });
 
   test('listForUser reads each favorite’s map row, never its body (Ma191)', async () => {
@@ -182,7 +186,6 @@ describe('waterBodyFavorites.isFavorite / listForUser', () => {
     const list = await asUser.query(api.waterBodyFavorites.listForUser, {});
     expect(list.map((f) => f.name).sort()).toEqual(['Lake Fairlee', 'Lake Morey']);
     expect(resolved).not.toHaveBeenCalled();
-    resolved.mockRestore();
   });
 
   test('listForUser is empty when signed out', async () => {

@@ -505,6 +505,23 @@ describe('page', () => {
     await seedRun(t, APPEND, { counts: { cells: 1_250, weighted: 30_000, coldDeferred: 1_793 } });
     const midway = cronOf((await as.query(api.machineryWeather.page, { now: NOW })).crons, APPEND);
     expect(midway.expectedWeighted).toBeCloseTo(3_043 * 1.2 + COLD_START_WEIGHTED_PER_RUN / 2);
+    // A later run that left none, over fewer cells than the registry holds now: the walk added
+    // cells since, and a new cell is asked cold.
+    await seedRun(t, APPEND, {
+      startedAt: NOW - DAY / 2,
+      finishedAt: NOW - DAY / 2 + 30 * MINUTE,
+      counts: { cells: 2_243, weighted: 26_916 },
+    });
+    const grown = cronOf((await as.query(api.machineryWeather.page, { now: NOW })).crons, APPEND);
+    expect(grown.expectedWeighted).toBeCloseTo(3_043 * 1.2 + COLD_START_WEIGHTED_PER_RUN / 2);
+    // Every registered cell seen by it: warm again.
+    await seedRun(t, APPEND, {
+      startedAt: NOW - DAY / 4,
+      finishedAt: NOW - DAY / 4 + 30 * MINUTE,
+      counts: { cells: 3_043, weighted: 36_516 },
+    });
+    const seen = cronOf((await as.query(api.machineryWeather.page, { now: NOW })).crons, APPEND);
+    expect(seen.expectedWeighted).toBeCloseTo(3_043 * 1.2);
     // The bays: their last run's count of bays; hazard weather: its last run's weighted calls.
     await seedYesterday(t, 'browse');
     await seedRun(t, BAYS, { counts: { cells: 128, weighted: 1_536 } });

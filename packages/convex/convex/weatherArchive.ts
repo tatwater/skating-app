@@ -199,7 +199,11 @@ export const DIGEST_WINDOW_DAYS = COLD_CHAIN_MAX_SPAN_DAYS;
  * 92 days, arrives in seconds.
  */
 export const ARCHIVE_FETCH_TIMEOUT_MS = 45_000;
-/** Asks per request (Ma3, Ma35): one more after a timeout, a dropped connection, a 5xx or a cut-off answer. */
+/**
+ * Asks per request (Ma3, Ma35): one more after a timeout, a dropped connection, a 5xx or a cut-off
+ * answer. The gap repair's refetches ask once (`attempts: 1`): the repair is itself the retry, and its
+ * pace (`PARTIAL_REFETCH_PAUSE_MS`) and day budget count one request a cell.
+ */
 export const ARCHIVE_FETCH_ATTEMPTS = 2;
 /**
  * How long one append batch may spend starting cells (Ma35). Past it the batch ends where it got to
@@ -285,6 +289,7 @@ async function fetchLocalHourly(
   cell: WeatherCell,
   pastDays: number,
   pacer?: OpenMeteoPacer,
+  attempts: number = ARCHIVE_FETCH_ATTEMPTS,
 ): Promise<FetchedLocalHourly> {
   const days = Math.min(MAX_PAST_DAYS, Math.max(1, pastDays));
   const each = Math.round(openMeteoCallWeight(HOURLY_VARS.length, days + 1) * 10);
@@ -357,7 +362,7 @@ async function fetchLocalHourly(
 
   let json: UnixHourlyResponse | null = null;
   let last: { failure: FetchFailure; text: string; sent: boolean } | null = null;
-  for (let n = 1; n <= ARCHIVE_FETCH_ATTEMPTS; n++) {
+  for (let n = 1; n <= attempts; n++) {
     const got = await askOnce();
     if ('json' in got) {
       json = got.json;
@@ -368,10 +373,13 @@ async function fetchLocalHourly(
   }
   if (json === null) {
     const why = last ?? { failure: { empty: true }, text: 'no answer', sent: false };
-    // Unanswered (no status: a timeout, a dropped connection, a stalled body) after its retry:
-    // counted toward the run's stop, so a provider gone quiet ends the batch, recorded (Ma35).
-    if (why.sent && why.failure.status === undefined) pacer?.unansweredItem(why.failure, why.text);
-    else if (why.sent) pacer?.answered();
+    // No usable answer after its retry (a timeout, a dropped connection, a stalled body or a 5xx):
+    // counted toward the run's stop, so a provider that is down ends the run, recorded (Ma35). A
+    // refusal (a 4xx) is an answer: the provider is there.
+    const status = why.failure.status;
+    if (why.sent && (status === undefined || status >= 500)) {
+      pacer?.unansweredItem(why.failure, why.text);
+    } else if (why.sent) pacer?.answered();
     return failed(why.failure, why.text);
   }
   pacer?.answered();
@@ -1752,7 +1760,7 @@ export async function ingestCellDaysReported(
   tier: WeatherTier,
   cell: WeatherCell,
   pastDays: number,
-  options: { hourlyDays?: number; pacer?: OpenMeteoPacer } = {},
+  options: { hourlyDays?: number; pacer?: OpenMeteoPacer; attempts?: number } = {},
 ): Promise<{
   days: number | null;
   failure?: { failure: FetchFailure; text: string };
@@ -1760,12 +1768,40 @@ export async function ingestCellDaysReported(
   asks: number;
   fetchMs: number;
 }> {
-  const fetched = await fetchLocalHourly(ctx, cell, pastDays, options.pacer);
+  const fetched = await fetchLocalHourly(ctx, cell, pastDays, options.pacer, options.attempts);
   const meta = { weighted: fetched.weighted, asks: fetched.asks, fetchMs: fetched.fetchMs };
   const batch = fetched.batch;
   if (batch === null) {
     return { days: null, ...(fetched.failure ? { failure: fetched.failure } : {}), ...meta };
   }
+  try {
+    return await writeFetched(ctx, tier, cell, batch, options.hourlyDays, meta);
+  } catch (err) {
+    // What was asked rides the throw, so the run counts the retry too (`tallyIngestThrow`).
+    if (typeof err === 'object' && err !== null) Object.assign(err, { [ASKED]: meta });
+    throw err;
+  }
+}
+
+/** The key a thrown write carries its fetch's asks and weight under. */
+const ASKED = Symbol('archiveAsked');
+
+/** What a thrown write's fetch asked, when it says. */
+function askedOf(err: unknown): { asks: number; weighted: number } | null {
+  if (typeof err !== 'object' || err === null) return null;
+  const meta = (err as { [ASKED]?: { asks: number; weighted: number } })[ASKED];
+  return meta ?? null;
+}
+
+/** {@link ingestCellDaysReported}'s writes, for a fetch that came back with hours. */
+async function writeFetched(
+  ctx: ActionCtx,
+  tier: WeatherTier,
+  cell: WeatherCell,
+  batch: LocalHourlyBatch,
+  hourlyDays: number | undefined,
+  meta: { weighted: number; asks: number; fetchMs: number },
+): Promise<{ days: number; weighted: number; asks: number; fetchMs: number }> {
   const days = summarizeWeatherDays(batch.hours);
   if (days.length === 0) return { days: 0, ...meta };
   await asArchiveWrite(() =>
@@ -1784,9 +1820,7 @@ export async function ingestCellDaysReported(
     // Newest-first trim, +1 for the forecast day the request always carries: the chart reads
     // backwards from today, so if anything has to be dropped it is the far end of the window.
     const hourly =
-      options.hourlyDays === undefined
-        ? grouped
-        : grouped.slice(-Math.max(1, Math.ceil(options.hourlyDays) + 1));
+      hourlyDays === undefined ? grouped : grouped.slice(-Math.max(1, Math.ceil(hourlyDays) + 1));
     await asArchiveWrite(() =>
       ctx.runMutation(internal.weatherArchive.upsertWeatherHours, {
         cellKey: cell.key,
@@ -2066,8 +2100,11 @@ export const refreshTierDays = internalAction({
       let cellDays = days;
       if (coldSet.has(cell.cellKey)) {
         if (!coldFits(coldSpent, coldWeight)) {
-          // Not asked today: nothing is written, so tomorrow it is still cold, and asked first.
+          // Not asked today: nothing is written, so tomorrow it is still cold, and asked first. Its
+          // digest is rebuilt all the same — from no complete day it is cleared, never left
+          // describing last season's chain while the cell waits.
           tally.add('coldDeferred');
+          if (tier === 'filter' && !(await rebuildDigestFor(ctx, cell))) tally.add('digestFailed');
           continue;
         }
         coldSpent += coldWeight;
@@ -2201,10 +2238,14 @@ function tallyIngest(
   tally.add('daysWritten', res.days);
 }
 
-/** A cell whose ingest threw: its request was asked (and metered) before the write that threw. */
+/**
+ * A cell whose ingest threw: its requests were asked (and metered) before the write that threw — as
+ * many as the throw says (a retry is two), else one.
+ */
 function tallyIngestThrow(tally: StepTally, cellKey: string, pastDays: number, err: unknown): void {
-  tally.add('calls');
-  tally.add('weighted', archiveWeight(pastDays));
+  const asked = askedOf(err);
+  tally.add('calls', asked?.asks ?? 1);
+  tally.add('weighted', asked?.weighted ?? archiveWeight(pastDays));
   tally.add('cellsFailed');
   tally.fail(causedThrow(err), cellKey);
 }
@@ -2723,7 +2764,8 @@ async function refetchTallied(
       tier,
       { key: cell.cellKey, ...cell },
       spanDays,
-      pacer ? { pacer } : {},
+      // Asked once: the repair is itself the retry, and its pace counts one request a cell.
+      { attempts: 1, ...(pacer ? { pacer } : {}) },
     );
     tally.add('calls', res.asks);
     tally.add('weighted', res.weighted);
@@ -3100,16 +3142,10 @@ export async function maybeRefreshFilterTierHandler(
     }
   }
 
-  // Cold start? Yesterday is the newest day the sweep would ever have completed, so its absence
-  // means this tier holds nothing current — a season that just opened, or a sweep that has been
-  // down a while. Only the run's report reads it now (Ma40): which cells reach back is each cell's
-  // own question (`coldPlanOf`), asked by every run, so a cold start spread over days by the cold
-  // budget still reaches back for the cells it left — see `SEASON_OPEN_PAST_DAYS`.
-  const cold = !(await ctx.runQuery(internal.weatherArchive.tierHasDay, {
-    tier: 'filter',
-    dayMs: todayKey(now) - DAY_MS,
-  }));
-  const pastDays = cold ? SEASON_OPEN_PAST_DAYS : APPEND_PAST_DAYS;
+  // The routine reach is what the run says it asks (Ma40): which cells reach further back is each
+  // cell's own question (`coldPlanOf`), asked by every batch, and the run's cold line says how many
+  // did and how far — a season that just opened, a sweep down a while, or a walk's new cells alike.
+  const pastDays = APPEND_PAST_DAYS;
 
   // **Runs the first batch inline rather than scheduling it.** The sweep reschedules its own
   // remaining batches either way, so this costs exactly one batch of the same work the scheduled

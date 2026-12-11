@@ -824,8 +824,9 @@ describe('the filter append records one run of its whole chain (D349)', () => {
     standIn();
     await t.action(internal.weatherArchive.maybeRefreshFilterTier, {});
     await drain(t);
-    expect(steps()[0]?.lines?.[0]?.text).toBe('14-day append · 3,043 cells registered');
-    expect(rec.opens[0]).toMatchObject({ counts: { registry: 3043, pastDays: 14 } });
+    // The routine reach; the cells new to the archive say their own (Ma40).
+    expect(steps()[0]?.lines?.[0]?.text).toBe('3-day append · 3,043 cells registered');
+    expect(rec.opens[0]).toMatchObject({ counts: { registry: 3043, pastDays: 3 } });
     expect(summed().registry).toBeUndefined();
   });
 
@@ -1795,6 +1796,28 @@ describe('the edges of a run', () => {
     expect(summed()).toMatchObject({ cells: 2, cellsFailed: 2, calls: 2, weighted: 48 });
     expect([...mergedCauses().keys()]).toEqual(['writeFailed']);
     expect(rec.failures).toEqual([]);
+  });
+
+  test('a write that throws after a retry counts both requests, as the meter does (Ma35)', async () => {
+    const t = harness();
+    await openSeason(t);
+    await seedCells(t, 2);
+    // Cell 0's first ask answers 503, its retry answers; then its write throws.
+    let first = true;
+    const urls = standIn((i) => {
+      if (i !== 0 || !first) return null;
+      first = false;
+      return '503';
+    });
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    rec.writeThrows = true;
+    await t.action(internal.weatherArchive.maybeRefreshFilterTier, {});
+    await drain(t);
+    expect(urls).toHaveLength(3);
+    // Three requests at 2.4 each (×10), as metered: not one for the cell whose write threw.
+    expect(summed()).toMatchObject({ cells: 2, cellsFailed: 2, calls: 3, weighted: 72 });
+    const meter = await t.run((ctx) => ctx.db.query('externalApiCalls').collect());
+    expect(meter.reduce((n, r) => n + r.calls, 0)).toBe(3);
   });
 
   test('a refetch whose write throws is counted, and its partial days stay as they were', async () => {

@@ -10,6 +10,7 @@ import { convexTest } from 'convex-test';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { internal } from './_generated/api';
 import type { Doc } from './_generated/dataModel';
+import { UNANSWERED_HARD_STOP, UNANSWERED_TO_STOP } from './lib/openMeteo';
 import schema from './schema';
 import {
   APPEND_BATCH_BUDGET_MS,
@@ -174,6 +175,22 @@ describe('the cold budget (Ma40)', () => {
     const t = harness();
     await seedCells(t, 3);
     const day1 = dayOf(Date.now());
+    // Last season's digest on a cell that will wait: it must not outlive the wait.
+    await t.run((ctx) =>
+      ctx.db.insert('weatherCellDigests', {
+        cellKey: cellKey(1),
+        lat: 44,
+        lng: -72,
+        asOfDayMs: day1 - 250 * DAY_MS,
+        daysKnown: 30,
+        chains: [],
+        nightsBelow32F: 20,
+        nightsBelow20F: 10,
+        nightsBelow10F: 5,
+        nightsBelow0F: 1,
+        updatedAt: day1 - 250 * DAY_MS,
+      }),
+    );
     const calls = stand();
     // Room for one cold request (2.4) in what is left of the budget.
     await t.action(internal.weatherArchive.refreshTierDays, {
@@ -190,6 +207,14 @@ describe('the cold budget (Ma40)', () => {
     expect(await daysOf(t, 1)).toHaveLength(0);
     expect(await daysOf(t, 2)).toHaveLength(0);
     expect(await pending(t)).toHaveLength(0);
+    // Its digest rebuilt all the same: from no complete day, cleared.
+    const digest = await t.run((ctx) =>
+      ctx.db
+        .query('weatherCellDigests')
+        .withIndex('by_key', (q) => q.eq('cellKey', cellKey(1)))
+        .first(),
+    );
+    expect(digest).toBeNull();
 
     // The next day's run: the warm cell's routine three days; each cold cell back to the oldest day
     // the tier holds — fifteen days now, so it holds what the first cell does.
@@ -336,7 +361,11 @@ describe('the deadline and the retry (Ma35, Ma3)', () => {
     );
     await seedCells(t, 6);
     for (let i = 0; i < 6; i++) await seedWarm(t, i);
-    const calls = stand(() => timeoutError());
+    // A hung provider: each ask runs out its whole deadline.
+    const calls = stand(() => {
+      vi.setSystemTime(Date.now() + ARCHIVE_FETCH_TIMEOUT_MS);
+      return timeoutError();
+    });
     await t.action(internal.cronRuns.tickAction, { job: APPEND, trigger: 'cron' });
     await t.finishAllScheduledFunctions(vi.runAllTimers, 100);
     // Two asks each for the first three cells; the rest are never sent.
@@ -361,6 +390,36 @@ describe('the deadline and the retry (Ma35, Ma3)', () => {
       ).map((l) => l.text),
     );
     expect(lines.some((l) => l.startsWith('Stopped asking Open-Meteo'))).toBe(true);
+  });
+
+  test('a blip of a second fails its few cells, and the run goes on', async () => {
+    const t = harness();
+    await seedCells(t, 6);
+    for (let i = 0; i < 6; i++) await seedWarm(t, i);
+    // Three cells' connections dropped at once, twice each; then the provider is back.
+    const calls = stand((url) =>
+      indexOf(url) < UNANSWERED_TO_STOP ? new TypeError('fetch failed') : answer(url),
+    );
+    await t.action(internal.weatherArchive.refreshTierDays, {
+      tier: 'filter',
+      pastDays: APPEND_PAST_DAYS,
+    });
+    expect(calls.map((c) => indexOf(c.url))).toEqual([0, 0, 1, 1, 2, 2, 3, 4, 5]);
+    for (let i = 3; i < 6; i++) expect((await daysOf(t, i)).length).toBeGreaterThan(1);
+  });
+
+  test('a provider answering 5xx at once is asked no more after twenty cells in a row', async () => {
+    const t = harness();
+    await seedCells(t, UNANSWERED_HARD_STOP + 5);
+    for (let i = 0; i < UNANSWERED_HARD_STOP + 5; i++) await seedWarm(t, i);
+    const calls = stand(() => new Response('down', { status: 503 }));
+    await t.action(internal.weatherArchive.refreshTierDays, {
+      tier: 'filter',
+      pastDays: APPEND_PAST_DAYS,
+    });
+    // Each asked twice (the 5xx's retry), then the run stops: nothing scheduled after it.
+    expect(calls).toHaveLength(2 * UNANSWERED_HARD_STOP);
+    expect(await pending(t)).toHaveLength(0);
   });
 
   test('a batch that runs its budget ends where it got to, and the next goes on from there', async () => {

@@ -50,8 +50,18 @@ export function openMeteoRouteFromEnv(
   });
 }
 
-/** Items in a row whose requests went unanswered before a run stops asking (Ma35). */
+/**
+ * **When a run stops asking a provider that isn't answering** (Ma35): {@link UNANSWERED_TO_STOP}
+ * items in a row with no usable answer, once those misses span {@link UNANSWERED_SPAN_MS} — a
+ * provider that hangs (two deadlines an item) is stopped at the third — or
+ * {@link UNANSWERED_HARD_STOP} in a row however fast they came, for one that refuses connections at
+ * once. A blip of a second or two fails its few items and the run goes on.
+ */
 export const UNANSWERED_TO_STOP = 3;
+/** How long the misses in a row must span before {@link UNANSWERED_TO_STOP} of them stop a run. */
+export const UNANSWERED_SPAN_MS = 60_000;
+/** Misses in a row that stop a run however quickly they came. */
+export const UNANSWERED_HARD_STOP = 20;
 
 /** Why a pacer stopped: the failure and text every later request in its run is filed under. */
 interface PacerStop {
@@ -70,8 +80,9 @@ export class OpenMeteoPacer {
   /** The pause in progress, shared by every request that reaches the pacer while it runs. */
   private waiting: Promise<void> | null = null;
   private stoppedBy: PacerStop | null = null;
-  /** Items in a row whose requests went unanswered (`unansweredItem`). */
+  /** Items in a row whose requests went unanswered (`unansweredItem`), and when the first was. */
   private unanswered = 0;
+  private firstUnansweredAt = 0;
   private readonly sleep: (ms: number) => Promise<void>;
   private readonly random: () => number;
 
@@ -125,14 +136,23 @@ export class OpenMeteoPacer {
   }
 
   /**
-   * **One item whose request went unanswered** — timed out or unreachable, after its retry (Ma35).
-   * {@link UNANSWERED_TO_STOP} in a row stop the run, filed under the last: a provider that has
-   * stopped answering would otherwise cost every later item two deadlines each, until the action's
-   * limit killed the batch unrecorded. An answer of any kind ({@link answered}) resets the count.
+   * **One item with no usable answer** — timed out, unreachable or a 5xx, after its retry (Ma35).
+   * Enough in a row ({@link UNANSWERED_TO_STOP} over {@link UNANSWERED_SPAN_MS}, or
+   * {@link UNANSWERED_HARD_STOP}) stop the run, filed under the last: a provider that has stopped
+   * answering would otherwise cost every later item two requests (and, hung, two deadlines), until
+   * the action's limit killed the batch unrecorded. An answer of any kind ({@link answered}) resets
+   * the count.
    */
-  unansweredItem(failure: FetchFailure, text: string): void {
+  unansweredItem(failure: FetchFailure, text: string, now: number = Date.now()): void {
+    if (this.unanswered === 0) this.firstUnansweredAt = now;
     this.unanswered++;
-    if (this.unanswered >= UNANSWERED_TO_STOP) this.halt(failure, text);
+    const spanned = now - this.firstUnansweredAt >= UNANSWERED_SPAN_MS;
+    if (
+      (this.unanswered >= UNANSWERED_TO_STOP && spanned) ||
+      this.unanswered >= UNANSWERED_HARD_STOP
+    ) {
+      this.halt(failure, text);
+    }
   }
 
   /** An item that got an answer (good or a refusal): the provider is there. */
