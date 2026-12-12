@@ -35,7 +35,13 @@ import { v } from 'convex/values';
 import type { Doc } from './_generated/dataModel';
 import { query } from './_generated/server';
 import { requireCapability } from './lib/auth';
-import { cronDayWorkOf, isDayCounted } from './lib/cronDayCounts';
+import {
+  cronDayCountingSince,
+  cronDayWorkOf,
+  dayWhollyCounted,
+  isDayCounted,
+  isDayCountedFamily,
+} from './lib/cronDayCounts';
 import { literals } from './lib/validators';
 
 /** Today's run rows a read sums per cron at most: an hourly cron's day and its slack. */
@@ -117,14 +123,18 @@ export function familyDayOf(
   row: Pick<Doc<'cronDays'>, 'day' | 'jobs' | 'work' | 'counted'>,
   jobs: ReadonlySet<string>,
   family?: HealthFamily,
+  countingSince: number | null = null,
 ): FamilyDaysView['days'][number] {
-  // A family the day didn't count (its reports came later, B01-8i) has no history that day.
+  // A family the day didn't count (its reports came later, B01-8i) has no history that day. A
+  // day-counted family's day is checked against when counting began here too, so a row a build
+  // marked before the rollup knew it (the deploy day, a catch-up) still reads as missing history.
   const counted =
     row.work !== undefined &&
     (family === undefined ||
-      (row.counted === undefined
+      ((row.counted === undefined
         ? COUNTED_BEFORE_MARKER.has(family)
-        : row.counted.includes(family)));
+        : row.counted.includes(family)) &&
+        (!isDayCountedFamily(family) || dayWhollyCounted(countingSince, row.day))));
   return {
     day: row.day,
     work: (row.work ?? []).filter((w) => jobs.has(w.job)),
@@ -180,9 +190,10 @@ export const days = query({
       .take(before);
     const newest = await ctx.db.query('cronDays').withIndex('by_day').order('desc').first();
     const jobs = new Set(healthFamilyJobs(args.family));
+    const since = isDayCountedFamily(args.family) ? await cronDayCountingSince(ctx) : null;
     return {
       family: args.family,
-      days: rows.map((row) => familyDayOf(row, jobs, args.family)),
+      days: rows.map((row) => familyDayOf(row, jobs, args.family, since)),
       rolledUpThrough: newest?.day ?? null,
     };
   },
@@ -216,6 +227,9 @@ export const today = query({
       const done = todayWorkOf(job, spec, rows);
       if (done !== null) work.push(done);
     }
-    return { family: args.family, today: { day, work } };
+    // The day counting began on holds only part of its runs: a floor, as a rolled-up day reads.
+    const partial =
+      isDayCountedFamily(args.family) && !dayWhollyCounted(await cronDayCountingSince(ctx), day);
+    return { family: args.family, today: { day, work, ...(partial && { recorded: false }) } };
   },
 });

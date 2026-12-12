@@ -8,7 +8,8 @@
  *  - the one writer: nothing for a cron outside the families or an empty addition, insert then add;
  *  - the property: for any ticks and additions, a day's row equals its run rows — counts summed under
  *    the cron's spec, runs counted, worked = runs whose counts changed something;
- *  - the rollup copies a day's row into `cronDays.work` and marks the day counted for every family;
+ *  - the rollup copies a day's row into `cronDays.work` and marks the day counted for every family —
+ *    the four only once counting covered the day whole (not the day it began on, nor one before);
  *    a day rolled up before the marker is history only for the three families counted then.
  */
 
@@ -31,9 +32,11 @@ import { addToTickRun, recorder, type Tick } from './cronRuns';
 import {
   addToCronDay,
   CRON_DAY_COUNT_KEEP_DAYS,
+  cronDayCountingSince,
   cronDayOf,
   cronDayWorkOf,
   dayCountsOf,
+  dayWhollyCounted,
   isDayCounted,
   runChanged,
 } from './lib/cronDayCounts';
@@ -300,6 +303,10 @@ describe('the rollup reads the counter', () => {
     const y = TODAY - DAY;
     const [changed] = SPEC.changed;
     const key = changed as string;
+    // Counting began the day before: yesterday is wholly counted.
+    await t.run((ctx) =>
+      addToCronDay(ctx, ERASE, y - DAY + HOUR, { counts: {}, run: true, worked: false }),
+    );
     // Yesterday: three hourly runs of the erasure, by the recorder.
     for (const h of [1, 2, 3]) {
       await t.run((ctx) =>
@@ -381,6 +388,135 @@ describe('the rollup reads the counter', () => {
   });
 });
 
+describe('the day counting began on, and the days before it', () => {
+  const [changed] = SPEC.changed;
+  const key = changed as string;
+  const run = (t: T, at: number, n: number) =>
+    t.run((ctx) =>
+      recorder.recordTick(ctx, entryOf(ERASE), {
+        startedAt: at,
+        finishedAt: at + 1000,
+        trigger: 'cron',
+        report: { worked: true, counts: { [key]: n } },
+      }),
+    );
+  const cronDay = (t: T, day: number) =>
+    t.run((ctx) =>
+      ctx.db
+        .query('cronDays')
+        .withIndex('by_day', (q) => q.eq('day', day))
+        .first(),
+    );
+  const FOUR = new Set<string>(DAY_COUNTED_FAMILIES);
+
+  test('when counting began: the earliest counter row’s day, or none before any', async () => {
+    const t = harness();
+    expect(await t.run((ctx) => cronDayCountingSince(ctx))).toBeNull();
+    await run(t, TODAY + HOUR, 1);
+    await run(t, TODAY - 2 * DAY + 15 * HOUR, 1);
+    expect(await t.run((ctx) => cronDayCountingSince(ctx))).toBe(TODAY - 2 * DAY);
+    expect(dayWhollyCounted(null, TODAY)).toBe(false);
+    expect(dayWhollyCounted(TODAY - DAY, TODAY - DAY)).toBe(false);
+    expect(dayWhollyCounted(TODAY - DAY, TODAY)).toBe(true);
+  });
+
+  test('a deploy mid-day: that day is missing history for the four, rolled up and live; the next is whole', async () => {
+    const t = harness();
+    const y = TODAY - DAY;
+    // Counting began yesterday at 15:00 (the deploy); its runs before then were never counted.
+    await run(t, y + 15 * HOUR, 2);
+    await t.mutation(internal.cronRuns.tickMutation, { job: 'prune cron records' });
+    const row = await cronDay(t, y);
+    expect(row?.counted?.filter((f) => FOUR.has(f))).toEqual([]);
+    expect(row?.counted).toEqual(COUNTED_FAMILIES.filter((f) => !FOUR.has(f)));
+    // Its work is kept (a floor), but the family reads the day as not recorded.
+    expect(row?.work?.find((w) => w.job === ERASE)?.counts).toEqual({ [key]: 2 });
+    const admin = await seedAdmin(t);
+    const days = await admin.query(api.machineryFamily.days, { family: 'privacy', day: TODAY });
+    expect(days.days.find((d) => d.day === y)?.recorded).toBe(false);
+    // Retention, counted all along, is unaffected.
+    const retention = await admin.query(api.machineryFamily.days, {
+      family: 'retention',
+      day: TODAY,
+    });
+    expect(retention.days.find((d) => d.day === y)?.recorded).toBeUndefined();
+    // Today is wholly after the day counting began: live and whole.
+    await run(t, TODAY + HOUR, 1);
+    const today = await admin.query(api.machineryFamily.today, { family: 'privacy', day: TODAY });
+    expect(today.today.recorded).toBeUndefined();
+  });
+
+  test('the deploy day, live: a floor until it is over', async () => {
+    const t = harness();
+    await run(t, TODAY + HOUR, 3);
+    const admin = await seedAdmin(t);
+    const today = await admin.query(api.machineryFamily.today, { family: 'privacy', day: TODAY });
+    expect(today.today.recorded).toBe(false);
+    expect(today.today.work[0]?.counts).toEqual({ [key]: 3 });
+    // A family with no runs yet anywhere: nothing has been counted, so nothing is whole.
+    const lists = await admin.query(api.machineryFamily.today, { family: 'lists', day: TODAY });
+    expect(lists.today.recorded).toBe(false);
+    // Retention's live day is unaffected.
+    const retention = await admin.query(api.machineryFamily.today, {
+      family: 'retention',
+      day: TODAY,
+    });
+    expect(retention.today.recorded).toBeUndefined();
+  });
+
+  test('a catch-up: a day before counting began is missing history, never a recorded zero', async () => {
+    const t = harness();
+    const y = TODAY - DAY;
+    // Two days ago a cron ticked (so the rollup has a record); counting began only today.
+    await t.run((ctx) =>
+      recorder.recordTick(ctx, entryOf('prune cron records'), {
+        startedAt: y - DAY + HOUR,
+        finishedAt: y - DAY + HOUR + 1000,
+        trigger: 'cron',
+        report: { worked: false },
+      }),
+    );
+    await run(t, TODAY + HOUR, 1);
+    await t.mutation(internal.cronRuns.tickMutation, { job: 'prune cron records' });
+    for (const day of [y - DAY, y]) {
+      const row = await cronDay(t, day);
+      expect(row).not.toBeNull();
+      expect(row?.counted?.some((f) => FOUR.has(f))).toBe(false);
+    }
+    const admin = await seedAdmin(t);
+    const days = await admin.query(api.machineryFamily.days, { family: 'privacy', day: TODAY });
+    for (const d of days.days) expect(d.recorded).toBe(false);
+  });
+
+  test('a row a build marked whole before it knew when counting began still reads as missing', async () => {
+    const t = harness();
+    const y = TODAY - DAY;
+    // The build before this fix rolled up the deploy day with every family marked.
+    await run(t, y + 15 * HOUR, 2);
+    await t.run((ctx) =>
+      ctx.db.insert('cronDays', {
+        day: y,
+        jobs: [],
+        local: { failed: 0, stalled: 0 },
+        work: [{ job: ERASE, worked: 1, runs: 1, counts: { [key]: 2 }, capped: false }],
+        counted: [...COUNTED_FAMILIES],
+        computedAt: TODAY + 5 * MINUTE,
+        keepUntil: TODAY + 30 * DAY,
+      }),
+    );
+    const admin = await seedAdmin(t);
+    const days = await admin.query(api.machineryFamily.days, { family: 'privacy', day: TODAY });
+    expect(days.days.find((d) => d.day === y)?.recorded).toBe(false);
+    const pure = familyDayOf(
+      { day: y, jobs: [], work: [], counted: ['privacy'] },
+      new Set([ERASE]),
+      'privacy',
+      y,
+    );
+    expect(pure.recorded).toBe(false);
+  });
+});
+
 describe('a day rolled up before the four families counted', () => {
   const jobs = new Set([ERASE]);
   const work = [{ job: ERASE, worked: 1, runs: 1, counts: {}, capped: false }];
@@ -391,12 +527,15 @@ describe('a day rolled up before the four families counted', () => {
     expect(familyDayOf(old, new Set(), 'retention').recorded).toBeUndefined();
     expect(familyDayOf(old, new Set(), 'analytics').recorded).toBeUndefined();
     // With the marker, the families it names.
+    // With the marker, the families it names — once counting began before the day.
     const marked = { ...old, counted: ['privacy'] };
-    expect(familyDayOf(marked, jobs, 'privacy')).toEqual({ day: 0, work, trouble: [] });
-    expect(familyDayOf(marked, jobs, 'lists').recorded).toBe(false);
+    expect(familyDayOf(marked, jobs, 'privacy', -DAY)).toEqual({ day: 0, work, trouble: [] });
+    expect(familyDayOf(marked, jobs, 'privacy', 0).recorded).toBe(false);
+    expect(familyDayOf(marked, jobs, 'privacy', null).recorded).toBe(false);
+    expect(familyDayOf(marked, jobs, 'lists', -DAY).recorded).toBe(false);
     // A day with no work at all is missing for every family, marker or not.
-    expect(familyDayOf({ day: 0, jobs: [], counted: ['privacy'] }, jobs, 'privacy').recorded).toBe(
-      false,
-    );
+    expect(
+      familyDayOf({ day: 0, jobs: [], counted: ['privacy'] }, jobs, 'privacy', -DAY).recorded,
+    ).toBe(false);
   });
 });

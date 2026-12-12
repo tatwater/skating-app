@@ -167,9 +167,10 @@ describe('the counted crons', () => {
   test('the headroom grows by one range a counted cron, and its run rows or its one counter row', () => {
     const n = ROLLUP_COUNTED.size;
     const dayCounted = Object.keys(DAY_COUNTED_SPECS).length;
-    expect(ROLLUP_HEADROOM.databaseQueries).toBe(400 + n);
+    // And one range and row: the day counting began on.
+    expect(ROLLUP_HEADROOM.databaseQueries).toBe(401 + n);
     expect(ROLLUP_HEADROOM.documentsRead).toBe(
-      3_000 + (n - dayCounted) * (ROLLUP_RUNS_PER_JOB + 1) + dayCounted,
+      3_001 + (n - dayCounted) * (ROLLUP_RUNS_PER_JOB + 1) + dayCounted,
     );
   });
 });

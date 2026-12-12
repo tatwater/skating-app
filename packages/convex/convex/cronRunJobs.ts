@@ -59,7 +59,13 @@ import {
 } from './cronJobs';
 import { watchUnrecordedCrons } from './cronRuns';
 import { IMAGERY_CRON_JOBS } from './imageryLive';
-import { cronDayWorkOf, isDayCounted } from './lib/cronDayCounts';
+import {
+  cronDayCountingSince,
+  cronDayWorkOf,
+  dayWhollyCounted,
+  isDayCounted,
+  isDayCountedFamily,
+} from './lib/cronDayCounts';
 import { literals } from './lib/validators';
 import { FAMILY_COUNTED } from './machineryFamily';
 import { aerialFactsOf } from './machineryRuns';
@@ -160,8 +166,9 @@ const RUN_COUNTED = ROLLUP_COUNTED.size - DAY_COUNTED;
  * it the tick stops rolling and says so; the next tick goes on from the newest day written.
  */
 export const ROLLUP_HEADROOM = {
-  databaseQueries: 400 + ROLLUP_COUNTED.size,
-  documentsRead: 3_000 + RUN_COUNTED * (ROLLUP_RUNS_PER_JOB + 1) + DAY_COUNTED,
+  // And the day counting began on (one range, one row).
+  databaseQueries: 401 + ROLLUP_COUNTED.size,
+  documentsRead: 3_001 + RUN_COUNTED * (ROLLUP_RUNS_PER_JOB + 1) + DAY_COUNTED,
   bytesRead:
     8 * 1024 * 1024 +
     RUN_COUNTED * (ROLLUP_RUNS_PER_JOB + 1) * RUN_ROW_BYTES +
@@ -436,12 +443,17 @@ export async function rollupDay(ctx: MutationCtx, day: number, now: number): Pro
     );
     if (verdict.state === 'stalled') localStalled++;
   }
+  // A day-counted family's day is history only once counting covered it whole: the day it began
+  // (a deploy mid-day) and any day before it (a catch-up) are missing history, never zeros.
+  const countingSince = await cronDayCountingSince(ctx);
   await ctx.db.insert('cronDays', {
     day,
     jobs,
     local: { failed: localFailed, stalled: localStalled },
     work,
-    counted: [...COUNTED_FAMILIES],
+    counted: COUNTED_FAMILIES.filter(
+      (f) => !isDayCountedFamily(f) || dayWhollyCounted(countingSince, day),
+    ),
     computedAt: now,
     keepUntil: end + ROLLUP_KEEP_DAYS * DAY_MS,
   });

@@ -18,9 +18,9 @@
  * (`by_job_day`, two `eq`s) and one write a call; nothing for a cron outside the four families.
  */
 
-import { changedSomething, DAY_COUNTED_SPECS } from '@skating/core';
+import { changedSomething, DAY_COUNTED_FAMILIES, DAY_COUNTED_SPECS } from '@skating/core';
 import type { Doc } from '../_generated/dataModel';
-import type { MutationCtx } from '../_generated/server';
+import type { MutationCtx, QueryCtx } from '../_generated/server';
 
 const DAY_MS = 86_400_000;
 /** How long a row is kept: as long as the rollup's own rows (`cronDays`, 35 days). */
@@ -107,6 +107,33 @@ export async function addToCronDay(
     updatedAt: now,
   });
   return true;
+}
+
+/** Whether a family's days come from the counter (Privacy, Lists, People, Geometry). */
+export function isDayCountedFamily(family: string): boolean {
+  return (DAY_COUNTED_FAMILIES as readonly string[]).includes(family);
+}
+
+/**
+ * **The day counting began on** — the earliest counter row's day, one read (`by_keep_until`, whose
+ * order is the day's: every row keeps the same span), or `null` before any row. Counting began
+ * somewhere inside that day (a deploy mid-day, or the first run after it), so the day holds only
+ * part of its runs; and a day before it holds none of them. The rows are pruned at 35 days, past
+ * the 30-day window any page reads, so the earliest kept row stays before every day read once
+ * counting has run that long. A quiet stretch with no run anywhere can only make it later: a floor,
+ * never a day read as more complete than it was.
+ */
+export async function cronDayCountingSince(ctx: QueryCtx): Promise<number | null> {
+  const first = await ctx.db.query('cronDayCounts').withIndex('by_keep_until').first();
+  return first === null ? null : first.day;
+}
+
+/**
+ * Whether a UTC day is wholly counted (pure): it starts after the day counting began on. The day
+ * counting began, and every day before it, are not: their totals are floors, never recorded zeros.
+ */
+export function dayWhollyCounted(since: number | null, day: number): boolean {
+  return since !== null && day > since;
 }
 
 /** A counter row as a family day's work (pure): `capped` never, since every run was counted. */
