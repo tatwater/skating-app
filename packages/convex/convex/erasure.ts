@@ -440,7 +440,9 @@ export const PASS_NEED: Record<Erasable, number> = Object.fromEntries(
  *   (`cronRuns.addToTickRun`, `passes` + 1), which opens the run if the tick wrote none.
  * - **A start that follows another job** (`follows`: the erasure's end starting the settlement, the
  *   daily retry starting both hourly walks): no dispatcher records it, so its first pass adds its
- *   counts to a run at its own clock, opened when it changed something.
+ *   counts to a run at exactly its own clock, opened when it changed something — never the cron's
+ *   own tick run a few seconds before it (the two hourly crons tick seconds apart). Its
+ *   continuations carry `follows` with its clock, so they add to that run alone too.
  */
 export const passArgs = {
   /** The run this pass continues: its first pass's clock. */
@@ -449,16 +451,31 @@ export const passArgs = {
   follows: v.optional(v.boolean()),
 };
 
-/** A pass's place in its run, from its arguments and its own clock. */
-export type PassPlace = { tickAt: number; dispatched: boolean; continues: boolean };
+/**
+ * A pass's place in its run, from its arguments and its own clock. `exact`: its run starts at exactly
+ * `tickAt` (a follower's own clock), so no other run inside the continuation window is its.
+ */
+export type PassPlace = {
+  tickAt: number;
+  dispatched: boolean;
+  continues: boolean;
+  exact: boolean;
+};
 
 export function passPlaceOf(args: { tickAt?: number; follows?: boolean }, now: number): PassPlace {
   return {
     tickAt: args.tickAt ?? now,
     dispatched: args.tickAt === undefined && args.follows !== true,
     continues: args.tickAt !== undefined,
+    exact: args.follows === true,
   };
 }
+
+/** A continuation's place, as it is handed on: its run's clock, and whether that clock is exact. */
+const nextPlace = (place: PassPlace) => ({
+  tickAt: place.tickAt,
+  ...(place.exact && { follows: true }),
+});
 
 /**
  * A pass's report under its cron's spec, and — for any pass the dispatcher doesn't record — its counts
@@ -473,7 +490,13 @@ async function reportPass(
   const report = cronReportOf(PRIVACY_COUNTS[job], counts);
   if (!place.dispatched) {
     const added = report.counts ?? {};
-    await addToTickRun(ctx, job, place.tickAt, place.continues ? { ...added, passes: 1 } : added);
+    await addToTickRun(
+      ctx,
+      job,
+      place.tickAt,
+      place.continues ? { ...added, passes: 1 } : added,
+      place.exact ? { exact: true } : {},
+    );
   }
   return report;
 }
@@ -605,7 +628,7 @@ export const eraseDue = internalMutation({
       if (more) {
         await ctx.scheduler.runAfter(0, internal.erasure.eraseDue, {
           cutoff,
-          tickAt: place.tickAt,
+          ...nextPlace(place),
           ...(pageSize !== undefined ? { pageSize } : {}),
         });
       } else {
@@ -810,7 +833,7 @@ export const settleOwed = internalMutation({
         ) {
           await ctx.scheduler.runAfter(0, internal.erasure.settleOwed, {
             cutoff,
-            tickAt: place.tickAt,
+            ...nextPlace(place),
             ...seam,
           });
           return await end(true);

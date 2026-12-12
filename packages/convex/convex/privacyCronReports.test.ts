@@ -158,16 +158,30 @@ describe('the specs', () => {
   });
 
   test('a pass’s place: the tick reports, a continuation adds, a follower records itself', () => {
-    expect(passPlaceOf({}, 5)).toEqual({ tickAt: 5, dispatched: true, continues: false });
+    expect(passPlaceOf({}, 5)).toEqual({
+      tickAt: 5,
+      dispatched: true,
+      continues: false,
+      exact: false,
+    });
     expect(passPlaceOf({ tickAt: 3 }, 5)).toEqual({
       tickAt: 3,
       dispatched: false,
       continues: true,
+      exact: false,
     });
     expect(passPlaceOf({ follows: true }, 5)).toEqual({
       tickAt: 5,
       dispatched: false,
       continues: false,
+      exact: true,
+    });
+    // A follower's continuation: its own run's clock, exactly.
+    expect(passPlaceOf({ tickAt: 3, follows: true }, 5)).toEqual({
+      tickAt: 3,
+      dispatched: false,
+      continues: true,
+      exact: true,
     });
   });
 });
@@ -282,6 +296,29 @@ describe('settle photos erasure let go of', () => {
     const [run] = await runsOf(t, SETTLE);
     expect(near(run?.startedAt)).toBe(true);
     expect(run?.counts).toMatchObject({ steps: 5, deleted: 1 });
+  });
+
+  test('a follower seconds after the cron’s own tick is its own run, never folded into the tick’s', async () => {
+    const t = harness();
+    await seedOwed(t, 1);
+    await tick(t, SETTLE);
+    await drain(t);
+    const [own] = await runsOf(t, SETTLE);
+    expect(own).toBeDefined();
+    // The erasure's end, five seconds on, starts the settlement as a follower with more owed.
+    vi.setSystemTime(T0 + 5_000);
+    await seedOwed(t, 2);
+    await t.mutation(internal.erasure.settleOwed, { follows: true, pageSize: 1 });
+    await drain(t);
+    const runs = await runsOf(t, SETTLE);
+    expect(runs).toHaveLength(2);
+    const follower = runs.find((r) => r._id !== own?._id);
+    expect(follower?.startedAt).toBeGreaterThanOrEqual(T0 + 5_000);
+    expect(follower?.startedAt).toBeLessThan(T0 + 6_000);
+    expect(follower?.counts?.deleted).toBeGreaterThan(0);
+    // The tick's own run kept only what the tick did.
+    const ownAfter = runs.find((r) => r._id === own?._id);
+    expect(ownAfter?.counts).toEqual(own?.counts);
   });
 
   test('owed nothing: no run', async () => {
