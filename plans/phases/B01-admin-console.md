@@ -14633,6 +14633,15 @@ Reports.
   written with a replace just before the link is followed), so the Body console's and the Inbox's
   own way back (`from`) returns to it too; `/admin/people` joins the Body console's return paths.
   Closing the sheet drops it; a reload while it is open reopens it.
+- **The cross-review (2026-12-12).** An address is anyone's to type, so the sheet's item read
+  names whose record it is (`item`'s `subjectUserId`): an item someone else wrote reads `null`,
+  as one never written, and the sheet shows it as not found and drops the sitting from the
+  address. Each *Opens* link is gated at the server by the page it opens (`body.read`:
+  the body's id, its survivor and an alert's put-in or lot; `inbox.read`: the flag), so a viewer
+  without one gets the lake by the name the pane already says, and the flags' count. A merge
+  too big to refresh the loser's library row in its own transaction queues it, and the row
+  stands until the minute cron drains it, so a library row is trusted only while nothing is
+  queued for its body.
 - **Smaller calls.** *They hold its erasure until they're decided* shows only on something its
   author deleted; the comment's *Author* row is a person (a circle) per the standing rule; a photo
   verdict opens through its Report (not drawn); the board's town line under the lake isn't drawn
