@@ -22,6 +22,18 @@ export const BODY_HISTORY_GROUPS = [
 ] as const;
 export type BodyHistoryGroup = (typeof BODY_HISTORY_GROUPS)[number];
 
+/**
+ * **The kinds a body's History offers**: only those its links can fill. A body's History holds the
+ * rows `auditBodyLinks` ties to it — on the body, its bays, landmarks, put-ins, features, requests,
+ * place names, flags on it and the lots that serve it — never a row on a hazard, a pattern, a report,
+ * a post, a comment, a photo or an access alert. So *Hazards* is never offered here (it could only
+ * ever be empty), and *Access* and *The record* hold what is linked. Whether those rows should be
+ * linked to the body's History is the founder's to decide (new link writes and a backfill).
+ */
+export const BODY_HISTORY_OFFERED: readonly BodyHistoryGroup[] = BODY_HISTORY_GROUPS.filter(
+  (g) => g !== 'hazards',
+);
+
 /** The kinds of change on a person, in the order the control shows them. */
 export const PERSON_HISTORY_GROUPS = ['discipline', 'standing', 'role', 'record'] as const;
 export type PersonHistoryGroup = (typeof PERSON_HISTORY_GROUPS)[number];

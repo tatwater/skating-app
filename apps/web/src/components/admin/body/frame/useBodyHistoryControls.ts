@@ -1,6 +1,6 @@
 import { api } from '@skating/convex/api';
 import type { Id } from '@skating/convex/dataModel';
-import { BODY_HISTORY_GROUPS } from '@skating/core';
+import { BODY_HISTORY_OFFERED } from '@skating/core';
 import { useMemo, useState } from 'react';
 import { useRole } from '@/lib/useRole';
 import { viewerZone } from '@/lib/viewerZone';
@@ -25,7 +25,7 @@ export function useBodyHistoryControls(bodyId: string): HistoryControls<HistoryA
   const { can } = useRole();
   const audit = can('audit.read') && ID_SHAPE.test(bodyId);
   const waterBodyId = bodyId as Id<'waterBodies'>;
-  const { filter, setFilter } = useHistoryFilterUrl(BODY_HISTORY_GROUPS);
+  const { filter, setFilter } = useHistoryFilterUrl(BODY_HISTORY_OFFERED);
   const [panelOpen, setPanelOpen] = useState(false);
   const now = useClockFor(bodyId);
   const args = useMemo(
@@ -56,7 +56,7 @@ export function useBodyHistoryControls(bodyId: string): HistoryControls<HistoryA
   if (!audit) return null;
   return {
     ...pages,
-    groups: BODY_HISTORY_GROUPS,
+    groups: BODY_HISTORY_OFFERED,
     who: { people, machine: who?.machine ?? false },
     panelOpen,
     setPanelOpen,

@@ -1,4 +1,4 @@
-import { BODY_HISTORY_GROUPS } from '@skating/core';
+import { BODY_HISTORY_OFFERED } from '@skating/core';
 import {
   type HistoryFilterSearch,
   historyParamsOf,
@@ -119,7 +119,7 @@ export function validateBodySearch(raw: Record<string, unknown>): BodyConsoleSea
   if (typeof raw.landmarkAsk === 'string' && ARRIVAL_ID.test(raw.landmarkAsk))
     out.landmarkAsk = raw.landmarkAsk;
   if (typeof raw.mouth === 'string' && ARRIVAL_ID.test(raw.mouth)) out.mouth = raw.mouth;
-  return { ...out, ...validateHistorySearch(raw, BODY_HISTORY_GROUPS) };
+  return { ...out, ...validateHistorySearch(raw, BODY_HISTORY_OFFERED) };
 }
 
 /** The open tab. */

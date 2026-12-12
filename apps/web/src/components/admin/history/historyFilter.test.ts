@@ -142,32 +142,32 @@ describe('the words', () => {
   });
 
   it('says plainly what matched nothing', () => {
-    expect(noMatchWords({ ...NO_FILTER, what: 'hazards', when: 'last30' }, 'this lake', null)).toBe(
-      'Nothing was done to this lake’s hazards in the last 30 days.',
+    expect(noMatchWords({ ...NO_FILTER, what: 'access', when: 'last30' }, 'this body', null)).toBe(
+      'No Access changes in this body’s History in the last 30 days.',
     );
     expect(
       noMatchWords({ ...NO_FILTER, who: 'machine', when: 'season' }, 'this person', null),
-    ).toBe('Nothing was done to this person by the machine this season.');
-    expect(noMatchWords({ ...NO_FILTER, who: 'u1' }, 'this lake', 'Sarah Lin')).toBe(
-      'Nothing was done to this lake by Sarah.',
+    ).toBe('No changes in this person’s History by the machine this season.');
+    expect(noMatchWords({ ...NO_FILTER, who: 'u1' }, 'this body', 'Sarah Lin')).toBe(
+      'No changes in this body’s History by Sarah.',
     );
-    expect(noMatchWords({ ...NO_FILTER, who: 'u1' }, 'this lake', null)).toBe(
-      'Nothing was done to this lake by that staffer.',
+    expect(noMatchWords({ ...NO_FILTER, who: 'u1' }, 'this body', null)).toBe(
+      'No changes in this body’s History by that staffer.',
     );
     expect(
       noMatchWords(
         { ...NO_FILTER, when: 'range', from: '2026-09-01', to: '2026-09-02' },
-        'this lake',
+        'this body',
         null,
       ),
-    ).toBe('Nothing was done to this lake from 1 Sep 2026 to 2 Sep 2026.');
+    ).toBe('No changes in this body’s History from 1 Sep 2026 to 2 Sep 2026.');
     expect(
       noMatchWords(
         { ...NO_FILTER, when: 'range', from: '2026-09-01', to: '2026-09-01' },
-        'this lake',
+        'this body',
         null,
       ),
-    ).toBe('Nothing was done to this lake on 1 Sep 2026.');
+    ).toBe('No changes in this body’s History on 1 Sep 2026.');
   });
 
   it('heads a list with a count only when its read was whole', () => {

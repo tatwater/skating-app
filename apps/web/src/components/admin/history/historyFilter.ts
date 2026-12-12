@@ -219,18 +219,15 @@ export function filterSummary(filter: HistoryFilter, whoName: string | null): st
 }
 
 /**
- * The empty filter's second line: what was looked for, plainly ("Nothing was done to this lake's
- * hazards in the last 30 days."). `subject` is the page's own ("this lake", "this person").
+ * The empty filter's second line: what was looked for, plainly ("No Access changes in this body's
+ * History in the last 30 days.") — what History holds, never a claim about what was done.. `subject` is the page's own ("this lake", "this person").
  */
 export function noMatchWords(
   filter: HistoryFilter,
   subject: string,
   whoName: string | null,
 ): string {
-  const what =
-    filter.what === null
-      ? subject
-      : `${subject}’s ${HISTORY_GROUP_LABELS[filter.what].toLowerCase()}`;
+  const what = filter.what === null ? '' : ` ${HISTORY_GROUP_LABELS[filter.what]}`;
   const who =
     filter.who === null
       ? ''
@@ -238,7 +235,8 @@ export function noMatchWords(
         ? ' by the machine'
         : ` by ${whoName === null ? 'that staffer' : firstName(whoName)}`;
   const when = whenPhrase(filter);
-  return `Nothing was done to ${what}${who}${when === null ? '' : ` ${when}`}.`;
+  // About History, never the world: a body's History doesn't hold every row that concerns it.
+  return `No${what} changes in ${subject}’s History${who}${when === null ? '' : ` ${when}`}.`;
 }
 
 /**

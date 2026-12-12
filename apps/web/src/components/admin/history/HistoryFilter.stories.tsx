@@ -1,4 +1,4 @@
-import { BODY_HISTORY_GROUPS } from '@skating/core';
+import { BODY_HISTORY_OFFERED } from '@skating/core';
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { useState } from 'react';
 import { expect, userEvent, within } from 'storybook/test';
@@ -84,7 +84,7 @@ function Column({
     total: capped ? null : ROWS.length,
     older: capped ? () => {} : null,
     olderPending: false,
-    groups: BODY_HISTORY_GROUPS,
+    groups: BODY_HISTORY_OFFERED,
     who: { people: WHO, machine: true },
     panelOpen,
     setPanelOpen,
@@ -129,7 +129,7 @@ export const KindAndStaffer: Story = {
 
 /** Nothing matches: said plainly, with the way out. */
 export const NothingMatches: Story = {
-  args: { initial: { ...NO_FILTER, what: 'hazards', when: 'last30' } },
+  args: { initial: { ...NO_FILTER, what: 'access', when: 'last30' } },
 };
 
 /** A range of two days, the panel open. */

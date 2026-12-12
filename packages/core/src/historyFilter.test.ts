@@ -2,6 +2,7 @@ import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import {
   BODY_HISTORY_GROUPS,
+  BODY_HISTORY_OFFERED,
   bodyHistoryGroupOf,
   compareHistoryRows,
   groupNeedsTarget,
@@ -46,6 +47,12 @@ describe('history groups', () => {
     expect(personHistoryGroupOf('set_posting_permission')).toBe('standing');
     expect(personHistoryGroupOf('hide')).toBe('record');
     expect(personHistoryGroupOf('set_moderator_towns')).toBeNull();
+  });
+
+  it('offers on a body only the kinds its History can fill', () => {
+    // A hazard's, a pattern's rows are never linked to a body's History: never offered there.
+    expect(BODY_HISTORY_OFFERED).toEqual(['names', 'places', 'access', 'standing', 'record']);
+    expect(BODY_HISTORY_OFFERED).not.toContain('hazards');
   });
 
   it('labels every group and tells the two lists apart', () => {

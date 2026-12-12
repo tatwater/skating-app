@@ -123,7 +123,7 @@ describe('the rest of the parts', () => {
     render(
       <>
         <HistoryFilterSummary text="Places · by Teagan" onClear={onClear} />
-        <HistoryNoMatch words="Nothing was done to this lake’s hazards." onClear={onClear} />
+        <HistoryNoMatch words="No Access changes in this body’s History." onClear={onClear} />
       </>,
     );
     expect(screen.getByText('Places · by Teagan')).toBeInTheDocument();

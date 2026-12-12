@@ -108,12 +108,12 @@ describe('History, filtered', () => {
   });
 
   it('nothing matches: said plainly, with the way out', () => {
-    const filter: HistoryFilter = { ...NO_FILTER, what: 'hazards', when: 'last30' };
+    const filter: HistoryFilter = { ...NO_FILTER, what: 'access', when: 'last30' };
     draw(controls({ filter, on: true, view: { rows: [], capped: false } }));
     expect(screen.getByText('0 of 31')).toBeInTheDocument();
     expect(screen.getByText('No changes match')).toBeInTheDocument();
     expect(
-      screen.getByText('Nothing was done to this body’s hazards in the last 30 days.'),
+      screen.getByText('No Access changes in this body’s History in the last 30 days.'),
     ).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Clear the filter' })).toBeInTheDocument();
   });

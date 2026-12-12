@@ -85,7 +85,9 @@ describe('a person’s History, filtered', () => {
         view: { rows: [], capped: false },
       }),
     );
-    expect(screen.getByText('Nothing was done to this person by the machine.')).toBeInTheDocument();
+    expect(
+      screen.getByText('No changes in this person’s History by the machine.'),
+    ).toBeInTheDocument();
     unmount();
     const older = vi.fn();
     draw(controls({ view: { rows: ROWS, capped: true }, older }));
