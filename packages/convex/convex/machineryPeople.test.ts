@@ -372,9 +372,11 @@ describe('parked', () => {
     const out = await admin.query(api.machineryPeople.parked, {});
     expect(out.count).toEqual({ n: 1, capped: false });
     expect(out.maxTries).toBe(3);
+    // The list's key is the mirror row's own id, never the profile's (which `userId` gates).
+    expect(out.people[0]?.key).not.toBe(luc);
     expect(out.people).toEqual([
       {
-        key: luc,
+        key: expect.any(String),
         userId: luc,
         name: 'Luc Pelletier',
         handle: 'luc',

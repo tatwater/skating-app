@@ -294,7 +294,10 @@ export const resets = query({
 // ── parked ──────────────────────────────────────────────────────────────────────────────────────
 
 export type PeopleParkedView = PeoplePersonView & {
-  /** The mirror's key (the profile's id): the list's key. */
+  /**
+   * The mirror row's own id: the list's key. Never the mirror's `key` (the profile's id), which would
+   * carry the person past the `people.read` gate that nulls `userId`.
+   */
   key: string;
   /** When the suspension ended, from the person's People row (`null`: unseen, or the row gone). */
   suspendedUntil: number | null;
@@ -331,7 +334,7 @@ export const parked = query({
       const person = seesPeople && userId !== null ? await rowOf(ctx, userId) : null;
       const until = person?.suspendedUntil;
       people.push({
-        key: row.key,
+        key: row._id,
         ...personViewOf(userId, person, seesPeople),
         suspendedUntil: until !== undefined && until > 0 && until < OPEN_ENDED ? until : null,
         tries: row.attempts,
