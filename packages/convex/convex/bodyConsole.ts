@@ -51,7 +51,7 @@ import type { Doc, Id } from './_generated/dataModel';
 import { type QueryCtx, query } from './_generated/server';
 import type { BodyRefView } from './inbox';
 import type { ModerationAction } from './lib/audit';
-import { auditLinksOnBody } from './lib/auditReads';
+import { auditLinksOnBody, historyActorOf } from './lib/auditReads';
 import { requireCapability } from './lib/auth';
 import { resolveSurvivor } from './lib/bodies';
 import { geoFactsOf, placesOf, townNamesOf, townRowsOf, townsWithStateOf } from './lib/bodyGeo';
@@ -333,10 +333,16 @@ export const history = query({
     group: v.optional(literals(BODY_HISTORY_GROUPS)),
     from: v.optional(v.number()),
     to: v.optional(v.number()),
-    actor: v.optional(v.union(v.id('profiles'), v.literal(MACHINE_ACTOR))),
+    // A person's id or the machine; anything else is dropped (`whoDropped`), never a failed read.
+    actor: v.optional(v.string()),
     before: v.optional(historyCursorV),
   },
-  handler: async (ctx, args) => historyPage(ctx, await requireCapability(ctx, 'audit.read'), args),
+  handler: async (ctx, { actor: raw, ...args }) => {
+    const viewer = await requireCapability(ctx, 'audit.read');
+    const { actor, dropped } = historyActorOf(ctx, raw);
+    const page = await historyPage(ctx, viewer, { ...args, ...(actor ? { actor } : {}) });
+    return dropped ? { ...page, whoDropped: true as const } : page;
+  },
 });
 
 /** Links a filtered page reads per body at most before it says where to go on (the body's own). */
@@ -418,6 +424,10 @@ export async function historyPage(
     before?: HistoryCursor;
   },
 ) {
+  // No index holds an actor with a verb or the body alone (`auditLinksOnBody`): asked for, refused.
+  if (actor !== undefined && (action !== undefined || bodyOnly === true)) {
+    throw new ConvexError('History reads one person’s changes, or one verb, but not both at once.');
+  }
   // Held to one row and the most; a missing or non-finite limit is the default.
   const n = Number.isFinite(limit)
     ? Math.min(HISTORY_MAX, Math.max(1, Math.floor(limit as number)))

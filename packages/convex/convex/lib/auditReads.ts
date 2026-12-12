@@ -6,7 +6,7 @@
  * are the ones `auditRowsOn` reads for that `waterbody` target. {@link auditTargetLabel} — the name a
  * row's target goes by, for the feed.
  */
-import { SCOPE_ALL } from '@skating/core';
+import { MACHINE_ACTOR, SCOPE_ALL } from '@skating/core';
 import type { Doc, Id } from '../_generated/dataModel';
 import type { QueryCtx } from '../_generated/server';
 import type { ModerationAction, ModerationTargetType } from './audit';
@@ -117,12 +117,28 @@ export function auditRowsOn(
 }
 
 /**
+ * History's *Who* as the page passes it (`?hwho=`), normalized once at the edge: the machine, a
+ * well-formed person id, or — anything else, a hand-edited link's included — `dropped`, so the read
+ * goes on without it (and says so) rather than fail the whole History on a validator error.
+ */
+export function historyActorOf(
+  ctx: QueryCtx,
+  raw: string | undefined,
+): { actor?: Id<'profiles'> | typeof MACHINE_ACTOR; dropped: boolean } {
+  if (raw === undefined) return { dropped: false };
+  if (raw === MACHINE_ACTOR) return { actor: MACHINE_ACTOR, dropped: false };
+  const id = ctx.db.normalizeId('profiles', raw);
+  return id === null ? { dropped: true } : { actor: id, dropped: false };
+}
+
+/**
  * The audit rows that concern one body, newest first, as their links (`auditBodyLinks`) — **one rule
  * for every reader** of a body's history: `bodyConsole.history` reads it once per body in the merge
  * chain, and with `bodyOnly` it holds the rows `moderation.listActions` reads for that `waterbody`
  * target (tested to agree). With a verb, its index range; with `bodyOnly`, the rows on the body
  * itself; with an actor, that actor's rows (History's *Who*) — never a filter over a page already
- * capped. `window` bounds the instants in the same range.
+ * capped. No index holds an actor with a verb or the body alone, so that pairing is refused, never
+ * read as the actor's rows alone. `window` bounds the instants in the same range.
  */
 export function auditLinksOnBody(
   ctx: QueryCtx,
@@ -147,6 +163,9 @@ export function auditLinksOnBody(
       : from.lte('createdAt', window.hi);
   };
   if (actor !== undefined) {
+    if (action !== undefined || bodyOnly === true) {
+      throw new Error('auditLinksOnBody: an actor reads with no verb and not the body alone');
+    }
     return ctx.db
       .query('auditBodyLinks')
       .withIndex('by_body_actor_time', (q) =>

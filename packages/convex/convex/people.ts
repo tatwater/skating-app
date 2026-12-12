@@ -54,7 +54,7 @@ import { ConvexError, v } from 'convex/values';
 import type { Doc, Id } from './_generated/dataModel';
 import { type QueryCtx, query } from './_generated/server';
 import { GATE_EVENT_RETENTION_DAYS } from './analyticsRollup';
-import { auditTargetLabels, targetKey } from './lib/auditReads';
+import { auditTargetLabels, historyActorOf, targetKey } from './lib/auditReads';
 import { hasCapability, isSuspendedNow, requireCapability } from './lib/auth';
 import { readVerdictCounts, VERDICT_COUNT_CAP } from './lib/contentVerdicts';
 import {
@@ -1547,6 +1547,45 @@ export function mergeSources(
   return { rows: merged.slice(0, limit), capped: anyCapped || merged.length > limit };
 }
 
+/**
+ * How far back a source read, by the instants of its items: `null` when it read to its end; the
+ * last item whose rows it read when it stopped after one; one past the item it stopped at when it
+ * stopped before reading any item's rows (everything strictly newer is known — none of its own);
+ * and `Infinity` (nothing known) only when it couldn't list a single item.
+ */
+export function sourceHorizon(
+  cut: boolean,
+  lastAt: number | undefined,
+  unreadAt: number | undefined,
+): number | null {
+  if (!cut) return null;
+  if (lastAt !== undefined) return lastAt;
+  return unreadAt !== undefined ? unreadAt + 1 : Number.POSITIVE_INFINITY;
+}
+
+/**
+ * Where the next *Older* page starts: past the last row shown; for a page that kept none, past the
+ * latest instant every source read to. A page that got no further than the instant it began at (one
+ * instant holding more than a source's scan, none matching, or the budget spent on that instant's
+ * first item) steps past that instant, so *Older* never offers the page it is on, nor rows a page
+ * before it showed. `null` at the end, or when nothing tells where.
+ */
+export function olderCursor(
+  capped: boolean,
+  last: { createdAt: number; id: string } | undefined,
+  horizon: number,
+  before: HistoryCursor | undefined,
+): HistoryCursor | null {
+  if (!capped) return null;
+  if (last !== undefined) return { at: last.createdAt, id: last.id };
+  const top = before === undefined ? horizon : Math.min(horizon, before.at);
+  if (top <= 0) return null;
+  if (before !== undefined && top >= before.at) {
+    return before.at > 1 ? { at: before.at - 1, id: '￿' } : null;
+  }
+  return { at: top, id: '￿' };
+}
+
 /** The verbs a staffer's own skater life writes: never a decision (the founder, 2026-11-14). */
 const SKATER_ACTIONS: ReadonlySet<string> = new Set([
   'author_delete',
@@ -1578,11 +1617,13 @@ export const history = query({
     group: v.optional(literals(PERSON_HISTORY_GROUPS)),
     from: v.optional(v.number()),
     to: v.optional(v.number()),
-    actor: v.optional(v.union(v.id('profiles'), v.literal(MACHINE_ACTOR))),
+    // A person's id or the machine; anything else is dropped (`whoDropped`), never a failed read.
+    actor: v.optional(v.string()),
     before: v.optional(historyCursorV),
   },
-  handler: async (ctx, { userId: raw, limit, group, from, to, actor, before }) => {
+  handler: async (ctx, { userId: raw, limit, group, from, to, actor: who, before }) => {
     const viewer = await requireCapability(ctx, 'audit.read');
+    const { actor, dropped: whoDropped } = historyActorOf(ctx, who);
     const userId = profileIdOf(ctx, raw);
     if (userId === null) return null;
     const budget = queryBudget(ctx);
@@ -1617,11 +1658,13 @@ export const history = query({
     ) => {
       const rows: Audit[] = [];
       let last: T | undefined;
+      let unread: T | undefined;
       let cut = read.capped;
       for (const item of read.rows) {
         const got = await rowsOf(item);
         if (got === undefined) {
           cut = true;
+          unread = item;
           break;
         }
         rows.push(...got);
@@ -1629,7 +1672,11 @@ export const history = query({
       }
       sources.push({
         rows,
-        horizon: cut ? (last === undefined ? Number.POSITIVE_INFINITY : atOf(last)) : null,
+        horizon: sourceHorizon(
+          cut,
+          last === undefined ? undefined : atOf(last),
+          unread === undefined ? undefined : atOf(unread),
+        ),
       });
     };
     const one = async (id: Id<'moderationActions'> | undefined) => {
@@ -1711,22 +1758,34 @@ export const history = query({
           .take(k),
       );
       const verb = status === 'actioned' ? 'resolve_flag' : 'dismiss_flag';
-      await source(
-        flags,
-        (f) => f.resolvedAt ?? f.createdAt,
-        async (flag) => {
-          const row = await budget.measured('moderationAction', () =>
-            ctx.db
-              .query('moderationActions')
-              .withIndex('by_target_action', (q) =>
-                q.eq('targetType', 'contentFlag').eq('targetId', flag._id).eq('action', verb),
-              )
-              .order('desc')
-              .first(),
-          );
-          return row === undefined ? undefined : row === null ? [] : [row];
-        },
-      );
+      const decidingRow = async (flag: Doc<'contentFlags'>) => {
+        const row = await budget.measured('moderationAction', () =>
+          ctx.db
+            .query('moderationActions')
+            .withIndex('by_target_action', (q) =>
+              q.eq('targetType', 'contentFlag').eq('targetId', flag._id).eq('action', verb),
+            )
+            .order('desc')
+            .first(),
+        );
+        return row === undefined ? undefined : row === null ? [] : [row];
+      };
+      await source(flags, (f) => f.resolvedAt ?? f.createdAt, decidingRow);
+      // A flag decided before `resolvedAt` was kept sorts before every instant, so a narrowed range
+      // never reaches it: read on its own (the unfiltered page reaches it by its own order), its
+      // deciding row matched by that row's instant like every other.
+      if (narrowed) {
+        const undated = await takeCapped(budget, 'contentFlag', take, (k) =>
+          ctx.db
+            .query('contentFlags')
+            .withIndex('by_subject_status', (q) =>
+              q.eq('subjectUserId', userId).eq('status', status).eq('resolvedAt', undefined),
+            )
+            .order('desc')
+            .take(k),
+        );
+        await source(undated, (f) => f.createdAt, decidingRow);
+      }
     }
 
     const visible = withoutHiddenGrantRows(
@@ -1747,13 +1806,7 @@ export const history = query({
       0,
       ...sources.map((s) => (s.horizon === null || !Number.isFinite(s.horizon) ? 0 : s.horizon)),
     );
-    const next: HistoryCursor | null = !capped
-      ? null
-      : last !== undefined
-        ? { at: last.createdAt, id: last.id }
-        : horizon > 0
-          ? { at: horizon, id: '￿' }
-          : null;
+    const next = olderCursor(capped, last, horizon, before);
     return {
       rows: shaped,
       capped,
@@ -1762,6 +1815,8 @@ export const history = query({
       /** Flags older than the subject stamp aren't found by person until its backfill has run. */
       pending: (stored.flagSubjectsReady ? [] : ['flagSubjects']) as PeopleBackfill[],
       createdAt: target.createdAt,
+      /** The *Who* asked for was no one's id, so the page reads without it. */
+      ...(whoDropped ? { whoDropped: true as const } : {}),
     };
   },
 });

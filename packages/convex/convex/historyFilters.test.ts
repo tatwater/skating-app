@@ -9,6 +9,7 @@ import { convexTest } from 'convex-test';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { api, internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
+import { olderCursor, sourceHorizon } from './people';
 import schema from './schema';
 
 const modules = import.meta.glob('./**/*.*s');
@@ -283,6 +284,40 @@ describe('a body’s History, filtered', () => {
     ).rejects.toThrow();
   });
 
+  test('a Who that names no one is dropped, not a failed read; an actor with a verb is refused', async () => {
+    const { teagan, id } = await lakeWithHistory();
+    const forged = await teagan.as.query(api.bodyConsole.history, {
+      waterBodyId: id,
+      actor: 'not_a_person',
+      limit: 10,
+    });
+    expect(forged.entries).toHaveLength(10);
+    expect(forged).toMatchObject({ whoDropped: true });
+    const plain = await teagan.as.query(api.bodyConsole.history, { waterBodyId: id, limit: 10 });
+    expect(plain.entries.map((e) => e.id)).toEqual(forged.entries.map((e) => e.id));
+    expect('whoDropped' in plain).toBe(false);
+    // The lake's own id is well formed, but not a person's.
+    const wrongTable = await teagan.as.query(api.bodyConsole.history, {
+      waterBodyId: id,
+      actor: id,
+    });
+    expect(wrongTable).toMatchObject({ whoDropped: true });
+    await expect(
+      teagan.as.query(api.bodyConsole.history, {
+        waterBodyId: id,
+        actor: teagan.id,
+        action: 'set_water_body_name',
+      }),
+    ).rejects.toThrow('not both at once');
+    await expect(
+      teagan.as.query(api.bodyConsole.history, {
+        waterBodyId: id,
+        actor: 'machine',
+        bodyOnly: true,
+      }),
+    ).rejects.toThrow('not both at once');
+  });
+
   test('a link written before links carried their actor is filled by the backfill', async () => {
     const { t, teagan, id } = await lakeWithHistory();
     await t.run(async (ctx) => {
@@ -401,6 +436,11 @@ describe('a person’s History, filtered', () => {
     const none = await teagan.as.query(api.people.history, { userId: kate.id, actor: 'machine' });
     expect(none?.rows).toEqual([]);
     expect(none?.next).toBeNull();
+    expect(none?.whoDropped).toBeUndefined();
+    // A Who that names no one is dropped, and the page says so.
+    const forged = await teagan.as.query(api.people.history, { userId: kate.id, actor: 'zzz' });
+    expect(forged?.rows).toHaveLength(30);
+    expect(forged?.whoDropped).toBe(true);
     const seen: string[] = [];
     let before: HistoryCursor | undefined;
     for (let i = 0; i < 20; i++) {
@@ -416,6 +456,99 @@ describe('a person’s History, filtered', () => {
     }
     expect(seen).toHaveLength(20);
     expect(new Set(seen).size).toBe(20);
+  });
+
+  test('an instant holding more rows than a scan, none matching, never holds Older in place', async () => {
+    const t = harness();
+    const teagan = await person(t, 'Teagan Atwater');
+    const kate = await person(t, 'Kate', 'member');
+    const rows: Row[] = [{ action: 'suspend', at: NOW - 10 * MIN, actorId: teagan.id }];
+    for (let i = 0; i < 150; i++) {
+      rows.push({ action: 'grant_role', at: NOW - 5 * MIN, actorId: teagan.id });
+    }
+    await log(t, 'user', kate.id, rows);
+    const cursors: (HistoryCursor | null)[] = [];
+    const seen: string[] = [];
+    let before: HistoryCursor | undefined;
+    for (let i = 0; i < 10; i++) {
+      const page = await teagan.as.query(api.people.history, {
+        userId: kate.id,
+        group: 'discipline',
+        ...(before ? { before } : {}),
+      });
+      seen.push(...(page?.rows.map((r) => r.action) ?? []));
+      cursors.push(page?.next ?? null);
+      if (!page?.next) break;
+      before = page.next;
+    }
+    expect(seen).toEqual(['suspend']);
+    // Every cursor is older than the one before it.
+    const moved = cursors.filter((c): c is HistoryCursor => c !== null);
+    for (let i = 1; i < moved.length; i++) {
+      expect(compareHistoryRows(moved[i - 1] as HistoryCursor, moved[i] as HistoryCursor)).toBe(-1);
+    }
+  });
+
+  test('a flag decided before its decision instant was kept is reached when narrowed', async () => {
+    const t = harness();
+    const teagan = await person(t, 'Teagan Atwater');
+    const kate = await person(t, 'Kate', 'member');
+    await t.run(async (ctx) => {
+      const flagId = await ctx.db.insert('contentFlags', {
+        flaggerId: teagan.id,
+        targetType: 'user',
+        targetId: kate.id,
+        reason: 'spam',
+        status: 'dismissed',
+        subjectUserId: kate.id,
+        createdAt: NOW - 50 * MIN,
+      });
+      await ctx.db.insert('moderationActions', {
+        action: 'dismiss_flag',
+        targetType: 'contentFlag',
+        targetId: flagId,
+        reason: 'Sample',
+        actorId: teagan.id,
+        createdAt: NOW - 40 * MIN,
+      });
+    });
+    const plain = await teagan.as.query(api.people.history, { userId: kate.id });
+    expect(plain?.rows.map((r) => r.action)).toEqual(['dismiss_flag']);
+    const record = await teagan.as.query(api.people.history, { userId: kate.id, group: 'record' });
+    expect(record?.rows.map((r) => r.action)).toEqual(['dismiss_flag']);
+    const inWindow = await teagan.as.query(api.people.history, {
+      userId: kate.id,
+      from: NOW - 45 * MIN,
+      to: NOW - 35 * MIN,
+    });
+    expect(inWindow?.rows.map((r) => r.action)).toEqual(['dismiss_flag']);
+    const outside = await teagan.as.query(api.people.history, {
+      userId: kate.id,
+      from: NOW - 30 * MIN,
+    });
+    expect(outside?.rows).toEqual([]);
+  });
+
+  test('where a source stopped, and where Older starts from it', () => {
+    expect(sourceHorizon(false, 5, undefined)).toBeNull();
+    expect(sourceHorizon(true, 5, 4)).toBe(5);
+    // Stopped before reading its first item's rows: everything newer than that item is known.
+    expect(sourceHorizon(true, undefined, 7)).toBe(8);
+    expect(sourceHorizon(true, undefined, undefined)).toBe(Number.POSITIVE_INFINITY);
+    const row = { createdAt: 9, id: 'k' };
+    expect(olderCursor(false, row, 3, undefined)).toBeNull();
+    expect(olderCursor(true, row, 3, undefined)).toEqual({ at: 9, id: 'k' });
+    expect(olderCursor(true, undefined, 3, undefined)).toEqual({ at: 3, id: '￿' });
+    expect(olderCursor(true, undefined, 0, undefined)).toBeNull();
+    // Got no further than where it began: steps past that instant, never back over it.
+    expect(olderCursor(true, undefined, 3, { at: 3, id: '￿' })).toEqual({
+      at: 2,
+      id: '￿',
+    });
+    expect(olderCursor(true, undefined, 3, { at: 3, id: 'k' })).toEqual({ at: 2, id: '￿' });
+    expect(olderCursor(true, undefined, 4, { at: 3, id: 'k' })).toEqual({ at: 2, id: '￿' });
+    expect(olderCursor(true, undefined, 2, { at: 3, id: 'k' })).toEqual({ at: 2, id: '￿' });
+    expect(olderCursor(true, undefined, 1, { at: 1, id: 'k' })).toBeNull();
   });
 
   test('unfiltered, the first page reads as before and says where Older starts', async () => {
