@@ -30,11 +30,19 @@
  * the next pass walks forward with no cursor; `pageSize` is the test seam for that continuation.
  */
 
-import { POST_MAX_REPORTS, postPhotoIds } from '@skating/core';
+import {
+  type CronReport,
+  cronReportOf,
+  POST_MAX_REPORTS,
+  PRIVACY_COUNTS,
+  type PrivacyJob,
+  postPhotoIds,
+} from '@skating/core';
 import { ConvexError, v } from 'convex/values';
 import { internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
 import { internalMutation, type MutationCtx, type QueryCtx, query } from './_generated/server';
+import { addToTickRun } from './cronRuns';
 import { type AttemptState, MAX_ATTEMPTS, nextAttemptState } from './lib/attempts';
 import { writeAudit } from './lib/audit';
 import { requireCapability } from './lib/auth';
@@ -421,6 +429,81 @@ export const PASS_NEED: Record<Erasable, number> = Object.fromEntries(
   (Object.keys(ERASABLE) as Erasable[]).map((kind) => [kind, 2 * ROW_MAX[kind] + ITEM_NEED[kind]]),
 ) as Record<Erasable, number>;
 
+// ── What a pass reports (Machinery › Privacy, B01-8i) ───────────────────────────────────────────
+
+/**
+ * Where a pass of the three erasure crons stands to its run (core's `PRIVACY_COUNTS`):
+ *
+ * - **The cron's own tick** (neither argument): its counts go to the dispatcher as its report
+ *   (`cronReport`), which writes the run when it changed something.
+ * - **A continuation** (`tickAt`, the first pass's clock): its counts are added to that tick's run
+ *   (`cronRuns.addToTickRun`, `passes` + 1), which opens the run if the tick wrote none.
+ * - **A start that follows another job** (`follows`: the erasure's end starting the settlement, the
+ *   daily retry starting both hourly walks): no dispatcher records it, so its first pass adds its
+ *   counts to a run at its own clock, opened when it changed something.
+ */
+export const passArgs = {
+  /** The run this pass continues: its first pass's clock. */
+  tickAt: v.optional(v.number()),
+  /** Started at another job's end rather than by its own tick: the pass records itself. */
+  follows: v.optional(v.boolean()),
+};
+
+/** A pass's place in its run, from its arguments and its own clock. */
+export type PassPlace = { tickAt: number; dispatched: boolean; continues: boolean };
+
+export function passPlaceOf(args: { tickAt?: number; follows?: boolean }, now: number): PassPlace {
+  return {
+    tickAt: args.tickAt ?? now,
+    dispatched: args.tickAt === undefined && args.follows !== true,
+    continues: args.tickAt !== undefined,
+  };
+}
+
+/**
+ * A pass's report under its cron's spec, and — for any pass the dispatcher doesn't record — its counts
+ * added to its run. Returned either way; the dispatcher reads only its own tick's.
+ */
+async function reportPass(
+  ctx: MutationCtx,
+  job: PrivacyJob,
+  place: PassPlace,
+  counts: Readonly<Record<string, number>>,
+): Promise<CronReport> {
+  const report = cronReportOf(PRIVACY_COUNTS[job], counts);
+  if (!place.dispatched) {
+    const added = report.counts ?? {};
+    await addToTickRun(ctx, job, place.tickAt, place.continues ? { ...added, passes: 1 } : added);
+  }
+  return report;
+}
+
+/** The erasure's own name for each kind's count in its report. */
+export const ERASED_KEY: Readonly<Record<Erasable, string>> = {
+  report: 'erasedReport',
+  post: 'erasedPost',
+  comment: 'erasedComment',
+  hazard: 'erasedHazard',
+  contentFlag: 'erasedFlag',
+  waterBodyRequest: 'erasedRequest',
+  accessAlert: 'erasedAccessAlert',
+};
+
+/** One erasure pass's counts: the total, each kind's, held, failed and parked. */
+export function eraseCountsOf(
+  erased: Partial<Record<Erasable, number>>,
+  held: number,
+  failed: number,
+  parked: number,
+): Record<string, number> {
+  const counts: Record<string, number> = { erased: 0, held, failed, parked };
+  for (const [kind, n] of Object.entries(erased) as [Erasable, number][]) {
+    counts.erased = (counts.erased ?? 0) + n;
+    counts[ERASED_KEY[kind]] = n;
+  }
+  return counts;
+}
+
 /**
  * Cron entry: erase everything due. Self-continuing while any kind may have more, or a budget ran out
  * part-way through an item.
@@ -440,6 +523,7 @@ export const eraseDue = internalMutation({
      * item's clock moves just past it, so a run tries each item once (`recordEraseFailure`).
      */
     cutoff: v.optional(v.number()),
+    ...passArgs,
   },
   handler: (ctx, args) =>
     traced('erasure.eraseDue', args, async () => {
@@ -447,6 +531,7 @@ export const eraseDue = internalMutation({
       const size = pageSizeFor(pageSize);
       const now = Date.now();
       const cutoff = args.cutoff ?? now;
+      const place = passPlaceOf(args, now);
       const erased: Partial<Record<Erasable, number>> = {};
       const reads = new ReadBudget();
       // The seam scales the write budget, so a test can force any item across passes.
@@ -520,15 +605,23 @@ export const eraseDue = internalMutation({
       if (more) {
         await ctx.scheduler.runAfter(0, internal.erasure.eraseDue, {
           cutoff,
+          tickAt: place.tickAt,
           ...(pageSize !== undefined ? { pageSize } : {}),
         });
       } else {
         // The run is over: settle what is owed — this run's debts, and any a failed chain left.
         await ctx.scheduler.runAfter(0, internal.erasure.settleOwed, {
+          follows: true,
           ...(pageSize !== undefined ? { pageSize } : {}),
         });
       }
-      return { erased, held, failed, parked, more };
+      const cronReport = await reportPass(
+        ctx,
+        'erase withdrawn content',
+        place,
+        eraseCountsOf(erased, held, failed, parked),
+      );
+      return { erased, held, failed, parked, more, cronReport };
     }),
 });
 
@@ -684,16 +777,29 @@ function queueAttemptFields(state: AttemptState) {
  * rows, never arguments.
  */
 export const settleOwed = internalMutation({
-  args: { pageSize: v.optional(v.number()), cutoff: v.optional(v.number()) },
+  args: { pageSize: v.optional(v.number()), cutoff: v.optional(v.number()), ...passArgs },
   handler: (ctx, args) =>
     traced('erasure.settleOwed', args, async () => {
       const reads = new ReadBudget();
       const now = Date.now();
       const cutoff = args.cutoff ?? now;
+      const place = passPlaceOf(args, now);
       const seam = args.pageSize !== undefined ? { pageSize: args.pageSize } : {};
       let steps = 0;
       let failed = 0;
       let parked = 0;
+      let deleted = 0;
+      let kept = 0;
+      const end = async (more: boolean) => {
+        const cronReport = await reportPass(ctx, 'settle photos erasure let go of', place, {
+          steps,
+          deleted,
+          kept,
+          failed,
+          parked,
+        });
+        return { steps, failed, parked, more, cronReport };
+      };
       for (;;) {
         // A turn: the next uploader's place, a step, and the write that records a failure — while
         // the transaction still has index ranges for a step's least (its ranges are ours).
@@ -702,8 +808,12 @@ export const settleOwed = internalMutation({
           !reads.affords(ROW_MAX.settleQueue + MIN_STEP + ROW_MAX.settleQueue) ||
           rangesLeft < TURN_RANGE_RESERVE + MIN_STEP_CALLS
         ) {
-          await ctx.scheduler.runAfter(0, internal.erasure.settleOwed, { cutoff, ...seam });
-          return { steps, failed, parked, more: true };
+          await ctx.scheduler.runAfter(0, internal.erasure.settleOwed, {
+            cutoff,
+            tickAt: place.tickAt,
+            ...seam,
+          });
+          return await end(true);
         }
         const [turn] = await reads.take('settleQueue', 1, (n) =>
           ctx.db
@@ -713,12 +823,14 @@ export const settleOwed = internalMutation({
             )
             .take(n),
         );
-        if (!turn) return { steps, failed, parked, more: false };
-        const outcome = await settleTurn(ctx, reads, turn, now, { cutoff, ...seam });
-        if (outcome === 'settled') steps++;
+        if (!turn) return await end(false);
+        const result = await settleTurn(ctx, reads, turn, now, { cutoff, ...seam });
+        deleted += result.deleted;
+        kept += result.kept;
+        if (result.outcome === 'settled') steps++;
         else {
           failed++;
-          if (outcome === 'parked') parked++;
+          if (result.outcome === 'parked') parked++;
         }
       }
     }),
@@ -739,16 +851,16 @@ async function settleTurn(
     pageSize,
     byDailyRetry = false,
   }: { cutoff: number; pageSize?: number; byDailyRetry?: boolean },
-): Promise<'settled' | 'failed' | 'parked'> {
+): Promise<{ outcome: 'settled' | 'failed' | 'parked'; deleted: number; kept: number }> {
   const allowance = reads.bytes - ROW_MAX.settleQueue;
   // A nested step's index ranges are this transaction's: it plans within what is left, less the
   // walk's own bookkeeping after it.
   const calls =
     (await ctx.meta.getTransactionMetrics()).databaseQueries.remaining - TURN_RANGE_RESERVE;
   // Only the nested call is caught: a failure after it committed is this walk's, not theirs.
-  let spent: number;
+  let step: SettleStepResult;
   try {
-    spent = await ctx.runMutation(
+    step = await ctx.runMutation(
       internal.erasure.settleStep,
       {
         uploaderId: turn.uploaderId,
@@ -774,18 +886,21 @@ async function settleTurn(
     });
     if (next.parkedAt !== undefined && turn.parkedAt === undefined) {
       console.error(`erasure.settleOwed: parked the settlement of ${turn.uploaderId}`);
-      return 'parked';
+      return { outcome: 'parked', deleted: 0, kept: 0 };
     }
-    return 'failed';
+    return { outcome: 'failed', deleted: 0, kept: 0 };
   }
-  reads.spend(spent);
-  return 'settled';
+  reads.spend(step.spent);
+  return { outcome: 'settled', deleted: step.deleted, kept: step.kept };
 }
+
+/** What one settlement step charged, and what it did with the photos it looked at. */
+export type SettleStepResult = { spent: number; deleted: number; kept: number };
 
 /**
  * One step of one uploader's settlement, as its own nested transaction (`settleOwed` runs it):
  * whatever their queue row says comes next, and the row moved on and sent to the back of the queue.
- * Returns the bytes it charged. The phases:
+ * Returns the bytes it charged, and the photos it deleted and kept (its run's report). The phases:
  *
  * - **take**: their oldest debts, as many as fit `SETTLE_CHUNK_IDS` photo ids. None left: their place
  *   is deleted — they are owed nothing.
@@ -814,19 +929,27 @@ export const settleStep = internalMutation({
      */
     calls: v.optional(v.number()),
   },
-  handler: async (ctx, { uploaderId, bytes, pageSize, queueAt, calls }) => {
+  handler: async (
+    ctx,
+    { uploaderId, bytes, pageSize, queueAt, calls },
+  ): Promise<SettleStepResult> => {
     try {
       const reads = new ReadBudget(bytes);
       if (calls !== undefined && calls < TX_CALLS)
         reads.reserveCalls(TX_CALLS - Math.max(0, calls), 0);
       const cap = pageSize ?? Number.POSITIVE_INFINITY;
+      // What the step did with the photos it looked at, for its run's report: deleted (gone, or a row
+      // stripped to the orphan sweep's pointer), or kept (still in use, or held by a decision).
+      let deleted = 0;
+      let kept = 0;
+      const stepDone = (): SettleStepResult => ({ spent: bytes - reads.bytes, deleted, kept });
       const place = await reads.one('settleQueue', () =>
         ctx.db
           .query('photoSettlementQueue')
           .withIndex('by_uploader', (q) => q.eq('uploaderId', uploaderId))
           .first(),
       );
-      if (!place) return bytes - reads.bytes;
+      if (!place) return stepDone();
       // The place is written back once, at the end; kept back from every page below.
       const reserve = ROW_MAX.settleQueue;
       const now = Date.now();
@@ -864,7 +987,7 @@ export const settleStep = internalMutation({
           // Owed nothing more: their place goes.
           reads.touch('settleQueue');
           await ctx.db.delete(place._id);
-          return bytes - reads.bytes;
+          return stepDone();
         }
         const taken: Id<'photoSettlements'>[] = [];
         const ids = new Set<Id<'photos'>>();
@@ -876,7 +999,7 @@ export const settleStep = internalMutation({
           for (const id of fresh) ids.add(id);
         }
         await save({ phase: 'reports', photoIds: [...ids], owed: taken });
-        return bytes - reads.bytes;
+        return stepDone();
       }
 
       if (place.phase === 'clear') {
@@ -891,7 +1014,7 @@ export const settleStep = internalMutation({
           });
         }
         await save(rest.length > 0 ? { phase: 'clear', owed: rest } : { phase: 'take', owed: [] });
-        return bytes - reads.bytes;
+        return stepDone();
       }
 
       if (place.phase === 'reports') {
@@ -903,10 +1026,11 @@ export const settleStep = internalMutation({
         );
         const used = new Set<string>(page.page.flatMap((row) => row.photoIds));
         const remaining = photoIds.filter((id) => !used.has(id));
+        kept += photoIds.length - remaining.length;
         if (remaining.length === 0) await toClear();
         else if (page.isDone) await save({ phase: 'hazards', photoIds: remaining });
         else await save({ phase: 'reports', photoIds: remaining, cursor: page.continueCursor });
-        return bytes - reads.bytes;
+        return stepDone();
       }
 
       // Hazards, resumed after the last one read; a photo is kept back for, so a short read settles.
@@ -924,15 +1048,16 @@ export const settleStep = internalMutation({
       );
       const used = new Set<string>(hazards.flatMap((row) => row.photoIds));
       const remaining = photoIds.filter((id) => !used.has(id));
+      kept += photoIds.length - remaining.length;
       const readTo = hazards.at(-1)?._creationTime ?? after;
       const position = readTo !== undefined ? { after: readTo } : {};
       if (remaining.length === 0) {
         await toClear();
-        return bytes - reads.bytes;
+        return stepDone();
       }
       if (hazards.length === n) {
         await save({ phase: 'hazards', photoIds: remaining, ...position });
-        return bytes - reads.bytes;
+        return stepDone();
       }
       // This step read to the end of their hazards: what is left, nothing of theirs uses but a Report
       // that took it since or an access point — read here, beside the delete.
@@ -950,16 +1075,24 @@ export const settleStep = internalMutation({
         await reads.row(SETTLE_ONE, async () => {
           const photo = await reads.one('photo', () => ctx.db.get(photoId));
           if (!photo || photo.erasedAt !== undefined) return;
-          if (photo.reportId !== undefined) return;
+          if (photo.reportId !== undefined) {
+            kept++;
+            return;
+          }
           const onAccess = await reads.one('small', () =>
             ctx.db
               .query('accessPhotos')
               .withIndex('by_photo', (q) => q.eq('photoId', photoId))
               .first(),
           );
-          if (onAccess) return;
+          if (onAccess) {
+            kept++;
+            return;
+          }
           reads.touch('photo');
           const result = await deletePhotoAndBlobs(ctx, photo);
+          if (result === 'held') kept++;
+          else deleted++;
           // Gone; or held (B01-5e, D248: moderated, flagged or under a decision) — its row stays, still
           // its uploader's, its bytes on the purge clock if removed; the orphan walk owes it again
           // once nothing holds it.
@@ -978,7 +1111,7 @@ export const settleStep = internalMutation({
       const rest = remaining.slice(done);
       if (rest.length === 0) await toClear();
       else await save({ phase: 'hazards', photoIds: rest, ...position });
-      return bytes - reads.bytes;
+      return stepDone();
     } catch (err) {
       // Only its class crosses back to the queue row; the error itself goes to the logs.
       console.error(`erasure.settleStep: the settlement of ${uploaderId} failed`, err);
@@ -1017,18 +1150,25 @@ export const retryParkedDaily = internalMutation({
     past: v.optional(v.object({ parkedAt: v.number(), creationTime: v.number() })),
     /** Freed so far in this run: the hourly walks are set going once, at its end. */
     freed: v.optional(v.number()),
+    ...passArgs,
   },
   handler: (ctx, args) =>
     traced('erasure.retryParkedDaily', args, async () => {
       const now = Date.now();
       const cutoff = args.cutoff ?? now;
+      const place = passPlaceOf(args, now);
       const reads = new ReadBudget();
       // Anything below the settlements is the settlements: a bad position can't loop forever.
       let at = Math.max(-1, Math.floor(args.at ?? -1));
       let past = args.past;
-      let freed = args.freed ?? 0;
+      const freedBefore = args.freed ?? 0;
+      let freed = freedBefore;
       // Pieces this pass tried or walked past: a pass that moves none would reschedule for ever.
       let steps = 0;
+      // Pieces this pass tried (a held item walked past is not tried), for its run's report.
+      let tried = 0;
+      const report = () =>
+        reportPass(ctx, 'retry parked erasure work', place, { tried, freed: freed - freedBefore });
       const carryOn = async () => {
         if (steps === 0) {
           throw new Error('erasure.retryParkedDaily: a pass moved nothing; it would never end');
@@ -1037,6 +1177,7 @@ export const retryParkedDaily = internalMutation({
           cutoff,
           at,
           freed,
+          tickAt: place.tickAt,
           ...(past !== undefined ? { past } : {}),
         });
       };
@@ -1051,7 +1192,7 @@ export const retryParkedDaily = internalMutation({
                 TURN_RANGE_RESERVE + MIN_STEP_CALLS
             ) {
               await carryOn();
-              return { freed, more: true };
+              return { freed, more: true, cronReport: await report() };
             }
             const [turn] = await reads.take('settleQueue', 1, (n) =>
               ctx.db
@@ -1061,14 +1202,15 @@ export const retryParkedDaily = internalMutation({
             );
             if (!turn) break;
             steps++;
-            const outcome = await settleTurn(ctx, reads, turn, now, { cutoff, byDailyRetry: true });
-            if (outcome === 'settled') freed++;
+            tried++;
+            const result = await settleTurn(ctx, reads, turn, now, { cutoff, byDailyRetry: true });
+            if (result.outcome === 'settled') freed++;
             continue;
           }
           const kind = ERASED_KINDS[at] as Erasable;
           if (!reads.affords(PASS_NEED[kind])) {
             await carryOn();
-            return { freed, more: true };
+            return { freed, more: true, cronReport: await report() };
           }
           const doc = await nextParked(ctx, reads, kind, cutoff, past);
           if (!doc) break;
@@ -1079,15 +1221,17 @@ export const retryParkedDaily = internalMutation({
             past = { parkedAt: doc.eraseParkedAt as number, creationTime: doc._creationTime };
             continue;
           }
+          tried++;
           if (outcome === 'freed') freed++;
         }
       }
-      // What the run freed goes on with the hourly walks now rather than at their next tick.
+      // What the run freed goes on with the hourly walks now rather than at their next tick: each a
+      // start of its own, recorded as its own run (`passArgs`' `follows`).
       if (freed > 0) {
-        await ctx.scheduler.runAfter(0, internal.erasure.eraseDue, {});
-        await ctx.scheduler.runAfter(0, internal.erasure.settleOwed, {});
+        await ctx.scheduler.runAfter(0, internal.erasure.eraseDue, { follows: true });
+        await ctx.scheduler.runAfter(0, internal.erasure.settleOwed, { follows: true });
       }
-      return { freed, more: false };
+      return { freed, more: false, cronReport: await report() };
     }),
 });
 

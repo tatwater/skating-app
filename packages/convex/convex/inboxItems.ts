@@ -15,7 +15,7 @@
  *   pnpm convex run inboxItems:backfill '{}'            # resumable; '{"restart":true}' re-runs it all
  */
 
-import { INBOX_SOURCE_TABLES } from '@skating/core';
+import { type CronReport, cronReportOf, INBOX_SOURCE_TABLES, LISTS_COUNTS } from '@skating/core';
 import { v } from 'convex/values';
 import { internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
@@ -491,6 +491,10 @@ async function repairPass(
   fixed: number;
   failed: number;
   retried: number;
+  /** Retried backfill failures that went through this pass. */
+  freed: number;
+  /** The Lists page's report: a run only when it fixed an item, freed one, or one failed. */
+  cronReport: CronReport;
 }> {
   const now = Date.now();
   const budget = new ReadBudget(args.budgetBytes ?? TX_BUDGET);
@@ -543,6 +547,7 @@ async function repairPass(
       .take(k),
   );
   let retried = 0;
+  let freed = 0;
   for (const row of owed) {
     const [table, id] = row.key.split(':') as [Phase['table'], string];
     if (!(INBOX_SOURCE_TABLES as readonly string[]).includes(table) || !id) continue;
@@ -553,9 +558,15 @@ async function repairPass(
       { table, id },
       ITEM_LIMITS,
     );
-    if (result.ok) await clearFailure(ctx, 'inboxBackfill', row.key);
-    else await recordFailure(ctx, 'inboxBackfill', row.key, result.errorClass, now);
+    if (result.ok) {
+      freed++;
+      await clearFailure(ctx, 'inboxBackfill', row.key);
+    } else await recordFailure(ctx, 'inboxBackfill', row.key, result.errorClass, now);
   }
   if (fixed > 0) console.info(`inboxItems:repair: fixed ${fixed} drifted item(s)`);
-  return { checked, decidedChecked, fixed, failed, retried };
+  const counts = { checked, decidedChecked, fixed, failed, retried, freed };
+  return {
+    ...counts,
+    cronReport: cronReportOf(LISTS_COUNTS['repair inbox items drift'], counts),
+  };
 }

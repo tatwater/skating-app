@@ -13,6 +13,7 @@ import {
   CRON_TICK_CODES,
   type CronCountSpec,
   cronTickBucketStart,
+  DAY_COUNTED_SPECS,
   FAMILY_TOTAL_DAYS,
   familyTotalsOf,
   NOTIFICATIONS_COUNTS,
@@ -138,10 +139,15 @@ async function rolledDay(t: T, day: number): Promise<Doc<'cronDays'> | null> {
 // ─── The rollup's work (D376) ───────────────────────────────────────────────────────────────────
 
 describe('the counted crons', () => {
-  test('are every family page’s counted crons, flattened: Retention’s thirteen, Notifications’ two, Analytics’ five', () => {
+  test('are every family page’s counted crons, flattened: Retention’s thirteen, Notifications’ two, Analytics’ five, and the four day-counted families’', () => {
     const notifications = ['retry parked notifications', 'prompt unreported skates'];
     expect([...ROLLUP_COUNTED.keys()].sort()).toEqual(
-      [...RETENTION_JOBS, ...notifications, ...ANALYTICS_JOBS].sort(),
+      [
+        ...RETENTION_JOBS,
+        ...notifications,
+        ...ANALYTICS_JOBS,
+        ...Object.keys(DAY_COUNTED_SPECS),
+      ].sort(),
     );
     expect(FAMILY_COUNTED.retention).toBe(RETENTION_COUNTS);
     expect(FAMILY_COUNTED.analytics).toBe(ANALYTICS_COUNTS);
@@ -158,10 +164,13 @@ describe('the counted crons', () => {
     }
   });
 
-  test('the headroom grows by one run range and its rows a counted cron', () => {
+  test('the headroom grows by one range a counted cron, and its run rows or its one counter row', () => {
     const n = ROLLUP_COUNTED.size;
+    const dayCounted = Object.keys(DAY_COUNTED_SPECS).length;
     expect(ROLLUP_HEADROOM.databaseQueries).toBe(400 + n);
-    expect(ROLLUP_HEADROOM.documentsRead).toBe(3_000 + n * (ROLLUP_RUNS_PER_JOB + 1));
+    expect(ROLLUP_HEADROOM.documentsRead).toBe(
+      3_000 + (n - dayCounted) * (ROLLUP_RUNS_PER_JOB + 1) + dayCounted,
+    );
   });
 });
 
@@ -318,9 +327,26 @@ describe('the rollup’s work in prune’s own tick', () => {
       for (let at = TODAY - 8 * DAY; at < TODAY; at += step) ticks.push({ at, code: WORKED });
       await seedTicks(t, entry.name, ticks);
     }
-    // Every counted cron with one past the cap of fat run rows on each of the seven days.
+    // Every counted cron with one past the cap of fat run rows on each of the seven days (a
+    // day-counted cron its fat counter row: never capped, every run counted).
     const fat = Object.fromEntries(Array.from({ length: 12 }, (_, i) => [`k${i}`, 123_456_789]));
     for (const job of ROLLUP_COUNTED.keys()) {
+      if (Object.hasOwn(DAY_COUNTED_SPECS, job)) {
+        await t.run(async (ctx) => {
+          for (let d = 7; d >= 1; d--) {
+            await ctx.db.insert('cronDayCounts', {
+              day: TODAY - d * DAY,
+              job,
+              runs: 1_440,
+              worked: 1_440,
+              counts: fat,
+              updatedAt: T0,
+              keepUntil: T0 + 30 * DAY,
+            });
+          }
+        });
+        continue;
+      }
       const runs: { at: number; counts: Record<string, number> }[] = [];
       for (let d = 7; d >= 1; d--) {
         for (let i = 0; i <= ROLLUP_RUNS_PER_JOB; i++) {
@@ -334,7 +360,9 @@ describe('the rollup’s work in prune’s own tick', () => {
     expect(days).toHaveLength(7);
     for (const d of days) {
       expect(d.work).toHaveLength(ROLLUP_COUNTED.size);
-      for (const w of d.work ?? []) expect(w.capped).toBe(true);
+      for (const w of d.work ?? []) {
+        expect(w.capped).toBe(!Object.hasOwn(DAY_COUNTED_SPECS, w.job));
+      }
     }
   });
 });

@@ -13,9 +13,15 @@
  */
 
 import {
+  CRON_REPORT_MAX_LINES,
+  type CronReport,
+  type CronReportLine,
   countyKeyOfSubdivision,
   createReach,
+  cronReportOf,
+  GEOMETRY_COUNTS,
   type GeoColumn,
+  type GeometryDriftKey,
   geoColumns,
   isUndefinedSubdivision,
   type Namesake,
@@ -62,6 +68,7 @@ import {
 import type { FailingJob } from './lib/enums';
 import { MARKS_RULE, MARKS_RULE_GEO, pinnedKeysOf, syncGeoPins } from './lib/geoMarks';
 import { geoColumnV } from './lib/geoMarkValidators';
+import { driftLapOf, walkRowOf, writeDriftLap } from './lib/geometryWalks';
 import { markHolders } from './lib/geoStale';
 import { isListed } from './lib/listing';
 import { outlineRowFor, syncWaterBodyMapRow, wouldSyncWaterBodyMapRow } from './lib/mapRows';
@@ -102,6 +109,8 @@ export const inputs = internalQuery({
       .withIndex('by_body', (q) => q.eq('waterBodyId', waterBodyId))
       .first();
     return {
+      // The body's name, for the run's log line (B01-8i); never stored with the facts.
+      name: body.name,
       stamp: outlineStamp(body),
       staleAt: facts?.staleAt ?? null,
       areasAt: await latestAreasMark(ctx),
@@ -1077,15 +1086,19 @@ async function neighborsMovedSince(
   return false;
 }
 
-/** Record a failed computation (`lib/attempts.ts`): one more attempt, its class, parked at the last. */
+/**
+ * Record a failed computation (`lib/attempts.ts`): one more attempt, its class, parked at the last.
+ * Answers whether this failure is the one that parked the body (`parked`: the run's count, B01-8i) —
+ * never for a body already parked, which the daily retry only re-stamps.
+ */
 export const recordFailure = internalMutation({
   args: { waterBodyId: v.id('waterBodies'), errorClass: v.string(), byDailyRetry: v.boolean() },
-  handler: async (ctx, { waterBodyId, errorClass, byDailyRetry }) => {
+  handler: async (ctx, { waterBodyId, errorClass, byDailyRetry }): Promise<{ parked: boolean }> => {
     const row = await ctx.db
       .query('bodyGeoFacts')
       .withIndex('by_body', (q) => q.eq('waterBodyId', waterBodyId))
       .first();
-    if (!row) return;
+    if (!row) return { parked: false };
     const now = Date.now();
     const next = nextAttemptState(
       row,
@@ -1097,6 +1110,7 @@ export const recordFailure = internalMutation({
       // Mirrored for Machinery's health read, which counts small rows only (B01-3c, D258).
       await mirrorFailure(ctx, 'bodyGeo', waterBodyId, next, now);
     }
+    return { parked: row.parkedAt === undefined && next?.parkedAt !== undefined };
   },
 });
 
@@ -1122,6 +1136,8 @@ export const due = internalQuery({
 
 /** A body's facts as computed, before they are stored — what `store` takes, less the body's id. */
 type Computed = {
+  /** The body's name, for the run's log (B01-8i): stripped before the store, never compared. */
+  name: string;
   stamp: string;
   staleAt: number | null;
   areasAt: number;
@@ -1157,6 +1173,7 @@ async function computeFacts(
   const search = await geoNeighbors(ctx, waterBodyId, input.bbox, geom, mend);
   const places = await computePlaces(ctx, geom, input.bbox, names, input.areasAt, input.staleAt);
   return {
+    name: input.name,
     stamp: input.stamp,
     staleAt: input.staleAt,
     areasAt: input.areasAt,
@@ -1257,15 +1274,18 @@ async function geoNeighbors(
   return { neighbors, neighborsCapped: rank.capped };
 }
 
-/** Compute one body's facts and store them. Throws on a failure the caller records. */
+/**
+ * Compute one body's facts and store them; answers the run's log line for it (B01-8i: *Mascoma Lake ·
+ * 2 touching · Enfield, Lebanon · Grafton County · NH*). Throws on a failure the caller records.
+ */
 async function computeOne(
   ctx: ActionCtx,
   waterBodyId: Id<'waterBodies'>,
   names: NamesakeReads,
-): Promise<void> {
+): Promise<string> {
   const computed = await computeFacts(ctx, waterBodyId, names);
-  // The listing is the check's; the store reads the body itself.
-  const facts = computed === null ? null : (({ listed: _, ...rest }) => rest)(computed);
+  // The listing is the check's and the name the log's; the store reads the body itself.
+  const facts = computed === null ? null : (({ listed: _, name: __, ...rest }) => rest)(computed);
   await ctx.runMutation(
     internal.bodyGeo.store,
     facts === null
@@ -1283,6 +1303,26 @@ async function computeOne(
         }
       : { waterBodyId, ...facts },
   );
+  return computed === null ? GONE_LINE : computedLine(computed);
+}
+
+/** The log's line for a body gone or merged: its facts dropped. */
+export const GONE_LINE = 'A body gone or merged · its facts dropped';
+/** Towns a log line names before it counts the rest. */
+const LINE_TOWNS = 4;
+
+/** A computed body's log line: its name, how many it touches, and its places, each list short. */
+export function computedLine(
+  c: Pick<Computed, 'name' | 'neighbors' | 'towns' | 'counties' | 'states'>,
+): string {
+  const short = (xs: readonly string[], n: number) =>
+    xs.length <= n ? xs.join(', ') : `${xs.slice(0, n).join(', ')} +${xs.length - n} more`;
+  const parts = [c.name, `${c.neighbors.length} touching`];
+  if (c.towns.length > 0) parts.push(short(c.towns, LINE_TOWNS));
+  if (c.counties.length > 0) parts.push(short(c.counties, 2));
+  if (c.states.length > 0) parts.push(c.states.join(', '));
+  if (c.towns.length + c.counties.length + c.states.length === 0) parts.push('in no loaded town');
+  return parts.join(' · ');
 }
 
 // ── The check: is a stored answer the one the code gives now? ───────────────────────────────────
@@ -1439,11 +1479,17 @@ const computeDueArgs = { parked: v.optional(v.boolean()), chain: v.optional(v.bo
  *
  * (Its body is exported as `computeDueHandler`, so the cron dispatcher runs it in-process:
  * `cronRuns.tickAction`, D347.)
+ *
+ * **Its report** (B01-8i, Machinery › Geometry): the compute cron's `computed`, `failed` and, of
+ * those, the bodies this run `parked`; the daily retry's `tried`, `freed` and `failed` (core's
+ * `GEOMETRY_COUNTS`) — a run whenever it tried a body. A run that stopped with bodies still due
+ * (`done: false`) is `capped`: the next run picks up. Its log: a line a body (its name, how many it
+ * touches, its places), a failure's class, and the run's close.
  */
 export async function computeDueHandler(
   ctx: ActionCtx,
   { parked = false, chain = false }: ObjectType<typeof computeDueArgs>,
-): Promise<{ computed: number; failed: number; done: boolean; namesRead: number }> {
+): Promise<ComputeDueResult> {
   const started = Date.now();
   // The daily retry un-parks a parked mark walk too (F3), never stopping the bodies' retry if it fails.
   if (parked && !chain) {
@@ -1457,8 +1503,17 @@ export async function computeDueHandler(
   }
   let computed = 0;
   let failed = 0;
+  let newlyParked = 0;
   const tried = new Set<string>();
   const names = new NamesakeReads();
+  const lines: CronReportLine[] = [];
+  const log = (kind: CronReportLine['kind'], text: string) => {
+    if (lines.length < CRON_REPORT_MAX_LINES - 1) lines.push({ kind, text, loggedAt: Date.now() });
+  };
+  const end = (done: boolean): ComputeDueResult => {
+    const result = { computed, failed, done, namesRead: names.reads, parked: newlyParked };
+    return { ...result, cronReport: computeReportOf(parked, result, lines) };
+  };
   for (;;) {
     const ask = Math.min(DUE_WINDOW, RUN_BATCH + tried.size);
     const seen: Id<'waterBodies'>[] = await ctx.runQuery(internal.bodyGeo.due, {
@@ -1466,9 +1521,7 @@ export async function computeDueHandler(
       parked,
     });
     const ids = seen.filter((id) => !tried.has(id)).slice(0, RUN_BATCH);
-    if (ids.length === 0) {
-      return { computed, failed, done: seen.length < ask, namesRead: names.reads };
-    }
+    if (ids.length === 0) return end(seen.length < ask);
     for (let i = 0; i < ids.length; i += CONCURRENCY) {
       const slice = ids.slice(i, i + CONCURRENCY);
       for (const id of slice) tried.add(id);
@@ -1476,26 +1529,71 @@ export async function computeDueHandler(
       for (const [j, r] of results.entries()) {
         if (r.status === 'fulfilled') {
           computed++;
+          log('line', r.value);
         } else {
           failed++;
-          await ctx.runMutation(internal.bodyGeo.recordFailure, {
+          const errorClass = errorClassOf(r.reason);
+          const { parked: parkedNow } = await ctx.runMutation(internal.bodyGeo.recordFailure, {
             waterBodyId: slice[j] as Id<'waterBodies'>,
-            errorClass: errorClassOf(r.reason),
+            errorClass,
             byDailyRetry: parked,
           });
+          if (parkedNow) newlyParked++;
+          log('fail', failedLine(errorClass, parked, parkedNow));
         }
       }
     }
     if (Date.now() - started > RUN_MS) {
       if (chain) await ctx.scheduler.runAfter(0, internal.bodyGeo.computeDue, { parked, chain });
-      return { computed, failed, done: false, namesRead: names.reads };
+      return end(false);
     }
     // The cron's run stops at a batch; the daily retry walks every parked body while its time lasts
     // (one it fails is re-stamped to the back, so each pass's due list starts with untried ones).
-    if (!chain && !parked && computed + failed >= RUN_BATCH) {
-      return { computed, failed, done: false, namesRead: names.reads };
-    }
+    if (!chain && !parked && computed + failed >= RUN_BATCH) return end(false);
   }
+}
+
+/** What a compute run answers: its tallies, and its report for the cron dispatcher. */
+export type ComputeDueResult = {
+  computed: number;
+  failed: number;
+  done: boolean;
+  namesRead: number;
+  /** Bodies this run parked (their third failure in a row). */
+  parked: number;
+  cronReport: CronReport;
+};
+
+/** A failed body's log line: its class, and what came of it. */
+function failedLine(errorClass: string, retry: boolean, parkedNow: boolean): string {
+  if (retry) return `A parked body failed again · ${errorClass} · still parked`;
+  return parkedNow
+    ? `A body failed · ${errorClass} · parked, out of tries`
+    : `A body failed · ${errorClass} · tries again next run`;
+}
+
+/**
+ * **A compute run's report** (core's `GEOMETRY_COUNTS`): the compute cron's or the daily retry's
+ * counts, `capped` when it stopped with bodies still due, and its log closed with what it did.
+ */
+export function computeReportOf(
+  retry: boolean,
+  r: Pick<ComputeDueResult, 'computed' | 'failed' | 'done' | 'namesRead' | 'parked'>,
+  lines: readonly CronReportLine[],
+): CronReport {
+  const counts: Record<string, number> = retry
+    ? { tried: r.computed + r.failed, freed: r.computed, failed: r.failed }
+    : { computed: r.computed, failed: r.failed, parked: r.parked };
+  const job = retry ? 'retry parked body geometry' : 'compute body geometry facts';
+  const close = retry
+    ? `${r.computed + r.failed} tried · ${r.computed} freed · ${r.failed} still parked`
+    : `${r.computed} computed · ${r.failed} failed · ${r.namesRead} town names read`;
+  return cronReportOf(GEOMETRY_COUNTS[job], counts, {
+    ...(!r.done && { outcome: 'capped' as const }),
+    ...(r.computed + r.failed > 0 && {
+      lines: [...lines, { kind: 'stage' as const, text: close, loggedAt: Date.now() }],
+    }),
+  });
 }
 
 export const computeDue = internalAction({ args: computeDueArgs, handler: computeDueHandler });
@@ -1779,7 +1877,7 @@ const WALK_FAILURES_READ = 200;
  * failures up front rather than a read per item; past {@link WALK_FAILURES_READ} of them that read is
  * partial, so each item is then looked up on its own (a capped read never decides "not failing").
  */
-async function failureClearer(
+export async function failureClearer(
   ctx: MutationCtx,
   job: FailingJob,
 ): Promise<(key: string) => Promise<void>> {
@@ -1813,6 +1911,12 @@ export const MISSING_PAGE = 500;
  * row checked reads its body, a stale or never-checked one included (those skipped the read before),
  * within the same {@link DRIFT_BYTES_RESERVE}; the row itself is about a kilobyte, and a write only
  * where one was wrong.
+ *
+ * **Its report** (B01-8i, Machinery › Geometry): rows `checked`, `behind` and `failed`, and `behind`
+ * by reason (core's `GEOMETRY_DRIFT_KEYS`, the founder's call: *2 behind because neighbors moved* says
+ * the marks work; *because the outline changed* says a writer missed its mark) — a run when one was
+ * behind or failed, its log a line each. **Its lap** (`geometryWalks`, `lib/geometryWalks.ts`): the
+ * rows checked since the walk last came round, kept by this tick alone.
  */
 export const repairDrift = internalMutation({
   args: {},
@@ -1821,7 +1925,7 @@ export const repairDrift = internalMutation({
     const areasAt = await latestAreasMark(ctx);
     // The whole index, deliberately with no lower bound: a row never checked (`checkedAt` absent
     // sorts first) is either owed its first computation (skipped below, then stamped) or was computed
-    // before the links and marks existed — behind by construction (`isBehind`).
+    // before the links and marks existed — behind by construction (`behindReason`).
     const rows = await ctx.db.query('bodyGeoFacts').withIndex('by_checked').take(DRIFT_BATCH);
     // The rows failing before, so one that goes through clears its failure.
     const cleared = await failureClearer(ctx, 'geoDrift');
@@ -1829,27 +1933,57 @@ export const repairDrift = internalMutation({
     let marked = 0;
     let failed = 0;
     let shapesMended = 0;
+    const reasons: Record<GeometryDriftKey, number> = {
+      outline: 0,
+      neighbor: 0,
+      places: 0,
+      rule: 0,
+      gone: 0,
+    };
+    const lines: CronReportLine[] = [];
+    // The lap (B01-8i): the first row checked since it began says the walk has come round.
+    const lapRow = await walkRowOf(ctx, 'drift');
+    const lapStart = driftLapOf(lapRow)?.lapStartedAt ?? null;
+    let wrapAt: number | null = null;
     // The net under the mark walker (D364): marks queued with no run holding them — a run that died,
     // past its lease — get a run.
     const marksKicked = await kickMarks(ctx, now);
     for (const row of rows) {
       const m = await ctx.meta.getTransactionMetrics();
       if (m.bytesRead.remaining < DRIFT_BYTES_RESERVE) break;
+      if (
+        wrapAt === null &&
+        lapStart !== null &&
+        row.checkedAt !== undefined &&
+        row.checkedAt >= lapStart
+      ) {
+        wrapAt = checked;
+      }
       checked++;
       // One row that throws never stops the tick (B01-3c): it is recorded, marked for recompute (the
       // conservative answer to "is it behind?"), and stamped so the next tick moves past it.
       let behind: boolean;
       try {
         const body = await ctx.db.get(row.waterBodyId);
-        behind = row.staleAt === undefined && (await isBehind(ctx, row, areasAt, body));
+        const reason =
+          row.staleAt === undefined ? await behindReason(ctx, row, areasAt, body) : null;
         if ((await mendShape(ctx, row.waterBodyId, body)) !== 'same') shapesMended++;
         await cleared(row.waterBodyId);
+        // Counted once nothing in the check can throw: a row is behind for a reason, or failed.
+        behind = reason !== null;
+        if (reason !== null) {
+          reasons[reason]++;
+          const name = body?.name ?? 'A body';
+          driftLine(lines, 'line', `${name} · behind · ${DRIFT_REASON_LINE[reason]}`);
+        }
       } catch (err) {
-        await recordJobFailure(ctx, 'geoDrift', row.waterBodyId, errorClassOf(err), now, {
+        const errorClass = errorClassOf(err);
+        await recordJobFailure(ctx, 'geoDrift', row.waterBodyId, errorClass, now, {
           park: false,
         });
         failed++;
         behind = true;
+        driftLine(lines, 'fail', `A check failed · ${errorClass} · marked for a recompute anyway`);
       }
       if (behind) {
         await markGeoStale(ctx, [row.waterBodyId], now);
@@ -1857,9 +1991,33 @@ export const repairDrift = internalMutation({
       }
       await ctx.db.patch(row._id, { checkedAt: now });
     }
-    return { checked, marked, failed, shapesMended, marksKicked };
+    await writeDriftLap(ctx, lapRow, { checked, wrapAt, now });
+    const counts = { checked, behind: marked - failed, failed, ...reasons };
+    const changed = marked > 0;
+    const cronReport = cronReportOf(GEOMETRY_COUNTS['repair body geometry drift'], counts, {
+      ...(changed && {
+        lines: [
+          ...lines,
+          {
+            kind: 'stage' as const,
+            text: `${checked} checked · ${marked} marked for a recompute`,
+            loggedAt: Date.now(),
+          },
+        ],
+      }),
+    });
+    return { checked, marked, failed, shapesMended, marksKicked, cronReport };
   },
 });
+
+/** A drift log line, while the report has room for one more and its close. */
+export function driftLine(
+  lines: CronReportLine[],
+  kind: CronReportLine['kind'],
+  text: string,
+): void {
+  if (lines.length < CRON_REPORT_MAX_LINES - 1) lines.push({ kind, text, loggedAt: Date.now() });
+}
 
 /** A body's shape row made to say what the body says: kept while listed, gone otherwise (D359). */
 function mendShape(
@@ -1885,25 +2043,33 @@ export const mendShapes = internalMutation({
   },
 });
 
-/** Whether a computed row no longer matches its inputs (see {@link repairDrift}). */
-async function isBehind(
+/**
+ * **Why a computed row no longer matches its inputs**, or `null` while it does (see
+ * {@link repairDrift}): one reason (core's `GEOMETRY_DRIFT_KEYS`), the first the check meets — the body
+ * gone or merged, its outline changed, the places layer newer, an older rule (every rule and shape
+ * change the code made since: links, the places rule, the town lists, the neighbor index's switch),
+ * or a neighbor's outline it holds a copy of moved.
+ */
+async function behindReason(
   ctx: QueryCtx,
   row: Doc<'bodyGeoFacts'>,
   areasAt: number,
   body: Doc<'waterBodies'> | null,
-): Promise<boolean> {
+): Promise<GeometryDriftKey | null> {
+  if (!body || body.dedupStatus === 'merged') return 'gone';
   // Computed before every store stamped `checkedAt`: no links, no held stamps, no places mark.
-  if (row.checkedAt === undefined) return true;
-  if (!body || body.dedupStatus === 'merged') return true;
-  if (outlineStamp(body) !== row.stamp) return true;
+  if (row.checkedAt === undefined) return 'rule';
+  if (outlineStamp(body) !== row.stamp) return 'outline';
   // The global places mark (D364): since marks go by place it reaches only what no cell index does —
   // an unlisted body — and a row computed before D364, which may owe a mark from before.
-  if ((!isListed(body) || row.marksV === undefined) && (row.areasAt ?? 0) < areasAt) return true;
+  if ((!isListed(body) || row.marksV === undefined) && (row.areasAt ?? 0) < areasAt) {
+    return 'places';
+  }
   // Computed by the old search over the map's cells (or before D364, with no rule at all): behind by
   // construction — its neighbors may have been cut short, ranked by a score no mark carries now.
-  if ((row.marksV ?? 0) < MARKS_RULE_GEO) return true;
+  if ((row.marksV ?? 0) < MARKS_RULE_GEO) return 'rule';
   // Places computed by an earlier rule (the sampled points before D266) are behind.
-  if (row.placesRule !== PLACES_RULE) return true;
+  if (row.placesRule !== PLACES_RULE) return 'rule';
   // Computed before towns carried their states and boundaries (B01-3c) — or stored without them —
   // is behind, so the drift fills them in: the lists must run beside `towns`, one entry per town.
   const townCount = (row.towns ?? []).length;
@@ -1914,7 +2080,7 @@ async function isBehind(
       // Keyed on name and state (B01-3d): the readers' own rule.
       !hasTownEntries(row))
   ) {
-    return true;
+    return 'rule';
   }
   const links = await ctx.db
     .query('bodyGeoLinks')
@@ -1925,14 +2091,14 @@ async function isBehind(
       .query('bodyGeoFacts')
       .withIndex('by_body', (q) => q.eq('waterBodyId', link.neighborId))
       .first();
-    if (held === null) return true;
+    if (held === null) return 'neighbor';
     if (held.parkedAt !== undefined) {
       // A parked neighbor never lands an answer, so it never fans out: judge the held copy against
       // its outline as it stands — when the read budget still has room for one more outline.
       const m = await ctx.meta.getTransactionMetrics();
       if (m.bytesRead.remaining < DRIFT_BYTES_RESERVE) continue;
       const neighbor = await ctx.db.get(link.neighborId);
-      if (!neighbor || outlineStamp(neighbor) !== link.neighborStamp) return true;
+      if (!neighbor || outlineStamp(neighbor) !== link.neighborStamp) return 'neighbor';
       continue;
     }
     // The neighbor's own answer says which outline it is now; one still owed a recompute is judged
@@ -1942,52 +2108,30 @@ async function isBehind(
       held.stamp !== undefined &&
       held.stamp !== link.neighborStamp
     ) {
-      return true;
+      return 'neighbor';
     }
   }
-  return false;
+  return null;
 }
 
+/** The drift log's words for a reason (the run's log, never the page's own words). */
+const DRIFT_REASON_LINE: Readonly<Record<GeometryDriftKey, string>> = {
+  outline: 'its outline changed',
+  neighbor: 'a neighbor’s outline moved',
+  places: 'the places layer is newer',
+  rule: 'computed by an older rule',
+  gone: 'the body is gone or merged',
+};
+
 /**
- * **Bodies with no facts row at all** — a creation path the cell index's mark didn't see. One page of
- * the body-wide library rows, each probed for its facts row and marked when it has none, chaining to
- * the end; the weekly cron starts it.
+ * **The missing-row walk's old path, kept as a forwarder** (B01-8i): the walk moved to
+ * `bodyGeoMissing.ts`, so the module the cron registry imports (this one, for `computeDueHandler`)
+ * never writes through `cronRuns` (no import cycle). A page scheduled as `bodyGeo:repairMissing`
+ * before that deploy still runs; this goes with the next narrow.
  */
 export const repairMissing = internalMutation({
-  args: { cursor: v.optional(v.string()) },
-  handler: async (ctx, { cursor }) => {
-    const page = await ctx.db
-      .query('bodyLibraryRows')
-      .withIndex('by_scope_name', (q) => q.eq('scope', '*'))
-      .paginate({ cursor: cursor ?? null, numItems: MISSING_PAGE });
-    const missing: Id<'waterBodies'>[] = [];
-    let failed = 0;
-    const now = Date.now();
-    // The probes failing on an earlier walk: one that goes through now clears its failure (the
-    // weekly walk is the retry, so it is also what says the retry worked).
-    const cleared = await failureClearer(ctx, 'geoMissing');
-    for (const r of page.page) {
-      // One row that throws is recorded and passed; the page and the walk go on (B01-3c).
-      try {
-        const row = await ctx.db
-          .query('bodyGeoFacts')
-          .withIndex('by_body', (q) => q.eq('waterBodyId', r.waterBodyId))
-          .first();
-        if (row === null) missing.push(r.waterBodyId);
-        await cleared(r.waterBodyId);
-      } catch (err) {
-        await recordJobFailure(ctx, 'geoMissing', r.waterBodyId, errorClassOf(err), now, {
-          park: false,
-        });
-        failed++;
-      }
-    }
-    await markGeoStale(ctx, missing, now);
-    if (!page.isDone) {
-      await ctx.scheduler.runAfter(0, internal.bodyGeo.repairMissing, {
-        cursor: page.continueCursor,
-      });
-    }
-    return { marked: missing.length, failed, isDone: page.isDone };
+  args: { cursor: v.optional(v.string()), tickAt: v.optional(v.number()) },
+  handler: async (ctx, args) => {
+    await ctx.scheduler.runAfter(0, internal.bodyGeoMissing.repairMissing, args);
   },
 });

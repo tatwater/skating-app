@@ -294,7 +294,7 @@ describe('the missing-row walk and a body that goes', () => {
       await failure(ctx, 'geoMissing', gone);
     });
     // The weekly walk is the missing-row probe's retry, and what says it worked.
-    await t.mutation(internal.bodyGeo.repairMissing, {});
+    await t.mutation(internal.bodyGeoMissing.repairMissing, {});
     await t.finishAllScheduledFunctions(() => {});
     expect((await geoFailures(t, 'geoMissing')).map((f) => f.key)).toEqual([]);
     // A body gone: no walk visits it again, so its store takes every failure on it with its facts.

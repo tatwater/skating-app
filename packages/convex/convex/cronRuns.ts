@@ -65,6 +65,7 @@ import {
   changedSomething,
   cronTickBucketMs,
   cronTickBucketStart,
+  DAY_COUNTED_SPECS,
   failStreakOf,
   mergeCauseTallies,
   mergeChainCounts,
@@ -96,6 +97,7 @@ import {
   scheduleMoved,
 } from './cronJobs';
 import { retryOnWriteConflict } from './lib/chainRun';
+import { addToCronDay, runChanged } from './lib/cronDayCounts';
 import { cronCauseTally, cronReportLine } from './lib/cronValidators';
 import { type CRON_OUTCOMES, type CRON_RUN_OUTCOMES, CRON_TRIGGERS } from './lib/enums';
 import { foldLaneOf, wakeFold, wakeIfWaiting } from './lib/foldLanes';
@@ -118,15 +120,16 @@ const MIB = 1024 * KIB;
  * The recorder itself reads two rows by index (the heartbeat, the bucket) and writes at most a
  * heartbeat, a bucket, a run row and its lines ({@link CRON_REPORT_MAX_LINES} of at most 500
  * characters); a run that owes work reads and may write its fold lane's row (D407), one more of each;
- * a tick that finds its schedule moved reads the cron records' heartbeat (Ma250), one more read. Against Convex's 4,096 ranges, 32,000 documents read, 16,000 written and 16 MiB each
- * way, the job loses 9 ranges, 9 reads, 209 writes, 1.06 MiB of reads and 1.5 MiB of writes — far
+ * a tick that finds its schedule moved reads the cron records' heartbeat (Ma250), one more read; a
+ * day-counted cron's run reads and writes its day counter row (B01-8i), one more of each. Against Convex's 4,096 ranges, 32,000 documents read, 16,000 written and 16 MiB each
+ * way, the job loses 10 ranges, 10 reads, 210 writes, 1.06 MiB of reads and 1.5 MiB of writes — far
  * inside the headroom every budgeting job already keeps (`lib/readBudget`: 3,500 ranges, 28,000
  * documents, 12 MiB).
  */
 export const RECORDER_RESERVE = {
-  databaseQueries: 9,
-  documentsRead: 9,
-  documentsWritten: 9 + CRON_REPORT_MAX_LINES,
+  databaseQueries: 10,
+  documentsRead: 10,
+  documentsWritten: 10 + CRON_REPORT_MAX_LINES,
   bytesRead: MIB + 64 * KIB,
   bytesWritten: MIB + 512 * KIB,
 } as const;
@@ -553,6 +556,12 @@ async function recordTick(
     // pending and only read the lane: one point read, a write and a scheduled call when it was idle.
     const lane = r?.owed !== undefined ? foldLaneOf(job) : null;
     if (lane !== null) await wakeFold(ctx, lane.lane);
+    // The day counter (B01-8i): a day-counted cron's run is added to its tick's day as it is written.
+    await addToCronDay(ctx, job, tick.startedAt, {
+      counts: r?.counts,
+      run: true,
+      worked: runChanged(job, r?.counts),
+    });
     const at = Date.now();
     const keepUntil = tick.startedAt + entry.retention.lineDays * DAY_MS;
     for (const [seq, line] of (r?.lines ?? []).entries()) {
@@ -776,10 +785,20 @@ export async function addToTickRun(
     if (opened !== null && (lines !== undefined || closingLines !== undefined)) {
       await appendRunLines(ctx, opened, lines ?? [], now, closingLines);
     }
+    if (opened !== null) {
+      await addToCronDay(ctx, job, tickAt, { counts, run: true, worked: runChanged(job, counts) });
+    }
     return opened !== null;
   }
+  const summed = sumCounts(run.counts, readCounts(counts) ?? {});
+  // The day counter (B01-8i): the addition's counts, and the run turning worked only now.
+  await addToCronDay(ctx, job, run.startedAt, {
+    counts,
+    run: false,
+    worked: !runChanged(job, run.counts) && runChanged(job, summed),
+  });
   await ctx.db.patch(run._id, {
-    counts: sumCounts(run.counts, readCounts(counts) ?? {}),
+    counts: summed,
     ...(followUp === true ? {} : { finishedAt: Math.max(run.finishedAt, now) }),
     ...marks,
   });
@@ -983,17 +1002,20 @@ export async function addOrCarry(
 
 /**
  * Every family cron's count spec (core's `RETENTION_COUNTS`, `NOTIFICATIONS_COUNTS`, and since
- * B01-8h-1 `ANALYTICS_COUNTS`), by job.
+ * B01-8h-1 `ANALYTICS_COUNTS`; since B01-8i the four day-counted families', `DAY_COUNTED_SPECS`),
+ * by job.
  */
 const COUNT_SPECS: Readonly<Record<string, CronCountSpec | undefined>> = {
   ...RETENTION_COUNTS,
   ...NOTIFICATIONS_COUNTS,
   ...ANALYTICS_COUNTS,
+  ...DAY_COUNTED_SPECS,
 };
 
 /**
  * Whether a continuation's counts changed something: its job's spec (core's `RETENTION_COUNTS`,
- * `NOTIFICATIONS_COUNTS`, `ANALYTICS_COUNTS`) when it has one, else any count but `passes` above zero.
+ * `NOTIFICATIONS_COUNTS`, `ANALYTICS_COUNTS`, `DAY_COUNTED_SPECS`) when it has one, else any count
+ * but `passes` above zero.
  */
 function continuationChanged(job: string, counts: Readonly<Record<string, number>>): boolean {
   const spec = COUNT_SPECS[job];

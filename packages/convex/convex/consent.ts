@@ -38,7 +38,9 @@ import {
   ACCOUNT_NOT_ACTIVE_MESSAGE,
   CONSENT_REFUSAL_MESSAGES,
   type ConsentRefusalCode,
+  type CronReport,
   capClientReported,
+  cronReportOf,
   isCurrentPrivacyNotice,
   isCurrentTerms,
   isMinor,
@@ -49,6 +51,7 @@ import {
   mintRefCode,
   needsProfileSetup,
   normalizeDisplayName,
+  PRIVACY_COUNTS,
   PRIVACY_NOTICE_SHA256,
   PRIVACY_NOTICE_VERSION,
   storableAvatarUrl,
@@ -72,6 +75,7 @@ import {
   type QueryCtx,
   query,
 } from './_generated/server';
+import { addToTickRun } from './cronRuns';
 import { getCurrentProfile, isLockedOut, requireContributor, requireProfile } from './lib/auth';
 import { clerkEmailLookup } from './lib/clerkEmail';
 import { sessionIpFor } from './lib/clerkSessions';
@@ -937,22 +941,61 @@ export const setIp = internalMutation({
 // ─────────────────────────────────────────────────────────────────────────────
 
 /**
+ * Where a pass of the two consent crons stands to its run: the cron's own tick (no `tickAt`) reports
+ * to the dispatcher (`cronReport`); a continuation (`tickAt`, the first pass's clock) adds its counts
+ * to that tick's run (`cronRuns.addToTickRun`, `passes` + 1), opening it if the tick wrote none.
+ */
+async function reportConsentPass(
+  ctx: MutationCtx,
+  job: 'prune terms readings' | 'purge due consent records',
+  tickAt: number | undefined,
+  counts: Readonly<Record<string, number>>,
+  extra: Omit<CronReport, 'worked' | 'counts'> = {},
+): Promise<CronReport> {
+  const report = cronReportOf(PRIVACY_COUNTS[job], counts, extra);
+  if (tickAt !== undefined) {
+    await addToTickRun(
+      ctx,
+      job,
+      tickAt,
+      { ...(report.counts ?? {}), passes: 1 },
+      extra.outcome === 'failed' && extra.detail !== undefined ? { failure: extra.detail } : {},
+    );
+  }
+  return report;
+}
+
+/**
+ * Why the purge stopped for a person: a whole page of due records, none of which checked out. Shown
+ * on its run as is, so in plain words.
+ */
+export const PURGE_STOPPED =
+  'A whole page of due records didn’t check out, so it stopped for a person';
+
+/**
  * The daily prune of readings that never became an acceptance: opened more than 30 days ago. Bounded
- * by `CONSENT_SWEEP_PAGE`; a full page schedules the next run at once.
+ * by `CONSENT_SWEEP_PAGE`; a full page schedules the next pass at once, which adds to this run.
  */
 export const pruneReadings = internalMutation({
-  args: {},
-  handler: async (ctx): Promise<{ deleted: number }> => {
-    const cutoff = Date.now() - READING_TTL_MS;
+  args: {
+    /** A continuation: the run it adds to (its first pass's clock). */
+    tickAt: v.optional(v.number()),
+  },
+  handler: async (ctx, { tickAt }): Promise<{ deleted: number; cronReport: CronReport }> => {
+    const now = Date.now();
+    const cutoff = now - READING_TTL_MS;
     const rows = await ctx.db
       .query('termsReadings')
       .withIndex('by_opened', (q) => q.lt('openedAt', cutoff))
       .take(CONSENT_SWEEP_PAGE);
     for (const row of rows) await ctx.db.delete(row._id);
     if (rows.length >= CONSENT_SWEEP_PAGE) {
-      await ctx.scheduler.runAfter(0, internal.consent.pruneReadings, {});
+      await ctx.scheduler.runAfter(0, internal.consent.pruneReadings, { tickAt: tickAt ?? now });
     }
-    return { deleted: rows.length };
+    const cronReport = await reportConsentPass(ctx, 'prune terms readings', tickAt, {
+      deleted: rows.length,
+    });
+    return { deleted: rows.length, cronReport };
   },
 });
 
@@ -964,10 +1007,16 @@ export const pruneReadings = internalMutation({
  * `undefined`, which sorts before every number. A bare `lte('purgeAt', now)` would match — and delete —
  * every record of every living account. The range starts at `gte('purgeAt', 1)`, and each row is
  * checked again before it goes: two guards for the one job whose failure is evidence lost for good.
+ *
+ * A full page whose every row failed the check stops the purge for a person: its run is marked failed
+ * with {@link PURGE_STOPPED}, so Health says so rather than the page waiting quietly.
  */
 export const purgeDue = internalMutation({
-  args: {},
-  handler: async (ctx): Promise<{ deleted: number }> => {
+  args: {
+    /** A continuation: the run it adds to (its first pass's clock). */
+    tickAt: v.optional(v.number()),
+  },
+  handler: async (ctx, { tickAt }): Promise<{ deleted: number; cronReport: CronReport }> => {
     const now = Date.now();
     const rows = await ctx.db
       .query('consentRecords')
@@ -981,12 +1030,22 @@ export const purgeDue = internalMutation({
       await ctx.db.delete(record._id);
       deleted++;
     }
+    const full = rows.length >= CONSENT_SWEEP_PAGE;
     // Again at once only when a full page made progress: a page the re-check skipped whole would
     // otherwise re-read itself in a loop that never ends. Whatever it skipped waits for a person.
-    if (rows.length >= CONSENT_SWEEP_PAGE && deleted > 0) {
-      await ctx.scheduler.runAfter(0, internal.consent.purgeDue, {});
+    if (full && deleted > 0) {
+      await ctx.scheduler.runAfter(0, internal.consent.purgeDue, { tickAt: tickAt ?? now });
     }
-    return { deleted };
+    const stopped = full && deleted === 0;
+    if (stopped) console.error(`consent.purgeDue: ${PURGE_STOPPED}`);
+    const cronReport = await reportConsentPass(
+      ctx,
+      'purge due consent records',
+      tickAt,
+      { deleted, skipped: rows.length - deleted },
+      stopped ? { outcome: 'failed', detail: PURGE_STOPPED } : {},
+    );
+    return { deleted, cronReport };
   },
 });
 

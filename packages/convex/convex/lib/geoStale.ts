@@ -17,7 +17,7 @@
  *   or changed, and the two boundary deletes;
  * - `bodyGeo.store` — the bodies whose relation to a recomputed body moved, and every body that holds
  *   a copy of an outline whose stamp changed (`bodyGeoLinks`);
- * - the drift repair (`bodyGeo.repairDrift`, `bodyGeo.repairMissing`) — whatever the rest missed;
+ * - the drift repair (`bodyGeo.repairDrift`, `bodyGeoMissing.repairMissing`) — whatever the rest missed;
  * - **by place** (D364, `lib/geoMarks.ts`): a boundary change marks the bodies near it, and a body's
  *   shape change (its listing, box or outline — never its score, standing or zoom, which no neighbor
  *   search reads) the bodies whose search can read it — queued, and walked by `geoWalk.drainMarks`;

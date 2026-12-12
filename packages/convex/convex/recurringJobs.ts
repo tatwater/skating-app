@@ -663,4 +663,6 @@ const CRON_OF: Record<FailingJob, string> = {
   // A mark walk is run by its writers and the drift repair, not a cron of its own; a parked one is
   // un-parked by the daily retry of parked geometry, so it counts there.
   geoMarks: 'retry parked body geometry',
+  // B01-8i: a People row whose refresh threw, retried by the drift repair's own walk a day later.
+  peopleDrift: 'repair people rows drift',
 };

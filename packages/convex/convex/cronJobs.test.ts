@@ -312,9 +312,10 @@ const BEFORE: readonly [string, string, Record<string, unknown>, Record<string, 
   ],
   ['repair body geometry drift', 'bodyGeo:repairDrift', { type: 'interval', minutes: 30 }, {}],
   // Moved to a fixed UTC time (B01-8e): was every 168 h.
+  // Moved to its own module in B01-8i (no import cycle through the registry).
   [
     'find bodies missing geometry',
-    'bodyGeo:repairMissing',
+    'bodyGeoMissing:repairMissing',
     { type: 'weekly', dayOfWeek: 'wednesday', hourUTC: 5, minuteUTC: 0 },
     {},
   ],

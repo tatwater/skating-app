@@ -389,12 +389,14 @@ describe('the rows: backfill, drift repair, a tombstone put back', () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
     const lib = await import('./lib/peopleRows');
     vi.spyOn(lib, 'refreshPersonRow').mockRejectedValueOnce(new Error('poison'));
-    expect(await t.mutation(internal.peopleJobs.repairDrift, {})).toEqual({
-      repaired: 0,
+    expect(await t.mutation(internal.peopleJobs.repairDrift, {})).toMatchObject({
+      checked: 1,
+      drifted: 0,
       failed: 1,
     });
-    expect(await t.mutation(internal.peopleJobs.repairDrift, {})).toEqual({
-      repaired: 1,
+    expect(await t.mutation(internal.peopleJobs.repairDrift, {})).toMatchObject({
+      checked: 1,
+      drifted: 0,
       failed: 0,
     });
   });
@@ -417,8 +419,8 @@ describe('the rows: backfill, drift repair, a tombstone put back', () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
     const lib = await import('./lib/peopleRows');
     vi.spyOn(lib, 'refreshPersonRow').mockRejectedValueOnce(new Error('poison'));
-    expect(await t.mutation(internal.peopleJobs.repairDrift, {})).toEqual({
-      repaired: 0,
+    expect(await t.mutation(internal.peopleJobs.repairDrift, {})).toMatchObject({
+      checked: 1,
       failed: 1,
     });
     expect((await t.run((ctx) => ctx.db.query('peopleRows').first()))?.refreshedAt).toBe(

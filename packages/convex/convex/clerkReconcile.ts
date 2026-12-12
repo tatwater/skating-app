@@ -52,6 +52,14 @@
  * counts say what it would repair. A read that fails past its retries still pages the operator.
  */
 
+import {
+  type CronReport,
+  type CronTickContext,
+  cronReportOf,
+  PEOPLE_COUNTS,
+  type PeopleClerkCause,
+  withCronReport,
+} from '@skating/core';
 import { type ObjectType, v } from 'convex/values';
 import { internal } from './_generated/api';
 import {
@@ -59,11 +67,13 @@ import {
   internalAction,
   internalMutation,
   internalQuery,
+  type MutationCtx,
 } from './_generated/server';
 import { type ClerkAnswer, clerkRequest, type LockWish, lockWish, retryOrPage } from './clerkAdmin';
+import { runChanged } from './lib/cronDayCounts';
 import { CLERK_UNFINISHED_KEY } from './lib/cronJobState';
 import { DOC_MAX, ReadBudget } from './lib/readBudget';
-import { clearFailure, forgetFailuresBefore, recordFailure } from './lib/recurringWork';
+import { clearFailure, failureOf, forgetFailuresBefore, recordFailure } from './lib/recurringWork';
 import { isSeedProfile } from './lib/seedPeople';
 import { clerkLocksAlert } from './lib/staffAlerts';
 import { literals } from './lib/validators';
@@ -203,6 +213,9 @@ async function readUsers(key: string, query: string): Promise<UsersAnswer> {
   return { ok: true, users, listed: answer.body.length };
 }
 
+/** A run's counts (`cronRuns`' own shape for them). */
+export const countsArg = v.record(v.string(), v.number());
+
 const runArgs = {
   dryRun: v.optional(v.boolean()),
   /** The run's start — set by its first step, carried by the rest. */
@@ -221,7 +234,83 @@ const runArgs = {
   tally: v.optional(tallyValidator),
   /** The earliest the run's next repair may run — its start at first, carried by the rest. */
   repairAt: v.optional(v.number()),
+  /**
+   * The cron tick's start (B01-8i), carried by every later step of a run the cron started: each step
+   * adds what it found to that tick's run (`clerkReconcileSteps.endStep`). Absent on the tick itself (it reports
+   * through the dispatcher) and on a run started any other way (it has no run to add to).
+   */
+  tickAt: v.optional(v.number()),
+  /** The counts of a quiet tick and the quiet steps since, while the tick's run is unwritten. */
+  carried: v.optional(countsArg),
 };
+
+export const JOB = 'reconcile clerk ban locks';
+
+/**
+ * **A tally as the run counts it** (pure; core's `PEOPLE_COUNTS`): `repaired` the locks and unlocks
+ * asked for, and each of the tally's counts under the run's names. Counts only.
+ */
+export function tallyCounts(tally: Tally): Record<string, number> {
+  return {
+    repaired: tally.lockRepairs + tally.unlockRepairs,
+    convexChecked: tally.convexChecked,
+    lockAsked: tally.lockRepairs,
+    notInClerk: tally.notInClerk,
+    seedSkipped: tally.seedSkipped ?? 0,
+    clerkChecked: tally.clerkChecked,
+    unlockAsked: tally.unlockRepairs,
+    noProfile: tally.noProfile,
+    beingDeleted: tally.beingDeleted,
+    overCap: tally.overCap,
+    clerkReads: tally.clerkReads,
+  };
+}
+
+/**
+ * **What one step adds to its run** (pure): one step, and each count the tally gained since the step
+ * began (a tally only grows within a run, so each is at or above zero).
+ */
+export function stepCounts(from: Tally, to: Tally): Record<string, number> {
+  const before = tallyCounts(from);
+  const after = tallyCounts(to);
+  const out: Record<string, number> = { steps: 1 };
+  for (const [key, n] of Object.entries(after)) out[key] = Math.max(0, n - (before[key] ?? 0));
+  return out;
+}
+
+/** Why a Clerk read failed, as the unfinished row keeps it (never Clerk's own words). */
+export function causeOf(answer: { failure: string; retryable: boolean }): PeopleClerkCause {
+  const status = /^(\d{3})\b/.exec(answer.failure)?.[1];
+  if (status === '429') return 'TooManyRequests';
+  if (status?.startsWith('5')) return 'ClerkDown';
+  if (status !== undefined) return 'Refused';
+  return answer.retryable ? 'NoAnswer' : 'BadAnswer';
+}
+
+/** How a step ended, for its run and the unfinished row. */
+export type StepEnd =
+  | { kind: 'continued' | 'done' | 'capped' | 'skipped' }
+  | { kind: 'retrying'; cause: PeopleClerkCause; tries: number; failure: string }
+  | { kind: 'stopped'; cause: PeopleClerkCause | 'Unfinished'; tries: number; failure: string };
+
+/** A run's headline for how a step ended (`null`: the run's own words stand). Plain words. */
+export function stepDetail(end: StepEnd): string | null {
+  switch (end.kind) {
+    case 'retrying':
+      return `Clerk turned a read down (${end.failure}); it tries again from the same place`;
+    case 'stopped':
+      return end.cause === 'Unfinished'
+        ? 'Stopped by a Convex error; tomorrow’s run starts over'
+        : `Clerk kept turning it down (${end.failure}); you were emailed`;
+    case 'capped':
+      return `Stopped at its limit of ${MAX_READS_PER_RUN} Clerk reads; tomorrow’s run starts over`;
+    default:
+      return null;
+  }
+}
+
+/** A step's outcome, with the tick's report when the step was the cron's own. */
+export type StepOutcome = RunOutcome & { cronReport?: CronReport };
 
 /**
  * **One step of the daily reconcile** — the cron's tick starts a run (`{}`); each step continues it.
@@ -229,21 +318,83 @@ const runArgs = {
  * chain with its side and counts in the log and the run counted under {@link RUN_KEY}, and the next
  * day's tick starts afresh.
  *
+ * **Every step reports** (B01-8i; the README's question 2, its (b) for this job): the tick's step
+ * through the dispatcher (`cronReport`; `tick` is the dispatcher's third argument), each later step by
+ * adding what it found to the tick's run (`clerkReconcileSteps.endStep`: `cronRuns.addToTickRun`, which keeps the
+ * day counter with it) — or carrying it while that run is unwritten. Every step that read Clerk is a
+ * change by the job's spec (the founder, 2026-12-12: a finished check is a run, repairs or none), so
+ * the tick's own step opens the run and carrying is left for a step that read nothing. So a run's counts, and its day's, are the whole run's. While
+ * a read waits on its retry, and after a run stops, the unfinished row ({@link RUN_KEY}) says why,
+ * which try, and when.
+ *
  * (Its body is exported as `runHandler`, so the cron dispatcher runs it in-process:
  * `cronRuns.tickAction`, D347.)
  */
 export async function runHandler(
   ctx: ActionCtx,
   args: ObjectType<typeof runArgs>,
-): Promise<RunOutcome> {
+  tick?: CronTickContext,
+): Promise<StepOutcome> {
   const dryRun = args.dryRun === true;
-  const tally: Tally = { ...EMPTY_TALLY, ...args.tally };
+  const started: Tally = { ...EMPTY_TALLY, ...args.tally };
+  const tally: Tally = { ...started };
+  // The cron's own tick reports through the dispatcher; a later step of its run, to its run.
+  const isTick = tick !== undefined && args.tickAt === undefined && !dryRun;
+  const tickAt = dryRun ? undefined : (args.tickAt ?? tick?.startedAt);
+  let carried = args.carried;
+  let cronReport: CronReport | undefined;
+  /** A read that had failed went through on its retry: the unfinished row's retry is over. */
+  let recovered = false;
+  let reported = false;
+
+  /**
+   * The step's end, reported once: the tick's as its `cronReport` (and what the next step carries);
+   * a later step's added to the tick's run. The unfinished row written or cleared with it.
+   */
+  const report = async (end: StepEnd) => {
+    if (reported) return;
+    reported = true;
+    const counts = stepCounts(started, tally);
+    const detail = stepDetail(end);
+    const failure = end.kind === 'stopped' ? end.failure : undefined;
+    const unfinished =
+      end.kind === 'retrying' || end.kind === 'stopped'
+        ? { cause: end.cause, scope: end.kind, tries: end.tries }
+        : undefined;
+    if (isTick) {
+      cronReport = cronReportOf(PEOPLE_COUNTS[JOB], counts, {
+        ...(detail !== null && { detail }),
+        ...(failure !== undefined && { outcome: 'failed' as const }),
+      });
+      carried = runChanged(JOB, counts) ? undefined : counts;
+    }
+    if (dryRun) return;
+    const adds = !isTick && tickAt !== undefined;
+    if (!adds && unfinished === undefined && !recovered) return;
+    const next = await ctx.runMutation(internal.clerkReconcileSteps.endStep, {
+      ...(adds && { tickAt, counts }),
+      ...(adds && carried !== undefined && { carried }),
+      ...(adds && detail !== null && { detail }),
+      ...(adds && failure !== undefined && { failure }),
+      ...(unfinished !== undefined && { unfinished }),
+      ...(recovered && { recovered: true }),
+    });
+    if (adds) carried = next ?? undefined;
+  };
+  const outcome = (state: RunState): StepOutcome => ({
+    dryRun,
+    state,
+    tally,
+    ...(cronReport !== undefined && { cronReport }),
+  });
+
   const key = process.env.CLERK_SECRET_KEY;
   if (!key) {
     console.warn(
       'CLERK_SECRET_KEY not set — skipping the Clerk ban-lock reconcile (the Convex status gate still applies)',
     );
-    return { dryRun, state: 'skipped', tally };
+    if (isTick) await report({ kind: 'skipped' });
+    return outcome('skipped');
   }
   const runId = args.runId ?? Date.now();
   let side: Side = args.side ?? 'clerk';
@@ -257,7 +408,17 @@ export async function runHandler(
     ...(before !== undefined ? { before } : {}),
     ...(seen.length > 0 ? { seen } : {}),
   });
+  /** What every later step carries besides its place: the run's clock and its quiet counts. */
+  const chain = () => ({
+    ...(tickAt !== undefined ? { tickAt } : {}),
+    ...(carried !== undefined ? { carried } : {}),
+  });
   let attempt = args.attempt ?? 0;
+  /** A read went through: a retry that was waiting is over. */
+  const answered = () => {
+    if (attempt > 0) recovered = true;
+    attempt = 0;
+  };
   let repairAt = args.repairAt ?? runId;
 
   /** Out-of-step locks, asked of `setBanned` (spaced one after another) or, dry, only counted. */
@@ -282,31 +443,36 @@ export async function runHandler(
   /** A read that failed: `setBanned`'s path — retried from this same position, then the operator. */
   const fail = async (answer: Exclude<ClerkAnswer, { ok: true }>): Promise<RunOutcome> => {
     const asked = dryRun ? 0 : tally.lockRepairs + tally.unlockRepairs;
+    const cause = causeOf(answer);
     const next = await retryOrPage(ctx, {
       what: 'reconcile',
       subject: 'the daily ban-lock check',
       attempt,
       failure: answer.failure,
       retryable: answer.retryable,
-      retry: (delayMs, nextAttempt) =>
-        ctx.scheduler.runAfter(delayMs, internal.clerkReconcile.run, {
+      retry: async (delayMs, nextAttempt) => {
+        // Reported before the next step is scheduled, so it carries what this one counted.
+        await report({ kind: 'retrying', cause, tries: nextAttempt, failure: answer.failure });
+        return ctx.scheduler.runAfter(delayMs, internal.clerkReconcile.run, {
           dryRun,
           runId,
           ...place(),
           attempt: nextAttempt,
           tally,
           repairAt,
-        }),
+          ...chain(),
+        });
+      },
       fix: `The daily check of Clerk sign-in locks against Convex stopped before it finished. ${
         asked > 0
           ? `The ${asked} repair(s) it had already asked for still run through the usual sync, and it runs again tomorrow.`
           : 'Its failure changed nothing, and it runs again tomorrow.'
       } If it keeps failing, check that CLERK_SECRET_KEY is valid and that Clerk is up.`,
     });
-    if (next === 'paged' && !dryRun) {
-      await ctx.runMutation(internal.clerkReconcile.recordUnfinished, {});
+    if (next === 'paged') {
+      await report({ kind: 'stopped', cause, tries: attempt + 1, failure: answer.failure });
     }
-    return { dryRun, state: next === 'retried' ? 'retrying' : 'stopped', tally };
+    return outcome(next === 'retried' ? 'retrying' : 'stopped');
   };
 
   const finish = async (state: 'done' | 'capped'): Promise<RunOutcome> => {
@@ -314,8 +480,9 @@ export async function runHandler(
     console.log(
       `Clerk ban-lock reconcile${dryRun ? ' (dry run)' : ''} ${state}: ${JSON.stringify(tally)}`,
     );
+    await report({ kind: state });
     if (!dryRun) await ctx.runMutation(internal.clerkReconcile.finishRun, { state, tally });
-    return { dryRun, state, tally };
+    return outcome(state);
   };
 
   const step = async (): Promise<RunOutcome> => {
@@ -340,7 +507,7 @@ export async function runHandler(
           ].join('&');
           const answer = await readUsers(key, query);
           if (!answer.ok) return await fail(answer);
-          attempt = 0;
+          answered();
           const locked = new Map(answer.users.map((u) => [u.id, u.banned]));
           const toLock: string[] = [];
           for (const id of clerkUserIds) {
@@ -359,7 +526,7 @@ export async function runHandler(
         const upTo = before === undefined ? '' : `&created_at_before=${before}`;
         const answer = await readUsers(key, `banned=true&limit=${CLERK_PAGE}${upTo}`);
         if (!answer.ok) return await fail(answer);
-        attempt = 0;
+        answered();
         // What this page adds: not read already at the boundary, and — Clerk's filter, read again
         // from each user — still locked (one Clerk no longer locks needs nothing).
         const already = new Set(seen);
@@ -408,14 +575,17 @@ export async function runHandler(
         before = edge + 1;
       }
     }
+    // Reported before the next step is scheduled, so it carries what this one counted.
+    await report({ kind: 'continued' });
     await ctx.scheduler.runAfter(STEP_GAP_MS, internal.clerkReconcile.run, {
       dryRun,
       runId,
       ...place(),
       tally,
       repairAt,
+      ...chain(),
     });
-    return { dryRun, state: 'continued', tally };
+    return outcome('continued');
   };
 
   try {
@@ -426,10 +596,19 @@ export async function runHandler(
     console.error(
       `Clerk ban-lock reconcile${dryRun ? ' (dry run)' : ''} stopped on the ${side} side by a Convex failure: ${JSON.stringify(tally)}`,
     );
-    if (!dryRun) {
+    // What the step counted goes to its run, failed — unless it had already reported (its own
+    // report's write was what threw), so a step is never counted twice.
+    // Plain words here; the run's own write trims them (`cronRuns.addToTickRun`'s `failure`).
+    const failure = err instanceof Error && err.message.length > 0 ? err.message : String(err);
+    if (!dryRun && !reported) {
+      await report({ kind: 'stopped', cause: 'Unfinished', tries: 1, failure }).catch(
+        () => undefined,
+      );
+    } else if (!dryRun) {
       await ctx.runMutation(internal.clerkReconcile.recordUnfinished, {}).catch(() => undefined);
     }
-    throw err;
+    // The tick's own throw carries its counts to the dispatcher, which records the tick failed.
+    throw cronReport !== undefined ? withCronReport(err, cronReport) : err;
   }
 }
 
@@ -542,9 +721,45 @@ export const repair = internalMutation({
 export const recordUnfinished = internalMutation({
   args: {},
   handler: async (ctx) => {
-    await recordFailure(ctx, 'clerkMirror', RUN_KEY, 'Unfinished', Date.now(), { park: false });
+    await noteUnfinished(ctx, { cause: 'Unfinished', scope: 'stopped', tries: 1 }, Date.now());
   },
 });
+
+/** Where a run that hasn't finished is: waiting on a retry, stopped, or stopped at its limit. */
+export const UNFINISHED_SCOPES = ['retrying', 'stopped', 'limit'] as const;
+export type UnfinishedScope = (typeof UNFINISHED_SCOPES)[number];
+
+/**
+ * **The unfinished row** ({@link RUN_KEY}), written whole (B01-8i): why (`errorClass` — a
+ * `PeopleClerkCause`, `Unfinished` for a Convex error, `Capped` or `OverRepairCap` at a limit), where
+ * (`scope`: {@link UnfinishedScope}), which try (`attempts`: the retry it waits on, 1–3, or the tries
+ * it made before it stopped) and when (`lastFailedAt`; `firstFailedAt` kept from the row's first
+ * write, so Health's *since* is the trouble's start). Never parked. One point read and one write.
+ */
+export async function noteUnfinished(
+  ctx: MutationCtx,
+  { cause, scope, tries }: { cause: string; scope: UnfinishedScope; tries: number },
+  now: number,
+): Promise<void> {
+  const row = await failureOf(ctx, 'clerkMirror', RUN_KEY);
+  const fields = {
+    attempts: Math.max(1, Math.trunc(tries)),
+    errorClass: cause,
+    scope,
+    lastFailedAt: now,
+    parkedAt: undefined,
+    retriedAt: undefined,
+  };
+  if (row) await ctx.db.patch(row._id, fields);
+  else {
+    await ctx.db.insert('jobFailures', {
+      job: 'clerkMirror',
+      key: RUN_KEY,
+      firstFailedAt: now,
+      ...fields,
+    });
+  }
+}
 
 /**
  * A run's end: the run row cleared when it finished whole (or kept, naming why not), repairs older than
@@ -556,9 +771,9 @@ export const finishRun = internalMutation({
   handler: async (ctx, { state, tally }) => {
     const now = Date.now();
     if (state === 'capped') {
-      await recordFailure(ctx, 'clerkMirror', RUN_KEY, 'Capped', now, { park: false });
+      await noteUnfinished(ctx, { cause: 'Capped', scope: 'limit', tries: 1 }, now);
     } else if (tally.overCap > 0) {
-      await recordFailure(ctx, 'clerkMirror', RUN_KEY, 'OverRepairCap', now, { park: false });
+      await noteUnfinished(ctx, { cause: 'OverRepairCap', scope: 'limit', tries: 1 }, now);
     } else {
       await clearFailure(ctx, 'clerkMirror', RUN_KEY);
     }

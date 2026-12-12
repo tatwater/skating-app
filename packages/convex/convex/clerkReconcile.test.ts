@@ -585,8 +585,9 @@ describe('clerkReconcile.run — bounded and polite', () => {
     expect(jobs[0]?.name).toContain('operatorAlerts');
     expect(JSON.stringify(jobs[0]?.args[0])).toMatch(/daily ban-lock check/);
     expect(JSON.stringify(jobs[0]?.args[0])).toMatch(/changed nothing/);
-    expect((await mirrorRows(t)).map((r) => [r.key, r.errorClass])).toEqual([
-      [RUN_KEY, 'Unfinished'],
+    // Why (Clerk erroring, never Clerk's words), where (stopped) and how many tries it made.
+    expect((await mirrorRows(t)).map((r) => [r.key, r.errorClass, r.scope, r.attempts])).toEqual([
+      [RUN_KEY, 'ClerkDown', 'stopped', 4],
     ]);
     await t.run((ctx) => ctx.scheduler.cancel(jobs[0]?._id as never));
     await reconcile(t);

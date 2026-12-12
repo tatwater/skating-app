@@ -643,8 +643,9 @@ describe('every chain reaches its end on its dearest page', () => {
     // A run of many passes sets the hourly walks going once, at its end — not one chain a pass.
     const jobs = await t.run((ctx) => ctx.db.system.query('_scheduled_functions').collect());
     const passes = jobs.filter((job) => job.name.includes('retryParkedDaily'));
+    // Started as a follower (`follows`), so its run is its own, not the retry's tick's.
     const walks = jobs.filter(
-      (job) => job.name.includes('eraseDue') && JSON.stringify(job.args) === '[{}]',
+      (job) => job.name.includes('eraseDue') && JSON.stringify(job.args) === '[{"follows":true}]',
     );
     expect(passes.length).toBeGreaterThan(1);
     expect(walks).toHaveLength(1);

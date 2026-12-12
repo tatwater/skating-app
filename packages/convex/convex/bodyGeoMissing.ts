@@ -1,0 +1,95 @@
+/**
+ * **The weekly walk for bodies with no geometry facts row** (B01-3c; its report B01-8i, Machinery ›
+ * Geometry) — apart from `bodyGeo.ts` because the cron registry (`cronJobs.ts`) imports that module
+ * for `computeDueHandler`, and this walk adds its later pages to the tick's run through `cronRuns`,
+ * which imports the registry: kept here, no module joins an import cycle (`packages/guards`'
+ * `importCycles.test.ts`).
+ */
+
+import { type CronReportLine, cronReportOf, GEOMETRY_COUNTS } from '@skating/core';
+import { v } from 'convex/values';
+import { internal } from './_generated/api';
+import type { Id } from './_generated/dataModel';
+import { internalMutation } from './_generated/server';
+import { driftLine, errorClassOf, failureClearer, MISSING_PAGE } from './bodyGeo';
+import { addToTickRun } from './cronRuns';
+import { markGeoStale } from './lib/bodyGeo';
+import { writeMissingWalk } from './lib/geometryWalks';
+import { recordFailure as recordJobFailure } from './lib/recurringWork';
+
+/**
+ * **Bodies with no facts row at all** — a creation path the cell index's mark didn't see. One page of
+ * the body-wide library rows, each probed for its facts row and marked when it has none, chaining to
+ * the end; the weekly cron starts it.
+ *
+ * **Its report** (B01-8i, Machinery › Geometry): the tick's page reports `checked`, `missing` and
+ * `failed` (a run when one was missing or failed); each later page carries the tick's clock (`tickAt`)
+ * and adds its counts and one `passes` to the tick's run (`cronRuns.addToTickRun`: a run opened only
+ * when a page changed something — *First pass · N more followed*). Every page also moves the walk's
+ * row (`geometryWalks`, `lib/geometryWalks.ts`), so the page knows the last walk even when it found
+ * nothing. A page with a cursor and no `tickAt` (one scheduled before this shipped) does neither.
+ */
+export const repairMissing = internalMutation({
+  args: { cursor: v.optional(v.string()), tickAt: v.optional(v.number()) },
+  handler: async (ctx, { cursor, tickAt: carried }) => {
+    const page = await ctx.db
+      .query('bodyLibraryRows')
+      .withIndex('by_scope_name', (q) => q.eq('scope', '*'))
+      .paginate({ cursor: cursor ?? null, numItems: MISSING_PAGE });
+    const missing: Id<'waterBodies'>[] = [];
+    let failed = 0;
+    const now = Date.now();
+    const first = cursor === undefined;
+    const tickAt = first ? now : carried;
+    const lines: CronReportLine[] = [];
+    // The probes failing on an earlier walk: one that goes through now clears its failure (the
+    // weekly walk is the retry, so it is also what says the retry worked).
+    const cleared = await failureClearer(ctx, 'geoMissing');
+    for (const r of page.page) {
+      // One row that throws is recorded and passed; the page and the walk go on (B01-3c).
+      try {
+        const row = await ctx.db
+          .query('bodyGeoFacts')
+          .withIndex('by_body', (q) => q.eq('waterBodyId', r.waterBodyId))
+          .first();
+        if (row === null) {
+          missing.push(r.waterBodyId);
+          driftLine(lines, 'line', `${r.name} · no facts row · marked`);
+        }
+        await cleared(r.waterBodyId);
+      } catch (err) {
+        const errorClass = errorClassOf(err);
+        await recordJobFailure(ctx, 'geoMissing', r.waterBodyId, errorClass, now, {
+          park: false,
+        });
+        failed++;
+        driftLine(lines, 'fail', `A probe failed · ${errorClass} · next week’s walk tries again`);
+      }
+    }
+    await markGeoStale(ctx, missing, now);
+    if (!page.isDone) {
+      await ctx.scheduler.runAfter(0, internal.bodyGeoMissing.repairMissing, {
+        cursor: page.continueCursor,
+        ...(tickAt !== undefined && { tickAt }),
+      });
+    }
+    const counts = { checked: page.page.length, missing: missing.length, failed };
+    const result = { marked: missing.length, failed, isDone: page.isDone };
+    if (tickAt === undefined) return result;
+    await writeMissingWalk(ctx, { tickAt, first, ...counts, isDone: page.isDone }, now);
+    const spec = GEOMETRY_COUNTS['find bodies missing geometry'];
+    if (first) {
+      return { ...result, cronReport: cronReportOf(spec, counts, { lines }) };
+    }
+    await addToTickRun(
+      ctx,
+      'find bodies missing geometry',
+      tickAt,
+      { ...counts, passes: 1 },
+      {
+        ...(lines.length > 0 && { lines }),
+      },
+    );
+    return result;
+  },
+});

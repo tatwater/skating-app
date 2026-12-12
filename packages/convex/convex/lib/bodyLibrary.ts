@@ -459,13 +459,15 @@ function stripSystem(row: Row): RowFields {
  *   The rows take the latest of it, the stored date and the one the queue entry carries
  *   ({@link changedDateOf}).
  *
- * A body that is gone or merged loses its rows. Writes only what changed.
+ * A body that is gone or merged loses its rows. Writes only what changed, and **returns whether it
+ * changed anything**: a row written, replaced or deleted, or a name key moved — never a bare
+ * `refreshedAt` (an unchanged row read again), which is what the drift repair's *fixed* counts.
  */
 export async function rebuildBodyLibrary(
   ctx: MutationCtx,
   waterBodyId: Id<'waterBodies'>,
   opts: { changedAt?: number; now?: number } = {},
-): Promise<void> {
+): Promise<boolean> {
   const now = opts.now ?? Date.now();
   const existing = await ctx.db
     .query('bodyLibraryRows')
@@ -478,15 +480,15 @@ export async function rebuildBodyLibrary(
   if (!body || standing === null) {
     for (const row of existing) await ctx.db.delete(row._id);
     // Gone or merged: it goes by no name a namesake read should find (B01-7c).
-    await syncBodyNameKeys(ctx, waterBodyId, null);
+    const keys = await syncBodyNameKeys(ctx, waterBodyId, null);
     await applyCountDeltas(ctx, countDeltas(before, null));
     await clearQueued(ctx, waterBodyId);
-    return;
+    return existing.length > 0 || keys.inserted + keys.deleted > 0;
   }
 
   const shared = await libraryFieldsFor(ctx, body, standing, now);
   // Its folded name keys follow the row they are read from: the names, states and standing (B01-7c).
-  await syncBodyNameKeys(ctx, waterBodyId, {
+  const keys = await syncBodyNameKeys(ctx, waterBodyId, {
     name: shared.name,
     aliases: shared.aliases,
     states: shared.states,
@@ -514,22 +516,29 @@ export async function rebuildBodyLibrary(
   }));
 
   const byScope = new Map(existing.map((r) => [r.scope, r]));
+  let changed = keys.inserted + keys.deleted > 0;
   for (const row of next) {
     const old = byScope.get(row.scope);
     byScope.delete(row.scope);
     if (old === undefined) {
       await ctx.db.insert('bodyLibraryRows', row);
+      changed = true;
     } else if (!sameRow(stripSystem(old), row)) {
       // `replace` rather than `patch`: a field that became unknown (an area cleared) is dropped.
       await ctx.db.replace(old._id, row);
+      changed = true;
     } else if (old.refreshedAt < now - REFRESHED_STALE_MS) {
       // Unchanged, but read again: say so, at most daily, so the drift repair moves on from it.
       await ctx.db.patch(old._id, { refreshedAt: now });
     }
   }
-  for (const stale of byScope.values()) await ctx.db.delete(stale._id);
+  for (const stale of byScope.values()) {
+    await ctx.db.delete(stale._id);
+    changed = true;
+  }
   await applyCountDeltas(ctx, countDeltas(before, footprintOf(next)));
   await clearQueued(ctx, waterBodyId);
+  return changed;
 }
 
 // ── Isolation: one body's failure never fails its caller ─────────────────────────────────────
@@ -681,6 +690,24 @@ export async function refreshBodyLibrary(
   waterBodyId: Id<'waterBodies'>,
   opts: { changedAt?: number; now?: number; unpark?: boolean } = {},
 ): Promise<boolean> {
+  return (await refreshBodyLibraryOutcome(ctx, waterBodyId, opts)) !== 'notRefreshed';
+}
+
+/**
+ * What one isolated refresh came to: its rows `changed` (a row or name key written), read again and
+ * `unchanged`, or `notRefreshed` (it failed, or waited in the queue for want of budget).
+ */
+export type RefreshOutcome = 'changed' | 'unchanged' | 'notRefreshed';
+
+/**
+ * {@link refreshBodyLibrary}, saying whether the rows changed — what the drift repair needs, since a
+ * drift tick is a run only when it moved a row (the founder's ruling for the Lists page).
+ */
+export async function refreshBodyLibraryOutcome(
+  ctx: MutationCtx,
+  waterBodyId: Id<'waterBodies'>,
+  opts: { changedAt?: number; now?: number; unpark?: boolean } = {},
+): Promise<RefreshOutcome> {
   const now = opts.now ?? Date.now();
   const failed = failedIn.get(ctx) ?? new Set<Id<'waterBodies'>>();
   failedIn.set(ctx, failed);
@@ -692,21 +719,21 @@ export async function refreshBodyLibrary(
       ...(opts.unpark === true && !tried ? { unpark: true } : {}),
     });
     if (opts.changedAt !== undefined) await stampChanged(ctx, waterBodyId, opts.changedAt);
-    return false;
+    return 'notRefreshed';
   }
   try {
-    await ctx.runMutation(
+    const { changed } = await ctx.runMutation(
       internal.bodyLibrary.refreshOne,
       { waterBodyId, now, ...(opts.changedAt !== undefined ? { changedAt: opts.changedAt } : {}) },
       { transactionLimits: REFRESH_LIMITS },
     );
-    return true;
+    return changed ? 'changed' : 'unchanged';
   } catch (err) {
     await recordRefreshFailure(ctx, waterBodyId, err, now, opts.changedAt);
     failed.add(waterBodyId);
     // The stamp the failed refresh would have written, on rows that exist; the queue carries it too.
     if (opts.changedAt !== undefined) await stampChanged(ctx, waterBodyId, opts.changedAt);
-    return false;
+    return 'notRefreshed';
   }
 }
 
@@ -1018,11 +1045,12 @@ export async function queueLibraryRefresh(
 /**
  * Refresh up to `limit` queued bodies, oldest first, parked ones skipped. Each refresh is isolated:
  * a body that throws goes to the back with one more attempt and the rest of the batch goes on.
+ * `parked` counts the bodies this run's failure parked (their last attempt).
  */
 export async function drainLibraryQueue(
   ctx: MutationCtx,
   limit: number,
-): Promise<{ refreshed: number; failed: number; more: boolean }> {
+): Promise<{ refreshed: number; failed: number; parked: number; more: boolean }> {
   const due = await ctx.db
     .query('bodyLibraryQueue')
     .withIndex('by_parked_queued', (q) => q.eq('parkedAt', undefined))
@@ -1031,14 +1059,43 @@ export async function drainLibraryQueue(
   const now = Date.now();
   let refreshed = 0;
   let tried = 0;
+  let parked = 0;
   for (const row of batch) {
     // Out of budget for another full refresh: stop, the rest wait for the next run.
     if (!(await hasRefreshBudget(ctx))) break;
     tried++;
     const opts = row.changedAt !== undefined ? { now, changedAt: row.changedAt } : { now };
     if (await refreshBodyLibrary(ctx, row.waterBodyId, opts)) refreshed++;
+    else if (await isParked(ctx, row.waterBodyId)) parked++;
   }
-  return { refreshed, failed: tried - refreshed, more: due.length > tried };
+  return { refreshed, failed: tried - refreshed, parked, more: due.length > tried };
+}
+
+/** The most queued bodies a count reads: past it the console reads *500+*. */
+export const QUEUE_COUNT_CAP = 500;
+
+/**
+ * Bodies waiting in the queue, parked ones apart — counted to {@link QUEUE_COUNT_CAP}, `capped`
+ * past it. Read by equality on the non-sparse index: an entry with no `parkedAt` is waiting.
+ */
+export async function queueWaiting(ctx: QueryCtx): Promise<{ count: number; capped: boolean }> {
+  const rows = await ctx.db
+    .query('bodyLibraryQueue')
+    .withIndex('by_parked_queued', (q) => q.eq('parkedAt', undefined))
+    .take(QUEUE_COUNT_CAP + 1);
+  return { count: Math.min(rows.length, QUEUE_COUNT_CAP), capped: rows.length > QUEUE_COUNT_CAP };
+}
+
+/**
+ * Parked bodies, counted to {@link QUEUE_COUNT_CAP}. A lower bound on the non-sparse index: an
+ * entry lacking `parkedAt` sorts first and is never counted here.
+ */
+export async function queueParked(ctx: QueryCtx): Promise<{ count: number; capped: boolean }> {
+  const rows = await ctx.db
+    .query('bodyLibraryQueue')
+    .withIndex('by_parked_queued', (q) => q.gt('parkedAt', 0))
+    .take(QUEUE_COUNT_CAP + 1);
+  return { count: Math.min(rows.length, QUEUE_COUNT_CAP), capped: rows.length > QUEUE_COUNT_CAP };
 }
 
 /** Whether a body's refresh is parked. */

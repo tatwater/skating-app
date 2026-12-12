@@ -150,6 +150,7 @@ export * from './openMeteoRoute';
 export * from './openMeteoRunCost';
 export * from './osm';
 export * from './outlineLod';
+export * from './ownedFamilies';
 export * from './passedHazards';
 export * from './passWords';
 export * from './pathToBody';

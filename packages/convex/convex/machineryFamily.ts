@@ -8,8 +8,9 @@
  *   re-runs about once a day per open tab.
  * - **`today({ family, day })`** — the asked day live: each of the family's crons' run rows since its
  *   UTC midnight (`by_job_started`, at most {@link FAMILY_TODAY_RUNS} a cron), their counts summed
- *   under the cron's spec. Re-runs on each run row the family writes, so the web paces it
- *   (`usePacedRead`, ten minutes).
+ *   under the cron's spec — or, for the four day-counted families (B01-8i), each cron's day counter
+ *   row (`cronDayCounts`, one point read). Re-runs on each run row the family writes, so the web
+ *   paces it (`usePacedRead`, ten minutes).
  *
  * Both `machinery.read` (admin). Neither reads a heartbeat (`machineryHealth.summary` has them) nor a
  * person: counts only. Both take a day, never a clock, so their answer is the same for every caller
@@ -21,15 +22,20 @@ import {
   ANALYTICS_COUNTS,
   changedSomething,
   FAMILY_TOTAL_DAYS,
+  GEOMETRY_COUNTS,
   HEALTH_FAMILIES,
   healthFamilyJobs,
+  LISTS_COUNTS,
   NOTIFICATIONS_COUNTS,
+  PEOPLE_COUNTS,
+  PRIVACY_COUNTS,
   RETENTION_COUNTS,
 } from '@skating/core';
 import { v } from 'convex/values';
 import type { Doc } from './_generated/dataModel';
 import { query } from './_generated/server';
 import { requireCapability } from './lib/auth';
+import { cronDayWorkOf, isDayCounted } from './lib/cronDayCounts';
 import { literals } from './lib/validators';
 
 /** Today's run rows a read sums per cron at most: an hourly cron's day and its slack. */
@@ -54,7 +60,22 @@ export const FAMILY_COUNTED: Readonly<
     'prompt unreported skates': NOTIFICATIONS_COUNTS['prompt unreported skates'],
   },
   analytics: ANALYTICS_COUNTS,
+  // B01-8i: the four last families, each cron's day kept by the day counter (`lib/cronDayCounts`).
+  privacy: PRIVACY_COUNTS,
+  lists: LISTS_COUNTS,
+  people: PEOPLE_COUNTS,
+  geometry: GEOMETRY_COUNTS,
 };
+
+/**
+ * The families a rolled-up day counted before `cronDays.counted` was kept (B01-8i): a row without the
+ * field holds these families' work and nothing of any other's.
+ */
+export const COUNTED_BEFORE_MARKER: ReadonlySet<HealthFamily> = new Set([
+  'retention',
+  'notifications',
+  'analytics',
+]);
 
 /** One cron's trouble on a rolled-up day (as Health's bars count it), beside its work. */
 export type FamilyDayTroubleView = {
@@ -93,13 +114,21 @@ const dayOf = (at: number): number => Math.floor(at / DAY_MS) * DAY_MS;
  * core's `familyTotalsOf` reads a total over it as a floor.
  */
 export function familyDayOf(
-  row: Pick<Doc<'cronDays'>, 'day' | 'jobs' | 'work'>,
+  row: Pick<Doc<'cronDays'>, 'day' | 'jobs' | 'work' | 'counted'>,
   jobs: ReadonlySet<string>,
+  family?: HealthFamily,
 ): FamilyDaysView['days'][number] {
+  // A family the day didn't count (its reports came later, B01-8i) has no history that day.
+  const counted =
+    row.work !== undefined &&
+    (family === undefined ||
+      (row.counted === undefined
+        ? COUNTED_BEFORE_MARKER.has(family)
+        : row.counted.includes(family)));
   return {
     day: row.day,
     work: (row.work ?? []).filter((w) => jobs.has(w.job)),
-    ...(row.work === undefined ? { recorded: false } : {}),
+    ...(counted ? {} : { recorded: false }),
     trouble: row.jobs
       .filter((j) => jobs.has(j.job))
       .map((j) => ({
@@ -153,7 +182,7 @@ export const days = query({
     const jobs = new Set(healthFamilyJobs(args.family));
     return {
       family: args.family,
-      days: rows.map((row) => familyDayOf(row, jobs)),
+      days: rows.map((row) => familyDayOf(row, jobs, args.family)),
       rolledUpThrough: newest?.day ?? null,
     };
   },
@@ -166,6 +195,15 @@ export const today = query({
     const day = dayOf(args.day);
     const work: FamilyDayWork[] = [];
     for (const [job, spec] of Object.entries(FAMILY_COUNTED[args.family] ?? {})) {
+      // A day-counted cron (B01-8i): its counter's row, one point read, every run counted.
+      if (isDayCounted(job)) {
+        const row = await ctx.db
+          .query('cronDayCounts')
+          .withIndex('by_job_day', (q) => q.eq('job', job).eq('day', day))
+          .first();
+        if (row !== null) work.push(cronDayWorkOf(row));
+        continue;
+      }
       const rows = await ctx.db
         .query('cronRuns')
         .withIndex('by_job_started', (q) =>

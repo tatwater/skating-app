@@ -59,6 +59,7 @@ import {
 } from './cronJobs';
 import { watchUnrecordedCrons } from './cronRuns';
 import { IMAGERY_CRON_JOBS } from './imageryLive';
+import { cronDayWorkOf, isDayCounted } from './lib/cronDayCounts';
 import { literals } from './lib/validators';
 import { FAMILY_COUNTED } from './machineryFamily';
 import { aerialFactsOf } from './machineryRuns';
@@ -80,8 +81,9 @@ export const COPY_PAGE = 100;
 
 /**
  * The tables `prune` sweeps, in the order it sweeps them (`cronDays` since B01-8e; Notifications' day
- * counter and staff mail since B01-8g-2; the send log of mail a person gets since B08; the metrics rollup's link records since B01-8h-1; the
- * standing walks' going-dormant pages since B01-8h-2; reports no fold reached since D407, a backstop
+ * counter and staff mail since B01-8g-2; the send log of mail a person gets since B08; the metrics
+ * rollup's link records since B01-8h-1; the standing walks' going-dormant pages since B01-8h-2; the
+ * four last families' day counter since B01-8i; reports no fold reached since D407, a backstop
  * swept last: a folded report is deleted as it is folded). Each keeps a required `keepUntil` and a
  * `by_keep_until`.
  */
@@ -95,6 +97,7 @@ export const PRUNED_TABLES = [
   'sentEmails',
   'metricRollupLinks',
   'rolloverDormantPages',
+  'cronDayCounts',
   'cronRunReports',
 ] as const;
 type PrunedTable = (typeof PRUNED_TABLES)[number];
@@ -135,6 +138,8 @@ export const ROLLUP_KEEP_DAYS = CRON_RETENTION.tickDays;
 export const ROLLUP_COUNTED: ReadonlyMap<string, CronCountSpec> = new Map(
   Object.values(FAMILY_COUNTED).flatMap((specs) => Object.entries(specs ?? {})),
 );
+/** The families whose work a rolled-up day holds (`cronDays.counted`, B01-8i). */
+export const COUNTED_FAMILIES: readonly string[] = Object.keys(FAMILY_COUNTED);
 /**
  * A counted cron's run rows the rollup sums in a day (one more is read, to know it was capped): an
  * hourly cron's 24 and as much again. A day past it is kept `capped`, its counts a floor.
@@ -142,18 +147,25 @@ export const ROLLUP_COUNTED: ReadonlyMap<string, CronCountSpec> = new Map(
 export const ROLLUP_RUNS_PER_JOB = 48;
 /** A run row's size the headroom allows for (counts, causes, a detail line): generous. */
 const RUN_ROW_BYTES = 2 * 1024;
+/** Counted crons whose day the rollup reads from their day counter: one small row each (B01-8i). */
+const DAY_COUNTED = [...ROLLUP_COUNTED.keys()].filter(isDayCounted).length;
+/** Counted crons whose day the rollup sums from their run rows. */
+const RUN_COUNTED = ROLLUP_COUNTED.size - DAY_COUNTED;
 
 /**
  * What must be left of the transaction before a day is rolled up: one day's worst read (53 jobs × 2
  * ranges and a heartbeat's point read, D407, ≤ 53 × 27 tick rows of ≤ ~3 KB, 200 import runs of ≤ ~8 KB; and since B01-8g, a run range
  * for each counted cron, ≤ {@link ROLLUP_RUNS_PER_JOB} + 1 rows of ≤ ~2 KB: 13 ranges, 637 rows,
- * ~1.3 MB for Retention) with room to spare, and the pass after it (500 deletes, each a read). Below
+ * ~1.3 MB for Retention; since B01-8i a day-counted cron's one counter row instead) with room to spare, and the pass after it (500 deletes, each a read). Below
  * it the tick stops rolling and says so; the next tick goes on from the newest day written.
  */
 export const ROLLUP_HEADROOM = {
   databaseQueries: 400 + ROLLUP_COUNTED.size,
-  documentsRead: 3_000 + ROLLUP_COUNTED.size * (ROLLUP_RUNS_PER_JOB + 1),
-  bytesRead: 8 * 1024 * 1024 + ROLLUP_COUNTED.size * (ROLLUP_RUNS_PER_JOB + 1) * RUN_ROW_BYTES,
+  documentsRead: 3_000 + RUN_COUNTED * (ROLLUP_RUNS_PER_JOB + 1) + DAY_COUNTED,
+  bytesRead:
+    8 * 1024 * 1024 +
+    RUN_COUNTED * (ROLLUP_RUNS_PER_JOB + 1) * RUN_ROW_BYTES +
+    DAY_COUNTED * RUN_ROW_BYTES,
   documentsWritten: 600,
 } as const;
 
@@ -358,6 +370,17 @@ export async function rollupDay(ctx: MutationCtx, day: number, now: number): Pro
       const worked = ticksOf(rows).filter(
         (t) => t.code === CRON_TICK_CODES.worked && t.at >= day && t.at < end,
       ).length;
+      // A day-counted cron (B01-8i): its day counter's row, every run counted, never capped.
+      if (isDayCounted(entry.name)) {
+        const row = await ctx.db
+          .query('cronDayCounts')
+          .withIndex('by_job_day', (q) => q.eq('job', entry.name).eq('day', day))
+          .first();
+        if (row !== null) work.push(cronDayWorkOf(row));
+        else if (worked > 0)
+          work.push({ job: entry.name, worked, runs: 0, counts: {}, capped: false });
+        continue;
+      }
       const runRows = await ctx.db
         .query('cronRuns')
         .withIndex('by_job_started', (q) =>
@@ -418,6 +441,7 @@ export async function rollupDay(ctx: MutationCtx, day: number, now: number): Pro
     jobs,
     local: { failed: localFailed, stalled: localStalled },
     work,
+    counted: [...COUNTED_FAMILIES],
     computedAt: now,
     keepUntil: end + ROLLUP_KEEP_DAYS * DAY_MS,
   });

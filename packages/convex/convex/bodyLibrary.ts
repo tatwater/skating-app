@@ -15,7 +15,7 @@
  * was written when exactly the cap read as capped, queued for the minute cron to re-count.
  */
 
-import { currentSeason, SCOPE_ALL } from '@skating/core';
+import { cronReportOf, currentSeason, LISTS_COUNTS, SCOPE_ALL } from '@skating/core';
 import { v } from 'convex/values';
 import { internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
@@ -37,9 +37,11 @@ import {
   isParked,
   markRead,
   queueLibraryRefresh,
+  queueWaiting,
   REFRESHED_STALE_MS,
   rebuildBodyLibrary,
   refreshBodyLibrary,
+  refreshBodyLibraryOutcome,
   refreshFailure,
   stampChanged,
 } from './lib/bodyLibrary';
@@ -63,7 +65,7 @@ async function canReadAnotherBody(ctx: QueryCtx): Promise<boolean> {
 
 /**
  * One body's refresh as its own (nested) transaction — what `refreshBodyLibrary` runs, so a body
- * that throws rolls back only its own work.
+ * that throws rolls back only its own work. Answers whether the rows changed.
  */
 export const refreshOne = internalMutation({
   args: {
@@ -73,10 +75,11 @@ export const refreshOne = internalMutation({
   },
   handler: async (ctx, { waterBodyId, changedAt, now }) => {
     try {
-      await rebuildBodyLibrary(ctx, waterBodyId, {
+      const changed = await rebuildBodyLibrary(ctx, waterBodyId, {
         ...(changedAt !== undefined ? { changedAt } : {}),
         ...(now !== undefined ? { now } : {}),
       });
+      return { changed };
     } catch (err) {
       // An error leaves a nested call as a plain `Error`, its class lost: the class rides as data.
       throw refreshFailure(err);
@@ -264,10 +267,23 @@ export const requeueCapped = internalMutation({
  */
 export const DRAIN_BATCH = 10;
 
-/** The minute cron: refresh the bodies the machine's bulk writes queued. */
+/**
+ * The minute cron: refresh the bodies the machine's bulk writes queued. Its report (the Lists page):
+ * refreshed, failed, newly parked, and — on a tick that tried any — the bodies still waiting, counted
+ * to the queue cap. A tick that found the queue empty is quiet.
+ */
 export const drainQueue = internalMutation({
   args: {},
-  handler: (ctx) => drainLibraryQueue(ctx, DRAIN_BATCH),
+  handler: async (ctx) => {
+    const out = await drainLibraryQueue(ctx, DRAIN_BATCH);
+    const tried = out.refreshed + out.failed;
+    const waiting = tried > 0 ? (await queueWaiting(ctx)).count : 0;
+    const counts = { refreshed: out.refreshed, failed: out.failed, parked: out.parked, waiting };
+    return {
+      ...out,
+      cronReport: cronReportOf(LISTS_COUNTS['drain the bodies library queue'], counts),
+    };
+  },
 });
 
 /** Bodies one season-turning tick re-counts. */
@@ -319,7 +335,11 @@ export const turnSeason = internalMutation({
     // A parked body can't be re-counted, but its last season's count is not this season's: its rows
     // close to the new season's empty record (the counts moved with them), so the turn finishes.
     for (const id of passed) await closeSeasonFor(ctx, id, current);
-    return { refreshed, failed: tried - refreshed, closed: passed.size };
+    const counts = { refreshed, failed: tried - refreshed, closed: passed.size };
+    return {
+      ...counts,
+      cronReport: cronReportOf(LISTS_COUNTS['turn the bodies library season'], counts),
+    };
   },
 });
 
@@ -345,6 +365,7 @@ export const repairDrift = internalMutation({
       .take(DRIFT_BATCH * 4);
     const bodies = [...new Set(rows.map((r) => r.waterBodyId))].slice(0, DRIFT_BATCH);
     let refreshed = 0;
+    let fixed = 0;
     let skipped = 0;
     let failedHere = 0;
     for (const id of bodies) {
@@ -356,13 +377,28 @@ export const repairDrift = internalMutation({
       if (await isParked(ctx, id)) {
         skipped++;
         await markRead(ctx, id, now);
-      } else if (await refreshBodyLibrary(ctx, id, { now })) refreshed++;
-      else {
+        continue;
+      }
+      const outcome = await refreshBodyLibraryOutcome(ctx, id, { now });
+      if (outcome === 'notRefreshed') {
         failedHere++;
         await markRead(ctx, id, now);
+      } else {
+        refreshed++;
+        // Drift is what the refresh moved: a row read again and found the same is not a fix.
+        if (outcome === 'changed') fixed++;
       }
     }
-    return { refreshed, skipped, failed: failedHere };
+    // A tick is a run only when it fixed a row or a body failed (the founder's ruling): a lap that
+    // reads bodies and finds them current is a quiet tick.
+    const counts = { checked: refreshed + failedHere, fixed, skipped, failed: failedHere };
+    return {
+      refreshed,
+      fixed,
+      skipped,
+      failed: failedHere,
+      cronReport: cronReportOf(LISTS_COUNTS['repair bodies library drift'], counts),
+    };
   },
 });
 
