@@ -53,8 +53,9 @@ export function FamilyActionBar({
       const gate = runNowGate(action.job, summary, writes !== null);
       if (gate === null || writes === null) return null;
       const kicker = action.noun ?? noun;
-      // The family's own gate where it gives one (Geometry's retry), else Health's.
-      const refusal = action.refusal !== undefined ? action.refusal : gate.refusal;
+      // The family's own refusal where it gives one (Geometry's retry while it runs), else Health's:
+      // a family adds a refusal, never lifts Health's.
+      const refusal = action.refusal ?? gate.refusal;
       return (
         <ActionBar
           data-slot="family-actions"

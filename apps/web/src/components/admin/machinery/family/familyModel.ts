@@ -71,12 +71,13 @@ export type FamilyAction =
       /** The press's tooltip while it's live, where it isn't Health's *Starts … now, by hand.* */
       what?: string;
       /**
-       * The press's own gate, where it isn't Health's (`runNowGate`): `null` live, else off with this
-       * sentence as its tooltip. Geometry's retry sets it only while the retry itself runs (the
-       * founder's 6.14 rule); otherwise Health's gate holds, so with nothing parked it is off with
-       * Health's reason, as on every family (the founder, 2026-12-12).
+       * A refusal of the family's own, added to Health's gate (`runNowGate`): the press is off with
+       * this sentence as its tooltip. A family may add one, never lift Health's (a run under way, a
+       * press pending, nothing parked): absent, Health's gate holds. Geometry's retry sets it only
+       * while the retry itself runs (the founder's 6.14 rule); otherwise, with nothing parked, it is
+       * off with Health's reason, as on every family (the founder, 2026-12-12).
        */
-      refusal?: string | null;
+      refusal?: string;
     }
   | { kind: 'custom'; render: () => ReactNode };
 

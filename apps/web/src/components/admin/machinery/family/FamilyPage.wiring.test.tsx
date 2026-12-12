@@ -7,6 +7,7 @@ import { KeysProvider } from '@/lib/keys';
 
 import { stubJsdomAnimations } from '../../body/tabs/jsdomStubs';
 import { FAILED_READ } from '../../reads/readFailureFixtures';
+import { BUSY_SUMMARY, OK_SUMMARY } from '../health/healthFixtures';
 import type { HealthSummaryView } from '../machineryTypes';
 import { utcDayStart } from '../readClock';
 import { SCHEDULE_ONLY } from '../words/machineryWords';
@@ -264,6 +265,34 @@ describe('the page', () => {
     const bar = within(detail()).getByRole('toolbar', { name: F.BAR });
     fireEvent.click(within(bar).getByRole('button', { name: /Run now/ }));
     expect(runNow).toHaveBeenCalledWith('roll up operator metrics');
+  });
+
+  it('a family may add a refusal to Health’s gate, never lift it', () => {
+    const specWith = (refusal?: string | null): FamilyPageSpec<RetentionJob> => ({
+      ...FIXTURE_SPEC,
+      actionOf: () => ({
+        kind: 'runNow',
+        job: 'retry parked notifications',
+        label: 'Retry parked now',
+        ...(refusal !== undefined && { refusal: refusal as string }),
+      }),
+    });
+    const press = () =>
+      within(within(detail()).getByRole('toolbar', { name: F.BAR })).getByRole('button', {
+        name: /Retry parked now/,
+      });
+    // Health's gate off (nothing parked): off, the family's word or not, and a null lifts nothing.
+    for (const refusal of [undefined, null, 'Busy right now']) {
+      const { unmount } = mount({ spec: specWith(refusal), summary: OK_SUMMARY });
+      expect(press()).toHaveAttribute('aria-disabled', 'true');
+      unmount();
+    }
+    // Health's gate live (work parked): the family's own refusal turns it off; none leaves it live.
+    const live = mount({ spec: specWith(), summary: BUSY_SUMMARY });
+    expect(press()).not.toHaveAttribute('aria-disabled', 'true');
+    live.unmount();
+    mount({ spec: specWith('Busy right now'), summary: BUSY_SUMMARY });
+    expect(press()).toHaveAttribute('aria-disabled', 'true');
   });
 
   it('no press for a viewer without machinery.crons; a custom action is the family’s', () => {
