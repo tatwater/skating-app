@@ -48,8 +48,11 @@ export const RETRY_JOB = 'retry parked suspension resets' satisfies PeopleJob;
 export const DRIFT_JOB = 'repair people rows drift' satisfies PeopleJob;
 export const CLERK_JOB = 'reconcile clerk ban locks' satisfies PeopleJob;
 
-/** One of the family's own crons from the console's Health summary: when it runs, what it holds. */
-export type SummaryCron = { schedule: CronSchedule; parked: number };
+/**
+ * One of the family's own crons from the console's Health summary: when it runs, what it holds (its
+ * parked count as Health counted it, a floor where Health's read stopped: *20+*).
+ */
+export type SummaryCron = { schedule: CronSchedule; parked: CappedCount };
 
 /** What the page's own reads hold (each `undefined` while it isn't in, or failed: its toast said). */
 export type PeopleReads = {
@@ -67,7 +70,9 @@ export function summaryCronOf(
   job: PeopleJob,
 ): SummaryCron | null {
   const cron = crons?.find((c) => c.job === job);
-  return cron === undefined ? null : { schedule: cron.schedule, parked: cron.facts.parked };
+  return cron === undefined
+    ? null
+    : { schedule: cron.schedule, parked: { n: cron.facts.parked, capped: cron.capped } };
 }
 
 /** A daily cron's time on the viewer's clock (*05:50*), or `null` for a schedule with no one time. */
@@ -140,7 +145,7 @@ export function subLineOf(
     case RETRY_JOB: {
       const parked = reads.sweep?.parked;
       if (parked === undefined) return null;
-      return parked > 0 ? P.parkedSub(fig(parked)) : P.NOTHING_PARKED;
+      return parked.n > 0 ? P.parkedSub(cappedWords(parked)) : P.NOTHING_PARKED;
     }
     case DRIFT_JOB:
       return weekOf(at, 'drifted', P.driftedThisWeek, P.NONE_DRIFTED_THIS_WEEK);
@@ -427,10 +432,10 @@ export function headStatsOf(
       : {
           key: 'parked',
           label: P.HEAD_PARKED,
-          value: fig(parked),
-          unit: P.peopleUnit(parked),
+          value: cappedWords(parked),
+          unit: P.peopleUnit(parked.n, parked.capped),
           sub: P.retriedDailyAt(retryClock),
-          ...(parked > 0 && { tone: 'bad' as const }),
+          ...(parked.n > 0 && { tone: 'bad' as const }),
         },
   );
   out.push(clerkHeadOf(facts, clerkTickOf(crons), timeZone));
@@ -533,7 +538,10 @@ export function parkedNoteNameOf(read: PeopleParkedRead): string | null {
 /** The parked lockup: the oldest parked reset, its tries spent, its error over its class. */
 export type ParkedLockupView = { title: string; aside: string; message: string; trace: string };
 
-/** A profile id, shortened as a run's log shortens one (*k3tb…n8w*). */
+/**
+ * An id, shortened as a run's log shortens one (*k3tb…n8w*). The parked lockup's is the parked
+ * reset's own (its mirror row's), never the person's: the server keeps that behind `people.read`.
+ */
 export const shortId = (id: string) => (id.length <= 9 ? id : `${id.slice(0, 4)}…${id.slice(-3)}`);
 
 export function parkedLockupOf(
@@ -645,8 +653,24 @@ export function clerkTroubleOf(
       title: P.stoppedTitle(dayClock(u.at, now, timeZone)),
       aside: P.YOU_WERE_EMAILED,
       message: P.causeLine(u.cause),
-      trace: u.tries > 1 ? P.triedAgainAfter(PEOPLE_CLERK_RETRY_MS.map(P.waitWords)) : null,
+      // Only the waits it reached: a check stopped on its second try waited once.
+      trace:
+        u.tries > 1
+          ? P.triedAgainAfter(PEOPLE_CLERK_RETRY_MS.slice(0, u.tries - 1).map(P.waitWords))
+          : null,
       note: P.STARTS_OVER,
+      ladder: null,
+    };
+  }
+  // A row from before scopes: unfinished, as the head says, and nothing more claimed.
+  if (u.scope === null) {
+    return {
+      tone: 'warn',
+      title: P.unfinishedTitle(dayClock(u.at, now, timeZone)),
+      aside: P.UNTIL_A_RUN_FINISHES,
+      message: P.causeLine(u.cause),
+      trace: null,
+      note: P.LIMIT_NOTE,
       ladder: null,
     };
   }

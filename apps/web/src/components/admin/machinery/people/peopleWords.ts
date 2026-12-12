@@ -144,6 +144,11 @@ export const NOBODY_RESET = 'Nobody’s suspension ran its course this week.';
 export const SOMEONE = 'Someone';
 export const UNKNOWN_END = 'Not known';
 export const moreThanListed = (n: number) => `The ${n.toLocaleString('en-US')} newest are listed.`;
+/** The week held more person history than one read looks at: what's listed is from its newest. */
+export const NEWEST_HISTORY_READ =
+  'Only the newest of this week’s history was read, so there may be more.';
+export const NONE_IN_NEWEST =
+  'Nobody’s suspension ran its course in the newest of this week’s history.';
 
 // ── Parked ──────────────────────────────────────────────────────────────────────────────────────
 
@@ -215,6 +220,9 @@ export const triedAgainAfter = (waits: readonly string[]) =>
     : `Tried again after ${waits.slice(0, -1).join(', ')} and ${waits.at(-1)}`;
 export const STARTS_OVER = 'Nothing was repaired from a half-read. Tomorrow’s run starts over.';
 export const limitTitle = (when: string) => `Stopped at its limit · ${when}`;
+/** A row from before the check said where it stopped: unfinished, and nothing more is known. */
+export const unfinishedTitle = (when: string) => `Unfinished · ${when}`;
+export const UNTIL_A_RUN_FINISHES = 'Until a run finishes';
 export const LIMIT_ASIDE = 'The next run picks up';
 export const LIMIT_NOTE =
   'A run that stops before it has checked everyone is unfinished work until a run finishes.';

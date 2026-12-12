@@ -385,7 +385,8 @@ export const PARKED_ONE: PeopleParkedRead = {
   maxTries: 3,
   people: [
     {
-      key: 'k3tbluc000n8w',
+      // The mirror row's own id, as the server keys the list (never the profile's).
+      key: 'jf7xmirror0r2q',
       userId: pid('k3tbluc000n8w'),
       name: 'Luc Pelletier',
       handle: 'lucp',

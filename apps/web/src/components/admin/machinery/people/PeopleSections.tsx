@@ -121,21 +121,28 @@ type OpenPerson = (userId: string) => ReactNode;
 export function ResetThisWeek({
   rows,
   count,
+  scanCapped,
   openPerson,
 }: {
   rows: readonly ResetRowView[];
   count: { n: number; capped: boolean };
+  /** The week held more history than the read looks at: the count is a floor, none is not nobody. */
+  scanCapped: boolean;
   openPerson: OpenPerson;
 }) {
+  const short = [
+    ...(count.capped ? [P.moreThanListed(rows.length)] : []),
+    ...(scanCapped && rows.length > 0 ? [P.NEWEST_HISTORY_READ] : []),
+  ];
   return (
     <Section
       data-slot="people-resets"
       title={P.RESET_THIS_WEEK}
-      count={{ count: count.n, capped: count.capped }}
+      count={{ count: count.n, capped: count.capped || scanCapped }}
     >
       {rows.length === 0 ? (
         <p data-slot="people-resets-empty" className="m-0 text-assist leading-list text-fg3">
-          {P.NOBODY_RESET}
+          {scanCapped ? P.NONE_IN_NEWEST : P.NOBODY_RESET}
         </p>
       ) : (
         // A narrow pane (a phone) folds the two times under the person, so nothing scrolls sideways.
@@ -174,6 +181,14 @@ export function ResetThisWeek({
             </TableBody>
           </Table>
         </div>
+      )}
+      {short.length > 0 && (
+        <p
+          data-slot="people-resets-short"
+          className="m-0 mt-(--space-2_5) text-assist leading-list text-fg3"
+        >
+          {short.join(' ')}
+        </p>
       )}
       <p
         data-slot="people-resets-assist"

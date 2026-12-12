@@ -122,7 +122,7 @@ export const Parked: Story = {
     const lockup = slot(detail, 'people-parked-error');
     await expect(lockup).toHaveTextContent('Parked · Mon 12 14:15');
     await expect(lockup).toHaveTextContent('3 / 3 tries spent');
-    await expect(lockup).toHaveTextContent('TypeError · reset k3tb…n8w');
+    await expect(lockup).toHaveTextContent('TypeError · reset jf7x…r2q');
     await expect(all(lockup, 'run-step').map((s) => s.dataset.tone)).toEqual([
       'done',
       'fail',

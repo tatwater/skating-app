@@ -105,6 +105,7 @@ export function peopleSpecOf(inputs: PeopleSpecInputs): FamilyPageSpec<PeopleJob
                 <ResetThisWeek
                   rows={resetRowsOf(resets, at.now, tz)}
                   count={resets.count}
+                  scanCapped={resets.scanCapped}
                   openPerson={inputs.openPerson}
                 />
               )}

@@ -56,6 +56,8 @@ export function PeopleRoute() {
   const navigate = useNavigate();
   const { can } = useRole();
   const canRead = can('machinery.read');
+  // The People section is its own gate: a viewer without it is never pointed there.
+  const canPeople = can('people.read');
   const now = useMachineryReadClock();
   const search = useSearch({ strict: false }) as FamilySearch<PeopleJob>;
   const { summary } = useHealthSummary();
@@ -97,17 +99,18 @@ export function PeopleRoute() {
     [navigate],
   );
   const peopleLink = useMemo(
-    () => (
-      <Button
-        variant="link"
-        size="xs"
-        data-slot="people-link"
-        onClick={() => void navigate({ to: '/admin/people', search: {} as never })}
-      >
-        {P.PEOPLE_LINK}
-      </Button>
-    ),
-    [navigate],
+    () =>
+      canPeople ? (
+        <Button
+          variant="link"
+          size="xs"
+          data-slot="people-link"
+          onClick={() => void navigate({ to: '/admin/people', search: {} as never })}
+        >
+          {P.PEOPLE_LINK}
+        </Button>
+      ) : null,
+    [navigate, canPeople],
   );
   const spec = useMemo(
     () =>

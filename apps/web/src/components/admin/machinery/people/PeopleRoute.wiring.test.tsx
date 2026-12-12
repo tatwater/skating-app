@@ -20,6 +20,7 @@ import {
   PEOPLE_TODAY,
   RESETS,
   RESETS_NO_PEOPLE,
+  RESETS_NONE,
 } from './peopleFixtures';
 import * as P from './peopleWords';
 
@@ -208,6 +209,13 @@ describe('the page', () => {
     expect(navigate).toHaveBeenCalledWith({ to: '/admin/people', search: {} });
   });
 
+  it('a viewer without people.read is never pointed at People', () => {
+    h.can = (c: string) => c !== 'people.read';
+    mount();
+    expect(document.querySelector('[data-slot="people-link"]')).toBeNull();
+    expect(slot('head-suspended')).toHaveTextContent('Next ends Fri 16');
+  });
+
   it('a press on a row puts its cron in the URL', () => {
     mount();
     fireEvent.click(within(list()).getByRole('option', { name: /Repair People rows drift/ }));
@@ -235,6 +243,31 @@ describe('the page', () => {
       params: { id: 'k4ymjamie0c2d' },
       search: {},
     });
+  });
+
+  it('a week past the history read: the count a floor, and none is not nobody', () => {
+    h.search = { job: 'reset lapsed suspensions' };
+    h.answers['machineryPeople:resets'] = () => ({ ...RESETS, scanCapped: true });
+    const some = mount();
+    let sec = slot('people-resets', detail());
+    expect(slot('section-slug', sec)).toHaveTextContent(/1\+$/);
+    expect(slot('people-resets-short', sec)).toHaveTextContent(P.NEWEST_HISTORY_READ);
+    some.unmount();
+    h.answers['machineryPeople:resets'] = () => ({ ...RESETS_NONE, scanCapped: true });
+    mount();
+    sec = slot('people-resets', detail());
+    expect(slot('people-resets-empty', sec)).toHaveTextContent(P.NONE_IN_NEWEST);
+    expect(sec).not.toHaveTextContent(P.NOBODY_RESET);
+    expect(slot('section-slug', sec)).toHaveTextContent(/0\+$/);
+  });
+
+  it('more resets than listed: the newest are listed, and it says so', () => {
+    h.search = { job: 'reset lapsed suspensions' };
+    h.answers['machineryPeople:resets'] = () => ({ ...RESETS, count: { n: 1, capped: true } });
+    mount();
+    const sec = slot('people-resets', detail());
+    expect(slot('people-resets-short', sec)).toHaveTextContent(P.moreThanListed(1));
+    expect(slot('people-resets-short', sec)).not.toHaveTextContent(P.NEWEST_HISTORY_READ);
   });
 
   it('for a viewer the read keeps from people: Someone, no handle and no link', () => {

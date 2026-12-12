@@ -54,6 +54,7 @@ import {
   RETRY_JOB,
   resetRowsOf,
   runColumnsOf,
+  type SummaryCron,
   shortId,
   statsOf,
   subLineOf,
@@ -138,7 +139,7 @@ describe('the spec', () => {
 
 describe('the summary’s crons', () => {
   it('reads a cron’s schedule and parked count, or nothing for one it doesn’t carry', () => {
-    expect(summaryCronOf(PARKED_SUMMARY.crons, RESET_JOB)?.parked).toBe(1);
+    expect(summaryCronOf(PARKED_SUMMARY.crons, RESET_JOB)?.parked).toEqual({ n: 1, capped: false });
     expect(summaryCronOf(PEOPLE_SUMMARY.crons, RETRY_JOB)?.schedule).toEqual({
       daily: { hourUTC: 9, minuteUTC: 50 },
     });
@@ -177,6 +178,9 @@ describe('a row’s sub-line', () => {
       subLineOf(RETRY_JOB, week({}), { sweep: summaryCronOf(PARKED_SUMMARY.crons, RESET_JOB) }),
     ).toBe('1 parked');
     expect(subLineOf(RETRY_JOB, week({}), { sweep: null })).toBeNull();
+    // Past Health's read the count is a floor, as Health says it.
+    const floor = { ...(sweep as SummaryCron), parked: { n: 20, capped: true } };
+    expect(subLineOf(RETRY_JOB, week({}), { sweep: floor })).toBe('20+ parked');
   });
 
   it('the drift its drifted rows; the Clerk check its repairs or in step', () => {
@@ -344,6 +348,17 @@ describe('the head', () => {
     ]);
   });
 
+  it('Parked resets past Health’s read: a floor, as Health says it', () => {
+    const reads = readsOf(PEOPLE_SUMMARY);
+    const sweep = { ...(reads.sweep as SummaryCron), parked: { n: 20, capped: true } };
+    const stats = headStatsOf({ ...reads, sweep }, statesOf(PEOPLE_SUMMARY), NOW, ZONE);
+    expect(stats.find((s) => s.key === 'parked')).toMatchObject({
+      value: '20+',
+      unit: 'people',
+      tone: 'bad',
+    });
+  });
+
   it('nothing in: every number a dash, never zero', () => {
     const stats = headStatsOf(
       { facts: undefined, retry: null, sweep: null },
@@ -492,7 +507,7 @@ describe('parked', () => {
   it('the shared table’s rows: until when, tries of the cap, the error, the daily retry', () => {
     expect(parkedRowsOf(PARKED_ONE, NOW, ZONE)).toEqual([
       {
-        key: 'k3tbluc000n8w',
+        key: 'jf7xmirror0r2q',
         userId: 'k3tbluc000n8w',
         name: 'Luc Pelletier',
         handle: 'lucp',
@@ -535,7 +550,7 @@ describe('parked', () => {
       title: 'Parked · Mon 12 14:15',
       aside: '3 / 3 tries spent',
       message: 'A code error',
-      trace: 'TypeError · reset k3tb…n8w',
+      trace: 'TypeError · reset jf7x…r2q',
     });
     expect(parkedLockupOf(PARKED_NONE, NOW, ZONE)).toBeNull();
     expect(shortId('short')).toBe('short');
@@ -617,6 +632,20 @@ describe('the Clerk check', () => {
     const u = FACTS_STOPPED.clerk.unfinished;
     if (u === null) throw new Error('fixture');
     expect(clerkTroubleOf({ ...u, tries: 1 }, NOW, ZONE)?.trace).toBeNull();
+    // Stopped on its second try: it waited once, and says only that wait.
+    expect(clerkTroubleOf({ ...u, tries: 2 }, NOW, ZONE)?.trace).toBe('Tried again after 30 s');
+    expect(clerkTroubleOf({ ...u, tries: 3 }, NOW, ZONE)?.trace).toBe(
+      'Tried again after 30 s and 5 min',
+    );
+    // A row from before scopes: Unfinished, as the head says, never "at its limit".
+    const legacy = clerkTroubleOf({ ...u, scope: null, cause: 'Unfinished' }, NOW, ZONE);
+    expect(legacy).toMatchObject({
+      tone: 'warn',
+      title: 'Unfinished · Today 06:56',
+      aside: P.UNTIL_A_RUN_FINISHES,
+      message: 'The run stopped before it finished',
+    });
+    expect(legacy?.title).not.toMatch(/limit/);
     expect(clerkTroubleOf({ ...u, scope: 'retrying', retryAt: null }, NOW, ZONE)?.aside).toBe(
       P.TRYING_AGAIN,
     );
