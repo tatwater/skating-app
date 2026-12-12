@@ -85,8 +85,11 @@ export type PrivacyHeadView = {
 export type OwedSettlementView = {
   uploaderId: Id<'profiles'>;
   phase: Doc<'photoSettlementQueue'>['phase'];
-  /** The photos the settlement is working through (none until it has taken its debts). */
-  photos: number;
+  /**
+   * The photos the settlement is working through, in its reports and hazards steps; `null` in `take`
+   * (its debts not read yet) and `clear` (done with them), where the row holds none to count.
+   */
+  photos: number | null;
   attempts: number;
   maxAttempts: number;
   /** When they were first owed a settlement (their place's creation). */
@@ -189,7 +192,9 @@ function owedOf(row: Doc<'photoSettlementQueue'>): OwedSettlementView {
   return {
     uploaderId: row.uploaderId,
     phase: row.phase,
-    photos: row.photoIds?.length ?? 0,
+    // Only the reports and hazards steps hold the photos they are working through: `take` hasn't read
+    // its debts yet, and `clear` has finished with them (`erasure.settleStep`) — unknown, never 0.
+    photos: row.phase === 'reports' || row.phase === 'hazards' ? (row.photoIds?.length ?? 0) : null,
     attempts: row.attempts ?? 0,
     maxAttempts: MAX_ATTEMPTS,
     since: row._creationTime,

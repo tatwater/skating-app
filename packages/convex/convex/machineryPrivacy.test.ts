@@ -387,13 +387,32 @@ describe('settlements', () => {
     expect(view.owed.map((o) => [o.uploaderId, o.phase, o.photos, o.attempts, o.parkedAt])).toEqual(
       [
         [a, 'reports', 2, 1, null],
-        [b, 'take', 0, 0, null],
+        // In `take` its debts aren't read yet: how many photos is unknown, never 0.
+        [b, 'take', null, 0, null],
         [c, 'hazards', 0, 3, T0 - 2 * DAY],
       ],
     );
     expect(view.owed.every((o) => o.maxAttempts === 3)).toBe(true);
     // An id, never a name.
     expect(JSON.stringify(view)).not.toContain('Person');
+  });
+
+  test('in `clear`, done with its photos: how many is unknown, never 0', async () => {
+    const t = harness();
+    const as = await admin(t);
+    const d = await seedProfile(t, 'uploader-d');
+    await t.run((ctx) =>
+      ctx.db.insert('photoSettlementQueue', {
+        uploaderId: d,
+        queuedAt: T0 - HOUR,
+        phase: 'clear',
+        photoIds: [],
+        attempts: 3,
+        parkedAt: T0 - DAY,
+      }),
+    );
+    const view = await as.query(api.machineryPrivacy.settlements, { now: T0 });
+    expect(view.owed.map((o) => [o.phase, o.photos])).toEqual([['clear', null]]);
   });
 
   test('capped past the listed number', async () => {
