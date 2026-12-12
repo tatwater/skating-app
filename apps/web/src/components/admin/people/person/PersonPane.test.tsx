@@ -286,6 +286,7 @@ describe('the record’s links (8.10)', () => {
     expect(mocks.calls.get('contentRecord:item')).toEqual({
       targetType: 'report',
       targetId: 'r4oct',
+      subjectUserId: ROB_ID,
     });
     await userEvent.click(within(sheet).getByRole('button', { name: /Close/ }));
     expect(onRecordClosed).toHaveBeenCalledOnce();
@@ -316,6 +317,31 @@ describe('the record’s links (8.10)', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     // Closed for the page it leaves to: the sitting stays for Back.
     expect(onRecordClosed).not.toHaveBeenCalled();
+  });
+
+  it('a sitting naming someone else’s item: not found in this person’s sheet, and dropped from the address', async () => {
+    answerRecord();
+    // `contentRecord.item` refuses an item that isn't this person's: `null`, as one never written.
+    mocks.results.set('contentRecord:item', null);
+    const onRecordClosed = vi.fn();
+    const forged = {
+      ...SITTING,
+      selected: { targetType: 'report' as const, targetId: 'rsomeone' },
+    };
+    render(<PersonPane userId={ROB_ID} recordSitting={forged} onRecordClosed={onRecordClosed} />);
+    const sheet = await screen.findByRole('dialog');
+    await waitFor(() =>
+      expect(sheet.querySelector('[data-slot="record-item-none"]')).not.toBeNull(),
+    );
+    expect(mocks.calls.get('contentRecord:item')).toEqual({
+      targetType: 'report',
+      targetId: 'rsomeone',
+      subjectUserId: ROB_ID,
+    });
+    expect(within(sheet).queryByText('Opens')).toBeNull();
+    expect(onRecordClosed).toHaveBeenCalledOnce();
+    // The sheet stays open on the person's own list.
+    expect(screen.getByRole('dialog')).toBe(sheet);
   });
 
   it('a viewer who can’t read a body gets no link to one', async () => {

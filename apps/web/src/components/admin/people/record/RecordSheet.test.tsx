@@ -172,6 +172,7 @@ describe('the reads', () => {
       expect(mocks.calls.get('contentRecord:item')).toContainEqual({
         targetType: 'report',
         targetId: 'r4oct',
+        subjectUserId: SUBJECT.userId,
       }),
     );
     expect(within(sheet()).getByText('6 items')).toBeInTheDocument();
@@ -857,6 +858,7 @@ describe('where an item opens (8.10)', () => {
       expect(mocks.calls.get('contentRecord:item')).toContainEqual({
         targetType: 'comment',
         targetId: 'cthermo',
+        subjectUserId: SUBJECT.userId,
       }),
     );
     expect(mocks.calls.get('contentRecord:personVerdicts')?.[0]).toMatchObject({
@@ -866,6 +868,41 @@ describe('where an item opens (8.10)', () => {
     expect(consoleLink('Open in People').getAttribute('href')).toBe(
       `/admin/people/${encodeURIComponent(String(ITEM_DELETED.reportAuthor?.userId))}`,
     );
+  });
+
+  it('a sitting naming an item not on this person’s record shows it as not found and drops the sitting', async () => {
+    // The server's answer to an item that isn't this person's (`contentRecord.item`'s subject check).
+    mocks.results.set('contentRecord:item', (a: { targetId: string }) =>
+      a.targetId === 'rforged' ? null : ITEMS[`report:${a.targetId}`],
+    );
+    const onInitialRefused = vi.fn();
+    drawOpens({
+      initial: {
+        tab: 'standing',
+        kind: null,
+        selected: { targetType: 'report', targetId: 'rforged' },
+      },
+      onInitialRefused,
+    });
+    await waitFor(() =>
+      expect(sheet().querySelector('[data-slot="record-item-none"]')).not.toBeNull(),
+    );
+    expect(mocks.calls.get('contentRecord:item')).toEqual([
+      { targetType: 'report', targetId: 'rforged', subjectUserId: SUBJECT.userId },
+    ]);
+    expect(onInitialRefused).toHaveBeenCalledTimes(1);
+    expect(within(sheet()).queryByRole('heading', { name: 'Opens' })).toBeNull();
+    expect(lever()).toBeNull();
+  });
+
+  it('an item the operator opened that reads as not found leaves the page’s sitting alone', async () => {
+    mocks.results.set('contentRecord:item', () => null);
+    const onInitialRefused = vi.fn();
+    drawOpens({ onInitialRefused });
+    await waitFor(() =>
+      expect(sheet().querySelector('[data-slot="record-item-none"]')).not.toBeNull(),
+    );
+    expect(onInitialRefused).not.toHaveBeenCalled();
   });
 
   it('only the first sitting starts there: closed and opened again, it starts over', async () => {

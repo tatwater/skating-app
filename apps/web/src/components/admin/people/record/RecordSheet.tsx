@@ -75,6 +75,11 @@ export type RecordSheetProps = {
   initial?: RecordSitting | null;
   /** A console link followed in place: where the sheet was, and where it goes. */
   onFollow?: (follow: { sitting: RecordSitting; to: RecordLink }) => void;
+  /**
+   * The item `initial` names is not on this person's record (gone, or someone else's): the pane
+   * says so, and the page drops the sitting from its address so a reload doesn't open it again.
+   */
+  onInitialRefused?: () => void;
 };
 
 export function RecordSheet(props: RecordSheetProps) {
@@ -184,6 +189,7 @@ function SheetSitting({
   linkTo,
   initial,
   onFollow,
+  onInitialRefused,
 }: RecordSheetProps & {
   here: () => boolean;
   onClosed: () => void;
@@ -230,6 +236,8 @@ function SheetSitting({
         ? read(api.contentRecord.item, {
             targetType: selected.targetType,
             targetId: selected.targetId,
+            // Only this person's item: an address naming another's reads as not found.
+            subjectUserId: userId as Id<'profiles'>,
           })
         : null,
     choices:
@@ -261,6 +269,17 @@ function SheetSitting({
   // The open item, a secondary read: its value, or nothing while on its way, failed or gone.
   const itemState = readState(reads.item);
   const item = itemState.kind === 'value' ? itemState.value : null;
+  // The item the page opened on, refused by its read: the pane shows it as not found, and the
+  // sitting leaves the address — once, while that item is still the one open.
+  const seeded = initial?.selected ?? null;
+  const refused =
+    seeded !== null &&
+    selected !== null &&
+    targetKey(selected) === targetKey(seeded) &&
+    itemState.kind === 'none';
+  useEffect(() => {
+    if (refused) onInitialRefused?.();
+  }, [refused, onInitialRefused]);
   const rows = list.rows;
   const placeOf = useCallback(
     (target: Target) => {

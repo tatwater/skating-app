@@ -49,7 +49,10 @@ export type PersonPaneProps = {
   recordSitting?: RecordSitting | null;
   /** A console link the record sheet followed in place (the route keeps the sitting, then goes). */
   onFollowRecord?: RecordSheetProps['onFollow'];
-  /** The operator closed the record sheet (the route drops a kept sitting from the address). */
+  /**
+   * The operator closed the record sheet, or the item its sitting names isn't this person's (the
+   * route drops a kept sitting from the address).
+   */
   onRecordClosed?: () => void;
 };
 
@@ -204,6 +207,7 @@ function PersonPage({
           opensCan={opensCan}
           linkTo={recordLinkTo}
           initial={recordSitting}
+          {...(onRecordClosed !== undefined && { onInitialRefused: onRecordClosed })}
           {...(onFollowRecord !== undefined && {
             onFollow: (follow) => {
               // Closed for the page it leaves to — the sitting stays in the address for Back.

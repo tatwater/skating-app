@@ -11,8 +11,22 @@ import { KIND_ORDER, type RecordKind } from './recordWords';
  */
 export type RecordSitting = { tab: RecordTab; kind: RecordKind | null; selected: Target | null };
 
-/** The person route's own search: the sitting a followed link left, when well formed. */
-export type PersonSearch = PeopleSearch & { record?: string };
+/**
+ * The person route's own params, each with its check — the value kept, or `undefined` to drop it.
+ * Another of the page's params is one entry here: `validatePersonSearch` keeps it, `personPath`
+ * carries it, and {@link PersonSearch} types it, with nothing else to change.
+ */
+const OWN_PARAMS = {
+  /** The record sheet's sitting a followed link left (8.10). */
+  record: (raw: unknown): string | undefined =>
+    decodeSitting(raw) === null ? undefined : (raw as string),
+} satisfies Record<string, (raw: unknown) => string | undefined>;
+
+type OwnParam = keyof typeof OWN_PARAMS;
+/** The person route's own search, as `validatePersonSearch` keeps it. */
+export type PersonOwnSearch = { [K in OwnParam]?: NonNullable<ReturnType<(typeof OWN_PARAMS)[K]>> };
+/** Everything the person's address holds: the People list's lane and search, then its own. */
+export type PersonSearch = PeopleSearch & PersonOwnSearch;
 
 const TABS: readonly RecordTab[] = ['standing', 'deleted', 'reversed'];
 const ID = /^[A-Za-z0-9_]{1,64}$/;
@@ -39,17 +53,26 @@ export function decodeSitting(raw: unknown): RecordSitting | null {
   return { ...sitting, selected: { targetType: type, targetId: id } };
 }
 
-/** The person route's `validateSearch`: keeps a well-formed sitting, drops anything else. */
-export function validatePersonSearch(raw: Record<string, unknown>): { record?: string } {
-  return decodeSitting(raw.record) === null ? {} : { record: raw.record as string };
+/** The person route's `validateSearch`: keeps each of its own params well formed, drops the rest. */
+export function validatePersonSearch(raw: Record<string, unknown>): PersonOwnSearch {
+  const out: Record<string, string> = {};
+  for (const key of Object.keys(OWN_PARAMS) as OwnParam[]) {
+    const kept = OWN_PARAMS[key](raw[key]);
+    if (kept !== undefined) out[key] = kept;
+  }
+  return out as PersonOwnSearch;
 }
+
+/** Every param the person's address carries, in order: the list's, then the page's own. */
+const CARRIED = ['lane', 'q', ...(Object.keys(OWN_PARAMS) as OwnParam[])] as const;
 
 /** The person's own path with its search: where a followed link's own way back returns. */
 export function personPath(userId: string, search: PersonSearch): string {
   const params = new URLSearchParams();
-  if (search.lane !== undefined) params.set('lane', search.lane);
-  if (search.q !== undefined) params.set('q', search.q);
-  if (search.record !== undefined) params.set('record', search.record);
+  for (const key of CARRIED) {
+    const value = search[key];
+    if (value !== undefined) params.set(key, value);
+  }
   const query = params.toString();
   const path = `/admin/people/${encodeURIComponent(userId)}`;
   return query === '' ? path : `${path}?${query}`;

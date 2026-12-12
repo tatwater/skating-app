@@ -402,4 +402,18 @@ describe('what the viewer may open', () => {
   it('the skater app’s pages need no console read', () => {
     expect(row(ITEM_RESTORED, 'self', NONE).go?.kind).toBe('app');
   });
+
+  it('what the server left out is never linked, whatever the viewer’s rights say', () => {
+    // The server's answer to a viewer without Body or the Inbox: the lake by name, no id or flag.
+    const item: ItemRead = {
+      ...ITEM_FLAGGED,
+      opens: {
+        ...ITEM_FLAGGED.opens,
+        body: { id: null, name: 'Mascoma Lake', mergedFrom: null },
+        flags: { ...ITEM_FLAGGED.opens.flags, flagId: null },
+      },
+    };
+    expect(row(item, 'lake')).toMatchObject({ title: 'Mascoma Lake', off: false, go: null });
+    expect(row(item, 'flags')).toMatchObject({ title: '3 open on this report', go: null });
+  });
 });

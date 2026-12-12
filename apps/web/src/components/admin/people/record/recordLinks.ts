@@ -235,18 +235,18 @@ function lakeRow(read: ItemRead, can: OpensCan, now: number): OpensRow {
       go: null,
     };
   }
-  const to: RecordLink = { kind: 'body', bodyId: body.id };
+  const on: Omit<Extract<RecordLink, { kind: 'body' }>, 'kind' | 'bodyId'> = {};
   let where: string | null = null;
   if (read.targetType === 'hazard' && read.content !== null) {
     // The pin lit on its Hazards tab, in the winter it was first reported (a past one is named).
-    to.tab = 'hazards';
-    to.lit = hazardLit(read.targetId, seasonOf(read.content.at), seasonOf(now));
+    on.tab = 'hazards';
+    on.lit = hazardLit(read.targetId, seasonOf(read.content.at), seasonOf(now));
     where = W.opens.hazardsTab;
   }
   const at = read.opens.alertAt;
   if (read.targetType === 'accessAlert') {
-    to.tab = 'access';
-    if (at !== null) to.lit = at.kind === 'putIn' ? litId.putIn(at.id) : litId.lot(at.id);
+    on.tab = 'access';
+    if (at !== null) on.lit = at.kind === 'putIn' ? litId.putIn(at.id) : litId.lot(at.id);
     where = W.opens.accessTab(at);
   }
   const sub = [body.mergedFrom === null ? null : W.opens.mergedFrom(body.mergedFrom), where]
@@ -258,7 +258,15 @@ function lakeRow(read: ItemRead, can: OpensCan, now: number): OpensRow {
     title: body.name ?? W.notRecorded,
     sub: sub === '' ? null : sub,
     off: false,
-    go: can.body ? { kind: 'console', to, label: W.opens.openInBody } : null,
+    // No id: the server leaves it out for a viewer who can't open Body.
+    go:
+      can.body && body.id !== null
+        ? {
+            kind: 'console',
+            to: { kind: 'body', bodyId: body.id, ...on },
+            label: W.opens.openInBody,
+          }
+        : null,
   };
 }
 
