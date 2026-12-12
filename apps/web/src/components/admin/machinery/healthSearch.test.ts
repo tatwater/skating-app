@@ -10,9 +10,11 @@ import {
 
 describe('Machinery › Health’s search', () => {
   it('keeps a drawer cron and drops everything else', () => {
-    expect(validateHealthSearch({ job: 'reset lapsed suspensions', run: 'x', q: 'y' })).toEqual({
-      job: 'reset lapsed suspensions',
+    // Every family's page is built (B01-8i): only Health's own upkeep opens the drawer.
+    expect(validateHealthSearch({ job: 'prune cron records', run: 'x', q: 'y' })).toEqual({
+      job: 'prune cron records',
     });
+    expect(validateHealthSearch({ job: 'reset lapsed suspensions' })).toEqual({});
     expect(validateHealthSearch({})).toEqual({});
   });
 
@@ -48,6 +50,18 @@ describe('Machinery › Health’s search', () => {
     );
     expect(healthRedirectOf('?job=roll+up+operator+metrics')).toBe(
       '/admin/machinery/analytics?job=roll+up+operator+metrics',
+    );
+    expect(healthRedirectOf('?job=reset+lapsed+suspensions')).toBe(
+      '/admin/machinery/people?job=reset+lapsed+suspensions',
+    );
+    expect(healthRedirectOf('?job=erase+withdrawn+content')).toBe(
+      '/admin/machinery/privacy?job=erase+withdrawn+content',
+    );
+    expect(healthRedirectOf('?job=repair+inbox+items+drift')).toBe(
+      '/admin/machinery/lists?job=repair+inbox+items+drift',
+    );
+    expect(healthRedirectOf('?job=find+bodies+missing+geometry')).toBe(
+      '/admin/machinery/geometry?job=find+bodies+missing+geometry',
     );
     expect(healthRedirectOf('?job=pump+live+satellite+imagery')).toBe(
       '/admin/machinery/imagery?runs=pump',

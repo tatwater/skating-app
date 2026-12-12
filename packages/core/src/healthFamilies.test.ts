@@ -52,9 +52,9 @@ describe('the cron families (D357)', () => {
       expect(HEALTH_FAMILY_TITLE[family]).toBeTruthy();
     }
     expect(HEALTH_FAMILIES).not.toContain('other');
-    // The four with no board yet (the founder's rulings 1 and 8).
-    const future = HEALTH_FAMILIES.filter((f) => HEALTH_FAMILY_PAGE[f] === 'future');
-    expect(future).toEqual(['privacy', 'lists', 'people', 'geometry']);
+    // Every family's page is built (the four last ones in B01-8i); none waits on a board.
+    expect(HEALTH_FAMILIES.filter((f) => HEALTH_FAMILY_PAGE[f] === 'future')).toEqual([]);
+    expect(HEALTH_FAMILIES.filter((f) => HEALTH_FAMILY_PAGE[f] === 'mocked')).toEqual([]);
     expect(HEALTH_FAMILIES.filter((f) => HEALTH_FAMILY_PAGE[f] === 'built')).toEqual([
       'weather',
       'imagery',
@@ -62,6 +62,10 @@ describe('the cron families (D357)', () => {
       'rollovers',
       'analytics',
       'retention',
+      'privacy',
+      'lists',
+      'people',
+      'geometry',
     ]);
   });
 

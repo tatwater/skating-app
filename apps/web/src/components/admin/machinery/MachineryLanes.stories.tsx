@@ -45,7 +45,8 @@ export const Stalled: Story = {
     // Health and the Cost ledger under Machinery, then the five pipelines, Notifications, Rollovers,
     // Analytics, Retention.
     await expect(within(nav).getByRole('list', { name: 'Machinery' })).toBeVisible();
-    await expect(within(nav).getAllByRole('button')).toHaveLength(11);
+    // Health, the Cost ledger, five pipelines, and eight cron families (four since B01-8i).
+    await expect(within(nav).getAllByRole('button')).toHaveLength(15);
     await expect(within(nav).getByRole('button', { name: /^Notifications/ })).toHaveTextContent(
       'Convex',
     );

@@ -135,6 +135,10 @@ export function MachinerySidebarProvider({ children }: { children: ReactNode }) 
     const rollovers = familyLaneTailOf(summary?.crons, 'rollovers', tick);
     const analytics = familyLaneTailOf(summary?.crons, 'analytics', tick);
     const retention = familyLaneTailOf(summary?.crons, 'retention', tick);
+    const privacy = familyLaneTailOf(summary?.crons, 'privacy', tick);
+    const lists = familyLaneTailOf(summary?.crons, 'lists', tick);
+    const people = familyLaneTailOf(summary?.crons, 'people', tick);
+    const geometry = familyLaneTailOf(summary?.crons, 'geometry', tick);
     return (
       <>
         <MachineryLanes
@@ -154,6 +158,10 @@ export function MachinerySidebarProvider({ children }: { children: ReactNode }) 
             ...(rollovers !== undefined && { rollovers }),
             ...(analytics !== undefined && { analytics }),
             ...(retention !== undefined && { retention }),
+            ...(privacy !== undefined && { privacy }),
+            ...(lists !== undefined && { lists }),
+            ...(people !== undefined && { people }),
+            ...(geometry !== undefined && { geometry }),
           }}
           selected={selected}
           now={tick}

@@ -89,8 +89,8 @@ export const BusyDay: Story = {
     await expect(
       within(canvasElement).getByRole('navigation', { name: 'Machinery' }),
     ).toHaveTextContent('Cost ledger');
-    // Every job: 57 crons, the two laptop runs and the three passes owed; only Weather, Imagery,
-    // Notifications, Analytics and Retention link a page.
+    // Every job: 57 crons, the two laptop runs and the three passes owed; every family links its
+    // page (the four last since B01-8i).
     await expect(slots(canvasElement, 'health-job-row')).toHaveLength(62);
     // The passes a campaign owes: quiet, waiting on you, each opening the campaign's page.
     const machine = must(
@@ -120,6 +120,10 @@ export const BusyDay: Story = {
       'Rollovers→',
       'Analytics→',
       'Retention→',
+      'Privacy→',
+      'Lists→',
+      'People→',
+      'Geometry→',
     ]);
     // Nothing on the page says anything about the ice (D3).
     await expect(canvasElement).not.toHaveTextContent(/\b(ice|frozen|safe|skateable)\b/i);

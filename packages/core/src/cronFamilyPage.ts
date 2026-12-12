@@ -35,6 +35,10 @@ export const HEALTH_FAMILY_PATH: Readonly<Partial<Record<HealthFamily, string>>>
   notifications: '/admin/machinery/notifications',
   analytics: '/admin/machinery/analytics',
   rollovers: '/admin/machinery/rollovers',
+  privacy: '/admin/machinery/privacy',
+  lists: '/admin/machinery/lists',
+  people: '/admin/machinery/people',
+  geometry: '/admin/machinery/geometry',
 };
 
 /** A family's page path, or `null` when none is planned yet. */

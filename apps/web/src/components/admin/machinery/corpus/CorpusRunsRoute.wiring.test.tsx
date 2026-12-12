@@ -425,7 +425,7 @@ describe('the sidebar and the gate', () => {
     mount();
     const nav = screen.getByRole('navigation', { name: 'Machinery' });
     const lanes = within(nav).getAllByRole('link');
-    expect(lanes).toHaveLength(11);
+    expect(lanes).toHaveLength(15);
     expect(lanes[0]).toHaveAttribute('href', '/admin/machinery/health');
     expect(lanes[0]).toHaveTextContent('Health');
     expect(lanes[1]).toHaveAttribute('href', '/admin/machinery/ledger');
@@ -445,6 +445,13 @@ describe('the sidebar and the gate', () => {
     expect(lanes[9]).toHaveTextContent('Analytics');
     expect(lanes[10]).toHaveAttribute('href', '/admin/machinery/retention');
     expect(lanes[10]).toHaveTextContent('Retention');
+    // The four last families' pages after it (B01-8i).
+    expect(lanes.slice(11).map((l) => l.getAttribute('href'))).toEqual([
+      '/admin/machinery/privacy',
+      '/admin/machinery/lists',
+      '/admin/machinery/people',
+      '/admin/machinery/geometry',
+    ]);
     expect(lanes[2]).toHaveAttribute('href', '/admin/machinery/corpus');
     expect(lanes[2]).toHaveTextContent('Corpus');
     expect(lanes[2]).toHaveTextContent('Local');

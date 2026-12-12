@@ -16,14 +16,18 @@ import {
   ANALYTICS_LANE,
   CORPUS,
   ENRICHMENT,
+  GEOMETRY_LANE,
   HEALTH_LANE,
   LANES_LABEL,
   LEDGER_LANE,
+  LISTS_LANE,
   LOCAL_TAG,
   laneTailWords,
   MACHINERY_GROUP,
   NOTIFICATIONS_LANE,
+  PEOPLE_LANE,
   PIPELINES_GROUP,
+  PRIVACY_LANE,
   RETENTION_LANE,
   ROLLOVERS_LANE,
   STATE_WORDS,
@@ -63,6 +67,8 @@ import {
  * - **Retention** (B01-8g-1), *Convex*: a cron family on the scaffold — the worst of its thirteen
  *   crons' verdicts by the one rule at the clock, from the console's one Health summary (no read of
  *   its own), else *ok* and the newest tick's age.
+ * - **Privacy**, **Lists**, **People**, **Geometry** (B01-8i), *Convex*: the four last families on
+ *   the scaffold, each tail as Retention's.
  *
  * - **Cost ledger** (B01-8f-2), in the *Machinery* group under Health: its tail the season's dollars
  *   so far from the tab's one `ledger.totals` read (`frame/ledgerFrame`'s words), quiet; nothing
@@ -96,6 +102,11 @@ export const MACHINERY_LANES = [
   { id: 'rollovers', label: ROLLOVERS_LANE, where: CONVEX_TAG },
   { id: 'analytics', label: ANALYTICS_LANE, where: CONVEX_TAG },
   { id: 'retention', label: RETENTION_LANE, where: CONVEX_TAG },
+  // The four last families (B01-8i), on the scaffold, after Retention in Health's family order.
+  { id: 'privacy', label: PRIVACY_LANE, where: CONVEX_TAG },
+  { id: 'lists', label: LISTS_LANE, where: CONVEX_TAG },
+  { id: 'people', label: PEOPLE_LANE, where: CONVEX_TAG },
+  { id: 'geometry', label: GEOMETRY_LANE, where: CONVEX_TAG },
 ] as const;
 export type MachineryLaneId =
   | (typeof MACHINERY_GROUP_LANES)[number]['id']
@@ -107,6 +118,10 @@ export const MACHINERY_FAMILY_LANES = [
   'rollovers',
   'analytics',
   'retention',
+  'privacy',
+  'lists',
+  'people',
+  'geometry',
 ] as const satisfies readonly MachineryLaneId[];
 export type MachineryFamilyLaneId = (typeof MACHINERY_FAMILY_LANES)[number];
 
@@ -138,6 +153,10 @@ export type MachineryLanesProps = {
     rollovers?: FamilyLaneTail;
     analytics?: FamilyLaneTail;
     retention?: FamilyLaneTail;
+    privacy?: FamilyLaneTail;
+    lists?: FamilyLaneTail;
+    people?: FamilyLaneTail;
+    geometry?: FamilyLaneTail;
   }>;
   selected: MachineryLaneId;
   /** The tails' clock (an *ok* lane says how long ago). */
@@ -222,8 +241,8 @@ function tailWords(
     }
     return laneTailWords(tail.state, tail.at, now);
   }
-  if (id === 'notifications' || id === 'rollovers' || id === 'analytics' || id === 'retention') {
-    const tail = tails[id];
+  if ((MACHINERY_FAMILY_LANES as readonly string[]).includes(id)) {
+    const tail = tails[id as MachineryFamilyLaneId];
     return tail === undefined ? null : imageryTailWords(tail, now);
   }
   if (id === 'weather') {

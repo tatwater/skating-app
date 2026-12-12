@@ -12,8 +12,8 @@
  * cron that no longer exists. The registry's own `pipeline` label stays a finer tag; the family is the
  * page.
  *
- * The erasure and consent crons are their own future page, Privacy (the founder's ruling 8): they
- * answer a person's request, where Retention is storage upkeep. Account deletions stay on Retention,
+ * The erasure and consent crons are their own page, Privacy (the founder's ruling 8; built in B01-8i):
+ * they answer a person's request, where Retention is storage upkeep. Account deletions stay on Retention,
  * where its board draws them.
  */
 
@@ -48,10 +48,10 @@ export const HEALTH_FAMILY_PAGE: Readonly<Record<HealthFamily, HealthFamilyPage>
   rollovers: 'built',
   analytics: 'built',
   retention: 'built',
-  privacy: 'future',
-  lists: 'future',
-  people: 'future',
-  geometry: 'future',
+  privacy: 'built',
+  lists: 'built',
+  people: 'built',
+  geometry: 'built',
   machinery: 'health',
 };
 
@@ -125,24 +125,24 @@ export const HEALTH_FAMILY_OF: Readonly<Record<string, HealthFamily>> = {
   'clear old support conversations': 'retention',
   'expire bounties': 'retention',
   'expire access alerts': 'retention',
-  // Privacy (no board yet): a person's withdrawal or consent.
+  // Privacy (built, B01-8i): a person's withdrawal or consent.
   'erase withdrawn content': 'privacy',
   'settle photos erasure let go of': 'privacy',
   'retry parked erasure work': 'privacy',
   'prune terms readings': 'privacy',
   'purge due consent records': 'privacy',
-  // Lists (no board yet): the console's stored lists and their drift repairs.
+  // Lists (built, B01-8i): the console's stored lists and their drift repairs.
   'drain the bodies library queue': 'lists',
   'turn the bodies library season': 'lists',
   'repair bodies library drift': 'lists',
   'repair inbox items drift': 'lists',
   'repair corpus tasks drift': 'lists',
-  // People (no board yet; Machinery's page, not the People mode).
+  // People (built, B01-8i; Machinery's page, not the People mode).
   'reset lapsed suspensions': 'people',
   'retry parked suspension resets': 'people',
   'repair people rows drift': 'people',
   'reconcile clerk ban locks': 'people',
-  // Geometry (no board yet).
+  // Geometry (built, B01-8i).
   'compute body geometry facts': 'geometry',
   'retry parked body geometry': 'geometry',
   'repair body geometry drift': 'geometry',
