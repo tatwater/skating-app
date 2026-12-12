@@ -167,6 +167,22 @@ describe('useLotCard', () => {
     expect(onLitChange).not.toHaveBeenCalled();
   });
 
+  it('says an import’s change in amber without naming anyone', async () => {
+    mocks.throwWith = new ConvexError({
+      code: 'changed_meanwhile',
+      message: 'moved',
+      machine: true,
+    });
+    render(<Host lit={`lot:${LOT_ID}`} />);
+    await userEvent.click(within(theCard()).getByRole('button', { name: 'Trail' }));
+    await userEvent.click(within(theCard()).getByRole('button', { name: /Save/ }));
+    await waitFor(() => expect(toasts).toHaveLength(1));
+    expect(toasts[0]).toMatchObject({
+      tone: 'warn',
+      title: 'An automatic update changed this lot a moment ago.',
+    });
+  });
+
   it('says any other refusal in the write path’s red toast', async () => {
     mocks.throwWith = new ConvexError('That lot is already off the map.');
     render(<Host lit={`lot:${LOT_ID}`} />);

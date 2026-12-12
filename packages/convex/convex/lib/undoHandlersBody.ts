@@ -24,6 +24,7 @@ import type { Doc, Id } from '../_generated/dataModel';
 import type { MutationCtx } from '../_generated/server';
 import {
   type LotExpected,
+  lotEditUndoRefusalOf,
   lotRemovalRefusalOf,
   lotRestoreRefusalOf,
   MAX_LOT_PUT_INS,
@@ -92,6 +93,7 @@ import {
   setWaterBodyNameImpl,
   setWeatherSamplePointsImpl,
 } from '../waterBodies';
+import { MAX_ACCESS_ROWS_PER_BODY } from './accessLimits';
 import { type ModerationAction, type ModerationTargetType, readSnapshot } from './audit';
 import { resolveSurvivor } from './bodies';
 import { outlineStamp } from './bodyGeo';
@@ -1161,6 +1163,14 @@ const undoParkingArea: UndoHandler = {
       };
     }
     if (kind === 'link') return { bytes: ROW_MAX.putIn * 2, reads: 2 };
+    // The lot and its links, as the edit's compare-and-set reads them.
+    if (kind === 'lotEdited') {
+      return {
+        bytes: ROW_MAX.putIn + MAX_ACCESS_ROWS_PER_BODY * ROW_MAX.small,
+        reads: 2,
+        docs: 1 + MAX_ACCESS_ROWS_PER_BODY,
+      };
+    }
     return null;
   },
   refusal: async (ctx, row, read) => {
@@ -1195,6 +1205,24 @@ const undoParkingArea: UndoHandler = {
         lot as Doc<'parkingAreas'> | null,
         { coord: m.coord, name: m.name ?? null },
         { putIn: putIn.length > 0, photo: photo.length > 0, alert: alert.length > 0 },
+      );
+    }
+    if (kind === 'lotEdited') {
+      const lotId = ctx.db.normalizeId('parkingAreas', row.targetId);
+      const lot = lotId ? ((await read.row('putIn', lotId)) as Doc<'parkingAreas'> | null) : null;
+      const links =
+        lotId === null
+          ? []
+          : await read.take('small', MAX_ACCESS_ROWS_PER_BODY, () =>
+              ctx.db
+                .query('parkingAreaBodies')
+                .withIndex('by_parking_area', (q) => q.eq('parkingAreaId', lotId))
+                .take(MAX_ACCESS_ROWS_PER_BODY),
+            );
+      return lotEditUndoRefusalOf(
+        lot,
+        links as Doc<'parkingAreaBodies'>[],
+        meta(row).after as LotExpected | undefined,
       );
     }
     if (kind !== 'link') return null;

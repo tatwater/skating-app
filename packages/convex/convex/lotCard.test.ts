@@ -288,6 +288,86 @@ describe('the lot card', () => {
     );
   });
 
+  test('an import’s change mid-edit names no one, and the edit’s undo is not offered over it', async () => {
+    const { t, mod, matt, a, lotId } = await seeded();
+    // Matt edits the lot weeks before; the moderator opens the card after.
+    await matt.as.mutation(api.accessPoints.setOfficialParking, {
+      parkingAreaId: lotId,
+      coord: { lat: 44.0105, lng: -72 },
+      name: 'North lot',
+      amenities: ['boat_ramp'],
+      waterBodyIds: [a],
+    });
+    const edit = await newestOn(t, lotId);
+    const card = await mod.as.query(api.accessPoints.lotCard, { parkingAreaId: lotId });
+    if (card === null) throw new Error('missing');
+    expect(card.expected.asOf).toBe(edit.createdAt);
+    // An import finds a pond beside the lot and guesses the lot serves it: no audit row.
+    const c = await body(t, 'Little Pond', 44.02);
+    await t.mutation(internal.accessPoints.matchAndImportParking, {
+      lots: [
+        { externalId: 'way/lot-1', point: { lat: 44.0105, lng: -72 }, amenities: [], paired: true },
+      ],
+    });
+    const refused = await mod.as
+      .mutation(api.accessPoints.setOfficialParking, {
+        parkingAreaId: lotId,
+        coord: card.coord,
+        name: 'South lot',
+        amenities: [],
+        waterBodyIds: [a],
+        exact: true,
+        expected: card.expected,
+      })
+      .catch((err) => err);
+    // The machine's change: Matt, who edited weeks ago, is not named.
+    expect(refused.data).toMatchObject({ code: 'changed_meanwhile', machine: true });
+    expect(refused.data.by).toBeUndefined();
+    // Matt's edit's undo would compare against the lot it left, which the import changed: not offered.
+    const why = 'This lot changed since that edit, so undo can’t put it back. Edit it by hand.';
+    expect(await offerOf(t, mod.id, edit)).toEqual({ state: 'unavailable', why });
+    await expect(mod.as.mutation(api.undo.run, { actionId: edit._id })).rejects.toThrow();
+    const links = await t.run((ctx) =>
+      ctx.db
+        .query('parkingAreaBodies')
+        .withIndex('by_parking_area', (q) => q.eq('parkingAreaId', lotId))
+        .collect(),
+    );
+    expect(links.map((l) => l.waterBodyId)).toContain(c);
+  });
+
+  test('the card reads a lot’s links as its edit compares them, past fifty', async () => {
+    const { t, mod, lotId } = await seeded();
+    await t.run(async (ctx) => {
+      const any = await ctx.db.query('waterBodies').first();
+      if (any === null) throw new Error('missing');
+      for (let i = 0; i < 53; i++) {
+        const { _id, _creationTime, ...row } = any;
+        const id = await ctx.db.insert('waterBodies', { ...row, name: `Pond ${i}` });
+        await ctx.db.insert('parkingAreaBodies', {
+          parkingAreaId: lotId,
+          waterBodyId: id,
+          inferred: true,
+          createdAt: Date.now(),
+        });
+      }
+    });
+    const card = await mod.as.query(api.accessPoints.lotCard, { parkingAreaId: lotId });
+    expect(card?.expected.waterBodyIds).toHaveLength(55);
+    // Built on what the card read, the compare matches: taking five bodies out saves.
+    const saved = await mod.as.mutation(api.accessPoints.setOfficialParking, {
+      parkingAreaId: lotId,
+      coord: { lat: 44.0105, lng: -72 },
+      amenities: [],
+      waterBodyIds: (card?.expected.waterBodyIds ?? []).slice(0, 50),
+      exact: true,
+      expected: card?.expected,
+    });
+    expect(saved).toBe(lotId);
+    const after = await mod.as.query(api.accessPoints.lotCard, { parkingAreaId: lotId });
+    expect(after?.expected.waterBodyIds).toHaveLength(50);
+  });
+
   test('two lot states compare by value, amenities and bodies in any order', () => {
     const base = {
       name: null,

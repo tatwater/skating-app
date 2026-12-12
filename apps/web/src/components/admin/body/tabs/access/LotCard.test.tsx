@@ -104,6 +104,8 @@ describe('the lot card’s model', () => {
     expect(removedLine(2)).toBe('2 put-ins now have no lot');
     expect(LOT_WORDS.moved('Matt Lindqvist')).toBe('Matt changed this lot a moment ago.');
     expect(LOT_WORDS.moved(null)).toBe('Someone changed this lot a moment ago.');
+    // An import's change names no one.
+    expect(LOT_WORDS.moved(null, true)).toBe('An automatic update changed this lot a moment ago.');
   });
 });
 

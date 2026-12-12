@@ -18,6 +18,8 @@ export type LotExpected = {
   capacity: number | null;
   fee: boolean | null;
   waterBodyIds: string[];
+  /** When the card was read (the lot's newest audit row): an import's change since names no one. */
+  asOf?: number | null;
 };
 
 /** `accessPoints.lotCard`'s answer (a lot that exists). */
@@ -101,8 +103,10 @@ export const LOT_WORDS = {
   saved: 'Saved the lot',
   nowOfficial: 'It’s official now',
   removed: 'Removed the lot',
-  moved: (by: string | null) =>
-    `${by === null ? 'Someone' : (by.trim().split(/\s+/)[0] ?? by)} changed this lot a moment ago.`,
+  moved: (by: string | null, machine = false) =>
+    machine
+      ? 'An automatic update changed this lot a moment ago.'
+      : `${by === null ? 'Someone' : (by.trim().split(/\s+/)[0] ?? by)} changed this lot a moment ago.`,
   movedLine: 'It’s reloaded here. Make the change again if it still applies.',
   capacity: 'Capacity is a whole number of cars.',
   what: 'The lot',

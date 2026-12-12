@@ -83,12 +83,14 @@ export function listChanged(err: unknown): readonly unknown[] | null {
  * A write built on what another staffer moved meanwhile — a whole list (`list_changed`) or a lot
  * (`changed_meanwhile`): who moved it, by display name (`null` when the server didn't say).
  */
-export function changedMeanwhile(err: unknown): { by: string | null } | null {
+export function changedMeanwhile(err: unknown): { by: string | null; machine: boolean } | null {
   if (!(err instanceof ConvexError)) return null;
-  const data = err.data as { code?: unknown; by?: unknown } | null;
+  const data = err.data as { code?: unknown; by?: unknown; machine?: unknown } | null;
   if (data === null || typeof data !== 'object') return null;
   if (data.code !== 'list_changed' && data.code !== 'changed_meanwhile') return null;
-  return { by: typeof data.by === 'string' && data.by !== '' ? data.by : null };
+  const by = typeof data.by === 'string' && data.by !== '' ? data.by : null;
+  // The machine's change (an import refreshing a lot's guessed links): never a person's.
+  return { by, machine: by === null && data.machine === true };
 }
 
 /**

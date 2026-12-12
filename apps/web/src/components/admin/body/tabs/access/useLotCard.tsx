@@ -20,8 +20,13 @@ import {
 } from './lotCardModel';
 
 /** A lot write built on a lot another staffer moved: said amber, naming them; the card reloads. */
-export function sayLotMoved(by: string | null): void {
-  toast({ tone: 'warn', timeout: 0, title: LOT_WORDS.moved(by), description: LOT_WORDS.movedLine });
+export function sayLotMoved(by: string | null, machine = false): void {
+  toast({
+    tone: 'warn',
+    timeout: 0,
+    title: LOT_WORDS.moved(by, machine),
+    description: LOT_WORDS.movedLine,
+  });
 }
 
 /** The lot the lit item names, when it is one of this body's lots. */
@@ -79,7 +84,7 @@ export function useLotCard({
     } catch (err) {
       // The one throw `sendFor` passes on: the lot moved underneath. Its read reloads the card.
       const moved = changedMeanwhile(err);
-      if (moved !== null) sayLotMoved(moved.by);
+      if (moved !== null) sayLotMoved(moved.by, moved.machine);
       return false;
     }
   };

@@ -1010,6 +1010,11 @@ const lotExpectedV = v.object({
   fee: v.union(v.boolean(), v.null()),
   /** Every body it serves, guessed or asserted, sorted. */
   waterBodyIds: v.array(v.id('waterBodies')),
+  /**
+   * When the card was read: the lot's newest audit row then (`null`: none). A change with no row
+   * since is the machine's (an import refreshing a lot's guessed links), never a person's.
+   */
+  asOf: v.optional(v.union(v.number(), v.null())),
 });
 
 /**
@@ -1074,6 +1079,8 @@ export type LotExpected = {
   capacity: number | null;
   fee: boolean | null;
   waterBodyIds: Id<'waterBodies'>[];
+  /** The lot's newest audit row when this state was read; not compared (see `lotExpectedV`). */
+  asOf?: number | null;
 };
 
 /** A lot's fields and links as {@link LotExpected} compares them. */
@@ -1102,26 +1109,56 @@ export function sameLotState(a: LotExpected, b: LotExpected): boolean {
   );
 }
 
-/**
- * Refuse a lot write built on a lot that has moved: `{ code: 'changed_meanwhile', by }`, `by` the
- * display name of whoever wrote the lot's newest audit row (none for the machine's), so the page can
- * say *Matt changed this lot a moment ago* and reload it.
- */
-async function lotChangedRefusal(
-  ctx: MutationCtx,
+/** The lot's newest audit row: who last changed it on the record, and when. */
+export async function newestLotRow(
+  ctx: QueryCtx | MutationCtx,
   lotId: Id<'parkingAreas'>,
-): Promise<ConvexError<Record<string, string>>> {
-  const last = await ctx.db
+): Promise<Doc<'moderationActions'> | null> {
+  return ctx.db
     .query('moderationActions')
     .withIndex('by_target', (q) => q.eq('targetType', 'parkingArea').eq('targetId', lotId))
     .order('desc')
     .first();
-  const by = last?.actorId === undefined ? null : await ctx.db.get(last.actorId);
+}
+
+/**
+ * Refuse a lot write built on a lot that has moved: `{ code: 'changed_meanwhile', by }`, `by` the
+ * display name of whoever wrote the lot's newest audit row, so the page can say *Matt changed this
+ * lot a moment ago* and reload it — **only when that row is newer than the state the write was built
+ * on** (`asOf`). A change with no row since is the machine's — an import refreshing the lot's guessed
+ * links writes none — and so is a row with no actor: `machine: true`, never a person named.
+ */
+async function lotChangedRefusal(
+  ctx: MutationCtx,
+  lotId: Id<'parkingAreas'>,
+  asOf: number | null | undefined,
+): Promise<ConvexError<Record<string, string | boolean>>> {
+  const last = await newestLotRow(ctx, lotId);
+  const sinceRead = last !== null && (asOf === undefined || asOf === null || last.createdAt > asOf);
+  const by = sinceRead && last?.actorId !== undefined ? await ctx.db.get(last.actorId) : null;
   return new ConvexError({
     code: 'changed_meanwhile',
-    message: 'Someone else changed this lot since you opened it.',
-    ...(by !== null ? { by: by.displayName } : {}),
+    message: 'This lot changed since you opened it.',
+    ...(by !== null ? { by: by.displayName } : { machine: true }),
   });
+}
+
+/**
+ * Why an edit's undo can't put a lot back, or `null` — the edit's own compare-and-set, so the offer
+ * and the write give one answer: the lot gone, taken off the map, or changed since the edit (an
+ * import's guessed link, or anything else) from the state the edit left (`after`).
+ */
+export function lotEditUndoRefusalOf(
+  lot: Doc<'parkingAreas'> | null,
+  links: readonly Doc<'parkingAreaBodies'>[],
+  after: LotExpected | undefined,
+): string | null {
+  if (lot === null) return 'That lot no longer exists.';
+  if (lot.status !== 'visible') return 'That lot was removed from the map.';
+  if (after !== undefined && !sameLotState(lotStateOf(lot, links), after)) {
+    return 'This lot changed since that edit, so undo can’t put it back. Edit it by hand.';
+  }
+  return null;
 }
 
 /**
@@ -1159,7 +1196,7 @@ export async function setOfficialParkingImpl(
     args.expected !== undefined &&
     !sameLotState(lotStateOf(existing, linksBefore), args.expected)
   ) {
-    throw await lotChangedRefusal(ctx, existing._id);
+    throw await lotChangedRefusal(ctx, existing._id, args.expected.asOf);
   }
   // Only a name this edit introduces is held to the cap: an edit around a lot's name stored past
   // it keeps that name (B01-3h).
@@ -1435,7 +1472,7 @@ export async function removeLotImpl(
     );
   }
   if (args.expected !== undefined && !sameLotState(lotStateOf(lot, links), args.expected)) {
-    throw await lotChangedRefusal(ctx, lot._id);
+    throw await lotChangedRefusal(ctx, lot._id, args.expected.asOf);
   }
   const putIns = await ctx.db
     .query('putIns')
@@ -1650,10 +1687,11 @@ export const lotCard = query({
           .withIndex('by_body', (q) => q.eq('waterBodyId', waterBodyId).eq('scope', '*'))
           .first()
       )?.name ?? null;
+    // As the edit reads them (`MAX_ACCESS_ROWS_PER_BODY`), so `expected` is the state it compares.
     const links = await ctx.db
       .query('parkingAreaBodies')
       .withIndex('by_parking_area', (q) => q.eq('parkingAreaId', lot._id))
-      .take(MAX_LOT_LAKES);
+      .take(MAX_ACCESS_ROWS_PER_BODY);
     const bodies = await Promise.all(
       links.map(async (l) => ({
         id: l.waterBodyId,
@@ -1722,7 +1760,10 @@ export const lotCard = query({
       putIns,
       putInsCapped: putInRows.length > LOT_CARD_ROWS,
       alerts,
-      expected: lotStateOf(lot, links),
+      expected: {
+        ...lotStateOf(lot, links),
+        asOf: (await newestLotRow(ctx, lot._id))?.createdAt ?? null,
+      },
     };
   },
 });
