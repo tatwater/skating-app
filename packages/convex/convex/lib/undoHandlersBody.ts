@@ -1163,12 +1163,12 @@ const undoParkingArea: UndoHandler = {
       };
     }
     if (kind === 'link') return { bytes: ROW_MAX.putIn * 2, reads: 2 };
-    // The lot and its links, as the edit's compare-and-set reads them.
+    // The lot and its links, as the edit's compare-and-set reads them, and one past.
     if (kind === 'lotEdited') {
       return {
-        bytes: ROW_MAX.putIn + MAX_ACCESS_ROWS_PER_BODY * ROW_MAX.small,
+        bytes: ROW_MAX.putIn + (MAX_ACCESS_ROWS_PER_BODY + 1) * ROW_MAX.small,
         reads: 2,
-        docs: 1 + MAX_ACCESS_ROWS_PER_BODY,
+        docs: 2 + MAX_ACCESS_ROWS_PER_BODY,
       };
     }
     return null;
@@ -1213,12 +1213,17 @@ const undoParkingArea: UndoHandler = {
       const links =
         lotId === null
           ? []
-          : await read.take('small', MAX_ACCESS_ROWS_PER_BODY, () =>
+          : await read.take('small', MAX_ACCESS_ROWS_PER_BODY + 1, () =>
               ctx.db
                 .query('parkingAreaBodies')
                 .withIndex('by_parking_area', (q) => q.eq('parkingAreaId', lotId))
-                .take(MAX_ACCESS_ROWS_PER_BODY),
+                .take(MAX_ACCESS_ROWS_PER_BODY + 1),
             );
+      // One past the bound: a lot linked to more bodies than the compare reads is refused, never
+      // decided on the first few.
+      if (links.length > MAX_ACCESS_ROWS_PER_BODY) {
+        return 'This lot serves more bodies than undo can check. Edit it by hand.';
+      }
       return lotEditUndoRefusalOf(
         lot,
         links as Doc<'parkingAreaBodies'>[],

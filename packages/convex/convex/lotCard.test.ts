@@ -366,6 +366,27 @@ describe('the lot card', () => {
     expect(saved).toBe(lotId);
     const after = await mod.as.query(api.accessPoints.lotCard, { parkingAreaId: lotId });
     expect(after?.expected.waterBodyIds).toHaveLength(50);
+    // The edit's undo checks its links one past the bound: past it, refused, never compared short.
+    const edit = await newestOn(t, lotId);
+    expect(await offerOf(t, mod.id, edit)).toMatchObject({ state: 'available' });
+    await t.run(async (ctx) => {
+      const any = await ctx.db.query('waterBodies').first();
+      if (any === null) throw new Error('missing');
+      for (let i = 0; i < 15; i++) {
+        const { _id, _creationTime, ...row } = any;
+        const id = await ctx.db.insert('waterBodies', { ...row, name: `Bay ${i}` });
+        await ctx.db.insert('parkingAreaBodies', {
+          parkingAreaId: lotId,
+          waterBodyId: id,
+          inferred: true,
+          createdAt: Date.now(),
+        });
+      }
+    });
+    expect(await offerOf(t, mod.id, edit)).toEqual({
+      state: 'unavailable',
+      why: 'This lot serves more bodies than undo can check. Edit it by hand.',
+    });
   });
 
   test('two lot states compare by value, amenities and bodies in any order', () => {
