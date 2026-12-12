@@ -98,6 +98,9 @@ import { listedBodiesNearCoord, loaderLookupPartial } from './waterBodies';
  */
 export const IMPORT_SUPPRESS_METERS = 150;
 
+/** Removed lots an import batch reads, at most, to hold back a new lot at one's spot. */
+export const REMOVED_LOTS_SCANNED = 500;
+
 /** The bodies a coordinate is close enough to, nearest first. Shared by both import lanes. */
 async function bodiesWithin(
   ctx: MutationCtx,
@@ -276,6 +279,19 @@ export const matchAndImportParking = internalMutation({
     let linksPartial = 0;
     let removedHeld = 0;
     const notes: { key: string; reason: string }[] = [];
+    // The lots taken off the map, read once a batch: a removal outlives the catalog's id, as a
+    // put-in's hide does, by place (`IMPORT_SUPPRESS_METERS`).
+    const removedRead = await ctx.db
+      .query('parkingAreas')
+      .withIndex('by_status', (q) => q.eq('status', 'hidden'))
+      .take(REMOVED_LOTS_SCANNED + 1);
+    const removed = removedRead.slice(0, REMOVED_LOTS_SCANNED);
+    if (removedRead.length > REMOVED_LOTS_SCANNED) {
+      notes.push({
+        key: 'removed lots',
+        reason: `more than ${REMOVED_LOTS_SCANNED} lots are off the map; only the first ${REMOVED_LOTS_SCANNED} held back new lots at their spots`,
+      });
+    }
 
     for (const [index, lot] of lots.entries()) {
       // A name or catalog id past its cap (B01-3h) skips the lot, counted — never the run.
@@ -318,6 +334,19 @@ export const matchAndImportParking = internalMutation({
         notes.push({
           key: lot.externalId,
           reason: 'a moderator removed this lot from the map — not brought back',
+        });
+        continue;
+      }
+      // A new id at a removed lot's spot is the same lot under a new catalog id: held back too.
+      const removedHere =
+        existing === null
+          ? removed.find((r) => haversineMeters(r.coord, lot.point) <= IMPORT_SUPPRESS_METERS)
+          : undefined;
+      if (removedHere !== undefined) {
+        removedHeld++;
+        notes.push({
+          key: lot.externalId,
+          reason: 'a moderator removed a lot at this spot from the map — not brought back',
         });
         continue;
       }

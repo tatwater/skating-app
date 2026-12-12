@@ -5872,7 +5872,10 @@ export default defineSchema({
     postedAccess: v.optional(postedAccess),
   })
     .index('by_external_id', ['externalId'])
-    .index('by_created_by', ['createdByUserId']),
+    .index('by_created_by', ['createdByUserId'])
+    // The lots a moderator took off the map: an import holds back a new lot at one's spot, whatever
+    // id the catalog gives it now (B01, *Remove a lot*). `status` is required, so the range is exact.
+    .index('by_status', ['status']),
 
   /**
    * Which bodies a parking area serves (A06d / D72 amendment) — a join table, and it has to be one.

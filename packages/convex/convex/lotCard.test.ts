@@ -389,6 +389,34 @@ describe('a lot taken off the map', () => {
     ).rejects.toThrow(/removed from the map/);
   });
 
+  test('an import holds back a new id at its spot, and only within the hide radius', async () => {
+    const { t, mod, lotId } = await seeded();
+    await mod.as.mutation(api.accessPoints.removeLot, { parkingAreaId: lotId, reason: 'sold' });
+    const result = await t.mutation(internal.accessPoints.matchAndImportParking, {
+      lots: [
+        // The same lot, the catalog's id changed: some 60 m from where it was.
+        {
+          externalId: 'way/lot-renumbered',
+          point: { lat: 44.011, lng: -72 },
+          amenities: [],
+          paired: true,
+        },
+        // Another lot across the water, 400 m off: a lot of its own.
+        {
+          externalId: 'way/lot-across',
+          point: { lat: 44.0141, lng: -72 },
+          amenities: [],
+          paired: true,
+        },
+      ],
+    });
+    expect(result.removedHeld).toBe(1);
+    expect(result.created).toBe(1);
+    expect(result.notes.map((n) => n.key)).toContain('way/lot-renumbered');
+    const lots = await t.run((ctx) => ctx.db.query('parkingAreas').collect());
+    expect(lots.map((l) => l.externalId).sort()).toEqual(['way/lot-1', 'way/lot-across']);
+  });
+
   test('an import finds it again and leaves it off, its paired launch with no walk', async () => {
     const { t, mod, lotId } = await seeded();
     await mod.as.mutation(api.accessPoints.removeLot, { parkingAreaId: lotId, reason: 'sold' });
