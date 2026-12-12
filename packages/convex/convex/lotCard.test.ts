@@ -147,6 +147,8 @@ async function seeded() {
       parkingAreaId: lotId,
       approachMeters: 140,
       approachRouted: false,
+      // Some 8.8 km from the lot in a straight line: a trailhead a moderator asserted (D144).
+      approachKindOverride: 'hike_in',
       createdAt: Date.now(),
     });
     return [one, two] as const;
@@ -293,6 +295,35 @@ describe('the lot card', () => {
     ).toBe(true);
     expect(sameLotState(base, { ...base, capacity: 3 })).toBe(false);
     expect(sameLotState(base, { ...base, name: 'x' })).toBe(false);
+  });
+
+  test('records a lot plowed in winter, and its undo takes the amenity back off', async () => {
+    const { t, mod, a, b, lotId } = await seeded();
+    const card = await mod.as.query(api.accessPoints.lotCard, { parkingAreaId: lotId });
+    if (card === null) throw new Error('missing');
+    await mod.as.mutation(api.accessPoints.setOfficialParking, {
+      parkingAreaId: lotId,
+      coord: card.coord,
+      amenities: ['boat_ramp', 'plowed_in_winter'],
+      waterBodyIds: [a, b],
+      exact: true,
+      expected: card.expected,
+    });
+    const after = await mod.as.query(api.accessPoints.lotCard, { parkingAreaId: lotId });
+    expect(after?.amenities).toEqual(['boat_ramp', 'plowed_in_winter']);
+    expect(after?.expected.amenities).toEqual(['boat_ramp', 'plowed_in_winter']);
+    await mod.as.mutation(api.undo.run, { actionId: (await newestOn(t, lotId))._id });
+    const back = await mod.as.query(api.accessPoints.lotCard, { parkingAreaId: lotId });
+    expect(back?.amenities).toEqual(['boat_ramp']);
+    // Any other word is still refused by the validator.
+    await expect(
+      mod.as.mutation(api.accessPoints.setOfficialParking, {
+        parkingAreaId: lotId,
+        coord: card.coord,
+        amenities: ['plowed_ice' as 'plowed_in_winter'],
+        waterBodyIds: [a],
+      }),
+    ).rejects.toThrow();
   });
 });
 
@@ -449,6 +480,55 @@ describe('a lot taken off the map', () => {
     await mod.as.mutation(api.undo.run, { actionId: removal._id });
     expect((await t.run((ctx) => ctx.db.get(putIns[0])))?.parkingAreaId).toBe(other);
     expect((await t.run((ctx) => ctx.db.get(putIns[1])))?.parkingAreaId).toBe(lotId);
+  });
+
+  test('its undo is refused whole while a put-in’s walk would come back past the hike-in line unasserted', async () => {
+    const { t, mod, lotId, putIns } = await seeded();
+    await mod.as.mutation(api.accessPoints.removeLot, { parkingAreaId: lotId, reason: 'sold' });
+    const removal = await newestOn(t, lotId);
+    // The far put-in's hike-in taken off while it had no lot: allowed, there's no walk to gate.
+    await mod.as.mutation(api.accessPoints.setPutInAccess, {
+      putInId: putIns[1],
+      clearApproachOverride: true,
+    });
+    await expect(mod.as.mutation(api.undo.run, { actionId: removal._id })).rejects.toThrow(
+      'One put-in this lot served is now over 1,600 m from it in a straight line, so its walk can’t come back unless marked a hike-in. Mark it a hike-in first, then undo again.',
+    );
+    // Nothing written: the lot still off, no links, the near put-in still with no lot.
+    expect((await t.run((ctx) => ctx.db.get(lotId)))?.status).toBe('hidden');
+    const links = await t.run((ctx) =>
+      ctx.db
+        .query('parkingAreaBodies')
+        .withIndex('by_parking_area', (q) => q.eq('parkingAreaId', lotId))
+        .collect(),
+    );
+    expect(links).toEqual([]);
+    expect((await t.run((ctx) => ctx.db.get(putIns[0])))?.parkingAreaId).toBeUndefined();
+    // Asserted again, the undo goes through and both walks come back.
+    await mod.as.mutation(api.accessPoints.setPutInAccess, {
+      putInId: putIns[1],
+      approachKindOverride: 'hike_in',
+    });
+    await mod.as.mutation(api.undo.run, { actionId: removal._id });
+    expect((await t.run((ctx) => ctx.db.get(lotId)))?.status).toBe('visible');
+    expect((await t.run((ctx) => ctx.db.get(putIns[0])))?.approachMeters).toBe(32);
+    expect((await t.run((ctx) => ctx.db.get(putIns[1])))?.approachMeters).toBe(140);
+  });
+
+  test('a put-in moved past the line since the removal counts too, and the refusal counts them all', async () => {
+    const { t, mod, lotId, putIns } = await seeded();
+    await mod.as.mutation(api.accessPoints.removeLot, { parkingAreaId: lotId, reason: 'sold' });
+    const removal = await newestOn(t, lotId);
+    // The near put-in moved some 2.2 km off; the far one's hike-in taken off.
+    await t.run((ctx) => ctx.db.patch(putIns[0], { coord: { lat: 44.0305, lng: -72 } }));
+    await mod.as.mutation(api.accessPoints.setPutInAccess, {
+      putInId: putIns[1],
+      clearApproachOverride: true,
+    });
+    await expect(mod.as.mutation(api.undo.run, { actionId: removal._id })).rejects.toThrow(
+      '2 put-ins this lot served are now over 1,600 m from it in a straight line, so their walks can’t come back unless marked a hike-in. Mark them hike-ins first, then undo again.',
+    );
+    expect((await t.run((ctx) => ctx.db.get(lotId)))?.status).toBe('hidden');
   });
 
   test('a removal built on a lot that moved is refused, naming who moved it', async () => {

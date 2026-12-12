@@ -1470,7 +1470,8 @@ export async function removeLotImpl(
  * **Put a removed lot back** — its `remove` row's undo: the lot on the map again, a link to every
  * body it served (a body merged away since is its survivor's; one gone is skipped), and each put-in
  * it served given back its walk exactly — unless the put-in has another lot now, or is gone, which
- * it keeps as it is. Written as `restore` on the lot, `prev` its hidden status, so undoing this
+ * it keeps as it is. Refused whole, before any write, when a put-in it would give a walk back to is
+ * now past the D144 hike-in line unasserted. Written as `restore` on the lot, `prev` its hidden status, so undoing this
  * removes it again. Answers how many put-ins have their walks back.
  */
 export async function restoreLotImpl(
@@ -1483,6 +1484,25 @@ export async function restoreLotImpl(
   if (lot.status === 'visible') throw new ConvexError('That lot is on the map already.');
   const kept = await readSnapshot<LotRemovalSnapshot>(ctx, args.removalId);
   if (kept === null) throw new ConvexError('That removal kept no record of what it unlinked.');
+  // The put-ins that get their walk back: those still here with no lot of their own.
+  const relinks: { putIn: Doc<'putIns'>; walk: LotRemovalSnapshot['putIns'][number] }[] = [];
+  for (const p of kept.putIns) {
+    const putIn = await ctx.db.get(p.putInId);
+    if (putIn === null || putIn.parkingAreaId !== undefined) continue;
+    relinks.push({ putIn, walk: p });
+  }
+  // Putting a walk back links the lot to the put-in again, so the D144 gate applies as it does to
+  // the write that first linked them (`setPutInAccessImpl`), through the one check the link's own
+  // undo runs: a put-in moved, or its hike-in taken off, since the removal is refused before any
+  // write — never put back unasserted, never stamped `hike_in` on the moderator's behalf.
+  const crossing = relinks.filter(
+    ({ putIn }) => relinkRefusalOf(putIn, lot, putIn.approachKindOverride ?? null) !== null,
+  ).length;
+  if (crossing > 0) {
+    throw new ConvexError(
+      `${crossing === 1 ? 'One put-in' : `${crossing} put-ins`} this lot served ${crossing === 1 ? 'is' : 'are'} now over ${HIKE_IN_ASSERT_M.toLocaleString('en-US')} m from it in a straight line, so ${crossing === 1 ? 'its walk' : 'their walks'} can’t come back unless marked a hike-in. Mark ${crossing === 1 ? 'it a hike-in' : 'them hike-ins'} first, then undo again.`,
+    );
+  }
   const now = Date.now();
   await ctx.db.patch(lot._id, { status: 'visible' });
   const bodies = new Set<Id<'waterBodies'>>();
@@ -1493,9 +1513,7 @@ export async function restoreLotImpl(
     bodies.add(body._id);
   }
   let walks = 0;
-  for (const p of kept.putIns) {
-    const putIn = await ctx.db.get(p.putInId);
-    if (putIn === null || putIn.parkingAreaId !== undefined) continue;
+  for (const { putIn, walk: p } of relinks) {
     await ctx.db.patch(putIn._id, {
       parkingAreaId: lot._id,
       ...(p.approachMeters !== null ? { approachMeters: p.approachMeters } : {}),
