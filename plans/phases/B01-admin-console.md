@@ -30836,12 +30836,23 @@ the boards' groups and what each reports (D428).
   continuation adds to its tick's run. A fast-check property, run through the real recorder and
   `addToTickRun`, holds that a day's row equals its run rows (runs, worked, counts).
   - The rollup copies the row into `cronDays.work`, never capped, and marks the day `counted` for
-    every counted family. `machineryFamily.today` reads the row with one point read.
+    every counted family, but for the four only once counting covered the day whole: after the
+    day counting began on, which is the earliest counter row's day (one read, `by_keep_until`).
+    The day it began on holds only the runs after the deploy, and a day before it (a catch-up)
+    none, so both read as missing history, never an exact low day or a recorded zero. The family
+    reads check the same rule, so a row an earlier build marked whole reads right with no repair,
+    and today on the day counting began is a floor too (the record's review, 2026-12-12).
+    `machineryFamily.today` reads the row with one point read.
   - A day without the marker counted only Retention, Notifications and Analytics. For the four
     families, every day before this ships reads as missing history, and their 30-day totals read
     *at least N* until 30 days of reports exist.
   - `RECORDER_RESERVE` gains a range, a read and a write. A continuation of these crons is judged
     by its own spec (before, any count but `passes` opened a run).
+  - **A continuation can land before its tick is recorded.** The Clerk check schedules its next
+    step two seconds after its tick, and the dispatcher's `finish` is a later transaction. When the
+    step won, it opened the tick's run at its exact start and the finish inserted a second. The
+    recorder now looks for a run of the job at exactly the tick's start (one more range and read
+    in its reserve) and merges the tick into it, so a tick is one run and one in its day.
 - **No chained runs.** Every continuation adds through `addToTickRun`, so the day counter sees what
   the run sees. The recorder's chained-head path (`mergeHead`) is not hooked, because none of these
   crons uses it.
@@ -30857,10 +30868,14 @@ the boards' groups and what each reports (D428).
 - **The five crons continue themselves, so each pass carries its tick's clock** (`tickAt`) and adds
   to that tick's run with `passes` + 1. A start that follows another job (`follows`: the erasure
   starting the settlement, the daily retry starting both walks, and now the orphan-photo sweep's
-  settlement) records a run of its own.
+  settlement) records a run of its own, at exactly its own clock, and its continuations carry
+  `follows` to add to that run alone. Before, it searched the minute before its clock, so it could
+  fold into the same cron's own hourly tick run when the two ticked seconds apart.
 - **The purge used to stop quietly** when a whole page of due records failed its re-check. Its run
   is now marked failed (*A whole page of due records didn't check out, so it stopped for a person*),
-  so the cron goes red.
+  so the cron goes red. Left as built, for the founder's call: a short page whose rows were all
+  skipped still stays quiet, because `skipped` isn't one of the spec's changed counts, though those
+  records still count in Privacy's *due* (the record's review, 2026-12-12).
 - **The reads.**
   - `machineryPrivacy.head`: per kind, waiting, due now and next due; the consent record's due
     purges, first purge and readings past 30 days. Every count is capped.
