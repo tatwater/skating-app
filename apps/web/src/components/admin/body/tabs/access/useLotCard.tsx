@@ -11,7 +11,13 @@ import { useUndo } from '../../../shell/undo';
 import { changedMeanwhile, sendFor, useBodyHold } from '../../frame/currentBody';
 import { type LotRow, litId } from './accessModel';
 import { LotCard } from './LotCard';
-import { LOT_WORDS, type LotCardData, type LotExpected, removedLine } from './lotCardModel';
+import {
+  LOT_WORDS,
+  type LotAmenity,
+  type LotCardData,
+  type LotExpected,
+  removedLine,
+} from './lotCardModel';
 
 /** A lot write built on a lot another staffer moved: said amber, naming them; the card reloads. */
 export function sayLotMoved(by: string | null): void {
@@ -87,7 +93,7 @@ export function useLotCard({
           parkingAreaId,
           coord: card.coord,
           ...(fields.name !== null ? { name: fields.name } : {}),
-          amenities: fields.amenities as ('toilets' | 'trail' | 'boat_ramp')[],
+          amenities: fields.amenities as LotAmenity[],
           ...(fields.capacity !== null ? { capacity: fields.capacity } : {}),
           ...(fields.fee !== null ? { fee: fields.fee } : {}),
           waterBodyIds: fields.waterBodyIds as Id<'waterBodies'>[],

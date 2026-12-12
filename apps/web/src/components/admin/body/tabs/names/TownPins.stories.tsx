@@ -84,7 +84,7 @@ export const Picker: Story = {
     const body = within(canvasElement.ownerDocument.body);
     const picker = await body.findByRole('dialog', { name: 'Pin a town' });
     // The popover fades in: wait for it to land before reading what it shows.
-    await waitFor(() => expect(within(picker).getByText('Near this lake')).toBeVisible());
+    await waitFor(() => expect(within(picker).getByText('Near this body')).toBeVisible());
     await expect(within(picker).getByText('No shore · 0.3 mi from the water')).toBeVisible();
     await userEvent.type(within(picker).getByRole('textbox', { name: 'Find a town' }), 'Nor');
     await waitFor(() => expect(within(picker).getByText('Matches')).toBeVisible());
@@ -101,7 +101,7 @@ export const Unpin: Story = {
     );
     const body = within(canvasElement.ownerDocument.body);
     const dialog = await body.findByRole('alertdialog');
-    await expect(dialog).toHaveTextContent('the lake also leaves Vermont');
+    await expect(dialog).toHaveTextContent('the body also leaves Vermont');
     await userEvent.type(within(dialog).getByRole('textbox'), 'Across the river');
     await userEvent.click(within(dialog).getByRole('button', { name: 'Unpin' }));
     await expect(args.onUnpin).toHaveBeenCalled();

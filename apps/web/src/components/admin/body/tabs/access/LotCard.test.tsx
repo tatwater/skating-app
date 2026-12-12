@@ -142,6 +142,27 @@ describe('LotCard', () => {
     );
   });
 
+  it('offers Plowed in winter first, as the board draws it, and sends it', async () => {
+    const onSave = vi.fn(async () => true);
+    card({ onSave });
+    const c = screen.getByRole('region', { name: 'Back to access' });
+    const chips = within(within(c).getByRole('group', { name: 'Amenities' })).getAllByRole(
+      'button',
+    );
+    expect(chips.map((b) => b.textContent)).toEqual([
+      'Plowed in winter',
+      'Toilets',
+      'Trail',
+      'Boat ramp',
+    ]);
+    await userEvent.click(within(c).getByRole('button', { name: 'Plowed in winter' }));
+    await userEvent.click(within(c).getByRole('button', { name: /Save/ }));
+    expect(onSave).toHaveBeenCalledWith(
+      expect.objectContaining({ amenities: ['plowed_in_winter', 'toilets'] }),
+      OSM_LOT.expected,
+    );
+  });
+
   it('saves on Enter from a field', async () => {
     const onSave = vi.fn(async () => true);
     card({ onSave });

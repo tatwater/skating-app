@@ -105,7 +105,7 @@ export function stateNote(state: string, data: PinsData): string | null {
 /** The pin count at the Location head ("1 of 8 pins"). */
 export const pinCountWords = (n: number, max: number): string => `${n} of ${max} pins`;
 
-export const FULL_WORDS = 'A lake holds eight pins at most. Unpin one first.';
+export const FULL_WORDS = 'A body holds eight pins at most. Unpin one first.';
 
 /** The Towns row: the rule's towns, then each pin with who pinned it and when, and its ×. */
 export function PinnedTowns({
@@ -280,7 +280,7 @@ function Offer({
   );
 }
 
-/** The picker: a search, the towns near the water (nearest first), and the lake's own. */
+/** The picker: a search, the towns near the water (nearest first), and the body's own. */
 function TownPicker({
   pins,
   data,
@@ -294,7 +294,7 @@ function TownPicker({
   const searchStates = [...new Set([...data.states, ...nearStates(pins.near)])].slice(0, 4);
   const pinned = new Set(data.keys);
   const adds = (state: string) =>
-    data.states.includes(state) ? '' : ` · adds ${stateName(state)} to this lake`;
+    data.states.includes(state) ? '' : ` · adds ${stateName(state)} to this body`;
   const pin = async (town: TownOffer) => {
     setBusy(town.key);
     try {
@@ -353,11 +353,11 @@ function TownPicker({
         </>
       ) : (
         <>
-          <Kicker>Near this lake</Kicker>
+          <Kicker>Near this body</Kicker>
           {offers(pins.near)}
         </>
       )}
-      <Kicker>Already this lake’s</Kicker>
+      <Kicker>Already this body’s</Kicker>
       <ul className="m-0 flex list-none flex-col p-0">
         {(data.ruleTowns ?? []).map((t, i) => (
           <Offer
@@ -373,7 +373,7 @@ function TownPicker({
         ))}
       </ul>
       <span className="border-0 border-t border-solid border-line px-(--space-3) py-(--space-2_5) text-assist leading-list text-fg3">
-        A pin lists the lake under that town and its state, in skater search and in Bodies. Adding
+        A pin lists the body under that town and its state, in skater search and in Bodies. Adding
         one asks no reason.
       </span>
     </div>
@@ -409,7 +409,7 @@ export function UnpinAsk({
       title={`Unpin ${name}?`}
       description={
         drops
-          ? `${bodyName} leaves ${name}’s lists. ${name} is its only town in ${state}, so the lake also leaves ${state} in skater search and in the Bodies state tabs.`
+          ? `${bodyName} leaves ${name}’s lists. ${name} is its only town in ${state}, so the body also leaves ${state} in skater search and in the Bodies state tabs.`
           : `${bodyName} leaves ${name}’s lists.`
       }
       confirm="Unpin"

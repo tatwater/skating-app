@@ -382,7 +382,7 @@ function FilteredHistory({
               onOlder={controls.older}
             />
           ) : entries.length > 0 ? null : on ? (
-            <HistoryNoMatch words={noMatchWords(filter, 'this lake', whoName)} onClear={clear} />
+            <HistoryNoMatch words={noMatchWords(filter, 'this body', whoName)} onClear={clear} />
           ) : (
             <ListEnd>Nothing recorded</ListEnd>
           )}

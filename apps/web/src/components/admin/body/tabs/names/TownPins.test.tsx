@@ -153,7 +153,7 @@ describe('Names › Location with pins', () => {
     const dialog = await screen.findByRole('alertdialog');
     expect(within(dialog).getByText('Unpin Hartford?')).toBeTruthy();
     expect(dialog.textContent).toContain(
-      'Hartford is its only town in Vermont, so the lake also leaves Vermont in skater search and in the Bodies state tabs.',
+      'Hartford is its only town in Vermont, so the body also leaves Vermont in skater search and in the Bodies state tabs.',
     );
     await userEvent.type(within(dialog).getByRole('textbox'), 'Wrong side of the river');
     await userEvent.click(within(dialog).getByRole('button', { name: 'Unpin' }));
@@ -201,7 +201,7 @@ describe('Names › Location with pins', () => {
     const picker = await screen.findByRole('dialog', { name: 'Pin a town' });
     const offers = picker.querySelectorAll('[data-slot="town-offer"]');
     expect(offers[2]?.textContent).toContain(
-      'No shore · 4.6 mi from the water · adds Vermont to this lake',
+      'No shore · 4.6 mi from the water · adds Vermont to this body',
     );
     expect(offers[0]?.textContent).not.toContain('adds');
   });
@@ -292,6 +292,6 @@ describe('Names › Location with pins', () => {
     const button = within(location()).getByRole('button', { name: 'Pin a town' });
     expect(button.getAttribute('aria-disabled') ?? button.hasAttribute('disabled')).toBeTruthy();
     expect(within(location()).getByText('8 of 8 pins')).toBeTruthy();
-    expect(FULL_WORDS).toBe('A lake holds eight pins at most. Unpin one first.');
+    expect(FULL_WORDS).toBe('A body holds eight pins at most. Unpin one first.');
   });
 });

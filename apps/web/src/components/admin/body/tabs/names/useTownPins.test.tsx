@@ -148,7 +148,7 @@ describe('useTownPins', () => {
     await waitFor(() => expect(toasts).toHaveLength(1));
     expect(toasts[0]).toMatchObject({
       tone: 'warn',
-      title: 'Sarah changed this lake’s pins a moment ago.',
+      title: 'Sarah changed this body’s pins a moment ago.',
       description: PIN_WORDS.movedUnpin,
     });
     expect(mocks.announce).not.toHaveBeenCalled();

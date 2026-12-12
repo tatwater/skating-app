@@ -34,7 +34,7 @@ export const PIN_WORDS = {
   unpinned: (town: string) => `Unpinned from ${town}`,
   leftLine: (body: string, place: string) => `${body} left ${place}’s lists`,
   moved: (by: string | null) =>
-    `${by === null ? 'Someone' : firstName(by)} changed this lake’s pins a moment ago.`,
+    `${by === null ? 'Someone' : firstName(by)} changed this body’s pins a moment ago.`,
   movedPin: 'They’re reloaded here. Pin again if it still applies.',
   movedUnpin: 'They’re reloaded here. Unpin again if it still applies.',
   what: 'The pins',

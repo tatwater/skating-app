@@ -74,8 +74,8 @@ describe('History, filtered', () => {
       'aria-expanded',
       'false',
     );
-    expect(screen.getByText('Pinned the lake in Canaan')).toBeInTheDocument();
-    expect(screen.getByText('Unpinned the lake from Hartford')).toBeInTheDocument();
+    expect(screen.getByText('Pinned the body in Canaan')).toBeInTheDocument();
+    expect(screen.getByText('Unpinned the body from Hartford')).toBeInTheDocument();
     // A removal shows its reason; an add only when one was typed.
     expect(screen.getByText('No skater there reports it')).toBeInTheDocument();
     expect(screen.queryByText('Pinned a town')).toBeNull();
@@ -113,7 +113,7 @@ describe('History, filtered', () => {
     expect(screen.getByText('0 of 31')).toBeInTheDocument();
     expect(screen.getByText('No changes match')).toBeInTheDocument();
     expect(
-      screen.getByText('Nothing was done to this lake’s hazards in the last 30 days.'),
+      screen.getByText('Nothing was done to this body’s hazards in the last 30 days.'),
     ).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Clear the filter' })).toBeInTheDocument();
   });
@@ -143,7 +143,7 @@ describe('a pin write’s words', () => {
       pinWords(
         row({ added: [{ key: 'a', name: 'Hanover' }], removed: [{ key: 'b', name: null }] }),
       ),
-    ).toBe('Pinned the lake in Hanover and unpinned it from a town no longer loaded');
+    ).toBe('Pinned the body in Hanover and unpinned it from a town no longer loaded');
     expect(
       pinWords(
         row({
@@ -154,7 +154,7 @@ describe('a pin write’s words', () => {
           removed: [],
         }),
       ),
-    ).toBe('Pinned the lake in Hanover and Lyme');
+    ).toBe('Pinned the body in Hanover and Lyme');
     expect(pinWords(row({ moderatorTownKeys: [] }))).toBeNull();
     expect(pinWords(row({ added: [], removed: [] }))).toBeNull();
     expect(pinWords({ action: 'set_aliases', metadata: {} })).toBeNull();

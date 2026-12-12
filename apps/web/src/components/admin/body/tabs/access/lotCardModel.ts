@@ -64,10 +64,15 @@ export type LotDraft = {
 
 /** The amenities a lot records (the server's `ACCESS_AMENITIES`), in the card's words. */
 export const LOT_AMENITIES = [
+  // The lot kept plowed, never the ice: the card says it beside the lot's other facts.
+  { key: 'plowed_in_winter', label: 'Plowed in winter' },
   { key: 'toilets', label: 'Toilets' },
   { key: 'trail', label: 'Trail' },
   { key: 'boat_ramp', label: 'Boat ramp' },
 ] as const;
+
+/** An amenity a lot records, as the server's validator takes it. */
+export type LotAmenity = (typeof LOT_AMENITIES)[number]['key'];
 
 /** The longest name a lot holds: the server's own cap for a lot's name. */
 export const LOT_NAME_MAX = MAX_PLACE_NAME_CHARS;
@@ -79,7 +84,7 @@ export const LOT_WORDS = {
   back: 'Back to access',
   unnamed: 'A lot with no name of its own, so it’s shown by what it serves',
   namePlaceholder: 'Name it, or leave it shown by what it serves',
-  manyServed: 'Taking a lake out stops the lot serving that lake only. The lot stays.',
+  manyServed: 'Taking a body out stops the lot serving that body only. The lot stays.',
   addBody: 'Adding a body to a lot comes with the body picker.',
   official: 'This lot is official. An import leaves its details alone.',
   becomesOfficial: 'Saving makes this lot official: an import then leaves its details alone.',

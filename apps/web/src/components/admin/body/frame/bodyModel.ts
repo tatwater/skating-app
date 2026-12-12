@@ -449,7 +449,7 @@ const townsWords = (towns: readonly PinnedName[]) =>
   listWords(towns.map((t) => t.name ?? 'a town no longer loaded'));
 
 /**
- * A pin write's line (*Pinned the lake in Hartford*, *Unpinned the lake from Hartford*), from the
+ * A pin write's line (*Pinned the body in Hartford*, *Unpinned the body from Hartford*), from the
  * towns its row recorded as added and removed; `null` for any other row, or a pin row written before
  * rows recorded them (its verb's label stands).
  */
@@ -460,10 +460,10 @@ export function pinWords(r: Pick<HistoryAction, 'action' | 'metadata'>): string 
   const removed = Array.isArray(m?.removed) ? m.removed : null;
   if (added === null || removed === null) return null;
   if (added.length > 0 && removed.length > 0) {
-    return `Pinned the lake in ${townsWords(added)} and unpinned it from ${townsWords(removed)}`;
+    return `Pinned the body in ${townsWords(added)} and unpinned it from ${townsWords(removed)}`;
   }
-  if (added.length > 0) return `Pinned the lake in ${townsWords(added)}`;
-  if (removed.length > 0) return `Unpinned the lake from ${townsWords(removed)}`;
+  if (added.length > 0) return `Pinned the body in ${townsWords(added)}`;
+  if (removed.length > 0) return `Unpinned the body from ${townsWords(removed)}`;
   return null;
 }
 

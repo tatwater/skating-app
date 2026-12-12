@@ -159,6 +159,10 @@ describe('the lot words', () => {
     expect(lotLine(beachLot)).toBe('Parking lot');
     expect(lotLine(parkLot)).toBe('Fee');
     expect(lotLine({ ...churchLot, amenities: ['playground'] })).toBe('playground');
+    // The lot kept plowed is said as the lot's, never as plowed ice.
+    expect(lotLine({ ...beachLot, amenities: ['plowed_in_winter'] })).toBe(
+      'Lot plowed in winter',
+    );
   });
 
   it('finds the lots no launch names, with directions to the lot', () => {
