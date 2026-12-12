@@ -31467,8 +31467,9 @@ and *| Pins | States*; *5.4.4 Access | Edit a Lot*, *| Remove a Lot* and *| Lots
   back to. A put-in moved, or its hike-in taken off, since the removal refuses the whole undo before
   any write, saying how many and to mark them hike-ins first; never put back unasserted, never
   stamped `hike_in` on the moderator's behalf. Imports pair a lot within 250 m, so only a change
-  since the removal can cross the line. The refusal comes when the undo runs (a toast), not on the
-  offer: checking every put-in on the offer would cost the offer the snapshot and up to 100 reads.
+  since the removal can cross the line. The offer and the write give one answer
+  (`lotRestoreRefusalOf`): the removal keeps each put-in's spot, so the offer reads the lot and its
+  put-ins (at most 100) and never the snapshot.
 - **The amenities gain *Plowed in winter*** (`plowed_in_winter`; the founder, 2026-12-12) — widened
   only, nothing narrows, no backfill. The card offers it first, as the board draws it; the skater
   and mobile apps say *Lot plowed in winter*, so it reads as the lot's and never as anything about
@@ -31512,6 +31513,71 @@ pages, 3.1 s, every link filled. A typical page (200 links, 100 rows): 124 KB re
 205 KB written, 11 ms. The heavy page read 12.6 MB, stopped at 155 filled with the reserve reached,
 and re-ran at 100, then 45 and 30 (4.5 MB and 3.0 MB). Without the guard that page would have read
 ~20 MB and been refused.
+
+#### What the cross-review found (2026-12-12)
+
+- **Older dropped a row when something new happened.** Each Older page started where the page above
+  it ended when *Older* was pressed; a new row pushed the first page's last row onto neither. Each
+  page now starts where the page above it ends now, re-read from the moved edge, its rows held
+  meanwhile (less any the page above now shows); a page above that reaches the end drops the pages
+  under it (`useHistoryPages`).
+- **A lot removal's undo was offered and then refused.** See the D144 bullet above: one answer for
+  both. Likewise a lot edit's undo (`lotEditUndoRefusalOf`), now offered only where it runs.
+- **A put-in could be linked to a removed lot**, by hand or by undoing an unlink: both refuse it.
+- **Undoing a lot removal put back a stale walk.** A put-in moved since keeps its link but gets a
+  straight-line walk and a fresh routing; one not moved gets its walk back exactly.
+- **A removed lot stayed off only while its catalog id held.** An import now holds back a new lot
+  within `IMPORT_SUPPRESS_METERS` (150 m) of a removed one, as put-ins are held (500 removed lots
+  read a batch, past that a note).
+- **An import's change mid-edit named a person.** The lot's compare-and-set counts the guessed links
+  an import adds with no audit row, so the refusal named whoever wrote the last row. The card now
+  carries `asOf` (its newest row's instant); a change with no row since, or a row with no actor, is
+  *An automatic update changed this lot a moment ago.* The card reads links to the same cap as the
+  edit (`MAX_ACCESS_ROWS_PER_BODY`, 64), so a lot past 50 links compares equal.
+- **Who did what is History's to say** (`audit.read`): the lot card's *edited by* and the person a
+  lot's "changed meanwhile" refusal names now follow the rule the pins' *who pinned* kept. A writer
+  without it hears *Someone changed this lot a moment ago.* Every role holding `body.read` holds
+  `audit.read` today; the test raises one past the other.
+- **A body's History offered kinds it can never fill.** `bodiesOfTarget` links no hazard, recurrence,
+  report, post, comment, photo or access-alert row, so *Hazards* is no longer offered on a body
+  (`BODY_HISTORY_OFFERED`, one line to change), and an empty filter says *No changes in X's History*,
+  never that nothing was done.
+- **History's *What* read one audit row per unbackfilled removal link, unbounded.** Those reads are
+  now at most 200 a page (`TARGET_LOOKUPS`), a wave at a time, each wave only as wide as the bytes
+  past the page's 6 MiB reserve afford at an audit row's 1 MiB worst; the first link left unplaced
+  ends the page and starts the next. The rows read are reused for the page. Measured on a throwaway
+  local backend (same recipe as below), every link without its target kind:
+
+  | | before: first page | after: each page | pages to the end |
+  |---|---|---|---|
+  | 900 put-in removals of ~200 B, 3 on the lake; *Standing* | 0.61 MB, 1,805 docs, 474 ms | 0.16 MB, 504 docs, ~36 ms | 5 (was 2) |
+  | the same, *Access*, 100 a page | 0.29 MB, 805 docs, ~320 ms | 0.21 MB, 605 docs, ~50 ms | 9 |
+  | 40 put-in removals of ~900 KB, 3 on the lake; *Standing* | 27.5 MB, refused | 9.46 MB, 56 docs | 4 |
+  | the same, *Access*, 100 a page | 27.5 MB, refused | 18.9 MB, refused | — |
+
+  The last row is not the filter's: the unfiltered History of that body fails the same way past nine
+  rows a page (a row is read for the page and again for its undo state, ~0.9 MB each). A page of
+  audit rows near a document's weight was never within the read limit; that is its own fix, not
+  checked against dev's data here.
+- **A person's History could stop paging.** A source cut before reading anything had nowhere for
+  *Older* to go; an instant holding more rows than a source's scan, none matching, gave the same
+  cursor forever; and a decided flag with no `resolvedAt` was out of every narrowed range. Each now
+  pages (`sourceHorizon`, `olderCursor`; the undated flags read on their own when narrowed). Past an
+  instant holding more than 100 rows of one source, Older steps to the next instant.
+- **A hand-edited *Who* failed the whole History.** Both Histories take *Who* as a string and read
+  without one that names no one (`whoDropped`); the page drops it from the address. An actor with a
+  verb or `bodyOnly` — no index holds the pair — is refused, never read as the actor's rows alone.
+- **Smaller:** *Who* says capped only past 24 names, not at exactly 24; *Pin a town* finds
+  *north hero* (each word capitalized, as names are stored, besides the first letter alone).
+
+**Open for the founder.** Should a body's History hold its hazard, recurrence, report, post, comment,
+photo and access-alert rows? That is new link writes in `bodiesOfTarget` plus a backfill over the
+audit log; until then *Hazards* isn't offered on a body.
+
+**Merge order.** `b01/people-record-links` merges first. It changes `routes/admin.people.$id.tsx`
+(`validateSearch: validatePersonSearch`, keeping only `record`) and `PersonPane.tsx` (`personPath`
+from `lane`, `q`, `record`). On rebasing this branch, the two `validateSearch` functions merge so
+History's `h*` params survive, and `personPath` carries them.
 
 #### Where the build stops short of the boards
 
