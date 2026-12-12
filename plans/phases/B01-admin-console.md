@@ -30851,8 +30851,9 @@ the boards' groups and what each reports (D428).
   - **A continuation can land before its tick is recorded.** The Clerk check schedules its next
     step two seconds after its tick, and the dispatcher's `finish` is a later transaction. When the
     step won, it opened the tick's run at its exact start and the finish inserted a second. The
-    recorder now looks for a run of the job at exactly the tick's start (one more range and read
-    in its reserve) and merges the tick into it, so a tick is one run and one in its day.
+    recorder now looks, for these crons, for a run of the job at exactly the tick's start (one more
+    range and read in its reserve) and merges the tick into it, so a tick is one run and one in its
+    day. Every other cron's record stays a row of its own.
 - **No chained runs.** Every continuation adds through `addToTickRun`, so the day counter sees what
   the run sees. The recorder's chained-head path (`mergeHead`) is not hooked, because none of these
   crons uses it.
