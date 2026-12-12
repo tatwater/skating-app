@@ -9,6 +9,7 @@ import { convexTest } from 'convex-test';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { api, internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
+import { TARGET_LOOKUPS } from './bodyConsole';
 import { olderCursor, sourceHorizon } from './people';
 import schema from './schema';
 
@@ -341,6 +342,59 @@ describe('a body’s History, filtered', () => {
     const past = await viewer.as.query(api.bodyConsole.historyActors, { waterBodyId: id });
     expect(past.people).toHaveLength(24);
     expect(past.capped).toBe(true);
+  });
+
+  test('a kind read from its rows reads a bounded number a page, and Older goes on from there', async () => {
+    const t = harness();
+    const teagan = await person(t, 'Teagan Atwater');
+    const id = await lake(t);
+    // 250 put-in removals, newest, whose links predate their target kind; three on the lake, oldest.
+    await t.run(async (ctx) => {
+      const add = async (targetType: 'putIn' | 'waterbody', at: number) => {
+        const actionId = await ctx.db.insert('moderationActions', {
+          action: 'hide',
+          targetType,
+          targetId: targetType === 'waterbody' ? id : `putin-${at}`,
+          reason: 'Sample',
+          actorId: teagan.id,
+          createdAt: at,
+        });
+        await ctx.db.insert('auditBodyLinks', {
+          actionId,
+          waterBodyId: id,
+          action: 'hide',
+          self: targetType === 'waterbody',
+          createdAt: at,
+        });
+      };
+      for (let i = 0; i < 250; i++) await add('putIn', NOW - i * MIN);
+      for (let i = 0; i < 3; i++) await add('waterbody', NOW - (300 + i) * MIN);
+    });
+    const pages: Page[] = [];
+    const rows = await allPages(async (before) => {
+      const page = await teagan.as.query(api.bodyConsole.history, {
+        waterBodyId: id,
+        group: 'standing',
+        ...(before ? { before } : {}),
+      });
+      pages.push(page);
+      return page;
+    });
+    expect(rows.map((r) => r.createdAt)).toEqual([300, 301, 302].map((m) => NOW - m * MIN));
+    // The first page placed TARGET_LOOKUPS links and stopped at the next, which starts the second.
+    expect(pages[0]?.entries).toEqual([]);
+    expect(pages[0]?.next?.at).toBe(NOW - TARGET_LOOKUPS * MIN);
+    const access = await allPages((before) =>
+      teagan.as.query(api.bodyConsole.history, {
+        waterBodyId: id,
+        group: 'access',
+        limit: 100,
+        ...(before ? { before } : {}),
+      }),
+    );
+    expect(access).toHaveLength(250);
+    expect(new Set(access.map((r) => r.id)).size).toBe(250);
+    expect(access).toEqual(inOrder(access));
   });
 
   test('a link written before links carried their actor is filled by the backfill', async () => {

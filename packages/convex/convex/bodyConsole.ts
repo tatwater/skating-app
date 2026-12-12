@@ -353,6 +353,15 @@ const FILTER_SCAN_ABSORBED = 60;
 const TIE_TAKE = 200;
 /** Rounds a filtered page reads, past its first, while it is short and more is left (one body). */
 const FILTER_ROUNDS = 3;
+/**
+ * Audit rows a *What* page reads at most to place links written before links carried their target
+ * kind (`auditLinks:backfillActors` fills them; until it has, a removal's kind is its row's).
+ */
+export const TARGET_LOOKUPS = 200;
+/** And at most at once. */
+const LOOKUP_WAVE = 25;
+/** The most an audit row weighs (its reason is uncapped): each lookup is sized at it. */
+const AUDIT_ROW_MAX = 1024 * 1024;
 
 type LinkRow = Doc<'auditBodyLinks'>;
 
@@ -442,11 +451,14 @@ export async function historyPage(
     ...(bodyOnly === true ? { bodyOnly } : {}),
     ...(actor !== undefined ? { actor } : {}),
   };
-  const kept: LinkRow[] = [];
+  let kept: LinkRow[] = [];
   const seen = new Set<string>();
   let cursor = before;
   let next: HistoryCursor | null = null;
   const rounds = group !== undefined && absorbed.ids.length === 0 ? FILTER_ROUNDS : 1;
+  const lookups = { left: TARGET_LOOKUPS, done: 0 };
+  // Audit rows a *What* lookup already read: the page's rows are taken from here, never read twice.
+  const inHand = new Map<string, Doc<'moderationActions'> | null>();
   for (let round = 0; round < rounds; round++) {
     // Every body in the chain at once — one round, not one per body (B01-3h).
     const reads = await Promise.all(
@@ -470,11 +482,28 @@ export async function historyPage(
         if (seen.has(l.actionId) || l.createdAt < horizon) return false;
         seen.add(l.actionId);
         return true;
-      });
-    kept.push(...(group === undefined ? fresh : await inGroup(ctx, fresh, group)));
-    kept.sort((a, b) =>
-      compareHistoryRows({ at: a.createdAt, id: a.actionId }, { at: b.createdAt, id: b.actionId }),
-    );
+      })
+      .sort(linkOrder);
+    const placed =
+      group === undefined
+        ? { links: fresh, stop: null }
+        : await inGroup(ctx, fresh, group, lookups, inHand);
+    kept.push(...placed.links);
+    kept.sort(linkOrder);
+    if (placed.stop !== null) {
+      // Lookups spent: the page ends above the first link it couldn't place, and the next starts
+      // at that link (an id just past its own, so the cursor's tie keeps it).
+      const stop = placed.stop;
+      kept = kept.filter((l) => linkOrder(l, stop) < 0);
+      if (kept.length > n) {
+        const last = kept[n - 1] as LinkRow;
+        next = { at: last.createdAt, id: last.actionId };
+        kept.length = n;
+      } else {
+        next = { at: stop.createdAt, id: `${stop.actionId}\u0000` };
+      }
+      break;
+    }
     if (kept.length > n) {
       const last = kept[n - 1] as LinkRow;
       next = { at: last.createdAt, id: last.actionId };
@@ -504,8 +533,14 @@ export async function historyPage(
     return found;
   };
   const rows = (
-    await Promise.all(newest.slice(0, n).map((link) => ctx.db.get(link.actionId)))
-  ).filter((row): row is Doc<'moderationActions'> => row !== null);
+    await Promise.all(
+      newest
+        .slice(0, n)
+        .map((link) =>
+          inHand.has(link.actionId) ? inHand.get(link.actionId) : ctx.db.get(link.actionId),
+        ),
+    )
+  ).filter((row): row is Doc<'moderationActions'> => row !== null && row !== undefined);
   // The page's undo states in one reading (`undoStates`): its refusal checks in page order.
   const [actors, undos] = await Promise.all([
     Promise.all(rows.map((row) => actorOf(row.actorId))),
@@ -533,23 +568,62 @@ export async function historyPage(
   return { entries, capped, next };
 }
 
+/** History's order over links: newest first, ids descending on a tie. */
+const linkOrder = (a: LinkRow, b: LinkRow) =>
+  compareHistoryRows({ at: a.createdAt, id: a.actionId }, { at: b.createdAt, id: b.actionId });
+
 /**
- * The links of `links` whose row falls in `group` (`@skating/core`'s `bodyHistoryGroupOf`): by the
- * link's verb, and for a removal by its target kind — read from the audit row for a link written
- * before links carried it (`auditLinks:backfillActors`), so the answer never waits on the backfill.
+ * The links of `links` (in History's order) whose row falls in `group` (`@skating/core`'s
+ * `bodyHistoryGroupOf`): by the link's verb, and for a removal by its target kind — read from the
+ * audit row for a link written before links carried it (`auditLinks:backfillActors`), so the answer
+ * never waits on the backfill. Those reads are **bounded**: at most `lookups.left` a page
+ * ({@link TARGET_LOOKUPS}), a wave at a time, each wave only as wide as the transaction's bytes left
+ * past {@link HISTORY_BYTES_RESERVE} afford at an audit row's worst weight. The first link it can't
+ * place is `stop`: only the links before it are answered, and the page ends there. A page that has
+ * placed none yet places one whenever a row's worst case still fits, so *Older* always moves. The
+ * rows read are kept in `inHand`, so the page never reads one twice.
  */
 async function inGroup(
   ctx: QueryCtx,
   links: readonly LinkRow[],
   group: BodyHistoryGroup,
-): Promise<LinkRow[]> {
-  const kinds = await Promise.all(
-    links.map(async (l) => {
-      if (l.targetType !== undefined || !groupNeedsTarget(l.action)) return l.targetType;
-      return (await ctx.db.get(l.actionId))?.targetType;
-    }),
+  lookups: { left: number; done: number },
+  inHand: Map<string, Doc<'moderationActions'> | null>,
+): Promise<{ links: LinkRow[]; stop: LinkRow | null }> {
+  const kinds: (string | undefined)[] = links.map((l) => l.targetType);
+  const unplaced = links.flatMap((l, i) =>
+    l.targetType === undefined && groupNeedsTarget(l.action) ? [i] : [],
   );
-  return links.filter((l, i) => bodyHistoryGroupOf(l.action, kinds[i]) === group);
+  let stopAt = links.length;
+  for (let at = 0; at < unplaced.length; ) {
+    const m = await ctx.meta.getTransactionMetrics();
+    const room = Math.min(
+      Math.floor((m.bytesRead.remaining - HISTORY_BYTES_RESERVE) / AUDIT_ROW_MAX),
+      m.documentsRead.remaining - 2 * HISTORY_MAX,
+      m.databaseQueries.remaining - 2 * HISTORY_MAX,
+    );
+    let size = Math.min(LOOKUP_WAVE, lookups.left, unplaced.length - at, room);
+    if (size <= 0 && lookups.done === 0 && m.bytesRead.remaining >= 2 * AUDIT_ROW_MAX) size = 1;
+    if (size <= 0) {
+      stopAt = unplaced[at] as number;
+      break;
+    }
+    const wave = unplaced.slice(at, at + size);
+    const rows = await Promise.all(wave.map((i) => ctx.db.get((links[i] as LinkRow).actionId)));
+    wave.forEach((i, k) => {
+      kinds[i] = rows[k]?.targetType;
+      inHand.set((links[i] as LinkRow).actionId, rows[k] ?? null);
+    });
+    lookups.left -= size;
+    lookups.done += size;
+    at += size;
+  }
+  return {
+    links: links
+      .slice(0, stopAt)
+      .filter((l, i) => bodyHistoryGroupOf(l.action, kinds[i]) === group),
+    stop: stopAt < links.length ? (links[stopAt] as LinkRow) : null,
+  };
 }
 
 /** Distinct actors one body's skip scan names at most. */
