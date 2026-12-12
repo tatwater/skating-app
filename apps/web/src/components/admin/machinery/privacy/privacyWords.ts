@@ -42,7 +42,8 @@ export const moreKinds = (n: string) => `${n} more`;
 export const NOTHING_ERASED = 'Nothing erased';
 /** A total over a window with a day the rollup hasn't counted. */
 export const DAYS_NOT_COUNTED = 'A day not counted yet';
-export const kept = (n: string) => `${n} kept · still used elsewhere`;
+/** Photos it let be: still on a Report, a hazard or an access point, or held by moderation. */
+export const kept = (n: string) => `${n} kept · still in use or held`;
 export const NONE_KEPT = 'None kept';
 export const NOTHING_DUE = 'Nothing due';
 export const due = (n: string) => `${n} due`;
@@ -208,20 +209,23 @@ export const EARLIER = 'Earlier';
 
 export const FLOW = 'The four steps of one settlement';
 export const uploader = (id: string) => `Uploader ${id}`;
-/** The queue's four phases, in order: the step's title and its words in *Owed* (lowercased in a line). */
+/**
+ * The queue's four phases, in order: the step's title and its words in *Owed* (lowercased in a line).
+ * Photos are deleted at the end of the hazards read; the last step only deletes the debts it paid.
+ */
 export const PHASES = ['take', 'reports', 'hazards', 'clear'] as const;
 export type Phase = (typeof PHASES)[number];
 export const PHASE_TITLE: Readonly<Record<Phase, string>> = {
   take: 'Take the debts',
   reports: 'Read their Reports',
-  hazards: 'Read their hazards',
-  clear: 'Delete the unused',
+  hazards: 'Read their hazards, delete the unused',
+  clear: 'Clear the paid debts',
 };
 export const PHASE_DOING: Readonly<Record<Phase, string>> = {
   take: 'Taking the debts',
   reports: 'Reading their Reports',
   hazards: 'Reading their hazards',
-  clear: 'Deleting the unused',
+  clear: 'Clearing the paid debts',
 };
 export const parkedAtStep = (doing: string) => `Parked at ${doing.toLowerCase()}`;
 export const DONE = 'Done';

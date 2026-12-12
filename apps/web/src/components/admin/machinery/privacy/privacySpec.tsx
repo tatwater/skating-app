@@ -87,7 +87,7 @@ export function privacySpecOf(inputs: PrivacySpecInputs): FamilyPageSpec<Privacy
             <ParkedSection
               key="parked"
               rows={parked === undefined ? undefined : parkedItemRowsOf(parked, now, tz)}
-              capped={parked?.capped ?? false}
+              capped={parked?.itemsCapped ?? false}
               itemHead={P.ITEM_HEAD}
               failure={failures.parked}
             />,
@@ -125,7 +125,7 @@ export function privacySpecOf(inputs: PrivacySpecInputs): FamilyPageSpec<Privacy
                   ? undefined
                   : parkedSettlementRowsOf(parked, settlements, now, tz, 'uploader')
               }
-              capped={parked?.capped ?? false}
+              capped={parked?.settlementsCapped ?? false}
               itemHead={P.UPLOADER_HEAD}
               failure={failures.parked}
             />,

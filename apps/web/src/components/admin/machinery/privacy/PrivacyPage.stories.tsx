@@ -68,7 +68,7 @@ export const Erasure: Story = {
     await expect(slot(canvasElement, 'head-waiting')).toHaveTextContent('First due Tue 20 Oct');
     await expect(slot(canvasElement, 'head-erased')).toHaveTextContent(P.HEAD_ERASED);
     await expect(slot(canvasElement, 'head-settled')).toHaveTextContent(
-      'kept · still used elsewhere',
+      'kept · still in use or held',
     );
     await expect(slot(canvasElement, 'head-consent')).toHaveTextContent('First purge in 2032');
     await expect(slot(canvasElement, 'retention-link')).toHaveTextContent(P.RETENTION_LINK);
@@ -267,6 +267,9 @@ export const RetryPressed: Story = {
     await expect(slot(detail, 'family-parked')).toHaveTextContent(P.PHOTO_SETTLEMENT);
     const bar = slot(detail, 'family-actions');
     await userEvent.click(within(bar).getByRole('button', { name: new RegExp(P.RETRY_LABEL) }));
+    // The press lands: Health's toast names the run it started, and nothing is refused.
+    await within(document.body).findByText('Started · Retry parked erasure work');
+    await expect(toastText()).not.toMatch(/couldn’t|refused/i);
   },
 };
 

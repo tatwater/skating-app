@@ -249,6 +249,24 @@ describe('the page', () => {
     expect(runNow).toHaveBeenCalledWith('retry parked erasure work');
   });
 
+  it('each Parked counts to its own list’s cap; the daily retry’s says either', () => {
+    h.summary = PARKED_SUMMARY;
+    h.answers['machineryPrivacy:settlements'] = () => SETTLEMENTS;
+    h.answers['erasure:parked'] = () => ({ ...PARKED, settlementsCapped: true, capped: true });
+    const count = () => slot('section-slug', slot('family-parked', detail())).textContent;
+    h.search = { job: 'erase withdrawn content' };
+    const { unmount } = mount();
+    expect(count()).toMatch(/2$/);
+    unmount();
+    h.search = { job: 'settle photos erasure let go of' };
+    const settle = mount();
+    expect(count()).toMatch(/1\+$/);
+    settle.unmount();
+    h.search = { job: 'retry parked erasure work' };
+    mount();
+    expect(count()).toMatch(/3\+$/);
+  });
+
   it('the daily retry with nothing parked: its press is off, with Health’s reason', () => {
     h.search = { job: 'retry parked erasure work' };
     mount();

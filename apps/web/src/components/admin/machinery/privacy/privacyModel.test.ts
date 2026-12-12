@@ -49,6 +49,9 @@ import {
 import { privacySpecOf } from './privacySpec';
 import * as P from './privacyWords';
 
+type ParkedItem = (typeof PARKED.items)[number];
+type OwedSettlement = (typeof SETTLEMENTS.owed)[number];
+
 const READS: PrivacyReads = {
   head: HEAD,
   settlements: NO_SETTLEMENTS,
@@ -154,7 +157,7 @@ describe('the head', () => {
     expect(erased?.label).toBe(P.HEAD_ERASED);
     expect(erased?.sub).toMatch(/comments · \d+ reports/);
     expect(settled?.unit).toBe(P.DELETED);
-    expect(settled?.sub).toMatch(/kept · still used elsewhere/);
+    expect(settled?.sub).toMatch(/kept · still in use or held/);
     expect(consent).toMatchObject({ value: P.NOTHING_DUE, sub: 'First purge in 2032' });
   });
 
@@ -356,15 +359,26 @@ describe('by kind, parked, the lockups', () => {
     });
   });
 
+  it('a retried row leads the never-retried ones, whatever time it was re-stamped', () => {
+    const [retried, fresh] = PARKED.items as [ParkedItem, ParkedItem];
+    const later = {
+      ...PARKED,
+      items: [fresh, { ...retried, lastTriedAt: NOW, dailyRetriedAt: NOW }],
+    };
+    expect(parkedItemRowsOf(later, NOW, ZONE).map((r) => r.item)).toEqual(['Comment', 'Report']);
+  });
+
   it('the parked lockup: the oldest item, its tries, its error with kind and id', () => {
     expect(parkedLockupOf(NOTHING_PARKED, ZONE)).toBeNull();
+    // Retried: when it first parked is lost, as its row says.
     expect(parkedLockupOf(PARKED, ZONE)).toEqual({
-      title: 'Parked · Wed 14 Oct 05:40',
+      title: `Parked · ${P.EARLIER}`,
       aside: '3 / 3 tries spent',
       message: 'Ran past its read limit',
       trace: ['OverBudget · comment kd81…r3q'],
       note: P.NOTHING_HALF_DONE,
     });
+    expect(parkedLockupOf(FRESH_PARKED, ZONE)?.title).toBe('Parked · Wed 14 Oct 08:58');
   });
 
   it('the failed lockup: its streak and its error; none while all is well', () => {
@@ -397,6 +411,19 @@ describe('the settlement', () => {
     const taking = flowOf({ ...SETTLEMENTS, owed: SETTLEMENTS.owed.slice(1) });
     expect(taking?.steps.map((s) => s.sub)).toEqual(['Now', 'Next', 'Then', 'Last']);
     expect(flowOf(NO_SETTLEMENTS)).toBeNull();
+    // Clearing its debts it holds no photos to count: its first step says only Done.
+    const [first] = SETTLEMENTS.owed as [OwedSettlement];
+    const clearing = flowOf({
+      ...SETTLEMENTS,
+      owed: [{ ...first, phase: 'clear', photos: null }],
+    });
+    expect(clearing?.steps.map((s) => s.sub)).toEqual(['Done', 'Done', 'Done', 'Now']);
+    expect(clearing?.steps.map((s) => s.title)).toEqual([
+      'Take the debts',
+      'Read their Reports',
+      'Read their hazards, delete the unused',
+      'Clear the paid debts',
+    ]);
   });
 
   it('Owed: step words, the parked one red, tries and since', () => {
@@ -407,6 +434,8 @@ describe('the settlement', () => {
       'Parked at reading their hazards',
     ]);
     expect(rows[2]).toMatchObject({ parked: true, tries: '3 / 3', photos: '4' });
+    // Taking its debts it holds no photos yet: unknown, never 0.
+    expect(rows[1]?.photos).toBe('—');
     expect(rows[0]?.since).toBe('13:58');
   });
 });

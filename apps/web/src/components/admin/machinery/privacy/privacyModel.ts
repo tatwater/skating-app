@@ -501,8 +501,18 @@ function parkedCells(r: ParkedRow, now: number, timeZone?: string) {
   };
 }
 
-const oldestFirst = <T extends { lastTriedAt: number }>(rows: readonly T[]) =>
-  [...rows].sort((a, b) => a.lastTriedAt - b.lastTriedAt);
+/**
+ * Oldest first. A row the daily retry re-stamped parked before it ran, so before any row it never
+ * reached; its own time is lost, so the retried rows lead, in the order they were tried.
+ */
+const oldestFirst = <T extends { lastTriedAt: number; dailyRetriedAt: number | null }>(
+  rows: readonly T[],
+) =>
+  [...rows].sort(
+    (a, b) =>
+      Number(a.dailyRetriedAt === null) - Number(b.dailyRetriedAt === null) ||
+      a.lastTriedAt - b.lastTriedAt,
+  );
 
 /** The parked items, oldest first: each its kind and short id. */
 export function parkedItemRowsOf(
@@ -565,7 +575,8 @@ export function parkedLockupOf(parked: PrivacyParkedRead, timeZone?: string): Lo
   if (r === undefined) return null;
   const kind = (P.KIND_WORDS[r.kind]?.one ?? r.kind).toLowerCase();
   return {
-    title: P.parkedTitle(fullWhen(r.lastTriedAt, timeZone)),
+    // A retried row's park time is lost, as its row in *Parked* says.
+    title: P.parkedTitle(r.dailyRetriedAt !== null ? P.EARLIER : fullWhen(r.lastTriedAt, timeZone)),
     aside: P.triesSpent(Math.min(r.attempts, ERASE_MAX_TRIES), ERASE_MAX_TRIES),
     message: r.errorClass === null ? F.NO_ERROR : errorClassLine(r.errorClass),
     trace: [`${r.errorClass ?? F.NO_ERROR} · ${kind} ${shortId(r.id)}`],
@@ -622,7 +633,8 @@ export function flowOf(
         phase,
         title,
         state: 'done',
-        sub: i === 0 ? P.doneWith(P.photosOwed(moving.photos)) : P.DONE,
+        // The photos it holds in hand: unknown once it reaches the debts' clearing.
+        sub: i === 0 && moving.photos !== null ? P.doneWith(P.photosOwed(moving.photos)) : P.DONE,
       };
     }
     if (i === at) return { phase, title, state: 'now', sub: P.NOW };
@@ -660,7 +672,8 @@ export function owedRowsOf(
       uploader: shortId(o.uploaderId),
       step: parked ? P.parkedAtStep(doing) : doing,
       parked,
-      photos: fig(o.photos),
+      // Counted only while it reads (the chunk in hand); taking or clearing, it holds none to count.
+      photos: o.photos === null ? F.UNKNOWN : fig(o.photos),
       tries: F.triesOf(Math.min(o.attempts, o.maxAttempts), o.maxAttempts),
       since: shortWhen(o.since, now, timeZone),
     };

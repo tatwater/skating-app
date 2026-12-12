@@ -262,7 +262,7 @@ export const SETTLEMENTS: PrivacySettlementsRead = {
     {
       uploaderId: UPLOADERS.taking,
       phase: 'take',
-      photos: 1,
+      photos: null,
       attempts: 1,
       maxAttempts: 3,
       since: TICK['settle photos erasure let go of'] - HOUR,
@@ -282,7 +282,13 @@ export const SETTLEMENTS: PrivacySettlementsRead = {
   parked: n(1),
 };
 
-export const NOTHING_PARKED: PrivacyParkedRead = { settlements: [], items: [], capped: false };
+export const NOTHING_PARKED: PrivacyParkedRead = {
+  settlements: [],
+  items: [],
+  settlementsCapped: false,
+  itemsCapped: false,
+  capped: false,
+};
 
 /** The daily retry tried the comment and the settlement this morning and freed neither. */
 const RETRIED = TICK['retry parked erasure work'];
@@ -315,6 +321,8 @@ export const PARKED: PrivacyParkedRead = {
       dailyRetriedAt: null,
     },
   ],
+  settlementsCapped: false,
+  itemsCapped: false,
   capped: false,
 };
 
@@ -322,6 +330,8 @@ export const PARKED: PrivacyParkedRead = {
 export const FRESH_PARKED: PrivacyParkedRead = {
   settlements: [],
   items: PARKED.items.filter((i) => i.dailyRetriedAt === null),
+  settlementsCapped: false,
+  itemsCapped: false,
   capped: false,
 };
 
