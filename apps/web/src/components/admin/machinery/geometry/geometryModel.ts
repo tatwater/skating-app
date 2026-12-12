@@ -5,6 +5,7 @@ import type { FunctionReturnType } from 'convex/server';
 import { clock, fixedTimeClock, timeParts, weekdayDayMonth } from '../../shell/timeWords';
 import { dayWords, shortWhen } from '../crons/cronFormat';
 import type { FamilyAction, FamilyCronContext, FamilyStatView } from '../family/familyModel';
+import { totalWords } from '../family/familyModel';
 import * as F from '../family/familyWords';
 import type { ParkedRowView } from '../family/ParkedTable';
 import { readingOf } from '../health/healthModel';
@@ -189,10 +190,13 @@ export function headStatsOf(
       key: 'notComputed',
       label: G.HEAD_NOT_COMPUTED,
       value: `${G.cappedFigure(notComputed.n, notComputed.capped)} / ${n0(libraryBodies)}`,
+      // A zero the reads stopped short on is no "every body": only none among the rows read.
       sub:
-        notComputed.n === 0
-          ? G.HEAD_NOT_COMPUTED_ALL
-          : G.notComputedSub(G.cappedFigure(notComputed.n, notComputed.capped)),
+        notComputed.n > 0
+          ? G.notComputedSub(G.cappedFigure(notComputed.n, notComputed.capped))
+          : notComputed.capped
+            ? G.HEAD_NOT_COMPUTED_NONE_READ
+            : G.HEAD_NOT_COMPUTED_ALL,
     },
     {
       key: 'drift',
@@ -338,7 +342,8 @@ export function driftReasonsOf(at: FamilyCronContext, reads: GeometryReads): Dri
     key,
     reason: G.DRIFT_REASON[key],
     last: reads.overview === undefined ? G.UNKNOWN : n0(lastIsRun ? (run?.counts[key] ?? 0) : 0),
-    week: at.counted ? n0(at.week.counts[key] ?? 0) : G.UNKNOWN,
+    // A day the counter didn't count makes the week a floor, as Lists and People say it.
+    week: at.counted ? totalWords(at.week.counts[key] ?? 0, at.week.floor) : G.UNKNOWN,
   }));
 }
 
@@ -388,13 +393,20 @@ export type ParkedLockupView = {
   note: string;
 };
 
-/** The most recently parked body's lockup, or `null` with none listed. */
+/**
+ * The most recently parked body's lockup, or `null` with none listed. Past the list's cap the server
+ * sent the oldest it holds, so the newest isn't among them: then the first listed stands for it.
+ */
 export function parkedLockupOf(
   parked: GeometryParkedRead | undefined,
   timeZone?: string,
 ): ParkedLockupView | null {
   if (parked === undefined || parked.bodies.length === 0) return null;
-  const last = parked.bodies.reduce((a, b) => (parkedWhenOf(b) > parkedWhenOf(a) ? b : a));
+  const [first] = parked.bodies;
+  const last = parked.more
+    ? first
+    : parked.bodies.reduce((a, b) => (parkedWhenOf(b) > parkedWhenOf(a) ? b : a));
+  if (last === undefined) return null;
   const when = parkedWhenOf(last);
   return {
     title: G.parkedKick(`${weekdayDayMonth(when, timeZone)} ${clock(when, timeZone)}`),

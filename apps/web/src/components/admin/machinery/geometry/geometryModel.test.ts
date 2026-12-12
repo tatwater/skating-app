@@ -110,7 +110,9 @@ describe('the rows’ sub-lines', () => {
   });
 
   it('the drift check: today’s behind', () => {
-    expect(subLineOf(DRIFT, contextOf(DRIFT), reads(OVERVIEW))).toMatch(/ behind today$/);
+    // The day counter's day is UTC's, and says so.
+    expect(subLineOf(DRIFT, contextOf(DRIFT), reads(OVERVIEW))).toMatch(/ behind today, UTC$/);
+    expect(G.computedToday(6)).toBe('6 computed today, UTC');
     expect(subLineOf(DRIFT, contextOf(DRIFT, GEOMETRY_SUMMARY, false), reads(OVERVIEW))).toBeNull();
   });
 
@@ -154,6 +156,15 @@ describe('the head', () => {
     });
     const many = headStatsOf(MANY_PARKED_OVERVIEW, NOW, ZONE);
     expect(byKey(many, 'parked')).toMatchObject({ value: '20+', tone: 'bad' });
+  });
+
+  it('a zero the reads stopped short on is never every body', () => {
+    const short = headStatsOf({ ...OVERVIEW, notComputed: { n: 0, capped: true } }, NOW, ZONE);
+    expect(byKey(short, 'notComputed')).toMatchObject({
+      value: '0+ / 24,953',
+      sub: G.HEAD_NOT_COMPUTED_NONE_READ,
+    });
+    expect(byKey(short, 'notComputed').sub).not.toBe(G.HEAD_NOT_COMPUTED_ALL);
   });
 
   it('a lap’s length: the last whole lap’s, else the pace over the library, else a first lap', () => {
@@ -283,6 +294,16 @@ describe('why they were behind', () => {
       driftReasonsOf(contextOf(DRIFT, GEOMETRY_SUMMARY, false), reads(OVERVIEW))[0]?.week,
     ).toBe(G.UNKNOWN);
   });
+
+  it('a week with a day not counted: each reason a floor, as Lists and People say it', () => {
+    const at = contextOf(DRIFT);
+    const floor = { ...at, week: { ...at.week, counts: { outline: 4 }, floor: true } };
+    const rows = driftReasonsOf(floor, reads(OVERVIEW));
+    expect(rows[0]?.week).toBe('at least 4');
+    expect(rows[1]?.week).toBe('at least 0');
+    const exact = { ...at, week: { ...at.week, counts: { outline: 4 }, floor: false } };
+    expect(driftReasonsOf(exact, reads(OVERVIEW))[0]?.week).toBe('4');
+  });
 });
 
 describe('parked', () => {
@@ -341,6 +362,11 @@ describe('parked', () => {
     expect(lockup?.title).toMatch(/^Parked · Sun 11 Oct 03:15$/);
     expect(parkedLockupOf(undefined)).toBeNull();
     expect(parkedLockupOf({ ...PARKED, bodies: [] })).toBeNull();
+  });
+
+  it('past the list’s cap the newest isn’t listed: the first listed stands for it', () => {
+    const lockup = parkedLockupOf({ ...PARKED, more: true }, ZONE);
+    expect(lockup?.trace).toEqual(['RangeError · Lake Winnipesaukee']);
   });
 
   it('an error class: the page’s own words first, then Machinery’s', () => {

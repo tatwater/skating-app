@@ -26,6 +26,8 @@ export const HEAD_PARKED = 'Parked';
 export const HEAD_PARKED_SUB = 'Retried every 24 hours';
 export const HEAD_NOT_COMPUTED = 'Not computed yet';
 export const HEAD_NOT_COMPUTED_ALL = 'Every listed body has its facts';
+/** None among the rows read, but the reads stopped short: whether every body has its facts is unknown. */
+export const HEAD_NOT_COMPUTED_NONE_READ = 'None among the bodies read';
 export const notComputedSub = (n: string) => `${n} waiting for their first compute`;
 export const HEAD_DRIFT = 'Drift check';
 export const A_DAY = 'a day';
@@ -44,11 +46,12 @@ export const UNKNOWN = '—';
 
 // ── The rows ───────────────────────────────────────────────────────────────────────────────────
 
-export const computedToday = (n: number) => `${n0(n)} computed today`;
+/** The day counter's: a UTC day, labeled as the console labels one. */
+export const computedToday = (n: number) => `${n0(n)} computed today, UTC`;
 export const NOTHING_PARKED = 'nothing parked';
 export const triedAt = (tried: number, time: string, freed: number) =>
   `tried ${n0(tried)} at ${time}, freed ${n0(freed)}`;
-export const behindToday = (n: number) => `${n0(n)} behind today`;
+export const behindToday = (n: number) => `${n0(n)} behind today, UTC`;
 export const NONE_MISSING = 'none missing';
 export const missingFound = (n: number) => `${n0(n)} missing`;
 

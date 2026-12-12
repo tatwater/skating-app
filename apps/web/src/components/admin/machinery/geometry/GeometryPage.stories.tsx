@@ -78,7 +78,7 @@ export const Compute: Story = {
     await expect(slot(detail, 'family-actions')).toHaveTextContent(SCHEDULE_ONLY);
     await expect(slot(detail, 'family-actions')).toHaveTextContent(G.COMPUTE_REASON);
     // The row's sub-line: today's work.
-    await expect(canvasElement).toHaveTextContent('6 computed today');
+    await expect(canvasElement).toHaveTextContent('6 computed today, UTC');
     await noIceNoDollars(canvasElement);
   },
 };
