@@ -141,6 +141,112 @@ describe('History’s pages', () => {
     );
   });
 
+  it('a row written meanwhile is on one page, never on none', () => {
+    const { result, rerender } = renderHook(
+      ({ b }) =>
+        useHistoryPages({
+          query: api.bodyConsole.history,
+          args: ARGS,
+          base: b as never,
+          rowsOf: (p) => p.entries as unknown as { id: string; createdAt: number }[],
+          filter: NO_FILTER,
+          setFilter: () => {},
+          now: 0,
+          timeZone: 'UTC',
+          failedId: 'x',
+        }),
+      { initialProps: { b: page([row('a', 30), row('b', 20)], { at: 20, id: 'b' }) as unknown } },
+    );
+    mocks.answers.set(
+      JSON.stringify({ ...ARGS, before: { at: 20, id: 'b' } }),
+      page([row('c', 10)], null),
+    );
+    act(() => result.current.older?.());
+    rerender({ b: page([row('a', 30), row('b', 20)], { at: 20, id: 'b' }) });
+    expect(result.current.view).toEqual({
+      rows: [row('a', 30), row('b', 20), row('c', 10)],
+      capped: false,
+    });
+    // A new row pushes b off the first page: the next page re-reads from a, holding c meanwhile.
+    rerender({ b: page([row('n', 40), row('a', 30)], { at: 30, id: 'a' }) });
+    expect(mocks.asked).toContain(JSON.stringify({ ...ARGS, before: { at: 30, id: 'a' } }));
+    expect(result.current.view).toEqual({
+      rows: [row('n', 40), row('a', 30), row('c', 10)],
+      capped: false,
+    });
+    expect(result.current.older).toBeNull();
+    expect(result.current.olderPending).toBe(false);
+    mocks.answers.set(
+      JSON.stringify({ ...ARGS, before: { at: 30, id: 'a' } }),
+      page([row('b', 20), row('c', 10)], null),
+    );
+    rerender({ b: page([row('n', 40), row('a', 30)], { at: 30, id: 'a' }) });
+    expect(result.current.view).toEqual({
+      rows: [row('n', 40), row('a', 30), row('b', 20), row('c', 10)],
+      capped: false,
+    });
+    // A row gone from the first page: the next page's held rows never repeat one shown above.
+    mocks.answers.delete(JSON.stringify({ ...ARGS, before: { at: 20, id: 'b' } }));
+    rerender({ b: page([row('a', 30), row('b', 20)], { at: 20, id: 'b' }) });
+    expect(mocks.asked).toContain(JSON.stringify({ ...ARGS, before: { at: 20, id: 'b' } }));
+    expect(result.current.view).toEqual({
+      rows: [row('a', 30), row('b', 20), row('c', 10)],
+      capped: false,
+    });
+  });
+
+  it('a page above that now reaches the end drops the pages under it', () => {
+    const { result, rerender } = renderHook(
+      ({ b }) =>
+        useHistoryPages({
+          query: api.bodyConsole.history,
+          args: ARGS,
+          base: b as never,
+          rowsOf: (p) => p.entries as unknown as { id: string; createdAt: number }[],
+          filter: NO_FILTER,
+          setFilter: () => {},
+          now: 0,
+          timeZone: 'UTC',
+          failedId: 'x',
+        }),
+      { initialProps: { b: page([row('a', 30)], { at: 30, id: 'a' }) as unknown } },
+    );
+    mocks.answers.set(
+      JSON.stringify({ ...ARGS, before: { at: 30, id: 'a' } }),
+      page([row('b', 20)], null),
+    );
+    act(() => result.current.older?.());
+    rerender({ b: page([row('a', 30)], { at: 30, id: 'a' }) });
+    expect(result.current.view).toEqual({ rows: [row('a', 30), row('b', 20)], capped: false });
+    rerender({ b: page([row('a', 30)], null) });
+    rerender({ b: page([row('a', 30)], null) });
+    expect(result.current.view).toEqual({ rows: [row('a', 30)], capped: false });
+    expect(result.current.older).toBeNull();
+  });
+
+  it('a Who the server couldn’t read as anyone’s is dropped from the filter', () => {
+    const setFilter = vi.fn();
+    const filter: HistoryFilter = { ...NO_FILTER, who: 'forged' };
+    mocks.answers.set(JSON.stringify({ ...ARGS, actor: 'forged' }), {
+      ...page([row('a', 30)], null),
+      whoDropped: true,
+    });
+    renderHook(() =>
+      useHistoryPages({
+        query: api.bodyConsole.history,
+        args: ARGS,
+        base: page([], null) as never,
+        rowsOf: (p) => p.entries as unknown as { id: string; createdAt: number }[],
+        filter,
+        setFilter,
+        now: 0,
+        timeZone: 'UTC',
+        failedId: 'x',
+      }),
+    );
+    expect(setFilter).toHaveBeenCalledWith({ ...NO_FILTER, who: null });
+  });
+
   it('asks nothing for a viewer who can’t read History', () => {
     const { result } = renderHook(() =>
       useHistoryPages({

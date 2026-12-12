@@ -1,7 +1,7 @@
-import type { HistoryCursor, HistoryGroup } from '@skating/core';
+import { type HistoryCursor, type HistoryGroup, isOlderThan } from '@skating/core';
 import { useNavigate, useSearch } from '@tanstack/react-router';
 import type { FunctionArgs, FunctionReference, FunctionReturnType } from 'convex/server';
-import { createContext, useCallback, useEffect, useMemo, useState } from 'react';
+import { createContext, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   isFailed,
   type Loadable,
@@ -30,6 +30,12 @@ import {
  * (the server's `next`), appended under the rows already drawn — which hold while it loads. A filter
  * changed starts over from the newest. A read that fails is a toast (*The history didn't load.*, with
  * *Try again*), besides the note in the list's place.
+ *
+ * **The pages stay contiguous while they are live.** Each page after the first starts where the page
+ * before it ends *now*, not where it ended when *Older* was pressed: a row written meanwhile pushes
+ * the first page's last row down, and the next page is re-read from the new edge, so that row is on
+ * one page, never on none. While a page re-reads, its rows hold — minus any the page above now shows.
+ * A *Who* the server couldn't read as anyone's (a hand-edited link) is dropped from the filter.
  */
 
 type AnyQuery = FunctionReference<'query'>;
@@ -38,7 +44,18 @@ type AnyQuery = FunctionReference<'query'>;
 interface PageShape {
   capped: boolean;
   next?: HistoryCursor | null;
+  /** The *Who* asked for named no one, so the server read without it. */
+  whoDropped?: true;
 }
+
+/** What a page's rows carry for History's order. */
+interface OrderedRow {
+  id: string;
+  createdAt: number;
+}
+
+const sameCursor = (a: HistoryCursor | undefined, b: HistoryCursor | undefined) =>
+  a?.at === b?.at && a?.id === b?.id;
 
 /** What a History block draws its list from, once its pages are combined. */
 export interface HistoryPagesView<Row> {
@@ -96,7 +113,7 @@ export function useHistoryFilterUrl(groups: readonly string[]): {
   return { filter, setFilter };
 }
 
-export function useHistoryPages<Q extends AnyQuery, Row>({
+export function useHistoryPages<Q extends AnyQuery, Row extends OrderedRow>({
   query,
   args,
   base,
@@ -152,6 +169,46 @@ export function useHistoryPages<Q extends AnyQuery, Row>({
     first === null ? [] : [first, ...cursors.map((_, i) => reads[`p${i}`])];
   const failures = pages.filter(isFailed) as ReadFailure[];
   const failure = failures.length === 0 ? null : retryAll(failures);
+  const landed = (page: Loadable<FunctionReturnType<Q>> | undefined) =>
+    page === undefined || page === null || isFailed(page) ? null : (page as unknown as PageShape);
+
+  // Each Older page's last answer, held while it re-reads from a moved edge (the filter's own).
+  const held = useRef(new Map<number, { key: string; page: FunctionReturnType<Q> }>());
+  useEffect(() => {
+    cursors.forEach((_, i) => {
+      const page = reads[`p${i}`];
+      if (landed(page) !== null) held.current.set(i, { key, page: page as FunctionReturnType<Q> });
+    });
+  });
+
+  // Every Older page starts where the page above it ends now: an edge that moved is followed, and
+  // a page above that now reaches the end drops the pages under it.
+  const edges = JSON.stringify(pages.map((page) => landed(page)?.next ?? null));
+  // biome-ignore lint/correctness/useExhaustiveDependencies: keyed on the pages' edges, by value.
+  useEffect(() => {
+    if (paged.key !== key) return;
+    const moved = [...cursors];
+    for (let i = 0; i < moved.length; i++) {
+      const above = landed(pages[i]);
+      if (above === null) break;
+      const edge = above.next ?? null;
+      if (edge === null) {
+        moved.length = i;
+        for (const at of held.current.keys()) if (at >= i) held.current.delete(at);
+        break;
+      }
+      if (!sameCursor(edge, moved[i])) moved[i] = edge;
+    }
+    if (moved.length !== cursors.length || moved.some((c, i) => !sameCursor(c, cursors[i]))) {
+      setPaged({ key, cursors: moved });
+    }
+  }, [edges, key, paged.key]);
+
+  // A *Who* that named no one is dropped from the address, once.
+  const dropped = pages.some((page) => landed(page)?.whoDropped === true);
+  useEffect(() => {
+    if (dropped && filter.who !== null) setFilter({ ...filter, who: null });
+  }, [dropped, filter, setFilter]);
 
   // The failure said once in a toast, with *Try again* (the note in the list's place says it too).
   useEffect(() => {
@@ -163,11 +220,25 @@ export function useHistoryPages<Q extends AnyQuery, Row>({
     });
   }, [failure, failedId]);
 
-  // The rows of every page that has landed, in order, up to the first still on its way.
+  // The rows of every page that has landed, in order, up to the first still on its way — a page
+  // re-reading from a moved edge holding its last rows, less those now above that edge.
   const rows: Row[] = [];
   let last: (PageShape & object) | null = null;
   let waiting = false;
-  for (const page of pages) {
+  let rereading = false;
+  for (const [i, page] of pages.entries()) {
+    const before = i === 0 ? undefined : cursors[i - 1];
+    const hold = page === undefined && before !== undefined ? held.current.get(i - 1) : undefined;
+    if (hold !== undefined && hold.key === key && landed(hold.page) !== null) {
+      rereading = true;
+      rows.push(
+        ...rowsOf(hold.page as NonNullable<FunctionReturnType<Q>>).filter((r) =>
+          isOlderThan({ at: r.createdAt, id: r.id }, before as HistoryCursor),
+        ),
+      );
+      last = hold.page as unknown as PageShape;
+      continue;
+    }
     if (page === undefined || isFailed(page) || page === null) {
       waiting = page === undefined;
       break;
@@ -191,7 +262,7 @@ export function useHistoryPages<Q extends AnyQuery, Row>({
       : rowsOf(baseValue as NonNullable<FunctionReturnType<Q>>).length;
   const next = last?.next ?? null;
   const older =
-    waiting || failure !== null || next === null || last === null
+    waiting || rereading || failure !== null || next === null || last === null
       ? null
       : () => setPaged({ key, cursors: [...cursors, next] });
   return {
