@@ -1382,7 +1382,8 @@ function parkedOf(ctx: QueryCtx, reads: ReadBudget, kind: Erasable, n: number) {
 
 /**
  * **What the erasure has parked** — for the console's Machinery: per kind and for photo settlements,
- * how many (counted to the list's bound, `capped` past it) and each with its attempts, its last
+ * how many (counted to the list's bound; `settlementsCapped` and `itemsCapped` past it, each
+ * list's own, and `capped` either) and each with its attempts, its last
  * error's class, when it was last tried (parked, or last retried) and whether the daily retry has run
  * on it. No content: ids, counts, classes and times.
  */
@@ -1405,19 +1406,21 @@ export const parked = query({
       lastTriedAt: number;
       dailyRetriedAt: number | null;
     }[] = [];
-    let capped = settlements.length > PARKED_LIST;
+    const settlementsCapped = settlements.length > PARKED_LIST;
+    // The items' own cap, apart from the settlements': one table's cap says nothing of the other.
+    let itemsCapped = false;
     for (const kind of ERASED_KINDS) {
       const per = Math.max(1, Math.floor(reads.bytes / ROW_MAX[kind] / (ERASED_KINDS.length + 1)));
       const shown = Math.min(per, PARKED_SHOWN);
       // One row past what it shows, to tell whether there are more — as far as the budget affords.
       const n = reads.rows(kind, shown + 1);
       if (n === 0) {
-        capped = true;
+        itemsCapped = true;
         continue;
       }
       const rows = await parkedOf(ctx, reads, kind, n);
       // More than it shows, or a read the budget cut short of the row that would have said.
-      if (rows.length > shown || (n <= shown && rows.length === n)) capped = true;
+      if (rows.length > shown || (n <= shown && rows.length === n)) itemsCapped = true;
       for (const doc of rows.slice(0, shown)) {
         items.push({
           kind,
@@ -1438,7 +1441,10 @@ export const parked = query({
         dailyRetriedAt: row.retriedAt ?? null,
       })),
       items,
-      capped,
+      settlementsCapped,
+      itemsCapped,
+      /** Either list cut short (kept for readers from before the two were apart). */
+      capped: settlementsCapped || itemsCapped,
     };
   },
 });
