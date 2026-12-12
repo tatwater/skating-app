@@ -30909,8 +30909,10 @@ worked in the same worktree on disjoint files, and their work was integrated and
 - **The parked item's three steps are fixed words.** The server records no step, and a failed item
   rolls back whole.
 - **Times.** A retried piece's *Parked* time reads *Earlier*, because the daily retry re-stamps
-  `parkedAt` (as on Lists and Geometry). Row sub-lines say *this week*: the spec's context carries
-  week and month totals, not today's.
+  `parkedAt`, and so does the parked lockup's title (as on Lists). Geometry differs: a retried
+  body shows its `firstFailedAt`, a real time, since the streak that parked it is three runs a few
+  minutes apart. Row sub-lines say *this week*: the spec's context carries week and month totals,
+  not today's.
 
 ##### Lists (6.12)
 
@@ -31007,6 +31009,40 @@ worked in the same worktree on disjoint files, and their work was integrated and
   own upkeep opens the runs drawer on Health.
 - The four lanes sit after Retention, each with its tail from the console's one summary. Health's
   rows, its family links and its old `?job=` links open each page with the cron selected.
+
+##### What the cross-review found (2026-12-12)
+
+One pattern ran through it: a count the server marks capped, or a floor, was drawn as exact, so a
+page said *none* or *all* where that isn't known. Each is now a floor (*N+*, *at least N*) or says
+what was read, and the fixtures that hid it (shapes the server never sends) are gone.
+
+- **On the record branch (server).**
+  - Geometry's *Not computed* also counts never-computed bodies that are parked (the due range
+    `eq('parkedAt', undefined)` missed them), bounded to the parked cap and a floor past it.
+  - Privacy's owed photos are `null` in the take and clear phases, where the queue row holds no
+    chunk, never 0.
+  - `erasure.parked` says each list's own cap (`settlementsCapped`, `itemsCapped`); `capped` stays
+    for older readers.
+  - A parked Lists body says whether the drift repair refreshed its rows since it parked
+    (`rowsBefore`): `markRead` bumps `refreshedAt`, so its time is then only a bound, the queue
+    entry's creation. No schema change.
+  - People's parked list keys by the mirror row's id, never the profile id, which would carry the
+    person past the `people.read` gate.
+- **On the pages.**
+  - Lists' busy drain is live by the answer's clock (`answeredAt`), not the browser's: the read
+    clock floors to ten minutes and the paced read rests ten more, so the meter vanished
+    mid-drain. Past the queue's cap Pace says *At least 50 minutes left* and the meter draws no
+    fill; *Failed* past the spell read's hour says that hour's. The sparse sub-line uses
+    `sparseQuiet`. On 31 July the July totals say *at least* (the 30-day window misses 1 July).
+  - People keeps Health's cap on the parked count, reads `scanCapped` on *Reset this week*, lists
+    only the Clerk waits a stopped check reached, reads a pre-scope row as *Unfinished* in the
+    detail too, and draws *People →* only for `people.read`.
+  - Geometry's capped zero is *None among the bodies read*, its week's reasons are floors where a
+    day wasn't counted, its day counts say *, UTC*, and past the parked cap the lockup takes the
+    first listed body (the newest isn't listed).
+  - Privacy reads each Parked list's own cap, shows unknown photos as a dash, and its step words
+    follow the server: photos go at the end of the hazards read, and the last step clears the paid
+    debts.
 
 ##### Proof, and what isn't proven
 
@@ -31292,7 +31328,7 @@ Ruling 20's list, with what each design's reading added (8e's from Ma84; 8e-1's 
 | Ma283 | Privacy's *Held back* (the head's stat and *By kind*'s column): a held item's clock is cleared, so no index tells it from one never withdrawn. Widen `contentWithdrawals` with the erase clock, indexed `['targetType','eraseAt','eraseParkedAt']`, its writers (`syncWithdrawal`'s callers) reordered to run after the clock is refreshed; widen → deploy → backfill → narrow | 8i's build | its own small PR | open: the founder approved it on 2026-12-12 as a follow-up, not on 8i's branch |
 | Ma284 | The shared Parked table and the cron tick strip's legend overflow a phone (six columns; ~32rem); each page hides columns through a class. The table and the strip should own their narrow layout, and the four pages' sections want container queries (`@md:`), since a viewport breakpoint misses a phone-width pane in a wide window | 8i's build | the kit | open |
 | Ma285 | A sparse cron's *last HH:MM*, row age and *Last run* on the scaffold: with one quiet tick kept an hour they should read *Within the hour* / *< 1 h* (Lists' four, Notifications' flush); only the sub-line says *quiet ticks recorded hourly* today | 8i's build | the family scaffold | done (8i, the founder's ruling of 2026-12-12): one rule, `cronModel.sparseQuiet`, for the scaffold and the cron card |
-| Ma286 | A daily retry re-stamps `parkedAt` on each failure, so a parked piece's first parked time is lost after one retry and its tries are approximate (Privacy, Lists, Geometry read *Earlier*); keep the first stamp | 8i's build | `lib/recurringWork` | open |
+| Ma286 | A daily retry re-stamps `parkedAt` on each failure, so a parked piece's first parked time is lost after one retry and its tries are approximate (Privacy and Lists read *Earlier*; Geometry shows `firstFailedAt`); keep the first stamp | 8i's build | `lib/recurringWork` | open |
 | Ma287 | The Clerk check keeps no run when it repaired nothing, so People's head shows no tally (*3 banned, 3 locked*) until a check repairs something; and a stopped check reads red on the page but amber on Health (its unfinished row counts as failing work). Whether a finished check is a run, and whether a stop is red on Health too, are the founder's calls | 8i's build | the founder | done (8i): the founder ruled on 2026-12-12 that a finished check is a run, repairs or none, so the head always has its tally; a stop stays amber on Health, the existing split, with no tone change |
 | Ma288 | Geometry's compute shows no live progress (*This run 34/60*, elapsed, its log): it isn't a chained run and the page reads every ten minutes; Lists' season turn has no July crop; Lists' Corpus lap reads parts, not a percent; its daily retry has no per-library tried/freed | 8i's build | after a look on dev | open |
 
