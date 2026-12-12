@@ -233,6 +233,9 @@ describe('the recorder and a continuation keep the day equal to its runs', () =>
     outcome: fc.constantFrom('worked', 'quiet', 'failed', 'manual'),
     counts,
     additions: fc.array(counts, { maxLength: 2 }),
+    // A continuation that lands before its tick is recorded (an action's next step outrunning the
+    // dispatcher's finish), at the tick's exact start.
+    early: fc.option(counts, { nil: undefined }),
   });
 
   test('for any ticks and additions, each day’s row holds its run rows’ sums, runs and worked', async () => {
@@ -255,6 +258,10 @@ describe('the recorder and a continuation keep the day equal to its runs', () =>
                   ? { worked: false, counts: k.counts }
                   : { worked: changedSomething(SPEC, k.counts), counts: k.counts },
             };
+            const early = k.early;
+            if (early !== undefined) {
+              await t.run((ctx) => addToTickRun(ctx, ERASE, at, early, { exact: true }));
+            }
             await t.run((ctx) => recorder.recordTick(ctx, entry, tick));
             for (const add of k.additions) {
               await t.run((ctx) => addToTickRun(ctx, ERASE, at, add));
@@ -288,10 +295,84 @@ describe('the recorder and a continuation keep the day equal to its runs', () =>
           // A day with no run row has no counter row (a quiet tick's additions that changed nothing
           // write nothing); every other day's row is its runs.
           expect(got).toEqual(want);
+          // One run a tick, however its continuation and its record landed.
+          expect(new Set(runs.map((r) => r.startedAt)).size).toBe(runs.length);
         },
       ),
       { numRuns: 25 },
     );
+  });
+});
+
+describe('a continuation that lands before its tick is recorded', () => {
+  test('opens the tick’s run, and the record merges into it: one run, one in the day', async () => {
+    const t = harness();
+    const entry = entryOf(ERASE);
+    const key = SPEC.changed[0] as string;
+    const at = TODAY + HOUR;
+    await t.run((ctx) => addToTickRun(ctx, ERASE, at, { [key]: 2 }, { exact: true }));
+    await t.run((ctx) =>
+      recorder.recordTick(ctx, entry, {
+        startedAt: at,
+        finishedAt: at + 4000,
+        trigger: 'cron',
+        report: {
+          worked: true,
+          counts: { [key]: 3 },
+          lines: [{ loggedAt: at + 1000, kind: 'line', text: 'the tick’s own line' }],
+        },
+      }),
+    );
+    const runs = await t.run((ctx) =>
+      ctx.db
+        .query('cronRuns')
+        .withIndex('by_job_started', (q) => q.eq('job', ERASE))
+        .collect(),
+    );
+    expect(runs).toHaveLength(1);
+    const [run] = runs;
+    expect(run?.counts).toEqual({ [key]: 5 });
+    expect(run?.finishedAt).toBeGreaterThanOrEqual(at + 4000);
+    expect(await counterRows(t, ERASE)).toMatchObject([
+      { day: TODAY, runs: 1, worked: 1, counts: { [key]: 5 } },
+    ]);
+    const hb = await t.run((ctx) =>
+      ctx.db
+        .query('cronHeartbeats')
+        .withIndex('by_job', (q) => q.eq('job', ERASE))
+        .first(),
+    );
+    expect(hb?.lastRunId).toBe(run?._id);
+    const lines = await t.run((ctx) =>
+      ctx.db
+        .query('runEvents')
+        .withIndex('by_cron_run_seq', (q) => q.eq('cronRunId', run?._id as never))
+        .collect(),
+    );
+    expect(lines.map((l) => l.text)).toEqual(['the tick’s own line']);
+  });
+
+  test('a failure either way stands', async () => {
+    const t = harness();
+    const entry = entryOf(ERASE);
+    const at = TODAY + 2 * HOUR;
+    await t.run((ctx) => addToTickRun(ctx, ERASE, at, {}, { exact: true, failure: 'boom' }));
+    await t.run((ctx) =>
+      recorder.recordTick(ctx, entry, {
+        startedAt: at,
+        finishedAt: at + 1000,
+        trigger: 'cron',
+        report: { worked: true, counts: { [SPEC.changed[0] as string]: 1 } },
+      }),
+    );
+    const runs = await t.run((ctx) =>
+      ctx.db
+        .query('cronRuns')
+        .withIndex('by_job_started', (q) => q.eq('job', ERASE))
+        .collect(),
+    );
+    expect(runs).toHaveLength(1);
+    expect(runs[0]?.outcome).toBe('failed');
   });
 });
 
