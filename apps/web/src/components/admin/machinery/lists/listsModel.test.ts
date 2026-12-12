@@ -2,6 +2,7 @@ import { LISTS_COUNTS, LISTS_JOBS, type ListsJob } from '@skating/core';
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 
+import { sparseQuiet } from '../crons/cronModel';
 import { type FamilyCronState, familyCronsOf } from '../family/familyModel';
 import type { HealthSummaryView } from '../machineryTypes';
 import {
@@ -35,13 +36,13 @@ import {
   headStatsOf,
   inJuly,
   type ListsHeadRead,
+  type ListsParkedRead,
   type ListsReads,
   libraryLapOf,
   minutesLeftWords,
   nextTurnAt,
   outOfStepOf,
   parkedRowsOf,
-  quietSparse,
   runColumnsOf,
   statsOf,
   subLineOf,
@@ -54,6 +55,8 @@ const SEASON = 'turn the bodies library season';
 const LIBRARY = 'repair bodies library drift';
 const INBOX = 'repair inbox items drift';
 const CORPUS = 'repair corpus tasks drift';
+
+type ParkedRow = ListsParkedRead['rows'][number];
 
 const READS: ListsReads = {
   head: HEAD_QUIET,
@@ -183,12 +186,12 @@ describe('the daily retry', () => {
 describe('a row’s sub-line', () => {
   it('the drain: what waits, or nothing queued; quiet ticks kept hourly', () => {
     const at = stateOf(DRAIN);
-    expect(quietSparse(at)).toBe(true);
+    expect(sparseQuiet(at.cron, at.now)).toBe(true);
     expect(subLineOf(DRAIN, at, { head: HEAD_QUIET })).toBe(
       'nothing queued · quiet ticks recorded hourly',
     );
     const busy = stateOf(DRAIN, BUSY_SUMMARY);
-    expect(quietSparse(busy)).toBe(false);
+    expect(sparseQuiet(busy.cron, busy.now)).toBe(false);
     expect(subLineOf(DRAIN, busy, { head: HEAD_BUSY })).toBe('282 waiting');
     expect(subLineOf(DRAIN, busy, { head: HEAD_CAPPED })).toBe('500+ waiting');
     expect(subLineOf(DRAIN, busy, { head: undefined })).toBeNull();
@@ -197,7 +200,7 @@ describe('a row’s sub-line', () => {
 
   it('the season turn: idle until 1 July outside July, turning in July; never sparse', () => {
     const at = stateOf(SEASON);
-    expect(quietSparse(at)).toBe(false);
+    expect(sparseQuiet(at.cron, at.now)).toBe(false);
     expect(subLineOf(SEASON, at, { head: undefined })).toBe('idle until 1 July');
     const july = { ...at, now: Date.UTC(2027, 6, 3, 12) };
     expect(subLineOf(SEASON, july, { head: undefined })).toBe('turning the season');
@@ -221,35 +224,77 @@ describe('a row’s sub-line', () => {
     expect(subLineOf(LIBRARY, some, { head: undefined })).toMatch(/^at least 4 fixed this week/i);
   });
 
+  it('the drain’s quiet tick past the hour is late, not quiet: the console’s one rule', () => {
+    const at = stateOf(DRAIN);
+    const late = { ...at, now: at.now + 60 * 60_000 };
+    expect(subLineOf(DRAIN, late, { head: HEAD_QUIET })).toBe('nothing queued');
+    const open = {
+      ...at,
+      cron: { ...at.cron, inputs: { ...at.cron.inputs, runningSince: at.now - 1_000 } },
+    };
+    expect(subLineOf(DRAIN, open, { head: HEAD_QUIET })).toBe('nothing queued');
+  });
+
   it('a failed tick is never read as a quiet one', () => {
     const failed = stateOf(DRAIN, FAILED_SUMMARY);
-    expect(quietSparse(failed)).toBe(false);
+    expect(sparseQuiet(failed.cron, failed.now)).toBe(false);
     const noTick = {
       ...failed,
       cron: { ...failed.cron, inputs: { ...failed.cron.inputs, lastTickAt: undefined } },
     };
-    expect(quietSparse(noTick)).toBe(false);
+    expect(sparseQuiet(noTick.cron, noTick.now)).toBe(false);
   });
 });
 
 describe('the busy drain', () => {
   it('reads what this spell refreshed of it and what waits, while the spell is live', () => {
-    const p = drainProgressOf(HEAD_BUSY, NOW);
+    const p = drainProgressOf(HEAD_BUSY);
     expect(p).toMatchObject({ done: 30, total: 312, floor: false, words: '30 of 312 refreshed' });
     expect(p?.percent).toBeCloseTo((100 * 30) / 312);
   });
 
   it('is nothing while nothing waits, no spell, or the spell went quiet', () => {
-    expect(drainProgressOf(undefined, NOW)).toBeNull();
-    expect(drainProgressOf(HEAD_QUIET, NOW)).toBeNull();
-    expect(drainProgressOf({ ...HEAD_BUSY, drainSpell: null }, NOW)).toBeNull();
-    expect(drainProgressOf(HEAD_BUSY, NOW + 11 * 60_000)).toBeNull();
+    expect(drainProgressOf(undefined)).toBeNull();
+    expect(drainProgressOf(HEAD_QUIET)).toBeNull();
+    expect(drainProgressOf({ ...HEAD_BUSY, drainSpell: null })).toBeNull();
+    // Went quiet by the answer's own clock: its newest run eleven minutes before it.
+    const spell = HEAD_BUSY.drainSpell as NonNullable<ListsHeadRead['drainSpell']>;
+    expect(drainProgressOf({ ...HEAD_BUSY, answeredAt: spell.lastAt + 11 * 60_000 })).toBeNull();
   });
 
-  it('reads a floor past a cap', () => {
-    const p = drainProgressOf({ ...HEAD_CAPPED, drainSpell: HEAD_BUSY.drainSpell }, NOW);
+  it('is live by the answer’s clock, however far the page’s runs ahead of it', () => {
+    // The read clock floors to ten minutes and the paced read rests ten more: the browser's clock
+    // can be twenty minutes past the newest run of a spell still draining.
+    const spell = HEAD_BUSY.drainSpell as NonNullable<ListsHeadRead['drainSpell']>;
+    expect(HEAD_BUSY.answeredAt).toBeGreaterThanOrEqual(spell.lastAt);
+    expect(drainProgressOf(HEAD_BUSY)).not.toBeNull();
+    const later = stateOf(DRAIN, BUSY_SUMMARY);
+    const stats = statsOf(
+      DRAIN,
+      { ...later, now: spell.lastAt + 20 * 60_000 },
+      {
+        ...READS,
+        head: HEAD_BUSY,
+      },
+    );
+    expect(keysOf(stats)).toEqual(['waiting', 'pace', 'failed']);
+  });
+
+  it('reads a floor past a cap, and draws no fill against a total it doesn’t know', () => {
+    const p = drainProgressOf({ ...HEAD_CAPPED, drainSpell: HEAD_BUSY.drainSpell });
     expect(p?.floor).toBe(true);
     expect(p?.words).toBe('At least 30 of 530+ refreshed');
+    expect(p?.percent).toBeNull();
+    // Only the spell's sums short: the total is a floor too, the fill (understated) still drawn.
+    const short = drainProgressOf({
+      ...HEAD_BUSY,
+      drainSpell: {
+        ...(HEAD_BUSY.drainSpell as NonNullable<ListsHeadRead['drainSpell']>),
+        capped: true,
+      },
+    });
+    expect(short?.floor).toBe(true);
+    expect(short?.percent).toBeCloseTo((100 * 30) / 312);
   });
 
   it('done + waiting is always the total, and the percent stays in [0, 100]', () => {
@@ -267,12 +312,15 @@ describe('the busy drain', () => {
               refreshed: done,
             },
           };
-          const p = drainProgressOf(head, NOW);
+          const p = drainProgressOf(head);
           expect(p).not.toBeNull();
           if (p === null) return;
           expect(p.total).toBe(done + waiting);
-          expect(p.percent).toBeGreaterThanOrEqual(0);
-          expect(p.percent).toBeLessThanOrEqual(100);
+          if (capped) expect(p.percent).toBeNull();
+          else {
+            expect(p.percent).toBeGreaterThanOrEqual(0);
+            expect(p.percent).toBeLessThanOrEqual(100);
+          }
           expect(p.floor).toBe(capped);
         },
       ),
@@ -282,7 +330,9 @@ describe('the busy drain', () => {
   it('minutes left at ten a minute', () => {
     expect(minutesLeftWords({ count: 282, capped: false })).toBe('About 29 minutes left');
     expect(minutesLeftWords({ count: 7, capped: false })).toBe('About 1 minute left');
-    expect(minutesLeftWords({ count: 5000, capped: true })).toBe('About 8 hours left');
+    // Past the queue's count cap (500, as the server sends it): a floor, never an estimate.
+    expect(minutesLeftWords({ count: 500, capped: true })).toBe('At least 50 minutes left');
+    expect(minutesLeftWords({ count: 499, capped: false })).toBe('About 50 minutes left');
   });
 
   it('capped words', () => {
@@ -355,12 +405,50 @@ describe('the detail’s stats', () => {
     });
   });
 
+  it('the drain, busy past the spell’s read: Failed is that hour’s, never the drain’s', () => {
+    const spell = HEAD_BUSY.drainSpell as NonNullable<ListsHeadRead['drainSpell']>;
+    const at = stateOf(DRAIN, BUSY_SUMMARY);
+    const none = statsOf(DRAIN, at, {
+      ...READS,
+      head: { ...HEAD_BUSY, drainSpell: { ...spell, capped: true } },
+    });
+    expect(statOf(none, 'failed')).toMatchObject({
+      value: '0',
+      sub: 'None in its last hour of runs',
+    });
+    const two = statsOf(DRAIN, at, {
+      ...READS,
+      head: { ...HEAD_BUSY, drainSpell: { ...spell, capped: true, failed: 2 } },
+    });
+    expect(statOf(two, 'failed')).toMatchObject({
+      value: '2+',
+      unit: 'bodies',
+      sub: '2 in its last hour of runs',
+      tone: 'warn',
+    });
+  });
+
+  it('the drain, past the queue’s cap: Pace says at least', () => {
+    const at = stateOf(DRAIN, BUSY_SUMMARY);
+    const head = { ...HEAD_CAPPED, drainSpell: HEAD_BUSY.drainSpell };
+    expect(statOf(statsOf(DRAIN, at, { ...READS, head }), 'pace').sub).toBe(
+      'At least 50 minutes left',
+    );
+    expect(statOf(headStatsOf(head, [], NOW, ZONE), 'queue').sub).toBe('At least 50 minutes left');
+  });
+
   it('the drain, parked: Parked in red and the daily retry’s next run', () => {
     const at = stateOf(DRAIN, PARKED_SUMMARY);
     const stats = statsOf(DRAIN, at, { ...READS, head: HEAD_PARKED, parked: PARKED_THREE });
     expect(keysOf(stats)).toEqual(['waiting', 'parked', 'dailyRetry', 'lastBusy']);
     expect(statOf(stats, 'parked')).toMatchObject({ value: '3', unit: 'bodies', tone: 'bad' });
     expect(statOf(stats, 'parked').sub).toMatch(/^Out of tries since/);
+    // The oldest re-stamped by the daily retry: its row reads Earlier, and so does Parked.
+    const [first, ...rest] = PARKED_THREE.rows as [ParkedRow, ...ParkedRow[]];
+    const retried = { ...PARKED_THREE, rows: [{ ...first, dailyTries: 1 }, ...rest] };
+    const earlier = statsOf(DRAIN, at, { ...READS, head: HEAD_PARKED, parked: retried });
+    expect(statOf(earlier, 'parked').sub).toMatch(/^Out of tries earlier · retried /);
+    expect(parkedRowsOf(retried, NOW, ZONE)[0]?.parkedAt).toBe(L.EARLIER);
     expect(statOf(stats, 'dailyRetry').value).toMatch(/^Next .*05:50/);
     const unknown = statsOf(DRAIN, at, { head: HEAD_PARKED, parked: undefined, dailyRetry: null });
     expect(statOf(unknown, 'parked').sub).toBeUndefined();
@@ -399,6 +487,16 @@ describe('the detail’s stats', () => {
     expect(statOf(stats, 'recounted').value).toBe('30');
     expect(statOf(stats, 'closed').value).toBe('2');
     expect(statsOf(SEASON, { ...july, counted: false }, READS)).toEqual([]);
+  });
+
+  it('on 31 July the 30-day totals miss 1 July: this July’s say at least', () => {
+    const at = stateOf(SEASON);
+    const month = { worked: 3, runs: 3, counts: { refreshed: 30, closed: 2 }, floor: false };
+    const thirtieth = statsOf(SEASON, { ...at, now: Date.UTC(2027, 6, 30, 12), month }, READS);
+    expect(statOf(thirtieth, 'recounted').value).toBe('30');
+    const last = statsOf(SEASON, { ...at, now: Date.UTC(2027, 6, 31, 12), month }, READS);
+    expect(statOf(last, 'recounted').value).toBe('at least 30');
+    expect(statOf(last, 'closed').value).toBe('at least 2');
   });
 
   it('the library drift: its lap; no rows yet when the library is empty', () => {
@@ -548,8 +646,14 @@ describe('parked bodies', () => {
   it('named from the library, never a body document; Not listed yet otherwise', () => {
     const rows = parkedRowsOf(PARKED_THREE, NOW, ZONE);
     expect(rows.map((r) => r.item)).toEqual(['Lake Champlain', 'Squam Lake', 'Not listed yet']);
-    expect(rows[0]?.itemSub).toMatch(/^Rows from/);
+    expect(rows[0]?.itemSub).toMatch(/^Rows from (?!before)/);
     expect(rows[2]?.itemSub).toBe('No rows yet');
+  });
+
+  it('rows the drift repair refreshed since it parked: from before its parking', () => {
+    const [first] = PARKED_THREE.rows as [ParkedRow];
+    const read = { ...PARKED_THREE, rows: [{ ...first, rowsBefore: true }] };
+    expect(parkedRowsOf(read, NOW, ZONE)[0]?.itemSub).toMatch(/^Rows from before /);
   });
 
   it('tries cap at the drain’s, errors read plainly, and a retried body parked Earlier', () => {

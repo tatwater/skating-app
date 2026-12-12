@@ -72,7 +72,10 @@ export function QueuesSection() {
 export function DrainProgressBar({ progress }: { progress: DrainProgress }) {
   return (
     <div data-slot="lists-progress" className="flex items-center gap-(--space-3)">
-      <Meter aria-label={progress.words} value={progress.percent} className="min-w-0 flex-1" />
+      {/* Past the queue's cap there's no true total to fill against: the words stand alone. */}
+      {progress.percent !== null && (
+        <Meter aria-label={progress.words} value={progress.percent} className="min-w-0 flex-1" />
+      )}
       <span className="shrink-0 text-kick leading-none font-medium tracking-kick whitespace-nowrap text-fg3 uppercase">
         {progress.words}
       </span>

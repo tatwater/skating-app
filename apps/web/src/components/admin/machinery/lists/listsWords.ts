@@ -57,6 +57,8 @@ export const LAP_DONE = 'Lap done';
 export const LAP_DONE_SUB = 'A new lap starts on its next run';
 export const NOT_STARTED = 'Not started';
 export const minutesLeft = (n: string) => `About ${n} left`;
+/** The queue past its count's cap: only how long its counted part takes is known. */
+export const minutesLeftFloor = (n: string) => `At least ${n} left`;
 
 /** A lap's length in days: *3½ days*, *1 day*, *Under a day*. */
 export function lapDaysWords(ms: number): string {
@@ -129,8 +131,13 @@ export const STAT_REFRESHED_TODAY = 'Refreshed today';
 export const STAT_FAILED = 'Failed';
 export const NONE_THIS_DRAIN = 'None this drain';
 export const thisDrain = (n: string) => `${n} this drain`;
+/** The spell read stopped at its newest runs (an hour of ticks): what is known is that hour's. */
+export const NONE_IN_ITS_LAST_HOUR = 'None in its last hour of runs';
+export const inItsLastHour = (n: string) => `${n} in its last hour of runs`;
 export const STAT_PARKED = 'Parked';
 export const outOfTriesSince = (day: string) => `Out of tries since ${day}`;
+/** The oldest parked body the daily retry re-stamped: when it first ran out is lost, as its row says. */
+export const outOfTriesEarlier = (day: string) => `Out of tries earlier · retried ${day}`;
 export const STAT_DAILY_RETRY = 'Daily retry';
 export const dailyRetryNext = (when: string) => `Next ${when}`;
 export const WITH_THE_OTHER_PARKED = 'With the other parked work';
@@ -177,6 +184,8 @@ export const ITEM_HEAD = 'Body';
 export const NOT_LISTED_YET = 'Not listed yet';
 export const NO_ROWS_FOR_IT = 'No rows yet';
 export const rowsFrom = (day: string) => `Rows from ${day}`;
+/** Rows the drift repair refreshed since the body parked: they're no newer than its parking. */
+export const rowsFromBefore = (day: string) => `Rows from before ${day}`;
 export const EARLIER = 'Earlier';
 export const OPEN_IN_BODY = 'Open in Body →';
 export const PARKED_NOTE =

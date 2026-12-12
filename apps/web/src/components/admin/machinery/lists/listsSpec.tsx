@@ -68,7 +68,7 @@ export function listsSpecOf(inputs: ListsSpecInputs): FamilyPageSpec<ListsJob> {
       const tz = at.timeZone;
       switch (job) {
         case 'drain the bodies library queue': {
-          const progress = drainProgressOf(reads.head, at.now);
+          const progress = drainProgressOf(reads.head);
           const parked = reads.parked;
           const showParked =
             inputs.parkedFailure !== null || (parked !== undefined && parked.rows.length > 0);

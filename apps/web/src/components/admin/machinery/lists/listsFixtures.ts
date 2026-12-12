@@ -7,6 +7,7 @@ import {
   type FamilyDayWork,
   LISTS_JOBS,
   type ListsJob,
+  machineryReadClock,
 } from '@skating/core';
 import { at, cronRun, NOW, ZONE } from '../crons/cronFixtures';
 import type { CronRunView, CronStripView, CronTickView } from '../crons/cronViews';
@@ -249,9 +250,12 @@ export const UNRECORDED_DAYS: FamilyDaysRead = {
 
 const none = { count: 0, capped: false };
 
+/** The server answers on the page's read clock (floored to ten minutes): 14:10, never 14:12. */
+const READ_AT = machineryReadClock(NOW);
+
 /** Quiet: nothing queued, the library lapping in about three and a half days. */
 export const HEAD_QUIET: ListsHeadRead = {
-  answeredAt: NOW,
+  answeredAt: READ_AT,
   queue: { waiting: none, parked: none, oldestQueuedAt: null },
   library: { bodies: 24_953, oldestRefreshedAt: NOW - 3.5 * DAY },
   corpusLap: { part: 5, parts: 13, startedAt: at(9, 0, 0, 2), done: false },
@@ -266,13 +270,16 @@ export const HEAD_QUIET: ListsHeadRead = {
   corpusDrift: null,
 };
 
-/** Busy: a coverage replacement queued 312; the drain is 30 in. */
+/**
+ * Busy: a coverage replacement queued 312; the drain is 30 in. Its newest run is no later than the
+ * answer's clock, as the server reads only runs started by then.
+ */
 export const HEAD_BUSY: ListsHeadRead = {
   ...HEAD_QUIET,
-  queue: { waiting: { count: 282, capped: false }, parked: none, oldestQueuedAt: at(14, 8) },
+  queue: { waiting: { count: 282, capped: false }, parked: none, oldestQueuedAt: at(14, 6) },
   drainSpell: {
-    startedAt: at(14, 9),
-    lastAt: at(14, 11),
+    startedAt: at(14, 7),
+    lastAt: at(14, 9),
     runs: 3,
     refreshed: 30,
     failed: 0,
@@ -309,7 +316,7 @@ const wid = (s: string) => s as Id<'waterBodies'>;
 
 /** The three parked bodies: two too big to read at once, one a code error; none retried yet. */
 export const PARKED_THREE: ListsParkedRead = {
-  answeredAt: NOW,
+  answeredAt: READ_AT,
   count: { count: 3, capped: false },
   maxTries: 3,
   rows: [
@@ -321,6 +328,7 @@ export const PARKED_THREE: ListsParkedRead = {
       lastErrorClass: 'OverBudget',
       parkedAt: at(22, 58, 0, 4),
       dailyTries: 0,
+      rowsBefore: false,
     },
     {
       waterBodyId: wid('wb_squam'),
@@ -330,6 +338,7 @@ export const PARKED_THREE: ListsParkedRead = {
       lastErrorClass: 'OverBudget',
       parkedAt: at(23, 4, 0, 4),
       dailyTries: 0,
+      rowsBefore: false,
     },
     {
       waterBodyId: wid('wb_unlisted'),
@@ -339,13 +348,14 @@ export const PARKED_THREE: ListsParkedRead = {
       lastErrorClass: 'TypeError',
       parkedAt: at(5, 50),
       dailyTries: 1,
+      rowsBefore: false,
     },
   ],
 };
 
 /** More than twenty parked: the list stops at its cap and says so. */
 export const PARKED_MANY: ListsParkedRead = {
-  answeredAt: NOW,
+  answeredAt: READ_AT,
   count: { count: 20, capped: true },
   maxTries: 3,
   rows: Array.from({ length: 20 }, (_, i) => ({
@@ -356,11 +366,12 @@ export const PARKED_MANY: ListsParkedRead = {
     lastErrorClass: 'OverBudget',
     parkedAt: at(5, 50),
     dailyTries: 1,
+    rowsBefore: false,
   })),
 };
 
 export const PARKED_NONE: ListsParkedRead = {
-  answeredAt: NOW,
+  answeredAt: READ_AT,
   count: none,
   maxTries: 3,
   rows: [],

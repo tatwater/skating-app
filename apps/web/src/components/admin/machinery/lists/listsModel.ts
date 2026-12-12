@@ -2,6 +2,7 @@ import type { api } from '@skating/convex/api';
 import {
   CORPUS_DRIFT_KEYS,
   type CronSchedule,
+  FAMILY_TOTAL_DAYS,
   LISTS_COUNTS,
   type ListsJob,
   SEASON_START_MONTH,
@@ -10,6 +11,7 @@ import {
 import type { FunctionReturnType } from 'convex/server';
 import { clock, fixedTimeClock, nextOccurrence, utcWeekday } from '../../shell/timeWords';
 import { dayWords, shortWhen } from '../crons/cronFormat';
+import { sparseQuiet } from '../crons/cronModel';
 import type { FamilyCronContext, FamilyCronState, FamilyStatView } from '../family/familyModel';
 import { nextWords, totalWords } from '../family/familyModel';
 import * as F from '../family/familyWords';
@@ -124,20 +126,6 @@ export function nextTurnAt(now: number): number {
   return Date.UTC(seasonOf(now) + 1, SEASON_START_MONTH - 1, 1);
 }
 
-/**
- * A sparse cron whose last tick was quiet: its time is the hour's kept tick, not its last check.
- * (Its last tick is a run's when a run starts within a second of it.)
- */
-export function quietSparse(at: Pick<FamilyCronContext, 'cron'>): boolean {
-  const cron = at.cron;
-  if (cron.record !== 'sparse') return false;
-  const tick = cron.inputs.lastTickAt;
-  if (typeof tick !== 'number' || !Number.isFinite(tick)) return false;
-  const outcome = cron.inputs.lastOutcome;
-  if (outcome === 'failed' || outcome === 'killed') return false;
-  return !(cron.lastRun !== null && cron.lastRun.startedAt >= tick - 1_000);
-}
-
 /** The week's count of a drift repair's fixes, as words; `null` when the day reads aren't in. */
 function weekFixed(at: Pick<FamilyCronContext, 'week' | 'counted'>): string | null {
   if (!at.counted) return null;
@@ -175,13 +163,18 @@ export function subLineOf(
     default:
       main = weekFixed(at);
   }
-  if (!quietSparse(at)) return main;
+  // The console's one rule for a quiet sparse tick (the cron card's and the scaffold's).
+  if (!sparseQuiet(at.cron, at.now)) return main;
   return main === null ? L.QUIET_HOURLY : `${main} · ${L.QUIET_HOURLY}`;
 }
 
 // ── The busy drain ──────────────────────────────────────────────────────────────────────────────
 
-/** A spell still going: its newest run no older than this. */
+/**
+ * A spell still going: its newest run no older than this **by the answer's own clock**. The page's
+ * clock runs ahead of it (the read clock is floored to ten minutes, and the paced read rests ten
+ * more), so the browser's would drop a draining spell mid-drain.
+ */
 const SPELL_LIVE_MS = 10 * 60_000;
 
 /** The drain's progress while bodies wait: what this spell refreshed of it and what is left. */
@@ -190,8 +183,8 @@ export type DrainProgress = {
   total: number;
   /** The spell's sums stopped at the read's bound, or the queue at its cap: a floor. */
   floor: boolean;
-  /** `done / total`, in `[0, 100]`. */
-  percent: number;
+  /** `done / total`, in `[0, 100]`; `null` when what waits is past its count's cap (no true total). */
+  percent: number | null;
   words: string;
 };
 
@@ -199,28 +192,31 @@ export type DrainProgress = {
  * **The busy drain's progress**: bodies wait, and the drain's newest spell is still going — what it
  * refreshed, of that and what waits. `null` while nothing waits or no spell is live.
  */
-export function drainProgressOf(
-  head: ListsHeadRead | undefined,
-  now: number,
-): DrainProgress | null {
+export function drainProgressOf(head: ListsHeadRead | undefined): DrainProgress | null {
   if (head === undefined) return null;
   const waiting = head.queue.waiting;
   const spell = head.drainSpell;
-  if (waiting.count === 0 || spell === null || now - spell.lastAt > SPELL_LIVE_MS) return null;
+  if (waiting.count === 0 || spell === null || head.answeredAt - spell.lastAt > SPELL_LIVE_MS)
+    return null;
   const done = spell.refreshed;
   const total = done + waiting.count;
   const floor = spell.capped || waiting.capped;
   const words = floor
     ? L.progressFloor(fig(done), `${fig(total)}+`)
     : L.progressWords(fig(done), fig(total));
-  return { done, total, floor, percent: total === 0 ? 0 : (100 * done) / total, words };
+  // Past the queue's cap the total is a floor and any fraction of it overstates: no meter's fill.
+  const percent = waiting.capped ? null : total === 0 ? 0 : (100 * done) / total;
+  return { done, total, floor, percent, words };
 }
 
-/** Minutes the queue takes at ten a minute, in words (*About 29 minutes left*). */
+/**
+ * Minutes the queue takes at ten a minute, in words (*About 29 minutes left*); past the count's
+ * cap (500, so under an hour of it) *At least 50 minutes left*.
+ */
 export function minutesLeftWords(waiting: CappedCount): string {
   const minutes = Math.ceil(waiting.count / 10);
-  const n = minutes >= 120 ? `${Math.round(minutes / 60)} hours` : `${minutes} minutes`;
-  return L.minutesLeft(minutes === 1 ? '1 minute' : n);
+  const n = minutes === 1 ? '1 minute' : `${minutes} minutes`;
+  return waiting.capped ? L.minutesLeftFloor(n) : L.minutesLeft(n);
 }
 
 // ── The detail's own stats ──────────────────────────────────────────────────────────────────────
@@ -286,7 +282,7 @@ export function statsOf(
             ? capitalized(L.NOTHING_QUEUED)
             : L.queuedAt(shortWhen(oldestQueuedAt, now, tz)),
       });
-      const progress = drainProgressOf(head, now);
+      const progress = drainProgressOf(head);
       if (progress !== null) {
         out.push({
           key: 'pace',
@@ -296,24 +292,39 @@ export function statsOf(
           sub: minutesLeftWords(waiting),
         });
         const failed = head.drainSpell?.failed ?? 0;
+        // The spell's sums stop at its newest hour of runs: past it, a floor of that hour's.
+        const short = head.drainSpell?.capped === true;
         out.push({
           key: 'failed',
           label: L.STAT_FAILED,
-          value: fig(failed),
-          unit: L.bodiesUnit(failed),
-          sub: failed === 0 ? L.NONE_THIS_DRAIN : L.thisDrain(fig(failed)),
+          value: short && failed > 0 ? `${fig(failed)}+` : fig(failed),
+          unit: L.bodiesUnit(failed, short && failed > 0),
+          sub: short
+            ? failed === 0
+              ? L.NONE_IN_ITS_LAST_HOUR
+              : L.inItsLastHour(fig(failed))
+            : failed === 0
+              ? L.NONE_THIS_DRAIN
+              : L.thisDrain(fig(failed)),
           ...(failed > 0 && { tone: 'warn' as const }),
         });
       }
       if (parked.count > 0) {
-        const oldest = reads.parked?.rows[0]?.parkedAt;
+        const oldest = reads.parked?.rows[0];
+        // A body the daily retry tried is re-stamped: its row reads Earlier, and so does this.
+        const since =
+          oldest === undefined
+            ? undefined
+            : oldest.dailyTries > 0
+              ? L.outOfTriesEarlier(dayWords(oldest.parkedAt, now, tz))
+              : L.outOfTriesSince(dayWords(oldest.parkedAt, now, tz));
         out.push({
           key: 'parked',
           label: L.STAT_PARKED,
           value: cappedWords(parked),
           unit: L.bodiesUnit(parked.count, parked.capped),
           tone: 'bad',
-          ...(oldest !== undefined && { sub: L.outOfTriesSince(dayWords(oldest, now, tz)) }),
+          ...(since !== undefined && { sub: since }),
         });
         const next = dailyRetryNext(reads.dailyRetry, now, tz);
         out.push({
@@ -341,17 +352,19 @@ export function statsOf(
     case 'turn the bodies library season': {
       if (inJuly(now)) {
         if (at.counted) {
+          // The 30-day totals miss 1 July once July's 31st is in: then this July's are floors.
+          const floor = at.month.floor || new Date(now).getUTCDate() > FAMILY_TOTAL_DAYS;
           out.push({
             key: 'recounted',
             label: L.STAT_RECOUNTED,
-            value: totalWords(at.month.counts.refreshed ?? 0, at.month.floor),
+            value: totalWords(at.month.counts.refreshed ?? 0, floor),
             unit: L.BODIES,
             sub: L.TEN_AN_HOUR,
           });
           out.push({
             key: 'closed',
             label: L.STAT_CLOSED,
-            value: totalWords(at.month.counts.closed ?? 0, at.month.floor),
+            value: totalWords(at.month.counts.closed ?? 0, floor),
             unit: L.BODIES,
             sub: L.CLOSED_SUB,
           });
@@ -548,8 +561,11 @@ export function parkedRowsOf(
       key: r.waterBodyId,
       id: r.waterBodyId,
       item: r.name ?? L.NOT_LISTED_YET,
+      // Once the drift repair refreshed its rows past its parking, the time is only a bound.
       itemSub:
-        r.rowsFrom === null ? L.NO_ROWS_FOR_IT : L.rowsFrom(dayWords(r.rowsFrom, now, timeZone)),
+        r.rowsFrom === null
+          ? L.NO_ROWS_FOR_IT
+          : (r.rowsBefore ? L.rowsFromBefore : L.rowsFrom)(dayWords(r.rowsFrom, now, timeZone)),
       tries: F.triesOf(Math.min(r.attempts, read.maxTries), read.maxTries),
       error:
         r.lastErrorClass === null
