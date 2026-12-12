@@ -533,12 +533,11 @@ describe('readReport', () => {
     }
     const t = convexTest(schema, probeModules);
     const entry = PROBES[0] as CronJobEntry;
-    // Two ticks, a second apart: one at the same start would be the same tick's run, merged.
-    const record = (pendingPass: string, at: number) =>
+    const record = (pendingPass: string) =>
       t.run((ctx) =>
         recorder.recordTick(ctx, entry, {
-          startedAt: at,
-          finishedAt: at + 5,
+          startedAt: T0,
+          finishedAt: T0 + 5,
           trigger: 'cron',
           report: { worked: true, pendingPass },
         }),
@@ -546,8 +545,8 @@ describe('readReport', () => {
     const real = await t.run((ctx) =>
       ctx.scheduler.runAfter(60_000, internal.cronRuns.tickMutation, { job: 'p quiet' }),
     );
-    await record('not an id', T0);
-    await record(real, T0 + 1000);
+    await record('not an id');
+    await record(real);
     const runs = (await all(t)).runs;
     expect(runs.map((r) => r.pendingPass)).toEqual([undefined, real]);
   });

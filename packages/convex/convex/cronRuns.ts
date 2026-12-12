@@ -97,7 +97,7 @@ import {
   scheduleMoved,
 } from './cronJobs';
 import { retryOnWriteConflict } from './lib/chainRun';
-import { addToCronDay, runChanged } from './lib/cronDayCounts';
+import { addToCronDay, isDayCounted, runChanged } from './lib/cronDayCounts';
 import { cronCauseTally, cronReportLine } from './lib/cronValidators';
 import { type CRON_OUTCOMES, type CRON_RUN_OUTCOMES, CRON_TRIGGERS } from './lib/enums';
 import { foldLaneOf, wakeFold, wakeIfWaiting } from './lib/foldLanes';
@@ -121,9 +121,9 @@ const MIB = 1024 * KIB;
  * heartbeat, a bucket, a run row and its lines ({@link CRON_REPORT_MAX_LINES} of at most 500
  * characters); a run that owes work reads and may write its fold lane's row (D407), one more of each;
  * a tick that finds its schedule moved reads the cron records' heartbeat (Ma250), one more read; a
- * day-counted cron's run reads and writes its day counter row (B01-8i), one more of each; a tick with
- * a run looks for one a continuation opened at its exact start, one more range and read (and, when
- * found, its lines' last seq). Against Convex's 4,096 ranges, 32,000 documents read, 16,000 written and 16 MiB each
+ * day-counted cron's run reads and writes its day counter row (B01-8i), one more of each, and looks
+ * for a run a continuation opened at its exact start, one more range and read (and, when found, its
+ * lines' last seq). Against Convex's 4,096 ranges, 32,000 documents read, 16,000 written and 16 MiB each
  * way, the job loses 12 ranges, 12 reads, 210 writes, 1.06 MiB of reads and 1.5 MiB of writes — far
  * inside the headroom every budgeting job already keeps (`lib/readBudget`: 3,500 ranges, 28,000
  * documents, 12 MiB).
@@ -538,11 +538,15 @@ async function recordTick(
         : ctx.db.system.normalizeId('_scheduled_functions', r.pendingPass);
     // A continuation can land before its tick is recorded (an action's next step, scheduled seconds
     // after the tick, outrunning the dispatcher's finish) and open the tick's run at its exact start.
-    // That run is this tick's: the tick's own record is merged into it, never a second row.
-    const early = await ctx.db
-      .query('cronRuns')
-      .withIndex('by_job_started', (q) => q.eq('job', job).eq('startedAt', tick.startedAt))
-      .first();
+    // That run is this tick's: the tick's own record is merged into it, never a second row. Kept to
+    // the four families' crons (the Clerk check's steps raced so), whose day counter must hold one
+    // run a tick; every other cron's record stays a row of its own, as before.
+    const early = isDayCounted(job)
+      ? await ctx.db
+          .query('cronRuns')
+          .withIndex('by_job_started', (q) => q.eq('job', job).eq('startedAt', tick.startedAt))
+          .first()
+      : null;
     if (early !== null) {
       runId = early._id;
       const summed = sumCounts(early.counts, readCounts(r?.counts) ?? {});
