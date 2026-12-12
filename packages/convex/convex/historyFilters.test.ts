@@ -317,6 +317,47 @@ describe('a body’s History, filtered', () => {
     const links = await t.run((ctx) => ctx.db.query('auditBodyLinks').collect());
     expect(links.every((l) => l.actor !== undefined && l.targetType === 'waterbody')).toBe(true);
   });
+
+  test('a page of rows heavy enough to near the read limit stops and is re-run at half the size', async () => {
+    const t = harness();
+    const teagan = await person(t, 'Teagan Atwater');
+    const id = await lake(t);
+    // Sixteen rows of ~900 KB each (an audit row may weigh up to a document), two links apiece.
+    await t.run(async (ctx) => {
+      for (let i = 0; i < 16; i++) {
+        const actionId = await ctx.db.insert('moderationActions', {
+          action: 'set_aliases',
+          targetType: 'waterbody',
+          targetId: id,
+          reason: 'Sample',
+          actorId: teagan.id,
+          metadata: { blob: 'x'.repeat(900_000) },
+          createdAt: NOW - i * MIN,
+        });
+        for (const self of [true, false]) {
+          await ctx.db.insert('auditBodyLinks', {
+            actionId,
+            waterBodyId: id,
+            action: 'set_aliases',
+            self,
+            createdAt: NOW - i * MIN,
+          });
+        }
+      }
+    });
+    const first = await t.mutation(internal.auditLinks.backfillActors, { chain: false });
+    // Each row read once for its two links; the page stopped short of the reserve, cursor unmoved.
+    expect(first.rerunAt).toBe(100);
+    expect(first.isDone).toBe(false);
+    expect(first.continueCursor).toBeNull();
+    expect(first.filled).toBeGreaterThan(0);
+    expect(first.filled % 2).toBe(0);
+    expect(first.filled).toBeLessThan(32);
+    // The re-run it scheduled, and the ones after it, fill the rest; nothing filled twice.
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+    const links = await t.run((ctx) => ctx.db.query('auditBodyLinks').collect());
+    expect(links.every((l) => l.actor === teagan.id && l.targetType === 'waterbody')).toBe(true);
+  });
 });
 
 describe('a person’s History, filtered', () => {
