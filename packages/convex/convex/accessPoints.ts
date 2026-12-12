@@ -1350,6 +1350,8 @@ export interface LotRemovalSnapshot {
   links: { waterBodyId: Id<'waterBodies'>; inferred: boolean }[];
   putIns: {
     putInId: Id<'putIns'>;
+    /** Where the put-in stood: a walk comes back exactly only to a put-in still there. */
+    coord?: LatLng;
     approachMeters: number | null;
     approachAscentM: number | null;
     approachRouted: boolean | null;
@@ -1435,6 +1437,7 @@ export async function removeLotImpl(
     links: links.map((l) => ({ waterBodyId: l.waterBodyId, inferred: l.inferred })),
     putIns: putIns.map((p) => ({
       putInId: p._id,
+      coord: p.coord,
       approachMeters: p.approachMeters ?? null,
       approachAscentM: p.approachAscentM ?? null,
       approachRouted: p.approachRouted ?? null,
@@ -1467,12 +1470,44 @@ export async function removeLotImpl(
 }
 
 /**
+ * Why putting a removed lot back is refused, or `null` — **one answer for the undo's offer and its
+ * write**: the lot gone or on the map already, or a put-in it would give a walk back to (still here,
+ * with no lot of its own) now past the D144 hike-in line unasserted ({@link crossesHikeInLine}, the
+ * rule the first link ran) — a put-in moved, or its hike-in taken off, since the removal. Never put
+ * back unasserted, never stamped `hike_in` on the moderator's behalf. `putIns` are the removal's
+ * put-ins as they stand now (`null` for one gone).
+ */
+export function lotRestoreRefusalOf(
+  lot: Doc<'parkingAreas'> | null,
+  putIns: readonly (Doc<'putIns'> | null)[],
+): string | null {
+  if (lot === null) return 'That lot no longer exists.';
+  if (lot.status === 'visible') return 'That lot is on the map already.';
+  const crossing = putIns.filter(
+    (p) =>
+      p !== null &&
+      p.parkingAreaId === undefined &&
+      crossesHikeInLine(p, lot, p.approachKindOverride ?? null),
+  ).length;
+  if (crossing === 0) return null;
+  const one = crossing === 1;
+  return `${one ? 'One put-in' : `${crossing} put-ins`} this lot served ${one ? 'is' : 'are'} now over ${HIKE_IN_ASSERT_M.toLocaleString('en-US')} m from it in a straight line, so ${one ? 'its walk' : 'their walks'} can’t come back unless marked a hike-in. Mark ${one ? 'it a hike-in' : 'them hike-ins'} first, then undo again.`;
+}
+
+/** A link's own id, carried by the walk routed for it (D313): a walk lands only on its own link. */
+export function newApproachLinkId(): string {
+  return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
+}
+
+/**
  * **Put a removed lot back** — its `remove` row's undo: the lot on the map again, a link to every
  * body it served (a body merged away since is its survivor's; one gone is skipped), and each put-in
- * it served given back its walk exactly — unless the put-in has another lot now, or is gone, which
- * it keeps as it is. Refused whole, before any write, when a put-in it would give a walk back to is
- * now past the D144 hike-in line unasserted. Written as `restore` on the lot, `prev` its hidden status, so undoing this
- * removes it again. Answers how many put-ins have their walks back.
+ * it served given back its walk — exactly where the put-in hasn't moved since, and walked fresh where
+ * it has (a straight line, flagged, and routed again in the background, as a new link is: the kept
+ * path ran to where the put-in was). A put-in with another lot now, or gone, keeps as it is. Refused
+ * whole, before any write, by {@link lotRestoreRefusalOf}, the check the offer runs too. Written as
+ * `restore` on the lot, `prev` its hidden status, so undoing this removes it again. Answers how many
+ * put-ins have their walks back.
  */
 export async function restoreLotImpl(
   ctx: MutationCtx,
@@ -1480,30 +1515,14 @@ export async function restoreLotImpl(
   args: { parkingAreaId: Id<'parkingAreas'>; removalId: Id<'moderationActions'>; reason: string },
 ): Promise<{ putIns: number }> {
   const lot = await ctx.db.get(args.parkingAreaId);
-  if (!lot) throw new ConvexError('That lot no longer exists.');
-  if (lot.status === 'visible') throw new ConvexError('That lot is on the map already.');
+  const early = lotRestoreRefusalOf(lot, []);
+  if (lot === null || early !== null) throw new ConvexError(early ?? 'That lot no longer exists.');
   const kept = await readSnapshot<LotRemovalSnapshot>(ctx, args.removalId);
   if (kept === null) throw new ConvexError('That removal kept no record of what it unlinked.');
-  // The put-ins that get their walk back: those still here with no lot of their own.
-  const relinks: { putIn: Doc<'putIns'>; walk: LotRemovalSnapshot['putIns'][number] }[] = [];
-  for (const p of kept.putIns) {
-    const putIn = await ctx.db.get(p.putInId);
-    if (putIn === null || putIn.parkingAreaId !== undefined) continue;
-    relinks.push({ putIn, walk: p });
-  }
-  // Putting a walk back links the lot to the put-in again, so the D144 gate applies as it does to
-  // the write that first linked them (`setPutInAccessImpl`), through the one check the link's own
-  // undo runs: a put-in moved, or its hike-in taken off, since the removal is refused before any
-  // write — never put back unasserted, never stamped `hike_in` on the moderator's behalf.
-  const crossing = relinks.filter(
-    ({ putIn }) => relinkRefusalOf(putIn, lot, putIn.approachKindOverride ?? null) !== null,
-  ).length;
-  if (crossing > 0) {
-    throw new ConvexError(
-      `${crossing === 1 ? 'One put-in' : `${crossing} put-ins`} this lot served ${crossing === 1 ? 'is' : 'are'} now over ${HIKE_IN_ASSERT_M.toLocaleString('en-US')} m from it in a straight line, so ${crossing === 1 ? 'its walk' : 'their walks'} can’t come back unless marked a hike-in. Mark ${crossing === 1 ? 'it a hike-in' : 'them hike-ins'} first, then undo again.`,
-    );
-  }
-  const now = Date.now();
+  const current = await Promise.all(kept.putIns.map((p) => ctx.db.get(p.putInId)));
+  const refused = lotRestoreRefusalOf(lot, current);
+  if (refused !== null) throw new ConvexError(refused);
+  const at = Date.now();
   await ctx.db.patch(lot._id, { status: 'visible' });
   const bodies = new Set<Id<'waterBodies'>>();
   for (const link of kept.links) {
@@ -1513,15 +1532,39 @@ export async function restoreLotImpl(
     bodies.add(body._id);
   }
   let walks = 0;
-  for (const { putIn, walk: p } of relinks) {
-    await ctx.db.patch(putIn._id, {
-      parkingAreaId: lot._id,
-      ...(p.approachMeters !== null ? { approachMeters: p.approachMeters } : {}),
-      ...(p.approachAscentM !== null ? { approachAscentM: p.approachAscentM } : {}),
-      ...(p.approachRouted !== null ? { approachRouted: p.approachRouted } : {}),
-      ...(p.approachPath !== null ? { approachPath: p.approachPath } : {}),
-      ...(p.approachLinkId !== null ? { approachLinkId: p.approachLinkId } : {}),
-    });
+  for (const [i, p] of kept.putIns.entries()) {
+    const putIn = current[i];
+    // Gone, or linked to another lot meanwhile: it keeps as it is.
+    if (putIn === null || putIn === undefined || putIn.parkingAreaId !== undefined) continue;
+    const stayed =
+      p.coord !== undefined && p.coord.lat === putIn.coord.lat && p.coord.lng === putIn.coord.lng;
+    if (stayed) {
+      await ctx.db.patch(putIn._id, {
+        parkingAreaId: lot._id,
+        ...(p.approachMeters !== null ? { approachMeters: p.approachMeters } : {}),
+        ...(p.approachAscentM !== null ? { approachAscentM: p.approachAscentM } : {}),
+        ...(p.approachRouted !== null ? { approachRouted: p.approachRouted } : {}),
+        ...(p.approachPath !== null ? { approachPath: p.approachPath } : {}),
+        ...(p.approachLinkId !== null ? { approachLinkId: p.approachLinkId } : {}),
+      });
+    } else {
+      // Moved since (or a removal from before the coordinate was kept): walked fresh, as
+      // `setPutInAccessImpl` walks a new link — never the kept path to where the put-in was.
+      const linkId = newApproachLinkId();
+      await ctx.db.patch(putIn._id, {
+        parkingAreaId: lot._id,
+        approachMeters: Math.round(straightLineApproach(lot.coord, putIn.coord).meters),
+        approachAscentM: undefined,
+        approachRouted: false,
+        approachPath: undefined,
+        approachLinkId: linkId,
+      });
+      await ctx.scheduler.runAfter(0, internal.accessPoints.routeLinkedApproach, {
+        putInId: putIn._id,
+        parkingAreaId: lot._id,
+        linkId,
+      });
+    }
     bodies.add(putIn.waterBodyId);
     walks++;
   }
@@ -1532,7 +1575,7 @@ export async function restoreLotImpl(
     targetId: lot._id,
     reason: args.reason,
     metadata: { putIns: walks, prev: { status: 'hidden' } },
-    createdAt: now,
+    createdAt: at,
   });
   for (const waterBodyId of bodies) {
     await recomputeAccessKind(ctx, waterBodyId);
@@ -1734,6 +1777,8 @@ export async function setPutInAccessImpl(
   } else if (args.parkingAreaId) {
     const lot = await ctx.db.get(args.parkingAreaId);
     if (!lot) throw new ConvexError('Parking area not found');
+    // A lot taken off the map serves no put-in: only its removal's undo puts its links back.
+    if (lot.status !== 'visible') throw new ConvexError('That lot was removed from the map.');
     parkingAreaId = args.parkingAreaId;
     // Straight-line, flagged, until the walk is routed. Not routed here: this is a request path, and
     // D87 keeps ORS off it. A staff link is walked fresh in the background instead (D313, amending
@@ -1761,7 +1806,7 @@ export async function setPutInAccessImpl(
   // flight for it lands; unlinking drops it, so nothing lands on a put-in with no lot.
   const walked = Boolean(args.parkingAreaId && !args.clearParking && approachRouted === false);
   const approachLinkId = walked
-    ? `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`
+    ? newApproachLinkId()
     : args.clearParking
       ? undefined
       : putIn.approachLinkId;
@@ -1817,9 +1862,9 @@ export async function setPutInAccessImpl(
 
 /**
  * Why putting a lot (or `'none'`) back on a launch is refused, or `null` — what an undo of a link
- * checks before it offers itself: the launch or the lot gone, or the D144 gate, which the write would
- * refuse too (a straight line past `HIKE_IN_ASSERT_M` that the launch, with `override`, doesn't assert
- * is a hike-in).
+ * checks before it offers itself: the launch or the lot gone, the lot taken off the map (the write
+ * refuses a removed lot: only the removal's undo puts it back), or the D144 gate, which the write
+ * would refuse too ({@link crossesHikeInLine}).
  */
 export function relinkRefusalOf(
   putIn: Doc<'putIns'> | null,
@@ -1829,11 +1874,27 @@ export function relinkRefusalOf(
   if (!putIn) return 'That put-in no longer exists.';
   if (lot === 'none') return null;
   if (!lot) return 'The lot it was linked to is gone, so undo can’t link it again.';
-  const meters = Math.round(straightLineApproach(lot.coord, putIn.coord).meters);
-  if (requiresHikeInAssertion(meters) && override !== 'hike_in') {
-    return `That lot is over ${HIKE_IN_ASSERT_M.toLocaleString('en-US')} m from the put-in in a straight line, so linking it again needs the walk marked a hike-in. Link it by hand.`;
+  if (lot.status !== 'visible') {
+    return 'The lot it was linked to was removed from the map, so undo can’t link it again.';
   }
-  return null;
+  return crossesHikeInLine(putIn, lot, override)
+    ? `That lot is over ${HIKE_IN_ASSERT_M.toLocaleString('en-US')} m from the put-in in a straight line, so linking it again needs the walk marked a hike-in. Link it by hand.`
+    : null;
+}
+
+/**
+ * **The D144 gate, as one rule**: a lot past `HIKE_IN_ASSERT_M` from the put-in in a straight line,
+ * the walk not asserted a hike-in. What `setPutInAccessImpl` refuses when it first links a lot, what
+ * a link's undo and a lot's restore check — the restore on a lot still hidden, so it reads only the
+ * geometry, never the status.
+ */
+export function crossesHikeInLine(
+  putIn: Doc<'putIns'>,
+  lot: Pick<Doc<'parkingAreas'>, 'coord'>,
+  override: Doc<'putIns'>['approachKindOverride'] | null,
+): boolean {
+  const meters = Math.round(straightLineApproach(lot.coord, putIn.coord).meters);
+  return requiresHikeInAssertion(meters) && override !== 'hike_in';
 }
 
 // ── The walk, routed fresh (D313) ────────────────────────────────────────────────────────────────

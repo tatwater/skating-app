@@ -25,6 +25,8 @@ import type { MutationCtx } from '../_generated/server';
 import {
   type LotExpected,
   lotRemovalRefusalOf,
+  lotRestoreRefusalOf,
+  MAX_LOT_PUT_INS,
   relinkRefusalOf,
   removeLotImpl,
   removeOfficialLotImpl,
@@ -1321,6 +1323,12 @@ async function undoLotEdit(
 
 const lotIdOf = (row: Doc<'moderationActions'>) => row.targetId as Id<'parkingAreas'>;
 
+/** The put-ins a lot's removal unlinked, as its row lists them (the snapshot keeps the same list). */
+const removedPutInsOf = (row: Doc<'moderationActions'>): Id<'putIns'>[] => {
+  const ids = (meta(row) as { putInIds?: unknown }).putInIds;
+  return Array.isArray(ids) ? (ids.slice(0, MAX_LOT_PUT_INS) as Id<'putIns'>[]) : [];
+};
+
 /**
  * A lot's removal and its return (B01, *Remove a lot*): `remove` → put back with every link and
  * walk (`restoreLotImpl`), `restore` → taken off the map again (`removeLotImpl`, so it asks why).
@@ -1328,13 +1336,18 @@ const lotIdOf = (row: Doc<'moderationActions'>) => row.targetId as Id<'parkingAr
 const PARKING_AREA: TargetUndo = {
   remove: {
     undoTakesAway: never,
-    refusalCost: () => ({ bytes: ROW_MAX.putIn, reads: 1 }),
+    // The lot (a document at worst) and each put-in the removal unlinked, from its own row's list
+    // (at most `MAX_LOT_PUT_INS`, a launch bounded at its writers): about 2.2 MiB at the most.
+    refusalCost: (_scope, row) => ({
+      bytes: ROW_MAX.putIn + removedPutInsOf(row).length * ROW_MAX.launch,
+      reads: 1 + removedPutInsOf(row).length,
+    }),
+    // The write's own rule (`lotRestoreRefusalOf`), on the same rows: offered only where it runs.
     refusal: async (_ctx, row, read) => {
-      const lot = await read.row('putIn', lotIdOf(row));
-      if (lot === null) return 'That lot no longer exists.';
-      return (lot as Doc<'parkingAreas'>).status === 'visible'
-        ? 'That lot is on the map already.'
-        : null;
+      const lot = (await read.row('putIn', lotIdOf(row))) as Doc<'parkingAreas'> | null;
+      if (lot === null || lot.status === 'visible') return lotRestoreRefusalOf(lot, []);
+      const putIns = await Promise.all(removedPutInsOf(row).map((id) => read.row('launch', id)));
+      return lotRestoreRefusalOf(lot, putIns as (Doc<'putIns'> | null)[]);
     },
     run: async ({ ctx, actor, row, reason }) => {
       await restoreLotImpl(ctx, actor, { parkingAreaId: lotIdOf(row), removalId: row._id, reason });

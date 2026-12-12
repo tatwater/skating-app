@@ -642,7 +642,8 @@ describe('undo: a lot linked to a put-in (D313)', () => {
 
   test('the gate on its own', () => {
     const putIn = { coord: { lat: 0.5, lng: 0 } } as Doc<'putIns'>;
-    const lotAt = (lng: number) => ({ coord: { lat: 0.5, lng } }) as Doc<'parkingAreas'>;
+    const lotAt = (lng: number, status: 'visible' | 'hidden' = 'visible') =>
+      ({ coord: { lat: 0.5, lng }, status }) as Doc<'parkingAreas'>;
     expect(relinkRefusalOf(null, 'none', null)).toBe('That put-in no longer exists.');
     expect(relinkRefusalOf(putIn, 'none', null)).toBeNull();
     expect(relinkRefusalOf(putIn, lotAt(-0.001), null)).toBeNull();
@@ -650,6 +651,8 @@ describe('undo: a lot linked to a put-in (D313)', () => {
       HIKE_IN_ASSERT_M.toLocaleString('en-US'),
     );
     expect(relinkRefusalOf(putIn, lotAt(-0.03), 'hike_in')).toBeNull();
+    // A lot taken off the map is put back only by its removal's undo.
+    expect(relinkRefusalOf(putIn, lotAt(-0.001, 'hidden'), null)).toContain('removed from the map');
   });
 });
 
