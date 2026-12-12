@@ -121,7 +121,7 @@ describe('overview', () => {
     });
   });
 
-  test('due counts stale rows not parked; not computed, the ones never computed; library bodies from its count', async () => {
+  test('due counts stale rows not parked; not computed, the ones never computed, parked too; library bodies from its count', async () => {
     const t = harness();
     await t.run(async (ctx) => {
       const ids = [
@@ -153,9 +153,39 @@ describe('overview', () => {
     const admin = await staff(t, 'admin');
     expect(await admin.query(api.machineryGeometry.overview, {})).toMatchObject({
       due: { n: 2, capped: false },
-      notComputed: { n: 1, capped: false },
+      // The new body, and the one that parked before it was ever computed (out of the due range).
+      notComputed: { n: 2, capped: false },
       libraryBodies: 4,
       parked: { n: 1, capped: false },
+    });
+  });
+
+  test('a parked body computed before is not counted; past the parked cap the count is a floor', async () => {
+    const t = harness();
+    await t.run(async (ctx) => {
+      const computed = await body(ctx, 'Computed Then Parked');
+      await ctx.db.insert('bodyGeoFacts', {
+        waterBodyId: computed,
+        staleAt: T0,
+        computedAt: T0 - 1,
+        parkedAt: T0,
+      });
+    });
+    const admin = await staff(t, 'admin');
+    expect((await admin.query(api.machineryGeometry.overview, {})).notComputed).toEqual({
+      n: 0,
+      capped: false,
+    });
+    await t.run(async (ctx) => {
+      for (let i = 0; i <= GEOMETRY_PARKED_CAP; i++) {
+        const id = await body(ctx, `Never ${i}`);
+        await ctx.db.insert('bodyGeoFacts', { waterBodyId: id, staleAt: T0, parkedAt: T0 + i });
+      }
+    });
+    // The read stops one past the cap: of the oldest-parked 20, 19 were never computed.
+    expect((await admin.query(api.machineryGeometry.overview, {})).notComputed).toEqual({
+      n: GEOMETRY_PARKED_CAP - 1,
+      capped: true,
     });
   });
 

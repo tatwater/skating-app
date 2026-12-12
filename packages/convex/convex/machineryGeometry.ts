@@ -6,8 +6,9 @@
  * - **`overview({ now })`** — the head's counts and what the rows and details say beyond the scaffold:
  *   - *Due for a recompute*: facts rows stale and not parked (`bodyGeoFacts.by_parked_stale`,
  *     `parkedAt` absent and `staleAt > 0`), read to {@link GEOMETRY_DUE_CAP} and one past it (*200+*);
- *   - *Not computed yet*: of those, the rows never computed (`computedAt` absent) — a floor once the
- *     due read is capped — over the library's body count (`bodyLibraryCounts`, one row);
+ *   - *Not computed yet*: of those and of the parked facts rows (`by_parked`, to
+ *     {@link GEOMETRY_PARKED_CAP} and one past it), the rows never computed (`computedAt` absent) — a
+ *     floor once either read is capped — over the library's body count (`bodyLibraryCounts`, one row);
  *   - *Parked*: the computation's parked mirror rows (`jobFailures.by_job_parked`, `bodyGeo`, small),
  *     to {@link GEOMETRY_PARKED_CAP} and one past it (*20+*), Health's own cap;
  *   - the drift check's pace (the code's: {@link DRIFT_BATCH} a half hour) and lap, and the weekly
@@ -67,7 +68,7 @@ export type GeometryRunView = { startedAt: number; counts: Record<string, number
 export type GeometryOverview = {
   answeredAt: number;
   due: CappedCount;
-  /** Never computed, of the due rows read: a floor when `due` is capped. */
+  /** Never computed, of the due and parked rows read: a floor when either read is capped. */
   notComputed: CappedCount;
   /** Bodies in the library (its `all` lane's total) — what *not computed* is out of. */
   libraryBodies: number;
@@ -157,7 +158,16 @@ export const overview = query({
       .withIndex('by_parked_stale', (q) => q.eq('parkedAt', undefined).gt('staleAt', 0))
       .take(GEOMETRY_DUE_CAP + 1);
     const seen = due.slice(0, GEOMETRY_DUE_CAP);
-    const never = seen.filter((r) => r.computedAt === undefined).length;
+    // A body parked before it was ever computed is not computed either: its facts row leaves the due
+    // range when it parks. Parked rows are few and Health's cap bounds the read (a computed one can
+    // hold its rings), so past it the count is a floor.
+    const parkedFacts = await ctx.db
+      .query('bodyGeoFacts')
+      .withIndex('by_parked', (q) => q.gt('parkedAt', 0))
+      .take(GEOMETRY_PARKED_CAP + 1);
+    const never = [...seen, ...parkedFacts.slice(0, GEOMETRY_PARKED_CAP)].filter(
+      (r) => r.computedAt === undefined,
+    ).length;
     const parked = await ctx.db
       .query('jobFailures')
       .withIndex('by_job_parked', (q) => q.eq('job', 'bodyGeo').gt('parkedAt', 0))
@@ -167,7 +177,10 @@ export const overview = query({
     return {
       answeredAt: now,
       due: cappedOf(due.length, GEOMETRY_DUE_CAP),
-      notComputed: { n: never, capped: due.length > GEOMETRY_DUE_CAP },
+      notComputed: {
+        n: never,
+        capped: due.length > GEOMETRY_DUE_CAP || parkedFacts.length > GEOMETRY_PARKED_CAP,
+      },
       libraryBodies: await readCount(ctx, ALL_LANE, SCOPE_ALL, TOTAL_KEY),
       parked: cappedOf(parked.length, GEOMETRY_PARKED_CAP),
       drift: {
