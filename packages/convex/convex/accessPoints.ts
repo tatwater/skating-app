@@ -71,7 +71,7 @@ import {
 import { loadLiveAlertsForBody } from './accessAlerts';
 import { MAX_ACCESS_ROWS_PER_BODY, MAX_PUT_IN_ROWS_SCANNED } from './lib/accessLimits';
 import { checkedReason, readSnapshot, writeAudit, writeSnapshot } from './lib/audit';
-import { requireCapability, requireContributor } from './lib/auth';
+import { hasCapability, requireCapability, requireContributor } from './lib/auth';
 import { resolveSurvivor } from './lib/bodies';
 import { queueLibraryRefresh, refreshBodyLibrary } from './lib/bodyLibrary';
 import { ACCESS_ALERT_TARGETS, ACCESS_AMENITIES, APPROACH_KINDS } from './lib/enums';
@@ -1126,20 +1126,27 @@ export async function newestLotRow(
  * display name of whoever wrote the lot's newest audit row, so the page can say *Matt changed this
  * lot a moment ago* and reload it — **only when that row is newer than the state the write was built
  * on** (`asOf`). A change with no row since is the machine's — an import refreshing the lot's guessed
- * links writes none — and so is a row with no actor: `machine: true`, never a person named.
+ * links writes none — and so is a row with no actor: `machine: true`, never a person named. Who did
+ * what is History's to say (`audit.read`), here as on the card and the pins: a writer without it
+ * hears neither, and the page says *Someone*.
  */
 async function lotChangedRefusal(
   ctx: MutationCtx,
+  writer: Doc<'profiles'>,
   lotId: Id<'parkingAreas'>,
   asOf: number | null | undefined,
 ): Promise<ConvexError<Record<string, string | boolean>>> {
   const last = await newestLotRow(ctx, lotId);
   const sinceRead = last !== null && (asOf === undefined || asOf === null || last.createdAt > asOf);
-  const by = sinceRead && last?.actorId !== undefined ? await ctx.db.get(last.actorId) : null;
+  const machine = !sinceRead || last?.actorId === undefined;
+  const by =
+    machine || !hasCapability(writer, 'audit.read') || last?.actorId === undefined
+      ? null
+      : await ctx.db.get(last.actorId);
   return new ConvexError({
     code: 'changed_meanwhile',
     message: 'This lot changed since you opened it.',
-    ...(by !== null ? { by: by.displayName } : { machine: true }),
+    ...(machine ? { machine: true } : by !== null ? { by: by.displayName } : {}),
   });
 }
 
@@ -1196,7 +1203,7 @@ export async function setOfficialParkingImpl(
     args.expected !== undefined &&
     !sameLotState(lotStateOf(existing, linksBefore), args.expected)
   ) {
-    throw await lotChangedRefusal(ctx, existing._id, args.expected.asOf);
+    throw await lotChangedRefusal(ctx, actor, existing._id, args.expected.asOf);
   }
   // Only a name this edit introduces is held to the cap: an edit around a lot's name stored past
   // it keeps that name (B01-3h).
@@ -1472,7 +1479,7 @@ export async function removeLotImpl(
     );
   }
   if (args.expected !== undefined && !sameLotState(lotStateOf(lot, links), args.expected)) {
-    throw await lotChangedRefusal(ctx, lot._id, args.expected.asOf);
+    throw await lotChangedRefusal(ctx, actor, lot._id, args.expected.asOf);
   }
   const putIns = await ctx.db
     .query('putIns')
@@ -1664,7 +1671,7 @@ const LOT_CARD_ROWS = 50;
 export const lotCard = query({
   args: { parkingAreaId: v.id('parkingAreas') },
   handler: async (ctx, { parkingAreaId }) => {
-    await requireCapability(ctx, 'body.read');
+    const viewer = await requireCapability(ctx, 'body.read');
     const lot = await ctx.db.get(parkingAreaId);
     if (lot === null) return null;
     const people = new Map<string, Promise<LotPerson>>();
@@ -1735,14 +1742,20 @@ export const lotCard = query({
         author: await personOf(a.createdByUserId),
       })),
     );
-    // Who last set the lot's fields: its newest edit by a person.
-    const edit = await ctx.db
-      .query('moderationActions')
-      .withIndex('by_target_action', (q) =>
-        q.eq('targetType', 'parkingArea').eq('targetId', lot._id).eq('action', 'set_parking_area'),
-      )
-      .order('desc')
-      .first();
+    // Who last set the lot's fields: its newest edit by a person — History's to say (`audit.read`),
+    // as who pinned a body is.
+    const edit = hasCapability(viewer, 'audit.read')
+      ? await ctx.db
+          .query('moderationActions')
+          .withIndex('by_target_action', (q) =>
+            q
+              .eq('targetType', 'parkingArea')
+              .eq('targetId', lot._id)
+              .eq('action', 'set_parking_area'),
+          )
+          .order('desc')
+          .first()
+      : null;
     return {
       id: lot._id,
       name: lot.name ?? null,

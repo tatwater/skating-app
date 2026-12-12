@@ -9,7 +9,7 @@ import type { Polygon } from 'geojson';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { api, internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
-import { ringDistanceMeters } from './bodyPins';
+import { ringDistanceMeters, townPrefixes } from './bodyPins';
 import { syncAdminAreaCells } from './lib/cellIndex';
 import schema from './schema';
 
@@ -304,6 +304,11 @@ describe('finding a town', () => {
     const found = await admin.as.query(api.bodyPins.findTowns, { search: 'north', states: ['NY'] });
     expect(found.towns.map((x) => x.name)).toEqual(['North East', 'Northfield']);
     expect(found.towns[0]?.meters).toBeNull();
+    // Every word's first letter, as the names are stored, whatever case it was typed in.
+    for (const search of ['north east', 'NORTH EAST', 'North e']) {
+      const words = await admin.as.query(api.bodyPins.findTowns, { search, states: ['NY'] });
+      expect(words.towns.map((x) => x.name)).toEqual(['North East']);
+    }
     expect(
       (await admin.as.query(api.bodyPins.findTowns, { search: '  ', states: ['NY'] })).towns,
     ).toEqual([]);
@@ -317,6 +322,14 @@ describe('finding a town', () => {
       states: ['NY'],
     });
     expect(water.towns).toEqual([]);
+  });
+
+  test('a typed name is read as typed and with every word capitalized', () => {
+    expect(townPrefixes('north')).toEqual(['North']);
+    expect(townPrefixes('north hero')).toEqual(['North hero', 'North Hero']);
+    expect(townPrefixes('Isle la')).toEqual(['Isle la', 'Isle La']);
+    expect(townPrefixes('NORTH')).toEqual(['NORTH', 'North']);
+    expect(townPrefixes('sault-ste')).toEqual(['Sault-ste', 'Sault-Ste']);
   });
 
   test('past ten matches says so', async () => {

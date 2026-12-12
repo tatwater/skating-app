@@ -268,10 +268,23 @@ export function ringDistanceMeters(shore: Polygon, townRing: readonly [number, n
 }
 
 /**
+ * The spellings a typed town name is looked up by, as the names are stored: as typed with its first
+ * letter capitalized, and with every word's capitalized (the rest lowercased) — one when they agree.
+ */
+export function townPrefixes(typed: string): string[] {
+  const first = typed.charAt(0).toUpperCase() + typed.slice(1);
+  const words = typed
+    .toLowerCase()
+    .replace(/(^|[\s-])(\p{L})/gu, (_, gap: string, letter: string) => gap + letter.toUpperCase());
+  return first === words ? [first] : [first, words];
+}
+
+/**
  * **Loaded towns whose name starts with `search`**, in the states named (at most
- * {@link FIND_STATES}), at most {@link FIND_TOWNS} — a range of `by_level_state_name` per state,
- * the typed text with its first letter capitalized as the names are stored. Open water between
- * towns is never offered.
+ * {@link FIND_STATES}), at most {@link FIND_TOWNS} — a range of `by_level_state_name` per state and
+ * spelling: names are stored with their words capitalized, so the typed text is read as typed with
+ * its first letter capitalized (*Isle la Motte*) and with every word's (*north hero* → *North
+ * Hero*). Open water between towns is never offered.
  */
 export const findTowns = query({
   args: { search: v.string(), states: v.array(v.string()) },
@@ -279,21 +292,26 @@ export const findTowns = query({
     await requireCapability(ctx, 'body.read');
     const typed = search.trim().slice(0, MAX_PLACE_NAME_CHARS);
     if (typed === '') return { towns: [] as TownToPin[], capped: false };
-    const prefix = typed.charAt(0).toUpperCase() + typed.slice(1);
+    const prefixes = townPrefixes(typed);
     const codes = [...new Set(states.filter((s) => /^[A-Z]{2}$/.test(s)))].slice(0, FIND_STATES);
     const towns: TownToPin[] = [];
+    const seen = new Set<string>();
     let capped = false;
     for (const state of codes) {
-      const rows = await ctx.db
-        .query('adminAreas')
-        .withIndex('by_level_state_name', (q) =>
-          q.eq('level', 'town').eq('state', state).gte('name', prefix).lt('name', `${prefix}￿`),
-        )
-        .take(FIND_TOWNS + 1);
-      if (rows.length > FIND_TOWNS) capped = true;
-      for (const row of rows.slice(0, FIND_TOWNS)) {
-        const offer = offerOf(row, null);
-        if (offer !== null) towns.push(offer);
+      for (const prefix of prefixes) {
+        const rows = await ctx.db
+          .query('adminAreas')
+          .withIndex('by_level_state_name', (q) =>
+            q.eq('level', 'town').eq('state', state).gte('name', prefix).lt('name', `${prefix}￿`),
+          )
+          .take(FIND_TOWNS + 1);
+        if (rows.length > FIND_TOWNS) capped = true;
+        for (const row of rows.slice(0, FIND_TOWNS)) {
+          if (seen.has(row._id)) continue;
+          seen.add(row._id);
+          const offer = offerOf(row, null);
+          if (offer !== null) towns.push(offer);
+        }
       }
     }
     towns.sort((a, b) => a.name.localeCompare(b.name) || a.state.localeCompare(b.state));

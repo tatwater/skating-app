@@ -318,6 +318,31 @@ describe('a body’s History, filtered', () => {
     ).rejects.toThrow('not both at once');
   });
 
+  test('Who lists every name up to the most a body holds, and says capped only past it', async () => {
+    const t = harness();
+    const viewer = await person(t, 'Viewer');
+    const id = await lake(t);
+    const staff = [];
+    for (let i = 0; i < 25; i++) staff.push(await person(t, `Staff ${String(i).padStart(2, '0')}`));
+    await log(
+      t,
+      'waterbody',
+      id,
+      staff
+        .slice(0, 24)
+        .map((s, i) => ({ action: 'set_water_body_name', at: NOW - i * MIN, actorId: s.id })),
+    );
+    const exactly = await viewer.as.query(api.bodyConsole.historyActors, { waterBodyId: id });
+    expect(exactly.people).toHaveLength(24);
+    expect(exactly.capped).toBe(false);
+    await log(t, 'waterbody', id, [
+      { action: 'set_water_body_name', at: NOW - 30 * MIN, actorId: staff[24]?.id },
+    ]);
+    const past = await viewer.as.query(api.bodyConsole.historyActors, { waterBodyId: id });
+    expect(past.people).toHaveLength(24);
+    expect(past.capped).toBe(true);
+  });
+
   test('a link written before links carried their actor is filled by the backfill', async () => {
     const { t, teagan, id } = await lakeWithHistory();
     await t.run(async (ctx) => {

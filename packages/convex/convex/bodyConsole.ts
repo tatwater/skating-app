@@ -575,16 +575,17 @@ export const historyActors = query({
     for (const id of [body._id, ...absorbed.ids.slice(0, ACTORS_ABSORBED)]) {
       // Every actor sorts past the empty string, and a link with none (`undefined`) before it.
       let after = '' as Id<'profiles'> | typeof MACHINE_ACTOR;
-      for (let i = 0; ; i++) {
-        if (i >= ACTORS_PER_BODY) {
-          capped = true;
-          break;
-        }
+      // One skip past the last name kept: a body with exactly the most names is not cut short.
+      for (let i = 0; i <= ACTORS_PER_BODY; i++) {
         const link = await ctx.db
           .query('auditBodyLinks')
           .withIndex('by_body_actor_time', (q) => q.eq('waterBodyId', id).gt('actor', after))
           .first();
         if (link?.actor === undefined) break;
+        if (i === ACTORS_PER_BODY) {
+          capped = true;
+          break;
+        }
         found.add(link.actor);
         after = link.actor;
       }
