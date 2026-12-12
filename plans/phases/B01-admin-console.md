@@ -30986,8 +30986,9 @@ worked in the same worktree on disjoint files, and their work was integrated and
   - Both `machinery.read`, bounded.
 - **The retry's press is off while the retry itself runs**, read from the cron's liveness (the
   rule the server uses to refuse a busy press), not its status word, which stays *parked* mid-run.
-  So the family bar's `runNow` may now carry its own `refusal` and tooltip (`what`). Otherwise it
-  follows Health's gate: with nothing parked it is off, with Health's reason as its tooltip, as
+  So the family bar's `runNow` may now carry a refusal of its own and a tooltip (`what`). A family
+  may add a refusal to Health's gate, never lift it (the record's review): a string or nothing,
+  taken first, else Health's. Otherwise it follows Health's gate: with nothing parked it is off, with Health's reason as its tooltip, as
   every family's retry is (the founder, 2026-12-12). It no longer stays live to be refused by the
   server in a toast.
 - **No live progress while a compute runs.** It isn't a chained run, and the read is paced to ten
@@ -31066,6 +31067,13 @@ The founder's, with his go-ahead and when no campaign runs:
 1. Run `convex dev --once`. It adds two tables (`cronDayCounts`, `geometryWalks`) with their
    indexes and the optional `cronDays.counted`. It is widen-only, with nothing to backfill.
 2. A day later, read each page against Health and the usage page.
+3. **No repair for dev's first counted day.** Dev has run the record since the codegen push of
+   2026-12-12, so that day holds only the runs after it. Its earliest counter row is that day's,
+   so the four families read 2026-12-12 as missing history (*at least N*), and a row the earlier
+   build rolls up for it as fully counted still reads so: the reads check the same rule. Check
+   one thing first: that no `cronDayCounts` row is from before 2026-12-12 (an earlier push of this
+   branch to dev). If one is, delete those rows, so counting begins on the push's day; otherwise
+   the days between would read as fully counted while holding only some runs.
 
 #### Machinery follow-ups (the register)
 
