@@ -31016,11 +31016,12 @@ worked in the same worktree on disjoint files, and their work was integrated and
   the States strips, dark and light.
 - **Not proven on a deployment.** The reads were not timed and nothing was proven on a local
   backend.
-- **`_generated/api.d.ts` was edited by hand**, for `bodyGeoMissing`, `clerkReconcileSteps`,
-  `lib/cronDayCounts`, `lib/geometryWalks` and the four `machinery*` modules; nothing was deployed.
-  Run codegen (`convex dev --once` on dev, with the founder's go-ahead) before the push, so CI's
-  codegen check agrees. `routeTree.gen.ts` was also edited by hand and is rebuilt on the next dev
-  run.
+- **Codegen.** `convex dev --once` ran against dev on 2026-12-12 with the founder's go-ahead, and
+  its `_generated/api.d.ts` matched the hand edit. `routeTree.gen.ts` is the router's own
+  generator's output.
+- **Two PRs** (the governor's slicing, 2026-12-12): B01-8i-1 on `b01/machinery-record`, the record
+  with no page; B01-8i-2 on `b01/machinery-pages`, the four pages on it. Each passed the gates on
+  its own.
 
 ##### After merge, on dev
 
