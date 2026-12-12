@@ -95,8 +95,15 @@ export type ListsParkedRow = {
   waterBodyId: Id<'waterBodies'>;
   /** Its library row's name, or `null` for a body with no row yet (*Not listed yet*). */
   name: string | null;
-  /** When its row was last written (*Rows from Sat 10 Oct*), or `null` with no row. */
+  /**
+   * When its rows were last built from the body or checked against it (*Rows from Sat 10 Oct*), or
+   * `null` with no row. With `rowsBefore`, only a bound: the drift repair moves a parked body's
+   * `refreshedAt` on without reading it (`lib/bodyLibrary.markRead`), so past the queue entry's
+   * creation — after which no refresh went through, or the entry would be gone — the rows are from
+   * before then (*Rows from before Sat 10 Oct*).
+   */
   rowsFrom: number | null;
+  rowsBefore: boolean;
   attempts: number;
   lastErrorClass: string | null;
   /**
@@ -253,10 +260,13 @@ export const parked = query({
         .withIndex('by_body', (q) => q.eq('waterBodyId', row.waterBodyId).eq('scope', SCOPE_ALL))
         .first();
       const attempts = row.attempts ?? 0;
+      // A refresh that went through clears the entry, so nothing rebuilt the rows since it was made.
+      const rowsBefore = listed !== null && listed.refreshedAt > row._creationTime;
       out.push({
         waterBodyId: row.waterBodyId,
         name: listed?.name ?? null,
-        rowsFrom: listed?.refreshedAt ?? null,
+        rowsFrom: listed === null ? null : rowsBefore ? row._creationTime : listed.refreshedAt,
+        rowsBefore,
         attempts,
         lastErrorClass: row.lastErrorClass ?? null,
         parkedAt: row.parkedAt as number,

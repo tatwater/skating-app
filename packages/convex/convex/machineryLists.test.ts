@@ -21,7 +21,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { api, internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
 import { BODY_PHASES } from './corpusTaskJobs';
-import { MAX_REFRESH_ATTEMPTS } from './lib/bodyLibrary';
+import { MAX_REFRESH_ATTEMPTS, markRead } from './lib/bodyLibrary';
 import { NOTIFICATION_PREF_DEFAULTS } from './lib/enums';
 import {
   DRIFT_RUNS,
@@ -406,6 +406,7 @@ describe('parked', () => {
           waterBodyId: listed,
           name: 'Lake Champlain',
           rowsFrom: T0 - 4 * DAY,
+          rowsBefore: false,
           attempts: MAX_REFRESH_ATTEMPTS,
           lastErrorClass: 'OverBudget',
           parkedAt: T0 - 2 * DAY,
@@ -416,6 +417,7 @@ describe('parked', () => {
           // The body has a name, but it has no library row: the read never opens the body itself.
           name: null,
           rowsFrom: null,
+          rowsBefore: false,
           attempts: MAX_REFRESH_ATTEMPTS + 2,
           lastErrorClass: 'TypeError',
           parkedAt: T0 - 4 * HOUR,
@@ -423,6 +425,29 @@ describe('parked', () => {
         },
       ],
     });
+  });
+
+  test('rows the drift repair passed over since it parked are from before it was queued, said as a bound', async () => {
+    const t = harness();
+    // Each write on its day: a document's creation time is the clock's when it is written.
+    vi.setSystemTime(T0 - 21 * DAY);
+    const id = await seedBody(t, 'Passed Over');
+    await t.mutation(internal.bodyLibrary.refreshOne, { waterBodyId: id, now: T0 - 21 * DAY });
+    vi.setSystemTime(T0 - 20 * DAY);
+    await queue(t, [
+      {
+        waterBodyId: id,
+        queuedAt: T0 - 20 * DAY,
+        attempts: MAX_REFRESH_ATTEMPTS,
+        parkedAt: T0 - 20 * DAY,
+      },
+    ]);
+    // The drift repair moves a parked body's rows on without reading it (`markRead`).
+    vi.setSystemTime(T0);
+    await t.run((ctx) => markRead(ctx, id, T0 - HOUR));
+    const as = await admin(t);
+    const [row] = (await as.query(api.machineryLists.parked, { now: T0 })).rows;
+    expect(row).toMatchObject({ rowsFrom: T0 - 20 * DAY, rowsBefore: true });
   });
 
   test(`lists at most ${PARKED_LISTED}, and says there are more`, async () => {
