@@ -29,6 +29,7 @@ import { CronRunLog } from '../crons/CronRunLog';
 import type { CronRunsFilterView } from '../crons/CronRunsView';
 import { CronRunsPaneView } from '../crons/CronRunsView';
 import type { CronRunView } from '../crons/cronViews';
+import type { HealthWrites } from '../health/useHealthWrites';
 import { laneOfFamily, MachineryLanes } from '../MachineryLanes';
 import type { HealthSummaryView } from '../machineryTypes';
 import { FamilyActionBar } from './FamilyActionBar';
@@ -83,6 +84,8 @@ export type FamilyBoardProps = {
   now?: number;
   /** Each cron's runs (a proof's real `runsPage` answers); the fixtures' otherwise. */
   runsOf?: (job: RetentionJob) => CronRunView[];
+  /** Health's press, for a family whose bar has one (a story's stand-in); none otherwise. */
+  writes?: HealthWrites | null;
   className?: string;
 };
 
@@ -154,6 +157,7 @@ export function FamilyBoard({
   initialJob,
   now = NOW,
   runsOf,
+  writes = null,
   className = 'h-[99.375rem] w-[90rem]',
 }: FamilyBoardProps) {
   const [job, setJob] = useState<RetentionJob | null>(initialJob ?? null);
@@ -270,10 +274,10 @@ export function FamilyBoard({
               }
               actions={
                 <FamilyActionBar
-                  action={spec.actionOf(cron.job)}
+                  action={spec.actionOf(cron.job, cron)}
                   {...(spec.barNoun !== undefined && { noun: spec.barNoun })}
                   summary={summary}
-                  writes={null}
+                  writes={writes}
                   pane={pane}
                 />
               }

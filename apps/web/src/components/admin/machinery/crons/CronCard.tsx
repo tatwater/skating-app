@@ -12,6 +12,8 @@ import {
   type CronTone,
   type CronWork,
   cronReading,
+  type SparseTickInput,
+  sparseQuiet,
 } from './cronModel';
 import type { CronJobView } from './cronViews';
 import { CRON_STATE_WORDS, CRON_WORDS, countsLine, HEALTH_LINES, workCount } from './cronWords';
@@ -100,7 +102,7 @@ export function CronCard({
   const what =
     headline === undefined ? (countsLine(job.lastRun?.counts ?? null) ?? null) : headline;
   const sub = cronSubLine(job, reading, what, now, timeZone, work);
-  const when = whenSlot(reading, now, timeZone);
+  const when = whenSlot(reading, now, timeZone, job);
   return (
     <div
       data-slot="cron-card"
@@ -164,8 +166,13 @@ export function whenSlot(
   reading: CronReading,
   now: number,
   timeZone?: string,
+  job?: SparseTickInput,
 ): { text: string; hidden: string | null } {
   if (reading.state === 'ok' && reading.at !== null) {
+    // A sparse cron's quiet tick is the hour's kept one, not its last check (`sparseQuiet`).
+    if (job !== undefined && sparseQuiet(job, now)) {
+      return { text: CRON_WORDS.withinTheHour, hidden: CRON_STATE_WORDS.ok };
+    }
     return { text: shortWhen(reading.at, now, timeZone), hidden: CRON_STATE_WORDS.ok };
   }
   return { text: stateWord(reading.state), hidden: null };

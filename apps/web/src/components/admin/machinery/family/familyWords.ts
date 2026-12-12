@@ -32,6 +32,14 @@ export const DAILY = 'Daily';
 export const WEEKLY = 'Weekly';
 export const next = (when: string) => `next ${when}`;
 export const last = (when: string) => `last ${when}`;
+/**
+ * A sparse cron's last tick when it was quiet (Ma285): its quiet ticks are kept one an hour, so its
+ * last check is known only to fall within the hour — the stat's value, the schedule's *last …*, and
+ * the row's age.
+ */
+export const WITHIN_THE_HOUR = 'Within the hour';
+export const LAST_WITHIN_THE_HOUR = 'last within the hour';
+export const UNDER_AN_HOUR = '< 1 h';
 export const tomorrow = (time: string) => `tomorrow ${time}`;
 /** A fixed-time cron's tooltip: its time on the viewer's clock, with the zone (*Runs at 04:50 EST*). */
 export const fixedTimeTitle = (when: string) => `Runs at ${when}`;
@@ -101,3 +109,23 @@ export const BAR = 'This cron';
 /** The reads' toasts (D268: never inline). */
 export const DAYS_FAILED = 'The last 30 days didn’t load.';
 export const TODAY_FAILED = 'Today’s runs didn’t load.';
+
+// ── Parked work (the four last families, B01-8i) ───────────────────────────────────────────────
+
+/** The parked table's section and columns. */
+export const PARKED = 'Parked';
+export const TRIES = 'Tries';
+export const LAST_ERROR = 'Last error';
+export const PARKED_AT = 'Parked';
+export const DAILY_RETRY = 'Daily retry';
+export const ROW_ACTION = 'Action';
+/** A parked piece with no error class recorded. */
+export const NO_ERROR = 'Not recorded';
+/** A piece's tries, out of its allowance (*3 / 3*). */
+export const triesOf = (n: number, of: number) => `${n} / ${of}`;
+/** The daily retry hasn't reached it yet. */
+export const NOT_YET_RETRIED = 'Not yet';
+export const FAILED_AGAIN = 'Failed again';
+/** A failed read's section: the toast said why, this asks again. */
+export const TRY_AGAIN = 'Try again';
+export const COPY_ID = 'Copy id';

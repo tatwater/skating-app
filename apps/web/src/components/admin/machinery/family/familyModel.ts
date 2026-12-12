@@ -20,7 +20,7 @@ import { shortAge } from '@/lib/ages';
 import { clock, dayNumber, fixedTimeClock, sixHourlyClocks } from '../../shell/timeWords';
 import { healthLine } from '../crons/CronCard';
 import { dayWords, intervalWords, shortWhen } from '../crons/cronFormat';
-import type { CronReading } from '../crons/cronModel';
+import { type CronReading, type SparseTickInput, sparseQuiet } from '../crons/cronModel';
 import { countLabel, countsLine } from '../crons/cronWords';
 import { lastTickOf, readingOf, workOfCron } from '../health/healthModel';
 import type { HealthRunnableJob } from '../machineryTypes';
@@ -62,7 +62,22 @@ export type FamilySummaryCron = FunctionReturnType<
  */
 export type FamilyAction =
   | { kind: 'scheduleOnly'; reason: string }
-  | { kind: 'runNow'; job: HealthRunnableJob; label: string }
+  | {
+      kind: 'runNow';
+      job: HealthRunnableJob;
+      label: string;
+      /** The bar's kicker for this press (*Parked work*), where it isn't the spec's `barNoun`. */
+      noun?: string;
+      /** The press's tooltip while it's live, where it isn't Health's *Starts … now, by hand.* */
+      what?: string;
+      /**
+       * The press's own gate, where it isn't Health's (`runNowGate`): `null` live, else off with this
+       * sentence as its tooltip. Geometry's retry sets it only while the retry itself runs (the
+       * founder's 6.14 rule); otherwise Health's gate holds, so with nothing parked it is off with
+       * Health's reason, as on every family (the founder, 2026-12-12).
+       */
+      refusal?: string | null;
+    }
   | { kind: 'custom'; render: () => ReactNode };
 
 /** What a family's own hooks see of one cron when the scaffold asks them for words. */
@@ -110,11 +125,15 @@ export type FamilyPageSpec<Job extends string = string> = {
   sectionsOf?: (job: Job, at: FamilyCronContext) => ReactNode;
   /** The runs table's columns from a run's counts (`CronRunsPane`'s `columnsOf`). */
   runColumnsOf?: (job: Job) => readonly { key: string; label: string }[];
-  actionOf: (job: Job) => FamilyAction;
+  /** The cron's bar; `at` lets a cron's press follow its state (a parked cron's *Retry parked now*). */
+  actionOf: (job: Job, at?: FamilyCronContext) => FamilyAction;
   /** The action bar's kicker, the family's word for one of its crons (*This sweep*); *This cron* otherwise. */
   barNoun?: string;
-  /** Content above the list pane and detail, under the head (Retention's ruler). */
-  band?: ReactNode;
+  /**
+   * Content above the list pane and detail, under the head (Retention's ruler) — or drawn from the
+   * family's crons at `now` (Lists' head stats, whose 30-day drift total is the scaffold's day reads).
+   */
+  band?: ReactNode | ((crons: readonly FamilyCronState<Job>[]) => ReactNode);
 };
 
 /** A day's bar tone: trouble that day (red or amber), recorded and fine, or not recorded at all. */
@@ -399,13 +418,20 @@ export function scheduleOf(
 }
 
 /** A cron's schedule words from its state. */
-export const scheduleOfState = (s: FamilyCronState) =>
-  scheduleOf(
+export function scheduleOfState(s: FamilyCronState) {
+  const words = scheduleOf(
     s.schedule,
     { nextAt: s.reading.nextAt, lastAt: lastTickOf(s.cron) },
     s.now,
     s.timeZone,
   );
+  // An interval cron says when it last ran; a sparse one's quiet tick, only within the hour.
+  if (!('every' in s.schedule) || !sparseQuiet(s.cron, s.now)) return words;
+  return {
+    ...words,
+    text: [F.every(intervalWords(s.schedule.every)), F.LAST_WITHIN_THE_HOUR].join(' · '),
+  };
+}
 
 /**
  * **Why a cron reads red or amber**, in its tone, or `null` while all is well. Work its own walk
@@ -428,9 +454,19 @@ export function troubleOf(s: FamilyCronState): FamilyCronRowView['trouble'] {
   return line === null ? null : { text: line, tone };
 }
 
-/** The row's right column: the last run's age while all is well, else the verdict's word. */
-export function whenOf(s: Pick<FamilyCronState, 'verdict' | 'reading' | 'now'>): string {
-  if (s.verdict.word === 'ok' && s.reading.at !== null) return shortAge(s.now - s.reading.at);
+/**
+ * The row's right column: the last run's age while all is well (a sparse cron's quiet tick *< 1 h*,
+ * Ma285), else the verdict's word.
+ */
+export function whenOf(
+  s: Pick<FamilyCronState, 'verdict' | 'reading' | 'now'> & {
+    cron?: SparseTickInput;
+  },
+): string {
+  if (s.verdict.word === 'ok' && s.reading.at !== null) {
+    if (s.cron !== undefined && sparseQuiet(s.cron, s.now)) return F.UNDER_AN_HOUR;
+    return shortAge(s.now - s.reading.at);
+  }
   return HEALTH_WORD_TITLE[s.verdict.word];
 }
 
@@ -575,6 +611,14 @@ export function familyStatsOf<Job extends string>(
     };
   } else if (tick === null) {
     lastRun = { key: 'lastRun', label: F.STAT_LAST_RUN, value: F.NOT_YET, tone: 'dim' };
+  } else if (sparseQuiet(s.cron, s.now)) {
+    // Its quiet ticks are kept one an hour (Ma285): when it last checked is known to the hour only.
+    lastRun = {
+      key: 'lastRun',
+      label: F.STAT_LAST_RUN,
+      value: F.WITHIN_THE_HOUR,
+      sub: F.NOTHING_TO_DO,
+    };
   } else {
     const run = s.cron.lastRun;
     const did = run !== null && run.startedAt >= tick - 1_000;

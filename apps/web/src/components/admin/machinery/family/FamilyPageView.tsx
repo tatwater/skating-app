@@ -160,7 +160,7 @@ export function FamilyPageView<Job extends string>({
                       narrow && open && 'hidden',
                     )}
                   >
-                    {spec.band}
+                    {typeof spec.band === 'function' ? spec.band(data.crons) : spec.band}
                   </div>
                 )}
                 <div

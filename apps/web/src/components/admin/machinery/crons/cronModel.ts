@@ -1,6 +1,7 @@
 import {
   type ChainState,
   type CronLastRun as CoreCronLastRun,
+  CRON_SPARSE_QUIET_FLOOR_MS,
   CRON_TICK_CODES,
   type CronLiveness,
   type CronLivenessInput,
@@ -88,6 +89,33 @@ export type CronReadInput = {
   lastRun: CoreCronLastRun;
   facts?: FactsCarried | undefined;
 };
+
+/** What {@link sparseQuiet} reads of a cron: how it records, its heartbeat inputs, its last run. */
+export type SparseTickInput = {
+  record?: string | undefined;
+  inputs: Pick<CronLivenessInput, 'lastTickAt' | 'runningSince' | 'lastOutcome'>;
+  lastRun?: { startedAt: number } | null | undefined;
+};
+
+/**
+ * **A sparse cron's quiet last tick** (Ma285, the founder's ruling of 2026-12-12): a cron recorded
+ * `sparse` keeps one quiet tick an hour, so when its last recorded tick was quiet, inside the last
+ * hour and no tick is open, its real last check is known only to fall within the hour. Every place
+ * the console says when a cron last ran then says *Within the hour* — the family scaffold's
+ * rows and stats (Lists' crons) and the cron card (Notifications' flush) alike. A run, a failure or a cut-off tick is always recorded, so its time
+ * stands; past the hour the kept tick's own time is the honest answer (the cron is late by then).
+ */
+export function sparseQuiet(cron: SparseTickInput, now: number): boolean {
+  if (cron.record !== 'sparse') return false;
+  const tick = cron.inputs.lastTickAt;
+  if (typeof tick !== 'number' || !Number.isFinite(tick)) return false;
+  const since = cron.inputs.runningSince;
+  if (typeof since === 'number' && Number.isFinite(since) && since > tick) return false;
+  const outcome = cron.inputs.lastOutcome;
+  if (outcome === 'failed' || outcome === 'killed') return false;
+  if (cron.lastRun != null && cron.lastRun.startedAt >= tick - 1_000) return false;
+  return now - tick < CRON_SPARSE_QUIET_FLOOR_MS;
+}
 
 /** The rule's facts for a cron: the heartbeat's (carried or derived) and its work. */
 export function cronFactsOf(job: CronReadInput, work: CronWork = NO_WORK): HealthFacts {

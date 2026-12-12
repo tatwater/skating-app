@@ -1,6 +1,8 @@
 import { healthVerdict, RETENTION_GROUPS } from '@skating/core';
 import { describe, expect, test } from 'vitest';
 
+import { whenSlot } from '../crons/CronCard';
+import { cronReading, sparseQuiet } from '../crons/cronModel';
 import {
   ALL_OK_SUMMARY,
   DAY_MS,
@@ -13,9 +15,11 @@ import {
   ZONE,
 } from './familyFixtures';
 import {
+  type FamilySummaryCron,
   familyCountsOf,
   familyCronsOf,
   familyGroupsOf,
+  familyRowOf,
   familyRunHeadline,
   familyStatsOf,
   nextWords,
@@ -326,6 +330,85 @@ describe('the detail’s stats', () => {
     const files = familyStatsOf(FIXTURE_SPEC, one('sweep photo files'));
     expect(files[0]).toMatchObject({ value: 'Not yet', tone: 'dim' });
     expect(files[1]).toMatchObject({ value: 'Not yet', tone: 'dim' });
+  });
+});
+
+describe('a sparse cron’s quiet tick', () => {
+  // The hourly finalize, recorded sparse: its last tick (24 min ago) was quiet, no run at it.
+  const sparse = (over: Partial<FamilySummaryCron> = {}, now = NOW) => {
+    const base = one('finalize account deletions');
+    return {
+      ...base,
+      now,
+      cron: { ...base.cron, record: 'sparse' as const, lastRun: null, ...over },
+    };
+  };
+  const TICK = one('finalize account deletions').cron.inputs.lastTickAt as number;
+
+  test('reads *Within the hour* in the schedule, the row’s age and the Last run stat', () => {
+    const s = sparse();
+    expect(sparseQuiet(s.cron, s.now)).toBe(true);
+    const r = familyRowOf(FIXTURE_SPEC, s);
+    expect(r.schedule).toBe('Every hour · last within the hour');
+    expect(r.when).toBe('< 1 h');
+    expect(familyStatsOf(FIXTURE_SPEC, s)[0]).toMatchObject({
+      value: 'Within the hour',
+      sub: 'nothing to do',
+    });
+    expect(familyStatsOf(FIXTURE_SPEC, s)[0]).not.toHaveProperty('tone');
+  });
+  test('a run, a failure, a cut-off or an open tick keeps its own time', () => {
+    const lastRun = one('finalize account deletions').cron.lastRun;
+    if (lastRun === null) throw new Error('the fixture’s finalize has a run');
+    const ran = sparse({ lastRun: { ...lastRun, startedAt: TICK } });
+    expect(sparseQuiet(ran.cron, NOW)).toBe(false);
+    expect(familyRowOf(FIXTURE_SPEC, ran).schedule).toBe('Every hour · last 13:48');
+    expect(familyStatsOf(FIXTURE_SPEC, ran)[0]).toMatchObject({ sub: '13:48 · did something' });
+    for (const lastOutcome of ['failed', 'killed'] as const) {
+      const base = sparse();
+      const bad = sparse({ inputs: { ...base.cron.inputs, lastOutcome } });
+      expect(sparseQuiet(bad.cron, NOW)).toBe(false);
+    }
+    const base = sparse();
+    const open = sparse({ inputs: { ...base.cron.inputs, runningSince: NOW - 60_000 } });
+    expect(sparseQuiet(open.cron, NOW)).toBe(false);
+    // An open tick older than the last one recorded is stale: the quiet tick still reads.
+    const stale = sparse({ inputs: { ...base.cron.inputs, runningSince: TICK - 60_000 } });
+    expect(sparseQuiet(stale.cron, NOW)).toBe(true);
+  });
+  test('an every-tick cron, no tick, or a tick past the hour keeps its own time', () => {
+    const every = sparse({ record: 'every' as never });
+    expect(sparseQuiet(every.cron, NOW)).toBe(false);
+    expect(familyRowOf(FIXTURE_SPEC, every).when).toBe('24 min');
+    const base = sparse();
+    const none = sparse({ inputs: { ...base.cron.inputs, lastTickAt: undefined } });
+    expect(sparseQuiet(none.cron, NOW)).toBe(false);
+    // An hour after the kept tick the cron is late, and the tick's own time is the honest word.
+    const late = sparse({}, TICK + 60 * 60_000);
+    expect(sparseQuiet(late.cron, late.now)).toBe(false);
+    expect(sparseQuiet(late.cron, TICK + 60 * 60_000 - 1)).toBe(true);
+    expect(familyRowOf(FIXTURE_SPEC, late).schedule).toBe('Every hour · last 13:48');
+  });
+  test('a fixed-time sparse cron’s schedule names its next run, its stat the hour', () => {
+    const base = one('prune oauth states');
+    const inputs = { ...base.cron.inputs, lastTickAt: NOW - 10 * 60_000 };
+    const s = { ...base, cron: { ...base.cron, record: 'sparse' as const, lastRun: null, inputs } };
+    expect(sparseQuiet(s.cron, s.now)).toBe(true);
+    expect(familyRowOf(FIXTURE_SPEC, s).schedule).toBe(familyRowOf(FIXTURE_SPEC, base).schedule);
+    expect(familyRowOf(FIXTURE_SPEC, s).schedule).toMatch(/^Every 6 hours · next /);
+    expect(familyStatsOf(FIXTURE_SPEC, s)[0]).toMatchObject({ value: 'Within the hour' });
+  });
+  test('the cron card’s time slot (Notifications’ flush, Health’s cards) reads it the same', () => {
+    const s = sparse();
+    const reading = cronReading(s.cron, NOW);
+    expect(whenSlot(reading, NOW, ZONE, s.cron)).toEqual({
+      text: 'Within the hour',
+      hidden: whenSlot(reading, NOW, ZONE).hidden,
+    });
+    // Without the cron, or for one that ran at its tick, the slot keeps the tick's clock.
+    expect(whenSlot(reading, NOW, ZONE).text).toBe('13:48');
+    const ran = { ...s.cron, lastRun: { startedAt: TICK, outcome: 'ok' } };
+    expect(whenSlot(cronReading(ran as never, NOW), NOW, ZONE, ran).text).toBe('13:48');
   });
 });
 
