@@ -14292,6 +14292,7 @@ Row ids: `Bo` is Bodies, `Pe` is People, `Sh` is shared or engine.
 | Bo40 | `bodyGeo:candidates` on the largest bodies after #147: none over 1 s, but 24 of 34 calls over 500 ms (p50 612 ms, peak 910 ms). What remains is the cell walk before hydration | `bodyGeo.ts` `candidates` | superseded: the neighbor search reads its own geo index since #228 (D392–D396); deleting the old cell walk is Ma213 | performance | M | The cell walk, as #147 did for hydration; not designed |
 | Bo41 | The rack's *Bathy* switch was disabled on every body: nothing in any scene belonged to the layer | `map/bathyContours.ts`, `glLayers.ts`, kit `switch.tsx` | done in #213: the Bathy layer draws the body's contour lines | missing planned | M | — |
 | Bo42 | `bathymetryCoverage` withheld *Bathy* from the 36 contoured lakes the corpus holds from NHD: the rows match the current archive's 2,287 lakes, but the loader filed every one under `osm` (§5.4 *What Bo42 found*) | `scripts/bathymetry` `coverage`, `contourCoverage.ts`, `lib/contourCoverage.ts` | in PR #218 (D371); the dev run waits on the founder’s go, after the deploy · on the prod cutover list (`docs/deployment-and-release.md`, *Prod cutover — outstanding*, 2026-12-10) | ops-or-data | S | The coverage run on dev (the bathymetry README's *Coverage* runbook) |
+| Bo43 | A click on a mark on the console map lights its item only on Access (a lot opens its card); every other tab's marks answer hover alone, where the boards light the mark's row on a click on every tab | `map/BodyMapPane.tsx` `picks`; `frame/BodyConsoleRoute.tsx` (passes picks on Access only) | open: later (the founder, 2026-12-12) | missing | S | A `picks` per tab (put-ins, hazards, names, landmarks) wired to each tab's lit row |
 
 #### The People rows
 
@@ -31414,13 +31415,13 @@ and *| Pins | States*; *5.4.4 Access | Edit a Lot*, *| Remove a Lot* and *| Lots
 
 - **Pins (Bo4).** Location's towns row lists the shoreline rule's towns, then each pin with who
   pinned it and when (a circle and their name, from the newest `set_moderator_towns` row that added
-  it, for a viewer who reads the audit log) and its ×. A state only a pin puts the lake in says so
+  it, for a viewer who reads the audit log) and its ×. A state only a pin puts the body in says so
   under it (*Added by the pin in Hartford*; *Held by* when the rule gives no state). *Pin a town*
   opens a picker: the loaded towns near the water, nearest first, in miles (`bodyPins.townsNear`,
   one page of the cell read over the body's box padded 8 km, at most 120 outlines measured, eight
-  offered), and a prefix search over the lake's states and the near towns' (`bodyPins.findTowns`, at
+  offered), and a prefix search over the body's states and the near towns' (`bodyPins.findTowns`, at
   most four states and ten towns). Adding asks no reason; the dialog that unpins asks one and says
-  when the lake leaves a state with the town. Eight pins hold the button with why.
+  when the body leaves a state with the town. Eight pins hold the button with why.
 - **Lots (Bo22).** A lot's mark on the console map is a button on the Access tab (`BodyMapPane`'s
   `picks`, pointer and keyboard alike) that lights it, and a lit lot opens its inset card
   (`accessPoints.lotCard`). *Edit a lot* holds the name, amenities, capacity, fee and the bodies it
@@ -31428,7 +31429,9 @@ and *| Pins | States*; *5.4.4 Access | Edit a Lot*, *| Remove a Lot* and *| Lots
   (`exact`), built on the lot as read (`expected`), and makes the lot official. *Remove lot*
   (`accessPoints.removeLot`, a reason required) hides the lot — never deletes it, so an import that
   finds it again leaves it hidden — deletes its links, and leaves each put-in it served with no lot
-  and no walk; its snapshot keeps the links and walks, and its undo (`restore`) puts every one back.
+  and no walk; its snapshot keeps the links and walks, and its undo (`restore`) puts every one back
+  — refused whole, before any write, while a walk would come back past the hike-in line unasserted
+  (D144; *What the build found*). A lot can be marked *Plowed in winter* (the lot, never the ice).
   An import skips a hidden lot and gives a put-in paired with one no walk. Alerts on a removed lot
   stay on their authors' records and come back with it.
 - **History filters (Pe24).** One control, *What · When · Who*, on a body's History and a person's.
@@ -31455,18 +31458,71 @@ and *| Pins | States*; *5.4.4 Access | Edit a Lot*, *| Remove a Lot* and *| Lots
   `prev.links`; an edit saved before that can't be undone, and says so.
 - **Who on a body's History needs each link's actor**, which older links lack: a deploy, then
   `auditLinks:backfillActors` (the roadmap's *Owed*). Until it runs, *Who* lists no one for those
-  links.
+  links. An audit row weighs up to a document, so a page of 200 links could read past the 16 MiB
+  limit: the backfill reads each row once a page and, low on read budget, stops and re-runs from the
+  same cursor at half the size, as `auditLinks:backfill` does.
+- **Putting a removed lot back re-checks the hike-in line (D144).** The founder's ruling
+  (2026-12-12): the undo runs `relinkRefusalOf` — the check a link's own undo runs, and the straight
+  line `setPutInAccessImpl` gates when it first links a lot — on every put-in it would give a walk
+  back to. A put-in moved, or its hike-in taken off, since the removal refuses the whole undo before
+  any write, saying how many and to mark them hike-ins first; never put back unasserted, never
+  stamped `hike_in` on the moderator's behalf. Imports pair a lot within 250 m, so only a change
+  since the removal can cross the line. The refusal comes when the undo runs (a toast), not on the
+  offer: checking every put-in on the offer would cost the offer the snapshot and up to 100 reads.
+- **The amenities gain *Plowed in winter*** (`plowed_in_winter`; the founder, 2026-12-12) — widened
+  only, nothing narrows, no backfill. The card offers it first, as the board draws it; the skater
+  and mobile apps say *Lot plowed in winter*, so it reads as the lot's and never as anything about
+  the ice (D3). The ETL's amenity union only types what the transform produces, so it is unchanged.
+- **The copy says *body*, not *lake*,** wherever it can be a river or pond (the founder,
+  2026-12-12): the pins (*this body's pins*, *A body holds eight pins*), the unpin dialog, the lot
+  card's *Serves* note, History's pin lines and its empty filter.
+
+#### Proved on a throwaway local backend (2026-12-12)
+
+`precompiled-2026-11-30-e48d3c8` on 127.0.0.1:3871, the backend and every CLI call under a
+localhost-only `sandbox-exec` profile (a `curl` to the internet refused first); a hand-made instance
+secret, an admin key from the binary's `keygen`, a placeholder `CLERK_JWT_ISSUER_DOMAIN`; a throwaway
+seed module, never committed; data, keys and the CLI's `.env.local` deleted after. Bytes and
+documents from the backend's own `usageStats`; the crons ran throughout.
+
+**The fixture.** 150 ponds of 150 vertices and three giants of 32,000 positions (an 8,000-vertex
+shore and three 8,000-vertex islands, Casco Bay's class), loaded through `importCanonical`. Lot A at
+both edges at once: 50 bodies (the three giants among them) and 100 put-ins, each on its own pond
+with a routed 256-point walk (`MAX_APPROACH_PATH_POINTS`) and its hike-in asserted, so the restore's
+D144 check runs on all 100 and passes; five more launches on every pond. Lot B serves 51 bodies; lot
+C has 101 put-ins.
+
+| | read | documents read | written | documents written | user time |
+|---|---|---|---|---|---|
+| `removeLot`, lot B (51 bodies) | 14 KB | 53 | — | — | 14 ms, refused |
+| `removeLot`, lot C (101 put-ins) | 61 KB | 153 | — | — | 12 ms, refused |
+| `removeLot`, lot A (50 bodies, 100 put-ins) | 6.86 MB | 2,502 | 1.51 MB | 276 | 80 ms |
+| its undo (`undo:run` → restore) | 8.75 MB | 2,238 | 0.95 MB | 250 | 141 ms |
+
+- Each of lot A's writes ran once more after a write conflict with a cron (one OCC retry each, the
+  first attempt's reads the same). Against Convex's 16 MiB read, 32,000-document, 16 MiB and
+  16,000-document write limits, the removal is at 41%, 8%, 9% and 2%; the restore at 52%, 7%, 6% and
+  2%. Wall time 1.08 s and 1.07 s on the local backend's SQLite, user time well inside the 1 s.
+- The removal's snapshot (100 walks of 256 points) is 1.43 MB in seven parts; the restore put back
+  all 50 links (alternating guessed and asserted) and all 100 walks with their paths.
+
+**`auditLinks:backfillActors`.** 2,230 links without an actor: 1,000 small rows two links apiece,
+230 rows of ~100 KB one link apiece, behind 200 links already filled. Chained from one call, 15
+pages, 3.1 s, every link filled. A typical page (200 links, 100 rows): 124 KB read, 500 documents,
+205 KB written, 11 ms. The heavy page read 12.6 MB, stopped at 155 filled with the reserve reached,
+and re-ran at 100, then 45 and 30 (4.5 MB and 3.0 MB). Without the guard that page would have read
+~20 MB and been refused.
 
 #### Where the build stops short of the boards
 
 - *By the shoreline rule* carries no length of shore: no per-town shore length is stored.
-- The board's lot name holds 80 characters; the server's cap for a lot's name is 200
-  (`MAX_PLACE_NAME_CHARS`), and the card holds the server's.
-- The board's amenities include *Plowed in winter*; a lot records only toilets, a trail and a boat
-  ramp (`ACCESS_AMENITIES`).
+- The board's lot name holds 80 characters; the card holds the server's 200
+  (`MAX_PLACE_NAME_CHARS`), which the founder kept (2026-12-12).
 - *Add a body* on *Serves* is drawn *Not available yet*: no body picker is built for a lot.
 - A lot's last body can't be taken out on *Serves*: *Remove lot* is how it comes off.
 - A person's History head keeps its count when the filter is off, rather than *11 actions*.
+- A click on a mark lights its item only on Access; on every other tab a mark answers hover alone
+  (register Bo43, later by the founder's ruling).
 
 ## Ruled out
 
