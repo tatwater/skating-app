@@ -1271,6 +1271,38 @@ describe('what was withdrawn before the clock existed', () => {
     }
     expect(await get(t, ids.alertId)).toBeNull();
     expect(await get(t, ids.theirs)).not.toBeNull();
+    // Each erasure row keeps the body a Report, a hazard or an alert was on — its id, nothing it
+    // said — so the record sheet still opens its lake; a Post, a comment, a flag or a request keeps
+    // none (a Post's Reports went first, a comment names its Report, a flag or an ask is no one's).
+    const eraseRow = (kind: string, id: string) =>
+      t.run((ctx) =>
+        ctx.db
+          .query('moderationActions')
+          .withIndex('by_target_action', (q) =>
+            q
+              .eq('targetType', kind as 'report')
+              .eq('targetId', id)
+              .eq('action', 'erase'),
+          )
+          .first(),
+      );
+    for (const [kind, id] of [
+      ['report', reportId],
+      ['hazard', hazardId],
+      ['accessAlert', ids.alertId],
+    ] as const) {
+      expect((await eraseRow(kind, id))?.metadata).toEqual({ waterBodyId });
+    }
+    for (const [kind, id] of [
+      ['post', postId],
+      ['comment', ids.commentId],
+      ['contentFlag', ids.flagId],
+      ['waterBodyRequest', ids.requestId],
+    ] as const) {
+      const row = await eraseRow(kind, id);
+      expect(row).not.toBeNull();
+      expect(row?.metadata).toBeUndefined();
+    }
     const text = JSON.stringify(await t.query(internal.dataExport.collect, { userId: author.id }));
     for (const words of [
       'an old deleted comment',

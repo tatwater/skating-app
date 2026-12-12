@@ -1044,15 +1044,20 @@ function erasedBodyOf(
   return typeof kept === 'string' ? ctx.db.normalizeId('waterBodies', kept) : null;
 }
 
-/** Where an item's body opens: the body, or the one that survived it, naming the body it was on. */
-type OpensBody = { id: string; name: string | null; mergedFrom: string | null };
+/**
+ * Where an item's body opens: the body, or the one that survived it, naming the body it was on. `id`
+ * is `null` for a viewer who can't open the Body console (`body.read`): the lake's name, no link.
+ */
+type OpensBody = { id: string | null; name: string | null; mergedFrom: string | null };
 
 /**
- * The body an item opens on. A body with a library row is listed, so never merged (merged bodies
- * have none, `bodyLibraryRows`): its name is the row's, read already. Without one — merged, or not
- * yet in the library — the body's own row says which, measured (an outline weighs what it weighs),
- * and a merge is followed to the body that survived it. Past the budget, or a chain that dead-ends,
- * it is the body as stored, unnamed or named — never a guess at the survivor.
+ * The body an item opens on. A body whose library row is current is listed, so not merged: its name
+ * is the row's, read already. A row is current unless its body waits in the library's queue — a
+ * merge whose transaction can't afford the loser's refresh queues it (`refreshBodyLibrary`), and the
+ * loser's row stands until the queue drains — so a queued body, or one without a row (merged, or not
+ * yet in the library), is read from its own row, measured (an outline weighs what it weighs), and a
+ * merge is followed to the body that survived it. Past the budget, or a chain that dead-ends, it is
+ * the body as stored, unnamed or named — never a guess at the survivor.
  */
 async function openBodyOf(
   ctx: QueryCtx,
@@ -1062,7 +1067,16 @@ async function openBodyOf(
 ): Promise<OpensBody | null> {
   if (id === null) return null;
   const listed = names.body(id)?.name ?? null;
-  if (listed !== null) return { id, name: listed, mergedFrom: null };
+  if (listed !== null) {
+    const queued = await reads.measured('small', () =>
+      ctx.db
+        .query('bodyLibraryQueue')
+        .withIndex('by_body', (q) => q.eq('waterBodyId', id))
+        .first(),
+    );
+    // A row nothing waits to refresh is current; past the budget, the row is all there is to say.
+    if (queued === null || queued === undefined) return { id, name: listed, mergedFrom: null };
+  }
   const body = await reads.measured('waterBody', () => ctx.db.get(id));
   if (body === undefined) return { id, name: null, mergedFrom: null };
   if (body === null) return null;
@@ -1079,6 +1093,19 @@ async function openBodyOf(
   return survivor._id === id
     ? stored
     : { id: survivor._id, name: survivor.name, mergedFrom: body.name };
+}
+
+/**
+ * The lake for a viewer who can't open the Body console: its name as the item's other fields already
+ * say it (its library row), never an id, a survivor's name or — erased — the body its erasure row kept.
+ */
+function unlinkedBody(
+  target: ContentDoc | null,
+  opensOn: Id<'waterBodies'> | null,
+  names: Names,
+): OpensBody | null {
+  if (target === null || opensOn === null) return null;
+  return { id: null, name: names.body(opensOn)?.name ?? null, mergedFrom: null };
 }
 
 /**
@@ -1155,17 +1182,39 @@ async function photoFactsOf(
  * ended), and `can` — the lever its state offers this viewer, decided over a Post's members (Restore
  * needing a choice says `needsChoice`; the chooser is `moderation.postRestoreChoices`). Its life strip
  * is `moderation.listActions`. `null` for an item that never existed. Staff only (`content.read`).
+ *
+ * A person's record sheet names whose record it is (`subjectUserId`): an item that isn't theirs —
+ * authored, filed or uploaded by someone else — is `null` to it, as one that never existed, so an
+ * address naming another person's item never shows it (or its levers) under this person's name.
  */
 export const item = query({
-  args: { targetType: literals(VERDICT_TARGETS), targetId: v.string() },
+  args: {
+    targetType: literals(VERDICT_TARGETS),
+    targetId: v.string(),
+    subjectUserId: v.optional(v.id('profiles')),
+  },
   handler: async (ctx, args) => itemPane(ctx, await requireCapability(ctx, 'content.read'), args),
 });
+
+/** Whose an item is: its author's (`subjectOf`), or — gone — the one its decisions name. */
+function itemSubjectOf(
+  targetType: VerdictTargetType,
+  target: ContentDoc | null,
+  decisions: readonly Doc<'contentVerdicts'>[],
+): Id<'profiles'> | null {
+  if (target !== null) return subjectOf(targetType, target);
+  return decisions[0]?.subjectUserId ?? null;
+}
 
 /** `item`'s pane, for a viewer already let in (the pane's cost test drives it on a counted context). */
 export async function itemPane(
   ctx: QueryCtx,
   viewer: Doc<'profiles'>,
-  { targetType, targetId }: { targetType: VerdictTargetType; targetId: string },
+  {
+    targetType,
+    targetId,
+    subjectUserId,
+  }: { targetType: VerdictTargetType; targetId: string; subjectUserId?: Id<'profiles'> },
 ) {
   {
     const reads = sheetBudget(ctx);
@@ -1202,6 +1251,12 @@ export async function itemPane(
     ].sort((a, b) => b.at - a.at || b._creationTime - a._creationTime);
     // Never anything on the record, and no item: nothing to show.
     if (target === null && decisions.length === 0) return null;
+    // Read for a person's sheet: someone else's item is not on their record.
+    if (
+      subjectUserId !== undefined &&
+      itemSubjectOf(targetType, target, decisions) !== subjectUserId
+    )
+      return null;
     // The kind of the one that stands (the writers keep at most one), `null` with none.
     const held = decisions.find((d) => d.standing)?.kind ?? null;
     const standing = held !== null;
@@ -1311,13 +1366,20 @@ export async function itemPane(
         ? await comesBackWith(ctx, reads, target._id as Id<'reports'>)
         : null;
     // Where it opens (Pe25): its body (the one that survived it, should it have been merged), the
-    // Reports it opens through, an alert's put-in or lot, and its open flags.
-    const [opensBody, alertAt] = await Promise.all([
-      openBodyOf(ctx, reads, opensOn, names),
-      targetType === 'accessAlert' && target !== null
-        ? alertPlaceOf(ctx, reads, target as Doc<'accessAlerts'>)
-        : Promise.resolve(null),
-    ]);
+    // Reports it opens through, an alert's put-in or lot, and its open flags. Each console link only
+    // for a viewer who may open that page: without `body.read`, the lake's name as the pane already
+    // says it and nothing to follow (no id, survivor, put-in or lot); without `inbox.read`, the flags'
+    // count and no flag. A Report opens in the skater app, which needs no console read.
+    const canBody = hasCapability(viewer, 'body.read');
+    const [opensBody, alertAt] = canBody
+      ? await Promise.all([
+          openBodyOf(ctx, reads, opensOn, names),
+          targetType === 'accessAlert' && target !== null
+            ? alertPlaceOf(ctx, reads, target as Doc<'accessAlerts'>)
+            : Promise.resolve(null),
+        ])
+      : [unlinkedBody(target, opensOn, names), null];
+    const shownFlags = hasCapability(viewer, 'inbox.read') ? flags : { ...flags, flagId: null };
     return {
       targetType,
       targetId,
@@ -1359,7 +1421,7 @@ export async function itemPane(
         body: opensBody,
         reports: opensReports(reportId, report, post, memberRead, names),
         alertAt,
-        flags,
+        flags: shownFlags,
       },
       decisions: shown.map(({ d, decision, ending }) => ({
         kind: d.kind,
