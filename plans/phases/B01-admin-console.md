@@ -7182,7 +7182,9 @@ none, through the caller's existing "no body" path.
   its lakes on the run row for an operator to rerun at `--batch=1`, and aborts after five failures in
   a row (`scripts/lake-depth/src/load.ts`). A lookup a fresh transaction can't complete is a reject or
   a note, *lookup partial*, never *no listed body*; the depth script's summary and its run row's
-  coverage count those apart.
+  coverage count those apart, and the access loader counts them in its coverage and names each on
+  its run row. A lot a launch claims (`paired`) still lands on the pairing alone; only its guessed
+  links to nearby bodies wait.
 
 `geoNearResolve.test.ts` holds the review's case (pond or none at every budget, never the lake, and
 the pond from a partial read whose own-cells pass was whole), a pond inside a lake (never the lake), a
@@ -7207,9 +7209,10 @@ cells search caught it by reading each candidate whole; `bodyGeo:checkStored` no
 query per tested candidate (its body read whole, held to its shape row), and fails as before. A
 computation leaves it to the drift repair.
 
-**Two deploys, a backfill between.** Group 1 (through `719240500`) widens the schema and stops reading
-and writing what goes: a queue row from before is narrowed as it is walked (its `capped` boxes join
-`all`, which marks more, never less; a walk over the cells restarts on the geo ladder from its first
+**Two deploys, a backfill between.** Group 1 (branch `geo-index-narrow-step1`, `4945fce03`: the commits
+through `719240500` with the access loader's fix cherry-picked onto them) widens the schema and stops
+reading and writing what goes: a queue row from before is narrowed as it is walked (its `capped` boxes
+join `all`, which marks more, never less; a walk over the cells restarts on the geo ladder from its first
 box). Its backfill, `geoIndex:narrowBackfill` (paged, chained, resumable from its logged argument, dry
 run), unsets `prominence`, narrows the queue and deletes the gate's row; `geoIndex:auditNarrow` counts
 what remains. Group 2 narrows the schema and deletes both: once a field is out of the schema, a push is
@@ -7233,8 +7236,9 @@ below read true once these steps are done.
 1. **Health first** (Machinery): *retry parked body geometry* green (no parked walk), and the mark queue
    drained — `pnpm convex data bodyGeoMarkQueue` empty or only `queued` rows. A parked walk is narrowed
    like any row, but it is owed marks: let the daily retry clear it, or leave it and note it.
-2. Deploy group 1 (`719240500`): `pnpm convex-dev --once`. No data I/O; the drift rule is the one dev
-   has run since the switch (below `MARKS_RULE_GEO` is behind), so nothing new is marked.
+2. Deploy group 1: check out `geo-index-narrow-step1` (`4945fce03`), then `pnpm convex-dev --once`. No
+   data I/O; the drift rule is the one dev has run since the switch (below `MARKS_RULE_GEO` is behind),
+   so nothing new is marked.
 3. `pnpm convex run geoIndex:auditNarrow '{}'` — about 25,000 `prominence`, `capped` and `cells` the
    queue's count, `gate` 1. ≈ 32 MB read.
 4. `pnpm convex run geoIndex:narrowBackfill '{"dryRun": true}'` — wait for its logged total
@@ -7243,8 +7247,9 @@ below read true once these steps are done.
    that throws logs `stopped at … resume with '<argument>'`: run `narrowBackfill` with that argument.
 6. **Must read 0**: `pnpm convex run geoIndex:auditNarrow '{}'` — `prominence 0`, `capped 0`, `cells 0`,
    `gate 0`. ≈ 32 MB read.
-7. Deploy group 2 (the branch tip): `pnpm convex-dev --once`. The push validates every shape row
-   (≈ 30 MB) and is refused, harmlessly, if step 6 was not 0. Then Health: the walker idle, no parked walk.
+7. Deploy group 2: check out the PR's branch, `geo-index-narrow`, at its tip, then
+   `pnpm convex-dev --once`. The push validates every shape row (≈ 30 MB) and is refused, harmlessly, if
+   step 6 was not 0. Then Health: the walker idle, no parked walk.
 
 To step back: before step 5, deploy `a66e5af52` (the schema widened, main's code; main itself would be
 refused once a fold has written a row without `capped`). After step 5 the gate's row is gone: deploy
@@ -7252,9 +7257,9 @@ refused once a fold has written a row without `capped`). After step 5 the gate's
 shut, and that code takes the cells path: the drift repair marks behind every geo-computed row it pages
 through, the walker's folds write `source: 'cells'`, and a computation runs the old search with every
 candidate's `prominence` unset, so it ranks them all equal. All of it heals once the gate is set: the
-marked rows and those computations' rows recompute on the geo index, as at the switch. After step 7, deploy
-`719240500` (group 1 reads the narrowed data as it is); a walk in flight then restarts from its first
-box, a re-walk that marks again what it had marked, and nothing is lost.
+marked rows and those computations' rows recompute on the geo index, as at the switch. After step 7,
+deploy `4945fce03` (`geo-index-narrow-step1`; group 1 reads the narrowed data as it is); a walk in flight
+then restarts from its first box, a re-walk that marks again what it had marked, and nothing is lost.
 
 #### The register (Ma213–Ma221)
 
