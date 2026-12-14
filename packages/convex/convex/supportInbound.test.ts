@@ -2304,13 +2304,13 @@ describe('a sender’s tokenless mail files in arrival order', () => {
     expect(first).toBeGreaterThanOrEqual(INBOUND_FIRST_HOLD_MS);
     expect(first).toBeLessThan(INBOUND_FIRST_HOLD_MS + INBOUND_RETRY_JITTER_MS / 4);
     // Each mutation's clock runs a millisecond or so past the test's: a second's slack.
-    const after = async (gen: number, at: number, wait: number) => {
+    const scheduledFor = async (gen: number, at: number, wait: number) => {
       const [when, ...rest] = await ingestsOf(gen);
       expect(rest).toEqual([]);
       expect((when as number) - wait).toBeGreaterThanOrEqual(at);
       expect((when as number) - wait).toBeLessThan(at + 1_000);
     };
-    await after(1, NOW, first);
+    await scheduledFor(1, NOW, first);
     expect(await ledgerRow(t, held)).toMatchObject({ holds: 1, fetchGen: 1, attempts: 0 });
 
     // A rate limit puts the fetch off in between: its own wait, and the holds untouched.
@@ -2331,7 +2331,7 @@ describe('a sender’s tokenless mail files in arrival order', () => {
     const second = holdWaitMs(held, 1);
     expect(second).toBeGreaterThanOrEqual(INBOUND_RETRY_MS);
     expect(second).toBeLessThan(INBOUND_RETRY_MS + INBOUND_RETRY_JITTER_MS);
-    await after(3, NOW + 3 * MIN, second);
+    await scheduledFor(3, NOW + 3 * MIN, second);
     expect(await ledgerRow(t, held)).toMatchObject({ holds: 2, fetchGen: 3, deferrals: 1 });
   });
 
@@ -2394,6 +2394,8 @@ describe('a sender’s tokenless mail files in arrival order', () => {
     // Round 1's fetch fails; round 2's fetches, and an older email of theirs is accepted meanwhile.
     const row = await arrives(t, second, {}, [() => new Response('{}', { status: 500 })]);
     await runDue(t, NOW);
+    const [ok] = answers.get(second) ?? [];
+    if (ok === undefined) throw new Error('the provider has no answer for the email');
     const meanwhile = (async () => {
       await ledgerAt(t, {
         fromEmail: 'sam@example.test',
@@ -2402,9 +2404,9 @@ describe('a sender’s tokenless mail files in arrival order', () => {
         accepted: true,
         attempts: 1,
       });
-      return (answers.get(second)?.[0] as Answer)();
+      return ok();
     }) as unknown as Answer;
-    answers.set(second, [meanwhile, ...(answers.get(second) ?? [])]);
+    answers.set(second, [meanwhile, ok]);
     const watchAt = (await jobsOf(t, row._id)).find((j) => j.name === 'supportInbound:watch')
       ?.scheduledTime as number;
     await runDue(t, watchAt);
