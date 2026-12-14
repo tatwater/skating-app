@@ -207,6 +207,7 @@ dropped.
 | `attempts` | How many of its ordinary tries the fetch has spent; a rate-limited try is given back. Required. |
 | `deferrals` | How many times a rate limit put the fetch off (§3.3); absent is none. |
 | `fetchGen` | The fetch chain's generation: each put-off (a rate limit, or waiting for the sender's older mail, §5.2) starts a new one, and a job of an older one does nothing. Absent is `0`, the chain accept began. |
+| `holds` | How many times it waited for the sender's older mail (§5.2), so only the first wait is the short one; a rate-limit put-off never moves it. Absent is none. Not indexed. |
 
 | Index | Fields | What reads it |
 | --- | --- | --- |
@@ -298,7 +299,8 @@ have passed since it arrived. A **404** is retried like any other failure (a jus
 may lag its webhook); only a **malformed id** or **no inbound key** on the deployment gives up at
 once. The staff alert names no number of tries, so it is true on every one of these paths.
 *Since the PR's review:* a tokenless email whose sender has older mail still pending is put off the
-same way before its fetch, with no try spent, until that mail settles (§5.2).
+same way before its fetch, with no try spent, until its first look after that mail settles: about
+thirty seconds the first time, five minutes at a time after (§5.2).
 
 ### §3.4 — The body: text only, capped
 
@@ -450,10 +452,32 @@ In order, first hit wins:
    PR's review:* a sender's tokenless mail
    files in the order it arrived, since an answer filed ahead of the email it answers finds no
    ticket on it and opens a second one. An email with no token and no stray tag is not filed while
-   an older row from the same sender (arrival, then creation, then id: one strict order) is still
-   pending; it is put off as a rate limit puts it off, before its fetch, and looked at again after
-   the usual watch. The wait ends when the older row settles, however, and never runs past six
-   hours from the email's own arrival.
+   **any** earlier email from the same sender is still pending (arrival, then creation, then id:
+   one strict order), whether or not it is the one this answers: the wait is decided before the
+   fetch, so it can't see the headers that would say. It is put off as a rate limit puts it off,
+   with no try spent. The first time it looks again after about thirty seconds (and up to a quarter
+   minute of its own jitter), since the earlier email is most often just being fetched, which takes
+   about a second; that is the ordinary case, a second email sent soon after the first, and its
+   whole delay. Every later look is five minutes apart, plus its jitter. The wait ends at the first
+   look after the earlier email settles, whatever became of it, and never runs past six hours from
+   the email's own arrival. Those six hours are the same clock as its rate-limit grace: held to its
+   deadline behind an email in a long run of rate limits, it has only its three ordinary tries
+   left. An earlier row still pending past its longest life — 6 h 49 min from its arrival: the
+   deadline, the longest put-off just before it, and a watch for each ordinary try — has lost its
+   jobs and is stuck; nothing settles it but the 30-day purge, and it holds nothing.
+
+   **What still splits a conversation in two**, so the answer opens a ticket of its own:
+   - **Webhooks delivered out of order.** If the provider delivers a quick answer's webhook before
+     its parent's, the answer is accepted first, so it is the earlier row: the parent is held
+     behind its own answer, the answer finds no ticket on its chain and opens one, and the parent
+     opens another. A hold made before the fetch can't see the headers that would tell which email
+     answers which.
+   - **The parent dropped or failed** — bulk, automated, empty, set aside by a cap, or given up
+     (`fetchFailed`): it never becomes a ticket for the answer to join.
+   - **The parent still pending at the answer's six-hour deadline**: the answer is fetched and
+     filed as if nothing were pending.
+   - **The parent sent from another address**: the wait and the chain both go by sender, so an
+     answer from a second address of theirs neither waits for it nor matches it.
 3. **Neither.** A new ticket.
 
 ### §5.3 — When the token is missing, wrong, or carried by someone else
@@ -513,7 +537,7 @@ it, so a staff member whose account email is `support@…` cannot turn alerts in
 | New emailed tickets per sender | 5 an hour (the app's own number) | dropped, `senderCap` |
 | Emails per sender, tickets and answers together | 20 a day | dropped, `senderCap` |
 | Emails on one ticket, a day | 20 | dropped, `threadFull` |
-| Emails carrying one ticket's token, a day | 20, still-pending ones included | dropped at accept, `threadFull`, never fetched |
+| Emails carrying one ticket's token, a day | 20, counting every ledger row that carries the token, whatever became of it: still pending, filed, dropped at filing, or set aside at accept (by this cap or any other, an unreadable sender's too) | dropped at accept, `threadFull`, never fetched; nothing reaches the ticket — no message, no reopen, no change to its count |
 | Emails on one ticket, in all (D440; the plan said 200) | 50, the opening email included (`inboundCount`) | a person's email opens a new ticket, under the caps any new ticket meets; automated mail is dropped, `threadFull` |
 | Emailed tickets, everyone together | 150 a day, counted from tickets opened | dropped, `globalCap`; one staff alert the first time each day; an answer by token is no new ticket and isn't held to it |
 | Emails accept leaves pending, everyone together | 600 a day (four times the above), answers by token included | dropped, `globalCap`; the same alert, at most one a day between the two |
@@ -1258,7 +1282,11 @@ sections above say what is now true.
   the fetch's claim, so no fetch is spent on a wait, and again in the filing's transaction, where it
   is a guard: an older row only ever settles, so a claim that found none pending stays right. A wait
   reads at most 21 of the sender's rows, puts the email off with no try spent and a new generation,
-  and ends at the older row's settling or six hours from the email's arrival, whichever comes first.
+  and ends at the email's first look after the older row settles, or six hours from the email's
+  arrival, whichever comes first. *Since the coordinator's review:* the first look is about thirty
+  seconds after the first hold, not five minutes, since the older email is most often just being
+  fetched; an older row past its longest life (6 h 49 min) is stuck and holds nothing; and §5.2 now
+  lists the cases that still split a conversation, out-of-order webhooks first.
 - **The support rollups counted while the Inbox was unfinished.** Keeping up read the queue as not
   recorded until the Inbox's backfill was done, but the day and depth rollups saved whatever the
   items held, so a count short of the tickets could be saved as complete and, once its day left the
@@ -1292,7 +1320,8 @@ addressing reaches us; whether `from` carries a display name; whether header val
 string or an array; the 404 and 429 shapes, and whether `Retry-After` is sent; whether `cc` and
 `bcc` entries are strings; and what `authentication.dmarc` says for ordinary mail — if it is `pass`
 for most of it, tighten the chain match to `pass` (§5.2), so a forged `From` from a domain with no
-DMARC record no longer joins a person's ticket.
+DMARC record no longer joins a person's ticket; and whether the provider delivers a quick
+follow-up's webhook before its parent's, which splits the conversation in two (§5.2).
 
 ---
 
