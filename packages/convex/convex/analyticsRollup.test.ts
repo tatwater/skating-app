@@ -640,6 +640,80 @@ describe('runRollup — support queue depth', () => {
     expect(row?.scalar).toBeUndefined();
     expect((await snapshot(t, 'support_queue_depth', YESTERDAY))?.scalar).toBe(1);
   });
+
+  /** The Inbox's backfill restarted (`false`: under way, not ready again) or finished (`true`). */
+  const backfillDone = (t: ReturnType<typeof harness>, done: boolean) =>
+    t.run(async (ctx) => {
+      const run = await ctx.db
+        .query('inboxJobRuns')
+        .withIndex('by_job', (q) => q.eq('job', 'backfill'))
+        .first();
+      if (run !== null) await ctx.db.patch(run._id, { done });
+    });
+
+  test('a not-ready run never destroys a number: a day measured while the Inbox was whole keeps it', async () => {
+    const t = harness();
+    vi.setSystemTime(at(13, 20));
+    await markWhole(t);
+    await seedTicket(t, 'bug', at(13, 9));
+    await t.mutation(internal.analyticsRollup.rollupOperationalJob, {});
+    await t.mutation(internal.analyticsRollup.rollupDayJob, { date: '2026-01-13' });
+    const measured = await supportRows(t, '2026-01-13');
+    expect(measured[0]?.scalar).toBe(1);
+    expect(measured[2]?.scalar).toBe(1);
+
+    // The 14th's 23:00 tick finds a backfill restart under way. The 13th is still re-measured.
+    vi.setSystemTime(at(14, 23));
+    await backfillDone(t, false);
+    await seedTicket(t, 'other', at(13, 22));
+    await t.mutation(internal.analyticsRollup.rollupOperationalJob, {});
+    await t.mutation(internal.analyticsRollup.rollupDayJob, { date: '2026-01-13' });
+    await t.mutation(internal.analyticsRollup.rollupDayJob, { date: YESTERDAY });
+    // The 13th's numbers stand untouched, even short of the ticket filed after they were measured;
+    // the 14th had none, so it is saved as not ready.
+    expect(await supportRows(t, '2026-01-13')).toEqual(measured);
+    for (const row of await supportRows(t, YESTERDAY)) {
+      expect(row?.meta).toEqual({ notReady: true });
+      expect(row?.scalar).toBeUndefined();
+      expect(row?.buckets).toBeUndefined();
+    }
+
+    // Ready again: both re-measured days are measured as on any tick, the late ticket included.
+    await backfillDone(t, true);
+    await t.mutation(internal.analyticsRollup.rollupOperationalJob, {});
+    await t.mutation(internal.analyticsRollup.rollupDayJob, { date: '2026-01-13' });
+    expect(await snapshot(t, 'support_queue_depth', '2026-01-13')).toMatchObject({
+      scalar: 2,
+      meta: { bug: 1, other: 1 },
+    });
+    expect((await snapshot(t, 'support_volume', '2026-01-13'))?.scalar).toBe(2);
+    expect((await snapshot(t, 'support_queue_depth', YESTERDAY))?.scalar).toBe(2);
+  });
+
+  test('a not-ready run over a day with no number leaves it with none: an earlier not-ready, a capped read', async () => {
+    const t = harness();
+    await t.run(async (ctx) => {
+      await ctx.db.insert('metricSnapshots', {
+        metric: 'support_volume',
+        date: TODAY,
+        meta: { capped: true },
+        updatedAt: at(15, 1),
+      });
+      await ctx.db.insert('metricSnapshots', {
+        metric: 'support_queue_depth',
+        date: TODAY,
+        meta: { notReady: true },
+        updatedAt: at(15, 1),
+      });
+    });
+    await t.mutation(internal.analyticsRollup.rollupOperationalJob, {});
+    await t.mutation(internal.analyticsRollup.rollupDayJob, { date: TODAY });
+    for (const row of await supportRows(t, TODAY)) {
+      expect(row?.meta).toEqual({ notReady: true });
+      expect(row?.scalar).toBeUndefined();
+      expect(row?.buckets).toBeUndefined();
+    }
+  });
 });
 
 describe('rollup orchestration (fan-out + chain wiring)', () => {

@@ -160,7 +160,8 @@ export const latest = query({
         .collect();
       // The newest day with a number (the index orders by date ascending): a day saved with none
       // (a count that couldn't be whole, core's `metricDigestOf`) reads as the last day that had one,
-      // with its date, never as a chart of nothing.
+      // with its date, never as a chart of nothing. Every metric's, not only support's: a read that
+      // hit its cap is skipped as much as a day saved while the Inbox was filing.
       const newest = rows.filter((r) => !metricDigestOf(r).notRecorded).at(-1);
       out[metric] = newest ? toPoint(newest.date, newest) : null;
     }

@@ -63,6 +63,7 @@ import {
   type MetricKey,
   metricDay,
   metricDayStart,
+  metricDigestOf,
   positiveReactionOf,
   REPUTATION_POINT_BUCKETS,
   ROLLUP_DATED_LINKS,
@@ -97,7 +98,7 @@ import {
 import { contributorsBetween } from './lib/contributions';
 import { inboxPending } from './lib/inboxItems';
 import { isListed } from './lib/listing';
-import { type MetricPayload, writeMetricSnapshot } from './lib/metrics';
+import { findSnapshot, type MetricPayload, writeMetricSnapshot } from './lib/metrics';
 import { OPEN_FLAG_STATUSES, readOpenFlags } from './lib/openFlags';
 import { isCountedComment } from './lib/pulse';
 import { r2MeterConfig } from './lib/r2Meter';
@@ -581,15 +582,41 @@ export async function rollupDayFlags(
  * Inbox has filed everything (`lib/inboxItems.inboxPending`: its backfill done, no source it couldn't
  * file still owed — the one rule Keeping up's *now* reads too) a count would leave tickets out. A day
  * saved so is replaced by the next run that finds the Inbox whole while the day is still re-measured
- * (today and yesterday); a day that ages out first stays not recorded, never a short count.
+ * (today and yesterday); a day that ages out first stays not recorded, never a short count. Written
+ * only through {@link putNotReady}, never over a number.
  */
 const NOT_READY = { meta: { notReady: true } } as const;
+
+/**
+ * **A support metric's day while the Inbox is not ready**, which never destroys a number. Nothing is
+ * measured while the Inbox is not ready. A day that already has a row with a number keeps it
+ * untouched: a number saved while the Inbox was ready is never replaced by *not recorded*, so a day
+ * on which readiness was lost partway keeps its last whole measurement — which can be short of the
+ * day's end (the hours after it were never measured). A day with no row, or a row with no number (an
+ * earlier `notReady`, or a read that hit its cap), is saved as {@link NOT_READY}. The depth can't be
+ * replayed, so a number overwritten here would be gone for good. Either way the day has its row, and
+ * it is counted on the link's tally as this run's. One point read per day and metric.
+ */
+async function putNotReady(
+  ctx: MutationCtx,
+  tally: LinkTally,
+  metric: MetricKey,
+  date: string,
+): Promise<void> {
+  const had = await findSnapshot(ctx, metric, date);
+  if (had !== null && !metricDigestOf(had).notRecorded) {
+    tally.wrote(metric);
+    return;
+  }
+  await put(ctx, tally, metric, date, NOT_READY);
+}
 
 /**
  * A day's support tickets opened and resolved. At its caps, 10,000 documents — each a ticket's Inbox
  * item (`lib/supportItems`, at most `ROW_MAX.supportItem`), never the ticket, whose body and email
  * text weigh tens of kilobytes at worst: 5,000 tickets would be past Convex's 16 MiB many times over.
- * Until the Inbox is whole, both are saved with no number ({@link NOT_READY}) and nothing is scanned.
+ * Until the Inbox is whole nothing is scanned, and each is saved with no number ({@link NOT_READY})
+ * unless the day already has one, which stands ({@link putNotReady}) — the backfill's replay too.
  */
 export async function rollupDaySupport(
   ctx: MutationCtx,
@@ -597,8 +624,8 @@ export async function rollupDaySupport(
   tally: LinkTally = new LinkTally(),
 ): Promise<void> {
   if (await inboxPending(ctx)) {
-    await put(ctx, tally, 'support_volume', date, NOT_READY);
-    await put(ctx, tally, 'support_time_to_resolution_h', date, NOT_READY);
+    await putNotReady(ctx, tally, 'support_volume', date);
+    await putNotReady(ctx, tally, 'support_time_to_resolution_h', date);
     return;
   }
   const from = metricDayStart(date);
@@ -1121,8 +1148,8 @@ async function rollupPhotoOrphans(
  * can't see the hours after it: the first tick of a day closes the day before, and the day after
  * that no tick touches it again. Not in `rollupDay`, so the backfill never replays it: tickets are
  * erased with their submitter's account (D33), and a replay over a thinned table would overwrite
- * the days this series alone remembers. Until the Inbox is whole, both days are saved with no number
- * ({@link NOT_READY}) and nothing is scanned.
+ * the days this series alone remembers. Until the Inbox is whole nothing is scanned, and each day is
+ * saved with no number ({@link NOT_READY}) unless it already has one, which stands ({@link putNotReady}).
  */
 async function rollupSupportQueue(
   ctx: MutationCtx,
@@ -1134,7 +1161,7 @@ async function rollupSupportQueue(
   const cap = ROLLUP_CAPS.day;
   if (await inboxPending(ctx)) {
     for (const from of [yesterday, today]) {
-      await put(ctx, tally, 'support_queue_depth', metricDay(from), NOT_READY);
+      await putNotReady(ctx, tally, 'support_queue_depth', metricDay(from));
     }
     return;
   }

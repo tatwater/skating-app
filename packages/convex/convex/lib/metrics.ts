@@ -35,7 +35,7 @@ function isKnownMetric(metric: string): metric is MetricKey {
 }
 
 /** The existing row for `(metric, date)`, if the day has been written yet. */
-async function findSnapshot(
+export async function findSnapshot(
   ctx: QueryCtx,
   metric: string,
   date: string,

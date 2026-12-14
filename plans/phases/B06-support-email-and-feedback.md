@@ -1269,7 +1269,16 @@ sections above say what is now true.
   nothing of it to the season's resolutions, the old Tuning page shows the last day that had a
   number, with its date, and Machinery's *What we track* says *Not recorded*, with a line now true
   of both reasons. A day saved so while it is still re-measured is replaced once the Inbox is whole;
-  one that ages out first stays not recorded, never zero.
+  one that ages out first stays not recorded, never zero. The Tuning page's skip is not support's
+  alone: `analytics.latest` now passes over every row with no number, for every metric, a capped one
+  as much as a not-ready one, and shows the newest day that has one. *Since the coordinator's
+  review:* a not-ready run never destroys a number. Nothing is ever measured while the Inbox is not
+  ready, and a day that already has a row with a number keeps it untouched; `notReady` is written
+  only where the day has no row, or a row with no number (an earlier `notReady`, or a read that hit
+  its cap). So a number saved while the Inbox was ready is never replaced by *not recorded*, and a
+  day on which readiness was lost partway keeps its last whole measurement, which can be short of the
+  day's end. That holds for all three support metrics and for the day backfill's replay; the depth
+  can't be replayed at all, so a number overwritten there was gone for good.
 - **The chain match's comments overclaimed.** They said a stranger quoting a `Message-ID` never
   joins someone else's thread, which holds only for a stranger who doesn't also forge the `From`.
   The behavior stays as §5.2 recorded it (a check that didn't fail, `pass` or `unknown`); the
@@ -1433,7 +1442,9 @@ and the privacy notice.
 (B06-2) deploys before anything writes the new shapes (B06-3); `SUPPORT_INBOUND_EMAIL` stays unset
 on a deployment until the code that reads it is there; one real email goes through the whole loop
 on dev (§9.3 step 7) once answers go out (B06-4); and production receives nothing before the
-privacy notice lands (B06-5).
+privacy notice lands (B06-5). On a deployment's first deploy of B06-3, the Inbox's backfill runs
+before any day backfill of the analytics rollups, or the past support days that replay are saved
+as not recorded (§12.4).
 
 **As first scoped (2026-12-14), kept as the record:**
 
