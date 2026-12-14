@@ -27,6 +27,7 @@ export function staffEmail(n: number, over: Partial<StaffEmailRow> = {}): StaffE
     recipients: 1,
     accepted: 1,
     ref: null,
+    sentTo: null,
     pushes: null,
     pushesOk: null,
     pending: false,
@@ -66,6 +67,7 @@ export const IMAGERY = staffEmail(4, {
   recipients: 2,
   accepted: 2,
   ref: 'imagery-cut-failed',
+  sentTo: 'admins',
 });
 /** A safety ticket's own email: sent at once to every active moderator and admin. */
 export const SUPPORT = staffEmail(5, {
@@ -74,6 +76,16 @@ export const SUPPORT = staffEmail(5, {
   recipients: 3,
   accepted: 3,
   ref: 'ticket:k17abcdef0123456789',
+  sentTo: 'staff',
+});
+/**
+ * A ticket's email from before senders recorded how they addressed it: every ticket had one then,
+ * a bug or an account question as much as a safety ticket, sent to the one operator address.
+ */
+export const TICKET_BEFORE = staffEmail(15, {
+  kind: 'supportTicket',
+  sentAt: NOW - 20 * DAY,
+  ref: 'ticket:k17fedcba9876543210',
 });
 /** The Support lane's hourly email: to every staff member, about the lane rather than one ticket. */
 export const DIGEST = staffEmail(14, {
@@ -81,11 +93,19 @@ export const DIGEST = staffEmail(14, {
   sentAt: NOW - 2 * DAY - 5 * HOUR,
   recipients: 3,
   accepted: 3,
+  sentTo: 'staff',
+});
+/** The lane's hourly email when no staff member had an address: the operator address instead. */
+export const DIGEST_TO_OPERATOR = staffEmail(16, {
+  kind: 'supportDigest',
+  sentAt: NOW - 2 * DAY - 6 * HOUR,
+  sentTo: 'operator',
 });
 export const SAFETY = staffEmail(6, {
   kind: 'safetyFlag',
   sentAt: NOW - 3 * DAY - HOUR,
   ref: 'flag:k27abcdef0123456789',
+  sentTo: 'operator',
 });
 export const CONTRADICTION = staffEmail(7, {
   kind: 'contradiction',
@@ -105,6 +125,7 @@ export const SEASON_IMAGERY = staffEmail(11, {
   recipients: 3,
   accepted: 2,
   ref: 'imagery',
+  sentTo: 'staff',
 });
 export const SEASON_OPENED = staffEmail(12, {
   kind: 'seasonWatch',
@@ -112,6 +133,7 @@ export const SEASON_OPENED = staffEmail(12, {
   recipients: 3,
   accepted: 3,
   ref: 'opened',
+  sentTo: 'staff',
 });
 /** An alert sent while no alert address was set. */
 export const NOBODY = staffEmail(13, {

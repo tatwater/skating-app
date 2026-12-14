@@ -72,6 +72,7 @@ import {
   SKATE_QUALITIES,
   SKY_CONDITIONS,
   STAFF_EMAIL_KINDS,
+  STAFF_EMAIL_SENT_TO,
   SUITABILITIES,
   SURFACE_TAGS,
   TEXT_LENGTH_KINDS,
@@ -6616,6 +6617,11 @@ export default defineSchema({
     accepted: v.number(),
     /** An Inbox item key, a season email's kind, an imagery alert's key: at most 120 characters. */
     ref: v.optional(v.string()),
+    /**
+     * How it was addressed (core's `STAFF_EMAIL_SENT_TO`): the operator address, every staff member,
+     * or admins. Absent on a test send and on every row written before senders recorded it.
+     */
+    sentTo: v.optional(literals(STAFF_EMAIL_SENT_TO)),
     /** A test send's push tickets sent and accepted by Expo (`kind: 'test'` only). */
     pushes: v.optional(v.number()),
     pushesOk: v.optional(v.number()),

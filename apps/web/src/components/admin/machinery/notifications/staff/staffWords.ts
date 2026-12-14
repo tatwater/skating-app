@@ -153,6 +153,12 @@ export const INBOX_FOR: Readonly<Partial<Record<StaffEmailKind, string>>> = {
   safetyFlag: 'The flag it was about.',
   contradiction: 'The flag it raised.',
 };
+/**
+ * A ticket's own email from before senders recorded how they addressed it: every ticket had one
+ * then, whatever its topic, so the row can't say it was a safety ticket.
+ */
+export const TICKET_BEFORE = 'Support ticket';
+export const TICKET_BEFORE_FOR = 'The ticket it was about.';
 /** Coined: where the Support lane's hourly email points. */
 export const SUPPORT_LANE_FOR = 'The Support lane, where the new messages wait.';
 export const SEASONS_FOR = 'The season watch, on the Seasons page.';

@@ -16,7 +16,7 @@
  * mutation-facing contract — kept as plain HTML here to avoid a Node/JSX bundle for a founder-only email.
  */
 
-import { STAFF_EMAIL_KINDS, type StaffEmailKind } from '@skating/core';
+import { STAFF_EMAIL_KINDS, type StaffEmailKind, type StaffEmailSentTo } from '@skating/core';
 import { v } from 'convex/values';
 import { internal } from './_generated/api';
 import {
@@ -64,14 +64,20 @@ export const STAFF_MAIL_UNRECORDED_LOG = 'Staff mail not recorded: the send name
 
 /**
  * The staff email's record, once Resend has answered (`staffEmails.record`): kind, time, how many
- * staff, how many accepted, the reference. Wrapped: a record that fails is logged and the alert stands
+ * staff, how many accepted, the reference, and how it was addressed — so the *To staff* tab can say
+ * "the operator address" of a fan-out that fell back to it, rather than guess from the kind. Wrapped: a record that fails is logged and the alert stands
  * — it has already gone, and this action is never retried, so nothing is sent twice. Logs carry the
  * kind only (N2).
  */
 async function recordStaffMail(
   ctx: ActionCtx,
   kind: StaffEmailKind | undefined,
-  facts: { recipients: number; accepted: number; ref?: string | undefined },
+  facts: {
+    recipients: number;
+    accepted: number;
+    ref?: string | undefined;
+    sentTo: StaffEmailSentTo;
+  },
 ): Promise<void> {
   if (kind === undefined) {
     console.warn(STAFF_MAIL_UNRECORDED_LOG);
@@ -83,6 +89,7 @@ async function recordStaffMail(
       sentAt: Date.now(),
       recipients: facts.recipients,
       accepted: facts.accepted,
+      sentTo: facts.sentTo,
       ...(facts.ref !== undefined ? { ref: facts.ref } : {}),
     });
   } catch (err) {
@@ -137,7 +144,7 @@ export const send = internalAction({
     const out = await mailOperator(ctx, { subject, html, text, context: 'operator alert' });
     // Recorded even when the address is unset: *was the alert sent?* is the question the record
     // answers (N6).
-    await recordStaffMail(ctx, kind, { ...out, ref });
+    await recordStaffMail(ctx, kind, { ...out, ref, sentTo: 'operator' });
   },
 });
 
@@ -263,10 +270,11 @@ export const broadcastToStaff = internalAction({
     if (missing === staff.length) {
       console.warn(`${BROADCAST_TO_OPERATOR_LOG} — ${subject}`);
       const out = await mailOperator(ctx, { subject, html, text, context: 'operator broadcast' });
-      await recordStaffMail(ctx, kind, { ...out, ref });
+      await recordStaffMail(ctx, kind, { ...out, ref, sentTo: 'operator' });
       return { recipients: out.recipients, sent: out.accepted, operator: true };
     }
-    await recordStaffMail(ctx, kind, { recipients: staff.length, accepted: sent, ref });
+    const sentTo = roles?.every((r) => r === 'admin') ? 'admins' : 'staff';
+    await recordStaffMail(ctx, kind, { recipients: staff.length, accepted: sent, ref, sentTo });
     return { recipients: staff.length, sent };
   },
 });

@@ -10,7 +10,7 @@
  * holds for two presses at once).
  */
 
-import { STAFF_EMAIL_KEEP_DAYS, type StaffEmailKind } from '@skating/core';
+import { STAFF_EMAIL_KEEP_DAYS, type StaffEmailKind, type StaffEmailSentTo } from '@skating/core';
 import type { Id } from '../_generated/dataModel';
 import type { MutationCtx } from '../_generated/server';
 
@@ -25,6 +25,8 @@ export type StaffEmailFacts = {
   recipients: number;
   accepted: number;
   ref?: string;
+  /** How it was addressed; never on a test send. */
+  sentTo?: StaffEmailSentTo;
   pushes?: number;
   pushesOk?: number;
   pending?: boolean;
@@ -49,6 +51,7 @@ export async function recordStaffEmail(
     recipients: count(facts.recipients),
     accepted: count(facts.accepted),
     ...(ref !== undefined && ref.length > 0 ? { ref } : {}),
+    ...(facts.sentTo !== undefined ? { sentTo: facts.sentTo } : {}),
     ...(facts.pushes !== undefined ? { pushes: count(facts.pushes) } : {}),
     ...(facts.pushesOk !== undefined ? { pushesOk: count(facts.pushesOk) } : {}),
     ...(facts.pending === true ? { pending: true } : {}),

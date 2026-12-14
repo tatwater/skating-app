@@ -163,6 +163,7 @@ describe('operatorAlerts.send', () => {
       recipients: 1,
       accepted: 1,
       ref: 'ticket:abc',
+      sentTo: 'operator',
       keepUntil: NOW + 35 * DAY,
     });
     expectNoPerson(rows[0], 'founder');
@@ -181,7 +182,9 @@ describe('operatorAlerts.send', () => {
     await t.action(internal.operatorAlerts.send, { ...alert, kind: 'clerkLocks' });
     expect(mailed).toEqual([]);
     const rows = await records(t);
-    expect(rows).toMatchObject([{ kind: 'clerkLocks', recipients: 0, accepted: 0 }]);
+    expect(rows).toMatchObject([
+      { kind: 'clerkLocks', recipients: 0, accepted: 0, sentTo: 'operator' },
+    ]);
     expect(rows[0]?.ref).toBeUndefined();
   });
 
@@ -230,7 +233,7 @@ describe('operatorAlerts.broadcastToStaff', () => {
     expect(res).toEqual({ recipients: 3, sent: 2 });
     const rows = await records(t);
     expect(rows).toMatchObject([
-      { kind: 'imagery', recipients: 3, accepted: 2, ref: 'imagery-cap' },
+      { kind: 'imagery', recipients: 3, accepted: 2, ref: 'imagery-cap', sentTo: 'admins' },
     ]);
     expectNoPerson(rows[0], 'user_', 'a1', 'a2');
   });
@@ -248,7 +251,7 @@ describe('operatorAlerts.broadcastToStaff', () => {
     });
     expect(mailed).toHaveLength(2);
     expect(await records(t)).toMatchObject([
-      { kind: 'seasonWatch', recipients: 2, accepted: 0, ref: 'winter' },
+      { kind: 'seasonWatch', recipients: 2, accepted: 0, ref: 'winter', sentTo: 'staff' },
     ]);
   });
 
@@ -265,7 +268,7 @@ describe('operatorAlerts.broadcastToStaff', () => {
       ['founder@example.test', 'Something to look at'],
     ]);
     expect(await records(t)).toMatchObject([
-      { kind: 'supportTicket', recipients: 1, accepted: 1, ref: 'ticket:abc' },
+      { kind: 'supportTicket', recipients: 1, accepted: 1, ref: 'ticket:abc', sentTo: 'operator' },
     ]);
     expect(warn.mock.calls.map((c) => String(c[0]))).toContain(
       `${BROADCAST_TO_OPERATOR_LOG} — Something to look at`,
@@ -284,6 +287,10 @@ describe('operatorAlerts.broadcastToStaff', () => {
     });
     expect(res).toEqual({ recipients: 1, sent: 1, operator: true });
     expect(mailed.map((m) => m.to)).toEqual(['founder@example.test']);
+    // One address, as a fan-out to a single staff member would count it: the row says which.
+    expect(await records(t)).toMatchObject([
+      { kind: 'supportDigest', recipients: 1, accepted: 1, sentTo: 'operator' },
+    ]);
     const logged = warn.mock.calls.map((c) => String(c[0]));
     expect(logged).toContain('Operator broadcast: no address for 3 staff (1 admin, 2 moderator)');
     for (const l of logged) expect(l).not.toContain('user_');
@@ -299,7 +306,9 @@ describe('operatorAlerts.broadcastToStaff', () => {
     });
     expect(res).toEqual({ recipients: 0, sent: 0, operator: true });
     expect(mailed).toEqual([]);
-    expect(await records(t)).toMatchObject([{ kind: 'seasonWatch', recipients: 0, accepted: 0 }]);
+    expect(await records(t)).toMatchObject([
+      { kind: 'seasonWatch', recipients: 0, accepted: 0, sentTo: 'operator' },
+    ]);
   });
 
   test('one staff member reachable: no operator copy', async () => {
@@ -314,6 +323,7 @@ describe('operatorAlerts.broadcastToStaff', () => {
     });
     expect(res).toEqual({ recipients: 2, sent: 1 });
     expect(mailed.map((m) => m.to)).toEqual(['mod@example.test']);
+    expect(await records(t)).toMatchObject([{ kind: 'supportTicket', sentTo: 'staff' }]);
     const logged = warn.mock.calls.map((c) => String(c[0]));
     expect(logged).toContain('Operator broadcast: no address for 1 staff (1 admin)');
     expect(logged.some((l) => l.startsWith(BROADCAST_TO_OPERATOR_LOG))).toBe(false);

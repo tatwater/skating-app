@@ -237,6 +237,16 @@ export const STAFF_EMAIL_KINDS = [
 export type StaffEmailKind = (typeof STAFF_EMAIL_KINDS)[number];
 
 /**
+ * How a staff email was addressed, as its sender records it on the `staffEmails` row (`sentTo`):
+ * the one operator address (`operatorAlerts.send`, and a fan-out that found no staff member with an
+ * address), every active moderator and admin, or admins only. A test send records none (it went to
+ * whoever pressed it), and nor does a row written before senders recorded it: those read by the
+ * kind's sender at the time.
+ */
+export const STAFF_EMAIL_SENT_TO = ['operator', 'staff', 'admins'] as const;
+export type StaffEmailSentTo = (typeof STAFF_EMAIL_SENT_TO)[number];
+
+/**
  * Where a season email's button goes (the season watch's own four emails, its `staffEmails.ref`): the
  * *opened* and *imagery* emails ask for *Start imagery*, which lives on Machinery › Imagery; *winter*
  * and *closed* — and a kind this doesn't know — are the watch's own news, on the Seasons page. The
