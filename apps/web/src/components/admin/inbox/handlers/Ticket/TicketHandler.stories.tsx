@@ -121,7 +121,7 @@ export const Board: Story = {
 };
 
 /**
- * Feedback from the skater app's dialog: the head names the category, and beside the ticket line the
+ * Feedback from the skater app's dialog: the head names the category, and under the ticket line the
  * page and the window it was sent from — the path in its own case, as text, never a link.
  */
 export const Feedback: Story = {
@@ -137,10 +137,12 @@ export const Feedback: Story = {
         expect(getComputedStyle(where).textTransform).toBe('none');
         expect(where.closest('a')).toBeNull();
         expect(within(line).queryByRole('link')).toBeNull();
-        // On one row with the line, while the pane is wide.
+        // On its own row under the line, its left edge on the line's.
         const a = must(line.firstElementChild).getBoundingClientRect();
         const b = where.getBoundingClientRect();
-        expect(Math.abs(a.bottom - b.bottom)).toBeLessThan(4);
+        expect(b.top).toBeGreaterThanOrEqual(a.bottom);
+        expect(Math.abs(a.left - b.left)).toBeLessThan(1);
+        expect(b.right).toBeLessThanOrEqual(line.getBoundingClientRect().right + 0.5);
       });
     }
   },

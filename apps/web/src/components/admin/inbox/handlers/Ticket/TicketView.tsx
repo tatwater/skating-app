@@ -225,18 +225,17 @@ function Thread(props: TicketViewProps) {
     >
       <p
         data-slot="ticket-line"
-        className="m-0 flex flex-wrap items-baseline gap-x-(--space-2) gap-y-(--space-1_5) text-kick leading-none font-medium tracking-kick text-fg3 uppercase"
+        className="m-0 flex flex-col gap-(--space-1_5) text-kick leading-none font-medium tracking-kick text-fg3 uppercase"
       >
         <span>{ticketLine(item, timeZone)}</span>
         {where !== null && (
-          // The path as it was sent: its own case, in the mono face, and text — never a link.
+          // The path as it was sent, on a line of its own under the ticket line (the thread column
+          // is too narrow to keep both on one): its own case, in the mono face, and text — never a
+          // link.
           <span
             data-slot="ticket-where"
             className="font-(family-name:--family-mono) text-mono-sm font-regular tracking-normal normal-case"
           >
-            <span aria-hidden="true" className="mr-(--space-2)">
-              ·
-            </span>
             <span className="sr-only">{W.whereSent} </span>
             {where}
           </span>
