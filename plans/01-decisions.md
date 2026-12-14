@@ -12103,3 +12103,37 @@ B06-2 builds it, with the privacy notice's sentence.
 person another's words; an answer threaded by the token into a person's own ticket is theirs.
 
 **Related:** D33, D430, [`phase-B06`](./phases/B06-support-email-and-feedback.md) §10.3, §10.4.
+
+## D440 — A support ticket's row stays app-sized, and a thread holds at most 50 emails (B06)
+
+**Decided (2026-12-14, the governor's ruling on what B06-2's build found).** The plan stored an
+emailed ticket's whole email on the ticket and let a ticket take 200 emails. Both are changed:
+
+- **A ticket's row stays app-sized, however it arrives.** An emailed ticket's `body` is an opening
+  excerpt: the email's new words (its quoted tail left out), cut to the app form's own body cap of
+  5,000 characters. The email's full text, to the inbound cap of 20,000 characters with the quoted
+  tail cut first (D433), lives in an **opening message** on the thread (an `inbound` message marked
+  `opening`, written with the ticket), with whether it was cut and the attachments it dropped. One
+  row budget covers every ticket, app or emailed.
+- **A ticket holds at most 50 emailed messages**, its opening email included, counted on the ticket
+  (`inboundCount`), and still at most 20 in a day. The thread view reads a ticket's newest 100
+  messages in one query, so the worst case has to be readable in one: 101 messages at the row
+  maximum measured about 7.55 MiB of the 12 MiB a query charges itself. Fifty emails leave the other
+  fifty for staff, a reply to every answer.
+- **An email from a person that would join a full thread opens a new ticket instead of being
+  dropped,** under the sender and global caps any new ticket meets, with its own reply token, and
+  not marked as sent to a conversation we no longer have. So a full thread never silently loses
+  someone's mail. Automated mail (a bounce, an auto-reply) on a full thread is dropped
+  (`threadFull`), and so is anything past a ticket's 20 a day, which is an abuse bound.
+- **Every stored message id is at most 255 characters,** and a longer one is not stored: the email
+  still files, and nothing threads by that id.
+
+B06-2 builds the model and the caps' numbers; B06-3 builds the full-thread rule with email in.
+
+**Why:** the functions that read many tickets at once (Keeping up, the day and depth rollups, the
+hourly staff email's close) fetch whole rows, and a stranger's large emails on those rows would push
+them past Convex's 16 MiB read limit. The cap on a thread follows from the one query that reads it.
+A full thread is a long conversation, not abuse, so a person's next email still reaches staff.
+
+**Related:** D428, D431, D432, D433, [`phase-B06`](./phases/B06-support-email-and-feedback.md) §2.1,
+§6.2, §12.4.
