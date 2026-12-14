@@ -1,8 +1,10 @@
+import { dayKeyStart } from '@skating/core';
 import { act, cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import fc from 'fast-check';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { MIN_MARK } from '@/components/kit/day-strips';
+import { zoneOrViewer } from '@/lib/viewerZone';
 import { stubJsdomAnimations } from '../jsdomStubs';
 import { HazardsTabView, type HazardsTabViewProps } from './HazardsTabView';
 import {
@@ -597,7 +599,14 @@ describe('HazardsTabView — the winters, a day at a time', () => {
   it('says every archived report is marked, today’s included, on the read’s word — and a read without it counts today’s without a mark yet', () => {
     const season = SEASON;
     const { start } = winterWindow(season);
-    const now = start + 120 * 86_400_000 + 15 * 3_600_000;
+    // The strip reads the viewer's calendar day (the runner's zone here), so "today" is midday on
+    // the winter's 121st day in that zone, found with the day helper the read uses: an hour before
+    // it is the same day in every zone, and the next day's midday is the day after. (A pinned UTC
+    // hour was local midnight in UTC+9, and put the hour before on the day before.)
+    const zone = zoneOrViewer();
+    const midday = (key: number) => dayKeyStart(key, zone) + 12 * 3_600_000;
+    const today = start + 120 * 86_400_000;
+    const now = midday(today);
     const hazards = [
       { first: start + 4 * 86_400_000, active: false },
       { first: now - 3_600_000, active: false },
@@ -628,7 +637,7 @@ describe('HazardsTabView — the winters, a day at a time', () => {
       '1 is marked on the day first reported, and the rest counted that day without a mark',
     );
     // Once both are a day behind, each is marked either way.
-    const later = now + 86_400_000;
+    const later = midday(today + 86_400_000);
     expect(noteOf(dailyFrom(season, hazards, later, { legacy: true }), later)).toMatch(
       /Each is marked on the day it was first reported/,
     );
