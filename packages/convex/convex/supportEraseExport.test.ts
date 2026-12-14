@@ -32,8 +32,8 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { api, internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
 import { fileMember, ticketSource } from './lib/inboxItems';
-import { accountForEmail } from './lib/supportAccountMatch';
 import { ROW_MAX } from './lib/readBudget';
+import { accountForEmail } from './lib/supportAccountMatch';
 import {
   EXPORT_SUPPORT_BUDGET,
   eraseTicketsOf,
@@ -521,9 +521,7 @@ describe('a deletion request keeps the mirrored address’s key for the erase al
         deletionEmailKey: 'sam.new@example.test',
       }),
     );
-    expect(
-      await w.t.run((ctx) => accountForEmail(ctx, 'Sam.New@Example.TEST')),
-    ).toBeNull();
+    expect(await w.t.run((ctx) => accountForEmail(ctx, 'Sam.New@Example.TEST'))).toBeNull();
   });
 });
 

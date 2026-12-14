@@ -252,7 +252,10 @@ export const cancelDeletion = mutation({
     // The erase's copy of the address goes with the request it served; the mirror and its key come
     // back by the ordinary sync (`profiles.applyClerkMirrorsTo`, which writes nothing while a request
     // is pending) or the re-introduction's onboarding (`consent.acceptTerms`).
-    await ctx.db.patch(profile._id, { deletionRequestedAt: undefined, deletionEmailKey: undefined });
+    await ctx.db.patch(profile._id, {
+      deletionRequestedAt: undefined,
+      deletionEmailKey: undefined,
+    });
     await discardReadings(ctx, profile.clerkUserId);
     await refreshPersonRow(ctx, profile._id);
     return { canceled: true };
