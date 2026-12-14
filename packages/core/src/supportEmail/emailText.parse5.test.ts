@@ -11,8 +11,9 @@ import { emailText, type ScannedTag, scanTag } from './emailText';
  * - the words shown against the words of a parse5 tree, skipping the subtrees no reader sees
  *   (`head`, `script`, `style`, `title`, `template`, `noscript`, and SVG and MathML), over small
  *   documents of text with the references `decodeEntities` knows, inline and block elements,
- *   comments, hidden elements, a `<head>`, and `<svg>`/`<math>` with foreign children, integration
- *   points (`desc`, `foreignObject`, `mi`, `mtext`) and breakouts. With every element closed and
+ *   comments, hidden elements, a `<head>`, and `<svg>`/`<math>` with foreign children (a self-closed
+ *   `title`, `style` or `script` among them), integration points (`desc`, `foreignObject`, `mi`,
+ *   `mtext`), integration points' end tags that are not the open one's, and breakouts. With every element closed and
  *   well-formed attributes, the words must be the same; with elements left open, `<h1>` in `<h1>`
  *   or `<li>` in `<li>`, and attribute soup, their characters must (a stray end tag is a line
  *   break here and nothing in a browser, so it can split a word in two).
@@ -25,13 +26,16 @@ import { emailText, type ScannedTag, scanTag } from './emailText';
  * - quote depth: only the words are compared, never their `> ` marks (depth follows quote tags,
  *   not the open-element stack, so malformed nesting can differ);
  * - an `<svg>`/`<math>` closed by `/` after an unquoted value (`width=16/`), which this reads as
- *   closed and a browser as open, on purpose, toward showing words; `<font>` as a breakout; an
- *   SVG `<title/>`, read here as raw text; `annotation-xml` without an HTML `encoding`;
- * - inside foreign content: end tags of foreign children, and the elements hidden in HTML
+ *   closed and a browser as open, on purpose, toward showing words; `<font>` as a breakout;
+ *   `annotation-xml` without an HTML `encoding`;
+ * - inside foreign content: end tags of foreign children, an end tag naming an HTML element open
+ *   outside it (which a browser closes the foreign content up to), and the elements hidden in HTML
  *   (`<svg><style>`, `<svg><template>`), which a browser reads as foreign and a breakout in them
  *   ends, and which stay hidden here;
- * - an `</svg>` or `</math>` while HTML inside one of its integration points is still open, which
- *   a browser ignores (so it hides what follows) and this does not;
+ * - an `</svg>` or `</math>`, or an integration point's own end tag (`</desc>`), while HTML inside
+ *   that integration point is still open, which a browser ignores (so it hides what follows) and
+ *   this does not; and an HTML element of a foreign name inside one (`<math><mi><desc/></mi><p>`,
+ *   where a browser's `<desc/>` is an open HTML element, so the `</mi>` is ignored too);
  * - a `<script>` holding `<!--` (a browser's escaped script states), and a `<noscript>` holding
  *   tags (a browser with scripting on reads it as raw text);
  * - character references inside attribute values, and named references outside the set
@@ -225,26 +229,51 @@ const unseen = fc.oneof(
 );
 
 /**
- * An `<svg>` or `<math>` holding foreign elements, maybe an integration point, maybe a breakout. In
- * an integration point the HTML inside is closed before it is (see the file's top).
+ * An `<svg>` or `<math>` holding foreign elements (a self-closed `title`, `style` or `script`
+ * among them), maybe an integration point, maybe an integration point's end tag that is not its
+ * own, maybe a breakout. In an integration point the HTML inside is closed before it is (see the
+ * file's top).
  */
 const foreign = fc
   .tuple(
     fc.constantFrom('svg', 'math'),
     fc.constantFrom('', ' width="16"', ' viewBox="0 0 1 1" /'),
     text,
-    fc.constantFrom('', 'g', 'text', 'desc', 'mi', 'mtext', 'foreignObject', 'path/'),
+    fc.constantFrom(
+      '',
+      'g',
+      'text',
+      'desc',
+      'mi',
+      'mtext',
+      'foreignObject',
+      'path/',
+      'title/',
+      'style/',
+      'script/',
+    ),
+    fc.constantFrom('', '</desc>', '</foreignObject>', '</mi>', '</mo>', '</mtext>', '</ms>'),
     fc.constantFrom('', 'div', 'p', 'b', 'br', 'span', 'blockquote', 'ul'),
     fc.boolean(),
   )
-  .map(([name, a, t, inner, breakout, close]) => {
-    const open = inner === '' ? '' : `<${inner}>`;
+  .map(([name, a, t, picked, strayEnd, breakout, close]) => {
+    // After `<svg/>` a `<title/>` is HTML's, raw text that would swallow the nodes after it.
+    const inner = a.endsWith('/') && /^(title|style|script)\//.test(picked) ? '' : picked;
+    // Only an end tag that is not the open element's own (that one closes it, tested on its own),
+    // and only in an svg or math still open: after `<svg/>` the inner element is HTML, and a
+    // browser closes foreign content up to an HTML element an end tag names (see the file's top).
+    const own = strayEnd.toLowerCase() === `</${inner.toLowerCase()}>`;
+    const stray = own || a.endsWith('/') ? '' : strayEnd;
+    const open = inner === '' ? '' : `<${inner}>${stray}`;
     const tag = breakout === '' ? '' : `<${breakout}>`;
-    const integration = ['desc', 'foreignObject', 'mi', 'mtext'].includes(inner);
-    const content =
-      integration && breakout !== '' && breakout !== 'br'
-        ? `${tag}${t}</${breakout}></${inner}>`
-        : `${tag}${t}`;
+    // After `<svg/>` the inner element is HTML, and closed with what it holds, so no later end tag
+    // can name it.
+    const htmlInner = a.endsWith('/') && inner !== '' && !inner.endsWith('/');
+    const integration = !htmlInner && ['desc', 'foreignObject', 'mi', 'mtext'].includes(inner);
+    const closeBreakout =
+      (integration || htmlInner) && breakout !== '' && breakout !== 'br' ? `</${breakout}>` : '';
+    const closeInner = htmlInner || (integration && closeBreakout !== '') ? `</${inner}>` : '';
+    const content = `${tag}${t}${closeBreakout}${closeInner}`;
     // Left open only once a breakout has ended it.
     const ended = breakout !== '' && !integration;
     return `<${name}${a}>${open}${t}${content}${close || !ended ? `</${name}>` : ''}`;

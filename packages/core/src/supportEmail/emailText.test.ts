@@ -236,8 +236,8 @@ describe('emailText: svg and math, as a browser ends them', () => {
     // Closed, or closing themselves, they hold nothing back.
     expect(emailText('<svg><desc>d</desc><div>x</div>')).toBe('x');
     expect(emailText('<svg><desc/><div>x</div>')).toBe('x');
-    // An svg `<title/>` is still read as raw text to its close, erring toward hiding.
-    expect(emailText('<svg><title/><div>x</div>')).toBe('');
+    // An svg `<title/>` holds nothing, so the breakout after it ends the svg.
+    expect(emailText('<svg><title/><div>x</div>')).toBe('x');
     expect(emailText('<svg></desc><div>x</div>')).toBe('x');
   });
 
@@ -247,6 +247,41 @@ describe('emailText: svg and math, as a browser ends them', () => {
     expect(emailText('<math><desc><div>b</div>')).toBe('b');
     expect(emailText('<math><mi></mi><div>c</div>')).toBe('c');
     expect(emailText('<svg><math><mi><p>d</p>')).toBe('d');
+  });
+
+  it('closes an integration point only at its own end tag', () => {
+    // A `</foreignObject>` closes no `<desc>`: the `<p>` is still inside it, so nothing shows.
+    expect(emailText('<svg><desc></foreignObject><p>D2')).toBe('');
+    expect(emailText('<svg><foreignObject></desc><p>F2')).toBe('');
+    expect(emailText('<math><mi></mo><p>M')).toBe('');
+    expect(emailText('<math><mo></mi><p>M')).toBe('');
+    expect(emailText('<math><mn></ms><p>N')).toBe('');
+    expect(emailText('<math><ms></mtext><p>S')).toBe('');
+    expect(emailText('<math><mtext></mn><p>T')).toBe('');
+    expect(emailText('<math><annotation-xml encoding="text/html"></mi><p>X')).toBe('');
+    expect(emailText('<math><mi></annotation-xml><p>Y')).toBe('');
+    // Its own end tag closes it, once: a second goes below nothing.
+    expect(emailText('<svg><desc></desc><p>D')).toBe('D');
+    expect(emailText('<math><mi></mi></mi><p>E')).toBe('E');
+    expect(emailText('<svg><desc><desc></desc><p>still in</p></desc><p>out')).toBe('out');
+    // An svg's close closes what it holds: a later svg starts with none open.
+    expect(emailText('<svg><desc></svg><svg></desc><div>x</div>')).toBe('x');
+    expect(emailText('<math><mi></math><math></mi><p>y')).toBe('y');
+  });
+
+  it('reads a self-closed title, style or script in svg or math as empty', () => {
+    expect(emailText('<p>Hi</p><svg><title/><path d="M0"/></svg><p>The ice is cracked.</p>')).toBe(
+      'Hi\n\nThe ice is cracked.',
+    );
+    expect(emailText('<svg><style/></svg>a')).toBe('a');
+    expect(emailText('<math><script/></math>b')).toBe('b');
+    // What a real one holds stays hidden.
+    expect(emailText('<svg><style/><style>x</style></svg>a')).toBe('a');
+    expect(emailText('<svg><script/><script>x</script></svg>a')).toBe('a');
+    // In HTML, and in an integration point's HTML, the `/` means nothing: raw text to its close.
+    expect(emailText('<title/>x</title>y')).toBe('y');
+    expect(emailText('<p>a</p><title/><p>b</p>')).toBe('a');
+    expect(emailText('<svg><desc><style/>x</desc><p>y')).toBe('');
   });
 
   it('ends them at `</p>` and `</br>` too, as a browser does', () => {

@@ -16,8 +16,11 @@
  * it branches on and count its steps.
  *
  * **What it builds is bounded too.** {@link emailTextWithin} stops reading once its text reaches a
- * caller's limit and says so, so every array it keeps (its parts, and one entry per line) is bounded
- * by that limit, not by the email; {@link emailText} is the same with no limit.
+ * caller's limit and says so, so its text, its parts and its one entry per line are bounded by that
+ * limit, not by the email; {@link emailText} is the same with no limit. Two things are not: a run of
+ * text between two tags is decoded whole before it is cut, so one long run costs memory in
+ * proportion to its length (linearly, as before the limit); and the stacks of open quotes and
+ * wrapper divs grow with the number of those tags, not with the limit.
  *
  * **Quoted history keeps its marks.** A reply's HTML marks the thread it quotes with a
  * `<blockquote>`, where its text part would put `> ` before each line; read naively, the HTML loses
@@ -460,6 +463,15 @@ const HTML_SPACES = /[\t\n ]+/g;
  * them: in malformed mail where a browser would end a quote at an ancestor's close tag, later words
  * here can stay marked (they stay in the body, behind the fold).
  *
+ * **Known limits.** Character references inside attribute values are not decoded (so
+ * `class="yahoo&#95;quoted"` is no wrapper, erring toward showing). What an `<svg>` or `<math>`
+ * holds before a breakout (its `desc`, `title`, `style`, `script`, text) never shows, except in two
+ * shapes where a browser ignores an end tag and this does not: an integration point's own end tag
+ * (`</desc>`) met while an HTML element inside it is still open, and an HTML element of a foreign
+ * name inside one (`<math><mi><desc/></mi><p>`, where a browser's `<desc/>` stays open, so its
+ * `</mi>` is ignored too); in both the words after the next breakout show here and not in a
+ * browser. A `<head>` start tag met again in the body starts a head here; a browser ignores it.
+ *
  * Total and linear on any string. Without its quote prefixes, never longer than its input; so with
  * them, never longer than its input plus `2 × MAX_QUOTE_DEPTH` per line. A tag, comment or raw-text
  * element left open at the end takes the rest of the email with it, as it would in a browser — so a
@@ -473,8 +485,9 @@ export function emailText(input: string): string {
  * {@link emailText}, reading only until its text (before quote marks are added) reaches `limit`
  * UTF-16 units: then it stops, and `stopped` says some text was left unread. The text is what
  * `emailText` would make of the email cut at that point, so it holds at most `limit` units and
- * `limit + 1` lines, plus the quote marks (at most `2 × MAX_QUOTE_DEPTH` per line); and so does
- * every array it builds on the way. A `limit` that is negative or not a number is 0.
+ * `limit + 1` lines, plus the quote marks (at most `2 × MAX_QUOTE_DEPTH` per line); so do its parts
+ * and its per-line depths (see the module doc for what is not bounded by `limit`). A `limit` that is
+ * negative or not a number is 0.
  */
 export function emailTextWithin(input: string, limit: number): { text: string; stopped: boolean } {
   if (typeof input !== 'string') return { text: '', stopped: false };
@@ -491,9 +504,11 @@ export function emailTextWithin(input: string, limit: number): { text: string; s
   let pre = 0;
   const hidden = new Map<string, number>();
   let hiddenDepth = 0;
-  // Inside `<svg>`/`<math>`: which of the two opened first, and how many of its integration points
-  // are open, where a breakout ends nothing.
+  // Inside `<svg>`/`<math>`: which of the two opened first, how many of its integration points are
+  // open under each name (only a `</desc>` closes a `<desc>`), and how many in all: while any is, a
+  // breakout ends nothing.
   let root = '';
+  const points = new Map<string, number>();
   let integration = 0;
   // Quotes: the shown `<blockquote>`s open, and the counts at which each one that is a quote opened;
   // the div depths at which each open wrapper div began.
@@ -612,14 +627,21 @@ export function emailTextWithin(input: string, limit: number): { text: string; s
 
     if (closing) {
       if (integration === 0 && foreign() > 0 && (name === 'p' || name === 'br')) breakOut();
+      const open = points.get(name) ?? 0;
       if (name === 'head') inHead = false;
       else if (name === 'pre') pre = Math.max(0, pre - 1);
-      else if (integration > 0 && INTEGRATION_POINTS.get(name) === root) integration--;
+      else if (open > 0) {
+        points.set(name, open - 1);
+        integration--;
+      }
       const depth = hidden.get(name) ?? 0;
       if (depth > 0) {
         hidden.set(name, depth - 1);
         hiddenDepth--;
-        if (foreign() === 0) integration = 0;
+        if (foreign() === 0) {
+          points.clear();
+          integration = 0;
+        }
         continue;
       }
       blockFor(name);
@@ -636,8 +658,14 @@ export function emailTextWithin(input: string, limit: number): { text: string; s
 
     const inForeign = foreign() > 0;
     if (inForeign && integration === 0 && BREAKOUT.has(name)) breakOut();
-    else if (inForeign && INTEGRATION_POINTS.get(name) === root && !selfClosed) integration++;
+    else if (inForeign && INTEGRATION_POINTS.get(name) === root && !selfClosed) {
+      points.set(name, (points.get(name) ?? 0) + 1);
+      integration++;
+    }
     if (inHead && !HEAD_CONTENT.has(name)) inHead = false;
+    // A foreign `<title/>`, `<style/>` or `<script/>` holds nothing, as in a browser; in HTML, and in
+    // an integration point's HTML, the `/` means nothing and the element is raw text to its close.
+    if (RAW_TEXT.has(name) && inForeign && integration === 0 && selfClosed) continue;
     if (RAW_TEXT.has(name)) {
       const close = closingTag(lower, name, i);
       if (close < 0) break;

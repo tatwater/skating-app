@@ -1129,17 +1129,28 @@ characters it branches on, counting its steps.
 **Its review before push, 2026-12-14,** found four more. Reading `/>` as the tokenizer does made
 `<svg width=16 height=16/>`, which is valid HTML, an open `<svg>` that hid the rest of the email; a
 `/` just before an svg's or a math's `>` closes it again, erring toward showing words, and the start
-tags and the `</p>` and `</br>` that end foreign content in a browser end it here. Gmail's and Apple
-Mail's Indent wrap a person's own words in a `<blockquote>`; one that declares `border: none` is no
-quote unless it has `type=cite` or a `gmail_quote` class, and a quote's close pops only a quote.
-`inboundBody` converts at most five body caps of text and says it cut whenever it stopped (the worst
-case, 1 MB of quoted `<pre>` lines, needed a 40 MB heap and now needs 8 MB; at 4 MB, 192 MB and now
-12 MB). `parse5` is now a test dependency: a property test holds `scanTag` to its tokenizer and the
-words shown to its tree, for the documents its comment lists. Two differences are known limits:
-character references inside attribute values are not decoded (so `class="yahoo&#95;quoted"` is not a
-wrapper, erring toward showing), and quote depth follows `<blockquote>` tags, not the open-element
-stack, so in malformed mail where an ancestor's end tag would close a quote in a browser, later
-words can be marked quoted (they stay in the body, behind the fold).
+tags and the `</p>` and `</br>` that end foreign content in a browser end it here, except inside an
+integration point, which only its own end tag closes. A self-closed `<title/>`, `<style/>` or
+`<script/>` inside an svg or a math holds nothing, as in a browser (in HTML it is still raw text to
+its close). What foreign content holds before a breakout never shows, except in two shapes where a
+browser ignores an end tag and this does not: an integration point's own end tag met while HTML
+inside it is still open, and `<math><mi><desc/></mi><p>`. Gmail's and Apple Mail's Indent wrap a
+person's own words in a `<blockquote>`; one that declares `border: none` is no quote unless it has
+`type=cite` or a `gmail_quote` class, and a quote's close pops only a quote. `inboundBody` converts
+at most five body caps of text and says it cut whenever it stopped, which can be when all that lay
+past the limit was line breaks or trailing spaces, and is never a false no when words were lost; the
+text dropped after conversion is blank-line runs, edge spaces and the characters the cleaning step
+removes. A megabyte of quoted `<pre>` lines needed a 40 MB heap and now needs about 12 MB, building
+the input included; the worst case is now one long run of text, about 24 MB at a megabyte, linear
+and unchanged from before, since a run is decoded whole before it is cut, and the stacks of open
+quotes and wrappers grow with the number of tags, not the limit. `parse5` is now a test dependency:
+a property test holds `scanTag` to its tokenizer and the words shown to its tree, for the documents
+its comment lists. Three differences are known limits: character references inside attribute values
+are not decoded (so `class="yahoo&#95;quoted"` is not a wrapper, erring toward showing); quote depth
+follows `<blockquote>` tags, not the open-element stack, so in malformed mail where an ancestor's
+end tag would close a quote in a browser, later words can be marked quoted (they stay in the body,
+behind the fold); and a `<head>` start tag met again in the body starts a head here, where a browser
+ignores it.
 
 // B06: the erase (`eraseTicketsOf`) still pages a ticket's messages by count, sized for notes and
 replies. B06-4, which writes the first emailed messages onto app tickets, re-bounds that page by

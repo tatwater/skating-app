@@ -86,9 +86,10 @@ export function storedMessageId(raw: string | null | undefined): string | null {
  * any word in them is that word's kept text plus what is later taken out of it — trailing spaces,
  * blank lines past the first, characters the cleaning step removes; quote marks are added after,
  * not counted. For a word that would have been kept to be lost, four characters of that would have
- * to be taken out for every one kept ahead of it, which no person's email does; and it bounds what
- * the conversion holds (a megabyte of quoted one-character lines needed about 48 MB) to a few
- * megabytes.
+ * to be taken out for every one kept ahead of it, which no person's email does. It bounds what a
+ * line-heavy email costs: a megabyte of quoted `<pre>` lines needs about 12 MB, building the input
+ * included. The worst case is now one long run of text (about 24 MB at a megabyte, linear, as before
+ * the limit), since a run is decoded whole before it is cut.
  */
 export const INBOUND_HTML_TEXT_LIMIT = 5 * MAX_INBOUND_BODY_LENGTH;
 
@@ -98,9 +99,10 @@ export const INBOUND_HTML_TEXT_LIMIT = 5 * MAX_INBOUND_BODY_LENGTH;
  * never stored). Either takes the body's one cleaning step ({@link cleanBodyText}: line breaks read
  * as LF; controls, bidi controls, the BOM and lone surrogates removed; for HTML, after its
  * references are decoded). Trimmed, then cut to {@link MAX_INBOUND_BODY_LENGTH} from the end, so
- * the quoted tail goes before the new words ({@link cutEmailBody}). `cut` says whether anything was
- * lost: the cut, or a conversion that stopped before the email's end, even when what it read then
- * shrank under the cap. Never throws.
+ * the quoted tail goes before the new words ({@link cutEmailBody}). `cut` says whether anything may
+ * have been lost: the cut, or a conversion that stopped before the email's end, even when what it
+ * read then shrank under the cap. So it can be true when all that lay past the limit was line breaks
+ * or trailing spaces; it is never false when words were lost. Never throws.
  */
 export function inboundBody(parts: { text?: unknown; html?: unknown }): {
   body: string;
