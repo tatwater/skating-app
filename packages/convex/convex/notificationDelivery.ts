@@ -55,6 +55,7 @@ import { canReceiveNotifications } from './lib/auth';
 import { clerkEmailForSubject } from './lib/clerkEmail';
 import {
   type ExpoPushMessage,
+  expoErrorKind,
   getExpoPushReceipts,
   isDeviceNotRegistered,
   sendExpoPush,
@@ -352,12 +353,6 @@ function collapseId(key: string): string {
   return `${prefix}:${h.toString(16)}`.slice(0, COLLAPSE_ID_MAX);
 }
 
-/** An Expo error code as a kind (`DeviceNotRegistered`), never its message, which can name a token. */
-function expoErrorKind(result: { details?: { error?: string } }): string {
-  const code = result.details?.error;
-  return typeof code === 'string' && /^[A-Za-z]{1,40}$/.test(code) ? code : 'error';
-}
-
 /** `kind=n …` in the order first seen (`ok=4 DeviceNotRegistered=1`). */
 function kindList(tally: ReadonlyMap<string, number>): string {
   return [...tally].map(([k, n]) => `${k}=${n}`).join(' ');
@@ -445,7 +440,8 @@ export const deliverBatch = internalAction({
         } else {
           // Anything else here is ours to fix, not the device's — `InvalidCredentials` is what a
           // missing FCM key looks like, and a batch that silently pushed nothing would hide it.
-          console.warn(`Expo push ticket error: ${ticket.message}`);
+          // Its class, never its message, which can name the token.
+          console.warn(`Expo push ticket error: ${expoErrorKind(ticket)}`);
           pushErrors++;
           bump(tickets, expoErrorKind(ticket));
         }
@@ -681,7 +677,7 @@ export const checkPushReceipts = internalAction({
         dead.add(ticket.tokenId);
         deadVerdicts++;
       } else {
-        console.warn(`Expo push receipt error: ${receipt.message}`);
+        console.warn(`Expo push receipt error: ${expoErrorKind(receipt)}`);
         otherErrors++;
       }
     }

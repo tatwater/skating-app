@@ -663,12 +663,22 @@ describe('deliverTest', () => {
       token.includes('gone')
         ? { status: 'error', message: 'gone', details: { error: 'DeviceNotRegistered' } }
         : token.includes('flaky')
-          ? { status: 'error', message: 'MessageRateExceeded' }
+          ? {
+              status: 'error',
+              message: 'Rate exceeded for ExponentPushToken[flaky]',
+              details: { error: 'MessageRateExceeded' },
+            }
           : { status: 'ok', id: `ticket-${i}` };
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const { mailId } = await me.as.mutation(api.machineryNotifications.sendTest, {});
     await t.action(internal.machineryNotifications.deliverTest, { mailId, userId: me.id });
     expect((await t.run((ctx) => ctx.db.get(dead)))?.disabledAt).toBeGreaterThanOrEqual(NOW);
     expect(await t.run((ctx) => ctx.db.get(mailId))).toMatchObject({ pushes: 2, pushesOk: 0 });
+    // The failure is logged by its class, never by Expo's message, which can name the token.
+    const logged = warn.mock.calls.map((c) => c.map(String).join(' '));
+    expect(logged).toContain('Test push ticket error: MessageRateExceeded');
+    for (const l of logged) expect(l).not.toContain('ExponentPushToken');
+    warn.mockRestore();
     expect((await scheduled(t)).filter((j) => j.name.includes('checkPushReceipts'))).toEqual([]);
   });
 

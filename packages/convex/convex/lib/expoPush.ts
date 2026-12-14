@@ -130,6 +130,15 @@ export async function getExpoPushReceipts(
   return receipts;
 }
 
+/**
+ * An Expo error code as a kind (`DeviceNotRegistered`), never its message, which can name a token: the
+ * one form a ticket's or a receipt's error takes in a log line or a tally.
+ */
+export function expoErrorKind(result: { details?: { error?: string } }): string {
+  const code = result.details?.error;
+  return typeof code === 'string' && /^[A-Za-z]{1,40}$/.test(code) ? code : 'error';
+}
+
 /** Whether a ticket or receipt says the token is dead. */
 export function isDeviceNotRegistered(
   result: ExpoPushTicket | ExpoPushReceipt | undefined,

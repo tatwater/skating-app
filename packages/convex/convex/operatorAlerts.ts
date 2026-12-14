@@ -131,7 +131,7 @@ async function mailOperator(
   const to = process.env.OPERATOR_ALERT_EMAIL;
   if (!to) {
     console.warn(
-      `Operator alert skipped: OPERATOR_ALERT_EMAIL is unset — ${mail.subject}. (RESEND_API_KEY / RESEND_FROM_EMAIL are checked in lib/resend.)`,
+      `Operator alert skipped (${mail.context}): OPERATOR_ALERT_EMAIL is unset. (RESEND_API_KEY / RESEND_FROM_EMAIL are checked in lib/resend.)`,
     );
     return { recipients: 0, accepted: 0 };
   }
@@ -303,7 +303,8 @@ export const broadcastToStaff = internalAction({
     // same email — itself refused if it is the support address.
     const missing = [...unaddressed.values()].reduce((a, b) => a + b, 0);
     if (missing + skipped === staff.length) {
-      console.warn(`${BROADCAST_TO_OPERATOR_LOG} — ${subject}`);
+      // The mail's kind, never its subject (B06): a log carries classes, not words.
+      console.warn(`${BROADCAST_TO_OPERATOR_LOG} (${kind ?? 'unrecorded'})`);
       const out = await mailOperator(ctx, { subject, html, text, context: 'operator broadcast' });
       await recordStaffMail(ctx, kind, { ...out, ref, sentTo: 'operator' });
       return { recipients: out.recipients, sent: out.accepted, operator: true };

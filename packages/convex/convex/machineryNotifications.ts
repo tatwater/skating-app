@@ -62,7 +62,12 @@ import {
 import { composed, writeAudit } from './lib/audit';
 import { requireCapability } from './lib/auth';
 import { clerkEmailForSubject } from './lib/clerkEmail';
-import { type ExpoPushMessage, isDeviceNotRegistered, sendExpoPush } from './lib/expoPush';
+import {
+  type ExpoPushMessage,
+  expoErrorKind,
+  isDeviceNotRegistered,
+  sendExpoPush,
+} from './lib/expoPush';
 import { dayTotalsOf, notificationDayOf } from './lib/notificationDays';
 import { sendEmail } from './lib/resend';
 import { recordStaffEmail, staffEmailCount } from './lib/staffEmails';
@@ -428,7 +433,8 @@ export const deliverTest = internalAction({
           } else if (isDeviceNotRegistered(ticket)) {
             dead.push(owner.tokenId);
           } else {
-            console.warn(`Test push ticket error: ${ticket.message}`);
+            // Its class, never its message, which can name the token.
+            console.warn(`Test push ticket error: ${expoErrorKind(ticket)}`);
           }
         });
         if (dead.length > 0) {

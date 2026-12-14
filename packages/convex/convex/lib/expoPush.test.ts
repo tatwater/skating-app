@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import {
   chunk,
+  expoErrorKind,
   getExpoPushReceipts,
   isDeviceNotRegistered,
   isExpoPushToken,
@@ -140,5 +141,13 @@ describe('expoPush', () => {
     ).toBe(false);
     expect(isDeviceNotRegistered({ status: 'ok', id: 'x' })).toBe(false);
     expect(isDeviceNotRegistered(undefined)).toBe(false);
+  });
+
+  test('expoErrorKind is the code, never the message, and a code that is not a word is "error"', () => {
+    const message = '"ExponentPushToken[abc]" is not a registered push notification recipient';
+    expect(expoErrorKind({ details: { error: 'InvalidCredentials' } })).toBe('InvalidCredentials');
+    expect(expoErrorKind({ details: { error: message } })).toBe('error');
+    expect(expoErrorKind({ details: {} })).toBe('error');
+    expect(expoErrorKind({})).toBe('error');
   });
 });

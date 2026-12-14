@@ -68,7 +68,10 @@ type SendOptions = {
   subject: string;
   html: string;
   text: string;
-  /** Named in the log line when the send is skipped or fails. */
+  /**
+   * Named in the log line when the send is skipped or fails: a fixed tag (`support reply`,
+   * `data export`), never built from the message. It is the only thing about the email a log carries.
+   */
   context: string;
   /**
    * Extra message headers. Skater-facing mail sets `List-Unsubscribe` (+ `-Post`) here so a mail
@@ -111,8 +114,10 @@ export async function sendEmailOutcome(opts: SendOptions): Promise<SendOutcome> 
   const key = process.env.RESEND_API_KEY;
   const from = opts.from !== undefined ? opts.from : process.env.RESEND_FROM_EMAIL;
   if (!key || !from || !opts.to) {
+    // The caller's `context` (a fixed tag) and nothing from the message: a support reply's subject is
+    // a stranger's words (B06), and no log line carries a subject, an address or a body.
     console.warn(
-      `${opts.context} email skipped (Resend env not configured): ${opts.subject} — set RESEND_API_KEY / ${opts.from !== undefined ? 'the sender' : 'RESEND_FROM_EMAIL'} to enable.`,
+      `${opts.context} email skipped (Resend env not configured) — set RESEND_API_KEY / ${opts.from !== undefined ? 'the sender' : 'RESEND_FROM_EMAIL'} to enable.`,
     );
     return { kind: 'rejected', code: 'unconfigured' };
   }

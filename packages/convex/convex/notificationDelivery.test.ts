@@ -450,17 +450,23 @@ describe('notificationDelivery', () => {
           data: [
             {
               status: 'error',
-              message: 'no FCM key',
+              message: 'no FCM key for ExponentPushToken[p]',
               details: { error: 'InvalidCredentials' },
             },
           ],
         },
       },
     ]);
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const result = await t.action(internal.notificationDelivery.deliverBatch, {
       notificationIds: [flag],
     });
     expect(result).toMatchObject({ pushMessages: 1, pushed: 0, deadTokens: 0 });
+    // Logged by its class, never by Expo's message, which can name the token (the push's `to`).
+    const logged = warn.mock.calls.map((c) => c.map(String).join(' '));
+    expect(logged).toContain('Expo push ticket error: InvalidCredentials');
+    for (const l of logged) expect(l).not.toContain('ExponentPushToken');
+    warn.mockRestore();
     expect((await t.run((ctx) => ctx.db.get(flag)))?.pushedAt).toBeUndefined();
     const tokens = await t.run((ctx) => ctx.db.query('pushTokens').collect());
     expect(tokens[0]?.disabledAt).toBeUndefined();
@@ -543,18 +549,23 @@ describe('notificationDelivery', () => {
           data: {
             t1: {
               status: 'error',
-              message: 'APNs hiccup',
+              message: 'APNs hiccup for ExponentPushToken[p]',
               details: { error: 'MessageRateExceeded' },
             },
           },
         },
       },
     ]);
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const result = await t.action(internal.notificationDelivery.checkPushReceipts, {
       tickets: [{ id: 't1', tokenId: tokenId as Id<'pushTokens'> }],
       sentAt: Date.now() + 1,
     });
     expect(result).toEqual({ checked: 1, errors: 1, deadTokens: 0 });
+    const logged = warn.mock.calls.map((c) => c.map(String).join(' '));
+    expect(logged).toContain('Expo push receipt error: MessageRateExceeded');
+    for (const l of logged) expect(l).not.toContain('ExponentPushToken');
+    warn.mockRestore();
     expect(
       (await t.run((ctx) => ctx.db.get(tokenId as Id<'pushTokens'>)))?.disabledAt,
     ).toBeUndefined();

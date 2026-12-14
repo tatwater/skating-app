@@ -88,6 +88,38 @@ describe('sendEmail (never throws, never sends without a provider)', () => {
     expect(fetchImpl).not.toHaveBeenCalled();
   });
 
+  test('a skip logs its tag and nothing from the message: no subject, address or body', async () => {
+    // A support reply's subject is a stranger's words (B06). Each unconfigured shape, each send.
+    const secret = {
+      ...mail,
+      to: 'sam.person@example.test',
+      subject: 'Re: my lost skates Zq7',
+      html: '<p>body words Hx3</p>',
+      text: 'body words Hx3',
+      context: 'support reply',
+    };
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    vi.stubGlobal('fetch', vi.fn());
+    vi.stubEnv('RESEND_API_KEY', '');
+    expect(await sendEmailOutcome(secret)).toEqual({ kind: 'rejected', code: 'unconfigured' });
+    vi.stubEnv('RESEND_API_KEY', 're_test');
+    expect(await sendEmailOutcome({ ...secret, from: '' })).toEqual({
+      kind: 'rejected',
+      code: 'unconfigured',
+    });
+    vi.stubEnv('RESEND_FROM_EMAIL', '');
+    expect(await sendEmail(secret)).toBe(false);
+    const logged = warn.mock.calls.map((c) => c.map(String).join(' '));
+    expect(logged).toHaveLength(3);
+    for (const line of logged) {
+      expect(line.startsWith('support reply email skipped (Resend env not configured)')).toBe(true);
+      for (const word of ['Zq7', 'Hx3', 'sam.person', '@', 'lost skates']) {
+        expect(line).not.toContain(word);
+      }
+    }
+    warn.mockRestore();
+  });
+
   test('an empty recipient is a skip, not a request', async () => {
     const fetchImpl = vi.fn();
     vi.stubGlobal('fetch', fetchImpl);
