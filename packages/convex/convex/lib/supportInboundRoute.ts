@@ -2,7 +2,8 @@
  * **`POST /resend-inbound`** (B06-2, plan §3.1–§3.3): the webhook's handler, routed in `http.ts`.
  *
  * 1. Verified first (`lib/resendWebhook.ts`): an unset or malformed secret is a 500, a refused
- *    signature or stale timestamp a 400; nothing in the body is believed before that.
+ *    signature or stale timestamp a 400, and so is a request missing a signature header, refused
+ *    before its body is read; nothing in the body is believed before that.
  * 2. Any other event, or a payload this can't read: 200, ignored.
  * 3. **Routing** (D431): with `SUPPORT_INBOUND_EMAIL` unset nothing is routed to support; otherwise
  *    an email is support's only when its `to`, `cc` or `received_for` holds this deployment's own

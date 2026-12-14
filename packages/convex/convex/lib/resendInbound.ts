@@ -108,9 +108,13 @@ function headerValues(key: string, value: unknown): string[] {
   return out;
 }
 
-/** The headers object, names lowercased and trimmed, string values (or lists of them) only, bounded. */
+/**
+ * The headers object, names lowercased and trimmed, string values (or lists of them) only, bounded.
+ * Built on no prototype, so a header named `constructor` or `toString` finds no inherited member
+ * where its earlier values should be, and every name a reader asks for is the email's own or absent.
+ */
 function headersOf(raw: unknown): Record<string, string | string[]> {
-  const out: Record<string, string | string[]> = {};
+  const out: Record<string, string | string[]> = Object.create(null);
   if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) return out;
   let n = 0;
   for (const [name, value] of Object.entries(raw as Record<string, unknown>)) {
@@ -224,6 +228,8 @@ async function tryFetch(
     const response = await fetch(url, {
       method: 'GET',
       headers: { Authorization: `Bearer ${key}`, Accept: 'application/json' },
+      // Never followed: a redirect would carry the Authorization header wherever it pointed.
+      redirect: 'error',
       signal: controller.signal,
     });
     return { ok: true, response, done: () => clearTimeout(timer) };

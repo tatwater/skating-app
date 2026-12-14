@@ -83,6 +83,30 @@ describe('verifySvixRequest', () => {
     }
   });
 
+  test('a request missing any of the three signature headers is a 400 before its body is read', async () => {
+    for (const missing of ['svix-id', 'svix-timestamp', 'svix-signature']) {
+      const signedOne = request({ a: 1 });
+      const headers = new Headers(signedOne.headers);
+      headers.delete(missing);
+      const r = new Request(signedOne.url, { method: 'POST', headers, body: '{"a":1}' });
+      expect(await refusal(verifySvixRequest(r, SECRET, 'S'))).toEqual({
+        status: 400,
+        message: 'signature rejected',
+      });
+      expect(r.bodyUsed, missing).toBe(false);
+    }
+    // One that is only blank counts as missing; a whole signed request is still read and verified.
+    const blank = request({ a: 1 });
+    const headers = new Headers(blank.headers);
+    headers.set('svix-signature', '  ');
+    const r = new Request(blank.url, { method: 'POST', headers, body: '{"a":1}' });
+    expect((await refusal(verifySvixRequest(r, SECRET, 'S'))).status).toBe(400);
+    expect(r.bodyUsed).toBe(false);
+    const whole = request({ a: 1 });
+    expect(await verifySvixRequest(whole, SECRET, 'S')).toEqual({ a: 1 });
+    expect(whole.bodyUsed).toBe(true);
+  });
+
   test('verifyResendWebhook reads RESEND_WEBHOOK_SECRET by default', async () => {
     vi.stubEnv('RESEND_WEBHOOK_SECRET', '');
     expect(await refusal(verifyResendWebhook(request({})))).toEqual({

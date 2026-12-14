@@ -84,6 +84,25 @@ describe('fetchReceivedEmail', () => {
     });
   });
 
+  test('a redirect is never followed: asked for as an error, a 3xx is a class and nothing more is fetched', async () => {
+    respond = () => new Response('', { status: 200 });
+    await fetchReceivedEmail(ID, KEY, { sleep });
+    expect(calls[0]?.init?.redirect).toBe('error');
+    calls = [];
+    respond = () =>
+      new Response('', { status: 302, headers: { location: 'https://elsewhere.example/steal' } });
+    expect(await fetchReceivedEmail(ID, KEY, { sleep })).toEqual({
+      ok: false,
+      error: 'http',
+      status: 302,
+    });
+    expect(calls).toHaveLength(1);
+    expect(calls.map((c) => c.url).join(' ')).not.toContain('elsewhere');
+    // What a real fetch does with `redirect: 'error'`: it throws, which is a network failure.
+    respond = () => Promise.reject(new TypeError('fetch failed: redirect'));
+    expect(await fetchReceivedEmail(ID, KEY, { sleep })).toEqual({ ok: false, error: 'network' });
+  });
+
   test('reads the deployment’s key when none is passed; with none set, nothing is fetched', async () => {
     vi.stubEnv('RESEND_INBOUND_API_KEY', KEY);
     await fetchReceivedEmail(ID);
@@ -276,6 +295,28 @@ describe('parseReceivedEmail', () => {
     });
     const many = Object.fromEntries(Array.from({ length: 500 }, (_, i) => [`h${i}`, 'v']));
     expect(Object.keys(parseReceivedEmail({ headers: many })?.headers ?? {})).toHaveLength(400);
+  });
+
+  test('headers named like an object’s own members are the email’s values, never inherited ones', () => {
+    const raw: Record<string, unknown> = {
+      Constructor: 'a',
+      constructor: 'b',
+      toString: 'c',
+      hasOwnProperty: 'd',
+      valueOf: ['e', 'f'],
+    };
+    Object.defineProperty(raw, '__proto__', { value: 'p', enumerable: true });
+    const headers = parseReceivedEmail({ headers: raw })?.headers as Record<string, unknown>;
+    expect(Object.getPrototypeOf(headers)).toBeNull();
+    expect(headers.constructor).toEqual(['a', 'b']);
+    expect(headers.tostring).toBe('c');
+    expect(headers.hasownproperty).toBe('d');
+    expect(headers.valueof).toEqual(['e', 'f']);
+    expect(Object.keys(headers)).toEqual(['constructor', 'tostring', 'hasownproperty', 'valueof']);
+    // A name nobody sent reads as absent, inherited or not.
+    for (const name of ['from', 'subject', 'tostring2', 'isPrototypeOf']) {
+      expect(headers[name]).toBeUndefined();
+    }
   });
 
   test('a References past the value limit keeps its newest ids; another long header is still left out', () => {

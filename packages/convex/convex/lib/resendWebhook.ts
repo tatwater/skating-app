@@ -37,7 +37,8 @@ export class SvixWebhookError extends Error {
  * **A Svix-signed request, verified**: the payload it carried, parsed, once its signature over the
  * raw body (read once) passed. Throws {@link SvixWebhookError}: 500 for an unset or malformed secret
  * (`secretName` names it in the message, never its value), 400 for a signature, timestamp or body the
- * verifier refuses.
+ * verifier refuses — and for a request missing one of the three signature headers, before its body
+ * is read.
  */
 export async function verifySvixRequest(
   request: Request,
@@ -59,6 +60,11 @@ export async function verifySvixRequest(
     'webhook-timestamp': request.headers.get('svix-timestamp') ?? '',
     'webhook-signature': request.headers.get('svix-signature') ?? '',
   };
+  // A request missing any of the three is refused before its body is read: it can never verify, and
+  // an unsigned stranger never gets to make us read what it sent.
+  if (Object.values(headers).some((h) => h.trim() === '')) {
+    throw new SvixWebhookError('signature rejected', 400);
+  }
   const body = await request.text();
   try {
     return webhook.verify(body, headers);
