@@ -18,12 +18,18 @@ import {
   BODY_FEATURE_TYPES as CORE_BODY_FEATURE_TYPES,
   CRON_FAILURE_CAUSES as CORE_CRON_FAILURE_CAUSES,
   DORMANCY_REASONS as CORE_DORMANCY_REASONS,
+  EMAIL_AUTH_RESULTS as CORE_EMAIL_AUTH_RESULTS,
+  INBOUND_AUTOMATED as CORE_INBOUND_AUTOMATED,
+  INBOUND_VIAS as CORE_INBOUND_VIAS,
   NOTIFICATION_PREF_DEFAULTS as CORE_NOTIFICATION_PREF_DEFAULTS,
   NOTIFICATION_PREF_KEYS as CORE_NOTIFICATION_PREF_KEYS,
   NOTIFICATION_TYPES as CORE_NOTIFICATION_TYPES,
   PUBLIC_ACCESS_VERDICTS as CORE_PUBLIC_ACCESS_VERDICTS,
   REMOVAL_REASONS as CORE_REMOVAL_REASONS,
   SATELLITE_IMAGERY_MODES as CORE_SATELLITE_IMAGERY_MODES,
+  SUPPORT_INBOUND_DROP_REASONS as CORE_SUPPORT_INBOUND_DROP_REASONS,
+  SUPPORT_INBOUND_OUTCOMES as CORE_SUPPORT_INBOUND_OUTCOMES,
+  TICKET_ORIGINS as CORE_TICKET_ORIGINS,
   HAZARD_VERDICTS,
 } from '@skating/core';
 
@@ -566,6 +572,28 @@ export const MODERATION_TARGET_TYPES = [
 export const SUPPORT_CATEGORIES = ['bug', 'account', 'safety', 'other', 'feedback'] as const;
 export type SupportCategory = (typeof SUPPORT_CATEGORIES)[number];
 export const SUPPORT_STATUSES = ['open', 'in_progress', 'resolved'] as const;
+
+/**
+ * **The email lane's vocabulary** (B06, D428, D431) — re-exported from `@skating/core`, not defined
+ * here, so the console that shows them and the schema that stores them hold one list. All but one:
+ *
+ * - `TICKET_ORIGINS` — a ticket's door; absent on a stored ticket means `app` (read through
+ *   `lib/supportLookups.ticketOrigin`, never raw).
+ * - `EMAIL_AUTH_RESULTS` — the provider's DMARC result on the email that opened a ticket.
+ * - `SUPPORT_MESSAGE_KINDS` — **defined here**, not in core: a staffer's `note` or `reply`, or an
+ *   `inbound` answer the person emailed into the ticket (which never has an author).
+ * - `INBOUND_VIAS`, `INBOUND_AUTOMATED` — how an inbound message was matched, and what an automated
+ *   one was.
+ * - `SUPPORT_INBOUND_OUTCOMES`, `SUPPORT_INBOUND_DROP_REASONS` — the ledger's (`supportInbound`).
+ */
+export const TICKET_ORIGINS = CORE_TICKET_ORIGINS;
+export const EMAIL_AUTH_RESULTS = CORE_EMAIL_AUTH_RESULTS;
+export const SUPPORT_MESSAGE_KINDS = ['note', 'reply', 'inbound'] as const;
+export type SupportMessageKind = (typeof SUPPORT_MESSAGE_KINDS)[number];
+export const INBOUND_VIAS = CORE_INBOUND_VIAS;
+export const INBOUND_AUTOMATED = CORE_INBOUND_AUTOMATED;
+export const SUPPORT_INBOUND_OUTCOMES = CORE_SUPPORT_INBOUND_OUTCOMES;
+export const SUPPORT_INBOUND_DROP_REASONS = CORE_SUPPORT_INBOUND_DROP_REASONS;
 
 /**
  * Data-export bundle lifecycle (D33/D62, A03). `building` is a real state rather than an

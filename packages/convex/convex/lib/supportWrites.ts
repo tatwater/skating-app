@@ -74,17 +74,28 @@ export async function resolveTicketImpl(
   return actionId;
 }
 
-/** The ticket open again, its item reopened in place; returns the `reopen_ticket` row. */
+/** What {@link reopenTicketImpl} throws for an undo with no actor: a bug, never data. */
+export const REOPEN_UNDO_ACTOR_ERROR = 'support: an undo is always run by someone on staff';
+
+/**
+ * The ticket open again, its item reopened in place; returns the `reopen_ticket` row. `actor` is
+ * `null` for the one reopen nobody on staff makes — a person's emailed answer to a resolved ticket
+ * (`lib/supportInbound`, B06-2, plan §5.3): its row has no actor and says `via: 'inboundEmail'` in its
+ * metadata, and it offers no undo (nobody on staff did it, and Resolve is right there). An undo is
+ * always someone's, so one with no actor throws rather than skip the undo's rule.
+ */
 export async function reopenTicketImpl(
   ctx: MutationCtx,
-  actor: Actor,
-  args: { ticketId: Id<'supportTickets'>; now: number; asUndo?: boolean },
+  actor: Actor | null,
+  args: { ticketId: Id<'supportTickets'>; now: number; asUndo?: boolean; via?: 'inboundEmail' },
 ): Promise<Id<'moderationActions'>> {
-  const { ticket } = args.asUndo
-    ? await assertSupportUndo(ctx, actor, 'reopen', args.ticketId, undefined, args.now)
-    : { ticket: (await ctx.db.get(args.ticketId)) as Doc<'supportTickets'> };
+  if (args.asUndo && actor === null) throw new Error(REOPEN_UNDO_ACTOR_ERROR);
+  const { ticket } =
+    args.asUndo && actor !== null
+      ? await assertSupportUndo(ctx, actor, 'reopen', args.ticketId, undefined, args.now)
+      : { ticket: (await ctx.db.get(args.ticketId)) as Doc<'supportTickets'> };
   const actionId = await writeAudit(ctx, {
-    actorId: actor._id,
+    ...(actor !== null ? { actorId: actor._id } : {}),
     action: 'reopen_ticket',
     targetType: 'supportTicket',
     targetId: args.ticketId,
@@ -98,6 +109,7 @@ export async function reopenTicketImpl(
           : {}),
       },
       reasonDefaulted: true,
+      ...(args.via !== undefined ? { via: args.via } : {}),
     },
     createdAt: args.now,
   });

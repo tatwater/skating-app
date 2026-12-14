@@ -10,9 +10,15 @@
  * The person who filed the ticket gets the replies that reached them in their data export, and never a
  * note; erasing their account erases every message on their tickets with the tickets.
  *
- * **The address is never stored.** A reply is sent to `profiles.email`, else to the Clerk address of
- * the ticket's Clerk subject — so a ticket filed before the person had a profile is answered — resolved
- * when it is sent (`support.sendReply`), never kept on the row.
+ * **An app ticket's address is never stored.** A reply is sent to `profiles.email`, else to the Clerk
+ * address of the ticket's Clerk subject — so a ticket filed before the person had a profile is
+ * answered — resolved when it is sent (`support.sendReply`), never kept on the row. An emailed ticket
+ * (B06, D431) stores its sender's address (`supportTickets.fromEmail`), which is where its replies go.
+ *
+ * **An inbound message** (`kind: 'inbound'`, B06) — an answer the person emailed in — is a third kind
+ * on the thread with no author. Every rule here that is a note's or a reply's asks the kind first, so
+ * an inbound message is never removed, canceled, claimed, sent or watched, and its row never answers
+ * a client key.
  */
 
 import { MAX_SUPPORT_NOTE_LENGTH, MAX_SUPPORT_REPLY_LENGTH } from '@skating/core';
@@ -59,6 +65,8 @@ export const NOTE_NOT_REMOVED_REFUSAL = 'This note isn’t removed.';
 export const MESSAGE_GONE_REFUSAL = 'This message no longer exists.';
 /** A reply is canceled while it settles, never removed. */
 export const NOT_A_NOTE_REFUSAL = 'Only a note is removed; a reply is canceled while it settles.';
+/** An answer the person emailed in (B06) is theirs: no staffer removes or undoes it. */
+export const INBOUND_KEPT_REFUSAL = 'An answer emailed in stays on the thread.';
 export const TICKET_GONE_REFUSAL = 'Ticket not found';
 /** `whoRefusal`'s words for a ticket's Reopen while it is open (`lib/inboxRules`). */
 export const TICKET_OPEN_REFUSAL = 'This ticket is still open.';
@@ -96,10 +104,49 @@ export async function messageByClientKey(
     )
     .first();
   if (!earlier) return null;
+  // An inbound message carries no client key, so it can't be found here; if one ever did, it is
+  // another kind with no author — refused like any other request's key.
   if (earlier.kind !== args.kind || earlier.authorId !== args.authorId) {
     throw new ConvexError(CLIENT_KEY_TAKEN_REFUSAL);
   }
   return earlier;
+}
+
+/** A staffer's note or reply as it is written: its author always (an `inbound` message never has one). */
+export type StaffMessageRow = Omit<
+  Doc<'supportMessages'>,
+  | '_id'
+  | '_creationTime'
+  | 'kind'
+  | 'authorId'
+  | 'fromEmail'
+  | 'via'
+  | 'automated'
+  | 'emailMessageId'
+  | 'bodyCut'
+  | 'attachmentsDropped'
+  | 'opening'
+> & { kind: 'note' | 'reply'; authorId: Id<'profiles'> };
+
+/** What {@link insertStaffMessage} throws for a note or reply with no author: a bug, never data. */
+export const STAFF_MESSAGE_AUTHOR_ERROR =
+  'support: a note or a reply is always written with its author';
+
+/**
+ * **The one writer of a note or a reply** (B06): `authorId` became optional when inbound messages
+ * arrived, and a note or reply without its author would read as "A former staffer" for good — so it
+ * is asserted here, at run time as well as by the type, and the row carries none of an inbound
+ * message's fields. `packages/guards`' `supportMessageWriters` holds every insert to this one.
+ */
+export async function insertStaffMessage(
+  ctx: MutationCtx,
+  row: StaffMessageRow,
+): Promise<Id<'supportMessages'>> {
+  const { kind, authorId } = row as { kind: unknown; authorId: unknown };
+  if ((kind !== 'note' && kind !== 'reply') || typeof authorId !== 'string' || authorId === '') {
+    throw new Error(STAFF_MESSAGE_AUTHOR_ERROR);
+  }
+  return ctx.db.insert('supportMessages', row);
 }
 
 /** What the write says of an empty note or reply, and of one past its cap. */
@@ -243,6 +290,8 @@ function messageStateRefusal(
   now: number,
 ): string | null {
   if (!message) return MESSAGE_GONE_REFUSAL;
+  // An answer emailed in (B06) is no staffer's to remove, restore or cancel, whatever row names it.
+  if (message.kind === 'inbound') return INBOUND_KEPT_REFUSAL;
   switch (verb) {
     case 'removeNote':
       return message.removedAt !== undefined ? NOTE_REMOVED_REFUSAL : null;
@@ -304,13 +353,17 @@ export const THREAD_MESSAGES = 100;
  * has none left (so a ticket with hundreds of notes takes several passes, never an orphaned note), and
  * the stage says "more" until every ticket is gone. A reply still settling goes with its row; its send
  * finds nothing and sends nothing. The audit rows stay (D62: the trail survives), holding only the
- * verbs' default reasons and the messages' ids.
+ * verbs' default reasons and the messages' ids. Its message page is counted in rows, not bytes, and
+ * is re-bounded by what a message can weigh in the same PR as the first writer of emailed messages on
+ * app tickets, which proves it on a backend.
  */
 export async function eraseTicketsOf(
   ctx: MutationCtx,
   clerkUserId: string,
   size: number,
 ): Promise<{ deleted: number; more: boolean }> {
+  // A concrete subject: an emailed ticket has none (D430), so this never erases one — the erase by
+  // address (`by_from_email_created`) is its own read.
   const tickets = await ctx.db
     .query('supportTickets')
     .withIndex('by_clerk_user_created', (q) => q.eq('clerkUserId', clerkUserId))
@@ -321,7 +374,8 @@ export async function eraseTicketsOf(
   let more = tickets.length >= size;
   const gone: Doc<'supportTickets'>[] = [];
   for (const ticket of tickets) {
-    // One more than the room left, to learn whether the ticket keeps messages past this pass.
+    // One more than the room left, to learn whether the ticket keeps messages past this pass. Every
+    // kind goes: notes, replies, and any answer emailed into the ticket (`inbound`, B06).
     const messages = await ctx.db
       .query('supportMessages')
       .withIndex('by_ticket_created', (q) => q.eq('ticketId', ticket._id))
@@ -353,7 +407,7 @@ export async function eraseTicketsOf(
 export const EXPORT_TICKETS = 200;
 export const EXPORT_MESSAGES_READ = 400;
 /** What the support part of an export may read at its worst, inside the export's own read. */
-const EXPORT_SUPPORT_BUDGET = 8 * 1024 * 1024;
+export const EXPORT_SUPPORT_BUDGET = 8 * 1024 * 1024;
 
 /** A ticket as its filer's export carries it: their words, its state, and the replies they were sent. */
 export type ExportedTicket = {
@@ -385,8 +439,10 @@ export async function exportTicketsOf(
   clerkUserId: string,
 ): Promise<{ tickets: ExportedTicket[]; capped: boolean }> {
   const budget = new ReadBudget(EXPORT_SUPPORT_BUDGET);
+  // Through a concrete Clerk subject, so only app tickets (an emailed ticket has none, D430, and is
+  // not in a person's export, D439) — each reserved at a ticket's worst, settled at what it weighs.
   const asked = Math.min(EXPORT_TICKETS + 1, budget.rows('supportTicket'));
-  const rows = await budget.take('supportTicket', asked, (n) =>
+  const rows = await budget.takeWeighed('supportTicket', asked, (n) =>
     ctx.db
       .query('supportTickets')
       .withIndex('by_clerk_user_created', (q) => q.eq('clerkUserId', clerkUserId))
@@ -398,19 +454,9 @@ export async function exportTicketsOf(
   let read = 0;
   const tickets: ExportedTicket[] = [];
   for (const t of rows.slice(0, EXPORT_TICKETS)) {
-    // One past the room, to learn whether the ticket holds more than this export reads of it.
-    const room = Math.min(EXPORT_MESSAGES_READ - read, budget.rows('supportMessage') - 1);
-    const messages =
-      room > 0
-        ? await budget.take('supportMessage', room + 1, (n) =>
-            ctx.db
-              .query('supportMessages')
-              .withIndex('by_ticket_created', (q) => q.eq('ticketId', t._id))
-              .take(n),
-          )
-        : [];
-    const kept = messages.slice(0, Math.max(0, room));
-    if (room <= 0 || messages.length > kept.length) capped = true;
+    const thread = await exportMessagesOf(ctx, budget, t._id, EXPORT_MESSAGES_READ - read);
+    const kept = thread.messages;
+    if (thread.capped) capped = true;
     read += kept.length;
     tickets.push({
       ticketId: t._id,
@@ -421,6 +467,8 @@ export async function exportTicketsOf(
       resolvedAt: t.resolvedAt ?? null,
       context: t.context ?? null,
       replies: kept.flatMap((m): ExportedTicket['replies'] =>
+        // B06 seam (answers out, D439): an `inbound` message — the person's own answer emailed into
+        // this app ticket — joins their export here; until then it is skipped with the notes.
         m.kind !== 'reply'
           ? []
           : m.status === 'sent'
@@ -432,6 +480,77 @@ export async function exportTicketsOf(
     });
   }
   return { tickets, capped };
+}
+
+/** Where a ticket's export read stands: past this message, its ties on `createdAt` first or not. */
+type ExportCursor = { createdAt: number; creationTime: number; ties: boolean };
+
+/**
+ * Up to `n` of a ticket's messages, oldest first, past `after` (`by_ticket_created`, whose last key is
+ * `_creationTime`): the rest of its ties on `createdAt`, or those written later.
+ */
+function messagesPast(
+  ctx: QueryCtx,
+  ticketId: Id<'supportTickets'>,
+  after: ExportCursor | null,
+  n: number,
+): Promise<Doc<'supportMessages'>[]> {
+  return ctx.db
+    .query('supportMessages')
+    .withIndex('by_ticket_created', (q) => {
+      const ticket = q.eq('ticketId', ticketId);
+      if (after === null) return ticket;
+      return after.ties
+        ? ticket.eq('createdAt', after.createdAt).gt('_creationTime', after.creationTime)
+        : ticket.gt('createdAt', after.createdAt);
+    })
+    .take(n);
+}
+
+/**
+ * **One ticket's messages, as its filer's export reads them** (B06): oldest first, at most `limit`,
+ * a page at a time. Each page asks for what the budget can hold at a message's worst — an emailed
+ * one's 77 KiB — so no read can pass it, and is settled at what it really read
+ * (`ReadBudget.takeWeighed`), so a ticket of short notes and replies pages on while real bytes
+ * remain instead of stopping at the worst case's count. Each page asks one past its room, to learn
+ * whether the ticket holds more; `capped` when it does, or when the room ran out before that was
+ * known.
+ */
+export async function exportMessagesOf(
+  ctx: QueryCtx,
+  budget: ReadBudget,
+  ticketId: Id<'supportTickets'>,
+  limit: number,
+): Promise<{ messages: Doc<'supportMessages'>[]; capped: boolean }> {
+  const messages: Doc<'supportMessages'>[] = [];
+  let after = null as ExportCursor | null;
+  for (;;) {
+    const room = Math.min(limit - messages.length, budget.rows('supportMessage') - 1);
+    if (room <= 0) return { messages, capped: true };
+    const past: ExportCursor | null = after;
+    const page: Doc<'supportMessages'>[] = await budget.takeWeighed(
+      'supportMessage',
+      room + 1,
+      (n) => messagesPast(ctx, ticketId, past, n),
+    );
+    const kept = page.slice(0, room);
+    messages.push(...kept);
+    const last = kept.at(-1);
+    const next = page[room];
+    if (last !== undefined && next !== undefined) {
+      // More past this page: from its last message, through any ties it shares with the next.
+      after = {
+        createdAt: last.createdAt,
+        creationTime: last._creationTime,
+        ties: next.createdAt === last.createdAt,
+      };
+    } else if (past?.ties) {
+      // Its ties are read: on to the messages written after them.
+      after = { ...past, ties: false };
+    } else {
+      return { messages, capped: false };
+    }
+  }
 }
 
 /** The worst case of one message, for a caller sizing a read of them. */

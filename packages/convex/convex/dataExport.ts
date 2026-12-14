@@ -272,6 +272,8 @@ export const collect = internalQuery({
       // Not exported either: a delivery address mirrored from Clerk, which the person already has
       // and which a leaked bundle would otherwise pin to every row in it (A08 PR 3 / D174).
       email: _email,
+      // Nor its compare form (B06, D430): the same address trimmed and lowercased.
+      emailKey: _emailKey,
       ...exportableProfile
     } = profile;
 

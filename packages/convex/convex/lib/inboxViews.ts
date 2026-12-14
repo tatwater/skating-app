@@ -100,6 +100,7 @@ import {
   requestNames,
 } from './requestDecisions';
 import {
+  INBOUND_KEPT_REFUSAL,
   NOT_A_NOTE_REFUSAL,
   replyBlockedOf,
   supportUndoRefusal,
@@ -1737,7 +1738,8 @@ export async function itemView(r: InboxReader, item: Doc<'inboxItems'>): Promise
  * from the newest end, so a busy ticket shows its latest words and says the older ones were cut —
  * each charged at its worst, then each author, required (attribution never reads as "no one"). A
  * reply's `cancel` is the undo's own rule (`supportUndoRefusal`) for this viewer, over the rows read
- * here.
+ * here. An answer emailed in (`inbound`, B06) has no author to read — never a staffer, never "a former
+ * staffer" — no lever, and its own facts in `inbound`.
  */
 async function ticketThread(
   r: InboxReader,
@@ -1758,7 +1760,8 @@ async function ticketThread(
   const viewer = rows.length > 0 ? await r.must<'profiles'>('profile', r.viewerId) : null;
   const messages: SupportMessageView[] = [];
   for (const m of rows) {
-    const author = personRef(await r.must<'profiles'>('profile', m.authorId));
+    const inbound = m.kind === 'inbound';
+    const author = inbound ? null : personRef(await r.must<'profiles'>('profile', m.authorId));
     messages.push({
       messageId: m._id,
       kind: m.kind,
@@ -1771,7 +1774,9 @@ async function ticketThread(
           ? viewer
             ? supportUndoRefusal(viewer, 'removeNote', { ticket: t, message: m, now: r.now })
             : 'Undoing this takes a role you do not hold.'
-          : NOT_A_NOTE_REFUSAL,
+          : inbound
+            ? INBOUND_KEPT_REFUSAL
+            : NOT_A_NOTE_REFUSAL,
       reply:
         m.kind === 'reply'
           ? {
@@ -1784,6 +1789,16 @@ async function ticketThread(
                 : 'Undoing this takes a role you do not hold.',
             }
           : null,
+      inbound: inbound
+        ? {
+            fromEmail: m.fromEmail ?? null,
+            via: m.via ?? null,
+            automated: m.automated ?? null,
+            opening: m.opening === true,
+            bodyCut: m.bodyCut === true,
+            attachmentsDropped: m.attachmentsDropped ?? [],
+          }
+        : null,
     });
   }
   return { messages, capped };

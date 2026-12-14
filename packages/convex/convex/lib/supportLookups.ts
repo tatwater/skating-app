@@ -1,0 +1,204 @@
+/**
+ * **The email lane's reads over its optional fields** (B06, D430, D431): a ticket's origin, and every
+ * lookup through an index on a field most rows lack.
+ *
+ * **None of these indexes is sparse.** A Convex index on an optional field holds every row, the ones
+ * without the field under `undefined`, which sorts first — so a bare range (`lte`, `lt`, a prefix
+ * with no `eq`) would match every app ticket, every profile with no address, every ledger row with
+ * no message id. Each lookup here takes the one value it is asked for, refuses an empty or malformed
+ * one before touching the index (answering "none"), and reads with `eq` on it — so no caller can
+ * write the bare range. Reach these indexes only through this file.
+ */
+
+import {
+  emailKeyOf,
+  isThreadToken,
+  type SupportInboundOutcome,
+  storedMessageId,
+  type TicketOrigin,
+} from '@skating/core';
+import type { Doc, Id } from '../_generated/dataModel';
+import type { QueryCtx } from '../_generated/server';
+
+type Reader = Pick<QueryCtx, 'db'>;
+
+/** A ticket's door: `email` only when it says so; absent — every ticket before email in — is `app`. */
+export function ticketOrigin(ticket: Pick<Doc<'supportTickets'>, 'origin'>): TicketOrigin {
+  return ticket.origin === 'email' ? 'email' : 'app';
+}
+
+/**
+ * **An emailed ticket's category** (B06, §2.1): the channel is `origin`, the topic is `category`, and an
+ * email has no topic picked — so it is `other`, always, and no verb changes a ticket's category. An
+ * emailed appeal is found by its sender's address instead (D438).
+ */
+export const EMAILED_TICKET_CATEGORY = 'other' as const satisfies Doc<'supportTickets'>['category'];
+
+/** `email` in the form it is stored and indexed in, or `null` when nothing is left of it. */
+function addressKey(email: string): string | null {
+  const key = emailKeyOf(email);
+  return key === '' ? null : key;
+}
+
+/**
+ * The ticket a reply token names (`by_thread_token`), or `null` — for a token that is not
+ * well-formed (`isThreadToken`), without reading. Tokens are 16 random bytes, so at most one ticket
+ * holds one; the first is answered rather than throwing on a duplicate.
+ */
+export async function ticketByThreadToken(
+  ctx: Reader,
+  token: string,
+): Promise<Doc<'supportTickets'> | null> {
+  if (!isThreadToken(token)) return null;
+  return ctx.db
+    .query('supportTickets')
+    .withIndex('by_thread_token', (q) => q.eq('threadToken', token))
+    .first();
+}
+
+/**
+ * The emailed tickets from one address (`by_from_email_created`), at most `limit`, oldest first
+ * unless `order` says otherwise; only those created at or after `since` when it is given (the
+ * per-sender cap). The address is compared in `emailKeyOf` form; an empty one reads nothing.
+ */
+export async function ticketsFromEmail(
+  ctx: Reader,
+  fromEmail: string,
+  opts: { limit: number; since?: number; order?: 'asc' | 'desc' },
+): Promise<Doc<'supportTickets'>[]> {
+  const key = addressKey(fromEmail);
+  if (key === null || opts.limit <= 0) return [];
+  const { since } = opts;
+  return ctx.db
+    .query('supportTickets')
+    .withIndex('by_from_email_created', (q) =>
+      since === undefined ? q.eq('fromEmail', key) : q.eq('fromEmail', key).gte('createdAt', since),
+    )
+    .order(opts.order ?? 'asc')
+    .take(opts.limit);
+}
+
+/**
+ * The profiles whose mirrored address is `email`, regardless of case (`by_email_key`, D430), at most
+ * `limit` — more than one means the mirror holds the address twice, which the caller should treat
+ * as no single match. A hint for staff, never an identity. An empty address reads nothing.
+ */
+export async function profilesByEmailKey(
+  ctx: Reader,
+  email: string,
+  limit = 2,
+): Promise<Doc<'profiles'>[]> {
+  const key = addressKey(email);
+  if (key === null || limit <= 0) return [];
+  return ctx.db
+    .query('profiles')
+    .withIndex('by_email_key', (q) => q.eq('emailKey', key))
+    .take(limit);
+}
+
+/** The ledger's row for the provider's email id (`by_email_id`), or `null`: a retried webhook. */
+export async function inboundByEmailId(
+  ctx: Reader,
+  emailId: string,
+): Promise<Doc<'supportInbound'> | null> {
+  if (emailId === '') return null;
+  return ctx.db
+    .query('supportInbound')
+    .withIndex('by_email_id', (q) => q.eq('emailId', emailId))
+    .first();
+}
+
+/**
+ * The ledger's rows for one `Message-ID` (`by_message_id`), at most `limit`, newest first — for
+ * matching an answer by its chain. The id is compared as `storedMessageId` keeps it; a malformed one,
+ * or one longer than any stored id, reads nothing.
+ */
+export async function inboundByMessageId(
+  ctx: Reader,
+  messageId: string,
+  limit = 1,
+): Promise<Doc<'supportInbound'>[]> {
+  const id = storedMessageId(messageId);
+  if (id === null || limit <= 0) return [];
+  return ctx.db
+    .query('supportInbound')
+    .withIndex('by_message_id', (q) => q.eq('messageId', id))
+    .order('desc')
+    .take(limit);
+}
+
+/**
+ * The ledger's rows from one sender received at or after `since` (`by_from_received`), at most
+ * `limit` — the per-sender caps. An empty address reads nothing.
+ */
+export async function inboundFromSince(
+  ctx: Reader,
+  fromEmail: string,
+  since: number,
+  limit: number,
+): Promise<Doc<'supportInbound'>[]> {
+  const key = addressKey(fromEmail);
+  if (key === null || limit <= 0) return [];
+  return ctx.db
+    .query('supportInbound')
+    .withIndex('by_from_received', (q) => q.eq('fromEmail', key).gte('receivedAt', since))
+    .take(limit);
+}
+
+/**
+ * The ledger's rows that opened or joined one ticket (`by_ticket_received`), at most `limit`, oldest
+ * first; only those received at or after `since` when it is given (the per-thread caps). For a
+ * ticket's erasure, without `since`.
+ */
+export async function inboundOfTicket(
+  ctx: Reader,
+  ticketId: Id<'supportTickets'>,
+  opts: { limit: number; since?: number },
+): Promise<Doc<'supportInbound'>[]> {
+  if (opts.limit <= 0) return [];
+  const { since } = opts;
+  return ctx.db
+    .query('supportInbound')
+    .withIndex('by_ticket_received', (q) =>
+      since === undefined
+        ? q.eq('ticketId', ticketId)
+        : q.eq('ticketId', ticketId).gte('receivedAt', since),
+    )
+    .take(opts.limit);
+}
+
+/**
+ * The ledger's rows with one outcome received at or after `since` (`by_outcome_received`), at most
+ * `limit` — the day's global cap on emailed tickets, which counts `ticket` rows (and, at accept, the
+ * `pending` ones that may become tickets). `outcome` is a required field, so this index is dense;
+ * the `eq` on it is what keeps a flood of dropped mail out of the count's read.
+ */
+export async function inboundWithOutcomeSince(
+  ctx: Reader,
+  outcome: SupportInboundOutcome,
+  since: number,
+  limit: number,
+): Promise<Doc<'supportInbound'>[]> {
+  if (limit <= 0) return [];
+  return ctx.db
+    .query('supportInbound')
+    .withIndex('by_outcome_received', (q) => q.eq('outcome', outcome).gte('receivedAt', since))
+    .take(limit);
+}
+
+/**
+ * The ledger's oldest rows received before `before` (`by_received`), at most `limit` — the 30-day
+ * purge's page. Both bounds are given (`receivedAt` is required, so the range is dense either way,
+ * but a range here is never written bare).
+ */
+export async function inboundReceivedBefore(
+  ctx: Reader,
+  before: number,
+  limit: number,
+): Promise<Doc<'supportInbound'>[]> {
+  if (limit <= 0) return [];
+  return ctx.db
+    .query('supportInbound')
+    .withIndex('by_received', (q) => q.gte('receivedAt', 0).lt('receivedAt', before))
+    .take(limit);
+}

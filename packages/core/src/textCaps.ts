@@ -180,3 +180,45 @@ export function thinPath<P>(path: readonly P[]): P[] {
   }
   return out;
 }
+
+// ── Email in and out (B06) ───────────────────────────────────────────────────────────────────────
+//
+// Every piece of a received email is a stranger's text, so each one stored or sent back out has a
+// cap here; `supportEmail/` holds the functions that apply them.
+
+/** An emailed ticket's or answer's body, after HTML is turned to text — a forwarded thread fits. */
+export const MAX_INBOUND_BODY_LENGTH = 20_000;
+
+/** An email address, trimmed and lowercased — RFC 5321's 64 + 1 + 255. */
+export const MAX_EMAIL_ADDRESS_LENGTH = 320;
+
+/** The display name in a `From` header, control characters removed. */
+export const MAX_EMAIL_NAME_LENGTH = 120;
+
+/** An email's subject, as stored and as sent back in a reply's `Re:`. */
+export const MAX_EMAIL_SUBJECT_LENGTH = 200;
+
+/** How many attachments that were not kept a ticket or message lists. */
+export const MAX_DROPPED_ATTACHMENTS = 10;
+
+/** A listed attachment's file name. */
+export const MAX_ATTACHMENT_FILENAME_LENGTH = 200;
+
+/** A listed attachment's content type. */
+export const MAX_ATTACHMENT_TYPE_LENGTH = 100;
+
+/** How many message ids a reply's `References` header carries, newest last. */
+export const MAX_EMAIL_REFERENCES = 10;
+
+/** A `Message-ID`, angle brackets included — inside RFC 5322's 998-character line. */
+export const MAX_MESSAGE_ID_LENGTH = 995;
+
+/** A ticket's reply token: 16 random bytes as lowercase base 32, unpadded. */
+export const THREAD_TOKEN_LENGTH = 26;
+
+/**
+ * A `Message-ID` as **stored** (B06): on a ticket (`emailMessageId`, each of `emailReferences`), on a
+ * message and in the ledger. Real ids are well under 100 characters; one longer than this is simply
+ * not stored, so it can never thread by chain, and a row's worst case stays small.
+ */
+export const MAX_STORED_MESSAGE_ID_LENGTH = 255;

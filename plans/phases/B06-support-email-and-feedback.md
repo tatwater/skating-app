@@ -3,9 +3,9 @@
 > **Status:** scoped 2026-12-13; **build started 2026-12-14**. **The founder answered §12 on
 > 2026-12-14** (§12.1, which wins wherever an older line in this doc disagrees); what the
 > interrogation found before the build is §12.3, and his second round of answers is in §12.1. The
-> decisions are minted in the first PR, B06-1, as **D428–D439** (§11; D440–D441 are held for this
-> phase). The roadmap entry is in `07-roadmap.md`
-> (pasted from §13 by #246).
+> decisions are minted in the first PR, B06-1, as **D428–D439** (§11); **D440** is B06-2's model
+> ruling, and D441 is held for this phase. What the builds found is §12.4, and the slicing as built
+> is §15. The roadmap entry is in `07-roadmap.md` (pasted from §13 by #246).
 >
 > **The brief** (founder, 2026-12-13): every support contact lands in one place, the Support lane of
 > the staff Inbox, handled by every staff member, so nothing goes to a personal mailbox. Three doors
@@ -148,8 +148,14 @@ Every new field is optional, so this is a widen with **no backfill and no narrow
 | `subject` | The subject line, control characters removed, at most 200 characters. |
 | `emailAuth` | `'pass'`, `'fail'` or `'unknown'`, from Resend's DMARC result (§4). |
 | `threadToken` | The per-ticket reply token (§5). Minted when the ticket is created by email, or at the first reply on an app ticket. |
-| `bodyCut` | `true` when the stored body was cut at the cap (§3.4). |
-| `attachmentsDropped` | Up to 10 of `{ filename, contentType, size }`: what arrived and was not kept (§3.5). |
+| `emailMessageId`, `emailReferences` | The opening email's `Message-ID` and the chain of ids seen on the ticket (at most ten), each at most 255 characters; a longer id is not stored (D440). |
+| `strayToken` | The email carried this deployment's token tag but no ticket was found for it: "Sent to a conversation we no longer have" (§5.3). |
+| `inboundCount` | How many emails the ticket holds, its opening one included; the per-ticket total cap reads it (§6.2). |
+
+*Changed in B06-2 (D440):* the ticket row stays app-sized. An emailed ticket's `body` is an opening
+excerpt, the new words cut to the app form's 5,000 characters; the email's full text, whether it was
+cut (`bodyCut`) and what it dropped (`attachmentsDropped`) are on its **opening message** (§2.2), not
+on the ticket. The plan's `bodyCut` and `attachmentsDropped` ticket fields were never built.
 
 `category` gains `'feedback'` (§8). An emailed ticket is filed as `other`; the channel is `origin`,
 the topic is `category`, and they stay two fields.
@@ -169,8 +175,11 @@ when `userId` is absent, so the Inbox item files with no subject and no filer, w
 - `authorId` becomes optional. Notes and replies always carry it (asserted where they are written,
   and by a test over every writer); an inbound message never does. It is not narrowed back.
 - New optional fields on an inbound message: `fromEmail` (who it came from, which can differ from
-  the ticket's address, §5.3), `automated` (`'autoReply'` or `'bounce'`), `bodyCut`,
-  `attachmentsDropped`.
+  the ticket's address, §5.3), `via` (how it was matched: `'token'` or `'chain'`, §5.2),
+  `automated` (`'autoReply'` or `'bounce'`), `emailMessageId` (its own `Message-ID`, at most 255
+  characters, D440), `bodyCut`, `attachmentsDropped`, and `opening` (`true` on the one message that
+  carries an emailed ticket's own email in full, D440, written with the ticket; the console draws it
+  in place of the ticket's excerpt).
 
 Order of work: widen the validators and deploy; nothing needs a backfill; only then ship the code
 that writes the new shapes. The readers that assumed an author (`messageByClientKey`, the thread
@@ -184,14 +193,27 @@ dropped.
 
 | Field | What it holds |
 | --- | --- |
-| `emailId` | Resend's `email_id`. Indexed (`by_email_id`); the idempotency key. |
-| `receivedAt` | When the webhook arrived. |
-| `fromEmail` | Lowercased sender, for the per-sender cap. |
-| `messageId` | The email's own `Message-ID`, for the fallback match in §5.2. Indexed. |
-| `outcome` | `pending`, `ticket`, `threaded` or `dropped`. |
-| `dropWhy` | `automated`, `bulk`, `ownDomain`, `senderCap`, `globalCap`, `threadFull`, `empty`, `fetchFailed`. |
+| `emailId` | Resend's `email_id`. Required; the idempotency key. |
+| `receivedAt` | When the webhook arrived. Required. |
+| `fromEmail` | Lowercased sender, at most 320 characters, for the per-sender caps. Absent when no single plausible sender could be read (`badSender`). |
+| `messageId` | The email's own `Message-ID`, at most 255 characters, for the fallback match in §5.2. |
+| `token` | A well-formed reply token a recipient address carried (§3.2), whether or not it finds a ticket. |
+| `strayTag` | `true` when a recipient carried this deployment's token tag with no well-formed token in it; the email is filed as a new ticket marked `strayToken` (§5.3). |
+| `outcome` | `pending`, `ticket`, `threaded` or `dropped`. Required. |
+| `dropWhy` | `automated`, `bulk`, `ownDomain`, `badSender`, `senderCap`, `globalCap`, `threadFull`, `empty`, `fetchFailed`; present exactly when `outcome` is `dropped`. |
 | `ticketId` | The ticket it opened or joined. |
-| `attempts` | How many times the fetch has run. |
+| `attempts` | How many times the fetch has run. Required. |
+
+| Index | Fields | What reads it |
+| --- | --- | --- |
+| `by_email_id` | `emailId` | A retried webhook finds its row. |
+| `by_message_id` | `messageId` | The chain match (§5.2): `eq` on a concrete id only, since the field is optional. |
+| `by_received` | `receivedAt` | The 30-day purge, with both bounds. |
+| `by_outcome_received` | `outcome`, `receivedAt` | The day's global cap on emailed tickets (§6.2). |
+| `by_from_received` | `fromEmail`, `receivedAt` | The per-sender caps: `eq` on a concrete address. |
+| `by_ticket_received` | `ticketId`, `receivedAt` | The per-thread caps and a ticket's erasure: `eq` on a concrete ticket. |
+
+Every lookup on these indexes goes through `lib/supportLookups.ts`.
 
 No subject and no body, ever. Rows are purged 30 days after `receivedAt` by a daily cron (the same
 window Resend keeps the email), through `by_received`. An email addressed to anything other than the
@@ -260,6 +282,10 @@ its metadata with a line saying the body was too large to bring in.
   rendered.**
 - **Nothing in an emailed ticket is a link or an image.** The console renders the body as text. A
   stranger's URL is not clickable from the staff console.
+- **Nothing in a body can reorder or corrupt what staff read.** Both paths take one cleaning step,
+  for HTML after its entities are decoded (core's `cleanBodyText`): CRLF and CR become LF, and every
+  control but LF and tab, the bidi controls (U+202A–U+202E, U+2066–U+2069), U+FEFF and any lone
+  surrogate are removed. Other format characters stay, since U+200D joins an emoji.
 - **Cap:** 20,000 characters (`MAX_INBOUND_BODY_LENGTH` in `textCaps.ts`), cut on a character
   boundary with `bodyCut: true`. Twenty thousand, not the app form's five, because a forwarded
   thread is long and cutting it hides the question; still far inside Convex's 1 MiB document limit.
@@ -267,12 +293,16 @@ its metadata with a line saying the body was too large to bring in.
   it is filed with a line saying so.
 - Quoted history ("On Tuesday, Sam wrote:" and `>` lines) is stored as it arrived; the console folds
   it by default (a pure `splitQuoted()`), so a cut never eats the new words in favor of old ones:
-  when the body must be cut, the quoted tail is cut first.
+  when the body must be cut, the quoted tail is cut first. An HTML-only email's quoted history is
+  marked the way plain text marks it (`emailText` prefixes each line in a `<blockquote>`, or in
+  Yahoo's `yahoo_quoted` div, with `> ` per level), so it folds the same way.
 
 Then one mutation, `supportInbound.file`, re-reads the ledger row (still `pending`, or nothing
 happens), applies the body-dependent rules (§6.1), and either inserts a ticket with its Inbox item
-(`fileMember`) or appends an `inbound` message to the ticket it threads to (§5). Every write here is
-bounded by the caps above: one ticket or one message, one ledger patch, at most one audit row. None
+(`fileMember`) and its opening message, or appends an `inbound` message to the ticket it threads to
+(§5). *Since B06-2 (D440):* the 20,000-character body lives on the message; the ticket's own `body`
+is an opening excerpt at the app form's cap. Every write here is bounded by the caps above: one
+ticket and its opening message, or one message, one ledger patch, at most one audit row. None
 of it scales with user data, so there is no large-write proof to run.
 
 ### §3.5 — Attachments
@@ -387,7 +417,8 @@ In order, first hit wins:
 | A well-formed token that finds no ticket (erased, or made up) | A new ticket, marked for staff: "Sent to a conversation we no longer have." No error goes back to the sender. |
 | A token for a **resolved** ticket | The message joins the thread and the ticket reopens, with an audit row that has no actor (`reopen_ticket`, metadata `via: 'inboundEmail'`). An auto-reply does not reopen (§6.1). |
 | A valid token, a **different sender** | It joins the thread, flagged "From a different address", with that address shown. Replies keep going to the ticket's original address. The token lets someone add to a thread; it never lets them read one. |
-| A valid token on a ticket already holding 200 inbound messages | Dropped (`threadFull`). |
+| A valid token on a ticket already holding 50 emails (D440; the plan said 200) | From a person: a new ticket, under the new-ticket caps, with its own token and not marked as stray. Automated (a bounce, an auto-reply): dropped (`threadFull`). |
+| A valid token on a ticket that has taken 20 emails today | Dropped (`threadFull`), whoever sent it: the day's cap is an abuse bound. |
 
 ---
 
@@ -415,7 +446,7 @@ starts with `bounce`.
 email that leaves the support address was typed by a staff member and sat through the 60-second
 window. With no automatic sender there is no loop to build, and no quota spent on strangers. The
 founder answered Q5 on 2026-12-14 (§12.1): no automatic email, ever, with one in-app addition, whose
-shape he settled in the second round (D432), built in B06-2:
+shape he settled in the second round (D432), built in B06-4 (§15):
 
 - its own notification type, in the in-app list only: **no push and no email**, so the type needs a
   push exclusion, which does not exist yet (§12.3 item 9);
@@ -434,12 +465,17 @@ it, so a staff member whose account email is `support@…` cannot turn alerts in
 | --- | --- | --- |
 | New emailed tickets per sender | 5 an hour (the app's own number) | dropped, `senderCap` |
 | Emails per sender, tickets and answers together | 20 a day | dropped, `senderCap` |
-| Inbound messages on one ticket | 20 a day, 200 in all | dropped, `threadFull` |
+| Emails on one ticket, a day | 20 | dropped, `threadFull` |
+| Emails on one ticket, in all (D440; the plan said 200) | 50, the opening email included (`inboundCount`) | a person's email opens a new ticket, under the caps any new ticket meets; automated mail is dropped, `threadFull` |
 | Emailed tickets, everyone together | 150 a day | dropped, `globalCap`; one staff alert the first time each day |
 | Feedback and app tickets per account | 5 an hour together (unchanged) | the existing refusal |
 
-All counted from the ledger and the ticket indexes, in the accept mutation, before any fetch. A
-dropped email is still in Resend for 30 days, so a wrong drop is recoverable by hand. The caps bound
+All counted from the ledger and the ticket indexes, in the accept mutation, before any fetch; the
+per-ticket total is counted on the ticket itself (`inboundCount`), since the ledger is purged after
+30 days. *Changed in B06-2 (D440):* the total was 200 and a full thread dropped everything. It is 50
+because the thread view reads a ticket's newest 100 messages in one query and a whole conversation
+at the cap has to fit it (§12.4), and a person's email on a full thread opens a new ticket so it is
+never silently lost. A dropped email is still in Resend for 30 days, so a wrong drop is recoverable by hand. The caps bound
 our tables and the staff's attention. **They do not protect the Resend quota**: an email counts
 there the moment Resend receives it, before our webhook runs.
 
@@ -598,7 +634,7 @@ was set on dev before any code reads it:
 | `RESEND_INBOUND_API_KEY` | yes | A second Resend key, **All Access** (Resend offers only All Access or Sending Access), for fetching received email. Read only by the inbound ingest; set on Convex only. On dev since 2026-12-14. |
 
 The inbound key's rules: only one module reads it, `packages/convex/convex/lib/resendInbound.ts`
-(lands in B06-2), and a guard test in `packages/guards` (lands in B06-1) fails if any other file
+(lands in B06-3), and a guard test in `packages/guards` (lands in B06-1) fails if any other file
 does; it lives on Convex only, never in a local env file, on Vercel or in EAS; the sending key,
 `RESEND_API_KEY`, is never widened; production gets its own key at the cutover. An All Access key
 can also send and manage the account, and because dev and production share one Resend account it
@@ -698,8 +734,9 @@ after.
 >   don't keep email attachments. Gli's moderators and admins can read these messages; nobody else
 >   can.
 
-*Editor's note (2026-12-14):* "We don't keep email attachments" is true for B06-2. B06-3 amends it,
-and re-pins the notice's hash, when images are kept (§3.5).
+*Editor's note (2026-12-14):* "We don't keep email attachments" is true from the PR that lands the
+notice (B06-2 as first sliced, now B06-5) until images are kept. The images PR (B06-3 as first
+sliced, now B06-6) amends it, and re-pins the notice's hash (§3.5, §15).
 
 **Add to "Retention, deletion, and export":**
 
@@ -715,8 +752,9 @@ and re-pins the notice's hash, when images are kept (§3.5).
 >   copy to the address it came from.
 
 *Editor's note (2026-12-14, second round):* the suspension-or-ban sentence is draft wording for the
-hold in §10.2, which the notice promises from B06-2 though the erase lands later; the export
-sentences are the founder's agreed wording (D439). He reviews the notice's words before production.
+hold in §10.2, which the notice promises from B06-2 (now B06-5) though the erase lands later; the
+export sentences are the founder's agreed wording (D439). He reviews the notice's words before
+production.
 
 **Change in "Sharing with third parties":** "support replies" becomes "support email, both what you
 send to support@skate.report and our replies", and add: "Resend keeps its own copy of email sent to
@@ -730,8 +768,9 @@ to them). A change to the notice alone asks nobody to re-accept (the notice's ow
 
 ## §11 — The decisions
 
-Minted in B06-1, 2026-12-14, as D428–D439 in `01-decisions.md` (D440–D441 are held for this
-phase). Each entry says which PR builds it.
+Minted in B06-1, 2026-12-14, as D428–D439 in `01-decisions.md`, and D440 in B06-2 (D441 is held
+for this phase). Each entry says which PR builds it, by the slicing it was written under; §15 is the
+slicing as built.
 
 1. **D428 — Support has three doors and one lane.** The app form, the Feedback button and email
    all file `supportTickets`; a ticket has an `origin`, and channel and topic are separate fields.
@@ -763,6 +802,10 @@ phase). Each entry says which PR builds it.
 12. **D439 — What the data export holds of support:** app tickets, the replies that reached the
     person, and answers they emailed back into their own app tickets; never email matched by
     address (§10.3).
+13. **D440 — A support ticket's row stays app-sized, and a thread holds at most 50 emails.** An
+    emailed ticket's `body` is an opening excerpt at the app's cap and the full email is its opening
+    message; a person's email on a full thread opens a new ticket; every stored message id is at
+    most 255 characters (§2.1, §6.2, §12.4).
 
 ---
 
@@ -811,10 +854,10 @@ phase). Each entry says which PR builds it.
   matches a banned or suspended account and the sender check passed, marked as arriving by email.
   Read at view time; nothing about the match is stored on the ticket, and §4 still holds: no
   `userId`, not in the export, replies go to the ticket's address (D438).
-- **(b) The in-app notice from Q5 is built in B06-2,** in the governor's shape: its own type, the
-  in-app list only (no push, no email), a settings toggle defaulting on, a tap opens nothing, a new
-  emailed ticket only, and only on a matched address with a passed sender check (§6.1, D432). And
-  **addresses are matched regardless of case** (§4).
+- **(b) The in-app notice from Q5 is built in B06-2** (now B06-4, §15), in the governor's shape:
+  its own type, the in-app list only (no push, no email), a settings toggle defaulting on, a tap
+  opens nothing, a new emailed ticket only, and only on a matched address with a passed sender check
+  (§6.1, D432). And **addresses are matched regardless of case** (§4).
 - **(c) Dev receives at `support+dev@skate.report`,** not the `.resend.app` address. Its reply
   tokens ride the same tag (`support+dev-t-<token>@…`); production acts only on the bare address
   and `support+t-<token>@…`. Routing stays exact (§3.2, D431).
@@ -951,7 +994,7 @@ this one is right.
 14. After a ticket is erased, the audit rows about it hold no text and no person id, and nothing in
     the console breaks on the dangling id (account deletion is the precedent).
 15. Nothing on the server decodes or rewrites images today (no `"use node"` file, no image
-    library); HEIC needs a decision in B06-3's spike.
+    library); HEIC needs a decision in B06-3's spike (now B06-6; the spike's results are §12.4).
 16. The web sends no `sentryEventId` today and `appVersion` is always `web`; the Settings form shows
     a failure inline, which D268 says is a toast.
 17. A notice change must reach the web and the backend together: `convex/consent.ts` refuses a
@@ -997,6 +1040,127 @@ questions are kept as the record):
 - (d) Whether moderators get the appeals, Overview and Metrics reads that ride on the same
   capability (item 4 above).
 - (e) Who reads mail arriving at the published address before production exists.
+
+### §12.4 — What the builds found, 2026-12-14
+
+Found while B06-2 was built and before its PR opened. Where a line here and an older line above
+disagree, this one is right.
+
+**The ticket row was too big to read in bulk (D440).** The plan put an email's whole body on its
+ticket. The functions that read many tickets at once fetch whole rows: Keeping up's support half,
+the day rollup and the depth rollup. On a real backend, 1,200 waiting tickets of 39 KB each were
+refused: "Too many bytes read in a single function execution (limit: 16777216 bytes)". Two fixes,
+both kept:
+
+- The ticket row stays app-sized: an emailed ticket's `body` is an opening excerpt at the app's
+  5,000 characters, and the full email is its opening message (§2.1, §2.2). A ticket's worst case is
+  29,668 bytes, app or emailed.
+- The mass readers no longer read tickets at all: they read each ticket's Inbox item, about 400 bytes,
+  which lands in B06-3. The hourly staff email's close still reads up to 202 whole ticket rows in one
+  mutation, about 5.7 MiB at the worst; a test pins that against the transaction's budget.
+
+**The thread cap follows from the thread view (D440).** The view reads a ticket's newest 100
+messages in one query. 101 messages at the row maximum measured about 7.55 MiB of the 12 MiB budget
+a query charges itself, so a ticket holds at most 50 emails (the plan said 200), and a person's
+email on a full thread opens a new ticket instead of being dropped (§6.2).
+
+**The image spike, for B06-6.** Run outside the repo and rebuilt in the PR:
+
+- Container-level strippers for JPEG, PNG, WebP and HEIF, about 935 lines, stripped 24 sample
+  images clean and upright.
+- On a local Convex backend, five 9 MB images stripped one at a time take 419 ms in all; run in
+  parallel they exhaust the default runtime's 64 MiB.
+- 24,000 fuzzed inputs never made it throw.
+- 11 of 2,698 corrupted JPEGs kept planted GPS bytes inside the compressed data, which only a
+  re-encode removes, so a verifier refuses any image it cannot prove clean.
+- The prebuilt `sharp` cannot decode HEIC. How the console shows a HEIC is an open question for the
+  founder.
+
+**Resend, verified in its docs on 2026-12-14** (adding to §1.3):
+
+- The `email.received` payload carries metadata only, as §1.3 lists it; the received-email endpoint
+  returns `from`, `subject`, `text` and `html` (each a string or `null`), a `headers` object,
+  `message_id`, an `authentication` object and `attachments` (`filename`, `content_type`,
+  `content_disposition`, `content_id`, `size`).
+- `authentication.dmarc` is one of `pass`, `fail`, `gray`, `processing_failed` or `unknown`, or the
+  whole object is `null`. Anything but `pass` or `fail` is stored as `unknown`.
+- Webhooks are signed the Svix way (`svix-id`, `svix-timestamp`, `svix-signature`) over the raw body.
+
+**The independent review of B06-2, 2026-12-14.** It found nothing that had to be fixed before
+merge, and a list of things that should be; the governor ruled on each, and all of them changed on
+the branch:
+
+- **The export settles at what it read.** `ROW_MAX.supportMessage` grew to 78,407 bytes for an
+  emailed message, and a person's export charged every message at that, so 300 short replies on one
+  ticket stopped at 105. Each page is now sized by the worst case of what the budget has left, so no
+  read can pass it, and settled at the rows' real size (`ReadBudget.takeWeighed`), so the export
+  pages on while real bytes remain: all 300 export. A property test holds the bytes really read
+  inside the budget for any sizes. `profiles.emailKey` never leaves in an export.
+- **The body's cleaning** (§3.4): the plain-text part was stored exactly as sent, and on the HTML
+  path controls were stripped before entities were decoded, so U+202E, NUL, ESC and CR reached the
+  console. One step now runs on both, after decoding.
+- **Classing, the quote split and the head.** A local part counts as a machine's only when it is
+  the automated name exactly or followed by `+`, `-`, `=` or `.` (`bouncehouse@` is a person). A
+  trailing bare `>` run is quoted history only when an attribution or rule introduces it, or it is
+  three `>` lines long, so a person's pasted error stays in the excerpt. `emailText` leaves an
+  unclosed `<head>` at its first words instead of losing them. A display name holding an `@` is no
+  name, and `isOwnDomain` reads both addresses through the same parser routing uses.
+- **The header line.** `threadHeaders` budgeted a value at 995 characters, but the line is
+  `Name: value`; each value is now 998 less its name and `": "`. `parseReferences`,
+  `mergeReferences` and `threadHeaders` share one rule: each id once, at its newest mention.
+- **The guard.** The support-message writers guard blanked code after a `/*` inside a string and
+  missed a template-literal table name; its comment pass now knows strings, templates and regular
+  expressions.
+- **Words and the view.** Canceling an inbound message says it stays on the thread, not that it no
+  longer exists; an undo reopen with no actor throws; the thread view marks the opening message and
+  the console draws it in place of the excerpt.
+
+**The PR's automated review, 2026-12-14,** found that `emailText` dropped a `<blockquote>`'s mark,
+so an HTML-only reply's quoted history read as new words and filled the excerpt; quoted lines now
+leave it prefixed `> ` per level (§3.4), and `splitQuoted`'s rules are unchanged.
+
+**Its next pass, 2026-12-14,** found the new class reading hung on
+`<div a=b=" > " class=yahoo_quoted>`: the tag's end and its attributes were two readings that
+disagreed, and a `>` one handed the other was a step that never moved. A tag's attributes now have
+one reader (`scanTag`, the HTML tokenizer's own states), and the rule is that every scan over
+untrusted text advances on every step; its test runs every short attribute string over the
+characters it branches on, counting its steps.
+
+**Its review before push, 2026-12-14,** found four more. Reading `/>` as the tokenizer does made
+`<svg width=16 height=16/>`, which is valid HTML, an open `<svg>` that hid the rest of the email; a
+`/` just before an svg's or a math's `>` closes it again, erring toward showing words, and the start
+tags and the `</p>` and `</br>` that end foreign content in a browser end it here, except inside an
+integration point, which only its own end tag closes. A self-closed `<title/>`, `<style/>` or
+`<script/>` inside an svg or a math holds nothing, as in a browser (in HTML it is still raw text to
+its close). What foreign content holds before a breakout never shows, except in two shapes where a
+browser ignores an end tag and this does not: an integration point's own end tag met while HTML
+inside it is still open, and `<math><mi><desc/></mi><p>`. Gmail's and Apple Mail's Indent wrap a
+person's own words in a `<blockquote>`; one that declares `border: none` is no quote unless it has
+`type=cite` or a `gmail_quote` class, and a quote's close pops only a quote. `inboundBody` converts
+at most five body caps of text and says it cut whenever it stopped, which can be when all that lay
+past the limit was line breaks or trailing spaces, and is never a false no when words were lost; the
+text dropped after conversion is blank-line runs, edge spaces and the characters the cleaning step
+removes. A megabyte of quoted `<pre>` lines needed a 40 MB heap and now needs about 12 MB, building
+the input included; the worst case is now one long run of text, about 24 MB at a megabyte, linear
+and unchanged from before, since a run is decoded whole before it is cut, and the stacks of open
+quotes and wrappers grow with the number of tags, not the limit. `parse5` is now a test dependency:
+a property test holds `scanTag` to its tokenizer and the words shown to its tree, for the documents
+its comment lists. Three differences are known limits: character references inside attribute values
+are not decoded (so `class="yahoo&#95;quoted"` is not a wrapper, erring toward showing); quote depth
+follows `<blockquote>` tags, not the open-element stack, so in malformed mail where an ancestor's
+end tag would close a quote in a browser, later words can be marked quoted (they stay in the body,
+behind the fold); and a `<head>` start tag met again in the body starts a head here, where a browser
+ignores it.
+
+// B06: the erase (`eraseTicketsOf`) still pages a ticket's messages by count, sized for notes and
+replies. B06-4, which writes the first emailed messages onto app tickets, re-bounds that page by
+what a message can weigh and proves it on a backend.
+
+**What the first real delivery on dev must prove,** since no doc settles it: the secret's format and
+the timestamp tolerance; retry and duplicate behavior after a 2xx; size limits; whether `+`
+addressing reaches us; whether `from` carries a display name; whether header values arrive as a
+string or an array; the 404 and 429 shapes, and whether `Retry-After` is sent; whether `cc` and
+`bcc` entries are strings.
 
 ---
 
@@ -1101,45 +1265,64 @@ functions. Target is 100%; the only lines proposed as not worth a test are the r
 
 ## §15 — Slicing, and the cut that ships before launch
 
-Four PRs, B06-1 to B06-4, each closed on its own branch before the next opens, cut from
-`origin/main` — five if B06-2 splits, which is now expected (below).
+**As built (2026-12-14).** Seven PRs, B06-1 to B06-7, each closed on its own branch before the next
+opens. The plan's B06-2 (email in and answers back, below as first scoped) came to about 9,500 lines
+on the server alone, so it was cut at the review boundaries that exist, contract / receive / answer /
+console, to keep each PR under about 5,000 lines. The numbers after it moved: what §12 and older
+lines call B06-3 (images) is now B06-6, and B06-4 (housekeeping) is now B06-7.
 
-**B06-1 — The Feedback button, and moderators in the lane.** The `feedback` category and its facet,
-the two context fields, the capability change (Q1), the dialog with its stories and tests, the
-About page's email line, the hourly staff alert (Q4). Roughly **1,200–1,600 lines**. No external
-setup, and no board: the dialog is built from the kit (§12.3).
+- **B06-1 — Feedback and the lane** (PR #247). The `feedback` category and its facet, the two
+  context fields, moderators in the lane (Q1), the dialog, the About page's email line, the hourly
+  staff email (Q4).
+- **B06-2 — The contract.** Core's pure email functions (caps, addresses, the token and routing,
+  the classifier, HTML as text, the quoted tail, the opening excerpt), the widened `supportTickets`
+  and `supportMessages`, the `supportInbound` ledger, `profiles.emailKey`, the typed lookups, and the
+  model ruling (D440).
+- **B06-3 — Email in, and the read budgets.** The route and its verifier, routing, accept, the fetch
+  and its watch, filing and threading (the token, then the chain match), the caps (with D440's
+  full-thread rule), the automatic reopen, the ledger's purge; and the support queue's counts
+  (Keeping up, the day and depth rollups) reading each ticket's Inbox item instead of the ticket
+  (§12.4).
+- **B06-4 — Answers out.** The reply's address, reply-to, headers and footer, account matching by
+  address (`emailKey`: widen, deploy, backfill), the in-app notice (§6.1), account deletion's erase
+  by address, and the export's emailed answers (D439).
+- **B06-5 — The console.** The Ticket handler's emailed states (the head, the sender-check line, the
+  account hint, the inbound message, dropped attachments, folded quotes, the bounce and automated
+  lines), and the privacy notice (§10.4), re-pinned.
+- **B06-6 — Images on email** (the Q7 ruling). Fetching image attachments, server-side metadata
+  removal (the spike is §12.4), storage, showing them in the Ticket handler, erasure with the
+  ticket.
+- **B06-7 — Housekeeping that nothing waits on.** The July erase, the erase verb, the ledger's
+  inbound count on the Cost Ledger, `docs/account-deletion.md`, and the one definition of an appeal
+  (§4, D438), built once for the Appeals lane's emailed rows and the July erase's hold.
 
-**B06-2 — Email in, and answers back.** The widened tables and the ledger, the route and verifier,
-routing, accept, ingest and its watch, the classifier, the caps, the token and both matches, the
-reply's address, reply-to, headers and footer, the Ticket handler's emailed states, account
-deletion's erase by address, the credentials and data-model registers, the privacy notice (with
-the July hold's sentence), and since the second round of answers the in-app notice (§6.1) and the
-lowercased address copy (§4: widen, deploy, backfill). Roughly **3,800–4,800 lines** before those
-two, most of it tests. It was already at the edge of the 5,000-line guide, so it is now **expected
-to split** at the server/console boundary (the console half is about 1,200 lines of handler,
-stories and tests) rather than between inbound and threading, which share the token, the ledger and
-most fixtures. If it splits, the numbers after it shift: the server half is B06-2, the console half
-B06-3, images B06-4 and housekeeping B06-5. The roadmap will say which happened.
-
-**B06-3 — Images on email** (added by the Q7 ruling). Fetching image attachments, server-side
-metadata removal, storage, the Ticket handler showing them, erasure with the ticket. Not estimated
-from the code; a guess is **1,000–1,500 lines**, and the metadata removal wants a spike first.
-
-**B06-4 — Housekeeping that nothing waits on.** The July erase, the erase verb, the ledger's
-inbound count on the Cost Ledger, `docs/account-deletion.md`, and since the second round of answers
-the one definition of an appeal (§4, D438), built once for both of its users: the Appeals lane's
-emailed rows and the July erase's hold. Roughly **1,200–1,800 lines** before those.
-
-**The smallest cut that is safe to launch on:** B06-1 and B06-2 (with its console half, if it
-splits). Together they are the whole brief. Images and housekeeping can follow launch: until images
-land every attachment is listed and none kept, and nothing reaches the July erase before 1 July
-2027, and an erasure request can be done by hand until the verb exists; both are written into the
-roadmap entry's Owed when B06-2 merges.
+**The smallest cut that is safe to launch on:** B06-1 to B06-5. Together they are the whole brief.
+Images and housekeeping can follow launch: until images land every attachment is listed and none
+kept, nothing reaches the July erase before 1 July 2027, and an erasure request can be done by hand
+until the verb exists; both are written into the roadmap entry's Owed when B06-5 merges.
 
 **If two weeks gets tight,** the order to shed is: the chain match (§5.2 step 2) first, then the
 folded quotes, then the hourly alert (Resend is on Pro, so there is no daily cap for it to guard).
 Not sheddable: signature verification, idempotency, the classifier, the caps, the sender rule in §4,
 and the privacy notice.
 
-**Before B06-2's PR opens:** `convex dev --once` is not run while a campaign is live; the widen
-deploys first; one real email goes through the whole loop on dev (§9.3 step 7).
+**Before email is turned on:** `convex dev --once` is not run while a campaign is live; the widen
+(B06-2) deploys before anything writes the new shapes (B06-3); `SUPPORT_INBOUND_EMAIL` stays unset
+on a deployment until the code that reads it is there; one real email goes through the whole loop
+on dev (§9.3 step 7) once answers go out (B06-4); and production receives nothing before the
+privacy notice lands (B06-5).
+
+**As first scoped (2026-12-14), kept as the record:**
+
+Four PRs, B06-1 to B06-4, each closed on its own branch before the next opens, cut from
+`origin/main` — five if B06-2 splits, which was then expected.
+
+- **B06-1 — The Feedback button, and moderators in the lane.** Roughly **1,200–1,600 lines**.
+- **B06-2 — Email in, and answers back.** The widened tables and the ledger, the route and verifier,
+  routing, accept, ingest and its watch, the classifier, the caps, the token and both matches, the
+  reply's address, reply-to, headers and footer, the Ticket handler's emailed states, account
+  deletion's erase by address, the registers, the privacy notice, the in-app notice and the
+  lowercased address copy. Roughly **3,800–4,800 lines** before the last two, expected to split at
+  the server/console boundary.
+- **B06-3 — Images on email.** A guess of **1,000–1,500 lines**, after a spike.
+- **B06-4 — Housekeeping that nothing waits on.** Roughly **1,200–1,800 lines**.

@@ -20,6 +20,15 @@ import {
   COMMENT_BODY_MAX_LENGTH,
   FLAG_NOTE_MAX_CHARS,
   IDEMPOTENCY_KEY_MAX_CHARS,
+  MAX_ATTACHMENT_FILENAME_LENGTH,
+  MAX_ATTACHMENT_TYPE_LENGTH,
+  MAX_DROPPED_ATTACHMENTS,
+  MAX_EMAIL_ADDRESS_LENGTH,
+  MAX_EMAIL_NAME_LENGTH,
+  MAX_EMAIL_REFERENCES,
+  MAX_EMAIL_SUBJECT_LENGTH,
+  MAX_INBOUND_BODY_LENGTH,
+  MAX_STORED_MESSAGE_ID_LENGTH,
   MAX_SUPPORT_BODY_LENGTH,
   MAX_SUPPORT_CONTEXT_LABEL_LENGTH,
   MAX_SUPPORT_NOTE_LENGTH,
@@ -30,6 +39,7 @@ import {
   PHOTO_CAPTION_MAX_CHARS,
   POST_BODY_MAX_CHARS,
   POST_TITLE_MAX_CHARS,
+  THREAD_TOKEN_LENGTH,
 } from '@skating/core';
 import { ConvexError, getDocumentSize } from 'convex/values';
 
@@ -51,6 +61,30 @@ export const TX_CALLS = 3_500;
 export const TX_DOCS = 28_000;
 /** A row's fields other than its capped text, generously. */
 const SLACK = 8 * 1024;
+
+/**
+ * **The support rows' worst cases, counted exactly** (B06). A cap counts UTF-16 units (`length`), and
+ * one unit is at most three bytes of UTF-8 (a four-byte character is two units), so free text costs
+ * three bytes a unit, not the four the older rows reserve. An id that is visible ASCII by its writer's
+ * rule (`cleanMessageId`, `mintThreadToken`) costs one. The rest of a row is ids, literals, numbers
+ * and field names: {@link SLACK}.
+ */
+const TEXT_BYTES = 3;
+/** An app ticket's own text: its body and every context string `support.create` holds to its cap. */
+const APP_TICKET_TEXT =
+  MAX_SUPPORT_BODY_LENGTH +
+  MAX_SUPPORT_ROUTE_LENGTH +
+  MAX_SUPPORT_VIEWPORT_LENGTH +
+  MAX_SUPPORT_CONTEXT_LABEL_LENGTH * 3 +
+  MAX_SUPPORT_SENTRY_EVENT_ID_LENGTH;
+/** The attachments a ticket or an inbound message lists as not kept, each a name and a type. */
+const DROPPED_TEXT =
+  MAX_DROPPED_ATTACHMENTS * (MAX_ATTACHMENT_FILENAME_LENGTH + MAX_ATTACHMENT_TYPE_LENGTH);
+/**
+ * A ticket's ASCII ids: its reply token, the opening email's id, and the chain of ids seen on it —
+ * each id at most the stored cap (`MAX_STORED_MESSAGE_ID_LENGTH`; a longer one is never stored).
+ */
+const TICKET_IDS = THREAD_TOKEN_LENGTH + MAX_STORED_MESSAGE_ID_LENGTH * (1 + MAX_EMAIL_REFERENCES);
 
 /** The worst case of one row, by what it is. */
 export const ROW_MAX = {
@@ -86,19 +120,29 @@ export const ROW_MAX = {
   // An uploader's place in the settlement queue: its position, and at most `SETTLE_CHUNK_IDS` photo ids
   // and a handful of debt ids taken on.
   settleQueue: 64 * 1024,
-  // A support ticket: its body and every context string capped in core's `textCaps`, each refused
-  // past its cap by `support.create` — the page, the screen size, the app version, platform and
-  // device model, the Sentry event id. The rest is ids, literals and numbers.
+  // **Any support ticket** (B06) — one kind since B06-2, app or emailed: an emailed ticket's `body` is
+  // only an opening excerpt at the app form's cap (core's `openingExcerpt`; the full text is on its
+  // opening message), so the two differ only by an emailed ticket's address, name and subject, about
+  // 2 KiB. Every string capped in core's `textCaps` by its writer: the body and an app ticket's
+  // context (`support.create`), an emailed one's address, name and subject, and the ASCII ids either
+  // may carry, all counted as if one row held them all. 29,668 bytes, about 29 KiB.
   supportTicket:
-    (MAX_SUPPORT_BODY_LENGTH +
-      MAX_SUPPORT_ROUTE_LENGTH +
-      MAX_SUPPORT_VIEWPORT_LENGTH +
-      MAX_SUPPORT_CONTEXT_LABEL_LENGTH * 3 +
-      MAX_SUPPORT_SENTRY_EVENT_ID_LENGTH) *
-      4 +
+    (APP_TICKET_TEXT +
+      MAX_EMAIL_ADDRESS_LENGTH +
+      MAX_EMAIL_NAME_LENGTH +
+      MAX_EMAIL_SUBJECT_LENGTH) *
+      TEXT_BYTES +
+    TICKET_IDS +
     SLACK,
-  // A staffer's note or reply on a ticket (B01-5f): its body capped at core's longer support cap.
-  supportMessage: Math.max(MAX_SUPPORT_NOTE_LENGTH, MAX_SUPPORT_REPLY_LENGTH) * 4 + SLACK,
+  // A message on a ticket: a staffer's note or reply (B01-5f), or an email (B06) — an answer, or an
+  // emailed ticket's opening message — with its longer body, sender, dropped attachments and its own
+  // ASCII message id. 78,407 bytes, about 77 KiB.
+  supportMessage:
+    Math.max(
+      Math.max(MAX_SUPPORT_NOTE_LENGTH, MAX_SUPPORT_REPLY_LENGTH) * TEXT_BYTES,
+      (MAX_INBOUND_BODY_LENGTH + MAX_EMAIL_ADDRESS_LENGTH + DROPPED_TEXT) * TEXT_BYTES +
+        MAX_STORED_MESSAGE_ID_LENGTH,
+    ) + SLACK,
   // A People row: names, a handle, an avatar URL, a reason line cut to 280 characters.
   personRow: 4 * 1024,
   // A body's previous weather grid as its snapshot stores it: at most `MAX_SUGGESTED_SAMPLE_POINTS`
@@ -253,6 +297,33 @@ export class ReadBudget {
     const rows = await read(n);
     this.left += (n - rows.length) * ROW_MAX[kind];
     return rows;
+  }
+
+  /**
+   * **Up to `n` rows, settled at what they really weigh** (B06). Started only when `n` worst cases of
+   * `kind` fit every axis — reserved before the read, so the read can never pass the budget — and
+   * once it answers, charged each row's real size instead, the measure the backend and the test
+   * harness count a read by ({@link weighed}: `getDocumentSize`, which matches the backend's own
+   * calculation); the difference is handed back. For a read sized by a worst case few rows approach
+   * (a ticket's messages are sized for an emailed one's 20,000 characters and are mostly short
+   * notes), so a loop of pages sized by `rows` pages on while real bytes remain, and the bytes it
+   * really read never pass what the budget started with. A row past its kind's bound (written before
+   * its caps) is charged what it weighs, exactly, as {@link ReadBudget.measured} charges one; the
+   * balance may then go below zero, and nothing more is read. A read that throws is charged nothing,
+   * as there.
+   */
+  async takeWeighed<T>(kind: RowKind, n: number, read: (n: number) => Promise<T[]>): Promise<T[]> {
+    if (n <= 0) return [];
+    this.charge(kind, n);
+    this.call(n);
+    let charged = 0;
+    try {
+      const rows = await read(n);
+      for (const row of rows) charged += weighed(row);
+      return rows;
+    } finally {
+      this.left += n * ROW_MAX[kind] - charged;
+    }
   }
 
   /** A `paginate` of up to `n` rows, charged as `take` is. `n` must be at least one. */

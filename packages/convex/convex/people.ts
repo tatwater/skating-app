@@ -178,6 +178,7 @@ async function readUpstream(ctx: QueryCtx, viewer: Doc<'profiles'>) {
   const flagged = flaggedPeopleFrom(queue.flags, queue.capped);
   const support = hasCapability(viewer, 'inbox.support.read');
   if (support) {
+    // `account` tickets, each at a ticket's worst (one kind, app or emailed, since B06-2).
     budget.reserve('supportTicket', APPEALS_CAP + 1);
     budget.reserve('supportTicket', APPEALS_CAP + 1);
   }
@@ -1178,6 +1179,7 @@ export const person = query({
     }> | null = null;
     let appealsCapped = false;
     if (hasCapability(viewer, 'inbox.support.read')) {
+      // A concrete Clerk subject finds app tickets only: an emailed ticket names nobody (B06, D430).
       const tickets = await takeCapped(budget, 'supportTicket', PERSON_TICKETS, (n) =>
         ctx.db
           .query('supportTickets')

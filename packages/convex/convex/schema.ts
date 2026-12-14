@@ -113,6 +113,7 @@ import {
   DATA_EXPORT_STATUSES,
   DEDUP_STATUSES,
   DORMANCY_REASONS,
+  EMAIL_AUTH_RESULTS,
   FAILING_JOBS,
   FLAG_ORIGINS,
   FLAG_REASONS,
@@ -130,6 +131,8 @@ import {
   IMPORT_RUN_KINDS,
   IMPORT_RUN_SCOPES,
   IMPORT_RUN_STATUSES,
+  INBOUND_AUTOMATED,
+  INBOUND_VIAS,
   LAPPING_JOBS,
   MODERATION_ACTIONS,
   MODERATION_STATUSES,
@@ -152,7 +155,11 @@ import {
   RUN_EVENT_ORIGINS,
   SATELLITE_IMAGERY_MODES,
   SUPPORT_CATEGORIES,
+  SUPPORT_INBOUND_DROP_REASONS,
+  SUPPORT_INBOUND_OUTCOMES,
+  SUPPORT_MESSAGE_KINDS,
   SUPPORT_STATUSES,
+  TICKET_ORIGINS,
   WATER_BODY_SOURCES,
   WEATHER_DAY_SOURCES,
 } from './lib/enums';
@@ -166,6 +173,7 @@ import {
   bbox,
   boolFlags,
   decileBlock,
+  droppedAttachment,
   forecastHour,
   geoJson,
   iceThickness,
@@ -310,6 +318,15 @@ export default defineSchema({
      * caches the answer here.
      */
     email: v.optional(v.string()),
+    /**
+     * `email` in core's `emailKeyOf` form (trimmed, lowercased; B06, D430): what an emailed ticket's
+     * sender is matched against, regardless of case, at read time — a hint to staff, never an
+     * identity. Written beside `email` by its every writer and scrubbed with it; absent wherever
+     * `email` is. Read only through `by_email_key` with `eq` on a concrete address
+     * (`lib/supportLookups.profilesByEmailKey`): the index is not sparse, and every profile without
+     * an address sits in it under `undefined`. PRIVATE, as `email` is.
+     */
+    emailKey: v.optional(v.string()),
     // When Clerk last changed the account, per the source that wrote the mirrors last (the token's
     // `updated_at` claim or the webhook's `data.updated_at`, ms). Two writers race — an unordered
     // webhook retry, a still-cached pre-change token on a remount — and this is what keeps the
@@ -463,6 +480,9 @@ export default defineSchema({
     createdAt: v.number(),
   })
     .index('by_clerk_user_id', ['clerkUserId'])
+    // An emailed ticket's sender, matched to an account (B06, D430). Optional field, not sparse:
+    // `eq` on a concrete address only (`lib/supportLookups.profilesByEmailKey`).
+    .index('by_email_key', ['emailKey'])
     .index('by_username', ['username'])
     .index('by_status', ['status'])
     // Staff fan-out: who to email when an operator-facing event fires (D38). Indexed rather than
@@ -4873,10 +4893,35 @@ export default defineSchema({
     createdAt: v.number(),
   }).index('by_action', ['actionId', 'part']),
 
+  /**
+   * **A support ticket** — one lane, three doors (D428): the app's form and Feedback button
+   * (`origin` absent or `app`), and email (`origin: 'email'`, B06). Staff-only and PII (D37, D429).
+   *
+   * **An app ticket** carries its filer: `clerkUserId` always, `userId` once they have a profile. Its
+   * address is never stored: a reply resolves it at send.
+   *
+   * **An emailed ticket names nobody** (D430): no `userId`, no `clerkUserId` — a `From` header is a
+   * hint, never an identity, and a match to an account is read at view time, never written here. It
+   * stores what the email said of itself instead (D431): `fromEmail` (where every reply goes),
+   * `fromName`, `subject`, `emailAuth` and `emailMessageId`. So every reader keyed on a person
+   * (`by_clerk_user_created`, the filer, the person's counts) finds no emailed ticket, by
+   * construction. An emailed ticket is filed `other`.
+   *
+   * **A ticket row stays app-sized** (B06-2): an emailed ticket's `body` is only an opening excerpt,
+   * at most the app form's `MAX_SUPPORT_BODY_LENGTH` (core's `openingExcerpt`). The email's full text,
+   * whether it was cut and what attachments it dropped live on its **opening message** (a
+   * `supportMessages` row of kind `inbound` with `opening: true`), so the readers that fetch whole
+   * ticket rows — Metrics, the rollups, People — read a row no larger than an app ticket's.
+   *
+   * Every field below `heldForLane` is optional and new in B06: a widen with no backfill, and no
+   * narrow. Each string is capped at its writer by core's `textCaps` (named per field), and the row's
+   * worst case is `lib/readBudget.ROW_MAX.supportTicket`.
+   */
   supportTickets: defineTable({
-    userId: v.optional(v.id('profiles')), // absent when the Clerk user has no profile row yet
-    // The submitter's Clerk subject — always present (`create` requires an authenticated identity) and
-    // stamped even when `userId` is absent, so the per-submitter rate limit works pre-provisioning.
+    userId: v.optional(v.id('profiles')), // absent when the Clerk user has no profile row yet; always on an emailed ticket
+    // The submitter's Clerk subject — always present on an app ticket (`create` requires an
+    // authenticated identity) and stamped even when `userId` is absent, so the per-submitter rate
+    // limit works pre-provisioning. **Absent on an emailed ticket** (D430).
     clerkUserId: v.optional(v.string()),
     category: literals(SUPPORT_CATEGORIES),
     body: v.string(),
@@ -4891,6 +4936,37 @@ export default defineSchema({
     // not mailed at once, so the lane's hourly email counts it. Absent on every other ticket, and on
     // every safety ticket that was mailed at once (all of them before the bound existed).
     heldForLane: v.optional(v.literal(true)),
+    // ── Email (B06, D431) ──
+    // Its door; absent reads as `app`, through `lib/supportLookups.ticketOrigin` — never read raw.
+    origin: v.optional(literals(TICKET_ORIGINS)),
+    // The sender's address in core's `emailKeyOf` form, at most `MAX_EMAIL_ADDRESS_LENGTH`: where
+    // every reply on the ticket goes (never a matched account's address). Emailed tickets only.
+    fromEmail: v.optional(v.string()),
+    // The `From` header's display name, control characters removed, at most `MAX_EMAIL_NAME_LENGTH`.
+    fromName: v.optional(v.string()),
+    // The subject line, cleaned (`cleanSubject`), at most `MAX_EMAIL_SUBJECT_LENGTH`.
+    subject: v.optional(v.string()),
+    // The provider's DMARC result for the email that opened it (D430): a hint, never an identity.
+    emailAuth: v.optional(literals(EMAIL_AUTH_RESULTS)),
+    // The ticket's reply token (`mintThreadToken`, exactly `THREAD_TOKEN_LENGTH` lowercase base-32
+    // characters): minted when an email opens the ticket, or at the first reply on an app ticket.
+    // Read only through `by_thread_token` with `eq` (`lib/supportLookups.ticketByThreadToken`).
+    threadToken: v.optional(v.string()),
+    // The `Message-ID` of the email that opened it (core's `storedMessageId`: visible ASCII, at most
+    // `MAX_STORED_MESSAGE_ID_LENGTH`; a longer id is not stored). Emailed tickets only.
+    emailMessageId: v.optional(v.string()),
+    // The chain of message ids seen on the ticket, newest last, each a `storedMessageId` value: at
+    // most `MAX_EMAIL_REFERENCES` (the newest), cut at its writer (`mergeReferences`) — what a reply's
+    // `References` is built from (`threadHeaders`). On an app ticket once an answer has been emailed
+    // into it.
+    emailReferences: v.optional(v.array(v.string())),
+    // The email carried this deployment's token tag — a well-formed token that matched no ticket, or
+    // a mangled one: filed anew, and marked for staff ("sent to a conversation we no longer have").
+    strayToken: v.optional(v.literal(true)),
+    // How many emails the ticket holds (`inbound` messages, the opening one included): the per-ticket
+    // total cap (core's `INBOUND_PER_TICKET_TOTAL`) reads it, since the ledger that counts a day's is
+    // purged after 30 days. Written only by `supportInbound.file`; absent reads as 0.
+    inboundCount: v.optional(v.number()),
   })
     .index('by_status', ['status'])
     // The People page's Appeals open lane: a status's account tickets only (`lib/peopleFigures`).
@@ -4900,23 +4976,40 @@ export default defineSchema({
     // Analytics (Phase 07-2): volume by category on a day, and resolution latency for tickets closed
     // that day — same bounded-by-status shape as `contentFlags` above.
     .index('by_created_at', ['createdAt'])
-    .index('by_status_resolved_at', ['status', 'resolvedAt']),
+    .index('by_status_resolved_at', ['status', 'resolvedAt'])
+    // B06: both on optional fields, so **not sparse** — every app ticket sits in each under
+    // `undefined`. Read only with `eq` on a concrete value, through `lib/supportLookups`
+    // (`ticketByThreadToken`, `ticketsFromEmail`), never a bare range.
+    .index('by_thread_token', ['threadToken'])
+    .index('by_from_email_created', ['fromEmail', 'createdAt']),
 
   /**
-   * **A staffer's note or email reply on a support ticket** (B01-5f, D284). Staff-only and PII: no
+   * **A staffer's note or email reply on a support ticket** (B01-5f, D284), **or an answer the person
+   * emailed into it** (`kind: 'inbound'`, B06). Staff-only and PII: no
    * read outside `inbox.support.read` returns one. A note is soft-removed (`removedAt`, its undo); a
    * reply is written `settling` with `sendAfter` one settle window on, and the scheduled send re-reads
    * the row and sends only while it still settles — so canceling inside the window is the undo, and
    * a sent reply can't be unsent. A reply that can't go (a seeded person; no sender or provider key
    * on the deployment) is written `failed` at once with nothing scheduled, as the plan rules; one
-   * whose send died is settled by its watch (`support.watchReply`). The address is never stored: it is resolved at send from the
-   * person's profile, else from the ticket's Clerk subject (a ticket filed before provisioning).
+   * whose send died is settled by its watch (`support.watchReply`). A reply's address is never stored on
+   * it: it is resolved at send — the person's profile, else the ticket's Clerk subject (a ticket filed
+   * before provisioning), and for an emailed ticket the ticket's `fromEmail` (D431).
+   *
+   * **An inbound message** (B06) is the person's: it has no author (`authorId` absent — asserted
+   * present on every note and reply, `lib/supportThread.insertStaffMessage`), none of a reply's send
+   * fields, and the email's own facts instead (`fromEmail` … `opening`, below). It is never
+   * removed, canceled or undone: those verbs are a note's and a reply's. An emailed ticket's own
+   * email is its **opening** message (`opening: true`), written with the ticket.
    */
   supportMessages: defineTable({
     ticketId: v.id('supportTickets'),
-    kind: literals(['note', 'reply'] as const),
-    authorId: v.id('profiles'),
-    body: v.string(), // capped at its writer: core's `MAX_SUPPORT_NOTE_LENGTH` / `MAX_SUPPORT_REPLY_LENGTH`
+    kind: literals(SUPPORT_MESSAGE_KINDS),
+    // Widened optional in B06 and never narrowed back: a note or a reply always carries it (asserted
+    // at its one writer); an inbound message never does.
+    authorId: v.optional(v.id('profiles')),
+    // Capped at its writer: core's `MAX_SUPPORT_NOTE_LENGTH` / `MAX_SUPPORT_REPLY_LENGTH`, and an
+    // inbound message's `MAX_INBOUND_BODY_LENGTH`.
+    body: v.string(),
     createdAt: v.number(),
     removedAt: v.optional(v.number()),
     // A reply's send, absent on a note.
@@ -4945,10 +5038,80 @@ export default defineSchema({
      * twice across a slow connection. 8–64 of `[A-Za-z0-9_-]`; absent on a write that sent none.
      */
     clientKey: v.optional(v.string()),
+    // ── An inbound message's own (B06); absent on a note or a reply ──
+    // Who it came from, in `emailKeyOf` form, at most `MAX_EMAIL_ADDRESS_LENGTH` — which can differ
+    // from the ticket's `fromEmail` (a valid token from another sender: "From a different address").
+    fromEmail: v.optional(v.string()),
+    // How it was matched to the ticket: its reply token, or the message chain.
+    via: v.optional(literals(INBOUND_VIAS)),
+    // An automated answer: an auto-reply (folded, reopens nothing) or a bounce of one of our replies.
+    automated: v.optional(literals(INBOUND_AUTOMATED)),
+    // Its own `Message-ID` (`storedMessageId`: visible ASCII, at most `MAX_STORED_MESSAGE_ID_LENGTH`).
+    emailMessageId: v.optional(v.string()),
+    // The stored body was cut at `MAX_INBOUND_BODY_LENGTH`.
+    bodyCut: v.optional(v.literal(true)),
+    // What arrived and was not kept (`droppedAttachments`): at most `MAX_DROPPED_ATTACHMENTS`.
+    attachmentsDropped: v.optional(v.array(droppedAttachment)),
+    // The email that opened an emailed ticket (B06-2): its full text, where the ticket row keeps only
+    // an opening excerpt. One per emailed ticket, written with it; never on an answer.
+    opening: v.optional(v.literal(true)),
   })
     .index('by_ticket_created', ['ticketId', 'createdAt'])
     // `eq` on both fields only — a concrete key never matches the rows that lack one (not sparse).
     .index('by_ticket_client_key', ['ticketId', 'clientKey']),
+
+  /**
+   * **The ledger of email received at the support address** (B06, D431, D432): one row per email
+   * routed to support (`inboundRoute`), written by the webhook's accept **before anything is
+   * fetched** — what makes a retried webhook harmless (`emailId` is the idempotency key), what the
+   * caps count, and the only trace of an email that was dropped. An email addressed anywhere else
+   * writes no row.
+   *
+   * **No subject and no body, ever** — and no display name: the email's words live on the ticket or
+   * message it became, or in the provider's own copy (30 days). What is here is metadata, and the
+   * sender's address (PII), so rows are purged 30 days after `receivedAt` (through `by_received`),
+   * and go with their ticket when it is erased (through `by_ticket_received`).
+   */
+  supportInbound: defineTable({
+    // The provider's id for the email (`email_id`): the idempotency key. Required.
+    emailId: v.string(),
+    // When the webhook arrived.
+    receivedAt: v.number(),
+    // The sender in `emailKeyOf` form, at most `MAX_EMAIL_ADDRESS_LENGTH`; absent when no single
+    // plausible sender could be read (dropped `badSender`).
+    fromEmail: v.optional(v.string()),
+    // The email's own `Message-ID` (`storedMessageId`: at most `MAX_STORED_MESSAGE_ID_LENGTH`), for
+    // matching an answer by its chain.
+    messageId: v.optional(v.string()),
+    // A well-formed reply token a recipient address carried (`inboundRoute`), whether or not it
+    // finds a ticket.
+    token: v.optional(v.string()),
+    // A recipient carried this deployment's token tag with no well-formed token in it (`inboundRoute`'s
+    // `strayTag`): it is filed as a new ticket marked `strayToken`.
+    strayTag: v.optional(v.literal(true)),
+    outcome: literals(SUPPORT_INBOUND_OUTCOMES),
+    // Why it was dropped, as a class; present exactly when `outcome` is `dropped`.
+    dropWhy: v.optional(literals(SUPPORT_INBOUND_DROP_REASONS)),
+    // The ticket it opened or joined.
+    ticketId: v.optional(v.id('supportTickets')),
+    // How many times its body's fetch has run.
+    attempts: v.number(),
+  })
+    // A retried webhook finds its row: `eq` on the provider's id.
+    .index('by_email_id', ['emailId'])
+    // Optional field, not sparse: `eq` on a concrete id only (`lib/supportLookups.inboundByMessageId`).
+    .index('by_message_id', ['messageId'])
+    // The 30-day purge: a `receivedAt` range, which every row has.
+    .index('by_received', ['receivedAt'])
+    // The day's global cap on emailed tickets: `eq` on an outcome (required) and a `receivedAt` range
+    // (`lib/supportLookups.inboundWithOutcomeSince`), so a flood of dropped mail is never scanned.
+    .index('by_outcome_received', ['outcome', 'receivedAt'])
+    // Per-sender caps: `eq` on a concrete address plus a `receivedAt` range
+    // (`lib/supportLookups.inboundFromSince`) — never a bare range over the optional address.
+    .index('by_from_received', ['fromEmail', 'receivedAt'])
+    // Per-thread caps and a ticket's erasure: `eq` on a concrete ticket id
+    // (`lib/supportLookups.inboundOfTicket`).
+    .index('by_ticket_received', ['ticketId', 'receivedAt']),
 
   bounties: defineTable({
     requesterId: v.id('profiles'),

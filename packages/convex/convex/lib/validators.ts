@@ -70,6 +70,18 @@ export const supportContext = v.object({
   viewport: v.optional(v.string()),
 });
 
+/**
+ * **An email attachment that was not kept** (B06): what staff are told arrived, so they can ask for
+ * it — core's `DroppedAttachment`, as `droppedAttachments` builds it (the file name cut to
+ * `MAX_ATTACHMENT_FILENAME_LENGTH`, the type to `MAX_ATTACHMENT_TYPE_LENGTH`, the size in bytes).
+ * A ticket or an inbound message lists at most `MAX_DROPPED_ATTACHMENTS` of them, capped at its writer.
+ */
+export const droppedAttachment = v.object({
+  filename: v.string(),
+  contentType: v.string(),
+  size: v.number(),
+});
+
 /** A geographic point. Used for report points, centroids, and tested coords. */
 export const latLng = v.object({ lat: v.number(), lng: v.number() });
 

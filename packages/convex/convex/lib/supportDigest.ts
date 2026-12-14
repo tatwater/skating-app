@@ -104,8 +104,12 @@ export const SUPPORT_SAFETY_HOUR_MS = 60 * 60 * 1000;
  */
 const SAFETY_READ_LIMIT = SUPPORT_SAFETY_IMMEDIATE_MAX * 5;
 
-/** The close's read: the cap, the ticket the window opened with, and one to know there were more. */
-const WINDOW_READ_LIMIT = SUPPORT_WINDOW_COUNT_CAP + 2;
+/**
+ * The close's read: the cap, the ticket the window opened with, and one to know there were more.
+ * Whole ticket rows, in one mutation — safe only while that many worst-case rows
+ * (`ROW_MAX.supportTicket`) fit the transaction's budget, which `supportEmailModel.test.ts` pins.
+ */
+export const WINDOW_READ_LIMIT = SUPPORT_WINDOW_COUNT_CAP + 2;
 
 /** Where the lane email's button goes. */
 export const SUPPORT_LANE_PATH = '/admin/inbox?lane=support';

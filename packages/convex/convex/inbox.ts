@@ -29,6 +29,8 @@ import {
   INBOX_LANES,
   INBOX_LIST_LANES,
   INBOX_PAGE_SIZE,
+  type InboundAutomated,
+  type InboundVia,
   type InboxDecision,
   type InboxItemKind,
   type InboxLane,
@@ -587,13 +589,18 @@ export type TicketView = {
 };
 
 /**
- * A staffer's note or email reply on a ticket (B01-5f, `supportMessages`) — staff-only and PII, served
- * only behind `inbox.support.read`. Never the address a reply went to.
+ * A staffer's note or email reply on a ticket (B01-5f, `supportMessages`), or an answer the person
+ * emailed into it (B06) — staff-only and PII, served only behind `inbox.support.read`. Never the
+ * address a reply went to.
  */
 export type SupportMessageView = {
   messageId: Id<'supportMessages'>;
-  /** A `note` is staff-only (the dashed box); a `reply` went, or is going, to the person by email. */
-  kind: 'note' | 'reply';
+  /**
+   * A `note` is staff-only (the dashed box); a `reply` went, or is going, to the person by email; an
+   * `inbound` message is the person's own answer, emailed in (`inbound` below).
+   */
+  kind: 'note' | 'reply' | 'inbound';
+  /** The staffer who wrote a note or reply; `null` for one who is gone, and always for `inbound`. */
   author: PersonRefView | null;
   /** `null` once a note is removed (its undo puts it back). */
   body: string | null;
@@ -625,6 +632,24 @@ export type SupportMessageView = {
      * at read time; a client hides *Undo* once `sendAfter` passes, when the write refuses it.
      */
     cancel: string | null;
+  } | null;
+  /** An inbound message's own facts (B06); `null` on a note or a reply. */
+  inbound: {
+    /** Who it came from (lowercased); may differ from the ticket's sender ("From a different address"). */
+    fromEmail: string | null;
+    /** How it was matched: its reply token, or the message chain. */
+    via: InboundVia | null;
+    /** An auto-reply (folded, reopened nothing) or a bounce of a reply; `null` for a person's words. */
+    automated: InboundAutomated | null;
+    /**
+     * The email that opened an emailed ticket, in full: the thread draws it in place of the ticket's
+     * opening excerpt, so its words appear once. `false` on every answer.
+     */
+    opening: boolean;
+    /** The body was cut at its cap. */
+    bodyCut: boolean;
+    /** What arrived and wasn't kept, at most ten. */
+    attachmentsDropped: { filename: string; contentType: string; size: number }[];
   } | null;
 };
 

@@ -1,0 +1,51 @@
+/**
+ * **The email path's pure pieces** (B06): addresses, the reply token and routing, the sender's
+ * class, the body as text, the headers of mail we send, and the attachments not kept. Everything
+ * here handles text typed by strangers, so every function is total, bounded and does one thing.
+ */
+
+export { emailDomainOf, emailKeyOf, emailLocalOf, isOwnDomain, parseEmailAddress } from './address';
+export {
+  type DroppedAttachment,
+  droppedAttachments,
+  type ReceivedAttachment,
+} from './attachments';
+export { cleanBodyText } from './bodyText';
+export { emailText } from './emailText';
+export {
+  cleanHeaderText,
+  cleanMessageId,
+  cleanSubject,
+  newestOnce,
+  parseReferences,
+  replySubject,
+  threadHeaders,
+} from './headers';
+export {
+  INBOUND_ATTACHMENTS_ONLY_BODY,
+  INBOUND_DAY_MS,
+  INBOUND_EMAILS_PER_SENDER_DAY,
+  INBOUND_FETCH_ATTEMPTS,
+  INBOUND_FETCH_MAX_BYTES,
+  INBOUND_HOUR_MS,
+  INBOUND_LEDGER_KEEP_MS,
+  INBOUND_NEW_TICKETS_PER_SENDER_HOUR,
+  INBOUND_PER_TICKET_DAY,
+  INBOUND_PER_TICKET_TOTAL,
+  INBOUND_RETRY_MS,
+  INBOUND_TICKETS_PER_DAY,
+  INBOUND_TOO_LARGE_BODY,
+  inboundBody,
+  mergeReferences,
+  openingExcerpt,
+  storedMessageId,
+} from './inbound';
+export { type InboundClass, inboundClass } from './inboundClass';
+export { cutEmailBody, splitQuoted } from './quoted';
+export {
+  type InboundRoute,
+  inboundRoute,
+  isThreadToken,
+  mintThreadToken,
+  replyAddressFor,
+} from './routing';

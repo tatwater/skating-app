@@ -30,6 +30,9 @@ export const TICKET_WORDS = {
   noProfile: 'Someone signed in, before their profile was made',
   note: 'Note · staff only',
   reply: 'Reply by email',
+  /** Coined: an answer the person emailed into the ticket, and who it came from when unknown. */
+  inbound: 'Emailed in',
+  inboundSender: 'The sender',
   /** Coined: a note its writer took back (its Undo); its words are not kept on screen. */
   noteRemoved: 'A note was removed',
   /** Coined: the thread holds more than the read served — "Showing the newest 100 of 100+ messages". */

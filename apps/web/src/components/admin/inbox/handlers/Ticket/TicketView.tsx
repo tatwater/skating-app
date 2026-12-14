@@ -295,6 +295,21 @@ function Entry({ entry, ...props }: TicketViewProps & { entry: ThreadEntry }) {
 
 function Message({ message, ...props }: TicketViewProps & { message: TicketMessage }) {
   const { timeZone, clock, onCancelReply, onRemoveNote, pending } = props;
+  if (message.kind === 'inbound') {
+    // A placeholder until the thread draws answers emailed in: the sender's words under their
+    // address, never as a staff reply and never by "a former staffer", with no lever.
+    return (
+      <ThreadMessage
+        data-slot="ticket-inbound"
+        name={message.inbound?.fromEmail ?? W.inboundSender}
+        face={null}
+        kicker={W.inbound}
+        at={dayTime(message.createdAt, timeZone)}
+      >
+        {message.body}
+      </ThreadMessage>
+    );
+  }
   const name = authorName(message.author);
   const face = shownName(message.author);
   const note = message.kind === 'note';
