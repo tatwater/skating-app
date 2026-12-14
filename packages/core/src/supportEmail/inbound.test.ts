@@ -7,6 +7,7 @@ import {
   MAX_SUPPORT_BODY_LENGTH,
 } from '../textCaps';
 import { emailText } from './emailText';
+import { threadHeaders } from './headers';
 import {
   INBOUND_ACCEPTED_PER_DAY,
   INBOUND_DAY_MS,
@@ -269,6 +270,22 @@ describe('properties', () => {
         expect(out.length).toBeLessThanOrEqual(MAX_EMAIL_REFERENCES);
         expect(new Set(out).size).toBe(out.length);
         for (const x of out) expect(storedMessageId(x)).toBe(x);
+      }),
+    );
+  });
+
+  it('one chain order: what is stored is what a reply sends, newest last, the email’s own id last', () => {
+    // Short ids, drawn from few, so repeats are common and ten always fit a header line.
+    const anId = fc.constantFrom('<a@x>', '<b@x>', '<c@x>', '<d@x>', '<e@x>', 'junk');
+    const ids = fc.array(anId, { maxLength: 14 });
+    fc.assert(
+      fc.property(ids, ids, ids, anId, (existing, references, inReplyTo, own) => {
+        const stored = mergeReferences(existing, [...references, ...inReplyTo, own]);
+        // The email's own id, when it is one, is the newest: last, and named once.
+        if (storedMessageId(own) !== null) expect(stored.at(-1)).toBe(own);
+        // A reply in answer to the newest id sends the stored chain exactly, in its order.
+        const sent = threadHeaders({ inReplyTo: stored.at(-1) ?? null, references: stored });
+        expect(sent.References?.split(' ') ?? []).toEqual(stored);
       }),
     );
   });

@@ -32,6 +32,7 @@ import {
   isThreadToken,
   MAX_SUPPORT_BODY_LENGTH,
   replyAddressFor,
+  threadHeaders,
 } from '@skating/core';
 import { convexTest } from 'convex-test';
 import { Webhook } from 'standardwebhooks';
@@ -903,6 +904,45 @@ describe('an answer to a ticket', () => {
     const chain = (await t.run((ctx) => ctx.db.get(ticket._id)))?.emailReferences ?? [];
     expect(chain.filter((id) => id === '<a@x.test>')).toHaveLength(1);
     expect(chain.slice(-2)).toEqual(['<a@x.test>', `<${again.emailId}@mail.example.test>`]);
+  });
+
+  test('an id named in References and In-Reply-To is kept once, newest last, and a reply sends that chain as stored', async () => {
+    const t = await world();
+    const { ticket } = await opened(t);
+    const quoted = ticket.emailMessageId as string;
+    const row = await email(
+      t,
+      {},
+      {
+        headers: {
+          references: `<a@x.test> ${quoted} <f@x.test> <f@x.test> ${quoted} <b@x.test>`,
+          'in-reply-to': quoted,
+        },
+      },
+    );
+    expect(row).toMatchObject({ outcome: 'threaded', ticketId: ticket._id });
+    expect((await messagesOf(t, ticket._id))[1]?.via).toBe('chain');
+    // One order everywhere: each id once at its newest mention (the parent, named last by
+    // In-Reply-To, after the References), the email's own id last of all.
+    const own = `<${row.emailId}@mail.example.test>`;
+    const chain = (await t.run((ctx) => ctx.db.get(ticket._id)))?.emailReferences ?? [];
+    expect(chain).toEqual(['<a@x.test>', '<f@x.test>', '<b@x.test>', quoted, own]);
+    // A reply to that email sends that chain as it is: nothing moves, nothing is lost.
+    expect(threadHeaders({ inReplyTo: own, references: chain })).toEqual({
+      'In-Reply-To': own,
+      References: chain.join(' '),
+    });
+  });
+
+  test('the chain lookup tries every id named, however often one repeats', async () => {
+    const t = await world();
+    const { ticket } = await opened(t);
+    const quoted = ticket.emailMessageId as string;
+    // The ticket's id oldest in References, then one id named twelve times: counted once, it leaves
+    // the ticket's id inside the ten ids the chain reads.
+    const filler = Array.from({ length: 12 }, () => '<f@x.test>').join(' ');
+    const row = await email(t, {}, { headers: { references: `${quoted} ${filler}` } });
+    expect(row).toMatchObject({ outcome: 'threaded', ticketId: ticket._id });
   });
 
   test('a token wins over the chain', async () => {
