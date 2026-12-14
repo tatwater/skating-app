@@ -1794,6 +1794,7 @@ async function ticketThread(
             fromEmail: m.fromEmail ?? null,
             via: m.via ?? null,
             automated: m.automated ?? null,
+            opening: m.opening === true,
             bodyCut: m.bodyCut === true,
             attachmentsDropped: m.attachmentsDropped ?? [],
           }

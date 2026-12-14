@@ -97,6 +97,9 @@ export type ThreadEntry =
 /**
  * The thread in the order it is read: the ticket's body first, then every message oldest to newest
  * (by when it was written, ties kept in the order served). A removed note is a line, never its words.
+ * An emailed ticket's body is only an opening excerpt of its first email, which is the thread's
+ * opening message: when that message is the thread's first, it is drawn **in place of** the excerpt,
+ * so the email's words appear once. (A thread cut before it draws the excerpt, as an app ticket's.)
  */
 export function threadOf(item: Pick<TicketItem, 'ticket' | 'messages'>): ThreadEntry[] {
   const messages = item.messages
@@ -108,6 +111,8 @@ export function threadOf(item: Pick<TicketItem, 'ticket' | 'messages'>): ThreadE
           ? { kind: 'removed', msg }
           : { kind: 'message', msg },
     );
+  const [first] = messages;
+  if (first?.kind === 'message' && first.msg.inbound?.opening === true) return messages;
   return [{ kind: 'ticket', at: item.ticket.createdAt, body: item.ticket.body }, ...messages];
 }
 

@@ -575,13 +575,13 @@ export const SUPPORT_STATUSES = ['open', 'in_progress', 'resolved'] as const;
 
 /**
  * **The email lane's vocabulary** (B06, D428, D431) — re-exported from `@skating/core`, not defined
- * here, so the console that shows them and the schema that stores them hold one list.
+ * here, so the console that shows them and the schema that stores them hold one list. All but one:
  *
  * - `TICKET_ORIGINS` — a ticket's door; absent on a stored ticket means `app` (read through
  *   `lib/supportLookups.ticketOrigin`, never raw).
  * - `EMAIL_AUTH_RESULTS` — the provider's DMARC result on the email that opened a ticket.
- * - `SUPPORT_MESSAGE_KINDS` — a staffer's `note` or `reply`, or an `inbound` answer the person
- *   emailed into the ticket (which never has an author).
+ * - `SUPPORT_MESSAGE_KINDS` — **defined here**, not in core: a staffer's `note` or `reply`, or an
+ *   `inbound` answer the person emailed into the ticket (which never has an author).
  * - `INBOUND_VIAS`, `INBOUND_AUTOMATED` — how an inbound message was matched, and what an automated
  *   one was.
  * - `SUPPORT_INBOUND_OUTCOMES`, `SUPPORT_INBOUND_DROP_REASONS` — the ledger's (`supportInbound`).

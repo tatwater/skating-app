@@ -519,6 +519,7 @@ describe('the readers of an inbound message', () => {
         fromEmail: 'other@example.test',
         via: 'chain',
         automated: 'bounce',
+        opening: false,
         bodyCut: true,
         attachmentsDropped: [
           { filename: 'notes.pdf', contentType: 'application/pdf', size: 2_100 },
@@ -543,9 +544,20 @@ describe('the readers of an inbound message', () => {
       fromEmail: null,
       via: null,
       automated: null,
+      opening: false,
       bodyCut: false,
       attachmentsDropped: [],
     });
+  });
+
+  test('an emailed ticket’s opening message says it is one; an answer says it is not', async () => {
+    const w = await world();
+    const ticketId = await w.emailedTicket();
+    await w.inbound(ticketId, { body: 'The whole first email', opening: true });
+    await w.inbound(ticketId, { body: 'A later answer' });
+    const [opening, answer] = (await w.item(ticketId)).messages;
+    expect(opening?.inbound?.opening).toBe(true);
+    expect(answer?.inbound?.opening).toBe(false);
   });
 
   test('no staff verb lands on one: remove, cancel, the undo rule, the send’s claim, its watch', async () => {

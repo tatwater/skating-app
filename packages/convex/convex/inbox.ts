@@ -29,6 +29,8 @@ import {
   INBOX_LANES,
   INBOX_LIST_LANES,
   INBOX_PAGE_SIZE,
+  type InboundAutomated,
+  type InboundVia,
   type InboxDecision,
   type InboxItemKind,
   type InboxLane,
@@ -636,9 +638,14 @@ export type SupportMessageView = {
     /** Who it came from (lowercased); may differ from the ticket's sender ("From a different address"). */
     fromEmail: string | null;
     /** How it was matched: its reply token, or the message chain. */
-    via: 'token' | 'chain' | null;
+    via: InboundVia | null;
     /** An auto-reply (folded, reopened nothing) or a bounce of a reply; `null` for a person's words. */
-    automated: 'autoReply' | 'bounce' | null;
+    automated: InboundAutomated | null;
+    /**
+     * The email that opened an emailed ticket, in full: the thread draws it in place of the ticket's
+     * opening excerpt, so its words appear once. `false` on every answer.
+     */
+    opening: boolean;
     /** The body was cut at its cap. */
     bodyCut: boolean;
     /** What arrived and wasn't kept, at most ten. */

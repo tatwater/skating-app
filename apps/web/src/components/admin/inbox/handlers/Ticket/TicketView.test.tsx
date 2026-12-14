@@ -142,7 +142,14 @@ describe('the thread', () => {
       body: 'Thanks, that fixed it.',
       remove: 'An answer emailed in stays on the thread.',
       reply: null,
-      inbound: { fromEmail, via: 'token', automated: null, bodyCut: false, attachmentsDropped: [] },
+      inbound: {
+        fromEmail,
+        via: 'token',
+        automated: null,
+        opening: false,
+        bodyCut: false,
+        attachmentsDropped: [],
+      },
     });
     const { container } = draw({
       item: { ...ROB_APPEAL, messages: [inbound('rob@example.com'), inbound(null)] },

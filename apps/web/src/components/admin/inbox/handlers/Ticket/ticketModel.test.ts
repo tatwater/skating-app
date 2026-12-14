@@ -95,6 +95,45 @@ describe('the thread', () => {
     expect(ids).toEqual(['m_a', 'm_b']);
   });
 
+  it('an app ticket reads its body first; an emailed one’s opening message stands in for its excerpt', () => {
+    const base = ROB_APPEAL.messages[0] as TicketItem['messages'][number];
+    const inbound = (id: string, opening: boolean, createdAt: number) => ({
+      ...base,
+      messageId: id as typeof base.messageId,
+      kind: 'inbound' as const,
+      author: null,
+      body: opening ? 'The whole first email' : 'A later answer',
+      createdAt,
+      remove: 'An answer emailed in stays on the thread.',
+      reply: null,
+      inbound: {
+        fromEmail: 'rob@example.com',
+        via: null,
+        automated: null,
+        opening,
+        bodyCut: false,
+        attachmentsDropped: [],
+      },
+    });
+    // An app ticket, unchanged: its body, then each message.
+    const app = threadOf(ROB_APPEAL);
+    expect(app[0]).toMatchObject({ kind: 'ticket', body: ROB_APPEAL.ticket.body });
+    expect(app).toHaveLength(ROB_APPEAL.messages.length + 1);
+    // An emailed ticket: the opening message once, in the excerpt's place, then the rest.
+    const t0 = ROB_APPEAL.ticket.createdAt;
+    const emailed = threadOf({
+      ...ROB_APPEAL,
+      messages: [inbound('m_answer', false, t0 + 60_000), inbound('m_open', true, t0)],
+    });
+    expect(emailed.map((e) => (e.kind === 'ticket' ? 'ticket' : e.msg.messageId))).toEqual([
+      'm_open',
+      'm_answer',
+    ]);
+    // Cut before its opening message, an emailed thread draws the excerpt first.
+    const cut = threadOf({ ...ROB_APPEAL, messages: [inbound('m_answer', false, t0 + 60_000)] });
+    expect(cut[0]).toMatchObject({ kind: 'ticket' });
+  });
+
   it('draws a removed note as a line, never its words', () => {
     const removed = threadOf(EVERY_STATE).filter((e) => e.kind === 'removed');
     expect(removed).toHaveLength(1);
