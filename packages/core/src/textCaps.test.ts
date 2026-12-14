@@ -79,23 +79,58 @@ describe('a support ticket’s caps and what it attaches (B06)', () => {
     expect(isSupportRoute('/lakes\u001f')).toBe(false);
     expect(isSupportRoute('/lakes\u007f')).toBe(false);
     expect(isSupportRoute('/lakes\u00a0pond')).toBe(false);
+    // C1 controls, past DEL.
+    expect(isSupportRoute('/lakes\u0080')).toBe(false);
+    expect(isSupportRoute('/lakes\u0085pond')).toBe(false);
+    expect(isSupportRoute('/lakes\u009f')).toBe(false);
+  });
+
+  it('never takes a format character: a bidi override that would read the path line reversed, or one that hides', () => {
+    for (const c of [
+      '\u202a',
+      '\u202b',
+      '\u202c',
+      '\u202d',
+      '\u202e',
+      '\u2066',
+      '\u2067',
+      '\u2068',
+      '\u2069',
+      '\u200e',
+      '\u200f',
+      '\u061c',
+      '\u200b',
+      '\u200d',
+      '\u2060',
+      '\ufeff',
+      '\u00ad',
+    ]) {
+      expect(isSupportRoute(`/u/${c}`)).toBe(false);
+      expect(isSupportRoute(`/lakes/${c}round-pond`)).toBe(false);
+    }
+    // Letters from any script are a path, as an accent is.
+    expect(isSupportRoute('/u/åsa')).toBe(true);
+    expect(isSupportRoute('/u/عمر')).toBe(true);
     // A slash later on is a path, as is an encoded space.
     expect(isSupportRoute('/lakes//round-pond')).toBe(true);
     expect(isSupportRoute('/lakes/round%20pond')).toBe(true);
   });
 
   it('anything it takes starts with one slash and holds nothing it forbids', () => {
-    // biome-ignore lint/suspicious/noControlCharactersInRegex: the control characters are what it refuses.
-    const forbidden = /[\\\s\u0000-\u001f\u007f?#]/;
+    const forbidden = /[\\\s\p{Cc}\p{Cf}?#]/u;
     fc.assert(
       fc.property(
         fc.oneof(
           fc.string({ maxLength: MAX_SUPPORT_ROUTE_LENGTH + 5 }),
           fc.string({ maxLength: MAX_SUPPORT_ROUTE_LENGTH, unit: 'binary' }).map((s) => `/${s}`),
           fc
-            .array(fc.constantFrom('/', '\\', ' ', '\n', '\u0000', '\u007f', '?', '#', 'a', '-'), {
-              maxLength: 12,
-            })
+            .array(
+              fc.constantFrom(
+                ...['/', '\\', ' ', '\n', '\u0000', '\u007f', '\u0085', '\u009f', '?', '#'],
+                ...['\u202e', '\u2066', '\u200b', '\ufeff', '\u00ad', 'a', '-', 'å'],
+              ),
+              { maxLength: 12 },
+            )
             .map((cs) => cs.join('')),
         ),
         (s) => {

@@ -73,16 +73,17 @@ export const MAX_SUPPORT_CONTEXT_LABEL_LENGTH = 100;
 export const MAX_SUPPORT_SENTRY_EVENT_ID_LENGTH = 64;
 
 /**
- * What a ticket's pathname may not hold anywhere: a backslash, whitespace, a control character
- * (U+0000–U+001F, U+007F), `?` or `#`.
+ * What a ticket's pathname may not hold anywhere: a backslash, whitespace, `?` or `#`, and any
+ * character in Unicode's control (`Cc`: C0, DEL and C1) or format (`Cf`) categories — the bidi
+ * overrides and isolates (U+202A–U+202E, U+2066–U+2069) among them, which could make the console's
+ * path line read reversed, and the invisible ones (U+200B, U+FEFF) that would hide in it.
  */
-// biome-ignore lint/suspicious/noControlCharactersInRegex: the control characters are what it refuses.
-const SUPPORT_ROUTE_FORBIDDEN = /[\\\s\u0000-\u001f\u007f?#]/;
+const SUPPORT_ROUTE_FORBIDDEN = /[\\\s\p{Cc}\p{Cf}?#]/u;
 
 /**
  * Whether `route` is a ticket's pathname as the server stores it: one leading `/` (never `//`, which
- * a browser reads as another host), no backslash (which some read as a slash), no whitespace or
- * control character, no `?` or `#`, within its cap. The console shows a route as text, never as a
+ * a browser reads as another host), no backslash (which some read as a slash), no whitespace,
+ * control or format character, no `?` or `#`, within its cap. The console shows a route as text, never as a
  * link, but this does not lean on that.
  */
 export function isSupportRoute(route: string): boolean {
