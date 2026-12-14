@@ -13,20 +13,20 @@ the phase doc is right and this file is stale.
 ## The count
 
 The register at `9e7f4bcde` holds 423 id-bearing rows; with Ma282, which the PR that added this
-file registered, it holds 424. **272 are open**: 267 whose status isn't terminal
-(*open*, *owed*, *blocked on …*, *scheduled*, *in PR #n*, *can't be verified*, or a partial
-*(b) done; (a) open*), plus five marked *done* whose status names a remainder still open (Bo8,
+file registered, it holds 424, and with Ma283, from the geo narrow's PR, 425. **271 are open**: 266
+whose status isn't terminal (*open*, *owed*, *blocked on …*, *scheduled*, *in PR #n*, *can't be
+verified*, or a partial *(b) done; (a) open*), plus five marked *done* whose status names a remainder still open (Bo8,
 Bo26, Pe14, Pe20, Sh3). Terminal words are *done*, *closed*, *moot*, *built*, *accepted*, *kept*,
 *stands*, *ruled*, *superseded*, *moved* and their kin.
 
 | Bucket | Rows |
 |---|---:|
-| Before launch | 8 |
+| Before launch | 6 |
 | Founder's — gates launch | 12 |
 | Founder's — the rest | 53 |
-| Sometime | 198 |
+| Sometime | 199 |
 | Can't tell | 1 |
-| **Total** | **272** |
+| **Total** | **271** |
 
 Thirty rows the first sort found already done or moot were closed in the register by #244.
 
@@ -43,7 +43,7 @@ work.
   id, read its *Status* cell, and count the non-terminal ones plus the *done …, X still open* kind.
   The total must equal the table above.
 
-## Before launch (8)
+## Before launch (6)
 
 Code and dev checks that should land before the first prod init. None needs a founder call first,
 except Ma76's cadence half (with Ma91) and Ma281's words.
@@ -51,8 +51,6 @@ except Ma76's cadence half (with Ma91) and Ma281's words.
 | id | the row | why before launch | size | group |
 |---|---|---|---|---|
 | Ma76 | The Bodies library's drift repair alone costs ≈75 MB a day of database I/O (≈2.2 GB a month; dev measured ≈3.7 GB), past the free plan's 1 GB | Prod pays the same cron I/O with no users. Skip bodies unchanged since their last refresh, read a slimmer row, or slow it; the cadence half rides with the founder's Ma91 call | M | `cron-cost` |
-| Ma213 | Delete the old neighbor-search path and its gate now that the geo index is live on dev | Until it's gone, a fresh prod init has to replay the gate-shut backfill, audit and switch runbook; narrowed first, prod starts on the index | M | `geo-narrow` |
-| Ma214 | Move the nearby-lakes lookup (reports, tracks, put-ins, hazards, asks) and bay holders onto the geo index | Rides with Ma213 (the same files, one PR); a cost saving, bounded today, so it could slip to Sometime alone | M | `geo-narrow` |
 | Ma195 | Read the next dev campaign's slowest `importCanonical` batch, now that batches also cut outlines | Prod init is a full import where every body is new; a batch near Convex's 1 s limit fails the first prod load. Lower `MAX_BATCH_COUNT` if it's close | S | `dev-readings` |
 | Ma178 | Read a chained cleanup page's execution time in dev's logs (3.5–10 s on a loaded laptop) | A page over Convex's limit on a real deployment fails its prune and the caches grow | S | `dev-readings` |
 | Pe14 | Confirm the daily Clerk ban reconcile has run for real on dev | Ban correctness; only a dry run is recorded, and the first real run (due 2026-11-18) was never confirmed. A read of the cron's runs on Machinery Health, then the same at prod init | S | `dev-readings` |
@@ -66,8 +64,9 @@ a hung cut's Machine is destroyed at the hour), and each register row lands "if"
 cold day the bay and filter appends together reach ≈547 weighted calls a minute against the
 provider's 600.
 
-The four dev readings are one operator session, with no PR unless a number is bad. Ma76, Ma213
-and Ma214 are two PRs (cost; the narrow), and Ma281 is a third once its words are settled.
+The four dev readings are one operator session, with no PR unless a number is bad. Ma76 is one
+PR (cost), and Ma281 is a second once its words are settled. (Ma213 and Ma214, the geo narrow,
+closed in their own PR.)
 
 ## Founder's — gates launch (12)
 
@@ -184,7 +183,7 @@ Grouped by what he does. *Build after* is the size of the code that follows his 
 | Ma92 | ORS's isochrone quota isn't the directions endpoint's 2,000/day; Health needs the real figure | Read the isochrone daily and per-minute quota off the ORS dashboard and type it on the ledger's Rates/limits (limits are founder-typed since #207) | — |
 | Ma127 | Whether R2's daily-average GB-month pricing matches Cloudflare's bill is unverified | Compare the first R2 invoice with the ledger's estimate once the meter runs | — |
 | Ma136 | R2's live analytics query is unverified (bucketName may not be a dimension) | Blocked on Ma124's token; after he sets it, an agent reads the logs and fixes one query if refused | S |
-## Sometime (198)
+## Sometime (199)
 
 Nothing here is a launch risk: each is polish, a staff-only edge, a cost saving that's bounded
 today, a dev-only reading, or conditional on a trigger the row names. Grouped by area.
@@ -336,10 +335,11 @@ The `group` tags, as the PRs they'd make (sizes summed loosely):
 |---|---|---|---|---|
 | Ma57 | Fix stale wording in a code comment and two READMEs | Partly done: `scripts/run-log/README.md:30` fixed; `packages/convex/convex/lib/enums.ts:722` still says elevation is Open-Meteo; etl README line names `/admin/dashboard`, still correct | S |  |
 
-### Engine (3)
+### Engine (4)
 
 | id | the row | why it can wait | size | group |
 |---|---|---|---|---|
+| Ma283 | The convex harness charges 96 index ranges before a handler runs; a local backend charged 106 for one module | A test would have to pass within about 10 ranges of the 4,096 limit to hide a refusal; re-measure start costs (`gpsActivities` included) and raise `START_RANGES` | S |  |
 | Bo32 | The Bodies library queue keeps its own copy of the parking/retry rule | Internal tidiness; switching changes behavior | M |  |
 | Bo33 | Count dev rows written before the text caps that exceed one | A dev-only count; a fresh prod has no pre-cap rows | — | `dev-counts` |
 | Sh8 | The verdicts backfill walks the whole audit log 4 rows a pass | Only matters for a big existing log; fresh prod has none | S |  |

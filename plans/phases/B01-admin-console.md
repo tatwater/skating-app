@@ -6498,6 +6498,9 @@ only through the drift against the global mark, and it is recomputed when listed
    stale; then `bodyGeo:checkStored` on Lake Winnipesaukee (`m972r6cn2fw2t6f2vkg6cq5ejh8akdje`) and a
    few crowded lakes — each `same`.
 
+(Run on dev in November. `backfillGeoMarks` went with the geo narrow, Ma213: every row it stamped now
+reads behind and is recomputed, and a deployment initialized later holds no row from before D364.)
+
 **Owed.** The scan-budget and tile-limit residuals above (a stored scan fingerprint would close both);
 a walk page's attempt count and park; marking an unlisted body's neighbors (it would need a spatial
 index over every body); whether a full-name-only change should also write the global mark (B01-3l
@@ -7106,14 +7109,12 @@ worktree pushing to dev; the D364 queue drained or its rows counted.
    was; the walker is idle and Health shows no parked walk.
 
 To step back: `geoIndex:setGeoIndexReady '{"ready": false}'` — the old search again; every answer
-stored under the other rule is kept stale until recomputed.
+stored under the other rule is kept stale until recomputed. (The gate and the old search went with the
+narrow, Ma213: see *The narrow* below.)
 
-**Owed after**: the narrow, its own small PR after a quiet week — delete the old search (`coverTiles`,
-`TILE_LIMIT`, `MAX_TILES`, `TOUCH_CANDIDATES`, the old walk over `waterBodyCells`, the queue's `capped`
-list and `markForPlace`'s capped branch, the `bodyGeo.drainMarks` forwarder, the gate, `prominence` on
-shape rows) (Ma213); move the listed readers (`listedBodiesNearCoord`, `bayHolders`) onto the geo index
-(Ma214); the console's *capped* copy (Ma215); the 48.2° N padding bound (Ma216); a console action to
-discard a parked walk (Ma217); halving failures shown on Health (Ma218).
+**Owed after**: the console's *capped* copy (Ma215); the 48.2° N padding bound (Ma216); a console
+action to discard a parked walk (Ma217); halving failures shown on Health (Ma218). The narrow (Ma213)
+and the listed readers onto the geo index (Ma214) are done: *The narrow*, below.
 
 #### On dev, measured (2026-12-03)
 
@@ -7121,12 +7122,146 @@ The migration ran on dev: 59,090 geo rows for 24,961 bodies; the audits read 252
 read 0.76 GB, 25,550 stores, 0 failures; the census read capped 8, 1, 1 and 1 at T = 12, 24, 32 and 48.
 The founder ruled `NEIGHBOR_TESTED` stays 32 (2026-12-03; Ma219 closed).
 
+#### The narrow (Ma213, Ma214)
+
+**What went.** The neighbor search over the map's cells (`coverTiles`, `TILE_LIMIT`, `MAX_TILES`,
+`TOUCH_CANDIDATES`, `bodyGeo.candidates` and `candidateOutline`, `bodyShapesCoveringBox`), the walk over
+`waterBodyCells`, `markRow`'s capped-only branch, the `bodyGeo.drainMarks` forwarder, the gate
+(`setGeoIndexReady`, `geoIndexReady`, the `bodyGeoIndexState` table), the mark queue's `capped` list and
+`'cells'` source, `prominence` on shape rows (so a rescore no longer rewrites a shape row), and
+`bodyGeo:backfillGeoMarks` (D364's one-time backfill, run on dev in November: a row it would stamp now
+reads behind anyway, and nothing calls or schedules it). Every
+facts row stamped below `MARKS_RULE_GEO` reads behind to the drift repair, as it already did with the
+gate set. `waterBodyCells` stays: the map reads it.
+
+**Ma214.** `listedBodiesNearCoord` (coord resolution, tracks, put-ins, access points, hazards, Corpus
+requests) and `bayHolders` read the geo index (`lib/geoNear.ts`): only the bodies whose box meets are read
+whole, ranked by the map's key as before (each body's cell-row `minVisibleZoom`, then id). A fast-check
+property holds the answer to the old read's, and both to brute force: when the new read is not
+`truncated` its answer is every listed body whose box meets, cut at the limit — the old read's wherever
+that was complete. Where the old walk was not — a large bay's box covering more than 256 cells at a
+rung, whose finer rungs it skipped — the two can differ in membership: a more prominent body the old walk
+never reached can take a place at the cut (a bay keeps 14). A giant beside a pond reads under a quarter
+of the giant's bytes, where the old read read it whole.
+
+**Its own ceiling, never a throw** (the first review: at 4,200 ponds in 0.36°, the first cut read one
+key row for every meeting body, with no cap on columns and the row cap checked a wave late, and threw at
+Convex's 4,096 index ranges). Each lookup spends inside a budget counted before each read — a column only
+when its range and rows fit, a meeting body only while its key and its document (two ranges) still fit —
+and never past the point where 256 ranges, 2,048 documents and 2 MiB remain in the transaction. A lone
+lookup spends all the rest (in a fresh query 3,744 ranges and 8,192 geo rows, its own cap). A caller that
+runs several lookups in one transaction says so at the call (`share`, the lookups still to run), and each
+gets its part of what is then left: a track shares among its samples' 0.01° cells, the depth and
+bathymetry loaders among their batch's lakes, the access loader among its lots or put-ins. A bay is capped
+at 2,048 ranges and 4,096 rows (one lookup a transaction; a 0.1° bay's box is 273 columns). Bytes are
+guarded transaction-wide: a wave of body reads is no wider than the bytes left allow at Convex's 1 MiB a
+document. `geoNearDense.test.ts` holds it at the review's density and through a track's 24 lookups.
+
+**Right body or none** (the second review: with the first ceiling, 128 ranges a lookup read coarse rungs
+first and each rung's columns west to east, so a coord in an 80 m pond with 70 ponds to its west resolved
+to a 600 m lake 150 m east, where main gave the pond). A coordinate now resolves to the body brute force
+gives, or to none — never to a different body. The read first reads the coord's own cell at every rung
+(about 11 ranges) and keeps every body whose box contains it: a body is filed in every cell its box covers
+at its rung, so a whole pass there (`pointComplete`) has read every body that could hold the coord. The
+answer says whether it is `truncated` and which bound bit (`transaction`: its share ran out; `density`: a
+column past 256 rows, or more than the limit met), and the resolvers take only what it vouches for
+(`vouches`, `vouchedNearest`): a complete read whose box holds the resolver's buffer vouches for any
+answer; a partial one only for a body holding the coord, from a whole own-cells pass; anything else is
+none, through the caller's existing "no body" path.
+
+- `resolveBodyForCoord` (300 m), `bodyUnder` (the admit, 50 m) and a hazard's refile: none, or for the
+  refile `lookup-partial`, the hazard left where it is.
+- `nearestKnownOf` (a Corpus ask's nearest known body, 2 km): none, so the ask stores no nearest body.
+- A track's samples: each placed by a complete read whose box holds its 120 m (any answer), or by the
+  bodies holding it from its own whole own-cells pass, else counted toward nothing.
+- `scoreAgainstNearby` (dedup): a partial read never says `clean`; it says `suspected_duplicate`, so a
+  moderator looks.
+- The loaders (depth, bathymetry, access): a lookup whose share of a multi-lake transaction ran out
+  throws (*read too much data for one transaction … lower the batch*). The bathymetry join halves its
+  batch on that error by itself (`joinQuery.ts`); the depth script, as on main, fails the batch, names
+  its lakes on the run row for an operator to rerun at `--batch=1`, and aborts after five failures in
+  a row (`scripts/lake-depth/src/load.ts`). A lookup a fresh transaction can't complete is a reject or
+  a note, *lookup partial*, never *no listed body*; the depth script's summary and its run row's
+  coverage count those apart.
+
+`geoNearResolve.test.ts` holds the review's case (pond or none at every budget, never the lake, and
+the pond from a partial read whose own-cells pass was whole), a pond inside a lake (never the lake), a
+fast-check property over dense fields at budgets from nothing to plenty (each resolver brute force's
+body or none, and exactly brute force's in a fresh transaction), dedup's partial read, and both loader
+outcomes for the depth and access loaders; `hazards.test.ts` the refile's.
+
+**Proved on a throwaway backend** (the review's density, 4,200 ponds in 0.36° and a 0.1° bay; a strip
+of 6,000 ponds 0.48° long, about 250 in each ±0.01° box; the review's case), each in one query, counts
+as the backend reported them past its start cost (106 ranges for the scratch module; the harness charges
+96) and the harness's beside them: the bay 1,090 ranges and 2,126 documents (harness 1,091, 2,126),
+twelve shown, capped; one uncapped lookup over the whole 0.36° square 2,923 ranges, 5,298 documents,
+1.4 MB, partial (harness 2,928, 5,303); a lone coord at the strip's densest 75 ranges and 198 documents
+(77, 198), the pond it is on; the review's case 60 ranges (61), the pond; the track's 24 lookups 396
+ranges, 2,149 documents and 0.5 MB (419, 2,149), all 24 placed, the same bodies as the harness placed.
+None threw, and none came within 900 ranges of Convex's 4,096.
+
+**The read-only check still finds a shape row behind its body.** The computation trusts a candidate's
+shape row and its `full` outline row, which one writer writes together, so a write that skips the writer
+leaves the two agreeing with each other and only the drift repair (which reads the body) sees it. The
+cells search caught it by reading each candidate whole; `bodyGeo:checkStored` now does the same, one
+query per tested candidate (its body read whole, held to its shape row), and fails as before. A
+computation leaves it to the drift repair.
+
+**Two deploys, a backfill between.** Group 1 (through `719240500`) widens the schema and stops reading
+and writing what goes: a queue row from before is narrowed as it is walked (its `capped` boxes join
+`all`, which marks more, never less; a walk over the cells restarts on the geo ladder from its first
+box). Its backfill, `geoIndex:narrowBackfill` (paged, chained, resumable from its logged argument, dry
+run), unsets `prominence`, narrows the queue and deletes the gate's row; `geoIndex:auditNarrow` counts
+what remains. Group 2 narrows the schema and deletes both: once a field is out of the schema, a push is
+refused while any row holds it, so the schema itself is the audit from then on.
+
+**Proved locally** (a throwaway backend, 25,000 bodies and shape rows at 31.5 MB, six queue rows with the
+heaviest legal one at 8,000 boxes after the fold, the gate row): the narrowed schema's push refused first
+(*extra field `prominence`*); the audit read 25,000 / 5 / 2 / 1; the dry run read 32 MB in 53 pages; the
+real run read 64 MB and wrote 32 MB in 53 pages (the heaviest 1.26 MB read, 0.62 MB written, 0.105 s),
+13 s end to end; the audit then read 0 of each, a second run wrote nothing, and the narrowed push went
+through (5.4 s, every shape row validated). At the edge, with the clamp raised in a scratch build: a
+shapes page of 4,090 rows is refused (*too many reads*, 4,096 an execution — each unset is a read) and
+4,000 goes through (10.1 MB read, 5.0 MB written); the largest page a run accepts, 2,000, read 5.05 MB and
+wrote 2.48 MB, about half that limit. The walker, meanwhile, folded and walked the queued legacy rows.
+
+**The dev rollout** (no campaign running, and none starts until step 7 is done) runs from the branch's
+own commits, **before the PR merges**: the squash puts group 2's narrowed schema on main, and a push of
+main onto data not yet backfilled is refused (*extra field `prominence`*). The register and the backlog
+below read true once these steps are done.
+
+1. **Health first** (Machinery): *retry parked body geometry* green (no parked walk), and the mark queue
+   drained — `pnpm convex data bodyGeoMarkQueue` empty or only `queued` rows. A parked walk is narrowed
+   like any row, but it is owed marks: let the daily retry clear it, or leave it and note it.
+2. Deploy group 1 (`719240500`): `pnpm convex-dev --once`. No data I/O; the drift rule is the one dev
+   has run since the switch (below `MARKS_RULE_GEO` is behind), so nothing new is marked.
+3. `pnpm convex run geoIndex:auditNarrow '{}'` — about 25,000 `prominence`, `capped` and `cells` the
+   queue's count, `gate` 1. ≈ 32 MB read.
+4. `pnpm convex run geoIndex:narrowBackfill '{"dryRun": true}'` — wait for its logged total
+   (`narrowBackfill (dry run): …`): `shapesUnset` = step 3's `prominence`. ≈ 32 MB read.
+5. `pnpm convex run geoIndex:narrowBackfill '{}'` — ≈ 64 MB read, ≈ 32 MB written, about 50 pages. A page
+   that throws logs `stopped at … resume with '<argument>'`: run `narrowBackfill` with that argument.
+6. **Must read 0**: `pnpm convex run geoIndex:auditNarrow '{}'` — `prominence 0`, `capped 0`, `cells 0`,
+   `gate 0`. ≈ 32 MB read.
+7. Deploy group 2 (the branch tip): `pnpm convex-dev --once`. The push validates every shape row
+   (≈ 30 MB) and is refused, harmlessly, if step 6 was not 0. Then Health: the walker idle, no parked walk.
+
+To step back: before step 5, deploy `a66e5af52` (the schema widened, main's code; main itself would be
+refused once a fold has written a row without `capped`). After step 5 the gate's row is gone: deploy
+`a66e5af52`, then `pnpm convex run geoIndex:setGeoIndexReady '{}'` at once. Until it runs the gate reads
+shut, and that code takes the cells path: the drift repair marks behind every geo-computed row it pages
+through, the walker's folds write `source: 'cells'`, and a computation runs the old search with every
+candidate's `prominence` unset, so it ranks them all equal. All of it heals once the gate is set: the
+marked rows and those computations' rows recompute on the geo index, as at the switch. After step 7, deploy
+`719240500` (group 1 reads the narrowed data as it is); a walk in flight then restarts from its first
+box, a re-walk that marks again what it had marked, and nothing is lost.
+
 #### The register (Ma213–Ma221)
 
 | # | Item | Found | Lands | Status |
 |---|---|---|---|---|
-| Ma213 | The narrow: delete the old search and walk path (`coverTiles`, `TILE_LIMIT`, `MAX_TILES`, `TOUCH_CANDIDATES`, `bodyShapesCoveringBox` for the search, the walk over `waterBodyCells`), the queue's `capped` list once its queued rows drain, `markForPlace`'s capped branch, the `bodyGeo.drainMarks` forwarder, the gate, and `prominence` on shape rows (nothing else reads it) | the design | a small PR a quiet week after the switch | open |
-| Ma214 | `listedBodiesNearCoord` (coord resolution, tracks, put-ins, access points, hazards, Corpus requests) and `bayHolders` onto the geo index: the box is on the row, so only bodies whose box meets would be read whole | the design | after the narrow | open |
+| Ma213 | The narrow: delete the old search and walk path (`coverTiles`, `TILE_LIMIT`, `MAX_TILES`, `TOUCH_CANDIDATES`, `bodyShapesCoveringBox` for the search, the walk over `waterBodyCells`), the queue's `capped` list once its queued rows drain, `markForPlace`'s capped branch, the `bodyGeo.drainMarks` forwarder, the gate, and `prominence` on shape rows (nothing else reads it) | the design | a small PR a quiet week after the switch | done in the geo narrow's PR: all of it, in two deploys with `geoIndex:narrowBackfill` between (*The narrow*, above); the queue's `capped` boxes fold into `all` rather than wait to drain |
+| Ma214 | `listedBodiesNearCoord` (coord resolution, tracks, put-ins, access points, hazards, Corpus requests) and `bayHolders` onto the geo index: the box is on the row, so only bodies whose box meets would be read whole | the design | after the narrow | done in the geo narrow's PR (`lib/geoNear.ts`): when the read is not truncated, every listed body whose box meets, cut at the limit (the old read's answer wherever that was complete); a budget from what the transaction has left, shared explicitly, so it never throws; a coordinate resolves to brute force's body or none (*The narrow*, above) |
 | Ma215 | The console's *capped* copy (*More bodies stood nearby than the test read*) stays true but now means more than T bodies came within reach, not that the read stopped short | the design | the founder's QA pass | open |
 | Ma216 | The search's pad (`paddedBox`) and the marks' (`neighborPad`) widen longitude by 1.5 × the latitude pad, which covers 30 m only up to about 48.2° N; the corpus tops out near 47.5° | the search's build | if the corpus goes north of 48° | open |
 | Ma217 | A console action to discard a parked walk (its boxes re-queued as a plain stale-mark) | the walker's build | after B01 | open |
@@ -30884,6 +31019,7 @@ Ruling 20's list, with what each design's reading added (8e's from Ma84; 8e-1's 
 | Ma280 | A backfill's Machine (`fan-out.sh`, auto-destroy on, the same `granule-` names) is bounded by nothing: Fly destroys it when it exits, and the pump's sweep leaves it alone by that flag, so a hung one runs until someone destroys it by hand | the before-launch fixes (Ma32) | the backfill's own watch, or the cutter's deadline (Ma279) | open |
 | Ma281 | **Before launch (D248):** an author's delete is erased for good 30 days later unless a moderator holds it, and nothing a skater reads says so: a report's delete confirmation (web `ReportPanel`, mobile `ReportDetail`), a comment's *Delete* (which asks nothing first, on either app), and `PRIVACY.md`'s *Retention, deletion, and export* (which covers account deletion only) | the before-launch triage | the window said where each is deleted, and a sentence in the privacy notice, at the founder's copy pass | open |
 | Ma282 | Machinery Health can keep showing *refresh hazard weather*'s failed tick (*0 hazards refreshed, 5 failed*) after later ticks succeed — seen on dev 2026-12-10 and 2026-12-11. Two ways it can, from the code: the heartbeat's `lastError` is set by a failed tick and never cleared by a good one (`cronRuns.ts`), and Health draws it whenever the cron reads *retrying* (`healthModel.ts` `cronDetail`), which a hazard still counted in `jobFailures` keeps it in after the streak resets (a thrown hazard is never parked, and is tried again only after the 3-hour cadence gate); and a tick that refreshes nothing and fails nothing is quiet and writes no run row, so while the deferred hazards wait out the gate the failed run stays the newest. Which one was seen isn't confirmed on dev | the admin console backlog (2026-12-10) | a dev read of the job's failing keys; then the error line cleared, or dated (*last failed at …*), once a good tick follows | open |
+| Ma283 | The convex suite's harness charges a function 96 index ranges before its handler runs (`START_RANGES`, `packages/convex/vitest.config.ts`), but the geo narrow's local-backend proof measured 106 for its scratch module, which imported `gpsActivities`, `waterBodies`, `lib/bayHolders` and a test world; the harness's calibration measured at most 95, and `gpsActivities` was never measured. A test that passes within about 10 ranges of the 4,096 limit could hide a real refusal. Re-measure the modules' start costs on a local backend (`gpsActivities` included) and raise the constant to the most measured | the geo narrow's real-backend proof (Ma214) | a harness pass; not in the geo narrow's PR | open |
 
 ## Ruled out
 

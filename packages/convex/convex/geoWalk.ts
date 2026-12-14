@@ -25,9 +25,8 @@
  * ## Which index a walk reads
  *
  * The neighbor search's own (`waterBodyGeoCells`, each row carrying its body's box, so no body or shape
- * row is read). Until the narrow (Ma213) a walk could read the map's cells instead (`source: 'cells'`)
- * and carry `capped` boxes; a row still holding either is narrowed before it is walked
- * ({@link narrowedQueueRow}), and `geoIndex.narrowBackfill` narrows the rest.
+ * row is read). Until the narrow (Ma213) a walk could read the map's cells instead, and carry `capped`
+ * boxes that marked only capped searches; its backfill moved every row onto the geo index.
  */
 
 import { type BBox, bboxIntersects, cellRangeCovering, GEO_LADDER } from '@skating/core';
@@ -168,34 +167,9 @@ async function markAll(
 }
 
 /**
- * **A queue row as the narrow (Ma213) leaves it**, or `null` when it is already: the patch that folds
- * its `capped` boxes into `all` (a capped box marked only capped searches; marking every body there is
- * more than it owed, never less), unsets `capped`, and moves a walk folded over the map's cells
- * (`source` `'cells'`, or absent on a row that is no longer queued) onto the geo index — its box
- * position reset to the first box's first rung, since the two ladders' rungs differ and the boxes'
- * order changes with the fold (a box walked again marks nothing new, `markRow`). Its namesake and pin
- * positions keep: those lists are untouched.
- */
-export function narrowedQueueRow(
-  row: MarkRow,
-): Pick<MarkRow, 'all' | 'capped' | 'source' | 'step'> | null {
-  const capped = row.capped;
-  const cells = row.stage !== 'queued' && row.source !== 'geo';
-  if (capped === undefined && !cells) return null;
-  const merged = capped !== undefined && capped.length > 0;
-  const all = merged ? coalesceBoxes([...row.all, ...capped]) : row.all;
-  const step =
-    row.step?.phase === 'boxes' && (cells || merged)
-      ? { phase: 'boxes' as const, index: 0 }
-      : row.step;
-  return { all, capped: undefined, source: cells ? 'geo' : row.source, step };
-}
-
-/**
  * **Fold the queued marks into one walk**: up to {@link FOLD_ROWS} rows, oldest first, their lists
  * joined and their overlapping boxes merged (`coalesceBoxes`), written as the one `active` row this run
  * holds, the rows folded in deleted. `seenAt` is now: every change folded committed before this read.
- * A row queued before the narrow brings its `capped` boxes into `all` (see {@link narrowedQueueRow}).
  */
 async function foldQueued(
   ctx: MutationCtx,
@@ -209,12 +183,7 @@ async function foldQueued(
   const taken: MarkRow[] = [];
   let entries = 0;
   for (const row of queued) {
-    const size =
-      row.all.length +
-      (row.capped ?? []).length +
-      row.namesakes.length +
-      row.pins.length +
-      row.pinCounties.length;
+    const size = row.all.length + row.namesakes.length + row.pins.length + row.pinCounties.length;
     if (taken.length > 0 && entries + size > FOLD_ENTRIES) break;
     taken.push(row);
     entries += size;
@@ -228,7 +197,7 @@ async function foldQueued(
   const id = await ctx.db.insert('bodyGeoMarkQueue', {
     stage: 'active',
     at: first.at,
-    all: coalesceBoxes(taken.flatMap((r) => [...r.all, ...(r.capped ?? [])])),
+    all: coalesceBoxes(taken.flatMap((r) => r.all)),
     namesakes: [...namesakes.values()],
     pins: [...new Set(taken.flatMap((r) => r.pins))],
     pinCounties: [...new Set(taken.flatMap((r) => r.pinCounties))],
@@ -236,7 +205,6 @@ async function foldQueued(
     step: { phase: 'namesakes', index: 0 },
     chain: me,
     chainUntil: now + MARKS_LEASE_MS,
-    source: 'geo',
   });
   for (const row of taken) await ctx.db.delete(row._id);
   return id;
@@ -281,20 +249,16 @@ async function pageColumn(
  * boxes (the geo index's cells covering each, every rung, a column of cells an index range: each
  * body found whose box meets the box is marked). One `.paginate()` at most an execution: a namesake or
  * pin page, or a column holding more than a read's rows, each read alone. Every bound is the full
- * page's scaled by `scale`. The row is deleted when walked. A row from before the narrow is narrowed
- * first ({@link narrowedQueueRow}), written with the page's next save.
+ * page's scaled by `scale`. The row is deleted when walked.
  */
 async function walkStep(
   ctx: MutationCtx,
-  stored: MarkRow,
+  row: MarkRow,
   now: number,
   me: string,
   scale: number,
-  settled: Partial<MarkRow>,
+  settle: Partial<MarkRow>,
 ): Promise<{ done: boolean; marked: number }> {
-  const narrowed = narrowedQueueRow(stored);
-  const row: MarkRow = narrowed === null ? stored : { ...stored, ...narrowed };
-  const settle: Partial<MarkRow> = narrowed === null ? settled : { ...settled, ...narrowed };
   let step = row.step ?? { phase: 'namesakes' as const, index: 0 };
   const seenAt = row.seenAt ?? now;
   const lease = { chain: me, chainUntil: now + MARKS_LEASE_MS };

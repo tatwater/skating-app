@@ -1,7 +1,6 @@
 /**
- * **The mark walker** (`geoWalk.ts`): paged, idempotent, resumable and held by one run; a walk from
- * before the narrow moved onto the geo index; the geo index's walk marking exactly the bodies whose box
- * meets the walked box; and the hardening — a failing page halved down to one column, parked at the third
+ * **The mark walker** (`geoWalk.ts`): paged, idempotent, resumable and held by one run; the geo
+ * index's walk marking exactly the bodies whose box meets the walked box; and the hardening — a failing page halved down to one column, parked at the third
  * failure there, overtaken by later walks, un-parked by the daily retry, cleared by a page that goes
  * through — with the drift repair's kick leaving a parked walk alone.
  */
@@ -412,50 +411,7 @@ describe('which index a walk reads', () => {
       return id;
     });
 
-  test('a walk folded over the map’s cells before the narrow is walked over the geo index, its capped boxes as every body’s, from its first box', async () => {
-    const t = harness();
-    const a = await seedBody(t, 'A', [-71.6, 44.4], 0.005);
-    await settle(t);
-    tick();
-    const ghost = await ghostAt(t, 'Ghost', {
-      minLng: -71.601,
-      maxLng: -71.599,
-      minLat: 44.38,
-      maxLat: 44.382,
-    });
-    // In a capped box only: the old walk marked it only if its search was capped; it is not.
-    const capped = await ghostAt(t, 'Capped', {
-      minLng: -70.501,
-      maxLng: -70.499,
-      minLat: 44.5,
-      maxLat: 44.502,
-    });
-    await t.run((ctx) =>
-      ctx.db.insert('bodyGeoMarkQueue', {
-        stage: 'active',
-        at: clock,
-        all: [{ minLng: -72, maxLng: -71, minLat: 44, maxLat: 45 }],
-        capped: [{ minLng: -70.6, maxLng: -70.4, minLat: 44.4, maxLat: 44.6 }],
-        namesakes: [],
-        pins: [],
-        pinCounties: [],
-        seenAt: clock,
-        // Partway through its boxes on the map's ladder: a rung past the ghosts' own.
-        step: { phase: 'boxes', index: 0, z: 13, i: 2 },
-        source: 'cells',
-      }),
-    );
-    tick();
-    await t.mutation(internal.geoWalk.walkPage, { chain: 'c' });
-    const [row] = await queueRows(t);
-    expect(row?.source).toBe('geo');
-    expect(row).not.toHaveProperty('capped');
-    await pageThrough(t, 'c');
-    expect((await staleOf(t, [a, ghost, capped])).sort()).toEqual([a, ghost, capped].sort());
-    expect(await queueRows(t)).toEqual([]);
-  });
-
-  test('a walk with no source (folded before the index had one) is walked over the geo index', async () => {
+  test('a walk finds a body filed in the geo index alone', async () => {
     const t = harness();
     const a = await seedBody(t, 'A', [-71.6, 44.4], 0.005);
     await settle(t);
@@ -480,37 +436,6 @@ describe('which index a walk reads', () => {
     );
     await pageThrough(t, 'c');
     expect((await staleOf(t, [a, ghost])).sort()).toEqual([a, ghost].sort());
-  });
-
-  test('a queued row’s capped boxes fold into the walk’s own, and the walk is the geo index’s', async () => {
-    const t = harness();
-    await settle(t);
-    tick();
-    const ghost = await ghostAt(t, 'Ghost', {
-      minLng: -70.501,
-      maxLng: -70.499,
-      minLat: 44.5,
-      maxLat: 44.502,
-    });
-    const box = { minLng: -70.6, maxLng: -70.4, minLat: 44.4, maxLat: 44.6 };
-    await t.run((ctx) =>
-      ctx.db.insert('bodyGeoMarkQueue', {
-        stage: 'queued',
-        at: clock,
-        all: [],
-        capped: [box],
-        namesakes: [],
-        pins: [],
-        pinCounties: [],
-      }),
-    );
-    tick();
-    expect((await t.mutation(internal.geoWalk.walkPage, { chain: 'c' })).state).toBe('folded');
-    const [row] = await queueRows(t);
-    expect(row).toMatchObject({ stage: 'active', source: 'geo', all: [box] });
-    expect(row).not.toHaveProperty('capped');
-    await pageThrough(t, 'c');
-    expect(await staleOf(t, [ghost])).toEqual([ghost]);
   });
 
   test('a geo walk marks exactly the bodies whose box meets the walked box (any boxes)', async () => {

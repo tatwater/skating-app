@@ -945,11 +945,10 @@ export const store = internalMutation({
     areasAt: v.number(),
     /**
      * The marking rule the answer was computed under (`Computed.marksV`): `MARKS_RULE_GEO`, the search
-     * over the geo index — the only search since the narrow (Ma213). `MARKS_RULE` (the map's cells)
-     * comes only from a computation begun before the narrow deployed: stored, and kept stale. Absent for
-     * a gone body's store.
+     * over the geo index — the only search since the narrow (Ma213). Absent for a gone body's store; an
+     * answer stored without it is kept stale.
      */
-    marksV: v.optional(v.union(v.literal(MARKS_RULE), v.literal(MARKS_RULE_GEO))),
+    marksV: v.optional(v.literal(MARKS_RULE_GEO)),
   },
   handler: async (ctx, args) => {
     const now = Date.now();
@@ -988,7 +987,7 @@ export const store = internalMutation({
     }
     // Marked again while this was computed: an outline or a neighbor's relation moved since the
     // inputs were read, so this answer may already be behind — kept stale for the next run. So is one
-    // computed by the search the narrow deleted.
+    // that names no rule.
     const marksV = args.marksV ?? MARKS_RULE;
     const markedSince =
       row?.staleAt !== undefined && (args.staleAt === null || row.staleAt > args.staleAt)

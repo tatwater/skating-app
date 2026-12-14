@@ -148,18 +148,9 @@ describe('the one writer', () => {
     expect(await sync({ ...body, name: 'Renamed' })).toBe('patched');
     expect((await rows())[0]?.name).toBe('Renamed');
     expect(await sync(body)).toBe('patched');
-    // No score moves a row (the prominence the old search ranked by went with it, Ma213); a row still
-    // holding one from before the narrow reads the same, and its backfill unsets it.
+    // No score moves a row (the prominence the old search ranked by went with it, Ma213).
     const rescored: Doc<'waterBodies'> = { ...body, displayScore: 0.75 };
     expect(await sync(rescored)).toBe('same');
-    await t.run(async (ctx) => {
-      const [row] = await ctx.db
-        .query('waterBodyShapes')
-        .withIndex('by_body', (q) => q.eq('waterBodyId', body._id))
-        .collect();
-      await ctx.db.patch((row as Doc<'waterBodyShapes'>)._id, { prominence: 0.75 });
-    });
-    expect(await sync(body)).toBe('same');
     expect(await sync(null)).toBe('deleted');
     expect(await rows()).toEqual([]);
     expect(await sync(null)).toBe('same');

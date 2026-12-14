@@ -25,7 +25,7 @@ import { GEO_COLUMN_ROWS, readGeoCandidates } from './bodyGeo';
 import { markGeoStale, paddedBox, touches } from './lib/bodyGeo';
 import type { ShapeSource } from './lib/bodyShapes';
 import { syncWaterBodyCells } from './lib/cellIndex';
-import { MARKS_RULE, MARKS_RULE_GEO, neighborPad } from './lib/geoMarks';
+import { MARKS_RULE_GEO, neighborPad } from './lib/geoMarks';
 import schema from './schema';
 
 const modules = import.meta.glob('./**/*.*s');
@@ -167,7 +167,7 @@ describe('the geo search finds what the map’s cells dropped', () => {
     expect((await answerOf(t, hub)).neighborsCapped).toBe(false);
   });
 
-  test('an answer stored under the old cells rule, or none, is kept stale; under the geo rule, current', async () => {
+  test('an answer stored under no rule is kept stale; under the geo rule, current', async () => {
     const t = harness();
     const { pond } = await webster(t);
     await computeAll(t);
@@ -184,13 +184,10 @@ describe('the geo search finds what the map’s cells dropped', () => {
       states: [],
       areasAt: 0,
     };
-    // A computation from before the narrow (no rule, or the cells'), landing now: kept stale.
+    // An answer naming no rule (as one from before D364 did): kept stale.
     await t.mutation(internal.bodyGeo.store, base);
     expect((await factsOf(t, pond))?.staleAt).toBeGreaterThanOrEqual(NOW);
-    let staleAt = (await factsOf(t, pond))?.staleAt ?? null;
-    await t.mutation(internal.bodyGeo.store, { ...base, staleAt, marksV: MARKS_RULE });
-    expect((await factsOf(t, pond))?.staleAt).toBeGreaterThanOrEqual(NOW);
-    staleAt = (await factsOf(t, pond))?.staleAt ?? null;
+    const staleAt = (await factsOf(t, pond))?.staleAt ?? null;
     await t.mutation(internal.bodyGeo.store, { ...base, staleAt, marksV: MARKS_RULE_GEO });
     expect((await factsOf(t, pond))?.staleAt).toBeUndefined();
   });

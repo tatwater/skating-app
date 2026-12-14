@@ -2290,11 +2290,6 @@ export default defineSchema({
   waterBodyShapes: defineTable({
     waterBodyId: v.id('waterBodies'),
     name: v.string(),
-    /**
-     * `displayScore`, 0 when the body has none — the order the old neighbor search over the map's
-     * cells tested in. Optional while the narrow (Ma213) unsets it on every row; then it goes.
-     */
-    prominence: v.optional(v.number()),
     bbox,
     /** `outlineStamp` of the outline this row was cut from. */
     stamp: v.string(),
@@ -2322,15 +2317,6 @@ export default defineSchema({
   })
     .index('by_cell', ['z', 'x', 'y'])
     .index('by_body', ['waterBodyId']),
-
-  /**
-   * **The geo index's gate** — one row: `readyAt` set once the backfill filled `waterBodyGeoCells` and
-   * someone switched the search onto it. Nothing reads it since the narrow (Ma213), whose backfill
-   * deletes the row (`geoIndex:narrowBackfill`); the table goes with the narrowed schema.
-   */
-  bodyGeoIndexState: defineTable({
-    readyAt: v.optional(v.number()),
-  }),
 
   /**
    * **A listed body as the skater map draws it** (B01-3x, D381) — `@skating/core`'s `MapRowFields`, one
@@ -7159,10 +7145,10 @@ export default defineSchema({
     /** When the drift repair last checked this row's inputs against the stored answer. */
     checkedAt: v.optional(v.number()),
     /**
-     * The marking rules the row was computed under (`lib/geoMarks.ts` `MARKS_RULE`, D364): absent on a
-     * row computed before a boundary change marked by place and a ranking change reached capped
-     * searches — the drift repair holds such a row to the old global places mark, and a capped one
-     * behind outright.
+     * The marking rules the row was computed under (`lib/geoMarks.ts`): `MARKS_RULE_GEO` for the
+     * search over the geo index, the only one since the narrow (Ma213). Anything less — `MARKS_RULE`
+     * (D364, over the map's cells) or absent (before D364) — was computed by the deleted search, and
+     * the drift repair treats it as behind.
      */
     marksV: v.optional(v.number()),
   })
@@ -7201,8 +7187,8 @@ export default defineSchema({
   /**
    * **Bodies to mark by where a change happened** (D364) — written by a boundary change
    * (`adminAreas`) and by a body's candidate change (`syncWaterBodyCells`), drained by one walker
-   * (`geoWalk.drainMarks`) that marks the bodies whose box meets a box here (`all`: every one;
-   * `capped`: those whose neighbor search is capped), the bodies near every town sharing a changed
+   * (`geoWalk.drainMarks`) that marks the bodies whose box meets a box here (`all`: every one; the
+   * narrow, Ma213, folded the old `capped` scope into it), the bodies near every town sharing a changed
    * town's name (`namesakes`), and the bodies pinning a changed town (`pins`, by key; `pinCounties`,
    * by county prefix). Writers only insert `queued` rows, so they never contend; the walker folds
    * queued rows into one `active` row (`seenAt` its first read, overlapping boxes merged) and walks it
@@ -7214,11 +7200,6 @@ export default defineSchema({
     stage: literals(['queued', 'active', 'parked'] as const),
     at: v.number(),
     all: v.array(markBoxV),
-    /**
-     * Boxes that marked only capped searches (D364's rank rules, retired with the neighbor index).
-     * Optional while the narrow (Ma213) folds what rows still hold into `all`; then it goes.
-     */
-    capped: v.optional(v.array(markBoxV)),
     namesakes: v.array(namesakeV),
     pins: v.array(v.string()),
     pinCounties: v.array(v.string()),
@@ -7238,11 +7219,11 @@ export default defineSchema({
     chain: v.optional(v.string()),
     chainUntil: v.optional(v.number()),
     /**
-     * Which index the walk finds bodies in: `geo`, the only one a fold writes since the narrow (Ma213).
-     * `cells` (the map's, before the geo index's gate; absent meant it too, on a walk) is narrowed onto
-     * `geo` before it is walked (`geoWalk.narrowedQueueRow`); it goes with the narrowed schema.
+     * Which index the walk found bodies in, while there were two (`geo` or the map's `cells`). Since
+     * the narrow (Ma213) only `geo` remains, and nothing writes or reads it: a row folded before the
+     * narrowed schema may still carry it, and every row is deleted when walked.
      */
-    source: v.optional(literals(['cells', 'geo'] as const)),
+    source: v.optional(v.literal('geo')),
     /** The walk's page, as a fraction of a full one: halved by each failure, doubled by each success. */
     pageScale: v.optional(v.number()),
     /** Its failures in a row at the smallest page, and the last one's class (`lib/attempts.ts`). */
