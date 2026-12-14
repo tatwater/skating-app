@@ -278,6 +278,20 @@ describe('parseReceivedEmail', () => {
     expect(Object.keys(parseReceivedEmail({ headers: many })?.headers ?? {})).toHaveLength(400);
   });
 
+  test('a References past the value limit keeps its newest ids; another long header is still left out', () => {
+    const ids = Array.from({ length: 1_500 }, (_, i) => `<id${String(i).padStart(5, '0')}@x.test>`);
+    const references = ids.join(' ');
+    expect(references.length).toBeGreaterThan(16_384);
+    const headers = parseReceivedEmail({
+      headers: { References: references, Subject: 'x'.repeat(16_385) },
+    })?.headers;
+    const kept = headers?.references as string;
+    expect(kept.length).toBe(16_384);
+    expect(references.endsWith(kept)).toBe(true);
+    expect(kept.endsWith(ids.at(-1) as string)).toBe(true);
+    expect(headers?.subject).toBeUndefined();
+  });
+
   test('attachments: the fields read, non-objects skipped, fifty at most', () => {
     const list = [null, 'x', { filename: 'a', size: '3', content_disposition: 'inline' }];
     expect(parseReceivedEmail({ attachments: list })?.attachments).toEqual([

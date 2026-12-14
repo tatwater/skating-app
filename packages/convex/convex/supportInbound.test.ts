@@ -832,6 +832,78 @@ describe('an answer to a ticket', () => {
     expect(stray.ticketId).not.toBe(ticket._id);
   });
 
+  test('by its chain however many others reuse the id: the lookup is the id and the sender together', async () => {
+    const t = await world();
+    const { ticket } = await opened(t);
+    const quoted = ticket.emailMessageId as string;
+    // Newer rows from other senders carrying the same Message-ID (set aside, so naming no ticket),
+    // more than a chain id reads.
+    for (let i = 0; i < 6; i++) {
+      await ledgerAt(t, {
+        // Senders that sort after the real one too, so no order of the index lets it through.
+        fromEmail: `zz-other${i}@example.test`,
+        messageId: quoted,
+        receivedAt: NOW + i,
+        outcome: 'dropped',
+        dropWhy: 'senderCap',
+      });
+    }
+    const row = await email(t, {}, { headers: { 'in-reply-to': quoted } });
+    expect(row).toMatchObject({ outcome: 'threaded', ticketId: ticket._id });
+  });
+
+  test('the ledger keeps the fetched email’s own id when the webhook carried none, so the chain finds it', async () => {
+    const t = await world();
+    const first = nextId();
+    answerWith(first, { message_id: '<own@mail.example.test>' });
+    await deliver(t, { emailId: first, messageId: null });
+    await runDue(t, Date.now());
+    const row = await ledgerRow(t, first);
+    expect(row).toMatchObject({ outcome: 'ticket', messageId: '<own@mail.example.test>' });
+    const forgot = await email(t, {}, { headers: { 'in-reply-to': '<own@mail.example.test>' } });
+    expect(forgot).toMatchObject({ outcome: 'threaded', ticketId: row.ticketId });
+    // A dropped email is kept the same way; a webhook's own id is never replaced.
+    const empty = nextId();
+    answerWith(empty, { text: '', message_id: '<empty@mail.example.test>' });
+    await deliver(t, { emailId: empty, messageId: null });
+    const given = nextId();
+    answerWith(given, { message_id: '<fetched@mail.example.test>' });
+    await deliver(t, { emailId: given, messageId: '<webhook@mail.example.test>' });
+    await runDue(t, Date.now());
+    expect(await ledgerRow(t, empty)).toMatchObject({
+      outcome: 'dropped',
+      messageId: '<empty@mail.example.test>',
+    });
+    expect((await ledgerRow(t, given)).messageId).toBe('<webhook@mail.example.test>');
+  });
+
+  test('a ticket’s chain takes In-Reply-To as well as References and the email’s own id, newest last', async () => {
+    const t = await world();
+    const { ticket, token } = await opened(t);
+    const row = await email(
+      t,
+      { to: toToken(token) },
+      { headers: { references: '<a@x.test> <b@x.test>', 'in-reply-to': '<parent@x.test>' } },
+    );
+    const after = await t.run((ctx) => ctx.db.get(ticket._id));
+    expect(after?.emailReferences).toEqual([
+      ticket.emailMessageId,
+      '<a@x.test>',
+      '<b@x.test>',
+      '<parent@x.test>',
+      `<${row.emailId}@mail.example.test>`,
+    ]);
+    // An In-Reply-To already in References is kept once, at the newest end.
+    const again = await email(
+      t,
+      { to: toToken(token) },
+      { headers: { references: '<a@x.test> <b@x.test>', 'in-reply-to': '<a@x.test>' } },
+    );
+    const chain = (await t.run((ctx) => ctx.db.get(ticket._id)))?.emailReferences ?? [];
+    expect(chain.filter((id) => id === '<a@x.test>')).toHaveLength(1);
+    expect(chain.slice(-2)).toEqual(['<a@x.test>', `<${again.emailId}@mail.example.test>`]);
+  });
+
   test('a token wins over the chain', async () => {
     const t = await world();
     const a = await opened(t);

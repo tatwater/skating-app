@@ -92,6 +92,22 @@ export function dmarcOf(authentication: unknown): DmarcResult {
   return dmarc === 'pass' || dmarc === 'fail' ? dmarc : 'unknown';
 }
 
+/**
+ * A header's string values, each within {@link MAX_HEADER_VALUE}. A longer one is left out — except
+ * `References`, which keeps its **tail**: its ids run oldest to newest, so the newest (the ones a
+ * chain match reads) are last, and a long thread's header must not lose them all. A cut that splits
+ * an id leaves a fragment no parser takes for one.
+ */
+function headerValues(key: string, value: unknown): string[] {
+  const out: string[] = [];
+  for (const v of Array.isArray(value) ? value : [value]) {
+    if (typeof v !== 'string') continue;
+    if (v.length <= MAX_HEADER_VALUE) out.push(v);
+    else if (key === 'references') out.push(v.slice(-MAX_HEADER_VALUE));
+  }
+  return out;
+}
+
 /** The headers object, names lowercased and trimmed, string values (or lists of them) only, bounded. */
 function headersOf(raw: unknown): Record<string, string | string[]> {
   const out: Record<string, string | string[]> = {};
@@ -101,9 +117,7 @@ function headersOf(raw: unknown): Record<string, string | string[]> {
     if (n >= MAX_HEADERS) break;
     const key = name.trim().toLowerCase();
     if (key === '' || key === '__proto__') continue;
-    const values = (Array.isArray(value) ? value : [value]).filter(
-      (v): v is string => typeof v === 'string' && v.length <= MAX_HEADER_VALUE,
-    );
+    const values = headerValues(key, value);
     if (values.length === 0) continue;
     const prior = out[key];
     const all =

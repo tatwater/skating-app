@@ -273,11 +273,15 @@ describe('a lookup through an optional field never returns a row that lacks it',
       expect(await inboundByEmailId(ctx, '')).toBeNull();
       expect(await inboundByEmailId(ctx, 'em_missing')).toBeNull();
 
-      const byId = async (id: string, limit?: number) =>
-        (await inboundByMessageId(ctx, id, limit)).map((r) => r._id);
+      const byId = async (id: string, limit?: number, from = 'sam@example.test') =>
+        (await inboundByMessageId(ctx, id, from, limit)).map((r) => r._id);
       expect(await byId(messageId(30, 'c'))).toEqual([opened]);
       expect(await byId(messageId(30, 'c'), 10)).toEqual([opened]);
       expect(await byId(` ${messageId(30, 'c')} `)).toEqual([opened]);
+      // The sender in its stored form, whatever its case; another sender's, or none, reads nothing.
+      expect(await byId(messageId(30, 'c'), 10, ' SAM@Example.test ')).toEqual([opened]);
+      expect(await byId(messageId(30, 'c'), 10, 'pat@example.test')).toEqual([]);
+      expect(await byId(messageId(30, 'c'), 10, '')).toEqual([]);
       expect(await byId('')).toEqual([]);
       expect(await byId('not an id')).toEqual([]);
       expect(await byId(messageId(30, 'c'), 0)).toEqual([]);

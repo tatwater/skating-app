@@ -5084,7 +5084,7 @@ export default defineSchema({
     // plausible sender could be read (dropped `badSender`).
     fromEmail: v.optional(v.string()),
     // The email's own `Message-ID` (`storedMessageId`: at most `MAX_STORED_MESSAGE_ID_LENGTH`), for
-    // matching an answer by its chain.
+    // matching an answer by its chain: the webhook's, else the fetched email's own, filled at filing.
     messageId: v.optional(v.string()),
     // A well-formed reply token a recipient address carried (`inboundRoute`), whether or not it
     // finds a ticket.
@@ -5113,8 +5113,10 @@ export default defineSchema({
   })
     // A retried webhook finds its row: `eq` on the provider's id.
     .index('by_email_id', ['emailId'])
-    // Optional field, not sparse: `eq` on a concrete id only (`lib/supportLookups.inboundByMessageId`).
-    .index('by_message_id', ['messageId'])
+    // Both optional, so not sparse: `eq` on a concrete id **and** a concrete sender, together, only
+    // (`lib/supportLookups.inboundByMessageId`) — so other senders reusing an id can't crowd out the
+    // row a chain match is after.
+    .index('by_message_id', ['messageId', 'fromEmail'])
     // The 30-day purge: a `receivedAt` range, which every row has.
     .index('by_received', ['receivedAt'])
     // The day's global cap on emailed tickets: `eq` on an outcome (required) and a `receivedAt` range

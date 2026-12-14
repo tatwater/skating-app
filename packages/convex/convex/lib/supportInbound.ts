@@ -527,9 +527,10 @@ const CHAIN_ROWS_PER_ID = 3;
 
 /**
  * The ticket an answer's chain names: the first of its ids (`In-Reply-To` first, then `References`
- * newest first, ten at most) whose ledger row points at a ticket **from this same sender** — a
- * message id is not a secret, so a stranger quoting one never joins someone else's thread. An app
- * ticket stores no address, so it is never matched by chain.
+ * newest first, ten at most) whose ledger row **from this same sender** points at a ticket that is
+ * theirs — a message id is not a secret, so a stranger quoting one never joins someone else's
+ * thread, and the lookup is by id and sender together, so strangers reusing it can't crowd the row
+ * out. An app ticket stores no address, so it is never matched by chain.
  */
 async function ticketByChain(
   ctx: MutationCtx,
@@ -541,7 +542,7 @@ async function ticketByChain(
     MAX_EMAIL_REFERENCES,
   );
   for (const id of ids) {
-    for (const hit of await inboundByMessageId(ctx, id, CHAIN_ROWS_PER_ID)) {
+    for (const hit of await inboundByMessageId(ctx, id, fromEmail, CHAIN_ROWS_PER_ID)) {
       if (hit.ticketId === undefined) continue;
       const ticket = await ctx.db.get(hit.ticketId);
       if (ticket !== null && ticket.fromEmail !== undefined && ticket.fromEmail === fromEmail) {
@@ -552,13 +553,31 @@ async function ticketByChain(
   return null;
 }
 
+/**
+ * The ledger row settled: its outcome, and its `messageId` from the fetched email's own when the
+ * webhook carried none — so a later answer's chain can still find it (`storedMessageId`'s cap, as
+ * everywhere).
+ */
+async function settle(
+  ctx: MutationCtx,
+  row: Doc<'supportInbound'>,
+  email: FetchedEmail | null,
+  patch:
+    | { outcome: 'dropped'; dropWhy: SupportInboundDropReason }
+    | { outcome: 'ticket' | 'threaded'; ticketId: Id<'supportTickets'> },
+): Promise<void> {
+  const own = row.messageId === undefined ? storedMessageId(email?.messageId) : null;
+  await ctx.db.patch(row._id, { ...patch, ...(own !== null ? { messageId: own } : {}) });
+}
+
 /** The row dropped with its reason. */
 async function drop(
   ctx: MutationCtx,
   row: Doc<'supportInbound'>,
+  email: FetchedEmail | null,
   dropWhy: SupportInboundDropReason,
 ): Promise<FileOutcome> {
-  await ctx.db.patch(row._id, { outcome: 'dropped', dropWhy });
+  await settle(ctx, row, email, { outcome: 'dropped', dropWhy });
   return { outcome: 'dropped', dropWhy };
 }
 
@@ -599,8 +618,8 @@ export async function fileInbound(
   }
 
   const cls: InboundClass = email?.class ?? 'person';
-  if (cls === 'bulk') return drop(ctx, row, 'bulk');
-  if (cls !== 'person' && ticket === null) return drop(ctx, row, 'automated');
+  if (cls === 'bulk') return drop(ctx, row, email, 'bulk');
+  if (cls !== 'person' && ticket === null) return drop(ctx, row, email, 'automated');
 
   const attachments = email?.attachments ?? [];
   let body: string;
@@ -610,7 +629,7 @@ export async function fileInbound(
     body = email.body;
     bodyCut = email.bodyCut;
   } else if (attachments.length > 0) body = INBOUND_ATTACHMENTS_ONLY_BODY;
-  else return drop(ctx, row, 'empty');
+  else return drop(ctx, row, email, 'empty');
 
   const message = {
     kind: 'inbound' as const,
@@ -624,12 +643,15 @@ export async function fileInbound(
     ...(bodyCut ? { bodyCut: true as const } : {}),
     ...(attachments.length > 0 ? { attachmentsDropped: attachments } : {}),
   };
-  const chain = email !== null ? [...email.references, email.messageId] : [];
+  // The ids a reply's `References` is built from: this email's chain, its parent, then itself —
+  // newest last, each once (`mergeReferences` moves a repeat to the end and keeps the newest ten).
+  const chain = email !== null ? [...email.references, ...email.inReplyTo, email.messageId] : [];
 
   if (ticket !== null && via !== null) {
     const room = await threadRoom(ctx, ticket, now);
-    if (room === null) return joinTicket(ctx, { row, ticket, via, cls, message, chain, now });
-    if (room === 'day' || cls !== 'person') return drop(ctx, row, 'threadFull');
+    if (room === null)
+      return joinTicket(ctx, { row, email, ticket, via, cls, message, chain, now });
+    if (room === 'day' || cls !== 'person') return drop(ctx, row, email, 'threadFull');
     // A full thread (D440): the person's email is never silently lost. It opens a ticket of its own,
     // under the opening caps, and is not stray: its token was good.
     return openTicket(ctx, { row, email, message, chain, now, stray: false });
@@ -657,6 +679,7 @@ async function joinTicket(
   ctx: MutationCtx,
   f: {
     row: Doc<'supportInbound'>;
+    email: FetchedEmail | null;
     ticket: Doc<'supportTickets'>;
     via: 'token' | 'chain';
     cls: InboundClass;
@@ -684,7 +707,7 @@ async function joinTicket(
   if (reopened) {
     await reopenTicketImpl(ctx, null, { ticketId: ticket._id, now, via: 'inboundEmail' });
   }
-  await ctx.db.patch(row._id, { outcome: 'threaded', ticketId: ticket._id });
+  await settle(ctx, row, f.email, { outcome: 'threaded', ticketId: ticket._id });
   return { outcome: 'threaded', ticketId: ticket._id, reopened };
 }
 
@@ -711,9 +734,9 @@ async function openTicket(
     INBOUND_EMAILS_PER_SENDER_DAY,
   );
   if (hour.filter((r) => r.outcome === 'ticket').length >= INBOUND_NEW_TICKETS_PER_SENDER_HOUR) {
-    return drop(ctx, row, 'senderCap');
+    return drop(ctx, row, email, 'senderCap');
   }
-  if (await ticketDayFull(ctx, now)) return drop(ctx, row, 'globalCap');
+  if (await ticketDayFull(ctx, now)) return drop(ctx, row, email, 'globalCap');
 
   const bytes = new Uint8Array(16);
   crypto.getRandomValues(bytes);
@@ -749,6 +772,6 @@ async function openTicket(
     from: 'From an email',
     body: '',
   });
-  await ctx.db.patch(row._id, { outcome: 'ticket', ticketId });
+  await settle(ctx, row, email, { outcome: 'ticket', ticketId });
   return { outcome: 'ticket', ticketId };
 }

@@ -109,20 +109,24 @@ export async function inboundByEmailId(
 }
 
 /**
- * The ledger's rows for one `Message-ID` (`by_message_id`), at most `limit`, newest first — for
- * matching an answer by its chain. The id is compared as `storedMessageId` keeps it; a malformed one,
- * or one longer than any stored id, reads nothing.
+ * The ledger's rows for one `Message-ID` **from one sender** (`by_message_id`, `[messageId,
+ * fromEmail]`), at most `limit`, newest first — for matching an answer by its chain. Both are asked
+ * for together, so other senders reusing an id (a `Message-ID` is not a secret) can never crowd the
+ * real row out of a small read. Both are concrete: the id compared as `storedMessageId` keeps it, the
+ * address in `emailKeyOf` form; a malformed or over-long id, or an empty address, reads nothing.
  */
 export async function inboundByMessageId(
   ctx: Reader,
   messageId: string,
+  fromEmail: string,
   limit = 1,
 ): Promise<Doc<'supportInbound'>[]> {
   const id = storedMessageId(messageId);
-  if (id === null || limit <= 0) return [];
+  const key = addressKey(fromEmail);
+  if (id === null || key === null || limit <= 0) return [];
   return ctx.db
     .query('supportInbound')
-    .withIndex('by_message_id', (q) => q.eq('messageId', id))
+    .withIndex('by_message_id', (q) => q.eq('messageId', id).eq('fromEmail', key))
     .order('desc')
     .take(limit);
 }
