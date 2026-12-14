@@ -66,6 +66,49 @@ describe('a support ticket’s caps and what it attaches (B06)', () => {
     expect(isSupportRoute('/lakes#top')).toBe(false);
   });
 
+  it('never takes a route another host could hide in, nor one carrying a space or a control character', () => {
+    // Two slashes are a host to a browser; a backslash is a slash to some.
+    expect(isSupportRoute('//evil.example/x')).toBe(false);
+    expect(isSupportRoute('/\\evil.example/x')).toBe(false);
+    expect(isSupportRoute('/lakes\\round-pond')).toBe(false);
+    expect(isSupportRoute('/lakes/round pond')).toBe(false);
+    expect(isSupportRoute('/lakes\tpond')).toBe(false);
+    expect(isSupportRoute('/lakes\npond')).toBe(false);
+    expect(isSupportRoute('/lakes\rpond')).toBe(false);
+    expect(isSupportRoute('/lakes\u0000')).toBe(false);
+    expect(isSupportRoute('/lakes\u001f')).toBe(false);
+    expect(isSupportRoute('/lakes\u007f')).toBe(false);
+    expect(isSupportRoute('/lakes\u00a0pond')).toBe(false);
+    // A slash later on is a path, as is an encoded space.
+    expect(isSupportRoute('/lakes//round-pond')).toBe(true);
+    expect(isSupportRoute('/lakes/round%20pond')).toBe(true);
+  });
+
+  it('anything it takes starts with one slash and holds nothing it forbids', () => {
+    // biome-ignore lint/suspicious/noControlCharactersInRegex: the control characters are what it refuses.
+    const forbidden = /[\\\s\u0000-\u001f\u007f?#]/;
+    fc.assert(
+      fc.property(
+        fc.oneof(
+          fc.string({ maxLength: MAX_SUPPORT_ROUTE_LENGTH + 5 }),
+          fc.string({ maxLength: MAX_SUPPORT_ROUTE_LENGTH, unit: 'binary' }).map((s) => `/${s}`),
+          fc
+            .array(fc.constantFrom('/', '\\', ' ', '\n', '\u0000', '\u007f', '?', '#', 'a', '-'), {
+              maxLength: 12,
+            })
+            .map((cs) => cs.join('')),
+        ),
+        (s) => {
+          if (!isSupportRoute(s)) return;
+          expect(s.startsWith('/')).toBe(true);
+          expect(s.startsWith('//')).toBe(false);
+          expect(s).not.toMatch(forbidden);
+          expect(s.length).toBeLessThanOrEqual(MAX_SUPPORT_ROUTE_LENGTH);
+        },
+      ),
+    );
+  });
+
   it('never takes a page carrying a query string or a hash, whatever else it holds', () => {
     fc.assert(
       fc.property(fc.string(), fc.constantFrom('?', '#'), fc.string(), (a, mark, b) => {
@@ -74,14 +117,16 @@ describe('a support ticket’s caps and what it attaches (B06)', () => {
     );
   });
 
-  it('takes a route exactly when it is a slash-led pathname within the cap', () => {
+  it('takes a route exactly when it is a single-slash-led pathname of allowed characters within the cap', () => {
     fc.assert(
       fc.property(fc.string({ maxLength: MAX_SUPPORT_ROUTE_LENGTH + 20 }), (s) => {
         const expected =
           s.startsWith('/') &&
+          !s.startsWith('//') &&
           s.length <= MAX_SUPPORT_ROUTE_LENGTH &&
-          !s.includes('?') &&
-          !s.includes('#');
+          ![...s].some(
+            (c) => '?#\\'.includes(c) || /\s/.test(c) || c <= '\u001f' || c === '\u007f',
+          );
         expect(isSupportRoute(s)).toBe(expected);
       }),
     );

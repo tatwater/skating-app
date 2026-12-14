@@ -72,13 +72,25 @@ export const MAX_SUPPORT_CONTEXT_LABEL_LENGTH = 100;
  */
 export const MAX_SUPPORT_SENTRY_EVENT_ID_LENGTH = 64;
 
-/** Whether `route` is a ticket's pathname as the server stores it: `/…`, no `?` or `#`, within its cap. */
+/**
+ * What a ticket's pathname may not hold anywhere: a backslash, whitespace, a control character
+ * (U+0000–U+001F, U+007F), `?` or `#`.
+ */
+// biome-ignore lint/suspicious/noControlCharactersInRegex: the control characters are what it refuses.
+const SUPPORT_ROUTE_FORBIDDEN = /[\\\s\u0000-\u001f\u007f?#]/;
+
+/**
+ * Whether `route` is a ticket's pathname as the server stores it: one leading `/` (never `//`, which
+ * a browser reads as another host), no backslash (which some read as a slash), no whitespace or
+ * control character, no `?` or `#`, within its cap. The console shows a route as text, never as a
+ * link, but this does not lean on that.
+ */
 export function isSupportRoute(route: string): boolean {
   return (
     route.length <= MAX_SUPPORT_ROUTE_LENGTH &&
     route.startsWith('/') &&
-    !route.includes('?') &&
-    !route.includes('#')
+    !route.startsWith('//') &&
+    !SUPPORT_ROUTE_FORBIDDEN.test(route)
   );
 }
 

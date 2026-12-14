@@ -6,8 +6,9 @@
  * `packages/convex/convex/lib/resendInbound.ts`. This test fails when:
  *
  * 1. **any other tracked file mentions the name** — code, JSON, YAML, `eas.json`, `vercel.json`,
- *    the workflows, an `.env*` example: every tracked file under `packages/`, `apps/`, `scripts/`
- *    and `.github/`, and every file at the repo root. Out of scope: `plans/` and `docs/`, Markdown
+ *    the workflows, an `.env*` example: every tracked file under `packages/`, `apps/`, `scripts/`,
+ *    `exports/` (the design-export scripts kept in git) and `.github/`, and every file at the repo
+ *    root. Out of scope: `plans/` and `docs/`, Markdown
  *    anywhere (prose names a variable without reading it), generated output (`_generated/`), binary
  *    assets and this file. One allowance: the module's own test,
  *    `packages/convex/convex/lib/resendInbound.test.ts`, may name it (to stub it), never read it;
@@ -15,12 +16,16 @@
  *    mention of the name is that member read, the module touches `process.env` only as
  *    `process.env.NAME` (no bracket access, no destructuring, no spread, no passing the object on),
  *    and no `export` line carries the read (the value is never re-exported);
- * 3. **any file reads it through a computed name this scan can see**: `process.env['…']` (any
- *    quote), or a quoted fragment of the name (`'RESEND_INBOUND' + '_API_KEY'`), allowed module
- *    included.
+ * 3. **any file reads it through a computed name this scan can see**, allowed module included:
+ *    `process.env['…']` (any quote), or a *piece* of the name — any run of capitals, digits and
+ *    underscores, quoted or not, inside a string, a template literal or code, that holds `INBOUND`
+ *    and is either a proper part of the name (`'RESEND_INBOUND' + '_API_KEY'`, `` `${p}INBOUND_` ``)
+ *    or holds `INBOUND_API_KEY` without being exactly the name (`'RESEND_' + 'INBOUND_API_KEY'`,
+ *    `` `${'RESEND'}_INBOUND_API_KEY` ``).
  *
- * It is a lint, not a proof, in the spirit of `turboCache.test.ts`. It cannot see a name built any
- * other way (from a variable, a `join`, a character code, an unquoted piece), a value read through
+ * It is a lint, not a proof, in the spirit of `turboCache.test.ts`. It cannot see a name split so
+ * that no piece holds `INBOUND` whole (`'RESEND_INB' + 'OUND_API_KEY'`), or built any other way (from
+ * a variable, a `join`, a character code, lowercase pieces upper-cased), a value read through
  * `Object.entries(process.env)` in some other module that never names it, the allowed module
  * assigning the value to a local and then exporting, returning, logging or storing that local, or a
  * file nobody has `git add`ed yet in a checkout other than this one (it reads `git ls-files`, with
@@ -45,7 +50,7 @@ const READER_TEST = 'packages/convex/convex/lib/resendInbound.test.ts';
 const SELF = 'packages/guards/src/inboundKeyReader.test.ts';
 
 /** Where a reader could hide: the packages, the apps, the pipelines, CI, and the root's config. */
-const IN_SCOPE = /^(?:packages|apps|scripts|\.github)\/|^[^/]+$/;
+const IN_SCOPE = /^(?:packages|apps|scripts|exports|\.github)\/|^[^/]+$/;
 /** Prose, generated output and binary assets: nothing in them reads a variable. */
 const OUT_OF_SCOPE =
   /\.(?:md|mdx|png|jpe?g|gif|webp|ico|svg|pmtiles|ttf|otf|woff2?|pdf|zip|gz|snap)$|(?:^|\/)_generated\//i;
@@ -66,13 +71,19 @@ const read = (f: string) => readFileSync(resolve(REPO, f), 'utf8');
 
 /** A computed read: `process.env['NAME']`, any quote, any spacing. */
 const BRACKET = new RegExp(String.raw`process\.env\s*\[\s*['"\x60]${NAME}['"\x60]\s*\]`);
-/** A quoted piece of the name, as a name built by concatenation would carry. */
-const FRAGMENT = /['"`](RESEND_INBOUND[A-Z_]*)['"`]/g;
+/** A run of capitals, digits and underscores holding `INBOUND`: where a piece of the name would sit. */
+const TOKEN = /[A-Z0-9_]*INBOUND[A-Z0-9_]*/g;
 
+/**
+ * The pieces of the name a name built by concatenation or a template would carry: a proper part of
+ * it that holds `INBOUND`, or anything else holding `INBOUND_API_KEY`. The name itself is not one.
+ */
 function fragments(text: string): string[] {
-  return [...text.matchAll(FRAGMENT)]
-    .map((m) => m[1] ?? '')
-    .filter((piece) => piece !== NAME && NAME.startsWith(piece));
+  return [...text.matchAll(TOKEN)]
+    .map((m) => m[0])
+    .filter(
+      (piece) => piece !== NAME && (NAME.includes(piece) || piece.includes('INBOUND_API_KEY')),
+    );
 }
 
 describe('the inbound key has one reader', () => {
@@ -87,6 +98,7 @@ describe('the inbound key has one reader', () => {
       'apps/web/.env.example',
       'package.json',
       'packages/convex/convex/support.ts',
+      'exports/weather-timeline/fetch-archive.ts',
     ]) {
       expect(scanned, `${f} is not scanned`).toContain(f);
     }
@@ -143,8 +155,19 @@ describe('the checks bite', () => {
     expect(BRACKET.test(`process.env.${NAME}`)).toBe(false);
     expect(fragments(`process.env['RESEND_INBOUND' + '_API_KEY']`)).toEqual(['RESEND_INBOUND']);
     expect(fragments(`const k = "RESEND_INBOUND_API_";`)).toEqual(['RESEND_INBOUND_API_']);
+    // A split after the prefix, a template's tail, a piece in the middle, a longer name.
+    expect(fragments(`process.env['RESEND_' + 'INBOUND_API_KEY']`)).toEqual(['INBOUND_API_KEY']);
+    expect(fragments(`process.env[\`\${'RESEND'}_INBOUND_API_KEY\`]`)).toEqual([
+      '_INBOUND_API_KEY',
+    ]);
+    expect(fragments(`['RESEND', 'INBOUND', 'API', 'KEY'].join('_')`)).toEqual(['INBOUND']);
+    expect(fragments(`'X_RESEND_INBOUND_API_KEY'`)).toEqual(['X_RESEND_INBOUND_API_KEY']);
+    // Other names, and the name itself, are not pieces.
     expect(fragments(`'RESEND_INBOUND_WEBHOOK'`)).toEqual([]);
     expect(fragments(`'${NAME}'`)).toEqual([]);
+    expect(fragments(`process.env.${NAME}`)).toEqual([]);
+    // What it cannot see, as the header says.
+    expect(fragments(`'RESEND_INB' + 'OUND_API_KEY'`)).toEqual([]);
   });
 
   test('scope: Markdown, plans, generated output and binaries are out; config and code are in', () => {
@@ -156,6 +179,8 @@ describe('the checks bite', () => {
     expect(scoped('apps/mobile/assets/icon.png')).toBe(false);
     expect(scoped('apps/mobile/eas.json')).toBe(true);
     expect(scoped('scripts/etl/.env.example')).toBe(true);
+    expect(scoped('exports/weather-timeline/fetch-archive.ts')).toBe(true);
+    expect(scoped('exports/mascoma/build_imagery.py')).toBe(true);
     expect(scoped('.github/workflows/ci.yml')).toBe(true);
     expect(scoped('turbo.json')).toBe(true);
   });
