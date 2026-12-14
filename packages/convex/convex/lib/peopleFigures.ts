@@ -169,26 +169,6 @@ export function readOpenFlagQueue(ctx: QueryCtx) {
   return readOpenFlags(ctx, LANE_COUNT_CAP);
 }
 
-/**
- * Every support ticket still waiting — `open` or `in_progress`, the rule `support_queue_depth` counts
- * by — each status read to the cap and one past it. PII (D37): callers check `inbox.support.read`.
- */
-export async function readWaitingTickets(
-  ctx: QueryCtx,
-): Promise<{ tickets: Doc<'supportTickets'>[]; capped: boolean }> {
-  const tickets: Doc<'supportTickets'>[] = [];
-  let capped = false;
-  for (const status of ['open', 'in_progress'] as const) {
-    const page = await ctx.db
-      .query('supportTickets')
-      .withIndex('by_status', (q) => q.eq('status', status))
-      .take(LANE_COUNT_CAP + 1);
-    capped ||= page.length > LANE_COUNT_CAP;
-    tickets.push(...page);
-  }
-  return { tickets, capped };
-}
-
 /** Account tickets read per waiting status for the Appeals open lane, at most (one past it). */
 export const APPEALS_CAP = 50;
 
