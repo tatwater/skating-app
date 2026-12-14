@@ -39,6 +39,8 @@ import {
   inboundReceivedBefore,
   inboundWithOutcomeSince,
 } from './lib/supportLookups';
+import { undoState } from './lib/undo';
+import { INBOUND_REOPEN_NO_UNDO } from './lib/undoHandlersSupport';
 import schema from './schema';
 import { PURGE_JOB, PURGE_PAGE } from './supportInbound';
 
@@ -797,6 +799,39 @@ describe('an answer to a ticket', () => {
       metadata: { via: 'inboundEmail', prev: { status: 'resolved', resolvedAt: NOW } },
     });
     expect(audit?.actorId).toBeUndefined();
+  });
+
+  test('the automatic reopen offers no undo, offer and run alike; a staff reopen still undoes', async () => {
+    const t = await world();
+    const admin = (await t.run((ctx) =>
+      ctx.db
+        .query('profiles')
+        .withIndex('by_clerk_user_id', (q) => q.eq('clerkUserId', 'user_admin'))
+        .unique(),
+    )) as Doc<'profiles'>;
+    const as = t.withIdentity({ subject: 'user_admin' });
+    const offer = (actionId: Id<'moderationActions'>) =>
+      t.run(async (ctx) =>
+        undoState(ctx, admin, (await ctx.db.get(actionId)) as Doc<'moderationActions'>, 'one'),
+      );
+    const { ticket, token } = await opened(t);
+    await t.run((ctx) => ctx.db.patch(ticket._id, { status: 'resolved', resolvedAt: NOW }));
+    await email(t, { to: toToken(token) });
+    const auto = (await audits(t)).find((a) => a.action === 'reopen_ticket');
+    expect(auto?.actorId).toBeUndefined();
+    const autoId = auto?._id as Id<'moderationActions'>;
+    expect(await offer(autoId)).toEqual({ state: 'unavailable', why: INBOUND_REOPEN_NO_UNDO });
+    await expect(as.mutation(api.undo.run, { actionId: autoId })).rejects.toThrow(
+      INBOUND_REOPEN_NO_UNDO,
+    );
+    expect((await t.run((ctx) => ctx.db.get(ticket._id)))?.status).toBe('open');
+
+    // Resolved again and reopened by staff: that reopen is theirs, and its undo resolves it.
+    await as.mutation(api.support.resolve, { ticketId: ticket._id });
+    const reopen = await as.mutation(api.support.reopen, { ticketId: ticket._id });
+    expect((await offer(reopen.actionId)).state).toBe('available');
+    await as.mutation(api.undo.run, { actionId: reopen.actionId });
+    expect((await t.run((ctx) => ctx.db.get(ticket._id)))?.status).toBe('resolved');
   });
 
   test('a bounce joins and reopens; an auto-reply joins and reopens nothing; list mail is dropped even with a token', async () => {
