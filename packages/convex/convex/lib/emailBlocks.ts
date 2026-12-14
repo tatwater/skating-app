@@ -6,6 +6,8 @@
  * the text part gets columns padded to line up, and neither can say something the other doesn't.
  *
  * Inline markup is deliberately tiny: `` `code` `` and `**bold**`. Everything else is escaped.
+ * Words a stranger wrote — a skater's ticket — are never ours to format: they go as a `plain`
+ * block, escaped and shown exactly as typed, marks and all.
  */
 
 import { v } from 'convex/values';
@@ -15,12 +17,14 @@ import { escapeHtml } from './resend';
 export type EmailBlock =
   | { kind: 'heading'; text: string }
   | { kind: 'paragraph'; text: string }
+  | { kind: 'plain'; text: string }
   | { kind: 'list'; items: string[] }
   | { kind: 'table'; columns: string[]; rows: string[][] };
 
 export const emailBlock = v.union(
   v.object({ kind: v.literal('heading'), text: v.string() }),
   v.object({ kind: v.literal('paragraph'), text: v.string() }),
+  v.object({ kind: v.literal('plain'), text: v.string() }),
   v.object({ kind: v.literal('list'), items: v.array(v.string()) }),
   v.object({
     kind: v.literal('table'),
@@ -49,6 +53,8 @@ function blockHtml(block: EmailBlock): string {
       return `<h3 style="margin:16px 0 6px;font-size:15px">${inlineHtml(block.text)}</h3>`;
     case 'paragraph':
       return `<p style="margin:0 0 8px">${inlineHtml(block.text)}</p>`;
+    case 'plain':
+      return `<p style="margin:0 0 8px;white-space:pre-wrap">${escapeHtml(block.text)}</p>`;
     case 'list':
       return `<ul style="margin:0 0 8px;padding-left:20px">${block.items
         .map((item) => `<li style="margin:0 0 4px">${inlineHtml(item)}</li>`)
@@ -90,6 +96,8 @@ function blockText(block: EmailBlock): string {
     case 'heading':
     case 'paragraph':
       return inlineText(block.text);
+    case 'plain':
+      return block.text;
     case 'list':
       return block.items.map((item) => `- ${inlineText(item)}`).join('\n');
     case 'table':

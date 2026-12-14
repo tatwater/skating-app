@@ -312,6 +312,18 @@ describe('a safety ticket', () => {
     expect(await pendingCloses(t)).toEqual([]);
   });
 
+  test('its excerpt is the skater’s words verbatim: escaped, never formatted', async () => {
+    const t = await world();
+    await file(t, 'safety', 'Sign says **thin** near `the dam` <b>keep off</b>');
+    await runDue(t, NOW);
+    const mail = mailed.find((m) => m.subject === 'New safety ticket') as Mail;
+    expect(mail.html).toContain('Sign says **thin** near `the dam` &lt;b&gt;keep off&lt;/b&gt;');
+    expect(mail.html).not.toContain('<strong>');
+    expect(mail.html).not.toContain('<code');
+    expect(mail.html).not.toContain('<b>');
+    expect(mail.text).toContain('Sign says **thin** near `the dam` <b>keep off</b>');
+  });
+
   test('a long one is cut at 200 characters, as it always was', async () => {
     const t = await world();
     await file(t, 'safety', 'x'.repeat(250));
@@ -372,6 +384,52 @@ describe('the bound on immediate safety emails', () => {
     expect((await t.run((ctx) => ctx.db.get(mailedAgain)))?.heldForLane).toBeUndefined();
     await runDue(t, NOW + SUPPORT_SAFETY_HOUR_MS + MIN);
     expect(safetyMail()).toHaveLength((SUPPORT_SAFETY_IMMEDIATE_MAX + 1) * 2);
+  });
+
+  test('a mailed safety ticket counts whatever its status: one picked up or resolved inside the hour still fills the bound', async () => {
+    const t = await world();
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const ids: Id<'supportTickets'>[] = [];
+    for (let i = 0; i < SUPPORT_SAFETY_IMMEDIATE_MAX; i++) ids.push(await file(t, 'safety'));
+    await runDue(t, NOW + MIN);
+    // Staff answered most of them at once: none of the ten is open any more but one.
+    await t.run(async (ctx) => {
+      for (const [i, id] of ids.entries()) {
+        if (i === 0) continue;
+        await ctx.db.patch(id, i % 2 === 0 ? { status: 'in_progress' } : { status: 'resolved' });
+      }
+    });
+    const next = await file(t, 'safety');
+    expect((await ticket(t, next))?.heldForLane).toBe(true);
+    await runDue(t, NOW + 2 * MIN);
+    expect(safetyMail()).toHaveLength(SUPPORT_SAFETY_IMMEDIATE_MAX * 2);
+  });
+
+  test('a bound read that fills before it can tell holds the ticket: fifty held in the hour, fewer than ten mailed', async () => {
+    const t = await world();
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const few = 3;
+    for (let i = 0; i < few; i++) await file(t, 'safety');
+    await runDue(t, NOW + MIN);
+    // A flood the bound held earlier in the hour (written as held, as the bound writes them).
+    const first = await file(t, 'bug');
+    await t.run(async (ctx) => {
+      const row = await ctx.db.get(first);
+      if (row === null) throw new Error('no ticket');
+      const { _id, _creationTime, ...rest } = row;
+      for (let i = 0; i < SUPPORT_SAFETY_IMMEDIATE_MAX * 5 - few; i++) {
+        await ctx.db.insert('supportTickets', {
+          ...rest,
+          category: 'safety',
+          heldForLane: true,
+          clerkUserId: `user_flood_${i}`,
+        });
+      }
+    });
+    const next = await file(t, 'safety');
+    expect((await ticket(t, next))?.heldForLane).toBe(true);
+    await runDue(t, NOW + 2 * MIN);
+    expect(safetyMail()).toHaveLength(few * 2);
   });
 
   test('a seeded safety ticket neither mails nor counts toward the bound', async () => {

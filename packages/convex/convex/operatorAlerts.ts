@@ -195,7 +195,8 @@ export const staffSubjects = internalQuery({
  * ## Blocks, and who
  *
  * `blocks` (A06i) carries headings, lists and tables, rendered once to HTML and once to aligned
- * plain text (`lib/emailBlocks`); `lines` stays for a caller with only paragraphs. `roles` narrows
+ * plain text (`lib/emailBlocks`); `lines` stays for a caller with only paragraphs, drawn verbatim
+ * (escaped, never formatted) because a safety ticket's excerpt is a stranger's words. `roles` narrows
  * the list — the live imagery job's alerts go to admins only (founder, 2026-10-06), since only an
  * admin can act on a Fly or R2 credential.
  *
@@ -233,7 +234,8 @@ export const broadcastToStaff = internalAction({
     const base = process.env.WEB_APP_URL ?? '';
     const link = `${base}${deepLinkPath}`;
     const content = [
-      ...(lines ?? []).map((text) => ({ kind: 'paragraph' as const, text })),
+      // Lines go verbatim, as `send` has always drawn them: a safety ticket's excerpt is a skater's.
+      ...(lines ?? []).map((text) => ({ kind: 'plain' as const, text })),
       ...(blocks ?? []),
     ];
     const html = `<div style="font-family:system-ui,sans-serif;max-width:560px">
