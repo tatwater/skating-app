@@ -523,8 +523,12 @@ None of it says anything about ice, and the dialog carries a second line only on
 to staff, not to skaters, and a person must not believe that telling us warned anyone. *Built
 (B06-1):* the line says "Report a hazard", the app's own button; a send that goes through closes the
 dialog and says thanks in a toast; a dialog closed by hand keeps its draft; the counter appears at
-200 left and counts the trimmed text, as the server does; on the phone the dialog opens once the
-menu sheet has closed.
+200 left; on the phone the dialog opens once the menu sheet has closed. *Settled in the final
+review:* the counter counts the raw text, as the field's `maxLength` does, so the two never
+disagree (the trimmed words the server checks then always fit); while a send is out the words are
+read-only, and when it goes through the words that went are cleared whether or not the dialog is
+still open, and only the opening that sent is closed, so a dialog closed mid-send never reopens on
+sent words with Send live; focus returns to the avatar after the dialog in both skins.
 
 **What it attaches.** `context` gains two optional fields: `route` (the pathname only, no query
 string and no hash, at most 200 characters) and `viewport` (`1280x720`). With the existing
@@ -533,7 +537,19 @@ state. The text area is `ph-no-capture`; the PostHog event is `feedback_sent` wi
 and nothing else (the no-PII rule).
 
 **Caps.** 2,000 characters for feedback (the form says how many are left near the end); five an hour
-shared with tickets.
+shared with tickets. *Built (B06-1):* every other ticket past 5,000 characters is refused with a code
+too (`support_too_long`, "That’s a bit long — could you trim it to 5,000 characters?"), and the
+Settings form's field stops at 5,000.
+
+**What the final review found in staff mail** (B06-1). A `staffEmails` row recorded kind, counts and
+a reference, none of which tells a fan-out to one staff member from a send to the operator address,
+or a past ticket email (every topic went to the operator address) from today's safety ticket one.
+Senders now record `sentTo` (`operator`, `staff` or `admins`, core's `STAFF_EMAIL_SENT_TO`), an
+optional field with no backfill; *To staff* reads the audience from it, and a row without it by its
+kind's sender at the time, so an old ticket email reads "Support ticket" to the founder's address.
+A safety ticket's excerpt goes to staff as a plain block, escaped and never formatted: a skater's
+`**x**` is not ours to embolden. A ticket's path refuses every Unicode control and format character
+(a bidi override would read the console's path line reversed).
 
 ---
 
