@@ -519,8 +519,12 @@ width, and nowhere else. It opens a small dialog. Signed-in only. It is absent o
 - Failed (a toast): "That didn’t send. Try again in a minute."
 
 None of it says anything about ice, and the dialog carries a second line only on a lake page:
-"Seen something dangerous on the ice? Post a hazard so other skaters see it too." Feedback goes to
-staff, not to skaters, and a person must not believe that telling us warned anyone.
+"Seen something dangerous on the ice? Report a hazard so other skaters see it too." Feedback goes
+to staff, not to skaters, and a person must not believe that telling us warned anyone. *Built
+(B06-1):* the line says "Report a hazard", the app's own button; a send that goes through closes the
+dialog and says thanks in a toast; a dialog closed by hand keeps its draft; the counter appears at
+200 left and counts the trimmed text, as the server does; on the phone the dialog opens once the
+menu sheet has closed.
 
 **What it attaches.** `context` gains two optional fields: `route` (the pathname only, no query
 string and no hash, at most 200 characters) and `viewport` (`1280x720`). With the existing
@@ -956,6 +960,10 @@ this one is right.
 9. No Feedback board: the dialog is built from the kit (the founder's Q8 answer put it in the avatar
    menu, and the roadmap's Owed dropped the board). The emailed states of the Ticket handler follow
    board 2.8's handler and are adjusted after he sees them on dev.
+10. *Make moderator* asks for confirmation first: since moderators read the Support lane, it grants
+    support messages and people's email addresses at once. Immediate safety emails are bounded at
+    ten an hour for the lane, and the staff fan-out falls back to the operator address when nobody
+    on staff has one (D436).
 
 **Asked of the founder 2026-12-14, and answered the same day** (§12.1, *His second answers*; the
 questions are kept as the record):
