@@ -1878,7 +1878,12 @@ history starts on merge day; the reads and the tiles come with the Metrics tab.
   capped. It is forward-only even though a rollup writes it — tickets are erased with their
   submitter's account — so the day backfill never replays it. One edge stays: `support.resolve`
   re-stamps `resolvedAt` when a resolved ticket is resolved again, which would count it open on the
-  days between; nothing in the console does that today.
+  days between; nothing in the console does that today. *Changed in B06-3 (2026-12-14):* it reads
+  no ticket. Its reads are the support lane's Inbox items, one per ticket and about half a kilobyte
+  (`lib/supportItems`): the waiting ones (`by_status_lane_rank`) and those decided since yesterday
+  (`by_lane_status_decided`, lower-bounded), each capped, because 1,100 waiting tickets read whole
+  were past Convex's 16 MiB (B06 §12.4). Keeping up's support *now* reads the same way: the Inbox's
+  own open count, exact past 1,000 where it used to read as not recorded, and its oldest open item.
 
 **B01-2 (2026-11-13): the shell, Overview Home and Metrics, integrated.** Four builders (kit
 promotions, the shell, Home, Metrics) cut from `eb1f7242`, cherry-picked serially onto `b01-2` off
@@ -30026,6 +30031,11 @@ passed the 4,096 ranges; and the links reading 10,000 reports came to ~10 MiB at
 | | | | | stripCoverage | 8,002 | 112 | 7.90 MiB |
 | | | | | supportQueue | 15,004 | 116 | 3.24 MiB |
 | | | | | photoOrphans | 12,002 | 114 | 7.48 MiB |
+
+*Changed in B06-3 (2026-12-14):* `daySupport` and `supportQueue` read the support lane's Inbox items
+(`lib/supportItems`, at most 1 KiB a row, `ROW_MAX.supportItem`) instead of the tickets, which an
+emailed ticket's text and a long queue made too heavy (B06 §12.4); `supportQueue` reads 10,000
+documents at its caps, not 15,000. The figures above are the 2026-12-03 proof's, before that change.
 
 Limits: 32,000 documents, 4,096 index ranges, 16 MiB a transaction, 1 s of user compute. Each *after*
 row is that link alone with every scan at its cap (seeded: 10,001 reports of ~1 KB — 250-character

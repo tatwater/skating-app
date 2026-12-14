@@ -2,10 +2,11 @@
  * **The support queue, read from the Inbox's small rows** (B06): how many tickets wait, the oldest,
  * and which were filed or resolved in a span, without reading a ticket.
  *
- * A ticket row carries its body and the email's text, tens of kilobytes at worst
- * (`ROW_MAX.supportTicket`), and email lets a stranger file 150 a day that stay open until staff
- * resolve them. So a read that counted tickets by reading them (Keeping up's 2,002, a rollup's 5,000)
- * could pass Convex's 16 MiB a transaction with a few hundred. Each ticket has exactly one Inbox
+ * A ticket row carries its body and its context, about 29 KB at worst (`ROW_MAX.supportTicket`; an
+ * emailed ticket's full text lives on its opening message, D440), and email lets a stranger file 150
+ * a day that stay open until staff resolve them. So a read that counted tickets by reading them
+ * (Keeping up's 2,002, a rollup's 5,000) could pass Convex's 16 MiB a transaction with a few hundred.
+ * Each ticket has exactly one Inbox
  * item instead (`lib/inboxItems`, key `ticket:<id>`), about half a kilobyte (`ROW_MAX.supportItem`),
  * which its one writer keeps in step with the ticket in the same transaction:
  *
