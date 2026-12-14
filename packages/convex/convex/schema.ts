@@ -176,6 +176,7 @@ import {
   postedAccess,
   snow,
   subAreaMouth,
+  supportContext,
   weatherSinceSummary,
 } from './lib/validators';
 
@@ -4880,14 +4881,8 @@ export default defineSchema({
     body: v.string(),
     status: literals(SUPPORT_STATUSES),
     assignedToUserId: v.optional(v.id('profiles')),
-    context: v.optional(
-      v.object({
-        appVersion: v.optional(v.string()),
-        platform: v.optional(v.string()),
-        deviceModel: v.optional(v.string()),
-        sentryEventId: v.optional(v.string()), // link to the crash/error (D29)
-      }),
-    ),
+    // What the client attached: the mutation's own argument (`lib/validators.supportContext`).
+    context: v.optional(supportContext),
     resolvedByUserId: v.optional(v.id('profiles')),
     createdAt: v.number(),
     resolvedAt: v.optional(v.number()),

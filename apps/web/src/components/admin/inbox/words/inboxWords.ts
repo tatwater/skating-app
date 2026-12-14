@@ -201,6 +201,7 @@ export const TICKET_CHIP: Readonly<Record<Doc<'supportTickets'>['category'], str
   bug: 'bug',
   safety: 'safety',
   other: 'other',
+  feedback: 'feedback',
 };
 
 /**

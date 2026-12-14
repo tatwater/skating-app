@@ -1,0 +1,30 @@
+/**
+ * **What `support.create` says when it refuses a ticket** (B06), for the refusals a person can do
+ * something about. Each arrives as `ConvexError({ code, message })` — the clients' coded-refusal
+ * shape, as consent's — and a client shows the server's own `message` as a toast (D268), falling
+ * back to these words for a code it knows when the message is missing. One home, so the server and
+ * the clients say the same sentence.
+ */
+
+import { MAX_FEEDBACK_LENGTH } from './textCaps';
+
+/**
+ * - `support_rate_limited` — five tickets in the last hour from this account, every door together
+ *   (the Settings form, the Feedback button, the phone's form).
+ * - `feedback_too_long` — a Feedback ticket past {@link MAX_FEEDBACK_LENGTH}.
+ * - `context_invalid` — what the client attached is not the shape the server stores (a page that is
+ *   not a bare pathname, a screen size that is not `<width>x<height>`): a client's bug, not the
+ *   person's, so the words don't ask them to change anything.
+ */
+export const SUPPORT_REFUSAL_CODES = [
+  'support_rate_limited',
+  'feedback_too_long',
+  'context_invalid',
+] as const;
+export type SupportRefusalCode = (typeof SUPPORT_REFUSAL_CODES)[number];
+
+export const SUPPORT_REFUSAL_MESSAGES: Readonly<Record<SupportRefusalCode, string>> = {
+  support_rate_limited: 'You’ve sent a few already — give us a bit to catch up.',
+  feedback_too_long: `That’s a bit long — could you trim it to ${MAX_FEEDBACK_LENGTH.toLocaleString('en-US')} characters?`,
+  context_invalid: 'That didn’t send because of a problem on our end. Sorry about that.',
+};

@@ -37,8 +37,41 @@ export const MAX_REQUEST_NOTE_LENGTH = 280;
 /** A staffer's note on a support ticket (B01-5f) — staff-only, a few paragraphs at most. */
 export const MAX_SUPPORT_NOTE_LENGTH = 2_000;
 
+/**
+ * A support ticket's body, as the person wrote it (trimmed) — enough for a real report, capped so it
+ * stays an inbox row, not an essay. A Feedback ticket holds the stricter {@link MAX_FEEDBACK_LENGTH}.
+ */
+export const MAX_SUPPORT_BODY_LENGTH = 5_000;
+
+/** A Feedback ticket's body (B06) — a few paragraphs; the form counts down near the end. */
+export const MAX_FEEDBACK_LENGTH = 2_000;
+
 /** A staffer's email reply on a support ticket (B01-5f) — the ticket body's own cap. */
-export const MAX_SUPPORT_REPLY_LENGTH = 5_000;
+export const MAX_SUPPORT_REPLY_LENGTH = MAX_SUPPORT_BODY_LENGTH;
+
+/**
+ * The page a ticket was filed from (B06): a pathname only — it starts with `/` and carries no query
+ * string and no hash, so nothing a URL's search or fragment holds rides along.
+ */
+export const MAX_SUPPORT_ROUTE_LENGTH = 200;
+
+/** The screen a ticket was filed from (B06), `<width>x<height>` — `99999x99999` at the most. */
+export const MAX_SUPPORT_VIEWPORT_LENGTH = 11;
+
+/** Whether `route` is a ticket's pathname as the server stores it: `/…`, no `?` or `#`, within its cap. */
+export function isSupportRoute(route: string): boolean {
+  return (
+    route.length <= MAX_SUPPORT_ROUTE_LENGTH &&
+    route.startsWith('/') &&
+    !route.includes('?') &&
+    !route.includes('#')
+  );
+}
+
+/** Whether `viewport` is a ticket's screen size as the server stores it: digits `x` digits, within its cap. */
+export function isSupportViewport(viewport: string): boolean {
+  return viewport.length <= MAX_SUPPORT_VIEWPORT_LENGTH && /^\d+x\d+$/.test(viewport);
+}
 
 /** A launch's name — a label on a map pin, not a description. */
 export const MAX_PUT_IN_NAME_LENGTH = 60;

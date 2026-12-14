@@ -12,8 +12,9 @@
  * today, or a past season whole; empty from 1 July to 30 September, when the tab says when the
  * record begins. The *now* and *this week* figures read the same whichever season is shown.
  *
- * **Moderators read it** (`metrics.read`). Support's half carries what only an admin may see about
- * the support queue (PII, D37): without `inbox.support.read` it is `null`, as the tab expects.
+ * **Moderators read it** (`metrics.read`). Support's half carries PII about the support queue: it
+ * needs `inbox.support.read` as well, without which it is `null`, as the tab expects (every staff
+ * member holds it since the founder's ruling of 2026-12-14, B06; the gate holds if the line moves).
  *
  * Everything is a bounded read: rollup rows over the window's days (at most a season of one metric
  * each), a few capped index ranges for *now* and *this week*, and point reads for names.
@@ -42,6 +43,7 @@ import type { Doc, Id } from './_generated/dataModel';
 import { type QueryCtx, query } from './_generated/server';
 import { hasCapability, requireCapability } from './lib/auth';
 import { contributorsBetween, firstContributionAt } from './lib/contributions';
+import { SUPPORT_CATEGORIES, type SupportCategory } from './lib/enums';
 import { accountsTotal, latestMetric, latestMetricIn, metricOverDays } from './lib/metricReads';
 import { flagBodyId, readOpenFlags } from './lib/openFlags';
 
@@ -120,8 +122,13 @@ async function bodyName(ctx: QueryCtx, id: Id<'waterBodies'> | null): Promise<st
 
 // ── Keeping up ──────────────────────────────────────────────────────────────────────────────────
 
-const SUPPORT_KEYS = ['bug', 'account', 'other', 'safety'] as const;
-type SupportKey = (typeof SUPPORT_KEYS)[number];
+/**
+ * The categories a day's support depth is told by: every one (`SUPPORT_CATEGORIES`), never a copy —
+ * the depth's rollup counts whatever category a ticket holds, and a key left out here would vanish
+ * from the tab (a Feedback ticket would, B06).
+ */
+const SUPPORT_KEYS = SUPPORT_CATEGORIES;
+type SupportKey = SupportCategory;
 
 /** Support's half of Keeping up, as the tab's `SupportMetrics`. */
 type SupportMetrics = {

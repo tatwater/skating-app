@@ -557,8 +557,14 @@ export const MODERATION_TARGET_TYPES = [
   'ledgerRate', // B01-8f (D227, D362): a price or limit version; its id the `ledgerRates` row
 ] as const;
 
-/** In-app support inbox (D37). */
-export const SUPPORT_CATEGORIES = ['bug', 'account', 'safety', 'other'] as const;
+/**
+ * In-app support inbox (D37). The first four are the Settings form's topics; `feedback` is the
+ * Feedback button's (B06), its own door into the same lane, never a fifth topic on the form. Each is
+ * the ticket's Inbox facet (`lib/inboxItems.ticketFacts`), so core's `INBOX_FACETS.support` lists
+ * every one, and Keeping up's support depth counts every one (`metrics.SUPPORT_KEYS`).
+ */
+export const SUPPORT_CATEGORIES = ['bug', 'account', 'safety', 'other', 'feedback'] as const;
+export type SupportCategory = (typeof SUPPORT_CATEGORIES)[number];
 export const SUPPORT_STATUSES = ['open', 'in_progress', 'resolved'] as const;
 
 /**

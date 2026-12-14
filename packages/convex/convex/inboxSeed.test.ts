@@ -788,7 +788,7 @@ describe('the seed, end to end', () => {
         placesAsked: { open: 4, all: 4, bays: 2, landmarks: 2 },
         drawnBodies: { open: 2, all: 2, overlap: 2, newWater: 0 },
         contentFlags: { open: 7, all: 7, reports: 2, comments: 1, alerts: 1, photos: 2, people: 1 },
-        support: { open: 4, all: 4, account: 1, bug: 1, safety: 1, other: 1 },
+        support: { open: 4, all: 4, account: 1, bug: 1, safety: 1, feedback: 0, other: 1 },
       },
     });
     // The merge-proof pair (B01-5d), as the proof finds it: the drawing over two of the seed's own

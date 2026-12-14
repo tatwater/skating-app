@@ -113,7 +113,7 @@ describe('support.create', () => {
     }
     await expect(
       as(t, 'noisy').mutation(api.support.create, { category: 'bug', body: 'issue 6' }),
-    ).rejects.toThrow(/several messages recently/);
+    ).rejects.toThrow(/You’ve sent a few already/);
     expect(await t.run((ctx) => ctx.db.query('supportTickets').collect())).toHaveLength(5);
 
     // The cap is per submitter, not global — a second account is unaffected.
