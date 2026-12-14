@@ -293,7 +293,9 @@ its metadata with a line saying the body was too large to bring in.
   it is filed with a line saying so.
 - Quoted history ("On Tuesday, Sam wrote:" and `>` lines) is stored as it arrived; the console folds
   it by default (a pure `splitQuoted()`), so a cut never eats the new words in favor of old ones:
-  when the body must be cut, the quoted tail is cut first.
+  when the body must be cut, the quoted tail is cut first. An HTML-only email's quoted history is
+  marked the way plain text marks it (`emailText` prefixes each line in a `<blockquote>`, or in
+  Yahoo's `yahoo_quoted` div, with `> ` per level), so it folds the same way.
 
 Then one mutation, `supportInbound.file`, re-reads the ledger row (still `pending`, or nothing
 happens), applies the body-dependent rules (§6.1), and either inserts a ticket with its Inbox item
@@ -1112,6 +1114,10 @@ the branch:
 - **Words and the view.** Canceling an inbound message says it stays on the thread, not that it no
   longer exists; an undo reopen with no actor throws; the thread view marks the opening message and
   the console draws it in place of the excerpt.
+
+**The PR's automated review, 2026-12-14,** found that `emailText` dropped a `<blockquote>`'s mark,
+so an HTML-only reply's quoted history read as new words and filled the excerpt; quoted lines now
+leave it prefixed `> ` per level (§3.4), and `splitQuoted`'s rules are unchanged.
 
 // B06: the erase (`eraseTicketsOf`) still pages a ticket's messages by count, sized for notes and
 replies. B06-4, which writes the first emailed messages onto app tickets, re-bounds that page by

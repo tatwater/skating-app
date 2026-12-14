@@ -46,6 +46,7 @@ const tagName = fc.constantFrom(
   'head',
   'body',
   'table',
+  'blockquote',
 );
 const tag = fc
   .tuple(fc.boolean(), tagName, fc.option(attribute, { nil: '' }), fc.boolean())
@@ -85,11 +86,18 @@ const html = fc
   .array(fc.oneof(plainText, entity, tag, comment, removedBlock), { maxLength: 25 })
   .map((parts) => parts.join(''));
 
+/** Text with each line's quote marks (`> `, one per level) taken off. */
+const unmarked = (text: string) =>
+  text
+    .split('\n')
+    .map((line) => line.replace(/^(?:> ?)+/, ''))
+    .join('\n');
+
 describe('emailText, for any input', () => {
-  it('never throws, and is never longer than its input', () => {
+  it('never throws, and without its quote marks is never longer than its input', () => {
     fc.assert(
       fc.property(fc.string({ unit: 'binary', maxLength: 500, size: 'max' }), (s) => {
-        expect(emailText(s).length).toBeLessThanOrEqual(s.length);
+        expect(unmarked(emailText(s)).length).toBeLessThanOrEqual(s.length);
       }),
       { numRuns: 5_000 },
     );
@@ -111,6 +119,7 @@ describe('emailText, for any input', () => {
         'p',
         'script',
         'svg',
+        'blockquote',
         '&',
         '#',
         ';',
@@ -120,7 +129,7 @@ describe('emailText, for any input', () => {
     });
     fc.assert(
       fc.property(soup, (s) => {
-        expect(emailText(s).length).toBeLessThanOrEqual(s.length);
+        expect(unmarked(emailText(s)).length).toBeLessThanOrEqual(s.length);
       }),
       { numRuns: 5_000 },
     );

@@ -44,7 +44,7 @@ describe('emailText: real mail', () => {
         '',
         'On Sun, Dec 13, 2026 at 9:41 AM Gli Support <support@skate.report> wrote:',
         '',
-        'Which lot?',
+        '> Which lot?',
       ].join('\n'),
     );
   });
