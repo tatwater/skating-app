@@ -34,3 +34,26 @@ export const SUPPORT_REFUSAL_MESSAGES: Readonly<Record<SupportRefusalCode, strin
   support_too_long: `That’s a bit long — could you trim it to ${MAX_SUPPORT_BODY_LENGTH.toLocaleString('en-US')} characters?`,
   context_invalid: 'That didn’t send because of a problem on our end. Sorry about that.',
 };
+
+/**
+ * **What the console's support writes say when they refuse** (B06, answers out), in the same coded
+ * shape, for the two refusals email brought — staff-facing, so the console's toast shows the words:
+ *
+ * - `support_own_address` — the ticket was emailed from this staff member's own account address, so
+ *   another staff member answers, resolves or reopens it (D289's own-filing rule, read by address).
+ *   Its own words, not "You filed this": nobody filed an email from the console.
+ * - `support_reply_own_domain` — the reply would go to an address at our own domain, which would
+ *   only loop back into the Inbox. Email in never opens a ticket from our own domain, so this is a
+ *   ticket that should not exist; the reply is refused all the same.
+ */
+export const SUPPORT_STAFF_REFUSAL_CODES = [
+  'support_own_address',
+  'support_reply_own_domain',
+] as const;
+export type SupportStaffRefusalCode = (typeof SUPPORT_STAFF_REFUSAL_CODES)[number];
+
+export const SUPPORT_STAFF_REFUSAL_MESSAGES: Readonly<Record<SupportStaffRefusalCode, string>> = {
+  support_own_address: 'This came from your own email address, so another staff member handles it.',
+  support_reply_own_domain:
+    'This address is one of ours, so a reply would only land back in the Inbox. Nothing was sent.',
+};

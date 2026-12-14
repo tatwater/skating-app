@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { SUPPORT_REFUSAL_CODES, SUPPORT_REFUSAL_MESSAGES } from './supportRefusals';
+import {
+  SUPPORT_REFUSAL_CODES,
+  SUPPORT_REFUSAL_MESSAGES,
+  SUPPORT_STAFF_REFUSAL_CODES,
+  SUPPORT_STAFF_REFUSAL_MESSAGES,
+} from './supportRefusals';
 
 describe('what support says when it refuses a ticket (B06)', () => {
   it('has words for every code, and no words without a code', () => {
@@ -23,8 +28,26 @@ describe('what support says when it refuses a ticket (B06)', () => {
   });
 
   it('never says anything about the ice', () => {
-    for (const words of Object.values(SUPPORT_REFUSAL_MESSAGES)) {
+    for (const words of [
+      ...Object.values(SUPPORT_REFUSAL_MESSAGES),
+      ...Object.values(SUPPORT_STAFF_REFUSAL_MESSAGES),
+    ]) {
       expect(words).not.toMatch(/\b(ice|safe|skate)/i);
     }
+  });
+});
+
+describe('what the console’s support writes say when they refuse (B06, answers out)', () => {
+  it('has words for every code, and no words without a code', () => {
+    expect(Object.keys(SUPPORT_STAFF_REFUSAL_MESSAGES).sort()).toEqual(
+      [...SUPPORT_STAFF_REFUSAL_CODES].sort(),
+    );
+  });
+
+  it('says the own-address refusal in its own words, never “You filed this”', () => {
+    expect(SUPPORT_STAFF_REFUSAL_MESSAGES.support_own_address).toBe(
+      'This came from your own email address, so another staff member handles it.',
+    );
+    expect(SUPPORT_STAFF_REFUSAL_MESSAGES.support_reply_own_domain).toContain('Nothing was sent.');
   });
 });
