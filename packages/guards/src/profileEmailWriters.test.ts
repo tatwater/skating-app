@@ -43,6 +43,10 @@ const OTHER_EMAIL: Record<string, string> = {
   'imageryIngest.ts:recordSeasonOpen':
     'a season-watch email queued (its `email` is the message kind)',
   'lib/supportInbound.ts:openTicket': 'an emailed ticket and its opening message (`fromEmail`)',
+  'lib/supportInbound.ts:joinTicket':
+    'an answer joining its ticket (`fromEmail`); its `email` is the fetched email, passed on',
+  'lib/supportInbound.ts:settle':
+    'the ledger row’s outcome and message id; its `email` is the fetched email, read',
   'profiles.ts:setChannelPrefs': 'the email channel switch, `channelPrefs.email`',
   'profiles.ts:unsubscribeEmailBySecret': 'the email channel switch, `channelPrefs.email`',
   'support.ts:claimReply': 'a staff reply’s send state',
