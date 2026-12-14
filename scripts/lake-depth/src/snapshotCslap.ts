@@ -42,7 +42,7 @@ const MANIFEST = `${ARCHIVE_DIR}/manifest.json`;
 const MAX_PAGES = 50;
 
 const USER_AGENT =
-  'skating-corpus/1.0 (open-source outdoor-recreation project; contact desk@teaganatwater.com)';
+  'skating-corpus/1.0 (open-source outdoor-recreation project; contact support@skate.report)';
 
 async function fetchPage(offset: number): Promise<{ attributes: Record<string, unknown> }[]> {
   const res = await fetch(cslapQueryUrl(offset), { headers: { 'User-Agent': USER_AGENT } });

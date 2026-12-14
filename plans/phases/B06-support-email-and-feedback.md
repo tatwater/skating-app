@@ -66,9 +66,11 @@ from them and which are still unverified.
    `clerkUserId`. An emailed ticket has neither.
 5. **`supportMessages.authorId` is required** and is a profile id. A person's emailed answer has no
    staff author.
-6. **Every new ticket emails every staff member.** `operatorAlerts` fans one email out per moderator
-   and admin. On Resend's free plan that makes support's own alerts the largest consumer of the
-   daily quota once email can open tickets (§7).
+6. **Every new ticket sends one alert email,** to the single `OPERATOR_ALERT_EMAIL` address
+   (`operatorAlerts.send`; the fan-out to every moderator and admin exists but support does not use
+   it). So today only the founder hears about a ticket, and each emailed ticket would count twice
+   against Resend's daily quota (§7). (Corrected 2026-12-14: this line first said every staff member
+   was emailed.)
 7. **`05-accounts-and-credentials.md` still names `skating.teaganatwater.com`** as the sending
    domain, "no MX, on purpose". The move to `skate.report` is not in the register yet; this phase
    adds an MX record, so §9 rewrites that section rather than appending to it.
@@ -419,23 +421,25 @@ On the free plan, 100 emails a day covers everything sent **and** received. Toda
 notification email, the terms copy, the data-export email, staff alerts and support replies; sign-in
 codes join them when they move off Clerk's own sender (owed from the email redesign).
 
-What one support contact costs once this ships, with three staff:
+What one support contact costs on today's alert path (one alert, to one address):
 
 | Event | Emails counted |
 | --- | --- |
-| An emailed ticket arrives | 1 inbound + 3 staff alerts = 4 |
-| A Feedback or app ticket | 3 staff alerts |
+| An emailed ticket arrives | 1 inbound + 1 alert = 2 |
+| A Feedback or app ticket | 1 alert |
 | A staff reply | 1 |
 | The person's answer | 1 inbound (no alert proposed, §12 Q4) |
 
-So about 25 emailed tickets in a day would use the whole day's quota on alerts alone, and anyone who
+So about 50 emailed tickets in a day would use the whole free day's quota, and anyone who
 sends 100 emails to the published address stops every outbound email until midnight UTC, including
 sign-in codes once those are ours. Nothing in our code can prevent the second case.
 
 What the plan does about it:
 
-1. **Stop alerting per ticket.** One staff email per hour at most for the Support lane ("3 new in
-   Support"), with safety-category tickets still immediate. This amends D38's "every new ticket"
+1. **Stop alerting per ticket, and tell every staff member.** One email per hour at most for the
+   Support lane ("3 new in Support"), sent to each moderator and admin through the existing
+   fan-out, which is new behavior: today only one address hears. Safety-category tickets are still
+   immediate. With three staff that is at most 72 alert emails a day however many tickets arrive. This amends D38's "every new ticket"
    (§12 Q4).
 2. **No automatic replies** (§6.1).
 3. **A reading on the console.** The Cost Ledger already meters accepted sends (`meterResend`); the
@@ -659,7 +663,9 @@ None of these is minted. Each becomes a `D#` in the PR that builds it, if the fo
 - **Q2: (a).** Resend receives for the whole domain; only `support@` is acted on.
 - **Q3: (a).** Resend goes to Pro the day the MX record goes in.
 - **Q4: (b).** At most one staff email an hour for the lane, safety tickets still immediate. Push
-  replaces the email when staff push exists.
+  replaces the email when staff push exists. The question as asked said every staff member is
+  emailed per ticket today; that was wrong (§1.2 item 6). The hourly email going to every staff
+  member is this phase's change, in keeping with his brief that all staff handle support.
 - **Q5: (a), with one addition.** No automatic email, ever. When the sender's address matches an
   account **and** the email passed DMARC, that account gets an in-app notification that the
   message arrived. It says nothing of the message's content, and a failed or missing DMARC result

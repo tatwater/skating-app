@@ -120,7 +120,7 @@ function alscRequest(url: string, body: string | undefined, hops = 0): Promise<s
         // are reading at volume, and it gives the operator something to contact if we are a problem.
         headers: {
           'User-Agent':
-            'skating-corpus/1.0 (open-source outdoor-recreation project; contact desk@teaganatwater.com)',
+            'skating-corpus/1.0 (open-source outdoor-recreation project; contact support@skate.report)',
           ...(body === undefined
             ? {}
             : {

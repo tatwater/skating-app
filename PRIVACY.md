@@ -1,6 +1,6 @@
 # Privacy notice
 
-**Last updated: 2026-12-13**
+**Last updated: 2026-12-14**
 
 This app helps ice skaters share peer reports about ice conditions. Because it's a
 location-based app, it necessarily handles some location data. This notice explains what
@@ -201,8 +201,8 @@ provider's own terms and privacy policy.
 - **Deleting one thing you posted** — a report, a post or a comment — takes it out of the app
   right away, and it can't be brought back, by you or by a moderator. It is kept out of sight for
   **30 days** and then erased for good. The one exception: if a moderator had acted on it, or
-  someone had flagged it, it is kept as a record of that until the matter is closed, and then
-  erased. Until it is erased it is part of your data export.
+  someone had flagged it, it is kept as a record of that for as long as the flag is open or the
+  moderator's decision stands, and erased only after. Until it is erased it is part of your data export.
 - When you ask to delete your account, your name, photo, bio, town, home location and email
   are **erased immediately** and your profile disappears from the app. Every bounty you posted
   — open ones included — is **removed** at the same time, since it is a standing request nobody
