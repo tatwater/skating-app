@@ -24,6 +24,9 @@ import { cn } from '@/lib/utils';
  *   keeps what was typed. While a send is out the field is read-only, so nothing typed then is lost
  *   to the clear that follows a landed send.
  * - With one mode the picker isn't drawn; with none, nor is the dock (the caller's rule).
+ * - **A mode's standing lines** (`notices`) sit under the field and over the foot, so the last of
+ *   them is right above Send: what the writer should know before sending, never a refusal (a send
+ *   the server refuses is the caller's toast, and a mode it would refuse isn't offered).
  */
 
 type ReplyDockMode<M extends string> = {
@@ -36,6 +39,8 @@ type ReplyDockMode<M extends string> = {
   field: string;
   /** The foot: what this mode does, where it goes from. */
   foot: ReactNode;
+  /** Lines under the field, over the foot and Send: what to know before sending. */
+  notices?: ReactNode;
   /** The send button's word ("Send reply"). */
   send: string;
   /** The server's cap for this mode. */
@@ -112,7 +117,7 @@ function ReplyDock<M extends string>({
         )}
         <span
           data-slot="reply-dock-to"
-          className="ms-auto font-(family-name:--family-mono) text-kick leading-none tracking-micro text-fg3 uppercase"
+          className="ms-auto min-w-0 font-(family-name:--family-mono) text-kick leading-none tracking-micro [overflow-wrap:anywhere] text-fg3 uppercase"
         >
           {current.to}
         </span>
@@ -137,6 +142,11 @@ function ReplyDock<M extends string>({
         >
           {current.tooLong(text.length)}
         </span>
+      )}
+      {current.notices !== undefined && (
+        <div data-slot="reply-dock-notices" className="flex min-w-0 flex-col gap-(--space-2)">
+          {current.notices}
+        </div>
       )}
       <div className="flex min-w-0 flex-wrap items-center gap-x-(--space-3) gap-y-(--space-2)">
         <span

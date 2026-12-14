@@ -544,6 +544,17 @@ describe('the audit feed', () => {
     expect(author?.actor).toBe('Rob Tremblay');
   });
 
+  it('says the reopen an emailed answer made by itself in its own words, by the machine', () => {
+    const meta = { prev: 'resolved', reasonDefaulted: true, via: 'inboundEmail' };
+    const [inbound, staff] = feedFromActions([
+      row({ action: 'reopen_ticket', targetType: 'supportTicket', actor: null, metadata: meta }),
+      row({ id: 'b', action: 'reopen_ticket', targetType: 'supportTicket' }),
+    ]);
+    expect(inbound?.actor).toBeNull();
+    expect(inbound?.action).toBe('Reopened when an email came in');
+    expect(staff?.action).toBe('Reopened ticket');
+  });
+
   it('carries what a person made the write through, and nothing on a row without it', () => {
     const [scripted, plain] = feedFromActions([
       row({ via: 'seed-destinations' } as Partial<ActionRow>),

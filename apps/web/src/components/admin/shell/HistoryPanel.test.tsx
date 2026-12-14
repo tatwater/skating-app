@@ -123,6 +123,28 @@ describe('HistoryPanelView', () => {
     expect(later).toHaveFocus();
   });
 
+  it('says the reopen an email made as what happened: System, and no Undo', () => {
+    const reopen = {
+      id: 'r1',
+      action: 'reopen_ticket',
+      targetType: 'supportTicket',
+      targetId: 't1',
+      reason: 'Reopened',
+      createdAt: BOARD_NOW_NH - 60_000,
+      actor: null,
+      metadata: { prev: 'resolved', reasonDefaulted: true, via: 'inboundEmail' },
+      undo: {
+        state: 'unavailable',
+        why: 'This one reopened by itself when an email came in, so there’s nothing to undo.',
+      },
+    } as unknown as HistoryEntry;
+    render(<HistoryPanelView rows={[reopen]} now={BOARD_NOW_NH} timeZone={NY} onUndo={vi.fn()} />);
+    const row = rowOf(/Reopened when an email came in/);
+    expect(within(row).getByText('System')).toBeInTheDocument();
+    expect(within(row).queryByRole('img')).toBeNull();
+    expect(within(row).queryByRole('button')).toBeNull();
+  });
+
   it('marks the row an undo wrote', () => {
     draw();
     expect(rowOf(/Restored a comment/)).toHaveTextContent('· an undo');

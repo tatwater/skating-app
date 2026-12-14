@@ -176,6 +176,35 @@ export function actionLabel(action: AuditAction, targetType: AuditTarget): strin
   return VERB[action].replace('{t}', TARGET[targetType]);
 }
 
+/** The reopen an emailed answer made by itself (no actor): said as what happened, never as staff's. */
+export const INBOUND_REOPEN_WORDS = 'Reopened when an email came in';
+
+/**
+ * Whether an audit row is the automatic reopen an emailed answer makes: a `reopen_ticket` with no
+ * actor whose metadata says `via: 'inboundEmail'` (the server's own mark on that row).
+ */
+export function isInboundReopen(row: {
+  action: AuditAction;
+  actor: unknown;
+  metadata?: unknown;
+}): boolean {
+  if (row.action !== 'reopen_ticket' || row.actor !== null) return false;
+  const meta = row.metadata;
+  return (
+    typeof meta === 'object' && meta !== null && (meta as { via?: unknown }).via === 'inboundEmail'
+  );
+}
+
+/** A row's sentence, reading the row: the automatic reopen in its own words, every other by its verb. */
+export function rowLabel(row: {
+  action: AuditAction;
+  targetType: AuditTarget;
+  actor: unknown;
+  metadata?: unknown;
+}): string {
+  return isInboundReopen(row) ? INBOUND_REOPEN_WORDS : actionLabel(row.action, row.targetType);
+}
+
 /** Verbs a skater does to their own content: their row names them in full, not as staff. */
 const AUTHOR_ACTIONS: ReadonlySet<AuditAction> = new Set([
   'author_delete',
