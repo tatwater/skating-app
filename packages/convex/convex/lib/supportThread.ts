@@ -523,13 +523,15 @@ export async function exportMessagesOf(
   limit: number,
 ): Promise<{ messages: Doc<'supportMessages'>[]; capped: boolean }> {
   const messages: Doc<'supportMessages'>[] = [];
-  let after: ExportCursor | null = null;
+  let after = null as ExportCursor | null;
   for (;;) {
     const room = Math.min(limit - messages.length, budget.rows('supportMessage') - 1);
     if (room <= 0) return { messages, capped: true };
-    const past = after;
-    const page = await budget.takeWeighed('supportMessage', room + 1, (n) =>
-      messagesPast(ctx, ticketId, past, n),
+    const past: ExportCursor | null = after;
+    const page: Doc<'supportMessages'>[] = await budget.takeWeighed(
+      'supportMessage',
+      room + 1,
+      (n) => messagesPast(ctx, ticketId, past, n),
     );
     const kept = page.slice(0, room);
     messages.push(...kept);
@@ -542,9 +544,9 @@ export async function exportMessagesOf(
         creationTime: last._creationTime,
         ties: next.createdAt === last.createdAt,
       };
-    } else if (after?.ties) {
+    } else if (past?.ties) {
       // Its ties are read: on to the messages written after them.
-      after = { ...after, ties: false };
+      after = { ...past, ties: false };
     } else {
       return { messages, capped: false };
     }
