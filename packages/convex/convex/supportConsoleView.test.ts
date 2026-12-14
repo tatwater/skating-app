@@ -726,7 +726,7 @@ describe('the item’s reads: a full thread and the hint, inside the limits', ()
     const id = await skater.as.mutation(api.support.create, { category: 'bug', body: 'Map blank' });
     await w.t.run(async (ctx) => {
       // The oldest: the reply that recorded where replies went, by a staffer whose row is read last.
-      await insertStaffMessage(ctx, {
+      await ctx.db.insert('supportMessages', {
         ticketId: id,
         kind: 'reply',
         authorId: a.id,
