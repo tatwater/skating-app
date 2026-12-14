@@ -178,8 +178,19 @@ export function loadAccess(args: string[]): void {
       },
       { reason: "held by an operator's row (fields untouched)", count: totals.operatorHeld ?? 0 },
       { reason: 'batch failed and was skipped', count: skippedKeys.length },
+      {
+        reason: 'lookup partial: more bodies near it than one lookup reads',
+        count: totals.lookupPartial ?? 0,
+      },
     ].filter((o) => o.count > 0),
   });
+  // Every row a partial lookup held back (Ma214), named on the run row, past the 50 notes printed:
+  // the ones worth another look, as the depth loader names its rejects.
+  for (const note of notes) {
+    if (note.reason.startsWith('lookup partial')) {
+      logger.fail({ stage: 'load', key: note.key, reason: note.reason });
+    }
+  }
 
   process.stderr.write(
     `[access] ${stage}: ${landed}/${rows.length} landed · ${JSON.stringify(totals)}\n`,

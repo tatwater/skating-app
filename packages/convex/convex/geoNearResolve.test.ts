@@ -427,13 +427,32 @@ describe('a loader’s lookup that comes back partial', () => {
     expect(lots.notes).toEqual([
       { key: 'way/lot-1', reason: expect.stringMatching(/^lookup partial/) },
     ]);
-    expect(lots.notNearWater).toBe(0);
+    expect(lots).toMatchObject({ created: 0, notNearWater: 0, lookupPartial: 1, linksPartial: 0 });
+    // A lot a launch claims is stored on the pairing alone: it lands, with no guessed links.
+    const paired = await t.mutation(internal.accessPoints.matchAndImportParking, {
+      lots: [{ externalId: 'way/lot-2', point, amenities: [], paired: true }],
+    });
+    expect(paired).toMatchObject({
+      created: 1,
+      withoutBody: 0,
+      linksCreated: 0,
+      lookupPartial: 0,
+      linksPartial: 1,
+    });
+    expect(paired.notes).toEqual([
+      { key: 'way/lot-2', reason: expect.stringMatching(/^lookup partial/) },
+    ]);
+    const rows = await t.run(async (ctx) => ({
+      lots: (await ctx.db.query('parkingAreas').collect()).map((r) => r.externalId),
+      links: (await ctx.db.query('parkingAreaBodies').collect()).length,
+    }));
+    expect(rows).toEqual({ lots: ['way/lot-2'], links: 0 });
     const putIns = await t.mutation(internal.accessPoints.matchAndImportPutIns, {
       putIns: [{ externalId: 'node/launch-1', name: 'Town Beach', point }],
     });
     expect(putIns.notes).toEqual([
       { key: 'node/launch-1', reason: expect.stringMatching(/^lookup partial/) },
     ]);
-    expect(putIns.noBodyNearby).toBe(0);
+    expect(putIns).toMatchObject({ created: 0, noBodyNearby: 0, lookupPartial: 1 });
   }, 120_000);
 });
