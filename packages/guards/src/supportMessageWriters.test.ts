@@ -9,9 +9,14 @@
  * A new writer of the table — the ingest's inbound message — is added here with what it writes: an
  * inbound-only writer never writes a note or a reply, so it needs no author.
  *
- * **What it can't see:** an insert whose table arrives through a variable, and a `replace` of a
- * message (which names no table); none exists. `convex/supportEmailModel.test.ts` runs every writer
- * of a note or a reply and the assertion itself.
+ * Comments are blanked by a scan that knows strings, template literals and regular expressions, so
+ * a `/*` inside a string never hides the code after it; the table name is matched in any quote,
+ * `'…'`, `"…"` or `` `…` ``. The scan's own test holds both shapes.
+ *
+ * **What it can't see:** an insert whose table name is computed (a variable, a concatenation, a
+ * template with a `${}` in it); a `replace` of a message (which names no table); and a `patch` that
+ * changes a message's `kind` or drops its author. None exists. `convex/supportEmailModel.test.ts`
+ * runs every writer of a note or a reply and the assertion itself.
  */
 
 import { readdirSync, readFileSync } from 'node:fs';
@@ -34,9 +39,90 @@ function sources(dir: string): string[] {
   });
 }
 
-/** A source with its comments blanked (same length), so a mention in prose never counts. */
-const uncommented = (text: string) =>
-  text.replace(/\/\*[\s\S]*?\*\/|\/\/[^\n]*/g, (m) => m.replace(/[^\n]/g, ' '));
+/** What may precede a `/` that starts a regular expression rather than divides. */
+const BEFORE_REGEX =
+  /[(,=:[!&|?{};+\-*%<>~^]$|(?:^|[^\w$])(?:return|typeof|case|do|else|in|of|new|delete|void|throw|yield|await)$/;
+
+/**
+ * A source with its comments blanked (same length, line breaks kept), so a mention in prose never
+ * counts — and code, strings, template literals and regular expressions kept as they are. One scan,
+ * left to right: a `//` or `/*` opens a comment only outside a string, a template's text and a
+ * regular expression, and a template's `${…}` is code again, however deeply nested.
+ */
+function uncommented(text: string): string {
+  const out = text.split('');
+  const blank = (from: number, to: number) => {
+    for (let k = from; k < to; k++) if (out[k] !== '\n') out[k] = ' ';
+  };
+  // Open template literals, each with the brace depth of the `${` that left it.
+  const templates: number[] = [];
+  let braces = 0;
+  let i = 0;
+  /** Past the template text that starts at `i`: to its closing backtick, or into a `${`. */
+  const templateText = () => {
+    while (i < text.length) {
+      const c = text[i];
+      if (c === '\\') i += 2;
+      else if (c === '`') {
+        i++;
+        return;
+      } else if (c === '$' && text[i + 1] === '{') {
+        templates.push(braces);
+        braces++;
+        i += 2;
+        return;
+      } else i++;
+    }
+  };
+  while (i < text.length) {
+    const c = text[i];
+    const next = text[i + 1];
+    if (c === '/' && next === '/') {
+      const end = text.indexOf('\n', i);
+      const stop = end < 0 ? text.length : end;
+      blank(i, stop);
+      i = stop;
+    } else if (c === '/' && next === '*') {
+      const end = text.indexOf('*/', i + 2);
+      const stop = end < 0 ? text.length : end + 2;
+      blank(i, stop);
+      i = stop;
+    } else if (c === "'" || c === '"') {
+      i++;
+      while (i < text.length && text[i] !== c && text[i] !== '\n') i += text[i] === '\\' ? 2 : 1;
+      i++;
+    } else if (c === '`') {
+      i++;
+      templateText();
+    } else if (c === '/' && BEFORE_REGEX.test(text.slice(Math.max(0, i - 12), i).trimEnd())) {
+      // A regular expression: to its closing `/`, past escapes and any `[…]` class.
+      i++;
+      let inClass = false;
+      while (i < text.length && text[i] !== '\n') {
+        const r = text[i];
+        if (r === '\\') i++;
+        else if (r === '[') inClass = true;
+        else if (r === ']') inClass = false;
+        else if (r === '/' && !inClass) break;
+        i++;
+      }
+      i++;
+    } else {
+      if (c === '{') braces++;
+      else if (c === '}') {
+        braces--;
+        if (templates.length > 0 && templates[templates.length - 1] === braces) {
+          templates.pop();
+          i++;
+          templateText();
+          continue;
+        }
+      }
+      i++;
+    }
+  }
+  return out.join('');
+}
 
 const DECLARATION = /^(?:export )?(?:const|async function|function) (\w+)/gm;
 
@@ -45,14 +131,50 @@ function enclosing(text: string, offset: number): string {
   return starts.pop()?.[1] ?? '';
 }
 
-const INSERT = /\.insert\(\s*['"]supportMessages['"]/g;
+/** An insert into the table, its name in any of the three quotes. */
+const INSERT = /\.insert\(\s*(['"`])supportMessages\1/g;
+
+/** The functions in `source` that insert a support message, by name. */
+function writersIn(source: string): string[] {
+  const text = uncommented(source);
+  return [...text.matchAll(INSERT)].map((m) => enclosing(text, m.index ?? 0));
+}
+
+test('the scan sees an insert past a comment opener in a string, and in a template literal', () => {
+  const source = [
+    'export async function behindAString(ctx) {',
+    "  const glob = 'src/*'; // a `/*` inside a string opens no comment",
+    "  await ctx.db.insert('supportMessages', row);",
+    "  const close = '*/';",
+    '}',
+    'export async function asATemplate(ctx) {',
+    '  await ctx.db.insert(`supportMessages`, row);',
+    '}',
+    'export async function inATemplatesCode(ctx) {',
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: source text for the scan, not a template
+    '  const s = `${`/*`} ${x}`;',
+    '  await ctx.db.insert("supportMessages", row);',
+    '  /* a real comment: ctx.db.insert("supportMessages", row) */ const r = /[/*]/.test(s);',
+    "  await ctx.db.insert('supportMessages', after); // after a regex holding a comment opener",
+    '}',
+    '// ctx.db.insert("supportMessages", row) in prose never counts',
+  ].join('\n');
+  expect(writersIn(source)).toEqual([
+    'behindAString',
+    'asATemplate',
+    'inATemplatesCode',
+    'inATemplatesCode',
+  ]);
+  // Blanking keeps every offset and line.
+  expect(uncommented(source)).toHaveLength(source.length);
+  expect(uncommented(source).split('\n')).toHaveLength(source.split('\n').length);
+});
 
 test('every insert of a support message is an inventoried writer', () => {
   const found = new Set<string>();
   for (const path of sources(CONVEX)) {
-    const text = uncommented(readFileSync(path, 'utf8'));
-    for (const m of text.matchAll(INSERT)) {
-      found.add(`${relative(CONVEX, path)}:${enclosing(text, m.index ?? 0)}`);
+    for (const fn of writersIn(readFileSync(path, 'utf8'))) {
+      found.add(`${relative(CONVEX, path)}:${fn}`);
     }
   }
   const unlisted = [...found].filter((key) => !(key in MESSAGE_WRITERS));
