@@ -12025,6 +12025,19 @@ window. The email carries counts and a link, never a ticket's text. **Safety tic
 once**, to every active moderator and admin as well. A person's emailed answers do not alert. Fake
 "Test-" people are never mailed (D287). Push replaces the email when staff push exists.
 
+B06-1's review pass settled the edges (2026-12-14). **At most ten safety tickets are mailed at
+once in any rolling hour**, the lane as a whole: the filer picks the category, so without a bound
+every account could mail every staff member five times an hour by calling each ticket safety.
+Past the bound a safety ticket waits for the hourly email like any other, which counts it
+and names safety first in its topic line ("3 safety · 1 bug"). **With nobody on staff to mail** (a
+fresh deployment before roles are set, or no staff address found), the fan-out sends to the one
+operator address instead, so a safety ticket never goes nowhere; one reachable staff member means no
+operator copy. **A window's close has a ten-minute grace** past the window's end: a ticket arriving
+in it waits for that close instead of opening a new window, because a slightly late close is late,
+not lost, and the window it closes still holds tickets to count. Past the grace the close is taken
+as lost and the next ticket opens a fresh window. A close whose read stops short always sends and
+opens the next window, so it never reads as a quiet hour.
+
 B06-1 builds it.
 
 **Why:** an alert per ticket is a mailbox nobody reads by the third day, and only the founder heard

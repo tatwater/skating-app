@@ -2,8 +2,10 @@
  * **The Support lane's hourly staff email** (`lib/supportDigest`, the founder's answer of
  * 2026-12-14): the first ticket after quiet is mailed at once to every active moderator and admin; the
  * rest of the hour is one email with a count when the hour is up; a quiet hour ends the window; a
- * safety ticket is mailed at once and never counted; a seeded ticket is never mailed nor counted; no
- * email carries a ticket's text; a lost window close heals.
+ * safety ticket is mailed at once and never counted, up to the hour's bound for the lane, past which
+ * it waits for the lane email and is counted there, named first; a seeded ticket is never mailed nor
+ * counted; a read that stops short always sends; no email carries a ticket's text; a lost window
+ * close heals.
  *
  * The scheduler is driven by hand ({@link runDue}): each scheduled job runs at its own time (or late,
  * when a test says so), so every window close reads the clock it would on a deployment. No test
@@ -13,12 +15,15 @@
 import { convexTest } from 'convex-test';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { api, internal } from './_generated/api';
-import type { Id } from './_generated/dataModel';
+import type { Doc, Id } from './_generated/dataModel';
 import { busyUntil, clearBusyUntil } from './lib/dailyThrottle';
 import {
   laneEmail,
   SUPPORT_LANE_KEY,
   SUPPORT_LANE_PATH,
+  SUPPORT_SAFETY_HELD_LOG,
+  SUPPORT_SAFETY_HOUR_MS,
+  SUPPORT_SAFETY_IMMEDIATE_MAX,
   SUPPORT_WINDOW_COUNT_CAP,
   SUPPORT_WINDOW_LATE_MS,
   SUPPORT_WINDOW_LOST_LOG,
@@ -137,7 +142,7 @@ let filed = 0;
 /** A ticket from a person of its own (the per-person hourly cap never binds). */
 async function file(
   t: T,
-  category: 'bug' | 'account' | 'safety' | 'other',
+  category: Doc<'supportTickets'>['category'],
   body = `Ticket body ${++filed}`,
   subject = `user_filer_${++filed}`,
 ) {
@@ -188,7 +193,7 @@ async function runDue(
   vi.setSystemTime(Math.max(to, Date.now()));
 }
 
-const laneMail = () => mailed.filter((m) => m.subject.endsWith('new in Support'));
+const laneMail = () => mailed.filter((m) => m.subject.includes('new in Support'));
 const laneSubjects = () => [...new Set(laneMail().map((m) => m.subject))];
 const records = (t: T) => t.run((ctx) => ctx.db.query('staffEmails').collect());
 const laneUntil = (t: T) => t.run((ctx) => busyUntil(ctx, SUPPORT_LANE_KEY));
@@ -317,6 +322,71 @@ describe('a safety ticket', () => {
   });
 });
 
+describe('the bound on immediate safety emails', () => {
+  const safetyMail = () => mailed.filter((m) => m.subject === 'New safety ticket');
+  const ticket = (t: T, id: Id<'supportTickets'>) => t.run((ctx) => ctx.db.get(id));
+
+  test('the tenth in the hour is mailed at once; the eleventh waits for the lane, which names it', async () => {
+    const t = await world();
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const ids: Id<'supportTickets'>[] = [];
+    for (let i = 0; i < SUPPORT_SAFETY_IMMEDIATE_MAX; i++) ids.push(await file(t, 'safety'));
+    await runDue(t, NOW + MIN);
+    // At the bound: every one of the ten, to both staff members.
+    expect(safetyMail()).toHaveLength(SUPPORT_SAFETY_IMMEDIATE_MAX * 2);
+    expect(await laneUntil(t)).toBeNull();
+    for (const id of ids) expect((await ticket(t, id))?.heldForLane).toBeUndefined();
+
+    // One past it: held, and with the lane quiet it opens a window, mailed as the lane's first.
+    const held = await file(t, 'safety', 'The ice by the inlet cracked under a skater');
+    await runDue(t, NOW + 2 * MIN);
+    expect(safetyMail()).toHaveLength(SUPPORT_SAFETY_IMMEDIATE_MAX * 2);
+    expect((await ticket(t, held))?.heldForLane).toBe(true);
+    expect(laneSubjects()).toEqual(['1 new in Support']);
+    expect(laneMail()[0]?.text).toContain('1 safety');
+    expect(laneMail()[0]?.text).not.toContain('inlet');
+    expect(
+      (console.warn as unknown as { mock: { calls: unknown[][] } }).mock.calls.map((c) => c[0]),
+    ).toContain(SUPPORT_SAFETY_HELD_LOG);
+
+    // Another held one and two bugs in the window: counted at the close, safety named first.
+    await file(t, 'safety');
+    await file(t, 'bug');
+    await file(t, 'bug');
+    await runDue(t, NOW + HOUR + 2 * MIN);
+    expect(laneSubjects()).toEqual(['1 new in Support', '3 new in Support']);
+    const window = laneMail().find((m) => m.subject === '3 new in Support') as Mail;
+    expect(window.text).toContain('1 safety · 2 bug');
+    expect(safetyMail()).toHaveLength(SUPPORT_SAFETY_IMMEDIATE_MAX * 2);
+  });
+
+  test('the bound is a rolling hour: once the ten have aged out, a safety ticket is mailed at once again', async () => {
+    const t = await world();
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    for (let i = 0; i < SUPPORT_SAFETY_IMMEDIATE_MAX; i++) await file(t, 'safety');
+    await runDue(t, NOW + SUPPORT_SAFETY_HOUR_MS - MIN);
+    const stillHeld = await file(t, 'safety');
+    expect((await t.run((ctx) => ctx.db.get(stillHeld)))?.heldForLane).toBe(true);
+    await runDue(t, NOW + SUPPORT_SAFETY_HOUR_MS + MIN);
+    const mailedAgain = await file(t, 'safety');
+    expect((await t.run((ctx) => ctx.db.get(mailedAgain)))?.heldForLane).toBeUndefined();
+    await runDue(t, NOW + SUPPORT_SAFETY_HOUR_MS + MIN);
+    expect(safetyMail()).toHaveLength((SUPPORT_SAFETY_IMMEDIATE_MAX + 1) * 2);
+  });
+
+  test('a seeded safety ticket neither mails nor counts toward the bound', async () => {
+    const t = await world();
+    for (let i = 0; i < SUPPORT_SAFETY_IMMEDIATE_MAX; i++) {
+      await file(t, 'safety', 'seeded safety', `seed_inbox_s${i}`);
+    }
+    expect(await jobs(t)).toEqual([]);
+    const real = await file(t, 'safety');
+    await runDue(t, NOW + MIN);
+    expect(safetyMail()).toHaveLength(2);
+    expect((await t.run((ctx) => ctx.db.get(real)))?.heldForLane).toBeUndefined();
+  });
+});
+
 describe('a seeded person’s ticket', () => {
   test('sends nothing, opens nothing, and is not counted in an open window', async () => {
     const t = await world();
@@ -364,7 +434,7 @@ describe('what the lane email carries', () => {
     }
   });
 
-  test('past the cap it says 200+ and leaves the topics out', async () => {
+  test('past the cap it says 200+ with the topics it counted', async () => {
     const t = await world();
     await file(t, 'bug');
     await t.run(async (ctx) => {
@@ -382,7 +452,58 @@ describe('what the lane email carries', () => {
     expect(laneSubjects()).toEqual(['1 new in Support', '200+ new in Support']);
     const capped = laneMail().find((m) => m.subject.startsWith('200+')) as Mail;
     expect(capped.text).toContain('More than this email counted.');
-    expect(capped.text).not.toContain('other');
+    expect(capped.text).toContain('200 other');
+  });
+
+  /** Rows the close reads but does not count: seeded tickets, from `from` on. */
+  const seededRows = (t: T, n: number, at: number) =>
+    t.run(async (ctx) => {
+      for (let i = 0; i < n; i++) {
+        await ctx.db.insert('supportTickets', {
+          clerkUserId: `seed_inbox_bulk_${i}`,
+          category: 'other',
+          body: 'seeded bulk',
+          status: 'open',
+          createdAt: at + i,
+        });
+      }
+    });
+
+  test('a read filled with rows it does not count still sends, and opens the next window', async () => {
+    const t = await world();
+    await file(t, 'bug');
+    // The read takes the cap, the announced ticket and one more: every row it reads is seeded.
+    await seededRows(t, SUPPORT_WINDOW_COUNT_CAP + 5, NOW + 1_000);
+    // A real ticket past every seeded row: the read stops short of it.
+    await runDue(t, NOW + 10 * MIN);
+    await t.withIdentity({ subject: 'user_late' }).mutation(api.support.create, {
+      category: 'bug',
+      body: 'Past the read',
+    });
+    await runDue(t, NOW + HOUR);
+    expect(laneSubjects()).toEqual([
+      '1 new in Support',
+      'More new in Support than this email counted',
+    ]);
+    const more = laneMail().find((m) => m.subject.startsWith('More')) as Mail;
+    expect(more.text).toContain('The lane has them all.');
+    expect(more.text).toContain('Since the last email.');
+    // Not quiet: the lane stays held and the next window's close is due.
+    expectNear(await laneUntil(t), NOW + 2 * HOUR);
+    expect(await pendingCloses(t)).toHaveLength(1);
+  });
+
+  test('a read partly filled with seeded rows says N+ with what it counted', async () => {
+    const t = await world();
+    await file(t, 'bug');
+    await runDue(t, NOW + MIN);
+    for (let i = 0; i < 3; i++) await file(t, 'account');
+    await seededRows(t, SUPPORT_WINDOW_COUNT_CAP, NOW + 2 * MIN);
+    await runDue(t, NOW + HOUR);
+    expect(laneSubjects()).toEqual(['1 new in Support', '3+ new in Support']);
+    const partial = laneMail().find((m) => m.subject === '3+ new in Support') as Mail;
+    expect(partial.text).toContain('3 account');
+    expect(partial.text).toContain('More than this email counted.');
   });
 });
 
@@ -445,11 +566,13 @@ describe('a window close that is late or lost', () => {
 });
 
 describe('the words', () => {
-  test('topics: most first, then by name; a zero is left out', () => {
+  test('topics: safety first, then most first, then by name; a zero is left out', () => {
     expect(topicLine({ other: 1, feedback: 2, account: 1 } as never)).toBe(
       '2 feedback · 1 account · 1 other',
     );
     expect(topicLine({ bug: 0, account: 3 })).toBe('3 account');
+    expect(topicLine({ bug: 3, safety: 1 })).toBe('1 safety · 3 bug');
+    expect(topicLine({ safety: 3, bug: 1 })).toBe('3 safety · 1 bug');
   });
 
   test('the first email, a window’s email, and a capped one', () => {
@@ -471,15 +594,33 @@ describe('the words', () => {
     expect(laneEmail({ count: 202, more: true, topics: { bug: 202 } }, false).subject).toBe(
       '200+ new in Support',
     );
-    expect(laneEmail({ count: 150, more: true, topics: { bug: 150 } }, false).subject).toBe(
-      '150+ new in Support',
-    );
+    expect(laneEmail({ count: 150, more: true, topics: { bug: 150 } }, false)).toEqual({
+      subject: '150+ new in Support',
+      heading: '150+ new in Support',
+      lines: [
+        '150 bug',
+        'More than this email counted. The lane has them all.',
+        'Since the last email.',
+        'Anything else that comes in within the hour arrives together in one email when the hour is up.',
+      ],
+    });
+    expect(laneEmail({ count: 0, more: true, topics: {} }, false)).toEqual({
+      subject: 'More new in Support than this email counted',
+      heading: 'More new in Support than this email counted',
+      lines: [
+        'The lane has them all.',
+        'Since the last email.',
+        'Anything else that comes in within the hour arrives together in one email when the hour is up.',
+      ],
+    });
   });
 
   test('nothing says the ice is safe', () => {
     const all = JSON.stringify([
       laneEmail({ count: 1, more: false, topics: { bug: 1 } }, true),
       laneEmail({ count: 9, more: true, topics: {} }, false),
+      laneEmail({ count: 0, more: true, topics: {} }, false),
+      laneEmail({ count: 3, more: false, topics: { safety: 2, bug: 1 } }, false),
     ]);
     expect(all).not.toMatch(/\b(safe|skateable|good to go)\b/i);
   });

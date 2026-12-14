@@ -4886,6 +4886,10 @@ export default defineSchema({
     resolvedByUserId: v.optional(v.id('profiles')),
     createdAt: v.number(),
     resolvedAt: v.optional(v.number()),
+    // A safety ticket filed past the lane's bound on immediate safety emails (`lib/supportDigest`):
+    // not mailed at once, so the lane's hourly email counts it. Absent on every other ticket, and on
+    // every safety ticket that was mailed at once (all of them before the bound existed).
+    heldForLane: v.optional(v.literal(true)),
   })
     .index('by_status', ['status'])
     // The People page's Appeals open lane: a status's account tickets only (`lib/peopleFigures`).

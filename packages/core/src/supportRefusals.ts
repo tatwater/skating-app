@@ -1,9 +1,10 @@
 /**
  * **What `support.create` says when it refuses a ticket** (B06), for the refusals a person can do
  * something about. Each arrives as `ConvexError({ code, message })` — the clients' coded-refusal
- * shape, as consent's — and a client shows the server's own `message` as a toast (D268), falling
- * back to these words for a code it knows when the message is missing. One home, so the server and
- * the clients say the same sentence.
+ * shape, as consent's. The web shows the server's own `message` as a toast (D268), falling back to
+ * these words for a code it knows when the message is missing; the phone app shows its own generic
+ * failure line until it is updated to read the code. One home, so the server and the web say the
+ * same sentence.
  */
 
 import { MAX_FEEDBACK_LENGTH } from './textCaps';

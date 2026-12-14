@@ -16,7 +16,7 @@
  * answering as every Inbox decision does: its item, its audit row and the undo it offers. A reply is
  * stored `settling` and sent by `sendReply` once its window (`SETTLE_MS`) has run, re-reading the row;
  * `cancelReply` is its undo inside the window, through the undo engine. There is no assignee and no
- * "in progress" (D284): `assign` stays only for the old page until it goes.
+ * "in progress" (D284), and no write that sets either.
  */
 
 import {
@@ -67,7 +67,10 @@ import { literals, supportContext } from './lib/validators';
 import { undoOfferAfterWrite } from './moderation';
 import { undoWriters } from './undo';
 
-/** A refusal the clients show as a toast (D268): the code to branch on, core's words to show. */
+/**
+ * A coded refusal (D268): the code to branch on, core's words to show. The web shows them as a toast;
+ * the phone app shows its own generic failure line until it is updated to read the code.
+ */
 function refuse(code: SupportRefusalCode): never {
   throw new ConvexError({ code, message: SUPPORT_REFUSAL_MESSAGES[code] });
 }
@@ -100,9 +103,11 @@ function contextFits(context: Doc<'supportTickets'>['context']): boolean {
  * Per-submitter abuse bound. `create` is deliberately status-blind (a banned user must be able to
  * appeal), so the boundary can't be `requireProfile` — it's *authenticated identity + a rate limit*.
  * Five tickets an hour is far above any honest use (a person filing a bug, then a follow-up) and caps
- * table growth at 5/hour/account — and with it the one staff email still sent per ticket, a safety
- * ticket's, mailed at once to every staff member. Every other ticket's mail is the lane's, at most one
- * an hour however many arrive (`lib/supportDigest`), so no account's tickets set its pace.
+ * table growth at 5/hour/account. The one staff email still sent per ticket, a safety ticket's, mailed
+ * at once to every staff member, is bounded for the lane as a whole too — the filer picks the
+ * category — past which a safety ticket waits for the lane's email; every other ticket's mail is the
+ * lane's, at most one an hour however many arrive (`lib/supportDigest`), so no account's tickets set
+ * its pace.
  */
 const RATE_LIMIT_WINDOW_MS = 60 * 60 * 1000;
 const MAX_TICKETS_PER_WINDOW = 5;
@@ -121,7 +126,8 @@ const MAX_TICKETS_PER_WINDOW = 5;
  *
  * On top of that, `MAX_TICKETS_PER_WINDOW` per submitter per hour bounds the abuse an authenticated
  * account can do, every category together; past it the refusal is coded (`support_rate_limited`,
- * core's `SUPPORT_REFUSAL_MESSAGES`), so the client's toast says the server's own words. The client
+ * core's `SUPPORT_REFUSAL_MESSAGES`), so the web's toast says the server's own words (the phone app
+ * shows its own generic failure line until it is updated to read the code). The client
  * supplies auto-captured `context` (app version / platform / device / recent Sentry event id, and
  * from the Feedback button the page's pathname and the screen's size) an email can't.
  */
@@ -176,8 +182,8 @@ export const create = mutation({
     // The Inbox's Support item for it (B01-5).
     await fileMember(ctx, ticketSource(ticketId), { now });
 
-    // Tell staff (D38, amended 2026-12-14): a safety ticket at once, anything else in the lane's
-    // hourly email (`lib/supportDigest`). Never for a fake person from the dev seed (D287): a seeded
+    // Tell staff (D38, amended 2026-12-14): a safety ticket at once (up to the lane's hourly bound),
+    // anything else in the lane's hourly email (`lib/supportDigest`). Never for a fake person from the dev seed (D287): a seeded
     // ticket must not send real mail.
     if (isSeedProfile(identity.subject)) return ticketId;
     await noteNewSupportTicket(ctx, {
@@ -460,7 +466,10 @@ export const cancelReply = mutation({
   },
 });
 
-/** Resolve a ticket (D37 — **admin-only**). Stamps `resolvedBy`/`resolvedAt` and closes it; audited. */
+/**
+ * Resolve a ticket — any staff member, moderators included (D429). Stamps `resolvedBy`/`resolvedAt`
+ * and closes it; audited.
+ */
 export const resolve = mutation({
   args: { ticketId: v.id('supportTickets') },
   handler: async (ctx, { ticketId }): Promise<SupportWriteResult> => {
