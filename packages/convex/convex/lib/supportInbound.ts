@@ -37,6 +37,7 @@ import {
   INBOUND_EMAILS_PER_SENDER_DAY,
   INBOUND_FETCH_ATTEMPTS,
   INBOUND_HOUR_MS,
+  INBOUND_LEDGER_KEEP_DAYS,
   INBOUND_NEW_TICKETS_PER_SENDER_HOUR,
   INBOUND_PER_TICKET_DAY,
   INBOUND_PER_TICKET_TOTAL,
@@ -286,7 +287,7 @@ export const GLOBAL_CAP_ALERT = {
   lines: [
     'So much email has reached support in the last day that new emails are being set aside for now. New ones start coming in again once the day’s count drops.',
     'Answers sent to a ticket’s own reply address still come in. A reply sent some other way, or one to a conversation that’s already full, may be set aside with the rest.',
-    'Anything set aside stays with the mail provider for 30 days.',
+    `Anything set aside stays with the mail provider for ${INBOUND_LEDGER_KEEP_DAYS} days.`,
     'This is the only email about it today.',
   ],
 } as const;
@@ -300,7 +301,7 @@ export const FETCH_FAILED_ALERT = {
   subject: 'An email to support couldn’t be brought in',
   lines: [
     'An email sent to the support address couldn’t be fetched, so it isn’t in the Inbox.',
-    'The mail provider keeps it for 30 days, so it can still be read and answered from there.',
+    `The mail provider keeps it for ${INBOUND_LEDGER_KEEP_DAYS} days, so it can still be read and answered from there.`,
     'If more fail today, this is the only email about them.',
   ],
 } as const;

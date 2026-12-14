@@ -233,6 +233,18 @@ describe('the links', () => {
     expect(staffLinkOf(DIGEST)?.what).toBe(W.SUPPORT_LANE_FOR);
   });
 
+  it('the alerts about email coming in open the Support lane, as their own button does', () => {
+    for (const kind of ['inboundFailed', 'inboundCapped'] as const) {
+      expect(staffLinkOf({ kind, ref: null })).toEqual({
+        to: '/admin/inbox',
+        lane: 'support',
+        label: W.INBOX_LINK,
+        what: 'The Support lane, where emailed tickets come in.',
+      });
+      expect(staffLinkOf({ kind, ref: 'ticket:abc' })).not.toHaveProperty('item');
+    }
+  });
+
   it('a reference of any other shape is no link', () => {
     expect(staffLinkOf({ kind: 'supportTicket', ref: null })).toBeNull();
     expect(staffLinkOf({ kind: 'supportTicket', ref: 'flag:abc' })).toBeNull();

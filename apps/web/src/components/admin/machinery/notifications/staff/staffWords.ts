@@ -165,6 +165,8 @@ export const TICKET_BEFORE = 'Support ticket';
 export const TICKET_BEFORE_FOR = 'The ticket it was about.';
 /** Coined: where the Support lane's hourly email points. */
 export const SUPPORT_LANE_FOR = 'The Support lane, where the new messages wait.';
+/** Coined: where the alerts about email coming in point (an email set aside, or one not fetched). */
+export const INBOUND_LANE_FOR = 'The Support lane, where emailed tickets come in.';
 export const SEASONS_FOR = 'The season watch, on the Seasons page.';
 export const IMAGERY_FOR = 'This season’s imagery, under Machinery.';
 /** A season email that asked for *Start imagery*: its button opens Imagery. */

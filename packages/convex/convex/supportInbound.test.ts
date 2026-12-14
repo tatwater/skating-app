@@ -17,6 +17,7 @@ import {
   INBOUND_FETCH_ATTEMPTS,
   INBOUND_FETCH_MAX_BYTES,
   INBOUND_HOUR_MS,
+  INBOUND_LEDGER_KEEP_DAYS,
   INBOUND_LEDGER_KEEP_MS,
   INBOUND_NEW_TICKETS_PER_SENDER_HOUR,
   INBOUND_PER_TICKET_DAY,
@@ -1668,6 +1669,17 @@ describe('the fetch and its watch', () => {
     expect(words).not.toMatch(/\b\d+ times\b/);
     expect(FETCH_FAILED_ALERT.lines[0]).toBe(
       'An email sent to the support address couldn’t be fetched, so it isn’t in the Inbox.',
+    );
+  });
+
+  test('both staff emails name the provider’s keep, the one the ledger is kept by', () => {
+    // Core's number, not a copy: change the keep and both emails say so.
+    expect(INBOUND_LEDGER_KEEP_DAYS).toBe(30);
+    expect(FETCH_FAILED_ALERT.lines[1]).toBe(
+      'The mail provider keeps it for 30 days, so it can still be read and answered from there.',
+    );
+    expect(GLOBAL_CAP_ALERT.lines[2]).toBe(
+      'Anything set aside stays with the mail provider for 30 days.',
     );
   });
 

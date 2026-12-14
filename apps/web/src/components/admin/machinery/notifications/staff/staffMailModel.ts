@@ -87,7 +87,8 @@ const INBOX_REF = /^(flag|ticket):[A-Za-z0-9_]{1,64}$/;
 
 /**
  * **Where an email's reference points** — `flag:`/`ticket:` on an alert about an Inbox item opens
- * that item; the Support lane's hourly email opens the lane; the season watch opens Seasons; the imagery alert opens Imagery. Every other kind, and
+ * that item; the Support lane's hourly email, and the alerts about email coming in, open the lane; the
+ * season watch opens Seasons; the imagery alert opens Imagery. Every other kind, and
  * a reference of any other shape on the Inbox kinds, is no link.
  */
 export function staffLinkOf(row: RowKey): StaffLink | null {
@@ -111,6 +112,11 @@ export function staffLinkOf(row: RowKey): StaffLink | null {
       // The lane's hourly email is about the lane, not one ticket: it opens the Support lane, as its
       // own button does.
       return { to: '/admin/inbox', lane: 'support', label: W.INBOX_LINK, what: W.SUPPORT_LANE_FOR };
+    case 'inboundFailed':
+    case 'inboundCapped':
+      // About email coming in, never one ticket (an email set aside, or one not fetched, made none):
+      // the lane, where the emails' own button points.
+      return { to: '/admin/inbox', lane: 'support', label: W.INBOX_LINK, what: W.INBOUND_LANE_FOR };
     case 'seasonWatch':
       // The email's own button (core's `seasonEmailLink`): *opened* and *imagery* ask for Start
       // imagery, so they point at Imagery; *winter*, *closed* and an unknown kind at Seasons.

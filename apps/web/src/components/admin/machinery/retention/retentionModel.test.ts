@@ -1,4 +1,9 @@
-import { RETENTION_COUNTS, RETENTION_JOBS, RETENTION_RULER } from '@skating/core';
+import {
+  INBOUND_LEDGER_KEEP_DAYS,
+  RETENTION_COUNTS,
+  RETENTION_JOBS,
+  RETENTION_RULER,
+} from '@skating/core';
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 
@@ -80,6 +85,13 @@ describe('the spec', () => {
       reasons.add(action.reason);
     }
     expect(reasons.size).toBe(RETENTION_JOBS.length);
+  });
+
+  it('the support email ledger’s reason names its keep, from core', () => {
+    expect(INBOUND_LEDGER_KEEP_DAYS).toBe(30);
+    expect(R.SCHEDULE_ONLY_REASON['purge support email ledger']).toBe(
+      'It deletes the record of emails received more than 30 days ago, for good. The tickets they became stay. It runs every night.',
+    );
   });
 
   it('every count a cron reports has a word', () => {
