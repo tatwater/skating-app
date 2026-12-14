@@ -660,9 +660,16 @@ const CHAIN_ROWS_PER_ID = 3;
 /**
  * The ticket an answer's chain names: the first of its ids (`In-Reply-To` first, then `References`
  * newest first, ten at most) whose ledger row **from this same sender** points at a ticket that is
- * theirs — a message id is not a secret, so a stranger quoting one never joins someone else's
- * thread, and the lookup is by id and sender together, so strangers reusing it can't crowd the row
- * out. An app ticket stores no address, so it is never matched by chain.
+ * theirs. An app ticket stores no address, so it is never matched by chain.
+ *
+ * What that holds, exactly: a message id is not a secret, so the lookup is by id and sender
+ * together — an honest stranger replying to an email they were copied on opens their own ticket,
+ * and rows from other senders reusing the id can't crowd the real one out. It does not stop a
+ * stranger who also forges the `From` line. That is stopped only when the sender's domain makes the
+ * email's DMARC check fail (the caller skips the chain then); with `unknown` — a domain publishing
+ * no DMARC record — the forged email joins the person's ticket, adds its words and can reopen it,
+ * and reads nothing. The token is the secret path; the chain is a convenience for the person who
+ * answers their own email.
  */
 async function ticketByChain(
   ctx: MutationCtx,
@@ -749,10 +756,13 @@ export async function fileInbound(
     ticket = await ticketByThreadToken(ctx, row.token);
     if (ticket !== null) via = 'token';
   } else if (row.strayTag !== true && email !== null && email.emailAuth !== 'fail') {
-    // The chain trusts the `From` line, which anyone copied on the first email could forge with its
-    // `Message-ID`: so it matches only when the sender check didn't fail (`pass`, or `unknown` as
-    // most mail is). A failed check opens a ticket of its own, marked for staff. A token joins
-    // whatever the check said: the token is the secret.
+    // The chain trusts the `From` line, which anyone copied on the first email could forge along
+    // with its `Message-ID`. It is tried only when the sender check didn't fail: a forged `From` is
+    // stopped here only when the sender's domain makes DMARC fail it, and that email opens a ticket
+    // of its own, marked for staff. With `unknown` (a domain with no DMARC record, or a check the
+    // provider couldn't make) a forged email joins, adds words, can reopen the ticket, and reads
+    // nothing; its message records its check for staff. A token joins whatever the check said: the
+    // token is the secret.
     ticket = await ticketByChain(ctx, fromEmail, email);
     if (ticket !== null) via = 'chain';
   }

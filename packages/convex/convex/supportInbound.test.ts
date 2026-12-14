@@ -825,6 +825,31 @@ describe('an answer to a ticket', () => {
     expect(await messagesOf(t, ticket._id)).toHaveLength(2);
   });
 
+  test('pinned as decided: a forged From with the first email’s id joins and reopens when the check is unknown, and opens its own ticket when it failed', async () => {
+    // Someone copied on Sam's first email knows Sam's address and that email's Message-ID. The plan
+    // (§5.2) lets the chain match on a check that didn't fail; tightening it to `pass` is a decision
+    // for after the first live delivery, so this test changes with it, never by accident.
+    const t = await world();
+    const { ticket } = await opened(t);
+    const quoted = ticket.emailMessageId as string;
+    await t.run((ctx) => ctx.db.patch(ticket._id, { status: 'resolved', resolvedAt: Date.now() }));
+    const forged = { headers: { 'in-reply-to': quoted }, text: 'Not really Sam' };
+    const unknown = await email(t, {}, { ...forged, dmarc: 'unknown' });
+    expect(unknown).toMatchObject({ outcome: 'threaded', ticketId: ticket._id });
+    expect((await t.run((ctx) => ctx.db.get(ticket._id)))?.status).toBe('open');
+    const msgs = await messagesOf(t, ticket._id);
+    expect(msgs.at(-1)).toMatchObject({
+      body: 'Not really Sam',
+      via: 'chain',
+      emailAuth: 'unknown',
+    });
+    // The same forgery from a domain that makes DMARC fail it: a ticket of its own.
+    const failed = await email(t, {}, { ...forged, dmarc: 'fail' });
+    expect(failed.outcome).toBe('ticket');
+    expect(failed.ticketId).not.toBe(ticket._id);
+    expect(await messagesOf(t, ticket._id)).toHaveLength(2);
+  });
+
   test('by its token whatever the sender check said: the token is the secret', async () => {
     const t = await world();
     const { ticket, token } = await opened(t);

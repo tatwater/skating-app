@@ -441,7 +441,13 @@ In order, first hit wins:
    from other senders carrying the same id can't crowd the real one out; the chain read is the
    `References`, the `In-Reply-To` and the email's own id; and the match needs the email's DMARC
    check not to have failed (`pass` or `unknown`), since a forged `From` is exactly what DMARC
-   fails. A token joins whatever the check said. *Since the PR's review:* a sender's tokenless mail
+   fails. A token joins whatever the check said. What this holds, exactly: the lookup by id and
+   sender stops an honest stranger's reply and stops other senders' rows crowding the real one out;
+   a forged `From` is stopped only when the sender's domain makes DMARC fail it. With `unknown`, a
+   stranger who knows the person's address and their first email's `Message-ID` (anyone copied on
+   it) can forge an answer that joins the person's ticket, adds words and can reopen it; it reads
+   nothing, and its message records its check for staff. The token is the secret path. *Since the
+   PR's review:* a sender's tokenless mail
    files in the order it arrived, since an answer filed ahead of the email it answers finds no
    ticket on it and opens a second one. An email with no token and no stray tag is not filed while
    an older row from the same sender (arrival, then creation, then id: one strict order) is still
@@ -1264,12 +1270,20 @@ sections above say what is now true.
   number, with its date, and Machinery's *What we track* says *Not recorded*, with a line now true
   of both reasons. A day saved so while it is still re-measured is replaced once the Inbox is whole;
   one that ages out first stays not recorded, never zero.
+- **The chain match's comments overclaimed.** They said a stranger quoting a `Message-ID` never
+  joins someone else's thread, which holds only for a stranger who doesn't also forge the `From`.
+  The behavior stays as §5.2 recorded it (a check that didn't fail, `pass` or `unknown`); the
+  comments and §5.2 now say what holds, a test pins a forged `From` joining with `unknown` and
+  opening its own ticket with `fail`, and tightening to `pass` is a question for the first live
+  delivery (below).
 
 **What the first real delivery on dev must prove,** since no doc settles it: the secret's format and
 the timestamp tolerance; retry and duplicate behavior after a 2xx; size limits; whether `+`
 addressing reaches us; whether `from` carries a display name; whether header values arrive as a
 string or an array; the 404 and 429 shapes, and whether `Retry-After` is sent; whether `cc` and
-`bcc` entries are strings.
+`bcc` entries are strings; and what `authentication.dmarc` says for ordinary mail — if it is `pass`
+for most of it, tighten the chain match to `pass` (§5.2), so a forged `From` from a domain with no
+DMARC record no longer joins a person's ticket.
 
 ---
 
