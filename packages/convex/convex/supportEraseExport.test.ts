@@ -4,7 +4,8 @@
  * - The export carries, for the person's own app tickets, the replies that reached them and the
  *   answers they emailed back (from where the reply went, never automated), body text only — and
  *   never an emailed ticket, even one from their own address. A ticket at its fullest fits the
- *   export's read, and what doesn't fit is said.
+ *   export's read even at every message's worst, each page settled at its real size, and what
+ *   doesn't fit is said.
  * - Account deletion's erase takes the app tickets by Clerk subject **and** every emailed ticket from
  *   any address the account's consent records name, regardless of case, with their messages and
  *   ledger rows, leaving their Inbox items as an erased app ticket always has — and nobody else's.
@@ -278,16 +279,22 @@ describe('the export carries their emailed answers on their own app tickets, and
     expect(capped).toBe(false);
     expect(tickets[0]?.replies).toHaveLength(50);
     expect(tickets[0]?.answers).toHaveLength(50);
-    // The budget's own arithmetic: one ticket and 101 messages at their worst.
-    expect(ROW_MAX.supportTicket + 101 * ROW_MAX.supportMessage).toBeLessThanOrEqual(
-      EXPORT_SUPPORT_BUDGET,
-    );
+    // The budget's own arithmetic, as `EXPORT_SUPPORT_BUDGET` says it: after one ticket settled at
+    // its worst, a page is reserved for 106 messages at theirs — 105 and the probe — so a thread of
+    // 100 is read whole even if every message weighed its cap; and 200 tickets at their worst leave
+    // 30 messages and the probe.
+    const room = (tickets: number) =>
+      Math.floor(
+        (EXPORT_SUPPORT_BUDGET - tickets * ROW_MAX.supportTicket) / ROW_MAX.supportMessage,
+      ) - 1;
+    expect(room(1)).toBe(105);
+    expect(room(200)).toBe(30);
     // And the real query, under the harness's transaction limits.
     const bundle = await w.t.query(internal.dataExport.collect, { userId: w.skater.id });
     expect(bundle.supportTicketsCapped).toBeUndefined();
   });
 
-  test('two full tickets don’t both fit, and the bundle says so', async () => {
+  test('two full tickets don’t both fit: the newest whole, the older cut past the worst case, and the bundle says so', async () => {
     const w = await world();
     const a = await w.appTicket(w.skater, 'One');
     const b = await w.appTicket(w.skater, 'Two');
@@ -295,9 +302,23 @@ describe('the export carries their emailed answers on their own app tickets, and
     await fullThread(w, b, LONG_ADDRESS);
     const { tickets, capped } = await w.t.run((ctx) => exportTicketsOf(ctx, 'skater'));
     expect(capped).toBe(true);
-    expect(tickets).toHaveLength(2);
+    expect(tickets.map((t) => t.body)).toEqual(['Two', 'One']);
+    // The newest is read whole.
+    expect(tickets[0]?.replies).toHaveLength(50);
+    expect(tickets[0]?.answers).toHaveLength(50);
     // The older ticket's thread was cut, its emailed answers with its replies…
+    const older = (tickets[1]?.replies.length ?? 0) + (tickets[1]?.answers.length ?? 0);
     expect(tickets[1]?.answers.length).toBeLessThan(50);
+    // …but each page is settled at what it really read (a reply here weighs about a fifth of a
+    // message's worst), so it carries far more than charging every message at its worst would leave
+    // room for after the newest: 4, where this reads 88.
+    const worstCaseRoom =
+      Math.floor(
+        (EXPORT_SUPPORT_BUDGET - 2 * ROW_MAX.supportTicket - 101 * ROW_MAX.supportMessage) /
+          ROW_MAX.supportMessage,
+      ) - 1;
+    expect(worstCaseRoom).toBe(4);
+    expect(older).toBeGreaterThan(20 * worstCaseRoom);
     const bundle = await w.t.query(internal.dataExport.collect, { userId: w.skater.id });
     // …so the bundle's words name both, in the export's own voice.
     expect(bundle.supportTicketsCapped).toBe(
