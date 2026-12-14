@@ -63,7 +63,14 @@ import schema from './schema';
 /** The signed-in user's own profile, or `null` if not signed in / not yet provisioned. */
 export const current = query({
   args: {},
-  handler: (ctx) => getCurrentProfile(ctx),
+  handler: async (ctx) => {
+    const profile = await getCurrentProfile(ctx);
+    if (profile === null) return null;
+    // The erase's copy of the address (B06, `deletionEmailKey`) is for the account erase alone: no
+    // client is ever served it, its owner included.
+    const { deletionEmailKey: _deletionEmailKey, ...served } = profile;
+    return served;
+  },
 });
 
 /**

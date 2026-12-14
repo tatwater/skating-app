@@ -33,3 +33,17 @@ export function profileEmailFields(email: string | undefined): {
 } {
   return { email, emailKey: profileEmailKeyOf(email) };
 }
+
+/**
+ * **What a deletion request writes of the address** (B06, D430), in the request's one patch: the
+ * mirror and its key scrubbed, and the key kept as `deletionEmailKey` — read by the account erase
+ * alone, so an address the person moved to after their newest consent record still has its emailed
+ * tickets erased. `undefined` (absent) when the mirror held no plausible address.
+ */
+export function deletionRequestEmailFields(email: string | undefined): {
+  email: undefined;
+  emailKey: undefined;
+  deletionEmailKey: string | undefined;
+} {
+  return { email: undefined, emailKey: undefined, deletionEmailKey: profileEmailKeyOf(email) };
+}

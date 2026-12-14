@@ -264,8 +264,10 @@ the request; the private side-tables wait for finalization.
 - **Support email sent from your address** — a ticket emailed to support is filed with no account
   attached, since anyone can type any sender line. So the `erase` stage also looks for emailed
   tickets whose sender is an address the account went by: every address on its consent records,
-  which still name the account at that stage (the mirrored address was scrubbed at the request), and
-  matched regardless of case. Each goes the way an app ticket does, with its messages and the
+  which still name the account at that stage, and matched regardless of case. The request scrubs
+  the mirrored address but keeps its match key (`deletionEmailKey`) for this erase alone, so an
+  address the person switched to after their newest consent record is covered too; a cancel and
+  the tombstone clear it. Each goes the way an app ticket does, with its messages and the
   ledger's record of each email (`supportInbound`). This erases on an address nobody verified,
   which is the accepted direction: the worst case is that a forged email goes too. The erase is
   bounded per pass by what it reads at its worst, and resumes until nothing is left.

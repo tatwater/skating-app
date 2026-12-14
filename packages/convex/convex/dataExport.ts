@@ -282,6 +282,8 @@ export const collect = internalQuery({
       email: _email,
       // Nor its compare form (B06, D430): the same address trimmed and lowercased.
       emailKey: _emailKey,
+      // Nor the copy of it a deletion request keeps for the account erase alone (B06).
+      deletionEmailKey: _deletionEmailKey,
       ...exportableProfile
     } = profile;
 

@@ -341,6 +341,17 @@ export default defineSchema({
      * an address sits in it under `undefined`. PRIVATE, as `email` is.
      */
     emailKey: v.optional(v.string()),
+    /**
+     * **The mirrored address's key at the moment deletion was requested** (B06, D430), in
+     * `profileEmailKeyOf` form; absent when there was no plausible address. The request scrubs
+     * `email` and `emailKey` on day 0, so this is how the account erase still reaches the email sent
+     * from an address the person moved to after their newest consent record
+     * (`accountDeletion.accountAddresses`). Written only in the request's own patch
+     * (`lib/profileEmail.deletionRequestEmailFields`), cleared by a cancel and at the tombstone, and
+     * read by the erase alone: never matched on (no index), never a notice or a hint, in no export
+     * and in no query result a client is served. PRIVATE.
+     */
+    deletionEmailKey: v.optional(v.string()),
     // When Clerk last changed the account, per the source that wrote the mirrors last (the token's
     // `updated_at` claim or the webhook's `data.updated_at`, ms). Two writers race — an unordered
     // webhook retry, a still-cached pre-change token on a remount — and this is what keeps the

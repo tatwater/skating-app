@@ -12,6 +12,11 @@
  * some other table's `email` (a consent record's identity, the channel switch `channelPrefs.email`),
  * and are listed below with what they write instead, so a new one is a decision, not a pass.
  *
+ * **The deletion's copy of the key** (`profiles.deletionEmailKey`, B06): the request scrubs the
+ * address and keeps its key for the account erase alone, through `deletionRequestEmailFields`. Every
+ * declaration that names it is listed here too, so a new reader (a match, a notice, a hint) is a
+ * decision, not a pass.
+ *
  * **What it can't see:** a write whose object arrives built elsewhere under another name (the
  * Phase 03 canonicalizing `replace` in `profiles.backfillNotificationPrefs` copies every schema
  * field it finds, the key with its address). `convex/profileEmailKey.test.ts` runs every writer
@@ -31,7 +36,8 @@ const PROFILE_EMAIL_WRITERS: Record<string, string> = {
   'profiles.ts:applyClerkMirrorsTo':
     'the Clerk mirror, for `syncFromClerk` (the token) and `applyClerkMirrors` (the webhook)',
   'notificationDelivery.ts:cacheEmail': 'caches an address looked up from Clerk, once',
-  'accountDeletion.ts:requestDeletion': 'scrubs the address at the deletion request',
+  'accountDeletion.ts:requestDeletion':
+    'scrubs the address at the deletion request, keeping its key for the erase (`deletionRequestEmailFields`)',
   'accountDeletion.ts:writeTombstone': 'scrubs it again on the tombstone',
 };
 
@@ -51,6 +57,21 @@ const OTHER_EMAIL: Record<string, string> = {
   'profiles.ts:unsubscribeEmailBySecret': 'the email channel switch, `channelPrefs.email`',
   'support.ts:claimReply': 'a staff reply’s send state and where it may go (`recipientEmail`)',
 };
+
+/**
+ * Every declaration that names `profiles.deletionEmailKey`, and why: written by the request, cleared by
+ * a cancel and the tombstone, **read by the account erase alone**, and left out of what is served.
+ */
+const DELETION_KEY: Record<string, string> = {
+  'lib/profileEmail.ts:deletionRequestEmailFields': 'derives it, beside the scrub of the pair',
+  'accountDeletion.ts:requestDeletion': 'writes it, in the request’s own patch',
+  'accountDeletion.ts:cancelDeletion': 'clears it',
+  'accountDeletion.ts:writeTombstone': 'clears it',
+  'accountDeletion.ts:accountAddresses': 'reads it: the erase’s addresses, its one reader',
+  'dataExport.ts:collect': 'leaves it out of the bundle',
+  'profiles.ts:current': 'leaves it out of the profile a client is served',
+};
+const CLEARS_IT = ['accountDeletion.ts:cancelDeletion', 'accountDeletion.ts:writeTombstone'];
 
 function sources(dir: string): string[] {
   return readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
@@ -73,24 +94,31 @@ const DECLARATION = /^(?:export )?(?:const|async function|function) (\w+)/gm;
 const DB_WRITE = /\bctx\.db\.(?:patch|insert|replace)\(/;
 /** An `email` property written: `email:` (not a validator), `{ email }`, or `.email =`. */
 const EMAIL_WRITE = /(?<![\w$.])email\s*:(?!\s*v\.)|[{,]\s*email\s*[,}]|\.email\s*=(?!=)/;
-const HELPER = /\bprofileEmailFields\(/;
-/** The pair written: through the helper, or the key itself beside the address. */
-const WRITES_THE_KEY = /\bprofileEmailFields\(|(?<![\w$.])emailKey\s*:/;
+const HELPER = /\b(?:profileEmailFields|deletionRequestEmailFields)\(/;
+/** The pair written: through a helper, or the key itself beside the address. */
+const WRITES_THE_KEY = /\b(?:profileEmailFields|deletionRequestEmailFields)\(|(?<![\w$.])emailKey\s*:/;
+
+/** Every top-level declaration of the convex sources (but the schema), by `file:function`. */
+function declarations(): Map<string, string> {
+  const out = new Map<string, string>();
+  for (const path of sources(CONVEX)) {
+    const file = relative(CONVEX, path);
+    if (file === 'schema.ts') continue;
+    const text = code(readFileSync(path, 'utf8'));
+    const starts = [...text.matchAll(DECLARATION)].map((m) => ({ at: m.index ?? 0, name: m[1] }));
+    starts.forEach((s, i) => {
+      out.set(`${file}:${s.name}`, text.slice(s.at, starts[i + 1]?.at ?? text.length));
+    });
+  }
+  return out;
+}
 
 /** Every top-level declaration that may write an `email`, by `file:function`, with its text. */
 function emailWriters(): Map<string, string> {
   const out = new Map<string, string>();
-  for (const path of sources(CONVEX)) {
-    const file = relative(CONVEX, path);
-    if (file === 'schema.ts' || file === 'lib/profileEmail.ts') continue;
-    const text = code(readFileSync(path, 'utf8'));
-    const starts = [...text.matchAll(DECLARATION)].map((m) => ({ at: m.index ?? 0, name: m[1] }));
-    starts.forEach((s, i) => {
-      const body = text.slice(s.at, starts[i + 1]?.at ?? text.length);
-      if (HELPER.test(body) || (DB_WRITE.test(body) && EMAIL_WRITE.test(body))) {
-        out.set(`${file}:${s.name}`, body);
-      }
-    });
+  for (const [key, body] of declarations()) {
+    if (key.startsWith('lib/profileEmail.ts:')) continue;
+    if (HELPER.test(body) || (DB_WRITE.test(body) && EMAIL_WRITE.test(body))) out.set(key, body);
   }
   return out;
 }
@@ -126,14 +154,32 @@ test('the helper writes the pair, and only it derives a stored key', () => {
     const file = relative(CONVEX, path);
     if (file === 'lib/profileEmail.ts' || file === 'supportAccountBackfill.ts') continue;
     const text = code(readFileSync(path, 'utf8'));
-    // A key written as a value rather than cleared: `emailKey: something` other than `undefined` —
-    // or a discarded binding in a destructure (`emailKey: _emailKey`, the export leaving it out),
-    // which writes nothing.
+    // A key written as a value rather than cleared — `emailKey` or the deletion's copy of it, set to
+    // something other than `undefined` — or a discarded binding in a destructure (`emailKey:
+    // _emailKey`, the export leaving it out), which writes nothing.
     for (const m of text.matchAll(
-      /(?<![\w$.])emailKey\s*:(?!\s*(?:undefined\b|v\.|_\w*\s*[,}]))\s*([^,}\n]+)/g,
+      /(?<![\w$.])(deletionEmailKey|emailKey)\s*:(?!\s*(?:undefined\b|v\.|_\w*\s*[,}]))\s*([^,}\n]+)/g,
     )) {
-      holes.push(`${file}: emailKey: ${m[1]?.trim()}`);
+      holes.push(`${file}: ${m[1]}: ${m[2]?.trim()}`);
     }
   }
   expect(holes, 'a key derived outside `lib/profileEmail`').toEqual([]);
+});
+
+test('the deletion’s copy of the key is written by the request, cleared, and read by the erase alone', () => {
+  const named = [...declarations()]
+    .filter(([, body]) => /\bdeletionEmailKey\b|\bdeletionRequestEmailFields\(/.test(body))
+    .map(([key]) => key);
+  expect(
+    named.sort(),
+    'a new reader or writer of `deletionEmailKey`: it is for the account erase alone',
+  ).toEqual(Object.keys(DELETION_KEY).sort());
+  const found = declarations();
+  for (const key of CLEARS_IT) {
+    expect(found.get(key), key).toMatch(/(?<![\w$.])deletionEmailKey\s*:\s*undefined\b/);
+  }
+  // Never matched on: no index names it (read raw: an index's fields are strings).
+  const schema = readFileSync(join(CONVEX, 'schema.ts'), 'utf8');
+  expect(schema).toMatch(/\bdeletionEmailKey: v\.optional\(v\.string\(\)\)/);
+  expect(schema).not.toMatch(/\.index\([^)]*deletionEmailKey/);
 });

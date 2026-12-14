@@ -32,6 +32,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { api, internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
 import { fileMember, ticketSource } from './lib/inboxItems';
+import { accountForEmail } from './lib/supportAccountMatch';
 import { ROW_MAX } from './lib/readBudget';
 import {
   EXPORT_SUPPORT_BUDGET,
@@ -419,6 +420,110 @@ describe('account deletion erases the emailed tickets from the account’s addre
     await w.finalize();
     const after = await left(w);
     expect(after.tickets).toEqual([mailed]);
+  });
+});
+
+describe('a deletion request keeps the mirrored address’s key for the erase alone', () => {
+  /** Through the real writers: the Clerk mirror's sync, then the person's own request. */
+  async function switchedThenRequested() {
+    const w = await world();
+    // Their only consent record names an address they have since moved off.
+    await w.consent(w.skater.id, 'sam@example.test');
+    await w.t.mutation(internal.profiles.applyClerkMirrors, {
+      clerkUserId: 'skater',
+      email: '  Sam.New@Example.TEST ',
+    });
+    vi.stubEnv('SUPPORT_INBOUND_EMAIL', 'support+dev@skate.report');
+    const mailed = await w.emailedTicket('sam.new@example.test', 40);
+    await w.insertMessage(answer(mailed, { fromEmail: 'sam.new@example.test' }));
+    await w.ledger(mailed, 'sam.new@example.test', 0);
+    const theirs = await w.emailedTicket('kim@example.test', 41);
+    await w.skater.as.mutation(api.accountDeletion.requestDeletion, {});
+    return { ...w, mailed, theirs };
+  }
+  const profileOf = (w: World) =>
+    w.t.run((ctx) => ctx.db.get(w.skater.id)) as Promise<Doc<'profiles'>>;
+
+  test('the request scrubs the mirror and keeps its key, in the account’s key form', async () => {
+    const w = await switchedThenRequested();
+    const profile = await profileOf(w);
+    expect(profile.email).toBeUndefined();
+    expect(profile.emailKey).toBeUndefined();
+    expect(profile.deletionEmailKey).toBe('sam.new@example.test');
+  });
+
+  test('an address switched to after the newest consent record has its emailed tickets erased', async () => {
+    const w = await switchedThenRequested();
+    await w.t.mutation(internal.accountDeletion.finalizeAccount, { userId: w.skater.id });
+    await w.t.finishAllScheduledFunctions(vi.runAllTimers);
+    const after = await w.t.run(async (ctx) => ({
+      tickets: (await ctx.db.query('supportTickets').collect()).map((r) => r._id),
+      messages: (await ctx.db.query('supportMessages').collect()).map((r) => r.ticketId),
+      ledger: (await ctx.db.query('supportInbound').collect()).map((r) => r.ticketId),
+    }));
+    expect(after).toEqual({ tickets: [w.theirs], messages: [], ledger: [] });
+    // And the tombstone keeps no copy.
+    const gone = await profileOf(w);
+    expect(gone.status).toBe('deleted');
+    expect(gone.deletionEmailKey).toBeUndefined();
+  });
+
+  test('a request with no plausible mirrored address keeps nothing', async () => {
+    const w = await world();
+    await w.t.mutation(internal.profiles.applyClerkMirrors, {
+      clerkUserId: 'skater',
+      email: 'Sam <sam@example.test>',
+    });
+    await w.skater.as.mutation(api.accountDeletion.requestDeletion, {});
+    expect('deletionEmailKey' in (await profileOf(w))).toBe(false);
+  });
+
+  test('a cancel clears it; the mirror and its key come back by the ordinary sync', async () => {
+    const w = await switchedThenRequested();
+    // While the request stands, the sync writes nothing back.
+    await w.t.mutation(internal.profiles.applyClerkMirrors, {
+      clerkUserId: 'skater',
+      email: 'Sam.New@Example.TEST',
+    });
+    expect((await profileOf(w)).email).toBeUndefined();
+    await w.skater.as.mutation(api.accountDeletion.cancelDeletion, {});
+    expect('deletionEmailKey' in (await profileOf(w))).toBe(false);
+    await w.t.mutation(internal.profiles.applyClerkMirrors, {
+      clerkUserId: 'skater',
+      email: 'Sam.New@Example.TEST',
+    });
+    const back = await profileOf(w);
+    expect(back.email).toBe('Sam.New@Example.TEST');
+    expect(back.emailKey).toBe('sam.new@example.test');
+    expect(back.deletionEmailKey).toBeUndefined();
+  });
+
+  test('no export carries it, and no client is served it', async () => {
+    const w = await switchedThenRequested();
+    const bundle = JSON.stringify(
+      await w.t.query(internal.dataExport.collect, { userId: w.skater.id }),
+    );
+    expect(bundle).not.toContain('deletionEmailKey');
+    expect(bundle.toLowerCase()).not.toContain('sam.new@example.test');
+    const served = await w.skater.as.query(api.profiles.current, {});
+    expect(served).not.toBeNull();
+    expect('deletionEmailKey' in (served ?? {})).toBe(false);
+  });
+
+  test('no match is made on it: an account holding only the deletion’s copy matches nothing', async () => {
+    const w = await world();
+    // A row the writers never leave (the copy on a live, unrequested account), so nothing but the
+    // match's own reads can make it fail.
+    await w.t.run((ctx) =>
+      ctx.db.patch(w.skater.id, {
+        email: undefined,
+        emailKey: undefined,
+        deletionEmailKey: 'sam.new@example.test',
+      }),
+    );
+    expect(
+      await w.t.run((ctx) => accountForEmail(ctx, 'Sam.New@Example.TEST')),
+    ).toBeNull();
   });
 });
 
