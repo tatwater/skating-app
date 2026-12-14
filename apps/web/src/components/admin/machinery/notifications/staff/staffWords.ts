@@ -46,7 +46,7 @@ export const KIND_TAG: Readonly<Record<StaffEmailKind, string>> = {
 
 /** Each kind in words: the row's title and the detail's head. */
 export const KIND_WORDS: Readonly<Record<StaffEmailKind, string>> = {
-  supportTicket: 'New support ticket',
+  supportTicket: 'Safety ticket',
   supportDigest: 'New in Support',
   safetyFlag: 'Safety flag',
   contradiction: 'Contradiction pattern',
@@ -149,7 +149,7 @@ export const INBOX_LINK = 'Open in the Inbox';
 export const SEASONS_LINK = 'Seasons';
 export const IMAGERY_LINK = 'Imagery';
 export const INBOX_FOR: Readonly<Partial<Record<StaffEmailKind, string>>> = {
-  supportTicket: 'The support ticket it was about.',
+  supportTicket: 'The safety ticket it was about.',
   safetyFlag: 'The flag it was about.',
   contradiction: 'The flag it raised.',
 };

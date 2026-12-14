@@ -141,9 +141,7 @@ describe('the list', () => {
     expect(rows[0]).toHaveTextContent(when(TEST_DONE.sentAt));
     expect(rows[1]).toHaveTextContent(/Imagery.*Imagery needs a look.*Admins · 2 of 2/);
     expect(rows[1]).toHaveTextContent(when(IMAGERY.sentAt));
-    expect(rows[2]).toHaveTextContent(
-      /Alert.*New support ticket.*Every active staff member · 3 of 3/,
-    );
+    expect(rows[2]).toHaveTextContent(/Alert.*Safety ticket.*Every active staff member · 3 of 3/);
     expect(rows[2]).toHaveTextContent(when(SUPPORT.sentAt));
     expect(rows[3]).toHaveTextContent(/Alert.*New in Support.*Every active staff member · 3 of 3/);
     const watch = rows.find((r) => r.textContent?.includes('Ice watch started'));
@@ -185,7 +183,7 @@ describe('the detail', () => {
   it('an alert: sent, people N of M, sent by Resend; its Inbox item a link', () => {
     mount(SUPPORT.id);
     const d = slot('staff-detail');
-    expect(slot('staff-detail-title', d)).toHaveTextContent('New support ticket');
+    expect(slot('staff-detail-title', d)).toHaveTextContent('Safety ticket');
     // A safety ticket's email goes to every active moderator and admin.
     expect(slot('staff-detail-audience', d)).toHaveTextContent('Every active staff member');
     expect(slot('staff-detail-badge', d)).toHaveTextContent('Sent · 3 of 3');

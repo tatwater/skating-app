@@ -178,6 +178,21 @@ describe('the Feedback dialog', () => {
     expect(context).toMatchObject({ platform: 'web' });
   });
 
+  it.each(['/u/k donovan', '//evil.example/x', '/water\\w1'])(
+    'a path the server would refuse (%j) is left out, and the words still send',
+    async (pathname) => {
+      const write = create();
+      fakes.location = { pathname, searchStr: '' };
+      await openDialog();
+      type('Hello');
+      await act(async () => fireEvent.click(send()));
+      expect(write).toHaveBeenCalledOnce();
+      expect(write.mock.calls[0]?.[0]).toMatchObject({ category: 'feedback', body: 'Hello' });
+      expect(write.mock.calls[0]?.[0].context).not.toHaveProperty('route');
+      expect(m.toast).toHaveBeenCalledWith({ title: THANKS });
+    },
+  );
+
   it('is busy while it sends, then closes, says thanks, and counts it by size alone', async () => {
     let answer: (id: string) => void = () => {};
     const write = vi.fn(() => new Promise<string>((resolve) => (answer = resolve)));

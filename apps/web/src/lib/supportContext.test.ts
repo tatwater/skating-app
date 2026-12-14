@@ -46,6 +46,23 @@ describe('supportContext', () => {
     expect(supportContext({ pathname: '' })).toEqual({ platform: 'web' });
   });
 
+  it('leaves out a path core refuses — whitespace, a backslash, a control character, a `//` start', () => {
+    for (const pathname of [
+      '/u/k donovan',
+      '/water/w1\t',
+      '/water\\w1',
+      '/water/w1\u0000',
+      '/water/w1\u007f',
+      '//evil.example/x',
+    ]) {
+      expect(supportContext({ pathname, appVersion: '1.4.2' })).toEqual({
+        platform: 'web',
+        appVersion: '1.4.2',
+      });
+    }
+    expect(supportContext({ pathname: '/u/k%20donovan' }).route).toBe('/u/k%20donovan');
+  });
+
   it('rounds the viewport, and leaves out one that is not width x height', () => {
     expect(supportContext({ viewport: { width: 390.4, height: 844.6 } }).viewport).toBe('390x845');
     expect(supportContext({ viewport: { width: Number.NaN, height: 720 } })).toEqual({
