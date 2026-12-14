@@ -2291,8 +2291,11 @@ export default defineSchema({
   waterBodyShapes: defineTable({
     waterBodyId: v.id('waterBodies'),
     name: v.string(),
-    /** `displayScore`, 0 when the body has none — the order the action tests neighbors in. */
-    prominence: v.number(),
+    /**
+     * `displayScore`, 0 when the body has none — the order the old neighbor search over the map's
+     * cells tested in. Optional while the narrow (Ma213) unsets it on every row; then it goes.
+     */
+    prominence: v.optional(v.number()),
     bbox,
     /** `outlineStamp` of the outline this row was cut from. */
     stamp: v.string(),
@@ -7212,7 +7215,11 @@ export default defineSchema({
     stage: literals(['queued', 'active', 'parked'] as const),
     at: v.number(),
     all: v.array(markBoxV),
-    capped: v.array(markBoxV),
+    /**
+     * Boxes that marked only capped searches (D364's rank rules, retired with the neighbor index).
+     * Optional while the narrow (Ma213) folds what rows still hold into `all`; then it goes.
+     */
+    capped: v.optional(v.array(markBoxV)),
     namesakes: v.array(namesakeV),
     pins: v.array(v.string()),
     pinCounties: v.array(v.string()),

@@ -75,7 +75,7 @@ export function shapeOf(body: ShapeFields): BodyShape {
 export function shapeOfRow(row: Doc<'waterBodyShapes'>): BodyShape {
   return {
     name: row.name,
-    prominence: row.prominence,
+    prominence: row.prominence ?? 0,
     bbox: row.bbox,
     stamp: row.stamp,
     vertexCount: row.vertexCount,

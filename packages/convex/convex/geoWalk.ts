@@ -203,7 +203,7 @@ async function foldQueued(
   for (const row of queued) {
     const size =
       row.all.length +
-      row.capped.length +
+      (row.capped ?? []).length +
       row.namesakes.length +
       row.pins.length +
       row.pinCounties.length;
@@ -221,7 +221,7 @@ async function foldQueued(
     stage: 'active',
     at: first.at,
     all: coalesceBoxes(taken.flatMap((r) => r.all)),
-    capped: coalesceBoxes(taken.flatMap((r) => r.capped)),
+    capped: coalesceBoxes(taken.flatMap((r) => r.capped ?? [])),
     namesakes: [...namesakes.values()],
     pins: [...new Set(taken.flatMap((r) => r.pins))],
     pinCounties: [...new Set(taken.flatMap((r) => r.pinCounties))],
@@ -454,7 +454,7 @@ async function walkStep(
   const boxes = [
     ...all.map((box) => ({ box, capped: false })),
     // A row queued before the neighbor index's marks may still carry capped boxes: walked the same way.
-    ...row.capped.map((box) => ({ box, capped: true })),
+    ...(row.capped ?? []).map((box) => ({ box, capped: true })),
   ];
   const geo = (row.source ?? 'cells') === 'geo';
   const ladder = geo ? GEO_LADDER : WATER_BODY_LADDER;
