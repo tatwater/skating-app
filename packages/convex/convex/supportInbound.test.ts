@@ -1442,18 +1442,89 @@ describe('the caps', () => {
     );
     expect(await accept(t, { from: 'a@example.test' })).toEqual({ outcome: 'pending' });
     expect(await cappedAlerts(t)).toEqual([]);
-    // At the bound: a new email is set aside, staff told once; an answer by token still comes in.
+    // At the bound: a new email is set aside, staff told once — and an answer by token too, since
+    // its fetch is work like any other; staff are not told twice.
     expect(await accept(t, { from: 'b@example.test' })).toEqual({
       outcome: 'dropped',
       dropWhy: 'globalCap',
     });
-    expect(await accept(t, { from: 'pat@example.test', token })).toEqual({ outcome: 'pending' });
+    expect(await accept(t, { from: 'pat@example.test', token })).toEqual({
+      outcome: 'dropped',
+      dropWhy: 'globalCap',
+    });
     expect(await cappedAlerts(t)).toHaveLength(1);
-    // The set-aside row carries no mark, so it never counts toward the bound itself.
+    // The set-aside rows carry no mark, so they never count toward the bound themselves.
     const rows = await ledger(t);
     expect(rows.filter((r) => r.outcome === 'dropped' && r.dropWhy === 'globalCap')).toEqual([
       expect.not.objectContaining({ accepted: true }),
+      expect.not.objectContaining({ accepted: true }),
     ]);
+    // Nothing was scheduled for the token's email: it is never fetched.
+    const tokenRow = rows.find((r) => r.token === token && r.outcome === 'dropped');
+    expect(
+      (await jobs(t)).filter(
+        (j) => (j.args[0] as { inboundId?: string }).inboundId === tokenRow?._id,
+      ),
+    ).toEqual([]);
+  });
+
+  test(`one token’s day at accept: ${INBOUND_PER_TICKET_DAY} rows carrying it, pending ones included, then threadFull and nothing fetched`, async () => {
+    const t = await world();
+    const { ticket, token } = await opened(t);
+    // Twenty answers by one good token from twenty senders (forged, say), every one still pending:
+    // none has filed, so none names the ticket yet.
+    await bulkRows(t, INBOUND_PER_TICKET_DAY, { outcome: 'pending', accepted: true, token }, 'f');
+    const before = (await ledger(t)).length;
+    expect(await accept(t, { token, from: 'f-next@example.test' })).toEqual({
+      outcome: 'dropped',
+      dropWhy: 'threadFull',
+    });
+    const rows = await ledger(t);
+    expect(rows).toHaveLength(before + 1);
+    const set = rows.find((r) => r.fromEmail === 'f-next@example.test') as Doc<'supportInbound'>;
+    expect(set).toMatchObject({ outcome: 'dropped', dropWhy: 'threadFull', token });
+    expect(set.accepted).toBeUndefined();
+    expect(
+      (await jobs(t)).filter((j) => (j.args[0] as { inboundId?: string }).inboundId === set._id),
+    ).toEqual([]);
+    // Filed rows count as much as pending ones, and the set-aside row itself counts next time.
+    expect(await accept(t, { token, from: 'g@example.test' })).toEqual({
+      outcome: 'dropped',
+      dropWhy: 'threadFull',
+    });
+    // The ticket's own count is untouched: nothing was filed.
+    expect((await t.run((ctx) => ctx.db.get(ticket._id)))?.inboundCount).toBe(1);
+  });
+
+  test('one token’s day: one short of the cap is accepted; yesterday’s rows and other tokens never count', async () => {
+    const t = await world();
+    const { token } = await opened(t);
+    const other = await opened(t, 'Pat <pat@example.test>');
+    await bulkRows(t, INBOUND_PER_TICKET_DAY - 1, { outcome: 'threaded', token }, 'f');
+    await bulkRows(
+      t,
+      5,
+      { outcome: 'pending', token, receivedAt: NOW - INBOUND_DAY_MS - MIN },
+      'old',
+    );
+    await bulkRows(t, 5, { outcome: 'pending', token: other.token }, 'o');
+    expect(await accept(t, { token, from: 'h@example.test' })).toEqual({ outcome: 'pending' });
+    expect(await accept(t, { token, from: 'i@example.test' })).toEqual({
+      outcome: 'dropped',
+      dropWhy: 'threadFull',
+    });
+    expect(await accept(t, { token: other.token, from: 'j@example.test' })).toEqual({
+      outcome: 'pending',
+    });
+  });
+
+  test('a token that finds no ticket is not held to a token’s day: it opens a stray ticket under the opening caps', async () => {
+    const t = await world();
+    const made = 'c'.repeat(26);
+    await bulkRows(t, INBOUND_PER_TICKET_DAY, { outcome: 'pending', token: made }, 'm');
+    expect(await accept(t, { token: made, from: 'k@example.test' })).toEqual({
+      outcome: 'pending',
+    });
   });
 
   test('the staff email goes once a day, whichever bound trips first', async () => {
@@ -1478,9 +1549,12 @@ describe('the caps', () => {
     const words = [GLOBAL_CAP_ALERT.subject, ...GLOBAL_CAP_ALERT.lines].join(' ');
     expect(words).not.toMatch(/\d+ (new )?tickets/);
     expect(words).not.toContain(String(INBOUND_TICKETS_PER_DAY));
+    // Accept's bound on work sets answers by token aside too, so the email never promises they
+    // always come in: only that the cap on tickets doesn't hold them.
     expect(GLOBAL_CAP_ALERT.lines).toContain(
-      'Answers sent to a ticket’s own reply address still come in. A reply sent some other way, or one to a conversation that’s already full, may be set aside with the rest.',
+      'Answers sent to a ticket’s own reply address keep coming in unless far more mail than usual has arrived, when they’re set aside too. A reply sent some other way, or one to a conversation that’s already full, may be set aside with the rest.',
     );
+    expect(words).not.toContain('still come in');
   });
 
   test('everyone’s day is checked again when the ticket would open', async () => {

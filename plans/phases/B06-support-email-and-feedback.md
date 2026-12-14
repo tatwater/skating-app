@@ -217,6 +217,7 @@ dropped.
 | `by_accepted_received` | `accepted`, `receivedAt` | Accept's own bound on work (§6.2): `eq(true)` on the optional flag, never a bare range. |
 | `by_from_received` | `fromEmail`, `receivedAt` | The per-sender caps: `eq` on a concrete address. |
 | `by_ticket_received` | `ticketId`, `receivedAt` | The per-thread caps and a ticket's erasure: `eq` on a concrete ticket. |
+| `by_token_received` | `token`, `receivedAt` | One token's day at accept (§6.2), still-pending rows included: `eq` on a well-formed token, never a bare range. |
 
 Every lookup on these indexes goes through `lib/supportLookups.ts`.
 
@@ -498,9 +499,10 @@ it, so a staff member whose account email is `support@…` cannot turn alerts in
 | New emailed tickets per sender | 5 an hour (the app's own number) | dropped, `senderCap` |
 | Emails per sender, tickets and answers together | 20 a day | dropped, `senderCap` |
 | Emails on one ticket, a day | 20 | dropped, `threadFull` |
+| Emails carrying one ticket's token, a day | 20, still-pending ones included | dropped at accept, `threadFull`, never fetched |
 | Emails on one ticket, in all (D440; the plan said 200) | 50, the opening email included (`inboundCount`) | a person's email opens a new ticket, under the caps any new ticket meets; automated mail is dropped, `threadFull` |
-| Emailed tickets, everyone together | 150 a day, counted from tickets opened | dropped, `globalCap`; one staff alert the first time each day |
-| Emails accept leaves pending, everyone together | 600 a day (four times the above) | dropped, `globalCap`; the same alert, at most one a day between the two |
+| Emailed tickets, everyone together | 150 a day, counted from tickets opened | dropped, `globalCap`; one staff alert the first time each day; an answer by token is no new ticket and isn't held to it |
+| Emails accept leaves pending, everyone together | 600 a day (four times the above), answers by token included | dropped, `globalCap`; the same alert, at most one a day between the two |
 | Feedback and app tickets per account | 5 an hour together (unchanged) | the existing refusal |
 
 All counted from the ledger and the ticket indexes, in the accept mutation, before any fetch; the
@@ -508,10 +510,15 @@ per-ticket total is counted on the ticket itself (`inboundCount`), since the led
 30 days. *Since the B06-3 review:* the ticket caps count only emails that **opened a ticket**,
 never ones still pending, so accept never sets mail aside on a guess about what pending mail will
 become; the day's 150 is checked again when a ticket would open. What bounds accept's own work is
-the second everyone-together row, counted from the rows it left pending. The staff alert names no
-count and promises only what both bounds keep: an answer on a ticket's own reply address still
-comes in; a reply sent some other way, or one to a full conversation, may be set aside with the
-rest; anything set aside stays with the provider for 30 days. *Changed in B06-2 (D440):* the total was 200 and a full thread dropped everything. It is 50
+the second everyone-together row, counted from the rows it left pending. *Since the PR's review:*
+that bound holds for every email, an answer by token too, and one token is held to 20 rows a day
+counted at accept with its still-pending rows, since a pending row names no ticket yet and the
+ticket's own day counts only filed ones: a burst carrying one good token from many senders is set
+aside before anything is fetched. A token that finds no ticket opens a stray ticket under the
+opening caps instead. The staff alert names no count and promises only what both bounds keep: an
+answer on a ticket's own reply address keeps coming in unless far more mail than usual has arrived;
+a reply sent some other way, or one to a full conversation, may be set aside with the rest; anything
+set aside stays with the provider for 30 days. *Changed in B06-2 (D440):* the total was 200 and a full thread dropped everything. It is 50
 because the thread view reads a ticket's newest 100 messages in one query and a whole conversation
 at the cap has to fit it (§12.4), and a person's email on a full thread opens a new ticket so it is
 never silently lost. A dropped email is still in Resend for 30 days, so a wrong drop is recoverable by hand. The caps bound
@@ -1220,6 +1227,17 @@ governor ruled on each, and the sections above say what is now true.
   as not recorded until the Inbox's backfill is done and none of it is parked.
 - **Words and links.** Machinery's staff-mail page links both inbound alerts to the Support lane,
   and every "30 days" of the ledger reads core's keep.
+
+**The PR's automated review of B06-3, 2026-12-14.** The governor ruled on each finding, and the
+sections above say what is now true.
+
+- **A good token skipped accept's bound on work.** Accept returned before counting work when a token
+  found a ticket with room, and the ticket's day counted only filed rows, so a burst carrying one
+  token from many forged senders was fetched without limit and refused only at filing. Every email
+  now meets the 600 a day, and one token is held to 20 rows a day counted with its pending ones,
+  through a new index on the token (§6.2). The cap on tickets opened still never holds an answer by
+  token, and the filing-time checks are unchanged. The staff alert no longer says answers always
+  come in.
 
 **What the first real delivery on dev must prove,** since no doc settles it: the secret's format and
 the timestamp tolerance; retry and duplicate behavior after a 2xx; size limits; whether `+`

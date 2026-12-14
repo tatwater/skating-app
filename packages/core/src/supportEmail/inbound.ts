@@ -56,8 +56,10 @@ export const INBOUND_TICKETS_PER_DAY = 150;
  * day, whatever became of them (pending, filed or dropped after the fetch), four times the day's
  * tickets. This is the bound that stops a burst of mail from causing unbounded fetches: the ticket
  * caps count only tickets actually opened, and much of a burst never opens one (bulk, automated,
- * empty, answers). An email a ticket's own token joins is not held to it (its token is the secret,
- * and each ticket takes at most {@link INBOUND_PER_TICKET_DAY} a day), but is counted toward it.
+ * empty, answers). It holds for every email, one a ticket's own token joins too: an answer is no new
+ * ticket, so it is never held to {@link INBOUND_TICKETS_PER_DAY}, but its fetch is work all the same.
+ * One token is also held, at accept, to {@link INBOUND_PER_TICKET_DAY} rows a day, pending ones
+ * included.
  */
 export const INBOUND_ACCEPTED_PER_DAY = 4 * INBOUND_TICKETS_PER_DAY;
 

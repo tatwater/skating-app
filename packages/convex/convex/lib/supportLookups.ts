@@ -150,6 +150,25 @@ export async function inboundFromSince(
 }
 
 /**
+ * The ledger's rows carrying one reply token received at or after `since` (`by_token_received`), at
+ * most `limit`, pending and settled alike — accept's per-token bound. `token` is optional on the
+ * row, so the index is not sparse: a token that is not well-formed (`isThreadToken`) reads nothing,
+ * and the read is `eq` on the token, never a bare range.
+ */
+export async function inboundWithTokenSince(
+  ctx: Reader,
+  token: string,
+  since: number,
+  limit: number,
+): Promise<Doc<'supportInbound'>[]> {
+  if (!isThreadToken(token) || limit <= 0) return [];
+  return ctx.db
+    .query('supportInbound')
+    .withIndex('by_token_received', (q) => q.eq('token', token).gte('receivedAt', since))
+    .take(limit);
+}
+
+/**
  * The ledger's rows that opened or joined one ticket (`by_ticket_received`), at most `limit`, oldest
  * first; only those received at or after `since` when it is given (the per-thread caps). For a
  * ticket's erasure, without `since`.

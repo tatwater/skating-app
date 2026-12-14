@@ -5130,7 +5130,11 @@ export default defineSchema({
     .index('by_from_received', ['fromEmail', 'receivedAt'])
     // Per-thread caps and a ticket's erasure: `eq` on a concrete ticket id
     // (`lib/supportLookups.inboundOfTicket`).
-    .index('by_ticket_received', ['ticketId', 'receivedAt']),
+    .index('by_ticket_received', ['ticketId', 'receivedAt'])
+    // Accept's per-token bound, pending rows included: `token` is optional, so not sparse — `eq` on
+    // a well-formed token plus a `receivedAt` range only (`lib/supportLookups.inboundWithTokenSince`),
+    // never a bare range, which would match every row with no token.
+    .index('by_token_received', ['token', 'receivedAt']),
 
   bounties: defineTable({
     requesterId: v.id('profiles'),
