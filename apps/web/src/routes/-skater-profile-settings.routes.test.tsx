@@ -172,6 +172,10 @@ describe('/about', () => {
     }
     fireEvent.click(screen.getByRole('link', { name: 'Contact support' }));
     expect(m.push).toHaveBeenCalledWith('/settings/support');
+    expect(screen.getByRole('link', { name: 'support@skate.report' })).toHaveAttribute(
+      'href',
+      'mailto:support@skate.report',
+    );
   });
 
   it('signed out: bare, the way in, no help block, no counts until they load', () => {
@@ -181,6 +185,13 @@ describe('/about', () => {
     expect(screen.queryByTestId('shell')).toBeNull();
     expect(screen.queryByText('The map')).toBeNull();
     expect(screen.queryByRole('link', { name: 'Contact support' })).toBeNull();
+    // Signed out there is no account menu, so no Send feedback: the email door is everyone's.
+    expect(screen.queryByText('Send feedback')).toBeNull();
+    expect(screen.getByText(/Questions or ideas\? Email/)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'support@skate.report' })).toHaveAttribute(
+      'href',
+      'mailto:support@skate.report',
+    );
     fireEvent.click(screen.getByRole('link', { name: 'Sign in' }));
     expect(m.push).toHaveBeenCalledWith('/sign-in');
     fireEvent.click(screen.getByRole('link', { name: 'Create an account' }));

@@ -591,7 +591,12 @@ export const BlockedPeople: Story = {
   ),
 };
 
-/** 7.11: contact support. */
+const supportSent = fn();
+
+/**
+ * 7.11: contact support. Four topics — Feedback is its own door, in the avatar menu — and a failed
+ * send is a toast the page says, never a line on the form, so the form holds only what was written.
+ */
 export const ContactSupport: Story = {
   args: {} as never,
   render: () => (
@@ -599,11 +604,29 @@ export const ContactSupport: Story = {
       <SupportSection
         replyTo="kate@donovan.net"
         state="idle"
-        onSend={() => {}}
+        onSend={(topic, body) => supportSent(topic, body)}
         onAnother={() => {}}
       />
     </Frame>
   ),
+  play: async ({ canvasElement }) => {
+    for (const q of quads(canvasElement)) {
+      const form = must(q.querySelector<HTMLFormElement>('form'));
+      await expect(form).toHaveClass('ph-no-capture');
+      const topics = must(form.querySelector('fieldset')).querySelectorAll('button');
+      await expect([...topics].map((b) => b.textContent)).toEqual([
+        'Bug report',
+        'Safety concern',
+        'Account / appeal',
+        'Something else',
+      ]);
+      await expect(within(q).queryByRole('alert')).toBeNull();
+    }
+    const first = must(quads(canvasElement)[0]);
+    await userEvent.type(within(first).getByLabelText('Message'), 'The map is off.');
+    await userEvent.click(within(first).getByRole('button', { name: 'Send' }));
+    await expect(supportSent).toHaveBeenCalledWith('other', 'The map is off.');
+  },
 };
 
 const exportsList = [
@@ -693,9 +716,22 @@ export const About: Story = {
       for (const link of within(q).getAllByRole('link', { name: /opens in a new tab/ })) {
         await expect(link).toHaveAttribute('target', '_blank');
       }
+      await expectEmailLine(q);
     }
   },
 };
+
+/** Everyone's line, after the links: the address as a mail link, in the row step like the help. */
+async function expectEmailLine(q: HTMLElement) {
+  const line = must(q.querySelector<HTMLElement>('[data-slot="about-email"]'));
+  await expect(line.textContent).toBe('Questions or ideas? Email support@skate.report');
+  await expect(within(line).getByRole('link', { name: 'support@skate.report' })).toHaveAttribute(
+    'href',
+    'mailto:support@skate.report',
+  );
+  // Right after the links list.
+  await expect(line.previousElementSibling?.tagName).toBe('UL');
+}
 
 /** 7.17: About, signed out — bare but for the logo and the way in. */
 export const AboutSignedOut: Story = {
@@ -709,6 +745,7 @@ export const AboutSignedOut: Story = {
     for (const q of quads(canvasElement)) {
       await expect(within(q).getByRole('link', { name: 'Create an account' })).toBeInTheDocument();
       await expect(within(q).queryByText('Help')).toBeNull();
+      await expectEmailLine(q);
     }
   },
 };

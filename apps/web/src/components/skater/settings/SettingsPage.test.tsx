@@ -728,13 +728,45 @@ describe('contact support', () => {
     expect(screen.getByLabelText('Message')).toBeInTheDocument();
   });
 
-  it('sends without a topic as "other", and says when it fails', async () => {
+  it('sends without a topic as "other"; a failure is a toast, and the words stay to send again', async () => {
     const create = mutation('support:create').mockRejectedValue(new Error('x'));
     page('support');
     fireEvent.change(screen.getByLabelText('Message'), { target: { value: 'Hello' } });
     await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Send' })));
     expect(create.mock.calls[0]?.[0]).toMatchObject({ category: 'other' });
-    expect(screen.getByRole('alert')).toHaveTextContent('didn’t send');
+    expect(m.toast).toHaveBeenCalledExactlyOnceWith({
+      title: 'That didn’t send. Try again in a minute.',
+      tone: 'bad',
+    });
+    // Never a line on the form (D268).
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.getByLabelText('Message')).toHaveValue('Hello');
+    expect(screen.getByRole('button', { name: 'Send' })).toBeEnabled();
+  });
+
+  it('says a coded refusal (the hourly cap) in the server’s words, as a toast', async () => {
+    mutation('support:create').mockRejectedValue(
+      new ConvexError({ code: 'support_rate_limited', message: 'Give us a bit, from the server.' }),
+    );
+    page('support');
+    fireEvent.change(screen.getByLabelText('Message'), { target: { value: 'Again' } });
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Send' })));
+    expect(m.toast).toHaveBeenCalledExactlyOnceWith({
+      title: 'Give us a bit, from the server.',
+      tone: 'bad',
+    });
+    expect(screen.getByLabelText('Message')).toHaveValue('Again');
+  });
+
+  it('says a plain-string refusal as the generic line: its words are for logs', async () => {
+    mutation('support:create').mockRejectedValue(new ConvexError('Message is too long'));
+    page('support');
+    fireEvent.change(screen.getByLabelText('Message'), { target: { value: 'Long' } });
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Send' })));
+    expect(m.toast).toHaveBeenCalledExactlyOnceWith({
+      title: 'That didn’t send. Try again in a minute.',
+      tone: 'bad',
+    });
   });
 });
 

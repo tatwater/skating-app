@@ -5,7 +5,6 @@ import { useState } from 'react';
 import { Button } from '../../kit/button';
 import { Field, FieldLabel } from '../../kit/input';
 import { Textarea } from '../../kit/textarea';
-import { FormLine } from '../auth/SystemStage';
 import { INK_PRIMARY } from '../styles';
 import { Actions, Block, BlockText, PaneHead } from './SettingsParts';
 
@@ -18,7 +17,8 @@ export const SUPPORT_TOPICS = [
 
 export type SupportTopic = (typeof SUPPORT_TOPICS)[number]['value'];
 
-export type SupportState = 'idle' | 'sending' | 'sent' | 'failed';
+/** A failed send is a toast (the page's `Support`), and the form goes back to `idle` with its words. */
+export type SupportState = 'idle' | 'sending' | 'sent';
 
 /**
  * Contact support (7.11, D35): a topic if you like, and the message. A suspended or banned person
@@ -91,7 +91,6 @@ export function SupportSection({
               data-attr="settings-support-message"
             />
           </Field>
-          {state === 'failed' && <FormLine>That didn’t send. Try again in a moment.</FormLine>}
           <Actions>
             <Button
               type="submit"

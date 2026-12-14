@@ -13,8 +13,15 @@ import { useAction, useMutation, useQuery } from 'convex/react';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 
 import { useAnalytics } from '@/lib/analytics';
+import {
+  APP_VERSION,
+  SUPPORT_NOT_SENT,
+  supportContext,
+  supportFailureWords,
+} from '@/lib/supportContext';
 
 import { Skeleton } from '../../kit/skeleton';
+import { toast } from '../../kit/toast';
 import { toastSaveRefusal } from '../onboarding/consentRefusal';
 import { AccountSection, type StravaState } from './AccountSection';
 import { type BlockedPerson, BlockedSection } from './BlockedSection';
@@ -34,8 +41,6 @@ import type { SettingsSection } from './sections';
 import { useChangeEmail } from './useChangeEmail';
 import { useGuardedSignOut } from './useGuardedSignOut';
 import { useProfilePhoto } from './useProfilePhoto';
-
-const APP_VERSION = import.meta.env.VITE_APP_VERSION ?? 'web';
 
 type Profile = NonNullable<ReturnType<typeof useCurrentProfile>>;
 
@@ -404,9 +409,13 @@ function Support() {
       onAnother={() => setState('idle')}
       onSend={(category: SupportTopic, body: string) => {
         setState('sending');
-        create({ category, body, context: { platform: 'web', appVersion: APP_VERSION } }).then(
+        create({ category, body, context: supportContext({ appVersion: APP_VERSION }) }).then(
           () => setState('sent'),
-          () => setState('failed'),
+          (error: unknown) => {
+            // A refusal is a toast (D268); the words stay in the form to send again.
+            setState('idle');
+            toast({ title: supportFailureWords(error, SUPPORT_NOT_SENT), tone: 'bad' });
+          },
         );
       }}
     />
