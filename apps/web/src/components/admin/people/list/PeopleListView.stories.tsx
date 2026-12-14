@@ -19,7 +19,7 @@ import {
   KATE,
   LANES,
   LANES_CAPPED,
-  LANES_MODERATOR,
+  LANES_NO_SUPPORT,
   LANES_PREPARING,
   LUC,
   MATT,
@@ -199,9 +199,22 @@ export const Capped: Story = {
   },
 };
 
-/** A moderator's sidebar: no Appeals open — no error, no blank. */
+/** A moderator's sidebar: Appeals open, as an admin's — every staff member reads support. */
 export const Moderator: Story = {
-  args: { lanesRead: LANES_MODERATOR },
+  args: { lanesRead: LANES },
+  play: async ({ canvasElement }) => {
+    await expect(
+      within(canvasElement).getByRole('button', { name: /Appeals/ }),
+    ).toBeInTheDocument();
+  },
+};
+
+/**
+ * A viewer without support's read: no Appeals open — no error, no blank. Nobody who reads People
+ * lacks it today; the case is the rule's.
+ */
+export const WithoutSupportRead: Story = {
+  args: { lanesRead: LANES_NO_SUPPORT },
   play: async ({ canvasElement }) => {
     await expect(within(canvasElement).queryByRole('button', { name: /Appeals/ })).toBeNull();
   },

@@ -28,7 +28,7 @@ import {
   LANES,
   LANES_CAPPED,
   LANES_FLAGS_PREPARING,
-  LANES_MODERATOR,
+  LANES_NO_SUPPORT,
   LANES_PREPARING,
   NOW,
   ROB,
@@ -122,8 +122,13 @@ describe('the lanes', () => {
     expect(tone()).toHaveAttribute('data-tone', 'default');
   });
 
-  it('gives a moderator no Appeals open — no error, no blank', () => {
-    draw({ lanes: lanesFor(false), laneEntries: entriesOf(LANES_MODERATOR) });
+  it('gives a moderator Appeals open, as an admin has it: every staff member reads support', () => {
+    draw({ lanes: lanesFor(true), laneEntries: entriesOf(LANES) });
+    expect(within(lanes()).getByRole('button', { name: /Appeals/ })).toBeInTheDocument();
+  });
+
+  it('gives a viewer without support’s read no Appeals open — no error, no blank', () => {
+    draw({ lanes: lanesFor(false), laneEntries: entriesOf(LANES_NO_SUPPORT) });
     expect(within(lanes()).queryByRole('button', { name: /Appeals/ })).toBeNull();
   });
 

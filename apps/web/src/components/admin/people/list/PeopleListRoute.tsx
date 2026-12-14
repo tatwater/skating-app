@@ -28,8 +28,8 @@ import { COUNTS_FAILED } from './peopleWords';
  * drawn in the third column through the router's outlet.
  *
  * - **The lanes a viewer has** are the server's rule, asked of the role before the counts land, so a
- *   moderator's link to Appeals open (support tickets, an admin's to read) is Everyone, never an
- *   error.
+ *   link to Appeals open, for a viewer without support's read, is Everyone, never an error. Every
+ *   staff member reads support today (moderators too), so it is the rule kept, not a case drawn.
  * - **The list and its counts are read against the list's clock**: the minute the list was opened,
  *   held while it stays open, so a new minute never restarts the paging. Every read waits on
  *   `people.read`; a viewer without it sees *Not recorded yet*.
