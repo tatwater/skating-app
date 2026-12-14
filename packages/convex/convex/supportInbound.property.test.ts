@@ -283,6 +283,18 @@ test('any sequence of deliveries, retries and fetch failures keeps the ledger, t
           [0, 0, 0, 1, 0],
           2,
         ],
+        // A sender's order held for certain: their first email fails once, their second is fine
+        // and arrives just after, so filed as it came the second would go first.
+        [
+          [
+            { kind: 'deliver', email: 0, reply: false },
+            { kind: 'deliver', email: 1, reply: false },
+            { kind: 'advance', minutes: 12 },
+          ],
+          [['fail', 'ok'], ['ok'], ['ok'], ['ok'], ['ok']],
+          [0, 0, 1, 1, 1],
+          null,
+        ],
       ],
     },
   );
