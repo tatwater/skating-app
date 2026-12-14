@@ -1,14 +1,16 @@
 import * as Sentry from '@sentry/tanstackstart-react';
 import { api } from '@skating/convex/api';
+import { MAX_FEEDBACK_LENGTH } from '@skating/core';
 import { useRouter, useRouterState } from '@tanstack/react-router';
 import { useMutation } from 'convex/react';
 import { useRef, useState } from 'react';
 
 import { bucketFeedbackLength, useAnalytics } from '@/lib/analytics';
-import { APP_VERSION, supportContext, supportFailureWords } from '@/lib/supportContext';
+import { APP_VERSION, supportContext } from '@/lib/supportContext';
 
 import { toast } from '../../kit/toast';
 import { hrefWith } from '../lake/lakeNav';
+import { toastSupportRefusal } from '../supportRefusal';
 import { FEEDBACK_WORDS, type FeedbackDialogProps } from './FeedbackDialog';
 
 /**
@@ -55,7 +57,8 @@ export function useFeedback(): {
 
   const send = async () => {
     const body = text.trim();
-    if (body === '' || sending) return;
+    // What the server counts: the trimmed words' UTF-16 length. Send is drawn off past it too.
+    if (body === '' || body.length > MAX_FEEDBACK_LENGTH || sending) return;
     setSending(true);
     try {
       await create({
@@ -70,7 +73,7 @@ export function useFeedback(): {
       });
     } catch (error) {
       setSending(false);
-      toast({ title: supportFailureWords(error, FEEDBACK_WORDS.failed), tone: 'bad' });
+      toastSupportRefusal(error);
       return;
     }
     capture('feedback_sent', { length_bucket: bucketFeedbackLength(body.length) });

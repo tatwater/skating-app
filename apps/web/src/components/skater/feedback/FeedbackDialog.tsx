@@ -1,8 +1,6 @@
 import { MAX_FEEDBACK_LENGTH } from '@skating/core';
 import { useRef } from 'react';
 
-import { SUPPORT_NOT_SENT } from '@/lib/supportContext';
-
 import { Button } from '../../kit/button';
 import {
   Dialog,
@@ -19,7 +17,10 @@ import { navLinkProps } from '../chrome';
 import { INK_PRIMARY } from '../styles';
 import { CharactersLeft } from './CharactersLeft';
 
-/** The dialog's words, and the toasts the hook says after it. */
+/**
+ * The dialog's words, and the thanks the hook says after it (a failure is the support doors' shared
+ * toast, `toastSupportRefusal`).
+ */
 export const FEEDBACK_WORDS = {
   title: 'Tell us what you think',
   lede: 'Something broken, confusing, or missing? We read all of it.',
@@ -28,7 +29,6 @@ export const FEEDBACK_WORDS = {
   send: 'Send',
   cancel: 'Cancel',
   sent: 'Got it — thanks. If we have a question we’ll email you.',
-  failed: SUPPORT_NOT_SENT,
   hazardAsk: 'Seen something dangerous on the ice?',
   hazardLink: 'Report a hazard',
   hazardWhy: 'so other skaters see it too.',
@@ -76,6 +76,9 @@ export function FeedbackDialog({
 }: FeedbackDialogProps) {
   // The kit's Textarea types its ref as Base UI's field control's (an input); it holds the textarea.
   const field = useRef<HTMLInputElement>(null);
+  // What the server counts: the trimmed words, in UTF-16 code units (`.length`), against the cap.
+  const length = text.trim().length;
+  const sendable = length > 0 && length <= MAX_FEEDBACK_LENGTH;
   return (
     <Dialog
       open={open}
@@ -92,7 +95,7 @@ export function FeedbackDialog({
           className="ph-no-capture contents"
           onSubmit={(event) => {
             event.preventDefault();
-            if (!sending && text.trim() !== '') onSend();
+            if (!sending && sendable) onSend();
           }}
         >
           <DialogHeader>
@@ -127,7 +130,7 @@ export function FeedbackDialog({
               data-attr="feedback-text"
               className="ph-no-capture min-h-[9rem]"
             />
-            <CharactersLeft length={text.length} max={MAX_FEEDBACK_LENGTH} className="self-end" />
+            <CharactersLeft length={length} max={MAX_FEEDBACK_LENGTH} className="self-end" />
           </DialogBody>
           <DialogFooter>
             <DialogClose render={<Button type="button" />}>{FEEDBACK_WORDS.cancel}</DialogClose>
@@ -137,7 +140,7 @@ export function FeedbackDialog({
               className={INK_PRIMARY}
               data-attr="feedback-send"
               loading={sending}
-              disabled={text.trim() === ''}
+              disabled={!sendable}
             >
               {FEEDBACK_WORDS.send}
             </Button>

@@ -125,6 +125,27 @@ describe('the Feedback dialog', () => {
     expect(charactersLeftWords(1200)).toBe('1,200 characters left');
   });
 
+  it('counts what the server counts: the trimmed words, in UTF-16 units', async () => {
+    const write = create();
+    await openDialog();
+    // Trailing (and leading) space is no part of the words: 1,800 of them leave 200.
+    type(`  ${'a'.repeat(MAX_FEEDBACK_LENGTH - 200)}${' '.repeat(150)}`);
+    expect(screen.getByText('200 characters left')).toBeInTheDocument();
+    // An emoji is two UTF-16 units, as the server's `.length` counts it.
+    type(`${'a'.repeat(MAX_FEEDBACK_LENGTH - 2)}😀`);
+    expect(screen.getByText('0 characters left')).toBeInTheDocument();
+    expect(send()).toBeEnabled();
+    type(`${'a'.repeat(MAX_FEEDBACK_LENGTH - 1)}😀`);
+    expect(send()).toBeDisabled();
+    fireEvent.submit(field().closest('form') as HTMLFormElement);
+    expect(write).not.toHaveBeenCalled();
+    // Past the cap only by its trailing space, the words still fit, and go trimmed.
+    type(`${'a'.repeat(MAX_FEEDBACK_LENGTH)}   `);
+    expect(send()).toBeEnabled();
+    await act(async () => fireEvent.click(send()));
+    expect(write.mock.calls[0]?.[0].body).toHaveLength(MAX_FEEDBACK_LENGTH);
+  });
+
   it('sends the trimmed words as feedback with the page, the window and the build — no query string', async () => {
     const write = create();
     m.sentryId = 'f'.repeat(32);

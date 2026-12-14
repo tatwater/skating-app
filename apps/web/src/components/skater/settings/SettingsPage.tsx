@@ -13,16 +13,11 @@ import { useAction, useMutation, useQuery } from 'convex/react';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 
 import { useAnalytics } from '@/lib/analytics';
-import {
-  APP_VERSION,
-  SUPPORT_NOT_SENT,
-  supportContext,
-  supportFailureWords,
-} from '@/lib/supportContext';
+import { APP_VERSION, supportContext } from '@/lib/supportContext';
 
 import { Skeleton } from '../../kit/skeleton';
-import { toast } from '../../kit/toast';
 import { toastSaveRefusal } from '../onboarding/consentRefusal';
+import { toastSupportRefusal } from '../supportRefusal';
 import { AccountSection, type StravaState } from './AccountSection';
 import { type BlockedPerson, BlockedSection } from './BlockedSection';
 import { ChangeEmailView } from './ChangeEmail';
@@ -414,7 +409,7 @@ function Support() {
           (error: unknown) => {
             // A refusal is a toast (D268); the words stay in the form to send again.
             setState('idle');
-            toast({ title: supportFailureWords(error, SUPPORT_NOT_SENT), tone: 'bad' });
+            toastSupportRefusal(error);
           },
         );
       }}
