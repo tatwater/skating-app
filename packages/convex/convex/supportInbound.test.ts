@@ -35,12 +35,18 @@ import {
   threadHeaders,
 } from '@skating/core';
 import { convexTest } from 'convex-test';
+import fc from 'fast-check';
 import { Webhook } from 'standardwebhooks';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { api, internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
 import { RESEND_PROVIDER } from './lib/apiMeter';
-import { FETCH_FAILED_ALERT, GLOBAL_CAP_ALERT, GLOBAL_CAP_ALERT_KEY } from './lib/supportInbound';
+import {
+  arrivedBefore,
+  FETCH_FAILED_ALERT,
+  GLOBAL_CAP_ALERT,
+  GLOBAL_CAP_ALERT_KEY,
+} from './lib/supportInbound';
 import {
   EMAILED_TICKET_CATEGORY,
   inboundReceivedBefore,
@@ -1616,7 +1622,9 @@ describe('the fetch and its watch', () => {
     const t = await world();
     const ids = [nextId(), nextId()];
     for (const emailId of ids) answers.set(emailId, [fails(500)]);
-    for (const emailId of ids) await deliver(t, { emailId });
+    // From two senders: one sender's second email would wait its turn behind the first.
+    await deliver(t, { emailId: ids[0] as string });
+    await deliver(t, { emailId: ids[1] as string, from: 'Pat <pat@example.test>' });
     await runDue(t, NOW);
     const firstWatches = await pendingJobs(t, 'supportInbound:watch');
     expect(new Set(firstWatches.map((j) => j.scheduledTime)).size).toBe(2);
@@ -1860,6 +1868,324 @@ describe('the fetch and its watch', () => {
       outcome: 'dropped',
       dropWhy: 'fetchFailed',
     });
+  });
+});
+
+// ── A sender's mail, in arrival order ───────────────────────────────────────────────────────────
+
+describe('a sender’s tokenless mail files in arrival order', () => {
+  const HOUR = 60 * MIN;
+  /** The `Message-ID` the webhook carries for an email id (`eventOf`'s default). */
+  const idOf = (emailId: string) => `<${emailId}@mail.example.test>`;
+  /** `n` answers of "too many requests" in a row: two whole ingests at three each put it off twice. */
+  const limited = (n: number): Answer[] =>
+    Array.from(
+      { length: n },
+      () => () => new Response('{}', { status: 429, headers: { 'retry-after': '600' } }),
+    );
+  /** Delivered, not yet run: a provider answer for it, its webhook, at the clock now. */
+  async function arrives(t: T, emailId: string, r: Received = {}, extra: Answer[] = []) {
+    answerWith(emailId, r, extra);
+    expect((await deliver(t, { emailId, ...(r.from ? { from: r.from } : {}) })).status).toBe(200);
+    return ledgerRow(t, emailId);
+  }
+  const fetchesOf = (emailId: string) => fetches.filter((f) => f.id === emailId);
+  const jobsOf = async (t: T, inboundId: Id<'supportInbound'>) =>
+    (await jobs(t)).filter((j) => (j.args[0] as { inboundId?: string }).inboundId === inboundId);
+
+  test('an answer whose email was put off by a rate limit waits for it: one ticket, both messages in arrival order', async () => {
+    const t = await world();
+    const first = nextId();
+    await arrives(t, first, { text: 'The map will not load.' }, limited(6));
+    await runDue(t, NOW);
+    expect(await ledgerRow(t, first)).toMatchObject({ outcome: 'pending', deferrals: 1 });
+    // A minute on, "forgot to say": an answer to their own email, its parent still pending.
+    vi.setSystemTime(NOW + MIN);
+    const second = nextId();
+    await arrives(t, second, {
+      text: 'Forgot to say: it is the Android app.',
+      headers: { 'in-reply-to': idOf(first) },
+    });
+    await runDue(t, Date.now());
+    const held = await ledgerRow(t, second);
+    // Put off before its fetch: nothing fetched, no try spent, a new generation, no rate limit.
+    expect(held).toMatchObject({ outcome: 'pending', attempts: 0, fetchGen: 1 });
+    expect(held.deferrals).toBeUndefined();
+    expect(fetchesOf(second)).toEqual([]);
+
+    await runDue(t, NOW + HOUR);
+    const a = await ledgerRow(t, first);
+    const b = await ledgerRow(t, second);
+    expect(a.outcome).toBe('ticket');
+    expect(b).toMatchObject({ outcome: 'threaded', ticketId: a.ticketId, attempts: 1 });
+    expect(await tickets(t)).toHaveLength(1);
+    const msgs = await messagesOf(t, a.ticketId as Id<'supportTickets'>);
+    expect(msgs.map((m) => [m.opening ?? false, m.body])).toEqual([
+      [true, 'The map will not load.'],
+      [false, 'Forgot to say: it is the Android app.'],
+    ]);
+    expect(msgs[1]?.via).toBe('chain');
+    // Fetched once, after its parent had filed.
+    expect(fetchesOf(second)).toHaveLength(1);
+  });
+
+  test('an answer fetched while its email is still on its way waits for it: one ticket', async () => {
+    const t = await world();
+    const first = nextId();
+    const second = nextId();
+    await arrives(t, first);
+    const row = await arrives(t, second, { headers: { 'in-reply-to': idOf(first) } });
+    // The answer's fetch runs first, its parent's not yet filed.
+    await t.action(internal.supportInbound.ingest, { inboundId: row._id });
+    expect(await ledgerRow(t, second)).toMatchObject({
+      outcome: 'pending',
+      attempts: 0,
+      fetchGen: 1,
+    });
+    expect(fetches).toEqual([]);
+    await runDue(t, NOW + HOUR);
+    const a = await ledgerRow(t, first);
+    expect(await ledgerRow(t, second)).toMatchObject({
+      outcome: 'threaded',
+      ticketId: a.ticketId,
+    });
+    expect(await tickets(t)).toHaveLength(1);
+    expect(fetchesOf(second)).toHaveLength(1);
+  });
+
+  test('three in a row: each waits for the one before it', async () => {
+    const t = await world();
+    const ids = [nextId(), nextId(), nextId()];
+    await arrives(t, ids[0] as string, { text: 'one' }, limited(6));
+    vi.setSystemTime(NOW + MIN);
+    await arrives(t, ids[1] as string, {
+      text: 'two',
+      headers: { 'in-reply-to': idOf(ids[0] as string) },
+    });
+    vi.setSystemTime(NOW + 2 * MIN);
+    await arrives(t, ids[2] as string, {
+      text: 'three',
+      headers: {
+        'in-reply-to': idOf(ids[1] as string),
+        references: `${idOf(ids[0] as string)} ${idOf(ids[1] as string)}`,
+      },
+    });
+    await runDue(t, NOW + 2 * HOUR);
+    const rows = await Promise.all(ids.map((id) => ledgerRow(t, id)));
+    expect(rows.map((r) => r.outcome)).toEqual(['ticket', 'threaded', 'threaded']);
+    expect(new Set(rows.map((r) => r.ticketId)).size).toBe(1);
+    const msgs = await messagesOf(t, rows[0]?.ticketId as Id<'supportTickets'>);
+    expect(msgs.map((m) => m.body)).toEqual(['one', 'two', 'three']);
+    expect(msgs.map((m) => m.createdAt)).toEqual(
+      [...msgs.map((m) => m.createdAt)].sort((x, y) => x - y),
+    );
+  });
+
+  test('the wait ends when the older email settles, whatever its outcome: the answer then opens its own ticket', async () => {
+    const cases: { why: string; r: Received; extra: Answer[] }[] = [
+      { why: 'bulk', r: { headers: { 'list-id': '<news.example.test>' } }, extra: limited(3) },
+      { why: 'empty', r: { text: '' }, extra: limited(3) },
+      {
+        why: 'fetchFailed',
+        r: {},
+        extra: Array.from({ length: 5 }, () => () => new Response('{}', { status: 500 })),
+      },
+    ];
+    for (const c of cases) {
+      const t = await world();
+      // Each case a fresh deployment, on from where the last one's clock stopped.
+      const start = Date.now();
+      const first = nextId();
+      // A 500 for good: the last answer repeats, so this one never comes in.
+      if (c.why === 'fetchFailed') answers.set(first, c.extra);
+      else answerWith(first, c.r, c.extra);
+      await deliver(t, { emailId: first });
+      vi.setSystemTime(start + MIN);
+      const second = nextId();
+      await arrives(t, second, { headers: { 'in-reply-to': idOf(first) } });
+      await runDue(t, start + 2 * HOUR);
+      expect(await ledgerRow(t, first)).toMatchObject({ outcome: 'dropped', dropWhy: c.why });
+      expect((await ledgerRow(t, second)).outcome).toBe('ticket');
+      expect(await tickets(t)).toHaveLength(1);
+    }
+  });
+
+  test('an older email set aside by a cap at its filing ends the wait too', async () => {
+    const t = await world();
+    const older = await ledgerAt(t, {
+      fromEmail: 'sam@example.test',
+      messageId: '<older@mail.example.test>',
+      receivedAt: NOW - MIN,
+      outcome: 'pending',
+      accepted: true,
+      attempts: 1,
+    });
+    const second = nextId();
+    await arrives(t, second, { headers: { 'in-reply-to': '<older@mail.example.test>' } });
+    await runDue(t, NOW + 20 * MIN);
+    expect((await ledgerRow(t, second)).outcome).toBe('pending');
+    // As filing writes a cap's drop.
+    await t.run((ctx) => ctx.db.patch(older, { outcome: 'dropped', dropWhy: 'globalCap' }));
+    await runDue(t, NOW + 40 * MIN);
+    expect((await ledgerRow(t, second)).outcome).toBe('ticket');
+  });
+
+  test(`an older email that never settles holds an answer only until ${INBOUND_RATE_LIMIT_DEADLINE_MS / (60 * MIN)} hours from the answer’s arrival`, async () => {
+    const t = await world();
+    await ledgerAt(t, {
+      fromEmail: 'sam@example.test',
+      messageId: '<stuck@mail.example.test>',
+      receivedAt: NOW - MIN,
+      outcome: 'pending',
+      accepted: true,
+      attempts: 1,
+    });
+    const second = nextId();
+    const row = await arrives(t, second, {
+      headers: { 'in-reply-to': '<stuck@mail.example.test>' },
+    });
+    await runDue(t, NOW + INBOUND_RATE_LIMIT_DEADLINE_MS - MIN);
+    const held = await ledgerRow(t, second);
+    expect(held).toMatchObject({ outcome: 'pending', attempts: 0 });
+    expect(held.fetchGen).toBeGreaterThan(50);
+    expect(fetchesOf(second)).toEqual([]);
+    // The last hold is cut to the deadline, never past it.
+    const ingests = (await jobsOf(t, row._id)).filter((j) => j.name === 'supportInbound:ingest');
+    expect(Math.max(...ingests.map((j) => j.scheduledTime))).toBeLessThanOrEqual(
+      row.receivedAt + INBOUND_RATE_LIMIT_DEADLINE_MS,
+    );
+    await runDue(t, NOW + INBOUND_RATE_LIMIT_DEADLINE_MS + STEP);
+    // At the deadline it is fetched and filed as it would be with nothing pending.
+    expect(await ledgerRow(t, second)).toMatchObject({ outcome: 'ticket', attempts: 1 });
+    expect(fetchesOf(second)).toHaveLength(1);
+  });
+
+  test('two emails with the same arrival time never wait on each other', async () => {
+    const t = await world();
+    const row = {
+      fromEmail: 'sam@example.test',
+      receivedAt: NOW,
+      outcome: 'pending' as const,
+      accepted: true as const,
+      attempts: 0,
+    };
+    const a = await ledgerAt(t, row);
+    const b = await ledgerAt(t, row);
+    const claim = (inboundId: Id<'supportInbound'>, gen?: number) =>
+      t.mutation(internal.supportInbound.claimFetch, {
+        inboundId,
+        ...(gen !== undefined ? { gen } : {}),
+      });
+    // The one created first goes; the other waits for it, and only it.
+    expect(await claim(a)).toMatchObject({ fromEmail: 'sam@example.test' });
+    expect(await claim(b)).toBe('held');
+    await t.run((ctx) => ctx.db.patch(a, { outcome: 'dropped', dropWhy: 'empty' }));
+    expect(await claim(b, 1)).toMatchObject({ fromEmail: 'sam@example.test' });
+  });
+
+  test('older is one strict order: arrival, then creation, then id — never both ways, never itself', () => {
+    const id = (s: string) => s as Id<'supportInbound'>;
+    fc.assert(
+      fc.property(
+        fc.tuple(fc.integer({ min: 0, max: 2 }), fc.integer({ min: 0, max: 2 }), fc.string()),
+        fc.tuple(fc.integer({ min: 0, max: 2 }), fc.integer({ min: 0, max: 2 }), fc.string()),
+        ([ra, ca, ia], [rb, cb, ib]) => {
+          const a = { receivedAt: ra, _creationTime: ca, _id: id(`a${ia}`) };
+          const b = { receivedAt: rb, _creationTime: cb, _id: id(`b${ib}`) };
+          expect(arrivedBefore(a, a)).toBe(false);
+          expect(arrivedBefore(a, b)).not.toBe(arrivedBefore(b, a));
+        },
+      ),
+    );
+    // Same arrival and creation: the id decides.
+    const same = { receivedAt: 1, _creationTime: 1 };
+    expect(arrivedBefore({ ...same, _id: id('a') }, { ...same, _id: id('b') })).toBe(true);
+  });
+
+  test('mail carrying a token, or a stray tag, never waits; nor does another sender’s', async () => {
+    const t = await world();
+    const { ticket, token } = await opened(t);
+    const pending = nextId();
+    await arrives(t, pending, {}, limited(6));
+    await runDue(t, Date.now());
+    expect((await ledgerRow(t, pending)).outcome).toBe('pending');
+    const answer = await email(t, { to: toToken(token) }, { text: 'By token' });
+    expect(answer).toMatchObject({ outcome: 'threaded', ticketId: ticket._id });
+    const stray = await email(t, { to: ['support+dev-t-mangled@skate.report'] });
+    expect(stray.outcome).toBe('ticket');
+    const other = await email(t, { from: 'Pat <pat@example.test>' });
+    expect(other.outcome).toBe('ticket');
+    // The one that waits: the same sender with neither.
+    const waits = await email(t, {}, { text: 'Tokenless' });
+    expect(waits).toMatchObject({ outcome: 'pending', fetchGen: 1, attempts: 0 });
+    expect((await ledgerRow(t, pending)).outcome).toBe('pending');
+  });
+
+  test('a held email’s replaced jobs do nothing, and a hold keeps its round and spends no try', async () => {
+    const t = await world();
+    const second = nextId();
+    // Its first fetch fails; then an older email of theirs is found pending (as a test can write it).
+    const row = await arrives(t, second, {}, [() => new Response('{}', { status: 500 })]);
+    await runDue(t, NOW);
+    expect(await ledgerRow(t, second)).toMatchObject({ attempts: 1 });
+    await ledgerAt(t, {
+      fromEmail: 'sam@example.test',
+      receivedAt: NOW - MIN,
+      outcome: 'pending',
+      accepted: true,
+      attempts: 1,
+    });
+    // The watch schedules round 2; its claim holds it.
+    await runDue(t, NOW + STEP + MIN);
+    expect(await ledgerRow(t, second)).toMatchObject({ attempts: 1, fetchGen: 1 });
+    const next = (await pendingJobs(t, 'supportInbound:ingest')).filter(
+      (j) => (j.args[0] as { inboundId: string }).inboundId === row._id,
+    );
+    expect(next.map((j) => j.args[0])).toEqual([{ inboundId: row._id, round: 2, gen: 1 }]);
+    // The generation it replaced: its watch, its claim and its fetch do nothing.
+    expect(await t.mutation(internal.supportInbound.watch, { inboundId: row._id, round: 2 })).toBe(
+      'done',
+    );
+    expect(
+      await t.mutation(internal.supportInbound.claimFetch, { inboundId: row._id, round: 2 }),
+    ).toBeNull();
+    const before = fetches.length;
+    await t.action(internal.supportInbound.ingest, { inboundId: row._id, round: 2 });
+    expect(fetches).toHaveLength(before);
+    expect(await ledgerRow(t, second)).toMatchObject({ attempts: 1, fetchGen: 1 });
+  });
+
+  test('filing checks again: an older email pending at filing puts the email off, its try given back', async () => {
+    const t = await world();
+    const second = nextId();
+    const row = await arrives(t, second);
+    expect(
+      await t.mutation(internal.supportInbound.claimFetch, { inboundId: row._id }),
+    ).toMatchObject({ emailId: second });
+    // Between the claim and the filing, an older pending email of theirs (no flow writes one this
+    // late; the guard holds whatever does).
+    const older = await ledgerAt(t, {
+      fromEmail: 'sam@example.test',
+      receivedAt: NOW - MIN,
+      outcome: 'pending',
+      accepted: true,
+      attempts: 1,
+    });
+    expect(
+      await t.mutation(internal.supportInbound.file, {
+        inboundId: row._id,
+        fetched: { kind: 'tooLarge' },
+      }),
+    ).toEqual({ outcome: 'held' });
+    expect(await ledgerRow(t, second)).toMatchObject({
+      outcome: 'pending',
+      attempts: 0,
+      fetchGen: 1,
+    });
+    expect(await tickets(t)).toEqual([]);
+    await t.run((ctx) => ctx.db.patch(older, { outcome: 'dropped', dropWhy: 'empty' }));
+    await runDue(t, NOW + 30 * MIN);
+    expect(await ledgerRow(t, second)).toMatchObject({ outcome: 'ticket', attempts: 1 });
   });
 });
 

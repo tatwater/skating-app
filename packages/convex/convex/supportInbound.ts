@@ -38,18 +38,23 @@ export const accept = internalMutation({
 
 /**
  * A fetch about to run: its try counted, or `null` when the row is no longer pending or has been put
- * off since (`gen`, absent on a chain that never was).
+ * off since (`gen`, absent on a chain that never was), or `held` behind its sender's older mail
+ * (`round`, the round it is put off in; absent: the first).
  */
 export const claimFetch = internalMutation({
-  args: { inboundId: v.id('supportInbound'), gen: v.optional(v.number()) },
-  handler: (ctx, { inboundId, gen }) => claimFetchImpl(ctx, inboundId, gen ?? 0),
+  args: {
+    inboundId: v.id('supportInbound'),
+    gen: v.optional(v.number()),
+    round: v.optional(v.number()),
+  },
+  handler: (ctx, { inboundId, gen, round }) => claimFetchImpl(ctx, inboundId, gen ?? 0, round ?? 1),
 });
 
 /** **File one fetched email** (`fileInbound`): its token's ticket, its chain's, or a new one. */
 export const file = internalMutation({
-  args: { inboundId: v.id('supportInbound'), fetched: fetchedArg },
-  handler: (ctx, { inboundId, fetched }): Promise<FileOutcome> =>
-    fileInbound(ctx, inboundId, fetched),
+  args: { inboundId: v.id('supportInbound'), fetched: fetchedArg, round: v.optional(v.number()) },
+  handler: (ctx, { inboundId, fetched, round }): Promise<FileOutcome> =>
+    fileInbound(ctx, inboundId, fetched, round ?? 1),
 });
 
 /** **The fetch's watch**: tried again about five minutes on, three times in all, then dropped. */
@@ -87,8 +92,10 @@ export const giveUp = internalMutation({
  * it. An answer too large to read is filed from the ledger's metadata. A fetch that fails is left
  * `pending` for its watch to try again (a 404 too: the email may not be readable yet) — except an id
  * that can never be fetched (`badId`) or a deployment with no inbound key (`unconfigured`), given up
- * at once — and a rate-limited one, put off without spending a try. `round` is the watch's round this fetch belongs to (absent: the first);
- * `gen` its generation (absent: never put off). Logs carry outcomes and error classes only.
+ * at once — and a rate-limited one, put off without spending a try. A tokenless email whose sender
+ * has older mail still pending is put off the same way, before its fetch (`held`). `round` is the
+ * watch's round this fetch belongs to (absent: the first); `gen` its generation (absent: never put
+ * off). Logs carry outcomes and error classes only.
  */
 export const ingest = internalAction({
   args: {
@@ -100,14 +107,23 @@ export const ingest = internalAction({
     const claim = await ctx.runMutation(internal.supportInbound.claimFetch, {
       inboundId,
       ...(gen !== 0 ? { gen } : {}),
+      ...(round !== 1 ? { round } : {}),
     });
     if (claim === null) return null;
+    if (claim === 'held') {
+      console.log('support inbound: held (older mail from its sender is still coming in)');
+      return null;
+    }
     const got = await fetchReceivedEmail(claim.emailId);
     if (got.ok || got.error === 'tooLarge') {
       const fetched = got.ok
         ? fetchedFrom(got.email, claim.fromEmail)
         : ({ kind: 'tooLarge' } as const);
-      const out = await ctx.runMutation(internal.supportInbound.file, { inboundId, fetched });
+      const out = await ctx.runMutation(internal.supportInbound.file, {
+        inboundId,
+        fetched,
+        ...(round !== 1 ? { round } : {}),
+      });
       console.log(
         `support inbound: ${out.outcome}${out.outcome === 'dropped' ? ` (${out.dropWhy})` : ''}${got.ok ? '' : ' (too large)'}`,
       );

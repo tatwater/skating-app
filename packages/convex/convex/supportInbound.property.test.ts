@@ -9,7 +9,9 @@
  *   those is one ledger row that names it;
  * - each filed email id is one ticket or one message, never two — including when a thread is full
  *   and a person's email opens a ticket of its own (D440), which runs prove with the per-ticket
- *   total lowered to one or two, so five emails reach it; no ticket holds more than the total.
+ *   total lowered to one or two, so five emails reach it; no ticket holds more than the total;
+ * - a sender's tokenless mail files in the order it arrived: each filed one's message is written no
+ *   earlier than the one before it from that sender.
  *
  * `fetch` is stubbed and the scheduler is driven by hand, as in `supportInbound.test.ts`; there is no
  * staff, so nothing is sent and the Resend meter counts received mail alone.
@@ -18,6 +20,8 @@
 import {
   INBOUND_FETCH_ATTEMPTS,
   INBOUND_PER_TICKET_TOTAL,
+  INBOUND_RATE_LIMIT_DEADLINE_MS,
+  INBOUND_RETRY_JITTER_MS,
   INBOUND_RETRY_MS,
   replyAddressFor,
 } from '@skating/core';
@@ -27,6 +31,7 @@ import { Webhook } from 'standardwebhooks';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { internal } from './_generated/api';
 import { RESEND_PROVIDER } from './lib/apiMeter';
+import { arrivedBefore } from './lib/supportInbound';
 import schema from './schema';
 
 /** The per-ticket total the filing reads: the real one, or lowered so a short run fills a thread. */
@@ -201,8 +206,13 @@ test('any sequence of deliveries, retries and fetch failures keeps the ledger, t
           expect(res.status).toBe(200);
           delivered.add(id);
         }
-        // Let every watch run out.
-        await runDue(Date.now() + (INBOUND_FETCH_ATTEMPTS + 1) * INBOUND_RETRY_MS);
+        // Let every watch run out. An email waiting its turn behind its sender's older mail is held
+        // at most to its deadline, and then gets its ordinary tries.
+        await runDue(
+          Date.now() +
+            INBOUND_RATE_LIMIT_DEADLINE_MS +
+            (INBOUND_FETCH_ATTEMPTS + 1) * (INBOUND_RETRY_MS + INBOUND_RETRY_JITTER_MS),
+        );
 
         const { ledger, tickets, messages, meter } = await t.run(async (ctx) => ({
           ledger: await ctx.db.query('supportInbound').collect(),
@@ -237,6 +247,19 @@ test('any sequence of deliveries, retries and fetch failures keeps the ledger, t
         for (const r of ledger) {
           if (r.outcome === 'dropped') expect(r.ticketId).toBeUndefined();
           else expect(tickets.some((x) => x._id === r.ticketId)).toBe(true);
+        }
+        // A sender's tokenless mail filed in arrival order: each one's message (found by the email's
+        // own id; one too large to read carries none, and is left out) written no earlier than the
+        // one before it from that sender.
+        for (const sender of senders) {
+          const filedAt = ledger
+            .filter((r) => r.fromEmail === sender && r.token === undefined && r.ticketId)
+            .sort((a, b) => (arrivedBefore(a, b) ? -1 : 1))
+            .flatMap((r) => {
+              const m = messages.find((x) => x.emailMessageId === `<${r.emailId}@x.test>`);
+              return m === undefined ? [] : [m.createdAt];
+            });
+          expect(filedAt).toEqual([...filedAt].sort((a, b) => a - b));
         }
       },
     ),

@@ -5125,8 +5125,9 @@ export default defineSchema({
     // Accept's bound on work: `eq` on `accepted: true` (optional, so not sparse: never a bare range)
     // and a `receivedAt` range (`lib/supportLookups.inboundAcceptedSince`).
     .index('by_accepted_received', ['accepted', 'receivedAt'])
-    // Per-sender caps: `eq` on a concrete address plus a `receivedAt` range
-    // (`lib/supportLookups.inboundFromSince`) — never a bare range over the optional address.
+    // Per-sender caps, and a sender's mail filing in arrival order: `eq` on a concrete address plus a
+    // `receivedAt` range (`lib/supportLookups.inboundFromSince`, `inboundFromBetween`) — never a bare
+    // range over the optional address.
     .index('by_from_received', ['fromEmail', 'receivedAt'])
     // Per-thread caps and a ticket's erasure: `eq` on a concrete ticket id
     // (`lib/supportLookups.inboundOfTicket`).

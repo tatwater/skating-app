@@ -14,13 +14,17 @@
  *   tried again, three times about five minutes apart (each email's own jitter added), then dropped
  *   (`fetchFailed`) with one staff alert. A fetch the provider rate-limited is put off without
  *   spending a try (`deferFetch`), for up to six hours from the email's arrival.
+ * - **A sender's order** (`holdForOlder`): a tokenless email waits, the same way and as long at
+ *   most, while an older one from its sender is still pending, so an answer never files ahead of the
+ *   email it answers.
  *
  * **Nothing here scales with user data.** Each mutation writes at most one ticket and its opening
  * message or one message, one ledger row or patch, one audit row (the automatic reopen) and one Inbox
- * item change, and reads bounded pages: the sender's day (≤ 20 rows), the ticket's day (≤ 20), the
- * day's tickets (≤ 150), the day's emails accepted for fetching (≤ 600 small rows, accept only), and
- * ten message ids of the chain (≤ 3 rows each). So
- * there is no large write to prove; the real-backend proof drives these at their caps.
+ * item change, and reads bounded pages: the sender's day (≤ 20 rows), the token's day and the
+ * ticket's day (≤ 20 each), the day's tickets (≤ 150), the day's emails accepted for fetching (≤ 600
+ * small rows, accept only), the sender's mail up to this email (≤ 21 rows, at the claim and again at
+ * filing), and ten message ids of the chain (≤ 3 rows each). So there is no large write to prove;
+ * the real-backend proof drives these at their caps.
  *
  * **Logs carry outcomes and classes only** — never an address, a name, a subject or a word. An inbound
  * email writes no `moderationActions` row, except the automatic reopen's, which has no actor.
@@ -76,6 +80,7 @@ import {
   inboundAcceptedSince,
   inboundByEmailId,
   inboundByMessageId,
+  inboundFromBetween,
   inboundFromSince,
   inboundOfTicket,
   inboundWithOutcomeSince,
@@ -349,20 +354,126 @@ export const FETCH_FAILED_ALERT = {
 /** A job's generation against the row's: absent on both (every job before a put-off) is `0`. */
 const genOf = (row: Doc<'supportInbound'>) => row.fetchGen ?? 0;
 
+/** The same round's fetch and its watch, as generation `gen`, `wait` from now. */
+async function scheduleRound(
+  ctx: MutationCtx,
+  row: Doc<'supportInbound'>,
+  round: number,
+  gen: number,
+  wait: number,
+): Promise<void> {
+  await ctx.scheduler.runAfter(wait, internal.supportInbound.ingest, {
+    inboundId: row._id,
+    round,
+    gen,
+  });
+  await ctx.scheduler.runAfter(
+    wait + watchAfter(row.emailId, round),
+    internal.supportInbound.watch,
+    { inboundId: row._id, round, gen },
+  );
+}
+
 /**
  * A fetch about to run: the row still `pending` and on this fetch's generation, its try counted.
- * `null` when it is not (filed, dropped, gone, or put off since): nothing to fetch.
+ * `null` when it is not (filed, dropped, gone, or put off since): nothing to fetch. `held` when an
+ * older email from its sender is still coming in ({@link holdForOlder}): put off, no try spent,
+ * nothing fetched.
  */
 export async function claimFetch(
   ctx: MutationCtx,
   inboundId: Id<'supportInbound'>,
   gen = 0,
-): Promise<{ emailId: string; fromEmail: string } | null> {
+  round = 1,
+): Promise<{ emailId: string; fromEmail: string } | 'held' | null> {
   const row = await ctx.db.get(inboundId);
   if (row === null || row.outcome !== 'pending' || row.fromEmail === undefined) return null;
   if (genOf(row) !== gen) return null;
+  if (await holdForOlder(ctx, row, round, { spent: false })) return 'held';
   await ctx.db.patch(inboundId, { attempts: row.attempts + 1 });
   return { emailId: row.emailId, fromEmail: row.fromEmail };
+}
+
+// ── A sender's mail, in arrival order ────────────────────────────────────────────────────────────
+//
+// **A sender's tokenless mail files in the order it arrived.** The chain match reads a parent by its
+// id **and its sender** (`ticketByChain`), so a parent is always an older row from the same sender;
+// filed first, an answer whose parent is still pending (put off by a rate limit, or merely being
+// fetched) would find no ticket on it and open a second one for the same conversation. So an email
+// with no token and no stray tag — the only mail the chain is tried for — is not filed while an older
+// row from its sender is still `pending`. It is put off as a rate limit puts it off: no try spent, a
+// new generation, looked at again after the usual watch, before anything is fetched. Checked twice,
+// at the fetch's claim (so no fetch is spent on a wait) and in the filing's own transaction.
+//
+// - **Older** is a strict total order ({@link arrivedBefore}): arrival, then creation, then id. A
+//   row waits only on rows before it, so no two can wait on each other, and the oldest pending one
+//   is never held.
+// - **The wait ends** when the older row settles, whatever its outcome (filed, set aside, dropped,
+//   given up) — and **is bounded** regardless: never past {@link INBOUND_RATE_LIMIT_DEADLINE_MS} from
+//   the email's own arrival, at which point it is fetched and filed as if nothing were pending. A
+//   row pending longer than a day is not waited on.
+// - **Mail carrying a token never waits**: the token finds its ticket whatever was filed first.
+// - **One bounded read**: the sender's rows from a day before this one's arrival through it, in the
+//   index's own order (arrival, then creation), at most {@link INBOUND_EMAILS_PER_SENDER_DAY} + 1.
+//   Accept admitted this row only while fewer than that cap of the sender's rows lay in the day
+//   before it, and every older row was in the ledger by then, so the read holds them all.
+
+type Ordered = Pick<Doc<'supportInbound'>, '_id' | '_creationTime' | 'receivedAt'>;
+
+/** Whether `a` arrived before `b`: arrival time, then creation, then id — never both ways. */
+export function arrivedBefore(a: Ordered, b: Ordered): boolean {
+  if (a.receivedAt !== b.receivedAt) return a.receivedAt < b.receivedAt;
+  if (a._creationTime !== b._creationTime) return a._creationTime < b._creationTime;
+  return a._id < b._id;
+}
+
+/** Whether an email takes its turn behind its sender's older mail: no token and no stray tag. */
+function waitsItsTurn(row: Doc<'supportInbound'>): boolean {
+  return row.token === undefined && row.strayTag !== true;
+}
+
+/** Whether an older email from the same sender is still `pending` (the one bounded read above). */
+async function olderPending(ctx: MutationCtx, row: Doc<'supportInbound'>): Promise<boolean> {
+  if (row.fromEmail === undefined) return false;
+  const mine = await inboundFromBetween(
+    ctx,
+    row.fromEmail,
+    row.receivedAt - INBOUND_DAY_MS,
+    row.receivedAt,
+    INBOUND_EMAILS_PER_SENDER_DAY + 1,
+  );
+  return mine.some((r) => r.outcome === 'pending' && arrivedBefore(r, row));
+}
+
+/**
+ * **Hold an email for an older one from its sender**, when it waits its turn, its deadline hasn't
+ * come and an older row is pending: the row moves to the next generation and the same round's fetch
+ * and watch are scheduled after the usual watch (five minutes and the email's jitter, never past the
+ * deadline), so the jobs it replaces find themselves stale. `spent` when the claim already counted
+ * this try (at filing): it is given back. `true` when held.
+ */
+async function holdForOlder(
+  ctx: MutationCtx,
+  row: Doc<'supportInbound'>,
+  round: number,
+  opts: { spent: boolean },
+): Promise<boolean> {
+  if (!waitsItsTurn(row)) return false;
+  const now = Date.now();
+  const deadline = row.receivedAt + INBOUND_RATE_LIMIT_DEADLINE_MS;
+  if (now >= deadline) return false;
+  if (!(await olderPending(ctx, row))) return false;
+  const gen = genOf(row) + 1;
+  const wait = Math.min(
+    INBOUND_RETRY_MS + inboundJitterMs(row.emailId, `hold:${gen}`),
+    deadline - now,
+  );
+  await ctx.db.patch(row._id, {
+    fetchGen: gen,
+    ...(opts.spent ? { attempts: Math.max(0, row.attempts - 1) } : {}),
+  });
+  await scheduleRound(ctx, row, round, gen, wait);
+  return true;
 }
 
 /**
@@ -438,16 +549,7 @@ export async function deferFetch(
     deferrals: deferrals + 1,
     fetchGen: gen,
   });
-  await ctx.scheduler.runAfter(wait, internal.supportInbound.ingest, {
-    inboundId: row._id,
-    round: args.round,
-    gen,
-  });
-  await ctx.scheduler.runAfter(
-    wait + watchAfter(row.emailId, args.round),
-    internal.supportInbound.watch,
-    { inboundId: row._id, round: args.round, gen },
-  );
+  await scheduleRound(ctx, row, args.round, gen, wait);
   return 'deferred';
 }
 
@@ -547,6 +649,7 @@ export function fetchedFrom(email: ReceivedEmail, fromEmail: string): FetchedEma
 
 export type FileOutcome =
   | { outcome: 'skipped' }
+  | { outcome: 'held' }
   | { outcome: 'ticket'; ticketId: Id<'supportTickets'> }
   | { outcome: 'threaded'; ticketId: Id<'supportTickets'>; reopened: boolean }
   | { outcome: 'dropped'; dropWhy: SupportInboundDropReason };
@@ -618,16 +721,24 @@ async function drop(
  * reopens it. A ticket past its day's cap drops the email (`threadFull`); a full one sends a person's
  * email to a new ticket of its own, with a fresh token and not marked stray, and drops automated mail
  * (`threadFull`; D440). An email with no words and no attachments is dropped (`empty`).
+ *
+ * Before any of it, the sender's older mail is checked again in this transaction (`round` is the
+ * fetch's): with one still pending the email settles nothing and is put off, its try given back
+ * (`held`; {@link holdForOlder}). The claim's check already held it, and an older row only ever
+ * settles, so this one is a guard: whatever comes to write the ledger, a tokenless email never
+ * files ahead of its sender's older pending mail.
  */
 export async function fileInbound(
   ctx: MutationCtx,
   inboundId: Id<'supportInbound'>,
   fetched: Fetched,
+  round = 1,
 ): Promise<FileOutcome> {
   const row = await ctx.db.get(inboundId);
   if (row === null || row.outcome !== 'pending' || row.fromEmail === undefined) {
     return { outcome: 'skipped' };
   }
+  if (await holdForOlder(ctx, row, round, { spent: true })) return { outcome: 'held' };
   const fromEmail = row.fromEmail;
   const now = Date.now();
   const email = fetched.kind === 'email' ? fetched : null;

@@ -150,6 +150,29 @@ export async function inboundFromSince(
 }
 
 /**
+ * The ledger's rows from one sender received from `since` through `through`, both included
+ * (`by_from_received`), at most `limit`, oldest first — in the index's own order, arrival then
+ * creation, which is the order a sender's mail files in (`lib/supportInbound`). An empty address
+ * reads nothing.
+ */
+export async function inboundFromBetween(
+  ctx: Reader,
+  fromEmail: string,
+  since: number,
+  through: number,
+  limit: number,
+): Promise<Doc<'supportInbound'>[]> {
+  const key = addressKey(fromEmail);
+  if (key === null || limit <= 0) return [];
+  return ctx.db
+    .query('supportInbound')
+    .withIndex('by_from_received', (q) =>
+      q.eq('fromEmail', key).gte('receivedAt', since).lte('receivedAt', through),
+    )
+    .take(limit);
+}
+
+/**
  * The ledger's rows carrying one reply token received at or after `since` (`by_token_received`), at
  * most `limit`, pending and settled alike — accept's per-token bound. `token` is optional on the
  * row, so the index is not sparse: a token that is not well-formed (`isThreadToken`) reads nothing,

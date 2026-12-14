@@ -206,7 +206,7 @@ dropped.
 | `accepted` | `true` once accept wrote it `pending`, whatever became of it after: what accept's own bound counts (§6.2). Absent on a row set aside at accept. |
 | `attempts` | How many of its ordinary tries the fetch has spent; a rate-limited try is given back. Required. |
 | `deferrals` | How many times a rate limit put the fetch off (§3.3); absent is none. |
-| `fetchGen` | The fetch chain's generation: each put-off starts a new one, and a job of an older one does nothing. Absent is `0`, the chain accept began. |
+| `fetchGen` | The fetch chain's generation: each put-off (a rate limit, or waiting for the sender's older mail, §5.2) starts a new one, and a job of an older one does nothing. Absent is `0`, the chain accept began. |
 
 | Index | Fields | What reads it |
 | --- | --- | --- |
@@ -215,7 +215,7 @@ dropped.
 | `by_received` | `receivedAt` | The 30-day purge, with both bounds. |
 | `by_outcome_received` | `outcome`, `receivedAt` | The day's global cap on emailed tickets (§6.2). |
 | `by_accepted_received` | `accepted`, `receivedAt` | Accept's own bound on work (§6.2): `eq(true)` on the optional flag, never a bare range. |
-| `by_from_received` | `fromEmail`, `receivedAt` | The per-sender caps: `eq` on a concrete address. |
+| `by_from_received` | `fromEmail`, `receivedAt` | The per-sender caps, and a sender's mail filing in arrival order (§5.2): `eq` on a concrete address. |
 | `by_ticket_received` | `ticketId`, `receivedAt` | The per-thread caps and a ticket's erasure: `eq` on a concrete ticket. |
 | `by_token_received` | `token`, `receivedAt` | One token's day at accept (§6.2), still-pending rows included: `eq` on a well-formed token, never a bare range. |
 
@@ -297,6 +297,8 @@ generation of the chain, so the jobs it replaced do nothing. The email is given 
 have passed since it arrived. A **404** is retried like any other failure (a just-received email
 may lag its webhook); only a **malformed id** or **no inbound key** on the deployment gives up at
 once. The staff alert names no number of tries, so it is true on every one of these paths.
+*Since the PR's review:* a tokenless email whose sender has older mail still pending is put off the
+same way before its fetch, with no try spent, until that mail settles (§5.2).
 
 ### §3.4 — The body: text only, capped
 
@@ -439,7 +441,13 @@ In order, first hit wins:
    from other senders carrying the same id can't crowd the real one out; the chain read is the
    `References`, the `In-Reply-To` and the email's own id; and the match needs the email's DMARC
    check not to have failed (`pass` or `unknown`), since a forged `From` is exactly what DMARC
-   fails. A token joins whatever the check said.
+   fails. A token joins whatever the check said. *Since the PR's review:* a sender's tokenless mail
+   files in the order it arrived, since an answer filed ahead of the email it answers finds no
+   ticket on it and opens a second one. An email with no token and no stray tag is not filed while
+   an older row from the same sender (arrival, then creation, then id: one strict order) is still
+   pending; it is put off as a rate limit puts it off, before its fetch, and looked at again after
+   the usual watch. The wait ends when the older row settles, however, and never runs past six
+   hours from the email's own arrival.
 3. **Neither.** A new ticket.
 
 ### §5.3 — When the token is missing, wrong, or carried by someone else
@@ -1238,6 +1246,13 @@ sections above say what is now true.
   through a new index on the token (§6.2). The cap on tickets opened still never holds an answer by
   token, and the filing-time checks are unchanged. The staff alert no longer says answers always
   come in.
+- **A follow-up opened a second ticket** when it was filed before the email it answered: the
+  parent's row was still pending (put off by a rate limit, or just being fetched), so the chain found
+  no ticket on it. A sender's tokenless mail now files in arrival order (§5.2). The check sits at
+  the fetch's claim, so no fetch is spent on a wait, and again in the filing's transaction, where it
+  is a guard: an older row only ever settles, so a claim that found none pending stays right. A wait
+  reads at most 21 of the sender's rows, puts the email off with no try spent and a new generation,
+  and ends at the older row's settling or six hours from the email's arrival, whichever comes first.
 
 **What the first real delivery on dev must prove,** since no doc settles it: the secret's format and
 the timestamp tolerance; retry and duplicate behavior after a 2xx; size limits; whether `+`
