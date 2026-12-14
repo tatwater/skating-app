@@ -919,6 +919,32 @@ describe('where an app ticket’s reply may have gone is on its row exactly whil
     expect((await rowOf(w, out.messageId)).status).toBe('sent');
   });
 
+  test('the send’s record of a Clerk address lands only on its own claim, and only for a plausible one', async () => {
+    const w = await world();
+    await w.t.run((ctx) => ctx.db.patch(w.skater.id, { email: undefined, emailKey: undefined }));
+    const { messageId, claim } = await claimed(w, await w.appTicket());
+    const claimedAt = claim?.claimedAt as number;
+    expect((await rowOf(w, messageId)).recipientEmail).toBeUndefined();
+    // Another claim's stamp, and an address that keys to nothing: nothing recorded.
+    await w.t.mutation(internal.support.replyRecipient, {
+      messageId,
+      claimedAt: claimedAt - 1,
+      recipient: 'sam@example.test',
+    });
+    await w.t.mutation(internal.support.replyRecipient, {
+      messageId,
+      claimedAt,
+      recipient: 'Sam <sam@example.test>',
+    });
+    expect((await rowOf(w, messageId)).recipientEmail).toBeUndefined();
+    await w.t.mutation(internal.support.replyRecipient, {
+      messageId,
+      claimedAt,
+      recipient: 'Sam@Example.test',
+    });
+    expect((await rowOf(w, messageId)).recipientEmail).toBe('sam@example.test');
+  });
+
   test('the watch’s outcome-unknown keeps it, so the person’s answer to that reply is in their export', async () => {
     const w = await world();
     const ticketId = await w.appTicket();
