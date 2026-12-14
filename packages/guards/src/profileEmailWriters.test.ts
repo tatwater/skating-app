@@ -49,7 +49,7 @@ const OTHER_EMAIL: Record<string, string> = {
     'the ledger row’s outcome and message id; its `email` is the fetched email, read',
   'profiles.ts:setChannelPrefs': 'the email channel switch, `channelPrefs.email`',
   'profiles.ts:unsubscribeEmailBySecret': 'the email channel switch, `channelPrefs.email`',
-  'support.ts:claimReply': 'a staff reply’s send state',
+  'support.ts:claimReply': 'a staff reply’s send state and where it may go (`recipientEmail`)',
 };
 
 function sources(dir: string): string[] {

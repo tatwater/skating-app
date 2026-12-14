@@ -31,6 +31,7 @@ import {
   ownAddressRefusal,
   SUPPORT_REPLY_FOOTER,
   SUPPORT_REPLY_FOOTER_ANSWERABLE,
+  SEND_ACTION_LIMIT_MS,
   SUPPORT_REPLY_SUBJECT,
   senderLooksAutomated,
   supportUndoRefusal,
@@ -73,12 +74,18 @@ type Sent = {
 };
 const sent: Sent[] = [];
 let clerkAddresses: Record<string, string> = {};
+/** Run as a send reaches Resend, before it is answered: what the row says while the email leaves. */
+let beforeSend: (() => Promise<void>) | null = null;
+/** Resend's answer to a send: accepted unless a test says otherwise. */
+let resendStatus = 200;
 
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date'] });
   vi.setSystemTime(NOW);
   sent.length = 0;
   clerkAddresses = {};
+  beforeSend = null;
+  resendStatus = 200;
   vi.stubEnv('RESEND_API_KEY', 're_test_placeholder');
   vi.stubEnv('RESEND_FROM_EMAIL', 'gli@example.test');
   vi.stubEnv('SUPPORT_FROM_EMAIL', SUPPORT_FROM);
@@ -91,6 +98,8 @@ beforeEach(() => {
     vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
       const url = String(input instanceof Request ? input.url : input);
       if (url === 'https://api.resend.com/emails') {
+        await beforeSend?.();
+        if (resendStatus !== 200) return new Response('{}', { status: resendStatus });
         sent.push(JSON.parse(String(init?.body)) as Sent);
         return new Response('{"id":"x"}', { status: 200 });
       }
@@ -801,6 +810,121 @@ describe('one key for an account’s own address', () => {
     const row = await w.t.run((ctx) => ctx.db.get(named));
     expect(row?.status).toBe('sent');
     expect(row?.recipientEmail).toBeUndefined();
+  });
+});
+
+describe('where an app ticket’s reply may have gone is on its row exactly while it may have', () => {
+  /** A reply written and its window run, then claimed: the send's first step, alone. */
+  const claimed = async (w: Awaited<ReturnType<typeof world>>, ticketId: Id<'supportTickets'>) => {
+    const out = await w.admin.as.mutation(api.support.reply, {
+      ticketId,
+      body: 'Could you try again?',
+    });
+    vi.setSystemTime(out.sendAfter + 1);
+    const claim = await w.t.mutation(internal.support.claimReply, { messageId: out.messageId });
+    return { messageId: out.messageId, claim };
+  };
+  const rowOf = (w: Awaited<ReturnType<typeof world>>, id: Id<'supportMessages'>) =>
+    w.t.run((ctx) => ctx.db.get(id)) as Promise<Doc<'supportMessages'>>;
+
+  test('the claim records the mirror’s key, before any send starts', async () => {
+    const w = await world();
+    const { messageId } = await claimed(w, await w.appTicket());
+    const row = await rowOf(w, messageId);
+    expect(row.status).toBe('settling');
+    expect(row.recipientEmail).toBe('sam@example.test');
+  });
+
+  test('an address the send learns from Clerk is recorded before the email leaves', async () => {
+    const w = await world();
+    await w.t.run((ctx) => ctx.db.patch(w.skater.id, { email: undefined, emailKey: undefined }));
+    clerkAddresses = { skater: ' Sam@Example.TEST' };
+    const ticketId = await w.appTicket();
+    const out = await w.admin.as.mutation(api.support.reply, { ticketId, body: 'Hi' });
+    vi.setSystemTime(out.sendAfter + 1);
+    let whileLeaving: string | undefined;
+    beforeSend = async () => {
+      whileLeaving = (await rowOf(w, out.messageId)).recipientEmail;
+    };
+    await w.t.action(internal.support.sendReply, { messageId: out.messageId });
+    expect(whileLeaving).toBe('sam@example.test');
+    expect((await rowOf(w, out.messageId)).status).toBe('sent');
+  });
+
+  test('the watch’s outcome-unknown keeps it, so the person’s answer to that reply is in their export', async () => {
+    const w = await world();
+    const ticketId = await w.appTicket();
+    const { messageId, claim } = await claimed(w, ticketId);
+    // The send never reports back; the watch gives up on it once no action could still be running.
+    vi.setSystemTime(Date.now() + SEND_ACTION_LIMIT_MS + 1);
+    await w.t.mutation(internal.support.watchReply, { messageId, attempt: 1 });
+    const row = await rowOf(w, messageId);
+    expect(row).toMatchObject({ status: 'failed', failedWhy: 'outcomeUnknown' });
+    expect(row.recipientEmail).toBe('sam@example.test');
+    // It reached them after all, and they answered it.
+    vi.setSystemTime(Date.now() + 60_000);
+    const filed = await w.answer({
+      emailId: 'em_unknown_answer',
+      from: 'SAM@example.test',
+      to: claim?.threading?.replyTo as string,
+      messageId: '<unknown-answer@mail.example.test>',
+      body: 'Yes, that fixed it',
+    });
+    expect(filed).toMatchObject({ outcome: 'threaded', ticketId });
+    const bundle = await w.t.query(internal.dataExport.collect, { userId: w.skater.id });
+    const [exported] = bundle.supportTickets;
+    expect(exported?.replies).toEqual([
+      { body: 'Could you try again?', sentAt: null, delivery: 'unknown' },
+    ]);
+    expect(exported?.answers).toEqual([
+      { body: 'Yes, that fixed it', receivedAt: expect.any(Number) },
+    ]);
+  });
+
+  test('an outcome the send can’t know keeps it too', async () => {
+    const w = await world();
+    resendStatus = 500;
+    const { row } = await w.reply(await w.appTicket());
+    expect(row).toMatchObject({ status: 'failed', failedWhy: 'outcomeUnknown' });
+    expect(row.recipientEmail).toBe('sam@example.test');
+  });
+
+  test('a send known not to have left clears it: refused by the provider, or unconfigured', async () => {
+    const w = await world();
+    resendStatus = 422;
+    const refused = await w.reply(await w.appTicket());
+    expect(refused.row).toMatchObject({ status: 'failed', failedWhy: 'sendFailed' });
+    expect(refused.row.recipientEmail).toBeUndefined();
+
+    resendStatus = 200;
+    const { messageId } = await claimed(w, await w.appTicket('Another'));
+    expect((await rowOf(w, messageId)).recipientEmail).toBe('sam@example.test');
+    // The sender went away between the write and the send: nothing left.
+    vi.stubEnv('SUPPORT_FROM_EMAIL', '');
+    await w.t.mutation(internal.support.replyFailed, {
+      messageId,
+      claimedAt: (await rowOf(w, messageId)).sentAt as number,
+      why: 'unconfigured',
+    });
+    const unconfigured = await rowOf(w, messageId);
+    expect(unconfigured).toMatchObject({ status: 'failed', failedWhy: 'unconfigured' });
+    expect(unconfigured.recipientEmail).toBeUndefined();
+  });
+
+  test('a claim let go (Clerk couldn’t say) leaves nothing recorded', async () => {
+    const w = await world();
+    const ticketId = await w.appTicket();
+    const out = await w.admin.as.mutation(api.support.reply, { ticketId, body: 'Hi' });
+    vi.setSystemTime(out.sendAfter + 1);
+    const claim = await w.t.mutation(internal.support.claimReply, { messageId: out.messageId });
+    await w.t.mutation(internal.support.releaseClaim, {
+      messageId: out.messageId,
+      claimedAt: claim?.claimedAt as number,
+    });
+    const row = await rowOf(w, out.messageId);
+    expect(row.status).toBe('settling');
+    expect(row.sentAt).toBeUndefined();
+    expect(row.recipientEmail).toBeUndefined();
   });
 });
 

@@ -5053,13 +5053,16 @@ export default defineSchema({
      */
     clientKey: v.optional(v.string()),
     /**
-     * **Where an app ticket's answerable reply went** (B06, answers out): the recipient's address in
-     * core's `emailKeyOf` form, at most `MAX_EMAIL_ADDRESS_LENGTH`, written by the send's outcome
-     * (`support.replySent`, or `replyFailed` when it may have gone) on a reply that carried the
-     * ticket's reply address — so an answer emailed back can be told "from this address" or "from a
-     * different address" (`lib/supportThread.inboundSenders`). Only there: an app ticket stores no
-     * address otherwise, and an emailed ticket's replies go to its `fromEmail`. PII: served by no
-     * read and in no export, erased with the message.
+     * **Where an app ticket's answerable reply may have gone** (B06, answers out): the recipient's
+     * address in core's `emailKeyOf` form, at most `MAX_EMAIL_ADDRESS_LENGTH`, on a reply that carries
+     * the ticket's reply address — written once the address is known and before the email can leave
+     * (`support.claimReply` for a mirrored address, `replyRecipient` for one the send learns from
+     * Clerk), kept when it is sent or its outcome is unknown, cleared when the send is known not to
+     * have left (`replyFailed`, `releaseClaim`): present exactly when the email may have reached them.
+     * So an answer emailed back can be told "from this address" or "from a different address"
+     * (`lib/supportThread.inboundSenders`). Only there: an app ticket stores no address otherwise,
+     * and an emailed ticket's replies go to its `fromEmail`. PII: served by no read and in no export,
+     * erased with the message.
      */
     recipientEmail: v.optional(v.string()),
     // ── An inbound message's own (B06); absent on a note or a reply ──

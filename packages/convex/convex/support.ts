@@ -550,7 +550,11 @@ type ReplyClaim = {
    * ticket stores. `null` with the variable unset: the reply goes as it always has.
    */
   threading: ReplyThreading | null;
-  /** Record where it went on the reply (`recipientEmail`): an app ticket's answerable reply only. */
+  /**
+   * Record where it went on the reply (`recipientEmail`): an app ticket's answerable reply only. The
+   * claim records it when it knows the address (the profile's mirror); the send, when it learns it
+   * from Clerk, before the email leaves ({@link replyRecipient}).
+   */
   recordRecipient: boolean;
 };
 
@@ -606,15 +610,25 @@ export const claimReply = internalMutation({
       threading = replyThreadingFor(ticket, support, token);
     }
     const claimedAt = Date.now();
-    await ctx.db.patch(messageId, { sentAt: claimedAt });
+    const email = emailed ? (ticket.fromEmail ?? null) : (profile?.email ?? null);
+    const recordRecipient = !emailed && threading !== null;
+    // **Where it may go, recorded before it can go** (B06): with the address known here, the key is
+    // on the row from the claim on — so a reply the watch later marks `outcomeUnknown` still says
+    // where it may have reached, and the person's answer to it is theirs (`inboundSenders`). A
+    // definite failure clears it (`replyFailed`); nothing else does.
+    const key = recordRecipient ? recipientKey(email ?? undefined) : null;
+    await ctx.db.patch(messageId, {
+      sentAt: claimedAt,
+      ...(key !== null ? { recipientEmail: key } : {}),
+    });
     return {
       body: message.body,
-      email: emailed ? (ticket.fromEmail ?? null) : (profile?.email ?? null),
+      email,
       clerkUserId: emailed ? null : (ticket.clerkUserId ?? profile?.clerkUserId ?? null),
       seed,
       claimedAt,
       threading,
-      recordRecipient: !emailed && threading !== null,
+      recordRecipient,
     };
   },
 });
@@ -654,7 +668,26 @@ export const replySent = internalMutation({
   },
 });
 
-/** The claimed reply didn't go: `failed`, with its class (never the provider's words or an address). */
+/**
+ * **Where a claimed reply is about to go**, learned by the send from Clerk (B06): recorded as the
+ * claim records a mirror's, before the email leaves, so a send that never reports back still leaves
+ * the row saying where it may have reached. Only while the claim is still settling.
+ */
+export const replyRecipient = internalMutation({
+  args: { messageId: v.id('supportMessages'), claimedAt: v.number(), recipient: v.string() },
+  handler: async (ctx, { messageId, claimedAt, recipient }) => {
+    const message = await ctx.db.get(messageId);
+    if (message?.status !== 'settling' || message.sentAt !== claimedAt) return;
+    const key = recipientKey(recipient);
+    if (key !== null) await ctx.db.patch(messageId, { recipientEmail: key });
+  },
+});
+
+/**
+ * The claimed reply didn't go: `failed`, with its class (never the provider's words or an address).
+ * `recipientEmail` is then present exactly when the email may have been delivered: kept (or set) for
+ * `outcomeUnknown`, cleared for every failure known not to have left.
+ */
 export const replyFailed = internalMutation({
   args: {
     messageId: v.id('supportMessages'),
@@ -666,15 +699,16 @@ export const replyFailed = internalMutation({
   handler: async (ctx, { messageId, claimedAt, why, recipient }) => {
     const message = await ctx.db.get(messageId);
     if (!claimAnswerable(message, claimedAt)) return;
+    const unknown = why === 'outcomeUnknown';
     // It may have reached them, and they may answer: where it went is kept as for a sent reply.
-    const key = why === 'outcomeUnknown' ? recipientKey(recipient) : null;
+    const key = unknown ? recipientKey(recipient) : null;
     // An unknown outcome keeps the claim's stamp, as the watch's mark does (a later answer from that
-    // claim may still say how it went); a definite failure clears it.
+    // claim may still say how it went); a definite failure clears it, and where it would have gone.
     await ctx.db.patch(messageId, {
       status: 'failed',
       failedWhy: why,
-      sentAt: why === 'outcomeUnknown' ? claimedAt : undefined,
-      ...(key !== null ? { recipientEmail: key } : {}),
+      sentAt: unknown ? claimedAt : undefined,
+      ...(key !== null ? { recipientEmail: key } : unknown ? {} : { recipientEmail: undefined }),
     });
   },
 });
@@ -690,7 +724,8 @@ export const releaseClaim = internalMutation({
   handler: async (ctx, { messageId, claimedAt }) => {
     const message = await ctx.db.get(messageId);
     if (message?.status !== 'settling' || message.sentAt !== claimedAt) return;
-    await ctx.db.patch(messageId, { sentAt: undefined });
+    // Nothing left: no stamp, and nowhere it went.
+    await ctx.db.patch(messageId, { sentAt: undefined, recipientEmail: undefined });
   },
 });
 
@@ -798,6 +833,15 @@ export const sendReply = internalAction({
         why: 'noAddress',
       });
       return;
+    }
+    // An address learned from Clerk is recorded before the email can leave, as the claim records a
+    // mirror's: from here on it may reach them.
+    if (claim.recordRecipient && claim.email === null) {
+      await ctx.runMutation(internal.support.replyRecipient, {
+        messageId,
+        claimedAt: claim.claimedAt,
+        recipient: to,
+      });
     }
     // Resend's idempotency key, from the message's id: a repeat of this reply within Resend's 24 hours
     // (the watch's send of a reply never claimed, a send that lost its answer) is refused by Resend.
