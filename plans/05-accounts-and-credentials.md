@@ -34,8 +34,8 @@ Legend: ✅ set up · ⬜ not yet · ❔ unknown · 🚫 deliberately not · �
 | **GitHub** — the repo, Actions, Greptile app | CI, review | ✅ | — | Actions secret `FONTAWESOME_NPM_AUTH_TOKEN` | Greptile reviews are metered — one PR per phase |
 | **FontAwesome Pro** 💰 one seat | icons | ✅ | — | npm token in `~/.npmrc` (local) + EAS envs + the Actions secret | [`docs/fontawesome-pro.md`](../docs/fontawesome-pro.md); the one recurring paid line item |
 | **Figma** | the design system | ✅ | — | — | exports via the SVG pipeline; no key in the repo |
-| **Resend** | transactional email | ✅ dev, 2026-09-11 | ⬜ prod needs its own key | `RESEND_API_KEY` + `RESEND_FROM_EMAIL` + `OPERATOR_ALERT_EMAIL` on Convex | sending domain `skating.teaganatwater.com`, CNAME-verified — **no MX, on purpose** (§ 3d) |
-| **Squarespace** — DNS for `teaganatwater.com` | Resend's CNAMEs | ✅ | — | — | founder, 2026-09-17; the place to look when mail stops verifying |
+| **Resend** 💰 Pro — Gli's own team | transactional email out; support email in (Phase B06) | ✅ dev, 2026-09-11; Pro since 2026-12-14 (no daily cap; a monthly quota, number unverified, that sent and received mail both count toward) | ⬜ prod needs its own keys | `RESEND_API_KEY` (Sending Access) + `RESEND_INBOUND_API_KEY` (All Access, the inbound ingest only) + `RESEND_FROM_EMAIL` + `SUPPORT_FROM_EMAIL` + `SUPPORT_REPLY_TO_EMAIL` + `OPERATOR_ALERT_EMAIL` on Convex | three domains: `skate.report`, `updates.skate.report`, `post.skate.report`; the root and `post.` receive (§ 3d). Dev and prod share the one account |
+| **Vercel** — DNS for `skate.report` | the domain's registration and every mail record (Resend's DKIM TXT, the `send` / `rsend` CNAMEs, the receiving MX, DMARC) | ✅ | — | — | the domain is registered at Vercel and its DNS lives there; the place to look when mail stops verifying. The old sending domain, `skating.teaganatwater.com` (DNS at Squarespace), was deleted from Resend by 2026-12-14 and carries no mail for the app |
 
 ### Infrastructure we operate
 
@@ -97,11 +97,12 @@ Read by running functions only; `.env.local` values are read by the CLI, never b
 | `EXPO_ACCESS_TOKEN` | ✅ | ⬜ | **yes** |
 | `ORS_API_KEY` | ✅ | ⬜ | **yes** |
 | `GEOAPIFY_API_KEY` | ⬜ owed — once the founder creates the account; absent reads as `off` | ⬜ at cutover | **yes** |
-| `RESEND_API_KEY` | ✅ | ⬜ prod key | **yes** |
-| `RESEND_FROM_EMAIL` | ✅ `Gli Updates <updates@skating.teaganatwater.com>` | ⬜ | no |
+| `RESEND_API_KEY` | ✅ the "Dev Send" key: **Sending Access**, all domains. Never widened; reading received mail has its own key, below | ⬜ prod key | **yes** |
+| `RESEND_INBOUND_API_KEY` | ✅ 2026-12-14 — a second key, **All Access** (Resend offers only All Access or Sending Access), for fetching received email. Convex only: never in a local env file, on Vercel or in EAS. Read only by the inbound ingest, `convex/lib/resendInbound.ts` (lands in B06-2); a guard in `packages/guards` fails if any other file reads it. An All Access key can also send and manage the account, and since dev and prod share one Resend account it can fetch any email received on it — which is why its reader is fenced | ⬜ its own key at cutover | **yes** |
+| `RESEND_FROM_EMAIL` | ✅ an address at `updates.skate.report`, as set up 2026-12-14 | ⬜ | no |
 | `OPERATOR_ALERT_EMAIL` | ✅ | ⬜ | no |
-| `SUPPORT_FROM_EMAIL` | ⬜ owed — the founder sets it (an address at the sending domain; B01-5f, D284); absent, a support reply reads `failed`, never sent from `RESEND_FROM_EMAIL` | ⬜ | no |
-| `SUPPORT_REPLY_TO_EMAIL` | ✅ 2026-11-23 — optional: the mailbox a skater's answer to a support reply goes to (sent as the reply's reply-to); unset, blank or not one address, a reply goes with no reply-to, and sending doesn't wait on it | ⬜ | no |
+| `SUPPORT_FROM_EMAIL` | ✅ 2026-12-14 — `Gli Support <support@skate.report>`, as set up that day (B01-5f, D284); absent, a support reply reads `failed`, never sent from `RESEND_FROM_EMAIL`. No real reply has gone end to end yet (backlog row In1) | ⬜ | no |
+| `SUPPORT_REPLY_TO_EMAIL` | ✅ 2026-11-23; since 2026-12-14 a `+dev` form of the support address — optional: the mailbox a skater's answer to a support reply goes to (sent as the reply's reply-to); unset, blank or not one address, a reply goes with no reply-to, and sending doesn't wait on it | ⬜ | no |
 | `STRAVA_CLIENT_ID` · `STRAVA_CLIENT_SECRET` | ✅ | ⬜ | id no · secret **yes** |
 | `GOOGLE_PHOTOS_CLIENT_ID` · `GOOGLE_PHOTOS_CLIENT_SECRET` | ✅ 2026-09-28 | ⬜ | id no · secret **yes** |
 | `WEB_APP_URL` | ✅ the Vercel deployment URL | ⬜ the prod URL | no |
@@ -244,13 +245,30 @@ the next open, and the person the email channel serves is exactly the one not op
 Prod needs its own endpoint (`diligent-guanaco-965.convex.site`) and its own secret; neither
 carries over.
 
-### 3d. Resend — CNAME-verified, and there is deliberately no MX record
+### 3d. Resend — three domains at `skate.report`, and two of them receive (2026-12-14)
 
-The sending domain is verified through Resend's CNAME flow, which serves the MX and SPF from their
-side; adding an MX at the same name would break the CNAME. The full checklist is
-[`phases/07-operator-surface.md`](./phases/07-operator-surface.md) § *Resend checklist*. All three
-email vars ship unset on a fresh deployment on purpose — `lib/resend.ts` logs and returns rather
-than blocking every deploy on a founder task.
+Mail moved to `skate.report` (DNS at Vercel, § 1). Resend holds three domains, each set up by its
+*Auto Configure*: a TXT `resend._domainkey` and the CNAMEs `send` / `rsend`, on the name or its
+subdomain:
+
+- **`skate.report`**, the root — support sends from here (`SUPPORT_FROM_EMAIL`), and it **receives**;
+- **`updates.skate.report`** — notifications send from here (`RESEND_FROM_EMAIL`);
+- **`post.skate.report`** — also **receives**.
+
+**There is an MX record now**, on the root and on `post.`: `10 receive.forge.rmta.net`, checked with
+`dig`. Resend receives for **every address** at a receiving domain, not only the support address;
+the code acts on the support address alone and ignores the rest without storing it (Phase B06 §3.2).
+Received mail counts toward Resend's quota the moment it arrives, before our code runs.
+
+**DMARC** on the root and on `post.` is `v=DMARC1; p=none;` with **no report address** (`rua`): a
+report mailed to an address on a receiving domain would arrive as inbound mail and count against the
+quota.
+
+The old domain, `skating.teaganatwater.com` (CNAME-verified, no MX, DNS at Squarespace; its
+checklist was [`phases/07-operator-surface.md`](./phases/07-operator-surface.md) § *Resend
+checklist*), was deleted from Resend by 2026-12-14. The email variables still ship unset on a fresh
+deployment on purpose — `lib/resend.ts` logs and returns rather than blocking every deploy on a
+founder task.
 
 ### 3e. Fly — secrets are staged, and that is the finished state
 
@@ -270,7 +288,9 @@ Every line is a provisioning act, not code; the ordered checklist is
    key in the `production` EAS environment and on Vercel; its own webhook endpoint + secret.
 2. **Convex** — the first `convex deploy` (needs a deploy key); every § 2a variable on prod; the
    `--prod` corpus load and `backfillCells`.
-3. **Resend** — a prod API key; the three email vars.
+3. **Resend** — a prod sending key and its own inbound key (`RESEND_INBOUND_API_KEY`, never dev's);
+   the email variables (`RESEND_FROM_EMAIL`, `SUPPORT_FROM_EMAIL`, `SUPPORT_REPLY_TO_EMAIL`,
+   `OPERATOR_ALERT_EMAIL`), and Phase B06's inbound webhook and its variables when they land.
 4. **Cloudflare R2** — `upload-r2.sh … prod/<key>` for each of the four archives (regional, world,
    bathymetry, imagery base) or reuse the dated `dev/` objects, then all four URLs per surface on
    Vercel and in EAS `production`; a Cloudflare zone for the custom domain (`upload.sh --prod` is
