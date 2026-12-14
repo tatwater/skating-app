@@ -3,7 +3,7 @@ import { api } from '@skating/convex/api';
 import { MAX_FEEDBACK_LENGTH } from '@skating/core';
 import { useRouter, useRouterState } from '@tanstack/react-router';
 import { useMutation } from 'convex/react';
-import { useRef, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 
 import { bucketFeedbackLength, useAnalytics } from '@/lib/analytics';
 import { APP_VERSION, supportContext } from '@/lib/supportContext';
@@ -61,7 +61,9 @@ export function useFeedback(): {
   /** A send went through and closed its dialog: clear the words once it has faded, not mid-fade. */
   const clearOnClose = useRef(false);
 
-  const setOpen = (next: boolean) => {
+  // Refs and state setters only, so it — and `request` — keep one identity across renders: the
+  // host hands `request` to both menus without redrawing them on every keystroke.
+  const setOpen = useCallback((next: boolean) => {
     if (next && !openRef.current) {
       opening.current += 1;
       // Opened again before the last close finished fading: the sent words still go.
@@ -72,7 +74,8 @@ export function useFeedback(): {
     }
     openRef.current = next;
     setOpenState(next);
-  };
+  }, []);
+  const request = useCallback(() => setOpen(true), [setOpen]);
 
   const onLake = waterIdOf(location.pathname) !== null;
   const hazardHref = onLake
@@ -119,7 +122,7 @@ export function useFeedback(): {
   };
 
   return {
-    request: () => setOpen(true),
+    request,
     dialog: {
       open,
       onOpenChange: setOpen,

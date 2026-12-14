@@ -28,6 +28,7 @@ vi.mock('../../theme-provider', () => ({
 
 import { NO_OTHER_TABS, setUnsavedChannelForTests } from '@/lib/unsavedElsewhere';
 import { PHONE_QUERY, useIsPhone } from '@/lib/usePhoneLayout';
+import { FeedbackHost } from '../feedback/FeedbackHost';
 import { GlobalSearch } from '../GlobalSearch';
 import { LatestFrame } from '../latest/LatestFrame';
 import { LatestPhoneBar } from './LatestPhoneBar';
@@ -89,7 +90,7 @@ describe('useIsPhone', () => {
 describe('PhoneChrome', () => {
   it('opens New report over this page from the tab bar, and records the door', () => {
     fakes.location = { pathname: '/latest', searchStr: '?report=r1' };
-    render(<PhoneChrome live={false} />);
+    render(<PhoneChrome live={false} />, { wrapper: FeedbackHost });
     fireEvent.click(screen.getByRole('button', { name: 'New report' }));
     expect(fakes.capture).toHaveBeenCalledWith('report_sheet_opened', { entry: 'phone_tab' });
     expect(fakes.push).toHaveBeenCalledWith(
@@ -100,7 +101,7 @@ describe('PhoneChrome', () => {
   });
 
   it('routes a plain press on a tab in the app; a modified one is the browser’s', () => {
-    render(<PhoneChrome live={false} />);
+    render(<PhoneChrome live={false} />, { wrapper: FeedbackHost });
     fireEvent.click(screen.getByRole('link', { name: 'Latest' }));
     expect(fakes.push).toHaveBeenCalledWith('/latest');
     fakes.push.mockClear();
@@ -109,7 +110,7 @@ describe('PhoneChrome', () => {
   });
 
   it('mounts the overlays only while live', () => {
-    const { rerender } = render(<PhoneChrome live={false} />);
+    const { rerender } = render(<PhoneChrome live={false} />, { wrapper: FeedbackHost });
     expect(screen.queryByRole('button', { name: 'Your account' })).toBeNull();
     expect(screen.queryByRole('button', { name: /Notifications/ })).toBeNull();
     rerender(<PhoneChrome live />);
@@ -118,7 +119,7 @@ describe('PhoneChrome', () => {
   });
 
   it('closes an open overlay when the page changes, live only', () => {
-    const { rerender } = render(<PhoneChrome live />);
+    const { rerender } = render(<PhoneChrome live />, { wrapper: FeedbackHost });
     act(() => useChromeStore.getState().setOverlay('avatar'));
     fakes.location = { pathname: '/latest', searchStr: '' };
     rerender(<PhoneChrome live />);
@@ -152,7 +153,7 @@ describe('PhoneMenuSheet', () => {
 
   it('shows who you are, Moderation in a new tab, and goes where a row says', () => {
     open();
-    render(<PhoneMenuSheet />);
+    render(<PhoneMenuSheet />, { wrapper: FeedbackHost });
     expect(screen.getByText('@kdonovan')).toBeInTheDocument();
     expect(screen.getByRole('link', { name: /Moderation/ })).toHaveAttribute('target', '_blank');
     fireEvent.click(screen.getByRole('link', { name: 'Your profile' }));
@@ -162,7 +163,7 @@ describe('PhoneMenuSheet', () => {
 
   it('signs out through the draft guard (nothing to lose: straight out)', async () => {
     open();
-    render(<PhoneMenuSheet />);
+    render(<PhoneMenuSheet />, { wrapper: FeedbackHost });
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: 'Sign out' }));
     });
@@ -184,7 +185,7 @@ describe('PhoneMenuSheet', () => {
     };
     fakes.location = { pathname: '/latest', searchStr: '?report=r1' };
     open();
-    render(<PhoneMenuSheet />);
+    render(<PhoneMenuSheet />, { wrapper: FeedbackHost });
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: 'Sign out' }));
     });
@@ -195,7 +196,7 @@ describe('PhoneMenuSheet', () => {
 
   it('has Send feedback right after About, a button and not a link (it opens a dialog)', () => {
     open();
-    render(<PhoneMenuSheet />);
+    render(<PhoneMenuSheet />, { wrapper: FeedbackHost });
     const nav = screen.getByRole('navigation', { name: 'Your account' });
     const rows = [...nav.querySelectorAll('a, button')].map((r) => r.textContent);
     expect(rows.slice(0, 4)).toEqual(['Your profile', 'Settings', 'About Gli', 'Send feedback']);
@@ -205,7 +206,7 @@ describe('PhoneMenuSheet', () => {
   it('a member gets no Moderation row; the theme is the three-way picker', () => {
     fakes.queries.set('profiles:current', { _id: 'p1', displayName: '', username: '' });
     open();
-    render(<PhoneMenuSheet />);
+    render(<PhoneMenuSheet />, { wrapper: FeedbackHost });
     expect(screen.queryByRole('link', { name: /Moderation/ })).toBeNull();
     expect(screen.getByRole('button', { name: 'System' })).toHaveAttribute('aria-pressed', 'true');
     // The sheet's own Esc closes it through the chrome store.

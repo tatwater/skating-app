@@ -9,7 +9,7 @@ import {
   faUser,
 } from '@fortawesome/sharp-light-svg-icons';
 import type { ThemePreference } from '@skating/design';
-import type { ReactNode } from 'react';
+import type { ReactNode, Ref } from 'react';
 
 import { ACCOUNT_WORDS, profileHref } from '@/lib/account';
 import { cn } from '@/lib/utils';
@@ -40,6 +40,8 @@ export interface PhoneMenuSheetViewProps {
   onFeedback: () => void;
   /** Runs when the sheet's open or close has finished moving. */
   onOpenChangeComplete?: (open: boolean) => void;
+  /** The avatar trigger, for whoever returns focus to it (the Feedback dialog's host). */
+  triggerRef?: Ref<HTMLButtonElement>;
   /** Scope the sheet to a container (stories). */
   container?: HTMLElement | null;
 }
@@ -63,6 +65,7 @@ export function PhoneMenuSheetView({
   onSignOut,
   onFeedback,
   onOpenChangeComplete,
+  triggerRef,
   container,
 }: PhoneMenuSheetViewProps) {
   const go = (href: string) => navLinkProps(href, onNavigate);
@@ -80,6 +83,7 @@ export function PhoneMenuSheetView({
       {...(onOpenChangeComplete !== undefined ? { onOpenChangeComplete } : {})}
     >
       <DrawerTrigger
+        {...(triggerRef !== undefined ? { ref: triggerRef } : {})}
         data-attr="avatar"
         aria-label={ACCOUNT_WORDS.account}
         // Initials are a person's: never autocaptured (D240).

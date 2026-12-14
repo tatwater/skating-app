@@ -528,7 +528,12 @@ review:* the counter counts the raw text, as the field's `maxLength` does, so th
 disagree (the trimmed words the server checks then always fit); while a send is out the words are
 read-only, and when it goes through the words that went are cleared whether or not the dialog is
 still open, and only the opening that sent is closed, so a dialog closed mid-send never reopens on
-sent words with Send live; focus returns to the avatar after the dialog in both skins.
+sent words with Send live; focus returns to the avatar after the dialog in both skins. *Settled
+in review:* the draft and the one dialog live in the skater shell's `FeedbackHost`, above both
+skins, because the shell mounts one menu or the other by the phone breakpoint, so a draft held in a
+menu was lost when a window was resized or a tablet turned mid-sentence; focus returns to the
+opener in the layout on screen. (Sign out's draft-guard dialog lives in each menu the same way and
+predates this phase.)
 
 **What it attaches.** `context` gains two optional fields: `route` (the pathname only, no query
 string and no hash, at most 200 characters) and `viewport` (`1280x720`). With the existing

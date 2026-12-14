@@ -50,6 +50,11 @@ export interface FeedbackDialogProps {
   hazardHref: string | null;
   /** Follows the hazard link (the dialog closes first). */
   onHazard: (href: string) => void;
+  /**
+   * Where focus goes when it closes (Base UI's `finalFocus`): the host's opener in the layout on
+   * screen. Absent, the dialog's own default (whatever was focused when it opened).
+   */
+  finalFocus?: () => HTMLElement | true;
   container?: HTMLElement | null;
 }
 
@@ -72,6 +77,7 @@ export function FeedbackDialog({
   onSend,
   hazardHref,
   onHazard,
+  finalFocus,
   container,
 }: FeedbackDialogProps) {
   // The kit's Textarea types its ref as Base UI's field control's (an input); it holds the textarea.
@@ -92,6 +98,7 @@ export function FeedbackDialog({
         data-attr="feedback-dialog"
         // Straight to the words, past the hazard link above them.
         initialFocus={field}
+        {...(finalFocus !== undefined ? { finalFocus } : {})}
       >
         <form
           className="ph-no-capture contents"

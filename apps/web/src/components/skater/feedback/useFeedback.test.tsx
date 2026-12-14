@@ -11,6 +11,7 @@ import {
 import { ConvexError } from 'convex/values';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { PHONE_QUERY, useIsPhone } from '@/lib/usePhoneLayout';
 import { useChromeStore } from '@/stores/chromeStore';
 
 import { convexReact, fakes, resetFakes, router } from '../testMocks';
@@ -48,6 +49,7 @@ vi.mock('@sentry/tanstackstart-react', async (original) => ({
 import { AvatarMenu } from '../AvatarMenu';
 import { PhoneMenuSheet } from '../phone/PhoneMenuSheet';
 import { charactersLeftWords } from './CharactersLeft';
+import { FeedbackHost } from './FeedbackHost';
 import { useFeedback, waterIdOf } from './useFeedback';
 
 const THANKS = 'Got it — thanks. If we have a question we’ll email you.';
@@ -76,7 +78,7 @@ const create = () => {
 /** The desktop menu, opened, and its Send feedback pressed. */
 async function openDialog() {
   act(() => useChromeStore.getState().setOverlay('avatar'));
-  render(<AvatarMenu />);
+  render(<AvatarMenu />, { wrapper: FeedbackHost });
   fireEvent.click(screen.getByRole('menuitem', { name: 'Send feedback' }));
   return screen.findByRole('dialog', { name: 'Tell us what you think' });
 }
@@ -435,7 +437,7 @@ describe('the Feedback dialog', () => {
   it('draws no hazard line on a report, a hazard, Latest or a profile', async () => {
     for (const pathname of ['/report/r1', '/hazard/h1', '/latest', '/u/kdonovan', '/']) {
       fakes.location = { pathname, searchStr: '' };
-      const { unmount } = render(<AvatarMenu />);
+      const { unmount } = render(<AvatarMenu />, { wrapper: FeedbackHost });
       act(() => useChromeStore.getState().setOverlay('avatar'));
       fireEvent.click(screen.getByRole('menuitem', { name: 'Send feedback' }));
       const dialog = await screen.findByRole('dialog');
@@ -448,7 +450,7 @@ describe('the Feedback dialog', () => {
 describe('Send feedback on a phone', () => {
   it('closes the sheet first, then opens the dialog once it has gone', async () => {
     act(() => useChromeStore.getState().setOverlay('avatar'));
-    render(<PhoneMenuSheet />);
+    render(<PhoneMenuSheet />, { wrapper: FeedbackHost });
     fireEvent.click(screen.getByRole('button', { name: 'Send feedback' }));
     expect(useChromeStore.getState().overlay).toBeNull();
     const dialog = await screen.findByRole('dialog', { name: 'Tell us what you think' });
@@ -458,11 +460,129 @@ describe('Send feedback on a phone', () => {
 
   it('a sheet closed any other way opens no dialog', async () => {
     act(() => useChromeStore.getState().setOverlay('avatar'));
-    render(<PhoneMenuSheet />);
+    render(<PhoneMenuSheet />, { wrapper: FeedbackHost });
     act(() => useChromeStore.getState().setOverlay(null));
     await waitFor(() =>
       expect(document.querySelector('[data-slot="phone-menu-sheet"]')).toBeNull(),
     );
     expect(screen.queryByRole('dialog', { name: 'Tell us what you think' })).toBeNull();
+  });
+});
+
+describe('Send feedback across the phone breakpoint', () => {
+  /** A `matchMedia` whose phone query answers `media.phone`, and can say it changed. */
+  const media = { phone: false, listeners: new Set<() => void>() };
+  const original = window.matchMedia;
+  beforeEach(() => {
+    media.phone = false;
+    media.listeners.clear();
+    window.matchMedia = ((query: string) => ({
+      matches: query === PHONE_QUERY && media.phone,
+      media: query,
+      onchange: null,
+      addEventListener: (_: string, fn: () => void) => media.listeners.add(fn),
+      removeEventListener: (_: string, fn: () => void) => media.listeners.delete(fn),
+      addListener: () => {},
+      removeListener: () => {},
+      dispatchEvent: () => false,
+    })) as unknown as typeof window.matchMedia;
+  });
+  afterEach(() => {
+    window.matchMedia = original;
+  });
+  /** The window crosses the edge (a resize, a tablet turned). */
+  const cross = (phone: boolean) =>
+    act(() => {
+      media.phone = phone;
+      for (const fn of media.listeners) fn();
+    });
+
+  /** The shell's seam, as `SkaterShell` draws it: one skin's menu or the other's, the host above. */
+  function Layout() {
+    return useIsPhone() ? <PhoneMenuSheet /> : <AvatarMenu />;
+  }
+  const mount = () =>
+    render(
+      <FeedbackHost>
+        <Layout />
+      </FeedbackHost>,
+    );
+  const dialog = () => screen.queryByRole('dialog', { name: 'Tell us what you think' });
+  const avatar = () => screen.getByRole('button', { name: 'Your account', hidden: true });
+
+  it('desktop to phone and back: the dialog stays open with its words, and focus returns to the avatar on screen', async () => {
+    mount();
+    act(() => useChromeStore.getState().setOverlay('avatar'));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Send feedback' }));
+    await screen.findByRole('dialog', { name: 'Tell us what you think' });
+    type('Half a thought');
+    const desktopAvatar = avatar();
+    cross(true);
+    // The desktop menu is gone; the phone's sheet holds the avatar now.
+    expect(desktopAvatar.isConnected).toBe(false);
+    expect(dialog()).toBeInTheDocument();
+    expect(field()).toHaveValue('Half a thought');
+    cross(false);
+    expect(dialog()).toBeInTheDocument();
+    expect(field()).toHaveValue('Half a thought');
+    cross(true);
+    const phoneAvatar = avatar();
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(dialog()).toBeNull());
+    // Never the page: the opener in the layout on screen.
+    await waitFor(() => expect(phoneAvatar).toHaveFocus());
+    // A hand-closed dialog keeps its words, in either layout.
+    act(() => useChromeStore.getState().setOverlay('avatar'));
+    fireEvent.click(await screen.findByRole('button', { name: 'Send feedback' }));
+    await screen.findByRole('dialog', { name: 'Tell us what you think' });
+    expect(field()).toHaveValue('Half a thought');
+  });
+
+  it('phone to desktop: the dialog the sheet opened stays open with its words', async () => {
+    media.phone = true;
+    mount();
+    act(() => useChromeStore.getState().setOverlay('avatar'));
+    fireEvent.click(screen.getByRole('button', { name: 'Send feedback' }));
+    await screen.findByRole('dialog', { name: 'Tell us what you think' });
+    // One overlay at a time: the sheet had gone before the dialog came.
+    expect(document.querySelector('[data-slot="phone-menu-sheet"]')).toBeNull();
+    type('Rotated mid-sentence');
+    cross(false);
+    expect(dialog()).toBeInTheDocument();
+    expect(field()).toHaveValue('Rotated mid-sentence');
+    expect(screen.getAllByRole('dialog')).toHaveLength(1);
+    expect(screen.queryByRole('menu')).toBeNull();
+  });
+
+  it('a send in flight across the switch answers once: one write, one thanks, and the dialog that sent it closes', async () => {
+    let answer: (id: string) => void = () => {};
+    const write = vi.fn(() => new Promise<string>((resolve) => (answer = resolve)));
+    fakes.mutations.set('support:create', write);
+    mount();
+    act(() => useChromeStore.getState().setOverlay('avatar'));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Send feedback' }));
+    await screen.findByRole('dialog', { name: 'Tell us what you think' });
+    type('Search misses bays');
+    fireEvent.click(send());
+    await waitFor(() => expect(send()).toHaveAttribute('aria-busy', 'true'));
+    cross(true);
+    // Still the same send: busy, read-only, one write.
+    expect(send()).toHaveAttribute('aria-busy', 'true');
+    expect(field()).toHaveAttribute('readonly');
+    fireEvent.submit(field().closest('form') as HTMLFormElement);
+    await act(async () => answer('t1'));
+    expect(write).toHaveBeenCalledOnce();
+    expect(m.toast).toHaveBeenCalledExactlyOnceWith({ title: THANKS });
+    await waitFor(() => expect(dialog()).toBeNull());
+    act(() => useChromeStore.getState().setOverlay('avatar'));
+    fireEvent.click(await screen.findByRole('button', { name: 'Send feedback' }));
+    await screen.findByRole('dialog', { name: 'Tell us what you think' });
+    expect(field()).toHaveValue('');
+  });
+
+  it('outside the skater shell there is no host, and a menu says so rather than drop the words', () => {
+    const quiet = vi.spyOn(console, 'error').mockImplementation(() => {});
+    expect(() => render(<AvatarMenu />)).toThrow(/FeedbackHost/);
+    quiet.mockRestore();
   });
 });

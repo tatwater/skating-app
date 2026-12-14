@@ -34,6 +34,7 @@ import {
 import { tabsHub } from '@/test/tabsHub';
 import { useThemeChoice } from '../useThemeChoice';
 import { AvatarMenu } from './AvatarMenu';
+import { FeedbackHost } from './feedback/FeedbackHost';
 
 beforeEach(() => {
   resetFakes();
@@ -70,7 +71,7 @@ describe('useThemeChoice', () => {
 describe('AvatarMenu', () => {
   it('shows who you are and goes where its rows say', () => {
     act(() => useChromeStore.getState().setOverlay('avatar'));
-    render(<AvatarMenu />);
+    render(<AvatarMenu />, { wrapper: FeedbackHost });
     expect(screen.getByText('@kdonovan')).toBeInTheDocument();
     expect(screen.queryByText('Moderation')).toBeNull();
     fireEvent.click(screen.getByRole('menuitem', { name: 'Your profile' }));
@@ -79,7 +80,7 @@ describe('AvatarMenu', () => {
 
   it('has Send feedback right after About', () => {
     act(() => useChromeStore.getState().setOverlay('avatar'));
-    render(<AvatarMenu />);
+    render(<AvatarMenu />, { wrapper: FeedbackHost });
     const rows = screen.getAllByRole('menuitem').map((r) => r.textContent);
     expect(rows).toEqual(['Your profile', 'Settings', 'About Gli', 'Send feedback', 'Sign out']);
   });
@@ -93,7 +94,7 @@ describe('AvatarMenu', () => {
       profileImageUrl: 'https://x/k.png',
     });
     act(() => useChromeStore.getState().setOverlay('avatar'));
-    render(<AvatarMenu />);
+    render(<AvatarMenu />, { wrapper: FeedbackHost });
     const item = screen.getByRole('menuitem', { name: /Moderation/ });
     expect(item).toHaveAttribute('href', '/admin');
     expect(item).toHaveAttribute('target', '_blank');
@@ -101,7 +102,7 @@ describe('AvatarMenu', () => {
 
   it('switches the theme from the menu and signs out', async () => {
     act(() => useChromeStore.getState().setOverlay('avatar'));
-    render(<AvatarMenu />);
+    render(<AvatarMenu />, { wrapper: FeedbackHost });
     fireEvent.click(screen.getByRole('button', { name: 'Light' }));
     expect(theme.setTheme).toHaveBeenCalledWith('light');
     fireEvent.click(screen.getByRole('menuitem', { name: 'Sign out' }));
@@ -113,7 +114,7 @@ describe('AvatarMenu', () => {
     setUnsavedChannelForTests(hub.make, 0);
     const stop = answerUnsavedAsks(() => true, 'the-other-tab');
     act(() => useChromeStore.getState().setOverlay('avatar'));
-    render(<AvatarMenu />);
+    render(<AvatarMenu />, { wrapper: FeedbackHost });
     fireEvent.click(screen.getByRole('menuitem', { name: 'Sign out' }));
     expect(
       await screen.findByText(
@@ -142,7 +143,7 @@ describe('AvatarMenu', () => {
     };
     fakes.location = { pathname: '/water/w1', searchStr: '?tab=weather' };
     act(() => useChromeStore.getState().setOverlay('avatar'));
-    render(<AvatarMenu />);
+    render(<AvatarMenu />, { wrapper: FeedbackHost });
     fireEvent.click(screen.getByRole('menuitem', { name: 'Sign out' }));
     expect(signOut).not.toHaveBeenCalled();
     expect(await screen.findByText('Sign out and discard your draft?')).toBeInTheDocument();
@@ -155,7 +156,7 @@ describe('AvatarMenu', () => {
 
   it('opens from its trigger through the chrome store', () => {
     fakes.queries.delete('profiles:current');
-    render(<AvatarMenu />);
+    render(<AvatarMenu />, { wrapper: FeedbackHost });
     fireEvent.click(screen.getByRole('button', { name: 'Your account' }));
     expect(useChromeStore.getState().overlay).toBe('avatar');
   });

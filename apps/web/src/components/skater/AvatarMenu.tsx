@@ -7,8 +7,7 @@ import { useRole } from '@/lib/useRole';
 import { useThemeChoice } from '../useThemeChoice';
 import { AvatarMenuView } from './AvatarMenuView';
 import { useChromeOverlay } from './chrome';
-import { FeedbackDialog } from './feedback/FeedbackDialog';
-import { useFeedback } from './feedback/useFeedback';
+import { useFeedbackHost } from './feedback/FeedbackHost';
 import { SignOutDialog } from './settings/SignOutGuard';
 import { useGuardedSignOut } from './settings/useGuardedSignOut';
 
@@ -16,8 +15,9 @@ import { useGuardedSignOut } from './settings/useGuardedSignOut';
  * Everything the account menu does, whichever skin draws it — the desktop avatar menu (board 3.24)
  * or the phone's sheet (board 9.5): the person, the role, the theme, the avatar overlay, and Sign
  * out through the draft guard (board 7.15), whose "Open the draft" reopens the sheet over this page;
- * and Send feedback, whose dialog renders beside the menu as the sign-out guard does. Spread `menu`
- * on the view, `signOutDialog` on `SignOutDialog` and `feedbackDialog` on `FeedbackDialog`.
+ * and Send feedback, which asks the shell's `FeedbackHost` to open its one dialog (held above both
+ * skins, so a draft outlives a layout switch). Spread `menu` on the view (its `triggerRef` tells the
+ * host where focus returns) and `signOutDialog` on `SignOutDialog`.
  */
 export function useAccountMenu() {
   const router = useRouter();
@@ -26,7 +26,7 @@ export function useAccountMenu() {
   const { isModerator } = useRole();
   const { theme, onThemeChange } = useThemeChoice();
   const guard = useGuardedSignOut();
-  const feedback = useFeedback();
+  const feedback = useFeedbackHost();
   const { open, onOpenChange } = useChromeOverlay('avatar');
   return {
     menu: {
@@ -40,11 +40,11 @@ export function useAccountMenu() {
       isModerator,
       theme,
       onThemeChange,
+      triggerRef: feedback.opener,
     },
     navigate: (href: string) => router.history.push(href),
     requestSignOut: guard.request,
     requestFeedback: feedback.request,
-    feedbackDialog: feedback.dialog,
     signOutDialog: {
       ...guard.dialog,
       onOpenDraft: (draft: { post: string }) => {
@@ -71,7 +71,6 @@ export function AvatarMenu({ container }: { container?: HTMLElement | null } = {
         {...scoped}
       />
       <SignOutDialog {...account.signOutDialog} {...scoped} />
-      <FeedbackDialog {...account.feedbackDialog} {...scoped} />
     </>
   );
 }

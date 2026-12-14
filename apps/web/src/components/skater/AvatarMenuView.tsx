@@ -9,6 +9,7 @@ import {
   faUser,
 } from '@fortawesome/sharp-light-svg-icons';
 import type { ThemePreference } from '@skating/design';
+import type { Ref } from 'react';
 
 import { ACCOUNT_WORDS, profileHref } from '@/lib/account';
 import { cn } from '@/lib/utils';
@@ -53,6 +54,8 @@ export interface AvatarMenuViewProps {
   onSignOut: () => void;
   /** Opens the Feedback dialog (the menu closes itself). */
   onFeedback: () => void;
+  /** The avatar trigger, for whoever returns focus to it (the Feedback dialog's host). */
+  triggerRef?: Ref<HTMLButtonElement>;
   container?: HTMLElement | null;
 }
 
@@ -70,6 +73,7 @@ export function AvatarMenuView({
   onNavigate,
   onSignOut,
   onFeedback,
+  triggerRef,
   container,
 }: AvatarMenuViewProps) {
   // Enter on a row and a plain press both arrive as a click; a modified press opens a tab.
@@ -78,6 +82,7 @@ export function AvatarMenuView({
   return (
     <DropdownMenu open={open} onOpenChange={(next) => onOpenChange(next)} modal={false}>
       <DropdownMenuTrigger
+        {...(triggerRef !== undefined ? { ref: triggerRef } : {})}
         data-attr="avatar"
         aria-label={ACCOUNT_WORDS.account}
         // Initials are a person's: never autocaptured (D240).

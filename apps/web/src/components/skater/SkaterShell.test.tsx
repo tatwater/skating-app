@@ -1,21 +1,57 @@
-import { render, renderHook, screen } from '@testing-library/react';
+import { fireEvent, render, renderHook, screen } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { convexReact, fakes, resetFakes } from './testMocks';
+import { convexReact, fakes, resetFakes, router } from './testMocks';
 
 vi.mock('convex/react', () => convexReact);
+vi.mock('@tanstack/react-router', () => router);
+vi.mock('@/lib/analytics', async (load) => ({
+  ...(await load<typeof import('@/lib/analytics')>()),
+  useAnalytics: () => ({ capture: fakes.capture }),
+}));
 vi.mock('@clerk/tanstack-react-start', () => ({ useAuth: () => fakes.auth }));
 vi.mock('@skating/core', async (load) => ({
   ...(await load<typeof import('@skating/core')>()),
   deviceTimeZone: () => 'America/New_York',
 }));
 vi.mock('./GlobalSearch', () => ({ useSearchOwnerBinding: vi.fn() }));
-vi.mock('./SkaterTopBar', () => ({ SkaterTopBar: () => <header>top bar</header> }));
+// Each skin's stub asks the shell's Feedback host to open, as the real menus' rows do.
+vi.mock('./SkaterTopBar', async () => {
+  const { useFeedbackHost } = await import('./feedback/FeedbackHost');
+  return {
+    SkaterTopBar: () => {
+      const feedback = useFeedbackHost();
+      return (
+        <header>
+          top bar
+          <button type="button" onClick={feedback.request}>
+            Desktop feedback
+          </button>
+        </header>
+      );
+    },
+  };
+});
 vi.mock('./OfflineBoundary', () => ({ OfflineOverPage: () => <div>offline plate</div> }));
 vi.mock('./NotFoundScreen', () => ({ NotFoundScreen: () => <p>not found</p> }));
-vi.mock('./phone/PhoneChrome', () => ({
-  PhoneChrome: ({ live }: { live: boolean }) => <nav>phone chrome{live ? ' live' : ''}</nav>,
-}));
+vi.mock('./phone/PhoneChrome', async () => {
+  const { useFeedbackHost } = await import('./feedback/FeedbackHost');
+  return {
+    PhoneChrome: ({ live }: { live: boolean }) => {
+      const feedback = useFeedbackHost();
+      return (
+        <nav>
+          phone chrome{live ? ' live' : ''}
+          {live && (
+            <button type="button" onClick={feedback.request}>
+              Phone feedback
+            </button>
+          )}
+        </nav>
+      );
+    },
+  };
+});
 const phone = vi.hoisted(() => ({ value: false }));
 vi.mock('@/lib/usePhoneLayout', () => ({ useIsPhone: () => phone.value }));
 
@@ -54,6 +90,31 @@ describe('SkaterShell', () => {
     });
     expect(screen.getByText('phone chrome live')).toBeInTheDocument();
     expect(screen.getAllByText('top bar')).toHaveLength(1);
+  });
+
+  it('holds Send feedback above both skins: crossing the breakpoint keeps the dialog and its words, both ways', async () => {
+    const { rerender } = render(<SkaterShell>page</SkaterShell>);
+    fireEvent.click(screen.getByRole('button', { name: 'Desktop feedback' }));
+    const field = () => screen.getByRole('textbox', { name: 'Your feedback' });
+    await screen.findByRole('dialog', { name: 'Tell us what you think' });
+    fireEvent.change(field(), { target: { value: 'Half a thought' } });
+    // The window narrows past the phone's edge: the desktop bar goes, the phone chrome goes live.
+    phone.value = true;
+    rerender(<SkaterShell>page</SkaterShell>);
+    // (The modal dialog hides the page from the accessibility tree: query past that.)
+    expect(screen.queryByRole('button', { name: 'Desktop feedback', hidden: true })).toBeNull();
+    expect(
+      screen.getByRole('button', { name: 'Phone feedback', hidden: true }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('dialog', { name: 'Tell us what you think' })).toBeInTheDocument();
+    expect(field()).toHaveValue('Half a thought');
+    // And back.
+    phone.value = false;
+    rerender(<SkaterShell>page</SkaterShell>);
+    expect(screen.getByRole('dialog', { name: 'Tell us what you think' })).toBeInTheDocument();
+    expect(field()).toHaveValue('Half a thought');
+    // One dialog, whichever skin is up.
+    expect(screen.getAllByRole('dialog')).toHaveLength(1);
   });
 
   it('removes the attribute it added when there was none before', () => {
