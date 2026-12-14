@@ -452,6 +452,8 @@ export const cancelReply = mutation({
   handler: async (ctx, { messageId }): Promise<SupportCancelResult> => {
     const actor = await requireCapability(ctx, 'inbox.support');
     const message = await ctx.db.get(messageId);
+    // An answer emailed in is on screen and stays there: said as that, never as gone.
+    if (message?.kind === 'inbound') throw new ConvexError(INBOUND_KEPT_REFUSAL);
     if (message?.kind !== 'reply') throw new ConvexError(MESSAGE_GONE_REFUSAL);
     const row = message.actionId ? await ctx.db.get(message.actionId) : null;
     if (!row) throw new ConvexError('This reply’s record is missing, so it can’t be canceled.');

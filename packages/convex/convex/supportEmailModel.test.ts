@@ -44,6 +44,8 @@ import {
   inboundByMessageId,
   inboundFromSince,
   inboundOfTicket,
+  inboundReceivedBefore,
+  inboundWithOutcomeSince,
   profilesByEmailKey,
   ticketByThreadToken,
   ticketOrigin,
@@ -54,12 +56,13 @@ import {
   exportTicketsOf,
   INBOUND_KEPT_REFUSAL,
   insertStaffMessage,
-  MESSAGE_GONE_REFUSAL,
   STAFF_MESSAGE_AUTHOR_ERROR,
   type StaffMessageRow,
+  SUPPORT_REASONS,
   supportUndoRefusal,
   THREAD_MESSAGES,
 } from './lib/supportThread';
+import { REOPEN_UNDO_ACTOR_ERROR, reopenTicketImpl } from './lib/supportWrites';
 import schema from './schema';
 
 const modules = import.meta.glob('./**/*.*s');
@@ -293,6 +296,92 @@ describe('a lookup through an optional field never returns a row that lacks it',
       expect(await of({ limit: 0 })).toEqual([]);
     });
   });
+
+  test('the ledger by outcome and by age: each bound holds, a row outside it beside one inside', async () => {
+    const w = await world();
+    const row = (emailId: string, outcome: Doc<'supportInbound'>['outcome'], receivedAt: number) =>
+      w.t.run((ctx) =>
+        ctx.db.insert('supportInbound', {
+          emailId,
+          receivedAt,
+          outcome,
+          attempts: 0,
+          ...(outcome === 'dropped' ? { dropWhy: 'bulk' as const } : {}),
+        }),
+      );
+    const early = await row('em_early', 'ticket', 1_000);
+    const atSince = await row('em_at', 'ticket', 2_000);
+    const dropped = await row('em_dropped', 'dropped', 2_500);
+    const late = await row('em_late', 'ticket', 3_000);
+    const negative = await row('em_negative', 'ticket', -5);
+    await w.t.run(async (ctx) => {
+      const outcome = async (o: Doc<'supportInbound'>['outcome'], since: number, limit = 10) =>
+        (await inboundWithOutcomeSince(ctx, o, since, limit)).map((r) => r._id);
+      // From `since` on, inclusive; never another outcome in the same window; oldest first.
+      expect(await outcome('ticket', 2_000)).toEqual([atSince, late]);
+      expect(await outcome('ticket', 2_001)).toEqual([late]);
+      expect(await outcome('dropped', 0)).toEqual([dropped]);
+      expect(await outcome('threaded', 0)).toEqual([]);
+      expect(await outcome('ticket', 2_000, 1)).toEqual([atSince]);
+      expect(await outcome('ticket', 0, 0)).toEqual([]);
+
+      const olderThan = async (at: number, limit = 10) =>
+        (await inboundReceivedBefore(ctx, at, limit)).map((r) => r._id);
+      // Before `before`, exclusive, and never below zero; oldest first.
+      expect(await olderThan(2_500)).toEqual([early, atSince]);
+      expect(await olderThan(2_000)).toEqual([early]);
+      expect(await olderThan(3_001)).toEqual([early, atSince, dropped, late]);
+      expect(await olderThan(3_001, 2)).toEqual([early, atSince]);
+      expect(await olderThan(3_001, 0)).toEqual([]);
+      expect(await olderThan(Number.POSITIVE_INFINITY)).not.toContain(negative);
+    });
+  });
+});
+
+describe('a reopen nobody on staff makes', () => {
+  test('an emailed answer reopens a resolved ticket: no actor, no text, said as by email', async () => {
+    const w = await world();
+    const ticketId = await w.appTicket('My secret account question');
+    await w.admin.as.mutation(api.support.resolve, { ticketId });
+    const now = Date.now();
+    const actionId = await w.t.run((ctx) =>
+      reopenTicketImpl(ctx, null, { ticketId, now, via: 'inboundEmail' }),
+    );
+    await w.t.run(async (ctx) => {
+      const ticket = (await ctx.db.get(ticketId)) as Doc<'supportTickets'>;
+      expect(ticket.status).toBe('open');
+      expect(ticket.resolvedAt).toBeUndefined();
+      expect(ticket.resolvedByUserId).toBeUndefined();
+      const row = (await ctx.db.get(actionId)) as Doc<'moderationActions'>;
+      expect(row).toMatchObject({
+        action: 'reopen_ticket',
+        targetType: 'supportTicket',
+        targetId: ticketId,
+        reason: SUPPORT_REASONS.reopen_ticket,
+        createdAt: now,
+      });
+      expect(row.actorId).toBeUndefined();
+      expect(row.metadata).toMatchObject({ via: 'inboundEmail', prev: { status: 'resolved' } });
+      expect(JSON.stringify(row)).not.toContain('secret account question');
+    });
+  });
+
+  test('an undo with no actor is a bug, and throws before anything is written', async () => {
+    const w = await world();
+    const ticketId = await w.appTicket();
+    await w.admin.as.mutation(api.support.resolve, { ticketId });
+    await expect(
+      w.t.run((ctx) => reopenTicketImpl(ctx, null, { ticketId, now: Date.now(), asUndo: true })),
+    ).rejects.toThrow(REOPEN_UNDO_ACTOR_ERROR);
+    await w.t.run(async (ctx) => {
+      expect((await ctx.db.get(ticketId))?.status).toBe('resolved');
+      const reopens = await ctx.db
+        .query('moderationActions')
+        .filter((q) => q.eq(q.field('action'), 'reopen_ticket'))
+        .collect();
+      expect(reopens).toEqual([]);
+    });
+  });
 });
 
 describe('a ticket’s origin', () => {
@@ -467,7 +556,7 @@ describe('the readers of an inbound message', () => {
       INBOUND_KEPT_REFUSAL,
     );
     await expect(w.admin.as.mutation(api.support.cancelReply, { messageId })).rejects.toThrow(
-      MESSAGE_GONE_REFUSAL,
+      INBOUND_KEPT_REFUSAL,
     );
     expect(await w.t.mutation(internal.support.claimReply, { messageId })).toBeNull();
     await w.t.mutation(internal.support.watchReply, { messageId, attempt: 1 });
