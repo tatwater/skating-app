@@ -271,6 +271,8 @@ export const matchAndImportParking = internalMutation({
     let withoutBody = 0;
     let notNearWater = 0;
     let tooLong = 0;
+    let lookupPartial = 0;
+    let linksPartial = 0;
     const notes: { key: string; reason: string }[] = [];
 
     for (const [index, lot] of lots.entries()) {
@@ -287,7 +289,15 @@ export const matchAndImportParking = internalMutation({
       });
       if (within.partial !== null) {
         notes.push({ key: lot.externalId, reason: within.partial });
-        continue;
+        // An unpaired lot is stored only for a body near it, which the partial read can't say. A
+        // paired one is stored on the pairing alone, so it still lands; only its guessed links to
+        // nearby bodies wait (none made from a partial read, so none to the wrong body), and the
+        // put-in stage still links it to its launch's body.
+        if (lot.paired !== true) {
+          lookupPartial++;
+          continue;
+        }
+        linksPartial++;
       }
       const nearby = within.hits;
       if (nearby.length === 0 && lot.paired !== true) {
@@ -338,7 +348,7 @@ export const matchAndImportParking = internalMutation({
 
       // Paired-but-far is the trailhead case: no body in range, and the put-in lane attaches it from
       // the launch's own body. Counted so that population stays visible rather than looking like a miss.
-      if (nearby.length === 0) withoutBody++;
+      if (nearby.length === 0 && within.partial === null) withoutBody++;
       for (const { body } of nearby) {
         const outcome = await linkParkingToBody(ctx, parkingAreaId, body._id, true);
         // A lot's status or links moved: the body's lots fact may have.
@@ -358,6 +368,10 @@ export const matchAndImportParking = internalMutation({
       notNearWater,
       /** Lots skipped for a name or catalog id past its cap (B01-3h). */
       tooLong,
+      /** Unpaired lots skipped: the nearby-water lookup came back partial (Ma214), each noted. */
+      lookupPartial,
+      /** Paired lots stored whose nearby-body links waited on a partial lookup, each noted. */
+      linksPartial,
       notes,
     };
   },
@@ -396,6 +410,7 @@ export const matchAndImportPutIns = internalMutation({
     let tooLong = 0;
     let parkingLinked = 0;
     let parkingMissing = 0;
+    let lookupPartial = 0;
     const notes: { key: string; reason: string }[] = [];
     const touchedBodies = new Set<Id<'waterBodies'>>();
     const newlyAccessible = new Set<Id<'waterBodies'>>();
@@ -416,6 +431,9 @@ export const matchAndImportPutIns = internalMutation({
         of: putIns.length,
       });
       if (within.partial !== null) {
+        // Which body the launch is on is the whole of the match: a partial read can't say, so the
+        // launch waits, counted and named, rather than land on a body that may not be the nearest.
+        lookupPartial++;
         notes.push({ key: candidate.externalId, reason: within.partial });
         continue;
       }
@@ -533,6 +551,8 @@ export const matchAndImportPutIns = internalMutation({
       parkingMissing,
       /** Launches skipped for a name or catalog id past its cap (B01-3h). */
       tooLong,
+      /** Launches skipped: the shore lookup came back partial (Ma214), each noted. */
+      lookupPartial,
       notes,
     };
   },

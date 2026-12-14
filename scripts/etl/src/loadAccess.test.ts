@@ -119,6 +119,32 @@ describe.each(STAGES)('the access load: $stage', ({ stage, kind, mutation }) => 
     expect(callsTo(call, 'importRuns:finish')[0]?.status).toBe('succeeded');
   });
 
+  it('names a row a partial lookup held back, in coverage and on the run row', () => {
+    serve(call, harness, {
+      mutation,
+      answer: () => ({
+        created: 7,
+        lookupPartial: 1,
+        notes: [
+          { key: 'node/x', reason: 'lookup partial: more listed bodies near this point' },
+          { key: 'node/y', reason: 'an operator owns this lot' },
+        ],
+      }),
+    });
+    loadAccess([stage, writeRows(16)]);
+    const finish = callsTo(call, 'importRuns:finish')[0];
+    expect(finish?.coverage).toEqual(
+      expect.objectContaining({
+        covered: 14,
+        omissions: [
+          { reason: 'lookup partial: more bodies near it than one lookup reads', count: 2 },
+        ],
+      }),
+    );
+    // The held-back rows on the run row, the operator's note not among them.
+    expect(finish?.failuresTotal).toBe(2);
+  });
+
   it('aborts after five failed batches in a row with exit 1, as before', () => {
     serve(call, harness, {
       mutation,
