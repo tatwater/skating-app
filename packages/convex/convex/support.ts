@@ -46,6 +46,8 @@ import { noteNewSupportTicket } from './lib/supportDigest';
 import {
   bodyRefusal,
   clientKeyRefusal,
+  INBOUND_KEPT_REFUSAL,
+  insertStaffMessage,
   MESSAGE_GONE_REFUSAL,
   messageByClientKey,
   NOT_A_NOTE_REFUSAL,
@@ -298,7 +300,7 @@ export const addNote = mutation({
     await assertInboxVerb(ctx, actor, item, 'note');
     const refused = bodyRefusal('note', body);
     if (refused !== null) throw new ConvexError(refused);
-    const messageId = await ctx.db.insert('supportMessages', {
+    const messageId = await insertStaffMessage(ctx, {
       ticketId,
       kind: 'note',
       authorId: actor._id,
@@ -368,7 +370,7 @@ export const reply = mutation({
     const blocked = replyBlockedOf(ticket, profile);
     if (blocked === 'unconfigured') console.warn(REPLY_SKIPPED_LOG);
     const sendAfter = now + SETTLE_MS;
-    const messageId = await ctx.db.insert('supportMessages', {
+    const messageId = await insertStaffMessage(ctx, {
       ticketId,
       kind: 'reply',
       authorId: actor._id,
@@ -423,6 +425,7 @@ export const removeNote = mutation({
     const actor = await requireCapability(ctx, 'inbox.support');
     const message = await ctx.db.get(messageId);
     if (!message) throw new ConvexError(MESSAGE_GONE_REFUSAL);
+    if (message.kind === 'inbound') throw new ConvexError(INBOUND_KEPT_REFUSAL);
     if (message.kind !== 'note') throw new ConvexError(NOT_A_NOTE_REFUSAL);
     const now = Date.now();
     const { item } = await ticketAndItem(ctx, message.ticketId, now);
@@ -527,6 +530,8 @@ export const claimReply = internalMutation({
       await ctx.db.patch(messageId, { status: 'failed', failedWhy: 'noAddress' });
       return null;
     }
+    // An emailed ticket (B06) has no profile and no Clerk subject, so until its reply reads the
+    // ticket's `fromEmail` (answers out, D431) its send finds no address: `noAddress`, never a guess.
     const profile = ticket.userId ? await ctx.db.get(ticket.userId) : null;
     const claimedAt = Date.now();
     await ctx.db.patch(messageId, { sentAt: claimedAt });

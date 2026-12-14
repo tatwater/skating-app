@@ -132,6 +132,33 @@ describe('the thread', () => {
     expect(within(must(line)).queryByRole('link')).toBeNull();
   });
 
+  it('draws an answer emailed in as the sender’s, never as a staff reply or a former staffer', () => {
+    const base = ROB_APPEAL.messages[0] as TicketItem['messages'][number];
+    const inbound = (fromEmail: string | null): TicketItem['messages'][number] => ({
+      ...base,
+      messageId: `m_inbound_${fromEmail ?? 'none'}` as typeof base.messageId,
+      kind: 'inbound',
+      author: null,
+      body: 'Thanks, that fixed it.',
+      remove: 'An answer emailed in stays on the thread.',
+      reply: null,
+      inbound: { fromEmail, via: 'token', automated: null, bodyCut: false, attachmentsDropped: [] },
+    });
+    const { container } = draw({
+      item: { ...ROB_APPEAL, messages: [inbound('rob@example.com'), inbound(null)] },
+    });
+    const drawn = slots(container, 'ticket-inbound');
+    expect(drawn).toHaveLength(2);
+    expect(drawn[0]).toHaveTextContent('rob@example.com');
+    expect(drawn[0]).toHaveTextContent('Emailed in');
+    expect(drawn[0]).toHaveTextContent('Thanks, that fixed it.');
+    expect(drawn[1]).toHaveTextContent('The sender');
+    expect(drawn[0]).not.toHaveAttribute('data-staff');
+    expect(slots(container, 'ticket-reply')).toHaveLength(0);
+    expect(container).not.toHaveTextContent('A former staffer');
+    expect(within(container).queryByRole('button', { name: 'Remove' })).toBeNull();
+  });
+
   it('draws each reply’s state, never one that reads as sent unless it was', () => {
     const { container } = draw({ item: EVERY_STATE });
     const states = slots(container, 'ticket-reply').map((r) => [

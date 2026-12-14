@@ -10,9 +10,15 @@
  * The person who filed the ticket gets the replies that reached them in their data export, and never a
  * note; erasing their account erases every message on their tickets with the tickets.
  *
- * **The address is never stored.** A reply is sent to `profiles.email`, else to the Clerk address of
- * the ticket's Clerk subject — so a ticket filed before the person had a profile is answered — resolved
- * when it is sent (`support.sendReply`), never kept on the row.
+ * **An app ticket's address is never stored.** A reply is sent to `profiles.email`, else to the Clerk
+ * address of the ticket's Clerk subject — so a ticket filed before the person had a profile is
+ * answered — resolved when it is sent (`support.sendReply`), never kept on the row. An emailed ticket
+ * (B06, D431) stores its sender's address (`supportTickets.fromEmail`), which is where its replies go.
+ *
+ * **An inbound message** (`kind: 'inbound'`, B06) — an answer the person emailed in — is a third kind
+ * on the thread with no author. Every rule here that is a note's or a reply's asks the kind first, so
+ * an inbound message is never removed, canceled, claimed, sent or watched, and its row never answers
+ * a client key.
  */
 
 import { MAX_SUPPORT_NOTE_LENGTH, MAX_SUPPORT_REPLY_LENGTH } from '@skating/core';
@@ -59,6 +65,8 @@ export const NOTE_NOT_REMOVED_REFUSAL = 'This note isn’t removed.';
 export const MESSAGE_GONE_REFUSAL = 'This message no longer exists.';
 /** A reply is canceled while it settles, never removed. */
 export const NOT_A_NOTE_REFUSAL = 'Only a note is removed; a reply is canceled while it settles.';
+/** An answer the person emailed in (B06) is theirs: no staffer removes or undoes it. */
+export const INBOUND_KEPT_REFUSAL = 'An answer emailed in stays on the thread.';
 export const TICKET_GONE_REFUSAL = 'Ticket not found';
 /** `whoRefusal`'s words for a ticket's Reopen while it is open (`lib/inboxRules`). */
 export const TICKET_OPEN_REFUSAL = 'This ticket is still open.';
@@ -96,10 +104,48 @@ export async function messageByClientKey(
     )
     .first();
   if (!earlier) return null;
+  // An inbound message carries no client key, so it can't be found here; if one ever did, it is
+  // another kind with no author — refused like any other request's key.
   if (earlier.kind !== args.kind || earlier.authorId !== args.authorId) {
     throw new ConvexError(CLIENT_KEY_TAKEN_REFUSAL);
   }
   return earlier;
+}
+
+/** A staffer's note or reply as it is written: its author always (an `inbound` message never has one). */
+export type StaffMessageRow = Omit<
+  Doc<'supportMessages'>,
+  | '_id'
+  | '_creationTime'
+  | 'kind'
+  | 'authorId'
+  | 'fromEmail'
+  | 'via'
+  | 'automated'
+  | 'emailMessageId'
+  | 'bodyCut'
+  | 'attachmentsDropped'
+> & { kind: 'note' | 'reply'; authorId: Id<'profiles'> };
+
+/** What {@link insertStaffMessage} throws for a note or reply with no author: a bug, never data. */
+export const STAFF_MESSAGE_AUTHOR_ERROR =
+  'support: a note or a reply is always written with its author';
+
+/**
+ * **The one writer of a note or a reply** (B06): `authorId` became optional when inbound messages
+ * arrived, and a note or reply without its author would read as "A former staffer" for good — so it
+ * is asserted here, at run time as well as by the type, and the row carries none of an inbound
+ * message's fields. `packages/guards`' `supportMessageWriters` holds every insert to this one.
+ */
+export async function insertStaffMessage(
+  ctx: MutationCtx,
+  row: StaffMessageRow,
+): Promise<Id<'supportMessages'>> {
+  const { kind, authorId } = row as { kind: unknown; authorId: unknown };
+  if ((kind !== 'note' && kind !== 'reply') || typeof authorId !== 'string' || authorId === '') {
+    throw new Error(STAFF_MESSAGE_AUTHOR_ERROR);
+  }
+  return ctx.db.insert('supportMessages', row);
 }
 
 /** What the write says of an empty note or reply, and of one past its cap. */
@@ -243,6 +289,8 @@ function messageStateRefusal(
   now: number,
 ): string | null {
   if (!message) return MESSAGE_GONE_REFUSAL;
+  // An answer emailed in (B06) is no staffer's to remove, restore or cancel, whatever row names it.
+  if (message.kind === 'inbound') return INBOUND_KEPT_REFUSAL;
   switch (verb) {
     case 'removeNote':
       return message.removedAt !== undefined ? NOTE_REMOVED_REFUSAL : null;
@@ -311,6 +359,8 @@ export async function eraseTicketsOf(
   clerkUserId: string,
   size: number,
 ): Promise<{ deleted: number; more: boolean }> {
+  // A concrete subject: an emailed ticket has none (D430), so this never erases one — the erase by
+  // address (`by_from_email_created`) is its own read.
   const tickets = await ctx.db
     .query('supportTickets')
     .withIndex('by_clerk_user_created', (q) => q.eq('clerkUserId', clerkUserId))
@@ -321,7 +371,8 @@ export async function eraseTicketsOf(
   let more = tickets.length >= size;
   const gone: Doc<'supportTickets'>[] = [];
   for (const ticket of tickets) {
-    // One more than the room left, to learn whether the ticket keeps messages past this pass.
+    // One more than the room left, to learn whether the ticket keeps messages past this pass. Every
+    // kind goes: notes, replies, and any answer emailed into the ticket (`inbound`, B06).
     const messages = await ctx.db
       .query('supportMessages')
       .withIndex('by_ticket_created', (q) => q.eq('ticketId', ticket._id))
@@ -385,8 +436,10 @@ export async function exportTicketsOf(
   clerkUserId: string,
 ): Promise<{ tickets: ExportedTicket[]; capped: boolean }> {
   const budget = new ReadBudget(EXPORT_SUPPORT_BUDGET);
-  const asked = Math.min(EXPORT_TICKETS + 1, budget.rows('supportTicket'));
-  const rows = await budget.take('supportTicket', asked, (n) =>
+  // Through a concrete Clerk subject, so only app tickets (an emailed ticket has none, D430, and is
+  // not in a person's export, D439) — each charged at an app ticket's worst.
+  const asked = Math.min(EXPORT_TICKETS + 1, budget.rows('appSupportTicket'));
+  const rows = await budget.take('appSupportTicket', asked, (n) =>
     ctx.db
       .query('supportTickets')
       .withIndex('by_clerk_user_created', (q) => q.eq('clerkUserId', clerkUserId))
@@ -421,6 +474,8 @@ export async function exportTicketsOf(
       resolvedAt: t.resolvedAt ?? null,
       context: t.context ?? null,
       replies: kept.flatMap((m): ExportedTicket['replies'] =>
+        // B06 seam (answers out, D439): an `inbound` message — the person's own answer emailed into
+        // this app ticket — joins their export here; until then it is skipped with the notes.
         m.kind !== 'reply'
           ? []
           : m.status === 'sent'

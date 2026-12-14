@@ -95,6 +95,7 @@ const message = (
             cancel: cancelOf(status),
             ...reply,
           },
+    inbound: null,
   };
 };
 

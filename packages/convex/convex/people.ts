@@ -178,8 +178,10 @@ async function readUpstream(ctx: QueryCtx, viewer: Doc<'profiles'>) {
   const flagged = flaggedPeopleFrom(queue.flags, queue.capped);
   const support = hasCapability(viewer, 'inbox.support.read');
   if (support) {
-    budget.reserve('supportTicket', APPEALS_CAP + 1);
-    budget.reserve('supportTicket', APPEALS_CAP + 1);
+    // `account` tickets only: an emailed ticket is filed `other` (B06,
+    // `lib/supportLookups.EMAILED_TICKET_CATEGORY`), so each is an app ticket at its worst.
+    budget.reserve('appSupportTicket', APPEALS_CAP + 1);
+    budget.reserve('appSupportTicket', APPEALS_CAP + 1);
   }
   const waiting = support ? await readWaitingAppeals(ctx) : null;
   const appeals = waiting === null ? null : appealsFrom(waiting.tickets, waiting.capped);
@@ -1178,7 +1180,8 @@ export const person = query({
     }> | null = null;
     let appealsCapped = false;
     if (hasCapability(viewer, 'inbox.support.read')) {
-      const tickets = await takeCapped(budget, 'supportTicket', PERSON_TICKETS, (n) =>
+      // A concrete Clerk subject finds app tickets only: an emailed ticket names nobody (B06, D430).
+      const tickets = await takeCapped(budget, 'appSupportTicket', PERSON_TICKETS, (n) =>
         ctx.db
           .query('supportTickets')
           .withIndex('by_clerk_user_created', (q) => q.eq('clerkUserId', target.clerkUserId))
