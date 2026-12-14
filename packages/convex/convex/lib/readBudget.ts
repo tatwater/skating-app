@@ -135,8 +135,9 @@ export const ROW_MAX = {
     TICKET_IDS +
     SLACK,
   // A message on a ticket: a staffer's note or reply (B01-5f), or an email (B06) — an answer, or an
-  // emailed ticket's opening message — with its longer body, sender, dropped attachments and its own
-  // ASCII message id. 78,407 bytes, about 77 KiB.
+  // emailed ticket's opening message — with its longer body, sender, dropped attachments, its own
+  // ASCII message id and its sender check (a short literal, inside the slack). 78,407 bytes, about
+  // 77 KiB.
   supportMessage:
     Math.max(
       Math.max(MAX_SUPPORT_NOTE_LENGTH, MAX_SUPPORT_REPLY_LENGTH) * TEXT_BYTES,

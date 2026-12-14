@@ -563,8 +563,8 @@ async function drop(
 }
 
 /**
- * **File one fetched email** — first hit wins: its token's ticket, else (with no token or tag) the
- * ticket its chain names, else a new ticket. Automated mail never opens a ticket: a list mail is
+ * **File one fetched email** — first hit wins: its token's ticket, else (with no token or tag, and a
+ * sender check that didn't fail) the ticket its chain names, else a new ticket. Automated mail never opens a ticket: a list mail is
  * dropped always, an auto-reply or bounce unless it found one; with one, a bounce joins and reopens a
  * resolved ticket, an auto-reply joins and reopens nothing. A person's answer to a resolved ticket
  * reopens it. A ticket past its day's cap drops the email (`threadFull`); a full one sends a person's
@@ -589,7 +589,11 @@ export async function fileInbound(
   if (row.token !== undefined) {
     ticket = await ticketByThreadToken(ctx, row.token);
     if (ticket !== null) via = 'token';
-  } else if (row.strayTag !== true && email !== null) {
+  } else if (row.strayTag !== true && email !== null && email.emailAuth !== 'fail') {
+    // The chain trusts the `From` line, which anyone copied on the first email could forge with its
+    // `Message-ID`: so it matches only when the sender check didn't fail (`pass`, or `unknown` as
+    // most mail is). A failed check opens a ticket of its own, marked for staff. A token joins
+    // whatever the check said: the token is the secret.
     ticket = await ticketByChain(ctx, fromEmail, email);
     if (ticket !== null) via = 'chain';
   }
@@ -613,6 +617,9 @@ export async function fileInbound(
     body,
     createdAt: now,
     fromEmail,
+    // Every emailed message records its sender check, the opening one included (`unknown` for an
+    // answer too large to read, whose check came with the body), so staff see a failed one per message.
+    emailAuth: email?.emailAuth ?? ('unknown' as const),
     ...(email?.messageId != null ? { emailMessageId: email.messageId } : {}),
     ...(bodyCut ? { bodyCut: true as const } : {}),
     ...(attachments.length > 0 ? { attachmentsDropped: attachments } : {}),
@@ -636,6 +643,7 @@ type InboundMessage = {
   body: string;
   createdAt: number;
   fromEmail: string;
+  emailAuth: FetchedEmail['emailAuth'];
   emailMessageId?: string;
   bodyCut?: true;
   attachmentsDropped?: DroppedAttachment[];

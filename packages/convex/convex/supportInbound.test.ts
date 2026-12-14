@@ -765,6 +765,48 @@ describe('an answer to a ticket', () => {
     expect(stranger.ticketId).not.toBe(ticket._id);
   });
 
+  test('by its chain only when the sender check didn’t fail: a failed check opens a ticket marked for staff', async () => {
+    const t = await world();
+    const { ticket } = await opened(t);
+    const quoted = ticket.emailMessageId as string;
+    // Unknown matches, as most mail does.
+    const unknown = await email(t, {}, { headers: { 'in-reply-to': quoted }, dmarc: 'gray' });
+    expect(unknown).toMatchObject({ outcome: 'threaded', ticketId: ticket._id });
+    // A forged From with the right Message-ID fails the check: its own ticket.
+    const forged = await email(t, {}, { headers: { 'in-reply-to': quoted }, dmarc: 'fail' });
+    expect(forged.outcome).toBe('ticket');
+    expect(forged.ticketId).not.toBe(ticket._id);
+    const fresh = await t.run((ctx) => ctx.db.get(forged.ticketId as Id<'supportTickets'>));
+    expect(fresh).toMatchObject({ emailAuth: 'fail', fromEmail: 'sam@example.test' });
+    expect(fresh?.strayToken).toBeUndefined();
+    expect(await messagesOf(t, ticket._id)).toHaveLength(2);
+  });
+
+  test('by its token whatever the sender check said: the token is the secret', async () => {
+    const t = await world();
+    const { ticket, token } = await opened(t);
+    const row = await email(t, { to: toToken(token) }, { dmarc: 'fail' });
+    expect(row).toMatchObject({ outcome: 'threaded', ticketId: ticket._id });
+  });
+
+  test('every emailed message records its sender check, the opening one included', async () => {
+    const t = await world();
+    const { ticket, token } = await opened(t, undefined, { dmarc: 'pass' });
+    await email(t, { to: toToken(token) }, { dmarc: 'fail' });
+    await email(t, { to: toToken(token) }, { dmarc: 'processing_failed' });
+    const tooBig = nextId();
+    answers.set(tooBig, [() => new Response('x'.repeat(INBOUND_FETCH_MAX_BYTES + 1))]);
+    await deliver(t, { emailId: tooBig, to: toToken(token) });
+    await runDue(t, Date.now());
+    const msgs = await messagesOf(t, ticket._id);
+    expect(msgs.map((m) => [m.opening ?? false, m.emailAuth])).toEqual([
+      [true, 'pass'],
+      [false, 'fail'],
+      [false, 'unknown'],
+      [false, 'unknown'],
+    ]);
+  });
+
   test('the chain reads References newest first, ten ids at most; a stray tag never tries it', async () => {
     const t = await world();
     const { ticket } = await opened(t);

@@ -5044,6 +5044,9 @@ export default defineSchema({
     fromEmail: v.optional(v.string()),
     // How it was matched to the ticket: its reply token, or the message chain.
     via: v.optional(literals(INBOUND_VIAS)),
+    // The provider's DMARC result for this email (the ticket's own validator): written on every
+    // inbound message, the opening one included, so a failed sender check shows per message.
+    emailAuth: v.optional(literals(EMAIL_AUTH_RESULTS)),
     // An automated answer: an auto-reply (folded, reopens nothing) or a bounce of one of our replies.
     automated: v.optional(literals(INBOUND_AUTOMATED)),
     // Its own `Message-ID` (`storedMessageId`: visible ASCII, at most `MAX_STORED_MESSAGE_ID_LENGTH`).
