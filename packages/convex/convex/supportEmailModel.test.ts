@@ -179,6 +179,21 @@ describe('a lookup through an optional field never returns a row that lacks it',
     });
   });
 
+  test('only a well-formed token or a non-empty address is ever looked up, whatever a bad row holds', async () => {
+    const w = await world();
+    // Rows a careless writer might leave: a token no mint makes, an empty address, an empty key.
+    await w.emailedTicket({ threadToken: 'NOT-A-TOKEN', fromEmail: '' });
+    await w.emailedTicket({ threadToken: '', fromEmail: '   ' });
+    await w.person('blank', 'member', { email: '', emailKey: '' });
+    await w.t.run(async (ctx) => {
+      expect(await ticketByThreadToken(ctx, 'NOT-A-TOKEN')).toBeNull();
+      expect(await ticketByThreadToken(ctx, '')).toBeNull();
+      expect(await ticketsFromEmail(ctx, '', { limit: 10 })).toEqual([]);
+      expect(await ticketsFromEmail(ctx, '   ', { limit: 10 })).toEqual([]);
+      expect(await profilesByEmailKey(ctx, '')).toEqual([]);
+    });
+  });
+
   test('by sender: their emailed tickets regardless of case, never an app ticket', async () => {
     const w = await world();
     await w.appTicket();
@@ -257,6 +272,7 @@ describe('a lookup through an optional field never returns a row that lacks it',
       const byId = async (id: string, limit?: number) =>
         (await inboundByMessageId(ctx, id, limit)).map((r) => r._id);
       expect(await byId(messageId(30, 'c'))).toEqual([opened]);
+      expect(await byId(messageId(30, 'c'), 10)).toEqual([opened]);
       expect(await byId(` ${messageId(30, 'c')} `)).toEqual([opened]);
       expect(await byId('')).toEqual([]);
       expect(await byId('not an id')).toEqual([]);
