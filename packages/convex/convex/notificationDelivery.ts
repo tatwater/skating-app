@@ -15,8 +15,8 @@
  *
  * ## What decides whether a row goes anywhere
  *
- * The inbox row already exists — that is the product (D167). Beyond it: `channelPrefs.push` and at
- * least one enabled token ⇒ push; `channelPrefs.email` and the type in `NOTIFICATION_EMAIL_ELIGIBLE`
+ * The inbox row already exists — that is the product (D167). Beyond it: `channelPrefs.push`, at
+ * least one enabled token and a type that pushes (core's `NOTIFICATION_PUSHES`) ⇒ push; `channelPrefs.email` and the type in `NOTIFICATION_EMAIL_ELIGIBLE`
  * and an address on file ⇒ email. A row that qualifies for neither is simply done. The per-type
  * toggle was applied before the row existed (at enqueue and again at flush), so it isn't re-read here.
  *
@@ -37,6 +37,7 @@ import {
   NOTIFICATIONS_FLUSH_JOB,
   NOTIFICATIONS_RETRY_JOB,
   type NotificationView,
+  notificationPushes,
   receiptsOwedUntil,
 } from '@skating/core';
 import { type Infer, v } from 'convex/values';
@@ -61,6 +62,7 @@ import {
 import { renderNotificationEmail, webPathForTarget } from './lib/notificationEmail';
 import { DIGEST_TIMEZONE } from './lib/notificationQueue';
 import { resolveNotifications } from './lib/notificationResolve';
+import { profileEmailFields } from './lib/profileEmail';
 import { loadBlockedAuthorIds } from './lib/reportVisibility';
 import { sendEmail } from './lib/resend';
 import { isSeedProfile } from './lib/seedPeople';
@@ -132,7 +134,10 @@ export const loadForDelivery = internalQuery({
       for (const row of rows) {
         const view = viewById.get(row._id);
         if (!view) continue;
-        const push = tokens && row.pushedAt === undefined ? tokens : null;
+        // An in-app-only type never rings a phone (D432): a property of the type in core's
+        // registry, read here, the one push sender — never decided by the code that wrote the row.
+        const push =
+          tokens && row.pushedAt === undefined && notificationPushes(row.type) ? tokens : null;
         const email =
           channels.email && row.emailedAt === undefined && NOTIFICATION_EMAIL_ELIGIBLE.has(row.type)
             ? {
@@ -319,7 +324,8 @@ export const cacheEmail = internalMutation({
   handler: async (ctx, { userId, email }) => {
     const profile = await ctx.db.get(userId);
     if (profile && profile.email === undefined && canReceiveNotifications(profile)) {
-      await ctx.db.patch(userId, { email });
+      // The address and its match key as one (D430, `lib/profileEmail`).
+      await ctx.db.patch(userId, profileEmailFields(email));
     }
   },
 });

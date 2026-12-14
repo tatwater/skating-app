@@ -201,6 +201,7 @@ export const requestDeletion = mutation({
       displayName: DELETED_DISPLAY_NAME,
       profileImageUrl: undefined,
       email: undefined, // the Clerk mirror (A08 PR 3) — it goes at the request, like the avatar
+      emailKey: undefined, // its match key (B06, D430), with it
       emailUnsubscribeSecret: undefined,
       bio: undefined,
       homeTownLabel: undefined,
@@ -1122,6 +1123,7 @@ async function writeTombstone(ctx: MutationCtx, profile: Doc<'profiles'>): Promi
     bio: undefined,
     profileImageUrl: undefined,
     email: undefined,
+    emailKey: undefined,
     emailUnsubscribeSecret: undefined,
     cachedIsochrones: undefined,
     outerRadiusMeters: undefined,
