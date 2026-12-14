@@ -29,9 +29,9 @@ import { inboundByEmailId } from './lib/supportLookups';
 import {
   inboundSenders,
   ownAddressRefusal,
+  SEND_ACTION_LIMIT_MS,
   SUPPORT_REPLY_FOOTER,
   SUPPORT_REPLY_FOOTER_ANSWERABLE,
-  SEND_ACTION_LIMIT_MS,
   SUPPORT_REPLY_SUBJECT,
   senderLooksAutomated,
   supportUndoRefusal,
@@ -740,7 +740,7 @@ describe('a staff member whose own address sent the email doesn’t answer it', 
       .mutation(api.support.cancelReply, { messageId: written.messageId })
       .catch((e: unknown) => e);
     expect(late).toBeInstanceOf(ConvexError);
-    expect(typeof (late as ConvexError<unknown>).data).toBe('string');
+    expect(typeof (late as { data: unknown }).data).toBe('string');
   });
 
   test('another staff member answers it; an app ticket and another sender are untouched by the rule', async () => {
