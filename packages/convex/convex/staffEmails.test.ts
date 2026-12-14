@@ -15,7 +15,11 @@ import type { Doc, Id } from './_generated/dataModel';
 import type { ActionCtx } from './_generated/server';
 import { retryOrPage } from './clerkAdmin';
 import { reclaimExportBlob } from './lib/exportBundles';
-import { STAFF_MAIL_UNRECORDED_LOG } from './operatorAlerts';
+import {
+  BROADCAST_TO_OPERATOR_LOG,
+  STAFF_MAIL_UNRECORDED_LOG,
+  unaddressedLog,
+} from './operatorAlerts';
 import schema from './schema';
 
 /** Flipped by a test to make the one writer throw, as a failed record would. */
@@ -248,10 +252,82 @@ describe('operatorAlerts.broadcastToStaff', () => {
     ]);
   });
 
-  test('nobody on staff: recorded as 0 and 0', async () => {
+  test('nobody on staff: one email to the operator address instead, recorded as one', async () => {
     const t = harness();
-    await t.action(internal.operatorAlerts.broadcastToStaff, { ...alert, kind: 'seasonWatch' });
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const res = await t.action(internal.operatorAlerts.broadcastToStaff, {
+      ...alert,
+      kind: 'supportTicket',
+      ref: 'ticket:abc',
+    });
+    expect(res).toEqual({ recipients: 1, sent: 1, operator: true });
+    expect(mailed.map((m) => [m.to, m.subject])).toEqual([
+      ['founder@example.test', 'Something to look at'],
+    ]);
+    expect(await records(t)).toMatchObject([
+      { kind: 'supportTicket', recipients: 1, accepted: 1, ref: 'ticket:abc' },
+    ]);
+    expect(warn.mock.calls.map((c) => String(c[0]))).toContain(
+      `${BROADCAST_TO_OPERATOR_LOG} — Something to look at`,
+    );
+  });
+
+  test('staff, but nobody with an address: the operator address; the log counts them by role, no name', async () => {
+    const t = harness();
+    await seedPerson(t, 'user_admin1', 'admin');
+    await seedPerson(t, 'user_mod', 'moderator');
+    await seedPerson(t, 'user_mod2', 'moderator');
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const res = await t.action(internal.operatorAlerts.broadcastToStaff, {
+      ...alert,
+      kind: 'supportDigest',
+    });
+    expect(res).toEqual({ recipients: 1, sent: 1, operator: true });
+    expect(mailed.map((m) => m.to)).toEqual(['founder@example.test']);
+    const logged = warn.mock.calls.map((c) => String(c[0]));
+    expect(logged).toContain('Operator broadcast: no address for 3 staff (1 admin, 2 moderator)');
+    for (const l of logged) expect(l).not.toContain('user_');
+  });
+
+  test('nobody on staff and no operator address: nothing sent, recorded as 0 and 0', async () => {
+    const t = harness();
+    vi.stubEnv('OPERATOR_ALERT_EMAIL', '');
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const res = await t.action(internal.operatorAlerts.broadcastToStaff, {
+      ...alert,
+      kind: 'seasonWatch',
+    });
+    expect(res).toEqual({ recipients: 0, sent: 0, operator: true });
+    expect(mailed).toEqual([]);
     expect(await records(t)).toMatchObject([{ kind: 'seasonWatch', recipients: 0, accepted: 0 }]);
+  });
+
+  test('one staff member reachable: no operator copy', async () => {
+    const t = harness();
+    await seedPerson(t, 'user_mod', 'moderator');
+    await seedPerson(t, 'user_nomail', 'admin');
+    clerkAddresses = { user_mod: 'mod@example.test' };
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const res = await t.action(internal.operatorAlerts.broadcastToStaff, {
+      ...alert,
+      kind: 'supportTicket',
+    });
+    expect(res).toEqual({ recipients: 2, sent: 1 });
+    expect(mailed.map((m) => m.to)).toEqual(['mod@example.test']);
+    const logged = warn.mock.calls.map((c) => String(c[0]));
+    expect(logged).toContain('Operator broadcast: no address for 1 staff (1 admin)');
+    expect(logged.some((l) => l.startsWith(BROADCAST_TO_OPERATOR_LOG))).toBe(false);
+  });
+
+  test('the unaddressed log: roles by name order, a count each, a total', () => {
+    expect(
+      unaddressedLog(
+        new Map([
+          ['moderator', 2],
+          ['admin', 1],
+        ]),
+      ),
+    ).toBe('Operator broadcast: no address for 3 staff (1 admin, 2 moderator)');
   });
 
   test('a record that fails leaves every email sent', async () => {
