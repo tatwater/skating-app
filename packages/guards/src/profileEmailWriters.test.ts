@@ -7,8 +7,9 @@
  * for a scrub, `emailKey: undefined` beside `email: undefined`.
  *
  * **How a writer is found:** a top-level declaration in the convex sources that calls a database
- * write (`ctx.db.patch(`, `insert(`, `replace(`) and names an `email` property (`email:`, a shorthand
- * `{ email }`, or `.email =`) — or that calls `profileEmailFields(`. Most such declarations write
+ * write (`ctx.db.patch(`, `insert(`, `replace(`) and names an `email` property (`email:`, quoted
+ * `'email':` or computed `['email']:` too, a shorthand `{ email }`, or `.email =` and `['email'] =`)
+ * — or that calls `profileEmailFields(`. Most such declarations write
  * some other table's `email` (a consent record's identity, the channel switch `channelPrefs.email`),
  * and are listed below with what they write instead, so a new one is a decision, not a pass.
  *
@@ -81,22 +82,54 @@ function sources(dir: string): string[] {
   });
 }
 
-/** The source with comments and string contents blanked, offsets kept. */
+/**
+ * The source with comments and string contents blanked, offsets kept — but a string that names a
+ * property kept as it is (`'email': x`, `['email']: x`, `o['email'] = x`), so a quoted or computed
+ * key is seen like a bare one.
+ */
 function code(source: string): string {
   return source.replace(
     /\/\*[\s\S]*?\*\/|\/\/[^\n]*|(['"`])(?:\\.|(?!\1)[^\\\n])*\1/g,
-    (m, quote: string | undefined) =>
-      quote ? `${quote}${' '.repeat(m.length - 2)}${quote}` : m.replace(/[^\n]/g, ' '),
+    (m, quote: string | undefined, at: number, all: string) => {
+      if (!quote) return m.replace(/[^\n]/g, ' ');
+      const after = all.slice(at + m.length, at + m.length + 16);
+      return PROPERTY_NEXT.test(after) ? m : `${quote}${' '.repeat(m.length - 2)}${quote}`;
+    },
   );
+}
+
+/** What follows a string that names a property: `:` (a key), or `]` then `:` or `=` (computed). */
+const PROPERTY_NEXT = /^\s*(?::|\]\s*(?::|=(?!=)))/;
+
+/** `name` as a property: bare, quoted in any of the three quotes, or computed from a string. */
+function prop(name: string): string {
+  const quoted = `(?:'${name}'|"${name}"|\`${name}\`)`;
+  return `(?:(?<![\\w$.'"\`])${name}|(?<=[{,]\\s*)${quoted}|\\[\\s*${quoted}\\s*\\])`;
 }
 
 const DECLARATION = /^(?:export )?(?:const|async function|function) (\w+)/gm;
 const DB_WRITE = /\bctx\.db\.(?:patch|insert|replace)\(/;
-/** An `email` property written: `email:` (not a validator), `{ email }`, or `.email =`. */
-const EMAIL_WRITE = /(?<![\w$.])email\s*:(?!\s*v\.)|[{,]\s*email\s*[,}]|\.email\s*=(?!=)/;
+/**
+ * An `email` property written: `email:` in any spelling of the key (not a validator), `{ email }`,
+ * or `.email =` / `['email'] =`.
+ */
+const EMAIL_WRITE = new RegExp(
+  `${prop('email')}\\s*:(?!\\s*v\\.)|[{,]\\s*email\\s*[,}]|(?:\\.email|\\[\\s*(?:'email'|"email"|\`email\`)\\s*\\])\\s*=(?!=)`,
+);
 const HELPER = /\b(?:profileEmailFields|deletionRequestEmailFields)\(/;
 /** The pair written: through a helper, or the key itself beside the address. */
-const WRITES_THE_KEY = /\b(?:profileEmailFields|deletionRequestEmailFields)\(|(?<![\w$.])emailKey\s*:/;
+const WRITES_THE_KEY = new RegExp(
+  `\\b(?:profileEmailFields|deletionRequestEmailFields)\\(|${prop('emailKey')}\\s*:`,
+);
+/**
+ * A key written as a value rather than cleared — `emailKey` or the deletion's copy of it, in any
+ * spelling, set to something other than `undefined` — or a discarded binding in a destructure
+ * (`emailKey: _emailKey`, the export leaving it out), which writes nothing.
+ */
+const KEY_DERIVED = new RegExp(
+  `${prop('(?:deletionEmailKey|emailKey)')}\\s*:(?!\\s*(?:undefined\\b|v\\.|_\\w*\\s*[,}]))\\s*([^,}\\n]+)`,
+  'g',
+);
 
 /** Every top-level declaration of the convex sources (but the schema), by `file:function`. */
 function declarations(): Map<string, string> {
@@ -154,14 +187,7 @@ test('the helper writes the pair, and only it derives a stored key', () => {
     const file = relative(CONVEX, path);
     if (file === 'lib/profileEmail.ts' || file === 'supportAccountBackfill.ts') continue;
     const text = code(readFileSync(path, 'utf8'));
-    // A key written as a value rather than cleared — `emailKey` or the deletion's copy of it, set to
-    // something other than `undefined` — or a discarded binding in a destructure (`emailKey:
-    // _emailKey`, the export leaving it out), which writes nothing.
-    for (const m of text.matchAll(
-      /(?<![\w$.])(deletionEmailKey|emailKey)\s*:(?!\s*(?:undefined\b|v\.|_\w*\s*[,}]))\s*([^,}\n]+)/g,
-    )) {
-      holes.push(`${file}: ${m[1]}: ${m[2]?.trim()}`);
-    }
+    for (const m of text.matchAll(KEY_DERIVED)) holes.push(`${file}: ${m[0].trim()}`);
   }
   expect(holes, 'a key derived outside `lib/profileEmail`').toEqual([]);
 });
@@ -182,4 +208,40 @@ test('the deletion’s copy of the key is written by the request, cleared, and r
   const schema = readFileSync(join(CONVEX, 'schema.ts'), 'utf8');
   expect(schema).toMatch(/\bdeletionEmailKey: v\.optional\(v\.string\(\)\)/);
   expect(schema).not.toMatch(/\.index\([^)]*deletionEmailKey/);
+});
+
+test('the matchers see a key however it is spelled, and nothing that only looks like one', () => {
+  const writes = (src: string) => EMAIL_WRITE.test(code(src));
+  for (const src of [
+    '{ email: x }',
+    "{ 'email': x }",
+    '{ "email": x }',
+    "{ a: 1, 'email' : x }",
+    "{ ['email']: x }",
+    '{ [`email`]: x }',
+    '{ email }',
+    'p.email = x',
+    "p['email'] = x",
+  ]) {
+    expect(writes(src), src).toBe(true);
+  }
+  for (const src of [
+    '{ email: v.string() }',
+    "{ 'email': v.optional(v.string()) }",
+    "x ? 'email' : 'push'",
+    "switch (k) { case 'email': break }",
+    '// email: x',
+    "const s = 'email: x';",
+    'const s = `{ email: x }`;',
+    '{ recipientEmail: x }',
+    "p.email === 'a'",
+  ]) {
+    expect(writes(src), src).toBe(false);
+  }
+  const derived = (src: string) => [...code(src).matchAll(KEY_DERIVED)].length > 0;
+  expect(derived("{ 'emailKey': key }")).toBe(true);
+  expect(derived('{ ["deletionEmailKey"]: key }')).toBe(true);
+  expect(derived("{ 'emailKey': undefined }")).toBe(false);
+  expect(derived('const { emailKey: _emailKey, ...rest } = p;')).toBe(false);
+  expect(WRITES_THE_KEY.test(code("{ email: x, 'emailKey': k }"))).toBe(true);
 });
