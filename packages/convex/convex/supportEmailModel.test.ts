@@ -36,7 +36,8 @@ import { describe, expect, test } from 'vitest';
 import { api, internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
 import { fileMember, ticketSource } from './lib/inboxItems';
-import { ROW_MAX } from './lib/readBudget';
+import { ROW_MAX, TX_BUDGET } from './lib/readBudget';
+import { WINDOW_READ_LIMIT } from './lib/supportDigest';
 import {
   EMAILED_TICKET_CATEGORY,
   inboundByEmailId,
@@ -603,6 +604,14 @@ describe('the row budgets hold every field at its cap', () => {
     const row = (await w.t.run((ctx) => ctx.db.get(id))) as Doc<'supportMessages'>;
     expect(getDocumentSize(row)).toBeLessThanOrEqual(ROW_MAX.supportMessage);
     expect(ROW_MAX.supportMessage - getDocumentSize(row)).toBeLessThan(8 * 1024);
+  });
+
+  test('the hourly staff email’s close reads its whole ticket rows inside the transaction’s budget', () => {
+    // `windowTally` reads up to `WINDOW_READ_LIMIT` whole ticket rows in one mutation, not Inbox
+    // items. That is safe only while a ticket row stays small (an emailed ticket's full text lives on
+    // its opening message, not its row): a ticket row grown back toward an email's size, or a larger
+    // read, would push the close past Convex's read limit on a busy hour, and this fails first.
+    expect(WINDOW_READ_LIMIT * ROW_MAX.supportTicket).toBeLessThanOrEqual(TX_BUDGET);
   });
 
   test('a full thread of inbound messages at the cap reads inside the limits, authors and all', async () => {
