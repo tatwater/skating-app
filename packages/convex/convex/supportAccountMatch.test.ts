@@ -9,6 +9,7 @@
 
 import {
   describeNotification,
+  INBOUND_PER_TICKET_TOTAL,
   MAX_EMAIL_ADDRESS_LENGTH,
   NOTIFICATION_TYPES,
   type NotificationType,
@@ -470,5 +471,38 @@ describe('a mixed-case, space-padded account address against an emailed ticket',
     const lee = await padded(t);
     await acceptAndFile(t, 'Sam Lee <SAM.Lee@Example.TEST>', fetched('pass'));
     expect((await notices(t)).map((n) => n.userId)).toEqual([lee]);
+  });
+});
+
+describe('the notice and a thread', () => {
+  async function opened(t: T) {
+    await profile(t, SAM);
+    const { outcome } = await fileEmail(t, 'sam@example.test', fetched('pass'));
+    if (outcome.outcome !== 'ticket') throw new Error('not filed');
+    return outcome.ticketId;
+  }
+
+  test('an email that joins a thread at 49 writes no notice', async () => {
+    const t = harness();
+    const ticketId = await opened(t);
+    await t.run((ctx) => ctx.db.patch(ticketId, { inboundCount: INBOUND_PER_TICKET_TOTAL - 1 }));
+    const token = (await t.run((ctx) => ctx.db.get(ticketId)))?.threadToken;
+    vi.setSystemTime(T0 + 60_000);
+    const joined = await acceptAndFile(t, 'sam@example.test', fetched('pass'), token);
+    expect(joined).toMatchObject({ outcome: 'threaded', ticketId });
+    expect(await notices(t)).toHaveLength(1);
+  });
+
+  test('a person’s email to a full thread opens a new emailed ticket, and that ticket’s notice is sent', async () => {
+    const t = harness();
+    const ticketId = await opened(t);
+    await t.run((ctx) => ctx.db.patch(ticketId, { inboundCount: INBOUND_PER_TICKET_TOTAL }));
+    const token = (await t.run((ctx) => ctx.db.get(ticketId)))?.threadToken;
+    vi.setSystemTime(T0 + 60_000);
+    const filed = await acceptAndFile(t, 'sam@example.test', fetched('pass'), token);
+    if (filed.outcome !== 'ticket') throw new Error('not a new ticket');
+    expect(filed.ticketId).not.toBe(ticketId);
+    // Accepted (D440): it is a new emailed ticket, so it is told like one — once more, no more.
+    expect(await notices(t)).toHaveLength(2);
   });
 });
