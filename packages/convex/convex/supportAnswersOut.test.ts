@@ -296,31 +296,22 @@ describe('a reply with email in on: answerable, for every ticket', () => {
     expect((await w.ticket(ticketId)).threadToken).toBe(minted);
   });
 
-  test('the token the email carries is the one the claim stored, never one minted at the send', async () => {
+  test('the token the email carries is the one the claim stored, committed before the send starts', async () => {
     const w = await world();
     const ticketId = await w.appTicket();
     const out = await w.admin.as.mutation(api.support.reply, { ticketId, body: 'Hi' });
     vi.setSystemTime(out.sendAfter + 1);
-    // The claim alone: it has committed the token before any send starts.
-    const claim = await w.t.mutation(internal.support.claimReply, { messageId: out.messageId });
-    const stored = (await w.ticket(ticketId)).threadToken as string;
-    expect(claim?.threading?.replyTo).toBe(replyAddressFor(SUPPORT, stored));
-    // A mutation that mints and then fails commits nothing: no token a sent email doesn't carry.
-    const other = await w.appTicket('Another');
-    const failed = await w.admin.as.mutation(api.support.reply, { ticketId: other, body: 'Hi' });
-    await expect(
-      w.t.run(async (ctx) => {
-        await ctx.db.patch(other, { threadToken: token(9) });
-        throw new Error('an OCC retry, or any failure after the mint');
-      }),
-    ).rejects.toThrow();
-    expect((await w.ticket(other)).threadToken).toBeUndefined();
-    const retried = await w.t.mutation(internal.support.claimReply, {
-      messageId: failed.messageId,
-    });
-    expect(retried?.threading?.replyTo).toBe(
-      replyAddressFor(SUPPORT, (await w.ticket(other)).threadToken as string),
-    );
+    // What the ticket holds at the moment the email reaches Resend, and what the email carries.
+    let storedWhileSending: string | undefined;
+    beforeSend = async () => {
+      storedWhileSending = (await w.ticket(ticketId)).threadToken;
+    };
+    await w.t.action(internal.support.sendReply, { messageId: out.messageId });
+    const mail = sent.filter((m) => m.from === SUPPORT_FROM).at(-1);
+    expect(storedWhileSending).toMatch(/^[a-z2-7]{26}$/);
+    expect(mail?.reply_to).toBe(replyAddressFor(SUPPORT, storedWhileSending as string));
+    // The send itself never mints: the ticket still holds that token after it.
+    expect((await w.ticket(ticketId)).threadToken).toBe(storedWhileSending);
   });
 
   test('an emailed ticket: to its sender, `Re:` its subject, threaded on its chain, its token kept', async () => {
@@ -416,9 +407,28 @@ describe('a reply with email in off: exactly the reply before it', () => {
     const w = await world();
     const seed = await w.person('seed_inbox_ada', 'member');
     const ticketId = await seed.as.mutation(api.support.create, { category: 'bug', body: 'x' });
+    // The write refuses to queue it at all…
     const out = await w.admin.as.mutation(api.support.reply, { ticketId, body: 'Hi' });
     expect(out.failedWhy).toBe('seed');
+    // …and the claim, where the token is minted, holds the same line for a reply that reached it
+    // settling anyway: it claims, mints nothing, and the send records it unsent.
+    const settling = await w.t.run((ctx) =>
+      ctx.db.insert('supportMessages', {
+        ticketId,
+        kind: 'reply',
+        authorId: w.admin.id,
+        body: 'Hi again',
+        createdAt: Date.now(),
+        status: 'settling',
+      }),
+    );
+    await w.t.action(internal.support.sendReply, { messageId: settling });
     expect((await w.ticket(ticketId)).threadToken).toBeUndefined();
+    expect(sent).toEqual([]);
+    expect(await w.t.run((ctx) => ctx.db.get(settling))).toMatchObject({
+      status: 'failed',
+      failedWhy: 'seed',
+    });
   });
 });
 
