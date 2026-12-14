@@ -5,6 +5,13 @@
  * that drops what a reader never sees, and that decodes character references only after every tag
  * is gone — so the result is shown as text, and a `<b>` in it is just four characters.
  *
+ * **Every loop over the email advances on every step.** Its input is anyone's bytes, so no loop
+ * here may have a step that leaves its index where it was: each one moves forward by at least one
+ * or exits, and where a loop reads character by character (a tag's attributes, {@link scanTag}) it
+ * is a single `for` whose index only its header moves. A tag's attributes have one reader, so the
+ * tag's end and its class are never two readings that can disagree. Its tests run every short
+ * attribute string over the characters it branches on and count its steps.
+ *
  * **Quoted history keeps its marks.** A reply's HTML marks the thread it quotes with a
  * `<blockquote>`, where its text part would put `> ` before each line; read naively, the HTML loses
  * that, and `splitQuoted` would read the old conversation as the person's new words. So every line
@@ -118,6 +125,8 @@ const SLASH = 0x2f;
 const BANG = 0x21;
 const QUESTION = 0x3f;
 const EQUALS = 0x3d;
+const DOUBLE_QUOTE = 0x22;
+const SINGLE_QUOTE = 0x27;
 
 function isAsciiLetter(c: number): boolean {
   const lower = c | 0x20;
@@ -140,28 +149,6 @@ function asciiLower(s: string): string {
 }
 
 /**
- * The index of the `>` that ends a tag whose attributes start at `from`, or -1. A quote opens a
- * value only right after `=` (as in HTML), and a `>` inside a quoted value does not end the tag.
- */
-function endOfTag(html: string, from: number): number {
-  let j = from;
-  while (j < html.length) {
-    const c = html.charCodeAt(j);
-    if (c === GT) return j;
-    j++;
-    if (c !== EQUALS) continue;
-    while (isHtmlSpace(html.charCodeAt(j))) j++;
-    const q = html[j];
-    if (q === '"' || q === "'") {
-      const close = html.indexOf(q, j + 1);
-      if (close < 0) return -1;
-      j = close + 1;
-    }
-  }
-  return -1;
-}
-
-/**
  * Where the closing tag `</name` (a whole tag name, so `</scriptx>` is not one) next starts at or
  * after `from`, or -1. The scan stays linear: a found tag is skipped past, and a missing one ends
  * the scan, so no stretch is searched twice.
@@ -175,43 +162,114 @@ function closingTag(lower: string, name: string, from: number): number {
   return at;
 }
 
+/** What {@link scanTag} reads of one tag. */
+export interface ScannedTag {
+  /** The index of the `>` that ends the tag, or -1 when the email ends first. */
+  end: number;
+  /** Whether the tag ends `/>` as HTML reads it (`<svg/>`, `<svg a="b"/>`; not `<svg a=b/>`). */
+  selfClosing: boolean;
+  /** The value of the tag's first `class` attribute: `''` when it is given none, `null` with none. */
+  classValue: string | null;
+}
+
+// The HTML tokenizer's attribute states (WHATWG HTML §13.2.5.32–40), one number each.
+const BEFORE_NAME = 0;
+const NAME = 1;
+const AFTER_NAME = 2;
+const BEFORE_VALUE = 3;
+const DOUBLE_QUOTED = 4;
+const SINGLE_QUOTED = 5;
+const UNQUOTED = 6;
+const AFTER_QUOTED = 7;
+const SELF_CLOSING = 8;
+
 /**
- * Whether a tag's attribute text (`attrs`, lowercased, between its name and its `>`) gives it one of
- * `classes`: the first `class` attribute only, as in HTML, its value split at whitespace. Linear in
- * `attrs`: every step moves forward.
+ * **One tag's attributes, read once, as a browser reads them** — the only reader of a tag's
+ * attributes here, so where a tag ends and what its class is can never disagree. `lower` is the
+ * lowercased email and `from` the index just past the tag's name. A quote opens a value only where
+ * a value may start (after a name's `=`, past any whitespace), so `a=b="` is the value `b="` and
+ * opens nothing, and a `>` inside a quoted value does not end the tag. Only the first `class`
+ * attribute counts, as in HTML.
+ *
+ * **Total and linear on any string, by its shape:** a single `for` loop whose index only its own
+ * header moves, one character per step, with no loop inside it; every step either returns or
+ * reads the next character (the tokenizer's "reconsume" is written out as the state it lands in, so
+ * no step ever reads a character twice). Each character is one step, and the one `slice` (the class
+ * value) happens once per tag.
+ *
+ * Exported for its tests only (the folder's index does not export it), and `onStep` is theirs too:
+ * called with each index the loop reads, so a test can count the steps and stop a scan that stalls.
  */
-function hasClass(attrs: string, classes: ReadonlySet<string>): boolean {
-  let j = 0;
-  while (j < attrs.length) {
-    const c = attrs.charCodeAt(j);
-    if (isHtmlSpace(c) || c === SLASH || c === EQUALS) {
-      j++;
+export function scanTag(lower: string, from: number, onStep?: (at: number) => void): ScannedTag {
+  let state = BEFORE_NAME;
+  let start = 0; // where the name or value being read began
+  let classValue: string | null = null;
+  let valueIsClass = false; // whether the value about to be read, or being read, is the class's
+  const endName = (at: number) => {
+    if (classValue === null && at - start === 'class'.length && lower.startsWith('class', start)) {
+      classValue = '';
+      valueIsClass = true;
+    }
+  };
+  const endValue = (at: number) => {
+    if (valueIsClass) classValue = lower.slice(start, at);
+    valueIsClass = false;
+  };
+  for (let j = from; j < lower.length; j++) {
+    onStep?.(j);
+    const c = lower.charCodeAt(j);
+    if (state === DOUBLE_QUOTED || state === SINGLE_QUOTED) {
+      if (c === (state === DOUBLE_QUOTED ? DOUBLE_QUOTE : SINGLE_QUOTE)) {
+        endValue(j);
+        state = AFTER_QUOTED;
+      }
       continue;
     }
-    const start = j;
-    while (j < attrs.length && !endsName(attrs.charCodeAt(j)) && attrs.charCodeAt(j) !== EQUALS)
-      j++;
-    const attr = attrs.slice(start, j);
-    while (isHtmlSpace(attrs.charCodeAt(j))) j++;
-    let value = '';
-    if (attrs.charCodeAt(j) === EQUALS) {
-      j++;
-      while (isHtmlSpace(attrs.charCodeAt(j))) j++;
-      const q = attrs[j];
-      if (q === '"' || q === "'") {
-        const close = attrs.indexOf(q, j + 1);
-        const end = close < 0 ? attrs.length : close;
-        value = attrs.slice(j + 1, end);
-        j = end + 1;
-      } else {
-        const from = j;
-        while (j < attrs.length && !isHtmlSpace(attrs.charCodeAt(j))) j++;
-        value = attrs.slice(from, j);
-      }
+    // Outside a quoted value, a `>` ends the tag in every state.
+    if (c === GT) {
+      if (state === NAME) endName(j);
+      else if (state === UNQUOTED) endValue(j);
+      return { end: j, selfClosing: state === SELF_CLOSING, classValue };
     }
-    if (attr === 'class') return value.split(HTML_SPACES).some((c) => classes.has(c));
+    const space = isHtmlSpace(c);
+    if (state === NAME) {
+      if (space || c === SLASH || c === EQUALS) {
+        endName(j);
+        state = space ? AFTER_NAME : c === SLASH ? SELF_CLOSING : BEFORE_VALUE;
+      }
+    } else if (state === UNQUOTED) {
+      if (space) {
+        endValue(j);
+        state = BEFORE_NAME;
+      }
+    } else if (state === BEFORE_VALUE) {
+      if (c === DOUBLE_QUOTE || c === SINGLE_QUOTE) {
+        state = c === DOUBLE_QUOTE ? DOUBLE_QUOTED : SINGLE_QUOTED;
+        start = j + 1;
+      } else if (!space) {
+        state = UNQUOTED;
+        start = j;
+      }
+    } else if (state === AFTER_NAME && (space || c === EQUALS)) {
+      if (!space) state = BEFORE_VALUE;
+    } else if (space) {
+      // Before a name, after a quoted value, or after a `/` no `>` followed.
+      state = BEFORE_NAME;
+    } else if (c === SLASH) {
+      state = SELF_CLOSING;
+    } else {
+      // Anything else starts a name, `=`, quotes and `<` included, as HTML has it.
+      state = NAME;
+      start = j;
+      valueIsClass = false;
+    }
   }
-  return false;
+  return { end: -1, selfClosing: false, classValue };
+}
+
+/** Whether a tag's class value (from {@link scanTag}) names a {@link QUOTE_WRAPPER_CLASSES} class. */
+function isQuoteWrapper(classValue: string | null): boolean {
+  return classValue?.split(HTML_SPACES).some((c) => QUOTE_WRAPPER_CLASSES.has(c)) ?? false;
 }
 
 /** Every control character but LF and tab, which the text keeps (removed again after decoding). */
@@ -355,9 +413,9 @@ export function emailText(input: string): string {
     let nameEnd = nameStart;
     while (!endsName(lower.charCodeAt(nameEnd))) nameEnd++;
     const name = lower.slice(nameStart, nameEnd);
-    const gt = endOfTag(html, nameEnd);
-    if (gt < 0) break;
-    i = gt + 1;
+    const tag = scanTag(lower, nameEnd);
+    if (tag.end < 0) break;
+    i = tag.end + 1;
 
     if (closing) {
       if (name === 'head') inHead = false;
@@ -382,7 +440,7 @@ export function emailText(input: string): string {
     if (RAW_TEXT.has(name)) {
       const close = closingTag(lower, name, i);
       if (close < 0) break;
-      const end = endOfTag(html, close + name.length + 2);
+      const end = scanTag(lower, close + name.length + 2).end;
       if (end < 0) break;
       i = end + 1;
       continue;
@@ -392,7 +450,7 @@ export function emailText(input: string): string {
       continue;
     }
     if (HIDDEN.has(name)) {
-      if (FOREIGN.has(name) && html.charCodeAt(gt - 1) === SLASH) continue;
+      if (FOREIGN.has(name) && tag.selfClosing) continue;
       hidden.set(name, (hidden.get(name) ?? 0) + 1);
       hiddenDepth++;
       continue;
@@ -403,7 +461,7 @@ export function emailText(input: string): string {
     if (name === 'blockquote') blockquotes++;
     else if (name === 'div') {
       divs++;
-      if (hasClass(lower.slice(nameEnd, gt), QUOTE_WRAPPER_CLASSES)) wrappers.push(divs);
+      if (isQuoteWrapper(tag.classValue)) wrappers.push(divs);
     }
   }
 

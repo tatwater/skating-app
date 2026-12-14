@@ -1119,6 +1119,13 @@ the branch:
 so an HTML-only reply's quoted history read as new words and filled the excerpt; quoted lines now
 leave it prefixed `> ` per level (§3.4), and `splitQuoted`'s rules are unchanged.
 
+**Its next pass, 2026-12-14,** found the new class reading hung on
+`<div a=b=" > " class=yahoo_quoted>`: the tag's end and its attributes were two readings that
+disagreed, and a `>` one handed the other was a step that never moved. A tag's attributes now have
+one reader (`scanTag`, the HTML tokenizer's own states), and the rule is that every scan over
+untrusted text advances on every step; its test runs every short attribute string over the
+characters it branches on, counting its steps.
+
 // B06: the erase (`eraseTicketsOf`) still pages a ticket's messages by count, sized for notes and
 replies. B06-4, which writes the first emailed messages onto app tickets, re-bounds that page by
 what a message can weigh and proves it on a backend.

@@ -1,6 +1,28 @@
+import { createContext, Script } from 'node:vm';
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { emailText } from './emailText';
+
+/**
+ * `emailText(s)`, stopped from outside once it has run `ms`: node's `vm` watchdog thread ends a
+ * script that runs past its timeout, functions it calls included, so an input that would never end
+ * fails its test ("Script execution timed out") instead of freezing the test worker.
+ */
+const slot = { input: '', result: '' };
+const context = createContext({ run: () => (slot.result = emailText(slot.input)) });
+const runSlot = new Script('run()');
+function boundedText(input: string, ms = 500): string {
+  slot.input = input;
+  runSlot.runInContext(context, { timeout: ms });
+  return slot.result;
+}
+
+/**
+ * A property's runs, and its shrinking, end after this long: a hang found is then reported at once
+ * (its counterexample shrunk as far as time allowed), not after shrinking through hundreds of
+ * half-second timeouts. A run that is merely slow passes with the runs it made.
+ */
+const TIME_LIMIT = { interruptAfterTimeLimit: 10_000 };
 
 /** A marker no generated text, tag or entity can spell: only a removed block holds it. */
 const SECRET = 'QZJX';
@@ -32,6 +54,45 @@ const attribute = fc
   )
   .map(([q, v]) => ` title=${q}${v.replaceAll(q, '')}${q}`);
 
+/**
+ * A tag's attributes as anyone may write them: fragments that a quote-pairing reading and HTML's
+ * own disagree on (`a=b="`, `="x>"`, a quote with no `=` before it, a `>` inside quotes or out),
+ * runs of `=`, slashes, NUL and other controls, and `class` with and without its Yahoo value.
+ */
+const attributeSoup = fc
+  .array(
+    fc.constantFrom(
+      ' ',
+      '\t',
+      '\n',
+      'a',
+      'class',
+      'class=',
+      'yahoo_quoted',
+      'class=yahoo_quoted',
+      '=',
+      '==',
+      '= =',
+      '"',
+      "'",
+      '>',
+      '<',
+      '/',
+      '/>',
+      '\0',
+      '\x01',
+      '\x0b',
+      'a=b="',
+      "a=b='",
+      '" > "',
+      '="x>"',
+      'a="b"',
+      "a='b'",
+    ),
+    { maxLength: 12 },
+  )
+  .map((parts) => ` ${parts.join('')}`);
+
 const tagName = fc.constantFrom(
   'p',
   'div',
@@ -55,6 +116,11 @@ const tag = fc
     return closing ? `</${n}>` : `<${n}${attr}>`;
   });
 
+/** A tag with soup for attributes, its own `>` after them (the soup may end it sooner, or never). */
+const soupTag = fc
+  .tuple(fc.boolean(), tagName, attributeSoup)
+  .map(([closing, name, soup]) => `<${closing ? '/' : ''}${name}${soup}>`);
+
 /** A comment that closes, its content free of `--`. */
 const comment = fc
   .string({ unit: fc.constantFrom(...'ab <>/!'), maxLength: 10 })
@@ -73,7 +139,11 @@ const blockContent = (name: string) =>
 const removedBlock = fc.oneof(
   ...['script', 'style', 'title'].map((name) =>
     fc
-      .tuple(blockContent(name), fc.option(attribute, { nil: '' }), fc.boolean())
+      .tuple(
+        blockContent(name),
+        fc.option(fc.oneof(attribute, attributeSoup), { nil: '' }),
+        fc.boolean(),
+      )
       .map(([content, attr, upper]) => {
         const n = upper ? name.toUpperCase() : name;
         return `<${n}${attr}>${content}</${n}>`;
@@ -81,9 +151,17 @@ const removedBlock = fc.oneof(
   ),
 );
 
-/** A well-formed-enough HTML email: text, entities, tags, comments, and removed blocks. */
+/**
+ * A well-formed-enough HTML email: text, entities, tags, comments, and removed blocks, a removed
+ * block's own opening tag carrying soup (so nothing ahead of a `<script>` keeps it from being one).
+ */
 const html = fc
   .array(fc.oneof(plainText, entity, tag, comment, removedBlock), { maxLength: 25 })
+  .map((parts) => parts.join(''));
+
+/** Any of that with soup in any tag, so a tag may end early, late, or take the rest. */
+const soupHtml = fc
+  .array(fc.oneof(plainText, entity, tag, soupTag, comment, removedBlock), { maxLength: 25 })
   .map((parts) => parts.join(''));
 
 /** Text with each line's quote marks (`> `, one per level) taken off. */
@@ -97,9 +175,9 @@ describe('emailText, for any input', () => {
   it('never throws, and without its quote marks is never longer than its input', () => {
     fc.assert(
       fc.property(fc.string({ unit: 'binary', maxLength: 500, size: 'max' }), (s) => {
-        expect(unmarked(emailText(s)).length).toBeLessThanOrEqual(s.length);
+        expect(unmarked(boundedText(s)).length).toBeLessThanOrEqual(s.length);
       }),
-      { numRuns: 5_000 },
+      { numRuns: 5_000, ...TIME_LIMIT },
     );
   });
 
@@ -120,6 +198,12 @@ describe('emailText, for any input', () => {
         'script',
         'svg',
         'blockquote',
+        'div',
+        'class',
+        'yahoo_quoted',
+        'a=b="',
+        '\0',
+        '\t',
         '&',
         '#',
         ';',
@@ -129,9 +213,18 @@ describe('emailText, for any input', () => {
     });
     fc.assert(
       fc.property(soup, (s) => {
-        expect(unmarked(emailText(s)).length).toBeLessThanOrEqual(s.length);
+        expect(unmarked(boundedText(s)).length).toBeLessThanOrEqual(s.length);
       }),
-      { numRuns: 5_000 },
+      { numRuns: 5_000, ...TIME_LIMIT },
+    );
+  });
+
+  it('ends, and is no longer than its input, on documents whose tags hold attribute soup', () => {
+    fc.assert(
+      fc.property(soupHtml, (h) => {
+        expect(unmarked(boundedText(h)).length).toBeLessThanOrEqual(h.length);
+      }),
+      { numRuns: 5_000, ...TIME_LIMIT },
     );
   });
 });
@@ -140,9 +233,9 @@ describe('emailText removes what a reader never sees', () => {
   it('never shows a script, style or title block’s content', () => {
     fc.assert(
       fc.property(html, (h) => {
-        expect(emailText(h)).not.toContain(SECRET);
+        expect(boundedText(h)).not.toContain(SECRET);
       }),
-      { numRuns: 5_000 },
+      { numRuns: 5_000, ...TIME_LIMIT },
     );
   });
 
@@ -150,9 +243,9 @@ describe('emailText removes what a reader never sees', () => {
     fc.assert(
       fc.property(html, fc.string({ unit: 'binary', maxLength: 50, size: 'max' }), (h, tail) => {
         fc.pre(!tail.toUpperCase().includes(SECRET));
-        expect(emailText(h + tail)).not.toContain(SECRET);
+        expect(boundedText(h + tail)).not.toContain(SECRET);
       }),
-      { numRuns: 3_000 },
+      { numRuns: 3_000, ...TIME_LIMIT },
     );
   });
 });
@@ -174,10 +267,10 @@ describe('emailText decodes after stripping', () => {
   it('an escaped `<script>` comes back as the characters typed, never as a tag', () => {
     fc.assert(
       fc.property(visible, (s) => {
-        expect(emailText(escaped(s))).toBe(s);
-        expect(emailText(`<p>${escaped(s)}</p>`)).toBe(s);
+        expect(boundedText(escaped(s))).toBe(s);
+        expect(boundedText(`<p>${escaped(s)}</p>`)).toBe(s);
       }),
-      { numRuns: 5_000 },
+      { numRuns: 5_000, ...TIME_LIMIT },
     );
   });
 });
@@ -188,11 +281,11 @@ describe('emailText is idempotent on text', () => {
       fc.property(
         fc.string({ unit: 'binary', maxLength: 300, size: 'max' }).filter((s) => !/[<&]/.test(s)),
         (s) => {
-          const once = emailText(s);
-          expect(emailText(once)).toBe(once);
+          const once = boundedText(s);
+          expect(boundedText(once)).toBe(once);
         },
       ),
-      { numRuns: 5_000 },
+      { numRuns: 5_000, ...TIME_LIMIT },
     );
   });
 });
@@ -221,7 +314,7 @@ describe('emailText stays linear on hostile input', () => {
   for (const [what, input] of Object.entries(cases)) {
     it(what, () => {
       const started = performance.now();
-      emailText(input);
+      boundedText(input, 5_000);
       expect(performance.now() - started).toBeLessThan(5_000);
     });
   }

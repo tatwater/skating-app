@@ -314,8 +314,9 @@ describe('emailText: how a quote is marked', () => {
     expect(wrapped('<div id="yahoo_quoted">')).toBe('w\nafter');
     expect(wrapped('<div class>')).toBe('w\nafter');
     expect(wrapped('<p class="yahoo_quoted">')).toBe('w\nafter');
-    // A quoted value left open runs to the tag's end, so no class follows it.
-    expect(wrapped("<div a=b='x c=\"y' class=yahoo_quoted>")).toBe('w\nafter');
+    // `b='x` is an unquoted value, so its `'` opens nothing; `c="` does, and is never closed, so
+    // the tag takes the rest of the email, as in a browser.
+    expect(wrapped("<div a=b='x c=\"y' class=yahoo_quoted>")).toBe('');
   });
 
   it('ends a wrapper at its own close, past the divs inside it', () => {
