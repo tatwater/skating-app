@@ -212,6 +212,7 @@ export * from './subAreaPlace';
 export * from './subAreaSpread';
 export * from './supportEmail';
 export * from './supportRefusals';
+export * from './supportVocabulary';
 export * from './termsOpening';
 export * from './textCaps';
 export * from './textLengths';

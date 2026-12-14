@@ -20,6 +20,15 @@ import {
   COMMENT_BODY_MAX_LENGTH,
   FLAG_NOTE_MAX_CHARS,
   IDEMPOTENCY_KEY_MAX_CHARS,
+  MAX_ATTACHMENT_FILENAME_LENGTH,
+  MAX_ATTACHMENT_TYPE_LENGTH,
+  MAX_DROPPED_ATTACHMENTS,
+  MAX_EMAIL_ADDRESS_LENGTH,
+  MAX_EMAIL_NAME_LENGTH,
+  MAX_EMAIL_REFERENCES,
+  MAX_EMAIL_SUBJECT_LENGTH,
+  MAX_INBOUND_BODY_LENGTH,
+  MAX_MESSAGE_ID_LENGTH,
   MAX_SUPPORT_BODY_LENGTH,
   MAX_SUPPORT_CONTEXT_LABEL_LENGTH,
   MAX_SUPPORT_NOTE_LENGTH,
@@ -30,6 +39,7 @@ import {
   PHOTO_CAPTION_MAX_CHARS,
   POST_BODY_MAX_CHARS,
   POST_TITLE_MAX_CHARS,
+  THREAD_TOKEN_LENGTH,
 } from '@skating/core';
 import { ConvexError, getDocumentSize } from 'convex/values';
 
@@ -51,6 +61,27 @@ export const TX_CALLS = 3_500;
 export const TX_DOCS = 28_000;
 /** A row's fields other than its capped text, generously. */
 const SLACK = 8 * 1024;
+
+/**
+ * **The support rows' worst cases, counted exactly** (B06). A cap counts UTF-16 units (`length`), and
+ * one unit is at most three bytes of UTF-8 (a four-byte character is two units), so free text costs
+ * three bytes a unit, not the four the older rows reserve. An id that is visible ASCII by its writer's
+ * rule (`cleanMessageId`, `mintThreadToken`) costs one. The rest of a row is ids, literals, numbers
+ * and field names: {@link SLACK}.
+ */
+const TEXT_BYTES = 3;
+/** An app ticket's own text: its body and every context string `support.create` holds to its cap. */
+const APP_TICKET_TEXT =
+  MAX_SUPPORT_BODY_LENGTH +
+  MAX_SUPPORT_ROUTE_LENGTH +
+  MAX_SUPPORT_VIEWPORT_LENGTH +
+  MAX_SUPPORT_CONTEXT_LABEL_LENGTH * 3 +
+  MAX_SUPPORT_SENTRY_EVENT_ID_LENGTH;
+/** The attachments a ticket or an inbound message lists as not kept, each a name and a type. */
+const DROPPED_TEXT =
+  MAX_DROPPED_ATTACHMENTS * (MAX_ATTACHMENT_FILENAME_LENGTH + MAX_ATTACHMENT_TYPE_LENGTH);
+/** A ticket's ASCII ids: its reply token, the opening email's id, and the chain of ids seen on it. */
+const TICKET_IDS = THREAD_TOKEN_LENGTH + MAX_MESSAGE_ID_LENGTH * (1 + MAX_EMAIL_REFERENCES);
 
 /** The worst case of one row, by what it is. */
 export const ROW_MAX = {
@@ -86,19 +117,32 @@ export const ROW_MAX = {
   // An uploader's place in the settlement queue: its position, and at most `SETTLE_CHUNK_IDS` photo ids
   // and a handful of debt ids taken on.
   settleQueue: 64 * 1024,
-  // A support ticket: its body and every context string capped in core's `textCaps`, each refused
-  // past its cap by `support.create` — the page, the screen size, the app version, platform and
-  // device model, the Sentry event id. The rest is ids, literals and numbers.
+  // **Any support ticket** (B06): every string capped in core's `textCaps`, each by its writer — an
+  // app ticket's body and context (`support.create`), an emailed one's longer body, address, name,
+  // subject and dropped attachments — and the ASCII ids either may carry, all counted as if one row
+  // held them all. About 90 KiB. A read that can only find app tickets charges `appSupportTicket`.
   supportTicket:
-    (MAX_SUPPORT_BODY_LENGTH +
-      MAX_SUPPORT_ROUTE_LENGTH +
-      MAX_SUPPORT_VIEWPORT_LENGTH +
-      MAX_SUPPORT_CONTEXT_LABEL_LENGTH * 3 +
-      MAX_SUPPORT_SENTRY_EVENT_ID_LENGTH) *
-      4 +
+    (Math.max(MAX_SUPPORT_BODY_LENGTH, MAX_INBOUND_BODY_LENGTH) +
+      (APP_TICKET_TEXT - MAX_SUPPORT_BODY_LENGTH) +
+      MAX_EMAIL_ADDRESS_LENGTH +
+      MAX_EMAIL_NAME_LENGTH +
+      MAX_EMAIL_SUBJECT_LENGTH +
+      DROPPED_TEXT) *
+      TEXT_BYTES +
+    TICKET_IDS +
     SLACK,
-  // A staffer's note or reply on a ticket (B01-5f): its body capped at core's longer support cap.
-  supportMessage: Math.max(MAX_SUPPORT_NOTE_LENGTH, MAX_SUPPORT_REPLY_LENGTH) * 4 + SLACK,
+  // **An app ticket** — what a read through a concrete Clerk subject (`by_clerk_user_created`) or of
+  // `account` tickets (`by_status_category`; an emailed ticket is filed `other`) finds: its body and
+  // context, and the token and id chain an emailed answer gives it. About 34 KiB.
+  appSupportTicket: APP_TICKET_TEXT * TEXT_BYTES + TICKET_IDS + SLACK,
+  // A message on a ticket: a staffer's note or reply (B01-5f), or an answer emailed in (B06) — its
+  // longer body, sender, dropped attachments and its own ASCII message id. About 77 KiB.
+  supportMessage:
+    Math.max(
+      Math.max(MAX_SUPPORT_NOTE_LENGTH, MAX_SUPPORT_REPLY_LENGTH) * TEXT_BYTES,
+      (MAX_INBOUND_BODY_LENGTH + MAX_EMAIL_ADDRESS_LENGTH + DROPPED_TEXT) * TEXT_BYTES +
+        MAX_MESSAGE_ID_LENGTH,
+    ) + SLACK,
   // A People row: names, a handle, an avatar URL, a reason line cut to 280 characters.
   personRow: 4 * 1024,
   // A body's previous weather grid as its snapshot stores it: at most `MAX_SUGGESTED_SAMPLE_POINTS`
