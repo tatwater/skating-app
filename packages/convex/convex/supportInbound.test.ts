@@ -600,6 +600,34 @@ describe('a new ticket', () => {
     expect(opening?.body).toBe('Hello staff');
   });
 
+  test('what is filed is the cleaned text: no bidi override, NUL or CR in the excerpt, the opening message or an answer', async () => {
+    const t = await world();
+    // Spelled by code point, so this file itself never carries a bidi override or a control.
+    const [RLO, NUL, CR] = [0x202e, 0x0, 0xd].map((c) => String.fromCodePoint(c)) as [
+      string,
+      string,
+      string,
+    ];
+    const dirty = `Hello ${RLO}staff${NUL},${CR}\nthe map is blank${CR}\n`;
+    const clean = 'Hello staff,\nthe map is blank';
+    const { ticket, token } = await opened(t, 'sam@example.test', { text: dirty });
+    await email(t, { to: toToken(token) }, { text: dirty });
+    const [opening, answer] = await messagesOf(t, ticket._id);
+    for (const stored of [ticket.body, opening?.body, answer?.body]) {
+      expect(stored).toBe(clean);
+      for (const c of [RLO, NUL, CR]) expect(stored).not.toContain(c);
+    }
+    // The same on the HTML path, where the cleaning runs after the entities are decoded.
+    const html = await opened(t, 'pat@example.test', {
+      text: null,
+      html: `<p>Hello &#x202E;staff&#0;,</p>${CR}\n<p>the map is blank</p>`,
+    });
+    const [htmlOpening] = await messagesOf(t, html.ticket._id);
+    for (const stored of [html.ticket.body, htmlOpening?.body]) {
+      for (const c of [RLO, NUL, CR]) expect(stored).not.toContain(c);
+    }
+  });
+
   test('with no top-level sender, subject or id, the headers’ first values are read', async () => {
     const t = await world();
     const { ticket } = await opened(t, 'sam@example.test', {
