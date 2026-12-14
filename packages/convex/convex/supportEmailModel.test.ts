@@ -23,7 +23,7 @@ import {
   MAX_EMAIL_REFERENCES,
   MAX_EMAIL_SUBJECT_LENGTH,
   MAX_INBOUND_BODY_LENGTH,
-  MAX_MESSAGE_ID_LENGTH,
+  MAX_STORED_MESSAGE_ID_LENGTH,
   MAX_SUPPORT_BODY_LENGTH,
   MAX_SUPPORT_CONTEXT_LABEL_LENGTH,
   MAX_SUPPORT_ROUTE_LENGTH,
@@ -313,9 +313,8 @@ describe('a ticket’s origin', () => {
       'threadToken',
       'emailMessageId',
       'emailReferences',
-      'bodyCut',
-      'attachmentsDropped',
       'strayToken',
+      'inboundCount',
     ] as const) {
       expect(row?.[field]).toBeUndefined();
     }
@@ -524,22 +523,22 @@ const ATTACHMENTS = Array.from({ length: MAX_DROPPED_ATTACHMENTS }, () => ({
   size: Number.MAX_SAFE_INTEGER,
 }));
 const REFERENCES = Array.from({ length: MAX_EMAIL_REFERENCES }, (_, i) =>
-  messageId(MAX_MESSAGE_ID_LENGTH, String.fromCharCode(0x61 + i)),
+  messageId(MAX_STORED_MESSAGE_ID_LENGTH, String.fromCharCode(0x61 + i)),
 );
 
 describe('the row budgets hold every field at its cap', () => {
   test('any ticket: an emailed one with every field at its cap, and an app one’s context besides', async () => {
     const w = await world();
     const id = await w.emailedTicket({
-      body: heavy(MAX_INBOUND_BODY_LENGTH),
+      // An emailed ticket's own body is an opening excerpt at the app form's cap (B06-2).
+      body: heavy(MAX_SUPPORT_BODY_LENGTH),
       fromEmail: heavy(MAX_EMAIL_ADDRESS_LENGTH),
       fromName: heavy(MAX_EMAIL_NAME_LENGTH),
       subject: heavy(MAX_EMAIL_SUBJECT_LENGTH),
-      emailMessageId: messageId(MAX_MESSAGE_ID_LENGTH),
+      emailMessageId: messageId(MAX_STORED_MESSAGE_ID_LENGTH),
       emailReferences: REFERENCES,
-      bodyCut: true,
-      attachmentsDropped: ATTACHMENTS,
       strayToken: true,
+      inboundCount: 50,
       heldForLane: true,
       context: {
         route: `/${heavy(MAX_SUPPORT_ROUTE_LENGTH - 1)}`,
@@ -582,8 +581,9 @@ describe('the row budgets hold every field at its cap', () => {
       }),
     );
     const row = (await w.t.run((ctx) => ctx.db.get(id))) as Doc<'supportTickets'>;
-    expect(getDocumentSize(row)).toBeLessThanOrEqual(ROW_MAX.appSupportTicket);
-    expect(ROW_MAX.appSupportTicket).toBeLessThan(ROW_MAX.supportTicket);
+    // One kind since B06-2: an app ticket's worst is a ticket's, less the email's own few fields.
+    expect(getDocumentSize(row)).toBeLessThanOrEqual(ROW_MAX.supportTicket);
+    expect(ROW_MAX.supportTicket - getDocumentSize(row)).toBeLessThan(12 * 1024);
   });
 
   test('a message: an inbound one with every field at its cap', async () => {
@@ -592,8 +592,9 @@ describe('the row budgets hold every field at its cap', () => {
     const id = await w.inbound(ticketId, {
       body: heavy(MAX_INBOUND_BODY_LENGTH),
       fromEmail: heavy(MAX_EMAIL_ADDRESS_LENGTH),
-      emailMessageId: messageId(MAX_MESSAGE_ID_LENGTH),
+      emailMessageId: messageId(MAX_STORED_MESSAGE_ID_LENGTH),
       bodyCut: true,
+      opening: true,
       automated: 'autoReply',
       attachmentsDropped: ATTACHMENTS,
       clientKey: 'k'.repeat(64),
@@ -606,7 +607,7 @@ describe('the row budgets hold every field at its cap', () => {
 
   test('a full thread of inbound messages at the cap reads inside the limits, authors and all', async () => {
     const w = await world();
-    const ticketId = await w.emailedTicket({ body: heavy(MAX_INBOUND_BODY_LENGTH) });
+    const ticketId = await w.emailedTicket({ body: heavy(MAX_SUPPORT_BODY_LENGTH) });
     const N = THREAD_MESSAGES + 20;
     await w.t.run(async (ctx) => {
       for (let i = 0; i < N; i++) {
@@ -628,7 +629,7 @@ describe('the row budgets hold every field at its cap', () => {
           body,
           createdAt: Date.now() + i,
           fromEmail: heavy(MAX_EMAIL_ADDRESS_LENGTH),
-          emailMessageId: messageId(MAX_MESSAGE_ID_LENGTH),
+          emailMessageId: messageId(MAX_STORED_MESSAGE_ID_LENGTH),
           bodyCut: true,
           attachmentsDropped: ATTACHMENTS,
         });

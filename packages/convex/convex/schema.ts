@@ -4903,9 +4903,15 @@ export default defineSchema({
    * **An emailed ticket names nobody** (D430): no `userId`, no `clerkUserId` — a `From` header is a
    * hint, never an identity, and a match to an account is read at view time, never written here. It
    * stores what the email said of itself instead (D431): `fromEmail` (where every reply goes),
-   * `fromName`, `subject`, `emailAuth`, `emailMessageId`, and `bodyCut` / `attachmentsDropped`
-   * about its body. So every reader keyed on a person (`by_clerk_user_created`, the filer, the
-   * person's counts) finds no emailed ticket, by construction. An emailed ticket is filed `other`.
+   * `fromName`, `subject`, `emailAuth` and `emailMessageId`. So every reader keyed on a person
+   * (`by_clerk_user_created`, the filer, the person's counts) finds no emailed ticket, by
+   * construction. An emailed ticket is filed `other`.
+   *
+   * **A ticket row stays app-sized** (B06-2): an emailed ticket's `body` is only an opening excerpt,
+   * at most the app form's `MAX_SUPPORT_BODY_LENGTH` (core's `openingExcerpt`). The email's full text,
+   * whether it was cut and what attachments it dropped live on its **opening message** (a
+   * `supportMessages` row of kind `inbound` with `opening: true`), so the readers that fetch whole
+   * ticket rows — Metrics, the rollups, People — read a row no larger than an app ticket's.
    *
    * Every field below `heldForLane` is optional and new in B06: a widen with no backfill, and no
    * narrow. Each string is capped at its writer by core's `textCaps` (named per field), and the row's
@@ -4946,20 +4952,21 @@ export default defineSchema({
     // characters): minted when an email opens the ticket, or at the first reply on an app ticket.
     // Read only through `by_thread_token` with `eq` (`lib/supportLookups.ticketByThreadToken`).
     threadToken: v.optional(v.string()),
-    // The `Message-ID` of the email that opened it (`cleanMessageId`: visible ASCII, at most
-    // `MAX_MESSAGE_ID_LENGTH`). Emailed tickets only.
+    // The `Message-ID` of the email that opened it (core's `storedMessageId`: visible ASCII, at most
+    // `MAX_STORED_MESSAGE_ID_LENGTH`; a longer id is not stored). Emailed tickets only.
     emailMessageId: v.optional(v.string()),
-    // The chain of message ids seen on the ticket, newest last, each a `cleanMessageId` value: at
-    // most `MAX_EMAIL_REFERENCES` (the newest), cut at its writer — what a reply's `References` is
-    // built from (`threadHeaders`). On an app ticket once an answer has been emailed into it.
+    // The chain of message ids seen on the ticket, newest last, each a `storedMessageId` value: at
+    // most `MAX_EMAIL_REFERENCES` (the newest), cut at its writer (`mergeReferences`) — what a reply's
+    // `References` is built from (`threadHeaders`). On an app ticket once an answer has been emailed
+    // into it.
     emailReferences: v.optional(v.array(v.string())),
-    // The stored body was cut at `MAX_INBOUND_BODY_LENGTH` (`cutEmailBody`).
-    bodyCut: v.optional(v.literal(true)),
-    // What arrived and was not kept (`droppedAttachments`): at most `MAX_DROPPED_ATTACHMENTS`.
-    attachmentsDropped: v.optional(v.array(droppedAttachment)),
-    // The email carried a well-formed reply token that matched no ticket: filed anew, and marked for
-    // staff ("sent to a conversation we no longer have").
+    // The email carried this deployment's token tag — a well-formed token that matched no ticket, or
+    // a mangled one: filed anew, and marked for staff ("sent to a conversation we no longer have").
     strayToken: v.optional(v.literal(true)),
+    // How many emails the ticket holds (`inbound` messages, the opening one included): the per-ticket
+    // total cap (core's `INBOUND_PER_TICKET_TOTAL`) reads it, since the ledger that counts a day's is
+    // purged after 30 days. Written only by `supportInbound.file`; absent reads as 0.
+    inboundCount: v.optional(v.number()),
   })
     .index('by_status', ['status'])
     // The People page's Appeals open lane: a status's account tickets only (`lib/peopleFigures`).
@@ -4990,8 +4997,9 @@ export default defineSchema({
    *
    * **An inbound message** (B06) is the person's: it has no author (`authorId` absent — asserted
    * present on every note and reply, `lib/supportThread.insertStaffMessage`), none of a reply's send
-   * fields, and the email's own facts instead (`fromEmail` … `attachmentsDropped`, below). It is never
-   * removed, canceled or undone: those verbs are a note's and a reply's.
+   * fields, and the email's own facts instead (`fromEmail` … `opening`, below). It is never
+   * removed, canceled or undone: those verbs are a note's and a reply's. An emailed ticket's own
+   * email is its **opening** message (`opening: true`), written with the ticket.
    */
   supportMessages: defineTable({
     ticketId: v.id('supportTickets'),
@@ -5038,12 +5046,15 @@ export default defineSchema({
     via: v.optional(literals(INBOUND_VIAS)),
     // An automated answer: an auto-reply (folded, reopens nothing) or a bounce of one of our replies.
     automated: v.optional(literals(INBOUND_AUTOMATED)),
-    // Its own `Message-ID` (`cleanMessageId`: visible ASCII, at most `MAX_MESSAGE_ID_LENGTH`).
+    // Its own `Message-ID` (`storedMessageId`: visible ASCII, at most `MAX_STORED_MESSAGE_ID_LENGTH`).
     emailMessageId: v.optional(v.string()),
     // The stored body was cut at `MAX_INBOUND_BODY_LENGTH`.
     bodyCut: v.optional(v.literal(true)),
-    // What arrived and was not kept: at most `MAX_DROPPED_ATTACHMENTS`, as on the ticket.
+    // What arrived and was not kept (`droppedAttachments`): at most `MAX_DROPPED_ATTACHMENTS`.
     attachmentsDropped: v.optional(v.array(droppedAttachment)),
+    // The email that opened an emailed ticket (B06-2): its full text, where the ticket row keeps only
+    // an opening excerpt. One per emailed ticket, written with it; never on an answer.
+    opening: v.optional(v.literal(true)),
   })
     .index('by_ticket_created', ['ticketId', 'createdAt'])
     // `eq` on both fields only — a concrete key never matches the rows that lack one (not sparse).
@@ -5069,12 +5080,14 @@ export default defineSchema({
     // The sender in `emailKeyOf` form, at most `MAX_EMAIL_ADDRESS_LENGTH`; absent when no single
     // plausible sender could be read (dropped `badSender`).
     fromEmail: v.optional(v.string()),
-    // The email's own `Message-ID` (`cleanMessageId`), for matching an answer by its chain.
+    // The email's own `Message-ID` (`storedMessageId`: at most `MAX_STORED_MESSAGE_ID_LENGTH`), for
+    // matching an answer by its chain.
     messageId: v.optional(v.string()),
     // A well-formed reply token a recipient address carried (`inboundRoute`), whether or not it
     // finds a ticket.
     token: v.optional(v.string()),
-    // The token found no ticket ("sent to a conversation we no longer have").
+    // A recipient carried this deployment's token tag with no well-formed token in it (`inboundRoute`'s
+    // `strayTag`): it is filed as a new ticket marked `strayToken`.
     strayTag: v.optional(v.literal(true)),
     outcome: literals(SUPPORT_INBOUND_OUTCOMES),
     // Why it was dropped, as a class; present exactly when `outcome` is `dropped`.
@@ -5088,8 +5101,11 @@ export default defineSchema({
     .index('by_email_id', ['emailId'])
     // Optional field, not sparse: `eq` on a concrete id only (`lib/supportLookups.inboundByMessageId`).
     .index('by_message_id', ['messageId'])
-    // The 30-day purge and the day's global cap: a `receivedAt` range, which every row has.
+    // The 30-day purge: a `receivedAt` range, which every row has.
     .index('by_received', ['receivedAt'])
+    // The day's global cap on emailed tickets: `eq` on an outcome (required) and a `receivedAt` range
+    // (`lib/supportLookups.inboundWithOutcomeSince`), so a flood of dropped mail is never scanned.
+    .index('by_outcome_received', ['outcome', 'receivedAt'])
     // Per-sender caps: `eq` on a concrete address plus a `receivedAt` range
     // (`lib/supportLookups.inboundFromSince`) — never a bare range over the optional address.
     .index('by_from_received', ['fromEmail', 'receivedAt'])

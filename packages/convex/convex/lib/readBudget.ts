@@ -28,7 +28,7 @@ import {
   MAX_EMAIL_REFERENCES,
   MAX_EMAIL_SUBJECT_LENGTH,
   MAX_INBOUND_BODY_LENGTH,
-  MAX_MESSAGE_ID_LENGTH,
+  MAX_STORED_MESSAGE_ID_LENGTH,
   MAX_SUPPORT_BODY_LENGTH,
   MAX_SUPPORT_CONTEXT_LABEL_LENGTH,
   MAX_SUPPORT_NOTE_LENGTH,
@@ -80,8 +80,11 @@ const APP_TICKET_TEXT =
 /** The attachments a ticket or an inbound message lists as not kept, each a name and a type. */
 const DROPPED_TEXT =
   MAX_DROPPED_ATTACHMENTS * (MAX_ATTACHMENT_FILENAME_LENGTH + MAX_ATTACHMENT_TYPE_LENGTH);
-/** A ticket's ASCII ids: its reply token, the opening email's id, and the chain of ids seen on it. */
-const TICKET_IDS = THREAD_TOKEN_LENGTH + MAX_MESSAGE_ID_LENGTH * (1 + MAX_EMAIL_REFERENCES);
+/**
+ * A ticket's ASCII ids: its reply token, the opening email's id, and the chain of ids seen on it —
+ * each id at most the stored cap (`MAX_STORED_MESSAGE_ID_LENGTH`; a longer one is never stored).
+ */
+const TICKET_IDS = THREAD_TOKEN_LENGTH + MAX_STORED_MESSAGE_ID_LENGTH * (1 + MAX_EMAIL_REFERENCES);
 
 /** The worst case of one row, by what it is. */
 export const ROW_MAX = {
@@ -117,31 +120,28 @@ export const ROW_MAX = {
   // An uploader's place in the settlement queue: its position, and at most `SETTLE_CHUNK_IDS` photo ids
   // and a handful of debt ids taken on.
   settleQueue: 64 * 1024,
-  // **Any support ticket** (B06): every string capped in core's `textCaps`, each by its writer — an
-  // app ticket's body and context (`support.create`), an emailed one's longer body, address, name,
-  // subject and dropped attachments — and the ASCII ids either may carry, all counted as if one row
-  // held them all. About 90 KiB. A read that can only find app tickets charges `appSupportTicket`.
+  // **Any support ticket** (B06) — one kind since B06-2, app or emailed: an emailed ticket's `body` is
+  // only an opening excerpt at the app form's cap (core's `openingExcerpt`; the full text is on its
+  // opening message), so the two differ only by an emailed ticket's address, name and subject, about
+  // 2 KiB. Every string capped in core's `textCaps` by its writer: the body and an app ticket's
+  // context (`support.create`), an emailed one's address, name and subject, and the ASCII ids either
+  // may carry, all counted as if one row held them all. 29,668 bytes, about 29 KiB.
   supportTicket:
-    (Math.max(MAX_SUPPORT_BODY_LENGTH, MAX_INBOUND_BODY_LENGTH) +
-      (APP_TICKET_TEXT - MAX_SUPPORT_BODY_LENGTH) +
+    (APP_TICKET_TEXT +
       MAX_EMAIL_ADDRESS_LENGTH +
       MAX_EMAIL_NAME_LENGTH +
-      MAX_EMAIL_SUBJECT_LENGTH +
-      DROPPED_TEXT) *
+      MAX_EMAIL_SUBJECT_LENGTH) *
       TEXT_BYTES +
     TICKET_IDS +
     SLACK,
-  // **An app ticket** — what a read through a concrete Clerk subject (`by_clerk_user_created`) or of
-  // `account` tickets (`by_status_category`; an emailed ticket is filed `other`) finds: its body and
-  // context, and the token and id chain an emailed answer gives it. About 34 KiB.
-  appSupportTicket: APP_TICKET_TEXT * TEXT_BYTES + TICKET_IDS + SLACK,
-  // A message on a ticket: a staffer's note or reply (B01-5f), or an answer emailed in (B06) — its
-  // longer body, sender, dropped attachments and its own ASCII message id. About 77 KiB.
+  // A message on a ticket: a staffer's note or reply (B01-5f), or an email (B06) — an answer, or an
+  // emailed ticket's opening message — with its longer body, sender, dropped attachments and its own
+  // ASCII message id. 78,407 bytes, about 77 KiB.
   supportMessage:
     Math.max(
       Math.max(MAX_SUPPORT_NOTE_LENGTH, MAX_SUPPORT_REPLY_LENGTH) * TEXT_BYTES,
       (MAX_INBOUND_BODY_LENGTH + MAX_EMAIL_ADDRESS_LENGTH + DROPPED_TEXT) * TEXT_BYTES +
-        MAX_MESSAGE_ID_LENGTH,
+        MAX_STORED_MESSAGE_ID_LENGTH,
     ) + SLACK,
   // A People row: names, a handle, an avatar URL, a reason line cut to 280 characters.
   personRow: 4 * 1024,

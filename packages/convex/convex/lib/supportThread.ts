@@ -125,6 +125,7 @@ export type StaffMessageRow = Omit<
   | 'emailMessageId'
   | 'bodyCut'
   | 'attachmentsDropped'
+  | 'opening'
 > & { kind: 'note' | 'reply'; authorId: Id<'profiles'> };
 
 /** What {@link insertStaffMessage} throws for a note or reply with no author: a bug, never data. */
@@ -437,9 +438,9 @@ export async function exportTicketsOf(
 ): Promise<{ tickets: ExportedTicket[]; capped: boolean }> {
   const budget = new ReadBudget(EXPORT_SUPPORT_BUDGET);
   // Through a concrete Clerk subject, so only app tickets (an emailed ticket has none, D430, and is
-  // not in a person's export, D439) — each charged at an app ticket's worst.
-  const asked = Math.min(EXPORT_TICKETS + 1, budget.rows('appSupportTicket'));
-  const rows = await budget.take('appSupportTicket', asked, (n) =>
+  // not in a person's export, D439) — each charged at a ticket's worst.
+  const asked = Math.min(EXPORT_TICKETS + 1, budget.rows('supportTicket'));
+  const rows = await budget.take('supportTicket', asked, (n) =>
     ctx.db
       .query('supportTickets')
       .withIndex('by_clerk_user_created', (q) => q.eq('clerkUserId', clerkUserId))

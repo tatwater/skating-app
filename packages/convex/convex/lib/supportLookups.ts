@@ -10,7 +10,13 @@
  * write the bare range. Reach these indexes only through this file.
  */
 
-import { cleanMessageId, emailKeyOf, isThreadToken, type TicketOrigin } from '@skating/core';
+import {
+  emailKeyOf,
+  isThreadToken,
+  type SupportInboundOutcome,
+  storedMessageId,
+  type TicketOrigin,
+} from '@skating/core';
 import type { Doc, Id } from '../_generated/dataModel';
 import type { QueryCtx } from '../_generated/server';
 
@@ -23,10 +29,8 @@ export function ticketOrigin(ticket: Pick<Doc<'supportTickets'>, 'origin'>): Tic
 
 /**
  * **An emailed ticket's category** (B06, §2.1): the channel is `origin`, the topic is `category`, and an
- * email has no topic picked — so it is `other`, always, and no verb changes a ticket's category. Reads
- * of `account` tickets (the Appeals lane's, `lib/peopleFigures.readWaitingAppeals`) charge an app
- * ticket's worst case (`ROW_MAX.appSupportTicket`) on that rule; an emailed appeal is found by its
- * sender's address instead (D438).
+ * email has no topic picked — so it is `other`, always, and no verb changes a ticket's category. An
+ * emailed appeal is found by its sender's address instead (D438).
  */
 export const EMAILED_TICKET_CATEGORY = 'other' as const satisfies Doc<'supportTickets'>['category'];
 
@@ -106,15 +110,15 @@ export async function inboundByEmailId(
 
 /**
  * The ledger's rows for one `Message-ID` (`by_message_id`), at most `limit`, newest first — for
- * matching an answer by its chain. The id is compared as `cleanMessageId` keeps it; a malformed one
- * reads nothing.
+ * matching an answer by its chain. The id is compared as `storedMessageId` keeps it; a malformed one,
+ * or one longer than any stored id, reads nothing.
  */
 export async function inboundByMessageId(
   ctx: Reader,
   messageId: string,
   limit = 1,
 ): Promise<Doc<'supportInbound'>[]> {
-  const id = cleanMessageId(messageId);
+  const id = storedMessageId(messageId);
   if (id === null || limit <= 0) return [];
   return ctx.db
     .query('supportInbound')
@@ -161,4 +165,40 @@ export async function inboundOfTicket(
         : q.eq('ticketId', ticketId).gte('receivedAt', since),
     )
     .take(opts.limit);
+}
+
+/**
+ * The ledger's rows with one outcome received at or after `since` (`by_outcome_received`), at most
+ * `limit` — the day's global cap on emailed tickets, which counts `ticket` rows (and, at accept, the
+ * `pending` ones that may become tickets). `outcome` is a required field, so this index is dense;
+ * the `eq` on it is what keeps a flood of dropped mail out of the count's read.
+ */
+export async function inboundWithOutcomeSince(
+  ctx: Reader,
+  outcome: SupportInboundOutcome,
+  since: number,
+  limit: number,
+): Promise<Doc<'supportInbound'>[]> {
+  if (limit <= 0) return [];
+  return ctx.db
+    .query('supportInbound')
+    .withIndex('by_outcome_received', (q) => q.eq('outcome', outcome).gte('receivedAt', since))
+    .take(limit);
+}
+
+/**
+ * The ledger's oldest rows received before `before` (`by_received`), at most `limit` — the 30-day
+ * purge's page. Both bounds are given (`receivedAt` is required, so the range is dense either way,
+ * but a range here is never written bare).
+ */
+export async function inboundReceivedBefore(
+  ctx: Reader,
+  before: number,
+  limit: number,
+): Promise<Doc<'supportInbound'>[]> {
+  if (limit <= 0) return [];
+  return ctx.db
+    .query('supportInbound')
+    .withIndex('by_received', (q) => q.gte('receivedAt', 0).lt('receivedAt', before))
+    .take(limit);
 }

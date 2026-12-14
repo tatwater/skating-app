@@ -19,6 +19,25 @@ export {
   replySubject,
   threadHeaders,
 } from './headers';
+export {
+  INBOUND_ATTACHMENTS_ONLY_BODY,
+  INBOUND_DAY_MS,
+  INBOUND_EMAILS_PER_SENDER_DAY,
+  INBOUND_FETCH_ATTEMPTS,
+  INBOUND_FETCH_MAX_BYTES,
+  INBOUND_HOUR_MS,
+  INBOUND_LEDGER_KEEP_MS,
+  INBOUND_NEW_TICKETS_PER_SENDER_HOUR,
+  INBOUND_PER_TICKET_DAY,
+  INBOUND_PER_TICKET_TOTAL,
+  INBOUND_RETRY_MS,
+  INBOUND_TICKETS_PER_DAY,
+  INBOUND_TOO_LARGE_BODY,
+  inboundBody,
+  mergeReferences,
+  openingExcerpt,
+  storedMessageId,
+} from './inbound';
 export { type InboundClass, inboundClass } from './inboundClass';
 export { cutEmailBody, splitQuoted } from './quoted';
 export {

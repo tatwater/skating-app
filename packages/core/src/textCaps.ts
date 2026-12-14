@@ -215,3 +215,10 @@ export const MAX_MESSAGE_ID_LENGTH = 995;
 
 /** A ticket's reply token: 16 random bytes as lowercase base 32, unpadded. */
 export const THREAD_TOKEN_LENGTH = 26;
+
+/**
+ * A `Message-ID` as **stored** (B06): on a ticket (`emailMessageId`, each of `emailReferences`), on a
+ * message and in the ledger. Real ids are well under 100 characters; one longer than this is simply
+ * not stored, so it can never thread by chain, and a row's worst case stays small.
+ */
+export const MAX_STORED_MESSAGE_ID_LENGTH = 255;
