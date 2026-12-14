@@ -89,7 +89,7 @@ describe('fetchReceivedEmail', () => {
   });
 
   test('an id that is not one is refused before any URL is built', async () => {
-    for (const id of ['../../domains', 'a/b', 'a?x=1', '', 'x'.repeat(200)]) {
+    for (const id of ['id/../../domains', 'a/b', 'a?x=1', '', 'x'.repeat(200)]) {
       expect(await fetchReceivedEmail(id, KEY)).toEqual({ ok: false, error: 'badId' });
     }
     expect(calls).toEqual([]);

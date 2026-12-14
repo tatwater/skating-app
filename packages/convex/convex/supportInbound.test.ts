@@ -389,7 +389,7 @@ describe('the webhook', () => {
     const t = await world();
     const { body, headers } = signed({ type: 'email.sent', data: { email_id: nextId() } });
     expect((await t.fetch('/resend-inbound', { method: 'POST', headers, body })).status).toBe(200);
-    const bad = signed({ type: 'email.received', data: { email_id: '../../domains' } });
+    const bad = signed({ type: 'email.received', data: { email_id: 'id/../../domains' } });
     expect((await t.fetch('/resend-inbound', { method: 'POST', ...bad })).status).toBe(200);
     expect(await ledger(t)).toEqual([]);
     expect(await meterCalls(t)).toBe(0);

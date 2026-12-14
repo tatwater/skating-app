@@ -104,7 +104,7 @@ describe('isEmailId', () => {
     for (const bad of [
       '',
       '-a',
-      '../x',
+      'id/../x',
       'a/b',
       'a?b',
       'a#b',
@@ -151,7 +151,7 @@ describe('reduceInboundEvent', () => {
     for (const payload of [null, 'x', 7, [], {}]) {
       expect(reduceInboundEvent(payload)).toEqual({ type: 'ignored', why: 'otherEvent' });
     }
-    for (const d of [undefined, null, 'x', {}, { email_id: '../x' }, { email_id: 7 }]) {
+    for (const d of [undefined, null, 'x', {}, { email_id: 'id/../x' }, { email_id: 7 }]) {
       expect(reduceInboundEvent({ type: 'email.received', data: d })).toEqual({
         type: 'ignored',
         why: 'malformed',
