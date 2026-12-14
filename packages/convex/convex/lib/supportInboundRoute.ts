@@ -1,0 +1,62 @@
+/**
+ * **`POST /resend-inbound`** (B06-2, plan §3.1–§3.3): the webhook's handler, routed in `http.ts`.
+ *
+ * 1. Verified first (`lib/resendWebhook.ts`): an unset or malformed secret is a 500, a refused
+ *    signature or stale timestamp a 400, and so is a request missing a signature header, refused
+ *    before its body is read; nothing in the body is believed before that.
+ * 2. Any other event, or a payload this can't read: 200, ignored.
+ * 3. **Routing** (D431): with `SUPPORT_INBOUND_EMAIL` unset nothing is routed to support; otherwise
+ *    an email is support's only when its `to`, `cc` or `received_for` holds this deployment's own
+ *    address exactly, or that address carrying its token tag (core's `inboundRoute`). Dev and
+ *    production share one mail account and each receives every webhook; this rule keeps each to its
+ *    own mail. Anything else is answered 200 and **nothing is stored** — only a count in the log.
+ * 4. Support's: one internal mutation (`supportInbound.accept`) with metadata only, then 200 — every
+ *    drop and every duplicate included. The fetch runs later, in a scheduled action, so a slow
+ *    provider can never time the webhook out into a retry storm.
+ *
+ * Logs carry event types, outcomes and drop classes: never an address, a name or a subject.
+ */
+
+import { inboundRoute } from '@skating/core';
+import { internal } from '../_generated/api';
+import type { ActionCtx } from '../_generated/server';
+import { type ResendWebhookEvent, SvixWebhookError, verifyResendWebhook } from './resendWebhook';
+
+const ok = () => new Response(null, { status: 200 });
+
+export async function receiveResendInbound(ctx: ActionCtx, request: Request): Promise<Response> {
+  let event: ResendWebhookEvent;
+  try {
+    event = await verifyResendWebhook(request);
+  } catch (err) {
+    const status = err instanceof SvixWebhookError ? err.status : 400;
+    const why = err instanceof SvixWebhookError ? err.message : 'unreadable request';
+    console.warn(`resend-inbound rejected (${status}): ${why}`);
+    return new Response(null, { status });
+  }
+  if (event.type === 'ignored') {
+    console.log(`resend-inbound: ignored (${event.why})`);
+    return ok();
+  }
+  const support = process.env.SUPPORT_INBOUND_EMAIL?.trim();
+  if (!support) {
+    console.log('resend-inbound: not routed (SUPPORT_INBOUND_EMAIL is unset)');
+    return ok();
+  }
+  const route = inboundRoute(event.recipients, support);
+  if (route.kind === 'ignore') {
+    console.log('resend-inbound: ignored (not addressed to support)');
+    return ok();
+  }
+  const out = await ctx.runMutation(internal.supportInbound.accept, {
+    emailId: event.emailId,
+    from: event.from,
+    messageId: event.messageId,
+    token: route.token,
+    strayTag: route.strayTag,
+  });
+  console.log(
+    `resend-inbound: ${out.outcome}${out.outcome === 'dropped' ? ` (${out.dropWhy})` : ''}`,
+  );
+  return ok();
+}

@@ -103,7 +103,8 @@ export const STATE_LINES: Readonly<Record<MetricFreshness, string>> = {
   fresh: 'Written when it was due.',
   stale: 'Not written when it was due. The next run that writes it should catch up.',
   partial: 'Written from a scan that stopped at its cap, so it counts less than the whole.',
-  notRecorded: 'Its read hit its cap, so no number was saved this time.',
+  notRecorded:
+    'No number was saved this time: its read hit its cap, or what it counts wasn’t all filed yet.',
   failed: 'Its part failed in the last rollup. The next rollup tries again.',
   never: 'Nothing has written this one yet.',
 };

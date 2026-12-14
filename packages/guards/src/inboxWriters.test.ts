@@ -70,6 +70,8 @@ const SOURCE_WRITERS: Record<string, string> = {
   // (`decideItem` on the resolve; `fileMember` reopening the ticket's member in place).
   'lib/supportWrites.ts#resolveTicketImpl': 'a ticket resolved (the write, or a reopen undone)',
   'lib/supportWrites.ts#reopenTicketImpl': 'a ticket reopened (the write, or a resolve undone)',
+  // B06-2: an emailed ticket filed (its answers reopen through `reopenTicketImpl`).
+  'lib/supportInbound.ts#openTicket': 'a ticket filed from an email',
 };
 
 /**

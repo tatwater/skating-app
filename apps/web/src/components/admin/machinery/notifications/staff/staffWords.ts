@@ -34,6 +34,8 @@ export const READ_FAILED = 'The email to staff didn’t load';
 export const KIND_TAG: Readonly<Record<StaffEmailKind, string>> = {
   supportTicket: 'Alert',
   supportDigest: 'Alert',
+  inboundFailed: 'Alert',
+  inboundCapped: 'Alert',
   safetyFlag: 'Alert',
   contradiction: 'Alert',
   clerkLocks: 'Alert',
@@ -48,6 +50,8 @@ export const KIND_TAG: Readonly<Record<StaffEmailKind, string>> = {
 export const KIND_WORDS: Readonly<Record<StaffEmailKind, string>> = {
   supportTicket: 'Safety ticket',
   supportDigest: 'New in Support',
+  inboundFailed: 'An email to support didn’t come in',
+  inboundCapped: 'Support set new emails aside',
   safetyFlag: 'Safety flag',
   contradiction: 'Contradiction pattern',
   clerkLocks: 'Clerk sign-in locks',
@@ -161,6 +165,8 @@ export const TICKET_BEFORE = 'Support ticket';
 export const TICKET_BEFORE_FOR = 'The ticket it was about.';
 /** Coined: where the Support lane's hourly email points. */
 export const SUPPORT_LANE_FOR = 'The Support lane, where the new messages wait.';
+/** Coined: where the alerts about email coming in point (an email set aside, or one not fetched). */
+export const INBOUND_LANE_FOR = 'The Support lane, where emailed tickets come in.';
 export const SEASONS_FOR = 'The season watch, on the Seasons page.';
 export const IMAGERY_FOR = 'This season’s imagery, under Machinery.';
 /** A season email that asked for *Start imagery*: its button opens Imagery. */

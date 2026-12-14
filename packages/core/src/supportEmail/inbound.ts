@@ -46,25 +46,134 @@ export const INBOUND_PER_TICKET_DAY = 20;
  * 30 days; so is anything past a ticket's {@link INBOUND_PER_TICKET_DAY} in a day.
  */
 export const INBOUND_PER_TICKET_TOTAL = 50;
-/** Emailed tickets everyone together may open in a day; past it, staff are told once that day. */
+/**
+ * Emailed tickets everyone together may open in a day, counted exactly from the tickets opened (at
+ * filing, and at accept from the same count); past it, staff are told once that day.
+ */
 export const INBOUND_TICKETS_PER_DAY = 150;
+/**
+ * **Accept's own bound on work**: the emails everyone together may have accepted for fetching in a
+ * day, whatever became of them (pending, filed or dropped after the fetch), four times the day's
+ * tickets. This is the bound that stops a burst of mail from causing unbounded fetches: the ticket
+ * caps count only tickets actually opened, and much of a burst never opens one (bulk, automated,
+ * empty, answers). It holds for every email, one a ticket's own token joins too: an answer is no new
+ * ticket, so it is never held to {@link INBOUND_TICKETS_PER_DAY}, but its fetch is work all the same.
+ * One token is also held, at accept, to {@link INBOUND_PER_TICKET_DAY} rows a day, pending ones
+ * included.
+ */
+export const INBOUND_ACCEPTED_PER_DAY = 4 * INBOUND_TICKETS_PER_DAY;
 
 // ── The fetch and its watch (plan §3.3, §3.4) ────────────────────────────────────────────────────
 
 /** The largest answer the body's fetch reads: past it, the email is filed from its metadata. */
 export const INBOUND_FETCH_MAX_BYTES = 1024 * 1024;
-/** How many times an email's body is fetched before it is dropped (`fetchFailed`). */
+/**
+ * How many ordinary tries an email's body gets before it is dropped (`fetchFailed`). A try the
+ * provider answered "too many requests" is not one of them, until {@link INBOUND_RATE_LIMIT_DEADLINE_MS}.
+ */
 export const INBOUND_FETCH_ATTEMPTS = 3;
-/** How far apart those attempts are: the reply send's own five minutes. */
+/** How far apart those tries are: the reply send's own five minutes, plus each email's jitter. */
 export const INBOUND_RETRY_MS = 5 * MINUTE_MS;
+/**
+ * The most each email's own jitter adds to a wait (`inboundJitterMs`): emails that arrived and failed
+ * together are tried again spread over this much, not in the same second.
+ */
+export const INBOUND_RETRY_JITTER_MS = MINUTE_MS;
+/**
+ * **How long a rate-limited fetch keeps being put off without spending a try**, measured from when
+ * the email arrived: six hours. The provider's limit is account-wide (two requests a second, dev and
+ * production together), so a busy sending window can answer every fetch "too many requests" for a
+ * while; the provider keeps the email {@link INBOUND_LEDGER_KEEP_MS}, so waiting costs nothing. Past
+ * it, a rate-limited answer is an ordinary failed try, and the watch gives up as it does for any.
+ * It is also how long an email waits behind its sender's older mail (plan §5.2), on the same clock:
+ * held to its deadline behind an email in a long run of rate limits, it has only its three ordinary
+ * tries left.
+ */
+export const INBOUND_RATE_LIMIT_DEADLINE_MS = 6 * INBOUND_HOUR_MS;
+/**
+ * The most times one email's fetch is put off for the rate limit, whatever the clock says: a second
+ * bound, so nothing can loop forever. At the backoff below the deadline comes first (24 waits are
+ * more than ten hours).
+ */
+export const INBOUND_RATE_LIMIT_RESCHEDULES = 24;
+/** The first wait after a rate-limited fetch, doubled each time it happens again… */
+export const INBOUND_RATE_LIMIT_FLOOR_MS = MINUTE_MS;
+/** …up to this; a longer `Retry-After` is cut to it too. */
+export const INBOUND_RATE_LIMIT_MAX_WAIT_MS = 30 * MINUTE_MS;
+/**
+ * **An email's first wait behind its sender's older mail** (plan §5.2): about thirty seconds, since
+ * the older email is most often just being fetched, which takes about a second. Every later hold of
+ * the same email waits the usual {@link INBOUND_RETRY_MS}. See {@link holdWaitMs}.
+ */
+export const INBOUND_FIRST_HOLD_MS = 30_000;
+/**
+ * **The longest a ledger row can stay `pending` while its jobs run**, from its arrival — 6 h 49 min,
+ * derived, not chosen: the rate-limit deadline; then the longest put-off made just before it (the
+ * backoff's ceiling, {@link INBOUND_RATE_LIMIT_MAX_WAIT_MS}, and a jitter); then a watch for every
+ * ordinary try (five minutes and a jitter each), the last of which gives the email up. Nothing puts a
+ * fetch off past the deadline: a rate-limited answer is an ordinary failed try from then on, and a
+ * hold is never made then nor scheduled past it. So a row still `pending` later than this, on the
+ * scheduler's clock, has lost its jobs: it is stuck, and nothing settles it but the 30-day purge. The
+ * sender-order wait (`lib/supportInbound.olderPending`) never waits on one.
+ */
+export const INBOUND_PENDING_MAX_MS =
+  INBOUND_RATE_LIMIT_DEADLINE_MS +
+  INBOUND_RATE_LIMIT_MAX_WAIT_MS +
+  INBOUND_RETRY_JITTER_MS +
+  INBOUND_FETCH_ATTEMPTS * (INBOUND_RETRY_MS + INBOUND_RETRY_JITTER_MS);
 /** How long the ledger keeps a row: the 30 days the mail provider keeps the email itself. */
 export const INBOUND_LEDGER_KEEP_MS = 30 * INBOUND_DAY_MS;
+/** {@link INBOUND_LEDGER_KEEP_MS} in days, for the words that promise it (staff mail, Retention). */
+export const INBOUND_LEDGER_KEEP_DAYS = INBOUND_LEDGER_KEEP_MS / INBOUND_DAY_MS;
+
+/**
+ * **The wait before a rate-limited fetch is tried again** (pure): the provider's `Retry-After` when
+ * it gave one, but never less than the floor doubled once per earlier wait, and never more than
+ * {@link INBOUND_RATE_LIMIT_MAX_WAIT_MS}. `deferrals` is how many waits came before this one.
+ */
+export function rateLimitWaitMs(deferrals: number, retryAfterMs: number | null): number {
+  const n = Number.isFinite(deferrals) && deferrals > 0 ? Math.floor(deferrals) : 0;
+  // 2^n past 2^5 is past the ceiling anyway; capping the exponent keeps the number finite.
+  const backoff = INBOUND_RATE_LIMIT_FLOOR_MS * 2 ** Math.min(n, 20);
+  const asked =
+    typeof retryAfterMs === 'number' && Number.isFinite(retryAfterMs) && retryAfterMs > 0
+      ? retryAfterMs
+      : 0;
+  return Math.min(Math.max(backoff, asked), INBOUND_RATE_LIMIT_MAX_WAIT_MS);
+}
+
+/**
+ * **One email's jitter for one wait** (pure, deterministic): a whole number of milliseconds in
+ * `[0, INBOUND_RETRY_JITTER_MS)` from the email's id and which wait it is (`salt`), by FNV-1a. A
+ * mutation must give the same answer when it is retried, so this is derived from the row rather than
+ * drawn at random; two emails that failed together still get different waits.
+ */
+export function inboundJitterMs(emailId: string, salt: string): number {
+  let h = 0x811c9dc5;
+  const s = `${typeof emailId === 'string' ? emailId : ''}\u0000${salt}`;
+  for (let i = 0; i < s.length; i++) {
+    h ^= s.charCodeAt(i);
+    h = Math.imul(h, 0x01000193) >>> 0;
+  }
+  return h % INBOUND_RETRY_JITTER_MS;
+}
+
+/**
+ * **How long an email held behind its sender's older mail waits before it is looked at again**
+ * (pure): the first hold ({@link INBOUND_FIRST_HOLD_MS}, `holds` 0) about thirty seconds plus a
+ * quarter of the email's usual jitter; every later one the usual watch, five minutes plus the jitter.
+ * `holds` is how many holds came before this one; the caller cuts the wait to the email's deadline.
+ */
+export function holdWaitMs(emailId: string, holds: number): number {
+  const n = Number.isFinite(holds) && holds > 0 ? Math.floor(holds) : 0;
+  const jitter = inboundJitterMs(emailId, `hold:${n}`);
+  return n === 0 ? INBOUND_FIRST_HOLD_MS + Math.floor(jitter / 4) : INBOUND_RETRY_MS + jitter;
+}
 
 // ── What staff read in place of a body ───────────────────────────────────────────────────────────
 
 /** The body of an email too large to bring in: filed from its sender and token alone. */
-export const INBOUND_TOO_LARGE_BODY =
-  'This email was too large to bring in. The mail provider keeps it for 30 days, so it can still be read there.';
+export const INBOUND_TOO_LARGE_BODY = `This email was too large to bring in. The mail provider keeps it for ${INBOUND_LEDGER_KEEP_DAYS} days, so it can still be read there.`;
 /** The body of an email with attachments and no words. */
 export const INBOUND_ATTACHMENTS_ONLY_BODY = 'This email had no text, only attachments.';
 

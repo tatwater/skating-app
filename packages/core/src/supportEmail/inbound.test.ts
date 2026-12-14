@@ -7,16 +7,33 @@ import {
   MAX_SUPPORT_BODY_LENGTH,
 } from '../textCaps';
 import { emailText } from './emailText';
+import { threadHeaders } from './headers';
 import {
+  holdWaitMs,
+  INBOUND_ACCEPTED_PER_DAY,
   INBOUND_DAY_MS,
+  INBOUND_FETCH_ATTEMPTS,
+  INBOUND_FIRST_HOLD_MS,
   INBOUND_HOUR_MS,
   INBOUND_HTML_TEXT_LIMIT,
+  INBOUND_LEDGER_KEEP_DAYS,
   INBOUND_LEDGER_KEEP_MS,
+  INBOUND_PENDING_MAX_MS,
   INBOUND_PER_TICKET_DAY,
   INBOUND_PER_TICKET_TOTAL,
+  INBOUND_RATE_LIMIT_DEADLINE_MS,
+  INBOUND_RATE_LIMIT_FLOOR_MS,
+  INBOUND_RATE_LIMIT_MAX_WAIT_MS,
+  INBOUND_RATE_LIMIT_RESCHEDULES,
+  INBOUND_RETRY_JITTER_MS,
+  INBOUND_RETRY_MS,
+  INBOUND_TICKETS_PER_DAY,
+  INBOUND_TOO_LARGE_BODY,
   inboundBody,
+  inboundJitterMs,
   mergeReferences,
   openingExcerpt,
+  rateLimitWaitMs,
   storedMessageId,
 } from './inbound';
 import { cutEmailBody, splitQuoted } from './quoted';
@@ -31,6 +48,113 @@ describe('the caps', () => {
     expect(INBOUND_PER_TICKET_TOTAL).toBeGreaterThan(INBOUND_PER_TICKET_DAY);
     // A ticket at its total leaves the thread's newest 100 room for a reply to every email.
     expect(INBOUND_PER_TICKET_TOTAL * 2).toBeLessThanOrEqual(100);
+  });
+});
+
+describe('the fetch’s patience', () => {
+  it('the work bound is four days’ tickets; the ledger keeps the provider’s 30 days, in words too', () => {
+    expect(INBOUND_ACCEPTED_PER_DAY).toBe(4 * INBOUND_TICKETS_PER_DAY);
+    expect(INBOUND_LEDGER_KEEP_DAYS).toBe(30);
+    expect(INBOUND_TOO_LARGE_BODY).toContain(`${INBOUND_LEDGER_KEEP_DAYS} days`);
+    // A few hours of patience, far inside what the provider keeps.
+    expect(INBOUND_RATE_LIMIT_DEADLINE_MS).toBe(6 * INBOUND_HOUR_MS);
+    expect(INBOUND_RATE_LIMIT_DEADLINE_MS).toBeLessThan(INBOUND_LEDGER_KEEP_MS);
+  });
+
+  it('a wait doubles from the floor to the ceiling, honoring a longer Retry-After up to it', () => {
+    expect(rateLimitWaitMs(0, null)).toBe(INBOUND_RATE_LIMIT_FLOOR_MS);
+    expect(rateLimitWaitMs(1, null)).toBe(2 * INBOUND_RATE_LIMIT_FLOOR_MS);
+    expect(rateLimitWaitMs(3, null)).toBe(8 * INBOUND_RATE_LIMIT_FLOOR_MS);
+    expect(rateLimitWaitMs(99, null)).toBe(INBOUND_RATE_LIMIT_MAX_WAIT_MS);
+    expect(rateLimitWaitMs(0, 5 * INBOUND_RATE_LIMIT_FLOOR_MS)).toBe(
+      5 * INBOUND_RATE_LIMIT_FLOOR_MS,
+    );
+    expect(rateLimitWaitMs(0, 1_000)).toBe(INBOUND_RATE_LIMIT_FLOOR_MS);
+    expect(rateLimitWaitMs(0, 10 * INBOUND_DAY_MS)).toBe(INBOUND_RATE_LIMIT_MAX_WAIT_MS);
+    for (const odd of [-1, Number.NaN, Number.POSITIVE_INFINITY]) {
+      expect(rateLimitWaitMs(odd, odd)).toBe(INBOUND_RATE_LIMIT_FLOOR_MS);
+    }
+  });
+
+  it('a row’s longest pending life: the deadline, the longest put-off, then a watch per try — 6 h 49 min', () => {
+    expect(INBOUND_PENDING_MAX_MS).toBe(
+      INBOUND_RATE_LIMIT_DEADLINE_MS +
+        INBOUND_RATE_LIMIT_MAX_WAIT_MS +
+        INBOUND_RETRY_JITTER_MS +
+        INBOUND_FETCH_ATTEMPTS * (INBOUND_RETRY_MS + INBOUND_RETRY_JITTER_MS),
+    );
+    expect(INBOUND_PENDING_MAX_MS).toBe(6 * INBOUND_HOUR_MS + 49 * 60_000);
+    // Far inside a day and the ledger's keep: the sender-order read's window is narrower than both.
+    expect(INBOUND_PENDING_MAX_MS).toBeLessThan(INBOUND_DAY_MS);
+  });
+
+  it('a hold waits about thirty seconds the first time, the usual watch every time after', () => {
+    const a = '0b9c1f4e-6a2d-4c1e-9f7a-000000000001';
+    expect(INBOUND_FIRST_HOLD_MS).toBe(30_000);
+    expect(holdWaitMs(a, 0)).toBe(
+      INBOUND_FIRST_HOLD_MS + Math.floor(inboundJitterMs(a, 'hold:0') / 4),
+    );
+    expect(holdWaitMs(a, 1)).toBe(INBOUND_RETRY_MS + inboundJitterMs(a, 'hold:1'));
+    expect(holdWaitMs(a, 7)).toBe(INBOUND_RETRY_MS + inboundJitterMs(a, 'hold:7'));
+    for (const odd of [-1, Number.NaN, Number.POSITIVE_INFINITY]) {
+      expect(holdWaitMs(a, odd)).toBe(holdWaitMs(a, 0));
+    }
+    fc.assert(
+      fc.property(fc.string(), fc.integer({ min: 0, max: 200 }), (emailId, holds) => {
+        const w = holdWaitMs(emailId, holds);
+        if (holds === 0) {
+          expect(w).toBeGreaterThanOrEqual(INBOUND_FIRST_HOLD_MS);
+          expect(w).toBeLessThan(INBOUND_FIRST_HOLD_MS + INBOUND_RETRY_JITTER_MS / 4);
+        } else {
+          expect(w).toBeGreaterThanOrEqual(INBOUND_RETRY_MS);
+          expect(w).toBeLessThan(INBOUND_RETRY_MS + INBOUND_RETRY_JITTER_MS);
+        }
+      }),
+    );
+  });
+
+  it('the reschedule bound outlasts the deadline, so the clock is what ordinarily ends the wait', () => {
+    let total = 0;
+    for (let n = 0; n < INBOUND_RATE_LIMIT_RESCHEDULES; n++) total += rateLimitWaitMs(n, null);
+    expect(total).toBeGreaterThan(INBOUND_RATE_LIMIT_DEADLINE_MS);
+  });
+
+  it('property: every wait is inside the floor and the ceiling', () => {
+    fc.assert(
+      fc.property(
+        fc.integer({ min: -5, max: 1_000 }),
+        fc.option(fc.double({ min: -1e12, max: 1e12 })),
+        (n, after) => {
+          const w = rateLimitWaitMs(n, after);
+          expect(w).toBeGreaterThanOrEqual(INBOUND_RATE_LIMIT_FLOOR_MS);
+          expect(w).toBeLessThanOrEqual(INBOUND_RATE_LIMIT_MAX_WAIT_MS);
+        },
+      ),
+    );
+  });
+
+  it('jitter is deterministic, inside its span, and differs between emails that arrived together', () => {
+    const a = '0b9c1f4e-6a2d-4c1e-9f7a-000000000001';
+    const b = '0b9c1f4e-6a2d-4c1e-9f7a-000000000002';
+    expect(inboundJitterMs(a, 'watch:1')).toBe(inboundJitterMs(a, 'watch:1'));
+    expect(inboundJitterMs(a, 'watch:1')).not.toBe(inboundJitterMs(b, 'watch:1'));
+    expect(inboundJitterMs(a, 'watch:1')).not.toBe(inboundJitterMs(a, 'watch:2'));
+    expect(inboundJitterMs(42 as unknown as string, 'x')).toBe(inboundJitterMs('', 'x'));
+    fc.assert(
+      fc.property(fc.string(), fc.string(), (emailId, salt) => {
+        const j = inboundJitterMs(emailId, salt);
+        expect(Number.isInteger(j)).toBe(true);
+        expect(j).toBeGreaterThanOrEqual(0);
+        expect(j).toBeLessThan(INBOUND_RETRY_JITTER_MS);
+      }),
+    );
+    // Spread: a burst of a hundred ids lands on many different seconds, not a handful.
+    const seconds = new Set(
+      Array.from({ length: 100 }, (_, i) =>
+        Math.floor(inboundJitterMs(`id-${i}`, 'watch:1') / 1000),
+      ),
+    );
+    expect(seconds.size).toBeGreaterThan(40);
   });
 });
 
@@ -188,6 +312,22 @@ describe('properties', () => {
         expect(out.length).toBeLessThanOrEqual(MAX_EMAIL_REFERENCES);
         expect(new Set(out).size).toBe(out.length);
         for (const x of out) expect(storedMessageId(x)).toBe(x);
+      }),
+    );
+  });
+
+  it('one chain order: what is stored is what a reply sends, newest last, the email’s own id last', () => {
+    // Short ids, drawn from few, so repeats are common and ten always fit a header line.
+    const anId = fc.constantFrom('<a@x>', '<b@x>', '<c@x>', '<d@x>', '<e@x>', 'junk');
+    const ids = fc.array(anId, { maxLength: 14 });
+    fc.assert(
+      fc.property(ids, ids, ids, anId, (existing, references, inReplyTo, own) => {
+        const stored = mergeReferences(existing, [...references, ...inReplyTo, own]);
+        // The email's own id, when it is one, is the newest: last, and named once.
+        if (storedMessageId(own) !== null) expect(stored.at(-1)).toBe(own);
+        // A reply in answer to the newest id sends the stored chain exactly, in its order.
+        const sent = threadHeaders({ inReplyTo: stored.at(-1) ?? null, references: stored });
+        expect(sent.References?.split(' ') ?? []).toEqual(stored);
       }),
     );
   });

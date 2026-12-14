@@ -122,6 +122,24 @@ describe('Keeping up stats', () => {
     // No "0 safety": an empty clause is left out.
     expect(screen.queryByText(/safety/)).toBeNull();
   });
+
+  it('writes a long queue with its thousands separated, as the rest of the page does', () => {
+    const support = BOARD_KEEPING_UP.support as NonNullable<typeof BOARD_KEEPING_UP.support>;
+    render(
+      <KeepingUpStats
+        data={{
+          ...BOARD_KEEPING_UP,
+          openFlags: { total: 1_000, safety: 0 },
+          resolvedWeek: [600, 700, 0, 0, 0, 0, 0, 0],
+          support: { ...support, open: 1_234 },
+        }}
+        now={METRICS_NOW}
+      />,
+    );
+    expect(screen.getByText('1,234')).toBeTruthy();
+    expect(screen.getByText('1,000')).toBeTruthy();
+    expect(screen.getByText('1,300')).toBeTruthy();
+  });
 });
 
 describe('Showing up', () => {

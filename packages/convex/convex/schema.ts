@@ -5044,6 +5044,9 @@ export default defineSchema({
     fromEmail: v.optional(v.string()),
     // How it was matched to the ticket: its reply token, or the message chain.
     via: v.optional(literals(INBOUND_VIAS)),
+    // The provider's DMARC result for this email (the ticket's own validator): written on every
+    // inbound message, the opening one included, so a failed sender check shows per message.
+    emailAuth: v.optional(literals(EMAIL_AUTH_RESULTS)),
     // An automated answer: an auto-reply (folded, reopens nothing) or a bounce of one of our replies.
     automated: v.optional(literals(INBOUND_AUTOMATED)),
     // Its own `Message-ID` (`storedMessageId`: visible ASCII, at most `MAX_STORED_MESSAGE_ID_LENGTH`).
@@ -5081,7 +5084,7 @@ export default defineSchema({
     // plausible sender could be read (dropped `badSender`).
     fromEmail: v.optional(v.string()),
     // The email's own `Message-ID` (`storedMessageId`: at most `MAX_STORED_MESSAGE_ID_LENGTH`), for
-    // matching an answer by its chain.
+    // matching an answer by its chain: the webhook's, else the fetched email's own, filled at filing.
     messageId: v.optional(v.string()),
     // A well-formed reply token a recipient address carried (`inboundRoute`), whether or not it
     // finds a ticket.
@@ -5094,24 +5097,49 @@ export default defineSchema({
     dropWhy: v.optional(literals(SUPPORT_INBOUND_DROP_REASONS)),
     // The ticket it opened or joined.
     ticketId: v.optional(v.id('supportTickets')),
-    // How many times its body's fetch has run.
+    // It was accepted for fetching (written `pending` by accept), whatever became of it after: what
+    // accept's own bound on work counts (core's `INBOUND_ACCEPTED_PER_DAY`). Absent on a row set
+    // aside at accept.
+    accepted: v.optional(v.literal(true)),
+    // How many of its ordinary tries its body's fetch has spent (`INBOUND_FETCH_ATTEMPTS` at most): a
+    // try the provider rate-limited is given back when it is put off (`lib/supportInbound.deferFetch`).
     attempts: v.number(),
+    // How many times its fetch was put off for the provider's rate limit (core's
+    // `INBOUND_RATE_LIMIT_RESCHEDULES` at most); absent is none.
+    deferrals: v.optional(v.number()),
+    // Its chain of fetches' generation: each put-off moves it on, so the jobs it replaced find
+    // themselves stale (`lib/supportInbound`). Absent is `0`, the chain accept began.
+    fetchGen: v.optional(v.number()),
+    // How many times it was held behind older mail from its sender (`lib/supportInbound`), so only
+    // the first hold is the short one (core's `holdWaitMs`); a rate-limit put-off never moves it.
+    // Absent is none. Never indexed.
+    holds: v.optional(v.number()),
   })
     // A retried webhook finds its row: `eq` on the provider's id.
     .index('by_email_id', ['emailId'])
-    // Optional field, not sparse: `eq` on a concrete id only (`lib/supportLookups.inboundByMessageId`).
-    .index('by_message_id', ['messageId'])
+    // Both optional, so not sparse: `eq` on a concrete id **and** a concrete sender, together, only
+    // (`lib/supportLookups.inboundByMessageId`) — so other senders reusing an id can't crowd out the
+    // row a chain match is after.
+    .index('by_message_id', ['messageId', 'fromEmail'])
     // The 30-day purge: a `receivedAt` range, which every row has.
     .index('by_received', ['receivedAt'])
     // The day's global cap on emailed tickets: `eq` on an outcome (required) and a `receivedAt` range
     // (`lib/supportLookups.inboundWithOutcomeSince`), so a flood of dropped mail is never scanned.
     .index('by_outcome_received', ['outcome', 'receivedAt'])
-    // Per-sender caps: `eq` on a concrete address plus a `receivedAt` range
-    // (`lib/supportLookups.inboundFromSince`) — never a bare range over the optional address.
+    // Accept's bound on work: `eq` on `accepted: true` (optional, so not sparse: never a bare range)
+    // and a `receivedAt` range (`lib/supportLookups.inboundAcceptedSince`).
+    .index('by_accepted_received', ['accepted', 'receivedAt'])
+    // Per-sender caps, and a sender's mail filing in arrival order: `eq` on a concrete address plus a
+    // `receivedAt` range (`lib/supportLookups.inboundFromSince`, `inboundFromBetween`) — never a bare
+    // range over the optional address.
     .index('by_from_received', ['fromEmail', 'receivedAt'])
     // Per-thread caps and a ticket's erasure: `eq` on a concrete ticket id
     // (`lib/supportLookups.inboundOfTicket`).
-    .index('by_ticket_received', ['ticketId', 'receivedAt']),
+    .index('by_ticket_received', ['ticketId', 'receivedAt'])
+    // Accept's per-token bound, pending rows included: `token` is optional, so not sparse — `eq` on
+    // a well-formed token plus a `receivedAt` range only (`lib/supportLookups.inboundWithTokenSince`),
+    // never a bare range, which would match every row with no token.
+    .index('by_token_received', ['token', 'receivedAt']),
 
   bounties: defineTable({
     requesterId: v.id('profiles'),
@@ -7221,6 +7249,16 @@ export default defineSchema({
     decidedByUserId: v.optional(v.id('profiles')),
     decision: v.optional(literals(INBOX_DECISIONS)),
     decisionActionId: v.optional(v.id('moderationActions')),
+    // Its latest reopen (B06): when a decided item opened again (`reopenedAt`, the reconcile's clock)
+    // and the decision instant that reopen cleared (`priorDecidedAt`) — written together by the one
+    // writer (`lib/inboxItems`' refresh), on a ticket's item only, and kept through a later decision.
+    // So a reader can tell an item's open spans, `[filedAt, priorDecidedAt)` and
+    // `[reopenedAt, decidedAt)`, where `decidedAt` alone (cleared by the reopen) made it read as open
+    // since it was filed: the support queue's daily depth reads them (`lib/supportItems.ticketItemOpenDuring`). No other lane
+    // has a reader, and an undo there (an unmerge) must leave its items as they were before. Absent:
+    // never reopened since the fields existed — an item reopened before them reads as before.
+    reopenedAt: v.optional(v.number()),
+    priorDecidedAt: v.optional(v.number()),
     refreshedAt: v.number(),
   })
     .index('by_key', ['key', 'status'])

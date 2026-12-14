@@ -788,8 +788,17 @@ async function refreshItemNow(
   if (firstOpen) {
     const memberCount = await countOf('open');
     const lane = item.lane;
+    // A decided ticket's item opening again is a reopen: recorded with the decision it clears, so the
+    // item's history keeps the span it was closed (`reopenedAt`, `priorDecidedAt`; the schema says
+    // why). Only the support lane: nothing else reads them, and an unmerge's reopens elsewhere must
+    // leave each item exactly as it was before the merge.
+    const reopen =
+      lane === 'support' && item.status === 'decided' && !freshItem && item.decidedAt !== undefined
+        ? { reopenedAt: now, priorDecidedAt: item.decidedAt }
+        : {};
     const next = {
       ...facetFields,
+      ...reopen,
       status: 'open' as const,
       memberCount,
       filedAt: firstOpen.filedAt,

@@ -17,7 +17,8 @@
  * member holds it since the founder's ruling of 2026-12-14, B06; the gate holds if the line moves).
  *
  * Everything is a bounded read: rollup rows over the window's days (at most a season of one metric
- * each), a few capped index ranges for *now* and *this week*, and point reads for names.
+ * each), a few capped index ranges for *now* and *this week*, and point reads for names. Support's
+ * *now* reads no ticket: its count and oldest are the Inbox's small rows (`lib/supportItems`).
  */
 
 import {
@@ -25,6 +26,7 @@ import {
   type LengthTally,
   lastDays,
   type MetricKey,
+  metricDigestOf,
   OBSERVED_FROM,
   type ObservedFrom,
   resolveSeason,
@@ -44,13 +46,13 @@ import { type QueryCtx, query } from './_generated/server';
 import { hasCapability, requireCapability } from './lib/auth';
 import { contributorsBetween, firstContributionAt } from './lib/contributions';
 import { SUPPORT_CATEGORIES, type SupportCategory } from './lib/enums';
+import { inboxPending } from './lib/inboxItems';
 import { accountsTotal, latestMetric, latestMetricIn, metricOverDays } from './lib/metricReads';
 import { flagBodyId, readOpenFlags } from './lib/openFlags';
+import { waitingTicketCount, waitingTicketItems } from './lib/supportItems';
 
 /** Past this many open flags, *Open flags* is not recorded rather than a floor. */
 const OPEN_FLAG_CAP = 1_000;
-/** Past this many open tickets, likewise. */
-const OPEN_TICKET_CAP = 1_000;
 /** The most rows one *this week* figure reads before it says *not recorded*. */
 const WEEK_CAP = 2_000;
 /** The most contributors *first-time* looks up (six short reads of their first rows each). */
@@ -177,26 +179,24 @@ export const keepingUp = query({
 
     let support: SupportMetrics | null = null;
     if (hasCapability(viewer, 'inbox.support.read')) {
-      const waiting: Doc<'supportTickets'>[] = [];
-      let capped = false;
-      for (const status of ['open', 'in_progress'] as const) {
-        const page = await ctx.db
-          .query('supportTickets')
-          .withIndex('by_status', (q) => q.eq('status', status))
-          .take(OPEN_TICKET_CAP + 1);
-        capped ||= page.length > OPEN_TICKET_CAP;
-        waiting.push(...page);
-      }
+      // The queue now from the Inbox's own count and its oldest item (`lib/supportItems`): two small
+      // rows, never the tickets, whose bodies weigh tens of kilobytes each — so the count is exact
+      // however long the queue grows. Until the Inbox has filed everything (its backfill done, none
+      // of it parked) the count would leave tickets out, so both read as not recorded, never a
+      // number short of the queue. The rollups follow the same rule (`inboxPending`): a day they
+      // saved while the Inbox was filing has no number (`meta.notReady`), and reads as not recorded
+      // here — its resolutions add nothing to the season, its depth is `null` — never as zero.
+      const filed = !(await inboxPending(ctx));
+      const [oldestWaiting] = filed ? await waitingTicketItems(ctx, 1) : [];
       const depthRows = await metricOverDays(ctx, 'support_queue_depth', days);
       support = {
-        open: capped ? null : waiting.length,
-        oldestOpenedAt:
-          capped || waiting.length === 0 ? null : Math.min(...waiting.map((t) => t.createdAt)),
+        open: filed ? await waitingTicketCount(ctx) : null,
+        oldestOpenedAt: oldestWaiting?.filedAt ?? null,
         resolveSeason: sumRecorded(
           (await metricOverDays(ctx, 'support_time_to_resolution_h', days)).map((r) => r?.buckets),
         ),
         depthByDay: depthRows.map((r) => {
-          if (r === null) return null;
+          if (r === null || metricDigestOf(r).notRecorded) return null;
           const meta = (r.meta ?? {}) as Record<string, number>;
           return Object.fromEntries(
             SUPPORT_KEYS.filter((k) => (meta[k] ?? 0) > 0).map((k) => [k, meta[k] as number]),

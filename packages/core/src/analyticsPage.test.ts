@@ -224,6 +224,19 @@ describe('a metric row as numbers', () => {
       total: null,
     });
   });
+
+  test('a row saved before what it counts was whole is not recorded, and no cap: its mark is no count', () => {
+    expect(metricDigestOf({ metric: 'support_volume', meta: { notReady: true } })).toEqual({
+      scalar: null,
+      total: null,
+      parts: 0,
+      capped: false,
+      notRecorded: true,
+    });
+    // The mark alone decides it: `false` is no mark, and a counted row is never not recorded.
+    expect(metricDigestOf({ meta: { notReady: false } }).notRecorded).toBe(false);
+    expect(metricDigestOf({ scalar: 3, meta: { bug: 3 } }).notRecorded).toBe(false);
+  });
 });
 
 describe('where a metric stands', () => {
@@ -258,6 +271,11 @@ describe('where a metric stands', () => {
     );
     expect(
       metricFreshnessOf({ ...old, digest: metricDigestOf({ meta: { capped: true } }) }, NOW),
+    ).toBe('notRecorded');
+    // Saved with no number before what it counts was whole: not recorded, never stale or partial.
+    const fresh = base('support_queue_depth', HOUR);
+    expect(
+      metricFreshnessOf({ ...fresh, digest: metricDigestOf({ meta: { notReady: true } }) }, NOW),
     ).toBe('notRecorded');
     expect(
       metricFreshnessOf(

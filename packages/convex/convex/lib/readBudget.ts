@@ -135,8 +135,9 @@ export const ROW_MAX = {
     TICKET_IDS +
     SLACK,
   // A message on a ticket: a staffer's note or reply (B01-5f), or an email (B06) — an answer, or an
-  // emailed ticket's opening message — with its longer body, sender, dropped attachments and its own
-  // ASCII message id. 78,407 bytes, about 77 KiB.
+  // emailed ticket's opening message — with its longer body, sender, dropped attachments, its own
+  // ASCII message id and its sender check (a short literal, inside the slack). 78,407 bytes, about
+  // 77 KiB.
   supportMessage:
     Math.max(
       Math.max(MAX_SUPPORT_NOTE_LENGTH, MAX_SUPPORT_REPLY_LENGTH) * TEXT_BYTES,
@@ -173,6 +174,12 @@ export const ROW_MAX = {
   // An Inbox member: its one writer (`lib/inboxItems`) stores three ids, a source id it copies from a
   // row's `_id`, two literals and a number — about 250 bytes, so 1 KiB.
   inboxMember: 1024,
+  // A support ticket's Inbox item (`lib/supportItems`, B06): its key (`ticket:` and an id), five
+  // literals (its kind, lane, status, category and decision), nine numbers (its reopen's two among
+  // them) and at most three ids —
+  // under 1 KiB with every field set (a test measures one). What the support queue's counts read in
+  // place of the tickets.
+  supportItem: 1024,
   // A bounty-create attempt: ids, a decision, a few numbers and a trust class — no free text.
   gateEvent: 2 * 1024,
   // A console presence row: a staffer's id and an instant.

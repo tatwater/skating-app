@@ -5,7 +5,9 @@
  *   writing `support_note` again for the same note;
  * - `support_reply` → canceled (`cancel_support_reply`) while it settles; once it went, or is on its
  *   way, refused: "Sent replies can't be unsent". A cancel has no undo of its own (the policy's `none`);
- * - `resolve_ticket` → reopened (`reopen_ticket`), whose undo resolves it again.
+ * - `resolve_ticket` → reopened (`reopen_ticket`), whose undo resolves it again — unless the reopen
+ *   was the automatic one an emailed answer makes (no actor, `via: 'inboundEmail'`): nobody on staff
+ *   did it and Resolve is right there, so it offers no undo ({@link INBOUND_REOPEN_NO_UNDO}).
  *
  * **The offer and the run share one refusal** (`lib/supportThread.supportUndoRefusal`) in one order:
  * the capability, the ticket's own state for its state verbs, the staffer's own filing (D289), then the
@@ -34,6 +36,10 @@ const messageIdOf = (row: Doc<'moderationActions'>) =>
 /** A row from before its message was named can't say which message to undo. */
 const MESSAGE_UNNAMED = 'This row doesn’t name its message, so it can’t be undone here.';
 
+/** The automatic reopen an emailed answer makes is nobody's action, so it has nothing to undo. */
+export const INBOUND_REOPEN_NO_UNDO =
+  'This one reopened by itself when an email came in, so there’s nothing to undo.';
+
 /** A support undo: its refusal over the ticket (and message) as they stand, and its run. */
 function supportUndo(
   verb: SupportUndoVerb,
@@ -43,11 +49,13 @@ function supportUndo(
     ticketId: Id<'supportTickets'>,
     messageId: Id<'supportMessages'>,
   ) => Promise<unknown>,
+  blockedToo: (row: Doc<'moderationActions'>) => string | null = () => null,
 ): UndoHandler {
   const onMessage = verb === 'removeNote' || verb === 'restoreNote' || verb === 'cancelReply';
   return {
     ...(onMessage ? { overtakenByTarget: false as const } : {}),
-    blocked: (row) => (onMessage && messageIdOf(row) === undefined ? MESSAGE_UNNAMED : null),
+    blocked: (row) =>
+      onMessage && messageIdOf(row) === undefined ? MESSAGE_UNNAMED : blockedToo(row),
     undoTakesAway: takesAway,
     refusalCost: () => ({
       bytes: ROW_MAX.supportTicket + (onMessage ? ROW_MAX.supportMessage : 0),
@@ -102,5 +110,8 @@ export const SUPPORT_UNDO_HANDLERS = {
     () => UNDO_POLICY.reopen_ticket.takesAway(),
     ({ ctx, actor }, ticketId) =>
       resolveTicketImpl(ctx, actor, { ticketId, now: Date.now(), asUndo: true }),
+    // Refused as the row stands, so History offers nothing (an unavailable undo draws no button) and
+    // a direct run is refused in the same words.
+    (row) => (meta(row).via === 'inboundEmail' ? INBOUND_REOPEN_NO_UNDO : null),
   ),
 } satisfies Record<string, UndoHandler>;

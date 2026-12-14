@@ -109,20 +109,24 @@ export async function inboundByEmailId(
 }
 
 /**
- * The ledger's rows for one `Message-ID` (`by_message_id`), at most `limit`, newest first — for
- * matching an answer by its chain. The id is compared as `storedMessageId` keeps it; a malformed one,
- * or one longer than any stored id, reads nothing.
+ * The ledger's rows for one `Message-ID` **from one sender** (`by_message_id`, `[messageId,
+ * fromEmail]`), at most `limit`, newest first — for matching an answer by its chain. Both are asked
+ * for together, so other senders reusing an id (a `Message-ID` is not a secret) can never crowd the
+ * real row out of a small read. Both are concrete: the id compared as `storedMessageId` keeps it, the
+ * address in `emailKeyOf` form; a malformed or over-long id, or an empty address, reads nothing.
  */
 export async function inboundByMessageId(
   ctx: Reader,
   messageId: string,
+  fromEmail: string,
   limit = 1,
 ): Promise<Doc<'supportInbound'>[]> {
   const id = storedMessageId(messageId);
-  if (id === null || limit <= 0) return [];
+  const key = addressKey(fromEmail);
+  if (id === null || key === null || limit <= 0) return [];
   return ctx.db
     .query('supportInbound')
-    .withIndex('by_message_id', (q) => q.eq('messageId', id))
+    .withIndex('by_message_id', (q) => q.eq('messageId', id).eq('fromEmail', key))
     .order('desc')
     .take(limit);
 }
@@ -142,6 +146,48 @@ export async function inboundFromSince(
   return ctx.db
     .query('supportInbound')
     .withIndex('by_from_received', (q) => q.eq('fromEmail', key).gte('receivedAt', since))
+    .take(limit);
+}
+
+/**
+ * The ledger's rows from one sender received from `since` through `through`, both included
+ * (`by_from_received`), at most `limit`, oldest first — in the index's own order, arrival then
+ * creation, which is the order a sender's mail files in (`lib/supportInbound`). An empty address
+ * reads nothing.
+ */
+export async function inboundFromBetween(
+  ctx: Reader,
+  fromEmail: string,
+  since: number,
+  through: number,
+  limit: number,
+): Promise<Doc<'supportInbound'>[]> {
+  const key = addressKey(fromEmail);
+  if (key === null || limit <= 0) return [];
+  return ctx.db
+    .query('supportInbound')
+    .withIndex('by_from_received', (q) =>
+      q.eq('fromEmail', key).gte('receivedAt', since).lte('receivedAt', through),
+    )
+    .take(limit);
+}
+
+/**
+ * The ledger's rows carrying one reply token received at or after `since` (`by_token_received`), at
+ * most `limit`, pending and settled alike — accept's per-token bound. `token` is optional on the
+ * row, so the index is not sparse: a token that is not well-formed (`isThreadToken`) reads nothing,
+ * and the read is `eq` on the token, never a bare range.
+ */
+export async function inboundWithTokenSince(
+  ctx: Reader,
+  token: string,
+  since: number,
+  limit: number,
+): Promise<Doc<'supportInbound'>[]> {
+  if (!isThreadToken(token) || limit <= 0) return [];
+  return ctx.db
+    .query('supportInbound')
+    .withIndex('by_token_received', (q) => q.eq('token', token).gte('receivedAt', since))
     .take(limit);
 }
 
@@ -169,8 +215,8 @@ export async function inboundOfTicket(
 
 /**
  * The ledger's rows with one outcome received at or after `since` (`by_outcome_received`), at most
- * `limit` — the day's global cap on emailed tickets, which counts `ticket` rows (and, at accept, the
- * `pending` ones that may become tickets). `outcome` is a required field, so this index is dense;
+ * `limit` — the day's global cap on emailed tickets, which counts `ticket` rows: tickets opened,
+ * never the `pending` rows that might become one. `outcome` is a required field, so this index is dense;
  * the `eq` on it is what keeps a flood of dropped mail out of the count's read.
  */
 export async function inboundWithOutcomeSince(
@@ -183,6 +229,24 @@ export async function inboundWithOutcomeSince(
   return ctx.db
     .query('supportInbound')
     .withIndex('by_outcome_received', (q) => q.eq('outcome', outcome).gte('receivedAt', since))
+    .take(limit);
+}
+
+/**
+ * The ledger's rows accepted for fetching (`accepted: true`) received at or after `since`
+ * (`by_accepted_received`), at most `limit` — accept's own bound on work (core's
+ * `INBOUND_ACCEPTED_PER_DAY`). `accepted` is optional (absent on every row set aside at accept), so
+ * the index is not sparse: it is read with `eq` on `true` only, which no row lacking the mark matches.
+ */
+export async function inboundAcceptedSince(
+  ctx: Reader,
+  since: number,
+  limit: number,
+): Promise<Doc<'supportInbound'>[]> {
+  if (limit <= 0) return [];
+  return ctx.db
+    .query('supportInbound')
+    .withIndex('by_accepted_received', (q) => q.eq('accepted', true).gte('receivedAt', since))
     .take(limit);
 }
 

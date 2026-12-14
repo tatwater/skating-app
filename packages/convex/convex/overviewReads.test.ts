@@ -1872,13 +1872,47 @@ describe('metrics.keepingUp', () => {
     expect(k.keepingUp.queueByDay[0]).toBeNull();
     expect(k.keepingUp.queueByDay[1]).toEqual({ oldestHours: 30, standard: 2, safety: 1 });
     // Support is PII, read by every staff member since the founder's ruling (B06): a moderator's
-    // read carries its half — here an empty queue, nothing recorded.
+    // read carries its half — here an Inbox that has never filed, so nothing recorded.
     expect(k.keepingUp.support).toEqual({
-      open: 0,
+      open: null,
       oldestOpenedAt: null,
       resolveSeason: null,
       depthByDay: k.days.map(() => null),
     });
+  });
+
+  test('the support queue now is not recorded until the Inbox has filed everything', async () => {
+    const t = harness();
+    const mod = await seedUser(t, 'mod', 'moderator');
+    await t.run(async (ctx) => {
+      await ctx.db.insert('supportTickets', {
+        category: 'bug',
+        status: 'open',
+        body: 'b',
+        createdAt: NOW - 2 * DAY,
+      });
+    });
+    const supportNow = async () => {
+      const support = (await mod.as.query(api.metrics.keepingUp, {})).keepingUp.support;
+      return { open: support?.open, oldestOpenedAt: support?.oldestOpenedAt };
+    };
+    // Before the backfill has run: the Inbox's count would leave the ticket out.
+    expect(await supportNow()).toEqual({ open: null, oldestOpenedAt: null });
+    await fileStored(t);
+    expect(await supportNow()).toEqual({ open: 1, oldestOpenedAt: NOW - 2 * DAY });
+    // A piece of the backfill parked for a person: the Inbox is unfinished again, so the same.
+    await t.run((ctx) =>
+      ctx.db.insert('jobFailures', {
+        job: 'inboxBackfill',
+        key: 'k',
+        attempts: 3,
+        errorClass: 'Error',
+        firstFailedAt: NOW - HOUR,
+        lastFailedAt: NOW - HOUR,
+        parkedAt: NOW - HOUR,
+      }),
+    );
+    expect(await supportNow()).toEqual({ open: null, oldestOpenedAt: null });
   });
 
   test('nothing recorded reads as not recorded, never as zero', async () => {
@@ -1910,6 +1944,7 @@ describe('metrics.keepingUp', () => {
         createdAt: NOW,
       });
     });
+    await fileStored(t);
     await snapshot(t, 'support_queue_depth', TODAY, {
       scalar: 4,
       // Feedback (B06) is told like every category: a key left out would vanish from the tab.
@@ -1925,6 +1960,30 @@ describe('metrics.keepingUp', () => {
       expect(support?.depthByDay.at(-1)).toEqual({ bug: 1, account: 1, feedback: 2 });
       expect(support?.depthByDay[0]).toBeNull();
     }
+  });
+
+  test('a support day saved while the Inbox was filing reads as not recorded: no depth, no resolutions', async () => {
+    const t = harness();
+    const admin = await seedUser(t, 'adm', 'admin');
+    const YESTERDAY = '2026-11-12';
+    // Yesterday counted whole; today saved with no number, as the rollups save it before the Inbox
+    // has filed everything.
+    await snapshot(t, 'support_queue_depth', YESTERDAY, { scalar: 1, meta: { bug: 1 } });
+    await snapshot(t, 'support_time_to_resolution_h', YESTERDAY, {
+      buckets: [1, 0, 0, 0, 0, 0, 0, 0],
+    });
+    await snapshot(t, 'support_queue_depth', TODAY, { meta: { notReady: true } });
+    await snapshot(t, 'support_time_to_resolution_h', TODAY, { meta: { notReady: true } });
+    const support = (await admin.as.query(api.metrics.keepingUp, {})).keepingUp.support;
+    expect(support?.depthByDay.at(-1)).toBeNull();
+    expect(support?.depthByDay.at(-2)).toEqual({ bug: 1 });
+    expect(support?.resolveSeason).toEqual([1, 0, 0, 0, 0, 0, 0, 0]);
+    // Every day saved so: the season's resolutions are not recorded either, never a row of zeros.
+    const u = harness();
+    const other = await seedUser(u, 'adm', 'admin');
+    await snapshot(u, 'support_time_to_resolution_h', TODAY, { meta: { notReady: true } });
+    const none = (await other.as.query(api.metrics.keepingUp, {})).keepingUp.support;
+    expect(none?.resolveSeason).toBeNull();
   });
 
   test('a past season is drawn whole; before 1 October the window is empty', async () => {

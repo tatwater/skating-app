@@ -712,24 +712,33 @@ describe('each link at all its caps stays under half a transaction (D405)', () =
     bountyFunnel: 10_000,
     operational: 5_001,
     stripCoverage: 8_000,
-    supportQueue: 15_000,
+    supportQueue: 10_000,
     photoOrphans: 12_000,
   };
 
   test.each(WORK_LINKS)('%s', async (link) => {
     const t = harness();
     const who = await seedRecords(t);
-    // A photo in the orphan count's window, so its reference scans run too.
-    await t.run((ctx) =>
-      ctx.db.insert('photos', {
+    // A photo in the orphan count's window, so its reference scans run too; an Inbox that has filed
+    // everything, so the support links scan (until then they save no number and read two rows).
+    await t.run(async (ctx) => {
+      await ctx.db.insert('photos', {
         storageId: 's',
         thumbStorageId: 't',
         uploaderId: who,
         placeOnMap: false,
         moderationStatus: 'visible' as const,
         createdAt: T0 - 2 * DAY,
-      }),
-    );
+      });
+      await ctx.db.insert('inboxJobRuns', {
+        job: 'backfill',
+        phase: 'done',
+        cursor: null,
+        done: true,
+        startedAt: T0 - 400 * DAY,
+        updatedAt: T0 - 400 * DAY,
+      });
+    });
     const reads = await t.run(async (ctx) => {
       const tally = new LinkTally();
       await linkWork[link](ctx, TODAY, T0, tally);

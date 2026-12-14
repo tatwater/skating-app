@@ -445,7 +445,9 @@ export const METRIC_EXPECTED_WITHIN_MS: Readonly<Record<MetricWriter, number | n
  * (top level only, leaving out a marker of which row it is: the season walk's `season` year and
  * `through` day); `parts` how many buckets or numeric entries; `capped` the row says its scan
  * stopped short (`meta.capped`, or a part saved as `null`: a text-length kind at its cap);
- * `notRecorded` it was saved with no number for that reason (every part `null`).
+ * `notRecorded` it was saved with no number — for that reason (every part `null`), or because what
+ * it counts wasn't whole yet (`meta.notReady`: the support metrics while the Inbox is still filing),
+ * which is no cap.
  */
 export interface MetricDigest {
   scalar: number | null;
@@ -458,10 +460,11 @@ export interface MetricDigest {
 const finite = (n: unknown): n is number => typeof n === 'number' && Number.isFinite(n);
 
 /**
- * A row's `meta` entries that say which row it is, not how many of anything: its scan's flag, and
- * the season walk's season (a year) and the day it counted through. Never summed into a total.
+ * A row's `meta` entries that say which row it is, not how many of anything: its scan's flag, the
+ * flag of a row saved before what it counts was whole, and the season walk's season (a year) and the
+ * day it counted through. Never summed into a total.
  */
-const DIGEST_MARKERS: ReadonlySet<string> = new Set(['capped', 'season', 'through']);
+const DIGEST_MARKERS: ReadonlySet<string> = new Set(['capped', 'notReady', 'season', 'through']);
 
 /**
  * **The records whose parts are different kinds of count**, so no one total is honest: coverage by
@@ -505,13 +508,15 @@ export function metricDigestOf(row: {
     const mixed = METRIC_DIGEST_NO_TOTAL.has(row.metric as MetricKey);
     total = nums.length === 0 || mixed ? null : nums.reduce((a, b) => a + b, 0);
   }
-  const nothing = meta?.capped === true || (missing > 0 && missing === entries.length);
+  const nothing =
+    meta?.capped === true || meta?.notReady === true || (missing > 0 && missing === entries.length);
   return { scalar, total, parts, capped, notRecorded: nothing && scalar === null && parts === 0 };
 }
 
 /**
  * **Where a metric stands**: `never` written; its writer's link `failed` in the last rollup;
- * `notRecorded` (its newest row was saved with no number, a scan at its cap); `partial` (written
+ * `notRecorded` (its newest row was saved with no number: a scan at its cap, or what it counts not
+ * whole yet); `partial` (written
  * from a scan that stopped short, by the row or the last rollup's link); `stale` (not written within
  * {@link METRIC_EXPECTED_WITHIN_MS}, the season walk's only while its season's record is open); else
  * `fresh`.

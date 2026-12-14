@@ -63,6 +63,7 @@ import {
   type MetricKey,
   metricDay,
   metricDayStart,
+  metricDigestOf,
   positiveReactionOf,
   REPUTATION_POINT_BUCKETS,
   ROLLUP_DATED_LINKS,
@@ -82,7 +83,6 @@ import {
   TEXT_LENGTH_CAPS,
   TEXT_LENGTH_KINDS,
   tallyRecorded,
-  wasOpenDuring,
 } from '@skating/core';
 import { v } from 'convex/values';
 import { internal } from './_generated/api';
@@ -96,8 +96,9 @@ import {
   settleOwedRuns,
 } from './cronRuns';
 import { contributorsBetween } from './lib/contributions';
+import { inboxPending } from './lib/inboxItems';
 import { isListed } from './lib/listing';
-import { type MetricPayload, writeMetricSnapshot } from './lib/metrics';
+import { findSnapshot, type MetricPayload, writeMetricSnapshot } from './lib/metrics';
 import { OPEN_FLAG_STATUSES, readOpenFlags } from './lib/openFlags';
 import { isCountedComment } from './lib/pulse';
 import { r2MeterConfig } from './lib/r2Meter';
@@ -110,6 +111,12 @@ import {
   recordRollupLink,
   wireOutcome,
 } from './lib/rollupLinks';
+import {
+  resolvedTicketItems,
+  ticketItemOpenDuring,
+  ticketItemsFiled,
+  waitingTicketItems,
+} from './lib/supportItems';
 import { literals } from './lib/validators';
 import {
   CHAIN_PASSES_MAX,
@@ -568,38 +575,77 @@ export async function rollupDayFlags(
   });
 }
 
-/** A day's support tickets opened and resolved. At its caps, 10,000 documents. */
+/**
+ * **A support metric while the Inbox is still filing**: saved with no number, so the day reads *not
+ * recorded* — the pulse's rule for a count that can't be whole ({@link NOT_RECORDED}), with its own
+ * mark, since no read hit a cap. The support metrics count tickets by their Inbox items, and until the
+ * Inbox has filed everything (`lib/inboxItems.inboxPending`: its backfill done, no source it couldn't
+ * file still owed — the one rule Keeping up's *now* reads too) a count would leave tickets out. A day
+ * saved so is replaced by the next run that finds the Inbox whole while the day is still re-measured
+ * (today and yesterday); a day that ages out first stays not recorded, never a short count. Written
+ * only through {@link putNotReady}, never over a number.
+ */
+const NOT_READY = { meta: { notReady: true } } as const;
+
+/**
+ * **A support metric's day while the Inbox is not ready**, which never destroys a number. Nothing is
+ * measured while the Inbox is not ready. A day that already has a row with a number keeps it
+ * untouched: a number saved while the Inbox was ready is never replaced by *not recorded*, so a day
+ * on which readiness was lost partway keeps its last whole measurement — which can be short of the
+ * day's end (the hours after it were never measured). A day with no row, or a row with no number (an
+ * earlier `notReady`, or a read that hit its cap), is saved as {@link NOT_READY}. The depth can't be
+ * replayed, so a number overwritten here would be gone for good. Either way the day has its row, and
+ * it is counted on the link's tally as this run's. One point read per day and metric.
+ */
+async function putNotReady(
+  ctx: MutationCtx,
+  tally: LinkTally,
+  metric: MetricKey,
+  date: string,
+): Promise<void> {
+  const had = await findSnapshot(ctx, metric, date);
+  if (had !== null && !metricDigestOf(had).notRecorded) {
+    tally.wrote(metric);
+    return;
+  }
+  await put(ctx, tally, metric, date, NOT_READY);
+}
+
+/**
+ * A day's support tickets opened and resolved. At its caps, 10,000 documents — each a ticket's Inbox
+ * item (`lib/supportItems`, at most `ROW_MAX.supportItem`), never the ticket, whose body and email
+ * text weigh tens of kilobytes at worst: 5,000 tickets would be past Convex's 16 MiB many times over.
+ * Until the Inbox is whole nothing is scanned, and each is saved with no number ({@link NOT_READY})
+ * unless the day already has one, which stands ({@link putNotReady}) — the backfill's replay too.
+ */
 export async function rollupDaySupport(
   ctx: MutationCtx,
   date: string,
   tally: LinkTally = new LinkTally(),
 ): Promise<void> {
+  if (await inboxPending(ctx)) {
+    await putNotReady(ctx, tally, 'support_volume', date);
+    await putNotReady(ctx, tally, 'support_time_to_resolution_h', date);
+    return;
+  }
   const from = metricDayStart(date);
   const to = from + DAY_MS;
   const scanCap = ROLLUP_CAPS.day;
 
-  const tickets = await capped(
-    ctx.db
-      .query('supportTickets')
-      .withIndex('by_created_at', (q) => q.gte('createdAt', from).lt('createdAt', to))
-      .take(scanCap),
+  const filed = await capped(
+    ticketItemsFiled(ctx, scanCap, from, to),
     scanCap,
     'supportTickets',
     tally,
     ['support_volume'],
   );
   await put(ctx, tally, 'support_volume', date, {
-    meta: countBy(tickets.map((t) => t.category)),
-    scalar: tickets.length,
+    meta: countBy(filed.map((item) => item.facet)),
+    scalar: filed.length,
   });
 
-  const resolvedTickets = await capped(
-    ctx.db
-      .query('supportTickets')
-      .withIndex('by_status_resolved_at', (q) =>
-        q.eq('status', 'resolved').gte('resolvedAt', from).lt('resolvedAt', to),
-      )
-      .take(scanCap),
+  const resolved = await capped(
+    resolvedTicketItems(ctx, scanCap, from, to),
     scanCap,
     'resolvedTickets',
     tally,
@@ -607,7 +653,7 @@ export async function rollupDaySupport(
   );
   await put(ctx, tally, 'support_time_to_resolution_h', date, {
     buckets: histogram(
-      resolvedTickets.map((t) => hoursBetween(t.createdAt, t.resolvedAt ?? t.createdAt)),
+      resolved.map((item) => hoursBetween(item.filedAt, item.decidedAt ?? item.filedAt)),
       HOUR_BUCKETS,
     ),
   });
@@ -1088,21 +1134,22 @@ async function rollupPhotoOrphans(
   });
 }
 
-/** The statuses a ticket waits in — everything but `resolved`. */
-const OPEN_TICKET_STATUSES = ['open', 'in_progress'] as const;
-
 /**
  * The support queue's daily depth (`support_queue_depth`, B01), its `supportQueue` link (D405; at
- * its caps 15,000 documents): every ticket open at any point of
- * the day, by category — for **today so far and yesterday**, re-measured on every tick.
+ * its caps 10,000 documents, each a ticket's Inbox item — `lib/supportItems` — never the ticket):
+ * every ticket open at any point of the day, by category — for **today so far and yesterday**,
+ * re-measured on every tick.
  *
- * A ticket's open span runs from `createdAt` to `resolvedAt` (no reopen path exists), so the tickets
- * open at any point of a day since yesterday began are exactly those open now and those resolved
- * since then — two bounded, indexed reads, never the ticket history. Yesterday is in the pass because
- * the last tick before midnight can't see the hours after it: the first tick of a day closes the day
- * before, and the day after that no tick touches it again. Not in `rollupDay`, so the backfill never
- * replays it: tickets are erased with their submitter's account (D33), and a replay over a thinned
- * table would overwrite the days this series alone remembers.
+ * A ticket's open span runs from its filing to its resolution; a reopened one's item keeps its latest
+ * reopen and the resolution it cleared (`lib/supportItems.ticketItemOpenDuring`), so a ticket resolved
+ * days ago and reopened today is not counted as waiting yesterday. The tickets open at any point of a
+ * day since yesterday began are among those open now and those resolved since then — two bounded,
+ * indexed reads, never the ticket history. Yesterday is in the pass because the last tick before midnight
+ * can't see the hours after it: the first tick of a day closes the day before, and the day after
+ * that no tick touches it again. Not in `rollupDay`, so the backfill never replays it: tickets are
+ * erased with their submitter's account (D33), and a replay over a thinned table would overwrite
+ * the days this series alone remembers. Until the Inbox is whole nothing is scanned, and each day is
+ * saved with no number ({@link NOT_READY}) unless it already has one, which stands ({@link putNotReady}).
  */
 async function rollupSupportQueue(
   ctx: MutationCtx,
@@ -1112,45 +1159,26 @@ async function rollupSupportQueue(
   const today = metricDayStart(metricDay(now));
   const yesterday = today - DAY_MS;
   const cap = ROLLUP_CAPS.day;
-
-  const candidates: Doc<'supportTickets'>[] = [];
-  for (const status of OPEN_TICKET_STATUSES) {
-    candidates.push(
-      ...(await capped(
-        ctx.db
-          .query('supportTickets')
-          .withIndex('by_status', (q) => q.eq('status', status))
-          .take(cap),
-        cap,
-        'openTickets',
-        tally,
-        ['support_queue_depth'],
-      )),
-    );
+  if (await inboxPending(ctx)) {
+    for (const from of [yesterday, today]) {
+      await putNotReady(ctx, tally, 'support_queue_depth', metricDay(from));
+    }
+    return;
   }
-  // `resolvedAt` is optional, so the range carries its lower bound: a bare range would also match
-  // every resolved row lacking the field, which sorts first.
-  candidates.push(
-    ...(await capped(
-      ctx.db
-        .query('supportTickets')
-        .withIndex('by_status_resolved_at', (q) =>
-          q.eq('status', 'resolved').gte('resolvedAt', yesterday),
-        )
-        .take(cap),
-      cap,
-      'ticketsResolvedSince',
-      tally,
-      ['support_queue_depth'],
-    )),
-  );
+
+  const candidates = [
+    ...(await capped(waitingTicketItems(ctx, cap), cap, 'openTickets', tally, [
+      'support_queue_depth',
+    ])),
+    ...(await capped(resolvedTicketItems(ctx, cap, yesterday), cap, 'ticketsResolvedSince', tally, [
+      'support_queue_depth',
+    ])),
+  ];
 
   for (const from of [yesterday, today]) {
-    const open = candidates.filter((t) =>
-      wasOpenDuring({ openedAt: t.createdAt, closedAt: t.resolvedAt }, from, from + DAY_MS),
-    );
+    const open = candidates.filter((item) => ticketItemOpenDuring(item, from, from + DAY_MS));
     await put(ctx, tally, 'support_queue_depth', metricDay(from), {
-      meta: countBy(open.map((t) => t.category)),
+      meta: countBy(open.map((item) => item.facet)),
       scalar: open.length,
     });
   }

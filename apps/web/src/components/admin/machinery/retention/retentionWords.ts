@@ -6,7 +6,12 @@
  * that ice is safe.
  */
 
-import type { DeletionStage, RetentionFate, RetentionJob } from '@skating/core';
+import {
+  type DeletionStage,
+  INBOUND_LEDGER_KEEP_DAYS,
+  type RetentionFate,
+  type RetentionJob,
+} from '@skating/core';
 
 import { plural } from '@/lib/ages';
 
@@ -64,6 +69,8 @@ export const SCHEDULE_ONLY_REASON: Readonly<Record<RetentionJob, string>> = {
     'It deletes removed photos for good once their 30 days are up. It runs every night, and anything it couldn’t finish it tries again the next night.',
   'sweep photo files':
     'It deletes stored files whose photo is gone, for good. It runs every night, after the photo sweeps.',
+  // The provider's keep, which the sweep keeps too (core's).
+  'purge support email ledger': `It deletes the record of emails received more than ${INBOUND_LEDGER_KEEP_DAYS} days ago, for good. The tickets they became stay. It runs every night.`,
   'expire bounties':
     'It closes bounties nobody answered in time, and a closed bounty stays closed. It runs again within six hours.',
   'expire access alerts':
@@ -259,6 +266,7 @@ export const RULER_THING: Readonly<Record<string, string>> = {
   dataExports: 'Data exports',
   unattachedPhotos: 'Unattached photos',
   removedPhotos: 'Removed photos',
+  supportEmailLedger: 'Support email ledger',
   bounties: 'Bounties',
   accessAlerts: 'Access alerts',
   bountyGateEvents: 'Bounty-ask log',
