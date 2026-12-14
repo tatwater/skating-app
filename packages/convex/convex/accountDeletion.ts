@@ -73,6 +73,7 @@ import {
   type DeletionStage,
   deletedClerkUserId,
   deletedUsername,
+  emailKeyOf,
   RETENTION_COUNTS,
 } from '@skating/core';
 import { ConvexError, v } from 'convex/values';
@@ -874,12 +875,47 @@ async function erasePrivate(
   // come off the Clerk-subject index. That's the identifier the tombstone is about to scrub, which is
   // one concrete reason the stage order isn't arbitrary: `erase` runs first, while it still resolves.
   // Each ticket goes with every staff note and reply on it (B01-5f), messages first, `size` rows a pass,
-  // and leaves its Inbox item.
-  const tickets = await eraseTicketsOf(ctx, profile.clerkUserId, size);
+  // and leaves its Inbox item. **And every ticket emailed from the account's address** (B06, §10.3),
+  // with its emailed answers and its ledger rows: the address comes from the consent records, which
+  // still name the account here (the mirrored address was scrubbed at the request; the `consent`
+  // stage severs them later).
+  const addresses = await accountAddresses(ctx, profile);
+  const tickets = await eraseTicketsOf(ctx, profile.clerkUserId, size, addresses);
   deleted += tickets.deleted;
   if (tickets.more) full = true;
 
   return { more: full, deleted };
+}
+
+/** How many of an account's consent records, of each kind, its addresses are read from (newest first). */
+export const ADDRESS_RECORDS_PER_KIND = 25;
+
+/**
+ * **Every address the account went by** (B06, §10.3, §12.3 item 8): the distinct addresses its
+ * consent records attested — each terms acceptance and Know Before You Go completion keeps the email
+ * it was made under — and the mirrored one if it is somehow still there (the request scrubs it). The
+ * newest {@link ADDRESS_RECORDS_PER_KIND} of each kind, read from the newest end of `by_profile` as
+ * `consent.recordsFor` reads it: a record is a few kilobytes of capped fields (a name, an address,
+ * two hashes, a client-reported user agent cut at its writer), so the read is bounded by count.
+ * Blank addresses are dropped; the erase compares in `emailKeyOf` form, so two spellings of one
+ * address are one door.
+ */
+async function accountAddresses(ctx: MutationCtx, profile: Doc<'profiles'>): Promise<string[]> {
+  const out = new Set<string>();
+  const add = (email: string | undefined) => {
+    const key = email === undefined ? '' : emailKeyOf(email);
+    if (key !== '') out.add(key);
+  };
+  add(profile.email);
+  for (const kind of ['terms', 'questions'] as const) {
+    const records = await ctx.db
+      .query('consentRecords')
+      .withIndex('by_profile', (q) => q.eq('profileId', profile._id).eq('kind', kind))
+      .order('desc')
+      .take(ADDRESS_RECORDS_PER_KIND);
+    for (const record of records) add(record.identity.email);
+  }
+  return [...out];
 }
 
 /**

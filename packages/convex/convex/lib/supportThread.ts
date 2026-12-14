@@ -10,10 +10,13 @@
  * The person who filed the ticket gets the replies that reached them in their data export, and never a
  * note; erasing their account erases every message on their tickets with the tickets.
  *
- * **An app ticket's address is never stored.** A reply is sent to `profiles.email`, else to the Clerk
- * address of the ticket's Clerk subject — so a ticket filed before the person had a profile is
- * answered — resolved when it is sent (`support.sendReply`), never kept on the row. An emailed ticket
- * (B06, D431) stores its sender's address (`supportTickets.fromEmail`), which is where its replies go.
+ * **An app ticket's address is not kept on the ticket.** A reply is sent to `profiles.email`, else to
+ * the Clerk address of the ticket's Clerk subject — so a ticket filed before the person had a profile
+ * is answered — resolved when it is sent (`support.sendReply`). An emailed ticket (B06, D431) stores
+ * its sender's address (`supportTickets.fromEmail`), which is where its replies go. A reply that can
+ * be answered (B06: `SUPPORT_INBOUND_EMAIL` set, so it carries the ticket's reply address) records
+ * on its own row where an app ticket's copy went (`recipientEmail`), so an answer emailed back can be
+ * told from one sent by someone else ({@link inboundSenders}); it goes with the message.
  *
  * **An inbound message** (`kind: 'inbound'`, B06) — an answer the person emailed in — is a third kind
  * on the thread with no author. Every rule here that is a note's or a reply's asks the kind first, so
@@ -21,24 +24,44 @@
  * a client key.
  */
 
-import { MAX_SUPPORT_NOTE_LENGTH, MAX_SUPPORT_REPLY_LENGTH } from '@skating/core';
+import {
+  emailKeyOf,
+  MAX_SUPPORT_NOTE_LENGTH,
+  MAX_SUPPORT_REPLY_LENGTH,
+  type ReplyThreading,
+  replyThreading,
+  SUPPORT_STAFF_REFUSAL_MESSAGES,
+  type SupportStaffRefusalCode,
+} from '@skating/core';
 import { ConvexError } from 'convex/values';
 import type { Doc, Id } from '../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../_generated/server';
 import { inboxBatch, leaveMember, ticketSource } from './inboxItems';
 import { capabilityRefusal, DECIDED_REFUSAL, OWN_FILING_REFUSAL } from './inboxRules';
-import { ReadBudget, ROW_MAX } from './readBudget';
+import { DOC_MAX, ReadBudget, ROW_MAX } from './readBudget';
 import { escapeHtml } from './resend';
 import { isSeedProfile } from './seedPeople';
+import { inboundOfTicket, ticketOrigin, ticketsFromEmail } from './supportLookups';
 
 // ── The words ──────────────────────────────────────────────────────────────────────────────────
 
 /**
- * **Every reply's footer** (D284, the founder's words): the sending domain takes no mail on purpose,
- * so an answer to the email would bounce — the person writes back from the app instead.
+ * **Every reply's footer while email in is off** (D284, the founder's words): with no support address
+ * configured (`SUPPORT_INBOUND_EMAIL` unset) nothing reads an answer, so the person writes back from
+ * the app instead. Unchanged, so a deployment without its webhook sends exactly what it always did.
  */
 export const SUPPORT_REPLY_FOOTER =
   'Replies to this email aren’t read. Write back from the app: Settings → Help.';
+
+/**
+ * **The footer of a reply that can be answered** (B06, D431): with the support address configured,
+ * every reply carries the ticket's own reply address, so an answer joins the same ticket.
+ */
+export const SUPPORT_REPLY_FOOTER_ANSWERABLE =
+  'Just reply to this email and it’ll come straight back to us.';
+
+/** An app ticket's reply subject, and an emailed one's when its own subject is empty (D284). */
+export const SUPPORT_REPLY_SUBJECT = 'A reply to your message to Gli support';
 
 /** What each support write's audit row says: its default, never the note's or reply's text (PII). */
 export const SUPPORT_REASONS = {
@@ -126,6 +149,7 @@ export type StaffMessageRow = Omit<
   | 'bodyCut'
   | 'attachmentsDropped'
   | 'opening'
+  | 'recipientEmail'
 > & { kind: 'note' | 'reply'; authorId: Id<'profiles'> };
 
 /** What {@link insertStaffMessage} throws for a note or reply with no author: a bug, never data. */
@@ -160,18 +184,204 @@ export function bodyRefusal(kind: 'note' | 'reply', body: string): string | null
   return null;
 }
 
-/** The reply's email: the staffer's words, then the footer every reply carries (D284). */
-export function supportReplyEmail(body: string): { subject: string; html: string; text: string } {
+/**
+ * The reply's email: the staffer's words, then the footer every reply carries — the answerable one
+ * when it carries the ticket's reply address (B06), else D284's. `subject` is the threading's (core's
+ * `replySubject`, built from the ticket); absent, the fixed {@link SUPPORT_REPLY_SUBJECT}.
+ */
+export function supportReplyEmail(
+  body: string,
+  opts: { subject?: string; answerable?: boolean } = {},
+): { subject: string; html: string; text: string } {
+  const footer = opts.answerable === true ? SUPPORT_REPLY_FOOTER_ANSWERABLE : SUPPORT_REPLY_FOOTER;
   const paragraphs = body
     .trim()
     .split(/\n{2,}/)
     .map((p) => `<p>${escapeHtml(p).replace(/\n/g, '<br>')}</p>`)
     .join('');
   return {
-    subject: 'A reply to your message to Gli support',
-    html: `${paragraphs}<hr><p style="color:#666;font-size:13px">${escapeHtml(SUPPORT_REPLY_FOOTER)}</p>`,
-    text: `${body.trim()}\n\n—\n${SUPPORT_REPLY_FOOTER}`,
+    subject: opts.subject ?? SUPPORT_REPLY_SUBJECT,
+    html: `${paragraphs}<hr><p style="color:#666;font-size:13px">${escapeHtml(footer)}</p>`,
+    text: `${body.trim()}\n\n—\n${footer}`,
   };
+}
+
+/**
+ * **A reply's threading, from its ticket** (B06, D431): the reply address carrying the ticket's
+ * token, `Re: <their subject>` for an emailed ticket (an app ticket keeps {@link SUPPORT_REPLY_SUBJECT}),
+ * and the threading headers from the chain of ids the ticket has seen — all built by core's pure
+ * functions (`replyThreading`), never joined here. Never the sender's display name, which no header
+ * of ours carries. `null` when the support address can't make an answerable reply.
+ */
+export function replyThreadingFor(
+  ticket: Pick<Doc<'supportTickets'>, 'origin' | 'subject' | 'emailReferences'>,
+  supportAddress: string,
+  token: string,
+): ReplyThreading | null {
+  return replyThreading({
+    supportAddress,
+    token,
+    theirSubject: ticketOrigin(ticket) === 'email' ? (ticket.subject ?? null) : null,
+    references: ticket.emailReferences ?? [],
+    fallbackSubject: SUPPORT_REPLY_SUBJECT,
+  });
+}
+
+/** What the send hands the provider for one reply, besides its sender, idempotency key and meter. */
+export type SupportReplyMessage = {
+  to: string;
+  subject: string;
+  html: string;
+  text: string;
+  headers?: Record<string, string>;
+  replyTo?: string;
+};
+
+/**
+ * **The one assembly of a reply's email** (B06), the call site's every header value: with its
+ * threading, the threading's subject, reply address and headers and the answerable footer; without,
+ * exactly the reply before email in — the fixed subject, D284's footer and `SUPPORT_REPLY_TO_EMAIL`'s
+ * reply-to (`plainReplyTo`, read by the caller through {@link supportReplyTo}). Pure.
+ */
+export function supportReplyMessage(input: {
+  to: string;
+  body: string;
+  threading: ReplyThreading | null;
+  plainReplyTo: string | undefined;
+}): SupportReplyMessage {
+  const { threading } = input;
+  if (threading === null) {
+    return {
+      to: input.to,
+      ...supportReplyEmail(input.body),
+      ...(input.plainReplyTo !== undefined ? { replyTo: input.plainReplyTo } : {}),
+    };
+  }
+  return {
+    to: input.to,
+    ...supportReplyEmail(input.body, { subject: threading.subject, answerable: true }),
+    replyTo: threading.replyTo,
+    ...(Object.keys(threading.headers).length > 0 ? { headers: { ...threading.headers } } : {}),
+  };
+}
+
+// ── Who may answer (B06) ───────────────────────────────────────────────────────────────────────
+
+/**
+ * **D289 read by address** (B06): a staff member whose own mirrored account address sent an emailed
+ * ticket doesn't reply to, note, resolve or reopen it — another staff member does. Compared in core's
+ * `emailKeyOf` form, so a difference of case or a stray space is the same address. Reading the ticket
+ * is never refused. `null` for an app ticket (D289 reads its filer), a staff member with no mirrored
+ * address, or another sender.
+ */
+export function ownAddressRefusal(
+  viewer: Pick<Doc<'profiles'>, 'email'>,
+  ticket: Pick<Doc<'supportTickets'>, 'origin' | 'fromEmail'>,
+): string | null {
+  if (ticketOrigin(ticket) !== 'email' || ticket.fromEmail === undefined) return null;
+  const mine = typeof viewer.email === 'string' ? emailKeyOf(viewer.email) : '';
+  return mine !== '' && mine === emailKeyOf(ticket.fromEmail)
+    ? SUPPORT_STAFF_REFUSAL_MESSAGES.support_own_address
+    : null;
+}
+
+/** A coded staff refusal (D268), its words core's. */
+export function staffRefusal(code: SupportStaffRefusalCode): ConvexError<{
+  code: SupportStaffRefusalCode;
+  message: string;
+}> {
+  return new ConvexError({ code, message: SUPPORT_STAFF_REFUSAL_MESSAGES[code] });
+}
+
+/**
+ * A support refusal's error: the own-address refusal coded (`support_own_address`), every older one
+ * as the plain sentence it has always been.
+ */
+export function supportRefusalError(
+  refused: string,
+): ConvexError<string | { code: SupportStaffRefusalCode; message: string }> {
+  return refused === SUPPORT_STAFF_REFUSAL_MESSAGES.support_own_address
+    ? staffRefusal('support_own_address')
+    : new ConvexError(refused);
+}
+
+/** The write's side of {@link ownAddressRefusal}: refused coded, for the toast. */
+export function assertNotOwnAddress(
+  viewer: Pick<Doc<'profiles'>, 'email'>,
+  ticket: Pick<Doc<'supportTickets'>, 'origin' | 'fromEmail'>,
+): void {
+  if (ownAddressRefusal(viewer, ticket) !== null) throw staffRefusal('support_own_address');
+}
+
+// ── An emailed answer's sender, and an automated one (B06) ─────────────────────────────────────
+
+/**
+ * Whether an answer emailed in came from the address the ticket's replies went to: `same`,
+ * `different` ("From a different address", plan §5.3), or `unknown` when nothing says where they went.
+ */
+export type InboundSender = 'same' | 'different' | 'unknown';
+
+type SenderFacts = Pick<
+  Doc<'supportMessages'>,
+  '_id' | 'kind' | 'createdAt' | 'fromEmail' | 'recipientEmail'
+>;
+
+/** Messages in thread order (oldest first; equal times keep their order). */
+function threadOrder<M extends Pick<Doc<'supportMessages'>, 'createdAt'>>(
+  messages: readonly M[],
+): M[] {
+  return messages
+    .map((m, i) => ({ m, i }))
+    .sort((a, b) => a.m.createdAt - b.m.createdAt || a.i - b.i)
+    .map(({ m }) => m);
+}
+
+/**
+ * **Each inbound message's sender, against where the ticket's replies went** (B06, answers out). An
+ * emailed ticket's replies go to its `fromEmail`, always. An app ticket stores no address, so its
+ * replies' own record is read instead: each answerable reply's `recipientEmail`, the newest before the
+ * answer — so an answer to an app ticket is "from this address" exactly when it came from where its
+ * reply was sent. `unknown` before any reply recorded one. Compared in `emailKeyOf` form. Pure: the
+ * caller brings the messages it already read (the Inbox thread, the export).
+ */
+export function inboundSenders(
+  ticket: Pick<Doc<'supportTickets'>, 'origin' | 'fromEmail'>,
+  messages: readonly SenderFacts[],
+): Map<Id<'supportMessages'>, InboundSender> {
+  const emailed = ticketOrigin(ticket) === 'email';
+  let repliedTo: string | null =
+    emailed && ticket.fromEmail !== undefined ? emailKeyOf(ticket.fromEmail) : null;
+  const out = new Map<Id<'supportMessages'>, InboundSender>();
+  for (const m of threadOrder(messages)) {
+    if (!emailed && m.kind === 'reply' && m.recipientEmail !== undefined) {
+      repliedTo = emailKeyOf(m.recipientEmail);
+    } else if (m.kind === 'inbound') {
+      out.set(
+        m._id,
+        repliedTo === null || repliedTo === ''
+          ? 'unknown'
+          : m.fromEmail !== undefined && emailKeyOf(m.fromEmail) === repliedTo
+            ? 'same'
+            : 'different',
+      );
+    }
+  }
+  return out;
+}
+
+/**
+ * **Whether the ticket's sender looks automated** (B06, plan §5.1, §6.1): its opening message or its
+ * newest inbound message carries `automated` (an auto-reply or a bounce). Never a block on the reply —
+ * the console says "This looks like an automated sender" above Send. Pure, over the messages the
+ * caller read; `false` with no inbound message.
+ */
+export function senderLooksAutomated(
+  messages: readonly Pick<Doc<'supportMessages'>, 'kind' | 'createdAt' | 'automated' | 'opening'>[],
+): boolean {
+  const inbound = threadOrder(messages).filter((m) => m.kind === 'inbound');
+  const opening = inbound.find((m) => m.opening === true);
+  const newest = inbound[inbound.length - 1];
+  return opening?.automated !== undefined || newest?.automated !== undefined;
 }
 
 /** Whether the person a ticket is from is one of the dev seed's fake people (D287): never mailed. */
@@ -315,13 +525,14 @@ function messageStateRefusal(
  * **The one rule for a support undo — the offer and the run ask it** (B01-5f), in the Inbox rule's
  * order (`lib/inboxRules.whoRefusal`): the capability (`inbox.support`, a write, so refused to a
  * staffer on their way out); for the ticket's own state verbs, a decided ticket for a resolve and an
- * open one for a reopen; a ticket the viewer filed (D289); then the message as it stands. The ticket's
+ * open one for a reopen; a ticket the viewer filed (D289), or emailed from their own address (B06);
+ * then the message as it stands. The ticket's
  * own filer is its `userId` — the filer its Inbox member carries (`lib/inboxItems.ticketFacts`).
  */
 export function supportUndoRefusal(
   viewer: Pick<
     Doc<'profiles'>,
-    '_id' | 'role' | 'canEditLedger' | 'canRunExpensive' | 'deletionRequestedAt'
+    '_id' | 'role' | 'canEditLedger' | 'canRunExpensive' | 'deletionRequestedAt' | 'email'
   >,
   verb: SupportUndoVerb,
   facts: SupportRuleFacts,
@@ -334,6 +545,9 @@ export function supportUndoRefusal(
   if (verb === 'resolve' && decided) return DECIDED_REFUSAL;
   if (verb === 'reopen' && !decided) return TICKET_OPEN_REFUSAL;
   if (ticket.userId !== undefined && ticket.userId === viewer._id) return OWN_FILING_REFUSAL;
+  // The same rule read by address (B06): an emailed ticket from the viewer's own account address.
+  const ownAddress = ownAddressRefusal(viewer, ticket);
+  if (ownAddress !== null) return ownAddress;
   if (verb === 'resolve' || verb === 'reopen') return null;
   if (facts.message && facts.message.ticketId !== ticket._id) return MESSAGE_GONE_REFUSAL;
   return messageStateRefusal(verb, facts.message, facts.now);
@@ -347,56 +561,127 @@ export const THREAD_MESSAGES = 100;
 // ── Erasure ────────────────────────────────────────────────────────────────────────────────────
 
 /**
- * **A departing person's tickets, with every message on them** (D62's bucket 1, B01-5f): a ticket is
- * private correspondence, and so is every note and reply on it — staff's words about that person,
- * which outlive no ticket. `size` rows at most: each ticket's messages go first, a ticket only once it
- * has none left (so a ticket with hundreds of notes takes several passes, never an orphaned note), and
- * the stage says "more" until every ticket is gone. A reply still settling goes with its row; its send
- * finds nothing and sends nothing. The audit rows stay (D62: the trail survives), holding only the
- * verbs' default reasons and the messages' ids. Its message page is counted in rows, not bytes, and
- * is re-bounded by what a message can weigh in the same PR as the first writer of emailed messages on
- * app tickets, which proves it on a backend.
+ * **What one pass of a person's support erase may read, at its worst** (B06, answers out): 6 MiB of
+ * the transaction's 16 — the account erase stage reads its other tables beside it — and so as much
+ * written, since every row read here is deleted. Each read is charged at its table's worst case
+ * (`ROW_MAX`) and each delete again as a second touch of the row: a message (77 KiB at its cap, an
+ * email's 20,000 characters and its sender) twice, so about 39 messages a pass at the cap, where the
+ * old `room + 1` read could take 200 of them — 15 MiB, past the limit.
+ */
+export const SUPPORT_ERASE_BUDGET = 6 * DOC_MAX;
+
+/**
+ * **A departing person's tickets, with every message and ledger row on them** (D62's bucket 1,
+ * B01-5f; B06): a ticket is private correspondence, and so is every note and reply on it — staff's
+ * words about that person, which outlive no ticket — and every answer emailed into it, and the
+ * ledger's record of each email (`supportInbound`, its sender's address). Two doors:
+ *
+ * - the tickets they filed from the app, by their Clerk subject (an emailed ticket has none, D430);
+ * - **emailed tickets whose sender is one of `addresses`** (§10.3), through `by_from_email_created`
+ *   with `eq` on each address in `emailKeyOf` form (`ticketsFromEmail`: never an app ticket, which
+ *   sits in that index under `undefined`). Erasing on an address that was never verified is the
+ *   accepted direction: the worst case is that a forged email goes.
+ *
+ * `size` rows at most, and {@link SUPPORT_ERASE_BUDGET} read at most: a ticket's messages go first,
+ * then its ledger rows, then the ticket — only once nothing is left on it, so a ticket with hundreds
+ * of messages takes several passes and never leaves an orphan — and "more" until every ticket of
+ * every door is gone. A pass always deletes at least one row while any is left (a fresh budget holds
+ * a ticket and dozens of messages), so the stage converges. A reply still settling goes with its row;
+ * its send finds nothing and sends nothing. Each deleted ticket leaves its Inbox item (`leaveMember`:
+ * the member goes, and an item with none left is deleted, so no phantom open item is counted). The
+ * audit rows stay (D62: the trail survives), holding only the verbs' default reasons and the
+ * messages' ids.
  */
 export async function eraseTicketsOf(
   ctx: MutationCtx,
   clerkUserId: string,
   size: number,
+  addresses: readonly string[] = [],
 ): Promise<{ deleted: number; more: boolean }> {
-  // A concrete subject: an emailed ticket has none (D430), so this never erases one — the erase by
-  // address (`by_from_email_created`) is its own read.
-  const tickets = await ctx.db
-    .query('supportTickets')
-    .withIndex('by_clerk_user_created', (q) => q.eq('clerkUserId', clerkUserId))
-    .take(size);
+  const budget = new ReadBudget(SUPPORT_ERASE_BUDGET);
+  const TICKET = ROW_MAX.supportTicket;
+  const MESSAGE = ROW_MAX.supportMessage;
+  // A ledger row: the provider's id (at most 128 ASCII characters), a sender, a message id and a
+  // token, each capped by its writer, and literals — inside the small row's bound.
+  const LEDGER = ROW_MAX.small;
+  /** The next ticket of each door: re-read each time, since the one before it is gone by then. */
+  const doors: ((n: number) => Promise<Doc<'supportTickets'>[]>)[] = [
+    (n) =>
+      ctx.db
+        .query('supportTickets')
+        .withIndex('by_clerk_user_created', (q) => q.eq('clerkUserId', clerkUserId))
+        .take(n),
+    ...[...new Set(addresses)].map(
+      (address) => (n: number) => ticketsFromEmail(ctx, address, { limit: n }),
+    ),
+  ];
   let room = size;
   let deleted = 0;
-  // A full page of tickets may have more behind it.
-  let more = tickets.length >= size;
-  const gone: Doc<'supportTickets'>[] = [];
-  for (const ticket of tickets) {
-    // One more than the room left, to learn whether the ticket keeps messages past this pass. Every
-    // kind goes: notes, replies, and any answer emailed into the ticket (`inbound`, B06).
-    const messages = await ctx.db
-      .query('supportMessages')
-      .withIndex('by_ticket_created', (q) => q.eq('ticketId', ticket._id))
-      .take(room + 1);
-    const taken = messages.slice(0, room);
-    for (const m of taken) await ctx.db.delete(m._id);
-    deleted += taken.length;
-    room -= taken.length;
-    if (messages.length > taken.length || room === 0) {
-      // Messages left on it, or no room left for the ticket itself: the next pass finishes it.
-      more = true;
-      break;
+  let more = false;
+  const gone: Id<'supportTickets'>[] = [];
+  /** How many rows of `perRow` (read, then deleted) fit, past a probe of one more and `reserve`. */
+  const fitting = (perRow: number, probe: number, reserve: number) =>
+    Math.min(room, Math.floor((budget.bytes - probe - reserve) / (2 * perRow)));
+
+  pass: for (const next of doors) {
+    for (;;) {
+      // Room to read a ticket, then at least one of its messages (read, deleted) past a probe of
+      // one more, with the ticket's own delete held back: so `m` below is at least 1.
+      if (room <= 0 || !budget.affords(2 * TICKET + 3 * MESSAGE)) {
+        more = true;
+        break pass;
+      }
+      const [ticket] = await budget.take('supportTicket', 1, next);
+      if (ticket === undefined) break; // this door is done
+      // Its messages, every kind (notes, replies, every answer emailed in): one past the room, to
+      // learn whether any stay for the next pass. The ticket's own delete is held back.
+      const m = fitting(MESSAGE, MESSAGE, TICKET);
+      const messages = await budget.take('supportMessage', m + 1, (n) =>
+        ctx.db
+          .query('supportMessages')
+          .withIndex('by_ticket_created', (q) => q.eq('ticketId', ticket._id))
+          .take(n),
+      );
+      for (const row of messages.slice(0, m)) {
+        budget.touch('supportMessage');
+        await ctx.db.delete(row._id);
+      }
+      deleted += Math.min(messages.length, m);
+      room -= Math.min(messages.length, m);
+      if (messages.length > m) {
+        more = true;
+        break pass;
+      }
+      // Its ledger rows: the record of each email that opened or joined it.
+      const l = fitting(LEDGER, LEDGER, TICKET);
+      if (l <= 0) {
+        more = true;
+        break pass;
+      }
+      const ledger = await budget.take('small', l + 1, (n) =>
+        inboundOfTicket(ctx, ticket._id, { limit: n }),
+      );
+      for (const row of ledger.slice(0, l)) {
+        budget.touch('small');
+        await ctx.db.delete(row._id);
+      }
+      deleted += Math.min(ledger.length, l);
+      room -= Math.min(ledger.length, l);
+      if (ledger.length > l || room <= 0) {
+        // Rows left on it, or no room for the ticket itself: the next pass finishes it.
+        more = true;
+        break pass;
+      }
+      budget.touch('supportTicket');
+      await ctx.db.delete(ticket._id);
+      deleted++;
+      room--;
+      gone.push(ticket._id);
     }
-    await ctx.db.delete(ticket._id);
-    deleted++;
-    room--;
-    gone.push(ticket);
   }
   // A deleted ticket is no question: each leaves its Inbox item (B01-5), which goes with it.
   await inboxBatch(ctx, async () => {
-    for (const ticket of gone) await leaveMember(ctx, ticketSource(ticket._id));
+    for (const ticketId of gone) await leaveMember(ctx, ticketSource(ticketId));
   });
   return { deleted, more };
 }
@@ -406,7 +691,20 @@ export async function eraseTicketsOf(
 /** A person's newest tickets an export carries, and the messages read across them at most. */
 export const EXPORT_TICKETS = 200;
 export const EXPORT_MESSAGES_READ = 400;
-/** What the support part of an export may read at its worst, inside the export's own read. */
+/**
+ * **What the support part of an export may read**, inside the export's own read: 8 MiB (B06). Each
+ * read is reserved at its table's worst case — a ticket 29,668 bytes, a message 78,407 (an emailed
+ * answer at its 20,000-character cap) — so no read can pass the budget, then settled at what it really
+ * read (`ReadBudget.takeWeighed`), so what is left is spent on real bytes. Guaranteed at the worst
+ * case: a person with one ticket at its worst holding 100 messages at their caps — its 50 emailed
+ * answers and 50 staff replies — has the whole thread read, since 8,388,608 − 29,668 leaves room for
+ * 106 messages at their worst (105 and the probe that learns whether more remain); with 200 tickets
+ * each at its worst, 5,933,600 bytes go on them and 30 messages are still read. Real rows weigh far
+ * less — a note or a reply about 15 KiB at its longest and most a few hundred bytes, an answer what
+ * was written — so a typical export pages on and carries far more, up to `EXPORT_MESSAGES_READ`, the
+ * count's own ceiling. Any message of an exported ticket that isn't read is cut and said (`capped`),
+ * never silently dropped.
+ */
 export const EXPORT_SUPPORT_BUDGET = 8 * 1024 * 1024;
 
 /** A ticket as its filer's export carries it: their words, its state, and the replies they were sent. */
@@ -424,15 +722,39 @@ export type ExportedTicket = {
    * them, so it is theirs to see, said as that (`sentAt` then `null`).
    */
   replies: { body: string; sentAt: number | null; delivery: 'sent' | 'unknown' }[];
+  /**
+   * What they emailed back into this app ticket (B06, D439), oldest first — their own words: body
+   * text only, never an address, a message id or the ledger's facts. Only an answer from the address
+   * the ticket's reply went to (`inboundSenders`: `same`), and never an automated one (an
+   * out-of-office, a bounce): a token carried by someone else adds to a thread, it never puts a
+   * stranger's words in this person's bundle.
+   */
+  answers: { body: string; receivedAt: number }[];
 };
 
+/** The person's own answers on an app ticket, in thread order: see {@link ExportedTicket}. */
+function answersOf(
+  ticket: Doc<'supportTickets'>,
+  messages: readonly Doc<'supportMessages'>[],
+): ExportedTicket['answers'] {
+  const senders = inboundSenders(ticket, messages);
+  return threadOrder(messages).flatMap((m) =>
+    m.kind === 'inbound' && m.automated === undefined && senders.get(m._id) === 'same'
+      ? [{ body: m.body, receivedAt: m.createdAt }]
+      : [],
+  );
+}
+
 /**
- * **What a person's data export carries of support** (B01-5f): every ticket they filed (their own
- * words, D33's "everything about you") and, on each, the replies **sent** to them — correspondence they
- * already hold, so theirs to keep; never a staff note (staff-only, D284), never a reply that didn't
- * go (canceled, failed or still settling: nothing they were told), never who on staff wrote one (the
- * console's, as a request's decider is). Read newest first within a byte budget of its own; past any
- * bound, `capped` says so — the bundle's no-silent-caps rule.
+ * **What a person's data export carries of support** (B01-5f; D439): every ticket they filed (their
+ * own words, D33's "everything about you") and, on each, the replies **sent** to them — correspondence
+ * they already hold, so theirs to keep — and the answers they emailed back into it (B06); never a
+ * staff note (staff-only, D284), never a reply that didn't go (canceled, failed or still settling:
+ * nothing they were told), never who on staff wrote one (the console's, as a request's decider is).
+ * **Never an emailed ticket**, even one sent from their own address: a sender line is no proof of who
+ * sent it (D430), so those are read by Clerk subject only, which an emailed ticket never has. Read
+ * newest first within {@link EXPORT_SUPPORT_BUDGET}; past any bound, `capped` says so — the bundle's
+ * no-silent-caps rule.
  */
 export async function exportTicketsOf(
   ctx: QueryCtx,
@@ -467,8 +789,6 @@ export async function exportTicketsOf(
       resolvedAt: t.resolvedAt ?? null,
       context: t.context ?? null,
       replies: kept.flatMap((m): ExportedTicket['replies'] =>
-        // B06 seam (answers out, D439): an `inbound` message — the person's own answer emailed into
-        // this app ticket — joins their export here; until then it is skipped with the notes.
         m.kind !== 'reply'
           ? []
           : m.status === 'sent'
@@ -477,6 +797,7 @@ export async function exportTicketsOf(
               ? [{ body: m.body, sentAt: null, delivery: 'unknown' as const }]
               : [],
       ),
+      answers: answersOf(t, kept),
     });
   }
   return { tickets, capped };

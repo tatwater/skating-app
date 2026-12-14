@@ -1,0 +1,463 @@
+/**
+ * **What an account's export and erasure do with email** (B06, plan §10.3; D439, §12.3 items 6 and 8):
+ *
+ * - The export carries, for the person's own app tickets, the replies that reached them and the
+ *   answers they emailed back (from where the reply went, never automated), body text only — and
+ *   never an emailed ticket, even one from their own address. A ticket at its fullest fits the
+ *   export's read, and what doesn't fit is said.
+ * - Account deletion's erase takes the app tickets by Clerk subject **and** every emailed ticket from
+ *   any address the account's consent records name, regardless of case, with their messages and
+ *   ledger rows, leaving their Inbox items as an erased app ticket always has — and nobody else's.
+ * - The erase is bounded: each pass charges its reads at their worst against
+ *   `SUPPORT_ERASE_BUDGET` and converges across passes, under the harness's real transaction limits.
+ */
+
+import {
+  KNOW_BEFORE_YOU_GO,
+  KNOW_BEFORE_YOU_GO_SHA256,
+  MAX_ATTACHMENT_FILENAME_LENGTH,
+  MAX_ATTACHMENT_TYPE_LENGTH,
+  MAX_DROPPED_ATTACHMENTS,
+  MAX_EMAIL_ADDRESS_LENGTH,
+  MAX_INBOUND_BODY_LENGTH,
+  MAX_STORED_MESSAGE_ID_LENGTH,
+  MAX_SUPPORT_REPLY_LENGTH,
+  mintThreadToken,
+  TERMS,
+  TERMS_SHA256,
+} from '@skating/core';
+import { convexTest } from 'convex-test';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { api, internal } from './_generated/api';
+import type { Doc, Id } from './_generated/dataModel';
+import { fileMember, ticketSource } from './lib/inboxItems';
+import { ROW_MAX } from './lib/readBudget';
+import {
+  EXPORT_SUPPORT_BUDGET,
+  eraseTicketsOf,
+  exportTicketsOf,
+  SUPPORT_ERASE_BUDGET,
+} from './lib/supportThread';
+import schema from './schema';
+
+const modules = import.meta.glob('./**/*.*s');
+const NOW = Date.parse('2026-12-14T15:00:00Z');
+
+const PREFS = {
+  activityDetected: true,
+  bountyRequest: true,
+  hazardConfirmation: true,
+  bountyAnswered: true,
+  reportRated: true,
+  reportCommented: true,
+  contentFlagResolved: true,
+  favoriteReport: true,
+  nearbyReportDigest: false,
+  greatReportNearby: false,
+  moderatorDecision: false,
+};
+
+/** `€`: one UTF-16 unit, three bytes of UTF-8 — the heaviest a character counted by length gets. */
+const heavy = (n: number) => '€'.repeat(n);
+/** An address of exactly the cap, in visible ASCII, as a real one would be. */
+const LONG_ADDRESS = `${'a'.repeat(MAX_EMAIL_ADDRESS_LENGTH - '@example.test'.length)}@example.test`;
+const ATTACHMENTS = Array.from({ length: MAX_DROPPED_ATTACHMENTS }, () => ({
+  filename: heavy(MAX_ATTACHMENT_FILENAME_LENGTH),
+  contentType: heavy(MAX_ATTACHMENT_TYPE_LENGTH),
+  size: Number.MAX_SAFE_INTEGER,
+}));
+const messageId = (n: number, seed: string) => `<${seed.repeat(n - 2)}>`;
+const token = (n: number) => mintThreadToken(new Uint8Array(16).fill(n));
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  vi.setSystemTime(NOW);
+  vi.stubEnv('CLERK_SECRET_KEY', '');
+  vi.stubEnv('RESEND_API_KEY', '');
+  vi.spyOn(console, 'warn').mockImplementation(() => {});
+});
+
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllEnvs();
+  vi.restoreAllMocks();
+});
+
+async function world() {
+  const t = convexTest(schema, modules);
+  const person = async (subject: string, extra: Partial<Doc<'profiles'>> = {}) => {
+    const id = await t.run((ctx) =>
+      ctx.db.insert('profiles', {
+        clerkUserId: subject,
+        displayName: `${subject} Test-Person`,
+        username: subject,
+        driveTimePrefMinutes: 60,
+        profileVisibility: 'public' as const,
+        notificationPrefs: PREFS,
+        dateOfBirth: Date.UTC(1990, 0, 1),
+        reputationPoints: 0,
+        role: 'member' as const,
+        status: 'active' as const,
+        createdAt: NOW,
+        ...extra,
+      }),
+    );
+    return { id, subject, as: t.withIdentity({ subject }) };
+  };
+  const skater = await person('skater', { email: 'sam@example.test' });
+  const other = await person('other', { email: 'kim@example.test' });
+  const appTicket = (who = skater, body = 'The map is blank') =>
+    who.as.mutation(api.support.create, { category: 'bug', body });
+  const emailedTicket = (fromEmail: string, n: number) =>
+    t.run(async (ctx) => {
+      const id = await ctx.db.insert('supportTickets', {
+        category: 'other',
+        body: 'Hello from my mail program',
+        status: 'open',
+        createdAt: Date.now(),
+        origin: 'email',
+        fromEmail,
+        subject: 'Hi',
+        emailAuth: 'pass',
+        threadToken: token(n),
+        inboundCount: 1,
+      });
+      await fileMember(ctx, ticketSource(id), { now: Date.now() });
+      return id;
+    });
+  const insertMessage = (row: Omit<Doc<'supportMessages'>, '_id' | '_creationTime'>) =>
+    t.run((ctx) => ctx.db.insert('supportMessages', row));
+  const ledger = (ticketId: Id<'supportTickets'>, fromEmail: string, i: number) =>
+    t.run((ctx) =>
+      ctx.db.insert('supportInbound', {
+        emailId: `em_${ticketId}_${i}`,
+        receivedAt: Date.now(),
+        fromEmail,
+        messageId: `<${i}@${ticketId}.test>`,
+        outcome: 'threaded',
+        ticketId,
+        attempts: 1,
+      }),
+    );
+  const consent = (
+    profileId: Id<'profiles'>,
+    email: string | undefined,
+    kind: Doc<'consentRecords'>['kind'] = 'terms',
+  ) =>
+    t.run((ctx) =>
+      ctx.db.insert('consentRecords', {
+        kind,
+        profileId,
+        clerkUserId: 'skater',
+        identity: {
+          fullName: 'Sam Test-Person',
+          ...(email !== undefined ? { email } : {}),
+          dateOfBirth: Date.UTC(1990, 0, 1),
+        },
+        version: kind === 'terms' ? TERMS.version : KNOW_BEFORE_YOU_GO.version,
+        contentHash: kind === 'terms' ? TERMS_SHA256 : KNOW_BEFORE_YOU_GO_SHA256,
+        context: 'first_run',
+        recordedAt: Date.now(),
+        surface: { value: 'web', source: 'client_reported' },
+        ipStatus: 'unavailable',
+      } as Omit<Doc<'consentRecords'>, '_id' | '_creationTime'>),
+    );
+  /** The staged deletion run to its end, `pageSize` rows a page. */
+  const finalize = async (pageSize?: number) => {
+    await t.run((ctx) =>
+      // The request scrubbed the mirrored address on day 0: the consent records still hold it.
+      ctx.db.patch(skater.id, { deletionRequestedAt: Date.now() - 1, email: undefined }),
+    );
+    await t.mutation(internal.accountDeletion.finalizeAccount, {
+      userId: skater.id,
+      ...(pageSize !== undefined ? { pageSize } : {}),
+    });
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+  };
+  return {
+    t,
+    person,
+    skater,
+    other,
+    appTicket,
+    emailedTicket,
+    insertMessage,
+    ledger,
+    consent,
+    finalize,
+  };
+}
+
+type World = Awaited<ReturnType<typeof world>>;
+
+const reply = (ticketId: Id<'supportTickets'>, authorId: Id<'profiles'>, over = {}) => ({
+  ticketId,
+  kind: 'reply' as const,
+  authorId,
+  body: 'Could you try again?',
+  createdAt: Date.now(),
+  status: 'sent' as const,
+  sentAt: Date.now(),
+  recipientEmail: 'sam@example.test',
+  ...over,
+});
+const answer = (ticketId: Id<'supportTickets'>, over = {}) => ({
+  ticketId,
+  kind: 'inbound' as const,
+  body: 'That worked, thanks',
+  createdAt: Date.now(),
+  fromEmail: 'sam@example.test',
+  via: 'token' as const,
+  emailMessageId: '<answer-1@mail.example.test>',
+  ...over,
+});
+
+// ── The export ──────────────────────────────────────────────────────────────────────────────────
+
+describe('the export carries their emailed answers on their own app tickets, and nothing else', () => {
+  test('answers from where the reply went, in order, body only; never automated, never another sender', async () => {
+    const w = await world();
+    const ticketId = await w.appTicket();
+    const later = (ms: number) => Date.now() + ms;
+    await w.insertMessage(reply(ticketId, w.other.id, { createdAt: later(1) }));
+    await w.insertMessage(answer(ticketId, { createdAt: later(2), body: 'First answer' }));
+    await w.insertMessage(
+      answer(ticketId, { createdAt: later(3), body: 'Out of office', automated: 'autoReply' }),
+    );
+    await w.insertMessage(
+      answer(ticketId, { createdAt: later(4), body: 'A stranger', fromEmail: 'x@elsewhere.test' }),
+    );
+    await w.insertMessage({
+      ticketId,
+      kind: 'note',
+      authorId: w.other.id,
+      body: 'Staff only',
+      createdAt: later(5),
+    });
+    await w.insertMessage(answer(ticketId, { createdAt: later(6), body: 'Second answer' }));
+    // An emailed ticket from their own address: never theirs to export (D430).
+    const mailed = await w.emailedTicket('sam@example.test', 1);
+    await w.insertMessage(answer(mailed, { body: 'Emailed straight in' }));
+
+    const bundle = await w.t.query(internal.dataExport.collect, { userId: w.skater.id });
+    expect(bundle.supportTickets).toHaveLength(1);
+    const [exported] = bundle.supportTickets;
+    expect(exported?.ticketId).toBe(ticketId);
+    expect(exported?.replies).toEqual([
+      { body: 'Could you try again?', sentAt: NOW, delivery: 'sent' },
+    ]);
+    expect(exported?.answers).toEqual([
+      { body: 'First answer', receivedAt: later(2) },
+      { body: 'Second answer', receivedAt: later(6) },
+    ]);
+    const text = JSON.stringify(bundle.supportTickets);
+    expect(text).not.toContain('@');
+    expect(text).not.toContain('Emailed straight in');
+    expect(text).not.toContain('Staff only');
+    expect(text).not.toContain('Out of office');
+    expect(bundle.supportTicketsCapped).toBeUndefined();
+  });
+
+  test('without emailed answers — or with one no reply recorded the address of — none', async () => {
+    const w = await world();
+    const ticketId = await w.appTicket();
+    await w.insertMessage(reply(ticketId, w.other.id, { recipientEmail: undefined }));
+    await w.insertMessage(answer(ticketId));
+    const [exported] = (await w.t.query(internal.dataExport.collect, { userId: w.skater.id }))
+      .supportTickets;
+    expect(exported?.answers).toEqual([]);
+    expect(exported?.replies).toHaveLength(1);
+  });
+
+  test('a ticket at its fullest — 50 emailed answers and 50 replies at their caps — fits whole', async () => {
+    const w = await world();
+    const ticketId = await w.appTicket();
+    await w.t.run((ctx) => ctx.db.patch(ticketId, { threadToken: token(2) }));
+    await fullThread(w, ticketId, LONG_ADDRESS);
+    const { tickets, capped } = await w.t.run((ctx) => exportTicketsOf(ctx, 'skater'));
+    expect(capped).toBe(false);
+    expect(tickets[0]?.replies).toHaveLength(50);
+    expect(tickets[0]?.answers).toHaveLength(50);
+    // The budget's own arithmetic: one ticket and 101 messages at their worst.
+    expect(ROW_MAX.supportTicket + 101 * ROW_MAX.supportMessage).toBeLessThanOrEqual(
+      EXPORT_SUPPORT_BUDGET,
+    );
+    // And the real query, under the harness's transaction limits.
+    const bundle = await w.t.query(internal.dataExport.collect, { userId: w.skater.id });
+    expect(bundle.supportTicketsCapped).toBeUndefined();
+  });
+
+  test('two full tickets don’t both fit, and the bundle says so', async () => {
+    const w = await world();
+    const a = await w.appTicket(w.skater, 'One');
+    const b = await w.appTicket(w.skater, 'Two');
+    await fullThread(w, a, LONG_ADDRESS);
+    await fullThread(w, b, LONG_ADDRESS);
+    const { tickets, capped } = await w.t.run((ctx) => exportTicketsOf(ctx, 'skater'));
+    expect(capped).toBe(true);
+    expect(tickets).toHaveLength(2);
+    const bundle = await w.t.query(internal.dataExport.collect, { userId: w.skater.id });
+    expect(bundle.supportTicketsCapped).toContain('did not fit this bundle');
+  });
+});
+
+/** 50 emailed answers and 50 staff replies on a ticket, every field at its cap, interleaved. */
+async function fullThread(w: World, ticketId: Id<'supportTickets'>, address: string) {
+  for (let batch = 0; batch < 5; batch++) {
+    await w.t.run(async (ctx) => {
+      for (let i = batch * 10; i < batch * 10 + 10; i++) {
+        await ctx.db.insert('supportMessages', {
+          ...reply(ticketId, w.other.id, {
+            body: heavy(MAX_SUPPORT_REPLY_LENGTH),
+            createdAt: NOW + 2 * i,
+            recipientEmail: address,
+          }),
+        });
+        await ctx.db.insert('supportMessages', {
+          ...answer(ticketId, {
+            body: heavy(MAX_INBOUND_BODY_LENGTH),
+            createdAt: NOW + 2 * i + 1,
+            fromEmail: address,
+            emailMessageId: messageId(
+              MAX_STORED_MESSAGE_ID_LENGTH,
+              String.fromCharCode(97 + (i % 26)),
+            ),
+            bodyCut: true,
+            attachmentsDropped: ATTACHMENTS,
+          }),
+        });
+      }
+    });
+  }
+}
+
+// ── The erase ───────────────────────────────────────────────────────────────────────────────────
+
+describe('account deletion erases the emailed tickets from the account’s addresses', () => {
+  async function account() {
+    const w = await world();
+    // Two addresses on the consent records — one in another case, which emailed tickets match, and
+    // one that sent nothing — and a record with none.
+    await w.consent(w.skater.id, 'Sam@Example.TEST');
+    await w.consent(w.skater.id, 'old@example.test', 'questions');
+    await w.consent(w.skater.id, undefined);
+    const app = await w.appTicket();
+    await w.insertMessage(reply(app, w.other.id));
+    await w.insertMessage(answer(app));
+    const mailed: Id<'supportTickets'>[] = [];
+    for (let i = 0; i < 3; i++) {
+      const id = await w.emailedTicket('sam@example.test', 10 + i);
+      mailed.push(id);
+      for (let j = 0; j < 4; j++) {
+        await w.insertMessage(answer(id, { body: `Message ${j}` }));
+        await w.ledger(id, 'sam@example.test', j);
+      }
+    }
+    // Nobody else's: another person's emailed ticket and app ticket, with their own rows.
+    const theirs = await w.emailedTicket('kim@example.test', 20);
+    await w.insertMessage(answer(theirs, { fromEmail: 'kim@example.test' }));
+    await w.ledger(theirs, 'kim@example.test', 0);
+    const theirApp = await w.appTicket(w.other, 'Theirs');
+    return { ...w, app, mailed, theirs, theirApp };
+  }
+
+  async function left(w: World) {
+    return w.t.run(async (ctx) => ({
+      tickets: (await ctx.db.query('supportTickets').collect()).map((r) => r._id),
+      messages: (await ctx.db.query('supportMessages').collect()).map((r) => r.ticketId),
+      ledger: (await ctx.db.query('supportInbound').collect()).map((r) => r.ticketId),
+      members: (await ctx.db.query('inboxItemMembers').collect()).map((r) => r.sourceId),
+      items: (await ctx.db.query('inboxItems').collect()).filter((i) => i.kind === 'ticket').length,
+    }));
+  }
+
+  for (const pageSize of [undefined, 3]) {
+    test(`tickets, messages, ledger rows and Inbox items go — nobody else's (page ${pageSize ?? 'default'})`, async () => {
+      const w = await account();
+      expect((await left(w)).items).toBe(6);
+      await w.finalize(pageSize);
+      const after = await left(w);
+      expect(after.tickets.sort()).toEqual([w.theirs, w.theirApp].sort());
+      expect(after.messages).toEqual([w.theirs]);
+      expect(after.ledger).toEqual([w.theirs]);
+      expect(after.members.sort()).toEqual([w.theirs, w.theirApp].sort());
+      // No phantom open item counts an erased ticket.
+      expect(after.items).toBe(2);
+    });
+  }
+
+  test('an account with no consent address still erases its app tickets, and no emailed one', async () => {
+    const w = await world();
+    await w.appTicket();
+    const mailed = await w.emailedTicket('sam@example.test', 30);
+    await w.finalize();
+    const after = await left(w);
+    expect(after.tickets).toEqual([mailed]);
+  });
+});
+
+describe('the erase is bounded', () => {
+  test('a pass reads at most its budget, and a full ticket goes across passes', async () => {
+    const w = await world();
+    const id = await w.emailedTicket(LONG_ADDRESS, 40);
+    await fullThread(w, id, LONG_ADDRESS);
+    for (let j = 0; j < 50; j++) await w.ledger(id, 'sam@example.test', j);
+    // At most this many messages a pass: each charged read and delete at its worst.
+    const most = Math.floor(SUPPORT_ERASE_BUDGET / (2 * ROW_MAX.supportMessage));
+    let passes = 0;
+    let more = true;
+    while (more) {
+      const out = await w.t.run((ctx) => eraseTicketsOf(ctx, 'nobody', 200, [LONG_ADDRESS]));
+      expect(out.deleted).toBeGreaterThan(0);
+      expect(out.deleted).toBeLessThanOrEqual(most + 51);
+      more = out.more;
+      passes++;
+      expect(passes).toBeLessThan(10);
+    }
+    expect(passes).toBeGreaterThanOrEqual(3);
+    const rows = await w.t.run(async (ctx) => ({
+      tickets: await ctx.db.query('supportTickets').collect(),
+      messages: await ctx.db.query('supportMessages').collect(),
+      ledger: await ctx.db.query('supportInbound').collect(),
+    }));
+    expect(rows).toEqual({ tickets: [], messages: [], ledger: [] });
+  });
+
+  test('the same, through the deletion stage under the harness’s transaction limits', async () => {
+    const w = await world();
+    await w.consent(w.skater.id, LONG_ADDRESS);
+    const id = await w.emailedTicket(LONG_ADDRESS, 41);
+    await fullThread(w, id, LONG_ADDRESS);
+    const app = await w.appTicket();
+    await fullThread(w, app, 'sam@example.test');
+    await w.finalize();
+    const after = await w.t.run(async (ctx) => ({
+      tickets: (await ctx.db.query('supportTickets').collect()).length,
+      messages: (await ctx.db.query('supportMessages').collect()).length,
+    }));
+    expect(after).toEqual({ tickets: 0, messages: 0 });
+  });
+
+  test('`size` still bounds the rows a pass deletes, and a size of one still moves on', async () => {
+    const w = await world();
+    const id = await w.emailedTicket('sam@example.test', 42);
+    for (let j = 0; j < 3; j++) await w.insertMessage(answer(id));
+    await w.ledger(id, 'sam@example.test', 0);
+    const passes: { deleted: number; more: boolean }[] = [];
+    for (let i = 0; i < 10; i++) {
+      const out = await w.t.run((ctx) => eraseTicketsOf(ctx, 'nobody', 1, ['SAM@example.test']));
+      passes.push(out);
+      if (!out.more) break;
+    }
+    expect(passes.map((p) => p.deleted)).toEqual([1, 1, 1, 1, 1, 0]);
+    expect(passes[passes.length - 1]?.more).toBe(false);
+  });
+
+  test('an address is read only through its own door: never an app ticket, never a blank one', async () => {
+    const w = await world();
+    const app = await w.appTicket();
+    const out = await w.t.run((ctx) => eraseTicketsOf(ctx, 'nobody', 50, ['', '   ']));
+    expect(out).toEqual({ deleted: 0, more: false });
+    expect((await w.t.run((ctx) => ctx.db.get(app)))?._id).toBe(app);
+  });
+});

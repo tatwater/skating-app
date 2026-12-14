@@ -1,0 +1,733 @@
+/**
+ * **Answers out** (B06, plan §5.1, §5.3, §6.1, §9; D431): a staff reply the person can simply
+ * answer, and who may not answer.
+ *
+ * - With `SUPPORT_INBOUND_EMAIL` set, every reply — an app ticket's too — carries the ticket's reply
+ *   address (an app ticket's token minted once, at its first reply's claim), its subject and threading
+ *   headers, and the footer that says to just reply. Unset, the reply is exactly the one before email
+ *   in: D284's footer, the fixed subject and `SUPPORT_REPLY_TO_EMAIL`.
+ * - The app ticket's round trip: a reply, the person's answer by email to its reply address, another
+ *   reply — one ticket, its messages in order, the answer told "from this address" against where the
+ *   reply went.
+ * - Who may not answer: a staff member whose own address sent an emailed ticket (D289 read by
+ *   address), and nobody to an address at our own domain; staff and operator mail never goes to the
+ *   support address.
+ *
+ * No test reaches a provider: `fetch` is stubbed (Resend's sends, Clerk's users).
+ */
+
+import { INBOUND_PER_TICKET_TOTAL, mintThreadToken, replyAddressFor } from '@skating/core';
+import { ConvexError } from 'convex/values';
+import { convexTest } from 'convex-test';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { api, internal } from './_generated/api';
+import type { Doc, Id } from './_generated/dataModel';
+import { fileMember, ticketSource } from './lib/inboxItems';
+import { inboundByEmailId } from './lib/supportLookups';
+import {
+  inboundSenders,
+  ownAddressRefusal,
+  SUPPORT_REPLY_FOOTER,
+  SUPPORT_REPLY_FOOTER_ANSWERABLE,
+  SUPPORT_REPLY_SUBJECT,
+  senderLooksAutomated,
+  supportUndoRefusal,
+} from './lib/supportThread';
+import { atSupportAddress, SUPPORT_ADDRESS_SKIPPED_LOG } from './operatorAlerts';
+import schema from './schema';
+import { REPLY_OWN_DOMAIN_LOG } from './support';
+
+const modules = import.meta.glob('./**/*.*s');
+
+const SUPPORT = 'support+dev@skate.report';
+const SUPPORT_FROM = 'Gli Support <support@skate.report>';
+const NOW = Date.parse('2026-12-14T15:00:00Z');
+const OWN_ADDRESS = 'This came from your own email address, so another staff member handles it.';
+
+const PREFS = {
+  activityDetected: true,
+  bountyRequest: true,
+  hazardConfirmation: true,
+  bountyAnswered: true,
+  reportRated: true,
+  reportCommented: true,
+  contentFlagResolved: true,
+  favoriteReport: true,
+  nearbyReportDigest: false,
+  greatReportNearby: false,
+  moderatorDecision: false,
+};
+
+/** A Resend send as it left: the JSON body and the request's headers. */
+type Sent = {
+  to: string;
+  from: string;
+  subject: string;
+  text: string;
+  html: string;
+  reply_to?: string;
+  headers?: Record<string, string>;
+};
+const sent: Sent[] = [];
+let clerkAddresses: Record<string, string> = {};
+
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(NOW);
+  sent.length = 0;
+  clerkAddresses = {};
+  vi.stubEnv('RESEND_API_KEY', 're_test_placeholder');
+  vi.stubEnv('RESEND_FROM_EMAIL', 'gli@example.test');
+  vi.stubEnv('SUPPORT_FROM_EMAIL', SUPPORT_FROM);
+  vi.stubEnv('SUPPORT_INBOUND_EMAIL', SUPPORT);
+  vi.stubEnv('CLERK_SECRET_KEY', 'sk_test_fake');
+  vi.stubEnv('OPERATOR_ALERT_EMAIL', '');
+  vi.spyOn(console, 'warn').mockImplementation(() => {});
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
+      const url = String(input instanceof Request ? input.url : input);
+      if (url === 'https://api.resend.com/emails') {
+        sent.push(JSON.parse(String(init?.body)) as Sent);
+        return new Response('{"id":"x"}', { status: 200 });
+      }
+      if (url.startsWith('https://api.clerk.com/v1/users/')) {
+        const address = clerkAddresses[url.slice('https://api.clerk.com/v1/users/'.length)];
+        if (address === undefined) return new Response('{}', { status: 404 });
+        return Response.json({
+          primary_email_address_id: 'e1',
+          email_addresses: [{ id: 'e1', email_address: address }],
+        });
+      }
+      throw new Error(`unexpected fetch: ${url}`);
+    }),
+  );
+});
+
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
+  vi.restoreAllMocks();
+});
+
+const token = (n: number) => mintThreadToken(new Uint8Array(16).fill(n));
+
+async function world() {
+  const t = convexTest(schema, modules);
+  const person = async (
+    subject: string,
+    role: 'member' | 'moderator' | 'admin' = 'member',
+    extra: Partial<Doc<'profiles'>> = {},
+  ) => {
+    const id = await t.run((ctx) =>
+      ctx.db.insert('profiles', {
+        clerkUserId: subject,
+        displayName: `${subject} Test-Person`,
+        username: subject,
+        driveTimePrefMinutes: 60,
+        profileVisibility: 'public' as const,
+        notificationPrefs: PREFS,
+        dateOfBirth: Date.UTC(1990, 0, 1),
+        reputationPoints: 0,
+        role,
+        status: 'active' as const,
+        createdAt: NOW,
+        ...extra,
+      }),
+    );
+    return { id, subject, as: t.withIdentity({ subject }) };
+  };
+  const admin = await person('admin', 'admin', { email: 'admin@example.test' });
+  const skater = await person('skater', 'member', { email: 'Sam@Example.test' });
+  const appTicket = (body = 'The map is blank') =>
+    skater.as.mutation(api.support.create, { category: 'bug', body });
+  const emailedTicket = (over: Partial<Doc<'supportTickets'>> = {}) =>
+    t.run(async (ctx) => {
+      const id = await ctx.db.insert('supportTickets', {
+        category: 'other',
+        body: 'Hello from my mail program',
+        status: 'open',
+        createdAt: Date.now(),
+        origin: 'email',
+        fromEmail: 'pat@example.test',
+        fromName: 'Pat',
+        subject: 'Lost my password',
+        emailAuth: 'pass',
+        threadToken: token(1),
+        emailMessageId: '<open@mail.example.test>',
+        emailReferences: ['<older@mail.example.test>', '<open@mail.example.test>'],
+        inboundCount: 1,
+        ...over,
+      });
+      await ctx.db.insert('supportMessages', {
+        ticketId: id,
+        kind: 'inbound',
+        body: 'Hello from my mail program',
+        createdAt: Date.now(),
+        fromEmail: over.fromEmail ?? 'pat@example.test',
+        opening: true,
+      });
+      await fileMember(ctx, ticketSource(id), { now: Date.now() });
+      return id;
+    });
+  /** A reply written, its window run, and its send run: what it stored and what left. */
+  const reply = async (
+    ticketId: Id<'supportTickets'>,
+    body = 'Thanks for writing in.',
+    as = admin.as,
+  ) => {
+    const out = await as.mutation(api.support.reply, { ticketId, body });
+    vi.setSystemTime(out.sendAfter + 1);
+    await t.action(internal.support.sendReply, { messageId: out.messageId });
+    const row = (await t.run((ctx) => ctx.db.get(out.messageId))) as Doc<'supportMessages'>;
+    const replies = sent.filter((m) => m.from === SUPPORT_FROM);
+    return { out, row, mail: replies[replies.length - 1] };
+  };
+  const ticket = (id: Id<'supportTickets'>) =>
+    t.run((ctx) => ctx.db.get(id)) as Promise<Doc<'supportTickets'>>;
+  const messages = (ticketId: Id<'supportTickets'>) =>
+    t.run((ctx) =>
+      ctx.db
+        .query('supportMessages')
+        .withIndex('by_ticket_created', (q) => q.eq('ticketId', ticketId))
+        .collect(),
+    );
+  /** An email answered in to `to` (its token), accepted and filed as the ingest would. */
+  const answer = async (opts: {
+    emailId: string;
+    from: string;
+    to: string;
+    messageId: string;
+    references?: string[];
+    body?: string;
+    cls?: 'person' | 'autoReply' | 'bounce';
+  }) => {
+    const tokenOf = opts.to.match(/-t-([a-z2-7]{26})@/)?.[1] ?? null;
+    await t.mutation(internal.supportInbound.accept, {
+      emailId: opts.emailId,
+      from: opts.from,
+      messageId: opts.messageId,
+      token: tokenOf,
+      strayTag: false,
+    });
+    const row = await t.run((ctx) => inboundByEmailId(ctx, opts.emailId));
+    if (row === null) throw new Error('not accepted');
+    return t.mutation(internal.supportInbound.file, {
+      inboundId: row._id,
+      fetched: {
+        kind: 'email',
+        body: opts.body ?? 'That worked, thanks!',
+        bodyCut: false,
+        fromName: null,
+        subject: null,
+        emailAuth: 'pass',
+        class: opts.cls ?? 'person',
+        inReplyTo: [],
+        references: opts.references ?? [],
+        messageId: opts.messageId,
+        attachments: [],
+      },
+    });
+  };
+  clerkAddresses = { skater: 'sam@example.test', admin: 'admin@example.test' };
+  return { t, person, admin, skater, appTicket, emailedTicket, reply, ticket, messages, answer };
+}
+
+/** Every character that may never reach a header value. */
+const UNSAFE = /[\p{Cc}\p{Cf}\p{Cs}\u2028\u2029]/u;
+
+// ── The reply ───────────────────────────────────────────────────────────────────────────────────
+
+describe('a reply with email in on: answerable, for every ticket', () => {
+  test('an app ticket gets its token at its first reply’s claim, and the reply carries it', async () => {
+    const w = await world();
+    const ticketId = await w.appTicket();
+    expect((await w.ticket(ticketId)).threadToken).toBeUndefined();
+    const { row, mail } = await w.reply(ticketId);
+    const stored = (await w.ticket(ticketId)).threadToken as string;
+    expect(stored).toMatch(/^[a-z2-7]{26}$/);
+    expect(row.status).toBe('sent');
+    expect(mail).toMatchObject({
+      to: 'Sam@Example.test',
+      from: 'Gli Support <support@skate.report>',
+      subject: SUPPORT_REPLY_SUBJECT,
+      reply_to: replyAddressFor(SUPPORT, stored),
+    });
+    expect(mail?.text.endsWith(SUPPORT_REPLY_FOOTER_ANSWERABLE)).toBe(true);
+    expect(mail?.text).not.toContain(SUPPORT_REPLY_FOOTER);
+    expect(mail?.html).toContain('Just reply to this email and it’ll come straight back to us.');
+    // An app ticket that has seen no email carries neither threading header.
+    expect(mail?.headers).toBeUndefined();
+    // Where it went is kept on the reply, in key form, to tell an answer's sender later.
+    expect(row.recipientEmail).toBe('sam@example.test');
+  });
+
+  test('the token is minted once: a second reply, and a second claim, carry the same one', async () => {
+    const w = await world();
+    const ticketId = await w.appTicket();
+    const first = await w.reply(ticketId, 'One');
+    const minted = (await w.ticket(ticketId)).threadToken;
+    const second = await w.reply(ticketId, 'Two');
+    expect((await w.ticket(ticketId)).threadToken).toBe(minted);
+    expect(first.mail?.reply_to).toBe(second.mail?.reply_to);
+    // A claim of a reply already claimed is refused, and mints nothing.
+    expect(
+      await w.t.mutation(internal.support.claimReply, { messageId: second.out.messageId }),
+    ).toBeNull();
+    expect((await w.ticket(ticketId)).threadToken).toBe(minted);
+  });
+
+  test('the token the email carries is the one the claim stored, never one minted at the send', async () => {
+    const w = await world();
+    const ticketId = await w.appTicket();
+    const out = await w.admin.as.mutation(api.support.reply, { ticketId, body: 'Hi' });
+    vi.setSystemTime(out.sendAfter + 1);
+    // The claim alone: it has committed the token before any send starts.
+    const claim = await w.t.mutation(internal.support.claimReply, { messageId: out.messageId });
+    const stored = (await w.ticket(ticketId)).threadToken as string;
+    expect(claim?.threading?.replyTo).toBe(replyAddressFor(SUPPORT, stored));
+    // A mutation that mints and then fails commits nothing: no token a sent email doesn't carry.
+    const other = await w.appTicket('Another');
+    const failed = await w.admin.as.mutation(api.support.reply, { ticketId: other, body: 'Hi' });
+    await expect(
+      w.t.run(async (ctx) => {
+        await ctx.db.patch(other, { threadToken: token(9) });
+        throw new Error('an OCC retry, or any failure after the mint');
+      }),
+    ).rejects.toThrow();
+    expect((await w.ticket(other)).threadToken).toBeUndefined();
+    const retried = await w.t.mutation(internal.support.claimReply, {
+      messageId: failed.messageId,
+    });
+    expect(retried?.threading?.replyTo).toBe(
+      replyAddressFor(SUPPORT, (await w.ticket(other)).threadToken as string),
+    );
+  });
+
+  test('an emailed ticket: to its sender, `Re:` its subject, threaded on its chain, its token kept', async () => {
+    const w = await world();
+    const ticketId = await w.emailedTicket();
+    const { row, mail } = await w.reply(ticketId);
+    expect((await w.ticket(ticketId)).threadToken).toBe(token(1));
+    expect(mail).toMatchObject({
+      to: 'pat@example.test',
+      subject: 'Re: Lost my password',
+      reply_to: replyAddressFor(SUPPORT, token(1)),
+      headers: {
+        'In-Reply-To': '<open@mail.example.test>',
+        References: '<older@mail.example.test> <open@mail.example.test>',
+      },
+    });
+    expect(mail?.text.endsWith(SUPPORT_REPLY_FOOTER_ANSWERABLE)).toBe(true);
+    // Its address is the ticket's already: nothing more is kept on the reply.
+    expect(row.recipientEmail).toBeUndefined();
+  });
+
+  test('an emailed ticket with no subject left takes the fixed one', async () => {
+    const w = await world();
+    const ticketId = await w.emailedTicket({ subject: undefined });
+    expect((await w.reply(ticketId)).mail?.subject).toBe(SUPPORT_REPLY_SUBJECT);
+  });
+
+  test('what a stranger typed never reaches a header raw, and no header we did not intend goes', async () => {
+    const w = await world();
+    // Rows a careless writer might leave: a subject and a chain with every injection in them.
+    const ticketId = await w.emailedTicket({
+      subject: `Hi\r\nBcc: victim@example.test\u0000\u202e`,
+      fromName: 'Pat\r\nX-Evil: 1',
+      emailReferences: ['<a@x>\r\nBcc: b@c', '<ok@mail.example.test>'],
+    });
+    const { mail } = await w.reply(ticketId);
+    expect(mail?.subject).toBe('Re: Hi Bcc: victim@example.test');
+    expect(Object.keys(mail?.headers ?? {}).sort()).toEqual(['In-Reply-To', 'References']);
+    for (const value of [mail?.subject, mail?.reply_to, ...Object.values(mail?.headers ?? {})]) {
+      expect(value).not.toMatch(UNSAFE);
+    }
+    expect(mail?.headers?.References).toBe('<ok@mail.example.test>');
+    expect(JSON.stringify(mail)).not.toContain('X-Evil');
+  });
+});
+
+describe('a reply with email in off: exactly the reply before it', () => {
+  test('D284’s footer, the fixed subject, `SUPPORT_REPLY_TO_EMAIL` — and no token minted', async () => {
+    vi.stubEnv('SUPPORT_INBOUND_EMAIL', '');
+    vi.stubEnv('SUPPORT_REPLY_TO_EMAIL', 'help@example.test');
+    const w = await world();
+    const ticketId = await w.appTicket();
+    const { row, mail } = await w.reply(ticketId, 'Hello');
+    expect(mail).toEqual({
+      to: 'Sam@Example.test',
+      from: 'Gli Support <support@skate.report>',
+      subject: 'A reply to your message to Gli support',
+      html: '<p>Hello</p><hr><p style="color:#666;font-size:13px">Replies to this email aren’t read. Write back from the app: Settings → Help.</p>',
+      text: 'Hello\n\n—\nReplies to this email aren’t read. Write back from the app: Settings → Help.',
+      reply_to: 'help@example.test',
+    });
+    expect((await w.ticket(ticketId)).threadToken).toBeUndefined();
+    expect(row.recipientEmail).toBeUndefined();
+  });
+
+  test('without `SUPPORT_REPLY_TO_EMAIL` either: no reply-to at all, as before', async () => {
+    vi.stubEnv('SUPPORT_INBOUND_EMAIL', '');
+    const w = await world();
+    const { mail } = await w.reply(await w.appTicket());
+    expect(mail?.reply_to).toBeUndefined();
+    expect(mail?.text.endsWith(SUPPORT_REPLY_FOOTER)).toBe(true);
+  });
+
+  test('an emailed ticket still goes to its own sender', async () => {
+    vi.stubEnv('SUPPORT_INBOUND_EMAIL', '');
+    const w = await world();
+    const { mail } = await w.reply(await w.emailedTicket());
+    expect(mail?.to).toBe('pat@example.test');
+    expect(mail?.subject).toBe(SUPPORT_REPLY_SUBJECT);
+    expect(mail?.headers).toBeUndefined();
+  });
+
+  test('a support address that is not one address reads as off', async () => {
+    vi.stubEnv('SUPPORT_INBOUND_EMAIL', 'not an address');
+    const w = await world();
+    const ticketId = await w.appTicket();
+    const { mail } = await w.reply(ticketId);
+    expect(mail?.text.endsWith(SUPPORT_REPLY_FOOTER)).toBe(true);
+    expect((await w.ticket(ticketId)).threadToken).toBeUndefined();
+  });
+
+  test('a seeded ticket mints nothing (it is never mailed)', async () => {
+    const w = await world();
+    const seed = await w.person('seed_inbox_ada', 'member');
+    const ticketId = await seed.as.mutation(api.support.create, { category: 'bug', body: 'x' });
+    const out = await w.admin.as.mutation(api.support.reply, { ticketId, body: 'Hi' });
+    expect(out.failedWhy).toBe('seed');
+    expect((await w.ticket(ticketId)).threadToken).toBeUndefined();
+  });
+});
+
+// ── The app ticket's round trip ─────────────────────────────────────────────────────────────────
+
+describe('an app ticket answered by email', () => {
+  test('reply → the answer to its reply address → another reply: one ticket, in order', async () => {
+    const w = await world();
+    const ticketId = await w.appTicket();
+    const first = await w.reply(ticketId, 'Could you try again?');
+    const replyTo = first.mail?.reply_to as string;
+    expect(replyTo).toMatch(/^support\+dev-t-[a-z2-7]{26}@skate\.report$/);
+
+    vi.setSystemTime(Date.now() + 60_000);
+    const filed = await w.answer({
+      emailId: 'em_answer_1',
+      from: 'Sam Skater <SAM@example.test>',
+      to: replyTo,
+      messageId: '<answer-1@mail.example.test>',
+      references: ['<resend-reply@skate.report>'],
+    });
+    expect(filed).toEqual({ outcome: 'threaded', ticketId, reopened: false });
+
+    vi.setSystemTime(Date.now() + 60_000);
+    const second = await w.reply(ticketId, 'Great, glad it works.');
+    // The second reply threads under the answer.
+    expect(second.mail?.headers).toEqual({
+      'In-Reply-To': '<answer-1@mail.example.test>',
+      References: '<resend-reply@skate.report> <answer-1@mail.example.test>',
+    });
+    expect(second.mail?.reply_to).toBe(replyTo);
+
+    const thread = await w.messages(ticketId);
+    expect(thread.map((m) => m.kind)).toEqual(['reply', 'inbound', 'reply']);
+    expect(thread[1]).toMatchObject({ fromEmail: 'sam@example.test', via: 'token' });
+    expect(await w.t.run((ctx) => ctx.db.query('supportTickets').collect())).toHaveLength(1);
+    const after = await w.ticket(ticketId);
+    expect(after.inboundCount).toBe(1);
+    // Against where the reply went: from this address.
+    expect(inboundSenders(after, thread).get(thread[1]?._id as Id<'supportMessages'>)).toBe('same');
+  });
+
+  test('a resolved app ticket reopens on an answer, as an emailed one does; an auto-reply does not', async () => {
+    const w = await world();
+    const ticketId = await w.appTicket();
+    const { mail } = await w.reply(ticketId);
+    await w.admin.as.mutation(api.support.resolve, { ticketId });
+    const auto = await w.answer({
+      emailId: 'em_auto',
+      from: 'sam@example.test',
+      to: mail?.reply_to as string,
+      messageId: '<ooo@mail.example.test>',
+      cls: 'autoReply',
+    });
+    expect(auto).toMatchObject({ outcome: 'threaded', reopened: false });
+    expect((await w.ticket(ticketId)).status).toBe('resolved');
+    const person = await w.answer({
+      emailId: 'em_person',
+      from: 'sam@example.test',
+      to: mail?.reply_to as string,
+      messageId: '<p@mail.example.test>',
+    });
+    expect(person).toMatchObject({ outcome: 'threaded', reopened: true });
+    expect((await w.ticket(ticketId)).status).toBe('open');
+  });
+
+  test('an answer from another address joins, flagged against where the reply went', async () => {
+    const w = await world();
+    const ticketId = await w.appTicket();
+    const { mail } = await w.reply(ticketId);
+    await w.answer({
+      emailId: 'em_other',
+      from: 'someone@elsewhere.test',
+      to: mail?.reply_to as string,
+      messageId: '<o@elsewhere.test>',
+    });
+    const thread = await w.messages(ticketId);
+    const senders = inboundSenders(await w.ticket(ticketId), thread);
+    expect(senders.get(thread[1]?._id as Id<'supportMessages'>)).toBe('different');
+  });
+
+  test('the per-ticket cap holds on an app ticket too', async () => {
+    const w = await world();
+    const ticketId = await w.appTicket();
+    const { mail } = await w.reply(ticketId);
+    await w.t.run((ctx) => ctx.db.patch(ticketId, { inboundCount: INBOUND_PER_TICKET_TOTAL }));
+    await w.t.mutation(internal.supportInbound.accept, {
+      emailId: 'em_full',
+      from: 'sam@example.test',
+      messageId: '<full@mail.example.test>',
+      token: String(mail?.reply_to ?? '').match(/-t-([a-z2-7]{26})@/)?.[1] ?? null,
+      strayTag: false,
+    });
+    const row = await w.t.run((ctx) => inboundByEmailId(ctx, 'em_full'));
+    expect(row).toMatchObject({ outcome: 'dropped', dropWhy: 'threadFull' });
+  });
+});
+
+describe('inboundSenders and senderLooksAutomated (pure)', () => {
+  const id = (n: number) => `m${n}` as Id<'supportMessages'>;
+  const m = (n: number, over: Partial<Doc<'supportMessages'>>) =>
+    ({ _id: id(n), kind: 'inbound', createdAt: n, ...over }) as Doc<'supportMessages'>;
+
+  test('an emailed ticket compares against its own sender, regardless of case', () => {
+    const senders = inboundSenders({ origin: 'email', fromEmail: 'pat@example.test' }, [
+      m(1, { fromEmail: 'PAT@example.test ' }),
+      m(2, { fromEmail: 'kim@example.test' }),
+      m(3, {}),
+    ]);
+    expect([...senders.values()]).toEqual(['same', 'different', 'different']);
+  });
+
+  test('an app ticket against the newest reply’s recipient before each answer; unknown before any', () => {
+    const senders = inboundSenders({}, [
+      m(5, { fromEmail: 'a@example.test' }),
+      m(10, { kind: 'reply', recipientEmail: 'a@example.test' }),
+      m(20, { fromEmail: 'a@example.test' }),
+      m(30, { kind: 'reply', recipientEmail: 'b@example.test' }),
+      m(40, { fromEmail: 'a@example.test' }),
+      m(50, { kind: 'reply' }),
+      m(60, { fromEmail: 'b@example.test' }),
+    ]);
+    expect(senders.get(id(5))).toBe('unknown');
+    expect(senders.get(id(20))).toBe('same');
+    expect(senders.get(id(40))).toBe('different');
+    expect(senders.get(id(60))).toBe('same');
+  });
+
+  test('read in thread order whatever order they arrive in', () => {
+    const senders = inboundSenders({}, [
+      m(20, { fromEmail: 'a@example.test' }),
+      m(10, { kind: 'reply', recipientEmail: 'a@example.test' }),
+    ]);
+    expect(senders.get(id(20))).toBe('same');
+  });
+
+  test('automated: the opening or the newest inbound message, never an older answer alone', () => {
+    expect(senderLooksAutomated([])).toBe(false);
+    expect(senderLooksAutomated([m(1, { opening: true })])).toBe(false);
+    expect(senderLooksAutomated([m(1, { opening: true, automated: 'autoReply' })])).toBe(true);
+    expect(senderLooksAutomated([m(1, { opening: true }), m(2, { automated: 'bounce' })])).toBe(
+      true,
+    );
+    expect(senderLooksAutomated([m(1, { automated: 'bounce' }), m(2, {})])).toBe(false);
+    expect(
+      senderLooksAutomated([m(2, { automated: 'bounce' }), m(1, {}), m(3, { kind: 'reply' })]),
+    ).toBe(true);
+  });
+});
+
+// ── Who may not answer ──────────────────────────────────────────────────────────────────────────
+
+describe('a staff member whose own address sent the email doesn’t answer it', () => {
+  async function own() {
+    const w = await world();
+    // Their mirrored address differs from the ticket's only in case and spacing.
+    const mod = await w.person('mod', 'moderator', { email: ' PAT@Example.TEST' });
+    const ticketId = await w.emailedTicket();
+    return { ...w, mod, ticketId };
+  }
+
+  const coded = (code: string, message: string) => (err: unknown) =>
+    err instanceof ConvexError &&
+    (err.data as { code?: string }).code === code &&
+    (err.data as { message?: string }).message === message;
+
+  test('reply, note and resolve are refused, coded; reading is not', async () => {
+    const w = await own();
+    for (const run of [
+      () => w.mod.as.mutation(api.support.reply, { ticketId: w.ticketId, body: 'Hi' }),
+      () => w.mod.as.mutation(api.support.addNote, { ticketId: w.ticketId, body: 'Hm' }),
+      () => w.mod.as.mutation(api.support.resolve, { ticketId: w.ticketId }),
+    ]) {
+      const err = await run().catch((e: unknown) => e);
+      expect(coded('support_own_address', OWN_ADDRESS)(err)).toBe(true);
+    }
+    const read = await w.mod.as.query(api.inbox.item, { ref: `ticket:${w.ticketId}` });
+    expect(read.item?.kind).toBe('ticket');
+    expect(await w.messages(w.ticketId)).toHaveLength(1);
+  });
+
+  test('reopen is refused too, and the undo rule says the same', async () => {
+    const w = await own();
+    await w.admin.as.mutation(api.support.resolve, { ticketId: w.ticketId });
+    const err = await w.mod.as
+      .mutation(api.support.reopen, { ticketId: w.ticketId })
+      .catch((e: unknown) => e);
+    expect(coded('support_own_address', OWN_ADDRESS)(err)).toBe(true);
+    await w.t.run(async (ctx) => {
+      const viewer = (await ctx.db.get(w.mod.id)) as Doc<'profiles'>;
+      const ticket = await ctx.db.get(w.ticketId);
+      expect(supportUndoRefusal(viewer, 'reopen', { ticket, now: Date.now() })).toBe(OWN_ADDRESS);
+    });
+  });
+
+  test('another staff member answers it; an app ticket and another sender are untouched by the rule', async () => {
+    const w = await own();
+    await expect(
+      w.admin.as.mutation(api.support.reply, { ticketId: w.ticketId, body: 'Hi' }),
+    ).resolves.toMatchObject({ status: 'settling' });
+    const other = await w.emailedTicket({ fromEmail: 'kim@example.test', threadToken: token(2) });
+    await expect(
+      w.mod.as.mutation(api.support.addNote, { ticketId: other, body: 'Fine' }),
+    ).resolves.toMatchObject({ messageId: expect.any(String) });
+    expect(
+      ownAddressRefusal({ email: 'pat@example.test' }, { fromEmail: 'pat@example.test' }),
+    ).toBe(null);
+    expect(ownAddressRefusal({}, { origin: 'email', fromEmail: 'pat@example.test' })).toBeNull();
+    expect(
+      ownAddressRefusal({ email: '  ' }, { origin: 'email', fromEmail: 'pat@example.test' }),
+    ).toBeNull();
+    expect(ownAddressRefusal({ email: 'pat@example.test' }, { origin: 'email' })).toBeNull();
+  });
+});
+
+describe('no reply goes to our own domain', () => {
+  test('an emailed ticket from our domain is refused at the write, coded', async () => {
+    const w = await world();
+    const ticketId = await w.emailedTicket({ fromEmail: 'someone@skate.report' });
+    const err = await w.admin.as
+      .mutation(api.support.reply, { ticketId, body: 'Hi' })
+      .catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(ConvexError);
+    expect((err as ConvexError<{ code: string }>).data.code).toBe('support_reply_own_domain');
+    expect((await w.messages(ticketId)).filter((m) => m.kind === 'reply')).toEqual([]);
+  });
+
+  test('a profile whose mirror is at our domain is refused at the write too', async () => {
+    const w = await world();
+    const staffer = await w.person('insider', 'member', { email: 'insider@post.skate.report' });
+    const ticketId = await staffer.as.mutation(api.support.create, {
+      category: 'bug',
+      body: 'x',
+    });
+    await expect(w.admin.as.mutation(api.support.reply, { ticketId, body: 'Hi' })).rejects.toThrow(
+      'This address is one of ours',
+    );
+  });
+
+  test('an address the send resolves from Clerk at our domain: not sent, `noAddress`', async () => {
+    const w = await world();
+    const noMirror = await w.person('nomirror', 'member');
+    clerkAddresses.nomirror = 'Support@Skate.Report';
+    const ticketId = await noMirror.as.mutation(api.support.create, {
+      category: 'bug',
+      body: 'x',
+    });
+    const { row } = await w.reply(ticketId);
+    expect(sent.filter((m) => m.from === SUPPORT_FROM)).toEqual([]);
+    expect(row).toMatchObject({ status: 'failed', failedWhy: 'noAddress' });
+    expect(console.warn).toHaveBeenCalledWith(REPLY_OWN_DOMAIN_LOG);
+  });
+
+  test('with email in off there is no own domain to refuse: the reply goes as before', async () => {
+    vi.stubEnv('SUPPORT_INBOUND_EMAIL', '');
+    const w = await world();
+    const ticketId = await w.emailedTicket({ fromEmail: 'someone@skate.report' });
+    const { mail } = await w.reply(ticketId);
+    expect(mail?.to).toBe('someone@skate.report');
+  });
+});
+
+describe('staff and operator mail never goes to the support address', () => {
+  async function staff() {
+    const w = await world();
+    for (const [who, address] of [
+      ['s1', 'support@skate.report'],
+      ['s2', `support+dev-t-${token(3)}@skate.report`],
+      ['s3', 'SUPPORT+dev@skate.report'],
+      ['s4', 'kim@example.test'],
+    ] as const) {
+      await w.person(who, 'moderator');
+      clerkAddresses[who] = address;
+    }
+    return w;
+  }
+  const broadcast = (w: Awaited<ReturnType<typeof world>>) =>
+    w.t.action(internal.operatorAlerts.broadcastToStaff, {
+      subject: 'Support: 1 new',
+      heading: 'Support: 1 new',
+      lines: ['One new ticket.'],
+      deepLinkPath: '/admin/inbox',
+      kind: 'supportDigest',
+    });
+
+  test('every form of it is skipped, logged by class; the others still get theirs', async () => {
+    const w = await staff();
+    const out = await broadcast(w);
+    expect(sent.map((m) => m.to).sort()).toEqual(['admin@example.test', 'kim@example.test']);
+    expect(out).toEqual({ recipients: 5, sent: 2 });
+    expect(console.warn).toHaveBeenCalledWith(SUPPORT_ADDRESS_SKIPPED_LOG);
+    for (const call of vi.mocked(console.warn).mock.calls) {
+      expect(String(call[0])).not.toContain('@');
+    }
+  });
+
+  test('with email in off, nothing is the support address', async () => {
+    vi.stubEnv('SUPPORT_INBOUND_EMAIL', '');
+    const w = await staff();
+    await broadcast(w);
+    expect(sent).toHaveLength(5);
+    expect(atSupportAddress('support@skate.report')).toBe(false);
+  });
+
+  test('the operator address is refused when it is the support address, and the fallback with it', async () => {
+    vi.stubEnv('OPERATOR_ALERT_EMAIL', 'support@skate.report');
+    const w = await world();
+    clerkAddresses = { admin: 'support+t-abc@skate.report' };
+    const out = await broadcast(w);
+    expect(out).toEqual({ recipients: 0, sent: 0, operator: true });
+    expect(sent).toEqual([]);
+    await w.t.action(internal.operatorAlerts.send, {
+      subject: 'x',
+      heading: 'x',
+      lines: [],
+      deepLinkPath: '/admin',
+      kind: 'safetyFlag',
+    });
+    expect(sent).toEqual([]);
+    vi.stubEnv('OPERATOR_ALERT_EMAIL', 'ops@example.test');
+    await w.t.action(internal.operatorAlerts.send, {
+      subject: 'x',
+      heading: 'x',
+      lines: [],
+      deepLinkPath: '/admin',
+      kind: 'safetyFlag',
+    });
+    expect(sent.map((m) => m.to)).toEqual(['ops@example.test']);
+  });
+});

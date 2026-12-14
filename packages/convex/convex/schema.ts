@@ -5038,6 +5038,16 @@ export default defineSchema({
      * twice across a slow connection. 8–64 of `[A-Za-z0-9_-]`; absent on a write that sent none.
      */
     clientKey: v.optional(v.string()),
+    /**
+     * **Where an app ticket's answerable reply went** (B06, answers out): the recipient's address in
+     * core's `emailKeyOf` form, at most `MAX_EMAIL_ADDRESS_LENGTH`, written by the send's outcome
+     * (`support.replySent`, or `replyFailed` when it may have gone) on a reply that carried the
+     * ticket's reply address — so an answer emailed back can be told "from this address" or "from a
+     * different address" (`lib/supportThread.inboundSenders`). Only there: an app ticket stores no
+     * address otherwise, and an emailed ticket's replies go to its `fromEmail`. PII: served by no
+     * read and in no export, erased with the message.
+     */
+    recipientEmail: v.optional(v.string()),
     // ── An inbound message's own (B06); absent on a note or a reply ──
     // Who it came from, in `emailKeyOf` form, at most `MAX_EMAIL_ADDRESS_LENGTH` — which can differ
     // from the ticket's `fromEmail` (a valid token from another sender: "From a different address").
