@@ -28,6 +28,7 @@ import { ownContentRefusal } from './ownContent';
 import { type PersonWrite, refusalFor, writeRefusal } from './peopleCan';
 import { factsOfRow, personRowOf, rowlessProfile } from './peopleRows';
 import { ROW_MAX, requestBudget, type WaveCost } from './readBudget';
+import { supportRefusalError } from './supportThread';
 import { undoHandlers } from './undoHandlers';
 import { UNDO_POLICY, type UndoRule, undoCapability, WORKSTREAM_MODE } from './undoPolicy';
 import { UNDO_CHECKED_ELSEWHERE, undoReader } from './undoReads';
@@ -382,7 +383,10 @@ export async function runUndo(
     case 'overtaken':
       throw new ConvexError('Something changed this since; open its history to see what');
     case 'unavailable':
-      throw new ConvexError(state.why);
+      // Every refusal as the plain sentence it has always been — but the support lane's own-address
+      // refusal (B06) is coded (`support_own_address`), as its forward write throws it, so the toast
+      // knows it from the words alone.
+      throw supportRefusalError(state.why);
   }
   const trimmed = reason?.trim() ?? '';
   if (state.needsReason && trimmed.length === 0) {

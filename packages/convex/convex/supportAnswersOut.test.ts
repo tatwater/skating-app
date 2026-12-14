@@ -715,6 +715,34 @@ describe('a staff member whose own address sent the email doesn’t answer it', 
     expect((plain as ConvexError<string>).data).toBe(DECIDED_REFUSAL);
   });
 
+  test('an undo through the public functions carries the code: `undo.run` and `support.cancelReply`', async () => {
+    const w = await own();
+    // Another staff member resolved it; undoing that from their own address is refused, coded.
+    const resolved = await w.admin.as.mutation(api.support.resolve, { ticketId: w.ticketId });
+    const undo = await w.mod.as
+      .mutation(api.undo.run, { actionId: resolved.actionId })
+      .catch((e: unknown) => e);
+    expect(coded('support_own_address', OWN_ADDRESS)(undo)).toBe(true);
+    await w.admin.as.mutation(api.support.reopen, { ticketId: w.ticketId });
+    // Another staff member's reply, still settling; its cancel from their own address, coded too.
+    const written = await w.admin.as.mutation(api.support.reply, {
+      ticketId: w.ticketId,
+      body: 'Hi',
+    });
+    const cancel = await w.mod.as
+      .mutation(api.support.cancelReply, { messageId: written.messageId })
+      .catch((e: unknown) => e);
+    expect(coded('support_own_address', OWN_ADDRESS)(cancel)).toBe(true);
+    // Every other refusal on the way is the plain sentence it always was: a reply already sent.
+    vi.setSystemTime(written.sendAfter + 1);
+    await w.t.action(internal.support.sendReply, { messageId: written.messageId });
+    const late = await w.admin.as
+      .mutation(api.support.cancelReply, { messageId: written.messageId })
+      .catch((e: unknown) => e);
+    expect(late).toBeInstanceOf(ConvexError);
+    expect(typeof (late as ConvexError<unknown>).data).toBe('string');
+  });
+
   test('another staff member answers it; an app ticket and another sender are untouched by the rule', async () => {
     const w = await own();
     await expect(
