@@ -537,7 +537,10 @@ function supportInboundAddress(): string {
 /** What the send needs, once it has claimed the reply. */
 type ReplyClaim = {
   body: string;
-  /** The address it goes to when the claim knows it: an emailed ticket's sender, a profile's mirror. */
+  /**
+   * The address it goes to when the claim knows a usable one ({@link usableAddress}): an emailed
+   * ticket's sender, a profile's mirror. `null`: the send asks Clerk.
+   */
   email: string | null;
   clerkUserId: string | null;
   seed: boolean;
@@ -566,6 +569,19 @@ type ReplyClaim = {
  */
 function recipientKey(recipient: string | undefined): string | null {
   return profileEmailKeyOf(recipient) ?? null;
+}
+
+/**
+ * **The address a claim carries, or `null` when it carries none usable** (B06): absent, empty,
+ * whitespace, or anything that keys to nothing by the account rule ({@link recipientKey}: a
+ * display-name form, a list, junk). Trimmed, case kept. The one rule for where a reply's address
+ * comes from: `null` means the send learns it from Clerk — and then records it before the email can
+ * leave, since the claim had nothing to record ({@link sendReply} reads the one value for both).
+ * Never sent to an unusable mirror: it would reach nobody, or, for a display-name form, reach
+ * someone with no record of where it went.
+ */
+function usableAddress(address: string | undefined): string | null {
+  return address === undefined || recipientKey(address) === null ? null : address.trim();
 }
 
 /**
@@ -610,13 +626,13 @@ export const claimReply = internalMutation({
       threading = replyThreadingFor(ticket, support, token);
     }
     const claimedAt = Date.now();
-    const email = emailed ? (ticket.fromEmail ?? null) : (profile?.email ?? null);
+    const email = usableAddress(emailed ? ticket.fromEmail : profile?.email);
     const recordRecipient = !emailed && threading !== null;
     // **Where it may go, recorded before it can go** (B06): with the address known here, the key is
     // on the row from the claim on — so a reply the watch later marks `outcomeUnknown` still says
     // where it may have reached, and the person's answer to it is theirs (`inboundSenders`). A
     // definite failure clears it (`replyFailed`); nothing else does.
-    const key = recordRecipient ? recipientKey(email ?? undefined) : null;
+    const key = recordRecipient && email !== null ? recipientKey(email) : null;
     await ctx.db.patch(messageId, {
       sentAt: claimedAt,
       ...(key !== null ? { recipientEmail: key } : {}),
@@ -799,8 +815,12 @@ export const sendReply = internalAction({
       });
       return;
     }
-    let to = claim.email;
-    if (!to) {
+    // One value says where the address comes from, for the lookup and the record alike: the
+    // claim's own (usable, and recorded by the claim), or Clerk's (`null`).
+    const { email } = claim;
+    const fromClerk = email === null;
+    let to: string;
+    if (fromClerk) {
       const lookup = claim.clerkUserId
         ? await clerkEmailLookup(claim.clerkUserId)
         : ({ kind: 'none' } as const);
@@ -821,6 +841,8 @@ export const sendReply = internalAction({
         return;
       }
       to = lookup.email;
+    } else {
+      to = email;
     }
     // Never to our own domain (B06): it would only come back in as mail to ourselves. Email in never
     // files such a sender and the write refuses an address it knows; this is the address the send
@@ -836,7 +858,7 @@ export const sendReply = internalAction({
     }
     // An address learned from Clerk is recorded before the email can leave, as the claim records a
     // mirror's: from here on it may reach them.
-    if (claim.recordRecipient && claim.email === null) {
+    if (claim.recordRecipient && fromClerk) {
       await ctx.runMutation(internal.support.replyRecipient, {
         messageId,
         claimedAt: claim.claimedAt,

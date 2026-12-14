@@ -24,7 +24,7 @@ import { api, internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
 import { fileMember, ticketSource } from './lib/inboxItems';
 import { DECIDED_REFUSAL } from './lib/inboxRules';
-import { profileEmailKeyOf } from './lib/profileEmail';
+import { profileEmailFields, profileEmailKeyOf } from './lib/profileEmail';
 import { inboundByEmailId } from './lib/supportLookups';
 import {
   inboundSenders,
@@ -77,7 +77,7 @@ type Sent = {
 const sent: Sent[] = [];
 let clerkAddresses: Record<string, string> = {};
 /** Run as a send reaches Resend, before it is answered: what the row says while the email leaves. */
-let beforeSend: (() => Promise<void>) | null = null;
+let beforeSend: ((mail: Sent) => Promise<void>) | null = null;
 /** Resend's answer to a send: accepted unless a test says otherwise. */
 let resendStatus = 200;
 
@@ -100,7 +100,7 @@ beforeEach(() => {
     vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
       const url = String(input instanceof Request ? input.url : input);
       if (url === 'https://api.resend.com/emails') {
-        await beforeSend?.();
+        await beforeSend?.(JSON.parse(String(init?.body)) as Sent);
         if (resendStatus !== 200) return new Response('{}', { status: resendStatus });
         sent.push(JSON.parse(String(init?.body)) as Sent);
         return new Response('{"id":"x"}', { status: 200 });
@@ -1018,6 +1018,77 @@ describe('where an app ticket’s reply may have gone is on its row exactly whil
     expect(row.status).toBe('settling');
     expect(row.sentAt).toBeUndefined();
     expect(row.recipientEmail).toBeUndefined();
+  });
+
+  /**
+   * The send reaches Resend — the email leaves — and the action stops right there: nothing it would
+   * have reported (sent, failed, unknown) ever lands, so the row says only what was written before
+   * the email left. Then the watch, once no action could still be running.
+   */
+  const leavesAndDies = async (w: Awaited<ReturnType<typeof world>>, id: Id<'supportMessages'>) => {
+    let left: Sent | null = null;
+    beforeSend = (mail) => {
+      left = mail;
+      return new Promise<void>(() => {});
+    };
+    void w.t.action(internal.support.sendReply, { messageId: id });
+    await vi.waitFor(() => expect(left).not.toBeNull());
+    vi.setSystemTime(Date.now() + SEND_ACTION_LIMIT_MS + 1);
+    await w.t.mutation(internal.support.watchReply, { messageId: id, attempt: 1 });
+    return left as unknown as Sent;
+  };
+
+  test.each([
+    ['absent', undefined],
+    ['empty', ''],
+    ['whitespace', ' \t '],
+    ['a display-name form', 'Sam <sam@example.test>'],
+    ['not an address', 'not an address'],
+  ])(
+    'a mirror with no usable address (%s) is Clerk’s to answer, recorded before the email leaves: a send that dies keeps it, and the answer is theirs',
+    async (_, mirror) => {
+      const w = await world();
+      await w.t.run((ctx) => ctx.db.patch(w.skater.id, profileEmailFields(mirror)));
+      clerkAddresses = { skater: ' Sam@Example.TEST' };
+      const ticketId = await w.appTicket();
+      const out = await w.admin.as.mutation(api.support.reply, {
+        ticketId,
+        body: 'Could you try again?',
+      });
+      vi.setSystemTime(out.sendAfter + 1);
+      const mail = await leavesAndDies(w, out.messageId);
+      // It went to the address Clerk holds, never to what the mirror held.
+      expect(mail.to).toBe(' Sam@Example.TEST');
+      const row = await rowOf(w, out.messageId);
+      expect(row).toMatchObject({ status: 'failed', failedWhy: 'outcomeUnknown' });
+      expect(row.recipientEmail).toBe('sam@example.test');
+
+      vi.setSystemTime(Date.now() + 60_000);
+      await w.answer({
+        emailId: 'em_died_answer',
+        from: 'sam@example.test',
+        to: mail.reply_to as string,
+        messageId: '<died-answer@mail.example.test>',
+        body: 'Yes, that fixed it',
+      });
+      const thread = await w.messages(ticketId);
+      const answer = thread.find((m) => m.kind === 'inbound') as Doc<'supportMessages'>;
+      expect(inboundSenders(await w.ticket(ticketId), thread).get(answer._id)).toBe('same');
+      const bundle = await w.t.query(internal.dataExport.collect, { userId: w.skater.id });
+      expect(bundle.supportTickets[0]?.answers).toEqual([
+        { body: 'Yes, that fixed it', receivedAt: answer.createdAt },
+      ]);
+    },
+  );
+
+  test('a usable mirror is the claim’s own: recorded at the claim, and carried trimmed', async () => {
+    const w = await world();
+    await w.t.run((ctx) => ctx.db.patch(w.skater.id, profileEmailFields('  Sam@Example.test ')));
+    clerkAddresses = {};
+    const ticketId = await w.appTicket();
+    const { messageId, claim } = await claimed(w, ticketId);
+    expect(claim?.email).toBe('Sam@Example.test');
+    expect((await rowOf(w, messageId)).recipientEmail).toBe('sam@example.test');
   });
 });
 
