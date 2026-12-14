@@ -389,7 +389,7 @@ export async function claimFetch(
   const row = await ctx.db.get(inboundId);
   if (row === null || row.outcome !== 'pending' || row.fromEmail === undefined) return null;
   if (genOf(row) !== gen) return null;
-  if (await holdForOlder(ctx, row, round, { spent: false })) return 'held';
+  if (await holdForOlder(ctx, row, row.fromEmail, round, { spent: false })) return 'held';
   await ctx.db.patch(inboundId, { attempts: row.attempts + 1 });
   return { emailId: row.emailId, fromEmail: row.fromEmail };
 }
@@ -433,11 +433,14 @@ function waitsItsTurn(row: Doc<'supportInbound'>): boolean {
 }
 
 /** Whether an older email from the same sender is still `pending` (the one bounded read above). */
-async function olderPending(ctx: MutationCtx, row: Doc<'supportInbound'>): Promise<boolean> {
-  if (row.fromEmail === undefined) return false;
+async function olderPending(
+  ctx: MutationCtx,
+  row: Doc<'supportInbound'>,
+  fromEmail: string,
+): Promise<boolean> {
   const mine = await inboundFromBetween(
     ctx,
-    row.fromEmail,
+    fromEmail,
     row.receivedAt - INBOUND_DAY_MS,
     row.receivedAt,
     INBOUND_EMAILS_PER_SENDER_DAY + 1,
@@ -449,12 +452,14 @@ async function olderPending(ctx: MutationCtx, row: Doc<'supportInbound'>): Promi
  * **Hold an email for an older one from its sender**, when it waits its turn, its deadline hasn't
  * come and an older row is pending: the row moves to the next generation and the same round's fetch
  * and watch are scheduled after the usual watch (five minutes and the email's jitter, never past the
- * deadline), so the jobs it replaces find themselves stale. `spent` when the claim already counted
- * this try (at filing): it is given back. `true` when held.
+ * deadline), so the jobs it replaces find themselves stale. `fromEmail` is the row's own sender,
+ * which both callers have already found present. `spent` when the claim already counted this try
+ * (at filing): it is given back. `true` when held.
  */
 async function holdForOlder(
   ctx: MutationCtx,
   row: Doc<'supportInbound'>,
+  fromEmail: string,
   round: number,
   opts: { spent: boolean },
 ): Promise<boolean> {
@@ -462,7 +467,7 @@ async function holdForOlder(
   const now = Date.now();
   const deadline = row.receivedAt + INBOUND_RATE_LIMIT_DEADLINE_MS;
   if (now >= deadline) return false;
-  if (!(await olderPending(ctx, row))) return false;
+  if (!(await olderPending(ctx, row, fromEmail))) return false;
   const gen = genOf(row) + 1;
   const wait = Math.min(
     INBOUND_RETRY_MS + inboundJitterMs(row.emailId, `hold:${gen}`),
@@ -745,8 +750,8 @@ export async function fileInbound(
   if (row === null || row.outcome !== 'pending' || row.fromEmail === undefined) {
     return { outcome: 'skipped' };
   }
-  if (await holdForOlder(ctx, row, round, { spent: true })) return { outcome: 'held' };
   const fromEmail = row.fromEmail;
+  if (await holdForOlder(ctx, row, fromEmail, round, { spent: true })) return { outcome: 'held' };
   const now = Date.now();
   const email = fetched.kind === 'email' ? fetched : null;
 

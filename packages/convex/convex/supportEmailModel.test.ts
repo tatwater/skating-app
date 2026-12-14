@@ -42,10 +42,12 @@ import {
   EMAILED_TICKET_CATEGORY,
   inboundByEmailId,
   inboundByMessageId,
+  inboundFromBetween,
   inboundFromSince,
   inboundOfTicket,
   inboundReceivedBefore,
   inboundWithOutcomeSince,
+  inboundWithTokenSince,
   profilesByEmailKey,
   ticketByThreadToken,
   ticketOrigin,
@@ -293,11 +295,55 @@ describe('a lookup through an optional field never returns a row that lacks it',
       expect(await from('', 0)).toEqual([]);
       expect(await from('sam@example.test', 0, 0)).toEqual([]);
 
+      // Between two arrival times, both inclusive: the sender-order read; the bare row never.
+      const between = async (email: string, since: number, through: number, limit = 10) =>
+        (await inboundFromBetween(ctx, email, since, through, limit)).map((r) => r._id);
+      expect(await between(' Sam@Example.test', 0, 3_000)).toEqual([opened, later]);
+      expect(await between('sam@example.test', 2_000, 2_000)).toEqual([opened]);
+      expect(await between('sam@example.test', 2_001, 2_999)).toEqual([]);
+      expect(await between('sam@example.test', 0, 3_000, 1)).toEqual([opened]);
+      expect(await between('', 0, 3_000)).toEqual([]);
+      expect(await between('   ', 0, 3_000)).toEqual([]);
+      expect(await between('sam@example.test', 0, 3_000, 0)).toEqual([]);
+
       const of = async (opts: Parameters<typeof inboundOfTicket>[2]) =>
         (await inboundOfTicket(ctx, ticketId, opts)).map((r) => r._id);
       expect(await of({ limit: 10 })).toEqual([opened, later]);
       expect(await of({ limit: 10, since: 2_500 })).toEqual([later]);
       expect(await of({ limit: 0 })).toEqual([]);
+    });
+  });
+
+  test('the ledger by reply token: from `since` on, never a row with no token or another one', async () => {
+    const w = await world();
+    const row = (emailId: string, receivedAt: number, over: Partial<Doc<'supportInbound'>> = {}) =>
+      w.t.run((ctx) =>
+        ctx.db.insert('supportInbound', {
+          emailId,
+          receivedAt,
+          outcome: 'pending',
+          attempts: 0,
+          ...over,
+        }),
+      );
+    // Rows with no token sit in the index under `undefined`, first: the read must never reach them.
+    await row('em_none', 2_000);
+    await row('em_other', 2_000, { token: token(8) });
+    const early = await row('em_early', 1_000, { token: token(7) });
+    const atSince = await row('em_at', 2_000, { token: token(7), outcome: 'threaded' });
+    const late = await row('em_late', 3_000, { token: token(7) });
+    await w.t.run(async (ctx) => {
+      const of = async (tok: string, since: number, limit = 10) =>
+        (await inboundWithTokenSince(ctx, tok, since, limit)).map((r) => r._id);
+      expect(await of(token(7), 0)).toEqual([early, atSince, late]);
+      expect(await of(token(7), 2_000)).toEqual([atSince, late]);
+      expect(await of(token(7), 2_001)).toEqual([late]);
+      expect(await of(token(7), 0, 2)).toEqual([early, atSince]);
+      expect(await of(token(7), 0, 0)).toEqual([]);
+      expect(await of(token(9), 0)).toEqual([]);
+      // A token no mint makes reads nothing, an empty one least of all.
+      expect(await of('', 0)).toEqual([]);
+      expect(await of(token(7).toUpperCase(), 0)).toEqual([]);
     });
   });
 
