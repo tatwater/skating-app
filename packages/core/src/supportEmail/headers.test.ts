@@ -14,6 +14,7 @@ describe('cleanHeaderText', () => {
     expect(cleanHeaderText('Ice?\r\nBcc: everyone@example.com', 100)).toBe(
       'Ice? Bcc: everyone@example.com',
     );
+    expect(cleanHeaderText('a\rb', 100)).toBe('a b');
     expect(cleanHeaderText('a\tb\u000bc\u000cd\u0085e\u2028f\u2029g', 100)).toBe('a b c d e f g');
   });
 
@@ -62,6 +63,7 @@ describe('cleanSubject and replySubject', () => {
   });
 
   it('stays within the cap', () => {
+    expect(replySubject('x'.repeat(500))).toBe(`Re: ${'x'.repeat(MAX_EMAIL_SUBJECT_LENGTH - 4)}`);
     const long = replySubject(`Re: ${'x'.repeat(500)}`);
     expect(long).toHaveLength(MAX_EMAIL_SUBJECT_LENGTH);
     expect(long?.startsWith('Re: x')).toBe(true);

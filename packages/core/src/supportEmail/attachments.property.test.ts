@@ -10,7 +10,7 @@ import { droppedAttachments, type ReceivedAttachment } from './attachments';
 const UNSAFE = /[\p{Cc}\p{Cf}\p{Cs}\u2028\u2029]/u;
 
 const field = fc.oneof(
-  fc.string({ unit: 'binary', maxLength: 400 }),
+  fc.string({ unit: 'binary', maxLength: 400, size: 'max' }),
   fc.constant(null),
   fc.constant(undefined),
 );

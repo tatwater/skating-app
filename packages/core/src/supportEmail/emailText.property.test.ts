@@ -63,8 +63,8 @@ const comment = fc
 const blockContent = (name: string) =>
   fc
     .tuple(
-      fc.string({ unit: 'binary', maxLength: 30 }),
-      fc.string({ unit: 'binary', maxLength: 30 }),
+      fc.string({ unit: 'binary', maxLength: 30, size: 'max' }),
+      fc.string({ unit: 'binary', maxLength: 30, size: 'max' }),
     )
     .map(([a, b]) => `${a}${SECRET}${b}`)
     .filter((c) => !c.toLowerCase().includes(`</${name}`));
@@ -88,7 +88,7 @@ const html = fc
 describe('emailText, for any input', () => {
   it('never throws, and is never longer than its input', () => {
     fc.assert(
-      fc.property(fc.string({ unit: 'binary', maxLength: 500 }), (s) => {
+      fc.property(fc.string({ unit: 'binary', maxLength: 500, size: 'max' }), (s) => {
         expect(emailText(s).length).toBeLessThanOrEqual(s.length);
       }),
       { numRuns: 5_000 },
@@ -139,7 +139,7 @@ describe('emailText removes what a reader never sees', () => {
 
   it('not even after arbitrary junk that follows the blocks', () => {
     fc.assert(
-      fc.property(html, fc.string({ unit: 'binary', maxLength: 50 }), (h, tail) => {
+      fc.property(html, fc.string({ unit: 'binary', maxLength: 50, size: 'max' }), (h, tail) => {
         fc.pre(!tail.toUpperCase().includes(SECRET));
         expect(emailText(h + tail)).not.toContain(SECRET);
       }),
@@ -177,7 +177,7 @@ describe('emailText is idempotent on text', () => {
   it('for any string with no `<` and no `&`', () => {
     fc.assert(
       fc.property(
-        fc.string({ unit: 'binary', maxLength: 300 }).filter((s) => !/[<&]/.test(s)),
+        fc.string({ unit: 'binary', maxLength: 300, size: 'max' }).filter((s) => !/[<&]/.test(s)),
         (s) => {
           const once = emailText(s);
           expect(emailText(once)).toBe(once);

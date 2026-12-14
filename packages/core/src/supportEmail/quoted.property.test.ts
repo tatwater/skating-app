@@ -4,7 +4,7 @@ import { cutEmailBody, splitQuoted } from './quoted';
 
 /** Any string, lone surrogates and every line ending included. */
 const anyText = fc.oneof(
-  fc.string({ unit: 'binary', maxLength: 400 }),
+  fc.string({ unit: 'binary', maxLength: 400, size: 'max' }),
   fc
     .array(
       fc.constantFrom(

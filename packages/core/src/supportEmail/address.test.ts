@@ -82,6 +82,8 @@ describe('parseEmailAddress', () => {
       'Sam <sam@example.com> <other@example.com>',
       'Sam <>',
       'Sam <sam<x>@example.com>',
+      '<sam<x@example.com>',
+      'sam>x@example.com',
       '<sam@example.com',
       'undisclosed-recipients:;',
       '"Sam <sam@example.com>',

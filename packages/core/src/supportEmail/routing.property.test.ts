@@ -59,7 +59,7 @@ describe('the token', () => {
 
   it('isThreadToken never throws, and holds only what a mint could make', () => {
     fc.assert(
-      fc.property(fc.string({ unit: 'binary', maxLength: 40 }), (s) => {
+      fc.property(fc.string({ unit: 'binary', maxLength: 40, size: 'max' }), (s) => {
         if (!isThreadToken(s)) return;
         expect(mintThreadToken(Uint8Array.from(decode(s)))).toBe(s);
       }),
@@ -167,8 +167,8 @@ describe('inboundRoute never throws', () => {
   it('on arbitrary recipients and support addresses', () => {
     fc.assert(
       fc.property(
-        fc.array(fc.string({ unit: 'binary', maxLength: 80 }), { maxLength: 6 }),
-        fc.string({ unit: 'binary', maxLength: 80 }),
+        fc.array(fc.string({ unit: 'binary', maxLength: 80, size: 'max' }), { maxLength: 6 }),
+        fc.string({ unit: 'binary', maxLength: 80, size: 'max' }),
         (recipients, address) => {
           const route = inboundRoute(recipients, address);
           expect(['ignore', 'support']).toContain(route.kind);

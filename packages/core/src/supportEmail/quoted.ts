@@ -6,7 +6,7 @@
  */
 
 import { MAX_INBOUND_BODY_LENGTH } from '../textCaps';
-import { cutUnits, unitCap } from './cut';
+import { cutUnits } from './cut';
 
 /** How far below a `From:` line a forwarded header block's other lines may sit. */
 const HEADER_BLOCK_LINES = 5;
@@ -120,17 +120,15 @@ function isHeaderBlock(lines: readonly string[], k: number): boolean {
 
 /**
  * A body within `max` UTF-16 units, never splitting a surrogate pair, and whether anything was cut.
- * When it must cut, the quoted tail (see {@link splitQuoted}) goes first, from its end: the new words
- * are cut only once no quoted word is left.
+ * The quoted history is always the tail of a body (see {@link splitQuoted}: `fresh + quoted`), so
+ * cutting from the end takes the quoted words first, from their end, and the new words are cut
+ * only once no quoted word is left.
  */
 export function cutEmailBody(
   text: string,
   max: number = MAX_INBOUND_BODY_LENGTH,
 ): { body: string; cut: boolean } {
   const body = typeof text === 'string' ? text : '';
-  const cap = unitCap(max);
-  if (body.length <= cap) return { body, cut: false };
-  const { fresh, quoted } = splitQuoted(body);
-  if (fresh.length >= cap) return { body: cutUnits(fresh, cap), cut: true };
-  return { body: fresh + cutUnits(quoted, cap - fresh.length), cut: true };
+  const cut = cutUnits(body, max);
+  return { body: cut, cut: cut.length < body.length };
 }

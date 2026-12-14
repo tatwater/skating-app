@@ -16,7 +16,7 @@ const casedName = (name: string) =>
     );
 
 const pad = fc.constantFrom('', ' ', '\t', ' \r\n ');
-const anyValue = fc.string({ unit: 'binary', maxLength: 40 });
+const anyValue = fc.string({ unit: 'binary', maxLength: 40, size: 'max' });
 
 /** One header that marks a machine on its own, with the class it marks. */
 const headerMarker: fc.Arbitrary<{ name: string; value: string; class: string }> = fc.oneof(
@@ -82,9 +82,13 @@ const senderMarker: fc.Arbitrary<{ from: string; class: string }> = fc.oneof(
 );
 
 /** Any other headers at all. */
-const otherHeaders = fc.dictionary(fc.string({ unit: 'binary', maxLength: 20 }), anyValue, {
-  maxKeys: 8,
-});
+const otherHeaders = fc.dictionary(
+  fc.string({ unit: 'binary', maxLength: 20, size: 'max' }),
+  anyValue,
+  {
+    maxKeys: 8,
+  },
+);
 
 const RANK = ['bounce', 'bulk', 'autoReply'];
 

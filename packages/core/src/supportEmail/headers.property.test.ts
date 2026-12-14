@@ -15,7 +15,7 @@ const UNSAFE = /[\p{Cc}\p{Cf}\p{Cs}\u2028\u2029]/u;
 
 /** Any string, with header-breaking characters dense in it. */
 const hostile = fc.oneof(
-  fc.string({ unit: 'binary', maxLength: 600 }),
+  fc.string({ unit: 'binary', maxLength: 600, size: 'max' }),
   fc.string({
     unit: fc.constantFrom(
       '\r',

@@ -4,7 +4,7 @@ import { MAX_EMAIL_ADDRESS_LENGTH, MAX_EMAIL_NAME_LENGTH } from '../textCaps';
 import { emailDomainOf, emailKeyOf, emailLocalOf, isOwnDomain, parseEmailAddress } from './address';
 
 /** Any string, lone surrogates and controls included. */
-const anyString = fc.string({ unit: 'binary', maxLength: 400 });
+const anyString = fc.string({ unit: 'binary', maxLength: 400, size: 'max' });
 
 /** Everything that must never sit inside an address or a name a parse returns. */
 const CONTROL = /[\p{Cc}\p{Cf}\p{Cs}\u2028\u2029]/u;
