@@ -1872,13 +1872,47 @@ describe('metrics.keepingUp', () => {
     expect(k.keepingUp.queueByDay[0]).toBeNull();
     expect(k.keepingUp.queueByDay[1]).toEqual({ oldestHours: 30, standard: 2, safety: 1 });
     // Support is PII, read by every staff member since the founder's ruling (B06): a moderator's
-    // read carries its half — here an empty queue, nothing recorded.
+    // read carries its half — here an Inbox that has never filed, so nothing recorded.
     expect(k.keepingUp.support).toEqual({
-      open: 0,
+      open: null,
       oldestOpenedAt: null,
       resolveSeason: null,
       depthByDay: k.days.map(() => null),
     });
+  });
+
+  test('the support queue now is not recorded until the Inbox has filed everything', async () => {
+    const t = harness();
+    const mod = await seedUser(t, 'mod', 'moderator');
+    await t.run(async (ctx) => {
+      await ctx.db.insert('supportTickets', {
+        category: 'bug',
+        status: 'open',
+        body: 'b',
+        createdAt: NOW - 2 * DAY,
+      });
+    });
+    const supportNow = async () => {
+      const support = (await mod.as.query(api.metrics.keepingUp, {})).keepingUp.support;
+      return { open: support?.open, oldestOpenedAt: support?.oldestOpenedAt };
+    };
+    // Before the backfill has run: the Inbox's count would leave the ticket out.
+    expect(await supportNow()).toEqual({ open: null, oldestOpenedAt: null });
+    await fileStored(t);
+    expect(await supportNow()).toEqual({ open: 1, oldestOpenedAt: NOW - 2 * DAY });
+    // A piece of the backfill parked for a person: the Inbox is unfinished again, so the same.
+    await t.run((ctx) =>
+      ctx.db.insert('jobFailures', {
+        job: 'inboxBackfill',
+        key: 'k',
+        attempts: 3,
+        errorClass: 'Error',
+        firstFailedAt: NOW - HOUR,
+        lastFailedAt: NOW - HOUR,
+        parkedAt: NOW - HOUR,
+      }),
+    );
+    expect(await supportNow()).toEqual({ open: null, oldestOpenedAt: null });
   });
 
   test('nothing recorded reads as not recorded, never as zero', async () => {

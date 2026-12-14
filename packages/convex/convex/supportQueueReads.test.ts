@@ -76,7 +76,21 @@ const NOTIF_PREFS = {
  */
 const HEAVY_BODY = '雪'.repeat(13_000);
 
+/**
+ * An admin, on a deployment whose Inbox has filed everything (its backfill done): Keeping up reads
+ * the queue now only then, and says not recorded before.
+ */
 async function seedAdmin(t: T): Promise<Id<'profiles'>> {
+  await t.run((ctx) =>
+    ctx.db.insert('inboxJobRuns', {
+      job: 'backfill',
+      phase: 'done',
+      cursor: null,
+      done: true,
+      startedAt: NOW - 400 * DAY,
+      updatedAt: NOW - 400 * DAY,
+    }),
+  );
   return t.run((ctx) =>
     ctx.db.insert('profiles', {
       clerkUserId: 'adm',

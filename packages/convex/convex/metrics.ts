@@ -45,6 +45,7 @@ import { type QueryCtx, query } from './_generated/server';
 import { hasCapability, requireCapability } from './lib/auth';
 import { contributorsBetween, firstContributionAt } from './lib/contributions';
 import { SUPPORT_CATEGORIES, type SupportCategory } from './lib/enums';
+import { inboxPending } from './lib/inboxItems';
 import { accountsTotal, latestMetric, latestMetricIn, metricOverDays } from './lib/metricReads';
 import { flagBodyId, readOpenFlags } from './lib/openFlags';
 import { waitingTicketCount, waitingTicketItems } from './lib/supportItems';
@@ -179,11 +180,14 @@ export const keepingUp = query({
     if (hasCapability(viewer, 'inbox.support.read')) {
       // The queue now from the Inbox's own count and its oldest item (`lib/supportItems`): two small
       // rows, never the tickets, whose bodies weigh tens of kilobytes each — so the count is exact
-      // however long the queue grows.
-      const [oldestWaiting] = await waitingTicketItems(ctx, 1);
+      // however long the queue grows. Until the Inbox has filed everything (its backfill done, none
+      // of it parked) the count would leave tickets out, so both read as not recorded, never a
+      // number short of the queue.
+      const filed = !(await inboxPending(ctx));
+      const [oldestWaiting] = filed ? await waitingTicketItems(ctx, 1) : [];
       const depthRows = await metricOverDays(ctx, 'support_queue_depth', days);
       support = {
-        open: await waitingTicketCount(ctx),
+        open: filed ? await waitingTicketCount(ctx) : null,
         oldestOpenedAt: oldestWaiting?.filedAt ?? null,
         resolveSeason: sumRecorded(
           (await metricOverDays(ctx, 'support_time_to_resolution_h', days)).map((r) => r?.buckets),
