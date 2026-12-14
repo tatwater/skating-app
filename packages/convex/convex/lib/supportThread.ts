@@ -353,7 +353,9 @@ export const THREAD_MESSAGES = 100;
  * has none left (so a ticket with hundreds of notes takes several passes, never an orphaned note), and
  * the stage says "more" until every ticket is gone. A reply still settling goes with its row; its send
  * finds nothing and sends nothing. The audit rows stay (D62: the trail survives), holding only the
- * verbs' default reasons and the messages' ids.
+ * verbs' default reasons and the messages' ids. Its message page is counted in rows, not bytes, and
+ * is re-bounded by what a message can weigh in the same PR as the first writer of emailed messages on
+ * app tickets, which proves it on a backend.
  */
 export async function eraseTicketsOf(
   ctx: MutationCtx,
@@ -405,7 +407,7 @@ export async function eraseTicketsOf(
 export const EXPORT_TICKETS = 200;
 export const EXPORT_MESSAGES_READ = 400;
 /** What the support part of an export may read at its worst, inside the export's own read. */
-const EXPORT_SUPPORT_BUDGET = 8 * 1024 * 1024;
+export const EXPORT_SUPPORT_BUDGET = 8 * 1024 * 1024;
 
 /** A ticket as its filer's export carries it: their words, its state, and the replies they were sent. */
 export type ExportedTicket = {
@@ -438,9 +440,9 @@ export async function exportTicketsOf(
 ): Promise<{ tickets: ExportedTicket[]; capped: boolean }> {
   const budget = new ReadBudget(EXPORT_SUPPORT_BUDGET);
   // Through a concrete Clerk subject, so only app tickets (an emailed ticket has none, D430, and is
-  // not in a person's export, D439) — each charged at a ticket's worst.
+  // not in a person's export, D439) — each reserved at a ticket's worst, settled at what it weighs.
   const asked = Math.min(EXPORT_TICKETS + 1, budget.rows('supportTicket'));
-  const rows = await budget.take('supportTicket', asked, (n) =>
+  const rows = await budget.takeWeighed('supportTicket', asked, (n) =>
     ctx.db
       .query('supportTickets')
       .withIndex('by_clerk_user_created', (q) => q.eq('clerkUserId', clerkUserId))
@@ -452,19 +454,9 @@ export async function exportTicketsOf(
   let read = 0;
   const tickets: ExportedTicket[] = [];
   for (const t of rows.slice(0, EXPORT_TICKETS)) {
-    // One past the room, to learn whether the ticket holds more than this export reads of it.
-    const room = Math.min(EXPORT_MESSAGES_READ - read, budget.rows('supportMessage') - 1);
-    const messages =
-      room > 0
-        ? await budget.take('supportMessage', room + 1, (n) =>
-            ctx.db
-              .query('supportMessages')
-              .withIndex('by_ticket_created', (q) => q.eq('ticketId', t._id))
-              .take(n),
-          )
-        : [];
-    const kept = messages.slice(0, Math.max(0, room));
-    if (room <= 0 || messages.length > kept.length) capped = true;
+    const thread = await exportMessagesOf(ctx, budget, t._id, EXPORT_MESSAGES_READ - read);
+    const kept = thread.messages;
+    if (thread.capped) capped = true;
     read += kept.length;
     tickets.push({
       ticketId: t._id,
@@ -488,6 +480,75 @@ export async function exportTicketsOf(
     });
   }
   return { tickets, capped };
+}
+
+/** Where a ticket's export read stands: past this message, its ties on `createdAt` first or not. */
+type ExportCursor = { createdAt: number; creationTime: number; ties: boolean };
+
+/**
+ * Up to `n` of a ticket's messages, oldest first, past `after` (`by_ticket_created`, whose last key is
+ * `_creationTime`): the rest of its ties on `createdAt`, or those written later.
+ */
+function messagesPast(
+  ctx: QueryCtx,
+  ticketId: Id<'supportTickets'>,
+  after: ExportCursor | null,
+  n: number,
+): Promise<Doc<'supportMessages'>[]> {
+  return ctx.db
+    .query('supportMessages')
+    .withIndex('by_ticket_created', (q) => {
+      const ticket = q.eq('ticketId', ticketId);
+      if (after === null) return ticket;
+      return after.ties
+        ? ticket.eq('createdAt', after.createdAt).gt('_creationTime', after.creationTime)
+        : ticket.gt('createdAt', after.createdAt);
+    })
+    .take(n);
+}
+
+/**
+ * **One ticket's messages, as its filer's export reads them** (B06): oldest first, at most `limit`,
+ * a page at a time. Each page asks for what the budget can hold at a message's worst — an emailed
+ * one's 77 KiB — so no read can pass it, and is settled at what it really read
+ * (`ReadBudget.takeWeighed`), so a ticket of short notes and replies pages on while real bytes
+ * remain instead of stopping at the worst case's count. Each page asks one past its room, to learn
+ * whether the ticket holds more; `capped` when it does, or when the room ran out before that was
+ * known.
+ */
+export async function exportMessagesOf(
+  ctx: QueryCtx,
+  budget: ReadBudget,
+  ticketId: Id<'supportTickets'>,
+  limit: number,
+): Promise<{ messages: Doc<'supportMessages'>[]; capped: boolean }> {
+  const messages: Doc<'supportMessages'>[] = [];
+  let after: ExportCursor | null = null;
+  for (;;) {
+    const room = Math.min(limit - messages.length, budget.rows('supportMessage') - 1);
+    if (room <= 0) return { messages, capped: true };
+    const past = after;
+    const page = await budget.takeWeighed('supportMessage', room + 1, (n) =>
+      messagesPast(ctx, ticketId, past, n),
+    );
+    const kept = page.slice(0, room);
+    messages.push(...kept);
+    const last = kept.at(-1);
+    const next = page[room];
+    if (last !== undefined && next !== undefined) {
+      // More past this page: from its last message, through any ties it shares with the next.
+      after = {
+        createdAt: last.createdAt,
+        creationTime: last._creationTime,
+        ties: next.createdAt === last.createdAt,
+      };
+    } else if (after?.ties) {
+      // Its ties are read: on to the messages written after them.
+      after = { ...after, ties: false };
+    } else {
+      return { messages, capped: false };
+    }
+  }
 }
 
 /** The worst case of one message, for a caller sizing a read of them. */

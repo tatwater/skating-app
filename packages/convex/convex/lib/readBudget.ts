@@ -299,6 +299,33 @@ export class ReadBudget {
     return rows;
   }
 
+  /**
+   * **Up to `n` rows, settled at what they really weigh** (B06). Started only when `n` worst cases of
+   * `kind` fit every axis — reserved before the read, so the read can never pass the budget — and
+   * once it answers, charged each row's real size instead, the measure the backend and the test
+   * harness count a read by ({@link weighed}: `getDocumentSize`, which matches the backend's own
+   * calculation); the difference is handed back. For a read sized by a worst case few rows approach
+   * (a ticket's messages are sized for an emailed one's 20,000 characters and are mostly short
+   * notes), so a loop of pages sized by `rows` pages on while real bytes remain, and the bytes it
+   * really read never pass what the budget started with. A row past its kind's bound (written before
+   * its caps) is charged what it weighs, exactly, as {@link ReadBudget.measured} charges one; the
+   * balance may then go below zero, and nothing more is read. A read that throws is charged nothing,
+   * as there.
+   */
+  async takeWeighed<T>(kind: RowKind, n: number, read: (n: number) => Promise<T[]>): Promise<T[]> {
+    if (n <= 0) return [];
+    this.charge(kind, n);
+    this.call(n);
+    let charged = 0;
+    try {
+      const rows = await read(n);
+      for (const row of rows) charged += weighed(row);
+      return rows;
+    } finally {
+      this.left += n * ROW_MAX[kind] - charged;
+    }
+  }
+
   /** A `paginate` of up to `n` rows, charged as `take` is. `n` must be at least one. */
   async page<P extends { page: unknown[] }>(
     kind: RowKind,

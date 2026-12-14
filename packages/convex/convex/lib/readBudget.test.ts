@@ -1,7 +1,7 @@
 /**
  * The runtime checks every continuing job leans on: `ReadBudget.row` holds a row to the worst case
- * its page was sized for, `measured` charges a read as it really weighs, `sizePage` sizes that page,
- * and `traced` never lets a failed pass go quiet.
+ * its page was sized for, `measured` and `takeWeighed` charge a read as it really weighs, `sizePage`
+ * sizes that page, and `traced` never lets a failed pass go quiet.
  */
 import { getDocumentSize } from 'convex/values';
 import { afterEach, describe, expect, test, vi } from 'vitest';
@@ -115,6 +115,56 @@ describe('ReadBudget.measured', () => {
     release();
     expect(await first).toBe(row);
     expect(reads.bytes).toBe(DOC_MAX + 1 - getDocumentSize(row));
+  });
+});
+
+describe('ReadBudget.takeWeighed', () => {
+  /** A row that weighs about `bytes`. */
+  const rowOf = (bytes: number) => ({ text: 'x'.repeat(bytes) });
+
+  test('reserves every worst case before the read, then is charged what the rows weigh', async () => {
+    const reads = new ReadBudget(3 * ROW_MAX.supportMessage);
+    const rows = [rowOf(100), rowOf(2_000)];
+    const seen: number[] = [];
+    const got = await reads.takeWeighed('supportMessage', 3, async (n) => {
+      // While it reads, all three worst cases are held.
+      seen.push(n, reads.bytes);
+      return rows;
+    });
+    expect(got).toBe(rows);
+    expect(seen).toEqual([3, 0]);
+    const weight = rows.reduce((sum, r) => sum + getDocumentSize(r), 0);
+    expect(reads.bytes).toBe(3 * ROW_MAX.supportMessage - weight);
+  });
+
+  test('a read the worst cases do not fit throws before it runs, and asks nothing for none', async () => {
+    const reads = new ReadBudget(2 * ROW_MAX.supportMessage - 1);
+    const read = vi.fn(async () => [rowOf(10)]);
+    await expect(reads.takeWeighed('supportMessage', 2, read)).rejects.toThrow(OverBudget);
+    expect(read).not.toHaveBeenCalled();
+    expect(await reads.takeWeighed('supportMessage', 0, read)).toEqual([]);
+    expect(read).not.toHaveBeenCalled();
+    expect(reads.bytes).toBe(2 * ROW_MAX.supportMessage - 1);
+  });
+
+  test('a row past its bound is charged what it weighs; what follows sees nothing left', async () => {
+    const reads = new ReadBudget(ROW_MAX.verdict);
+    const row = rowOf(ROW_MAX.verdict * 2);
+    await expect(reads.takeWeighed('verdict', 1, async () => [row])).resolves.toEqual([row]);
+    expect(reads.bytes).toBe(ROW_MAX.verdict - getDocumentSize(row as never));
+    expect(reads.rows('verdict')).toBe(0);
+  });
+
+  test('a read that throws is charged nothing, and counts its call', async () => {
+    const reads = new ReadBudget();
+    await expect(
+      reads.takeWeighed('supportMessage', 4, async () => {
+        throw new Error('gone');
+      }),
+    ).rejects.toThrow('gone');
+    expect(reads.bytes).toBe(TX_BUDGET);
+    expect(reads.affordsCalls(TX_CALLS, TX_DOCS)).toBe(false);
+    expect(reads.affordsCalls(TX_CALLS - 1, TX_DOCS - 4)).toBe(true);
   });
 });
 
