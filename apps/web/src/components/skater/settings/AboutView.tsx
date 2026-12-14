@@ -128,7 +128,8 @@ export function AboutView({
             </li>
           ))}
         </ul>
-        {/* Everyone's door, signed in or not: the address lands in the same Support lane. */}
+        {/* Everyone's door, signed in or not. Held by Resend today; the Support lane once email-in
+            ships. */}
         <p data-slot="about-email" className="m-0 text-fg1 text-row leading-body">
           Questions or ideas? Email{' '}
           <a
