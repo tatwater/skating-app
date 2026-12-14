@@ -1,0 +1,396 @@
+import type { Meta, StoryObj } from '@storybook/react-vite';
+import type { ReactNode } from 'react';
+import { expect, fn, userEvent, waitFor, within } from 'storybook/test';
+
+import { expectNoSidewaysScroll, must } from '@/components/kit/storyKit';
+import { ThemePair } from '../../../../../../.storybook/theme';
+import { StoryTicketInspector, type StoryWrite } from './ticketBoard';
+import { forgetTicketDrafts } from './ticketDrafts';
+import {
+  APP_WITH_EMAIL,
+  EMAILED_ANSWERS,
+  EMAILED_AUTOMATED,
+  EMAILED_BANNED,
+  EMAILED_FAILED,
+  EMAILED_FAILED_HINT,
+  EMAILED_LONG,
+  EMAILED_NO_HINT,
+  EMAILED_NO_INBOUND,
+  EMAILED_OWN_ADDRESS,
+  EMAILED_OWN_DOMAIN,
+  EMAILED_RTL,
+  EMAILED_STRAY,
+  EMAILED_SUSPENDED,
+  SAM_ADDRESS,
+  SAM_EMAILED,
+} from './ticketFixtures';
+import type { TicketItem } from './ticketModel';
+
+/**
+ * A ticket that came by email, and an app ticket holding answers emailed back: the subject as the
+ * title, the sender (never a person's circle), the check, the hint, the folds, every mark an answer
+ * can carry, and the dock's lines — in both modes at the board's inspector size, and at a phone's.
+ *
+ * Every read sits inside one retry (`waitFor`), and each fold is read after it settles: a fold's
+ * panel grows on the motion tokens, so nothing is read from it mid-transition.
+ */
+const onWrite = fn(async (_write: StoryWrite) => true);
+
+const meta = {
+  title: 'Admin/Inbox/Handlers/Ticket/Email',
+  parameters: { layout: 'fullscreen' },
+  globals: { surface: 'admin' },
+  beforeEach: () => {
+    forgetTicketDrafts();
+    onWrite.mockReset();
+    onWrite.mockImplementation(async () => true);
+  },
+} satisfies Meta;
+
+export default meta;
+type Story = StoryObj<typeof meta>;
+
+const pair = (ui: () => ReactNode) => (
+  <ThemePair surface="admin" columns="one">
+    {ui}
+  </ThemePair>
+);
+const quads = (root: HTMLElement) => [...root.querySelectorAll<HTMLElement>('[data-theme-scope]')];
+const inspector = (item: TicketItem) =>
+  pair(() => <StoryTicketInspector item={item} onWrite={onWrite} />);
+const slot = (q: ParentNode, name: string) => q.querySelector<HTMLElement>(`[data-slot="${name}"]`);
+const slots = (q: ParentNode, name: string) => [
+  ...q.querySelectorAll<HTMLElement>(`[data-slot="${name}"]`),
+];
+
+const HINT_WARNING =
+  'Anyone can fake a sender, so don’t change anything on the account from an email alone.';
+const CHECK_FAILED = 'The sender check failed — treat this as unverified.';
+
+/**
+ * Sam's email: the subject as the title, the name beside the address under the mail glyph, the
+ * hint with its link into People and the check passed; the opening email once, its quoted history
+ * folded; Sam's answer marked as from this address; the dock's foot and its standing line.
+ */
+export const Emailed: Story = {
+  render: () => inspector(SAM_EMAILED),
+  play: async ({ canvasElement }) => {
+    for (const q of quads(canvasElement)) {
+      const s = within(q);
+      await waitFor(() => {
+        expect(
+          s.getByRole('heading', { name: 'Can’t sign in after changing phones' }),
+        ).toBeVisible();
+        const sender = must(slot(q, 'ticket-sender'));
+        expect(sender).toHaveTextContent(`Sam Ortiz ${SAM_ADDRESS}`);
+        // Not a person record: the glyph, never a circle.
+        expect(sender.querySelector('svg')).not.toBeNull();
+        expect(
+          must(slot(q, 'ticket-email-head')).querySelector('[role="img"][aria-label]'),
+        ).toBeNull();
+        const hint = must(slot(q, 'ticket-hint'));
+        expect(hint).toHaveTextContent(
+          `This address is on @sam’s account. ${HINT_WARNING} The sender check passed.`,
+        );
+        const link = within(hint).getByRole('link', { name: '@sam' });
+        expect(link).toHaveAttribute('href', '#/admin/people/p_sam');
+        // Inside the console: never a new tab.
+        expect(link).not.toHaveAttribute('target');
+        expect(slot(q, 'ticket-check-failed')).toBeNull();
+        // The opening email once, in the excerpt's place, labeled as emailed in.
+        expect(slot(q, 'ticket-body')).toBeNull();
+        const opening = must(q.querySelector<HTMLElement>('[data-opening]'));
+        expect(opening).toHaveTextContent('Emailed in');
+        expect(opening.querySelector('[data-slot="thread-message-glyph"]')).not.toBeNull();
+        expect(opening.querySelector('[data-slot="thread-message-face"]')).toBeNull();
+        // No account is attached to an emailed ticket: nothing to open in People.
+        expect(s.queryByRole('link', { name: /Open in People/ })).toBeNull();
+        expect(slot(q, 'ticket-user')).toHaveTextContent(
+          'They wrote in by email, so no account is attached to this ticket.',
+        );
+        expect(slot(q, 'ticket-related')).toBeNull();
+        // Sam's answer, through its reply link from the ticket's own address.
+        expect(slot(q, 'ticket-answered-here')).toHaveTextContent('Answered from this address');
+        // The dock: to the address, the foot, the standing line under the field.
+        expect(slot(q, 'reply-dock-to')).toHaveTextContent(`To ${SAM_ADDRESS}`);
+        expect(slot(q, 'reply-dock-foot')).toHaveTextContent(
+          'They can answer by replying to the email.',
+        );
+        expect(slot(q, 'ticket-email-cant-prove')).toHaveTextContent(
+          'Email can’t prove who’s writing.',
+        );
+        expect(slot(q, 'ticket-automated-sender')).toBeNull();
+      });
+      // The opening's quoted history: folded, its toggle drawn and saying so.
+      const opening = must(q.querySelector<HTMLElement>('[data-opening]'));
+      const toggle = within(opening).getByRole('button', { name: 'Show quoted text' });
+      await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+      await expect(opening).not.toHaveTextContent('It sent a code');
+      await userEvent.click(toggle);
+      await waitFor(() => {
+        const open = within(opening).getByRole('button', { name: 'Hide quoted text' });
+        expect(open).toHaveAttribute('aria-expanded', 'true');
+        expect(must(slot(opening, 'ticket-quoted-text'))).toHaveTextContent('It sent a code');
+      });
+    }
+  },
+};
+
+/** The check failed and no account holds the address: the caution on its own, no hint line. */
+export const CheckFailed: Story = {
+  render: () => inspector(EMAILED_FAILED),
+  play: async ({ canvasElement }) => {
+    for (const q of quads(canvasElement)) {
+      await waitFor(() => {
+        expect(slot(q, 'ticket-check-failed')).toHaveTextContent(CHECK_FAILED);
+        expect(slot(q, 'ticket-hint')).toBeNull();
+      });
+    }
+  },
+};
+
+/** The check failed and the address is on an account: the caution in the hint, said once. */
+export const CheckFailedWithHint: Story = {
+  render: () => inspector(EMAILED_FAILED_HINT),
+  play: async ({ canvasElement }) => {
+    for (const q of quads(canvasElement)) {
+      await waitFor(() => {
+        const hint = must(slot(q, 'ticket-hint'));
+        expect(hint).toHaveTextContent(`${HINT_WARNING} ${CHECK_FAILED}`);
+        expect(hint).not.toHaveTextContent('The sender check passed.');
+        expect(slot(q, 'ticket-check-failed')).toBeNull();
+        expect(q.textContent?.split(CHECK_FAILED)).toHaveLength(2);
+      });
+    }
+  },
+};
+
+/** The address is on a suspended account. */
+export const HintSuspended: Story = {
+  render: () => inspector(EMAILED_SUSPENDED),
+  play: async ({ canvasElement }) => {
+    for (const q of quads(canvasElement)) {
+      await waitFor(() =>
+        expect(slot(q, 'ticket-hint')).toHaveTextContent(
+          `This address is on @sam’s account, which is suspended. ${HINT_WARNING}`,
+        ),
+      );
+    }
+  },
+};
+
+/** The address is on a banned account. */
+export const HintBanned: Story = {
+  render: () => inspector(EMAILED_BANNED),
+  play: async ({ canvasElement }) => {
+    for (const q of quads(canvasElement)) {
+      await waitFor(() =>
+        expect(slot(q, 'ticket-hint')).toHaveTextContent(
+          `This address is on @sam’s account, which is banned. ${HINT_WARNING}`,
+        ),
+      );
+    }
+  },
+};
+
+/** No account holds the address: no line at all — never "no account found". */
+export const NoHint: Story = {
+  render: () => inspector(EMAILED_NO_HINT),
+  play: async ({ canvasElement }) => {
+    for (const q of quads(canvasElement)) {
+      await waitFor(() => {
+        expect(slot(q, 'ticket-sender')).toBeVisible();
+        expect(slot(q, 'ticket-hint')).toBeNull();
+        expect(slot(q, 'ticket-check-failed')).toBeNull();
+        expect(q).not.toHaveTextContent(/no account found/i);
+      });
+    }
+  },
+};
+
+/** A reply link for a conversation that's gone; no subject and no name: the address alone. */
+export const Stray: Story = {
+  render: () => inspector(EMAILED_STRAY),
+  play: async ({ canvasElement }) => {
+    for (const q of quads(canvasElement)) {
+      await waitFor(() => {
+        expect(slot(q, 'ticket-stray')).toHaveTextContent(
+          'Sent to a conversation we no longer have.',
+        );
+        expect(slot(q, 'ticket-subject')).toBeNull();
+        expect(slot(q, 'ticket-sender')).toHaveTextContent(SAM_ADDRESS);
+        expect(slot(q, 'ticket-sender-name')).toBeNull();
+      });
+    }
+  },
+};
+
+/**
+ * Every way an answer comes back: from a different address (and where replies still go), its own
+ * check failed, cut to fit with what wasn't kept, a bounce and an auto-reply each folded under its
+ * line, and a chain match with no mark.
+ */
+export const Answers: Story = {
+  render: () => inspector(EMAILED_ANSWERS),
+  play: async ({ canvasElement }) => {
+    for (const q of quads(canvasElement)) {
+      await waitFor(() => {
+        const different = must(slot(q, 'ticket-different'));
+        expect(different).toHaveTextContent('From a different address');
+        expect(different).toHaveTextContent(`Replies still go to ${SAM_ADDRESS}.`);
+        const from = must(different.closest<HTMLElement>('[data-slot="ticket-inbound"]'));
+        expect(from).toHaveTextContent('alex@example.test');
+        expect(slot(q, 'ticket-message-check-failed')).toHaveTextContent(CHECK_FAILED);
+        expect(slot(q, 'ticket-email-cut')).toHaveTextContent('This email was cut to fit.');
+        expect(slot(q, 'ticket-attachments')).toHaveTextContent(
+          '3 attachments weren’t kept: photo.heic (image), notes.pdf (PDF), log.bin (file)',
+        );
+        const [bounce, auto] = slots(q, 'ticket-automated');
+        expect(bounce).toHaveAttribute('data-automated', 'bounce');
+        expect(bounce).toHaveTextContent('This reply bounced — the address may be wrong or full.');
+        expect(auto).toHaveAttribute('data-automated', 'autoReply');
+        expect(auto).toHaveTextContent('An automatic reply came back.');
+        // Folded: the line, and the toggle; never the email's words until asked.
+        expect(bounce).not.toHaveTextContent('Delivery to the following recipient failed');
+        // Only an answer through its reply link from here is marked (the failed check's and the
+        // cut one); the opening, the chain match and the automated ones carry no mark.
+        expect(slots(q, 'ticket-answered-here')).toHaveLength(2);
+      });
+      const bounce = must(slots(q, 'ticket-automated')[0]);
+      const toggle = within(bounce).getByRole('button', { name: 'Show the email' });
+      await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+      await userEvent.click(toggle);
+      await waitFor(() => {
+        expect(within(bounce).getByRole('button', { name: 'Hide the email' })).toHaveAttribute(
+          'aria-expanded',
+          'true',
+        );
+        expect(bounce).toHaveTextContent('Delivery to the following recipient failed');
+      });
+      await expectNoSidewaysScroll(must(q.querySelector<HTMLElement>('[data-pane="inspector"]')));
+    }
+  },
+};
+
+/** An app ticket holding emailed answers: drawn the same way; replies go to the account's address. */
+export const AppTicketAnswers: Story = {
+  render: () => inspector(APP_WITH_EMAIL),
+  play: async ({ canvasElement }) => {
+    for (const q of quads(canvasElement)) {
+      await waitFor(() => {
+        expect(slots(q, 'ticket-inbound')).toHaveLength(2);
+        expect(slot(q, 'ticket-answered-here')).toHaveTextContent('Answered from this address');
+        expect(slot(q, 'ticket-different')).toHaveTextContent(
+          'Replies still go to the account’s address.',
+        );
+        // An app ticket: no email head, no standing line, and the person as ever.
+        expect(slot(q, 'ticket-email-head')).toBeNull();
+        expect(slot(q, 'ticket-email-cant-prove')).toBeNull();
+        expect(slot(q, 'reply-dock-to')).toHaveTextContent('To Rob Tremblay');
+        expect(slot(q, 'reply-dock-foot')).toHaveTextContent(
+          'They can answer by replying to the email.',
+        );
+      });
+    }
+  },
+};
+
+/** No inbound address on the deployment: the foot says their answer isn't read, as before. */
+export const AnswersNotRead: Story = {
+  render: () => inspector(EMAILED_NO_INBOUND),
+  play: async ({ canvasElement }) => {
+    for (const q of quads(canvasElement)) {
+      await waitFor(() =>
+        expect(slot(q, 'reply-dock-foot')).toHaveTextContent('Their answer by email isn’t read.'),
+      );
+    }
+  },
+};
+
+/** The sender looks automated: said right above Send, which still sends. */
+export const AutomatedSender: Story = {
+  render: () => inspector(EMAILED_AUTOMATED),
+  play: async ({ canvasElement }) => {
+    const q = must(quads(canvasElement)[0]);
+    const s = within(q);
+    await waitFor(() => {
+      const notices = must(slot(q, 'reply-dock-notices'));
+      expect(notices.lastElementChild).toHaveTextContent('This looks like an automated sender');
+    });
+    await userEvent.type(s.getByRole('textbox', { name: 'Your reply' }), 'Thanks.');
+    await userEvent.click(s.getByRole('button', { name: /Send reply/ }));
+    await waitFor(() => expect(onWrite).toHaveBeenCalledWith({ act: 'reply', text: 'Thanks.' }));
+  },
+};
+
+/** It came from the viewer's own address: the refusal said once, no dock and no Resolve. */
+export const OwnAddress: Story = {
+  render: () => inspector(EMAILED_OWN_ADDRESS),
+  play: async ({ canvasElement }) => {
+    for (const q of quads(canvasElement)) {
+      await waitFor(() => {
+        const refusals = slots(q, 'ticket-refusal');
+        expect(refusals).toHaveLength(1);
+        expect(refusals[0]).toHaveTextContent(
+          'This came from your own email address, so another staff member handles it.',
+        );
+        expect(within(q).queryByRole('textbox')).toBeNull();
+        expect(within(q).queryByRole('button', { name: /Resolve/ })).toBeNull();
+      });
+    }
+  },
+};
+
+/** Its address is one of ours: Reply refused in place, the note and Resolve still there. */
+export const OwnDomain: Story = {
+  render: () => inspector(EMAILED_OWN_DOMAIN),
+  play: async ({ canvasElement }) => {
+    for (const q of quads(canvasElement)) {
+      await waitFor(() => {
+        expect(slot(q, 'ticket-refusal')).toHaveTextContent('This address is one of ours');
+        expect(slot(q, 'reply-dock')).toHaveAttribute('data-mode', 'note');
+        expect(within(q).queryByRole('button', { name: 'Reply by email' })).toBeNull();
+        expect(within(q).getByRole('textbox', { name: 'Your note' })).toBeVisible();
+      });
+    }
+  },
+};
+
+/**
+ * Right-to-left: the subject, the name and the opening email read right to left, isolated from
+ * what is around them; an answer that changes direction inside it stays left to right.
+ */
+export const RightToLeft: Story = {
+  render: () => inspector(EMAILED_RTL),
+  play: async ({ canvasElement }) => {
+    for (const q of quads(canvasElement)) {
+      await waitFor(() => {
+        const subject = must(slot(q, 'ticket-subject'));
+        expect(subject).toHaveAttribute('dir', 'auto');
+        expect(getComputedStyle(subject).direction).toBe('rtl');
+        expect(getComputedStyle(subject).unicodeBidi).toBe('isolate');
+        expect(must(slot(q, 'ticket-sender-name')).tagName).toBe('BDI');
+        const [opening, mixed] = slots(q, 'ticket-inbound').map((m) =>
+          must(m.querySelector<HTMLElement>('[data-slot="thread-message-body"]')),
+        );
+        expect(getComputedStyle(must(opening)).direction).toBe('rtl');
+        expect(getComputedStyle(must(mixed)).direction).toBe('ltr');
+        expect(getComputedStyle(must(mixed)).unicodeBidi).toBe('isolate');
+      });
+    }
+  },
+};
+
+/** A long subject and a long address at a phone's width: they wrap, nothing goes sideways. */
+export const LongAtPhone: Story = {
+  render: () =>
+    pair(() => (
+      <StoryTicketInspector item={EMAILED_LONG} onWrite={onWrite} width={360} height={800} narrow />
+    )),
+  play: async ({ canvasElement }) => {
+    for (const q of quads(canvasElement)) {
+      await waitFor(() => expect(slot(q, 'ticket-subject')).toBeVisible());
+      await expectNoSidewaysScroll(must(q.querySelector<HTMLElement>('[data-pane="inspector"]')));
+    }
+  },
+};

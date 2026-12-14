@@ -21,6 +21,7 @@ import { PersonLockup } from '@/components/kit/person-lockup';
 import { ReplyDock, type ReplyDockMode } from '@/components/kit/reply-dock';
 import { Section } from '@/components/kit/section-slug';
 import { ThreadEvent, ThreadMessage } from '@/components/kit/thread-message';
+import { PersonName } from '@/components/PersonName';
 import { ageInWords } from '@/lib/ages';
 import { cn } from '@/lib/utils';
 import {
@@ -36,14 +37,18 @@ import { shownName } from '../../blocks/shownName';
 import { TARGET_CHIP } from '../../words/inboxWords';
 import { dayMonth, dayTime } from '../Flag/flagFormat';
 import { FLAG_WORDS, REASON_HEAD } from '../Flag/flagWords';
+import { EmailHeadBlock, InboundMessage, MAIL } from './TicketEmail';
 import type { TicketDraft } from './ticketDrafts';
 import {
+  answersWords,
   askerName,
   askerShown,
   authorName,
   cutLine,
   type DockMode,
   dockModeOf,
+  dockTo,
+  emailHeadOf,
   headAge,
   headTitle,
   leversOf,
@@ -66,13 +71,15 @@ import type { TicketAct } from './useTicketWrites';
  *
  * - **Head** — *Support · ‹category›*, the age written out, *Open in People →* (live, never for
  *   someone gone).
- * - **The thread** — the ticket line (when, from where), then the ticket's own words and every note
- *   and reply oldest to newest: a note in the dashed staff box (*Note · staff only*), a reply with its
+ * - **The thread** — an emailed ticket's subject, sender and the lines about them (the failed check,
+ *   a reply link for a conversation gone, the account hint: `TicketEmail`), the ticket line (when,
+ *   from where), then the ticket's own words and every note, reply and email oldest to newest: a note in the dashed staff box (*Note · staff only*), a reply with its
  *   state — *Sending in 42 s* with its *Cancel* while it settles, *Sent*, *Canceled · never sent*,
  *   *Not sent* with why. Never anything that reads as sent unless the server said so. A thread the
  *   read cut short says how many of how many it shows, from the server's count.
  * - **The dock** — *Reply by email* / *Note*, under the thread like a mail client's (⌘⏎ sends): who
- *   it reaches, where a reply goes from and that their emailed answer isn't read.
+ *   it reaches, where a reply goes from and whether their emailed answer comes back here; on an
+ *   emailed ticket, that email proves nothing about who is writing, and an automated sender said.
  * - **The side** — *User* (who wrote in, their standing), *Related* (what else is open on them,
  *   linked), and the full-width *Resolve* (R) at its foot; a resolved ticket offers *Reopen*.
  *
@@ -212,17 +219,19 @@ function TicketHead({ item, now, personLink }: TicketViewProps) {
 // ── The thread ───────────────────────────────────────────────────────────────────────────────
 
 function Thread(props: TicketViewProps) {
-  const { item, timeZone } = props;
+  const { item, timeZone, personLink } = props;
   const levers = leversOf(item);
   const entries = threadOf(item);
   const cut = cutLine(item);
   const where = ticketWhere(item);
+  const email = emailHeadOf(item);
   const [first, ...rest] = entries;
   return (
     <div
       data-slot="ticket-thread"
       className="flex min-w-0 flex-col gap-(--space-4_5) px-gutter pt-(--space-4) pb-(--space-5)"
     >
+      {email !== null && <EmailHeadBlock head={email} personLink={personLink} />}
       <p
         data-slot="ticket-line"
         className="m-0 flex flex-col gap-(--space-1_5) text-kick leading-none font-medium tracking-kick text-fg3 uppercase"
@@ -275,11 +284,14 @@ function Entry({ entry, ...props }: TicketViewProps & { entry: ThreadEntry }) {
   switch (entry.kind) {
     case 'ticket': {
       const name = askerName(item);
+      // An emailed ticket's sender is an address, not a person: the mail glyph, never a circle.
+      const emailed = item.ticket.email !== null;
       return (
         <ThreadMessage
           data-slot="ticket-body"
-          name={name}
-          face={askerShown(item)}
+          name={emailed ? <PersonName>{name}</PersonName> : name}
+          face={emailed ? null : askerShown(item)}
+          {...(emailed && { glyph: MAIL, kicker: W.inbound })}
           at={dayTime(entry.at, timeZone)}
         >
           {entry.body}
@@ -294,21 +306,10 @@ function Entry({ entry, ...props }: TicketViewProps & { entry: ThreadEntry }) {
 }
 
 function Message({ message, ...props }: TicketViewProps & { message: TicketMessage }) {
-  const { timeZone, clock, onCancelReply, onRemoveNote, pending } = props;
+  const { item, timeZone, clock, onCancelReply, onRemoveNote, pending } = props;
   if (message.kind === 'inbound') {
-    // A placeholder until the thread draws answers emailed in: the sender's words under their
-    // address, never as a staff reply and never by "a former staffer", with no lever.
-    return (
-      <ThreadMessage
-        data-slot="ticket-inbound"
-        name={message.inbound?.fromEmail ?? W.inboundSender}
-        face={null}
-        kicker={W.inbound}
-        at={dayTime(message.createdAt, timeZone)}
-      >
-        {message.body}
-      </ThreadMessage>
-    );
+    // Words emailed in: under their address, never as a staff reply, with no lever.
+    return <InboundMessage item={item} message={message} timeZone={timeZone} />;
   }
   const name = authorName(message.author);
   const face = shownName(message.author);
@@ -386,16 +387,30 @@ function Dock({
   const levers = leversOf(item);
   const mode = dockModeOf(draft.mode, levers.modes);
   if (mode === null) return null;
-  const to = askerShown(item);
   const from = item.replyFrom;
   const blocked = item.replyBlocked;
+  const emailed = item.ticket.email !== null;
+  // What to know before sending: email proves nothing (an emailed ticket's), and a sender that looks
+  // automated — said above Send, which still sends.
+  const notices =
+    emailed || item.senderAutomated ? (
+      <>
+        {emailed && <Note data-slot="ticket-email-cant-prove">{W.emailCantProve}</Note>}
+        {item.senderAutomated && (
+          <span data-slot="ticket-automated-sender" className="text-assist leading-list text-warn">
+            {W.automatedSender}
+          </span>
+        )}
+      </>
+    ) : undefined;
   const modes: ReplyDockMode<DockMode>[] = levers.modes.map((m) =>
     m === 'reply'
       ? {
           id: 'reply',
           label: W.replyMode,
-          to: to === null ? W.toThem : W.to(to),
+          to: emailed ? <PersonName>{dockTo(item)}</PersonName> : dockTo(item),
           field: W.replyLabel,
+          ...(notices !== undefined && { notices }),
           foot:
             blocked !== null || from === null ? (
               <span
@@ -407,7 +422,7 @@ function Dock({
               </span>
             ) : (
               <>
-                {W.sentFrom(from)} {W.answersNotRead}
+                {W.sentFrom(from)} {answersWords(item)}
               </>
             ),
           send: W.sendReply,
@@ -445,9 +460,12 @@ function Dock({
 function UserBlock({ item, timeZone }: TicketViewProps) {
   const author = item.person;
   if (author === null) {
+    // An emailed ticket belongs to no account (D430): the hint in the head is all it says of one.
     return (
       <Section level={3} title={W.user} data-slot="ticket-user">
-        <p className="m-0 text-row leading-body text-fg3">{W.noProfile}</p>
+        <p className="m-0 text-row leading-body text-fg3">
+          {item.ticket.email !== null ? W.emailedNoAccount : W.noProfile}
+        </p>
       </Section>
     );
   }

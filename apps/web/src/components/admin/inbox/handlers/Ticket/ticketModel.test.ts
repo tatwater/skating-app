@@ -1,9 +1,21 @@
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 
+import { must } from '@/components/kit/storyKit';
+
 import {
+  APP_WITH_EMAIL,
+  EMAILED_ANSWERS,
+  EMAILED_BANNED,
+  EMAILED_FAILED,
+  EMAILED_FAILED_HINT,
+  EMAILED_NO_HINT,
+  EMAILED_NO_INBOUND,
+  EMAILED_STRAY,
+  EMAILED_SUSPENDED,
   EVERY_STATE,
   GONE,
+  inbound,
   KATE_FEEDBACK,
   LONG_THREAD,
   MANY_WHOLE,
@@ -12,18 +24,28 @@ import {
   OWN_TICKET,
   RESOLVED,
   ROB_APPEAL,
+  SAM_ADDRESS,
+  SAM_EMAILED,
   SETTLING_REPLY,
   TICKET_NOW,
   TICKET_TZ,
 } from './ticketFixtures';
 import {
+  answersWords,
   askerName,
   askerShown,
+  attachmentKind,
+  attachmentsLine,
   authorName,
   cutLine,
   dockModeOf,
+  dockTo,
+  emailHeadOf,
   type FailedWhy,
+  foldOf,
   headTitle,
+  hintText,
+  inboundView,
   leversOf,
   peopleTarget,
   type ReplyStatus,
@@ -113,6 +135,8 @@ describe('the thread', () => {
         opening,
         bodyCut: false,
         attachmentsDropped: [],
+        emailAuth: 'unknown' as const,
+        sender: 'unknown' as const,
       },
     });
     // An app ticket, unchanged: its body, then each message.
@@ -270,5 +294,221 @@ describe('the levers, from can alone', () => {
     expect(dockModeOf('note', ['reply', 'note'])).toBe('note');
     expect(dockModeOf('reply', ['note'])).toBe('note');
     expect(dockModeOf('reply', [])).toBeNull();
+  });
+});
+
+describe('an emailed ticket’s head', () => {
+  const WARN =
+    'Anyone can fake a sender, so don’t change anything on the account from an email alone.';
+
+  it('is nothing on an app ticket', () => {
+    expect(emailHeadOf(ROB_APPEAL)).toBeNull();
+  });
+
+  it('says the subject, the name beside the address, and the hint with the check passed', () => {
+    const head = must(emailHeadOf(SAM_EMAILED));
+    expect(head).toMatchObject({
+      subject: 'Can’t sign in after changing phones',
+      name: 'Sam Ortiz',
+      address: SAM_ADDRESS,
+      caution: false,
+      stray: false,
+    });
+    const hint = must(head.hint);
+    expect(hint.profileId).toBe('p_sam');
+    expect(hint.handle).toBe('@sam');
+    expect(hintText(hint)).toBe(
+      `This address is on @sam’s account. ${WARN} The sender check passed.`,
+    );
+  });
+
+  it('says a failed check once: in the hint when there is one, else on its own line', () => {
+    const alone = must(emailHeadOf(EMAILED_FAILED));
+    expect(alone.caution).toBe(true);
+    expect(alone.hint).toBeNull();
+    const inHint = must(emailHeadOf(EMAILED_FAILED_HINT));
+    expect(inHint.caution).toBe(false);
+    expect(hintText(must(inHint.hint))).toBe(
+      `This address is on @sam’s account. ${WARN} The sender check failed — treat this as unverified.`,
+    );
+  });
+
+  it('says a suspended or banned account, and an unknown check adds nothing', () => {
+    expect(hintText(must(emailHeadOf(EMAILED_SUSPENDED)?.hint))).toBe(
+      `This address is on @sam’s account, which is suspended. ${WARN} The sender check passed.`,
+    );
+    expect(hintText(must(emailHeadOf(EMAILED_BANNED)?.hint))).toBe(
+      `This address is on @sam’s account, which is banned. ${WARN} The sender check passed.`,
+    );
+    const unknown = {
+      ...SAM_EMAILED,
+      ticket: {
+        ...SAM_EMAILED.ticket,
+        email: { ...must(SAM_EMAILED.ticket.email), emailAuth: 'unknown' as const },
+      },
+    };
+    expect(hintText(must(emailHeadOf(unknown)?.hint))).toBe(
+      `This address is on @sam’s account. ${WARN}`,
+    );
+  });
+
+  it('names an account with no handle as an account', () => {
+    const email = must(SAM_EMAILED.ticket.email);
+    const bare = {
+      ...SAM_EMAILED,
+      ticket: {
+        ...SAM_EMAILED.ticket,
+        email: { ...email, account: { ...must(email.account), username: '' } },
+      },
+    };
+    const hint = must(emailHeadOf(bare)?.hint);
+    expect(hint.handle).toBe('an account');
+    expect(hintText(hint)).toBe(`This address is on an account. ${WARN} The sender check passed.`);
+  });
+
+  it('draws no hint line without a match, and a stray with neither subject nor name', () => {
+    expect(emailHeadOf(EMAILED_NO_HINT)).toMatchObject({ hint: null, caution: false });
+    expect(emailHeadOf(EMAILED_STRAY)).toMatchObject({
+      stray: true,
+      subject: null,
+      name: null,
+      address: SAM_ADDRESS,
+    });
+  });
+
+  it('shows a name only beside an address, and never the address twice', () => {
+    const email = must(SAM_EMAILED.ticket.email);
+    const withEmail = (over: Partial<typeof email>) => ({
+      ...SAM_EMAILED,
+      ticket: { ...SAM_EMAILED.ticket, email: { ...email, ...over } },
+    });
+    expect(emailHeadOf(withEmail({ fromEmail: null }))).toMatchObject({
+      name: null,
+      address: 'The sender',
+    });
+    expect(emailHeadOf(withEmail({ fromName: SAM_ADDRESS.toUpperCase() }))?.name).toBeNull();
+    expect(emailHeadOf(withEmail({ fromName: '   ', subject: '  ' }))).toMatchObject({
+      name: null,
+      subject: null,
+    });
+  });
+
+  it('names an emailed ticket’s sender by address in the thread and in the dock', () => {
+    expect(askerName(SAM_EMAILED)).toBe(SAM_ADDRESS);
+    expect(dockTo(SAM_EMAILED)).toBe(`To ${SAM_ADDRESS}`);
+    const email = must(SAM_EMAILED.ticket.email);
+    const none = {
+      ...SAM_EMAILED,
+      ticket: { ...SAM_EMAILED.ticket, email: { ...email, fromEmail: null } },
+    };
+    expect(askerName(none)).toBe('The sender');
+    expect(dockTo(none)).toBe('To the person who wrote in');
+    expect(dockTo(ROB_APPEAL)).toBe('To Rob Tremblay');
+    expect(dockTo(GONE)).toBe('To the person who wrote in');
+  });
+
+  it('says whether their emailed answer comes back', () => {
+    expect(answersWords(SAM_EMAILED)).toBe('They can answer by replying to the email.');
+    expect(answersWords(EMAILED_NO_INBOUND)).toBe('Their answer by email isn’t read.');
+  });
+});
+
+describe('an emailed message', () => {
+  const byId = (item: TicketItem, id: string) => {
+    const m = must(item.messages.find((x) => x.messageId === id));
+    return inboundView(item, must(m.inbound));
+  };
+
+  it('marks an answer through its reply link from the ticket’s address, and nothing else', () => {
+    expect(byId(SAM_EMAILED, 'm_in_answer').mark).toEqual({ kind: 'answeredHere' });
+    // The opening email is the conversation's own: no mark, and its check is the head's.
+    expect(byId(SAM_EMAILED, 'm_in_opening')).toMatchObject({
+      opening: true,
+      mark: null,
+      caution: false,
+      author: SAM_ADDRESS,
+    });
+    // A chain match, an unknown sender and automated mail carry no mark.
+    expect(byId(EMAILED_ANSWERS, 'm_in_chain').mark).toBeNull();
+    expect(byId(EMAILED_ANSWERS, 'm_in_bounce')).toMatchObject({ mark: null, automated: 'bounce' });
+    expect(byId(EMAILED_ANSWERS, 'm_in_auto')).toMatchObject({
+      mark: null,
+      automated: 'autoReply',
+    });
+    // An opening email with no address of its own reads the ticket's, else "The sender".
+    const bare = must(inbound('o', 0, 'x', { opening: true, fromEmail: null }).inbound);
+    expect(inboundView(SAM_EMAILED, bare).author).toBe(SAM_ADDRESS);
+    expect(inboundView(ROB_APPEAL, bare).author).toBe('The sender');
+    const unknown = inbound('u', 0, 'x', { sender: 'unknown' });
+    expect(inboundView(SAM_EMAILED, must(unknown.inbound)).mark).toBeNull();
+  });
+
+  it('flags a different address and says where replies still go', () => {
+    expect(byId(EMAILED_ANSWERS, 'm_in_different')).toMatchObject({
+      author: 'alex@example.test',
+      mark: { kind: 'different', repliesTo: `Replies still go to ${SAM_ADDRESS}.` },
+    });
+    expect(byId(APP_WITH_EMAIL, 'm_in_rob_other').mark).toEqual({
+      kind: 'different',
+      repliesTo: 'Replies still go to the account’s address.',
+    });
+    const email = must(SAM_EMAILED.ticket.email);
+    const none = {
+      ...SAM_EMAILED,
+      ticket: { ...SAM_EMAILED.ticket, email: { ...email, fromEmail: null } },
+    };
+    const different = must(inbound('d', 0, 'x', { sender: 'different', fromEmail: null }).inbound);
+    expect(inboundView(none, different)).toMatchObject({
+      author: 'The sender',
+      mark: { kind: 'different', repliesTo: 'Replies still go to the ticket’s own address.' },
+    });
+  });
+
+  it('says its own failed check, its cut and what was not kept', () => {
+    expect(byId(EMAILED_ANSWERS, 'm_in_failed').caution).toBe(true);
+    expect(byId(EMAILED_ANSWERS, 'm_in_cut')).toMatchObject({
+      cut: true,
+      attachments:
+        '3 attachments weren’t kept: photo.heic (image), notes.pdf (PDF), log.bin (file)',
+    });
+    expect(byId(SAM_EMAILED, 'm_in_answer')).toMatchObject({ cut: false, attachments: null });
+  });
+
+  it('names an attachment’s kind from its type', () => {
+    expect(attachmentKind('IMAGE/HEIC')).toBe('image');
+    expect(attachmentKind('application/pdf')).toBe('PDF');
+    expect(attachmentKind('video/mp4')).toBe('video');
+    expect(attachmentKind('audio/mpeg')).toBe('audio');
+    expect(attachmentKind(' text/csv ')).toBe('text');
+    expect(attachmentKind('')).toBe('file');
+    expect(attachmentsLine([])).toBeNull();
+    expect(attachmentsLine([{ filename: 'a.pdf', contentType: 'application/pdf', size: 1 }])).toBe(
+      '1 attachment wasn’t kept: a.pdf (PDF)',
+    );
+  });
+
+  it('folds the quoted history under the fresh words, and never folds an email to nothing', () => {
+    const body = 'Thanks!\n\nOn Sun, Sam wrote:\n> the old words\n> more';
+    const fold = foldOf(body);
+    // The attribution line goes with what it introduces.
+    expect(fold.fresh).toBe('Thanks!');
+    expect(fold.quoted).toBe('On Sun, Sam wrote:\n> the old words\n> more');
+    // Nothing quoted: the whole body. Nothing fresh: the whole body, unfolded.
+    expect(foldOf('Just words.')).toEqual({ fresh: 'Just words.', quoted: null });
+    expect(foldOf('> only a quote\n> here')).toEqual({
+      fresh: '> only a quote\n> here',
+      quoted: null,
+    });
+  });
+
+  it('keeps every word of the body across the fold', () => {
+    fc.assert(
+      fc.property(fc.string(), (body) => {
+        const { fresh, quoted } = foldOf(body);
+        if (quoted === null) return fresh === body;
+        // What the fold shows is the body less whitespace at the seam.
+        return body.replace(/\s+/gu, '') === `${fresh}${quoted}`.replace(/\s+/gu, '');
+      }),
+    );
   });
 });

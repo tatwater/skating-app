@@ -10,7 +10,7 @@ import { decidedRow, SARAH } from '../../list/inboxFixtures';
 import type { InboxItemView } from '../../list/inboxTypes';
 import { type StoryWrite, storyTicketRegistry, ticketRowOf } from './ticketBoard';
 import { forgetTicketDrafts } from './ticketDrafts';
-import { KATE_BUG, ROB_APPEAL, UNANSWERED } from './ticketFixtures';
+import { EMAILED_LONG, KATE_BUG, ROB_APPEAL, UNANSWERED } from './ticketFixtures';
 import type { TicketItem } from './ticketModel';
 
 /**
@@ -20,10 +20,11 @@ import type { TicketItem } from './ticketModel';
  */
 const onWrite = fn(async (_write: StoryWrite) => true);
 
-const ITEMS: TicketItem[] = [KATE_BUG, ROB_APPEAL];
+const ITEMS: TicketItem[] = [KATE_BUG, ROB_APPEAL, EMAILED_LONG];
 const ROWS = [
   ticketRowOf(KATE_BUG, '“Map blank after the update”'),
   ticketRowOf(ROB_APPEAL, '“Appeal: my suspension”'),
+  ticketRowOf(EMAILED_LONG, EMAILED_LONG.ticket.body),
 ];
 const BY_ID: Record<string, InboxItemView> = Object.fromEntries(
   ITEMS.map((i) => [i.itemId, i as unknown as InboxItemView]),
@@ -102,6 +103,44 @@ export const AppealAtPhone: Story = {
   play: async ({ canvasElement }) => {
     await handler(canvasElement);
     await within(detail(canvasElement)).findByRole('toolbar');
+    await expectNoSidewaysScroll(
+      must(canvasElement.querySelector<HTMLElement>('[data-slot="inbox-page"]')),
+    );
+  },
+};
+
+/**
+ * The list at a phone's width with an emailed ticket's row: its long subject and long address each
+ * cut to one line, the whole of each on hover and in the option's name, nothing sideways.
+ */
+export const EmailedRowAtPhone: Story = {
+  args: {
+    className: 'h-[50rem] w-[22.5rem]',
+    initialQuery: queryOf({ lane: 'support' }, true),
+  },
+  play: async ({ canvasElement }) => {
+    const subject = (EMAILED_LONG.ticket.email?.subject ?? '').trim();
+    const address = EMAILED_LONG.ticket.email?.fromEmail ?? '';
+    const row = await waitFor(() =>
+      must(
+        [...canvasElement.querySelectorAll<HTMLElement>('[data-slot="inbox-row"]')].find((r) =>
+          r.textContent?.includes(subject),
+        ),
+      ),
+    );
+    await waitFor(() => {
+      const title = must(row.querySelector<HTMLElement>('[data-slot="inbox-row-title"]'));
+      const sub = must(row.querySelector<HTMLElement>('[data-slot="inbox-row-sub"]'));
+      expect(title).toHaveAttribute('title', subject);
+      expect(title).toHaveAttribute('dir', 'auto');
+      expect(getComputedStyle(title).textOverflow).toBe('ellipsis');
+      expect(title.scrollWidth).toBeGreaterThan(title.clientWidth);
+      // No name came with it: the address, cut the same way.
+      expect(sub).toHaveAttribute('title', address);
+      expect(sub.scrollWidth).toBeGreaterThan(sub.clientWidth);
+      // The option's name is the whole of each, cut or not.
+      expect(row.textContent).toContain(address);
+    });
     await expectNoSidewaysScroll(
       must(canvasElement.querySelector<HTMLElement>('[data-slot="inbox-page"]')),
     );

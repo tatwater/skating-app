@@ -13,6 +13,7 @@ import {
   BAY_ROW,
   DRAWN_ROW,
   decidedRow,
+  EMAILED_ROW,
   FEEDBACK_ROW,
   MATT,
   NOW,
@@ -160,6 +161,28 @@ describe('a row, as the boards draw it', () => {
     expect(v.chips).toEqual([{ label: 'feedback', tone: 'default' }]);
     expect(v.title).toBe('“Love the depth bands. Could the bay outlines be a touch brighter?”');
     expect(v.sub).toBe('Kate Donovan');
+  });
+
+  it('an emailed ticket: its subject, else its first line, and the name else the address', () => {
+    const v = rowView(EMAILED_ROW, NOW);
+    expect(v.emailed).toBe(true);
+    expect(v.title).toBe(EMAILED_ROW.kind === 'ticket' ? EMAILED_ROW.email?.subject : null);
+    expect(v.sub).toBe(EMAILED_ROW.kind === 'ticket' ? EMAILED_ROW.email?.from : null);
+    const bare = {
+      ...EMAILED_ROW,
+      snippet: '\n  First line of the email\nSecond line',
+      email: { subject: null, from: 'sam@example.test' },
+    } as InboxRowView;
+    expect(rowView(bare, NOW)).toMatchObject({
+      title: 'First line of the email',
+      sub: 'sam@example.test',
+    });
+    const empty = { ...bare, snippet: '  ', email: { subject: null, from: null } } as InboxRowView;
+    expect(rowView(empty, NOW)).toMatchObject({ title: 'Untitled', sub: null });
+    // Decided, it is still a stranger's subject.
+    expect(rowView(decidedRow(EMAILED_ROW, MATT, D, 'resolved'), NOW).emailed).toBe(true);
+    // An app ticket is not.
+    expect(rowView(TICKET_ROW, NOW).emailed).toBe(false);
   });
 
   it('every Support tab has its own word, Feedback among them — none falls back to its key', () => {

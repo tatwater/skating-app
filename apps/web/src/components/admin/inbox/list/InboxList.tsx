@@ -11,12 +11,12 @@ import {
   useRef,
   useState,
 } from 'react';
-
 import { Badge } from '@/components/kit/badge';
 import { Button } from '@/components/kit/button';
 import { ListEnd } from '@/components/kit/list-end';
 import { RetryNote } from '@/components/kit/retry-note';
 import { SkeletonText } from '@/components/kit/skeleton';
+import { personNameClass } from '@/components/PersonName';
 import { KEYS_PASS_THROUGH } from '@/lib/keys';
 import { useLoadAhead } from '@/lib/loadAhead';
 import { cn } from '@/lib/utils';
@@ -585,10 +585,13 @@ function InboxRow({
         )}
         <span
           data-slot="inbox-row-title"
+          // A stranger's subject: one line, the whole of it on hover (and in the option's name).
+          {...(row.emailed && { dir: 'auto', title: row.title })}
           className={cn(
             'block min-w-0 text-body leading-(--lead-snug) font-medium',
             // Done or withdrawn: the quieter ink — never drawn as live content.
             row.done || row.withdrawn ? 'text-fg2' : 'text-fg1 in-data-selected:text-fg',
+            row.emailed && cn('truncate', personNameClass),
           )}
         >
           {row.title}
@@ -596,7 +599,11 @@ function InboxRow({
         {row.sub !== null && (
           <span
             data-slot="inbox-row-sub"
-            className="mt-(--space-0_5) block min-w-0 text-assist leading-list text-fg3 in-data-selected:text-fg2"
+            {...(row.emailed && { dir: 'auto', title: row.sub })}
+            className={cn(
+              'mt-(--space-0_5) block min-w-0 text-assist leading-list text-fg3 in-data-selected:text-fg2',
+              row.emailed && cn('truncate', personNameClass),
+            )}
           >
             {row.sub}
           </span>

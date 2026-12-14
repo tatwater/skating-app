@@ -264,6 +264,7 @@ export const TICKET_ROW: InboxRowView = {
   category: 'account',
   person: ROB,
   snippet: '“Appeal: my suspension”',
+  email: null,
 } as InboxRowView;
 
 /** A Feedback ticket's row: the Support lane's Feedback tab, from the skater app's dialog. */
@@ -274,6 +275,24 @@ export const FEEDBACK_ROW: InboxRowView = {
   category: 'feedback',
   person: KATE,
   snippet: '“Love the depth bands. Could the bay outlines be a touch brighter?”',
+  email: null,
+} as InboxRowView;
+
+/**
+ * An emailed ticket's row (B06): its subject as the title and the name the email carried under it —
+ * both a stranger's, and long enough to be cut at the narrowest width.
+ */
+export const EMAILED_ROW: InboxRowView = {
+  ...base('ticket3', 'support', 'other', 2 * H),
+  kind: 'ticket',
+  body: null,
+  category: 'other',
+  person: null,
+  snippet: 'Hi, I changed phones and now the app says my email is already in use.',
+  email: {
+    subject: `Can’t sign in after changing phones — ${'and the code never arrives '.repeat(4)}`,
+    from: `sam.${'ortiz'.repeat(12)}@subdomain.example.test`,
+  },
 } as InboxRowView;
 
 /** A row decided this week, as a lane's tail draws it. */
@@ -609,9 +628,12 @@ export const TICKET_ITEM = {
     context: null,
     resolvedAt: null,
     resolvedBy: null,
+    email: null,
   },
   messages: [],
   person: null,
+  answersByEmail: false,
+  senderAutomated: false,
 } as unknown as InboxItemView;
 
 /** A flag on a photo (2.7's kind; its handler's own fixtures are `handlers/Flag/photoFixtures`). */

@@ -66,6 +66,11 @@ export type RowView = {
   name: string;
   /** Its content was withdrawn by its author: drawn in the quiet ink, never as live content. */
   withdrawn: boolean;
+  /**
+   * An emailed ticket: its title is a stranger's subject and its sub-line their name or address —
+   * each kept to one line with the whole of it on hover, in its own direction, out of analytics.
+   */
+  emailed: boolean;
 };
 
 const ACRE_SQM = 4046.8564224;
@@ -107,7 +112,7 @@ const quoted = (text: string | null | undefined) =>
 /** The open row's own chips, title and sub-line, by kind. */
 function openFacts(
   row: InboxRowView,
-): Pick<RowView, 'chips' | 'title' | 'sub'> & { withdrawn?: boolean } {
+): Pick<RowView, 'chips' | 'title' | 'sub'> & { withdrawn?: boolean; emailed?: boolean } {
   const where = row.body?.name ?? null;
   switch (row.kind) {
     case 'flag': {
@@ -214,12 +219,29 @@ function openFacts(
         title: row.overName === null ? (row.body?.name ?? UNTITLED) : drawnOver(row.overName),
         sub: join(row.fromSkate && FROM_SKATE, row.drawer?.displayName),
       };
-    case 'ticket':
+    case 'ticket': {
+      const chips: RowChip[] = [{ label: TICKET_CHIP[row.category], tone: 'default' }];
+      if (row.email !== null) {
+        // An emailed ticket: its subject, else its words' first line (as an app ticket's), and
+        // under it the name the email carried, else its address.
+        const first =
+          row.snippet
+            .split('\n')
+            .find((l) => l.trim() !== '')
+            ?.trim() ?? '';
+        return {
+          chips,
+          title: row.email.subject ?? (first === '' ? UNTITLED : first),
+          sub: row.email.from,
+          emailed: true,
+        };
+      }
       return {
-        chips: [{ label: TICKET_CHIP[row.category], tone: 'default' }],
+        chips,
         title: row.snippet.trim() === '' ? UNTITLED : row.snippet,
         sub: row.person?.displayName ?? null,
       };
+    }
   }
 }
 
@@ -241,6 +263,7 @@ export function rowView(row: InboxRowView, now: number): RowView {
       done: false,
       name: facts.title.replace(/^[“"]/, ''),
       withdrawn: facts.withdrawn === true,
+      emailed: facts.emailed === true,
     };
   }
   // A decided row: its decision leads; the sub-line says where (and, for content, whose), then who
@@ -261,6 +284,7 @@ export function rowView(row: InboxRowView, now: number): RowView {
     done: true,
     name: facts.title.replace(/^[“"]/, ''),
     withdrawn: facts.withdrawn === true,
+    emailed: facts.emailed === true,
   };
 }
 

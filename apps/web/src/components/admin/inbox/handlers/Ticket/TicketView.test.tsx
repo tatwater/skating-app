@@ -10,8 +10,15 @@ import { InspectorProvider } from '../../../inspector/inspectorContext';
 import { TicketView, type TicketViewProps } from './TicketView';
 import type { TicketDraft } from './ticketDrafts';
 import {
+  APP_WITH_EMAIL,
   CANCEL_REFUSED,
   COLLEAGUE_SETTLING,
+  EMAILED_ANSWERS,
+  EMAILED_AUTOMATED,
+  EMAILED_FAILED,
+  EMAILED_NO_HINT,
+  EMAILED_OWN_DOMAIN,
+  EMAILED_STRAY,
   EVERY_STATE,
   GONE,
   KATE_FEEDBACK,
@@ -25,6 +32,8 @@ import {
   OWN_TICKET,
   RELATED_CAPPED,
   ROB_APPEAL,
+  SAM_ADDRESS,
+  SAM_EMAILED,
   SEED_TICKET,
   SUPPORT_FROM,
   TICKET_NOW,
@@ -149,6 +158,8 @@ describe('the thread', () => {
         opening: false,
         bodyCut: false,
         attachmentsDropped: [],
+        emailAuth: 'unknown',
+        sender: 'unknown',
       },
     });
     const { container } = draw({
@@ -413,5 +424,123 @@ describe('the dock', () => {
   it('wraps long words rather than pushing the pane sideways', () => {
     const { container } = draw({ item: LONG_WORDS });
     expect(slots(container, 'thread-message-body')[0]?.className).toMatch(/break-words/);
+  });
+});
+
+describe('an emailed ticket', () => {
+  it('heads the thread with its subject and its sender, under the mail glyph and never a circle', () => {
+    const { container } = draw({ item: SAM_EMAILED });
+    expect(
+      within(container).getByRole('heading', { name: 'Can’t sign in after changing phones' }),
+    ).toHaveAttribute('dir', 'auto');
+    const sender = must(slots(container, 'ticket-sender')[0]);
+    expect(sender).toHaveTextContent(`From Sam Ortiz ${SAM_ADDRESS}`);
+    expect(slots(container, 'ticket-sender-address')[0]?.tagName).toBe('BDI');
+    // The head's kicker still names the lane; nothing to open in People.
+    expect(container).toHaveTextContent('Support · other');
+    expect(within(container).queryByRole('link', { name: /Open in People/ })).toBeNull();
+    const opening = must(container.querySelector<HTMLElement>('[data-opening]'));
+    expect(opening.querySelector('[data-slot="thread-message-glyph"]')).not.toBeNull();
+    expect(opening.querySelector('[data-slot="thread-message-face"]')).toBeNull();
+    expect(slots(container, 'ticket-body')).toHaveLength(0);
+  });
+
+  it('links the hint’s handle to the person’s People record, in the console', () => {
+    const { container } = draw({ item: SAM_EMAILED });
+    const hint = must(slots(container, 'ticket-hint')[0]);
+    const link = within(hint).getByRole('link', { name: '@sam' });
+    expect(link).toHaveAttribute('href', '/admin/people/p_sam');
+    expect(link).not.toHaveAttribute('target');
+    expect(hint).toHaveTextContent('The sender check passed.');
+  });
+
+  it('draws no hint without a match, the caution alone when the check failed, and a stray mark', () => {
+    expect(slots(draw({ item: EMAILED_NO_HINT }).container, 'ticket-hint')).toHaveLength(0);
+    const failed = draw({ item: EMAILED_FAILED }).container;
+    expect(slots(failed, 'ticket-check-failed')[0]).toHaveTextContent(
+      'The sender check failed — treat this as unverified.',
+    );
+    const stray = draw({ item: EMAILED_STRAY }).container;
+    expect(slots(stray, 'ticket-stray')[0]).toHaveTextContent(
+      'Sent to a conversation we no longer have.',
+    );
+    expect(slots(stray, 'ticket-subject')).toHaveLength(0);
+  });
+
+  it('folds quoted history closed, and opens it on the toggle', () => {
+    const { container } = draw({ item: SAM_EMAILED });
+    const opening = must(container.querySelector<HTMLElement>('[data-opening]'));
+    const toggle = within(opening).getByRole('button', { name: 'Show quoted text' });
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    expect(opening).not.toHaveTextContent('It sent a code');
+    fireEvent.click(toggle);
+    expect(within(opening).getByRole('button', { name: 'Hide quoted text' })).toHaveAttribute(
+      'aria-expanded',
+      'true',
+    );
+    expect(opening).toHaveTextContent('It sent a code');
+  });
+
+  it('says each answer’s marks, and folds a bounce and an auto-reply under their lines', () => {
+    const { container } = draw({ item: EMAILED_ANSWERS });
+    expect(slots(container, 'ticket-different')[0]).toHaveTextContent(
+      `From a different addressReplies still go to ${SAM_ADDRESS}.`,
+    );
+    expect(slots(container, 'ticket-message-check-failed')).toHaveLength(1);
+    expect(slots(container, 'ticket-email-cut')[0]).toHaveTextContent('This email was cut to fit.');
+    expect(slots(container, 'ticket-attachments')[0]).toHaveTextContent(
+      '3 attachments weren’t kept',
+    );
+    const [bounce, auto] = slots(container, 'ticket-automated');
+    expect(bounce).toHaveTextContent('This reply bounced — the address may be wrong or full.');
+    expect(auto).toHaveTextContent('An automatic reply came back.');
+    expect(bounce).not.toHaveTextContent('Delivery to the following recipient failed');
+    fireEvent.click(within(must(bounce)).getByRole('button', { name: 'Show the email' }));
+    expect(bounce).toHaveTextContent('Delivery to the following recipient failed');
+  });
+
+  it('draws an app ticket’s emailed answers the same way, its replies to the account', () => {
+    const { container } = draw({ item: APP_WITH_EMAIL });
+    expect(slots(container, 'ticket-inbound')).toHaveLength(2);
+    expect(slots(container, 'ticket-different')[0]).toHaveTextContent(
+      'Replies still go to the account’s address.',
+    );
+    expect(slots(container, 'ticket-email-head')).toHaveLength(0);
+    expect(slots(container, 'ticket-email-cant-prove')).toHaveLength(0);
+  });
+
+  it('docks a reply to the address, with the standing line and the foot for answers', () => {
+    const { container } = draw({ item: SAM_EMAILED });
+    expect(slots(container, 'reply-dock-to')[0]).toHaveTextContent(`To ${SAM_ADDRESS}`);
+    expect(slots(container, 'ticket-email-cant-prove')[0]).toHaveTextContent(
+      'Email can’t prove who’s writing. For anything about an account — deleting it, exporting data, changing the address, a suspension — point them to the app.',
+    );
+    expect(slots(container, 'reply-dock-foot')[0]).toHaveTextContent(
+      `Sent from ${SUPPORT_FROM}. They can answer by replying to the email.`,
+    );
+    expect(slots(container, 'ticket-automated-sender')).toHaveLength(0);
+    expect(slots(container, 'ticket-user')[0]).toHaveTextContent(
+      'They wrote in by email, so no account is attached to this ticket.',
+    );
+  });
+
+  it('says an automated sender above Send, and Send still sends', async () => {
+    const onReply = vi.fn();
+    const { container } = draw({
+      item: EMAILED_AUTOMATED,
+      draft: { text: 'Thanks.', mode: 'reply', sending: false },
+      onReply,
+    });
+    const notices = must(slots(container, 'reply-dock-notices')[0]);
+    expect(notices.lastElementChild).toHaveTextContent('This looks like an automated sender');
+    fireEvent.click(within(container).getByRole('button', { name: /Send reply/ }));
+    await act(async () => {});
+    expect(onReply).toHaveBeenCalledWith('Thanks.');
+  });
+
+  it('says the own-domain refusal in place, and offers only the note', () => {
+    const { container } = draw({ item: EMAILED_OWN_DOMAIN });
+    expect(slots(container, 'ticket-refusal')).toHaveLength(1);
+    expect(slots(container, 'reply-dock')[0]).toHaveAttribute('data-mode', 'note');
   });
 });
