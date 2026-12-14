@@ -65,7 +65,7 @@ export function KeepingUpStats({ data, now }: { data: KeepingUpData; now: number
         <StatTile
           key="open"
           label="Open flags"
-          value={openFlags.total}
+          value={openFlags.total.toLocaleString('en-US')}
           sub={openFlags.safety > 0 ? `${openFlags.safety} safety` : undefined}
         />
       )}
@@ -89,7 +89,7 @@ export function KeepingUpStats({ data, now }: { data: KeepingUpData; now: number
         <StatTile
           key="resolved"
           label="Flags resolved"
-          value={resolvedWeek.reduce((sum, n) => sum + n, 0)}
+          value={resolvedWeek.reduce((sum, n) => sum + n, 0).toLocaleString('en-US')}
           unit="this week"
           sub={medianPhrase(resolvedWeek) ?? undefined}
         />
@@ -101,7 +101,8 @@ export function KeepingUpStats({ data, now }: { data: KeepingUpData; now: number
         <StatTile
           key="tickets"
           label="Open tickets"
-          value={support.open}
+          // Exact however long the queue (the Inbox's own count), so it may well pass 1,000.
+          value={support.open.toLocaleString('en-US')}
           sub={
             support.oldestOpenedAt === null
               ? undefined
