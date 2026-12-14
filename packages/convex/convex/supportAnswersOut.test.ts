@@ -485,20 +485,101 @@ describe('an app ticket answered by email', () => {
     expect(senders.get(thread[1]?._id as Id<'supportMessages'>)).toBe('different');
   });
 
-  test('the per-ticket cap holds on an app ticket too', async () => {
+  test('at 49 an answer joins; at 50 the person’s next email opens an emailed ticket, and the app ticket is untouched', async () => {
     const w = await world();
     const ticketId = await w.appTicket();
-    const { mail } = await w.reply(ticketId);
-    await w.t.run((ctx) => ctx.db.patch(ticketId, { inboundCount: INBOUND_PER_TICKET_TOTAL }));
-    await w.t.mutation(internal.supportInbound.accept, {
-      emailId: 'em_full',
+    const { mail } = await w.reply(ticketId, 'Could you try again?');
+    const replyTo = mail?.reply_to as string;
+    // One real answer, then the thread brought to one short of its cap.
+    await w.answer({
+      emailId: 'em_a1',
       from: 'sam@example.test',
-      messageId: '<full@mail.example.test>',
-      token: String(mail?.reply_to ?? '').match(/-t-([a-z2-7]{26})@/)?.[1] ?? null,
-      strayTag: false,
+      to: replyTo,
+      messageId: '<a1@m.test>',
     });
-    const row = await w.t.run((ctx) => inboundByEmailId(ctx, 'em_full'));
-    expect(row).toMatchObject({ outcome: 'dropped', dropWhy: 'threadFull' });
+    await w.t.run((ctx) => ctx.db.patch(ticketId, { inboundCount: INBOUND_PER_TICKET_TOTAL - 1 }));
+    const at49 = await w.answer({
+      emailId: 'em_a49',
+      from: 'Sam <SAM@example.test>',
+      to: replyTo,
+      messageId: '<a49@m.test>',
+    });
+    expect(at49).toEqual({ outcome: 'threaded', ticketId, reopened: false });
+    expect((await w.ticket(ticketId)).inboundCount).toBe(INBOUND_PER_TICKET_TOTAL);
+    // Staff answer again on the full thread: still its reply address, threaded under the answer.
+    const again = await w.reply(ticketId, 'Thanks, one more thing?');
+    expect(again.mail?.reply_to).toBe(replyTo);
+    expect(again.mail?.headers?.['In-Reply-To']).toBe('<a49@m.test>');
+    const before = await w.ticket(ticketId);
+    const beforeThread = await w.messages(ticketId);
+
+    // An automated reply to the full thread is dropped; the person's email opens a ticket of its own.
+    await w.answer({
+      emailId: 'em_auto50',
+      from: 'sam@example.test',
+      to: replyTo,
+      messageId: '<ooo50@m.test>',
+      cls: 'autoReply',
+    });
+    expect(await w.t.run((ctx) => inboundByEmailId(ctx, 'em_auto50'))).toMatchObject({
+      outcome: 'dropped',
+      dropWhy: 'threadFull',
+    });
+    const at50 = await w.answer({
+      emailId: 'em_a50',
+      from: 'sam@example.test',
+      to: replyTo,
+      messageId: '<a50@m.test>',
+    });
+    if (at50.outcome !== 'ticket') throw new Error('not a new ticket');
+    const opened = await w.ticket(at50.ticketId);
+    // An emailed ticket from that address — a hint, never the account's: no subject, no profile.
+    expect(opened).toMatchObject({
+      origin: 'email',
+      fromEmail: 'sam@example.test',
+      inboundCount: 1,
+    });
+    expect(opened.userId).toBeUndefined();
+    expect(opened.clerkUserId).toBeUndefined();
+    expect(opened.strayToken).toBeUndefined();
+    expect(opened.threadToken).not.toBe(before.threadToken);
+    // The app ticket: not a field or a message changed.
+    expect(await w.ticket(ticketId)).toEqual(before);
+    expect(await w.messages(ticketId)).toEqual(beforeThread);
+  });
+
+  test('a staff reply on an emailed ticket whose sender is on an account goes to the ticket’s address, and writes no notice', async () => {
+    const w = await world();
+    // The skater's mirror, keyed, in another case — and their toggle on, so the filing tells them.
+    await w.t.mutation(internal.profiles.applyClerkMirrors, {
+      clerkUserId: 'skater',
+      email: 'SAM@Example.TEST',
+    });
+    await w.t.run((ctx) =>
+      ctx.db.patch(w.skater.id, { notificationPrefs: { ...PREFS, supportEmailReceived: true } }),
+    );
+    const filed = await w.answer({
+      emailId: 'em_matched',
+      from: 'Sam <sam@example.test>',
+      to: SUPPORT,
+      messageId: '<matched@m.test>',
+    });
+    if (filed.outcome !== 'ticket') throw new Error('not filed');
+    const notes = () =>
+      w.t.run((ctx) =>
+        ctx.db
+          .query('notifications')
+          .withIndex('by_user', (q) => q.eq('userId', w.skater.id))
+          .collect(),
+      );
+    expect((await notes()).map((n) => n.type)).toEqual(['support_email_received']);
+    const { mail, row } = await w.reply(filed.ticketId, 'We can help with that.');
+    expect(mail?.to).toBe('sam@example.test');
+    expect(row.status).toBe('sent');
+    // An emailed ticket's reply records no recipient: it always goes to `fromEmail`.
+    expect(row.recipientEmail).toBeUndefined();
+    expect((await notes()).map((n) => n.type)).toEqual(['support_email_received']);
+    expect((await w.ticket(filed.ticketId)).userId).toBeUndefined();
   });
 });
 

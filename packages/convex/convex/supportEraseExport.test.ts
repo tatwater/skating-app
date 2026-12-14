@@ -456,6 +456,42 @@ describe('the erase by address keys an account’s address as every reader does'
     expect(after.tickets).not.toContain(app);
   });
 
+  test('an account told of its emailed tickets: the erase takes tickets, messages and ledger rows, and the erase stage’s notifications drain takes the notice', async () => {
+    const w = await world();
+    await w.consent(w.skater.id, 'sam@example.test');
+    // Matched and told: the mirror keyed, the toggle on.
+    await w.t.run((ctx) =>
+      ctx.db.patch(w.skater.id, {
+        emailKey: 'sam@example.test',
+        notificationPrefs: { ...PREFS, supportEmailReceived: true },
+      }),
+    );
+    const first = await mailedIn(w, 'sam@example.test', 4);
+    vi.setSystemTime(NOW + 60_000);
+    const second = await mailedIn(w, 'Sam <SAM@example.test>', 5);
+    const notices = () =>
+      w.t.run((ctx) =>
+        ctx.db
+          .query('notifications')
+          .withIndex('by_user', (q) => q.eq('userId', w.skater.id))
+          .collect(),
+      );
+    expect((await notices()).map((n) => n.type)).toEqual([
+      'support_email_received',
+      'support_email_received',
+    ]);
+    await w.finalize();
+    const after = await w.t.run(async (ctx) => ({
+      tickets: (await ctx.db.query('supportTickets').collect()).map((r) => r._id),
+      messages: (await ctx.db.query('supportMessages').collect()).length,
+      ledger: (await ctx.db.query('supportInbound').collect()).length,
+    }));
+    expect(after.tickets).not.toContain(first);
+    expect(after.tickets).not.toContain(second);
+    expect(after).toEqual({ tickets: [], messages: 0, ledger: 0 });
+    expect(await notices()).toEqual([]);
+  });
+
   test('an account whose only recorded address keys to nothing erases no emailed ticket, and its app tickets still go', async () => {
     const w = await world();
     // A display-name form is not one plausible bare address: it keys to nothing, as a profile's

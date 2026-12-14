@@ -129,6 +129,8 @@ describe('every writer of profiles.email writes the key', () => {
     );
     expect(row?.email).toBe(' Ada@Example.TEST');
     expect(row?.emailKey).toBe('ada@example.test');
+    // A new account is born with the new toggle on: only rows from before it wait on the backfill.
+    expect(row?.notificationPrefs.supportEmailReceived).toBe(true);
   });
 
   test('consent.acceptTerms: a canceled deletion’s emptied row, re-introduced', async () => {
