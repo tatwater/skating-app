@@ -238,6 +238,7 @@ import type * as lib_stateSince from "../lib/stateSince.js";
 import type * as lib_statusTerms from "../lib/statusTerms.js";
 import type * as lib_stefanWindow from "../lib/stefanWindow.js";
 import type * as lib_storageBlobs from "../lib/storageBlobs.js";
+import type * as lib_supportDigest from "../lib/supportDigest.js";
 import type * as lib_supportThread from "../lib/supportThread.js";
 import type * as lib_supportWrites from "../lib/supportWrites.js";
 import type * as lib_textLengths from "../lib/textLengths.js";
@@ -552,6 +553,7 @@ declare const fullApi: ApiFromModules<{
   "lib/statusTerms": typeof lib_statusTerms;
   "lib/stefanWindow": typeof lib_stefanWindow;
   "lib/storageBlobs": typeof lib_storageBlobs;
+  "lib/supportDigest": typeof lib_supportDigest;
   "lib/supportThread": typeof lib_supportThread;
   "lib/supportWrites": typeof lib_supportWrites;
   "lib/textLengths": typeof lib_textLengths;
