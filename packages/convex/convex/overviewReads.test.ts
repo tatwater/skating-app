@@ -1871,8 +1871,14 @@ describe('metrics.keepingUp', () => {
     expect(k.keepingUp.resolveSeason).toEqual([1, 2, 0, 0, 0, 0, 0, 1]);
     expect(k.keepingUp.queueByDay[0]).toBeNull();
     expect(k.keepingUp.queueByDay[1]).toEqual({ oldestHours: 30, standard: 2, safety: 1 });
-    // Support is PII (D37): a moderator's read has none of it.
-    expect(k.keepingUp.support).toBeNull();
+    // Support is PII, read by every staff member since the founder's ruling (B06): a moderator's
+    // read carries its half — here an empty queue, nothing recorded.
+    expect(k.keepingUp.support).toEqual({
+      open: 0,
+      oldestOpenedAt: null,
+      resolveSeason: null,
+      depthByDay: k.days.map(() => null),
+    });
   });
 
   test('nothing recorded reads as not recorded, never as zero', async () => {
@@ -1886,9 +1892,10 @@ describe('metrics.keepingUp', () => {
     expect(k.keepingUp.queueByDay.every((d) => d === null)).toBe(true);
   });
 
-  test('an admin reads support: open tickets, the oldest, and the depth per day', async () => {
+  test('staff read support: open tickets, the oldest, and the depth per day, every category', async () => {
     const t = harness();
     const admin = await seedUser(t, 'adm', 'admin');
+    const mod = await seedUser(t, 'mod', 'moderator');
     await t.run(async (ctx) => {
       await ctx.db.insert('supportTickets', {
         category: 'bug',
@@ -1904,16 +1911,20 @@ describe('metrics.keepingUp', () => {
       });
     });
     await snapshot(t, 'support_queue_depth', TODAY, {
-      scalar: 2,
-      meta: { bug: 1, account: 1, other: 0 },
+      scalar: 4,
+      // Feedback (B06) is told like every category: a key left out would vanish from the tab.
+      meta: { bug: 1, account: 1, other: 0, feedback: 2, unknown: 5 },
     });
     await snapshot(t, 'support_time_to_resolution_h', TODAY, { buckets: [0, 1, 0, 0, 0, 0, 0, 0] });
-    const support = (await admin.as.query(api.metrics.keepingUp, {})).keepingUp.support;
-    expect(support?.open).toBe(2);
-    expect(support?.oldestOpenedAt).toBe(NOW - 2 * DAY);
-    expect(support?.resolveSeason).toEqual([0, 1, 0, 0, 0, 0, 0, 0]);
-    expect(support?.depthByDay.at(-1)).toEqual({ bug: 1, account: 1 });
-    expect(support?.depthByDay[0]).toBeNull();
+    for (const viewer of [admin, mod]) {
+      const support = (await viewer.as.query(api.metrics.keepingUp, {})).keepingUp.support;
+      expect(support?.open).toBe(2);
+      expect(support?.oldestOpenedAt).toBe(NOW - 2 * DAY);
+      expect(support?.resolveSeason).toEqual([0, 1, 0, 0, 0, 0, 0, 0]);
+      // Zeros and keys that are no category are left out.
+      expect(support?.depthByDay.at(-1)).toEqual({ bug: 1, account: 1, feedback: 2 });
+      expect(support?.depthByDay[0]).toBeNull();
+    }
   });
 
   test('a past season is drawn whole; before 1 October the window is empty', async () => {

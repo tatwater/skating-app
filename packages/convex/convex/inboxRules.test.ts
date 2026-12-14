@@ -62,17 +62,20 @@ const item = (over: Partial<Doc<'inboxItems'>> = {}) =>
 
 describe('who may act (rules 1–4)', () => {
   test('a member is refused every verb in requireCapability’s words', () => {
+    // Every verb's floor is a moderator, the ticket's four too since the founder's ruling (B06).
     for (const verb of VERBS) {
-      const role = ['reply', 'note', 'resolve', 'reopen'].includes(verb) ? 'admin' : 'moderator';
-      expect(whoRefusal(viewer('member'), item(), verb, false)).toBe(`Requires ${role} role`);
+      expect(whoRefusal(viewer('member'), item(), verb, false)).toBe('Requires moderator role');
     }
   });
 
-  test('a moderator is refused the admin verbs: support, and a restore or takedown approval', () => {
+  test('a moderator answers a ticket (B06), and is refused a restore or takedown approval', () => {
     const mod = viewer('moderator');
     for (const verb of ['reply', 'note', 'resolve'] as const) {
-      expect(whoRefusal(mod, item({ kind: 'ticket' }), verb, false)).toBe('Requires admin role');
+      expect(whoRefusal(mod, item({ kind: 'ticket' }), verb, false)).toBeNull();
     }
+    expect(
+      whoRefusal(mod, item({ kind: 'ticket', status: 'decided' }), 'reopen', false),
+    ).toBeNull();
     for (const requestKind of ['restore', 'takedown'] as const) {
       expect(whoRefusal(mod, item({ kind: 'request' }), 'approve', false, { requestKind })).toBe(
         'Requires admin role',
@@ -281,11 +284,12 @@ describe('the read’s answer is the write’s', () => {
         createdAt: Date.now(),
       }),
     );
-    await expect(
-      t.withIdentity({ subject: 'user_mod' }).mutation(api.support.resolve, { ticketId }),
-    ).rejects.toThrow(
-      whoRefusal(viewer('moderator'), item({ kind: 'ticket' }), 'resolve', false) as string,
+    await expect(asMember.mutation(api.support.resolve, { ticketId })).rejects.toThrow(
+      whoRefusal(viewer('member'), item({ kind: 'ticket' }), 'resolve', false) as string,
     );
+    // And a moderator, whom the rule lets through, is let through by the write (B06).
+    expect(whoRefusal(viewer('moderator'), item({ kind: 'ticket' }), 'resolve', false)).toBeNull();
+    await t.withIdentity({ subject: 'user_mod' }).mutation(api.support.resolve, { ticketId });
     void mod;
   });
 });

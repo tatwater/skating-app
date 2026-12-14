@@ -265,7 +265,7 @@ describe('staffTenure', () => {
 // ── Lanes and pages ──
 
 describe('people.lanes and people.listPage', () => {
-  test('a moderator’s lanes lack Appeals open; an admin’s carry it, counted in people', async () => {
+  test('every staff member’s lanes carry Appeals open, counted in people (B06)', async () => {
     const t = convexTest(schema, modules);
     await seed(t, 'mod', { role: 'moderator' });
     await seed(t, 'adm', { role: 'admin' });
@@ -283,11 +283,11 @@ describe('people.lanes and people.listPage', () => {
         }),
       );
     }
+    // Moderators read support since the founder's ruling of 2026-12-14, and the appeals with it.
     const mod = await as(t, 'mod').query(api.people.lanes, {});
-    expect(mod.lanes.map((l) => l.lane)).not.toContain('appeals');
-    await expect(as(t, 'mod').query(api.people.listPage, { lane: 'appeals' })).rejects.toThrow(
-      'only an admin',
-    );
+    expect(mod.lanes.find((l) => l.lane === 'appeals')?.count).toEqual({ count: 1, capped: false });
+    const modPage = await as(t, 'mod').query(api.people.listPage, { lane: 'appeals' });
+    expect(modPage.rows.map((r) => r.userId)).toEqual([skater]);
     const adm = await as(t, 'adm').query(api.people.lanes, {});
     expect(adm.lanes.find((l) => l.lane === 'appeals')?.count).toEqual({ count: 1, capped: false });
     const page = await as(t, 'adm').query(api.people.listPage, { lane: 'appeals' });
@@ -483,7 +483,8 @@ describe('people.person', () => {
     expect(
       (await as(t, 'mod').query(api.people.person, { userId: filer }))?.rights.flagsFiled,
     ).toEqual({ count: 2, capped: false });
-    expect(p?.open.appeals).toBeNull();
+    // A moderator reads appeals (B06): rob has none open.
+    expect(p?.open.appeals).toEqual([]);
     expect(p?.hidden).toMatchObject({ total: 1, capped: false });
     expect(p?.hidden.byKind.report).toBe(1);
     const verdicts = await as(t, 'mod').query(api.contentRecord.personVerdicts, {

@@ -89,7 +89,7 @@ export const CAPABILITIES = {
   'audit.read': read('moderator', 'The audit feed and every History panel: who did what, and why.'),
   'metrics.read': read(
     'moderator',
-    "The Overview's Metrics: counts and rollups, never a person. Support's half also needs inbox.support.read (PII, D37).",
+    "The Overview's Metrics: counts and rollups, never a person. Support's half also needs inbox.support.read (PII).",
   ),
   'console.colleagues': read(
     'moderator',
@@ -111,13 +111,16 @@ export const CAPABILITIES = {
     'Decide a corpus request. Restore and takedown also need body.remove (D48).',
   ),
   'inbox.drawnBody': write('moderator', "Approve or reject a skater's drawn body."),
+  // Every staff member reads and answers support (the founder, 2026-12-14, B06): D37's admin line
+  // no longer holds for the Support lane. What rides on the read moves with it: People's Appeals
+  // lane, the appeal text on a person's record, the Overview's support count, Metrics' support half.
   'inbox.support.read': read(
-    'admin',
-    'Support tickets carry PII: the submitter, their device, their words (D37).',
+    'moderator',
+    'Support tickets carry PII: the submitter, their device, their words. Staff only.',
   ),
   'inbox.support': write(
-    'admin',
-    'Assign, note, reply to and resolve a support ticket (PII, D37).',
+    'moderator',
+    'Note, reply to, resolve and reopen a support ticket (PII, staff only).',
   ),
 
   // ── Reports and other content ─────────────────────────────────────────────────────────────────
