@@ -310,8 +310,10 @@ export const broadcastToStaff = internalAction({
       return { recipients: out.recipients, sent: out.accepted, operator: true };
     }
     const sentTo = roles?.every((r) => r === 'admin') ? 'admins' : 'staff';
-    await recordStaffMail(ctx, kind, { recipients: staff.length, accepted: sent, ref, sentTo });
-    return { recipients: staff.length, sent };
+    // Meant for every staff member but those at the support address, who were never to be mailed.
+    const recipients = staff.length - skipped;
+    await recordStaffMail(ctx, kind, { recipients, accepted: sent, ref, sentTo });
+    return { recipients, sent };
   },
 });
 

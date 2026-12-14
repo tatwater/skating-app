@@ -111,6 +111,10 @@ beforeEach(() => {
           email_addresses: [{ id: 'e1', email_address: address }],
         });
       }
+      if (url.startsWith('https://exp.host/')) {
+        const messages = JSON.parse(String(init?.body)) as unknown[];
+        return Response.json({ data: messages.map((_, i) => ({ status: 'ok', id: `r${i}` })) });
+      }
       throw new Error(`unexpected fetch: ${url}`);
     }),
   );
@@ -1029,11 +1033,51 @@ describe('staff and operator mail never goes to the support address', () => {
     const w = await staff();
     const out = await broadcast(w);
     expect(sent.map((m) => m.to).sort()).toEqual(['admin@example.test', 'kim@example.test']);
-    expect(out).toEqual({ recipients: 5, sent: 2 });
+    // Meant for the five staff but the three at the support address, who are never mailed.
+    expect(out).toEqual({ recipients: 2, sent: 2 });
+    const [record] = await w.t.run((ctx) => ctx.db.query('staffEmails').collect());
+    expect(record).toMatchObject({ kind: 'supportDigest', recipients: 2, accepted: 2 });
     expect(console.warn).toHaveBeenCalledWith(SUPPORT_ADDRESS_SKIPPED_LOG);
     for (const call of vi.mocked(console.warn).mock.calls) {
       expect(String(call[0])).not.toContain('@');
     }
+  });
+
+  test('the test staff email is never sent to the support address; the presser’s push still goes, and its record counts no email', async () => {
+    const w = await world();
+    const pressTest = async (who: Awaited<ReturnType<typeof w.person>>) => {
+      const { mailId } = await who.as.mutation(api.machineryNotifications.sendTest, {});
+      await w.t.action(internal.machineryNotifications.deliverTest, { mailId, userId: who.id });
+      return w.t.run((ctx) => ctx.db.get(mailId)) as Promise<Doc<'staffEmails'>>;
+    };
+    const looped = await w.person('admin_loop', 'admin', { email: ' Support+Dev@Skate.Report' });
+    const record = await pressTest(looped);
+    expect(sent).toEqual([]);
+    expect(record).toMatchObject({ kind: 'test', recipients: 0, accepted: 0 });
+    expect(record.pending).toBeUndefined();
+    expect(console.warn).toHaveBeenCalledWith(SUPPORT_ADDRESS_SKIPPED_LOG);
+    // An address the test fetches from Clerk is held to the same rule.
+    const fetched = await w.person('admin_fetch', 'admin');
+    await w.t.run((ctx) =>
+      ctx.db.insert('pushTokens', {
+        userId: fetched.id,
+        token: 'ExponentPushToken[test-admin-fetch]',
+        platform: 'android',
+        createdAt: Date.now(),
+        lastSeenAt: Date.now(),
+      }),
+    );
+    clerkAddresses.admin_fetch = `support+dev-t-${token(4)}@skate.report`;
+    expect(await pressTest(fetched)).toMatchObject({
+      recipients: 0,
+      accepted: 0,
+      pushes: 1,
+      pushesOk: 1,
+    });
+    expect(sent).toEqual([]);
+    // Anyone else's test reaches them.
+    expect(await pressTest(w.admin)).toMatchObject({ recipients: 1, accepted: 1 });
+    expect(sent.map((m) => m.to)).toEqual(['admin@example.test']);
   });
 
   test('with email in off, nothing is the support address', async () => {

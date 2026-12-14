@@ -25,7 +25,8 @@
  *   {@link deliverTest} scheduled. A real send: nobody but the founder presses it on dev.
  * - **`deliverTest`** (internal action) — the push to the presser's own live tokens (`lib/expoPush`)
  *   and one email to their own address (`lib/resend`), the same transports a skater's notification
- *   goes through; its counts patched onto the test's record ({@link finishTest}). Never a skater.
+ *   goes through; its counts patched onto the test's record ({@link finishTest}). Never a skater,
+ *   and never the support address (B06: skipped and logged, as every staff mail's is).
  *
  * Every read is `machinery.read` (admin) and answers counts and kinds: nothing about a person (N2).
  *
@@ -72,6 +73,7 @@ import { dayTotalsOf, notificationDayOf } from './lib/notificationDays';
 import { sendEmail } from './lib/resend';
 import { recordStaffEmail, staffEmailCount } from './lib/staffEmails';
 import { literals } from './lib/validators';
+import { atSupportAddress, SUPPORT_ADDRESS_SKIPPED_LOG } from './operatorAlerts';
 
 /** Unparked queue rows `queue` counts at most, plus one to say *100+*. */
 export const QUEUE_CAP = 100;
@@ -459,6 +461,13 @@ export const deliverTest = internalAction({
         if (to) {
           await ctx.runMutation(internal.notificationDelivery.cacheEmail, { userId, email: to });
         }
+      }
+      // Never to the support address (B06), as no staff mail is: it would come back in as a
+      // ticket. Skipped and logged by class, the push half still sent, and the record counts no
+      // email — the presser reads that on *To staff*.
+      if (to && atSupportAddress(to)) {
+        console.warn(SUPPORT_ADDRESS_SKIPPED_LOG);
+        to = null;
       }
       if (to) {
         recipients = 1;
