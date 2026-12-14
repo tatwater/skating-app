@@ -1,7 +1,7 @@
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 
-import { LANES, MODERATOR_LANES, NOW, PENDING_LANES, ZERO_LANES } from '../list/inboxFixtures';
+import { LANES, NO_SUPPORT_LANES, NOW, PENDING_LANES, ZERO_LANES } from '../list/inboxFixtures';
 import {
   ageCountsFor,
   inboxRailCount,
@@ -67,7 +67,7 @@ describe('the sidebar', () => {
   });
 
   it('a lane the read leaves out reads as empty, never as missing', () => {
-    const [lanes] = sidebarGroups(MODERATOR_LANES, true);
+    const [lanes] = sidebarGroups(NO_SUPPORT_LANES, true);
     expect(lanes?.lanes.find((l) => l.id === 'support')).toMatchObject({ count: '0', dim: true });
   });
 
@@ -100,7 +100,7 @@ describe('the status bar’s facts', () => {
   it('reads Safety’s open count and today’s decided', () => {
     expect(statusFacts(LANES)).toEqual({ safety: 1, today: '3' });
     expect(statusFacts(PENDING_LANES)).toBeNull();
-    expect(statusFacts(MODERATOR_LANES)).toEqual({ safety: 1, today: '3' });
+    expect(statusFacts(NO_SUPPORT_LANES)).toEqual({ safety: 1, today: '3' });
     expect(statusFacts({ ...LANES, lanes: [] })).toEqual({ safety: 0, today: '3' });
   });
 });
@@ -197,6 +197,6 @@ describe('the age filter’s counts', () => {
     expect(ageCountsFor(PENDING_LANES, 'safety')).toBeUndefined();
     expect(ageCountsFor(undefined, 'safety')).toBeUndefined();
     expect(ageCountsFor(LANES, 'decided')).toBeUndefined();
-    expect(ageCountsFor(MODERATOR_LANES, 'support')).toBeUndefined();
+    expect(ageCountsFor(NO_SUPPORT_LANES, 'support')).toBeUndefined();
   });
 });

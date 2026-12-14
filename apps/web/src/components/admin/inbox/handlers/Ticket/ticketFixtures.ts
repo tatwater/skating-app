@@ -376,6 +376,28 @@ export const KATE_BUG = {
   related: { flags: [], capped: false },
 } as TicketItem;
 
+/**
+ * Kate's feedback, sent from the Feedback dialog on a lake's page: the web's context, with the page
+ * and the window it was sent from (no version: the build carried none).
+ */
+export const KATE_FEEDBACK = {
+  ...KATE_BUG,
+  itemId: id<'inboxItems'>('i_ticket_kate_feedback'),
+  facet: 'feedback',
+  ticket: {
+    ...KATE_BUG.ticket,
+    ticketId: id<'supportTickets'>('tk_kate_feedback'),
+    category: 'feedback',
+    body: 'Love the depth bands. Could the bay outlines be a touch brighter in dark mode?',
+    context: {
+      platform: 'web',
+      appVersion: 'web',
+      route: '/water/mascoma',
+      viewport: '1280x720',
+    },
+  },
+} as TicketItem;
+
 /** Related's list cut by the server: its last row says there are more, linking the Inbox. */
 export const RELATED_CAPPED = {
   ...ROB_APPEAL,

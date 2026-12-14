@@ -56,7 +56,10 @@ const QUEUE: FlagQueueDay[] = OLDEST_HOURS.map((oldestHours, i) => ({
   safety: OPEN[i]?.[1] ?? 0,
 }));
 
-/** Tickets open at any point of each day, by kind: a bug from Thursday, an appeal from Friday. */
+/**
+ * Tickets open at any point of each day, by kind: a bug from Thursday, an appeal from Friday, and
+ * a piece of feedback from yesterday.
+ */
 const DEPTH: Array<SupportCategory[]> = [
   [],
   [],
@@ -70,8 +73,8 @@ const DEPTH: Array<SupportCategory[]> = [
   [],
   [],
   ['bug'],
-  ['bug', 'account'],
-  ['bug', 'account'],
+  ['bug', 'account', 'feedback'],
+  ['bug', 'account', 'feedback'],
 ];
 
 const depthOf = (kinds: SupportCategory[]): Partial<Record<SupportCategory, number>> =>

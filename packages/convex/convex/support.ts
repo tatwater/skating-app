@@ -3,7 +3,11 @@
  * context (app version, platform, device, a recent Sentry event id) an email can't. `create` is open to
  * any signed-in user on **web and mobile** (the one Expo-touching Phase-07 bit — a submission path, not
  * the operator surface); appeals/reinstatement reuse this table via `category: 'account'` rather than a
- * new table. Reading/triaging the inbox is **admin-only** (PII — D37's admin line).
+ * new table. A Feedback ticket (`category: 'feedback'`, B06) is the skater web app's Feedback button
+ * filing through the same `create`: the same identity gate, the same five an hour, the same Inbox
+ * item. Reading and answering the inbox is staff's — every moderator and admin (`inbox.support.read`,
+ * `inbox.support`; moderators since the founder's ruling of 2026-12-14, B06, which lowered D37's
+ * admin line for the Support lane). Tickets carry PII, so nothing below staff reads one.
  *
  * **Answering one** (B01-5f, D284): a staffer adds a staff-only note, replies by email, resolves or
  * reopens — four writes behind `inbox.support`, each through the Inbox's one rule (`lib/inboxRules`:
@@ -12,9 +16,19 @@
  * answering as every Inbox decision does: its item, its audit row and the undo it offers. A reply is
  * stored `settling` and sent by `sendReply` once its window (`SETTLE_MS`) has run, re-reading the row;
  * `cancelReply` is its undo inside the window, through the undo engine. There is no assignee and no
- * "in progress" (D284): `assign` stays only for the old page until it goes.
+ * "in progress" (D284), and no write that sets either.
  */
 
+import {
+  isSupportRoute,
+  isSupportViewport,
+  MAX_FEEDBACK_LENGTH,
+  MAX_SUPPORT_BODY_LENGTH,
+  MAX_SUPPORT_CONTEXT_LABEL_LENGTH,
+  MAX_SUPPORT_SENTRY_EVENT_ID_LENGTH,
+  SUPPORT_REFUSAL_MESSAGES,
+  type SupportRefusalCode,
+} from '@skating/core';
 import { ConvexError, v } from 'convex/values';
 import { internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
@@ -28,6 +42,7 @@ import { assertInboxVerb } from './lib/inboxRules';
 import { SETTLE_MS } from './lib/notificationQueue';
 import { sendEmailOutcome } from './lib/resend';
 import { isSeedProfile } from './lib/seedPeople';
+import { noteNewSupportTicket } from './lib/supportDigest';
 import {
   bodyRefusal,
   clientKeyRefusal,
@@ -48,18 +63,51 @@ import {
 } from './lib/supportThread';
 import { removeNoteImpl, reopenTicketImpl, resolveTicketImpl } from './lib/supportWrites';
 import { runUndo, undoRowOf } from './lib/undo';
-import { literals } from './lib/validators';
+import { literals, supportContext } from './lib/validators';
 import { undoOfferAfterWrite } from './moderation';
 import { undoWriters } from './undo';
 
-/** Support-ticket body bounds — enough for a real report, capped so it stays an inbox row not an essay. */
-const MAX_BODY_LENGTH = 5000;
+/**
+ * A coded refusal (D268): the code to branch on, core's words to show. The web shows them as a toast;
+ * the phone app shows its own generic failure line until it is updated to read the code.
+ */
+function refuse(code: SupportRefusalCode): never {
+  throw new ConvexError({ code, message: SUPPORT_REFUSAL_MESSAGES[code] });
+}
+
+/** Whether an optional context string is absent or within `max` characters. */
+const within = (value: string | undefined, max: number) =>
+  value === undefined || value.length <= max;
+
+/**
+ * Whether what the client attached is the shape the row stores: a page that is a bare pathname, a
+ * screen size that is `<width>x<height>` (core's `isSupportRoute` / `isSupportViewport`), and the
+ * app version, platform, device model and Sentry event id each within core's cap. A validator says
+ * only "a string", so the shape is held here, before anything is written — and the row stays the
+ * size `ROW_MAX.supportTicket` budgets for.
+ */
+function contextFits(context: Doc<'supportTickets'>['context']): boolean {
+  if (context === undefined) return true;
+  const { route, viewport, appVersion, platform, deviceModel, sentryEventId } = context;
+  return (
+    (route === undefined || isSupportRoute(route)) &&
+    (viewport === undefined || isSupportViewport(viewport)) &&
+    within(appVersion, MAX_SUPPORT_CONTEXT_LABEL_LENGTH) &&
+    within(platform, MAX_SUPPORT_CONTEXT_LABEL_LENGTH) &&
+    within(deviceModel, MAX_SUPPORT_CONTEXT_LABEL_LENGTH) &&
+    within(sentryEventId, MAX_SUPPORT_SENTRY_EVENT_ID_LENGTH)
+  );
+}
 
 /**
  * Per-submitter abuse bound. `create` is deliberately status-blind (a banned user must be able to
  * appeal), so the boundary can't be `requireProfile` — it's *authenticated identity + a rate limit*.
  * Five tickets an hour is far above any honest use (a person filing a bug, then a follow-up) and caps
- * both table growth and the D38 operator-email fan-out at 5/hour/account.
+ * table growth at 5/hour/account. The one staff email still sent per ticket, a safety ticket's, mailed
+ * at once to every staff member, is bounded for the lane as a whole too — the filer picks the
+ * category — past which a safety ticket waits for the lane's email; every other ticket's mail is the
+ * lane's, at most one an hour however many arrive (`lib/supportDigest`), so no account's tickets set
+ * its pace.
  */
 const RATE_LIMIT_WINDOW_MS = 60 * 60 * 1000;
 const MAX_TICKETS_PER_WINDOW = 5;
@@ -77,28 +125,30 @@ const MAX_TICKETS_PER_WINDOW = 5;
  *    Clerk subject is stamped either way so the rate limit still binds them.
  *
  * On top of that, `MAX_TICKETS_PER_WINDOW` per submitter per hour bounds the abuse an authenticated
- * account can do. The client supplies auto-captured `context` (app version / platform / device /
- * recent Sentry event id) an email can't.
+ * account can do, every category together; past it the refusal is coded (`support_rate_limited`,
+ * core's `SUPPORT_REFUSAL_MESSAGES`), so the web's toast says the server's own words (the phone app
+ * shows its own generic failure line until it is updated to read the code). The client
+ * supplies auto-captured `context` (app version / platform / device / recent Sentry event id, and
+ * from the Feedback button the page's pathname and the screen's size) an email can't.
  */
 export const create = mutation({
   args: {
     category: literals(SUPPORT_CATEGORIES),
     body: v.string(),
-    context: v.optional(
-      v.object({
-        appVersion: v.optional(v.string()),
-        platform: v.optional(v.string()),
-        deviceModel: v.optional(v.string()),
-        sentryEventId: v.optional(v.string()),
-      }),
-    ),
+    // The schema's own shape (`lib/validators.supportContext`): a strict object, so a field the
+    // stored row lacks is refused here rather than written.
+    context: v.optional(supportContext),
   },
   handler: async (ctx, { category, body, context }) => {
     const identity = await ctx.auth.getUserIdentity();
     if (!identity) throw new ConvexError('Sign in to contact support');
     const trimmed = body.trim();
     if (trimmed.length === 0) throw new ConvexError('Please describe the issue');
-    if (trimmed.length > MAX_BODY_LENGTH) throw new ConvexError('Message is too long');
+    // Feedback holds its own, stricter cap (B06); every other category the ticket body's.
+    if (category === 'feedback' && trimmed.length > MAX_FEEDBACK_LENGTH)
+      refuse('feedback_too_long');
+    if (trimmed.length > MAX_SUPPORT_BODY_LENGTH) refuse('support_too_long');
+    if (!contextFits(context)) refuse('context_invalid');
     const profile = await getCurrentProfile(ctx);
     // This mutation gates on *identity*, not on `requireProfile` — deliberately, so a banned or
     // profile-less user can still write to support (an appeal is exactly what support is for). That
@@ -117,9 +167,8 @@ export const create = mutation({
         q.eq('clerkUserId', identity.subject).gte('createdAt', now - RATE_LIMIT_WINDOW_MS),
       )
       .take(MAX_TICKETS_PER_WINDOW);
-    if (recent.length >= MAX_TICKETS_PER_WINDOW) {
-      throw new ConvexError("You've sent several messages recently — we'll reply to those first");
-    }
+    // Every category together: Feedback, the Settings form and the phone's form share the five.
+    if (recent.length >= MAX_TICKETS_PER_WINDOW) refuse('support_rate_limited');
 
     const ticketId = await ctx.db.insert('supportTickets', {
       ...(profile ? { userId: profile._id } : {}),
@@ -133,20 +182,16 @@ export const create = mutation({
     // The Inbox's Support item for it (B01-5).
     await fileMember(ctx, ticketSource(ticketId), { now });
 
-    // Alert the founder on every new ticket (D38) — fire-and-forget; no-ops without Resend keys. Never
-    // for a fake person from the dev seed (D287): a seeded ticket must not send real mail.
+    // Tell staff (D38, amended 2026-12-14): a safety ticket at once (up to the lane's hourly bound),
+    // anything else in the lane's hourly email (`lib/supportDigest`). Never for a fake person from the dev seed (D287): a seeded
+    // ticket must not send real mail.
     if (isSeedProfile(identity.subject)) return ticketId;
-    await ctx.scheduler.runAfter(0, internal.operatorAlerts.send, {
-      subject: `New ${category} ticket`,
-      heading: `New support ticket · ${category}`,
-      lines: [
-        profile ? `From @${profile.username}` : 'From a signed-in user with no profile row yet',
-        trimmed.length > 200 ? `${trimmed.slice(0, 200)}…` : trimmed,
-      ],
-      // The ticket's own Inbox item (B01-5f: the old Support page is retired).
-      deepLinkPath: `/admin/inbox?item=ticket:${ticketId}`,
-      kind: 'supportTicket',
-      ref: `ticket:${ticketId}`,
+    await noteNewSupportTicket(ctx, {
+      ticketId,
+      category,
+      createdAt: now,
+      from: profile ? `From @${profile.username}` : 'From a signed-in user with no profile row yet',
+      body: trimmed,
     });
     return ticketId;
   },
@@ -421,7 +466,10 @@ export const cancelReply = mutation({
   },
 });
 
-/** Resolve a ticket (D37 — **admin-only**). Stamps `resolvedBy`/`resolvedAt` and closes it; audited. */
+/**
+ * Resolve a ticket — any staff member, moderators included (D429). Stamps `resolvedBy`/`resolvedAt`
+ * and closes it; audited.
+ */
 export const resolve = mutation({
   args: { ticketId: v.id('supportTickets') },
   handler: async (ctx, { ticketId }): Promise<SupportWriteResult> => {

@@ -463,8 +463,11 @@ export const Narrow: Story = {
   },
 };
 
-/** A moderator: no Support lane (D37). */
-export const Moderator: Story = {
+/**
+ * A viewer without support's read: no Support lane. No console role is one today (moderators and
+ * admins both read support), but the page still draws the case as no lane, never a zero.
+ */
+export const WithoutSupport: Story = {
   args: { canReadSupport: false },
   play: async ({ canvasElement }) => {
     const lanes = within(canvasElement).getByRole('navigation', { name: 'Inbox' });

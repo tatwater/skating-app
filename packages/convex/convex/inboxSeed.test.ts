@@ -653,8 +653,9 @@ describe('every step of the plan, as the script makes it', () => {
     // Statically, over the whole plan — not only the steps a run here reaches: the script makes a
     // person's step through `convex run --identity`, which finds public functions only.
     const steps = seedSteps();
-    // 121 at B01-5d, and B01-5f's note and reply on t-bug (`support:addNote`, `support:reply`).
-    expect(steps).toHaveLength(133);
+    // 121 at B01-5d, B01-5f's note and reply on t-bug (`support:addNote`, `support:reply`), and
+    // B06's Feedback ticket.
+    expect(steps).toHaveLength(134);
     const refused: string[] = [];
     for (const step of steps) {
       const why = unreachable(step.as, step.fn, await registered(step.fn));
@@ -771,7 +772,7 @@ describe('the seed, end to end', () => {
     // The merge-proof pair (B01-5d) adds four open items — its drawing, an access report on each of
     // its two sides, its bay ask — and its two seed lakes' approvals to the decided.
     expect(await lanesOf(t)).toEqual({
-      allOpen: 29,
+      allOpen: 30,
       decided: 15,
       lanes: {
         safety: { open: 2, all: 2, reports: 1, hazards: 1, people: 0 },
@@ -788,7 +789,7 @@ describe('the seed, end to end', () => {
         placesAsked: { open: 4, all: 4, bays: 2, landmarks: 2 },
         drawnBodies: { open: 2, all: 2, overlap: 2, newWater: 0 },
         contentFlags: { open: 7, all: 7, reports: 2, comments: 1, alerts: 1, photos: 2, people: 1 },
-        support: { open: 4, all: 4, account: 1, bug: 1, safety: 1, other: 1 },
+        support: { open: 5, all: 5, account: 1, bug: 1, safety: 1, feedback: 1, other: 1 },
       },
     });
     // The merge-proof pair (B01-5d), as the proof finds it: the drawing over two of the seed's own
@@ -942,8 +943,8 @@ describe('the seed, end to end', () => {
         queued: (await ctx.db.query('notificationQueue').collect()).filter((n) =>
           people.some((p) => p._id === n.userId),
         ).length,
-        alerts: (await ctx.db.system.query('_scheduled_functions').collect()).filter(
-          (j) => j.name === 'operatorAlerts:send',
+        alerts: (await ctx.db.system.query('_scheduled_functions').collect()).filter((j) =>
+          j.name.startsWith('operatorAlerts:'),
         ).length,
       };
     });
@@ -1030,7 +1031,7 @@ describe('the seed, end to end', () => {
       profiles: 8,
       reports: 11,
       photos: 4,
-      supportTickets: 4,
+      supportTickets: 5,
       gpsActivities: 9,
     });
 
@@ -2018,6 +2019,7 @@ describe('ensurePeople', () => {
       't-bug',
       't-safety',
       't-other',
+      't-feedback',
     ]);
     expect(s.unavailable.length).toBeGreaterThan(40);
     expect(s.bodies.every((b) => b.name === null)).toBe(true);

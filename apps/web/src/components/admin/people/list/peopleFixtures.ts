@@ -116,7 +116,7 @@ const lane = (
   ...over,
 });
 
-/** The board's sidebar, an admin's (Appeals open included). */
+/** The board's sidebar, any staff member's: an admin's or a moderator's (Appeals open included). */
 export const LANES: LanesRead = {
   lanes: [
     lane('everyone', 38),
@@ -133,8 +133,11 @@ export const LANES: LanesRead = {
   pending: [],
 };
 
-/** A moderator's sidebar: no Appeals open (support tickets are an admin's to read). */
-export const LANES_MODERATOR: LanesRead = {
+/**
+ * A sidebar without Appeals open, for a viewer without support's read. Nobody who reads People lacks
+ * it today — both are a moderator's — so this is the rule's case, kept for a role that ever splits them.
+ */
+export const LANES_NO_SUPPORT: LanesRead = {
   lanes: LANES.lanes.filter((l) => l.lane !== 'appeals'),
   pending: [],
 };

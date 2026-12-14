@@ -15,7 +15,11 @@ import type { Doc, Id } from './_generated/dataModel';
 import type { ActionCtx } from './_generated/server';
 import { retryOrPage } from './clerkAdmin';
 import { reclaimExportBlob } from './lib/exportBundles';
-import { STAFF_MAIL_UNRECORDED_LOG } from './operatorAlerts';
+import {
+  BROADCAST_TO_OPERATOR_LOG,
+  STAFF_MAIL_UNRECORDED_LOG,
+  unaddressedLog,
+} from './operatorAlerts';
 import schema from './schema';
 
 /** Flipped by a test to make the one writer throw, as a failed record would. */
@@ -159,6 +163,7 @@ describe('operatorAlerts.send', () => {
       recipients: 1,
       accepted: 1,
       ref: 'ticket:abc',
+      sentTo: 'operator',
       keepUntil: NOW + 35 * DAY,
     });
     expectNoPerson(rows[0], 'founder');
@@ -177,7 +182,9 @@ describe('operatorAlerts.send', () => {
     await t.action(internal.operatorAlerts.send, { ...alert, kind: 'clerkLocks' });
     expect(mailed).toEqual([]);
     const rows = await records(t);
-    expect(rows).toMatchObject([{ kind: 'clerkLocks', recipients: 0, accepted: 0 }]);
+    expect(rows).toMatchObject([
+      { kind: 'clerkLocks', recipients: 0, accepted: 0, sentTo: 'operator' },
+    ]);
     expect(rows[0]?.ref).toBeUndefined();
   });
 
@@ -226,7 +233,7 @@ describe('operatorAlerts.broadcastToStaff', () => {
     expect(res).toEqual({ recipients: 3, sent: 2 });
     const rows = await records(t);
     expect(rows).toMatchObject([
-      { kind: 'imagery', recipients: 3, accepted: 2, ref: 'imagery-cap' },
+      { kind: 'imagery', recipients: 3, accepted: 2, ref: 'imagery-cap', sentTo: 'admins' },
     ]);
     expectNoPerson(rows[0], 'user_', 'a1', 'a2');
   });
@@ -244,14 +251,93 @@ describe('operatorAlerts.broadcastToStaff', () => {
     });
     expect(mailed).toHaveLength(2);
     expect(await records(t)).toMatchObject([
-      { kind: 'seasonWatch', recipients: 2, accepted: 0, ref: 'winter' },
+      { kind: 'seasonWatch', recipients: 2, accepted: 0, ref: 'winter', sentTo: 'staff' },
     ]);
   });
 
-  test('nobody on staff: recorded as 0 and 0', async () => {
+  test('nobody on staff: one email to the operator address instead, recorded as one', async () => {
     const t = harness();
-    await t.action(internal.operatorAlerts.broadcastToStaff, { ...alert, kind: 'seasonWatch' });
-    expect(await records(t)).toMatchObject([{ kind: 'seasonWatch', recipients: 0, accepted: 0 }]);
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const res = await t.action(internal.operatorAlerts.broadcastToStaff, {
+      ...alert,
+      kind: 'supportTicket',
+      ref: 'ticket:abc',
+    });
+    expect(res).toEqual({ recipients: 1, sent: 1, operator: true });
+    expect(mailed.map((m) => [m.to, m.subject])).toEqual([
+      ['founder@example.test', 'Something to look at'],
+    ]);
+    expect(await records(t)).toMatchObject([
+      { kind: 'supportTicket', recipients: 1, accepted: 1, ref: 'ticket:abc', sentTo: 'operator' },
+    ]);
+    expect(warn.mock.calls.map((c) => String(c[0]))).toContain(
+      `${BROADCAST_TO_OPERATOR_LOG} — Something to look at`,
+    );
+  });
+
+  test('staff, but nobody with an address: the operator address; the log counts them by role, no name', async () => {
+    const t = harness();
+    await seedPerson(t, 'user_admin1', 'admin');
+    await seedPerson(t, 'user_mod', 'moderator');
+    await seedPerson(t, 'user_mod2', 'moderator');
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const res = await t.action(internal.operatorAlerts.broadcastToStaff, {
+      ...alert,
+      kind: 'supportDigest',
+    });
+    expect(res).toEqual({ recipients: 1, sent: 1, operator: true });
+    expect(mailed.map((m) => m.to)).toEqual(['founder@example.test']);
+    // One address, as a fan-out to a single staff member would count it: the row says which.
+    expect(await records(t)).toMatchObject([
+      { kind: 'supportDigest', recipients: 1, accepted: 1, sentTo: 'operator' },
+    ]);
+    const logged = warn.mock.calls.map((c) => String(c[0]));
+    expect(logged).toContain('Operator broadcast: no address for 3 staff (1 admin, 2 moderator)');
+    for (const l of logged) expect(l).not.toContain('user_');
+  });
+
+  test('nobody on staff and no operator address: nothing sent, recorded as 0 and 0', async () => {
+    const t = harness();
+    vi.stubEnv('OPERATOR_ALERT_EMAIL', '');
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const res = await t.action(internal.operatorAlerts.broadcastToStaff, {
+      ...alert,
+      kind: 'seasonWatch',
+    });
+    expect(res).toEqual({ recipients: 0, sent: 0, operator: true });
+    expect(mailed).toEqual([]);
+    expect(await records(t)).toMatchObject([
+      { kind: 'seasonWatch', recipients: 0, accepted: 0, sentTo: 'operator' },
+    ]);
+  });
+
+  test('one staff member reachable: no operator copy', async () => {
+    const t = harness();
+    await seedPerson(t, 'user_mod', 'moderator');
+    await seedPerson(t, 'user_nomail', 'admin');
+    clerkAddresses = { user_mod: 'mod@example.test' };
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const res = await t.action(internal.operatorAlerts.broadcastToStaff, {
+      ...alert,
+      kind: 'supportTicket',
+    });
+    expect(res).toEqual({ recipients: 2, sent: 1 });
+    expect(mailed.map((m) => m.to)).toEqual(['mod@example.test']);
+    expect(await records(t)).toMatchObject([{ kind: 'supportTicket', sentTo: 'staff' }]);
+    const logged = warn.mock.calls.map((c) => String(c[0]));
+    expect(logged).toContain('Operator broadcast: no address for 1 staff (1 admin)');
+    expect(logged.some((l) => l.startsWith(BROADCAST_TO_OPERATOR_LOG))).toBe(false);
+  });
+
+  test('the unaddressed log: roles by name order, a count each, a total', () => {
+    expect(
+      unaddressedLog(
+        new Map([
+          ['moderator', 2],
+          ['admin', 1],
+        ]),
+      ),
+    ).toBe('Operator broadcast: no address for 3 staff (1 admin, 2 moderator)');
   });
 
   test('a record that fails leaves every email sent', async () => {
@@ -281,20 +367,29 @@ type ScheduledSend = {
 };
 const scheduledSends = async (t: T): Promise<ScheduledSend[]> =>
   (await t.run((ctx) => ctx.db.system.query('_scheduled_functions').collect()))
-    .filter((j) => j.name.startsWith('operatorAlerts'))
+    .filter((j) => /^operatorAlerts:(send|broadcastToStaff)$/.test(j.name))
     .map((j) => j.args[0] as ScheduledSend);
 
 describe('the call sites', () => {
-  test('a new ticket: supportTicket, its Inbox item key', async () => {
+  test('a safety ticket: supportTicket, its Inbox item key', async () => {
     const t = harness();
     const skater = await seedPerson(t, 'user_skater', 'member');
     const ticketId = await skater.as.mutation(api.support.create, {
-      category: 'bug',
-      body: 'The map is blank.',
+      category: 'safety',
+      body: 'The warning sign at the launch is down.',
     });
     expect(await scheduledSends(t)).toMatchObject([
       { kind: 'supportTicket', ref: `ticket:${ticketId}` },
     ]);
+  });
+
+  test('any other ticket: supportDigest, and no reference to a ticket', async () => {
+    const t = harness();
+    const skater = await seedPerson(t, 'user_skater', 'member');
+    await skater.as.mutation(api.support.create, { category: 'bug', body: 'The map is blank.' });
+    const sends = await scheduledSends(t);
+    expect(sends).toMatchObject([{ kind: 'supportDigest' }]);
+    expect(sends[0]?.ref).toBeUndefined();
   });
 
   test('a safety flag: safetyFlag, the flag’s Inbox item key', async () => {

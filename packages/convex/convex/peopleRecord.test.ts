@@ -500,7 +500,7 @@ describe('time to decide on rows from before they recorded the filing', () => {
     expect(after?.timeToDecide).toEqual({ medianMs: null, decided: 2, capped: false });
   });
 
-  test('an admin reads a person’s open appeals; a moderator gets none of them', async () => {
+  test('staff read a person’s open appeals, a moderator as an admin (B06)', async () => {
     const { t } = await setup();
     await seed(t, 'adm', { role: 'admin' });
     await seed(t, 'mod', { role: 'moderator' });
@@ -525,7 +525,9 @@ describe('time to decide on rows from before they recorded the filing', () => {
     });
     const a = await as(t, 'adm').query(api.people.person, { userId: rob });
     expect(a?.open.appeals).toHaveLength(1);
-    expect((await as(t, 'mod').query(api.people.person, { userId: rob }))?.open.appeals).toBeNull();
+    expect(
+      (await as(t, 'mod').query(api.people.person, { userId: rob }))?.open.appeals,
+    ).toHaveLength(1);
   });
 });
 

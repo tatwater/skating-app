@@ -1,11 +1,11 @@
 # Phase B06 — One support lane: email in, replies threaded, and a Feedback button
 
-> **Status:** scoped 2026-12-13, not started. **The founder answered §12 on 2026-12-14** (§12.1, which
-> wins wherever an older line in this doc disagrees). No decision number is minted yet: §11 lists
-> what this decides, to be minted in the first PR. The
-> roadmap entry is drafted in §13 and is **not yet in `07-roadmap.md`** — `roadmapShape.test.ts`
-> fails on a phase doc with no entry, so pasting §13 into the roadmap is the first commit of the
-> first PR (or of whichever commit lands this doc).
+> **Status:** scoped 2026-12-13; **build started 2026-12-14**. **The founder answered §12 on
+> 2026-12-14** (§12.1, which wins wherever an older line in this doc disagrees); what the
+> interrogation found before the build is §12.3, and his second round of answers is in §12.1. The
+> decisions are minted in the first PR, B06-1, as **D428–D439** (§11; D440–D441 are held for this
+> phase). The roadmap entry is in `07-roadmap.md`
+> (pasted from §13 by #246).
 >
 > **The brief** (founder, 2026-12-13): every support contact lands in one place, the Support lane of
 > the staff Inbox, handled by every staff member, so nothing goes to a personal mailbox. Three doors
@@ -14,8 +14,8 @@
 > the public in about two weeks. Web push and the phone app are out of scope.
 
 Sources read: `CLAUDE.md`, `plans/README.md`, the roadmap's template, `backlog/admin-console-backlog.md`
-(rows In1 and In12), `docs/notifications.md`, `docs/account-deletion.md`, `PRIVACY.md` as it stands in
-the working tree, D33 D35 D37 D38 D62 D248 D284 D287 D289 in `01-decisions.md`,
+(rows In1 and In12), `docs/notifications.md`, `docs/account-deletion.md`, `PRIVACY.md` as merged
+by #246, D33 D35 D37 D38 D62 D248 D268 D284 D287 D289 in `01-decisions.md`,
 `05-accounts-and-credentials.md`; in the code `convex/support.ts`, `lib/supportThread.ts`,
 `lib/supportWrites.ts`, `lib/resend.ts`, `lib/clerkWebhook.ts`, `http.ts`, `operatorAlerts.ts`,
 `lib/inboxItems.ts`, `lib/inboxViews.ts`, the `supportTickets` / `supportMessages` tables in
@@ -55,8 +55,9 @@ from them and which are still unverified.
 1. **Every reply tells the person not to answer it.** `SUPPORT_REPLY_FOOTER` reads "Replies to this
    email aren’t read. Write back from the app: Settings → Help", and D284 ruled that wording because
    the sending domain took no mail. Feature 2 reverses that ruling; it is not only an addition.
-2. **No real support reply has ever been sent.** `SUPPORT_FROM_EMAIL` is still unset on dev (backlog
-   row In1). The send path is tested but unproven against the provider.
+2. **No real support reply has ever been sent.** `SUPPORT_FROM_EMAIL` is set on dev (2026-12-14),
+   but no reply has yet gone end to end (backlog row In1). The send path is tested but unproven
+   against the provider.
 3. **Moderators cannot see the Support lane.** The brief says every staff member handles support;
    the capability says admins. Lowering it is a one-line change in `capabilities.ts` and a change to
    D37, so it is a founder call (§12 Q1), not a detail.
@@ -68,12 +69,11 @@ from them and which are still unverified.
    staff author.
 6. **Every new ticket sends one alert email,** to the single `OPERATOR_ALERT_EMAIL` address
    (`operatorAlerts.send`; the fan-out to every moderator and admin exists but support does not use
-   it). So today only the founder hears about a ticket, and each emailed ticket would count twice
-   against Resend's daily quota (§7). (Corrected 2026-12-14: this line first said every staff member
-   was emailed.)
-7. **`05-accounts-and-credentials.md` still names `skating.teaganatwater.com`** as the sending
-   domain, "no MX, on purpose". The move to `skate.report` is not in the register yet; this phase
-   adds an MX record, so §9 rewrites that section rather than appending to it.
+   it). So today only the founder hears about a ticket. (Corrected 2026-12-14: this line first said
+   every staff member was emailed.)
+7. **`05-accounts-and-credentials.md` still named `skating.teaganatwater.com`** as the sending
+   domain, "no MX, on purpose". The root MX for `skate.report` already exists (added with the email
+   setup, 2026-12-14), so this phase does not add it; `05` is rewritten in B06-1 to match.
 8. **`lib/resend.ts` says Resend's ceiling is 2 requests a second**; Resend's limits page fetched
    today says 10. Harmless (the wrapper honors `Retry-After` either way), noted so nobody tunes to
    the comment.
@@ -106,14 +106,18 @@ from them and which are still unverified.
 - A threaded reply is an ordinary send with `In-Reply-To` set to the received email's `message_id`
   and `References` carrying the chain, subject prefixed `Re:`.
 - **Received emails count toward the quota**: "Both sent emails and received emails (inbound) count
-  towards your account's email quota." Free is 100 a day and 3,000 a month; the daily count resets
-  at midnight UTC. Paid plans have no daily limit. Email data is retained 30 days on Free and Pro.
+  towards your account's email quota." Free was 100 a day and 3,000 a month, the daily count
+  resetting at midnight UTC; that is history, since Gli's Resend team went to Pro on 2026-12-14,
+  and paid plans have no daily limit. Email data is retained 30 days on Free and Pro.
 
 **Not stated in the docs read, so unverified:**
 
-- What happens to an **inbound** email once the account is over quota (the page describes only
-  sends: not queued, not retried).
-- Whether a **sending-access** API key can call the receiving API, or a full-access key is needed.
+- What happens to an **inbound** email once the account is over quota. *Moot for a daily cap since
+  2026-12-14, because Pro has none; still unknown for the monthly quota, whose number is itself
+  unverified (§7).*
+- Whether a **sending-access** API key can call the receiving API. *Settled 2026-12-14 without
+  testing it: Resend offers only All Access and Sending Access, and the ingest has its own All
+  Access key, `RESEND_INBOUND_API_KEY` (§9.3).*
 - Whether the signature scheme is byte-compatible with the `standardwebhooks` verifier the Clerk
   route uses (it is Svix in both cases, so very likely; the first real delivery proves it).
 - Whether a plus-tagged address (`support+tag@…`) is delivered like any other. "Any address at that
@@ -220,9 +224,12 @@ classes, never an address, a subject or a name.
 Resend delivers mail for every address at the domain, and a later feature (posts to the Google
 Groups) will receive on the same account. So the first step after verification is a pure
 `inboundRoute(payload, supportAddress)`: an email is support's when `to`, `cc` or `received_for`
-holds the address in `SUPPORT_INBOUND_EMAIL`, bare or plus-tagged. Anything else is answered 200 and
-**nothing is stored** beyond a count in the log. That same rule is what lets dev and the launch
-deployment share one Resend account without reading each other's mail (§9.3).
+holds the address in `SUPPORT_INBOUND_EMAIL`, exactly, or that address carrying a token tag (`-t-`
+on dev's tag, `+t-` on the bare address). Anything else is answered 200 and **nothing is stored**
+beyond a count in the log. That same rule is what lets dev and the launch deployment share one
+Resend account without reading each other's mail (§9.3). *Ruled 2026-12-14 (§12.1, second round):*
+production acts on `support@skate.report` and `support+t-<token>@skate.report` only; dev receives at
+`support+dev@skate.report` and acts on it and `support+dev-t-<token>@skate.report` only (D431).
 
 ### §3.3 — Accepting once
 
@@ -286,21 +293,34 @@ until then every attachment is listed and none is kept.
 
 An email's `From` header is whatever the sender typed. So:
 
-**What a match is.** The ticket view looks up `fromEmail` against `profiles` at read time (a new
-`by_email` index, `eq` on a lowercased concrete value; a mirrored address stored with capitals
-simply does not match, which is the safe direction). Nothing about the match is stored, so it is
-always current and there is nothing to erase.
+**What a match is.** The ticket view looks up `fromEmail` against `profiles` at read time,
+**regardless of case** (ruled 2026-12-14, §12.1 second round; D430). `profiles` gains an optional
+lowercased copy of the mirrored address (working name `emailKey`: trimmed, then lowercased), written
+by every writer of `profiles.email`, backfilled, and indexed as `by_email_key`, read only with `eq`
+on a concrete value (the index is not sparse: every profile with no address sits in it under
+`undefined`). Widen, deploy, backfill; the field stays optional, so there is no narrow. An account
+whose address was never mirrored still cannot match, which is the safe direction. Nothing about the
+match is stored, so it is always current and there is nothing to erase.
 
 **What a match shows.** One line in the ticket's head, for staff: "This address is on @sam’s
 account. Anyone can fake a sender, so don’t change anything on the account from an email alone."
 With `emailAuth: 'pass'` it adds "The sender check passed"; with `'fail'`, "The sender check
-failed — treat this as unverified." A link to the person's People record.
+failed — treat this as unverified." When the matched account is suspended or banned, the line says
+so. A link to the person's People record.
+
+**The one place a match counts: the Appeals lane** (ruled 2026-12-14, §12.1 second round; D438). An
+emailed ticket whose sender matches a suspended or banned account **and** whose sender check passed
+is listed in People's *Appeals open* lane, marked as arriving by email. It is read at view time, by
+**one definition of an appeal** that the lane and the July erase's hold (§10.2) both use: an app
+ticket of category `account` whose filer is suspended or banned; or an emailed ticket whose sender
+address matches, regardless of case, a suspended or banned account and whose `emailAuth` is
+`'pass'`. Nothing about the match is stored on the ticket; the rest of this section still holds.
 
 **What a match never unlocks.**
 
 - It never sets `userId` or `clerkUserId` on the ticket. So the email is not in that person's data
-  export, not in their ticket counts, not in the People page's Appeals lane, and the own-filing rule
-  (D289) does not read it as theirs.
+  export, not in their ticket counts, and the own-filing rule (D289) does not read it as theirs. The
+  Appeals lane is the one exception, above, and it is a listing, not a link.
 - It never authorizes an account action. A request by email to delete an account, export data,
   change the address, lift a suspension or reveal anything about an account is answered with the
   in-app path. The console's reply box carries a standing line under it on an emailed ticket saying
@@ -326,7 +346,8 @@ address for an app ticket, as today. What changes for **every** ticket, app-file
 when `SUPPORT_INBOUND_EMAIL` is set:
 
 - **Reply-To** is the support address plus-tagged with the ticket's token:
-  `support+t-<token>@skate.report`. The token is 26 lowercase base-32 characters from 16 random
+  `support+t-<token>@skate.report` on production, `support+dev-t-<token>@skate.report` on dev
+  (§3.2). The token is 26 lowercase base-32 characters from 16 random
   bytes, minted once per ticket and stored in `threadToken`.
 - **Subject** is `Re: <their subject>` for an emailed ticket, and the existing "A reply to your
   message to Gli support" for an app ticket.
@@ -349,8 +370,8 @@ blocked, but the reply box says "This looks like an automated sender" above the 
 
 In order, first hit wins:
 
-1. **The token.** A recipient of the form `support+t-<token>@…` whose token finds a ticket through
-   `by_thread_token`.
+1. **The token.** A recipient of the form `support+t-<token>@…` (dev: `support+dev-t-<token>@…`)
+   whose token finds a ticket through `by_thread_token`.
 2. **The message chain.** No token, but `In-Reply-To` or `References` names a `Message-ID` in the
    ledger (`by_message_id`) whose row points at a ticket, **and** the sender is that ticket's
    `fromEmail`. This catches the person who replies to their own sent message ("forgot to say…")
@@ -392,8 +413,17 @@ starts with `bounce`.
 
 **Gli never answers an email by itself.** No acknowledgment, no "we got it", no out-of-office. Every
 email that leaves the support address was typed by a staff member and sat through the 60-second
-window. With no automatic sender there is no loop to build, and no quota spent on strangers (§12 Q5
-is the founder's chance to overrule this for a single guarded acknowledgment).
+window. With no automatic sender there is no loop to build, and no quota spent on strangers. The
+founder answered Q5 on 2026-12-14 (§12.1): no automatic email, ever, with one in-app addition, whose
+shape he settled in the second round (D432), built in B06-2:
+
+- its own notification type, in the in-app list only: **no push and no email**, so the type needs a
+  push exclusion, which does not exist yet (§12.3 item 9);
+- its own settings toggle, default on (D16's one-to-one rule);
+- a tap opens nothing;
+- sent for a **new emailed ticket only**, never for an answer in a thread;
+- only when the sender's address matches an account, regardless of case (§4), **and** the sender
+  check passed. It says nothing of the message's content.
 
 One more guard: `operatorAlerts` refuses to send to the support address or any plus-tagged form of
 it, so a staff member whose account email is `support@…` cannot turn alerts into tickets.
@@ -417,11 +447,14 @@ there the moment Resend receives it, before our webhook runs.
 
 ## §7 — The quota, plainly
 
-On the free plan, 100 emails a day covers everything sent **and** received. Today's consumers are
-notification email, the terms copy, the data-export email, staff alerts and support replies; sign-in
-codes join them when they move off Clerk's own sender (owed from the email redesign).
+Gli's Resend team is on **Pro** (since 2026-12-14), which has **no daily cap**. A monthly quota still
+applies, and both sent and received email count toward it; its number is unverified here. Today's
+consumers are notification email, the terms copy, the data-export email, staff alerts and support
+replies; sign-in codes join them when they move off Clerk's own sender (owed from the email
+redesign).
 
-What one support contact costs on today's alert path (one alert, to one address):
+What one support contact costs on today's alert path (one alert, to one address), as a count of
+emails against the monthly quota:
 
 | Event | Emails counted |
 | --- | --- |
@@ -430,24 +463,31 @@ What one support contact costs on today's alert path (one alert, to one address)
 | A staff reply | 1 |
 | The person's answer | 1 inbound (no alert proposed, §12 Q4) |
 
-So about 50 emailed tickets in a day would use the whole free day's quota, and anyone who
-sends 100 emails to the published address stops every outbound email until midnight UTC, including
-sign-in codes once those are ours. Nothing in our code can prevent the second case.
+With no daily cap, a burst of mail to the published address no longer stops outbound email until
+midnight UTC. It still spends the month's quota, and it counts there the moment Resend receives it,
+before our code runs. The caps in §6.2 still bound our tables and the staff's attention; they do not
+bound what Resend counts.
 
 What the plan does about it:
 
-1. **Stop alerting per ticket, and tell every staff member.** One email per hour at most for the
-   Support lane ("3 new in Support"), sent to each moderator and admin through the existing
-   fan-out, which is new behavior: today only one address hears. Safety-category tickets are still
-   immediate. With three staff that is at most 72 alert emails a day however many tickets arrive. This amends D38's "every new ticket"
-   (§12 Q4).
+1. **Stop alerting per ticket, and tell every staff member** (D436, which amends D38's "every new
+   ticket"; §12 Q4). One email per hour at most for the Support lane, sent to every active
+   moderator and admin through the existing fan-out, which is new behavior: today only one address
+   hears. There is **no pending-count row**. The first non-safety ticket after a quiet hour sends at
+   once ("1 new in Support") and opens an hour's window; when the window ends, the tickets created
+   inside it are counted from `by_created_at`, and if there are any, one email carries the count
+   ("3 new in Support") and opens the next window. The email carries counts and a link, never a
+   ticket's text. **Safety tickets are mailed at once**, to every active moderator and admin as
+   well. Fake "Test-" people are never mailed (D287); a person's emailed answers do not alert. The
+   alert count is bounded by hours and staff, not by tickets.
 2. **No automatic replies** (§6.1).
 3. **A reading on the console.** The Cost Ledger already meters accepted sends (`meterResend`); the
-   ledger table adds the day's inbound count beside it, so "how close to 100" is one number.
+   ledger table adds the day's inbound count beside it, so what the support address costs is one
+   number.
 4. **A 429 on a staff reply is already honest**: it lands as `failed` / `sendFailed` and the staff
-   member sees it and can send again tomorrow. No change needed.
-5. **Recommend Pro from the day the address is live**, not from announcement day (§12 Q3). The
-   address is already printed in the Terms and the privacy notice.
+   member sees it and can send again. No change needed.
+5. **Resend went to Pro on 2026-12-14** (§12 Q3), so the risk the free plan's daily cap carried is
+   gone.
 
 ---
 
@@ -479,8 +519,21 @@ width, and nowhere else. It opens a small dialog. Signed-in only. It is absent o
 - Failed (a toast): "That didn’t send. Try again in a minute."
 
 None of it says anything about ice, and the dialog carries a second line only on a lake page:
-"Seen something dangerous on the ice? Post a hazard so other skaters see it too." Feedback goes to
-staff, not to skaters, and a person must not believe that telling us warned anyone.
+"Seen something dangerous on the ice? Report a hazard so other skaters see it too." Feedback goes
+to staff, not to skaters, and a person must not believe that telling us warned anyone. *Built
+(B06-1):* the line says "Report a hazard", the app's own button; a send that goes through closes the
+dialog and says thanks in a toast; a dialog closed by hand keeps its draft; the counter appears at
+200 left; on the phone the dialog opens once the menu sheet has closed. *Settled in the final
+review:* the counter counts the raw text, as the field's `maxLength` does, so the two never
+disagree (the trimmed words the server checks then always fit); while a send is out the words are
+read-only, and when it goes through the words that went are cleared whether or not the dialog is
+still open, and only the opening that sent is closed, so a dialog closed mid-send never reopens on
+sent words with Send live; focus returns to the avatar after the dialog in both skins. *Settled
+in review:* the draft and the one dialog live in the skater shell's `FeedbackHost`, above both
+skins, because the shell mounts one menu or the other by the phone breakpoint, so a draft held in a
+menu was lost when a window was resized or a tablet turned mid-sentence; focus returns to the
+opener in the layout on screen. (Sign out's draft-guard dialog lives in each menu the same way and
+predates this phase.)
 
 **What it attaches.** `context` gains two optional fields: `route` (the pathname only, no query
 string and no hash, at most 200 characters) and `viewport` (`1280x720`). With the existing
@@ -489,7 +542,19 @@ state. The text area is `ph-no-capture`; the PostHog event is `feedback_sent` wi
 and nothing else (the no-PII rule).
 
 **Caps.** 2,000 characters for feedback (the form says how many are left near the end); five an hour
-shared with tickets.
+shared with tickets. *Built (B06-1):* every other ticket past 5,000 characters is refused with a code
+too (`support_too_long`, "That’s a bit long — could you trim it to 5,000 characters?"), and the
+Settings form's field stops at 5,000.
+
+**What the final review found in staff mail** (B06-1). A `staffEmails` row recorded kind, counts and
+a reference, none of which tells a fan-out to one staff member from a send to the operator address,
+or a past ticket email (every topic went to the operator address) from today's safety ticket one.
+Senders now record `sentTo` (`operator`, `staff` or `admins`, core's `STAFF_EMAIL_SENT_TO`), an
+optional field with no backfill; *To staff* reads the audience from it, and a row without it by its
+kind's sender at the time, so an old ticket email reads "Support ticket" to the founder's address.
+A safety ticket's excerpt goes to staff as a plain block, escaped and never formatted: a skater's
+`**x**` is not ours to embolden. A ticket's path refuses every Unicode control and format character
+(a bidi override would read the console's path line reversed).
 
 ---
 
@@ -498,11 +563,15 @@ shared with tickets.
 ### §9.1 — Who may read an emailed ticket
 
 Whoever holds `inbox.support.read`; whoever holds `inbox.support` may note, reply, resolve and
-reopen. Proposed (§12 Q1): both drop from `admin` to `moderator`, which is what "every staff member"
-means and what the Settings form already promises skaters ("A Gli moderator will read every
-message"). An emailed ticket shows a raw email address, which an app ticket never does; that is the
-new exposure the founder is approving. The proposed **erase** verb (§10.3) stays admin-only.
-`capabilityGates.test.ts`, `inboxReads.test.ts` and `inboxWriters.test.ts` hold the lines.
+reopen. Ruled (a) on 2026-12-14 (§12.1 Q1): both drop from `admin` to `moderator`, which is what
+"every staff member" means and what the Settings form already promises skaters ("A Gli moderator
+will read every message"). An emailed ticket shows a raw email address, which an app ticket never
+does; that is the new exposure the founder approved. The proposed **erase** verb (§10.3) stays
+admin-only. `capabilityGates.test.ts`, `inboxReads.test.ts` and `inboxWriters.test.ts` hold the
+lines, though the floor itself is pinned elsewhere too (§12.3, item 4). The read opens more than
+the lane, and the founder ruled on 2026-12-14 (§12.1, second round) that moderators get all of it:
+People's *Appeals open* lane, the appeal text on a person's record, the Overview's support count
+and Metrics' *Keeping up* support half (D429, which amends D37).
 
 ### §9.2 — The audit trail
 
@@ -519,37 +588,51 @@ new exposure the founder is approving. The proposed **erase** verb (§10.3) stay
 ### §9.3 — Environment and what the founder sets up
 
 New variables, each registered in `05-accounts-and-credentials.md` § 2 in the PR that first reads it
-(`credentialsRegister.test.ts`):
+(`credentialsRegister.test.ts`); `RESEND_INBOUND_API_KEY` is registered early, in B06-1, because it
+was set on dev before any code reads it:
 
 | Variable | Secret | What it is |
 | --- | --- | --- |
 | `RESEND_WEBHOOK_SECRET` | yes | The signing secret of the inbound webhook endpoint. Unset, the route answers 500 and Resend retries. |
 | `SUPPORT_INBOUND_EMAIL` | no | The one address support receives at. Unset: no email is routed to support, and replies keep today's footer and reply-to. |
+| `RESEND_INBOUND_API_KEY` | yes | A second Resend key, **All Access** (Resend offers only All Access or Sending Access), for fetching received email. Read only by the inbound ingest; set on Convex only. On dev since 2026-12-14. |
 
-Possibly a third, `RESEND_INBOUND_API_KEY`, only if a sending-access key turns out not to read
-received mail and the founder would rather add a second key than widen the first (§12 Q9).
+The inbound key's rules: only one module reads it, `packages/convex/convex/lib/resendInbound.ts`
+(lands in B06-2), and a guard test in `packages/guards` (lands in B06-1) fails if any other file
+does; it lives on Convex only, never in a local env file, on Vercel or in EAS; the sending key,
+`RESEND_API_KEY`, is never widened; production gets its own key at the cutover. An All Access key
+can also send and manage the account, and because dev and production share one Resend account it
+can fetch any received email on the account, whichever deployment it was meant for. That is why its
+reader is fenced.
 
 The founder's checklist, in order:
 
-1. **Resend → Domains → `skate.report` → turn on Receiving**, copy the MX record it shows.
-2. **Vercel DNS:** add that MX on the root name, at the lowest priority number. Confirm no other MX
-   is on the root first (§12 Q2). Point DMARC aggregate reports (`rua`) somewhere that is **not** an
-   address on this domain, or drop `rua`: every report mailed to `dmarc@skate.report` would arrive
-   at the webhook and count against the quota.
+1. *Done 2026-12-14.* **Resend → Domains → `skate.report` → turn on Receiving**, copy the MX
+   record it shows. Receiving is on for the root and for `post.skate.report`.
+2. *Done 2026-12-14.* **Vercel DNS:** add that MX on the root name, at the lowest priority number.
+   Confirm no other MX is on the root first (§12 Q2). Point DMARC aggregate reports (`rua`)
+   somewhere that is **not** an address on this domain, or drop `rua`: every report mailed to
+   `dmarc@skate.report` would arrive at the webhook and count against the quota. The root and
+   `post.` each carry a receiving MX (`10 receive.forge.rmta.net`), and both `_dmarc` records are
+   `p=none` with no `rua`.
 3. **Resend → Webhooks → add endpoint** `https://<deployment>.convex.site/resend-inbound`,
    subscribed to `email.received` only. Copy its signing secret into `RESEND_WEBHOOK_SECRET` on that
-   deployment.
+   deployment. *Still owed, per deployment.*
 4. Set `SUPPORT_INBOUND_EMAIL` to `support@skate.report` and `SUPPORT_FROM_EMAIL` to
-   `Gli Support <support@skate.report>` (the second is backlog row In1, still owed).
-5. Check the API key's permission (§12 Q9).
+   `Gli Support <support@skate.report>`. *`SUPPORT_FROM_EMAIL` done on dev 2026-12-14;
+   `SUPPORT_INBOUND_EMAIL` still owed.*
+5. *Done 2026-12-14.* Check the API key's permission (§12 Q9). The sending key has Sending Access;
+   a second key with All Access, `RESEND_INBOUND_API_KEY`, is on dev for the ingest (above).
 6. **Dev:** a second webhook endpoint for the dev deployment, and `SUPPORT_INBOUND_EMAIL` on dev set
    to an address at the account's `<id>.resend.app` name. Each deployment ignores mail that is not
    for its own address (§3.2), so dev never files a real person's email and stores nothing about it.
+   *Ruled 2026-12-14 (§12.1, second round): dev receives at `support+dev@skate.report`, not a
+   `.resend.app` address, and its reply tokens ride the same tag (§3.2). Dev never takes the bare
+   address.*
 7. Send one email from a personal account, answer it from the console, reply to the answer, and see
-   all three in one ticket. That is also the first real support reply ever sent.
+   all three in one ticket. That is also the first real support reply ever sent. *Still owed.*
 
-`05` § 3d ("there is deliberately no MX record") is rewritten in the same PR: there is one now, and
-why.
+`05` § 3d ("there is deliberately no MX record") is rewritten in B06-1: there is one now, and why.
 
 ---
 
@@ -570,8 +653,15 @@ through the next season and goes the following July. **An open ticket is never e
 clock.** So a conversation lives between one and thirteen months after it goes quiet. The erase
 runs with the July rollover's other work, in bounded batches with the message-first order
 `eraseTicketsOf` already uses; any index range on the optional resolved time carries both bounds.
-Today tickets are kept until the account is deleted, so this is also a tightening for account
-holders.
+(As built: a daily Retention sweep that reads `resolvedAt` and does anything only from 1 July;
+§12.3, the governor's call 8.) Today tickets are kept until the account is deleted, so this is also
+a tightening for account holders (D434, which amends D62).
+
+**Appeals are held** (ruled 2026-12-14, §12.1 second round). A suspended or banned person's appeal
+tickets, by the one definition of an appeal in §4 (D438), are kept out of the July erase for as long
+as the suspension or ban stands. Once it lifts, or the account is deleted, they follow the ordinary
+rule at the next July. The founder chose this over a staff-written appeal decision on the person's
+History.
 
 Nothing is due until 1 July 2027, so the erase itself can land after the launch cut. The promise in
 the notice cannot.
@@ -581,19 +671,22 @@ the notice cannot.
 - **Account deletion.** Besides tickets found by Clerk subject, the erase stage removes emailed
   tickets whose `fromEmail` is the account's address, through `by_from_email_created`. The address
   must be read before the deletion request scrubs the mirror; the build works out where (the stage
-  runs while the Clerk user still exists, so a Clerk lookup is available). Erasing on an unverified
+  runs while the Clerk user still exists, so a Clerk lookup is available; the interrogation found a
+  simpler source, §12.3 item 8). Erasing on an unverified
   match is acceptable in this direction: the worst case is that a forged email is deleted.
 - **On request, with no account.** An admin-only *Erase this conversation* verb on the ticket:
   deletes the ticket, its messages, its ledger rows and its Inbox item, audited without content.
   Until it exists (the follow-up PR), the founder erases by hand in the Convex dashboard; say so in
   the phase's Owed.
-- **Data export.** An account's export does **not** include email matched by address (§4). A person
-  who wants a copy of what they emailed asks, and staff send it to that address.
+- **Data export** (D439). An account's export does **not** include email matched by address (§4). A
+  person who wants a copy of what they emailed asks, and staff send it to that address. An answer
+  the person emailed back into their own **app** ticket does join their export (§12.3 item 6).
 - `docs/account-deletion.md` gains the emailed-ticket paragraph under *Support tickets*.
 
 ### §10.4 — The privacy notice: exact wording
 
-`PRIVACY.md` has someone else's uncommitted edits in the working tree; these land after theirs.
+`PRIVACY.md` as revised by #246 (dated 2026-12-14) is merged; there are no uncommitted edits to land
+after.
 
 **Add to "What we collect":**
 
@@ -605,15 +698,25 @@ the notice cannot.
 >   don't keep email attachments. Gli's moderators and admins can read these messages; nobody else
 >   can.
 
+*Editor's note (2026-12-14):* "We don't keep email attachments" is true for B06-2. B06-3 amends it,
+and re-pins the notice's hash, when images are kept (§3.5).
+
 **Add to "Retention, deletion, and export":**
 
 > - **Messages to support** are cleared out **each July**: a closed conversation that has been quiet
->   since before June is erased then, our replies included, and a later one is kept one more season. Deleting your account erases your support messages right away, including
->   email sent from the address on your account. If you emailed us without an account, write to
->   **support@skate.report** and ask, and we'll erase your messages; we may reply to that address
->   first to check it's yours. Your data export includes what you sent from the app and our replies.
->   It doesn't include email, because the sender line on an email isn't proof of who sent it — ask
->   and we'll send a copy to the address it came from.
+>   since before June is erased then, our replies included, and a later one is kept one more
+>   season. A conversation about a suspension or ban is kept for as long as that suspension or ban
+>   is in place. When your account's deletion completes, your support messages are erased with it,
+>   including email sent from the address on your account. If you emailed us without an account,
+>   write to **support@skate.report** and ask, and we'll erase your messages; we may reply to that
+>   address first to check it's yours. Your data export includes what you sent from the app, our
+>   replies, and anything you emailed back in answer to them. It doesn't include email you sent us
+>   directly, because the sender line on an email isn't proof of who sent it — ask and we'll send a
+>   copy to the address it came from.
+
+*Editor's note (2026-12-14, second round):* the suspension-or-ban sentence is draft wording for the
+hold in §10.2, which the notice promises from B06-2 though the erase lands later; the export
+sentences are the founder's agreed wording (D439). He reviews the notice's words before production.
 
 **Change in "Sharing with third parties":** "support replies" becomes "support email, both what you
 send to support@skate.report and our replies", and add: "Resend keeps its own copy of email sent to
@@ -623,35 +726,43 @@ that address for up to 30 days."
 `packages/core/src/legal/privacyNotice.ts` (`termsDocument.test.ts` prints both and holds the file
 to them). A change to the notice alone asks nobody to re-accept (the notice's own rule).
 
-If Q1 is answered "admins only", the first paragraph's last sentence says "Gli's admins". If Q6
-picks another length, both the paragraph and the cron's constant change together.
-
 ---
 
-## §11 — Proposed decisions
+## §11 — The decisions
 
-None of these is minted. Each becomes a `D#` in the PR that builds it, if the founder agrees.
+Minted in B06-1, 2026-12-14, as D428–D439 in `01-decisions.md` (D440–D441 are held for this
+phase). Each entry says which PR builds it.
 
-1. **Proposed: support has three doors and one lane.** The app form, the Feedback button and email
+1. **D428 — Support has three doors and one lane.** The app form, the Feedback button and email
    all file `supportTickets`; a ticket has an `origin`, and channel and topic are separate fields.
-2. **Proposed: moderators read and answer support** (amends D37's admin-only line for the Support
-   lane; the erase verb stays admin-only).
-3. **Proposed: an email's sender is a hint, never an identity.** A match to an account shows one
-   line to staff and unlocks nothing; the only thing email proves is the token round trip, and
-   account deletion and address changes are never done from an email.
-4. **Proposed: every reply can be answered by email** (reverses D284's footer; a per-ticket
-   plus-tagged reply-to; an emailed ticket stores its sender's address, which D284 said a ticket
-   never does).
-5. **Proposed: Gli never answers an email by itself,** and automated or bulk mail never opens a
-   ticket.
-6. **Emailed text is text.** No HTML stored or rendered and no links. Images are kept once their
-   metadata is removed on the server; nothing else attached is kept.
-7. **Support is cleared at the July switchover:** resolved tickets quiet since before 1 June are
-   erased, whatever their door, and any ticket on request before that.
-8. **Proposed: Feedback is a category on the existing path, signed-in only;** signed-out visitors
-   get the email address.
-9. **Proposed: the Support lane's staff email is hourly at most, safety tickets excepted** (amends
-   D38's "every new ticket").
+2. **D429 — Moderators read and answer support, with everything that rides on the read** (amends
+   D37's admin-only line for the Support lane; the erase verb stays admin-only).
+3. **D430 — An email's sender is a hint, never an identity.** A match to an account, regardless of
+   case, shows one line to staff and unlocks nothing but the Appeals listing (D438); the only thing
+   email proves is the token round trip, and account deletion and address changes are never done
+   from an email.
+4. **D431 — Every reply can be answered by email** (amends D284: its footer and its outbound-only
+   line; a per-ticket plus-tagged reply-to with exact routing per deployment; an emailed ticket
+   stores its sender's address, which no ticket does today: the "never stored" rule is in
+   `06-data-model.md` and the code, not in D284's text).
+5. **D432 — Gli never answers an email by itself,** and automated or bulk mail never opens a
+   ticket; the one automatic thing is the in-app notice (§6.1).
+6. **D433 — Emailed text is text.** No HTML stored or rendered and no links. Images are kept once
+   their metadata is removed on the server; nothing else attached is kept.
+7. **D434 — Support is cleared at the July switchover** (amends D62): resolved tickets quiet since
+   before 1 June are erased, whatever their door, appeals held while their ban or suspension stands,
+   and any ticket on request before that.
+8. **D435 — Feedback is a category on the existing path, signed-in only;** signed-out visitors get
+   the email address.
+9. **D436 — The Support lane's staff email is hourly at most, and goes to every staff member,**
+   safety tickets at once (amends D38's "every new ticket").
+10. **D437 — The inbound Resend key is fenced:** All Access because Resend offers nothing narrower,
+    one reader, Convex only, guarded by a test; the sending key never widened (§9.3).
+11. **D438 — An emailed appeal appears in the Appeals lane,** under one definition of an appeal that
+    the lane and the July hold share (§4).
+12. **D439 — What the data export holds of support:** app tickets, the replies that reached the
+    person, and answers they emailed back into their own app tickets; never email matched by
+    address (§10.3).
 
 ---
 
@@ -662,6 +773,7 @@ None of these is minted. Each becomes a `D#` in the PR that builds it, if the fo
 - **Q1: (a).** Moderators read and answer the Support lane; the erase verb stays admin-only.
 - **Q2: (a).** Resend receives for the whole domain; only `support@` is acted on.
 - **Q3: (a).** Resend goes to Pro the day the MX record goes in.
+  *Done 2026-12-14.*
 - **Q4: (b).** At most one staff email an hour for the lane, safety tickets still immediate. Push
   replaces the email when staff push exists. The question as asked said every staff member is
   emailed per ticket today; that was wrong (§1.2 item 6). The hourly email going to every staff
@@ -677,13 +789,48 @@ None of these is minted. Each becomes a `D#` in the PR that builds it, if the fo
   key against the receiving API. If Resend refuses it, a new key, `RESEND_INBOUND_API_KEY`, is
   made for the ingest alone, at the narrowest permission Resend offers, and the sending key stays
   sending-only. The one key is never widened to full access.
+  *2026-12-14:* he made the second key without trying the sending key first, since Resend offers
+  only two levels (All Access and Sending Access); `RESEND_INBOUND_API_KEY` is All Access (§9.3).
 - **Q10: production.** The public launch is the prod cutover (Phase B07); dev uses the account's
   `.resend.app` address.
+  *2026-12-14, second round:* the dev half is replaced; dev receives at `support+dev@skate.report`
+  (answer (c) below).
 - **Q11: later.** He reviews the words once it works; the drafts ship to dev as written.
 - **The sender address** for replies is expected to be `support@skate.report`, being set up in
-  another thread (backlog row In1).
+  another thread (backlog row In1). *Done 2026-12-14:* `SUPPORT_FROM_EMAIL` is set on dev; support
+  sends as `Gli Support <support@skate.report>`, as set up 2026-12-14. One real reply end to end is
+  still owed.
+
+**His second answers, 2026-12-14** (to the five questions §12.3 asked):
+
+- **(a) Ban appeals and the July erase: held.** A banned or suspended person's appeal tickets are
+  kept out of the July erase for as long as the ban or suspension stands; once it lifts, or the
+  account is deleted, they follow the ordinary rule at the next July. He chose this over a
+  staff-written appeal decision on the person's History (§10.2, D434).
+- **(a), second half: emailed appeals are listed in the Appeals lane** when the sender's address
+  matches a banned or suspended account and the sender check passed, marked as arriving by email.
+  Read at view time; nothing about the match is stored on the ticket, and §4 still holds: no
+  `userId`, not in the export, replies go to the ticket's address (D438).
+- **(b) The in-app notice from Q5 is built in B06-2,** in the governor's shape: its own type, the
+  in-app list only (no push, no email), a settings toggle defaulting on, a tap opens nothing, a new
+  emailed ticket only, and only on a matched address with a passed sender check (§6.1, D432). And
+  **addresses are matched regardless of case** (§4).
+- **(c) Dev receives at `support+dev@skate.report`,** not the `.resend.app` address. Its reply
+  tokens ride the same tag (`support+dev-t-<token>@…`); production acts only on the bare address
+  and `support+t-<token>@…`. Routing stays exact (§3.2, D431).
+- **(d) Moderators get everything that rides on the Support read:** the lane, People's *Appeals
+  open* lane, the appeal text on a person's record, the Overview's support count and Metrics'
+  *Keeping up* support half (§9.1, D429).
+- **(e) No answer,** so the governor's default stands: mail arriving at the published address before
+  production exists stays in Resend (30 days), and the founder checks Resend's Receiving tab until
+  the cutover. Dev never takes the bare address.
+- **The export sentence:** agreed. An answer emailed back into a person's own app ticket joins their
+  export; email sent to us directly does not (§10.4, D439).
 
 ### §12.2 — The questions as asked
+
+*Q3 and Q9 were overtaken by events on 2026-12-14 (Resend went to Pro, and the second key was made),
+and Q4's premise that every staff member is emailed today was wrong (noted in §12.1).*
 
 **Q1 — May moderators read and answer the Support lane?** Today only admins can (D37: tickets carry
 personal data). You asked for every staff member. Options: (a) lower both capabilities to moderator;
@@ -748,11 +895,115 @@ stays on dev for now, say so and dev takes `support@skate.report`.
 §5.3) and the privacy paragraphs (§10.4) are drafts in your voice as best I can guess it. Happy to
 workshop any of them.
 
+### §12.3 — What the interrogation found, 2026-12-14
+
+Read against the code before the build started. Where a line here and an older line above disagree,
+this one is right.
+
+**Found in the code, and binding on the build:**
+
+1. `support.create`'s `context` validator is defined twice, in the mutation's args
+   (`convex/support.ts`) and in `convex/schema.ts`. `route` and `viewport` widen both, and the server
+   deploys before the web sends them: a strict object refuses unknown fields.
+2. Three hand-kept copies of the category list besides `SUPPORT_CATEGORIES`: `SUPPORT_KEYS` in
+   `convex/metrics.ts` (it filters, so `feedback` would vanish from Keeping up without a touch), the
+   web's `components/admin/metrics/metricsModel.ts`, and core's `INBOX_FACETS.support`
+   (`core/src/inbox.ts`); plus `TICKET_CHIP` in the web's
+   `components/admin/inbox/words/inboxWords.ts`. §8's "picks it up unasked" is true of the rollups only.
+3. The 2,000-character feedback cap needs a constant in core's `textCaps.ts` and a per-category
+   check on the server; today the body cap is a local 5,000 in `convex/support.ts`.
+4. The capability floor is pinned in `core/src/capabilities.test.ts`, the convex suites
+   (`inboxReads`, `inboxSupportCut`, `console`, `undoOfferVsRun`) and four web tests, not in the
+   guards §9.1 names. Lowering `inbox.support.read` also opens People's *Appeals open* lane, each
+   person's appeal bodies, the Overview's support count and Metrics' Keeping up support half (asked
+   of the founder, below).
+5. An `inbound` message is not found "by the type change" (§2.2) on the web: the thread draws
+   anything that is not a note as a staff reply, a missing author as "A former staffer", and a
+   ticket with no filer as "Someone signed in, before their profile was made". Each is briefed
+   explicitly. The reply dock's foot hard-codes that answers aren't read, so the item view needs a
+   field saying whether inbound is on.
+6. The data export keeps only `kind === 'reply'`. An emailed answer on an **app** ticket is the
+   person's own words, and joins their export.
+7. `profiles.email` is not normalized, has no index, and is often absent. Matching (§4) uses a new
+   `by_email` index with the two-form lookup `consent.recordsByEmail` already uses (trimmed, and
+   lowercased); a miss stays the safe direction for the hint. *Superseded the same day by the
+   founder's "regardless of case" (§12.1, second round): `profiles` gains an indexed, lowercased
+   copy of the mirrored address instead (§4).*
+8. Account deletion scrubs the mirrored address on day 0 and erases tickets about 30 days later in a
+   mutation, so the erase by address (§10.3) reads the address from `consentRecords` (through
+   `by_profile`, still present at that stage) rather than adding a Clerk call.
+9. Every notification type pushes when the person has push on; an in-app-only type needs a push
+   exclusion that does not exist yet. A type also adds a settings toggle (D16's one-to-one rule).
+10. `lib/resend.ts` already accepts `headers`, `replyTo` and an idempotency key, and needs no
+    change. `supportReplyEmail` (`lib/supportThread.ts`) hard-codes the subject and needs a
+    parameter.
+11. A staff email kind must be a literal from `STAFF_EMAIL_KINDS` at every call site (the
+    `staffMailKinds` guard); a cron is declared in `CRON_JOBS` (`convex/cronJobs.ts`) with a Health
+    family, and a prune belongs in core's retention registry (`core/src/retention.ts`). There is no
+    pending-digest mechanism; `lib/dailyThrottle.ts` gives a leading edge only.
+12. There is no single July rollover job. The Rollovers family is corpus-only; the model for the
+    July erase is the daily *purge last season notifications* sweep in the Retention family, and the
+    "How long things are kept" ruler (`core/src/retentionRuler.ts`) needs a support row. No ticket
+    has a last-activity field; `resolvedAt` is the last activity (every verb but Reopen is refused on
+    a resolved ticket, and an auto-reply that joins without reopening is not activity).
+13. A banned person cannot sign in (the ban locks the Clerk account), so `support.create`'s
+    standing-blind gate serves suspended people only; a ban appeal can arrive only by email.
+14. After a ticket is erased, the audit rows about it hold no text and no person id, and nothing in
+    the console breaks on the dangling id (account deletion is the precedent).
+15. Nothing on the server decodes or rewrites images today (no `"use node"` file, no image
+    library); HEIC needs a decision in B06-3's spike.
+16. The web sends no `sentryEventId` today and `appVersion` is always `web`; the Settings form shows
+    a failure inline, which D268 says is a toast.
+17. A notice change must reach the web and the backend together: `convex/consent.ts` refuses a
+    client whose bundled notice hash differs.
+
+**The governor's calls, 2026-12-14** (each stands unless the founder says otherwise):
+
+1. Routing is exact: a deployment acts on its own `SUPPORT_INBOUND_EMAIL` and on that address
+   carrying a `t-<token>` tag, and on nothing else at the domain. That is what keeps two deployments
+   on one Resend account out of each other's mail, whichever address dev uses.
+2. The hourly staff email: the first ticket after a quiet hour is mailed at once to every active
+   moderator and admin; anything else in that hour is held and sent as one count when the hour is
+   up. Safety tickets stay immediate. Fake "Test-" people are never mailed (D287). A person's
+   emailed answers do not alert. *Restated more exactly the same day, with no pending-count row:
+   §7 item 1 and D436.*
+3. A staff member whose own account address is an emailed ticket's sender does not answer or
+   resolve it (D289's rule, read by address).
+4. The automatic reopen offers no undo: nobody on staff did it, and Resolve is right there.
+5. The over-cap refusal's words live on the server and the refusal carries a code, so the toast
+   shows the server's own words (D268); the Settings form's failure becomes a toast in the same PR.
+6. An emailed ticket's row in the Inbox list shows the subject as its title and the sender's name,
+   else the address, beneath.
+7. An inbound email is metered as one Resend call when it is accepted, keyed by its `email_id` so a
+   retried webhook counts once.
+8. The July erase reads `resolvedAt` (before 1 June), runs as a daily Retention sweep that only does
+   anything from 1 July, and never touches an open ticket.
+9. No Feedback board: the dialog is built from the kit (the founder's Q8 answer put it in the avatar
+   menu, and the roadmap's Owed dropped the board). The emailed states of the Ticket handler follow
+   board 2.8's handler and are adjusted after he sees them on dev.
+10. *Make moderator* asks for confirmation first: since moderators read the Support lane, it grants
+    support messages and people's email addresses at once. Immediate safety emails are bounded at
+    ten an hour for the lane, and the staff fan-out falls back to the operator address when nobody
+    on staff has one (D436).
+
+**Asked of the founder 2026-12-14, and answered the same day** (§12.1, *His second answers*; the
+questions are kept as the record):
+
+- (a) What the moderation record keeps of a ban appeal once its ticket is erased in July, and
+  whether an emailed appeal from a banned account's address appears in the Appeals lane.
+- (b) The shape and slice of the in-app notice from his Q5 answer: push, the settings toggle, what
+  a tap opens, new tickets only.
+- (c) Which address dev receives at (§9.3 step 6).
+- (d) Whether moderators get the appeals, Overview and Metrics reads that ride on the same
+  capability (item 4 above).
+- (e) Who reads mail arriving at the published address before production exists.
+
 ---
 
 ## §13 — Draft roadmap entry
 
-Not yet in `07-roadmap.md`. Paste as it stands, after Phase B05 and before the deferred register.
+Pasted into `07-roadmap.md` by #246, after Phase B05; the roadmap's copy is the live one and has
+moved on since (build started 2026-12-14). What follows is the draft as scoped.
 
 ```markdown
 ## Phase B06 — One support lane: email in, replies threaded, and a Feedback button
@@ -819,8 +1070,16 @@ functions. Target is 100%; the only lines proposed as not worth a test are the r
 - Erasure: account deletion removes emailed tickets from the account's address; the erase verb
   removes ticket, messages, ledger rows and item and leaves an audit row with no address; the
   July erase takes a resolved ticket quiet since before 1 June and leaves an open one, and one
-  active on or after 1 June, in bounded batches.
-- Permissions: a moderator reads and answers (if Q1 says so); a skater and a signed-out caller get
+  active on or after 1 June, in bounded batches; a held appeal (§10.2) is left, and goes the July
+  after the ban or suspension lifts.
+- Matching: an address that differs only in case matches (`emailKey`); an account with no mirrored
+  address never does; every writer of `profiles.email` writes the copy, and the backfill fills it.
+- The appeal definition: an app `account` ticket from a suspended or banned filer and an emailed
+  ticket from such an account's address with a passed sender check are both appeals, in the lane
+  and in the hold; a failed or missing sender check is neither.
+- The in-app notice: sent for a new emailed ticket on a matched address with a passed check, never
+  for an answer in a thread, never pushed or emailed, and not sent with the toggle off.
+- Permissions: a moderator reads and answers (Q1); a skater and a signed-out caller get
   nothing; only an admin erases.
 - Feedback: the new category files, counts against the shared cap, carries `route` and `viewport`,
   and refuses an anonymous caller.
@@ -842,38 +1101,45 @@ functions. Target is 100%; the only lines proposed as not worth a test are the r
 
 ## §15 — Slicing, and the cut that ships before launch
 
-Three PRs, each closed on its own branch before the next opens, cut from `origin/main`.
+Four PRs, B06-1 to B06-4, each closed on its own branch before the next opens, cut from
+`origin/main` — five if B06-2 splits, which is now expected (below).
 
 **B06-1 — The Feedback button, and moderators in the lane.** The `feedback` category and its facet,
-the two context fields, the capability change (if Q1), the dialog with its stories and tests, the
-About page's email line, the hourly staff alert (if Q4). Roughly **1,200–1,600 lines**. No external
-setup; ships whenever the board is ready.
+the two context fields, the capability change (Q1), the dialog with its stories and tests, the
+About page's email line, the hourly staff alert (Q4). Roughly **1,200–1,600 lines**. No external
+setup, and no board: the dialog is built from the kit (§12.3).
 
 **B06-2 — Email in, and answers back.** The widened tables and the ledger, the route and verifier,
 routing, accept, ingest and its watch, the classifier, the caps, the token and both matches, the
 reply's address, reply-to, headers and footer, the Ticket handler's emailed states, account
-deletion's erase by address, the credentials and data-model registers, `05` § 3d rewritten, the
-privacy notice. Roughly **3,800–4,800 lines**, most of it tests. This is at the edge of the 5,000
-line guide; if it runs over, it splits at the server/console boundary (the console half is about
-1,200 lines of handler, stories and tests) rather than between inbound and threading, which share
-the token, the ledger and most fixtures.
+deletion's erase by address, the credentials and data-model registers, the privacy notice (with
+the July hold's sentence), and since the second round of answers the in-app notice (§6.1) and the
+lowercased address copy (§4: widen, deploy, backfill). Roughly **3,800–4,800 lines** before those
+two, most of it tests. It was already at the edge of the 5,000-line guide, so it is now **expected
+to split** at the server/console boundary (the console half is about 1,200 lines of handler,
+stories and tests) rather than between inbound and threading, which share the token, the ledger and
+most fixtures. If it splits, the numbers after it shift: the server half is B06-2, the console half
+B06-3, images B06-4 and housekeeping B06-5. The roadmap will say which happened.
 
 **B06-3 — Images on email** (added by the Q7 ruling). Fetching image attachments, server-side
 metadata removal, storage, the Ticket handler showing them, erasure with the ticket. Not estimated
 from the code; a guess is **1,000–1,500 lines**, and the metadata removal wants a spike first.
 
 **B06-4 — Housekeeping that nothing waits on.** The July erase, the erase verb, the ledger's
-inbound count on the Cost Ledger, `docs/account-deletion.md`. Roughly **1,200–1,800 lines**.
+inbound count on the Cost Ledger, `docs/account-deletion.md`, and since the second round of answers
+the one definition of an appeal (§4, D438), built once for both of its users: the Appeals lane's
+emailed rows and the July erase's hold. Roughly **1,200–1,800 lines** before those.
 
-**The smallest cut that is safe to launch on:** B06-1 and B06-2. Together they are the whole brief.
-B06-3 and B06-4 can follow launch: until images land every attachment is listed and none kept, and
-nothing reaches the July erase before 1 July 2027, and an erasure request
-can be done by hand until the verb exists; both are written into the roadmap entry's Owed when
-B06-2 merges.
+**The smallest cut that is safe to launch on:** B06-1 and B06-2 (with its console half, if it
+splits). Together they are the whole brief. Images and housekeeping can follow launch: until images
+land every attachment is listed and none kept, and nothing reaches the July erase before 1 July
+2027, and an erasure request can be done by hand until the verb exists; both are written into the
+roadmap entry's Owed when B06-2 merges.
 
 **If two weeks gets tight,** the order to shed is: the chain match (§5.2 step 2) first, then the
-folded quotes, then the hourly alert (only if Resend is on Pro by then). Not sheddable: signature
-verification, idempotency, the classifier, the caps, the sender rule in §4, and the privacy notice.
+folded quotes, then the hourly alert (Resend is on Pro, so there is no daily cap for it to guard).
+Not sheddable: signature verification, idempotency, the classifier, the caps, the sender rule in §4,
+and the privacy notice.
 
 **Before B06-2's PR opens:** `convex dev --once` is not run while a campaign is live; the widen
 deploys first; one real email goes through the whole loop on dev (§9.3 step 7).

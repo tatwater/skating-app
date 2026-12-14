@@ -3,6 +3,7 @@ import { act, fireEvent, render, within } from '@testing-library/react';
 import { useRef } from 'react';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 
+import { must } from '@/components/kit/storyKit';
 import { KeysProvider, modKey } from '@/lib/keys';
 import { stubJsdomAnimations } from '../../../body/tabs/jsdomStubs';
 import { InspectorProvider } from '../../../inspector/inspectorContext';
@@ -13,6 +14,7 @@ import {
   COLLEAGUE_SETTLING,
   EVERY_STATE,
   GONE,
+  KATE_FEEDBACK,
   LONG_THREAD,
   LONG_WORDS,
   MANY_WHOLE,
@@ -116,6 +118,18 @@ describe('the thread', () => {
     expect(note).toHaveAttribute('data-staff');
     expect(note).toHaveTextContent('Note · staff only');
     expect(note).toHaveTextContent('Matt Steinberg');
+    // An app ticket carries no page, so no line says where it was sent from.
+    expect(slots(container, 'ticket-where')).toHaveLength(0);
+  });
+
+  it('says the page and window a web ticket was sent from, as text and never a link', () => {
+    const { container } = draw({ item: KATE_FEEDBACK });
+    const line = slots(container, 'ticket-line')[0];
+    expect(line).toHaveTextContent('Ticket · 13 Oct 09:12 · from the web');
+    const [where] = slots(container, 'ticket-where');
+    expect(where).toHaveTextContent('Sent from /water/mascoma · 1280 × 720');
+    expect(where?.closest('a')).toBeNull();
+    expect(within(must(line)).queryByRole('link')).toBeNull();
   });
 
   it('draws each reply’s state, never one that reads as sent unless it was', () => {

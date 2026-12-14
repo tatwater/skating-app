@@ -3,6 +3,8 @@ import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import {
   CLERK_LOCKS,
+  DIGEST,
+  DIGEST_TO_OPERATOR,
   IMAGERY,
   NOBODY,
   NOW,
@@ -15,9 +17,11 @@ import {
   TEST_DONE,
   TEST_NOTHING,
   TEST_PENDING,
+  TICKET_BEFORE,
   ZONE,
 } from './staffFixtures';
 import {
+  audienceOf,
   badgeOf,
   kindWordsOf,
   rowViewOf,
@@ -29,6 +33,16 @@ import {
   whenOf,
 } from './staffMailModel';
 import * as W from './staffWords';
+
+/** A one-address alert (the founder's), at the support ticket's time. */
+const FOUNDER_ALERT = {
+  ...SUPPORT,
+  kind: 'clerkLocks' as const,
+  recipients: 1,
+  accepted: 1,
+  ref: null,
+  sentTo: 'operator' as const,
+};
 
 const text = (row: ReturnType<typeof staffEmail>) =>
   [
@@ -76,8 +90,55 @@ describe('the kinds in words', () => {
 
 describe('the sub-lines', () => {
   it('one-address alerts say the founder’s address; a miss says so', () => {
-    expect(subLineOf(SUPPORT)).toBe('Founder’s address');
-    expect(subLineOf({ ...SUPPORT, accepted: 0 })).toBe('Founder’s address · Not accepted');
+    expect(subLineOf(FOUNDER_ALERT)).toBe('Founder’s address');
+    expect(subLineOf({ ...FOUNDER_ALERT, accepted: 0 })).toBe('Founder’s address · Not accepted');
+  });
+
+  it('a safety ticket’s email and the Support lane’s hourly one go to every staff member', () => {
+    expect(subLineOf(SUPPORT)).toBe('Every active staff member · 3 of 3');
+    expect(subLineOf(DIGEST)).toBe('Every active staff member · 3 of 3');
+    expect(subLineOf({ ...SUPPORT, accepted: 2 })).toBe('Every active staff member · 2 of 3');
+  });
+
+  it('who it went to is the row’s own word: a fan-out that fell back to the operator address says that address', () => {
+    expect(audienceOf(DIGEST_TO_OPERATOR)).toBe('founder');
+    expect(subLineOf(DIGEST_TO_OPERATOR)).toBe('Founder’s address');
+    expect(subLineOf({ ...DIGEST_TO_OPERATOR, accepted: 0 })).toBe(
+      'Founder’s address · Not accepted',
+    );
+    const people = statsOf(DIGEST_TO_OPERATOR, ZONE).find((s) => s.key === 'people');
+    expect(people?.sub).toBe(W.FOUNDER_ADDRESS_SUB);
+    expect(statsOf(DIGEST_TO_OPERATOR, ZONE).find((s) => s.key === 'by')?.sub).toBe(
+      W.ALERT_ADDRESS,
+    );
+    // The same for a safety ticket's, the season watch's and the admins' imagery alert.
+    for (const row of [SUPPORT, SEASON_OPENED, IMAGERY]) {
+      expect(audienceOf({ ...row, sentTo: 'operator' })).toBe('founder');
+    }
+    expect(audienceOf(IMAGERY)).toBe('admins');
+    expect(audienceOf(SUPPORT)).toBe('staff');
+    expect(audienceOf(TEST_DONE)).toBe('presser');
+  });
+
+  it('a ticket’s email from before senders recorded it: any ticket, to the operator address', () => {
+    expect(kindWordsOf(TICKET_BEFORE)).toBe('Support ticket');
+    expect(subLineOf(TICKET_BEFORE)).toBe('Founder’s address');
+    expect(statsOf(TICKET_BEFORE, ZONE).find((s) => s.key === 'by')?.sub).toBe(W.ALERT_ADDRESS);
+    expect(staffLinkOf(TICKET_BEFORE)).toMatchObject({
+      to: '/admin/inbox',
+      item: 'ticket:k17fedcba9876543210',
+      what: 'The ticket it was about.',
+    });
+    expect(text(TICKET_BEFORE)).not.toMatch(/safety/i);
+    // Today's, recorded as a fan-out, is a safety ticket's.
+    expect(kindWordsOf(SUPPORT)).toBe('Safety ticket');
+    expect(staffLinkOf(SUPPORT)?.what).toBe('The safety ticket it was about.');
+    expect(kindWordsOf({ ...SUPPORT, sentTo: 'operator' })).toBe('Safety ticket');
+    // Every other kind before senders recorded it reads by its kind's sender then.
+    expect(audienceOf({ ...SEASON_OPENED, sentTo: null })).toBe('staff');
+    expect(audienceOf({ ...IMAGERY, sentTo: null })).toBe('admins');
+    expect(audienceOf({ ...SAFETY, sentTo: null })).toBe('founder');
+    expect(audienceOf({ ...DIGEST, sentTo: null })).toBe('staff');
   });
 
   it('broadcasts say who and how many took it', () => {
@@ -164,6 +225,14 @@ describe('the links', () => {
     }
   });
 
+  it('the Support lane’s hourly email opens the lane, whatever its reference', () => {
+    const lane = { to: '/admin/inbox', lane: 'support', label: W.INBOX_LINK };
+    expect(staffLinkOf(DIGEST)).toMatchObject(lane);
+    expect(staffLinkOf(DIGEST)).not.toHaveProperty('item');
+    expect(staffLinkOf({ kind: 'supportDigest', ref: 'ticket:abc' })).toMatchObject(lane);
+    expect(staffLinkOf(DIGEST)?.what).toBe(W.SUPPORT_LANE_FOR);
+  });
+
   it('a reference of any other shape is no link', () => {
     expect(staffLinkOf({ kind: 'supportTicket', ref: null })).toBeNull();
     expect(staffLinkOf({ kind: 'supportTicket', ref: 'flag:abc' })).toBeNull();
@@ -195,7 +264,7 @@ describe('the links', () => {
 
 describe('the detail’s tiles', () => {
   it('an alert: sent, people N of M, sent by Resend to the alert address', () => {
-    expect(statsOf(SUPPORT, ZONE)).toEqual([
+    expect(statsOf(FOUNDER_ALERT, ZONE)).toEqual([
       expect.objectContaining({ key: 'sent', value: '10:12', sub: 'Mon 12 Oct' }),
       expect.objectContaining({
         key: 'people',
@@ -214,6 +283,13 @@ describe('the detail’s tiles', () => {
     expect(people(IMAGERY)).toMatchObject({ sub: 'Admins only' });
     expect(people(IMAGERY)?.tone).toBeUndefined();
     expect(people(NOBODY)).toMatchObject({ value: '0', tone: 'dim', sub: W.NOBODY });
+    // A safety ticket's email is a broadcast now, its addresses from Clerk.
+    expect(people(SUPPORT)).toMatchObject({
+      value: '3',
+      unit: 'of 3',
+      sub: 'Admins and moderators',
+    });
+    expect(statsOf(SUPPORT, ZONE).find((s) => s.key === 'by')?.sub).toBe(W.ADDRESSES_FROM_CLERK);
   });
 
   it('a test: its phones, its email, straight from the console', () => {

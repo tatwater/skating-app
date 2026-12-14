@@ -44,6 +44,7 @@ import {
   NOTIFICATION_DAY_WRITERS,
   NOTIFICATION_RECEIPT_DELAY_MS,
   STAFF_EMAIL_KINDS,
+  STAFF_EMAIL_SENT_TO,
   TEST_SEND_COOLDOWN_MS,
 } from '@skating/core';
 import { ConvexError, v } from 'convex/values';
@@ -121,6 +122,8 @@ export const staffEmailView = v.object({
   recipients: v.number(),
   accepted: v.number(),
   ref: v.union(v.string(), v.null()),
+  /** How it was addressed; `null` on a test and on a row from before senders recorded it. */
+  sentTo: v.union(literals(STAFF_EMAIL_SENT_TO), v.null()),
   /** A test send's push tickets sent and accepted (`null` on every other kind). */
   pushes: v.union(v.number(), v.null()),
   pushesOk: v.union(v.number(), v.null()),
@@ -240,6 +243,7 @@ const staffEmailViewOf = (row: Doc<'staffEmails'>) => ({
   recipients: row.recipients,
   accepted: row.accepted,
   ref: row.ref ?? null,
+  sentTo: row.sentTo ?? null,
   pushes: row.pushes ?? null,
   pushesOk: row.pushesOk ?? null,
   pending: row.pending === true,

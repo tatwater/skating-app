@@ -11,7 +11,7 @@ import { cn } from '@/lib/utils';
 import { useColumnsFit } from '../../../shell/columnsFit';
 import type { StaffEmailRow, StaffMailRead } from '../notificationsModel';
 import {
-  AUDIENCE_OF,
+  audienceOf,
   badgeOf,
   kindWordsOf,
   rowViewOf,
@@ -266,7 +266,7 @@ export function StaffMailDetail({
           data-slot="staff-detail-audience"
           className="shrink-0 font-(family-name:--family-mono) text-kick leading-none tracking-micro whitespace-nowrap text-fg3 uppercase"
         >
-          {AUDIENCE_HEAD[AUDIENCE_OF[row.kind]]}
+          {AUDIENCE_HEAD[audienceOf(row)]}
         </span>
         <Badge
           data-slot="staff-detail-badge"

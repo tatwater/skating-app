@@ -3,11 +3,11 @@
  * resolve and a reopen — each through the Inbox's one rule, each audited with the verb's default
  * reason and never the text, each undone through the engine and round-tripped; the send's every
  * branch with Resend stubbed (never a real key); the thread as `inbox.item` serves it, bounded on a
- * busy ticket; and every read that could carry a note, a reply or a ticket's words, denied to a
- * moderator.
+ * busy ticket; every staff member reads them (moderators since B06); and every read that could
+ * carry a note, a reply or a ticket's words, denied to a viewer without support's read.
  */
 
-import { MAX_SUPPORT_NOTE_LENGTH, MAX_SUPPORT_REPLY_LENGTH } from '@skating/core';
+import { CAPABILITIES, MAX_SUPPORT_NOTE_LENGTH, MAX_SUPPORT_REPLY_LENGTH } from '@skating/core';
 import { convexTest } from 'convex-test';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { api, internal } from './_generated/api';
@@ -218,21 +218,25 @@ describe('support.addNote', () => {
     await expect(
       w.admin.as.mutation(api.support.addNote, { ticketId, body: '  ' }),
     ).rejects.toThrow('Write the note first.');
-    // Who decides comes before the input: a moderator hears the capability, not the cap.
+    // Who decides comes before the input: a skater hears the capability, not the cap.
     await expect(
-      w.mod.as.mutation(api.support.addNote, {
+      w.skater.as.mutation(api.support.addNote, {
         ticketId,
         body: 'x'.repeat(MAX_SUPPORT_NOTE_LENGTH + 1),
       }),
-    ).rejects.toThrow('Requires admin role');
+    ).rejects.toThrow('Requires moderator role');
   });
 
-  test('the rule: a moderator, a decided ticket and the staffer’s own ticket are refused', async () => {
+  test('the rule: a skater, a decided ticket and the staffer’s own ticket are refused', async () => {
     const w = await world();
     const ticketId = await w.ticket();
-    await expect(w.mod.as.mutation(api.support.addNote, { ticketId, body: 'n' })).rejects.toThrow(
-      'Requires admin role',
-    );
+    await expect(
+      w.skater.as.mutation(api.support.addNote, { ticketId, body: 'n' }),
+    ).rejects.toThrow('Requires moderator role');
+    // A moderator notes it (B06): the lane is every staff member's.
+    await expect(
+      w.mod.as.mutation(api.support.addNote, { ticketId, body: 'n' }),
+    ).resolves.toMatchObject({ ticketId });
     const own = await w.ticket(w.admin);
     await expect(
       w.admin.as.mutation(api.support.addNote, { ticketId: own, body: 'n' }),
@@ -288,8 +292,8 @@ describe('support.addNote', () => {
       w.admin.as.mutation(api.support.removeNote, { messageId: reply.messageId }),
     ).rejects.toThrow(NOT_A_NOTE_REFUSAL);
     await expect(
-      w.mod.as.mutation(api.support.removeNote, { messageId: note.messageId }),
-    ).rejects.toThrow('Requires admin role');
+      w.skater.as.mutation(api.support.removeNote, { messageId: note.messageId }),
+    ).rejects.toThrow('Requires moderator role');
     const own = await w.ticket(w.admin);
     const onOwn = await w.colleague.as.mutation(api.support.addNote, { ticketId: own, body: 'n' });
     await expect(
@@ -642,14 +646,18 @@ describe('what the dock and the head are told', () => {
     expect((await read(`ticket:${unprovisioned}`)).personTickets).toBeNull();
   });
 
-  test('the operator mail links the ticket’s Inbox item, not the retired page', async () => {
+  test('the staff mail links the Inbox, not the retired page: a safety ticket its item, the lane its lane', async () => {
     const w = await world();
-    const ticketId = await w.ticket();
+    const safetyId = await w.skater.as.mutation(api.support.create, {
+      category: 'safety',
+      body: 'The warning sign at the launch is down',
+    });
+    await w.ticket();
     const jobs = await w.t.run((ctx) => ctx.db.system.query('_scheduled_functions').collect());
-    const alert = jobs.find((j) => /operatorAlerts(\.js)?:send$/.test(j.name));
-    expect((alert?.args[0] as { deepLinkPath?: string } | undefined)?.deepLinkPath).toBe(
-      `/admin/inbox?item=ticket:${ticketId}`,
-    );
+    const links = jobs
+      .filter((j) => /operatorAlerts(\.js)?:broadcastToStaff$/.test(j.name))
+      .map((j) => (j.args[0] as { deepLinkPath?: string }).deepLinkPath);
+    expect(links).toEqual([`/admin/inbox?item=ticket:${safetyId}`, '/admin/inbox?lane=support']);
   });
 });
 
@@ -848,7 +856,7 @@ describe('inbox.item’s ticket: the thread, the person, related flags — staff
     );
   });
 
-  test('a moderator is refused the item — every ref — and its rows, People’s appeals and the feed carry no words', async () => {
+  test('a moderator reads the item by every ref, words and all (B06); the feed never carries them', async () => {
     const w = await world();
     stubMail();
     const ticketId = await w.ticket(w.skater, 'My secret appeal text');
@@ -857,10 +865,20 @@ describe('inbox.item’s ticket: the thread, the person, related flags — staff
     await w.admin.as.mutation(api.support.resolve, { ticketId });
     const itemId = (await w.itemOf(ticketId))?._id as Id<'inboxItems'>;
     for (const ref of [`ticket:${ticketId}`, ticketId, itemId]) {
-      await expect(w.mod.as.query(api.inbox.item, { ref })).rejects.toThrow(/Support tickets/);
+      const read = await w.mod.as.query(api.inbox.item, { ref });
+      if (read.item?.kind !== 'ticket') throw new Error('not a ticket');
+      expect(JSON.stringify(read.item.ticket)).toContain('My secret appeal text');
+      expect(read.item.messages.map((m) => m.body)).toEqual([
+        'Staff-only remark',
+        'A private reply',
+      ]);
     }
+    // A skater is refused it outright.
+    await expect(w.skater.as.query(api.inbox.item, { ref: ticketId })).rejects.toThrow(
+      'Requires moderator role',
+    );
     const words = /secret appeal|Staff-only remark|private reply/;
-    // The audit feed (History): a moderator reads the rows, which carry default reasons and ids only.
+    // The audit feed (History): its rows carry default reasons and ids only, whoever reads them.
     const feed = await w.mod.as.query(api.moderation.listActions, {
       targetType: 'supportTicket',
       targetId: ticketId,
@@ -873,14 +891,38 @@ describe('inbox.item’s ticket: the thread, the person, related flags — staff
     expect(JSON.stringify(feed)).not.toMatch(words);
     const recent = await w.mod.as.query(api.moderation.listActions, {});
     expect(JSON.stringify(recent)).not.toMatch(words);
-    // The Inbox's lists, decided included.
-    for (const lane of ['all', 'decided'] as const) {
-      const page = await w.mod.as.query(api.inbox.listPage, { lane });
-      expect(JSON.stringify(page)).not.toMatch(words);
+  });
+
+  test('raise the read back to admin and a moderator’s lists and People record carry no words', async () => {
+    const w = await world();
+    stubMail();
+    const ticketId = await w.ticket(w.skater, 'My secret appeal text');
+    await w.admin.as.mutation(api.support.addNote, { ticketId, body: 'Staff-only remark' });
+    await w.admin.as.mutation(api.support.reply, { ticketId, body: 'A private reply' });
+    await w.admin.as.mutation(api.support.resolve, { ticketId });
+    const words = /secret appeal|Staff-only remark|private reply/;
+    // The cut is the reads' own rule, kept for whenever the line moves (B06 lowered it to moderator):
+    // with the floor raised for this run, a viewer without the read is served none of the words.
+    const rows = ['inbox.support.read', 'inbox.support'] as const;
+    const was = rows.map((cap) => CAPABILITIES[cap].role);
+    for (const cap of rows) (CAPABILITIES[cap] as { role: string }).role = 'admin';
+    try {
+      const itemId = (await w.itemOf(ticketId))?._id as Id<'inboxItems'>;
+      for (const ref of [`ticket:${ticketId}`, ticketId, itemId]) {
+        await expect(w.mod.as.query(api.inbox.item, { ref })).rejects.toThrow(/Support tickets/);
+      }
+      for (const lane of ['all', 'decided'] as const) {
+        const page = await w.mod.as.query(api.inbox.listPage, { lane });
+        expect(JSON.stringify(page)).not.toMatch(words);
+      }
+      const record = await w.mod.as.query(api.people.person, { userId: w.skater.id });
+      expect(record?.open.appeals).toBeNull();
+      expect(JSON.stringify(record)).not.toMatch(words);
+    } finally {
+      rows.forEach((cap, i) => {
+        (CAPABILITIES[cap] as { role: string }).role = was[i] as string;
+      });
     }
-    // People's record of the skater: the appeals are an admin's (PII, D37).
-    const record = await w.mod.as.query(api.people.person, { userId: w.skater.id });
-    expect(JSON.stringify(record)).not.toMatch(words);
   });
 });
 

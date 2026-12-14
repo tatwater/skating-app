@@ -217,11 +217,14 @@ export function receiptsOwedUntil(sentAt: number): number {
 
 /**
  * **What a staff email was about** (`staffEmails.kind`): each sender's own kind. `seasonWatch` is the
- * watch's four emails (the email's own kind in `ref`), `imagery` the live imagery alert, the rest
- * operator alerts by their trigger; `test` is *Send a test to me* (its pushes counted too).
+ * watch's four emails (the email's own kind in `ref`), `imagery` the live imagery alert,
+ * `supportDigest` the Support lane's email (at most one an hour, counts only, to every staff member),
+ * the rest operator alerts by their trigger — `supportTicket` is now a safety ticket's, the one kind of
+ * ticket still mailed at once; `test` is *Send a test to me* (its pushes counted too).
  */
 export const STAFF_EMAIL_KINDS = [
   'supportTicket',
+  'supportDigest',
   'safetyFlag',
   'contradiction',
   'clerkLocks',
@@ -232,6 +235,16 @@ export const STAFF_EMAIL_KINDS = [
   'test',
 ] as const;
 export type StaffEmailKind = (typeof STAFF_EMAIL_KINDS)[number];
+
+/**
+ * How a staff email was addressed, as its sender records it on the `staffEmails` row (`sentTo`):
+ * the one operator address (`operatorAlerts.send`, and a fan-out that found no staff member with an
+ * address), every active moderator and admin, or admins only. A test send records none (it went to
+ * whoever pressed it), and nor does a row written before senders recorded it: those read by the
+ * kind's sender at the time.
+ */
+export const STAFF_EMAIL_SENT_TO = ['operator', 'staff', 'admins'] as const;
+export type StaffEmailSentTo = (typeof STAFF_EMAIL_SENT_TO)[number];
 
 /**
  * Where a season email's button goes (the season watch's own four emails, its `staffEmails.ref`): the

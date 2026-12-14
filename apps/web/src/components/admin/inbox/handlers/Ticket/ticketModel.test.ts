@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import {
   EVERY_STATE,
   GONE,
+  KATE_FEEDBACK,
   LONG_THREAD,
   MANY_WHOLE,
   NO_PROFILE,
@@ -28,8 +29,10 @@ import {
   type ReplyStatus,
   replyState,
   replyStateWords,
+  type TicketItem,
   threadOf,
   ticketLine,
+  ticketWhere,
 } from './ticketModel';
 
 describe('the head', () => {
@@ -53,6 +56,22 @@ describe('the head', () => {
         TICKET_TZ,
       ),
     ).toBe('Ticket · 13 Oct 09:12 · from the web · 2.0');
+    // A build with no version of its own says `web`: said once, not twice.
+    expect(ticketLine(KATE_FEEDBACK, TICKET_TZ)).toBe('Ticket · 13 Oct 09:12 · from the web');
+  });
+
+  it('a feedback ticket names its category, and where it was sent from as text', () => {
+    expect(headTitle(KATE_FEEDBACK)).toBe('Support · feedback');
+    expect(ticketWhere(KATE_FEEDBACK)).toBe('/water/mascoma · 1280 × 720');
+    const ctx = (context: TicketItem['ticket']['context']) => ({
+      ticket: { ...KATE_FEEDBACK.ticket, context },
+    });
+    expect(ticketWhere(ctx({ platform: 'web', route: '/latest' }))).toBe('/latest');
+    expect(ticketWhere(ctx({ platform: 'web', viewport: '390x844' }))).toBe('390 × 844');
+    // An app ticket carries neither; a shape the server would never store draws nothing.
+    expect(ticketWhere(ROB_APPEAL)).toBeNull();
+    expect(ticketWhere(ctx(null))).toBeNull();
+    expect(ticketWhere(ctx({ platform: 'web', route: '  ', viewport: 'wide' }))).toBeNull();
   });
 });
 

@@ -1104,6 +1104,7 @@ describe('the staff emails — one a day, in order (D212)', () => {
   });
 
   test('a broadcast with no configured staff is reported, not thrown', async () => {
+    // With nobody on staff it falls back to the operator address (`operatorAlerts`), unset here.
     const t = convexTest(schema, modules);
     const res = await t.action(internal.operatorAlerts.broadcastToStaff, {
       subject: 's',
@@ -1111,12 +1112,13 @@ describe('the staff emails — one a day, in order (D212)', () => {
       blocks: [{ kind: 'paragraph', text: 'x' }],
       deepLinkPath: '/admin',
     });
-    expect(res).toEqual({ recipients: 0, sent: 0 });
+    expect(res).toEqual({ recipients: 0, sent: 0, operator: true });
   });
 
   test('a broadcast reports zero sent when Resend is unconfigured, without throwing', async () => {
     // ⚠ All Resend env vars ship unset. `sent` is what tells "nobody is configured" from "nobody was
-    // told" — a silent void would let an unsent alert look delivered.
+    // told" — a silent void would let an unsent alert look delivered. No Clerk key either, so no staff
+    // member has an address and the fan-out falls back to the operator address, unset as well.
     const t = convexTest(schema, modules);
     await seedStaff(t);
     const res = await t.action(internal.operatorAlerts.broadcastToStaff, {
@@ -1125,7 +1127,7 @@ describe('the staff emails — one a day, in order (D212)', () => {
       lines: ['x'],
       deepLinkPath: '/admin',
     });
-    expect(res).toEqual({ recipients: 2, sent: 0 });
+    expect(res).toEqual({ recipients: 0, sent: 0, operator: true });
   });
 });
 

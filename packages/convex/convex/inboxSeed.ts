@@ -1191,6 +1191,13 @@ export function seedSteps(): StepDef[] {
       'A hazard pin on Tomhannock looks like it is on the wrong arm of the reservoir.',
     ),
     ticket('t-other', 'hana', 'other', 'Is there a way to export my reports as a spreadsheet?'),
+    // The Feedback button's ticket (B06): a skater's passing note about the app itself.
+    ticket(
+      't-feedback',
+      'cleo',
+      'feedback',
+      'Love the new map. It would be nice if it remembered which layer I picked last time.',
+    ),
   ];
 
   const filed = [

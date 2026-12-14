@@ -4,10 +4,12 @@ import {
   faArrowUpRightFromSquare,
   faCircleInfo,
   faGear,
+  faMessageLines,
   faShieldHalved,
   faUser,
 } from '@fortawesome/sharp-light-svg-icons';
 import type { ThemePreference } from '@skating/design';
+import type { Ref } from 'react';
 
 import { ACCOUNT_WORDS, profileHref } from '@/lib/account';
 import { cn } from '@/lib/utils';
@@ -27,8 +29,9 @@ import { navLinkProps } from './chrome';
 
 /**
  * The avatar's menu (board 3.24), props only: who you are, then everything that isn't a
- * destination of its own — your profile, Settings, About — Moderation for moderators (the console,
- * in a **new tab**: the standing rule), the theme, and Sign out.
+ * destination of its own — your profile, Settings, About, Send feedback (a dialog, not a page) —
+ * Moderation for moderators (the console, in a **new tab**: the standing rule), the theme, and Sign
+ * out.
  *
  * The theme row is a kit ToggleGroup inside the menu: ↓ reaches the menu's rows, Tab reaches the
  * segments, ←→ move between them.
@@ -49,6 +52,10 @@ export interface AvatarMenuViewProps {
   onThemeChange: (theme: ThemePreference) => void;
   onNavigate: (href: string) => void;
   onSignOut: () => void;
+  /** Opens the Feedback dialog (the menu closes itself). */
+  onFeedback: () => void;
+  /** The avatar trigger, for whoever returns focus to it (the Feedback dialog's host). */
+  triggerRef?: Ref<HTMLButtonElement>;
   container?: HTMLElement | null;
 }
 
@@ -65,6 +72,8 @@ export function AvatarMenuView({
   onThemeChange,
   onNavigate,
   onSignOut,
+  onFeedback,
+  triggerRef,
   container,
 }: AvatarMenuViewProps) {
   // Enter on a row and a plain press both arrive as a click; a modified press opens a tab.
@@ -73,6 +82,7 @@ export function AvatarMenuView({
   return (
     <DropdownMenu open={open} onOpenChange={(next) => onOpenChange(next)} modal={false}>
       <DropdownMenuTrigger
+        {...(triggerRef !== undefined ? { ref: triggerRef } : {})}
         data-attr="avatar"
         aria-label={ACCOUNT_WORDS.account}
         // Initials are a person's: never autocaptured (D240).
@@ -131,6 +141,13 @@ export function AvatarMenuView({
           render={<a {...go('/about')} />}
         >
           About Gli
+        </DropdownMenuItem>
+        <DropdownMenuItem
+          data-attr="avatar-menu-feedback"
+          icon={<FontAwesomeIcon icon={faMessageLines} className={ICON} />}
+          onClick={onFeedback}
+        >
+          {ACCOUNT_WORDS.feedback}
         </DropdownMenuItem>
         {isModerator && (
           <>

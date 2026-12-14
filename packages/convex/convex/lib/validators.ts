@@ -55,6 +55,21 @@ export function partialBoolFlags<const T extends readonly [string, ...string[]]>
   );
 }
 
+/**
+ * What a client attaches to a support ticket (D35) — the mutation's argument and the stored row, one
+ * shape. `route` (a pathname) and `viewport` (`1280x720`) are the Feedback button's (B06), each held
+ * to its shape by `support.create` (core's `isSupportRoute` / `isSupportViewport`): a validator can
+ * say "a string", not "a pathname".
+ */
+export const supportContext = v.object({
+  appVersion: v.optional(v.string()),
+  platform: v.optional(v.string()),
+  deviceModel: v.optional(v.string()),
+  sentryEventId: v.optional(v.string()), // link to the crash/error (D29)
+  route: v.optional(v.string()),
+  viewport: v.optional(v.string()),
+});
+
 /** A geographic point. Used for report points, centroids, and tested coords. */
 export const latLng = v.object({ lat: v.number(), lng: v.number() });
 

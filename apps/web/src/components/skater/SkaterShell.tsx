@@ -6,6 +6,7 @@ import { type ReactNode, useEffect } from 'react';
 import { useIsPhone } from '@/lib/usePhoneLayout';
 import { useOpenSync } from '../../lib/useOpenSync';
 import { SheetHostContext } from './chrome';
+import { FeedbackHost } from './feedback/FeedbackHost';
 import { useSearchOwnerBinding } from './GlobalSearch';
 import { NotFoundScreen } from './NotFoundScreen';
 import { OfflineOverPage } from './OfflineBoundary';
@@ -38,13 +39,16 @@ export function SkaterShell({
   const phone = useIsPhone();
   return (
     <SheetHostContext.Provider value={sheetHost}>
-      <SkaterFrame
-        topBar={phone ? null : <SkaterTopBar />}
-        phoneChrome={<PhoneChrome live={phone} />}
-        overlay={<OfflineOverPage />}
-      >
-        {children}
-      </SkaterFrame>
+      {/* Above both skins: the breakpoint swaps the menus, never the Feedback draft or its dialog. */}
+      <FeedbackHost>
+        <SkaterFrame
+          topBar={phone ? null : <SkaterTopBar />}
+          phoneChrome={<PhoneChrome live={phone} />}
+          overlay={<OfflineOverPage />}
+        >
+          {children}
+        </SkaterFrame>
+      </FeedbackHost>
     </SheetHostContext.Provider>
   );
 }

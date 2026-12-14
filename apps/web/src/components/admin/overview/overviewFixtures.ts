@@ -295,11 +295,22 @@ export const HOME: OverviewHomeData = {
 export const LAST_CHECKED_LIVE = NOW - 29_000;
 export const LAST_CHECKED_QUIET = NOW - 6 * MIN - 26_000;
 
-/** A moderator's Home: no support lane, no appeals (support is PII, D37), no cost block. */
+/**
+ * A moderator's Home: the Support lane's count and the appeals open, as a moderator reads support
+ * (D429), and no cost block — dollars never reach a moderator (withheld: nothing read).
+ */
 export const HOME_MODERATOR: OverviewHomeData = {
   ...HOME,
+  cost: 'withheld',
+};
+
+/**
+ * A viewer the server serves no support figures (support is PII): no support lane, no appeals. No
+ * console role is such a viewer today — moderators and admins both read support — but the read
+ * still leaves them out for anyone without it, and the page must draw that as nothing, never zero.
+ */
+export const HOME_WITHOUT_SUPPORT: OverviewHomeData = {
+  ...HOME_MODERATOR,
   inbox: HOME.inbox && { ...HOME.inbox, lanes: { ...HOME.inbox.lanes, support: null } },
   people: HOME.people && { ...HOME.people, appealsOpen: null },
-  // Dollars never reach a moderator: the cost block is withheld (nothing read).
-  cost: 'withheld',
 };

@@ -12,6 +12,7 @@ import { ALL_OPEN_ROWS, LANES } from './list/inboxFixtures';
 import type { InboxLanesView } from './list/inboxTypes';
 import {
   argSets,
+  asRole,
   harness as h,
   installInboxRouteMocks,
   lastArgs,
@@ -299,5 +300,26 @@ describe('Inbox zero’s Machinery line', () => {
     h.lanes = LANES;
     mount();
     expect(h.asked.some((a) => a.name === 'machineryRuns:corpusLane')).toBe(false);
+  });
+});
+
+describe('who sees the Support lane (moderators read support)', () => {
+  const lanes = () =>
+    document.querySelector<HTMLElement>('[data-pane="lanes"]') ?? document.createElement('div');
+
+  it('a moderator sees the Support lane and asks for its list', () => {
+    h.lanes = LANES;
+    h.can = asRole('moderator');
+    h.search = { lane: 'support' };
+    mount();
+    expect(within(lanes()).getByText('Support')).toBeInTheDocument();
+    expect(lastArgs('inbox:listPage')).toMatchObject({ lane: 'support' });
+  });
+
+  it('a role below moderator sees no Support lane', () => {
+    h.lanes = LANES;
+    h.can = asRole('member');
+    mount();
+    expect(within(lanes()).queryByText('Support')).toBeNull();
   });
 });

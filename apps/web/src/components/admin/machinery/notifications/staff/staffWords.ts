@@ -33,6 +33,7 @@ export const READ_FAILED = 'The email to staff didn’t load';
 /** Each kind's tag, set in caps on the row's chip. */
 export const KIND_TAG: Readonly<Record<StaffEmailKind, string>> = {
   supportTicket: 'Alert',
+  supportDigest: 'Alert',
   safetyFlag: 'Alert',
   contradiction: 'Alert',
   clerkLocks: 'Alert',
@@ -45,7 +46,8 @@ export const KIND_TAG: Readonly<Record<StaffEmailKind, string>> = {
 
 /** Each kind in words: the row's title and the detail's head. */
 export const KIND_WORDS: Readonly<Record<StaffEmailKind, string>> = {
-  supportTicket: 'New support ticket',
+  supportTicket: 'Safety ticket',
+  supportDigest: 'New in Support',
   safetyFlag: 'Safety flag',
   contradiction: 'Contradiction pattern',
   clerkLocks: 'Clerk sign-in locks',
@@ -147,10 +149,18 @@ export const INBOX_LINK = 'Open in the Inbox';
 export const SEASONS_LINK = 'Seasons';
 export const IMAGERY_LINK = 'Imagery';
 export const INBOX_FOR: Readonly<Partial<Record<StaffEmailKind, string>>> = {
-  supportTicket: 'The support ticket it was about.',
+  supportTicket: 'The safety ticket it was about.',
   safetyFlag: 'The flag it was about.',
   contradiction: 'The flag it raised.',
 };
+/**
+ * A ticket's own email from before senders recorded how they addressed it: every ticket had one
+ * then, whatever its topic, so the row can't say it was a safety ticket.
+ */
+export const TICKET_BEFORE = 'Support ticket';
+export const TICKET_BEFORE_FOR = 'The ticket it was about.';
+/** Coined: where the Support lane's hourly email points. */
+export const SUPPORT_LANE_FOR = 'The Support lane, where the new messages wait.';
 export const SEASONS_FOR = 'The season watch, on the Seasons page.';
 export const IMAGERY_FOR = 'This season’s imagery, under Machinery.';
 /** A season email that asked for *Start imagery*: its button opens Imagery. */

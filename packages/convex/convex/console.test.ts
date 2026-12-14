@@ -172,7 +172,7 @@ describe('console.overview (B01 §5.1)', () => {
     expect(later.pending).toEqual(['flagSubjects']);
   });
 
-  test('support is counted only for a viewer who may open it (PII, D37)', async () => {
+  test('support is counted for every staff member, a moderator as an admin (B06)', async () => {
     const t = convexTest(schema, modules);
     const mod = await seedUser(t, 'mod', 'moderator');
     const admin = await seedUser(t, 'adm', 'admin');
@@ -187,10 +187,12 @@ describe('console.overview (B01 §5.1)', () => {
       }),
     );
     await syncPeople(t);
+    // Moderators read the Support lane since the founder's ruling of 2026-12-14, and with it the
+    // counts that ride on its read: the Inbox card's support and People's open appeals.
     await fileStored(t);
-    expect((await mod.as.query(api.console.overview, {})).inbox.support).toBeNull();
-    await fileStored(t);
-    expect((await mod.as.query(api.console.overview, {})).people.appealsOpen).toBeNull();
+    const m = await mod.as.query(api.console.overview, {});
+    expect(m.inbox.support).toEqual({ count: 1, capped: false });
+    expect(m.people.appealsOpen).toEqual({ count: 1, capped: false });
     await fileStored(t);
     const a = await admin.as.query(api.console.overview, {});
     expect(a.inbox.support).toEqual({ count: 1, capped: false });

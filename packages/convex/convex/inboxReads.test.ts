@@ -199,7 +199,7 @@ describe('inbox.listPage', () => {
     expect(row?.can.dismiss).toMatch(/yours/);
   });
 
-  test('All open flows lane by lane; Support is cut for a moderator and drawn for an admin', async () => {
+  test('All open flows lane by lane; Support is drawn for every staff member (B06)', async () => {
     const t = harness();
     const mod = await person(t, 'mod', 'moderator');
     const admin = await person(t, 'admin', 'admin');
@@ -220,7 +220,7 @@ describe('inbox.listPage', () => {
     });
     await backfilled(t);
     const modAll = await mod.as.query(api.inbox.listPage, { lane: 'all' });
-    expect(modAll.rows.map((r) => r.lane)).toEqual(['safety', 'contentFlags']);
+    expect(modAll.rows.map((r) => r.lane)).toEqual(['safety', 'contentFlags', 'support']);
     const adminAll = await admin.as.query(api.inbox.listPage, { lane: 'all' });
     expect(adminAll.rows.map((r) => r.lane)).toEqual(['safety', 'contentFlags', 'support']);
     const ticket = adminAll.rows[2];
@@ -427,7 +427,7 @@ describe('inbox.lanes and the Overview’s Inbox card', () => {
       expect(lanes.pending).toBe(false);
     }
     const modLanes = await mod.as.query(api.inbox.lanes, { dayStart: DAY_START });
-    expect(modLanes.lanes.map((l) => l.lane)).toEqual(INBOX_LANES.filter((l) => l !== 'support'));
+    expect(modLanes.lanes.map((l) => l.lane)).toEqual([...INBOX_LANES]);
     expect(Object.fromEntries(modLanes.lanes.map((l) => [l.lane, l.open]))).toEqual({
       safety: 1,
       accessReports: 1,
@@ -436,16 +436,25 @@ describe('inbox.lanes and the Overview’s Inbox card', () => {
       placesAsked: 0,
       drawnBodies: 0,
       contentFlags: 0,
+      support: 1,
     });
-    expect((await mod.as.query(api.console.overview, {})).inbox.support).toBeNull();
-    expect(modLanes.allOpen).toBe(3);
+    expect((await mod.as.query(api.console.overview, {})).inbox.support).toEqual({
+      count: 1,
+      capped: false,
+    });
+    expect(modLanes.allOpen).toBe(4);
+    expect(modLanes.lanes.find((l) => l.lane === 'support')?.facets).toMatchObject({
+      all: 1,
+      account: 1,
+      feedback: 0,
+    });
     expect(modLanes.lanes.find((l) => l.lane === 'requests')?.facets).toMatchObject({
       all: 1,
       takedown: 1,
     });
   });
 
-  test('Today counts decisions since the console’s midnight; a viewer without support never counts its', async () => {
+  test('Today counts decisions since the console’s midnight, Support’s for every staff member', async () => {
     const t = harness();
     const mod = await person(t, 'mod', 'moderator');
     const admin = await person(t, 'admin', 'admin');
@@ -463,10 +472,10 @@ describe('inbox.lanes and the Overview’s Inbox card', () => {
       reason: 'ok',
     });
     expect((await mod.as.query(api.inbox.lanes, { dayStart: DAY_START })).today).toEqual({
-      count: 1,
+      count: 2,
       capped: false,
     });
-    expect((await mod.as.query(api.inbox.lanes, { dayStart: DAY_START })).decided).toBe(1);
+    expect((await mod.as.query(api.inbox.lanes, { dayStart: DAY_START })).decided).toBe(2);
     expect((await admin.as.query(api.inbox.lanes, { dayStart: DAY_START })).today).toEqual({
       count: 2,
       capped: false,
@@ -514,7 +523,7 @@ describe('inbox.item', () => {
     expect((await admin.as.query(api.inbox.item, { ref: `ticket:${ticket}` })).item?.kind).toBe(
       'ticket',
     );
-    await expect(mod.as.query(api.inbox.item, { ref: ticket })).rejects.toThrow(/Support tickets/);
+    expect((await mod.as.query(api.inbox.item, { ref: ticket })).item?.kind).toBe('ticket');
     expect(await mod.as.query(api.inbox.item, { ref: 'flag:nothing' })).toEqual({
       item: null,
       pending: false,

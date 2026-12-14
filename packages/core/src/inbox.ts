@@ -92,7 +92,9 @@ export const INBOX_FACETS: Readonly<Record<InboxLane, readonly string[]>> = {
   placesAsked: ['all', 'bays', 'landmarks'],
   drawnBodies: ['all', 'overlap', 'newWater'],
   contentFlags: ['all', 'reports', 'comments', 'alerts', 'photos', 'people'],
-  support: ['all', 'account', 'bug', 'safety', 'other'],
+  // A ticket's facet is its category (the server's `SUPPORT_CATEGORIES`, held equal by the convex
+  // suite): every category is a tab, or its tickets would be reachable only through *All*.
+  support: ['all', 'account', 'bug', 'safety', 'feedback', 'other'],
 };
 
 /** Rows on a list page. */

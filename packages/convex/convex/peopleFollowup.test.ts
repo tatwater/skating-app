@@ -758,7 +758,7 @@ describe('can', () => {
 // ── The person page's new fields ──
 
 describe('people.person: when, the public profile, labels and appeals', () => {
-  test('rights since, ledger since, the public profile, flag labels, appeal text for admins', async () => {
+  test('rights since, ledger since, the public profile, flag labels, appeal text for staff', async () => {
     vi.setSystemTime(T0 - 3 * DAY);
     const t = await setup();
     await seed(t, 'mod', { role: 'moderator' });
@@ -842,9 +842,10 @@ describe('people.person: when, the public profile, labels and appeals', () => {
     expect(forAdm?.open.flags[0]?.targetLabel).toBe('Mascoma Lake');
     expect(forAdm?.open.flagLabelsCapped).toBe(false);
     expect(forAdm?.open.appeals?.[0]?.body).toBe('Please lift it');
+    // A moderator reads the appeal's words too, since the founder's ruling of 2026-12-14 (B06).
     expect(
-      (await as(t, 'mod').query(api.people.person, { userId: skater }))?.open.appeals,
-    ).toBeNull();
+      (await as(t, 'mod').query(api.people.person, { userId: skater }))?.open.appeals?.[0]?.body,
+    ).toBe('Please lift it');
     // The ledger's grant time, holders only.
     const two = await seed(t, 'two', { role: 'admin' });
     const grantedAt = T0 + 1_000;

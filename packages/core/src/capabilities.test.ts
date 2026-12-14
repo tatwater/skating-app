@@ -82,12 +82,10 @@ describe('the capability map (D217)', () => {
     }
   });
 
-  it('keeps the D37 admin-only line: role-granting, PII, the constants, imports and seasons', () => {
+  it('keeps the D37 admin-only line: role-granting, the constants, imports and seasons', () => {
     for (const cap of [
       'people.role',
       'people.trustScore',
-      'inbox.support',
-      'inbox.support.read',
       'instruments.tuning',
       'machinery.read',
       'machinery.corpus',
@@ -103,6 +101,18 @@ describe('the capability map (D217)', () => {
     ] as const) {
       expect(CAPABILITIES[cap].role).toBe('admin');
     }
+  });
+
+  it('opens the Support lane to every staff member, read and answer, and to no skater (B06)', () => {
+    for (const cap of ['inbox.support.read', 'inbox.support'] as const) {
+      expect(CAPABILITIES[cap].role).toBe('moderator');
+      expect(can('moderator', cap)).toBe(true);
+      expect(can('admin', cap)).toBe(true);
+      expect(can('member', cap)).toBe(false);
+      expect(can(undefined, cap)).toBe(false);
+    }
+    expect(CAPABILITIES['inbox.support.read'].write).toBe(false);
+    expect(CAPABILITIES['inbox.support'].write).toBe(true);
   });
 
   it('roleMeets is reflexive and ordered', () => {

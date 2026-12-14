@@ -294,7 +294,7 @@ export interface PersonListRow {
    * name `flags_capped`, or its `pending` names `flagSubjects`.
    */
   openFlags: { onUser: number; onContent: number };
-  /** Appeals still waiting — admins only (`null` for a viewer without support). */
+  /** Appeals still waiting — support's readers only (`null` for a viewer without support). */
   appeals: number | null;
   /**
    * On the Flagged and Appeals lanes, when their oldest open flag or oldest waiting ticket was filed —
@@ -598,7 +598,7 @@ export const listPage = query({
     if (clean === null) throw new ConvexError('There is no such list of people');
     const { lane, search, pageSize } = clean;
     if (lane === 'appeals' && !lanesFor(viewer).includes('appeals')) {
-      throw new ConvexError('Appeals are support tickets, which only an admin can read');
+      throw new ConvexError('Appeals are support tickets, read only by staff who answer them');
     }
     const cursor = args.cursor ?? null;
     const endCursor = args.endCursor ?? null;
@@ -1168,7 +1168,7 @@ export const person = query({
         createdAt: f.createdAt,
       }));
 
-    // ── Appeals: support tickets, admins only (PII, D37) ──
+    // ── Appeals: support tickets, staff who hold support's read only (PII) ──
     let appeals: Array<{
       ticketId: Id<'supportTickets'>;
       status: string;

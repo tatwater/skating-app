@@ -57,10 +57,10 @@ const NOW = Date.now();
 const DAY_START = NOW - 3_600_000;
 
 describe('inbox.listPage', () => {
-  test('refuses a member; a moderator gets an empty, pending page for every lane but Support', async () => {
+  test('refuses a member; a moderator gets an empty, pending page for every lane, Support too', async () => {
     const { member, moderator } = await world();
     await expect(member.query(api.inbox.listPage, { lane: 'all' })).rejects.toThrow();
-    for (const lane of ['all', 'decided', ...INBOX_LANES.filter((l) => l !== 'support')] as const) {
+    for (const lane of ['all', 'decided', ...INBOX_LANES] as const) {
       expect(await moderator.query(api.inbox.listPage, { lane, now: NOW })).toEqual({
         rows: [],
         isDone: true,
@@ -71,29 +71,31 @@ describe('inbox.listPage', () => {
     }
   });
 
-  test("Support's lane is refused to a moderator, in the read's own words, and read by an admin", async () => {
-    const { moderator, admin } = await world();
-    await expect(moderator.query(api.inbox.listPage, { lane: 'support' })).rejects.toThrow(
-      'Support tickets are read only by staff who answer them',
-    );
-    const page = await admin.query(api.inbox.listPage, {
-      lane: 'support',
-      facet: 'bug',
-      filter: { minAgeDays: 3 },
-      cursor: null,
-      endCursor: null,
-      pageSize: 10,
-    });
-    expect(page.rows).toEqual([]);
+  test("Support's lane is read by every staff member, each facet with its filters (B06)", async () => {
+    const { member, moderator, admin } = await world();
+    await expect(member.query(api.inbox.listPage, { lane: 'support' })).rejects.toThrow();
+    for (const viewer of [moderator, admin]) {
+      for (const facet of ['bug', 'feedback']) {
+        const page = await viewer.query(api.inbox.listPage, {
+          lane: 'support',
+          facet,
+          filter: { minAgeDays: 3 },
+          cursor: null,
+          endCursor: null,
+          pageSize: 10,
+        });
+        expect(page.rows).toEqual([]);
+      }
+    }
   });
 });
 
 describe('inbox.lanes', () => {
-  test('zero counts and pending; Support only for a viewer who may read it', async () => {
+  test('zero counts and pending; Support for every staff member (B06)', async () => {
     const { member, moderator, admin } = await world();
     await expect(member.query(api.inbox.lanes, { dayStart: DAY_START })).rejects.toThrow();
     const mod = await moderator.query(api.inbox.lanes, { now: NOW, dayStart: DAY_START });
-    expect(mod.lanes.map((l) => l.lane)).toEqual(INBOX_LANES.filter((l) => l !== 'support'));
+    expect(mod.lanes.map((l) => l.lane)).toEqual([...INBOX_LANES]);
     expect(mod.lanes.every((l) => l.open === 0 && l.oldestFiledAt === null)).toBe(true);
     expect(mod).toMatchObject({
       allOpen: 0,
@@ -108,7 +110,7 @@ describe('inbox.lanes', () => {
 });
 
 describe('inbox.tail', () => {
-  test("empty and pending; Support's tail refused to a moderator", async () => {
+  test("empty and pending; Support's tail read by a moderator (B06)", async () => {
     const { member, moderator, admin } = await world();
     await expect(member.query(api.inbox.tail, { lane: 'safety' })).rejects.toThrow();
     expect(await moderator.query(api.inbox.tail, { lane: 'safety', now: NOW })).toEqual({
@@ -116,27 +118,25 @@ describe('inbox.tail', () => {
       capped: false,
       pending: true,
     });
-    await expect(moderator.query(api.inbox.tail, { lane: 'support' })).rejects.toThrow(
-      'Support tickets are read only by staff who answer them',
-    );
+    expect((await moderator.query(api.inbox.tail, { lane: 'support' })).rows).toEqual([]);
     expect((await admin.query(api.inbox.tail, { lane: 'support' })).rows).toEqual([]);
   });
 });
 
 describe('inbox.item', () => {
-  test('no such item (pending while no backfill has run); a ticket ref needs support', async () => {
+  test('no such item (pending while no backfill has run); a ticket ref is any staff member’s', async () => {
     const { member, moderator, admin } = await world();
     await expect(member.query(api.inbox.item, { ref: 'flag:abc' })).rejects.toThrow();
     for (const ref of ['flag:abc', 'request:abc', 'body:abc', 'not-an-id', '']) {
       expect(await moderator.query(api.inbox.item, { ref })).toEqual({ item: null, pending: true });
     }
-    await expect(moderator.query(api.inbox.item, { ref: 'ticket:abc' })).rejects.toThrow(
-      'Support tickets are read only by staff who answer them',
-    );
-    expect(await admin.query(api.inbox.item, { ref: 'ticket:abc' })).toEqual({
-      item: null,
-      pending: true,
-    });
+    await expect(member.query(api.inbox.item, { ref: 'ticket:abc' })).rejects.toThrow();
+    for (const viewer of [moderator, admin]) {
+      expect(await viewer.query(api.inbox.item, { ref: 'ticket:abc' })).toEqual({
+        item: null,
+        pending: true,
+      });
+    }
   });
 });
 
@@ -183,12 +183,11 @@ describe('inbox.itemMap', () => {
       map: null,
       pending: true,
     });
-    await expect(moderator.query(api.inbox.itemMap, { ref: 'ticket:abc' })).rejects.toThrow(
-      'Support tickets are read only by staff who answer them',
-    );
-    expect(await admin.query(api.inbox.itemMap, { ref: 'ticket:abc' })).toEqual({
-      map: null,
-      pending: true,
-    });
+    for (const viewer of [moderator, admin]) {
+      expect(await viewer.query(api.inbox.itemMap, { ref: 'ticket:abc' })).toEqual({
+        map: null,
+        pending: true,
+      });
+    }
   });
 });

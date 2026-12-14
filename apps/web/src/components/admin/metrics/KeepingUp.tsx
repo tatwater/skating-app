@@ -295,13 +295,20 @@ const TICKET_LABEL: Record<SupportCategory, string> = {
   bug: 'Bug',
   account: 'Account',
   other: 'Other',
+  feedback: 'Feedback',
   safety: 'Safety',
 };
 
+/**
+ * Each category's tone. The grays carry the ordinary three and red the safety lane; Feedback takes
+ * the lead ink, the one tone left that means nothing of its own (amber is a warning, the water
+ * accent is the ice's).
+ */
 const TICKET_CONFIG = {
   bug: { label: 'Bug', tone: 'muted' },
   account: { label: 'Account', tone: 'faint' },
   other: { label: 'Other', tone: 'quiet' },
+  feedback: { label: 'Feedback', tone: 'lead' },
   safety: { label: 'Safety', tone: 'bad' },
 } satisfies ChartConfig;
 

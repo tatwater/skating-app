@@ -1,4 +1,10 @@
-import { CONSENT_RECORD_RETENTION, LOCATE_GIVE_UP_MS, ONBOARDING_COPY } from '@skating/core';
+import {
+  CONSENT_RECORD_RETENTION,
+  LOCATE_GIVE_UP_MS,
+  MAX_SUPPORT_BODY_LENGTH,
+  ONBOARDING_COPY,
+  SUPPORT_REFUSAL_MESSAGES,
+} from '@skating/core';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { ConvexError } from 'convex/values';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -725,16 +731,74 @@ describe('contact support', () => {
       context: { platform: 'web', appVersion: expect.any(String) },
     });
     fireEvent.click(screen.getByRole('button', { name: 'Send another' }));
-    expect(screen.getByLabelText('Message')).toBeInTheDocument();
+    // A fresh form: the message that went, and its topic, are gone.
+    expect(screen.getByLabelText('Message')).toHaveValue('');
+    expect(screen.getByRole('button', { name: 'Bug report' })).toHaveAttribute(
+      'aria-pressed',
+      'false',
+    );
+    expect(screen.getByRole('button', { name: 'Send' })).toBeDisabled();
   });
 
-  it('sends without a topic as "other", and says when it fails', async () => {
+  it('holds the message to the server’s cap, and says the server’s words when it is past it', async () => {
+    mutation('support:create').mockRejectedValue(
+      new ConvexError({
+        code: 'support_too_long',
+        message: SUPPORT_REFUSAL_MESSAGES.support_too_long,
+      }),
+    );
+    page('support');
+    expect(screen.getByLabelText('Message')).toHaveAttribute(
+      'maxLength',
+      String(MAX_SUPPORT_BODY_LENGTH),
+    );
+    fireEvent.change(screen.getByLabelText('Message'), { target: { value: 'Long' } });
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Send' })));
+    expect(m.toast).toHaveBeenCalledExactlyOnceWith({
+      title: 'That’s a bit long — could you trim it to 5,000 characters?',
+      tone: 'bad',
+    });
+  });
+
+  it('sends without a topic as "other"; a failure is a toast, and the words stay to send again', async () => {
     const create = mutation('support:create').mockRejectedValue(new Error('x'));
     page('support');
     fireEvent.change(screen.getByLabelText('Message'), { target: { value: 'Hello' } });
     await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Send' })));
     expect(create.mock.calls[0]?.[0]).toMatchObject({ category: 'other' });
-    expect(screen.getByRole('alert')).toHaveTextContent('didn’t send');
+    expect(m.toast).toHaveBeenCalledExactlyOnceWith({
+      title: 'That didn’t send. Try again in a minute.',
+      tone: 'bad',
+    });
+    // Never a line on the form (D268).
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.getByLabelText('Message')).toHaveValue('Hello');
+    expect(screen.getByRole('button', { name: 'Send' })).toBeEnabled();
+  });
+
+  it('says a coded refusal (the hourly cap) in the server’s words, as a toast', async () => {
+    mutation('support:create').mockRejectedValue(
+      new ConvexError({ code: 'support_rate_limited', message: 'Give us a bit, from the server.' }),
+    );
+    page('support');
+    fireEvent.change(screen.getByLabelText('Message'), { target: { value: 'Again' } });
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Send' })));
+    expect(m.toast).toHaveBeenCalledExactlyOnceWith({
+      title: 'Give us a bit, from the server.',
+      tone: 'bad',
+    });
+    expect(screen.getByLabelText('Message')).toHaveValue('Again');
+  });
+
+  it('says a plain-string refusal as the generic line: its words are for logs', async () => {
+    mutation('support:create').mockRejectedValue(new ConvexError('Account is not active'));
+    page('support');
+    fireEvent.change(screen.getByLabelText('Message'), { target: { value: 'Long' } });
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Send' })));
+    expect(m.toast).toHaveBeenCalledExactlyOnceWith({
+      title: 'That didn’t send. Try again in a minute.',
+      tone: 'bad',
+    });
   });
 });
 

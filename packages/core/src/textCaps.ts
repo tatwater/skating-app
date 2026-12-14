@@ -37,8 +37,68 @@ export const MAX_REQUEST_NOTE_LENGTH = 280;
 /** A staffer's note on a support ticket (B01-5f) — staff-only, a few paragraphs at most. */
 export const MAX_SUPPORT_NOTE_LENGTH = 2_000;
 
+/**
+ * A support ticket's body, as the person wrote it (trimmed) — enough for a real report, capped so it
+ * stays an inbox row, not an essay. A Feedback ticket holds the stricter {@link MAX_FEEDBACK_LENGTH}.
+ */
+export const MAX_SUPPORT_BODY_LENGTH = 5_000;
+
+/** A Feedback ticket's body (B06) — a few paragraphs; the form counts down near the end. */
+export const MAX_FEEDBACK_LENGTH = 2_000;
+
 /** A staffer's email reply on a support ticket (B01-5f) — the ticket body's own cap. */
-export const MAX_SUPPORT_REPLY_LENGTH = 5_000;
+export const MAX_SUPPORT_REPLY_LENGTH = MAX_SUPPORT_BODY_LENGTH;
+
+/**
+ * The page a ticket was filed from (B06): a pathname only — it starts with `/` and carries no query
+ * string and no hash, so nothing a URL's search or fragment holds rides along.
+ */
+export const MAX_SUPPORT_ROUTE_LENGTH = 200;
+
+/** The screen a ticket was filed from (B06), `<width>x<height>` — `99999x99999` at the most. */
+export const MAX_SUPPORT_VIEWPORT_LENGTH = 11;
+
+/**
+ * A ticket's app version, platform and device model, each — labels a client fills in by itself
+ * (`1.4.2`, `android`, `Pixel 8`; the web sends `web` for both of the first two when the build
+ * carries no version). Far past any real one, so no client is refused; capped so a ticket's row
+ * stays the size its reads are budgeted for.
+ */
+export const MAX_SUPPORT_CONTEXT_LABEL_LENGTH = 100;
+
+/**
+ * A ticket's Sentry event id — 32 hex characters as Sentry issues it (36 with a UUID's dashes);
+ * this is twice that.
+ */
+export const MAX_SUPPORT_SENTRY_EVENT_ID_LENGTH = 64;
+
+/**
+ * What a ticket's pathname may not hold anywhere: a backslash, whitespace, `?` or `#`, and any
+ * character in Unicode's control (`Cc`: C0, DEL and C1) or format (`Cf`) categories — the bidi
+ * overrides and isolates (U+202A–U+202E, U+2066–U+2069) among them, which could make the console's
+ * path line read reversed, and the invisible ones (U+200B, U+FEFF) that would hide in it.
+ */
+const SUPPORT_ROUTE_FORBIDDEN = /[\\\s\p{Cc}\p{Cf}?#]/u;
+
+/**
+ * Whether `route` is a ticket's pathname as the server stores it: one leading `/` (never `//`, which
+ * a browser reads as another host), no backslash (which some read as a slash), no whitespace,
+ * control or format character, no `?` or `#`, within its cap. The console shows a route as text, never as a
+ * link, but this does not lean on that.
+ */
+export function isSupportRoute(route: string): boolean {
+  return (
+    route.length <= MAX_SUPPORT_ROUTE_LENGTH &&
+    route.startsWith('/') &&
+    !route.startsWith('//') &&
+    !SUPPORT_ROUTE_FORBIDDEN.test(route)
+  );
+}
+
+/** Whether `viewport` is a ticket's screen size as the server stores it: digits `x` digits, within its cap. */
+export function isSupportViewport(viewport: string): boolean {
+  return viewport.length <= MAX_SUPPORT_VIEWPORT_LENGTH && /^\d+x\d+$/.test(viewport);
+}
 
 /** A launch's name — a label on a map pin, not a description. */
 export const MAX_PUT_IN_NAME_LENGTH = 60;

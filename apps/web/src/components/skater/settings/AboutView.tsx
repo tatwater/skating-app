@@ -12,7 +12,7 @@ import type { ReactNode } from 'react';
 
 import logoBlack from '@/assets/gli-black-duotone.svg';
 import logoWhite from '@/assets/gli-white-duotone.svg';
-import { DOC_URLS } from '@/lib/links';
+import { DOC_URLS, SUPPORT_EMAIL, SUPPORT_MAILTO } from '@/lib/links';
 import { cn } from '@/lib/utils';
 
 import { buttonVariants } from '../../kit/button';
@@ -128,6 +128,17 @@ export function AboutView({
             </li>
           ))}
         </ul>
+        {/* Everyone's door, signed in or not. Held by Resend today; the Support lane once email-in
+            ships. */}
+        <p data-slot="about-email" className="m-0 text-fg1 text-row leading-body">
+          Questions or ideas? Email{' '}
+          <a
+            href={SUPPORT_MAILTO}
+            className="text-fg underline underline-offset-[3px] outline-none focus-visible:shadow-focus"
+          >
+            {SUPPORT_EMAIL}
+          </a>
+        </p>
         {signedIn && (
           <Section title="Help">
             <p className="m-0 text-fg1 text-row leading-body">

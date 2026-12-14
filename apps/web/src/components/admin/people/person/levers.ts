@@ -94,8 +94,9 @@ export type RoleItem = {
   /** A demotion asks a reason; a promotion asks none. */
   needsReason: boolean;
   /**
-   * Asks a plain confirm (no reason) first: making someone an admin, whose powers start at once —
-   * an undo won't reach what they do in the meantime. Making a moderator acts straight away.
+   * Asks a plain confirm (no reason) first: a promotion, whose powers start at once — an admin's
+   * over roles and the machinery, a moderator's over support (people's messages and their email
+   * addresses) — and an undo won't reach what they do or read in the meantime.
    */
   confirm: boolean;
   /** "Also revokes ledger editing", where the read says it applies. */
@@ -300,7 +301,7 @@ export function roleItems(p: PersonRead): RoleItem[] {
         role,
         label: role === 'member' ? 'Make skater' : `Make ${role}`,
         needsReason: verdict.ok && verdict.needsReason,
-        confirm: role === 'admin' && !(verdict.ok && verdict.needsReason),
+        confirm: role !== 'member' && !(verdict.ok && verdict.needsReason),
         note: loses !== null && role !== 'admin' ? WORDS.alsoRevokes(loses) : null,
         loses: role !== 'admin' ? loses : null,
       };

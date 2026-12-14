@@ -255,7 +255,9 @@ export function LeverBlock({
           title={WORDS.roleTitle(shownName(person), ROLE_ARTICLE[shown.item.role])}
           description={
             !shown.item.needsReason
-              ? WORDS.makeAdminBody
+              ? shown.item.role === 'admin'
+                ? WORDS.makeAdminBody
+                : WORDS.makeModeratorBody
               : shown.item.note !== null
                 ? WORDS.demoteWithLedgerBody(
                     ROLE_WORDS[person.role].toLowerCase(),

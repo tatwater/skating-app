@@ -397,7 +397,11 @@ describe('staffMail', () => {
     const t = harness();
     const admin = await seedPerson(t, 'admin', 'admin');
     await seedMail(t, TODAY - 29 * DAY - 1); // a millisecond before the window
-    const first = await seedMail(t, TODAY - 29 * DAY, { kind: 'seasonWatch', ref: 'winter' });
+    const first = await seedMail(t, TODAY - 29 * DAY, {
+      kind: 'seasonWatch',
+      ref: 'winter',
+      sentTo: 'staff',
+    });
     const test1 = await seedMail(t, NOW - MINUTE, {
       kind: 'test',
       recipients: 1,
@@ -417,6 +421,7 @@ describe('staffMail', () => {
         recipients: 1,
         accepted: 0,
         ref: null,
+        sentTo: null,
         pushes: 2,
         pushesOk: 1,
         pending: true,
@@ -428,6 +433,7 @@ describe('staffMail', () => {
         recipients: 1,
         accepted: 1,
         ref: 'winter',
+        sentTo: 'staff',
         pushes: null,
         pushesOk: null,
         pending: false,

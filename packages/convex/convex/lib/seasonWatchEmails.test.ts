@@ -282,6 +282,17 @@ describe('emailBlocks', () => {
     expect(html).toContain('>Clouds</td>');
   });
 
+  it('a plain block is a stranger’s words: escaped, shown exactly as typed, never formatted', () => {
+    const words = 'It says **closed** and `thin` <b>here</b> & there';
+    const html = renderBlocksHtml([{ kind: 'plain', text: words }]);
+    expect(html).toBe(
+      '<p style="margin:0 0 8px;white-space:pre-wrap">It says **closed** and `thin` &lt;b&gt;here&lt;/b&gt; &amp; there</p>',
+    );
+    expect(html).not.toContain('<strong>');
+    expect(html).not.toContain('<code');
+    expect(renderBlocksText([{ kind: 'plain', text: words }])).toBe(words);
+  });
+
   it('pads text columns to the widest cell, and never pads the last', () => {
     expect(
       renderTableText(

@@ -1,5 +1,5 @@
 /**
- * Phase 07 support tickets (D35/D37). Covers the admin-only inbox gate, the key affordance that a
+ * Phase 07 support tickets (D35/D37). Covers the staff-only inbox gate, the key affordance that a
  * suspended/banned user can still file an appeal (create uses getCurrentProfile, not requireProfile),
  * and the two abuse bounds that affordance needs to stay safe: authentication is required, and one
  * account is capped per window (2026-07-24 review).
@@ -113,7 +113,7 @@ describe('support.create', () => {
     }
     await expect(
       as(t, 'noisy').mutation(api.support.create, { category: 'bug', body: 'issue 6' }),
-    ).rejects.toThrow(/several messages recently/);
+    ).rejects.toThrow(/You’ve sent a few already/);
     expect(await t.run((ctx) => ctx.db.query('supportTickets').collect())).toHaveLength(5);
 
     // The cap is per submitter, not global — a second account is unaffected.
@@ -144,7 +144,7 @@ describe('support.create', () => {
   });
 });
 
-describe('support inbox (admin-only, D37 PII)', () => {
+describe('support inbox (staff-only, PII)', () => {
   test('a member cannot resolve', async () => {
     const t = harness();
     await seed(t, 'member');
@@ -154,8 +154,9 @@ describe('support inbox (admin-only, D37 PII)', () => {
       body: 'x is broken',
     });
     void user;
+    // The lane's floor is a moderator (B06): a skater is still refused, in the gate's words.
     await expect(as(t, 'member').mutation(api.support.resolve, { ticketId })).rejects.toThrow(
-      /admin/,
+      'Requires moderator role',
     );
   });
 

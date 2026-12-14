@@ -13,3 +13,12 @@ export const DOC_URLS = {
   privacy: doc('PRIVACY.md'),
   terms: doc('TERMS.md'),
 } as const;
+
+/**
+ * The support address, so anyone — signed in or not — has a way to reach a person. Today mail to it
+ * is received and held by Resend, where the founder reads it; it files into the console's Support
+ * lane, beside the app's own forms, only once email-in ships. Mirrors nothing on the phone yet; the
+ * phone's copy, when it has one, is its own.
+ */
+export const SUPPORT_EMAIL = 'support@skate.report';
+export const SUPPORT_MAILTO = `mailto:${SUPPORT_EMAIL}`;

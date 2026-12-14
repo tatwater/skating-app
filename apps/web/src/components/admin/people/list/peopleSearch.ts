@@ -64,8 +64,8 @@ export interface PeopleQuery {
 }
 
 /**
- * The page's place from the URL. A lane the viewer doesn't have (Appeals open, for a moderator:
- * support tickets are an admin's to read) is Everyone, as an unknown one is — never an error.
+ * The page's place from the URL. A lane the viewer doesn't have (Appeals open, for a viewer without
+ * support's read) is Everyone, as an unknown one is — never an error.
  */
 export function queryOf(search: PeopleSearch, lanes?: readonly PeopleLane[]): PeopleQuery {
   const asked = search.lane !== undefined && isPeopleLane(search.lane) ? search.lane : DEFAULT_LANE;

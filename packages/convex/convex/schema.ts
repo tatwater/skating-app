@@ -72,6 +72,7 @@ import {
   SKATE_QUALITIES,
   SKY_CONDITIONS,
   STAFF_EMAIL_KINDS,
+  STAFF_EMAIL_SENT_TO,
   SUITABILITIES,
   SURFACE_TAGS,
   TEXT_LENGTH_KINDS,
@@ -176,6 +177,7 @@ import {
   postedAccess,
   snow,
   subAreaMouth,
+  supportContext,
   weatherSinceSummary,
 } from './lib/validators';
 
@@ -4880,17 +4882,15 @@ export default defineSchema({
     body: v.string(),
     status: literals(SUPPORT_STATUSES),
     assignedToUserId: v.optional(v.id('profiles')),
-    context: v.optional(
-      v.object({
-        appVersion: v.optional(v.string()),
-        platform: v.optional(v.string()),
-        deviceModel: v.optional(v.string()),
-        sentryEventId: v.optional(v.string()), // link to the crash/error (D29)
-      }),
-    ),
+    // What the client attached: the mutation's own argument (`lib/validators.supportContext`).
+    context: v.optional(supportContext),
     resolvedByUserId: v.optional(v.id('profiles')),
     createdAt: v.number(),
     resolvedAt: v.optional(v.number()),
+    // A safety ticket filed past the lane's bound on immediate safety emails (`lib/supportDigest`):
+    // not mailed at once, so the lane's hourly email counts it. Absent on every other ticket, and on
+    // every safety ticket that was mailed at once (all of them before the bound existed).
+    heldForLane: v.optional(v.literal(true)),
   })
     .index('by_status', ['status'])
     // The People page's Appeals open lane: a status's account tickets only (`lib/peopleFigures`).
@@ -6617,6 +6617,11 @@ export default defineSchema({
     accepted: v.number(),
     /** An Inbox item key, a season email's kind, an imagery alert's key: at most 120 characters. */
     ref: v.optional(v.string()),
+    /**
+     * How it was addressed (core's `STAFF_EMAIL_SENT_TO`): the operator address, every staff member,
+     * or admins. Absent on a test send and on every row written before senders recorded it.
+     */
+    sentTo: v.optional(literals(STAFF_EMAIL_SENT_TO)),
     /** A test send's push tickets sent and accepted by Expo (`kind: 'test'` only). */
     pushes: v.optional(v.number()),
     pushesOk: v.optional(v.number()),

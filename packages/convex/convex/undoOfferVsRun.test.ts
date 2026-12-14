@@ -727,7 +727,7 @@ const CASES: Case[] = [
       return w.newest('grant_role');
     },
   },
-  // ── Support (B01-5f): only an admin holds `inbox.support`; the filer refused by D289 ──
+  // ── Support (B01-5f): every staff member holds `inbox.support` (B06); the filer refused by D289 ──
   {
     name: 'support_note → remove_support_note',
     viewers: ALL,
@@ -754,7 +754,7 @@ const CASES: Case[] = [
     setup: async (w) => {
       const on = await noteOn(w);
       const out = await w.p.admin.as.mutation(api.support.reply, on);
-      await w.t.run((ctx) => ctx.db.patch(w.p.colleague.id, { role: 'admin' }));
+      // The colleague is a moderator, who notes a ticket since the founder's ruling (B06).
       await w.p.colleague.as.mutation(api.support.addNote, on);
       return out.actionId;
     },
@@ -786,11 +786,11 @@ const CASES: Case[] = [
     },
   },
   {
-    // The filer is an admin too: their own ticket's undo is refused to them, run by a colleague.
+    // The filer is an admin too: their own ticket's undo is refused to them, run by a colleague (a
+    // moderator, who answers support since the founder's ruling, B06).
     name: 'support_note on a ticket an admin filed → refused to that admin',
     viewers: ALL,
     setup: async (w) => {
-      await w.t.run((ctx) => ctx.db.patch(w.p.colleague.id, { role: 'admin' }));
       const ticketId = await w.p.admin.as.mutation(api.support.create, {
         category: 'account',
         body: 'Mine',

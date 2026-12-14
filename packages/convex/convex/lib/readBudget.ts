@@ -20,8 +20,13 @@ import {
   COMMENT_BODY_MAX_LENGTH,
   FLAG_NOTE_MAX_CHARS,
   IDEMPOTENCY_KEY_MAX_CHARS,
+  MAX_SUPPORT_BODY_LENGTH,
+  MAX_SUPPORT_CONTEXT_LABEL_LENGTH,
   MAX_SUPPORT_NOTE_LENGTH,
   MAX_SUPPORT_REPLY_LENGTH,
+  MAX_SUPPORT_ROUTE_LENGTH,
+  MAX_SUPPORT_SENTRY_EVENT_ID_LENGTH,
+  MAX_SUPPORT_VIEWPORT_LENGTH,
   PHOTO_CAPTION_MAX_CHARS,
   POST_BODY_MAX_CHARS,
   POST_TITLE_MAX_CHARS,
@@ -81,8 +86,17 @@ export const ROW_MAX = {
   // An uploader's place in the settlement queue: its position, and at most `SETTLE_CHUNK_IDS` photo ids
   // and a handful of debt ids taken on.
   settleQueue: 64 * 1024,
-  // A support ticket: its body is capped at 5,000 characters (`support.create`); the rest is short.
-  supportTicket: 5_000 * 4 + SLACK,
+  // A support ticket: its body and every context string capped in core's `textCaps`, each refused
+  // past its cap by `support.create` — the page, the screen size, the app version, platform and
+  // device model, the Sentry event id. The rest is ids, literals and numbers.
+  supportTicket:
+    (MAX_SUPPORT_BODY_LENGTH +
+      MAX_SUPPORT_ROUTE_LENGTH +
+      MAX_SUPPORT_VIEWPORT_LENGTH +
+      MAX_SUPPORT_CONTEXT_LABEL_LENGTH * 3 +
+      MAX_SUPPORT_SENTRY_EVENT_ID_LENGTH) *
+      4 +
+    SLACK,
   // A staffer's note or reply on a ticket (B01-5f): its body capped at core's longer support cap.
   supportMessage: Math.max(MAX_SUPPORT_NOTE_LENGTH, MAX_SUPPORT_REPLY_LENGTH) * 4 + SLACK,
   // A People row: names, a handle, an avatar URL, a reason line cut to 280 characters.

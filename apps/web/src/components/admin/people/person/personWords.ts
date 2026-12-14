@@ -101,7 +101,9 @@ export const WORDS = {
   expensiveOffBody: (name: string) =>
     `${name} won’t be able to start expensive runs or give that to anyone. Another admin who has it can give it back.`,
   makeAdminBody:
-    'An admin can change anyone’s role and read support tickets straight away. An undo won’t reach what they do in the meantime.',
+    'An admin can change anyone’s role and run the app’s machinery straight away. An undo won’t reach what they do in the meantime.',
+  makeModeratorBody:
+    'A moderator can read and answer support messages, including people’s email addresses, straight away. An undo won’t reach what they read in the meantime.',
   suspendTitle: (name: string) => `Suspend ${name}?`,
   extendTitle: (name: string) => `Extend ${name}’s suspension?`,
   suspendBody:

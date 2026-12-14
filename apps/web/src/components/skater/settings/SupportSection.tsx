@@ -1,11 +1,11 @@
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import { faEnvelope } from '@fortawesome/sharp-light-svg-icons';
+import { MAX_SUPPORT_BODY_LENGTH } from '@skating/core';
 import { useState } from 'react';
 
 import { Button } from '../../kit/button';
 import { Field, FieldLabel } from '../../kit/input';
 import { Textarea } from '../../kit/textarea';
-import { FormLine } from '../auth/SystemStage';
 import { INK_PRIMARY } from '../styles';
 import { Actions, Block, BlockText, PaneHead } from './SettingsParts';
 
@@ -18,12 +18,14 @@ export const SUPPORT_TOPICS = [
 
 export type SupportTopic = (typeof SUPPORT_TOPICS)[number]['value'];
 
-export type SupportState = 'idle' | 'sending' | 'sent' | 'failed';
+/** A failed send is a toast (the page's `Support`), and the form goes back to `idle` with its words. */
+export type SupportState = 'idle' | 'sending' | 'sent';
 
 /**
- * Contact support (7.11, D35): a topic if you like, and the message. A suspended or banned person
- * can still write (an appeal), which is why nothing here checks standing. The words are the
- * person's: `ph-no-capture`.
+ * Contact support (7.11, D35): a topic if you like, and the message, held to the server's cap. A
+ * suspended or banned person can still write (an appeal), which is why nothing here checks
+ * standing. The words are the person's: `ph-no-capture`. *Send another* starts a fresh form: the
+ * message that went, and its topic, are gone.
  */
 export function SupportSection({
   replyTo,
@@ -49,7 +51,15 @@ export function SupportSection({
         <Block>
           <BlockText>Thanks — we got it. We’ll follow up if we need more.</BlockText>
           <Actions>
-            <Button onClick={onAnother}>Send another</Button>
+            <Button
+              onClick={() => {
+                setTopic(null);
+                setBody('');
+                onAnother();
+              }}
+            >
+              Send another
+            </Button>
           </Actions>
         </Block>
       ) : (
@@ -87,11 +97,11 @@ export function SupportSection({
             <Textarea
               value={body}
               onChange={(e) => setBody(e.target.value)}
+              maxLength={MAX_SUPPORT_BODY_LENGTH}
               className="min-h-[10rem]"
               data-attr="settings-support-message"
             />
           </Field>
-          {state === 'failed' && <FormLine>That didn’t send. Try again in a moment.</FormLine>}
           <Actions>
             <Button
               type="submit"

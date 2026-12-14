@@ -50,7 +50,8 @@ export function StaffMailPane({ selected, onSelect }: StaffMailPaneProps): React
   const onLink = useCallback(
     (link: StaffLink) => {
       if (link.to === '/admin/inbox') {
-        void navigate({ to: '/admin/inbox', search: { item: link.item } as never });
+        const search = 'item' in link ? { item: link.item } : { lane: link.lane };
+        void navigate({ to: '/admin/inbox', search: search as never });
       } else {
         void navigate({ to: link.to });
       }

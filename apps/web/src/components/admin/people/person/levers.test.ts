@@ -244,10 +244,10 @@ describe('Account', () => {
     ]);
   });
 
-  it('making an admin asks a plain confirm; making a moderator acts straight away', () => {
+  it('making an admin or a moderator asks a plain confirm: both start at once', () => {
     expect(roleItems(ROB).map((i) => [i.role, i.needsReason, i.confirm])).toEqual([
       ['admin', false, true],
-      ['moderator', false, false],
+      ['moderator', false, true],
     ]);
   });
 

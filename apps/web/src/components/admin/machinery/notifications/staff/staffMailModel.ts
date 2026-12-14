@@ -1,4 +1,4 @@
-import { type StaffEmailKind, seasonEmailLink } from '@skating/core';
+import { type StaffEmailKind, type StaffEmailSentTo, seasonEmailLink } from '@skating/core';
 
 import { sameDay, weekdayDayMonth } from '../../../shell/timeWords';
 import { clock } from '../../runs/runFormat';
@@ -19,9 +19,15 @@ import * as W from './staffWords';
 /** Who a kind's email goes to. */
 export type Audience = 'founder' | 'staff' | 'admins' | 'presser';
 
-/** Each kind's audience, by its sender (`operatorAlerts.send`, `broadcastToStaff`, the test). */
-export const AUDIENCE_OF: Readonly<Record<StaffEmailKind, Audience>> = {
+/**
+ * Each kind's audience on a row from before senders recorded how they addressed it (`sentTo`), by
+ * the kind's sender then (`operatorAlerts.send`, `broadcastToStaff`, the test). No fan-out fell back
+ * to the operator address before senders recorded it, so these were true of every such row.
+ */
+const AUDIENCE_BEFORE: Readonly<Record<StaffEmailKind, Audience>> = {
+  // Every ticket's own email — bug, account and other tickets too — went to the operator address.
   supportTicket: 'founder',
+  supportDigest: 'staff',
   safetyFlag: 'founder',
   contradiction: 'founder',
   clerkLocks: 'founder',
@@ -32,6 +38,33 @@ export const AUDIENCE_OF: Readonly<Record<StaffEmailKind, Audience>> = {
   test: 'presser',
 };
 
+const AUDIENCE_SENT_TO: Readonly<Record<StaffEmailSentTo, Audience>> = {
+  operator: 'founder',
+  staff: 'staff',
+  admins: 'admins',
+};
+
+/** What an email row says of itself, besides its counts. */
+type RowKey = Pick<StaffEmailRow, 'kind' | 'ref'> & { sentTo?: StaffEmailRow['sentTo'] };
+
+/**
+ * **Who an email went to, from its own row**: how its sender addressed it when the row says —
+ * so a fan-out that fell back to the operator address reads as that address — else the kind's
+ * sender at the time. A test went to whoever pressed it.
+ */
+export function audienceOf(row: Pick<RowKey, 'kind' | 'sentTo'>): Audience {
+  if (row.kind === 'test') return 'presser';
+  const sentTo = row.sentTo ?? null;
+  return sentTo !== null ? AUDIENCE_SENT_TO[sentTo] : AUDIENCE_BEFORE[row.kind];
+}
+
+/**
+ * A ticket's own email from before senders recorded how they addressed it: one for every ticket,
+ * whatever its topic. Since then only a safety ticket has one (the lane's hourly email counts the rest).
+ */
+const ticketBefore = (row: Pick<RowKey, 'kind' | 'sentTo'>) =>
+  row.kind === 'supportTicket' && (row.sentTo ?? null) === null;
+
 const AUDIENCE_WORDS: Readonly<Record<Audience, string>> = {
   founder: W.FOUNDER_ADDRESS,
   staff: W.EVERY_STAFF,
@@ -39,9 +72,10 @@ const AUDIENCE_WORDS: Readonly<Record<Audience, string>> = {
   presser: W.PRESSER,
 };
 
-/** Where an email points: an Inbox item, or a page. */
+/** Where an email points: an Inbox item, an Inbox lane, or a page. */
 export type StaffLink =
   | { to: '/admin/inbox'; item: string; label: string; what: string }
+  | { to: '/admin/inbox'; lane: 'support'; label: string; what: string }
   | { to: '/admin/seasons'; label: string; what: string }
   | { to: '/admin/machinery/imagery'; label: string; what: string };
 
@@ -50,10 +84,10 @@ const INBOX_REF = /^(flag|ticket):[A-Za-z0-9_]{1,64}$/;
 
 /**
  * **Where an email's reference points** — `flag:`/`ticket:` on an alert about an Inbox item opens
- * that item; the season watch opens Seasons; the imagery alert opens Imagery. Every other kind, and
+ * that item; the Support lane's hourly email opens the lane; the season watch opens Seasons; the imagery alert opens Imagery. Every other kind, and
  * a reference of any other shape on the Inbox kinds, is no link.
  */
-export function staffLinkOf(row: Pick<StaffEmailRow, 'kind' | 'ref'>): StaffLink | null {
+export function staffLinkOf(row: RowKey): StaffLink | null {
   switch (row.kind) {
     case 'supportTicket':
     case 'safetyFlag':
@@ -67,9 +101,13 @@ export function staffLinkOf(row: Pick<StaffEmailRow, 'kind' | 'ref'>): StaffLink
         to: '/admin/inbox',
         item: ref,
         label: W.INBOX_LINK,
-        what: W.INBOX_FOR[row.kind] ?? '',
+        what: ticketBefore(row) ? W.TICKET_BEFORE_FOR : (W.INBOX_FOR[row.kind] ?? ''),
       };
     }
+    case 'supportDigest':
+      // The lane's hourly email is about the lane, not one ticket: it opens the Support lane, as its
+      // own button does.
+      return { to: '/admin/inbox', lane: 'support', label: W.INBOX_LINK, what: W.SUPPORT_LANE_FOR };
     case 'seasonWatch':
       // The email's own button (core's `seasonEmailLink`): *opened* and *imagery* ask for Start
       // imagery, so they point at Imagery; *winter*, *closed* and an unknown kind at Seasons.
@@ -83,8 +121,12 @@ export function staffLinkOf(row: Pick<StaffEmailRow, 'kind' | 'ref'>): StaffLink
   }
 }
 
-/** A kind in words: the season watch with its own email's kind, when the reference names one. */
-export function kindWordsOf(row: Pick<StaffEmailRow, 'kind' | 'ref'>): string {
+/**
+ * A kind in words: the season watch with its own email's kind, when the reference names one; a
+ * ticket's email from before senders recorded how they addressed it, as any ticket's.
+ */
+export function kindWordsOf(row: RowKey): string {
+  if (ticketBefore(row)) return W.TICKET_BEFORE;
   const base = W.KIND_WORDS[row.kind];
   if (row.kind !== 'seasonWatch' || row.ref === null) return base;
   const own = Object.hasOwn(W.SEASON_EMAIL_WORDS, row.ref)
@@ -130,7 +172,7 @@ export function subLineOf(row: StaffEmailRow): string {
     }
   }
   if (row.recipients === 0) return W.NOBODY;
-  const audience = AUDIENCE_OF[row.kind];
+  const audience = audienceOf(row);
   if (audience === 'founder') {
     return row.accepted >= row.recipients
       ? W.FOUNDER_ADDRESS
@@ -249,7 +291,7 @@ export function statsOf(row: StaffEmailRow, timeZone?: string): StaffStat[] {
       },
     ];
   }
-  const audience = AUDIENCE_OF[row.kind];
+  const audience = audienceOf(row);
   const peopleSub =
     row.recipients === 0
       ? W.NOBODY

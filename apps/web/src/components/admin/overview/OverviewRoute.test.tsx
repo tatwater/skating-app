@@ -16,6 +16,11 @@ const mocks = vi.hoisted(() => ({
   support: true,
   /** The viewer holds `machinery.read` (an admin); off, a moderator. */
   machinery: true,
+  /**
+   * A real role: when set, the viewer holds exactly what core's capability map gives it, and the
+   * two switches above are ignored — what a moderator may read is core's word, not this file's.
+   */
+  role: null as 'admin' | 'moderator' | 'member' | null,
   /** Every query asked, by name, with its args (`'skip'` when not asked). */
   asked: [] as { name: string; args: unknown }[],
   /** Each distinct query set that subscribed to `ledger.totals` (one per subscription). */
@@ -62,16 +67,21 @@ vi.mock('@tanstack/react-router', () => ({
     </a>
   ),
 }));
-vi.mock('@/lib/useRole', () => ({
-  useRole: () => ({
-    can: (c: string) =>
-      c === 'inbox.support.read'
-        ? mocks.support
-        : c.startsWith('machinery.')
-          ? mocks.machinery
-          : true,
-  }),
-}));
+vi.mock('@/lib/useRole', async () => {
+  const { can } = await import('@skating/core');
+  return {
+    useRole: () => ({
+      can: (c: Parameters<typeof can>[1]) =>
+        mocks.role !== null
+          ? can(mocks.role, c)
+          : c === 'inbox.support.read'
+            ? mocks.support
+            : c.startsWith('machinery.')
+              ? mocks.machinery
+              : true,
+    }),
+  };
+});
 vi.mock('@/lib/useConnection', () => ({
   useConnection: () => ({
     status: mocks.status,
@@ -130,6 +140,7 @@ beforeEach(() => {
   mocks.status = 'online';
   mocks.support = true;
   mocks.machinery = true;
+  mocks.role = null;
   mocks.asked = [];
   mocks.ledgerSets = new Set();
   mocks.results.clear();
@@ -360,6 +371,19 @@ describe('the Overview at /admin', () => {
     expect(screen.queryByText('Open tickets')).toBeNull();
   });
 
+  it('a moderator reads the support half of Metrics; a role below it does not', () => {
+    mocks.search = { tab: 'metrics' };
+    mocks.role = 'moderator';
+    const { unmount } = renderRoute();
+    expect(statTile('Open tickets')).toBeInTheDocument();
+    expect(screen.getByText('Open support tickets')).toBeInTheDocument();
+    unmount();
+    mocks.role = 'member';
+    renderRoute();
+    expect(screen.queryByText('Open tickets')).toBeNull();
+    expect(screen.queryByText('Open support tickets')).toBeNull();
+  });
+
   it('writes the tab into the URL, Home as no param', async () => {
     renderRoute();
     await userEvent.click(screen.getByRole('tab', { name: 'Metrics' }));
@@ -399,7 +423,7 @@ describe('the cost block (the Cost ledger’s totals)', () => {
   });
 
   it('a moderator: the ledger is never asked, no toast, no dollar, the block withheld', () => {
-    mocks.machinery = false;
+    mocks.role = 'moderator';
     mocks.results.set(getFunctionName(api.ledger.totals), FILLED_LEDGER.totals);
     renderRoute();
     const ledger = mocks.asked.filter((a) => a.name.startsWith('ledger:'));
