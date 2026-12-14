@@ -26,7 +26,7 @@
  *
  * Run: `pnpm --filter @skating/convex exec convex run supportAccountBackfill:backfill '{}'`, then
  * `pnpm --filter @skating/convex exec convex run supportAccountBackfill:countUnfinished '{}'` until it
- * answers `unfinished: 0`.
+ * answers `unfinished: 0` (its `tooLarge` counts the rows no patch fits, apart).
  */
 import { getDocumentSize, type Infer, v } from 'convex/values';
 import { internal } from './_generated/api';
@@ -82,6 +82,17 @@ function patchedSize(
   return getDocumentSize({ ...fields, ...patch });
 }
 
+/**
+ * Where one row stands, by the one rule the backfill and its check share: `done` (nothing to write),
+ * `unfinished` (a patch that fits), or `tooLarge` (a patch that would take the row past the document
+ * limit, which the backfill leaves and counts, so it can never finish it).
+ */
+export function rowState(profile: Doc<'profiles'>): 'done' | 'unfinished' | 'tooLarge' {
+  const patch = backfillPatch(profile);
+  if (patch === null) return 'done';
+  return patchedSize(profile, patch) > DOC_MAX ? 'tooLarge' : 'unfinished';
+}
+
 const totalsValidator = v.object({
   pages: v.number(),
   scanned: v.number(),
@@ -124,6 +135,7 @@ export const backfill = internalMutation({
       const patch = backfillPatch(profile);
       if (patch === null) continue;
       const size = patchedSize(profile, patch);
+      // `rowState`'s `tooLarge`: left, and counted (the check counts it apart from `unfinished`).
       if (size > DOC_MAX) {
         run.oversize++;
         continue;
@@ -153,7 +165,10 @@ export const backfill = internalMutation({
   },
 });
 
-/** One page of profiles, and how many of them the backfill has still to finish. */
+/**
+ * One page of profiles: how many of them the backfill has still to finish, and how many it never can
+ * (too close to the document limit to take the patch), counted apart.
+ */
 export const unfinishedPage = internalQuery({
   args: {
     cursor: v.optional(v.union(v.string(), v.null())),
@@ -165,9 +180,17 @@ export const unfinishedPage = internalQuery({
       numItems: clampPage(pageSize),
       maximumBytesRead: PAGE_BYTES,
     });
+    let unfinished = 0;
+    let tooLarge = 0;
+    for (const p of page.page) {
+      const state = rowState(p);
+      if (state === 'unfinished') unfinished++;
+      else if (state === 'tooLarge') tooLarge++;
+    }
     return {
       scanned: page.page.length,
-      unfinished: page.page.filter((p) => backfillPatch(p) !== null).length,
+      unfinished,
+      tooLarge,
       continueCursor: page.continueCursor,
       isDone: page.isDone,
     };
@@ -176,31 +199,40 @@ export const unfinishedPage = internalQuery({
 
 /**
  * **The check the rollout waits for:** every page of {@link unfinishedPage}, summed — each its own
- * bounded query, never a full-table read in one transaction. `unfinished: 0` means every profile with
- * an address holds its key and every profile holds the new toggle.
+ * bounded query, never a full-table read in one transaction. `unfinished: 0` means the backfill is
+ * finished: every profile it can patch holds its key and the new toggle. `tooLarge` counts apart the
+ * rows it never can (the done-line's "too large to patch"), so the check can read zero; any such row
+ * still lacking the toggle must be dealt with by hand before the toggle narrows to required.
  */
 export const countUnfinished = internalAction({
   args: { pageSize: v.optional(v.number()) },
   handler: async (
     ctx,
     { pageSize },
-  ): Promise<{ pages: number; scanned: number; unfinished: number }> => {
+  ): Promise<{ pages: number; scanned: number; unfinished: number; tooLarge: number }> => {
     let cursor: string | null = null;
     let pages = 0;
     let scanned = 0;
     let unfinished = 0;
+    let tooLarge = 0;
     for (;;) {
-      const page: { scanned: number; unfinished: number; continueCursor: string; isDone: boolean } =
-        await ctx.runQuery(internal.supportAccountBackfill.unfinishedPage, {
-          cursor,
-          ...(pageSize !== undefined ? { pageSize } : {}),
-        });
+      const page: {
+        scanned: number;
+        unfinished: number;
+        tooLarge: number;
+        continueCursor: string;
+        isDone: boolean;
+      } = await ctx.runQuery(internal.supportAccountBackfill.unfinishedPage, {
+        cursor,
+        ...(pageSize !== undefined ? { pageSize } : {}),
+      });
       pages++;
       scanned += page.scanned;
       unfinished += page.unfinished;
+      tooLarge += page.tooLarge;
       if (page.isDone) break;
       cursor = page.continueCursor;
     }
-    return { pages, scanned, unfinished };
+    return { pages, scanned, unfinished, tooLarge };
   },
 });

@@ -3,7 +3,8 @@
  * profile with a plausible address, clears a key where none belongs, fills the new toggle, pages and
  * reschedules itself to the end, counts what it did, writes nothing on a re-run, ends right beside
  * a live write, and leaves a row the patch would push past Convex's document limit (counted). The
- * check (`countUnfinished`) walks bounded pages and reads zero after it.
+ * check (`countUnfinished`) walks bounded pages, counts such a row apart (`tooLarge`), and reads zero
+ * after it.
  */
 
 import { getDocumentSize } from 'convex/values';
@@ -14,7 +15,12 @@ import type { Doc, Id } from './_generated/dataModel';
 import { NOTIFICATION_PREF_DEFAULTS } from './lib/enums';
 import { DOC_MAX } from './lib/readBudget';
 import schema from './schema';
-import { backfillPatch, PAGE_ROWS, WRITE_BYTES_PER_SECOND } from './supportAccountBackfill';
+import {
+  backfillPatch,
+  PAGE_ROWS,
+  rowState,
+  WRITE_BYTES_PER_SECOND,
+} from './supportAccountBackfill';
 
 const modules = import.meta.glob('./**/*.*s');
 const T0 = Date.UTC(2026, 11, 14, 15, 0, 0);
@@ -82,6 +88,12 @@ describe('backfillPatch', () => {
       notificationPrefs: { ...OLD_PREFS, supportEmailReceived: true },
     });
   });
+
+  test('rowState: done with nothing to write, unfinished with a patch that fits', () => {
+    const base = { notificationPrefs: NOTIFICATION_PREF_DEFAULTS } as Doc<'profiles'>;
+    expect(rowState(base)).toBe('done');
+    expect(rowState({ ...base, email: 'A@X.test' })).toBe('unfinished');
+  });
 });
 
 describe('the backfill', () => {
@@ -130,7 +142,7 @@ describe('the backfill', () => {
     log.mockRestore();
 
     const check = await t.action(internal.supportAccountBackfill.countUnfinished, { pageSize: 2 });
-    expect(check).toEqual({ pages: 4, scanned: 7, unfinished: 0 });
+    expect(check).toEqual({ pages: 4, scanned: 7, unfinished: 0, tooLarge: 0 });
   });
 
   test('a re-run writes nothing', async () => {
@@ -171,23 +183,39 @@ describe('the backfill', () => {
     );
   });
 
-  test('a row the patch would push past the document limit is left, and counted', async () => {
+  test('a row the patch would push past the document limit is left, counted, and kept out of unfinished', async () => {
     const t = harness();
     const id = await profile(t, { email: 'big@example.test', bio: '' });
+    const small = await profile(t, { email: 'small@example.test' });
     const row = await get(t, id);
     if (row === null) throw new Error('no row');
     const { _id, _creationTime, ...fields } = row;
     // A bio that brings the row to a few bytes under the limit: no room for the key.
     const bio = 'x'.repeat(DOC_MAX - getDocumentSize(fields) - 8);
     await t.run((ctx) => ctx.db.patch(id, { bio }));
+    const updated = await get(t, id);
+    if (updated === null) throw new Error('no row');
+    expect(rowState(updated)).toBe('tooLarge');
+    // Before the run: the small row is unfinished, the big one counted apart.
+    expect(await t.action(internal.supportAccountBackfill.countUnfinished, {})).toEqual({
+      pages: 1,
+      scanned: 2,
+      unfinished: 1,
+      tooLarge: 1,
+    });
     const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
     await runToEnd(t);
     expect(log.mock.calls.map((c) => String(c[0])).join('\n')).toContain('1 too large to patch');
     log.mockRestore();
     expect((await get(t, id))?.emailKey).toBeUndefined();
-    expect((await t.action(internal.supportAccountBackfill.countUnfinished, {})).unfinished).toBe(
-      1,
-    );
+    expect((await get(t, small))?.emailKey).toBe('small@example.test');
+    // So "finished" can read zero: the row no patch fits is counted, not waited on.
+    expect(await t.action(internal.supportAccountBackfill.countUnfinished, {})).toEqual({
+      pages: 1,
+      scanned: 2,
+      unfinished: 0,
+      tooLarge: 1,
+    });
   });
 
   test('the default page carries a run past one page, and the check walks it the same', async () => {
@@ -219,6 +247,7 @@ describe('the backfill', () => {
       pages: 2,
       scanned: PAGE_ROWS + 10,
       unfinished: 0,
+      tooLarge: 0,
     });
   });
 
