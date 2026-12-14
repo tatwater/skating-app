@@ -441,7 +441,8 @@ describe('what a fake person does pages no operator', () => {
     const fake = await person(t, SEED);
     const real = await person(t, 'user_real');
     const alerts = async () =>
-      (await scheduled(t)).filter((j) => j.name === 'operatorAlerts:send').length;
+      (await scheduled(t)).filter((j) => /^operatorAlerts:(send|broadcastToStaff)$/.test(j.name))
+        .length;
     const ticketId = await fake.as.mutation(api.support.create, {
       category: 'bug',
       body: 'The map froze.',

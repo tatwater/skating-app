@@ -40,6 +40,7 @@ import { assertInboxVerb } from './lib/inboxRules';
 import { SETTLE_MS } from './lib/notificationQueue';
 import { sendEmailOutcome } from './lib/resend';
 import { isSeedProfile } from './lib/seedPeople';
+import { noteNewSupportTicket } from './lib/supportDigest';
 import {
   bodyRefusal,
   clientKeyRefusal,
@@ -161,20 +162,16 @@ export const create = mutation({
     // The Inbox's Support item for it (B01-5).
     await fileMember(ctx, ticketSource(ticketId), { now });
 
-    // Alert the founder on every new ticket (D38) — fire-and-forget; no-ops without Resend keys. Never
-    // for a fake person from the dev seed (D287): a seeded ticket must not send real mail.
+    // Tell staff (D38, amended 2026-12-14): a safety ticket at once, anything else in the lane's
+    // hourly email (`lib/supportDigest`). Never for a fake person from the dev seed (D287): a seeded
+    // ticket must not send real mail.
     if (isSeedProfile(identity.subject)) return ticketId;
-    await ctx.scheduler.runAfter(0, internal.operatorAlerts.send, {
-      subject: `New ${category} ticket`,
-      heading: `New support ticket · ${category}`,
-      lines: [
-        profile ? `From @${profile.username}` : 'From a signed-in user with no profile row yet',
-        trimmed.length > 200 ? `${trimmed.slice(0, 200)}…` : trimmed,
-      ],
-      // The ticket's own Inbox item (B01-5f: the old Support page is retired).
-      deepLinkPath: `/admin/inbox?item=ticket:${ticketId}`,
-      kind: 'supportTicket',
-      ref: `ticket:${ticketId}`,
+    await noteNewSupportTicket(ctx, {
+      ticketId,
+      category,
+      createdAt: now,
+      from: profile ? `From @${profile.username}` : 'From a signed-in user with no profile row yet',
+      body: trimmed,
     });
     return ticketId;
   },

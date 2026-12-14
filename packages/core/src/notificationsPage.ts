@@ -217,11 +217,14 @@ export function receiptsOwedUntil(sentAt: number): number {
 
 /**
  * **What a staff email was about** (`staffEmails.kind`): each sender's own kind. `seasonWatch` is the
- * watch's four emails (the email's own kind in `ref`), `imagery` the live imagery alert, the rest
- * operator alerts by their trigger; `test` is *Send a test to me* (its pushes counted too).
+ * watch's four emails (the email's own kind in `ref`), `imagery` the live imagery alert,
+ * `supportDigest` the Support lane's email (at most one an hour, counts only, to every staff member),
+ * the rest operator alerts by their trigger — `supportTicket` is now a safety ticket's, the one kind of
+ * ticket still mailed at once; `test` is *Send a test to me* (its pushes counted too).
  */
 export const STAFF_EMAIL_KINDS = [
   'supportTicket',
+  'supportDigest',
   'safetyFlag',
   'contradiction',
   'clerkLocks',

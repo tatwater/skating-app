@@ -89,4 +89,9 @@ describe('the Notifications family', () => {
   test('staff mail kinds are distinct', () => {
     expect(new Set(STAFF_EMAIL_KINDS).size).toBe(STAFF_EMAIL_KINDS.length);
   });
+
+  test('the Support lane has two kinds: its hourly email, and a safety ticket mailed at once', () => {
+    expect(STAFF_EMAIL_KINDS).toContain('supportDigest');
+    expect(STAFF_EMAIL_KINDS).toContain('supportTicket');
+  });
 });

@@ -942,8 +942,8 @@ describe('the seed, end to end', () => {
         queued: (await ctx.db.query('notificationQueue').collect()).filter((n) =>
           people.some((p) => p._id === n.userId),
         ).length,
-        alerts: (await ctx.db.system.query('_scheduled_functions').collect()).filter(
-          (j) => j.name === 'operatorAlerts:send',
+        alerts: (await ctx.db.system.query('_scheduled_functions').collect()).filter((j) =>
+          j.name.startsWith('operatorAlerts:'),
         ).length,
       };
     });

@@ -1,7 +1,8 @@
 /**
- * Operator alerts (D38) — email the founder when something needs eyes: every new `supportTickets` row
- * and every safety-priority flag (`unsafe_false_report`, `category: safety`). Alerts deep-link into the
- * `/admin` queue so the founder's inbox is a real work trigger, not just a notice.
+ * Operator alerts (D38) — email staff when something needs eyes: the Support lane (at most one email
+ * an hour to every staff member, a safety ticket at once — `lib/supportDigest`, the founder's answer of
+ * 2026-12-14) and every safety-priority flag (`unsafe_false_report`). Alerts deep-link into the
+ * `/admin` queue so an inbox is a real work trigger, not just a notice.
  *
  * Transport is **Resend** (D38/D35 free tier), via `lib/resend` — shared with the A03 data-export email
  * since that became the second caller. The send is a Convex **action** (fetch to the Resend REST API —
@@ -18,10 +19,17 @@
 import { STAFF_EMAIL_KINDS, type StaffEmailKind } from '@skating/core';
 import { v } from 'convex/values';
 import { internal } from './_generated/api';
-import { type ActionCtx, internalAction, internalQuery } from './_generated/server';
+import {
+  type ActionCtx,
+  internalAction,
+  internalMutation,
+  internalQuery,
+} from './_generated/server';
 import { clerkEmailForSubject } from './lib/clerkEmail';
 import { emailBlock, renderBlocksHtml, renderBlocksText } from './lib/emailBlocks';
 import { escapeHtml, sendEmail } from './lib/resend';
+import { isSeedProfile } from './lib/seedPeople';
+import { closeSupportWindowImpl } from './lib/supportDigest';
 import { literals } from './lib/validators';
 
 const STAFF_ROLES = ['moderator', 'admin'] as const;
@@ -123,6 +131,9 @@ export const send = internalAction({
  * would keep mailing someone whose access was deliberately revoked. `deleting` and `deleted` are
  * excluded for the same reason plus D62's obvious one.
  *
+ * A fake "Test-" person from the dev seed (D287) is left out too: they have no Clerk account, so the
+ * address lookup would find nothing, but they would still be counted as staff who were not told.
+ *
  * Returns Clerk subjects, not addresses: the address lookup is an HTTP call and belongs in the
  * action, while this stays a cheap indexed read that a mutation could also use.
  */
@@ -137,6 +148,8 @@ export const staffSubjects = internalQuery({
         .collect();
       for (const p of rows) {
         if (p.status !== 'active') continue;
+        // A fake person from the dev seed is never mailed (D287), nor counted as someone to mail.
+        if (isSeedProfile(p)) continue;
         out.push({ subject: p.clerkUserId, displayName: p.displayName, role });
       }
     }
@@ -150,10 +163,10 @@ export const staffSubjects = internalQuery({
  * ## Why a fan-out rather than the single `OPERATOR_ALERT_EMAIL`
  *
  * `send` above mails one configured address, which is right for a founder-only work trigger (a
- * support ticket, a safety flag). Some events are *news for whoever is on duty* rather than a task
- * for one person, and the season boundary is the first of them: it changes what the app is doing —
- * imagery ingest starts or stops, the corpus-wide weather sweep starts or stops — and anyone who
- * moderates has a reason to know.
+ * safety flag). Some events are *news for whoever is on duty* rather than a task for one person, and
+ * the season boundary was the first of them: it changes what the app is doing — imagery ingest starts
+ * or stops, the corpus-wide weather sweep starts or stops — and anyone who moderates has a reason to
+ * know. The Support lane is the second: every staff member handles support (2026-12-14).
  *
  * ## One message each, not one message with many recipients
  *
@@ -220,4 +233,20 @@ export const broadcastToStaff = internalAction({
     await recordStaffMail(ctx, kind, { recipients: staff.length, accepted: sent, ref });
     return { recipients: staff.length, sent };
   },
+});
+
+/**
+ * **The Support lane's window close** (`lib/supportDigest`): scheduled an hour after the window
+ * opened, it counts the tickets the window held, mails the count to every staff member and opens the
+ * next window — or, with none, ends it. A mutation, so it runs exactly once; the email it schedules is
+ * the action. The name is a scheduled reference: keep it, or a window in flight at the deploy never
+ * closes (it self-heals, and its held tickets go uncounted).
+ */
+export const closeSupportWindow = internalMutation({
+  args: {
+    until: v.number(),
+    from: v.number(),
+    announced: v.optional(v.id('supportTickets')),
+  },
+  handler: closeSupportWindowImpl,
 });

@@ -646,14 +646,18 @@ describe('what the dock and the head are told', () => {
     expect((await read(`ticket:${unprovisioned}`)).personTickets).toBeNull();
   });
 
-  test('the operator mail links the ticket’s Inbox item, not the retired page', async () => {
+  test('the staff mail links the Inbox, not the retired page: a safety ticket its item, the lane its lane', async () => {
     const w = await world();
-    const ticketId = await w.ticket();
+    const safetyId = await w.skater.as.mutation(api.support.create, {
+      category: 'safety',
+      body: 'The warning sign at the launch is down',
+    });
+    await w.ticket();
     const jobs = await w.t.run((ctx) => ctx.db.system.query('_scheduled_functions').collect());
-    const alert = jobs.find((j) => /operatorAlerts(\.js)?:send$/.test(j.name));
-    expect((alert?.args[0] as { deepLinkPath?: string } | undefined)?.deepLinkPath).toBe(
-      `/admin/inbox?item=ticket:${ticketId}`,
-    );
+    const links = jobs
+      .filter((j) => /operatorAlerts(\.js)?:broadcastToStaff$/.test(j.name))
+      .map((j) => (j.args[0] as { deepLinkPath?: string }).deepLinkPath);
+    expect(links).toEqual([`/admin/inbox?item=ticket:${safetyId}`, '/admin/inbox?lane=support']);
   });
 });
 

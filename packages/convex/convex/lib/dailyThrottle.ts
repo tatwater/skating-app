@@ -1,6 +1,6 @@
 /**
  * Once per key per New York day, or busy until a time (A06i) — operator alerts use the first, the
- * full history fill the second.
+ * full history fill and the Support lane's hourly staff email (`lib/supportDigest`) the second.
  */
 
 import type { MutationCtx } from '../_generated/server';
@@ -49,4 +49,13 @@ export async function busyUntil(ctx: MutationCtx, key: string): Promise<number |
 
 export async function setBusyUntil(ctx: MutationCtx, key: string, until: number): Promise<void> {
   await upsert(ctx, key, { until });
+}
+
+/**
+ * `key` is no longer busy: its `until` removed, so {@link busyUntil} answers `null` again. A key
+ * that was never busy is left alone (no row is written for it).
+ */
+export async function clearBusyUntil(ctx: MutationCtx, key: string): Promise<void> {
+  const row = await throttleRow(ctx, key);
+  if (row?.until !== undefined) await ctx.db.patch(row._id, { until: undefined });
 }

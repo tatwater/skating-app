@@ -281,20 +281,29 @@ type ScheduledSend = {
 };
 const scheduledSends = async (t: T): Promise<ScheduledSend[]> =>
   (await t.run((ctx) => ctx.db.system.query('_scheduled_functions').collect()))
-    .filter((j) => j.name.startsWith('operatorAlerts'))
+    .filter((j) => /^operatorAlerts:(send|broadcastToStaff)$/.test(j.name))
     .map((j) => j.args[0] as ScheduledSend);
 
 describe('the call sites', () => {
-  test('a new ticket: supportTicket, its Inbox item key', async () => {
+  test('a safety ticket: supportTicket, its Inbox item key', async () => {
     const t = harness();
     const skater = await seedPerson(t, 'user_skater', 'member');
     const ticketId = await skater.as.mutation(api.support.create, {
-      category: 'bug',
-      body: 'The map is blank.',
+      category: 'safety',
+      body: 'The warning sign at the launch is down.',
     });
     expect(await scheduledSends(t)).toMatchObject([
       { kind: 'supportTicket', ref: `ticket:${ticketId}` },
     ]);
+  });
+
+  test('any other ticket: supportDigest, and no reference to a ticket', async () => {
+    const t = harness();
+    const skater = await seedPerson(t, 'user_skater', 'member');
+    await skater.as.mutation(api.support.create, { category: 'bug', body: 'The map is blank.' });
+    const sends = await scheduledSends(t);
+    expect(sends).toMatchObject([{ kind: 'supportDigest' }]);
+    expect(sends[0]?.ref).toBeUndefined();
   });
 
   test('a safety flag: safetyFlag, the flag’s Inbox item key', async () => {

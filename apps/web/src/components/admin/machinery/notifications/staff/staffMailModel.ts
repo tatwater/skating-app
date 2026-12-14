@@ -22,6 +22,7 @@ export type Audience = 'founder' | 'staff' | 'admins' | 'presser';
 /** Each kind's audience, by its sender (`operatorAlerts.send`, `broadcastToStaff`, the test). */
 export const AUDIENCE_OF: Readonly<Record<StaffEmailKind, Audience>> = {
   supportTicket: 'founder',
+  supportDigest: 'staff',
   safetyFlag: 'founder',
   contradiction: 'founder',
   clerkLocks: 'founder',
