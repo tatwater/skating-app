@@ -1,10 +1,10 @@
+import { INBOX_FACETS } from '@skating/core';
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
-
 import { ChartLegend } from '@/components/kit/chart-legend';
 import { CoverageByState, ListedBodiesBar } from './CoverageByState';
-import { KeepingUpStats, ResolveHistogram } from './KeepingUp';
+import { KeepingUpStats, ResolveHistogram, TICKET_LEGEND } from './KeepingUp';
 import {
   BOARD_COVERAGE,
   BOARD_DAYS,
@@ -12,7 +12,7 @@ import {
   METRICS_NOW,
   RECORDED_COVERAGE,
 } from './metricsFixtures';
-import { metricsNotRecorded } from './metricsModel';
+import { metricsNotRecorded, SUPPORT_CATEGORIES } from './metricsModel';
 import { AgeValue, ColumnHead, DayTick, SeasonNotOpen } from './metricsParts';
 import { MostReported, ShowingUpStats, VantageSplit } from './ShowingUp';
 
@@ -81,6 +81,26 @@ describe('AgeValue and DayTick', () => {
     expect(today?.style.fill).toBe('var(--fg)');
     expect(other?.textContent).toBe('3 Jan');
     expect(other?.hasAttribute('data-today')).toBe(false);
+  });
+});
+
+describe('Open support tickets', () => {
+  it('stacks every category the Support lane has a tab for, Feedback included, Safety on top', () => {
+    const tabs = INBOX_FACETS.support.filter((f) => f !== 'all');
+    expect([...SUPPORT_CATEGORIES].sort()).toEqual([...tabs].sort());
+    expect(SUPPORT_CATEGORIES).toEqual(['bug', 'account', 'other', 'feedback', 'safety']);
+  });
+
+  it('keys each one in its own tone, so no two read alike', () => {
+    expect(TICKET_LEGEND.map((i) => i.label)).toEqual([
+      'Bug',
+      'Account',
+      'Other',
+      'Feedback',
+      'Safety',
+    ]);
+    expect(new Set(TICKET_LEGEND.map((i) => i.ink)).size).toBe(TICKET_LEGEND.length);
+    expect(TICKET_LEGEND.find((i) => i.label === 'Feedback')?.ink).toBe('var(--fg)');
   });
 });
 

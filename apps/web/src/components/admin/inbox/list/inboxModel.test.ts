@@ -1,6 +1,7 @@
+import { INBOX_FACETS } from '@skating/core';
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
-
+import { FACET_LABELS, facetLabel } from '../words/inboxWords';
 import {
   ACCESS_ROW,
   ACTIVATE_ROW,
@@ -12,6 +13,7 @@ import {
   BAY_ROW,
   DRAWN_ROW,
   decidedRow,
+  FEEDBACK_ROW,
   MATT,
   NOW,
   PHOTO_ROW,
@@ -151,6 +153,18 @@ describe('a row, as the boards draw it', () => {
     expect(v.chips).toEqual([{ label: 'account', tone: 'default' }]);
     expect(v.title).toBe('“Appeal: my suspension”');
     expect(v.sub).toBe('Rob Tremblay');
+  });
+
+  it('a feedback ticket: its chip, its words as the title, who sent it', () => {
+    const v = rowView(FEEDBACK_ROW, NOW);
+    expect(v.chips).toEqual([{ label: 'feedback', tone: 'default' }]);
+    expect(v.title).toBe('“Love the depth bands. Could the bay outlines be a touch brighter?”');
+    expect(v.sub).toBe('Kate Donovan');
+  });
+
+  it('every Support tab has its own word, Feedback among them — none falls back to its key', () => {
+    for (const facet of INBOX_FACETS.support) expect(FACET_LABELS).toHaveProperty(facet);
+    expect(facetLabel('feedback')).toBe('Feedback');
   });
 
   it('a decided row leads with its decision, names who decided, and ages from the decision', () => {

@@ -84,6 +84,7 @@ export const FACET_LABELS: Readonly<Record<string, string>> = {
   account: 'Account',
   bug: 'Bug',
   safety: 'Safety',
+  feedback: 'Feedback',
   other: 'Other',
 };
 

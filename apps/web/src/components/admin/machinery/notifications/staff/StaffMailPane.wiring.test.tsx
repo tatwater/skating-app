@@ -6,6 +6,7 @@ import { KeysProvider } from '@/lib/keys';
 import { stubJsdomAnimations } from '../../../body/tabs/jsdomStubs';
 import { FAILED_READ } from '../../../reads/readFailureFixtures';
 import {
+  DIGEST,
   IMAGERY,
   NOW,
   SAFETY,
@@ -140,8 +141,11 @@ describe('the list', () => {
     expect(rows[0]).toHaveTextContent(when(TEST_DONE.sentAt));
     expect(rows[1]).toHaveTextContent(/Imagery.*Imagery needs a look.*Admins · 2 of 2/);
     expect(rows[1]).toHaveTextContent(when(IMAGERY.sentAt));
-    expect(rows[2]).toHaveTextContent(/Alert.*New support ticket.*Founder’s address/);
+    expect(rows[2]).toHaveTextContent(
+      /Alert.*New support ticket.*Every active staff member · 3 of 3/,
+    );
     expect(rows[2]).toHaveTextContent(when(SUPPORT.sentAt));
+    expect(rows[3]).toHaveTextContent(/Alert.*New in Support.*Every active staff member · 3 of 3/);
     const watch = rows.find((r) => r.textContent?.includes('Ice watch started'));
     expect(watch).toHaveTextContent(
       /Ice watch.*Season watch · Ice watch started.*Every active staff member · 3 of 3/,
@@ -182,15 +186,22 @@ describe('the detail', () => {
     mount(SUPPORT.id);
     const d = slot('staff-detail');
     expect(slot('staff-detail-title', d)).toHaveTextContent('New support ticket');
-    expect(slot('staff-detail-audience', d)).toHaveTextContent('Founder’s address');
-    expect(slot('staff-detail-badge', d)).toHaveTextContent('Sent · 1 of 1');
-    expect(slot('stat-people', d)).toHaveTextContent(/People\s*1\s*of 1/);
+    // A safety ticket's email goes to every active moderator and admin.
+    expect(slot('staff-detail-audience', d)).toHaveTextContent('Every active staff member');
+    expect(slot('staff-detail-badge', d)).toHaveTextContent('Sent · 3 of 3');
+    expect(slot('stat-people', d)).toHaveTextContent(/People\s*3\s*of 3/);
     expect(slot('stat-by', d)).toHaveTextContent('Resend');
     fireEvent.click(slot('staff-link', d));
     expect(navigate).toHaveBeenCalledWith({
       to: '/admin/inbox',
       search: { item: 'ticket:k17abcdef0123456789' },
     });
+  });
+
+  it('the Support lane’s hourly email opens the Support lane', () => {
+    mount(DIGEST.id);
+    fireEvent.click(slot('staff-link'));
+    expect(navigate).toHaveBeenLastCalledWith({ to: '/admin/inbox', search: { lane: 'support' } });
   });
 
   it('a flag opens its item; the watch’s Start imagery email Imagery; imagery Imagery', () => {

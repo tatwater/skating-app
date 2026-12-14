@@ -55,13 +55,31 @@ export function ticketLine(item: Pick<TicketItem, 'ticket'>, timeZone?: string):
   if (context !== null) {
     const web = context.platform?.toLowerCase() === 'web';
     parts.push(web ? W.fromTheWeb : W.fromTheApp);
-    const build = [web ? null : (context.platform ?? null), context.appVersion ?? null]
+    // The web sends `web` as its version when its build carries none: said once, not twice.
+    const version = web && context.appVersion?.toLowerCase() === 'web' ? null : context.appVersion;
+    const build = [web ? null : (context.platform ?? null), version ?? null]
       .filter((s): s is string => s !== null && s.trim() !== '')
       .map(platformWord)
       .join(' ');
     if (build !== '') parts.push(build);
   }
   return parts.join(' · ');
+}
+
+/**
+ * **Where on the app it was sent from**, beside the ticket line: the page's path and the window's
+ * size, as the client attached them (a Feedback ticket's, B06) — `"/water/mascoma · 1280 × 720"`.
+ * Text only, never a link: it is what the client said, and a path is no promise of a page. `null`
+ * when the ticket carries neither.
+ */
+export function ticketWhere(item: Pick<TicketItem, 'ticket'>): string | null {
+  const { context } = item.ticket;
+  if (context === null) return null;
+  const route = context.route?.trim() || null;
+  const size = /^(\d+)x(\d+)$/.exec(context.viewport ?? '');
+  const parts = [route, size === null ? null : W.viewport(size[1] as string, size[2] as string)];
+  const shown = parts.filter((s): s is string => s !== null);
+  return shown.length === 0 ? null : shown.join(' · ');
 }
 
 /** "android" → "Android", "ios" → "iOS"; anything else as written. */

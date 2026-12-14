@@ -96,7 +96,9 @@ export const SupportTicket: Story = {
   args: { initial: SUPPORT.id },
   play: async ({ canvasElement }) => {
     const board = slot(canvasElement, 'staff-board');
-    await expect(slot(board, 'staff-detail-audience')).toHaveTextContent('Founder’s address');
+    await expect(slot(board, 'staff-detail-audience')).toHaveTextContent(
+      'Every active staff member',
+    );
     await userEvent.click(slot(board, 'staff-link'));
     await expect(board).toHaveAttribute('data-linked', '/admin/inbox');
   },

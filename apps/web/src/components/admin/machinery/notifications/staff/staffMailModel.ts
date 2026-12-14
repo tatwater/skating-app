@@ -21,7 +21,8 @@ export type Audience = 'founder' | 'staff' | 'admins' | 'presser';
 
 /** Each kind's audience, by its sender (`operatorAlerts.send`, `broadcastToStaff`, the test). */
 export const AUDIENCE_OF: Readonly<Record<StaffEmailKind, Audience>> = {
-  supportTicket: 'founder',
+  // The safety ticket's own email, now sent to every active moderator and admin (B06).
+  supportTicket: 'staff',
   supportDigest: 'staff',
   safetyFlag: 'founder',
   contradiction: 'founder',
@@ -40,9 +41,10 @@ const AUDIENCE_WORDS: Readonly<Record<Audience, string>> = {
   presser: W.PRESSER,
 };
 
-/** Where an email points: an Inbox item, or a page. */
+/** Where an email points: an Inbox item, an Inbox lane, or a page. */
 export type StaffLink =
   | { to: '/admin/inbox'; item: string; label: string; what: string }
+  | { to: '/admin/inbox'; lane: 'support'; label: string; what: string }
   | { to: '/admin/seasons'; label: string; what: string }
   | { to: '/admin/machinery/imagery'; label: string; what: string };
 
@@ -51,7 +53,7 @@ const INBOX_REF = /^(flag|ticket):[A-Za-z0-9_]{1,64}$/;
 
 /**
  * **Where an email's reference points** — `flag:`/`ticket:` on an alert about an Inbox item opens
- * that item; the season watch opens Seasons; the imagery alert opens Imagery. Every other kind, and
+ * that item; the Support lane's hourly email opens the lane; the season watch opens Seasons; the imagery alert opens Imagery. Every other kind, and
  * a reference of any other shape on the Inbox kinds, is no link.
  */
 export function staffLinkOf(row: Pick<StaffEmailRow, 'kind' | 'ref'>): StaffLink | null {
@@ -71,6 +73,10 @@ export function staffLinkOf(row: Pick<StaffEmailRow, 'kind' | 'ref'>): StaffLink
         what: W.INBOX_FOR[row.kind] ?? '',
       };
     }
+    case 'supportDigest':
+      // The lane's hourly email is about the lane, not one ticket: it opens the Support lane, as its
+      // own button does.
+      return { to: '/admin/inbox', lane: 'support', label: W.INBOX_LINK, what: W.SUPPORT_LANE_FOR };
     case 'seasonWatch':
       // The email's own button (core's `seasonEmailLink`): *opened* and *imagery* ask for Start
       // imagery, so they point at Imagery; *winter*, *closed* and an unknown kind at Seasons.

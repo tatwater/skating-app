@@ -18,6 +18,10 @@ export const TICKET_WORDS = {
   ticketLine: 'Ticket',
   fromTheApp: 'from the app',
   fromTheWeb: 'from the web',
+  /** Coined: the window a ticket was sent from, "1280 × 720". */
+  viewport: (width: string, height: string) => `${width} × ${height}`,
+  /** Coined: the line's reader-only name for the page and window beside it. */
+  whereSent: 'Sent from',
   thread: 'The thread',
   /** Coined: who wrote a message, once their account is gone or going (never their name). */
   formerSkater: 'A former skater',

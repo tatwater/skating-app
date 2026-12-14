@@ -55,6 +55,7 @@ import {
   type TicketMessage,
   threadOf,
   ticketLine,
+  ticketWhere,
 } from './ticketModel';
 import { TICKET_WORDS as W } from './ticketWords';
 import type { TicketAct } from './useTicketWrites';
@@ -215,18 +216,32 @@ function Thread(props: TicketViewProps) {
   const levers = leversOf(item);
   const entries = threadOf(item);
   const cut = cutLine(item);
+  const where = ticketWhere(item);
   const [first, ...rest] = entries;
   return (
     <div
       data-slot="ticket-thread"
       className="flex min-w-0 flex-col gap-(--space-4_5) px-gutter pt-(--space-4) pb-(--space-5)"
     >
-      <span
+      <p
         data-slot="ticket-line"
-        className="text-kick leading-none font-medium tracking-kick text-fg3 uppercase"
+        className="m-0 flex flex-wrap items-baseline gap-x-(--space-2) gap-y-(--space-1_5) text-kick leading-none font-medium tracking-kick text-fg3 uppercase"
       >
-        {ticketLine(item, timeZone)}
-      </span>
+        <span>{ticketLine(item, timeZone)}</span>
+        {where !== null && (
+          // The path as it was sent: its own case, in the mono face, and text — never a link.
+          <span
+            data-slot="ticket-where"
+            className="font-(family-name:--family-mono) text-mono-sm font-regular tracking-normal normal-case"
+          >
+            <span aria-hidden="true" className="mr-(--space-2)">
+              ·
+            </span>
+            <span className="sr-only">{W.whereSent} </span>
+            {where}
+          </span>
+        )}
+      </p>
       {levers.refusals.map((r) => (
         <Note key={r} data-slot="ticket-refusal">
           {r}

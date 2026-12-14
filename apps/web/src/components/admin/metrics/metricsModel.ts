@@ -1,3 +1,4 @@
+import type { Doc } from '@skating/convex/dataModel';
 import { HOUR_BUCKETS, OBSERVED_FROM, type ObservedFrom } from '@skating/core';
 
 import { calendarDayMonth, calendarWeekdayDayMonth, dayMonth } from '../shell/timeWords';
@@ -193,9 +194,26 @@ export function hourTicks(maxHours: number): number[] {
 
 // ── The tab's data ───────────────────────────────────────────────────────────────────────────
 
-/** The support categories (`SUPPORT_CATEGORIES`), stacked in the board's key order. */
-export const SUPPORT_CATEGORIES = ['bug', 'account', 'other', 'safety'] as const;
-export type SupportCategory = (typeof SUPPORT_CATEGORIES)[number];
+/** A support ticket's category, as the server types it — a category it adds is one this page must place. */
+export type SupportCategory = Doc<'supportTickets'>['category'];
+
+/**
+ * Where each category sits in the Open-tickets stack, bottom up: the board's key order, Feedback
+ * under Safety so the red stays on top. Keyed by the server's own type, so this is the one place a
+ * new category has to be placed — leave one out and the page doesn't compile.
+ */
+const STACK_ORDER: Readonly<Record<SupportCategory, number>> = {
+  bug: 0,
+  account: 1,
+  other: 2,
+  feedback: 3,
+  safety: 4,
+};
+
+/** The support categories, stacked in {@link STACK_ORDER}. */
+export const SUPPORT_CATEGORIES: readonly SupportCategory[] = (
+  Object.keys(STACK_ORDER) as SupportCategory[]
+).sort((a, b) => STACK_ORDER[a] - STACK_ORDER[b]);
 
 /** One day of the flag queue: the oldest open flag's age then, and the open flags by lane. */
 export type FlagQueueDay = {

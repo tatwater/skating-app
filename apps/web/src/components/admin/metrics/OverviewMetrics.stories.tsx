@@ -298,7 +298,7 @@ export const NotReadYet: Story = {
   },
 };
 
-/** A moderator without support access: no ticket stat, no support charts. */
+/** A viewer without support access (no console role today): no ticket stat, no support charts. */
 export const WithoutSupport: Story = {
   name: 'Without support access',
   args: { keepingUp: { ...BOARD_KEEPING_UP, support: null } satisfies KeepingUpData },
@@ -343,7 +343,7 @@ const longKeepingUp: KeepingUpData = {
   support: BOARD_KEEPING_UP.support && {
     ...BOARD_KEEPING_UP.support,
     depthByDay: longDays.map((_, i) =>
-      i < 43 ? null : { bug: i % 2, account: i % 5 === 0 ? 1 : 0 },
+      i < 43 ? null : { bug: i % 2, account: i % 5 === 0 ? 1 : 0, feedback: i % 7 === 0 ? 1 : 0 },
     ),
   },
 };

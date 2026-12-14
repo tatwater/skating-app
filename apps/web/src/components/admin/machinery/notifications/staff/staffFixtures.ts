@@ -67,10 +67,20 @@ export const IMAGERY = staffEmail(4, {
   accepted: 2,
   ref: 'imagery-cut-failed',
 });
+/** A safety ticket's own email: sent at once to every active moderator and admin. */
 export const SUPPORT = staffEmail(5, {
   kind: 'supportTicket',
   sentAt: NOW - 2 * DAY - 4 * HOUR,
+  recipients: 3,
+  accepted: 3,
   ref: 'ticket:k17abcdef0123456789',
+});
+/** The Support lane's hourly email: to every staff member, about the lane rather than one ticket. */
+export const DIGEST = staffEmail(14, {
+  kind: 'supportDigest',
+  sentAt: NOW - 2 * DAY - 5 * HOUR,
+  recipients: 3,
+  accepted: 3,
 });
 export const SAFETY = staffEmail(6, {
   kind: 'safetyFlag',
@@ -117,6 +127,7 @@ export const STAFF_MAIL: StaffMailRead = {
     TEST_DONE,
     IMAGERY,
     SUPPORT,
+    DIGEST,
     SAFETY,
     TEST_NOTHING,
     CONTRADICTION,

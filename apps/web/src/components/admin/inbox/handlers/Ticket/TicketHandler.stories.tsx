@@ -13,6 +13,7 @@ import {
   COLLEAGUE_SETTLING,
   EVERY_STATE,
   GONE,
+  KATE_FEEDBACK,
   LONG_THREAD,
   LONG_WORDS,
   NO_PROFILE,
@@ -114,6 +115,32 @@ export const Board: Story = {
         // The frame's own scroll doesn't scroll: the thread scrolls inside its column.
         const scroll = must(q.querySelector<HTMLElement>('[data-slot="inbox-inspector-scroll"]'));
         expect(scroll.scrollHeight).toBeLessThanOrEqual(scroll.clientHeight + 1);
+      });
+    }
+  },
+};
+
+/**
+ * Feedback from the skater app's dialog: the head names the category, and beside the ticket line the
+ * page and the window it was sent from — the path in its own case, as text, never a link.
+ */
+export const Feedback: Story = {
+  render: () => inspector(KATE_FEEDBACK),
+  play: async ({ canvasElement }) => {
+    for (const q of quads(canvasElement)) {
+      await waitFor(() => {
+        expect(within(q).getByText('Support · feedback')).toBeVisible();
+        const line = must(q.querySelector<HTMLElement>('[data-slot="ticket-line"]'));
+        expect(line).toHaveTextContent('Ticket · 13 Oct 09:12 · from the web');
+        const where = must(line.querySelector<HTMLElement>('[data-slot="ticket-where"]'));
+        expect(where).toHaveTextContent('/water/mascoma · 1280 × 720');
+        expect(getComputedStyle(where).textTransform).toBe('none');
+        expect(where.closest('a')).toBeNull();
+        expect(within(line).queryByRole('link')).toBeNull();
+        // On one row with the line, while the pane is wide.
+        const a = must(line.firstElementChild).getBoundingClientRect();
+        const b = where.getBoundingClientRect();
+        expect(Math.abs(a.bottom - b.bottom)).toBeLessThan(4);
       });
     }
   },

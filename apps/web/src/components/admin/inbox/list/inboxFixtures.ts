@@ -266,6 +266,16 @@ export const TICKET_ROW: InboxRowView = {
   snippet: '“Appeal: my suspension”',
 } as InboxRowView;
 
+/** A Feedback ticket's row: the Support lane's Feedback tab, from the skater app's dialog. */
+export const FEEDBACK_ROW: InboxRowView = {
+  ...base('ticket2', 'support', 'feedback', 3 * H),
+  kind: 'ticket',
+  body: null,
+  category: 'feedback',
+  person: KATE,
+  snippet: '“Love the depth bands. Could the bay outlines be a touch brighter?”',
+} as InboxRowView;
+
 /** A row decided this week, as a lane's tail draws it. */
 export function decidedRow(row: InboxRowView, by: typeof SARAH, ago: number, decision: string) {
   return {
@@ -385,7 +395,7 @@ export const LANES: InboxLanesView = {
     {
       lane: 'support',
       open: 2,
-      facets: { all: 2, account: 1, bug: 1, safety: 0, other: 0 },
+      facets: { all: 2, account: 1, bug: 1, safety: 0, feedback: 0, other: 0 },
       oldestFiledAt: NOW - 2 * D,
       olderThan: olderThan(NOW - 2 * D, 2),
     },
@@ -415,8 +425,11 @@ export const ZERO_LANES: InboxLanesView = {
 /** The lanes while the server prepares its stored items. */
 export const PENDING_LANES: InboxLanesView = { ...LANES, pending: true };
 
-/** A moderator's lanes: no Support (D37). */
-export const MODERATOR_LANES: InboxLanesView = {
+/**
+ * The lanes for a viewer without support's read: no Support. No console role is one today —
+ * moderators read support too — but the server still leaves the lane out for anyone without it.
+ */
+export const NO_SUPPORT_LANES: InboxLanesView = {
   ...LANES,
   lanes: LANES.lanes.filter((l) => l.lane !== 'support'),
   allOpen: 17,

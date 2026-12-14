@@ -153,6 +153,8 @@ export const INBOX_FOR: Readonly<Partial<Record<StaffEmailKind, string>>> = {
   safetyFlag: 'The flag it was about.',
   contradiction: 'The flag it raised.',
 };
+/** Coined: where the Support lane's hourly email points. */
+export const SUPPORT_LANE_FOR = 'The Support lane, where the new messages wait.';
 export const SEASONS_FOR = 'The season watch, on the Seasons page.';
 export const IMAGERY_FOR = 'This season’s imagery, under Machinery.';
 /** A season email that asked for *Start imagery*: its button opens Imagery. */
