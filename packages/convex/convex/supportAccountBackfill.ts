@@ -14,6 +14,10 @@
  *   1 MiB document limit, `ROW_MAX.profile`, so the page is cut by weight, not by a count sized for
  *   the worst row). Each page patches only the rows it finds unfinished, then schedules the next
  *   page with its cursor and the running totals.
+ * - **Paced:** the next page waits as long as this one's writes take at {@link WRITE_BYTES_PER_SECOND}
+ *   — half the smallest deployment's mutation write throughput (4 MiB/s on S16, Convex's limits
+ *   page) — so a run of heavy rows never trips the throughput limit (the local proof's unpaced first
+ *   cut did). A page of light rows barely waits.
  * - **Idempotent and safe beside live writes:** a row already right is left alone, so a re-run
  *   writes nothing; every writer of `profiles.email` sets the key itself (`profileEmailFields`), so
  *   a row whose address changes mid-run ends right whichever lands last — and a page that read a row
@@ -36,10 +40,14 @@ import { DOC_MAX } from './lib/readBudget';
 export const PAGE_ROWS = 256;
 /**
  * What one page reads at most, by real weight. Convex stops a page once it is reached, so a page may
- * read one document past it: at worst 8 MiB + 1 MiB read of the 16 MiB a transaction may, and the
- * same rows rewritten (each grown by at most its key) well inside the 16 MiB it may write.
+ * read one document past it: at most 3 MiB. A `patch` reads its document again, so the transaction
+ * reads at most twice that, 6 MiB of the 16 MiB it may (the local proof's first cut, 8 MiB a page,
+ * read past 16 MiB on a page of heavy rows and stopped), and writes at most the same 3 MiB, each row
+ * grown by at most its key, of the 16 MiB it may write.
  */
-export const PAGE_BYTES = 8 * DOC_MAX;
+export const PAGE_BYTES = 2 * DOC_MAX;
+/** The write rate the chain paces itself to: half of S16's 4 MiB a second. */
+export const WRITE_BYTES_PER_SECOND = 2 * DOC_MAX;
 
 const clampPage = (n: number | undefined) =>
   Math.min(Math.max(Math.floor(n ?? PAGE_ROWS), 1), PAGE_ROWS);
@@ -61,13 +69,17 @@ export function backfillPatch(
   return Object.keys(patch).length > 0 ? patch : null;
 }
 
-/** A row the patch would push past Convex's document limit: left, and counted. */
-function wouldOverflow(
+/**
+ * A row's size once patched, as the backend counts it (its system fields are not counted: the local
+ * proof's row at 1,048,566 bytes measured the same both ways). Past the document limit, the row is
+ * left, and counted.
+ */
+function patchedSize(
   profile: Doc<'profiles'>,
   patch: NonNullable<ReturnType<typeof backfillPatch>>,
-) {
+): number {
   const { _id, _creationTime, ...fields } = profile;
-  return getDocumentSize({ ...fields, ...patch }) > DOC_MAX;
+  return getDocumentSize({ ...fields, ...patch });
 }
 
 const totalsValidator = v.object({
@@ -107,14 +119,17 @@ export const backfill = internalMutation({
     const run: Totals = { ...(totals ?? NO_TOTALS) };
     run.pages++;
     run.scanned += page.page.length;
+    let written = 0;
     for (const profile of page.page) {
       const patch = backfillPatch(profile);
       if (patch === null) continue;
-      if (wouldOverflow(profile, patch)) {
+      const size = patchedSize(profile, patch);
+      if (size > DOC_MAX) {
         run.oversize++;
         continue;
       }
       await ctx.db.patch(profile._id, patch);
+      written += size;
       if ('emailKey' in patch) {
         if (patch.emailKey === undefined) run.cleared++;
         else run.keyed++;
@@ -122,7 +137,8 @@ export const backfill = internalMutation({
       if (patch.notificationPrefs !== undefined) run.prefsFilled++;
     }
     if (!page.isDone) {
-      await ctx.scheduler.runAfter(0, internal.supportAccountBackfill.backfill, {
+      const wait = Math.ceil((written / WRITE_BYTES_PER_SECOND) * 1000);
+      await ctx.scheduler.runAfter(wait, internal.supportAccountBackfill.backfill, {
         cursor: page.continueCursor,
         ...(pageSize !== undefined ? { pageSize } : {}),
         totals: run,
@@ -133,7 +149,7 @@ export const backfill = internalMutation({
         `supportAccountBackfill: done — ${run.pages} pages, ${run.scanned} profiles, ${run.keyed} keyed, ${run.cleared} keys cleared, ${run.prefsFilled} prefs filled, ${run.oversize} too large to patch`,
       );
     }
-    return { scanned: page.page.length, isDone: page.isDone, totals: run };
+    return { scanned: page.page.length, isDone: page.isDone, written, totals: run };
   },
 });
 

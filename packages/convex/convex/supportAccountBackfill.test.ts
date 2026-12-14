@@ -14,7 +14,7 @@ import type { Doc, Id } from './_generated/dataModel';
 import { NOTIFICATION_PREF_DEFAULTS } from './lib/enums';
 import { DOC_MAX } from './lib/readBudget';
 import schema from './schema';
-import { backfillPatch, PAGE_ROWS } from './supportAccountBackfill';
+import { backfillPatch, PAGE_ROWS, WRITE_BYTES_PER_SECOND } from './supportAccountBackfill';
 
 const modules = import.meta.glob('./**/*.*s');
 const T0 = Date.UTC(2026, 11, 14, 15, 0, 0);
@@ -211,6 +211,24 @@ describe('the backfill', () => {
       scanned: PAGE_ROWS + 10,
       unfinished: 0,
     });
+  });
+
+  test('the next page waits as long as this one’s writes take at the paced rate', async () => {
+    const t = harness();
+    for (let i = 0; i < 2; i++) {
+      await profile(t, { email: `Heavy${i}@Example.test`, bio: 'x'.repeat(600_000) });
+    }
+    const out = await t.mutation(internal.supportAccountBackfill.backfill, { pageSize: 1 });
+    expect(out.written).toBeGreaterThan(600_000);
+    const [next] = await t.run((ctx) => ctx.db.system.query('_scheduled_functions').collect());
+    const wait = Math.ceil((out.written / WRITE_BYTES_PER_SECOND) * 1000);
+    expect(wait).toBeGreaterThan(250);
+    expect((next?.scheduledTime ?? 0) - Date.now()).toBeGreaterThanOrEqual(wait - 5);
+    expect((next?.scheduledTime ?? 0) - Date.now()).toBeLessThanOrEqual(wait + 5);
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+    expect((await t.action(internal.supportAccountBackfill.countUnfinished, {})).unfinished).toBe(
+      0,
+    );
   });
 
   test('a page size is clamped to the page’s rows', async () => {
