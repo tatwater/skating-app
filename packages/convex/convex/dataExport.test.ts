@@ -10,6 +10,7 @@ import { afterEach, describe, expect, test, vi } from 'vitest';
 import { api, internal } from './_generated/api';
 import type { Id } from './_generated/dataModel';
 import { retainOrphanedBundle } from './lib/exportBundles';
+import { profileEmailFields } from './lib/profileEmail';
 import schema from './schema';
 
 /**
@@ -325,13 +326,17 @@ describe('collect — what a bundle carries', () => {
   test('omits the delivery details: the mirrored email, its compare form and the unsubscribe secret', async () => {
     const t = harness();
     const user = await seedUser(t, 'exporter');
+    // Written the way every real writer writes it (`profileEmailFields`, the guard's helper): a
+    // padded, mixed-case address and the key derived from it, in one patch.
+    const ADDRESS = '  Exporter@Example.COM ';
     await t.run((ctx) =>
       ctx.db.patch(user.id, {
-        email: 'Exporter@Example.com',
-        emailKey: 'exporter@example.com',
+        ...profileEmailFields(ADDRESS),
         emailUnsubscribeSecret: 'unsub-secret-value',
       }),
     );
+    const stored = await t.run((ctx) => ctx.db.get(user.id));
+    expect(stored?.emailKey).toBe('exporter@example.com');
 
     const data = await t.query(internal.dataExport.collect, { userId: user.id });
 
@@ -339,7 +344,8 @@ describe('collect — what a bundle carries', () => {
     expect('emailKey' in data.profile).toBe(false);
     expect('emailUnsubscribeSecret' in data.profile).toBe(false);
     const bundle = JSON.stringify(data);
-    expect(bundle).not.toContain('Exporter@Example.com');
+    // Neither field under any name anywhere in the bundle, and the address in no case at all.
+    expect(bundle).not.toMatch(/"email(?:Key)?"\s*:/i);
     expect(bundle.toLowerCase()).not.toContain('exporter@example.com');
     expect(bundle).not.toContain('unsub-secret-value');
   });
