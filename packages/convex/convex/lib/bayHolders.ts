@@ -5,12 +5,13 @@
  * the read that lists every candidate (`corpusBays.bayParents`) and the writes that make a bay of one.
  *
  * **Bounded.** The candidates are the listed bodies whose box meets the bay's box grown by the bay's
- * own diagonal — `bodiesCoveringBox`, the viewport read with no zoom cutoff, as
- * `listedBodiesNearCoord` reads with `marginMeters` — at most {@link BAY_CANDIDATES_SHOWN} of them
- * by prominence, plus the bay itself and one more to know there were more. A body is read whole
- * (Convex has no projection), so the read is at most fourteen documents of at most 1 MiB: inside a
- * transaction's 16 MiB however large the lakes around the bay are, and the time is measured by the
- * proof (B01-7b, the fold proved).
+ * own diagonal — read from the geo index (`lib/geoNear.ts`, Ma214), as `listedBodiesNearCoord`
+ * reads with `marginMeters`: the box tested on each index row, then at most
+ * {@link BAY_CANDIDATES_SHOWN} of the bodies that meet it by prominence (the map's `minVisibleZoom`,
+ * one small cell row each), plus the bay itself and one more to know there were more. Only those are
+ * read whole (Convex has no projection), so the read is at most fourteen documents of at most 1 MiB:
+ * inside a transaction's 16 MiB however large the lakes around the bay are, and the time is measured
+ * by the proof (B01-7b, the fold proved).
  *
  * Never inside an import batch: a clip a bay is the import's to avoid (D322). Nothing here says or
  * implies anything about the ice (D3).
@@ -32,8 +33,8 @@ import {
 import type { MultiPolygon, Polygon } from 'geojson';
 import type { Doc, Id } from '../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../_generated/server';
-import { bodiesCoveringBox } from '../waterBodies';
 import { syncBodyTasks } from './corpusTasks';
+import { listedBodiesMeetingBox } from './geoNear';
 
 /** Bodies the candidate read hydrates at most: the shown ones, the bay itself, and one past. */
 export const BAY_CANDIDATE_READ = BAY_CANDIDATES_SHOWN + 2;
@@ -64,7 +65,7 @@ export async function bayCandidates(
   ctx: QueryCtx,
   bay: Doc<'waterBodies'>,
 ): Promise<{ candidates: Doc<'waterBodies'>[]; capped: boolean }> {
-  const { byId, truncated } = await bodiesCoveringBox(ctx, bayCandidateBox(bay), {
+  const { byId, truncated } = await listedBodiesMeetingBox(ctx, bayCandidateBox(bay), {
     limit: BAY_CANDIDATE_READ,
   });
   const others = [...byId.values()].filter(

@@ -11,6 +11,7 @@ import { convexTest } from 'convex-test';
 import fc from 'fast-check';
 import type { Polygon } from 'geojson';
 import { beforeAll, describe, expect, test } from 'vitest';
+import { bodiesCoveringBox } from '../test/oldNearRead';
 import { internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
 import type { ActionCtx, QueryCtx } from './_generated/server';
@@ -34,7 +35,6 @@ import type { ShapeSource } from './lib/bodyShapes';
 import { ADMIN_AREA_LADDER, syncAdminAreaCells, syncWaterBodyCells } from './lib/cellIndex';
 import { ROW_MAX, TX_BUDGET, TX_CALLS, TX_DOCS } from './lib/readBudget';
 import schema from './schema';
-import { bodiesCoveringBox } from './waterBodies';
 
 const modules = import.meta.glob('./**/*.*s');
 const harness = () => convexTest(schema, modules);

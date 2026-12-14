@@ -154,6 +154,7 @@ import {
   WATER_BODY_SOURCES,
 } from './lib/enums';
 import type { FoldRecord } from './lib/foldUndo';
+import { listedBodiesMeetingBox } from './lib/geoNear';
 import { markHolders } from './lib/geoStale';
 import { closeFlagsUnder } from './lib/inboxFlags';
 import {
@@ -245,7 +246,7 @@ const DEFAULT_VIEWPORT_LIMIT = 1000;
 const MAX_CELLS_PER_LEVEL = 256;
 /**
  * Total cells one read may look up across all rungs. Spent a **whole rung at a time** — see the
- * plan walk in `bodiesCoveringBox` for why a partial rung is the one truncation with no honest
+ * plan walk in `lib/cellScan.ts` for why a partial rung is the one truncation with no honest
  * story to tell.
  */
 const CELL_SCAN_BUDGET = 512;
@@ -8200,8 +8201,13 @@ export const applyCuratedBoostSeed = internalMutation({
   },
 });
 
-/** Pass 1 of {@link bodiesCoveringBox} and {@link bodyShapesCoveringBox}: the cell walk, one copy. */
-async function scanBodyCells(
+/**
+ * **The map's cell walk over `waterBodyCells`, one copy** (A01) — pass 1 of the map's tile read
+ * ({@link mapRowsCoveringBox}) and of the old neighbor search's tiles: the rungs and cells covering
+ * the box, each candidate with its `minVisibleZoom`. The walk's rules are `lib/cellScan.ts`'.
+ * (Coord resolution and bay holders read the geo index instead since Ma214: `lib/geoNear.ts`.)
+ */
+export async function scanBodyCells(
   ctx: QueryCtx,
   box: { minLat: number; minLng: number; maxLat: number; maxLng: number },
   opts: { zoom?: number; limit: number; maxRows?: number },
@@ -8229,79 +8235,6 @@ async function scanBodyCells(
       return rows.map((row) => ({ ref: row.waterBodyId, minVisibleZoom: row.minVisibleZoom }));
     },
   );
-}
-
-/**
- * The one place cell rows are read (A01) — shared by the viewport query and the coord resolver so a
- * change to the read shape can't land in one and miss the other (the old centroid path had exactly
- * that split, and the comment on it said so).
- *
- * **Two passes, because prominence is a global order.** Pass 1 walks the ladder rungs and the cells
- * covering the box, collecting candidate *rows* — cheap, since `minVisibleZoom` is denormalized onto
- * the cell row, so ranking costs no document read. Pass 2 sorts those candidates by prominence and
- * hydrates in that order until the render budget is full.
- *
- * Ranking *after* the scan is the load-bearing part. `by_cell` returns ascending `minVisibleZoom`
- * within one cell, but a viewport spans many cells: accepting bodies as the walk reached them meant
- * an early cell's least prominent ponds displaced a later cell's headline lake whenever the budget
- * bound, so which lakes the map showed depended on row-major cell order rather than on prominence
- * (Greptile PR #27). Sorting the whole candidate set first makes the answer traversal-independent —
- * the top-`limit` bodies by `minVisibleZoom`, wherever in the box they sit.
- *
- * **The walk itself lives in `lib/cellScan.ts`** (extracted in A02, when the sub-area layer needed the
- * same one over a second cell table): whole-rung admission, the fair-share row budget, and the
- * probe-one-past truncation flag are all stated there, each with the review correction it came from.
- * What stays here is what's specific to water bodies — which table, and how a candidate hydrates.
- *
- * The residual is honest and unavoidable: a hard row budget means a dense cell is read only to its
- * share's depth, so a body can be missed if its own cell holds more prominent bodies than that share.
- * Fixing that completely would mean reading every row, which is the unbounded scan this phase exists
- * to retire. Truncation is logged either way (D5).
- *
- * Every candidate is refined against the real bbox: a cell is coarser than the query box at all but
- * the finest rung, so "in this cell" is a superset of "in view", exactly as intended.
- *
- * `zoom` present ⇒ scan rungs up to that zoom and apply D49's cutoff as an index range (the map).
- * `zoom` absent ⇒ scan every rung with no cutoff (a containment lookup: the pond you are standing
- * on must be found however unprominent it is).
- */
-export async function bodiesCoveringBox(
-  ctx: QueryCtx,
-  box: { minLat: number; minLng: number; maxLat: number; maxLng: number },
-  /**
-   * `maxRows` overrides `CELL_ROW_SCAN_BUDGET` for one call. Only tests pass it — "what would this
-   * viewport do on a tighter row budget?" is the question you have to be able to answer *before*
-   * changing the constant, and it's the only way to exercise the budget-bound branches without
-   * seeding 1,500 cell rows. No public read sets it.
-   */
-  opts: { zoom?: number; limit: number; maxRows?: number },
-): Promise<{
-  byId: Map<Id<'waterBodies'>, Doc<'waterBodies'>>;
-  truncated: boolean;
-  rowsRead: number;
-  cellsScanned: number;
-}> {
-  const { limit } = opts;
-  const scan = await scanBodyCells(ctx, box, opts);
-
-  // Pass 2 — hydrate in global prominence order, so the render budget spends itself on the biggest
-  // lakes in the box rather than on whichever cell the walk opened first.
-  // In waves (B01-3q, `hydrateRanked`): exactly the reads, the kept bodies and their order of the
-  // one-at-a-time loop before it, a round a wave rather than a round a candidate.
-  const hydrated = await hydrateRanked(
-    rankCandidates(scan.candidates),
-    limit,
-    (waterBodyId) => ctx.db.get(waterBodyId),
-    // `isListed` is defense-in-depth — an unlisted body has no cell rows to be found through in the
-    // first place, which is what makes the listing filter free here.
-    (body) => bboxIntersects(body.bbox, box) && isListed(body),
-  );
-  const truncated = scan.truncated || hydrated.truncated;
-  const byId = new Map<Id<'waterBodies'>, Doc<'waterBodies'>>(
-    hydrated.kept.map((body) => [body._id, body]),
-  );
-
-  return { byId, truncated, rowsRead: scan.rowsRead, cellsScanned: scan.cellsScanned };
 }
 
 /** One body as {@link bodyShapesCoveringBox} returns it: its shape, and whether it is listed. */
@@ -8356,9 +8289,10 @@ export interface CoveringMapRow {
 }
 
 /**
- * **{@link bodiesCoveringBox}'s answer as map rows, reading no body** (B01-3x, D381) — the same cell
- * walk at `zoom`, the same ranking, box and listing test and the same limit, so the same bodies in the
- * same order; each read from its `waterBodyMapRows` row (under half a kilobyte) where the old pass read
+ * **The map's viewport answer as map rows, reading no body** (B01-3x, D381) — the old whole-body
+ * viewport read's cell walk at `zoom` ({@link scanBodyCells}), its ranking, box and listing test and
+ * its limit, so the same bodies in the same order (`mapTiles.test.ts` holds it to that read, kept
+ * as the suite's oracle in `test/oldNearRead.ts`); each read from its `waterBodyMapRows` row (under half a kilobyte) where the old pass read
  * the whole body. A body with no row yet (before the backfill) is read whole and cut by the same rule,
  * so a missing row costs bytes, never a body. A row exists only while its body is listed.
  */
@@ -8435,10 +8369,12 @@ const METERS_PER_DEG_LAT = 111_320;
  * The listed bodies worth testing a single coord against — the candidate lookup shared by
  * `resolveBodyForCoord` and the Phase 08 track resolver (D44).
  *
- * The degenerate case of the viewport read (A01): one small box, every ladder rung, **no zoom
- * cutoff** — a body you are standing on must be found however unprominent it is, which is exactly
- * why this can't reuse the map's prominence filter. Its predecessor needed a second tier scanning
- * every `isLarge` body for the same reason (Champlain's centroid is nowhere near most of its
+ * One small box, **no zoom cutoff** — a body you are standing on must be found however unprominent
+ * it is. Read from the geo index since Ma214 (`lib/geoNear.ts`): every listed body whose box meets
+ * the box, the box tested on each index row, so only those are read whole — where the map's cells,
+ * which carry no box, read every body filed in a cell the box touched. The same bodies in the same
+ * order as that read (most prominent first), and more where it stopped short. Its predecessor needed
+ * a second tier scanning every `isLarge` body (Champlain's centroid is nowhere near most of its
  * shoreline); a bbox-covering index makes size a non-issue, so that scan is gone.
  */
 export async function listedBodiesNearCoord(
@@ -8448,15 +8384,16 @@ export async function listedBodiesNearCoord(
    * How far from `coord` a body may be and still be a candidate, in meters.
    *
    * **Pass this whenever you know it.** Convex has no projection — reading a candidate reads its
-   * whole document, `polygon` included — so the box's *area* is the read bill, and the default
-   * margin is ~1,113 m because that is what coord→lake resolution needs. A caller testing 250 m that
-   * accepts the default reads **20× the area it needs**; one testing 30 m reads **1,377×**.
+   * whole document, `polygon` included — so the box's *area* is the read bill (every body whose
+   * box meets it is read whole), and the default margin is ~1,113 m because that is what coord→lake
+   * resolution needs. A caller testing 250 m that accepts the default reads **20× the area it
+   * needs**; one testing 30 m reads **1,377×**.
    *
    * That is not hypothetical. A06d's parking pass ran 95,294 lookups on the default and spent
    * **104.95 GB of database I/O — 1.1 MB per lot** — enough to disable the deployment, because
    * Champlain's ~300 KB polygon was re-read for every lot within a kilometer of it.
    *
-   * Safe to tighten to exactly the radius you test: `bodiesCoveringBox` matches on **bbox**
+   * Safe to tighten to exactly the radius you test: the lookup matches on **bbox**
    * intersection, and a polygon within *r* of a point always has a bbox within *r* of it. Omit it
    * only when you genuinely want the resolution-grade net.
    */
@@ -8472,7 +8409,7 @@ export async function listedBodiesNearCoord(
       ? NEAR_COORD_MARGIN_DEG
       : marginMeters / (METERS_PER_DEG_LAT * Math.max(0.1, Math.cos((coord.lat * Math.PI) / 180)));
 
-  const { byId, truncated } = await bodiesCoveringBox(
+  const { byId, truncated } = await listedBodiesMeetingBox(
     ctx,
     {
       minLat: coord.lat - latMargin,
@@ -8484,7 +8421,7 @@ export async function listedBodiesNearCoord(
   );
   if (truncated) {
     console.warn(
-      `listedBodiesNearCoord stopped early near ${coord.lat},${coord.lng} with ${byId.size} candidates; a nearer body may have been missed (A01).`,
+      `listedBodiesNearCoord stopped early near ${coord.lat},${coord.lng} with ${byId.size} candidates; a nearer body may have been missed (A01, Ma214).`,
     );
   }
   return byId;

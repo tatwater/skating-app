@@ -12,10 +12,11 @@ import {
 import { convexTest } from 'convex-test';
 import { describe, expect, test, vi } from 'vitest';
 import { patchBody } from '../test/bodyFixtures';
+import { bodiesCoveringBox } from '../test/oldNearRead';
 import { api, internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
 import schema from './schema';
-import { bodiesCoveringBox, footprintMoved, MAP_TILE_LIMIT } from './waterBodies';
+import { footprintMoved, MAP_TILE_LIMIT } from './waterBodies';
 
 /**
  * D189's minimum set (A10-2: `posts.create` holds every new Report to it, and `reports.create` is

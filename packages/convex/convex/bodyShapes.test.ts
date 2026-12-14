@@ -14,6 +14,7 @@ import { convexTest } from 'convex-test';
 import fc from 'fast-check';
 import type { Polygon } from 'geojson';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { bodiesCoveringBox } from '../test/oldNearRead';
 import { internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
 import { candidateOf, SHAPES_PAGE_BYTES } from './bodyGeo';
@@ -28,7 +29,7 @@ import {
 } from './lib/bodyShapes';
 import { syncWaterBodyCells, WATER_BODY_LADDER } from './lib/cellIndex';
 import schema from './schema';
-import { bodiesCoveringBox, bodyShapesCoveringBox } from './waterBodies';
+import { bodyShapesCoveringBox } from './waterBodies';
 
 const modules = import.meta.glob('./**/*.*s');
 const harness = () => convexTest(schema, modules);
