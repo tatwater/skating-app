@@ -18,10 +18,11 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { api, internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
 import { NOTIFICATION_PREF_DEFAULTS } from './lib/enums';
+import { profileEmailKeyOf } from './lib/profileEmail';
 import { SEED_CLERK_PREFIX } from './lib/seedPeople';
 import { accountForEmail } from './lib/supportAccountMatch';
 import type { FetchedEmail } from './lib/supportInbound';
-import { profilesByEmailKey } from './lib/supportLookups';
+import { inboundByEmailId, profilesByEmailKey, ticketsFromEmail } from './lib/supportLookups';
 import schema from './schema';
 
 const modules = import.meta.glob('./**/*.*s');
@@ -400,5 +401,74 @@ describe('the toggle', () => {
     expect((await as.query(api.profiles.current, {}))?.notificationPrefs.supportEmailReceived).toBe(
       true,
     );
+  });
+});
+
+// ── One key for an address, whoever writes or reads it ─────────────────────────────────────────
+
+/** An email accepted through the webhook's own `accept` (which parses `from`), then filed. */
+async function acceptAndFile(t: T, from: string, got: FetchedEmail, token?: string) {
+  mail++;
+  const emailId = `ea${mail}`;
+  await t.mutation(internal.supportInbound.accept, {
+    emailId,
+    from,
+    messageId: got.messageId,
+    token: token ?? null,
+    strayTag: false,
+  });
+  const row = await t.run((ctx) => inboundByEmailId(ctx, emailId));
+  if (row === null) throw new Error('not accepted');
+  return t.mutation(internal.supportInbound.file, { inboundId: row._id, fetched: got });
+}
+
+describe('a mixed-case, space-padded account address against an emailed ticket', () => {
+  /** The account's address as Clerk's mirror writes it, padded and in mixed case. */
+  async function padded(t: T) {
+    const id = await profile(t, { clerkUserId: 'user_lee', username: 'lee' });
+    await t.mutation(internal.profiles.applyClerkMirrors, {
+      clerkUserId: 'user_lee',
+      email: '  Sam.Lee@Example.TEST ',
+    });
+    expect(await t.run((ctx) => ctx.db.get(id))).toMatchObject({
+      email: '  Sam.Lee@Example.TEST ',
+      emailKey: 'sam.lee@example.test',
+    });
+    return id;
+  }
+
+  test('email in stores the sender parsed, trimmed and lowercased: the form every lookup reads', async () => {
+    const t = harness();
+    const filed = await acceptAndFile(t, 'Sam Lee <SAM.Lee@Example.TEST>', fetched('pass'));
+    if (filed.outcome !== 'ticket') throw new Error('not filed');
+    const ticket = await t.run((ctx) => ctx.db.get(filed.ticketId));
+    expect(ticket?.fromEmail).toBe('sam.lee@example.test');
+    expect(profileEmailKeyOf(ticket?.fromEmail)).toBe(ticket?.fromEmail);
+    // The ledger row and the opening message hold the same form.
+    const ledger = await t.run((ctx) => ctx.db.query('supportInbound').collect());
+    expect(ledger.map((r) => r.fromEmail)).toEqual(['sam.lee@example.test']);
+    expect(
+      (await t.run((ctx) => ticketsFromEmail(ctx, ' SAM.LEE@example.test', { limit: 5 }))).map(
+        (r) => r._id,
+      ),
+    ).toEqual([filed.ticketId]);
+  });
+
+  test('the account hint finds the account from the ticket’s stored sender', async () => {
+    const t = harness();
+    const lee = await padded(t);
+    const filed = await acceptAndFile(t, 'Sam Lee <SAM.Lee@Example.TEST>', fetched('fail'));
+    if (filed.outcome !== 'ticket') throw new Error('not filed');
+    const ticket = await t.run((ctx) => ctx.db.get(filed.ticketId));
+    expect((await match(t, ticket?.fromEmail ?? ''))?.profileId).toBe(lee);
+    // A hint and nothing more: the ticket stays the address's alone.
+    expect(ticket?.userId).toBeUndefined();
+  });
+
+  test('the notice reaches the account', async () => {
+    const t = harness();
+    const lee = await padded(t);
+    await acceptAndFile(t, 'Sam Lee <SAM.Lee@Example.TEST>', fetched('pass'));
+    expect((await notices(t)).map((n) => n.userId)).toEqual([lee]);
   });
 });

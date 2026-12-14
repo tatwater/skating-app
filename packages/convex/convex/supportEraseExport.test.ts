@@ -401,6 +401,77 @@ describe('account deletion erases the emailed tickets from the account’s addre
   });
 });
 
+describe('the erase by address keys an account’s address as every reader does', () => {
+  /** An email through the webhook's own `accept` (which parses `from`), then filed: a new ticket. */
+  async function mailedIn(w: World, from: string, n: number) {
+    vi.stubEnv('SUPPORT_INBOUND_EMAIL', 'support+dev@skate.report');
+    await w.t.mutation(internal.supportInbound.accept, {
+      emailId: `em_in_${n}`,
+      from,
+      messageId: `<in-${n}@mail.example.test>`,
+      token: null,
+      strayTag: false,
+    });
+    const [row] = await w.t.run((ctx) =>
+      ctx.db
+        .query('supportInbound')
+        .filter((q) => q.eq(q.field('emailId'), `em_in_${n}`))
+        .collect(),
+    );
+    if (row === undefined) throw new Error('not accepted');
+    const filed = await w.t.mutation(internal.supportInbound.file, {
+      inboundId: row._id,
+      fetched: {
+        kind: 'email',
+        body: 'Hello',
+        bodyCut: false,
+        fromName: null,
+        subject: 'Hi',
+        emailAuth: 'pass',
+        class: 'person',
+        inReplyTo: [],
+        references: [],
+        messageId: `<in-${n}@mail.example.test>`,
+        attachments: [],
+      },
+    });
+    if (filed.outcome !== 'ticket') throw new Error('not filed');
+    return filed.ticketId;
+  }
+
+  test('a mixed-case, space-padded consent address erases the ticket email in filed from it', async () => {
+    const w = await world();
+    await w.consent(w.skater.id, '  Sam.Lee@Example.TEST ');
+    const app = await w.appTicket();
+    const mailed = await mailedIn(w, 'Sam Lee <SAM.LEE@example.TEST>', 1);
+    const theirs = await mailedIn(w, 'kim@example.test', 2);
+    expect((await w.t.run((ctx) => ctx.db.get(mailed)))?.fromEmail).toBe('sam.lee@example.test');
+    await w.finalize();
+    const after = await w.t.run(async (ctx) => ({
+      tickets: (await ctx.db.query('supportTickets').collect()).map((r) => r._id),
+      messages: (await ctx.db.query('supportMessages').collect()).map((r) => r.ticketId),
+      ledger: (await ctx.db.query('supportInbound').collect()).map((r) => r.ticketId),
+    }));
+    expect(after).toEqual({ tickets: [theirs], messages: [theirs], ledger: [theirs] });
+    expect(after.tickets).not.toContain(app);
+  });
+
+  test('an account whose only recorded address keys to nothing erases no emailed ticket, and its app tickets still go', async () => {
+    const w = await world();
+    // A display-name form is not one plausible bare address: it keys to nothing, as a profile's
+    // mirror of it would.
+    await w.consent(w.skater.id, 'Sam Lee <sam.lee@example.test>');
+    const app = await w.appTicket();
+    const mailed = await mailedIn(w, 'sam.lee@example.test', 3);
+    await w.finalize();
+    const tickets = (await w.t.run((ctx) => ctx.db.query('supportTickets').collect())).map(
+      (r) => r._id,
+    );
+    expect(tickets).toEqual([mailed]);
+    expect(tickets).not.toContain(app);
+  });
+});
+
 describe('the erase is bounded', () => {
   test('a pass reads at most its budget, and a full ticket goes across passes', async () => {
     const w = await world();

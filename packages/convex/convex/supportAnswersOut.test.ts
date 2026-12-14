@@ -24,6 +24,7 @@ import { api, internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
 import { fileMember, ticketSource } from './lib/inboxItems';
 import { DECIDED_REFUSAL } from './lib/inboxRules';
+import { profileEmailKeyOf } from './lib/profileEmail';
 import { inboundByEmailId } from './lib/supportLookups';
 import {
   inboundSenders,
@@ -641,6 +642,84 @@ describe('a staff member whose own address sent the email doesn’t answer it', 
       ownAddressRefusal({ email: '  ' }, { origin: 'email', fromEmail: 'pat@example.test' }),
     ).toBeNull();
     expect(ownAddressRefusal({ email: 'pat@example.test' }, { origin: 'email' })).toBeNull();
+  });
+});
+
+describe('one key for an account’s own address', () => {
+  const coded = (err: unknown) =>
+    err instanceof ConvexError &&
+    (err.data as { code?: string }).code === 'support_own_address' &&
+    (err.data as { message?: string }).message === OWN_ADDRESS;
+
+  test('a mixed-case, space-padded mirror refuses the ticket email in filed from it', async () => {
+    const w = await world();
+    const mod = await w.person('mod_lee', 'moderator');
+    await w.t.mutation(internal.profiles.applyClerkMirrors, {
+      clerkUserId: 'mod_lee',
+      email: '  Pat.Lee@Example.TEST ',
+    });
+    const filed = await w.answer({
+      emailId: 'em_own_padded',
+      from: 'Pat Lee <PAT.LEE@example.test>',
+      to: SUPPORT,
+      messageId: '<own-padded@mail.example.test>',
+    });
+    if (filed.outcome !== 'ticket') throw new Error('not filed');
+    const err = await mod.as
+      .mutation(api.support.addNote, { ticketId: filed.ticketId, body: 'Hm' })
+      .catch((e: unknown) => e);
+    expect(coded(err)).toBe(true);
+    // The rule and the stored key never disagree, whatever the spelling: refused exactly when the
+    // address keys to the ticket's sender.
+    const ticket = await w.ticket(filed.ticketId);
+    expect(ticket.fromEmail).toBe('pat.lee@example.test');
+    for (const email of [
+      'Pat.Lee@example.test',
+      '\tPAT.LEE@EXAMPLE.TEST\n',
+      'Pat Lee <pat.lee@example.test>',
+      'pat.lee@example.tes',
+      'not an address',
+      '',
+    ]) {
+      expect(ownAddressRefusal({ email }, ticket) !== null, email).toBe(
+        profileEmailKeyOf(email) === ticket.fromEmail,
+      );
+    }
+  });
+
+  test('where an app ticket’s reply went is recorded by the same key', async () => {
+    const w = await world();
+    const ticketId = await w.appTicket();
+    /** A reply claimed at `NOW` and still settling: what the send's answer lands on. */
+    const settle = () =>
+      w.t.run((ctx) =>
+        ctx.db.insert('supportMessages', {
+          ticketId,
+          kind: 'reply',
+          authorId: w.admin.id,
+          body: 'Hi',
+          createdAt: Date.now(),
+          status: 'settling',
+          sentAt: NOW,
+        }),
+      );
+    const padded = await settle();
+    await w.t.mutation(internal.support.replySent, {
+      messageId: padded,
+      claimedAt: NOW,
+      recipient: '  Sam@Example.TEST ',
+    });
+    expect((await w.t.run((ctx) => ctx.db.get(padded)))?.recipientEmail).toBe('sam@example.test');
+    // A recipient that keys to nothing records nothing, so no answer is claimed as theirs.
+    const named = await settle();
+    await w.t.mutation(internal.support.replySent, {
+      messageId: named,
+      claimedAt: NOW,
+      recipient: 'Sam <sam@example.test>',
+    });
+    const row = await w.t.run((ctx) => ctx.db.get(named));
+    expect(row?.status).toBe('sent');
+    expect(row?.recipientEmail).toBeUndefined();
   });
 });
 

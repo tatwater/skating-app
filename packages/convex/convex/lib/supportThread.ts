@@ -38,6 +38,7 @@ import type { Doc, Id } from '../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../_generated/server';
 import { inboxBatch, leaveMember, ticketSource } from './inboxItems';
 import { capabilityRefusal, DECIDED_REFUSAL, OWN_FILING_REFUSAL } from './inboxRules';
+import { profileEmailKeyOf } from './profileEmail';
 import { DOC_MAX, ReadBudget, ROW_MAX } from './readBudget';
 import { escapeHtml } from './resend';
 import { isSeedProfile } from './seedPeople';
@@ -269,18 +270,20 @@ export function supportReplyMessage(input: {
 
 /**
  * **D289 read by address** (B06): a staff member whose own mirrored account address sent an emailed
- * ticket doesn't reply to, note, resolve or reopen it — another staff member does. Compared in core's
- * `emailKeyOf` form, so a difference of case or a stray space is the same address. Reading the ticket
- * is never refused. `null` for an app ticket (D289 reads its filer), a staff member with no mirrored
- * address, or another sender.
+ * ticket doesn't reply to, note, resolve or reopen it — another staff member does. Compared
+ * trimmed and lowercased, so a difference of case or a stray space is the same address. Reading the
+ * ticket is never refused. `null` for an app ticket (D289 reads its filer), a staff member with no mirrored
+ * address, or another sender. The staff member's address is keyed by the one rule every account's
+ * address is (`profileEmailKeyOf`, as `profiles.emailKey` is written); an implausible mirror keys to
+ * nothing and so refuses nothing — it could never equal a sender's parsed address anyway.
  */
 export function ownAddressRefusal(
   viewer: Pick<Doc<'profiles'>, 'email'>,
   ticket: Pick<Doc<'supportTickets'>, 'origin' | 'fromEmail'>,
 ): string | null {
   if (ticketOrigin(ticket) !== 'email' || ticket.fromEmail === undefined) return null;
-  const mine = typeof viewer.email === 'string' ? emailKeyOf(viewer.email) : '';
-  return mine !== '' && mine === emailKeyOf(ticket.fromEmail)
+  const mine = profileEmailKeyOf(viewer.email);
+  return mine !== undefined && mine === emailKeyOf(ticket.fromEmail)
     ? SUPPORT_STAFF_REFUSAL_MESSAGES.support_own_address
     : null;
 }

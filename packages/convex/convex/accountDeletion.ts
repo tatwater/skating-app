@@ -73,7 +73,6 @@ import {
   type DeletionStage,
   deletedClerkUserId,
   deletedUsername,
-  emailKeyOf,
   RETENTION_COUNTS,
 } from '@skating/core';
 import { ConvexError, v } from 'convex/values';
@@ -93,6 +92,7 @@ import {
 import { reclaimExportBlob } from './lib/exportBundles';
 import { refreshPersonRow } from './lib/peopleRows';
 import { deletePhotoAndBlobs, referencedPhotoIds } from './lib/photoOrphans';
+import { profileEmailKeyOf } from './lib/profileEmail';
 import {
   clearFailure,
   forgetGoneMirrors,
@@ -898,14 +898,16 @@ export const ADDRESS_RECORDS_PER_KIND = 25;
  * newest {@link ADDRESS_RECORDS_PER_KIND} of each kind, read from the newest end of `by_profile` as
  * `consent.recordsFor` reads it: a record is a few kilobytes of capped fields (a name, an address,
  * two hashes, a client-reported user agent cut at its writer), so the read is bounded by count.
- * Blank addresses are dropped; the erase compares in `emailKeyOf` form, so two spellings of one
- * address are one door.
+ * Each is keyed by the one rule an account's address is keyed by (`lib/profileEmail.profileEmailKeyOf`,
+ * as `profiles.emailKey` is written): trimmed and lowercased, so two spellings of one address are one
+ * door, and a blank or implausible one dropped — it keys to nothing, so it erases no emailed ticket
+ * (a sender's address is always a parsed, plausible one); the tickets filed by Clerk subject still go.
  */
 async function accountAddresses(ctx: MutationCtx, profile: Doc<'profiles'>): Promise<string[]> {
   const out = new Set<string>();
   const add = (email: string | undefined) => {
-    const key = email === undefined ? '' : emailKeyOf(email);
-    if (key !== '') out.add(key);
+    const key = profileEmailKeyOf(email);
+    if (key !== undefined) out.add(key);
   };
   add(profile.email);
   for (const kind of ['terms', 'questions'] as const) {

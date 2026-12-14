@@ -44,6 +44,7 @@ import { SUPPORT_CATEGORIES } from './lib/enums';
 import { fileMember, itemToDecide, ticketSource } from './lib/inboxItems';
 import { assertInboxVerb } from './lib/inboxRules';
 import { SETTLE_MS } from './lib/notificationQueue';
+import { profileEmailKeyOf } from './lib/profileEmail';
 import { sendEmailOutcome } from './lib/resend';
 import { isSeedProfile } from './lib/seedPeople';
 import { noteNewSupportTicket } from './lib/supportDigest';
@@ -553,9 +554,14 @@ type ReplyClaim = {
   recordRecipient: boolean;
 };
 
-/** The recipient's address as a reply records it (`emailKeyOf` form, capped), or `null`. */
+/**
+ * The recipient's address as a reply records it, or `null`: an app ticket's reply goes to the
+ * account's own address (its mirror, else Clerk's), so it is keyed by the one rule an account's
+ * address is keyed by (`profileEmailKeyOf`: trimmed, lowercased, `null` for an implausible one, which
+ * then matches no answer — the safe direction).
+ */
 function recipientKey(recipient: string | undefined): string | null {
-  return recipient === undefined ? null : (parseEmailAddress(recipient)?.email ?? null);
+  return profileEmailKeyOf(recipient) ?? null;
 }
 
 /**
