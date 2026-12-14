@@ -598,8 +598,8 @@ describe('the readers of an inbound message', () => {
       bodyCut: false,
       attachmentsDropped: [],
       emailAuth: 'unknown',
-      // No sender on it, on a ticket whose replies go to its own address: not from that address.
-      sender: 'different',
+      // No sender on it: nothing to compare with where replies go, so it says neither.
+      sender: 'unknown',
     });
   });
 
