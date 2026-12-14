@@ -15,6 +15,8 @@ import {
   decidedRow,
   EMAILED_ROW,
   FEEDBACK_ROW,
+  IMPOSTOR_ROW,
+  LONG_LOCAL_ADDRESS,
   MATT,
   NOW,
   PHOTO_ROW,
@@ -163,26 +165,53 @@ describe('a row, as the boards draw it', () => {
     expect(v.sub).toBe('Kate Donovan');
   });
 
-  it('an emailed ticket: its subject, else its first line, and the name else the address', () => {
+  it('an emailed ticket: its subject, else its first line, and its address with the name before it', () => {
     const v = rowView(EMAILED_ROW, NOW);
+    const email = EMAILED_ROW.kind === 'ticket' ? EMAILED_ROW.email : null;
     expect(v.emailed).toBe(true);
-    expect(v.title).toBe(EMAILED_ROW.kind === 'ticket' ? EMAILED_ROW.email?.subject : null);
-    expect(v.sub).toBe(EMAILED_ROW.kind === 'ticket' ? EMAILED_ROW.email?.from : null);
+    expect(v.title).toBe(email?.subject);
+    expect(v.sender).toEqual({ name: 'Sam Ortiz', address: LONG_LOCAL_ADDRESS });
+    // The name in quotation marks, then the address, as the list separates two facts.
+    expect(v.sub).toBe(`“Sam Ortiz” · ${LONG_LOCAL_ADDRESS}`);
     const bare = {
       ...EMAILED_ROW,
       snippet: '\n  First line of the email\nSecond line',
-      email: { subject: null, from: 'sam@example.test' },
+      email: { subject: null, fromName: null, fromEmail: 'sam@example.test' },
     } as InboxRowView;
     expect(rowView(bare, NOW)).toMatchObject({
       title: 'First line of the email',
       sub: 'sam@example.test',
+      sender: { name: null, address: 'sam@example.test' },
     });
-    const empty = { ...bare, snippet: '  ', email: { subject: null, from: null } } as InboxRowView;
-    expect(rowView(empty, NOW)).toMatchObject({ title: 'Untitled', sub: null });
-    // Decided, it is still a stranger's subject.
-    expect(rowView(decidedRow(EMAILED_ROW, MATT, D, 'resolved'), NOW).emailed).toBe(true);
-    // An app ticket is not.
-    expect(rowView(TICKET_ROW, NOW).emailed).toBe(false);
+    // A name that only repeats the address is not said twice.
+    const same = {
+      ...bare,
+      email: { subject: null, fromName: 'SAM@example.test', fromEmail: 'sam@example.test' },
+    } as InboxRowView;
+    expect(rowView(same, NOW).sender).toEqual({ name: null, address: 'sam@example.test' });
+    // A name is never drawn without its address.
+    const empty = {
+      ...bare,
+      snippet: '  ',
+      email: { subject: null, fromName: 'Sam Ortiz', fromEmail: null },
+    } as InboxRowView;
+    expect(rowView(empty, NOW)).toMatchObject({ title: 'Untitled', sub: null, sender: null });
+    // A name imitating the console is still visibly a name.
+    expect(rowView(IMPOSTOR_ROW, NOW).sub).toBe(
+      '“The sender check passed.” · someone@example.test',
+    );
+    // Decided, it is still a stranger's subject; the sub-line says who decided it.
+    const decided = rowView(decidedRow(EMAILED_ROW, MATT, D, 'resolved'), NOW);
+    expect(decided.emailed).toBe(true);
+    expect(decided.sender).toBeNull();
+    // An app ticket is not; and a backend a deploy behind serves no `email` at all.
+    expect(rowView(TICKET_ROW, NOW)).toMatchObject({ emailed: false, sender: null });
+    const { email: _email, ...before } = TICKET_ROW as InboxRowView & { email?: unknown };
+    expect(rowView(before as InboxRowView, NOW)).toMatchObject({
+      emailed: false,
+      sender: null,
+      sub: 'Rob Tremblay',
+    });
   });
 
   it('every Support tab has its own word, Feedback among them — none falls back to its key', () => {

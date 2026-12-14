@@ -187,6 +187,19 @@ export const AllOpen: Story = {
     await expect(canvasElement.querySelector('[role="group"][aria-label="Kind"]')).toBeNull();
     await expect(slot(canvasElement, 'inbox-end')).toHaveTextContent('All 11');
     await expect(slot(canvasElement, 'inbox-nothing-open')).toHaveTextContent('Nothing open');
+    // Every lane's row title and sub-line — someone's words, a person's name — kept out of
+    // analytics: a row is clickable, and autocapture records the text of what is clicked.
+    await waitFor(() => {
+      const rows = [...canvasElement.querySelectorAll<HTMLElement>('[data-slot="inbox-row"]')];
+      expect(new Set(rows.map((r) => r.dataset.lane)).size).toBe(7);
+      for (const row of rows) {
+        for (const part of row.querySelectorAll(
+          '[data-slot="inbox-row-title"], [data-slot="inbox-row-sub"]',
+        )) {
+          expect(part).toHaveClass('ph-no-capture');
+        }
+      }
+    });
   },
 };
 

@@ -10,12 +10,16 @@ import { InspectorProvider } from '../../../inspector/inspectorContext';
 import { TicketView, type TicketViewProps } from './TicketView';
 import type { TicketDraft } from './ticketDrafts';
 import {
+  APP_AUTOMATED,
   APP_WITH_EMAIL,
+  BEFORE_EMAIL_FIELDS,
   CANCEL_REFUSED,
   COLLEAGUE_SETTLING,
   EMAILED_ANSWERS,
   EMAILED_AUTOMATED,
+  EMAILED_EXCERPT,
   EMAILED_FAILED,
+  EMAILED_FAILED_HINT,
   EMAILED_NO_HINT,
   EMAILED_OWN_DOMAIN,
   EMAILED_STRAY,
@@ -434,7 +438,11 @@ describe('an emailed ticket', () => {
       within(container).getByRole('heading', { name: 'Can’t sign in after changing phones' }),
     ).toHaveAttribute('dir', 'auto');
     const sender = must(slots(container, 'ticket-sender')[0]);
-    expect(sender).toHaveTextContent(`From Sam Ortiz ${SAM_ADDRESS}`);
+    // A visible label, and the name in quotation marks before the address.
+    expect(sender).toHaveTextContent(`From “Sam Ortiz” ${SAM_ADDRESS}`);
+    expect(slots(container, 'ticket-sender-label')[0]).toHaveTextContent('From');
+    expect(slots(container, 'ticket-sender-label')[0]?.className).not.toMatch(/sr-only/);
+    expect(slots(container, 'ticket-sender-name')[0]?.tagName).toBe('BDI');
     expect(slots(container, 'ticket-sender-address')[0]?.tagName).toBe('BDI');
     // The head's kicker still names the lane; nothing to open in People.
     expect(container).toHaveTextContent('Support · other');
@@ -489,10 +497,21 @@ describe('an emailed ticket', () => {
     expect(slots(container, 'ticket-message-check-failed')).toHaveLength(1);
     expect(slots(container, 'ticket-email-cut')[0]).toHaveTextContent('This email was cut to fit.');
     expect(slots(container, 'ticket-attachments')[0]).toHaveTextContent(
-      '3 attachments weren’t kept',
+      '3 attachments weren’t kept: photo.heic (2.1 MB), notes.pdf (85.9 KB), log.bin (12 B)',
     );
+    // Each filename isolated; the address in "Replies still go to" too.
+    const names = slots(container, 'ticket-attachment-name');
+    expect(names.map((n) => n.tagName)).toEqual(['BDI', 'BDI', 'BDI']);
+    expect(slots(container, 'ticket-replies-to')[0]?.querySelector('bdi')).toHaveTextContent(
+      SAM_ADDRESS,
+    );
+    // The answer whose own check failed: the caution, and no mark beside it.
+    const failed = must(slots(container, 'ticket-message-check-failed')[0]).closest(
+      '[data-slot="ticket-inbound"]',
+    );
+    expect(failed?.querySelector('[data-slot="ticket-answered-here"]')).toBeNull();
     const [bounce, auto] = slots(container, 'ticket-automated');
-    expect(bounce).toHaveTextContent('This reply bounced — the address may be wrong or full.');
+    expect(bounce).toHaveTextContent('The reply to this address bounced.');
     expect(auto).toHaveTextContent('An automatic reply came back.');
     expect(bounce).not.toHaveTextContent('Delivery to the following recipient failed');
     fireEvent.click(within(must(bounce)).getByRole('button', { name: 'Show the email' }));
@@ -512,6 +531,10 @@ describe('an emailed ticket', () => {
   it('docks a reply to the address, with the standing line and the foot for answers', () => {
     const { container } = draw({ item: SAM_EMAILED });
     expect(slots(container, 'reply-dock-to')[0]).toHaveTextContent(`To ${SAM_ADDRESS}`);
+    // The address isolated and as stored: never in the label's capitals.
+    const address = must(slots(container, 'ticket-dock-address')[0]);
+    expect(address.tagName).toBe('BDI');
+    expect(address.parentElement?.className).toMatch(/normal-case/);
     expect(slots(container, 'ticket-email-cant-prove')[0]).toHaveTextContent(
       'Email can’t prove who’s writing. For anything about an account — deleting it, exporting data, changing the address, a suspension — point them to the app.',
     );
@@ -538,9 +561,60 @@ describe('an emailed ticket', () => {
     expect(onReply).toHaveBeenCalledWith('Thanks.');
   });
 
+  it('never says an automated sender on an app ticket', () => {
+    const { container } = draw({ item: APP_AUTOMATED });
+    expect(slots(container, 'ticket-automated-sender')).toHaveLength(0);
+  });
+
+  it('draws a failed check in the hint as a warning, saying nothing passed', () => {
+    const { container } = draw({ item: EMAILED_FAILED_HINT });
+    const hint = must(slots(container, 'ticket-hint')[0]);
+    expect(hint).toHaveAttribute('data-tone', 'warn');
+    expect(container).not.toHaveTextContent(/passed/);
+    expect(slots(draw({ item: SAM_EMAILED }).container, 'ticket-hint')[0]).toHaveAttribute(
+      'data-tone',
+      'default',
+    );
+  });
+
+  it('says an excerpt is one when the first email is further back than the thread shows', () => {
+    const { container } = draw({ item: EMAILED_EXCERPT });
+    const body = must(slots(container, 'ticket-body')[0]);
+    expect(within(body).getByText(/^This is the start of their first email\./)).toHaveTextContent(
+      'This is the start of their first email. The full email is further back than this view shows.',
+    );
+    expect(slots(container, 'ticket-cut')[0]).toHaveTextContent('Showing the newest 2 of 100+');
+    expect(slots(draw({ item: ROB_APPEAL }).container, 'ticket-excerpt')).toHaveLength(0);
+  });
+
+  it('draws a ticket from a backend a deploy behind, with none of the emailed fields', () => {
+    const { container } = draw({ item: BEFORE_EMAIL_FIELDS });
+    expect(slots(container, 'ticket-email-head')).toHaveLength(0);
+    expect(slots(container, 'ticket-inbound')).toHaveLength(2);
+    expect(slots(container, 'ticket-answered-here')).toHaveLength(0);
+    expect(slots(container, 'reply-dock-to')[0]).toHaveTextContent('To Rob Tremblay');
+    expect(slots(container, 'reply-dock-foot')[0]).toHaveTextContent(
+      'Their answer by email isn’t read.',
+    );
+  });
+
+  it('keeps a message’s author and words out of analytics', () => {
+    const { container } = draw({ item: SAM_EMAILED });
+    const parts = [
+      ...slots(container, 'thread-message-body'),
+      ...slots(container, 'thread-message-name'),
+    ];
+    expect(parts.length).toBeGreaterThan(0);
+    for (const part of parts) expect(part).toHaveClass('ph-no-capture');
+  });
+
   it('says the own-domain refusal in place, and offers only the note', () => {
     const { container } = draw({ item: EMAILED_OWN_DOMAIN });
     expect(slots(container, 'ticket-refusal')).toHaveLength(1);
+    expect(slots(container, 'ticket-refusal')[0]).toHaveTextContent(
+      'This address is one of ours, so a reply would only land back in the Inbox.',
+    );
+    expect(container).not.toHaveTextContent('Nothing was sent');
     expect(slots(container, 'reply-dock')[0]).toHaveAttribute('data-mode', 'note');
   });
 });

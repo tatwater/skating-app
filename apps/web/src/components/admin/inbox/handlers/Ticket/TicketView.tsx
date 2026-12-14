@@ -44,11 +44,14 @@ import {
   askerName,
   askerShown,
   authorName,
+  automatedSenderShown,
   cutLine,
   type DockMode,
+  dockAddress,
   dockModeOf,
   dockTo,
   emailHeadOf,
+  excerptWords,
   headAge,
   headTitle,
   leversOf,
@@ -285,7 +288,9 @@ function Entry({ entry, ...props }: TicketViewProps & { entry: ThreadEntry }) {
     case 'ticket': {
       const name = askerName(item);
       // An emailed ticket's sender is an address, not a person: the mail glyph, never a circle.
-      const emailed = item.ticket.email !== null;
+      const emailed = item.ticket.email != null;
+      // Standing in for the first email: said as only its start.
+      const excerpt = excerptWords(entry.excerpt);
       return (
         <ThreadMessage
           data-slot="ticket-body"
@@ -293,6 +298,13 @@ function Entry({ entry, ...props }: TicketViewProps & { entry: ThreadEntry }) {
           face={emailed ? null : askerShown(item)}
           {...(emailed && { glyph: MAIL, kicker: W.inbound })}
           at={dayTime(entry.at, timeZone)}
+          {...(excerpt !== null && {
+            status: (
+              <span data-slot="ticket-excerpt" className="basis-full">
+                {excerpt}
+              </span>
+            ),
+          })}
         >
           {entry.body}
         </ThreadMessage>
@@ -389,26 +401,39 @@ function Dock({
   if (mode === null) return null;
   const from = item.replyFrom;
   const blocked = item.replyBlocked;
-  const emailed = item.ticket.email !== null;
+  const emailed = item.ticket.email != null;
+  const automated = automatedSenderShown(item);
+  const address = dockAddress(item);
   // What to know before sending: email proves nothing (an emailed ticket's), and a sender that looks
-  // automated — said above Send, which still sends.
-  const notices =
-    emailed || item.senderAutomated ? (
-      <>
-        {emailed && <Note data-slot="ticket-email-cant-prove">{W.emailCantProve}</Note>}
-        {item.senderAutomated && (
-          <span data-slot="ticket-automated-sender" className="text-assist leading-list text-warn">
-            {W.automatedSender}
-          </span>
-        )}
-      </>
-    ) : undefined;
+  // automated (an emailed ticket's newest email an auto-reply) — said above Send, which still sends.
+  const notices = emailed ? (
+    <>
+      <Note data-slot="ticket-email-cant-prove">{W.emailCantProve}</Note>
+      {automated && (
+        <span data-slot="ticket-automated-sender" className="text-assist leading-list text-warn">
+          {W.automatedSender}
+        </span>
+      )}
+    </>
+  ) : undefined;
   const modes: ReplyDockMode<DockMode>[] = levers.modes.map((m) =>
     m === 'reply'
       ? {
           id: 'reply',
           label: W.replyMode,
-          to: emailed ? <PersonName>{dockTo(item)}</PersonName> : dockTo(item),
+          // An address as it is stored, isolated: never in the label's capitals. A person's name is
+          // kept out of analytics either way.
+          to:
+            address === null ? (
+              <PersonName>{dockTo(item)}</PersonName>
+            ) : (
+              <>
+                {W.toLead}
+                <PersonName className="normal-case">
+                  <bdi data-slot="ticket-dock-address">{address}</bdi>
+                </PersonName>
+              </>
+            ),
           field: W.replyLabel,
           ...(notices !== undefined && { notices }),
           foot:
@@ -464,7 +489,7 @@ function UserBlock({ item, timeZone }: TicketViewProps) {
     return (
       <Section level={3} title={W.user} data-slot="ticket-user">
         <p className="m-0 text-row leading-body text-fg3">
-          {item.ticket.email !== null ? W.emailedNoAccount : W.noProfile}
+          {item.ticket.email != null ? W.emailedNoAccount : W.noProfile}
         </p>
       </Section>
     );

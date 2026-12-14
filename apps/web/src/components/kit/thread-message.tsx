@@ -1,6 +1,7 @@
 import type { ComponentProps, ReactNode } from 'react';
 
 import { Avatar } from '@/components/kit/avatar';
+import { personNameClass } from '@/components/PersonName';
 import { cn } from '@/lib/utils';
 
 /**
@@ -15,6 +16,9 @@ import { cn } from '@/lib/utils';
  * - **`staff`**: a note only staff see — its words in the dashed staff box, a step quieter.
  * - **`status`**: a line under the words (a reply's *Sending in 42 s · Cancel*, *Not sent · …*).
  * - The words keep their line breaks and wrap anywhere a long run would push the pane sideways.
+ * - **The name and the words are kept out of analytics** (`ph-no-capture`): a person's name and
+ *   their message, and a click on them that does nothing can still be recorded with the text it
+ *   landed on.
  * - **Each piece of someone's text is isolated** (`dir="auto"` on the words, `<bdi>` on the name):
  *   right-to-left words read right to left, and a direction change inside them never reorders the
  *   kicker, the time or the next line.
@@ -81,7 +85,10 @@ function ThreadMessage({
         <header className="flex min-h-(--size-avatar-lg) min-w-0 flex-wrap items-center gap-x-(--space-2_5) gap-y-(--space-1)">
           <span
             data-slot="thread-message-name"
-            className="min-w-0 text-row leading-none font-medium [overflow-wrap:anywhere] text-fg"
+            className={cn(
+              'min-w-0 text-row leading-none font-medium [overflow-wrap:anywhere] text-fg',
+              personNameClass,
+            )}
           >
             <bdi>{name}</bdi>
           </span>
@@ -105,6 +112,8 @@ function ThreadMessage({
           dir="auto"
           className={cn(
             'min-w-0 leading-body break-words whitespace-pre-wrap',
+            // Someone's own words: out of analytics, a dead click on them included.
+            personNameClass,
             staff
               ? 'border border-dashed border-line2 px-(--space-3) py-(--space-2_5) text-row text-fg2'
               : 'text-body text-fg',

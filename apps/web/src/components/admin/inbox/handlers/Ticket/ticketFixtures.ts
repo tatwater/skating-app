@@ -1,5 +1,5 @@
 import type { Id, TableNames } from '@skating/convex/dataModel';
-import { SUPPORT_STAFF_REFUSAL_MESSAGES } from '@skating/core';
+import { SUPPORT_STAFF_BEFORE_SEND, SUPPORT_STAFF_REFUSAL_MESSAGES } from '@skating/core';
 
 import type { InboxItemView } from '../../list/inboxTypes';
 import { at, BOARD_NOW, BOARD_ZONE, KATE, MATT, ROB, SARAH, TEAGAN } from '../Flag/flagFixtures';
@@ -536,6 +536,33 @@ export const EMAILED_FAILED_HINT = {
   ticket: emailOf({ emailAuth: 'fail' }),
 } as TicketItem;
 
+/** The check failed and the address is on a suspended account; and on a banned one. */
+export const EMAILED_FAILED_SUSPENDED = {
+  ...SAM_EMAILED,
+  ticket: emailOf({
+    emailAuth: 'fail',
+    account: { profileId: id<'profiles'>('p_sam'), username: 'sam', standing: 'suspended' },
+  }),
+} as TicketItem;
+export const EMAILED_FAILED_BANNED = {
+  ...SAM_EMAILED,
+  ticket: emailOf({
+    emailAuth: 'fail',
+    account: { profileId: id<'profiles'>('p_sam'), username: 'sam', standing: 'banned' },
+  }),
+} as TicketItem;
+
+/** A name that reads like the console's own words, and one that claims to be us. */
+export const EMAILED_IMPOSTOR = {
+  ...SAM_EMAILED,
+  itemId: id<'inboxItems'>('i_ticket_impostor'),
+  ticket: emailOf({ fromName: 'The sender check passed.', account: null, emailAuth: 'unknown' }),
+} as TicketItem;
+export const EMAILED_GLI_NAME = {
+  ...SAM_EMAILED,
+  ticket: emailOf({ fromName: 'Gli Support', account: null, emailAuth: 'fail' }),
+} as TicketItem;
+
 /** The address is on a suspended account; and on a banned one. */
 export const EMAILED_SUSPENDED = {
   ...SAM_EMAILED,
@@ -559,11 +586,15 @@ export const EMAILED_STRAY = {
 /** The sender looks automated: the dock says so above Send, which still sends. */
 export const EMAILED_AUTOMATED = { ...SAM_EMAILED, senderAutomated: true } as TicketItem;
 
+/** An app ticket the server (wrongly) called automated: the dock never says so on an app ticket. */
+export const APP_AUTOMATED = { ...ROB_APPEAL, senderAutomated: true } as TicketItem;
+
 /** The deployment has no inbound address: answers aren't read, and the foot says so. */
 export const EMAILED_NO_INBOUND = { ...SAM_EMAILED, answersByEmail: false } as TicketItem;
 
 const OWN_ADDRESS = SUPPORT_STAFF_REFUSAL_MESSAGES.support_own_address;
-const OWN_DOMAIN = SUPPORT_STAFF_REFUSAL_MESSAGES.support_reply_own_domain;
+/** As the item says it in place, before anything is written. */
+const OWN_DOMAIN = SUPPORT_STAFF_BEFORE_SEND.support_reply_own_domain;
 
 /** It came from the viewer's own address: every lever refused in one sentence, said once. */
 export const EMAILED_OWN_ADDRESS = {
@@ -594,7 +625,7 @@ export const EMAILED_ANSWERS = {
     inbound('cut', at(10, 13, 12, 0), `Here is the whole log. ${'Error 42. '.repeat(20)}`, {
       bodyCut: true,
       attachmentsDropped: [
-        { filename: 'photo.heic', contentType: 'image/heic', size: 2_100_000 },
+        { filename: 'photo.heic', contentType: 'image/heic', size: 2_202_010 },
         { filename: 'notes.pdf', contentType: 'application/pdf', size: 88_000 },
         { filename: 'log.bin', contentType: 'application/octet-stream', size: 12 },
       ],
@@ -674,6 +705,79 @@ export const EMAILED_LONG = {
     subject: `Re: Fwd: Re: ${'the map stays blank after the update '.repeat(6)}`,
     fromEmail: `sam.${'ortiz'.repeat(14)}@subdomain.example.test`,
   }),
+} as TicketItem;
+
+/** A long filename hiding a second extension: never cut, so `.pdf.exe` is always in view. */
+export const LONG_DOUBLE_EXTENSION = `${'quarterly-ice-thickness-readings-'.repeat(3)}final.pdf.exe`;
+
+/**
+ * Ten attachments not kept, the most email in lists (so the count is a floor), one a long name
+ * ending in a second extension and one whose size the email didn't give.
+ */
+export const EMAILED_TEN_FILES = {
+  ...SAM_EMAILED,
+  messages: [
+    SAM_OPENING,
+    inbound('files', at(10, 13, 10, 30), 'Here are the files.', {
+      attachmentsDropped: [
+        { filename: LONG_DOUBLE_EXTENSION, contentType: 'application/octet-stream', size: 48_000 },
+        { filename: 'unknown-size.txt', contentType: 'text/plain', size: 0 },
+        ...Array.from({ length: 8 }, (_, i) => ({
+          filename: `photo-${i + 1}.heic`,
+          contentType: 'image/heic',
+          size: 1_500_000 + i,
+        })),
+      ],
+    }),
+  ],
+  messageCount: 2,
+} as TicketItem;
+
+/**
+ * A busy emailed thread cut short: the first email is further back than what was served, so the
+ * ticket's stored excerpt stands in for it.
+ */
+export const EMAILED_EXCERPT = {
+  ...SAM_EMAILED,
+  messages: [SARAH_TO_SAM, SAM_ANSWER],
+  messagesCut: true,
+  messageCount: 100,
+} as TicketItem;
+
+/**
+ * Sam's ticket as a backend a deploy behind serves it: none of the emailed fields at all — read as
+ * an app ticket, never a crash.
+ */
+export const BEFORE_EMAIL_FIELDS = (() => {
+  const { email: _email, ...ticket } = ROB_APPEAL.ticket;
+  const { answersByEmail: _a, senderAutomated: _s, ...rest } = APP_WITH_EMAIL;
+  return {
+    ...rest,
+    ticket,
+    messages: APP_WITH_EMAIL.messages.map((m) => {
+      if (m.inbound === null) return m;
+      const { emailAuth: _e, sender: _r, ...inbound } = m.inbound;
+      return { ...m, inbound };
+    }),
+    can: { reply: null, note: null, resolve: null },
+  } as unknown as TicketItem;
+})();
+
+/**
+ * A name and an address whose local part is 64 characters, the most an address allows: at the
+ * list's narrowest the name gives way first, then the local part, and the domain stays whole.
+ */
+export const EMAILED_NAMED_LONG = {
+  ...SAM_EMAILED,
+  itemId: id<'inboxItems'>('i_ticket_named_long'),
+  ticket: {
+    ...emailOf({
+      fromName: 'Samantha Ortiz-Villanueva',
+      fromEmail: `sam.${'ortiz'.repeat(12)}@subdomain.example.test`,
+      subject: 'Can’t sign in after changing phones',
+    }),
+    ticketId: id<'supportTickets'>('tk_named_long'),
+  },
 } as TicketItem;
 
 /** As the Inbox's list read hands the item (the published variant). */

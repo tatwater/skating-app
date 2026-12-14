@@ -67,10 +67,16 @@ export type RowView = {
   /** Its content was withdrawn by its author: drawn in the quiet ink, never as live content. */
   withdrawn: boolean;
   /**
-   * An emailed ticket: its title is a stranger's subject and its sub-line their name or address —
-   * each kept to one line with the whole of it on hover, in its own direction, out of analytics.
+   * An emailed ticket: its title is a stranger's subject, kept to one line with the whole of it on
+   * hover and in the option's name, in its own direction.
    */
   emailed: boolean;
+  /**
+   * An open emailed ticket's sender, drawn as the sub-line: the address — whose domain is never cut
+   * — and the name the email carried before it, which gives way first. `sub` says the same in words.
+   * Never a name without an address: no address, no sender.
+   */
+  sender: { name: string | null; address: string } | null;
 };
 
 const ACRE_SQM = 4046.8564224;
@@ -101,18 +107,23 @@ export function rowAge(row: Pick<InboxRowView, 'filedAt' | 'decided'>, now: numb
   return shortAge(now - (row.decided?.at ?? row.filedAt));
 }
 
+/** How the list separates two facts on a line. */
+export const SEP = ' · ';
+
 const join = (...parts: (string | null | undefined | false)[]): string | null => {
   const kept = parts.filter((p): p is string => typeof p === 'string' && p !== '');
-  return kept.length === 0 ? null : kept.join(' · ');
+  return kept.length === 0 ? null : kept.join(SEP);
 };
 
 const quoted = (text: string | null | undefined) =>
   text == null || text.trim() === '' ? null : `“${text.trim()}”`;
 
 /** The open row's own chips, title and sub-line, by kind. */
-function openFacts(
-  row: InboxRowView,
-): Pick<RowView, 'chips' | 'title' | 'sub'> & { withdrawn?: boolean; emailed?: boolean } {
+function openFacts(row: InboxRowView): Pick<RowView, 'chips' | 'title' | 'sub'> & {
+  withdrawn?: boolean;
+  emailed?: boolean;
+  sender?: RowView['sender'];
+} {
   const where = row.body?.name ?? null;
   switch (row.kind) {
     case 'flag': {
@@ -221,19 +232,22 @@ function openFacts(
       };
     case 'ticket': {
       const chips: RowChip[] = [{ label: TICKET_CHIP[row.category], tone: 'default' }];
-      if (row.email !== null) {
+      // Read nullish: a backend a deploy behind serves no `email` at all.
+      if (row.email != null) {
         // An emailed ticket: its subject, else its words' first line (as an app ticket's), and
-        // under it the name the email carried, else its address.
+        // under it who sent it — the address, the name it carried before it.
         const first =
           row.snippet
             .split('\n')
             .find((l) => l.trim() !== '')
             ?.trim() ?? '';
+        const sender = emailSender(row.email);
         return {
           chips,
           title: row.email.subject ?? (first === '' ? UNTITLED : first),
-          sub: row.email.from,
+          sub: sender === null ? null : senderWords(sender),
           emailed: true,
+          sender,
         };
       }
       return {
@@ -244,6 +258,27 @@ function openFacts(
     }
   }
 }
+
+/**
+ * An emailed row's sender: its address, and the name beside it unless it is only the address again.
+ * `null` with no address — a name is never drawn alone.
+ */
+export function emailSender(email: {
+  fromName?: string | null;
+  fromEmail?: string | null;
+}): RowView['sender'] {
+  const address = email.fromEmail?.trim() || null;
+  if (address === null) return null;
+  const name = email.fromName?.trim() || null;
+  return {
+    name: name === null || name.toLowerCase() === address.toLowerCase() ? null : name,
+    address,
+  };
+}
+
+/** The sender in words: “Sam Lee” · sam@example.test, or the address alone. */
+export const senderWords = (sender: NonNullable<RowView['sender']>): string =>
+  sender.name === null ? sender.address : `“${sender.name}”${SEP}${sender.address}`;
 
 /** "User-drawn body over Caspian Lake" (the board's). */
 export const drawnOver = (name: string) => `User-drawn body over ${name}`;
@@ -264,6 +299,7 @@ export function rowView(row: InboxRowView, now: number): RowView {
       name: facts.title.replace(/^[“"]/, ''),
       withdrawn: facts.withdrawn === true,
       emailed: facts.emailed === true,
+      sender: facts.sender ?? null,
     };
   }
   // A decided row: its decision leads; the sub-line says where (and, for content, whose), then who
@@ -285,6 +321,8 @@ export function rowView(row: InboxRowView, now: number): RowView {
     name: facts.title.replace(/^[“"]/, ''),
     withdrawn: facts.withdrawn === true,
     emailed: facts.emailed === true,
+    // Decided, the sub-line says who decided it: no sender drawn.
+    sender: null,
   };
 }
 

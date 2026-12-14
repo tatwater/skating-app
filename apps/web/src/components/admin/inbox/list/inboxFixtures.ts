@@ -278,9 +278,12 @@ export const FEEDBACK_ROW: InboxRowView = {
   email: null,
 } as InboxRowView;
 
+/** A sender's address whose local part is 64 characters, the most an address allows. */
+export const LONG_LOCAL_ADDRESS = `sam.${'ortiz'.repeat(12)}@subdomain.example.test`;
+
 /**
- * An emailed ticket's row (B06): its subject as the title and the name the email carried under it —
- * both a stranger's, and long enough to be cut at the narrowest width.
+ * An emailed ticket's row (B06): its subject as the title, and under it the name the email carried
+ * before its address — all a stranger's, and long enough to be cut at the narrowest width.
  */
 export const EMAILED_ROW: InboxRowView = {
   ...base('ticket3', 'support', 'other', 2 * H),
@@ -291,7 +294,19 @@ export const EMAILED_ROW: InboxRowView = {
   snippet: 'Hi, I changed phones and now the app says my email is already in use.',
   email: {
     subject: `Can’t sign in after changing phones — ${'and the code never arrives '.repeat(4)}`,
-    from: `sam.${'ortiz'.repeat(12)}@subdomain.example.test`,
+    fromName: 'Sam Ortiz',
+    fromEmail: LONG_LOCAL_ADDRESS,
+  },
+} as InboxRowView;
+
+/** An emailed row whose name imitates the console's own words. */
+export const IMPOSTOR_ROW: InboxRowView = {
+  ...EMAILED_ROW,
+  itemId: id('itticket4') as InboxRowView['itemId'],
+  email: {
+    subject: 'Please reset my account',
+    fromName: 'The sender check passed.',
+    fromEmail: 'someone@example.test',
   },
 } as InboxRowView;
 

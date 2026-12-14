@@ -169,11 +169,12 @@ export function ticketRowOf(item: TicketItem, snippet: string): InboxRowView {
     snippet,
     // An emailed ticket's row, as the server's `rowLabel` serves it: the subject, then who sent it.
     email:
-      item.ticket.email === null
+      item.ticket.email == null
         ? null
         : {
             subject: item.ticket.email.subject?.trim() || null,
-            from: item.ticket.email.fromName?.trim() || item.ticket.email.fromEmail,
+            fromName: item.ticket.email.fromName?.trim() || null,
+            fromEmail: item.ticket.email.fromEmail,
           },
   } as InboxRowView;
 }

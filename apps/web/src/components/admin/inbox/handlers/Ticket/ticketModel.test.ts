@@ -4,19 +4,27 @@ import { describe, expect, it } from 'vitest';
 import { must } from '@/components/kit/storyKit';
 
 import {
+  APP_AUTOMATED,
   APP_WITH_EMAIL,
+  BEFORE_EMAIL_FIELDS,
   EMAILED_ANSWERS,
+  EMAILED_AUTOMATED,
   EMAILED_BANNED,
+  EMAILED_EXCERPT,
   EMAILED_FAILED,
+  EMAILED_FAILED_BANNED,
   EMAILED_FAILED_HINT,
+  EMAILED_FAILED_SUSPENDED,
   EMAILED_NO_HINT,
   EMAILED_NO_INBOUND,
   EMAILED_STRAY,
   EMAILED_SUSPENDED,
+  EMAILED_TEN_FILES,
   EVERY_STATE,
   GONE,
   inbound,
   KATE_FEEDBACK,
+  LONG_DOUBLE_EXTENSION,
   LONG_THREAD,
   MANY_WHOLE,
   NO_PROFILE,
@@ -34,13 +42,16 @@ import {
   answersWords,
   askerName,
   askerShown,
-  attachmentKind,
   attachmentsLine,
+  attachmentsText,
   authorName,
+  automatedSenderShown,
   cutLine,
+  dockAddress,
   dockModeOf,
   dockTo,
   emailHeadOf,
+  excerptWords,
   type FailedWhy,
   foldOf,
   headTitle,
@@ -115,6 +126,22 @@ describe('the thread', () => {
       e.kind === 'ticket' ? [] : [e.msg.messageId],
     );
     expect(ids).toEqual(['m_a', 'm_b']);
+  });
+
+  it('says an emailed excerpt is only the start of the first email, and further back when cut', () => {
+    // Cut before the opening email: the excerpt stands in, saying what it is and where the rest is.
+    const [first] = threadOf(EMAILED_EXCERPT);
+    expect(first).toMatchObject({ kind: 'ticket', excerpt: 'further' });
+    expect(excerptWords('further')).toBe(
+      'This is the start of their first email. The full email is further back than this view shows.',
+    );
+    // Not cut, and no opening message served: only the first sentence is true.
+    const whole = threadOf({ ...EMAILED_EXCERPT, messagesCut: false });
+    expect(whole[0]).toMatchObject({ kind: 'ticket', excerpt: 'start' });
+    expect(excerptWords('start')).toBe('This is the start of their first email.');
+    // An app ticket's body is its whole words: nothing said.
+    expect(threadOf({ ...ROB_APPEAL, messagesCut: true })[0]).toMatchObject({ excerpt: null });
+    expect(excerptWords(null)).toBeNull();
   });
 
   it('an app ticket reads its body first; an emailed one’s opening message stands in for its excerpt', () => {
@@ -333,6 +360,22 @@ describe('an emailed ticket’s head', () => {
     );
   });
 
+  it('draws a failed check’s hint as a warning, on any standing, and never says “passed”', () => {
+    for (const [item, standing] of [
+      [EMAILED_FAILED_HINT, ''],
+      [EMAILED_FAILED_SUSPENDED, ', which is suspended'],
+      [EMAILED_FAILED_BANNED, ', which is banned'],
+    ] as const) {
+      const hint = must(emailHeadOf(item)?.hint);
+      expect(hint.failed).toBe(true);
+      expect(hintText(hint)).toBe(
+        `This address is on @sam’s account${standing}. ${WARN} The sender check failed — treat this as unverified.`,
+      );
+      expect(hintText(hint)).not.toMatch(/passed/);
+    }
+    expect(must(emailHeadOf(SAM_EMAILED)?.hint).failed).toBe(false);
+  });
+
   it('says a suspended or banned account, and an unknown check adds nothing', () => {
     expect(hintText(must(emailHeadOf(EMAILED_SUSPENDED)?.hint))).toBe(
       `This address is on @sam’s account, which is suspended. ${WARN} The sender check passed.`,
@@ -411,6 +454,29 @@ describe('an emailed ticket’s head', () => {
     expect(answersWords(SAM_EMAILED)).toBe('They can answer by replying to the email.');
     expect(answersWords(EMAILED_NO_INBOUND)).toBe('Their answer by email isn’t read.');
   });
+
+  it('says an automated sender only on an emailed ticket the server says looks automated', () => {
+    expect(automatedSenderShown(EMAILED_AUTOMATED)).toBe(true);
+    expect(automatedSenderShown(SAM_EMAILED)).toBe(false);
+    // An app ticket never, whatever the server said.
+    expect(automatedSenderShown(APP_AUTOMATED)).toBe(false);
+  });
+
+  it('reads a backend a deploy behind, with none of the emailed fields, as an app ticket', () => {
+    const item = BEFORE_EMAIL_FIELDS;
+    expect(item.ticket.email).toBeUndefined();
+    expect(emailHeadOf(item)).toBeNull();
+    expect(askerName(item)).toBe('Rob Tremblay');
+    expect(dockAddress(item)).toBeNull();
+    expect(dockTo(item)).toBe('To Rob Tremblay');
+    expect(answersWords(item)).toBe('Their answer by email isn’t read.');
+    expect(automatedSenderShown(item)).toBe(false);
+    expect(threadOf(item)[0]).toMatchObject({ kind: 'ticket', excerpt: null });
+    // An answer with no check and no sender read: no mark, no caution.
+    const answer = must(item.messages.find((m) => m.inbound !== null)?.inbound);
+    expect(answer.sender).toBeUndefined();
+    expect(inboundView(item, answer)).toMatchObject({ mark: null, caution: false });
+  });
 });
 
 describe('an emailed message', () => {
@@ -443,14 +509,28 @@ describe('an emailed message', () => {
     expect(inboundView(SAM_EMAILED, must(unknown.inbound)).mark).toBeNull();
   });
 
+  it('vouches for an answer from this address only when its own sender check didn’t fail', () => {
+    const answer = (emailAuth: 'pass' | 'unknown' | 'fail') =>
+      inboundView(SAM_EMAILED, must(inbound('a', 0, 'x', { emailAuth }).inbound));
+    expect(answer('pass')).toMatchObject({ mark: { kind: 'answeredHere' }, caution: false });
+    expect(answer('unknown')).toMatchObject({ mark: { kind: 'answeredHere' }, caution: false });
+    // Failed: the caution, and no mark — never both on one message.
+    expect(answer('fail')).toMatchObject({ mark: null, caution: true });
+  });
+
   it('flags a different address and says where replies still go', () => {
     expect(byId(EMAILED_ANSWERS, 'm_in_different')).toMatchObject({
       author: 'alex@example.test',
-      mark: { kind: 'different', repliesTo: `Replies still go to ${SAM_ADDRESS}.` },
+      mark: {
+        kind: 'different',
+        repliesTo: `Replies still go to ${SAM_ADDRESS}.`,
+        address: SAM_ADDRESS,
+      },
     });
     expect(byId(APP_WITH_EMAIL, 'm_in_rob_other').mark).toEqual({
       kind: 'different',
       repliesTo: 'Replies still go to the account’s address.',
+      address: null,
     });
     const email = must(SAM_EMAILED.ticket.email);
     const none = {
@@ -460,30 +540,49 @@ describe('an emailed message', () => {
     const different = must(inbound('d', 0, 'x', { sender: 'different', fromEmail: null }).inbound);
     expect(inboundView(none, different)).toMatchObject({
       author: 'The sender',
-      mark: { kind: 'different', repliesTo: 'Replies still go to the ticket’s own address.' },
+      mark: {
+        kind: 'different',
+        repliesTo: 'Replies still go to the ticket’s own address.',
+        address: null,
+      },
     });
   });
 
   it('says its own failed check, its cut and what was not kept', () => {
     expect(byId(EMAILED_ANSWERS, 'm_in_failed').caution).toBe(true);
-    expect(byId(EMAILED_ANSWERS, 'm_in_cut')).toMatchObject({
-      cut: true,
-      attachments:
-        '3 attachments weren’t kept: photo.heic (image), notes.pdf (PDF), log.bin (file)',
-    });
+    const cut = byId(EMAILED_ANSWERS, 'm_in_cut');
+    expect(cut.cut).toBe(true);
+    expect(attachmentsText(must(cut.attachments))).toBe(
+      '3 attachments weren’t kept: photo.heic (2.1 MB), notes.pdf (85.9 KB), log.bin (12 B)',
+    );
     expect(byId(SAM_EMAILED, 'm_in_answer')).toMatchObject({ cut: false, attachments: null });
   });
 
-  it('names an attachment’s kind from its type', () => {
-    expect(attachmentKind('IMAGE/HEIC')).toBe('image');
-    expect(attachmentKind('application/pdf')).toBe('PDF');
-    expect(attachmentKind('video/mp4')).toBe('video');
-    expect(attachmentKind('audio/mpeg')).toBe('audio');
-    expect(attachmentKind(' text/csv ')).toBe('text');
-    expect(attachmentKind('')).toBe('file');
+  it('lists what wasn’t kept by name and size, and says a full list is a floor', () => {
     expect(attachmentsLine([])).toBeNull();
-    expect(attachmentsLine([{ filename: 'a.pdf', contentType: 'application/pdf', size: 1 }])).toBe(
-      '1 attachment wasn’t kept: a.pdf (PDF)',
+    const one = must(
+      attachmentsLine([{ filename: 'notes.pdf', contentType: 'application/pdf', size: 2_202_010 }]),
+    );
+    expect(attachmentsText(one)).toBe('1 attachment wasn’t kept: notes.pdf (2.1 MB)');
+    // Each file as its own part, so its name is drawn isolated; never its kind.
+    expect(one.files).toEqual([{ name: 'notes.pdf', size: '2.1 MB' }]);
+    const two = must(
+      attachmentsLine([
+        { filename: 'a.pdf', contentType: 'application/pdf', size: 12 },
+        { filename: 'b.heic', contentType: 'image/heic', size: 88_000 },
+      ]),
+    );
+    expect(attachmentsText(two)).toBe('2 attachments weren’t kept: a.pdf (12 B), b.heic (85.9 KB)');
+    // Email in lists ten at most and keeps no total: ten is "10 or more"; nine is nine.
+    const files = must(EMAILED_TEN_FILES.messages[1]?.inbound).attachmentsDropped;
+    const ten = must(attachmentsLine(files));
+    expect(ten.lead).toBe('10 or more attachments weren’t kept: ');
+    expect(must(attachmentsLine(files.slice(0, 9))).lead).toBe('9 attachments weren’t kept: ');
+    // A name is kept whole, its second extension included; a size the email didn't give, unsaid.
+    expect(ten.files[0]).toEqual({ name: LONG_DOUBLE_EXTENSION, size: '46.9 KB' });
+    expect(ten.files[1]).toEqual({ name: 'unknown-size.txt', size: null });
+    expect(attachmentsText(ten)).toContain(
+      `${LONG_DOUBLE_EXTENSION} (46.9 KB), unknown-size.txt, `,
     );
   });
 

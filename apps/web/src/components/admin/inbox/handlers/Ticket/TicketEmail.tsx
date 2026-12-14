@@ -11,10 +11,12 @@ import {
 import { Collapsible, CollapsibleChevron, CollapsibleContent } from '@/components/kit/collapsible';
 import { Note } from '@/components/kit/note';
 import { ThreadEvent, ThreadMessage } from '@/components/kit/thread-message';
-import { PersonName, personNameClass } from '@/components/PersonName';
+import { PersonName } from '@/components/PersonName';
 import { cn } from '@/lib/utils';
+import { QuotedName } from '../../blocks/EmailSender';
 import { dayTime } from '../Flag/flagFormat';
 import {
+  type AttachmentsLine,
   type EmailHead,
   foldOf,
   type InboundView,
@@ -29,13 +31,18 @@ import { TICKET_WORDS as W } from './ticketWords';
  * in by email, and the fold over what is quoted or automated.
  *
  * - **An email sender is not a person record**: the mail glyph, never a circle, wherever one is
- *   named; the address is always shown and the name the email carried only ever beside it.
+ *   named; the address is always shown, and the name the email carried only ever beside it, in
+ *   quotation marks after a visible *From*, so a name that reads like the console's words can't
+ *   pass for them.
+ * - **A failed sender check is a warning wherever it is said** — its own line, the hint drawn as a
+ *   warning, an answer's line — and such an answer is never marked as from this address.
  * - **A stranger's text is isolated** (`dir="auto"` / `<bdi>`): a subject, a name or a body in
  *   another direction, or one with a direction change inside it, never reorders what is around it.
  * - **The hint is a hint** (D430): the one line saying whose account the address is on, its handle
  *   linked to their People record inside the console — and the warning that anyone can fake a
  *   sender. Nothing here acts on the account.
- * - **A name, an address, a subject or a filename** is kept out of analytics (`PersonName`).
+ * - **A name, an address, a subject or a filename** is kept out of analytics (`PersonName`), and
+ *   each is isolated in its own direction (`<bdi>`); an address wraps here, never cut.
  */
 
 /** The mail glyph: in the circle's place for a sender who is not a person. */
@@ -134,11 +141,13 @@ export function EmailHeadBlock({
           {MAIL}
         </span>
         <span className="min-w-0 [overflow-wrap:anywhere]">
-          <span className="sr-only">{W.senderLabel} </span>
+          <span data-slot="ticket-sender-label" className="text-fg3">
+            {W.senderLabel}
+          </span>{' '}
           {head.name !== null && (
             <>
               <PersonName className="font-medium text-fg">
-                <bdi data-slot="ticket-sender-name">{head.name}</bdi>
+                <QuotedName name={head.name} slot="ticket-sender-name" />
               </PersonName>{' '}
             </>
           )}
@@ -154,7 +163,8 @@ export function EmailHeadBlock({
       )}
       {head.stray && <Note data-slot="ticket-stray">{W.stray}</Note>}
       {hint !== null && (
-        <Note data-slot="ticket-hint">
+        // A failed check said in the hint: the whole line a warning, as the caution is alone.
+        <Note data-slot="ticket-hint" tone={hint.failed ? 'warn' : 'default'}>
           {hint.before}
           <PersonName>
             {cloneElement(
@@ -183,10 +193,23 @@ function inboundLines(v: InboundView): ReactNode[] {
       </span>,
     );
   } else if (v.mark?.kind === 'different') {
+    const { address, repliesTo } = v.mark;
     lines.push(
       <span key="mark" data-slot="ticket-different" className="flex basis-full flex-col">
         <span className="font-medium text-warn">{W.differentAddress}</span>
-        <span className={personNameClass}>{v.mark.repliesTo}</span>
+        <span data-slot="ticket-replies-to" className="[overflow-wrap:anywhere]">
+          {address === null ? (
+            repliesTo
+          ) : (
+            <>
+              {W.repliesStillToLead}
+              <PersonName>
+                <bdi>{address}</bdi>
+              </PersonName>
+              {W.repliesStillToEnd}
+            </>
+          )}
+        </span>
       </span>,
     );
   }
@@ -205,17 +228,32 @@ function inboundLines(v: InboundView): ReactNode[] {
     );
   }
   if (v.attachments !== null) {
-    lines.push(
-      <span
-        key="files"
-        data-slot="ticket-attachments"
-        className={cn('basis-full [overflow-wrap:anywhere]', personNameClass)}
-      >
-        {v.attachments}
-      </span>,
-    );
+    lines.push(<Attachments key="files" line={v.attachments} />);
   }
   return lines;
+}
+
+/**
+ * What wasn't kept: each file by its cleaned name, isolated, and its size. A name is never cut — it
+ * wraps — so its extension, and a second one after it (`invoice.pdf.exe`), is always in view.
+ */
+function Attachments({ line }: { line: AttachmentsLine }) {
+  return (
+    <span data-slot="ticket-attachments" className="basis-full [overflow-wrap:anywhere]">
+      {line.lead}
+      {line.files.map((f, i) => (
+        // Their order is the email's, and two may share a name: the index is the key.
+        // biome-ignore lint/suspicious/noArrayIndexKey: a fixed list, never reordered
+        <span key={i} data-slot="ticket-attachment">
+          {i > 0 && W.attachmentsSeparator}
+          <PersonName>
+            <bdi data-slot="ticket-attachment-name">{f.name}</bdi>
+          </PersonName>
+          {f.size !== null && W.attachmentSize(f.size)}
+        </span>
+      ))}
+    </span>
+  );
 }
 
 /** One email in the thread, under its sender's address, with no lever. */

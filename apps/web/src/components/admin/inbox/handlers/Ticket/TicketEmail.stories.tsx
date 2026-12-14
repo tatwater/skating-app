@@ -11,8 +11,13 @@ import {
   EMAILED_ANSWERS,
   EMAILED_AUTOMATED,
   EMAILED_BANNED,
+  EMAILED_EXCERPT,
   EMAILED_FAILED,
+  EMAILED_FAILED_BANNED,
   EMAILED_FAILED_HINT,
+  EMAILED_FAILED_SUSPENDED,
+  EMAILED_GLI_NAME,
+  EMAILED_IMPOSTOR,
   EMAILED_LONG,
   EMAILED_NO_HINT,
   EMAILED_NO_INBOUND,
@@ -21,6 +26,8 @@ import {
   EMAILED_RTL,
   EMAILED_STRAY,
   EMAILED_SUSPENDED,
+  EMAILED_TEN_FILES,
+  LONG_DOUBLE_EXTENSION,
   SAM_ADDRESS,
   SAM_EMAILED,
 } from './ticketFixtures';
@@ -82,7 +89,9 @@ export const Emailed: Story = {
           s.getByRole('heading', { name: 'Can’t sign in after changing phones' }),
         ).toBeVisible();
         const sender = must(slot(q, 'ticket-sender'));
-        expect(sender).toHaveTextContent(`Sam Ortiz ${SAM_ADDRESS}`);
+        // A visible label, and the name in quotation marks before the address.
+        expect(sender).toHaveTextContent(`From “Sam Ortiz” ${SAM_ADDRESS}`);
+        expect(must(slot(q, 'ticket-sender-label'))).toBeVisible();
         // Not a person record: the glyph, never a circle.
         expect(sender.querySelector('svg')).not.toBeNull();
         expect(
@@ -113,6 +122,10 @@ export const Emailed: Story = {
         expect(slot(q, 'ticket-answered-here')).toHaveTextContent('Answered from this address');
         // The dock: to the address, the foot, the standing line under the field.
         expect(slot(q, 'reply-dock-to')).toHaveTextContent(`To ${SAM_ADDRESS}`);
+        // The label in its capitals; the address as it is stored, isolated.
+        const to = must(slot(q, 'ticket-dock-address'));
+        expect(getComputedStyle(to).textTransform).toBe('none');
+        expect(getComputedStyle(to).unicodeBidi).toBe('isolate');
         expect(slot(q, 'reply-dock-foot')).toHaveTextContent(
           'They can answer by replying to the email.',
         );
@@ -149,17 +162,74 @@ export const CheckFailed: Story = {
   },
 };
 
-/** The check failed and the address is on an account: the caution in the hint, said once. */
-export const CheckFailedWithHint: Story = {
-  render: () => inspector(EMAILED_FAILED_HINT),
-  play: async ({ canvasElement }) => {
+/**
+ * The check failed and the address is on an account: the caution in the hint, said once, the line
+ * drawn as a warning, and no word on the screen saying anything passed.
+ */
+const failedHint =
+  (standing: string): Story['play'] =>
+  async ({ canvasElement }) => {
     for (const q of quads(canvasElement)) {
       await waitFor(() => {
         const hint = must(slot(q, 'ticket-hint'));
-        expect(hint).toHaveTextContent(`${HINT_WARNING} ${CHECK_FAILED}`);
-        expect(hint).not.toHaveTextContent('The sender check passed.');
+        expect(hint).toHaveTextContent(
+          `This address is on @sam’s account${standing}. ${HINT_WARNING} ${CHECK_FAILED}`,
+        );
+        expect(hint).toHaveAttribute('data-tone', 'warn');
         expect(slot(q, 'ticket-check-failed')).toBeNull();
         expect(q.textContent?.split(CHECK_FAILED)).toHaveLength(2);
+        expect(q).not.toHaveTextContent(/passed/i);
+      });
+    }
+  };
+
+export const CheckFailedWithHint: Story = {
+  render: () => inspector(EMAILED_FAILED_HINT),
+  play: failedHint(''),
+};
+
+/** A failed check, and the address on a suspended account. */
+export const CheckFailedOnSuspended: Story = {
+  render: () => inspector(EMAILED_FAILED_SUSPENDED),
+  play: failedHint(', which is suspended'),
+};
+
+/** A failed check, and the address on a banned account. */
+export const CheckFailedOnBanned: Story = {
+  render: () => inspector(EMAILED_FAILED_BANNED),
+  play: failedHint(', which is banned'),
+};
+
+/**
+ * A name that reads like the console's own words: set in quotation marks after *From*, before the
+ * address, so it can't pass for the console saying so — and no check is said, as none was read.
+ */
+export const ImpostorName: Story = {
+  render: () => inspector(EMAILED_IMPOSTOR),
+  play: async ({ canvasElement }) => {
+    for (const q of quads(canvasElement)) {
+      await waitFor(() => {
+        expect(must(slot(q, 'ticket-sender'))).toHaveTextContent(
+          `From “The sender check passed.” ${SAM_ADDRESS}`,
+        );
+        expect(slot(q, 'ticket-hint')).toBeNull();
+        // The only "passed" on the screen is inside the name's quotation marks.
+        expect(q.textContent?.split('passed')).toHaveLength(2);
+      });
+    }
+  },
+};
+
+/** A name that claims to be us, on a failed check: quoted, beside the address, under the caution. */
+export const NameClaimsToBeUs: Story = {
+  render: () => inspector(EMAILED_GLI_NAME),
+  play: async ({ canvasElement }) => {
+    for (const q of quads(canvasElement)) {
+      await waitFor(() => {
+        expect(must(slot(q, 'ticket-sender'))).toHaveTextContent(
+          `From “Gli Support” ${SAM_ADDRESS}`,
+        );
+        expect(slot(q, 'ticket-check-failed')).toHaveTextContent(CHECK_FAILED);
       });
     }
   },
@@ -218,7 +288,9 @@ export const Stray: Story = {
           'Sent to a conversation we no longer have.',
         );
         expect(slot(q, 'ticket-subject')).toBeNull();
-        expect(slot(q, 'ticket-sender')).toHaveTextContent(SAM_ADDRESS);
+        // No name: the label and the address alone, nothing in quotation marks.
+        expect(slot(q, 'ticket-sender')).toHaveTextContent(`From ${SAM_ADDRESS}`);
+        expect(slot(q, 'ticket-sender')).not.toHaveTextContent('“');
         expect(slot(q, 'ticket-sender-name')).toBeNull();
       });
     }
@@ -243,18 +315,25 @@ export const Answers: Story = {
         expect(slot(q, 'ticket-message-check-failed')).toHaveTextContent(CHECK_FAILED);
         expect(slot(q, 'ticket-email-cut')).toHaveTextContent('This email was cut to fit.');
         expect(slot(q, 'ticket-attachments')).toHaveTextContent(
-          '3 attachments weren’t kept: photo.heic (image), notes.pdf (PDF), log.bin (file)',
+          '3 attachments weren’t kept: photo.heic (2.1 MB), notes.pdf (85.9 KB), log.bin (12 B)',
         );
         const [bounce, auto] = slots(q, 'ticket-automated');
         expect(bounce).toHaveAttribute('data-automated', 'bounce');
-        expect(bounce).toHaveTextContent('This reply bounced — the address may be wrong or full.');
+        expect(bounce).toHaveTextContent('The reply to this address bounced.');
         expect(auto).toHaveAttribute('data-automated', 'autoReply');
         expect(auto).toHaveTextContent('An automatic reply came back.');
         // Folded: the line, and the toggle; never the email's words until asked.
         expect(bounce).not.toHaveTextContent('Delivery to the following recipient failed');
-        // Only an answer through its reply link from here is marked (the failed check's and the
-        // cut one); the opening, the chain match and the automated ones carry no mark.
-        expect(slots(q, 'ticket-answered-here')).toHaveLength(2);
+        // Only an answer through its reply link from here whose own check didn't fail is marked
+        // (the cut one); the failed check's carries its caution and no mark, and the opening, the
+        // chain match and the automated ones carry none.
+        expect(slots(q, 'ticket-answered-here')).toHaveLength(1);
+        const failed = must(
+          must(slot(q, 'ticket-message-check-failed')).closest<HTMLElement>(
+            '[data-slot="ticket-inbound"]',
+          ),
+        );
+        expect(slot(failed, 'ticket-answered-here')).toBeNull();
       });
       const bounce = must(slots(q, 'ticket-automated')[0]);
       const toggle = within(bounce).getByRole('button', { name: 'Show the email' });
@@ -347,7 +426,11 @@ export const OwnDomain: Story = {
   play: async ({ canvasElement }) => {
     for (const q of quads(canvasElement)) {
       await waitFor(() => {
-        expect(slot(q, 'ticket-refusal')).toHaveTextContent('This address is one of ours');
+        expect(slot(q, 'ticket-refusal')).toHaveTextContent(
+          'This address is one of ours, so a reply would only land back in the Inbox.',
+        );
+        // Nothing was tried, so nothing says a send was refused.
+        expect(q).not.toHaveTextContent('Nothing was sent');
         expect(slot(q, 'reply-dock')).toHaveAttribute('data-mode', 'note');
         expect(within(q).queryByRole('button', { name: 'Reply by email' })).toBeNull();
         expect(within(q).getByRole('textbox', { name: 'Your note' })).toBeVisible();
@@ -377,6 +460,59 @@ export const RightToLeft: Story = {
         expect(getComputedStyle(must(mixed)).direction).toBe('ltr');
         expect(getComputedStyle(must(mixed)).unicodeBidi).toBe('isolate');
       });
+    }
+  },
+};
+
+/**
+ * A busy thread cut before the first email: the ticket's stored excerpt stands in, saying it is only
+ * the start of that email and that the rest is further back, under the cut line's count.
+ */
+export const ExcerptOfFirstEmail: Story = {
+  render: () => inspector(EMAILED_EXCERPT),
+  play: async ({ canvasElement }) => {
+    for (const q of quads(canvasElement)) {
+      await waitFor(() => {
+        const body = must(slot(q, 'ticket-body'));
+        expect(must(slot(body, 'ticket-excerpt'))).toHaveTextContent(
+          'This is the start of their first email. The full email is further back than this view shows.',
+        );
+        expect(slot(q, 'ticket-cut')).toHaveTextContent('Showing the newest 2 of 100+ messages');
+        expect(q.querySelector('[data-opening]')).toBeNull();
+      });
+    }
+  },
+};
+
+/**
+ * Ten files not kept, at a phone's width: the count a floor, each name whole and isolated — a long
+ * one wraps, so its second extension is always in view — and nothing goes sideways.
+ */
+export const TenFilesAtPhone: Story = {
+  render: () =>
+    pair(() => (
+      <StoryTicketInspector
+        item={EMAILED_TEN_FILES}
+        onWrite={onWrite}
+        width={360}
+        height={800}
+        narrow
+      />
+    )),
+  play: async ({ canvasElement }) => {
+    for (const q of quads(canvasElement)) {
+      await waitFor(() => {
+        const line = must(slot(q, 'ticket-attachments'));
+        expect(line).toHaveTextContent(/^10 or more attachments weren’t kept: /);
+        expect(line).toHaveTextContent(`${LONG_DOUBLE_EXTENSION} (46.9 KB), unknown-size.txt, `);
+        const [long] = slots(line, 'ticket-attachment-name');
+        expect(must(long).tagName).toBe('BDI');
+        // Never cut: every character of it laid out, `.pdf.exe` at its end.
+        expect(must(long).textContent).toBe(LONG_DOUBLE_EXTENSION);
+        expect(getComputedStyle(must(long)).textOverflow).not.toBe('ellipsis');
+        expect(must(long).getClientRects().length).toBeGreaterThan(1);
+      });
+      await expectNoSidewaysScroll(must(q.querySelector<HTMLElement>('[data-pane="inspector"]')));
     }
   },
 };

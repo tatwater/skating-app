@@ -21,6 +21,7 @@ import { KEYS_PASS_THROUGH } from '@/lib/keys';
 import { useLoadAhead } from '@/lib/loadAhead';
 import { cn } from '@/lib/utils';
 import { withPinned } from '../../bodies/virtualRows';
+import { EmailSenderLine } from '../blocks/EmailSender';
 import {
   allOf,
   LIST_FAILED,
@@ -31,7 +32,7 @@ import {
   REST_FAILED,
   TAIL_FAILED,
 } from '../words/inboxWords';
-import type { ChipTone, FlowEntry, RowView } from './inboxModel';
+import { type ChipTone, type FlowEntry, type RowView, SEP } from './inboxModel';
 import type { ListStatus } from './inboxReads';
 
 /**
@@ -588,25 +589,41 @@ function InboxRow({
           // A stranger's subject: one line, the whole of it on hover (and in the option's name).
           {...(row.emailed && { dir: 'auto', title: row.title })}
           className={cn(
+            // Someone's words or a person's name, on every lane: kept out of analytics, as the row
+            // is clickable and autocapture records the text of what is clicked.
             'block min-w-0 text-body leading-(--lead-snug) font-medium',
+            personNameClass,
             // Done or withdrawn: the quieter ink — never drawn as live content.
             row.done || row.withdrawn ? 'text-fg2' : 'text-fg1 in-data-selected:text-fg',
-            row.emailed && cn('truncate', personNameClass),
+            row.emailed && 'truncate',
           )}
         >
           {row.title}
         </span>
-        {row.sub !== null && (
-          <span
-            data-slot="inbox-row-sub"
-            {...(row.emailed && { dir: 'auto', title: row.sub })}
+        {row.sender !== null ? (
+          // An emailed ticket's sender: the name gives way first, the address's domain never.
+          <EmailSenderLine
+            slot="inbox-row-sub"
+            name={row.sender.name}
+            address={row.sender.address}
+            separator={SEP}
             className={cn(
-              'mt-(--space-0_5) block min-w-0 text-assist leading-list text-fg3 in-data-selected:text-fg2',
-              row.emailed && cn('truncate', personNameClass),
+              'mt-(--space-0_5) text-assist leading-list text-fg3 in-data-selected:text-fg2',
+              personNameClass,
             )}
-          >
-            {row.sub}
-          </span>
+          />
+        ) : (
+          row.sub !== null && (
+            <span
+              data-slot="inbox-row-sub"
+              className={cn(
+                'mt-(--space-0_5) block min-w-0 text-assist leading-list text-fg3 in-data-selected:text-fg2',
+                personNameClass,
+              )}
+            >
+              {row.sub}
+            </span>
+          )
         )}
       </span>
       <span
