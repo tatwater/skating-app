@@ -12,8 +12,10 @@ import { convexTest } from 'convex-test';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
+import { PREFS_OFF, prefsDrifted } from './inboxSeed';
 import { NOTIFICATION_PREF_DEFAULTS } from './lib/enums';
 import { DOC_MAX } from './lib/readBudget';
+import { SEED_CLERK_PREFIX } from './lib/seedPeople';
 import schema from './schema';
 import {
   backfillPatch,
@@ -72,7 +74,10 @@ async function runToEnd(t: T, pageSize?: number) {
 
 describe('backfillPatch', () => {
   test('is null for a finished row, and names only what is missing or wrong', () => {
-    const base = { notificationPrefs: NOTIFICATION_PREF_DEFAULTS } as Doc<'profiles'>;
+    const base = {
+      clerkUserId: 'user_x',
+      notificationPrefs: NOTIFICATION_PREF_DEFAULTS,
+    } as Doc<'profiles'>;
     expect(backfillPatch(base)).toBeNull();
     expect(backfillPatch({ ...base, email: 'A@X.test', emailKey: 'a@x.test' })).toBeNull();
     expect(backfillPatch({ ...base, email: 'A@X.test' })).toEqual({ emailKey: 'a@x.test' });
@@ -84,13 +89,45 @@ describe('backfillPatch', () => {
     expect(backfillPatch({ ...base, email: 'junk', emailKey: 'junk' })).toEqual({
       emailKey: undefined,
     });
-    expect(backfillPatch({ notificationPrefs: OLD_PREFS } as unknown as Doc<'profiles'>)).toEqual({
-      notificationPrefs: { ...OLD_PREFS, supportEmailReceived: true },
+    expect(
+      backfillPatch({
+        clerkUserId: 'user_x',
+        notificationPrefs: OLD_PREFS,
+      } as unknown as Doc<'profiles'>),
+    ).toEqual({ notificationPrefs: { ...OLD_PREFS, supportEmailReceived: true } });
+    // A fake person's is filled off (D287).
+    expect(
+      backfillPatch({
+        clerkUserId: `${SEED_CLERK_PREFIX}ada`,
+        notificationPrefs: OLD_PREFS,
+      } as unknown as Doc<'profiles'>),
+    ).toEqual({ notificationPrefs: { ...OLD_PREFS, supportEmailReceived: false } });
+  });
+
+  test('a fake person’s toggle is filled off, so the seed’s drift check stays quiet', async () => {
+    const t = harness();
+    // A seeded person as `inboxSeed.ensurePeople` wrote one before the toggle existed: every other
+    // toggle and both channels off.
+    const { supportEmailReceived: _new, ...oldOff } = PREFS_OFF;
+    const fake = await profile(t, {
+      clerkUserId: `${SEED_CLERK_PREFIX}ada`,
+      notificationPrefs: oldOff as Doc<'profiles'>['notificationPrefs'],
+      channelPrefs: { push: false, email: false },
     });
+    const real = await profile(t);
+    await runToEnd(t);
+    const after = (await get(t, fake)) as Doc<'profiles'>;
+    expect(after.notificationPrefs.supportEmailReceived).toBe(false);
+    expect(prefsDrifted(after)).toBe(false);
+    // Everyone else gets the default.
+    expect((await get(t, real))?.notificationPrefs.supportEmailReceived).toBe(true);
   });
 
   test('rowState: done with nothing to write, unfinished with a patch that fits', () => {
-    const base = { notificationPrefs: NOTIFICATION_PREF_DEFAULTS } as Doc<'profiles'>;
+    const base = {
+      clerkUserId: 'user_x',
+      notificationPrefs: NOTIFICATION_PREF_DEFAULTS,
+    } as Doc<'profiles'>;
     expect(rowState(base)).toBe('done');
     expect(rowState({ ...base, email: 'A@X.test' })).toBe('unfinished');
   });

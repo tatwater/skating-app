@@ -6,7 +6,8 @@
  *   is missing or wrong and cleared where the row holds no plausible address. It stays optional for
  *   good (most rows have no address), so there is no narrow.
  * - `notificationPrefs.supportEmailReceived`, the new type's toggle, filled with its default (on)
- *   where absent. Once {@link countUnfinished} reads zero on a deployment, the key narrows back to
+ *   where absent — and off for the dev seed's fake people (`isSeedProfile`), whose every toggle is
+ *   off (D287; the seed's own `prefsDrifted` reads any other value as drift). Once {@link countUnfinished} reads zero on a deployment, the key narrows back to
  *   required, as `moderatorDecision` did.
  *
  * - **Paged and bounded:** one `paginate` a transaction, at most {@link PAGE_ROWS} rows and at most
@@ -35,6 +36,7 @@ import { internalAction, internalMutation, internalQuery } from './_generated/se
 import { NOTIFICATION_PREF_DEFAULTS } from './lib/enums';
 import { profileEmailKeyOf } from './lib/profileEmail';
 import { DOC_MAX } from './lib/readBudget';
+import { isSeedProfile } from './lib/seedPeople';
 
 /** Rows one page reads at most — and so patches at most. */
 export const PAGE_ROWS = 256;
@@ -63,7 +65,10 @@ export function backfillPatch(
   if (profile.notificationPrefs.supportEmailReceived === undefined) {
     patch.notificationPrefs = {
       ...profile.notificationPrefs,
-      supportEmailReceived: NOTIFICATION_PREF_DEFAULTS.supportEmailReceived,
+      // A fake person is never told anything (D287): off, as the seed writes every toggle.
+      supportEmailReceived: isSeedProfile(profile)
+        ? false
+        : NOTIFICATION_PREF_DEFAULTS.supportEmailReceived,
     };
   }
   return Object.keys(patch).length > 0 ? patch : null;
