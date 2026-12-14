@@ -5110,6 +5110,10 @@ export default defineSchema({
     // Its chain of fetches' generation: each put-off moves it on, so the jobs it replaced find
     // themselves stale (`lib/supportInbound`). Absent is `0`, the chain accept began.
     fetchGen: v.optional(v.number()),
+    // How many times it was held behind older mail from its sender (`lib/supportInbound`), so only
+    // the first hold is the short one (core's `holdWaitMs`); a rate-limit put-off never moves it.
+    // Absent is none. Never indexed.
+    holds: v.optional(v.number()),
   })
     // A retried webhook finds its row: `eq` on the provider's id.
     .index('by_email_id', ['emailId'])

@@ -85,6 +85,9 @@ export const INBOUND_RETRY_JITTER_MS = MINUTE_MS;
  * production together), so a busy sending window can answer every fetch "too many requests" for a
  * while; the provider keeps the email {@link INBOUND_LEDGER_KEEP_MS}, so waiting costs nothing. Past
  * it, a rate-limited answer is an ordinary failed try, and the watch gives up as it does for any.
+ * It is also how long an email waits behind its sender's older mail (plan §5.2), on the same clock:
+ * held to its deadline behind an email in a long run of rate limits, it has only its three ordinary
+ * tries left.
  */
 export const INBOUND_RATE_LIMIT_DEADLINE_MS = 6 * INBOUND_HOUR_MS;
 /**
@@ -97,6 +100,27 @@ export const INBOUND_RATE_LIMIT_RESCHEDULES = 24;
 export const INBOUND_RATE_LIMIT_FLOOR_MS = MINUTE_MS;
 /** …up to this; a longer `Retry-After` is cut to it too. */
 export const INBOUND_RATE_LIMIT_MAX_WAIT_MS = 30 * MINUTE_MS;
+/**
+ * **An email's first wait behind its sender's older mail** (plan §5.2): about thirty seconds, since
+ * the older email is most often just being fetched, which takes about a second. Every later hold of
+ * the same email waits the usual {@link INBOUND_RETRY_MS}. See {@link holdWaitMs}.
+ */
+export const INBOUND_FIRST_HOLD_MS = 30_000;
+/**
+ * **The longest a ledger row can stay `pending` while its jobs run**, from its arrival — 6 h 49 min,
+ * derived, not chosen: the rate-limit deadline; then the longest put-off made just before it (the
+ * backoff's ceiling, {@link INBOUND_RATE_LIMIT_MAX_WAIT_MS}, and a jitter); then a watch for every
+ * ordinary try (five minutes and a jitter each), the last of which gives the email up. Nothing puts a
+ * fetch off past the deadline: a rate-limited answer is an ordinary failed try from then on, and a
+ * hold is never made then nor scheduled past it. So a row still `pending` later than this, on the
+ * scheduler's clock, has lost its jobs: it is stuck, and nothing settles it but the 30-day purge. The
+ * sender-order wait (`lib/supportInbound.olderPending`) never waits on one.
+ */
+export const INBOUND_PENDING_MAX_MS =
+  INBOUND_RATE_LIMIT_DEADLINE_MS +
+  INBOUND_RATE_LIMIT_MAX_WAIT_MS +
+  INBOUND_RETRY_JITTER_MS +
+  INBOUND_FETCH_ATTEMPTS * (INBOUND_RETRY_MS + INBOUND_RETRY_JITTER_MS);
 /** How long the ledger keeps a row: the 30 days the mail provider keeps the email itself. */
 export const INBOUND_LEDGER_KEEP_MS = 30 * INBOUND_DAY_MS;
 /** {@link INBOUND_LEDGER_KEEP_MS} in days, for the words that promise it (staff mail, Retention). */
@@ -132,6 +156,18 @@ export function inboundJitterMs(emailId: string, salt: string): number {
     h = Math.imul(h, 0x01000193) >>> 0;
   }
   return h % INBOUND_RETRY_JITTER_MS;
+}
+
+/**
+ * **How long an email held behind its sender's older mail waits before it is looked at again**
+ * (pure): the first hold ({@link INBOUND_FIRST_HOLD_MS}, `holds` 0) about thirty seconds plus a
+ * quarter of the email's usual jitter; every later one the usual watch, five minutes plus the jitter.
+ * `holds` is how many holds came before this one; the caller cuts the wait to the email's deadline.
+ */
+export function holdWaitMs(emailId: string, holds: number): number {
+  const n = Number.isFinite(holds) && holds > 0 ? Math.floor(holds) : 0;
+  const jitter = inboundJitterMs(emailId, `hold:${n}`);
+  return n === 0 ? INBOUND_FIRST_HOLD_MS + Math.floor(jitter / 4) : INBOUND_RETRY_MS + jitter;
 }
 
 // ── What staff read in place of a body ───────────────────────────────────────────────────────────

@@ -10,16 +10,19 @@
  */
 
 import {
+  holdWaitMs,
   INBOUND_ACCEPTED_PER_DAY,
   INBOUND_ATTACHMENTS_ONLY_BODY,
   INBOUND_DAY_MS,
   INBOUND_EMAILS_PER_SENDER_DAY,
   INBOUND_FETCH_ATTEMPTS,
   INBOUND_FETCH_MAX_BYTES,
+  INBOUND_FIRST_HOLD_MS,
   INBOUND_HOUR_MS,
   INBOUND_LEDGER_KEEP_DAYS,
   INBOUND_LEDGER_KEEP_MS,
   INBOUND_NEW_TICKETS_PER_SENDER_HOUR,
+  INBOUND_PENDING_MAX_MS,
   INBOUND_PER_TICKET_DAY,
   INBOUND_PER_TICKET_TOTAL,
   INBOUND_RATE_LIMIT_DEADLINE_MS,
@@ -1558,6 +1561,89 @@ describe('the caps', () => {
     });
   });
 
+  test('the order of refusals at accept, pinned: the sender’s day, the token’s day, the thread’s room, the opening caps, the bound on work', async () => {
+    type Cap =
+      | 'senderDay'
+      | 'tokenDay'
+      | 'threadDay'
+      | 'threadTotal'
+      | 'senderHour'
+      | 'ticketsDay'
+      | 'workDay';
+    const cases: { caps: Cap[]; byToken: boolean; want: string; alert: boolean }[] = [
+      { caps: ['senderDay', 'tokenDay'], byToken: true, want: 'senderCap', alert: false },
+      { caps: ['senderDay', 'workDay'], byToken: false, want: 'senderCap', alert: false },
+      { caps: ['tokenDay', 'threadTotal'], byToken: true, want: 'threadFull', alert: false },
+      { caps: ['tokenDay', 'threadDay'], byToken: true, want: 'threadFull', alert: false },
+      { caps: ['tokenDay', 'senderHour'], byToken: true, want: 'threadFull', alert: false },
+      { caps: ['tokenDay', 'workDay'], byToken: true, want: 'threadFull', alert: false },
+      { caps: ['threadDay', 'senderHour'], byToken: true, want: 'threadFull', alert: false },
+      { caps: ['threadTotal', 'senderHour'], byToken: true, want: 'senderCap', alert: false },
+      { caps: ['threadTotal', 'ticketsDay'], byToken: true, want: 'globalCap', alert: true },
+      { caps: ['senderHour', 'ticketsDay'], byToken: false, want: 'senderCap', alert: false },
+      { caps: ['senderHour', 'workDay'], byToken: false, want: 'senderCap', alert: false },
+      { caps: ['ticketsDay', 'workDay'], byToken: false, want: 'globalCap', alert: true },
+      // A join with room is never held to the cap on tickets opened, only to the bound on work.
+      { caps: ['ticketsDay'], byToken: true, want: 'pending', alert: false },
+      { caps: ['ticketsDay', 'workDay'], byToken: true, want: 'globalCap', alert: true },
+    ];
+    for (const c of cases) {
+      const t = await world();
+      // Sam's ticket, opened the real way: one row from Sam, a ticket, a row taken in, on the ticket.
+      const { ticket, token } = await opened(t);
+      const has = (cap: Cap) => c.caps.includes(cap);
+      const fromSam = (n: number, row: Partial<Doc<'supportInbound'>>) =>
+        t.run(async (ctx) => {
+          for (let i = 0; i < n; i++) {
+            await ctx.db.insert('supportInbound', {
+              emailId: nextId(),
+              fromEmail: 'sam@example.test',
+              receivedAt: NOW - 2 * MIN,
+              attempts: 1,
+              ...row,
+            } as Doc<'supportInbound'>);
+          }
+        });
+      if (has('senderDay')) {
+        await fromSam(INBOUND_EMAILS_PER_SENDER_DAY - 1, {
+          outcome: 'dropped',
+          dropWhy: 'bulk',
+          receivedAt: NOW - 2 * INBOUND_HOUR_MS,
+        });
+      }
+      if (has('senderHour')) {
+        await fromSam(INBOUND_NEW_TICKETS_PER_SENDER_HOUR - 1, { outcome: 'ticket' });
+      }
+      if (has('tokenDay')) {
+        await bulkRows(t, INBOUND_PER_TICKET_DAY, { outcome: 'pending', token }, 'tok');
+      }
+      if (has('threadDay')) {
+        await bulkRows(
+          t,
+          INBOUND_PER_TICKET_DAY - 1,
+          { outcome: 'threaded', ticketId: ticket._id },
+          'thr',
+        );
+      }
+      if (has('threadTotal')) await fillTo(t, ticket, INBOUND_PER_TICKET_TOTAL);
+      if (has('ticketsDay')) {
+        await bulkRows(t, INBOUND_TICKETS_PER_DAY - 1, { outcome: 'ticket' }, 'tix');
+      }
+      if (has('workDay')) {
+        await bulkRows(
+          t,
+          INBOUND_ACCEPTED_PER_DAY - 1,
+          { outcome: 'pending', accepted: true },
+          'work',
+        );
+      }
+      const got = await accept(t, c.byToken ? { token } : {});
+      const label = `${c.caps.join(' + ')}${c.byToken ? ', by token' : ''}`;
+      expect(got.outcome === 'dropped' ? got.dropWhy : got.outcome, label).toBe(c.want);
+      expect((await cappedAlerts(t)).length > 0, label).toBe(c.alert);
+    }
+  });
+
   test('the staff email goes once a day, whichever bound trips first', async () => {
     const t = await world();
     await bulkRows(t, INBOUND_ACCEPTED_PER_DAY, { outcome: 'pending', accepted: true }, 'p');
@@ -2160,9 +2246,11 @@ describe('a sender’s tokenless mail files in arrival order', () => {
       accepted: true,
       attempts: 1,
     });
-    // The watch schedules round 2; its claim holds it.
-    await runDue(t, NOW + STEP + MIN);
-    expect(await ledgerRow(t, second)).toMatchObject({ attempts: 1, fetchGen: 1 });
+    // The watch schedules round 2; its claim holds it (run to the watch, not past its short hold).
+    const watchAt = (await jobsOf(t, row._id)).find((j) => j.name === 'supportInbound:watch')
+      ?.scheduledTime as number;
+    await runDue(t, watchAt);
+    expect(await ledgerRow(t, second)).toMatchObject({ attempts: 1, fetchGen: 1, holds: 1 });
     const next = (await pendingJobs(t, 'supportInbound:ingest')).filter(
       (j) => (j.args[0] as { inboundId: string }).inboundId === row._id,
     );
@@ -2178,6 +2266,158 @@ describe('a sender’s tokenless mail files in arrival order', () => {
     await t.action(internal.supportInbound.ingest, { inboundId: row._id, round: 2 });
     expect(fetches).toHaveLength(before);
     expect(await ledgerRow(t, second)).toMatchObject({ attempts: 1, fetchGen: 1 });
+  });
+
+  test('the first hold looks again after about thirty seconds, every later one after the usual watch; a rate limit between never resets the count', async () => {
+    const t = await world();
+    await ledgerAt(t, {
+      fromEmail: 'sam@example.test',
+      receivedAt: NOW - MIN,
+      outcome: 'pending',
+      accepted: true,
+      attempts: 1,
+    });
+    const held = 'em_held_order';
+    const row = await ledgerAt(t, {
+      emailId: held,
+      fromEmail: 'sam@example.test',
+      receivedAt: NOW,
+      outcome: 'pending',
+      accepted: true,
+      attempts: 0,
+    });
+    const ingestsOf = async (gen: number) =>
+      (await jobsOf(t, row))
+        .filter(
+          (j) => j.name === 'supportInbound:ingest' && (j.args[0] as { gen?: number }).gen === gen,
+        )
+        .map((j) => j.scheduledTime);
+    const claim = (gen: number) =>
+      t.mutation(internal.supportInbound.claimFetch, {
+        inboundId: row,
+        ...(gen !== 0 ? { gen } : {}),
+      });
+
+    // The first: thirty seconds and a quarter of the email's jitter.
+    expect(await claim(0)).toBe('held');
+    const first = holdWaitMs(held, 0);
+    expect(first).toBeGreaterThanOrEqual(INBOUND_FIRST_HOLD_MS);
+    expect(first).toBeLessThan(INBOUND_FIRST_HOLD_MS + INBOUND_RETRY_JITTER_MS / 4);
+    // Each mutation's clock runs a millisecond or so past the test's: a second's slack.
+    const after = async (gen: number, at: number, wait: number) => {
+      const [when, ...rest] = await ingestsOf(gen);
+      expect(rest).toEqual([]);
+      expect((when as number) - wait).toBeGreaterThanOrEqual(at);
+      expect((when as number) - wait).toBeLessThan(at + 1_000);
+    };
+    await after(1, NOW, first);
+    expect(await ledgerRow(t, held)).toMatchObject({ holds: 1, fetchGen: 1, attempts: 0 });
+
+    // A rate limit puts the fetch off in between: its own wait, and the holds untouched.
+    vi.setSystemTime(NOW + MIN);
+    expect(
+      await t.mutation(internal.supportInbound.defer, {
+        inboundId: row,
+        round: 1,
+        gen: 1,
+        retryAfterMs: null,
+      }),
+    ).toBe('deferred');
+    expect(await ledgerRow(t, held)).toMatchObject({ holds: 1, fetchGen: 2, deferrals: 1 });
+
+    // The second hold: the usual watch, five minutes and the jitter.
+    vi.setSystemTime(NOW + 3 * MIN);
+    expect(await claim(2)).toBe('held');
+    const second = holdWaitMs(held, 1);
+    expect(second).toBeGreaterThanOrEqual(INBOUND_RETRY_MS);
+    expect(second).toBeLessThan(INBOUND_RETRY_MS + INBOUND_RETRY_JITTER_MS);
+    await after(3, NOW + 3 * MIN, second);
+    expect(await ledgerRow(t, held)).toMatchObject({ holds: 2, fetchGen: 3, deferrals: 1 });
+  });
+
+  test(`an older row past its longest life (${INBOUND_PENDING_MAX_MS / MIN} minutes from its arrival) is stuck, and holds nothing`, async () => {
+    const t = await world();
+    // A second inside its life: still waited on. (Each mutation's clock runs a little past the
+    // test's, so the two sides are a second either side of the edge.)
+    const older = await ledgerAt(t, {
+      fromEmail: 'sam@example.test',
+      receivedAt: NOW - INBOUND_PENDING_MAX_MS + 1_000,
+      outcome: 'pending',
+      accepted: true,
+      attempts: 1,
+    });
+    const row = await ledgerAt(t, {
+      fromEmail: 'sam@example.test',
+      receivedAt: NOW - MIN,
+      outcome: 'pending',
+      accepted: true,
+      attempts: 0,
+    });
+    expect(await t.mutation(internal.supportInbound.claimFetch, { inboundId: row })).toBe('held');
+    // A second past its life: its jobs are lost, and it is not waited on.
+    await t.run((ctx) => ctx.db.patch(older, { receivedAt: NOW - INBOUND_PENDING_MAX_MS - 1_000 }));
+    expect(
+      await t.mutation(internal.supportInbound.claimFetch, { inboundId: row, gen: 1 }),
+    ).toMatchObject({ fromEmail: 'sam@example.test' });
+  });
+
+  test('the read holds every older row: nineteen settled, then a pending one as the twentieth, ahead of the held email', async () => {
+    const t = await world();
+    for (let i = 0; i < INBOUND_EMAILS_PER_SENDER_DAY - 1; i++) {
+      await ledgerAt(t, {
+        fromEmail: 'sam@example.test',
+        receivedAt: NOW - 30 * MIN + i * 1_000,
+        outcome: i % 2 === 0 ? 'ticket' : 'dropped',
+        ...(i % 2 === 0 ? {} : { dropWhy: 'bulk' as const }),
+      });
+    }
+    await ledgerAt(t, {
+      fromEmail: 'sam@example.test',
+      receivedAt: NOW - 2 * MIN,
+      outcome: 'pending',
+      accepted: true,
+      attempts: 1,
+    });
+    const row = await ledgerAt(t, {
+      fromEmail: 'sam@example.test',
+      receivedAt: NOW - MIN,
+      outcome: 'pending',
+      accepted: true,
+      attempts: 0,
+    });
+    expect(await t.mutation(internal.supportInbound.claimFetch, { inboundId: row })).toBe('held');
+  });
+
+  test('a hold at filing keeps the round the fetch ran in', async () => {
+    const t = await world();
+    const second = nextId();
+    // Round 1's fetch fails; round 2's fetches, and an older email of theirs is accepted meanwhile.
+    const row = await arrives(t, second, {}, [() => new Response('{}', { status: 500 })]);
+    await runDue(t, NOW);
+    const meanwhile = (async () => {
+      await ledgerAt(t, {
+        fromEmail: 'sam@example.test',
+        receivedAt: NOW - MIN,
+        outcome: 'pending',
+        accepted: true,
+        attempts: 1,
+      });
+      return (answers.get(second)?.[0] as Answer)();
+    }) as unknown as Answer;
+    answers.set(second, [meanwhile, ...(answers.get(second) ?? [])]);
+    const watchAt = (await jobsOf(t, row._id)).find((j) => j.name === 'supportInbound:watch')
+      ?.scheduledTime as number;
+    await runDue(t, watchAt);
+    expect(await ledgerRow(t, second)).toMatchObject({
+      outcome: 'pending',
+      attempts: 1,
+      fetchGen: 1,
+      holds: 1,
+    });
+    const next = (await pendingJobs(t, 'supportInbound:ingest')).filter(
+      (j) => (j.args[0] as { inboundId: string }).inboundId === row._id,
+    );
+    expect(next.map((j) => j.args[0])).toEqual([{ inboundId: row._id, round: 2, gen: 1 }]);
   });
 
   test('filing checks again: an older email pending at filing puts the email off, its try given back', async () => {

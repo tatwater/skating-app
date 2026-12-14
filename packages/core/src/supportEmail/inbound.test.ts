@@ -9,12 +9,16 @@ import {
 import { emailText } from './emailText';
 import { threadHeaders } from './headers';
 import {
+  holdWaitMs,
   INBOUND_ACCEPTED_PER_DAY,
   INBOUND_DAY_MS,
+  INBOUND_FETCH_ATTEMPTS,
+  INBOUND_FIRST_HOLD_MS,
   INBOUND_HOUR_MS,
   INBOUND_HTML_TEXT_LIMIT,
   INBOUND_LEDGER_KEEP_DAYS,
   INBOUND_LEDGER_KEEP_MS,
+  INBOUND_PENDING_MAX_MS,
   INBOUND_PER_TICKET_DAY,
   INBOUND_PER_TICKET_TOTAL,
   INBOUND_RATE_LIMIT_DEADLINE_MS,
@@ -22,6 +26,7 @@ import {
   INBOUND_RATE_LIMIT_MAX_WAIT_MS,
   INBOUND_RATE_LIMIT_RESCHEDULES,
   INBOUND_RETRY_JITTER_MS,
+  INBOUND_RETRY_MS,
   INBOUND_TICKETS_PER_DAY,
   INBOUND_TOO_LARGE_BODY,
   inboundBody,
@@ -69,6 +74,43 @@ describe('the fetch’s patience', () => {
     for (const odd of [-1, Number.NaN, Number.POSITIVE_INFINITY]) {
       expect(rateLimitWaitMs(odd, odd)).toBe(INBOUND_RATE_LIMIT_FLOOR_MS);
     }
+  });
+
+  it('a row’s longest pending life: the deadline, the longest put-off, then a watch per try — 6 h 49 min', () => {
+    expect(INBOUND_PENDING_MAX_MS).toBe(
+      INBOUND_RATE_LIMIT_DEADLINE_MS +
+        INBOUND_RATE_LIMIT_MAX_WAIT_MS +
+        INBOUND_RETRY_JITTER_MS +
+        INBOUND_FETCH_ATTEMPTS * (INBOUND_RETRY_MS + INBOUND_RETRY_JITTER_MS),
+    );
+    expect(INBOUND_PENDING_MAX_MS).toBe(6 * INBOUND_HOUR_MS + 49 * 60_000);
+    // Far inside a day and the ledger's keep: the sender-order read's window is narrower than both.
+    expect(INBOUND_PENDING_MAX_MS).toBeLessThan(INBOUND_DAY_MS);
+  });
+
+  it('a hold waits about thirty seconds the first time, the usual watch every time after', () => {
+    const a = '0b9c1f4e-6a2d-4c1e-9f7a-000000000001';
+    expect(INBOUND_FIRST_HOLD_MS).toBe(30_000);
+    expect(holdWaitMs(a, 0)).toBe(
+      INBOUND_FIRST_HOLD_MS + Math.floor(inboundJitterMs(a, 'hold:0') / 4),
+    );
+    expect(holdWaitMs(a, 1)).toBe(INBOUND_RETRY_MS + inboundJitterMs(a, 'hold:1'));
+    expect(holdWaitMs(a, 7)).toBe(INBOUND_RETRY_MS + inboundJitterMs(a, 'hold:7'));
+    for (const odd of [-1, Number.NaN, Number.POSITIVE_INFINITY]) {
+      expect(holdWaitMs(a, odd)).toBe(holdWaitMs(a, 0));
+    }
+    fc.assert(
+      fc.property(fc.string(), fc.integer({ min: 0, max: 200 }), (emailId, holds) => {
+        const w = holdWaitMs(emailId, holds);
+        if (holds === 0) {
+          expect(w).toBeGreaterThanOrEqual(INBOUND_FIRST_HOLD_MS);
+          expect(w).toBeLessThan(INBOUND_FIRST_HOLD_MS + INBOUND_RETRY_JITTER_MS / 4);
+        } else {
+          expect(w).toBeGreaterThanOrEqual(INBOUND_RETRY_MS);
+          expect(w).toBeLessThan(INBOUND_RETRY_MS + INBOUND_RETRY_JITTER_MS);
+        }
+      }),
+    );
   });
 
   it('the reschedule bound outlasts the deadline, so the clock is what ordinarily ends the wait', () => {

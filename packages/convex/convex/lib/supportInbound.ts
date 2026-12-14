@@ -16,14 +16,14 @@
  *   spending a try (`deferFetch`), for up to six hours from the email's arrival.
  * - **A sender's order** (`holdForOlder`): a tokenless email waits, the same way and as long at
  *   most, while an older one from its sender is still pending, so an answer never files ahead of the
- *   email it answers.
+ *   email it answers — first for about thirty seconds, then five minutes at a time.
  *
  * **Nothing here scales with user data.** Each mutation writes at most one ticket and its opening
  * message or one message, one ledger row or patch, one audit row (the automatic reopen) and one Inbox
  * item change, and reads bounded pages: the sender's day (≤ 20 rows), the token's day and the
  * ticket's day (≤ 20 each), the day's tickets (≤ 150), the day's emails accepted for fetching (≤ 600
- * small rows, accept only), the sender's mail up to this email (≤ 21 rows, at the claim and again at
- * filing), and ten message ids of the chain (≤ 3 rows each). So there is no large write to prove;
+ * small rows, accept only), the sender's mail in the life of a pending row up to this email (≤ 21
+ * rows, at the claim and again at filing), and ten message ids of the chain (≤ 3 rows each). So there is no large write to prove;
  * the real-backend proof drives these at their caps.
  *
  * **Logs carry outcomes and classes only** — never an address, a name, a subject or a word. An inbound
@@ -35,6 +35,7 @@ import {
   type DroppedAttachment,
   droppedAttachments,
   EMAIL_AUTH_RESULTS,
+  holdWaitMs,
   INBOUND_ACCEPTED_PER_DAY,
   INBOUND_ATTACHMENTS_ONLY_BODY,
   INBOUND_DAY_MS,
@@ -43,6 +44,7 @@ import {
   INBOUND_HOUR_MS,
   INBOUND_LEDGER_KEEP_DAYS,
   INBOUND_NEW_TICKETS_PER_SENDER_HOUR,
+  INBOUND_PENDING_MAX_MS,
   INBOUND_PER_TICKET_DAY,
   INBOUND_PER_TICKET_TOTAL,
   INBOUND_RATE_LIMIT_DEADLINE_MS,
@@ -232,9 +234,13 @@ async function capAtAccept(
 }
 
 /**
- * **One token's day, at accept**: the ledger's rows carrying it received in the last day, pending
- * and settled alike (set aside ones too, as the sender's day counts them), at
- * {@link INBOUND_PER_TICKET_DAY}. One bounded read: `eq` on the token and a range (`take` of the cap).
+ * **One token's day, at accept**: every ledger row carrying the token received in the last day,
+ * whatever became of it — still pending, filed, dropped at filing, or set aside at accept (by this
+ * cap or any other, an unreadable sender's and our own domain's included: accept stores the token on
+ * every row it writes) — at {@link INBOUND_PER_TICKET_DAY}. Unlike the sender's day it is not one
+ * sender's rows, and unlike the ticket's day it is not only the filed ones. A refusal here leaves
+ * nothing on the ticket: no message, no reopen, no change to its count. One bounded read: `eq` on the
+ * token and a range (`take` of the cap).
  */
 async function tokenDayFull(ctx: MutationCtx, token: string, now: number): Promise<boolean> {
   const rows = await inboundWithTokenSince(
@@ -402,21 +408,35 @@ export async function claimFetch(
 // fetched) would find no ticket on it and open a second one for the same conversation. So an email
 // with no token and no stray tag — the only mail the chain is tried for — is not filed while an older
 // row from its sender is still `pending`. It is put off as a rate limit puts it off: no try spent, a
-// new generation, looked at again after the usual watch, before anything is fetched. Checked twice,
-// at the fetch's claim (so no fetch is spent on a wait) and in the filing's own transaction.
+// new generation, looked at again later, before anything is fetched. Checked twice, at the fetch's
+// claim (so no fetch is spent on a wait) and in the filing's own transaction. Any older pending email
+// from the sender holds it, whether or not it is the one this answers: a hold is made before the
+// fetch, so it can't see the headers that would say.
 //
 // - **Older** is a strict total order ({@link arrivedBefore}): arrival, then creation, then id. A
 //   row waits only on rows before it, so no two can wait on each other, and the oldest pending one
 //   is never held.
-// - **The wait ends** when the older row settles, whatever its outcome (filed, set aside, dropped,
-//   given up) — and **is bounded** regardless: never past {@link INBOUND_RATE_LIMIT_DEADLINE_MS} from
-//   the email's own arrival, at which point it is fetched and filed as if nothing were pending. A
-//   row pending longer than a day is not waited on.
+// - **How long**: the first hold looks again after about thirty seconds (core's `holdWaitMs`), since
+//   the older email is most often just being fetched; every later one after the usual watch, five
+//   minutes and the email's jitter. The holds are counted on the row (`holds`); a rate-limit put-off
+//   never moves the count.
+// - **The wait ends** at the held email's next look after the older row settles, whatever its
+//   outcome (filed, set aside, dropped, given up) — and **is bounded** regardless: never past
+//   {@link INBOUND_RATE_LIMIT_DEADLINE_MS} from the email's own arrival, at which point it is fetched
+//   and filed as if nothing were pending. That is the same clock as its rate-limit grace: held to its
+//   deadline behind an email in a long run of rate limits, it has only its three ordinary tries left.
+// - **A stuck row is never waited on**: an older row past its own longest life
+//   ({@link INBOUND_PENDING_MAX_MS} from its arrival) has lost its jobs, and nothing but the purge
+//   settles it, so it holds nothing.
 // - **Mail carrying a token never waits**: the token finds its ticket whatever was filed first.
-// - **One bounded read**: the sender's rows from a day before this one's arrival through it, in the
-//   index's own order (arrival, then creation), at most {@link INBOUND_EMAILS_PER_SENDER_DAY} + 1.
-//   Accept admitted this row only while fewer than that cap of the sender's rows lay in the day
-//   before it, and every older row was in the ledger by then, so the read holds them all.
+// - **One bounded read**: the sender's rows from that longest life before now through this one's
+//   arrival, in the index's own order (arrival, then creation), at most
+//   {@link INBOUND_EMAILS_PER_SENDER_DAY} + 1. Accept admitted this row only while fewer than that
+//   cap of the sender's rows lay in the day before it, every older row was in the ledger by then, and
+//   the window lies inside that day, so the read holds them all.
+// - **What a wait costs**: each hold is one claim (that read, a patch, two jobs) and no fetch, at
+//   most once every five minutes until the deadline, and one short first hold: one more hold per
+//   email at most than five-minute holds alone would make.
 
 type Ordered = Pick<Doc<'supportInbound'>, '_id' | '_creationTime' | 'receivedAt'>;
 
@@ -432,16 +452,21 @@ function waitsItsTurn(row: Doc<'supportInbound'>): boolean {
   return row.token === undefined && row.strayTag !== true;
 }
 
-/** Whether an older email from the same sender is still `pending` (the one bounded read above). */
+/**
+ * Whether an older email from the same sender is still `pending` and still alive (the one bounded
+ * read above): one received at or after `now` less {@link INBOUND_PENDING_MAX_MS}. One received
+ * before that is past its longest life, stuck, and is not waited on.
+ */
 async function olderPending(
   ctx: MutationCtx,
   row: Doc<'supportInbound'>,
   fromEmail: string,
+  now: number,
 ): Promise<boolean> {
   const mine = await inboundFromBetween(
     ctx,
     fromEmail,
-    row.receivedAt - INBOUND_DAY_MS,
+    now - INBOUND_PENDING_MAX_MS,
     row.receivedAt,
     INBOUND_EMAILS_PER_SENDER_DAY + 1,
   );
@@ -450,9 +475,10 @@ async function olderPending(
 
 /**
  * **Hold an email for an older one from its sender**, when it waits its turn, its deadline hasn't
- * come and an older row is pending: the row moves to the next generation and the same round's fetch
- * and watch are scheduled after the usual watch (five minutes and the email's jitter, never past the
- * deadline), so the jobs it replaces find themselves stale. `fromEmail` is the row's own sender,
+ * come and an older row is pending: the row moves to the next generation, its holds are counted,
+ * and the same round's fetch and watch are scheduled for its next look (`holdWaitMs`: about thirty
+ * seconds the first time, the usual watch after; never past the deadline), so the jobs it replaces
+ * find themselves stale. `fromEmail` is the row's own sender,
  * which both callers have already found present. `spent` when the claim already counted this try
  * (at filing): it is given back. `true` when held.
  */
@@ -467,14 +493,13 @@ async function holdForOlder(
   const now = Date.now();
   const deadline = row.receivedAt + INBOUND_RATE_LIMIT_DEADLINE_MS;
   if (now >= deadline) return false;
-  if (!(await olderPending(ctx, row, fromEmail))) return false;
+  if (!(await olderPending(ctx, row, fromEmail, now))) return false;
   const gen = genOf(row) + 1;
-  const wait = Math.min(
-    INBOUND_RETRY_MS + inboundJitterMs(row.emailId, `hold:${gen}`),
-    deadline - now,
-  );
+  const holds = row.holds ?? 0;
+  const wait = Math.min(holdWaitMs(row.emailId, holds), deadline - now);
   await ctx.db.patch(row._id, {
     fetchGen: gen,
+    holds: holds + 1,
     ...(opts.spent ? { attempts: Math.max(0, row.attempts - 1) } : {}),
   });
   await scheduleRound(ctx, row, round, gen, wait);
