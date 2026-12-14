@@ -6,13 +6,21 @@
  * - once the watch has had its time, no row is left `pending`, and no id was fetched more than three
  *   times;
  * - every ticket has exactly one opening message, its count is its inbound messages, and each of
- *   those is one ledger row that names it.
+ *   those is one ledger row that names it;
+ * - each filed email id is one ticket or one message, never two — including when a thread is full
+ *   and a person's email opens a ticket of its own (D440), which runs prove with the per-ticket
+ *   total lowered to one or two, so five emails reach it; no ticket holds more than the total.
  *
  * `fetch` is stubbed and the scheduler is driven by hand, as in `supportInbound.test.ts`; there is no
  * staff, so nothing is sent and the Resend meter counts received mail alone.
  */
 
-import { INBOUND_FETCH_ATTEMPTS, INBOUND_RETRY_MS, replyAddressFor } from '@skating/core';
+import {
+  INBOUND_FETCH_ATTEMPTS,
+  INBOUND_PER_TICKET_TOTAL,
+  INBOUND_RETRY_MS,
+  replyAddressFor,
+} from '@skating/core';
 import { convexTest } from 'convex-test';
 import fc from 'fast-check';
 import { Webhook } from 'standardwebhooks';
@@ -20,6 +28,18 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { internal } from './_generated/api';
 import { RESEND_PROVIDER } from './lib/apiMeter';
 import schema from './schema';
+
+/** The per-ticket total the filing reads: the real one, or lowered so a short run fills a thread. */
+const total = vi.hoisted(() => ({ lowered: null as number | null }));
+vi.mock('@skating/core', async (importOriginal) => {
+  const real = await importOriginal<typeof import('@skating/core')>();
+  return {
+    ...real,
+    get INBOUND_PER_TICKET_TOTAL() {
+      return total.lowered ?? real.INBOUND_PER_TICKET_TOTAL;
+    },
+  };
+});
 
 vi.mock('./lib/resendInbound', async (importOriginal) => {
   const real = await importOriginal<typeof import('./lib/resendInbound')>();
@@ -86,6 +106,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  total.lowered = null;
   vi.useRealTimers();
   vi.unstubAllGlobals();
   vi.unstubAllEnvs();
@@ -114,7 +135,9 @@ test('any sequence of deliveries, retries and fetch failures keeps the ledger, t
       fc.array(step, { minLength: 1, maxLength: 14 }),
       fc.array(behavior, { minLength: 5, maxLength: 5 }),
       fc.array(fc.integer({ min: 0, max: 1 }), { minLength: 5, maxLength: 5 }),
-      async (steps, plans, who) => {
+      fc.constantFrom<number | null>(null, 1, 2),
+      async (steps, plans, who, lowered) => {
+        total.lowered = lowered;
         vi.setSystemTime(NOW);
         behaviors.clear();
         fetchCount.clear();
@@ -204,6 +227,12 @@ test('any sequence of deliveries, retries and fetch failures keeps the ledger, t
           expect(rows).toHaveLength(own.length);
           expect(rows.filter((r) => r.outcome === 'ticket')).toHaveLength(1);
         }
+        // One ticket or one message per filed email id, never two; no thread past its total.
+        const filed = ledger.filter((r) => r.outcome === 'ticket' || r.outcome === 'threaded');
+        expect(messages.filter((m) => m.kind === 'inbound')).toHaveLength(filed.length);
+        expect(tickets).toHaveLength(filed.filter((r) => r.outcome === 'ticket').length);
+        const cap = lowered ?? INBOUND_PER_TICKET_TOTAL;
+        for (const ticket of tickets) expect(ticket.inboundCount).toBeLessThanOrEqual(cap);
         // Every filed row names a ticket that exists; no dropped row names one.
         for (const r of ledger) {
           if (r.outcome === 'dropped') expect(r.ticketId).toBeUndefined();
@@ -211,6 +240,27 @@ test('any sequence of deliveries, retries and fetch failures keeps the ledger, t
         }
       },
     ),
-    { numRuns: 40 },
+    {
+      numRuns: 40,
+      // A thread filled for certain, besides whatever the runs reach: one email opens a ticket, two
+      // answers by token from its sender and one from another reach a total of two — the second and
+      // third open tickets of their own — and a bounce on the full thread is dropped.
+      examples: [
+        [
+          [
+            { kind: 'deliver', email: 0, reply: false },
+            { kind: 'advance', minutes: 1 },
+            { kind: 'deliver', email: 1, reply: true },
+            { kind: 'advance', minutes: 1 },
+            { kind: 'deliver', email: 2, reply: true },
+            { kind: 'deliver', email: 3, reply: true },
+            { kind: 'deliver', email: 4, reply: true },
+          ],
+          [['ok'], ['ok'], ['ok'], ['ok'], ['bounce']],
+          [0, 0, 0, 1, 0],
+          2,
+        ],
+      ],
+    },
   );
 });

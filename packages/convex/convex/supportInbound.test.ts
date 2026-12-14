@@ -914,25 +914,160 @@ describe('the caps', () => {
     expect(await tickets(t)).toEqual([]);
   });
 
-  test(`a ticket’s total: ${INBOUND_PER_TICKET_TOTAL} emails, then threadFull — at accept and at filing`, async () => {
+  /** The ticket at its total, or one short of it. */
+  const fillTo = (t: T, ticket: Doc<'supportTickets'>, inboundCount: number) =>
+    t.run((ctx) => ctx.db.patch(ticket._id, { inboundCount }));
+  const BOUNCE = { headers: { 'content-type': 'multipart/report; report-type=delivery-status' } };
+
+  test(`a ticket’s total: the ${INBOUND_PER_TICKET_TOTAL}th email joins; past it a person’s opens a new ticket of their own`, async () => {
     const t = await world();
     const { ticket, token } = await opened(t);
-    await t.run((ctx) => ctx.db.patch(ticket._id, { inboundCount: INBOUND_PER_TICKET_TOTAL - 1 }));
+    await t.run((ctx) => ctx.db.patch(ticket._id, { status: 'resolved', resolvedAt: Date.now() }));
+    await fillTo(t, ticket, INBOUND_PER_TICKET_TOTAL - 1);
+    const at = await email(t, { to: toToken(token) });
+    expect(at).toMatchObject({ outcome: 'threaded', ticketId: ticket._id });
+    expect((await t.run((ctx) => ctx.db.get(ticket._id)))?.inboundCount).toBe(
+      INBOUND_PER_TICKET_TOTAL,
+    );
+    await t.run((ctx) => ctx.db.patch(ticket._id, { status: 'resolved', resolvedAt: Date.now() }));
+    const auditsBefore = (await audits(t)).length;
+
+    const past = await email(t, { to: toToken(token) }, { text: 'One more thing' });
+    expect(past.outcome).toBe('ticket');
+    expect(past.ticketId).not.toBe(ticket._id);
+    const fresh = (await t.run((ctx) =>
+      ctx.db.get(past.ticketId as Id<'supportTickets'>),
+    )) as Doc<'supportTickets'>;
+    expect(fresh).toMatchObject({
+      origin: 'email',
+      fromEmail: 'sam@example.test',
+      status: 'open',
+      inboundCount: 1,
+      body: 'One more thing',
+    });
+    // Its own token, and not marked as sent to a conversation we no longer have.
+    expect(isThreadToken(fresh.threadToken as string)).toBe(true);
+    expect(fresh.threadToken).not.toBe(token);
+    expect(fresh.strayToken).toBeUndefined();
+    const own = await messagesOf(t, fresh._id);
+    expect(own).toHaveLength(1);
+    expect(own[0]).toMatchObject({ kind: 'inbound', opening: true, body: 'One more thing' });
+    // Filed in the Inbox like any new ticket.
+    const item = await t.run((ctx) =>
+      ctx.db
+        .query('inboxItems')
+        .withIndex('by_key', (q) => q.eq('key', `ticket:${fresh._id}`).eq('status', 'open'))
+        .unique(),
+    );
+    expect(item).not.toBeNull();
+    // The full thread is untouched: no message, no count, no reopen.
+    const old = (await t.run((ctx) => ctx.db.get(ticket._id))) as Doc<'supportTickets'>;
+    expect(old.inboundCount).toBe(INBOUND_PER_TICKET_TOTAL);
+    expect(old.status).toBe('resolved');
+    expect(await messagesOf(t, ticket._id)).toHaveLength(2);
+    expect(await audits(t)).toHaveLength(auditsBefore);
+  });
+
+  test('a bounce at a ticket’s total joins; past it, it is dropped (threadFull) and opens nothing', async () => {
+    const t = await world();
+    const { ticket, token } = await opened(t);
+    await fillTo(t, ticket, INBOUND_PER_TICKET_TOTAL - 1);
+    const at = await email(t, { to: toToken(token) }, BOUNCE);
+    expect(at).toMatchObject({ outcome: 'threaded', ticketId: ticket._id });
+    expect((await messagesOf(t, ticket._id))[1]?.automated).toBe('bounce');
+    const past = await email(t, { to: toToken(token) }, BOUNCE);
+    expect(past).toMatchObject({ outcome: 'dropped', dropWhy: 'threadFull' });
+    const autoReply = await email(t, { to: toToken(token) }, { headers: { 'x-autoreply': 'yes' } });
+    expect(autoReply).toMatchObject({ outcome: 'dropped', dropWhy: 'threadFull' });
+    expect(await tickets(t)).toHaveLength(1);
+    expect(await messagesOf(t, ticket._id)).toHaveLength(2);
+  });
+
+  test('a different sender with a valid token: joins at the total, opens their own ticket past it', async () => {
+    const t = await world();
+    const { ticket, token } = await opened(t);
+    await fillTo(t, ticket, INBOUND_PER_TICKET_TOTAL - 1);
+    const at = await email(t, { to: toToken(token), from: 'Pat <pat@example.test>' });
+    expect(at).toMatchObject({ outcome: 'threaded', ticketId: ticket._id });
+    const past = await email(t, { to: toToken(token), from: 'Pat <pat@example.test>' });
+    expect(past.outcome).toBe('ticket');
+    const fresh = (await t.run((ctx) =>
+      ctx.db.get(past.ticketId as Id<'supportTickets'>),
+    )) as Doc<'supportTickets'>;
+    expect(fresh).toMatchObject({ fromEmail: 'pat@example.test', fromName: 'Pat' });
+    expect(fresh.strayToken).toBeUndefined();
+    expect(fresh.threadToken).not.toBe(token);
+    expect((await t.run((ctx) => ctx.db.get(ticket._id)))?.fromEmail).toBe('sam@example.test');
+  });
+
+  test('at accept, an email to a full thread meets the caps on opening a ticket; one with room does not', async () => {
+    const t = await world();
+    const { ticket, token } = await opened(t);
+    // The opening row is one of the sender's tickets this hour; four more make five.
+    for (let i = 0; i < INBOUND_NEW_TICKETS_PER_SENDER_HOUR - 1; i++) {
+      await ledgerAt(t, {
+        fromEmail: 'sam@example.test',
+        receivedAt: NOW - 10 * MIN,
+        outcome: 'ticket',
+      });
+    }
+    await fillTo(t, ticket, INBOUND_PER_TICKET_TOTAL - 1);
     expect(await accept(t, { token })).toEqual({ outcome: 'pending' });
-    await t.run((ctx) => ctx.db.patch(ticket._id, { inboundCount: INBOUND_PER_TICKET_TOTAL }));
-    expect(await accept(t, { token })).toEqual({ outcome: 'dropped', dropWhy: 'threadFull' });
-    // Accepted under the cap, filed over it.
-    await t.run((ctx) => ctx.db.patch(ticket._id, { inboundCount: INBOUND_PER_TICKET_TOTAL - 1 }));
+    await fillTo(t, ticket, INBOUND_PER_TICKET_TOTAL);
+    expect(await accept(t, { token })).toEqual({ outcome: 'dropped', dropWhy: 'senderCap' });
+    // Another sender's hour is clear, so theirs is accepted (to open a ticket at filing).
+    expect(await accept(t, { token, from: 'pat@example.test' })).toEqual({ outcome: 'pending' });
+  });
+
+  test('accepted with room, filed full: a person’s opens a ticket, unless everyone’s day is spent', async () => {
+    const t = await world();
+    const { ticket, token } = await opened(t);
+    await fillTo(t, ticket, INBOUND_PER_TICKET_TOTAL - 1);
+    const first = nextId();
+    answerWith(first);
+    await deliver(t, { emailId: first, to: toToken(token) });
+    const second = nextId();
+    answerWith(second, { from: 'Pat <pat@example.test>' });
+    await deliver(t, { emailId: second, to: toToken(token), from: 'Pat <pat@example.test>' });
+    await fillTo(t, ticket, INBOUND_PER_TICKET_TOTAL);
+    // Everyone's day reaches its cap once one more ticket opens.
+    for (let i = 0; i < INBOUND_TICKETS_PER_DAY - 2; i++) {
+      await ledgerAt(t, {
+        fromEmail: `s${i}@example.test`,
+        receivedAt: NOW - MIN,
+        outcome: 'ticket',
+      });
+    }
+    await runDue(t, Date.now());
+    const a = await ledgerRow(t, first);
+    const b = await ledgerRow(t, second);
+    const outcomes = [a, b].map((r) => r.outcome).sort();
+    expect(outcomes).toEqual(['dropped', 'ticket']);
+    expect([a, b].find((r) => r.outcome === 'dropped')?.dropWhy).toBe('globalCap');
+    expect(await tickets(t)).toHaveLength(2);
+    expect(await messagesOf(t, ticket._id)).toHaveLength(1);
+  });
+
+  test('a ticket at its day’s cap drops a person’s email even when it is also full: the day is an abuse bound', async () => {
+    const t = await world();
+    const { ticket, token } = await opened(t);
     const emailId = nextId();
     answerWith(emailId);
     await deliver(t, { emailId, to: toToken(token) });
-    await t.run((ctx) => ctx.db.patch(ticket._id, { inboundCount: INBOUND_PER_TICKET_TOTAL }));
+    for (let i = 0; i < INBOUND_PER_TICKET_DAY - 1; i++) {
+      await ledgerAt(t, {
+        ticketId: ticket._id,
+        receivedAt: NOW - 2 * INBOUND_HOUR_MS,
+        outcome: 'threaded',
+      });
+    }
+    await fillTo(t, ticket, INBOUND_PER_TICKET_TOTAL);
     await runDue(t, Date.now());
     expect(await ledgerRow(t, emailId)).toMatchObject({
       outcome: 'dropped',
       dropWhy: 'threadFull',
     });
-    expect(await messagesOf(t, ticket._id)).toHaveLength(1);
+    expect(await tickets(t)).toHaveLength(1);
   });
 
   test(`a ticket’s day: ${INBOUND_PER_TICKET_DAY} emails, then threadFull; yesterday’s don’t count`, async () => {

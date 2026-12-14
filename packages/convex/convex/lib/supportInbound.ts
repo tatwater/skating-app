@@ -8,7 +8,8 @@
  *   row gets its fetch and its watch.
  * - **File** (`fileInbound`, from the fetch): the row re-read (still `pending`, or nothing happens),
  *   then the token, then the message chain, then a new ticket; automated mail never opens one; the
- *   caps that depend on joining or opening are checked again, finally.
+ *   caps that depend on joining or opening are checked again, finally. A person's email to a full
+ *   thread opens a new ticket rather than being lost (D440); automated mail to one is dropped.
  * - **The watch** (`watchInbound`): a scheduled action runs at most once, so a fetch that dies is
  *   tried again, three times five minutes apart, then dropped (`fetchFailed`) with one staff alert.
  *
@@ -152,9 +153,16 @@ async function meterReceived(ctx: MutationCtx, now: number): Promise<void> {
 
 /**
  * The caps that need no body, at accept. Whether the email joins or opens a ticket is decided here
- * from the token alone (a token that finds a ticket, open or resolved, joins); `fileInbound` checks
- * again where the answer is final. The sender's day counts every row of theirs, dropped ones too, so
- * a sender past the cap stays past it while they keep sending.
+ * from the token alone (a token that finds a ticket with room, open or resolved, joins); `fileInbound`
+ * checks again where the answer is final. A token whose ticket is full is taken as opening one: only a
+ * person's email does (D440), and the headers that tell a person from a machine come with the fetch,
+ * so it meets the opening caps now and an automated one is dropped at filing. The sender's day counts
+ * every row of theirs, dropped ones too, so a sender past the cap stays past it while they keep
+ * sending.
+ *
+ * The pending rows counted as about to open a ticket are those with no token; one whose token names a
+ * full thread is not, so two such emails accepted together can both be fetched. The count is a
+ * prefilter that saves a fetch, not the cap: filing counts the opened tickets again, exactly.
  */
 async function capAtAccept(
   ctx: MutationCtx,
@@ -170,7 +178,11 @@ async function capAtAccept(
   );
   if (day.length >= INBOUND_EMAILS_PER_SENDER_DAY) return 'senderCap';
   const joining = token !== null ? await ticketByThreadToken(ctx, token) : null;
-  if (joining !== null) return threadCap(ctx, joining, now);
+  if (joining !== null) {
+    const room = await threadRoom(ctx, joining, now);
+    if (room === 'day') return 'threadFull';
+    if (room === null) return null;
+  }
   // Opening: the hour's tickets from this sender, and the ones still being fetched that will open one.
   const opened = day.filter(
     (r) =>
@@ -181,18 +193,24 @@ async function capAtAccept(
   return globalCap(ctx, now, true);
 }
 
-/** A ticket's caps on emails: its total (`inboundCount`) and its day's (the ledger's rows for it). */
-async function threadCap(
+/**
+ * A ticket's room for one more email: `day` once its day's cap is reached (the ledger's rows for it),
+ * else `full` at its total (`inboundCount`), else `null`. The day's cap is an abuse bound and drops
+ * whatever comes (`threadFull`); a full thread is a long conversation, so a person's next email opens
+ * a new ticket and only automated mail is dropped (D440). The day is read first, so a ticket at both
+ * drops.
+ */
+async function threadRoom(
   ctx: MutationCtx,
   ticket: Doc<'supportTickets'>,
   now: number,
-): Promise<'threadFull' | null> {
-  if ((ticket.inboundCount ?? 0) >= INBOUND_PER_TICKET_TOTAL) return 'threadFull';
+): Promise<'day' | 'full' | null> {
   const today = await inboundOfTicket(ctx, ticket._id, {
     since: now - INBOUND_DAY_MS,
     limit: INBOUND_PER_TICKET_DAY,
   });
-  return today.length >= INBOUND_PER_TICKET_DAY ? 'threadFull' : null;
+  if (today.length >= INBOUND_PER_TICKET_DAY) return 'day';
+  return (ticket.inboundCount ?? 0) >= INBOUND_PER_TICKET_TOTAL ? 'full' : null;
 }
 
 /**
@@ -430,8 +448,9 @@ async function drop(
  * ticket its chain names, else a new ticket. Automated mail never opens a ticket: a list mail is
  * dropped always, an auto-reply or bounce unless it found one; with one, a bounce joins and reopens a
  * resolved ticket, an auto-reply joins and reopens nothing. A person's answer to a resolved ticket
- * reopens it. A ticket past its caps drops the email (`threadFull`); an email with no words and no
- * attachments is dropped (`empty`).
+ * reopens it. A ticket past its day's cap drops the email (`threadFull`); a full one sends a person's
+ * email to a new ticket of its own, with a fresh token and not marked stray, and drops automated mail
+ * (`threadFull`; D440). An email with no words and no attachments is dropped (`empty`).
  */
 export async function fileInbound(
   ctx: MutationCtx,
@@ -482,9 +501,15 @@ export async function fileInbound(
   const chain = email !== null ? [...email.references, email.messageId] : [];
 
   if (ticket !== null && via !== null) {
-    return joinTicket(ctx, { row, ticket, via, cls, message, chain, now });
+    const room = await threadRoom(ctx, ticket, now);
+    if (room === null) return joinTicket(ctx, { row, ticket, via, cls, message, chain, now });
+    if (room === 'day' || cls !== 'person') return drop(ctx, row, 'threadFull');
+    // A full thread (D440): the person's email is never silently lost. It opens a ticket of its own,
+    // under the opening caps, and is not stray: its token was good.
+    return openTicket(ctx, { row, email, message, chain, now, stray: false });
   }
-  return openTicket(ctx, { row, email, message, chain, now });
+  const stray = row.token !== undefined || row.strayTag === true;
+  return openTicket(ctx, { row, email, message, chain, now, stray });
 }
 
 type InboundMessage = {
@@ -497,7 +522,10 @@ type InboundMessage = {
   attachmentsDropped?: DroppedAttachment[];
 };
 
-/** An answer joins its ticket: one message, the ticket's count and chain, the reopen when owed. */
+/**
+ * An answer joins its ticket, which has room (`threadRoom`): one message, the ticket's count and
+ * chain, the reopen when owed.
+ */
 async function joinTicket(
   ctx: MutationCtx,
   f: {
@@ -511,8 +539,6 @@ async function joinTicket(
   },
 ): Promise<FileOutcome> {
   const { row, ticket, now } = f;
-  const full = await threadCap(ctx, ticket, now);
-  if (full !== null) return drop(ctx, row, full);
   // A token from a different sender joins all the same, with that sender's address on the message;
   // replies keep going to the ticket's own address. The token adds to a thread; it never reads one.
   await ctx.db.insert('supportMessages', {
@@ -544,6 +570,8 @@ async function openTicket(
     message: InboundMessage;
     chain: (string | null)[];
     now: number;
+    /** Its token (or tag) named no ticket: marked for staff, "sent to a conversation we no longer have". */
+    stray: boolean;
   },
 ): Promise<FileOutcome> {
   const { row, email, now } = f;
@@ -578,7 +606,7 @@ async function openTicket(
     threadToken: mintThreadToken(bytes),
     ...(email?.messageId != null ? { emailMessageId: email.messageId } : {}),
     ...(references.length > 0 ? { emailReferences: references } : {}),
-    ...(row.token !== undefined || row.strayTag === true ? { strayToken: true as const } : {}),
+    ...(f.stray ? { strayToken: true as const } : {}),
     inboundCount: 1,
   });
   // Its full text, on the opening message (the ticket row keeps only the excerpt).
