@@ -1,17 +1,11 @@
-# Terms of use (interim — friends alpha)
-
-> **Status: interim.** These are short, plain-language terms for the small,
-> friends-only alpha of this app. They are **not** a final, lawyer-reviewed agreement —
-> a full legal review (terms of service + assumption of risk + disclaimers) is tracked
-> as **Q10** in [`plans/02-open-questions.md`](./plans/02-open-questions.md) and will
-> replace this before any broader launch. This is **not legal advice**.
+# Terms of use
 
 By creating an account or using the app, you agree to the following. These are the same words
 the app shows you to read before you accept them, and the version you accept is the version
 recorded.
 
 <!-- terms:begin — generated from packages/core/src/legal/terms.ts (renderTermsMarkdown); edit the words there, not here -->
-**Version 2026-11-24**
+**Version 2026-12-13**
 
 ## 1. Gli is not a safety authority
 
@@ -21,11 +15,17 @@ Every report is one named person’s observation at a specific time and place. I
 
 Ice changes quickly and unpredictably. Information in the app may be outdated, incomplete, mistaken, or wrong.
 
+That goes for everything Gli shows you, not only reports: weather, satellite and aerial imagery, depths, maps, hazards, and where people park or get onto the ice. It comes from other skaters and from outside sources, and any of it can be out of date or wrong.
+
+A put-in, a parking spot, or a path shown in Gli is not permission to use it. It’s on you to know whether you may be there, and to follow posted rules and the law.
+
+Gli is not an emergency service. **In an emergency, call 911.**
+
 ## 2. Assumption of risk
 
 Skating on wild ice is inherently dangerous and can result in serious injury or death. You understand and accept those risks, and the risks of related activities.
 
-**You alone decide where and whether to skate, and you do so at your own risk.** To the fullest extent permitted by law, the operator is not liable for any injury, loss, or damage arising from your use of the app or from anything shared through it.
+**You alone decide where and whether to skate, and you do so at your own risk.** To the fullest extent permitted by law, the operator, Gli’s moderators, and the people who contribute to Gli are not liable for any injury, loss, or damage arising from your use of the app or from anything shared through it, **including where it results from their own negligence**.
 
 ## 3. Eligibility
 
@@ -43,11 +43,13 @@ Don’t post anything you don’t have the right to share, and don’t misuse th
 
 ## 5. Your content
 
-You keep ownership of what you post. You grant the operator a license to store, display, and share it within the app, according to the visibility settings you choose.
+You keep ownership of what you post. You grant the operator a license to store, display, and share it within the app, and in the emails and notifications Gli sends, according to the visibility settings you choose.
 
 You’re responsible for what you post, including photos, and you confirm you have the right to post it.
 
 The operator may remove content, and suspend or ban accounts, that break these terms or that the operator believes are harmful to other skaters.
+
+If you believe something in Gli copies your work without permission, write to the address in the last section with what it is and where it appears, and it will be reviewed.
 
 ## 6. Third-party services
 
@@ -75,13 +77,19 @@ The app is provided **“as is,” without warranties of any kind**, to the full
 
 ## 9. Changes
 
-These are interim terms for Gli’s early days, and a full agreement will replace them before any wider launch.
-
 When these terms change, Gli asks you to read and accept them again before you go on.
 
-## 10. Contact
+## 10. The rest
 
-Questions about these terms go to Contact Support, in Settings, or to **desk@teaganatwater.com**.
+These terms are governed by the laws of the State of New Hampshire.
+
+If a court finds part of these terms can’t be enforced, the rest still applies.
+
+## 11. Who runs Gli, and contact
+
+Gli is run by Teagan Atwater, who these terms call “the operator.” It is a free, volunteer-run project, not a company.
+
+Questions about these terms go to Contact Support, in Settings, or to **support@skate.report**.
 <!-- terms:end -->
 
 ---

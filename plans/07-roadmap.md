@@ -1015,6 +1015,44 @@ the aerial on any lake and it is there in a second, with the months it was flown
 - **The loose ends: checks failed everywhere, and the campaign row's close** (#220; D370 and D369's amendment extended; the plan's *What the loose ends found*): a build whose verify's checks failed reads *checks failed* in the sidebar, Health and its *Stages* row, as its page's badge does (the server's tail had been reading rows without their notes); `run-corpus.sh`'s campaign row is opened and closed outside the terminal's process group, bounded, so a second Ctrl-C or a signal during the open can't leave it open. Owed after merge: the founder-announced `pnpm convex-dev --once` from main, no campaign running (functions only, no schema change)
 - **B05-2 scoped** (2026-11-29, the plan's §10.8–§10.21): the console's maps read the archive as one PMTiles source with the date index's credit over the view, the rack's winter row renamed *Winter satellite*, a blank URL hiding the row, and the whole USGS path deleted (~1,700–2,500 lines added, ~4,000 deleted, web only); built and proven on the pilot now, opened at once (the governor, at the integration) and merged once the full archive verifies, with `VITE_NAIP_PMTILES_URL` set on Vercel Production before the merge; the old lake editor loses its aerial (the founder's rule on retiring pages); the July check moves to B05-4; one founder question (F-13, how a date range sits under the switch). **Built and integrated** (2026-11-29, X, N and D, independently reviewed; merged with #210): the date line always one line under the switch (the founder's amended F-13), the rack 10.5rem only while it holds *Winter satellite* or *Summer aerial* (the governor), the USGS path deleted with a guard; D367–D368 minted (proposed as D366–D367)
 
+## Phase B06 — One support lane: email in, replies threaded, and a Feedback button
+⚪ **Scoped** 2026-12-13 · [plan](./phases/B06-support-email-and-feedback.md)
+
+Every way of reaching the people who run Gli lands in the Inbox's Support lane, so no question sits
+in a personal mailbox. Email to the support address arrives through Resend Inbound as a signed
+webhook, is fetched as plain text, and becomes a ticket even when the sender has no account; a
+sender's address is treated as a hint and never as an identity. Staff replies carry a per-ticket
+reply address, so the person's answer joins the same ticket instead of opening another. A Feedback
+button in the skater web app files into the same lane through the existing ticket path. Automated
+and bulk mail never opens a ticket, Gli never answers an email by itself, and every conversation is
+cleared out at the July season switchover. *A skater, or anyone, writes in by email or from the app, and
+any staff member answers from one place.*
+
+#### Owed
+- Resend receiving turned on for the domain, its MX record in DNS, the webhook endpoint and its secret per deployment (the plan's §9.3)
+- `SUPPORT_FROM_EMAIL` on dev, still owed from B01 (backlog row In1), and one real reply sent end to end
+- The privacy notice's three changes (the plan's §10.4), landing with the PR that turns email on
+
+## Phase B07 — The web launch: production, kept apart from dev, without paying twice
+⚪ **Scoped** 2026-12-13 · [plan](./phases/B07-web-launch.md)
+
+The web app opens to the public at `skate.report` on its own production backend, with the phone app
+deferred to early 2027. Production is seeded from a dev snapshot of the derived and curated tables
+and becomes the only environment that fetches, cuts imagery or curates the corpus; dev is refreshed
+from production by a button, so nothing is paid for twice. Each deployment states its tier, dev
+shows an amber banner on every page, and production deploys only from an approved workflow, the
+backend before the website. One per-person limiter covers every function that spends a shared
+quota, since signup is open from the first day. A public home page and privacy page, branded
+sign-in codes and a hardened repository complete it. *Anyone can sign up at the public address, and
+the founder can keep building on dev without risking what they see.*
+
+#### Owed
+- The filtered snapshot import proven on a throwaway backend before production is touched (the plan's §2.2)
+- Paid plans switched on: Convex Professional before the seed, Clerk Pro, Resend Pro by announcement day
+- `support@skate.report` receiving mail before the revised terms and privacy notice merge
+- Google's verification submitted once production is live (`docs/google-oauth-verification.md`)
+- The repository settings in the plan's §9, applied by the founder or on his word
+
 ## Deferred register
 
 Everything deliberately not done, in one place, with what it waits on — grouped by the blocker, since

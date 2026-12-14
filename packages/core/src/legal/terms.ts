@@ -42,7 +42,7 @@ const p = (text: string): TermsBlock => ({ kind: 'p', text });
 const li = (text: string): TermsBlock => ({ kind: 'li', text });
 
 export const TERMS: TermsDocument = {
-  version: '2026-11-24',
+  version: '2026-12-13',
   sections: [
     {
       heading: 'Gli is not a safety authority',
@@ -56,6 +56,13 @@ export const TERMS: TermsDocument = {
         p(
           'Ice changes quickly and unpredictably. Information in the app may be outdated, incomplete, mistaken, or wrong.',
         ),
+        p(
+          'That goes for everything Gli shows you, not only reports: weather, satellite and aerial imagery, depths, maps, hazards, and where people park or get onto the ice. It comes from other skaters and from outside sources, and any of it can be out of date or wrong.',
+        ),
+        p(
+          'A put-in, a parking spot, or a path shown in Gli is not permission to use it. It’s on you to know whether you may be there, and to follow posted rules and the law.',
+        ),
+        p('Gli is not an emergency service. **In an emergency, call 911.**'),
       ],
     },
     {
@@ -65,7 +72,7 @@ export const TERMS: TermsDocument = {
           'Skating on wild ice is inherently dangerous and can result in serious injury or death. You understand and accept those risks, and the risks of related activities.',
         ),
         p(
-          '**You alone decide where and whether to skate, and you do so at your own risk.** To the fullest extent permitted by law, the operator is not liable for any injury, loss, or damage arising from your use of the app or from anything shared through it.',
+          '**You alone decide where and whether to skate, and you do so at your own risk.** To the fullest extent permitted by law, the operator, Gli’s moderators, and the people who contribute to Gli are not liable for any injury, loss, or damage arising from your use of the app or from anything shared through it, **including where it results from their own negligence**.',
         ),
       ],
     },
@@ -96,13 +103,16 @@ export const TERMS: TermsDocument = {
       heading: 'Your content',
       blocks: [
         p(
-          'You keep ownership of what you post. You grant the operator a license to store, display, and share it within the app, according to the visibility settings you choose.',
+          'You keep ownership of what you post. You grant the operator a license to store, display, and share it within the app, and in the emails and notifications Gli sends, according to the visibility settings you choose.',
         ),
         p(
           'You’re responsible for what you post, including photos, and you confirm you have the right to post it.',
         ),
         p(
           'The operator may remove content, and suspend or ban accounts, that break these terms or that the operator believes are harmful to other skaters.',
+        ),
+        p(
+          'If you believe something in Gli copies your work without permission, write to the address in the last section with what it is and where it appears, and it will be reviewed.',
         ),
       ],
     },
@@ -148,17 +158,24 @@ export const TERMS: TermsDocument = {
     {
       heading: 'Changes',
       blocks: [
-        p(
-          'These are interim terms for Gli’s early days, and a full agreement will replace them before any wider launch.',
-        ),
         p('When these terms change, Gli asks you to read and accept them again before you go on.'),
       ],
     },
     {
-      heading: 'Contact',
+      heading: 'The rest',
+      blocks: [
+        p('These terms are governed by the laws of the State of New Hampshire.'),
+        p('If a court finds part of these terms can’t be enforced, the rest still applies.'),
+      ],
+    },
+    {
+      heading: 'Who runs Gli, and contact',
       blocks: [
         p(
-          'Questions about these terms go to Contact Support, in Settings, or to **desk@teaganatwater.com**.',
+          'Gli is run by Teagan Atwater, who these terms call “the operator.” It is a free, volunteer-run project, not a company.',
+        ),
+        p(
+          'Questions about these terms go to Contact Support, in Settings, or to **support@skate.report**.',
         ),
       ],
     },
@@ -182,6 +199,7 @@ export const TERMS_HASHES: Readonly<Record<string, string>> = {
   // in commit 3259ff49e (`git show 3259ff49e:TERMS.md`), whose body between the markers hashes to
   // it. The append-only rule above applies to every line after this one.
   '2026-11-24': 'bf27d966264c1d1aff62c1dc6fa0c19fced9d76749270e2d9eaccb34ea20eae3',
+  '2026-12-13': 'e74a305f93b0e10c2452518229c73f6c025e592bace124c3ceec810e62e6956e',
 };
 
 /**

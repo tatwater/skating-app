@@ -231,6 +231,6 @@ every write in the job shares the same timestamp.
 ## Security & safety issues
 
 - For a **security vulnerability**, please **do not open a public issue** — email the
-  maintainer at desk@teaganatwater.com instead.
+  maintainer at support@skate.report instead.
 - For a **dangerously false ice report** in a running deployment, use the in-app
   flag/report tools (that's what they're for).

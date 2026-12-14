@@ -376,7 +376,7 @@ end to end (`sent: 1`). What was decided, so prod does not re-derive it:
 ```
 pnpm --filter @skating/convex exec convex env set --prod RESEND_API_KEY 're_…'
 pnpm --filter @skating/convex exec convex env set --prod RESEND_FROM_EMAIL 'Great Lakes Ice <gli@skating.teaganatwater.com>'
-pnpm --filter @skating/convex exec convex env set --prod OPERATOR_ALERT_EMAIL 'desk@teaganatwater.com'
+pnpm --filter @skating/convex exec convex env set --prod OPERATOR_ALERT_EMAIL '<a monitored staff address, never the public support address>'
 ```
 
 - [ ] **Use a separate Resend API key for prod**, scoped to *Sending access* only. One key per

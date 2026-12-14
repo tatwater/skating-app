@@ -1,19 +1,17 @@
-# Privacy notice (interim — friends alpha)
+# Privacy notice
 
-**Last updated: 2026-11-24**
-
-> **Status: interim.** This is a plain-language privacy notice for the small,
-> friends-only alpha of this app. It is written to be honest and cover the alpha
-> responsibly, but it is **not** a final, lawyer-reviewed policy — a full legal review
-> is tracked as **Q10** in [`plans/02-open-questions.md`](./plans/02-open-questions.md)
-> and will replace this before any broader launch. It is **not legal advice**.
+**Last updated: 2026-12-14**
 
 This app helps ice skaters share peer reports about ice conditions. Because it's a
 location-based app, it necessarily handles some location data. This notice explains what
 we collect, why, who can see it, and your choices.
 
+Some of it describes Gli's **phone app**, which is in private testing and not yet publicly
+available: the photo library, recorded skates, on-ice mode and push notifications. Those parts
+apply only if you use that app.
+
 ## Who this is
-The app is operated by its founder. Questions or requests: **desk@teaganatwater.com**.
+Gli is run by Teagan Atwater. It is a free, volunteer-run project, not a company. Questions or requests: **support@skate.report**.
 
 ## Age requirement
 You must be **at least 18 years old** to use the app. We collect your **date of birth**
@@ -73,8 +71,7 @@ anyone under 18, and an account cannot be created for one.
   turn it off and the report keeps the water body's name but not the exact spot, and the ends of
   the path are trimmed near the shore. The switch remembers your last choice for the next
   report. If you skated from private property, turn it off, don't publish that track, or turn
-  the community layer off for all your own tracks in Settings. Users under 18 are never
-  included in it.
+  the community layer off for all your own tracks in Settings.
 - **Device location while the map is open** — with your permission, the app reads the phone's
   location to frame the map, work out which water body you are on, and warn you near a
   reported hazard. To work out the water body it sends that position, rounded to roughly
@@ -88,7 +85,7 @@ anyone under 18, and an account cannot be created for one.
   recorded skate to your Strava account on your behalf. We never read activities or data
   from Strava. You control the connection and can disconnect it, which deletes the token we
   hold. Other providers (Garmin, COROS, Polar, Apple Health, Google Health Connect) are not
-  connected in the alpha.
+  connected yet.
 - **Device & diagnostic data** — for crash, error, and performance monitoring (Sentry)
   we collect technical data like app version, device model, OS, and error details, plus
   timing information about how the app performs: how long screens and pages take to
@@ -117,8 +114,7 @@ anyone under 18, and an account cannot be created for one.
   above, where the removals listed there apply.
   **Session replay — recording what you see and do on screen — is switched off**, and
   it is off in the app's own code rather than only in a setting. If it is ever turned
-  on, this notice will be updated first; **it will never record users under 18**, and
-  where it is used it will mask inputs and location data.
+  on, this notice will be updated first; where it is used it will mask inputs and location data.
   The mobile app sends no product analytics at all.
 
 ## The record of what you agreed to
@@ -194,14 +190,19 @@ your acceptance), Cloudflare (map tiles and the
 satellite-imagery archive), OpenRouteService (drive-time and walking routes), Geoapify (address
 suggestions when you type a home address), Open-Meteo and
 the US National Weather Service (weather), Sentry (crash/error), PostHog (website product
-analytics), Resend (email notifications, the copy
-of the terms you accept, and operator email), Expo and Apple/Google (app distribution & push), Google Photos — only when you pick from
+analytics), Resend (sign-in codes, email notifications, the copy
+of the terms you accept, support replies, and operator email), Expo and Apple/Google (app distribution & push), Google Photos — only when you pick from
 it — and — only if you connect it — Strava. Data you push to a fitness provider is also governed by that
 provider's own terms and privacy policy.
 
 ## Retention, deletion, and export
 - You can **export your data** (a JSON bundle of your own content, the records of what you
   agreed to, and your uploaded photos) and **delete your account** at any time.
+- **Deleting one thing you posted** — a report, a post or a comment — takes it out of the app
+  right away, and it can't be brought back, by you or by a moderator. It is kept out of sight for
+  **30 days** and then erased for good. The one exception: if a moderator had acted on it, or
+  someone had flagged it, it is kept as a record of that for as long as the flag is open or the
+  moderator's decision stands, and erased only after. Until it is erased it is part of your data export.
 - When you ask to delete your account, your name, photo, bio, town, home location and email
   are **erased immediately** and your profile disappears from the app. Every bounty you posted
   — open ones included — is **removed** at the same time, since it is a standing request nobody
@@ -238,10 +239,10 @@ Provider secrets and access tokens are held **server-side** and are never shippe
 app. We follow reasonable measures to protect data, but no system is perfectly secure.
 
 ## Changes
-This interim notice will be replaced by a full policy before any broader launch. Material
+Material
 changes will be communicated in-app. A change to this notice alone doesn't ask you to accept
 anything again; each record of your acceptance notes which version of this notice was current.
 A change to the Terms of Use does ask you to read and accept them again.
 
 ## Contact
-Questions, data export, or deletion requests: **desk@teaganatwater.com**.
+Questions, data export, or deletion requests: **support@skate.report**.
