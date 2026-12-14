@@ -1,0 +1,219 @@
+import { describe, expect, it } from 'vitest';
+import { emailText } from './emailText';
+import { decodeEntities } from './entities';
+
+/** A Gmail message's HTML part, as Gmail writes it. */
+const GMAIL_HTML = [
+  '<div dir="ltr"><div>Hi there,</div><div><br></div>',
+  '<div>The lot at the north end is plowed &amp; the gate&#39;s open.</div>',
+  '<div>Thanks,<br>Sam</div></div><br><div class="gmail_quote">',
+  '<div dir="ltr" class="gmail_attr">On Sun, Dec 13, 2026 at 9:41 AM Gli Support &lt;',
+  '<a href="mailto:support@skate.report">support@skate.report</a>&gt; wrote:<br></div>',
+  '<blockquote class="gmail_quote" style="margin:0px 0px 0px 0.8ex">Which lot?</blockquote></div>',
+].join('');
+
+/** An Outlook message's HTML part: a head full of styles, Word's markup, a signature logo. */
+const OUTLOOK_HTML = `<html xmlns:o="urn:schemas-microsoft-com:office:office">
+<head>
+<meta http-equiv="Content-Type" content="text/html; charset=utf-8">
+<title>Re: Lake Morey</title>
+<style><!--
+p.MsoNormal {margin:0in; font-size:11.0pt;}
+--></style>
+<!--[if gte mso 9]><xml><o:shapedefaults v:ext="edit" spidmax="1026" /></xml><![endif]-->
+</head>
+<body lang="EN-US">
+<div class="WordSection1">
+<p class="MsoNormal">The ice by the boat launch looked &#8220;gray&#8221; this morning.<o:p></o:p></p>
+<p class="MsoNormal"><o:p>&nbsp;</o:p></p>
+<p class="MsoNormal">Pat<o:p></o:p></p>
+<p class="MsoNormal"><img width="80" src="cid:image001.png@01DB" alt="Logo"></p>
+</div>
+</body>
+</html>`;
+
+describe('emailText: real mail', () => {
+  it('reads a Gmail message', () => {
+    expect(emailText(GMAIL_HTML)).toBe(
+      [
+        'Hi there,',
+        '',
+        "The lot at the north end is plowed & the gate's open.",
+        'Thanks,',
+        'Sam',
+        '',
+        'On Sun, Dec 13, 2026 at 9:41 AM Gli Support <support@skate.report> wrote:',
+        '',
+        'Which lot?',
+      ].join('\n'),
+    );
+  });
+
+  it('reads an Outlook message: no head, no style, no conditional comment, no logo', () => {
+    expect(emailText(OUTLOOK_HTML)).toBe(
+      'The ice by the boat launch looked “gray” this morning.\n\nPat',
+    );
+  });
+});
+
+describe('emailText: what is removed with its content', () => {
+  it('drops script, style, title, template, noscript, svg, math and comments', () => {
+    const html = [
+      'a<script type="text/javascript">alert("x")</script>',
+      'b<style>p { color: red }</style>',
+      'c<title>T</title>',
+      'd<template><p>T</p></template>',
+      'e<noscript>N</noscript>',
+      'f<svg viewBox="0 0 1 1"><text>S</text></svg>',
+      'g<math><mi>M</mi></math>',
+      'h<!-- C -->i',
+    ].join('');
+    expect(emailText(html)).toBe('abcdefghi');
+  });
+
+  it('ignores a tag inside a script, and a script tag’s case', () => {
+    expect(emailText('a<SCRIPT>document.write("<p>x</p>")</SCRIPT >b')).toBe('ab');
+    expect(emailText('a<script>"</scriptx>" still script</script>b')).toBe('ab');
+  });
+
+  it('lets an unclosed script, style, title, comment or tag take the rest', () => {
+    expect(emailText('a<script>alert(1)')).toBe('a');
+    expect(emailText('a<style>p{}')).toBe('a');
+    expect(emailText('a<title>t')).toBe('a');
+    expect(emailText('a<!-- never closed')).toBe('a');
+    expect(emailText('a<p class="x')).toBe('a');
+    expect(emailText('a<p class=x')).toBe('a');
+    expect(emailText('a<script>x</script')).toBe('a');
+    expect(emailText('a<!doctype')).toBe('a');
+  });
+
+  it('hides everything after an unclosed hidden element, but `<svg/>` hides nothing', () => {
+    expect(emailText('a<template>b')).toBe('a');
+    expect(emailText('a<svg/>b')).toBe('ab');
+    expect(emailText('a<svg><svg></svg>hidden</svg>b')).toBe('ab');
+    expect(emailText('a<svg><script>x</script></svg>b')).toBe('ab');
+    expect(emailText('a</svg>b')).toBe('ab');
+    expect(emailText('a<svg><br><p>x</p></svg>b')).toBe('ab');
+  });
+
+  it('removes the head’s text, and ends the head at its close, the body, or any body tag', () => {
+    expect(emailText('<head>junk</head>hi')).toBe('hi');
+    expect(emailText('<head><meta charset="utf-8">junk<body>hi')).toBe('hi');
+    expect(emailText('<head><style>x</style><div>hi</div>')).toBe('hi');
+    expect(emailText('<head><link rel="x"><title>t</title>junk')).toBe('');
+  });
+
+  it('reads the empty comments and the bogus ones as HTML does', () => {
+    expect(emailText('a<!-->b<!--->c')).toBe('abc');
+    expect(emailText('a<!DOCTYPE html>b<?xml version="1.0"?>c</>d</ x>e')).toBe('abcde');
+    expect(emailText('a<![CDATA[x]]>b')).toBe('ab');
+  });
+});
+
+describe('emailText: structure becomes lines', () => {
+  it('makes paragraphs stand apart and lines break', () => {
+    expect(emailText('<p>one</p><p>two</p>')).toBe('one\n\ntwo');
+    expect(emailText('<div>one</div><div>two</div>')).toBe('one\ntwo');
+    expect(emailText('one<br>two<br/>three<BR />four')).toBe('one\ntwo\nthree\nfour');
+    expect(emailText('<ul><li>a</li><li>b</li></ul>after')).toBe('a\nb\n\nafter');
+    expect(emailText('<h1>Title</h1>body')).toBe('Title\n\nbody');
+    expect(emailText('a<hr>b')).toBe('a\n\nb');
+  });
+
+  it('keeps table cells apart and rows on lines', () => {
+    expect(
+      emailText(
+        '<table><tr><td>Lake</td><td>Morey</td></tr><tr><th>Ice</th><td>gray</td></tr></table>',
+      ),
+    ).toBe('Lake Morey\nIce gray');
+  });
+
+  it('collapses runs of blank lines to one', () => {
+    expect(emailText('a<br><br><br><br>b')).toBe('a\n\nb');
+    expect(emailText('<p></p><p></p>a<p></p><p></p><p></p>b<p></p>')).toBe('a\n\nb');
+  });
+
+  it('collapses whitespace like a browser, except in pre', () => {
+    expect(emailText('  one\n   two \t three  ')).toBe('one two three');
+    expect(emailText('a <b> b </b> c')).toBe('a b c');
+    expect(emailText('<pre>  x\n    y</pre>z')).toBe('x\ny\n\nz');
+    expect(emailText('<pre>a  b</pre>c  d')).toBe('a  b\n\nc d');
+    expect(emailText('</pre>a  b')).toBe('a b');
+  });
+
+  it('reads CR, CRLF and form feed as a browser does', () => {
+    expect(emailText('<pre>a\r\nb\rc</pre>')).toBe('a\nb\nc');
+    expect(emailText('a\fb')).toBe('a b');
+  });
+
+  it('drops other tags and keeps their text, links and images included', () => {
+    expect(
+      emailText('<a href="https://evil.test">click</a> <img src="x" alt="y"> <span>z</span>'),
+    ).toBe('click z');
+    expect(emailText('<a title="x>y" href=\'a>b\'>ok</a>')).toBe('ok');
+    expect(emailText('<a title = "x>y">ok</a>')).toBe('ok');
+    expect(emailText('<p class=a"b>ok</p>')).toBe('ok');
+  });
+});
+
+describe('emailText: text and characters', () => {
+  it('keeps a less-than sign that starts no tag', () => {
+    expect(emailText('2 < 3 and 5 <= 6, <3')).toBe('2 < 3 and 5 <= 6, <3');
+    expect(emailText('a<')).toBe('a<');
+    expect(emailText('a</')).toBe('a</');
+  });
+
+  it('decodes after stripping, so a decoded tag is text and never a tag', () => {
+    expect(emailText('&lt;script&gt;alert(1)&lt;/script&gt;')).toBe('<script>alert(1)</script>');
+    expect(emailText('&lt;b&gt;bold&lt;/b&gt;')).toBe('<b>bold</b>');
+    expect(emailText('&amp;lt;p&amp;gt;')).toBe('&lt;p&gt;');
+  });
+
+  it('removes control characters, raw or numeric', () => {
+    expect(emailText('a\u0000b\u0007c\u007fd')).toBe('abcd');
+    expect(emailText('a&#0;b&#7;c&#x7f;d&#10;e')).toBe('abcde');
+  });
+
+  it('is empty for nothing, whitespace or a non-string', () => {
+    expect(emailText('')).toBe('');
+    expect(emailText(' \n\t ')).toBe('');
+    expect(emailText('<p> </p>')).toBe('');
+    expect(emailText(undefined as unknown as string)).toBe('');
+  });
+});
+
+describe('decodeEntities', () => {
+  it('decodes the named set, case-sensitively, only with a semicolon', () => {
+    expect(decodeEntities('&amp;&lt;&gt;&quot;&apos;')).toBe('&<>"\'');
+    expect(decodeEntities('&nbsp;&mdash;&hellip;&rsquo;&eacute;&Ouml;&aring;&shy;')).toBe(
+      ' —…’éÖå',
+    );
+    expect(decodeEntities('&amp &AMP; &bogus; &constructor; &valueOf; &;')).toBe(
+      '&amp &AMP; &bogus; &constructor; &valueOf; &;',
+    );
+    expect(decodeEntities('&verylongname;')).toBe('&verylongname;');
+  });
+
+  it('decodes numbers, decimal and hex, with or without the semicolon', () => {
+    expect(decodeEntities('&#39;&#x2019;&#X201C;&#65&#x41;')).toBe("'’“AA");
+    expect(decodeEntities('&#x1F6FC;')).toBe('\u{1f6fc}');
+    expect(decodeEntities('&#0000065;')).toBe('A');
+  });
+
+  it('reads 128–159 as Windows-1252, as browsers do, and drops its holes', () => {
+    expect(decodeEntities('&#146;&#150;&#128;')).toBe('’–€');
+    expect(decodeEntities('a&#129;&#141;&#143;&#144;&#157;b')).toBe('ab');
+  });
+
+  it('drops controls, surrogates, zero and anything past U+10FFFF', () => {
+    expect(decodeEntities('a&#1;&#31;&#127;&#xD800;&#xDFFF;&#0;&#x110000;&#99999999999;b')).toBe(
+      'ab',
+    );
+  });
+
+  it('leaves a reference with no number as typed', () => {
+    expect(decodeEntities('&#;&#x;&#xg;&#a')).toBe('&#;&#x;&#xg;&#a');
+    expect(decodeEntities('a&')).toBe('a&');
+    expect(decodeEntities('plain')).toBe('plain');
+  });
+});

@@ -1,0 +1,87 @@
+/**
+ * **Who sent it: a person, or a machine** (B06, plan §6.1; D432). Gli never answers an email by
+ * itself, and a newsletter, a bounce or an out-of-office never opens a ticket; with a ticket's token,
+ * a bounce joins the thread (and reopens it) and an auto-reply joins folded. Every marker below is
+ * enough on its own, whatever else the headers hold.
+ */
+
+import { emailKeyOf, parseEmailAddress } from './address';
+
+export type InboundClass = 'person' | 'bounce' | 'autoReply' | 'bulk';
+
+/** Local parts a delivery failure is sent from. `bounce…` (`bounces+123@`) is matched by prefix. */
+const BOUNCE_SENDERS = new Set(['mailer-daemon', 'postmaster']);
+
+/** Local parts that announce nobody reads replies. */
+const NO_REPLY_SENDERS = new Set(['no-reply', 'noreply', 'donotreply', 'do-not-reply']);
+
+/** `precedence` values a list or bulk sender sets. */
+const BULK_PRECEDENCE = new Set(['bulk', 'junk', 'list']);
+
+/** Headers whose presence alone marks a list. */
+const LIST_HEADERS = new Set(['list-id', 'list-unsubscribe']);
+
+/** Headers whose presence alone marks an automatic reply. */
+const AUTO_REPLY_HEADERS = new Set(['x-auto-response-suppress', 'x-autoreply', 'x-autorespond']);
+
+/** A header value's first token, before any `;` parameter, trimmed and lowercased. */
+function firstToken(value: string): string {
+  const semi = value.indexOf(';');
+  return (semi < 0 ? value : value.slice(0, semi)).trim().toLowerCase();
+}
+
+/** The sender's local part, lowercased — the whole value when it has no `@` (`MAILER-DAEMON`). */
+function senderLocal(from: string): string {
+  const email = parseEmailAddress(from)?.email ?? emailKeyOf(from);
+  const at = email.lastIndexOf('@');
+  return at < 0 ? email : email.slice(0, at);
+}
+
+/**
+ * A received email's class, from its headers (names matched however they are cased and padded,
+ * values trimmed; a repeated header's every value is read) and its `From`:
+ *
+ * - `bounce`: a `content-type` of `multipart/report`, an empty `return-path` (`<>` or nothing), or a
+ *   sender whose local part is `mailer-daemon` or `postmaster` or starts with `bounce`;
+ * - `bulk`: a `precedence` of `bulk`, `junk` or `list`, or a `list-id` or `list-unsubscribe` header;
+ * - `autoReply`: `auto-submitted` present and not `no`, `x-auto-response-suppress`, `x-autoreply` or
+ *   `x-autorespond` present, or a sender whose local part is `no-reply`, `noreply`, `donotreply` or
+ *   `do-not-reply`;
+ * - `person` otherwise.
+ *
+ * When several hold, bounce wins, then bulk, then autoReply. Never throws, whatever it is handed.
+ */
+export function inboundClass(
+  headers: Readonly<Record<string, string | undefined>>,
+  from: string,
+): InboundClass {
+  let bounce = false;
+  let bulk = false;
+  let autoReply = false;
+
+  const local = senderLocal(from);
+  if (BOUNCE_SENDERS.has(local) || local.startsWith('bounce')) bounce = true;
+  if (NO_REPLY_SENDERS.has(local)) autoReply = true;
+
+  const entries = headers !== null && typeof headers === 'object' ? Object.entries(headers) : [];
+  for (const [rawName, rawValue] of entries) {
+    const name = rawName.trim().toLowerCase();
+    const values: unknown[] = Array.isArray(rawValue) ? rawValue : [rawValue];
+    for (const v of values) {
+      if (typeof v !== 'string') continue;
+      const value = v.trim();
+      if (name === 'content-type' && firstToken(value) === 'multipart/report') bounce = true;
+      else if (name === 'return-path' && (value === '' || value.replace(/\s/g, '') === '<>')) {
+        bounce = true;
+      } else if (name === 'precedence' && BULK_PRECEDENCE.has(firstToken(value))) bulk = true;
+      else if (LIST_HEADERS.has(name)) bulk = true;
+      else if (name === 'auto-submitted' && firstToken(value) !== 'no') autoReply = true;
+      else if (AUTO_REPLY_HEADERS.has(name)) autoReply = true;
+    }
+  }
+
+  if (bounce) return 'bounce';
+  if (bulk) return 'bulk';
+  if (autoReply) return 'autoReply';
+  return 'person';
+}
