@@ -46,8 +46,8 @@ describe('the committed hash', () => {
 });
 
 describe('the text', () => {
-  it('is ten sections, as reviewed, each with something in it', () => {
-    expect(TERMS.sections).toHaveLength(10);
+  it('is eleven sections, as reviewed, each with something in it', () => {
+    expect(TERMS.sections).toHaveLength(11);
     expect(TERMS.version).toMatch(/^\d{4}-\d{2}-\d{2}$/);
     for (const section of TERMS.sections) {
       expect(section.heading.trim()).toBe(section.heading);
@@ -79,7 +79,7 @@ describe('the text', () => {
       'suspend or ban accounts',
       'OpenStreetMap',
       'Clerk',
-      'desk@teaganatwater.com',
+      'support@skate.report',
       // The conduct rules the dropped Code of Conduct reference stood for, written in (D295).
       'otherwise inappropriate content',
       'harmful to other skaters',
