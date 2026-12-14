@@ -268,11 +268,15 @@ export const GLOBAL_CAP_ALERT = {
   ],
 } as const;
 
-/** The staff email when an email couldn't be brought in. It names no sender. */
+/**
+ * The staff email when an email couldn't be brought in. It names no sender, and no number of tries:
+ * an email is given up after its three, after six hours of rate limits, or at once when the
+ * deployment has no inbound key, and the words are true of each.
+ */
 export const FETCH_FAILED_ALERT = {
   subject: 'An email to support couldn’t be brought in',
   lines: [
-    `An email sent to the support address couldn’t be fetched after ${INBOUND_FETCH_ATTEMPTS} tries, so it isn’t in the Inbox.`,
+    'An email sent to the support address couldn’t be fetched, so it isn’t in the Inbox.',
     'The mail provider keeps it for 30 days, so it can still be read and answered from there.',
     'If more fail today, this is the only email about them.',
   ],

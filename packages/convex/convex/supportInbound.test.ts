@@ -1397,32 +1397,70 @@ describe('the fetch and its watch', () => {
     expect(mailed.filter((m) => m.subject === FETCH_FAILED_ALERT.subject)).toEqual([]);
   });
 
-  test('an id the provider doesn’t have is given up at once', async () => {
+  test('a 404 gets the ordinary tries: an email not readable yet is filed by the next one', async () => {
     const t = await world();
     const emailId = nextId();
+    answerWith(emailId, {}, [fails(404)]);
     await deliver(t, { emailId });
     await runDue(t, NOW);
-    expect(await ledgerRow(t, emailId)).toMatchObject({
+    expect(await ledgerRow(t, emailId)).toMatchObject({ outcome: 'pending', attempts: 1 });
+    await runDue(t, NOW + STEP);
+    expect(await ledgerRow(t, emailId)).toMatchObject({ outcome: 'ticket', attempts: 2 });
+    // One the provider never has is given up after its tries, like any failure.
+    const never = nextId();
+    await deliver(t, { emailId: never });
+    await runDue(t, NOW + 5 * STEP);
+    expect(await ledgerRow(t, never)).toMatchObject({
       outcome: 'dropped',
       dropWhy: 'fetchFailed',
+      attempts: INBOUND_FETCH_ATTEMPTS,
     });
-    expect(fetches).toHaveLength(1);
-    await runDue(t, NOW + 3 * STEP);
-    expect(fetches).toHaveLength(1);
+    expect(fetches.filter((f) => f.id === never)).toHaveLength(INBOUND_FETCH_ATTEMPTS);
   });
 
-  test('with no inbound key nothing is fetched; the watch drops it after its tries', async () => {
+  test('with no inbound key nothing is fetched and the email is given up at once, staff told', async () => {
     const t = await world();
     keyState.set = false;
     const emailId = nextId();
     answerWith(emailId);
     await deliver(t, { emailId });
-    await runDue(t, NOW + 3 * STEP);
+    await runDue(t, NOW);
     expect(await ledgerRow(t, emailId)).toMatchObject({
+      outcome: 'dropped',
+      dropWhy: 'fetchFailed',
+      attempts: 1,
+    });
+    expect(fetches).toEqual([]);
+    expect(mailed.filter((m) => m.subject === FETCH_FAILED_ALERT.subject)).toHaveLength(1);
+    // Its watch finds nothing to do.
+    await runDue(t, NOW + 3 * STEP);
+    expect(await ledgerRow(t, emailId)).toMatchObject({ attempts: 1 });
+  });
+
+  test('an id that can never be put in a URL is given up at once', async () => {
+    const t = await world();
+    const inboundId = await ledgerAt(t, {
+      emailId: 'not/an/id',
+      fromEmail: 'sam@example.test',
+      receivedAt: NOW,
+      outcome: 'pending',
+      attempts: 0,
+    });
+    await t.action(internal.supportInbound.ingest, { inboundId });
+    expect(await t.run((ctx) => ctx.db.get(inboundId))).toMatchObject({
       outcome: 'dropped',
       dropWhy: 'fetchFailed',
     });
     expect(fetches).toEqual([]);
+  });
+
+  test('the staff email names no number of tries: it is true however the email was given up', () => {
+    const words = [FETCH_FAILED_ALERT.subject, ...FETCH_FAILED_ALERT.lines].join(' ');
+    expect(words).not.toMatch(/\btr(y|ies)\b/i);
+    expect(words).not.toMatch(/\b\d+ times\b/);
+    expect(FETCH_FAILED_ALERT.lines[0]).toBe(
+      'An email sent to the support address couldn’t be fetched, so it isn’t in the Inbox.',
+    );
   });
 
   test('a filing for a row no longer pending changes nothing; a claim on one fetches nothing', async () => {

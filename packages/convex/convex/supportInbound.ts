@@ -69,7 +69,10 @@ export const defer = internalMutation({
   handler: (ctx, args) => deferFetch(ctx, args),
 });
 
-/** An email the provider can never give us (no such id): dropped now rather than at its watch. */
+/**
+ * An email no later try can bring in (an id that isn't one, or no inbound key on the deployment):
+ * dropped now rather than at its watch.
+ */
 export const giveUp = internalMutation({
   args: { inboundId: v.id('supportInbound') },
   handler: async (ctx, { inboundId }): Promise<null> => {
@@ -82,9 +85,9 @@ export const giveUp = internalMutation({
 /**
  * **Bring one email in**: claim it, fetch its body with the inbound key, reduce it to text and file
  * it. An answer too large to read is filed from the ledger's metadata. A fetch that fails is left
- * `pending` for its watch to try again — except an id that can never be fetched (`badId`) or a
- * deployment with no inbound key (`unconfigured`), given up at once — and a rate-limited one, put
- * off without spending a try. `round` is the watch's round this fetch belongs to (absent: the first);
+ * `pending` for its watch to try again (a 404 too: the email may not be readable yet) — except an id
+ * that can never be fetched (`badId`) or a deployment with no inbound key (`unconfigured`), given up
+ * at once — and a rate-limited one, put off without spending a try. `round` is the watch's round this fetch belongs to (absent: the first);
  * `gen` its generation (absent: never put off). Logs carry outcomes and error classes only.
  */
 export const ingest = internalAction({
@@ -123,7 +126,14 @@ export const ingest = internalAction({
       console.log(`support inbound: rate limited (${out})`);
       return null;
     }
-    if (got.error === 'notFound' || got.error === 'badId') {
+    // Given up at once only when no later try could differ. `badId`: an id that can't be put in a
+    // URL never will be. `unconfigured`: with no inbound key on the deployment nothing can be fetched
+    // until someone sets one, so waiting fifteen minutes only delays the news; the row is dropped
+    // (`fetchFailed`) and staff are told the email isn't in the Inbox and that the mail provider still
+    // has it. A redelivery of the same email is then a duplicate, so it is read at the provider, not
+    // brought in later. Everything else — a 404 included, since a just-received email may not be
+    // readable yet when the webhook fires — is left `pending` for the watch's next try.
+    if (got.error === 'badId' || got.error === 'unconfigured') {
       await ctx.runMutation(internal.supportInbound.giveUp, { inboundId });
     }
     return null;
