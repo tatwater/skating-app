@@ -1,7 +1,8 @@
 /**
- * **Machinery › Retention's shared facts** (B01-8g-1, D375–D380): its thirteen crons in the board's
- * three groups, what each reports, the six one-page prunes that now continue themselves, the five
- * daily sweeps' fixed UTC times, and the account deletion chain's seven stages.
+ * **Machinery › Retention's shared facts** (B01-8g-1, D375–D380): its fourteen crons (the support
+ * email ledger's purge joined in B06-2) in the board's three groups, what each reports, the six
+ * one-page prunes that now continue themselves, the daily sweeps' fixed UTC times, and the account
+ * deletion chain's seven stages.
  *
  * The server's reports, the day rollup and the page read these, so neither side can disagree on a
  * count's name or a cron's group. The Convex package's tests hold them to the registry
@@ -27,6 +28,7 @@ export const RETENTION_JOBS = [
   'purge last season notifications',
   'purge removed photos',
   'sweep photo files',
+  'purge support email ledger',
   'expire bounties',
   'expire access alerts',
 ] as const;
@@ -48,6 +50,7 @@ export const RETENTION_GROUPS: readonly FamilyCronGroup<RetentionJob>[] = [
       'purge last season notifications',
       'purge removed photos',
       'sweep photo files',
+      'purge support email ledger',
     ],
   },
   { id: 'markedExpired', jobs: ['expire bounties', 'expire access alerts'] },
@@ -87,6 +90,7 @@ export const RETENTION_COUNTS: Readonly<Record<RetentionJob, CronCountSpec>> = {
     keys: ['reconciled', 'deleted', 'passes'],
     changed: ['reconciled', 'deleted'],
   },
+  'purge support email ledger': { keys: ['deleted', 'passes'], changed: ['deleted'] },
   'expire bounties': { keys: ['expired', 'passes'], changed: ['expired'] },
   'expire access alerts': { keys: ['expired', 'seasonExpired', 'passes'], changed: ['expired'] },
 };
@@ -107,8 +111,8 @@ export const RETENTION_CHAINED = [
 export type RetentionChainedJob = (typeof RETENTION_CHAINED)[number];
 
 /**
- * **The five daily sweeps' fixed UTC times** (the founder's ruling R4, D379; were 24-hour intervals
- * from the deploy's phase). 06:00–06:40 UTC (1:00–1:40 Eastern in winter): an hour after the weekly
+ * **The daily sweeps' fixed UTC times** (the founder's ruling R4, D379; were 24-hour intervals
+ * from the deploy's phase; the support email ledger's purge joined at 06:45 in B06-2). 06:00–06:40 UTC (1:00–1:40 Eastern in winter): an hour after the weekly
  * 05:00 corpus-wide walks, before the 07:00 and 07:15 weather appends, clear of 09:40–11:30's fixed
  * jobs, ten minutes apart; *sweep photo files* last, since the three before it leave files on its
  * ledger. The registry's entries must equal these (a Convex package test).
@@ -119,6 +123,8 @@ export const RETENTION_DAILY_TIMES = {
   'purge removed photos': { hourUTC: 6, minuteUTC: 20 },
   'sweep orphan photos': { hourUTC: 6, minuteUTC: 30 },
   'sweep photo files': { hourUTC: 6, minuteUTC: 40 },
+  // B06-2: the support email ledger's 30 days, after the photo sweeps and before Analytics' 06:50.
+  'purge support email ledger': { hourUTC: 6, minuteUTC: 45 },
 } as const satisfies Partial<Record<RetentionJob, { hourUTC: number; minuteUTC: number }>>;
 
 /**

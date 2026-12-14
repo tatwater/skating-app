@@ -1268,6 +1268,26 @@ export const CRON_JOBS: readonly CronJobEntry[] = [
     record: 'every',
   },
 
+  // ── B06-2: the support email ledger ─────────────────────────────────────────────────────────────
+
+  /**
+   * The ledger of email received at the support address (`supportInbound`) keeps metadata and a
+   * sender's address for the 30 days the mail provider keeps the email itself, then goes: daily at
+   * **06:45 UTC** (core's `RETENTION_DAILY_TIMES`), after the photo sweeps and before Analytics'
+   * 06:50 prune, a page at a time and self-continuing (`supportInbound.purgeLedger`). A row's ticket
+   * stays: the ledger is about an email, the ticket is the conversation.
+   */
+  {
+    name: 'purge support email ledger',
+    schedule: { daily: RETENTION_DAILY_TIMES['purge support email ledger'] },
+    kind: 'mutation',
+    fn: internal.supportInbound.purgeLedger,
+    args: {},
+    pipeline: 'hygiene',
+    retention: CRON_RETENTION,
+    record: 'every',
+  },
+
   // ── B01-8b: the cron backbone's own retention (D343, D347) ──────────────────────────────────────
 
   /**

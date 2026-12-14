@@ -1,0 +1,243 @@
+/**
+ * **Fetching a received email** (B06-2, plan §3.4; D437) — the one reader of the inbound key.
+ *
+ * The key is an **All Access** Resend key (Resend offers nothing narrower that can read received
+ * mail), so it could also send, delete domains and make more keys; and dev and production share one
+ * account, so it can fetch any email received on it. It is therefore fenced: this module is the only
+ * file that names it (`packages/guards`' `inboundKeyReader.test.ts`), it reads it in one place as a
+ * plain member read, and it exposes one thing — {@link fetchReceivedEmail}: `GET` one received email
+ * by a validated id. No function here sends, lists, or takes a URL or a path.
+ *
+ * **Nothing leaves with the key.** An error is a class (`unconfigured`, `badId`, `notFound`,
+ * `rateLimited`, `http`, `network`, `malformed`, `tooLarge`) with at most a status and a wait — never
+ * the key, a header's value or a byte of the response. The caller logs classes only.
+ *
+ * **What Resend's docs say the answer holds** (read 2026-12-14,
+ * https://resend.com/docs/api-reference/emails/retrieve-received-email): `from` (string), `subject`,
+ * `text` and `html` (each a string or `null`), `headers` (an object), `message_id`, an
+ * `authentication` object whose `dmarc` is `pass`, `fail`, `gray`, `processing_failed` or `unknown`
+ * (or the object `null`, for mail received before it existed), and `attachments` (`filename`,
+ * `content_type`, `content_disposition`, `content_id`, `size`). Everything is read as if any of it
+ * could be missing or the wrong type, since the first real delivery is what proves the shape.
+ */
+
+import type { ReceivedAttachment } from '@skating/core';
+import { INBOUND_FETCH_MAX_BYTES } from '@skating/core';
+import { isEmailId } from './resendWebhook';
+
+/** The receiving API's base; the id is appended, encoded, after validation. */
+const RECEIVING = 'https://api.resend.com/emails/receiving/';
+/** How long one fetch may take before it is abandoned as a network failure. */
+const FETCH_TIMEOUT_MS = 30_000;
+/** The most headers kept from an answer, and the longest value: a header block is never this big. */
+const MAX_HEADERS = 400;
+const MAX_HEADER_VALUE = 16_384;
+/** The most attachments read from an answer; the ticket lists ten at most. */
+const MAX_ATTACHMENTS_READ = 50;
+
+/** A DMARC result as a ticket stores it: anything but exactly `pass` or `fail` is `unknown`. */
+export type DmarcResult = 'pass' | 'fail' | 'unknown';
+
+/** A received email, as much of it as the ingest uses. HTML is here to be turned to text, never kept. */
+export type ReceivedEmail = {
+  text: string | null;
+  html: string | null;
+  /** Lowercase names; a repeated header keeps every value, in order. */
+  headers: Record<string, string | string[]>;
+  subject: string | null;
+  from: string | null;
+  messageId: string | null;
+  dmarc: DmarcResult;
+  attachments: ReceivedAttachment[];
+};
+
+/** Why a fetch didn't bring an email in: classes only. */
+export type ReceivedFetchError =
+  | { error: 'unconfigured' }
+  | { error: 'badId' }
+  | { error: 'notFound' }
+  | { error: 'rateLimited'; retryAfterMs: number | null }
+  | { error: 'http'; status: number }
+  | { error: 'network' }
+  | { error: 'malformed' }
+  | { error: 'tooLarge' };
+
+export type ReceivedFetch =
+  | ({ ok: true } & { email: ReceivedEmail })
+  | ({ ok: false } & ReceivedFetchError);
+
+/** A JSON object's field as a string, or `null`. */
+function str(o: Record<string, unknown>, key: string): string | null {
+  const v = o[key];
+  return typeof v === 'string' ? v : null;
+}
+
+/** `authentication.dmarc`, exactly `pass` or `fail`, else `unknown` (`gray`, a failure, absent). */
+export function dmarcOf(authentication: unknown): DmarcResult {
+  if (authentication === null || typeof authentication !== 'object') return 'unknown';
+  const dmarc = (authentication as Record<string, unknown>).dmarc;
+  return dmarc === 'pass' || dmarc === 'fail' ? dmarc : 'unknown';
+}
+
+/** The headers object, names lowercased and trimmed, string values (or lists of them) only, bounded. */
+function headersOf(raw: unknown): Record<string, string | string[]> {
+  const out: Record<string, string | string[]> = {};
+  if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) return out;
+  let n = 0;
+  for (const [name, value] of Object.entries(raw as Record<string, unknown>)) {
+    if (n >= MAX_HEADERS) break;
+    const key = name.trim().toLowerCase();
+    if (key === '' || key === '__proto__') continue;
+    const values = (Array.isArray(value) ? value : [value]).filter(
+      (v): v is string => typeof v === 'string' && v.length <= MAX_HEADER_VALUE,
+    );
+    if (values.length === 0) continue;
+    const prior = out[key];
+    const all =
+      prior === undefined ? values : [...(Array.isArray(prior) ? prior : [prior]), ...values];
+    out[key] = all.length === 1 ? (all[0] as string) : all;
+    n++;
+  }
+  return out;
+}
+
+/** The attachment list, as `droppedAttachments` reads it. */
+function attachmentsOf(raw: unknown): ReceivedAttachment[] {
+  if (!Array.isArray(raw)) return [];
+  const out: ReceivedAttachment[] = [];
+  for (const item of raw.slice(0, MAX_ATTACHMENTS_READ)) {
+    if (item === null || typeof item !== 'object') continue;
+    const a = item as Record<string, unknown>;
+    out.push({
+      filename: str(a, 'filename'),
+      contentType: str(a, 'content_type'),
+      size: typeof a.size === 'number' ? a.size : null,
+      contentDisposition: str(a, 'content_disposition'),
+    });
+  }
+  return out;
+}
+
+/** A parsed answer as a {@link ReceivedEmail}, or `null` when it is not a JSON object. */
+export function parseReceivedEmail(json: unknown): ReceivedEmail | null {
+  if (json === null || typeof json !== 'object' || Array.isArray(json)) return null;
+  const o = json as Record<string, unknown>;
+  return {
+    text: str(o, 'text'),
+    html: str(o, 'html'),
+    headers: headersOf(o.headers),
+    subject: str(o, 'subject'),
+    from: str(o, 'from'),
+    messageId: str(o, 'message_id'),
+    dmarc: dmarcOf(o.authentication),
+    attachments: attachmentsOf(o.attachments),
+  };
+}
+
+/** `Retry-After` in ms: whole seconds, or an HTTP date; `null` when absent or unreadable. */
+function retryAfterMs(value: string | null, now: number): number | null {
+  if (value === null) return null;
+  const seconds = Number(value.trim());
+  if (Number.isFinite(seconds) && seconds >= 0) return Math.round(seconds * 1000);
+  const at = Date.parse(value);
+  return Number.isNaN(at) ? null : Math.max(0, at - now);
+}
+
+/**
+ * The answer's body as text, never reading past {@link INBOUND_FETCH_MAX_BYTES}: a `Content-Length`
+ * over it stops before reading, and a stream that runs past it is canceled. `null` past the cap.
+ */
+async function boundedText(response: Response): Promise<string | null> {
+  const declared = Number(response.headers.get('content-length'));
+  if (Number.isFinite(declared) && declared > INBOUND_FETCH_MAX_BYTES) {
+    await response.body?.cancel().catch(() => undefined);
+    return null;
+  }
+  const body = response.body;
+  if (body === null) return '';
+  const reader = body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    total += value.byteLength;
+    if (total > INBOUND_FETCH_MAX_BYTES) {
+      await reader.cancel().catch(() => undefined);
+      return null;
+    }
+    chunks.push(value);
+  }
+  const bytes = new Uint8Array(total);
+  let at = 0;
+  for (const c of chunks) {
+    bytes.set(c, at);
+    at += c.byteLength;
+  }
+  return new TextDecoder().decode(bytes);
+}
+
+/** The inbound key, read here and nowhere else (the module's head). */
+function inboundKey(): string | undefined {
+  return process.env.RESEND_INBOUND_API_KEY;
+}
+
+/**
+ * **One received email, by its provider id**: `GET /emails/receiving/{id}?html_format=cid` (inline
+ * images stay `cid:` references, never base64 in the answer), with the inbound key. The id is
+ * validated before it is put in the URL (it comes from a verified webhook, and is still checked).
+ * Never throws: every failure is a {@link ReceivedFetchError} class.
+ *
+ * `key` defaults to the deployment's inbound key; a test passes a placeholder rather than set the
+ * variable, so no other file names it.
+ */
+export async function fetchReceivedEmail(
+  emailId: string,
+  key: string | undefined = inboundKey(),
+): Promise<ReceivedFetch> {
+  if (!key) return { ok: false, error: 'unconfigured' };
+  if (!isEmailId(emailId)) return { ok: false, error: 'badId' };
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
+  try {
+    let response: Response;
+    try {
+      response = await fetch(`${RECEIVING}${encodeURIComponent(emailId)}?html_format=cid`, {
+        method: 'GET',
+        headers: { Authorization: `Bearer ${key}`, Accept: 'application/json' },
+        signal: controller.signal,
+      });
+    } catch {
+      return { ok: false, error: 'network' };
+    }
+    if (!response.ok) {
+      await response.body?.cancel().catch(() => undefined);
+      if (response.status === 404) return { ok: false, error: 'notFound' };
+      if (response.status === 429) {
+        return {
+          ok: false,
+          error: 'rateLimited',
+          retryAfterMs: retryAfterMs(response.headers.get('retry-after'), Date.now()),
+        };
+      }
+      return { ok: false, error: 'http', status: response.status };
+    }
+    let text: string | null;
+    try {
+      text = await boundedText(response);
+    } catch {
+      return { ok: false, error: 'network' };
+    }
+    if (text === null) return { ok: false, error: 'tooLarge' };
+    let json: unknown;
+    try {
+      json = JSON.parse(text);
+    } catch {
+      return { ok: false, error: 'malformed' };
+    }
+    const email = parseReceivedEmail(json);
+    return email === null ? { ok: false, error: 'malformed' } : { ok: true, email };
+  } finally {
+    clearTimeout(timer);
+  }
+}

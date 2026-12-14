@@ -29,6 +29,7 @@ import { httpRouter } from 'convex/server';
 import { internal } from './_generated/api';
 import { type ActionCtx, httpAction } from './_generated/server';
 import { ClerkWebhookError, type ClerkWebhookEvent, verifyClerkWebhook } from './lib/clerkWebhook';
+import { receiveResendInbound } from './lib/supportInboundRoute';
 import { OAUTH_STATE_TTL_SECONDS, stravaAuthorizeUrl } from './strava';
 
 const http = httpRouter();
@@ -138,6 +139,19 @@ http.route({
     }
     return new Response(null, { status: 200 });
   }),
+});
+
+/**
+ * Resend's inbound webhook (B06-2, D431): every email the support address receives, signed. Verified,
+ * routed to this deployment's own support address or ignored with nothing stored, and accepted once
+ * into the ledger — the fetch runs later, scheduled — in `lib/supportInboundRoute.ts`. Registering
+ * the endpoint (subscribed to `email.received` only) and its secret is per deployment — see
+ * `plans/05-accounts-and-credentials.md` § 2a.
+ */
+http.route({
+  path: '/resend-inbound',
+  method: 'POST',
+  handler: httpAction(receiveResendInbound),
 });
 
 /** Escape text destined for the fallback page's HTML. */

@@ -29,6 +29,11 @@ const CONVEX = resolve(__dirname, '../../convex/convex');
 const MESSAGE_WRITERS: Record<string, string> = {
   'lib/supportThread.ts:insertStaffMessage':
     'a staffer’s note or reply (`support.addNote`, `support.reply`), its author asserted',
+  // Email in (B06-2): neither writes a note or a reply. Each writes an `inbound` message, which has
+  // no author — the sender's address is on it instead.
+  'lib/supportInbound.ts:joinTicket': 'an emailed answer joining its ticket (`inbound`, no author)',
+  'lib/supportInbound.ts:openTicket':
+    'an emailed ticket’s opening message, its full text (`inbound`, `opening`, no author)',
 };
 
 function sources(dir: string): string[] {

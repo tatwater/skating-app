@@ -1,0 +1,599 @@
+/**
+ * **Email in: accepting, filing and the watch** (B06-2, plan §3.3–§3.4, §5.2–§5.3, §6; D428, D430–D432).
+ * The registered functions are `convex/supportInbound.ts`; this is what they run.
+ *
+ * - **Accept** (`acceptInbound`, from the webhook): one ledger row per email id — a row that exists
+ *   is a retry, answered "already have it" with nothing scheduled — the sender parsed, our own
+ *   domains refused, and every cap that needs no body applied, before anything is fetched. A pending
+ *   row gets its fetch and its watch.
+ * - **File** (`fileInbound`, from the fetch): the row re-read (still `pending`, or nothing happens),
+ *   then the token, then the message chain, then a new ticket; automated mail never opens one; the
+ *   caps that depend on joining or opening are checked again, finally.
+ * - **The watch** (`watchInbound`): a scheduled action runs at most once, so a fetch that dies is
+ *   tried again, three times five minutes apart, then dropped (`fetchFailed`) with one staff alert.
+ *
+ * **Nothing here scales with user data.** Each mutation writes at most one ticket and its opening
+ * message or one message, one ledger row or patch, one audit row (the automatic reopen) and one Inbox
+ * item change, and reads bounded pages: the sender's day (≤ 20 rows), the ticket's day (≤ 20), the
+ * day's tickets and pending rows (≤ 150 each), and ten message ids of the chain (≤ 3 rows each). So
+ * there is no large write to prove; the real-backend proof drives these at their caps.
+ *
+ * **Logs carry outcomes and classes only** — never an address, a name, a subject or a word. An inbound
+ * email writes no `moderationActions` row, except the automatic reopen's, which has no actor.
+ */
+
+import {
+  cleanSubject,
+  type DroppedAttachment,
+  droppedAttachments,
+  EMAIL_AUTH_RESULTS,
+  INBOUND_ATTACHMENTS_ONLY_BODY,
+  INBOUND_DAY_MS,
+  INBOUND_EMAILS_PER_SENDER_DAY,
+  INBOUND_FETCH_ATTEMPTS,
+  INBOUND_HOUR_MS,
+  INBOUND_NEW_TICKETS_PER_SENDER_HOUR,
+  INBOUND_PER_TICKET_DAY,
+  INBOUND_PER_TICKET_TOTAL,
+  INBOUND_RETRY_MS,
+  INBOUND_TICKETS_PER_DAY,
+  INBOUND_TOO_LARGE_BODY,
+  type InboundClass,
+  inboundBody,
+  inboundClass,
+  isOwnDomain,
+  isThreadToken,
+  MAX_EMAIL_REFERENCES,
+  mergeReferences,
+  mintThreadToken,
+  openingExcerpt,
+  parseEmailAddress,
+  parseReferences,
+  type SupportInboundDropReason,
+  storedMessageId,
+} from '@skating/core';
+import { type Infer, v } from 'convex/values';
+import { internal } from '../_generated/api';
+import type { Doc, Id } from '../_generated/dataModel';
+import type { MutationCtx } from '../_generated/server';
+import { RESEND_PROVIDER, recordApiCall } from './apiMeter';
+import { firstToday } from './dailyThrottle';
+import { fileMember, ticketSource } from './inboxItems';
+import type { ReceivedEmail } from './resendInbound';
+import { noteNewSupportTicket, SUPPORT_LANE_PATH } from './supportDigest';
+import {
+  EMAILED_TICKET_CATEGORY,
+  inboundByEmailId,
+  inboundByMessageId,
+  inboundFromSince,
+  inboundOfTicket,
+  inboundWithOutcomeSince,
+  ticketByThreadToken,
+} from './supportLookups';
+import { reopenTicketImpl } from './supportWrites';
+import { droppedAttachment, literals } from './validators';
+
+// ── Accept ───────────────────────────────────────────────────────────────────────────────────────
+
+/** What the webhook hands accept: metadata only — never a subject, never a word of the body. */
+export const acceptArgs = {
+  emailId: v.string(),
+  /** The `from` value as the provider gave it. */
+  from: v.string(),
+  messageId: v.union(v.string(), v.null()),
+  /** The well-formed reply token a recipient carried (`inboundRoute`), or `null`. */
+  token: v.union(v.string(), v.null()),
+  /** A recipient carried this deployment's token tag with no well-formed token in it. */
+  strayTag: v.boolean(),
+};
+export type AcceptArgs = Infer<ReturnType<typeof v.object<typeof acceptArgs>>>;
+
+export type AcceptOutcome =
+  | { outcome: 'duplicate' }
+  | { outcome: 'pending' }
+  | { outcome: 'dropped'; dropWhy: SupportInboundDropReason };
+
+/** The throttle keys of the two staff alerts: each at most once a New York day. */
+export const GLOBAL_CAP_ALERT_KEY = 'supportInbound:globalCap';
+export const FETCH_FAILED_ALERT_KEY = 'supportInbound:fetchFailed';
+
+/**
+ * **Accept one email, once.** The ledger row is the idempotency key's record, written before anything
+ * is fetched, in the same transaction as its meter (so a retried webhook counts once). `now` is the
+ * mutation's clock.
+ */
+export async function acceptInbound(ctx: MutationCtx, args: AcceptArgs): Promise<AcceptOutcome> {
+  if ((await inboundByEmailId(ctx, args.emailId)) !== null) return { outcome: 'duplicate' };
+  const now = Date.now();
+  const sender = parseEmailAddress(args.from);
+  const token = args.token !== null && isThreadToken(args.token) ? args.token : null;
+  const messageId = storedMessageId(args.messageId);
+  const support = process.env.SUPPORT_INBOUND_EMAIL?.trim() ?? '';
+
+  let dropWhy: SupportInboundDropReason | null;
+  if (sender === null) dropWhy = 'badSender';
+  else if (isOwnDomain(sender.email, support)) dropWhy = 'ownDomain';
+  else dropWhy = await capAtAccept(ctx, sender.email, token, now);
+
+  const inboundId = await ctx.db.insert('supportInbound', {
+    emailId: args.emailId,
+    receivedAt: now,
+    ...(sender !== null ? { fromEmail: sender.email } : {}),
+    ...(messageId !== null ? { messageId } : {}),
+    ...(token !== null ? { token } : {}),
+    ...(token === null && args.strayTag ? { strayTag: true as const } : {}),
+    ...(dropWhy !== null
+      ? { outcome: 'dropped' as const, dropWhy }
+      : { outcome: 'pending' as const }),
+    attempts: 0,
+  });
+  await meterReceived(ctx, now);
+  if (dropWhy !== null) return { outcome: 'dropped', dropWhy };
+  await ctx.scheduler.runAfter(0, internal.supportInbound.ingest, { inboundId });
+  await ctx.scheduler.runAfter(INBOUND_RETRY_MS, internal.supportInbound.watch, {
+    inboundId,
+    round: 1,
+  });
+  return { outcome: 'pending' };
+}
+
+/**
+ * One received email on the Cost Ledger's Resend row: the provider counts received mail against the
+ * same quota as sent (plan §7). Inside accept's transaction, which runs once per email id, so a
+ * retried webhook is never counted twice. A failed meter is a gap on a cost page, never a lost email.
+ */
+async function meterReceived(ctx: MutationCtx, now: number): Promise<void> {
+  try {
+    await recordApiCall(ctx, RESEND_PROVIDER, 1, now);
+  } catch (err) {
+    console.warn('externalApiCalls Resend metering failed (the email was accepted)', err);
+  }
+}
+
+/**
+ * The caps that need no body, at accept. Whether the email joins or opens a ticket is decided here
+ * from the token alone (a token that finds a ticket, open or resolved, joins); `fileInbound` checks
+ * again where the answer is final. The sender's day counts every row of theirs, dropped ones too, so
+ * a sender past the cap stays past it while they keep sending.
+ */
+async function capAtAccept(
+  ctx: MutationCtx,
+  fromEmail: string,
+  token: string | null,
+  now: number,
+): Promise<SupportInboundDropReason | null> {
+  const day = await inboundFromSince(
+    ctx,
+    fromEmail,
+    now - INBOUND_DAY_MS,
+    INBOUND_EMAILS_PER_SENDER_DAY,
+  );
+  if (day.length >= INBOUND_EMAILS_PER_SENDER_DAY) return 'senderCap';
+  const joining = token !== null ? await ticketByThreadToken(ctx, token) : null;
+  if (joining !== null) return threadCap(ctx, joining, now);
+  // Opening: the hour's tickets from this sender, and the ones still being fetched that will open one.
+  const opened = day.filter(
+    (r) =>
+      r.receivedAt >= now - INBOUND_HOUR_MS &&
+      (r.outcome === 'ticket' || (r.outcome === 'pending' && r.token === undefined)),
+  ).length;
+  if (opened >= INBOUND_NEW_TICKETS_PER_SENDER_HOUR) return 'senderCap';
+  return globalCap(ctx, now, true);
+}
+
+/** A ticket's caps on emails: its total (`inboundCount`) and its day's (the ledger's rows for it). */
+async function threadCap(
+  ctx: MutationCtx,
+  ticket: Doc<'supportTickets'>,
+  now: number,
+): Promise<'threadFull' | null> {
+  if ((ticket.inboundCount ?? 0) >= INBOUND_PER_TICKET_TOTAL) return 'threadFull';
+  const today = await inboundOfTicket(ctx, ticket._id, {
+    since: now - INBOUND_DAY_MS,
+    limit: INBOUND_PER_TICKET_DAY,
+  });
+  return today.length >= INBOUND_PER_TICKET_DAY ? 'threadFull' : null;
+}
+
+/**
+ * The day's cap on emailed tickets, everyone together: the ledger's `ticket` rows in the last day —
+ * and at accept the `pending` rows with no token, which may open one. The first time in a New York
+ * day it is reached, every staff member is told, once.
+ */
+async function globalCap(
+  ctx: MutationCtx,
+  now: number,
+  countPending: boolean,
+): Promise<'globalCap' | null> {
+  const since = now - INBOUND_DAY_MS;
+  const tickets = await inboundWithOutcomeSince(ctx, 'ticket', since, INBOUND_TICKETS_PER_DAY);
+  let count = tickets.length;
+  if (countPending && count < INBOUND_TICKETS_PER_DAY) {
+    const pending = await inboundWithOutcomeSince(ctx, 'pending', since, INBOUND_TICKETS_PER_DAY);
+    count += pending.filter((r) => r.token === undefined).length;
+  }
+  if (count < INBOUND_TICKETS_PER_DAY) return null;
+  if (await firstToday(ctx, GLOBAL_CAP_ALERT_KEY)) {
+    await ctx.scheduler.runAfter(0, internal.operatorAlerts.broadcastToStaff, {
+      kind: 'inboundCapped',
+      subject: GLOBAL_CAP_ALERT.subject,
+      heading: GLOBAL_CAP_ALERT.subject,
+      lines: [...GLOBAL_CAP_ALERT.lines],
+      deepLinkPath: SUPPORT_LANE_PATH,
+    });
+  }
+  return 'globalCap';
+}
+
+/** The staff email when the day's cap on emailed tickets is reached. Counts only, no sender. */
+export const GLOBAL_CAP_ALERT = {
+  subject: 'Support reached today’s cap on emailed tickets',
+  lines: [
+    `${INBOUND_TICKETS_PER_DAY} new tickets have come in by email in the last day, so new emails are being set aside until that count drops.`,
+    'Answers to tickets already open still come in. Anything set aside stays with the mail provider for 30 days.',
+    'This is the only email about it today.',
+  ],
+} as const;
+
+/** The staff email when an email couldn't be brought in. It names no sender. */
+export const FETCH_FAILED_ALERT = {
+  subject: 'An email to support couldn’t be brought in',
+  lines: [
+    `An email sent to the support address couldn’t be fetched after ${INBOUND_FETCH_ATTEMPTS} tries, so it isn’t in the Inbox.`,
+    'The mail provider keeps it for 30 days, so it can still be read and answered from there.',
+    'If more fail today, this is the only email about them.',
+  ],
+} as const;
+
+// ── The fetch's claim, its watch, and giving up ──────────────────────────────────────────────────
+
+/**
+ * A fetch about to run: the row still `pending`, its attempt counted. `null` when it is not (filed,
+ * dropped, gone): nothing to fetch.
+ */
+export async function claimFetch(
+  ctx: MutationCtx,
+  inboundId: Id<'supportInbound'>,
+): Promise<{ emailId: string; fromEmail: string } | null> {
+  const row = await ctx.db.get(inboundId);
+  if (row === null || row.outcome !== 'pending' || row.fromEmail === undefined) return null;
+  await ctx.db.patch(inboundId, { attempts: row.attempts + 1 });
+  return { emailId: row.emailId, fromEmail: row.fromEmail };
+}
+
+/**
+ * **The watch** (`round` 1, 2, …): a row still `pending` this long after its last fetch was
+ * scheduled had no fetch that filed it. Before round {@link INBOUND_FETCH_ATTEMPTS} the fetch is
+ * scheduled again with the next watch; at it, the email is dropped. One point read, never a sweep.
+ */
+export async function watchInbound(
+  ctx: MutationCtx,
+  inboundId: Id<'supportInbound'>,
+  round: number,
+): Promise<'done' | 'retried' | 'dropped'> {
+  const row = await ctx.db.get(inboundId);
+  if (row === null || row.outcome !== 'pending') return 'done';
+  if (round < INBOUND_FETCH_ATTEMPTS) {
+    await ctx.scheduler.runAfter(0, internal.supportInbound.ingest, { inboundId });
+    await ctx.scheduler.runAfter(INBOUND_RETRY_MS, internal.supportInbound.watch, {
+      inboundId,
+      round: round + 1,
+    });
+    return 'retried';
+  }
+  await dropFetchFailed(ctx, row);
+  return 'dropped';
+}
+
+/** A pending row given up on: `fetchFailed`, and staff told at most once a New York day. */
+export async function dropFetchFailed(ctx: MutationCtx, row: Doc<'supportInbound'>): Promise<void> {
+  if (row.outcome !== 'pending') return;
+  await ctx.db.patch(row._id, { outcome: 'dropped', dropWhy: 'fetchFailed' });
+  console.warn('support inbound: dropped (fetchFailed)');
+  if (await firstToday(ctx, FETCH_FAILED_ALERT_KEY)) {
+    await ctx.scheduler.runAfter(0, internal.operatorAlerts.broadcastToStaff, {
+      kind: 'inboundFailed',
+      subject: FETCH_FAILED_ALERT.subject,
+      heading: FETCH_FAILED_ALERT.subject,
+      lines: [...FETCH_FAILED_ALERT.lines],
+      deepLinkPath: SUPPORT_LANE_PATH,
+    });
+  }
+}
+
+// ── What the fetch brings to filing ─────────────────────────────────────────────────────────────
+
+/** The classifier's answers, for the filing's validator. */
+const INBOUND_CLASSES = [
+  'person',
+  'bounce',
+  'autoReply',
+  'bulk',
+] as const satisfies readonly InboundClass[];
+
+/** A fetched email as filing takes it: text, never HTML; every field already capped. */
+export const fetchedEmail = v.object({
+  kind: v.literal('email'),
+  body: v.string(),
+  bodyCut: v.boolean(),
+  fromName: v.union(v.string(), v.null()),
+  subject: v.union(v.string(), v.null()),
+  emailAuth: literals(EMAIL_AUTH_RESULTS),
+  class: literals(INBOUND_CLASSES),
+  /** `In-Reply-To`'s ids and `References`' ids (each at most ten, stored form), in header order. */
+  inReplyTo: v.array(v.string()),
+  references: v.array(v.string()),
+  messageId: v.union(v.string(), v.null()),
+  attachments: v.array(droppedAttachment),
+});
+export type FetchedEmail = Infer<typeof fetchedEmail>;
+/** An answer too large to read: filed from the ledger's metadata, with a line saying so. */
+export const fetchedArg = v.union(fetchedEmail, v.object({ kind: v.literal('tooLarge') }));
+export type Fetched = Infer<typeof fetchedArg>;
+
+/** A header's value as one string: a repeated header's values joined with a space; `null` if none. */
+function headerOf(headers: ReceivedEmail['headers'], name: string): string | null {
+  const value = headers[name];
+  if (value === undefined) return null;
+  return Array.isArray(value) ? value.join(' ') : value;
+}
+
+/** A header's first value; `null` if none. */
+function firstHeader(headers: ReceivedEmail['headers'], name: string): string | null {
+  const value = headers[name];
+  if (value === undefined) return null;
+  return Array.isArray(value) ? (value[0] ?? null) : value;
+}
+
+/** The ids of a threading header, in the form they are stored; longer ones are left out. */
+function storedIds(raw: string | null): string[] {
+  return parseReferences(raw ?? undefined).filter((id) => storedMessageId(id) === id);
+}
+
+/**
+ * **A fetched email, reduced to what filing stores** (pure): the body as text (plain text wins; else
+ * HTML turned to text; HTML itself goes no further), its class, the sender's display name only when
+ * the `From` it was fetched with is the ledger's own sender, the subject cleaned, the threading ids,
+ * its own id, and the attachments not kept.
+ */
+export function fetchedFrom(email: ReceivedEmail, fromEmail: string): FetchedEmail {
+  const { body, cut } = inboundBody({ text: email.text, html: email.html });
+  const from = email.from ?? firstHeader(email.headers, 'from') ?? fromEmail;
+  const parsed = parseEmailAddress(from);
+  const subject = cleanSubject(email.subject ?? firstHeader(email.headers, 'subject') ?? '');
+  return {
+    kind: 'email',
+    body,
+    bodyCut: cut,
+    fromName: parsed !== null && parsed.email === fromEmail ? parsed.name : null,
+    subject: subject === '' ? null : subject,
+    emailAuth: email.dmarc,
+    // The classifier reads a repeated header's every value at run time; its type names one string.
+    class: inboundClass(email.headers as Readonly<Record<string, string | undefined>>, from),
+    inReplyTo: storedIds(headerOf(email.headers, 'in-reply-to')),
+    references: storedIds(headerOf(email.headers, 'references')),
+    messageId: storedMessageId(email.messageId ?? firstHeader(email.headers, 'message-id')),
+    attachments: droppedAttachments(email.attachments),
+  };
+}
+
+// ── File ─────────────────────────────────────────────────────────────────────────────────────────
+
+export type FileOutcome =
+  | { outcome: 'skipped' }
+  | { outcome: 'ticket'; ticketId: Id<'supportTickets'> }
+  | { outcome: 'threaded'; ticketId: Id<'supportTickets'>; reopened: boolean }
+  | { outcome: 'dropped'; dropWhy: SupportInboundDropReason };
+
+/** How many ledger rows one chain id reads: an id seen twice (a resend) still finds its ticket. */
+const CHAIN_ROWS_PER_ID = 3;
+
+/**
+ * The ticket an answer's chain names: the first of its ids (`In-Reply-To` first, then `References`
+ * newest first, ten at most) whose ledger row points at a ticket **from this same sender** — a
+ * message id is not a secret, so a stranger quoting one never joins someone else's thread. An app
+ * ticket stores no address, so it is never matched by chain.
+ */
+async function ticketByChain(
+  ctx: MutationCtx,
+  fromEmail: string,
+  email: FetchedEmail,
+): Promise<Doc<'supportTickets'> | null> {
+  const ids = [...new Set([...email.inReplyTo, ...[...email.references].reverse()])].slice(
+    0,
+    MAX_EMAIL_REFERENCES,
+  );
+  for (const id of ids) {
+    for (const hit of await inboundByMessageId(ctx, id, CHAIN_ROWS_PER_ID)) {
+      if (hit.ticketId === undefined) continue;
+      const ticket = await ctx.db.get(hit.ticketId);
+      if (ticket !== null && ticket.fromEmail !== undefined && ticket.fromEmail === fromEmail) {
+        return ticket;
+      }
+    }
+  }
+  return null;
+}
+
+/** The row dropped with its reason. */
+async function drop(
+  ctx: MutationCtx,
+  row: Doc<'supportInbound'>,
+  dropWhy: SupportInboundDropReason,
+): Promise<FileOutcome> {
+  await ctx.db.patch(row._id, { outcome: 'dropped', dropWhy });
+  return { outcome: 'dropped', dropWhy };
+}
+
+/**
+ * **File one fetched email** — first hit wins: its token's ticket, else (with no token or tag) the
+ * ticket its chain names, else a new ticket. Automated mail never opens a ticket: a list mail is
+ * dropped always, an auto-reply or bounce unless it found one; with one, a bounce joins and reopens a
+ * resolved ticket, an auto-reply joins and reopens nothing. A person's answer to a resolved ticket
+ * reopens it. A ticket past its caps drops the email (`threadFull`); an email with no words and no
+ * attachments is dropped (`empty`).
+ */
+export async function fileInbound(
+  ctx: MutationCtx,
+  inboundId: Id<'supportInbound'>,
+  fetched: Fetched,
+): Promise<FileOutcome> {
+  const row = await ctx.db.get(inboundId);
+  if (row === null || row.outcome !== 'pending' || row.fromEmail === undefined) {
+    return { outcome: 'skipped' };
+  }
+  const fromEmail = row.fromEmail;
+  const now = Date.now();
+  const email = fetched.kind === 'email' ? fetched : null;
+
+  let ticket: Doc<'supportTickets'> | null = null;
+  let via: 'token' | 'chain' | null = null;
+  if (row.token !== undefined) {
+    ticket = await ticketByThreadToken(ctx, row.token);
+    if (ticket !== null) via = 'token';
+  } else if (row.strayTag !== true && email !== null) {
+    ticket = await ticketByChain(ctx, fromEmail, email);
+    if (ticket !== null) via = 'chain';
+  }
+
+  const cls: InboundClass = email?.class ?? 'person';
+  if (cls === 'bulk') return drop(ctx, row, 'bulk');
+  if (cls !== 'person' && ticket === null) return drop(ctx, row, 'automated');
+
+  const attachments = email?.attachments ?? [];
+  let body: string;
+  let bodyCut = false;
+  if (email === null) body = INBOUND_TOO_LARGE_BODY;
+  else if (email.body !== '') {
+    body = email.body;
+    bodyCut = email.bodyCut;
+  } else if (attachments.length > 0) body = INBOUND_ATTACHMENTS_ONLY_BODY;
+  else return drop(ctx, row, 'empty');
+
+  const message = {
+    kind: 'inbound' as const,
+    body,
+    createdAt: now,
+    fromEmail,
+    ...(email?.messageId != null ? { emailMessageId: email.messageId } : {}),
+    ...(bodyCut ? { bodyCut: true as const } : {}),
+    ...(attachments.length > 0 ? { attachmentsDropped: attachments } : {}),
+  };
+  const chain = email !== null ? [...email.references, email.messageId] : [];
+
+  if (ticket !== null && via !== null) {
+    return joinTicket(ctx, { row, ticket, via, cls, message, chain, now });
+  }
+  return openTicket(ctx, { row, email, message, chain, now });
+}
+
+type InboundMessage = {
+  kind: 'inbound';
+  body: string;
+  createdAt: number;
+  fromEmail: string;
+  emailMessageId?: string;
+  bodyCut?: true;
+  attachmentsDropped?: DroppedAttachment[];
+};
+
+/** An answer joins its ticket: one message, the ticket's count and chain, the reopen when owed. */
+async function joinTicket(
+  ctx: MutationCtx,
+  f: {
+    row: Doc<'supportInbound'>;
+    ticket: Doc<'supportTickets'>;
+    via: 'token' | 'chain';
+    cls: InboundClass;
+    message: InboundMessage;
+    chain: (string | null)[];
+    now: number;
+  },
+): Promise<FileOutcome> {
+  const { row, ticket, now } = f;
+  const full = await threadCap(ctx, ticket, now);
+  if (full !== null) return drop(ctx, row, full);
+  // A token from a different sender joins all the same, with that sender's address on the message;
+  // replies keep going to the ticket's own address. The token adds to a thread; it never reads one.
+  await ctx.db.insert('supportMessages', {
+    ticketId: ticket._id,
+    ...f.message,
+    via: f.via,
+    ...(f.cls === 'bounce' || f.cls === 'autoReply' ? { automated: f.cls } : {}),
+  });
+  await ctx.db.patch(ticket._id, {
+    inboundCount: (ticket.inboundCount ?? 0) + 1,
+    emailReferences: mergeReferences(ticket.emailReferences, f.chain),
+  });
+  // A person's answer or a bounce reopens a resolved ticket; an auto-reply never does. The reopen is
+  // the one write here with an audit row, and it has no actor (plan §9.2).
+  const reopened = ticket.status === 'resolved' && f.cls !== 'autoReply';
+  if (reopened) {
+    await reopenTicketImpl(ctx, null, { ticketId: ticket._id, now, via: 'inboundEmail' });
+  }
+  await ctx.db.patch(row._id, { outcome: 'threaded', ticketId: ticket._id });
+  return { outcome: 'threaded', ticketId: ticket._id, reopened };
+}
+
+/** A new emailed ticket: the row app-sized, its opening message, its Inbox item, the lane's email. */
+async function openTicket(
+  ctx: MutationCtx,
+  f: {
+    row: Doc<'supportInbound'>;
+    email: FetchedEmail | null;
+    message: InboundMessage;
+    chain: (string | null)[];
+    now: number;
+  },
+): Promise<FileOutcome> {
+  const { row, email, now } = f;
+  const fromEmail = f.message.fromEmail;
+  // The final word on the opening caps: this sender's hour, and everyone's day.
+  const hour = await inboundFromSince(
+    ctx,
+    fromEmail,
+    now - INBOUND_HOUR_MS,
+    INBOUND_EMAILS_PER_SENDER_DAY,
+  );
+  if (hour.filter((r) => r.outcome === 'ticket').length >= INBOUND_NEW_TICKETS_PER_SENDER_HOUR) {
+    return drop(ctx, row, 'senderCap');
+  }
+  if ((await globalCap(ctx, now, false)) !== null) return drop(ctx, row, 'globalCap');
+
+  const bytes = new Uint8Array(16);
+  crypto.getRandomValues(bytes);
+  const references = mergeReferences(undefined, f.chain);
+  const ticketId = await ctx.db.insert('supportTickets', {
+    // A sender's address is a hint, never an identity (D430): no `userId`, no `clerkUserId`, and
+    // nothing here looks an account up.
+    category: EMAILED_TICKET_CATEGORY,
+    body: openingExcerpt(f.message.body),
+    status: 'open',
+    createdAt: now,
+    origin: 'email',
+    fromEmail,
+    ...(email?.fromName != null ? { fromName: email.fromName } : {}),
+    ...(email?.subject != null ? { subject: email.subject } : {}),
+    emailAuth: email?.emailAuth ?? 'unknown',
+    threadToken: mintThreadToken(bytes),
+    ...(email?.messageId != null ? { emailMessageId: email.messageId } : {}),
+    ...(references.length > 0 ? { emailReferences: references } : {}),
+    ...(row.token !== undefined || row.strayTag === true ? { strayToken: true as const } : {}),
+    inboundCount: 1,
+  });
+  // Its full text, on the opening message (the ticket row keeps only the excerpt).
+  await ctx.db.insert('supportMessages', { ticketId, ...f.message, opening: true });
+  await fileMember(ctx, ticketSource(ticketId), { now });
+  // B06 seam (in-app notice, D432): the matching builder's notifyEmailArrived(ctx, { ticketId, fromEmail, emailAuth }) is called here
+  // The lane's hourly staff email (D436): an emailed ticket is filed `other`, never safety, so its
+  // `from` and `body` (read only for a safety ticket's own email) are never mailed; none is passed.
+  await noteNewSupportTicket(ctx, {
+    ticketId,
+    category: EMAILED_TICKET_CATEGORY,
+    createdAt: now,
+    from: 'From an email',
+    body: '',
+  });
+  await ctx.db.patch(row._id, { outcome: 'ticket', ticketId });
+  return { outcome: 'ticket', ticketId };
+}

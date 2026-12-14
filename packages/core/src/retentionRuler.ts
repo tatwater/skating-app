@@ -13,6 +13,7 @@
 import { ACCESS_ALERT_TTL_MS } from './accessAlert';
 import { DATA_EXPORT_TTL_MS, DELETION_GRACE_MS } from './profile';
 import { DEFAULT_BOUNTY_LIFETIME_MS } from './reputationConfig';
+import { INBOUND_LEDGER_KEEP_MS } from './supportEmail/inbound';
 
 const MINUTE_MS = 60_000;
 const HOUR_MS = 60 * MINUTE_MS;
@@ -119,6 +120,13 @@ export const RETENTION_RULER: readonly RetentionRulerRow[] = [
     id: 'removedPhotos',
     label: 'Removed photos',
     kept: lasts(RETENTION_SERVER_KEEPS.removedPhotos),
+    fate: 'deletedForGood',
+  },
+  {
+    id: 'supportEmailLedger',
+    label: 'Support email ledger',
+    // Core's own keep, which `supportInbound.purgeLedger` sweeps by: the provider's 30 days.
+    kept: lasts(INBOUND_LEDGER_KEEP_MS),
     fate: 'deletedForGood',
   },
   {

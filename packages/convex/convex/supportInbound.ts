@@ -1,0 +1,137 @@
+/**
+ * **Email in** (B06-2, plan §3; D428, D430–D433, D437): the functions the webhook, the fetch, its
+ * watch and the ledger's purge run. The rules are `lib/supportInbound.ts`; the route is
+ * `POST /resend-inbound` (`http.ts`, `lib/supportInboundRoute.ts`); the provider calls are
+ * `lib/resendWebhook.ts` (the signature) and `lib/resendInbound.ts` (the body, the one reader of the
+ * inbound key).
+ *
+ * Every name here is a scheduled reference (the ingest, its watch, the purge's continuation): keep
+ * them, or work in flight at a deploy never runs.
+ */
+
+import { cronReportOf, INBOUND_LEDGER_KEEP_MS, RETENTION_COUNTS } from '@skating/core';
+import { v } from 'convex/values';
+import { internal } from './_generated/api';
+import { internalAction, internalMutation } from './_generated/server';
+import { addToTickRun } from './cronRuns';
+import { fetchReceivedEmail } from './lib/resendInbound';
+import {
+  type AcceptOutcome,
+  acceptArgs,
+  acceptInbound,
+  claimFetch as claimFetchImpl,
+  dropFetchFailed,
+  type FileOutcome,
+  fetchedArg,
+  fetchedFrom,
+  fileInbound,
+  watchInbound,
+} from './lib/supportInbound';
+import { inboundReceivedBefore } from './lib/supportLookups';
+
+/** **Accept one email, once** — the webhook's one call, with metadata only (`acceptInbound`). */
+export const accept = internalMutation({
+  args: acceptArgs,
+  handler: (ctx, args): Promise<AcceptOutcome> => acceptInbound(ctx, args),
+});
+
+/** A fetch about to run: its attempt counted, or `null` when the row is no longer pending. */
+export const claimFetch = internalMutation({
+  args: { inboundId: v.id('supportInbound') },
+  handler: (ctx, { inboundId }) => claimFetchImpl(ctx, inboundId),
+});
+
+/** **File one fetched email** (`fileInbound`): its token's ticket, its chain's, or a new one. */
+export const file = internalMutation({
+  args: { inboundId: v.id('supportInbound'), fetched: fetchedArg },
+  handler: (ctx, { inboundId, fetched }): Promise<FileOutcome> =>
+    fileInbound(ctx, inboundId, fetched),
+});
+
+/** **The fetch's watch**: tried again five minutes on, three times in all, then dropped. */
+export const watch = internalMutation({
+  args: { inboundId: v.id('supportInbound'), round: v.number() },
+  handler: (ctx, { inboundId, round }) => watchInbound(ctx, inboundId, round),
+});
+
+/** An email the provider can never give us (no such id): dropped now rather than at its watch. */
+export const giveUp = internalMutation({
+  args: { inboundId: v.id('supportInbound') },
+  handler: async (ctx, { inboundId }): Promise<null> => {
+    const row = await ctx.db.get(inboundId);
+    if (row !== null) await dropFetchFailed(ctx, row);
+    return null;
+  },
+});
+
+/**
+ * **Bring one email in**: claim it, fetch its body with the inbound key, reduce it to text and file
+ * it. An answer too large to read is filed from the ledger's metadata. A fetch that fails is left
+ * `pending` for its watch to try again — except an id the provider doesn't have, which never will.
+ * Logs carry outcomes and error classes only.
+ */
+export const ingest = internalAction({
+  args: { inboundId: v.id('supportInbound') },
+  handler: async (ctx, { inboundId }): Promise<null> => {
+    const claim = await ctx.runMutation(internal.supportInbound.claimFetch, { inboundId });
+    if (claim === null) return null;
+    const got = await fetchReceivedEmail(claim.emailId);
+    if (got.ok || got.error === 'tooLarge') {
+      const fetched = got.ok
+        ? fetchedFrom(got.email, claim.fromEmail)
+        : ({ kind: 'tooLarge' } as const);
+      const out = await ctx.runMutation(internal.supportInbound.file, { inboundId, fetched });
+      console.log(
+        `support inbound: ${out.outcome}${out.outcome === 'dropped' ? ` (${out.dropWhy})` : ''}${got.ok ? '' : ' (too large)'}`,
+      );
+      return null;
+    }
+    console.warn(
+      `support inbound: fetch failed (${got.error}${got.error === 'http' ? ` ${got.status}` : ''})`,
+    );
+    if (got.error === 'notFound' || got.error === 'badId') {
+      await ctx.runMutation(internal.supportInbound.giveUp, { inboundId });
+    }
+    return null;
+  },
+});
+
+/** Rows one purge pass deletes: each about a kilobyte, so a pass reads well under a megabyte. */
+export const PURGE_PAGE = 500;
+/** The purge's cron name (core's `RETENTION_JOBS`). */
+export const PURGE_JOB = 'purge support email ledger';
+
+/**
+ * **The ledger's purge** (plan §2.3; Retention, daily at 06:45 UTC): rows received more than
+ * `INBOUND_LEDGER_KEEP_MS` (30 days, the provider's own keep) ago, oldest first, {@link PURGE_PAGE}
+ * at a time through `by_received` with both bounds; while a pass comes back full, the next is
+ * scheduled. A continuation's counts go to its tick's run (D376); only the tick itself reports. A
+ * row's ticket is untouched: the ledger is metadata about an email, the ticket is the conversation.
+ */
+export const purgeLedger = internalMutation({
+  args: {
+    now: v.optional(v.number()),
+    /** A continuation's tick clock (D376): its counts go to that tick's run. Absent on the tick. */
+    tickAt: v.optional(v.number()),
+  },
+  handler: async (ctx, args) => {
+    const now = args.now ?? Date.now();
+    const tickAt = args.tickAt ?? Date.now();
+    const due = await inboundReceivedBefore(ctx, now - INBOUND_LEDGER_KEEP_MS, PURGE_PAGE);
+    for (const row of due) await ctx.db.delete(row._id);
+    const truncated = due.length >= PURGE_PAGE;
+    if (truncated) {
+      await ctx.scheduler.runAfter(0, internal.supportInbound.purgeLedger, {
+        ...(args.now !== undefined ? { now: args.now } : {}),
+        tickAt,
+      });
+    }
+    const counts = { deleted: due.length };
+    const result = { deleted: due.length, truncated };
+    if (args.tickAt !== undefined) {
+      await addToTickRun(ctx, PURGE_JOB, tickAt, { ...counts, passes: 1 });
+      return result;
+    }
+    return { ...result, cronReport: cronReportOf(RETENTION_COUNTS[PURGE_JOB], counts) };
+  },
+});

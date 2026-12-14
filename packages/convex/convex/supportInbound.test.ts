@@ -1,0 +1,1260 @@
+/**
+ * **Email in** (`supportInbound`, `lib/supportInbound`, the `POST /resend-inbound` route): the signed
+ * webhook, routing, the ledger and its one-row-per-email idempotency, the caps (each at the cap and
+ * one past it), the fetch and its watch, the filing table (token, chain, new ticket; automated mail;
+ * the automatic reopen), the meter, and the ledger's purge.
+ *
+ * No test reaches a provider: `fetch` is stubbed (the receiving API, Resend's sends, Clerk's users;
+ * anything else throws). The fetch module is wrapped so its key is a placeholder passed in, never a
+ * variable this file names. The scheduler is driven by hand ({@link runDue}), each job at its time.
+ */
+
+import {
+  INBOUND_ATTACHMENTS_ONLY_BODY,
+  INBOUND_DAY_MS,
+  INBOUND_EMAILS_PER_SENDER_DAY,
+  INBOUND_FETCH_ATTEMPTS,
+  INBOUND_FETCH_MAX_BYTES,
+  INBOUND_HOUR_MS,
+  INBOUND_LEDGER_KEEP_MS,
+  INBOUND_NEW_TICKETS_PER_SENDER_HOUR,
+  INBOUND_PER_TICKET_DAY,
+  INBOUND_PER_TICKET_TOTAL,
+  INBOUND_RETRY_MS,
+  INBOUND_TICKETS_PER_DAY,
+  INBOUND_TOO_LARGE_BODY,
+  isThreadToken,
+  MAX_SUPPORT_BODY_LENGTH,
+  replyAddressFor,
+} from '@skating/core';
+import { convexTest } from 'convex-test';
+import { Webhook } from 'standardwebhooks';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { api, internal } from './_generated/api';
+import type { Doc, Id } from './_generated/dataModel';
+import { RESEND_PROVIDER } from './lib/apiMeter';
+import { FETCH_FAILED_ALERT, GLOBAL_CAP_ALERT, GLOBAL_CAP_ALERT_KEY } from './lib/supportInbound';
+import {
+  EMAILED_TICKET_CATEGORY,
+  inboundReceivedBefore,
+  inboundWithOutcomeSince,
+} from './lib/supportLookups';
+import schema from './schema';
+import { PURGE_JOB, PURGE_PAGE } from './supportInbound';
+
+/** Whether the deployment "has" an inbound key: the wrapped fetch passes a placeholder, or nothing. */
+const keyState = vi.hoisted(() => ({ set: true }));
+const PLACEHOLDER_KEY = 're_test_inbound_placeholder';
+vi.mock('./lib/resendInbound', async (importOriginal) => {
+  const real = await importOriginal<typeof import('./lib/resendInbound')>();
+  return {
+    ...real,
+    fetchReceivedEmail: (emailId: string) =>
+      real.fetchReceivedEmail(emailId, keyState.set ? PLACEHOLDER_KEY : undefined),
+  };
+});
+
+/** A meter that fails, to show a failed count never loses the email. */
+const meterState = vi.hoisted(() => ({ fail: false }));
+vi.mock('./lib/apiMeter', async (importOriginal) => {
+  const real = await importOriginal<typeof import('./lib/apiMeter')>();
+  return {
+    ...real,
+    recordApiCall: (...args: Parameters<typeof real.recordApiCall>) =>
+      meterState.fail ? Promise.reject(new Error('meter down')) : real.recordApiCall(...args),
+  };
+});
+
+const modules = import.meta.glob('./**/*.*s');
+const harness = () => convexTest(schema, modules);
+type T = ReturnType<typeof harness>;
+
+const NOW = Date.parse('2026-12-14T15:00:00Z');
+const MIN = 60_000;
+/** The harness steps its clock a millisecond a transaction: a job is due "at" a moment within this. */
+const EPS = 500;
+
+const SUPPORT = 'support+dev@skate.report';
+const SECRET = `whsec_${btoa('a-32-byte-test-secret-for-mail!!')}`;
+const SENDING_KEY = 're_test_sending_only';
+
+// ── The provider, faked ─────────────────────────────────────────────────────────────────────────
+
+type Answer = () => Response;
+/** The receiving API's answers, by email id; an id with none is a 404. */
+const answers = new Map<string, Answer[]>();
+/** Every receiving-API call: its id and the key it carried. */
+const fetches: { id: string; auth: string | null }[] = [];
+type Mail = { to: string; subject: string; text: string };
+const mailed: Mail[] = [];
+let clerkAddresses: Record<string, string> = {};
+
+const RECEIVING = 'https://api.resend.com/emails/receiving/';
+
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] });
+  vi.setSystemTime(NOW);
+  keyState.set = true;
+  meterState.fail = false;
+  answers.clear();
+  fetches.length = 0;
+  mailed.length = 0;
+  clerkAddresses = {};
+  vi.stubEnv('RESEND_WEBHOOK_SECRET', SECRET);
+  vi.stubEnv('SUPPORT_INBOUND_EMAIL', SUPPORT);
+  vi.stubEnv('RESEND_API_KEY', SENDING_KEY);
+  vi.stubEnv('RESEND_FROM_EMAIL', 'gli@example.test');
+  vi.stubEnv('CLERK_SECRET_KEY', 'sk_test_fake');
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
+      const url = String(input instanceof Request ? input.url : input);
+      if (url.startsWith(RECEIVING)) {
+        const id = decodeURIComponent(url.slice(RECEIVING.length).split('?')[0] as string);
+        const auth = new Headers(init?.headers).get('authorization');
+        fetches.push({ id, auth });
+        const queue = answers.get(id);
+        const next = queue && queue.length > 1 ? queue.shift() : queue?.[0];
+        return next ? next() : new Response('{"message":"not found"}', { status: 404 });
+      }
+      if (url.startsWith('https://api.resend.com/')) {
+        mailed.push(JSON.parse(String(init?.body)) as Mail);
+        return new Response('{}', { status: 200 });
+      }
+      if (url.startsWith('https://api.clerk.com/v1/users/')) {
+        const address = clerkAddresses[url.slice('https://api.clerk.com/v1/users/'.length)];
+        if (address === undefined) return new Response('{}', { status: 404 });
+        return new Response(
+          JSON.stringify({
+            primary_email_address_id: 'e1',
+            email_addresses: [{ id: 'e1', email_address: address }],
+          }),
+          { status: 200 },
+        );
+      }
+      throw new Error(`unexpected fetch: ${url}`);
+    }),
+  );
+});
+
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
+  vi.restoreAllMocks();
+});
+
+/** What the receiving API answers for an email, with sensible defaults. */
+type Received = {
+  from?: string | null;
+  subject?: string | null;
+  text?: string | null;
+  html?: string | null;
+  headers?: Record<string, string | string[]>;
+  message_id?: string | null;
+  dmarc?: string;
+  attachments?: Record<string, unknown>[];
+};
+function answerWith(id: string, r: Received = {}, extra: Answer[] = []) {
+  const json = {
+    object: 'email',
+    id,
+    to: [SUPPORT],
+    from: r.from === undefined ? 'Sam Skater <sam@example.test>' : r.from,
+    subject: r.subject === undefined ? 'Help with my account' : r.subject,
+    text: r.text === undefined ? 'The map will not load for me.' : r.text,
+    html: r.html ?? null,
+    headers: r.headers ?? {},
+    message_id: r.message_id === undefined ? `<${id}@mail.example.test>` : r.message_id,
+    authentication: { spf: 'pass', dkim: 'pass', dmarc: r.dmarc ?? 'pass' },
+    attachments: r.attachments ?? [],
+  };
+  answers.set(id, [...extra, () => Response.json(json)]);
+}
+
+/** A delivery signed the way Svix signs, as Resend sends it. */
+function signed(payload: unknown, secret = SECRET, at = new Date()) {
+  const body = JSON.stringify(payload);
+  const id = `msg_${Math.random().toString(36).slice(2)}`;
+  return {
+    body,
+    headers: {
+      'content-type': 'application/json',
+      'svix-id': id,
+      'svix-timestamp': String(Math.floor(at.getTime() / 1000)),
+      'svix-signature': new Webhook(secret).sign(id, at, body),
+    },
+  };
+}
+
+type Event = {
+  emailId: string;
+  from?: string;
+  to?: string[];
+  cc?: string[];
+  receivedFor?: string[];
+  messageId?: string | null;
+};
+const eventOf = (e: Event) => ({
+  type: 'email.received',
+  created_at: new Date(NOW).toISOString(),
+  data: {
+    email_id: e.emailId,
+    created_at: new Date(NOW).toISOString(),
+    from: e.from ?? 'Sam Skater <sam@example.test>',
+    to: e.to ?? [SUPPORT],
+    cc: e.cc ?? [],
+    bcc: [],
+    received_for: e.receivedFor ?? [],
+    message_id: e.messageId === undefined ? `<${e.emailId}@mail.example.test>` : e.messageId,
+    subject: 'Help with my account',
+    attachments: [],
+  },
+});
+
+async function deliver(t: T, e: Event, opts: { secret?: string; at?: Date } = {}) {
+  const { body, headers } = signed(eventOf(e), opts.secret, opts.at);
+  return t.fetch('/resend-inbound', { method: 'POST', headers, body });
+}
+
+// ── The scheduler, by hand ──────────────────────────────────────────────────────────────────────
+
+type Job = { _id: string; name: string; scheduledTime: number; args: unknown[] };
+const ran = new WeakMap<T, Set<string>>();
+const jobs = async (t: T): Promise<Job[]> =>
+  (await t.run((ctx) => ctx.db.system.query('_scheduled_functions').collect())) as Job[];
+const pendingJobs = async (t: T, name: string) =>
+  (await jobs(t)).filter((j) => j.name === name && !ran.get(t)?.has(j._id));
+
+/** Run every job of ours due by `to`, in time order, each at its own time; others are skipped. */
+async function runDue(t: T, to: number) {
+  const done = ran.get(t) ?? new Set<string>();
+  ran.set(t, done);
+  for (;;) {
+    const due = (await jobs(t))
+      .filter((j) => !done.has(j._id) && j.scheduledTime <= to + EPS)
+      .sort((a, b) => a.scheduledTime - b.scheduledTime)[0];
+    if (due === undefined) break;
+    done.add(due._id);
+    vi.setSystemTime(Math.max(due.scheduledTime, Date.now()));
+    const args = due.args[0] as never;
+    if (due.name === 'supportInbound:ingest') await t.action(internal.supportInbound.ingest, args);
+    else if (due.name === 'supportInbound:watch') {
+      await t.mutation(internal.supportInbound.watch, args);
+    } else if (due.name === 'supportInbound:purgeLedger') {
+      await t.mutation(internal.supportInbound.purgeLedger, args);
+    } else if (due.name === 'operatorAlerts:broadcastToStaff') {
+      await t.action(internal.operatorAlerts.broadcastToStaff, args);
+    }
+  }
+  vi.setSystemTime(Math.max(to, Date.now()));
+}
+
+// ── The world ───────────────────────────────────────────────────────────────────────────────────
+
+const PREFS = {
+  activityDetected: true,
+  bountyRequest: true,
+  hazardConfirmation: true,
+  bountyAnswered: true,
+  reportRated: true,
+  reportCommented: true,
+  contentFlagResolved: true,
+  favoriteReport: true,
+  nearbyReportDigest: false,
+  greatReportNearby: false,
+  moderatorDecision: false,
+};
+
+async function person(t: T, subject: string, role: 'member' | 'admin') {
+  const id = await t.run((ctx) =>
+    ctx.db.insert('profiles', {
+      clerkUserId: subject,
+      displayName: subject,
+      username: subject,
+      driveTimePrefMinutes: 60,
+      profileVisibility: 'public' as const,
+      notificationPrefs: PREFS,
+      dateOfBirth: Date.UTC(1990, 0, 1),
+      reputationPoints: 0,
+      role,
+      status: 'active' as const,
+      createdAt: NOW - 100 * 86_400_000,
+    }),
+  );
+  clerkAddresses[subject] = `${subject}@example.test`;
+  return id;
+}
+
+async function world() {
+  const t = harness();
+  await person(t, 'user_admin', 'admin');
+  return t;
+}
+
+const ledger = (t: T) => t.run((ctx) => ctx.db.query('supportInbound').collect());
+const ledgerRow = async (t: T, emailId: string) =>
+  (await ledger(t)).find((r) => r.emailId === emailId) as Doc<'supportInbound'>;
+const tickets = (t: T) => t.run((ctx) => ctx.db.query('supportTickets').collect());
+const messagesOf = (t: T, ticketId: Id<'supportTickets'>) =>
+  t.run((ctx) =>
+    ctx.db
+      .query('supportMessages')
+      .withIndex('by_ticket_created', (q) => q.eq('ticketId', ticketId))
+      .collect(),
+  );
+const audits = (t: T) => t.run((ctx) => ctx.db.query('moderationActions').collect());
+const meterCalls = async (t: T) =>
+  (await t.run((ctx) => ctx.db.query('externalApiCalls').collect()))
+    .filter((r) => r.provider === RESEND_PROVIDER)
+    .reduce((n, r) => n + r.calls, 0);
+
+let seq = 0;
+const nextId = () => `0b9c1f4e-6a2d-4c1e-9f7a-${String(++seq).padStart(12, '0')}`;
+
+/** One email, end to end: answered by the provider, delivered, its fetch run. */
+async function email(t: T, e: Partial<Event> = {}, r: Received = {}, extra: Answer[] = []) {
+  const emailId = e.emailId ?? nextId();
+  answerWith(emailId, { ...(e.from !== undefined ? { from: e.from } : {}), ...r }, extra);
+  const res = await deliver(t, { ...e, emailId });
+  expect(res.status).toBe(200);
+  await runDue(t, Date.now());
+  return ledgerRow(t, emailId);
+}
+
+/** A ledger row as accept would have written it, for setting up the caps. */
+const ledgerAt = (
+  t: T,
+  row: Partial<Doc<'supportInbound'>> & {
+    receivedAt: number;
+    outcome: Doc<'supportInbound'>['outcome'];
+  },
+) =>
+  t.run((ctx) =>
+    ctx.db.insert('supportInbound', {
+      emailId: nextId(),
+      attempts: 1,
+      ...row,
+    } as Doc<'supportInbound'>),
+  );
+
+/** Accept directly (the route's one mutation), with defaults. */
+const accept = (
+  t: T,
+  over: Partial<{ from: string; token: string | null; strayTag: boolean }> = {},
+) =>
+  t.mutation(internal.supportInbound.accept, {
+    emailId: nextId(),
+    from: over.from ?? 'sam@example.test',
+    messageId: null,
+    token: over.token ?? null,
+    strayTag: over.strayTag ?? false,
+  });
+
+/** An emailed ticket, opened the real way: its token, its id. */
+async function opened(t: T, from = 'Sam Skater <sam@example.test>', r: Received = {}) {
+  const row = await email(t, { from }, r);
+  expect(row.outcome).toBe('ticket');
+  const ticket = (await t.run((ctx) =>
+    ctx.db.get(row.ticketId as Id<'supportTickets'>),
+  )) as Doc<'supportTickets'>;
+  return { ticket, token: ticket.threadToken as string, row };
+}
+const toToken = (token: string) => [replyAddressFor(SUPPORT, token)];
+
+// ── The webhook ─────────────────────────────────────────────────────────────────────────────────
+
+describe('the webhook', () => {
+  test('a secret unset or malformed is a 500, a forged or stale signature a 400: nothing stored', async () => {
+    const t = await world();
+    vi.stubEnv('RESEND_WEBHOOK_SECRET', '');
+    expect((await deliver(t, { emailId: nextId() })).status).toBe(500);
+    vi.stubEnv('RESEND_WEBHOOK_SECRET', 'whsec_not*base64!');
+    expect((await deliver(t, { emailId: nextId() })).status).toBe(500);
+    vi.stubEnv('RESEND_WEBHOOK_SECRET', SECRET);
+    const other = `whsec_${btoa('another-32-byte-secret-entirely')}`;
+    expect((await deliver(t, { emailId: nextId() }, { secret: other })).status).toBe(400);
+    const stale = new Date(NOW - 10 * MIN);
+    expect((await deliver(t, { emailId: nextId() }, { at: stale })).status).toBe(400);
+    const unsigned = await t.fetch('/resend-inbound', {
+      method: 'POST',
+      body: JSON.stringify(eventOf({ emailId: nextId() })),
+    });
+    expect(unsigned.status).toBe(400);
+    expect(await ledger(t)).toEqual([]);
+    expect(await jobs(t)).toEqual([]);
+  });
+
+  test('another event, or one with no readable id, is a 200 with nothing stored', async () => {
+    const t = await world();
+    const { body, headers } = signed({ type: 'email.sent', data: { email_id: nextId() } });
+    expect((await t.fetch('/resend-inbound', { method: 'POST', headers, body })).status).toBe(200);
+    const bad = signed({ type: 'email.received', data: { email_id: '../../domains' } });
+    expect((await t.fetch('/resend-inbound', { method: 'POST', ...bad })).status).toBe(200);
+    expect(await ledger(t)).toEqual([]);
+    expect(await meterCalls(t)).toBe(0);
+  });
+
+  test('mail not addressed to this deployment, or with no support address set, is a 200 with nothing stored', async () => {
+    const t = await world();
+    // Production's bare address, another address at the domain, a lookalike.
+    for (const to of [
+      ['support@skate.report'],
+      ['hello@skate.report'],
+      ['support+dev@skate.report.evil.test'],
+    ]) {
+      expect((await deliver(t, { emailId: nextId(), to })).status).toBe(200);
+    }
+    vi.stubEnv('SUPPORT_INBOUND_EMAIL', '');
+    expect((await deliver(t, { emailId: nextId() })).status).toBe(200);
+    expect(await ledger(t)).toEqual([]);
+    expect(await jobs(t)).toEqual([]);
+    expect(await meterCalls(t)).toBe(0);
+  });
+
+  test('support’s address in cc or received_for routes; the email is accepted, its fetch and watch scheduled', async () => {
+    const t = await world();
+    const a = nextId();
+    const b = nextId();
+    expect((await deliver(t, { emailId: a, to: ['x@example.test'], cc: [SUPPORT] })).status).toBe(
+      200,
+    );
+    expect(
+      (await deliver(t, { emailId: b, to: ['list@example.test'], receivedFor: [SUPPORT] })).status,
+    ).toBe(200);
+    expect((await ledger(t)).map((r) => r.outcome)).toEqual(['pending', 'pending']);
+    expect((await pendingJobs(t, 'supportInbound:ingest')).length).toBe(2);
+    const watches = await pendingJobs(t, 'supportInbound:watch');
+    expect(watches.length).toBe(2);
+    expect(Math.abs((watches[0]?.scheduledTime ?? 0) - (NOW + INBOUND_RETRY_MS))).toBeLessThan(EPS);
+    expect(watches[0]?.args[0]).toMatchObject({ round: 1 });
+  });
+
+  test('a redelivery is answered 200 and changes nothing: one row, one fetch, one meter count', async () => {
+    // No staff, so nothing is sent: the Resend row counts received mail alone.
+    const t = harness();
+    const emailId = nextId();
+    answerWith(emailId);
+    for (let i = 0; i < 3; i++) expect((await deliver(t, { emailId })).status).toBe(200);
+    await runDue(t, NOW);
+    // And once more after it was filed.
+    expect((await deliver(t, { emailId })).status).toBe(200);
+    await runDue(t, NOW + 20 * MIN);
+    expect((await ledger(t)).length).toBe(1);
+    expect(fetches.length).toBe(1);
+    expect(await meterCalls(t)).toBe(1);
+    expect((await tickets(t)).length).toBe(1);
+  });
+
+  test('a bad or own-domain sender is dropped at accept, recorded, metered, never fetched', async () => {
+    const t = await world();
+    const bad = await email(t, { from: 'not an address' });
+    expect(bad).toMatchObject({ outcome: 'dropped', dropWhy: 'badSender' });
+    expect(bad.fromEmail).toBeUndefined();
+    for (const from of ['Gli <auth@skate.report>', 'post@update.skate.report']) {
+      expect(await email(t, { from })).toMatchObject({ outcome: 'dropped', dropWhy: 'ownDomain' });
+    }
+    expect(fetches).toEqual([]);
+    expect(await meterCalls(t)).toBe(3);
+  });
+
+  test('the ledger never holds a subject or a word of the body', async () => {
+    const t = await world();
+    const subject = 'My secret subject line';
+    const text = 'A body sentence nobody should find in the ledger.';
+    const first = await opened(t, undefined, { subject, text });
+    await email(t, { to: toToken(first.token) }, { subject: `Re: ${subject}`, text });
+    await email(t, { from: 'not an address' });
+    const KEYS = new Set([
+      '_id',
+      '_creationTime',
+      'emailId',
+      'receivedAt',
+      'fromEmail',
+      'messageId',
+      'token',
+      'strayTag',
+      'outcome',
+      'dropWhy',
+      'ticketId',
+      'attempts',
+    ]);
+    for (const row of await ledger(t)) {
+      for (const key of Object.keys(row)) expect(KEYS.has(key), key).toBe(true);
+      const json = JSON.stringify(row);
+      expect(json).not.toContain('secret subject');
+      expect(json).not.toContain('nobody should find');
+      expect(json).not.toContain('Sam Skater');
+    }
+  });
+});
+
+// ── Filing ──────────────────────────────────────────────────────────────────────────────────────
+
+describe('a new ticket', () => {
+  test('is filed from an email: no person, a minted token, an excerpt on the row, the full text on its opening message', async () => {
+    const t = await world();
+    const long = `${'Hello there. '.repeat(600)}`.trim();
+    const { ticket, row } = await opened(t, 'Sam Skater <Sam@Example.test>', {
+      text: long,
+      subject: 'Re: Fwd: Lost my map',
+      dmarc: 'fail',
+      headers: { references: '<a@x.test> <b@x.test>' },
+    });
+    expect(ticket).toMatchObject({
+      category: EMAILED_TICKET_CATEGORY,
+      status: 'open',
+      origin: 'email',
+      fromEmail: 'sam@example.test',
+      fromName: 'Sam Skater',
+      emailAuth: 'fail',
+      emailMessageId: `<${row.emailId}@mail.example.test>`,
+      inboundCount: 1,
+    });
+    expect(ticket.userId).toBeUndefined();
+    expect(ticket.clerkUserId).toBeUndefined();
+    expect(ticket.strayToken).toBeUndefined();
+    expect(isThreadToken(ticket.threadToken as string)).toBe(true);
+    expect(ticket.subject).toBe('Re: Fwd: Lost my map');
+    expect(ticket.body.length).toBeLessThanOrEqual(MAX_SUPPORT_BODY_LENGTH);
+    expect(long.startsWith(ticket.body)).toBe(true);
+    expect(ticket.emailReferences).toEqual([
+      '<a@x.test>',
+      '<b@x.test>',
+      `<${row.emailId}@mail.example.test>`,
+    ]);
+    const [opening, ...rest] = await messagesOf(t, ticket._id);
+    expect(rest).toEqual([]);
+    expect(opening).toMatchObject({
+      kind: 'inbound',
+      opening: true,
+      body: long,
+      fromEmail: 'sam@example.test',
+      emailMessageId: `<${row.emailId}@mail.example.test>`,
+    });
+    expect(opening?.via).toBeUndefined();
+    expect(opening?.authorId).toBeUndefined();
+    // Its Inbox item, and the lane's staff email; no audit row.
+    const members = await t.run((ctx) =>
+      ctx.db
+        .query('inboxItemMembers')
+        .withIndex('by_source', (q) =>
+          q.eq('sourceTable', 'supportTickets').eq('sourceId', ticket._id),
+        )
+        .collect(),
+    );
+    expect(members).toHaveLength(1);
+    expect(await audits(t)).toEqual([]);
+    await runDue(t, Date.now());
+    const lane = mailed.filter((m) => m.subject.includes('new in Support'));
+    expect(lane).toHaveLength(1);
+    expect(lane[0]?.text).not.toContain('Hello there');
+    expect(lane[0]?.text).not.toContain('Sam');
+    // The key was the inbound placeholder, never the sending key.
+    expect(fetches.map((f) => f.auth)).toEqual([`Bearer ${PLACEHOLDER_KEY}`]);
+  });
+
+  test('HTML-only mail is filed as text; a display name is kept only when it is the ledger’s own sender', async () => {
+    const t = await world();
+    const { ticket } = await opened(t, 'sam@example.test', {
+      from: 'Someone Else <other@example.test>',
+      text: null,
+      html: '<p>Hello <b>staff</b></p><script>x()</script>',
+      subject: null,
+      message_id: null,
+    });
+    expect(ticket.fromName).toBeUndefined();
+    expect(ticket.subject).toBeUndefined();
+    expect(ticket.emailMessageId).toBeUndefined();
+    expect(ticket.emailReferences).toBeUndefined();
+    const [opening] = await messagesOf(t, ticket._id);
+    expect(opening?.body).toBe('Hello staff');
+  });
+
+  test('with no top-level sender, subject or id, the headers’ first values are read', async () => {
+    const t = await world();
+    const { ticket } = await opened(t, 'sam@example.test', {
+      from: null,
+      subject: null,
+      message_id: null,
+      headers: {
+        from: ['Sam Header <sam@example.test>', 'Other <o@example.test>'],
+        subject: ['From the header', 'second'],
+        'message-id': '<hdr@x.test>',
+        'in-reply-to': ['<nothing@x.test>', '<nothing2@x.test>'],
+      },
+    });
+    expect(ticket).toMatchObject({
+      fromName: 'Sam Header',
+      subject: 'From the header',
+      emailMessageId: '<hdr@x.test>',
+    });
+  });
+
+  test('a stray tag or a token that finds no ticket opens a new ticket marked strayToken', async () => {
+    const t = await world();
+    const unknown = 'a'.repeat(26);
+    expect(isThreadToken(unknown)).toBe(true);
+    const lost = await email(t, { to: toToken(unknown) });
+    expect(lost.outcome).toBe('ticket');
+    expect(lost.token).toBe(unknown);
+    const stray = await email(t, { to: ['support+dev-t-mangled@skate.report'] });
+    expect(stray.outcome).toBe('ticket');
+    expect(stray.strayTag).toBe(true);
+    for (const row of [lost, stray]) {
+      const ticket = await t.run((ctx) => ctx.db.get(row.ticketId as Id<'supportTickets'>));
+      expect(ticket?.strayToken).toBe(true);
+    }
+  });
+
+  test('attachments with no words are filed with a line saying so; no words and no attachments are dropped', async () => {
+    const t = await world();
+    const files = await email(
+      t,
+      {},
+      {
+        text: '  ',
+        attachments: [
+          { filename: 'photo.jpg', content_type: 'image/jpeg', size: 1234 },
+          { filename: 'notes.pdf', content_type: 'application/pdf', size: 99 },
+        ],
+      },
+    );
+    expect(files.outcome).toBe('ticket');
+    const [opening] = await messagesOf(t, files.ticketId as Id<'supportTickets'>);
+    expect(opening?.body).toBe(INBOUND_ATTACHMENTS_ONLY_BODY);
+    expect(opening?.attachmentsDropped?.map((a) => a.filename)).toEqual(['photo.jpg', 'notes.pdf']);
+    const empty = await email(t, {}, { text: '', html: '' });
+    expect(empty).toMatchObject({ outcome: 'dropped', dropWhy: 'empty' });
+  });
+
+  test('an answer too large to read is filed from its metadata, with a line saying so', async () => {
+    const t = await world();
+    const emailId = nextId();
+    answers.set(emailId, [
+      () =>
+        new Response('x', {
+          status: 200,
+          headers: { 'content-length': String(INBOUND_FETCH_MAX_BYTES + 1) },
+        }),
+    ]);
+    await deliver(t, { emailId });
+    await runDue(t, NOW);
+    const row = await ledgerRow(t, emailId);
+    expect(row.outcome).toBe('ticket');
+    const ticket = await t.run((ctx) => ctx.db.get(row.ticketId as Id<'supportTickets'>));
+    expect(ticket).toMatchObject({ emailAuth: 'unknown', fromEmail: 'sam@example.test' });
+    expect(ticket?.subject).toBeUndefined();
+    const [opening] = await messagesOf(t, row.ticketId as Id<'supportTickets'>);
+    expect(opening?.body).toBe(INBOUND_TOO_LARGE_BODY);
+  });
+
+  test('automated mail never opens one: list mail is always dropped, an auto-reply or bounce with no ticket too', async () => {
+    const t = await world();
+    expect(
+      await email(t, {}, { headers: { 'list-unsubscribe': '<https://x.test/u>' } }),
+    ).toMatchObject({ outcome: 'dropped', dropWhy: 'bulk' });
+    expect(await email(t, {}, { headers: { 'auto-submitted': 'auto-replied' } })).toMatchObject({
+      outcome: 'dropped',
+      dropWhy: 'automated',
+    });
+    expect(
+      await email(
+        t,
+        { from: 'MAILER-DAEMON@mx.example.test' },
+        { from: 'MAILER-DAEMON@mx.example.test' },
+      ),
+    ).toMatchObject({ outcome: 'dropped', dropWhy: 'automated' });
+    expect(await tickets(t)).toEqual([]);
+  });
+
+  test('an app ticket stores no address and no token, so no email ever finds it', async () => {
+    const t = await world();
+    await person(t, 'user_sam', 'member');
+    const appId = await t
+      .withIdentity({ subject: 'user_sam' })
+      .mutation(api.support.create, { category: 'bug', body: 'The map is blank' });
+    const appTicket = await t.run((ctx) => ctx.db.get(appId as Id<'supportTickets'>));
+    // An answer whose chain names nothing, from an address, opens its own ticket.
+    const row = await email(
+      t,
+      {},
+      { headers: { 'in-reply-to': '<nothing@x.test>', references: '<nothing@x.test>' } },
+    );
+    expect(row.outcome).toBe('ticket');
+    expect(row.ticketId).not.toBe(appId);
+    expect(await messagesOf(t, appId as Id<'supportTickets'>)).toEqual([]);
+    expect(await t.run((ctx) => ctx.db.get(appId as Id<'supportTickets'>))).toEqual(appTicket);
+  });
+});
+
+describe('an answer to a ticket', () => {
+  test('by its token: one message, the count and the chain grow, the ledger points at it', async () => {
+    const t = await world();
+    const { ticket, token } = await opened(t);
+    const row = await email(
+      t,
+      { to: toToken(token) },
+      { text: 'Thanks, it works now', headers: { references: '<c@x.test>' } },
+    );
+    expect(row).toMatchObject({ outcome: 'threaded', ticketId: ticket._id, token });
+    const after = await t.run((ctx) => ctx.db.get(ticket._id));
+    expect(after?.inboundCount).toBe(2);
+    expect(after?.emailReferences).toEqual([
+      ticket.emailMessageId,
+      '<c@x.test>',
+      `<${row.emailId}@mail.example.test>`,
+    ]);
+    const msgs = await messagesOf(t, ticket._id);
+    expect(msgs).toHaveLength(2);
+    expect(msgs[1]).toMatchObject({ kind: 'inbound', via: 'token', body: 'Thanks, it works now' });
+    expect(msgs[1]?.opening).toBeUndefined();
+    expect(await audits(t)).toEqual([]);
+  });
+
+  test('by its token from a different sender still joins, with that sender on the message', async () => {
+    const t = await world();
+    const { ticket, token } = await opened(t);
+    const row = await email(t, { to: toToken(token), from: 'Pat <pat@example.test>' });
+    expect(row).toMatchObject({ outcome: 'threaded', ticketId: ticket._id });
+    const msgs = await messagesOf(t, ticket._id);
+    expect(msgs[1]?.fromEmail).toBe('pat@example.test');
+    expect((await t.run((ctx) => ctx.db.get(ticket._id)))?.fromEmail).toBe('sam@example.test');
+  });
+
+  test('by its chain only from the ticket’s own sender: a stranger quoting the id opens their own', async () => {
+    const t = await world();
+    const { ticket } = await opened(t);
+    const quoted = ticket.emailMessageId as string;
+    const same = await email(t, {}, { headers: { 'in-reply-to': quoted } });
+    expect(same).toMatchObject({ outcome: 'threaded', ticketId: ticket._id });
+    expect((await messagesOf(t, ticket._id))[1]?.via).toBe('chain');
+    const stranger = await email(
+      t,
+      { from: 'Mallory <mallory@example.test>' },
+      { headers: { 'in-reply-to': quoted, references: quoted } },
+    );
+    expect(stranger.outcome).toBe('ticket');
+    expect(stranger.ticketId).not.toBe(ticket._id);
+  });
+
+  test('the chain reads References newest first, ten ids at most; a stray tag never tries it', async () => {
+    const t = await world();
+    const { ticket } = await opened(t);
+    const quoted = ticket.emailMessageId as string;
+    const filler = (n: number) => Array.from({ length: n }, (_, i) => `<f${i}@x.test>`).join(' ');
+    // The quoted id tenth from the newest end: found.
+    const tenth = await email(t, {}, { headers: { references: `${quoted} ${filler(9)}` } });
+    expect(tenth.ticketId).toBe(ticket._id);
+    // With an In-Reply-To read first, the same id is eleventh: past the ten read.
+    const eleventh = await email(
+      t,
+      {},
+      { headers: { 'in-reply-to': '<irt@x.test>', references: `${quoted} ${filler(9)}` } },
+    );
+    expect(eleventh.outcome).toBe('ticket');
+    expect(eleventh.ticketId).not.toBe(ticket._id);
+    const stray = await email(
+      t,
+      { to: ['support+dev-t-mangled@skate.report'] },
+      { headers: { 'in-reply-to': quoted } },
+    );
+    expect(stray.outcome).toBe('ticket');
+    expect(stray.ticketId).not.toBe(ticket._id);
+  });
+
+  test('a token wins over the chain', async () => {
+    const t = await world();
+    const a = await opened(t);
+    const b = await opened(t);
+    const row = await email(
+      t,
+      { to: toToken(b.token) },
+      { headers: { 'in-reply-to': a.ticket.emailMessageId as string } },
+    );
+    expect(row.ticketId).toBe(b.ticket._id);
+  });
+
+  test('a person’s answer reopens a resolved ticket with an audit row that has no actor and no undo', async () => {
+    const t = await world();
+    const { ticket, token } = await opened(t);
+    await t.run((ctx) =>
+      ctx.db.patch(ticket._id, {
+        status: 'resolved',
+        resolvedAt: NOW,
+        resolvedByUserId: undefined,
+      }),
+    );
+    const row = await email(t, { to: toToken(token) });
+    expect(row.outcome).toBe('threaded');
+    expect((await t.run((ctx) => ctx.db.get(ticket._id)))?.status).toBe('open');
+    const [audit, ...more] = await audits(t);
+    expect(more).toEqual([]);
+    expect(audit).toMatchObject({
+      action: 'reopen_ticket',
+      targetType: 'supportTicket',
+      targetId: ticket._id,
+      metadata: { via: 'inboundEmail', prev: { status: 'resolved', resolvedAt: NOW } },
+    });
+    expect(audit?.actorId).toBeUndefined();
+  });
+
+  test('a bounce joins and reopens; an auto-reply joins and reopens nothing; list mail is dropped even with a token', async () => {
+    const t = await world();
+    const { ticket, token } = await opened(t);
+    const resolve = () =>
+      t.run((ctx) => ctx.db.patch(ticket._id, { status: 'resolved', resolvedAt: Date.now() }));
+    await resolve();
+    const auto = await email(t, { to: toToken(token) }, { headers: { 'x-autoreply': 'yes' } });
+    expect(auto.outcome).toBe('threaded');
+    expect((await t.run((ctx) => ctx.db.get(ticket._id)))?.status).toBe('resolved');
+    expect((await messagesOf(t, ticket._id))[1]?.automated).toBe('autoReply');
+    expect(await audits(t)).toEqual([]);
+    const bounce = await email(
+      t,
+      { to: toToken(token) },
+      { headers: { 'content-type': 'multipart/report; report-type=delivery-status' } },
+    );
+    expect(bounce.outcome).toBe('threaded');
+    expect((await t.run((ctx) => ctx.db.get(ticket._id)))?.status).toBe('open');
+    expect((await messagesOf(t, ticket._id))[2]?.automated).toBe('bounce');
+    expect((await audits(t)).map((a) => a.action)).toEqual(['reopen_ticket']);
+    const list = await email(t, { to: toToken(token) }, { headers: { precedence: 'bulk' } });
+    expect(list).toMatchObject({ outcome: 'dropped', dropWhy: 'bulk' });
+    expect(await messagesOf(t, ticket._id)).toHaveLength(3);
+  });
+
+  test('an answer too large to read joins its ticket by token', async () => {
+    const t = await world();
+    const { ticket, token } = await opened(t);
+    const emailId = nextId();
+    answers.set(emailId, [() => new Response('x'.repeat(INBOUND_FETCH_MAX_BYTES + 1))]);
+    await deliver(t, { emailId, to: toToken(token) });
+    await runDue(t, Date.now());
+    expect(await ledgerRow(t, emailId)).toMatchObject({
+      outcome: 'threaded',
+      ticketId: ticket._id,
+    });
+    expect((await messagesOf(t, ticket._id))[1]?.body).toBe(INBOUND_TOO_LARGE_BODY);
+  });
+});
+
+// ── The caps ────────────────────────────────────────────────────────────────────────────────────
+
+describe('the caps', () => {
+  test(`a sender’s day: ${INBOUND_EMAILS_PER_SENDER_DAY} emails in, the next set aside — dropped ones counted, older ones not`, async () => {
+    const t = await world();
+    const spread = (i: number) => NOW - 2 * INBOUND_HOUR_MS - i * MIN;
+    for (let i = 0; i < INBOUND_EMAILS_PER_SENDER_DAY - 1; i++) {
+      await ledgerAt(t, {
+        fromEmail: 'sam@example.test',
+        receivedAt: spread(i),
+        outcome: i % 2 === 0 ? 'threaded' : 'dropped',
+      });
+    }
+    // Older than a day: not counted.
+    await ledgerAt(t, {
+      fromEmail: 'sam@example.test',
+      receivedAt: NOW - INBOUND_DAY_MS - MIN,
+      outcome: 'ticket',
+    });
+    expect(await accept(t)).toEqual({ outcome: 'pending' });
+    expect(await accept(t)).toEqual({ outcome: 'dropped', dropWhy: 'senderCap' });
+    // Another sender is not affected.
+    expect(await accept(t, { from: 'pat@example.test' })).toEqual({ outcome: 'pending' });
+  });
+
+  test(`a sender’s hour: ${INBOUND_NEW_TICKETS_PER_SENDER_HOUR} new tickets, the next set aside — answers by token don’t count`, async () => {
+    const t = await world();
+    for (let i = 0; i < INBOUND_NEW_TICKETS_PER_SENDER_HOUR - 1; i++) {
+      await ledgerAt(t, {
+        fromEmail: 'sam@example.test',
+        receivedAt: NOW - 10 * MIN,
+        outcome: 'ticket',
+      });
+    }
+    // An answer by token still being fetched, a thread answer, a drop: none would open a ticket.
+    await ledgerAt(t, {
+      fromEmail: 'sam@example.test',
+      receivedAt: NOW - MIN,
+      outcome: 'pending',
+      token: 'b'.repeat(26),
+    });
+    await ledgerAt(t, {
+      fromEmail: 'sam@example.test',
+      receivedAt: NOW - MIN,
+      outcome: 'threaded',
+    });
+    await ledgerAt(t, { fromEmail: 'sam@example.test', receivedAt: NOW - MIN, outcome: 'dropped' });
+    // Past the hour: not counted.
+    await ledgerAt(t, {
+      fromEmail: 'sam@example.test',
+      receivedAt: NOW - INBOUND_HOUR_MS - MIN,
+      outcome: 'ticket',
+    });
+    expect(await accept(t)).toEqual({ outcome: 'pending' });
+    // That one is pending with no token: it counts now.
+    expect(await accept(t)).toEqual({ outcome: 'dropped', dropWhy: 'senderCap' });
+  });
+
+  test('a sender’s hour is checked again when the ticket would open', async () => {
+    const t = await world();
+    const emailId = nextId();
+    answerWith(emailId);
+    await deliver(t, { emailId });
+    for (let i = 0; i < INBOUND_NEW_TICKETS_PER_SENDER_HOUR; i++) {
+      await ledgerAt(t, {
+        fromEmail: 'sam@example.test',
+        receivedAt: NOW - MIN,
+        outcome: 'ticket',
+      });
+    }
+    await runDue(t, NOW);
+    expect(await ledgerRow(t, emailId)).toMatchObject({ outcome: 'dropped', dropWhy: 'senderCap' });
+    expect(await tickets(t)).toEqual([]);
+  });
+
+  test(`a ticket’s total: ${INBOUND_PER_TICKET_TOTAL} emails, then threadFull — at accept and at filing`, async () => {
+    const t = await world();
+    const { ticket, token } = await opened(t);
+    await t.run((ctx) => ctx.db.patch(ticket._id, { inboundCount: INBOUND_PER_TICKET_TOTAL - 1 }));
+    expect(await accept(t, { token })).toEqual({ outcome: 'pending' });
+    await t.run((ctx) => ctx.db.patch(ticket._id, { inboundCount: INBOUND_PER_TICKET_TOTAL }));
+    expect(await accept(t, { token })).toEqual({ outcome: 'dropped', dropWhy: 'threadFull' });
+    // Accepted under the cap, filed over it.
+    await t.run((ctx) => ctx.db.patch(ticket._id, { inboundCount: INBOUND_PER_TICKET_TOTAL - 1 }));
+    const emailId = nextId();
+    answerWith(emailId);
+    await deliver(t, { emailId, to: toToken(token) });
+    await t.run((ctx) => ctx.db.patch(ticket._id, { inboundCount: INBOUND_PER_TICKET_TOTAL }));
+    await runDue(t, Date.now());
+    expect(await ledgerRow(t, emailId)).toMatchObject({
+      outcome: 'dropped',
+      dropWhy: 'threadFull',
+    });
+    expect(await messagesOf(t, ticket._id)).toHaveLength(1);
+  });
+
+  test(`a ticket’s day: ${INBOUND_PER_TICKET_DAY} emails, then threadFull; yesterday’s don’t count`, async () => {
+    const t = await world();
+    const { ticket, token } = await opened(t);
+    // The opening row is one of today's.
+    for (let i = 0; i < INBOUND_PER_TICKET_DAY - 2; i++) {
+      await ledgerAt(t, {
+        ticketId: ticket._id,
+        receivedAt: NOW - 2 * INBOUND_HOUR_MS,
+        outcome: 'threaded',
+      });
+    }
+    await ledgerAt(t, {
+      ticketId: ticket._id,
+      receivedAt: NOW - INBOUND_DAY_MS - MIN,
+      outcome: 'threaded',
+    });
+    const under = await email(t, { to: toToken(token), from: 'pat@example.test' });
+    expect(under.outcome).toBe('threaded');
+    expect(await accept(t, { token, from: 'lee@example.test' })).toEqual({
+      outcome: 'dropped',
+      dropWhy: 'threadFull',
+    });
+  });
+
+  test(`everyone’s day: ${INBOUND_TICKETS_PER_DAY} emailed tickets, then globalCap with one staff email a day; answers still come in`, async () => {
+    const t = await world();
+    const { token } = await opened(t, 'Pat <pat@example.test>');
+    for (let i = 0; i < INBOUND_TICKETS_PER_DAY - 2; i++) {
+      await ledgerAt(t, {
+        fromEmail: `s${i}@example.test`,
+        receivedAt: NOW - 3 * INBOUND_HOUR_MS,
+        outcome: 'ticket',
+      });
+    }
+    // Yesterday's, and drops: not counted.
+    await ledgerAt(t, {
+      fromEmail: 'old@example.test',
+      receivedAt: NOW - INBOUND_DAY_MS - MIN,
+      outcome: 'ticket',
+    });
+    await ledgerAt(t, { fromEmail: 'd@example.test', receivedAt: NOW - MIN, outcome: 'dropped' });
+    // 149 tickets: one more may come in (it is pending, with no token, so it counts at once).
+    expect(await accept(t, { from: 'a@example.test' })).toEqual({ outcome: 'pending' });
+    expect(await accept(t, { from: 'b@example.test' })).toEqual({
+      outcome: 'dropped',
+      dropWhy: 'globalCap',
+    });
+    expect(await accept(t, { from: 'c@example.test' })).toEqual({
+      outcome: 'dropped',
+      dropWhy: 'globalCap',
+    });
+    // An answer by token is not a new ticket.
+    expect(await accept(t, { from: 'pat@example.test', token })).toEqual({ outcome: 'pending' });
+    const alerts = (await pendingJobs(t, 'operatorAlerts:broadcastToStaff')).filter(
+      (j) => (j.args[0] as { kind: string }).kind === 'inboundCapped',
+    );
+    expect(alerts).toHaveLength(1);
+    expect(alerts[0]?.args[0]).toMatchObject({
+      subject: GLOBAL_CAP_ALERT.subject,
+      lines: [...GLOBAL_CAP_ALERT.lines],
+      deepLinkPath: '/admin/inbox?lane=support',
+    });
+    await runDue(t, Date.now());
+    expect(mailed.filter((m) => m.subject === GLOBAL_CAP_ALERT.subject).map((m) => m.to)).toEqual([
+      'user_admin@example.test',
+    ]);
+    const sent = await t.run((ctx) => ctx.db.query('staffEmails').collect());
+    expect(sent.map((s) => s.kind)).toContain('inboundCapped');
+    expect(await t.run((ctx) => ctx.db.query('dailyThrottle').collect())).toEqual(
+      expect.arrayContaining([expect.objectContaining({ key: GLOBAL_CAP_ALERT_KEY })]),
+    );
+  });
+
+  test('everyone’s day is checked again when the ticket would open', async () => {
+    const t = await world();
+    const emailId = nextId();
+    answerWith(emailId);
+    await deliver(t, { emailId });
+    for (let i = 0; i < INBOUND_TICKETS_PER_DAY; i++) {
+      await ledgerAt(t, {
+        fromEmail: `s${i}@example.test`,
+        receivedAt: NOW - MIN,
+        outcome: 'ticket',
+      });
+    }
+    await runDue(t, NOW);
+    expect(await ledgerRow(t, emailId)).toMatchObject({ outcome: 'dropped', dropWhy: 'globalCap' });
+  });
+});
+
+// ── The fetch and its watch ─────────────────────────────────────────────────────────────────────
+
+describe('the fetch and its watch', () => {
+  const fails =
+    (status: number, headers: Record<string, string> = {}) =>
+    () =>
+      new Response('{}', { status, headers });
+
+  test(`a fetch that keeps failing is tried ${INBOUND_FETCH_ATTEMPTS} times, ${INBOUND_RETRY_MS / MIN} minutes apart, then dropped with one staff email a day`, async () => {
+    const t = await world();
+    const emailId = nextId();
+    answers.set(emailId, [fails(500)]);
+    await deliver(t, { emailId });
+    await runDue(t, NOW);
+    expect(await ledgerRow(t, emailId)).toMatchObject({ outcome: 'pending', attempts: 1 });
+    await runDue(t, NOW + INBOUND_RETRY_MS);
+    expect(await ledgerRow(t, emailId)).toMatchObject({ outcome: 'pending', attempts: 2 });
+    await runDue(t, NOW + 2 * INBOUND_RETRY_MS);
+    expect(await ledgerRow(t, emailId)).toMatchObject({ outcome: 'pending', attempts: 3 });
+    await runDue(t, NOW + 3 * INBOUND_RETRY_MS);
+    expect(await ledgerRow(t, emailId)).toMatchObject({
+      outcome: 'dropped',
+      dropWhy: 'fetchFailed',
+    });
+    expect(fetches).toHaveLength(INBOUND_FETCH_ATTEMPTS);
+    expect(mailed.filter((m) => m.subject === FETCH_FAILED_ALERT.subject)).toHaveLength(1);
+    // A second failure today: dropped, no second email.
+    const again = nextId();
+    answers.set(again, [fails(429, { 'retry-after': '30' })]);
+    await deliver(t, { emailId: again });
+    await runDue(t, NOW + 7 * INBOUND_RETRY_MS);
+    expect(await ledgerRow(t, again)).toMatchObject({ outcome: 'dropped', dropWhy: 'fetchFailed' });
+    expect(mailed.filter((m) => m.subject === FETCH_FAILED_ALERT.subject)).toHaveLength(1);
+    expect(
+      await jobs(t).then((js) => js.filter((j) => j.name === 'supportInbound:watch')),
+    ).toHaveLength(6);
+  });
+
+  test('a fetch that fails once is filed by the retry; the next watch finds nothing to do', async () => {
+    const t = await world();
+    const emailId = nextId();
+    answerWith(emailId, {}, [fails(503)]);
+    await deliver(t, { emailId });
+    await runDue(t, NOW + 3 * INBOUND_RETRY_MS);
+    expect(await ledgerRow(t, emailId)).toMatchObject({ outcome: 'ticket', attempts: 2 });
+    expect(fetches).toHaveLength(2);
+    expect(mailed.filter((m) => m.subject === FETCH_FAILED_ALERT.subject)).toEqual([]);
+  });
+
+  test('an id the provider doesn’t have is given up at once', async () => {
+    const t = await world();
+    const emailId = nextId();
+    await deliver(t, { emailId });
+    await runDue(t, NOW);
+    expect(await ledgerRow(t, emailId)).toMatchObject({
+      outcome: 'dropped',
+      dropWhy: 'fetchFailed',
+    });
+    expect(fetches).toHaveLength(1);
+    await runDue(t, NOW + 3 * INBOUND_RETRY_MS);
+    expect(fetches).toHaveLength(1);
+  });
+
+  test('with no inbound key nothing is fetched; the watch drops it after its tries', async () => {
+    const t = await world();
+    keyState.set = false;
+    const emailId = nextId();
+    answerWith(emailId);
+    await deliver(t, { emailId });
+    await runDue(t, NOW + 3 * INBOUND_RETRY_MS);
+    expect(await ledgerRow(t, emailId)).toMatchObject({
+      outcome: 'dropped',
+      dropWhy: 'fetchFailed',
+    });
+    expect(fetches).toEqual([]);
+  });
+
+  test('a filing for a row no longer pending changes nothing; a claim on one fetches nothing', async () => {
+    const t = await world();
+    const { row } = await opened(t);
+    const before = await t.run((ctx) => ctx.db.query('supportMessages').collect());
+    const out = await t.mutation(internal.supportInbound.file, {
+      inboundId: row._id,
+      fetched: { kind: 'tooLarge' },
+    });
+    expect(out).toEqual({ outcome: 'skipped' });
+    expect(await t.mutation(internal.supportInbound.claimFetch, { inboundId: row._id })).toBeNull();
+    expect(await t.mutation(internal.supportInbound.watch, { inboundId: row._id, round: 3 })).toBe(
+      'done',
+    );
+    await t.mutation(internal.supportInbound.giveUp, { inboundId: row._id });
+    expect(await ledgerRow(t, row.emailId)).toMatchObject({ outcome: 'ticket' });
+    expect(await t.run((ctx) => ctx.db.query('supportMessages').collect())).toEqual(before);
+  });
+
+  test('a malformed or non-JSON answer is a failure the watch retries', async () => {
+    const t = await world();
+    const emailId = nextId();
+    answers.set(emailId, [() => new Response('not json'), () => Response.json([1, 2])]);
+    await deliver(t, { emailId });
+    await runDue(t, NOW + 3 * INBOUND_RETRY_MS);
+    expect(await ledgerRow(t, emailId)).toMatchObject({
+      outcome: 'dropped',
+      dropWhy: 'fetchFailed',
+    });
+  });
+});
+
+// ── The meter ───────────────────────────────────────────────────────────────────────────────────
+
+describe('the meter', () => {
+  test('counts each email id once, filed or dropped, whatever the retries', async () => {
+    // No staff, so nothing is sent: the Resend row counts received mail alone.
+    const t = harness();
+    const ids = [nextId(), nextId(), nextId()];
+    answerWith(ids[0] as string);
+    answers.set(ids[1] as string, [() => new Response('{}', { status: 500 })]);
+    for (const emailId of ids) {
+      await deliver(t, { emailId });
+      await deliver(t, { emailId });
+    }
+    await deliver(t, { emailId: nextId(), from: 'nobody' });
+    await runDue(t, NOW + 4 * INBOUND_RETRY_MS);
+    expect(await meterCalls(t)).toBe(4);
+    expect(mailed).toEqual([]);
+  });
+});
+
+describe('a failed meter', () => {
+  test('is a gap on a cost page, never a lost email', async () => {
+    const t = await world();
+    meterState.fail = true;
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const row = await email(t);
+    expect(row.outcome).toBe('ticket');
+    expect(await meterCalls(t)).toBe(0);
+    expect(warn.mock.calls.some((c) => String(c[0]).includes('metering failed'))).toBe(true);
+  });
+});
+
+describe('the ledger’s dense lookups', () => {
+  test('a limit of nothing reads nothing; a flood of drops never enters a count of tickets', async () => {
+    const t = await world();
+    for (let i = 0; i < 5; i++) await ledgerAt(t, { receivedAt: NOW - MIN, outcome: 'dropped' });
+    await ledgerAt(t, { receivedAt: NOW - MIN, outcome: 'ticket' });
+    await t.run(async (ctx) => {
+      expect(await inboundWithOutcomeSince(ctx, 'ticket', 0, 0)).toEqual([]);
+      expect(await inboundReceivedBefore(ctx, NOW, 0)).toEqual([]);
+      expect(await inboundWithOutcomeSince(ctx, 'ticket', NOW - INBOUND_DAY_MS, 10)).toHaveLength(
+        1,
+      );
+      expect(await inboundWithOutcomeSince(ctx, 'ticket', NOW, 10)).toEqual([]);
+      expect(await inboundReceivedBefore(ctx, NOW, 10)).toHaveLength(6);
+      expect(await inboundReceivedBefore(ctx, NOW - MIN, 10)).toEqual([]);
+    });
+  });
+
+  test('giving up on a row that is gone does nothing', async () => {
+    const t = await world();
+    const id = await ledgerAt(t, { receivedAt: NOW, outcome: 'pending' });
+    await t.run((ctx) => ctx.db.delete(id));
+    expect(await t.mutation(internal.supportInbound.giveUp, { inboundId: id })).toBeNull();
+    expect(await t.mutation(internal.supportInbound.watch, { inboundId: id, round: 1 })).toBe(
+      'done',
+    );
+    expect(await t.mutation(internal.supportInbound.claimFetch, { inboundId: id })).toBeNull();
+  });
+});
+
+// ── The purge ───────────────────────────────────────────────────────────────────────────────────
+
+describe('the ledger’s purge', () => {
+  test('deletes rows received more than 30 days ago, keeps the rest and every ticket', async () => {
+    const t = await world();
+    const { ticket } = await opened(t);
+    const cut = NOW - INBOUND_LEDGER_KEEP_MS;
+    const old = await ledgerAt(t, { receivedAt: cut - 1, outcome: 'ticket', ticketId: ticket._id });
+    const edge = await ledgerAt(t, { receivedAt: cut, outcome: 'dropped' });
+    const zero = await ledgerAt(t, { receivedAt: 0, outcome: 'dropped' });
+    const out = await t.mutation(internal.supportInbound.purgeLedger, { now: NOW });
+    expect(out).toMatchObject({ deleted: 2, truncated: false });
+    expect('cronReport' in out && out.cronReport).toBeTruthy();
+    const left = (await ledger(t)).map((r) => r._id);
+    expect(left).not.toContain(old);
+    expect(left).not.toContain(zero);
+    expect(left).toContain(edge);
+    expect(left).toHaveLength(2);
+    expect(await t.run((ctx) => ctx.db.get(ticket._id))).not.toBeNull();
+  });
+
+  test(`goes ${PURGE_PAGE} rows a pass and continues itself, its counts on the tick’s run`, async () => {
+    const t = await world();
+    await t.run(async (ctx) => {
+      for (let i = 0; i <= PURGE_PAGE; i++) {
+        await ctx.db.insert('supportInbound', {
+          emailId: `old-${i}`,
+          receivedAt: NOW - INBOUND_LEDGER_KEEP_MS - 1 - i,
+          outcome: 'dropped',
+          dropWhy: 'bulk',
+          attempts: 1,
+        });
+      }
+    });
+    const first = await t.mutation(internal.supportInbound.purgeLedger, {});
+    expect(first).toMatchObject({ deleted: PURGE_PAGE, truncated: true });
+    const next = await pendingJobs(t, 'supportInbound:purgeLedger');
+    expect(next).toHaveLength(1);
+    expect(next[0]?.args[0]).toHaveProperty('tickAt');
+    await runDue(t, Date.now());
+    expect(await ledger(t)).toEqual([]);
+    expect(await pendingJobs(t, 'supportInbound:purgeLedger')).toEqual([]);
+    expect(PURGE_JOB).toBe('purge support email ledger');
+  });
+
+  test('a continuation keeps the clock it was given', async () => {
+    const t = await world();
+    await t.run(async (ctx) => {
+      for (let i = 0; i < PURGE_PAGE; i++) {
+        await ctx.db.insert('supportInbound', {
+          emailId: `old-${i}`,
+          receivedAt: NOW - 1 - i,
+          outcome: 'dropped',
+          dropWhy: 'bulk',
+          attempts: 1,
+        });
+      }
+    });
+    const later = NOW + INBOUND_LEDGER_KEEP_MS;
+    await t.mutation(internal.supportInbound.purgeLedger, { now: later });
+    const [next] = await pendingJobs(t, 'supportInbound:purgeLedger');
+    expect(next?.args[0]).toMatchObject({ now: later });
+  });
+});
