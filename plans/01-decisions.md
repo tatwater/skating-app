@@ -11954,6 +11954,11 @@ B06-2 builds both (the classifier, and the type with its push exclusion, which d
 The notice tells an account holder their email arrived without sending anything to an address that
 may not be theirs.
 
+**Amended 2026-12-14 (B06-4's review, accepted):** a passed sender check proves the sending
+*domain*, not the mailbox, so at a shared domain that lets its users set any From, one user can
+make the notice appear in a colleague's own list; nothing is revealed to the sender, and the sender
+caps bound how often.
+
 **Related:** D16, D167, D430, D431, [`phase-B06`](./phases/B06-support-email-and-feedback.md) §6.1,
 §12.1.
 

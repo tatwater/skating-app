@@ -452,9 +452,11 @@ blocked, but the reply box says "This looks like an automated sender" above the 
   not under ours.
 - The email is built in `lib/supportThread.supportReplyEmail` with the footer as proposed. No
   `packages/email` template carries a support reply.
-- An app ticket's answerable reply records where it went (`supportMessages.recipientEmail`, the
-  account's key form), so an answer can be told "from this address" or "from a different address"
-  (`inboundSenders`).
+- An app ticket's answerable reply records where it may have gone (`supportMessages.recipientEmail`,
+  the account's key form), from the moment the address is known and before the email can leave,
+  cleared only when the send is known not to have left. So an answer can be told "from this
+  address" or "from a different address" (`inboundSenders`), even to a reply whose outcome is
+  unknown.
 - Who may not answer: a staff member whose own mirrored address sent an emailed ticket doesn't
   reply, note, resolve or reopen it (`ownAddressRefusal`, D289 read by address, coded
   `support_own_address`). No reply goes to an address at our own domain. No staff or operator mail
@@ -825,8 +827,10 @@ the notice cannot.
   runs while the Clerk user still exists, so a Clerk lookup is available; the interrogation found a
   simpler source, §12.3 item 8). Erasing on an unverified
   match is acceptable in this direction: the worst case is that a forged email is deleted. (As built
-  in B06-4: the addresses are the account's consent records', the newest 25 of each kind, plus the
-  mirror if it is somehow still set, each keyed by `profileEmailKeyOf`. An address that keys to
+  in B06-4: the addresses are the account's consent records', the newest 25 of each kind; the
+  mirrored address's key, kept by the deletion request as it scrubs the mirror
+  (`profiles.deletionEmailKey`, read by this erase alone); and the mirror itself if it is still set,
+  each keyed by `profileEmailKeyOf`. An address that keys to
   nothing erases no emailed ticket, and the account's tickets by Clerk subject still go. Each
   emailed ticket goes with its messages, its ledger rows and its Inbox item. The in-app notices go
   with the erase stage's drain of the account's `notifications`.)
@@ -1399,11 +1403,41 @@ match, and one from the address it gave up still does. That matters for the Appe
 which reads exactly these accounts. It isn't changed here: it is a question for B06-7, where the
 one definition of an appeal is built.
 
+**What the review of B06-4 found, 2026-12-14.** An independent review before the PR opened; the
+governor ruled on each, and the sections above say what is now true.
+
+- **An answer could drop out of the person's export.** A reply the watch marked failed with its
+  outcome unknown had no recorded recipient, so the person's answer to it read as from an unknown
+  sender. The recipient's key is now recorded once the address is known, before the email can
+  leave, and cleared only when the send is known not to have left.
+- **Deletion missed a recent address.** The erase read the account's addresses from its consent
+  records, but the request scrubs the mirror on day 0, so an address switched to after the newest
+  record was never erased. The request now keeps the mirror's key (`profiles.deletionEmailKey`) for
+  the erase alone; a cancel and the tombstone clear it, and no export, client read or match reads it.
+- **A refused undo lost its code.** `runUndo` threw the own-address refusal as a plain sentence, so
+  `undo.run` and `cancelReply` reached the client without `support_own_address`. It is coded now;
+  every other undo refusal is unchanged. An undo's viewer must name its address, so a viewer built
+  from parts can't leave it out.
+- **The backfill turned a fake person's notice on.** The dev seed's people have every toggle off;
+  the backfill now fills theirs off.
+- **Staff mail could still reach the support address.** The test staff email skips it, as every
+  other staff mail does, and a broadcast's record counts only the staff it was meant to mail.
+- **Tests and guards that didn't mean what they said.** The export's delivery-details test writes
+  the address as the real writers do; the seeded-ticket test reaches the claim; the token test reads
+  the ticket as the email leaves; the profile-email guard sees quoted and computed keys. D432 records
+  that a passed sender check proves the domain, not the mailbox.
+- **The rebase onto B06-3's review** kept the export's paged, settled read (`exportMessagesOf`) and
+  built this branch's replies and answers from it. A 100-message thread is read whole even if every
+  message weighed its cap, and a typical export carries far more.
+
 **What the next PRs owe:**
 
 - **B06-5, the console:** call `accountForEmail` at view time for the ticket head's hint, and fold
   `ownAddressRefusal`, `senderLooksAutomated` and `inboundSenders` into the item view (the
-  own-address line, the automated-sender warning, and "From a different address").
+  own-address line, the automated-sender warning, and "From a different address"). Also: the
+  reply dock reflects the own-domain refusal (today Send toasts `support_reply_own_domain`) beside
+  the own-address lever, and each inbound message shows its own sender check
+  (`supportMessages.emailAuth`).
 - **B06-7, housekeeping:** narrow `notificationPrefs.supportEmailReceived` to required once every
   deployment's `countUnfinished` reads zero.
 
