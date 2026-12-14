@@ -1031,6 +1031,7 @@ any staff member answers from one place.*
 #### Owed
 - The inbound webhook endpoint and its secret per deployment, and `SUPPORT_INBOUND_EMAIL` (the plan's §9.3)
 - One real support reply sent end to end (backlog row In1)
+- `supportAccountBackfill:backfill` run on each deployment after B06-4 deploys, and `countUnfinished` checked until it reads `unfinished: 0`
 - The privacy notice's changes (the plan's §10.4), landing with the PR that turns email on, final and re-pinned before production receives mail
 
 ## Phase B07 — The web launch: production, kept apart from dev, without paying twice

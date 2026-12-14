@@ -365,6 +365,15 @@ on a concrete value (the index is not sparse: every profile with no address sits
 whose address was never mirrored still cannot match, which is the safe direction. Nothing about the
 match is stored, so it is always current and there is nothing to erase.
 
+(As built in B06-4: the read is `lib/supportAccountMatch.accountForEmail`, which answers only when
+exactly one account holds the key, never a deleted, deleting or deletion-pending one; an address on
+two accounts is no match. The key is `lib/profileEmail.profileEmailKeyOf`: trimmed, lowercased, and
+absent for an empty or implausible address. It is the one rule for every account address keyed
+anywhere, including the own-address refusal, the erase by address and an answerable reply's
+recorded recipient. Email in stores a sender already in that form, so the lookups agree. The
+console calls it at view time in B06-5. A suspended or banned account's mirror is not kept current,
+§12.4.)
+
 **What a match shows.** One line in the ticket's head, for staff: "This address is on @sam’s
 account. Anyone can fake a sender, so don’t change anything on the account from an email alone."
 With `emailAuth: 'pass'` it adds "The sender check passed"; with `'fail'`, "The sender check
@@ -428,6 +437,28 @@ header injection is the bug that turns a support desk into a relay.
 
 `replyBlockedOf` gains one case: an emailed ticket whose sender looked automated (§6.1) is not
 blocked, but the reply box says "This looks like an automated sender" above the Send button.
+
+**As built (B06-4).** Where this differs from the lines above, this is right:
+
+- `replyBlockedOf` is unchanged. Whether a sender looks automated is its own pure helper,
+  `lib/supportThread.senderLooksAutomated` (the opening or the newest inbound message carries
+  `automated`), which the console reads to draw the warning in B06-5.
+- An app ticket's token is minted at its first reply's claim (`claimReply`), in the same
+  transaction that fixes the reply address, subject and headers, so the email carries exactly the
+  token the ticket stores. A seeded ticket mints none.
+- `In-Reply-To` is the newest id in the ticket's stored chain (`emailReferences`, newest last), and
+  `References` is the newest `MAX_EMAIL_REFERENCES` of it, built by core's `replyThreading`. A
+  reply's own `Message-ID` is not stored (§12.4), so a later reply threads under the person's mail,
+  not under ours.
+- The email is built in `lib/supportThread.supportReplyEmail` with the footer as proposed. No
+  `packages/email` template carries a support reply.
+- An app ticket's answerable reply records where it went (`supportMessages.recipientEmail`, the
+  account's key form), so an answer can be told "from this address" or "from a different address"
+  (`inboundSenders`).
+- Who may not answer: a staff member whose own mirrored address sent an emailed ticket doesn't
+  reply, note, resolve or reopen it (`ownAddressRefusal`, D289 read by address, coded
+  `support_own_address`). No reply goes to an address at our own domain. No staff or operator mail
+  goes to the support address in any tagged form (`operatorAlerts.atSupportAddress`).
 
 ### §5.2 — Matching an answer to its ticket
 
@@ -793,7 +824,12 @@ the notice cannot.
   must be read before the deletion request scrubs the mirror; the build works out where (the stage
   runs while the Clerk user still exists, so a Clerk lookup is available; the interrogation found a
   simpler source, §12.3 item 8). Erasing on an unverified
-  match is acceptable in this direction: the worst case is that a forged email is deleted.
+  match is acceptable in this direction: the worst case is that a forged email is deleted. (As built
+  in B06-4: the addresses are the account's consent records', the newest 25 of each kind, plus the
+  mirror if it is somehow still set, each keyed by `profileEmailKeyOf`. An address that keys to
+  nothing erases no emailed ticket, and the account's tickets by Clerk subject still go. Each
+  emailed ticket goes with its messages, its ledger rows and its Inbox item. The in-app notices go
+  with the erase stage's drain of the account's `notifications`.)
 - **On request, with no account.** An admin-only *Erase this conversation* verb on the ticket:
   deletes the ticket, its messages, its ledger rows and its Inbox item, audited without content.
   Until it exists (the follow-up PR), the founder erases by hand in the Convex dashboard; say so in
@@ -801,6 +837,9 @@ the notice cannot.
 - **Data export** (D439). An account's export does **not** include email matched by address (§4). A
   person who wants a copy of what they emailed asks, and staff send it to that address. An answer
   the person emailed back into their own **app** ticket does join their export (§12.3 item 6).
+  (As built in B06-4: only an answer from the address the ticket's reply went to, and never an
+  automated one. When the export's read is cut, its words now say the replies and "what you emailed
+  back" may be missing.)
 - `docs/account-deletion.md` gains the emailed-ticket paragraph under *Support tickets*.
 
 ### §10.4 — The privacy notice: exact wording
@@ -1322,6 +1361,51 @@ string or an array; the 404 and 429 shapes, and whether `Retry-After` is sent; w
 for most of it, tighten the chain match to `pass` (§5.2), so a forged `From` from a domain with no
 DMARC record no longer joins a person's ticket; and whether the provider delivers a quick
 follow-up's webhook before its parent's, which splits the conversation in two (§5.2).
+
+Found while B06-4 was built:
+
+**A reply's own `Message-ID` is not stored.** Resend's docs (read 2026-12-14) don't say a
+`Message-ID` we set on a sent email is honored, and the send response returns only an id. So
+threading rests on the reply address and on `In-Reply-To` and `References` built from the person's
+own message ids (§5.1). A person who replies to an older reply still lands on the right ticket,
+by its token.
+
+**The notice holds no ticket id, and is written once by where it is written.** A ticket id on the
+notice would link the account to the ticket, which is what D430 forbids. It isn't deduplicated by
+a key either: it is written in the same transaction that files the new ticket, so an OCC retry
+writes both again or neither. A person's email to a full thread opens a new emailed ticket (D440),
+and that ticket's notice is sent like any other; that is accepted.
+
+**No notice goes out on a deployment until its backfill has run.** `notificationPrefs.supportEmailReceived`
+landed optional. A missing value reads as off in the notice and in `recipientWants` alike. A new
+account is born with it on (`newProfileDefaults`), so only accounts from before the deploy wait.
+
+**The backfill's proof, on a throwaway local backend.** 20,560 profiles in 101 pages, in about 42
+seconds. The first cut failed there, for two reasons no test harness showed. A `patch` re-reads its
+document, so a page of heavy rows read past 16 MiB. And an unpaced chain of pages went past the
+deployment's write throughput limit. The build reads at most 2 MiB a page by real weight and waits
+between pages as long as the page's writes take at half the smallest deployment's write rate.
+`countUnfinished` counts a row too close to the 1 MiB document limit to take its patch apart
+(`tooLarge`), so a finished run reads `unfinished: 0`. Any such row still lacking the toggle is
+dealt with by hand before the narrow.
+
+**A suspended or banned account's mirrored address goes stale.** `applyClerkMirrorsTo`, the one
+helper behind `syncFromClerk` and the Clerk webhook, writes nothing for a profile that
+`canReceiveNotifications` turns away: any status but `active` (so `suspended`, including a lapsed
+suspension not yet lifted, `banned`, `deleting` and `deleted`), or a pending deletion request.
+`notificationDelivery.cacheEmail` sits behind the same gate. So `email` and `emailKey` stay as they
+were when the account was turned away. An email from the address it has since moved to doesn't
+match, and one from the address it gave up still does. That matters for the Appeals lane (D438),
+which reads exactly these accounts. It isn't changed here: it is a question for B06-7, where the
+one definition of an appeal is built.
+
+**What the next PRs owe:**
+
+- **B06-5, the console:** call `accountForEmail` at view time for the ticket head's hint, and fold
+  `ownAddressRefusal`, `senderLooksAutomated` and `inboundSenders` into the item view (the
+  own-address line, the automated-sender warning, and "From a different address").
+- **B06-7, housekeeping:** narrow `notificationPrefs.supportEmailReceived` to required once every
+  deployment's `countUnfinished` reads zero.
 
 ---
 
