@@ -480,6 +480,12 @@ blocked, but the reply box says "This looks like an automated sender" above the 
   `support_own_address`). No reply goes to an address at our own domain. No staff or operator mail
   goes to the support address in any tagged form (`operatorAlerts.atSupportAddress`).
 
+**As built (B06-5, 2026-12-14).** `senderLooksAutomated` is narrower than the B06-4 line above:
+false unless the ticket is emailed; otherwise true only when the newest inbound message is an
+automatic reply (`automated: 'autoReply'`, an out-of-office). A bounce of our own reply does not
+count, since the thread already says the reply bounced, and an opening message stops counting once a
+newer one arrives. The Inbox item is its one reader.
+
 ### §5.2 — Matching an answer to its ticket
 
 In order, first hit wins:
