@@ -1,4 +1,10 @@
-import { CONSENT_RECORD_RETENTION, LOCATE_GIVE_UP_MS, ONBOARDING_COPY } from '@skating/core';
+import {
+  CONSENT_RECORD_RETENTION,
+  LOCATE_GIVE_UP_MS,
+  MAX_SUPPORT_BODY_LENGTH,
+  ONBOARDING_COPY,
+  SUPPORT_REFUSAL_MESSAGES,
+} from '@skating/core';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { ConvexError } from 'convex/values';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -725,7 +731,33 @@ describe('contact support', () => {
       context: { platform: 'web', appVersion: expect.any(String) },
     });
     fireEvent.click(screen.getByRole('button', { name: 'Send another' }));
-    expect(screen.getByLabelText('Message')).toBeInTheDocument();
+    // A fresh form: the message that went, and its topic, are gone.
+    expect(screen.getByLabelText('Message')).toHaveValue('');
+    expect(screen.getByRole('button', { name: 'Bug report' })).toHaveAttribute(
+      'aria-pressed',
+      'false',
+    );
+    expect(screen.getByRole('button', { name: 'Send' })).toBeDisabled();
+  });
+
+  it('holds the message to the server’s cap, and says the server’s words when it is past it', async () => {
+    mutation('support:create').mockRejectedValue(
+      new ConvexError({
+        code: 'support_too_long',
+        message: SUPPORT_REFUSAL_MESSAGES.support_too_long,
+      }),
+    );
+    page('support');
+    expect(screen.getByLabelText('Message')).toHaveAttribute(
+      'maxLength',
+      String(MAX_SUPPORT_BODY_LENGTH),
+    );
+    fireEvent.change(screen.getByLabelText('Message'), { target: { value: 'Long' } });
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Send' })));
+    expect(m.toast).toHaveBeenCalledExactlyOnceWith({
+      title: 'That’s a bit long — could you trim it to 5,000 characters?',
+      tone: 'bad',
+    });
   });
 
   it('sends without a topic as "other"; a failure is a toast, and the words stay to send again', async () => {
@@ -759,7 +791,7 @@ describe('contact support', () => {
   });
 
   it('says a plain-string refusal as the generic line: its words are for logs', async () => {
-    mutation('support:create').mockRejectedValue(new ConvexError('Message is too long'));
+    mutation('support:create').mockRejectedValue(new ConvexError('Account is not active'));
     page('support');
     fireEvent.change(screen.getByLabelText('Message'), { target: { value: 'Long' } });
     await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Send' })));

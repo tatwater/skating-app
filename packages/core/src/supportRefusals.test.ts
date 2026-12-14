@@ -15,8 +15,11 @@ describe('what support says when it refuses a ticket (B06)', () => {
     );
   });
 
-  it('names Feedback’s cap the way a person writes a number', () => {
+  it('names each cap the way a person writes a number', () => {
     expect(SUPPORT_REFUSAL_MESSAGES.feedback_too_long).toContain('2,000 characters');
+    expect(SUPPORT_REFUSAL_MESSAGES.support_too_long).toBe(
+      'That’s a bit long — could you trim it to 5,000 characters?',
+    );
   });
 
   it('never says anything about the ice', () => {

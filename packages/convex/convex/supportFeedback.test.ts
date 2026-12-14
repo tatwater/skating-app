@@ -274,12 +274,18 @@ describe('Feedback’s own cap', () => {
         body: 'x'.repeat(MAX_SUPPORT_BODY_LENGTH),
       }),
     ).resolves.toBeTruthy();
-    await expect(
-      skater.as.mutation(api.support.create, {
-        category: 'other',
-        body: 'x'.repeat(MAX_SUPPORT_BODY_LENGTH + 1),
-      }),
-    ).rejects.toThrow('Message is too long');
+    // Past it, coded, in a person's words, as Feedback's own cap is.
+    expect(
+      await refusal(
+        skater.as.mutation(api.support.create, {
+          category: 'other',
+          body: 'x'.repeat(MAX_SUPPORT_BODY_LENGTH + 1),
+        }),
+      ),
+    ).toEqual({
+      code: 'support_too_long',
+      message: 'That’s a bit long — could you trim it to 5,000 characters?',
+    });
     // An empty Feedback is refused as any empty ticket is.
     await expect(
       skater.as.mutation(api.support.create, { category: 'feedback', body: '   ' }),

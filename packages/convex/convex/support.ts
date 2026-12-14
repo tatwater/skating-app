@@ -147,7 +147,7 @@ export const create = mutation({
     // Feedback holds its own, stricter cap (B06); every other category the ticket body's.
     if (category === 'feedback' && trimmed.length > MAX_FEEDBACK_LENGTH)
       refuse('feedback_too_long');
-    if (trimmed.length > MAX_SUPPORT_BODY_LENGTH) throw new ConvexError('Message is too long');
+    if (trimmed.length > MAX_SUPPORT_BODY_LENGTH) refuse('support_too_long');
     if (!contextFits(context)) refuse('context_invalid');
     const profile = await getCurrentProfile(ctx);
     // This mutation gates on *identity*, not on `requireProfile` — deliberately, so a banned or

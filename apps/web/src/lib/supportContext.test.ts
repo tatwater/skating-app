@@ -105,7 +105,7 @@ describe('supportFailureWords', () => {
   it('says the fallback for anything else', () => {
     expect(supportFailureWords(new ConvexError({ code: 'mystery' }), FALLBACK)).toBe(FALLBACK);
     expect(supportFailureWords(new ConvexError({ message: 'No code' }), FALLBACK)).toBe(FALLBACK);
-    expect(supportFailureWords(new ConvexError('Message is too long'), FALLBACK)).toBe(FALLBACK);
+    expect(supportFailureWords(new ConvexError('Account is not active'), FALLBACK)).toBe(FALLBACK);
     expect(supportFailureWords(new Error('offline'), FALLBACK)).toBe(FALLBACK);
     expect(supportFailureWords(undefined, FALLBACK)).toBe(FALLBACK);
   });
