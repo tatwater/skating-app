@@ -161,6 +161,12 @@ export interface AnalyticsEventProperties {
   welcome_step_finished: { step: WelcomeStepName; outcome: WelcomeStepOutcome };
   /** *Not now — sign out* on the season card. */
   season_check_signed_out: undefined;
+
+  /**
+   * The Feedback dialog sent its words to staff: how long they ran, as a bucket, and nothing else —
+   * never the words, the page it was sent from, or the ticket.
+   */
+  feedback_sent: { length_bucket: FeedbackLengthBucket };
 }
 
 /** Whether a favorite was placed on a whole body or one of its sub-areas. */
@@ -231,6 +237,7 @@ export const ANALYTICS_ENUMS = {
   know_before_you_go_flavor: ['first_run', 'season'],
   welcome_step: ['home', 'profile'],
   welcome_step_outcome: ['saved', 'skipped'],
+  feedback_length_bucket: ['1-49', '50-199', '200-999', '1000+'],
 } as const;
 
 export type WaterBodyOpenSource = (typeof ANALYTICS_ENUMS.water_body_opened_source)[number];
@@ -255,6 +262,7 @@ export type TermsAcceptedContext = (typeof ANALYTICS_ENUMS.terms_accepted_contex
 export type KnowBeforeYouGoFlavor = (typeof ANALYTICS_ENUMS.know_before_you_go_flavor)[number];
 export type WelcomeStepName = (typeof ANALYTICS_ENUMS.welcome_step)[number];
 export type WelcomeStepOutcome = (typeof ANALYTICS_ENUMS.welcome_step_outcome)[number];
+export type FeedbackLengthBucket = (typeof ANALYTICS_ENUMS.feedback_length_bucket)[number];
 
 /** A query's size without its text: the bucket is countable shape, the characters are content. */
 export function bucketQueryLength(length: number): Exclude<QueryLengthBucket, 'recent'> {
@@ -278,6 +286,14 @@ export function bucketUnreadCount(count: number): UnreadBucket {
   if (count <= 3) return '1-3';
   if (count <= 9) return '4-9';
   return '10+';
+}
+
+/** A feedback message's size without its words (the trimmed length). */
+export function bucketFeedbackLength(length: number): FeedbackLengthBucket {
+  if (length <= 49) return '1-49';
+  if (length <= 199) return '50-199';
+  if (length <= 999) return '200-999';
+  return '1000+';
 }
 
 /** Every event name the app may send. Exported so the test can assert the set has not drifted. */

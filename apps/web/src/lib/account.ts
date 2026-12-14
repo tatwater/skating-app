@@ -10,6 +10,8 @@ export const ACCOUNT_WORDS = {
   profile: 'Your profile',
   theme: 'Theme',
   signOut: 'Sign out',
+  /** The row that opens the Feedback dialog. */
+  feedback: 'Send feedback',
   /** Said after a link that opens a new tab, to a reader only. */
   newTab: '(opens in a new tab)',
 } as const;

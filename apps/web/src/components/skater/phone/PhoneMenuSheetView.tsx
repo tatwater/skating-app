@@ -4,6 +4,7 @@ import {
   faArrowUpRightFromSquare,
   faCircleInfo,
   faGear,
+  faMessageLines,
   faShieldHalved,
   faUser,
 } from '@fortawesome/sharp-light-svg-icons';
@@ -21,8 +22,8 @@ import { navLinkProps } from '../chrome';
 
 /**
  * The account sheet (board 9.5): the avatar menu as a bottom sheet on a phone. The same rows as the
- * desktop menu — who you are, your profile, Settings, About, Moderation for moderators (the
- * console, in a **new tab**), the theme as the three-way picker, and Sign out — at a thumb's height
+ * desktop menu — who you are, your profile, Settings, About, Send feedback, Moderation for moderators
+ * (the console, in a **new tab**), the theme as the three-way picker, and Sign out — at a thumb's height
  * (48 px rows). A modal kit Drawer over a scrim: a swipe down, a press on the scrim, or Esc closes
  * it, and focus returns to the avatar. Props only.
  */
@@ -35,6 +36,10 @@ export interface PhoneMenuSheetViewProps {
   onThemeChange: (theme: ThemePreference) => void;
   onNavigate: (href: string) => void;
   onSignOut: () => void;
+  /** Send feedback: the wired sheet closes, then opens the dialog once the sheet is gone. */
+  onFeedback: () => void;
+  /** Runs when the sheet's open or close has finished moving. */
+  onOpenChangeComplete?: (open: boolean) => void;
   /** Scope the sheet to a container (stories). */
   container?: HTMLElement | null;
 }
@@ -56,6 +61,8 @@ export function PhoneMenuSheetView({
   onThemeChange,
   onNavigate,
   onSignOut,
+  onFeedback,
+  onOpenChangeComplete,
   container,
 }: PhoneMenuSheetViewProps) {
   const go = (href: string) => navLinkProps(href, onNavigate);
@@ -67,7 +74,11 @@ export function PhoneMenuSheetView({
     </a>
   );
   return (
-    <Drawer open={open} onOpenChange={(next) => onOpenChange(next)}>
+    <Drawer
+      open={open}
+      onOpenChange={(next) => onOpenChange(next)}
+      {...(onOpenChangeComplete !== undefined ? { onOpenChangeComplete } : {})}
+    >
       <DrawerTrigger
         data-attr="avatar"
         aria-label={ACCOUNT_WORDS.account}
@@ -113,6 +124,15 @@ export function PhoneMenuSheetView({
           {row(profile, faUser, ACCOUNT_WORDS.profile, 'phone-menu-profile')}
           {row('/settings', faGear, 'Settings', 'phone-menu-settings')}
           {row('/about', faCircleInfo, 'About Gli', 'phone-menu-about')}
+          <button
+            type="button"
+            data-attr="phone-menu-feedback"
+            onClick={onFeedback}
+            className={ROW}
+          >
+            <FontAwesomeIcon icon={faMessageLines} aria-hidden="true" className={ICON} />
+            {ACCOUNT_WORDS.feedback}
+          </button>
           {isModerator && (
             <>
               <hr className={RULE} />

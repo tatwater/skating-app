@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   ANALYTICS_ENUMS,
   type AnalyticsEventName,
+  bucketFeedbackLength,
   bucketPointCount,
   bucketQueryLength,
   bucketUnreadCount,
@@ -167,6 +168,7 @@ describe('the event contract', () => {
     know_before_you_go_completed: true,
     welcome_step_finished: true,
     season_check_signed_out: true,
+    feedback_sent: true,
   };
   const names = Object.keys(EXPECTED);
 
@@ -240,6 +242,15 @@ describe('the bucket helpers', () => {
     expect(bucketUnreadCount(4)).toBe('4-9');
     expect(bucketUnreadCount(9)).toBe('4-9');
     expect(bucketUnreadCount(10)).toBe('10+');
+
+    expect(bucketFeedbackLength(1)).toBe('1-49');
+    expect(bucketFeedbackLength(49)).toBe('1-49');
+    expect(bucketFeedbackLength(50)).toBe('50-199');
+    expect(bucketFeedbackLength(199)).toBe('50-199');
+    expect(bucketFeedbackLength(200)).toBe('200-999');
+    expect(bucketFeedbackLength(999)).toBe('200-999');
+    expect(bucketFeedbackLength(1000)).toBe('1000+');
+    expect(bucketFeedbackLength(2000)).toBe('1000+');
   });
 
   it('every bucket label is a value of its enum', () => {
@@ -248,5 +259,8 @@ describe('the bucket helpers', () => {
     expect(ANALYTICS_ENUMS.query_length_bucket).toContain('recent');
     expect(ANALYTICS_ENUMS.point_count_bucket).toContain(bucketPointCount(500));
     expect(ANALYTICS_ENUMS.unread_bucket).toContain(bucketUnreadCount(2));
+    for (const length of [1, 50, 200, 1000]) {
+      expect(ANALYTICS_ENUMS.feedback_length_bucket).toContain(bucketFeedbackLength(length));
+    }
   });
 });

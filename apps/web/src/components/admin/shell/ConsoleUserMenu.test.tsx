@@ -114,6 +114,15 @@ describe('the theme', () => {
   });
 });
 
+describe('the console’s own menu', () => {
+  it('has no Send feedback: feedback is the skater app’s door, not the console’s', async () => {
+    render(<Wired />);
+    const m = await openMenu();
+    expect(within(m).queryByRole('menuitem', { name: /feedback/i })).toBeNull();
+    expect(within(m).queryByText(/feedback/i)).toBeNull();
+  });
+});
+
 describe('Sign out', () => {
   it('signs straight out through Clerk when nothing would be lost', async () => {
     render(<Wired />);

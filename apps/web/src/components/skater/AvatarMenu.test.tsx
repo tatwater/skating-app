@@ -77,6 +77,13 @@ describe('AvatarMenu', () => {
     expect(fakes.push).toHaveBeenCalledWith('/u/kdonovan');
   });
 
+  it('has Send feedback right after About', () => {
+    act(() => useChromeStore.getState().setOverlay('avatar'));
+    render(<AvatarMenu />);
+    const rows = screen.getAllByRole('menuitem').map((r) => r.textContent);
+    expect(rows).toEqual(['Your profile', 'Settings', 'About Gli', 'Send feedback', 'Sign out']);
+  });
+
   it('offers Moderation to a moderator, in a new tab', () => {
     fakes.queries.set('profiles:current', {
       _id: 'p1',

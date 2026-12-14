@@ -87,6 +87,7 @@ function Harness({ moderator = false }: { moderator?: boolean }) {
             onThemeChange={setTheme}
             onNavigate={navigate}
             onSignOut={fn()}
+            onFeedback={() => {}}
           />
         }
       />
@@ -220,6 +221,7 @@ export const DarkAndLight: Story = {
               onThemeChange={() => {}}
               onNavigate={() => {}}
               onSignOut={() => {}}
+              onFeedback={() => {}}
             />
           }
         />

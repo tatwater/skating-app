@@ -4,6 +4,7 @@ import {
   faArrowUpRightFromSquare,
   faCircleInfo,
   faGear,
+  faMessageLines,
   faShieldHalved,
   faUser,
 } from '@fortawesome/sharp-light-svg-icons';
@@ -27,8 +28,9 @@ import { navLinkProps } from './chrome';
 
 /**
  * The avatar's menu (board 3.24), props only: who you are, then everything that isn't a
- * destination of its own — your profile, Settings, About — Moderation for moderators (the console,
- * in a **new tab**: the standing rule), the theme, and Sign out.
+ * destination of its own — your profile, Settings, About, Send feedback (a dialog, not a page) —
+ * Moderation for moderators (the console, in a **new tab**: the standing rule), the theme, and Sign
+ * out.
  *
  * The theme row is a kit ToggleGroup inside the menu: ↓ reaches the menu's rows, Tab reaches the
  * segments, ←→ move between them.
@@ -49,6 +51,8 @@ export interface AvatarMenuViewProps {
   onThemeChange: (theme: ThemePreference) => void;
   onNavigate: (href: string) => void;
   onSignOut: () => void;
+  /** Opens the Feedback dialog (the menu closes itself). */
+  onFeedback: () => void;
   container?: HTMLElement | null;
 }
 
@@ -65,6 +69,7 @@ export function AvatarMenuView({
   onThemeChange,
   onNavigate,
   onSignOut,
+  onFeedback,
   container,
 }: AvatarMenuViewProps) {
   // Enter on a row and a plain press both arrive as a click; a modified press opens a tab.
@@ -131,6 +136,13 @@ export function AvatarMenuView({
           render={<a {...go('/about')} />}
         >
           About Gli
+        </DropdownMenuItem>
+        <DropdownMenuItem
+          data-attr="avatar-menu-feedback"
+          icon={<FontAwesomeIcon icon={faMessageLines} className={ICON} />}
+          onClick={onFeedback}
+        >
+          {ACCOUNT_WORDS.feedback}
         </DropdownMenuItem>
         {isModerator && (
           <>

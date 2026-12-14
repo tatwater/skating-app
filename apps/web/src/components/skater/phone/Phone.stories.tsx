@@ -1,11 +1,12 @@
 import type { ThemePreference } from '@skating/design';
 import type { Meta, StoryObj } from '@storybook/react-vite';
-import { type ReactNode, useState } from 'react';
+import { type ReactNode, useRef, useState } from 'react';
 import { expect, fn, userEvent, waitFor, within } from 'storybook/test';
 
 import { useChromeStore } from '@/stores/chromeStore';
 
 import { must } from '../../kit/storyKit';
+import { FeedbackDialog } from '../feedback/FeedbackDialog';
 import { LakeHeader, type LakeHeaderProps } from '../lake/LakeHeader';
 import { LakeSidebar, LakeTabs } from '../lake/LakeSidebar';
 import { NotificationsMenuView } from '../NotificationsMenuView';
@@ -104,6 +105,7 @@ function Chrome({
               onThemeChange={noop}
               onNavigate={noop}
               onSignOut={noop}
+              onFeedback={noop}
               container={container}
             />
           )
@@ -276,6 +278,7 @@ export const AccountSheet: Story = {
                   onThemeChange={noop}
                   onNavigate={noop}
                   onSignOut={noop}
+                  onFeedback={noop}
                   container={el}
                 />
               }
@@ -303,10 +306,17 @@ export const AccountSheet: Story = {
       await expect(
         s.getByRole('button', { name: mode === 'dark' ? 'Dark' : 'Light', hidden: true }),
       ).toHaveAttribute('aria-pressed', 'true');
-      // Thumb-height rows, docked to the screen's foot.
+      // Thumb-height rows, docked to the screen's foot — Send feedback (a button: it opens a
+      // dialog) the same height and ink as the links beside it.
       await expect(
         s.getByRole('link', { name: 'Settings', hidden: true }).getBoundingClientRect().height,
       ).toBe(48);
+      const about = s.getByRole('link', { name: 'About Gli', hidden: true });
+      const feedback = s.getByRole('button', { name: 'Send feedback', hidden: true });
+      await expect(about.nextElementSibling).toBe(feedback);
+      await expect(feedback.getBoundingClientRect().height).toBe(48);
+      await expect(getComputedStyle(feedback).color).toBe(getComputedStyle(about).color);
+      await expect(getComputedStyle(feedback).fontSize).toBe(getComputedStyle(about).fontSize);
       await expect(
         Math.abs(sheet.getBoundingClientRect().bottom - screen.getBoundingClientRect().bottom),
       ).toBeLessThan(2);
@@ -342,6 +352,7 @@ export const AccountSheetKeyboard: Story = {
                   setOpen(false);
                 }}
                 onSignOut={noop}
+                onFeedback={noop}
                 container={el}
               />
             }
@@ -379,6 +390,95 @@ export const AccountSheetKeyboard: Story = {
     within(again).getByRole('link', { name: 'Settings' }).focus();
     await userEvent.keyboard('{Enter}');
     await waitFor(() => expect(navigate).toHaveBeenLastCalledWith('/settings'));
+  },
+};
+
+const feedbackSent = fn();
+
+/**
+ * 9.5's Send feedback: the sheet closes first and the dialog opens once it has gone — one overlay
+ * at a time — with focus in the words, at a phone's width.
+ */
+export const AccountSheetFeedback: Story = {
+  args: {} as never,
+  globals: { mode: 'dark' },
+  render: function Render() {
+    const [open, setOpen] = useState(true);
+    const [dialog, setDialog] = useState(false);
+    const [text, setText] = useState('');
+    const next = useRef(false);
+    return (
+      <Screen>
+        {(el) => (
+          <>
+            <Chrome
+              active="explore"
+              container={el}
+              avatar={
+                <PhoneMenuSheetView
+                  open={open}
+                  onOpenChange={setOpen}
+                  person={KATE}
+                  isModerator={false}
+                  theme="dark"
+                  onThemeChange={noop}
+                  onNavigate={noop}
+                  onSignOut={noop}
+                  onFeedback={() => {
+                    next.current = true;
+                    setOpen(false);
+                  }}
+                  onOpenChangeComplete={(now) => {
+                    if (now || !next.current) return;
+                    next.current = false;
+                    setDialog(true);
+                  }}
+                  container={el}
+                />
+              }
+            >
+              <StoryRegion className="size-full object-cover" />
+            </Chrome>
+            <FeedbackDialog
+              open={dialog}
+              onOpenChange={setDialog}
+              text={text}
+              onTextChange={setText}
+              sending={false}
+              onSend={() => feedbackSent(text)}
+              hazardHref="/water/mascoma?act=hazard"
+              onHazard={noop}
+              container={el}
+            />
+          </>
+        )}
+      </Screen>
+    );
+  },
+  play: async ({ canvasElement }) => {
+    const screen = must(screens(canvasElement)[0]);
+    const sheet = await waitFor(() =>
+      must(screen.querySelector<HTMLElement>('[data-slot="phone-menu-sheet"]')),
+    );
+    await userEvent.click(within(sheet).getByRole('button', { name: 'Send feedback' }));
+    const dialog = await waitFor(() =>
+      must(screen.querySelector<HTMLElement>('[data-attr="feedback-dialog"]')),
+    );
+    // The sheet was gone before the dialog came.
+    await expect(screen.querySelector('[data-slot="phone-menu-sheet"]')).toBeNull();
+    const field = within(dialog).getByRole('textbox', { name: 'Your feedback' });
+    await waitFor(() => expect(field).toHaveFocus());
+    await Promise.all(dialog.getAnimations().map((a) => a.finished));
+    await expect(field).toHaveFocus();
+    // Inside the screen's gutters at 390 px, nothing sideways.
+    const box = dialog.getBoundingClientRect();
+    const frame = screen.getBoundingClientRect();
+    await expect(box.left).toBeGreaterThanOrEqual(frame.left);
+    await expect(box.right).toBeLessThanOrEqual(frame.right);
+    await expect(within(dialog).getByRole('link', { name: 'Report a hazard' })).toBeInTheDocument();
+    await userEvent.keyboard('Needs a dark map');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Send' }));
+    await expect(feedbackSent).toHaveBeenCalledWith('Needs a dark map');
   },
 };
 

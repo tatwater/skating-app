@@ -193,6 +193,15 @@ describe('PhoneMenuSheet', () => {
     expect(fakes.push).toHaveBeenCalledWith(expect.stringMatching(/^\/latest\?report=r1&post=/));
   });
 
+  it('has Send feedback right after About, a button and not a link (it opens a dialog)', () => {
+    open();
+    render(<PhoneMenuSheet />);
+    const nav = screen.getByRole('navigation', { name: 'Your account' });
+    const rows = [...nav.querySelectorAll('a, button')].map((r) => r.textContent);
+    expect(rows.slice(0, 4)).toEqual(['Your profile', 'Settings', 'About Gli', 'Send feedback']);
+    expect(screen.getByRole('button', { name: 'Send feedback' })).toBeInTheDocument();
+  });
+
   it('a member gets no Moderation row; the theme is the three-way picker', () => {
     fakes.queries.set('profiles:current', { _id: 'p1', displayName: '', username: '' });
     open();
