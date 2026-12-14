@@ -59,6 +59,14 @@ const PHOTO_BYTE_BUDGET = 25 * 1024 * 1024;
 /** Per-table ceiling on what one bundle carries. Far above any real contributor. */
 const ROW_CAP = 5000;
 
+/**
+ * What the bundle says when its support part was cut (`lib/supportThread.exportTicketsOf`'s
+ * `capped`): older tickets, or some of a thread's messages — the replies sent to them and, since B06,
+ * what they emailed back into it (D439) — did not fit.
+ */
+export const SUPPORT_TICKETS_CAPPED =
+  'Your newest support tickets are here; older ones, or some of the replies and what you emailed back, did not fit this bundle.';
+
 // ─────────────────────────────────────────────────────────────────────────────
 // The user-facing half
 // ─────────────────────────────────────────────────────────────────────────────
@@ -321,13 +329,9 @@ export const collect = internalQuery({
           identity,
         }),
       ),
-      // The no-silent-caps rule: a person with more tickets or replies than one bundle reads is told.
-      ...(support.capped
-        ? {
-            supportTicketsCapped:
-              'Your newest support tickets are here; older ones, or some replies, did not fit this bundle.',
-          }
-        : {}),
+      // The no-silent-caps rule: a person with more tickets, replies or emailed answers than one
+      // bundle reads is told — a cut thread loses its answers with its replies (B06, D439).
+      ...(support.capped ? { supportTicketsCapped: SUPPORT_TICKETS_CAPPED } : {}),
       // Secrets stripped — see the note above.
       activityConnections: connections.map((c) => ({
         provider: c.provider,

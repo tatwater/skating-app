@@ -296,8 +296,13 @@ describe('the export carries their emailed answers on their own app tickets, and
     const { tickets, capped } = await w.t.run((ctx) => exportTicketsOf(ctx, 'skater'));
     expect(capped).toBe(true);
     expect(tickets).toHaveLength(2);
+    // The older ticket's thread was cut, its emailed answers with its replies…
+    expect(tickets[1]?.answers.length).toBeLessThan(50);
     const bundle = await w.t.query(internal.dataExport.collect, { userId: w.skater.id });
-    expect(bundle.supportTicketsCapped).toContain('did not fit this bundle');
+    // …so the bundle's words name both, in the export's own voice.
+    expect(bundle.supportTicketsCapped).toBe(
+      'Your newest support tickets are here; older ones, or some of the replies and what you emailed back, did not fit this bundle.',
+    );
   });
 });
 
