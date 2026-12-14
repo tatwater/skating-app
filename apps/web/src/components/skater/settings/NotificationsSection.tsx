@@ -7,6 +7,7 @@ import {
   NOTIFICATION_EMAIL_ELIGIBLE,
   NOTIFICATION_PREF_KEY_FOR,
   NOTIFICATION_PREF_LABELS,
+  NOTIFICATION_PREF_SUBLINES,
   type NotificationChannel,
   type NotificationPrefKey,
   type NotificationType,
@@ -31,6 +32,8 @@ export const NOTIFICATION_GROUPS: { title: string; end?: string; keys: Notificat
     // the build's, for the founder's look.
     keys: ['contentFlagResolved', 'moderatorDecision', 'activityDetected'],
   },
+  // The support-email notice (B06, D432): in-app only, so no email mark. The boards predate it.
+  { title: 'Support', keys: ['supportEmailReceived'] },
   { title: 'Nearby', end: 'From your home', keys: ['nearbyReportDigest', 'greatReportNearby'] },
 ];
 
@@ -63,7 +66,9 @@ export function radiusPatch(
   return { greatRadiusMinutes: minutes };
 }
 
+/** A toggle's sub-line: core's, shared with the phone, and this page's own web-only notes. */
 const NOTES: Partial<Record<NotificationPrefKey, string>> = {
+  ...NOTIFICATION_PREF_SUBLINES,
   activityDetected: 'From the mobile app',
 };
 
@@ -96,7 +101,9 @@ export function NotificationsSection(props: NotificationsSectionProps) {
               <ToggleRow
                 key={key}
                 label={NOTIFICATION_PREF_LABELS[key]}
-                checked={prefs[key]}
+                // A key a profile doesn't hold yet (`supportEmailReceived`, until its backfill) reads
+                // as off, exactly as the server's gate does.
+                checked={prefs[key] === true}
                 onCheckedChange={(on) => props.onPrefChange(key, on)}
                 dataAttr={`settings-notify-${key}`}
                 badge={emailEligible(key) ? <EmailMark /> : undefined}

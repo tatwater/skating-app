@@ -105,6 +105,23 @@ describe('NotificationsMenu', () => {
     expect(await screen.findByText(title)).toBeInTheDocument();
   });
 
+  it('draws the support-email notice as a row that is not a link and opens nothing', async () => {
+    const notice = { id: 'n4', createdAt: now - 60_000, type: 'support_email_received' };
+    fakes.paginated = { results: [notice], status: 'Exhausted', loadMore: vi.fn() };
+    fakes.mutations.set('notifications:markRead', vi.fn().mockResolvedValue([]));
+    act(() => useChromeStore.getState().setOverlay('notifications'));
+    render(<NotificationsMenu />);
+    const title = await screen.findByText('We got your email');
+    expect(screen.getByText('It reached Gli support. We’ll answer by email.')).toBeInTheDocument();
+    const row = title.closest('[data-slot="notification-row"]');
+    expect(row?.tagName).toBe('DIV');
+    expect(row).not.toHaveAttribute('href');
+    expect(row?.closest('a')).toBeNull();
+    fireEvent.click(title);
+    expect(fakes.push).not.toHaveBeenCalled();
+    expect(fakes.capture).not.toHaveBeenCalledWith('notification_opened', expect.anything());
+  });
+
   it('opens a row, records its kind, and closes', async () => {
     fakes.paginated = { results: [unreadHazard], status: 'Exhausted', loadMore: vi.fn() };
     fakes.mutations.set('notifications:markRead', vi.fn().mockRejectedValue(new Error('offline')));

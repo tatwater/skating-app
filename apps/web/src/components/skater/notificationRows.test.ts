@@ -33,6 +33,21 @@ describe('notificationWhen', () => {
   });
 });
 
+describe('the support-email notice', () => {
+  it('wears the bell and has nowhere to go', () => {
+    const view = v({ type: 'support_email_received' });
+    expect(notificationMark(view)).toEqual({ kind: 'icon', icon: 'bell' });
+    expect(notificationRowHref(view)).toBeNull();
+    const [row] = notificationRows([view], new Set(), NOW, ZONE);
+    expect(row).toMatchObject({
+      title: 'We got your email',
+      detail: 'It reached Gli support. We’ll answer by email.',
+      href: null,
+      kind: 'support_email_received',
+    });
+  });
+});
+
 describe('notificationMark', () => {
   it('shows the person for what someone did, a glyph for what happened', () => {
     const actors = { names: ['Sarah Berman'], count: 1 };
