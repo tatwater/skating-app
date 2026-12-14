@@ -32,6 +32,7 @@ import {
   metricDay,
   metricDayRange,
   metricDayStart,
+  metricDigestOf,
 } from '@skating/core';
 import { v } from 'convex/values';
 import type { Doc } from './_generated/dataModel';
@@ -157,7 +158,10 @@ export const latest = query({
           q.eq('metric', metric).gte('date', from).lte('date', to),
         )
         .collect();
-      const newest = rows.at(-1); // the index orders by date ascending
+      // The newest day with a number (the index orders by date ascending): a day saved with none
+      // (a count that couldn't be whole, core's `metricDigestOf`) reads as the last day that had one,
+      // with its date, never as a chart of nothing.
+      const newest = rows.filter((r) => !metricDigestOf(r).notRecorded).at(-1);
       out[metric] = newest ? toPoint(newest.date, newest) : null;
     }
     return out;

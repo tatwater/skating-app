@@ -26,6 +26,7 @@ import {
   type LengthTally,
   lastDays,
   type MetricKey,
+  metricDigestOf,
   OBSERVED_FROM,
   type ObservedFrom,
   resolveSeason,
@@ -182,7 +183,9 @@ export const keepingUp = query({
       // rows, never the tickets, whose bodies weigh tens of kilobytes each — so the count is exact
       // however long the queue grows. Until the Inbox has filed everything (its backfill done, none
       // of it parked) the count would leave tickets out, so both read as not recorded, never a
-      // number short of the queue.
+      // number short of the queue. The rollups follow the same rule (`inboxPending`): a day they
+      // saved while the Inbox was filing has no number (`meta.notReady`), and reads as not recorded
+      // here — its resolutions add nothing to the season, its depth is `null` — never as zero.
       const filed = !(await inboxPending(ctx));
       const [oldestWaiting] = filed ? await waitingTicketItems(ctx, 1) : [];
       const depthRows = await metricOverDays(ctx, 'support_queue_depth', days);
@@ -193,7 +196,7 @@ export const keepingUp = query({
           (await metricOverDays(ctx, 'support_time_to_resolution_h', days)).map((r) => r?.buckets),
         ),
         depthByDay: depthRows.map((r) => {
-          if (r === null) return null;
+          if (r === null || metricDigestOf(r).notRecorded) return null;
           const meta = (r.meta ?? {}) as Record<string, number>;
           return Object.fromEntries(
             SUPPORT_KEYS.filter((k) => (meta[k] ?? 0) > 0).map((k) => [k, meta[k] as number]),

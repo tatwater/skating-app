@@ -256,6 +256,40 @@ describe('analytics.latest', () => {
     expect(result.reputation_points_hist?.date).toBe(yesterday);
     expect(result.reputation_points_hist?.buckets).toEqual([1, 2, 3]);
   });
+
+  test('a day saved with no number reads as the last day that had one, never as an empty chart', async () => {
+    const t = harness();
+    const admin = await seedUser(t, 'admin', 'admin');
+    const today = metricDay(Date.now());
+    const yesterday = metricDay(Date.now() - DAY);
+    await t.run(async (ctx) => {
+      await ctx.db.insert('metricSnapshots', {
+        metric: 'support_volume',
+        date: yesterday,
+        scalar: 2,
+        meta: { bug: 2 },
+        updatedAt: Date.now(),
+      });
+      // Today's, saved while the Inbox was still filing.
+      await ctx.db.insert('metricSnapshots', {
+        metric: 'support_volume',
+        date: today,
+        meta: { notReady: true },
+        updatedAt: Date.now(),
+      });
+      await ctx.db.insert('metricSnapshots', {
+        metric: 'support_time_to_resolution_h',
+        date: today,
+        meta: { notReady: true },
+        updatedAt: Date.now(),
+      });
+    });
+    const result = await admin.as.query(api.analytics.latest, {
+      metrics: ['support_volume', 'support_time_to_resolution_h'],
+    });
+    expect(result.support_volume).toMatchObject({ date: yesterday, meta: { bug: 2 } });
+    expect(result.support_time_to_resolution_h).toBeNull();
+  });
 });
 
 describe('analytics.renameMetricKey', () => {

@@ -1253,6 +1253,17 @@ sections above say what is now true.
   is a guard: an older row only ever settles, so a claim that found none pending stays right. A wait
   reads at most 21 of the sender's rows, puts the email off with no try spent and a new generation,
   and ends at the older row's settling or six hours from the email's arrival, whichever comes first.
+- **The support rollups counted while the Inbox was unfinished.** Keeping up read the queue as not
+  recorded until the Inbox's backfill was done, but the day and depth rollups saved whatever the
+  items held, so a count short of the tickets could be saved as complete and, once its day left the
+  two re-measured days, never corrected. Both now ask the same question Keeping up asks
+  (`inboxPending`), and until the Inbox is whole they save the day with no number, marked
+  `notReady` (the pulse's way of saving a count that can't be whole, with its own mark, since no cap
+  was hit). Every reader takes such a day as not recorded: Keeping up draws no depth for it and adds
+  nothing of it to the season's resolutions, the old Tuning page shows the last day that had a
+  number, with its date, and Machinery's *What we track* says *Not recorded*, with a line now true
+  of both reasons. A day saved so while it is still re-measured is replaced once the Inbox is whole;
+  one that ages out first stays not recorded, never zero.
 
 **What the first real delivery on dev must prove,** since no doc settles it: the secret's format and
 the timestamp tolerance; retry and duplicate behavior after a 2xx; size limits; whether `+`

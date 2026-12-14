@@ -95,6 +95,7 @@ import {
   settleOwedRuns,
 } from './cronRuns';
 import { contributorsBetween } from './lib/contributions';
+import { inboxPending } from './lib/inboxItems';
 import { isListed } from './lib/listing';
 import { type MetricPayload, writeMetricSnapshot } from './lib/metrics';
 import { OPEN_FLAG_STATUSES, readOpenFlags } from './lib/openFlags';
@@ -574,15 +575,32 @@ export async function rollupDayFlags(
 }
 
 /**
+ * **A support metric while the Inbox is still filing**: saved with no number, so the day reads *not
+ * recorded* — the pulse's rule for a count that can't be whole ({@link NOT_RECORDED}), with its own
+ * mark, since no read hit a cap. The support metrics count tickets by their Inbox items, and until the
+ * Inbox has filed everything (`lib/inboxItems.inboxPending`: its backfill done, no source it couldn't
+ * file still owed — the one rule Keeping up's *now* reads too) a count would leave tickets out. A day
+ * saved so is replaced by the next run that finds the Inbox whole while the day is still re-measured
+ * (today and yesterday); a day that ages out first stays not recorded, never a short count.
+ */
+const NOT_READY = { meta: { notReady: true } } as const;
+
+/**
  * A day's support tickets opened and resolved. At its caps, 10,000 documents — each a ticket's Inbox
  * item (`lib/supportItems`, at most `ROW_MAX.supportItem`), never the ticket, whose body and email
  * text weigh tens of kilobytes at worst: 5,000 tickets would be past Convex's 16 MiB many times over.
+ * Until the Inbox is whole, both are saved with no number ({@link NOT_READY}) and nothing is scanned.
  */
 export async function rollupDaySupport(
   ctx: MutationCtx,
   date: string,
   tally: LinkTally = new LinkTally(),
 ): Promise<void> {
+  if (await inboxPending(ctx)) {
+    await put(ctx, tally, 'support_volume', date, NOT_READY);
+    await put(ctx, tally, 'support_time_to_resolution_h', date, NOT_READY);
+    return;
+  }
   const from = metricDayStart(date);
   const to = from + DAY_MS;
   const scanCap = ROLLUP_CAPS.day;
@@ -1103,7 +1121,8 @@ async function rollupPhotoOrphans(
  * can't see the hours after it: the first tick of a day closes the day before, and the day after
  * that no tick touches it again. Not in `rollupDay`, so the backfill never replays it: tickets are
  * erased with their submitter's account (D33), and a replay over a thinned table would overwrite
- * the days this series alone remembers.
+ * the days this series alone remembers. Until the Inbox is whole, both days are saved with no number
+ * ({@link NOT_READY}) and nothing is scanned.
  */
 async function rollupSupportQueue(
   ctx: MutationCtx,
@@ -1113,6 +1132,12 @@ async function rollupSupportQueue(
   const today = metricDayStart(metricDay(now));
   const yesterday = today - DAY_MS;
   const cap = ROLLUP_CAPS.day;
+  if (await inboxPending(ctx)) {
+    for (const from of [yesterday, today]) {
+      await put(ctx, tally, 'support_queue_depth', metricDay(from), NOT_READY);
+    }
+    return;
+  }
 
   const candidates = [
     ...(await capped(waitingTicketItems(ctx, cap), cap, 'openTickets', tally, [

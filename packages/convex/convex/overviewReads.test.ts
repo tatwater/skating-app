@@ -1962,6 +1962,30 @@ describe('metrics.keepingUp', () => {
     }
   });
 
+  test('a support day saved while the Inbox was filing reads as not recorded: no depth, no resolutions', async () => {
+    const t = harness();
+    const admin = await seedUser(t, 'adm', 'admin');
+    const YESTERDAY = '2026-11-12';
+    // Yesterday counted whole; today saved with no number, as the rollups save it before the Inbox
+    // has filed everything.
+    await snapshot(t, 'support_queue_depth', YESTERDAY, { scalar: 1, meta: { bug: 1 } });
+    await snapshot(t, 'support_time_to_resolution_h', YESTERDAY, {
+      buckets: [1, 0, 0, 0, 0, 0, 0, 0],
+    });
+    await snapshot(t, 'support_queue_depth', TODAY, { meta: { notReady: true } });
+    await snapshot(t, 'support_time_to_resolution_h', TODAY, { meta: { notReady: true } });
+    const support = (await admin.as.query(api.metrics.keepingUp, {})).keepingUp.support;
+    expect(support?.depthByDay.at(-1)).toBeNull();
+    expect(support?.depthByDay.at(-2)).toEqual({ bug: 1 });
+    expect(support?.resolveSeason).toEqual([1, 0, 0, 0, 0, 0, 0, 0]);
+    // Every day saved so: the season's resolutions are not recorded either, never a row of zeros.
+    const u = harness();
+    const other = await seedUser(u, 'adm', 'admin');
+    await snapshot(u, 'support_time_to_resolution_h', TODAY, { meta: { notReady: true } });
+    const none = (await other.as.query(api.metrics.keepingUp, {})).keepingUp.support;
+    expect(none?.resolveSeason).toBeNull();
+  });
+
   test('a past season is drawn whole; before 1 October the window is empty', async () => {
     vi.setSystemTime(Date.UTC(2026, 7, 1));
     const t = harness();

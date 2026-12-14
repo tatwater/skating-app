@@ -431,6 +431,24 @@ describe('runRollup — support queue depth', () => {
   });
 
   const at = (day: number, hour: number) => Date.UTC(2026, 0, day, hour);
+  /** The Inbox's backfill, done: until then the support metrics are saved with no number. */
+  const markWhole = (t: ReturnType<typeof harness>) =>
+    t.run((ctx) =>
+      ctx.db.insert('inboxJobRuns', {
+        job: 'backfill',
+        phase: 'done',
+        cursor: null,
+        done: true,
+        startedAt: at(1, 0),
+        updatedAt: at(1, 0),
+      }),
+    );
+  /** A deployment whose Inbox has filed everything. */
+  const wholeInbox = async () => {
+    const t = harness();
+    await markWhole(t);
+    return t;
+  };
   /** A ticket, filed into the Inbox as every ticket is (the backfill's filing: open, or decided). */
   const seedTicket = (
     t: ReturnType<typeof harness>,
@@ -453,7 +471,7 @@ describe('runRollup — support queue depth', () => {
     });
 
   test('counts each ticket on every day it was open at any point, by category', async () => {
-    const t = harness();
+    const t = await wholeInbox();
     await seedTicket(t, 'bug', at(10, 9), undefined, { status: 'in_progress' as const }); // open for days
     await seedTicket(t, 'account', at(14, 20), at(15, 2)); // filed late yesterday, resolved overnight
     await seedTicket(t, 'safety', at(14, 3), at(14, 5)); // came and went yesterday
@@ -476,6 +494,7 @@ describe('runRollup — support queue depth', () => {
     const t = harness();
     // The last tick of the 14th ran at 18:00; a ticket filed at 21:00 and still open is the 14th's too.
     vi.setSystemTime(at(14, 18));
+    await markWhole(t);
     await t.mutation(internal.analyticsRollup.rollupOperationalJob, {});
     expect((await snapshot(t, 'support_queue_depth', YESTERDAY))?.scalar).toBe(0);
 
@@ -487,7 +506,7 @@ describe('runRollup — support queue depth', () => {
   });
 
   test('reads only what can count: no decided item without a decidedAt, none resolved long ago', async () => {
-    const t = harness();
+    const t = await wholeInbox();
     // A decided item lacking `decidedAt` sorts first on `by_lane_status_decided`; a bare range would
     // sweep it (and every old resolution) in. The lower bound is what keeps it out. No writer makes
     // one (a decided item always carries its instant); it is written raw to hold the bound.
@@ -515,7 +534,9 @@ describe('runRollup — support queue depth', () => {
 
   test('re-running overwrites, and the day backfill never rewrites a closed day', async () => {
     const t = harness();
+    // The harness's clock never runs back, so the Inbox is marked whole at the test's first moment.
     vi.setSystemTime(at(13, 9));
+    await markWhole(t);
     await seedTicket(t, 'bug', at(13, 9));
     vi.setSystemTime(at(14, 12));
     await t.mutation(internal.analyticsRollup.rollupOperationalJob, {});
@@ -536,6 +557,88 @@ describe('runRollup — support queue depth', () => {
       await t.mutation(internal.analyticsRollup.rollupDayJob, { date });
     }
     expect((await snapshot(t, 'support_queue_depth', '2026-01-13'))?.scalar).toBe(1);
+  });
+
+  /** Every support metric's row for a day, as stored. */
+  const supportRows = (t: ReturnType<typeof harness>, date: string) =>
+    Promise.all(
+      (['support_volume', 'support_time_to_resolution_h', 'support_queue_depth'] as const).map(
+        (m) => snapshot(t, m, date),
+      ),
+    );
+
+  test('until the Inbox has filed everything, the support metrics save no number; the other links write as ever', async () => {
+    const t = harness();
+    await seedTicket(t, 'bug', at(14, 9), at(15, 2));
+    await seedTicket(t, 'other', at(15, 10));
+    await t.mutation(internal.analyticsRollup.rollupOperationalJob, {});
+    for (const date of [YESTERDAY, TODAY]) {
+      await t.mutation(internal.analyticsRollup.rollupDayJob, { date });
+    }
+    for (const date of [YESTERDAY, TODAY]) {
+      for (const row of await supportRows(t, date)) {
+        // Saved, marked, with no count in it: not recorded, never zero and never short.
+        expect(row?.meta).toEqual({ notReady: true });
+        expect(row?.scalar).toBeUndefined();
+        expect(row?.buckets).toBeUndefined();
+      }
+    }
+    // The other links are untouched by it: the flag queue and the day's reports still count.
+    expect((await snapshot(t, 'flag_queue_depth', TODAY))?.scalar).toBe(0);
+    expect((await snapshot(t, 'reports_created', TODAY))?.scalar).toBe(0);
+
+    // A source the backfill couldn't file still owed: not whole either.
+    await markWhole(t);
+    const failure = await t.run((ctx) =>
+      ctx.db.insert('jobFailures', {
+        job: 'inboxBackfill',
+        key: 'k',
+        attempts: 1,
+        errorClass: 'Error',
+        firstFailedAt: at(15, 1),
+        lastFailedAt: at(15, 1),
+      }),
+    );
+    await t.mutation(internal.analyticsRollup.rollupOperationalJob, {});
+    expect((await snapshot(t, 'support_queue_depth', TODAY))?.meta).toEqual({ notReady: true });
+
+    // Whole: the next run counts both re-measured days, as it always has.
+    await t.run((ctx) => ctx.db.delete(failure));
+    await t.mutation(internal.analyticsRollup.rollupOperationalJob, {});
+    for (const date of [YESTERDAY, TODAY]) {
+      await t.mutation(internal.analyticsRollup.rollupDayJob, { date });
+    }
+    expect(await snapshot(t, 'support_queue_depth', TODAY)).toMatchObject({
+      scalar: 2,
+      meta: { bug: 1, other: 1 },
+    });
+    expect(await snapshot(t, 'support_queue_depth', YESTERDAY)).toMatchObject({
+      scalar: 1,
+      meta: { bug: 1 },
+    });
+    expect(await snapshot(t, 'support_volume', TODAY)).toMatchObject({
+      scalar: 1,
+      meta: { other: 1 },
+    });
+    const resolved = (await snapshot(t, 'support_time_to_resolution_h', TODAY))?.buckets ?? [];
+    expect(resolved.reduce((a, b) => a + b, 0)).toBe(1);
+  });
+
+  test('a day left unrecorded while it was re-measured stays unrecorded, never zero', async () => {
+    const t = harness();
+    // The 13th's last re-measure, as the first tick of the 14th: the Inbox not yet whole.
+    vi.setSystemTime(at(14, 1));
+    await seedTicket(t, 'bug', at(13, 9));
+    await t.mutation(internal.analyticsRollup.rollupOperationalJob, {});
+    await t.mutation(internal.analyticsRollup.rollupDayJob, { date: '2026-01-13' });
+    // The Inbox finishes; the 13th has aged out of the two re-measured days.
+    await markWhole(t);
+    vi.setSystemTime(NOW);
+    await t.mutation(internal.analyticsRollup.rollupOperationalJob, {});
+    const row = await snapshot(t, 'support_queue_depth', '2026-01-13');
+    expect(row?.meta).toEqual({ notReady: true });
+    expect(row?.scalar).toBeUndefined();
+    expect((await snapshot(t, 'support_queue_depth', YESTERDAY))?.scalar).toBe(1);
   });
 });
 
