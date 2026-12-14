@@ -227,6 +227,18 @@ support address writes **no row at all** (§3.2).
 `06-data-model.md` gains the table's row and the widened descriptions in the same PR
 (`dataModelRegister.test.ts`).
 
+### §2.4 — `inboxItems`, a ticket's reopen
+
+*Since the B06-3 review:* two optional fields, on a ticket's item only, so the support queue's daily
+depth can tell when a reopened ticket was waiting (§12.4).
+
+| Field | What it holds |
+| --- | --- |
+| `reopenedAt` | When the decided item last opened again. |
+| `priorDecidedAt` | The decision instant that reopen cleared. Written with `reopenedAt` by the one writer (`lib/inboxItems`), and kept through a later decision. |
+
+Absent on an item never reopened since the fields existed, which reads as it did before. No index.
+
 ---
 
 ## §3 — Email in: the webhook and the ingest
