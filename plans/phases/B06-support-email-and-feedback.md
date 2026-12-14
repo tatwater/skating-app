@@ -175,9 +175,11 @@ when `userId` is absent, so the Inbox item files with no subject and no filer, w
 - `authorId` becomes optional. Notes and replies always carry it (asserted where they are written,
   and by a test over every writer); an inbound message never does. It is not narrowed back.
 - New optional fields on an inbound message: `fromEmail` (who it came from, which can differ from
-  the ticket's address, §5.3), `automated` (`'autoReply'` or `'bounce'`), `bodyCut`,
-  `attachmentsDropped`, and `opening` on the one message that carries an emailed ticket's own email
-  in full (D440), written with the ticket.
+  the ticket's address, §5.3), `via` (how it was matched: `'token'` or `'chain'`, §5.2),
+  `automated` (`'autoReply'` or `'bounce'`), `emailMessageId` (its own `Message-ID`, at most 255
+  characters, D440), `bodyCut`, `attachmentsDropped`, and `opening` (`true` on the one message that
+  carries an emailed ticket's own email in full, D440, written with the ticket; the console draws it
+  in place of the ticket's excerpt).
 
 Order of work: widen the validators and deploy; nothing needs a backfill; only then ship the code
 that writes the new shapes. The readers that assumed an author (`messageByClientKey`, the thread
@@ -191,14 +193,27 @@ dropped.
 
 | Field | What it holds |
 | --- | --- |
-| `emailId` | Resend's `email_id`. Indexed (`by_email_id`); the idempotency key. |
-| `receivedAt` | When the webhook arrived. |
-| `fromEmail` | Lowercased sender, for the per-sender cap. |
-| `messageId` | The email's own `Message-ID`, for the fallback match in §5.2. Indexed. |
-| `outcome` | `pending`, `ticket`, `threaded` or `dropped`. |
-| `dropWhy` | `automated`, `bulk`, `ownDomain`, `senderCap`, `globalCap`, `threadFull`, `empty`, `fetchFailed`. |
+| `emailId` | Resend's `email_id`. Required; the idempotency key. |
+| `receivedAt` | When the webhook arrived. Required. |
+| `fromEmail` | Lowercased sender, at most 320 characters, for the per-sender caps. Absent when no single plausible sender could be read (`badSender`). |
+| `messageId` | The email's own `Message-ID`, at most 255 characters, for the fallback match in §5.2. |
+| `token` | A well-formed reply token a recipient address carried (§3.2), whether or not it finds a ticket. |
+| `strayTag` | `true` when a recipient carried this deployment's token tag with no well-formed token in it; the email is filed as a new ticket marked `strayToken` (§5.3). |
+| `outcome` | `pending`, `ticket`, `threaded` or `dropped`. Required. |
+| `dropWhy` | `automated`, `bulk`, `ownDomain`, `badSender`, `senderCap`, `globalCap`, `threadFull`, `empty`, `fetchFailed`; present exactly when `outcome` is `dropped`. |
 | `ticketId` | The ticket it opened or joined. |
-| `attempts` | How many times the fetch has run. |
+| `attempts` | How many times the fetch has run. Required. |
+
+| Index | Fields | What reads it |
+| --- | --- | --- |
+| `by_email_id` | `emailId` | A retried webhook finds its row. |
+| `by_message_id` | `messageId` | The chain match (§5.2): `eq` on a concrete id only, since the field is optional. |
+| `by_received` | `receivedAt` | The 30-day purge, with both bounds. |
+| `by_outcome_received` | `outcome`, `receivedAt` | The day's global cap on emailed tickets (§6.2). |
+| `by_from_received` | `fromEmail`, `receivedAt` | The per-sender caps: `eq` on a concrete address. |
+| `by_ticket_received` | `ticketId`, `receivedAt` | The per-thread caps and a ticket's erasure: `eq` on a concrete ticket. |
+
+Every lookup on these indexes goes through `lib/supportLookups.ts`.
 
 No subject and no body, ever. Rows are purged 30 days after `receivedAt` by a daily cron (the same
 window Resend keeps the email), through `by_received`. An email addressed to anything other than the
@@ -267,6 +282,10 @@ its metadata with a line saying the body was too large to bring in.
   rendered.**
 - **Nothing in an emailed ticket is a link or an image.** The console renders the body as text. A
   stranger's URL is not clickable from the staff console.
+- **Nothing in a body can reorder or corrupt what staff read.** Both paths take one cleaning step,
+  for HTML after its entities are decoded (core's `cleanBodyText`): CRLF and CR become LF, and every
+  control but LF and tab, the bidi controls (U+202A–U+202E, U+2066–U+2069), U+FEFF and any lone
+  surrogate are removed. Other format characters stay, since U+200D joins an emoji.
 - **Cap:** 20,000 characters (`MAX_INBOUND_BODY_LENGTH` in `textCaps.ts`), cut on a character
   boundary with `bodyCut: true`. Twenty thousand, not the app form's five, because a forwarded
   thread is long and cutting it hides the question; still far inside Convex's 1 MiB document limit.
@@ -1064,6 +1083,39 @@ email on a full thread opens a new ticket instead of being dropped (§6.2).
 - `authentication.dmarc` is one of `pass`, `fail`, `gray`, `processing_failed` or `unknown`, or the
   whole object is `null`. Anything but `pass` or `fail` is stored as `unknown`.
 - Webhooks are signed the Svix way (`svix-id`, `svix-timestamp`, `svix-signature`) over the raw body.
+
+**The independent review of B06-2, 2026-12-14.** It found nothing that had to be fixed before
+merge, and a list of things that should be; the governor ruled on each, and all of them changed on
+the branch:
+
+- **The export settles at what it read.** `ROW_MAX.supportMessage` grew to 78,407 bytes for an
+  emailed message, and a person's export charged every message at that, so 300 short replies on one
+  ticket stopped at 105. Each page is now sized by the worst case of what the budget has left, so no
+  read can pass it, and settled at the rows' real size (`ReadBudget.takeWeighed`), so the export
+  pages on while real bytes remain: all 300 export. A property test holds the bytes really read
+  inside the budget for any sizes. `profiles.emailKey` never leaves in an export.
+- **The body's cleaning** (§3.4): the plain-text part was stored exactly as sent, and on the HTML
+  path controls were stripped before entities were decoded, so U+202E, NUL, ESC and CR reached the
+  console. One step now runs on both, after decoding.
+- **Classing, the quote split and the head.** A local part counts as a machine's only when it is
+  the automated name exactly or followed by `+`, `-`, `=` or `.` (`bouncehouse@` is a person). A
+  trailing bare `>` run is quoted history only when an attribution or rule introduces it, or it is
+  three `>` lines long, so a person's pasted error stays in the excerpt. `emailText` leaves an
+  unclosed `<head>` at its first words instead of losing them. A display name holding an `@` is no
+  name, and `isOwnDomain` reads both addresses through the same parser routing uses.
+- **The header line.** `threadHeaders` budgeted a value at 995 characters, but the line is
+  `Name: value`; each value is now 998 less its name and `": "`. `parseReferences`,
+  `mergeReferences` and `threadHeaders` share one rule: each id once, at its newest mention.
+- **The guard.** The support-message writers guard blanked code after a `/*` inside a string and
+  missed a template-literal table name; its comment pass now knows strings, templates and regular
+  expressions.
+- **Words and the view.** Canceling an inbound message says it stays on the thread, not that it no
+  longer exists; an undo reopen with no actor throws; the thread view marks the opening message and
+  the console draws it in place of the excerpt.
+
+// B06: the erase (`eraseTicketsOf`) still pages a ticket's messages by count, sized for notes and
+replies. B06-4, which writes the first emailed messages onto app tickets, re-bounds that page by
+what a message can weigh and proves it on a backend.
 
 **What the first real delivery on dev must prove,** since no doc settles it: the secret's format and
 the timestamp tolerance; retry and duplicate behavior after a 2xx; size limits; whether `+`
