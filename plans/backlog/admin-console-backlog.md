@@ -13,7 +13,7 @@ the phase doc is right and this file is stale.
 ## The count
 
 The register at `9e7f4bcde` holds 423 id-bearing rows; with Ma282, which the PR that added this
-file registered, it holds 424, and with Ma283, from the geo narrow's PR, 425. **271 are open**: 266
+file registered, it holds 424, and with Ma283, from the geo narrow's PR (#248), 425. **271 are open**: 266
 whose status isn't terminal (*open*, *owed*, *blocked on …*, *scheduled*, *in PR #n*, *can't be
 verified*, or a partial *(b) done; (a) open*), plus five marked *done* whose status names a remainder still open (Bo8,
 Bo26, Pe14, Pe20, Sh3). Terminal words are *done*, *closed*, *moot*, *built*, *accepted*, *kept*,
@@ -66,7 +66,7 @@ provider's 600.
 
 The four dev readings are one operator session, with no PR unless a number is bad. Ma76 is one
 PR (cost), and Ma281 is a second once its words are settled. (Ma213 and Ma214, the geo narrow,
-closed in their own PR.)
+closed in their own PR, #248.)
 
 ## Founder's — gates launch (12)
 
