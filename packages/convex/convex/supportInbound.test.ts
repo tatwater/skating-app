@@ -10,6 +10,7 @@
  */
 
 import {
+  INBOUND_ACCEPTED_PER_DAY,
   INBOUND_ATTACHMENTS_ONLY_BODY,
   INBOUND_DAY_MS,
   INBOUND_EMAILS_PER_SENDER_DAY,
@@ -501,6 +502,9 @@ describe('the webhook', () => {
       'dropWhy',
       'ticketId',
       'attempts',
+      'accepted',
+      'deferrals',
+      'fetchGen',
     ]);
     for (const row of await ledger(t)) {
       for (const key of Object.keys(row)) expect(KEYS.has(key), key).toBe(true);
@@ -920,7 +924,7 @@ describe('the caps', () => {
     expect(await accept(t, { from: 'pat@example.test' })).toEqual({ outcome: 'pending' });
   });
 
-  test(`a sender’s hour: ${INBOUND_NEW_TICKETS_PER_SENDER_HOUR} new tickets, the next set aside — answers by token don’t count`, async () => {
+  test(`a sender’s hour: ${INBOUND_NEW_TICKETS_PER_SENDER_HOUR} tickets opened, the next set aside — emails still being fetched never count`, async () => {
     const t = await world();
     for (let i = 0; i < INBOUND_NEW_TICKETS_PER_SENDER_HOUR - 1; i++) {
       await ledgerAt(t, {
@@ -929,7 +933,7 @@ describe('the caps', () => {
         outcome: 'ticket',
       });
     }
-    // An answer by token still being fetched, a thread answer, a drop: none would open a ticket.
+    // An answer by token still being fetched, a thread answer, a drop: none opened a ticket.
     await ledgerAt(t, {
       fromEmail: 'sam@example.test',
       receivedAt: NOW - MIN,
@@ -948,9 +952,16 @@ describe('the caps', () => {
       receivedAt: NOW - INBOUND_HOUR_MS - MIN,
       outcome: 'ticket',
     });
+    // Four opened: these are accepted, and pending with no token they still don't count — most of
+    // a burst never opens a ticket, so a guess would set real mail aside.
     expect(await accept(t)).toEqual({ outcome: 'pending' });
-    // That one is pending with no token: it counts now.
+    expect(await accept(t)).toEqual({ outcome: 'pending' });
+    expect(await accept(t)).toEqual({ outcome: 'pending' });
+    // A fifth ticket actually opened: the next is set aside.
+    await ledgerAt(t, { fromEmail: 'sam@example.test', receivedAt: NOW - MIN, outcome: 'ticket' });
     expect(await accept(t)).toEqual({ outcome: 'dropped', dropWhy: 'senderCap' });
+    // Another sender is not affected.
+    expect(await accept(t, { from: 'pat@example.test' })).toEqual({ outcome: 'pending' });
   });
 
   test('a sender’s hour is checked again when the ticket would open', async () => {
@@ -1150,16 +1161,31 @@ describe('the caps', () => {
     });
   });
 
-  test(`everyone’s day: ${INBOUND_TICKETS_PER_DAY} emailed tickets, then globalCap with one staff email a day; answers still come in`, async () => {
+  /** `n` ledger rows in one transaction, each from its own sender, received a minute ago. */
+  const bulkRows = (t: T, n: number, row: Partial<Doc<'supportInbound'>>, tag: string) =>
+    t.run(async (ctx) => {
+      for (let i = 0; i < n; i++) {
+        await ctx.db.insert('supportInbound', {
+          emailId: `${tag}-${i}`,
+          fromEmail: `${tag}${i}@example.test`,
+          receivedAt: NOW - MIN,
+          outcome: 'pending',
+          attempts: 0,
+          ...row,
+        } as Doc<'supportInbound'>);
+      }
+    });
+  const cappedAlerts = async (t: T) =>
+    (await jobs(t)).filter(
+      (j) =>
+        j.name === 'operatorAlerts:broadcastToStaff' &&
+        (j.args[0] as { kind: string }).kind === 'inboundCapped',
+    );
+
+  test(`everyone’s day: ${INBOUND_TICKETS_PER_DAY} tickets opened, then globalCap with one staff email a day — pending rows never count, answers still come in`, async () => {
     const t = await world();
     const { token } = await opened(t, 'Pat <pat@example.test>');
-    for (let i = 0; i < INBOUND_TICKETS_PER_DAY - 2; i++) {
-      await ledgerAt(t, {
-        fromEmail: `s${i}@example.test`,
-        receivedAt: NOW - 3 * INBOUND_HOUR_MS,
-        outcome: 'ticket',
-      });
-    }
+    await bulkRows(t, INBOUND_TICKETS_PER_DAY - 2, { outcome: 'ticket', accepted: true }, 's');
     // Yesterday's, and drops: not counted.
     await ledgerAt(t, {
       fromEmail: 'old@example.test',
@@ -1167,21 +1193,25 @@ describe('the caps', () => {
       outcome: 'ticket',
     });
     await ledgerAt(t, { fromEmail: 'd@example.test', receivedAt: NOW - MIN, outcome: 'dropped' });
-    // 149 tickets: one more may come in (it is pending, with no token, so it counts at once).
+    // A crowd still being fetched with no token, as a fetch outage leaves them: not tickets.
+    await bulkRows(t, 200, { outcome: 'pending', accepted: true }, 'p');
+    // 149 tickets opened: every new email is still taken in.
     expect(await accept(t, { from: 'a@example.test' })).toEqual({ outcome: 'pending' });
-    expect(await accept(t, { from: 'b@example.test' })).toEqual({
+    expect(await accept(t, { from: 'b@example.test' })).toEqual({ outcome: 'pending' });
+    expect(await cappedAlerts(t)).toEqual([]);
+    // The 150th opened: the next is set aside, and staff are told once.
+    await ledgerAt(t, { fromEmail: 'z@example.test', receivedAt: NOW - MIN, outcome: 'ticket' });
+    expect(await accept(t, { from: 'c@example.test' })).toEqual({
       outcome: 'dropped',
       dropWhy: 'globalCap',
     });
-    expect(await accept(t, { from: 'c@example.test' })).toEqual({
+    expect(await accept(t, { from: 'e@example.test' })).toEqual({
       outcome: 'dropped',
       dropWhy: 'globalCap',
     });
     // An answer by token is not a new ticket.
     expect(await accept(t, { from: 'pat@example.test', token })).toEqual({ outcome: 'pending' });
-    const alerts = (await pendingJobs(t, 'operatorAlerts:broadcastToStaff')).filter(
-      (j) => (j.args[0] as { kind: string }).kind === 'inboundCapped',
-    );
+    const alerts = await cappedAlerts(t);
     expect(alerts).toHaveLength(1);
     expect(alerts[0]?.args[0]).toMatchObject({
       subject: GLOBAL_CAP_ALERT.subject,
@@ -1196,6 +1226,70 @@ describe('the caps', () => {
     expect(sent.map((s) => s.kind)).toContain('inboundCapped');
     expect(await t.run((ctx) => ctx.db.query('dailyThrottle').collect())).toEqual(
       expect.arrayContaining([expect.objectContaining({ key: GLOBAL_CAP_ALERT_KEY })]),
+    );
+  });
+
+  test(`accept’s bound on work: ${INBOUND_ACCEPTED_PER_DAY} emails taken in for fetching a day, settled or not, then globalCap`, async () => {
+    const t = await world();
+    const { token } = await opened(t, 'Pat <pat@example.test>');
+    // The opening email is one taken in; with these, one short of the bound. Pending, filed and
+    // dropped after their fetch alike — none of them a ticket, so the ticket cap is far off.
+    const left = INBOUND_ACCEPTED_PER_DAY - 1 - 1;
+    await bulkRows(t, Math.floor(left / 2), { outcome: 'pending', accepted: true }, 'p');
+    await bulkRows(
+      t,
+      left - Math.floor(left / 2),
+      { outcome: 'dropped', dropWhy: 'bulk', accepted: true },
+      'b',
+    );
+    // Set aside at accept (no mark), or older than a day: not counted.
+    await bulkRows(t, 50, { outcome: 'dropped', dropWhy: 'senderCap' }, 'x');
+    await bulkRows(
+      t,
+      50,
+      { outcome: 'ticket', accepted: true, receivedAt: NOW - INBOUND_DAY_MS - MIN },
+      'o',
+    );
+    expect(await accept(t, { from: 'a@example.test' })).toEqual({ outcome: 'pending' });
+    expect(await cappedAlerts(t)).toEqual([]);
+    // At the bound: a new email is set aside, staff told once; an answer by token still comes in.
+    expect(await accept(t, { from: 'b@example.test' })).toEqual({
+      outcome: 'dropped',
+      dropWhy: 'globalCap',
+    });
+    expect(await accept(t, { from: 'pat@example.test', token })).toEqual({ outcome: 'pending' });
+    expect(await cappedAlerts(t)).toHaveLength(1);
+    // The set-aside row carries no mark, so it never counts toward the bound itself.
+    const rows = await ledger(t);
+    expect(rows.filter((r) => r.outcome === 'dropped' && r.dropWhy === 'globalCap')).toEqual([
+      expect.not.objectContaining({ accepted: true }),
+    ]);
+  });
+
+  test('the staff email goes once a day, whichever bound trips first', async () => {
+    const t = await world();
+    await bulkRows(t, INBOUND_ACCEPTED_PER_DAY, { outcome: 'pending', accepted: true }, 'p');
+    expect(await accept(t, { from: 'a@example.test' })).toMatchObject({ dropWhy: 'globalCap' });
+    expect(await cappedAlerts(t)).toHaveLength(1);
+    // Then the ticket cap too, the same day: no second email.
+    await bulkRows(t, INBOUND_TICKETS_PER_DAY, { outcome: 'ticket', accepted: true }, 's');
+    expect(await accept(t, { from: 'b@example.test' })).toMatchObject({ dropWhy: 'globalCap' });
+    expect(await cappedAlerts(t)).toHaveLength(1);
+    // The other way round on a fresh deployment: the ticket cap first, then the work bound.
+    const u = await world();
+    await bulkRows(u, INBOUND_TICKETS_PER_DAY, { outcome: 'ticket', accepted: true }, 's');
+    expect(await accept(u, { from: 'a@example.test' })).toMatchObject({ dropWhy: 'globalCap' });
+    await bulkRows(u, INBOUND_ACCEPTED_PER_DAY, { outcome: 'pending', accepted: true }, 'p');
+    expect(await accept(u, { from: 'b@example.test' })).toMatchObject({ dropWhy: 'globalCap' });
+    expect(await cappedAlerts(u)).toHaveLength(1);
+  });
+
+  test('the staff email promises only what both bounds keep, and names no count', () => {
+    const words = [GLOBAL_CAP_ALERT.subject, ...GLOBAL_CAP_ALERT.lines].join(' ');
+    expect(words).not.toMatch(/\d+ (new )?tickets/);
+    expect(words).not.toContain(String(INBOUND_TICKETS_PER_DAY));
+    expect(GLOBAL_CAP_ALERT.lines).toContain(
+      'Answers sent to a ticket’s own reply address still come in. A reply sent some other way, or one to a conversation that’s already full, may be set aside with the rest.',
     );
   });
 

@@ -51,7 +51,7 @@ export const KIND_WORDS: Readonly<Record<StaffEmailKind, string>> = {
   supportTicket: 'Safety ticket',
   supportDigest: 'New in Support',
   inboundFailed: 'An email to support didn’t come in',
-  inboundCapped: 'Emailed tickets hit today’s cap',
+  inboundCapped: 'Support set new emails aside',
   safetyFlag: 'Safety flag',
   contradiction: 'Contradiction pattern',
   clerkLocks: 'Clerk sign-in locks',

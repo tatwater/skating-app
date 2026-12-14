@@ -18,7 +18,8 @@
  * **Nothing here scales with user data.** Each mutation writes at most one ticket and its opening
  * message or one message, one ledger row or patch, one audit row (the automatic reopen) and one Inbox
  * item change, and reads bounded pages: the sender's day (≤ 20 rows), the ticket's day (≤ 20), the
- * day's tickets and pending rows (≤ 150 each), and ten message ids of the chain (≤ 3 rows each). So
+ * day's tickets (≤ 150), the day's emails accepted for fetching (≤ 600 small rows, accept only), and
+ * ten message ids of the chain (≤ 3 rows each). So
  * there is no large write to prove; the real-backend proof drives these at their caps.
  *
  * **Logs carry outcomes and classes only** — never an address, a name, a subject or a word. An inbound
@@ -30,6 +31,7 @@ import {
   type DroppedAttachment,
   droppedAttachments,
   EMAIL_AUTH_RESULTS,
+  INBOUND_ACCEPTED_PER_DAY,
   INBOUND_ATTACHMENTS_ONLY_BODY,
   INBOUND_DAY_MS,
   INBOUND_EMAILS_PER_SENDER_DAY,
@@ -70,6 +72,7 @@ import type { ReceivedEmail } from './resendInbound';
 import { noteNewSupportTicket, SUPPORT_LANE_PATH } from './supportDigest';
 import {
   EMAILED_TICKET_CATEGORY,
+  inboundAcceptedSince,
   inboundByEmailId,
   inboundByMessageId,
   inboundFromSince,
@@ -131,7 +134,7 @@ export async function acceptInbound(ctx: MutationCtx, args: AcceptArgs): Promise
     ...(token === null && args.strayTag ? { strayTag: true as const } : {}),
     ...(dropWhy !== null
       ? { outcome: 'dropped' as const, dropWhy }
-      : { outcome: 'pending' as const }),
+      : { outcome: 'pending' as const, accepted: true as const }),
     attempts: 0,
   });
   await meterReceived(ctx, now);
@@ -167,17 +170,18 @@ async function meterReceived(ctx: MutationCtx, now: number): Promise<void> {
 }
 
 /**
- * The caps that need no body, at accept. Whether the email joins or opens a ticket is decided here
- * from the token alone (a token that finds a ticket with room, open or resolved, joins); `fileInbound`
- * checks again where the answer is final. A token whose ticket is full is taken as opening one: only a
- * person's email does (D440), and the headers that tell a person from a machine come with the fetch,
- * so it meets the opening caps now and an automated one is dropped at filing. The sender's day counts
- * every row of theirs, dropped ones too, so a sender past the cap stays past it while they keep
- * sending.
+ * The caps that need no body, at accept — each on an exact count, never a guess about what a pending
+ * email will become. Whether the email joins or opens a ticket is decided here from the token alone
+ * (a token that finds a ticket with room, open or resolved, joins); `fileInbound` checks again where
+ * the answer is final. A token whose ticket is full is taken as opening one: only a person's email
+ * does (D440), and the headers that tell a person from a machine come with the fetch, so it meets the
+ * opening caps now and an automated one is dropped at filing. The sender's day counts every row of
+ * theirs, dropped ones too, so a sender past the cap stays past it while they keep sending.
  *
- * The pending rows counted as about to open a ticket are those with no token; one whose token names a
- * full thread is not, so two such emails accepted together can both be fetched. The count is a
- * prefilter that saves a fetch, not the cap: filing counts the opened tickets again, exactly.
+ * An email that would open a ticket is set aside here only on counts of **tickets already opened**
+ * (the sender's hour, everyone's day) — a pending row is not counted, since most of a burst turns out
+ * bulk, automated, empty or an answer, and counting it would set real mail aside on a guess — and on
+ * accept's own bound on work ({@link dayBounds}). Filing counts the opened tickets again, exactly.
  */
 async function capAtAccept(
   ctx: MutationCtx,
@@ -198,14 +202,13 @@ async function capAtAccept(
     if (room === 'day') return 'threadFull';
     if (room === null) return null;
   }
-  // Opening: the hour's tickets from this sender, and the ones still being fetched that will open one.
+  // Opening: the tickets this sender opened in the hour. The day's read holds all of the sender's
+  // rows (fewer than the day's cap, or it stopped above), so the count is exact.
   const opened = day.filter(
-    (r) =>
-      r.receivedAt >= now - INBOUND_HOUR_MS &&
-      (r.outcome === 'ticket' || (r.outcome === 'pending' && r.token === undefined)),
+    (r) => r.receivedAt >= now - INBOUND_HOUR_MS && r.outcome === 'ticket',
   ).length;
   if (opened >= INBOUND_NEW_TICKETS_PER_SENDER_HOUR) return 'senderCap';
-  return globalCap(ctx, now, true);
+  return dayBounds(ctx, now);
 }
 
 /**
@@ -229,41 +232,61 @@ async function threadRoom(
 }
 
 /**
- * The day's cap on emailed tickets, everyone together: the ledger's `ticket` rows in the last day —
- * and at accept the `pending` rows with no token, which may open one. The first time in a New York
- * day it is reached, every staff member is told, once.
+ * **Everyone's day, at accept**: the emailed tickets opened in the last day (the cap on tickets,
+ * {@link INBOUND_TICKETS_PER_DAY}, counted from tickets opened — never pending rows), then accept's
+ * own bound on work, {@link INBOUND_ACCEPTED_PER_DAY} emails accepted for fetching in the last day,
+ * pending and settled alike (`accepted` on the row; mail set aside at accept stores no such mark,
+ * and mail not addressed to support no row at all). The second is the bound that stops a burst from
+ * causing unbounded fetches: the first counts only what was opened, which a burst of bulk or empty
+ * mail never is. Either one reached sets the email aside (`globalCap`) and tells staff, once a day.
+ * Two bounded reads, each an `eq` and a range (`take` of the bound).
  */
-async function globalCap(
-  ctx: MutationCtx,
-  now: number,
-  countPending: boolean,
-): Promise<'globalCap' | null> {
+async function dayBounds(ctx: MutationCtx, now: number): Promise<'globalCap' | null> {
+  if (await ticketDayFull(ctx, now)) return 'globalCap';
   const since = now - INBOUND_DAY_MS;
-  const tickets = await inboundWithOutcomeSince(ctx, 'ticket', since, INBOUND_TICKETS_PER_DAY);
-  let count = tickets.length;
-  if (countPending && count < INBOUND_TICKETS_PER_DAY) {
-    const pending = await inboundWithOutcomeSince(ctx, 'pending', since, INBOUND_TICKETS_PER_DAY);
-    count += pending.filter((r) => r.token === undefined).length;
-  }
-  if (count < INBOUND_TICKETS_PER_DAY) return null;
-  if (await firstToday(ctx, GLOBAL_CAP_ALERT_KEY)) {
-    await ctx.scheduler.runAfter(0, internal.operatorAlerts.broadcastToStaff, {
-      kind: 'inboundCapped',
-      subject: GLOBAL_CAP_ALERT.subject,
-      heading: GLOBAL_CAP_ALERT.subject,
-      lines: [...GLOBAL_CAP_ALERT.lines],
-      deepLinkPath: SUPPORT_LANE_PATH,
-    });
-  }
+  const accepted = await inboundAcceptedSince(ctx, since, INBOUND_ACCEPTED_PER_DAY);
+  if (accepted.length < INBOUND_ACCEPTED_PER_DAY) return null;
+  await alertCapped(ctx);
   return 'globalCap';
 }
 
-/** The staff email when the day's cap on emailed tickets is reached. Counts only, no sender. */
+/**
+ * The day's cap on emailed tickets, everyone together: the ledger's `ticket` rows in the last day,
+ * exactly. Reached, staff are told (at most once a New York day).
+ */
+async function ticketDayFull(ctx: MutationCtx, now: number): Promise<boolean> {
+  const since = now - INBOUND_DAY_MS;
+  const tickets = await inboundWithOutcomeSince(ctx, 'ticket', since, INBOUND_TICKETS_PER_DAY);
+  if (tickets.length < INBOUND_TICKETS_PER_DAY) return false;
+  await alertCapped(ctx);
+  return true;
+}
+
+/** Every staff member told that new email is being set aside: the first time in a New York day. */
+async function alertCapped(ctx: MutationCtx): Promise<void> {
+  if (!(await firstToday(ctx, GLOBAL_CAP_ALERT_KEY))) return;
+  await ctx.scheduler.runAfter(0, internal.operatorAlerts.broadcastToStaff, {
+    kind: 'inboundCapped',
+    subject: GLOBAL_CAP_ALERT.subject,
+    heading: GLOBAL_CAP_ALERT.subject,
+    lines: [...GLOBAL_CAP_ALERT.lines],
+    deepLinkPath: SUPPORT_LANE_PATH,
+  });
+}
+
+/**
+ * The staff email when new email is being set aside: the day's tickets reached their cap, or accept's
+ * bound on work was. One text for both, so it names no count, and no sender. What it promises is what
+ * both bounds keep: an email a ticket's own token joins is held to neither; a reply that came some
+ * other way (matched by its chain, which accept can't see) or one to a full thread would open a
+ * ticket, so it is set aside with the rest.
+ */
 export const GLOBAL_CAP_ALERT = {
-  subject: 'Support reached today’s cap on emailed tickets',
+  subject: 'Support is setting new emails aside',
   lines: [
-    `${INBOUND_TICKETS_PER_DAY} new tickets have come in by email in the last day, so new emails are being set aside until that count drops.`,
-    'Answers to tickets already open still come in. Anything set aside stays with the mail provider for 30 days.',
+    'So much email has reached support in the last day that new emails are being set aside for now. New ones start coming in again once the day’s count drops.',
+    'Answers sent to a ticket’s own reply address still come in. A reply sent some other way, or one to a conversation that’s already full, may be set aside with the rest.',
+    'Anything set aside stays with the mail provider for 30 days.',
     'This is the only email about it today.',
   ],
 } as const;
@@ -682,7 +705,7 @@ async function openTicket(
   if (hour.filter((r) => r.outcome === 'ticket').length >= INBOUND_NEW_TICKETS_PER_SENDER_HOUR) {
     return drop(ctx, row, 'senderCap');
   }
-  if ((await globalCap(ctx, now, false)) !== null) return drop(ctx, row, 'globalCap');
+  if (await ticketDayFull(ctx, now)) return drop(ctx, row, 'globalCap');
 
   const bytes = new Uint8Array(16);
   crypto.getRandomValues(bytes);

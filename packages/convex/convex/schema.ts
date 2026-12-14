@@ -5094,6 +5094,10 @@ export default defineSchema({
     dropWhy: v.optional(literals(SUPPORT_INBOUND_DROP_REASONS)),
     // The ticket it opened or joined.
     ticketId: v.optional(v.id('supportTickets')),
+    // It was accepted for fetching (written `pending` by accept), whatever became of it after: what
+    // accept's own bound on work counts (core's `INBOUND_ACCEPTED_PER_DAY`). Absent on a row set
+    // aside at accept.
+    accepted: v.optional(v.literal(true)),
     // How many of its ordinary tries its body's fetch has spent (`INBOUND_FETCH_ATTEMPTS` at most): a
     // try the provider rate-limited is given back when it is put off (`lib/supportInbound.deferFetch`).
     attempts: v.number(),
@@ -5113,6 +5117,9 @@ export default defineSchema({
     // The day's global cap on emailed tickets: `eq` on an outcome (required) and a `receivedAt` range
     // (`lib/supportLookups.inboundWithOutcomeSince`), so a flood of dropped mail is never scanned.
     .index('by_outcome_received', ['outcome', 'receivedAt'])
+    // Accept's bound on work: `eq` on `accepted: true` (optional, so not sparse: never a bare range)
+    // and a `receivedAt` range (`lib/supportLookups.inboundAcceptedSince`).
+    .index('by_accepted_received', ['accepted', 'receivedAt'])
     // Per-sender caps: `eq` on a concrete address plus a `receivedAt` range
     // (`lib/supportLookups.inboundFromSince`) — never a bare range over the optional address.
     .index('by_from_received', ['fromEmail', 'receivedAt'])

@@ -169,8 +169,8 @@ export async function inboundOfTicket(
 
 /**
  * The ledger's rows with one outcome received at or after `since` (`by_outcome_received`), at most
- * `limit` — the day's global cap on emailed tickets, which counts `ticket` rows (and, at accept, the
- * `pending` ones that may become tickets). `outcome` is a required field, so this index is dense;
+ * `limit` — the day's global cap on emailed tickets, which counts `ticket` rows: tickets opened,
+ * never the `pending` rows that might become one. `outcome` is a required field, so this index is dense;
  * the `eq` on it is what keeps a flood of dropped mail out of the count's read.
  */
 export async function inboundWithOutcomeSince(
@@ -183,6 +183,24 @@ export async function inboundWithOutcomeSince(
   return ctx.db
     .query('supportInbound')
     .withIndex('by_outcome_received', (q) => q.eq('outcome', outcome).gte('receivedAt', since))
+    .take(limit);
+}
+
+/**
+ * The ledger's rows accepted for fetching (`accepted: true`) received at or after `since`
+ * (`by_accepted_received`), at most `limit` — accept's own bound on work (core's
+ * `INBOUND_ACCEPTED_PER_DAY`). `accepted` is optional (absent on every row set aside at accept), so
+ * the index is not sparse: it is read with `eq` on `true` only, which no row lacking the mark matches.
+ */
+export async function inboundAcceptedSince(
+  ctx: Reader,
+  since: number,
+  limit: number,
+): Promise<Doc<'supportInbound'>[]> {
+  if (limit <= 0) return [];
+  return ctx.db
+    .query('supportInbound')
+    .withIndex('by_accepted_received', (q) => q.eq('accepted', true).gte('receivedAt', since))
     .take(limit);
 }
 
