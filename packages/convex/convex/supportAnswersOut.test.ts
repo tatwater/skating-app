@@ -23,6 +23,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { api, internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
 import { fileMember, ticketSource } from './lib/inboxItems';
+import { DECIDED_REFUSAL } from './lib/inboxRules';
 import { inboundByEmailId } from './lib/supportLookups';
 import {
   inboundSenders,
@@ -33,6 +34,7 @@ import {
   senderLooksAutomated,
   supportUndoRefusal,
 } from './lib/supportThread';
+import { reopenTicketImpl, resolveTicketImpl } from './lib/supportWrites';
 import { atSupportAddress, SUPPORT_ADDRESS_SKIPPED_LOG } from './operatorAlerts';
 import schema from './schema';
 import { REPLY_OWN_DOMAIN_LOG } from './support';
@@ -594,6 +596,32 @@ describe('a staff member whose own address sent the email doesn’t answer it', 
       const ticket = await ctx.db.get(w.ticketId);
       expect(supportUndoRefusal(viewer, 'reopen', { ticket, now: Date.now() })).toBe(OWN_ADDRESS);
     });
+  });
+
+  test('an undo inside the write refuses them coded, and every other undo refusal stays plain', async () => {
+    const w = await own();
+    await w.admin.as.mutation(api.support.resolve, { ticketId: w.ticketId });
+    // Undoing the resolve (a reopen) from their own address: the same coded words as the forward write.
+    const err = await w.t
+      .run(async (ctx) => {
+        const actor = (await ctx.db.get(w.mod.id)) as Doc<'profiles'>;
+        await reopenTicketImpl(ctx, actor, { ticketId: w.ticketId, now: Date.now(), asUndo: true });
+      })
+      .catch((e: unknown) => e);
+    expect(coded('support_own_address', OWN_ADDRESS)(err)).toBe(true);
+    // Undoing a resolve that is already decided again: the old plain refusal, uncoded.
+    const plain = await w.t
+      .run(async (ctx) => {
+        const actor = (await ctx.db.get(w.admin.id)) as Doc<'profiles'>;
+        await resolveTicketImpl(ctx, actor, {
+          ticketId: w.ticketId,
+          now: Date.now(),
+          asUndo: true,
+        });
+      })
+      .catch((e: unknown) => e);
+    expect(plain).toBeInstanceOf(ConvexError);
+    expect((plain as ConvexError<string>).data).toBe(DECIDED_REFUSAL);
   });
 
   test('another staff member answers it; an app ticket and another sender are untouched by the rule', async () => {
