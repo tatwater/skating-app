@@ -76,6 +76,7 @@ import { RESEND_PROVIDER, recordApiCall } from './apiMeter';
 import { firstToday } from './dailyThrottle';
 import { fileMember, ticketSource } from './inboxItems';
 import type { ReceivedEmail } from './resendInbound';
+import { notifyEmailArrived } from './supportAccountMatch';
 import { noteNewSupportTicket, SUPPORT_LANE_PATH } from './supportDigest';
 import {
   EMAILED_TICKET_CATEGORY,
@@ -942,7 +943,10 @@ async function openTicket(
   // Its full text, on the opening message (the ticket row keeps only the excerpt).
   await ctx.db.insert('supportMessages', { ticketId, ...f.message, opening: true });
   await fileMember(ctx, ticketSource(ticketId), { now });
-  // B06 seam (in-app notice, D432): the matching builder's notifyEmailArrived(ctx, { ticketId, fromEmail, emailAuth }) is called here
+  // The in-app notice (D432), when the address is on one account and the sender check passed. In
+  // this transaction, so a match is invisible to the sender: they got their 200 at the webhook long
+  // before, and match or not, nothing is sent, nothing fails and nothing answers differently.
+  await notifyEmailArrived(ctx, { fromEmail, emailAuth: email?.emailAuth ?? 'unknown' });
   // The lane's hourly staff email (D436): an emailed ticket is filed `other`, never safety, so its
   // `from` and `body` (read only for a safety ticket's own email) are never mailed; none is passed.
   await noteNewSupportTicket(ctx, {
