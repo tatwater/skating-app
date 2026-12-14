@@ -105,6 +105,8 @@ type TicketSpec = {
   resolvedAt?: number;
   /** Reopened after its resolution (`resolvedAt` must be set). */
   reopenedAt?: number;
+  /** Resolved again after its reopen (`reopenedAt` must be set). */
+  resolvedAgainAt?: number;
   body?: string;
 };
 
@@ -140,6 +142,9 @@ async function fileTicket(
     await resolveTicketImpl(ctx, actor, { ticketId, now: spec.resolvedAt });
     if (spec.reopenedAt !== undefined) {
       await reopenTicketImpl(ctx, actor, { ticketId, now: spec.reopenedAt });
+      if (spec.resolvedAgainAt !== undefined) {
+        await resolveTicketImpl(ctx, actor, { ticketId, now: spec.resolvedAgainAt });
+      }
     }
   }
   return ticketId;
@@ -204,7 +209,40 @@ async function oldDaySupport(ctx: QueryCtx, date: string) {
   };
 }
 
-/** Today's and yesterday's depth, as `rollupSupportQueue` read the tickets. */
+/**
+ * A ticket's open spans, from its own audit trail: filed, then each resolve and reopen in order.
+ *
+ * **Where the oracle differs from the old read, deliberately.** The old read took a ticket's span as
+ * `[createdAt, resolvedAt)`; a reopen clears `resolvedAt`, so a ticket resolved before yesterday and
+ * reopened today read as waiting since it was filed — yesterday included — and so did the item read
+ * that replaced it, until the item kept its reopen. The tickets alone can't say better, so the oracle
+ * reads what they did from their audit rows (`resolve_ticket`, `reopen_ticket`), which is the truth
+ * the new read must match. For every ticket never reopened this is the old read exactly.
+ */
+async function openSpansOf(ctx: QueryCtx, t: Doc<'supportTickets'>) {
+  const acts = (
+    await ctx.db
+      .query('moderationActions')
+      .withIndex('by_target', (q) => q.eq('targetType', 'supportTicket').eq('targetId', t._id))
+      .collect()
+  )
+    .filter((a) => a.action === 'resolve_ticket' || a.action === 'reopen_ticket')
+    .sort((a, b) => a.createdAt - b.createdAt);
+  const spans: { openedAt: number; closedAt?: number }[] = [];
+  let openedAt: number | null = t.createdAt;
+  for (const a of acts) {
+    if (a.action === 'resolve_ticket' && openedAt !== null) {
+      spans.push({ openedAt, closedAt: a.createdAt });
+      openedAt = null;
+    } else if (a.action === 'reopen_ticket' && openedAt === null) {
+      openedAt = a.createdAt;
+    }
+  }
+  if (openedAt !== null) spans.push({ openedAt });
+  return spans;
+}
+
+/** Today's and yesterday's depth, as `rollupSupportQueue` read the tickets — and their audit trail. */
 async function oldQueueDepth(ctx: QueryCtx, now: number) {
   const today = metricDayStart(metricDay(now));
   const yesterday = today - DAY;
@@ -225,10 +263,12 @@ async function oldQueueDepth(ctx: QueryCtx, now: number) {
       )
       .take(ROLLUP_CAPS.day)),
   );
+  const spans = new Map<string, { openedAt: number; closedAt?: number }[]>();
+  for (const t of candidates) spans.set(t._id, await openSpansOf(ctx, t));
   const out: Record<string, { meta: Record<string, number>; scalar: number }> = {};
   for (const from of [yesterday, today]) {
     const open = candidates.filter((t) =>
-      wasOpenDuring({ openedAt: t.createdAt, closedAt: t.resolvedAt }, from, from + DAY),
+      (spans.get(t._id) ?? []).some((span) => wasOpenDuring(span, from, from + DAY)),
     );
     out[metricDay(from)] = { meta: countBy(open.map((t) => t.category)), scalar: open.length };
   }
@@ -324,7 +364,7 @@ describe('the answers are the ticket reads’ answers', () => {
       },
       // Resolved before yesterday began: in no figure of these two days.
       { door: 'app', category: 'bug', createdAt: NOW - 5 * DAY, resolvedAt: NOW - 4 * DAY },
-      // Resolved yesterday, reopened today: open since it was filed.
+      // Resolved yesterday, reopened today: waiting yesterday until its resolution, and today.
       {
         door: 'email',
         category: 'other',
@@ -332,15 +372,24 @@ describe('the answers are the ticket reads’ answers', () => {
         resolvedAt: NOW - DAY,
         reopenedAt: NOW - 3 * HOUR,
       },
+      // Resolved before yesterday began, reopened today: waiting today only — the one case where
+      // the oracle no longer agrees with the old read, which counted it yesterday too.
+      {
+        door: 'app',
+        category: 'bug',
+        createdAt: NOW - 2 * DAY - 4 * HOUR,
+        resolvedAt: NOW - 2 * DAY,
+        reopenedAt: NOW - 2 * HOUR,
+      },
     ]);
     const now = await newFigures(t);
     expect(now).toEqual(await oldFigures(t));
     // And the oracle's numbers, so it is pinned too.
-    expect(now.now).toEqual({ open: 5, oldestOpenedAt: NOW - 3 * DAY });
+    expect(now.now).toEqual({ open: 6, oldestOpenedAt: NOW - 3 * DAY });
     expect(now[TODAY]).toEqual({
       volume: { meta: { feedback: 1, other: 2 }, scalar: 3 },
       resolution: histogram([4], HOUR_BUCKETS),
-      depth: { meta: { bug: 1, feedback: 1, other: 3, account: 1 }, scalar: 6 },
+      depth: { meta: { bug: 2, feedback: 1, other: 3, account: 1 }, scalar: 7 },
     });
     expect(now[YESTERDAY]).toEqual({
       volume: { meta: { account: 1, safety: 1 }, scalar: 2 },
@@ -354,10 +403,11 @@ describe('the answers are the ticket reads’ answers', () => {
     category: fc.constantFrom(...SUPPORT_CATEGORIES),
     // Filed within the last four days, to the minute.
     age: fc.integer({ min: 1, max: 4 * 24 * 60 }),
-    state: fc.constantFrom('open', 'inProgress', 'resolved', 'reopened'),
-    // Of the time since filing: when it was resolved, and when it was reopened after.
+    state: fc.constantFrom('open', 'inProgress', 'resolved', 'reopened', 'resolvedAgain'),
+    // Of the time since filing: when it was resolved, when it was reopened after, and resolved again.
     resolvedFrac: fc.double({ min: 0, max: 1, noNaN: true }),
     reopenedFrac: fc.double({ min: 0, max: 1, noNaN: true }),
+    againFrac: fc.double({ min: 0, max: 1, noNaN: true }),
   });
 
   test('any queue: each figure is the one the tickets gave', async () => {
@@ -369,19 +419,49 @@ describe('the answers are the ticket reads’ answers', () => {
           const createdAt = NOW - r.age * MINUTE;
           const resolvedAt = createdAt + Math.floor((NOW - createdAt) * r.resolvedFrac);
           const reopenedAt = resolvedAt + Math.floor((NOW - resolvedAt) * r.reopenedFrac);
+          const resolvedAgainAt = reopenedAt + Math.floor((NOW - reopenedAt) * r.againFrac);
+          const reopened = r.state === 'reopened' || r.state === 'resolvedAgain';
           return {
             door: r.door,
             category: r.category,
             createdAt,
             ...(r.state === 'inProgress' ? { inProgress: true } : {}),
-            ...(r.state === 'resolved' || r.state === 'reopened' ? { resolvedAt } : {}),
-            ...(r.state === 'reopened' ? { reopenedAt } : {}),
+            ...(r.state === 'resolved' || reopened ? { resolvedAt } : {}),
+            ...(reopened ? { reopenedAt } : {}),
+            ...(r.state === 'resolvedAgain' ? { resolvedAgainAt } : {}),
           };
         });
         await seedTickets(t, admin, specs);
         expect(await newFigures(t)).toEqual(await oldFigures(t));
       }),
-      { numRuns: 25 },
+      {
+        numRuns: 25,
+        // Resolved before yesterday and reopened today, waiting or resolved again: the depth's case.
+        examples: [
+          [
+            [
+              {
+                door: 'app',
+                category: 'bug',
+                age: 3 * 24 * 60,
+                state: 'reopened',
+                resolvedFrac: 0.1,
+                reopenedFrac: 0.95,
+                againFrac: 0,
+              },
+              {
+                door: 'email',
+                category: 'other',
+                age: 3 * 24 * 60,
+                state: 'resolvedAgain',
+                resolvedFrac: 0.1,
+                reopenedFrac: 0.95,
+                againFrac: 0.5,
+              },
+            ],
+          ],
+        ],
+      },
     );
   });
 
@@ -527,6 +607,9 @@ describe('the rows the reads take are small', () => {
       });
       await ctx.db.patch(id, { userId: admin });
       await fileMember(ctx, ticketSource(id), { now: NOW });
+      // Reopened and resolved again, so its reopen's fields are set too.
+      await reopenTicketImpl(ctx, actor, { ticketId: id, now: NOW + 1 });
+      await resolveTicketImpl(ctx, actor, { ticketId: id, now: NOW + 2 });
       return ctx.db
         .query('inboxItems')
         .withIndex('by_key', (q) => q.eq('key', `ticket:${id}`).eq('status', 'decided'))
@@ -534,6 +617,7 @@ describe('the rows the reads take are small', () => {
     });
     expect(item?.decisionActionId).toBeDefined();
     expect(item?.decidedByUserId).toBe(admin);
+    expect(item).toMatchObject({ reopenedAt: NOW + 1, priorDecidedAt: NOW, decidedAt: NOW + 2 });
     expect(getDocumentSize(item as Doc<'inboxItems'>)).toBeLessThanOrEqual(ROW_MAX.supportItem);
   });
 

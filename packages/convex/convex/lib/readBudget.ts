@@ -175,7 +175,8 @@ export const ROW_MAX = {
   // row's `_id`, two literals and a number — about 250 bytes, so 1 KiB.
   inboxMember: 1024,
   // A support ticket's Inbox item (`lib/supportItems`, B06): its key (`ticket:` and an id), five
-  // literals (its kind, lane, status, category and decision), seven numbers and at most three ids —
+  // literals (its kind, lane, status, category and decision), nine numbers (its reopen's two among
+  // them) and at most three ids —
   // under 1 KiB with every field set (a test measures one). What the support queue's counts read in
   // place of the tickets.
   supportItem: 1024,

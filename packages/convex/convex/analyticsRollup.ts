@@ -82,7 +82,6 @@ import {
   TEXT_LENGTH_CAPS,
   TEXT_LENGTH_KINDS,
   tallyRecorded,
-  wasOpenDuring,
 } from '@skating/core';
 import { v } from 'convex/values';
 import { internal } from './_generated/api';
@@ -110,7 +109,12 @@ import {
   recordRollupLink,
   wireOutcome,
 } from './lib/rollupLinks';
-import { resolvedTicketItems, ticketItemsFiled, waitingTicketItems } from './lib/supportItems';
+import {
+  resolvedTicketItems,
+  ticketItemOpenDuring,
+  ticketItemsFiled,
+  waitingTicketItems,
+} from './lib/supportItems';
 import { literals } from './lib/validators';
 import {
   CHAIN_PASSES_MAX,
@@ -1091,10 +1095,11 @@ async function rollupPhotoOrphans(
  * every ticket open at any point of the day, by category — for **today so far and yesterday**,
  * re-measured on every tick.
  *
- * A ticket's open span runs from `createdAt` to `resolvedAt` (a reopen clears `resolvedAt`, so a
- * reopened ticket reads as open since it was filed), so the tickets open at any point of a day since
- * yesterday began are exactly those open now and those resolved since then — two bounded, indexed
- * reads, never the ticket history. Yesterday is in the pass because the last tick before midnight
+ * A ticket's open span runs from its filing to its resolution; a reopened one's item keeps its latest
+ * reopen and the resolution it cleared (`lib/supportItems.ticketItemOpenDuring`), so a ticket resolved
+ * days ago and reopened today is not counted as waiting yesterday. The tickets open at any point of a
+ * day since yesterday began are among those open now and those resolved since then — two bounded,
+ * indexed reads, never the ticket history. Yesterday is in the pass because the last tick before midnight
  * can't see the hours after it: the first tick of a day closes the day before, and the day after
  * that no tick touches it again. Not in `rollupDay`, so the backfill never replays it: tickets are
  * erased with their submitter's account (D33), and a replay over a thinned table would overwrite
@@ -1119,9 +1124,7 @@ async function rollupSupportQueue(
   ];
 
   for (const from of [yesterday, today]) {
-    const open = candidates.filter((item) =>
-      wasOpenDuring({ openedAt: item.filedAt, closedAt: item.decidedAt }, from, from + DAY_MS),
-    );
+    const open = candidates.filter((item) => ticketItemOpenDuring(item, from, from + DAY_MS));
     await put(ctx, tally, 'support_queue_depth', metricDay(from), {
       meta: countBy(open.map((item) => item.facet)),
       scalar: open.length,

@@ -14,14 +14,15 @@
  *   a reopen opens the same item again, clearing its decision;
  * - `facet`: the ticket's `category`, `feedback` included;
  * - `filedAt` and `rankKey` (the support lane ranks by filing alone): the ticket's `createdAt`;
- * - `decidedAt`: the ticket's `resolvedAt`.
+ * - `decidedAt`: the ticket's `resolvedAt`;
+ * - `reopenedAt` and `priorDecidedAt`: its latest reopen, and the resolution that reopen cleared.
  *
  * Every ticket is filed so, whatever its door or its filer: `support.create` (the seed's tickets
  * too), the backfill for tickets older than the Inbox, and the drift repair for any that went wrong.
  * An erased ticket leaves its item. So the queue counted here is the queue the Inbox shows.
  */
 
-import { INBOX_LANE_ORDER } from '@skating/core';
+import { INBOX_LANE_ORDER, wasOpenDuring } from '@skating/core';
 import type { Doc } from '../_generated/dataModel';
 import type { QueryCtx } from '../_generated/server';
 import { readCount } from './inboxItems';
@@ -86,4 +87,29 @@ export async function ticketItemsFiled(
     );
   }
   return out;
+}
+
+/**
+ * **Whether a ticket was waiting at any point of `[from, to)`**, from its item: its open spans are
+ * `[filedAt, decidedAt)` — or, once it has been reopened, `[filedAt, priorDecidedAt)` and
+ * `[reopenedAt, decidedAt)` (`decidedAt` absent while it waits). Without the reopen's fields a ticket
+ * resolved days ago and reopened today would read as waiting since it was filed, and the day before
+ * today's reopen would be counted with it for good. Only the latest reopen is kept, so a ticket closed
+ * for a whole day and then reopened, resolved and reopened again after it still reads as waiting
+ * that day — two reopens inside the two days the depth re-measures. An item with no reopen recorded
+ * (none, or one before the fields existed) reads as it always did.
+ */
+export function ticketItemOpenDuring(
+  item: Pick<Doc<'inboxItems'>, 'filedAt' | 'decidedAt' | 'reopenedAt' | 'priorDecidedAt'>,
+  from: number,
+  to: number,
+): boolean {
+  const { filedAt, decidedAt, reopenedAt, priorDecidedAt } = item;
+  if (reopenedAt === undefined || priorDecidedAt === undefined) {
+    return wasOpenDuring({ openedAt: filedAt, closedAt: decidedAt }, from, to);
+  }
+  return (
+    wasOpenDuring({ openedAt: filedAt, closedAt: priorDecidedAt }, from, to) ||
+    wasOpenDuring({ openedAt: reopenedAt, closedAt: decidedAt }, from, to)
+  );
 }

@@ -7240,6 +7240,15 @@ export default defineSchema({
     decidedByUserId: v.optional(v.id('profiles')),
     decision: v.optional(literals(INBOX_DECISIONS)),
     decisionActionId: v.optional(v.id('moderationActions')),
+    // Its latest reopen (B06): when a decided item opened again (`reopenedAt`, the reconcile's clock)
+    // and the decision instant that reopen cleared (`priorDecidedAt`) — written together by the one
+    // writer (`lib/inboxItems`' refresh), for every lane, and kept through a later decision. So a
+    // reader can tell an item's open spans, `[filedAt, priorDecidedAt)` and `[reopenedAt, decidedAt)`,
+    // where `decidedAt` alone (cleared by the reopen) made it read as open since it was filed: the
+    // support queue's daily depth reads them (`lib/supportItems.ticketItemOpenDuring`). Absent: never
+    // reopened since the fields existed — an item reopened before them reads as before.
+    reopenedAt: v.optional(v.number()),
+    priorDecidedAt: v.optional(v.number()),
     refreshedAt: v.number(),
   })
     .index('by_key', ['key', 'status'])
