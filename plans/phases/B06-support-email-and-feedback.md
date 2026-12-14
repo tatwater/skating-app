@@ -179,7 +179,8 @@ when `userId` is absent, so the Inbox item files with no subject and no filer, w
   `automated` (`'autoReply'` or `'bounce'`), `emailMessageId` (its own `Message-ID`, at most 255
   characters, D440), `bodyCut`, `attachmentsDropped`, and `opening` (`true` on the one message that
   carries an emailed ticket's own email in full, D440, written with the ticket; the console draws it
-  in place of the ticket's excerpt).
+  in place of the ticket's excerpt). *Since the B06-3 review:* `emailAuth` (`pass`, `fail` or
+  `unknown`), the sender check of the email it came from, on every inbound message.
 
 Order of work: widen the validators and deploy; nothing needs a backfill; only then ship the code
 that writes the new shapes. The readers that assumed an author (`messageByClientKey`, the thread
@@ -195,21 +196,25 @@ dropped.
 | --- | --- |
 | `emailId` | Resend's `email_id`. Required; the idempotency key. |
 | `receivedAt` | When the webhook arrived. Required. |
-| `fromEmail` | Lowercased sender, at most 320 characters, for the per-sender caps. Absent when no single plausible sender could be read (`badSender`). |
-| `messageId` | The email's own `Message-ID`, at most 255 characters, for the fallback match in §5.2. |
+| `fromEmail` | Lowercased sender, at most 320 characters, for the per-sender caps and the chain match. Absent when no single plausible sender could be read (`badSender`). |
+| `messageId` | The email's own `Message-ID`, at most 255 characters, for the fallback match in §5.2: the webhook's, else the fetched email's own, filled at filing. |
 | `token` | A well-formed reply token a recipient address carried (§3.2), whether or not it finds a ticket. |
 | `strayTag` | `true` when a recipient carried this deployment's token tag with no well-formed token in it; the email is filed as a new ticket marked `strayToken` (§5.3). |
 | `outcome` | `pending`, `ticket`, `threaded` or `dropped`. Required. |
 | `dropWhy` | `automated`, `bulk`, `ownDomain`, `badSender`, `senderCap`, `globalCap`, `threadFull`, `empty`, `fetchFailed`; present exactly when `outcome` is `dropped`. |
 | `ticketId` | The ticket it opened or joined. |
-| `attempts` | How many times the fetch has run. Required. |
+| `accepted` | `true` once accept wrote it `pending`, whatever became of it after: what accept's own bound counts (§6.2). Absent on a row set aside at accept. |
+| `attempts` | How many of its ordinary tries the fetch has spent; a rate-limited try is given back. Required. |
+| `deferrals` | How many times a rate limit put the fetch off (§3.3); absent is none. |
+| `fetchGen` | The fetch chain's generation: each put-off starts a new one, and a job of an older one does nothing. Absent is `0`, the chain accept began. |
 
 | Index | Fields | What reads it |
 | --- | --- | --- |
 | `by_email_id` | `emailId` | A retried webhook finds its row. |
-| `by_message_id` | `messageId` | The chain match (§5.2): `eq` on a concrete id only, since the field is optional. |
+| `by_message_id` | `messageId`, `fromEmail` | The chain match (§5.2): `eq` on a concrete id and a concrete sender together, since both fields are optional. |
 | `by_received` | `receivedAt` | The 30-day purge, with both bounds. |
 | `by_outcome_received` | `outcome`, `receivedAt` | The day's global cap on emailed tickets (§6.2). |
+| `by_accepted_received` | `accepted`, `receivedAt` | Accept's own bound on work (§6.2): `eq(true)` on the optional flag, never a bare range. |
 | `by_from_received` | `fromEmail`, `receivedAt` | The per-sender caps: `eq` on a concrete address. |
 | `by_ticket_received` | `ticketId`, `receivedAt` | The per-thread caps and a ticket's erasure: `eq` on a concrete ticket. |
 
@@ -270,11 +275,22 @@ watch a reply's send has (`watchReply`): up to three attempts five minutes apart
 `dropped: fetchFailed`, with one staff alert that says an email could not be brought in and is still
 in Resend for 30 days.
 
+*Since the B06-3 review:* each watch's five minutes carry up to a minute of jitter derived from the
+email's id, so emails that failed together aren't tried again in the same instant. A **rate limit**
+(429) is never a failure. The fetch waits and tries again itself, twice, for the `Retry-After` or a
+second, at most 5 seconds each; past that the try is given back and the fetch is put off: a minute,
+doubling each time, or longer if the provider asked, at most 30 minutes. Each put-off is a new
+generation of the chain, so the jobs it replaced do nothing. The email is given up as `fetchFailed` only once it has been put off 24 times or six hours
+have passed since it arrived. A **404** is retried like any other failure (a just-received email
+may lag its webhook); only a **malformed id** or **no inbound key** on the deployment gives up at
+once. The staff alert names no number of tries, so it is true on every one of these paths.
+
 ### §3.4 — The body: text only, capped
 
 The ingest fetches `GET /emails/receiving/{id}?html_format=cid` (so inline images are never base64
 in the response) and refuses to read past 1 MB of response; a larger answer files the ticket from
-its metadata with a line saying the body was too large to bring in.
+its metadata with a line saying the body was too large to bring in. Each try has its own 30-second
+timeout and never follows a redirect; how a failed try is retried is in §3.3.
 
 - **Plain text wins.** If `text` is non-empty it is the body. Otherwise the body is derived from
   `html` by a pure `emailText()` in `@skating/core`: tags dropped, entities decoded, block elements
@@ -406,7 +422,11 @@ In order, first hit wins:
    ledger (`by_message_id`) whose row points at a ticket, **and** the sender is that ticket's
    `fromEmail`. This catches the person who replies to their own sent message ("forgot to say…")
    before staff have answered. The sender check is required here because a `Message-ID` is not a
-   secret.
+   secret. *Since the B06-3 review:* the lookup is exact, the id and the sender together, so rows
+   from other senders carrying the same id can't crowd the real one out; the chain read is the
+   `References`, the `In-Reply-To` and the email's own id; and the match needs the email's DMARC
+   check not to have failed (`pass` or `unknown`), since a forged `From` is exactly what DMARC
+   fails. A token joins whatever the check said.
 3. **Neither.** A new ticket.
 
 ### §5.3 — When the token is missing, wrong, or carried by someone else
@@ -467,12 +487,19 @@ it, so a staff member whose account email is `support@…` cannot turn alerts in
 | Emails per sender, tickets and answers together | 20 a day | dropped, `senderCap` |
 | Emails on one ticket, a day | 20 | dropped, `threadFull` |
 | Emails on one ticket, in all (D440; the plan said 200) | 50, the opening email included (`inboundCount`) | a person's email opens a new ticket, under the caps any new ticket meets; automated mail is dropped, `threadFull` |
-| Emailed tickets, everyone together | 150 a day | dropped, `globalCap`; one staff alert the first time each day |
+| Emailed tickets, everyone together | 150 a day, counted from tickets opened | dropped, `globalCap`; one staff alert the first time each day |
+| Emails accept leaves pending, everyone together | 600 a day (four times the above) | dropped, `globalCap`; the same alert, at most one a day between the two |
 | Feedback and app tickets per account | 5 an hour together (unchanged) | the existing refusal |
 
 All counted from the ledger and the ticket indexes, in the accept mutation, before any fetch; the
 per-ticket total is counted on the ticket itself (`inboundCount`), since the ledger is purged after
-30 days. *Changed in B06-2 (D440):* the total was 200 and a full thread dropped everything. It is 50
+30 days. *Since the B06-3 review:* the ticket caps count only emails that **opened a ticket**,
+never ones still pending, so accept never sets mail aside on a guess about what pending mail will
+become; the day's 150 is checked again when a ticket would open. What bounds accept's own work is
+the second everyone-together row, counted from the rows it left pending. The staff alert names no
+count and promises only what both bounds keep: an answer on a ticket's own reply address still
+comes in; a reply sent some other way, or one to a full conversation, may be set aside with the
+rest; anything set aside stays with the provider for 30 days. *Changed in B06-2 (D440):* the total was 200 and a full thread dropped everything. It is 50
 because the thread view reads a ticket's newest 100 messages in one query and a whole conversation
 at the cap has to fit it (§12.4), and a person's email on a full thread opens a new ticket so it is
 never silently lost. A dropped email is still in Resend for 30 days, so a wrong drop is recoverable by hand. The caps bound
@@ -1155,6 +1182,32 @@ ignores it.
 // B06: the erase (`eraseTicketsOf`) still pages a ticket's messages by count, sized for notes and
 replies. B06-4, which writes the first emailed messages onto app tickets, re-bounds that page by
 what a message can weigh and proves it on a backend.
+
+**What the review of B06-3 found, 2026-12-14.** An independent review before the PR opened; the
+governor ruled on each, and the sections above say what is now true.
+
+- **A rate limit lost mail.** A 429 counted as a failed try, so a burst could spend an email's three
+  tries in minutes and drop it. It is now waited out or put off, for up to six hours (§3.3).
+- **A 404 gave up at once**, though a just-received email can lag its webhook. It is retried; only a
+  malformed id and a missing key give up at once, and the alert's words are true on every path.
+- **The caps guessed.** Pending emails counted toward the ticket caps, so a burst of answers could
+  set new tickets aside. The caps now count tickets opened, and accept has its own bound (§6.2).
+- **The chain match trusted a forged sender**, and its lookup could miss: rows from other senders
+  with the same id crowded the real one out of a bounded read. The match now needs DMARC not to
+  have failed, and the lookup is exact on id and sender (§5.2). Every inbound message records its
+  check (§2.2).
+- **Small hardening.** The fetch refuses redirects and gives each try its own timeout; headers are
+  read into a map with no prototype; a webhook missing any signature header is refused before its
+  body is read.
+- **A reopen rewrote yesterday.** The depth rollup re-measures yesterday, and a ticket resolved
+  before yesterday and reopened today read as waiting since it was filed. An Inbox item now keeps
+  its latest reopen and the resolution it cleared (`reopenedAt`, `priorDecidedAt`), and the depth
+  reads both spans. Two reopens inside the two re-measured days can still over-count; an item
+  reopened before the fields existed reads as before.
+- **Keeping up showed a short count** while the Inbox was still filing. The support queue now reads
+  as not recorded until the Inbox's backfill is done and none of it is parked.
+- **Words and links.** Machinery's staff-mail page links both inbound alerts to the Support lane,
+  and every "30 days" of the ledger reads core's keep.
 
 **What the first real delivery on dev must prove,** since no doc settles it: the secret's format and
 the timestamp tolerance; retry and duplicate behavior after a 2xx; size limits; whether `+`

@@ -11929,6 +11929,11 @@ the domain took no mail (D284), and the domain now receives.
 **Related:** D284, D428, D430, D432, D437, [`phase-B06`](./phases/B06-support-email-and-feedback.md)
 §3.2, §5.
 
+**Amended (2026-12-14, governor, on the B06-3 review).** The chain match needs the email's DMARC
+check not to have failed, and reads the ledger on the `Message-ID` and the sender together, so a
+forged `From` can't join a thread and rows from other senders can't hide the real one; a token joins
+whatever the check said.
+
 ## D432 — Gli never answers an email by itself (B06)
 
 **Decided (2026-12-14, the founder's answer to the plan's Q5, and the second round's (b)).** No
