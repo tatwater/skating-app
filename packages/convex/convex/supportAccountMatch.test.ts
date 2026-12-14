@@ -277,9 +277,8 @@ describe('notifyEmailArrived, at the filing of a new emailed ticket', () => {
     const t = harness();
     await profile(t, SAM);
     const { outcome } = await fileEmail(t, 'sam@example.test', fetched('pass'));
-    const ticket = await t.run((ctx) =>
-      outcome.outcome === 'ticket' ? ctx.db.get(outcome.ticketId) : null,
-    );
+    if (outcome.outcome !== 'ticket') throw new Error('not filed');
+    const ticket = await t.run((ctx) => ctx.db.get(outcome.ticketId));
     const answer = await fileEmail(t, 'sam@example.test', fetched('pass'), ticket?.threadToken);
     expect(answer.outcome.outcome).toBe('threaded');
     expect(await notices(t)).toHaveLength(1);
