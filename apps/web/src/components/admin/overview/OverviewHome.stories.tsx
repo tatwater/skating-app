@@ -5,7 +5,13 @@ import { computedColor, JUNCTION_TOLERANCE_PX, sameColor } from '@/components/ki
 import { faceLoaded, must } from '@/components/kit/storyKit';
 
 import { OverviewBoard } from './overviewBoard';
-import { HOME, HOME_MODERATOR, LAST_CHECKED_LIVE, LAST_CHECKED_QUIET } from './overviewFixtures';
+import {
+  HOME,
+  HOME_MODERATOR,
+  HOME_WITHOUT_SUPPORT,
+  LAST_CHECKED_LIVE,
+  LAST_CHECKED_QUIET,
+} from './overviewFixtures';
 
 /**
  * Boards 1.1–1.3: the Overview's Home tab in the console's frame, at the boards' 1440 × 900, on the
@@ -106,9 +112,23 @@ export const HomeLight: Story = {
   },
 };
 
-/** A moderator's Home: no Support lane and no appeals — not marked, simply not drawn. */
+/** A moderator's Home: the Support lane and the appeals open, as a moderator reads support. */
 export const Moderator: Story = {
   args: { data: HOME_MODERATOR },
+  play: async ({ canvasElement }) => {
+    const labels = slots(canvasElement, 'count-label').map((l) => l.textContent);
+    await expect(labels).toContain('Support');
+    await expect(labels).toContain('Appeals open');
+    await expect(labels).toContain('Content flags');
+  },
+};
+
+/**
+ * A viewer the server serves no support figures (no console role today): no Support lane and no
+ * appeals — not marked, simply not drawn.
+ */
+export const WithoutSupport: Story = {
+  args: { data: HOME_WITHOUT_SUPPORT },
   play: async ({ canvasElement }) => {
     const labels = slots(canvasElement, 'count-label').map((l) => l.textContent);
     await expect(labels).not.toContain('Support');

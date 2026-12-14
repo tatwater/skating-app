@@ -41,7 +41,7 @@ vi.mock('convex/react', async () => {
 });
 
 import { api } from '@skating/convex/api';
-import { metricDay, metricDayStart } from '@skating/core';
+import { type Capability, can, metricDay, metricDayStart } from '@skating/core';
 import { getFunctionName } from 'convex/server';
 import type { ReactNode } from 'react';
 
@@ -56,6 +56,7 @@ import {
   HOME,
   HOME_COST,
   HOME_MODERATOR,
+  HOME_WITHOUT_SUPPORT,
   LAST_CHECKED_QUIET,
   NOW,
 } from './overviewFixtures';
@@ -124,8 +125,17 @@ describe('OverviewHome', () => {
     expect(feed.getAllByText('system').length).toBeGreaterThan(0);
   });
 
-  it('leaves out what a moderator cannot open, with no mark where it was', () => {
+  it('a moderator reads support: the Support lane’s count and the appeals open', () => {
     render(<OverviewHome data={HOME_MODERATOR} now={NOW} />);
+    const labels = [...document.querySelectorAll('[data-slot="count-label"]')].map(
+      (l) => l.textContent,
+    );
+    expect(labels).toContain('Support');
+    expect(labels).toContain('Appeals open');
+  });
+
+  it('leaves out what a viewer without support’s read cannot open, with no mark where it was', () => {
+    render(<OverviewHome data={HOME_WITHOUT_SUPPORT} now={NOW} />);
     expect(screen.queryByText('Support')).toBeNull();
     expect(screen.queryByText('Appeals open')).toBeNull();
     expect(screen.getByText('17 open')).toBeInTheDocument();
@@ -612,7 +622,8 @@ describe('useOverviewHome', () => {
   });
 
   const admin = () => true;
-  const moderator = (cap: string) => cap !== 'machinery.read' && cap !== 'inbox.support.read';
+  // The capability map itself, not a hand-kept list: what a moderator holds is what core says.
+  const moderator = (cap: Capability) => can('moderator', cap);
 
   it('is undefined block by block until each read lands', () => {
     const { result } = renderHome(() => useOverviewHome({ season: 2026, now: NOW, can: admin }));

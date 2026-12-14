@@ -1,3 +1,4 @@
+import { type Capability, can, type UserRole } from '@skating/core';
 import { render } from '@testing-library/react';
 import { getFunctionName } from 'convex/server';
 import type { ComponentType, ReactNode } from 'react';
@@ -51,6 +52,14 @@ const DEFAULTS: Record<string, () => unknown> = {
   'inbox:listPage': () => page(ALL_OPEN_ROWS),
   'inbox:item': () => ({ item: null, pending: false }),
 };
+
+/**
+ * A viewer holding exactly what `role` holds in core's capability map — for the tests that pin who
+ * sees what, so the answer is core's and never a list this file keeps.
+ */
+export function asRole(role: UserRole): (capability: string) => boolean {
+  return (capability) => can(role, capability as Capability);
+}
 
 /** Back to an empty harness: no place, every capability, nothing asked, the default answers. */
 export function resetHarness(): void {

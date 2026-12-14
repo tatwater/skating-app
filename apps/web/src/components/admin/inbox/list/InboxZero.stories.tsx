@@ -130,8 +130,11 @@ export const StartAtZero: Story = {
   },
 };
 
-/** A moderator: no Support column — an admin's lane is hidden, never shown as 0. */
-export const Moderator: Story = {
+/**
+ * A viewer without support's read (no console role today): no Support column — a lane the viewer
+ * can't read is hidden, never shown as 0.
+ */
+export const WithoutSupport: Story = {
   args: { canReadSupport: false },
   play: async ({ canvasElement }) => {
     const cells = slot(canvasElement, 'inbox-zero-by-lane');

@@ -835,13 +835,20 @@ describe('writes', () => {
     });
   });
 
-  it('a promotion acts from the menu at once', async () => {
+  it('making a moderator asks a plain confirm first, saying support opens at once — no reason', async () => {
     const { onAct } = draw();
     await userEvent.click(within(lever('role')).getByRole('button', { name: /Change role/ }));
     const menu = await screen.findByRole('menu');
     await userEvent.click(within(menu).getByRole('menuitem', { name: /Make moderator/ }));
+    const dialog = await screen.findByRole('alertdialog');
+    expect(dialog).toHaveTextContent('Make Rob Tremblay a moderator?');
+    expect(dialog).toHaveTextContent(
+      'A moderator can read and answer support messages, including people’s email addresses, straight away.',
+    );
+    expect(within(dialog).queryByRole('textbox')).toBeNull();
+    expect(onAct).not.toHaveBeenCalled();
+    await userEvent.click(within(dialog).getByRole('button', { name: /Make moderator/ }));
     expect(actions(onAct)).toContainEqual({ kind: 'role', role: 'moderator' });
-    expect(screen.queryByRole('alertdialog')).toBeNull();
   });
 
   it('making an admin asks a plain confirm first — no reason', async () => {
@@ -853,6 +860,9 @@ describe('writes', () => {
     const dialog = await screen.findByRole('alertdialog');
     expect(dialog).toHaveTextContent('Make Rob Tremblay an admin?');
     expect(dialog).toHaveTextContent('An undo won’t reach what they do in the meantime.');
+    // Support is a moderator's now; the admin's own reach is roles and the machinery.
+    expect(dialog).not.toHaveTextContent(/support/i);
+    expect(dialog).toHaveTextContent('change anyone’s role and run the app’s machinery');
     expect(within(dialog).queryByRole('textbox')).toBeNull();
     expect(onAct).not.toHaveBeenCalled();
     await userEvent.click(within(dialog).getByRole('button', { name: /Make admin/ }));

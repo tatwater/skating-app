@@ -10,6 +10,7 @@ import { UndoProvider } from '../../../shell/undo';
 import { LANES } from '../../list/inboxFixtures';
 import type { InboxItemView } from '../../list/inboxTypes';
 import {
+  asRole,
   harness as h,
   installInboxRouteMocks,
   must,
@@ -544,6 +545,29 @@ describe('a ticket, through the route and the view', () => {
         { name: 'support:reopen', args: { ticketId: RESOLVED.ticket.ticketId } },
       ]),
     );
+  });
+
+  it('a moderator opens a ticket with every lever: the dock and Resolve', () => {
+    open(ROB_APPEAL);
+    h.can = asRole('moderator');
+    mount();
+    expect(inspector().querySelector('[data-slot="ticket-handler"]')).not.toBeNull();
+    expect(within(inspector()).getByRole('textbox')).toBeInTheDocument();
+    expect(within(inspector()).getAllByRole('button', { name: /Resolve/ }).length).toBeGreaterThan(
+      0,
+    );
+    expect(h.asked.some((a) => a.name === 'inbox:item' && a.args.ref === ROB_APPEAL.itemId)).toBe(
+      true,
+    );
+  });
+
+  it('a role below moderator opens no ticket and asks nothing', () => {
+    open(ROB_APPEAL);
+    h.can = asRole('member');
+    mount();
+    expect(inspector().querySelector('[data-slot="ticket-handler"]')).toBeNull();
+    expect(within(inspector()).queryByRole('textbox')).toBeNull();
+    expect(h.asked.some((a) => a.name === 'inbox:item' && a.args.ref !== null)).toBe(false);
   });
 
   it('a viewer without support’s read gets the refusal’s words and no lever, and asks nothing', () => {

@@ -18,6 +18,8 @@ const mocks = vi.hoisted(() => ({
   params: {} as Record<string, string>,
   navigate: vi.fn(),
   denied: new Set<string>(),
+  /** A real role: the viewer holds what core's capability map gives it (`denied` is ignored). */
+  role: null as 'admin' | 'moderator' | 'member' | null,
 }));
 
 vi.mock('convex/react', async () => {
@@ -46,9 +48,15 @@ vi.mock('../../shell/ConsoleShell', async (original) => ({
     <output aria-label="Status">{groups}</output>
   ),
 }));
-vi.mock('@/lib/useRole', () => ({
-  useRole: () => ({ can: (c: string) => !mocks.denied.has(c) }),
-}));
+vi.mock('@/lib/useRole', async () => {
+  const { can } = await import('@skating/core');
+  return {
+    useRole: () => ({
+      can: (c: Parameters<typeof can>[1]) =>
+        mocks.role !== null ? can(mocks.role, c) : !mocks.denied.has(c),
+    }),
+  };
+});
 
 import { api } from '@skating/convex/api';
 import { PEOPLE_LANES, PEOPLE_PAGE_SIZE } from '@skating/core';
@@ -90,6 +98,7 @@ beforeEach(() => {
   mocks.params = {};
   mocks.navigate.mockReset();
   mocks.denied = new Set();
+  mocks.role = null;
   mocks.results.set(LANES_READ, LANES);
 });
 
@@ -120,7 +129,16 @@ describe('the reads', () => {
     expect(lastPageCall()).toMatchObject({ lane: 'staff', search: 'sarah' });
   });
 
-  it('opens a moderator’s link to Appeals open on Everyone, and asks for no appeals', () => {
+  it('a moderator reads support: Appeals open is a lane, and its link opens it', () => {
+    mocks.role = 'moderator';
+    mocks.search = { lane: 'appeals' };
+    mocks.results.set(PAGE_READ, page([]));
+    mount();
+    expect(lastPageCall()).toMatchObject({ lane: 'appeals' });
+    expect(screen.getAllByRole('button', { name: /Appeals/ }).length).toBeGreaterThan(0);
+  });
+
+  it('opens a link to Appeals open on Everyone for a viewer without support’s read, and asks for no appeals', () => {
     mocks.denied = new Set(['inbox.support.read']);
     mocks.search = { lane: 'appeals' };
     mocks.results.set(PAGE_READ, page([]));
