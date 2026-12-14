@@ -46,7 +46,7 @@ vi.mock('./lib/resendInbound', async (importOriginal) => {
   return {
     ...real,
     fetchReceivedEmail: (emailId: string) =>
-      real.fetchReceivedEmail(emailId, 're_test_placeholder'),
+      real.fetchReceivedEmail(emailId, 're_test_placeholder', { sleep: async () => undefined }),
   };
 });
 

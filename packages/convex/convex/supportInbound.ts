@@ -20,6 +20,7 @@ import {
   acceptArgs,
   acceptInbound,
   claimFetch as claimFetchImpl,
+  deferFetch,
   dropFetchFailed,
   type FileOutcome,
   fetchedArg,
@@ -35,10 +36,13 @@ export const accept = internalMutation({
   handler: (ctx, args): Promise<AcceptOutcome> => acceptInbound(ctx, args),
 });
 
-/** A fetch about to run: its attempt counted, or `null` when the row is no longer pending. */
+/**
+ * A fetch about to run: its try counted, or `null` when the row is no longer pending or has been put
+ * off since (`gen`, absent on a chain that never was).
+ */
 export const claimFetch = internalMutation({
-  args: { inboundId: v.id('supportInbound') },
-  handler: (ctx, { inboundId }) => claimFetchImpl(ctx, inboundId),
+  args: { inboundId: v.id('supportInbound'), gen: v.optional(v.number()) },
+  handler: (ctx, { inboundId, gen }) => claimFetchImpl(ctx, inboundId, gen ?? 0),
 });
 
 /** **File one fetched email** (`fileInbound`): its token's ticket, its chain's, or a new one. */
@@ -48,10 +52,21 @@ export const file = internalMutation({
     fileInbound(ctx, inboundId, fetched),
 });
 
-/** **The fetch's watch**: tried again five minutes on, three times in all, then dropped. */
+/** **The fetch's watch**: tried again about five minutes on, three times in all, then dropped. */
 export const watch = internalMutation({
-  args: { inboundId: v.id('supportInbound'), round: v.number() },
-  handler: (ctx, { inboundId, round }) => watchInbound(ctx, inboundId, round),
+  args: { inboundId: v.id('supportInbound'), round: v.number(), gen: v.optional(v.number()) },
+  handler: (ctx, { inboundId, round, gen }) => watchInbound(ctx, inboundId, round, gen ?? 0),
+});
+
+/** A fetch the provider rate-limited: put off without spending a try (`deferFetch`). */
+export const defer = internalMutation({
+  args: {
+    inboundId: v.id('supportInbound'),
+    round: v.number(),
+    gen: v.number(),
+    retryAfterMs: v.union(v.number(), v.null()),
+  },
+  handler: (ctx, args) => deferFetch(ctx, args),
 });
 
 /** An email the provider can never give us (no such id): dropped now rather than at its watch. */
@@ -67,13 +82,22 @@ export const giveUp = internalMutation({
 /**
  * **Bring one email in**: claim it, fetch its body with the inbound key, reduce it to text and file
  * it. An answer too large to read is filed from the ledger's metadata. A fetch that fails is left
- * `pending` for its watch to try again — except an id the provider doesn't have, which never will.
- * Logs carry outcomes and error classes only.
+ * `pending` for its watch to try again — except an id that can never be fetched (`badId`) or a
+ * deployment with no inbound key (`unconfigured`), given up at once — and a rate-limited one, put
+ * off without spending a try. `round` is the watch's round this fetch belongs to (absent: the first);
+ * `gen` its generation (absent: never put off). Logs carry outcomes and error classes only.
  */
 export const ingest = internalAction({
-  args: { inboundId: v.id('supportInbound') },
-  handler: async (ctx, { inboundId }): Promise<null> => {
-    const claim = await ctx.runMutation(internal.supportInbound.claimFetch, { inboundId });
+  args: {
+    inboundId: v.id('supportInbound'),
+    round: v.optional(v.number()),
+    gen: v.optional(v.number()),
+  },
+  handler: async (ctx, { inboundId, round = 1, gen = 0 }): Promise<null> => {
+    const claim = await ctx.runMutation(internal.supportInbound.claimFetch, {
+      inboundId,
+      ...(gen !== 0 ? { gen } : {}),
+    });
     if (claim === null) return null;
     const got = await fetchReceivedEmail(claim.emailId);
     if (got.ok || got.error === 'tooLarge') {
@@ -89,6 +113,16 @@ export const ingest = internalAction({
     console.warn(
       `support inbound: fetch failed (${got.error}${got.error === 'http' ? ` ${got.status}` : ''})`,
     );
+    if (got.error === 'rateLimited') {
+      const out = await ctx.runMutation(internal.supportInbound.defer, {
+        inboundId,
+        round,
+        gen,
+        retryAfterMs: got.retryAfterMs,
+      });
+      console.log(`support inbound: rate limited (${out})`);
+      return null;
+    }
     if (got.error === 'notFound' || got.error === 'badId') {
       await ctx.runMutation(internal.supportInbound.giveUp, { inboundId });
     }

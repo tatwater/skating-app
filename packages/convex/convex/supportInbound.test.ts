@@ -20,9 +20,13 @@ import {
   INBOUND_NEW_TICKETS_PER_SENDER_HOUR,
   INBOUND_PER_TICKET_DAY,
   INBOUND_PER_TICKET_TOTAL,
+  INBOUND_RATE_LIMIT_DEADLINE_MS,
+  INBOUND_RATE_LIMIT_RESCHEDULES,
+  INBOUND_RETRY_JITTER_MS,
   INBOUND_RETRY_MS,
   INBOUND_TICKETS_PER_DAY,
   INBOUND_TOO_LARGE_BODY,
+  inboundJitterMs,
   isThreadToken,
   MAX_SUPPORT_BODY_LENGTH,
   replyAddressFor,
@@ -44,15 +48,22 @@ import { INBOUND_REOPEN_NO_UNDO } from './lib/undoHandlersSupport';
 import schema from './schema';
 import { PURGE_JOB, PURGE_PAGE } from './supportInbound';
 
-/** Whether the deployment "has" an inbound key: the wrapped fetch passes a placeholder, or nothing. */
-const keyState = vi.hoisted(() => ({ set: true }));
+/**
+ * Whether the deployment "has" an inbound key: the wrapped fetch passes a placeholder, or nothing.
+ * A 429's wait inside the fetch is recorded, not slept (the clock here is faked).
+ */
+const keyState = vi.hoisted(() => ({ set: true, slept: [] as number[] }));
 const PLACEHOLDER_KEY = 're_test_inbound_placeholder';
 vi.mock('./lib/resendInbound', async (importOriginal) => {
   const real = await importOriginal<typeof import('./lib/resendInbound')>();
   return {
     ...real,
     fetchReceivedEmail: (emailId: string) =>
-      real.fetchReceivedEmail(emailId, keyState.set ? PLACEHOLDER_KEY : undefined),
+      real.fetchReceivedEmail(emailId, keyState.set ? PLACEHOLDER_KEY : undefined, {
+        sleep: async (ms: number) => {
+          keyState.slept.push(ms);
+        },
+      }),
   };
 });
 
@@ -75,6 +86,8 @@ const NOW = Date.parse('2026-12-14T15:00:00Z');
 const MIN = 60_000;
 /** The harness steps its clock a millisecond a transaction: a job is due "at" a moment within this. */
 const EPS = 500;
+/** A watch's longest wait: five minutes and the most an email's jitter adds. */
+const STEP = INBOUND_RETRY_MS + INBOUND_RETRY_JITTER_MS;
 
 const SUPPORT = 'support+dev@skate.report';
 const SECRET = `whsec_${btoa('a-32-byte-test-secret-for-mail!!')}`;
@@ -97,6 +110,7 @@ beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] });
   vi.setSystemTime(NOW);
   keyState.set = true;
+  keyState.slept.length = 0;
   meterState.fail = false;
   answers.clear();
   fetches.length = 0;
@@ -428,8 +442,15 @@ describe('the webhook', () => {
     expect((await pendingJobs(t, 'supportInbound:ingest')).length).toBe(2);
     const watches = await pendingJobs(t, 'supportInbound:watch');
     expect(watches.length).toBe(2);
-    expect(Math.abs((watches[0]?.scheduledTime ?? 0) - (NOW + INBOUND_RETRY_MS))).toBeLessThan(EPS);
-    expect(watches[0]?.args[0]).toMatchObject({ round: 1 });
+    // Five minutes on, plus each email's own jitter.
+    for (const [w, emailId] of [
+      [watches[0], a],
+      [watches[1], b],
+    ] as const) {
+      const at = NOW + INBOUND_RETRY_MS + inboundJitterMs(emailId, 'watch:1');
+      expect(Math.abs((w?.scheduledTime ?? 0) - at)).toBeLessThan(EPS);
+      expect(w?.args[0]).toMatchObject({ round: 1 });
+    }
   });
 
   test('a redelivery is answered 200 and changes nothing: one row, one fetch, one meter count', async () => {
@@ -1203,18 +1224,18 @@ describe('the fetch and its watch', () => {
     () =>
       new Response('{}', { status, headers });
 
-  test(`a fetch that keeps failing is tried ${INBOUND_FETCH_ATTEMPTS} times, ${INBOUND_RETRY_MS / MIN} minutes apart, then dropped with one staff email a day`, async () => {
+  test(`a fetch that keeps failing is tried ${INBOUND_FETCH_ATTEMPTS} times, about ${INBOUND_RETRY_MS / MIN} minutes apart, then dropped with one staff email a day`, async () => {
     const t = await world();
     const emailId = nextId();
     answers.set(emailId, [fails(500)]);
     await deliver(t, { emailId });
     await runDue(t, NOW);
     expect(await ledgerRow(t, emailId)).toMatchObject({ outcome: 'pending', attempts: 1 });
-    await runDue(t, NOW + INBOUND_RETRY_MS);
+    await runDue(t, NOW + STEP);
     expect(await ledgerRow(t, emailId)).toMatchObject({ outcome: 'pending', attempts: 2 });
-    await runDue(t, NOW + 2 * INBOUND_RETRY_MS);
+    await runDue(t, NOW + 2 * STEP);
     expect(await ledgerRow(t, emailId)).toMatchObject({ outcome: 'pending', attempts: 3 });
-    await runDue(t, NOW + 3 * INBOUND_RETRY_MS);
+    await runDue(t, NOW + 3 * STEP);
     expect(await ledgerRow(t, emailId)).toMatchObject({
       outcome: 'dropped',
       dropWhy: 'fetchFailed',
@@ -1223,9 +1244,9 @@ describe('the fetch and its watch', () => {
     expect(mailed.filter((m) => m.subject === FETCH_FAILED_ALERT.subject)).toHaveLength(1);
     // A second failure today: dropped, no second email.
     const again = nextId();
-    answers.set(again, [fails(429, { 'retry-after': '30' })]);
+    answers.set(again, [fails(502)]);
     await deliver(t, { emailId: again });
-    await runDue(t, NOW + 7 * INBOUND_RETRY_MS);
+    await runDue(t, NOW + 7 * STEP);
     expect(await ledgerRow(t, again)).toMatchObject({ outcome: 'dropped', dropWhy: 'fetchFailed' });
     expect(mailed.filter((m) => m.subject === FETCH_FAILED_ALERT.subject)).toHaveLength(1);
     expect(
@@ -1233,12 +1254,144 @@ describe('the fetch and its watch', () => {
     ).toHaveLength(6);
   });
 
+  test('two emails that failed together are not tried again in the same instant', async () => {
+    const t = await world();
+    const ids = [nextId(), nextId()];
+    for (const emailId of ids) answers.set(emailId, [fails(500)]);
+    for (const emailId of ids) await deliver(t, { emailId });
+    await runDue(t, NOW);
+    const firstWatches = await pendingJobs(t, 'supportInbound:watch');
+    expect(new Set(firstWatches.map((j) => j.scheduledTime)).size).toBe(2);
+    // The retries the watches schedule run when each watch does: apart, and apart again next round.
+    await runDue(t, NOW + STEP);
+    const retries = (await jobs(t)).filter(
+      (j) => j.name === 'supportInbound:ingest' && (j.args[0] as { round: number }).round === 2,
+    );
+    expect(retries).toHaveLength(2);
+    const apart = Math.abs((retries[0]?.scheduledTime ?? 0) - (retries[1]?.scheduledTime ?? 0));
+    const jitters = ids.map((id) => inboundJitterMs(id as string, 'watch:1'));
+    expect(Math.abs(apart - Math.abs((jitters[0] ?? 0) - (jitters[1] ?? 0)))).toBeLessThan(EPS);
+    expect(retries[0]?.scheduledTime).not.toBe(retries[1]?.scheduledTime);
+  });
+
+  /** A 429 the fetch waits out, then another: `n` of them is `n` answers in a row. */
+  const limited = (n: number, after = '2'): Answer[] =>
+    Array.from({ length: n }, () => fails(429, { 'retry-after': after }));
+  /** Fetches a 429 used up inside one ingest: the first try and its two retries. */
+  const PER_INGEST = 3;
+
+  test('a 429 is waited out inside the fetch: the next try files it, and no try is spent on the wait', async () => {
+    const t = await world();
+    const emailId = nextId();
+    answerWith(emailId, {}, limited(1, '2'));
+    await deliver(t, { emailId });
+    await runDue(t, NOW);
+    expect(await ledgerRow(t, emailId)).toMatchObject({ outcome: 'ticket', attempts: 1 });
+    expect(fetches).toHaveLength(2);
+    // The provider's two seconds, honored.
+    expect(keyState.slept).toEqual([2_000]);
+  });
+
+  test('rate-limited past the fetch’s own retries: put off without spending a try, filed later', async () => {
+    const t = await world();
+    const emailId = nextId();
+    // Two whole ingests rate-limited, then an answer.
+    answerWith(emailId, {}, limited(2 * PER_INGEST, '600'));
+    await deliver(t, { emailId });
+    await runDue(t, NOW);
+    let row = await ledgerRow(t, emailId);
+    expect(row).toMatchObject({ outcome: 'pending', attempts: 0, deferrals: 1, fetchGen: 1 });
+    // Put off by the provider's ten minutes and the email's jitter; the watch after that.
+    const [next] = await pendingJobs(t, 'supportInbound:ingest');
+    const wait = 600_000 + inboundJitterMs(emailId, 'defer:0');
+    expect(Math.abs((next?.scheduledTime ?? 0) - (NOW + wait))).toBeLessThan(EPS);
+    expect(next?.args[0]).toMatchObject({ round: 1, gen: 1 });
+    // The first round's watch finds itself replaced and does nothing.
+    await runDue(t, NOW + STEP);
+    expect(await ledgerRow(t, emailId)).toMatchObject({ attempts: 0, fetchGen: 1 });
+    expect(fetches).toHaveLength(PER_INGEST);
+    await runDue(t, NOW + 2 * 60 * MIN);
+    row = await ledgerRow(t, emailId);
+    expect(row).toMatchObject({ outcome: 'ticket', attempts: 1, deferrals: 2, fetchGen: 2 });
+    expect(fetches).toHaveLength(2 * PER_INGEST + 1);
+    expect(mailed.filter((m) => m.subject === FETCH_FAILED_ALERT.subject)).toEqual([]);
+    // Every watch left behind is stale or finds it filed: nothing more is fetched.
+    await runDue(t, NOW + 4 * 60 * MIN);
+    expect(fetches).toHaveLength(2 * PER_INGEST + 1);
+  });
+
+  test(`rate-limited for good: put off until ${INBOUND_RATE_LIMIT_DEADLINE_MS / (60 * MIN)} hours from arrival, then given up exactly once with one staff email`, async () => {
+    const t = await world();
+    const emailId = nextId();
+    answers.set(emailId, [fails(429)]);
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    await deliver(t, { emailId });
+    await runDue(t, NOW + INBOUND_RATE_LIMIT_DEADLINE_MS - MIN);
+    const before = await ledgerRow(t, emailId);
+    expect(before).toMatchObject({ outcome: 'pending', attempts: 0 });
+    expect(before.deferrals).toBeGreaterThan(5);
+    expect(before.deferrals).toBeLessThan(INBOUND_RATE_LIMIT_RESCHEDULES);
+    // Past the deadline each rate-limited try is an ordinary one: the watch's three, then the drop.
+    await runDue(t, NOW + INBOUND_RATE_LIMIT_DEADLINE_MS + 2 * 60 * MIN);
+    const after = await ledgerRow(t, emailId);
+    expect(after).toMatchObject({ outcome: 'dropped', dropWhy: 'fetchFailed' });
+    expect(after.attempts).toBe(INBOUND_FETCH_ATTEMPTS);
+    expect(after.deferrals).toBe(before.deferrals);
+    const broadcasts = (await jobs(t)).filter(
+      (j) =>
+        j.name === 'operatorAlerts:broadcastToStaff' &&
+        (j.args[0] as { kind: string }).kind === 'inboundFailed',
+    );
+    expect(broadcasts).toHaveLength(1);
+    expect(mailed.filter((m) => m.subject === FETCH_FAILED_ALERT.subject)).toHaveLength(1);
+    expect(warn.mock.calls.filter((c) => String(c[0]).includes('(fetchFailed)'))).toHaveLength(1);
+    // Nothing is left to run: no fetch after the drop.
+    const fetched = fetches.length;
+    await runDue(t, NOW + 2 * INBOUND_RATE_LIMIT_DEADLINE_MS);
+    expect(fetches).toHaveLength(fetched);
+  });
+
+  test('a put-off is bounded by count as well as time, and never forks the chain', async () => {
+    const t = await world();
+    const id = await ledgerAt(t, {
+      fromEmail: 'sam@example.test',
+      receivedAt: NOW,
+      outcome: 'pending',
+      attempts: 1,
+    });
+    const defer = (gen: number, round = 1) =>
+      t.mutation(internal.supportInbound.defer, { inboundId: id, round, gen, retryAfterMs: null });
+    expect(await defer(0)).toBe('deferred');
+    // The same failure reported again, or by the chain it replaced: stale, nothing scheduled.
+    expect(await defer(0)).toBe('stale');
+    expect(await t.mutation(internal.supportInbound.claimFetch, { inboundId: id })).toBeNull();
+    expect(await t.mutation(internal.supportInbound.watch, { inboundId: id, round: 1 })).toBe(
+      'done',
+    );
+    const scheduled = async () =>
+      (await jobs(t)).filter((j) => (j.args[0] as { inboundId?: string }).inboundId === id);
+    expect((await scheduled()).map((j) => j.name).sort()).toEqual([
+      'supportInbound:ingest',
+      'supportInbound:watch',
+    ]);
+    // The new generation's claim counts its try; at the bound on put-offs, the try is spent.
+    expect(
+      await t.mutation(internal.supportInbound.claimFetch, { inboundId: id, gen: 1 }),
+    ).not.toBeNull();
+    await t.run((ctx) => ctx.db.patch(id, { deferrals: INBOUND_RATE_LIMIT_RESCHEDULES }));
+    expect(await defer(1)).toBe('spent');
+    expect(
+      await ledgerRow(t, (await t.run((ctx) => ctx.db.get(id)))?.emailId as string),
+    ).toMatchObject({ attempts: 1, fetchGen: 1, deferrals: INBOUND_RATE_LIMIT_RESCHEDULES });
+    expect(await scheduled()).toHaveLength(2);
+  });
+
   test('a fetch that fails once is filed by the retry; the next watch finds nothing to do', async () => {
     const t = await world();
     const emailId = nextId();
     answerWith(emailId, {}, [fails(503)]);
     await deliver(t, { emailId });
-    await runDue(t, NOW + 3 * INBOUND_RETRY_MS);
+    await runDue(t, NOW + 3 * STEP);
     expect(await ledgerRow(t, emailId)).toMatchObject({ outcome: 'ticket', attempts: 2 });
     expect(fetches).toHaveLength(2);
     expect(mailed.filter((m) => m.subject === FETCH_FAILED_ALERT.subject)).toEqual([]);
@@ -1254,7 +1407,7 @@ describe('the fetch and its watch', () => {
       dropWhy: 'fetchFailed',
     });
     expect(fetches).toHaveLength(1);
-    await runDue(t, NOW + 3 * INBOUND_RETRY_MS);
+    await runDue(t, NOW + 3 * STEP);
     expect(fetches).toHaveLength(1);
   });
 
@@ -1264,7 +1417,7 @@ describe('the fetch and its watch', () => {
     const emailId = nextId();
     answerWith(emailId);
     await deliver(t, { emailId });
-    await runDue(t, NOW + 3 * INBOUND_RETRY_MS);
+    await runDue(t, NOW + 3 * STEP);
     expect(await ledgerRow(t, emailId)).toMatchObject({
       outcome: 'dropped',
       dropWhy: 'fetchFailed',
@@ -1295,7 +1448,7 @@ describe('the fetch and its watch', () => {
     const emailId = nextId();
     answers.set(emailId, [() => new Response('not json'), () => Response.json([1, 2])]);
     await deliver(t, { emailId });
-    await runDue(t, NOW + 3 * INBOUND_RETRY_MS);
+    await runDue(t, NOW + 3 * STEP);
     expect(await ledgerRow(t, emailId)).toMatchObject({
       outcome: 'dropped',
       dropWhy: 'fetchFailed',
@@ -1317,7 +1470,7 @@ describe('the meter', () => {
       await deliver(t, { emailId });
     }
     await deliver(t, { emailId: nextId(), from: 'nobody' });
-    await runDue(t, NOW + 4 * INBOUND_RETRY_MS);
+    await runDue(t, NOW + 4 * STEP);
     expect(await meterCalls(t)).toBe(4);
     expect(mailed).toEqual([]);
   });
@@ -1361,6 +1514,14 @@ describe('the ledger’s dense lookups', () => {
       'done',
     );
     expect(await t.mutation(internal.supportInbound.claimFetch, { inboundId: id })).toBeNull();
+    expect(
+      await t.mutation(internal.supportInbound.defer, {
+        inboundId: id,
+        round: 1,
+        gen: 0,
+        retryAfterMs: null,
+      }),
+    ).toBe('stale');
   });
 });
 

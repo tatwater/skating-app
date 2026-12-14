@@ -8,15 +8,26 @@ import {
 } from '../textCaps';
 import { emailText } from './emailText';
 import {
+  INBOUND_ACCEPTED_PER_DAY,
   INBOUND_DAY_MS,
   INBOUND_HOUR_MS,
   INBOUND_HTML_TEXT_LIMIT,
+  INBOUND_LEDGER_KEEP_DAYS,
   INBOUND_LEDGER_KEEP_MS,
   INBOUND_PER_TICKET_DAY,
   INBOUND_PER_TICKET_TOTAL,
+  INBOUND_RATE_LIMIT_DEADLINE_MS,
+  INBOUND_RATE_LIMIT_FLOOR_MS,
+  INBOUND_RATE_LIMIT_MAX_WAIT_MS,
+  INBOUND_RATE_LIMIT_RESCHEDULES,
+  INBOUND_RETRY_JITTER_MS,
+  INBOUND_TICKETS_PER_DAY,
+  INBOUND_TOO_LARGE_BODY,
   inboundBody,
+  inboundJitterMs,
   mergeReferences,
   openingExcerpt,
+  rateLimitWaitMs,
   storedMessageId,
 } from './inbound';
 import { cutEmailBody, splitQuoted } from './quoted';
@@ -31,6 +42,76 @@ describe('the caps', () => {
     expect(INBOUND_PER_TICKET_TOTAL).toBeGreaterThan(INBOUND_PER_TICKET_DAY);
     // A ticket at its total leaves the thread's newest 100 room for a reply to every email.
     expect(INBOUND_PER_TICKET_TOTAL * 2).toBeLessThanOrEqual(100);
+  });
+});
+
+describe('the fetch’s patience', () => {
+  it('the work bound is four days’ tickets; the ledger keeps the provider’s 30 days, in words too', () => {
+    expect(INBOUND_ACCEPTED_PER_DAY).toBe(4 * INBOUND_TICKETS_PER_DAY);
+    expect(INBOUND_LEDGER_KEEP_DAYS).toBe(30);
+    expect(INBOUND_TOO_LARGE_BODY).toContain(`${INBOUND_LEDGER_KEEP_DAYS} days`);
+    // A few hours of patience, far inside what the provider keeps.
+    expect(INBOUND_RATE_LIMIT_DEADLINE_MS).toBe(6 * INBOUND_HOUR_MS);
+    expect(INBOUND_RATE_LIMIT_DEADLINE_MS).toBeLessThan(INBOUND_LEDGER_KEEP_MS);
+  });
+
+  it('a wait doubles from the floor to the ceiling, honoring a longer Retry-After up to it', () => {
+    expect(rateLimitWaitMs(0, null)).toBe(INBOUND_RATE_LIMIT_FLOOR_MS);
+    expect(rateLimitWaitMs(1, null)).toBe(2 * INBOUND_RATE_LIMIT_FLOOR_MS);
+    expect(rateLimitWaitMs(3, null)).toBe(8 * INBOUND_RATE_LIMIT_FLOOR_MS);
+    expect(rateLimitWaitMs(99, null)).toBe(INBOUND_RATE_LIMIT_MAX_WAIT_MS);
+    expect(rateLimitWaitMs(0, 5 * INBOUND_RATE_LIMIT_FLOOR_MS)).toBe(
+      5 * INBOUND_RATE_LIMIT_FLOOR_MS,
+    );
+    expect(rateLimitWaitMs(0, 1_000)).toBe(INBOUND_RATE_LIMIT_FLOOR_MS);
+    expect(rateLimitWaitMs(0, 10 * INBOUND_DAY_MS)).toBe(INBOUND_RATE_LIMIT_MAX_WAIT_MS);
+    for (const odd of [-1, Number.NaN, Number.POSITIVE_INFINITY]) {
+      expect(rateLimitWaitMs(odd, odd)).toBe(INBOUND_RATE_LIMIT_FLOOR_MS);
+    }
+  });
+
+  it('the reschedule bound outlasts the deadline, so the clock is what ordinarily ends the wait', () => {
+    let total = 0;
+    for (let n = 0; n < INBOUND_RATE_LIMIT_RESCHEDULES; n++) total += rateLimitWaitMs(n, null);
+    expect(total).toBeGreaterThan(INBOUND_RATE_LIMIT_DEADLINE_MS);
+  });
+
+  it('property: every wait is inside the floor and the ceiling', () => {
+    fc.assert(
+      fc.property(
+        fc.integer({ min: -5, max: 1_000 }),
+        fc.option(fc.double({ min: -1e12, max: 1e12 })),
+        (n, after) => {
+          const w = rateLimitWaitMs(n, after);
+          expect(w).toBeGreaterThanOrEqual(INBOUND_RATE_LIMIT_FLOOR_MS);
+          expect(w).toBeLessThanOrEqual(INBOUND_RATE_LIMIT_MAX_WAIT_MS);
+        },
+      ),
+    );
+  });
+
+  it('jitter is deterministic, inside its span, and differs between emails that arrived together', () => {
+    const a = '0b9c1f4e-6a2d-4c1e-9f7a-000000000001';
+    const b = '0b9c1f4e-6a2d-4c1e-9f7a-000000000002';
+    expect(inboundJitterMs(a, 'watch:1')).toBe(inboundJitterMs(a, 'watch:1'));
+    expect(inboundJitterMs(a, 'watch:1')).not.toBe(inboundJitterMs(b, 'watch:1'));
+    expect(inboundJitterMs(a, 'watch:1')).not.toBe(inboundJitterMs(a, 'watch:2'));
+    expect(inboundJitterMs(42 as unknown as string, 'x')).toBe(inboundJitterMs('', 'x'));
+    fc.assert(
+      fc.property(fc.string(), fc.string(), (emailId, salt) => {
+        const j = inboundJitterMs(emailId, salt);
+        expect(Number.isInteger(j)).toBe(true);
+        expect(j).toBeGreaterThanOrEqual(0);
+        expect(j).toBeLessThan(INBOUND_RETRY_JITTER_MS);
+      }),
+    );
+    // Spread: a burst of a hundred ids lands on many different seconds, not a handful.
+    const seconds = new Set(
+      Array.from({ length: 100 }, (_, i) =>
+        Math.floor(inboundJitterMs(`id-${i}`, 'watch:1') / 1000),
+      ),
+    );
+    expect(seconds.size).toBeGreaterThan(40);
   });
 });
 

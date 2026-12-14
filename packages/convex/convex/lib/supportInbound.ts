@@ -11,7 +11,9 @@
  *   caps that depend on joining or opening are checked again, finally. A person's email to a full
  *   thread opens a new ticket rather than being lost (D440); automated mail to one is dropped.
  * - **The watch** (`watchInbound`): a scheduled action runs at most once, so a fetch that dies is
- *   tried again, three times five minutes apart, then dropped (`fetchFailed`) with one staff alert.
+ *   tried again, three times about five minutes apart (each email's own jitter added), then dropped
+ *   (`fetchFailed`) with one staff alert. A fetch the provider rate-limited is put off without
+ *   spending a try (`deferFetch`), for up to six hours from the email's arrival.
  *
  * **Nothing here scales with user data.** Each mutation writes at most one ticket and its opening
  * message or one message, one ledger row or patch, one audit row (the automatic reopen) and one Inbox
@@ -36,12 +38,15 @@ import {
   INBOUND_NEW_TICKETS_PER_SENDER_HOUR,
   INBOUND_PER_TICKET_DAY,
   INBOUND_PER_TICKET_TOTAL,
+  INBOUND_RATE_LIMIT_DEADLINE_MS,
+  INBOUND_RATE_LIMIT_RESCHEDULES,
   INBOUND_RETRY_MS,
   INBOUND_TICKETS_PER_DAY,
   INBOUND_TOO_LARGE_BODY,
   type InboundClass,
   inboundBody,
   inboundClass,
+  inboundJitterMs,
   isOwnDomain,
   isThreadToken,
   MAX_EMAIL_REFERENCES,
@@ -50,6 +55,7 @@ import {
   openingExcerpt,
   parseEmailAddress,
   parseReferences,
+  rateLimitWaitMs,
   type SupportInboundDropReason,
   storedMessageId,
 } from '@skating/core';
@@ -130,12 +136,21 @@ export async function acceptInbound(ctx: MutationCtx, args: AcceptArgs): Promise
   });
   await meterReceived(ctx, now);
   if (dropWhy !== null) return { outcome: 'dropped', dropWhy };
-  await ctx.scheduler.runAfter(0, internal.supportInbound.ingest, { inboundId });
-  await ctx.scheduler.runAfter(INBOUND_RETRY_MS, internal.supportInbound.watch, {
+  await ctx.scheduler.runAfter(0, internal.supportInbound.ingest, { inboundId, round: 1 });
+  await ctx.scheduler.runAfter(watchAfter(args.emailId, 1), internal.supportInbound.watch, {
     inboundId,
     round: 1,
   });
   return { outcome: 'pending' };
+}
+
+/**
+ * When the watch of `round` looks, from its fetch's scheduling: five minutes, plus this email's own
+ * jitter for that round (`inboundJitterMs`, from its id), so a burst that failed together is tried
+ * again spread over a minute rather than in one second.
+ */
+function watchAfter(emailId: string, round: number): number {
+  return INBOUND_RETRY_MS + inboundJitterMs(emailId, `watch:${round}`);
 }
 
 /**
@@ -264,43 +279,120 @@ export const FETCH_FAILED_ALERT = {
 } as const;
 
 // ── The fetch's claim, its watch, and giving up ──────────────────────────────────────────────────
+//
+// **One chain of fetches per email.** Accept schedules the first fetch with its watch; each watch
+// that finds the row still `pending` schedules the next fetch with the next watch, `round` 1 to
+// {@link INBOUND_FETCH_ATTEMPTS}. A fetch the provider answered "too many requests" is put off
+// (`deferFetch`): the try is given back, and the same round's fetch and watch are scheduled again
+// later — as a new **generation** (`fetchGen` on the row, `gen` on every job). Every job checks its
+// generation against the row first, so the jobs the put-off replaced find themselves stale and do
+// nothing: a fetch and a watch running side by side, or the same failure reported twice, can never
+// fork the chain in two. A mutation retried after a conflict re-runs whole, its schedules with it,
+// so only the run that commits schedules anything.
+
+/** A job's generation against the row's: absent on both (every job before a put-off) is `0`. */
+const genOf = (row: Doc<'supportInbound'>) => row.fetchGen ?? 0;
 
 /**
- * A fetch about to run: the row still `pending`, its attempt counted. `null` when it is not (filed,
- * dropped, gone): nothing to fetch.
+ * A fetch about to run: the row still `pending` and on this fetch's generation, its try counted.
+ * `null` when it is not (filed, dropped, gone, or put off since): nothing to fetch.
  */
 export async function claimFetch(
   ctx: MutationCtx,
   inboundId: Id<'supportInbound'>,
+  gen = 0,
 ): Promise<{ emailId: string; fromEmail: string } | null> {
   const row = await ctx.db.get(inboundId);
   if (row === null || row.outcome !== 'pending' || row.fromEmail === undefined) return null;
+  if (genOf(row) !== gen) return null;
   await ctx.db.patch(inboundId, { attempts: row.attempts + 1 });
   return { emailId: row.emailId, fromEmail: row.fromEmail };
 }
 
 /**
- * **The watch** (`round` 1, 2, …): a row still `pending` this long after its last fetch was
- * scheduled had no fetch that filed it. Before round {@link INBOUND_FETCH_ATTEMPTS} the fetch is
- * scheduled again with the next watch; at it, the email is dropped. One point read, never a sweep.
+ * **The watch** (`round` 1, 2, …): a row still `pending`, on this watch's generation, this long after
+ * its fetch was scheduled had no fetch that filed it. Before round {@link INBOUND_FETCH_ATTEMPTS} the
+ * fetch is scheduled again with the next watch (each a little later than five minutes, by the
+ * email's own jitter); at it, the email is dropped. One point read, never a sweep.
  */
 export async function watchInbound(
   ctx: MutationCtx,
   inboundId: Id<'supportInbound'>,
   round: number,
+  gen = 0,
 ): Promise<'done' | 'retried' | 'dropped'> {
   const row = await ctx.db.get(inboundId);
-  if (row === null || row.outcome !== 'pending') return 'done';
+  if (row === null || row.outcome !== 'pending' || genOf(row) !== gen) return 'done';
   if (round < INBOUND_FETCH_ATTEMPTS) {
-    await ctx.scheduler.runAfter(0, internal.supportInbound.ingest, { inboundId });
-    await ctx.scheduler.runAfter(INBOUND_RETRY_MS, internal.supportInbound.watch, {
+    const next = round + 1;
+    await ctx.scheduler.runAfter(0, internal.supportInbound.ingest, {
       inboundId,
-      round: round + 1,
+      round: next,
+      ...(gen !== 0 ? { gen } : {}),
+    });
+    await ctx.scheduler.runAfter(watchAfter(row.emailId, next), internal.supportInbound.watch, {
+      inboundId,
+      round: next,
+      ...(gen !== 0 ? { gen } : {}),
     });
     return 'retried';
   }
   await dropFetchFailed(ctx, row);
   return 'dropped';
+}
+
+/**
+ * **A fetch the provider rate-limited** (after `fetchReceivedEmail` waited it out a couple of times):
+ * put off, without spending a try, until the provider's wait or the backoff (`rateLimitWaitMs`) plus
+ * the email's jitter. The try `claimFetch` counted is given back, the row moves to the next
+ * generation, and the same round's fetch and watch are scheduled for then; the jobs it replaces
+ * find themselves stale.
+ *
+ * Bounded twice: past {@link INBOUND_RATE_LIMIT_DEADLINE_MS} from the email's arrival, or after
+ * {@link INBOUND_RATE_LIMIT_RESCHEDULES} put-offs, a rate-limited answer is an ordinary failed try —
+ * nothing is given back or scheduled, and the round's own watch carries on to the usual give-up (one
+ * drop, at most one staff email a day). A stale report (another generation, or a row no longer
+ * pending) changes nothing.
+ */
+export async function deferFetch(
+  ctx: MutationCtx,
+  args: {
+    inboundId: Id<'supportInbound'>;
+    round: number;
+    gen: number;
+    retryAfterMs: number | null;
+  },
+): Promise<'deferred' | 'spent' | 'stale'> {
+  const row = await ctx.db.get(args.inboundId);
+  if (row === null || row.outcome !== 'pending' || genOf(row) !== args.gen) return 'stale';
+  const deferrals = row.deferrals ?? 0;
+  const now = Date.now();
+  if (
+    now >= row.receivedAt + INBOUND_RATE_LIMIT_DEADLINE_MS ||
+    deferrals >= INBOUND_RATE_LIMIT_RESCHEDULES
+  ) {
+    return 'spent';
+  }
+  const gen = args.gen + 1;
+  const wait =
+    rateLimitWaitMs(deferrals, args.retryAfterMs) +
+    inboundJitterMs(row.emailId, `defer:${deferrals}`);
+  await ctx.db.patch(row._id, {
+    attempts: Math.max(0, row.attempts - 1),
+    deferrals: deferrals + 1,
+    fetchGen: gen,
+  });
+  await ctx.scheduler.runAfter(wait, internal.supportInbound.ingest, {
+    inboundId: row._id,
+    round: args.round,
+    gen,
+  });
+  await ctx.scheduler.runAfter(
+    wait + watchAfter(row.emailId, args.round),
+    internal.supportInbound.watch,
+    { inboundId: row._id, round: args.round, gen },
+  );
+  return 'deferred';
 }
 
 /** A pending row given up on: `fetchFailed`, and staff told at most once a New York day. */

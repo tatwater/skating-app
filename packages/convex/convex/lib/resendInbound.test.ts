@@ -13,9 +13,15 @@ const ID = '4ef9a417-02e9-4d39-ad75-9611e0fcc33c';
 
 let calls: { url: string; init: RequestInit | undefined }[] = [];
 let respond: () => Response | Promise<Response> = () => Response.json({});
+/** A 429's waits, recorded rather than slept. */
+let slept: number[] = [];
+const sleep = async (ms: number) => {
+  slept.push(ms);
+};
 
 beforeEach(() => {
   calls = [];
+  slept = [];
   vi.stubGlobal(
     'fetch',
     vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
@@ -119,10 +125,56 @@ describe('fetchReceivedEmail', () => {
     ];
     for (const [answer, expected] of cases) {
       respond = answer;
-      const got = await fetchReceivedEmail(ID, KEY);
+      const got = await fetchReceivedEmail(ID, KEY, { sleep });
       expect(got).toEqual(expected);
       expect(JSON.stringify(got)).not.toContain(KEY);
     }
+  });
+
+  test('a 429 is waited out and tried again: the provider’s wait honored up to five seconds, then rateLimited', async () => {
+    const queue: (() => Response)[] = [
+      () => new Response('', { status: 429, headers: { 'retry-after': '2' } }),
+      () => Response.json({ text: 'Hello' }),
+    ];
+    respond = () => (queue.shift() as () => Response)();
+    expect(await fetchReceivedEmail(ID, KEY, { sleep })).toMatchObject({ ok: true });
+    expect(calls).toHaveLength(2);
+    expect(slept).toEqual([2_000]);
+    // Every try limited: three tries, two waits — a long Retry-After cut, none at a second — and the
+    // provider's own wait handed back for the ingest to put the email off by.
+    calls = [];
+    slept = [];
+    const waits = ['600', null];
+    respond = () => {
+      const after = waits.shift();
+      return new Response('', {
+        status: 429,
+        headers: after === undefined || after === null ? {} : { 'retry-after': after },
+      });
+    };
+    expect(await fetchReceivedEmail(ID, KEY, { sleep })).toEqual({
+      ok: false,
+      error: 'rateLimited',
+      retryAfterMs: null,
+    });
+    expect(calls).toHaveLength(3);
+    expect(slept).toEqual([5_000, 1_000]);
+  });
+
+  test('a 429’s wait sleeps on a timer by default, and the try’s timeout never runs into it', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const queue: (() => Response)[] = [
+      () => new Response('', { status: 429, headers: { 'retry-after': '1' } }),
+      () => Response.json({ text: 'Hello' }),
+    ];
+    respond = () => (queue.shift() as () => Response)();
+    const pending = fetchReceivedEmail(ID, KEY);
+    await vi.advanceTimersByTimeAsync(999);
+    expect(calls).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(await pending).toMatchObject({ ok: true });
+    expect(calls).toHaveLength(2);
+    expect(calls[0]?.init?.signal?.aborted).toBe(false);
   });
 
   test('Retry-After as an HTTP date is a wait from now, never negative', async () => {
@@ -133,13 +185,16 @@ describe('fetchReceivedEmail', () => {
         status: 429,
         headers: { 'retry-after': 'Mon, 14 Dec 2026 15:00:30 GMT' },
       });
-    expect(await fetchReceivedEmail(ID, KEY)).toMatchObject({ retryAfterMs: 30_000 });
+    expect(await fetchReceivedEmail(ID, KEY, { sleep })).toMatchObject({ retryAfterMs: 30_000 });
     respond = () =>
       new Response('', {
         status: 429,
         headers: { 'retry-after': 'Mon, 14 Dec 2026 14:00:00 GMT' },
       });
-    expect(await fetchReceivedEmail(ID, KEY)).toMatchObject({ retryAfterMs: 0 });
+    slept = [];
+    expect(await fetchReceivedEmail(ID, KEY, { sleep })).toMatchObject({ retryAfterMs: 0 });
+    // A wait of nothing is not taken at its word: the default second, so three tries never land at once.
+    expect(slept).toEqual([1_000, 1_000]);
   });
 
   test('past a megabyte it is tooLarge: by its declared length before reading, or by its stream', async () => {

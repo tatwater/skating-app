@@ -5094,8 +5094,15 @@ export default defineSchema({
     dropWhy: v.optional(literals(SUPPORT_INBOUND_DROP_REASONS)),
     // The ticket it opened or joined.
     ticketId: v.optional(v.id('supportTickets')),
-    // How many times its body's fetch has run.
+    // How many of its ordinary tries its body's fetch has spent (`INBOUND_FETCH_ATTEMPTS` at most): a
+    // try the provider rate-limited is given back when it is put off (`lib/supportInbound.deferFetch`).
     attempts: v.number(),
+    // How many times its fetch was put off for the provider's rate limit (core's
+    // `INBOUND_RATE_LIMIT_RESCHEDULES` at most); absent is none.
+    deferrals: v.optional(v.number()),
+    // Its chain of fetches' generation: each put-off moves it on, so the jobs it replaced find
+    // themselves stale (`lib/supportInbound`). Absent is `0`, the chain accept began.
+    fetchGen: v.optional(v.number()),
   })
     // A retried webhook finds its row: `eq` on the provider's id.
     .index('by_email_id', ['emailId'])

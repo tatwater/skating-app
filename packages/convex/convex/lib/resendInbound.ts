@@ -29,6 +29,19 @@ import { isEmailId } from './resendWebhook';
 const RECEIVING = 'https://api.resend.com/emails/receiving/';
 /** How long one fetch may take before it is abandoned as a network failure. */
 const FETCH_TIMEOUT_MS = 30_000;
+/**
+ * **A 429 is waited out here first, the way `lib/resend.ts` does it.** The provider's limit is
+ * account-wide (two requests a second, dev and production together), so a busy sending window
+ * answers a fetch "too many requests" as a matter of course. Up to {@link RATE_LIMIT_RETRIES} more
+ * tries, each after the `Retry-After` the answer gave ({@link RETRY_AFTER_DEFAULT_MS} without one, or
+ * for one of nothing),
+ * never more than {@link RETRY_AFTER_MAX_MS}: at most ten seconds of waiting and three timed-out
+ * tries, far inside an action's time. Only then is `rateLimited` answered, and the ingest puts the
+ * email off without spending one of its tries (`lib/supportInbound.deferFetch`).
+ */
+const RATE_LIMIT_RETRIES = 2;
+const RETRY_AFTER_DEFAULT_MS = 1000;
+const RETRY_AFTER_MAX_MS = 5000;
 /** The most headers kept from an answer, and the longest value: a header block is never this big. */
 const MAX_HEADERS = 400;
 const MAX_HEADER_VALUE = 16_384;
@@ -182,62 +195,88 @@ function inboundKey(): string | undefined {
   return process.env.RESEND_INBOUND_API_KEY;
 }
 
+/** How a fetch waits out a 429: a timer, unless a test hands it one that doesn't sleep. */
+export type Sleep = (ms: number) => Promise<void>;
+const sleepFor: Sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/** One try at the answer, inside its own timeout; never throws. */
+async function tryFetch(
+  url: string,
+  key: string,
+): Promise<{ ok: true; response: Response; done: () => void } | { ok: false }> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
+  try {
+    const response = await fetch(url, {
+      method: 'GET',
+      headers: { Authorization: `Bearer ${key}`, Accept: 'application/json' },
+      signal: controller.signal,
+    });
+    return { ok: true, response, done: () => clearTimeout(timer) };
+  } catch {
+    clearTimeout(timer);
+    return { ok: false };
+  }
+}
+
 /**
  * **One received email, by its provider id**: `GET /emails/receiving/{id}?html_format=cid` (inline
  * images stay `cid:` references, never base64 in the answer), with the inbound key. The id is
  * validated before it is put in the URL (it comes from a verified webhook, and is still checked).
- * Never throws: every failure is a {@link ReceivedFetchError} class.
+ * A 429 is waited out and tried again a couple of times before `rateLimited` is answered
+ * ({@link RATE_LIMIT_RETRIES}). Never throws: every failure is a {@link ReceivedFetchError} class.
  *
  * `key` defaults to the deployment's inbound key; a test passes a placeholder rather than set the
- * variable, so no other file names it.
+ * variable, so no other file names it. `opts.sleep` is how the 429's wait is spent (a timer).
  */
 export async function fetchReceivedEmail(
   emailId: string,
   key: string | undefined = inboundKey(),
+  opts: { sleep?: Sleep } = {},
 ): Promise<ReceivedFetch> {
   if (!key) return { ok: false, error: 'unconfigured' };
   if (!isEmailId(emailId)) return { ok: false, error: 'badId' };
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
-  try {
-    let response: Response;
+  const sleep = opts.sleep ?? sleepFor;
+  const url = `${RECEIVING}${encodeURIComponent(emailId)}?html_format=cid`;
+  for (let attempt = 0; ; attempt++) {
+    const tried = await tryFetch(url, key);
+    if (!tried.ok) return { ok: false, error: 'network' };
+    const { response, done } = tried;
     try {
-      response = await fetch(`${RECEIVING}${encodeURIComponent(emailId)}?html_format=cid`, {
-        method: 'GET',
-        headers: { Authorization: `Bearer ${key}`, Accept: 'application/json' },
-        signal: controller.signal,
-      });
-    } catch {
-      return { ok: false, error: 'network' };
-    }
-    if (!response.ok) {
+      if (response.ok) return await readAnswer(response);
       await response.body?.cancel().catch(() => undefined);
       if (response.status === 404) return { ok: false, error: 'notFound' };
-      if (response.status === 429) {
-        return {
-          ok: false,
-          error: 'rateLimited',
-          retryAfterMs: retryAfterMs(response.headers.get('retry-after'), Date.now()),
-        };
+      if (response.status !== 429) return { ok: false, error: 'http', status: response.status };
+      const wait = retryAfterMs(response.headers.get('retry-after'), Date.now());
+      if (attempt >= RATE_LIMIT_RETRIES) {
+        return { ok: false, error: 'rateLimited', retryAfterMs: wait };
       }
-      return { ok: false, error: 'http', status: response.status };
+      // The try's timer is cleared before the wait, so a long wait never reads as a timeout.
+      done();
+      await sleep(
+        Math.min(wait !== null && wait > 0 ? wait : RETRY_AFTER_DEFAULT_MS, RETRY_AFTER_MAX_MS),
+      );
+    } finally {
+      done();
     }
-    let text: string | null;
-    try {
-      text = await boundedText(response);
-    } catch {
-      return { ok: false, error: 'network' };
-    }
-    if (text === null) return { ok: false, error: 'tooLarge' };
-    let json: unknown;
-    try {
-      json = JSON.parse(text);
-    } catch {
-      return { ok: false, error: 'malformed' };
-    }
-    const email = parseReceivedEmail(json);
-    return email === null ? { ok: false, error: 'malformed' } : { ok: true, email };
-  } finally {
-    clearTimeout(timer);
   }
+}
+
+/** A 2xx answer, read to its cap and parsed (inside its try's timeout). */
+async function readAnswer(response: Response): Promise<ReceivedFetch> {
+  let text: string | null;
+  try {
+    text = await boundedText(response);
+  } catch {
+    return { ok: false, error: 'network' };
+  }
+  if (text === null) return { ok: false, error: 'tooLarge' };
+  let json: unknown;
+  try {
+    json = JSON.parse(text);
+  } catch {
+    return { ok: false, error: 'malformed' };
+  }
+  const email = parseReceivedEmail(json);
+  return email === null ? { ok: false, error: 'malformed' } : { ok: true, email };
 }
