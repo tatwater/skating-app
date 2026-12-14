@@ -97,8 +97,17 @@ describe('the backfill', () => {
       emailKey: 'done@example.test',
       notificationPrefs: { ...OLD_PREFS, supportEmailReceived: false },
     });
+    // A row whose toggle is already there and whose key alone is wrong: keyed, its toggle untouched.
+    const keyOnly = await profile(t, {
+      email: 'Key@Example.test',
+      notificationPrefs: { ...OLD_PREFS, supportEmailReceived: false },
+    });
     const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
     await runToEnd(t, 2);
+    expect(await get(t, keyOnly)).toMatchObject({
+      emailKey: 'key@example.test',
+      notificationPrefs: { supportEmailReceived: false },
+    });
     expect((await get(t, mixed))?.emailKey).toBe('sam@example.test');
     expect((await get(t, none))?.emailKey).toBeUndefined();
     expect((await get(t, stale))?.emailKey).toBe('new@example.test');
@@ -114,14 +123,14 @@ describe('the backfill', () => {
       .map((c) => String(c[0]))
       .filter((l) => l.startsWith('supportAccountBackfill'));
     expect(done).toEqual([
-      'supportAccountBackfill: done — 3 pages, 6 profiles, 2 keyed, 1 keys cleared, 5 prefs filled, 0 too large to patch',
+      'supportAccountBackfill: done — 4 pages, 7 profiles, 3 keyed, 1 keys cleared, 5 prefs filled, 0 too large to patch',
     ]);
     // Numbers only: never an address.
     expect(done.join('')).not.toMatch(/@/);
     log.mockRestore();
 
     const check = await t.action(internal.supportAccountBackfill.countUnfinished, { pageSize: 2 });
-    expect(check).toEqual({ pages: 3, scanned: 6, unfinished: 0 });
+    expect(check).toEqual({ pages: 4, scanned: 7, unfinished: 0 });
   });
 
   test('a re-run writes nothing', async () => {
