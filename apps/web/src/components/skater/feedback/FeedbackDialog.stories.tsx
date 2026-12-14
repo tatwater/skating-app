@@ -114,10 +114,12 @@ export const NearTheEnd: Story = {
   },
 };
 
-/** Sending: Send is busy, the words stay where they are. */
+const typedWhileSending = fn();
+
+/** Sending: Send is busy, the words stay where they are and can't be changed until it answers. */
 export const Sending: Story = {
   args: {} as never,
-  render: () => <Pair text={WRITTEN} sending />,
+  render: () => <Pair text={WRITTEN} sending onTextChange={typedWhileSending} />,
   play: async ({ canvasElement }) => {
     for (const q of pairQuads(canvasElement)) {
       const d = within(await dialogIn(q));
@@ -125,7 +127,15 @@ export const Sending: Story = {
       await expect(send).toHaveAttribute('aria-busy', 'true');
       await expect(send).toHaveAttribute('aria-disabled', 'true');
       await expect(fieldIn(q)).toHaveValue(WRITTEN);
+      await expect(fieldIn(q)).toHaveAttribute('readonly');
     }
+    // The quad opened last holds the modal focus; type into its field.
+    const field = fieldIn(must(pairQuads(canvasElement).at(-1)));
+    await userEvent.click(field);
+    await waitFor(() => expect(field).toHaveFocus());
+    await userEvent.keyboard(' and more');
+    await expect(typedWhileSending).not.toHaveBeenCalled();
+    await expect(field).toHaveValue(WRITTEN);
   },
 };
 

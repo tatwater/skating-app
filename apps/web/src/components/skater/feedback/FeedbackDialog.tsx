@@ -59,8 +59,8 @@ export interface FeedbackDialogProps {
  *
  * Feedback reaches staff, never skaters, so on a lake's page a second line points at the hazard
  * flow: nobody should believe that telling us warned anyone (D3's spirit — nothing here may read as
- * a word about the ice). Send waits for words; while it sends it is busy, and the text stays put
- * whatever the answer — the hook closes the dialog only on success.
+ * a word about the ice). Send waits for words; while it sends it is busy and the words are
+ * read-only, so what is on screen is what went. The hook says what a send's answer does.
  */
 export function FeedbackDialog({
   open,
@@ -76,9 +76,11 @@ export function FeedbackDialog({
 }: FeedbackDialogProps) {
   // The kit's Textarea types its ref as Base UI's field control's (an input); it holds the textarea.
   const field = useRef<HTMLInputElement>(null);
-  // What the server counts: the trimmed words, in UTF-16 code units (`.length`), against the cap.
-  const length = text.trim().length;
-  const sendable = length > 0 && length <= MAX_FEEDBACK_LENGTH;
+  // What the field enforces: its `maxLength` caps the raw text in UTF-16 code units (`.length`),
+  // spaces and all, so the line counts the same. The server checks the trimmed words, which then
+  // always fit; Send waits for some that aren't space.
+  const length = text.length;
+  const sendable = text.trim() !== '' && length <= MAX_FEEDBACK_LENGTH;
   return (
     <Dialog
       open={open}
@@ -126,6 +128,7 @@ export function FeedbackDialog({
               value={text}
               onValueChange={(value) => onTextChange(value)}
               maxLength={MAX_FEEDBACK_LENGTH}
+              readOnly={sending}
               rows={6}
               data-attr="feedback-text"
               className="ph-no-capture min-h-[9rem]"

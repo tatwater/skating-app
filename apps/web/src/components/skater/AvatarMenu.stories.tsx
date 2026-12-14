@@ -205,6 +205,8 @@ export const SendFeedback: Story = {
     await userEvent.click(within(dialog).getByRole('button', { name: 'Send' }));
     await expect(feedbackSent).toHaveBeenCalledWith('Love the depth bands');
     await waitFor(() => expect(document.querySelector('[data-attr="feedback-dialog"]')).toBeNull());
+    // The row that opened it is gone with the menu: focus comes back to the avatar, never the page.
+    await waitFor(() => expect(trigger).toHaveFocus());
   },
 };
 

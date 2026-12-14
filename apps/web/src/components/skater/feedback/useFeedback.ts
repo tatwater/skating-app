@@ -29,12 +29,17 @@ export function waterIdOf(pathname: string): string | null {
 
 /**
  * **The Feedback dialog's state and its one write** (`support.create`, category `feedback`).
- * `request` opens it; `dialog` is its props. On success it closes and says thanks in a toast; on
- * any refusal it stays open with the words kept and the toast says why (a coded refusal — the
- * hourly cap — in the server's words, anything else one plain line). What it attaches is the page's
- * path, the window's size, the build and the last Sentry event: never the query string, a place or
- * the map. The words are cleared only once a send has gone through, so a dialog closed by accident
- * opens again with them still there.
+ * `request` opens it; `dialog` is its props. On success it says thanks in a toast; on any refusal
+ * the words stay and the toast says why (a coded refusal — the hourly cap — in the server's words,
+ * anything else one plain line). What it attaches is the page's path, the window's size, the build
+ * and the last Sentry event: never the query string, a place or the map.
+ *
+ * **One rule for a send, whatever the dialog does meanwhile.** While it sends, the words are
+ * read-only and a second press sends nothing. When it goes through, the words that went are
+ * cleared — open dialog or not, so a dialog closed mid-send (Esc, Cancel, the hazard link) never
+ * opens again on words already sent; being read-only, the field still holds them. It closes the dialog
+ * only if that is still the opening that sent: one closed and opened again meanwhile stays open.
+ * A refusal keeps the words, open or not. A dialog closed by hand keeps them for next time.
  */
 export function useFeedback(): {
   request: () => void;
@@ -44,11 +49,30 @@ export function useFeedback(): {
   const { capture } = useAnalytics();
   const router = useRouter();
   const location = useRouterState({ select: (s) => s.location });
-  const [open, setOpen] = useState(false);
+  const [open, setOpenState] = useState(false);
   const [text, setText] = useState('');
   const [sending, setSending] = useState(false);
-  /** A send went through: clear the words once the dialog has faded, not while it fades. */
-  const sent = useRef(false);
+  // The send reads this after its await, when the render it started from is stale.
+  const openRef = useRef(false);
+  /** Which opening is on screen: each open counts one, so a send knows whether it is still its. */
+  const opening = useRef(0);
+  /** A send is in flight: the double-press guard, ahead of the next render's `sending`. */
+  const inFlight = useRef(false);
+  /** A send went through and closed its dialog: clear the words once it has faded, not mid-fade. */
+  const clearOnClose = useRef(false);
+
+  const setOpen = (next: boolean) => {
+    if (next && !openRef.current) {
+      opening.current += 1;
+      // Opened again before the last close finished fading: the sent words still go.
+      if (clearOnClose.current) {
+        clearOnClose.current = false;
+        setText('');
+      }
+    }
+    openRef.current = next;
+    setOpenState(next);
+  };
 
   const onLake = waterIdOf(location.pathname) !== null;
   const hazardHref = onLake
@@ -56,9 +80,12 @@ export function useFeedback(): {
     : null;
 
   const send = async () => {
-    const body = text.trim();
-    // What the server counts: the trimmed words' UTF-16 length. Send is drawn off past it too.
-    if (body === '' || body.length > MAX_FEEDBACK_LENGTH || sending) return;
+    const raw = text;
+    const body = raw.trim();
+    // The field's `maxLength` caps the raw text, so the trimmed words the server checks always fit.
+    if (body === '' || raw.length > MAX_FEEDBACK_LENGTH || inFlight.current) return;
+    inFlight.current = true;
+    const sentFrom = opening.current;
     setSending(true);
     try {
       await create({
@@ -72,14 +99,22 @@ export function useFeedback(): {
         }),
       });
     } catch (error) {
+      inFlight.current = false;
       setSending(false);
       toastSupportRefusal(error);
       return;
     }
+    inFlight.current = false;
     capture('feedback_sent', { length_bucket: bucketFeedbackLength(body.length) });
-    sent.current = true;
     setSending(false);
-    setOpen(false);
+    // The words can't change while it sends (read-only, and the hook ignores a change), so the
+    // field still holds what went: clear it, now if the dialog is gone or is a later opening.
+    if (openRef.current && opening.current === sentFrom) {
+      clearOnClose.current = true;
+      setOpen(false);
+    } else {
+      setText('');
+    }
     toast({ title: FEEDBACK_WORDS.sent });
   };
 
@@ -89,12 +124,14 @@ export function useFeedback(): {
       open,
       onOpenChange: setOpen,
       onOpenChangeComplete: (now) => {
-        if (now || !sent.current) return;
-        sent.current = false;
+        if (now || !clearOnClose.current) return;
+        clearOnClose.current = false;
         setText('');
       },
       text,
-      onTextChange: setText,
+      onTextChange: (next) => {
+        if (!inFlight.current) setText(next);
+      },
       sending,
       onSend: () => void send(),
       hazardHref,

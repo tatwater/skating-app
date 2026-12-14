@@ -1,5 +1,13 @@
 import { MAX_FEEDBACK_LENGTH, SUPPORT_REFUSAL_MESSAGES } from '@skating/core';
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import {
+  act,
+  fireEvent,
+  render,
+  renderHook,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react';
 import { ConvexError } from 'convex/values';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -40,7 +48,7 @@ vi.mock('@sentry/tanstackstart-react', async (original) => ({
 import { AvatarMenu } from '../AvatarMenu';
 import { PhoneMenuSheet } from '../phone/PhoneMenuSheet';
 import { charactersLeftWords } from './CharactersLeft';
-import { waterIdOf } from './useFeedback';
+import { useFeedback, waterIdOf } from './useFeedback';
 
 const THANKS = 'Got it — thanks. If we have a question we’ll email you.';
 const NOT_SENT = 'That didn’t send. Try again in a minute.';
@@ -125,25 +133,33 @@ describe('the Feedback dialog', () => {
     expect(charactersLeftWords(1200)).toBe('1,200 characters left');
   });
 
-  it('counts what the server counts: the trimmed words, in UTF-16 units', async () => {
+  it('counts what the field holds — the raw text, spaces and all, in UTF-16 units — as its maxLength does', async () => {
     const write = create();
     await openDialog();
-    // Trailing (and leading) space is no part of the words: 1,800 of them leave 200.
-    type(`  ${'a'.repeat(MAX_FEEDBACK_LENGTH - 200)}${' '.repeat(150)}`);
+    // Leading and trailing space take room in the field, so the line counts them too.
+    type(`  ${'a'.repeat(MAX_FEEDBACK_LENGTH - 202)}`);
     expect(screen.getByText('200 characters left')).toBeInTheDocument();
-    // An emoji is two UTF-16 units, as the server's `.length` counts it.
+    // An emoji is two UTF-16 units, as both `maxLength` and the server's `.length` count it.
     type(`${'a'.repeat(MAX_FEEDBACK_LENGTH - 2)}😀`);
     expect(screen.getByText('0 characters left')).toBeInTheDocument();
     expect(send()).toBeEnabled();
+    // Full to the cap with space at the end: nothing left, and the words go trimmed — well inside
+    // the server's check, which counts them trimmed.
+    type(`${'a'.repeat(MAX_FEEDBACK_LENGTH - 3)}   `);
+    expect(screen.getByText('0 characters left')).toBeInTheDocument();
+    expect(send()).toBeEnabled();
+    await act(async () => fireEvent.click(send()));
+    expect(write.mock.calls[0]?.[0].body).toHaveLength(MAX_FEEDBACK_LENGTH - 3);
+  });
+
+  it('past the cap — only a script can get there; a browser’s maxLength stops typing and paste — Send stays off', async () => {
+    const write = create();
+    await openDialog();
     type(`${'a'.repeat(MAX_FEEDBACK_LENGTH - 1)}😀`);
+    expect(screen.getByText('0 characters left')).toBeInTheDocument();
     expect(send()).toBeDisabled();
     fireEvent.submit(field().closest('form') as HTMLFormElement);
     expect(write).not.toHaveBeenCalled();
-    // Past the cap only by its trailing space, the words still fit, and go trimmed.
-    type(`${'a'.repeat(MAX_FEEDBACK_LENGTH)}   `);
-    expect(send()).toBeEnabled();
-    await act(async () => fireEvent.click(send()));
-    expect(write.mock.calls[0]?.[0].body).toHaveLength(MAX_FEEDBACK_LENGTH);
   });
 
   it('sends the trimmed words as feedback with the page, the window and the build — no query string', async () => {
@@ -216,6 +232,144 @@ describe('the Feedback dialog', () => {
     act(() => useChromeStore.getState().setOverlay('avatar'));
     fireEvent.click(screen.getByRole('menuitem', { name: 'Send feedback' }));
     await screen.findByRole('dialog');
+    expect(field()).toHaveValue('');
+  });
+
+  /** A send that answers when the test says: `answer` resolves it, `refuse` rejects it. */
+  const pending = () => {
+    const ctl = { answer: (_: string) => {}, refuse: (_: unknown) => {} };
+    const write = vi.fn(
+      () =>
+        new Promise<string>((resolve, reject) => {
+          ctl.answer = resolve;
+          ctl.refuse = reject;
+        }),
+    );
+    fakes.mutations.set('support:create', write);
+    return { write, ctl };
+  };
+  const reopen = async () => {
+    act(() => useChromeStore.getState().setOverlay('avatar'));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Send feedback' }));
+    return screen.findByRole('dialog', { name: 'Tell us what you think' });
+  };
+  const closeByHand = async () => {
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  };
+
+  it('while it sends, the words are read-only and typing changes nothing', async () => {
+    const { ctl } = pending();
+    await openDialog();
+    type('The map is slow');
+    expect(field()).not.toHaveAttribute('readonly');
+    fireEvent.click(send());
+    await waitFor(() => expect(field()).toHaveAttribute('readonly'));
+    type('The map is slow and so is search');
+    expect(field()).toHaveValue('The map is slow');
+    await act(async () => ctl.refuse(new Error('offline')));
+    expect(field()).not.toHaveAttribute('readonly');
+    type('The map is slow and so is search');
+    expect(field()).toHaveValue('The map is slow and so is search');
+  });
+
+  it('two presses in one moment, before a render can draw Send busy, send once', async () => {
+    const { write, ctl } = pending();
+    const { result } = renderHook(() => useFeedback());
+    act(() => result.current.dialog.onTextChange('Hello'));
+    act(() => {
+      result.current.dialog.onSend();
+      result.current.dialog.onSend();
+    });
+    expect(write).toHaveBeenCalledOnce();
+    await act(async () => ctl.answer('t1'));
+    expect(m.toast).toHaveBeenCalledExactlyOnceWith({ title: THANKS });
+  });
+
+  it('opened again before a sent dialog’s close has finished: the words that went are still cleared', async () => {
+    create();
+    const { result } = renderHook(() => useFeedback());
+    act(() => result.current.request());
+    act(() => result.current.dialog.onTextChange('Hello'));
+    await act(async () => result.current.dialog.onSend());
+    expect(result.current.dialog.open).toBe(false);
+    // Fading: the words stay on the closing dialog until it has gone…
+    expect(result.current.dialog.text).toBe('Hello');
+    // …but an opening before that starts empty.
+    act(() => result.current.request());
+    expect(result.current.dialog.text).toBe('');
+    // A close that does finish later clears nothing new.
+    act(() => result.current.dialog.onTextChange('Next'));
+    act(() => result.current.dialog.onOpenChange(false));
+    act(() => result.current.dialog.onOpenChangeComplete?.(false));
+    expect(result.current.dialog.text).toBe('Next');
+  });
+
+  it('closed mid-send, then it goes through: one thanks, and the next opening starts empty', async () => {
+    const { write, ctl } = pending();
+    await openDialog();
+    type('Search misses bays');
+    fireEvent.click(send());
+    await waitFor(() => expect(send()).toHaveAttribute('aria-busy', 'true'));
+    await closeByHand();
+    await act(async () => ctl.answer('t1'));
+    expect(m.toast).toHaveBeenCalledExactlyOnceWith({ title: THANKS });
+    await reopen();
+    expect(field()).toHaveValue('');
+    expect(send()).toBeDisabled();
+    expect(write).toHaveBeenCalledOnce();
+  });
+
+  it('closed and opened again mid-send: the answer leaves that opening open, read-only till then, and clears the words that went', async () => {
+    const { write, ctl } = pending();
+    await openDialog();
+    type('Search misses bays');
+    fireEvent.click(send());
+    await waitFor(() => expect(send()).toHaveAttribute('aria-busy', 'true'));
+    await closeByHand();
+    await reopen();
+    // Still sending: the same words, read-only, and Send can't go twice.
+    expect(field()).toHaveValue('Search misses bays');
+    expect(field()).toHaveAttribute('readonly');
+    expect(send()).toHaveAttribute('aria-busy', 'true');
+    fireEvent.submit(field().closest('form') as HTMLFormElement);
+    expect(write).toHaveBeenCalledOnce();
+    await act(async () => ctl.answer('t1'));
+    expect(m.toast).toHaveBeenCalledExactlyOnceWith({ title: THANKS });
+    // Not the opening that sent: it stays, empty and writable.
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+    expect(field()).toHaveValue('');
+    expect(field()).not.toHaveAttribute('readonly');
+    type('And one more');
+    expect(field()).toHaveValue('And one more');
+  });
+
+  it('closed mid-send, then refused: the words wait for next time', async () => {
+    const { ctl } = pending();
+    await openDialog();
+    type('Search misses bays');
+    fireEvent.click(send());
+    await waitFor(() => expect(send()).toHaveAttribute('aria-busy', 'true'));
+    await closeByHand();
+    await act(async () => ctl.refuse(new Error('offline')));
+    expect(m.toast).toHaveBeenCalledExactlyOnceWith({ title: NOT_SENT, tone: 'bad' });
+    await reopen();
+    expect(field()).toHaveValue('Search misses bays');
+    expect(send()).toBeEnabled();
+  });
+
+  it('the hazard link mid-send: the dialog goes, and the answer still clears the words that went', async () => {
+    const { ctl } = pending();
+    fakes.location = { pathname: '/water/w1', searchStr: '' };
+    const dialog = await openDialog();
+    type('The hazard flow is hard to find');
+    fireEvent.click(send());
+    await waitFor(() => expect(send()).toHaveAttribute('aria-busy', 'true'));
+    fireEvent.click(within(dialog).getByRole('link', { name: 'Report a hazard' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await act(async () => ctl.answer('t1'));
+    expect(m.toast).toHaveBeenCalledExactlyOnceWith({ title: THANKS });
+    await reopen();
     expect(field()).toHaveValue('');
   });
 

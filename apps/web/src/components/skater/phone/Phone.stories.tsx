@@ -403,7 +403,7 @@ export const AccountSheetFeedback: Story = {
   args: {} as never,
   globals: { mode: 'dark' },
   render: function Render() {
-    const [open, setOpen] = useState(true);
+    const [open, setOpen] = useState(false);
     const [dialog, setDialog] = useState(false);
     const [text, setText] = useState('');
     const next = useRef(false);
@@ -445,7 +445,10 @@ export const AccountSheetFeedback: Story = {
               text={text}
               onTextChange={setText}
               sending={false}
-              onSend={() => feedbackSent(text)}
+              onSend={() => {
+                feedbackSent(text);
+                setDialog(false);
+              }}
               hazardHref="/water/mascoma?act=hazard"
               onHazard={noop}
               container={el}
@@ -457,6 +460,9 @@ export const AccountSheetFeedback: Story = {
   },
   play: async ({ canvasElement }) => {
     const screen = must(screens(canvasElement)[0]);
+    const trigger = within(screen).getByRole('button', { name: 'Your account' });
+    trigger.focus();
+    await userEvent.keyboard('{Enter}');
     const sheet = await waitFor(() =>
       must(screen.querySelector<HTMLElement>('[data-slot="phone-menu-sheet"]')),
     );
@@ -479,6 +485,9 @@ export const AccountSheetFeedback: Story = {
     await userEvent.keyboard('Needs a dark map');
     await userEvent.click(within(dialog).getByRole('button', { name: 'Send' }));
     await expect(feedbackSent).toHaveBeenCalledWith('Needs a dark map');
+    await waitFor(() => expect(screen.querySelector('[data-attr="feedback-dialog"]')).toBeNull());
+    // The sheet that opened it is long gone: focus comes back to its opener, the avatar.
+    await waitFor(() => expect(trigger).toHaveFocus());
   },
 };
 
