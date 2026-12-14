@@ -58,6 +58,20 @@ export const MAX_SUPPORT_ROUTE_LENGTH = 200;
 /** The screen a ticket was filed from (B06), `<width>x<height>` — `99999x99999` at the most. */
 export const MAX_SUPPORT_VIEWPORT_LENGTH = 11;
 
+/**
+ * A ticket's app version, platform and device model, each — labels a client fills in by itself
+ * (`1.4.2`, `android`, `Pixel 8`; the web sends `web` for both of the first two when the build
+ * carries no version). Far past any real one, so no client is refused; capped so a ticket's row
+ * stays the size its reads are budgeted for.
+ */
+export const MAX_SUPPORT_CONTEXT_LABEL_LENGTH = 100;
+
+/**
+ * A ticket's Sentry event id — 32 hex characters as Sentry issues it (36 with a UUID's dashes);
+ * this is twice that.
+ */
+export const MAX_SUPPORT_SENTRY_EVENT_ID_LENGTH = 64;
+
 /** Whether `route` is a ticket's pathname as the server stores it: `/…`, no `?` or `#`, within its cap. */
 export function isSupportRoute(route: string): boolean {
   return (

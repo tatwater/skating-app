@@ -9,8 +9,10 @@ import {
   MAX_FEEDBACK_LENGTH,
   MAX_PLACE_NAME_CHARS,
   MAX_SUPPORT_BODY_LENGTH,
+  MAX_SUPPORT_CONTEXT_LABEL_LENGTH,
   MAX_SUPPORT_REPLY_LENGTH,
   MAX_SUPPORT_ROUTE_LENGTH,
+  MAX_SUPPORT_SENTRY_EVENT_ID_LENGTH,
   MAX_SUPPORT_VIEWPORT_LENGTH,
   nameTooLong,
   thinPath,
@@ -111,5 +113,13 @@ describe('a support ticket’s caps and what it attaches (B06)', () => {
         if (!/^[0-9]+x[0-9]+$/.test(s)) expect(isSupportViewport(s)).toBe(false);
       }),
     );
+  });
+
+  it('leaves room for every real context label and a Sentry event id, dashed or not', () => {
+    expect(MAX_SUPPORT_CONTEXT_LABEL_LENGTH).toBe(100);
+    expect(MAX_SUPPORT_SENTRY_EVENT_ID_LENGTH).toBe(64);
+    const eventId = crypto.randomUUID();
+    expect(eventId.length).toBeLessThanOrEqual(MAX_SUPPORT_SENTRY_EVENT_ID_LENGTH);
+    expect(eventId.replaceAll('-', '')).toHaveLength(32);
   });
 });

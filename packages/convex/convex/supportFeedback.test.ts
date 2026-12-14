@@ -10,15 +10,18 @@ import {
   INBOX_FACETS,
   MAX_FEEDBACK_LENGTH,
   MAX_SUPPORT_BODY_LENGTH,
+  MAX_SUPPORT_CONTEXT_LABEL_LENGTH,
   MAX_SUPPORT_ROUTE_LENGTH,
+  MAX_SUPPORT_SENTRY_EVENT_ID_LENGTH,
   SUPPORT_REFUSAL_MESSAGES,
 } from '@skating/core';
-import { ConvexError } from 'convex/values';
+import { ConvexError, getDocumentSize } from 'convex/values';
 import { convexTest } from 'convex-test';
 import { describe, expect, test } from 'vitest';
 import { api } from './_generated/api';
 import type { Id } from './_generated/dataModel';
 import { SUPPORT_CATEGORIES } from './lib/enums';
+import { ROW_MAX } from './lib/readBudget';
 import schema from './schema';
 
 const modules = import.meta.glob('./**/*.*s');
@@ -282,5 +285,78 @@ describe('Feedback’s own cap', () => {
       skater.as.mutation(api.support.create, { category: 'feedback', body: '   ' }),
     ).rejects.toThrow('Please describe the issue');
     expect(await tickets(t)).toHaveLength(2);
+  });
+});
+
+describe('the app version, platform, device model and Sentry event id, each capped', () => {
+  const caps = [
+    ['appVersion', MAX_SUPPORT_CONTEXT_LABEL_LENGTH],
+    ['platform', MAX_SUPPORT_CONTEXT_LABEL_LENGTH],
+    ['deviceModel', MAX_SUPPORT_CONTEXT_LABEL_LENGTH],
+    ['sentryEventId', MAX_SUPPORT_SENTRY_EVENT_ID_LENGTH],
+  ] as const;
+
+  test('what the clients send today lands as sent', async () => {
+    const t = harness();
+    const skater = await person(t, 'skater');
+    const sent = {
+      platform: 'android',
+      appVersion: '1.4.2',
+      deviceModel: 'Pixel 8',
+      sentryEventId: crypto.randomUUID().replaceAll('-', ''),
+    };
+    const id = await skater.as.mutation(api.support.create, {
+      category: 'bug',
+      body: 'It froze',
+      context: sent,
+    });
+    expect((await t.run((ctx) => ctx.db.get(id)))?.context).toEqual(sent);
+  });
+
+  for (const [field, cap] of caps) {
+    test(`${field}: ${cap} characters land, ${cap + 1} are refused, and nothing is filed`, async () => {
+      const t = harness();
+      const skater = await person(t, 'skater');
+      const at = await skater.as.mutation(api.support.create, {
+        category: 'feedback',
+        body: 'At the cap',
+        context: { [field]: 'v'.repeat(cap) },
+      });
+      expect((await t.run((ctx) => ctx.db.get(at)))?.context?.[field]).toHaveLength(cap);
+      expect(
+        await refusal(
+          skater.as.mutation(api.support.create, {
+            category: 'feedback',
+            body: 'Past the cap',
+            context: { [field]: 'v'.repeat(cap + 1) },
+          }),
+        ),
+      ).toEqual({ code: 'context_invalid', message: SUPPORT_REFUSAL_MESSAGES.context_invalid });
+      expect(await tickets(t)).toHaveLength(1);
+    });
+  }
+
+  test('a ticket with every field at its cap weighs within the row budget its reads charge', async () => {
+    const t = harness();
+    const skater = await person(t, 'skater');
+    // `€` is one UTF-16 unit and three bytes in UTF-8: the heaviest a character counted by length gets.
+    const heavy = (n: number) => '€'.repeat(n);
+    const id = await skater.as.mutation(api.support.create, {
+      category: 'other',
+      body: heavy(MAX_SUPPORT_BODY_LENGTH),
+      context: {
+        route: `/${heavy(MAX_SUPPORT_ROUTE_LENGTH - 1)}`,
+        viewport: '99999x99999',
+        appVersion: heavy(MAX_SUPPORT_CONTEXT_LABEL_LENGTH),
+        platform: heavy(MAX_SUPPORT_CONTEXT_LABEL_LENGTH),
+        deviceModel: heavy(MAX_SUPPORT_CONTEXT_LABEL_LENGTH),
+        sentryEventId: heavy(MAX_SUPPORT_SENTRY_EVENT_ID_LENGTH),
+      },
+    });
+    const row = await t.run((ctx) => ctx.db.get(id));
+    expect(row).not.toBeNull();
+    expect(getDocumentSize(row as NonNullable<typeof row>)).toBeLessThanOrEqual(
+      ROW_MAX.supportTicket,
+    );
   });
 });

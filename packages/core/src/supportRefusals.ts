@@ -13,8 +13,9 @@ import { MAX_FEEDBACK_LENGTH } from './textCaps';
  *   (the Settings form, the Feedback button, the phone's form).
  * - `feedback_too_long` — a Feedback ticket past {@link MAX_FEEDBACK_LENGTH}.
  * - `context_invalid` — what the client attached is not the shape the server stores (a page that is
- *   not a bare pathname, a screen size that is not `<width>x<height>`): a client's bug, not the
- *   person's, so the words don't ask them to change anything.
+ *   not a bare pathname, a screen size that is not `<width>x<height>`, an app version, platform,
+ *   device model or Sentry event id past its cap in `textCaps`): a client's bug, not the person's, so
+ *   the words don't ask them to change anything.
  */
 export const SUPPORT_REFUSAL_CODES = [
   'support_rate_limited',

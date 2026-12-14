@@ -24,6 +24,8 @@ import {
   isSupportViewport,
   MAX_FEEDBACK_LENGTH,
   MAX_SUPPORT_BODY_LENGTH,
+  MAX_SUPPORT_CONTEXT_LABEL_LENGTH,
+  MAX_SUPPORT_SENTRY_EVENT_ID_LENGTH,
   SUPPORT_REFUSAL_MESSAGES,
   type SupportRefusalCode,
 } from '@skating/core';
@@ -70,17 +72,27 @@ function refuse(code: SupportRefusalCode): never {
   throw new ConvexError({ code, message: SUPPORT_REFUSAL_MESSAGES[code] });
 }
 
+/** Whether an optional context string is absent or within `max` characters. */
+const within = (value: string | undefined, max: number) =>
+  value === undefined || value.length <= max;
+
 /**
  * Whether what the client attached is the shape the row stores: a page that is a bare pathname, a
- * screen size that is `<width>x<height>` (core's `isSupportRoute` / `isSupportViewport`). A
- * validator says only "a string", so the shape is held here, before anything is written.
+ * screen size that is `<width>x<height>` (core's `isSupportRoute` / `isSupportViewport`), and the
+ * app version, platform, device model and Sentry event id each within core's cap. A validator says
+ * only "a string", so the shape is held here, before anything is written — and the row stays the
+ * size `ROW_MAX.supportTicket` budgets for.
  */
-function contextFits(context: { route?: string; viewport?: string } | undefined): boolean {
+function contextFits(context: Doc<'supportTickets'>['context']): boolean {
   if (context === undefined) return true;
-  const { route, viewport } = context;
+  const { route, viewport, appVersion, platform, deviceModel, sentryEventId } = context;
   return (
     (route === undefined || isSupportRoute(route)) &&
-    (viewport === undefined || isSupportViewport(viewport))
+    (viewport === undefined || isSupportViewport(viewport)) &&
+    within(appVersion, MAX_SUPPORT_CONTEXT_LABEL_LENGTH) &&
+    within(platform, MAX_SUPPORT_CONTEXT_LABEL_LENGTH) &&
+    within(deviceModel, MAX_SUPPORT_CONTEXT_LABEL_LENGTH) &&
+    within(sentryEventId, MAX_SUPPORT_SENTRY_EVENT_ID_LENGTH)
   );
 }
 
@@ -88,7 +100,9 @@ function contextFits(context: { route?: string; viewport?: string } | undefined)
  * Per-submitter abuse bound. `create` is deliberately status-blind (a banned user must be able to
  * appeal), so the boundary can't be `requireProfile` — it's *authenticated identity + a rate limit*.
  * Five tickets an hour is far above any honest use (a person filing a bug, then a follow-up) and caps
- * both table growth and the D38 operator-email fan-out at 5/hour/account.
+ * table growth at 5/hour/account — and with it the one staff email still sent per ticket, a safety
+ * ticket's, mailed at once to every staff member. Every other ticket's mail is the lane's, at most one
+ * an hour however many arrive (`lib/supportDigest`), so no account's tickets set its pace.
  */
 const RATE_LIMIT_WINDOW_MS = 60 * 60 * 1000;
 const MAX_TICKETS_PER_WINDOW = 5;
