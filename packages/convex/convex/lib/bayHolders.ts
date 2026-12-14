@@ -34,7 +34,7 @@ import type { MultiPolygon, Polygon } from 'geojson';
 import type { Doc, Id } from '../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../_generated/server';
 import { syncBodyTasks } from './corpusTasks';
-import { listedBodiesMeetingBox } from './geoNear';
+import { listedBodiesMeetingBox, NEAR_BAY_BUDGET } from './geoNear';
 
 /** Bodies the candidate read hydrates at most: the shown ones, the bay itself, and one past. */
 export const BAY_CANDIDATE_READ = BAY_CANDIDATES_SHOWN + 2;
@@ -67,14 +67,18 @@ export async function bayCandidates(
 ): Promise<{ candidates: Doc<'waterBodies'>[]; capped: boolean }> {
   const { byId, truncated } = await listedBodiesMeetingBox(ctx, bayCandidateBox(bay), {
     limit: BAY_CANDIDATE_READ,
+    budget: NEAR_BAY_BUDGET,
   });
   const others = [...byId.values()].filter(
     (b) =>
       b._id !== bay._id && b.mergedIntoId === undefined && standingOf(b).standing !== 'removed',
   );
+  // `truncated` whenever more met than were read, or a bound cut the read: a full read that then
+  // loses two to the filter (the bay itself; a removed body, which is still listed) has no spare
+  // past the twelve shown, so only the read's own flag can say more are there.
   return {
     candidates: others.slice(0, BAY_CANDIDATES_SHOWN),
-    capped: others.length > BAY_CANDIDATES_SHOWN || (truncated && byId.size < BAY_CANDIDATE_READ),
+    capped: others.length > BAY_CANDIDATES_SHOWN || truncated,
   };
 }
 

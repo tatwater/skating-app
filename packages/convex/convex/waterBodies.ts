@@ -8327,7 +8327,9 @@ const METERS_PER_DEG_LAT = 111_320;
  * it is. Read from the geo index since Ma214 (`lib/geoNear.ts`): every listed body whose box meets
  * the box, the box tested on each index row, so only those are read whole — where the map's cells,
  * which carry no box, read every body filed in a cell the box touched. The same bodies in the same
- * order as that read (most prominent first), and more where it stopped short. Its predecessor needed
+ * order as that read (most prominent first) wherever it was complete; where it stopped short, the
+ * complete ranked set cut at the limit. Bounded per lookup and by what the transaction has left
+ * (`NEAR_COORD_BUDGET`), so the 24 a track runs never throw. Its predecessor needed
  * a second tier scanning every `isLarge` body (Champlain's centroid is nowhere near most of its
  * shoreline); a bbox-covering index makes size a non-issue, so that scan is gone.
  */

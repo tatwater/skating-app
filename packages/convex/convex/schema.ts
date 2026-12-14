@@ -7261,7 +7261,7 @@ export default defineSchema({
    * (`pinnedTowns`, `pinnedMissing`), so a boundary change finds the bodies pinning it by key or by
    * county prefix: a pinned town is read by key, however far from the body. Written only by
    * `lib/geoMarks.ts` `syncGeoPins`, wherever the pinned half is (`bodyGeo.store`,
-   * `refreshPinnedFacts`, the backfill).
+   * `refreshPinnedFacts`).
    */
   bodyGeoPins: defineTable({
     waterBodyId: v.id('waterBodies'),

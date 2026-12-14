@@ -275,6 +275,33 @@ describe('the drift repair mends a row from the body it reads anyway', () => {
 describe('the mend a computation asks for', () => {
   // The geo search's own cases — a stamp moved between its reads, a tested candidate with no row —
   // are `geoSearch.test`'s.
+  test('the read-only check fails on a row behind its body and leaves it there to be seen', async () => {
+    const t = harness();
+    const [a, b] = (await seed(t, [
+      { at: [-72, 44], r: [0.01, 0.01], n: 32, zoom: 8, score: 1, standing: 'listed' },
+      { at: [-72 + 0.0201, 44], r: [0.0101, 0.01], n: 32, zoom: 8, score: 0.5, standing: 'listed' },
+    ])) as [Id<'waterBodies'>, Id<'waterBodies'>];
+    const inStep = () =>
+      t.run(async (ctx) => {
+        const row = await shapeRowOf(ctx, a);
+        const body = await ctx.db.get(a);
+        return row !== null && body !== null && sameShape(shapeOfRow(row), shapeOf(body));
+      });
+    // In step, the check reads A as B's neighbor.
+    const [fine] = await t.action(internal.bodyGeo.checkStored, { waterBodyIds: [b] });
+    expect(fine?.status).toBe('not computed');
+    // A's outline redrawn bare — its shape row and outline rows left behind together, as a writer that
+    // skipped the one writer would leave them, so the two still agree with each other.
+    await t.run((ctx) => ctx.db.patch(a, { polygon: ring(-72, 44, 0.01, 0.01, 33) }));
+    await expect(t.action(internal.bodyGeo.checkStored, { waterBodyIds: [b] })).rejects.toThrow(
+      /a candidate moved/,
+    );
+    expect(await inStep()).toBe(false);
+    // Put right for the suite's audit, as the drift repair would.
+    await t.mutation(internal.bodyGeo.mendShapes, { waterBodyIds: [a] });
+    expect(await inStep()).toBe(true);
+  });
+
   test('mendShapes takes at most the candidates one computation tests', async () => {
     const t = harness();
     const ids = await seed(

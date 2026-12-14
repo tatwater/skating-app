@@ -273,6 +273,22 @@ export const testedOutline = internalQuery({
 });
 
 /**
+ * **Whether a tested candidate's shape row says what its body says** (D359) — the body read whole,
+ * nothing written: the read-only check's own test ({@link checkStored}), which a computation leaves to
+ * the drift repair. The shape row and the `full` outline row are written together by one writer, so
+ * {@link testedOutline} finds a stamp that moved between the two reads but never a write that skipped
+ * the writer; only the body itself does.
+ */
+export const testedInStep = internalQuery({
+  args: { waterBodyId: v.id('waterBodies') },
+  handler: async (ctx, { waterBodyId }) => {
+    const body = await ctx.db.get(waterBodyId);
+    const listed = body !== null && isListed(body) ? body : null;
+    return (await wouldSyncWaterBodyShape(ctx, waterBodyId, listed)) === 'same';
+  },
+});
+
+/**
  * Cells one town candidates page covers at most. Read a column at a time since B01-3p, so a page of
  * this many cells makes one call a column it meets (a few dozen to a few hundred), not one a cell.
  */
@@ -1126,8 +1142,9 @@ type Computed = {
 /**
  * **Compute one body's facts in the action**, without storing them — `null` for a body gone or merged.
  * Throws on a failure the caller records. `names` is the run's namesake reads, shared by its bodies.
- * `mend: false` (the read-only check) fails a moved candidate without mending its shape row, so a row
- * left behind by a writer stays there to be seen.
+ * `mend: false` (the read-only check) also holds each tested candidate's shape row to its body
+ * ({@link testedInStep}), and fails a moved or behind candidate without mending its shape row, so a
+ * row left behind by a writer stays there to be seen.
  */
 async function computeFacts(
   ctx: ActionCtx,
@@ -1206,6 +1223,15 @@ async function geoNeighbors(
       : await ctx.runQuery(internal.bodyGeo.testedShapes, { waterBodyIds: ids });
   const gone = ids.filter((_, k) => shapes[k] === null || shapes[k] === undefined);
   if (gone.length > 0) await candidatesMoved(ctx, gone, mend);
+  if (!mend) {
+    // The read-only check holds each tested candidate's shape row to its body, one query each (a
+    // body read whole): a row a writer left behind fails the check and stays there to be seen.
+    const inStep = await Promise.all(
+      ids.map((id) => ctx.runQuery(internal.bodyGeo.testedInStep, { waterBodyId: id })),
+    );
+    const behind = ids.filter((_, k) => !inStep[k]);
+    if (behind.length > 0) await candidatesMoved(ctx, behind, mend);
+  }
   const tested = ids.map((id, k) => {
     const s = shapes[k] as NonNullable<(typeof shapes)[number]>;
     return { id, ...s, whole: s.vertexCount <= WHOLE_MAX_VERTICES };
@@ -1340,7 +1366,8 @@ export const checkStored = internalAction({
     const out = [];
     for (const waterBodyId of waterBodyIds) {
       // Independent reads: the stored row and the fresh computation, together. Nothing written: a
-      // shape row found behind its body fails the check rather than being mended under it (D359).
+      // tested candidate's shape row found behind its body (`testedInStep`, the body read whole) fails
+      // the check rather than being mended under it (D359).
       const [stored, fresh] = await Promise.all([
         ctx.runQuery(internal.bodyGeo.storedFacts, { waterBodyId }),
         computeFacts(ctx, waterBodyId, names, { mend: false }),
@@ -1963,115 +1990,5 @@ export const repairMissing = internalMutation({
       });
     }
     return { marked: missing.length, failed, isDone: page.isDone };
-  },
-});
-
-// ── The capped rows and pins from before D364: a backfill ─────────────────────────────────────
-
-/** Facts rows one backfill page reads at most, and its byte cap (a row holds up to 32 rings). */
-export const MARKS_BACKFILL_PAGE = 200;
-const MARKS_BACKFILL_BYTES = 8 * 1024 * 1024;
-
-const marksTally = v.object({
-  examined: v.number(),
-  capped: v.number(),
-  marked: v.number(),
-  stamped: v.number(),
-  pinned: v.number(),
-  pinRows: v.number(),
-});
-type MarksTally = ObjectType<{ t: typeof marksTally }>['t'];
-
-/**
- * **The rows from before D364, once** — every `bodyGeoFacts` row a page at a time, chaining to the end.
- * A row computed before D364 (no `marksV`) is marked when it is a capped search (a ranking change may
- * have reached it unmarked: Lake Winnipesaukee on dev, 2026-11-29) or its places are behind the global
- * mark (owed from before); any other is stamped `marksV`, so the next boundary change marks it by
- * place rather than through the global mark. Each row's pinned towns go to the pin index
- * (`bodyGeoPins`). Idempotent: a second run marks, stamps and writes nothing (a marked row is stale,
- * then recomputed with `marksV`).
- * `dryRun` counts and writes nothing; its tally names how many capped rows there are. Since the narrow
- * (Ma213) a stamped row still reads behind to the drift repair (`isBehind`: it was computed over the
- * map's cells), which recomputes it — run on dev in November, this has nothing left to do.
- *
- *   pnpm convex run bodyGeo:backfillGeoMarks '{"dryRun": true}'
- *   pnpm convex run bodyGeo:backfillGeoMarks '{}'
- */
-export const backfillGeoMarks = internalMutation({
-  args: {
-    cursor: v.optional(v.string()),
-    dryRun: v.optional(v.boolean()),
-    /** A smaller page (at most {@link MARKS_BACKFILL_PAGE}) — for a test to reach the chain cheaply. */
-    pageSize: v.optional(v.number()),
-    tally: v.optional(marksTally),
-  },
-  handler: async (ctx, { cursor, dryRun = false, pageSize, tally }) => {
-    const size =
-      pageSize !== undefined && Number.isFinite(pageSize)
-        ? Math.min(MARKS_BACKFILL_PAGE, Math.max(1, Math.floor(pageSize)))
-        : MARKS_BACKFILL_PAGE;
-    const now = Date.now();
-    const page = await ctx.db.query('bodyGeoFacts').paginate({
-      cursor: cursor ?? null,
-      numItems: size,
-      maximumBytesRead: MARKS_BACKFILL_BYTES,
-    });
-    const sum: MarksTally = tally ?? {
-      examined: 0,
-      capped: 0,
-      marked: 0,
-      stamped: 0,
-      pinned: 0,
-      pinRows: 0,
-    };
-    const areasAt = await latestAreasMark(ctx);
-    for (const row of page.page) {
-      sum.examined++;
-      if (row.neighborsCapped === true) sum.capped++;
-      if (row.marksV === undefined && row.computedAt !== undefined) {
-        // A capped search from before D364, or places owed the global mark from before it: marked
-        // (already stale: left to its recompute). Any other row is current, and said so — else the
-        // next boundary change's global mark would make every such row behind (`isBehind`).
-        const owed = row.neighborsCapped === true || (row.areasAt ?? 0) < areasAt;
-        if (owed) {
-          if (row.staleAt === undefined) {
-            sum.marked++;
-            if (!dryRun) await ctx.db.patch(row._id, { staleAt: now });
-          }
-        } else {
-          sum.stamped++;
-          if (!dryRun) await ctx.db.patch(row._id, { marksV: MARKS_RULE });
-        }
-      }
-      const keys = pinnedKeysOf(row);
-      if (keys.length > 0) sum.pinned++;
-      if (dryRun) {
-        const have = await ctx.db
-          .query('bodyGeoPins')
-          .withIndex('by_body', (q) => q.eq('waterBodyId', row.waterBodyId))
-          .take(16);
-        const haveKeys = new Set(have.map((p) => p.key));
-        sum.pinRows +=
-          keys.filter((k) => !haveKeys.has(k)).length +
-          have.filter((p) => !keys.includes(p.key)).length;
-      } else {
-        const did = await syncGeoPins(ctx, row.waterBodyId, keys);
-        sum.pinRows += did.inserted + did.deleted;
-      }
-    }
-    if (page.isDone) {
-      const said = (['examined', 'capped', 'marked', 'stamped', 'pinned', 'pinRows'] as const)
-        .map((k) => `${k} ${sum[k]}`)
-        .join(', ');
-      console.log(`backfillGeoMarks${dryRun ? ' (dry run)' : ''}: ${said}`);
-    } else {
-      await ctx.scheduler.runAfter(0, internal.bodyGeo.backfillGeoMarks, {
-        cursor: page.continueCursor,
-        dryRun,
-        ...(pageSize !== undefined ? { pageSize: size } : {}),
-        tally: sum,
-      });
-    }
-    return { ...sum, isDone: page.isDone };
   },
 });

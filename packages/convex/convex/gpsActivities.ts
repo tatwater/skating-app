@@ -152,10 +152,11 @@ export async function resolveTrackToBodies(
  * Bodies worth testing a set of sampled track points against.
  *
  * Delegates each sample to `waterBodies.listedBodiesNearCoord` — the shared containment lookup, which
- * is one cell per ladder rung around the point and so bounded regardless of body size (A01).
- * Sampling caps how many of those lookups run, so the read cost is bounded by `SPAN_SAMPLE_POINTS`
- * rather than by track length; and consecutive samples on one lake are deduped to a coarse grid cell
- * so a 3,000-point path on one pond costs one lookup, not twenty-four.
+ * reads the geo index's columns over a ±0.01° box and so is bounded regardless of body size, each
+ * lookup inside its own budget (`lib/geoNear` `NEAR_COORD_BUDGET`, sized for these 24 in one
+ * transaction). Sampling caps how many of those lookups run, so the read cost is bounded by
+ * `SPAN_SAMPLE_POINTS` rather than by track length; and consecutive samples on one lake are deduped
+ * to a coarse grid cell so a 3,000-point path on one pond costs one lookup, not twenty-four.
  */
 async function candidateBodiesForSamples(
   ctx: QueryCtx,

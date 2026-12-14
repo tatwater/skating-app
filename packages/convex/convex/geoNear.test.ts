@@ -8,18 +8,32 @@
  * every body (no index at all) always.
  */
 
-import { BAY_CANDIDATES_SHOWN, type BBox, bboxIntersects, standingOf } from '@skating/core';
+import {
+  BAY_CANDIDATES_SHOWN,
+  type BBox,
+  bboxIntersects,
+  geoColumns,
+  standingOf,
+} from '@skating/core';
 import { convexTest } from 'convex-test';
 import fc from 'fast-check';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
-import { boxOfPolygon, ellipse, LAT_M, LNG_M, type WorldBody, writeWorld } from '../test/geoWorld';
+import {
+  boxOfPolygon,
+  ellipse,
+  LAT_M,
+  LNG_M,
+  pondsOver,
+  type WorldBody,
+  writeWorld,
+} from '../test/geoWorld';
 import { bodiesCoveringBox, oldListedBodiesNearCoord } from '../test/oldNearRead';
 import type { Doc, Id } from './_generated/dataModel';
 import type { QueryCtx } from './_generated/server';
 import { BAY_CANDIDATE_READ, bayCandidateBox, bayCandidates } from './lib/bayHolders';
 import type { ShapeSource } from './lib/bodyShapes';
 import { syncWaterBodyCells } from './lib/cellIndex';
-import { listedBodiesMeetingBox, NEAR_COLUMN_ROWS } from './lib/geoNear';
+import { listedBodiesMeetingBox, NEAR_COLUMN_ROWS, NEAR_RESERVE } from './lib/geoNear';
 import { isListed } from './lib/listing';
 import schema from './schema';
 import { listedBodiesNearCoord, scanBodyCells } from './waterBodies';
@@ -159,7 +173,7 @@ function holdersOf(
   );
   return {
     candidates: others.slice(0, BAY_CANDIDATES_SHOWN).map((b) => b._id as string),
-    capped: others.length > BAY_CANDIDATES_SHOWN || (truncated && read.length < BAY_CANDIDATE_READ),
+    capped: others.length > BAY_CANDIDATES_SHOWN || truncated,
   };
 }
 
@@ -199,7 +213,8 @@ describe('a coord lookup over the geo index', () => {
                 compared++;
                 expect(fresh).toEqual([...old.byId.keys()]);
               } else {
-                // Stopped short: what it found is all found again, never less.
+                // Stopped short below the limit (these worlds never reach a thousand): the complete
+                // set, so what it found is all found again.
                 for (const id of old.byId.keys()) expect(fresh).toContain(id);
               }
               if (fresh.length > 0) nonEmpty++;
@@ -266,6 +281,20 @@ describe('a coord lookup over the geo index', () => {
     // The five are the first five of the whole answer: the same rank, cut.
     expect(cut.ids).toEqual(all.ids.slice(0, 5));
     expect(NEAR_COLUMN_ROWS).toBeGreaterThan(12);
+    // Ranges for every column in one wave and three bodies: the fourth found has no room, so the
+    // answer is partial though every column was read.
+    const plan = geoColumns(box).length;
+    expect(plan).toBeLessThanOrEqual(16);
+    const three = await t.run(async (ctx) =>
+      plain(
+        await listedBodiesMeetingBox(ctx, box, {
+          limit: 1000,
+          budget: { queries: plan + 2 * 3 + 1, rows: 100_000 },
+        }),
+      ),
+    );
+    expect(three.ids).toHaveLength(3);
+    expect(three.truncated).toBe(true);
   });
 
   test('a column holding more rows than one read takes marks the answer partial', async () => {
@@ -289,7 +318,8 @@ describe('a coord lookup over the geo index', () => {
       plain(await listedBodiesMeetingBox(ctx, box, { limit: 1000 })),
     );
     expect(got.truncated).toBe(true);
-    expect(got.rowsRead).toBe(NEAR_COLUMN_ROWS);
+    // The column's rows and the one past them that says it was cut.
+    expect(got.rowsRead).toBe(NEAR_COLUMN_ROWS + 1);
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     await t.run(async (ctx) =>
       keysOf(
@@ -327,6 +357,57 @@ describe('a coord lookup over the geo index', () => {
 });
 
 describe('an orphan bay’s candidates over the geo index', () => {
+  test('a full read that loses two to the filter still says more are there', async () => {
+    const t = harness();
+    // The bay, two removed bodies (still listed, so read) ranked above everything, and thirteen
+    // others: the read keeps fourteen — the two removed and twelve others — and stops short of the
+    // thirteenth and the bay. Twelve are shown, and one more is there.
+    const at = (k: number, r: number, score: number, active: boolean, name: string) => {
+      const polygon = ellipse(ORIGIN.lng + k * 0.0004, ORIGIN.lat, r, r, 12);
+      return { name, polygon, bbox: boxOfPolygon(polygon), score, active };
+    };
+    const ids = await writeWorld(
+      (fn) => t.run(fn),
+      [
+        at(0, 0.002, 0.01, false, 'Bay'),
+        at(1, 0.0001, 0.99, true, 'Removed A'),
+        at(2, 0.0001, 0.99, true, 'Removed B'),
+        ...Array.from({ length: 13 }, (_, k) => at(3 + k, 0.0001, 0.6, true, `Other ${k}`)),
+      ],
+      NOW,
+    );
+    // A removal's own write: the body marked removed, its rows rewritten by the cell writer.
+    await t.run(async (ctx) => {
+      for (const id of ids.slice(1, 3)) {
+        await ctx.db.patch(id, { removedAt: NOW });
+        const body = (await ctx.db.get(id)) as Doc<'waterBodies'>;
+        await syncWaterBodyCells(ctx, id, {
+          bbox: body.bbox,
+          minVisibleZoom: body.minVisibleZoom ?? 14,
+          listed: isListed(body),
+          shape: body as ShapeSource,
+        });
+      }
+    });
+    const got = await t.run(async (ctx) => {
+      const bay = (await ctx.db.get(ids[0] as Id<'waterBodies'>)) as Doc<'waterBodies'>;
+      const read = await listedBodiesMeetingBox(ctx, bayCandidateBox(bay), {
+        limit: BAY_CANDIDATE_READ,
+      });
+      const { candidates, capped } = await bayCandidates(ctx, bay);
+      return {
+        read: [...read.byId.keys()] as string[],
+        candidates: candidates.map((b) => b._id as string),
+        capped,
+      };
+    });
+    expect(got.read).toHaveLength(BAY_CANDIDATE_READ);
+    expect(got.read.slice(0, 2).sort()).toEqual(ids.slice(1, 3).sort());
+    expect(got.candidates).toHaveLength(BAY_CANDIDATES_SHOWN);
+    expect(got.candidates).not.toContain(ids[0]);
+    expect(got.capped).toBe(true);
+  });
+
   test('are the old read’s, in its order, with its capped flag, wherever it did not stop short, and the brute force always', async () => {
     let compared = 0;
     let walkShort = 0;
@@ -367,5 +448,104 @@ describe('an orphan bay’s candidates over the geo index', () => {
     expect(compared).toBeGreaterThan(40);
     // Large bays did reach the old walk's rung guard: the case where the answer is now more.
     expect(walkShort).toBeGreaterThan(0);
+  }, 120_000);
+});
+
+/** What a transaction has spent of Convex's limits so far: ranges and documents. */
+async function spent(ctx: QueryCtx) {
+  const m = await ctx.meta.getTransactionMetrics();
+  return { ranges: m.databaseQueries.used, documents: m.documentsRead.used };
+}
+
+describe('a lookup never throws, however dense the water', () => {
+  test('an overfull column is cut and the finer rungs are still read', async () => {
+    const t = harness();
+    // One z12 column (360 / 2^12 = 0.0879° wide): 260 lakes 0.06° wide filed there, all in its west
+    // three quarters, and a pond in its east quarter, filed at z16. The pond's lookup reads the z12
+    // column (overfull: 257 rows, none meeting) before z13 to z16.
+    const w = 360 / 2 ** 12;
+    const west = Math.floor(((ORIGIN.lng + 180) / 360) * 2 ** 12) * w - 180;
+    const lakes: WorldBody[] = Array.from({ length: NEAR_COLUMN_ROWS + 4 }, (_, k) => {
+      const polygon = ellipse(west + 0.004 + 0.03, ORIGIN.lat + k * 0.000001, 0.03, 0.002, 8);
+      return { name: `L${k}`, polygon, bbox: boxOfPolygon(polygon), score: 0.5, active: true };
+    });
+    const at = { lat: ORIGIN.lat, lng: west + 0.08 };
+    const pond = ellipse(at.lng, at.lat, 0.0001, 0.0001, 8);
+    await writeWorld((fn) => t.run(fn), lakes, NOW, 60);
+    const [pondId] = await writeWorld(
+      (fn) => t.run(fn),
+      [{ name: 'Pond', polygon: pond, bbox: boxOfPolygon(pond), score: 0.01, active: false }],
+      NOW,
+    );
+    const got = await t.run(async (ctx) =>
+      plain(await listedBodiesMeetingBox(ctx, nearBox(at, 30), { limit: 1000 })),
+    );
+    expect(got.ids).toEqual([pondId]);
+    // Still partial: the overfull column's unread rows could have met.
+    expect(got.truncated).toBe(true);
+    expect(got.rowsRead).toBe(NEAR_COLUMN_ROWS + 1 + 1);
+  }, 120_000);
+
+  test('a transaction near its limits gets a partial answer, never a throw', async () => {
+    const t = harness();
+    const area = {
+      minLat: ORIGIN.lat,
+      maxLat: ORIGIN.lat + 0.01,
+      minLng: ORIGIN.lng,
+      maxLng: ORIGIN.lng + 0.01,
+    };
+    await writeWorld((fn) => t.run(fn), pondsOver(area, 30, 1), NOW, 60);
+    const center = { lat: ORIGIN.lat + 0.005, lng: ORIGIN.lng + 0.005 };
+    const whole = await t.run(async (ctx) =>
+      plain(await listedBodiesMeetingBox(ctx, nearBox(center), { limit: 1000 })),
+    );
+    expect(whole.ids).toHaveLength(30);
+    expect(whole.truncated).toBe(false);
+    // Ranges spent to within the reserve (each a distinct, empty range of the reports' index):
+    // nothing more is read, and the transaction still fits.
+    const ranges = await t.run(async (ctx) => {
+      const start = (await spent(ctx)).ranges;
+      for (let k = start; k < 4_096 - NEAR_RESERVE.queries + 10; k++) {
+        await ctx.db
+          .query('reports')
+          .withIndex('by_creation_time', (q) => q.eq('_creationTime', k))
+          .first();
+      }
+      const before = await spent(ctx);
+      const r = plain(await listedBodiesMeetingBox(ctx, nearBox(center), { limit: 1000 }));
+      return { r, before, after: await spent(ctx) };
+    });
+    expect(ranges.r).toEqual({ ids: [], truncated: true, rowsRead: 0 });
+    expect(ranges.after.ranges).toBe(ranges.before.ranges);
+    // Forty ranges past the reserve: what they afford, partial, and the reserve left whole.
+    const some = await t.run(async (ctx) => {
+      const start = (await spent(ctx)).ranges;
+      for (let k = start; k < 4_096 - NEAR_RESERVE.queries - 40; k++) {
+        await ctx.db
+          .query('reports')
+          .withIndex('by_creation_time', (q) => q.eq('_creationTime', k))
+          .first();
+      }
+      const r = plain(await listedBodiesMeetingBox(ctx, nearBox(center), { limit: 1000 }));
+      return { r, after: await spent(ctx) };
+    });
+    expect(some.r.ids.length).toBeGreaterThan(0);
+    expect(some.r.ids.length).toBeLessThan(30);
+    expect(some.r.truncated).toBe(true);
+    expect(some.after.ranges).toBeLessThanOrEqual(4_096 - NEAR_RESERVE.queries);
+    // A budget of three rows: never a fourth read, and the answer partial.
+    const rows = await t.run(async (ctx) =>
+      plain(
+        await listedBodiesMeetingBox(ctx, nearBox(center), {
+          limit: 1000,
+          budget: { queries: 1_000, rows: 3 },
+        }),
+      ),
+    );
+    expect(rows.rowsRead).toBeLessThanOrEqual(3);
+    // …yet the rows it could afford were read: the column was taken short, not skipped.
+    expect(rows.ids.length).toBeGreaterThan(0);
+    expect(rows.ids.length).toBeLessThanOrEqual(2);
+    expect(rows.truncated).toBe(true);
   }, 120_000);
 });

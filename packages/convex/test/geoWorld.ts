@@ -504,3 +504,19 @@ export function cappedShareAt(
     ]),
   );
 }
+
+/** `n` round ponds of 20 to 60 m, scattered over `area` by a seeded draw. */
+export function pondsOver(area: BBox, n: number, seed: number): WorldBody[] {
+  const draw = rng(seed);
+  return Array.from({ length: n }, (_, k) => {
+    const d = 20 + draw() * 40;
+    const polygon = ellipse(
+      area.minLng + draw() * (area.maxLng - area.minLng),
+      area.minLat + draw() * (area.maxLat - area.minLat),
+      d / 2 / LNG_M,
+      d / 2 / LAT_M,
+      8,
+    );
+    return { name: `P${k}`, polygon, bbox: boxOfPolygon(polygon), score: draw(), active: false };
+  });
+}
