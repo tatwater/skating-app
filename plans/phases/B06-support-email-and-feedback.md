@@ -1200,8 +1200,8 @@ governor ruled on each, and the sections above say what is now true.
   read into a map with no prototype; a webhook missing any signature header is refused before its
   body is read.
 - **A reopen rewrote yesterday.** The depth rollup re-measures yesterday, and a ticket resolved
-  before yesterday and reopened today read as waiting since it was filed. An Inbox item now keeps
-  its latest reopen and the resolution it cleared (`reopenedAt`, `priorDecidedAt`), and the depth
+  before yesterday and reopened today read as waiting since it was filed. A ticket's Inbox item now
+  keeps its latest reopen and the resolution it cleared (`reopenedAt`, `priorDecidedAt`), and the depth
   reads both spans. Two reopens inside the two re-measured days can still over-count; an item
   reopened before the fields existed reads as before.
 - **Keeping up showed a short count** while the Inbox was still filing. The support queue now reads
