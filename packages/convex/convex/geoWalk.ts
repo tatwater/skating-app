@@ -24,14 +24,10 @@
  *
  * ## Which index a walk reads
  *
- * Fixed when it is folded (`source`): the neighbor search's own index (`waterBodyGeoCells`, each row
- * carrying its body's box, so no body or shape row is read) once its gate is set (`geoIndexReady`),
- * else the map's cells (`waterBodyCells`, each body's box read from its shape row) as before. A walk
- * keeps its index to its end: the two ladders' rungs differ, so a walk switched halfway through a box
- * could step past bodies filed at a rung it had already passed.
- *
- * `bodyGeo.drainMarks` still exists, as a forwarder to {@link drainMarks} here, so a run scheduled
- * under the old path before this deploy still starts the walk; it goes with the later narrow.
+ * The neighbor search's own (`waterBodyGeoCells`, each row carrying its body's box, so no body or shape
+ * row is read). Until the narrow (Ma213) a walk could read the map's cells instead (`source: 'cells'`)
+ * and carry `capped` boxes; a row still holding either is narrowed before it is walked
+ * ({@link narrowedQueueRow}), and `geoIndex.narrowBackfill` narrows the rest.
  */
 
 import { type BBox, bboxIntersects, cellRangeCovering, GEO_LADDER } from '@skating/core';
@@ -45,8 +41,6 @@ import {
   type MutationCtx,
 } from './_generated/server';
 import { failedAttempt, nextAttemptState } from './lib/attempts';
-import { WATER_BODY_LADDER } from './lib/cellIndex';
-import { geoIndexReady } from './lib/geoCells';
 import { coalesceBoxes, type MarkBox, type NamesakeKey, reachBox } from './lib/geoMarks';
 import { errorClassOf } from './lib/readBudget';
 import { asItem, clearFailure, mirrorFailure } from './lib/recurringWork';
@@ -131,11 +125,8 @@ function factsRowsOf(
 }
 
 /**
- * **Mark a body for a change by place** (D364): its facts row (`row`, as just read) moved to stale —
- * every body for an `all` box, only a capped search for a `capped` one (a row queued before the
- * neighbor index's marks; nothing new writes one), or a row being recomputed (stale), whose
- * computation may store it capped from the ranks it read. A row marked since the walker first read the
- * change (`staleAt` past `seenAt`, the walk's own marks included) needs no second mark: any
+ * **Mark a body for a change by place** (D364): its facts row (`row`, as just read) moved to stale. A
+ * row marked since the walker first read the change (`staleAt` past `seenAt`, the walk's own marks included) needs no second mark: any
  * computation that read the old inputs read a mark older than the change, which that later mark
  * already moved past (`store` keeps it stale). A body with no row is owed its first computation —
  * given a row, as `markGeoStale` does.
@@ -144,15 +135,9 @@ async function markRow(
   ctx: MutationCtx,
   waterBodyId: Id<'waterBodies'>,
   row: Doc<'bodyGeoFacts'> | null,
-  cappedOnly: boolean,
   seenAt: number,
   now: number,
 ): Promise<number> {
-  // The stored flag is the last answer's: a stale row's next answer may be capped, read from the old
-  // ranks, so it is marked past the change as well — else its store would clear it.
-  if (cappedOnly && (row === null || (row.neighborsCapped !== true && row.staleAt === undefined))) {
-    return 0;
-  }
   // Always past `seenAt`, even in the run that first read the change: so a body this walk already
   // marked is passed by the walk's later visits, whatever page they fall in.
   const at = Math.max(now, seenAt + 1);
@@ -169,7 +154,6 @@ async function markRow(
 async function markAll(
   ctx: MutationCtx,
   ids: readonly Id<'waterBodies'>[],
-  cappedOnly: boolean,
   seenAt: number,
   now: number,
 ): Promise<number> {
@@ -178,16 +162,40 @@ async function markAll(
   const rows = await factsRowsOf(ctx, unique);
   let marked = 0;
   for (const [k, id] of unique.entries()) {
-    marked += await markRow(ctx, id, rows[k] ?? null, cappedOnly, seenAt, now);
+    marked += await markRow(ctx, id, rows[k] ?? null, seenAt, now);
   }
   return marked;
+}
+
+/**
+ * **A queue row as the narrow (Ma213) leaves it**, or `null` when it is already: the patch that folds
+ * its `capped` boxes into `all` (a capped box marked only capped searches; marking every body there is
+ * more than it owed, never less), unsets `capped`, and moves a walk folded over the map's cells
+ * (`source` `'cells'`, or absent on a row that is no longer queued) onto the geo index — its box
+ * position reset to the first box's first rung, since the two ladders' rungs differ and the boxes'
+ * order changes with the fold (a box walked again marks nothing new, `markRow`). Its namesake and pin
+ * positions keep: those lists are untouched.
+ */
+export function narrowedQueueRow(
+  row: MarkRow,
+): Pick<MarkRow, 'all' | 'capped' | 'source' | 'step'> | null {
+  const capped = row.capped;
+  const cells = row.stage !== 'queued' && row.source !== 'geo';
+  if (capped === undefined && !cells) return null;
+  const merged = capped !== undefined && capped.length > 0;
+  const all = merged ? coalesceBoxes([...row.all, ...capped]) : row.all;
+  const step =
+    row.step?.phase === 'boxes' && (cells || merged)
+      ? { phase: 'boxes' as const, index: 0 }
+      : row.step;
+  return { all, capped: undefined, source: cells ? 'geo' : row.source, step };
 }
 
 /**
  * **Fold the queued marks into one walk**: up to {@link FOLD_ROWS} rows, oldest first, their lists
  * joined and their overlapping boxes merged (`coalesceBoxes`), written as the one `active` row this run
  * holds, the rows folded in deleted. `seenAt` is now: every change folded committed before this read.
- * Its index is fixed here (`source`), and kept to the walk's end.
+ * A row queued before the narrow brings its `capped` boxes into `all` (see {@link narrowedQueueRow}).
  */
 async function foldQueued(
   ctx: MutationCtx,
@@ -220,8 +228,7 @@ async function foldQueued(
   const id = await ctx.db.insert('bodyGeoMarkQueue', {
     stage: 'active',
     at: first.at,
-    all: coalesceBoxes(taken.flatMap((r) => r.all)),
-    capped: coalesceBoxes(taken.flatMap((r) => r.capped ?? [])),
+    all: coalesceBoxes(taken.flatMap((r) => [...r.all, ...(r.capped ?? [])])),
     namesakes: [...namesakes.values()],
     pins: [...new Set(taken.flatMap((r) => r.pins))],
     pinCounties: [...new Set(taken.flatMap((r) => r.pinCounties))],
@@ -229,100 +236,65 @@ async function foldQueued(
     step: { phase: 'namesakes', index: 0 },
     chain: me,
     chainUntil: now + MARKS_LEASE_MS,
-    source: (await geoIndexReady(ctx)) ? 'geo' : 'cells',
+    source: 'geo',
   });
   for (const row of taken) await ctx.db.delete(row._id);
   return id;
 }
 
-/** One cell row found in a column: its body, and its box when the row carries it (the geo index). */
-type Found = { waterBodyId: Id<'waterBodies'>; bbox?: Box };
+/** One cell row found in a column: its body and its box (each geo index row carries its body's). */
+type Found = { waterBodyId: Id<'waterBodies'>; bbox: Box };
 
-/** One column's range in the index the walk reads. */
+/** One column's range in the geo index. */
 type Column = { z: number; x: number; minY: number; maxY: number };
 
+function columnRange(ctx: MutationCtx, c: Column) {
+  return ctx.db
+    .query('waterBodyGeoCells')
+    .withIndex('by_cell', (q) => q.eq('z', c.z).eq('x', c.x).gte('y', c.minY).lte('y', c.maxY));
+}
+
 /** A column read whole, up to `n` rows. */
-async function takeColumn(ctx: MutationCtx, geo: boolean, c: Column, n: number): Promise<Found[]> {
-  if (geo) {
-    const rows = await ctx.db
-      .query('waterBodyGeoCells')
-      .withIndex('by_cell', (q) => q.eq('z', c.z).eq('x', c.x).gte('y', c.minY).lte('y', c.maxY))
-      .take(n);
-    return rows.map((r) => ({ waterBodyId: r.waterBodyId, bbox: r.bbox }));
-  }
-  const rows = await ctx.db
-    .query('waterBodyCells')
-    .withIndex('by_cell', (q) => q.eq('z', c.z).eq('x', c.x).gte('y', c.minY).lte('y', c.maxY))
-    .take(n);
-  return rows.map((r) => ({ waterBodyId: r.waterBodyId }));
+async function takeColumn(ctx: MutationCtx, c: Column, n: number): Promise<Found[]> {
+  const rows = await columnRange(ctx, c).take(n);
+  return rows.map((r) => ({ waterBodyId: r.waterBodyId, bbox: r.bbox }));
 }
 
 /** One page of a crowded column: the execution's one paginated read. */
 async function pageColumn(
   ctx: MutationCtx,
-  geo: boolean,
   c: Column,
   cursor: string | null,
   numItems: number,
 ): Promise<{ found: Found[]; isDone: boolean; continueCursor: string }> {
-  if (geo) {
-    const res = await ctx.db
-      .query('waterBodyGeoCells')
-      .withIndex('by_cell', (q) => q.eq('z', c.z).eq('x', c.x).gte('y', c.minY).lte('y', c.maxY))
-      .paginate({ cursor, numItems });
-    return {
-      found: res.page.map((r) => ({ waterBodyId: r.waterBodyId, bbox: r.bbox })),
-      isDone: res.isDone,
-      continueCursor: res.continueCursor,
-    };
-  }
-  const res = await ctx.db
-    .query('waterBodyCells')
-    .withIndex('by_cell', (q) => q.eq('z', c.z).eq('x', c.x).gte('y', c.minY).lte('y', c.maxY))
-    .paginate({ cursor, numItems });
+  const res = await columnRange(ctx, c).paginate({ cursor, numItems });
   return {
-    found: res.page.map((r) => ({ waterBodyId: r.waterBodyId })),
+    found: res.page.map((r) => ({ waterBodyId: r.waterBodyId, bbox: r.bbox })),
     isDone: res.isDone,
     continueCursor: res.continueCursor,
   };
 }
 
 /**
- * The box of each body found by the map's cells: its shape row's, or — a listed body with no shape row
- * yet (before the backfill) — the body's own. The geo index's rows carry theirs, so it reads nothing.
- */
-async function boxesOf(ctx: MutationCtx, found: readonly Found[]): Promise<(Box | undefined)[]> {
-  const shapes = await inWaves(found, (f) =>
-    f.bbox !== undefined
-      ? Promise.resolve(null)
-      : ctx.db
-          .query('waterBodyShapes')
-          .withIndex('by_body', (q) => q.eq('waterBodyId', f.waterBodyId))
-          .first(),
-  );
-  const known = found.map((f, k) => f.bbox ?? shapes[k]?.bbox);
-  const unknown = found.filter((_, k) => known[k] === undefined).map((f) => f.waterBodyId);
-  const bodies = await inWaves(unknown, (id) => ctx.db.get(id));
-  let u = 0;
-  return known.map((box) => box ?? bodies[u++]?.bbox);
-}
-
-/**
  * **One page of the walk**: the namesakes first (each name's towns, a page at a time, each town's box
  * and key added to the marks), then the pins (each key's or county's pinning bodies, marked), then the
- * boxes (the index's cells covering each, every rung, a column of cells an index range: each body
- * found whose box meets the box is marked). One `.paginate()` at most an execution: a namesake or pin
- * page, or a column holding more than a read's rows, each read alone. Every bound is the full page's
- * scaled by `scale`. The row is deleted when walked.
+ * boxes (the geo index's cells covering each, every rung, a column of cells an index range: each
+ * body found whose box meets the box is marked). One `.paginate()` at most an execution: a namesake or
+ * pin page, or a column holding more than a read's rows, each read alone. Every bound is the full
+ * page's scaled by `scale`. The row is deleted when walked. A row from before the narrow is narrowed
+ * first ({@link narrowedQueueRow}), written with the page's next save.
  */
 async function walkStep(
   ctx: MutationCtx,
-  row: MarkRow,
+  stored: MarkRow,
   now: number,
   me: string,
   scale: number,
-  settle: Partial<MarkRow>,
+  settled: Partial<MarkRow>,
 ): Promise<{ done: boolean; marked: number }> {
+  const narrowed = narrowedQueueRow(stored);
+  const row: MarkRow = narrowed === null ? stored : { ...stored, ...narrowed };
+  const settle: Partial<MarkRow> = narrowed === null ? settled : { ...settled, ...narrowed };
   let step = row.step ?? { phase: 'namesakes' as const, index: 0 };
   const seenAt = row.seenAt ?? now;
   const lease = { chain: me, chainUntil: now + MARKS_LEASE_MS };
@@ -422,7 +394,6 @@ async function walkStep(
         marked += await markAll(
           ctx,
           page.page.map((p) => p.waterBodyId),
-          false,
           seenAt,
           now,
         );
@@ -442,7 +413,6 @@ async function walkStep(
       marked += await markAll(
         ctx,
         got.map((p) => p.waterBodyId),
-        false,
         seenAt,
         now,
       );
@@ -451,13 +421,8 @@ async function walkStep(
     step = { phase: 'boxes', index: 0 };
   }
 
-  const boxes = [
-    ...all.map((box) => ({ box, capped: false })),
-    // A row queued before the neighbor index's marks may still carry capped boxes: walked the same way.
-    ...(row.capped ?? []).map((box) => ({ box, capped: true })),
-  ];
-  const geo = (row.source ?? 'cells') === 'geo';
-  const ladder = geo ? GEO_LADDER : WATER_BODY_LADDER;
+  const boxes = all;
+  const ladder = GEO_LADDER;
   const maxColumns = scaled(WALK_COLUMNS, scale);
   const maxBodies = scaled(WALK_BODIES, scale);
   let { index } = step;
@@ -469,21 +434,17 @@ async function walkStep(
   let bodies = 0;
   let examined = new Set<string>();
   // Each body found in a column: its box tested against the walked box, and marked if it meets it.
-  const visit = async (entry: { box: MarkBox; capped: boolean }, found: readonly Found[]) => {
+  const visit = async (box: MarkBox, found: readonly Found[]) => {
     const fresh = found.filter((f) => {
-      if (f.waterBodyId === entry.box.skip || examined.has(f.waterBodyId)) return false;
+      if (f.waterBodyId === box.skip || examined.has(f.waterBodyId)) return false;
       examined.add(f.waterBodyId);
       return true;
     });
     bodies += fresh.length;
-    const boxesFound = await boxesOf(ctx, fresh);
     const meeting = fresh
-      .filter((_, k) => {
-        const box = boxesFound[k];
-        return box !== undefined && bboxIntersects(box as BBox, entry.box);
-      })
+      .filter((f) => bboxIntersects(f.bbox as BBox, box))
       .map((f) => f.waterBodyId);
-    marked += await markAll(ctx, meeting, entry.capped, seenAt, now);
+    marked += await markAll(ctx, meeting, seenAt, now);
   };
   for (;;) {
     const entry = boxes[index];
@@ -498,7 +459,7 @@ async function walkStep(
       examined = new Set();
       continue;
     }
-    const range = cellRangeCovering(entry.box, z);
+    const range = cellRangeCovering(entry, z);
     if (i > range.maxX - range.minX) {
       z++;
       i = 0;
@@ -509,7 +470,7 @@ async function walkStep(
     const column: Column = { z, x: range.minX + i, minY: range.minY, maxY: range.maxY };
     if (page !== undefined) {
       // A crowded column, paged on its own: the one paginated read of this execution, and its last.
-      const res = await pageColumn(ctx, geo, column, page === '' ? null : page, cellRows);
+      const res = await pageColumn(ctx, column, page === '' ? null : page, cellRows);
       columns++;
       await visit(entry, res.found);
       if (res.isDone) {
@@ -518,7 +479,7 @@ async function walkStep(
       } else page = res.continueCursor;
       break;
     }
-    const rows = await takeColumn(ctx, geo, column, cellRows + 1);
+    const rows = await takeColumn(ctx, column, cellRows + 1);
     columns++;
     if (rows.length > cellRows) {
       // Too many for one read: the next execution pages this column from its start.

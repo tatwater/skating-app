@@ -15,7 +15,7 @@
  *
  * A body's facts are marked stale where any input of theirs changes (`lib/geoStale.ts` lists the
  * marks; the cell index marks a new body, and an outline or box write marks its own — since B01-3c a
- * standing, listing or prominence change marks nothing), where a neighbor's relation or stored
+ * standing or score change marks nothing), where a neighbor's relation or stored
  * outline moves, and by a drift repair for whatever those miss. The
  * `bodyGeo` jobs
  * recompute stale bodies in an action, where the geometry has room, and store the answer through a
@@ -24,7 +24,6 @@
  */
 
 import {
-  allLevels,
   cellRangeCovering,
   countyKeyOfSubdivision,
   distanceToPolygonMeters,
@@ -41,7 +40,7 @@ import {
 import type { MultiPolygon, Polygon } from 'geojson';
 import type { Doc, Id } from '../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../_generated/server';
-import { ADMIN_AREA_LADDER, WATER_BODY_LADDER } from './cellIndex';
+import { ADMIN_AREA_LADDER } from './cellIndex';
 import { pinnedKeysOf, syncGeoPins } from './geoMarks';
 import { markGeoStale as markStale } from './geoStale';
 import { outerRings } from './outline';
@@ -56,12 +55,6 @@ export { NEIGHBOR_RING_POINTS, outlineStamp, simplifiedRing, vertexCount } from 
 export { TOUCH_METERS };
 /** Outline points sampled each way in the touching test. */
 export const TOUCH_SAMPLES = 48;
-/** Neighbors tested: the most prominent whose boxes meet the body's padded box. */
-export const TOUCH_CANDIDATES = 12;
-/** The most cells at the finest rung one cover may read; past it the box is tiled. */
-export const TILE_MAX_CELLS = 256;
-/** The most tiles one body's cover takes; past it the neighbors read `capped`. */
-export const MAX_TILES = 32;
 
 type Geom = Polygon | MultiPolygon;
 type Box = { minLat: number; minLng: number; maxLat: number; maxLng: number };
@@ -94,7 +87,7 @@ export function touches(body: Geom, other: Geom, otherWhole: boolean): boolean {
   return otherWhole && anyNear(samplePoints(body), other);
 }
 
-/** Degrees of latitude in {@link TOUCH_METERS}, for the box the candidates are read in. */
+/** Degrees of latitude in {@link TOUCH_METERS}, for the box the neighbor search reads in. */
 const PAD_DEG = TOUCH_METERS / 111_000;
 
 /** A body's box padded by {@link TOUCH_METERS} (longitude padded wider, for the latitude). */
@@ -105,38 +98,6 @@ export function paddedBox(b: Box): Box {
     minLng: b.minLng - PAD_DEG * 1.5,
     maxLng: b.maxLng + PAD_DEG * 1.5,
   };
-}
-
-/**
- * **The box split into tiles the cover can read whole** — each covering at most
- * {@link TILE_MAX_CELLS} cells at the ladder's finest rung, so no rung is skipped and a small
- * neighbor indexed there is still found. Halved along its longer side until each fits, to at most
- * {@link MAX_TILES} tiles; `truncated` when that bound stops it (the caller reads `capped`).
- */
-export function coverTiles(box: Box): { tiles: Box[]; truncated: boolean } {
-  const finest = Math.max(...allLevels(WATER_BODY_LADDER));
-  const fits = (b: Box) => cellRangeCovering(b, finest).count <= TILE_MAX_CELLS;
-  let tiles = [box];
-  while (tiles.some((t) => !fits(t))) {
-    const next: Box[] = [];
-    for (const t of tiles) {
-      if (fits(t)) {
-        next.push(t);
-        continue;
-      }
-      const wide = t.maxLng - t.minLng >= t.maxLat - t.minLat;
-      if (wide) {
-        const mid = (t.minLng + t.maxLng) / 2;
-        next.push({ ...t, maxLng: mid }, { ...t, minLng: mid });
-      } else {
-        const mid = (t.minLat + t.maxLat) / 2;
-        next.push({ ...t, maxLat: mid }, { ...t, minLat: mid });
-      }
-    }
-    if (next.length > MAX_TILES) return { tiles, truncated: true };
-    tiles = next;
-  }
-  return { tiles, truncated: false };
 }
 
 // ── The town candidates' read plan (B01-3p) ───────────────────────────────────────────────────

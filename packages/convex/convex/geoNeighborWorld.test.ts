@@ -8,12 +8,10 @@
  * test itself, and the stored answer must be exactly that — every body that touches it is a stored
  * neighbor unless it is capped, and it is capped exactly when more than T bodies survive the prune.
  *
- * - Over the map's cells (the gate shut: main's search, kept byte for byte behind the gate), the
- *   oracle fails on the Webster shape — the pond under a crowded coarse cell is stored capped with no
- *   neighbors, one body within reach.
- * - Over the geo index (the gate open), every listed body stores the brute-force answer.
- * - What a search reads, per body, on each path: the candidate read, the tested candidates' rows and
- *   outlines, every byte the backend would count.
+ * - Over the geo index, every listed body stores the brute-force answer — the Webster pond included,
+ *   which the map's cells' search (deleted by the narrow, Ma213) stored capped with no neighbors.
+ * - What a search reads, per body: the candidate read, the tested candidates' rows and outlines,
+ *   every byte the backend would count.
  */
 
 import { NEIGHBOR_TESTED, rankNeighbors } from '@skating/core';
@@ -32,11 +30,10 @@ import { internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
 import type { ActionCtx } from './_generated/server';
 import { readGeoCandidates } from './bodyGeo';
-import { coverTiles, markGeoStale, paddedBox, TOUCH_CANDIDATES } from './lib/bodyGeo';
+import { markGeoStale, paddedBox } from './lib/bodyGeo';
 import { shapeRowOf } from './lib/bodyShapes';
 import { outlineRowFor } from './lib/mapRows';
 import schema from './schema';
-import { bodyShapesCoveringBox } from './waterBodies';
 
 const modules = import.meta.glob('./**/*.*s');
 const harness = () => convexTest(schema, modules);
@@ -50,8 +47,6 @@ beforeEach(() => {
 afterEach(() => {
   vi.useRealTimers();
 });
-
-const openGate = (t: T, ready = true) => t.mutation(internal.geoIndex.setGeoIndexReady, { ready });
 
 /** Every stale body recomputed, run after run, until none is due. */
 async function computeAll(t: T): Promise<void> {
@@ -116,7 +111,7 @@ function oracle(
 const runnerOf = (t: T) => ({ runQuery: t.query.bind(t) as unknown as ActionCtx['runQuery'] });
 
 describe('the completeness oracle over a dev-shaped world', () => {
-  test('over the map’s cells (the gate shut, main’s search) it fails on the Webster shape; over the geo index every body stores the brute-force answer', {
+  test('over the geo index every body stores the brute-force answer, the Webster pond included', {
     timeout: 900_000,
   }, async () => {
     const t = harness();
@@ -127,18 +122,11 @@ describe('the completeness oracle over a dev-shaped world', () => {
     await computeAll(t);
     const docs = await t.run(async (ctx) => Promise.all(w.ids.map((id) => ctx.db.get(id))));
     const answers = bruteForce(oracleBodies(docs));
-
-    // Main's search: the pond under the crowded z6 cell reads the cell's first fourteen prominent
-    // lakes, stops there and stores capped, though one body (the hub) comes within its reach.
-    const old = await stored(t);
-    const oldFindings = oracle(answers, old);
-    const oldCapped = [...old.values()].filter((a) => a.capped).length / old.size;
-    expect(old.get(pond)?.capped).toBe(true);
+    // The pond under the crowded z6 cell, which the map's cells' search (deleted by the narrow) stored
+    // capped with no neighbors: one body, the hub, within its reach.
     expect(answers.get(pond)).toMatchObject({ neighbors: [hub], survivors: 1, capped: false });
-    expect(oldFindings.find((f) => f.body === pond)).toMatchObject({ cappedWrong: true });
 
-    // The geo index: every listed body's stored answer is the brute-force one, exactly.
-    await openGate(t);
+    // Every listed body's stored answer is the brute-force one, exactly; and a recompute agrees.
     await t.run((ctx) => markGeoStale(ctx, w.ids));
     await computeAll(t);
     const now = await stored(t);
@@ -168,12 +156,11 @@ describe('the completeness oracle over a dev-shaped world', () => {
     const shares = cappedShareAt(answers, [12, 24, 32, 48]);
     expect(shares[32]).toBe(1 / answers.size);
     expect(shares[48]).toBe(0);
-    expect(oldCapped).toBeGreaterThan(0.5);
   });
 });
 
 describe('what one search reads', () => {
-  test('per body, on each path: the candidate read, the tested rows and outlines', {
+  test('per body: the candidate read, the tested rows and outlines', {
     timeout: 900_000,
   }, async () => {
     const t = harness();
@@ -188,8 +175,7 @@ describe('what one search reads', () => {
         return (await ctx.meta.getTransactionMetrics()).bytesRead.used;
       });
     const geo: number[] = [];
-    const cells: number[] = [];
-    for (const [k, body] of docs.entries()) {
+    for (const body of docs) {
       const padded = paddedBox(body.bbox);
       // The geo path: the candidate read (paged columns), the tested ones' shape rows, and the full
       // outline row of each (every body here is small enough to test whole).
@@ -207,34 +193,11 @@ describe('what one search reads', () => {
         }
       });
       geo.push(read.bytes + rows);
-      // The map's path: each tile's cover read (the shape rows of its ranked candidates), and the
-      // twelve most prominent read whole.
-      const { tiles } = coverTiles(padded);
-      let c = 0;
-      const seen = new Map<string, { prominence: number; bbox: Doc<'waterBodies'>['bbox'] }>();
-      for (const tile of tiles) {
-        c += await bytesOf(async (ctx) => {
-          const near = await bodyShapesCoveringBox(ctx, tile, { limit: TOUCH_CANDIDATES + 1 });
-          for (const s of near.shapes) if (s.id !== body._id) seen.set(s.id, s);
-        });
-      }
-      const top = [...seen.entries()]
-        .sort((a, b) => b[1].prominence - a[1].prominence)
-        .slice(0, TOUCH_CANDIDATES);
-      c += await bytesOf(async (ctx) => {
-        for (const [id] of top) await ctx.db.get(id as Id<'waterBodies'>);
-      });
-      cells.push(c);
-      if (k === w.roles.longLake || k === w.roles.pond) {
-      }
     }
     const sorted = (xs: number[]) => [...xs].sort((a, b) => a - b);
     const at = (xs: number[], q: number) => sorted(xs)[Math.floor((xs.length - 1) * q)] as number;
-    const sum = (xs: number[]) => xs.reduce((a, b) => a + b, 0);
-    // The geo search reads less in all, and a typical search reads a few kilobytes of index rows and
-    // the outlines it tests, where the map's read hydrated the crowded cell's prominent lakes.
-    expect(sum(geo)).toBeLessThan(sum(cells));
-    expect(at(geo, 0.5)).toBeLessThan(at(cells, 0.5));
+    // A typical search reads a few kilobytes of index rows and the outlines it tests (the map's read
+    // it replaced hydrated the crowded cell's prominent lakes).
     expect(at(geo, 0.5)).toBeLessThan(20_000);
     expect(Math.max(...geo)).toBeLessThan(400_000);
   });

@@ -1,35 +1,27 @@
 /**
  * **The geometry facts' reads, made cheap and kept identical** (B01-3p). `townCandidates` read its
  * cells one after another (up to 2,000 calls a page — 1.47 s on dev); it now reads a column of cells
- * a call, in waves. `candidates` shipped every candidate's whole outline; it now ships summaries and
- * the action reads only the outlines it tests. Each is checked against the old algorithm, kept here
- * as the reference: the same towns, in the same order, for any boundaries and any box.
+ * a call, in waves, checked against the old algorithm, kept here as the reference: the same towns, in
+ * the same order, for any boundaries and any box. (The neighbor candidates' read over the map's cells
+ * went with the narrow, Ma213; the geo index's is `geoSearch.test`'s.)
  */
 
-import { bboxIntersects, cellRangeCovering, cellsCovering, indexLevelFor } from '@skating/core';
+import { cellRangeCovering, cellsCovering, indexLevelFor } from '@skating/core';
 import { convexTest } from 'convex-test';
 import fc from 'fast-check';
 import type { Polygon } from 'geojson';
 import { beforeAll, describe, expect, test } from 'vitest';
-import { bodiesCoveringBox } from '../test/oldNearRead';
 import { internal } from './_generated/api';
-import type { Doc, Id } from './_generated/dataModel';
+import type { Id } from './_generated/dataModel';
 import type { ActionCtx, QueryCtx } from './_generated/server';
 import { CANDIDATE_CELL_READS, COLUMN_ROWS, NamesakeReads, SEED_PAGE } from './bodyGeo';
 import {
-  coverTiles,
   geoFactsOf,
   markGeoStale,
-  outlineStamp,
-  paddedBox,
   placesOf,
-  simplifiedRing,
-  TOUCH_CANDIDATES,
-  touches,
   townCellPage,
   townColumnsOf,
   townNamesOf,
-  vertexCount,
 } from './lib/bodyGeo';
 import type { ShapeSource } from './lib/bodyShapes';
 import { ADMIN_AREA_LADDER, syncAdminAreaCells, syncWaterBodyCells } from './lib/cellIndex';
@@ -518,169 +510,6 @@ async function seedPonds(t: T, ponds: readonly Pond[]): Promise<Id<'waterBodies'
     return ids;
   });
 }
-
-/**
- * **The old neighbor step**, as it stood before B01-3p: every tile's candidates read whole, the most
- * prominent twelve whose boxes meet the padded box tested, the whole outline where it is small enough.
- */
-async function referenceNeighbors(ctx: QueryCtx, waterBodyId: Id<'waterBodies'>) {
-  const body = await ctx.db.get(waterBodyId);
-  if (body === null) throw new Error('no body');
-  const geom = body.polygon as unknown as Polygon;
-  const padded = paddedBox(body.bbox);
-  const { tiles, truncated } = coverTiles(padded);
-  let capped = truncated;
-  const seen = new Map<Id<'waterBodies'>, Doc<'waterBodies'>>();
-  for (const tile of tiles) {
-    const near = await bodiesCoveringBox(ctx, tile, { limit: TOUCH_CANDIDATES + 1 });
-    if (near.truncated) capped = true;
-    for (const b of near.byId.values()) {
-      if (b._id !== waterBodyId && !seen.has(b._id)) seen.set(b._id, b);
-    }
-  }
-  const ranked = [...seen.values()]
-    .filter((b) => bboxIntersects(b.bbox, padded))
-    .sort((a, b) => (b.displayScore ?? 0) - (a.displayScore ?? 0));
-  const neighbors = ranked
-    .slice(0, TOUCH_CANDIDATES)
-    .filter((b) => {
-      const outline = b.polygon as unknown as Polygon;
-      const whole = vertexCount(outline) <= 20_000;
-      return touches(
-        geom,
-        whole ? outline : { type: 'Polygon', coordinates: [simplifiedRing(outline)] },
-        whole,
-      );
-    })
-    .map((b) => ({
-      waterBodyId: b._id,
-      name: b.name,
-      ring: simplifiedRing(b.polygon as unknown as Polygon),
-      stamp: outlineStamp(b),
-    }));
-  return { neighbors, neighborsCapped: capped || ranked.length > TOUCH_CANDIDATES };
-}
-
-describe('the touching bodies are the same as before', () => {
-  const pond = fc.record({
-    at: fc.tuple(
-      fc.double({ min: -72.05, max: -71.95, noNaN: true }),
-      fc.double({ min: 44.1, max: 44.18, noNaN: true }),
-    ),
-    r: fc.tuple(
-      fc.double({ min: 0.0005, max: 0.08, noNaN: true }),
-      fc.double({ min: 0.0005, max: 0.05, noNaN: true }),
-    ),
-    n: fc.integer({ min: 8, max: 64 }),
-    zoom: fc.integer({ min: 8, max: 13 }),
-    score: fc.integer({ min: 0, max: 50 }),
-  });
-  const reached = { touching: 0 };
-  const same = fc.asyncProperty(fc.array(pond, { minLength: 1, maxLength: 20 }), async (ponds) => {
-    const t = harness();
-    const ids = await seedPonds(t, ponds);
-    const before = new Map(
-      await t.run(async (ctx) => {
-        const out: [string, Awaited<ReturnType<typeof referenceNeighbors>>][] = [];
-        for (const id of ids) out.push([id, await referenceNeighbors(ctx, id)]);
-        return out;
-      }),
-    );
-    expect(await t.action(internal.bodyGeo.computeDue, {})).toMatchObject({ failed: 0 });
-    for (const id of ids) {
-      const row = await t.run((ctx) =>
-        ctx.db
-          .query('bodyGeoFacts')
-          .withIndex('by_body', (q) => q.eq('waterBodyId', id))
-          .first(),
-      );
-      const want = before.get(id);
-      expect({ neighbors: row?.neighbors, neighborsCapped: row?.neighborsCapped }).toEqual(want);
-      if ((want?.neighbors.length ?? 0) > 0) reached.touching++;
-    }
-  });
-  test.each([3, 2718])('identical neighbors for every body (seed %i)', async (seed) => {
-    await fc.assert(same, { seed, numRuns: 12 });
-  });
-  test('identical neighbors for every body (a random seed, logged)', async () => {
-    const seed = Date.now() % 2_147_483_647;
-    console.info(`touching equivalence: seed ${seed}`);
-    await fc.assert(same, { seed, numRuns: 12 });
-    expect(reached.touching).toBeGreaterThan(10);
-  });
-
-  test('a crowd past the twelve tested: capped, and the same twelve as before', async () => {
-    const t = harness();
-    const ponds: Pond[] = Array.from({ length: 16 }, (_, k) => ({
-      at: [-72 + (k % 4) * 0.001, 44.1 + Math.floor(k / 4) * 0.001],
-      r: [0.0025, 0.0018],
-      n: 24,
-      zoom: 10 + (k % 3),
-      score: k,
-    }));
-    const ids = await seedPonds(t, ponds);
-    const before = await t.run(async (ctx) => {
-      const out: Awaited<ReturnType<typeof referenceNeighbors>>[] = [];
-      for (const id of ids) out.push(await referenceNeighbors(ctx, id));
-      return out;
-    });
-    expect(before.some((b) => b.neighborsCapped)).toBe(true);
-    await t.action(internal.bodyGeo.computeDue, {});
-    for (const [k, id] of ids.entries()) {
-      const row = await t.run((ctx) =>
-        ctx.db
-          .query('bodyGeoFacts')
-          .withIndex('by_body', (q) => q.eq('waterBodyId', id))
-          .first(),
-      );
-      expect({ neighbors: row?.neighbors, neighborsCapped: row?.neighborsCapped }).toEqual(
-        before[k],
-      );
-    }
-  });
-
-  test('a tile’s candidates carry no outline; a giant neighbor is tested by its samples', async () => {
-    const t = harness();
-    // A lake past the whole-outline bound, and a pond touching it.
-    const ponds: Pond[] = [
-      { at: [-72, 44.2], r: [0.05, 0.03], n: 20_050, zoom: 8, score: 90 },
-      { at: [-72, 44.2305], r: [0.002, 0.001], n: 32, zoom: 12, score: 5 },
-    ];
-    const [lake, beside] = await seedPonds(t, ponds);
-    const summary = await t.query(internal.bodyGeo.candidates, {
-      box: paddedBox({ minLng: -72.002, maxLng: -71.998, minLat: 44.2295, maxLat: 44.2315 }),
-    });
-    expect(summary.bodies.length).toBeGreaterThan(0);
-    for (const b of summary.bodies) expect(b).not.toHaveProperty('polygon');
-    expect(summary.bodies.find((b) => b.id === lake)?.whole).toBe(false);
-    const before = await t.run((ctx) => referenceNeighbors(ctx, beside as Id<'waterBodies'>));
-    await t.action(internal.bodyGeo.computeDue, {});
-    const row = await t.run((ctx) =>
-      ctx.db
-        .query('bodyGeoFacts')
-        .withIndex('by_body', (q) => q.eq('waterBodyId', beside as Id<'waterBodies'>))
-        .first(),
-    );
-    expect(row?.neighbors).toEqual(before.neighbors);
-    expect(row?.neighbors?.map((n) => n.waterBodyId)).toContain(lake);
-  });
-
-  test('an outline is read only as its summary was cut: gone or reshaped reads nothing', async () => {
-    const t = harness();
-    const [id] = await seedPonds(t, [
-      { at: [-72, 44.2], r: [0.01, 0.01], n: 24, zoom: 10, score: 3 },
-    ]);
-    const body = await t.run((ctx) => ctx.db.get(id as Id<'waterBodies'>));
-    if (body === null) throw new Error('no body');
-    const stamp = outlineStamp(body);
-    const read = (s: string) =>
-      t.query(internal.bodyGeo.candidateOutline, { waterBodyId: body._id, stamp: s });
-    expect(await read(stamp)).toEqual(body.polygon);
-    expect(await read(`${stamp}x`)).toBeNull();
-    await t.run((ctx) => ctx.db.delete(body._id));
-    expect(await read(stamp)).toBeNull();
-  });
-});
 
 // ── The namesakes: each name once a run ─────────────────────────────────────────────────────────
 

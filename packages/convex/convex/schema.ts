@@ -2278,15 +2278,14 @@ export default defineSchema({
     .index('by_body', ['waterBodyId']), // the write-path diff + backfill
 
   /**
-   * **A listed body as the geometry facts' neighbor search reads it** (D359) — its name, prominence,
-   * box, outline stamp, vertex count and kept ring, and nothing else: never the outline itself. One row
-   * a listed body, none for an unlisted one (as the cell rows), written beside the cell rows by
-   * `syncWaterBodyCells` and by a rename (`lib/bodyShapes.ts`, the one writer). `bodyGeo.candidates`
-   * ranks and box-filters a tile's bodies from these rows: Convex reads a document whole, and before
-   * this every tile re-read the largest lakes' outlines (60–290 KB each) to learn their boxes — 74% of
-   * dev's database reads in November. A listed body with no row yet (before the backfill) is read whole
-   * instead, so a missing row costs bytes, never a candidate; the drift repair mends a row that
-   * disagrees with its body.
+   * **A listed body as the geometry facts' neighbor search reads it** (D359) — its name, box, outline
+   * stamp, vertex count and kept ring, and nothing else: never the outline itself. One row a listed
+   * body, none for an unlisted one (as the cell rows), written beside the cell rows by
+   * `syncWaterBodyCells` and by a rename (`lib/bodyShapes.ts`, the one writer). The search over the geo
+   * index reads one for each candidate it tests (`bodyGeo.testedShapes`): Convex reads a document
+   * whole, and before these rows every search re-read the largest lakes' outlines (60–290 KB each) to
+   * learn their boxes — 74% of dev's database reads in November. A tested candidate with no row fails
+   * its attempt and is mended; the drift repair mends a row that disagrees with its body.
    */
   waterBodyShapes: defineTable({
     waterBodyId: v.id('waterBodies'),
@@ -2311,8 +2310,8 @@ export default defineSchema({
    * the box. Unlike `waterBodyCells` nothing here depends on the body's score, standing or
    * `minVisibleZoom`, so the geometry facts' search reads every body whose box meets its own, column by
    * column, with no take to cut it short, and no score change reaches it. Written only by
-   * `lib/geoCells.ts` (from the shape writer); none for an unlisted body. Read only once
-   * `bodyGeoIndexState` says the backfill filled it.
+   * `lib/geoCells.ts` (from the shape writer); none for an unlisted body. Read by the neighbor search,
+   * the mark walker, and the coordinate and bay lookups (`lib/geoNear.ts`).
    */
   waterBodyGeoCells: defineTable({
     waterBodyId: v.id('waterBodies'),
@@ -2326,8 +2325,8 @@ export default defineSchema({
 
   /**
    * **The geo index's gate** — one row: `readyAt` set once the backfill filled `waterBodyGeoCells` and
-   * someone switched the search onto it (`geoIndex:setGeoIndexReady`); absent or unset, the search and
-   * the mark walker read `waterBodyCells` as before. Goes with the later narrow.
+   * someone switched the search onto it. Nothing reads it since the narrow (Ma213), whose backfill
+   * deletes the row (`geoIndex:narrowBackfill`); the table goes with the narrowed schema.
    */
   bodyGeoIndexState: defineTable({
     readyAt: v.optional(v.number()),
@@ -7239,8 +7238,9 @@ export default defineSchema({
     chain: v.optional(v.string()),
     chainUntil: v.optional(v.number()),
     /**
-     * Which index the walk finds bodies in, fixed when it is folded: `cells` (the map's, before the
-     * geo index's gate) or `geo`. A walk never changes index halfway: the rungs differ. Absent: `cells`.
+     * Which index the walk finds bodies in: `geo`, the only one a fold writes since the narrow (Ma213).
+     * `cells` (the map's, before the geo index's gate; absent meant it too, on a walk) is narrowed onto
+     * `geo` before it is walked (`geoWalk.narrowedQueueRow`); it goes with the narrowed schema.
      */
     source: v.optional(literals(['cells', 'geo'] as const)),
     /** The walk's page, as a fraction of a full one: halved by each failure, doubled by each success. */

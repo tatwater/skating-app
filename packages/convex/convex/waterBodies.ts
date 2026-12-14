@@ -120,13 +120,7 @@ import { resolveSurvivor } from './lib/bodies';
 import { markGeoStale, outlineStamp, refreshPinnedFacts } from './lib/bodyGeo';
 import { queueLibraryRefresh, stampChanged } from './lib/bodyLibrary';
 import { bodyNamesRow, setNamesAllowance } from './lib/bodyNames';
-import {
-  type BodyShape,
-  shapeOf,
-  shapeOfRow,
-  shapeRowOf,
-  syncWaterBodyShapeDiff,
-} from './lib/bodyShapes';
+import { syncWaterBodyShapeDiff } from './lib/bodyShapes';
 import { recomputeBodySummary } from './lib/bodySummary';
 import { syncWaterBodyCells, WATER_BODY_LADDER } from './lib/cellIndex';
 import { hydrateRanked, rankCandidates, scanCells } from './lib/cellScan';
@@ -2424,7 +2418,7 @@ export const backfillCells = internalMutation({
         bbox: body.bbox,
         minVisibleZoom: scores.minVisibleZoom,
         listed: isListed(body),
-        shape: { ...body, displayScore: scores.displayScore },
+        shape: body,
       });
     }
     return {
@@ -8235,46 +8229,6 @@ export async function scanBodyCells(
       return rows.map((row) => ({ ref: row.waterBodyId, minVisibleZoom: row.minVisibleZoom }));
     },
   );
-}
-
-/** One body as {@link bodyShapesCoveringBox} returns it: its shape, and whether it is listed. */
-export type CoveringShape = BodyShape & { id: Id<'waterBodies'>; listed: boolean };
-
-/**
- * **{@link bodiesCoveringBox}'s answer as shapes, reading no outline** (D359) — the same cell walk,
- * the same ranking, the same box and listing test and the same limit, so the same bodies in the same
- * order; each read from its `waterBodyShapes` row (about a kilobyte) where the old pass read the whole
- * body (up to 1 MiB) only to learn its box. A body with no row yet — the backfill hasn't reached it —
- * is read whole and cut to the same shape, so a missing row costs bytes, never a candidate. A row
- * exists only while its body is listed; a body found through a cell row but with none is judged on
- * the body itself, exactly as before. No zoom: the geometry facts' cover, every rung.
- */
-export async function bodyShapesCoveringBox(
-  ctx: QueryCtx,
-  box: { minLat: number; minLng: number; maxLat: number; maxLng: number },
-  opts: { limit: number },
-): Promise<{ shapes: CoveringShape[]; truncated: boolean; fromBodies: number }> {
-  const { limit } = opts;
-  const scan = await scanBodyCells(ctx, box, { limit });
-  let fromBodies = 0;
-  const hydrated = await hydrateRanked(
-    rankCandidates(scan.candidates),
-    limit,
-    async (waterBodyId): Promise<CoveringShape | null> => {
-      const row = await shapeRowOf(ctx, waterBodyId);
-      if (row !== null) return { id: waterBodyId, listed: true, ...shapeOfRow(row) };
-      const body = await ctx.db.get(waterBodyId);
-      if (body === null) return null;
-      fromBodies++;
-      return { id: waterBodyId, listed: isListed(body), ...shapeOf(body) };
-    },
-    (shape) => bboxIntersects(shape.bbox, box) && shape.listed,
-  );
-  return {
-    shapes: hydrated.kept,
-    truncated: scan.truncated || hydrated.truncated,
-    fromBodies,
-  };
 }
 
 /** The bodies one map tile hands the map at most (B01-3x): the old viewport's render budget, a tile. */

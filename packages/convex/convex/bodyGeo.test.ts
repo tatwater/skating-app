@@ -10,7 +10,6 @@ import { api, internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
 import { COUNTY_PAGE, movedOn, placesFrom, TOWN_PAGE } from './bodyGeo';
 import {
-  coverTiles,
   markGeoStale,
   outlineStamp,
   PLACES_RULE,
@@ -201,15 +200,6 @@ const stale = (t: T, ids: Id<'waterBodies'>[]) => t.run((ctx) => markGeoStale(ct
 const compute = (t: T) => t.action(internal.bodyGeo.computeDue, {});
 
 describe('pure helpers', () => {
-  test('a box past the finest rung’s cell bound is tiled until every tile reads whole', () => {
-    const small = coverTiles(boxOf(-72, 44, 0.001, 0.001));
-    expect(small).toEqual({ tiles: [boxOf(-72, 44, 0.001, 0.001)], truncated: false });
-    const big = coverTiles(boxOf(-73.3, 44.5, 0.6, 0.4));
-    expect(big.tiles.length).toBeGreaterThan(1);
-    expect(big.truncated).toBe(false);
-    const huge = coverTiles(boxOf(-73, 44, 20, 20));
-    expect(huge.truncated).toBe(true);
-  });
   test('a simplified ring keeps at most its points and closes', () => {
     const ring = simplifiedRing(ellipse(0, 0, 1, 1, 1000), 48);
     expect(ring.length).toBe(49);
