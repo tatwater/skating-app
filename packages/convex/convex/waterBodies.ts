@@ -68,7 +68,6 @@ import {
   mergedModeratorLists,
   type NameClaim,
   nameTooLong,
-  nearestBodyForPoint,
   pathToBody,
   pointInPolygon,
   polygonBBox,
@@ -148,7 +147,12 @@ import {
   WATER_BODY_SOURCES,
 } from './lib/enums';
 import type { FoldRecord } from './lib/foldUndo';
-import { listedBodiesMeetingBox } from './lib/geoNear';
+import {
+  listedBodiesMeetingBox,
+  METERS_PER_DEG_LAT,
+  type NearCoord,
+  vouchedNearest,
+} from './lib/geoNear';
 import { markHolders } from './lib/geoStale';
 import { closeFlagsUnder } from './lib/inboxFlags';
 import {
@@ -3653,14 +3657,14 @@ export const create = mutation({
  * `findMatchCandidates` (which shows the user the steer) and `create` (which stamps the verdict), so
  * the ranked list someone chose "none of these" against is provably the same list the stamp came from.
  */
-async function scoreAgainstNearby(
+export async function scoreAgainstNearby(
   ctx: QueryCtx,
   candidate: DedupShape,
 ): Promise<DedupClassification<Id<'waterBodies'>>> {
-  const nearby = await listedBodiesNearCoord(ctx, candidate.centroid);
-  return classifyDedup(
+  const near = await listedBodiesNearCoord(ctx, candidate.centroid);
+  const classified = classifyDedup(
     candidate,
-    [...nearby.values()].map((body) => ({
+    [...near.byId.values()].map((body) => ({
       ref: body._id,
       name: body.name,
       geometry: body.polygon as unknown as Polygon | MultiPolygon,
@@ -3670,6 +3674,12 @@ async function scoreAgainstNearby(
       official: body.source !== 'user',
     })),
   );
+  // A partial read can't say the water is new: a duplicate it never reached would be minted
+  // silently. It says suspected instead, so a moderator looks (its matches are the ones it found).
+  if (near.truncated && classified.status === 'clean') {
+    return { ...classified, status: 'suspected_duplicate' };
+  }
+  return classified;
 }
 
 /**
@@ -7783,8 +7793,16 @@ export const matchAndImportDepths = internalMutation({
     const rejects: { key: string; reason: string }[] = [];
     const ladder: LadderMoves = {};
 
-    for (const lake of lakes) {
-      const byId = await listedBodiesNearCoord(ctx, lake.point);
+    for (const [index, lake] of lakes.entries()) {
+      const near = await listedBodiesNearCoord(ctx, lake.point, undefined, {
+        share: lakes.length - index,
+      });
+      const partial = loaderLookupPartial(near, lakes.length);
+      if (partial !== null) {
+        rejects.push({ key: lake.key, reason: partial });
+        continue;
+      }
+      const byId = near.byId;
       // Containment first, then a corroborated proximity fallback — see `matchDepthSource`, which
       // owns the rule and the reasoning. The zero-buffer rule this replaced was right about the
       // danger ("a point just off one shoreline claiming the body across the road") and wrong about
@@ -8002,8 +8020,16 @@ export const matchBathymetryLakes = internalQuery({
     > = [];
     const rejects: { key: string; reason: string }[] = [];
 
-    for (const lake of lakes) {
-      const byId = await listedBodiesNearCoord(ctx, lake.point);
+    for (const [index, lake] of lakes.entries()) {
+      const near = await listedBodiesNearCoord(ctx, lake.point, undefined, {
+        share: lakes.length - index,
+      });
+      const partial = loaderLookupPartial(near, lakes.length);
+      if (partial !== null) {
+        rejects.push({ key: lake.key, reason: partial });
+        continue;
+      }
+      const byId = near.byId;
       // **Every** body covering the point, largest first — not the nearest one. See
       // `bodiesCoveringPoint`: a survey placed by smallest-area lands on a lake's bay instead of the
       // lake, and Moosehead Lake proved it by arriving as North Bay.
@@ -8279,35 +8305,64 @@ export async function mapRowsCoveringBox(
  *  ~300 m covers a lakeside lot / approach so opening from the car still resolves the lake (S1).
  *  Tunable — Phase 07 lifts it behind admin controls, same "don't bury constants" principle as the
  *  displayScore curve (D37). */
-const AUTOSELECT_BUFFER_M = 300;
+export const AUTOSELECT_BUFFER_M = 300;
+
+/**
+ * The widest buffer `resolveBodyForCoord` reads at: {@link AUTOSELECT_BUFFER_M}, the default. Every
+ * client passes that or the admit's 50 m (`ADMIT_KNOWN_WATER_MARGIN_M`), and the box is drawn at the
+ * buffer, so a wider one would let an anonymous caller choose the read's size (about 1,000 index
+ * ranges at 5 km, 3,000 at 50 km, where 300 m reads about 135).
+ */
+export const RESOLVE_BUFFER_MAX_M = AUTOSELECT_BUFFER_M;
+
+/**
+ * The buffer `resolveBodyForCoord` reads at: the caller's, at most {@link RESOLVE_BUFFER_MAX_M};
+ * `null` for a negative or non-finite one, which names no body (as it always has: no water lies
+ * within a negative distance), rather than a throw a map's `useQuery` would surface as a crash.
+ */
+export function resolveBuffer(bufferMeters: number | undefined): number | null {
+  if (bufferMeters === undefined) return AUTOSELECT_BUFFER_M;
+  if (!Number.isFinite(bufferMeters) || bufferMeters < 0) return null;
+  return Math.min(bufferMeters, RESOLVE_BUFFER_MAX_M);
+}
 
 /**
  * Public: resolve a GPS coord to the listed water body it's on / nearest to within a parking-approach
  * buffer. The server side of the **Phase 02a §6.2 offline flush** for a *coord-only* draft — a report captured
  * off a lake the device hadn't cached, so the client couldn't auto-select it locally (see the mobile
- * body cache). Reuses the map's old viewport read's two-tier centroid + large-body lookup (read-cap-safe: the
- * per-point rectangle is small), then ranks candidates with the shared `nearestBodyForPoint`
- * (buffered `pointInPolygon`, smaller-area tie-break). Returns the (already survivor-listed) body id
- * + name, or null when nothing is within the buffer. Also usable online for a "you're at Lake X" hint.
+ * body cache). One geo-index lookup over a box the buffer's size (`resolveCoordToBody`; the buffer
+ * clamped to {@link RESOLVE_BUFFER_MAX_M}, so the client can't widen the read), ranked with the shared
+ * `nearestBodyForPoint` (buffered `pointInPolygon`, smaller-area tie-break). Returns the (already
+ * survivor-listed) body id + name, or null when nothing is within the buffer or the lookup can't vouch
+ * for its answer. Also usable online for a "you're at Lake X" hint.
  */
 export const resolveBodyForCoord = query({
   args: { coord: latLng, bufferMeters: v.optional(v.number()) },
   handler: async (ctx, { coord, bufferMeters }) => {
-    const buffer = bufferMeters ?? AUTOSELECT_BUFFER_M;
-    const byId = await listedBodiesNearCoord(ctx, coord);
-    const matchId = nearestBodyForPoint(
-      coord,
-      [...byId.values()].map((b) => ({
-        ref: b._id,
-        polygon: b.polygon as unknown as Polygon | MultiPolygon,
-        surfaceAreaSqM: b.surfaceAreaSqM ?? 0,
-      })),
-      buffer,
-    );
-    const body = matchId ? byId.get(matchId) : undefined;
-    return body ? { waterBodyId: body._id, name: body.name } : null;
+    const buffer = resolveBuffer(bufferMeters);
+    if (buffer === null) return null;
+    const body = await resolveCoordToBody(ctx, coord, buffer);
+    return body === null ? null : { waterBodyId: body._id, name: body.name };
   },
 });
+
+/**
+ * The body `resolveBodyForCoord` names: the nearest within `bufferMeters` (inside first, then
+ * nearest, then smallest) — only when the lookup vouches for it (`lib/geoNear`'s `vouchedNearest`).
+ * A partial read could have missed the pond the coord is on and reached the lake beside it, so not
+ * sure is no body, and the client asks the person. The box is the buffer itself: every body within
+ * it has a box meeting it (core's ruler), so a wider box would only read bodies the pick can't use —
+ * and in dense water, spend the budget that lets the read finish.
+ */
+export async function resolveCoordToBody(
+  ctx: QueryCtx,
+  coord: { lat: number; lng: number },
+  bufferMeters: number,
+): Promise<Doc<'waterBodies'> | null> {
+  const near = await listedBodiesNearCoord(ctx, coord, bufferMeters);
+  const { body, sure } = vouchedNearest(near, bufferMeters);
+  return sure ? body : null;
+}
 
 /**
  * Half-width (degrees) of the box searched around a coord, ~1.1 km — comfortably wider than the
@@ -8316,9 +8371,6 @@ export const resolveBodyForCoord = query({
  */
 const NEAR_COORD_MARGIN_DEG = 0.01;
 
-/** Meters per degree of latitude — the constant that turns a radius into a candidate box. */
-const METERS_PER_DEG_LAT = 111_320;
-
 /**
  * The listed bodies worth testing a single coord against — the candidate lookup shared by
  * `resolveBodyForCoord` and the Phase 08 track resolver (D44).
@@ -8326,10 +8378,14 @@ const METERS_PER_DEG_LAT = 111_320;
  * One small box, **no zoom cutoff** — a body you are standing on must be found however unprominent
  * it is. Read from the geo index since Ma214 (`lib/geoNear.ts`): every listed body whose box meets
  * the box, the box tested on each index row, so only those are read whole — where the map's cells,
- * which carry no box, read every body filed in a cell the box touched. The same bodies in the same
- * order as that read (most prominent first) wherever it was complete; where it stopped short, the
- * complete ranked set cut at the limit. Bounded per lookup and by what the transaction has left
- * (`NEAR_COORD_BUDGET`), so the 24 a track runs never throw. Its predecessor needed
+ * which carry no box, read every body filed in a cell the box touched. When not `truncated`, every
+ * listed body whose box meets, most prominent first (that read's answer wherever it was complete).
+ * The coord's own cells are read first, so every body whose box contains it is kept
+ * (`pointComplete`) unless the transaction itself is nearly spent. Bounded by what the transaction
+ * has left: a caller making several lookups in one transaction passes `share` (the lookups it still
+ * runs), and never throws on the read's account. **A `truncated` answer is not the nearest body
+ * there is**: resolve through `lib/geoNear`'s `vouchedNearest` (or `vouches`), and take the "no
+ * body" path when it is not sure. Its predecessor needed
  * a second tier scanning every `isLarge` body (Champlain's centroid is nowhere near most of its
  * shoreline); a bbox-covering index makes size a non-issue, so that scan is gone.
  */
@@ -8354,7 +8410,9 @@ export async function listedBodiesNearCoord(
    * only when you genuinely want the resolution-grade net.
    */
   marginMeters?: number,
-): Promise<Map<Id<'waterBodies'>, Doc<'waterBodies'>>> {
+  /** How many lookups this transaction still runs, this one included (`lib/geoNear`). */
+  opts: { share?: number } = {},
+): Promise<NearCoord> {
   // Longitude degrees shrink with latitude, so the two axes are converted separately — a symmetric
   // degree margin is ~40% wider in latitude than longitude at 44°N, which is harmless when it is
   // generous and a missed body when it is tight.
@@ -8365,22 +8423,44 @@ export async function listedBodiesNearCoord(
       ? NEAR_COORD_MARGIN_DEG
       : marginMeters / (METERS_PER_DEG_LAT * Math.max(0.1, Math.cos((coord.lat * Math.PI) / 180)));
 
-  const { byId, truncated } = await listedBodiesMeetingBox(
-    ctx,
-    {
-      minLat: coord.lat - latMargin,
-      maxLat: coord.lat + latMargin,
-      minLng: coord.lng - lngMargin,
-      maxLng: coord.lng + lngMargin,
-    },
-    { limit: DEFAULT_VIEWPORT_LIMIT },
-  );
-  if (truncated) {
+  const box = {
+    minLat: coord.lat - latMargin,
+    maxLat: coord.lat + latMargin,
+    minLng: coord.lng - lngMargin,
+    maxLng: coord.lng + lngMargin,
+  };
+  const near = await listedBodiesMeetingBox(ctx, box, {
+    limit: DEFAULT_VIEWPORT_LIMIT,
+    point: coord,
+    ...opts,
+  });
+  if (near.truncated) {
     console.warn(
-      `listedBodiesNearCoord stopped early near ${coord.lat},${coord.lng} with ${byId.size} candidates; a nearer body may have been missed (A01, Ma214).`,
+      `listedBodiesNearCoord stopped early near ${coord.lat},${coord.lng} with ${near.byId.size} candidates (${near.bound}${near.pointComplete ? ', the bodies under it whole' : ''}); a nearer body may have been missed (A01, Ma214).`,
     );
   }
-  return byId;
+  const reachMeters =
+    METERS_PER_DEG_LAT *
+    Math.min(latMargin, lngMargin * Math.max(0.1, Math.cos((coord.lat * Math.PI) / 180)));
+  return { ...near, coord, box, reachMeters };
+}
+
+/**
+ * **A loader's lookup that came back partial** (Ma214): `null` when it is complete. When the
+ * lookup's share of the transaction is what ran out and the batch is more than one lake, it throws —
+ * a smaller batch reads on, so the operator lowers it, as before (worded as the read limit the
+ * bathymetry join already halves its batch on). Otherwise — one lake, or a column or limit no fresh
+ * transaction reads past — the reason a reject records: never "no listed body here", which would
+ * claim water is absent that the read never reached.
+ */
+export function loaderLookupPartial(near: NearCoord, batch: number): string | null {
+  if (!near.truncated) return null;
+  if (near.bound === 'transaction' && batch > 1) {
+    throw new Error(
+      `listedBodiesNearCoord: a batch of ${batch} lookups read too much data for one transaction near ${near.coord.lat},${near.coord.lng}; lower the batch (Ma214)`,
+    );
+  }
+  return 'lookup partial: more listed bodies near this point than one lookup reads';
 }
 
 /**

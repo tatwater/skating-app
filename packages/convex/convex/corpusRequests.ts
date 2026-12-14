@@ -37,7 +37,6 @@ import {
   MAX_REQUEST_NAME_LENGTH,
   MAX_REQUEST_NOTE_LENGTH,
   nameTooLong,
-  nearestBodyForPoint,
   parseCatalogResponse,
   REQUEST_KINDS,
   RETRACT_REFUSALS,
@@ -76,6 +75,7 @@ import { queueLibraryRefresh } from './lib/bodyLibrary';
 import { syncWaterBodyCells } from './lib/cellIndex';
 import { inboxDecisionResult } from './lib/decisionResult';
 import { refreshEraseClock } from './lib/eraseClock';
+import { vouchedNearest, vouches } from './lib/geoNear';
 import {
   fileMember,
   inboxBatch,
@@ -401,9 +401,9 @@ export async function nearestKnownOf(
   ctx: QueryCtx,
   coord: { lat: number; lng: number },
 ): Promise<NearestKnown | null> {
-  const nearby = await listedBodiesNearCoord(ctx, coord, NEAREST_KNOWN_MARGIN_M);
+  const near = await listedBodiesNearCoord(ctx, coord, NEAREST_KNOWN_MARGIN_M);
   let best: NearestKnown | null = null;
-  for (const b of nearby.values()) {
+  for (const b of near.byId.values()) {
     if (!b.polygon) continue;
     const meters = distanceToPolygonMeters(coord, b.polygon as unknown as Polygon | MultiPolygon);
     if (meters > NEAREST_KNOWN_MARGIN_M) continue;
@@ -411,7 +411,10 @@ export async function nearestKnownOf(
       best = { waterBodyId: b._id, name: b.name, meters };
     }
   }
-  return best && { ...best, meters: Math.round(best.meters) };
+  // A partial read names a body only when it holds the ask and every body holding it was read: a
+  // nearest from what the read happened to reach could be a lake past a nearer pond. Else none.
+  if (best === null || !vouches(near, best.meters, NEAREST_KNOWN_MARGIN_M)) return null;
+  return { ...best, meters: Math.round(best.meters) };
 }
 
 export const nearestKnownForResolve = internalQuery({
@@ -1334,21 +1337,16 @@ export const backfillOrigin = internalMutation({
 });
 
 /** The reachable body under a point, within the admit margin — the check `create` makes, repeated. */
-async function bodyUnder(
+export async function bodyUnder(
   ctx: QueryCtx,
   coord: { lat: number; lng: number },
 ): Promise<Doc<'waterBodies'> | null> {
-  const nearby = await listedBodiesNearCoord(ctx, coord, ADMIT_KNOWN_WATER_MARGIN_M);
-  const known = nearestBodyForPoint(
-    coord,
-    [...nearby.values()].map((b) => ({
-      ref: b._id,
-      polygon: b.polygon as unknown as Polygon | MultiPolygon,
-      surfaceAreaSqM: b.surfaceAreaSqM ?? 0,
-    })),
+  // Only a body the lookup vouches for: not sure is none, and the ask goes on to a moderator.
+  const { body, sure } = vouchedNearest(
+    await listedBodiesNearCoord(ctx, coord, ADMIT_KNOWN_WATER_MARGIN_M),
     ADMIT_KNOWN_WATER_MARGIN_M,
   );
-  return known === null ? null : (nearby.get(known) ?? null);
+  return sure ? body : null;
 }
 
 /**

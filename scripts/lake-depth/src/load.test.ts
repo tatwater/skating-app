@@ -225,6 +225,26 @@ describe('the depth load, before it writes', () => {
     expect(process.exitCode).toBe(1);
   });
 
+  it('counts a lookup too dense to read whole apart from "no body"', () => {
+    serve({
+      answer: () => ({
+        ...answer(),
+        updated: 0,
+        unmatched: 0,
+        skipped: 0,
+        rejects: [{ key: 'src/x', reason: 'lookup partial: more listed bodies near this point' }],
+      }),
+    });
+    loadLakeDepths([writeLakes(2), '--batch=1']);
+    expect(callsTo('importRuns:finish')[0]?.coverage).toEqual(
+      expect.objectContaining({
+        omissions: [
+          { reason: 'lookup partial: more bodies near it than one lookup reads', count: 2 },
+        ],
+      }),
+    );
+  });
+
   it('names every reject on the row, past the 30 it prints', () => {
     serve();
     loadLakeDepths([writeLakes(40), '--batch=1']);

@@ -84,7 +84,7 @@ import {
 import { activateOnEvidence } from './lib/standing';
 import { latLng, literals } from './lib/validators';
 import { resolveSubAreaForPutIn } from './subAreas';
-import { listedBodiesNearCoord } from './waterBodies';
+import { listedBodiesNearCoord, loaderLookupPartial } from './waterBodies';
 
 /**
  * How far a moderator-hidden coordinate suppresses an imported access point.
@@ -102,20 +102,25 @@ async function bodiesWithin(
   ctx: MutationCtx,
   coord: LatLng,
   radiusMeters: number,
-): Promise<{ body: Doc<'waterBodies'>; distance: number }[]> {
+  /** The lookups this batch still runs, this one included, and the batch's size (`lib/geoNear`). */
+  batch: { left: number; of: number },
+): Promise<{ hits: { body: Doc<'waterBodies'>; distance: number }[]; partial: string | null }> {
   // **Ask for exactly the radius we test.** The default net is ~1,113 m, and this pass runs it 95,294
   // times: on the default it spent 104.95 GB of database I/O and took the deployment down. The gate
   // needs 250 m for a lot and 30 m for a launch, so the box shrinks by 20x and 1,377x respectively.
-  const byId = await listedBodiesNearCoord(ctx, coord, radiusMeters);
+  const near = await listedBodiesNearCoord(ctx, coord, radiusMeters, { share: batch.left });
+  // Partial: thrown when a smaller batch would read on; else said, never read as "no water here".
+  const partial = loaderLookupPartial(near, batch.of);
+  if (partial !== null) return { hits: [], partial };
   const hits: { body: Doc<'waterBodies'>; distance: number }[] = [];
-  for (const body of byId.values()) {
+  for (const body of near.byId.values()) {
     const distance = distanceToPolygonMeters(
       coord,
       body.polygon as unknown as Polygon | MultiPolygon,
     );
     if (distance <= radiusMeters) hits.push({ body, distance });
   }
-  return hits.sort((a, b) => a.distance - b.distance);
+  return { hits: hits.sort((a, b) => a.distance - b.distance), partial: null };
 }
 
 /**
@@ -268,7 +273,7 @@ export const matchAndImportParking = internalMutation({
     let tooLong = 0;
     const notes: { key: string; reason: string }[] = [];
 
-    for (const lot of lots) {
+    for (const [index, lot] of lots.entries()) {
       // A name or catalog id past its cap (B01-3h) skips the lot, counted — never the run.
       if (!externalIdFits(lot.externalId) || nameTooLong(lot.name ?? '', '') !== null) {
         tooLong++;
@@ -276,7 +281,15 @@ export const matchAndImportParking = internalMutation({
       }
       // The gate. Resolved before the upsert so an unpaired supermarket never becomes a row at all —
       // not even a row we later ignore, since a row is a thing an operator has to look at.
-      const nearby = await bodiesWithin(ctx, lot.point, PARKING_INFER_RADIUS_M);
+      const within = await bodiesWithin(ctx, lot.point, PARKING_INFER_RADIUS_M, {
+        left: lots.length - index,
+        of: lots.length,
+      });
+      if (within.partial !== null) {
+        notes.push({ key: lot.externalId, reason: within.partial });
+        continue;
+      }
+      const nearby = within.hits;
       if (nearby.length === 0 && lot.paired !== true) {
         notNearWater++;
         continue;
@@ -387,7 +400,7 @@ export const matchAndImportPutIns = internalMutation({
     const touchedBodies = new Set<Id<'waterBodies'>>();
     const newlyAccessible = new Set<Id<'waterBodies'>>();
 
-    for (const raw of putIns) {
+    for (const [index, raw] of putIns.entries()) {
       // A name or catalog id past its cap (B01-3h) skips the launch, counted — never the run; a walk
       // past its cap is thinned (a drawing, kept), so a launch row is bounded (`ROW_MAX.launch`).
       if (!externalIdFits(raw.externalId) || nameTooLong(raw.name ?? '', '') !== null) {
@@ -398,8 +411,15 @@ export const matchAndImportPutIns = internalMutation({
         ...raw,
         ...(raw.approachPath !== undefined ? { approachPath: thinPath(raw.approachPath) } : {}),
       };
-      const nearby = await bodiesWithin(ctx, candidate.point, PUTIN_SHORE_RADIUS_M);
-      const nearest = nearby[0];
+      const within = await bodiesWithin(ctx, candidate.point, PUTIN_SHORE_RADIUS_M, {
+        left: putIns.length - index,
+        of: putIns.length,
+      });
+      if (within.partial !== null) {
+        notes.push({ key: candidate.externalId, reason: within.partial });
+        continue;
+      }
+      const nearest = within.hits[0];
       if (!nearest) {
         noBodyNearby++;
         continue;

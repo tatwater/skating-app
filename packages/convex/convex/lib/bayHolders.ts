@@ -67,7 +67,7 @@ export async function bayCandidates(
 ): Promise<{ candidates: Doc<'waterBodies'>[]; capped: boolean }> {
   const { byId, truncated } = await listedBodiesMeetingBox(ctx, bayCandidateBox(bay), {
     limit: BAY_CANDIDATE_READ,
-    budget: NEAR_BAY_BUDGET,
+    cap: NEAR_BAY_BUDGET,
   });
   const others = [...byId.values()].filter(
     (b) =>

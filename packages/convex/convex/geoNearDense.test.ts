@@ -1,13 +1,16 @@
 /**
- * **A lookup never throws, however dense the water** (Ma214, the review's finding): the geo read's
- * own budget (`lib/geoNear` `NEAR_COORD_BUDGET`, `NEAR_BAY_BUDGET`) holds it inside Convex's 4,096
- * index ranges and 32,000 documents at the density the review measured — where the first cut of the
- * read threw ("Too many index ranges read") — and through the 24 lookups one track runs. The worlds
- * are thousands of bodies, so these run apart from `geoNear.test.ts`'s properties.
+ * **A lookup never throws, however dense the water** (Ma214, the review's finding): the geo read
+ * spends what the transaction has left past `lib/geoNear`'s `NEAR_RESERVE` (a bay capped further at
+ * `NEAR_BAY_BUDGET`), which holds it inside Convex's 4,096 index ranges and 32,000 documents at the
+ * density the review measured — where the first cut of the read threw ("Too many index ranges
+ * read") — and through the 24 lookups one track shares a transaction among, each of which places
+ * its point on the brute force's body or on none. The worlds are thousands of bodies, so these run
+ * apart from `geoNear.test.ts`'s properties.
  */
 
-import { BAY_CANDIDATES_SHOWN } from '@skating/core';
+import { BAY_CANDIDATES_SHOWN, nearestBodyForPoint, pointInPolygon } from '@skating/core';
 import { convexTest } from 'convex-test';
+import type { MultiPolygon, Polygon } from 'geojson';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import {
   boxOfPolygon,
@@ -20,9 +23,10 @@ import {
 } from '../test/geoWorld';
 import type { Doc, Id } from './_generated/dataModel';
 import type { QueryCtx } from './_generated/server';
-import { resolveTrackToBodies } from './gpsActivities';
+import { resolveTrackSamples } from './gpsActivities';
 import { bayCandidates } from './lib/bayHolders';
-import { listedBodiesMeetingBox, NEAR_BAY_BUDGET, NEAR_COORD_BUDGET } from './lib/geoNear';
+import { listedBodiesMeetingBox, NEAR_BAY_BUDGET, NEAR_RESERVE } from './lib/geoNear';
+import { isListed } from './lib/listing';
 import schema from './schema';
 
 const modules = import.meta.glob('./**/*.*s');
@@ -32,6 +36,9 @@ const NOW = Date.UTC(2027, 0, 15, 12);
 const ORIGIN = { lat: 44.5, lng: -73.2 };
 /** Ranges the harness charges a function before its handler runs (`vitest.config.ts`). */
 const START_RANGES = 96;
+/** Convex's per-transaction limits, which the harness enforces. */
+const MAX_RANGES = 4_096;
+const MAX_DOCUMENTS = 32_000;
 
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date'] });
@@ -88,49 +95,97 @@ describe('a lookup never throws, however dense the water', () => {
     expect(bay.n).toBe(BAY_CANDIDATES_SHOWN);
     expect(bay.capped).toBe(true);
     expect(bay.ranges).toBeLessThanOrEqual(START_RANGES + 1 + NEAR_BAY_BUDGET.queries);
-    // The square whole, at a coord lookup's budget and at a bay's: partial, never a throw.
-    for (const budget of [NEAR_COORD_BUDGET, NEAR_BAY_BUDGET]) {
+    // The square whole, on the whole transaction and at a bay's cap: partial, never a throw, and the
+    // reserve left standing.
+    for (const cap of [undefined, NEAR_BAY_BUDGET]) {
       const whole = await t.run(async (ctx) => {
-        const r = await listedBodiesMeetingBox(ctx, square, { limit: 1000, budget });
-        return { n: r.byId.size, truncated: r.truncated, ...(await spent(ctx)) };
+        const r = await listedBodiesMeetingBox(ctx, square, { limit: 1000, cap });
+        return { n: r.byId.size, truncated: r.truncated, bound: r.bound, ...(await spent(ctx)) };
       });
       expect(whole.truncated).toBe(true);
+      expect(whole.bound).not.toBeNull();
       expect(whole.n).toBeGreaterThan(0);
-      expect(whole.ranges).toBeLessThanOrEqual(START_RANGES + budget.queries);
-      expect(whole.documents).toBeLessThanOrEqual(budget.rows + budget.queries);
+      expect(whole.ranges).toBeLessThanOrEqual(
+        cap === undefined ? MAX_RANGES - NEAR_RESERVE.queries : START_RANGES + cap.queries,
+      );
+      expect(whole.documents).toBeLessThanOrEqual(
+        cap === undefined ? MAX_DOCUMENTS - NEAR_RESERVE.rows : cap.rows + cap.queries,
+      );
     }
   }, 600_000);
 
-  test('a track’s 24 lookups over dense water fit one transaction', async () => {
+  test('a track’s 24 lookups over dense water share one transaction, each point right or none', async () => {
     const t = harness();
-    // A path 0.46° east, a vertex every 0.02° (24, so every one is a sample, each on its own 0.01°
-    // grid cell), over a strip of 2,000 ponds: about 80 in each sample's ±0.01° box, more than one
-    // lookup's budget keeps. Unbounded, the 24 lookups would read about 24 × (18 + 2 × 80) ranges.
+    // 24 samples 0.02° apart over a strip of 2,000 ponds, about 80 in each 0.02° stretch. Each sample
+    // is looked up over its own 120 m, so a fresh transaction reads them all whole; squeezed, the 24
+    // share what is left, and each gets its part.
     const strip = {
       minLat: ORIGIN.lat - 0.01,
       maxLat: ORIGIN.lat + 0.01,
       minLng: ORIGIN.lng - 0.01,
       maxLng: ORIGIN.lng + 0.47,
     };
-    await writeBigWorld(t, pondsOver(strip, 2_000, 3));
-    const path = {
-      type: 'LineString' as const,
-      coordinates: Array.from({ length: 24 }, (_, k) => [
-        ORIGIN.lng + 0.005 + k * 0.02,
-        ORIGIN.lat,
-      ]),
-    };
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    const got = await t.run(async (ctx) => {
-      await resolveTrackToBodies(ctx, path);
-      return spent(ctx);
+    const ponds = pondsOver(strip, 2_000, 3);
+    await writeBigWorld(t, ponds);
+    // Half the samples on a pond's middle, half wherever the vertex falls.
+    const samples = Array.from({ length: 24 }, (_, k) => {
+      const at = { lat: ORIGIN.lat, lng: ORIGIN.lng + 0.005 + k * 0.02 };
+      if (k % 2 === 1) return at;
+      const pond = ponds.reduce((best, p) =>
+        Math.abs((p.bbox.minLng + p.bbox.maxLng) / 2 - at.lng) <
+        Math.abs((best.bbox.minLng + best.bbox.maxLng) / 2 - at.lng)
+          ? p
+          : best,
+      );
+      return {
+        lat: (pond.bbox.minLat + pond.bbox.maxLat) / 2,
+        lng: (pond.bbox.minLng + pond.bbox.maxLng) / 2,
+      };
     });
-    const stopped = warn.mock.calls.filter(([m]) => String(m).includes('stopped early')).length;
-    warn.mockRestore();
-    expect(stopped).toBeGreaterThan(0);
-    expect(got.ranges).toBeLessThanOrEqual(START_RANGES + 24 * NEAR_COORD_BUDGET.queries);
-    expect(got.documents).toBeLessThanOrEqual(
-      24 * (NEAR_COORD_BUDGET.rows + NEAR_COORD_BUDGET.queries),
-    );
+    // Each sample's brute-force answer, over every listed body.
+    const want = await t.run(async (ctx) => {
+      const shaped = (await ctx.db.query('waterBodies').collect()).filter(isListed).map((b) => ({
+        ref: b._id as string,
+        polygon: b.polygon as unknown as Polygon | MultiPolygon,
+        surfaceAreaSqM: b.surfaceAreaSqM ?? 0,
+      }));
+      return samples.map((p) => {
+        const holding = shaped.filter((c) => pointInPolygon(p, c.polygon)).map((c) => c.ref);
+        if (holding.length > 0) return holding.sort();
+        const near = nearestBodyForPoint(p, shaped, 120);
+        return near === null ? [] : [near];
+      });
+    });
+    // The track's lookups, after `spend` ranges of the transaction went elsewhere.
+    const track = async (spend: number) => {
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      const got = await t.run(async (ctx) => {
+        for (let k = (await spent(ctx)).ranges; k < spend; k++) {
+          await ctx.db
+            .query('reports')
+            .withIndex('by_creation_time', (q) => q.eq('_creationTime', k))
+            .first();
+        }
+        return { placed: await resolveTrackSamples(ctx, samples), ...(await spent(ctx)) };
+      });
+      const partial = warn.mock.calls.filter(([m]) => String(m).includes('stopped early')).length;
+      warn.mockRestore();
+      expect(got.ranges).toBeLessThanOrEqual(MAX_RANGES - NEAR_RESERVE.queries);
+      expect(got.documents).toBeLessThanOrEqual(MAX_DOCUMENTS - NEAR_RESERVE.rows);
+      let placed = 0;
+      for (const [k, answer] of got.placed.entries()) {
+        if (answer === null) continue;
+        placed++;
+        expect([...answer].sort()).toEqual(want[k]);
+      }
+      return { placed, partial };
+    };
+    // A transaction of its own: every lookup over its 120 m reads it all, and every sample is placed.
+    expect(await track(0)).toEqual({ placed: 24, partial: 0 });
+    // Most of the transaction gone: lookups cut short, each sample right or none, some still right.
+    const squeezed = await track(3_500);
+    expect(squeezed.partial).toBeGreaterThan(0);
+    expect(squeezed.placed).toBeGreaterThan(0);
+    expect(squeezed.placed).toBeLessThan(24);
   }, 600_000);
 });

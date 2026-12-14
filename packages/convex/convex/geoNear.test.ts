@@ -33,7 +33,12 @@ import type { QueryCtx } from './_generated/server';
 import { BAY_CANDIDATE_READ, bayCandidateBox, bayCandidates } from './lib/bayHolders';
 import type { ShapeSource } from './lib/bodyShapes';
 import { syncWaterBodyCells } from './lib/cellIndex';
-import { listedBodiesMeetingBox, NEAR_COLUMN_ROWS, NEAR_RESERVE } from './lib/geoNear';
+import {
+  listedBodiesMeetingBox,
+  METERS_PER_DEG_LAT,
+  NEAR_COLUMN_ROWS,
+  NEAR_RESERVE,
+} from './lib/geoNear';
 import { isListed } from './lib/listing';
 import schema from './schema';
 import { listedBodiesNearCoord, scanBodyCells } from './waterBodies';
@@ -111,11 +116,11 @@ async function seed(t: T, specs: readonly Spec[]): Promise<Id<'waterBodies'>[]> 
 
 /** The box `listedBodiesNearCoord` reads around a coord (its own arithmetic, said again). */
 function nearBox(coord: { lat: number; lng: number }, marginMeters?: number): BBox {
-  const lat = marginMeters === undefined ? 0.01 : marginMeters / 111_320;
+  const lat = marginMeters === undefined ? 0.01 : marginMeters / METERS_PER_DEG_LAT;
   const lng =
     marginMeters === undefined
       ? 0.01
-      : marginMeters / (111_320 * Math.max(0.1, Math.cos((coord.lat * Math.PI) / 180)));
+      : marginMeters / (METERS_PER_DEG_LAT * Math.max(0.1, Math.cos((coord.lat * Math.PI) / 180)));
   return {
     minLat: coord.lat - lat,
     maxLat: coord.lat + lat,
@@ -206,7 +211,7 @@ describe('a coord lookup over the geo index', () => {
           await seed(t, specs);
           await t.run(async (ctx) => {
             for (const [coord, margin] of asks) {
-              const fresh = [...(await listedBodiesNearCoord(ctx, coord, margin)).keys()];
+              const fresh = [...(await listedBodiesNearCoord(ctx, coord, margin)).byId.keys()];
               const old = await oldListedBodiesNearCoord(ctx, coord, margin);
               expect(fresh).toEqual(await brute(ctx, nearBox(coord, margin)));
               if (!old.truncated) {
@@ -250,7 +255,7 @@ describe('a coord lookup over the geo index', () => {
       });
     const coord = { lat: ORIGIN.lat, lng: ORIGIN.lng };
     expect(
-      await t.run(async (ctx) => keysOf(await listedBodiesNearCoord(ctx, coord, 250))),
+      await t.run(async (ctx) => keysOf((await listedBodiesNearCoord(ctx, coord, 250)).byId)),
     ).toEqual([ids[1]]);
     const fresh = await bytes((ctx) => listedBodiesNearCoord(ctx, coord, 250));
     const old = await bytes((ctx) => oldListedBodiesNearCoord(ctx, coord, 250));
@@ -289,7 +294,7 @@ describe('a coord lookup over the geo index', () => {
       plain(
         await listedBodiesMeetingBox(ctx, box, {
           limit: 1000,
-          budget: { queries: plan + 2 * 3 + 1, rows: 100_000 },
+          cap: { queries: plan + 2 * 3 + 1, rows: 100_000 },
         }),
       ),
     );
@@ -323,7 +328,8 @@ describe('a coord lookup over the geo index', () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     await t.run(async (ctx) =>
       keysOf(
-        await listedBodiesNearCoord(ctx, { lat: ORIGIN.lat, lng: x0 * 360 - 180 + 0.002 }, 30),
+        (await listedBodiesNearCoord(ctx, { lat: ORIGIN.lat, lng: x0 * 360 - 180 + 0.002 }, 30))
+          .byId,
       ),
     );
     expect(warn.mock.calls.some(([m]) => String(m).includes('stopped early'))).toBe(true);
@@ -351,7 +357,9 @@ describe('a coord lookup over the geo index', () => {
         await ctx.db.delete(row._id);
       }
     });
-    const got = await t.run(async (ctx) => keysOf(await listedBodiesNearCoord(ctx, ORIGIN, 250)));
+    const got = await t.run(async (ctx) =>
+      keysOf((await listedBodiesNearCoord(ctx, ORIGIN, 250)).byId),
+    );
     expect(got).toEqual([first, second]);
   });
 });
@@ -458,18 +466,28 @@ async function spent(ctx: QueryCtx) {
 }
 
 describe('a lookup never throws, however dense the water', () => {
-  test('an overfull column is cut and the finer rungs are still read', async () => {
+  test('an overfull column is cut and every later column is still read', async () => {
     const t = harness();
     // One z12 column (360 / 2^12 = 0.0879° wide): 260 lakes 0.06° wide filed there, all in its west
-    // three quarters, and a pond in its east quarter, filed at z16. The pond's lookup reads the z12
-    // column (overfull: 257 rows, none meeting) before z13 to z16.
+    // three quarters, and a pond filed at z16 in the east column of a ±0.01° box beside them. The box
+    // plans more columns than one wave reads (16), coarse rungs first: the z12 column (overfull: 257
+    // rows, none meeting) falls in the first wave and the pond's in the second, so a read that stopped
+    // at the overfull column's wave would lose the pond.
     const w = 360 / 2 ** 12;
     const west = Math.floor(((ORIGIN.lng + 180) / 360) * 2 ** 12) * w - 180;
     const lakes: WorldBody[] = Array.from({ length: NEAR_COLUMN_ROWS + 4 }, (_, k) => {
       const polygon = ellipse(west + 0.004 + 0.03, ORIGIN.lat + k * 0.000001, 0.03, 0.002, 8);
       return { name: `L${k}`, polygon, bbox: boxOfPolygon(polygon), score: 0.5, active: true };
     });
-    const at = { lat: ORIGIN.lat, lng: west + 0.08 };
+    const box = {
+      minLat: ORIGIN.lat - 0.01,
+      maxLat: ORIGIN.lat + 0.01,
+      minLng: west + 0.065,
+      maxLng: west + 0.085,
+    };
+    const plan = geoColumns(box);
+    expect(plan.length).toBeGreaterThan(16);
+    const at = { lat: ORIGIN.lat, lng: box.maxLng - 0.0008 };
     const pond = ellipse(at.lng, at.lat, 0.0001, 0.0001, 8);
     await writeWorld((fn) => t.run(fn), lakes, NOW, 60);
     const [pondId] = await writeWorld(
@@ -477,13 +495,36 @@ describe('a lookup never throws, however dense the water', () => {
       [{ name: 'Pond', polygon: pond, bbox: boxOfPolygon(pond), score: 0.01, active: false }],
       NOW,
     );
-    const got = await t.run(async (ctx) =>
-      plain(await listedBodiesMeetingBox(ctx, nearBox(at, 30), { limit: 1000 })),
-    );
+    const got = await t.run(async (ctx) => {
+      const r = await listedBodiesMeetingBox(ctx, box, { limit: 1000 });
+      return { ...plain(r), bound: r.bound };
+    });
     expect(got.ids).toEqual([pondId]);
-    // Still partial: the overfull column's unread rows could have met.
+    // Still partial, and by density: the overfull column's unread rows could have met.
     expect(got.truncated).toBe(true);
+    expect(got.bound).toBe('density');
     expect(got.rowsRead).toBe(NEAR_COLUMN_ROWS + 1 + 1);
+  }, 120_000);
+
+  test('a column cut by the budget’s rows binds the transaction, not density', async () => {
+    const t = harness();
+    const area = {
+      minLat: ORIGIN.lat,
+      maxLat: ORIGIN.lat + 0.002,
+      minLng: ORIGIN.lng,
+      maxLng: ORIGIN.lng + 0.002,
+    };
+    await writeWorld((fn) => t.run(fn), pondsOver(area, 100, 4), NOW, 60);
+    // The area lies in one z16 column, the last one the read plans (coarse rungs first).
+    const read = (cap: { queries: number; rows: number }) =>
+      t.run(async (ctx) => {
+        const r = await listedBodiesMeetingBox(ctx, area, { limit: 1000, cap });
+        return { n: r.byId.size, bound: r.bound };
+      });
+    // Fifty rows can't hold the column's hundred: a fresh, larger budget reads on, so a loader
+    // lowers its batch rather than record the lake as partial.
+    expect((await read({ queries: 1_000, rows: 50 })).bound).toBe('transaction');
+    expect(await read({ queries: 1_000, rows: 5_000 })).toEqual({ n: 100, bound: null });
   }, 120_000);
 
   test('a transaction near its limits gets a partial answer, never a throw', async () => {
@@ -538,7 +579,7 @@ describe('a lookup never throws, however dense the water', () => {
       plain(
         await listedBodiesMeetingBox(ctx, nearBox(center), {
           limit: 1000,
-          budget: { queries: 1_000, rows: 3 },
+          cap: { queries: 1_000, rows: 3 },
         }),
       ),
     );

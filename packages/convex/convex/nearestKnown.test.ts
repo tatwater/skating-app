@@ -107,7 +107,7 @@ describe('nearestKnownOf: the nearest listed body within the margin', () => {
     ]);
     const read = await t.run(async (ctx) => {
       const { listedBodiesNearCoord } = await import('./waterBodies');
-      return (await listedBodiesNearCoord(ctx, ASK, NEAREST_KNOWN_MARGIN_M)).size;
+      return (await listedBodiesNearCoord(ctx, ASK, NEAREST_KNOWN_MARGIN_M)).byId.size;
     });
     expect(read).toBe(1);
     expect(await nearest(t)).toBeNull();
