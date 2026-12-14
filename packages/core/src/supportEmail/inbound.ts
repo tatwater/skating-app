@@ -17,7 +17,7 @@ import {
 } from '../textCaps';
 import { cleanBodyText } from './bodyText';
 import { cutUnits } from './cut';
-import { emailText } from './emailText';
+import { emailTextWithin } from './emailText';
 import { cleanMessageId, newestOnce } from './headers';
 import { cutEmailBody, splitQuoted } from './quoted';
 
@@ -80,22 +80,42 @@ export function storedMessageId(raw: string | null | undefined): string | null {
 }
 
 /**
+ * How much text an HTML body's conversion may build before it stops reading
+ * ({@link emailTextWithin}): five times what is kept. The kept body is the first
+ * {@link MAX_INBOUND_BODY_LENGTH} characters of the converted text, and the conversion's text before
+ * any word in them is that word's kept text plus what is later taken out of it — trailing spaces,
+ * blank lines past the first, characters the cleaning step removes; quote marks are added after,
+ * not counted. For a word that would have been kept to be lost, four characters of that would have
+ * to be taken out for every one kept ahead of it, which no person's email does; and it bounds what
+ * the conversion holds (a megabyte of quoted one-character lines needed about 48 MB) to a few
+ * megabytes.
+ */
+export const INBOUND_HTML_TEXT_LIMIT = 5 * MAX_INBOUND_BODY_LENGTH;
+
+/**
  * An email's body as text: its plain `text` when that holds anything but whitespace, else its `html`
- * turned to text ({@link emailText}; HTML itself is never stored). Either takes the body's one
- * cleaning step ({@link cleanBodyText}: line breaks read as LF; controls, bidi controls, the BOM and
- * lone surrogates removed; for HTML, after its references are decoded). Trimmed, then cut to
- * {@link MAX_INBOUND_BODY_LENGTH} from the end, so the quoted tail goes before the new words
- * ({@link cutEmailBody}). `cut` says whether anything was lost. Never throws.
+ * turned to text ({@link emailTextWithin}, within {@link INBOUND_HTML_TEXT_LIMIT}; HTML itself is
+ * never stored). Either takes the body's one cleaning step ({@link cleanBodyText}: line breaks read
+ * as LF; controls, bidi controls, the BOM and lone surrogates removed; for HTML, after its
+ * references are decoded). Trimmed, then cut to {@link MAX_INBOUND_BODY_LENGTH} from the end, so
+ * the quoted tail goes before the new words ({@link cutEmailBody}). `cut` says whether anything was
+ * lost: the cut, or a conversion that stopped before the email's end, even when what it read then
+ * shrank under the cap. Never throws.
  */
 export function inboundBody(parts: { text?: unknown; html?: unknown }): {
   body: string;
   cut: boolean;
 } {
   const text = typeof parts?.text === 'string' ? cleanBodyText(parts.text).trim() : '';
-  const raw =
-    text !== '' ? text : typeof parts?.html === 'string' ? emailText(parts.html).trim() : '';
+  let raw = text;
+  let stopped = false;
+  if (text === '' && typeof parts?.html === 'string') {
+    const converted = emailTextWithin(parts.html, INBOUND_HTML_TEXT_LIMIT);
+    raw = converted.text.trim();
+    stopped = converted.stopped;
+  }
   const { body, cut } = cutEmailBody(raw, MAX_INBOUND_BODY_LENGTH);
-  return { body: cut ? body.trimEnd() : body, cut };
+  return { body: cut ? body.trimEnd() : body, cut: cut || stopped };
 }
 
 /**

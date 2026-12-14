@@ -4,11 +4,12 @@ import { emailText, type ScannedTag, scanTag } from './emailText';
 
 /**
  * `job()`, stopped from outside once it has run `ms`: node's `vm` watchdog thread ends a script
- * that runs past its timeout, functions it calls included. So a scan that never ends fails here
- * with "Script execution timed out" instead of freezing the test worker — the hang this suite was
- * written for (the old attribute loop) is stopped so. It is a backstop, not the proof: V8 can drop
- * the interrupt check from an optimized loop with nothing in it, which the watchdog then cannot
- * stop. The proof is {@link counted}, whose step check throws from inside the loop itself.
+ * that runs past its timeout, functions it calls included, so a scan that never ends fails here with
+ * "Script execution timed out" instead of freezing the test worker. On Node 26.13 it stopped the
+ * review's hang, and a warmed-up stalling loop that keeps reading characters; it did not stop a
+ * warmed-up `scanTag` mutant whose stalling step undoes its own `j++` (the optimized loop then does
+ * nothing at all), which it stopped only under `--no-opt`. So it is a backstop; the proof is
+ * {@link counted}, whose step check throws from inside the loop itself.
  */
 const slot: { job: () => unknown; result: unknown } = { job: () => undefined, result: undefined };
 const context = createContext({ run: () => (slot.result = slot.job()) });
@@ -68,10 +69,11 @@ function oracle(s: string): ScannedTag {
     if (inValue) attrs.set(name, value);
     inValue = false;
   };
-  const result = (end: number, selfClosing: boolean): ScannedTag => ({
+  const result = (end: number, _selfClosing: boolean): ScannedTag => ({
     end,
-    selfClosing,
     classValue: attrs.get('class') ?? null,
+    typeValue: attrs.get('type') ?? null,
+    styleValue: attrs.get('style') ?? null,
   });
   let state: State = 'beforeName';
   let j = 0;
@@ -171,10 +173,31 @@ function oracle(s: string): ScannedTag {
   return result(-1, false);
 }
 
+/** A kept value with a NUL read as a browser reads it. */
+const fffd = (value: string | null) => value?.replaceAll('\0', '\uFFFD') ?? null;
+
 /** `scanTag`'s answer with a NUL read as a browser reads it, to compare with {@link oracle}. */
 const asBrowser = (tag: ScannedTag): ScannedTag => ({
-  ...tag,
-  classValue: tag.classValue?.replaceAll('\0', '�') ?? null,
+  end: tag.end,
+  classValue: fffd(tag.classValue),
+  typeValue: fffd(tag.typeValue),
+  styleValue: fffd(tag.styleValue),
+});
+
+/** Whether two readings of a tag agree on its end and every kept value. */
+const same = (a: ScannedTag, b: ScannedTag) =>
+  a.end === b.end &&
+  a.classValue === b.classValue &&
+  a.typeValue === b.typeValue &&
+  a.styleValue === b.styleValue;
+
+/** A tag reading with no kept value but `values`. */
+const tagOf = (end: number, values: Partial<ScannedTag> = {}): ScannedTag => ({
+  end,
+  classValue: null,
+  typeValue: null,
+  styleValue: null,
+  ...values,
 });
 
 /** What emailText makes of a div with these attributes, words inside it, and words after it. */
@@ -185,11 +208,7 @@ describe('scanTag: the review’s hang, and its neighbors', () => {
     const input = '<div a=b=" > " class=yahoo_quoted>hello</div>';
     // `b="` is an unquoted value, so its `"` opens nothing and the first `>` ends the tag.
     expect(bounded(() => emailText(input), 2_000)).toBe('" class=yahoo_quoted>hello');
-    expect(counted(input.toLowerCase(), 4)).toEqual({
-      end: 11,
-      selfClosing: false,
-      classValue: null,
-    });
+    expect(counted(input.toLowerCase(), 4)).toEqual(tagOf(11));
   });
 
   it('reads a quote as opening a value only where a value may start', () => {
@@ -224,9 +243,9 @@ describe('scanTag: the review’s hang, and its neighbors', () => {
     expect(wrapped(' class= ')).toBe('w\nafter');
     expect(wrapped(' class class=yahoo_quoted')).toBe('w\nafter');
     expect(wrapped(' class/class=yahoo_quoted')).toBe('w\nafter');
-    expect(counted(' class')).toEqual({ end: -1, selfClosing: false, classValue: null });
-    expect(counted(' class=>')).toEqual({ end: 7, selfClosing: false, classValue: '' });
-    expect(counted(' class/>')).toEqual({ end: 7, selfClosing: true, classValue: '' });
+    expect(counted(' class')).toEqual(tagOf(-1));
+    expect(counted(' class=>')).toEqual(tagOf(7, { classValue: '' }));
+    expect(counted(' class/>')).toEqual(tagOf(7, { classValue: '' }));
   });
 
   it('keeps `>`, `<` and `/` inside a quoted value, and `/` inside an unquoted one', () => {
@@ -238,13 +257,23 @@ describe('scanTag: the review’s hang, and its neighbors', () => {
     expect(wrapped(' / / class=yahoo_quoted')).toBe('> w\nafter');
   });
 
-  it('reads `/>` as self-closing only where HTML does', () => {
-    expect(counted(' a="b"/>').selfClosing).toBe(true);
-    expect(counted(' a=b/>').selfClosing).toBe(false);
-    expect(counted(' a / >').selfClosing).toBe(false);
+  it('reads a `/` as part of an unquoted value, and closes a foreign element at any `/>`', () => {
+    expect(counted(' a=b/>')).toEqual(tagOf(5));
+    expect(counted(' class=b/>')).toEqual(tagOf(9, { classValue: 'b/' }));
     expect(bounded(() => emailText('a<svg a="b"/>b'), 2_000)).toBe('ab');
-    // `b/` is the value, so this `<svg>` stays open and hides the rest, as in a browser.
-    expect(bounded(() => emailText('a<svg a=b/>b'), 2_000)).toBe('a');
+    // `b/` is the value, and a browser leaves this `<svg>` open; read as closed, the words show.
+    expect(bounded(() => emailText('a<svg a=b/>b'), 2_000)).toBe('ab');
+  });
+
+  it('keeps the first class, type and style, each in one pass', () => {
+    const all = ' type=cite style="border:none" class=q>';
+    expect(counted(all)).toEqual(
+      tagOf(all.length - 1, { classValue: 'q', typeValue: 'cite', styleValue: 'border:none' }),
+    );
+    const twice = ' style=a style=b type type=x>';
+    expect(counted(twice)).toEqual(tagOf(twice.length - 1, { typeValue: '', styleValue: 'a' }));
+    const near = ' typex=1 styles=2 classy=3 typ=4>';
+    expect(counted(near)).toEqual(tagOf(near.length - 1));
   });
 
   it('treats NUL and control characters as characters of a name or value, never as space', () => {
@@ -257,8 +286,8 @@ describe('scanTag: the review’s hang, and its neighbors', () => {
   });
 
   it('reads the class of a tag scanned from any index, the end of the email included', () => {
-    expect(counted('', 0)).toEqual({ end: -1, selfClosing: false, classValue: null });
-    expect(counted('<div>', 5)).toEqual({ end: -1, selfClosing: false, classValue: null });
+    expect(counted('', 0)).toEqual(tagOf(-1));
+    expect(counted('<div>', 5)).toEqual(tagOf(-1));
     expect(counted('<div class=x>', 4).classValue).toBe('x');
   });
 });
@@ -280,72 +309,77 @@ describe('scanTag’s shape', () => {
 
 describe('scanTag on every short string', () => {
   /**
-   * Every character class its steps branch on, and a few that are "anything else" to it: `class`
-   * as one symbol (so it can be spelled in any position), and `clas`, a name that is nearly it.
+   * One symbol for each way its steps branch: `class` (spelled as one symbol, so it can sit in any
+   * position), an ordinary character, and `=`, both quotes, a space, `>` and `/`. LF and tab take
+   * the space's path, and `<`, NUL and every other character the ordinary one's.
    */
-  const ALPHABET = ['class', 'clas', 'x', '<', '\0', '=', '"', "'", ' ', '\n', '>', '/'];
-  /** How many strings of at most `n` symbols the alphabet spells, the empty string included. */
-  const strings = (n: number) => (ALPHABET.length ** (n + 1) - 1) / (ALPHABET.length - 1);
+  const STEPS = ['class', 'x', '=', '"', "'", ' ', '>', '/'];
+  /**
+   * For the comparison with the standard, every kept name and the characters a browser reads
+   * differently from an ordinary one in some state (`<`, NUL, LF), as well.
+   */
+  const NAMES = ['class', 'style', 'type', 'x', '<', '\0', '=', '"', "'", ' ', '\n', '>', '/'];
+  /** How many strings of at most `n` symbols an alphabet spells, the empty string included. */
+  const strings = (alphabet: readonly string[], n: number) =>
+    (alphabet.length ** (n + 1) - 1) / (alphabet.length - 1);
 
   /** Calls `check` on every string of at most `max` symbols; returns how many it checked. */
-  function everyString(max: number, check: (s: string) => void): number {
+  function everyString(alphabet: readonly string[], max: number, check: (s: string) => void) {
     let count = 0;
     const visit = (s: string, symbols: number) => {
       check(s);
       count++;
-      if (symbols < max) for (const a of ALPHABET) visit(s + a, symbols + 1);
+      if (symbols < max) for (const a of alphabet) visit(s + a, symbols + 1);
     };
     visit('', 0);
     return count;
   }
 
   /** `strings(n)`, for a test's name. */
-  const all = (n: number) =>
-    `all ${strings(n).toLocaleString('en-US')} strings of up to ${n} symbols`;
+  const all = (alphabet: readonly string[], n: number) =>
+    `all ${strings(alphabet, n).toLocaleString('en-US')} strings of up to ${n} symbols`;
 
-  it(`takes one step per character and stops, on ${all(6)}`, () => {
-    expect(bounded(() => everyString(6, (s) => counted(s)), 15_000)).toBe(strings(6));
+  it(`takes one step per character and stops, on ${all(STEPS, 6)}`, () => {
+    const checked = bounded(() => everyString(STEPS, 6, (s) => counted(s)), 15_000);
+    expect(checked).toBe(strings(STEPS, 6));
   });
 
-  it(`reads what the standard reads, on ${all(5)}`, () => {
+  it(`reads what the standard reads, on ${all(NAMES, 5)}`, () => {
     const checked = bounded(
       () =>
-        everyString(5, (s) => {
+        everyString(NAMES, 5, (s) => {
           const tag = counted(s);
-          const got = asBrowser(tag);
           const want = oracle(s);
-          if (
-            got.end !== want.end ||
-            got.selfClosing !== want.selfClosing ||
-            got.classValue !== want.classValue
-          ) {
+          if (!same(asBrowser(tag), want)) {
             throw new Error(
-              `${JSON.stringify(s)}: ${JSON.stringify(got)}, not ${JSON.stringify(want)}`,
+              `${JSON.stringify(s)}: ${JSON.stringify(tag)}, not ${JSON.stringify(want)}`,
             );
           }
           // Whatever follows a tag's `>` is not the tag's.
-          if (tag.end >= 0 && tag.end < s.length - 1) {
-            const cut = scanTag(s.slice(0, tag.end + 1), 0);
-            if (cut.classValue !== tag.classValue || cut.selfClosing !== tag.selfClosing) {
-              throw new Error(`${JSON.stringify(s)} read past its end`);
-            }
+          if (
+            tag.end >= 0 &&
+            tag.end < s.length - 1 &&
+            !same(scanTag(s.slice(0, tag.end + 1), 0), tag)
+          ) {
+            throw new Error(`${JSON.stringify(s)} read past its end`);
           }
         }),
       15_000,
     );
-    expect(checked).toBe(strings(5));
+    expect(checked).toBe(strings(NAMES, 5));
   });
 
-  it(`and emailText ends on ${all(4)}, as a div’s attributes`, () => {
+  it(`and emailText ends on ${all(STEPS, 5)}, as a div's or a blockquote's attributes`, () => {
     const checked = bounded(
       () =>
-        everyString(4, (s) => {
+        everyString(STEPS, 5, (s) => {
           emailText(`<div${s}>w</div>a`);
-          emailText(`<div ${s}`);
+          emailText(`<blockquote${s}>w</blockquote>a`);
+          emailText(`<svg${s}>w<div>a</div>`);
         }),
       15_000,
     );
-    expect(checked).toBe(strings(4));
+    expect(checked).toBe(strings(STEPS, 5));
   });
 });
 

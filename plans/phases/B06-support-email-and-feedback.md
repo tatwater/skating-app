@@ -1126,6 +1126,21 @@ one reader (`scanTag`, the HTML tokenizer's own states), and the rule is that ev
 untrusted text advances on every step; its test runs every short attribute string over the
 characters it branches on, counting its steps.
 
+**Its review before push, 2026-12-14,** found four more. Reading `/>` as the tokenizer does made
+`<svg width=16 height=16/>`, which is valid HTML, an open `<svg>` that hid the rest of the email; a
+`/` just before an svg's or a math's `>` closes it again, erring toward showing words, and the start
+tags and the `</p>` and `</br>` that end foreign content in a browser end it here. Gmail's and Apple
+Mail's Indent wrap a person's own words in a `<blockquote>`; one that declares `border: none` is no
+quote unless it has `type=cite` or a `gmail_quote` class, and a quote's close pops only a quote.
+`inboundBody` converts at most five body caps of text and says it cut whenever it stopped (the worst
+case, 1 MB of quoted `<pre>` lines, needed a 40 MB heap and now needs 8 MB; at 4 MB, 192 MB and now
+12 MB). `parse5` is now a test dependency: a property test holds `scanTag` to its tokenizer and the
+words shown to its tree, for the documents its comment lists. Two differences are known limits:
+character references inside attribute values are not decoded (so `class="yahoo&#95;quoted"` is not a
+wrapper, erring toward showing), and quote depth follows `<blockquote>` tags, not the open-element
+stack, so in malformed mail where an ancestor's end tag would close a quote in a browser, later
+words can be marked quoted (they stay in the body, behind the fold).
+
 // B06: the erase (`eraseTicketsOf`) still pages a ticket's messages by count, sized for notes and
 replies. B06-4, which writes the first emailed messages onto app tickets, re-bounds that page by
 what a message can weigh and proves it on a backend.

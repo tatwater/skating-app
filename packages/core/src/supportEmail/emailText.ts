@@ -6,11 +6,18 @@
  * is gone — so the result is shown as text, and a `<b>` in it is just four characters.
  *
  * **Every loop over the email advances on every step.** Its input is anyone's bytes, so no loop
- * here may have a step that leaves its index where it was: each one moves forward by at least one
- * or exits, and where a loop reads character by character (a tag's attributes, {@link scanTag}) it
- * is a single `for` whose index only its header moves. A tag's attributes have one reader, so the
- * tag's end and its class are never two readings that can disagree. Its tests run every short
- * attribute string over the characters it branches on and count its steps.
+ * here may have a step that leaves its index where it was: each step moves forward by at least one
+ * or exits. The main scan's steps each move past the `<` they start at; the tag-name loop and the
+ * trailing-newline count in `push` are `while`s that move one character a step and stop at the end;
+ * `push`'s walk over its lines moves past each newline it finds and stops at the last; and the one
+ * loop that reads a tag's attributes ({@link scanTag}) is a single `for` whose index only its
+ * header moves. A tag's attributes have one reader, so the tag's end and its attributes are never
+ * two readings that can disagree. Its tests run every short attribute string over the characters
+ * it branches on and count its steps.
+ *
+ * **What it builds is bounded too.** {@link emailTextWithin} stops reading once its text reaches a
+ * caller's limit and says so, so every array it keeps (its parts, and one entry per line) is bounded
+ * by that limit, not by the email; {@link emailText} is the same with no limit.
  *
  * **Quoted history keeps its marks.** A reply's HTML marks the thread it quotes with a
  * `<blockquote>`, where its text part would put `> ` before each line; read naively, the HTML loses
@@ -22,6 +29,7 @@
  */
 
 import { cleanBodyText } from './bodyText';
+import { cutUnits, unitCap } from './cut';
 import { decodeEntities } from './entities';
 
 /** Elements whose content is raw text up to their closing tag; unclosed, the rest of the email is theirs. */
@@ -30,8 +38,86 @@ const RAW_TEXT = new Set(['script', 'style', 'title']);
 /** Elements whose content is parsed but never shown; unclosed, the rest of the email is theirs. */
 const HIDDEN = new Set(['template', 'noscript', 'svg', 'math']);
 
-/** Foreign elements, where `/>` really does close the tag (`<svg/>` hides nothing after it). */
+/**
+ * Foreign elements, where `/>` really does close the tag (`<svg/>` hides nothing after it). Read
+ * here as a `/` just before the tag's `>`, so `<svg width=16/>` closes too: a browser reads `16/`
+ * as the value and leaves the `<svg>` open, but that errs toward hiding a person's words, and this
+ * errs toward showing them.
+ */
 const FOREIGN = new Set(['svg', 'math']);
+
+/**
+ * The HTML start tags that end foreign content, as in a browser: inside an `<svg>` or `<math>` (but
+ * not inside one of its {@link INTEGRATION_POINTS}), one of these closes every open foreign element
+ * and is then read as HTML, so `<svg><div>words</div>` shows `words`; so do the end tags `</p>`
+ * and `</br>`. (`<font>` is one too when it has a `color`, `face` or `size`; it is left out, so its
+ * words stay hidden, erring that way.)
+ */
+const BREAKOUT = new Set([
+  'b',
+  'big',
+  'blockquote',
+  'body',
+  'br',
+  'center',
+  'code',
+  'dd',
+  'div',
+  'dl',
+  'dt',
+  'em',
+  'embed',
+  'h1',
+  'h2',
+  'h3',
+  'h4',
+  'h5',
+  'h6',
+  'head',
+  'hr',
+  'i',
+  'img',
+  'li',
+  'listing',
+  'menu',
+  'meta',
+  'nobr',
+  'ol',
+  'p',
+  'pre',
+  'ruby',
+  's',
+  'small',
+  'span',
+  'strong',
+  'strike',
+  'sub',
+  'sup',
+  'table',
+  'tt',
+  'u',
+  'ul',
+  'var',
+]);
+
+/**
+ * The foreign elements whose content a browser parses as HTML, each with the root it counts under
+ * (an `<mi>` inside an `<svg>` is only an SVG element), inside which a {@link BREAKOUT} tag ends
+ * nothing: SVG's `desc` and `foreignObject`, MathML's text elements and `annotation-xml`. (A
+ * browser counts `annotation-xml` only with an HTML `encoding`; counting it always errs toward
+ * hiding.) SVG's `title` is one too; here it is raw text, skipped to its close, so nothing inside it
+ * is a tag.
+ */
+const INTEGRATION_POINTS = new Map([
+  ['desc', 'svg'],
+  ['foreignobject', 'svg'],
+  ['mi', 'math'],
+  ['mo', 'math'],
+  ['mn', 'math'],
+  ['ms', 'math'],
+  ['mtext', 'math'],
+  ['annotation-xml', 'math'],
+]);
 
 /** The tags that may sit in `<head>`; any other tag ends it, as a browser's parser does. */
 const HEAD_CONTENT = new Set([
@@ -166,13 +252,18 @@ function closingTag(lower: string, name: string, from: number): number {
 export interface ScannedTag {
   /** The index of the `>` that ends the tag, or -1 when the email ends first. */
   end: number;
-  /** Whether the tag ends `/>` as HTML reads it (`<svg/>`, `<svg a="b"/>`; not `<svg a=b/>`). */
-  selfClosing: boolean;
   /** The value of the tag's first `class` attribute: `''` when it is given none, `null` with none. */
   classValue: string | null;
+  /** The value of its first `type` attribute, the same way. */
+  typeValue: string | null;
+  /** The value of its first `style` attribute, the same way. */
+  styleValue: string | null;
 }
 
-// The HTML tokenizer's attribute states (WHATWG HTML §13.2.5.32–40), one number each.
+// The HTML tokenizer's attribute states (WHATWG HTML §13.2.5.32–40), one number each. Its "after
+// attribute value (quoted)" and "self-closing start tag" states read every character as "before
+// attribute name" does except a `>`, which ends the tag in all three; nothing here reads the
+// self-closing flag, so they are that one state.
 const BEFORE_NAME = 0;
 const NAME = 1;
 const AFTER_NAME = 2;
@@ -180,22 +271,32 @@ const BEFORE_VALUE = 3;
 const DOUBLE_QUOTED = 4;
 const SINGLE_QUOTED = 5;
 const UNQUOTED = 6;
-const AFTER_QUOTED = 7;
-const SELF_CLOSING = 8;
+
+/** No attribute {@link scanTag} keeps. */
+const NONE = -1;
+/** The attributes {@link scanTag} keeps, by their index in its `found`. */
+const CLASS = 0;
+const TYPE = 1;
+const STYLE = 2;
+type Kept = typeof CLASS | typeof TYPE | typeof STYLE;
 
 /**
  * **One tag's attributes, read once, as a browser reads them** — the only reader of a tag's
- * attributes here, so where a tag ends and what its class is can never disagree. `lower` is the
- * lowercased email and `from` the index just past the tag's name. A quote opens a value only where
- * a value may start (after a name's `=`, past any whitespace), so `a=b="` is the value `b="` and
- * opens nothing, and a `>` inside a quoted value does not end the tag. Only the first `class`
- * attribute counts, as in HTML.
+ * attributes here, so where a tag ends and what its attributes are can never disagree. `lower` is
+ * the lowercased email and `from` the index just past the tag's name. A quote opens a value only
+ * where a value may start (after a name's `=`, past any whitespace), so `a=b="` is the value `b="`
+ * and opens nothing, and a `>` inside a quoted value does not end the tag. It keeps the first
+ * `class`, `type` and `style` (only the first of a name counts, as in HTML), lowercased.
+ *
+ * Two known differences from a browser, both erring toward showing a person's words: character
+ * references inside a value are not decoded (`class="yahoo&#95;quoted"` is not Yahoo's class), and a
+ * NUL is kept where a browser reads U+FFFD (so it never matches a name or class either way).
  *
  * **Total and linear on any string, by its shape:** a single `for` loop whose index only its own
  * header moves, one character per step, with no loop inside it; every step either returns or
  * reads the next character (the tokenizer's "reconsume" is written out as the state it lands in, so
- * no step ever reads a character twice). Each character is one step, and the one `slice` (the class
- * value) happens once per tag.
+ * no step ever reads a character twice). Each character is one step, and each kept value is one
+ * `slice`, at most three per tag.
  *
  * Exported for its tests only (the folder's index does not export it), and `onStep` is theirs too:
  * called with each index the loop reads, so a test can count the steps and stop a scan that stalls.
@@ -203,25 +304,39 @@ const SELF_CLOSING = 8;
 export function scanTag(lower: string, from: number, onStep?: (at: number) => void): ScannedTag {
   let state = BEFORE_NAME;
   let start = 0; // where the name or value being read began
-  let classValue: string | null = null;
-  let valueIsClass = false; // whether the value about to be read, or being read, is the class's
+  const found: [string | null, string | null, string | null] = [null, null, null];
+  let reading: Kept | typeof NONE = NONE; // the kept attribute whose value is next, or being read
   const endName = (at: number) => {
-    if (classValue === null && at - start === 'class'.length && lower.startsWith('class', start)) {
-      classValue = '';
-      valueIsClass = true;
-    }
+    const length = at - start;
+    const kept =
+      length === 5 && lower.startsWith('class', start)
+        ? CLASS
+        : length === 4 && lower.startsWith('type', start)
+          ? TYPE
+          : length === 5 && lower.startsWith('style', start)
+            ? STYLE
+            : NONE;
+    // A name seen before is a duplicate, which HTML drops with its value.
+    reading = kept !== NONE && found[kept] === null ? kept : NONE;
+    if (reading !== NONE) found[reading] = '';
   };
   const endValue = (at: number) => {
-    if (valueIsClass) classValue = lower.slice(start, at);
-    valueIsClass = false;
+    if (reading !== NONE) found[reading] = lower.slice(start, at);
+    reading = NONE;
   };
+  const result = (end: number): ScannedTag => ({
+    end,
+    classValue: found[CLASS],
+    typeValue: found[TYPE],
+    styleValue: found[STYLE],
+  });
   for (let j = from; j < lower.length; j++) {
     onStep?.(j);
     const c = lower.charCodeAt(j);
     if (state === DOUBLE_QUOTED || state === SINGLE_QUOTED) {
       if (c === (state === DOUBLE_QUOTED ? DOUBLE_QUOTE : SINGLE_QUOTE)) {
         endValue(j);
-        state = AFTER_QUOTED;
+        state = BEFORE_NAME;
       }
       continue;
     }
@@ -229,13 +344,13 @@ export function scanTag(lower: string, from: number, onStep?: (at: number) => vo
     if (c === GT) {
       if (state === NAME) endName(j);
       else if (state === UNQUOTED) endValue(j);
-      return { end: j, selfClosing: state === SELF_CLOSING, classValue };
+      return result(j);
     }
     const space = isHtmlSpace(c);
     if (state === NAME) {
       if (space || c === SLASH || c === EQUALS) {
         endName(j);
-        state = space ? AFTER_NAME : c === SLASH ? SELF_CLOSING : BEFORE_VALUE;
+        state = space ? AFTER_NAME : c === SLASH ? BEFORE_NAME : BEFORE_VALUE;
       }
     } else if (state === UNQUOTED) {
       if (space) {
@@ -252,24 +367,64 @@ export function scanTag(lower: string, from: number, onStep?: (at: number) => vo
       }
     } else if (state === AFTER_NAME && (space || c === EQUALS)) {
       if (!space) state = BEFORE_VALUE;
-    } else if (space) {
-      // Before a name, after a quoted value, or after a `/` no `>` followed.
+    } else if (space || c === SLASH) {
+      // Before a name, after a quoted value, or after a `/`.
       state = BEFORE_NAME;
-    } else if (c === SLASH) {
-      state = SELF_CLOSING;
     } else {
       // Anything else starts a name, `=`, quotes and `<` included, as HTML has it.
       state = NAME;
       start = j;
-      valueIsClass = false;
+      reading = NONE;
     }
   }
-  return { end: -1, selfClosing: false, classValue };
+  return result(-1);
 }
 
-/** Whether a tag's class value (from {@link scanTag}) names a {@link QUOTE_WRAPPER_CLASSES} class. */
+/** Whether a tag's class value (from {@link scanTag}) holds the class `name`. */
+function hasClassName(classValue: string | null, name: string): boolean {
+  return classValue?.split(HTML_SPACES).includes(name) ?? false;
+}
+
+/** Whether a tag's class value names a {@link QUOTE_WRAPPER_CLASSES} class. */
 function isQuoteWrapper(classValue: string | null): boolean {
   return classValue?.split(HTML_SPACES).some((c) => QUOTE_WRAPPER_CLASSES.has(c)) ?? false;
+}
+
+/** Whether a `style` value declares `border: none`, among any other declarations, in any case. */
+function declaresNoBorder(style: string | null): boolean {
+  return (
+    style?.split(';').some((declaration) => {
+      const colon = declaration.indexOf(':');
+      return (
+        colon >= 0 &&
+        declaration.slice(0, colon).trim() === 'border' &&
+        declaration.slice(colon + 1).trim() === 'none'
+      );
+    }) ?? false
+  );
+}
+
+/**
+ * Whether a `<blockquote>` holds quoted history. Gmail's and Apple Mail's "Indent" write a
+ * blockquote styled `border: none` around the person's **own** words; that is no quote, unless it
+ * also says it is one (`type=cite`, Apple's, or Gmail's `gmail_quote` class). Every other
+ * blockquote is.
+ */
+function isQuoteBlock(tag: ScannedTag): boolean {
+  return (
+    tag.typeValue === 'cite' ||
+    hasClassName(tag.classValue, 'gmail_quote') ||
+    !declaresNoBorder(tag.styleValue)
+  );
+}
+
+/**
+ * The quote depth of line `k`, 0 through {@link MAX_QUOTE_DEPTH}: a line with no words (-1), or
+ * with no entry at all, is at 0, so a misaligned line can never take an `undefined` prefix.
+ * Exported for its tests only.
+ */
+export function lineDepth(lineDepths: readonly number[], k: number): number {
+  return Math.min(Math.max(0, lineDepths[k] ?? 0), MAX_QUOTE_DEPTH);
 }
 
 /** Every control character but LF and tab, which the text keeps (removed again after decoding). */
@@ -287,19 +442,23 @@ const HTML_SPACES = /[\t\n ]+/g;
  * become line breaks (a paragraph, a heading, a list or a table stands apart by a blank line), table
  * cells a space; every other tag is dropped, its text kept. The head ends at its close, at any tag
  * that can't sit in a head, or at its first text that is more than whitespace — those words are the
- * body's, as a browser shows them. In the text, control characters other than LF and tab are
- * removed, whitespace collapses as a browser collapses it (except inside `<pre>`), and then character
+ * body's, as a browser shows them; and an `<svg>` or `<math>` ends at an HTML tag that a browser
+ * ends it at ({@link BREAKOUT}). In the text, control characters other than LF and tab are removed,
+ * whitespace collapses as a browser collapses it (except inside `<pre>`), and then character
  * references are decoded (see `decodeEntities`). Then the whole takes the body's one cleaning step
  * (`cleanBodyText`), so nothing a reference decoded to can reorder or corrupt what staff read. Last,
  * every line is trimmed, runs of blank lines collapse to one, and the whole is trimmed.
  *
- * **Quotes.** A `<blockquote>`, or a div of a {@link QUOTE_WRAPPER_CLASSES} class, is a quote, and
- * quotes nest. A line's depth is how many quotes hold its words — the fewest, should a line hold
- * words from two depths, so a person's words never take a quote's mark; a blank line's, the shallower
- * of the lines with words around it. A line with words is prefixed `> ` per level, at most
- * {@link MAX_QUOTE_DEPTH}; a blank line inside a quote becomes its bare `>` marks (`>`, `> >`), as a
- * text part writes it. A quote opened or closed where nothing is shown (in a `<head>` or a hidden
- * element) changes nothing, and an unclosed one runs to the end, as it does in a browser.
+ * **Quotes.** A `<blockquote>` (but not an editor's indent, see {@link isQuoteBlock}), or a div of a
+ * {@link QUOTE_WRAPPER_CLASSES} class, is a quote, and quotes nest. A line's depth is how many
+ * quotes hold its words — the fewest, should a line hold words from two depths, so a person's words
+ * never take a quote's mark; a blank line's, the shallower of the lines with words around it. A line
+ * with words is prefixed `> ` per level, at most {@link MAX_QUOTE_DEPTH}; a blank line inside a quote
+ * becomes its bare `>` marks (`>`, `> >`), as a text part writes it. A quote opened or closed where
+ * nothing is shown (in a `<head>` or a hidden element) changes nothing, and an unclosed one runs to
+ * the end, as it does in a browser. Depth follows the quote tags alone, not the elements open around
+ * them: in malformed mail where a browser would end a quote at an ancestor's close tag, later words
+ * here can stay marked (they stay in the body, behind the fold).
  *
  * Total and linear on any string. Without its quote prefixes, never longer than its input; so with
  * them, never longer than its input plus `2 × MAX_QUOTE_DEPTH` per line. A tag, comment or raw-text
@@ -307,34 +466,61 @@ const HTML_SPACES = /[\t\n ]+/g;
  * `<script` is never followed by its content in the result.
  */
 export function emailText(input: string): string {
-  if (typeof input !== 'string') return '';
+  return emailTextWithin(input, Number.POSITIVE_INFINITY).text;
+}
+
+/**
+ * {@link emailText}, reading only until its text (before quote marks are added) reaches `limit`
+ * UTF-16 units: then it stops, and `stopped` says some text was left unread. The text is what
+ * `emailText` would make of the email cut at that point, so it holds at most `limit` units and
+ * `limit + 1` lines, plus the quote marks (at most `2 × MAX_QUOTE_DEPTH` per line); and so does
+ * every array it builds on the way. A `limit` that is negative or not a number is 0.
+ */
+export function emailTextWithin(input: string, limit: number): { text: string; stopped: boolean } {
+  if (typeof input !== 'string') return { text: '', stopped: false };
+  const budget = unitCap(limit);
   // A browser reads CR and CRLF as LF, and a form feed as a space; so does every step below.
   const html = input.replace(/\r\n?/g, '\n').replace(/\f/g, ' ');
   const lower = asciiLower(html);
   const parts: string[] = [];
+  let produced = 0; // units in `parts`
+  let stopped = false;
   let newlines = 1; // trailing newlines in `parts`; the start counts as a line's start
   let lastIsSpace = false;
   let inHead = false;
   let pre = 0;
   const hidden = new Map<string, number>();
   let hiddenDepth = 0;
-  // Quotes: open `<blockquote>`s, and the div depths at which each open wrapper div began.
+  // Inside `<svg>`/`<math>`: which of the two opened first, and how many of its integration points
+  // are open, where a breakout ends nothing.
+  let root = '';
+  let integration = 0;
+  // Quotes: the shown `<blockquote>`s open, and the counts at which each one that is a quote opened;
+  // the div depths at which each open wrapper div began.
   let blockquotes = 0;
+  const quoteBlocks: number[] = [];
   let divs = 0;
   const wrappers: number[] = [];
   // Per line of `parts`, the fewest quotes holding words on it; -1 while it has none.
   const lineDepths: number[] = [-1];
 
   const shown = () => !inHead && hiddenDepth === 0;
-  const push = (s: string) => {
+  const foreign = () => (hidden.get('svg') ?? 0) + (hidden.get('math') ?? 0);
+  const push = (whole: string) => {
+    let s = whole;
+    if (s.length > budget - produced) {
+      s = cutUnits(s, budget - produced);
+      stopped = true;
+    }
     if (s === '') return;
     parts.push(s);
-    const depth = blockquotes + wrappers.length;
+    produced += s.length;
+    const depth = quoteBlocks.length + wrappers.length;
     for (let from = 0; ; ) {
       const nl = s.indexOf('\n', from);
       const end = nl < 0 ? s.length : nl;
       const line = lineDepths.length - 1;
-      const had = lineDepths[line] as number;
+      const had = lineDepths[line] as number; // never empty: it starts with one line
       if (end > from) lineDepths[line] = had < 0 ? depth : Math.min(had, depth);
       if (nl < 0) break;
       lineDepths.push(-1);
@@ -358,6 +544,12 @@ export function emailText(input: string): string {
     if (collapsed.startsWith(' ') && (lastIsSpace || newlines > 0)) collapsed = collapsed.slice(1);
     push(decodeEntities(collapsed));
   };
+  // A breakout: a browser closes every open foreign element and reads the tag as HTML.
+  const breakOut = () => {
+    hiddenDepth -= foreign();
+    hidden.set('svg', 0);
+    hidden.set('math', 0);
+  };
   const breakTo = (count: number) => {
     if (shown() && newlines < count) push('\n'.repeat(count - newlines));
   };
@@ -370,11 +562,11 @@ export function emailText(input: string): string {
   };
 
   let i = 0;
-  while (i < html.length) {
+  while (i < html.length && !stopped) {
     const lt = html.indexOf('<', i);
     const stop = lt < 0 ? html.length : lt;
     if (stop > i) text(html.slice(i, stop));
-    if (lt < 0) break;
+    if (lt < 0 || stopped) break;
     i = lt;
     const next = html.charCodeAt(i + 1);
 
@@ -416,26 +608,35 @@ export function emailText(input: string): string {
     const tag = scanTag(lower, nameEnd);
     if (tag.end < 0) break;
     i = tag.end + 1;
+    const selfClosed = lower.charCodeAt(tag.end - 1) === SLASH;
 
     if (closing) {
+      if (integration === 0 && foreign() > 0 && (name === 'p' || name === 'br')) breakOut();
       if (name === 'head') inHead = false;
       else if (name === 'pre') pre = Math.max(0, pre - 1);
+      else if (integration > 0 && INTEGRATION_POINTS.get(name) === root) integration--;
       const depth = hidden.get(name) ?? 0;
       if (depth > 0) {
         hidden.set(name, depth - 1);
         hiddenDepth--;
+        if (foreign() === 0) integration = 0;
         continue;
       }
       blockFor(name);
       if (!shown()) continue;
-      if (name === 'blockquote') blockquotes = Math.max(0, blockquotes - 1);
-      else if (name === 'div') {
+      if (name === 'blockquote') {
+        if (quoteBlocks[quoteBlocks.length - 1] === blockquotes) quoteBlocks.pop();
+        blockquotes = Math.max(0, blockquotes - 1);
+      } else if (name === 'div') {
         if (wrappers[wrappers.length - 1] === divs) wrappers.pop();
         divs = Math.max(0, divs - 1);
       }
       continue;
     }
 
+    const inForeign = foreign() > 0;
+    if (inForeign && integration === 0 && BREAKOUT.has(name)) breakOut();
+    else if (inForeign && INTEGRATION_POINTS.get(name) === root && !selfClosed) integration++;
     if (inHead && !HEAD_CONTENT.has(name)) inHead = false;
     if (RAW_TEXT.has(name)) {
       const close = closingTag(lower, name, i);
@@ -450,7 +651,8 @@ export function emailText(input: string): string {
       continue;
     }
     if (HIDDEN.has(name)) {
-      if (FOREIGN.has(name) && tag.selfClosing) continue;
+      if (FOREIGN.has(name) && selfClosed) continue;
+      if (FOREIGN.has(name) && !inForeign) root = name;
       hidden.set(name, (hidden.get(name) ?? 0) + 1);
       hiddenDepth++;
       continue;
@@ -458,8 +660,10 @@ export function emailText(input: string): string {
     if (name === 'pre') pre++;
     blockFor(name);
     if (!shown()) continue;
-    if (name === 'blockquote') blockquotes++;
-    else if (name === 'div') {
+    if (name === 'blockquote') {
+      blockquotes++;
+      if (isQuoteBlock(tag)) quoteBlocks.push(blockquotes);
+    } else if (name === 'div') {
       divs++;
       if (isQuoteWrapper(tag.classValue)) wrappers.push(divs);
     }
@@ -471,12 +675,11 @@ export function emailText(input: string): string {
   const lines = cleanBodyText(parts.join(''))
     .split('\n')
     .map((line) => line.trim());
-  const depthOf = (k: number) => Math.min(Math.max(0, lineDepths[k] as number), MAX_QUOTE_DEPTH);
   // below[k]: the depth of the first line with words after line k, 0 when there is none.
   const below: number[] = new Array(lines.length);
   for (let k = lines.length - 1, next = 0; k >= 0; k--) {
     below[k] = next;
-    if (lines[k] !== '') next = depthOf(k);
+    if (lines[k] !== '') next = lineDepth(lineDepths, k);
   }
   const kept: string[] = [];
   let above = 0; // the depth of the last line with words
@@ -484,7 +687,7 @@ export function emailText(input: string): string {
   for (let k = 0; k < lines.length; k++) {
     const t = lines[k] as string;
     if (t !== '') {
-      above = depthOf(k);
+      above = lineDepth(lineDepths, k);
       kept.push(`${QUOTE_PREFIXES[above] as string}${t}`);
       blank = false;
     } else if (!blank) {
@@ -492,5 +695,5 @@ export function emailText(input: string): string {
       blank = true;
     }
   }
-  return kept.join('\n').trim();
+  return { text: kept.join('\n').trim(), stopped };
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { emailText } from './emailText';
+import { emailText, emailTextWithin, lineDepth, MAX_QUOTE_DEPTH } from './emailText';
 import { decodeEntities } from './entities';
 
 /** A Gmail message's HTML part, as Gmail writes it. */
@@ -93,7 +93,8 @@ describe('emailText: what is removed with its content', () => {
     expect(emailText('a<svg><svg></svg>hidden</svg>b')).toBe('ab');
     expect(emailText('a<svg><script>x</script></svg>b')).toBe('ab');
     expect(emailText('a</svg>b')).toBe('ab');
-    expect(emailText('a<svg><br><p>x</p></svg>b')).toBe('ab');
+    expect(emailText('a<svg><g><path/>x</g></svg>b')).toBe('ab');
+    expect(emailText('a<math><mrow>x</mrow></math>b')).toBe('ab');
   });
 
   it('ends the head at its close, any body tag, or its first words, as a browser does', () => {
@@ -189,6 +190,107 @@ describe('emailText: text and characters', () => {
     expect(emailText(' \n\t ')).toBe('');
     expect(emailText('<p> </p>')).toBe('');
     expect(emailText(undefined as unknown as string)).toBe('');
+  });
+});
+
+describe('emailText: svg and math, as a browser ends them', () => {
+  it('reads a `/` before the `>` as closing an svg or a math, so the words after it show', () => {
+    expect(
+      emailText(
+        '<div>Hi</div><svg width=16 height=16/><div>The ice by the launch is cracked.</div>',
+      ),
+    ).toBe('Hi\nThe ice by the launch is cracked.');
+    expect(emailText('<svg width=16 height=16/>words')).toBe('words');
+    expect(emailText('<math display=block/>x')).toBe('x');
+    expect(emailText('<svg viewBox="0 0 1 1" />y')).toBe('y');
+  });
+
+  it('ends them at an HTML tag a browser ends them at, and reads that tag as HTML', () => {
+    expect(emailText('<svg><div>words</div>')).toBe('words');
+    expect(emailText('<svg>hidden<p>shown</p>')).toBe('shown');
+    expect(emailText('<svg><g><text>label</text></g><b>bold</b> after')).toBe('bold after');
+    expect(emailText('<math><mrow>m</mrow><span>s</span>')).toBe('s');
+    expect(emailText('<svg><math><svg>deep<div>out</div>')).toBe('out');
+    expect(emailText('a<svg><br><p>x</p></svg>b')).toBe('a\n\nx\n\nb');
+    expect(emailText('<svg><blockquote>q</blockquote>')).toBe('> q');
+    // `<font>` ends them only with some attributes in a browser; here never.
+    expect(emailText('<svg><font color=red>f</font></svg>z')).toBe('z');
+  });
+
+  it('keeps hidden what a browser keeps hidden', () => {
+    expect(emailText('<svg><style><div>x</div></style></svg>a')).toBe('a');
+    expect(emailText('<svg><script><p>x</p></script></svg>a')).toBe('a');
+    expect(emailText('<svg><title><div>t</div></title></svg>a')).toBe('a');
+    expect(emailText('<svg><text>t</text><desc>d</desc></svg>a')).toBe('a');
+    expect(emailText('<template><svg><div>x</div></svg></template>y')).toBe('y');
+    expect(emailText('<noscript><svg><div>x</div></svg></noscript>y')).toBe('y');
+    expect(emailText('<script><svg><div>x</div></script>y')).toBe('y');
+    expect(emailText('<head><title><div>x</div></title></head>y')).toBe('y');
+  });
+
+  it('ends nothing inside the elements a browser reads as HTML', () => {
+    expect(emailText('<svg><desc>d<div>x</div></desc></svg>after')).toBe('after');
+    expect(emailText('<svg><foreignObject><p>f</p></foreignObject></svg>z')).toBe('z');
+    expect(emailText('<math><mi><div>x</div></mi></math>y')).toBe('y');
+    expect(emailText('<math><annotation-xml><p>x</p></annotation-xml></math>y')).toBe('y');
+    // Closed, or closing themselves, they hold nothing back.
+    expect(emailText('<svg><desc>d</desc><div>x</div>')).toBe('x');
+    expect(emailText('<svg><desc/><div>x</div>')).toBe('x');
+    // An svg `<title/>` is still read as raw text to its close, erring toward hiding.
+    expect(emailText('<svg><title/><div>x</div>')).toBe('');
+    expect(emailText('<svg></desc><div>x</div>')).toBe('x');
+  });
+
+  it('counts an integration point only under its own root', () => {
+    // An `<mi>` in an svg, or a `<desc>` in a math, is a plain foreign element: a breakout ends it.
+    expect(emailText('<svg><mi><span>a</span>')).toBe('a');
+    expect(emailText('<math><desc><div>b</div>')).toBe('b');
+    expect(emailText('<math><mi></mi><div>c</div>')).toBe('c');
+    expect(emailText('<svg><math><mi><p>d</p>')).toBe('d');
+  });
+
+  it('ends them at `</p>` and `</br>` too, as a browser does', () => {
+    expect(emailText('<p><svg>hidden</p>a')).toBe('a');
+    expect(emailText('<math>m</br>b')).toBe('b');
+    expect(emailText('<svg><desc></p>x</desc></svg>y')).toBe('y');
+  });
+});
+
+describe('emailTextWithin: a limit on what it builds', () => {
+  it('stops once its text reaches the limit, and says so', () => {
+    expect(emailTextWithin('abc', 3)).toEqual({ text: 'abc', stopped: false });
+    expect(emailTextWithin('abc', 2)).toEqual({ text: 'ab', stopped: true });
+    expect(emailTextWithin('ab<br>c', 3)).toEqual({ text: 'ab', stopped: true });
+    expect(emailTextWithin('ab<p>', 3)).toEqual({ text: 'ab', stopped: true });
+    expect(emailTextWithin('<p>ab</p>', 10)).toEqual({ text: 'ab', stopped: false });
+    // Never half an emoji.
+    expect(emailTextWithin('a\u{1F600}', 2)).toEqual({ text: 'a', stopped: true });
+  });
+
+  it('reads a limit that is no count as 0, and anything but a string as empty', () => {
+    expect(emailTextWithin('abc', -1)).toEqual({ text: '', stopped: true });
+    expect(emailTextWithin('abc', Number.NaN)).toEqual({ text: '', stopped: true });
+    expect(emailTextWithin('', 0)).toEqual({ text: '', stopped: false });
+    expect(emailTextWithin(42 as unknown as string, 10)).toEqual({ text: '', stopped: false });
+  });
+
+  it('bounds the lines it keeps by the limit, however many lines the email has', () => {
+    const deep = `${'<blockquote>'.repeat(MAX_QUOTE_DEPTH)}<pre>${'x\n'.repeat(500_000)}`;
+    const { text, stopped } = emailTextWithin(deep, 1_000);
+    expect(stopped).toBe(true);
+    const lines = text.split('\n');
+    expect(lines.length).toBeLessThanOrEqual(1_001);
+    expect(text.length).toBeLessThanOrEqual(1_000 + 2 * MAX_QUOTE_DEPTH * lines.length);
+    expect(lines[0]).toBe(`${'> '.repeat(MAX_QUOTE_DEPTH)}x`);
+  });
+});
+
+describe('lineDepth', () => {
+  it('is a line’s depth, capped, and 0 for a line with no words or no entry', () => {
+    expect(lineDepth([2], 0)).toBe(2);
+    expect(lineDepth([MAX_QUOTE_DEPTH + 4], 0)).toBe(MAX_QUOTE_DEPTH);
+    expect(lineDepth([-1], 0)).toBe(0);
+    expect(lineDepth([], 3)).toBe(0);
   });
 });
 

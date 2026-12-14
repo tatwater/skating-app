@@ -6,9 +6,11 @@ import {
   MAX_STORED_MESSAGE_ID_LENGTH,
   MAX_SUPPORT_BODY_LENGTH,
 } from '../textCaps';
+import { emailText } from './emailText';
 import {
   INBOUND_DAY_MS,
   INBOUND_HOUR_MS,
+  INBOUND_HTML_TEXT_LIMIT,
   INBOUND_LEDGER_KEEP_MS,
   INBOUND_PER_TICKET_DAY,
   INBOUND_PER_TICKET_TOTAL,
@@ -17,7 +19,7 @@ import {
   openingExcerpt,
   storedMessageId,
 } from './inbound';
-import { splitQuoted } from './quoted';
+import { cutEmailBody, splitQuoted } from './quoted';
 
 const id = (n: number, fill = 'a') => `<${fill.repeat(n - 2)}>`;
 
@@ -75,6 +77,23 @@ describe('inboundBody', () => {
     expect(cut).toBe(true);
     expect(body.length).toBeLessThanOrEqual(MAX_INBOUND_BODY_LENGTH);
     expect(body.startsWith(fresh)).toBe(true);
+  });
+
+  it('says it cut when an HTML body’s conversion stopped early, even if what it read is short', () => {
+    // A hundred thousand blank lines collapse to nothing, but the words after them were never read.
+    const html = `<pre>${'\n'.repeat(INBOUND_HTML_TEXT_LIMIT + 1)}</pre><p>late words</p>`;
+    expect(inboundBody({ html })).toEqual({ body: '', cut: true });
+    const long = `<p>${'word '.repeat(INBOUND_HTML_TEXT_LIMIT / 5 + 10)}</p>`;
+    const kept = inboundBody({ html: long });
+    expect(kept.cut).toBe(true);
+    expect(kept.body.length).toBeLessThanOrEqual(MAX_INBOUND_BODY_LENGTH);
+    expect(inboundBody({ html: `<p>${'word '.repeat(1_000)}</p>` }).cut).toBe(false);
+  });
+
+  it('keeps the same body from a bounded conversion as from a whole one, for a person’s mail', () => {
+    const html = `<div>Hi,</div>${'<p>The north end is open water by the launch.</p>'.repeat(5_000)}`;
+    const whole = cutEmailBody(emailText(html), MAX_INBOUND_BODY_LENGTH).body.trimEnd();
+    expect(inboundBody({ html }).body).toBe(whole);
   });
 });
 

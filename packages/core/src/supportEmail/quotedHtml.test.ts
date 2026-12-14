@@ -255,6 +255,50 @@ describe('a quote never takes the person’s words from the excerpt', () => {
   });
 });
 
+describe('an editor’s indent is not a quote', () => {
+  const GMAIL_INDENT = '<blockquote style="margin:0 0 0 40px;border:none;padding:0px">';
+  const APPLE_INDENT = '<blockquote style="margin: 0 0 0 40px; border: none; padding: 0px;">';
+  const GMAIL_QUOTE =
+    '<blockquote class="gmail_quote" style="margin:0px 0px 0px 0.8ex;border-left:1px solid rgb(204,204,204);padding-left:1ex">';
+  const APPLE_QUOTE = '<blockquote type="cite">';
+
+  it('Gmail’s and Apple Mail’s Indent keep the person’s words unmarked, and in the excerpt', () => {
+    for (const indent of [GMAIL_INDENT, APPLE_INDENT]) {
+      const html = `<div dir="ltr">Hi,${indent}<div>The north end is open water.</div><div>Stay off it.</div></blockquote><div>Pat</div></div>`;
+      expect(emailText(html)).toBe('Hi,\n\nThe north end is open water.\nStay off it.\n\nPat');
+      expect(ingest(html).excerpt).toContain('Stay off it.');
+    }
+  });
+
+  it('reads `border: none` in any case and spacing, among other declarations', () => {
+    expect(emailText('<blockquote STYLE=" Border : NONE ">mine</blockquote>')).toBe('mine');
+    expect(emailText("<blockquote style='color:red;border:none'>mine</blockquote>")).toBe('mine');
+    expect(emailText('<blockquote style="border:none 0">q</blockquote>')).toBe('> q');
+    expect(emailText('<blockquote style="border-left:none">q</blockquote>')).toBe('> q');
+    expect(emailText('<blockquote style="border">q</blockquote>')).toBe('> q');
+  });
+
+  it('a real quote stays one: Gmail’s gmail_quote, Apple’s type=cite, styled any way', () => {
+    expect(emailText(`${GMAIL_QUOTE}old</blockquote>`)).toBe('> old');
+    expect(emailText(`${APPLE_QUOTE}old</blockquote>`)).toBe('> old');
+    expect(emailText('<blockquote type=cite style="border:none">old</blockquote>')).toBe('> old');
+    expect(
+      emailText('<blockquote class="x gmail_quote" style="border:none">old</blockquote>'),
+    ).toBe('> old');
+  });
+
+  it('an indent inside a real quote, or a real quote inside an indent, keeps the depths balanced', () => {
+    expect(
+      emailText(
+        `new${APPLE_QUOTE}old${GMAIL_INDENT}indented old</blockquote>more old</blockquote>after`,
+      ),
+    ).toBe('new\n\n> old\n>\n> indented old\n>\n> more old\n\nafter');
+    expect(
+      emailText(`${GMAIL_INDENT}mine${GMAIL_QUOTE}theirs</blockquote>mine again</blockquote>end`),
+    ).toBe('mine\n\n> theirs\n\nmine again\n\nend');
+  });
+});
+
 describe('emailText: how a quote is marked', () => {
   it('nests the prefix, and marks a blank line inside a quote as its bare >', () => {
     expect(

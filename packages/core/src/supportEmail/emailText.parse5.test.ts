@@ -1,0 +1,319 @@
+import fc from 'fast-check';
+import { type DefaultTreeAdapterTypes, parse, type Token, Tokenizer } from 'parse5';
+import { describe, expect, it } from 'vitest';
+import { emailText, type ScannedTag, scanTag } from './emailText';
+
+/**
+ * **`emailText` against a real parser** (parse5, the WHATWG parser jsdom uses). Two comparisons:
+ *
+ * - a tag's end and its first `class`, `type` and `style` against parse5's tokenizer, over
+ *   attribute soup (without `&`, as references in values are not decoded here);
+ * - the words shown against the words of a parse5 tree, skipping the subtrees no reader sees
+ *   (`head`, `script`, `style`, `title`, `template`, `noscript`, and SVG and MathML), over small
+ *   documents of text with the references `decodeEntities` knows, inline and block elements,
+ *   comments, hidden elements, a `<head>`, and `<svg>`/`<math>` with foreign children, integration
+ *   points (`desc`, `foreignObject`, `mi`, `mtext`) and breakouts. With every element closed and
+ *   well-formed attributes, the words must be the same; with elements left open, `<h1>` in `<h1>`
+ *   or `<li>` in `<li>`, and attribute soup, their characters must (a stray end tag is a line
+ *   break here and nothing in a browser, so it can split a word in two).
+ *
+ * What it leaves out, and why:
+ *
+ * - tables (a browser moves stray text out of a table, "foster parenting"), `select`, and the
+ *   elements a browser reads as raw text that this does not (`textarea`, `xmp`, `iframe`,
+ *   `noembed`, `noframes`, `plaintext`);
+ * - quote depth: only the words are compared, never their `> ` marks (depth follows quote tags,
+ *   not the open-element stack, so malformed nesting can differ);
+ * - an `<svg>`/`<math>` closed by `/` after an unquoted value (`width=16/`), which this reads as
+ *   closed and a browser as open, on purpose, toward showing words; `<font>` as a breakout; an
+ *   SVG `<title/>`, read here as raw text; `annotation-xml` without an HTML `encoding`;
+ * - inside foreign content: end tags of foreign children, and the elements hidden in HTML
+ *   (`<svg><style>`, `<svg><template>`), which a browser reads as foreign and a breakout in them
+ *   ends, and which stay hidden here;
+ * - an `</svg>` or `</math>` while HTML inside one of its integration points is still open, which
+ *   a browser ignores (so it hides what follows) and this does not;
+ * - a `<script>` holding `<!--` (a browser's escaped script states), and a `<noscript>` holding
+ *   tags (a browser with scripting on reads it as raw text);
+ * - character references inside attribute values, and named references outside the set
+ *   `decodeEntities` knows.
+ */
+
+const lower = (s: string) => s.replace(/[A-Z]+/g, (r) => r.toLowerCase());
+
+/** What parse5's tokenizer reads of the first start tag in `html`, in `scanTag`'s terms. */
+function browserTag(html: string): ScannedTag {
+  let first: Token.TagToken | null = null;
+  const ignore = () => undefined;
+  const tokenizer = new Tokenizer(
+    { sourceCodeLocationInfo: true },
+    {
+      onComment: ignore,
+      onDoctype: ignore,
+      onEndTag: ignore,
+      onEof: ignore,
+      onCharacter: ignore,
+      onNullCharacter: ignore,
+      onWhitespaceCharacter: ignore,
+      onStartTag: (tag) => {
+        first ??= tag;
+      },
+    },
+  );
+  tokenizer.write(html, true);
+  const tag = first as Token.TagToken | null;
+  const value = (name: string) => {
+    const attr = tag?.attrs.find((a) => a.name === name);
+    return attr === undefined ? null : lower(attr.value);
+  };
+  return {
+    end: tag?.location ? tag.location.endOffset - 1 : -1,
+    classValue: value('class'),
+    typeValue: value('type'),
+    styleValue: value('style'),
+  };
+}
+
+/** Attribute soup with no `&` (references in values are a known difference) and no CR or FF. */
+const soup = fc
+  .array(
+    fc.constantFrom(
+      ' ',
+      '\t',
+      '\n',
+      '=',
+      '"',
+      "'",
+      '/',
+      '>',
+      '<',
+      '\0',
+      '\x0b',
+      ' ',
+      'a',
+      'cl',
+      'ass',
+      'class',
+      'CLASS',
+      'type',
+      'Style',
+      'yahoo_quoted',
+      'cite',
+      'border:none',
+      'a=b="',
+    ),
+    { maxLength: 16 },
+  )
+  .map((parts) => parts.join(''));
+
+describe('scanTag reads a tag as parse5’s tokenizer does', () => {
+  it('its end, and its first class, type and style, over attribute soup', () => {
+    fc.assert(
+      fc.property(soup, fc.constantFrom('', 'Z', '>after'), (attrs, tail) => {
+        const html = `<div ${attrs}${tail}`;
+        const mine = scanTag(lower(html), 4);
+        const browser = browserTag(html);
+        // A tag the input ends inside is no tag at all to a browser: only where it ends is compared.
+        if (browser.end < 0) {
+          expect(mine.end).toBe(-1);
+          return;
+        }
+        const nul = (v: string | null) => v?.replaceAll('\0', '�') ?? null;
+        expect({
+          end: mine.end,
+          classValue: nul(mine.classValue),
+          typeValue: nul(mine.typeValue),
+          styleValue: nul(mine.styleValue),
+        }).toEqual(browser);
+      }),
+      { numRuns: 5_000 },
+    );
+  });
+});
+
+const HTML_NS = 'http://www.w3.org/1999/xhtml';
+
+/** The elements whose content a reader never sees. */
+const UNSEEN = new Set(['head', 'script', 'style', 'title', 'template', 'noscript']);
+
+/** The elements that start a line, so their words never run into their neighbors'. */
+const BLOCKS = new Set([
+  'p',
+  'div',
+  'blockquote',
+  'pre',
+  'li',
+  'ul',
+  'h1',
+  'h2',
+  'section',
+  'body',
+  'br',
+]);
+
+/** The words a browser would show for `html`: parse5's tree, unseen and foreign subtrees left out. */
+function browserWords(html: string): string[] {
+  const out: string[] = [];
+  const walk = (node: DefaultTreeAdapterTypes.Node) => {
+    if (node.nodeName === '#text') {
+      out.push((node as DefaultTreeAdapterTypes.TextNode).value);
+      return;
+    }
+    if (!('childNodes' in node)) return;
+    if ('tagName' in node) {
+      const element = node as DefaultTreeAdapterTypes.Element;
+      if (element.namespaceURI !== HTML_NS || UNSEEN.has(element.tagName)) return;
+    }
+    const block = 'tagName' in node && BLOCKS.has(node.tagName);
+    if (block) out.push(' ');
+    for (const child of node.childNodes) walk(child);
+    if (block) out.push(' ');
+  };
+  walk(parse(html));
+  return words(out.join(''));
+}
+
+/**
+ * A text's words, with what the two never agree on by design taken out: `>` (a quote mark here, a
+ * character there), and control characters other than tab and LF (removed here, kept there).
+ */
+const words = (text: string) =>
+  text
+    .replace(/[^\P{Cc}\t\n]/gu, '')
+    .replaceAll('>', ' ')
+    .split(/[\s ]+/u)
+    .filter((w) => w !== '');
+
+const word = fc.string({ unit: fc.constantFrom(...'abcxyz'), minLength: 1, maxLength: 5 });
+const text = fc
+  .array(fc.oneof(word, fc.constantFrom(' ', ' ', '&amp;', '&lt;', '&quot;', '&#60;', '&nbsp;')), {
+    minLength: 1,
+    maxLength: 6,
+  })
+  .map((parts) => parts.join(''));
+
+const wellFormed = fc.constantFrom(
+  '',
+  ' class="x"',
+  ' style="border:none"',
+  ' type=cite',
+  ' title="a > b"',
+  ' id=q',
+);
+/**
+ * Attributes, well formed or soup: both parsers end a tag at the same place (tested above), but
+ * soup can swallow a start tag into a value and leave its end tag stray.
+ */
+const anyAttrs = fc.oneof(
+  wellFormed,
+  soup.map((s) => ` ${s}`),
+);
+
+const inline = fc.constantFrom('span', 'b', 'i', 'a', 'u', 'em');
+/** Blocks that a browser never closes on its own when they nest in each other. */
+const nesting = fc.constantFrom('p', 'div', 'blockquote', 'pre', 'section');
+/** And blocks that it does: an `<h1>` in an `<h1>`, an `<li>` in an `<li>`. */
+const block = fc.oneof(nesting, fc.constantFrom('li', 'h1', 'h2'));
+
+/** Content no browser shows, and that this hides too. */
+const unseen = fc.oneof(
+  fc
+    .tuple(fc.constantFrom('script', 'style', 'title'), text)
+    .map(([name, t]) => `<${name}>${t.replaceAll('<', '')}</${name}>`),
+  text.map((t) => `<noscript>${t.replaceAll('<', '')}</noscript>`),
+  text.map((t) => `<template>${t}<b>${t}</b></template>`),
+  text.map((t) => `<!--${t.replaceAll('-', '')}-->`),
+);
+
+/**
+ * An `<svg>` or `<math>` holding foreign elements, maybe an integration point, maybe a breakout. In
+ * an integration point the HTML inside is closed before it is (see the file's top).
+ */
+const foreign = fc
+  .tuple(
+    fc.constantFrom('svg', 'math'),
+    fc.constantFrom('', ' width="16"', ' viewBox="0 0 1 1" /'),
+    text,
+    fc.constantFrom('', 'g', 'text', 'desc', 'mi', 'mtext', 'foreignObject', 'path/'),
+    fc.constantFrom('', 'div', 'p', 'b', 'br', 'span', 'blockquote', 'ul'),
+    fc.boolean(),
+  )
+  .map(([name, a, t, inner, breakout, close]) => {
+    const open = inner === '' ? '' : `<${inner}>`;
+    const tag = breakout === '' ? '' : `<${breakout}>`;
+    const integration = ['desc', 'foreignObject', 'mi', 'mtext'].includes(inner);
+    const content =
+      integration && breakout !== '' && breakout !== 'br'
+        ? `${tag}${t}</${breakout}></${inner}>`
+        : `${tag}${t}`;
+    // Left open only once a breakout has ended it.
+    const ended = breakout !== '' && !integration;
+    return `<${name}${a}>${open}${t}${content}${close || !ended ? `</${name}>` : ''}`;
+  });
+
+/**
+ * A small document of the kinds the rules claim to read as a browser does (see the file's top):
+ * with any of `blocks`, each element closed when `closed` (and its attributes well formed), or
+ * else at random.
+ */
+const documents = (blocks: fc.Arbitrary<string>, closed: boolean) =>
+  fc.letrec<{ doc: string; node: string }>((tie) => ({
+    doc: fc
+      .tuple(
+        fc.constantFrom('', '<head><title>t</title><style>s</style><meta charset="utf-8"></head>'),
+        fc.array(tie('node'), { maxLength: 6 }),
+      )
+      .map(([head, nodes]) => `${head}${nodes.join('')}`),
+    node: fc.oneof(
+      { depthSize: 'small', withCrossShrink: true },
+      text,
+      unseen,
+      foreign,
+      fc.constant('<br>'),
+      fc
+        .tuple(
+          fc.oneof(inline, blocks),
+          closed ? wellFormed : anyAttrs,
+          fc.array(tie('node'), { maxLength: 3 }),
+          closed ? fc.constant(true) : fc.boolean(),
+        )
+        .map(
+          ([name, a, children, close]) =>
+            `<${name}${a}>${children.join('')}${close ? `</${name}>` : ''}`,
+        ),
+    ),
+  })).doc;
+
+describe('emailText shows the words a browser shows', () => {
+  it('on small documents of text, blocks, hidden content, svg and math, and attribute soup', () => {
+    fc.assert(
+      fc.property(documents(nesting, true), (html) => {
+        expect(words(emailText(html))).toEqual(browserWords(html));
+      }),
+      { numRuns: 2_000 },
+    );
+  });
+
+  it('every character of them, when tags are left open or nest as a browser won’t keep them', () => {
+    // A stray end tag (`</h1>` with none open) is a line break here and nothing in a browser, so
+    // only the words' characters are compared, not where one word ends.
+    const joined = (w: string[]) => w.join('');
+    fc.assert(
+      fc.property(documents(block, false), (html) => {
+        expect(joined(words(emailText(html)))).toBe(joined(browserWords(html)));
+      }),
+      { numRuns: 2_000 },
+    );
+  });
+
+  it('on the review’s cases', () => {
+    for (const html of [
+      '<div a=b=" > " class=yahoo_quoted>hello</div>',
+      '<div>Hi</div><svg width="16" height="16"/><div>The ice by the launch is cracked.</div>',
+      '<svg><div>words</div>',
+      '<math><mi><div>hidden</div></mi></math>after',
+      '<blockquote style="margin:0 0 0 40px;border:none;padding:0px">mine</blockquote>',
+    ]) {
+      expect(words(emailText(html))).toEqual(browserWords(html));
+    }
+  });
+});
