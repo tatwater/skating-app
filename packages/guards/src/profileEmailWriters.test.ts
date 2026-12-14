@@ -126,9 +126,11 @@ test('the helper writes the pair, and only it derives a stored key', () => {
     const file = relative(CONVEX, path);
     if (file === 'lib/profileEmail.ts' || file === 'supportAccountBackfill.ts') continue;
     const text = code(readFileSync(path, 'utf8'));
-    // A key written as a value rather than cleared: `emailKey: something` other than `undefined`.
+    // A key written as a value rather than cleared: `emailKey: something` other than `undefined` —
+    // or a discarded binding in a destructure (`emailKey: _emailKey`, the export leaving it out),
+    // which writes nothing.
     for (const m of text.matchAll(
-      /(?<![\w$.])emailKey\s*:(?!\s*(?:undefined\b|v\.))\s*([^,}\n]+)/g,
+      /(?<![\w$.])emailKey\s*:(?!\s*(?:undefined\b|v\.|_\w*\s*[,}]))\s*([^,}\n]+)/g,
     )) {
       holes.push(`${file}: emailKey: ${m[1]?.trim()}`);
     }
