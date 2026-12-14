@@ -113,7 +113,7 @@ const TROUBLE: Record<string, Partial<HealthSummaryCron>> = {
 };
 
 /**
- * `machineryHealth.summary` as board 1.1's card reads it at noon: all 53 crons in the registry's
+ * `machineryHealth.summary` as board 1.1's card reads it at noon: all 54 crons in the registry's
  * order, three that need a hand (stalled, failed three times running, parked work), three amber
  * (late, retrying, retried), the pump running, the rest on time.
  */
@@ -126,7 +126,7 @@ export const HEALTH_SUMMARY: HealthSummary = {
   enrichment: null,
 };
 
-/** The card's model from {@link HEALTH_SUMMARY}: the five worst, *And 48 more*. */
+/** The card's model from {@link HEALTH_SUMMARY}: the five worst, *And 49 more*. */
 export const MACHINERY = machineryFromSummary(HEALTH_SUMMARY) as MachineryCardData;
 
 /** Every cron on time: the card's quiet day. */

@@ -55,6 +55,7 @@ export const BAR_COUNT: Readonly<Record<RetentionJob, string>> = {
   'purge last season notifications': 'deleted',
   'purge removed photos': 'purged',
   'sweep photo files': 'deleted',
+  'purge support email ledger': 'deleted',
   'expire bounties': 'expired',
   'expire access alerts': 'expired',
 };
@@ -72,6 +73,7 @@ export const RUN_COLUMNS: Readonly<Record<RetentionJob, readonly string[]>> = {
   'purge last season notifications': ['deleted', 'passes'],
   'purge removed photos': ['purged', 'retained', 'failed', 'passes'],
   'sweep photo files': ['reconciled', 'deleted', 'passes'],
+  'purge support email ledger': ['deleted', 'passes'],
   'expire bounties': ['expired', 'passes'],
   'expire access alerts': ['expired', 'seasonExpired', 'passes'],
 };

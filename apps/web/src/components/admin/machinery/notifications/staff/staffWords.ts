@@ -34,6 +34,8 @@ export const READ_FAILED = 'The email to staff didn’t load';
 export const KIND_TAG: Readonly<Record<StaffEmailKind, string>> = {
   supportTicket: 'Alert',
   supportDigest: 'Alert',
+  inboundFailed: 'Alert',
+  inboundCapped: 'Alert',
   safetyFlag: 'Alert',
   contradiction: 'Alert',
   clerkLocks: 'Alert',
@@ -48,6 +50,8 @@ export const KIND_TAG: Readonly<Record<StaffEmailKind, string>> = {
 export const KIND_WORDS: Readonly<Record<StaffEmailKind, string>> = {
   supportTicket: 'Safety ticket',
   supportDigest: 'New in Support',
+  inboundFailed: 'An email to support didn’t come in',
+  inboundCapped: 'Emailed tickets hit today’s cap',
   safetyFlag: 'Safety flag',
   contradiction: 'Contradiction pattern',
   clerkLocks: 'Clerk sign-in locks',

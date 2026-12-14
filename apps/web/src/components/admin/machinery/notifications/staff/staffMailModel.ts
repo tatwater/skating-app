@@ -28,6 +28,9 @@ const AUDIENCE_BEFORE: Readonly<Record<StaffEmailKind, Audience>> = {
   // Every ticket's own email — bug, account and other tickets too — went to the operator address.
   supportTicket: 'founder',
   supportDigest: 'staff',
+  // Email in's two alerts (B06-2) always record how they were addressed; every staff member.
+  inboundFailed: 'staff',
+  inboundCapped: 'staff',
   safetyFlag: 'founder',
   contradiction: 'founder',
   clerkLocks: 'founder',
