@@ -79,15 +79,33 @@ export function cleanMessageId(raw: string): string | null {
 }
 
 /**
- * The well-formed message ids in a `References` or `In-Reply-To` value, in order, each once — the
- * **newest {@link MAX_EMAIL_REFERENCES}** of them (the last ones, since a chain is oldest first), so
- * a hostile header of a hundred thousand ids can never become an array a function refuses. Linear
- * time: each candidate is a `<` and the next `>` with no `<` between them, and each stretch of the
- * value is searched a fixed number of times.
+ * **A chain of ids, each once, at its newest mention** — the one rule every chain here follows
+ * (`parseReferences`, `threadHeaders`, `mergeReferences`). A chain is oldest first, so an id named
+ * again later has been seen again since: it keeps its **last** position, and its earlier mentions go.
+ * Order is otherwise kept. Linear.
+ */
+export function newestOnce(ids: readonly string[]): string[] {
+  const seen = new Set<string>();
+  const kept: string[] = [];
+  for (let i = ids.length - 1; i >= 0; i--) {
+    const id = ids[i] as string;
+    if (seen.has(id)) continue;
+    seen.add(id);
+    kept.push(id);
+  }
+  return kept.reverse();
+}
+
+/**
+ * The well-formed message ids in a `References` or `In-Reply-To` value, in order, each once at its
+ * newest mention ({@link newestOnce}) — the **newest {@link MAX_EMAIL_REFERENCES}** of them (the last
+ * ones, since a chain is oldest first), so a hostile header of a hundred thousand ids can never
+ * become an array a function refuses. Linear time: each candidate is a `<` and the next `>` with no
+ * `<` between them, and each stretch of the value is searched a fixed number of times.
  */
 export function parseReferences(raw: string | undefined): string[] {
   if (typeof raw !== 'string') return [];
-  const seen = new Set<string>();
+  const found: string[] = [];
   let from = 0;
   let close = -1;
   for (;;) {
@@ -103,18 +121,27 @@ export function parseReferences(raw: string | undefined): string[] {
       continue;
     }
     const id = cleanMessageId(raw.slice(open, close + 1));
-    if (id !== null) seen.add(id);
+    if (id !== null) found.push(id);
     from = close + 1;
   }
-  return [...seen].slice(-MAX_EMAIL_REFERENCES);
+  return newestOnce(found).slice(-MAX_EMAIL_REFERENCES);
+}
+
+/** RFC 5322's longest line, in characters, not counting its CRLF. */
+const MAX_HEADER_LINE = 998;
+
+/** The longest value a header `name` can carry and keep its line, `Name: value`, inside 998. */
+function valueRoom(name: string): number {
+  return MAX_HEADER_LINE - name.length - ': '.length;
 }
 
 /**
  * The threading headers of a reply: `In-Reply-To` when the id is valid, and `References` — the
- * chain, newest last, the `In-Reply-To` id appended when the chain lacks it, each id cleaned (an
- * invalid one dropped), each once, the newest {@link MAX_EMAIL_REFERENCES} — kept to as many of the
- * newest as fit in {@link MAX_MESSAGE_ID_LENGTH} characters, so the header stays one unfolded line.
- * An empty object when nothing is valid.
+ * chain, newest last, the `In-Reply-To` id last of all, each id cleaned (an invalid one dropped),
+ * each once at its newest mention ({@link newestOnce}), the newest {@link MAX_EMAIL_REFERENCES} — kept
+ * to as many of the newest as fit. Every header is one unfolded line inside RFC 5322's 998
+ * characters, its name and `": "` counted: an `In-Reply-To` id too long for its line is left out,
+ * as is a `References` id that would push its line past. An empty object when nothing is valid.
  */
 export function threadHeaders(input: {
   inReplyTo: string | null;
@@ -122,23 +149,23 @@ export function threadHeaders(input: {
 }): Record<string, string> {
   const headers: Record<string, string> = {};
   const inReplyTo = input.inReplyTo === null ? null : cleanMessageId(input.inReplyTo);
-  if (inReplyTo !== null) headers['In-Reply-To'] = inReplyTo;
-
-  const chain: string[] = [];
-  const seen = new Set<string>();
-  const refs = Array.isArray(input.references) ? input.references : [];
-  for (const ref of [...refs, inReplyTo]) {
-    const id = ref === null ? null : cleanMessageId(ref);
-    if (id === null || seen.has(id)) continue;
-    seen.add(id);
-    chain.push(id);
+  if (inReplyTo !== null && inReplyTo.length <= valueRoom('In-Reply-To')) {
+    headers['In-Reply-To'] = inReplyTo;
   }
 
+  const refs = Array.isArray(input.references) ? input.references : [];
+  const chain = newestOnce(
+    [...refs, inReplyTo]
+      .map((ref) => (typeof ref === 'string' ? cleanMessageId(ref) : null))
+      .filter((id): id is string => id !== null),
+  );
+
+  const room = valueRoom('References');
   const kept: string[] = [];
   let length = -1;
   for (let i = chain.length - 1; i >= 0 && kept.length < MAX_EMAIL_REFERENCES; i--) {
     const id = chain[i] as string;
-    if (length + 1 + id.length > MAX_MESSAGE_ID_LENGTH) break;
+    if (length + 1 + id.length > room) break;
     length += 1 + id.length;
     kept.unshift(id);
   }

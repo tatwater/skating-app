@@ -10,11 +10,13 @@ export {
   droppedAttachments,
   type ReceivedAttachment,
 } from './attachments';
+export { cleanBodyText } from './bodyText';
 export { emailText } from './emailText';
 export {
   cleanHeaderText,
   cleanMessageId,
   cleanSubject,
+  newestOnce,
   parseReferences,
   replySubject,
   threadHeaders,

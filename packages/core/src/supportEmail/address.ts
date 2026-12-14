@@ -54,10 +54,18 @@ function unquote(name: string): string {
 }
 
 /**
+ * An at sign in any of its spellings: a display name holding one could pass for an address
+ * (`support@skate.report <evil@x.test>`), so it is no name at all.
+ */
+const AT_SIGN = /[@\uFE6B\uFF20]/u;
+
+/**
  * One address out of a header-style value — `Sam Lee <Sam@Example.com>`, `"Lee, Sam"
  * <sam@example.com>`, or a bare `sam@example.com` — as the address in {@link emailKeyOf} form and the
  * display name (quotes dropped, control characters removed, whitespace collapsed, cut to
- * {@link MAX_EMAIL_NAME_LENGTH}; `null` when nothing is left).
+ * {@link MAX_EMAIL_NAME_LENGTH}; `null` when nothing is left). **A name is never an address:** one
+ * holding an `@` (or its small or fullwidth forms) is `null`, and the address, which is always shown,
+ * speaks for the sender.
  *
  * `null` when there is no single plausible address: no `@`, more than one, an empty local part or
  * domain, whitespace, a control character, an angle bracket or another special inside it, longer
@@ -76,7 +84,7 @@ export function parseEmailAddress(raw: string): { email: string; name: string | 
   const email = addressOf(raw.slice(open + 1, close));
   if (email === null) return null;
   const name = cleanHeaderText(unquote(raw.slice(0, open)), MAX_EMAIL_NAME_LENGTH);
-  return { email, name: name === '' ? null : name };
+  return { email, name: name === '' || AT_SIGN.test(name) ? null : name };
 }
 
 /** The local part and domain of `email` in {@link emailKeyOf} form, split at its last `@`. */
@@ -87,7 +95,11 @@ function partsOf(email: string): { local: string; domain: string } | null {
   return { local: key.slice(0, at), domain: key.slice(at + 1) };
 }
 
-/** The domain of `email`, lowercased: what follows its last `@`. `null` when either side is empty. */
+/**
+ * The domain of a bare address `email`, lowercased: what follows its last `@`. `null` when either
+ * side is empty. A header-style value (`Gli <support@skate.report>`) is read by
+ * {@link parseEmailAddress} first, as {@link isOwnDomain} does.
+ */
 export function emailDomainOf(email: string): string | null {
   return partsOf(email)?.domain ?? null;
 }
@@ -102,13 +114,22 @@ function bareDomain(domain: string): string {
   return domain.endsWith('.') ? domain.slice(0, -1) : domain;
 }
 
+/** The domain of a header-style value, read by {@link parseEmailAddress}; `null` if it is no address. */
+function parsedDomain(value: string): string | null {
+  const parsed = parseEmailAddress(value);
+  return parsed === null ? null : emailDomainOf(parsed.email);
+}
+
 /**
  * Whether `email` is at the support address's domain or any subdomain of it — mail from our own
- * senders (`skate.report`, `update.skate.report`) never becomes a ticket (plan §6.1).
+ * senders (`skate.report`, `update.skate.report`) never becomes a ticket (plan §6.1). Both are read
+ * by {@link parseEmailAddress}, the parser routing reads the support address with (`inboundRoute`),
+ * so a display-form value (`Gli <support@skate.report>`) answers as its bare address does, and one
+ * that is no address is never ours.
  */
 export function isOwnDomain(email: string, supportAddress: string): boolean {
-  const theirs = emailDomainOf(email);
-  const ours = emailDomainOf(supportAddress);
+  const theirs = parsedDomain(email);
+  const ours = parsedDomain(supportAddress);
   if (theirs === null || ours === null) return false;
   const d = bareDomain(theirs);
   const own = bareDomain(ours);

@@ -64,9 +64,33 @@ describe('inboundClass: each marker alone', () => {
       'bounce@example.com',
       'bounces+12345@mail.example',
       'Bounce-Handler <bounce-abc@example.com>',
+      // VERP and tagged shapes: the name, then `+`, `-`, `=` or `.`.
+      'bounces+abc=example.com@mail.example',
+      'bounce-123@example.com',
+      'bounces=sam=example.com@mail.example',
+      'postmaster.alerts@example.com',
+      'MAILER-DAEMON+x@mx.example',
     ]) {
       expect(inboundClass({}, from), from).toBe('bounce');
     }
+  });
+
+  it('a person whose address merely starts with an automated name is a person', () => {
+    for (const from of [
+      'bouncehouse@gmail.com',
+      'bouncer.sam@example.com',
+      'Sam <bounced@example.com>',
+      'postmasters@example.com',
+      'noreplyneeded@example.com',
+      'no-replying@example.com',
+    ]) {
+      expect(inboundClass({}, from), from).toBe('person');
+    }
+    // Header evidence is read as before, whatever the address.
+    expect(inboundClass({ 'auto-submitted': 'auto-replied' }, 'bouncehouse@gmail.com')).toBe(
+      'autoReply',
+    );
+    expect(inboundClass({ 'return-path': '<>' }, 'bouncer.sam@example.com')).toBe('bounce');
   });
 
   it('bulk: a bulk precedence, a list header', () => {
@@ -93,6 +117,8 @@ describe('inboundClass: each marker alone', () => {
       'NoReply@example.com',
       'donotreply@example.com',
       'Shop <do-not-reply@shop.example>',
+      'noreply+alerts@example.com',
+      'no-reply.billing@shop.example',
     ]) {
       expect(inboundClass({}, from), from).toBe('autoReply');
     }

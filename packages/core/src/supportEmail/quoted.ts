@@ -11,6 +11,13 @@ import { cutUnits } from './cut';
 /** How far below a `From:` line a forwarded header block's other lines may sit. */
 const HEADER_BLOCK_LINES = 5;
 
+/**
+ * The fewest `>` lines a trailing run needs to be quoted history on its own, with no attribution or
+ * rule above it: a person's own last line or two that begin with `>` (a pasted error, "> 5 cm cracks
+ * everywhere") stay their words.
+ */
+const BARE_QUOTE_LINES = 3;
+
 /** A line of a quote: `>` first, after any indent. */
 function isQuote(line: string): boolean {
   return line.startsWith('>');
@@ -56,7 +63,9 @@ function isOriginalMessage(line: string): boolean {
  * - an `On … wrote:` line (or `On …` wrapped onto a second line ending `wrote:`) followed, past any
  *   blank lines, by `>` lines that run to the end;
  * - a `>` line that begins a run of quoted (or blank) lines running to the end — so an answer
- *   written between the quoted lines keeps the whole message new;
+ *   written between the quoted lines keeps the whole message new — when the run is introduced (the
+ *   line above it, past any blank lines, ends `wrote:` or is a rule) or holds at least
+ *   {@link BARE_QUOTE_LINES} `>` lines; a shorter bare run stays new words;
  * - `-----Original Message-----`;
  * - a forwarded header block: a `From:` line with a `Sent:` or `Date:` line and a `To:` or
  *   `Subject:` line among the next few, starting at the `____` or `---------- Forwarded message
@@ -73,20 +82,26 @@ export function splitQuoted(text: string): { fresh: string; quoted: string } {
   );
   const n = lines.length;
 
-  // quotedToEnd[k]: lines k… are all quotes or blank, and at least one is a quote.
+  // quotedToEnd[k]: lines k… are all quotes or blank, and at least one is a quote; quotesToEnd[k],
+  // how many of them are quotes while that holds.
   const quotedToEnd: boolean[] = new Array(n + 1).fill(false);
+  const quotesToEnd: number[] = new Array(n + 1).fill(0);
   let allQuoted = true;
   for (let k = n - 1; k >= 0; k--) {
     const line = lines[k] as string;
     if (line !== '' && !isQuote(line)) allQuoted = false;
     quotedToEnd[k] = allQuoted && (isQuote(line) || (quotedToEnd[k + 1] as boolean));
+    quotesToEnd[k] = allQuoted ? (quotesToEnd[k + 1] as number) + (isQuote(line) ? 1 : 0) : 0;
   }
 
   let marker = -1;
+  let above = ''; // the last line above `k` that isn't blank
   for (let k = 0; k < n && marker < 0; k++) {
     const line = lines[k] as string;
-    if (isQuote(line) && quotedToEnd[k]) marker = k;
-    else if (line.startsWith('On ')) {
+    if (isQuote(line) && quotedToEnd[k]) {
+      const introduced = above.endsWith('wrote:') || isRule(above) || isOriginalMessage(above);
+      if (introduced || (quotesToEnd[k] as number) >= BARE_QUOTE_LINES) marker = k;
+    } else if (line.startsWith('On ')) {
       const end = line.endsWith('wrote:')
         ? k
         : (lines[k + 1] ?? '').endsWith('wrote:')
@@ -97,6 +112,7 @@ export function splitQuoted(text: string): { fresh: string; quoted: string } {
     else if (line.startsWith('From:') && isHeaderBlock(lines, k)) {
       marker = k > 0 && isRule(lines[k - 1] as string) ? k - 1 : k;
     }
+    if (line !== '') above = line;
   }
 
   if (marker < 0) return { fresh: text, quoted: '' };

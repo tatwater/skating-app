@@ -54,31 +54,31 @@ const headerMarker: fc.Arbitrary<{ name: string; value: string; class: string }>
     .map(([name, value]) => ({ name, value, class: 'autoReply' })),
 );
 
-/** A sender that marks a machine on its own. */
+/** What may follow an automated name in a local part: nothing, or a tag or VERP address. */
+const nameTail = fc.oneof(
+  fc.constant(''),
+  fc
+    .tuple(
+      fc.constantFrom('+', '-', '=', '.'),
+      fc.string({ unit: fc.constantFrom(...'abcxyz0189.=+-_'), maxLength: 8 }),
+    )
+    .map(([sep, rest]) => sep + rest),
+);
+
+const BOUNCE_NAMES = ['mailer-daemon', 'postmaster', 'bounce', 'bounces'];
+const NO_REPLY_NAMES = ['no-reply', 'noreply', 'donotreply', 'do-not-reply'];
+
+/** A sender that marks a machine on its own: an automated name, exactly or with a tail. */
 const senderMarker: fc.Arbitrary<{ from: string; class: string }> = fc.oneof(
   fc
-    .tuple(
-      fc.oneof(casedName('mailer-daemon'), casedName('postmaster'), casedName('bounce')),
-      fc.string({ maxLength: 8 }).filter((s) => !/[\s@<>]/.test(s)),
-    )
-    .map(([local, rest]) => ({
-      from: `${local.trim()}${local.trim().toLowerCase() === 'bounce' ? rest : ''}@mx.example`,
-      class: 'bounce',
-    })),
+    .tuple(fc.oneof(...BOUNCE_NAMES.map(casedName)), nameTail)
+    .map(([local, tail]) => ({ from: `${local.trim()}${tail}@mx.example`, class: 'bounce' })),
   fc
-    .tuple(
-      fc.oneof(
-        casedName('no-reply'),
-        casedName('noreply'),
-        casedName('donotreply'),
-        casedName('do-not-reply'),
-      ),
-      fc.constantFrom('', 'Shop '),
-    )
-    .map(([local, name]) => ({
-      from: name ? `${name}<${local.trim()}@shop.example>` : `${local.trim()}@shop.example`,
-      class: 'autoReply',
-    })),
+    .tuple(fc.oneof(...NO_REPLY_NAMES.map(casedName)), nameTail, fc.constantFrom('', 'Shop '))
+    .map(([local, tail, name]) => {
+      const address = `${local.trim()}${tail}@shop.example`;
+      return { from: name ? `${name}<${address}>` : address, class: 'autoReply' };
+    }),
 );
 
 /** Any other headers at all. */
@@ -114,6 +114,21 @@ describe('inboundClass: a marker is never a person', () => {
         expect(RANK.indexOf(got)).toBeLessThanOrEqual(RANK.indexOf(sender.class));
       }),
       { numRuns: 5_000 },
+    );
+  });
+
+  it('a person whose local part only starts with an automated name stays a person', () => {
+    fc.assert(
+      fc.property(
+        fc.constantFrom(...BOUNCE_NAMES, ...NO_REPLY_NAMES),
+        fc.constantFrom(...'abcdefghijklmnopqrstuvwxyz0123456789_'),
+        fc.string({ unit: fc.constantFrom(...'abcxyz.-+=_19'), maxLength: 8 }),
+        (name, next, rest) => {
+          fc.pre(!(name === 'bounce' && next === 's')); // `bounces` is a name of its own
+          expect(inboundClass({}, `${name}${next}${rest}@example.com`)).toBe('person');
+        },
+      ),
+      { numRuns: 2_000 },
     );
   });
 

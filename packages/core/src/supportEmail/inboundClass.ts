@@ -9,11 +9,26 @@ import { emailKeyOf, parseEmailAddress } from './address';
 
 export type InboundClass = 'person' | 'bounce' | 'autoReply' | 'bulk';
 
-/** Local parts a delivery failure is sent from. `bounce…` (`bounces+123@`) is matched by prefix. */
-const BOUNCE_SENDERS = new Set(['mailer-daemon', 'postmaster']);
+/** Local parts a delivery failure is sent from. */
+const BOUNCE_SENDERS = ['mailer-daemon', 'postmaster', 'bounce', 'bounces'] as const;
 
 /** Local parts that announce nobody reads replies. */
-const NO_REPLY_SENDERS = new Set(['no-reply', 'noreply', 'donotreply', 'do-not-reply']);
+const NO_REPLY_SENDERS = ['no-reply', 'noreply', 'donotreply', 'do-not-reply'] as const;
+
+/** What may follow an automated name in a tagged or VERP local part (`bounces+abc=example.com`). */
+const NAME_ENDS = new Set(['+', '-', '=', '.']);
+
+/**
+ * Whether `local` is one of `names` exactly, or one of them followed by `+`, `-`, `=` or `.` — so
+ * `bounces+abc=example.com` and `bounce-123` are a machine's, and `bouncehouse` and `bouncer.sam`
+ * are people's.
+ */
+function isAutomatedName(local: string, names: readonly string[]): boolean {
+  return names.some(
+    (name) =>
+      local === name || (local.startsWith(name) && NAME_ENDS.has(local.charAt(name.length))),
+  );
+}
 
 /** `precedence` values a list or bulk sender sets. */
 const BULK_PRECEDENCE = new Set(['bulk', 'junk', 'list']);
@@ -42,14 +57,16 @@ function senderLocal(from: string): string {
  * values trimmed; a repeated header's every value is read) and its `From`:
  *
  * - `bounce`: a `content-type` of `multipart/report`, an empty `return-path` (`<>` or nothing), or a
- *   sender whose local part is `mailer-daemon` or `postmaster` or starts with `bounce`;
+ *   sender whose local part is `mailer-daemon`, `postmaster`, `bounce` or `bounces`;
  * - `bulk`: a `precedence` of `bulk`, `junk` or `list`, or a `list-id` or `list-unsubscribe` header;
  * - `autoReply`: `auto-submitted` present and not `no`, `x-auto-response-suppress`, `x-autoreply` or
  *   `x-autorespond` present, or a sender whose local part is `no-reply`, `noreply`, `donotreply` or
  *   `do-not-reply`;
  * - `person` otherwise.
  *
- * When several hold, bounce wins, then bulk, then autoReply. Never throws, whatever it is handed.
+ * A sender's local part counts when it is one of those names exactly, or the name followed by `+`,
+ * `-`, `=` or `.` (a tag or a VERP address, `bounces+abc=example.com@`); a person whose address
+ * merely starts with one (`bouncehouse@`, `bouncer.sam@`) is a person. When several hold, bounce wins, then bulk, then autoReply. Never throws, whatever it is handed.
  */
 export function inboundClass(
   headers: Readonly<Record<string, string | undefined>>,
@@ -60,8 +77,8 @@ export function inboundClass(
   let autoReply = false;
 
   const local = senderLocal(from);
-  if (BOUNCE_SENDERS.has(local) || local.startsWith('bounce')) bounce = true;
-  if (NO_REPLY_SENDERS.has(local)) autoReply = true;
+  if (isAutomatedName(local, BOUNCE_SENDERS)) bounce = true;
+  if (isAutomatedName(local, NO_REPLY_SENDERS)) autoReply = true;
 
   const entries = headers !== null && typeof headers === 'object' ? Object.entries(headers) : [];
   for (const [rawName, rawValue] of entries) {

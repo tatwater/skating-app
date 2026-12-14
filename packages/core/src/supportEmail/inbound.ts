@@ -15,9 +15,10 @@ import {
   MAX_STORED_MESSAGE_ID_LENGTH,
   MAX_SUPPORT_BODY_LENGTH,
 } from '../textCaps';
+import { cleanBodyText } from './bodyText';
 import { cutUnits } from './cut';
 import { emailText } from './emailText';
-import { cleanMessageId } from './headers';
+import { cleanMessageId, newestOnce } from './headers';
 import { cutEmailBody, splitQuoted } from './quoted';
 
 const MINUTE_MS = 60_000;
@@ -40,8 +41,9 @@ export const INBOUND_PER_TICKET_DAY = 20;
  * Emails one ticket may hold in all, its opening email included. The Inbox's thread shows a ticket's
  * newest 100 messages (`THREAD_MESSAGES`, read at every row's worst case and proven inside the
  * limits); 50 emails leave the other 50 for staff — a reply to every answer — so a whole
- * conversation at the cap is always on screen, never cut. Past it, an answer is dropped
- * (`threadFull`) and stays with the mail provider for 30 days.
+ * conversation at the cap is always on screen, never cut. Past it (D440), a person's email opens a new
+ * ticket instead, and automated mail is dropped (`threadFull`) and stays with the mail provider for
+ * 30 days; so is anything past a ticket's {@link INBOUND_PER_TICKET_DAY} in a day.
  */
 export const INBOUND_PER_TICKET_TOTAL = 50;
 /** Emailed tickets everyone together may open in a day; past it, staff are told once that day. */
@@ -79,7 +81,9 @@ export function storedMessageId(raw: string | null | undefined): string | null {
 
 /**
  * An email's body as text: its plain `text` when that holds anything but whitespace, else its `html`
- * turned to text ({@link emailText}; HTML itself is never stored). Trimmed, then cut to
+ * turned to text ({@link emailText}; HTML itself is never stored). Either takes the body's one
+ * cleaning step ({@link cleanBodyText}: line breaks read as LF; controls, bidi controls, the BOM and
+ * lone surrogates removed; for HTML, after its references are decoded). Trimmed, then cut to
  * {@link MAX_INBOUND_BODY_LENGTH} from the end, so the quoted tail goes before the new words
  * ({@link cutEmailBody}). `cut` says whether anything was lost. Never throws.
  */
@@ -87,7 +91,7 @@ export function inboundBody(parts: { text?: unknown; html?: unknown }): {
   body: string;
   cut: boolean;
 } {
-  const text = typeof parts?.text === 'string' ? parts.text.trim() : '';
+  const text = typeof parts?.text === 'string' ? cleanBodyText(parts.text).trim() : '';
   const raw =
     text !== '' ? text : typeof parts?.html === 'string' ? emailText(parts.html).trim() : '';
   const { body, cut } = cutEmailBody(raw, MAX_INBOUND_BODY_LENGTH);
@@ -108,24 +112,18 @@ export function openingExcerpt(body: string): string {
 
 /**
  * A ticket's chain of message ids after more arrive: the existing chain then the new ids, each once
- * (a repeat moves to the newest end), only ids {@link storedMessageId} keeps, the newest
- * {@link MAX_EMAIL_REFERENCES} — what a reply's `References` is built from.
+ * at its newest mention ({@link newestOnce}, the rule `parseReferences` follows too), only ids
+ * {@link storedMessageId} keeps, the newest {@link MAX_EMAIL_REFERENCES} — what a reply's
+ * `References` is built from.
  */
 export function mergeReferences(
   existing: readonly string[] | undefined,
   added: readonly (string | null | undefined)[],
 ): string[] {
-  const chain: string[] = [];
   const all = [
     ...(Array.isArray(existing) ? existing : []),
     ...(Array.isArray(added) ? added : []),
   ];
-  for (const raw of all) {
-    const id = storedMessageId(raw);
-    if (id === null) continue;
-    const at = chain.indexOf(id);
-    if (at >= 0) chain.splice(at, 1);
-    chain.push(id);
-  }
-  return chain.slice(-MAX_EMAIL_REFERENCES);
+  const ids = all.map(storedMessageId).filter((id): id is string => id !== null);
+  return newestOnce(ids).slice(-MAX_EMAIL_REFERENCES);
 }

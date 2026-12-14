@@ -6,6 +6,7 @@
  * is gone — so the result is shown as text, and a `<b>` in it is just four characters.
  */
 
+import { cleanBodyText } from './bodyText';
 import { decodeEntities } from './entities';
 
 /** Elements whose content is raw text up to their closing tag; unclosed, the rest of the email is theirs. */
@@ -142,8 +143,11 @@ function closingTag(lower: string, name: string, from: number): number {
   return at;
 }
 
-/** Every control character but LF and tab, which the text keeps. */
+/** Every control character but LF and tab, which the text keeps (removed again after decoding). */
 const CONTROLS = /(?![\n\t])\p{Cc}/gu;
+
+/** Any character but HTML's whitespace: text that, in `<head>`, ends the head as a browser does. */
+const NOT_HTML_SPACE = /[^\t\n ]/;
 
 /** HTML's whitespace runs (CR and FF are gone by then), which collapse to one space outside `<pre>`. */
 const HTML_SPACES = /[\t\n ]+/g;
@@ -152,10 +156,13 @@ const HTML_SPACES = /[\t\n ]+/g;
  * Plain text from an HTML email. `script`, `style`, `head`, `title`, `template`, `noscript`, `svg`
  * and `math` are removed with their content, and comments with theirs; block elements and `<br>`
  * become line breaks (a paragraph, a heading, a list or a table stands apart by a blank line), table
- * cells a space; every other tag is dropped, its text kept. In the text, control characters other
- * than LF and tab are removed, whitespace collapses as a browser collapses it (except inside
- * `<pre>`), and then character references are decoded (see `decodeEntities`). Last, every line is
- * trimmed, runs of blank lines collapse to one, and the whole is trimmed.
+ * cells a space; every other tag is dropped, its text kept. The head ends at its close, at any tag
+ * that can't sit in a head, or at its first text that is more than whitespace — those words are the
+ * body's, as a browser shows them. In the text, control characters other than LF and tab are
+ * removed, whitespace collapses as a browser collapses it (except inside `<pre>`), and then character
+ * references are decoded (see `decodeEntities`). Then the whole takes the body's one cleaning step
+ * (`cleanBodyText`), so nothing a reference decoded to can reorder or corrupt what staff read. Last,
+ * every line is trimmed, runs of blank lines collapse to one, and the whole is trimmed.
  *
  * Total and linear on any string, and never longer than its input. A tag, comment or raw-text
  * element left open at the end takes the rest of the email with it, as it would in a browser — so a
@@ -184,6 +191,8 @@ export function emailText(input: string): string {
     lastIsSpace = s.endsWith(' ');
   };
   const text = (raw: string) => {
+    // Words in `<head>` end it, as in a browser: they are the body's first words.
+    if (inHead && hiddenDepth === 0 && NOT_HTML_SPACE.test(raw)) inHead = false;
     if (!shown()) return;
     const clean = raw.replace(CONTROLS, '');
     if (pre > 0) {
@@ -289,7 +298,9 @@ export function emailText(input: string): string {
     blockFor(name);
   }
 
-  const lines = parts.join('').split('\n');
+  // The body's one cleaning step (`cleanBodyText`), after every reference is decoded: a `&#x202E;`
+  // is removed the same as a raw U+202E.
+  const lines = cleanBodyText(parts.join('')).split('\n');
   const kept: string[] = [];
   for (const line of lines) {
     const t = line.trim();

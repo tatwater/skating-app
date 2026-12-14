@@ -96,11 +96,21 @@ describe('emailText: what is removed with its content', () => {
     expect(emailText('a<svg><br><p>x</p></svg>b')).toBe('ab');
   });
 
-  it('removes the head’s text, and ends the head at its close, the body, or any body tag', () => {
-    expect(emailText('<head>junk</head>hi')).toBe('hi');
-    expect(emailText('<head><meta charset="utf-8">junk<body>hi')).toBe('hi');
+  it('ends the head at its close, any body tag, or its first words, as a browser does', () => {
+    expect(emailText('<head>\n  </head>hi')).toBe('hi');
     expect(emailText('<head><style>x</style><div>hi</div>')).toBe('hi');
-    expect(emailText('<head><link rel="x"><title>t</title>junk')).toBe('');
+    // Words in an unclosed head are the body's first words, never lost.
+    expect(emailText('<html><head><meta charset=utf-8>Hi, my account is locked<br>Sam')).toBe(
+      'Hi, my account is locked\nSam',
+    );
+    expect(emailText('<head>junk</head>hi')).toBe('junkhi');
+    expect(emailText('<head><meta charset="utf-8">junk<body>hi')).toBe('junk\nhi');
+    expect(emailText('<head><link rel="x"><title>t</title>words')).toBe('words');
+    // Raw text and hidden content in a head stay out, and whitespace keeps the head open.
+    expect(emailText('<head> <title>T</title> <style>s</style> <script>x</script> </head>hi')).toBe(
+      'hi',
+    );
+    expect(emailText('<head><noscript>n</noscript><meta x>\n<title>t</title>hi')).toBe('hi');
   });
 
   it('reads the empty comments and the bogus ones as HTML does', () => {

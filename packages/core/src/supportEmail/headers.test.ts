@@ -115,8 +115,11 @@ describe('cleanMessageId', () => {
 });
 
 describe('parseReferences', () => {
-  it('reads every id in order, each once', () => {
-    expect(parseReferences('<a@x>\r\n <b@x> <a@x>\t<c@x>')).toEqual(['<a@x>', '<b@x>', '<c@x>']);
+  it('reads every id in order, each once at its newest mention', () => {
+    expect(parseReferences('<a@x>\r\n <b@x> <a@x>\t<c@x>')).toEqual(['<b@x>', '<a@x>', '<c@x>']);
+    // `<a> … <k> <a>`: the newest mention of `<a>` survives the cut to ten.
+    const ids = 'abcdefghijk'.split('').map((c) => `<${c}@x>`);
+    expect(parseReferences([...ids, '<a@x>'].join(' '))).toEqual([...ids.slice(2), '<a@x>']);
     expect(parseReferences('<only@x>')).toEqual(['<only@x>']);
   });
 
@@ -153,6 +156,12 @@ describe('threadHeaders', () => {
     });
   });
 
+  it('keeps each id at its newest mention, In-Reply-To last of all', () => {
+    expect(
+      threadHeaders({ inReplyTo: '<a@x>', references: ['<a@x>', '<b@x>', '<c@x>', '<b@x>'] }),
+    ).toEqual({ 'In-Reply-To': '<a@x>', References: '<c@x> <b@x> <a@x>' });
+  });
+
   it('drops invalid ids, and an invalid In-Reply-To', () => {
     expect(
       threadHeaders({ inReplyTo: '<a\r\nBcc: x@y>', references: ['<a@x>', 'junk', '<b\nc>'] }),
@@ -166,14 +175,28 @@ describe('threadHeaders', () => {
     );
   });
 
-  it('keeps References to one line within the id cap, the newest first to stay', () => {
+  it('keeps every line, name and value, inside 998 characters, the newest first to stay', () => {
     const big = (k: number) => `<${String(k).padStart(400, 'x')}@x>`;
     const refs = [big(1), big(2), big(3)];
     const headers = threadHeaders({ inReplyTo: null, references: refs });
     expect(headers.References).toBe(`${big(2)} ${big(3)}`);
-    expect(headers.References?.length).toBeLessThanOrEqual(MAX_MESSAGE_ID_LENGTH);
-    const max = `<${'a'.repeat(MAX_MESSAGE_ID_LENGTH - 2)}>`;
-    expect(threadHeaders({ inReplyTo: null, references: ['<b@x>', max] }).References).toBe(max);
+    // Ten 98-character ids: 989 characters of value, 1,001 with `References: `: one must go.
+    const ninetyEight = Array.from({ length: 10 }, (_, k) => `<${String(k).padStart(96, 'a')}>`);
+    const ten = threadHeaders({ inReplyTo: null, references: ninetyEight }).References as string;
+    expect(ten).toBe(ninetyEight.slice(1).join(' '));
+    expect(`References: ${ten}`.length).toBeLessThanOrEqual(998);
+    // The longest value each line takes: 998 less its name and `": "`.
+    const id = (n: number) => `<${'a'.repeat(n - 2)}>`;
+    expect(threadHeaders({ inReplyTo: null, references: ['<b@x>', id(986)] }).References).toBe(
+      id(986),
+    );
+    expect(threadHeaders({ inReplyTo: null, references: [id(987)] })).toEqual({});
+    expect(threadHeaders({ inReplyTo: id(985), references: [] })['In-Reply-To']).toBe(id(985));
+    expect(threadHeaders({ inReplyTo: id(986), references: [] })).toEqual({
+      References: id(986),
+    });
+    const max = id(MAX_MESSAGE_ID_LENGTH);
+    expect(threadHeaders({ inReplyTo: max, references: [max] })).toEqual({});
   });
 
   it('is empty when nothing is valid', () => {

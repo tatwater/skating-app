@@ -49,7 +49,8 @@ export type SupportInboundOutcome = (typeof SUPPORT_INBOUND_OUTCOMES)[number];
  * - `badSender` — no single plausible sender address could be read;
  * - `senderCap` — past one sender's hourly or daily cap;
  * - `globalCap` — past the day's cap on emailed tickets, everyone together;
- * - `threadFull` — its ticket already holds as many answers as one ticket takes;
+ * - `threadFull` — automated mail to a ticket that already holds as many emails as one ticket takes
+ *   (a person's email there opens a new ticket instead, D440), or any email past a ticket's day's cap;
  * - `empty` — no words and no attachments once the body was read;
  * - `fetchFailed` — the body could not be brought in after every attempt.
  */

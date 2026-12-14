@@ -102,16 +102,16 @@ describe('no value built for a header carries a control character, and each is w
           for (const [name, value] of Object.entries(headers)) {
             expect(['In-Reply-To', 'References']).toContain(name);
             safe(value, MAX_MESSAGE_ID_LENGTH);
+            // The whole line, `Name: value`, inside RFC 5322's 998 characters.
+            expect(`${name}: ${value}`.length).toBeLessThanOrEqual(998);
           }
           const ids = headers.References?.split(' ') ?? [];
           expect(ids.length).toBeLessThanOrEqual(MAX_EMAIL_REFERENCES);
           expect(new Set(ids).size).toBe(ids.length);
           for (const id of ids) expect(cleanMessageId(id)).toBe(id);
-          // An In-Reply-To the chain lacked is its newest link.
+          // In-Reply-To, wherever else the chain named it, is its newest link.
           const inReply = headers['In-Reply-To'];
-          if (inReply !== undefined && !references.some((r) => cleanMessageId(r) === inReply)) {
-            expect(ids.at(-1)).toBe(inReply);
-          }
+          if (inReply !== undefined) expect(ids.at(-1)).toBe(inReply);
         },
       ),
       { numRuns: 3_000 },
@@ -126,8 +126,9 @@ describe('parseReferences', () => {
         fc.array(validId, { maxLength: 30 }),
         fc.constantFrom(' ', '\r\n ', '\t', ','),
         (ids, sep) => {
-          const unique = [...new Set(ids)];
-          expect(parseReferences(ids.join(sep))).toEqual(unique.slice(-MAX_EMAIL_REFERENCES));
+          // Each once, at its newest mention: the reversed list deduped, reversed back.
+          const newest = [...new Set([...ids].reverse())].reverse();
+          expect(parseReferences(ids.join(sep))).toEqual(newest.slice(-MAX_EMAIL_REFERENCES));
         },
       ),
       { numRuns: 3_000 },

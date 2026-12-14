@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { MAX_INBOUND_BODY_LENGTH } from '../textCaps';
+import { openingExcerpt } from './inbound';
 import { cutEmailBody, splitQuoted } from './quoted';
 
 /** A Gmail reply's text part: the quote header wraps, and the quote runs to the end. */
@@ -127,6 +128,24 @@ describe('splitQuoted: conservative when unsure', () => {
   it('keeps an answer written between quoted lines whole', () => {
     const inline = 'On Sun, Sam wrote:\n> Which lot?\nThe north one.\n> And when?\nAt noon.\n';
     expect(split(`Hi\n${inline}`)).toEqual({ fresh: `Hi\n${inline}`, quoted: '' });
+  });
+
+  it('keeps a person’s own last lines that begin with > as their words', () => {
+    const pasted = 'The app crashed when I opened the map. It said:\n> TypeError: x is undefined\n';
+    expect(split(pasted)).toEqual({ fresh: pasted, quoted: '' });
+    const cracks = 'Checked the north end this morning.\n\n> 5 cm cracks everywhere\n> stay off\n';
+    expect(split(cracks)).toEqual({ fresh: cracks, quoted: '' });
+    // So the ticket's excerpt keeps them too.
+    expect(openingExcerpt(cracks)).toBe(cracks.trim());
+  });
+
+  it('folds a bare > run of three lines or more, or one an attribution or rule introduces', () => {
+    expect(split('new\n> a\n> b\n>\n').quoted).toBe('> a\n> b\n>\n');
+    expect(split('new\n> a\n\n> b\n').quoted).toBe('');
+    expect(split('new\nSam <sam@example.com> wrote:\n> a\n').quoted).toBe('> a\n');
+    expect(split('new\nSam wrote:\n\n> a').quoted).toBe('> a');
+    expect(split('new\n_____\n> a').quoted).toBe('> a');
+    expect(split('new\n-- Original Message --\n> a').fresh).toBe('new\n');
   });
 
   it('needs a quote under an On … wrote: line', () => {

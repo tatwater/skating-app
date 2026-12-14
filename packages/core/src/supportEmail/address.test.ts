@@ -51,13 +51,26 @@ describe('parseEmailAddress', () => {
   });
 
   it('cleans the name: control characters out, whitespace collapsed, capped, null when empty', () => {
-    expect(parseEmailAddress('Sam\r\nBcc: x@evil.test\t Lee <sam@example.com>')?.name).toBe(
-      'Sam Bcc: x@evil.test Lee',
-    );
+    expect(parseEmailAddress('Sam\r\nBcc: x\t Lee <sam@example.com>')?.name).toBe('Sam Bcc: x Lee');
     expect(parseEmailAddress('\u200b\u202e <sam@example.com>')?.name).toBeNull();
     expect(parseEmailAddress('"" <sam@example.com>')?.name).toBeNull();
     const long = parseEmailAddress(`${'n'.repeat(500)} <sam@example.com>`)?.name;
     expect(long).toHaveLength(MAX_EMAIL_NAME_LENGTH);
+  });
+
+  it('never reads an address as a name: a name holding an at sign is no name', () => {
+    for (const raw of [
+      'support@skate.report <evil@x.test>',
+      '"support@skate.report" <evil@x.test>',
+      'Sam\r\nBcc: x@evil.test\t Lee <sam@example.com>',
+      'support\uff20skate.report <evil@x.test>',
+      'support\ufe6bskate.report <evil@x.test>',
+    ]) {
+      const parsed = parseEmailAddress(raw);
+      expect(parsed?.name, raw).toBeNull();
+      expect(parsed?.email, raw).toMatch(/^(evil@x\.test|sam@example\.com)$/);
+    }
+    expect(parseEmailAddress('Sam at the lake <sam@example.com>')?.name).toBe('Sam at the lake');
   });
 
   it('refuses what is not one plausible address', () => {
@@ -130,6 +143,25 @@ describe('isOwnDomain: our own senders never become a ticket', () => {
     expect(isOwnDomain('x@a.b.skate.report', support)).toBe(true);
     expect(isOwnDomain('x@skate.report.', support)).toBe(true);
     expect(isOwnDomain('x@skate.report', 'support+dev@skate.report.')).toBe(true);
+  });
+
+  it('reads a display-form support address as its bare form does', () => {
+    const shown = 'Gli <support@skate.report>';
+    for (const from of [
+      'post@update.skate.report',
+      'auth@skate.report',
+      'Gli <post@update.skate.report>',
+      'x@evilskate.report',
+      'x@skate.report.evil.test',
+      'not an address',
+    ]) {
+      expect(isOwnDomain(from, shown), from).toBe(isOwnDomain(from, support));
+    }
+    expect(isOwnDomain('post@update.skate.report', shown)).toBe(true);
+    expect(isOwnDomain('Gli <post@update.skate.report>', support)).toBe(true);
+    // One that is no address at all is never ours, however its domain reads.
+    expect(isOwnDomain('x@skate.report', 'Gli <support@skate.report')).toBe(false);
+    expect(isOwnDomain('a@b@skate.report', support)).toBe(false);
   });
 
   it('refuses a lookalike, a parent domain and nonsense', () => {
