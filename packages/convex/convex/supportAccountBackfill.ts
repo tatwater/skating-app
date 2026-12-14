@@ -1,0 +1,190 @@
+/**
+ * **The support match's rollout on `profiles`** (B06, D430, D432): widen → deploy → backfill. Two
+ * fields landed optional, and this writes both on every row that lacks them:
+ *
+ * - `emailKey`, the mirrored address's match key (`lib/profileEmail.profileEmailKeyOf`), set where it
+ *   is missing or wrong and cleared where the row holds no plausible address. It stays optional for
+ *   good (most rows have no address), so there is no narrow.
+ * - `notificationPrefs.supportEmailReceived`, the new type's toggle, filled with its default (on)
+ *   where absent. Once {@link countUnfinished} reads zero on a deployment, the key narrows back to
+ *   required, as `moderatorDecision` did.
+ *
+ * - **Paged and bounded:** one `paginate` a transaction, at most {@link PAGE_ROWS} rows and at most
+ *   {@link PAGE_BYTES} of them as they really weigh (`maximumBytesRead`: a profile may weigh up to the
+ *   1 MiB document limit, `ROW_MAX.profile`, so the page is cut by weight, not by a count sized for
+ *   the worst row). Each page patches only the rows it finds unfinished, then schedules the next
+ *   page with its cursor and the running totals.
+ * - **Idempotent and safe beside live writes:** a row already right is left alone, so a re-run
+ *   writes nothing; every writer of `profiles.email` sets the key itself (`profileEmailFields`), so
+ *   a row whose address changes mid-run ends right whichever lands last — and a page that read a row
+ *   being changed is retried by Convex on the conflict.
+ * - **Counted, never named:** the last page logs one line of totals — numbers only.
+ *
+ * Run: `pnpm --filter @skating/convex exec convex run supportAccountBackfill:backfill '{}'`, then
+ * `pnpm --filter @skating/convex exec convex run supportAccountBackfill:countUnfinished '{}'` until it
+ * answers `unfinished: 0`.
+ */
+import { getDocumentSize, type Infer, v } from 'convex/values';
+import { internal } from './_generated/api';
+import type { Doc } from './_generated/dataModel';
+import { internalAction, internalMutation, internalQuery } from './_generated/server';
+import { NOTIFICATION_PREF_DEFAULTS } from './lib/enums';
+import { profileEmailKeyOf } from './lib/profileEmail';
+import { DOC_MAX } from './lib/readBudget';
+
+/** Rows one page reads at most — and so patches at most. */
+export const PAGE_ROWS = 256;
+/**
+ * What one page reads at most, by real weight. Convex stops a page once it is reached, so a page may
+ * read one document past it: at worst 8 MiB + 1 MiB read of the 16 MiB a transaction may, and the
+ * same rows rewritten (each grown by at most its key) well inside the 16 MiB it may write.
+ */
+export const PAGE_BYTES = 8 * DOC_MAX;
+
+const clampPage = (n: number | undefined) =>
+  Math.min(Math.max(Math.floor(n ?? PAGE_ROWS), 1), PAGE_ROWS);
+
+/** The patch a row needs to be finished, or `null` when it is already right. */
+export function backfillPatch(
+  profile: Doc<'profiles'>,
+): Partial<Pick<Doc<'profiles'>, 'emailKey' | 'notificationPrefs'>> | null {
+  const patch: Partial<Pick<Doc<'profiles'>, 'emailKey' | 'notificationPrefs'>> = {};
+  const key = profileEmailKeyOf(profile.email);
+  // A key missing, stale, or present where none belongs (an empty string included).
+  if (profile.emailKey !== key) patch.emailKey = key;
+  if (profile.notificationPrefs.supportEmailReceived === undefined) {
+    patch.notificationPrefs = {
+      ...profile.notificationPrefs,
+      supportEmailReceived: NOTIFICATION_PREF_DEFAULTS.supportEmailReceived,
+    };
+  }
+  return Object.keys(patch).length > 0 ? patch : null;
+}
+
+/** A row the patch would push past Convex's document limit: left, and counted. */
+function wouldOverflow(
+  profile: Doc<'profiles'>,
+  patch: NonNullable<ReturnType<typeof backfillPatch>>,
+) {
+  const { _id, _creationTime, ...fields } = profile;
+  return getDocumentSize({ ...fields, ...patch }) > DOC_MAX;
+}
+
+const totalsValidator = v.object({
+  pages: v.number(),
+  scanned: v.number(),
+  keyed: v.number(),
+  cleared: v.number(),
+  prefsFilled: v.number(),
+  oversize: v.number(),
+});
+type Totals = Infer<typeof totalsValidator>;
+const NO_TOTALS: Totals = {
+  pages: 0,
+  scanned: 0,
+  keyed: 0,
+  cleared: 0,
+  prefsFilled: 0,
+  oversize: 0,
+};
+
+/**
+ * Finish one page of profiles and schedule the next. `totals` are the run's so far, carried page to
+ * page; the last page logs them. `pageSize` is a test seam (clamped to {@link PAGE_ROWS}).
+ */
+export const backfill = internalMutation({
+  args: {
+    cursor: v.optional(v.union(v.string(), v.null())),
+    pageSize: v.optional(v.number()),
+    totals: v.optional(totalsValidator),
+  },
+  handler: async (ctx, { cursor, pageSize, totals }) => {
+    const page = await ctx.db.query('profiles').paginate({
+      cursor: cursor ?? null,
+      numItems: clampPage(pageSize),
+      maximumBytesRead: PAGE_BYTES,
+    });
+    const run: Totals = { ...(totals ?? NO_TOTALS) };
+    run.pages++;
+    run.scanned += page.page.length;
+    for (const profile of page.page) {
+      const patch = backfillPatch(profile);
+      if (patch === null) continue;
+      if (wouldOverflow(profile, patch)) {
+        run.oversize++;
+        continue;
+      }
+      await ctx.db.patch(profile._id, patch);
+      if ('emailKey' in patch) {
+        if (patch.emailKey === undefined) run.cleared++;
+        else run.keyed++;
+      }
+      if (patch.notificationPrefs !== undefined) run.prefsFilled++;
+    }
+    if (!page.isDone) {
+      await ctx.scheduler.runAfter(0, internal.supportAccountBackfill.backfill, {
+        cursor: page.continueCursor,
+        ...(pageSize !== undefined ? { pageSize } : {}),
+        totals: run,
+      });
+    } else {
+      // Numbers only: never an address, a name or an id.
+      console.log(
+        `supportAccountBackfill: done — ${run.pages} pages, ${run.scanned} profiles, ${run.keyed} keyed, ${run.cleared} keys cleared, ${run.prefsFilled} prefs filled, ${run.oversize} too large to patch`,
+      );
+    }
+    return { scanned: page.page.length, isDone: page.isDone, totals: run };
+  },
+});
+
+/** One page of profiles, and how many of them the backfill has still to finish. */
+export const unfinishedPage = internalQuery({
+  args: {
+    cursor: v.optional(v.union(v.string(), v.null())),
+    pageSize: v.optional(v.number()),
+  },
+  handler: async (ctx, { cursor, pageSize }) => {
+    const page = await ctx.db.query('profiles').paginate({
+      cursor: cursor ?? null,
+      numItems: clampPage(pageSize),
+      maximumBytesRead: PAGE_BYTES,
+    });
+    return {
+      scanned: page.page.length,
+      unfinished: page.page.filter((p) => backfillPatch(p) !== null).length,
+      continueCursor: page.continueCursor,
+      isDone: page.isDone,
+    };
+  },
+});
+
+/**
+ * **The check the rollout waits for:** every page of {@link unfinishedPage}, summed — each its own
+ * bounded query, never a full-table read in one transaction. `unfinished: 0` means every profile with
+ * an address holds its key and every profile holds the new toggle.
+ */
+export const countUnfinished = internalAction({
+  args: { pageSize: v.optional(v.number()) },
+  handler: async (
+    ctx,
+    { pageSize },
+  ): Promise<{ pages: number; scanned: number; unfinished: number }> => {
+    let cursor: string | null = null;
+    let pages = 0;
+    let scanned = 0;
+    let unfinished = 0;
+    for (;;) {
+      const page: { scanned: number; unfinished: number; continueCursor: string; isDone: boolean } =
+        await ctx.runQuery(internal.supportAccountBackfill.unfinishedPage, {
+          cursor,
+          ...(pageSize !== undefined ? { pageSize } : {}),
+        });
+      pages++;
+      scanned += page.scanned;
+      unfinished += page.unfinished;
+      if (page.isDone) break;
+      cursor = page.continueCursor;
+    }
+    return { pages, scanned, unfinished };
+  },
+});
