@@ -62,11 +62,13 @@ import {
   REPLY_SKIPPED_LOG,
   REPLY_WATCH_MS,
   replyBlockedOf,
+  replyOwnDomainRefusal,
   replyThreadingFor,
   SEND_ACTION_LIMIT_MS,
   SUPPORT_REASONS,
   seedTicket,
   staffRefusal,
+  supportInboundAddress,
   supportReplyMessage,
   supportReplyTo,
   supportSendability,
@@ -377,10 +379,9 @@ export const reply = mutation({
     if (refused !== null) throw new ConvexError(refused);
     const profile = ticket.userId ? await ctx.db.get(ticket.userId) : null;
     // Never a reply to our own domain (B06): it could only loop back into the Inbox. Known here for
-    // an emailed ticket and a profile's mirrored address; the send asks again of the address it
-    // resolves.
-    const known = ticketOrigin(ticket) === 'email' ? ticket.fromEmail : profile?.email;
-    if (known !== undefined && isOwnDomain(known, supportInboundAddress())) {
+    // an emailed ticket and a profile's mirrored address — the item's `can.reply` asks the same
+    // rule; the send asks again of the address it resolves.
+    if (replyOwnDomainRefusal(ticket, profile) !== null) {
       throw staffRefusal('support_reply_own_domain');
     }
     // A reply that can't go is stored `failed` at once, with nothing scheduled — the ruling: it
@@ -525,14 +526,6 @@ export const reopen = mutation({
 });
 
 // ── The send ─────────────────────────────────────────────────────────────────────────────────────
-
-/**
- * The support address this deployment receives at (`SUPPORT_INBOUND_EMAIL`, trimmed), or `''` when
- * email in is off. Configuration, never a secret, and never logged.
- */
-function supportInboundAddress(): string {
-  return process.env.SUPPORT_INBOUND_EMAIL?.trim() ?? '';
-}
 
 /** What the send needs, once it has claimed the reply. */
 type ReplyClaim = {

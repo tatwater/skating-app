@@ -26,8 +26,10 @@
 
 import {
   emailKeyOf,
+  isOwnDomain,
   MAX_SUPPORT_NOTE_LENGTH,
   MAX_SUPPORT_REPLY_LENGTH,
+  parseEmailAddress,
   type ReplyThreading,
   replyThreading,
   SUPPORT_STAFF_REFUSAL_MESSAGES,
@@ -316,6 +318,41 @@ export function assertNotOwnAddress(
   ticket: Pick<Doc<'supportTickets'>, 'origin' | 'fromEmail'>,
 ): void {
   if (ownAddressRefusal(viewer, ticket) !== null) throw staffRefusal('support_own_address');
+}
+
+/**
+ * The support address this deployment receives at (`SUPPORT_INBOUND_EMAIL`, trimmed), or `''` when
+ * email in is off. Configuration, never a secret, and never logged or served: the console is told
+ * only whether answers come back ({@link answersComeBackIn}).
+ */
+export function supportInboundAddress(): string {
+  return process.env.SUPPORT_INBOUND_EMAIL?.trim() ?? '';
+}
+
+/**
+ * **Whether a reply sent now can be answered by email** (B06, D431): the support address is set and
+ * is one address, so the claim gives each reply the ticket's reply address and the answerable footer
+ * (`support.claimReply`'s own test). A boolean, never the address.
+ */
+export function answersComeBackIn(): boolean {
+  const support = supportInboundAddress();
+  return support !== '' && parseEmailAddress(support) !== null;
+}
+
+/**
+ * **No reply to our own domain** (B06): the reply write's refusal (coded
+ * `support_reply_own_domain`), and the Inbox item's `can.reply` beside it — one rule, read from the
+ * address known before a reply is written: an emailed ticket's sender, else the filer's mirrored
+ * address. The send asks again of the address it resolves. `null` when the reply may go.
+ */
+export function replyOwnDomainRefusal(
+  ticket: Pick<Doc<'supportTickets'>, 'origin' | 'fromEmail'>,
+  filer: Pick<Doc<'profiles'>, 'email'> | null,
+): string | null {
+  const known = ticketOrigin(ticket) === 'email' ? ticket.fromEmail : filer?.email;
+  return known !== undefined && isOwnDomain(known, supportInboundAddress())
+    ? SUPPORT_STAFF_REFUSAL_MESSAGES.support_reply_own_domain
+    : null;
 }
 
 // ── An emailed answer's sender, and an automated one (B06) ─────────────────────────────────────

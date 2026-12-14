@@ -20,7 +20,7 @@ import { type EmailAuthResult, emailKeyOf } from '@skating/core';
 import type { Doc, Id } from '../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../_generated/server';
 import { isSeedProfile } from './seedPeople';
-import { profilesByEmailKey } from './supportLookups';
+import { type ProfileTake, profilesByEmailKey } from './supportLookups';
 
 type Reader = Pick<QueryCtx, 'db'>;
 
@@ -47,10 +47,14 @@ function isLeaving(profile: Doc<'profiles'>): boolean {
  * The profile that alone holds `address`'s key, or `null`: an empty address, no holder, two holders,
  * or a holder that is leaving or gone. Two reads at most (`profilesByEmailKey`, `eq` on the key).
  */
-async function soleHolder(ctx: Reader, address: string): Promise<Doc<'profiles'> | null> {
+async function soleHolder(
+  ctx: Reader,
+  address: string,
+  take?: ProfileTake,
+): Promise<Doc<'profiles'> | null> {
   const key = emailKeyOf(address);
   if (key === '') return null;
-  const holders = await profilesByEmailKey(ctx, key, 2);
+  const holders = await profilesByEmailKey(ctx, key, 2, take);
   if (holders.length !== 1) return null;
   const [profile] = holders;
   if (profile === undefined || profile.emailKey !== key || isLeaving(profile)) return null;
@@ -60,10 +64,15 @@ async function soleHolder(ctx: Reader, address: string): Promise<Doc<'profiles'>
 /**
  * **The account an address is on**, regardless of case and surrounding space, or `null` — exactly
  * one live account holding it, never a deleted or deletion-pending one, never for an empty address.
- * A hint for staff and nothing more (D430).
+ * A hint for staff and nothing more (D430). Its one read, two profiles at most, is made through
+ * `take` when one is given (the Inbox item charges it to its budget).
  */
-export async function accountForEmail(ctx: Reader, address: string): Promise<EmailAccount | null> {
-  const profile = await soleHolder(ctx, address);
+export async function accountForEmail(
+  ctx: Reader,
+  address: string,
+  take?: ProfileTake,
+): Promise<EmailAccount | null> {
+  const profile = await soleHolder(ctx, address, take);
   if (profile === null) return null;
   return {
     profileId: profile._id,

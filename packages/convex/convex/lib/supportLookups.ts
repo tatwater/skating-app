@@ -81,20 +81,31 @@ export async function ticketsFromEmail(
 /**
  * The profiles whose mirrored address is `email`, regardless of case (`by_email_key`, D430), at most
  * `limit` — more than one means the mirror holds the address twice, which the caller should treat
- * as no single match. A hint for staff, never an identity. An empty address reads nothing.
+ * as no single match. A hint for staff, never an identity. An empty address reads nothing. `take`
+ * is how the read is made: plainly, or charged to a caller's budget (the Inbox item's, B06).
  */
 export async function profilesByEmailKey(
   ctx: Reader,
   email: string,
   limit = 2,
+  take: ProfileTake = plainTake,
 ): Promise<Doc<'profiles'>[]> {
   const key = addressKey(email);
   if (key === null || limit <= 0) return [];
-  return ctx.db
-    .query('profiles')
-    .withIndex('by_email_key', (q) => q.eq('emailKey', key))
-    .take(limit);
+  return take(limit, (n) =>
+    ctx.db
+      .query('profiles')
+      .withIndex('by_email_key', (q) => q.eq('emailKey', key))
+      .take(n),
+  );
 }
+
+/** How a lookup's `take` of profiles is made: given its count and the read itself. */
+export type ProfileTake = (
+  n: number,
+  read: (n: number) => Promise<Doc<'profiles'>[]>,
+) => Promise<Doc<'profiles'>[]>;
+const plainTake: ProfileTake = (n, read) => read(n);
 
 /** The ledger's row for the provider's email id (`by_email_id`), or `null`: a retried webhook. */
 export async function inboundByEmailId(

@@ -59,6 +59,7 @@ import type {
   ReportSubjectView,
   RulingView,
   SupportMessageView,
+  TicketEmailView,
   TicketRelatedFlagView,
   TicketView,
 } from '../inbox';
@@ -99,10 +100,17 @@ import {
   ownAsks,
   requestNames,
 } from './requestDecisions';
+import { accountForEmail } from './supportAccountMatch';
+import { ticketOrigin } from './supportLookups';
 import {
+  answersComeBackIn,
   INBOUND_KEPT_REFUSAL,
+  inboundSenders,
   NOT_A_NOTE_REFUSAL,
+  ownAddressRefusal,
   replyBlockedOf,
+  replyOwnDomainRefusal,
+  senderLooksAutomated,
   supportUndoRefusal,
   THREAD_MESSAGES,
 } from './supportThread';
@@ -1372,6 +1380,14 @@ export async function rowLabel(
         category: t?.category ?? (item.facet as Doc<'supportTickets'>['category']),
         person: personRef(await r.get<'profiles'>('profile', t?.userId)),
         snippet: snippet(t?.body),
+        // An emailed ticket's subject and who it is from, as the email said (B06): never a person.
+        email:
+          t && ticketOrigin(t) === 'email'
+            ? {
+                subject: t.subject?.trim() || null,
+                from: t.fromName?.trim() || t.fromEmail || null,
+              }
+            : null,
       };
     }
   }
@@ -1698,6 +1714,10 @@ export async function itemView(r: InboxReader, item: Doc<'inboxItems'>): Promise
       if (!t) return null;
       const resolver = await r.must<'profiles'>('profile', t.resolvedByUserId);
       const filer = await r.must<'profiles'>('profile', t.userId);
+      // An emailed ticket (B06): the viewer, for D289 read by address, and the account hint — both
+      // required, read before the thread fills the budget (`ticketEmailOf`).
+      const emailed = ticketOrigin(t) === 'email';
+      const viewer = emailed ? await r.must<'profiles'>('profile', r.viewerId) : null;
       const ticket: TicketView = {
         ticketId: t._id,
         category: t.category,
@@ -1707,6 +1727,7 @@ export async function itemView(r: InboxReader, item: Doc<'inboxItems'>): Promise
         context: t.context ?? null,
         resolvedAt: t.resolvedAt ?? null,
         resolvedBy: personRef(resolver),
+        email: emailed ? await ticketEmailOf(r, t) : null,
       };
       const thread = await ticketThread(r, t);
       const related = await ticketRelated(r, t.userId);
@@ -1722,15 +1743,52 @@ export async function itemView(r: InboxReader, item: Doc<'inboxItems'>): Promise
           messagesCut: thread.capped,
           replyFrom,
           replyBlocked: replyBlockedOf(t, filer),
+          answersByEmail: answersComeBackIn(),
+          senderAutomated: thread.automated,
           personTickets,
           // Last: its reports fill what the budget has left, and say so when they stop short.
           person: await authorBlock(r, t.userId),
           related,
         },
-        facts: {},
+        // The writes' own refusals of who may answer (B06), so a lever they'd refuse isn't drawn.
+        facts: {
+          ownAddress: viewer ? ownAddressRefusal(viewer, t) : null,
+          replyOwnDomain: replyOwnDomainRefusal(t, filer),
+        },
       };
     }
   }
+}
+
+/** The account hint's one read (`accountForEmail`): two profiles at most, by the sender's key. */
+export const HINT_PROFILES = 2;
+
+/**
+ * **An emailed ticket's head** (B06, D430): the sender as the email gave them, the subject, the sender
+ * check and the stray mark, and **the account hint** — `accountForEmail` at view time, never stored.
+ * The hint's read is required (read before the thread, as an attribution is): reserved at its worst,
+ * {@link HINT_PROFILES} profiles of 1 MiB, and settled at what they really weigh, so the thread after
+ * it reads what it always did. A budget that can't start it is a plan error, thrown.
+ */
+async function ticketEmailOf(r: InboxReader, t: Doc<'supportTickets'>): Promise<TicketEmailView> {
+  const fromEmail = t.fromEmail ?? null;
+  const account =
+    fromEmail === null
+      ? null
+      : await accountForEmail(r.ctx, fromEmail, (n, read) => {
+          if (!r.budget.affordsRead('profile', n)) {
+            throw new OverBudget('inbox item: the account hint past the item’s budget');
+          }
+          return r.budget.takeWeighed('profile', n, read);
+        });
+  return {
+    fromEmail,
+    fromName: t.fromName ?? null,
+    subject: t.subject ?? null,
+    emailAuth: t.emailAuth ?? 'unknown',
+    stray: t.strayToken === true,
+    account,
+  };
 }
 
 /**
@@ -1739,25 +1797,35 @@ export async function itemView(r: InboxReader, item: Doc<'inboxItems'>): Promise
  * each charged at its worst, then each author, required (attribution never reads as "no one"). A
  * reply's `cancel` is the undo's own rule (`supportUndoRefusal`) for this viewer, over the rows read
  * here. An answer emailed in (`inbound`, B06) has no author to read — never a staffer, never "a former
- * staffer" — no lever, and its own facts in `inbound`.
+ * staffer" — no lever, and its own facts in `inbound`: its sender check, and whether it came from the
+ * address the conversation is with (`inboundSenders`, over the rows read here — a reply's recorded
+ * recipient is read for that and never served). `automated` is `senderLooksAutomated` over them.
+ *
+ * The read keeps one profile's worst case back ({@link ROW_MAX}`.profile`) for the authors read after
+ * it, one at a time and each settled at its real weight — so however the rows before it weighed, a
+ * required author can always be read, and a thread the budget can't hold whole says it was cut.
  */
 async function ticketThread(
   r: InboxReader,
   t: Doc<'supportTickets'>,
-): Promise<{ messages: SupportMessageView[]; capped: boolean }> {
-  const asked = r.budget.rows('supportMessage', THREAD_MESSAGES + 1);
-  const newest = await r.take('supportMessage', THREAD_MESSAGES + 1, (k) =>
-    r.ctx.db
-      .query('supportMessages')
-      .withIndex('by_ticket_created', (q) => q.eq('ticketId', t._id))
-      .order('desc')
-      .take(k),
-  );
+): Promise<{ messages: SupportMessageView[]; capped: boolean; automated: boolean }> {
+  const asked = r.budget.rows('supportMessage', THREAD_MESSAGES + 1, ROW_MAX.profile);
+  const newest =
+    asked > 0
+      ? await r.budget.take('supportMessage', asked, (k) =>
+          r.ctx.db
+            .query('supportMessages')
+            .withIndex('by_ticket_created', (q) => q.eq('ticketId', t._id))
+            .order('desc')
+            .take(k),
+        )
+      : [];
   // Past the bound — or a budget that couldn't ask for one past it and came back full.
   const capped =
     newest.length > THREAD_MESSAGES || (asked <= THREAD_MESSAGES && newest.length === asked);
   const rows = newest.slice(0, THREAD_MESSAGES).reverse();
   const viewer = rows.length > 0 ? await r.must<'profiles'>('profile', r.viewerId) : null;
+  const senders = inboundSenders(t, rows);
   const messages: SupportMessageView[] = [];
   for (const m of rows) {
     const inbound = m.kind === 'inbound';
@@ -1797,11 +1865,13 @@ async function ticketThread(
             opening: m.opening === true,
             bodyCut: m.bodyCut === true,
             attachmentsDropped: m.attachmentsDropped ?? [],
+            emailAuth: m.emailAuth ?? 'unknown',
+            sender: senders.get(m._id) ?? 'unknown',
           }
         : null,
     });
   }
-  return { messages, capped };
+  return { messages, capped, automated: senderLooksAutomated(rows) };
 }
 
 /** A person's tickets the head counts, of each status, before it says "50+". */
