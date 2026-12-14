@@ -925,16 +925,15 @@ describe('where an app ticket’s reply may have gone is on its row exactly whil
     expect(refused.row.recipientEmail).toBeUndefined();
 
     resendStatus = 200;
-    const { messageId } = await claimed(w, await w.appTicket('Another'));
-    expect((await rowOf(w, messageId)).recipientEmail).toBe('sam@example.test');
-    // The sender went away between the write and the send: nothing left.
-    vi.stubEnv('SUPPORT_FROM_EMAIL', '');
-    await w.t.mutation(internal.support.replyFailed, {
-      messageId,
-      claimedAt: (await rowOf(w, messageId)).sentAt as number,
-      why: 'unconfigured',
+    const out = await w.admin.as.mutation(api.support.reply, {
+      ticketId: await w.appTicket('Another'),
+      body: 'Hi',
     });
-    const unconfigured = await rowOf(w, messageId);
+    // The sender went away between the write and the send: the claim records, then nothing goes.
+    vi.stubEnv('SUPPORT_FROM_EMAIL', '');
+    vi.setSystemTime(out.sendAfter + 1);
+    await w.t.action(internal.support.sendReply, { messageId: out.messageId });
+    const unconfigured = await rowOf(w, out.messageId);
     expect(unconfigured).toMatchObject({ status: 'failed', failedWhy: 'unconfigured' });
     expect(unconfigured.recipientEmail).toBeUndefined();
   });
