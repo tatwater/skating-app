@@ -767,6 +767,13 @@ describe('an answer to a ticket', () => {
     expect(msgs[1]).toMatchObject({ kind: 'inbound', via: 'token', body: 'Thanks, it works now' });
     expect(msgs[1]?.opening).toBeUndefined();
     expect(await audits(t)).toEqual([]);
+    // The console's thread view, read the way the Inbox reads it: the email that opened the ticket
+    // says so, and the answer does not, so its words are drawn once.
+    const view = await t
+      .withIdentity({ subject: 'user_admin' })
+      .query(api.inbox.item, { ref: `ticket:${ticket._id}` });
+    if (view.item?.kind !== 'ticket') throw new Error('not a ticket');
+    expect(view.item.messages.map((m) => m.inbound?.opening)).toEqual([true, false]);
   });
 
   test('by its token from a different sender still joins, with that sender on the message', async () => {
