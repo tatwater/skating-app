@@ -110,6 +110,7 @@ import {
   recordRollupLink,
   wireOutcome,
 } from './lib/rollupLinks';
+import { resolvedTicketItems, ticketItemsFiled, waitingTicketItems } from './lib/supportItems';
 import { literals } from './lib/validators';
 import {
   CHAIN_PASSES_MAX,
@@ -568,7 +569,11 @@ export async function rollupDayFlags(
   });
 }
 
-/** A day's support tickets opened and resolved. At its caps, 10,000 documents. */
+/**
+ * A day's support tickets opened and resolved. At its caps, 10,000 documents — each a ticket's Inbox
+ * item (`lib/supportItems`, at most `ROW_MAX.supportItem`), never the ticket, whose body and email
+ * text weigh tens of kilobytes at worst: 5,000 tickets would be past Convex's 16 MiB many times over.
+ */
 export async function rollupDaySupport(
   ctx: MutationCtx,
   date: string,
@@ -578,28 +583,20 @@ export async function rollupDaySupport(
   const to = from + DAY_MS;
   const scanCap = ROLLUP_CAPS.day;
 
-  const tickets = await capped(
-    ctx.db
-      .query('supportTickets')
-      .withIndex('by_created_at', (q) => q.gte('createdAt', from).lt('createdAt', to))
-      .take(scanCap),
+  const filed = await capped(
+    ticketItemsFiled(ctx, scanCap, from, to),
     scanCap,
     'supportTickets',
     tally,
     ['support_volume'],
   );
   await put(ctx, tally, 'support_volume', date, {
-    meta: countBy(tickets.map((t) => t.category)),
-    scalar: tickets.length,
+    meta: countBy(filed.map((item) => item.facet)),
+    scalar: filed.length,
   });
 
-  const resolvedTickets = await capped(
-    ctx.db
-      .query('supportTickets')
-      .withIndex('by_status_resolved_at', (q) =>
-        q.eq('status', 'resolved').gte('resolvedAt', from).lt('resolvedAt', to),
-      )
-      .take(scanCap),
+  const resolved = await capped(
+    resolvedTicketItems(ctx, scanCap, from, to),
     scanCap,
     'resolvedTickets',
     tally,
@@ -607,7 +604,7 @@ export async function rollupDaySupport(
   );
   await put(ctx, tally, 'support_time_to_resolution_h', date, {
     buckets: histogram(
-      resolvedTickets.map((t) => hoursBetween(t.createdAt, t.resolvedAt ?? t.createdAt)),
+      resolved.map((item) => hoursBetween(item.filedAt, item.decidedAt ?? item.filedAt)),
       HOUR_BUCKETS,
     ),
   });
@@ -1088,21 +1085,20 @@ async function rollupPhotoOrphans(
   });
 }
 
-/** The statuses a ticket waits in — everything but `resolved`. */
-const OPEN_TICKET_STATUSES = ['open', 'in_progress'] as const;
-
 /**
  * The support queue's daily depth (`support_queue_depth`, B01), its `supportQueue` link (D405; at
- * its caps 15,000 documents): every ticket open at any point of
- * the day, by category — for **today so far and yesterday**, re-measured on every tick.
+ * its caps 10,000 documents, each a ticket's Inbox item — `lib/supportItems` — never the ticket):
+ * every ticket open at any point of the day, by category — for **today so far and yesterday**,
+ * re-measured on every tick.
  *
- * A ticket's open span runs from `createdAt` to `resolvedAt` (no reopen path exists), so the tickets
- * open at any point of a day since yesterday began are exactly those open now and those resolved
- * since then — two bounded, indexed reads, never the ticket history. Yesterday is in the pass because
- * the last tick before midnight can't see the hours after it: the first tick of a day closes the day
- * before, and the day after that no tick touches it again. Not in `rollupDay`, so the backfill never
- * replays it: tickets are erased with their submitter's account (D33), and a replay over a thinned
- * table would overwrite the days this series alone remembers.
+ * A ticket's open span runs from `createdAt` to `resolvedAt` (a reopen clears `resolvedAt`, so a
+ * reopened ticket reads as open since it was filed), so the tickets open at any point of a day since
+ * yesterday began are exactly those open now and those resolved since then — two bounded, indexed
+ * reads, never the ticket history. Yesterday is in the pass because the last tick before midnight
+ * can't see the hours after it: the first tick of a day closes the day before, and the day after
+ * that no tick touches it again. Not in `rollupDay`, so the backfill never replays it: tickets are
+ * erased with their submitter's account (D33), and a replay over a thinned table would overwrite
+ * the days this series alone remembers.
  */
 async function rollupSupportQueue(
   ctx: MutationCtx,
@@ -1113,44 +1109,21 @@ async function rollupSupportQueue(
   const yesterday = today - DAY_MS;
   const cap = ROLLUP_CAPS.day;
 
-  const candidates: Doc<'supportTickets'>[] = [];
-  for (const status of OPEN_TICKET_STATUSES) {
-    candidates.push(
-      ...(await capped(
-        ctx.db
-          .query('supportTickets')
-          .withIndex('by_status', (q) => q.eq('status', status))
-          .take(cap),
-        cap,
-        'openTickets',
-        tally,
-        ['support_queue_depth'],
-      )),
-    );
-  }
-  // `resolvedAt` is optional, so the range carries its lower bound: a bare range would also match
-  // every resolved row lacking the field, which sorts first.
-  candidates.push(
-    ...(await capped(
-      ctx.db
-        .query('supportTickets')
-        .withIndex('by_status_resolved_at', (q) =>
-          q.eq('status', 'resolved').gte('resolvedAt', yesterday),
-        )
-        .take(cap),
-      cap,
-      'ticketsResolvedSince',
-      tally,
-      ['support_queue_depth'],
-    )),
-  );
+  const candidates = [
+    ...(await capped(waitingTicketItems(ctx, cap), cap, 'openTickets', tally, [
+      'support_queue_depth',
+    ])),
+    ...(await capped(resolvedTicketItems(ctx, cap, yesterday), cap, 'ticketsResolvedSince', tally, [
+      'support_queue_depth',
+    ])),
+  ];
 
   for (const from of [yesterday, today]) {
-    const open = candidates.filter((t) =>
-      wasOpenDuring({ openedAt: t.createdAt, closedAt: t.resolvedAt }, from, from + DAY_MS),
+    const open = candidates.filter((item) =>
+      wasOpenDuring({ openedAt: item.filedAt, closedAt: item.decidedAt }, from, from + DAY_MS),
     );
     await put(ctx, tally, 'support_queue_depth', metricDay(from), {
-      meta: countBy(open.map((t) => t.category)),
+      meta: countBy(open.map((item) => item.facet)),
       scalar: open.length,
     });
   }

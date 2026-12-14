@@ -1910,6 +1910,7 @@ describe('metrics.keepingUp', () => {
         createdAt: NOW,
       });
     });
+    await fileStored(t);
     await snapshot(t, 'support_queue_depth', TODAY, {
       scalar: 4,
       // Feedback (B06) is told like every category: a key left out would vanish from the tab.

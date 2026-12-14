@@ -11,12 +11,19 @@
  *    time-to-fulfillment histogram, not guessed at.
  *  - **honest windows** — a photo uploaded minutes ago is mid-submission, not an orphan.
  */
-import { HOUR_BUCKETS, metricDay, ROLLUP_DATED_LINKS, seasonOf } from '@skating/core';
+import {
+  HOUR_BUCKETS,
+  INBOX_LANE_ORDER,
+  metricDay,
+  ROLLUP_DATED_LINKS,
+  seasonOf,
+} from '@skating/core';
 import { convexTest } from 'convex-test';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { internal } from './_generated/api';
 import type { Id } from './_generated/dataModel';
 import { POINT_WORK_LINKS } from './analyticsRollup';
+import { syncInboxSource, ticketSource } from './lib/inboxItems';
 import schema from './schema';
 
 const modules = import.meta.glob('./**/*.*s');
@@ -424,6 +431,7 @@ describe('runRollup — support queue depth', () => {
   });
 
   const at = (day: number, hour: number) => Date.UTC(2026, 0, day, hour);
+  /** A ticket, filed into the Inbox as every ticket is (the backfill's filing: open, or decided). */
   const seedTicket = (
     t: ReturnType<typeof harness>,
     category: 'bug' | 'account' | 'safety' | 'other',
@@ -431,16 +439,18 @@ describe('runRollup — support queue depth', () => {
     resolvedAt?: number,
     extra: Record<string, unknown> = {},
   ) =>
-    t.run((ctx) =>
-      ctx.db.insert('supportTickets', {
+    t.run(async (ctx) => {
+      const id = await ctx.db.insert('supportTickets', {
         category,
         body: 'help',
         status: resolvedAt === undefined ? ('open' as const) : ('resolved' as const),
         createdAt,
         ...(resolvedAt === undefined ? {} : { resolvedAt }),
         ...extra,
-      }),
-    );
+      });
+      await syncInboxSource(ctx, ticketSource(id), { history: true });
+      return id;
+    });
 
   test('counts each ticket on every day it was open at any point, by category', async () => {
     const t = harness();
@@ -476,11 +486,26 @@ describe('runRollup — support queue depth', () => {
     expect((await snapshot(t, 'support_queue_depth', TODAY))?.scalar).toBe(1);
   });
 
-  test('reads only what can count: no resolved ticket without a resolvedAt, none resolved long ago', async () => {
+  test('reads only what can count: no decided item without a decidedAt, none resolved long ago', async () => {
     const t = harness();
-    // A `resolved` row lacking `resolvedAt` sorts first on `by_status_resolved_at`; a bare range
-    // would sweep it (and every old resolution) in. The lower bound is what keeps it out.
-    await seedTicket(t, 'bug', at(1, 9), undefined, { status: 'resolved' as const });
+    // A decided item lacking `decidedAt` sorts first on `by_lane_status_decided`; a bare range would
+    // sweep it (and every old resolution) in. The lower bound is what keeps it out. No writer makes
+    // one (a decided item always carries its instant); it is written raw to hold the bound.
+    await t.run((ctx) =>
+      ctx.db.insert('inboxItems', {
+        key: 'ticket:none',
+        kind: 'ticket',
+        lane: 'support',
+        laneOrder: INBOX_LANE_ORDER.support,
+        facet: 'bug',
+        status: 'decided',
+        rankKey: at(1, 9),
+        filedAt: at(1, 9),
+        lastActivityAt: at(1, 9),
+        memberCount: 1,
+        refreshedAt: at(1, 9),
+      }),
+    );
     await seedTicket(t, 'account', at(1, 9), at(2, 9));
 
     await t.mutation(internal.analyticsRollup.rollupOperationalJob, {});

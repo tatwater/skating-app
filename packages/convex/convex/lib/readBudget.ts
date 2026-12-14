@@ -173,6 +173,11 @@ export const ROW_MAX = {
   // An Inbox member: its one writer (`lib/inboxItems`) stores three ids, a source id it copies from a
   // row's `_id`, two literals and a number — about 250 bytes, so 1 KiB.
   inboxMember: 1024,
+  // A support ticket's Inbox item (`lib/supportItems`, B06): its key (`ticket:` and an id), five
+  // literals (its kind, lane, status, category and decision), seven numbers and at most three ids —
+  // under 1 KiB with every field set (a test measures one). What the support queue's counts read in
+  // place of the tickets.
+  supportItem: 1024,
   // A bounty-create attempt: ids, a decision, a few numbers and a trust class — no free text.
   gateEvent: 2 * 1024,
   // A console presence row: a staffer's id and an instant.

@@ -712,7 +712,7 @@ describe('each link at all its caps stays under half a transaction (D405)', () =
     bountyFunnel: 10_000,
     operational: 5_001,
     stripCoverage: 8_000,
-    supportQueue: 15_000,
+    supportQueue: 10_000,
     photoOrphans: 12_000,
   };
 
