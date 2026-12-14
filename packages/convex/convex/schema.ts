@@ -189,8 +189,22 @@ import {
   weatherSinceSummary,
 } from './lib/validators';
 
+/** A pref key held required on every row (all but the one rolling out). */
+type SettledPrefKey = Exclude<(typeof NOTIFICATION_PREF_KEYS)[number], 'supportEmailReceived'>;
+
 /** Per-type notification toggles; keys single-sourced to mirror `notifications.type` 1:1 (D16). */
-const notificationPrefs = boolFlags(NOTIFICATION_PREF_KEYS);
+const notificationPrefs = v.object({
+  ...boolFlags(
+    NOTIFICATION_PREF_KEYS.filter(
+      (k): k is SettledPrefKey => k !== 'supportEmailReceived',
+    ) as unknown as readonly [SettledPrefKey, ...SettledPrefKey[]],
+  ).fields,
+  // Widened for the rollout (B06, D432), as `moderatorDecision` was (B01-5c): optional until
+  // `supportAccountBackfill.backfill` has written it on every row, then narrowed back to required.
+  // Until then an absent key reads as off (`recipientWants` and the notice read `=== true`); a new
+  // profile is written with it on (`NOTIFICATION_PREF_DEFAULTS`).
+  supportEmailReceived: v.optional(v.boolean()),
+});
 
 /** A People chained job (`lib/peopleRuns.PEOPLE_JOBS`): its run row and its progress row alike. */
 const peopleJob = v.union(
