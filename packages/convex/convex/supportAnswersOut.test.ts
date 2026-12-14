@@ -37,6 +37,8 @@ import {
   supportUndoRefusal,
 } from './lib/supportThread';
 import { reopenTicketImpl, resolveTicketImpl } from './lib/supportWrites';
+import { undoState } from './lib/undo';
+import type { UndoViewer } from './lib/undoTypes';
 import { atSupportAddress, SUPPORT_ADDRESS_SKIPPED_LOG } from './operatorAlerts';
 import schema from './schema';
 import { REPLY_OWN_DOMAIN_LOG } from './support';
@@ -745,6 +747,30 @@ describe('a staff member whose own address sent the email doesn’t answer it', 
       .catch((e: unknown) => e);
     expect(late).toBeInstanceOf(ConvexError);
     expect(typeof (late as { data: unknown }).data).toBe('string');
+  });
+
+  test('a viewer built from parts must name its address: it type-checks only then, and is refused', async () => {
+    const w = await own();
+    const resolved = await w.admin.as.mutation(api.support.resolve, { ticketId: w.ticketId });
+    await w.t.run(async (ctx) => {
+      const mod = (await ctx.db.get(w.mod.id)) as Doc<'profiles'>;
+      const row = (await ctx.db.get(resolved.actionId)) as Doc<'moderationActions'>;
+      const parts = {
+        _id: mod._id,
+        role: mod.role,
+        canEditLedger: mod.canEditLedger,
+        canRunExpensive: mod.canRunExpensive,
+        deletionRequestedAt: mod.deletionRequestedAt,
+      };
+      // @ts-expect-error — a viewer with no address can't be passed off as one.
+      const partial: UndoViewer = parts;
+      expect(partial.role).toBe('moderator');
+      const named: UndoViewer = { ...parts, email: mod.email };
+      expect(await undoState(ctx, named, row, 'one', 'write')).toEqual({
+        state: 'unavailable',
+        why: OWN_ADDRESS,
+      });
+    });
   });
 
   test('another staff member answers it; an app ticket and another sender are untouched by the rule', async () => {
