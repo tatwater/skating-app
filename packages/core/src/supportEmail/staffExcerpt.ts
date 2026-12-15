@@ -210,6 +210,8 @@ function isCalendarDate(run: string): boolean {
   // A dash or a dot needs both fields at two digits: `2026-12-1` is seven digits, a phone's length.
   const twoDigits = (field = '') => field.length === 2;
   if (m[2] !== '/' && !(twoDigits(a) && twoDigits(b))) return false;
+  // A slash date with its year first needs a two-digit last field: `2026/12/1` is seven digits.
+  if (m[2] === '/' && first !== null && !twoDigits(b)) return false;
   const [y, x, z] = [Number(year), Number(a), Number(b)];
   const day = (n: number) => n >= 1 && n <= 31;
   const month = (n: number) => n >= 1 && n <= 12;

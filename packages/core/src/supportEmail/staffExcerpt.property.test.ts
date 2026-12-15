@@ -61,11 +61,12 @@ function digitRuns(text: string): number[] {
 
 /**
  * Whether a string is exactly a date: a year from 1900 to 2099, a month and a day, with `/` between
- * them, or `-` or `.` and both short fields at two digits.
+ * them (the last field at two digits when the year comes first), or `-` or `.` and both short
+ * fields at two digits.
  */
 function isDate(t: string): boolean {
   const m =
-    /^(\d{4})\/(\d{1,2})\/(\d{1,2})$/.exec(t) ??
+    /^(\d{4})\/(\d{1,2})\/(\d\d)$/.exec(t) ??
     /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(t) ??
     /^(\d{4})([-.])(\d\d)\2(\d\d)$/.exec(t)?.filter((_, i) => i !== 2) ??
     /^(\d\d)([-.])(\d\d)\2(\d{4})$/.exec(t)?.filter((_, i) => i !== 2) ??

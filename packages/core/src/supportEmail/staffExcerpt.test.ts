@@ -152,7 +152,7 @@ describe('staffExcerpt', () => {
   });
 
   it('never reads a date in a run the cut went through: what is left may be a wrong day', () => {
-    // Cut after `2026/12/1`, the run still reads as a date, of the wrong day: it is a number.
+    // Cut after `2026/12/1` or `2026-12-1`, the run is no date: it is a number.
     expect(staffExcerpt(`${'z'.repeat(190)}2026/12/15 more`)).toBe(
       `${'z'.repeat(190)}${EXCERPT_NUMBER}…`,
     );
@@ -164,6 +164,11 @@ describe('staffExcerpt', () => {
     // A date wholly inside the kept part of a cut word stays.
     const word = `${'z'.repeat(170)}2026/12/15${'z'.repeat(40)}`;
     expect(staffExcerpt(word)).toBe(`${word.slice(0, 199)}…`);
+    // Known limits. A run of under seven digits is no number, so cut short it stays as typed,
+    // before the ellipsis; and the read bound cuts with no ellipsis, so a date it lands inside
+    // shows cut short.
+    expect(staffExcerpt(`${'z'.repeat(191)}2026/1/15 more`)).toBe(`${'z'.repeat(191)}2026/1/1…`);
+    expect(staffExcerpt(`${'​'.repeat(504)}12/15/2026`)).toBe('12/15/20');
   });
 
   it('replaces before it cuts, so a placeholder can push a text over the cap', () => {
@@ -363,13 +368,17 @@ describe('phone numbers', () => {
     ['2026-12-15T08:30:12Z', '2026-12-15T08:30:12Z'],
     ['on 2026-12-15.', 'on 2026-12-15.'],
     ['(12/15/2026)', '(12/15/2026)'],
-    // A slash date may have one-digit fields; a dash or dot date needs two-digit ones.
+    // A slash date may have one-digit fields, but with its year first, not the last one; a dash or
+    // dot date needs two-digit ones.
     ['1/5/2026', '1/5/2026'],
-    ['2026/1/5', '2026/1/5'],
-    // Seven digits, and still a slash date: it stays.
     ['1/15/2026', '1/15/2026'],
-    ['2026/12/1', '2026/12/1'],
+    ['12/1/2026', '12/1/2026'],
+    ['31/1/2026', '31/1/2026'],
+    ['1/31/2026', '1/31/2026'],
+    ['2026/1/15', '2026/1/15'],
     ['01.05.2026', '01.05.2026'],
+    // Six digits are no number, date or not.
+    ['2026/1/5', '2026/1/5'],
   ])('a calendar date stays as typed: %s', (words, out) => {
     expect(staffExcerpt(words)).toBe(out);
   });
@@ -393,8 +402,15 @@ describe('phone numbers', () => {
     ['a one-digit field before a dashed year', '1-12-2026'],
     ['a one-digit field before a dotted year', '1.12.2026'],
     ['a one-digit field in a dotted date', '2026.1.15'],
+    ['a one-digit last field after a slashed year', '2026/12/1'],
+    ['a one-digit last field of 9 after a slashed year', '2026/12/9'],
+    ['a one-digit last field after a slashed year and a month of 10', '2026/10/1'],
   ])('not a date, so a number: %s', (_, words) => {
     expect(staffExcerpt(words)).toBe(EXCERPT_NUMBER);
+  });
+
+  it('reads a year-first slash date with a one-digit last field as a number after a parenthesis', () => {
+    expect(staffExcerpt('(2026/12/1')).toBe(`(${EXCERPT_NUMBER}`);
   });
 
   // A date and a time are one run up to the colon, and judged as one number: a date-and-hour
