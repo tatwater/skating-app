@@ -45,6 +45,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { api, internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
 import { RESEND_PROVIDER } from './lib/apiMeter';
+import { touchTicketItem } from './lib/inboxItems';
 import { profileEmailFields } from './lib/profileEmail';
 import {
   arrivedBefore,
@@ -56,6 +57,7 @@ import {
   EMAILED_TICKET_CATEGORY,
   inboundReceivedBefore,
   inboundWithOutcomeSince,
+  newAnswerAt as newAnswerAtOf,
 } from './lib/supportLookups';
 import { inboundSenders } from './lib/supportThread';
 import { undoState } from './lib/undo';
@@ -2733,5 +2735,214 @@ describe('an answer is read from when it arrived, not when it was filed', () => 
     expect(bundle.supportTickets[0]?.answers).toEqual([
       { body: 'Trying now', receivedAt: putOff.receivedAt },
     ]);
+  });
+});
+
+// ── What an answer does to the Inbox ─────────────────────────────────────────────────────────────
+
+describe('a person’s answer stamps its ticket’s Inbox item', () => {
+  const BOUNCE = { headers: { 'content-type': 'multipart/report; report-type=delivery-status' } };
+  const AUTO = { headers: { 'x-autoreply': 'yes' } };
+  const admin = (t: T) => t.withIdentity({ subject: 'user_admin' });
+  const itemOf = async (t: T, ticketId: Id<'supportTickets'>) =>
+    (await t.run((ctx) =>
+      ctx.db
+        .query('inboxItems')
+        .withIndex('by_key', (q) => q.eq('key', `ticket:${ticketId}`))
+        .first(),
+    )) as Doc<'inboxItems'>;
+  const ticketOf = async (t: T, ticketId: Id<'supportTickets'>) =>
+    (await t.run((ctx) => ctx.db.get(ticketId))) as Doc<'supportTickets'>;
+  const supportCounts = (t: T) =>
+    t.run(async (ctx) =>
+      Object.fromEntries(
+        (await ctx.db.query('inboxCounts').collect())
+          .filter((c) => c.key.includes('support') && c.count !== 0)
+          .map((c) => [c.key, c.count]),
+      ),
+    );
+  /** What the stamp must never move. */
+  const fixed = (i: Doc<'inboxItems'>) => ({
+    status: i.status,
+    filedAt: i.filedAt,
+    rankKey: i.rankKey,
+    memberCount: i.memberCount,
+    facet: i.facet,
+  });
+  /** The clock moved on, so an arrival is distinguishable from what came before it. */
+  const later = (ms = 10 * MIN) => vi.setSystemTime(Date.now() + ms);
+  /** A staff reply written, its window run, and its send run. */
+  const sentReply = async (t: T, ticketId: Id<'supportTickets'>, body = 'Thanks, looking now') => {
+    const out = await admin(t).mutation(api.support.reply, { ticketId, body });
+    vi.setSystemTime(Math.max(Date.now(), out.sendAfter + 1));
+    await t.action(internal.support.sendReply, { messageId: out.messageId });
+    const row = (await t.run((ctx) => ctx.db.get(out.messageId))) as Doc<'supportMessages'>;
+    expect(row.status).toBe('sent');
+    return row;
+  };
+
+  test('a token answer and a chain answer on an open ticket each move only lastActivityAt, to the arrival', async () => {
+    const t = await world();
+    const { ticket, token } = await opened(t);
+    const before = await itemOf(t, ticket._id);
+    const counts = await supportCounts(t);
+    expect(counts).toMatchObject({ 'open:support': 1 });
+
+    later();
+    const byToken = await email(t, { to: toToken(token) });
+    expect(byToken).toMatchObject({ outcome: 'threaded', ticketId: ticket._id });
+    const afterToken = await itemOf(t, ticket._id);
+    expect(byToken.receivedAt).toBeGreaterThan(before.lastActivityAt);
+    expect(afterToken.lastActivityAt).toBe(byToken.receivedAt);
+    expect(fixed(afterToken)).toEqual(fixed(before));
+    expect((await ticketOf(t, ticket._id)).lastInboundAt).toBe(byToken.receivedAt);
+
+    later();
+    const byChain = await email(
+      t,
+      {},
+      { headers: { 'in-reply-to': ticket.emailMessageId as string } },
+    );
+    expect(byChain).toMatchObject({ outcome: 'threaded', ticketId: ticket._id });
+    expect((await messagesOf(t, ticket._id)).at(-1)?.via).toBe('chain');
+    const afterChain = await itemOf(t, ticket._id);
+    expect(afterChain.lastActivityAt).toBe(byChain.receivedAt);
+    expect(fixed(afterChain)).toEqual(fixed(before));
+    expect(await supportCounts(t)).toEqual(counts);
+    expect((await ticketOf(t, ticket._id)).lastInboundAt).toBe(byChain.receivedAt);
+  });
+
+  test('an auto-reply that joins moves nothing; a bounce is activity on the item, and no answer', async () => {
+    const t = await world();
+    const { ticket, token } = await opened(t);
+    const before = await itemOf(t, ticket._id);
+    later();
+    const auto = await email(t, { to: toToken(token) }, AUTO);
+    expect(auto.outcome).toBe('threaded');
+    expect((await messagesOf(t, ticket._id)).at(-1)?.automated).toBe('autoReply');
+    expect(await itemOf(t, ticket._id)).toEqual(before);
+    expect((await ticketOf(t, ticket._id)).lastInboundAt).toBeUndefined();
+
+    later();
+    const bounce = await email(t, { to: toToken(token) }, BOUNCE);
+    expect((await messagesOf(t, ticket._id)).at(-1)?.automated).toBe('bounce');
+    const item = await itemOf(t, ticket._id);
+    expect(item.lastActivityAt).toBe(bounce.receivedAt);
+    expect(fixed(item)).toEqual(fixed(before));
+    expect((await ticketOf(t, ticket._id)).lastInboundAt).toBeUndefined();
+  });
+
+  test('an answer that reopens a resolved ticket stamps the reopened item with its arrival', async () => {
+    const t = await world();
+    const { ticket, token } = await opened(t);
+    later();
+    await admin(t).mutation(api.support.resolve, { ticketId: ticket._id });
+    const decided = await itemOf(t, ticket._id);
+    expect(decided.status).toBe('decided');
+    later();
+    const answer = await email(t, { to: toToken(token) }, { text: 'It broke again' });
+    expect(answer.outcome).toBe('threaded');
+    const item = await itemOf(t, ticket._id);
+    expect(item.status).toBe('open');
+    expect(item.reopenedAt).toBeDefined();
+    expect(item.lastActivityAt).toBe(answer.receivedAt);
+    expect(item.lastActivityAt).toBeGreaterThan(decided.lastActivityAt);
+    expect(item.filedAt).toBe(decided.filedAt);
+    expect(item.rankKey).toBe(decided.rankKey);
+  });
+
+  test('the list and the item say a person answered and nobody has since, and stop once a reply is sent', async () => {
+    vi.stubEnv('SUPPORT_FROM_EMAIL', 'Gli Support <support@skate.report>');
+    const t = await world();
+    const { ticket, token } = await opened(t);
+    const rowOf = async () => {
+      const page = await admin(t).query(api.inbox.listPage, { lane: 'support' });
+      const row = page.rows.find((r) => r.kind === 'ticket' && r.itemId === item._id);
+      if (row?.kind !== 'ticket') throw new Error('no ticket row');
+      const view = await admin(t).query(api.inbox.item, { ref: `ticket:${ticket._id}` });
+      if (view.item?.kind !== 'ticket') throw new Error('not a ticket');
+      expect(view.item.ticket.newAnswerAt).toBe(row.newAnswerAt);
+      return row.newAnswerAt;
+    };
+    const item = await itemOf(t, ticket._id);
+    // The email that opened the ticket is no answer.
+    expect(await rowOf()).toBeNull();
+
+    later();
+    const first = await email(t, { to: toToken(token) }, { text: 'Forgot to say: on Android' });
+    expect(await rowOf()).toBe(first.receivedAt);
+
+    later();
+    await sentReply(t, ticket._id);
+    expect(await rowOf()).toBeNull();
+    // An auto-reply to that reply is no answer either.
+    later();
+    await email(t, { to: toToken(token) }, AUTO);
+    expect(await rowOf()).toBeNull();
+
+    later();
+    const second = await email(t, { to: toToken(token) }, { text: 'Still blank' });
+    expect(await rowOf()).toBe(second.receivedAt);
+  });
+
+  test('the stamp only ever moves forward, and a ticket with no item yet is left for its refresh', async () => {
+    const t = await world();
+    const { ticket } = await opened(t);
+    const before = await itemOf(t, ticket._id);
+    await t.run((ctx) => touchTicketItem(ctx, ticket._id, before.lastActivityAt - MIN));
+    expect(await itemOf(t, ticket._id)).toEqual(before);
+    await t.run(async (ctx) => {
+      for (const m of await ctx.db.query('inboxItemMembers').collect()) await ctx.db.delete(m._id);
+      await touchTicketItem(ctx, ticket._id, Date.now() + MIN);
+    });
+    expect(await itemOf(t, ticket._id)).toEqual(before);
+  });
+
+  test('for any run of answers, replies, resolves and reopens, lastActivityAt never moves back, and the list reads the newest answer until a reply is sent after it', async () => {
+    vi.stubEnv('SUPPORT_FROM_EMAIL', 'Gli Support <support@skate.report>');
+    const op = fc.constantFrom('token', 'chain', 'auto', 'bounce', 'reply', 'resolve', 'reopen');
+    await fc.assert(
+      fc.asyncProperty(fc.array(op, { minLength: 1, maxLength: 7 }), async (ops) => {
+        vi.setSystemTime(NOW);
+        answers.clear();
+        const t = await world();
+        const { ticket, token } = await opened(t);
+        let last = (await itemOf(t, ticket._id)).lastActivityAt;
+        let answeredAt: number | null = null;
+        let repliedAt: number | null = null;
+        for (const o of ops) {
+          later(MIN);
+          const status = (await ticketOf(t, ticket._id)).status;
+          if (o === 'token') answeredAt = (await email(t, { to: toToken(token) })).receivedAt;
+          else if (o === 'chain') {
+            const row = await email(
+              t,
+              {},
+              { headers: { 'in-reply-to': ticket.emailMessageId as string } },
+            );
+            answeredAt = row.receivedAt;
+          } else if (o === 'auto') await email(t, { to: toToken(token) }, AUTO);
+          else if (o === 'bounce') await email(t, { to: toToken(token) }, BOUNCE);
+          else if (o === 'reply' && status !== 'resolved') {
+            repliedAt = (await sentReply(t, ticket._id)).sentAt as number;
+          } else if (o === 'resolve' && status !== 'resolved') {
+            await admin(t).mutation(api.support.resolve, { ticketId: ticket._id });
+          } else if (o === 'reopen' && status === 'resolved') {
+            await admin(t).mutation(api.support.reopen, { ticketId: ticket._id });
+          }
+          const now = (await itemOf(t, ticket._id)).lastActivityAt;
+          expect(now).toBeGreaterThanOrEqual(last);
+          if (o === 'token' || o === 'chain')
+            expect(now).toBeGreaterThanOrEqual(answeredAt as number);
+          last = now;
+          const want =
+            answeredAt !== null && (repliedAt === null || repliedAt < answeredAt)
+              ? answeredAt
+              : null;
+          expect(newAnswerAtOf(await ticketOf(t, ticket._id))).toBe(want);
+        }
+      }),
+      { numRuns: 12 },
+    );
   });
 });

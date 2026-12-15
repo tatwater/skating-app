@@ -101,7 +101,7 @@ import {
   requestNames,
 } from './requestDecisions';
 import { ACCOUNT_MATCH_READ, accountForEmail } from './supportAccountMatch';
-import { repliesFixedNewest, ticketOrigin } from './supportLookups';
+import { newAnswerAt, repliesFixedNewest, ticketOrigin } from './supportLookups';
 import {
   answersComeBackIn,
   type FixedHistory,
@@ -1392,6 +1392,7 @@ export async function rowLabel(
         category: t?.category ?? (item.facet as Doc<'supportTickets'>['category']),
         person: personRef(await r.get<'profiles'>('profile', t?.userId)),
         snippet: snippet(t?.body),
+        newAnswerAt: t ? newAnswerAt(t) : null,
         // An emailed ticket's subject and who it is from, as the email said (B06): never a person.
         email:
           t && ticketOrigin(t) === 'email'
@@ -1741,6 +1742,7 @@ export async function itemView(r: InboxReader, item: Doc<'inboxItems'>): Promise
         resolvedAt: t.resolvedAt ?? null,
         resolvedBy: personRef(resolver),
         email: emailed ? await ticketEmailOf(r, t) : null,
+        newAnswerAt: newAnswerAt(t),
       };
       const thread = await ticketThread(r, t);
       const related = await ticketRelated(r, t.userId);

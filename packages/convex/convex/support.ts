@@ -678,7 +678,9 @@ function claimAnswerable(
 
 /**
  * The claimed reply went: `sent`, stamped when the provider took it — with where an app ticket's
- * answerable reply went (`recipient`, B06), recorded as `recipientEmail`.
+ * answerable reply went (`recipient`, B06), recorded as `recipientEmail` — and its ticket's
+ * `lastReplySentAt` moved to it, so a person's answer from before it no longer reads as waiting
+ * (`lib/supportLookups.newAnswerAt`).
  */
 export const replySent = internalMutation({
   args: {
@@ -697,6 +699,10 @@ export const replySent = internalMutation({
       failedWhy: undefined,
       ...(key !== null ? recipientFields(message, key, now) : {}),
     });
+    const ticket = await ctx.db.get(message.ticketId);
+    if (ticket !== null && (ticket.lastReplySentAt ?? 0) < now) {
+      await ctx.db.patch(ticket._id, { lastReplySentAt: now });
+    }
   },
 });
 

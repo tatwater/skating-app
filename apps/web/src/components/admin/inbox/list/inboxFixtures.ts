@@ -265,6 +265,7 @@ export const TICKET_ROW: InboxRowView = {
   person: ROB,
   snippet: '“Appeal: my suspension”',
   email: null,
+  newAnswerAt: null,
 } as InboxRowView;
 
 /** A Feedback ticket's row: the Support lane's Feedback tab, from the skater app's dialog. */
@@ -276,6 +277,7 @@ export const FEEDBACK_ROW: InboxRowView = {
   person: KATE,
   snippet: '“Love the depth bands. Could the bay outlines be a touch brighter?”',
   email: null,
+  newAnswerAt: null,
 } as InboxRowView;
 
 /** A sender's address whose local part is 64 characters, the most an address allows. */
@@ -297,6 +299,7 @@ export const EMAILED_ROW: InboxRowView = {
     fromName: 'Sam Ortiz',
     fromEmail: LONG_LOCAL_ADDRESS,
   },
+  newAnswerAt: null,
 } as InboxRowView;
 
 /** An emailed row whose name imitates the console's own words. */

@@ -176,5 +176,6 @@ export function ticketRowOf(item: TicketItem, snippet: string): InboxRowView {
             fromName: item.ticket.email.fromName?.trim() || null,
             fromEmail: item.ticket.email.fromEmail,
           },
+    newAnswerAt: item.ticket.newAnswerAt,
   } as InboxRowView;
 }

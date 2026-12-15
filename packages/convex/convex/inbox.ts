@@ -589,6 +589,11 @@ export type TicketView = {
   resolvedBy: PersonRefView | null;
   /** An emailed ticket's sender and its facts (B06); `null` for a ticket filed from the app. */
   email: TicketEmailView | null;
+  /**
+   * When the person's newest emailed answer arrived, while no staff reply has been sent since; `null`
+   * with none waiting (`lib/supportLookups.newAnswerAt`). The list row carries the same.
+   */
+  newAnswerAt: number | null;
 };
 
 /**
@@ -976,6 +981,11 @@ export type InboxRowView = RowBase &
          * draws beside the address. `null` for an app ticket.
          */
         email: { subject: string | null; fromName: string | null; fromEmail: string | null } | null;
+        /**
+         * When the person's newest emailed answer arrived, while no staff reply has been sent since
+         * (B06); `null` with none waiting. Read from the ticket row the row already reads.
+         */
+        newAnswerAt: number | null;
       }
   );
 

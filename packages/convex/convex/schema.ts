@@ -4980,6 +4980,15 @@ export default defineSchema({
     // total cap (core's `INBOUND_PER_TICKET_TOTAL`) reads it, since the ledger that counts a day's is
     // purged after 30 days. Written only by `supportInbound.file`; absent reads as 0.
     inboundCount: v.optional(v.number()),
+    // When the person's newest answer arrived (its ledger row's `receivedAt`): an email joined to the
+    // ticket from a person, never an auto-reply or a bounce, and never the email that opened it.
+    // Written only by `supportInbound.file`, never moved back. Absent: no answer since the field
+    // existed. With `lastReplySentAt`, what tells the list a person answered and nobody has since
+    // (`lib/supportLookups.newAnswerAt`). No index: read only on a row already read.
+    lastInboundAt: v.optional(v.number()),
+    // When a staff reply on the ticket was last sent (its `sentAt`): written only by
+    // `support.replySent`. Absent: none sent since the field existed.
+    lastReplySentAt: v.optional(v.number()),
   })
     .index('by_status', ['status'])
     // The People page's Appeals open lane: a status's account tickets only (`lib/peopleFigures`).

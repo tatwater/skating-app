@@ -151,6 +151,8 @@ Every new field is optional, so this is a widen with **no backfill and no narrow
 | `emailMessageId`, `emailReferences` | The opening email's `Message-ID` and the chain of ids seen on the ticket (at most ten), each at most 255 characters; a longer id is not stored (D440). |
 | `strayToken` | The email carried this deployment's token tag but no ticket was found for it: "Sent to a conversation we no longer have" (§5.3). |
 | `inboundCount` | How many emails the ticket holds, its opening one included; the per-ticket total cap reads it (§6.2). |
+| `lastInboundAt` | *Since the first live delivery:* when a person's newest emailed answer arrived (its ledger row's `receivedAt`); never an auto-reply, a bounce or the opening email (§12.4). |
+| `lastReplySentAt` | *Since the first live delivery:* when a staff reply on the ticket was last sent. With `lastInboundAt`, what tells the list someone answered and nobody has since (§12.4). |
 
 *Changed in B06-2 (D440):* the ticket row stays app-sized. An emailed ticket's `body` is an opening
 excerpt, the new words cut to the app form's 5,000 characters; the email's full text, whether it was
@@ -1542,6 +1544,31 @@ account to `support+dev@skate.report`. All three were accepted, fetched once and
   encodes any name with an accent (`core/src/supportEmail/encodedWords.ts`). The tests' fixtures had
   put a display name in the top-level `from`, a shape Resend never sends; they now use the
   documented shape. **No backfill:** the two dev tickets stay nameless.
+- **An answer on an open ticket left no trace in the Inbox.** The second email joined ticket 1 by
+  its chain 33 seconds after the first, and the ticket's item kept the first email's filing time as
+  its `lastActivityAt`. Nothing but the Inbox's own refresh ever wrote that field, and it moves only
+  when a member is filed or a decision is made, so an answer joining an open ticket changed nothing.
+  The reopen of a resolved ticket left it at the resolve instant, not the answer's arrival. The
+  console doesn't read the field either: the open list ranks by filing, a row's age is from its
+  filing, its snippet is the opening excerpt, and a person's emailed answer sends staff nothing
+  (§12.1, Q4). So an answer on an open ticket, including the main round trip (staff reply, the
+  person answers while it is still open), could be seen only by opening the ticket. It was never one
+  rule with two answers: the app has no follow-up path (every app message is a new ticket), and
+  staff notes and replies don't move the item either. The server half is built:
+  - A person's answer (by token or chain) and a bounce stamp the ticket's item with their arrival
+    (`lib/inboxItems.touchTicketItem`: `lastActivityAt` to the larger value, nothing else moved, no
+    count, `rankKey` or `filedAt`; two point reads and at most one write), after the reopen when
+    there is one. An auto-reply that joins without reopening is not activity (§12.3, item 12) and
+    moves nothing. Every refresh keeps the larger value, so a stamp is never moved back.
+  - The ticket gains `lastInboundAt` (a person's newest answer, by arrival; never an auto-reply, a
+    bounce or the opening email) and `lastReplySentAt` (stamped by `support.replySent`). The list row
+    and the item view both carry `newAnswerAt`: the answer's arrival while no reply has been sent at
+    or after it, else `null`. It is read from the ticket row the list already reads, so it adds no
+    read per row. Both fields are optional with no index (§2.1), and need no backfill: an answer
+    from before them simply doesn't read as waiting.
+  - How the console draws it, and whether an answer should also move the row in the list, are the
+    founder's calls. The open list's order stays by filing: Today's counts and the queue metrics
+    read the rank as the filing.
 
 **The first-delivery questions above, answered so far:**
 

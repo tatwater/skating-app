@@ -74,7 +74,7 @@ import type { Doc, Id } from '../_generated/dataModel';
 import type { MutationCtx } from '../_generated/server';
 import { RESEND_PROVIDER, recordApiCall } from './apiMeter';
 import { firstToday } from './dailyThrottle';
-import { fileMember, ticketSource } from './inboxItems';
+import { fileMember, ticketSource, touchTicketItem } from './inboxItems';
 import type { ReceivedEmail } from './resendInbound';
 import { notifyEmailArrived } from './supportAccountMatch';
 import { noteNewSupportTicket, SUPPORT_LANE_PATH } from './supportDigest';
@@ -897,9 +897,14 @@ async function joinTicket(
     via: f.via,
     ...(f.cls === 'bounce' || f.cls === 'autoReply' ? { automated: f.cls } : {}),
   });
+  // A person's answer is the ticket's newest (`lastInboundAt`, by arrival, never moved back): with
+  // `lastReplySentAt`, what tells the list someone answered and nobody has since. A bounce or an
+  // auto-reply is no answer.
+  const answer = f.cls === 'person';
   await ctx.db.patch(ticket._id, {
     inboundCount: (ticket.inboundCount ?? 0) + 1,
     emailReferences: mergeReferences(ticket.emailReferences, f.chain),
+    ...(answer ? { lastInboundAt: Math.max(ticket.lastInboundAt ?? 0, row.receivedAt) } : {}),
   });
   // A person's answer or a bounce reopens a resolved ticket; an auto-reply never does. The reopen is
   // the one write here with an audit row, and it has no actor (plan §9.2).
@@ -907,6 +912,10 @@ async function joinTicket(
   if (reopened) {
     await reopenTicketImpl(ctx, null, { ticketId: ticket._id, now, via: 'inboundEmail' });
   }
+  // What it does to the Inbox item: a person's answer or a bounce is activity, stamped at its arrival
+  // (after the reopen, whose refresh keeps the larger value); an auto-reply that joins without
+  // reopening is not (plan §12.3, item 12), and moves nothing.
+  if (f.cls !== 'autoReply') await touchTicketItem(ctx, ticket._id, row.receivedAt);
   await settle(ctx, row, f.email, { outcome: 'threaded', ticketId: ticket._id });
   return { outcome: 'threaded', ticketId: ticket._id, reopened };
 }

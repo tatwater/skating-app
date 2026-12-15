@@ -1064,6 +1064,26 @@ export async function fileMember(
 }
 
 /**
+ * **A person's answer stamps its ticket's item** (B06): `lastActivityAt` moves to `at` (the answer's
+ * arrival) when that is later, and nothing else does — no count, no `rankKey`, no `filedAt`, no
+ * status, so the queue's order and every count stay as they were. A ticket with no item yet (the
+ * backfill hasn't reached it) is left for the refresh that files it. Two point reads (its member by
+ * source, its item) and at most one write. Every refresh keeps the larger value (`refreshItemNow`), so
+ * a stamp is never moved back.
+ */
+export async function touchTicketItem(
+  ctx: MutationCtx,
+  ticketId: Id<'supportTickets'>,
+  at: number,
+): Promise<void> {
+  const member = await memberOf(ctx, liveReads(ctx), ticketSource(ticketId));
+  if (!member) return;
+  const item = await ctx.db.get(member.itemId);
+  if (!item || item.lastActivityAt >= at) return;
+  await ctx.db.patch(item._id, { lastActivityAt: at });
+}
+
+/**
  * The item a decision asks the Inbox's rule through (B01-5, D283, D289): the source's own, filed
  * first through this writer when the backfill hasn't reached it yet — an open source as an open
  * member, a decided one into the decided history — so a source with no item yet gets the same answer
