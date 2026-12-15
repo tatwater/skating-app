@@ -313,30 +313,29 @@ describe('the digest’s detail', () => {
     expect(detail.reportCount).toBe(DIGEST_EMAIL_LAKES * 1 + 2 * 2);
   });
 
-  test('reads at most its read cap of lakes, however many list nothing, and counts the rest unread', async () => {
+  test('lakes emptied by moderation cost little, so a readable lake after many of them is still listed', async () => {
     const t = harness();
     const me = await seedUser(t, 'me');
     const pat = await seedUser(t, 'pat');
     const bodies = [];
-    // Every report hidden since: each lake lists nothing, but still costs its reads.
-    for (let i = 0; i < DIGEST_EMAIL_LAKES_READ; i++) {
+    // More than the worst case's lake count, every report hidden since: each lists nothing.
+    for (let i = 0; i < 2 * DIGEST_EMAIL_LAKES_READ; i++) {
       const lake = await seedLake(t, `Empty ${i}`);
       const reportId = await seedReport(t, pat, lake, 5, { moderationStatus: 'hidden' });
       bodies.push({ waterBodyId: lake, reportId, count: 1 });
     }
-    // One past the read cap, with a report the reader may see: counted, never read or listed.
     const late = await seedLake(t, 'Late Lake');
     const lateReport = await seedReport(t, pat, late, 5);
-    bodies.push({ waterBodyId: late, reportId: lateReport, count: 3 });
+    bodies.push({ waterBodyId: late, reportId: lateReport, count: 1 });
     const digest = await seedNotification(t, me, 'nearby_report_digest', {
       bodies,
       totalCount: bodies.length,
     });
     const [detail] = await detailsOf(t, [digest]);
     if (detail?.type !== 'nearby_report_digest') throw new Error('expected a digest');
-    expect(detail.lakes).toEqual([]);
+    expect(detail.lakes.map((l) => l.name)).toEqual(['Late Lake']);
     expect(detail.lakeCount).toBe(1);
-    expect(detail.reportCount).toBe(3);
+    expect(detail.reportCount).toBe(1);
   });
 
   test('a full chunk of digests at the worst case stays inside one query’s limits', async () => {
