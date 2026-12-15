@@ -468,6 +468,53 @@ describe('the reply’s frame (B08): who signs, what they wrote, its REF and its
     for (const row of rows) expect(row.profileId).toBeUndefined();
   });
 
+  test('only the recipient’s own answers are quoted as theirs, never another sender’s on the thread', async () => {
+    const w = await world();
+    const ticketId = await w.emailedTicket();
+    const at = Date.now() + 1_000;
+    await w.t.run(async (ctx) => {
+      // Theirs (the case and spaces of the address forgiven), then someone else with the token.
+      await ctx.db.insert('supportMessages', {
+        ticketId,
+        kind: 'inbound',
+        body: 'Pat again: still locked out.',
+        createdAt: at,
+        fromEmail: ' PAT@Example.test ',
+      });
+      await ctx.db.insert('supportMessages', {
+        ticketId,
+        kind: 'inbound',
+        body: 'Mallory here, chiming in.',
+        createdAt: at + 1,
+        fromEmail: 'mallory@example.test',
+      });
+    });
+    vi.setSystemTime(at + 10);
+    const { mail } = await w.reply(ticketId, 'Two');
+    expect(mail?.text).toContain('> Pat again: still locked out.');
+    expect(mail?.text).not.toContain('Mallory');
+  });
+
+  test('an app ticket with no address known at the claim quotes no emailed answer, only its own words', async () => {
+    const w = await world();
+    await w.t.run((ctx) => ctx.db.patch(w.skater.id, { email: undefined }));
+    const ticketId = await w.appTicket('The map is blank');
+    await w.t.run((ctx) =>
+      ctx.db.insert('supportMessages', {
+        ticketId,
+        kind: 'inbound',
+        body: 'Someone else entirely.',
+        createdAt: Date.now() + 1,
+        fromEmail: 'sam@example.test',
+      }),
+    );
+    vi.setSystemTime(Date.now() + 10);
+    const { mail } = await w.reply(ticketId, 'Hi');
+    expect(mail?.text).toContain('YOU WROTE IN THE APP');
+    expect(mail?.text).toContain('> The map is blank');
+    expect(mail?.text).not.toContain('Someone else entirely');
+  });
+
   test('no words to quote: the reply carries no quote', async () => {
     const w = await world();
     const ticketId = await w.emailedTicket();

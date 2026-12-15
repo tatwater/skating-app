@@ -20,6 +20,7 @@
  */
 
 import {
+  emailKeyOf,
   isOwnDomain,
   isSupportRoute,
   isSupportViewport,
@@ -573,23 +574,39 @@ type ReplyClaim = {
 const THEIRS_LOOKBACK = 10;
 
 /**
- * What the person last wrote before `before` (B08): the newest emailed answer on the ticket (of its
- * {@link THEIRS_LOOKBACK} newest, however many replies and notes came after), else the ticket's own
- * words (an app ticket's, in the app).
+ * What the person last wrote before `before` (B08): the newest emailed answer on the ticket from the
+ * address this reply goes to (of its {@link THEIRS_LOOKBACK} newest, however many replies and notes
+ * came after), else the ticket's own words (an app ticket's, in the app).
+ *
+ * **Only the recipient's own words** are quoted as theirs: a ticket's token lets anyone who has it
+ * answer onto the thread, and a reply never shows one sender's words to another under "YOU WROTE".
+ * With no known recipient (an app ticket whose address the send learns from Clerk), no emailed
+ * answer is quoted — only the ticket's own words, which are the account's.
  */
 async function theirLastWords(
   ctx: MutationCtx,
   ticket: Doc<'supportTickets'>,
   before: number,
+  recipient: string | null,
 ): Promise<{ text: string; at: number; inApp: boolean } | undefined> {
-  const recent = await ctx.db
-    .query('supportMessages')
-    .withIndex('by_ticket_kind_created', (q) =>
-      q.eq('ticketId', ticket._id).eq('kind', 'inbound').lt('createdAt', before),
-    )
-    .order('desc')
-    .take(THEIRS_LOOKBACK);
-  const inbound = recent.find((m) => m.removedAt === undefined && m.body.trim().length > 0);
+  const to = recipient === null ? '' : emailKeyOf(recipient);
+  const recent =
+    to === ''
+      ? []
+      : await ctx.db
+          .query('supportMessages')
+          .withIndex('by_ticket_kind_created', (q) =>
+            q.eq('ticketId', ticket._id).eq('kind', 'inbound').lt('createdAt', before),
+          )
+          .order('desc')
+          .take(THEIRS_LOOKBACK);
+  const inbound = recent.find(
+    (m) =>
+      m.removedAt === undefined &&
+      m.body.trim().length > 0 &&
+      m.fromEmail !== undefined &&
+      emailKeyOf(m.fromEmail) === to,
+  );
   if (inbound !== undefined) {
     return {
       text: replyQuote(inbound.body),
@@ -702,7 +719,7 @@ export const claimReply = internalMutation({
     });
     const author = message.authorId !== undefined ? await ctx.db.get(message.authorId) : null;
     const staffName = staffFirstName(author?.displayName);
-    const theirs = await theirLastWords(ctx, ticket, message.createdAt);
+    const theirs = await theirLastWords(ctx, ticket, message.createdAt, email);
     return {
       body: message.body,
       email,
