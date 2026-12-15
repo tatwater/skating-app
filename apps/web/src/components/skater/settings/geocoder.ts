@@ -170,7 +170,11 @@ export function useAddressSuggestions(text: string, suggest: SuggestFn): Address
           );
         })
         .catch(() => {
-          if (live) setLookup({ state: 'error', attribution: attribution.current });
+          if (!live) return;
+          // The field's own ask failed: an older, broader answer landing after it doesn't replace
+          // the error with a list nothing will settle.
+          drawn.current = seq;
+          setLookup({ state: 'error', attribution: attribution.current });
         });
     }, SUGGEST_DEBOUNCE_MS);
     return () => {

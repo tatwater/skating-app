@@ -96,7 +96,9 @@ export function escapeHtml(s: string): string {
  */
 export type SendOutcome =
   | { kind: 'accepted'; id?: string }
-  | { kind: 'rejected'; code: 'unconfigured' | 'refused4xx' | 'rateLimited' }
+  | { kind: 'rejected'; code: 'unconfigured' | 'rateLimited' }
+  /** Resend's 4xx, with its status: a 401 or 403 is the sender's setup, a 422 one email's. */
+  | { kind: 'rejected'; code: 'refused4xx'; status: number }
   | { kind: 'unknown'; code: 'threw' | 'timeout' | 'server5xx' | 'conflict409' };
 
 /** How long one request to Resend may take before its answer is treated as lost. */
@@ -209,7 +211,7 @@ export async function sendEmailOutcome(opts: SendOptions): Promise<SendOutcome> 
       if (res.status >= 500) return { kind: 'unknown', code: 'server5xx' };
       if (res.status === 409) return { kind: 'unknown', code: 'conflict409' };
       if (res.status === 429) return { kind: 'rejected', code: 'rateLimited' };
-      return { kind: 'rejected', code: 'refused4xx' };
+      return { kind: 'rejected', code: 'refused4xx', status: res.status };
     }
   } catch (err) {
     const name = (err as { name?: unknown } | null)?.name;

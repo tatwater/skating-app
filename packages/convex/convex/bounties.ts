@@ -710,8 +710,12 @@ async function fanOutEligibility(
   return [...notified];
 }
 
-/** Profiles one page of the nearby bounty fan-out classifies (the digest's page, `notifications`). */
-export const BOUNTY_NEARBY_PAGE_SIZE = 200;
+/**
+ * Profiles one page of the nearby bounty fan-out classifies. A profile with its cached drive-time
+ * shapes runs to ~130 KB (dev's largest, 2026-12-15), so 50 of them stay near 6.5 MB, well inside a
+ * transaction's read limit; each is read once (the enqueue is handed it).
+ */
+export const BOUNTY_NEARBY_PAGE_SIZE = 50;
 
 /**
  * **A bounty reaches skaters nearby** (D445): one page of profiles, each told when the lake is within
@@ -748,12 +752,15 @@ export const fanOutNearbyBounty = internalMutation({
       if (told.has(p._id) || !canReceiveNotifications(p) || !p.notificationPrefs.bountyRequest) {
         continue;
       }
+      // Asked to go and report: never someone who can't post one — under 18 (D41) or barred from it.
+      if (isMinor(p.dateOfBirth, now) || p.canPostReports === false) continue;
       if (!isDriveTimeBand(p.allRadiusMinutes)) continue;
       const { bands, origin } = viewerDriveTime(p, now);
       const band = bandForCoord(coord, bands, origin);
       if (band === null || !bandWithinRadius(band, p.allRadiusMinutes)) continue;
       const sent = await enqueueActorNotification(ctx, {
         recipientId: p._id,
+        recipient: p,
         actorId: bounty.requesterId,
         targetId: bountyId,
         trigger: {

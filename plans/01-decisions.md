@@ -12319,15 +12319,18 @@ needs the mail, and a season not kept can't be had back. Using it still waits on
 
 ## D448 — The code emails have hourly limits, and sign-ins are never held by a network (B08)
 
-**Decided (2026-12-15, the founder).** At most 10 codes an hour go to one inbox. At most 10
-sign-up codes an hour go out for one network (an IPv4 address, or an IPv6 /64). A sign-in code is
-never held by its network, so a shared network can't lock anyone out of an account they already
-have. The 50th code of any hour mails the operator and blocks nothing. A code that reaches the
-sender after its ten minutes isn't sent. Each limit is one setting, to be tuned from what dev and
-the first season show.
+**Decided (2026-12-15, the founder).** A sign-up code is held at 10 an hour to one inbox and 10 an
+hour from one network (an IPv4 address, or an IPv6 /64). A sign-in or new-address code is held at
+10 an hour to one inbox *from one network*: someone asking for another person's codes from
+elsewhere fills only their own network's count, so nobody is kept out of an account they already
+have, and the network never holds sign-ins on its own. Aliases of one inbox (a `+tag`, Gmail's dots)
+count as one. The 50th code of any hour mails the operator, at most once an hour, and blocks
+nothing. A code that reaches the sender after its ten minutes isn't sent. Each limit is one
+setting, to be tuned from what dev and the first season show.
 
 **Why:** each code is an email on a shared quota and an inbox someone didn't ask to fill. A cap per
 person or per device can't work before an account exists, and a household or a campus shares one
-network, so the network caps only new accounts.
+network, so the network caps only new accounts. Counting a person's sign-ins by inbox alone would
+let anyone who knows their address keep them out.
 
 **Related:** D444, [`phase-B08`](./phases/B08-email-redesign.md) §6.

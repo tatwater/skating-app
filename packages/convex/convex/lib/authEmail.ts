@@ -63,6 +63,23 @@ export function normalizeAddress(address: string): string {
 }
 
 /**
+ * **The inbox an address lands in**, for counting only: a `+tag` dropped, and Gmail's dots and its
+ * second domain folded, so `pat+1@gmail.com` and `p.at@googlemail.com` are one inbox's codes.
+ */
+export function inboxOf(address: string): string {
+  const normal = normalizeAddress(address);
+  const at = normal.lastIndexOf('@');
+  if (at <= 0) return normal;
+  let local = normal.slice(0, at).replace(/\+.*$/, '');
+  let domain = normal.slice(at + 1);
+  if (domain === 'gmail.com' || domain === 'googlemail.com') {
+    local = local.replaceAll('.', '');
+    domain = 'gmail.com';
+  }
+  return `${local || normal.slice(0, at)}@${domain}`;
+}
+
+/**
  * **Which code a `verification_code` is.** Clerk's one template stands for three, and its payload
  * names none; what tells them apart (seen in dev's payloads, 2026-12-15):
  *
@@ -121,11 +138,28 @@ export function networkOf(ip: string): string | null {
     .join(':')}::/64`;
 }
 
-/** A counting row's key: SHA-256 of what it counts by, hex — nothing to read an address back from. */
+/**
+ * A counting row's key: HMAC-SHA-256 of what it counts by, keyed by the deployment's Clerk webhook
+ * secret, hex. A plain hash of an address or an IPv4 address could be matched by hashing every
+ * candidate; keyed, a row says nothing to someone who can read the table but not the secret. The
+ * secret is always set where this runs (the webhook verifies with it), and rotating it only resets
+ * two days of counts.
+ */
 export async function authKey(kind: 'to' | 'network', value: string): Promise<string> {
-  const bytes = new TextEncoder().encode(`gli-auth:${kind}:${value}`);
-  const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes));
-  return Array.from(digest, (b) => b.toString(16).padStart(2, '0')).join('');
+  const secret = process.env.CLERK_WEBHOOK_SIGNING_SECRET ?? '';
+  if (secret === '') throw new Error('auth key: CLERK_WEBHOOK_SIGNING_SECRET is unset');
+  const enc = new TextEncoder();
+  const key = await crypto.subtle.importKey(
+    'raw',
+    enc.encode(`gli-auth-key:${secret}`),
+    { name: 'HMAC', hash: 'SHA-256' },
+    false,
+    ['sign'],
+  );
+  const mac = new Uint8Array(
+    await crypto.subtle.sign('HMAC', key, enc.encode(`gli-auth:${kind}:${value}`)),
+  );
+  return Array.from(mac, (b) => b.toString(16).padStart(2, '0')).join('');
 }
 
 const UNIT_MS = { minute: 60_000, hour: HOUR_MS, day: 24 * HOUR_MS } as const;
@@ -145,7 +179,10 @@ export function pauseOf(duration: string | null): { words: string; ms: number } 
   return { words, ms: n * UNIT_MS[unit] };
 }
 
-/** What the claim settled about one email: its kind, and the zone its times are told in. */
+/**
+ * What the claim settled about one email: its kind, the zone its times are told in, and the instant
+ * its stamp reads — Clerk's own, so a retry under the same idempotency key sends the same email.
+ */
 export type AuthEmailFrame = { kind: AuthEmailKind; timeZone: string; now: number };
 
 /** The email itself, in our frame: the code, the old address's notice, or the pause. */

@@ -5,6 +5,7 @@ import {
   authFromAddress,
   authKey,
   codePurpose,
+  inboxOf,
   networkOf,
   pauseOf,
 } from './authEmail';
@@ -54,12 +55,31 @@ describe('one network, for the sign-up mark', () => {
     }
   });
 
-  test('a row keeps a digest: the same value the same key, another kind or value another', async () => {
+  test('a row keeps a keyed hash: the same value the same key, another kind, value or secret another', async () => {
+    vi.stubEnv('CLERK_WEBHOOK_SIGNING_SECRET', 'whsec_one');
     const a = await authKey('to', 'pat@x.test');
     expect(a).toMatch(/^[0-9a-f]{64}$/);
     expect(await authKey('to', 'pat@x.test')).toBe(a);
     expect(await authKey('network', 'pat@x.test')).not.toBe(a);
     expect(await authKey('to', 'sam@x.test')).not.toBe(a);
+    // A plain hash of the address isn't it: the secret is in the key.
+    const plain = new Uint8Array(
+      await crypto.subtle.digest('SHA-256', new TextEncoder().encode('gli-auth:to:pat@x.test')),
+    );
+    expect(a).not.toBe(Array.from(plain, (b) => b.toString(16).padStart(2, '0')).join(''));
+    vi.stubEnv('CLERK_WEBHOOK_SIGNING_SECRET', 'whsec_two');
+    expect(await authKey('to', 'pat@x.test')).not.toBe(a);
+    vi.stubEnv('CLERK_WEBHOOK_SIGNING_SECRET', '');
+    await expect(authKey('to', 'pat@x.test')).rejects.toThrow(/unset/);
+    vi.unstubAllEnvs();
+  });
+
+  test('one inbox, however it’s spelled: a +tag, Gmail’s dots and its second domain fold', () => {
+    expect(inboxOf(' Pat+Gli@Example.test ')).toBe('pat@example.test');
+    expect(inboxOf('p.a.t+x@googlemail.com')).toBe('pat@gmail.com');
+    expect(inboxOf('p.at@example.test')).toBe('p.at@example.test');
+    expect(inboxOf('+only@example.test')).toBe('+only@example.test');
+    expect(inboxOf('no-at-sign')).toBe('no-at-sign');
   });
 });
 

@@ -6932,10 +6932,15 @@ export default defineSchema({
     clerkEmailId: v.string(),
     kind: literals(AUTH_EMAIL_KINDS),
     toKey: v.string(),
-    /** The requesting network's digest, for a sign-up code (the cap reads it); else absent. */
+    /**
+     * The requesting network's key, for a code (the marks read it; `unknown` when Clerk saw none);
+     * absent on the notices.
+     */
     ipKey: v.optional(v.string()),
-    /** When Clerk made the email (the event's timestamp). */
+    /** When Clerk made the email (the event's timestamp): the hour marks and the email's stamp. */
     createdAt: v.number(),
+    /** When a send last took the claim: a retry waits while it's recent, takes it over once stale. */
+    claimedAt: v.number(),
     status: v.union(
       v.literal('sending'),
       v.literal('sent'),
@@ -6948,7 +6953,8 @@ export default defineSchema({
   })
     .index('by_clerk_email_id', ['clerkEmailId'])
     .index('by_to_key', ['toKey', 'createdAt'])
-    .index('by_ip_key', ['ipKey', 'createdAt'])
+    .index('by_to_ip', ['toKey', 'ipKey', 'createdAt'])
+    .index('by_ip_kind', ['ipKey', 'kind', 'createdAt'])
     .index('by_created', ['createdAt']),
 
   /**

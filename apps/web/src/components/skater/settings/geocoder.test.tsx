@@ -155,6 +155,27 @@ describe('useAddressSuggestions', () => {
     expect(result.current.state).toBe('loading');
   });
 
+  it('a failed ask of the field’s own isn’t covered by an older answer landing after it', async () => {
+    const answers: Array<{ ok: (r: SuggestResult) => void; fail: (e: Error) => void }> = [];
+    const suggest = vi.fn<SuggestFn>(
+      () =>
+        new Promise<SuggestResult>((ok, fail) => {
+          answers.push({ ok, fail });
+        }),
+    );
+    const { result, rerender } = hook(suggest);
+    await act(async () => answers.shift()?.ok(ok()));
+    rerender({ t: '14 Sc' });
+    await act(async () => vi.advanceTimersByTime(SUGGEST_DEBOUNCE_MS));
+    rerender({ t: '14 School' });
+    await act(async () => vi.advanceTimersByTime(SUGGEST_DEBOUNCE_MS));
+    const [older, own] = [answers.shift(), answers.shift()];
+    await act(async () => own?.fail(new Error('network')));
+    expect(result.current.state).toBe('error');
+    await act(async () => older?.ok(ok(['14 Scott Road'])));
+    expect(result.current.state).toBe('error');
+  });
+
   it('a quota refusal stops every call for the rest of the session', async () => {
     const suggest = vi.fn<SuggestFn>().mockResolvedValueOnce(ok()).mockResolvedValue(quota);
     const { result, rerender } = hook(suggest);

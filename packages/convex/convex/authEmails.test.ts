@@ -3,6 +3,7 @@ import { convexTest } from 'convex-test';
 import { Webhook } from 'standardwebhooks';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { internal } from './_generated/api';
+import { SENDING_STALE_MS } from './authEmails';
 import { AUTH_EMAIL_SETTINGS } from './lib/authEmail';
 import { AUTH_SENDER_UNSET_LOG } from './lib/authEmailRoute';
 import { reduceEvent } from './lib/clerkWebhook';
@@ -32,6 +33,8 @@ type Sent = {
 };
 const sent: Sent[] = [];
 const keys: string[] = [];
+/** Every body asked of Resend, answered or not. */
+const bodies: string[] = [];
 let resendStatus = 200;
 
 /** One `email.created` as Clerk posts it. */
@@ -133,6 +136,7 @@ beforeEach(() => {
   vi.setSystemTime(NOW);
   sent.length = 0;
   keys.length = 0;
+  bodies.length = 0;
   resendStatus = 200;
   vi.stubEnv('CLERK_WEBHOOK_SIGNING_SECRET', SECRET);
   vi.stubEnv('RESEND_API_KEY', 're_test_placeholder');
@@ -150,6 +154,7 @@ beforeEach(() => {
       if (url === 'https://api.resend.com/emails') {
         const headers = new Headers(init?.headers);
         keys.push(headers.get('Idempotency-Key') ?? '');
+        bodies.push(String(init?.body));
         if (resendStatus !== 200) return new Response('{}', { status: resendStatus });
         sent.push(JSON.parse(String(init?.body)) as Sent);
         return new Response('{"id":"re_1"}', { status: 200 });
@@ -300,8 +305,11 @@ describe('POST /clerk-webhook: email.created', () => {
     const [failed] = (await w.rows()).filter((r) => r.clerkEmailId === 'ema_flaky');
     expect(failed?.status).toBe('failed');
     resendStatus = 200;
+    vi.setSystemTime(NOW + 5 * 60_000);
     expect(await w.post(flaky)).toBe(200);
     expect(keys.slice(-2)).toEqual(['ema_flaky', 'ema_flaky']);
+    // The same email both times, minutes apart, so Resend's idempotency key matches it.
+    expect(bodies.at(-1)).toBe(bodies.at(-2));
     const [settled] = (await w.rows()).filter((r) => r.clerkEmailId === 'ema_flaky');
     expect(settled).toMatchObject({ status: 'sent', refCode: failed?.refCode });
     expect((await w.log()).map((r) => r.outcome)).toEqual(['accepted', 'unknown', 'accepted']);
@@ -311,7 +319,24 @@ describe('POST /clerk-webhook: email.created', () => {
     expect(await w.post(code('555555', { id: 'ema_bad' }))).toBe(200);
   });
 
-  test('a claim stuck sending is taken over after a minute, never before', async () => {
+  test('a retry while the first try is still sending asks Clerk to come back', async () => {
+    const w = world();
+    await w.t.run((ctx) =>
+      ctx.db.insert('authEmails', {
+        clerkEmailId: 'ema_busy',
+        kind: 'signInCode',
+        toKey: 'k',
+        createdAt: NOW,
+        claimedAt: NOW - 30_000,
+        status: 'sending',
+        refCode: '1234-ABCD',
+      }),
+    );
+    expect(await w.post(code('123456', { id: 'ema_busy' }))).toBe(503);
+    expect(sent).toHaveLength(0);
+  });
+
+  test('a claim stuck sending is taken over after two minutes, never before', async () => {
     const w = world();
     const claim = (id: string) =>
       w.t.mutation(internal.authEmails.claim, {
@@ -325,12 +350,15 @@ describe('POST /clerk-webhook: email.created', () => {
       });
     const first = await claim('ema_stuck');
     expect(first.go).toBe(true);
-    expect(await claim('ema_stuck')).toEqual({ go: false, why: 'repeat' });
-    vi.setSystemTime(NOW + 61_000);
+    expect(await claim('ema_stuck')).toEqual({ go: false, why: 'busy' });
+    vi.setSystemTime(NOW + SENDING_STALE_MS + 1);
     expect(await claim('ema_stuck')).toMatchObject({
       go: true,
       refCode: first.go ? first.refCode : '',
+      stampAt: NOW,
     });
+    // Taken over: its own clock starts again.
+    expect(await claim('ema_stuck')).toEqual({ go: false, why: 'busy' });
     // A failed row that never got a REF is given one on its retry.
     await w.t.run((ctx) =>
       ctx.db.insert('authEmails', {
@@ -338,6 +366,7 @@ describe('POST /clerk-webhook: email.created', () => {
         kind: 'signInCode',
         toKey: 'k',
         createdAt: NOW,
+        claimedAt: NOW,
         status: 'failed',
       }),
     );
@@ -380,7 +409,7 @@ describe('POST /clerk-webhook: email.created', () => {
     expect(await w.post(code('888888', { id: 'ema_net' }))).toBe(503);
     vi.spyOn(console, 'error').mockImplementation(() => {});
     vi.stubEnv('CLERK_WEBHOOK_SIGNING_SECRET', SECRET);
-    const boom = vi.spyOn(crypto.subtle, 'digest').mockRejectedValueOnce(new Error('no digest'));
+    const boom = vi.spyOn(crypto.subtle, 'sign').mockRejectedValueOnce(new Error('no key'));
     expect(await w.post(code('999999', { id: 'ema_boom' }))).toBe(503);
     boom.mockRestore();
   });
@@ -426,6 +455,29 @@ describe('the hourly marks', () => {
     expect(sent).toHaveLength(mark + 3);
   });
 
+  test('someone asking for a person’s codes from elsewhere never keeps them out', async () => {
+    const w = world();
+    await w.pat();
+    const mark = AUTH_EMAIL_SETTINGS.inboxCodesPerHour;
+    for (let i = 0; i < mark + 3; i++) await w.post(code('123456', { ip: '198.51.100.9' }));
+    expect(sent).toHaveLength(mark);
+    // Pat, at home: sent.
+    expect(await w.post(code('654321'))).toBe(200);
+    expect(sent).toHaveLength(mark + 1);
+  });
+
+  test('aliases of one inbox count as one', async () => {
+    const w = world();
+    const mark = AUTH_EMAIL_SETTINGS.inboxCodesPerHour;
+    const aliases = Array.from({ length: mark + 2 }, (_, i) =>
+      i % 2 === 0 ? `pat+${i}@gmail.com` : `p.a.t+${i}@googlemail.com`,
+    );
+    for (const [i, to] of aliases.entries()) {
+      await w.post(code('123456', { user: null, to, ip: `198.51.100.${i}` }));
+    }
+    expect(sent).toHaveLength(mark);
+  });
+
   test('the code that brings the hour to the mark mails the operator once; never a block', async () => {
     const w = world();
     const mark = AUTH_EMAIL_SETTINGS.alertCodesPerHour;
@@ -448,6 +500,27 @@ describe('the hourly marks', () => {
     expect(sent).toHaveLength(mark + 1);
   });
 
+  test('a count hovering at the mark doesn’t mail again within the hour', async () => {
+    const w = world();
+    const mark = AUTH_EMAIL_SETTINGS.alertCodesPerHour;
+    await w.t.run((ctx) =>
+      ctx.db.insert('staffEmails', {
+        kind: 'authCodes',
+        sentAt: NOW - 30 * 60_000,
+        recipients: 1,
+        accepted: 1,
+        keepUntil: NOW + 86_400_000,
+      }),
+    );
+    for (let i = 0; i < mark; i++) {
+      await w.post(code('123456', { user: null, to: `p${i}@example.test`, ip: `198.51.${i}.1` }));
+    }
+    const scheduled = (
+      await w.t.run((ctx) => ctx.db.system.query('_scheduled_functions').collect())
+    ).filter((f) => f.name.includes('operatorAlerts'));
+    expect(scheduled).toHaveLength(0);
+  });
+
   test('each claim clears a few rows past their two days', async () => {
     const w = world();
     await w.t.run(async (ctx) => {
@@ -457,6 +530,7 @@ describe('the hourly marks', () => {
           kind: 'signInCode',
           toKey: 'k',
           createdAt: NOW - AUTH_EMAIL_SETTINGS.keepMs - 1,
+          claimedAt: NOW - AUTH_EMAIL_SETTINGS.keepMs - 1,
           status: 'sent',
         });
       }
@@ -473,6 +547,7 @@ describe('the hourly marks', () => {
         kind: 'signInCode',
         toKey: 'k',
         createdAt: NOW,
+        claimedAt: NOW,
         status: 'sending',
       });
       await ctx.db.delete(rowId);
@@ -484,5 +559,83 @@ describe('the hourly marks', () => {
       sent: { refCode: '1234-ABCD', outcome: 'accepted' },
     });
     expect(await w.log()).toHaveLength(0);
+  });
+});
+
+describe('what Clerk and Resend say back', () => {
+  const alertsOf = (w: ReturnType<typeof world>, kind: string) =>
+    w.t
+      .run((ctx) => ctx.db.system.query('_scheduled_functions').collect())
+      .then((all) =>
+        all.filter((f) => f.name.includes('operatorAlerts') && f.args[0]?.kind === kind),
+      );
+
+  test('a code to an address already verified on the account is a sign-in, as Clerk says', async () => {
+    const w = world();
+    await w.pat();
+    vi.stubEnv('CLERK_SECRET_KEY', 'sk_test_placeholder');
+    const resend = globalThis.fetch;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
+        const url = String(input instanceof Request ? input.url : input);
+        if (url === 'https://api.clerk.com/v1/users/user_pat') {
+          return Response.json({
+            email_addresses: [
+              {
+                id: 'idn_1',
+                email_address: 'pat@example.test',
+                verification: { status: 'verified' },
+              },
+              {
+                id: 'idn_2',
+                email_address: 'pat.old@example.test',
+                verification: { status: 'verified' },
+              },
+              {
+                id: 'idn_3',
+                email_address: 'pat.new@example.test',
+                verification: { status: 'unverified' },
+              },
+            ],
+          });
+        }
+        return resend(input, init);
+      }),
+    );
+    await w.post(code('111111', { to: 'pat.old@example.test' }));
+    await w.post(code('222222', { to: 'pat.new@example.test' }));
+    expect(sent.map((m) => m.subject)).toEqual([
+      '[DEV] Your Gli sign-in code',
+      '[DEV] Confirm your new Gli email',
+    ]);
+    expect((await w.rows()).map((r) => r.kind)).toEqual(['signInCode', 'newAddressCode']);
+    expect((await w.log()).map((r) => r.kind)).toEqual(['signInCode', 'newAddressCode']);
+  });
+
+  test('a sender Resend won’t take mails the operator, once an hour; one bad address doesn’t', async () => {
+    const w = world();
+    resendStatus = 422;
+    expect(await w.post(code('123456', { id: 'ema_422' }))).toBe(200);
+    expect(await alertsOf(w, 'authSendFailing')).toHaveLength(0);
+    resendStatus = 401;
+    expect(await w.post(code('123456', { id: 'ema_401' }))).toBe(200);
+    const [alert] = await alertsOf(w, 'authSendFailing');
+    expect(alert?.args[0]).toMatchObject({
+      hud: { subject: 'Sign-in codes aren’t sending' },
+    });
+    // The alert's record marks the hour: the next refusal doesn't mail again.
+    await w.t.run((ctx) =>
+      ctx.db.insert('staffEmails', {
+        kind: 'authSendFailing',
+        sentAt: NOW,
+        recipients: 1,
+        accepted: 1,
+        keepUntil: NOW + 86_400_000,
+      }),
+    );
+    vi.stubEnv('RESEND_API_KEY', '');
+    expect(await w.post(code('123456', { id: 'ema_unset' }))).toBe(200);
+    expect(await alertsOf(w, 'authSendFailing')).toHaveLength(1);
   });
 });

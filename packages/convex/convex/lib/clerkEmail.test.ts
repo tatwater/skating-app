@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
-import { clerkEmailForSubject } from './clerkEmail';
+import { clerkAddressVerified, clerkEmailForSubject } from './clerkEmail';
 
 function reply(status: number, body: unknown): Response {
   return {
@@ -68,5 +68,44 @@ describe('clerkEmailForSubject (the mirror’s fallback)', () => {
     vi.stubEnv('CLERK_SECRET_KEY', '');
     expect(await clerkEmailForSubject('user_1')).toBeNull();
     expect(fetchImpl).not.toHaveBeenCalled();
+  });
+});
+
+describe('clerkAddressVerified', () => {
+  const user = {
+    email_addresses: [
+      { id: 'a', email_address: 'Pat@Example.test', verification: { status: 'verified' } },
+      { id: 'b', email_address: 'new@example.test', verification: { status: 'unverified' } },
+    ],
+  };
+  test('verified, unverified, or no answer: never a guess', async () => {
+    vi.stubEnv('CLERK_SECRET_KEY', 'sk_test_placeholder');
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => Response.json(user)),
+    );
+    expect(await clerkAddressVerified('user_1', ' pat@example.test')).toBe(true);
+    expect(await clerkAddressVerified('user_1', 'new@example.test')).toBe(false);
+    expect(await clerkAddressVerified('user_1', 'other@example.test')).toBeNull();
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => Response.json({})),
+    );
+    expect(await clerkAddressVerified('user_1', 'pat@example.test')).toBeNull();
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => new Response('', { status: 500 })),
+    );
+    expect(await clerkAddressVerified('user_1', 'pat@example.test')).toBeNull();
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => {
+        throw new Error('down');
+      }),
+    );
+    expect(await clerkAddressVerified('user_1', 'pat@example.test')).toBeNull();
+    expect(await clerkAddressVerified('', 'pat@example.test')).toBeNull();
+    vi.stubEnv('CLERK_SECRET_KEY', '');
+    expect(await clerkAddressVerified('user_1', 'pat@example.test')).toBeNull();
   });
 });

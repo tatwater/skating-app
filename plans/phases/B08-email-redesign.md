@@ -121,11 +121,12 @@ Each sender keeps its own logic and hands the library data:
   tracking stay off on `skate.report`, the domain the codes send from.
 - The code emails count against Resend's quota like any other, so the Cost Ledger shows Resend's
   own running total (read from its response headers) beside our count.
-- **Limits** (D448, the founder, 2026-12-15): at most 10 codes an hour to one inbox, and 10 sign-up
-  codes an hour from one network (an IPv4 address, or an IPv6 /64). Sign-in codes are never held by
-  the network, so nobody is locked out of an account they have. The 50th code of any hour mails the
-  operator; it blocks nothing. A code that reaches us after its ten minutes isn't sent. Each number
-  is one setting (`AUTH_EMAIL_SETTINGS`).
+- **Limits** (D448, the founder, 2026-12-15): a sign-up code at 10 an hour to one inbox and 10 an
+  hour from one network (an IPv4 address, or an IPv6 /64); a sign-in or new-address code at 10 an
+  hour to one inbox from one network, so someone asking for a person's codes from elsewhere never
+  keeps them out. Aliases of one inbox count as one. The 50th code of any hour mails the operator,
+  once an hour; it blocks nothing. A code that reaches us after its ten minutes isn't sent. Each
+  number is one setting (`AUTH_EMAIL_SETTINGS`).
 
 ## §7 — Bounties for skaters nearby (D445)
 
@@ -233,18 +234,27 @@ Each is expected under the 5,000-line guide.
   `event_attributes.http_request.client_ip` (dev's payloads, 2026-12-15).
 - **Clerk's lockout length is words** ("1 hour"), so the locked email says "an hour", and "a while"
   when it can't be read.
-- **What's kept** (`authEmails`): Clerk's email id, the kind, a SHA-256 hash of the address and,
-  for a sign-up, of its network, how the send ended, and its REF, for two days. Never the code, the
-  address or the network itself. A send whose outcome Resend left unknown, or that Resend's limit
-  refused, answers Clerk 503, so Clerk retries; the retry reuses the REF and the idempotency key.
+- **Clerk's payload can't tell every sign-in from a new address**: a code to an address that isn't
+  the profile's may be a sign-in to an address kept on the account. The webhook asks Clerk whether
+  that address is already verified (3 seconds at most), and keeps its guess when Clerk can't say.
+- **What's kept** (`authEmails`): Clerk's email id, the kind, keyed hashes (HMAC under the webhook
+  secret) of the inbox and, for a code, of its network, how the send ended, and its REF, for two
+  days. Never the code, the address or the network itself.
+- **Retries.** A send whose outcome Resend left unknown, or that Resend's limit refused, answers
+  Clerk 503, so Clerk retries. So does a retry that arrives while the first try is still sending (a
+  slow Resend can outrun Clerk's own timeout); a claim is taken over only after two minutes, longer
+  than one send can run. A retry sends the same email (stamped with Clerk's time), so Resend's
+  idempotency key matches it. A refusal that's the sender's setup (no key, a 401 or 403) mails the
+  operator once an hour: after the cutover it would stop every code.
 - **Clerk's test addresses** (`…+clerk_test@…`) get nothing from us, as from Clerk: they sit at
   reserved domains that bounce.
 - **Resend's own count runs on its billing period**, which starts on the 14th on our Pro plan, and
   it counts mail received too. So the ledger says it under Free tiers, beside the calendar month's
   count, never in it. Only paid plans' monthly header is read; the daily one is the free plan's.
 - **Bounties nearby use each skater's own drive time** (`allRadiusMinutes`) from home, or from where
-  they're staying, and the email says which. The fan-out is its own paginated job (200 a page), so
-  a bounty in a dense region never meets a transaction's limits.
+  they're staying, and the email says which. Nobody who can't post a report is asked: not a minor,
+  not someone barred from posting. The fan-out is its own paginated job, 50 profiles a page: a
+  profile with its drive-time shapes runs to ~130 KB (dev's largest), so a page stays near 6.5 MB.
 - **Support replies close with the staffer's first name** (the founder, 2026-12-15): the console
   fills it in under the reply and the staffer can change or clear it. The email draws a last
   paragraph that matches as the letter's sign-off.

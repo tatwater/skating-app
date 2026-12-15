@@ -62,6 +62,8 @@ type Where = {
   travel?: { coord: { lat: number; lng: number }; until: number };
   bountySwitch?: boolean;
   subject?: string;
+  bornAt?: number;
+  canPostReports?: boolean;
 };
 
 function world() {
@@ -76,11 +78,12 @@ function world() {
         driveTimePrefMinutes: 60,
         profileVisibility: 'public' as const,
         notificationPrefs: { ...PREFS, bountyRequest: where.bountySwitch ?? true },
-        dateOfBirth: Date.UTC(1990, 0, 1),
+        dateOfBirth: where.bornAt ?? Date.UTC(1990, 0, 1),
         reputationPoints: 0,
         role: 'member' as const,
         status: 'active' as const,
         createdAt: Date.now(),
+        ...(where.canPostReports !== undefined ? { canPostReports: where.canPostReports } : {}),
         ...(where.home !== undefined ? { homeCoord: where.home } : {}),
         ...(where.band30 ? { cachedIsochrones: { band30: BAND30 } } : {}),
         ...(where.outer !== undefined ? { outerRadiusMeters: where.outer } : {}),
@@ -169,6 +172,12 @@ describe('a bounty reaches skaters nearby (D445)', () => {
     const far = await w.person('far', { home: FAR, band30: false, outer: 150_000, radius: 90 });
     const switchOff = await w.person('switchOff', { ...NEAR_HOME, bountySwitch: false });
     const noHome = await w.person('noHome', { radius: 30 });
+    // Can't post the report a bounty asks for: under 18 (an account from before D294), or barred.
+    const minor = await w.person('minor', {
+      ...NEAR_HOME,
+      bornAt: Date.now() - 16 * 365 * 24 * HOUR,
+    });
+    const barred = await w.person('barred', { ...NEAR_HOME, canPostReports: false });
     const waterBodyId = await w.lake();
     await reporter.as.mutation(api.reports.create, {
       suitability: 'experienced_only',
@@ -188,7 +197,7 @@ describe('a bounty reaches skaters nearby (D445)', () => {
       bountyId,
       near: { band: 30, from: 'home' },
     });
-    for (const quiet of [requester, outer, far, switchOff, noHome]) {
+    for (const quiet of [requester, outer, far, switchOff, noHome, minor, barred]) {
       expect(byUser.has(quiet.id)).toBe(false);
     }
   });

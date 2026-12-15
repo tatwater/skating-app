@@ -13,8 +13,9 @@
  *    email id as Resend's idempotency key, then **recorded** (`authEmails.settle`).
  *
  * The answer to Clerk: 200 for everything settled — sent, dropped, a repeat, not ours — and 503 when
- * Resend couldn't take it (no answer, a 5xx, its rate limit) while the code is still good, so Clerk's
- * retry tries again under the same key.
+ * Resend couldn't take it (no answer, a 5xx, its rate limit) while the code is still good, or when an
+ * earlier try is still sending, so Clerk's retry tries again under the same key. A refusal that's the
+ * sender's setup (no key, a key or domain Resend won't take) also mails the operator.
  */
 
 import { internal } from '../_generated/api';
@@ -24,17 +25,34 @@ import {
   authEmailContent,
   authFromAddress,
   authKey,
+  inboxOf,
   isClerkTestAddress,
   networkOf,
   normalizeAddress,
 } from './authEmail';
+import { clerkAddressVerified } from './clerkEmail';
 import type { ClerkAuthEmail } from './clerkWebhook';
 import { recipientZone, sendHud } from './hudMail';
+import type { SendOutcome } from './resend';
 import { sentOutcomeOf } from './sentEmails';
 import { answersComeBackIn, supportInboundAddress } from './supportThread';
 
 /** Logged when this deployment has no sender for these emails: Clerk's own delivery stands. */
 export const AUTH_SENDER_UNSET_LOG = 'auth email not sent: AUTH_FROM_EMAIL is unset';
+
+/**
+ * A refusal that's the sender's setup, not one email's — said to the operator, since once Clerk's own
+ * delivery is off it stops every code. `null` for anything else (a sent email, a bad address's 422,
+ * Resend's limit, an answer that never came).
+ */
+export function setupFaultOf(outcome: SendOutcome): string | null {
+  if (outcome.kind !== 'rejected') return null;
+  if (outcome.code === 'unconfigured') return 'Not set up: RESEND_API_KEY is unset.';
+  if (outcome.code === 'refused4xx' && (outcome.status === 401 || outcome.status === 403)) {
+    return `Refused (${outcome.status}): the key or the sending domain.`;
+  }
+  return null;
+}
 
 /** Send one, and say what to answer Clerk. Never throws: a failure is a status and a log line. */
 export async function sendAuthEmail(ctx: ActionCtx, event: ClerkAuthEmail): Promise<number> {
@@ -61,20 +79,31 @@ export async function sendAuthEmail(ctx: ActionCtx, event: ClerkAuthEmail): Prom
       slug: event.slug,
       clerkUserId: event.clerkUserId,
       to,
-      toKey: await authKey('to', to),
+      toKey: await authKey('to', inboxOf(to)),
       networkKey: network !== null ? await authKey('network', network) : null,
       createdAt: event.createdAt,
     });
     if (!claim.go) {
+      // The first try is still sending: not delivered yet, so Clerk is asked to come back.
+      if (claim.why === 'busy') return 503;
       if (claim.why !== 'repeat') {
         console.warn(`auth email dropped: past the hourly mark for one ${claim.why}`);
       }
       return 200;
     }
+    // A code to an address other than the profile's may still be a sign-in — an address kept on the
+    // account, or a new primary the profile hasn't caught up to. Clerk says which; if it can't, the
+    // claim's guess stands.
+    const kind =
+      claim.kind === 'newAddressCode' &&
+      event.clerkUserId !== null &&
+      (await clerkAddressVerified(event.clerkUserId, to)) === true
+        ? 'signInCode'
+        : claim.kind;
     const content = authEmailContent(event, {
-      kind: claim.kind,
+      kind,
       timeZone: recipientZone(claim.timeZone),
-      now,
+      now: claim.stampAt,
     });
     const support = answersComeBackIn() ? supportInboundAddress() : '';
     const outcome = await sendHud(content, {
@@ -84,14 +113,19 @@ export async function sendAuthEmail(ctx: ActionCtx, event: ClerkAuthEmail): Prom
       context: 'auth email',
       idempotencyKey: event.emailId,
       refCode: claim.refCode,
-      kind: claim.kind,
+      kind,
       meter: ctx,
     });
     await ctx.runMutation(internal.authEmails.settle, {
       rowId: claim.rowId,
       clerkUserId: event.clerkUserId,
       sent: { refCode: claim.refCode, ...sentOutcomeOf(outcome) },
+      ...(kind !== claim.kind ? { kind } : {}),
     });
+    const setupFault = setupFaultOf(outcome);
+    if (setupFault !== null) {
+      await ctx.runMutation(internal.authEmails.alertSendFailing, { why: setupFault });
+    }
     const again =
       outcome.kind === 'unknown' || (outcome.kind === 'rejected' && outcome.code === 'rateLimited');
     return again ? 503 : 200;

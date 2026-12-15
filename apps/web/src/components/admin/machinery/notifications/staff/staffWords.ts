@@ -44,6 +44,7 @@ export const KIND_TAG: Readonly<Record<StaffEmailKind, string>> = {
   imagery: 'Imagery',
   seasonWatch: 'Ice watch',
   authCodes: 'Alert',
+  authSendFailing: 'Alert',
   test: 'Test',
 };
 
@@ -61,6 +62,7 @@ export const KIND_WORDS: Readonly<Record<StaffEmailKind, string>> = {
   imagery: 'Imagery needs a look',
   seasonWatch: 'Season watch',
   authCodes: 'Many sign-in codes',
+  authSendFailing: 'Sign-in codes not sending',
   test: 'Test send',
 };
 

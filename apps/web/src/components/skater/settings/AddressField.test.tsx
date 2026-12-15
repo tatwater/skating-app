@@ -138,6 +138,24 @@ describe('AddressField', () => {
     expect(screen.getByRole('listbox')).toBeInTheDocument();
   });
 
+  it('a press inside the list keeps it for its click; a press that kept the focus excuses no later blur', () => {
+    const { input, onPick } = field();
+    const option = screen.getAllByRole('option')[0] as HTMLElement;
+    fireEvent.pointerDown(option);
+    fireEvent.blur(input);
+    expect(screen.getByRole('listbox')).toBeInTheDocument();
+    fireEvent.pointerUp(option);
+    fireEvent.click(option);
+    expect(onPick).toHaveBeenCalledTimes(1);
+    // Typing reopens; a press inside that never moved the focus, then leaving, closes it.
+    fireEvent.change(input, { target: { value: '14 School S' } });
+    const again = screen.getAllByRole('option')[0] as HTMLElement;
+    fireEvent.pointerDown(again);
+    fireEvent.pointerUp(again);
+    fireEvent.blur(input);
+    expect(screen.queryByRole('listbox')).toBeNull();
+  });
+
   it('a new list starts lit at its top', () => {
     const { input, rerender, onPick } = field();
     fireEvent.keyDown(input, { key: 'ArrowDown' });
