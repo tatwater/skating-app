@@ -325,6 +325,9 @@ export const meterMonthOf = (doc: Doc<'ledgerMonths'>): LedgerMeterMonth => ({
   total: doc.total,
   peak: doc.peak,
   peakDay: doc.peakDay ?? null,
+  ...(doc.providerCount !== undefined && doc.providerCountAt !== undefined
+    ? { providerCount: { count: doc.providerCount, at: doc.providerCountAt } }
+    : {}),
 });
 
 const isoDay = (ms: number): string => new Date(ms).toISOString().slice(0, 10);

@@ -305,6 +305,24 @@ describe('the reads price from the rollup alone', () => {
     expect(keys.filter((k) => /cent|micro|dollar|price|cost|usd/i.test(k))).toEqual([]);
   });
 
+  test('Resend’s own count rides into the month, newest first, and changes the row only when it moves', async () => {
+    const t = convexTest(schema, modules);
+    await t.mutation(internal.ledgerMeters.recordResendSend, {
+      nowMs: NOW - DAY,
+      providerCount: 10,
+    });
+    await t.mutation(internal.ledgerMeters.recordResendSend, { nowMs: NOW, providerCount: 12 });
+    await t.mutation(internal.ledgerRollup.rollupMonths, {});
+    const month = () =>
+      t.run(async (ctx) =>
+        (await ctx.db.query('ledgerMonths').collect()).find((r) => r.meter === 'resend'),
+      );
+    expect(await month()).toMatchObject({ total: 2, providerCount: 12, providerCountAt: NOW });
+    await t.mutation(internal.ledgerMeters.recordResendSend, { nowMs: NOW + 1, providerCount: 13 });
+    await t.mutation(internal.ledgerRollup.rollupMonths, {});
+    expect(await month()).toMatchObject({ total: 3, providerCount: 13, providerCountAt: NOW + 1 });
+  });
+
   test('a season reads the same after the day rows are gone', async () => {
     const t = convexTest(schema, modules);
     const subject = 'holder';

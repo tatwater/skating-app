@@ -56,6 +56,17 @@ async function resendIdOf(res: Response): Promise<string | null> {
   }
 }
 
+/**
+ * Resend's own count of the emails this account sent and received in its billing period, from the
+ * header every answer carries (`x-resend-monthly-quota`: used, not remaining) — or `undefined` when
+ * it's absent or not a whole number.
+ */
+export function monthlyCountOf(res: Response): number | undefined {
+  const raw = res.headers?.get?.('x-resend-monthly-quota')?.trim() ?? '';
+  if (!/^\d{1,12}$/.test(raw)) return undefined;
+  return Number(raw);
+}
+
 /** How long an accepted send waits for Resend's id in the body before going on without it. */
 export const ID_READ_TIMEOUT_MS = 2_000;
 
@@ -186,7 +197,7 @@ export async function sendEmailOutcome(opts: SendOptions): Promise<SendOutcome> 
         clearTimeout(timer);
       }
       if (res.ok) {
-        await meterResend(opts.meter);
+        await meterResend(opts.meter, monthlyCountOf(res));
         const id = await resendIdOf(res);
         return id === null ? { kind: 'accepted' } : { kind: 'accepted', id };
       }

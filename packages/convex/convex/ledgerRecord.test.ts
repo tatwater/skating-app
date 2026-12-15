@@ -707,6 +707,7 @@ describe('rates and limits', () => {
       total: 4_000,
       peak: 4_000,
       peakDay: 3,
+      providerCount: null,
       limit: { limitBase: 100_000, period: 'day' },
     });
     expect(tiers.find((f) => f.meter === 'ors')?.limit).toBeNull();

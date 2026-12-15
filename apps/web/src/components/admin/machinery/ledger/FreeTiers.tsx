@@ -104,6 +104,19 @@ export function FreeTiers({ rows }: { rows: readonly LedgerFreeTierRow[] }) {
               ))}
             </tbody>
           </table>
+          {rows.flatMap((row) =>
+            row.providerNote === null
+              ? []
+              : [
+                  <p
+                    key={row.meter}
+                    data-slot="ledger-free-provider-count"
+                    className="m-0 mt-(--space-3) px-gutter text-assist leading-body text-fg3"
+                  >
+                    {row.providerNote}
+                  </p>,
+                ],
+          )}
         </div>
       )}
     </Section>

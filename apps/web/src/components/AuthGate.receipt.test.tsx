@@ -52,7 +52,8 @@ function OnboardingStandIn() {
   const navigate = useNavigate();
   useEffect(() => {
     mocks.mounts++;
-    void navigate({ to: '/onboarding', replace: true });
+    // This test's own route tree, not the app's registered one: its types don't apply.
+    void navigate({ to: '/onboarding', replace: true } as never);
   }, [navigate]);
   return <p>onboarding</p>;
 }

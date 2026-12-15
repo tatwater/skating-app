@@ -414,6 +414,23 @@ describe('Free tiers', () => {
     ]);
   });
 
+  test('Resend’s own count is said beside its row, in the viewer’s zone; the others say none', () => {
+    const rows = freeTiersOf(
+      ledgerSeasonOf(FILLED_RECORD, { now: LEDGER_NOW }),
+      LEDGER_NOW,
+      undefined,
+      'America/Chicago',
+    );
+    expect(rows.find((r) => r.meter === 'resend')?.providerNote).toBe(
+      'Resend’s own count: 41 this billing period, sent and received, as of 14 Oct, 15:05',
+    );
+    expect(rows.filter((r) => r.meter !== 'resend').map((r) => r.providerNote)).toEqual([
+      null,
+      null,
+      null,
+    ]);
+  });
+
   test('a day’s limit is held against today’s count', () => {
     const [row] = tiers(omDay(100_000, 'day'));
     expect(row?.limit).toMatchObject({ value: 7_400, max: 10_000, period: 'day' });

@@ -8,7 +8,7 @@
  *
  * | Function | Per call | A month |
  * |---|---|---|
- * | `recordResendSend` | one `by_provider_day` read, one write (~0.3 KB) | one per accepted email: ~1,000 calls, < 1 MB |
+ * | `recordResendSend` | one `by_provider_day` read, one write (~0.3 KB); a second read and write when Resend's answer carries its count | one per accepted email: ~1,000 calls, < 1 MB |
  * | `readR2Storage` + `recordR2Storage` | one Cloudflare request (≤ 1 MB answer, ~150 KB at 1,000 groups); one read, one write | four a day while the token is set: ~120 + ~120 calls, < 1 MB of Convex I/O; nothing without it |
  * | `backfillFly` | one `.paginate()` of `imageryAttempts` (≤ {@link FLY_BACKFILL_PAGE}) + one read and write per day touched | once, by hand: a few passes, a few MB |
  *
@@ -43,11 +43,27 @@ import { EMPTY_TALLY, recordLinkFromAction } from './lib/rollupLinks';
 
 const DAY_MS = 86_400_000;
 
-/** One email Resend accepted, on today's `resend` row (`calls` +1; `weightedCalls` +1, unused). */
+/**
+ * One email Resend accepted, on today's `resend` row (`calls` +1; `weightedCalls` +1, unused), and
+ * Resend's own count for its billing period when its answer carried one — the newest reading wins,
+ * so a period that restarted today reads its new count, not the day's highest.
+ */
 export const recordResendSend = internalMutation({
-  args: { nowMs: v.number() },
-  handler: async (ctx, { nowMs }): Promise<null> => {
+  args: { nowMs: v.number(), providerCount: v.optional(v.number()) },
+  handler: async (ctx, { nowMs, providerCount }): Promise<null> => {
     await recordApiCall(ctx, RESEND_PROVIDER, 1, nowMs);
+    if (providerCount === undefined || !Number.isSafeInteger(providerCount) || providerCount < 0) {
+      return null;
+    }
+    const row = await ctx.db
+      .query('externalApiCalls')
+      .withIndex('by_provider_day', (q) =>
+        q.eq('provider', RESEND_PROVIDER).eq('dayMs', apiCallDayMs(nowMs)),
+      )
+      .first();
+    if (row !== null && (row.providerCountAt === undefined || row.providerCountAt <= nowMs)) {
+      await ctx.db.patch(row._id, { providerCount, providerCountAt: nowMs });
+    }
     return null;
   },
 });

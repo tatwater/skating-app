@@ -3130,6 +3130,13 @@ export default defineSchema({
      * meter began (`ledgerMeters.backfillFly`). Present only on the rows it touched: its re-run guard.
      */
     backfilled: v.optional(v.number()),
+    /**
+     * The provider's own running count for its billing period, as its newest answer of the day
+     * said, and when (B08): Resend's `x-resend-monthly-quota`, emails sent and received since its
+     * billing day. Present only on `resend` rows from sends that carried the header.
+     */
+    providerCount: v.optional(v.number()),
+    providerCountAt: v.optional(v.number()),
   }).index('by_provider_day', ['provider', 'dayMs']),
 
   // ── B01-8f: the Cost Ledger (D219, D227, D360–D363) ────────────────────────────────────────────
@@ -3215,6 +3222,9 @@ export default defineSchema({
     peak: v.number(),
     /** The busiest day of the month, or absent with no days. */
     peakDay: v.optional(v.number()),
+    /** The provider's own count, newest read in the month, and when (core's `LedgerProviderCount`). */
+    providerCount: v.optional(v.number()),
+    providerCountAt: v.optional(v.number()),
     computedAt: v.number(),
   }).index('by_month_meter', ['month', 'meter']),
 

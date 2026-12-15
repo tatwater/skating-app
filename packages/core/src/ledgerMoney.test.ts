@@ -465,6 +465,16 @@ function row(month: LedgerMonth, day: number, r: Partial<LedgerMeterRow>): Ledge
 
 describe('rollupMeterMonth', () => {
   const m = '2026-11';
+  test('carries the provider’s own count: the newest read in the month, none when none', () => {
+    const rows = [
+      row(m, 2, { calls: 1, weightedCalls: 1, providerCount: 40, providerCountAt: 2_000 }),
+      row(m, 1, { calls: 1, weightedCalls: 1, providerCount: 30, providerCountAt: 1_000 }),
+      row(m, 3, { calls: 1, weightedCalls: 1 }),
+      row('2026-12', 1, { calls: 1, weightedCalls: 1, providerCount: 99, providerCountAt: 9_000 }),
+    ];
+    expect(rollupMeterMonth('resend', m, rows).providerCount).toEqual({ count: 40, at: 2_000 });
+    expect(rollupMeterMonth('resend', m, rows.slice(2, 3))).not.toHaveProperty('providerCount');
+  });
   test('each meter reads its own field; rows outside the month are ignored', () => {
     const rows = [
       row(m, 3, { calls: 7, weightedCalls: 1.25, quantity: 60_000 }),

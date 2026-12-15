@@ -185,6 +185,12 @@ export const ofLimit = (limit: string, period: LedgerLimitPeriod) =>
 export const limitWords = (limit: string, period: LedgerLimitPeriod) =>
   `Limit ${limit} ${PERIOD_WORDS[period]}`;
 export const LEVEL_SEASON_TITLE = 'The newest reading';
+/**
+ * Under a meter whose provider reports its own count (Resend's): its billing period starts on the
+ * subscription's day and counts mail received too, so it's said beside the ledger's month, never in it.
+ */
+export const providerCountWords = (provider: string, count: string, when: string) =>
+  `${provider}’s own count: ${count} this billing period, sent and received, as of ${when}`;
 export const FREE_TIERS_NONE =
   'A free tier shows here once its limit is typed on the Rates sheet and its meter has counted something.';
 
