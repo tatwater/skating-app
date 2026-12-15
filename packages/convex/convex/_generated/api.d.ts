@@ -158,6 +158,7 @@ import type * as lib_foldUndo from "../lib/foldUndo.js";
 import type * as lib_geoCells from "../lib/geoCells.js";
 import type * as lib_geoMarkValidators from "../lib/geoMarkValidators.js";
 import type * as lib_geoMarks from "../lib/geoMarks.js";
+import type * as lib_geoNear from "../lib/geoNear.js";
 import type * as lib_geoStale from "../lib/geoStale.js";
 import type * as lib_geocoder from "../lib/geocoder.js";
 import type * as lib_grantHolders from "../lib/grantHolders.js";
@@ -483,6 +484,7 @@ declare const fullApi: ApiFromModules<{
   "lib/geoCells": typeof lib_geoCells;
   "lib/geoMarkValidators": typeof lib_geoMarkValidators;
   "lib/geoMarks": typeof lib_geoMarks;
+  "lib/geoNear": typeof lib_geoNear;
   "lib/geoStale": typeof lib_geoStale;
   "lib/geocoder": typeof lib_geocoder;
   "lib/grantHolders": typeof lib_grantHolders;

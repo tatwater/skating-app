@@ -27,6 +27,7 @@
 
 import {
   ACTIVITY_DEDUP_START_WINDOW_MS,
+  type BBox,
   type CronReport,
   changedSomething,
   clipPathEnds,
@@ -68,6 +69,7 @@ import { failedAttempt } from './lib/attempts';
 import { getCurrentProfile, requireContributor, requireProfile } from './lib/auth';
 import { resolveSurvivor } from './lib/bodies';
 import { ACTIVITY_PROMPT_STATES } from './lib/enums';
+import { METERS_PER_DEG_LAT } from './lib/geoNear';
 import { isListed } from './lib/listing';
 import { addToNotificationDay } from './lib/notificationDays';
 import { enqueueActorNotification } from './lib/notificationQueue';
@@ -114,32 +116,11 @@ export async function resolveTrackToBodies(
   path: LineString,
 ): Promise<{ primary: Id<'waterBodies'> | null; all: Id<'waterBodies'>[] }> {
   const samples = samplePath(path, SPAN_SAMPLE_POINTS);
-  const candidates = await candidateBodiesForSamples(ctx, samples);
-  if (candidates.length === 0) return { primary: null, all: [] };
-
-  const shaped = candidates.map((b) => ({
-    ref: b._id,
-    polygon: b.polygon as unknown as Polygon | MultiPolygon,
-    surfaceAreaSqM: b.surfaceAreaSqM ?? 0,
-  }));
-
   // Count how many sampled points fall on each body — "where was most of this skate" is a far better
   // primary than "where did it start", which would pick the channel you left from.
   const hits = new Map<Id<'waterBodies'>, number>();
-  for (const sample of samples) {
-    let matched = false;
-    for (const candidate of shaped) {
-      if (pointInPolygon(sample, candidate.polygon)) {
-        hits.set(candidate.ref, (hits.get(candidate.ref) ?? 0) + 1);
-        matched = true;
-      }
-    }
-    // A point just off the polygon edge (GPS noise near shore, or a simplified boundary) still counts
-    // toward the nearest body within the buffer, so shoreline jitter doesn't read as "new water".
-    if (!matched) {
-      const near = nearestBodyForPoint(sample, shaped, TRACK_RESOLVE_BUFFER_M);
-      if (near) hits.set(near, (hits.get(near) ?? 0) + 1);
-    }
+  for (const bodies of await resolveTrackSamples(ctx, samples)) {
+    for (const id of bodies ?? []) hits.set(id, (hits.get(id) ?? 0) + 1);
   }
   if (hits.size === 0) return { primary: null, all: [] };
 
@@ -148,28 +129,73 @@ export async function resolveTrackToBodies(
   return { primary, all: ranked.map(([id]) => id) };
 }
 
+/** A box `meters` around `p` on core's ruler (`lib/geoNear`'s `METERS_PER_DEG_LAT`). */
+function discBox(p: { lat: number; lng: number }, meters: number): BBox {
+  const lat = meters / METERS_PER_DEG_LAT;
+  const lng = meters / (METERS_PER_DEG_LAT * Math.max(0.1, Math.cos((p.lat * Math.PI) / 180)));
+  return { minLat: p.lat - lat, maxLat: p.lat + lat, minLng: p.lng - lng, maxLng: p.lng + lng };
+}
+
+/** Whether `inner` lies inside `outer`. */
+function within(inner: BBox, outer: BBox): boolean {
+  return (
+    inner.minLat >= outer.minLat &&
+    inner.maxLat <= outer.maxLat &&
+    inner.minLng >= outer.minLng &&
+    inner.maxLng <= outer.maxLng
+  );
+}
+
 /**
- * Bodies worth testing a set of sampled track points against.
+ * **What each sampled point counts toward** (D44): the bodies whose outline holds it, or else the
+ * nearest within {@link TRACK_RESOLVE_BUFFER_M} (a point just off the edge — GPS noise near shore, a
+ * simplified boundary — so shoreline jitter doesn't read as new water), or `[]` for none — and
+ * `null` where the lookups can't vouch for the answer, so the point counts toward nothing.
  *
- * Delegates each sample to `waterBodies.listedBodiesNearCoord` — the shared containment lookup, which
- * is one cell per ladder rung around the point and so bounded regardless of body size (A01).
- * Sampling caps how many of those lookups run, so the read cost is bounded by `SPAN_SAMPLE_POINTS`
- * rather than by track length; and consecutive samples on one lake are deduped to a coarse grid cell
- * so a 3,000-point path on one pond costs one lookup, not twenty-four.
+ * Each point is looked up over its buffer (`waterBodies.listedBodiesNearCoord`, its coord's own cells
+ * first) unless an earlier complete lookup's box already holds its whole buffer — so a path that
+ * lingers on one spot costs one lookup, not twenty-four. The lookups share the transaction (`share`:
+ * the distinct samples still to place). A point is placed by a complete read whose box holds its buffer (any
+ * answer), or by its own lookup's whole read of its cells (a body holding it; no nearest-within-
+ * buffer guess from a partial read), and otherwise not at all: never on a neighbor the partial read
+ * happened to reach.
  */
-async function candidateBodiesForSamples(
+export async function resolveTrackSamples(
   ctx: QueryCtx,
   samples: readonly { lat: number; lng: number }[],
-): Promise<Doc<'waterBodies'>[]> {
+): Promise<(Id<'waterBodies'>[] | null)[]> {
   const byId = new Map<Id<'waterBodies'>, Doc<'waterBodies'>>();
-  const seenCells = new Set<string>();
-  for (const sample of samples) {
-    const cell = `${sample.lat.toFixed(2)},${sample.lng.toFixed(2)}`;
-    if (seenCells.has(cell)) continue;
-    seenCells.add(cell);
-    for (const [id, body] of await listedBodiesNearCoord(ctx, sample)) byId.set(id, body);
+  const complete: BBox[] = [];
+  const trust: ('complete' | 'point' | 'none')[] = [];
+  for (const [k, sample] of samples.entries()) {
+    const reach = discBox(sample, TRACK_RESOLVE_BUFFER_M);
+    if (complete.some((box) => within(reach, box))) {
+      trust.push('complete');
+      continue;
+    }
+    const share = new Set(samples.slice(k).map((p) => `${p.lat},${p.lng}`)).size;
+    const near = await listedBodiesNearCoord(ctx, sample, TRACK_RESOLVE_BUFFER_M, { share });
+    for (const [id, body] of near.byId) byId.set(id, body);
+    if (!near.truncated && within(reach, near.box)) {
+      complete.push(near.box);
+      trust.push('complete');
+    } else trust.push(near.pointComplete ? 'point' : 'none');
   }
-  return [...byId.values()];
+  const shaped = [...byId.values()].map((b) => ({
+    ref: b._id,
+    polygon: b.polygon as unknown as Polygon | MultiPolygon,
+    surfaceAreaSqM: b.surfaceAreaSqM ?? 0,
+  }));
+  return samples.map((sample, k) => {
+    const how = trust[k];
+    if (how === 'none') return null;
+    const holding = shaped.filter((c) => pointInPolygon(sample, c.polygon)).map((c) => c.ref);
+    if (holding.length > 0) return holding;
+    // Nothing holds it: the nearest within the buffer, only from a read that reached the buffer.
+    if (how !== 'complete') return null;
+    const near = nearestBodyForPoint(sample, shaped, TRACK_RESOLVE_BUFFER_M);
+    return near === null ? [] : [near];
+  });
 }
 
 /**

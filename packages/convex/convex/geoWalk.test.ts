@@ -1,7 +1,6 @@
 /**
- * **The mark walker** (`geoWalk.ts`): paged, idempotent, resumable and held by one run; the index a
- * walk reads fixed when it is folded; the geo index's walk marking exactly the bodies whose box meets
- * the walked box; and the hardening — a failing page halved down to one column, parked at the third
+ * **The mark walker** (`geoWalk.ts`): paged, idempotent, resumable and held by one run; the geo
+ * index's walk marking exactly the bodies whose box meets the walked box; and the hardening — a failing page halved down to one column, parked at the third
  * failure there, overtaken by later walks, un-parked by the daily retry, cleared by a page that goes
  * through — with the drift repair's kick leaving a parked walk alone.
  */
@@ -146,14 +145,11 @@ const queueBox = (t: T, box: MarkBox) =>
       stage: 'queued',
       at: clock,
       all: [box],
-      capped: [],
       namesakes: [],
       pins: [],
       pinCounties: [],
     }),
   );
-
-const openGate = (t: T) => t.mutation(internal.geoIndex.setGeoIndexReady, {});
 
 /** Drive the walk a page at a time, by one run, until nothing is left. */
 async function pageThrough(t: T, chain: string, limit = 2_000): Promise<number> {
@@ -240,23 +236,19 @@ describe('the walk', () => {
   const wide: MarkBox = { minLng: -77.5, maxLng: -66.5, minLat: 43.5, maxLat: 44.5 };
 
   test('a box past one page walks in pages, and every body in it is marked once', async () => {
-    for (const gate of [false, true]) {
-      const t = harness();
-      if (gate) await openGate(t);
-      const a = await seedBody(t, 'A', [-71.6, 44.4], 0.005);
-      const b = await seedBody(t, 'B', [-72.4, 43.6], 0.005);
-      const out = await seedBody(t, 'Out', [-72, 45.5], 0.005);
-      await settle(t);
-      await queueBox(t, wide);
-      const pages = await pageThrough(t, 'test');
-      expect(pages).toBeGreaterThan(3);
-      expect((await staleOf(t, [a, b, out])).sort()).toEqual([a, b].sort());
-    }
+    const t = harness();
+    const a = await seedBody(t, 'A', [-71.6, 44.4], 0.005);
+    const b = await seedBody(t, 'B', [-72.4, 43.6], 0.005);
+    const out = await seedBody(t, 'Out', [-72, 45.5], 0.005);
+    await settle(t);
+    await queueBox(t, wide);
+    const pages = await pageThrough(t, 'test');
+    expect(pages).toBeGreaterThan(3);
+    expect((await staleOf(t, [a, b, out])).sort()).toEqual([a, b].sort());
   });
 
   test('a walk rewound to its start marks nothing it already marked (idempotent), and resumes', async () => {
     const t = harness();
-    await openGate(t);
     const a = await seedBody(t, 'A', [-71.6, 44.4], 0.005);
     const b = await seedBody(t, 'B', [-72.4, 43.6], 0.005);
     await settle(t);
@@ -355,40 +347,26 @@ describe('the walk', () => {
     expect((await facts(t, a))?.staleAt).toBeDefined();
   });
 
-  test('a column holding more rows than one read is paged on its own, either index', async () => {
-    for (const gate of [false, true]) {
-      const t = harness();
-      if (gate) await openGate(t);
-      const watched = await seedBody(t, 'Watched', [-72.0001, 44.0001], 0.00002);
-      await settle(t);
-      // Rows beyond one read in the watched body's own cell (rows alone: the walker finds bodies by
-      // them, and the body is examined once a box) — a bare fixture write of its index rows.
-      (globalThis as { __shapeAuditOff?: boolean }).__shapeAuditOff = true;
-      await t.run(async (ctx) => {
-        if (gate) {
-          const cell = (await ctx.db
-            .query('waterBodyGeoCells')
-            .withIndex('by_body', (q) => q.eq('waterBodyId', watched))
-            .first()) as Doc<'waterBodyGeoCells'>;
-          for (let k = 0; k < WALK_CELL_ROWS + 5; k++) {
-            const { _id, _creationTime, ...row } = cell;
-            await ctx.db.insert('waterBodyGeoCells', row);
-          }
-        } else {
-          const cell = (await ctx.db
-            .query('waterBodyCells')
-            .withIndex('by_body', (q) => q.eq('waterBodyId', watched))
-            .first()) as Doc<'waterBodyCells'>;
-          for (let k = 0; k < WALK_CELL_ROWS + 5; k++) {
-            const { _id, _creationTime, ...row } = cell;
-            await ctx.db.insert('waterBodyCells', row);
-          }
-        }
-      });
-      await queueBox(t, { minLng: -72.0002, maxLng: -72, minLat: 44, maxLat: 44.0002 });
-      await pageThrough(t, 'p');
-      expect((await facts(t, watched))?.staleAt).toBeDefined();
-    }
+  test('a column holding more rows than one read is paged on its own', async () => {
+    const t = harness();
+    const watched = await seedBody(t, 'Watched', [-72.0001, 44.0001], 0.00002);
+    await settle(t);
+    // Rows beyond one read in the watched body's own cell (rows alone: the walker finds bodies by
+    // them, and the body is examined once a box) — a bare fixture write of its index rows.
+    (globalThis as { __shapeAuditOff?: boolean }).__shapeAuditOff = true;
+    await t.run(async (ctx) => {
+      const cell = (await ctx.db
+        .query('waterBodyGeoCells')
+        .withIndex('by_body', (q) => q.eq('waterBodyId', watched))
+        .first()) as Doc<'waterBodyGeoCells'>;
+      for (let k = 0; k < WALK_CELL_ROWS + 5; k++) {
+        const { _id, _creationTime, ...row } = cell;
+        await ctx.db.insert('waterBodyGeoCells', row);
+      }
+    });
+    await queueBox(t, { minLng: -72.0002, maxLng: -72, minLat: 44, maxLat: 44.0002 });
+    await pageThrough(t, 'p');
+    expect((await facts(t, watched))?.staleAt).toBeDefined();
   });
 });
 
@@ -397,7 +375,6 @@ describe('the walk', () => {
 describe('the pins', () => {
   test('a body pinning two towns of one changed county is marked once, with one facts row', async () => {
     const t = harness();
-    await openGate(t);
     const a = await seedBody(t, 'A', [-72, 44], 0.005);
     await settle(t);
     await t.run(async (ctx) => {
@@ -408,7 +385,6 @@ describe('the pins', () => {
         stage: 'queued',
         at: clock,
         all: [],
-        capped: [],
         namesakes: [],
         pins: [],
         pinCounties: ['tiger/50007'],
@@ -427,70 +403,39 @@ describe('the pins', () => {
 });
 
 describe('which index a walk reads', () => {
-  test('fixed at the fold and kept to the walk’s end, whatever the gate does meanwhile', async () => {
-    const t = harness();
-    const a = await seedBody(t, 'A', [-71.6, 44.4], 0.005);
-    await settle(t);
-    // A body filed in the geo index only (no map cells): only a geo walk can find it.
-    tick();
-    const ghost = await t.run(async (ctx) => {
-      const id = await insertBody(ctx, 'Ghost', {
-        minLng: -72.401,
-        maxLng: -72.399,
-        minLat: 43.599,
-        maxLat: 43.601,
-      });
-      await syncGeoCells(ctx, id, (await ctx.db.get(id))?.bbox ?? null);
+  /** A body filed in the geo index only (no map cells): only a walk over the geo index finds it. */
+  const ghostAt = (t: T, name: string, bbox: Box) =>
+    t.run(async (ctx) => {
+      const id = await insertBody(ctx, name, bbox);
+      await syncGeoCells(ctx, id, bbox);
       return id;
     });
-    const box: MarkBox = { minLng: -73, maxLng: -71, minLat: 43.5, maxLat: 44.5 };
-    // Folded with the gate shut: the map's cells, even after the gate opens mid-walk.
-    await queueBox(t, box);
-    tick();
-    await t.mutation(internal.geoWalk.walkPage, { chain: 'c' });
-    expect((await queueRows(t))[0]?.source).toBe('cells');
-    await openGate(t);
-    await pageThrough(t, 'c');
-    expect(await staleOf(t, [a, ghost])).toEqual([a]);
-    // The next walk, folded with the gate open, reads the geo index: it finds the ghost.
-    await queueBox(t, box);
-    tick();
-    await t.mutation(internal.geoWalk.walkPage, { chain: 'c' });
-    expect((await queueRows(t))[0]?.source).toBe('geo');
-    await t.mutation(internal.geoIndex.setGeoIndexReady, { ready: false });
-    await pageThrough(t, 'c');
-    expect((await staleOf(t, [a, ghost])).sort()).toEqual([a, ghost].sort());
-  });
 
-  test('a row with no source (queued and folded before the deploy) reads the map’s cells', async () => {
+  test('a walk finds a body filed in the geo index alone', async () => {
     const t = harness();
-    await openGate(t);
     const a = await seedBody(t, 'A', [-71.6, 44.4], 0.005);
     await settle(t);
     tick();
-    const ghost = await t.run(async (ctx) => {
-      const id = await insertBody(ctx, 'Ghost', {
-        minLng: -71.601,
-        maxLng: -71.599,
-        minLat: 44.38,
-        maxLat: 44.382,
-      });
-      await syncGeoCells(ctx, id, (await ctx.db.get(id))?.bbox ?? null);
-      await ctx.db.insert('bodyGeoMarkQueue', {
+    const ghost = await ghostAt(t, 'Ghost', {
+      minLng: -71.601,
+      maxLng: -71.599,
+      minLat: 44.38,
+      maxLat: 44.382,
+    });
+    await t.run((ctx) =>
+      ctx.db.insert('bodyGeoMarkQueue', {
         stage: 'active',
         at: clock,
         all: [{ minLng: -72, maxLng: -71, minLat: 44, maxLat: 45 }],
-        capped: [],
         namesakes: [],
         pins: [],
         pinCounties: [],
         seenAt: clock,
         step: { phase: 'boxes', index: 0 },
-      });
-      return id;
-    });
+      }),
+    );
     await pageThrough(t, 'c');
-    expect(await staleOf(t, [a, ghost])).toEqual([a]);
+    expect((await staleOf(t, [a, ghost])).sort()).toEqual([a, ghost].sort());
   });
 
   test('a geo walk marks exactly the bodies whose box meets the walked box (any boxes)', async () => {
@@ -508,7 +453,6 @@ describe('which index a walk reads', () => {
         fc.boolean(),
         async (boxes, walked, skipFirst) => {
           const t = harness();
-          await openGate(t);
           const ids = await t.run(async (ctx) => {
             const out: Id<'waterBodies'>[] = [];
             for (const [k, b] of boxes.entries()) {
@@ -547,7 +491,6 @@ describe('a page that fails', () => {
    */
   async function failingWalk() {
     const t = harness();
-    await openGate(t);
     const a = await seedBody(t, 'A', [-72, 44], 0.005);
     const b = await seedBody(t, 'B', [-70, 43], 0.005);
     await settle(t);

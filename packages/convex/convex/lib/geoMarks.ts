@@ -6,17 +6,12 @@
  * ## Why
  *
  * Until D364 any admin-boundary load wrote one global mark (`geoInputMarks`), and every facts row
- * computed before it was behind: loading one state's towns recomputed all ~25,000 bodies. And a body
- * whose neighbor search is capped (more candidates than it tests) holds an answer that depends on
- * other bodies' rank — their prominence and `minVisibleZoom` — and on their names and listing, none of
- * which marked anything, so a corpus load that shifted scores left such rows silently wrong.
+ * computed before it was behind: loading one state's towns recomputed all ~25,000 bodies.
  *
- * ## The two kinds of mark
+ * ## The marks
  *
- * Every change is written as **boxes**: a body is marked when its own box meets one. Two scopes:
- * `all` marks every body found there, `capped` only those whose stored answer is capped
- * (`neighborsCapped`). Boxes are padded at the write so the walker's test is the plain `bbox meets
- * box`:
+ * Every change is written as **boxes** (`all`): a body is marked when its own box meets one. Boxes
+ * are padded at the write so the walker's test is the plain `bbox meets box`:
  *
  * - **A town** changed (inserted, redrawn, renamed, a new full name, deleted): its old and new boxes
  *   padded by `REACH_PAD_DEG` — the places rule reads only towns whose box meets the body's box padded
@@ -31,8 +26,8 @@
  *   search reads of it — its listing, its box and its outline's stamp. A search reads a body only when
  *   its box meets the search's own padded box, so only those bodies can read it at all. Since the
  *   neighbor index (D364's rank-driven marks retired) no search reads a body's score, standing or
- *   zoom, and no `capped` box is written any more: the list stays, empty, until the rows queued
- *   before drain (the walker still walks one it finds).
+ *   zoom. (D364's second scope, `capped` boxes that marked only capped searches, went with the rank
+ *   rules; the narrow, Ma213, folded what queued rows still held into `all`.)
  *
  * A state's rows are read by no body's facts, so a state boundary marks nothing.
  */
@@ -47,18 +42,16 @@ type Box = { minLat: number; minLng: number; maxLat: number; maxLng: number };
 
 /**
  * The marking rules a facts row was computed under (`bodyGeoFacts.marksV`). 1 is D364: a boundary
- * change marks the bodies near it, a candidate change the bodies that can read it. A row without it
- * was computed before, so its places may be owed a global mark from before D364 and, if capped, its
- * neighbors a ranking change no mark carried — the drift repair treats both as behind.
+ * change marks the bodies near it, a candidate change the bodies that can read it — over the map's
+ * cells, the search the narrow (Ma213) deleted. A row stamped with it, or with none, was computed by
+ * that search, and the drift repair treats it as behind (`bodyGeo.isBehind`).
  */
 export const MARKS_RULE = 1;
 
 /**
- * **The marking rules of the neighbor search's own index** — what a facts row computed over
- * `waterBodyGeoCells` (once `lib/geoCells.ts`'s gate is set) stores as `marksV`. Its search reads no
- * score, standing or zoom, so a change of those marks nothing; a row computed under {@link MARKS_RULE}
- * read the map's cells, cut short and ranked by zoom, and once the gate is set the drift repair
- * treats it as behind (`bodyGeo.isBehind`).
+ * **The marking rules of the neighbor search's own index** — what every facts row computed over
+ * `waterBodyGeoCells` stores as `marksV`, the only value a row is written with. Its search reads no
+ * score, standing or zoom, so a change of those marks nothing.
  */
 export const MARKS_RULE_GEO = 2;
 
@@ -77,21 +70,18 @@ export type NamesakeKey = { state: string; name: string };
 /** What one change asks the walker to mark. */
 export interface GeoMarks {
   all: MarkBox[];
-  capped: MarkBox[];
   namesakes: NamesakeKey[];
   pins: string[];
   pinCounties: string[];
 }
 
 export function emptyMarks(): GeoMarks {
-  return { all: [], capped: [], namesakes: [], pins: [], pinCounties: [] };
+  return { all: [], namesakes: [], pins: [], pinCounties: [] };
 }
 
 /** Whether a set of marks asks for anything. */
 export function hasMarks(m: GeoMarks): boolean {
-  return (
-    m.all.length + m.capped.length + m.namesakes.length + m.pins.length + m.pinCounties.length > 0
-  );
+  return m.all.length + m.namesakes.length + m.pins.length + m.pinCounties.length > 0;
 }
 
 /** A box padded by `d` degrees each way. */
@@ -212,8 +202,8 @@ export function neighborPad(b: Box): Box {
  * - **Its outline or box moved** (the stamp or the box differs) — whether it touches a body is new
  *   for every search that tests it, and a search tests only bodies whose box meets its padded box:
  *   `all` around both boxes (one, when the box stayed).
- * - **Its prominence or name alone** — nothing here: no search reads prominence, and a name is stored
- *   only by the bodies holding it, which the shape writer marks.
+ * - **Its name alone** — nothing here: a name is stored only by the bodies holding it, which the shape
+ *   writer marks. (Its score never reaches a shape row.)
  *
  * "Listed before" is "a shape row existed" (every listed body has one since D359's backfill): a mend
  * that writes a missing row reads as a listing, which marks around its box — more than needed, never
@@ -264,7 +254,6 @@ export async function enqueueGeoMarks(
   if (!hasMarks(marks)) return;
   const lists = {
     all: marks.all,
-    capped: marks.capped,
     namesakes: dedupe(marks.namesakes, (n) => JSON.stringify([n.state, n.name])),
     pins: [...new Set(marks.pins)],
     pinCounties: [...new Set(marks.pinCounties)],
@@ -278,7 +267,7 @@ export async function enqueueGeoMarks(
     row = emptyMarks();
     size = 0;
   };
-  for (const key of ['all', 'capped', 'namesakes', 'pins', 'pinCounties'] as const) {
+  for (const key of ['all', 'namesakes', 'pins', 'pinCounties'] as const) {
     for (const item of lists[key] as unknown[]) {
       (row[key] as unknown[]).push(item);
       if (++size >= QUEUE_ROW_ENTRIES) await flush();

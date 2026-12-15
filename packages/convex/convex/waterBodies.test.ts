@@ -12,10 +12,17 @@ import {
 import { convexTest } from 'convex-test';
 import { describe, expect, test, vi } from 'vitest';
 import { patchBody } from '../test/bodyFixtures';
+import { bodiesCoveringBox } from '../test/oldNearRead';
 import { api, internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
 import schema from './schema';
-import { bodiesCoveringBox, footprintMoved, MAP_TILE_LIMIT } from './waterBodies';
+import {
+  AUTOSELECT_BUFFER_M,
+  footprintMoved,
+  MAP_TILE_LIMIT,
+  RESOLVE_BUFFER_MAX_M,
+  resolveBuffer,
+} from './waterBodies';
 
 /**
  * D189's minimum set (A10-2: `posts.create` holds every new Report to it, and `reports.create` is
@@ -2843,6 +2850,45 @@ describe('waterBodies.resolveBodyForCoord (Phase 02a §6.2 offline flush / coord
       bufferMeters: 10,
     });
     expect(res).toBeNull();
+  });
+
+  test('the buffer is clamped to 300 m: a caller can’t widen the read', async () => {
+    const t = convexTestWithGeo();
+    const id = await seedCanonical(t);
+    // ~556 m east of the east edge: past 300 m, inside the 1 km and 50 km a caller asks for.
+    for (const bufferMeters of [1_000, 50_000, Number.POSITIVE_INFINITY]) {
+      expect(
+        await t.query(api.waterBodies.resolveBodyForCoord, {
+          coord: { lat: 0.5, lng: 1.005 },
+          bufferMeters,
+        }),
+      ).toBeNull();
+    }
+    // At the ceiling itself it still resolves (~222 m off the shore).
+    const at = await t.query(api.waterBodies.resolveBodyForCoord, {
+      coord: { lat: 0.5, lng: 1.002 },
+      bufferMeters: 300,
+    });
+    expect(at?.waterBodyId).toBe(id);
+  });
+
+  test('a negative or non-finite buffer names no body, even inside one', async () => {
+    const t = convexTestWithGeo();
+    await seedCanonical(t);
+    for (const bufferMeters of [-1, Number.NaN, Number.NEGATIVE_INFINITY]) {
+      expect(
+        await t.query(api.waterBodies.resolveBodyForCoord, {
+          coord: { lat: 0.5, lng: 0.5 },
+          bufferMeters,
+        }),
+      ).toBeNull();
+    }
+    expect(resolveBuffer(undefined)).toBe(AUTOSELECT_BUFFER_M);
+    expect(resolveBuffer(50)).toBe(50);
+    expect(resolveBuffer(0)).toBe(0);
+    expect(resolveBuffer(5_000)).toBe(RESOLVE_BUFFER_MAX_M);
+    for (const bad of [-1, Number.NaN, Number.POSITIVE_INFINITY])
+      expect(resolveBuffer(bad)).toBeNull();
   });
 
   test('returns null far from any body', async () => {

@@ -250,10 +250,12 @@ export function loadLakeDepths(args: string[]): void {
   // The match rate is the number worth reading, so it goes first and it is a rate, not a count. A join
   // that stamped 60% of its input reads exactly like one that stamped all of it if you only print totals.
   const rate = lakes.length > 0 ? ((totals.updated / lakes.length) * 100).toFixed(1) : '0.0';
+  // A lookup too dense to read whole (Ma214): not "no body", so counted apart — a lake worth a look.
+  const lookupPartial = rejects.filter((r) => r.reason.startsWith('lookup partial')).length;
   process.stderr.write(
     `[lake-depth] load complete: ${totals.updated}/${lakes.length} stamped (${rate}%) · ` +
       `${totals.skipped} already had a better source · ${totals.unmatched} matched no body · ` +
-      `${totals.areaRejected} rejected on area\n`,
+      `${totals.areaRejected} rejected on area · ${lookupPartial} lookup partial\n`,
   );
   // The two numbers that describe how much of the run went un-checked or was deliberately withheld.
   // Both are expected to be non-zero; both are wrong if they are *large*, and neither is visible from
@@ -302,6 +304,7 @@ export function loadLakeDepths(args: string[]): void {
         count: totals.proximityUnconfirmed,
       },
       { reason: 'rejected on the area gate', count: totals.areaRejected },
+      { reason: 'lookup partial: more bodies near it than one lookup reads', count: lookupPartial },
       { reason: "held by a moderator's override", count: totals.operatorHeld },
       { reason: 'in a batch that blew the read cap and was skipped', count: lakesInFailedBatches },
     ].filter((o) => o.count > 0),

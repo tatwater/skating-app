@@ -96,7 +96,6 @@ describe('a failing mark walk on Health', () => {
         stage: 'active',
         at: clock,
         all: [{ minLng: -72.1, maxLng: -71.9, minLat: 43.9, maxLat: 44.1 }],
-        capped: [],
         namesakes: [],
         pins: [],
         pinCounties: [],

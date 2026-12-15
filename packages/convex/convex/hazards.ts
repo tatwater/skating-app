@@ -42,7 +42,6 @@ import {
   isPassageMarker,
   isProvisional,
   isValidHazardShape,
-  nearestBodyForPoint,
   nearestLandmarkWithin,
   promotionTargetFor,
   rankPromotionCandidates,
@@ -73,6 +72,7 @@ import {
 import { resolveSurvivor } from './lib/bodies';
 import { recomputeBodySummary } from './lib/bodySummary';
 import type { UndoOffer } from './lib/decisionResult';
+import { vouchedNearest } from './lib/geoNear';
 import {
   refreshMergedFootprint,
   resolveHazardSurvivor,
@@ -1116,25 +1116,22 @@ export const refileToFootprintBody = internalMutation({
       lat: (hazard.bbox.minLat + hazard.bbox.maxLat) / 2,
       lng: (hazard.bbox.minLng + hazard.bbox.maxLng) / 2,
     };
-    const byId = await listedBodiesNearCoord(ctx, center, REFILE_MARGIN_M);
-    const matchId = nearestBodyForPoint(
-      center,
-      [...byId.values()].map((b) => ({
-        ref: b._id,
-        polygon: b.polygon as unknown as Polygon | MultiPolygon,
-        surfaceAreaSqM: b.surfaceAreaSqM ?? 0,
-      })),
+    const { body: match, sure } = vouchedNearest(
+      await listedBodiesNearCoord(ctx, center, REFILE_MARGIN_M),
       REFILE_MARGIN_M,
     );
+    const matchId = match?._id ?? null;
 
     const was = hazard.waterBodyId;
     const wasName = (await ctx.db.get(was))?.name ?? null;
+    // A partial read that can't vouch for its nearest body is not a license to move the pin either.
+    if (!sure) return { moved: false as const, reason: 'lookup-partial', was, wasName };
     // No listed body under the pin is not a license to guess: leave the row alone and say so.
     if (matchId === null)
       return { moved: false as const, reason: 'no-body-at-footprint', was, wasName };
     if (matchId === was) return { moved: false as const, reason: 'already-correct', was, wasName };
 
-    const now = { was, wasName, now: matchId, nowName: byId.get(matchId)?.name ?? null };
+    const now = { was, wasName, now: matchId, nowName: match?.name ?? null };
     if (!apply) return { moved: false as const, reason: 'dry-run', ...now };
 
     // **The shape is re-clipped against the lake it is moving to.** `clippedFootprint` and `bbox`

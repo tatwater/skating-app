@@ -1,6 +1,6 @@
 /**
- * **The neighbor index's census** — before the geo index's gate is set, how crowded each listed body's
- * neighbor search would be over it: for every body, its candidates (listed bodies whose box meets its
+ * **The neighbor index's census** — how crowded each listed body's neighbor search over the geo index
+ * is (first run before the search was switched onto it): for every body, its candidates (listed bodies whose box meets its
  * padded box, from `waterBodyGeoCells`) and its survivors (the candidates the exact prune keeps against
  * its own `full` outline) — exactly what the search reads and ranks (`bodyGeo.ts` `readGeoCandidates`
  * and core's `rankNeighbors`), so a body the census counts capped at T is one the search stores
@@ -12,8 +12,7 @@
  * index missing a body it undercounts candidates, and over a box an outline pokes out of it can
  * prune a body the search ought to test: either way its numbers would read better than the truth.
  *
- * **Read-only and paged.** It reads the gate's precondition, so it runs whatever the gate says, and
- * writes nothing: one page of `waterBodyShapes` (the listed bodies) a call, each body's geo rows a
+ * **Read-only and paged.** It writes nothing: one page of `waterBodyShapes` (the listed bodies) a call, each body's geo rows a
  * column plan at a time and its `full` outline row, chaining itself by cursor (the tally rides in the
  * scheduled arguments) until the shape rows end, then logs — ids and counts only:
  *

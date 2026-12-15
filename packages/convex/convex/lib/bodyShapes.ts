@@ -1,25 +1,25 @@
 /**
  * **A listed body's shape row** (D359) — what the geometry facts' neighbor search needs of a body,
- * without its outline: name, prominence, box, outline stamp, vertex count and kept ring.
+ * without its outline: name, box, outline stamp, vertex count and kept ring.
  *
  * ## Why a table of its own
  *
- * Convex reads a document whole. `bodyGeo.candidates` ranks a tile's bodies from the cell rows and then
- * had to read each one — outline included — to learn its box and summarize it, keeping the first
- * thirteen whose boxes meet the tile. The largest lakes rank first and weigh 60–290 KB, and every
- * pond's recompute near them read them again: 123.66 GB on dev in November, 74% of every byte read.
- * These rows are the same answer at about a kilobyte each.
+ * Convex reads a document whole. The old neighbor search ranked a tile's bodies from the cell rows and
+ * then had to read each one — outline included — to learn its box and summarize it. The largest lakes
+ * ranked first and weigh 60–290 KB, and every pond's recompute near them read them again: 123.66 GB on
+ * dev in November, 74% of every byte read. These rows are the same answer at about a kilobyte each;
+ * the search over the geo index reads one for each body it tests (`bodyGeo.testedShapes`). The
+ * prominence the old search ranked by went with it (Ma213).
  *
  * ## One writer
  *
  * {@link syncWaterBodyShape} is the only code that writes the table. It runs where the cell rows are
- * synced (`syncWaterBodyCells`, which every write of a body's box, prominence, listing or outline
- * already calls, and the two deletes call with `listed: false` first) and after a rename, the one write
- * of a field here that moves no cell. A row exists exactly while its body is listed, as the cell rows
- * do. A listed body with no row (before `bodyGeo:backfillShapes` reaches it) is read whole by the
- * search instead, so the answer never depends on the backfill; the drift repair (`bodyGeo.repairDrift`)
- * mends a row that disagrees with its body, and `auditShapes` (the convex suite's `afterEach`) fails any
- * test that leaves one disagreeing.
+ * synced (`syncWaterBodyCells`, which every write of a body's box, score, listing or outline already
+ * calls, and the two deletes call with `listed: false` first) and after a rename, the one write of a
+ * field here that moves no cell. A row exists exactly while its body is listed, as the cell rows do. A
+ * tested candidate with no row fails its search's attempt and is mended (`bodyGeo.mendShapes`), so
+ * the next run reads it; the drift repair (`bodyGeo.repairDrift`) mends a row that disagrees with its
+ * body, and `auditShapes` (the convex suite's `afterEach`) fails any test that leaves one disagreeing.
  */
 
 import type { MultiPolygon, Polygon } from 'geojson';
@@ -41,12 +41,11 @@ type Box = { minLat: number; minLng: number; maxLat: number; maxLng: number };
 export type ShapeSource = ShapeFields & MapSource;
 
 /** The fields a shape row itself is cut from. */
-export type ShapeFields = Pick<Doc<'waterBodies'>, 'name' | 'displayScore' | 'polygon' | 'bbox'>;
+export type ShapeFields = Pick<Doc<'waterBodies'>, 'name' | 'polygon' | 'bbox'>;
 
 /** A shape row's content, less its ids. */
 export interface BodyShape {
   name: string;
-  prominence: number;
   bbox: Box;
   stamp: string;
   vertexCount: number;
@@ -58,7 +57,6 @@ export function shapeOf(body: ShapeFields): BodyShape {
   const geom = body.polygon as unknown as Geom;
   return {
     name: body.name,
-    prominence: body.displayScore ?? 0,
     bbox: {
       minLat: body.bbox.minLat,
       minLng: body.bbox.minLng,
@@ -75,7 +73,6 @@ export function shapeOf(body: ShapeFields): BodyShape {
 export function shapeOfRow(row: Doc<'waterBodyShapes'>): BodyShape {
   return {
     name: row.name,
-    prominence: row.prominence,
     bbox: row.bbox,
     stamp: row.stamp,
     vertexCount: row.vertexCount,
@@ -87,7 +84,6 @@ export function shapeOfRow(row: Doc<'waterBodyShapes'>): BodyShape {
 export function sameShape(a: BodyShape, b: BodyShape): boolean {
   return (
     a.name === b.name &&
-    a.prominence === b.prominence &&
     a.bbox.minLat === b.bbox.minLat &&
     a.bbox.minLng === b.bbox.minLng &&
     a.bbox.maxLat === b.bbox.maxLat &&

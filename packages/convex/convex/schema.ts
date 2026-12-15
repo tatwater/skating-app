@@ -2278,21 +2278,18 @@ export default defineSchema({
     .index('by_body', ['waterBodyId']), // the write-path diff + backfill
 
   /**
-   * **A listed body as the geometry facts' neighbor search reads it** (D359) — its name, prominence,
-   * box, outline stamp, vertex count and kept ring, and nothing else: never the outline itself. One row
-   * a listed body, none for an unlisted one (as the cell rows), written beside the cell rows by
-   * `syncWaterBodyCells` and by a rename (`lib/bodyShapes.ts`, the one writer). `bodyGeo.candidates`
-   * ranks and box-filters a tile's bodies from these rows: Convex reads a document whole, and before
-   * this every tile re-read the largest lakes' outlines (60–290 KB each) to learn their boxes — 74% of
-   * dev's database reads in November. A listed body with no row yet (before the backfill) is read whole
-   * instead, so a missing row costs bytes, never a candidate; the drift repair mends a row that
-   * disagrees with its body.
+   * **A listed body as the geometry facts' neighbor search reads it** (D359) — its name, box, outline
+   * stamp, vertex count and kept ring, and nothing else: never the outline itself. One row a listed
+   * body, none for an unlisted one (as the cell rows), written beside the cell rows by
+   * `syncWaterBodyCells` and by a rename (`lib/bodyShapes.ts`, the one writer). The search over the geo
+   * index reads one for each candidate it tests (`bodyGeo.testedShapes`): Convex reads a document
+   * whole, and before these rows every search re-read the largest lakes' outlines (60–290 KB each) to
+   * learn their boxes — 74% of dev's database reads in November. A tested candidate with no row fails
+   * its attempt and is mended; the drift repair mends a row that disagrees with its body.
    */
   waterBodyShapes: defineTable({
     waterBodyId: v.id('waterBodies'),
     name: v.string(),
-    /** `displayScore`, 0 when the body has none — the order the action tests neighbors in. */
-    prominence: v.number(),
     bbox,
     /** `outlineStamp` of the outline this row was cut from. */
     stamp: v.string(),
@@ -2308,8 +2305,8 @@ export default defineSchema({
    * the box. Unlike `waterBodyCells` nothing here depends on the body's score, standing or
    * `minVisibleZoom`, so the geometry facts' search reads every body whose box meets its own, column by
    * column, with no take to cut it short, and no score change reaches it. Written only by
-   * `lib/geoCells.ts` (from the shape writer); none for an unlisted body. Read only once
-   * `bodyGeoIndexState` says the backfill filled it.
+   * `lib/geoCells.ts` (from the shape writer); none for an unlisted body. Read by the neighbor search,
+   * the mark walker, and the coordinate and bay lookups (`lib/geoNear.ts`).
    */
   waterBodyGeoCells: defineTable({
     waterBodyId: v.id('waterBodies'),
@@ -2320,15 +2317,6 @@ export default defineSchema({
   })
     .index('by_cell', ['z', 'x', 'y'])
     .index('by_body', ['waterBodyId']),
-
-  /**
-   * **The geo index's gate** — one row: `readyAt` set once the backfill filled `waterBodyGeoCells` and
-   * someone switched the search onto it (`geoIndex:setGeoIndexReady`); absent or unset, the search and
-   * the mark walker read `waterBodyCells` as before. Goes with the later narrow.
-   */
-  bodyGeoIndexState: defineTable({
-    readyAt: v.optional(v.number()),
-  }),
 
   /**
    * **A listed body as the skater map draws it** (B01-3x, D381) — `@skating/core`'s `MapRowFields`, one
@@ -7157,10 +7145,10 @@ export default defineSchema({
     /** When the drift repair last checked this row's inputs against the stored answer. */
     checkedAt: v.optional(v.number()),
     /**
-     * The marking rules the row was computed under (`lib/geoMarks.ts` `MARKS_RULE`, D364): absent on a
-     * row computed before a boundary change marked by place and a ranking change reached capped
-     * searches — the drift repair holds such a row to the old global places mark, and a capped one
-     * behind outright.
+     * The marking rules the row was computed under (`lib/geoMarks.ts`): `MARKS_RULE_GEO` for the
+     * search over the geo index, the only one since the narrow (Ma213). Anything less — `MARKS_RULE`
+     * (D364, over the map's cells) or absent (before D364) — was computed by the deleted search, and
+     * the drift repair treats it as behind.
      */
     marksV: v.optional(v.number()),
   })
@@ -7199,8 +7187,8 @@ export default defineSchema({
   /**
    * **Bodies to mark by where a change happened** (D364) — written by a boundary change
    * (`adminAreas`) and by a body's candidate change (`syncWaterBodyCells`), drained by one walker
-   * (`geoWalk.drainMarks`) that marks the bodies whose box meets a box here (`all`: every one;
-   * `capped`: those whose neighbor search is capped), the bodies near every town sharing a changed
+   * (`geoWalk.drainMarks`) that marks the bodies whose box meets a box here (`all`: every one; the
+   * narrow, Ma213, folded the old `capped` scope into it), the bodies near every town sharing a changed
    * town's name (`namesakes`), and the bodies pinning a changed town (`pins`, by key; `pinCounties`,
    * by county prefix). Writers only insert `queued` rows, so they never contend; the walker folds
    * queued rows into one `active` row (`seenAt` its first read, overlapping boxes merged) and walks it
@@ -7212,7 +7200,6 @@ export default defineSchema({
     stage: literals(['queued', 'active', 'parked'] as const),
     at: v.number(),
     all: v.array(markBoxV),
-    capped: v.array(markBoxV),
     namesakes: v.array(namesakeV),
     pins: v.array(v.string()),
     pinCounties: v.array(v.string()),
@@ -7232,10 +7219,11 @@ export default defineSchema({
     chain: v.optional(v.string()),
     chainUntil: v.optional(v.number()),
     /**
-     * Which index the walk finds bodies in, fixed when it is folded: `cells` (the map's, before the
-     * geo index's gate) or `geo`. A walk never changes index halfway: the rungs differ. Absent: `cells`.
+     * Which index the walk found bodies in, while there were two (`geo` or the map's `cells`). Since
+     * the narrow (Ma213) only `geo` remains, and nothing writes or reads it: a row folded before the
+     * narrowed schema may still carry it, and every row is deleted when walked.
      */
-    source: v.optional(literals(['cells', 'geo'] as const)),
+    source: v.optional(v.literal('geo')),
     /** The walk's page, as a fraction of a full one: halved by each failure, doubled by each success. */
     pageScale: v.optional(v.number()),
     /** Its failures in a row at the smallest page, and the last one's class (`lib/attempts.ts`). */
@@ -7254,7 +7242,7 @@ export default defineSchema({
    * (`pinnedTowns`, `pinnedMissing`), so a boundary change finds the bodies pinning it by key or by
    * county prefix: a pinned town is read by key, however far from the body. Written only by
    * `lib/geoMarks.ts` `syncGeoPins`, wherever the pinned half is (`bodyGeo.store`,
-   * `refreshPinnedFacts`, the backfill).
+   * `refreshPinnedFacts`).
    */
   bodyGeoPins: defineTable({
     waterBodyId: v.id('waterBodies'),

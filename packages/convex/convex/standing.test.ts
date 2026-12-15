@@ -21,12 +21,13 @@ import fc from 'fast-check';
 import type { Polygon } from 'geojson';
 import { describe, expect, test, vi } from 'vitest';
 import { patchBody } from '../test/bodyFixtures';
+import { bodiesCoveringBox } from '../test/oldNearRead';
 import { api, internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
 import * as recurringWork from './lib/recurringWork';
 import * as libStanding from './lib/standing';
 import schema from './schema';
-import { bodiesCoveringBox, MAP_TILE_LIMIT, restoreRefusal } from './waterBodies';
+import { MAP_TILE_LIMIT, restoreRefusal } from './waterBodies';
 
 /**
  * The member cards of a Post page (A10 / D186). Every Post here has one Report, so the report-era

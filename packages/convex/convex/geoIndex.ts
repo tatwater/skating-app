@@ -1,18 +1,14 @@
 /**
- * **The neighbor search's own index: its operations** — the gate that switches the search and the
- * mark walker onto `waterBodyGeoCells` (`lib/geoCells.ts`), and the backfill and the audit that come
- * before it.
+ * **The neighbor search's own index: its operations** — the backfill and the audit that filled
+ * `waterBodyGeoCells` (`lib/geoCells.ts`) and still check it.
  *
- * ## On dev, in order
+ * ## How the index came to be read (on dev, done)
  *
- * 1. Deploy: the writer is live in the shape writer; nothing reads the rows yet.
- * 2. `geoIndex:backfillGeoCells` dry with `checkBoxes`, then for real, then again (writes nothing).
- * 3. The audit's three passes (`bodies`, `geo`, `shapes`) read zero disagreements, and `checkBoxes`
- *    read `boxShort` and `outlineBehind` 0; then the census measures the capped share.
- * 4. `geoIndex:setGeoIndexReady '{}'` — the search and the walker read the geo index from here on,
- *    and the drift repair treats every facts row computed before as behind.
- * 5. `bodyGeo:seedAll '{"over": "shapes"}'` (every listed body, a library row or not), then
- *    `bodyGeo:computeAll`.
+ * The writer went live in the shape writer; `backfillGeoCells` filled the rows; `auditGeoCells`' three
+ * passes read zero disagreements; a gate row switched the search and the mark walker over, and the
+ * drift repair recomputed every facts row computed before. The narrow (Ma213) deleted the old search,
+ * the gate and its readers, and its backfill cleared what they left (prominence on the shape rows,
+ * the mark queue's capped boxes, the gate's row) before the schema dropped them.
  */
 
 import { type BBox, geoCellsFor, polygonBBox } from '@skating/core';
@@ -28,31 +24,6 @@ import {
 import { GEO_ROWS_TAKE, sameBox, syncGeoCells, wouldSyncGeoCells } from './lib/geoCells';
 import { isListed } from './lib/listing';
 import { outlineRowFor } from './lib/mapRows';
-
-/**
- * **Switch the search onto the geo index** (or back, with `ready: false`). Writes the gate's one row.
- * Run by hand, after the backfill and the audit; idempotent.
- *
- * **Its precondition, which it does not check** (a full read of the index is no mutation's): the
- * audit's three passes read 0 disagreements ({@link auditGeoCells} — a listed body missing from the
- * index would be a neighbor no search finds), and the backfill's `checkBoxes` pass read `boxShort` and `outlineBehind` 0
- * (the prune is sound only for an outline inside its stored box). Opened on an index that fails
- * either, the search stores answers that look complete and aren't.
- *
- *   pnpm convex run geoIndex:setGeoIndexReady '{}'
- */
-export const setGeoIndexReady = internalMutation({
-  args: { ready: v.optional(v.boolean()) },
-  handler: async (ctx, { ready = true }): Promise<{ readyAt: number | null }> => {
-    const rows = await ctx.db.query('bodyGeoIndexState').take(2);
-    const [row, extra] = rows;
-    if (extra !== undefined) await ctx.db.delete(extra._id);
-    const readyAt = ready ? (row?.readyAt ?? Date.now()) : undefined;
-    if (row === undefined) await ctx.db.insert('bodyGeoIndexState', { readyAt });
-    else if (row.readyAt !== readyAt) await ctx.db.patch(row._id, { readyAt });
-    return { readyAt: readyAt ?? null };
-  },
-});
 
 // ── The backfill ────────────────────────────────────────────────────────────────────────────
 

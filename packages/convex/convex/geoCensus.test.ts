@@ -96,7 +96,6 @@ function crowdWorld(n: number, gap: number): Polygon[] {
 
 /** Every body's stored `neighborsCapped`, after the search ran over the geo index. */
 async function searchCapped(t: T, ids: readonly Id<'waterBodies'>[]) {
-  await t.mutation(internal.geoIndex.setGeoIndexReady, {});
   for (let k = 0; k < 20; k++) {
     const run = await t.action(internal.bodyGeo.computeDue, {});
     expect(run.failed).toBe(0);
@@ -121,12 +120,11 @@ describe('the census', () => {
   test('counts every listed body, pages and hands on, writes nothing, and caps exactly where the search does', async () => {
     const t = harness();
     const ids = await seed(t, crowdWorld(NEIGHBOR_TESTED + 1, 4));
-    const before = await t.run(async (ctx) => ({
-      facts: (await ctx.db.query('bodyGeoFacts').collect()).length,
-      gate: (await ctx.db.query('bodyGeoIndexState').collect()).length,
-    }));
+    const before = await t.run(
+      async (ctx) => (await ctx.db.query('bodyGeoFacts').collect()).length,
+    );
     const info = vi.spyOn(console, 'info').mockImplementation(() => {});
-    // Gate closed: the census runs whatever the gate says. Two bodies a page, handing on each page.
+    // Two bodies a page, handing on each page.
     const first = await t.action(census, { watch: ids.slice(0, 25), pageSize: 2, runMs: 0 });
     expect(first.done).toBe(false);
     await t.finishAllScheduledFunctions(() => {});
@@ -151,10 +149,7 @@ describe('the census', () => {
     expect(done).not.toMatch(/Body \d|coordinates/);
     // Nothing written by the census itself.
     expect(
-      await t.run(async (ctx) => ({
-        facts: (await ctx.db.query('bodyGeoFacts').collect()).length,
-        gate: (await ctx.db.query('bodyGeoIndexState').collect()).length,
-      })),
+      await t.run(async (ctx) => (await ctx.db.query('bodyGeoFacts').collect()).length),
     ).toEqual(before);
 
     // Body by body: more than T survivors in the census is capped in the search's stored answer.

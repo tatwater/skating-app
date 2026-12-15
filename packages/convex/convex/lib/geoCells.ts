@@ -13,12 +13,12 @@
  * listing already reaches (the cell sync, the deletes, the renames, the drift repair's mend), so the
  * rows exist exactly while the body is listed, as its shape row does.
  *
- * ## The gate
+ * ## Its readers
  *
- * The rows are written from the deploy on, but the search and the mark walker read them only once
- * the backfill has filled them and someone has said so ({@link geoIndexReady}, set by
- * `geoIndex:setGeoIndexReady`). Until then both read the map's cells as before: an index missing a
- * body would give an answer that looks complete and isn't.
+ * The neighbor search (`bodyGeo.readGeoCandidates`), the mark walker (`geoWalk.walkStep`), the census
+ * and, since Ma214, coord resolution and bay holders (`lib/geoNear.ts`). A gate held the first two on
+ * the map's cells until the backfill had filled the rows (`bodyGeoIndexState`, set on dev on
+ * 2026-12-03); the narrow (Ma213) retired it with the old path.
  */
 
 import { type BBox, type GridCell, geoCellsFor } from '@skating/core';
@@ -143,13 +143,4 @@ export async function wouldSyncGeoCells(
 ): Promise<GeoCellSync> {
   const plan = planGeoCells(await storedRows(ctx, waterBodyId), bbox);
   return { inserted: plan.insert.length, deleted: plan.remove.length, patched: plan.patch.length };
-}
-
-/**
- * **Whether the neighbor search and the mark walker read the geo index** — true once the backfill
- * filled it and `geoIndex:setGeoIndexReady` wrote the gate's row. One small read.
- */
-export async function geoIndexReady(ctx: QueryCtx): Promise<boolean> {
-  const row = await ctx.db.query('bodyGeoIndexState').first();
-  return row !== null && row.readyAt !== undefined;
 }

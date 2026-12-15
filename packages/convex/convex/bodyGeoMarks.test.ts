@@ -254,22 +254,16 @@ describe('the pure rules', () => {
     );
   });
 
-  test('shapeMarks: each change marks what it can reach, and nothing when only prominence or name moved', () => {
+  test('shapeMarks: each change marks what it can reach, and nothing when only a name moved', () => {
     const id = 'x' as Id<'waterBodies'>;
     const bbox = { minLat: 44, minLng: -72, maxLat: 44.01, maxLng: -71.99 };
     const moved = { minLat: 44, minLng: -71.995, maxLat: 44.01, maxLng: -71.985 };
-    const shape = { name: 'X', prominence: 1, bbox, stamp: 's1', vertexCount: 4, ring: [] };
+    const shape = { name: 'X', bbox, stamp: 's1', vertexCount: 4, ring: [] };
     const padded = (b: typeof bbox) => ({ ...neighborPad(b), skip: id });
     // Nothing moved.
     expect(shapeMarks(id, shape, { ...shape })).toEqual({ all: [], self: false });
-    // Prominence alone, a name alone, both: nothing (no search reads prominence; the shape writer
-    // marks a renamed body's holders).
-    expect(shapeMarks(id, shape, { ...shape, prominence: 99 })).toEqual({ all: [], self: false });
+    // A name alone: nothing (the shape writer marks a renamed body's holders).
     expect(shapeMarks(id, shape, { ...shape, name: 'Y' })).toEqual({ all: [], self: false });
-    expect(shapeMarks(id, shape, { ...shape, name: 'Y', prominence: 0 })).toEqual({
-      all: [],
-      self: false,
-    });
     // Listed: every search around its box, and itself.
     expect(shapeMarks(id, null, shape)).toEqual({ all: [padded(bbox)], self: true });
     // Unlisted: every search around its old box (its holders are the shape writer's).
@@ -423,8 +417,8 @@ describe('a boundary change marks only the bodies it can reach', () => {
 
 describe('a body’s shape change marks the searches that can read it', () => {
   /**
-   * A hub lake ringed by fourteen touching ponds — more than the old search tests, so the hub is
-   * capped; each pond's own search is not. One pond far away.
+   * A hub lake ringed by fourteen touching ponds — more than the map's cells' search tested (twelve),
+   * fewer than the geo search's; each pond's own search tests the hub. One pond far away.
    */
   async function crowd(t: T) {
     const hub = await seedBody(t, 'Hub', [-72, 44], 0.01, { score: 100, zoom: 10 });
@@ -617,11 +611,11 @@ describe('a body’s shape change marks the searches that can read it', () => {
     expect((await facts(t, c.hub))?.neighbors?.map((n) => n.waterBodyId)).toContain(p7);
   });
 
-  test('an outline grown to touch a pond the capped hub never tests marks that pond', async () => {
+  test('an outline grown to touch a pond marks that pond, and the hub, testing every pond, holds it too', async () => {
     const t = harness();
     const c = await crowd(t);
-    // Q sits between two ring ponds, ~40 m off the hub's shore; less prominent by rank (zoom 13), so
-    // the hub's tiles fill with the ring before reaching it. Q's own search tests the hub.
+    // Q sits between two ring ponds, ~40 m off the hub's shore (the map's cells' search, ranked by
+    // zoom, filled the hub's tiles with the ring before reaching it). Q's own search tests the hub.
     const a = Math.PI / 14;
     const q = await seedBody(
       t,
@@ -652,7 +646,9 @@ describe('a body’s shape change marks the searches that can read it', () => {
     });
     await drainAll(t);
     expect((await facts(t, q))?.neighbors?.map((n) => n.waterBodyId)).toEqual([c.hub]);
-    expect((await facts(t, c.hub))?.neighbors?.map((n) => n.waterBodyId)).not.toContain(q);
+    // Fifteen ponds within reach, fewer than the geo search tests: uncapped, and Q among them.
+    expect((await facts(t, c.hub))?.neighbors?.map((n) => n.waterBodyId)).toContain(q);
+    expect((await facts(t, c.hub))?.neighborsCapped).toBe(false);
   });
 
   test('two touching ponds: one unlisted leaves the other’s answer, listed again comes back', async () => {
@@ -680,69 +676,6 @@ describe('a body’s shape change marks the searches that can read it', () => {
     await setListed(true);
     await drainAll(t);
     expect((await facts(t, a))?.neighbors?.map((n) => n.waterBodyId)).toEqual([b]);
-  });
-});
-
-// ── The backfill ─────────────────────────────────────────────────────────────────────────────
-
-describe('the backfill of rows from before D364', () => {
-  test('dry, it counts; real, it marks the capped rows and indexes the pins; again, it does nothing', async () => {
-    const t = harness();
-    const hub = await seedBody(t, 'Hub', [-72, 44], 0.01, { score: 100, zoom: 10 });
-    for (let k = 0; k < 14; k++) {
-      const a = (2 * Math.PI * k) / 14;
-      await seedBody(
-        t,
-        `Pond ${k}`,
-        [-72 + 0.0111 * Math.cos(a), 44 + 0.0111 * Math.sin(a)],
-        0.0012,
-        {
-          score: 10 + k,
-        },
-      );
-    }
-    await drainAll(t);
-    // As a row from before D364: no `marksV`, no pin rows.
-    await t.run(async (ctx) => {
-      for (const row of await ctx.db.query('bodyGeoFacts').collect()) {
-        await ctx.db.patch(row._id, {
-          marksV: undefined,
-          ...(row.waterBodyId === hub
-            ? { pinnedTowns: [], pinnedMissing: ['tiger/5000199999'] }
-            : {}),
-        });
-      }
-    });
-    tick();
-    const dry = await t.mutation(internal.bodyGeo.backfillGeoMarks, { dryRun: true });
-    expect(dry).toMatchObject({
-      examined: 15,
-      capped: 1,
-      marked: 1,
-      stamped: 14,
-      pinned: 1,
-      pinRows: 1,
-    });
-    expect((await facts(t, hub))?.staleAt).toBeUndefined();
-    tick();
-    const real = await t.mutation(internal.bodyGeo.backfillGeoMarks, { pageSize: 4 });
-    expect(real.isDone).toBe(false);
-    await walk(t);
-    expect((await facts(t, hub))?.staleAt).toBeDefined();
-    const pins = await t.run((ctx) => ctx.db.query('bodyGeoPins').collect());
-    expect(pins.map((p) => [p.waterBodyId, p.key])).toEqual([[hub, 'tiger/5000199999']]);
-    tick();
-    expect(await t.mutation(internal.bodyGeo.backfillGeoMarks, {})).toMatchObject({
-      marked: 0,
-      stamped: 0,
-      pinRows: 0,
-    });
-    // A stamped row is held to marks by place, no longer to the global mark: a boundary change far
-    // away leaves the ponds alone at the drift.
-    await drainAll(t);
-    await t.run((ctx) => noteAdminAreasChanged(ctx));
-    tick();
-    expect(await t.mutation(internal.bodyGeo.repairDrift, {})).toMatchObject({ marked: 0 });
   });
 });
 
@@ -779,11 +712,9 @@ const TOWNS: [string, string, [number, number, number, number], string][] = [
 ];
 
 /**
- * The changes the property draws. No score op here: a score now marks no one (the rule test above
- * proves it through the real paths), and the search in this suite is still the map's cells, ranked by
- * zoom and cut short (behind the geo index's gate), whose answers a score can move unmarked until the
- * switch's full recompute — the gap the neighbor index accepts between the deploy and the switch. The
- * property over the geo index's search, scores across the whole range included, is the proof's own.
+ * The changes the property draws. No score op here: a score marks no one (the rule test above proves
+ * it through the real paths), and the property over the geo index's search, scores across the whole
+ * range included, is the proof's own (below).
  */
 type Op =
   | { k: 'rename'; body: number }
@@ -929,7 +860,7 @@ describe('the proof: drained marks equal a recompute from scratch', () => {
           area('tiger/50001', 'Addison County', 'county', [-72.2, 43.9, -71.8, 44.2]),
           ...TOWNS.map(([ext, name, box, full]) => area(ext, name, 'town', box, full)),
         ]);
-        // A capped hub ringed by fourteen ponds across two towns, two lone ponds, one far away.
+        // A hub ringed by fourteen ponds across two towns, two lone ponds, one far away.
         const ids: Id<'waterBodies'>[] = [];
         ids.push(await seedBody(t, 'Hub', [-72, 44.05], 0.01, { score: 100, zoom: 10 }));
         for (let k = 0; k < 14; k++) {
@@ -1125,7 +1056,6 @@ describe('the proof over the geo index: equality, completeness, and what each ch
         fc.array(geoOpArb, { minLength: 1, maxLength: 6 }),
         async (seed, ops) => {
           const t = harness();
-          await t.mutation(internal.geoIndex.setGeoIndexReady, {});
           const w = devShapedWorld(seed, PROPERTY_SCALE);
           const ids = await writeWorld((fn) => t.run(fn), w.bodies, clock);
           const mod = await moderatorOf(t);

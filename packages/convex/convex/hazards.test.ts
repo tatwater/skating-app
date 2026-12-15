@@ -2,6 +2,7 @@ import { seasonOf, seasonStartMs } from '@skating/core';
 import { convexTest } from 'convex-test';
 import type { Polygon } from 'geojson';
 import { describe, expect, test } from 'vitest';
+import { boxOfPolygon, ellipse, writeWorld } from '../test/geoWorld';
 import { api, internal } from './_generated/api';
 import type { Id } from './_generated/dataModel';
 import schema from './schema';
@@ -1805,6 +1806,24 @@ describe('hazards.refileToFootprintBody', () => {
     const out = await t.mutation(internal.hazards.refileToFootprintBody, { hazardId, apply: true });
     expect(out).toMatchObject({ moved: true, reason: 'refiled', was: elsewhere, now: here });
     expect(await t.run((ctx) => ctx.db.get(hazardId))).toMatchObject({ waterBodyId: here });
+  });
+
+  test('a pin whose lookup comes back partial stays where it is', async () => {
+    const t = harness();
+    const elsewhere = await squareBody(t, { name: 'Far Pond', lat: 42.61, lng: -73.87 });
+    // More tiny ponds in the pin's own z16 cell than one column read takes, none under the pin: the
+    // read can't vouch for the nearest, so it moves nothing.
+    const x0 = Math.floor(((-72.13 + 180) / 360) * 2 ** 16) / 2 ** 16;
+    const at = { lat: 43.61, lng: x0 * 360 - 180 + 0.002 };
+    const ponds = Array.from({ length: 262 }, (_, k) => {
+      const polygon = ellipse(at.lng + 0.0001, at.lat + (k - 131) * 0.0000007, 0.00001, 0.00001, 8);
+      return { name: `P${k}`, polygon, bbox: boxOfPolygon(polygon), score: 0.2, active: false };
+    });
+    await writeWorld((fn) => t.run(fn), ponds, Date.now(), 60);
+    const hazardId = await strayHazard(t, elsewhere, at);
+    const out = await t.mutation(internal.hazards.refileToFootprintBody, { hazardId, apply: true });
+    expect(out).toMatchObject({ moved: false, reason: 'lookup-partial', was: elsewhere });
+    expect(await t.run((ctx) => ctx.db.get(hazardId))).toMatchObject({ waterBodyId: elsewhere });
   });
 
   test('the pin is re-clipped to the lake it lands on: the halo stops at the new shore', async () => {

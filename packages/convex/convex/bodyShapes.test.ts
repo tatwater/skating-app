@@ -1,23 +1,16 @@
 /**
- * **The neighbor search from shape rows, and the rows kept true** (D359). `bodyGeo.candidates` used to
- * read each ranked body whole — outline included — to learn its box; it now reads the body's
- * `waterBodyShapes` row, and reads the body whole only where no row exists yet. Checked here against
- * the old search (`bodiesCoveringBox`, which every other caller still uses), kept as the reference:
- * the same candidates, in the same order, with the same summaries, for any corpus — rows present or
- * missing, bodies unlisted, ties in rank, giants across many cells, the limit's edge. Then the one
- * writer, the drift repair's mend, the mend a computation makes when it finds a row behind, and the
- * backfill.
+ * **The shape rows kept true** (D359): the one writer, the drift repair's mend, the mend a computation
+ * makes when it finds a row behind, and the backfill. (The search the rows were first cut for, over
+ * the map's cells, went with the narrow, Ma213; the geo index's search reads them in `geoSearch.test`.)
  */
 
 import { cellsCovering, indexLevelFor, NEIGHBOR_TESTED } from '@skating/core';
 import { convexTest } from 'convex-test';
-import fc from 'fast-check';
 import type { Polygon } from 'geojson';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
-import { candidateOf, SHAPES_PAGE_BYTES } from './bodyGeo';
-import { markGeoStale } from './lib/bodyGeo';
+import { SHAPES_PAGE_BYTES } from './bodyGeo';
 import {
   sameShape,
   shapeOf,
@@ -28,7 +21,6 @@ import {
 } from './lib/bodyShapes';
 import { syncWaterBodyCells, WATER_BODY_LADDER } from './lib/cellIndex';
 import schema from './schema';
-import { bodiesCoveringBox, bodyShapesCoveringBox } from './waterBodies';
 
 const modules = import.meta.glob('./**/*.*s');
 const harness = () => convexTest(schema, modules);
@@ -43,9 +35,6 @@ beforeEach(() => {
 afterEach(() => {
   vi.useRealTimers();
 });
-
-/** Rows one tile's cover reads, as `candidates` asks. */
-const TILE_LIMIT = 13;
 
 /** A closed polygon of `n` points around a center, with `rings - 1` smaller rings inside it. */
 function ring(cx: number, cy: number, rx: number, ry: number, n: number, rings = 1): Polygon {
@@ -132,168 +121,6 @@ async function seed(t: T, specs: readonly Spec[]): Promise<Id<'waterBodies'>[]> 
   });
 }
 
-/** The old search's answer, summarized as `candidates` summarizes: the reference. */
-async function reference(t: T, box: Box, skip: readonly Id<'waterBodies'>[]) {
-  return t.run(async (ctx) => {
-    const near = await bodiesCoveringBox(ctx, box, { limit: TILE_LIMIT });
-    const known = new Set<string>(skip);
-    return {
-      truncated: near.truncated,
-      bodies: [...near.byId.values()]
-        .filter((b) => !known.has(b._id))
-        .map((b) => candidateOf({ id: b._id, listed: true, ...shapeOf(b) })),
-    };
-  });
-}
-
-/** The new search, as the action calls it. */
-const candidates = (t: T, box: Box, skip: readonly Id<'waterBodies'>[]) =>
-  t.query(internal.bodyGeo.candidates, { box, skip: [...skip] });
-
-const offAudit = () => {
-  (globalThis as { __shapeAuditOff?: boolean }).__shapeAuditOff = true;
-};
-
-describe('the same candidates as the whole-body search', () => {
-  // Bodies crowd a tenth of a degree, so a tile often holds more than the limit: zooms and scores come
-  // from short lists, so ranks tie; a few are giants spanning many cells, whose boxes meet a tile's
-  // cells without meeting the tile.
-  const spec = fc.record({
-    at: fc.tuple(
-      fc.double({ min: -72.05, max: -71.95, noNaN: true }),
-      fc.double({ min: 43.95, max: 44.05, noNaN: true }),
-    ),
-    r: fc.oneof(
-      {
-        weight: 5,
-        arbitrary: fc.tuple(
-          fc.double({ min: 0.0005, max: 0.01, noNaN: true }),
-          fc.double({ min: 0.0005, max: 0.01, noNaN: true }),
-        ),
-      },
-      {
-        weight: 1,
-        arbitrary: fc.tuple(
-          fc.double({ min: 0.05, max: 0.3, noNaN: true }),
-          fc.double({ min: 0.05, max: 0.3, noNaN: true }),
-        ),
-      },
-    ),
-    n: fc.integer({ min: 4, max: 40 }),
-    zoom: fc.constantFrom(6, 8, 10, 12, 14, 16),
-    score: fc.option(fc.constantFrom(0, 0.25, 0.5, 1), { nil: undefined }),
-    standing: fc.constantFrom<Spec['standing']>('listed', 'listed', 'listed', 'unlisted', 'drift'),
-    rowless: fc.boolean(),
-    removed: fc.boolean(),
-  });
-  const tile = fc
-    .tuple(
-      fc.double({ min: -72.06, max: -71.94, noNaN: true }),
-      fc.double({ min: 43.94, max: 44.06, noNaN: true }),
-      fc.double({ min: 0.001, max: 0.04, noNaN: true }),
-      fc.double({ min: 0.001, max: 0.04, noNaN: true }),
-    )
-    .map(([lng, lat, w, h]) => ({ minLng: lng, maxLng: lng + w, minLat: lat, maxLat: lat + h }));
-
-  test('any corpus, any tile, any skip: the same bodies in the same order, summarized the same', async () => {
-    // Rows missing on purpose: the corpus before the backfill reaches it.
-    offAudit();
-    await fc.assert(
-      fc.asyncProperty(
-        fc.array(spec, { minLength: 1, maxLength: 36 }),
-        fc.array(tile, { minLength: 1, maxLength: 4 }),
-        fc.array(fc.nat(), { maxLength: 6 }),
-        async (specs, tiles, skipAt) => {
-          const t = harness();
-          const ids = await seed(t, specs);
-          const skip = skipAt.map((k) => ids[k % ids.length] as Id<'waterBodies'>);
-          for (const box of tiles) {
-            expect(await candidates(t, box, skip)).toEqual(await reference(t, box, skip));
-          }
-        },
-      ),
-      { numRuns: 40 },
-    );
-  });
-
-  test('the edges, each named', async () => {
-    offAudit();
-    const t = harness();
-    const at = (lng: number, lat: number): [number, number] => [lng, lat];
-    const ids = await seed(t, [
-      // Fifteen equal ranks in one tile: the limit's edge, ties broken by id.
-      ...Array.from({ length: 15 }, (_, k) => ({
-        at: at(-72 + k * 0.0004, 44),
-        r: [0.0001, 0.0001] as [number, number],
-        n: 6,
-        zoom: 12,
-        score: 0.5,
-        standing: 'listed' as const,
-        rowless: k % 4 === 0,
-      })),
-      // A giant across many cells whose box meets the tile, and one whose box misses it.
-      { at: at(-71.9, 44.1), r: [0.2, 0.2], n: 2_000, zoom: 6, score: 1, standing: 'listed' },
-      { at: at(-71.6, 44.3), r: [0.29, 0.29], n: 2_000, zoom: 6, score: 1, standing: 'listed' },
-      // Unlisted: one cleanly, one with cell rows left behind; and a removed body, which lists.
-      { at: at(-72.001, 44), r: [0.0002, 0.0002], n: 6, zoom: 8, standing: 'unlisted' },
-      { at: at(-72.002, 44), r: [0.0002, 0.0002], n: 6, zoom: 8, standing: 'drift' },
-      {
-        at: at(-72.003, 44),
-        r: [0.0002, 0.0002],
-        n: 6,
-        zoom: 8,
-        standing: 'listed',
-        removed: true,
-      },
-    ]);
-    const box = { minLng: -72.0035, maxLng: -71.993, minLat: 43.999, maxLat: 44.001 };
-    for (const skip of [[], [ids[0] as Id<'waterBodies'>, ids[15] as Id<'waterBodies'>]]) {
-      const now = await candidates(t, box, skip);
-      expect(now).toEqual(await reference(t, box, skip));
-      expect(now.truncated).toBe(true);
-    }
-    const all = await candidates(t, box, []);
-    expect(all.bodies).toHaveLength(TILE_LIMIT);
-    expect(all.bodies.map((b) => b.id)).toContain(ids[15]);
-    expect(all.bodies.map((b) => b.id)).not.toContain(ids[16]);
-    expect(all.bodies.map((b) => b.id)).not.toContain(ids[17]);
-    expect(all.bodies.map((b) => b.id)).not.toContain(ids[18]);
-    expect(all.bodies.map((b) => b.id)).toContain(ids[19]);
-    // A whole-enough giant is `whole`; its ring is the kept one.
-    expect(all.bodies.find((b) => b.id === ids[15])).toMatchObject({ whole: true });
-  });
-
-  test('a row read in place of the body: none of the body is read where a row exists', async () => {
-    offAudit();
-    const t = harness();
-    const specs: Spec[] = Array.from({ length: 6 }, (_, k) => ({
-      at: [-72 + k * 0.001, 44],
-      r: [0.0004, 0.0004],
-      n: 8,
-      zoom: 10,
-      standing: 'listed',
-      rowless: k < 2,
-    }));
-    await seed(t, specs);
-    const box = { minLng: -72.01, maxLng: -71.99, minLat: 43.99, maxLat: 44.01 };
-    const got = await t.run((ctx) => bodyShapesCoveringBox(ctx, box, { limit: TILE_LIMIT }));
-    expect(got.shapes).toHaveLength(6);
-    expect(got.fromBodies).toBe(2);
-  });
-
-  test('a body gone under a cell row left behind is no candidate, as before', async () => {
-    offAudit();
-    const t = harness();
-    const [gone] = await seed(t, [
-      { at: [-72, 44], r: [0.001, 0.001], n: 8, zoom: 10, standing: 'listed', rowless: true },
-    ]);
-    await t.run((ctx) => ctx.db.delete(gone as Id<'waterBodies'>));
-    const box = { minLng: -72.01, maxLng: -71.99, minLat: 43.99, maxLat: 44.01 };
-    expect(await candidates(t, box, [])).toEqual(await reference(t, box, []));
-    expect((await candidates(t, box, [])).bodies).toEqual([]);
-  });
-});
-
 describe('the one writer', () => {
   test('inserts, leaves alone, patches, removes, and folds two rows into one', async () => {
     const t = harness();
@@ -320,8 +147,10 @@ describe('the one writer', () => {
     expect(await sync(body)).toBe('same');
     expect(await sync({ ...body, name: 'Renamed' })).toBe('patched');
     expect((await rows())[0]?.name).toBe('Renamed');
-    expect(await sync({ ...body, displayScore: 0.75 })).toBe('patched');
-    expect((await rows())[0]).toMatchObject({ name: 'Pond 0', prominence: 0.75 });
+    expect(await sync(body)).toBe('patched');
+    // No score moves a row (the prominence the old search ranked by went with it, Ma213).
+    const rescored: Doc<'waterBodies'> = { ...body, displayScore: 0.75 };
+    expect(await sync(rescored)).toBe('same');
     expect(await sync(null)).toBe('deleted');
     expect(await rows()).toEqual([]);
     expect(await sync(null)).toBe('same');
@@ -358,14 +187,12 @@ describe('the one writer', () => {
   test('a shape compares field by field: every field moves it', () => {
     const base = shapeOf({
       name: 'A',
-      displayScore: 0.5,
       polygon: ring(-72, 44, 0.01, 0.01, 8) as never,
       bbox: { minLng: -72.01, maxLng: -71.99, minLat: 43.99, maxLat: 44.01 },
     });
     expect(sameShape(base, { ...base })).toBe(true);
     const moved: Partial<typeof base>[] = [
       { name: 'B' },
-      { prominence: 0.6 },
       { bbox: { ...base.bbox, minLat: 43.98 } },
       { bbox: { ...base.bbox, minLng: -72.02 } },
       { bbox: { ...base.bbox, maxLat: 44.02 } },
@@ -377,8 +204,7 @@ describe('the one writer', () => {
       { ring: base.ring.map((p, i) => (i === 2 ? [p[0] as number] : p)) },
     ];
     for (const m of moved) expect(sameShape(base, { ...base, ...m })).toBe(false);
-    const unscored = { name: 'A', polygon: ring(0, 0, 1, 1, 4) as never, bbox: base.bbox };
-    expect(shapeOf(unscored).prominence).toBe(0);
+    expect(base).not.toHaveProperty('prominence');
   });
 });
 
@@ -437,57 +263,27 @@ describe('the drift repair mends a row from the body it reads anyway', () => {
   });
 });
 
-describe('a computation that finds a row behind its body mends it', () => {
-  test('the attempt fails as a moved candidate always did; the next one reads the body as it is', async () => {
-    const t = harness();
-    const [a, b] = await seed(t, [
-      { at: [-72, 44], r: [0.01, 0.01], n: 32, zoom: 8, score: 1, standing: 'listed' },
-      { at: [-72 + 0.0201, 44], r: [0.0101, 0.01], n: 32, zoom: 8, score: 0.5, standing: 'listed' },
-    ]);
-    const ids = [a, b] as Id<'waterBodies'>[];
-    await t.run((ctx) => markGeoStale(ctx, ids));
-    await t.action(internal.bodyGeo.computeDue, {});
-    // A's outline redrawn bare — its row left behind, as a writer that missed the shape would leave it.
-    await t.run(async (ctx) => {
-      await ctx.db.patch(ids[0] as Id<'waterBodies'>, { polygon: ring(-72, 44, 0.01, 0.01, 33) });
-      await markGeoStale(ctx, [ids[1] as Id<'waterBodies'>]);
-    });
-    vi.setSystemTime(NOW + 1_000);
-    const failed = await t.action(internal.bodyGeo.computeDue, {});
-    expect(failed.failed).toBe(1);
-    const mended = await t.run(async (ctx) => {
-      const row = await shapeRowOf(ctx, ids[0] as Id<'waterBodies'>);
-      const body = await ctx.db.get(ids[0] as Id<'waterBodies'>);
-      return row !== null && body !== null && sameShape(shapeOfRow(row), shapeOf(body));
-    });
-    expect(mended).toBe(true);
-    vi.setSystemTime(NOW + 10 * 60_000);
-    await t.run((ctx) => markGeoStale(ctx, [ids[1] as Id<'waterBodies'>]));
-    const next = await t.action(internal.bodyGeo.computeDue, {});
-    expect(next.failed).toBe(0);
-    const facts = await t.run((ctx) =>
-      ctx.db
-        .query('bodyGeoFacts')
-        .withIndex('by_body', (q) => q.eq('waterBodyId', ids[1] as Id<'waterBodies'>))
-        .first(),
-    );
-    expect(facts?.neighbors?.map((n) => n.waterBodyId)).toEqual([ids[0]]);
-  });
-
+describe('the mend a computation asks for', () => {
+  // The geo search's own cases — a stamp moved between its reads, a tested candidate with no row —
+  // are `geoSearch.test`'s.
   test('the read-only check fails on a row behind its body and leaves it there to be seen', async () => {
     const t = harness();
     const [a, b] = (await seed(t, [
       { at: [-72, 44], r: [0.01, 0.01], n: 32, zoom: 8, score: 1, standing: 'listed' },
       { at: [-72 + 0.0201, 44], r: [0.0101, 0.01], n: 32, zoom: 8, score: 0.5, standing: 'listed' },
     ])) as [Id<'waterBodies'>, Id<'waterBodies'>];
-    // A's outline redrawn bare — its row left behind, as a writer that missed the shape would leave it.
-    await t.run((ctx) => ctx.db.patch(a, { polygon: ring(-72, 44, 0.01, 0.01, 33) }));
     const inStep = () =>
       t.run(async (ctx) => {
         const row = await shapeRowOf(ctx, a);
         const body = await ctx.db.get(a);
         return row !== null && body !== null && sameShape(shapeOfRow(row), shapeOf(body));
       });
+    // In step, the check reads A as B's neighbor.
+    const [fine] = await t.action(internal.bodyGeo.checkStored, { waterBodyIds: [b] });
+    expect(fine?.status).toBe('not computed');
+    // A's outline redrawn bare — its shape row and outline rows left behind together, as a writer that
+    // skipped the one writer would leave them, so the two still agree with each other.
+    await t.run((ctx) => ctx.db.patch(a, { polygon: ring(-72, 44, 0.01, 0.01, 33) }));
     await expect(t.action(internal.bodyGeo.checkStored, { waterBodyIds: [b] })).rejects.toThrow(
       /a candidate moved/,
     );
