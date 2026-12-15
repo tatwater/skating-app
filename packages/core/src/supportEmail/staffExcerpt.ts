@@ -14,16 +14,17 @@
  *    not spaced: `evil\u200b.com` and `evil\ufe0f.com` must not survive as two harmless halves.
  * 3. Every run of at least {@link PHONE_DIGITS_MIN} digits separated only by spaces, hyphens, dots,
  *    parentheses or slashes (full-width ones too), with an optional leading `+`, becomes
- *    {@link EXCERPT_NUMBER} (a number spans words, so this reads the whole text). Two runs are left
- *    as typed, since when something happened matters on a safety ticket: exactly a calendar date
- *    (`2026-12-15`, `(12/15/2026)`), and exactly a date, a space and an hour from 0 to 23 with a
- *    colon and two digits right after it, a timestamp's (`2026-12-15 08:30`), when those minutes
- *    stay as typed themselves. Any other digits beside a date make one number with it, as a phone
- *    reads them: `2026-12-15 555-1234` is a number, and `08:30 2026-12-15` reads `08:[number]`.
- *    Then each space-separated word is checked twice, on its compatibility form (NFKC, lowercased,
- *    so full-width `ｅｖｉｌ．ｃｏｍ` reads as `evil.com`) and on that form with every combining mark
- *    taken off (so `evil.c\u0332om` reads as `evil.com`, while Devanagari's `कॉम`, whose marks are
- *    its spelling, still matches as written). It
+ *    {@link EXCERPT_NUMBER} (a number spans words, so this reads the whole text). A run is left as
+ *    typed when it is exactly a calendar date, judged with its trailing separators off and one
+ *    leading parenthesis set aside, since when something happened matters on a safety ticket: with
+ *    slashes, one- or two-digit fields (`1/5/2026`, `(12/15/2026)`, `2026/12/01`); with dashes or
+ *    dots, a two-digit month and day (`2026-12-15`, `15.12.2026`), as `2026-12-1` is seven digits.
+ *    Any other digits beside a date are judged as one number with it: `2026-12-15 555-1234` is a
+ *    number, and so is `2026-12-15 08` in `2026-12-15 08:30` (`[number]:30`). Then each
+ *    space-separated word is checked twice, on its compatibility form (NFKC, lowercased, so
+ *    full-width `ｅｖｉｌ．ｃｏｍ` reads as `evil.com`) and on that form with every combining mark taken
+ *    off (so `evil.c\u0332om` reads as `evil.com`, while Devanagari's `कॉम`, whose marks are its
+ *    spelling, still matches as written). It
  *    becomes {@link EXCERPT_LINK} when it holds `://` or `www.`, a dotted IPv4 address, or a host —
  *    labels joined by dots (`.`, or the ideographic `。`) — with a label after a non-empty one that
  *    is a registered top-level domain ({@link TOP_LEVEL_DOMAINS}, IANA's list as of its recorded
@@ -41,7 +42,8 @@
  *    and ends in `…` — so the whole excerpt is never longer than the cap, and running it again
  *    changes nothing. A cut inside a word backs up to the word before when the word is short; a long
  *    word is kept cut, and checked again in case cutting made it link-shaped, and its numbers are
- *    judged again (a date cut short, `15.12.202`, is seven digits and no date).
+ *    judged again: a date cut short (`15.12.202`) is seven digits, and a run the cut went through
+ *    is never a date (`2026/12/1` would be the wrong day).
  * 5. Nothing left: {@link EXCERPT_EMPTY}.
  *
  * The character boundary is a rule, not `Intl.Segmenter` (which the Convex runtime is not promised

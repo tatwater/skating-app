@@ -1741,19 +1741,22 @@ email alert for answers, no sort control):
     false positives are accepted: coordinates (`44.475900, -73.212100` reads
     `[number], -[number]`), order numbers, long version strings (`v1.2.3.4.5.6.7`), and a time just
     before a number (`12:30 555-1234` reads `12:[number]`). Fewer digits stay as written: `v1.2`,
-    `3 km`, `2026`, `12:30`, `555-123`. Two runs stay as typed, each judged with its trailing
-    separators off and one leading parenthesis set aside. One is exactly a calendar date (a year
-    from 1900 to 2099, a month and a day, one of `-`, `/` or `.` between them both times), so
-    `2026-12-15`, `(12/15/2026)` and `15.12.2026` survive. The other is exactly a date, a space and
-    an hour from 0 to 23, with a colon and two-digit minutes right after it that stay as typed
-    themselves: the timestamp in `on 2026-12-15 08:30 we went`. Any other digits beside a date make
-    one number with it, as a phone reads them: `2026-12-15 555-1234`, `555 2026-12-15 1234` and
-    `+1 30 12.15.2026` (which dials as +1 301-215-2026) read `[number]`, and `08:30 2026-12-15`
-    reads `08:[number]`. (A first build split a run at a date and judged each side alone; the
-    final review found that a date and the short groups beside it can still dial, and it went.)
-    A lone dashed or dotted date such as `2026-12-15` is eight digits, and a phone that treats
-    eight digits as a possible number (Android, where eight-digit numbers exist) may offer to dial
-    it: accepted, for the sake of reading when something happened.
+    `3 km`, `2026`, `12:30`, `555-123`. A run stays as typed when it is exactly a calendar date,
+    judged with its trailing separators off and one leading parenthesis set aside: a year from 1900
+    to 2099, one field 1–12 and the other 1–31, one separator both times, and either slashes, with
+    one- or two-digit fields (`1/5/2026`, `(12/15/2026)`, `2026/12/01`), or dashes or dots, with a
+    two-digit month and day (`2026-12-15`, `15.12.2026`, `2026.12.15`). `2026-12-1`, `2026-1-15`,
+    `1-12-2026` and `1.12.2026` are seven digits and read `[number]`. Any other digits beside a date
+    are judged as one number with it: `2026-12-15 555-1234`, `555 2026-12-15 1234` and
+    `+1 30 12.15.2026` (the digits of +1 301-215-2026) read `[number]`, `2026-12-15 08:30` reads
+    `[number]:30`, and `08:30 2026-12-15` reads `08:[number]`; `2026-12-15T08:30:12Z` stays, as the
+    `T` ends the run. When a long word is cut inside a run, that run is never a date, so the cut
+    can't show a wrong day. (Two other shapes were built and removed: a splitter that judged each
+    side of a date alone, and a date-and-hour exception for `2026-12-15 08:30`. The review kept
+    finding shapes of each that a phone dials.) A slash date is not a number to a phone; a dashed or
+    dotted date such as `2026-12-15` is eight digits, and a phone that treats eight digits as a
+    possible number (Android, where eight-digit numbers exist) may offer to dial it: accepted, for
+    the sake of reading when something happened.
   - *Chinese and Japanese text.* Sentences ending in `。` or `．`, and one with a Latin filename in
     it, pass through as typed, while `例子。中国` becomes "[link]". One false positive is accepted:
     `ありがとう。みんな。` becomes "[link]", because `みんな` is a registered ending.

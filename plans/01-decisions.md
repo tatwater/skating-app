@@ -12180,11 +12180,11 @@ every control, format and default-ignorable character (bidi overrides, zero-widt
 variation selectors, fillers: anything drawn as nothing); replaces with **[number]** every run of
 seven or more digits separated only by spaces, hyphens, dots, parentheses or slashes (a phone
 number, and accepted with it coordinates, order numbers and long version strings), but leaves a
-run as typed when it is exactly a calendar date with a four-digit year (`2026-12-15`,
-`15.12.2026`), or exactly a date and an hour from 0 to 23 with the time's colon and two-digit
-minutes right after it, the minutes themselves left as typed (`2026-12-15 08:30`), since when
-something happened matters on a safety ticket (any other digits beside a date make one number with
-it, as a phone reads them: `2026-12-15 555-1234` and `08:30 2026-12-15` are still replaced);
+run as typed when it is exactly a calendar date with a four-digit year from 1900 to 2099: with
+slashes, one- or two-digit fields (`1/5/2026`, `12/15/2026`), and with dashes or dots, a two-digit
+month and day (`2026-12-15`, `15.12.2026`; `2026-12-1` is seven digits and replaced), since when
+something happened matters on a safety ticket (any other digits beside a date are judged as one
+number with it: `2026-12-15 555-1234` is replaced, and `2026-12-15 08:30` reads `[number]:30`);
 replaces with
 **[link]** every word holding `://`, `www.`, an IPv4 address, or a host whose ending is on the
 list of registered top-level domains (IANA's root-zone list, as of the version the module records;
@@ -12198,12 +12198,12 @@ that is not an ASCII letter, digit or hyphen (`evil.comを`, `evil.ruприве�
 link, while `evil.com-x` and `evil.com1` stay, as a hyphen or a digit goes on with the label; and so
 is another script's ending followed by an ASCII letter or digit (`пример.рфtest`). The cost is
 accepted: `Sjön.Björn` and `eis.Größe` read **[link]** too (`.bj` and `.gr` are endings), as
-`lake.It's` does. A line between two other scripts is not read (`пример.рф漢` stays as typed). A lone
-dashed or dotted date such as `2026-12-15` is eight digits, and a phone that treats eight digits as
-a possible number (Android, where eight-digit numbers exist) may offer to dial it: accepted, for the
-sake of reading when something happened. Nothing left reads "No text to quote.", in our voice rather
-than quoted. Running it on its own output changes nothing. It runs in the mutation, so a scheduled
-email's arguments only ever hold cleaned text.
+`lake.It's` does. A line between two other scripts is not read (`пример.рф漢` stays as typed). A
+slash date is not a number to a phone; a dashed or dotted date such as `2026-12-15` is eight digits,
+and a phone that treats eight digits as a possible number (Android, where eight-digit numbers exist)
+may offer to dial it: accepted, for the sake of reading when something happened. Nothing left reads
+"No text to quote.", in our voice rather than quoted. Running it on its own output changes nothing.
+It runs in the mutation, so a scheduled email's arguments only ever hold cleaned text.
 
 **What it costs:** a copy of up to 200 characters of what a person wrote sits in every staff
 member's mailbox (or the operator address), outside Gli. The July erase (D434) and account deletion
