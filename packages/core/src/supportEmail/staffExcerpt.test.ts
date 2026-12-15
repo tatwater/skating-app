@@ -301,16 +301,19 @@ describe('the work is bounded', () => {
 
   const MS = 20;
   it.each([
-    ['ASCII', 'x'],
-    ['Cyrillic', 'ж'],
-    ['CJK', '冰'],
-    ['dots', '.'],
-    ['@', '@'],
-    ['digits', '7'],
-    ['labels and dots', 'a.b'],
-  ])(`a 200,000-unit word of %s takes under ${MS} ms`, (_, ch) => {
-    for (const n of [200, 2000, 200_000]) {
-      const word = ch.repeat(Math.ceil(n / ch.length)).slice(0, n);
+    ['ASCII', '', 'x'],
+    ['Cyrillic', '', 'ж'],
+    ['CJK', '', '冰'],
+    ['dots', '', '.'],
+    ['@', '', '@'],
+    ['digits', '', '7'],
+    ['labels and dots', '', 'a.b'],
+    // One character as long as the word: the cut can't end it, so it must stop scanning at the cap.
+    ['one letter and its combining marks', 'a', '\u0301'],
+    ['one letter and skin-tone modifiers', 'a', '\u{1f3fd}'],
+  ])(`a 5,000,000-unit word of %s takes under ${MS} ms`, (_, lead, ch) => {
+    for (const n of [200, 2000, 200_000, 1_000_000, 5_000_000]) {
+      const word = (lead + ch.repeat(Math.ceil(n / ch.length))).slice(0, n);
       staffExcerpt(word);
       const t0 = performance.now();
       staffExcerpt(word);

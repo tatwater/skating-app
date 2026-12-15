@@ -1723,8 +1723,10 @@ email alert for answers, no sort control):
     pattern after that is linear. Where 512 comes from: 199 units are shown; the cut judges the word
     it falls in as a whole, and the longest word a mail program still links is a host name, at most
     253 units (DNS's own limit), which makes 452; another 60 units cover the whitespace and unseen
-    characters that cleaning removes ahead of the cut. A 200,000-unit single word of any kind now
-    takes under 0.2 ms.
+    characters that cleaning removes ahead of the cut. A single word of up to 1,000,000 units now
+    takes under 0.15 ms in every shape measured: ASCII, Cyrillic, CJK, dots, `@`, digits, and one
+    letter followed by combining marks or skin-tone modifiers. The last two took 22 ms and 18 ms at
+    1,000,000 until the cut stopped scanning at the cap.
   - *Phone numbers reached staff mailboxes*, where a phone or a mail app turns them into a call.
     Now any run of seven or more digits, separated only by spaces, hyphens, dots, parentheses or
     slashes (full-width ones too), with an optional leading `+`, becomes "[number]", and so does a

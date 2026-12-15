@@ -46,8 +46,9 @@ export const STAFF_EXCERPT_MAX = 200;
 
 /**
  * **How much of a stored text the excerpt ever reads**, in UTF-16 units: the bound on its work, so a
- * stranger's 20,000-character word costs what a 512-character one does (every step after it is
- * linear in it, too). Derived from what the cut can show and needs: the excerpt shows at most
+ * stranger's 1,000,000-unit word costs what a 512-unit one does — one letter with a million marks
+ * after it included, as the cut stops scanning at the cap — and every step after it is linear in
+ * it. Derived from what the cut can show and needs: the excerpt shows at most
  * {@link STAFF_EXCERPT_MAX} − 1 = 199 units, and the cut judges the word it falls in whole; the
  * longest word that is still something a mail program links is a host name, at most 253 units
  * (DNS's own limit), so 199 + 253 = 452, and 60 units of headroom for the whitespace and unseen
@@ -230,15 +231,14 @@ export function cutAtCharacter(s: string, max: number): string {
   // Starts of characters, by the rule: a code point that extends the one before is not one.
   let end = 0;
   let regionalRun = 0;
-  for (let i = 0; i < s.length; ) {
+  // Past the cap nothing can end the prefix, so the scan stops there however long the character it
+  // is in: `a` and a million marks costs what `a` and 512 do.
+  for (let i = 0; i <= max; ) {
     const cp = s.codePointAt(i) as number;
     const width = cp > 0xffff ? 2 : 1;
     const startsOne = i === 0 || !(extendsBefore(cp) || (isRegional(cp) && regionalRun % 2 === 1));
     regionalRun = isRegional(cp) ? regionalRun + 1 : 0;
-    if (startsOne) {
-      if (i > max) break;
-      end = i;
-    }
+    if (startsOne) end = i;
     i += width;
   }
   // One character longer than the cap (a mark-laden giant): cut it between code points instead.
