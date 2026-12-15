@@ -179,6 +179,9 @@ const DIALS = /(?:^|[^\p{L}\p{N}])(?:tel|sms|callto):/u;
  */
 const PHONE_RUN = /[+\uff0b]?[\p{Nd}(\uff08][\p{Nd} \p{Pd}.()/\uff0e\uff08\uff09\uff0f]*/gu;
 
+/** More of a digit run, read from where a cut fell: whether the cut went through one. */
+const RUN_GOES_ON = /[\p{Nd} \p{Pd}.()/\uff0e\uff08\uff09\uff0f]*\p{Nd}/uy;
+
 /** An IPv4 address on its own: a link, not a number. */
 const IPV4_ONLY = /^\d{1,3}(?:\.\d{1,3}){3}$/u;
 
@@ -226,12 +229,13 @@ const CLOSE_PAREN = /[)\uff09]/u;
  * digits beside it (`2026-12-15 555-1234`, `2026-12-15 08:30`), and a time just before a number
  * (`12:30 555-1234`, whose `30 555-1234` is one run).
  */
-function replaceNumbers(text: string): string {
-  return text.replace(PHONE_RUN, (run) => {
+function replaceNumbers(text: string, lastRunCut = false): string {
+  return text.replace(PHONE_RUN, (run: string, at: number) => {
     let end = run.length;
     while (end > 0 && !/\p{Nd}/u.test(run[end - 1] as string)) end -= 1;
     const opened = OPEN_PAREN.test(run) ? 1 : 0;
-    if (isCalendarDate(run.slice(opened, end))) return run;
+    const cut = lastRunCut && at + run.length === text.length;
+    if (!cut && isCalendarDate(run.slice(opened, end))) return run;
     // A leading parenthesis with no closing one inside the number is the sentence's, not its.
     const start = opened === 1 && !CLOSE_PAREN.test(run.slice(0, end)) ? 1 : 0;
     const digits = run.slice(start, end);
@@ -305,14 +309,17 @@ export function cutAtCharacter(s: string, max: number): string {
 /** Rule 4: cut to the cap less the ellipsis, end on a word when that is cheap, add the ellipsis. */
 function cutExcerpt(text: string): string {
   let head = cutAtCharacter(text, STAFF_EXCERPT_MAX - ELLIPSIS.length);
+  const cutAt = head.length;
   if (text[head.length] !== ' ') {
     const space = head.lastIndexOf(' ');
     const partial = head.slice(space + 1);
     if (space >= 0 && partial.length <= WORD_BACKUP) head = head.slice(0, space);
     else head = head.slice(0, space + 1) + wordOut(partial);
   }
-  // A long word cut inside a date (`…15.12.202`) is seven digits that are no date: judge again.
-  head = replaceNumbers(head);
+  // A long word cut inside a date (`…15.12.202`) is seven digits that are no date: judge again,
+  // and a run the cut went through is no date at all, however it reads (`…2026/12/1` is no day).
+  RUN_GOES_ON.lastIndex = cutAt;
+  head = replaceNumbers(head, head.length === cutAt && RUN_GOES_ON.test(text));
   return `${head.trimEnd()}${ELLIPSIS}`;
 }
 

@@ -151,6 +151,21 @@ describe('staffExcerpt', () => {
     );
   });
 
+  it('never reads a date in a run the cut went through: what is left may be a wrong day', () => {
+    // Cut after `2026/12/1`, the run still reads as a date, of the wrong day: it is a number.
+    expect(staffExcerpt(`${'z'.repeat(190)}2026/12/15 more`)).toBe(
+      `${'z'.repeat(190)}${EXCERPT_NUMBER}…`,
+    );
+    expect(staffExcerpt(`${'z'.repeat(190)}2026-12-15 more`)).toBe(
+      `${'z'.repeat(190)}${EXCERPT_NUMBER}…`,
+    );
+    // A cut that falls just after a whole date leaves it whole: it stays.
+    expect(staffExcerpt(`${'z'.repeat(189)}2026/12/15 more`)).toBe(`${'z'.repeat(189)}2026/12/15…`);
+    // A date wholly inside the kept part of a cut word stays.
+    const word = `${'z'.repeat(170)}2026/12/15${'z'.repeat(40)}`;
+    expect(staffExcerpt(word)).toBe(`${word.slice(0, 199)}…`);
+  });
+
   it('replaces before it cuts, so a placeholder can push a text over the cap', () => {
     const out = staffExcerpt(`${'a@b '.repeat(50)}`);
     expect(out.length).toBeLessThanOrEqual(STAFF_EXCERPT_MAX);
