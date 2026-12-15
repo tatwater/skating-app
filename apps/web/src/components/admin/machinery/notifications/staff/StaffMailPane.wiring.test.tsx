@@ -263,7 +263,17 @@ describe('the detail', () => {
       expect.objectContaining({ title: W.READ_FAILED, tone: 'bad' }),
     );
     expect(options()).toHaveLength(STAFF_MAIL.mail.length);
-    expect(slot('staff-none')).toHaveTextContent(W.NOT_IN_LIST);
+    // A read that couldn't answer is never drawn as a record that isn't there.
+    expect(document.body).not.toHaveTextContent(W.NOT_IN_LIST);
+    expect(document.querySelector('[data-slot="staff-detail"]')).toBeNull();
+  });
+
+  it('a record the list doesn’t hold is not called missing while its own read is still loading', () => {
+    h.answers['machineryNotifications:staffMailRecord'] = () => undefined;
+    mount('k57notinthelist');
+    expect(options()).toHaveLength(STAFF_MAIL.mail.length);
+    expect(document.body).not.toHaveTextContent(W.NOT_IN_LIST);
+    expect(document.querySelector('[data-slot="staff-detail"]')).toBeNull();
   });
 
   it('Esc in the detail goes back to the list', () => {

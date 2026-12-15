@@ -81,6 +81,7 @@ export function StaffMailPane({ selected, onSelect }: StaffMailPaneProps): React
       status={failed || !canRead ? 'failed' : asked === undefined ? 'loading' : 'view'}
       read={shown}
       selected={selected}
+      recordPending={selected !== undefined && (recordFailed || record === undefined)}
       onSelect={onSelect}
       onLink={onLink}
       now={clock}

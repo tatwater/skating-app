@@ -49,6 +49,12 @@ export type StaffMailViewProps = {
   read: StaffMailRead | undefined;
   /** The URL's `mail`, or none: the newest. */
   selected: string | undefined;
+  /**
+   * The selected record's own read hasn't answered — loading, or failed (its toast is the wired
+   * pane's): a selected record the list doesn't hold isn't called missing, and the detail stays
+   * blank, until that read says it found none.
+   */
+  recordPending?: boolean;
   onSelect: (id: string) => void;
   /** A link pressed (the wired pane navigates). */
   onLink: (link: StaffLink) => void;
@@ -90,6 +96,7 @@ export function StaffMailView({
   status,
   read,
   selected,
+  recordPending = false,
   onSelect,
   onLink,
   now,
@@ -208,7 +215,7 @@ export function StaffMailView({
             </Button>
           </div>
         )}
-        {status !== 'view' ? null : shown.missing ? (
+        {status !== 'view' || (shown.missing && recordPending) ? null : shown.missing ? (
           <Nothing title={W.NOT_IN_LIST} hint={W.NOT_IN_LIST_HINT} />
         ) : shown.row === null ? (
           <Nothing title={W.NOTHING_OPEN} />
