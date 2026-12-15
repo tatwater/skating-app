@@ -387,6 +387,11 @@ function Facts({ rows }: { rows: Extract<HudBlock, { kind: 'facts' }>['rows'] })
                   : sans(15, 20, row.tone === 'safety' ? { fontWeight: 600 } : {})),
                 color: row.tone === 'safety' ? P.bad : row.strike ? P.fg3 : P.fg1,
                 verticalAlign: 'top',
+                // A full ID (a Clerk user, a storage key) is one long word: let it break rather than
+                // widen the card past a phone. `anywhere` also shrinks the cell's min-content width,
+                // which a table's layout reads; `break-word` is the same for older WebKit.
+                overflowWrap: 'anywhere',
+                wordBreak: 'break-word',
                 paddingTop: 10,
                 paddingBottom: 10,
                 borderTop: edge,

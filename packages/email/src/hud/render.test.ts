@@ -254,6 +254,22 @@ describe('on a phone', () => {
     // Between a phone and the card's width, the photos shrink too (three at full size don't fit).
     expect(html).toMatch(/@media \(max-width:620px\)\{[^}]*\}\.gl-thumb\{width:120px/);
   });
+
+  it('lets a fact’s long ID break rather than widen the card', async () => {
+    const id = 'user_2xQ9vLm4KpR7tYw3NcB8hJd6FsGz1Ae5';
+    const { html } = await render({
+      subject: 's',
+      preview: 'p',
+      channel: 'C',
+      meta: [],
+      title: 't',
+      blocks: [{ kind: 'facts', rows: [{ label: 'Clerk user', value: id, mono: true, sub: id }] }],
+      footer: { text: 'f' },
+    });
+    const cell = html.match(/<td class="gl-line gl-fg1" style="([^"]*)">[^<]*user_2x/);
+    expect(cell?.[1]).toContain('overflow-wrap:anywhere');
+    expect(cell?.[1]).toContain('word-break:break-word');
+  });
 });
 
 describe('a lake shown in part, and the terms in plain text', () => {
