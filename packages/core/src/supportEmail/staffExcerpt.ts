@@ -25,7 +25,9 @@
  *    version): `example.com/win`, `(example.co.uk)`, `пример.рф`, and `example.com.` with its
  *    sentence dot. A label is also read where a mail program's link could end inside it, at the
  *    line between ASCII and the rest: by its leading ASCII letters, digits and hyphens when
- *    anything at all follows them (`evil.comを`, `evil.ruпривет`, `evil.comé`). It becomes
+ *    anything at all follows them (`evil.comを`, `evil.ruпривет`, `evil.comé`), and by its leading
+ *    run of other characters when an ASCII letter or digit follows it (`пример.рфtest`). A line
+ *    between two other scripts is not read (`пример.рф漢` stays): a known limit. It becomes
  *    {@link EXCERPT_ADDRESS} when it holds an `@`, and {@link EXCERPT_NUMBER} when it starts
  *    `tel:`, `sms:` or `callto:`. The whole word goes, punctuation and all. Only the list decides
  *    an ending: `index.html`, `e.g.`, `v1.2` and `Mr.Müller` stay, while `file.zip`, `lake.It's`
@@ -113,14 +115,22 @@ const BARE_TOP_LEVEL_DOMAINS: ReadonlySet<string> = new Set([...TOP_LEVEL_DOMAIN
 /** A label's leading run of ASCII letters, digits and hyphens. */
 const ASCII_HEAD = /^[a-z0-9-]+/u;
 
+/** A label's leading run of anything but ASCII: another script's letters, marks and digits. */
+const OTHER_HEAD = /^[^\0-\x7f]+/u;
+
 /**
- * Whether one label is a listed ending, read where a mail program's link could end: as a whole, or
- * by its ASCII head when anything at all follows it (`comを`, `ruпривет`, `comé`, `bjön` as `bj`).
+ * Whether one label is a listed ending, read where a mail program's link could end, at the
+ * boundary between ASCII and the rest: as a whole; by its ASCII head when anything at all follows
+ * it (`comを`, `ruпривет`, `comé`, `bjön` as `bj`); or by its non-ASCII head when an ASCII letter or
+ * digit follows it (`рфtest` as `рф`). A boundary between two other scripts is not read (`рф漢`
+ * stays whole): a known limit.
  */
 function listedLabel(label: string, endings: ReadonlySet<string>): boolean {
   if (endings.has(label)) return true;
-  const head = ASCII_HEAD.exec(label)?.[0];
-  return head !== undefined && head.length < label.length && endings.has(head);
+  const ascii = ASCII_HEAD.exec(label)?.[0];
+  if (ascii !== undefined) return ascii.length < label.length && endings.has(ascii);
+  const other = OTHER_HEAD.exec(label)?.[0];
+  return other !== undefined && /^[a-z0-9]/u.test(label.slice(other.length)) && endings.has(other);
 }
 
 /**

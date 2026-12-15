@@ -12190,9 +12190,11 @@ compatibility form, and that form with its combining marks taken off, so full-wi
 mark slipped into an ending don't get past; and cuts to **200 characters**, its ellipsis included,
 never inside a character. An ending also counts where a mail program's link could end inside a
 word, at the line between ASCII and the rest: an ASCII ending followed by anything at all
-(`evil.comを`, `evil.ruпривет`, `evil.comé`) is still a link. The cost is accepted: `Sjön.Björn`
-and `eis.Größe` read **[link]** too (`.bj` and `.gr` are endings), as `lake.It's` does. Nothing left
-reads "No text to quote.", in our voice rather than quoted. Running it on its own output changes
+(`evil.comを`, `evil.ruпривет`, `evil.comé`) is still a link, and so is another script's ending
+followed by an ASCII letter or digit (`пример.рфtest`). The cost is accepted: `Sjön.Björn` and
+`eis.Größe` read **[link]** too (`.bj` and `.gr` are endings), as `lake.It's` does. A line between
+two other scripts is not read (`пример.рф漢` stays as typed). Nothing left reads
+"No text to quote.", in our voice rather than quoted. Running it on its own output changes
 nothing. It runs in the mutation, so a scheduled email's arguments only ever hold cleaned text.
 
 **What it costs:** a copy of up to 200 characters of what a person wrote sits in every staff

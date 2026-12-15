@@ -237,6 +237,26 @@ describe('an ending followed straight on by anything still reads as an ending', 
     },
   );
 
+  it.each(['пример.рфtest', 'пример.рф1', 'x.中国abc'])(
+    '%s is a link: an ending in another script runs straight into ASCII',
+    (word) => {
+      expect(staffExcerpt(word)).toBe(EXCERPT_LINK);
+    },
+  );
+
+  it('a mark inside another script’s ending doesn’t hide it: the bare head still reads it', () => {
+    expect(staffExcerpt('пример.р\u0332фtest')).toBe(EXCERPT_LINK);
+  });
+
+  it('known limit: a boundary between two other scripts is not read', () => {
+    expect(TOP_LEVEL_DOMAINS.has('рф')).toBe(true);
+    expect(staffExcerpt('пример.рф漢')).toBe('пример.рф漢');
+  });
+
+  it('a hyphen after another script’s ending goes on with the label, as it does after ASCII', () => {
+    expect(staffExcerpt('пример.рф-test')).toBe('пример.рф-test');
+  });
+
   it('a dot with nothing before it starts no host, whatever follows', () => {
     expect(staffExcerpt('.com.x')).toBe('.com.x');
     expect(staffExcerpt('..com.')).toBe('..com.');

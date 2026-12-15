@@ -217,16 +217,17 @@ describe('staffExcerpt (property)', () => {
 
   it('the list alone decides an ending: word.<label> stays as typed for any label whose ending is not on it', () => {
     // A label of ASCII, Cyrillic, accented Latin letters and combining marks is read on its
-    // compatibility form and on that form with its marks off (`é` as `e`), and each of those two
-    // ways: whole, and by its ASCII head, whatever follows it (`ruпр` is `ru`, `bjö` is `bj`).
-    // Those four are every reading the excerpt makes, so with none on the list nothing in
-    // `word.<label>` is a link. Fewer than seven digits, too, or it is a number (not this
-    // property's business).
+    // compatibility form and on that form with its marks off (`é` as `e`), and each of those three
+    // ways: whole; by its ASCII head, whatever follows it (`ruпр` is `ru`, `bjö` is `bj`); and by
+    // its non-ASCII head when an ASCII letter or digit follows (`рфa` is `рф`). Those six are every
+    // reading the excerpt makes, so with none on the list nothing in `word.<label>` is a link.
+    // Fewer than seven digits, too, or it is a number (not this property's business).
     const bareOf = (l: string) => l.normalize('NFD').replace(/\p{M}/gu, '').normalize('NFC');
     const bareEndings = new Set([...TOP_LEVEL_DOMAINS].map(bareOf));
     const readings = (l: string) => {
       const ascii = /^[a-z0-9-]+/.exec(l)?.[0] ?? '';
-      return [l, ascii];
+      const other = /^[^\0-\x7f]+/u.exec(l)?.[0] ?? '';
+      return [l, ascii, /^[a-z0-9]/.test(l.slice(other.length)) ? other : ''];
     };
     const unlisted = (l: string) => {
       const form = l.normalize('NFKC').toLowerCase();
