@@ -621,23 +621,72 @@ describe('each write moves the waiting count exactly as the rule says', () => {
 
 // ── Any run of them ───────────────────────────────────────────────────────────────────────────────
 
+/** A ticket as a run drives it: its reply settling, its email arrived and not yet filed, erased. */
+type LiveTicket = Ticket & {
+  reply?: Id<'supportMessages'>;
+  pending?: Id<'supportInbound'>;
+  gone?: true;
+};
+
+/** The writes a run makes on one ticket; each does nothing when the ticket can't take it. */
+const LIVE_OPS = [
+  'answer',
+  'arrive',
+  'fileLate',
+  'auto',
+  'bounce',
+  'write',
+  'sent',
+  'failed',
+  'removed',
+  'note',
+  'resolve',
+  'reopen',
+  'delete',
+] as const;
+type LiveOp = (typeof LIVE_OPS)[number];
+
+/** One live write, `o`, on `tk`, through the real mutations. */
+async function liveOp(w: W, tk: LiveTicket | undefined, o: LiveOp) {
+  if (tk === undefined || tk.gone) return;
+  const row = (await w.ticket(tk.id)) as Doc<'supportTickets'>;
+  const open = row.status !== 'resolved';
+  const token = row.threadToken ?? null;
+  if ((o === 'answer' || o === 'auto' || o === 'bounce') && token && !tk.pending) {
+    await w.answer(tk, o === 'answer' ? 'person' : o === 'auto' ? 'autoReply' : 'bounce');
+  } else if (o === 'arrive' && token && !tk.pending) {
+    tk.pending = await w.arrive(tk.sender, token);
+  } else if (o === 'fileLate' && tk.pending) {
+    await w.fileRow(tk.pending);
+    tk.pending = undefined;
+  } else if (o === 'write' && open && !tk.reply) {
+    tk.reply = await w.write(tk);
+  } else if ((o === 'sent' || o === 'failed') && tk.reply) {
+    await w.send(tk.reply, o === 'sent');
+    tk.reply = undefined;
+  } else if (o === 'removed' && tk.reply) {
+    // Removed while its window is open; past it the reply stays as it was.
+    const out = await w.admin
+      .mutation(api.support.cancelReply, { messageId: tk.reply })
+      .catch(() => null);
+    if (out !== null) tk.reply = undefined;
+  } else if (o === 'note' && open) {
+    await w.admin.mutation(api.support.addNote, { ticketId: tk.id, body: 'Checked' });
+  } else if (o === 'resolve' && open) {
+    await w.admin.mutation(api.support.resolve, { ticketId: tk.id });
+  } else if (o === 'reopen' && !open) {
+    await w.admin.mutation(api.support.reopen, { ticketId: tk.id });
+  } else if (o === 'delete' && !tk.pending) {
+    const clerk = (tk as Ticket & { clerk?: string }).clerk;
+    await w.t.run((ctx) =>
+      clerk ? eraseTicketsOf(ctx, clerk, 100) : eraseTicketsOf(ctx, 'nobody', 100, [tk.sender]),
+    );
+    tk.gone = true;
+  }
+}
+
 describe('for any run of files, answers, replies, notes, resolves, reopens and erases', () => {
-  const OPS = [
-    'file',
-    'answer',
-    'arrive',
-    'fileLate',
-    'auto',
-    'bounce',
-    'write',
-    'sent',
-    'failed',
-    'removed',
-    'note',
-    'resolve',
-    'reopen',
-    'delete',
-  ] as const;
+  const OPS = ['file', ...LIVE_OPS] as const;
   type Op = (typeof OPS)[number];
   // The round trip (a reply written, sent, answered) weighted up, so most runs reach it.
   const kind = fc.oneof(
@@ -653,11 +702,7 @@ describe('for any run of files, answers, replies, notes, resolves, reopens and e
         async (ops) => {
           vi.setSystemTime(NOW);
           const w = await world();
-          const live: (Ticket & {
-            reply?: Id<'supportMessages'>;
-            pending?: Id<'supportInbound'>;
-            gone?: true;
-          })[] = [await w.fileEmail(), await w.fileApp()];
+          const live: LiveTicket[] = [await w.fileEmail(), await w.fileApp()];
           for (const { op: o, on, app } of ops) {
             // A few seconds a step: a reply's window can still be open for its removal.
             later(5_000);
@@ -665,44 +710,7 @@ describe('for any run of files, answers, replies, notes, resolves, reopens and e
               if (live.length < 3) live.push(app ? await w.fileApp() : await w.fileEmail());
               continue;
             }
-            const tk = live[on % Math.max(live.length, 1)];
-            if (tk === undefined || tk.gone) continue;
-            const row = (await w.ticket(tk.id)) as Doc<'supportTickets'>;
-            const open = row.status !== 'resolved';
-            const token = row.threadToken ?? null;
-            if ((o === 'answer' || o === 'auto' || o === 'bounce') && token && !tk.pending) {
-              await w.answer(tk, o === 'answer' ? 'person' : o === 'auto' ? 'autoReply' : 'bounce');
-            } else if (o === 'arrive' && token && !tk.pending) {
-              tk.pending = await w.arrive(tk.sender, token);
-            } else if (o === 'fileLate' && tk.pending) {
-              await w.fileRow(tk.pending);
-              tk.pending = undefined;
-            } else if (o === 'write' && open && !tk.reply) {
-              tk.reply = await w.write(tk);
-            } else if ((o === 'sent' || o === 'failed') && tk.reply) {
-              await w.send(tk.reply, o === 'sent');
-              tk.reply = undefined;
-            } else if (o === 'removed' && tk.reply) {
-              // Removed while its window is open; past it the reply stays as it was.
-              const out = await w.admin
-                .mutation(api.support.cancelReply, { messageId: tk.reply })
-                .catch(() => null);
-              if (out !== null) tk.reply = undefined;
-            } else if (o === 'note' && open) {
-              await w.admin.mutation(api.support.addNote, { ticketId: tk.id, body: 'Checked' });
-            } else if (o === 'resolve' && open) {
-              await w.admin.mutation(api.support.resolve, { ticketId: tk.id });
-            } else if (o === 'reopen' && !open) {
-              await w.admin.mutation(api.support.reopen, { ticketId: tk.id });
-            } else if (o === 'delete' && !tk.pending) {
-              const clerk = (tk as Ticket & { clerk?: string }).clerk;
-              await w.t.run((ctx) =>
-                clerk
-                  ? eraseTicketsOf(ctx, clerk, 100)
-                  : eraseTicketsOf(ctx, 'nobody', 100, [tk.sender]),
-              );
-              tk.gone = true;
-            }
+            await liveOp(w, live[on % Math.max(live.length, 1)], o);
             await agrees(w);
           }
           expect((await w.lane())?.waiting ?? 0).toBe(await agrees(w));
@@ -755,6 +763,26 @@ async function predate(w: W) {
     }
   });
 }
+
+/** Every pending scheduled job canceled, but those whose function path holds one of `keep`. */
+async function clearJobs(w: W, keep: string[] = []) {
+  await w.t.run(async (ctx) => {
+    for (const j of await ctx.db.system.query('_scheduled_functions').collect()) {
+      if (j.state.kind === 'pending' && !keep.some((k) => j.name.includes(k))) {
+        await ctx.scheduler.cancel(j._id);
+      }
+    }
+  });
+}
+
+/** How many scheduled jobs are still to run. */
+const pendingJobs = (w: W) =>
+  w.t.run(
+    async (ctx) =>
+      (await ctx.db.system.query('_scheduled_functions').collect()).filter(
+        (j) => j.state.kind === 'pending',
+      ).length,
+  );
 
 async function runBackfill(w: W, pageSize?: number) {
   await w.t.mutation(internal.supportWaitingBackfill.backfill, pageSize ? { pageSize } : {});
@@ -864,6 +892,159 @@ describe('supportWaitingBackfill', () => {
     await runBackfill(w, 1);
     expect((await w.ticket(first?._id as Id<'supportTickets'>))?.lastReplyWrittenAt).toBe(ahead);
   });
+
+  test('live answers and sent replies on tickets whose older messages offer stamps: no page moves a stamp back, and the end is the rule’s', async () => {
+    const w = await world();
+    // Answered back: replied, answered, replied again — then, live, answered again.
+    const answered = await w.fileEmail();
+    later();
+    await w.send(await w.write(answered));
+    later();
+    await w.answer(answered);
+    later();
+    await w.send(await w.write(answered));
+    // Replied to: replied, answered — then, live, replied again.
+    const replied = await w.fileEmail();
+    later();
+    await w.send(await w.write(replied));
+    later();
+    await w.answer(replied);
+    await clearJobs(w);
+    await predate(w);
+
+    // Live, before the backfill reaches either ticket.
+    later();
+    await w.answer(answered);
+    later();
+    await w.send(await w.write(replied));
+    await clearJobs(w);
+
+    const stamps = async () =>
+      new Map(
+        (await w.t.run((ctx) => ctx.db.query('supportTickets').collect())).map((t) => [
+          t._id,
+          [t.lastInboundAt, t.lastInboundFiledAt, t.lastReplyWrittenAt],
+        ]),
+      );
+    const neverBack = (before: Map<string, (number | undefined)[]>, after: typeof before) => {
+      for (const [id, was] of before) {
+        was.forEach((v, k) => {
+          if (v !== undefined) expect(after.get(id)?.[k]).toBeGreaterThanOrEqual(v);
+        });
+      }
+    };
+    const live = await stamps();
+    // One message a page, each page run on its own, every stamp checked after each.
+    await w.t.mutation(internal.supportWaitingBackfill.backfill, { pageSize: 1 });
+    let held = await stamps();
+    neverBack(live, held);
+    let pages = 1;
+    while ((await pendingJobs(w)) > 0) {
+      if (pages === 3) {
+        // And one more live answer while the chain is mid-run.
+        later();
+        await w.answer(replied);
+        await clearJobs(w, ['supportWaitingBackfill']);
+      }
+      vi.advanceTimersToNextTimer();
+      await w.t.finishInProgressScheduledFunctions();
+      const now = await stamps();
+      neverBack(held, now);
+      held = now;
+      pages++;
+    }
+    expect(pages).toBeGreaterThan(10);
+
+    const a = (await w.ticket(answered.id)) as Doc<'supportTickets'>;
+    const r = (await w.ticket(replied.id)) as Doc<'supportTickets'>;
+    expect(a.lastInboundFiledAt).toBe(live.get(answered.id)?.[1]);
+    expect(waitsOnStaff(a)).toBe(true);
+    // The live reply, then the live answer filed after it: answered back.
+    expect(r.lastReplyWrittenAt).toBe(live.get(replied.id)?.[2]);
+    expect(waitsOnStaff(r)).toBe(true);
+    await agrees(w);
+  });
+
+  test('for any run of live writes with the backfill started, stepped and rerun among them, two chains at once included, the count is the items’ own tally throughout and the recount once it is done', async () => {
+    // The live writes, and what the backfill does between them: strip the fields (`predate`), start
+    // a chain (`start`, a page of one to three), run the next scheduled job (`tick`: a page, a send
+    // or a staff email), or run a chain to its end (`full`).
+    const OPS = ['file', 'predate', 'start', 'tick', 'tick', 'full', ...LIVE_OPS] as const;
+    const op = fc.record({
+      op: fc.oneof(
+        { weight: 2, arbitrary: fc.constantFrom(...OPS) },
+        { weight: 1, arbitrary: fc.constantFrom('start', 'tick', 'answer', 'write', 'sent') },
+      ),
+      on: fc.nat(5),
+      // Same millisecond, the next one, and a few seconds: ties are where `>` decides.
+      dt: fc.constantFrom(0, 1, 5_000),
+    });
+    /** Open support items marked `waiting`: what the count must always equal, owed or not. */
+    const tally = (w: W) =>
+      w.t.run(
+        async (ctx) =>
+          (await ctx.db.query('inboxItems').collect()).filter(
+            (i) => i.status === 'open' && i.lane === 'support' && i.waiting === true,
+          ).length,
+      );
+    await fc.assert(
+      fc.asyncProperty(fc.array(op, { minLength: 4, maxLength: 20 }), async (ops) => {
+        vi.setSystemTime(NOW);
+        const w = await world();
+        const live: LiveTicket[] = [await w.fileEmail(), await w.fileApp()];
+        // A backfill is owed from a strip until a chain runs to its end with nothing after it.
+        let owed = false;
+        for (const { op: o, on, dt } of ops) {
+          later(dt);
+          if (o === 'file') {
+            if (live.length < 4) live.push(on % 2 === 0 ? await w.fileApp() : await w.fileEmail());
+          } else if (o === 'predate') {
+            await predate(w);
+            owed = true;
+          } else if (o === 'start') {
+            await w.t.mutation(internal.supportWaitingBackfill.backfill, {
+              pageSize: 1 + (on % 3),
+            });
+          } else if (o === 'tick') {
+            vi.advanceTimersToNextTimer();
+            await w.t.finishInProgressScheduledFunctions();
+          } else if (o === 'full') {
+            await runBackfill(w, 1 + (on % 3));
+            owed = false;
+          } else {
+            await liveOp(w, live[on % live.length], o);
+          }
+          expect(await w.waitingCount()).toBe(await tally(w));
+          if (!owed) await agrees(w);
+        }
+        await w.t.finishAllScheduledFunctions(vi.runAllTimers);
+        if (owed) await runBackfill(w);
+        expect((await w.lane())?.waiting ?? 0).toBe(await agrees(w));
+      }),
+      {
+        numRuns: 20,
+        examples: [
+          // A live answer and a live reply on stripped tickets, a chain paged one by one under them.
+          [
+            [
+              { op: 'write', on: 0, dt: 5_000 },
+              { op: 'sent', on: 0, dt: 5_000 },
+              { op: 'answer', on: 0, dt: 5_000 },
+              { op: 'predate', on: 0, dt: 0 },
+              { op: 'start', on: 0, dt: 0 },
+              { op: 'answer', on: 0, dt: 1 },
+              { op: 'tick', on: 0, dt: 0 },
+              { op: 'start', on: 1, dt: 0 },
+              { op: 'write', on: 1, dt: 0 },
+              { op: 'tick', on: 0, dt: 0 },
+              { op: 'sent', on: 1, dt: 1 },
+              { op: 'tick', on: 0, dt: 0 },
+            ],
+          ],
+        ],
+      },
+    );
+  }, 120_000);
 
   /**
    * `n` emailed tickets at their heaviest (`textCaps`), each with one person's answer of `bodyLength`

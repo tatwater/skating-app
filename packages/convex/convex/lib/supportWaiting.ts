@@ -33,6 +33,9 @@ function answeredBack(t: Omit<WaitingFields, 'status'>): boolean {
   const written = t.lastReplyWrittenAt;
   // A row from before `lastInboundFiledAt` was written carries only the arrival; the backfill fills it.
   const filed = t.lastInboundFiledAt ?? t.lastInboundAt;
+  // Strictly after: an answer filed in the very millisecond its reply was written reads as replied
+  // to. Accepted: filing and writing are separate mutations, so a tie needs both in one tick, and
+  // the answer is still on the ticket, shown, for the next staff visit.
   return written !== undefined && filed !== undefined && filed > written;
 }
 
