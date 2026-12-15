@@ -747,8 +747,9 @@ describe('inboundSenders and senderLooksAutomated (pure)', () => {
       at(1, 10, { kind: 'reply', recipientEmail: 'a@example.test', recipientFixedAt: 10 }),
       at(2, 12, { kind: 'reply', recipientEmail: 'b@example.test', recipientFixedAt: 20 }),
       at(3, 20, { fromEmail: 'a@example.test' }),
-      // Three fixed at one instant: two written at once (the higher id is newest), one earlier.
-      at(4, 25, { kind: 'reply', recipientEmail: 'x@example.test', recipientFixedAt: 30 }),
+      // Three fixed at one instant: two written at once (the higher id is newest), and one written
+      // earlier whose id is higher still (when it was written decides before its id).
+      at(9, 25, { kind: 'reply', recipientEmail: 'x@example.test', recipientFixedAt: 30 }),
       at(6, 26, { kind: 'reply', recipientEmail: 'z@example.test', recipientFixedAt: 30 }),
       at(5, 26, { kind: 'reply', recipientEmail: 'y@example.test', recipientFixedAt: 30 }),
       at(7, 31, { fromEmail: 'z@example.test' }),
