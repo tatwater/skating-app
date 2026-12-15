@@ -369,20 +369,36 @@ describe('phone numbers', () => {
     expect(staffExcerpt(words)).toBe(EXCERPT_NUMBER);
   });
 
+  // A date and a time are one run up to the colon, and judged as one number: a date-and-hour
+  // exception was built and removed, as review kept finding shapes of it that hold ten digits.
   it.each([
-    '2026-12-15 08:30',
-    'on 2026-12-15 08:30 we went',
-    '(2026-12-15 08:30)',
-    '（2026-12-15 08:30）',
-    '2026-12-15 08:30:12',
-    '2026-12-15 0:05',
-    '2026-12-15 23:59',
-  ])('a date and the hour of a time stay as typed: %s', (words) => {
-    expect(staffExcerpt(words)).toBe(words);
+    ['2026-12-15 08:30', `${EXCERPT_NUMBER}:30`],
+    ['on 2026-12-15 08:30 we went', `on ${EXCERPT_NUMBER}:30 we went`],
+    ['(2026-12-15 08:30)', `(${EXCERPT_NUMBER}:30)`],
+    ['（2026-12-15 08:30）', `（${EXCERPT_NUMBER}:30）`],
+    ['2026-12-15 08:30:12', `${EXCERPT_NUMBER}:30:12`],
+    ['2026-12-15 0:05', `${EXCERPT_NUMBER}:05`],
+    ['2026-12-15 23:59', `${EXCERPT_NUMBER}:59`],
+    ['2026-12-15 08:75', `${EXCERPT_NUMBER}:75`],
+    ['2026-12-15 08:60', `${EXCERPT_NUMBER}:60`],
+    ['2026-12-15 08 :30', `${EXCERPT_NUMBER} :30`],
+    ['2026-12-15 08-:30', `${EXCERPT_NUMBER}-:30`],
+    ['2026-12-15 08.:30', `${EXCERPT_NUMBER}.:30`],
+    ['2026-12-15 08/:30', `${EXCERPT_NUMBER}/:30`],
+    ['2026-12-15 08 (:30', `${EXCERPT_NUMBER} (:30`],
+    ['30.12.2026 08:30', `${EXCERPT_NUMBER}:30`],
+    ['15.12.2026 08:30', `${EXCERPT_NUMBER}:30`],
+    ['2026.12.15 08:30', `${EXCERPT_NUMBER}:30`],
+    ['15-12-2026 08:30', `${EXCERPT_NUMBER}:30`],
+    ['31.12.2026 23:59', `${EXCERPT_NUMBER}:59`],
+    ['2026-12-15 08x30 at 12:45', `${EXCERPT_NUMBER}x30 at 12:45`],
+    ['2026-12-15 008:30', `${EXCERPT_NUMBER}:30`],
+  ])('a date and the hour of a time are one number: %s', (words, out) => {
+    expect(staffExcerpt(words)).toBe(out);
   });
 
-  // A date with other digits beside it is one number with them, as a phone reads it: `+1 30
-  // 12.15.2026` dials as +1 301-215-2026, and `2026-12-15 55` as 202-612-1555.
+  // A date with other digits beside it is judged as one number with them: `+1 30 12.15.2026` holds
+  // the digits of +1 301-215-2026, and `2026-12-15 55` those of 202-612-1555.
   it.each([
     ['2026-12-15 555-1234', EXCERPT_NUMBER],
     ['+46 70 123 45 67 2026-12-15', EXCERPT_NUMBER],
@@ -395,13 +411,12 @@ describe('phone numbers', () => {
     ['1234 12/15/2026', EXCERPT_NUMBER],
     ['（081 12/15/2026', `（${EXCERPT_NUMBER}`],
     ['08:30 2026-12-15', `08:${EXCERPT_NUMBER}`],
-    // An hour is kept only before `:` and two digits, and only from 0 to 23.
     ['2026-12-15 08', EXCERPT_NUMBER],
     ['2026-12-15 08h30', `${EXCERPT_NUMBER}h30`],
     ['2026-12-15 8:3', `${EXCERPT_NUMBER}:3`],
     ['2026-12-15 24:00', `${EXCERPT_NUMBER}:00`],
-    // The minutes join the number after them, so the hour has none left and joins its date.
     ['2026-12-15 08:30 555-1234', `${EXCERPT_NUMBER}:${EXCERPT_NUMBER}`],
+    ['15.12.2026 08:8031999', `${EXCERPT_NUMBER}:${EXCERPT_NUMBER}`],
     ['555-1234 2026-12-15. 08:30', `${EXCERPT_NUMBER}:30`],
     [
       'call 555-1234 on 2026-12-15. or 555-9876',

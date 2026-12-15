@@ -45,21 +45,16 @@ const UNSEEN = /[\p{Cc}\p{Cf}\p{Cs}\p{Default_Ignorable_Code_Point}]/u;
 
 /**
  * The digits in each run a phone number could be (digits, spaces, dashes, dots, parentheses and
- * slashes, full-width or not), for "no run of seven digits survives", but for its two exceptions,
- * written here apart from the code: a run that is a date alone, and a run that is a date and an
- * hour from 0 to 23 with a colon and two digits right after it. Each is judged on the run with its
- * trailing non-digits off and one leading parenthesis set aside.
+ * slashes, full-width or not), for "no run of seven digits survives", but for its one exception,
+ * written here apart from the code: a run that is a date alone, judged with its trailing
+ * non-digits off and one leading parenthesis set aside.
  */
 function digitRuns(text: string): number[] {
   const counts: number[] = [];
   for (const m of text.matchAll(/[\p{Nd}(（][\p{Nd} \p{Pd}.()/．（）／]*/gu)) {
     const run = m[0];
     const kept = run.replace(/\D+$/u, '').replace(/^[(（]/u, '');
-    const after = text.slice((m.index ?? 0) + run.length);
-    const hour = /^(.*) (\d\d?)$/u.exec(kept);
-    const timestamp =
-      hour !== null && isDate(hour[1] ?? '') && Number(hour[2]) < 24 && /^:\d\d/u.test(after);
-    if (!isDate(kept) && !timestamp) counts.push((run.match(/\p{Nd}/gu) ?? []).length);
+    if (!isDate(kept)) counts.push((run.match(/\p{Nd}/gu) ?? []).length);
   }
   return counts;
 }
