@@ -706,7 +706,7 @@ export const THREAD_MESSAGES = 100;
  *
  * - a full window is `THREAD_MESSAGES + 1` messages charged at a message's worst (`ROW_MAX`, 78,407
  *   bytes): 101 × 78,407 = 7,919,107, leaving 3,615,229 less what is read besides at its real weight
- *   (the item and its member, the ticket, who resolved and who filed it, the authors);
+ *   (the item and its member, the ticket, who resolved and who filed it, the viewer, the authors);
  * - this read is reserved at the same worst and settled at what the replies really weigh
  *   (`takeWeighed`): 41 × 78,407 = 3,214,687, which fits while what is read besides stays under
  *   400,542 bytes — a ticket at its worst is 29,668, and a profile a few hundred bytes to a few KiB.

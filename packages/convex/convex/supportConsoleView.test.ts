@@ -1022,6 +1022,37 @@ describe('a cut app thread reads its replies by fix instant for its answers', ()
     // Past the window: read once.
     await put([[51, 'answer'], ...notes(52, 111)]);
     expect(await indexesOf(id)).toBe(1);
+    // Past the window with no answer shown (notes and replies only): no verdict to read, nothing read.
+    const kim = await w.person('kim', 'member', { email: 'kim@example.test' });
+    const quiet = await kim.as.mutation(api.support.create, { category: 'bug', body: 'No map' });
+    await w.t.run(async (ctx) => {
+      for (let i = 0; i <= THREAD_MESSAGES + 10; i++) {
+        if (i % 2 === 0) {
+          await insertStaffMessage(ctx, {
+            ticketId: quiet,
+            kind: 'note',
+            authorId: w.admin.id,
+            body: `note ${i}`,
+            createdAt: NOW + i,
+          });
+          continue;
+        }
+        // A sent reply with its recipient recorded, written as a row (the helper takes none).
+        await ctx.db.insert('supportMessages', {
+          ticketId: quiet,
+          kind: 'reply',
+          authorId: w.admin.id,
+          body: `reply ${i}`,
+          createdAt: NOW + i,
+          sendAfter: NOW + i + 1,
+          status: 'sent',
+          sentAt: NOW + i + 1,
+          recipientEmail: 'kim@example.test',
+          recipientFixedAt: NOW + i + 1,
+        });
+      }
+    });
+    expect(await indexesOf(quiet)).toBe(0);
     // An emailed ticket's replies go to its `fromEmail`: past the window, still nothing read.
     const emailed = await w.emailedTicket();
     await w.t.run(async (ctx) => {

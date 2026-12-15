@@ -906,7 +906,7 @@ describe('inboundSenders and senderLooksAutomated (pure)', () => {
       recipientFixedAt: at,
     });
 
-  test('a window short of its ticket: the reply it cut away is read from the history, and each reply counts once', () => {
+  test('a window short of its ticket: the reply it cut away is read from the history, and a reply in both the window and the history reads as the whole ticket does', () => {
     const governing = fixedTo(10, 'a@example.test', 11);
     const window = [m(50, { kind: 'note' }), m(60, { fromEmail: 'a@example.test' })];
     // The window alone can't say where replies went.
@@ -914,14 +914,17 @@ describe('inboundSenders and senderLooksAutomated (pure)', () => {
     expect(inboundSenders({}, window, { fixedReplies: [governing], floor: null }).get(id(60))).toBe(
       'same',
     );
-    // A reply in both the window and the history is one reply: the newer of the two still governs.
+    // A reply in both the window and the history: the verdict is the whole ticket's, the newer
+    // reply governing.
     const shown = fixedTo(55, 'b@example.test', 56);
+    const whole = inboundSenders({}, [governing, shown, ...window]).get(id(60));
+    expect(whole).toBe('different');
     expect(
       inboundSenders({}, [shown, ...window], {
         fixedReplies: [shown, governing],
         floor: null,
       }).get(id(60)),
-    ).toBe('different');
+    ).toBe(whole);
     // An emailed ticket reads no history: its replies always go to its `fromEmail`.
     expect(
       inboundSenders({ origin: 'email', fromEmail: 'a@example.test' }, window, {
