@@ -181,6 +181,10 @@ when `userId` is absent, so the Inbox item files with no subject and no filer, w
   carries an emailed ticket's own email in full, D440, written with the ticket; the console draws it
   in place of the ticket's excerpt). *Since the B06-3 review:* `emailAuth` (`pass`, `fail` or
   `unknown`), the sender check of the email it came from, on every inbound message.
+  *Since B06-4's automated review:* `receivedAt`, when the email arrived (its ledger row's), on
+  every inbound message, copied at filing, which a fetch retried or put off can delay by hours.
+  What its sender is read against (§5.1); thread order and display stay by `createdAt`. Optional,
+  with no index; a row without it reads its `createdAt`.
 - *As built in B06-4:* on an app ticket's answerable reply, `recipientEmail` (where it may have
   gone, in the account's key form) and `recipientFixedAt` (when that was fixed for the send), always
   written, kept and cleared together (§5.1). Optional, with no index; a row without the instant
@@ -462,8 +466,11 @@ blocked, but the reply box says "This looks like an automated sender" above the 
   address" or "from a different address" (`inboundSenders`), even to a reply whose outcome is
   unknown. The address is the profile's mirror only when the mirror keys to one plausible address;
   anything else (empty, blank, a display-name form, junk) is looked up in Clerk like an absent one,
-  and recorded before the email leaves. Beside it, `recipientFixedAt` says when it was fixed for the
-  send, and an answer is read against the newest recipient fixed before it arrived: `same` from
+  and recorded before the email leaves; so is Clerk's answer, and one that isn't one plausible
+  address fails the send `noAddress`, nothing sent. Beside it, `recipientFixedAt` says when it was
+  fixed for the send (the claim; the record before the email left; or the send's answer, when it is
+  the first to record an address or names another), and an answer is read against the newest
+  recipient fixed before it arrived (its `receivedAt`, the ledger's accept, not its filing): `same` from
   that address, `different` from any other, `unknown` before any. A reply whose send is known not
   to have left counts for nothing; one whose outcome is unknown counts. An answer at the very
   instant a recipient was fixed reads the one before; recipients fixed at one instant are ordered by
@@ -1461,13 +1468,32 @@ the sections above say what is now true.
   `different` is not a cut, so the bundle's cap note doesn't mention it: by D439 the export holds
   only answers from where the reply went, and that is the rule, not a bound.
 
+*Its next pass, after the independent review of those fixes, 2026-12-14:*
+
+- **"Arrived" meant filed.** The rule read an answer at its `createdAt`, which is when it was filed,
+  and a fetch retried or put off can file an answer hours after it arrived. So a reply fixed to a
+  new address in that wait still turned an answer already on its way into one "from a different
+  address", and it left the export: the same failure, delayed on the inbound side. Every inbound
+  message now carries its ledger row's `receivedAt`, and the rule reads that (§2.2, §5.1). The
+  row's worst case doesn't move: the number fits in the slack.
+- **Clerk's answer is held to the claim's rule.** A junk mirror and a Clerk address that isn't one
+  plausible address sent to that string, with nothing recorded. It now fails `noAddress`, nothing
+  sent.
+- **Two behaviors pinned by tests:** an unknown outcome that is the first to record an address
+  fixes its instant then, and an emailed ticket whose sender is no usable address fails
+  `noAddress` without asking Clerk.
+- **What's owed to the console** now says a cut window can change a verdict, not only lose one.
+
 **What the next PRs owe:**
 
 - **B06-5, the console:** call `accountForEmail` at view time for the ticket head's hint, and fold
   `ownAddressRefusal`, `senderLooksAutomated` and `inboundSenders` into the item view (the
   own-address line, the automated-sender warning, and "From a different address"). The view reads a
-  thread's newest 100 messages, so an answer whose reply's recipient was fixed before that window
-  reads `unknown` there; the export reads oldest first and never meets this. Also: the
+  thread's newest 100 messages, and a cut window can change a verdict, not only lose one. An answer
+  whose governing reply falls outside the window reads `unknown`, or `different`: a reply written
+  early but fixed late (released, then claimed again) can be cut off while a reply written after it
+  to another address, and fixed before it, sits inside the window and is read in its place. The
+  export reads oldest first and never meets this. Also: the
   reply dock reflects the own-domain refusal (today Send toasts `support_reply_own_domain`) beside
   the own-address lever, and each inbound message shows its own sender check
   (`supportMessages.emailAuth`).

@@ -594,7 +594,8 @@ const NO_RECIPIENT = { recipientEmail: undefined, recipientFixedAt: undefined };
  * whitespace, or anything that keys to nothing by the account rule ({@link recipientKey}: a
  * display-name form, a list, junk). Trimmed, case kept. The one rule for where a reply's address
  * comes from: `null` means the send learns it from Clerk — and then records it before the email can
- * leave, since the claim had nothing to record ({@link sendReply} reads the one value for both).
+ * leave, since the claim had nothing to record ({@link sendReply} reads the one value for both). Clerk's
+ * answer is held to the same rule: one that isn't usable fails the send `noAddress`, nothing sent.
  * Never sent to an unusable mirror: it would reach nobody, or, for a display-name form, reach
  * someone with no record of where it went.
  */
@@ -807,7 +808,7 @@ export const watchReply = internalMutation({
  * is sent); with no `SUPPORT_FROM_EMAIL`, `failed` (`unconfigured`) with the skip logged — never sent
  * from the general address (ruled); a seeded ticket `failed` (`seed`) **before any address is
  * resolved**; then the address — the profile's, else the ticket's Clerk subject's, so a ticket filed
- * before provisioning is answered — `failed` (`noAddress`) only when Clerk said there is none, the
+ * before provisioning is answered — `failed` (`noAddress`) only when Clerk said there is none or answered with no usable address, the
  * claim let go for the watch's retry when the lookup errored; then the email, with its footer, from
  * the support sender, under an idempotency key from the message's id, recorded by what became of it
  * (`lib/resend.SendOutcome`): `sent`, `failed` (`sendFailed`: definitely not sent), or `failed`
@@ -854,7 +855,10 @@ export const sendReply = internalAction({
         });
         return;
       }
-      if (lookup.kind === 'none') {
+      // Clerk's answer meets the claim's rule: one plausible address, trimmed. Anything else (a
+      // display-name form, a list, junk) is no address we can write to and record — never sent to.
+      const found = lookup.kind === 'found' ? usableAddress(lookup.email) : null;
+      if (found === null) {
         await ctx.runMutation(internal.support.replyFailed, {
           messageId,
           claimedAt: claim.claimedAt,
@@ -862,7 +866,7 @@ export const sendReply = internalAction({
         });
         return;
       }
-      to = lookup.email;
+      to = found;
     } else {
       to = email;
     }

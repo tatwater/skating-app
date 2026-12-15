@@ -764,6 +764,22 @@ describe('inboundSenders and senderLooksAutomated (pure)', () => {
     }
   });
 
+  test('an answer counts from when it arrived, not when it was filed; one with no arrival, from its filing', () => {
+    const senders = inboundSenders({}, [
+      m(10, { kind: 'reply', recipientEmail: 'a@example.test', recipientFixedAt: 10 }),
+      m(20, { kind: 'reply', recipientEmail: 'b@example.test', recipientFixedAt: 50 }),
+      // Arrived at 30, filed at 100 (its fetch put off): read against a@, fixed before it arrived.
+      m(100, { fromEmail: 'a@example.test', receivedAt: 30 }),
+      // Arrived at the very instant b@ was fixed: still a@'s.
+      m(101, { fromEmail: 'a@example.test', receivedAt: 50 }),
+      // No arrival recorded: read from its filing, as before.
+      m(102, { fromEmail: 'a@example.test' }),
+    ]);
+    expect(senders.get(id(100))).toBe('same');
+    expect(senders.get(id(101))).toBe('same');
+    expect(senders.get(id(102))).toBe('different');
+  });
+
   test('a row from before the instant was recorded counts from its writing, beside rows that have it', () => {
     const senders = inboundSenders({}, [
       m(10, { kind: 'reply', recipientEmail: 'a@example.test' }),
@@ -1167,6 +1183,63 @@ describe('where an app ticket’s reply may have gone is on its row exactly whil
     });
   });
 
+  test.each([
+    ['a display-name form', 'Sam <sam@example.test>'],
+    ['not an address', 'not an address'],
+    ['blank', '   '],
+  ])(
+    'an address from Clerk that is no usable one (%s) is never sent to: `noAddress`, nothing recorded',
+    async (_, answer) => {
+      const w = await world();
+      await w.t.run((ctx) => ctx.db.patch(w.skater.id, profileEmailFields('not an address')));
+      clerkAddresses = { skater: answer };
+      const { row } = await w.reply(await w.appTicket());
+      expect(row).toMatchObject({ status: 'failed', failedWhy: 'noAddress' });
+      expect(row.recipientEmail).toBeUndefined();
+      expect(row.recipientFixedAt).toBeUndefined();
+      expect(sent.filter((m) => m.from === SUPPORT_FROM)).toEqual([]);
+    },
+  );
+
+  test('an unknown outcome that is the first to record an address fixes it then: the watch marked first, the late answer records', async () => {
+    const w = await world();
+    await w.t.run((ctx) => ctx.db.patch(w.skater.id, { email: undefined, emailKey: undefined }));
+    const { messageId, claim } = await claimed(w, await w.appTicket());
+    const claimedAt = claim?.claimedAt as number;
+    vi.setSystemTime(claimedAt + SEND_ACTION_LIMIT_MS + 1);
+    await w.t.mutation(internal.support.watchReply, { messageId, attempt: 1 });
+    expect(await rowOf(w, messageId)).toMatchObject({
+      status: 'failed',
+      failedWhy: 'outcomeUnknown',
+    });
+    expect((await rowOf(w, messageId)).recipientEmail).toBeUndefined();
+    const late = claimedAt + SEND_ACTION_LIMIT_MS + 5_000;
+    vi.setSystemTime(late);
+    await w.t.mutation(internal.support.replyFailed, {
+      messageId,
+      claimedAt,
+      why: 'outcomeUnknown',
+      recipient: 'Sam@Example.test',
+    });
+    expect(await rowOf(w, messageId)).toMatchObject({
+      status: 'failed',
+      failedWhy: 'outcomeUnknown',
+      recipientEmail: 'sam@example.test',
+      recipientFixedAt: late,
+    });
+  });
+
+  test('an emailed ticket whose sender is no usable address fails `noAddress` and never asks Clerk', async () => {
+    const w = await world();
+    // No real path stores one (email in files a parsed address); built by hand.
+    const ticketId = await w.emailedTicket({ fromEmail: 'Pat <pat@example.test>' });
+    const { row } = await w.reply(ticketId);
+    expect(row).toMatchObject({ status: 'failed', failedWhy: 'noAddress' });
+    const calls = vi.mocked(fetch).mock.calls.map(([input]) => String(input));
+    expect(calls.filter((u) => u.startsWith('https://api.clerk.com/'))).toEqual([]);
+    expect(sent.filter((m) => m.from === SUPPORT_FROM)).toEqual([]);
+  });
+
   test('an address the send learns from Clerk is recorded before the email leaves', async () => {
     const w = await world();
     await w.t.run((ctx) => ctx.db.patch(w.skater.id, { email: undefined, emailKey: undefined }));
@@ -1324,8 +1397,8 @@ describe('where an app ticket’s reply may have gone is on its row exactly whil
       });
       vi.setSystemTime(out.sendAfter + 1);
       const { mail, row: leaving } = await leavesAndDies(w, out.messageId);
-      // It went to the address Clerk holds, never to what the mirror held.
-      expect(mail.to).toBe(' Sam@Example.TEST');
+      // It went to the address Clerk holds (trimmed, by the claim's rule), never to the mirror.
+      expect(mail.to).toBe('Sam@Example.TEST');
       const row = await rowOf(w, out.messageId);
       expect(row).toMatchObject({ status: 'failed', failedWhy: 'outcomeUnknown' });
       expect(row.recipientEmail).toBe('sam@example.test');
