@@ -348,6 +348,13 @@ describe('phone numbers', () => {
     ['2026-12-15T08:30:12Z', '2026-12-15T08:30:12Z'],
     ['on 2026-12-15.', 'on 2026-12-15.'],
     ['(12/15/2026)', '(12/15/2026)'],
+    // A slash date may have one-digit fields; a dash or dot date needs two-digit ones.
+    ['1/5/2026', '1/5/2026'],
+    ['2026/1/5', '2026/1/5'],
+    // Seven digits, and still a slash date: it stays.
+    ['1/15/2026', '1/15/2026'],
+    ['2026/12/1', '2026/12/1'],
+    ['01.05.2026', '01.05.2026'],
   ])('a calendar date stays as typed: %s', (words, out) => {
     expect(staffExcerpt(words)).toBe(out);
   });
@@ -365,6 +372,12 @@ describe('phone numbers', () => {
     ['a day of 0', '2026-12-00'],
     ['a month of 0', '2026-00-15'],
     ['a three-digit field', '2026-012-15'],
+    ['a three-digit field in a slash date', '2026/012/15'],
+    ['a one-digit day after a dash', '2026-12-1'],
+    ['a one-digit month after a dash', '2026-1-15'],
+    ['a one-digit field before a dashed year', '1-12-2026'],
+    ['a one-digit field before a dotted year', '1.12.2026'],
+    ['a one-digit field in a dotted date', '2026.1.15'],
   ])('not a date, so a number: %s', (_, words) => {
     expect(staffExcerpt(words)).toBe(EXCERPT_NUMBER);
   });

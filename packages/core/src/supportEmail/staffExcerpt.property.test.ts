@@ -59,13 +59,19 @@ function digitRuns(text: string): number[] {
   return counts;
 }
 
-/** Whether a string is exactly a date: a year from 1900 to 2099, a month and a day. */
+/**
+ * Whether a string is exactly a date: a year from 1900 to 2099, a month and a day, with `/` between
+ * them, or `-` or `.` and both short fields at two digits.
+ */
 function isDate(t: string): boolean {
   const m =
-    /^(\d{4})([-/.])(\d{1,2})\2(\d{1,2})$/.exec(t) ??
-    /^(\d{1,2})([-/.])(\d{1,2})\2(\d{4})$/.exec(t);
+    /^(\d{4})\/(\d{1,2})\/(\d{1,2})$/.exec(t) ??
+    /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(t) ??
+    /^(\d{4})([-.])(\d\d)\2(\d\d)$/.exec(t)?.filter((_, i) => i !== 2) ??
+    /^(\d\d)([-.])(\d\d)\2(\d{4})$/.exec(t)?.filter((_, i) => i !== 2) ??
+    null;
   if (m === null) return false;
-  const nums = [m[1], m[3], m[4]].map(Number);
+  const nums = [m[1], m[2], m[3]].map(Number);
   const year = nums.find((n) => n >= 1000) ?? 0;
   const [a, b] = nums.filter((n) => n < 1000);
   const ok = (x = 0, y = 0) => x >= 1 && x <= 12 && y >= 1 && y <= 31;

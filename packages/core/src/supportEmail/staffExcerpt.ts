@@ -188,10 +188,13 @@ const YEAR_FIRST = /^(\d{4})([-/.])(\d{1,2})\2(\d{1,2})$/u;
 const YEAR_LAST = /^(\d{1,2})([-/.])(\d{1,2})\2(\d{4})$/u;
 
 /**
- * Whether a run is exactly a plausible calendar date: a year from 1900 to 2099 and two short fields
- * — one 1–12, the other 1–31 — with one separator (`-`, `/` or `.`) used both times. Mail programs
- * don't dial a date, and when something happened matters on a safety ticket, so a date stays as
- * typed. Nothing else is: a longer run that holds a date is still a number.
+ * Whether a run is exactly a calendar date a phone is least likely to dial: a year from 1900 to
+ * 2099 and two short fields — one 1–12, the other 1–31 — with one separator used both times, and
+ * either that separator is `/` (`1/5/2026`, `12/15/2026`, `2026/12/01`: no phone reads a slash
+ * date as a number) or it is `-` or `.` with a two-digit month and a two-digit day (`2026-12-15`,
+ * `15.12.2026`: eight digits). `2026-12-1` or `1.12.2026` is seven digits, and a number. When
+ * something happened matters on a safety ticket, so such a date stays as typed. Nothing else does:
+ * a longer run that holds a date is still a number.
  */
 function isCalendarDate(run: string): boolean {
   const first = YEAR_FIRST.exec(run);
@@ -199,6 +202,9 @@ function isCalendarDate(run: string): boolean {
   const m = first ?? last;
   if (m === null) return false;
   const [year, a, b] = first ? [m[1], m[3], m[4]] : [m[4], m[1], m[3]];
+  // A dash or a dot needs both fields at two digits: `2026-12-1` is seven digits, a phone's length.
+  const twoDigits = (field = '') => field.length === 2;
+  if (m[2] !== '/' && !(twoDigits(a) && twoDigits(b))) return false;
   const [y, x, z] = [Number(year), Number(a), Number(b)];
   const day = (n: number) => n >= 1 && n <= 31;
   const month = (n: number) => n >= 1 && n <= 12;
