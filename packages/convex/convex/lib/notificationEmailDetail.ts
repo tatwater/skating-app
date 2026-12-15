@@ -31,7 +31,7 @@ import { isSeedProfile } from './seedPeople';
 export const DIGEST_EMAIL_LAKES = 6;
 /** Reports listed under each lake. */
 export const DIGEST_EMAIL_REPORTS_PER_LAKE = 5;
-/** Reports read per lake to find the ones listed (newest skate first, hidden ones skipped). */
+/** Reports read per lake to find the ones listed (the window's visible ones, newest posted first). */
 export const DIGEST_SCAN_PER_LAKE = 12;
 /**
  * Lakes a digest email reads in the worst case: 12 full lakes, every report needing its author read.
@@ -212,19 +212,21 @@ async function digestDetail(
     spent += 3;
     const body = await listedBody(load, entry.body.id);
     if (!body) continue;
+    // The reports posted in the digest's window, newest posted first — by posting time, not skate:
+    // a report posted today about a skate days back is in the digest, and a scan by skate time
+    // could pass it behind fresher skates posted before the window.
     const scan = await load.ctx.db
       .query('reports')
-      .withIndex('by_water_body_moderation_and_skate_end_time', (q) =>
+      .withIndex('by_water_body_moderation_created', (q) =>
         q
           .eq('waterBodyId', body._id)
           .eq('moderationStatus', 'visible')
-          .lte('skateEndTime', view.createdAt),
+          .gt('createdAt', since)
+          .lte('createdAt', view.createdAt),
       )
       .order('desc')
       .take(DIGEST_SCAN_PER_LAKE);
-    const inDigest = scan.filter(
-      (r) => r._id === entry.target.id || (r.createdAt > since && r.createdAt <= view.createdAt),
-    );
+    const inDigest = [...scan];
     // The digest's own newest report is in it by definition, wherever its skate sorts.
     if (!inDigest.some((r) => r._id === entry.target.id)) {
       const newest = await load.get('reports', entry.target.id);

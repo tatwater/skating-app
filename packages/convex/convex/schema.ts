@@ -3439,6 +3439,9 @@ export default defineSchema({
       'moderationStatus',
       'skateEndTime',
     ])
+    // A digest email's lake (`lib/notificationEmailDetail`): the visible reports posted in its
+    // window, by posting time — a report posted today can describe a skate days back.
+    .index('by_water_body_moderation_created', ['waterBodyId', 'moderationStatus', 'createdAt'])
     // The sub-area-scoped reads (the bay feed, the bay bounty gate) moved onto the `reportSubAreas`
     // join in A09 — a report can be a member of two bays, and an index over one `subAreaId` column
     // cannot see it under the second. The old `by_sub_area_moderation_and_skate_end_time` index

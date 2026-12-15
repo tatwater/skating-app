@@ -440,6 +440,35 @@ describe('the digest’s detail', () => {
     // A full scan can't see past itself: the digest's own count is the floor.
     expect(detail.reportCount).toBe(1);
   });
+
+  test('finds a visible report posted in the window when the digest’s own is hidden, however far back both skates sort', async () => {
+    const t = harness();
+    const me = await seedUser(t, 'me');
+    const pat = await seedUser(t, 'pat');
+    const lake = await seedLake(t, 'Lake Morey');
+    // Twelve fresher skates posted two days ago sort ahead of both of today's by skate time.
+    for (let i = 0; i < 12; i++) {
+      await seedReport(t, pat, lake, 2 * 24 * 60 + i, { createdAt: Date.now() - 2 * 24 * HOUR });
+    }
+    // Today's two posts describe skates three days back; the newer, the digest's own, was hidden.
+    const seen = await seedReport(t, pat, lake, 3 * 24 * 60 + 5, {
+      createdAt: Date.now() - 2 * HOUR,
+    });
+    const hidden = await seedReport(t, pat, lake, 3 * 24 * 60, {
+      createdAt: Date.now() - HOUR,
+      moderationStatus: 'hidden',
+    });
+    const digest = await seedNotification(t, me, 'nearby_report_digest', {
+      bodies: [{ waterBodyId: lake, reportId: hidden, count: 2 }],
+    });
+    const [detail] = await detailsOf(t, [digest]);
+    if (detail?.type !== 'nearby_report_digest') throw new Error('expected a digest');
+    expect(detail.lakes).toHaveLength(1);
+    expect(detail.lakes[0]?.reports.map((r) => r.at)).toEqual([
+      (await t.run((ctx) => ctx.db.get(seen)))?.skateEndTime,
+    ]);
+    expect(detail.reportCount).toBe(1);
+  });
 });
 
 describe('the other details', () => {
