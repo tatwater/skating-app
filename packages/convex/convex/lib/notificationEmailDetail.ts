@@ -1,0 +1,308 @@
+/**
+ * **What a notification email shows beyond the inbox sentence** (B08 §5): the facts the HUD
+ * builders draw — the digest's reports per lake, a bounty's posting time and the reader's own last
+ * look, the answering report, the recorded skate's where and source. Read at delivery, by
+ * `notificationDelivery.loadEmailDetails`, only for the rows that are due an email.
+ *
+ * ## Who and what may show
+ *
+ * The same rules as the web feed card (`lib/feedCards.toFeedCard`): a report shows only while it is
+ * `visible` and its author hasn't withdrawn it, on a lake a takedown hasn't removed; the name is
+ * `publicAuthor`'s (a departed skater reads as their tombstone, exactly as on the card); the rating is
+ * the skate-quality word; a quote is the card's own notes excerpt (`notesExcerpt`), never more. Two
+ * rules are stricter than the card, because an email is pushed rather than looked up: a blocked
+ * author (either direction) is left out instead of dimmed, and a fake person from the dev seed is
+ * never news (D287, as at enqueue).
+ *
+ * ## Bounded
+ *
+ * Every read is capped (the constants below), so a detail costs at most a few dozen documents and
+ * a chunk of rows stays far inside one query's limits. Times are carried as instants: the email
+ * formats them in the reader's zone (`lib/notificationEmail`).
+ */
+
+import { type NotificationView, notesExcerpt, type SkateQuality, standingOf } from '@skating/core';
+import type { Doc, Id } from '../_generated/dataModel';
+import type { QueryCtx } from '../_generated/server';
+import { publicAuthor } from './authorView';
+import { isSeedProfile } from './seedPeople';
+
+/** Lakes a digest email lists; the rest are counted in its subject. */
+export const DIGEST_EMAIL_LAKES = 6;
+/** Reports listed under each lake. */
+export const DIGEST_EMAIL_REPORTS_PER_LAKE = 5;
+/** Reports read per lake to find the ones listed (newest skate first, hidden ones skipped). */
+export const DIGEST_SCAN_PER_LAKE = 12;
+/**
+ * How far back a digest reaches: it rolls up a day's reports to the evening (`notifications.ts`), so
+ * a report posted more than a day before the digest was in the last one.
+ */
+export const DIGEST_WINDOW_MS = 24 * 60 * 60 * 1000;
+/** The reader's own reports read, newest first, to find their last one on a bounty's lake. */
+export const LAST_LOOK_SCAN = 50;
+/** The answering reports read for a bounty-answered preview (newest ids last, as they were added). */
+export const BOUNTY_ANSWER_SCAN = 20;
+
+/** One report as an email shows it. */
+export interface EmailReport {
+  who: string;
+  /** The sub-area(s), when the report named any. */
+  where?: string;
+  /** The skate's end, as the feed card dates it. */
+  at: number;
+  quality?: SkateQuality;
+  /** The card's notes excerpt. */
+  quote?: string;
+}
+
+export interface DigestLake {
+  id: string;
+  name: string;
+  reports: EmailReport[];
+}
+
+export type NotificationEmailDetail =
+  | {
+      type: 'nearby_report_digest';
+      lakes: DigestLake[];
+      /** The whole digest's size, the listed lakes and the ones past the cap together. */
+      reportCount: number;
+      lakeCount: number;
+    }
+  | {
+      type: 'bounty_request';
+      postedAt: number;
+      /** The reader's own latest report on the lake. */
+      lastLook?: { at: number; where?: string };
+    }
+  | { type: 'bounty_answered'; report?: EmailReport }
+  | { type: 'activity_detected'; where?: string; source?: string }
+  /** A flag's verdict and a moderator's decision: the inbox row says everything the email does. */
+  | { type: 'plain' };
+
+/** The providers a skate can come from, as a person names them; our own recorder names none. */
+const PROVIDER_NAMES: Partial<Record<Doc<'gpsActivities'>['provider'], string>> = {
+  strava: 'Strava',
+  garmin: 'Garmin',
+  coros: 'COROS',
+  polar: 'Polar',
+  apple_health: 'Apple Health',
+  google_health_connect: 'Health Connect',
+};
+
+/** The sub-area segment the feed card leads with: a two-bay skate's list, else its one bay. */
+export function subAreaLabel(r: Pick<Doc<'reports'>, 'subAreaName' | 'subAreaNames'>) {
+  const names = (r.subAreaNames ?? []).map((n) => n.trim()).filter((n) => n.length > 0);
+  if (names.length > 0) return names.join(' & ');
+  const one = r.subAreaName?.trim();
+  return one ? one : undefined;
+}
+
+/** A per-query document memo, so a profile or a lake named by many reports is read once. */
+export class DetailLoader {
+  private readonly memo = new Map<string, Promise<unknown>>();
+  constructor(readonly ctx: QueryCtx) {}
+
+  get<
+    T extends
+      | 'profiles'
+      | 'reports'
+      | 'waterBodies'
+      | 'bounties'
+      | 'gpsActivities'
+      | 'waterBodySubAreas',
+  >(table: T, id: string): Promise<Doc<T> | null> {
+    const key = `${table}:${id}`;
+    let pending = this.memo.get(key);
+    if (!pending) {
+      const normalized = this.ctx.db.normalizeId(table, id);
+      pending = normalized ? this.ctx.db.get(normalized) : Promise.resolve(null);
+      this.memo.set(key, pending);
+    }
+    return pending as Promise<Doc<T> | null>;
+  }
+}
+
+/** What a reader is told about one report, or `null` when the feed's rules (and ours) keep it out. */
+async function emailReport(
+  load: DetailLoader,
+  r: Doc<'reports'>,
+  reader: { id: Id<'profiles'>; blocked: ReadonlySet<string> },
+  now: number,
+  withQuote: boolean,
+): Promise<EmailReport | null> {
+  if (r.moderationStatus !== 'visible' || r.authorDeletedAt !== undefined) return null;
+  if (r.authorId === reader.id || reader.blocked.has(r.authorId)) return null;
+  const author = await load.get('profiles', r.authorId);
+  if (isSeedProfile(author)) return null;
+  const where = subAreaLabel(r);
+  const quote = withQuote ? notesExcerpt(r.notes) : undefined;
+  return {
+    who: publicAuthor(author, now).displayName,
+    ...(where !== undefined ? { where } : {}),
+    at: r.skateEndTime,
+    ...(r.skateQuality !== undefined ? { quality: r.skateQuality } : {}),
+    ...(quote !== undefined ? { quote } : {}),
+  };
+}
+
+/** A lake still on the map: present, and not removed by a takedown (as the feed drops it). */
+async function listedBody(load: DetailLoader, id: string): Promise<Doc<'waterBodies'> | null> {
+  const body = await load.get('waterBodies', id);
+  return body && standingOf(body).standing !== 'removed' ? body : null;
+}
+
+type DigestView = Extract<NotificationView, { type: 'nearby_report_digest' }>;
+
+async function digestDetail(
+  load: DetailLoader,
+  view: DigestView,
+  reader: { id: Id<'profiles'>; blocked: ReadonlySet<string> },
+  now: number,
+): Promise<NotificationEmailDetail> {
+  const lakes: DigestLake[] = [];
+  let reportCount = 0;
+  let lakeCount = 0;
+  const since = view.createdAt - DIGEST_WINDOW_MS;
+  for (const entry of view.bodies) {
+    if (!entry.body) continue;
+    if (lakes.length >= DIGEST_EMAIL_LAKES) {
+      // Past the cap: counted as the digest counted it, never read.
+      reportCount += entry.count;
+      lakeCount++;
+      continue;
+    }
+    const body = await listedBody(load, entry.body.id);
+    if (!body) continue;
+    const scan = await load.ctx.db
+      .query('reports')
+      .withIndex('by_water_body_moderation_and_skate_end_time', (q) =>
+        q
+          .eq('waterBodyId', body._id)
+          .eq('moderationStatus', 'visible')
+          .lte('skateEndTime', view.createdAt),
+      )
+      .order('desc')
+      .take(DIGEST_SCAN_PER_LAKE);
+    const inDigest = scan.filter(
+      (r) => r._id === entry.target.id || (r.createdAt > since && r.createdAt <= view.createdAt),
+    );
+    // The digest's own newest report is in it by definition, wherever its skate sorts.
+    if (!inDigest.some((r) => r._id === entry.target.id)) {
+      const newest = await load.get('reports', entry.target.id);
+      if (newest && newest.waterBodyId === body._id) inDigest.push(newest);
+    }
+    const shown: EmailReport[] = [];
+    for (const r of inDigest) {
+      const seen = await emailReport(load, r, reader, now, false);
+      if (seen) shown.push(seen);
+    }
+    if (shown.length === 0) continue;
+    shown.sort((a, b) => b.at - a.at);
+    // A full scan may have stopped short of the digest's reports: then the digest's own count, which
+    // a hidden or blocked report can only have raised, is the floor's best word.
+    const count =
+      scan.length === DIGEST_SCAN_PER_LAKE ? Math.max(shown.length, entry.count) : shown.length;
+    reportCount += count;
+    lakeCount++;
+    lakes.push({
+      id: body._id,
+      name: body.name,
+      reports: shown.slice(0, DIGEST_EMAIL_REPORTS_PER_LAKE),
+    });
+  }
+  return { type: 'nearby_report_digest', lakes, reportCount, lakeCount };
+}
+
+/** The reader's own latest report on a lake, from their newest {@link LAST_LOOK_SCAN}. */
+async function lastLookOn(
+  load: DetailLoader,
+  readerId: Id<'profiles'>,
+  bodyId: string,
+): Promise<{ at: number; where?: string } | undefined> {
+  const own = await load.ctx.db
+    .query('reports')
+    .withIndex('by_author_skate_end_time', (q) => q.eq('authorId', readerId))
+    .order('desc')
+    .take(LAST_LOOK_SCAN);
+  const last = own.find(
+    (r) =>
+      r.waterBodyId === bodyId &&
+      r.moderationStatus === 'visible' &&
+      r.authorDeletedAt === undefined,
+  );
+  if (!last) return undefined;
+  const where = subAreaLabel(last);
+  return { at: last.skateEndTime, ...(where !== undefined ? { where } : {}) };
+}
+
+/** The ids a bounty-answered row's payload carries, newest last; `[]` for a shape it doesn't. */
+function answeringIds(payload: unknown): string[] {
+  const ids = (payload as { reportIds?: unknown } | null)?.reportIds;
+  return Array.isArray(ids) ? ids.filter((id): id is string => typeof id === 'string') : [];
+}
+
+/**
+ * Resolve one row's email detail. `row` is the stored notification (its payload carries what the
+ * view drops, a bounty's answering report ids); `view` is the resolver's reading of it. `null` for a
+ * view no email is written for.
+ */
+export async function resolveEmailDetail(
+  load: DetailLoader,
+  row: Doc<'notifications'>,
+  view: NotificationView,
+  blocked: ReadonlySet<string>,
+  now: number,
+): Promise<NotificationEmailDetail | null> {
+  const reader = { id: row.userId, blocked };
+  switch (view.type) {
+    case 'nearby_report_digest':
+      return await digestDetail(load, view, reader, now);
+    case 'bounty_request': {
+      const bounty = await load.get('bounties', view.target.id);
+      const lastLook = view.body ? await lastLookOn(load, row.userId, view.body.id) : undefined;
+      return {
+        type: 'bounty_request',
+        postedAt: bounty?.createdAt ?? view.createdAt,
+        ...(lastLook !== undefined ? { lastLook } : {}),
+      };
+    }
+    case 'bounty_answered': {
+      let newest: Doc<'reports'> | null = null;
+      let report: EmailReport | undefined;
+      for (const id of answeringIds(row.payload).slice(-BOUNTY_ANSWER_SCAN)) {
+        const r = await load.get('reports', id);
+        if (!r || (newest !== null && r.createdAt <= newest.createdAt)) continue;
+        const seen = await emailReport(load, r, reader, now, true);
+        if (!seen) continue;
+        newest = r;
+        report = seen;
+      }
+      return { type: 'bounty_answered', ...(report !== undefined ? { report } : {}) };
+    }
+    case 'activity_detected': {
+      const activity = await load.get('gpsActivities', view.activityId);
+      // Only the reader's own skate says where and from what — an id that isn't theirs says nothing.
+      const mine = activity !== null && activity.userId === row.userId ? activity : null;
+      const bay =
+        mine?.subAreaId !== undefined ? await load.get('waterBodySubAreas', mine.subAreaId) : null;
+      const bayName = bay && bay.removedAt === undefined ? bay.name.trim() : '';
+      const where = view.body
+        ? bayName
+          ? `${bayName} · ${view.body.name}`
+          : view.body.name
+        : undefined;
+      const source = mine ? PROVIDER_NAMES[mine.provider] : undefined;
+      return {
+        type: 'activity_detected',
+        ...(where !== undefined ? { where } : {}),
+        ...(source !== undefined ? { source } : {}),
+      };
+    }
+    case 'content_flag_resolved':
+    case 'moderator_decision':
+      return { type: 'plain' };
+    default:
+      return null;
+  }
+}

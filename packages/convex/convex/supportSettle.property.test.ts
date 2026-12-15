@@ -180,7 +180,8 @@ async function check(s: Scenario) {
     const inWindow = plan.cancelAt !== undefined && plan.cancelAt < SETTLE_MS;
     // The cancel lands exactly inside the window.
     if (plan.cancelAt !== undefined) expect(r.canceled, `reply ${i}`).toBe(inWindow);
-    const mailed = sent.filter((text) => text.startsWith(r.body)).length;
+    // The reply's words are a paragraph of their own in the email's text (the HUD letter, B08).
+    const mailed = sent.filter((text) => text.split('\n').includes(r.body)).length;
     if (inWindow) {
       expect(row?.status).toBe('canceled');
       expect(mailed).toBe(0);

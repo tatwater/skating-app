@@ -107,9 +107,48 @@ describe('clerkAdmin.setBanned', () => {
     const rows = await scheduled(t);
     expect(rows).toHaveLength(1);
     expect(rows[0]?.name).toContain('operatorAlerts');
-    expect(rows[0]?.args[0]).toMatchObject({ deepLinkPath: '/admin/people' });
+    expect(rows[0]?.args[0]).toMatchObject({
+      kind: 'clerkFailed',
+      hud: {
+        subject: 'Clerk unban failed — manual fix needed',
+        channel: 'CLERK',
+        meta: ['4 TRIES'],
+        title: "An unban didn't reach Clerk",
+        button: { label: 'Open people', path: '/admin/people' },
+      },
+    });
     // The unban direction has to say "the user is locked out", not just "something failed".
     expect(JSON.stringify(rows[0]?.args[0])).toMatch(/locked out/);
+  });
+
+  test('a Clerk user Gli has a profile for is named in the alert; an unknown one by its id', async () => {
+    const t = convexTest(schema, modules);
+    vi.stubEnv('CLERK_SECRET_KEY', 'sk_test');
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => new Response('no such user', { status: 404 })),
+    );
+    await person(t, 'active', 'user_named');
+    await t.run((ctx) =>
+      ctx.db
+        .query('profiles')
+        .withIndex('by_clerk_user_id', (q) => q.eq('clerkUserId', 'user_named'))
+        .first()
+        .then((p) => p && ctx.db.patch(p._id, { displayName: 'Sam Rivera' })),
+    );
+    await t.action(internal.clerkAdmin.setBanned, { clerkUserId: 'user_named', banned: true });
+    await t.action(internal.clerkAdmin.setBanned, { clerkUserId: 'user_unknown', banned: true });
+    const rows = await scheduled(t);
+    const facts = rows.map(
+      (r) =>
+        (
+          r.args[0] as { hud: { blocks: Array<{ kind: string; rows?: unknown[] }> } }
+        ).hud.blocks.find((b) => b.kind === 'facts')?.rows?.[0],
+    );
+    expect(facts).toEqual([
+      { label: 'Who', value: 'Sam Rivera', sub: 'user_named' },
+      { label: 'Who', value: 'user_unknown', mono: true },
+    ]);
   });
 
   test('a permanent failure (4xx) escalates immediately instead of burning the backoff', async () => {
@@ -468,10 +507,13 @@ describe('clerkAdmin.deleteUser', () => {
     expect(rows).toHaveLength(1);
     expect(rows[0]?.name).toContain('operatorAlerts');
     expect(rows[0]?.args[0]).toMatchObject({
-      subject: 'Clerk delete failed — manual fix needed',
-      deepLinkPath: '/admin/people',
+      hud: {
+        subject: 'Clerk delete failed — manual fix needed',
+        title: "A deletion didn't reach Clerk",
+        button: { path: '/admin/people' },
+      },
     });
-    expect(JSON.stringify(rows[0]?.args[0])).toMatch(/after 4 attempt\(s\)/);
+    expect(JSON.stringify(rows[0]?.args[0])).toMatch(/after 4 tries/);
     expect(JSON.stringify(rows[0]?.args[0])).toMatch(/delete it in the Clerk dashboard/);
   });
 

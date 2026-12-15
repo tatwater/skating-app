@@ -241,7 +241,7 @@ describe('the scheduled send records what became of it', () => {
         idempotencyKey: `support-reply/${w.messageId}`,
         meter: { runMutation: async () => null } as unknown as MeterCtx,
       }),
-    ).toEqual({ kind: 'accepted' });
+    ).toEqual({ kind: 'accepted', id: 'x' });
     // … and `replySent` never ran. The watch, once the claim is older than an action can run.
     vi.setSystemTime((claim?.claimedAt as number) + 12 * 60 * 1000);
     await w.t.mutation(internal.support.watchReply, { messageId: w.messageId, attempt: 1 });

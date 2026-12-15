@@ -24,7 +24,9 @@
     "@skating/core": "workspace:*",
     "aws4fetch": "^1.0.20",
     "convex": "^1.50.0",
-    "standardwebhooks": "^1.3.0"
+    "standardwebhooks": "^1.3.0",
+    "@skating/email": "workspace:*",
+    "react": "19.3.0"
   },
   "devDependencies": {
     "@edge-runtime/vm": "^5.0.0",

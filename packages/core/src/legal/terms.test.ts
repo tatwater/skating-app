@@ -11,7 +11,7 @@ import {
   TERMS_HASHES,
   TERMS_SHA256,
   type TermsDocument,
-  termsEmailBlocks,
+  termsEmailSections,
   termsSectionHeading,
   termsVersionLabel,
 } from './terms';
@@ -178,21 +178,24 @@ describe('helpers for the screens and the email', () => {
     ]);
   });
 
-  it('renders the email blocks from the same source: version, then a heading per section', () => {
-    const blocks = termsEmailBlocks(TERMS);
-    expect(blocks[0]).toEqual({ kind: 'paragraph', text: `Version ${TERMS.version}` });
-    const headings = blocks.filter((b) => b.kind === 'heading').map((b) => b.text);
-    expect(headings).toEqual(TERMS.sections.map((s, i) => termsSectionHeading(i, s)));
-    expect(blocks.some((b) => b.kind === 'list')).toBe(true);
-    // Every word of the markdown is in the email, and nothing else but its marks.
-    const text = blocks
-      .map((b) => (b.kind === 'list' ? b.items.map((i) => `- ${i}`).join('\n') : b.text))
-      .join('\n\n');
-    expect(text).toBe(
-      renderTermsMarkdown(TERMS)
-        .replace(`**Version ${TERMS.version}**`, `Version ${TERMS.version}`)
-        .replace(/^## /gm, ''),
+  it('renders the email sections from the same source: numbered, every word of the markdown', () => {
+    const sections = termsEmailSections(TERMS);
+    expect(sections.map((s) => s.num)).toEqual(
+      TERMS.sections.map((_, i) => String(i + 1).padStart(2, '0')),
     );
+    expect(sections.map((s) => s.title)).toEqual(TERMS.sections.map((s) => s.heading));
+    expect(sections.some((s) => s.runs.some((r) => r.kind === 'list'))).toBe(true);
+    // Every word of the markdown is in the email, and nothing else but its marks.
+    const text = [
+      `**Version ${TERMS.version}**`,
+      ...sections.flatMap((s, i) => [
+        `## ${termsSectionHeading(i, TERMS.sections[i] as (typeof TERMS.sections)[number])}`,
+        ...s.runs.map((r) =>
+          r.kind === 'list' ? r.items.map((it) => `- ${it}`).join('\n') : r.text,
+        ),
+      ]),
+    ].join('\n\n');
+    expect(text).toBe(renderTermsMarkdown(TERMS));
   });
 
   it('splits bold into spans, and leaves a lone ** as text', () => {

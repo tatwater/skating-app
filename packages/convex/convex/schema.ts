@@ -66,6 +66,8 @@ import {
   RESTRICTIONS,
   REVIEW_REASONS,
   ROLLUP_LINK_KINDS,
+  SENT_EMAIL_KINDS,
+  SENT_EMAIL_OUTCOMES,
   SIGHTINGS,
   SIZE_OPTIONS,
   SKATE_END_PRECISIONS,
@@ -6886,11 +6888,44 @@ export default defineSchema({
     pending: v.optional(v.boolean()),
     /** A test send's presser (`kind: 'test'` only): an id, never a name or address. */
     pressedBy: v.optional(v.id('profiles')),
+    /**
+     * The email's REF (D443, core's `emailRef`): the code on its meta line and its Resend tag, so the
+     * console's REF box finds this row. Absent on rows written before B08. The lookup is an `eq` on a
+     * code, which no row without one matches.
+     */
+    refCode: v.optional(v.string()),
     keepUntil: v.number(),
   })
     .index('by_sent', ['sentAt'])
     .index('by_kind_sent', ['kind', 'sentAt'])
     .index('by_presser_sent', ['pressedBy', 'sentAt'])
+    .index('by_ref_code', ['refCode'])
+    .index('by_keep_until', ['keepUntil']),
+
+  /**
+   * **One email a person got** (B08, D443): the send log for every email that isn't staff mail — a
+   * notification email, the data export's, the terms copy, a support reply (and, later in B08, the
+   * sign-in codes and a group post). Its REF is the code on the email's meta line and its Resend
+   * tag, so the console's REF box (Machinery › Notifications) finds it from a forwarded email.
+   *
+   * What the row needs to be found and nothing more: the kind, the person (a profile id, when the
+   * email was to an account), when, what Resend said, and Resend's own id for the email (to find it
+   * in Resend's log). Never a body, a subject or an address. Written by `lib/sentEmails.ts`, the one
+   * writer, after Resend answers; kept {@link SENT_EMAIL_KEEP_DAYS} days and swept by *prune cron
+   * records*.
+   */
+  sentEmails: defineTable({
+    kind: literals(SENT_EMAIL_KINDS),
+    refCode: v.string(),
+    profileId: v.optional(v.id('profiles')),
+    sentAt: v.number(),
+    outcome: literals(SENT_EMAIL_OUTCOMES),
+    /** Resend's id for the email, when it accepted it. */
+    resendId: v.optional(v.string()),
+    keepUntil: v.number(),
+  })
+    .index('by_ref_code', ['refCode'])
+    .index('by_profile_sent', ['profileId', 'sentAt'])
     .index('by_keep_until', ['keepUntil']),
 
   // ── B01 server reads: colleague presence ──────────────────────────────────────────────────────

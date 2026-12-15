@@ -25,6 +25,7 @@ import { internal } from './_generated/api';
 import type { Doc } from './_generated/dataModel';
 import { type ActionCtx, internalAction, internalQuery } from './_generated/server';
 import { isSeedProfile } from './lib/seedPeople';
+import { clerkFailedAlert } from './lib/staffAlerts';
 
 const CLERK_API_BASE = 'https://api.clerk.com/v1';
 
@@ -134,11 +135,20 @@ export async function retryOrPage(
   }
   // Out of retries (or a permanent error): Convex and Clerk now disagree and only a human can fix it.
   console.error(`Clerk ${what} for ${subject} gave up after ${attempt + 1} attempt(s): ${failure}`);
+  // The person's name when Gli has a profile for the Clerk user (`subject` is a job's name for a
+  // run that isn't about one person, and then there is no profile to find).
+  const who = subject.startsWith('user_')
+    ? await ctx.runQuery(internal.clerkAdmin.nameForClerkUser, { clerkUserId: subject })
+    : null;
   await ctx.scheduler.runAfter(0, internal.operatorAlerts.send, {
-    subject: `Clerk ${what} failed — manual fix needed`,
-    heading: `Clerk ${what} failed for ${subject}`,
-    lines: [`Last error: ${failure} (after ${attempt + 1} attempt(s)).`, fix],
-    deepLinkPath: '/admin/people',
+    hud: clerkFailedAlert({
+      what,
+      who,
+      clerkUserId: subject,
+      failure,
+      attempts: attempt + 1,
+      fix,
+    }),
     // No ref: its subject is a Clerk subject, never stored on the record (N2).
     kind: 'clerkFailed',
   });
@@ -325,5 +335,18 @@ export const deleteUser = internalAction({
         }),
       fix: 'The Convex profile is already a tombstone — their content is anonymized and every function rejects them, so this is not a data-exposure gap. What remains is a Clerk auth user that should not exist: delete it in the Clerk dashboard to complete the request.',
     });
+  },
+});
+
+/** The display name of the profile a Clerk user is (B08: the Clerk alert names the person). */
+export const nameForClerkUser = internalQuery({
+  args: { clerkUserId: v.string() },
+  returns: v.union(v.string(), v.null()),
+  handler: async (ctx, { clerkUserId }) => {
+    const profile = await ctx.db
+      .query('profiles')
+      .withIndex('by_clerk_user_id', (q) => q.eq('clerkUserId', clerkUserId))
+      .first();
+    return profile?.displayName ?? null;
   },
 });

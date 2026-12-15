@@ -40,8 +40,11 @@ const origin = fc.constantFrom<'email' | 'app' | undefined>('email', 'app', unde
 /** Marks a display name, so a test can tell it from anything else a header holds. */
 const NAME_MARK = `${String.fromCodePoint(0x1f9ca)}NAME${String.fromCodePoint(0x1f9ca)}`;
 
-/** The fields the provider turns into headers: everything but the two bodies. */
-const HEADER_FIELDS = new Set(['to', 'subject', 'replyTo', 'headers']);
+/** The fields the provider turns into headers: everything but the content, and its subject. */
+const HEADER_FIELDS = new Set(['to', 'replyTo', 'headers']);
+
+/** The frame a reply's email is drawn in: fixed here, as it holds no header. */
+const FRAME = { stamp: '14 DEC 2026 · 10:00 EST', staffName: 'Teagan' };
 const INTENDED = new Set(['In-Reply-To', 'References']);
 
 describe('the reply handed to the provider carries no control character and no unintended header', () => {
@@ -67,12 +70,14 @@ describe('the reply handed to the provider carries no control character and no u
           const mail = supportReplyMessage({
             to: 'pat@example.test',
             body,
+            frame: FRAME,
             threading,
             plainReplyTo: undefined,
           });
           for (const key of Object.keys(mail)) {
-            expect(['to', 'subject', 'html', 'text', 'replyTo', 'headers']).toContain(key);
+            expect(['to', 'content', 'replyTo', 'headers']).toContain(key);
           }
+          expect(mail.content.subject).not.toMatch(UNSAFE);
           for (const [key, value] of Object.entries(mail)) {
             if (!HEADER_FIELDS.has(key)) continue;
             if (key === 'headers') {
@@ -85,9 +90,13 @@ describe('the reply handed to the provider carries no control character and no u
             }
           }
           // The display name a stranger typed never rides out in any header.
-          expect(JSON.stringify({ ...mail, html: '', text: '' })).not.toContain(NAME_MARK);
+          expect(
+            JSON.stringify({ ...mail, content: undefined, subject: mail.content.subject }),
+          ).not.toContain(NAME_MARK);
           // An app ticket's reply keeps the fixed subject, whatever a row holds.
-          if (o !== 'email') expect(mail.subject).toBe('A reply to your message to Gli support');
+          if (o !== 'email') {
+            expect(mail.content.subject).toBe('A reply to your message to Gli support');
+          }
         },
       ),
       { numRuns: 300 },
@@ -100,12 +109,13 @@ describe('the reply handed to the provider carries no control character and no u
         const mail = supportReplyMessage({
           to: 'pat@example.test',
           body,
+          frame: FRAME,
           threading: null,
           plainReplyTo: undefined,
         });
         expect(mail.headers).toBeUndefined();
         expect(mail.replyTo).toBeUndefined();
-        expect(mail.subject).toBe('A reply to your message to Gli support');
+        expect(mail.content.subject).toBe('A reply to your message to Gli support');
       }),
     );
   });

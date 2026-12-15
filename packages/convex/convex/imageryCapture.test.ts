@@ -1062,7 +1062,7 @@ describe('the keep rule: Machines kept until the pump reads them', () => {
       ),
     );
     expect(alerts[0]?.args[0]).toMatchObject({
-      heading: 'Finished satellite cuts are not being cleared',
+      hud: { title: 'Finished satellite cuts are not being cleared' },
     });
     // Destroys work again: the sweep clears them (25 a run), and cuts start once under the bound.
     w.destroyFails = false;
@@ -1203,8 +1203,11 @@ describe('the emails send people to Machinery › Imagery', () => {
         j.name.includes('broadcastToStaff'),
       ),
     );
-    expect(job?.args[0]).toMatchObject({ deepLinkPath: IMAGERY_PAGE_PATH });
-    expect(JSON.stringify(job?.args[0])).toContain('the **Imagery** page in Machinery');
+    expect(job?.args[0]).toMatchObject({
+      hud: { button: { label: 'Open imagery', path: IMAGERY_PAGE_PATH } },
+      roles: ['admin'],
+    });
+    expect(JSON.stringify(job?.args[0])).toContain('the Imagery page in Machinery');
     expect(JSON.stringify(job?.args[0])).not.toMatch(/Seasons/);
   });
 

@@ -23,9 +23,10 @@
  *
  * ## A safety ticket: at once, up to a bound for the lane
  *
- * A safety ticket is mailed at once to every staff member, with who filed it ("From @ada", as it
- * always carried), how it came in and a short excerpt of its words (D441) — unless
- * {@link SUPPORT_SAFETY_IMMEDIATE_MAX} safety tickets were already mailed at once in the last hour. The filer picks the category, so without the bound every account could send five
+ * A safety ticket is mailed at once to every staff member, with who filed it ("From Sam Rivera";
+ * a member's ticket only), when, and a short excerpt of its words (D441) — unless
+ * {@link SUPPORT_SAFETY_IMMEDIATE_MAX} safety tickets were already mailed at once in the last hour.
+ * The filer picks the category, so without the bound every account could send five
  * emails an hour to every staff member by calling everything "safety". Past it the ticket is marked
  * `heldForLane` and goes the way of any other ticket: it opens the window or waits for the open one's
  * close, which counts it, and the lane email's topic line names safety first ("3 safety · 1 bug") so
@@ -63,9 +64,9 @@
  * text"). The lines we add never carry a name, a username or an address. The excerpt is the person's
  * own words, so it can hold a name they wrote, cleaned by `staffExcerpt` (`@skating/core`), which
  * turns every link into "[link]", every address into "[address]" and every phone number into
- * "[number]", and stops at 200 characters. Then a link to the Support lane. A safety ticket's own email carries the same for its
- * one ticket under the line it has always led with, who filed it ("From @ada"), to every active
- * moderator and admin through the same fan-out — or, with nobody on staff to mail, to the operator
+ * "[number]", and stops at 200 characters. Then a link to the Support lane. A safety ticket's own email
+ * carries its one ticket's excerpt under the line it leads with, who filed it ("From Sam Rivera"),
+ * to every active moderator and admin through the same fan-out — or, with nobody on staff to mail, to the operator
  * address (`operatorAlerts.broadcastToStaff`). An emailed ticket has no such line: no address is
  * ever mailed.
  *
@@ -78,14 +79,15 @@
  * on an existing ticket never calls {@link noteNewSupportTicket}; an emailed new ticket will.
  */
 
-import { EXCERPT_EMPTY, staffExcerpt } from '@skating/core';
+import { staffExcerpt } from '@skating/core';
+import type { StaffContent } from '@skating/email';
 import { internal } from '../_generated/api';
 import type { Doc, Id } from '../_generated/dataModel';
 import type { MutationCtx } from '../_generated/server';
 import { busyUntil, clearBusyUntil, setBusyUntil } from './dailyThrottle';
-import type { EmailBlock } from './emailBlocks';
 import { SUPPORT_STATUSES } from './enums';
 import { isSeedProfile } from './seedPeople';
+import { safetyTicketAlert, supportLaneAlert } from './staffAlerts';
 
 /** A ticket's topic: the category union, so a new category is covered with no edit here. */
 export type SupportCategory = Doc<'supportTickets'>['category'];
@@ -154,10 +156,10 @@ export interface NewSupportTicket {
   createdAt: number;
   origin: TicketOrigin;
   /**
-   * Who filed it, as one line ("From @ada"), for a signed-in member's ticket; read only for a safety
+   * Who filed it, by name ("Sam Rivera"), for a signed-in member's ticket; read only for a safety
    * ticket's own email. An emailed ticket has none: its sender's address is never mailed.
    */
-  from?: string;
+  fromName?: string;
   /** The row's `body`, as written: the excerpt is cut from it here. */
   body: string;
 }
@@ -181,13 +183,6 @@ export interface LaneTally {
   tickets: readonly TicketGlimpse[];
 }
 
-/** The lane email's words. */
-export interface LaneEmail {
-  subject: string;
-  heading: string;
-  blocks: EmailBlock[];
-}
-
 /** What a window close did. */
 export type WindowClose = 'sent' | 'quiet' | 'stale';
 
@@ -197,11 +192,6 @@ const SINCE_LINE = 'Since the last email.';
 const MORE_LINE = 'More than this email counted. The lane has them all.';
 const MORE_TITLE = 'More new in Support than this email counted';
 const ALL_LINE = 'The lane has them all.';
-
-const ORIGIN_WORDS: Readonly<Record<TicketOrigin, string>> = {
-  member: 'from a signed-in member',
-  email: 'by email',
-};
 
 /** A ticket's glimpse, its excerpt cut from its words. */
 export function glimpseOf(ticket: {
@@ -215,20 +205,6 @@ export function glimpseOf(ticket: {
 /** How a ticket row came in. */
 export function originOf(row: Pick<Doc<'supportTickets'>, 'origin'>): TicketOrigin {
   return row.origin === 'email' ? 'email' : 'member';
-}
-
-/**
- * One ticket's blocks: "**Bug** · from a signed-in member", then its excerpt as a quotation — or, when
- * cleaning left nothing, `staffExcerpt`'s fixed line, said in our voice rather than quoted as theirs.
- */
-export function glimpseBlocks(glimpse: TicketGlimpse): EmailBlock[] {
-  const topic = glimpse.category.charAt(0).toUpperCase() + glimpse.category.slice(1);
-  return [
-    { kind: 'paragraph', text: `**${topic}** · ${ORIGIN_WORDS[glimpse.origin]}` },
-    glimpse.excerpt === EXCERPT_EMPTY
-      ? { kind: 'paragraph', text: glimpse.excerpt }
-      : { kind: 'quote', text: glimpse.excerpt },
-  ];
 }
 
 /** "And 2 more." — the counted tickets the email did not show ("And 197+ more." past the cap). */
@@ -252,37 +228,39 @@ export function topicLine(topics: LaneTally['topics']): string {
 }
 
 /**
- * The lane email for a tally: the window's first ticket (`opened`), or what a window held. Counts,
- * topics and up to {@link SUPPORT_EMAIL_TICKETS} glimpses — it is given excerpts, never a ticket's
- * words, so it cannot carry more of them. A read that stopped short (`more`) says "N+" with the
- * topics it counted, or, having counted none, says only that there is more than it counted.
+ * The lane email for a tally: the window's first ticket (`opened`), or what a window held since the
+ * last email (`since`, when it went). Counts, topics and up to {@link SUPPORT_EMAIL_TICKETS}
+ * glimpses — it is given excerpts, never a ticket's words, so it cannot carry more of them. A read
+ * that stopped short (`more`) says "N+" with the topics it counted, or, having counted none, says
+ * only that there is more than it counted.
  */
-export function laneEmail(tally: LaneTally, opened: boolean): LaneEmail {
+export function laneEmail(tally: LaneTally, opened: boolean, since?: number): StaffContent {
   const counted = Math.min(tally.count, SUPPORT_WINDOW_COUNT_CAP);
   const none = tally.more && counted === 0;
   const title = none ? MORE_TITLE : `${counted}${tally.more ? '+' : ''} new in Support`;
   const shown = none ? [] : tally.tickets.slice(0, Math.min(SUPPORT_EMAIL_TICKETS, counted));
   const rest = counted - shown.length;
-  const para = (text: string): EmailBlock => ({ kind: 'paragraph', text });
-  const blocks: EmailBlock[] = [
-    para(none ? ALL_LINE : topicLine(tally.topics)),
-    ...(tally.more && !none ? [para(MORE_LINE)] : []),
-    ...shown.flatMap(glimpseBlocks),
-    ...(shown.length > 0 && rest > 0 ? [para(andMoreLine(rest, tally.more))] : []),
-    ...(opened ? [] : [para(SINCE_LINE)]),
-    para(HOLD_LINE),
-  ];
-  return { subject: title, heading: title, blocks };
+  const lede = [
+    ...(opened ? [] : [SINCE_LINE]),
+    ...(none ? [ALL_LINE] : tally.more ? [MORE_LINE] : []),
+    HOLD_LINE,
+  ].join(' ');
+  return supportLaneAlert({
+    title,
+    lede,
+    topics: none ? null : topicLine(tally.topics) || null,
+    ...(opened || since === undefined ? {} : { since }),
+    tickets: shown,
+    ...(shown.length > 0 && rest > 0 ? { andMore: andMoreLine(rest, tally.more) } : {}),
+    path: SUPPORT_LANE_PATH,
+  });
 }
 
 /** The one lane email call site. */
-async function scheduleLaneEmail(ctx: MutationCtx, email: LaneEmail): Promise<void> {
+async function scheduleLaneEmail(ctx: MutationCtx, email: StaffContent): Promise<void> {
   await ctx.scheduler.runAfter(0, internal.operatorAlerts.broadcastToStaff, {
     kind: 'supportDigest',
-    subject: email.subject,
-    heading: email.heading,
-    blocks: email.blocks,
-    deepLinkPath: SUPPORT_LANE_PATH,
+    hud: email,
   });
 }
 
@@ -319,23 +297,20 @@ export async function safetyAtBound(
 }
 
 /**
- * A safety ticket, mailed at once to every active moderator and admin: who filed it, as it always
- * read ("From @ada"; a member's ticket only), then how it came in and its excerpt (D441).
+ * A safety ticket, mailed at once to every active moderator and admin: who filed it (a member's
+ * ticket only), when, and its excerpt (D441).
  */
 async function mailSafetyTicket(ctx: MutationCtx, ticket: NewSupportTicket): Promise<void> {
-  const { ticketId, category } = ticket;
   await ctx.scheduler.runAfter(0, internal.operatorAlerts.broadcastToStaff, {
     kind: 'supportTicket',
-    ref: `ticket:${ticketId}`,
-    subject: `New ${category} ticket`,
-    heading: `New support ticket · ${category}`,
-    blocks: [
-      // A username is the filer's own choice of words: drawn verbatim, never formatted.
-      ...(ticket.from !== undefined ? [{ kind: 'plain' as const, text: ticket.from }] : []),
-      ...glimpseBlocks(glimpseOf(ticket)),
-    ],
-    // The ticket's own Inbox item (B01-5f: the old Support page is retired).
-    deepLinkPath: `/admin/inbox?item=ticket:${ticketId}`,
+    ref: `ticket:${ticket.ticketId}`,
+    hud: safetyTicketAlert({
+      ticketId: ticket.ticketId,
+      ...(ticket.fromName !== undefined ? { fromName: ticket.fromName } : {}),
+      origin: ticket.origin,
+      createdAt: ticket.createdAt,
+      excerpt: glimpseOf(ticket).excerpt,
+    }),
   });
 }
 
@@ -434,7 +409,7 @@ export async function closeSupportWindowImpl(
   const now = Date.now();
   const end = now + SUPPORT_WINDOW_MS;
   await setBusyUntil(ctx, SUPPORT_LANE_KEY, end);
-  await scheduleLaneEmail(ctx, laneEmail(tally, false));
+  await scheduleLaneEmail(ctx, laneEmail(tally, false, args.from));
   await ctx.scheduler.runAfter(SUPPORT_WINDOW_MS, internal.operatorAlerts.closeSupportWindow, {
     until: end,
     from: now,

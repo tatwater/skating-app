@@ -129,7 +129,10 @@ async function check(s: Scenario) {
 
   const mail = (await jobs())
     .filter((j) => j.name === 'operatorAlerts:broadcastToStaff')
-    .map((j) => ({ at: j.scheduledTime, args: j.args[0] as { kind: string; subject: string } }));
+    .map((j) => ({
+      at: j.scheduledTime,
+      args: j.args[0] as { kind: string; hud: { subject: string } },
+    }));
   const lane = mail.filter((m) => m.args.kind === 'supportDigest').sort((a, b) => a.at - b.at);
   for (let i = 1; i < lane.length; i++) {
     expect((lane[i]?.at ?? 0) - (lane[i - 1]?.at ?? 0)).toBeGreaterThanOrEqual(SUPPORT_WINDOW_MS);
@@ -144,7 +147,7 @@ async function check(s: Scenario) {
   if (safety <= SUPPORT_SAFETY_IMMEDIATE_MAX) expect(atOnce).toHaveLength(safety);
   // What was not mailed at once is the lane's to count: each once, unless a close was lost.
   const counted = fromPeople - atOnce.length;
-  const total = lane.reduce((sum, m) => sum + Number.parseInt(m.args.subject, 10), 0);
+  const total = lane.reduce((sum, m) => sum + Number.parseInt(m.args.hud.subject, 10), 0);
   const lost = warn.mock.calls.some((c) => c[0] === SUPPORT_WINDOW_LOST_LOG);
   if (lost) expect(total).toBeLessThanOrEqual(counted);
   else expect(total).toBe(counted);

@@ -345,6 +345,24 @@ describe('contradictions.settleContradictions', () => {
     // Never a reputation penalty — trust stays boost-only (D50).
     expect((await t.run((ctx) => ctx.db.get(liar)))?.reputationPoints).toBe(0);
     expect((await t.run((ctx) => ctx.db.get(liarReport)))?.contradiction).toBe(true);
+    // The operator is told (B08): who crossed the line, by name, and which occurrence it is.
+    const alerts = (
+      await t.run((ctx) => ctx.db.system.query('_scheduled_functions').collect())
+    ).filter((j) => j.name === 'operatorAlerts:send');
+    expect(alerts).toHaveLength(1);
+    const args = alerts[0]?.args[0] as {
+      kind: string;
+      ref: string;
+      hud: {
+        title: string;
+        blocks: Array<{ kind: string; rows?: Array<{ label: string; value: string }> }>;
+      };
+    };
+    expect(args).toMatchObject({ kind: 'contradiction', ref: `flag:${flags[0]?._id}` });
+    expect(args.hud.title).toBe('A contributor crossed the contradiction line');
+    const rows = args.hud.blocks.find((b) => b.kind === 'facts')?.rows ?? [];
+    expect(rows[0]?.value).toMatch(/^liar · on Gli since \w{3} \d{4}$/);
+    expect(rows[1]?.value).toBe('1st · on the same open flag');
   });
 });
 

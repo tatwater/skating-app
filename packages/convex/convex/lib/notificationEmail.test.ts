@@ -1,13 +1,67 @@
-import type { NotificationView } from '@skating/core';
+import {
+  NOTIFICATION_PREF_KEY_FOR,
+  NOTIFICATION_PREF_LABELS,
+  type NotificationView,
+  REQUEST_KINDS,
+} from '@skating/core';
+import { ON_THE_MAP_CAUTION } from '@skating/email';
 import { describe, expect, test } from 'vitest';
-import { renderNotificationEmail, webPathForTarget } from './notificationEmail';
+import type { HudContent } from './hudMail';
+import {
+  decisionCopy,
+  digestTime,
+  notificationEmailContent,
+  notificationSettingsUrl,
+  reportWhen,
+  webPathForTarget,
+} from './notificationEmail';
+import type { NotificationEmailDetail } from './notificationEmailDetail';
 
-const base = { id: 'n1', createdAt: 0 };
+const ZONE = 'America/New_York';
+// Thu, Dec 17 2026, 3:22 pm in New York.
+const NOW = Date.UTC(2026, 11, 17, 20, 22);
+const base = { id: 'n1', createdAt: NOW };
+const WEB = 'https://app.example.test';
 const opts = {
-  webAppUrl: 'https://app.example.test',
+  webAppUrl: WEB,
+  settingsUrl: notificationSettingsUrl(WEB),
   unsubscribeUrl: 'https://x.convex.site/unsubscribe?u=1&t=2',
+  timeZone: ZONE,
+  now: NOW,
 };
 const unknown: NotificationView = { ...base, type: 'unknown' };
+const lake = { id: 'w1', name: 'Lake Fairlee' };
+const plain: NotificationEmailDetail = { type: 'plain' };
+
+/** Every string an email carries, for the D3 sweep. */
+function words(c: HudContent): string {
+  return JSON.stringify(c);
+}
+
+/** The cautions an email draws. */
+const cautions = (c: HudContent) => c.blocks.flatMap((b) => (b.kind === 'caution' ? [b.text] : []));
+const buttons = (c: HudContent) =>
+  c.blocks.flatMap((b) => (b.kind === 'button' ? [{ label: b.label, href: b.href }] : []));
+
+/** Each email's footer quotes its own setting and links to settings and the unsubscribe. */
+function expectFooter(c: HudContent, type: keyof typeof NOTIFICATION_PREF_KEY_FOR) {
+  const label = NOTIFICATION_PREF_LABELS[NOTIFICATION_PREF_KEY_FOR[type]];
+  expect(c.footer?.text).toContain(`“${label}” is on in your settings.`);
+  expect(c.footer?.links?.map((l) => l.href)).toEqual([opts.settingsUrl, opts.unsubscribeUrl]);
+  // The REF is the send step's: never in what a sender writes.
+  expect('ref' in c).toBe(false);
+  expect('dev' in c).toBe(false);
+}
+
+/** No copy says or implies the ice is safe (D3). */
+function expectNoVerdict(c: HudContent) {
+  expect(words(c)).not.toMatch(/\bsafe\b|skateable|good to go/i);
+}
+
+const must = (c: HudContent | null): HudContent => {
+  if (c === null) throw new Error('expected an email');
+  return c;
+};
 
 describe('webPathForTarget', () => {
   test('maps every target kind to its web route, and the ones with no web surface to null', () => {
@@ -30,32 +84,349 @@ describe('webPathForTarget', () => {
   });
 });
 
-describe('renderNotificationEmail', () => {
-  test('carries the sentence, the deep link and the unsubscribe link, escaped', () => {
+describe('the times an email prints', () => {
+  test('a digest row is its clock on the digest’s day, and its weekday before that', () => {
+    expect(digestTime(Date.UTC(2026, 11, 17, 16, 40), NOW, ZONE)).toBe('11:40 AM');
+    expect(digestTime(Date.UTC(2026, 11, 16, 14, 15), NOW, ZONE)).toBe('WED 9:15 AM');
+  });
+  test('a report preview reads day, date and clock in caps', () => {
+    expect(reportWhen(Date.UTC(2026, 11, 17, 15, 5), ZONE)).toBe('THU 17 DEC · 10:05 AM');
+  });
+  test('the settings link is the web app’s notification settings', () => {
+    expect(notificationSettingsUrl(WEB)).toBe(`${WEB}/settings/notifications`);
+  });
+});
+
+describe('notificationEmailContent', () => {
+  test('the digest lists each lake’s reports, counts the whole digest and goes to Latest', () => {
+    const view: NotificationView = {
+      ...base,
+      type: 'nearby_report_digest',
+      bodies: [{ body: lake, target: { id: 'r1', available: true }, count: 3 }],
+      totalCount: 3,
+    };
+    const detail: NotificationEmailDetail = {
+      type: 'nearby_report_digest',
+      lakes: [
+        {
+          id: 'w1',
+          name: 'Lake Fairlee',
+          reports: [
+            {
+              who: 'Joy Okafor',
+              where: 'Treasure Island',
+              at: Date.UTC(2026, 11, 17, 15, 5),
+              quality: 'great',
+            },
+            { who: 'Dev Mehta', at: Date.UTC(2026, 11, 17, 13, 50) },
+          ],
+        },
+      ],
+      reportCount: 9,
+      lakeCount: 7,
+    };
+    const c = must(notificationEmailContent(view, detail, opts));
+    expect(c.subject).toBe('9 new reports near you across 7 lakes');
+    expectFooter(c, 'nearby_report_digest');
+    const lakes = c.blocks.find((b) => b.kind === 'lakes');
+    expect(lakes?.kind === 'lakes' && lakes.lakes).toEqual([
+      {
+        name: 'Lake Fairlee',
+        href: `${WEB}/water/w1`,
+        reports: [
+          { who: 'Joy Okafor', where: 'Treasure Island', time: '10:05 AM', rating: 'GREAT' },
+          { who: 'Dev Mehta', time: '8:50 AM' },
+        ],
+      },
+    ]);
+    expect(buttons(c)).toEqual([{ label: 'See the latest', href: `${WEB}/latest` }]);
+    expect(cautions(c)[0]).toMatch(/check it yourself/);
+    expectNoVerdict(c);
+    // Nothing left to show, nothing to send.
+    expect(notificationEmailContent(view, { ...detail, lakes: [] }, opts)).toBeNull();
+    expect(notificationEmailContent(view, null, opts)).toBeNull();
+  });
+
+  test('an unreported skate says where, when and from what, and links to its lake', () => {
+    const view: NotificationView = {
+      ...base,
+      type: 'activity_detected',
+      activityId: 'a1',
+      body: lake,
+      startTime: Date.UTC(2026, 11, 16, 14, 40),
+    };
+    const c = must(
+      notificationEmailContent(
+        view,
+        { type: 'activity_detected', where: 'Lake Fairlee', source: 'Strava' },
+        opts,
+      ),
+    );
+    expect(c.subject).toBe('You skated on Lake Fairlee. Add a report?');
+    expect(c.meta).toEqual(['17 DEC 2026 · 15:22 EST', 'VIA STRAVA']);
+    expectFooter(c, 'activity_detected');
+    const facts = c.blocks.find((b) => b.kind === 'facts');
+    expect(facts?.kind === 'facts' && facts.rows.map((r) => r.value)).toEqual([
+      'Lake Fairlee',
+      'Wed, Dec 16, 9:40 am',
+      'Your Strava activity',
+    ]);
+    expect(buttons(c)[0]?.href).toBe(`${WEB}/water/w1`);
+    // With no lake and no source: the inbox, and no source line.
+    const bare = must(
+      notificationEmailContent({ ...view, body: null }, { type: 'activity_detected' }, opts),
+    );
+    expect(bare.subject).toBe('You recorded a skate. Add a report?');
+    expect(buttons(bare)[0]?.href).toBe(`${WEB}/notifications`);
+    expect(bare.meta).toEqual(['17 DEC 2026 · 15:22 EST']);
+    expect(notificationEmailContent(view, plain, opts)).toBeNull();
+  });
+
+  test('a new bounty says when it was posted and the reader’s own last look', () => {
+    const view: NotificationView = {
+      ...base,
+      type: 'bounty_request',
+      target: { id: 'b1', available: true },
+      body: lake,
+    };
+    const c = must(
+      notificationEmailContent(
+        view,
+        {
+          type: 'bounty_request',
+          postedAt: Date.UTC(2026, 11, 17, 12, 15),
+          lastLook: { at: Date.UTC(2026, 11, 13, 17, 0), where: 'Treasure Island' },
+        },
+        opts,
+      ),
+    );
+    expect(c.subject).toBe('Someone’s looking for a report on Lake Fairlee');
+    expectFooter(c, 'bounty_request');
+    const facts = c.blocks.find((b) => b.kind === 'facts');
+    expect(facts?.kind === 'facts' && facts.rows).toEqual([
+      { label: 'Posted', value: 'Thu, Dec 17, 7:15 am' },
+      { label: 'Your last look', value: 'Sun, Dec 13 · Treasure Island' },
+    ]);
+    expect(buttons(c)[0]?.href).toBe(`${WEB}/bounty/b1`);
+    expect(cautions(c)[0]).toMatch(/Nobody should head out on the ice just to answer a bounty/);
+    expectNoVerdict(c);
+    // A last look with no bay is just its day; none at all leaves the row out.
+    const day = must(
+      notificationEmailContent(
+        view,
+        { type: 'bounty_request', postedAt: NOW, lastLook: { at: NOW } },
+        opts,
+      ),
+    );
+    const dayFacts = day.blocks.find((b) => b.kind === 'facts');
+    expect(dayFacts?.kind === 'facts' && dayFacts.rows[1]?.value).toBe('Thu, Dec 17');
+    const none = must(
+      notificationEmailContent(
+        { ...view, body: null },
+        { type: 'bounty_request', postedAt: NOW },
+        opts,
+      ),
+    );
+    const noneFacts = none.blocks.find((b) => b.kind === 'facts');
+    expect(noneFacts?.kind === 'facts' && noneFacts.rows.map((r) => r.label)).toEqual(['Posted']);
+    expect(none.subject).toBe('Someone’s looking for a report on a lake you know');
+    expect(notificationEmailContent(view, null, opts)).toBeNull();
+  });
+
+  test('an answered bounty previews the newest report, quoted as the card shows it', () => {
     const view: NotificationView = {
       ...base,
       type: 'bounty_answered',
-      target: { id: 'b', available: true },
-      body: { id: 'w', name: 'Lake <Morey>' },
-      count: 1,
+      target: { id: 'b1', available: true },
+      body: lake,
+      count: 2,
     };
-    const mail = renderNotificationEmail(view, opts);
-    expect(mail.subject).toBe('A report came in on Lake <Morey>');
-    expect(mail.html).toContain('Lake &lt;Morey&gt;');
-    expect(mail.html).toContain('https://app.example.test/bounty/b');
-    // Attribute-escaped in HTML (`&amp;`), raw in text.
-    expect(mail.html).toContain('https://x.convex.site/unsubscribe?u=1&amp;t=2');
-    expect(mail.text).toContain('Open: https://app.example.test/bounty/b');
-    expect(mail.text).toContain(`Unsubscribe: ${opts.unsubscribeUrl}`);
+    const c = must(
+      notificationEmailContent(
+        view,
+        {
+          type: 'bounty_answered',
+          report: {
+            who: 'Joy Okafor',
+            where: 'Treasure Island',
+            at: Date.UTC(2026, 11, 17, 15, 5),
+            quality: 'good',
+            quote: 'Two inches of snow on top.',
+          },
+        },
+        opts,
+      ),
+    );
+    expect(c.subject).toBe('2 reports came in on Lake Fairlee');
+    expectFooter(c, 'bounty_answered');
+    expect(c.footer?.text).toContain('you posted a bounty on Lake Fairlee');
+    expect(c.blocks.find((b) => b.kind === 'report')).toEqual({
+      kind: 'report',
+      who: 'Joy Okafor',
+      where: 'Treasure Island',
+      when: 'THU 17 DEC · 10:05 AM',
+      rating: 'GOOD',
+      quote: 'Two inches of snow on top.',
+    });
+    expect(buttons(c)[0]).toEqual({ label: 'Read the reports', href: `${WEB}/bounty/b1` });
+    expect(cautions(c)[0]).toMatch(/check it yourself/);
+    expectNoVerdict(c);
+    // No report left to preview: the email still says one came in, with no preview.
+    const bare = must(
+      notificationEmailContent({ ...view, count: 1 }, { type: 'bounty_answered' }, opts),
+    );
+    expect(bare.blocks.some((b) => b.kind === 'report')).toBe(false);
+    const minimal = must(
+      notificationEmailContent(
+        { ...view, body: null },
+        { type: 'bounty_answered', report: { who: 'Pat', at: NOW } },
+        opts,
+      ),
+    );
+    expect(minimal.blocks.find((b) => b.kind === 'report')).toEqual({
+      kind: 'report',
+      who: 'Pat',
+      when: 'THU 17 DEC · 3:22 PM',
+    });
+    expect(notificationEmailContent(view, null, opts)).toBeNull();
   });
 
-  test('a notification with nowhere to go has no link and still unsubscribes', () => {
-    const mail = renderNotificationEmail(
-      { ...base, type: 'content_flag_resolved', resolution: 'dismissed' },
-      opts,
+  test('a flag’s verdict says only the verdict', () => {
+    const c = must(
+      notificationEmailContent(
+        { ...base, type: 'content_flag_resolved', resolution: 'dismissed' },
+        plain,
+        opts,
+      ),
     );
-    expect(mail.html).not.toContain('Open in Gli');
-    expect(mail.text).not.toContain('Open:');
-    expect(mail.text).toContain('Unsubscribe:');
+    expect(c.subject).toBe('A moderator reviewed something you flagged and left it up');
+    expectFooter(c, 'content_flag_resolved');
+    expect(buttons(c)).toEqual([]);
+    expect(cautions(c)).toHaveLength(1);
+  });
+
+  test('a lake added: the inbox’s sentence as the subject, the mock’s words, the note, the lake', () => {
+    const view: NotificationView = {
+      ...base,
+      type: 'moderator_decision',
+      about: 'admit',
+      outcome: 'approved',
+      body: { id: 'w9', name: 'Shadow Lake' },
+      note: '  People skate it every winter.  ',
+    };
+    const c = must(notificationEmailContent(view, plain, opts));
+    expect(c.subject).toBe('Gli added Shadow Lake to the map');
+    expect(c.title).toBe('Shadow Lake is on the map');
+    expect(c.channel).toBe('MAP / LAKE ADDED');
+    expect(c.meta).toEqual(['17 DEC 2026 · 15:22 EST', 'SHADOW LAKE']);
+    expectFooter(c, 'moderator_decision');
+    expect(c.footer?.text).toContain('you asked Gli to add a lake');
+    expect(c.blocks.find((b) => b.kind === 'quote')).toMatchObject({
+      text: 'People skate it every winter.',
+    });
+    expect(buttons(c)).toEqual([{ label: 'See Shadow Lake', href: `${WEB}/water/w9` }]);
+    expect(cautions(c)).toEqual([ON_THE_MAP_CAUTION]);
+    expectNoVerdict(c);
+  });
+
+  test('a decision that took the lake off the map has no button; one with no lake has no meta lake', () => {
+    const view: NotificationView = {
+      ...base,
+      type: 'moderator_decision',
+      about: 'takedown',
+      outcome: 'approved',
+      body: lake,
+    };
+    const c = must(notificationEmailContent(view, plain, opts));
+    expect(c.subject).toBe('Gli took Lake Fairlee off the map, as you asked');
+    expect(buttons(c)).toEqual([]);
+    const noLake = must(
+      notificationEmailContent({ ...view, about: 'name_bay', body: null }, plain, opts),
+    );
+    expect(noLake.meta).toEqual(['17 DEC 2026 · 15:22 EST']);
+    expect(buttons(noLake)).toEqual([]);
+    expect(noLake.title).toBe(noLake.subject);
+  });
+
+  test('a type no email is written for, or a row the resolver could not read, sends nothing', () => {
+    expect(notificationEmailContent(unknown, null, opts)).toBeNull();
+    expect(
+      notificationEmailContent(
+        {
+          ...base,
+          type: 'favorite_report',
+          target: { id: 'r', available: true },
+          body: lake,
+          count: 1,
+        },
+        plain,
+        opts,
+      ),
+    ).toBeNull();
+  });
+});
+
+describe('decisionCopy', () => {
+  type Decision = Extract<NotificationView, { type: 'moderator_decision' }>;
+  const decision = (about: Decision['about'], outcome: Decision['outcome']): Decision => ({
+    ...base,
+    type: 'moderator_decision',
+    about,
+    outcome,
+    body: lake,
+  });
+
+  test('every decision a writer gives has its own words, and none is a verdict on the ice', () => {
+    const pairs: Array<[Decision['about'], Decision['outcome']]> = [
+      ...REQUEST_KINDS.flatMap(
+        (k): Array<[Decision['about'], Decision['outcome']]> => [
+          [k, 'approved'],
+          [k, 'declined'],
+        ],
+      ),
+      ['drawn', 'approved'],
+      ['drawn', 'rejected'],
+      ['drawn', 'merged'],
+      ['accessAlert', 'retracted'],
+    ];
+    for (const [about, outcome] of pairs) {
+      const copy = decisionCopy(decision(about, outcome));
+      expect(copy.channel, `${about}/${outcome}`).not.toBe('MAP / DECISION');
+      expect(copy.because, `${about}/${outcome}`).toEqual(expect.any(String));
+      expect(JSON.stringify(copy)).not.toMatch(/\bsafe\b|skateable|good to go/i);
+      const c = must(notificationEmailContent(decision(about, outcome), plain, opts));
+      expectFooter(c, 'moderator_decision');
+    }
+    // Putting a lake on the map always says the map says nothing about the ice.
+    for (const about of ['admit', 'activate', 'restore', 'drawn'] as const) {
+      expect(decisionCopy(decision(about, 'approved')).caution).toBe(ON_THE_MAP_CAUTION);
+    }
+    expect(decisionCopy(decision('contest_access', 'approved')).caution).toMatch(
+      /says nothing about the ice/,
+    );
+    expect(decisionCopy(decision('drawn', 'approved')).title).toBe('Lake Fairlee is on the map');
+    expect(decisionCopy(decision('restore', 'approved')).title).toBe(
+      'Lake Fairlee is back on the map',
+    );
+    // A drawing turned down goes nowhere; a merge goes to the lake it joined.
+    expect(decisionCopy(decision('drawn', 'rejected')).lakeButton).toBeUndefined();
+    expect(decisionCopy(decision('drawn', 'merged')).lakeButton).toBe(true);
+  });
+
+  test('a pairing no writer gives reads as a plain decision, never a throw', () => {
+    expect(decisionCopy(decision('accessAlert', 'approved')).channel).toBe('MAP / DECISION');
+    const odd = must(notificationEmailContent(decision('accessAlert', 'approved'), plain, opts));
+    expect(odd.footer?.text).toBe(
+      'You get this because “A moderator decides something I asked for or posted” is on in your settings.',
+    );
+    expect(decisionCopy(decision('drawn', 'declined')).channel).toBe('MAP / DECISION');
+    expect(decisionCopy(decision('admit', 'merged')).channel).toBe('MAP / DECISION');
+    expect(decisionCopy(decision('someday_kind' as Decision['about'], 'approved')).channel).toBe(
+      'MAP / DECISION',
+    );
+    const nameless = decisionCopy({ ...decision('drawn', 'approved'), body: null });
+    expect(nameless.title).toBeUndefined();
+    expect(decisionCopy({ ...decision('admit', 'approved'), body: null }).title).toBeUndefined();
+    expect(decisionCopy({ ...decision('restore', 'approved'), body: null }).title).toBeUndefined();
   });
 });

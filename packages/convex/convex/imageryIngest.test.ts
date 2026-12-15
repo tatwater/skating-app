@@ -145,15 +145,21 @@ async function broadcasts(t: T) {
     const jobs = await ctx.db.system.query('_scheduled_functions').collect();
     return jobs
       .filter((j) => j.name.includes('broadcastToStaff'))
-      .map(
-        (j) =>
-          j.args[0] as {
+      .map((j) => {
+        // The season email is the staff content it sends (B08): its words, its button, its kind.
+        const args = j.args[0] as {
+          hud: {
             subject: string;
-            heading: string;
+            title: string;
             blocks: { kind: string }[];
-            roles?: string[];
-          },
-      );
+            button?: { label: string; path: string };
+          };
+          roles?: string[];
+          kind?: string;
+          ref?: string;
+        };
+        return { ...args.hud, roles: args.roles, kind: args.kind, ref: args.ref };
+      });
   });
 }
 
@@ -643,7 +649,13 @@ describe('the staff emails — one a day, in order (D212)', () => {
     const sent = await broadcasts(t);
     expect(sent).toHaveLength(1);
     expect(sent[0]?.subject).toBe('Winter 2026-27: Ice Watch Has Begun');
-    expect(sent[0]?.heading).toBe('Ice watch began on Saturday, October 3');
+    expect(sent[0]?.title).toBe('Ice watch began on Saturday, October 3');
+    expect(sent[0]).toMatchObject({
+      kind: 'seasonWatch',
+      ref: 'opened',
+      // The opening asks for Start imagery, so it opens the Imagery page (B01-8b-2).
+      button: { label: 'Open imagery', path: '/admin/machinery/imagery' },
+    });
     expect(JSON.stringify(sent[0]?.blocks)).toContain('Upper Lake of the Clouds, NH');
     expect(JSON.stringify(sent[0]?.blocks)).toContain('31.3°F (−0.4°C)');
 
@@ -670,9 +682,10 @@ describe('the staff emails — one a day, in order (D212)', () => {
 
     atDate('2026-12-16');
     await tickNow(t);
-    expect((await broadcasts(t)).map((b) => b.subject)).toEqual([
-      'Winter 2026-27: Ice Watch Has Begun',
-      'Winter 2026-27: Winter Has Set In Region-Wide',
+    expect((await broadcasts(t)).map((b) => [b.subject, b.button?.path])).toEqual([
+      ['Winter 2026-27: Ice Watch Has Begun', '/admin/machinery/imagery'],
+      // Winter is the watch's news: it opens the Seasons page, with the watch.
+      ['Winter 2026-27: Winter Has Set In Region-Wide', '/admin/seasons'],
     ]);
 
     // Spring: the close is queued, and goes on the tick that found it (nothing else went that day).
@@ -773,7 +786,7 @@ describe('the staff emails — one a day, in order (D212)', () => {
     expect(await t.mutation(internal.imageryIngest.sendNextEmail, { today: '2026-10-07' })).toEqual(
       { sent: 'imagery' },
     );
-    const headings = (await broadcasts(t)).map((a) => a.heading);
+    const headings = (await broadcasts(t)).map((a) => a.title);
     expect(headings.at(-1)).toBe('First 25°F night: Tuesday, October 6');
   });
 

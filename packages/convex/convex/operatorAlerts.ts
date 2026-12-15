@@ -4,24 +4,31 @@
  * 2026-12-14) and every safety-priority flag (`unsafe_false_report`). Alerts deep-link into the
  * `/admin` queue so an inbox is a real work trigger, not just a notice.
  *
- * Transport is **Resend** (D38/D35 free tier), via `lib/resend` — shared with the A03 data-export email
- * since that became the second caller. The send is a Convex **action** (fetch to the Resend REST API —
- * the default runtime supports fetch; no Node bundle needed) scheduled fire-and-forget from the
- * mutations that create the rows. **All Resend env vars ship unset**: the send **no-ops (logs) when
- * `RESEND_API_KEY` / `RESEND_FROM_EMAIL` are absent**, so it never blocks the build — the founder drops
- * real keys + verifies the domain at the end (see the Resend checklist in the phase plan).
+ * **What an alert says** (B08, D443) is a `StaffContent` (`@skating/email`, validated by
+ * `lib/emailSpec`): the mutation that knows the facts composes it and schedules one of these actions,
+ * which stamps the time in New York, mints the REF, renders the HUD email once (`lib/hudMail`, where
+ * the dev step lives) and sends it. The old `subject` / `heading` / `lines` / `blocks` arguments are
+ * still read, so a send scheduled before the deploy still goes out, in the new frame.
  *
- * The HTML is a small hand-built template. D38 names React Email as the authoring tool; that can be
- * swapped in later (a `"use node"` action rendering `@react-email/components`) without changing this
- * mutation-facing contract — kept as plain HTML here to avoid a Node/JSX bundle for a founder-only email.
+ * Transport is **Resend** via `lib/resend`. The send is a Convex **action** scheduled fire-and-forget
+ * from the mutations that create the rows. **All Resend env vars ship unset**: the send **no-ops
+ * (logs) when `RESEND_API_KEY` / `RESEND_FROM_EMAIL` are absent**, so it never blocks the build.
  */
 
 import {
   isSupportRecipient,
+  mintRefCode,
   STAFF_EMAIL_KINDS,
   type StaffEmailKind,
   type StaffEmailSentTo,
 } from '@skating/core';
+import {
+  hudStamp,
+  type RenderedHud,
+  STAFF_TIME_ZONE,
+  type StaffContent,
+  staffEmail,
+} from '@skating/email';
 import { v } from 'convex/values';
 import { internal } from './_generated/api';
 import {
@@ -31,8 +38,9 @@ import {
   internalQuery,
 } from './_generated/server';
 import { clerkEmailForSubject } from './lib/clerkEmail';
-import { emailBlock, staffMailBody } from './lib/emailBlocks';
-import { escapeHtml, sendEmail } from './lib/resend';
+import { type EmailBlock, emailBlock, legacyBlockToHud } from './lib/emailBlocks';
+import { staffContent } from './lib/emailSpec';
+import { renderForSend, sendRendered } from './lib/hudMail';
 import { isSeedProfile } from './lib/seedPeople';
 import { closeSupportWindowImpl } from './lib/supportDigest';
 import { literals } from './lib/validators';
@@ -99,6 +107,7 @@ async function recordStaffMail(
     accepted: number;
     ref?: string | undefined;
     sentTo: StaffEmailSentTo;
+    refCode: string;
   },
 ): Promise<void> {
   if (kind === undefined) {
@@ -112,6 +121,7 @@ async function recordStaffMail(
       recipients: facts.recipients,
       accepted: facts.accepted,
       sentTo: facts.sentTo,
+      refCode: facts.refCode,
       ...(facts.ref !== undefined ? { ref: facts.ref } : {}),
     });
   } catch (err) {
@@ -126,12 +136,13 @@ async function recordStaffMail(
  */
 async function mailOperator(
   ctx: ActionCtx,
-  mail: { subject: string; html: string; text: string; context: string },
+  mail: RenderedHud,
+  opts: { context: string; refCode: string; kind: string },
 ): Promise<{ recipients: number; accepted: number }> {
   const to = process.env.OPERATOR_ALERT_EMAIL;
   if (!to) {
     console.warn(
-      `Operator alert skipped (${mail.context}): OPERATOR_ALERT_EMAIL is unset. (RESEND_API_KEY / RESEND_FROM_EMAIL are checked in lib/resend.)`,
+      `Operator alert skipped (${opts.context}): OPERATOR_ALERT_EMAIL is unset. (RESEND_API_KEY / RESEND_FROM_EMAIL are checked in lib/resend.)`,
     );
     return { recipients: 0, accepted: 0 };
   }
@@ -139,38 +150,73 @@ async function mailOperator(
     console.warn(SUPPORT_ADDRESS_SKIPPED_LOG);
     return { recipients: 0, accepted: 0 };
   }
-  const sent = await sendEmail({ to, ...mail, meter: ctx });
-  return { recipients: 1, accepted: sent ? 1 : 0 };
+  const sent = await sendRendered(mail, { to, ...opts, meter: ctx });
+  return { recipients: 1, accepted: sent.kind === 'accepted' ? 1 : 0 };
 }
 
+/** The arguments a send scheduled before B08 carried: read into the new frame, never dropped. */
+type LegacyStaffArgs = {
+  subject?: string | undefined;
+  heading?: string | undefined;
+  lines?: string[] | undefined;
+  blocks?: EmailBlock[] | undefined;
+  deepLinkPath?: string | undefined;
+};
+
+/** An alert's content: its `hud`, or the old arguments in the new frame. */
+export function staffContentOf(
+  args: LegacyStaffArgs & { hud?: StaffContent | undefined },
+): StaffContent {
+  if (args.hud !== undefined) return args.hud;
+  const title = args.heading ?? args.subject ?? 'An alert from the console';
+  return {
+    subject: args.subject ?? title,
+    channel: 'ALERT',
+    title,
+    blocks: [
+      // A legacy line goes verbatim, as it always did: a safety ticket's excerpt is a skater's.
+      ...(args.lines ?? []).map((text) => ({ kind: 'paragraph' as const, text })),
+      ...(args.blocks ?? []).map(legacyBlockToHud),
+    ],
+    button: { label: 'Open in the console', path: args.deepLinkPath ?? '/admin' },
+  };
+}
+
+/** The alert stamped (its time in New York, its button under the web app) and rendered once. */
+async function renderStaff(content: StaffContent, refCode: string): Promise<RenderedHud> {
+  const spec = staffEmail(content, {
+    stamp: hudStamp(Date.now(), STAFF_TIME_ZONE),
+    webAppUrl: process.env.WEB_APP_URL ?? '',
+  });
+  return await renderForSend(spec, refCode);
+}
+
+/** What every staff sender takes: the content, or (scheduled before B08) the old arguments. */
+const contentArgs = {
+  hud: v.optional(staffContent),
+  subject: v.optional(v.string()),
+  heading: v.optional(v.string()),
+  lines: v.optional(v.array(v.string())),
+  deepLinkPath: v.optional(v.string()),
+};
+
 /**
- * Send one operator alert. `deepLinkPath` is appended to `WEB_APP_URL` to make the "Open in /admin"
- * link. Best-effort: a missing key or a failed send is logged, never thrown (it's scheduled off a
- * mutation that already committed the row).
+ * Send one operator alert to the one configured address. Best-effort: a missing key or a failed send
+ * is logged, never thrown (it's scheduled off a mutation that already committed the row).
  */
 export const send = internalAction({
-  args: {
-    subject: v.string(),
-    heading: v.string(),
-    lines: v.array(v.string()),
-    deepLinkPath: v.string(),
-    ...staffMailArgs,
-  },
-  handler: async (ctx, { subject, heading, lines, deepLinkPath, kind, ref }) => {
-    const base = process.env.WEB_APP_URL ?? '';
-    const link = `${base}${deepLinkPath}`;
-    const bodyLines = lines.map((l) => `<p style="margin:0 0 8px">${escapeHtml(l)}</p>`).join('');
-    const html = `<div style="font-family:system-ui,sans-serif;max-width:520px">
-      <h2 style="margin:0 0 12px">${escapeHtml(heading)}</h2>
-      ${bodyLines}
-      <p style="margin:16px 0 0"><a href="${escapeHtml(link)}" style="color:#0b69ff">Open in /admin →</a></p>
-    </div>`;
-    const text = `${heading}\n\n${lines.join('\n')}\n\nOpen: ${link}`;
-
-    const out = await mailOperator(ctx, { subject, html, text, context: 'operator alert' });
+  args: { ...contentArgs, ...staffMailArgs },
+  handler: async (ctx, args) => {
+    const refCode = mintRefCode();
+    const mail = await renderStaff(staffContentOf(args), refCode);
+    const out = await mailOperator(ctx, mail, {
+      context: 'operator alert',
+      refCode,
+      kind: args.kind ?? 'unrecorded',
+    });
     // Recorded even when the address is unset: *was the alert sent?* is the question the record
     // answers (N6).
-    await recordStaffMail(ctx, kind, { ...out, ref, sentTo: 'operator' });
+    await recordStaffMail(ctx, args.kind, { ...out, ref: args.ref, sentTo: 'operator', refCode });
   },
 });
 
@@ -225,14 +271,11 @@ export const staffSubjects = internalQuery({
  * moderator. At operator scale the extra sends cost nothing, and `lib/resend` already takes one
  * address.
  *
- * ## Blocks, and who
+ * ## What, and who
  *
- * `blocks` (A06i) carries headings, lists and tables, rendered once to HTML and once to aligned
- * plain text (`lib/emailBlocks`), and a ticket's excerpt as a `quote` block (D441), a stranger's
- * words escaped and drawn as a quotation; `lines` stays for a caller with only paragraphs, drawn
- * verbatim (escaped, never formatted). `roles` narrows
- * the list — the live imagery job's alerts go to admins only (founder, 2026-10-06), since only an
- * admin can act on a Fly or R2 credential.
+ * `hud` is the email (B08): rendered once for the whole fan-out, under one REF. `roles` narrows the
+ * list — the live imagery job's alerts go to admins only (founder, 2026-10-06), since only an admin
+ * can act on a Fly or R2 credential.
  *
  * ⚠ **Best-effort per recipient, never all-or-nothing.** One person's Clerk lookup failing must not
  * stop the rest of the list being told; the loop logs and continues, and the return value reports
@@ -251,28 +294,19 @@ export const staffSubjects = internalQuery({
  */
 export const broadcastToStaff = internalAction({
   args: {
-    subject: v.string(),
-    heading: v.string(),
-    lines: v.optional(v.array(v.string())),
+    ...contentArgs,
     blocks: v.optional(v.array(emailBlock)),
-    deepLinkPath: v.string(),
     roles: v.optional(v.array(literals(STAFF_ROLES))),
     ...staffMailArgs,
   },
-  handler: async (
-    ctx,
-    { subject, heading, lines, blocks, deepLinkPath, roles, kind, ref },
-  ): Promise<{ recipients: number; sent: number; operator?: true }> => {
+  handler: async (ctx, args): Promise<{ recipients: number; sent: number; operator?: true }> => {
+    const { roles, kind, ref } = args;
     const staff = await ctx.runQuery(internal.operatorAlerts.staffSubjects, roles ? { roles } : {});
 
-    const base = process.env.WEB_APP_URL ?? '';
-    const link = `${base}${deepLinkPath}`;
-    const content = [
-      // Lines go verbatim, as `send` has always drawn them: escaped, never formatted.
-      ...(lines ?? []).map((text) => ({ kind: 'plain' as const, text })),
-      ...(blocks ?? []),
-    ];
-    const { html, text } = staffMailBody(heading, content, link);
+    // One email, one REF, every copy: the record is one row for the fan-out.
+    const refCode = mintRefCode();
+    const mail = await renderStaff(staffContentOf(args), refCode);
+    const tagKind = kind ?? 'unrecorded';
 
     let sent = 0;
     let skipped = 0;
@@ -289,8 +323,14 @@ export const broadcastToStaff = internalAction({
         skipped += 1;
         continue;
       }
-      const mail = { to, subject, html, text, context: 'operator broadcast', meter: ctx };
-      if (await sendEmail(mail)) sent += 1;
+      const out = await sendRendered(mail, {
+        to,
+        context: 'operator broadcast',
+        refCode,
+        kind: tagKind,
+        meter: ctx,
+      });
+      if (out.kind === 'accepted') sent += 1;
     }
     if (unaddressed.size > 0) console.warn(unaddressedLog(unaddressed));
     if (skipped > 0) console.warn(SUPPORT_ADDRESS_SKIPPED_LOG);
@@ -301,14 +341,18 @@ export const broadcastToStaff = internalAction({
     if (missing + skipped === staff.length) {
       // The mail's kind, never its subject (B06): a log carries classes, not words.
       console.warn(`${BROADCAST_TO_OPERATOR_LOG} (${kind ?? 'unrecorded'})`);
-      const out = await mailOperator(ctx, { subject, html, text, context: 'operator broadcast' });
-      await recordStaffMail(ctx, kind, { ...out, ref, sentTo: 'operator' });
+      const out = await mailOperator(ctx, mail, {
+        context: 'operator broadcast',
+        refCode,
+        kind: tagKind,
+      });
+      await recordStaffMail(ctx, kind, { ...out, ref, sentTo: 'operator', refCode });
       return { recipients: out.recipients, sent: out.accepted, operator: true };
     }
     const sentTo = roles?.every((r) => r === 'admin') ? 'admins' : 'staff';
     // Meant for every staff member but those at the support address, who were never to be mailed.
     const recipients = staff.length - skipped;
-    await recordStaffMail(ctx, kind, { recipients, accepted: sent, ref, sentTo });
+    await recordStaffMail(ctx, kind, { recipients, accepted: sent, ref, sentTo, refCode });
     return { recipients, sent };
   },
 });

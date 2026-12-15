@@ -27,12 +27,14 @@ import {
   MAX_SUPPORT_BODY_LENGTH,
   MAX_SUPPORT_CONTEXT_LABEL_LENGTH,
   MAX_SUPPORT_SENTRY_EVENT_ID_LENGTH,
+  mintRefCode,
   mintThreadToken,
   parseEmailAddress,
   type ReplyThreading,
   SUPPORT_REFUSAL_MESSAGES,
   type SupportRefusalCode,
 } from '@skating/core';
+import { hudStamp, hudWhen } from '@skating/email';
 import { ConvexError, v } from 'convex/values';
 import { internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
@@ -41,12 +43,13 @@ import { writeAudit } from './lib/audit';
 import { getCurrentProfile, requireCapability } from './lib/auth';
 import { clerkEmailLookup } from './lib/clerkEmail';
 import { SUPPORT_CATEGORIES } from './lib/enums';
+import { recipientZone, sendHud } from './lib/hudMail';
 import { fileMember, itemToDecide, ticketSource } from './lib/inboxItems';
 import { assertInboxVerb } from './lib/inboxRules';
 import { SETTLE_MS } from './lib/notificationQueue';
 import { profileEmailKeyOf } from './lib/profileEmail';
-import { sendEmailOutcome } from './lib/resend';
 import { isSeedProfile } from './lib/seedPeople';
+import { sentOutcomeOf } from './lib/sentEmails';
 import { noteNewSupportTicket } from './lib/supportDigest';
 import { ticketOrigin } from './lib/supportLookups';
 import {
@@ -63,10 +66,12 @@ import {
   REPLY_WATCH_MS,
   replyBlockedOf,
   replyOwnDomainRefusal,
+  replyQuote,
   replyThreadingFor,
   SEND_ACTION_LIMIT_MS,
   SUPPORT_REASONS,
   seedTicket,
+  staffFirstName,
   staffRefusal,
   supportInboundAddress,
   supportReplyMessage,
@@ -205,7 +210,7 @@ export const create = mutation({
       category,
       createdAt: now,
       origin: 'member',
-      from: profile ? `From @${profile.username}` : 'From a signed-in user with no profile row yet',
+      fromName: profile ? profile.displayName : 'a signed-in user with no profile yet',
       body: trimmed,
     });
     return ticketId;
@@ -554,7 +559,47 @@ type ReplyClaim = {
    * from Clerk, before the email leaves ({@link replyRecipient}).
    */
   recordRecipient: boolean;
+  /** The reply's frame (B08): the author's first name, the person's last words, their zone, profile. */
+  staffName?: string;
+  theirs?: { text: string; at: number; inApp: boolean };
+  timeZone?: string;
+  profileId?: Id<'profiles'>;
 };
+
+/** How far back a reply's claim looks for the person's last message: a bounded read, never the thread. */
+const THEIRS_LOOKBACK = 20;
+
+/**
+ * What the person last wrote before `before` (B08): the newest emailed answer on the ticket within
+ * {@link THEIRS_LOOKBACK} messages, else the ticket's own words (an app ticket's, in the app).
+ */
+async function theirLastWords(
+  ctx: MutationCtx,
+  ticket: Doc<'supportTickets'>,
+  before: number,
+): Promise<{ text: string; at: number; inApp: boolean } | undefined> {
+  const recent = await ctx.db
+    .query('supportMessages')
+    .withIndex('by_ticket_created', (q) => q.eq('ticketId', ticket._id).lt('createdAt', before))
+    .order('desc')
+    .take(THEIRS_LOOKBACK);
+  const inbound = recent.find(
+    (m) => m.kind === 'inbound' && m.removedAt === undefined && m.body.trim().length > 0,
+  );
+  if (inbound !== undefined) {
+    return {
+      text: replyQuote(inbound.body),
+      at: inbound.receivedAt ?? inbound.createdAt,
+      inApp: false,
+    };
+  }
+  if (ticket.body.trim().length === 0) return undefined;
+  return {
+    text: replyQuote(ticket.body),
+    at: ticket.createdAt,
+    inApp: ticketOrigin(ticket) !== 'email',
+  };
+}
 
 /**
  * The recipient's address as a reply records it, or `null`: an app ticket's reply goes to the
@@ -651,6 +696,9 @@ export const claimReply = internalMutation({
       sentAt: claimedAt,
       ...(key !== null ? recipientFields(message, key, claimedAt) : {}),
     });
+    const author = message.authorId !== undefined ? await ctx.db.get(message.authorId) : null;
+    const staffName = staffFirstName(author?.displayName);
+    const theirs = await theirLastWords(ctx, ticket, message.createdAt);
     return {
       body: message.body,
       email,
@@ -659,6 +707,10 @@ export const claimReply = internalMutation({
       claimedAt,
       threading,
       recordRecipient,
+      ...(staffName !== undefined ? { staffName } : {}),
+      ...(theirs !== undefined ? { theirs } : {}),
+      ...(profile?.timezone !== undefined ? { timeZone: profile.timezone } : {}),
+      ...(profile !== null ? { profileId: profile._id } : {}),
     };
   },
 });
@@ -901,18 +953,43 @@ export const sendReply = internalAction({
     // Answerable (B06): the claim's reply address, subject and threading headers, and the footer that
     // says so. Otherwise as before: the skater's answer goes to `SUPPORT_REPLY_TO_EMAIL` when it holds
     // one address; without it, no reply-to, and the reply goes all the same (not part of sendability).
+    const zone = recipientZone(claim.timeZone);
     const mail = supportReplyMessage({
       to,
       body: claim.body,
+      frame: {
+        stamp: hudStamp(Date.now(), zone),
+        ...(claim.staffName !== undefined ? { staffName: claim.staffName } : {}),
+        ...(claim.theirs !== undefined
+          ? {
+              theirs: {
+                text: claim.theirs.text,
+                stamp: hudWhen(claim.theirs.at, zone),
+                inApp: claim.theirs.inApp,
+              },
+            }
+          : {}),
+      },
       threading: claim.threading,
       plainReplyTo: claim.threading === null ? supportReplyTo() : undefined,
     });
-    const outcome = await sendEmailOutcome({
-      ...mail,
+    const refCode = mintRefCode();
+    const { content, ...envelope } = mail;
+    const outcome = await sendHud(content, {
+      ...envelope,
       from,
       context: 'support reply',
       idempotencyKey: `support-reply/${messageId}`,
+      refCode,
+      kind: 'supportReply',
       meter: ctx,
+    });
+    await ctx.runMutation(internal.sentEmails.record, {
+      kind: 'supportReply',
+      refCode,
+      ...(claim.profileId !== undefined ? { profileId: claim.profileId } : {}),
+      sentAt: Date.now(),
+      ...sentOutcomeOf(outcome),
     });
     const recipient = claim.recordRecipient ? { recipient: to } : {};
     if (outcome.kind === 'accepted') {

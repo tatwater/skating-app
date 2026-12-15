@@ -36,14 +36,15 @@ import {
   SUPPORT_STAFF_REFUSAL_MESSAGES,
   type SupportStaffRefusalCode,
 } from '@skating/core';
+import { REPLY_NOTE_ANSWERABLE, REPLY_NOTE_OFF, supportReplyEmail } from '@skating/email';
 import { ConvexError } from 'convex/values';
 import type { Doc, Id } from '../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../_generated/server';
+import type { HudContent } from './hudMail';
 import { inboxBatch, leaveMember, ticketSource } from './inboxItems';
 import { capabilityRefusal, DECIDED_REFUSAL, OWN_FILING_REFUSAL } from './inboxRules';
 import { profileEmailKeyOf } from './profileEmail';
 import { DOC_MAX, ReadBudget, ROW_MAX } from './readBudget';
-import { escapeHtml } from './resend';
 import { isSeedProfile } from './seedPeople';
 import { inboundOfTicket, ticketOrigin, ticketsFromEmail } from './supportLookups';
 
@@ -54,15 +55,13 @@ import { inboundOfTicket, ticketOrigin, ticketsFromEmail } from './supportLookup
  * configured (`SUPPORT_INBOUND_EMAIL` unset) nothing reads an answer, so the person writes back from
  * the app instead. Unchanged, so a deployment without its webhook sends exactly what it always did.
  */
-export const SUPPORT_REPLY_FOOTER =
-  'Replies to this email aren’t read. Write back from the app: Settings → Help.';
+export const SUPPORT_REPLY_FOOTER = REPLY_NOTE_OFF;
 
 /**
  * **The footer of a reply that can be answered** (B06, D431): with the support address configured,
  * every reply carries the ticket's own reply address, so an answer joins the same ticket.
  */
-export const SUPPORT_REPLY_FOOTER_ANSWERABLE =
-  'Just reply to this email and it’ll come straight back to us.';
+export const SUPPORT_REPLY_FOOTER_ANSWERABLE = REPLY_NOTE_ANSWERABLE;
 
 /** An app ticket's reply subject, and an emailed one's when its own subject is empty (D284). */
 export const SUPPORT_REPLY_SUBJECT = 'A reply to your message to Gli support';
@@ -190,26 +189,53 @@ export function bodyRefusal(kind: 'note' | 'reply', body: string): string | null
   return null;
 }
 
+/** What a reply's email says besides the staffer's words (B08): who signs, what they wrote, when. */
+export type ReplyFrame = {
+  /** The send's moment, in the recipient's zone: the meta line's stamp. */
+  stamp: string;
+  /** The staffer's first name, when the reply has an author with one. */
+  staffName?: string;
+  /** What the person last wrote on the ticket, quoted under the reply. */
+  theirs?: { text: string; stamp: string; inApp: boolean };
+};
+
 /**
- * The reply's email: the staffer's words, then the footer every reply carries — the answerable one
- * when it carries the ticket's reply address (B06), else D284's. `subject` is the threading's (core's
- * `replySubject`, built from the ticket); absent, the fixed {@link SUPPORT_REPLY_SUBJECT}.
+ * The reply's email (B08, `@skating/email`'s `supportReplyEmail`): the staffer's words as a letter,
+ * what the person wrote, then the note every reply carries — the answerable one when it carries the
+ * ticket's reply address (B06), else D284's. `subject` is the threading's (core's `replySubject`,
+ * built from the ticket); absent, the fixed {@link SUPPORT_REPLY_SUBJECT}.
  */
-export function supportReplyEmail(
+export function supportReplyContent(
   body: string,
+  frame: ReplyFrame,
   opts: { subject?: string; answerable?: boolean } = {},
-): { subject: string; html: string; text: string } {
-  const footer = opts.answerable === true ? SUPPORT_REPLY_FOOTER_ANSWERABLE : SUPPORT_REPLY_FOOTER;
-  const paragraphs = body
-    .trim()
-    .split(/\n{2,}/)
-    .map((p) => `<p>${escapeHtml(p).replace(/\n/g, '<br>')}</p>`)
-    .join('');
-  return {
+): HudContent {
+  return supportReplyEmail({
+    stamp: frame.stamp,
     subject: opts.subject ?? SUPPORT_REPLY_SUBJECT,
-    html: `${paragraphs}<hr><p style="color:#666;font-size:13px">${escapeHtml(footer)}</p>`,
-    text: `${body.trim()}\n\n—\n${footer}`,
-  };
+    ...(frame.staffName !== undefined ? { staffName: frame.staffName } : {}),
+    body,
+    ...(frame.theirs !== undefined ? { theirs: frame.theirs } : {}),
+    answerable: opts.answerable === true,
+  });
+}
+
+/** The longest quote of the person's words a reply carries: past it, cut at a word with "…". */
+export const REPLY_QUOTE_MAX = 600;
+
+/** The person's words as a reply quotes them: trimmed, cut at {@link REPLY_QUOTE_MAX} on a word. */
+export function replyQuote(text: string): string {
+  const t = text.trim();
+  if (t.length <= REPLY_QUOTE_MAX) return t;
+  const cut = t.slice(0, REPLY_QUOTE_MAX);
+  const space = cut.lastIndexOf(' ');
+  return `${(space > REPLY_QUOTE_MAX / 2 ? cut.slice(0, space) : cut).trimEnd()}…`;
+}
+
+/** A staffer's first name as a reply is signed: the display name's first word, or none. */
+export function staffFirstName(displayName: string | undefined): string | undefined {
+  const first = displayName?.trim().split(/\s+/)[0];
+  return first !== undefined && first.length > 0 ? first : undefined;
 }
 
 /**
@@ -236,22 +262,21 @@ export function replyThreadingFor(
 /** What the send hands the provider for one reply, besides its sender, idempotency key and meter. */
 export type SupportReplyMessage = {
   to: string;
-  subject: string;
-  html: string;
-  text: string;
+  content: HudContent;
   headers?: Record<string, string>;
   replyTo?: string;
 };
 
 /**
  * **The one assembly of a reply's email** (B06), the call site's every header value: with its
- * threading, the threading's subject, reply address and headers and the answerable footer; without,
- * exactly the reply before email in — the fixed subject, D284's footer and `SUPPORT_REPLY_TO_EMAIL`'s
+ * threading, the threading's subject, reply address and headers and the answerable note; without,
+ * exactly the reply before email in — the fixed subject, D284's note and `SUPPORT_REPLY_TO_EMAIL`'s
  * reply-to (`plainReplyTo`, read by the caller through {@link supportReplyTo}). Pure.
  */
 export function supportReplyMessage(input: {
   to: string;
   body: string;
+  frame: ReplyFrame;
   threading: ReplyThreading | null;
   plainReplyTo: string | undefined;
 }): SupportReplyMessage {
@@ -259,13 +284,16 @@ export function supportReplyMessage(input: {
   if (threading === null) {
     return {
       to: input.to,
-      ...supportReplyEmail(input.body),
+      content: supportReplyContent(input.body, input.frame),
       ...(input.plainReplyTo !== undefined ? { replyTo: input.plainReplyTo } : {}),
     };
   }
   return {
     to: input.to,
-    ...supportReplyEmail(input.body, { subject: threading.subject, answerable: true }),
+    content: supportReplyContent(input.body, input.frame, {
+      subject: threading.subject,
+      answerable: true,
+    }),
     replyTo: threading.replyTo,
     ...(Object.keys(threading.headers).length > 0 ? { headers: { ...threading.headers } } : {}),
   };

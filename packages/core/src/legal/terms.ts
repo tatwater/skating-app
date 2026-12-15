@@ -254,24 +254,22 @@ export function renderTermsMarkdown(terms: TermsDocument): string {
 }
 
 /**
- * The terms as the email renderer's blocks (`lib/emailBlocks`' `EmailBlock`, structurally): the
- * version line, then a heading per section and its paragraphs and lists. Times are never part of
- * it (D295: the stamps are evidence, not interface).
+ * The terms as the email's numbered sections (B08, `@skating/email`'s `HudTermsSection`,
+ * structurally): "01", the heading, then its paragraphs and lists. The version goes in the email's
+ * header, not here. Times are never part of it (D295: the stamps are evidence, not interface).
  */
-export type TermsEmailBlock =
-  | { kind: 'heading'; text: string }
-  | { kind: 'paragraph'; text: string }
-  | { kind: 'list'; items: string[] };
+export interface TermsEmailSection {
+  num: string;
+  title: string;
+  runs: TermsRun[];
+}
 
-export function termsEmailBlocks(terms: TermsDocument): TermsEmailBlock[] {
-  const blocks: TermsEmailBlock[] = [{ kind: 'paragraph', text: termsVersionLabel(terms) }];
-  terms.sections.forEach((section, i) => {
-    blocks.push({ kind: 'heading', text: termsSectionHeading(i, section) });
-    for (const run of groupTermsBlocks(section.blocks)) {
-      blocks.push(run.kind === 'p' ? { kind: 'paragraph', text: run.text } : run);
-    }
-  });
-  return blocks;
+export function termsEmailSections(terms: TermsDocument): TermsEmailSection[] {
+  return terms.sections.map((section, i) => ({
+    num: String(i + 1).padStart(2, '0'),
+    title: section.heading,
+    runs: groupTermsBlocks(section.blocks),
+  }));
 }
 
 /** A piece of inline text, bold or not — what a screen renders as a `<strong>` or a plain span. */

@@ -410,13 +410,10 @@ export const sendNextEmail = internalMutation({
             { kind: next.email.kind, sentOn: today, sentAt: Date.now() },
           ],
         });
+        // The two that ask for *Start imagery* open the Imagery page, where the button is (B01-8b-2);
+        // winter and the close are the watch's news, on the Seasons page with the watch.
         await ctx.scheduler.runAfter(0, internal.operatorAlerts.broadcastToStaff, {
-          subject: composed.subject,
-          heading: composed.heading,
-          blocks: composed.blocks,
-          // The two that ask for *Start imagery* open the Imagery page, where the button is (B01-8b-2);
-          // winter and the close are the watch's news, on the Seasons page with the watch.
-          deepLinkPath: seasonEmailLink(next.email.kind),
+          hud: composed,
           kind: 'seasonWatch',
           ref: next.email.kind,
         });

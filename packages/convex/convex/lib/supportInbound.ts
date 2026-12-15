@@ -69,6 +69,7 @@ import {
   type SupportInboundDropReason,
   storedMessageId,
 } from '@skating/core';
+import type { StaffContent } from '@skating/email';
 import { type Infer, v } from 'convex/values';
 import { internal } from '../_generated/api';
 import type { Doc, Id } from '../_generated/dataModel';
@@ -309,10 +310,7 @@ async function alertCapped(ctx: MutationCtx): Promise<void> {
   if (!(await firstToday(ctx, GLOBAL_CAP_ALERT_KEY))) return;
   await ctx.scheduler.runAfter(0, internal.operatorAlerts.broadcastToStaff, {
     kind: 'inboundCapped',
-    subject: GLOBAL_CAP_ALERT.subject,
-    heading: GLOBAL_CAP_ALERT.subject,
-    lines: [...GLOBAL_CAP_ALERT.lines],
-    deepLinkPath: SUPPORT_LANE_PATH,
+    hud: GLOBAL_CAP_ALERT,
   });
 }
 
@@ -324,29 +322,68 @@ async function alertCapped(ctx: MutationCtx): Promise<void> {
  * that came some other way (matched by its chain, which accept can't see) or one to a full thread
  * would open a ticket, so it is set aside with the rest.
  */
-export const GLOBAL_CAP_ALERT = {
+export const GLOBAL_CAP_ALERT: StaffContent = {
   subject: 'Support is setting new emails aside',
-  lines: [
-    'So much email has reached support in the last day that new emails are being set aside for now. New ones start coming in again once the day’s count drops.',
-    'Answers sent to a ticket’s own reply address keep coming in unless far more mail than usual has arrived, when they’re set aside too. A reply sent some other way, or one to a conversation that’s already full, may be set aside with the rest.',
-    `Anything set aside stays with the mail provider for ${INBOUND_LEDGER_KEEP_DAYS} days.`,
-    'This is the only email about it today.',
+  channel: 'SUPPORT · EMAIL IN',
+  meta: ['ONCE A DAY'],
+  title: 'Support is setting new emails aside',
+  blocks: [
+    {
+      kind: 'lede',
+      text: 'So much email has reached support in the last day that new emails are being set aside for now. New ones start coming in again once the day’s count drops.',
+    },
+    {
+      kind: 'facts',
+      rows: [
+        {
+          label: 'Answers',
+          value:
+            'Answers sent to a ticket’s own reply address keep coming in, unless far more mail than usual has arrived.',
+        },
+        {
+          label: 'Set aside',
+          value:
+            'A reply sent some other way, or to a conversation that’s already full, may be set aside with the rest.',
+        },
+        { label: 'Kept', value: `With the mail provider for ${INBOUND_LEDGER_KEEP_DAYS} days` },
+      ],
+    },
   ],
-} as const;
+  button: { label: 'Open support', path: SUPPORT_LANE_PATH },
+};
 
 /**
  * The staff email when an email couldn't be brought in. It names no sender, and no number of tries:
  * an email is given up after its three, after six hours of rate limits, or at once when the
  * deployment has no inbound key, and the words are true of each.
  */
-export const FETCH_FAILED_ALERT = {
-  subject: 'An email to support couldn’t be brought in',
-  lines: [
-    'An email sent to the support address couldn’t be fetched, so it isn’t in the Inbox.',
-    `The mail provider keeps it for ${INBOUND_LEDGER_KEEP_DAYS} days, so it can still be read and answered from there.`,
-    'If more fail today, this is the only email about them.',
-  ],
-} as const;
+export function fetchFailedAlert(emailId: string): StaffContent {
+  return {
+    subject: 'An email to support couldn’t be brought in',
+    channel: 'SUPPORT · EMAIL IN',
+    meta: ['ONCE A DAY'],
+    title: 'An email to support couldn’t be brought in',
+    blocks: [
+      {
+        kind: 'lede',
+        text: 'An email sent to the support address couldn’t be fetched, so it isn’t in the Inbox.',
+      },
+      {
+        kind: 'facts',
+        rows: [
+          {
+            label: 'Where it is',
+            value: 'In Resend, under Emails › Receiving. Search for the ID below to read it.',
+          },
+          { label: 'Email ID', value: emailId, mono: true },
+          { label: 'Kept', value: `With the mail provider for ${INBOUND_LEDGER_KEEP_DAYS} days` },
+          { label: 'More today', value: 'If more fail today, this is the only email about them' },
+        ],
+      },
+    ],
+    button: { label: 'Open support', path: SUPPORT_LANE_PATH },
+  };
+}
 
 // ── The fetch's claim, its watch, and giving up ──────────────────────────────────────────────────
 //
@@ -594,10 +631,7 @@ export async function dropFetchFailed(ctx: MutationCtx, row: Doc<'supportInbound
   if (await firstToday(ctx, FETCH_FAILED_ALERT_KEY)) {
     await ctx.scheduler.runAfter(0, internal.operatorAlerts.broadcastToStaff, {
       kind: 'inboundFailed',
-      subject: FETCH_FAILED_ALERT.subject,
-      heading: FETCH_FAILED_ALERT.subject,
-      lines: [...FETCH_FAILED_ALERT.lines],
-      deepLinkPath: SUPPORT_LANE_PATH,
+      hud: fetchFailedAlert(row.emailId),
     });
   }
 }

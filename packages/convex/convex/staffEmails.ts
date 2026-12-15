@@ -22,6 +22,8 @@ export const record = internalMutation({
     ref: v.optional(v.string()),
     // Optional so a send scheduled before the deploy still records (it reads by its kind's sender).
     sentTo: v.optional(literals(STAFF_EMAIL_SENT_TO)),
+    // The email's REF (B08, D443); optional so a send scheduled before the deploy still records.
+    refCode: v.optional(v.string()),
   },
   returns: v.id('staffEmails'),
   handler: async (ctx, args) => await recordStaffEmail(ctx, args),

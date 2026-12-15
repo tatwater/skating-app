@@ -475,10 +475,11 @@ describe('notificationDelivery', () => {
     expect(scheduled.some((f) => f.name.includes('checkPushReceipts'))).toBe(false);
   });
 
-  test('one row whose sentence cannot compose costs that row, not the batch', async () => {
+  test('one row whose sentence cannot compose costs that row’s push, not the batch', async () => {
     // A stored zone the runtime no longer knows (`setTimezone` validated it against an older ICU)
-    // makes `Intl` throw while formatting the skate time. The activity row loses its push *and* its
-    // email; the flag row beside it goes out untouched, and the batch reports honestly.
+    // makes `Intl` throw while formatting the skate time. The activity row loses its push; the flag
+    // row beside it goes out untouched, and the batch reports honestly. The email tells time in a
+    // zone the runtime knows (`hudMail.recipientZone`), so both rows' emails still go.
     const t = harness();
     const me = await seedUser(t, 'me', { email: 'me@example.test' });
     await t.run((ctx) => ctx.db.patch(me.id, { timezone: 'Not/AZone' }));
@@ -500,11 +501,15 @@ describe('notificationDelivery', () => {
     const result = await t.action(internal.notificationDelivery.deliverBatch, {
       notificationIds: [flag, skate],
     });
-    expect(result).toMatchObject({ rows: 2, pushMessages: 1, pushed: 1, emailed: 1 });
+    expect(result).toMatchObject({ rows: 2, pushMessages: 1, pushed: 1, emailed: 2 });
     const messages = calls.find((c) => /push\/send/.test(c.url))?.body as
       | { title: string }[]
       | undefined;
     expect(messages?.[0]?.title).toMatch(/moderator reviewed/);
+    const subjects = calls
+      .filter((c) => /resend/.test(c.url))
+      .map((c) => (c.body as { subject: string }).subject);
+    expect(subjects).toContain('You recorded a skate. Add a report?');
     const rows = await t.run((ctx) => ctx.db.query('notifications').collect());
     expect(rows.find((r) => r._id === flag)).toMatchObject({
       pushedAt: expect.any(Number),
@@ -512,7 +517,7 @@ describe('notificationDelivery', () => {
     });
     const skateRow = rows.find((r) => r._id === skate);
     expect(skateRow?.pushedAt).toBeUndefined();
-    expect(skateRow?.emailedAt).toBeUndefined();
+    expect(skateRow?.emailedAt).toEqual(expect.any(Number));
   });
 
   test('without WEB_APP_URL a push carries its target but no link', async () => {

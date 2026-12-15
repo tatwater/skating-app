@@ -160,3 +160,48 @@ describe('sendEmailOutcome (reply-to)', () => {
     expect(bodies[2]).not.toHaveProperty('reply_to');
   });
 });
+
+describe('sendEmailOutcome (B08: tags, and the id Resend answers with)', () => {
+  const answering = (json: () => Promise<unknown>) =>
+    ({ ...reply(200), json }) as unknown as Response;
+
+  test('tags ride along only when there are some', async () => {
+    const fetchImpl = vi.fn().mockResolvedValue(reply(200));
+    vi.stubGlobal('fetch', fetchImpl);
+    const tags = [
+      { name: 'ref', value: 'ABCD-1234' },
+      { name: 'kind', value: 'terms' },
+    ];
+    await sendEmailOutcome(mail);
+    await sendEmailOutcome({ ...mail, tags: [] });
+    await sendEmailOutcome({ ...mail, tags });
+    const bodies = fetchImpl.mock.calls.map(
+      (call) => JSON.parse((call[1] as RequestInit).body as string) as Record<string, unknown>,
+    );
+    expect(bodies[0]).not.toHaveProperty('tags');
+    expect(bodies[1]).not.toHaveProperty('tags');
+    expect(bodies[2]?.tags).toEqual(tags);
+  });
+
+  test('an accepted send carries Resend’s id when its answer holds one, and only a sane one', async () => {
+    const cases: Array<[() => Promise<unknown>, string | undefined]> = [
+      [async () => ({ id: 'em_123' }), 'em_123'],
+      [async () => ({ id: '' }), undefined],
+      [async () => ({ id: 'x'.repeat(101) }), undefined],
+      [async () => ({ id: 'x'.repeat(100) }), 'x'.repeat(100)],
+      [async () => ({ id: 42 }), undefined],
+      [async () => null, undefined],
+      [
+        async () => {
+          throw new SyntaxError('not JSON');
+        },
+        undefined,
+      ],
+    ];
+    for (const [json, id] of cases) {
+      vi.stubGlobal('fetch', vi.fn().mockResolvedValue(answering(json)));
+      const out = await sendEmailOutcome(mail);
+      expect(out).toEqual(id === undefined ? { kind: 'accepted' } : { kind: 'accepted', id });
+    }
+  });
+});

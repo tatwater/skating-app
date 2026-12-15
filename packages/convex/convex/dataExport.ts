@@ -23,7 +23,8 @@
  * one — an emailed bundle inside its TTL outlives the account (`accountDeletion.erasePrivate`).
  */
 
-import { DATA_EXPORT_TTL_DAYS, DATA_EXPORT_TTL_MS } from '@skating/core';
+import { DATA_EXPORT_TTL_DAYS, DATA_EXPORT_TTL_MS, mintRefCode } from '@skating/core';
+import { dataExportEmail, hudBytes, hudDay, hudStamp, hudWhen } from '@skating/email';
 import { ConvexError, v } from 'convex/values';
 import { internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
@@ -38,9 +39,10 @@ import {
 import { getCurrentProfile, requireProfile } from './lib/auth';
 import { clerkEmailForSubject } from './lib/clerkEmail';
 import { retainOrphanedBundle } from './lib/exportBundles';
-import { escapeHtml, sendEmail } from './lib/resend';
+import { recipientZone, sendHud } from './lib/hudMail';
+import { recordSentEmail, sentOutcomeOf, sentSend } from './lib/sentEmails';
 import { deleteStoredBlob } from './lib/storageBlobs';
-import { exportTicketsOf } from './lib/supportThread';
+import { answersComeBackIn, exportTicketsOf, supportInboundAddress } from './lib/supportThread';
 
 /**
  * How long a built bundle stays downloadable — single-sourced in `@skating/core` because both clients
@@ -451,10 +453,27 @@ export const finishExport = internalMutation({
  * write, and bookkeeping for a bundle that no longer exists is not a build failure (PR #29 review).
  */
 export const markEmailed = internalMutation({
-  args: { exportId: v.id('dataExports') },
-  handler: async (ctx, { exportId }) => {
-    if ((await ctx.db.get(exportId)) === null) return;
-    await ctx.db.patch(exportId, { emailedAt: Date.now() });
+  args: {
+    exportId: v.id('dataExports'),
+    // The send's log row (B08): its REF and what Resend said. `emailedAt` is set only when Resend
+    // took it. Absent (a call queued before the deploy) means it was taken.
+    sent: v.optional(sentSend),
+  },
+  handler: async (ctx, { exportId, sent }) => {
+    const row = await ctx.db.get(exportId);
+    if (row === null) return;
+    const now = Date.now();
+    if (sent !== undefined) {
+      await recordSentEmail(ctx, {
+        kind: 'dataExport',
+        profileId: row.userId,
+        sentAt: now,
+        ...sent,
+      });
+    }
+    if (sent === undefined || sent.outcome === 'accepted') {
+      await ctx.db.patch(exportId, { emailedAt: now });
+    }
   },
 });
 
@@ -586,6 +605,22 @@ export const exportUrl = internalQuery({
   },
 });
 
+/** What the email says about an export (B08): when it was asked for, when it goes, its size, the zone. */
+export const exportEmailFacts = internalQuery({
+  args: { exportId: v.id('dataExports') },
+  handler: async (ctx, { exportId }) => {
+    const row = await ctx.db.get(exportId);
+    if (row === null) return null;
+    const timeZone = (await ctx.db.get(row.userId))?.timezone;
+    return {
+      requestedAt: row.requestedAt,
+      expiresAt: row.expiresAt,
+      ...(row.sizeBytes !== undefined ? { sizeBytes: row.sizeBytes } : {}),
+      ...(timeZone !== undefined ? { timeZone } : {}),
+    };
+  },
+});
+
 /** The Clerk subject for a profile — needed to look up an email we deliberately never stored. */
 export const clerkSubjectFor = internalQuery({
   args: { userId: v.id('profiles') },
@@ -616,19 +651,36 @@ async function emailBundle(
     return;
   }
 
-  const sent = await sendEmail({
-    to,
-    subject: 'Your skating data export is ready',
-    html: `<div style="font-family:system-ui,sans-serif;max-width:520px">
-      <h2 style="margin:0 0 12px">Your data export is ready</h2>
-      <p style="margin:0 0 8px">This link works for ${DATA_EXPORT_TTL_DAYS} days, after which the bundle is deleted from our storage.</p>
-      <p style="margin:16px 0 0"><a href="${escapeHtml(url)}" style="color:#0b69ff">Download your data →</a></p>
-    </div>`,
-    text: `Your data export is ready. This link works for ${DATA_EXPORT_TTL_DAYS} days, after which the bundle is deleted.\n\n${url}`,
-    context: 'data export',
-    meter: ctx,
+  const facts = await ctx.runQuery(internal.dataExport.exportEmailFacts, { exportId });
+  if (facts === null) return;
+  const zone = recipientZone(facts.timeZone);
+  // Replies go to support when email in is on, so the footer's "reply to this email" is true. On
+  // means the support reply's rule (`answersComeBackIn`): an address that isn't one reads as off.
+  const support = answersComeBackIn() ? supportInboundAddress() : '';
+  const refCode = mintRefCode();
+  const outcome = await sendHud(
+    dataExportEmail({
+      stamp: hudStamp(Date.now(), zone),
+      askedFor: hudWhen(facts.requestedAt, zone),
+      expires: hudDay(facts.expiresAt, zone),
+      ttlDays: DATA_EXPORT_TTL_DAYS,
+      ...(facts.sizeBytes !== undefined ? { file: `JSON · ${hudBytes(facts.sizeBytes)}` } : {}),
+      downloadUrl: url,
+      answerable: support !== '',
+    }),
+    {
+      to,
+      ...(support !== '' ? { replyTo: support } : {}),
+      context: 'data export',
+      refCode,
+      kind: 'dataExport',
+      meter: ctx,
+    },
+  );
+  await ctx.runMutation(internal.dataExport.markEmailed, {
+    exportId,
+    sent: { refCode, ...sentOutcomeOf(outcome) },
   });
-  if (sent) await ctx.runMutation(internal.dataExport.markEmailed, { exportId });
 }
 
 /** Ask Clerk for a user's primary email address. Returns `null` rather than throwing. */

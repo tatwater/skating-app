@@ -1,7 +1,9 @@
 {
   "extends": "../../tsconfig.base.json",
   "compilerOptions": {
-    "noEmit": true
+    "noEmit": true,
+    // `@skating/email` is TSX, and its templates are type-checked through the senders that import it.
+    "jsx": "react-jsx"
   },
   "include": ["convex", "vitest.config.ts"]
 }

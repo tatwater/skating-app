@@ -3,6 +3,7 @@
  * flag filed by a person, and the contradiction pattern's automatic flag, each mail a link to
  * `/admin/inbox?item=flag:<its id>`.
  */
+import { hudClock, hudWhen, STAFF_TIME_ZONE } from '@skating/email';
 import { convexTest } from 'convex-test';
 import { describe, expect, test } from 'vitest';
 import { api } from './_generated/api';
@@ -80,7 +81,11 @@ describe('the operator mail’s link', () => {
         authorId: author,
         waterBodyId,
         point: { lat: 0.5, lng: 0.5 },
+        skateStartTime: now - 3_600_000,
         skateEndTime: now,
+        subAreaName: 'South bay',
+        skateQuality: 'good' as const,
+        suitability: 'not_for_beginners' as const,
         reportTime: now,
         source: 'native' as const,
         iceTypes: [],
@@ -98,14 +103,36 @@ describe('the operator mail’s link', () => {
       targetType: 'report',
       targetId: reportId,
       reason: 'unsafe_false_report',
+      note: '  The bay was open water.  ',
     });
     const mails = await t.run(async (ctx) =>
       (await ctx.db.system.query('_scheduled_functions').collect()).filter((f) =>
         f.name.includes('operatorAlerts'),
       ),
     );
-    expect(mails.map((m) => (m.args[0] as { deepLinkPath: string }).deepLinkPath)).toEqual([
-      `/admin/inbox?item=flag:${flagId}`,
+    type Alert = {
+      hud: {
+        title: string;
+        button: { path: string };
+        blocks: Array<{ kind: string; rows?: Array<{ label: string; value: string }> }>;
+      };
+      kind: string;
+      ref: string;
+    };
+    const alerts = mails.map((m) => m.args[0] as Alert);
+    expect(alerts.map((a) => a.hud.button.path)).toEqual([`/admin/inbox?item=flag:${flagId}`]);
+    expect(alerts[0]).toMatchObject({ kind: 'safetyFlag', ref: `flag:${flagId}` });
+    // What was flagged, by whom, and their note — read off the report, its lake and the two people.
+    const flaggedAt = (await t.run((ctx) => ctx.db.get(flagId)))?.createdAt ?? now;
+    const rows = alerts[0]?.hud.blocks.find((b) => b.kind === 'facts')?.rows;
+    expect(rows?.map((r) => [r.label, r.value])).toEqual([
+      ['Report', `Lake Morey · South bay · ${hudWhen(now - 3_600_000, STAFF_TIME_ZONE)}`],
+      ['It says', 'Good · Not for beginners'],
+      ['Flagged as', 'Dangerously false'],
+      ['Posted by', 'author Test-Person'],
+      ['Flagged by', `flagger Real · ${hudClock(flaggedAt, STAFF_TIME_ZONE)}`],
+      ['Their note', '“The bay was open water.”'],
     ]);
+    expect(alerts[0]?.hud.title).toBe('Someone flagged a report as dangerously false');
   });
 });

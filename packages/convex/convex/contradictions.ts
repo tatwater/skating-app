@@ -38,6 +38,7 @@ import {
   internalQuery,
   type MutationCtx,
 } from './_generated/server';
+import { contradictionAlert } from './lib/staffAlerts';
 
 /** Reports the settle cluster loads around one anchor (±2× the corroboration window on one body). */
 const CLUSTER_REPORT_CAP = 200;
@@ -173,16 +174,14 @@ async function flagContradictionPattern(
   if (!result.alert) return;
   // Nothing a fake person from the dev seed does pages an operator (D287).
   if (await seedSideOf(ctx).isSeed(authorId)) return;
+  const author = await ctx.db.get(authorId);
   await ctx.scheduler.runAfter(0, internal.operatorAlerts.send, {
-    subject: 'Safety flag: contradiction pattern',
-    heading: `New safety flag · contradiction pattern (occurrence ${result.occurrences})`,
-    lines: [
-      'A contributor crossed the contradiction threshold (weather-unexplained, un-corroborated).',
-      `This is occurrence ${result.occurrences} on the same open flag.`,
-      'Review their tenure-aware good-vs-bad trend before acting.',
-    ],
-    // The flag's own Inbox item (`/admin/flags` retired with B01-5e).
-    deepLinkPath: `/admin/inbox?item=flag:${result.flagId}`,
+    hud: contradictionAlert({
+      flagId: result.flagId,
+      who: author?.displayName ?? 'A contributor',
+      joinedAt: author?._creationTime ?? Date.now(),
+      occurrences: result.occurrences,
+    }),
     kind: 'contradiction',
     ref: `flag:${result.flagId}`,
   });
