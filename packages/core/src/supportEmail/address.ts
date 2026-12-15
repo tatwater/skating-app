@@ -6,6 +6,7 @@
  */
 
 import { MAX_EMAIL_ADDRESS_LENGTH, MAX_EMAIL_NAME_LENGTH } from '../textCaps';
+import { decodeEncodedWords } from './encodedWords';
 import { cleanHeaderText } from './headers';
 
 /** An address, trimmed and lowercased — the one form addresses are compared in, everywhere. */
@@ -62,8 +63,9 @@ const AT_SIGN = /[@\uFE6B\uFF20]/u;
 /**
  * One address out of a header-style value — `Sam Lee <Sam@Example.com>`, `"Lee, Sam"
  * <sam@example.com>`, or a bare `sam@example.com` — as the address in {@link emailKeyOf} form and the
- * display name (quotes dropped, control characters removed, whitespace collapsed, cut to
- * {@link MAX_EMAIL_NAME_LENGTH}; `null` when nothing is left). **A name is never an address:** one
+ * display name (quotes dropped, RFC 2047 encoded words decoded, then control characters removed,
+ * whitespace collapsed, cut to {@link MAX_EMAIL_NAME_LENGTH}; `null` when nothing is left, or when an
+ * encoded word can't be read — `decodeEncodedWords`). **A name is never an address:** one
  * holding an `@` (or its small or fullwidth forms) is `null`, and the address, which is always shown,
  * speaks for the sender.
  *
@@ -83,7 +85,10 @@ export function parseEmailAddress(raw: string): { email: string; name: string | 
   if (close < 0 || raw.slice(close + 1).trim() !== '') return null;
   const email = addressOf(raw.slice(open + 1, close));
   if (email === null) return null;
-  const name = cleanHeaderText(unquote(raw.slice(0, open)), MAX_EMAIL_NAME_LENGTH);
+  // Decoded first, then cleaned and judged: an `@` or a control hidden in an encoded word is seen.
+  const decoded = decodeEncodedWords(unquote(raw.slice(0, open)));
+  if (decoded === null) return { email, name: null };
+  const name = cleanHeaderText(decoded, MAX_EMAIL_NAME_LENGTH);
   return { email, name: name === '' || AT_SIGN.test(name) ? null : name };
 }
 

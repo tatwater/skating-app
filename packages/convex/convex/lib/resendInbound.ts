@@ -13,8 +13,13 @@
  * the key, a header's value or a byte of the response. The caller logs classes only.
  *
  * **What Resend's docs say the answer holds** (read 2026-12-14,
- * https://resend.com/docs/api-reference/emails/retrieve-received-email): `from` (string), `subject`,
- * `text` and `html` (each a string or `null`), `headers` (an object), `message_id`, an
+ * https://resend.com/docs/api-reference/emails/retrieve-received-email): `from`, the **bare**
+ * address (its example is `"onboarding@resend.dev"`; the webhook's page says "For received events,
+ * this is the bare email address only" and that the display name "from the original `From:` header
+ * is preserved in `headers.from`", https://resend.com/docs/webhooks/emails/received), `subject`,
+ * `text` and `html` (each a string or `null`), `headers` (an object of lowercase names, its example
+ * `"from": "Acme <onboarding@resend.dev>"`; the docs don't say whether a repeated header is a list or
+ * whether an encoded name arrives decoded, so both are handled), `message_id`, an
  * `authentication` object whose `dmarc` is `pass`, `fail`, `gray`, `processing_failed` or `unknown`
  * (or the object `null`, for mail received before it existed), and `attachments` (`filename`,
  * `content_type`, `content_disposition`, `content_id`, `size`). Everything is read as if any of it

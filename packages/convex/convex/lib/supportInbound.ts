@@ -650,21 +650,36 @@ function storedIds(raw: string | null): string[] {
 }
 
 /**
+ * The sender's display name: from the `From` header first, then the top-level `from` — the first of
+ * them whose address is the ledger's own sender and that carries a name (`parseEmailAddress` decodes,
+ * cleans and caps it). Resend's top-level `from` is the bare address ("For received events, this is
+ * the bare email address only"), and the name is in `headers.from`; the top-level value is still read
+ * second, in case it ever carries one.
+ */
+function senderName(email: ReceivedEmail, fromEmail: string): string | null {
+  for (const raw of [firstHeader(email.headers, 'from'), email.from]) {
+    if (raw === null) continue;
+    const parsed = parseEmailAddress(raw);
+    if (parsed !== null && parsed.email === fromEmail && parsed.name !== null) return parsed.name;
+  }
+  return null;
+}
+
+/**
  * **A fetched email, reduced to what filing stores** (pure): the body as text (plain text wins; else
  * HTML turned to text; HTML itself goes no further), its class, the sender's display name only when
- * the `From` it was fetched with is the ledger's own sender, the subject cleaned, the threading ids,
- * its own id, and the attachments not kept.
+ * the `From` that names it is the ledger's own sender ({@link senderName}), the subject cleaned, the
+ * threading ids, its own id, and the attachments not kept.
  */
 export function fetchedFrom(email: ReceivedEmail, fromEmail: string): FetchedEmail {
   const { body, cut } = inboundBody({ text: email.text, html: email.html });
   const from = email.from ?? firstHeader(email.headers, 'from') ?? fromEmail;
-  const parsed = parseEmailAddress(from);
   const subject = cleanSubject(email.subject ?? firstHeader(email.headers, 'subject') ?? '');
   return {
     kind: 'email',
     body,
     bodyCut: cut,
-    fromName: parsed !== null && parsed.email === fromEmail ? parsed.name : null,
+    fromName: senderName(email, fromEmail),
     subject: subject === '' ? null : subject,
     emailAuth: email.dmarc,
     // The classifier reads a repeated header's every value at run time; its type names one string.

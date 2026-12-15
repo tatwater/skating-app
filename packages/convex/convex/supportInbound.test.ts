@@ -33,6 +33,7 @@ import {
   INBOUND_TOO_LARGE_BODY,
   inboundJitterMs,
   isThreadToken,
+  MAX_EMAIL_NAME_LENGTH,
   MAX_SUPPORT_BODY_LENGTH,
   replyAddressFor,
   threadHeaders,
@@ -174,9 +175,15 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-/** What the receiving API answers for an email, with sensible defaults. */
+/**
+ * What the receiving API answers for an email, with sensible defaults — in the shape Resend documents
+ * (https://resend.com/docs/api-reference/emails/retrieve-received-email): `from` is the sender's
+ * `From` as their mail program wrote it, which the answer carries in `headers.from`, with the bare
+ * address alone at the top level. `topFrom` sets the top-level value outright.
+ */
 type Received = {
   from?: string | null;
+  topFrom?: string | null;
   subject?: string | null;
   text?: string | null;
   html?: string | null;
@@ -186,20 +193,29 @@ type Received = {
   attachments?: Record<string, unknown>[];
 };
 function answerWith(id: string, r: Received = {}, extra: Answer[] = []) {
+  const from = r.from === undefined ? 'Sam Skater <sam@example.test>' : r.from;
   const json = {
     object: 'email',
     id,
     to: [SUPPORT],
-    from: r.from === undefined ? 'Sam Skater <sam@example.test>' : r.from,
+    from: r.topFrom !== undefined ? r.topFrom : from === null ? null : bareOf(from),
     subject: r.subject === undefined ? 'Help with my account' : r.subject,
     text: r.text === undefined ? 'The map will not load for me.' : r.text,
     html: r.html ?? null,
-    headers: r.headers ?? {},
+    headers: { ...(from !== null ? { from } : {}), ...r.headers },
     message_id: r.message_id === undefined ? `<${id}@mail.example.test>` : r.message_id,
     authentication: { spf: 'pass', dkim: 'pass', dmarc: r.dmarc ?? 'pass' },
     attachments: r.attachments ?? [],
   };
   answers.set(id, [...extra, () => Response.json(json)]);
+}
+
+/**
+ * The bare address in a `From` value (`Sam <sam@x.test>` → `sam@x.test`), as Resend puts it in the
+ * webhook's and the answer's top-level `from`; a value with no angle brackets is already bare.
+ */
+function bareOf(from: string): string {
+  return /<([^<>]*)>\s*$/u.exec(from)?.[1] ?? from;
 }
 
 /** A delivery signed the way Svix signs, as Resend sends it. */
@@ -231,7 +247,7 @@ const eventOf = (e: Event) => ({
   data: {
     email_id: e.emailId,
     created_at: new Date(NOW).toISOString(),
-    from: e.from ?? 'Sam Skater <sam@example.test>',
+    from: bareOf(e.from ?? 'Sam Skater <sam@example.test>'),
     to: e.to ?? [SUPPORT],
     cc: e.cc ?? [],
     bcc: [],
@@ -656,6 +672,64 @@ describe('a new ticket', () => {
       fromName: 'Sam Header',
       subject: 'From the header',
       emailMessageId: '<hdr@x.test>',
+    });
+  });
+
+  describe('the sender’s name, in the shape Resend documents (bare top-level `from`, the name in `headers.from`)', () => {
+    const nameOf = async (r: Received, from = 'sam@example.test') => {
+      const t = await world();
+      const { ticket } = await opened(t, from, r);
+      return ticket.fromName;
+    };
+
+    test('is read from the header, the top-level address being bare', async () => {
+      expect(await nameOf({ from: 'Sam Skater <Sam@Example.test>' })).toBe('Sam Skater');
+      expect(await nameOf({ from: '"Lee, Sam" <sam@example.test>' })).toBe('Lee, Sam');
+    });
+
+    test('is no name when the header’s address is not the ledger’s sender', async () => {
+      expect(
+        await nameOf({ topFrom: 'sam@example.test', headers: { from: 'Pat <pat@example.test>' } }),
+      ).toBeUndefined();
+    });
+
+    test('uses a repeated header’s first value', async () => {
+      expect(
+        await nameOf({
+          headers: { from: ['Sam First <sam@example.test>', 'Sam Second <sam@example.test>'] },
+        }),
+      ).toBe('Sam First');
+    });
+
+    test('falls back to a top-level value that carries one, when the header has none', async () => {
+      expect(
+        await nameOf({
+          topFrom: 'Sam Top <sam@example.test>',
+          headers: { from: 'sam@example.test' },
+        }),
+      ).toBe('Sam Top');
+    });
+
+    test('is decoded from RFC 2047 words, and judged after decoding', async () => {
+      expect(await nameOf({ from: '=?UTF-8?B?U8OkbSBTa2F0ZXI=?= <sam@example.test>' })).toBe(
+        'Säm Skater',
+      );
+      expect(
+        await nameOf({ from: '=?UTF-8?Q?S=C3=A4m?= =?UTF-8?Q?_Skater?= <sam@example.test>' }),
+      ).toBe('Säm Skater');
+      // An encoded at sign is no name; an encoded bidi override is removed; an unknown charset is none.
+      expect(
+        await nameOf({ from: '=?UTF-8?Q?support=40skate.report?= <sam@example.test>' }),
+      ).toBeUndefined();
+      expect(await nameOf({ from: '=?UTF-8?Q?Sam=E2=80=AELee?= <sam@example.test>' })).toBe(
+        'SamLee',
+      );
+      expect(await nameOf({ from: '=?KOI8-R?Q?abc?= <sam@example.test>' })).toBeUndefined();
+    });
+
+    test('is capped at the name’s length', async () => {
+      const name = await nameOf({ from: `${'n'.repeat(500)} <sam@example.test>` });
+      expect(name).toBe('n'.repeat(MAX_EMAIL_NAME_LENGTH));
     });
   });
 

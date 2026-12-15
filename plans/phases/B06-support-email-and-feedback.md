@@ -1527,6 +1527,39 @@ the sections above say what is now true.
 - **B06-7, housekeeping:** narrow `notificationPrefs.supportEmailReceived` to required once every
   deployment's `countUnfinished` reads zero.
 
+**What the first live delivery found, 2026-12-14.** The founder sent three emails from a Gmail
+account to `support+dev@skate.report`. All three were accepted, fetched once and filed within about
+0.3 s: two tickets, the second email joining the first by its `Message-ID` chain.
+
+- **The sender's name is in `headers.from`, not in `from`.** Both tickets were filed with an address
+  and no name. Resend's docs say so in as many words: the webhook's `from` is "the bare email address
+  only", and the display name "from the original `From:` header is preserved in `headers.from`"
+  (https://resend.com/docs/webhooks/emails/received); the received email's own top-level `from` is
+  bare too. The fetch read the top-level `from` first and never reached the header. It now reads the
+  name from `headers.from` first and the top-level `from` second, the first whose address is the
+  ledger's own sender (the rule as before), and decodes RFC 2047 encoded words before the name is
+  cleaned and judged, since the docs don't say whether `headers.from` arrives decoded and Gmail
+  encodes any name with an accent (`core/src/supportEmail/encodedWords.ts`). The tests' fixtures had
+  put a display name in the top-level `from`, a shape Resend never sends; they now use the
+  documented shape. **No backfill:** the two dev tickets stay nameless.
+
+**The first-delivery questions above, answered so far:**
+
+- `+` addressing reaches us: `support+dev@` was delivered like any other address.
+- The secret's format, and the verifier: three deliveries of three verified.
+- Whether `from` carries a display name: no; the name is in `headers.from` (above).
+- `authentication.dmarc` for ordinary mail: `pass` for all three, but that's three messages from one
+  Gmail sender, which says nothing about how mail in general reads. The chain match stays at "pass
+  or unknown" (§5.2), to be revisited at the production cutover or after a few dozen sender domains.
+- A quick follow-up's order: the second email, 33 seconds after the first, was filed after it, in
+  order, with no hold (its parent had already settled). One sample doesn't show the provider never
+  delivers out of order.
+
+Still open: the timestamp tolerance; retry and duplicate behavior after a 2xx (none seen); size
+limits; whether a header value arrives as a string or a list (the chain worked, which reads both);
+the 404 and 429 shapes and `Retry-After`; whether `cc` and `bcc` entries are strings; an attachment;
+and an answer carrying a reply token, the round trip of §9.3's step 7.
+
 ---
 
 ## §13 — Draft roadmap entry

@@ -147,7 +147,8 @@ describe('isEmailId', () => {
 describe('reduceInboundEvent', () => {
   const data = {
     email_id: '4ef9a417-02e9-4d39-ad75-9611e0fcc33c',
-    from: 'Sam <sam@example.test>',
+    // Resend's documented shape: "For received events, this is the bare email address only".
+    from: 'sam@example.test',
     to: ['support@skate.report'],
     cc: ['a@example.test'],
     received_for: ['support+dev@skate.report'],

@@ -79,12 +79,15 @@ function answer(id: string, from: string): Response {
     subject: 'Help',
     text: 'Words from a person.',
     message_id: `<${id}@x.test>`,
-    headers:
-      b === 'bounce'
+    // Resend's documented shape: the bare address at the top level, the `From` line in the headers.
+    headers: {
+      from,
+      ...(b === 'bounce'
         ? { 'content-type': 'multipart/report' }
         : b === 'autoReply'
           ? { 'auto-submitted': 'auto-replied' }
-          : {},
+          : {}),
+    },
     authentication: { dmarc: 'pass' },
   });
 }
