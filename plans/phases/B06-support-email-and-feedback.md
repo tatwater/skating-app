@@ -1744,16 +1744,23 @@ email alert for answers, no sort control):
     `3 km`, `2026`, `12:30`, `555-123`. A run stays as typed when it is exactly a calendar date,
     judged with its trailing separators off and one leading parenthesis set aside: a year from 1900
     to 2099, one field 1–12 and the other 1–31, one separator both times, and either slashes, with
-    one- or two-digit fields (`1/5/2026`, `(12/15/2026)`, `2026/12/01`), or dashes or dots, with a
-    two-digit month and day (`2026-12-15`, `15.12.2026`, `2026.12.15`). `2026-12-1`, `2026-1-15`,
-    `1-12-2026` and `1.12.2026` are seven digits and read `[number]`. Any other digits beside a date
-    are judged as one number with it: `2026-12-15 555-1234`, `555 2026-12-15 1234` and
-    `+1 30 12.15.2026` (the digits of +1 301-215-2026) read `[number]`, `2026-12-15 08:30` reads
-    `[number]:30`, and `08:30 2026-12-15` reads `08:[number]`; `2026-12-15T08:30:12Z` stays, as the
-    `T` ends the run. When a long word is cut inside a run, that run is never a date, so the cut
-    can't show a wrong day. (Two other shapes were built and removed: a splitter that judged each
-    side of a date alone, and a date-and-hour exception for `2026-12-15 08:30`. The review kept
-    finding shapes of each that a phone dials.) A slash date is not a number to a phone; a dashed or
+    one- or two-digit fields, the last at two digits when the year comes first (`1/5/2026`,
+    `12/1/2026`, `(12/15/2026)`, `2026/1/15`, `2026/12/01`), or dashes or dots, with a two-digit
+    month and day (`2026-12-15`, `15.12.2026`, `2026.12.15`). `2026/12/1`, `2026-12-1`,
+    `2026-1-15`, `1-12-2026` and `1.12.2026` are seven digits and read `[number]`. Any other digits
+    beside a date are judged as one number with it: `2026-12-15 555-1234`, `555 2026-12-15 1234`
+    and `+1 30 12.15.2026` (the digits of +1 301-215-2026) read `[number]`, `2026-12-15 08:30`
+    reads `[number]:30`, and `08:30 2026-12-15` reads `08:[number]`; `2026-12-15T08:30:12Z` stays,
+    as the `T` ends the run. When the 200-character cut falls inside a run, that run is never kept
+    as a date: one of seven digits or more reads `[number]`, and a shorter one stays as typed
+    before the ellipsis (`2026/1/15` cut short can read `2026/1/1…`). A known limit, owed as a
+    later fix (treat a run the read bound cuts as cut): when the 512-unit read bound itself lands
+    inside a date, which needs hundreds of invisible characters or spaces ahead of it, the date
+    shows cut short with no ellipsis (`12/15/20`). (Two other shapes were built and removed: a
+    splitter that judged each side of a date alone, and a date-and-hour exception for
+    `2026-12-15 08:30`. The review kept finding shapes of each that a phone dials.) The slash shapes
+    follow what is known: Android's phone-number finder (libphonenumber) sets aside a slash date
+    whose last field has two or four digits; other phones' detectors were not tested. A dashed or
     dotted date such as `2026-12-15` is eight digits, and a phone that treats eight digits as a
     possible number (Android, where eight-digit numbers exist) may offer to dial it: accepted, for
     the sake of reading when something happened.

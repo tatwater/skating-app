@@ -12181,8 +12181,9 @@ variation selectors, fillers: anything drawn as nothing); replaces with **[numbe
 seven or more digits separated only by spaces, hyphens, dots, parentheses or slashes (a phone
 number, and accepted with it coordinates, order numbers and long version strings), but leaves a
 run as typed when it is exactly a calendar date with a four-digit year from 1900 to 2099: with
-slashes, one- or two-digit fields (`1/5/2026`, `12/15/2026`), and with dashes or dots, a two-digit
-month and day (`2026-12-15`, `15.12.2026`; `2026-12-1` is seven digits and replaced), since when
+slashes, one- or two-digit fields, the last at two digits when the year comes first (`1/5/2026`,
+`12/15/2026`, `2026/12/01`; `2026/12/1` is seven digits and replaced), and with dashes or dots, a
+two-digit month and day (`2026-12-15`, `15.12.2026`; `2026-12-1` is replaced), since when
 something happened matters on a safety ticket (any other digits beside a date are judged as one
 number with it: `2026-12-15 555-1234` is replaced, and `2026-12-15 08:30` reads `[number]:30`);
 replaces with
@@ -12198,10 +12199,12 @@ that is not an ASCII letter, digit or hyphen (`evil.comを`, `evil.ruприве�
 link, while `evil.com-x` and `evil.com1` stay, as a hyphen or a digit goes on with the label; and so
 is another script's ending followed by an ASCII letter or digit (`пример.рфtest`). The cost is
 accepted: `Sjön.Björn` and `eis.Größe` read **[link]** too (`.bj` and `.gr` are endings), as
-`lake.It's` does. A line between two other scripts is not read (`пример.рф漢` stays as typed). A
-slash date is not a number to a phone; a dashed or dotted date such as `2026-12-15` is eight digits,
-and a phone that treats eight digits as a possible number (Android, where eight-digit numbers exist)
-may offer to dial it: accepted, for the sake of reading when something happened. Nothing left reads
+`lake.It's` does. A line between two other scripts is not read (`пример.рф漢` stays as typed). The
+slash shapes follow what is known: Android's phone-number finder (libphonenumber) sets aside a slash
+date whose last field has two or four digits; other phones' detectors were not tested. A dashed or
+dotted date such as `2026-12-15` is eight digits, and a phone that treats eight digits as a possible
+number (Android, where eight-digit numbers exist) may offer to dial it: accepted, for the sake of
+reading when something happened. Nothing left reads
 "No text to quote.", in our voice rather than quoted. Running it on its own output changes nothing.
 It runs in the mutation, so a scheduled email's arguments only ever hold cleaned text.
 

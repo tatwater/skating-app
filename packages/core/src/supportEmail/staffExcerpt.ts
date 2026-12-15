@@ -17,7 +17,8 @@
  *    {@link EXCERPT_NUMBER} (a number spans words, so this reads the whole text). A run is left as
  *    typed when it is exactly a calendar date, judged with its trailing separators off and one
  *    leading parenthesis set aside, since when something happened matters on a safety ticket: with
- *    slashes, one- or two-digit fields (`1/5/2026`, `(12/15/2026)`, `2026/12/01`); with dashes or
+ *    slashes, one- or two-digit fields, the last at two digits when the year comes first
+ *    (`1/5/2026`, `(12/15/2026)`, `2026/12/01`, as `2026/12/1` is seven digits); with dashes or
  *    dots, a two-digit month and day (`2026-12-15`, `15.12.2026`), as `2026-12-1` is seven digits.
  *    Any other digits beside a date are judged as one number with it: `2026-12-15 555-1234` is a
  *    number, and so is `2026-12-15 08` in `2026-12-15 08:30` (`[number]:30`). Then each
@@ -43,7 +44,10 @@
  *    changes nothing. A cut inside a word backs up to the word before when the word is short; a long
  *    word is kept cut, and checked again in case cutting made it link-shaped, and its numbers are
  *    judged again: a date cut short (`15.12.202`) is seven digits, and a run the cut went through
- *    is never a date (`2026/12/1` would be the wrong day).
+ *    is never kept as a date (a backstop: as the date rule stands, no cut leaves a seven-digit
+ *    date). A cut run of under seven digits stays as typed before the ellipsis (`2026/1/15` can
+ *    show as `2026/1/1…`). The read bound in rule 0 cuts with no such check and no ellipsis, so a
+ *    date it lands inside shows cut short (`12/15/20`): a known limit.
  * 5. Nothing left: {@link EXCERPT_EMPTY}.
  *
  * The character boundary is a rule, not `Intl.Segmenter` (which the Convex runtime is not promised
@@ -193,13 +197,15 @@ const YEAR_FIRST = /^(\d{4})([-/.])(\d{1,2})\2(\d{1,2})$/u;
 const YEAR_LAST = /^(\d{1,2})([-/.])(\d{1,2})\2(\d{4})$/u;
 
 /**
- * Whether a run is exactly a calendar date a phone is least likely to dial: a year from 1900 to
- * 2099 and two short fields — one 1–12, the other 1–31 — with one separator used both times, and
- * either that separator is `/` (`1/5/2026`, `12/15/2026`, `2026/12/01`: no phone reads a slash
- * date as a number) or it is `-` or `.` with a two-digit month and a two-digit day (`2026-12-15`,
- * `15.12.2026`: eight digits). `2026-12-1` or `1.12.2026` is seven digits, and a number. When
- * something happened matters on a safety ticket, so such a date stays as typed. Nothing else does:
- * a longer run that holds a date is still a number.
+ * Whether a run is exactly a calendar date: a year from 1900 to 2099 and two short fields — one
+ * 1–12, the other 1–31 — with one separator used both times, and either that separator is `/`,
+ * with the last field at two digits when the year comes first (`1/5/2026`, `12/15/2026`,
+ * `2026/12/01`), or it is `-` or `.` with a two-digit month and a two-digit day (`2026-12-15`,
+ * `15.12.2026`: eight digits). `2026/12/1`, `2026-12-1` and `1.12.2026` are seven digits, and
+ * numbers. The slash shapes follow what is known: Android's phone-number finder (libphonenumber)
+ * sets aside a slash date whose last field has two or four digits; other phones' detectors were
+ * not tested. When something happened matters on a safety ticket, so such a date stays as typed.
+ * Nothing else does: a longer run that holds a date is still a number.
  */
 function isCalendarDate(run: string): boolean {
   const first = YEAR_FIRST.exec(run);
@@ -321,7 +327,8 @@ function cutExcerpt(text: string): string {
     else head = head.slice(0, space + 1) + wordOut(partial);
   }
   // A long word cut inside a date (`…15.12.202`) is seven digits that are no date: judge again,
-  // and a run the cut went through is no date at all, however it reads (`…2026/12/1` is no day).
+  // and a run the cut went through is no date at all, however it reads (a backstop to the date
+  // rule, which already refuses every seven-digit shape a cut can leave of a date).
   RUN_GOES_ON.lastIndex = cutAt;
   head = replaceNumbers(head, head.length === cutAt && RUN_GOES_ON.test(text));
   return `${head.trimEnd()}${ELLIPSIS}`;
