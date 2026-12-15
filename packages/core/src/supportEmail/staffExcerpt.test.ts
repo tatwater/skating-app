@@ -73,6 +73,14 @@ describe('staffExcerpt', () => {
       },
     );
 
+    // The list is a set: a label an object would answer from its prototype is no ending.
+    it.each(['constructor', '__proto__', 'toString', 'hasOwnProperty', 'valueOf'])(
+      'keeps word.%s as written: an inherited name is not on the list',
+      (label) => {
+        expect(staffExcerpt(`see word.${label} now`)).toBe(`see word.${label} now`);
+      },
+    );
+
     it("replaces lake.It's: `.it` is a real ending (Italy), so a missing space reads as a link", () => {
       expect(TOP_LEVEL_DOMAINS.has('it')).toBe(true);
       expect(staffExcerpt("the lake.It's thin")).toBe(`the ${EXCERPT_LINK} thin`);

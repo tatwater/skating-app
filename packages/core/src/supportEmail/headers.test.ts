@@ -10,6 +10,15 @@ import {
   threadHeaders,
 } from './headers';
 
+/** The byte `é` under names an object answers from its prototype, in both encodings. */
+const INHERITED_CHARSET_WORDS = [
+  'constructor',
+  '__proto__',
+  'toString',
+  'hasOwnProperty',
+  'valueOf',
+].flatMap((name) => [`=?${name}?Q?=E9?=`, `=?${name}?B?6Q==?=`]);
+
 describe('cleanHeaderText', () => {
   it('turns line breaks and tabs into spaces, so a header can never be injected', () => {
     expect(cleanHeaderText('Ice?\r\nBcc: everyone@example.com', 100)).toBe(
@@ -67,6 +76,10 @@ describe('headerSubject', () => {
     expect(headerSubject('=?koi8-r?B?8NLJ18XU?=')).toBe('');
     expect(headerSubject('Hello =?UTF-8?B?bm90!?= there')).toBe('');
     expect(headerSubject('=?UTF-8?Q?=FF?=')).toBe('');
+  });
+
+  it.each(INHERITED_CHARSET_WORDS)('is no subject in an inherited charset: %s', (word) => {
+    expect(headerSubject(word)).toBe('');
   });
 
   it('is the empty string for a non-string', () => {

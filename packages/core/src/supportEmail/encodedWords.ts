@@ -23,13 +23,17 @@ const WORD = /=\?([^?\s*]+)(?:\*[^?\s]*)?\?([BbQq])\?([^?\s]*)\?=/g;
 /** Something shaped like an encoded word, for spotting one {@link WORD} could not read. */
 const WORD_LIKE = /=\?\S*?\?=/;
 
-/** The charsets read, by their lowercased names. Anything else is no name. */
+/**
+ * The charsets read, by their lowercased names. Anything else is no name. A `Map`, not an object: a
+ * stranger names the charset, and an object would answer `constructor` or `__proto__` from its
+ * prototype.
+ */
 type Charset = 'utf-8' | 'us-ascii' | 'iso-8859-1';
-const CHARSETS: Readonly<Record<string, Charset>> = {
-  'utf-8': 'utf-8',
-  'us-ascii': 'us-ascii',
-  'iso-8859-1': 'iso-8859-1',
-};
+const CHARSETS: ReadonlyMap<string, Charset> = new Map<string, Charset>([
+  ['utf-8', 'utf-8'],
+  ['us-ascii', 'us-ascii'],
+  ['iso-8859-1', 'iso-8859-1'],
+]);
 
 const BASE64 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
 
@@ -126,7 +130,7 @@ export function decodeEncodedWords(raw: string): string | null {
   if (raw.length > MAX_ENCODED_HEADER_LENGTH) return null;
   const words: Word[] = [];
   for (const m of raw.matchAll(WORD)) {
-    const charset = CHARSETS[(m[1] as string).toLowerCase()];
+    const charset = CHARSETS.get((m[1] as string).toLowerCase());
     if (charset === undefined) return null;
     const text = m[3] as string;
     const bytes = (m[2] as string).toUpperCase() === 'B' ? base64Bytes(text) : qBytes(text);

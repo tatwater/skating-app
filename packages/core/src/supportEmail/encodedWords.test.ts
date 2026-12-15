@@ -7,6 +7,18 @@ import { decodeEncodedWords, MAX_ENCODED_HEADER_LENGTH } from './encodedWords';
 const b64 = (s: string) =>
   `=?UTF-8?B?${btoa(String.fromCharCode(...new TextEncoder().encode(s)))}?=`;
 
+/**
+ * The byte `é` (0xE9) under names an object answers from its prototype, in both encodings: each must
+ * be an unknown charset, not read as Latin-1.
+ */
+const INHERITED_CHARSET_WORDS = [
+  'constructor',
+  '__proto__',
+  'toString',
+  'hasOwnProperty',
+  'valueOf',
+].flatMap((name) => [`=?${name}?Q?=E9?=`, `=?${name}?B?6Q==?=`]);
+
 describe('decodeEncodedWords', () => {
   it('leaves plain text exactly as it is, however long', () => {
     for (const s of ['Sam Skater', '', 'a=?b', 'What?= now', 'x'.repeat(10_000)]) {
@@ -82,6 +94,11 @@ describe('decodeEncodedWords', () => {
   it('never throws on a non-string', () => {
     expect(decodeEncodedWords(42 as unknown as string)).toBeNull();
   });
+
+  // A stranger names the charset: one an object would answer from its prototype is still unknown.
+  it.each(INHERITED_CHARSET_WORDS)('refuses an inherited name as a charset: %s', (word) => {
+    expect(decodeEncodedWords(word)).toBeNull();
+  });
 });
 
 describe('parseEmailAddress, with encoded names', () => {
@@ -115,6 +132,13 @@ describe('parseEmailAddress, with encoded names', () => {
 
   it('a name that cannot be decoded is no name; the address still reads', () => {
     expect(parseEmailAddress('=?KOI8-R?Q?abc?= <sam@example.test>')).toEqual({
+      email: 'sam@example.test',
+      name: null,
+    });
+  });
+
+  it.each(INHERITED_CHARSET_WORDS)('a name in an inherited charset is no name: %s', (word) => {
+    expect(parseEmailAddress(`${word} <sam@example.test>`)).toEqual({
       email: 'sam@example.test',
       name: null,
     });
