@@ -45,20 +45,27 @@ const UNSEEN = /[\p{Cc}\p{Cf}\p{Cs}\p{Default_Ignorable_Code_Point}]/u;
 
 /**
  * The digits in each run a phone number could be (digits, spaces, dashes, dots, parentheses and
- * slashes, full-width or not), for "no run of seven digits survives".
+ * slashes, full-width or not), for "no run of seven digits survives", but for its two exceptions,
+ * written here apart from the code: a run that is a date alone, and a run that is a date and an
+ * hour from 0 to 23 with a colon and two digits right after it. Each is judged on the run with its
+ * trailing non-digits off and one leading parenthesis set aside.
  */
 function digitRuns(text: string): number[] {
-  const runs = text.match(/[\p{Nd}(（][\p{Nd} \p{Pd}.()/．（）／]*/gu) ?? [];
-  // A space-separated calendar date splits a run and is no number: each side is counted alone.
-  return runs.flatMap(splitAtDates).map((side) => (side.match(/\p{Nd}/gu) ?? []).length);
+  const counts: number[] = [];
+  for (const m of text.matchAll(/[\p{Nd}(（][\p{Nd} \p{Pd}.()/．（）／]*/gu)) {
+    const run = m[0];
+    const kept = run.replace(/\D+$/u, '').replace(/^[(（]/u, '');
+    const after = text.slice((m.index ?? 0) + run.length);
+    const hour = /^(.*) (\d\d?)$/u.exec(kept);
+    const timestamp =
+      hour !== null && isDate(hour[1] ?? '') && Number(hour[2]) < 24 && /^:\d\d/u.test(after);
+    if (!isDate(kept) && !timestamp) counts.push((run.match(/\p{Nd}/gu) ?? []).length);
+  }
+  return counts;
 }
 
-/**
- * Whether a token, its trailing non-digits and a leading parenthesis off, is a date: a year from
- * 1900 to 2099, a month and a day.
- */
-function isDate(token: string): boolean {
-  const t = token.replace(/\D+$/u, '').replace(/^[(（]/u, '');
+/** Whether a string is exactly a date: a year from 1900 to 2099, a month and a day. */
+function isDate(t: string): boolean {
   const m =
     /^(\d{4})([-/.])(\d{1,2})\2(\d{1,2})$/.exec(t) ??
     /^(\d{1,2})([-/.])(\d{1,2})\2(\d{4})$/.exec(t);
@@ -68,20 +75,6 @@ function isDate(token: string): boolean {
   const [a, b] = nums.filter((n) => n < 1000);
   const ok = (x = 0, y = 0) => x >= 1 && x <= 12 && y >= 1 && y <= 31;
   return year >= 1900 && year <= 2099 && (ok(a, b) || ok(b, a));
-}
-
-/** A run cut at its space-separated date tokens, the dates left out. */
-function splitAtDates(run: string): string[] {
-  const sides: string[] = [];
-  let side: string[] = [];
-  for (const token of run.split(' ')) {
-    if (isDate(token)) {
-      sides.push(side.join(' '));
-      side = [];
-    } else side.push(token);
-  }
-  sides.push(side.join(' '));
-  return sides;
 }
 
 /** Characters drawn as nothing, and combining marks: what may hide inside a link. */
@@ -176,6 +169,10 @@ const hostile = fc.oneof(
         '12/15/2026',
         '15.12.2026',
         '1999',
+        ' 08',
+        ':30',
+        ':',
+        '23',
         ...HIDERS,
       ),
       { maxLength: 120 },

@@ -14,14 +14,16 @@
  *    not spaced: `evil\u200b.com` and `evil\ufe0f.com` must not survive as two harmless halves.
  * 3. Every run of at least {@link PHONE_DIGITS_MIN} digits separated only by spaces, hyphens, dots,
  *    parentheses or slashes (full-width ones too), with an optional leading `+`, becomes
- *    {@link EXCERPT_NUMBER} (a number spans words, so this reads the whole text). A word inside the
- *    run that is exactly a calendar date (`2026-12-15`, `12/15/2026`) stays as typed and splits
- *    it, each side judged as a run of its own: `2026-12-15 08:30` stays, `2026-12-15 555-1234`
- *    reads `2026-12-15 [number]`, and a date glued to more digits is no word of its own
- *    (`2026-12-15/555-1234` is a number). Then each space-separated word is checked twice,
- *    on its compatibility form (NFKC, lowercased, so full-width `ｅｖｉｌ．ｃｏｍ` reads as
- *    `evil.com`) and on that form with every combining mark taken off (so `evil.c\u0332om` reads as
- *    `evil.com`, while Devanagari's `कॉम`, whose marks are its spelling, still matches as written). It
+ *    {@link EXCERPT_NUMBER} (a number spans words, so this reads the whole text). Two runs are left
+ *    as typed, since when something happened matters on a safety ticket: exactly a calendar date
+ *    (`2026-12-15`, `(12/15/2026)`), and exactly a date, a space and an hour from 0 to 23 with a
+ *    colon and two digits right after it, a timestamp's (`2026-12-15 08:30`), when those minutes
+ *    stay as typed themselves. Any other digits beside a date make one number with it, as a phone
+ *    reads them: `2026-12-15 555-1234` is a number, and `08:30 2026-12-15` reads `08:[number]`.
+ *    Then each space-separated word is checked twice, on its compatibility form (NFKC, lowercased,
+ *    so full-width `ｅｖｉｌ．ｃｏｍ` reads as `evil.com`) and on that form with every combining mark
+ *    taken off (so `evil.c\u0332om` reads as `evil.com`, while Devanagari's `कॉम`, whose marks are
+ *    its spelling, still matches as written). It
  *    becomes {@link EXCERPT_LINK} when it holds `://` or `www.`, a dotted IPv4 address, or a host —
  *    labels joined by dots (`.`, or the ideographic `。`) — with a label after a non-empty one that
  *    is a registered top-level domain ({@link TOP_LEVEL_DOMAINS}, IANA's list as of its recorded
@@ -205,21 +207,41 @@ function isCalendarDate(run: string): boolean {
 const OPEN_PAREN = /^[(\uff08]/u;
 const CLOSE_PAREN = /[)\uff09]/u;
 
+/** A run that ends in an hour after its date: `2026-12-15 08`, judged with the `:30` after it. */
+const DATE_AND_HOUR = /^(.+) (\d{1,2})$/u;
+
+/** What follows a run whose last field is an hour: a colon and two digits, the minutes. */
+const MINUTES_NEXT = /:\d{2}/uy;
+
 /**
- * One run, by the ordinary rule: when it holds at least {@link PHONE_DIGITS_MIN} digits it becomes
- * {@link EXCERPT_NUMBER} (or {@link EXCERPT_LINK} when it is a whole IPv4 address), its trailing
- * separators left as they were — unless it is exactly a calendar date ({@link isCalendarDate}). A
- * parenthesis the number doesn't close stays outside it: `(20261215)` reads `([number])`, and
- * `2.4.1 (20261215)` reads `[number]`, not `[number])`.
+ * Whether a run is left as typed: when something happened matters on a safety ticket. Judged on
+ * the run with its trailing separators off and one leading parenthesis set aside, it is either
+ * exactly a calendar date ({@link isCalendarDate}: `2026-12-15`, `(12/15/2026)`), or exactly a
+ * calendar date, a space and an hour from 0 to 23 with a colon and two digits right after the run
+ * (`2026-12-15 08` before `:30`), those minutes left as typed themselves (`minutesKept`), so the
+ * time still reads as one in the excerpt. Nothing else is: a date with any other digits beside it
+ * is judged as a whole, as a phone would read it.
  */
-function numberRun(run: string): string {
-  const end = digitsOf(run).length;
+function isWhen(kept: string, text: string, after: number, minutesKept: boolean): boolean {
+  if (isCalendarDate(kept)) return true;
+  const m = DATE_AND_HOUR.exec(kept);
+  if (m === null || !isCalendarDate(m[1] as string) || Number(m[2]) > 23) return false;
+  MINUTES_NEXT.lastIndex = after;
+  return MINUTES_NEXT.test(text) && minutesKept;
+}
+
+/** One run, at `at` in `text`: itself when it is left as typed, or with its placeholder. */
+function numberRun(run: string, text: string, at: number, minutesKept: boolean): string {
+  let end = run.length;
+  while (end > 0 && !/\p{Nd}/u.test(run[end - 1] as string)) end -= 1;
+  const opened = OPEN_PAREN.test(run) ? 1 : 0;
+  if (isWhen(run.slice(opened, end), text, at + run.length, minutesKept)) return run;
   // A leading parenthesis with no closing one inside the number is the sentence's, not its.
-  const start = OPEN_PAREN.test(run) && !CLOSE_PAREN.test(run.slice(0, end)) ? 1 : 0;
+  const start = opened === 1 && !CLOSE_PAREN.test(run.slice(0, end)) ? 1 : 0;
   const digits = run.slice(start, end);
   let count = 0;
   for (const ch of digits) if (/\p{Nd}/u.test(ch)) count += 1;
-  if (count < PHONE_DIGITS_MIN || isCalendarDate(digits)) return run;
+  if (count < PHONE_DIGITS_MIN) return run;
   let tail = run.slice(end);
   // An opened parenthesis the number left open takes its closing one with it.
   const opens = (digits.match(/[(\uff08]/gu) ?? []).length;
@@ -229,41 +251,34 @@ function numberRun(run: string): string {
   return `${run.slice(0, start)}${placeholder}${tail}`;
 }
 
-/** A token with its trailing non-digits off: what is judged a date (`2026-12-15.` is one). */
-function digitsOf(token: string): string {
-  let end = token.length;
-  while (end > 0 && !/\p{Nd}/u.test(token[end - 1] as string)) end -= 1;
-  return token.slice(0, end);
-}
-
 /**
- * Rule 3a, on the whole collapsed text (a number spans words). Inside a run, a space-separated
- * token that is exactly a calendar date stays as typed and splits the run: what is on each side is
- * judged as a run of its own ({@link numberRun}), so `2026-12-15 08:30` stays and
- * `2026-12-15 555-1234` reads `2026-12-15 [number]`. A date glued to more digits with no space
- * (`2026-12-15/555-1234`) is no token, and the run is a number. So no run of seven digits survives
- * but a date. Accepted false positives: coordinates (`44.475900`), order numbers, long version
- * strings, and a time just before a number (`12:30 555-1234`, whose `30 555-1234` is one run).
+ * Rule 3a, on the whole collapsed text (a number spans words): every run holding at least
+ * {@link PHONE_DIGITS_MIN} digits becomes {@link EXCERPT_NUMBER} (or {@link EXCERPT_LINK} when the
+ * run is a whole IPv4 address), its trailing separators left as they were, unless it is a date or
+ * a date and an hour ({@link isWhen}). So no run of seven digits survives but a lone date, or a
+ * date and an hour with its minutes after it. Runs are judged from the last to the first, so a
+ * date and an hour know whether their minutes stayed. A parenthesis the number doesn't close
+ * stays outside it: `(20261215)` reads `([number])`, and `2.4.1 (20261215)` reads `[number]`, not
+ * `[number])`. Accepted false positives: coordinates (`44.475900`), order numbers, long version
+ * strings, a date with other digits beside it (`2026-12-15 555-1234`), and a time just before a
+ * number (`12:30 555-1234`, whose `30 555-1234` is one run).
  */
 function replaceNumbers(text: string): string {
-  return text.replace(PHONE_RUN, (run) => {
-    const tokens = run.split(' ');
-    if (!tokens.some((t) => isCalendarDate(digitsOf(t)))) return numberRun(run);
-    const out: string[] = [];
-    let side: string[] = [];
-    const flush = () => {
-      if (side.length > 0) out.push(numberRun(side.join(' ')));
-      side = [];
-    };
-    for (const token of tokens) {
-      if (isCalendarDate(digitsOf(token))) {
-        flush();
-        out.push(token);
-      } else side.push(token);
-    }
-    flush();
-    return out.join(' ');
-  });
+  const runs = [...text.matchAll(PHONE_RUN)];
+  const pieces: string[] = [];
+  let rest = text.length;
+  let keptAt = -1;
+  for (let k = runs.length - 1; k >= 0; k -= 1) {
+    const run = (runs[k] as RegExpExecArray)[0];
+    const at = (runs[k] as RegExpExecArray).index;
+    const after = at + run.length;
+    const out = numberRun(run, text, at, keptAt === after + 1);
+    pieces.push(text.slice(after, rest), out);
+    keptAt = out === run ? at : -1;
+    rest = at;
+  }
+  pieces.push(text.slice(0, rest));
+  return pieces.reverse().join('');
 }
 
 /** A word with its trailing ellipses, ours or typed, taken off: not part of what it says it is. */

@@ -1737,13 +1737,16 @@ email alert for answers, no sort control):
     false positives are accepted: coordinates (`44.475900, -73.212100` reads
     `[number], -[number]`), order numbers, long version strings (`v1.2.3.4.5.6.7`), and a time just
     before a number (`12:30 555-1234` reads `12:[number]`). Fewer digits stay as written: `v1.2`,
-    `3 km`, `2026`, `12:30`, `555-123`. A calendar date (a year from 1900 to 2099, a month and a
-    day, one of `-`, `/` or `.` between them both times) stays as typed, so `2026-12-15`,
-    `12/15/2026` and `15.12.2026` survive. A date that is a word of its own inside a longer run
-    splits it, and each side is judged as a run of its own: `2026-12-15 08:30` stays,
-    `2026-12-15 555-1234` reads `2026-12-15 [number]`, and `+46 70 123 45 67 2026-12-15` reads
-    `[number] 2026-12-15`. A date glued to more digits is part of the number:
-    `2026-12-15/555-1234` reads `[number]`.
+    `3 km`, `2026`, `12:30`, `555-123`. Two runs stay as typed, each judged with its trailing
+    separators off and one leading parenthesis set aside. One is exactly a calendar date (a year
+    from 1900 to 2099, a month and a day, one of `-`, `/` or `.` between them both times), so
+    `2026-12-15`, `(12/15/2026)` and `15.12.2026` survive. The other is exactly a date, a space and
+    an hour from 0 to 23, with a colon and two-digit minutes right after it that stay as typed
+    themselves: the timestamp in `on 2026-12-15 08:30 we went`. Any other digits beside a date make
+    one number with it, as a phone reads them: `2026-12-15 555-1234`, `555 2026-12-15 1234` and
+    `+1 30 12.15.2026` (which dials as +1 301-215-2026) read `[number]`, and `08:30 2026-12-15`
+    reads `08:[number]`. (A first build split a run at a date and judged each side alone; the
+    final review found that a date and the short groups beside it can still dial, and it went.)
   - *Chinese and Japanese text.* Sentences ending in `。` or `．`, and one with a Latin filename in
     it, pass through as typed, while `例子。中国` becomes "[link]". One false positive is accepted:
     `ありがとう。みんな。` becomes "[link]", because `みんな` is a registered ending.

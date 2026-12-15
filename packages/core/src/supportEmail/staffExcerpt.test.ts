@@ -353,29 +353,52 @@ describe('phone numbers', () => {
   });
 
   it.each([
-    ['2026-12-15 08:30', '2026-12-15 08:30'],
-    ['on 2026-12-15 08:30 we went', 'on 2026-12-15 08:30 we went'],
-    ['08:30 2026-12-15', '08:30 2026-12-15'],
-    ['2026-12-15 555-1234', `2026-12-15 ${EXCERPT_NUMBER}`],
-    ['+46 70 123 45 67 2026-12-15', `${EXCERPT_NUMBER} 2026-12-15`],
+    '2026-12-15 08:30',
+    'on 2026-12-15 08:30 we went',
+    '(2026-12-15 08:30)',
+    '（2026-12-15 08:30）',
+    '2026-12-15 08:30:12',
+    '2026-12-15 0:05',
+    '2026-12-15 23:59',
+  ])('a date and the hour of a time stay as typed: %s', (words) => {
+    expect(staffExcerpt(words)).toBe(words);
+  });
+
+  // A date with other digits beside it is one number with them, as a phone reads it: `+1 30
+  // 12.15.2026` dials as +1 301-215-2026, and `2026-12-15 55` as 202-612-1555.
+  it.each([
+    ['2026-12-15 555-1234', EXCERPT_NUMBER],
+    ['+46 70 123 45 67 2026-12-15', EXCERPT_NUMBER],
+    ['555 2026-12-15 1234', EXCERPT_NUMBER],
+    ['+1 30 12.15.2026', EXCERPT_NUMBER],
+    ['30 12.15.2026', EXCERPT_NUMBER],
+    ['30 1955-12-15', EXCERPT_NUMBER],
+    ['2026-12-15 55', EXCERPT_NUMBER],
+    ['2026-12-15 1234', EXCERPT_NUMBER],
+    ['1234 12/15/2026', EXCERPT_NUMBER],
+    ['（081 12/15/2026', `（${EXCERPT_NUMBER}`],
+    ['08:30 2026-12-15', `08:${EXCERPT_NUMBER}`],
+    // An hour is kept only before `:` and two digits, and only from 0 to 23.
+    ['2026-12-15 08', EXCERPT_NUMBER],
+    ['2026-12-15 08h30', `${EXCERPT_NUMBER}h30`],
+    ['2026-12-15 8:3', `${EXCERPT_NUMBER}:3`],
+    ['2026-12-15 24:00', `${EXCERPT_NUMBER}:00`],
+    // The minutes join the number after them, so the hour has none left and joins its date.
+    ['2026-12-15 08:30 555-1234', `${EXCERPT_NUMBER}:${EXCERPT_NUMBER}`],
+    ['555-1234 2026-12-15. 08:30', `${EXCERPT_NUMBER}:30`],
     [
       'call 555-1234 on 2026-12-15. or 555-9876',
       `call ${EXCERPT_NUMBER} on 2026-12-15. or ${EXCERPT_NUMBER}`,
     ],
-    // Each side is a run of its own: 555 and 1234 are short apart, though seven digits together.
-    ['555 2026-12-15 1234', '555 2026-12-15 1234'],
-    ['555 1234 2026-12-15 12/15/2026 5678 90', `${EXCERPT_NUMBER} 2026-12-15 12/15/2026 5678 90`],
-    // A date token is judged with its trailing punctuation off, as a run is.
-    ['555-1234 2026-12-15. 08:30', `${EXCERPT_NUMBER} 2026-12-15. 08:30`],
-  ])('a date inside a run splits it, each side judged alone: %s', (words, out) => {
+  ])('a date with other digits beside it is judged whole: %s', (words, out) => {
     expect(staffExcerpt(words)).toBe(out);
   });
 
-  it('nothing linkable forms where a date splits a run', () => {
+  it('nothing linkable forms beside a date', () => {
     expect(staffExcerpt('2026-12-15 .com')).toBe('2026-12-15 .com');
     expect(staffExcerpt('12.12.2026 @x.com')).toBe(`12.12.2026 ${EXCERPT_ADDRESS}`);
-    expect(staffExcerpt('192.168.100.1 2026-12-15')).toBe(`${EXCERPT_LINK} 2026-12-15`);
-    expect(staffExcerpt('1.2.3.4 2026-12-15')).toBe(`${EXCERPT_LINK} 2026-12-15`);
+    expect(staffExcerpt('192.168.100.1 2026-12-15')).toBe(EXCERPT_NUMBER);
+    expect(staffExcerpt('1.2.3.4 2026-12-15')).toBe(EXCERPT_NUMBER);
   });
 
   it('a date never uncovers a host or an address', () => {
@@ -429,9 +452,10 @@ describe('the work is bounded', () => {
     ['@', '', '@'],
     ['digits', '', '7'],
     ['labels and dots', '', 'a.b'],
-    // A run the phone pass splits at every date, and one it splits between numbers.
+    // Runs of dates alone, of dates between numbers, and of timestamps.
     ['dates and spaces', '', '2026-12-15 '],
     ['dates between numbers', '', '2026-12-15 555 '],
+    ['timestamps', '', '2026-12-15 08:30 '],
     // One character as long as the word: the cut can't end it, so it must stop scanning at the cap.
     ['one letter and its combining marks', 'a', '\u0301'],
     ['one letter and skin-tone modifiers', 'a', '\u{1f3fd}'],

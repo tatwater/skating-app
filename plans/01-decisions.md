@@ -12180,10 +12180,12 @@ every control, format and default-ignorable character (bidi overrides, zero-widt
 variation selectors, fillers: anything drawn as nothing); replaces with **[number]** every run of
 seven or more digits separated only by spaces, hyphens, dots, parentheses or slashes (a phone
 number, and accepted with it coordinates, order numbers and long version strings), but leaves a
-calendar date with a four-digit year (`2026-12-15`, `15.12.2026`) as typed, since when something
-happened matters on a safety ticket: a date standing as its own word inside such a run splits it,
-and each side is judged alone (`2026-12-15 08:30` stays; `2026-12-15 555-1234` reads
-`2026-12-15 [number]`); replaces with
+run as typed when it is exactly a calendar date with a four-digit year (`2026-12-15`,
+`15.12.2026`), or exactly a date and an hour from 0 to 23 with the time's colon and two-digit
+minutes right after it, the minutes themselves left as typed (`2026-12-15 08:30`), since when
+something happened matters on a safety ticket (any other digits beside a date make one number with
+it, as a phone reads them: `2026-12-15 555-1234` and `08:30 2026-12-15` are still replaced);
+replaces with
 **[link]** every word holding `://`, `www.`, an IPv4 address, or a host whose ending is on the
 list of registered top-level domains (IANA's root-zone list, as of the version the module records;
 `example.com`, `пример.рф`, but not `index.html` or `e.g.`), every word holding an `@` with
