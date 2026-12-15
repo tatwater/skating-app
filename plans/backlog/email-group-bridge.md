@@ -18,7 +18,10 @@ Mechanical, not clever:
   "Pat Lacasse via Gli" from the `post.` subdomain, which receives mail through Resend Inbound.
 - **Replies reach the skater (D442).** The reply-to is the skater's group address: one setting,
   defaulted to their Gli sign-up email, changeable to another address they confirm with a code, and
-  used for every share.
+  used for every share. The first share to a group shows it, prefilled, with a link to the setting.
+- **The group follows the lake's state (D442).** A Vermont lake goes to the Vermont group, a New
+  Hampshire lake to the New Hampshire group. Open: a lake on a state line, a state with no group,
+  and a state with more than one.
 - **The group's own posting rules honored** — subject conventions, no attachments where the list
   strips them, photo links rather than inline images, and whatever each list's moderators ask for.
 

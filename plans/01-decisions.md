@@ -12224,7 +12224,7 @@ number to call in front of every staff member.
 **Related:** D38, D62, D287, D434, D436, D440, [`phase-B06`](./phases/B06-support-email-and-feedback.md)
 §7, §10, §12.4.
 
-## D442 — A group post's replies go to one address the skater sets once: the address they use for their email groups
+## D442 — A group post goes to its lake's state group, and its replies go to one address the skater sets: the address they use for their email groups
 
 **Decided (2026-12-14, the founder, on the email redesign's group-post mock).** When a skater's
 report goes to an email group (the outbound bridge), its reply-to is the skater's **group address**:
@@ -12232,11 +12232,17 @@ report goes to an email group (the outbound bridge), its reply-to is the skater'
 - **A setting, not a per-post choice.** Settings holds one address, the one the skater uses for their
   email groups. Every share uses it; the share sheet only shows it.
 - **It defaults to the address they signed up to Gli with** (their Clerk primary email).
+- **The first share to a group asks.** The first time a skater shares a report to a group, the share
+  step shows the reply address, already filled with their group address, and a link straight to the
+  setting to change it. After that, shares to that group just use it.
 - **They can add another,** and it is used only once they prove they own it with a code (the
   new-address code email the redesign already mocks). An address nobody confirmed is never set as a
   reply-to.
 - **Replies always reach the skater.** A group post never goes out without a reply-to for its author;
   the post itself nudges no one to reply (its one call to action is the in-app comment link).
+
+A report goes to the **group for its lake's state**: a Vermont lake to the Vermont group, a New
+Hampshire lake to the New Hampshire group, and so on.
 
 **Why:** cutting replies off would hurt the group, whose conversation happens by email, and the
 skater has to have a say because the address they signed up to Gli with may not be the one they use
