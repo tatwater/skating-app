@@ -439,6 +439,9 @@ importers:
       '@skating/design':
         specifier: workspace:*
         version: link:../../packages/design
+      '@skating/email':
+        specifier: workspace:*
+        version: link:../../packages/email
       '@tanstack/react-hotkeys':
         specifier: 0.27.0
         version: 0.27.0(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
@@ -3674,6 +3677,7 @@ packages:
   '@sentry/cli@2.58.6':
     resolution: {integrity: sha512-baBcNPLLfUi9WuL+Tpri9BFaAdvugZIKelC5X0tt0Zdy+K0K+PCVSrnNmwMWU/HyaF/SEv6b6UHnXIdqanBlcg==}
     engines: {node: '>= 10'}
+    deprecated: Use the sentry package instead.
     hasBin: true
 
   '@sentry/cli@3.8.0':

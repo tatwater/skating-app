@@ -1057,6 +1057,23 @@ the founder can keep building on dev without risking what they see.*
 - Google's verification submitted once production is live (`docs/google-oauth-verification.md`)
 - The repository settings in the plan's §9, applied by the founder or on his word
 
+## Phase B08 — Every email in one voice: the HUD library, our own sign-in codes, and reports shared to the groups
+🟡 **In progress** 2026-12-14 · [plan](./phases/B08-email-redesign.md) · D442 D443 D444 D445 D446 D447
+
+Every email Gli sends moves onto one library in the HUD style the founder designed in Paper, with a
+dark mode and a REF that is a real row in a send log, so a support conversation can find the exact
+email someone got. Sign-in, sign-up and account emails leave Clerk's sender for ours. A new bounty
+also reaches skaters whose home is within their digest drive time. A skater can share a report to
+their lake's state Google Group: it waits ten minutes so it can be pulled back, goes out under their
+name with replies to the address they use in the group, and staff can turn sharing off for one
+person. Gli keeps the groups' mail in a private archive that nothing reads yet. *Every email looks
+like Gli, and a skater's report can reach the group they already read.*
+
+#### Owed
+- Gli's member address joined to the four groups, and each group's posting address
+- Test groups for dev
+- Clerk's per-template switches on dev, after a second account proves the path
+
 ## Deferred register
 
 Everything deliberately not done, in one place, with what it waits on — grouped by the blocker, since
@@ -1181,8 +1198,9 @@ here and defers to this table. The long-form register this table replaced is arc
 | **Labels, contours and markers on zoom, without a selection** — today a lake's detail layers draw only once it is focused; zooming to a lake and seeing none of it is odd. One idea: when the camera settles at the zoom a tap would frame, with the lake mostly in view, select it in the URL and open the drawer at its lowest detent (founder, 2026-09-29: might feel smooth, might feel weird) | ⚪ | design | D202 (landmark labels are selected-body only, for now) |
 | **Location anchor (Q17) + a hosted geocoder** — Here / Home / Somewhere; Explore recenters, Latest re-weights, drive-time bands recompute per anchor (the D18 cache, one more entry); Home settable from an address | ⚪ | the design pass (where it lives; session vs setting; notifications stay on Home); the geocoder — Geoapify, as the typed home address uses (B03 §11) | [`backlog/location-anchor.md`](./backlog/location-anchor.md), `04` § Geocoding |
 | **`aboutBody` → a body's page, "holes" in the sheet, a where by distance along a track** — the A10-9 review's three design rows (D211; founder 2026-09-29) | ⚪ | the replay (facts); design (holes); A10-4 (track distance) | A10 § Deferred |
-| **Outbound email-group bridge** — a skater's report posted to their regional list(s), opt-in per group, under their name; not legal-gated (L5 *Not gated*) | ⚪ | design: which lists per region and their posting rules, a sender the lists accept; `packages/email` templates; after A10's Posts | [`backlog/email-group-bridge.md`](./backlog/email-group-bridge.md), Q8 |
-| **React Email in every sender** — `packages/email` exists with one template and no caller; `dataExport.ts` / `operatorAlerts.ts` / `notificationDelivery.ts` still hand-build HTML; the `react-dom/server`-in-an-`internalAction` question is untried | ⚪ | the next mail design pass; the runtime check is one `convex dev --once` | [`features/react-email.md`](./features/react-email.md), D38 |
+| **Outbound email-group bridge** — a skater's report posted to their state's group, under their name | 🟡 | moving into Phase B08 (D446) | [`phase-B08`](./phases/B08-email-redesign.md) §8 |
+| **Two-way email-group bridge** — replies on the list become in-app comments on the post, and in-app comments go back to the list as "Name via Gli"; list replies already reach the `post.` inbox | ⚪ | the outbound bridge (the row above), then design: threading a reply to its post, quoted-text cutting, a replier who isn't on Gli, loop safety, and whether it crosses Q8 / L5 | [`backlog/email-group-bridge.md`](./backlog/email-group-bridge.md) § Later, Q8 |
+| **React Email in every sender** — every sender on `packages/email` | 🟡 | moving into Phase B08 (D443) | [`phase-B08`](./phases/B08-email-redesign.md) §2, §5 |
 | **A known feature's name** — board 4.10 titles each feature (*Mascoma River inlet*), but `bodyFeatures` stores no name; B01-7d titles a card by its sub-area's or lake's name (GR44). A name would be set at promotion and editable, and shown to skaters with the feature | ⚪ | design, and the founder's call on whether skaters see it | B01 *B01-7d — The Pre-Season Pass*, GR44 |
 | **Hazard follow-ons needing design** — redraw an existing footprint ("it's in the wrong place", A05c §13a: replace/average/vote, grow-now/shrink-with-evidence, an edit log, the auto-merge interaction) · ridge crossings authored and drawn as a set of one ridge · inbox grouping across notification types | ⚪ | design | A05c, A05a, A08 |
 | **A weather-turned notification** — "the weather turned on the pond you skated last weekend", pitched in `00` § Hear about what matters; no type, no plan | ⚪ | never scoped | `00`; A06h, A08 |

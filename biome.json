@@ -93,6 +93,10 @@
           }
         }
       }
+    },
+    {
+      "includes": ["packages/email/src/hud/**"],
+      "linter": { "rules": { "suspicious": { "noArrayIndexKey": "off" } } }
     }
   ]
 }

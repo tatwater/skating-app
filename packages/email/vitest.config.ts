@@ -8,7 +8,8 @@ export default defineConfig({
       provider: 'v8',
       reporter: ['text', 'html', 'lcov'],
       include: ['src/**/*.{ts,tsx}'],
-      exclude: ['src/**/*.test.{ts,tsx}', 'src/index.ts'],
+      // The previews are one line each for `email dev`; the fixtures they draw are tested.
+      exclude: ['src/**/*.test.{ts,tsx}', 'src/index.ts', 'src/previews/**'],
       thresholds: {
         lines: 90,
         functions: 90,

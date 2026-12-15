@@ -1,0 +1,165 @@
+/**
+ * **What an email says, as data** (D443). Every sender builds one of these; the library alone turns
+ * it into markup ({@link HudEmail}) and into plain text ({@link renderHudText}). A sender never
+ * writes HTML, so seventeen kinds of email can't drift apart again, and a string a stranger wrote
+ * (a ticket, a flag's note, a comment) is only ever text: React escapes it, and no block formats it.
+ *
+ * Every field is a plain string, number or boolean, so a spec crosses a Convex scheduler boundary
+ * as it is (`lib/emailSpec.ts` holds the validator, and a test holds the two together).
+ */
+
+/** Which color the corner brackets, the channel dot and the rule's first segment take. */
+export type HudTone = 'ice' | 'safety';
+
+/** `card` is the HUD; `light` is the group post's version: no brackets, no REF, no END OF MESSAGE. */
+export type HudVariant = 'card' | 'light';
+
+/** One label-and-value row. */
+export interface HudFact {
+  label: string;
+  value: string;
+  /** Set in the mono face: an id, a file name, an address. */
+  mono?: boolean;
+  /** Drawn struck through: the address an email changed away from. */
+  strike?: boolean;
+  /** The value in the safety color, with a dot: "Dangerously false". */
+  tone?: HudTone;
+  /** Quieter words after the value, on the same line: "Wind-roughened" + " after noon". */
+  note?: string;
+  /** A second, smaller mono line under the value: a Clerk user id under a name. */
+  sub?: string;
+}
+
+export interface HudLink {
+  label: string;
+  href: string;
+}
+
+/** One report under a lake, in the digest. */
+export interface HudLakeReport {
+  who: string;
+  /** The sub-area, when the report named one. */
+  where?: string;
+  /** Already in the reader's clock: "11:40 AM". */
+  time: string;
+  /** "GOOD", "FAIR": the overall rating's word. */
+  rating?: string;
+}
+
+export interface HudLake {
+  name: string;
+  href: string;
+  reports: HudLakeReport[];
+  /** How many reports the lake had in all, when the email shows only some of them. */
+  count?: number;
+}
+
+export interface HudThumb {
+  src: string;
+  /** The number its camera pin carries on the map. */
+  n: number;
+  alt: string;
+}
+
+/**
+ * One section of the terms, as accepted: its number, its heading and its runs of paragraphs and
+ * lists. The only text the library formats: `**bold**` is drawn bold, because the terms are our
+ * words and say so — nothing a stranger wrote ever reaches a terms block.
+ */
+export interface HudTermsSection {
+  num: string;
+  title: string;
+  runs: Array<{ kind: 'p'; text: string } | { kind: 'list'; items: string[] }>;
+}
+
+export type HudBlock =
+  | { kind: 'lede'; text: string }
+  | { kind: 'paragraph'; text: string }
+  | { kind: 'heading'; text: string }
+  | { kind: 'list'; items: string[] }
+  | { kind: 'facts'; rows: HudFact[] }
+  /**
+   * A person's own words, shown exactly as typed. `label` is the small line above them; `rule` is
+   * the panel's side rule: `ice` for a moderator's note (its label in ice too), `safety` for a
+   * safety ticket, and gray when absent (what the reader themselves wrote).
+   */
+  | { kind: 'quote'; label?: string; text: string; rule?: HudTone }
+  | { kind: 'code'; digits: string }
+  | { kind: 'button'; label: string; href: string }
+  /** A quieter link under a button: "Comment on Pat's post in the app". */
+  | { kind: 'link'; label: string; href: string }
+  | { kind: 'caution'; text: string; tone?: HudTone }
+  /**
+   * A list of rows under column heads: the season emails' lows. Each row is numbered in a mono lane,
+   * its first cell in the sans face and its last in mono, right-aligned. `split` lays a long list out
+   * as two halves side by side.
+   */
+  | { kind: 'table'; columns: string[]; rows: string[][]; split?: boolean }
+  | {
+      kind: 'report';
+      who: string;
+      where?: string;
+      when: string;
+      rating?: string;
+      quote?: string;
+    }
+  | { kind: 'lakes'; lakes: HudLake[] }
+  /** A person's words, as typed: the signoff is part of them when they signed it. */
+  | { kind: 'letter'; paragraphs: string[]; signoff?: string }
+  | { kind: 'terms'; sections: HudTermsSection[] }
+  | { kind: 'image'; src: string; alt: string; width: number; height: number; caption?: string }
+  | { kind: 'thumbs'; items: HudThumb[]; more?: number }
+  | { kind: 'chips'; label: string; items: string[] };
+
+export interface HudFooter {
+  /** Why this email arrived, in a sentence. */
+  text: string;
+  /** Links after the sentence, joined with "or": "Choose which emails you get or unsubscribe from all". */
+  links?: HudLink[];
+  /** The mono line's left side: "GLI · SKATE.REPORT" or "GLI · SKATE.REPORT/ADMIN". */
+  mark?: string;
+}
+
+export interface HudSpec {
+  /** The subject line, without the dev prefix (the send adds it). */
+  subject: string;
+  /** The inbox preview line. */
+  preview: string;
+  variant?: HudVariant;
+  tone?: HudTone;
+  /** The masthead's mono label: "STAFF / SAFETY FLAG". */
+  channel: string;
+  /** The email's REF code (D443), shown first on the meta line. Absent on the light variant. */
+  ref?: string;
+  /** The meta line after the REF: the time, then anything else ("VIA STRAVA"). */
+  meta: string[];
+  /** A small line above the title: "NEW BOUNTY POSTED", or the group post's "MASCOMA LAKE · SOUTH". */
+  kicker?: string;
+  title: string;
+  /** A line under the title, light variant only: the byline. */
+  byline?: string;
+  blocks: HudBlock[];
+  footer: HudFooter;
+  /**
+   * On dev, the amber banner and the host in the footer's mark (§4): the web app's host, so a reader
+   * sees which app its links open. The send step sets it; a sender never does.
+   */
+  dev?: { host: string };
+}
+
+/** Where the images and fonts are served from: the web app's own `/email/` folder. */
+export interface HudAssets {
+  base: string;
+}
+
+/** The dev banner's words (§4). */
+export const DEV_BANNER = 'Test mail from the dev app. Its links open dev, not prod.';
+
+/** The dev banner's mono heading. */
+export const DEV_BANNER_HEAD = '▲ DEV ENVIRONMENT';
+
+/** The footer's mono mark on dev: the host stands in for the domain. */
+export const devMark = (host: string): string => `GLI · DEV · ${host.toUpperCase()}`;
+
+/** The footer's mono mark when a sender names none. */
+export const DEFAULT_MARK = 'GLI · SKATE.REPORT';

@@ -17,6 +17,8 @@ const config: StorybookConfig = {
     },
   },
   stories: ['../src/**/*.mdx', '../src/**/*.stories.@(ts|tsx)'],
+  // The email bench's fonts and logo (`public/email/`), at the paths a sent email loads them from.
+  staticDirs: ['../public'],
   addons: ['@storybook/addon-docs', '@storybook/addon-vitest', 'storybook-addon-pseudo-states'],
   core: { disableTelemetry: true, disableWhatsNewNotifications: true },
 };
