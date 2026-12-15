@@ -316,6 +316,7 @@ describe('phone numbers', () => {
       'an unmatched parenthesis stays the sentence’s: (20261215)',
       `an unmatched parenthesis stays the sentence’s: (${EXCERPT_NUMBER})`,
     ],
+    ['（20261215）', `（${EXCERPT_NUMBER}）`],
   ])('%s', (words, out) => {
     expect(staffExcerpt(words)).toBe(out);
   });
@@ -356,6 +357,9 @@ describe('phone numbers', () => {
     ['a year before 1900', '1899-12-15'],
     ['a year after 2099', '2100-01-01'],
     ['a date glued to a number', '2026-12-15/555-1234'],
+    ['a day of 0', '2026-12-00'],
+    ['a month of 0', '2026-00-15'],
+    ['a three-digit field', '2026-012-15'],
   ])('not a date, so a number: %s', (_, words) => {
     expect(staffExcerpt(words)).toBe(EXCERPT_NUMBER);
   });
