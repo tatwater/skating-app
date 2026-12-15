@@ -349,6 +349,12 @@ describe('phone numbers', () => {
 });
 
 describe('the work is bounded', () => {
+  it('reads 512 units and no more: 400 unseen characters then a word show the word; 600 show nothing', () => {
+    expect(STAFF_EXCERPT_READ).toBe(512);
+    expect(staffExcerpt(`${'\u200b'.repeat(400)}lake`)).toBe('lake');
+    expect(staffExcerpt(`${'\u200b'.repeat(600)}lake`)).toBe(EXCERPT_EMPTY);
+  });
+
   it("reads only the first 512 units: a longer text's excerpt is its first 512 units' excerpt", () => {
     const tail = 'x'.repeat(STAFF_EXCERPT_READ);
     expect(staffExcerpt(`${' '.repeat(STAFF_EXCERPT_READ)}evil.com`)).toBe(EXCERPT_EMPTY);
