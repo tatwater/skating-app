@@ -165,6 +165,19 @@ describe('parsePayload (the typed boundary over notifications.payload)', () => {
       bountyId: 'b',
       waterBodyId: 'w',
     });
+    // A nearby ask keeps its reason (D445); a reason this code never wrote is dropped, not trusted.
+    const near = { band: 60, from: 'travel' };
+    expect(parsePayload('bounty_request', { bountyId: 'b', waterBodyId: 'w', near })).toEqual({
+      kind: 'bounty_request',
+      bountyId: 'b',
+      waterBodyId: 'w',
+      near,
+    });
+    for (const bad of [{ band: 45, from: 'home' }, { band: 30, from: 'work' }, 'near', null]) {
+      expect(
+        parsePayload('bounty_request', { bountyId: 'b', waterBodyId: 'w', near: bad }),
+      ).not.toHaveProperty('near');
+    }
     expect(
       parsePayload('bounty_answered', { bountyId: 'b', waterBodyId: 'w', count: 2 }),
     ).toMatchObject({ count: 2 });

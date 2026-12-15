@@ -235,6 +235,43 @@ describe('notificationEmailContent', () => {
     expect(notificationEmailContent(view, null, opts)).toBeNull();
   });
 
+  test('a bounty nearby says so: from home or where they’re staying, their band, the lake’s last report (D445)', () => {
+    const view: NotificationView = {
+      ...base,
+      type: 'bounty_request',
+      target: { id: 'b1', available: true },
+      body: lake,
+      near: { band: 30, from: 'home' },
+    };
+    const detail = {
+      type: 'bounty_request' as const,
+      postedAt: Date.UTC(2026, 11, 17, 12, 15),
+      lastReport: Date.UTC(2026, 11, 13, 17, 0),
+    };
+    const home = must(notificationEmailContent(view, detail, opts));
+    expect(home.preview).toBe('You live nearby. Can you scout it out?');
+    const facts = home.blocks.find((b) => b.kind === 'facts');
+    expect(facts?.kind === 'facts' && facts.rows).toEqual([
+      { label: 'Posted', value: 'Thu, Dec 17, 7:15 am' },
+      { label: 'Drive', value: 'Within 30 minutes of home' },
+      { label: 'Last report', value: 'Sun, Dec 13' },
+    ]);
+    expectFooter(home, 'bounty_request');
+    expectNoVerdict(home);
+    const away = must(
+      notificationEmailContent(
+        { ...view, near: { band: 90, from: 'travel' } },
+        { type: 'bounty_request', postedAt: NOW },
+        opts,
+      ),
+    );
+    expect(away.preview).toBe('You’re staying nearby. Can you scout it out?');
+    const awayFacts = away.blocks.find((b) => b.kind === 'facts');
+    expect(awayFacts?.kind === 'facts' && awayFacts.rows.slice(1)).toEqual([
+      { label: 'Drive', value: 'Within 90 minutes of where you’re staying' },
+    ]);
+  });
+
   test('an answered bounty previews the newest report, quoted as the card shows it', () => {
     const view: NotificationView = {
       ...base,

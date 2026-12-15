@@ -30,6 +30,7 @@
  */
 
 import {
+  type BountyNear,
   type HazardLifecyclePhase,
   hazardLifecyclePhase,
   isPassageMarker,
@@ -369,6 +370,7 @@ export type ActorPayload =
       bountyId: Id<'bounties'>;
       waterBodyId: Id<'waterBodies'>;
       requesterId: Id<'profiles'>;
+      near?: BountyNear;
     }
   | {
       kind: 'bounty_answered';
@@ -528,6 +530,7 @@ export async function settleTrigger(
         bountyId: trigger.bountyId,
         waterBodyId: trigger.waterBodyId,
         requesterId: trigger.requesterId,
+        ...(trigger.near !== undefined ? { near: trigger.near } : {}),
       };
     }
     case 'bounty_answered': {

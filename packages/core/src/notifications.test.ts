@@ -61,6 +61,26 @@ describe('describeNotification', () => {
     });
   });
 
+  it('a bounty ask says why this skater was told: reported there, lives nearby, or staying nearby (D445)', () => {
+    const view: NotificationView = { ...base, type: 'bounty_request', target: ok, body: lake };
+    const line = (v: NotificationView) => describeNotification(v).detail;
+    expect(describeNotification(view)).toMatchObject({
+      title: 'Someone’s looking for a report on Lake Morey',
+      target: { kind: 'bounty', id: 'r1' },
+    });
+    expect(line(view)).toBe('You reported there recently — want to take another look?');
+    expect(line({ ...view, near: { band: 30, from: 'home' } })).toBe(
+      'You live nearby — can you scout it out?',
+    );
+    expect(line({ ...view, near: { band: 90, from: 'travel' } })).toBe(
+      'You’re staying nearby — can you scout it out?',
+    );
+    // The one switch covers both reasons, and says so.
+    expect(NOTIFICATION_PREF_LABELS.bountyRequest).toBe(
+      "Someone's looking for a report on a lake near me or one I know",
+    );
+  });
+
   it('a degraded target is described and not tappable (A08 #5)', () => {
     const view: NotificationView = {
       ...base,

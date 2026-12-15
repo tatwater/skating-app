@@ -105,7 +105,7 @@ export const NOTIFICATION_PREF_LABELS: Record<NotificationPrefKey, string> = {
   reportCommented: 'Comments on my reports and replies to my comments',
   reportRated: 'Someone found my report helpful, or backed it up',
   hazardConfirmation: 'Updates on hazards I marked',
-  bountyRequest: "Someone's looking for a report on a lake I know",
+  bountyRequest: "Someone's looking for a report on a lake near me or one I know",
   bountyAnswered: 'A report comes in on a lake I asked about',
   contentFlagResolved: 'A moderator rules on something I flagged',
   activityDetected: "Skates I recorded but haven't reported",
@@ -296,6 +296,8 @@ export type NotificationView = { id: string; createdAt: number; readAt?: number 
       type: 'bounty_request';
       target: NotificationContentRef;
       body: NotificationBodyRef | null;
+      /** Told because the lake is within their drive time (D445); absent: they reported there. */
+      near?: BountyNear;
     }
   | {
       type: 'bounty_answered';
@@ -507,7 +509,7 @@ export function describeNotification(
         title: view.body
           ? `Someone’s looking for a report on ${view.body.name}`
           : 'Someone’s looking for a report on a lake you know',
-        detail: 'You reported there recently — want to take another look?',
+        detail: bountyReasonLine(view.near),
         target: contentTarget('bounty', view.target),
       };
     case 'bounty_answered': {
@@ -726,4 +728,19 @@ export function deviceTimeZone(): string | null {
  */
 export function timezoneToSync(stored: string | undefined, device: string | null): string | null {
   return device !== null && device !== stored ? device : null;
+}
+
+/**
+ * **Why a skater heard about a bounty they didn't ask for** (D445): absent, they reported on the lake
+ * lately; present, it is within their own digest drive time — `band` minutes from `from`, their home or
+ * (while one is in force) their travel base.
+ */
+export type BountyNear = { band: 30 | 60 | 90; from: 'home' | 'travel' };
+
+/** The bounty ask's second line: why this skater was told. */
+export function bountyReasonLine(near: BountyNear | undefined): string {
+  if (near === undefined) return 'You reported there recently — want to take another look?';
+  return near.from === 'travel'
+    ? 'You’re staying nearby — can you scout it out?'
+    : 'You live nearby — can you scout it out?';
 }

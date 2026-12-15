@@ -22,6 +22,7 @@
  */
 
 import {
+  type BountyNear,
   HAZARD_LIFECYCLE_PHASES,
   type HazardLifecyclePhase,
   type NotificationActors,
@@ -55,7 +56,7 @@ type ParsedPayload =
   | { kind: 'comment'; reply: boolean; reportId: string; actorIds: string[]; count: number }
   | { kind: 'hazard_lifecycle'; hazardId: string; phase: HazardLifecyclePhase }
   | { kind: 'flag_resolved'; resolution: 'actioned' | 'dismissed' }
-  | { kind: 'bounty_request'; bountyId: string; waterBodyId: string }
+  | { kind: 'bounty_request'; bountyId: string; waterBodyId: string; near?: BountyNear }
   | { kind: 'bounty_answered'; bountyId: string; waterBodyId: string; count: number }
   | { kind: 'report_bucket'; waterBodyId: string; reportId: string; count: number }
   | {
@@ -101,6 +102,16 @@ function parseDecision(p: Record<string, unknown>): ParsedPayload | null {
     // An ask's note only: a drawing's reason never reaches the person who drew it.
     ...(!drawn && isString(p.note) && p.note.length > 0 ? { note: p.note } : {}),
   };
+}
+
+/** A bounty ask's nearby reason as stored (D445), or nothing for a shape this code doesn't write. */
+function bountyNearOf(raw: unknown): { near?: BountyNear } {
+  const n = asRecord(raw);
+  if (!n) return {};
+  const { band, from } = n;
+  if ((band !== 30 && band !== 60 && band !== 90) || (from !== 'home' && from !== 'travel'))
+    return {};
+  return { near: { band, from } };
 }
 
 /** Narrow a stored payload by its row's type, or `null` when the shape isn't one this code writes. */
@@ -149,7 +160,12 @@ export function parsePayload(
       return { kind: 'flag_resolved', resolution: p.resolution };
     case 'bounty_request':
       if (!isString(p.bountyId) || !isString(p.waterBodyId)) return null;
-      return { kind: 'bounty_request', bountyId: p.bountyId, waterBodyId: p.waterBodyId };
+      return {
+        kind: 'bounty_request',
+        bountyId: p.bountyId,
+        waterBodyId: p.waterBodyId,
+        ...bountyNearOf(p.near),
+      };
     case 'bounty_answered':
       if (!isString(p.bountyId) || !isString(p.waterBodyId)) return null;
       return { kind: 'bounty_answered', bountyId: p.bountyId, waterBodyId: p.waterBodyId, count };
@@ -342,6 +358,7 @@ async function resolveOne(
         type: 'bounty_request',
         target: { id: payload.bountyId, available: bounty?.status === 'open' },
         body: await bodyRef(load, payload.waterBodyId),
+        ...(payload.near !== undefined ? { near: payload.near } : {}),
       };
     }
     case 'bounty_answered': {

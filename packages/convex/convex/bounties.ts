@@ -20,6 +20,8 @@ import {
   BOUNTY_FRESH_MAX_REPORTS,
   BOUNTY_REOPEN_FREEZING_DEGREE_HOURS,
   BOUNTY_REOPEN_THAW_DEGREE_HOURS,
+  bandForCoord,
+  bandWithinRadius,
   bboxIntersects,
   bountyFreshWindowHours,
   DEFAULT_BOUNTY_LIFETIME_MS,
@@ -30,10 +32,13 @@ import {
   FRESH_REPORT_HOURS,
   haversineMeters,
   isActive,
+  isDriveTimeBand,
   isLeaving,
   isMinor,
+  isTravelBaseActive,
   memberSubAreaIds,
   reportSuppressesBounty,
+  viewerDriveTime,
   weatherExplainsIceChange,
   withinDailyBountyLimit,
 } from '@skating/core';
@@ -49,7 +54,12 @@ import {
   type QueryCtx,
   query,
 } from './_generated/server';
-import { getCurrentProfile, requireContributor, requireProfile } from './lib/auth';
+import {
+  canReceiveNotifications,
+  getCurrentProfile,
+  requireContributor,
+  requireProfile,
+} from './lib/auth';
 import { publicAuthor } from './lib/authorView';
 import { resolveSurvivor } from './lib/bodies';
 import { isListed } from './lib/listing';
@@ -61,6 +71,7 @@ import { takeCapped, takeCappedResult } from './lib/scan';
 import { seedSideOf } from './lib/seedPeople';
 import { bbox, latLng } from './lib/validators';
 import { type ChainPage, type ChainPageResult, runChainTick } from './retentionChain';
+import { subAreaDriveCoordFor } from './subAreas';
 import { resolveWeatherSince } from './weather';
 
 const HOUR_MS = 60 * 60 * 1000;
@@ -638,12 +649,17 @@ export const createChecked = internalMutation({
       expiresAt: now + DEFAULT_BOUNTY_LIFETIME_MS,
     });
 
-    await fanOutEligibility(ctx, {
+    const told = await fanOutEligibility(ctx, {
       bountyId,
       waterBodyId: body._id,
       requesterId: profile._id,
       windowHours: BOUNTY_ELIGIBILITY_WINDOW_HOURS,
       now,
+    });
+    // Then skaters nearby (D445), paged like the digest: everyone it reaches who wasn't told above.
+    await ctx.scheduler.runAfter(0, internal.bounties.fanOutNearbyBounty, {
+      bountyId,
+      skip: told,
     });
     return { ok: true, bountyId };
   },
@@ -653,7 +669,8 @@ export const createChecked = internalMutation({
  * Notify the eligible: authors who reported on this body within `windowHours` (decision 9). One
  * `bounty_request` per recent author, through the settle queue (A08 / D169) so a bounty canceled a
  * moment after it was posted never rings anyone; the flush re-checks that it's still open. Never the
- * requester. The GPS-skate half of eligibility (D44) lands in Phase 08.
+ * requester. The GPS-skate half of eligibility (D44) lands in Phase 08. Answers who it told, the
+ * requester included, so the nearby fan-out (`fanOutNearbyBounty`, D445) tells no one twice.
  */
 async function fanOutEligibility(
   ctx: MutationCtx,
@@ -664,7 +681,7 @@ async function fanOutEligibility(
     windowHours: number;
     now: number;
   },
-): Promise<void> {
+): Promise<Id<'profiles'>[]> {
   // Newest-first, so a truncation here notifies the 200 most recent reporters rather than the 200
   // longest-ago ones — a defensible product answer on its own terms, unlike the freshness gate, where
   // truncation had to be turned into a block (see `evaluateFreshness`'s `truncated`).
@@ -673,7 +690,7 @@ async function fanOutEligibility(
     args.waterBodyId,
     args.now - args.windowHours * HOUR_MS,
   );
-  const notified = new Set<string>([args.requesterId]); // never notify the requester; dedup authors
+  const notified = new Set<Id<'profiles'>>([args.requesterId]); // never the requester; dedup authors
   for (const report of recent) {
     if (notified.has(report.authorId)) continue;
     notified.add(report.authorId);
@@ -690,7 +707,81 @@ async function fanOutEligibility(
       now: args.now,
     });
   }
+  return [...notified];
 }
+
+/** Profiles one page of the nearby bounty fan-out classifies (the digest's page, `notifications`). */
+export const BOUNTY_NEARBY_PAGE_SIZE = 200;
+
+/**
+ * **A bounty reaches skaters nearby** (D445): one page of profiles, each told when the lake is within
+ * their own digest drive time — from their travel base while one is in force, else home, the digest's
+ * one rule (`viewerDriveTime`) — and their bounty switch is on; then the next page. `skip` is who was
+ * already told (the requester and the recent reporters, whose reason is the stronger one), so no one
+ * hears twice. No cap: self-continuing like the digest's fan-out, because a cap would quietly leave
+ * out someone near the lake. A bounty no longer open stops it; so does a requester from the dev seed.
+ */
+export const fanOutNearbyBounty = internalMutation({
+  args: {
+    bountyId: v.id('bounties'),
+    skip: v.array(v.id('profiles')),
+    cursor: v.optional(v.string()),
+  },
+  handler: async (ctx, { bountyId, skip, cursor }) => {
+    const now = Date.now();
+    const bounty = await ctx.db.get(bountyId);
+    if (bounty?.status !== 'open') return { stopped: 'bounty_closed' as const };
+    if (await seedSideOf(ctx).isSeed(bounty.requesterId))
+      return { stopped: 'seed_requester' as const };
+    const body = await ctx.db.get(bounty.waterBodyId);
+    if (!body || !isActive(body)) return { stopped: 'body_not_active' as const };
+    // A bay's bounty is banded from the bay's drive-time coordinate, as a bay report's digest is.
+    const coord =
+      (bounty.subAreaId === undefined ? null : await subAreaDriveCoordFor(ctx, bounty.subAreaId)) ??
+      body.centroid;
+    const told = new Set<Id<'profiles'>>(skip);
+    const page = await ctx.db
+      .query('profiles')
+      .paginate({ cursor: cursor ?? null, numItems: BOUNTY_NEARBY_PAGE_SIZE });
+    let enqueued = 0;
+    for (const p of page.page) {
+      if (told.has(p._id) || !canReceiveNotifications(p) || !p.notificationPrefs.bountyRequest) {
+        continue;
+      }
+      if (!isDriveTimeBand(p.allRadiusMinutes)) continue;
+      const { bands, origin } = viewerDriveTime(p, now);
+      const band = bandForCoord(coord, bands, origin);
+      if (band === null || !bandWithinRadius(band, p.allRadiusMinutes)) continue;
+      const sent = await enqueueActorNotification(ctx, {
+        recipientId: p._id,
+        actorId: bounty.requesterId,
+        targetId: bountyId,
+        trigger: {
+          kind: 'bounty_request',
+          bountyId,
+          waterBodyId: bounty.waterBodyId,
+          requesterId: bounty.requesterId,
+          near: { band, from: isTravelBaseActive(p.travelBase, now) ? 'travel' : 'home' },
+        },
+        now,
+      });
+      if (sent) enqueued++;
+    }
+    if (!page.isDone) {
+      await ctx.scheduler.runAfter(0, internal.bounties.fanOutNearbyBounty, {
+        bountyId,
+        skip,
+        cursor: page.continueCursor,
+      });
+    }
+    return {
+      scanned: page.page.length,
+      enqueued,
+      cursor: page.continueCursor,
+      isDone: page.isDone,
+    };
+  },
+});
 
 /** Cancel your own open bounty (→ `canceled`, decision 10). Only the requester; only while open. */
 export const cancel = mutation({
