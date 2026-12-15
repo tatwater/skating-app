@@ -258,7 +258,19 @@ the request; the private side-tables wait for finalization.
 - **Blocks, in both directions** — leaving the second kind would filter a tombstone's content for the
   blocker forever, over a person who no longer exists
 - **Support tickets** — private correspondence, free text likely to carry a name or an email, not
-  community record. (The `moderationActions` audit trail is separate and survives.)
+  community record. (The `moderationActions` audit trail is separate and survives.) Each goes with
+  every message on it — staff notes and replies, and any answer the person emailed back — and leaves
+  its Inbox item.
+- **Support email sent from your address** — a ticket emailed to support is filed with no account
+  attached, since anyone can type any sender line. So the `erase` stage also looks for emailed
+  tickets whose sender is an address the account went by: every address on its consent records,
+  which still name the account at that stage, and matched regardless of case. The request scrubs
+  the mirrored address but keeps its match key (`deletionEmailKey`) for this erase alone, so an
+  address the person switched to after their newest consent record is covered too; a cancel and
+  the tombstone clear it. Each goes the way an app ticket does, with its messages and the
+  ledger's record of each email (`supportInbound`). This erases on an address nobody verified,
+  which is the accepted direction: the worst case is that a forged email goes too. The erase is
+  bounded per pass by what it reads at its worst, and resumes until nothing is left.
 - **Client signal events**, **export bundles** and their stored blobs
 - **Unpublished GPS recordings**, **unattached photos**
 

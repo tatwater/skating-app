@@ -137,6 +137,12 @@ export const TYPE_WORDS: Readonly<
     one: 'moderator decision',
     many: 'moderator decisions',
   },
+  // Written by email in, not by a tick: listed because every type is (B06, D432).
+  support_email_received: {
+    title: 'Support email arrived',
+    one: 'support email notice',
+    many: 'support email notices',
+  },
 };
 
 /** A tick that wrote nothing: what it did instead. */

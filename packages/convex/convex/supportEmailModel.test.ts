@@ -651,7 +651,7 @@ describe('the readers of an inbound message', () => {
     ).rejects.toThrow('That request key was already used for something else.');
   });
 
-  test('the export skips one on an app ticket (for now), and erasure takes it with the ticket', async () => {
+  test('the export skips one no reply recorded the address of, and erasure takes it with the ticket', async () => {
     const w = await world();
     const ticketId = await w.appTicket();
     await w.inbound(ticketId);
@@ -659,6 +659,8 @@ describe('the readers of an inbound message', () => {
       const { tickets } = await exportTicketsOf(ctx, w.skater.subject);
       expect(tickets).toHaveLength(1);
       expect(tickets[0]?.replies).toEqual([]);
+      // No reply said where it went, so nothing says the answer is theirs (`supportEraseExport`).
+      expect(tickets[0]?.answers).toEqual([]);
     });
     await w.t.run(async (ctx) => {
       expect(await eraseTicketsOf(ctx, w.skater.subject, 10)).toEqual({ deleted: 2, more: false });
@@ -749,6 +751,7 @@ describe('the row budgets hold every field at its cap', () => {
       opening: true,
       automated: 'autoReply',
       emailAuth: 'unknown',
+      receivedAt: Date.now(),
       attachmentsDropped: ATTACHMENTS,
       clientKey: 'k'.repeat(64),
       removedAt: Date.now(),

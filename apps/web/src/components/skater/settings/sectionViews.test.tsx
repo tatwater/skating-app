@@ -19,6 +19,33 @@ describe('notifications', () => {
     expect([...keys].sort()).toEqual([...NOTIFICATION_PREF_KEYS].sort());
   });
 
+  it('lists the support-email notice under Support, with its sub-line, never as email', () => {
+    const onPrefChange = vi.fn();
+    const { supportEmailReceived: _, ...notYet } = NOTIFICATION_PREF_DEFAULTS;
+    render(
+      <NotificationsSection
+        // A row the backfill hasn't reached holds no key: the switch reads off, as the server does.
+        prefs={notYet as typeof NOTIFICATION_PREF_DEFAULTS}
+        channels={{ push: true, email: true }}
+        allRadius={undefined}
+        greatRadius={undefined}
+        hasHome
+        onPrefChange={onPrefChange}
+        onRadiusChange={() => {}}
+        onChannelChange={() => {}}
+      />,
+    );
+    expect(NOTIFICATION_GROUPS.find((g) => g.title === 'Support')?.keys).toEqual([
+      'supportEmailReceived',
+    ]);
+    expect(emailEligible('supportEmailReceived')).toBe(false);
+    expect(screen.getByText('When an email you send to support reaches us')).toBeInTheDocument();
+    const toggle = screen.getByRole('switch', { name: 'Email to support arrived' });
+    expect(toggle).not.toBeChecked();
+    fireEvent.click(toggle);
+    expect(onPrefChange).toHaveBeenCalledWith('supportEmailReceived', true);
+  });
+
   it('knows which kinds come by email', () => {
     expect(emailEligible('nearbyReportDigest')).toBe(true);
     expect(emailEligible('reportRated')).toBe(false);

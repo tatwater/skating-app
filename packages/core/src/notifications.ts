@@ -39,6 +39,7 @@ export const NOTIFICATION_TYPES = [
   'nearby_report_digest', // daily 8pm digest of all reports within X₁ (Phase 04)
   'great_report_nearby', // a `great` report within X₂ (Phase 04)
   'moderator_decision', // a moderator decided an ask you filed, a body you drew, or retracted your access alert (D285)
+  'support_email_received', // an email you sent to support arrived — in-app only, never a push or an email (D432)
 ] as const;
 export type NotificationType = (typeof NOTIFICATION_TYPES)[number];
 
@@ -55,6 +56,7 @@ export const NOTIFICATION_PREF_KEYS = [
   'nearbyReportDigest',
   'greatReportNearby',
   'moderatorDecision',
+  'supportEmailReceived',
 ] as const;
 export type NotificationPrefKey = (typeof NOTIFICATION_PREF_KEYS)[number];
 
@@ -71,6 +73,7 @@ export const NOTIFICATION_PREF_KEY_FOR: Record<NotificationType, NotificationPre
   nearby_report_digest: 'nearbyReportDigest',
   great_report_nearby: 'greatReportNearby',
   moderator_decision: 'moderatorDecision',
+  support_email_received: 'supportEmailReceived',
 };
 
 /**
@@ -90,6 +93,7 @@ export const NOTIFICATION_PREF_DEFAULTS: Record<NotificationPrefKey, boolean> = 
   nearbyReportDigest: false,
   greatReportNearby: false,
   moderatorDecision: true,
+  supportEmailReceived: true,
 };
 
 /**
@@ -109,6 +113,16 @@ export const NOTIFICATION_PREF_LABELS: Record<NotificationPrefKey, string> = {
   greatReportNearby: "Great reports nearby (I'll drive farther for perfect ice)",
   // Invented, for the copy pass (D285).
   moderatorDecision: 'A moderator decides something I asked for or posted',
+  // Drafted in the plan (D432), for the copy pass.
+  supportEmailReceived: 'Email to support arrived',
+};
+
+/**
+ * A toggle's quieter second line, where its label needs one — the same words on the web and the
+ * phone. Capitalized, as every sub-line is.
+ */
+export const NOTIFICATION_PREF_SUBLINES: Partial<Record<NotificationPrefKey, string>> = {
+  supportEmailReceived: 'When an email you send to support reaches us',
 };
 
 /** The toggles a settings page renders, in display order — everything, per D16. */
@@ -122,6 +136,7 @@ export const NOTIFICATION_PREF_ORDER: readonly NotificationPrefKey[] = [
   'contentFlagResolved',
   'moderatorDecision',
   'activityDetected',
+  'supportEmailReceived',
   'nearbyReportDigest',
   'greatReportNearby',
 ];
@@ -166,6 +181,35 @@ export const NOTIFICATION_EMAIL_ELIGIBLE: ReadonlySet<NotificationType> = new Se
     'moderator_decision',
   ],
 );
+
+/**
+ * **Whether a type may ring a phone** — a property of the type, read by the push sender
+ * (`notificationDelivery.loadForDelivery`), never decided at a call site. Every type pushes when the
+ * person has push on, except the in-app-only ones: `support_email_received` tells someone their own
+ * email reached us, and a push for it would be Gli answering an email by itself in all but name
+ * (D432). A `Record`, so a new type has to say which it is.
+ */
+export const NOTIFICATION_PUSHES: Readonly<Record<NotificationType, boolean>> = {
+  activity_detected: true,
+  bounty_request: true,
+  hazard_confirmation: true,
+  bounty_answered: true,
+  report_rated: true,
+  report_commented: true,
+  content_flag_resolved: true,
+  favorite_report: true,
+  nearby_report_digest: true,
+  great_report_nearby: true,
+  moderator_decision: true,
+  support_email_received: false,
+};
+
+/** Whether `type` may go out as a push (see {@link NOTIFICATION_PUSHES}); `false` for a name it lacks. */
+export function notificationPushes(type: string): boolean {
+  return Object.hasOwn(NOTIFICATION_PUSHES, type)
+    ? NOTIFICATION_PUSHES[type as NotificationType]
+    : false;
+}
 
 /** Effective channel prefs for a profile that may predate the field. */
 export function effectiveChannelPrefs(stored: Partial<ChannelPrefs> | undefined): ChannelPrefs {
@@ -300,6 +344,15 @@ export type NotificationView = { id: string; createdAt: number; readAt?: number 
        * decision, and for a spot with no name of its own.
        */
       place?: string;
+    }
+  | {
+      /**
+       * An email the person sent to support arrived (D432): written only when the sender's address
+       * matches their account, regardless of case, and the sender check passed. It carries nothing
+       * of the email — not its words, subject or sender — and goes nowhere when tapped (there is no
+       * skater-facing view of an emailed ticket).
+       */
+      type: 'support_email_received';
     }
   | {
       /**
@@ -529,6 +582,14 @@ export function describeNotification(
       };
     case 'moderator_decision':
       return describeModeratorDecision(view);
+    case 'support_email_received':
+      // The plan's draft words (D432): relaxed, and nothing of the email itself. No target — a tap
+      // opens nothing, since a skater has no view of an emailed ticket.
+      return {
+        title: 'We got your email',
+        detail: 'It reached Gli support. We’ll answer by email.',
+        target: null,
+      };
     case 'unknown':
       return { title: 'An older notification that can no longer be shown', target: null };
   }

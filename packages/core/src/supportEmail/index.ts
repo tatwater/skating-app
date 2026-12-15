@@ -53,6 +53,7 @@ export {
   storedMessageId,
 } from './inbound';
 export { type InboundClass, inboundClass } from './inboundClass';
+export { isSupportRecipient, type ReplyThreading, replyThreading } from './outbound';
 export { cutEmailBody, splitQuoted } from './quoted';
 export {
   type InboundRoute,

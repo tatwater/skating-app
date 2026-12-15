@@ -58,6 +58,7 @@ export function notificationMark(view: NotificationView): NotificationMark {
     case 'great_report_nearby':
     case 'nearby_report_digest':
       return { kind: 'icon', icon: 'report' };
+    case 'support_email_received':
     case 'unknown':
       return { kind: 'icon', icon: 'bell' };
   }

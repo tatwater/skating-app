@@ -83,6 +83,7 @@ import {
 } from './lib/consentValidators';
 import { type EmailBlock, renderBlocksHtml, renderBlocksText } from './lib/emailBlocks';
 import { refreshPersonRow } from './lib/peopleRows';
+import { profileEmailFields } from './lib/profileEmail';
 import { assertMayRename, checkUsername, newProfileDefaults } from './lib/profileIdentity';
 import { sendEmailOutcome } from './lib/resend';
 
@@ -406,7 +407,8 @@ export const acceptTerms = mutation({
         ...(identity.pictureUrl !== undefined
           ? { profileImageUrl: storableAvatarUrl(identity.pictureUrl) }
           : {}),
-        ...(identity.email !== undefined ? { email: identity.email } : {}),
+        // The address and its match key as one (D430, `lib/profileEmail`).
+        ...(identity.email !== undefined ? profileEmailFields(identity.email) : {}),
       };
       if (existing === null) {
         profileId = await ctx.db.insert('profiles', {

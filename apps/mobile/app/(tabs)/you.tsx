@@ -12,6 +12,7 @@ import {
   isLeaving,
   NOTIFICATION_PREF_LABELS,
   NOTIFICATION_PREF_ORDER,
+  NOTIFICATION_PREF_SUBLINES,
   type NotificationPrefKey,
   ONBOARDING_COPY,
   resolveShowPutInDefault,
@@ -353,18 +354,28 @@ function SegmentButton({
 /** An on/off toggle row rendered as a filled/outline button (matching the ProfileEdit pattern). */
 function ToggleRow({
   label,
+  explainer,
   value,
   onToggle,
 }: {
   label: string;
+  /** A quieter second line under the label (core's `NOTIFICATION_PREF_SUBLINES`). */
+  explainer?: string;
   value: boolean;
   onToggle: (next: boolean) => void;
 }) {
   return (
     <XStack gap="2" alignItems="center" justifyContent="space-between">
-      <Text flex={1} color="foreground" fontSize={14}>
-        {label}
-      </Text>
+      <YStack flex={1} gap="1">
+        <Text color="foreground" fontSize={14}>
+          {label}
+        </Text>
+        {explainer ? (
+          <Text color="foregroundMuted" fontSize={12}>
+            {explainer}
+          </Text>
+        ) : null}
+      </YStack>
       <SegmentButton selected={value} onPress={() => onToggle(!value)}>
         {value ? 'On' : 'Off'}
       </SegmentButton>
@@ -492,7 +503,8 @@ function NotificationSettings() {
     <ToggleRow
       key={key}
       label={NOTIFICATION_PREF_LABELS[key]}
-      // A key a profile doesn't hold yet (`moderatorDecision`, until its backfill, B01-5c) reads as
+      explainer={NOTIFICATION_PREF_SUBLINES[key]}
+      // A key a profile doesn't hold yet (`supportEmailReceived`, until its backfill, B06) reads as
       // off, exactly as the server's gate does.
       value={prefs[key] === true}
       onToggle={(v) => void setPrefs({ prefs: { [key]: v } })}

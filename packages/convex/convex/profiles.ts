@@ -51,6 +51,7 @@ import { NOTIFICATION_PREF_DEFAULTS, NOTIFICATION_PREF_KEYS } from './lib/enums'
 import { loadFeedViewer, toPostCard } from './lib/feedCards';
 import { isLastHolder, seesHolders, withoutHiddenGrantRows } from './lib/grantHolders';
 import { refreshPersonRow } from './lib/peopleRows';
+import { profileEmailFields } from './lib/profileEmail';
 import { assertMayRename, checkUsername, USERNAME_MESSAGES } from './lib/profileIdentity';
 import { loadBlockedAuthorIds, profileAccess } from './lib/reportVisibility';
 import { trustClassFor } from './lib/reputation';
@@ -62,7 +63,14 @@ import schema from './schema';
 /** The signed-in user's own profile, or `null` if not signed in / not yet provisioned. */
 export const current = query({
   args: {},
-  handler: (ctx) => getCurrentProfile(ctx),
+  handler: async (ctx) => {
+    const profile = await getCurrentProfile(ctx);
+    if (profile === null) return null;
+    // The erase's copy of the address (B06, `deletionEmailKey`) is for the account erase alone: no
+    // client is ever served it, its owner included.
+    const { deletionEmailKey: _deletionEmailKey, ...served } = profile;
+    return served;
+  },
 });
 
 /**
@@ -394,12 +402,22 @@ async function applyClerkMirrorsTo(
   ) {
     return profile._id;
   }
-  const patch: { email?: string; profileImageUrl?: string; clerkUpdatedAt?: number } = {};
+  const patch: {
+    email?: string;
+    emailKey?: string;
+    profileImageUrl?: string;
+    clerkUpdatedAt?: number;
+  } = {};
   if (claims.updatedAt !== undefined && claims.updatedAt !== profile.clerkUpdatedAt) {
     patch.clerkUpdatedAt = claims.updatedAt;
   }
-  if (claims.email !== undefined && (claims.email ?? undefined) !== profile.email) {
-    patch.email = claims.email ?? undefined;
+  // The address and its match key go as one (D430, `lib/profileEmail`): a row whose key is missing
+  // or stale beside an unchanged address is repaired by the same sync.
+  if (claims.email !== undefined) {
+    const mirror = profileEmailFields(claims.email ?? undefined);
+    if (mirror.email !== profile.email || mirror.emailKey !== profile.emailKey) {
+      Object.assign(patch, mirror);
+    }
   }
   // An over-long URL is not stored: the person shows their initials, and the sync still lands. The
   // stored value is compared, so the same over-long claim on the next sync writes nothing.

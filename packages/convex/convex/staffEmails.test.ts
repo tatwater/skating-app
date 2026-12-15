@@ -179,8 +179,13 @@ describe('operatorAlerts.send', () => {
   test('no OPERATOR_ALERT_EMAIL: nothing sent, and recorded as such (0 and 0)', async () => {
     const t = harness();
     vi.stubEnv('OPERATOR_ALERT_EMAIL', '');
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     await t.action(internal.operatorAlerts.send, { ...alert, kind: 'clerkLocks' });
     expect(mailed).toEqual([]);
+    // The skip names its tag, never the alert's subject.
+    const logged = warn.mock.calls.map((c) => String(c[0]));
+    expect(logged.some((l) => l.startsWith('Operator alert skipped (operator alert)'))).toBe(true);
+    for (const l of logged) expect(l).not.toContain('Something to look at');
     const rows = await records(t);
     expect(rows).toMatchObject([
       { kind: 'clerkLocks', recipients: 0, accepted: 0, sentTo: 'operator' },
@@ -270,9 +275,10 @@ describe('operatorAlerts.broadcastToStaff', () => {
     expect(await records(t)).toMatchObject([
       { kind: 'supportTicket', recipients: 1, accepted: 1, ref: 'ticket:abc', sentTo: 'operator' },
     ]);
-    expect(warn.mock.calls.map((c) => String(c[0]))).toContain(
-      `${BROADCAST_TO_OPERATOR_LOG} — Something to look at`,
-    );
+    const logged = warn.mock.calls.map((c) => String(c[0]));
+    // The mail's kind, never its subject: a log line carries classes, not words.
+    expect(logged).toContain(`${BROADCAST_TO_OPERATOR_LOG} (supportTicket)`);
+    for (const l of logged) expect(l).not.toContain('Something to look at');
   });
 
   test('staff, but nobody with an address: the operator address; the log counts them by role, no name', async () => {

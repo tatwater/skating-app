@@ -71,7 +71,9 @@ type ParsedPayload =
       waterBodyId?: string;
       note?: string;
     }
-  | { kind: 'alert_retracted'; accessAlertId: string; waterBodyId: string };
+  | { kind: 'alert_retracted'; accessAlertId: string; waterBodyId: string }
+  /** An email to support arrived (D432): the payload holds nothing else, by design. */
+  | { kind: 'email_arrived' };
 
 const HAZARD_PHASES: ReadonlySet<string> = new Set(HAZARD_LIFECYCLE_PHASES);
 const ASK_KINDS: ReadonlySet<string> = new Set(REQUEST_KINDS);
@@ -184,6 +186,8 @@ export function parsePayload(
         ...(isString(p.waterBodyId) ? { waterBodyId: p.waterBodyId } : {}),
         startTime: p.startTime,
       };
+    case 'support_email_received':
+      return p.kind === 'email_arrived' ? { kind: 'email_arrived' } : null;
   }
 }
 
@@ -409,6 +413,8 @@ async function resolveOne(
         ...(place !== undefined ? { place } : {}),
       };
     }
+    case 'email_arrived':
+      return { ...base, type: 'support_email_received' };
   }
 }
 

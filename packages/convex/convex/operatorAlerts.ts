@@ -16,7 +16,12 @@
  * mutation-facing contract — kept as plain HTML here to avoid a Node/JSX bundle for a founder-only email.
  */
 
-import { STAFF_EMAIL_KINDS, type StaffEmailKind, type StaffEmailSentTo } from '@skating/core';
+import {
+  isSupportRecipient,
+  STAFF_EMAIL_KINDS,
+  type StaffEmailKind,
+  type StaffEmailSentTo,
+} from '@skating/core';
 import { v } from 'convex/values';
 import { internal } from './_generated/api';
 import {
@@ -57,6 +62,23 @@ export function unaddressedLog(byRole: ReadonlyMap<string, number>): string {
     .sort((a, b) => a[0].localeCompare(b[0]))
     .map(([role, n]) => `${n} ${role}`);
   return `Operator broadcast: no address for ${total} staff (${parts.join(', ')})`;
+}
+
+/**
+ * Logged when a staff or operator address is the support address (B06): that recipient is skipped,
+ * since an alert mailed there would come back in as a support ticket. The class, never the address.
+ */
+export const SUPPORT_ADDRESS_SKIPPED_LOG =
+  'Staff mail: skipped a recipient at the support address (it would loop into a ticket)';
+
+/**
+ * Whether `to` is the support address in any form (`SUPPORT_INBOUND_EMAIL`, its token-tagged forms,
+ * the bare `support@` at our own domain — core's `isSupportRecipient`). `false` with email in off:
+ * nothing is received, so nothing can loop.
+ */
+export function atSupportAddress(to: string): boolean {
+  const support = process.env.SUPPORT_INBOUND_EMAIL?.trim() ?? '';
+  return support !== '' && isSupportRecipient(to, support);
 }
 
 /** Logged, once, when a send names no kind: the email went, its record didn't. */
@@ -109,8 +131,12 @@ async function mailOperator(
   const to = process.env.OPERATOR_ALERT_EMAIL;
   if (!to) {
     console.warn(
-      `Operator alert skipped: OPERATOR_ALERT_EMAIL is unset — ${mail.subject}. (RESEND_API_KEY / RESEND_FROM_EMAIL are checked in lib/resend.)`,
+      `Operator alert skipped (${mail.context}): OPERATOR_ALERT_EMAIL is unset. (RESEND_API_KEY / RESEND_FROM_EMAIL are checked in lib/resend.)`,
     );
+    return { recipients: 0, accepted: 0 };
+  }
+  if (atSupportAddress(to)) {
+    console.warn(SUPPORT_ADDRESS_SKIPPED_LOG);
     return { recipients: 0, accepted: 0 };
   }
   const sent = await sendEmail({ to, ...mail, meter: ctx });
@@ -253,6 +279,7 @@ export const broadcastToStaff = internalAction({
     const text = `${heading}\n\n${renderBlocksText(content)}\n\nOpen: ${link}`;
 
     let sent = 0;
+    let skipped = 0;
     const unaddressed = new Map<string, number>();
     for (const person of staff) {
       const to = await clerkEmailForSubject(person.subject);
@@ -260,22 +287,33 @@ export const broadcastToStaff = internalAction({
         unaddressed.set(person.role, (unaddressed.get(person.role) ?? 0) + 1);
         continue;
       }
+      // A staff member whose account address is the support address: never mailed (B06), or the
+      // alert would file itself as a ticket. The others still get theirs.
+      if (atSupportAddress(to)) {
+        skipped += 1;
+        continue;
+      }
       const mail = { to, subject, html, text, context: 'operator broadcast', meter: ctx };
       if (await sendEmail(mail)) sent += 1;
     }
     if (unaddressed.size > 0) console.warn(unaddressedLog(unaddressed));
+    if (skipped > 0) console.warn(SUPPORT_ADDRESS_SKIPPED_LOG);
 
-    // Nobody had an address (or there is nobody): the operator address instead, the same email.
+    // Nobody had an address we may mail (or there is nobody): the operator address instead, the
+    // same email — itself refused if it is the support address.
     const missing = [...unaddressed.values()].reduce((a, b) => a + b, 0);
-    if (missing === staff.length) {
-      console.warn(`${BROADCAST_TO_OPERATOR_LOG} — ${subject}`);
+    if (missing + skipped === staff.length) {
+      // The mail's kind, never its subject (B06): a log carries classes, not words.
+      console.warn(`${BROADCAST_TO_OPERATOR_LOG} (${kind ?? 'unrecorded'})`);
       const out = await mailOperator(ctx, { subject, html, text, context: 'operator broadcast' });
       await recordStaffMail(ctx, kind, { ...out, ref, sentTo: 'operator' });
       return { recipients: out.recipients, sent: out.accepted, operator: true };
     }
     const sentTo = roles?.every((r) => r === 'admin') ? 'admins' : 'staff';
-    await recordStaffMail(ctx, kind, { recipients: staff.length, accepted: sent, ref, sentTo });
-    return { recipients: staff.length, sent };
+    // Meant for every staff member but those at the support address, who were never to be mailed.
+    const recipients = staff.length - skipped;
+    await recordStaffMail(ctx, kind, { recipients, accepted: sent, ref, sentTo });
+    return { recipients, sent };
   },
 });
 

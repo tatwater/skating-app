@@ -92,6 +92,7 @@ import {
 import { reclaimExportBlob } from './lib/exportBundles';
 import { refreshPersonRow } from './lib/peopleRows';
 import { deletePhotoAndBlobs, referencedPhotoIds } from './lib/photoOrphans';
+import { deletionRequestEmailFields, profileEmailKeyOf } from './lib/profileEmail';
 import {
   clearFailure,
   forgetGoneMirrors,
@@ -199,7 +200,9 @@ export const requestDeletion = mutation({
       // The wipe. Everything here is identity or private location; none of it is community record.
       displayName: DELETED_DISPLAY_NAME,
       profileImageUrl: undefined,
-      email: undefined, // the Clerk mirror (A08 PR 3) — it goes at the request, like the avatar
+      // The Clerk mirror (A08 PR 3) goes at the request, like the avatar, and its match key with it
+      // (B06, D430) — the key kept once more for the account erase alone (`deletionEmailKey`).
+      ...deletionRequestEmailFields(profile.email),
       emailUnsubscribeSecret: undefined,
       bio: undefined,
       homeTownLabel: undefined,
@@ -246,7 +249,13 @@ export const cancelDeletion = mutation({
   handler: async (ctx) => {
     const profile = await requireProfile(ctx);
     if (profile.deletionRequestedAt === undefined) return { canceled: false };
-    await ctx.db.patch(profile._id, { deletionRequestedAt: undefined });
+    // The erase's copy of the address goes with the request it served; the mirror and its key come
+    // back by the ordinary sync (`profiles.applyClerkMirrorsTo`, which writes nothing while a request
+    // is pending) or the re-introduction's onboarding (`consent.acceptTerms`).
+    await ctx.db.patch(profile._id, {
+      deletionRequestedAt: undefined,
+      deletionEmailKey: undefined,
+    });
     await discardReadings(ctx, profile.clerkUserId);
     await refreshPersonRow(ctx, profile._id);
     return { canceled: true };
@@ -874,12 +883,55 @@ async function erasePrivate(
   // come off the Clerk-subject index. That's the identifier the tombstone is about to scrub, which is
   // one concrete reason the stage order isn't arbitrary: `erase` runs first, while it still resolves.
   // Each ticket goes with every staff note and reply on it (B01-5f), messages first, `size` rows a pass,
-  // and leaves its Inbox item.
-  const tickets = await eraseTicketsOf(ctx, profile.clerkUserId, size);
+  // and leaves its Inbox item. **And every ticket emailed from the account's addresses** (B06, §10.3),
+  // with its emailed answers and its ledger rows: the addresses come from the consent records, which
+  // still name the account here (the `consent` stage severs them later), and from the mirrored
+  // address's key the request kept when it scrubbed the mirror (`deletionEmailKey`).
+  const addresses = await accountAddresses(ctx, profile);
+  const tickets = await eraseTicketsOf(ctx, profile.clerkUserId, size, addresses);
   deleted += tickets.deleted;
   if (tickets.more) full = true;
 
   return { more: full, deleted };
+}
+
+/** How many of an account's consent records, of each kind, its addresses are read from (newest first). */
+export const ADDRESS_RECORDS_PER_KIND = 25;
+
+/**
+ * **The addresses the account's emailed tickets are erased by** (B06, §10.3, §12.3 item 8): the
+ * distinct addresses the newest {@link ADDRESS_RECORDS_PER_KIND} of each kind of its consent records
+ * attested (each terms acceptance and Know Before You Go completion keeps the email it was made
+ * under); the mirrored address held when deletion was requested (`deletionEmailKey`, kept by the
+ * request as it scrubbed the mirror — so an address switched to after the newest consent record is
+ * covered); and the mirror itself while it is still set (an account finalized with no request
+ * before it, `finalizeNow`). What it can't reach: an address the account held for a while and gave
+ * up before the request, when none of those consent records attested it. Read from the newest end of
+ * `by_profile` as
+ * `consent.recordsFor` reads it: a record is a few kilobytes of capped fields (a name, an address,
+ * two hashes, a client-reported user agent cut at its writer), so the read is bounded by count.
+ * Each is keyed by the one rule an account's address is keyed by (`lib/profileEmail.profileEmailKeyOf`,
+ * as `profiles.emailKey` is written): trimmed and lowercased, so two spellings of one address are one
+ * door, and a blank or implausible one dropped — it keys to nothing, so it erases no emailed ticket
+ * (a sender's address is always a parsed, plausible one); the tickets filed by Clerk subject still go.
+ */
+async function accountAddresses(ctx: MutationCtx, profile: Doc<'profiles'>): Promise<string[]> {
+  const out = new Set<string>();
+  const add = (email: string | undefined) => {
+    const key = profileEmailKeyOf(email);
+    if (key !== undefined) out.add(key);
+  };
+  add(profile.email);
+  add(profile.deletionEmailKey);
+  for (const kind of ['terms', 'questions'] as const) {
+    const records = await ctx.db
+      .query('consentRecords')
+      .withIndex('by_profile', (q) => q.eq('profileId', profile._id).eq('kind', kind))
+      .order('desc')
+      .take(ADDRESS_RECORDS_PER_KIND);
+    for (const record of records) add(record.identity.email);
+  }
+  return [...out];
 }
 
 /**
@@ -1086,6 +1138,8 @@ async function writeTombstone(ctx: MutationCtx, profile: Doc<'profiles'>): Promi
     bio: undefined,
     profileImageUrl: undefined,
     email: undefined,
+    emailKey: undefined,
+    deletionEmailKey: undefined,
     emailUnsubscribeSecret: undefined,
     cachedIsochrones: undefined,
     outerRadiusMeters: undefined,

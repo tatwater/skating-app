@@ -189,8 +189,22 @@ import {
   weatherSinceSummary,
 } from './lib/validators';
 
+/** A pref key held required on every row (all but the one rolling out). */
+type SettledPrefKey = Exclude<(typeof NOTIFICATION_PREF_KEYS)[number], 'supportEmailReceived'>;
+
 /** Per-type notification toggles; keys single-sourced to mirror `notifications.type` 1:1 (D16). */
-const notificationPrefs = boolFlags(NOTIFICATION_PREF_KEYS);
+const notificationPrefs = v.object({
+  ...boolFlags(
+    NOTIFICATION_PREF_KEYS.filter(
+      (k): k is SettledPrefKey => k !== 'supportEmailReceived',
+    ) as unknown as readonly [SettledPrefKey, ...SettledPrefKey[]],
+  ).fields,
+  // Widened for the rollout (B06, D432), as `moderatorDecision` was (B01-5c): optional until
+  // `supportAccountBackfill.backfill` has written it on every row, then narrowed back to required.
+  // Until then an absent key reads as off (`recipientWants` and the notice read `=== true`); a new
+  // profile is written with it on (`NOTIFICATION_PREF_DEFAULTS`).
+  supportEmailReceived: v.optional(v.boolean()),
+});
 
 /** A People chained job (`lib/peopleRuns.PEOPLE_JOBS`): its run row and its progress row alike. */
 const peopleJob = v.union(
@@ -327,6 +341,17 @@ export default defineSchema({
      * an address sits in it under `undefined`. PRIVATE, as `email` is.
      */
     emailKey: v.optional(v.string()),
+    /**
+     * **The mirrored address's key at the moment deletion was requested** (B06, D430), in
+     * `profileEmailKeyOf` form; absent when there was no plausible address. The request scrubs
+     * `email` and `emailKey` on day 0, so this is how the account erase still reaches the email sent
+     * from an address the person moved to after their newest consent record
+     * (`accountDeletion.accountAddresses`). Written only in the request's own patch
+     * (`lib/profileEmail.deletionRequestEmailFields`), cleared by a cancel and at the tombstone, and
+     * read by the erase alone: never matched on (no index), never a notice or a hint, in no export
+     * and in no query result a client is served. PRIVATE.
+     */
+    deletionEmailKey: v.optional(v.string()),
     // When Clerk last changed the account, per the source that wrote the mirrors last (the token's
     // `updated_at` claim or the webhook's `data.updated_at`, ms). Two writers race — an unordered
     // webhook retry, a still-cached pre-change token on a remount — and this is what keeps the
@@ -5038,12 +5063,43 @@ export default defineSchema({
      * twice across a slow connection. 8–64 of `[A-Za-z0-9_-]`; absent on a write that sent none.
      */
     clientKey: v.optional(v.string()),
+    /**
+     * **Where an app ticket's answerable reply may have gone** (B06, answers out): the recipient's
+     * address in core's `emailKeyOf` form, at most `MAX_EMAIL_ADDRESS_LENGTH`, on a reply that carries
+     * the ticket's reply address — written once the address is known and before the email can leave
+     * (`support.claimReply` for a mirrored address, `replyRecipient` for one the send learns from
+     * Clerk), kept when it is sent or its outcome is unknown, cleared when the send is known not to
+     * have left (`replyFailed`, `releaseClaim`): present exactly when the email may have reached them.
+     * So an answer emailed back can be told "from this address" or "from a different address"
+     * (`lib/supportThread.inboundSenders`). Only there: an app ticket stores no address otherwise,
+     * and an emailed ticket's replies go to its `fromEmail`. PII: served by no read and in no export,
+     * erased with the message.
+     */
+    recipientEmail: v.optional(v.string()),
+    /**
+     * **When `recipientEmail` was fixed for the send** (B06, the PR's automated review): written in
+     * the same patch as it (the claim's stamp for a mirrored address; the record's own time for one
+     * learned from Clerk; the send's answer's time — `replySent`, or an `outcomeUnknown` — when it is
+     * the first to record an address or names a different one), kept with it, cleared with it. An
+     * answer is read against the recipient fixed before it arrived (its `receivedAt`,
+     * `inboundSenders`), never one chosen later — so a reply queued before
+     * an answer and sent after the account's address changed leaves that answer as it was. Optional
+     * with no index: a row from before it reads its reply's `createdAt`, the rule before it.
+     */
+    recipientFixedAt: v.optional(v.number()),
     // ── An inbound message's own (B06); absent on a note or a reply ──
     // Who it came from, in `emailKeyOf` form, at most `MAX_EMAIL_ADDRESS_LENGTH` — which can differ
     // from the ticket's `fromEmail` (a valid token from another sender: "From a different address").
     fromEmail: v.optional(v.string()),
     // How it was matched to the ticket: its reply token, or the message chain.
     via: v.optional(literals(INBOUND_VIAS)),
+    // When the email arrived: its ledger row's `receivedAt` (the webhook's accept), copied by
+    // `fileInbound` onto every message it writes, the opening one included. Filing can come hours
+    // later (a fetch retried or put off), and `createdAt` is the filing, so an answer is read
+    // against the reply recipients fixed before it *arrived* (`lib/supportThread.inboundSenders`).
+    // Display and thread order stay by `createdAt`. Never served. Optional with no index: a row
+    // from before it reads its `createdAt`.
+    receivedAt: v.optional(v.number()),
     // The provider's DMARC result for this email (the ticket's own validator): written on every
     // inbound message, the opening one included, so a failed sender check shows per message.
     emailAuth: v.optional(literals(EMAIL_AUTH_RESULTS)),

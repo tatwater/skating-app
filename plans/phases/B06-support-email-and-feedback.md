@@ -181,6 +181,14 @@ when `userId` is absent, so the Inbox item files with no subject and no filer, w
   carries an emailed ticket's own email in full, D440, written with the ticket; the console draws it
   in place of the ticket's excerpt). *Since the B06-3 review:* `emailAuth` (`pass`, `fail` or
   `unknown`), the sender check of the email it came from, on every inbound message.
+  *Since B06-4's automated review:* `receivedAt`, when the email arrived (its ledger row's), on
+  every inbound message, copied at filing, which a fetch retried or put off can delay by hours.
+  What its sender is read against (§5.1); thread order and display stay by `createdAt`. Optional,
+  with no index; a row without it reads its `createdAt`.
+- *As built in B06-4:* on an app ticket's answerable reply, `recipientEmail` (where it may have
+  gone, in the account's key form) and `recipientFixedAt` (when that was fixed for the send), always
+  written, kept and cleared together (§5.1). Optional, with no index; a row without the instant
+  reads its `createdAt`.
 
 Order of work: widen the validators and deploy; nothing needs a backfill; only then ship the code
 that writes the new shapes. The readers that assumed an author (`messageByClientKey`, the thread
@@ -365,6 +373,15 @@ on a concrete value (the index is not sparse: every profile with no address sits
 whose address was never mirrored still cannot match, which is the safe direction. Nothing about the
 match is stored, so it is always current and there is nothing to erase.
 
+(As built in B06-4: the read is `lib/supportAccountMatch.accountForEmail`, which answers only when
+exactly one account holds the key, never a deleted, deleting or deletion-pending one; an address on
+two accounts is no match. The key is `lib/profileEmail.profileEmailKeyOf`: trimmed, lowercased, and
+absent for an empty or implausible address. It is the one rule for every account address keyed
+anywhere, including the own-address refusal, the erase by address and an answerable reply's
+recorded recipient. Email in stores a sender already in that form, so the lookups agree. The
+console calls it at view time in B06-5. A suspended or banned account's mirror is not kept current,
+§12.4.)
+
 **What a match shows.** One line in the ticket's head, for staff: "This address is on @sam’s
 account. Anyone can fake a sender, so don’t change anything on the account from an email alone."
 With `emailAuth: 'pass'` it adds "The sender check passed"; with `'fail'`, "The sender check
@@ -428,6 +445,40 @@ header injection is the bug that turns a support desk into a relay.
 
 `replyBlockedOf` gains one case: an emailed ticket whose sender looked automated (§6.1) is not
 blocked, but the reply box says "This looks like an automated sender" above the Send button.
+
+**As built (B06-4).** Where this differs from the lines above, this is right:
+
+- `replyBlockedOf` is unchanged. Whether a sender looks automated is its own pure helper,
+  `lib/supportThread.senderLooksAutomated` (the opening or the newest inbound message carries
+  `automated`), which the console reads to draw the warning in B06-5.
+- An app ticket's token is minted at its first reply's claim (`claimReply`), in the same
+  transaction that fixes the reply address, subject and headers, so the email carries exactly the
+  token the ticket stores. A seeded ticket mints none.
+- `In-Reply-To` is the newest id in the ticket's stored chain (`emailReferences`, newest last), and
+  `References` is the newest `MAX_EMAIL_REFERENCES` of it, built by core's `replyThreading`. A
+  reply's own `Message-ID` is not stored (§12.4), so a later reply threads under the person's mail,
+  not under ours.
+- The email is built in `lib/supportThread.supportReplyEmail` with the footer as proposed. No
+  `packages/email` template carries a support reply.
+- An app ticket's answerable reply records where it may have gone (`supportMessages.recipientEmail`,
+  the account's key form), from the moment the address is known and before the email can leave,
+  cleared only when the send is known not to have left. So an answer can be told "from this
+  address" or "from a different address" (`inboundSenders`), even to a reply whose outcome is
+  unknown. The address is the profile's mirror only when the mirror keys to one plausible address;
+  anything else (empty, blank, a display-name form, junk) is looked up in Clerk like an absent one,
+  and recorded before the email leaves; so is Clerk's answer, and one that isn't one plausible
+  address fails the send `noAddress`, nothing sent. Beside it, `recipientFixedAt` says when it was
+  fixed for the send (the claim; the record before the email left; or the send's answer, when it is
+  the first to record an address or names another), and an answer is read against the newest
+  recipient fixed before it arrived (its `receivedAt`, the ledger's accept, not its filing): `same` from
+  that address, `different` from any other, `unknown` before any. A reply whose send is known not
+  to have left counts for nothing; one whose outcome is unknown counts. An answer at the very
+  instant a recipient was fixed reads the one before; recipients fixed at one instant are ordered by
+  when their replies were written, then by id.
+- Who may not answer: a staff member whose own mirrored address sent an emailed ticket doesn't
+  reply, note, resolve or reopen it (`ownAddressRefusal`, D289 read by address, coded
+  `support_own_address`). No reply goes to an address at our own domain. No staff or operator mail
+  goes to the support address in any tagged form (`operatorAlerts.atSupportAddress`).
 
 ### §5.2 — Matching an answer to its ticket
 
@@ -793,7 +844,14 @@ the notice cannot.
   must be read before the deletion request scrubs the mirror; the build works out where (the stage
   runs while the Clerk user still exists, so a Clerk lookup is available; the interrogation found a
   simpler source, §12.3 item 8). Erasing on an unverified
-  match is acceptable in this direction: the worst case is that a forged email is deleted.
+  match is acceptable in this direction: the worst case is that a forged email is deleted. (As built
+  in B06-4: the addresses are the account's consent records', the newest 25 of each kind; the
+  mirrored address's key, kept by the deletion request as it scrubs the mirror
+  (`profiles.deletionEmailKey`, read by this erase alone); and the mirror itself if it is still set,
+  each keyed by `profileEmailKeyOf`. An address that keys to
+  nothing erases no emailed ticket, and the account's tickets by Clerk subject still go. Each
+  emailed ticket goes with its messages, its ledger rows and its Inbox item. The in-app notices go
+  with the erase stage's drain of the account's `notifications`.)
 - **On request, with no account.** An admin-only *Erase this conversation* verb on the ticket:
   deletes the ticket, its messages, its ledger rows and its Inbox item, audited without content.
   Until it exists (the follow-up PR), the founder erases by hand in the Convex dashboard; say so in
@@ -801,6 +859,9 @@ the notice cannot.
 - **Data export** (D439). An account's export does **not** include email matched by address (§4). A
   person who wants a copy of what they emailed asks, and staff send it to that address. An answer
   the person emailed back into their own **app** ticket does join their export (§12.3 item 6).
+  (As built in B06-4: only an answer from the address the ticket's reply went to, and never an
+  automated one. When the export's read is cut, its words now say the replies and "what you emailed
+  back" may be missing.)
 - `docs/account-deletion.md` gains the emailed-ticket paragraph under *Support tickets*.
 
 ### §10.4 — The privacy notice: exact wording
@@ -1322,6 +1383,122 @@ string or an array; the 404 and 429 shapes, and whether `Retry-After` is sent; w
 for most of it, tighten the chain match to `pass` (§5.2), so a forged `From` from a domain with no
 DMARC record no longer joins a person's ticket; and whether the provider delivers a quick
 follow-up's webhook before its parent's, which splits the conversation in two (§5.2).
+
+Found while B06-4 was built:
+
+**A reply's own `Message-ID` is not stored.** Resend's docs (read 2026-12-14) don't say a
+`Message-ID` we set on a sent email is honored, and the send response returns only an id. So
+threading rests on the reply address and on `In-Reply-To` and `References` built from the person's
+own message ids (§5.1). A person who replies to an older reply still lands on the right ticket,
+by its token.
+
+**The notice holds no ticket id, and is written once by where it is written.** A ticket id on the
+notice would link the account to the ticket, which is what D430 forbids. It isn't deduplicated by
+a key either: it is written in the same transaction that files the new ticket, so an OCC retry
+writes both again or neither. A person's email to a full thread opens a new emailed ticket (D440),
+and that ticket's notice is sent like any other; that is accepted.
+
+**No notice goes out on a deployment until its backfill has run.** `notificationPrefs.supportEmailReceived`
+landed optional. A missing value reads as off in the notice and in `recipientWants` alike. A new
+account is born with it on (`newProfileDefaults`), so only accounts from before the deploy wait.
+
+**The backfill's proof, on a throwaway local backend.** 20,560 profiles in 101 pages, in about 42
+seconds. The first cut failed there, for two reasons no test harness showed. A `patch` re-reads its
+document, so a page of heavy rows read past 16 MiB. And an unpaced chain of pages went past the
+deployment's write throughput limit. The build reads at most 2 MiB a page by real weight and waits
+between pages as long as the page's writes take at half the smallest deployment's write rate.
+`countUnfinished` counts a row too close to the 1 MiB document limit to take its patch apart
+(`tooLarge`), so a finished run reads `unfinished: 0`. Any such row still lacking the toggle is
+dealt with by hand before the narrow.
+
+**A suspended or banned account's mirrored address goes stale.** `applyClerkMirrorsTo`, the one
+helper behind `syncFromClerk` and the Clerk webhook, writes nothing for a profile that
+`canReceiveNotifications` turns away: any status but `active` (so `suspended`, including a lapsed
+suspension not yet lifted, `banned`, `deleting` and `deleted`), or a pending deletion request.
+`notificationDelivery.cacheEmail` sits behind the same gate. So `email` and `emailKey` stay as they
+were when the account was turned away. An email from the address it has since moved to doesn't
+match, and one from the address it gave up still does. That matters for the Appeals lane (D438),
+which reads exactly these accounts. It isn't changed here: it is a question for B06-7, where the
+one definition of an appeal is built.
+
+**What the review of B06-4 found, 2026-12-14.** An independent review before the PR opened; the
+governor ruled on each, and the sections above say what is now true.
+
+- **An answer could drop out of the person's export.** A reply the watch marked failed with its
+  outcome unknown had no recorded recipient, so the person's answer to it read as from an unknown
+  sender. The recipient's key is now recorded once the address is known, before the email can
+  leave, and cleared only when the send is known not to have left.
+- **Deletion missed a recent address.** The erase read the account's addresses from its consent
+  records, but the request scrubs the mirror on day 0, so an address switched to after the newest
+  record was never erased. The request now keeps the mirror's key (`profiles.deletionEmailKey`) for
+  the erase alone; a cancel and the tombstone clear it, and no export, client read or match reads it.
+- **A refused undo lost its code.** `runUndo` threw the own-address refusal as a plain sentence, so
+  `undo.run` and `cancelReply` reached the client without `support_own_address`. It is coded now;
+  every other undo refusal is unchanged. An undo's viewer must name its address, so a viewer built
+  from parts can't leave it out.
+- **The backfill turned a fake person's notice on.** The dev seed's people have every toggle off;
+  the backfill now fills theirs off.
+- **Staff mail could still reach the support address.** The test staff email skips it, as every
+  other staff mail does, and a broadcast's record counts only the staff it was meant to mail.
+- **Tests and guards that didn't mean what they said.** The export's delivery-details test writes
+  the address as the real writers do; the seeded-ticket test reaches the claim; the token test reads
+  the ticket as the email leaves; the profile-email guard sees quoted and computed keys. D432 records
+  that a passed sender check proves the domain, not the mailbox.
+- **The rebase onto B06-3's review** kept the export's paged, settled read (`exportMessagesOf`) and
+  built this branch's replies and answers from it. A 100-message thread is read whole even if every
+  message weighed its cap, and a typical export carries far more.
+
+**The PR's automated review of B06-4, 2026-12-14.** Two findings; the governor ruled on each, and
+the sections above say what is now true.
+
+- **An empty address lost the answer's record.** The send asked Clerk when the claim's address was
+  empty, but recorded what Clerk said before the email left only when the address was absent. So a
+  send that died after the email left was marked outcome unknown with no recipient, and the
+  person's answer stayed out of their export. Worse, a blank or implausible mirror wasn't looked up
+  at all: the email went to it as stored, and a display-name form could reach the person with
+  nothing recorded. One rule now decides both: the claim carries the mirror only when it keys to
+  one plausible address, and anything else is Clerk's to answer and recorded before the email leaves.
+- **A later reply rewrote an earlier answer.** A reply's recipient counted from when staff wrote the
+  reply, but it is chosen when the send claims it. So a reply queued before an answer and sent after
+  the account's address changed made that answer "from a different address", and it left the
+  export. Each reply now records when its recipient was fixed (`recipientFixedAt`), and an answer is
+  read against the newest recipient fixed before it arrived (§5.1 has the rule for every ordering).
+  The export reads it through `inboundSenders`, which the console must fold in too (B06-5, below),
+  so the two can't disagree. An answer left out because it is
+  `different` is not a cut, so the bundle's cap note doesn't mention it: by D439 the export holds
+  only answers from where the reply went, and that is the rule, not a bound.
+
+*Its next pass, after the independent review of those fixes, 2026-12-14:*
+
+- **"Arrived" meant filed.** The rule read an answer at its `createdAt`, which is when it was filed,
+  and a fetch retried or put off can file an answer hours after it arrived. So a reply fixed to a
+  new address in that wait still turned an answer already on its way into one "from a different
+  address", and it left the export: the same failure, delayed on the inbound side. Every inbound
+  message now carries its ledger row's `receivedAt`, and the rule reads that (§2.2, §5.1). The
+  row's worst case doesn't move: the number fits in the slack.
+- **Clerk's answer is held to the claim's rule.** A junk mirror and a Clerk address that isn't one
+  plausible address sent to that string, with nothing recorded. It now fails `noAddress`, nothing
+  sent.
+- **Two behaviors pinned by tests:** an unknown outcome that is the first to record an address
+  fixes its instant then, and an emailed ticket whose sender is no usable address fails
+  `noAddress` without asking Clerk.
+- **What's owed to the console** now says a cut window can change a verdict, not only lose one.
+
+**What the next PRs owe:**
+
+- **B06-5, the console:** call `accountForEmail` at view time for the ticket head's hint, and fold
+  `ownAddressRefusal`, `senderLooksAutomated` and `inboundSenders` into the item view (the
+  own-address line, the automated-sender warning, and "From a different address"). The view reads a
+  thread's newest 100 messages, and a cut window can change a verdict, not only lose one. An answer
+  whose governing reply falls outside the window reads `unknown`, or `different`: a reply written
+  early but fixed late (released, then claimed again) can be cut off while a reply written after it
+  to another address, and fixed before it, sits inside the window and is read in its place. The
+  export reads oldest first and never meets this. Also: the
+  reply dock reflects the own-domain refusal (today Send toasts `support_reply_own_domain`) beside
+  the own-address lever, and each inbound message shows its own sender check
+  (`supportMessages.emailAuth`).
+- **B06-7, housekeeping:** narrow `notificationPrefs.supportEmailReceived` to required once every
+  deployment's `countUnfinished` reads zero.
 
 ---
 

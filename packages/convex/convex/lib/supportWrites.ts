@@ -14,6 +14,7 @@ import { decideItem, fileMember, ticketSource } from './inboxItems';
 import {
   SUPPORT_REASONS,
   type SupportUndoVerb,
+  supportRefusalError,
   supportUndoRefusal,
   TICKET_GONE_REFUSAL,
 } from './supportThread';
@@ -39,7 +40,9 @@ async function assertSupportUndo(
     ...(messageId ? { message } : {}),
     now,
   });
-  if (refused !== null || !ticket) throw new ConvexError(refused ?? TICKET_GONE_REFUSAL);
+  // The own-address refusal (B06) arrives coded, as the forward write's does; every other as before.
+  if (refused !== null) throw supportRefusalError(refused);
+  if (!ticket) throw new ConvexError(TICKET_GONE_REFUSAL);
   return { ticket, message };
 }
 

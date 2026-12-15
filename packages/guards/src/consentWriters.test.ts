@@ -92,6 +92,9 @@ const TOUCHES: Record<string, Touch> = {
     patches: ['row._id'],
     deletes: ['row._id'],
   },
+  'accountDeletion.ts:accountAddresses': {
+    why: 'the finalize `erase` stage: the addresses the account’s records name, whose emailed tickets go (read)',
+  },
   'accountDeletion.ts:severConsent': {
     why: 'the finalize `consent` stage: the sever',
     patches: ['record._id'],

@@ -20,12 +20,16 @@
  */
 
 import {
+  isOwnDomain,
   isSupportRoute,
   isSupportViewport,
   MAX_FEEDBACK_LENGTH,
   MAX_SUPPORT_BODY_LENGTH,
   MAX_SUPPORT_CONTEXT_LABEL_LENGTH,
   MAX_SUPPORT_SENTRY_EVENT_ID_LENGTH,
+  mintThreadToken,
+  parseEmailAddress,
+  type ReplyThreading,
   SUPPORT_REFUSAL_MESSAGES,
   type SupportRefusalCode,
 } from '@skating/core';
@@ -40,10 +44,13 @@ import { SUPPORT_CATEGORIES } from './lib/enums';
 import { fileMember, itemToDecide, ticketSource } from './lib/inboxItems';
 import { assertInboxVerb } from './lib/inboxRules';
 import { SETTLE_MS } from './lib/notificationQueue';
+import { profileEmailKeyOf } from './lib/profileEmail';
 import { sendEmailOutcome } from './lib/resend';
 import { isSeedProfile } from './lib/seedPeople';
 import { noteNewSupportTicket } from './lib/supportDigest';
+import { ticketOrigin } from './lib/supportLookups';
 import {
+  assertNotOwnAddress,
   bodyRefusal,
   clientKeyRefusal,
   INBOUND_KEPT_REFUSAL,
@@ -55,10 +62,12 @@ import {
   REPLY_SKIPPED_LOG,
   REPLY_WATCH_MS,
   replyBlockedOf,
+  replyThreadingFor,
   SEND_ACTION_LIMIT_MS,
   SUPPORT_REASONS,
   seedTicket,
-  supportReplyEmail,
+  staffRefusal,
+  supportReplyMessage,
   supportReplyTo,
   supportSendability,
   TICKET_GONE_REFUSAL,
@@ -281,7 +290,7 @@ export const addNote = mutation({
     const now = Date.now();
     const keyRefused = clientKeyRefusal(clientKey);
     if (keyRefused !== null) throw new ConvexError(keyRefused);
-    const { item } = await ticketAndItem(ctx, ticketId, now);
+    const { ticket, item } = await ticketAndItem(ctx, ticketId, now);
     // The same request again (a Send pressed twice): the first write's answer, nothing written.
     const earlier = await messageByClientKey(ctx, {
       ticketId,
@@ -298,6 +307,8 @@ export const addNote = mutation({
       );
     }
     await assertInboxVerb(ctx, actor, item, 'note');
+    // D289 read by address (B06): an email from this staffer's own account address is another's.
+    assertNotOwnAddress(actor, ticket);
     const refused = bodyRefusal('note', body);
     if (refused !== null) throw new ConvexError(refused);
     const messageId = await insertStaffMessage(ctx, {
@@ -361,9 +372,17 @@ export const reply = mutation({
       );
     }
     await assertInboxVerb(ctx, actor, item, 'reply');
+    assertNotOwnAddress(actor, ticket);
     const refused = bodyRefusal('reply', body);
     if (refused !== null) throw new ConvexError(refused);
     const profile = ticket.userId ? await ctx.db.get(ticket.userId) : null;
+    // Never a reply to our own domain (B06): it could only loop back into the Inbox. Known here for
+    // an emailed ticket and a profile's mirrored address; the send asks again of the address it
+    // resolves.
+    const known = ticketOrigin(ticket) === 'email' ? ticket.fromEmail : profile?.email;
+    if (known !== undefined && isOwnDomain(known, supportInboundAddress())) {
+      throw staffRefusal('support_reply_own_domain');
+    }
     // A reply that can't go is stored `failed` at once, with nothing scheduled — the ruling: it
     // *reads* failed, never a countdown for a reply that can never be sent (a seeded person, D287;
     // a deployment without its sender). The same function answers the read's `replyBlocked`.
@@ -483,8 +502,9 @@ export const resolve = mutation({
     // The Inbox's one rule (B01-5): a decided ticket takes no second resolve (D283), and no staffer
     // resolves a ticket they filed themselves (D289) — the same answer the item's `can` gives. A ticket
     // the backfill hasn't reached is filed first, so it gets that answer too.
-    const { item } = await ticketAndItem(ctx, ticketId, now);
+    const { ticket, item } = await ticketAndItem(ctx, ticketId, now);
     await assertInboxVerb(ctx, actor, item, 'resolve');
+    assertNotOwnAddress(actor, ticket);
     const actionId = await resolveTicketImpl(ctx, actor, { ticketId, now });
     return answer(ctx, actor, { itemId: item._id, ticketId, actionId }, {});
   },
@@ -496,8 +516,9 @@ export const reopen = mutation({
   handler: async (ctx, { ticketId }): Promise<SupportWriteResult> => {
     const actor = await requireCapability(ctx, 'inbox.support');
     const now = Date.now();
-    const { item } = await ticketAndItem(ctx, ticketId, now);
+    const { ticket, item } = await ticketAndItem(ctx, ticketId, now);
     await assertInboxVerb(ctx, actor, item, 'reopen');
+    assertNotOwnAddress(actor, ticket);
     const actionId = await reopenTicketImpl(ctx, actor, { ticketId, now });
     return answer(ctx, actor, { itemId: item._id, ticketId, actionId }, {});
   },
@@ -505,15 +526,82 @@ export const reopen = mutation({
 
 // ── The send ─────────────────────────────────────────────────────────────────────────────────────
 
-/** What the send needs, once it has claimed the reply: never the address, which it resolves itself. */
+/**
+ * The support address this deployment receives at (`SUPPORT_INBOUND_EMAIL`, trimmed), or `''` when
+ * email in is off. Configuration, never a secret, and never logged.
+ */
+function supportInboundAddress(): string {
+  return process.env.SUPPORT_INBOUND_EMAIL?.trim() ?? '';
+}
+
+/** What the send needs, once it has claimed the reply. */
 type ReplyClaim = {
   body: string;
+  /**
+   * The address it goes to when the claim knows a usable one ({@link usableAddress}): an emailed
+   * ticket's sender, a profile's mirror. `null`: the send asks Clerk.
+   */
   email: string | null;
   clerkUserId: string | null;
   seed: boolean;
   /** The claim's stamp (`sentAt` while it settles): the send's answer names it, so only it lands. */
   claimedAt: number;
+  /**
+   * **How it can be answered** (B06, D431): with `SUPPORT_INBOUND_EMAIL` set, the ticket's reply
+   * address (its token minted and stored by this claim, if it had none), its subject and threading
+   * headers — fixed here, in the claim's transaction, so the email carries exactly the token the
+   * ticket stores. `null` with the variable unset: the reply goes as it always has.
+   */
+  threading: ReplyThreading | null;
+  /**
+   * Record where it went on the reply (`recipientEmail`): an app ticket's answerable reply only. The
+   * claim records it when it knows the address (the profile's mirror); the send, when it learns it
+   * from Clerk, before the email leaves ({@link replyRecipient}).
+   */
+  recordRecipient: boolean;
 };
+
+/**
+ * The recipient's address as a reply records it, or `null`: an app ticket's reply goes to the
+ * account's own address (its mirror, else Clerk's), so it is keyed by the one rule an account's
+ * address is keyed by (`profileEmailKeyOf`: trimmed, lowercased, `null` for an implausible one, which
+ * then matches no answer — the safe direction).
+ */
+function recipientKey(recipient: string | undefined): string | null {
+  return profileEmailKeyOf(recipient) ?? null;
+}
+
+/**
+ * **Where a reply may go, and from when** (B06): `recipientEmail` and `recipientFixedAt`, always
+ * written together — the instant the address was fixed for this send, which is when an answer starts
+ * being read against it (`lib/supportThread.inboundSenders`). A row already holding this key keeps
+ * its instant (the claim's, or the record made before the email left); a new key is fixed `now`.
+ */
+function recipientFields(
+  message: Pick<Doc<'supportMessages'>, 'recipientEmail' | 'recipientFixedAt'>,
+  key: string,
+  now: number,
+): { recipientEmail: string; recipientFixedAt: number } {
+  const kept = message.recipientEmail === key ? message.recipientFixedAt : undefined;
+  return { recipientEmail: key, recipientFixedAt: kept ?? now };
+}
+
+/** Nowhere it went, and no instant: the two cleared together, by a send known not to have left. */
+const NO_RECIPIENT = { recipientEmail: undefined, recipientFixedAt: undefined };
+
+/**
+ * **The address a claim carries, or `null` when it carries none usable** (B06): absent, empty,
+ * whitespace, or anything that keys to nothing by the account rule ({@link recipientKey}: a
+ * display-name form, a list, junk). Trimmed, case kept. The one rule for where a reply's address
+ * comes from: `null` means the send learns it from Clerk — and then records it before the email can
+ * leave, since the claim had nothing to record ({@link sendReply} reads the one value for both). Clerk's
+ * answer is held to the same rule: one that isn't usable fails the send `noAddress`, nothing sent.
+ * Never sent to an unusable mirror: it would reach nobody, or, for a display-name form, reach
+ * someone with no record of where it went.
+ */
+function usableAddress(address: string | undefined): string | null {
+  return address === undefined || recipientKey(address) === null ? null : address.trim();
+}
 
 /**
  * **The send's claim** — the re-read the snippet's `replyToSend` is, as a mutation: a reply still
@@ -532,17 +620,50 @@ export const claimReply = internalMutation({
       await ctx.db.patch(messageId, { status: 'failed', failedWhy: 'noAddress' });
       return null;
     }
-    // An emailed ticket (B06) has no profile and no Clerk subject, so until its reply reads the
-    // ticket's `fromEmail` (answers out, D431) its send finds no address: `noAddress`, never a guess.
-    const profile = ticket.userId ? await ctx.db.get(ticket.userId) : null;
+    // An emailed ticket (B06) has no profile and no Clerk subject: its replies go to its own
+    // `fromEmail`, never to an account a match suggests (D430). An app ticket's go to the profile's
+    // mirrored address, else its Clerk subject's, resolved by the send.
+    const emailed = ticketOrigin(ticket) === 'email';
+    const profile = !emailed && ticket.userId ? await ctx.db.get(ticket.userId) : null;
+    const seed = seedTicket(ticket, profile);
+    // **Answerable** (B06): every ticket carries its reply token once email in is on. An app ticket
+    // gets one here, at its first reply's claim, from the runtime's CSPRNG — stored in this same
+    // transaction, before the send that carries it is even started. An OCC retry re-runs the whole
+    // claim, so a token minted by a run that didn't commit is never seen by any send; two claims on
+    // one ticket conflict on its row, and the second reads the first's token. Stored once: a ticket
+    // that has one keeps it.
+    const support = supportInboundAddress();
+    let threading: ReplyThreading | null = null;
+    if (!seed && support !== '' && parseEmailAddress(support) !== null) {
+      let token = ticket.threadToken;
+      if (token === undefined) {
+        const bytes = new Uint8Array(16);
+        crypto.getRandomValues(bytes);
+        token = mintThreadToken(bytes);
+        await ctx.db.patch(ticket._id, { threadToken: token });
+      }
+      threading = replyThreadingFor(ticket, support, token);
+    }
     const claimedAt = Date.now();
-    await ctx.db.patch(messageId, { sentAt: claimedAt });
+    const email = usableAddress(emailed ? ticket.fromEmail : profile?.email);
+    const recordRecipient = !emailed && threading !== null;
+    // **Where it may go, recorded before it can go** (B06): with the address known here, the key is
+    // on the row from the claim on — so a reply the watch later marks `outcomeUnknown` still says
+    // where it may have reached, and the person's answer to it is theirs (`inboundSenders`). A
+    // definite failure clears it (`replyFailed`); nothing else does.
+    const key = recordRecipient && email !== null ? recipientKey(email) : null;
+    await ctx.db.patch(messageId, {
+      sentAt: claimedAt,
+      ...(key !== null ? recipientFields(message, key, claimedAt) : {}),
+    });
     return {
       body: message.body,
-      email: profile?.email ?? null,
-      clerkUserId: ticket.clerkUserId ?? profile?.clerkUserId ?? null,
-      seed: seedTicket(ticket, profile),
+      email,
+      clerkUserId: emailed ? null : (ticket.clerkUserId ?? profile?.clerkUserId ?? null),
+      seed,
       claimedAt,
+      threading,
+      recordRecipient,
     };
   },
 });
@@ -551,7 +672,10 @@ export const claimReply = internalMutation({
  * Whether the send's answer for `claimedAt` may still land: the reply is still that claim's — settling
  * under it, or marked `outcomeUnknown` by the watch while it was out (a late answer knows; it wins).
  */
-function claimAnswerable(message: Doc<'supportMessages'> | null, claimedAt: number): boolean {
+function claimAnswerable(
+  message: Doc<'supportMessages'> | null,
+  claimedAt: number,
+): message is Doc<'supportMessages'> {
   if (!message || message.sentAt !== claimedAt) return false;
   return (
     message.status === 'settling' ||
@@ -559,32 +683,71 @@ function claimAnswerable(message: Doc<'supportMessages'> | null, claimedAt: numb
   );
 }
 
-/** The claimed reply went: `sent`, stamped when the provider took it. */
+/**
+ * The claimed reply went: `sent`, stamped when the provider took it — with where an app ticket's
+ * answerable reply went (`recipient`, B06), recorded as `recipientEmail`.
+ */
 export const replySent = internalMutation({
-  args: { messageId: v.id('supportMessages'), claimedAt: v.number() },
-  handler: async (ctx, { messageId, claimedAt }) => {
+  args: {
+    messageId: v.id('supportMessages'),
+    claimedAt: v.number(),
+    recipient: v.optional(v.string()),
+  },
+  handler: async (ctx, { messageId, claimedAt, recipient }) => {
     const message = await ctx.db.get(messageId);
     if (!claimAnswerable(message, claimedAt)) return;
-    await ctx.db.patch(messageId, { status: 'sent', sentAt: Date.now(), failedWhy: undefined });
+    const key = recipientKey(recipient);
+    const now = Date.now();
+    await ctx.db.patch(messageId, {
+      status: 'sent',
+      sentAt: now,
+      failedWhy: undefined,
+      ...(key !== null ? recipientFields(message, key, now) : {}),
+    });
   },
 });
 
-/** The claimed reply didn't go: `failed`, with its class (never the provider's words or an address). */
+/**
+ * **Where a claimed reply is about to go**, learned by the send from Clerk (B06): recorded as the
+ * claim records a mirror's, before the email leaves, so a send that never reports back still leaves
+ * the row saying where it may have reached. Only while the claim is still settling.
+ */
+export const replyRecipient = internalMutation({
+  args: { messageId: v.id('supportMessages'), claimedAt: v.number(), recipient: v.string() },
+  handler: async (ctx, { messageId, claimedAt, recipient }) => {
+    const message = await ctx.db.get(messageId);
+    if (message?.status !== 'settling' || message.sentAt !== claimedAt) return;
+    const key = recipientKey(recipient);
+    if (key !== null) await ctx.db.patch(messageId, recipientFields(message, key, Date.now()));
+  },
+});
+
+/**
+ * The claimed reply didn't go: `failed`, with its class (never the provider's words or an address).
+ * `recipientEmail` (and its `recipientFixedAt`) is then present exactly when the email may have been
+ * delivered: kept (or set) for `outcomeUnknown`, cleared for every failure known not to have left.
+ */
 export const replyFailed = internalMutation({
   args: {
     messageId: v.id('supportMessages'),
     claimedAt: v.number(),
     why: literals(['unconfigured', 'seed', 'noAddress', 'sendFailed', 'outcomeUnknown'] as const),
+    /** Where it may have gone (`outcomeUnknown` only): recorded as `replySent` records it. */
+    recipient: v.optional(v.string()),
   },
-  handler: async (ctx, { messageId, claimedAt, why }) => {
+  handler: async (ctx, { messageId, claimedAt, why, recipient }) => {
     const message = await ctx.db.get(messageId);
     if (!claimAnswerable(message, claimedAt)) return;
+    const unknown = why === 'outcomeUnknown';
+    // It may have reached them, and they may answer: where it went is kept as for a sent reply.
+    const key = unknown ? recipientKey(recipient) : null;
     // An unknown outcome keeps the claim's stamp, as the watch's mark does (a later answer from that
-    // claim may still say how it went); a definite failure clears it.
+    // claim may still say how it went); a definite failure clears it, and where it would have gone.
     await ctx.db.patch(messageId, {
       status: 'failed',
       failedWhy: why,
-      sentAt: why === 'outcomeUnknown' ? claimedAt : undefined,
+      sentAt: unknown ? claimedAt : undefined,
+      ...(key !== null ? recipientFields(message, key, Date.now()) : unknown ? {} : NO_RECIPIENT),
     });
   },
 });
@@ -600,7 +763,8 @@ export const releaseClaim = internalMutation({
   handler: async (ctx, { messageId, claimedAt }) => {
     const message = await ctx.db.get(messageId);
     if (message?.status !== 'settling' || message.sentAt !== claimedAt) return;
-    await ctx.db.patch(messageId, { sentAt: undefined });
+    // Nothing left: no stamp, and nowhere it went.
+    await ctx.db.patch(messageId, { sentAt: undefined, ...NO_RECIPIENT });
   },
 });
 
@@ -644,7 +808,7 @@ export const watchReply = internalMutation({
  * is sent); with no `SUPPORT_FROM_EMAIL`, `failed` (`unconfigured`) with the skip logged — never sent
  * from the general address (ruled); a seeded ticket `failed` (`seed`) **before any address is
  * resolved**; then the address — the profile's, else the ticket's Clerk subject's, so a ticket filed
- * before provisioning is answered — `failed` (`noAddress`) only when Clerk said there is none, the
+ * before provisioning is answered — `failed` (`noAddress`) only when Clerk said there is none or answered with no usable address, the
  * claim let go for the watch's retry when the lookup errored; then the email, with its footer, from
  * the support sender, under an idempotency key from the message's id, recorded by what became of it
  * (`lib/resend.SendOutcome`): `sent`, `failed` (`sendFailed`: definitely not sent), or `failed`
@@ -674,8 +838,12 @@ export const sendReply = internalAction({
       });
       return;
     }
-    let to = claim.email;
-    if (!to) {
+    // One value says where the address comes from, for the lookup and the record alike: the
+    // claim's own (usable, and recorded by the claim), or Clerk's (`null`).
+    const { email } = claim;
+    const fromClerk = email === null;
+    let to: string;
+    if (fromClerk) {
       const lookup = claim.clerkUserId
         ? await clerkEmailLookup(claim.clerkUserId)
         : ({ kind: 'none' } as const);
@@ -687,7 +855,10 @@ export const sendReply = internalAction({
         });
         return;
       }
-      if (lookup.kind === 'none') {
+      // Clerk's answer meets the claim's rule: one plausible address, trimmed. Anything else (a
+      // display-name form, a list, junk) is no address we can write to and record — never sent to.
+      const found = lookup.kind === 'found' ? usableAddress(lookup.email) : null;
+      if (found === null) {
         await ctx.runMutation(internal.support.replyFailed, {
           messageId,
           claimedAt: claim.claimedAt,
@@ -695,24 +866,56 @@ export const sendReply = internalAction({
         });
         return;
       }
-      to = lookup.email;
+      to = found;
+    } else {
+      to = email;
+    }
+    // Never to our own domain (B06): it would only come back in as mail to ourselves. Email in never
+    // files such a sender and the write refuses an address it knows; this is the address the send
+    // resolved (a Clerk lookup). Nothing is sent, so `noAddress`: none we can write to.
+    if (isOwnDomain(to, supportInboundAddress())) {
+      console.warn(REPLY_OWN_DOMAIN_LOG);
+      await ctx.runMutation(internal.support.replyFailed, {
+        messageId,
+        claimedAt: claim.claimedAt,
+        why: 'noAddress',
+      });
+      return;
+    }
+    // An address learned from Clerk is recorded before the email can leave, as the claim records a
+    // mirror's: from here on it may reach them.
+    if (claim.recordRecipient && fromClerk) {
+      await ctx.runMutation(internal.support.replyRecipient, {
+        messageId,
+        claimedAt: claim.claimedAt,
+        recipient: to,
+      });
     }
     // Resend's idempotency key, from the message's id: a repeat of this reply within Resend's 24 hours
     // (the watch's send of a reply never claimed, a send that lost its answer) is refused by Resend.
-    // The skater's answer goes to `SUPPORT_REPLY_TO_EMAIL` when it holds one address; without it, no
-    // reply-to, and the reply goes all the same (not part of sendability).
-    const replyTo = supportReplyTo();
-    const outcome = await sendEmailOutcome({
+    // Answerable (B06): the claim's reply address, subject and threading headers, and the footer that
+    // says so. Otherwise as before: the skater's answer goes to `SUPPORT_REPLY_TO_EMAIL` when it holds
+    // one address; without it, no reply-to, and the reply goes all the same (not part of sendability).
+    const mail = supportReplyMessage({
       to,
+      body: claim.body,
+      threading: claim.threading,
+      plainReplyTo: claim.threading === null ? supportReplyTo() : undefined,
+    });
+    const outcome = await sendEmailOutcome({
+      ...mail,
       from,
-      ...supportReplyEmail(claim.body),
-      ...(replyTo !== undefined ? { replyTo } : {}),
       context: 'support reply',
       idempotencyKey: `support-reply/${messageId}`,
       meter: ctx,
     });
+    const recipient = claim.recordRecipient ? { recipient: to } : {};
     if (outcome.kind === 'accepted') {
-      await ctx.runMutation(internal.support.replySent, { messageId, claimedAt: claim.claimedAt });
+      await ctx.runMutation(internal.support.replySent, {
+        messageId,
+        claimedAt: claim.claimedAt,
+        ...recipient,
+      });
       return;
     }
     // Definitely not sent → `sendFailed`, or `unconfigured` for a missing key. A request that may
@@ -727,6 +930,10 @@ export const sendReply = internalAction({
           : outcome.code === 'unconfigured'
             ? 'unconfigured'
             : 'sendFailed',
+      ...(outcome.kind === 'unknown' ? recipient : {}),
     });
   },
 });
+
+/** What a reply refused at its send for an address at our own domain logs: the class, never the address. */
+export const REPLY_OWN_DOMAIN_LOG = 'support reply not sent: the address is at our own domain';

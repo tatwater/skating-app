@@ -57,12 +57,18 @@ export interface UndoCall {
 
 /**
  * Who is asking — enough to refuse a self-targeting undo before it is offered, to read a per-person
- * grant a capability needs (D227), and to see an operator on their way out (D62).
+ * grant a capability needs (D227), to see an operator on their way out (D62), and to read the
+ * support lane's own-address rule (B06: `email`, the mirrored address). A whole profile, or exactly
+ * these fields **with `email` named** — present even when it is `undefined` — so a caller that builds
+ * a viewer from parts and leaves the address out fails to type-check, instead of the own-address
+ * rule silently refusing nothing.
  */
-export type UndoViewer = Pick<
-  Doc<'profiles'>,
-  '_id' | 'role' | 'canEditLedger' | 'canRunExpensive' | 'deletionRequestedAt'
->;
+export type UndoViewer =
+  | Doc<'profiles'>
+  | (Pick<
+      Doc<'profiles'>,
+      '_id' | 'role' | 'canEditLedger' | 'canRunExpensive' | 'deletionRequestedAt'
+    > & { email: string | undefined });
 
 export interface UndoHandler {
   /** Why this row can't be undone — by anyone, or (when it depends on who asks) by `viewer`. */
