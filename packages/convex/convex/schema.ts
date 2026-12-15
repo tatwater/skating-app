@@ -5076,6 +5076,15 @@ export default defineSchema({
      * erased with the message.
      */
     recipientEmail: v.optional(v.string()),
+    /**
+     * **When `recipientEmail` was fixed for the send** (B06, the PR's automated review): written in
+     * the same patch as it (the claim's stamp for a mirrored address, the record's own time for one
+     * learned from Clerk), kept with it, cleared with it. An answer is read against the recipient
+     * fixed before it arrived (`inboundSenders`), never one chosen later — so a reply queued before
+     * an answer and sent after the account's address changed leaves that answer as it was. Optional
+     * with no index: a row from before it reads its reply's `createdAt`, the rule before it.
+     */
+    recipientFixedAt: v.optional(v.number()),
     // ── An inbound message's own (B06); absent on a note or a reply ──
     // Who it came from, in `emailKeyOf` form, at most `MAX_EMAIL_ADDRESS_LENGTH` — which can differ
     // from the ticket's `fromEmail` (a valid token from another sender: "From a different address").

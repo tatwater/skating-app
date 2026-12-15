@@ -181,6 +181,10 @@ when `userId` is absent, so the Inbox item files with no subject and no filer, w
   carries an emailed ticket's own email in full, D440, written with the ticket; the console draws it
   in place of the ticket's excerpt). *Since the B06-3 review:* `emailAuth` (`pass`, `fail` or
   `unknown`), the sender check of the email it came from, on every inbound message.
+- *As built in B06-4:* on an app ticket's answerable reply, `recipientEmail` (where it may have
+  gone, in the account's key form) and `recipientFixedAt` (when that was fixed for the send), always
+  written, kept and cleared together (§5.1). Optional, with no index; a row without the instant
+  reads its `createdAt`.
 
 Order of work: widen the validators and deploy; nothing needs a backfill; only then ship the code
 that writes the new shapes. The readers that assumed an author (`messageByClientKey`, the thread
@@ -456,7 +460,14 @@ blocked, but the reply box says "This looks like an automated sender" above the 
   the account's key form), from the moment the address is known and before the email can leave,
   cleared only when the send is known not to have left. So an answer can be told "from this
   address" or "from a different address" (`inboundSenders`), even to a reply whose outcome is
-  unknown.
+  unknown. The address is the profile's mirror only when the mirror keys to one plausible address;
+  anything else (empty, blank, a display-name form, junk) is looked up in Clerk like an absent one,
+  and recorded before the email leaves. Beside it, `recipientFixedAt` says when it was fixed for the
+  send, and an answer is read against the newest recipient fixed before it arrived: `same` from
+  that address, `different` from any other, `unknown` before any. A reply whose send is known not
+  to have left counts for nothing; one whose outcome is unknown counts. An answer at the very
+  instant a recipient was fixed reads the one before; recipients fixed at one instant are ordered by
+  when their replies were written, then by id.
 - Who may not answer: a staff member whose own mirrored address sent an emailed ticket doesn't
   reply, note, resolve or reopen it (`ownAddressRefusal`, D289 read by address, coded
   `support_own_address`). No reply goes to an address at our own domain. No staff or operator mail
@@ -1430,11 +1441,33 @@ governor ruled on each, and the sections above say what is now true.
   built this branch's replies and answers from it. A 100-message thread is read whole even if every
   message weighed its cap, and a typical export carries far more.
 
+**The PR's automated review of B06-4, 2026-12-14.** Two findings; the governor ruled on each, and
+the sections above say what is now true.
+
+- **An empty address lost the answer's record.** The send asked Clerk when the claim's address was
+  empty, but recorded what Clerk said before the email left only when the address was absent. So a
+  send that died after the email left was marked outcome unknown with no recipient, and the
+  person's answer stayed out of their export. Worse, a blank or implausible mirror wasn't looked up
+  at all: the email went to it as stored, and a display-name form could reach the person with
+  nothing recorded. One rule now decides both: the claim carries the mirror only when it keys to
+  one plausible address, and anything else is Clerk's to answer and recorded before the email leaves.
+- **A later reply rewrote an earlier answer.** A reply's recipient counted from when staff wrote the
+  reply, but it is chosen when the send claims it. So a reply queued before an answer and sent after
+  the account's address changed made that answer "from a different address", and it left the
+  export. Each reply now records when its recipient was fixed (`recipientFixedAt`), and an answer is
+  read against the newest recipient fixed before it arrived (§5.1 has the rule for every ordering).
+  The export reads it through `inboundSenders`, which the console must fold in too (B06-5, below),
+  so the two can't disagree. An answer left out because it is
+  `different` is not a cut, so the bundle's cap note doesn't mention it: by D439 the export holds
+  only answers from where the reply went, and that is the rule, not a bound.
+
 **What the next PRs owe:**
 
 - **B06-5, the console:** call `accountForEmail` at view time for the ticket head's hint, and fold
   `ownAddressRefusal`, `senderLooksAutomated` and `inboundSenders` into the item view (the
-  own-address line, the automated-sender warning, and "From a different address"). Also: the
+  own-address line, the automated-sender warning, and "From a different address"). The view reads a
+  thread's newest 100 messages, so an answer whose reply's recipient was fixed before that window
+  reads `unknown` there; the export reads oldest first and never meets this. Also: the
   reply dock reflects the own-domain refusal (today Send toasts `support_reply_own_domain`) beside
   the own-address lever, and each inbound message shows its own sender check
   (`supportMessages.emailAuth`).

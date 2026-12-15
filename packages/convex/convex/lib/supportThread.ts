@@ -151,6 +151,7 @@ export type StaffMessageRow = Omit<
   | 'attachmentsDropped'
   | 'opening'
   | 'recipientEmail'
+  | 'recipientFixedAt'
 > & { kind: 'note' | 'reply'; authorId: Id<'profiles'> };
 
 /** What {@link insertStaffMessage} throws for a note or reply with no author: a bug, never data. */
@@ -326,7 +327,7 @@ export type InboundSender = 'same' | 'different' | 'unknown';
 
 type SenderFacts = Pick<
   Doc<'supportMessages'>,
-  '_id' | 'kind' | 'createdAt' | 'fromEmail' | 'recipientEmail'
+  '_id' | 'kind' | 'createdAt' | 'fromEmail' | 'recipientEmail' | 'recipientFixedAt'
 >;
 
 /** Messages in thread order (oldest first; equal times keep their order). */
@@ -341,33 +342,72 @@ function threadOrder<M extends Pick<Doc<'supportMessages'>, 'createdAt'>>(
 
 /**
  * **Each inbound message's sender, against where the ticket's replies went** (B06, answers out). An
- * emailed ticket's replies go to its `fromEmail`, always. An app ticket stores no address, so its
- * replies' own record is read instead: each answerable reply's `recipientEmail`, the newest before the
- * answer — so an answer to an app ticket is "from this address" exactly when it came from where its
- * reply was sent. `unknown` before any reply recorded one. Compared in `emailKeyOf` form. Pure: the
- * caller brings the messages it already read (the Inbox thread, the export).
+ * emailed ticket's replies go to its `fromEmail`, always, so every answer is read against it. An app
+ * ticket stores no address, so its replies' own record is read instead — each answerable reply's
+ * `recipientEmail` — by one rule, for every ordering:
+ *
+ * - **A reply's recipient counts from the instant it was fixed for its send** (`recipientFixedAt`:
+ *   the claim, or the record made before the email left), never from when staff wrote the reply. So
+ *   a reply queued before an answer and sent after the account's address changed leaves that answer
+ *   as it was. A row from before the instant was recorded counts from its `createdAt`, the rule
+ *   before it (never later than the true instant, so it can only read such a race as before).
+ * - **An answer is read against the newest recipient fixed strictly before it arrived:** `same` from
+ *   that address, `different` from any other (or from none recorded), `unknown` when no reply's
+ *   recipient was fixed before it. Two replies fixed to two addresses: an answer between them is
+ *   read against the first, one after both against the second.
+ * - **Only a reply holding a recipient counts.** A send known not to have left clears it, instant and
+ *   all, so that reply counts for nothing; a reply whose outcome is unknown keeps both, and counts
+ *   (it may have reached them).
+ * - **Ties are deterministic:** an answer at the very instant a recipient was fixed is read against
+ *   the one before (an email can't be answered as its address is chosen); recipients fixed at one
+ *   instant are ordered by when their replies were written, then by id. So every reader bringing the
+ *   same messages, in any order, reads the same.
+ *
+ * Compared in `emailKeyOf` form. Pure: the caller brings the messages it already read (the Inbox
+ * thread, the export). A read of a thread's oldest messages loses no verdict: a reply's recipient is
+ * fixed after it was written, so every reply fixed before an answer was written before it too.
  */
 export function inboundSenders(
   ticket: Pick<Doc<'supportTickets'>, 'origin' | 'fromEmail'>,
   messages: readonly SenderFacts[],
 ): Map<Id<'supportMessages'>, InboundSender> {
   const emailed = ticketOrigin(ticket) === 'email';
-  let repliedTo: string | null =
-    emailed && ticket.fromEmail !== undefined ? emailKeyOf(ticket.fromEmail) : null;
+  const fixed = emailed
+    ? []
+    : messages
+        .flatMap((m) =>
+          m.kind === 'reply' && m.recipientEmail !== undefined
+            ? [
+                {
+                  at: m.recipientFixedAt ?? m.createdAt,
+                  createdAt: m.createdAt,
+                  id: m._id as string,
+                  key: emailKeyOf(m.recipientEmail),
+                },
+              ]
+            : [],
+        )
+        .sort(
+          (a, b) =>
+            a.at - b.at || a.createdAt - b.createdAt || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0),
+        );
+  const emailedTo = emailed && ticket.fromEmail !== undefined ? emailKeyOf(ticket.fromEmail) : null;
   const out = new Map<Id<'supportMessages'>, InboundSender>();
   for (const m of threadOrder(messages)) {
-    if (!emailed && m.kind === 'reply' && m.recipientEmail !== undefined) {
-      repliedTo = emailKeyOf(m.recipientEmail);
-    } else if (m.kind === 'inbound') {
-      out.set(
-        m._id,
-        repliedTo === null || repliedTo === ''
-          ? 'unknown'
-          : m.fromEmail !== undefined && emailKeyOf(m.fromEmail) === repliedTo
-            ? 'same'
-            : 'different',
-      );
+    if (m.kind !== 'inbound') continue;
+    let repliedTo = emailedTo;
+    for (const f of fixed) {
+      if (f.at >= m.createdAt) break;
+      repliedTo = f.key;
     }
+    out.set(
+      m._id,
+      repliedTo === null || repliedTo === ''
+        ? 'unknown'
+        : m.fromEmail !== undefined && emailKeyOf(m.fromEmail) === repliedTo
+          ? 'same'
+          : 'different',
+    );
   }
   return out;
 }

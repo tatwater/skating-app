@@ -572,6 +572,24 @@ function recipientKey(recipient: string | undefined): string | null {
 }
 
 /**
+ * **Where a reply may go, and from when** (B06): `recipientEmail` and `recipientFixedAt`, always
+ * written together — the instant the address was fixed for this send, which is when an answer starts
+ * being read against it (`lib/supportThread.inboundSenders`). A row already holding this key keeps
+ * its instant (the claim's, or the record made before the email left); a new key is fixed `now`.
+ */
+function recipientFields(
+  message: Pick<Doc<'supportMessages'>, 'recipientEmail' | 'recipientFixedAt'>,
+  key: string,
+  now: number,
+): { recipientEmail: string; recipientFixedAt: number } {
+  const kept = message.recipientEmail === key ? message.recipientFixedAt : undefined;
+  return { recipientEmail: key, recipientFixedAt: kept ?? now };
+}
+
+/** Nowhere it went, and no instant: the two cleared together, by a send known not to have left. */
+const NO_RECIPIENT = { recipientEmail: undefined, recipientFixedAt: undefined };
+
+/**
  * **The address a claim carries, or `null` when it carries none usable** (B06): absent, empty,
  * whitespace, or anything that keys to nothing by the account rule ({@link recipientKey}: a
  * display-name form, a list, junk). Trimmed, case kept. The one rule for where a reply's address
@@ -635,7 +653,7 @@ export const claimReply = internalMutation({
     const key = recordRecipient && email !== null ? recipientKey(email) : null;
     await ctx.db.patch(messageId, {
       sentAt: claimedAt,
-      ...(key !== null ? { recipientEmail: key } : {}),
+      ...(key !== null ? recipientFields(message, key, claimedAt) : {}),
     });
     return {
       body: message.body,
@@ -653,7 +671,10 @@ export const claimReply = internalMutation({
  * Whether the send's answer for `claimedAt` may still land: the reply is still that claim's — settling
  * under it, or marked `outcomeUnknown` by the watch while it was out (a late answer knows; it wins).
  */
-function claimAnswerable(message: Doc<'supportMessages'> | null, claimedAt: number): boolean {
+function claimAnswerable(
+  message: Doc<'supportMessages'> | null,
+  claimedAt: number,
+): message is Doc<'supportMessages'> {
   if (!message || message.sentAt !== claimedAt) return false;
   return (
     message.status === 'settling' ||
@@ -675,11 +696,12 @@ export const replySent = internalMutation({
     const message = await ctx.db.get(messageId);
     if (!claimAnswerable(message, claimedAt)) return;
     const key = recipientKey(recipient);
+    const now = Date.now();
     await ctx.db.patch(messageId, {
       status: 'sent',
-      sentAt: Date.now(),
+      sentAt: now,
       failedWhy: undefined,
-      ...(key !== null ? { recipientEmail: key } : {}),
+      ...(key !== null ? recipientFields(message, key, now) : {}),
     });
   },
 });
@@ -695,14 +717,14 @@ export const replyRecipient = internalMutation({
     const message = await ctx.db.get(messageId);
     if (message?.status !== 'settling' || message.sentAt !== claimedAt) return;
     const key = recipientKey(recipient);
-    if (key !== null) await ctx.db.patch(messageId, { recipientEmail: key });
+    if (key !== null) await ctx.db.patch(messageId, recipientFields(message, key, Date.now()));
   },
 });
 
 /**
  * The claimed reply didn't go: `failed`, with its class (never the provider's words or an address).
- * `recipientEmail` is then present exactly when the email may have been delivered: kept (or set) for
- * `outcomeUnknown`, cleared for every failure known not to have left.
+ * `recipientEmail` (and its `recipientFixedAt`) is then present exactly when the email may have been
+ * delivered: kept (or set) for `outcomeUnknown`, cleared for every failure known not to have left.
  */
 export const replyFailed = internalMutation({
   args: {
@@ -724,7 +746,7 @@ export const replyFailed = internalMutation({
       status: 'failed',
       failedWhy: why,
       sentAt: unknown ? claimedAt : undefined,
-      ...(key !== null ? { recipientEmail: key } : unknown ? {} : { recipientEmail: undefined }),
+      ...(key !== null ? recipientFields(message, key, Date.now()) : unknown ? {} : NO_RECIPIENT),
     });
   },
 });
@@ -741,7 +763,7 @@ export const releaseClaim = internalMutation({
     const message = await ctx.db.get(messageId);
     if (message?.status !== 'settling' || message.sentAt !== claimedAt) return;
     // Nothing left: no stamp, and nowhere it went.
-    await ctx.db.patch(messageId, { sentAt: undefined, recipientEmail: undefined });
+    await ctx.db.patch(messageId, { sentAt: undefined, ...NO_RECIPIENT });
   },
 });
 

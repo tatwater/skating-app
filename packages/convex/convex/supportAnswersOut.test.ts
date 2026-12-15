@@ -19,6 +19,7 @@
 import { INBOUND_PER_TICKET_TOTAL, mintThreadToken, replyAddressFor } from '@skating/core';
 import { ConvexError } from 'convex/values';
 import { convexTest } from 'convex-test';
+import fc from 'fast-check';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { api, internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
@@ -510,6 +511,46 @@ describe('an app ticket answered by email', () => {
     expect(senders.get(thread[1]?._id as Id<'supportMessages'>)).toBe('different');
   });
 
+  test('a reply queued before an answer and sent after the address changed leaves that answer as it was', async () => {
+    const w = await world();
+    const ticketId = await w.appTicket();
+    // Reply A goes to the account's address as it is now.
+    const first = await w.reply(ticketId, 'Could you try again?');
+    expect(first.row.recipientEmail).toBe('sam@example.test');
+    // Reply B is written, and waits out its window.
+    vi.setSystemTime(Date.now() + 60_000);
+    const second = await w.admin.as.mutation(api.support.reply, {
+      ticketId,
+      body: 'Any luck?',
+    });
+    // Inside B's window, the person answers A from where A went.
+    vi.setSystemTime(Date.now() + 10_000);
+    await w.answer({
+      emailId: 'em_answer_a',
+      from: 'sam@example.test',
+      to: first.mail?.reply_to as string,
+      messageId: '<answer-a@mail.example.test>',
+      body: 'Trying now',
+    });
+    // Then the account moves to another address, and B goes there.
+    await w.t.mutation(internal.profiles.applyClerkMirrors, {
+      clerkUserId: 'skater',
+      email: 'sam.new@example.test',
+    });
+    vi.setSystemTime(second.sendAfter + 1);
+    await w.t.action(internal.support.sendReply, { messageId: second.messageId });
+    const thread = await w.messages(ticketId);
+    const b = thread.find((m) => m._id === second.messageId) as Doc<'supportMessages'>;
+    expect(b).toMatchObject({ status: 'sent', recipientEmail: 'sam.new@example.test' });
+    // The answer to A is still from where A went, and still theirs.
+    const answer = thread.find((m) => m.kind === 'inbound') as Doc<'supportMessages'>;
+    expect(inboundSenders(await w.ticket(ticketId), thread).get(answer._id)).toBe('same');
+    const bundle = await w.t.query(internal.dataExport.collect, { userId: w.skater.id });
+    expect(bundle.supportTickets[0]?.answers).toEqual([
+      { body: 'Trying now', receivedAt: answer.createdAt },
+    ]);
+  });
+
   test('at 49 an answer joins; at 50 the person’s next email opens an emailed ticket, and the app ticket is untouched', async () => {
     const w = await world();
     const ticketId = await w.appTicket();
@@ -622,7 +663,7 @@ describe('inboundSenders and senderLooksAutomated (pure)', () => {
     expect([...senders.values()]).toEqual(['same', 'different', 'different']);
   });
 
-  test('an app ticket against the newest reply’s recipient before each answer; unknown before any', () => {
+  test('an app ticket against the newest reply’s recipient before each answer; unknown before any (rows with no instant: from their writing)', () => {
     const senders = inboundSenders({}, [
       m(5, { fromEmail: 'a@example.test' }),
       m(10, { kind: 'reply', recipientEmail: 'a@example.test' }),
@@ -644,6 +685,163 @@ describe('inboundSenders and senderLooksAutomated (pure)', () => {
       m(10, { kind: 'reply', recipientEmail: 'a@example.test' }),
     ]);
     expect(senders.get(id(20))).toBe('same');
+  });
+
+  test('a reply counts from when its recipient was fixed for its send, never from when it was written', () => {
+    const senders = inboundSenders({}, [
+      m(10, { kind: 'reply', recipientEmail: 'a@example.test', recipientFixedAt: 15 }),
+      // Written at 20, waiting out its window; fixed to another address at 40.
+      m(20, { kind: 'reply', recipientEmail: 'b@example.test', recipientFixedAt: 40 }),
+      m(30, { fromEmail: 'a@example.test' }),
+      m(50, { fromEmail: 'a@example.test' }),
+      m(60, { fromEmail: 'B@example.test' }),
+    ]);
+    expect(senders.get(id(30))).toBe('same');
+    expect(senders.get(id(50))).toBe('different');
+    expect(senders.get(id(60))).toBe('same');
+  });
+
+  test('before any recipient was fixed, unknown: a reply written but not yet fixed says nothing', () => {
+    const senders = inboundSenders({}, [
+      m(5, { fromEmail: 'a@example.test' }),
+      m(10, { kind: 'reply', recipientEmail: 'a@example.test', recipientFixedAt: 30 }),
+      m(20, { fromEmail: 'a@example.test' }),
+      m(31, { fromEmail: 'a@example.test' }),
+    ]);
+    expect(senders.get(id(5))).toBe('unknown');
+    expect(senders.get(id(20))).toBe('unknown');
+    expect(senders.get(id(31))).toBe('same');
+  });
+
+  test('a recipient cleared (known not to have left) counts for nothing; an unknown outcome’s counts', () => {
+    const senders = inboundSenders({}, [
+      m(10, {
+        kind: 'reply',
+        status: 'sent',
+        recipientEmail: 'a@example.test',
+        recipientFixedAt: 11,
+      }),
+      m(20, { kind: 'reply', status: 'failed', failedWhy: 'sendFailed' }),
+      m(30, { fromEmail: 'a@example.test' }),
+      m(40, {
+        kind: 'reply',
+        status: 'failed',
+        failedWhy: 'outcomeUnknown',
+        recipientEmail: 'c@example.test',
+        recipientFixedAt: 41,
+      }),
+      m(50, { fromEmail: 'c@example.test' }),
+      m(60, { fromEmail: 'a@example.test' }),
+      m(70, {}),
+    ]);
+    expect(senders.get(id(30))).toBe('same');
+    expect(senders.get(id(50))).toBe('same');
+    expect(senders.get(id(60))).toBe('different');
+    expect(senders.get(id(70))).toBe('different');
+  });
+
+  test('ties: an answer at a recipient’s instant reads the one before; one instant orders by written, then id', () => {
+    const at = (n: number, ms: number, over: Partial<Doc<'supportMessages'>>) =>
+      ({ ...m(n, over), createdAt: ms }) as Doc<'supportMessages'>;
+    const thread = [
+      at(1, 10, { kind: 'reply', recipientEmail: 'a@example.test', recipientFixedAt: 10 }),
+      at(2, 12, { kind: 'reply', recipientEmail: 'b@example.test', recipientFixedAt: 20 }),
+      at(3, 20, { fromEmail: 'a@example.test' }),
+      // Three fixed at one instant: two written at once (the higher id is newest), one earlier.
+      at(4, 25, { kind: 'reply', recipientEmail: 'x@example.test', recipientFixedAt: 30 }),
+      at(6, 26, { kind: 'reply', recipientEmail: 'z@example.test', recipientFixedAt: 30 }),
+      at(5, 26, { kind: 'reply', recipientEmail: 'y@example.test', recipientFixedAt: 30 }),
+      at(7, 31, { fromEmail: 'z@example.test' }),
+      // An answer at the very instant its own ticket's first recipient was fixed: none before it.
+      at(8, 10, { fromEmail: 'a@example.test' }),
+    ];
+    for (const order of [thread, [...thread].reverse()]) {
+      const senders = inboundSenders({}, order);
+      expect(senders.get(id(3))).toBe('same');
+      expect(senders.get(id(7))).toBe('same');
+      expect(senders.get(id(8))).toBe('unknown');
+    }
+  });
+
+  test('a row from before the instant was recorded counts from its writing, beside rows that have it', () => {
+    const senders = inboundSenders({}, [
+      m(10, { kind: 'reply', recipientEmail: 'a@example.test' }),
+      m(20, { kind: 'reply', recipientEmail: 'b@example.test', recipientFixedAt: 50 }),
+      m(30, { fromEmail: 'a@example.test' }),
+      m(60, { fromEmail: 'b@example.test' }),
+    ]);
+    expect(senders.get(id(30))).toBe('same');
+    expect(senders.get(id(60))).toBe('same');
+  });
+
+  test('property: no order of reading, and no recipient fixed after an answer, changes its verdict', () => {
+    const addresses = ['a@example.test', 'b@example.test', 'c@example.test'];
+    const row = fc.oneof(
+      fc.record({
+        kind: fc.constant('reply' as const),
+        createdAt: fc.integer({ min: 0, max: 40 }),
+        recipientEmail: fc.option(fc.constantFrom(...addresses), { nil: undefined }),
+        fixedAfter: fc.option(fc.integer({ min: 0, max: 20 }), { nil: undefined }),
+      }),
+      fc.record({
+        kind: fc.constant('inbound' as const),
+        createdAt: fc.integer({ min: 0, max: 60 }),
+        fromEmail: fc.option(fc.constantFrom(...addresses), { nil: undefined }),
+      }),
+    );
+    fc.assert(
+      fc.property(
+        fc.array(row, { maxLength: 12 }),
+        fc.integer({ min: 0, max: 60 }),
+        fc.constantFrom(...addresses),
+        fc.integer(),
+        (rows, laterAt, laterTo, seed) => {
+          const thread = rows.map((r, i) =>
+            r.kind === 'reply'
+              ? ({
+                  _id: id(i),
+                  kind: 'reply',
+                  createdAt: r.createdAt,
+                  ...(r.recipientEmail !== undefined
+                    ? {
+                        recipientEmail: r.recipientEmail,
+                        ...(r.fixedAfter !== undefined
+                          ? { recipientFixedAt: r.createdAt + r.fixedAfter }
+                          : {}),
+                      }
+                    : {}),
+                } as Doc<'supportMessages'>)
+              : ({
+                  _id: id(i),
+                  kind: 'inbound',
+                  createdAt: r.createdAt,
+                  ...(r.fromEmail !== undefined ? { fromEmail: r.fromEmail } : {}),
+                } as Doc<'supportMessages'>),
+          );
+          const before = inboundSenders({}, thread);
+          // Any order of reading.
+          const shuffled = thread
+            .map((t, i) => ({ t, k: Math.imul(i + 1, seed | 1) >>> 0 }))
+            .sort((a, b) => a.k - b.k)
+            .map(({ t }) => t);
+          expect(inboundSenders({}, shuffled)).toEqual(before);
+          // A reply written earlier but fixed at `laterAt`: answers before then read as they did.
+          const later = {
+            _id: id(99),
+            kind: 'reply',
+            createdAt: 0,
+            recipientEmail: laterTo,
+            recipientFixedAt: laterAt,
+          } as Doc<'supportMessages'>;
+          const after = inboundSenders({}, [...thread, later]);
+          for (const t of thread) {
+            if (t.kind === 'inbound' && t.createdAt <= laterAt) {
+              expect(after.get(t._id)).toBe(before.get(t._id));
+            }
+          }
+        },
+      ),
+    );
   });
 
   test('automated: the opening or the newest inbound message, never an older answer alone', () => {
@@ -903,6 +1101,71 @@ describe('where an app ticket’s reply may have gone is on its row exactly whil
     expect(row.recipientEmail).toBe('sam@example.test');
   });
 
+  test('where it may go is fixed with its instant, and keeps it: the claim’s, through the send’s answer', async () => {
+    const w = await world();
+    const { messageId, claim } = await claimed(w, await w.appTicket());
+    const claimedAt = claim?.claimedAt as number;
+    expect(await rowOf(w, messageId)).toMatchObject({
+      recipientEmail: 'sam@example.test',
+      recipientFixedAt: claimedAt,
+    });
+    vi.setSystemTime(claimedAt + 5_000);
+    await w.t.mutation(internal.support.replySent, {
+      messageId,
+      claimedAt,
+      recipient: 'Sam@Example.test',
+    });
+    expect(await rowOf(w, messageId)).toMatchObject({
+      status: 'sent',
+      sentAt: claimedAt + 5_000,
+      recipientEmail: 'sam@example.test',
+      recipientFixedAt: claimedAt,
+    });
+  });
+
+  test('an address learned from Clerk is fixed when it is recorded, and an unknown outcome keeps that instant', async () => {
+    const w = await world();
+    await w.t.run((ctx) => ctx.db.patch(w.skater.id, { email: undefined, emailKey: undefined }));
+    const { messageId, claim } = await claimed(w, await w.appTicket());
+    const claimedAt = claim?.claimedAt as number;
+    expect((await rowOf(w, messageId)).recipientFixedAt).toBeUndefined();
+    vi.setSystemTime(claimedAt + 800);
+    await w.t.mutation(internal.support.replyRecipient, {
+      messageId,
+      claimedAt,
+      recipient: 'sam@example.test',
+    });
+    vi.setSystemTime(claimedAt + 9_000);
+    await w.t.mutation(internal.support.replyFailed, {
+      messageId,
+      claimedAt,
+      why: 'outcomeUnknown',
+      recipient: 'sam@example.test',
+    });
+    expect(await rowOf(w, messageId)).toMatchObject({
+      status: 'failed',
+      failedWhy: 'outcomeUnknown',
+      recipientEmail: 'sam@example.test',
+      recipientFixedAt: claimedAt + 800,
+    });
+  });
+
+  test('a send’s answer naming another address than the one recorded fixes it anew, at that answer', async () => {
+    const w = await world();
+    const { messageId, claim } = await claimed(w, await w.appTicket());
+    const claimedAt = claim?.claimedAt as number;
+    vi.setSystemTime(claimedAt + 3_000);
+    await w.t.mutation(internal.support.replySent, {
+      messageId,
+      claimedAt,
+      recipient: 'sam.other@example.test',
+    });
+    expect(await rowOf(w, messageId)).toMatchObject({
+      recipientEmail: 'sam.other@example.test',
+      recipientFixedAt: claimedAt + 3_000,
+    });
+  });
+
   test('an address the send learns from Clerk is recorded before the email leaves', async () => {
     const w = await world();
     await w.t.run((ctx) => ctx.db.patch(w.skater.id, { email: undefined, emailKey: undefined }));
@@ -989,6 +1252,7 @@ describe('where an app ticket’s reply may have gone is on its row exactly whil
     const refused = await w.reply(await w.appTicket());
     expect(refused.row).toMatchObject({ status: 'failed', failedWhy: 'sendFailed' });
     expect(refused.row.recipientEmail).toBeUndefined();
+    expect(refused.row.recipientFixedAt).toBeUndefined();
 
     resendStatus = 200;
     const out = await w.admin.as.mutation(api.support.reply, {
@@ -1002,6 +1266,7 @@ describe('where an app ticket’s reply may have gone is on its row exactly whil
     const unconfigured = await rowOf(w, out.messageId);
     expect(unconfigured).toMatchObject({ status: 'failed', failedWhy: 'unconfigured' });
     expect(unconfigured.recipientEmail).toBeUndefined();
+    expect(unconfigured.recipientFixedAt).toBeUndefined();
   });
 
   test('a claim let go (Clerk couldn’t say) leaves nothing recorded', async () => {
@@ -1018,6 +1283,7 @@ describe('where an app ticket’s reply may have gone is on its row exactly whil
     expect(row.status).toBe('settling');
     expect(row.sentAt).toBeUndefined();
     expect(row.recipientEmail).toBeUndefined();
+    expect(row.recipientFixedAt).toBeUndefined();
   });
 
   /**
@@ -1026,16 +1292,16 @@ describe('where an app ticket’s reply may have gone is on its row exactly whil
    * the email left. Then the watch, once no action could still be running.
    */
   const leavesAndDies = async (w: Awaited<ReturnType<typeof world>>, id: Id<'supportMessages'>) => {
-    let left: Sent | null = null;
-    beforeSend = (mail) => {
-      left = mail;
+    let left: { mail: Sent; row: Doc<'supportMessages'> } | null = null;
+    beforeSend = async (mail) => {
+      left = { mail, row: await rowOf(w, id) };
       return new Promise<void>(() => {});
     };
     void w.t.action(internal.support.sendReply, { messageId: id });
     await vi.waitFor(() => expect(left).not.toBeNull());
     vi.setSystemTime(Date.now() + SEND_ACTION_LIMIT_MS + 1);
     await w.t.mutation(internal.support.watchReply, { messageId: id, attempt: 1 });
-    return left as unknown as Sent;
+    return left as unknown as { mail: Sent; row: Doc<'supportMessages'> };
   };
 
   test.each([
@@ -1056,12 +1322,16 @@ describe('where an app ticket’s reply may have gone is on its row exactly whil
         body: 'Could you try again?',
       });
       vi.setSystemTime(out.sendAfter + 1);
-      const mail = await leavesAndDies(w, out.messageId);
+      const { mail, row: leaving } = await leavesAndDies(w, out.messageId);
       // It went to the address Clerk holds, never to what the mirror held.
       expect(mail.to).toBe(' Sam@Example.TEST');
       const row = await rowOf(w, out.messageId);
       expect(row).toMatchObject({ status: 'failed', failedWhy: 'outcomeUnknown' });
       expect(row.recipientEmail).toBe('sam@example.test');
+      // Fixed as the email left, and kept as that instant.
+      expect(leaving.recipientEmail).toBe('sam@example.test');
+      expect(leaving.recipientFixedAt).toBeGreaterThanOrEqual(out.sendAfter + 1);
+      expect(row.recipientFixedAt).toBe(leaving.recipientFixedAt);
 
       vi.setSystemTime(Date.now() + 60_000);
       await w.answer({
