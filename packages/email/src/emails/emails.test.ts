@@ -55,6 +55,19 @@ describe('notification emails', () => {
     expect(one.preview).toBe('Skaters posted on one lake within your range today.');
   });
 
+  it('count the whole digest when the email lists only part of it', () => {
+    const part = digestEmail({
+      stamp: 's',
+      lakes: [{ name: 'Mascoma Lake', href: 'h', reports: [{ who: 'Pat', time: '1:00 PM' }] }],
+      counts: { reports: 9, lakes: 7 },
+      latestUrl: 'l',
+      label: 'L',
+      links,
+    });
+    expect(part.subject).toBe('9 new reports near you across 7 lakes');
+    expect(part.preview).toBe('Skaters posted on seven lakes within your range today.');
+  });
+
   it('say a skate with no lake plainly, and leave out what isn’t known', () => {
     const e = skateDetectedEmail({ stamp: 's', started: 'Tue', reportUrl: 'r', label: 'L', links });
     expect(e.title).toBe('You recorded a skate. Add a report?');
@@ -120,7 +133,10 @@ describe('support emails', () => {
       expires: 'Fri, Jan 9',
       ttlDays: 1,
       downloadUrl: 'd',
+      answerable: false,
     });
+    expect(e.footer.text).toContain('Settings → Help');
+    expect(e.footer.text).not.toContain('Reply to this email');
     expect(e.meta).toEqual(['s', 'LINK VALID 1 DAY']);
     const facts = e.blocks.find((b) => b.kind === 'facts');
     expect(facts?.kind === 'facts' && facts.rows.length).toBe(2);

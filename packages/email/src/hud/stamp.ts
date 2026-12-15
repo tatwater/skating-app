@@ -5,6 +5,8 @@
  *   abbreviation, because the meta line is a record.
  * - {@link hudWhen}, a sentence's: `Mon, Dec 8, 6:12 pm`, because a person reads it.
  *
+ * - {@link hudDay}, a day alone: `Fri, Jan 9`.
+ *
  * Staff mail is written in New York's zone (`STAFF_TIME_ZONE`): staff read the console in it.
  */
 
@@ -47,4 +49,17 @@ export function hudWhen(ms: number, timeZone: string): string {
 export function hudClock(ms: number, timeZone: string): string {
   const p = parts(ms, timeZone, { hour: 'numeric', minute: '2-digit', hour12: true });
   return `${p.hour}:${p.minute} ${(p.dayPeriod ?? '').toLowerCase()}`;
+}
+
+/** A day alone, for a sentence: `Fri, Jan 9`. */
+export function hudDay(ms: number, timeZone: string): string {
+  const p = parts(ms, timeZone, { weekday: 'short', month: 'short', day: 'numeric' });
+  return `${p.weekday}, ${p.month} ${p.day}`;
+}
+
+/** A file's size as a person reads it: `4.2 MB`, `310 KB`, `12 B`. */
+export function hudBytes(bytes: number): string {
+  if (bytes < 1000) return `${Math.max(0, Math.round(bytes))} B`;
+  if (bytes < 1_000_000) return `${Math.round(bytes / 1000)} KB`;
+  return `${(bytes / 1_000_000).toFixed(1)} MB`;
 }

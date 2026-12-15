@@ -61,7 +61,29 @@ const DARK_RULES: Array<[string, string]> = (() => {
   ];
 })();
 
-/** The stylesheet: fonts, the color scheme, dark overrides, and the narrow-screen inset. */
+/**
+ * **On a phone** (at or under {@link PHONE} px): rows that sit side by side on a desktop stack, so a
+ * name never squeezes to a word a line, and the code's cells shrink to fit a 320 px screen. A client
+ * that ignores the media query keeps the desktop layout, which every block but the code still fits.
+ */
+export const PHONE = 480;
+
+/** The most photos a thumbs block shows; the rest are counted. */
+export const MAX_THUMBS = 3;
+const PHONE_RULES = [
+  '.gl-stack{display:block!important;width:auto!important;text-align:left!important}',
+  '.gl-inl{display:inline-block!important;width:auto!important;text-align:left!important;padding-right:12px!important}',
+  '.gl-split-l{padding-right:0!important}',
+  '.gl-eom{padding-top:6px!important}',
+  '.gl-mark{white-space:normal!important}',
+  '.gl-split-r{padding-left:0!important;padding-top:16px!important}',
+  '.gl-digit{width:34px!important;height:46px!important;line-height:46px!important;font-size:24px!important}',
+  '.gl-dgap{padding-right:5px!important}',
+  '.gl-thumb{width:68px!important;height:47px!important}',
+  '.gl-dgap3{padding-right:12px!important}',
+].join('');
+
+/** The stylesheet: fonts, the color scheme, dark overrides, and the narrow-screen rules. */
 export function hudStyles(assets: HudAssets): string {
   const dark = DARK_RULES.map(([sel, decl]) => `${sel}{${decl}}`).join('');
   return [
@@ -70,6 +92,7 @@ export function hudStyles(assets: HudAssets): string {
     ':root{color-scheme:light dark;supported-color-schemes:light dark;}',
     `@media (prefers-color-scheme: dark){${dark}}`,
     '@media (max-width:620px){.gl-inset{padding-left:20px!important;padding-right:20px!important}}',
+    `@media (max-width:${PHONE}px){${PHONE_RULES}}`,
   ].join('');
 }
 
@@ -283,8 +306,8 @@ function Meta({ spec }: { spec: HudSpec }) {
       <p className="gl-fg3" style={mono(10, 16, { color: P.fg3, letterSpacing: '0.06em' })}>
         {items.map((item, i) => (
           <span key={`${i}-${item}`}>
-            {i > 0 ? <span>&nbsp;&nbsp;&nbsp;</span> : null}
-            {item}
+            {i > 0 ? '\u00a0\u00a0 ' : null}
+            <span style={{ whiteSpace: 'nowrap' }}>{item}</span>
           </span>
         ))}
       </p>
@@ -618,12 +641,19 @@ function Block({ block }: { block: HudBlock }) {
               {[...block.digits].map((d, i, all) => (
                 <td
                   key={`${i}-${d}`}
+                  className={
+                    i === all.length - 1
+                      ? undefined
+                      : i === 2 && all.length === 6
+                        ? 'gl-dgap3'
+                        : 'gl-dgap'
+                  }
                   style={{
                     paddingRight: i === all.length - 1 ? 0 : i === 2 && all.length === 6 ? 18 : 8,
                   }}
                 >
                   <div
-                    className="gl-panel gl-line gl-fg"
+                    className="gl-panel gl-line gl-fg gl-digit"
                     style={mono(30, 58, {
                       width: 46,
                       height: 58,
@@ -676,14 +706,22 @@ function Block({ block }: { block: HudBlock }) {
       return block.split && block.rows.length > 1 ? (
         <Table>
           <tr>
-            <td width="50%" style={{ width: '50%', verticalAlign: 'top', paddingRight: 12 }}>
+            <td
+              width="50%"
+              className="gl-stack gl-split-l"
+              style={{ width: '50%', verticalAlign: 'top', paddingRight: 12 }}
+            >
               <Rows
                 columns={block.columns}
                 rows={block.rows.slice(0, Math.ceil(block.rows.length / 2))}
                 from={1}
               />
             </td>
-            <td width="50%" style={{ width: '50%', verticalAlign: 'top', paddingLeft: 12 }}>
+            <td
+              width="50%"
+              className="gl-stack gl-split-r"
+              style={{ width: '50%', verticalAlign: 'top', paddingLeft: 12 }}
+            >
               <Rows
                 columns={block.columns}
                 rows={block.rows.slice(Math.ceil(block.rows.length / 2))}
@@ -700,7 +738,7 @@ function Block({ block }: { block: HudBlock }) {
         <Panel rule="ice">
           <Table>
             <tr>
-              <td className="gl-fg1" style={sans(14, 20, { color: P.fg1 })}>
+              <td className="gl-fg1 gl-stack" style={sans(14, 20, { color: P.fg1 })}>
                 {block.who}
                 {block.where ? (
                   <span className="gl-fg3" style={{ color: P.fg3 }}>
@@ -709,7 +747,7 @@ function Block({ block }: { block: HudBlock }) {
                   </span>
                 ) : null}
               </td>
-              <td align="right" style={{ whiteSpace: 'nowrap' }}>
+              <td align="right" className="gl-stack" style={{ whiteSpace: 'nowrap' }}>
                 <span
                   className="gl-fg3"
                   style={mono(10, 20, { color: P.fg3, letterSpacing: '0.06em' })}
@@ -785,7 +823,7 @@ function Block({ block }: { block: HudBlock }) {
                 <Table style={{ marginTop: 6 }}>
                   {lake.reports.map((r, i) => (
                     <tr key={`r${i}`}>
-                      <td className="gl-fg1" style={sans(14, 26, { color: P.fg1 })}>
+                      <td className="gl-fg1 gl-stack" style={sans(14, 26, { color: P.fg1 })}>
                         {r.who}
                         {r.where ? (
                           <span className="gl-fg3" style={{ color: P.fg3 }}>
@@ -797,7 +835,7 @@ function Block({ block }: { block: HudBlock }) {
                       <td
                         align="right"
                         width={78}
-                        className="gl-fg3"
+                        className="gl-fg3 gl-inl"
                         style={mono(10.5, 26, {
                           color: P.fg3,
                           letterSpacing: '0.04em',
@@ -807,7 +845,7 @@ function Block({ block }: { block: HudBlock }) {
                       >
                         {r.time}
                       </td>
-                      <td align="right" width={64} style={{ width: 64 }}>
+                      <td align="right" width={64} className="gl-inl" style={{ width: 64 }}>
                         {r.rating ? <Rating text={r.rating} /> : null}
                       </td>
                     </tr>
@@ -935,18 +973,22 @@ function Block({ block }: { block: HudBlock }) {
           ) : null}
         </>
       );
-    case 'thumbs':
+    case 'thumbs': {
+      // Three across at most, on any screen: the rest are counted in the "+N".
+      const shown = block.items.slice(0, MAX_THUMBS);
+      const more = (block.more ?? 0) + block.items.length - shown.length;
       return (
         <table role="presentation" cellPadding={0} cellSpacing={0} border={0}>
           <tbody>
             <tr>
-              {block.items.map((t, i) => (
+              {shown.map((t) => (
                 <td key={`t${t.n}`} style={{ paddingRight: 8, verticalAlign: 'top' }}>
                   <img
                     src={t.src}
                     alt={t.alt}
                     width={160}
                     height={110}
+                    className="gl-thumb"
                     style={{
                       display: 'block',
                       border: 0,
@@ -958,13 +1000,12 @@ function Block({ block }: { block: HudBlock }) {
                   <p className="gl-fg3" style={mono(9.5, 16, { color: P.fg3, paddingTop: 4 })}>
                     {String(t.n).padStart(2, '0')}
                   </p>
-                  {i === block.items.length - 1 ? null : null}
                 </td>
               ))}
-              {block.more ? (
+              {more > 0 ? (
                 <td style={{ verticalAlign: 'middle' }}>
                   <p className="gl-fg3" style={mono(11, 16, { color: P.fg3 })}>
-                    +{block.more}
+                    +{more}
                   </p>
                 </td>
               ) : null}
@@ -972,13 +1013,16 @@ function Block({ block }: { block: HudBlock }) {
           </tbody>
         </table>
       );
+    }
     case 'chips':
       return (
         <p style={sans(13, 26)}>
           <span className="gl-fg3" style={{ ...label, paddingRight: 10 }}>
             {block.label}
           </span>
-          {block.items.map((c, i) => (
+          {block.items.map((c, i) => [
+            // A space between chips, so a row of them wraps on a narrow screen.
+            ' ',
             <span
               key={`${i}-${c}`}
               className="gl-fg1 gl-line"
@@ -993,8 +1037,8 @@ function Block({ block }: { block: HudBlock }) {
               })}
             >
               {c}
-            </span>
-          ))}
+            </span>,
+          ])}
         </p>
       );
   }
@@ -1054,14 +1098,21 @@ function Footer({ spec }: { spec: HudSpec }) {
         </p>
         <Table style={{ marginTop: 12 }}>
           <tr>
-            <td className="gl-fg3" style={mono(10, 14, { color: P.fg3, letterSpacing: '0.08em' })}>
+            <td
+              className="gl-fg3 gl-stack gl-mark"
+              style={mono(10, 14, { color: P.fg3, letterSpacing: '0.08em', whiteSpace: 'nowrap' })}
+            >
               {spec.dev ? devMark(spec.dev.host) : (footer.mark ?? DEFAULT_MARK)}
             </td>
             {spec.variant === 'light' ? null : (
               <td
                 align="right"
-                className="gl-fg3"
-                style={mono(10, 14, { color: P.fg3, letterSpacing: '0.08em' })}
+                className="gl-fg3 gl-stack gl-eom"
+                style={mono(10, 14, {
+                  color: P.fg3,
+                  letterSpacing: '0.08em',
+                  whiteSpace: 'nowrap',
+                })}
               >
                 END OF MESSAGE ■
               </td>

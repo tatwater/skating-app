@@ -69,8 +69,9 @@ can't, the senders render in a `"use node"` action and nothing else changes.
 ## §3 — The send log and the REF
 
 - **One table for mail a person gets** (`sentEmails`): kind, recipient profile (or none), the
-  Resend id, when, and the outcome. The REF is a short code made from the row's id. Staff mail keeps
-  its existing `staffEmails` record, which gains the same REF.
+  Resend id, when, and the outcome. The REF is a short random code (`XXXX-XXXX`, hex), minted
+  before the render so the email and its row carry the same one. Staff mail keeps its existing
+  `staffEmails` record, which gains the same REF.
 - **The REF** appears in the meta row, goes to Resend as a tag, and is searchable in the console:
   a REF box on Machinery › Notifications, which finds the row and links to the person or ticket.
 - The log stores no body and no address, only what the row needs to be found (D443).
@@ -103,8 +104,17 @@ Each sender keeps its own logic and hands the library data:
   keyed by Clerk's email id as Resend's idempotency key (Clerk retries until it gets a 2xx).
 - Our templates: sign-in code, sign-up code, new-address code, email changed (to the old address)
   and account locked. If Clerk's payload can't tell sign-in from sign-up, one code email serves both.
-- Clerk's delivery is switched off per template on dev, after a second account proves the path;
-  *Sign in from new device* is switched off. Clerk's delivery stays the documented fallback.
+- **Clerk is left alone until the cutover** (agreed with the B07 thread, founder 2026-12-15), with one
+  exception: the dev instance gets the `email.created` subscription early, with Clerk's own delivery
+  still on, so a second test account proves the path end to end (it gets two emails per sign-in
+  meanwhile). Turning Clerk's delivery off per template, *Sign in from new device* off, and the prod
+  side all happen at the cutover. Clerk's delivery stays the documented fallback.
+- **Which Clerk emails become ours:** `verification_code` (one Clerk template: sign-in, sign-up and
+  new-address codes), `primary_email_address_changed` and `account_locked`. `new_device_sign_in` is
+  switched off, not replaced. Every other template stays on Clerk's delivery; none of them can fire
+  while sign-in is email-code only.
+- **No tracking in sign-in mail:** no open pixel and no rewritten links; Resend's open and click
+  tracking stay off on `skate.report`, the domain the codes send from.
 - The code emails count against Resend's quota like any other, so the Cost Ledger shows Resend's
   own running totals (read from its response headers) beside our count, as B07 §8 planned.
 
@@ -165,3 +175,41 @@ working. A request to delete someone's messages is honored by address.
 3. **B08-3** — the group bridge and its archive (§8, §9).
 
 Each is expected under the 5,000-line guide.
+
+## §13 — What B08-1 found
+
+- **The render runs in Convex's default runtime.** §2's proof passed on a throwaway local backend
+  (2026-12-15): `renderForSend` in a plain `internalAction` returned the HTML and the text, so no
+  sender needs `"use node"`.
+- **React Email's `Body` paints its background on an inner cell**, which left a gray page around
+  the card in dark mode. The layout writes its own `<body>` and wrapper table instead.
+- **The REF is random, not made from the row's id.** A person's row is written after Resend
+  answers, and the code has to be in the email before it goes. `mintRefCode` (core) makes it,
+  `XXXX-XXXX` hex, and the send passes it to the row. Staff mail stores it on `staffEmails.refCode`.
+- **Jobs queued before the deploy still send.** Operator alerts still take the old
+  `subject`/`heading`/`lines`/`blocks` arguments, the terms copy its rendered `{subject, html, text}`,
+  and the export's `markEmailed` a call with no send facts. A queued job sends what it was given,
+  without a REF.
+- **Mail from Support answers to support.** The terms copy and the data export now carry the support
+  inbound address as reply-to when replies are read there (`answersComeBackIn`), so the footer's
+  "Reply to this email" is true; otherwise their footer says to write from Settings → Help.
+- **Times.** A skater's email tells time in their device's zone (`profiles.timezone`), else the
+  digest's pilot default (New York). Staff mail is always in New York's zone.
+- **The notification detail is its own read.** A batch can hold 200 digests, and reading each one's
+  reports inside `loadForDelivery` would pass Convex's per-transaction query limit. The action asks
+  `loadEmailDetails` for ten email-due rows at a time; one chunk's failure fails only those emails.
+- **The digest shows up to 6 lakes and 5 reports per lake**, posted in the 24 hours before it, from
+  each lake's 12 newest visible reports, never the reader's own, a blocked author's, or a seed
+  person's. The subject counts the whole digest. The range in miles isn't on the meta line: profiles
+  store drive minutes, not miles.
+- **An email with nothing left to say isn't sent.** A row whose payload can't be read, or a digest
+  whose every report has gone, sends nothing and stays unstamped. The old renderer mailed "an older
+  notification that can no longer be shown".
+- **Where the build differs from the mocks:** the lock-check email gives counts, not names (the run
+  keeps none); the digest's lede says "within your range today", not "since this morning"; the safety
+  ticket shows the REF where the mock showed a ticket id. A bounty's `nearby` reason waits for B08-2.
+- **The REF box** on Machinery › Notifications is admin-only (`machinery.read`, as the page's other
+  reads). A person's email links to their console page by a plain "Open their page", with no name,
+  since the lookup returns none.
+- **Copy for the copy pass:** the moderator-decision emails other than "lake added" (their channels,
+  ledes and footer reasons) and the REF box's words were written in the build, not mocked.

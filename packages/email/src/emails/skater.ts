@@ -54,12 +54,17 @@ export function digestEmail(input: {
   /** The reader's digest range, in miles, for the meta line; absent when it isn't known. */
   rangeMiles?: number;
   lakes: HudLake[];
+  /**
+   * The digest's whole size, when the email lists only part of it (a sender caps the reports per
+   * lake and the lakes shown): the subject and the lede count these, not the rows drawn.
+   */
+  counts?: { reports: number; lakes: number };
   latestUrl: string;
   label: string;
   links: NotificationLinks;
 }): Content {
-  const n = input.lakes.reduce((sum, l) => sum + l.reports.length, 0);
-  const k = input.lakes.length;
+  const n = input.counts?.reports ?? input.lakes.reduce((sum, l) => sum + l.reports.length, 0);
+  const k = input.counts?.lakes ?? input.lakes.length;
   const reports = `${n} new ${n === 1 ? 'report' : 'reports'} near you`;
   const subject =
     k === 1 ? `${reports} on ${input.lakes[0]?.name ?? 'a lake'}` : `${reports} across ${k} lakes`;

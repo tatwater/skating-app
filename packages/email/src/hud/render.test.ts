@@ -222,3 +222,30 @@ describe('the light variant’s blocks', () => {
     expect(r.html).toContain(`2px solid ${LIGHT.bad}`);
   });
 });
+
+describe('on a phone', () => {
+  it('shows three photos at most, counting the rest, and spaces the chips so they wrap', async () => {
+    const items = [1, 2, 3, 4, 5].map((n) => ({ n, src: `https://x.test/${n}.jpg`, alt: `P${n}` }));
+    const { html, text } = await renderHud(
+      {
+        subject: 's',
+        preview: 'p',
+        channel: 'C',
+        meta: [],
+        title: 't',
+        blocks: [
+          { kind: 'thumbs', items, more: 1 },
+          { kind: 'chips', label: 'Seen', items: ['Black ice', 'Snow'] },
+        ],
+        footer: { text: 'f' },
+      },
+      { base: 'https://x.test' },
+    );
+    expect(html).toContain('https://x.test/3.jpg');
+    expect(html).not.toContain('https://x.test/4.jpg');
+    expect(html).toMatch(/\+(<!-- -->)?3/);
+    expect(html).toMatch(/<\/span> <span[^>]*>Snow/);
+    expect(text).toContain('[05] P5');
+    expect(html).toContain('@media (max-width:480px){');
+  });
+});

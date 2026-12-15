@@ -7,6 +7,13 @@ import type { HudBlock, HudSpec, HudTermsSection } from '../hud/spec';
 
 type Content = Omit<HudSpec, 'ref' | 'dev'>;
 
+/** How to ask us something, under an email from Support: by reply when that reaches us, else the app. */
+function askUs(answerable = true): string {
+  return answerable
+    ? "Reply to this email and we'll be in touch."
+    : 'Write to us from the app: Settings → Help.';
+}
+
 // ── The data export ─────────────────────────────────────────────────────────────────────────────
 
 export function dataExportEmail(input: {
@@ -19,6 +26,8 @@ export function dataExportEmail(input: {
   /** "gli-data-2026-12-10.zip · 4.2 MB", when known. */
   file?: string;
   downloadUrl: string;
+  /** Whether a reply to this email reaches us (support email in is on): the footer says how to ask. */
+  answerable?: boolean;
 }): Content {
   const days = `${input.ttlDays} ${input.ttlDays === 1 ? 'day' : 'days'}`;
   const text = "Everything you've put into Gli, bundled into one file you can keep.";
@@ -45,7 +54,7 @@ export function dataExportEmail(input: {
       },
     ],
     footer: {
-      text: "You asked for this in Gli's settings. Questions about your data? Reply to this email and we'll be in touch.",
+      text: `You asked for this in Gli's settings. Questions about your data? ${askUs(input.answerable)}`,
     },
   };
 }
@@ -58,6 +67,8 @@ export function termsCopyEmail(input: {
   stamp: string;
   version: string;
   sections: HudTermsSection[];
+  /** Whether a reply to this email reaches us (support email in is on): the footer says how to ask. */
+  answerable?: boolean;
 }): Content {
   const text = 'Here are the Terms of Use you accepted in Gli, word for word, so you have them.';
   return {
@@ -71,7 +82,7 @@ export function termsCopyEmail(input: {
       { kind: 'terms', sections: input.sections },
     ],
     footer: {
-      text: "You get this because you accepted these terms in Gli. Questions about them? Reply to this email and we'll be in touch.",
+      text: `You get this because you accepted these terms in Gli. Questions about them? ${askUs(input.answerable)}`,
     },
   };
 }
