@@ -106,16 +106,26 @@ export function supportReplyEmail(input: {
   theirs?: { text: string; stamp: string; inApp: boolean };
   answerable: boolean;
 }): Content {
-  const paragraphs = input.body
+  const typed = input.body
     .trim()
     .split(/\n{2,}/)
     .map((p) => p.trim())
     .filter((p) => p.length > 0);
+  // Their sign-off (founder, 2026-12-15): the console closes a reply with the staffer's first name,
+  // theirs to edit. A last paragraph that is just that name is drawn as the letter's sign-off; any
+  // other closing stays a paragraph, as typed.
+  const last = typed.at(-1);
+  const signed =
+    typed.length > 1 &&
+    last !== undefined &&
+    input.staffName !== undefined &&
+    last.toLowerCase() === input.staffName.toLowerCase();
+  const paragraphs = signed ? typed.slice(0, -1) : typed;
   // No heading (founder, 2026-12-15): the email opens on the staffer's own words, as a letter does.
   // Who it's from is the sender's name and their own sign-off; the name only fills an empty preview.
   const from = input.staffName ? `A reply from ${input.staffName}` : 'A reply from Gli support';
   const blocks: HudBlock[] = [
-    { kind: 'letter', paragraphs },
+    { kind: 'letter', paragraphs, ...(signed && last !== undefined ? { signoff: last } : {}) },
     ...(input.theirs
       ? [
           {

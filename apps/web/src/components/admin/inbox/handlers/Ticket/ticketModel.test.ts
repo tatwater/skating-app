@@ -60,8 +60,11 @@ import {
   leversOf,
   peopleTarget,
   type ReplyStatus,
+  replyRoom,
   replyState,
   replyStateWords,
+  signedReply,
+  signoffOf,
   type TicketItem,
   threadOf,
   ticketLine,
@@ -609,5 +612,19 @@ describe('an emailed message', () => {
         return body.replace(/\s+/gu, '') === `${fresh}${quoted}`.replace(/\s+/gu, '');
       }),
     );
+  });
+});
+
+describe('a reply’s sign-off', () => {
+  it('is the staffer’s edit, else their first name; sent as its own last paragraph', () => {
+    const item = { replySignoff: 'Teagan' } as TicketItem;
+    expect(signoffOf({ signoff: null }, item)).toBe('Teagan');
+    expect(signoffOf({ signoff: '  Teagan and the team ' }, item)).toBe('Teagan and the team');
+    expect(signoffOf({ signoff: '' }, item)).toBe('');
+    expect(signoffOf({ signoff: null }, { replySignoff: null } as TicketItem)).toBe('');
+    expect(signedReply('Hi', 'Teagan')).toBe('Hi\n\nTeagan');
+    expect(signedReply('Hi', '')).toBe('Hi');
+    expect(replyRoom(100, 'Teagan')).toBe(92);
+    expect(replyRoom(100, '')).toBe(100);
   });
 });

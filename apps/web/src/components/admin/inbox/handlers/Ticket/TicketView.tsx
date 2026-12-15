@@ -55,9 +55,12 @@ import {
   headAge,
   headTitle,
   leversOf,
+  MAX_SIGNOFF_LENGTH,
   peopleTarget,
+  replyRoom,
   replyState,
   replyStateWords,
+  signoffOf,
   type ThreadEntry,
   type TicketItem,
   type TicketMessage,
@@ -113,6 +116,8 @@ export type TicketViewProps = {
   draft: TicketDraft;
   onDraftText: (text: string) => void;
   onDraftMode: (mode: DockMode) => void;
+  /** The reply's sign-off, as the staffer edits it. */
+  onDraftSignoff: (signoff: string) => void;
   onReply: (text: string) => void;
   onNote: (text: string) => void;
   onResolve: () => void;
@@ -392,6 +397,7 @@ function Dock({
   draft,
   onDraftText,
   onDraftMode,
+  onDraftSignoff,
   onReply,
   onNote,
   pending,
@@ -404,6 +410,9 @@ function Dock({
   const emailed = item.ticket.email != null;
   const automated = automatedSenderShown(item);
   const address = dockAddress(item);
+  const signoff = signoffOf(draft, item);
+  // The field's cap leaves room for the sign-off, so the two together are the server's.
+  const replyMax = replyRoom(MAX_SUPPORT_REPLY_LENGTH, signoff);
   // What to know before sending: email proves nothing (an emailed ticket's), and a sender that looks
   // automated (an emailed ticket's newest email an auto-reply) — said above Send, which still sends.
   const notices = emailed ? (
@@ -450,9 +459,15 @@ function Dock({
                 {W.sentFrom(from)} {answersWords(item)}
               </>
             ),
+          signoff: {
+            label: W.signoffLabel,
+            value: draft.signoff ?? item.replySignoff ?? '',
+            onChange: onDraftSignoff,
+            max: MAX_SIGNOFF_LENGTH,
+          },
           send: W.sendReply,
-          max: MAX_SUPPORT_REPLY_LENGTH,
-          tooLong: (n) => W.tooLong(MAX_SUPPORT_REPLY_LENGTH, n, W.replyNoun),
+          max: replyMax,
+          tooLong: (n) => W.tooLong(replyMax, n, W.replyNoun),
         }
       : {
           id: 'note',

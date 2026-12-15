@@ -72,7 +72,7 @@ const MOD = modKey() === 'Meta' ? { metaKey: true } : { ctrlKey: true };
 
 function View({
   item,
-  draft = { text: '', mode: 'reply', sending: false },
+  draft = { text: '', mode: 'reply', signoff: null, sending: false },
   ...over
 }: Partial<TicketViewProps> & { item: TicketItem; draft?: TicketDraft }) {
   const pane = useRef<HTMLElement | null>(null);
@@ -96,6 +96,7 @@ function View({
           draft={draft}
           onDraftText={() => {}}
           onDraftMode={() => {}}
+          onDraftSignoff={() => {}}
           onReply={() => {}}
           onNote={() => {}}
           onResolve={() => {}}
@@ -307,13 +308,15 @@ describe('the levers, from can alone', () => {
   it('says a refusal once in place, never as a button', () => {
     const { container } = draw({ item: OWN_TICKET });
     expect(slots(container, 'ticket-refusal')).toHaveLength(1);
-    expect(within(container).queryByRole('textbox')).toBeNull();
+    expect(within(container).queryByRole('textbox', { name: /^Your (reply|note)$/ })).toBeNull();
     expect(within(container).queryByRole('toolbar')).toBeNull();
   });
 
   it('draws the dock without Resolve where only resolve is refused', () => {
     const { container } = draw({ item: NO_RESOLVE });
-    expect(within(container).getByRole('textbox')).toBeInTheDocument();
+    expect(
+      within(container).getByRole('textbox', { name: /^Your (reply|note)$/ }),
+    ).toBeInTheDocument();
     expect(within(container).queryByRole('button', { name: /Resolve/ })).toBeNull();
     expect(slots(container, 'ticket-refusal')[0]).toHaveTextContent('Requires the support role');
   });
@@ -333,7 +336,10 @@ describe('the dock', () => {
     );
     expect(slots(reply.container, 'reply-dock-to')[0]).toHaveTextContent('To Rob Tremblay');
     reply.unmount();
-    const note = draw({ item: ROB_APPEAL, draft: { text: '', mode: 'note', sending: false } });
+    const note = draw({
+      item: ROB_APPEAL,
+      draft: { text: '', mode: 'note', signoff: null, sending: false },
+    });
     expect(slots(note.container, 'reply-dock-foot')[0]).toHaveTextContent(
       'Seen only by staff who answer support.',
     );
@@ -365,22 +371,24 @@ describe('the dock', () => {
 
   it('takes each mode’s cap from core, and says words past it in place, the send held', () => {
     const reply = draw({ item: ROB_APPEAL });
-    expect(within(reply.container).getByRole('textbox')).toHaveAttribute(
+    expect(
+      within(reply.container).getByRole('textbox', { name: /^Your (reply|note)$/ }),
+    ).toHaveAttribute(
       'maxlength',
-      String(MAX_SUPPORT_REPLY_LENGTH),
+      // Less the sign-off and its blank line: the two together are the server's cap.
+      String(MAX_SUPPORT_REPLY_LENGTH - 'Teagan'.length - 2),
     );
     reply.unmount();
     const onNote = vi.fn();
     const long = 'x'.repeat(MAX_SUPPORT_NOTE_LENGTH + 5);
     const note = draw({
       item: ROB_APPEAL,
-      draft: { text: long, mode: 'note', sending: false },
+      draft: { text: long, mode: 'note', signoff: null, sending: false },
       onNote,
     });
-    expect(within(note.container).getByRole('textbox')).toHaveAttribute(
-      'maxlength',
-      String(MAX_SUPPORT_NOTE_LENGTH),
-    );
+    expect(
+      within(note.container).getByRole('textbox', { name: /^Your (reply|note)$/ }),
+    ).toHaveAttribute('maxlength', String(MAX_SUPPORT_NOTE_LENGTH));
     expect(slots(note.container, 'reply-dock-check')[0]).toHaveTextContent(
       'A note holds 2,000 characters · this one is 2,005.',
     );
@@ -394,7 +402,7 @@ describe('the dock', () => {
     const onReply = vi.fn();
     const { container } = draw({
       item: ROB_APPEAL,
-      draft: { text: ' Hi ', mode: 'reply', sending: false },
+      draft: { text: ' Hi ', mode: 'reply', signoff: null, sending: false },
       onReply,
     });
     const resolve = within(container).getByRole('button', { name: /Resolve/ });
@@ -402,7 +410,7 @@ describe('the dock', () => {
     fireEvent.keyDown(resolve, { key: 'Enter', code: 'Enter', ...MOD });
     await act(async () => {});
     expect(onReply).not.toHaveBeenCalled();
-    const field = within(container).getByRole('textbox');
+    const field = within(container).getByRole('textbox', { name: /^Your (reply|note)$/ });
     field.focus();
     fireEvent.keyDown(field, { key: 'Enter', code: 'Enter', ...MOD });
     await act(async () => {});
@@ -413,16 +421,40 @@ describe('the dock', () => {
     const onReply = vi.fn();
     const { container } = draw({
       item: ROB_APPEAL,
-      draft: { text: 'Hi', mode: 'reply', sending: false },
+      draft: { text: 'Hi', mode: 'reply', signoff: null, sending: false },
       onReply,
       pending: 'reply',
     });
-    const field = within(container).getByRole('textbox');
+    const field = within(container).getByRole('textbox', { name: /^Your (reply|note)$/ });
     expect(field).toHaveAttribute('readonly');
     field.focus();
     fireEvent.keyDown(field, { key: 'Enter', code: 'Enter', ...MOD });
     await act(async () => {});
     expect(onReply).not.toHaveBeenCalled();
+  });
+
+  it('closes a reply with the staffer’s first name, theirs to edit; a note has no sign-off', () => {
+    const onDraftSignoff = vi.fn();
+    const { container } = draw({ item: ROB_APPEAL, onDraftSignoff });
+    const signed = within(container).getByRole('textbox', { name: 'Signed' });
+    expect(signed).toHaveValue('Teagan');
+    fireEvent.change(signed, { target: { value: 'Teagan and the Gli team' } });
+    expect(onDraftSignoff).toHaveBeenCalledWith('Teagan and the Gli team');
+    // The field leaves room for it: the two together are the server's cap.
+    expect(within(container).getByRole('textbox', { name: 'Your reply' })).toHaveAttribute(
+      'maxlength',
+      String(MAX_SUPPORT_REPLY_LENGTH - 'Teagan'.length - 2),
+    );
+    const edited = draw({
+      item: ROB_APPEAL,
+      draft: { text: '', mode: 'reply', signoff: '', sending: false },
+    });
+    expect(within(edited.container).getByRole('textbox', { name: 'Signed' })).toHaveValue('');
+    const note = draw({
+      item: ROB_APPEAL,
+      draft: { text: '', mode: 'note', signoff: null, sending: false },
+    });
+    expect(within(note.container).queryByRole('textbox', { name: 'Signed' })).toBeNull();
   });
 
   it('wraps long words rather than pushing the pane sideways', () => {
@@ -551,7 +583,7 @@ describe('an emailed ticket', () => {
     const onReply = vi.fn();
     const { container } = draw({
       item: EMAILED_AUTOMATED,
-      draft: { text: 'Thanks.', mode: 'reply', sending: false },
+      draft: { text: 'Thanks.', mode: 'reply', signoff: null, sending: false },
       onReply,
     });
     const notices = must(slots(container, 'reply-dock-notices')[0]);

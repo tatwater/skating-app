@@ -186,6 +186,30 @@ describe('support emails', () => {
     });
     expect(emptySigned.preview).toBe('A reply from Sam');
   });
+
+  it('draws a closing line that is just the staffer’s name as the letter’s sign-off', () => {
+    const reply = (body: string, staffName?: string) =>
+      supportReplyEmail({
+        stamp: 's',
+        subject: 'x',
+        body,
+        answerable: true,
+        ...(staffName !== undefined ? { staffName } : {}),
+      }).blocks[0];
+    expect(reply('Hi Pat,\n\nFixed.\n\nSam', 'Sam')).toEqual({
+      kind: 'letter',
+      paragraphs: ['Hi Pat,', 'Fixed.'],
+      signoff: 'Sam',
+    });
+    // Any case; an edited closing stays a paragraph; a reply that is only the name keeps it.
+    expect(reply('Fixed.\n\nsam', 'Sam')).toMatchObject({ signoff: 'sam' });
+    expect(reply('Fixed.\n\nSam and the Gli team', 'Sam')).toEqual({
+      kind: 'letter',
+      paragraphs: ['Fixed.', 'Sam and the Gli team'],
+    });
+    expect(reply('Sam', 'Sam')).toEqual({ kind: 'letter', paragraphs: ['Sam'] });
+    expect(reply('Fixed.\n\nSam')).toEqual({ kind: 'letter', paragraphs: ['Fixed.', 'Sam'] });
+  });
 });
 
 describe('auth emails', () => {

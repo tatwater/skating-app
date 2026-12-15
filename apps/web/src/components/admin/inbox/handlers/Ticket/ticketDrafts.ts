@@ -20,19 +20,29 @@ import type { DockMode } from './ticketModel';
  * Kept for the page's life, in memory: a ticket's words are PII (D37), so nothing is written to storage.
  */
 
-export type TicketDraft = { text: string; mode: DockMode; sending: boolean };
+/**
+ * `signoff` is the reply's closing as the staffer edited it; `null` until they do, when the dock
+ * offers their first name (founder, 2026-12-15). An empty string is a sign-off they cleared.
+ */
+export type TicketDraft = {
+  text: string;
+  mode: DockMode;
+  signoff: string | null;
+  sending: boolean;
+};
 
 type Entry = {
   text: string;
   mode: DockMode;
+  signoff: string | null;
   /** The words out, trimmed, while a send is out. */
   out: string | null;
-  /** The last press's words, mode and key, kept for a retry of the same press. */
+  /** The last press's words as sent (with their sign-off), mode and key, kept for a retry of it. */
   attempt: { text: string; mode: DockMode; key: string } | null;
 };
 
-const EMPTY: TicketDraft = { text: '', mode: 'reply', sending: false };
-const BLANK: Entry = { text: '', mode: 'reply', out: null, attempt: null };
+const EMPTY: TicketDraft = { text: '', mode: 'reply', signoff: null, sending: false };
+const BLANK: Entry = { text: '', mode: 'reply', signoff: null, out: null, attempt: null };
 
 const entries = new Map<string, Entry>();
 /** One stable snapshot per entry, so `useSyncExternalStore` sees a change only on a write. */
@@ -45,12 +55,23 @@ function subscribe(listener: () => void): () => void {
 }
 
 function set(key: string, next: Entry): void {
-  if (next.text === '' && next.mode === BLANK.mode && next.out === null && next.attempt === null) {
+  if (
+    next.text === '' &&
+    next.mode === BLANK.mode &&
+    next.signoff === null &&
+    next.out === null &&
+    next.attempt === null
+  ) {
     entries.delete(key);
     views.delete(key);
   } else {
     entries.set(key, next);
-    views.set(key, { text: next.text, mode: next.mode, sending: next.out !== null });
+    views.set(key, {
+      text: next.text,
+      mode: next.mode,
+      signoff: next.signoff,
+      sending: next.out !== null,
+    });
   }
   for (const l of listeners) l();
 }
@@ -65,8 +86,12 @@ export function useTicketDraft(key: string): {
   draft: TicketDraft;
   setText: (text: string) => void;
   setMode: (mode: DockMode) => void;
-  /** The press's key, or `null` while a send for this ticket is already out (nothing is sent). */
-  beginSend: (mode: DockMode, text: string) => string | null;
+  setSignoff: (signoff: string) => void;
+  /**
+   * The press's key, or `null` while a send for this ticket is already out (nothing is sent).
+   * `text` is the field's words (cleared once they land); `body`, what goes — with its sign-off.
+   */
+  beginSend: (mode: DockMode, text: string, body?: string) => string | null;
   /** The send answered: landed, its words cleared (only if unchanged); else kept, with its key. */
   endSend: (landed: boolean) => void;
 } {
@@ -83,14 +108,18 @@ export function useTicketDraft(key: string): {
     (mode: DockMode) => set(key, { ...(entries.get(key) ?? BLANK), mode }),
     [key],
   );
+  const setSignoff = useCallback(
+    (signoff: string) => set(key, { ...(entries.get(key) ?? BLANK), signoff }),
+    [key],
+  );
   const beginSend = useCallback(
-    (mode: DockMode, text: string): string | null => {
+    (mode: DockMode, text: string, body: string = text): string | null => {
       const entry = entries.get(key) ?? BLANK;
       if (entry.out !== null) return null;
       const again = entry.attempt;
       const clientKey =
-        again !== null && again.text === text && again.mode === mode ? again.key : newKey();
-      set(key, { ...entry, out: text, attempt: { text, mode, key: clientKey } });
+        again !== null && again.text === body && again.mode === mode ? again.key : newKey();
+      set(key, { ...entry, out: text, attempt: { text: body, mode, key: clientKey } });
       return clientKey;
     },
     [key],
@@ -113,7 +142,7 @@ export function useTicketDraft(key: string): {
     },
     [key],
   );
-  return { draft, setText, setMode, beginSend, endSend };
+  return { draft, setText, setMode, setSignoff, beginSend, endSend };
 }
 
 /** Every draft forgotten: on sign-out, a change of person, and between tests and stories. */

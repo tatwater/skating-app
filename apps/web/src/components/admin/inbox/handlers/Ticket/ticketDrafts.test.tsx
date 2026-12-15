@@ -66,6 +66,28 @@ describe('the ticket’s send bracket', () => {
     act(() => d.result.current.endSend(false));
     expect(d.result.current.beginSend('note', 'Retry me')).not.toBe(k3);
   });
+
+  it('keeps a reply’s sign-off by ticket; a landed send clears the field’s words, never the sign-off', () => {
+    const d = renderHook(() => useTicketDraft('t1'));
+    expect(d.result.current.draft.signoff).toBeNull();
+    act(() => d.result.current.setSignoff('Teagan and the Gli team'));
+    act(() => d.result.current.setText('Hi'));
+    let k1: string | null = null;
+    act(() => {
+      k1 = d.result.current.beginSend('reply', 'Hi', 'Hi\n\nTeagan and the Gli team');
+    });
+    act(() => d.result.current.endSend(false));
+    // The same press with another sign-off is another press.
+    act(() => d.result.current.setSignoff('Teagan'));
+    let k2: string | null = null;
+    act(() => {
+      k2 = d.result.current.beginSend('reply', 'Hi', 'Hi\n\nTeagan');
+    });
+    expect(k2).not.toBe(k1);
+    act(() => d.result.current.endSend(true));
+    expect(d.result.current.draft).toMatchObject({ text: '', signoff: 'Teagan' });
+    expect(renderHook(() => useTicketDraft('t2')).result.current.draft.signoff).toBeNull();
+  });
 });
 
 describe('a ticket’s draft is the person’s own (R13-2)', () => {

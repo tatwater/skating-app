@@ -160,6 +160,8 @@ export const TICKET_WORDS = {
   /** The note's right end (coined): who reads it. */
   staffOnly: 'Staff only',
   replyLabel: 'Your reply',
+  /** Coined: the line under the reply that closes it with the staffer's name, theirs to edit. */
+  signoffLabel: 'Signed',
   noteLabel: 'Your note',
   sendReply: 'Send reply',
   addNote: 'Add note',

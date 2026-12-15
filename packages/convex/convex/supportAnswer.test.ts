@@ -630,6 +630,8 @@ describe('what the dock and the head are told', () => {
     };
     expect(await read(`ticket:${ticketId}`)).toMatchObject({
       replyFrom: FROM,
+      // The viewer's first name, the dock's sign-off (founder, 2026-12-15).
+      replySignoff: 'admin',
       replyBlocked: null,
       personTickets: { total: 2, resolved: 1, capped: false },
     });

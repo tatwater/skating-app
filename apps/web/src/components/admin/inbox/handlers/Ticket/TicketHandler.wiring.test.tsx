@@ -121,7 +121,7 @@ const inspector = () =>
 const called = (name: string) => writes.calls.filter((c) => c.name === name);
 /** ⌘ on a Mac, Ctrl elsewhere — as the keys layer reads the platform. */
 const MOD = modKey() === 'Meta' ? { metaKey: true } : { ctrlKey: true };
-const field = () => within(inspector()).getByRole('textbox');
+const field = () => within(inspector()).getByRole('textbox', { name: /^Your (reply|note)$/ });
 const type = (text: string) => fireEvent.change(field(), { target: { value: text } });
 
 describe('a ticket, through the route and the view', () => {
@@ -149,7 +149,8 @@ describe('a ticket, through the route and the view', () => {
           name: 'support:reply',
           args: {
             ticketId: ROB_APPEAL.ticket.ticketId,
-            body: 'Thanks for writing.',
+            // Closed with the staffer's first name, the dock's sign-off.
+            body: 'Thanks for writing.\n\nTeagan',
             clientKey: expect.any(String),
           },
         },
@@ -173,9 +174,19 @@ describe('a ticket, through the route and the view', () => {
     await waitFor(() => expect(called('support:reply')).toHaveLength(1));
     expect(called('support:reply')[0]?.args).toEqual({
       ticketId: ROB_APPEAL.ticket.ticketId,
-      body: 'On it.',
+      body: 'On it.\n\nTeagan',
       clientKey: expect.any(String),
     });
+  });
+
+  it('a reply goes with the sign-off as edited, and alone when it is cleared', async () => {
+    open(ROB_APPEAL);
+    mount();
+    const signed = within(inspector()).getByRole('textbox', { name: 'Signed' });
+    fireEvent.change(signed, { target: { value: '' } });
+    type('On it.');
+    fireEvent.click(within(inspector()).getByRole('button', { name: /Send reply/ }));
+    await waitFor(() => expect(called('support:reply')[0]?.args.body).toBe('On it.'));
   });
 
   it('Note mode calls support.addNote with the ticket’s id', async () => {
@@ -316,7 +327,7 @@ describe('a ticket, through the route and the view', () => {
     await waitFor(() => expect(called('support:reply')).toHaveLength(1));
     expect(called('support:reply')[0]?.args).toEqual({
       ticketId: KATE_BUG.ticket.ticketId,
-      body: 'For Kate',
+      body: 'For Kate\n\nTeagan',
       clientKey: expect.any(String),
     });
     fireEvent.click(within(inspector()).getByRole('button', { name: /Resolve/ }));
@@ -369,7 +380,11 @@ describe('a ticket, through the route and the view', () => {
     type('Half a thought');
     item = RESOLVED;
     page.rerender(ui());
-    await waitFor(() => expect(within(inspector()).queryByRole('textbox')).toBeNull());
+    await waitFor(() =>
+      expect(
+        within(inspector()).queryByRole('textbox', { name: /^Your (reply|note)$/ }),
+      ).toBeNull(),
+    );
     item = ROB_APPEAL;
     page.rerender(ui());
     await waitFor(() => expect(field()).toHaveValue('Half a thought'));
@@ -537,7 +552,7 @@ describe('a ticket, through the route and the view', () => {
     open(RESOLVED);
     mount();
     expect(within(inspector()).queryByRole('toolbar')).toBeNull();
-    expect(within(inspector()).queryByRole('textbox')).toBeNull();
+    expect(within(inspector()).queryByRole('textbox', { name: /^Your (reply|note)$/ })).toBeNull();
     expect(inspector().querySelector('[data-slot="inbox-inspector-lock"]')).not.toBeNull();
     fireEvent.click(within(inspector()).getByRole('button', { name: 'Reopen' }));
     await waitFor(() =>
@@ -552,7 +567,9 @@ describe('a ticket, through the route and the view', () => {
     h.can = asRole('moderator');
     mount();
     expect(inspector().querySelector('[data-slot="ticket-handler"]')).not.toBeNull();
-    expect(within(inspector()).getByRole('textbox')).toBeInTheDocument();
+    expect(
+      within(inspector()).getByRole('textbox', { name: /^Your (reply|note)$/ }),
+    ).toBeInTheDocument();
     expect(within(inspector()).getAllByRole('button', { name: /Resolve/ }).length).toBeGreaterThan(
       0,
     );
@@ -566,7 +583,7 @@ describe('a ticket, through the route and the view', () => {
     h.can = asRole('member');
     mount();
     expect(inspector().querySelector('[data-slot="ticket-handler"]')).toBeNull();
-    expect(within(inspector()).queryByRole('textbox')).toBeNull();
+    expect(within(inspector()).queryByRole('textbox', { name: /^Your (reply|note)$/ })).toBeNull();
     expect(h.asked.some((a) => a.name === 'inbox:item' && a.args.ref !== null)).toBe(false);
   });
 
@@ -576,7 +593,7 @@ describe('a ticket, through the route and the view', () => {
     h.can = (c) => c !== 'inbox.support.read' && c !== 'inbox.support';
     mount();
     expect(inspector().querySelector('[data-slot="ticket-handler"]')).toBeNull();
-    expect(within(inspector()).queryByRole('textbox')).toBeNull();
+    expect(within(inspector()).queryByRole('textbox', { name: /^Your (reply|note)$/ })).toBeNull();
     expect(within(inspector()).queryByRole('button', { name: /Resolve|Send reply/ })).toBeNull();
     expect(h.asked.some((a) => a.name === 'inbox:item' && a.args.ref !== null)).toBe(false);
   });
@@ -584,7 +601,7 @@ describe('a ticket, through the route and the view', () => {
   it('an item served with no verbs draws no lever', () => {
     open({ ...ROB_APPEAL, can: {} } as TicketItem);
     mount();
-    expect(within(inspector()).queryByRole('textbox')).toBeNull();
+    expect(within(inspector()).queryByRole('textbox', { name: /^Your (reply|note)$/ })).toBeNull();
     expect(within(inspector()).queryByRole('toolbar')).toBeNull();
     expect(within(inspector()).queryByRole('button', { name: /Reopen|Resolve/ })).toBeNull();
   });
