@@ -4,6 +4,7 @@ import {
   cleanHeaderText,
   cleanMessageId,
   cleanSubject,
+  headerSubject,
   parseReferences,
   replySubject,
   threadHeaders,
@@ -45,6 +46,31 @@ describe('cleanHeaderText', () => {
 
   it('is the empty string for a non-string', () => {
     expect(cleanHeaderText(undefined as unknown as string, 10)).toBe('');
+  });
+});
+
+describe('headerSubject', () => {
+  it('decodes encoded words, then cleans', () => {
+    expect(headerSubject('=?UTF-8?B?TGFrZSBNb3JleSDinYQ=?=')).toBe('Lake Morey \u2744');
+    expect(headerSubject('=?utf-8?Q?Gl=C3=AB_report?= \r\n =?utf-8?Q?_today?=')).toBe(
+      'Gl\u00eb report today',
+    );
+    expect(headerSubject('=?UTF-8?Q?a=E2=80=AEb?=')).toBe('ab');
+  });
+
+  it('passes plain text through, cleaned and capped', () => {
+    expect(headerSubject('  Is Lake\tMorey open?  ')).toBe('Is Lake Morey open?');
+    expect(headerSubject('x'.repeat(500))).toHaveLength(MAX_EMAIL_SUBJECT_LENGTH);
+  });
+
+  it('is no subject when a word cannot be read', () => {
+    expect(headerSubject('=?koi8-r?B?8NLJ18XU?=')).toBe('');
+    expect(headerSubject('Hello =?UTF-8?B?bm90!?= there')).toBe('');
+    expect(headerSubject('=?UTF-8?Q?=FF?=')).toBe('');
+  });
+
+  it('is the empty string for a non-string', () => {
+    expect(headerSubject(undefined as unknown as string)).toBe('');
   });
 });
 

@@ -35,6 +35,7 @@ import {
   type DroppedAttachment,
   droppedAttachments,
   EMAIL_AUTH_RESULTS,
+  headerSubject,
   holdWaitMs,
   INBOUND_ACCEPTED_PER_DAY,
   INBOUND_ATTACHMENTS_ONLY_BODY,
@@ -674,7 +675,9 @@ function senderName(email: ReceivedEmail, fromEmail: string): string | null {
 export function fetchedFrom(email: ReceivedEmail, fromEmail: string): FetchedEmail {
   const { body, cut } = inboundBody({ text: email.text, html: email.html });
   const from = email.from ?? firstHeader(email.headers, 'from') ?? fromEmail;
-  const subject = cleanSubject(email.subject ?? firstHeader(email.headers, 'subject') ?? '');
+  // The email's own `subject` is text already; the header it falls back to may hold encoded words.
+  const header = firstHeader(email.headers, 'subject');
+  const subject = email.subject != null ? cleanSubject(email.subject) : headerSubject(header ?? '');
   return {
     kind: 'email',
     body,

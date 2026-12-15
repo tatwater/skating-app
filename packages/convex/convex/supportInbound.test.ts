@@ -677,6 +677,25 @@ describe('a new ticket', () => {
     });
   });
 
+  test('a subject read from the header is decoded first; one that cannot be read is no subject', async () => {
+    const subjectOf = async (header: string, subject: string | null = null) => {
+      const t = await world();
+      const { ticket } = await opened(t, 'sam@example.test', {
+        subject,
+        headers: { subject: header },
+      });
+      return ticket.subject;
+    };
+    expect(await subjectOf('=?UTF-8?B?TGFrZSBNb3JleSDinYQ=?=')).toBe('Lake Morey \u2744');
+    expect(await subjectOf('=?UTF-8?Q?Gl=C3=AB_report?=')).toBe('Gl\u00eb report');
+    expect(await subjectOf('=?koi8-r?B?8NLJ18XU?=')).toBeUndefined();
+    expect(await subjectOf('=?UTF-8?Q?a=E2=80=AE?=')).toBe('a');
+    // The email's own subject is text already, and wins: it is not decoded again.
+    expect(await subjectOf('=?UTF-8?B?eA==?=', 'Literal =?x?Q?y?= text')).toBe(
+      'Literal =?x?Q?y?= text',
+    );
+  });
+
   describe('the sender’s name, in the shape Resend documents (bare top-level `from`, the name in `headers.from`)', () => {
     const nameOf = async (r: Received, from = 'sam@example.test') => {
       const t = await world();

@@ -16,6 +16,7 @@ export {
   cleanHeaderText,
   cleanMessageId,
   cleanSubject,
+  headerSubject,
   newestOnce,
   parseReferences,
   replySubject,

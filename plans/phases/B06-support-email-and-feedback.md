@@ -458,8 +458,10 @@ blocked, but the reply box says "This looks like an automated sender" above the 
   token the ticket stores. A seeded ticket mints none.
 - `In-Reply-To` is the newest id in the ticket's stored chain (`emailReferences`, newest last), and
   `References` is the newest `MAX_EMAIL_REFERENCES` of it, built by core's `replyThreading`. A
-  reply's own `Message-ID` is not stored (§12.4), so a later reply threads under the person's mail,
-  not under ours.
+  reply's own `Message-ID` is not recorded when it is sent (§12.4). It reaches the chain only when
+  a person's answer names it in its own `References` (most mail programs do), and from then on a
+  later reply's `References` carries it too. The chain match never reads it: that match is by the
+  ledger, which holds only inbound mail's ids.
 - The email is built in `lib/supportThread.supportReplyEmail` with the footer as proposed. No
   `packages/email` template carries a support reply.
 - An app ticket's answerable reply records where it may have gone (`supportMessages.recipientEmail`,
@@ -1414,11 +1416,18 @@ follow-up's webhook before its parent's, which splits the conversation in two (�
 
 Found while B06-4 was built:
 
-**A reply's own `Message-ID` is not stored.** Resend's docs (read 2026-12-14) don't say a
-`Message-ID` we set on a sent email is honored, and the send response returns only an id. So
-threading rests on the reply address and on `In-Reply-To` and `References` built from the person's
-own message ids (§5.1). A person who replies to an older reply still lands on the right ticket,
-by its token.
+**A reply's own `Message-ID` is not recorded when it is sent.** Resend's docs (read 2026-12-14)
+don't say a `Message-ID` we set on a sent email is honored, and the send response returns only an
+id. So threading rests on the reply address and on `In-Reply-To` and `References` built from the
+chain the ticket stores (§5.1). A person who replies to an older reply still lands on the right
+ticket, by its token. *Corrected after the first live delivery:* the id does reach the chain once a
+person answers. Ticket 1's `emailReferences` on dev holds our reply's id in the form the sending
+service gave it, picked up from the answer's `References` like any other id there, so the next
+reply's `References` names our mail as well as theirs. The chain is capped: at most
+`MAX_EMAIL_REFERENCES` (10) ids, each at most 255 characters (a longer one is not stored, D440).
+`mergeReferences` adds the new ids newest last, moves a repeat to the end, and keeps the newest ten,
+so at the cap the oldest id drops off. The chain match reads at most ten ids of the answer's own
+headers and looks each up in the ledger, so our id in the stored chain matches nothing.
 
 **The notice holds no ticket id, and is written once by where it is written.** A ticket id on the
 notice would link the account to the ticket, which is what D430 forbids. It isn't deduplicated by
@@ -1543,7 +1552,12 @@ account to `support+dev@skate.report`. All three were accepted, fetched once and
   cleaned and judged, since the docs don't say whether `headers.from` arrives decoded and Gmail
   encodes any name with an accent (`core/src/supportEmail/encodedWords.ts`). The tests' fixtures had
   put a display name in the top-level `from`, a shape Resend never sends; they now use the
-  documented shape. **No backfill:** the two dev tickets stay nameless.
+  documented shape. **No backfill:** the two dev tickets stay nameless. A subject read from the
+  `Subject` header (only when the email's own `subject` field is missing; that field is text
+  already) goes through the same decoder before it is cleaned (`core` `headerSubject`), and one with
+  a word that can't be read is no subject at all. The console already draws a subject-less emailed
+  ticket: its list row is titled by the first line of its words, or "Untitled" when there are none,
+  and its thread head leaves the subject line out and still says who sent it.
 - **An answer on an open ticket left no trace in the Inbox.** The second email joined ticket 1 by
   its chain 33 seconds after the first, and the ticket's item kept the first email's filing time as
   its `lastActivityAt`. Nothing but the Inbox's own refresh ever wrote that field, and it moves only
@@ -1559,7 +1573,11 @@ account to `support+dev@skate.report`. All three were accepted, fetched once and
     (`lib/inboxItems.touchTicketItem`: `lastActivityAt` to the larger value, nothing else moved, no
     count, `rankKey` or `filedAt`; two point reads and at most one write), after the reopen when
     there is one. An auto-reply that joins without reopening is not activity (§12.3, item 12) and
-    moves nothing. Every refresh keeps the larger value, so a stamp is never moved back.
+    moves nothing. Every refresh keeps the larger value, so a stamp is never moved back. *Accepted
+    as is:* a drift repair that recreates a ticket's item starts its `lastActivityAt` from the
+    member's filing again, so the stamp of an answer before it is lost (the ticket's own fields
+    are not). A bounce is activity but not an answer: it stamps the item and never reads as a
+    new answer.
   - The ticket gains `lastInboundAt` (a person's newest answer, by arrival; never an auto-reply, a
     bounce or the opening email) and `lastReplySentAt` (stamped by `support.replySent`). The list row
     and the item view both carry `newAnswerAt`: the answer's arrival while no reply has been sent at

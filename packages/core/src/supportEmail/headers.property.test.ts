@@ -5,6 +5,7 @@ import {
   cleanHeaderText,
   cleanMessageId,
   cleanSubject,
+  headerSubject,
   parseReferences,
   replySubject,
   threadHeaders,
@@ -67,6 +68,10 @@ describe('no value built for a header carries a control character, and each is w
     fc.assert(
       fc.property(hostile, (s) => {
         safe(cleanSubject(s), MAX_EMAIL_SUBJECT_LENGTH);
+        safe(headerSubject(s), MAX_EMAIL_SUBJECT_LENGTH);
+        // Encoded words in, the same guarantees out: hidden controls are found after decoding.
+        const b = btoa(String.fromCharCode(...new TextEncoder().encode(s.slice(0, 60))));
+        safe(headerSubject(`=?UTF-8?B?${b}?=`), MAX_EMAIL_SUBJECT_LENGTH);
         const reply = replySubject(s);
         if (reply === null) return;
         safe(reply, MAX_EMAIL_SUBJECT_LENGTH);
