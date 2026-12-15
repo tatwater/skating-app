@@ -22,8 +22,10 @@
  *    labels joined by dots (`.`, or the ideographic `。`) — with a label after a non-empty one that
  *    is a registered top-level domain ({@link TOP_LEVEL_DOMAINS}, IANA's list as of its recorded
  *    version): `example.com/win`, `(example.co.uk)`, `пример.рф`, and `example.com.` with its
- *    sentence dot. It becomes {@link EXCERPT_ADDRESS} when it holds an `@`, and
- *    {@link EXCERPT_NUMBER} when it starts `tel:`, `sms:` or `callto:`. The whole word goes,
+ *    sentence dot. A label also reads as its ASCII head where another script runs straight into it
+ *    (`evil.comを`, `evil.ruпривет`), as a mail program's link ends there; an accented Latin letter
+ *    carries the word on (`Sjön.Björn` stays). It becomes {@link EXCERPT_ADDRESS} when it holds an
+ *    `@`, and {@link EXCERPT_NUMBER} when it starts `tel:`, `sms:` or `callto:`. The whole word goes,
  *    punctuation and all. Only the list decides an ending: `index.html`, `e.g.` and `v1.2` stay, and
  *    `file.zip` and `lake.It's` (`.zip` and `.it` are real endings) go — accepted false positives.
  * 4. Past {@link STAFF_EXCERPT_MAX} UTF-16 units it is cut to one fewer, on a character boundary,
@@ -105,10 +107,34 @@ function bareOf(text: string): string {
  */
 const BARE_TOP_LEVEL_DOMAINS: ReadonlySet<string> = new Set([...TOP_LEVEL_DOMAINS].map(bareOf));
 
+/** A label's leading run of ASCII letters, digits and hyphens. */
+const ASCII_HEAD = /^[a-z0-9-]+/u;
+
+/**
+ * Whether `ch` carries on a Latin word: a combining mark, or a Latin letter with case (`é`, `ß`).
+ * Anything else — another script's letter, a digit of another script, a modifier letter, or an
+ * uncased Latin letter like the click `ǃ` — is where a mail program's link ends.
+ */
+const carriesOnLatin = (ch: string) =>
+  /\p{M}/u.test(ch) || (/\p{Script=Latin}/u.test(ch) && /\p{LC}/u.test(ch));
+
+/**
+ * Whether one label is a listed ending: as a whole, or by its ASCII head when the character after
+ * the head ends a link — `comを` and `ruпривет` read as `com` and `ru`, as a mail program reads
+ * them, while `björn` and `größe` stay whole words.
+ */
+function listedLabel(label: string, endings: ReadonlySet<string>): boolean {
+  if (endings.has(label)) return true;
+  const head = ASCII_HEAD.exec(label)?.[0];
+  if (head === undefined || head.length === label.length) return false;
+  const next = String.fromCodePoint(label.codePointAt(head.length) as number);
+  return !carriesOnLatin(next) && endings.has(head);
+}
+
 /**
  * Whether a checked form holds a host — two or more labels joined by `.` or the ideographic `。` —
- * with a label on the list of top-level domains right after a label that isn't empty. One pass, no
- * pattern: linear in the form whatever it holds.
+ * with a label on the list of top-level domains ({@link listedLabel}) right after a label that isn't
+ * empty. One pass, no pattern but a label's head: linear in the form whatever it holds.
  */
 function holdsListedHost(form: string, endings: ReadonlySet<string>): boolean {
   let label = '';
@@ -116,20 +142,20 @@ function holdsListedHost(form: string, endings: ReadonlySet<string>): boolean {
   let dotted = false; // the current label follows a dot
   for (const ch of form) {
     if (ch === '.' || ch === '。') {
-      if (dotted && before !== '' && endings.has(label)) return true;
+      if (dotted && before !== '' && listedLabel(label, endings)) return true;
       before = label;
       label = '';
       dotted = true;
     } else if (LABEL_CHAR.test(ch)) {
       label += ch;
     } else {
-      if (dotted && before !== '' && endings.has(label)) return true;
+      if (dotted && before !== '' && listedLabel(label, endings)) return true;
       label = '';
       before = '';
       dotted = false;
     }
   }
-  return dotted && before !== '' && endings.has(label);
+  return dotted && before !== '' && listedLabel(label, endings);
 }
 
 /** A dotted IPv4 address. Bounded quantifiers only, so each start is a constant amount of work. */

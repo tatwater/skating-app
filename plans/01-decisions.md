@@ -12186,9 +12186,11 @@ list of registered top-level domains (IANA's root-zone list, as of the version t
 **[address]**, and a `tel:`, `sms:` or `callto:` word with **[number]**, checking each word's
 compatibility form, and that form with its combining marks taken off, so full-width letters and a
 mark slipped into an ending don't get past; and cuts to **200 characters**, its ellipsis included,
-never inside a character. Nothing left reads "No text to quote.", in our voice rather than quoted.
-Running it on its own output changes nothing. It runs in the mutation, so a scheduled email's
-arguments only ever hold cleaned text.
+never inside a character. An ending also counts where a mail program's link would end: an ASCII
+ending run straight into another script's letters (`evil.comを`, `evil.ruпривет`) is still a link,
+while a Latin letter with an accent carries the word on (`Sjön.Björn` stays). Nothing left reads
+"No text to quote.", in our voice rather than quoted. Running it on its own output changes
+nothing. It runs in the mutation, so a scheduled email's arguments only ever hold cleaned text.
 
 **What it costs:** a copy of up to 200 characters of what a person wrote sits in every staff
 member's mailbox (or the operator address), outside Gli. The July erase (D434) and account deletion

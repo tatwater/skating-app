@@ -215,16 +215,54 @@ describe('staffExcerpt (property)', () => {
     );
   });
 
-  it('the list alone decides an ending: word.<label> stays as typed for any label not on it', () => {
-    // Fewer than seven digits, or it is a number (and not this property's business).
+  it('the list alone decides an ending: word.<label> stays as typed for any label whose ending is not on it', () => {
+    // A label of ASCII and Cyrillic reads as an ending two ways: whole, and — where its ASCII head
+    // runs into a Cyrillic letter, which ends a mail program's link — by that head (`ruпр` is `ru`).
+    // With neither on the list, nothing in `word.<label>` is a link. Fewer than seven digits, too, or
+    // it is a number (and not this property's business).
+    const head = (l: string) => /^[a-z0-9-]+/.exec(l)?.[0] ?? '';
     const label = fc
       .stringMatching(/^[a-z0-9\u0430-\u044f][a-z0-9\u0430-\u044f-]{0,14}$/)
-      .filter((l) => !TOP_LEVEL_DOMAINS.has(l) && (l.match(/\d/g) ?? []).length < 7);
+      .filter(
+        (l) =>
+          !TOP_LEVEL_DOMAINS.has(l) &&
+          !TOP_LEVEL_DOMAINS.has(head(l)) &&
+          (l.match(/\d/g) ?? []).length < 7,
+      );
     fc.assert(
       fc.property(label, (l) => {
         expect(staffExcerpt(`word.${l}`)).toBe(`word.${l}`);
       }),
       { numRuns: 2000 },
+    );
+  });
+
+  it('no ASCII host on a listed ending survives, whatever script runs into it on either side', () => {
+    // The oracle is a plain linkifier: a host is a run of ASCII letters, digits, hyphens and dots,
+    // ended by any other character, with a listed label after a non-empty one. The soup holds no
+    // accented Latin letter and no mark: after those, the word goes on (`evil.comé`, by design).
+    const endings = ['com', 'ru', 'de', 'jp', 'co', 'uk', 'xn--p1ai', 'org', 'io'];
+    const piece = fc.oneof(
+      { weight: 3, arbitrary: fc.constantFrom(...endings, 'evil', 'x', 'a1', '-', '.', '.', '7') },
+      {
+        weight: 3,
+        // Other scripts' letters and digits, modifier letters, an uncased Latin letter, other dots.
+        arbitrary: fc.constantFrom(...'を見网에서ครпжعא٣०ʼˈǃʔ。．', 'ｃｏｍ'),
+      },
+      { weight: 1, arbitrary: fc.constantFrom(' ', ',', '!', '(', ')', '/', "'", '_') },
+    );
+    const leaks = (out: string) => {
+      const form = out.normalize('NFKC').toLowerCase();
+      return (form.match(/[a-z0-9.-]+/g) ?? []).filter((host) => {
+        const labels = host.split('.');
+        return labels.some((l, i) => i > 0 && labels[i - 1] !== '' && TOP_LEVEL_DOMAINS.has(l));
+      });
+    };
+    fc.assert(
+      fc.property(fc.array(piece, { maxLength: 40 }), (parts) => {
+        expect(leaks(staffExcerpt(parts.join('')))).toEqual([]);
+      }),
+      { numRuns: 3000 },
     );
   });
 

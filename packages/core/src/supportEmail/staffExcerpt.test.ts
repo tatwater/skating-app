@@ -192,6 +192,45 @@ describe('a character drawn as nothing, or a mark, cannot hide a link', () => {
   });
 });
 
+describe('an ending followed straight on by another script still reads as an ending', () => {
+  it.each([
+    '詳しくはevil.comを見てください',
+    'evil.comで確認',
+    'evil.com에서',
+    'ดูที่evil.comครับ',
+    '见evil.com网站',
+    'evil.ruпривет',
+    'www。ru漢',
+    'evil.comʼ',
+    'evil.comǃ',
+    'evil.comˈs',
+    'evil.com٣',
+    'evil.comを.見',
+  ])('%s is a link: a mail program ends the link where the Latin letters end', (word) => {
+    expect(staffExcerpt(word)).toBe(EXCERPT_LINK);
+  });
+
+  it('and so it is when a mark sits between the ending and the other script', () => {
+    expect(staffExcerpt('evil.com\u0332を')).toBe(EXCERPT_LINK);
+  });
+
+  it.each(['Mr.Müller', 'Sjön.Björn', 'eis.Größe', 'evil.comé', 'Dr.Ölz'])(
+    '%s stays as typed: a Latin letter with an accent goes on with the word',
+    (word) => {
+      expect(staffExcerpt(word)).toBe(word);
+    },
+  );
+
+  it('a mark carries the word on as an accent does: evil.com, a low line, then é stays as typed', () => {
+    expect(staffExcerpt('evil.com\u0332é')).toBe('evil.com\u0332é');
+  });
+
+  it('a dot with nothing before it starts no host, whatever follows', () => {
+    expect(staffExcerpt('.com.x')).toBe('.com.x');
+    expect(staffExcerpt('..com.')).toBe('..com.');
+  });
+});
+
 describe('Chinese and Japanese sentences', () => {
   it.each([
     ['a Chinese sentence with the ideographic full stop', '我今天去了湖边。冰很厚。'],
