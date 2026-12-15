@@ -12,10 +12,13 @@ import { internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
 import {
   DIGEST_EMAIL_LAKES,
+  DIGEST_EMAIL_LAKES_READ,
   DIGEST_EMAIL_REPORTS_PER_LAKE,
+  DIGEST_SCAN_PER_LAKE,
   type NotificationEmailDetail,
 } from './lib/notificationEmailDetail';
 import { SEED_CLERK_PREFIX } from './lib/seedPeople';
+import { EMAIL_DETAIL_CHUNK } from './notificationDelivery';
 import schema from './schema';
 
 const modules = import.meta.glob('./**/*.*s');
@@ -308,6 +311,91 @@ describe('the digest’s detail', () => {
     expect(detail.lakes).toHaveLength(DIGEST_EMAIL_LAKES);
     expect(detail.lakeCount).toBe(DIGEST_EMAIL_LAKES + 2);
     expect(detail.reportCount).toBe(DIGEST_EMAIL_LAKES * 1 + 2 * 2);
+  });
+
+  test('reads at most its read cap of lakes, however many list nothing, and counts the rest unread', async () => {
+    const t = harness();
+    const me = await seedUser(t, 'me');
+    const pat = await seedUser(t, 'pat');
+    const bodies = [];
+    // Every report hidden since: each lake lists nothing, but still costs its reads.
+    for (let i = 0; i < DIGEST_EMAIL_LAKES_READ; i++) {
+      const lake = await seedLake(t, `Empty ${i}`);
+      const reportId = await seedReport(t, pat, lake, 5, { moderationStatus: 'hidden' });
+      bodies.push({ waterBodyId: lake, reportId, count: 1 });
+    }
+    // One past the read cap, with a report the reader may see: counted, never read or listed.
+    const late = await seedLake(t, 'Late Lake');
+    const lateReport = await seedReport(t, pat, late, 5);
+    bodies.push({ waterBodyId: late, reportId: lateReport, count: 3 });
+    const digest = await seedNotification(t, me, 'nearby_report_digest', {
+      bodies,
+      totalCount: bodies.length,
+    });
+    const [detail] = await detailsOf(t, [digest]);
+    if (detail?.type !== 'nearby_report_digest') throw new Error('expected a digest');
+    expect(detail.lakes).toEqual([]);
+    expect(detail.lakeCount).toBe(1);
+    expect(detail.reportCount).toBe(3);
+  });
+
+  test('a full chunk of digests at the worst case stays inside one query’s limits', async () => {
+    // Every digest three times its read cap, every lake full, every report visible but by its own
+    // seed person (a profile read each, listing nothing) — distinct everywhere, so the loader's memo
+    // saves nothing. Without the read cap this passes Convex's 4,096 index ranges.
+    const t = harness();
+    const me = await seedUser(t, 'me');
+    const lakeId = await seedLake(t, 'Template');
+    const author = await seedUser(t, `${SEED_CLERK_PREFIX}template`);
+    const reportId0 = await seedReport(t, author, lakeId, 5);
+    const [lakeTemplate, authorTemplate, reportTemplate] = await t.run(async (ctx) => [
+      await ctx.db.get(lakeId),
+      await ctx.db.get(author),
+      await ctx.db.get(reportId0),
+    ]);
+    if (!lakeTemplate || !authorTemplate || !reportTemplate) throw new Error('expected templates');
+    const strip = <D extends { _id: unknown; _creationTime: unknown }>({
+      _id,
+      _creationTime,
+      ...rest
+    }: D) => rest;
+    const ids: Id<'notifications'>[] = [];
+    for (let d = 0; d < EMAIL_DETAIL_CHUNK; d++) {
+      const bodies = await t.run(async (ctx) => {
+        const out = [];
+        for (let l = 0; l < 3 * DIGEST_EMAIL_LAKES_READ; l++) {
+          const lake = await ctx.db.insert('waterBodies', {
+            ...strip(lakeTemplate),
+            name: `Lake ${d}-${l}`,
+          });
+          let reportId: Id<'reports'> | undefined;
+          for (let r = 0; r < DIGEST_SCAN_PER_LAKE; r++) {
+            const by = await ctx.db.insert('profiles', {
+              ...strip(authorTemplate),
+              clerkUserId: `${SEED_CLERK_PREFIX}${d}-${l}-${r}`,
+            });
+            reportId = await ctx.db.insert('reports', {
+              ...strip(reportTemplate),
+              authorId: by,
+              waterBodyId: lake,
+            });
+          }
+          out.push({ waterBodyId: lake, reportId, count: DIGEST_SCAN_PER_LAKE });
+        }
+        return out;
+      });
+      ids.push(await seedNotification(t, me, 'nearby_report_digest', { bodies }));
+    }
+    const details = await detailsOf(t, ids);
+    expect(details).toHaveLength(EMAIL_DETAIL_CHUNK);
+    // The read lakes list nothing and count nothing; the unread ones are counted as queued.
+    for (const detail of details) {
+      expect(detail).toMatchObject({
+        lakes: [],
+        lakeCount: 2 * DIGEST_EMAIL_LAKES_READ,
+        reportCount: 2 * DIGEST_EMAIL_LAKES_READ * DIGEST_SCAN_PER_LAKE,
+      });
+    }
   });
 
   test('finds the digest’s own newest report however far back its skate sorts', async () => {

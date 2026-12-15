@@ -34,6 +34,12 @@ export const DIGEST_EMAIL_REPORTS_PER_LAKE = 5;
 /** Reports read per lake to find the ones listed (newest skate first, hidden ones skipped). */
 export const DIGEST_SCAN_PER_LAKE = 12;
 /**
+ * Lakes a digest email reads at most, listed or not: a lake whose every report has gone since lists
+ * nothing but still costs its reads, so the listed cap alone doesn't bound a digest's work. Past
+ * it, a lake is counted as the digest counted it, never read.
+ */
+export const DIGEST_EMAIL_LAKES_READ = 2 * DIGEST_EMAIL_LAKES;
+/**
  * How far back a digest reaches: it rolls up a day's reports to the evening (`notifications.ts`), so
  * a report posted more than a day before the digest was in the last one.
  */
@@ -165,15 +171,17 @@ async function digestDetail(
   const lakes: DigestLake[] = [];
   let reportCount = 0;
   let lakeCount = 0;
+  let lakesRead = 0;
   const since = view.createdAt - DIGEST_WINDOW_MS;
   for (const entry of view.bodies) {
     if (!entry.body) continue;
-    if (lakes.length >= DIGEST_EMAIL_LAKES) {
-      // Past the cap: counted as the digest counted it, never read.
+    if (lakes.length >= DIGEST_EMAIL_LAKES || lakesRead >= DIGEST_EMAIL_LAKES_READ) {
+      // Past either cap: counted as the digest counted it, never read.
       reportCount += entry.count;
       lakeCount++;
       continue;
     }
+    lakesRead++;
     const body = await listedBody(load, entry.body.id);
     if (!body) continue;
     const scan = await load.ctx.db
