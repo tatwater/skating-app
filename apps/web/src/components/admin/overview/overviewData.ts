@@ -49,7 +49,13 @@ import { centsWords } from '../machinery/frame/ledgerFrame';
 import type { LedgerTotalsView } from '../machinery/ledger/ledgerTypes';
 import { meterLimitFacts, meterMonthUnits } from '../machinery/ledgerLimits';
 import { meterLimits, meterOf } from '../machinery/weather/weatherWords';
-import { type AuditAction, type AuditTarget, actorWords } from '../shell/actionLabels';
+import {
+  type AuditAction,
+  type AuditTarget,
+  actorWords,
+  INBOUND_REOPEN_WORDS,
+  isInboundReopen,
+} from '../shell/actionLabels';
 
 import { type Count, DAY, feedWhen, sumCounts } from './overviewModel';
 
@@ -890,7 +896,7 @@ export function feedFromActions(rows: readonly ActionRow[]): FeedRow[] {
       at: row.createdAt,
       actor: actorName(row),
       ...(row.via !== undefined ? { via: row.via } : {}),
-      action: actionWords(row.action),
+      action: isInboundReopen(row) ? INBOUND_REOPEN_WORDS : actionWords(row.action),
       target: {
         type: row.targetType,
         id: row.targetId,

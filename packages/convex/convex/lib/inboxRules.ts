@@ -13,7 +13,8 @@
  * 3. **Their own filing** (D289) — any member the viewer filed: another staffer decides it.
  * 4. **Their own content** (D269) — a flag about them or their content (`lib/ownContent`).
  * 5. **The verb's own preconditions** — from the facts the item's read (and the write) hold: an admit
- *    with no catalog match, a bay not yet drawn, content already down, an alert its author took down.
+ *    with no catalog match, a bay not yet drawn, content already down, an alert its author took down,
+ *    a ticket emailed from the viewer's own address or a reply that would go to our own domain.
  *
  * A row's `can` (the list) asks 1–4, which need no reads beyond the item and one filer probe; the
  * item's (`inbox.item`) adds 5 from the facts it reads anyway. A seed-origin ask is never an item, so
@@ -271,6 +272,17 @@ export type InboxRuleFacts = {
    * doesn't supply them leaves those verbs to `setContentStatus`, which refuses by the same function.
    */
   record?: RecordFacts;
+  /**
+   * A support ticket emailed from the viewer's own account address (B06, D289 read by address): the
+   * sentence its reply, note, resolve and reopen refuse with (`lib/supportThread.ownAddressRefusal`,
+   * the writes' own), else `null`.
+   */
+  ownAddress?: string | null;
+  /**
+   * A support ticket whose reply would go to our own domain (B06): the reply write's sentence
+   * (`lib/supportThread.replyOwnDomainRefusal`), else `null`.
+   */
+  replyOwnDomain?: string | null;
 };
 
 /**
@@ -530,6 +542,13 @@ export function preconditionRefusal(verb: InboxVerb, facts: InboxRuleFacts): str
       if (!facts.hasOverlap) return NO_OVERLAP_REFUSAL;
       if (facts.mergeUnmerging) return UNMERGING_REFUSAL;
       return facts.mergeListsRefusal ?? null;
+    // A ticket's verbs (B06), in the writes' order: the viewer's own address, then a reply's address.
+    case 'reply':
+      return facts.ownAddress ?? facts.replyOwnDomain ?? null;
+    case 'note':
+    case 'resolve':
+    case 'reopen':
+      return facts.ownAddress ?? null;
     default:
       return null;
   }

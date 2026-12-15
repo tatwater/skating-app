@@ -1,4 +1,7 @@
+import { type InboundAutomated, MAX_DROPPED_ATTACHMENTS, splitQuoted } from '@skating/core';
+
 import { ageInWords } from '@/lib/ages';
+import { formatBytes } from '../../../machinery/runs/runFormat';
 import { shownName } from '../../blocks/shownName';
 import type { InboxItemView } from '../../list/inboxTypes';
 import { TICKET_CHIP } from '../../words/inboxWords';
@@ -9,6 +12,10 @@ import { TICKET_WORDS as W } from './ticketWords';
  * **What board 2.8 draws, as data** — the ticket item the handler is handed (`inbox.item`'s `ticket`
  * variant, as S6 serves it), and the pure rules over it: the thread in order, each reply's state, the
  * cut line, the levers from `can`, the dock's modes.
+ *
+ * **One deploy of tolerance**: every field the emailed states added (`email`, `answersByEmail`,
+ * `senderAutomated`, an emailed message's `emailAuth` and `sender`) is read nullish, so a page that
+ * deploys before its backend reads a missing field as the app ticket it then is, never a crash.
  *
  * Every lever on a message is the server's: a note's `remove` and a settling reply's `cancel` are
  * `null` where this viewer may act now, else the sentence the write refuses with (D217) — drawn only
@@ -30,6 +37,12 @@ export type ReplyStatus = NonNullable<TicketMessage['reply']>['status'];
 /** Why a reply wasn't sent — the stored class, never an address or the provider's words. */
 export type FailedWhy = NonNullable<NonNullable<TicketMessage['reply']>['failedWhy']>;
 
+/** An emailed ticket's own facts (`null` on an app ticket). */
+export type TicketEmail = NonNullable<TicketItem['ticket']['email']>;
+
+/** An emailed message's own facts. */
+export type InboundFacts = NonNullable<TicketMessage['inbound']>;
+
 // ── The head ─────────────────────────────────────────────────────────────────────────────────
 
 /** "Support · account". */
@@ -45,6 +58,77 @@ export function peopleTarget(item: Pick<TicketItem, 'person'>): string | null {
   const p = item.person?.person;
   return p == null || p.deleted || item.person?.standing.status === 'deleted' ? null : p.userId;
 }
+
+// ── An emailed ticket's head ─────────────────────────────────────────────────────────────────
+
+/**
+ * The hint (D430): the account whose address is the sender's, as one line in parts so its handle
+ * can be the link — `before`, the `handle` (linked to `profileId`), `after`, then the warning and
+ * the check's result in `tail`. Read by the server when the item was read; never stored.
+ */
+export type EmailHint = {
+  profileId: string;
+  before: string;
+  handle: string;
+  after: string;
+  tail: string;
+  /** The opening email's sender check failed: the line is a warning, and nothing says "passed". */
+  failed: boolean;
+};
+
+/** What the top of an emailed ticket's thread says, over its opening email. */
+export type EmailHead = {
+  /** The subject, or `null` when it carried none. */
+  subject: string | null;
+  /** The name the email carried: only ever drawn beside the address. */
+  name: string | null;
+  /** The address every reply goes to (or "The sender" for a row missing it). */
+  address: string;
+  /** The failed check's caution on its own line: when there is no hint to carry it. */
+  caution: boolean;
+  /** It came with a reply link for a conversation that is gone. */
+  stray: boolean;
+  hint: EmailHint | null;
+};
+
+/**
+ * The emailed head, or `null` for an app ticket. A failed check's caution is said once: in the hint
+ * line, in place of "The sender check passed" and the line drawn as a warning, when there is a hint;
+ * else on its own warning line.
+ */
+export function emailHeadOf(item: Pick<TicketItem, 'ticket'>): EmailHead | null {
+  const email = item.ticket.email;
+  if (email == null) return null;
+  const failed = email.emailAuth === 'fail';
+  const { account } = email;
+  const check = email.emailAuth === 'pass' ? W.hintPassed : failed ? W.checkFailed : null;
+  const hint: EmailHint | null =
+    account === null
+      ? null
+      : {
+          profileId: account.profileId,
+          before: W.hintBefore,
+          handle: W.hintHandle(account.username),
+          after: W.hintAfter(account.standing, account.username !== ''),
+          tail: check === null ? W.hintWarning : `${W.hintWarning} ${check}`,
+          failed,
+        };
+  const address = email.fromEmail;
+  const name = email.fromName?.trim() || null;
+  return {
+    subject: email.subject?.trim() || null,
+    // The name is only ever beside the address, and never the address said twice.
+    name: address === null || name === null || name.toLowerCase() === address ? null : name,
+    address: address ?? W.inboundSender,
+    caution: failed && hint === null,
+    stray: email.stray,
+    hint,
+  };
+}
+
+/** The hint as one sentence (what a reader hears; the tests' check). */
+export const hintText = (hint: EmailHint): string =>
+  `${hint.before}${hint.handle}${hint.after} ${hint.tail}`;
 
 // ── The thread ───────────────────────────────────────────────────────────────────────────────
 
@@ -88,9 +172,16 @@ function platformWord(s: string): string {
   return k === 'android' ? 'Android' : k === 'ios' ? 'iOS' : s;
 }
 
+/**
+ * What an emailed ticket's stored excerpt says of itself when it stands in for the first email:
+ * `start` — it is that email's opening; `further` — and the email is further back than the cut
+ * thread shows. `null` on an app ticket, whose body is its whole words.
+ */
+export type ExcerptNote = 'start' | 'further' | null;
+
 /** One entry of the thread, oldest first: the ticket's own words, then each message. */
 export type ThreadEntry =
-  | { kind: 'ticket'; at: number; body: string }
+  | { kind: 'ticket'; at: number; body: string; excerpt: ExcerptNote }
   | { kind: 'message'; msg: TicketMessage }
   | { kind: 'removed'; msg: TicketMessage };
 
@@ -99,9 +190,13 @@ export type ThreadEntry =
  * (by when it was written, ties kept in the order served). A removed note is a line, never its words.
  * An emailed ticket's body is only an opening excerpt of its first email, which is the thread's
  * opening message: when that message is the thread's first, it is drawn **in place of** the excerpt,
- * so the email's words appear once. (A thread cut before it draws the excerpt, as an app ticket's.)
+ * so the email's words appear once. A thread cut before it draws the excerpt, saying it is one
+ * (`excerpt`): the start of their first email, and — when the server cut the thread — that the rest
+ * of it is further back.
  */
-export function threadOf(item: Pick<TicketItem, 'ticket' | 'messages'>): ThreadEntry[] {
+export function threadOf(
+  item: Pick<TicketItem, 'ticket' | 'messages'> & Partial<Pick<TicketItem, 'messagesCut'>>,
+): ThreadEntry[] {
   const messages = item.messages
     .map((msg, i) => ({ msg, i }))
     .sort((a, b) => a.msg.createdAt - b.msg.createdAt || a.i - b.i)
@@ -113,7 +208,18 @@ export function threadOf(item: Pick<TicketItem, 'ticket' | 'messages'>): ThreadE
     );
   const [first] = messages;
   if (first?.kind === 'message' && first.msg.inbound?.opening === true) return messages;
-  return [{ kind: 'ticket', at: item.ticket.createdAt, body: item.ticket.body }, ...messages];
+  const excerpt: ExcerptNote =
+    item.ticket.email == null ? null : item.messagesCut === true ? 'further' : 'start';
+  return [
+    { kind: 'ticket', at: item.ticket.createdAt, body: item.ticket.body, excerpt },
+    ...messages,
+  ];
+}
+
+/** The excerpt's line, in words; `null` for none. */
+export function excerptWords(note: ExcerptNote): string | null {
+  if (note === null) return null;
+  return note === 'further' ? `${W.excerptStart} ${W.excerptFurther}` : W.excerptStart;
 }
 
 /**
@@ -129,8 +235,13 @@ export function cutLine(
   return W.shownOf(shown, Math.max(item.messageCount, shown), true);
 }
 
-/** Who wrote in, as the thread names them: their name, or the words for someone gone. */
-export function askerName(item: Pick<TicketItem, 'person'>): string {
+/**
+ * Who wrote in, as the thread names them: an emailed ticket's sender address (never a person), else
+ * their name, or the words for someone gone.
+ */
+export function askerName(item: Pick<TicketItem, 'person' | 'ticket'>): string {
+  const email = item.ticket.email;
+  if (email != null) return email.fromEmail ?? W.inboundSender;
   if (item.person === null) return W.noProfile;
   const gone = item.person.standing.status === 'deleted';
   return (gone ? null : shownName(item.person.person)) ?? W.formerSkater;
@@ -145,6 +256,135 @@ export function askerShown(item: Pick<TicketItem, 'person'>): string | null {
   if (item.person === null || item.person.standing.status === 'deleted') return null;
   return shownName(item.person.person);
 }
+
+/** The address a reply goes to, as the dock shows it: an emailed ticket's sender, else `null`. */
+export const dockAddress = (item: Pick<TicketItem, 'ticket'>): string | null =>
+  item.ticket.email?.fromEmail ?? null;
+
+/** Who a reply reaches, as the dock says it: an emailed ticket's address, else the person. */
+export function dockTo(item: Pick<TicketItem, 'person' | 'ticket'>): string {
+  const address = dockAddress(item);
+  if (address !== null) return W.to(address);
+  const name = askerShown(item);
+  return name === null ? W.toThem : W.to(name);
+}
+
+/**
+ * Whether the dock says "This looks like an automated sender": an emailed ticket the server says
+ * looks automated (its newest email an automatic reply) — never an app ticket.
+ */
+export const automatedSenderShown = (
+  item: Pick<TicketItem, 'ticket'> & Partial<Pick<TicketItem, 'senderAutomated'>>,
+): boolean => item.ticket.email != null && item.senderAutomated === true;
+
+// ── An emailed message ───────────────────────────────────────────────────────────────────────
+
+/** How an answer's sender stands against the conversation's own address. */
+export type InboundMark =
+  /** It came back through its reply link, from the address the conversation is with. */
+  | { kind: 'answeredHere' }
+  /**
+   * It came from elsewhere: replies still go where they went — the sentence, and the ticket's own
+   * address in it when there is one (drawn isolated).
+   */
+  | { kind: 'different'; repliesTo: string; address: string | null };
+
+/** What an emailed message's lines say, around its words. */
+export type InboundView = {
+  /** Its author line: the address it came from. */
+  author: string;
+  /** An auto-reply or a bounce: a system line over its folded words. */
+  automated: InboundAutomated | null;
+  /** The email that opened the ticket (its head already says its sender and check). */
+  opening: boolean;
+  mark: InboundMark | null;
+  /** Its own sender check failed. */
+  caution: boolean;
+  /** Its body was cut at its cap. */
+  cut: boolean;
+  /** What arrived and wasn't kept; `null` when nothing was dropped. */
+  attachments: AttachmentsLine | null;
+};
+
+export function inboundView(item: Pick<TicketItem, 'ticket'>, facts: InboundFacts): InboundView {
+  const email = item.ticket.email;
+  const opening = facts.opening;
+  const fallback = opening ? (email?.fromEmail ?? null) : null;
+  const author = facts.fromEmail ?? fallback ?? W.inboundSender;
+  let mark: InboundMark | null = null;
+  // Its own sender check failed: a caution, and never vouched for as from this address.
+  const failed = facts.emailAuth === 'fail';
+  const sender = facts.sender ?? 'unknown';
+  // The opening email is the conversation's own; an automated one is said as what it is.
+  if (!opening && facts.automated === null) {
+    if (sender === 'same' && facts.via === 'token' && !failed) mark = { kind: 'answeredHere' };
+    else if (sender === 'different') {
+      const address = email?.fromEmail ?? null;
+      mark = {
+        kind: 'different',
+        repliesTo:
+          email == null
+            ? W.repliesStillToAccount
+            : address === null
+              ? W.repliesStillToTicket
+              : W.repliesStillTo(address),
+        address,
+      };
+    }
+  }
+  return {
+    author,
+    automated: facts.automated,
+    opening,
+    mark,
+    // The opening email's check is the head's, said there once.
+    caution: !opening && failed,
+    cut: facts.bodyCut,
+    attachments: attachmentsLine(facts.attachmentsDropped),
+  };
+}
+
+/** What wasn't kept: the lead ("2 attachments weren’t kept: ") and each file, its size in words. */
+export type AttachmentsLine = {
+  lead: string;
+  files: { name: string; size: string | null }[];
+};
+
+/**
+ * "2 attachments weren’t kept: notes.pdf (2.1 MB), …" as parts, so each filename can be drawn
+ * isolated; `null` for none. Email in lists at most {@link MAX_DROPPED_ATTACHMENTS} and keeps no
+ * total, so a full list's count is a floor ("10 or more"). A size the email didn't give (stored 0)
+ * is left unsaid rather than read as empty.
+ */
+export function attachmentsLine(list: InboundFacts['attachmentsDropped']): AttachmentsLine | null {
+  if (list.length === 0) return null;
+  return {
+    lead: W.attachmentsDropped(list.length, list.length >= MAX_DROPPED_ATTACHMENTS),
+    files: list.map((a) => ({ name: a.filename, size: a.size > 0 ? formatBytes(a.size) : null })),
+  };
+}
+
+/** The attachments line as one sentence (what a reader hears; the tests' check). */
+export const attachmentsText = (line: AttachmentsLine): string =>
+  line.lead +
+  line.files
+    .map((f) => (f.size === null ? f.name : `${f.name}${W.attachmentSize(f.size)}`))
+    .join(W.attachmentsSeparator);
+
+/**
+ * An email's words, split for the fold: the fresh words, and the quoted history under them that
+ * starts closed. With no fresh words (or no quote) the whole body is shown, unfolded — never an
+ * email that opens on nothing.
+ */
+export function foldOf(body: string): { fresh: string; quoted: string | null } {
+  const { fresh, quoted } = splitQuoted(body);
+  if (quoted === '' || fresh.trim() === '') return { fresh: body, quoted: null };
+  return { fresh: fresh.trimEnd(), quoted: quoted.replace(/^\s*\n/u, '') };
+}
+
+/** The reply's foot after where it goes from: whether their emailed answer comes back here. */
+export const answersWords = (item: Partial<Pick<TicketItem, 'answersByEmail'>>): string =>
+  item.answersByEmail === true ? W.answersByReply : W.answersNotRead;
 
 // ── A reply's state ──────────────────────────────────────────────────────────────────────────
 

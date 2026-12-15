@@ -32,14 +32,29 @@ const MODES: ReplyDockMode<'reply' | 'note'>[] = [
 
 const onSend = fn();
 
-function Dock({ initial = '' }: { initial?: string }) {
+/** The reply mode with standing lines under its field: the last sits right above Send. */
+const WITH_NOTICES: ReplyDockMode<'reply' | 'note'>[] = MODES.map((m) =>
+  m.id === 'reply'
+    ? {
+        ...m,
+        notices: (
+          <>
+            <span data-story="standing">Email can’t prove who’s writing.</span>
+            <span data-story="last">This looks like an automated sender</span>
+          </>
+        ),
+      }
+    : m,
+);
+
+function Dock({ initial = '', notices = false }: { initial?: string; notices?: boolean }) {
   const [mode, setMode] = useState<'reply' | 'note'>('reply');
   const [value, setValue] = useState(initial);
   return (
     <KeysProvider>
       <ReplyDock
         className="max-w-[32rem]"
-        modes={MODES}
+        modes={notices ? WITH_NOTICES : MODES}
         mode={mode}
         onModeChange={setMode}
         modesLabel="Answer as"
@@ -72,8 +87,36 @@ export const FourUp: Story = {
         expect(field).toHaveAttribute('maxlength', '40');
         // Nothing to send: the button waits.
         expect(within(q).getByRole('button', { name: /Send reply/ })).toBeDisabled();
+        // No standing lines unless the mode has some.
+        expect(q.querySelector('[data-slot="reply-dock-notices"]')).toBeNull();
       });
     }
+  },
+};
+
+/** A mode's standing lines sit between the field and the foot, the last right above Send; Send still sends. */
+export const WithNotices: Story = {
+  args: { notices: true, initial: 'Thanks for writing.' },
+  play: async ({ canvasElement }) => {
+    onSend.mockClear();
+    const quad = must(canvasElement.querySelector<HTMLElement>('[data-theme-scope]'));
+    const notices = await waitFor(() =>
+      must(quad.querySelector<HTMLElement>('[data-slot="reply-dock-notices"]')),
+    );
+    const field = within(quad).getByRole('textbox', { name: 'Your reply' });
+    const foot = must(quad.querySelector('[data-slot="reply-dock-foot"]'));
+    await expect(
+      field.compareDocumentPosition(notices) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    await expect(
+      notices.compareDocumentPosition(foot) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    await expect(notices.lastElementChild).toHaveTextContent('This looks like an automated sender');
+    await userEvent.click(within(quad).getByRole('button', { name: /Send reply/ }));
+    await waitFor(() => expect(onSend).toHaveBeenCalledWith('Thanks for writing.'));
+    // The note mode carries none.
+    await userEvent.click(within(quad).getByRole('button', { name: 'Note' }));
+    await waitFor(() => expect(quad.querySelector('[data-slot="reply-dock-notices"]')).toBeNull());
   },
 };
 

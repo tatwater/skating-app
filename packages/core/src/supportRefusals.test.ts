@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   SUPPORT_REFUSAL_CODES,
   SUPPORT_REFUSAL_MESSAGES,
+  SUPPORT_STAFF_BEFORE_SEND,
   SUPPORT_STAFF_REFUSAL_CODES,
   SUPPORT_STAFF_REFUSAL_MESSAGES,
 } from './supportRefusals';
@@ -49,5 +50,23 @@ describe('what the console’s support writes say when they refuse (B06, answers
       'This came from your own email address, so another staff member handles it.',
     );
     expect(SUPPORT_STAFF_REFUSAL_MESSAGES.support_reply_own_domain).toContain('Nothing was sent.');
+  });
+
+  it('says a refusal before a send without saying a send was refused, from the same words', () => {
+    expect(Object.keys(SUPPORT_STAFF_BEFORE_SEND).sort()).toEqual(
+      [...SUPPORT_STAFF_REFUSAL_CODES].sort(),
+    );
+    expect(SUPPORT_STAFF_BEFORE_SEND.support_reply_own_domain).toBe(
+      'This address is one of ours, so a reply would only land back in the Inbox.',
+    );
+    expect(SUPPORT_STAFF_REFUSAL_MESSAGES.support_reply_own_domain).toBe(
+      'This address is one of ours, so a reply would only land back in the Inbox. Nothing was sent.',
+    );
+    for (const code of SUPPORT_STAFF_REFUSAL_CODES) {
+      expect(SUPPORT_STAFF_BEFORE_SEND[code]).not.toContain('Nothing was sent');
+      expect(SUPPORT_STAFF_REFUSAL_MESSAGES[code].startsWith(SUPPORT_STAFF_BEFORE_SEND[code])).toBe(
+        true,
+      );
+    }
   });
 });

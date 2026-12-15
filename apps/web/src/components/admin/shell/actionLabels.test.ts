@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { actionLabel, actorWords } from './actionLabels';
+import {
+  actionLabel,
+  actorWords,
+  INBOUND_REOPEN_WORDS,
+  isInboundReopen,
+  rowLabel,
+} from './actionLabels';
 
 describe('actionLabel', () => {
   it('names the target for the shared content verbs', () => {
@@ -76,5 +82,30 @@ describe('actorWords', () => {
 
   it('falls back to the username when no display name is set', () => {
     expect(actorWords({ displayName: '  ', username: 'rtremblay' }, 'hide')).toBe('rtremblay');
+  });
+});
+
+describe('the reopen an emailed answer made', () => {
+  const reopen = { action: 'reopen_ticket', targetType: 'supportTicket' } as const;
+  const inbound = { prev: 'resolved', reasonDefaulted: true, via: 'inboundEmail' };
+
+  it('is the actor-less reopen_ticket the server marked via inboundEmail', () => {
+    expect(isInboundReopen({ ...reopen, actor: null, metadata: inbound })).toBe(true);
+    expect(rowLabel({ ...reopen, actor: null, metadata: inbound })).toBe(INBOUND_REOPEN_WORDS);
+    expect(INBOUND_REOPEN_WORDS).toBe('Reopened when an email came in');
+  });
+
+  it('is never a person’s reopen, another verb, or a row without the mark', () => {
+    const sarah = { displayName: 'Sarah Berman', username: 'sarah' };
+    expect(isInboundReopen({ ...reopen, actor: sarah, metadata: inbound })).toBe(false);
+    expect(isInboundReopen({ ...reopen, actor: null })).toBe(false);
+    expect(isInboundReopen({ ...reopen, actor: null, metadata: null })).toBe(false);
+    expect(isInboundReopen({ ...reopen, actor: null, metadata: { via: 'mcp' } })).toBe(false);
+    expect(isInboundReopen({ action: 'resolve_ticket', actor: null, metadata: inbound })).toBe(
+      false,
+    );
+    expect(rowLabel({ ...reopen, actor: sarah })).toBe(
+      actionLabel('reopen_ticket', 'supportTicket'),
+    );
   });
 });

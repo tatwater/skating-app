@@ -26,10 +26,13 @@
 
 import {
   emailKeyOf,
+  isOwnDomain,
   MAX_SUPPORT_NOTE_LENGTH,
   MAX_SUPPORT_REPLY_LENGTH,
+  parseEmailAddress,
   type ReplyThreading,
   replyThreading,
+  SUPPORT_STAFF_BEFORE_SEND,
   SUPPORT_STAFF_REFUSAL_MESSAGES,
   type SupportStaffRefusalCode,
 } from '@skating/core';
@@ -318,11 +321,49 @@ export function assertNotOwnAddress(
   if (ownAddressRefusal(viewer, ticket) !== null) throw staffRefusal('support_own_address');
 }
 
+/**
+ * The support address this deployment receives at (`SUPPORT_INBOUND_EMAIL`, trimmed), or `''` when
+ * email in is off. Configuration, never a secret, and never logged or served: the console is told
+ * only whether answers come back ({@link answersComeBackIn}).
+ */
+export function supportInboundAddress(): string {
+  return process.env.SUPPORT_INBOUND_EMAIL?.trim() ?? '';
+}
+
+/**
+ * **Whether a reply sent now can be answered by email** (B06, D431): the support address is set and
+ * is one address, so the claim gives each reply the ticket's reply address and the answerable footer
+ * (`support.claimReply`'s own test). A boolean, never the address.
+ */
+export function answersComeBackIn(): boolean {
+  const support = supportInboundAddress();
+  return support !== '' && parseEmailAddress(support) !== null;
+}
+
+/**
+ * **No reply to our own domain** (B06): one rule, read from the address known before a reply is
+ * written — an emailed ticket's sender, else the filer's mirrored address — for the reply write
+ * (which refuses with `support_reply_own_domain`, its words saying nothing was sent) and the Inbox
+ * item's `can.reply`, which says it in place before anything is written, in core's words for then
+ * (`SUPPORT_STAFF_BEFORE_SEND`). The send asks again of the address it resolves. `null` when the
+ * reply may go.
+ */
+export function replyOwnDomainRefusal(
+  ticket: Pick<Doc<'supportTickets'>, 'origin' | 'fromEmail'>,
+  filer: Pick<Doc<'profiles'>, 'email'> | null,
+): string | null {
+  const known = ticketOrigin(ticket) === 'email' ? ticket.fromEmail : filer?.email;
+  return known !== undefined && isOwnDomain(known, supportInboundAddress())
+    ? SUPPORT_STAFF_BEFORE_SEND.support_reply_own_domain
+    : null;
+}
+
 // ── An emailed answer's sender, and an automated one (B06) ─────────────────────────────────────
 
 /**
  * Whether an answer emailed in came from the address the ticket's replies went to: `same`,
- * `different` ("From a different address", plan §5.3), or `unknown` when nothing says where they went.
+ * `different` ("From a different address", plan §5.3), or `unknown` when nothing says where they went
+ * or the answer carries no address of its own to compare.
  */
 export type InboundSender = 'same' | 'different' | 'unknown';
 
@@ -330,6 +371,24 @@ type SenderFacts = Pick<
   Doc<'supportMessages'>,
   '_id' | 'kind' | 'createdAt' | 'receivedAt' | 'fromEmail' | 'recipientEmail' | 'recipientFixedAt'
 >;
+
+/**
+ * **The replies a reader's window may have cut away** (B06): an app ticket's replies by when their
+ * recipient was fixed, newest first (`lib/supportLookups.repliesFixedNewest`), and where that read
+ * stopped. `floor` is `null` when it read them all; when it was cut, the instant of the oldest it
+ * read — every reply fixed after it was read, any fixed at or before it may not have been — and
+ * `Infinity` when it read none.
+ */
+export type FixedHistory = { fixedReplies: readonly SenderFacts[]; floor: number | null };
+
+/** The history a read of replies by fix instant gives (`repliesFixedNewest`): see {@link FixedHistory}. */
+export function fixedHistory(read: {
+  replies: readonly SenderFacts[];
+  cut: boolean;
+}): FixedHistory {
+  const oldest = read.replies.at(-1)?.recipientFixedAt ?? Number.POSITIVE_INFINITY;
+  return { fixedReplies: read.replies, floor: read.cut ? oldest : null };
+}
 
 /** Messages in thread order (oldest first; equal times keep their order). */
 function threadOrder<M extends Pick<Doc<'supportMessages'>, 'createdAt'>>(
@@ -351,17 +410,18 @@ function threadOrder<M extends Pick<Doc<'supportMessages'>, 'createdAt'>>(
  *   the claim; the record made before the email left; or the send's answer — `replySent`, or an
  *   `outcomeUnknown` — when it is the first to record an address or names a different one), never
  *   from when staff wrote the reply. So a reply queued before an answer and sent after the account's
- *   address changed leaves that answer as it was. A row from before the instant was recorded counts
- *   from its `createdAt`, the rule before it (never later than the true instant, so it can only read
- *   such a race as before).
+ *   address changed leaves that answer as it was. A row without the instant counts from its
+ *   `createdAt`, the rule before it (never later than the true instant, so it can only read such a
+ *   race as before).
  * - **An answer counts from when it arrived** (`receivedAt`, the ledger's accept), not from when it
  *   was filed (`createdAt`), which a fetch retried or put off can delay by hours: a reply fixed in
  *   that wait never rereads an answer that was already on its way. A row from before the field reads
  *   its `createdAt`. Thread order, and what any view shows, stay by `createdAt`.
  * - **An answer is read against the newest recipient fixed strictly before it arrived:** `same` from
- *   that address, `different` from any other (or from none recorded), `unknown` when no reply's
- *   recipient was fixed before it. Two replies fixed to two addresses: an answer between them is
- *   read against the first, one after both against the second.
+ *   that address, `different` from any other, `unknown` when no reply's recipient was fixed before
+ *   it or when the answer has no address of its own (never "a different address" with none to
+ *   show). Two replies fixed to two addresses: an answer between them is read against the first,
+ *   one after both against the second.
  * - **Only a reply holding a recipient counts.** A send known not to have left clears it, instant and
  *   all, so that reply counts for nothing; a reply whose outcome is unknown keeps both, and counts
  *   (it may have reached them).
@@ -371,49 +431,75 @@ function threadOrder<M extends Pick<Doc<'supportMessages'>, 'createdAt'>>(
  *   bringing the same messages, in any order, reads the same.
  *
  * Compared in `emailKeyOf` form. Pure: the caller brings the messages it already read (the Inbox
- * thread, the export). A read of a thread's oldest messages (by `createdAt`) loses no verdict: a
- * reply's recipient is fixed after it was written, and an answer arrives no later than it is filed,
- * so every reply fixed before an answer arrived was written before that answer was filed.
+ * thread, the export), and a verdict is given for each answer among them. **A read of a thread's
+ * oldest messages** (by `createdAt`, the export's) **loses no verdict:** a reply's recipient is fixed
+ * after it was written, and an answer arrives no later than it is filed, so every reply fixed before
+ * an answer arrived was written before that answer was filed, and is in the read.
+ *
+ * **A read of its newest can** (the Inbox thread's window): the reply an answer is read against may be
+ * older than the window. So that reader brings `history` too — the ticket's replies newest by fix
+ * instant ({@link FixedHistory}), counted beside the messages, each reply once (by `_id`) — and the
+ * verdict stays exact or says `unknown`, never a wrong one. The history's read is contiguous from the
+ * newest fix down: when it was whole, every reply holding a recipient is known and the verdict is the
+ * whole ticket's. When it was cut, every reply fixed after its `floor` is known, and only those: an
+ * answer whose newest reply fixed before it is one fixed after the floor reads exactly as the whole
+ * ticket would (no reply it could be read against is missing, its ties included); any other — it
+ * arrived at or before the floor, or nothing known was fixed between the floor and its arrival — may
+ * be read against a reply never read, so it is `unknown`. A cleared recipient counts for nothing in
+ * the history as anywhere (it leaves the index with its instant). An emailed ticket reads no history:
+ * its replies always go to its `fromEmail`.
  */
 export function inboundSenders(
   ticket: Pick<Doc<'supportTickets'>, 'origin' | 'fromEmail'>,
   messages: readonly SenderFacts[],
+  history?: FixedHistory,
 ): Map<Id<'supportMessages'>, InboundSender> {
   const emailed = ticketOrigin(ticket) === 'email';
-  const fixed = emailed
-    ? []
-    : messages
-        .flatMap((m) =>
-          m.kind === 'reply' && m.recipientEmail !== undefined
-            ? [
-                {
-                  at: m.recipientFixedAt ?? m.createdAt,
-                  createdAt: m.createdAt,
-                  id: m._id as string,
-                  key: emailKeyOf(m.recipientEmail),
-                },
-              ]
-            : [],
-        )
-        .sort(
-          (a, b) =>
-            a.at - b.at || a.createdAt - b.createdAt || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0),
-        );
+  const replies = new Map<Id<'supportMessages'>, SenderFacts>();
+  if (!emailed) {
+    for (const m of [...messages, ...(history?.fixedReplies ?? [])]) {
+      if (m.kind === 'reply' && !replies.has(m._id)) replies.set(m._id, m);
+    }
+  }
+  const fixed = [...replies.values()]
+    .flatMap((m) =>
+      m.recipientEmail !== undefined
+        ? [
+            {
+              at: m.recipientFixedAt ?? m.createdAt,
+              createdAt: m.createdAt,
+              id: m._id as string,
+              key: emailKeyOf(m.recipientEmail),
+            },
+          ]
+        : [],
+    )
+    .sort(
+      (a, b) =>
+        a.at - b.at || a.createdAt - b.createdAt || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0),
+    );
+  const floor = emailed ? null : (history?.floor ?? null);
   const emailedTo = emailed && ticket.fromEmail !== undefined ? emailKeyOf(ticket.fromEmail) : null;
   const out = new Map<Id<'supportMessages'>, InboundSender>();
   for (const m of threadOrder(messages)) {
     if (m.kind !== 'inbound') continue;
     let repliedTo = emailedTo;
+    let fixedAt = Number.NEGATIVE_INFINITY;
     const arrived = m.receivedAt ?? m.createdAt;
     for (const f of fixed) {
       if (f.at >= arrived) break;
       repliedTo = f.key;
+      fixedAt = f.at;
     }
+    // At or below a cut history's floor, the reply it is read against may be one never read.
+    if (floor !== null && fixedAt <= floor) repliedTo = null;
+    // An answer with no address of its own is unknown, never "a different address" with none to show.
+    const from = m.fromEmail === undefined ? '' : emailKeyOf(m.fromEmail);
     out.set(
       m._id,
-      repliedTo === null || repliedTo === ''
+      repliedTo === null || repliedTo === '' || from === ''
         ? 'unknown'
-        : m.fromEmail !== undefined && emailKeyOf(m.fromEmail) === repliedTo
+        : from === repliedTo
           ? 'same'
           : 'different',
     );
@@ -422,18 +508,20 @@ export function inboundSenders(
 }
 
 /**
- * **Whether the ticket's sender looks automated** (B06, plan §5.1, §6.1): its opening message or its
- * newest inbound message carries `automated` (an auto-reply or a bounce). Never a block on the reply —
- * the console says "This looks like an automated sender" above Send. Pure, over the messages the
- * caller read; `false` with no inbound message.
+ * **Whether the ticket's sender looks automated** (B06, plan §5.1, §6.1): an **emailed** ticket whose
+ * newest emailed message is an automatic reply (`automated: 'autoReply'`, an out-of-office). A bounce
+ * of our own reply is not the sender being automated — the thread already says the reply bounced —
+ * and an app ticket's sender is a signed-in person. Never a block on the reply: the console says
+ * "This looks like an automated sender" above Send. Pure, over the messages the caller read; `false`
+ * with no inbound message. The Inbox item is its one reader.
  */
 export function senderLooksAutomated(
-  messages: readonly Pick<Doc<'supportMessages'>, 'kind' | 'createdAt' | 'automated' | 'opening'>[],
+  ticket: Pick<Doc<'supportTickets'>, 'origin'>,
+  messages: readonly Pick<Doc<'supportMessages'>, 'kind' | 'createdAt' | 'automated'>[],
 ): boolean {
+  if (ticketOrigin(ticket) !== 'email') return false;
   const inbound = threadOrder(messages).filter((m) => m.kind === 'inbound');
-  const opening = inbound.find((m) => m.opening === true);
-  const newest = inbound[inbound.length - 1];
-  return opening?.automated !== undefined || newest?.automated !== undefined;
+  return inbound[inbound.length - 1]?.automated === 'autoReply';
 }
 
 /** Whether the person a ticket is from is one of the dev seed's fake people (D287): never mailed. */
@@ -609,6 +697,25 @@ export function supportUndoRefusal(
 
 /** The newest messages a thread serves; older ones are cut, and the cut is said (`capped`). */
 export const THREAD_MESSAGES = 100;
+
+/**
+ * **The replies a cut thread reads for its answers' senders, at most** (B06): when an app ticket's
+ * window shows fewer messages than it holds, its newest replies by fix instant, this many and one more
+ * to learn whether more remain (`repliesFixedNewest`; {@link FixedHistory}). What that costs against
+ * the item's budget (`CHARGED_QUERY_BUDGET`, 12 MiB less the caller's profile, 11,534,336 bytes):
+ *
+ * - a full window is `THREAD_MESSAGES + 1` messages charged at a message's worst (`ROW_MAX`, 78,407
+ *   bytes): 101 × 78,407 = 7,919,107, leaving 3,615,229 less what is read besides at its real weight
+ *   (the item and its member, the ticket, who resolved and who filed it, the viewer, the authors);
+ * - this read is reserved at the same worst and settled at what the replies really weigh
+ *   (`takeWeighed`): 41 × 78,407 = 3,214,687, which fits while what is read besides stays under
+ *   400,542 bytes — a ticket at its worst is 29,668, and a profile a few hundred bytes to a few KiB.
+ *   50 would not fit at all: 51 × 78,407 = 3,998,757 is past the 3,615,229 a full window leaves.
+ *
+ * A budget holding fewer asks for what fits — the authors' cut (`keptCount`) leaves under one
+ * profile's worst, so at most 13 — and the floor turns what wasn't read into `unknown`, never a guess.
+ */
+export const THREAD_FIXED_REPLIES = 40;
 
 // ── Erasure ────────────────────────────────────────────────────────────────────────────────────
 
@@ -786,7 +893,11 @@ export type ExportedTicket = {
   answers: { body: string; receivedAt: number }[];
 };
 
-/** The person's own answers on an app ticket, in thread order: see {@link ExportedTicket}. */
+/**
+ * The person's own answers on an app ticket, in thread order: see {@link ExportedTicket}. `messages`
+ * is the ticket's oldest (`exportMessagesOf`), cut or not, so it holds every reply each answer in it
+ * is read against and reads no history (`inboundSenders`).
+ */
 function answersOf(
   ticket: Doc<'supportTickets'>,
   messages: readonly Doc<'supportMessages'>[],

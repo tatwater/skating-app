@@ -28,6 +28,7 @@ import { DECIDED_REFUSAL } from './lib/inboxRules';
 import { profileEmailFields, profileEmailKeyOf } from './lib/profileEmail';
 import { inboundByEmailId } from './lib/supportLookups';
 import {
+  fixedHistory,
   inboundSenders,
   ownAddressRefusal,
   SEND_ACTION_LIMIT_MS,
@@ -685,8 +686,10 @@ describe('inboundSenders and senderLooksAutomated (pure)', () => {
       m(1, { fromEmail: 'PAT@example.test ' }),
       m(2, { fromEmail: 'kim@example.test' }),
       m(3, {}),
+      m(4, { fromEmail: '  ' }),
     ]);
-    expect([...senders.values()]).toEqual(['same', 'different', 'different']);
+    // An answer with no address of its own is unknown: never "a different address" with none to show.
+    expect([...senders.values()]).toEqual(['same', 'different', 'unknown', 'unknown']);
   });
 
   test('an app ticket against the newest reply’s recipient before each answer; unknown before any (rows with no instant: from their writing)', () => {
@@ -763,7 +766,8 @@ describe('inboundSenders and senderLooksAutomated (pure)', () => {
     expect(senders.get(id(30))).toBe('same');
     expect(senders.get(id(50))).toBe('same');
     expect(senders.get(id(60))).toBe('different');
-    expect(senders.get(id(70))).toBe('different');
+    // No address of its own: unknown, never a different address with none to show.
+    expect(senders.get(id(70))).toBe('unknown');
   });
 
   test('ties: an answer at a recipient’s instant reads the one before; one instant orders by written, then id', () => {
@@ -862,6 +866,12 @@ describe('inboundSenders and senderLooksAutomated (pure)', () => {
                 } as Doc<'supportMessages'>),
           );
           const before = inboundSenders({}, thread);
+          // An answer with no address of its own is unknown, whatever was sent before it.
+          for (const t of thread) {
+            if (t.kind === 'inbound' && t.fromEmail === undefined) {
+              expect(before.get(t._id)).toBe('unknown');
+            }
+          }
           // Any order of reading.
           const shuffled = thread
             .map((t, i) => ({ t, k: Math.imul(i + 1, seed | 1) >>> 0 }))
@@ -887,17 +897,213 @@ describe('inboundSenders and senderLooksAutomated (pure)', () => {
     );
   });
 
-  test('automated: the opening or the newest inbound message, never an older answer alone', () => {
-    expect(senderLooksAutomated([])).toBe(false);
-    expect(senderLooksAutomated([m(1, { opening: true })])).toBe(false);
-    expect(senderLooksAutomated([m(1, { opening: true, automated: 'autoReply' })])).toBe(true);
-    expect(senderLooksAutomated([m(1, { opening: true }), m(2, { automated: 'bounce' })])).toBe(
-      true,
+  // ── A window of the newest messages, and the replies by fix instant read beside it ──
+
+  const fixedTo = (n: number, to: string | undefined, at: number) =>
+    m(n, {
+      kind: 'reply',
+      ...(to !== undefined ? { recipientEmail: to } : {}),
+      recipientFixedAt: at,
+    });
+
+  test('a window short of its ticket: the reply it cut away is read from the history, and a reply in both the window and the history reads as the whole ticket does', () => {
+    const governing = fixedTo(10, 'a@example.test', 11);
+    const window = [m(50, { kind: 'note' }), m(60, { fromEmail: 'a@example.test' })];
+    // The window alone can't say where replies went.
+    expect(inboundSenders({}, window).get(id(60))).toBe('unknown');
+    expect(inboundSenders({}, window, { fixedReplies: [governing], floor: null }).get(id(60))).toBe(
+      'same',
     );
-    expect(senderLooksAutomated([m(1, { automated: 'bounce' }), m(2, {})])).toBe(false);
+    // A reply in both the window and the history: the verdict is the whole ticket's, the newer
+    // reply governing.
+    const shown = fixedTo(55, 'b@example.test', 56);
+    const whole = inboundSenders({}, [governing, shown, ...window]).get(id(60));
+    expect(whole).toBe('different');
     expect(
-      senderLooksAutomated([m(2, { automated: 'bounce' }), m(1, {}), m(3, { kind: 'reply' })]),
+      inboundSenders({}, [shown, ...window], {
+        fixedReplies: [shown, governing],
+        floor: null,
+      }).get(id(60)),
+    ).toBe(whole);
+    // An emailed ticket reads no history: its replies always go to its `fromEmail`.
+    expect(
+      inboundSenders({ origin: 'email', fromEmail: 'a@example.test' }, window, {
+        fixedReplies: [fixedTo(10, 'b@example.test', 11)],
+        floor: Number.POSITIVE_INFINITY,
+      }).get(id(60)),
+    ).toBe('same');
+  });
+
+  test('a reply in the window written later but fixed earlier yields to the one fixed after it, cut away', () => {
+    // Written first and cut from the window, but fixed last (it waited out its send).
+    const early = fixedTo(10, 'a@example.test', 70);
+    const window = [
+      fixedTo(50, 'b@example.test', 51),
+      m(60, { fromEmail: 'b@example.test' }),
+      m(80, { fromEmail: 'a@example.test' }),
+    ];
+    // The window alone reads the later answer against the shown reply, which was fixed first.
+    expect(inboundSenders({}, window).get(id(80))).toBe('different');
+    const senders = inboundSenders({}, window, {
+      fixedReplies: [early, window[0] as Doc<'supportMessages'>],
+      floor: null,
+    });
+    expect(senders.get(id(60))).toBe('same');
+    expect(senders.get(id(80))).toBe('same');
+  });
+
+  test('a cut history: at or before its floor unknown, past it exact, a tie at the floor unknown', () => {
+    const r10 = fixedTo(1, 'x@example.test', 10);
+    const r20a = fixedTo(2, 'a@example.test', 20);
+    // Fixed at the floor's very instant, written after `r20a`, and not read: the tie the read cut.
+    const r20b = fixedTo(3, 'b@example.test', 20);
+    const r30 = fixedTo(4, 'a@example.test', 30);
+    const r40 = fixedTo(5, 'b@example.test', 40);
+    const answers = [15, 20, 25, 31, 45].map((n) => m(n, { fromEmail: 'a@example.test' }));
+    const whole = inboundSenders({}, [r10, r20a, r20b, r30, r40, ...answers]);
+    // The whole ticket reads the answer at 25 against `r20b`, which the cut read never reached.
+    expect(whole.get(id(25))).toBe('different');
+    const senders = inboundSenders({}, answers, { fixedReplies: [r40, r30, r20a], floor: 20 });
+    expect(senders.get(id(15))).toBe('unknown');
+    // At the floor's instant: read against the one before it, which may be unread.
+    expect(senders.get(id(20))).toBe('unknown');
+    // Just after the floor, but its newest reply sits at the floor, tied with one unread: no guess.
+    expect(senders.get(id(25))).toBe('unknown');
+    // Just after a reply fixed past the floor, and later: exactly what the whole ticket reads.
+    expect(senders.get(id(31))).toBe('same');
+    expect(senders.get(id(45))).toBe('different');
+    expect(senders.get(id(31))).toBe(whole.get(id(31)));
+    expect(senders.get(id(45))).toBe(whole.get(id(45)));
+    // The floor is the oldest instant read; a read whole has none.
+    expect(fixedHistory({ replies: [r40, r30, r20a], cut: true }).floor).toBe(20);
+    expect(fixedHistory({ replies: [r40, r30, r20a], cut: false }).floor).toBeNull();
+    // A read that could start none knows nothing.
+    const nothing = fixedHistory({ replies: [], cut: true });
+    expect(nothing.floor).toBe(Number.POSITIVE_INFINITY);
+    expect(new Set(inboundSenders({}, answers, nothing).values())).toEqual(new Set(['unknown']));
+  });
+
+  test('a cleared recipient in the history counts for nothing', () => {
+    const senders = inboundSenders({}, [m(40, { fromEmail: 'a@example.test' })], {
+      // Newest by its instant, but its recipient is gone: the one before it governs.
+      fixedReplies: [fixedTo(5, undefined, 30), fixedTo(4, 'a@example.test', 20)],
+      floor: null,
+    });
+    expect(senders.get(id(40))).toBe('same');
+  });
+
+  test('property: with its history, a window reads what the whole ticket reads, or unknown past a cut', () => {
+    const addresses = ['a@example.test', 'b@example.test', 'c@example.test'];
+    // Short spans of time, so instants tie often: a tie at the floor is the case the rule turns on.
+    const row = fc.oneof(
+      fc.record({
+        kind: fc.constant('reply' as const),
+        createdAt: fc.integer({ min: 0, max: 8 }),
+        recipientEmail: fc.option(fc.constantFrom(...addresses), { nil: undefined }),
+        fixedAfter: fc.integer({ min: 0, max: 4 }),
+      }),
+      fc.record({
+        kind: fc.constant('inbound' as const),
+        createdAt: fc.integer({ min: 0, max: 14 }),
+        receivedBefore: fc.option(fc.integer({ min: 0, max: 3 }), { nil: undefined }),
+        fromEmail: fc.option(fc.constantFrom(...addresses), { nil: undefined }),
+      }),
+    );
+    fc.assert(
+      fc.property(
+        fc.array(fc.tuple(row, fc.boolean()), { maxLength: 14 }),
+        fc.integer({ min: -1, max: 14 }),
+        fc.boolean(),
+        fc.integer(),
+        (rows, limit, emailed, seed) => {
+          const ticket = emailed ? { origin: 'email' as const, fromEmail: 'a@example.test' } : {};
+          const thread = rows.map(([r], i) =>
+            r.kind === 'reply'
+              ? ({
+                  _id: id(i),
+                  kind: 'reply',
+                  createdAt: r.createdAt,
+                  // Recorded together, as every writer records them: a recipient and its instant.
+                  ...(r.recipientEmail !== undefined
+                    ? {
+                        recipientEmail: r.recipientEmail,
+                        recipientFixedAt: r.createdAt + r.fixedAfter,
+                      }
+                    : {}),
+                } as Doc<'supportMessages'>)
+              : ({
+                  _id: id(i),
+                  kind: 'inbound',
+                  createdAt: r.createdAt,
+                  ...(r.receivedBefore !== undefined
+                    ? { receivedAt: r.createdAt - r.receivedBefore }
+                    : {}),
+                  ...(r.fromEmail !== undefined ? { fromEmail: r.fromEmail } : {}),
+                } as Doc<'supportMessages'>),
+          );
+          // Any subset is a window (the newest, or the newest the authors' budget kept).
+          const window = thread.filter((_, i) => rows[i]?.[1]);
+          // The index's read: newest fix first, ties in any order, `limit + 1` of them.
+          const byFix = thread
+            .filter((t) => t.recipientFixedAt !== undefined)
+            .map((t, i) => ({ t, k: Math.imul(i + 1, seed | 1) >>> 0 }))
+            .sort((a, b) => (b.t.recipientFixedAt ?? 0) - (a.t.recipientFixedAt ?? 0) || a.k - b.k)
+            .map(({ t }) => t);
+          const read = limit < 0 ? [] : byFix.slice(0, limit + 1);
+          const history = fixedHistory({ replies: read, cut: limit < 0 || read.length > limit });
+          const { floor } = history;
+          const whole = inboundSenders(ticket, thread);
+          const shown = inboundSenders(ticket, window, history);
+          for (const t of window) {
+            if (t.kind !== 'inbound') continue;
+            const got = shown.get(t._id);
+            const arrived = t.receivedAt ?? t.createdAt;
+            // A reply fixed past the floor and before the answer arrived: nothing it needs is unread.
+            const known =
+              floor === null ||
+              thread.some(
+                (r) =>
+                  r.recipientEmail !== undefined &&
+                  (r.recipientFixedAt ?? 0) > floor &&
+                  (r.recipientFixedAt ?? 0) < arrived,
+              );
+            if (known || emailed) expect(got).toBe(whole.get(t._id));
+            // Otherwise unknown: never `same` or `different` where the whole ticket may read otherwise.
+            else expect(got).toBe('unknown');
+          }
+        },
+      ),
+      // Enough runs that a tie at the floor comes up every time, not most times.
+      { numRuns: 2000 },
+    );
+  });
+
+  test('automated: an emailed ticket whose newest email is an automatic reply, and nothing else', () => {
+    const emailed = { origin: 'email' as const };
+    expect(senderLooksAutomated(emailed, [])).toBe(false);
+    expect(senderLooksAutomated(emailed, [m(1, { opening: true })])).toBe(false);
+    // The newest email an auto-reply: shown, whatever came before it, a staff reply after it too.
+    expect(
+      senderLooksAutomated(emailed, [m(1, { opening: true }), m(2, { automated: 'autoReply' })]),
     ).toBe(true);
+    expect(
+      senderLooksAutomated(emailed, [
+        m(2, { automated: 'autoReply' }),
+        m(1, {}),
+        m(3, { kind: 'reply' }),
+      ]),
+    ).toBe(true);
+    // A bounce of our own reply says the reply bounced, not that the sender is automated.
+    expect(
+      senderLooksAutomated(emailed, [m(1, { opening: true }), m(2, { automated: 'bounce' })]),
+    ).toBe(false);
+    // A person wrote after the auto-reply: the newest is theirs.
+    expect(senderLooksAutomated(emailed, [m(1, { automated: 'autoReply' }), m(2, {})])).toBe(false);
+    // An app ticket's sender is a signed-in person, whatever came back to its reply.
+    expect(senderLooksAutomated({}, [m(1, { automated: 'autoReply' })])).toBe(false);
+    expect(
+      senderLooksAutomated({ origin: 'app' as const }, [m(1, { automated: 'autoReply' })]),
+    ).toBe(false);
   });
 });
 

@@ -597,6 +597,9 @@ describe('the readers of an inbound message', () => {
       opening: false,
       bodyCut: false,
       attachmentsDropped: [],
+      emailAuth: 'unknown',
+      // No sender on it: nothing to compare with where replies go, so it says neither.
+      sender: 'unknown',
     });
   });
 

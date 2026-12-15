@@ -6,7 +6,7 @@ import { Avatar } from '@/components/kit/avatar';
 import { Button } from '@/components/kit/button';
 import { HistoryList, HistoryRow } from '@/components/kit/grid-list';
 import { Section } from '@/components/kit/section-slug';
-import { actionLabel } from './actionLabels';
+import { rowLabel } from './actionLabels';
 import { historyWhen } from './consoleTime';
 import { UnmergeLeft } from './UnmergeLeft';
 import { type UndoTarget, useUndo } from './undo';
@@ -124,7 +124,7 @@ export function HistoryPanelView({
             variant="link"
             size="xs"
             data-slot="history-overtaken"
-            aria-label={`Changed since: ${actionLabel(later.action, later.targetType)}, ${historyWhen(later.createdAt, now, timeZone)}`}
+            aria-label={`Changed since: ${rowLabel(later)}, ${historyWhen(later.createdAt, now, timeZone)}`}
             onClick={() => {
               const el = document.getElementById(rowId(later.id));
               el?.scrollIntoView({ block: 'nearest' });
@@ -164,7 +164,7 @@ export function HistoryPanelView({
                 who={<Who actor={row.actor} via={row.via} />}
                 action={wayBack(row)}
               >
-                {actionLabel(row.action, row.targetType)}
+                {rowLabel(row)}
                 {row.undoesActionId !== undefined && ' · an undo'}
                 {reason.length > 0 && <span className="text-fg3"> · “{reason}”</span>}
                 {why !== null && (
@@ -214,7 +214,7 @@ export function HistoryPanel({
         undo({
           actionId: row.id,
           needsReason: row.undo.state === 'available' && row.undo.needsReason,
-          what: actionLabel(row.action, row.targetType),
+          what: rowLabel(row),
           action: row.action,
         })
       }

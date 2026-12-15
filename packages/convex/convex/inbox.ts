@@ -24,6 +24,7 @@ import {
   type Count,
   callerNow,
   type DormancyReason,
+  type EmailAuthResult,
   type HazardVerdict,
   INBOX_LANE_ORDER,
   INBOX_LANES,
@@ -586,6 +587,35 @@ export type TicketView = {
   context: NonNullable<Doc<'supportTickets'>['context']> | null;
   resolvedAt: number | null;
   resolvedBy: PersonRefView | null;
+  /** An emailed ticket's sender and its facts (B06); `null` for a ticket filed from the app. */
+  email: TicketEmailView | null;
+};
+
+/**
+ * **An emailed ticket's head** (B06, D430): who it came from as the email said, its subject, the
+ * sender check, and the account hint — staff-only, served only behind `inbox.support.read`. A
+ * `From` is whatever the sender typed, so none of it is an identity.
+ */
+export type TicketEmailView = {
+  /** The sender's address, lowercased — where every reply goes; `null` only for a row missing it. */
+  fromEmail: string | null;
+  /** The display name the email carried, shown only beside the address. */
+  fromName: string | null;
+  subject: string | null;
+  /** The opening email's sender check (DMARC): `unknown` when the provider gave none we could read. */
+  emailAuth: EmailAuthResult;
+  /** It carried a reply token for a conversation no longer here ("Sent to a conversation we no longer have"). */
+  stray: boolean;
+  /**
+   * **The hint** (D430): the one live account whose mirrored address is the sender's, regardless of
+   * case, read when the item is read and never stored — or `null` (none, or more than one).
+   * Anyone can fake a sender: it links the person's record and unlocks nothing.
+   */
+  account: {
+    profileId: Id<'profiles'>;
+    username: string;
+    standing: 'active' | 'suspended' | 'banned';
+  } | null;
 };
 
 /**
@@ -650,6 +680,14 @@ export type SupportMessageView = {
     bodyCut: boolean;
     /** What arrived and wasn't kept, at most ten. */
     attachmentsDropped: { filename: string; contentType: string; size: number }[];
+    /** This email's own sender check (DMARC); `unknown` when none was read. */
+    emailAuth: EmailAuthResult;
+    /**
+     * Whether it came from the address the conversation is with (`lib/supportThread.inboundSenders`):
+     * `same`, `different` ("From a different address" — replies still go to the ticket's own), or
+     * `unknown` when nothing says where the ticket's replies went. Never the address a reply went to.
+     */
+    sender: 'same' | 'different' | 'unknown';
   } | null;
 };
 
@@ -822,6 +860,16 @@ export type InboxItemView = ItemBase &
         /** Why a reply written now would not be sent, before it is written; `null` when it would. */
         replyBlocked: 'unconfigured' | 'seed' | null;
         /**
+         * A reply sent now can be answered by email (B06, D431: the deployment receives support mail),
+         * so the dock says they can reply to it. A boolean, never the address.
+         */
+        answersByEmail: boolean;
+        /**
+         * The sender looks automated (`lib/supportThread.senderLooksAutomated`: an emailed ticket whose
+         * newest emailed message is an automatic reply) — said above Send, which still works.
+         */
+        senderAutomated: boolean;
+        /**
          * The person's tickets, as the Inbox files them (their ticket members, open and resolved),
          * each status counted to a bound (`capped`: the figures are floors); `null` for a ticket filed
          * before they had a profile.
@@ -922,6 +970,12 @@ export type InboxRowView = RowBase &
         category: Doc<'supportTickets'>['category'];
         person: PersonRefView | null;
         snippet: string;
+        /**
+         * An emailed ticket's row (B06): its subject (the title; absent, the snippet is) and who it is
+         * from as the email said — the address, and the name it carried, which the row only ever
+         * draws beside the address. `null` for an app ticket.
+         */
+        email: { subject: string | null; fromName: string | null; fromEmail: string | null } | null;
       }
   );
 

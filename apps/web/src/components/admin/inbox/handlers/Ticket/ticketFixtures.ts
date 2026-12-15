@@ -1,9 +1,10 @@
 import type { Id, TableNames } from '@skating/convex/dataModel';
+import { SUPPORT_STAFF_BEFORE_SEND, SUPPORT_STAFF_REFUSAL_MESSAGES } from '@skating/core';
 
 import type { InboxItemView } from '../../list/inboxTypes';
 import { at, BOARD_NOW, BOARD_ZONE, KATE, MATT, ROB, SARAH, TEAGAN } from '../Flag/flagFixtures';
 import type { AuthorBlockData } from '../Flag/flagTypes';
-import type { TicketItem, TicketMessage, TicketPerson } from './ticketModel';
+import type { TicketEmail, TicketItem, TicketMessage, TicketPerson } from './ticketModel';
 
 /**
  * **Board 2.8's tickets, as `inbox.item` returns them** (S6's `ticket` variant) — for
@@ -149,12 +150,15 @@ export const ROB_APPEAL = {
     context: { platform: 'android', appVersion: '1.4.2', deviceModel: 'Pixel 8' },
     resolvedAt: null,
     resolvedBy: null,
+    email: null,
   },
   messages: [MATT_NOTE],
   messagesCut: false,
   messageCount: 1,
   replyFrom: SUPPORT_FROM,
   replyBlocked: null,
+  answersByEmail: false,
+  senderAutomated: false,
   personTickets: { total: 2, resolved: 1, capped: false },
   person: ROB_USER,
   related: { flags: ROB_FLAGS, capped: false },
@@ -404,6 +408,376 @@ export const RELATED_CAPPED = {
   ...ROB_APPEAL,
   related: { flags: ROB_FLAGS, capped: true },
   personTickets: { total: 50, resolved: 50, capped: true },
+} as TicketItem;
+
+// ── Emailed tickets (B06) ────────────────────────────────────────────────────────────────────
+
+/** Sam's address: the ticket's sender, where every reply goes. */
+export const SAM_ADDRESS = 'sam.ortiz@example.test';
+
+/** An email into the thread: its own facts, the same address and a reply link unless said. */
+export const inbound = (
+  name: string,
+  createdAt: number,
+  body: string,
+  facts: Partial<NonNullable<TicketMessage['inbound']>> = {},
+): TicketMessage => ({
+  messageId: id<'supportMessages'>(`m_in_${name}`),
+  kind: 'inbound',
+  author: null,
+  body,
+  createdAt,
+  removedAt: null,
+  remove: 'An answer emailed in stays on the thread.',
+  reply: null,
+  inbound: {
+    fromEmail: SAM_ADDRESS,
+    via: 'token',
+    automated: null,
+    opening: false,
+    bodyCut: false,
+    attachmentsDropped: [],
+    emailAuth: 'pass',
+    sender: 'same',
+    ...facts,
+  },
+});
+
+/** Sam's first email, in full: fresh words over the quoted history of an older thread. */
+export const SAM_OPENING = inbound(
+  'opening',
+  at(10, 13, 9, 12),
+  [
+    'Hi, I changed phones and now the app says my email is already in use.',
+    'Can you help me get back in?',
+    '',
+    'On Sun, Oct 12, 2026 at 18:40, Sam Ortiz wrote:',
+    '> I tried signing in on the new phone.',
+    '> It sent a code, then said the address was taken.',
+  ].join('\n'),
+  { opening: true, via: null, sender: 'unknown' },
+);
+
+/** A staff reply on Sam's ticket, sent. */
+const SARAH_TO_SAM = message(
+  'reply',
+  SARAH,
+  at(10, 13, 10, 0),
+  'Thanks, Sam. Which address did you sign up with?',
+  {
+    status: 'sent',
+    sentAt: at(10, 13, 10, 1),
+  },
+);
+
+/** Sam's answer by replying to it: through its reply link, from the ticket's own address. */
+export const SAM_ANSWER = inbound(
+  'answer',
+  at(10, 13, 10, 30),
+  ['The same one I’m writing from.', '', '> Thanks, Sam. Which address did you sign up with?'].join(
+    '\n',
+  ),
+);
+
+/**
+ * Sam's emailed ticket: the subject, the name beside the address, the check passed, and the hint
+ * that the address is on @sam's account — the opening email, a reply, and Sam's answer to it.
+ */
+export const SAM_EMAILED = {
+  ...ROB_APPEAL,
+  itemId: id<'inboxItems'>('i_ticket_sam_email'),
+  facet: 'other',
+  ticket: {
+    ticketId: id<'supportTickets'>('tk_sam_email'),
+    category: 'other',
+    body: 'Hi, I changed phones and now the app says my email is already in use.',
+    createdAt: at(10, 13, 9, 12),
+    status: 'open',
+    context: null,
+    resolvedAt: null,
+    resolvedBy: null,
+    email: {
+      fromEmail: SAM_ADDRESS,
+      fromName: 'Sam Ortiz',
+      subject: 'Can’t sign in after changing phones',
+      emailAuth: 'pass',
+      stray: false,
+      account: { profileId: id<'profiles'>('p_sam'), username: 'sam', standing: 'active' },
+    },
+  },
+  messages: [SAM_OPENING, SARAH_TO_SAM, SAM_ANSWER],
+  messageCount: 3,
+  answersByEmail: true,
+  person: null,
+  personTickets: null,
+  related: { flags: [], capped: false },
+} satisfies TicketItem as TicketItem;
+
+const emailOf = (over: Partial<TicketEmail>): TicketItem['ticket'] => ({
+  ...SAM_EMAILED.ticket,
+  email: { ...(SAM_EMAILED.ticket.email as TicketEmail), ...over },
+});
+
+/** No account holds the address (or more than one does): no hint line at all. */
+export const EMAILED_NO_HINT = {
+  ...SAM_EMAILED,
+  ticket: emailOf({ account: null, emailAuth: 'unknown' }),
+} as TicketItem;
+
+/** The check failed and nobody holds the address: the caution on its own line. */
+export const EMAILED_FAILED = {
+  ...SAM_EMAILED,
+  ticket: emailOf({ account: null, emailAuth: 'fail' }),
+} as TicketItem;
+
+/** The check failed and the address is on @sam's account: the caution in the hint line instead. */
+export const EMAILED_FAILED_HINT = {
+  ...SAM_EMAILED,
+  ticket: emailOf({ emailAuth: 'fail' }),
+} as TicketItem;
+
+/** The check failed and the address is on a suspended account; and on a banned one. */
+export const EMAILED_FAILED_SUSPENDED = {
+  ...SAM_EMAILED,
+  ticket: emailOf({
+    emailAuth: 'fail',
+    account: { profileId: id<'profiles'>('p_sam'), username: 'sam', standing: 'suspended' },
+  }),
+} as TicketItem;
+export const EMAILED_FAILED_BANNED = {
+  ...SAM_EMAILED,
+  ticket: emailOf({
+    emailAuth: 'fail',
+    account: { profileId: id<'profiles'>('p_sam'), username: 'sam', standing: 'banned' },
+  }),
+} as TicketItem;
+
+/** A name that reads like the console's own words, and one that claims to be us. */
+export const EMAILED_IMPOSTOR = {
+  ...SAM_EMAILED,
+  itemId: id<'inboxItems'>('i_ticket_impostor'),
+  ticket: emailOf({ fromName: 'The sender check passed.', account: null, emailAuth: 'unknown' }),
+} as TicketItem;
+export const EMAILED_GLI_NAME = {
+  ...SAM_EMAILED,
+  ticket: emailOf({ fromName: 'Gli Support', account: null, emailAuth: 'fail' }),
+} as TicketItem;
+
+/** The address is on a suspended account; and on a banned one. */
+export const EMAILED_SUSPENDED = {
+  ...SAM_EMAILED,
+  ticket: emailOf({
+    account: { profileId: id<'profiles'>('p_sam'), username: 'sam', standing: 'suspended' },
+  }),
+} as TicketItem;
+export const EMAILED_BANNED = {
+  ...SAM_EMAILED,
+  ticket: emailOf({
+    account: { profileId: id<'profiles'>('p_sam'), username: 'sam', standing: 'banned' },
+  }),
+} as TicketItem;
+
+/** It came with a reply link for a conversation that's gone; no subject, no name. */
+export const EMAILED_STRAY = {
+  ...SAM_EMAILED,
+  ticket: emailOf({ stray: true, subject: null, fromName: null, account: null }),
+} as TicketItem;
+
+/** The sender looks automated: the dock says so above Send, which still sends. */
+export const EMAILED_AUTOMATED = { ...SAM_EMAILED, senderAutomated: true } as TicketItem;
+
+/** An app ticket the server (wrongly) called automated: the dock never says so on an app ticket. */
+export const APP_AUTOMATED = { ...ROB_APPEAL, senderAutomated: true } as TicketItem;
+
+/** The deployment has no inbound address: answers aren't read, and the foot says so. */
+export const EMAILED_NO_INBOUND = { ...SAM_EMAILED, answersByEmail: false } as TicketItem;
+
+const OWN_ADDRESS = SUPPORT_STAFF_REFUSAL_MESSAGES.support_own_address;
+/** As the item says it in place, before anything is written. */
+const OWN_DOMAIN = SUPPORT_STAFF_BEFORE_SEND.support_reply_own_domain;
+
+/** It came from the viewer's own address: every lever refused in one sentence, said once. */
+export const EMAILED_OWN_ADDRESS = {
+  ...SAM_EMAILED,
+  can: { reply: OWN_ADDRESS, note: OWN_ADDRESS, resolve: OWN_ADDRESS },
+} as TicketItem;
+
+/** Its address is one of ours: Reply refused in place; the note and Resolve stay. */
+export const EMAILED_OWN_DOMAIN = {
+  ...SAM_EMAILED,
+  can: { reply: OWN_DOMAIN, note: null, resolve: null },
+} as TicketItem;
+
+/**
+ * Every way an answer can come back, in one emailed thread: from a different address, with its own
+ * check failed, cut to fit with attachments dropped, a bounce of a reply and an auto-reply.
+ */
+export const EMAILED_ANSWERS = {
+  ...SAM_EMAILED,
+  messages: [
+    SAM_OPENING,
+    SARAH_TO_SAM,
+    inbound('different', at(10, 13, 11, 0), 'This is Sam’s partner, writing from my address.', {
+      fromEmail: 'alex@example.test',
+      sender: 'different',
+    }),
+    inbound('failed', at(10, 13, 11, 30), 'Just checking in.', { emailAuth: 'fail' }),
+    inbound('cut', at(10, 13, 12, 0), `Here is the whole log. ${'Error 42. '.repeat(20)}`, {
+      bodyCut: true,
+      attachmentsDropped: [
+        { filename: 'photo.heic', contentType: 'image/heic', size: 2_202_010 },
+        { filename: 'notes.pdf', contentType: 'application/pdf', size: 88_000 },
+        { filename: 'log.bin', contentType: 'application/octet-stream', size: 12 },
+      ],
+    }),
+    inbound(
+      'bounce',
+      at(10, 13, 12, 30),
+      'Delivery to the following recipient failed permanently: sam.ortiz@example.test',
+      {
+        fromEmail: 'mailer-daemon@example.test',
+        automated: 'bounce',
+        sender: 'unknown',
+        via: null,
+      },
+    ),
+    inbound('auto', at(10, 13, 13, 0), 'I’m away until Monday.', {
+      automated: 'autoReply',
+      via: 'chain',
+    }),
+    // A chain match from the ticket's own address: no mark (only a reply link says "this address").
+    inbound('chain', at(10, 13, 13, 30), 'Back now.', { via: 'chain' }),
+  ],
+  messageCount: 8,
+} as TicketItem;
+
+/** An app ticket holding answers emailed back: drawn the same way, its replies to the account. */
+export const APP_WITH_EMAIL = {
+  ...ROB_APPEAL,
+  answersByEmail: true,
+  messages: [
+    MATT_NOTE,
+    inbound('rob_same', at(10, 13, 11, 0), 'Thanks. Here is what I measured.', {
+      fromEmail: 'rob@example.test',
+    }),
+    inbound('rob_other', at(10, 13, 11, 30), 'Writing from my work address.', {
+      fromEmail: 'rob.tremblay@work.example.test',
+      sender: 'different',
+    }),
+  ],
+  messageCount: 3,
+} as TicketItem;
+
+/** Right-to-left words: the subject, the name and the email, and a direction change inside one. */
+export const EMAILED_RTL = {
+  ...SAM_EMAILED,
+  ticket: emailOf({
+    subject: 'لا أستطيع تسجيل الدخول',
+    fromName: 'سامي الحداد',
+    fromEmail: 'sami@example.test',
+  }),
+  messages: [
+    inbound('rtl', at(10, 13, 9, 12), 'الخريطة فارغة بعد التحديث. هل يمكنكم المساعدة؟', {
+      opening: true,
+      fromEmail: 'sami@example.test',
+      sender: 'unknown',
+      via: null,
+    }),
+    inbound(
+      'mixed',
+      at(10, 13, 10, 0),
+      'The lake is \u202Eekal\u202C on the sign, and بحيرة at the dock.',
+      { fromEmail: 'sami@example.test' },
+    ),
+  ],
+  messageCount: 2,
+} as TicketItem;
+
+/**
+ * A long subject and a long address with no name: they wrap inside the pane, never past it, and the
+ * list row cuts each to a line.
+ */
+export const EMAILED_LONG = {
+  ...SAM_EMAILED,
+  itemId: id<'inboxItems'>('i_ticket_long_email'),
+  ticket: emailOf({
+    fromName: null,
+    subject: `Re: Fwd: Re: ${'the map stays blank after the update '.repeat(6)}`,
+    fromEmail: `sam.${'ortiz'.repeat(14)}@subdomain.example.test`,
+  }),
+} as TicketItem;
+
+/** A long filename hiding a second extension: never cut, so `.pdf.exe` is always in view. */
+export const LONG_DOUBLE_EXTENSION = `${'quarterly-ice-thickness-readings-'.repeat(3)}final.pdf.exe`;
+
+/**
+ * Ten attachments not kept, the most email in lists (so the count is a floor), one a long name
+ * ending in a second extension and one whose size the email didn't give.
+ */
+export const EMAILED_TEN_FILES = {
+  ...SAM_EMAILED,
+  messages: [
+    SAM_OPENING,
+    inbound('files', at(10, 13, 10, 30), 'Here are the files.', {
+      attachmentsDropped: [
+        { filename: LONG_DOUBLE_EXTENSION, contentType: 'application/octet-stream', size: 48_000 },
+        { filename: 'unknown-size.txt', contentType: 'text/plain', size: 0 },
+        ...Array.from({ length: 8 }, (_, i) => ({
+          filename: `photo-${i + 1}.heic`,
+          contentType: 'image/heic',
+          size: 1_500_000 + i,
+        })),
+      ],
+    }),
+  ],
+  messageCount: 2,
+} as TicketItem;
+
+/**
+ * A busy emailed thread cut short: the first email is further back than what was served, so the
+ * ticket's stored excerpt stands in for it.
+ */
+export const EMAILED_EXCERPT = {
+  ...SAM_EMAILED,
+  messages: [SARAH_TO_SAM, SAM_ANSWER],
+  messagesCut: true,
+  messageCount: 100,
+} as TicketItem;
+
+/**
+ * Sam's ticket as a backend a deploy behind serves it: none of the emailed fields at all — read as
+ * an app ticket, never a crash.
+ */
+export const BEFORE_EMAIL_FIELDS = (() => {
+  const { email: _email, ...ticket } = ROB_APPEAL.ticket;
+  const { answersByEmail: _a, senderAutomated: _s, ...rest } = APP_WITH_EMAIL;
+  return {
+    ...rest,
+    ticket,
+    messages: APP_WITH_EMAIL.messages.map((m) => {
+      if (m.inbound === null) return m;
+      const { emailAuth: _e, sender: _r, ...inbound } = m.inbound;
+      return { ...m, inbound };
+    }),
+    can: { reply: null, note: null, resolve: null },
+  } as unknown as TicketItem;
+})();
+
+/**
+ * A name and an address whose local part is 64 characters, the most an address allows: at the
+ * list's narrowest the name gives way first, then the local part, and the domain stays whole.
+ */
+export const EMAILED_NAMED_LONG = {
+  ...SAM_EMAILED,
+  itemId: id<'inboxItems'>('i_ticket_named_long'),
+  ticket: {
+    ...emailOf({
+      fromName: 'Samantha Ortiz-Villanueva',
+      fromEmail: `sam.${'ortiz'.repeat(12)}@subdomain.example.test`,
+      subject: 'Can’t sign in after changing phones',
+    }),
+    ticketId: id<'supportTickets'>('tk_named_long'),
+  },
 } as TicketItem;
 
 /** As the Inbox's list read hands the item (the published variant). */

@@ -33,6 +33,87 @@ export const TICKET_WORDS = {
   /** Coined: an answer the person emailed into the ticket, and who it came from when unknown. */
   inbound: 'Emailed in',
   inboundSender: 'The sender',
+
+  // ── An emailed ticket ──────────────────────────────────────────────────────────────────────
+  /**
+   * Coined: the sender line's label under the subject — "From “Sam Lee” sam@example.test". The name
+   * the email carried is set in quotation marks, so a name that reads like the console's own words
+   * can't pass for them.
+   */
+  senderLabel: 'From',
+  /**
+   * The plan's: the opening email's sender check failed (DMARC) — in the hint line when there is
+   * one, in place of "The sender check passed" and the line drawn as a warning, else on its own
+   * warning line. Also on an answer whose own failed, which is then never marked as from this address.
+   */
+  checkFailed: 'The sender check failed — treat this as unverified.',
+  /** The plan's: the email carried a reply token for a ticket that is gone. */
+  stray: 'Sent to a conversation we no longer have.',
+  /**
+   * The plan's hint (D430): the one account whose address is the sender's, never stored. Its parts,
+   * so `@sam` can be the link: "This address is on ‹@sam›’s account, which is suspended. Anyone can
+   * fake a sender, so don’t change anything on the account from an email alone."
+   */
+  hintBefore: 'This address is on ',
+  /** The link's words: the account's handle, or "an account" when it has none. */
+  hintHandle: (username: string) => (username === '' ? 'an account' : `@${username}`),
+  hintAfter: (standing: 'active' | 'suspended' | 'banned', named: boolean) =>
+    `${named ? '’s account' : ''}${
+      standing === 'suspended'
+        ? ', which is suspended'
+        : standing === 'banned'
+          ? ', which is banned'
+          : ''
+    }.`,
+  hintWarning:
+    'Anyone can fake a sender, so don’t change anything on the account from an email alone.',
+  /** Added to the hint when the opening email's check passed (a failed check's caution is said instead). */
+  hintPassed: 'The sender check passed.',
+  /** Coined: the User block of a ticket that came by email, which no account is attached to. */
+  emailedNoAccount: 'They wrote in by email, so no account is attached to this ticket.',
+  /**
+   * The plan's: an answer that came back through its reply link, from the ticket's own address —
+   * and whose own sender check did not fail.
+   */
+  answeredHere: 'Answered from this address',
+  /** The plan's: an answer from an address the conversation isn't with. */
+  differentAddress: 'From a different address',
+  /** Coined: where replies still go once an answer came from elsewhere (the address isolated). */
+  repliesStillTo: (address: string) => `Replies still go to ${address}.`,
+  repliesStillToLead: 'Replies still go to ',
+  repliesStillToEnd: '.',
+  repliesStillToAccount: 'Replies still go to the account’s address.',
+  repliesStillToTicket: 'Replies still go to the ticket’s own address.',
+  /** Coined: an email whose body was cut at its cap. */
+  emailCut: 'This email was cut to fit.',
+  /**
+   * The plan's: what arrived and wasn't kept — "2 attachments weren’t kept: notes.pdf (2.1 MB), …",
+   * each file by its cleaned name and its size. Email in lists ten at most and keeps no total, so at
+   * ten the count is a floor: "10 or more attachments weren’t kept: …".
+   */
+  attachmentsDropped: (count: number, floor: boolean) =>
+    `${count.toLocaleString('en-US')}${floor ? ' or more' : ''} ${
+      count === 1 && !floor ? 'attachment wasn’t' : 'attachments weren’t'
+    } kept: `,
+  /** A file's size beside its name (none said for a size the email didn't give). */
+  attachmentSize: (size: string) => ` (${size})`,
+  attachmentsSeparator: ', ',
+  /** The plan's: a reply of ours that bounced back. */
+  bounced: 'The reply to this address bounced.',
+  /** Coined: an out-of-office or other auto-reply. */
+  autoReply: 'An automatic reply came back.',
+  /** Coined: the fold over a stranger's quoted history, and over an automated email's words. */
+  showQuoted: 'Show quoted text',
+  hideQuoted: 'Hide quoted text',
+  showEmail: 'Show the email',
+  hideEmail: 'Hide the email',
+  /**
+   * Coined: an emailed ticket whose first email isn't in what the thread shows, so its stored
+   * excerpt stands in — said as the start of it; and, when the thread was cut, that the rest is
+   * further back (the cut line above says how many it shows).
+   */
+  excerptStart: 'This is the start of their first email.',
+  excerptFurther: 'The full email is further back than this view shows.',
   /** Coined: a note its writer took back (its Undo); its words are not kept on screen. */
   noteRemoved: 'A note was removed',
   /** Coined: the thread holds more than the read served — "Showing the newest 100 of 100+ messages". */
@@ -72,8 +153,9 @@ export const TICKET_WORDS = {
   modes: 'Reply or note',
   replyMode: 'Reply by email',
   noteMode: 'Note',
-  /** The dock's right end: who the reply goes to. */
+  /** The dock's right end: who the reply goes to (an address isolated after `toLead`). */
   to: (name: string) => `To ${name}`,
+  toLead: 'To ',
   toThem: 'To the person who wrote in',
   /** The note's right end (coined): who reads it. */
   staffOnly: 'Staff only',
@@ -91,6 +173,19 @@ export const TICKET_WORDS = {
   /** Coined: a test person's ticket (`replyBlocked: 'seed'`) — the seed's people are never emailed. */
   seedNoSend: 'A test person’s ticket: a reply is saved here and never emailed.',
   answersNotRead: 'Their answer by email isn’t read.',
+  /** Coined: answers emailed back join the ticket (the deployment has an inbound address). */
+  answersByReply: 'They can answer by replying to the email.',
+  /**
+   * Coined for the plan's standing line on an emailed ticket (D430): email proves nothing about who
+   * is writing, so an account's business goes through the app.
+   */
+  emailCantProve:
+    'Email can’t prove who’s writing. For anything about an account — deleting it, exporting data, changing the address, a suspension — point them to the app.',
+  /**
+   * The plan's: an emailed ticket whose newest email was an automatic reply (an out-of-office), said
+   * above Send, which still sends.
+   */
+  automatedSender: 'This looks like an automated sender',
   noteFoot: 'Seen only by staff who answer support.',
   /** A form's own check (D268: in place, never a toast). */
   tooLong: (max: number, length: number, what: string) =>

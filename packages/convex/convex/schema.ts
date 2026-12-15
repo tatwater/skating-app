@@ -5083,8 +5083,10 @@ export default defineSchema({
      * the first to record an address or names a different one), kept with it, cleared with it. An
      * answer is read against the recipient fixed before it arrived (its `receivedAt`,
      * `inboundSenders`), never one chosen later — so a reply queued before
-     * an answer and sent after the account's address changed leaves that answer as it was. Optional
-     * with no index: a row from before it reads its reply's `createdAt`, the rule before it.
+     * an answer and sent after the account's address changed leaves that answer as it was. Indexed
+     * (`by_ticket_fixed`) for the thread view, whose window of the newest messages can cut away the
+     * reply an answer is read against (`lib/supportLookups.repliesFixedNewest`). A row without it
+     * reads its reply's `createdAt`, the rule before it.
      */
     recipientFixedAt: v.optional(v.number()),
     // ── An inbound message's own (B06); absent on a note or a reply ──
@@ -5097,8 +5099,9 @@ export default defineSchema({
     // `fileInbound` onto every message it writes, the opening one included. Filing can come hours
     // later (a fetch retried or put off), and `createdAt` is the filing, so an answer is read
     // against the reply recipients fixed before it *arrived* (`lib/supportThread.inboundSenders`).
-    // Display and thread order stay by `createdAt`. Never served. Optional with no index: a row
-    // from before it reads its `createdAt`.
+    // Display and thread order stay by `createdAt`. Never served to staff; the person's export gives
+    // it as the answer's `receivedAt`. Optional with no index: a row from before it reads its
+    // `createdAt`.
     receivedAt: v.optional(v.number()),
     // The provider's DMARC result for this email (the ticket's own validator): written on every
     // inbound message, the opening one included, so a failed sender check shows per message.
@@ -5117,7 +5120,11 @@ export default defineSchema({
   })
     .index('by_ticket_created', ['ticketId', 'createdAt'])
     // `eq` on both fields only — a concrete key never matches the rows that lack one (not sparse).
-    .index('by_ticket_client_key', ['ticketId', 'clientKey']),
+    .index('by_ticket_client_key', ['ticketId', 'clientKey'])
+    // A ticket's replies by when their recipient was fixed (B06). Not sparse: every note, answer and
+    // unfixed reply sits under `undefined`, first — so every range on it carries `gt(0)`, and it is
+    // read only through `lib/supportLookups.repliesFixedNewest`.
+    .index('by_ticket_fixed', ['ticketId', 'recipientFixedAt']),
 
   /**
    * **The ledger of email received at the support address** (B06, D431, D432): one row per email

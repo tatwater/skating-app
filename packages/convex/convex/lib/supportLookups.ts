@@ -6,8 +6,9 @@
  * without the field under `undefined`, which sorts first — so a bare range (`lte`, `lt`, a prefix
  * with no `eq`) would match every app ticket, every profile with no address, every ledger row with
  * no message id. Each lookup here takes the one value it is asked for, refuses an empty or malformed
- * one before touching the index (answering "none"), and reads with `eq` on it — so no caller can
- * write the bare range. Reach these indexes only through this file.
+ * one before touching the index (answering "none"), and reads with `eq` on it — or, for a range over
+ * an optional field (a ticket's replies by when each was fixed), a lower bound above `undefined` — so
+ * no caller can write the bare range. Reach these indexes only through this file.
  */
 
 import {
@@ -81,19 +82,65 @@ export async function ticketsFromEmail(
 /**
  * The profiles whose mirrored address is `email`, regardless of case (`by_email_key`, D430), at most
  * `limit` — more than one means the mirror holds the address twice, which the caller should treat
- * as no single match. A hint for staff, never an identity. An empty address reads nothing.
+ * as no single match. A hint for staff, never an identity. An empty address reads nothing. `take`
+ * is how the read is made: plainly, or charged to a caller's budget (the Inbox item's, B06).
  */
 export async function profilesByEmailKey(
   ctx: Reader,
   email: string,
   limit = 2,
+  take: ProfileTake = plainTake,
 ): Promise<Doc<'profiles'>[]> {
   const key = addressKey(email);
   if (key === null || limit <= 0) return [];
-  return ctx.db
-    .query('profiles')
-    .withIndex('by_email_key', (q) => q.eq('emailKey', key))
-    .take(limit);
+  return take(limit, (n) =>
+    ctx.db
+      .query('profiles')
+      .withIndex('by_email_key', (q) => q.eq('emailKey', key))
+      .take(n),
+  );
+}
+
+/** How a lookup's `take` is made: given its count and the read itself. */
+export type Take<D> = (n: number, read: (n: number) => Promise<D[]>) => Promise<D[]>;
+/** How a lookup's `take` of profiles is made. */
+export type ProfileTake = Take<Doc<'profiles'>>;
+const plainTake = <D>(n: number, read: (n: number) => Promise<D[]>): Promise<D[]> => read(n);
+
+/**
+ * **A ticket's replies, newest fixed first** (`by_ticket_fixed`, B06): the replies whose recipient was
+ * fixed for a send, by when it was fixed (`recipientFixedAt`) — what an app ticket's answers are read
+ * against (`lib/supportThread.inboundSenders`) — for a reader whose own window of the thread may have
+ * cut the one an answer needs away (the Inbox thread's newest messages). `limit + 1` are read, so
+ * `cut` says whether more remain: when it does, every reply fixed after the oldest one read is among
+ * those read, and the ones fixed at or before it may not be. A negative `limit` reads nothing and is
+ * `cut`: nothing is known. `take` is how the read is made: plainly, or charged to a caller's budget.
+ *
+ * `recipientFixedAt` is optional, so the index is not sparse — every note, answer and unfixed reply
+ * sits under `undefined`, which sorts first — and the range is bounded below (`gt(0)`), so none of
+ * them ever comes back. A reply whose send is known not to have left has its recipient cleared, the
+ * instant with it, so it leaves the index too.
+ *
+ * A row holding a `recipientEmail` but no `recipientFixedAt` exists on no deployment: both arrived in
+ * one change (B06-4), and every writer sets and clears them in one patch. So this index misses no
+ * recorded recipient; `inboundSenders`' reading of such a row from its `createdAt` is for the rule's
+ * completeness, never for data this read leaves out.
+ */
+export async function repliesFixedNewest(
+  ctx: Reader,
+  ticketId: Id<'supportTickets'>,
+  limit: number,
+  take: Take<Doc<'supportMessages'>> = plainTake,
+): Promise<{ replies: Doc<'supportMessages'>[]; cut: boolean }> {
+  if (limit < 0) return { replies: [], cut: true };
+  const replies = await take(limit + 1, (n) =>
+    ctx.db
+      .query('supportMessages')
+      .withIndex('by_ticket_fixed', (q) => q.eq('ticketId', ticketId).gt('recipientFixedAt', 0))
+      .order('desc')
+      .take(n),
+  );
+  return { replies, cut: replies.length > limit };
 }
 
 /** The ledger's row for the provider's email id (`by_email_id`), or `null`: a retried webhook. */
