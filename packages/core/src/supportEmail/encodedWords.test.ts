@@ -26,6 +26,9 @@ describe('decodeEncodedWords', () => {
     expect(decodeEncodedWords('=?UTF-8*en?Q?Sam?=')).toBe('Sam');
     // Unpadded base64, as some programs write it.
     expect(decodeEncodedWords('=?UTF-8?B?U8OkbQ?=')).toBe('Säm');
+    // The smallest three- and four-byte forms are not overlong.
+    expect(decodeEncodedWords('=?UTF-8?Q?=E0=A0=80?=')).toBe('\u0800');
+    expect(decodeEncodedWords('=?UTF-8?Q?=F0=90=80=80?=')).toBe('\u{10000}');
   });
 
   it('joins adjacent words with the whitespace between them dropped, and keeps text around them', () => {
@@ -50,6 +53,10 @@ describe('decodeEncodedWords', () => {
       '=?UTF-8?Q?Andr\u00e9?=', // a raw 8-bit character in a Q word
       '=?UTF-8?Q?=C3?=', // a cut UTF-8 sequence
       '=?UTF-8?Q?=C0=AF?=', // an overlong form
+      '=?UTF-8?Q?=E0=80=80?=', // overlong after an E0 lead: U+0000 in three bytes
+      '=?UTF-8?Q?=E0=9F=BF?=', // the largest overlong three-byte form, U+07FF
+      '=?UTF-8?Q?=F0=80=80=80?=', // overlong after an F0 lead: U+0000 in four bytes
+      '=?UTF-8?Q?=F0=8F=BF=BF?=', // the largest overlong four-byte form, U+FFFF
       '=?UTF-8?Q?=ED=A0=80?=', // a surrogate
       '=?UTF-8?Q?=F4=90=80=80?=', // past U+10FFFF
       '=?US-ASCII?Q?=E9?=', // not ASCII

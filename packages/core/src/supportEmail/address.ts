@@ -61,10 +61,17 @@ function unquote(name: string): string {
 const AT_SIGN = /[@\uFE6B\uFF20]/u;
 
 /**
+ * An angle bracket in any of its spellings, dropped from a name: shown beside the address, a name
+ * of `<admin>` or `Sam <support>` would read as an address of its own.
+ */
+const ANGLES = /[<>\uFE64\uFE65\uFF1C\uFF1E]/gu;
+
+/**
  * One address out of a header-style value — `Sam Lee <Sam@Example.com>`, `"Lee, Sam"
  * <sam@example.com>`, or a bare `sam@example.com` — as the address in {@link emailKeyOf} form and the
- * display name (quotes dropped, RFC 2047 encoded words decoded, then control characters removed,
- * whitespace collapsed, cut to {@link MAX_EMAIL_NAME_LENGTH}; `null` when nothing is left, or when an
+ * display name (quotes dropped, RFC 2047 encoded words decoded, then angle brackets and control
+ * characters removed, whitespace collapsed, cut to {@link MAX_EMAIL_NAME_LENGTH}; `null` when
+ * nothing is left — a name that was only brackets is no name — or when an
  * encoded word can't be read — `decodeEncodedWords`). **A name is never an address:** one
  * holding an `@` (or its small or fullwidth forms) is `null`, and the address, which is always shown,
  * speaks for the sender.
@@ -88,7 +95,7 @@ export function parseEmailAddress(raw: string): { email: string; name: string | 
   // Decoded first, then cleaned and judged: an `@` or a control hidden in an encoded word is seen.
   const decoded = decodeEncodedWords(unquote(raw.slice(0, open)));
   if (decoded === null) return { email, name: null };
-  const name = cleanHeaderText(decoded, MAX_EMAIL_NAME_LENGTH);
+  const name = cleanHeaderText(decoded.replace(ANGLES, ''), MAX_EMAIL_NAME_LENGTH);
   return { email, name: name === '' || AT_SIGN.test(name) ? null : name };
 }
 
