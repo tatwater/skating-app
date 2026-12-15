@@ -1728,9 +1728,12 @@ email alert for answers, no sort control):
     it falls in as a whole, and the longest word a mail program still links is a host name, at most
     253 units (DNS's own limit), which makes 452; another 60 units cover the whitespace and unseen
     characters that cleaning removes ahead of the cut. A single word of up to 1,000,000 units now
-    takes under 0.2 ms in every shape measured: ASCII, Cyrillic, CJK, dots, `@`, digits, runs of
-    dates and numbers, and one letter followed by combining marks or skin-tone modifiers. The last
-    two took 22 ms and 18 ms at 1,000,000 until the cut stopped scanning at the cap.
+    takes under 0.2 ms in each of these shapes: ASCII, Cyrillic, CJK, dots, `@`, digits, runs of
+    dates, timestamps and numbers, and one letter followed by combining marks or skin-tone
+    modifiers. The last two took 22 ms and 18 ms at 1,000,000 until the cut stopped scanning at the
+    cap. The one bounded exception measured: a word of an Arabic ligature that grows under
+    normalization (`﷽`, and `ﷺ`, which becomes a whole phrase) takes up to about 1.1 ms, flat from
+    2,000 units to 1,000,000.
   - *Phone numbers reached staff mailboxes*, where a phone or a mail app turns them into a call.
     Now any run of seven or more digits, separated only by spaces, hyphens, dots, parentheses or
     slashes (full-width ones too), with an optional leading `+`, becomes "[number]", and so does a

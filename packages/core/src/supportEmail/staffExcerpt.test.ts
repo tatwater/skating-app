@@ -473,6 +473,9 @@ describe('the work is bounded', () => {
     ['dates and spaces', '', '2026-12-15 '],
     ['dates between numbers', '', '2026-12-15 555 '],
     ['timestamps', '', '2026-12-15 08:30 '],
+    // Characters that grow under normalization: `ﷺ` is a whole phrase, spaces and all.
+    ['an Arabic ligature', '', '\ufdfd'],
+    ['an Arabic ligature that normalizes to a phrase', '', '\ufdfa'],
     // One character as long as the word: the cut can't end it, so it must stop scanning at the cap.
     ['one letter and its combining marks', 'a', '\u0301'],
     ['one letter and skin-tone modifiers', 'a', '\u{1f3fd}'],
