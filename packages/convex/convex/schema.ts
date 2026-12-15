@@ -5097,8 +5097,9 @@ export default defineSchema({
     // `fileInbound` onto every message it writes, the opening one included. Filing can come hours
     // later (a fetch retried or put off), and `createdAt` is the filing, so an answer is read
     // against the reply recipients fixed before it *arrived* (`lib/supportThread.inboundSenders`).
-    // Display and thread order stay by `createdAt`. Never served. Optional with no index: a row
-    // from before it reads its `createdAt`.
+    // Display and thread order stay by `createdAt`. Never served to staff; the person's export gives
+    // it as the answer's `receivedAt`. Optional with no index: a row from before it reads its
+    // `createdAt`.
     receivedAt: v.optional(v.number()),
     // The provider's DMARC result for this email (the ticket's own validator): written on every
     // inbound message, the opening one included, so a failed sender check shows per message.
