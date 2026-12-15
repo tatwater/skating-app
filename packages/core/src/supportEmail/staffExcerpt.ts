@@ -40,7 +40,8 @@
  * 4. Past {@link STAFF_EXCERPT_MAX} UTF-16 units it is cut to one fewer, on a character boundary,
  *    and ends in `…` — so the whole excerpt is never longer than the cap, and running it again
  *    changes nothing. A cut inside a word backs up to the word before when the word is short; a long
- *    word is kept cut, and checked again in case cutting made it link-shaped.
+ *    word is kept cut, and checked again in case cutting made it link-shaped, and its numbers are
+ *    judged again (a date cut short, `15.12.202`, is seven digits and no date).
  * 5. Nothing left: {@link EXCERPT_EMPTY}.
  *
  * The character boundary is a rule, not `Intl.Segmenter` (which the Convex runtime is not promised
@@ -344,6 +345,8 @@ function cutExcerpt(text: string): string {
     if (space >= 0 && partial.length <= WORD_BACKUP) head = head.slice(0, space);
     else head = head.slice(0, space + 1) + wordOut(partial);
   }
+  // A long word cut inside a date (`…15.12.202`) is seven digits that are no date: judge again.
+  head = replaceNumbers(head);
   return `${head.trimEnd()}${ELLIPSIS}`;
 }
 

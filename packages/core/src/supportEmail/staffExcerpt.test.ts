@@ -143,6 +143,14 @@ describe('staffExcerpt', () => {
     expect(staffExcerpt(`${'z'.repeat(196)}.de3q`)).toBe(`${EXCERPT_LINK}…`);
   });
 
+  it('judges the numbers again after the cut: a date cut short is seven digits and no date', () => {
+    // Whole, `…15.12.2026` keeps its date; cut after `15.12.202`, the seven digits are a number.
+    expect(staffExcerpt(`${'z'.repeat(190)}15.12.2026`)).toBe(`${'z'.repeat(190)}15.12.2026`);
+    expect(staffExcerpt(`${'z'.repeat(190)}15.12.2026 more`)).toBe(
+      `${'z'.repeat(190)}${EXCERPT_NUMBER}…`,
+    );
+  });
+
   it('replaces before it cuts, so a placeholder can push a text over the cap', () => {
     const out = staffExcerpt(`${'a@b '.repeat(50)}`);
     expect(out.length).toBeLessThanOrEqual(STAFF_EXCERPT_MAX);
