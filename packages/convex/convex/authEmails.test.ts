@@ -355,6 +355,13 @@ describe('POST /clerk-webhook: email.created', () => {
     expect(await w.post(created('account_locked', {}, { at: NOW - 60 * 60_000 }))).toBe(200);
     expect(sent.map((m) => m.subject)).toEqual(['[DEV] Sign-in to Gli is paused for a while']);
 
+    // Clerk's test addresses get nothing from Clerk, and nothing from us.
+    expect(await w.post(code('424242', { to: 'probe+clerk_test@example.com', user: null }))).toBe(
+      200,
+    );
+    expect(sent).toHaveLength(1);
+    expect(await w.rows()).toHaveLength(1);
+
     vi.stubEnv('AUTH_FROM_EMAIL', '');
     expect(await w.post(code('777777'))).toBe(200);
     expect(sent).toHaveLength(1);

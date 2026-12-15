@@ -24,6 +24,7 @@ import {
   authEmailContent,
   authFromAddress,
   authKey,
+  isClerkTestAddress,
   networkOf,
   normalizeAddress,
 } from './authEmail';
@@ -40,6 +41,10 @@ export async function sendAuthEmail(ctx: ActionCtx, event: ClerkAuthEmail): Prom
   const from = authFromAddress();
   if (from === '') {
     console.log(AUTH_SENDER_UNSET_LOG);
+    return 200;
+  }
+  if (isClerkTestAddress(event.to)) {
+    console.log('auth email not sent: a Clerk test address');
     return 200;
   }
   const now = Date.now();

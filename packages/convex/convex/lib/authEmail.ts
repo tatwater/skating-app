@@ -187,3 +187,12 @@ export function authEmailContent(event: ClerkAuthEmail, frame: AuthEmailFrame): 
     }
   }
 }
+
+/**
+ * **Clerk's test addresses** (`…+clerk_test@…`): on a development instance Clerk takes the fixed
+ * code `424242` for them and sends nothing, so automated sign-ups never reach a real inbox. Ours
+ * sends nothing to them either — they are usually at reserved domains that bounce.
+ */
+export function isClerkTestAddress(address: string): boolean {
+  return /\+clerk_test@/i.test(address);
+}
