@@ -816,6 +816,9 @@ export async function fileInbound(
     kind: 'inbound' as const,
     body,
     createdAt: now,
+    // When it arrived (the ledger's accept), which filing can trail by hours: what its sender is read
+    // against (`inboundSenders`). Thread order and display stay by `createdAt`.
+    receivedAt: row.receivedAt,
     fromEmail,
     // Every emailed message records its sender check, the opening one included (`unknown` for an
     // answer too large to read, whose check came with the body), so staff see a failed one per message.
@@ -845,6 +848,7 @@ type InboundMessage = {
   kind: 'inbound';
   body: string;
   createdAt: number;
+  receivedAt: number;
   fromEmail: string;
   emailAuth: FetchedEmail['emailAuth'];
   emailMessageId?: string;

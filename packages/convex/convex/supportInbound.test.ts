@@ -44,6 +44,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { api, internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
 import { RESEND_PROVIDER } from './lib/apiMeter';
+import { profileEmailFields } from './lib/profileEmail';
 import {
   arrivedBefore,
   FETCH_FAILED_ALERT,
@@ -55,6 +56,7 @@ import {
   inboundReceivedBefore,
   inboundWithOutcomeSince,
 } from './lib/supportLookups';
+import { inboundSenders } from './lib/supportThread';
 import { undoState } from './lib/undo';
 import { INBOUND_REOPEN_NO_UNDO } from './lib/undoHandlersSupport';
 import schema from './schema';
@@ -860,7 +862,7 @@ describe('an answer to a ticket', () => {
     expect(row).toMatchObject({ outcome: 'threaded', ticketId: ticket._id });
   });
 
-  test('every emailed message records its sender check, the opening one included', async () => {
+  test('every emailed message records its sender check and when it arrived, the opening one and one too large to read included', async () => {
     const t = await world();
     const { ticket, token } = await opened(t, undefined, { dmarc: 'pass' });
     await email(t, { to: toToken(token) }, { dmarc: 'fail' });
@@ -876,6 +878,12 @@ describe('an answer to a ticket', () => {
       [false, 'unknown'],
       [false, 'unknown'],
     ]);
+    // Each carries its own ledger row's arrival, whatever path filed it.
+    const rows = (await ledger(t)).filter((r) => r.ticketId === ticket._id);
+    expect(rows).toHaveLength(4);
+    expect(msgs.map((m) => m.receivedAt)).toEqual(
+      [...rows].sort((a, b) => a.receivedAt - b.receivedAt).map((r) => r.receivedAt),
+    );
   });
 
   test('the chain reads References newest first, ten ids at most; a stray tag never tries it', async () => {
@@ -2587,5 +2595,67 @@ describe('the ledger’s purge', () => {
     await t.mutation(internal.supportInbound.purgeLedger, { now: later });
     const [next] = await pendingJobs(t, 'supportInbound:purgeLedger');
     expect(next?.args[0]).toMatchObject({ now: later });
+  });
+});
+
+describe('an answer is read from when it arrived, not when it was filed', () => {
+  test('an answer put off by the provider, filed after the account moved and a later reply went there, is still from where its reply went', async () => {
+    vi.stubEnv('SUPPORT_FROM_EMAIL', 'Gli Support <support@skate.report>');
+    const t = await world();
+    const sam = await person(t, 'user_sam', 'member');
+    await t.run((ctx) => ctx.db.patch(sam, profileEmailFields('sam@example.test')));
+    const admin = t.withIdentity({ subject: 'user_admin' });
+    const ticketId = await t
+      .withIdentity({ subject: 'user_sam' })
+      .mutation(api.support.create, { category: 'bug', body: 'The map is blank' });
+    /** A reply written, its window run, and its send run. */
+    const sent = async (body: string) => {
+      const out = await admin.mutation(api.support.reply, { ticketId, body });
+      vi.setSystemTime(out.sendAfter + 1);
+      await t.action(internal.support.sendReply, { messageId: out.messageId });
+      return (await t.run((ctx) => ctx.db.get(out.messageId))) as Doc<'supportMessages'>;
+    };
+    const first = await sent('Could you try again?');
+    expect(first).toMatchObject({ status: 'sent', recipientEmail: 'sam@example.test' });
+    const token = (await t.run((ctx) => ctx.db.get(ticketId)))?.threadToken as string;
+
+    // The person answers from where it went; the provider rate-limits every fetch of it for now.
+    vi.setSystemTime(Date.now() + MIN);
+    const emailId = nextId();
+    const limited = () => new Response('{}', { status: 429, headers: { 'retry-after': '600' } });
+    answerWith(
+      emailId,
+      { from: 'sam@example.test', text: 'Trying now' },
+      Array.from({ length: 3 }, () => limited),
+    );
+    expect(
+      (await deliver(t, { emailId, from: 'sam@example.test', to: toToken(token) })).status,
+    ).toBe(200);
+    await runDue(t, Date.now());
+    const putOff = await ledgerRow(t, emailId);
+    expect(putOff).toMatchObject({ outcome: 'pending', deferrals: 1 });
+
+    // While it waits, the account moves, and a second reply is fixed to the new address and sent.
+    await t.mutation(internal.profiles.applyClerkMirrors, {
+      clerkUserId: 'user_sam',
+      email: 'sam.new@example.test',
+    });
+    const second = await sent('Any luck?');
+    expect(second).toMatchObject({ status: 'sent', recipientEmail: 'sam.new@example.test' });
+
+    // The answer is filed only now, after the second reply's recipient was fixed.
+    await runDue(t, Date.now() + 60 * MIN);
+    expect(await ledgerRow(t, emailId)).toMatchObject({ outcome: 'threaded', ticketId });
+    const thread = await messagesOf(t, ticketId);
+    const answer = thread.find((m) => m.kind === 'inbound') as Doc<'supportMessages'>;
+    expect(answer.createdAt).toBeGreaterThan(second.recipientFixedAt as number);
+    expect(answer.receivedAt).toBe(putOff.receivedAt);
+    // Read from when it arrived: from where the first reply went, and in the person's export.
+    const ticket = (await t.run((ctx) => ctx.db.get(ticketId))) as Doc<'supportTickets'>;
+    expect(inboundSenders(ticket, thread).get(answer._id)).toBe('same');
+    const bundle = await t.query(internal.dataExport.collect, { userId: sam });
+    expect(bundle.supportTickets[0]?.answers).toEqual([
+      { body: 'Trying now', receivedAt: answer.createdAt },
+    ]);
   });
 });

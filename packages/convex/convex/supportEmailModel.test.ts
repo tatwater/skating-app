@@ -751,6 +751,7 @@ describe('the row budgets hold every field at its cap', () => {
       opening: true,
       automated: 'autoReply',
       emailAuth: 'unknown',
+      receivedAt: Date.now(),
       attachmentsDropped: ATTACHMENTS,
       clientKey: 'k'.repeat(64),
       removedAt: Date.now(),

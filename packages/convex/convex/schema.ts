@@ -5078,9 +5078,11 @@ export default defineSchema({
     recipientEmail: v.optional(v.string()),
     /**
      * **When `recipientEmail` was fixed for the send** (B06, the PR's automated review): written in
-     * the same patch as it (the claim's stamp for a mirrored address, the record's own time for one
-     * learned from Clerk), kept with it, cleared with it. An answer is read against the recipient
-     * fixed before it arrived (`inboundSenders`), never one chosen later — so a reply queued before
+     * the same patch as it (the claim's stamp for a mirrored address; the record's own time for one
+     * learned from Clerk; the send's answer's time — `replySent`, or an `outcomeUnknown` — when it is
+     * the first to record an address or names a different one), kept with it, cleared with it. An
+     * answer is read against the recipient fixed before it arrived (its `receivedAt`,
+     * `inboundSenders`), never one chosen later — so a reply queued before
      * an answer and sent after the account's address changed leaves that answer as it was. Optional
      * with no index: a row from before it reads its reply's `createdAt`, the rule before it.
      */
@@ -5091,6 +5093,13 @@ export default defineSchema({
     fromEmail: v.optional(v.string()),
     // How it was matched to the ticket: its reply token, or the message chain.
     via: v.optional(literals(INBOUND_VIAS)),
+    // When the email arrived: its ledger row's `receivedAt` (the webhook's accept), copied by
+    // `fileInbound` onto every message it writes, the opening one included. Filing can come hours
+    // later (a fetch retried or put off), and `createdAt` is the filing, so an answer is read
+    // against the reply recipients fixed before it *arrived* (`lib/supportThread.inboundSenders`).
+    // Display and thread order stay by `createdAt`. Never served. Optional with no index: a row
+    // from before it reads its `createdAt`.
+    receivedAt: v.optional(v.number()),
     // The provider's DMARC result for this email (the ticket's own validator): written on every
     // inbound message, the opening one included, so a failed sender check shows per message.
     emailAuth: v.optional(literals(EMAIL_AUTH_RESULTS)),
