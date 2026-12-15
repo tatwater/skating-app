@@ -14,6 +14,7 @@
 
 // ── B01-3: the Bodies library ──
 import {
+  AUTH_EMAIL_KINDS,
   CLAIM_SOURCES,
   COLD_CHAIN_THRESHOLDS_F,
   COMPLETE_OPTIONS,
@@ -6907,6 +6908,38 @@ export default defineSchema({
     .index('by_presser_sent', ['pressedBy', 'sentAt'])
     .index('by_ref_code', ['refCode'])
     .index('by_keep_until', ['keepUntil']),
+
+  /**
+   * **A sign-in or account email Clerk asked us to send** (B08, D444): one row per Clerk email id
+   * (`email.created`), so a webhook Clerk sends again sends nothing twice, and so the hourly marks can
+   * be counted — codes to one inbox, sign-up codes from one network, every code together.
+   *
+   * Never an address, a code or an IP: `toKey` and `ipKey` are SHA-256 digests (`lib/authEmail`'s
+   * `authKey`), enough to count by and nothing to read back. Kept two days, cleared a few rows at a
+   * time by each new claim (`authEmails.claim`); nothing else reads them.
+   */
+  authEmails: defineTable({
+    clerkEmailId: v.string(),
+    kind: literals(AUTH_EMAIL_KINDS),
+    toKey: v.string(),
+    /** The requesting network's digest, for a sign-up code (the cap reads it); else absent. */
+    ipKey: v.optional(v.string()),
+    /** When Clerk made the email (the event's timestamp). */
+    createdAt: v.number(),
+    status: v.union(
+      v.literal('sending'),
+      v.literal('sent'),
+      v.literal('failed'),
+      v.literal('dropped'),
+    ),
+    /** Why it was never sent: past one inbox's hourly mark, or one network's. */
+    dropped: v.optional(v.union(v.literal('inbox'), v.literal('network'))),
+    refCode: v.optional(v.string()),
+  })
+    .index('by_clerk_email_id', ['clerkEmailId'])
+    .index('by_to_key', ['toKey', 'createdAt'])
+    .index('by_ip_key', ['ipKey', 'createdAt'])
+    .index('by_created', ['createdAt']),
 
   /**
    * **One email a person got** (B08, D443): the send log for every email that isn't staff mail — a

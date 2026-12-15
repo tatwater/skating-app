@@ -1,0 +1,481 @@
+import { EMAIL_REF_PATTERN } from '@skating/core';
+import { convexTest } from 'convex-test';
+import { Webhook } from 'standardwebhooks';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { internal } from './_generated/api';
+import { AUTH_EMAIL_SETTINGS } from './lib/authEmail';
+import { AUTH_SENDER_UNSET_LOG } from './lib/authEmailRoute';
+import { reduceEvent } from './lib/clerkWebhook';
+import schema from './schema';
+
+/**
+ * **Sign-in and account emails** (B08, D444, §11: "the Clerk webhook: signature refused, idempotent on
+ * retry, each template routed"): Clerk's `email.created`, in the shapes dev's own payloads had on
+ * 2026-12-15 (the code and the addresses are made up), through the signed webhook to Resend.
+ */
+
+const modules = import.meta.glob('./**/*.*s');
+const SECRET = `whsec_${btoa('a-32-byte-test-secret-for-clerk!')}`;
+const FROM = 'Gli <auth@skate.report>';
+const SUPPORT = 'support@skate.report';
+const NOW = Date.UTC(2026, 11, 15, 20, 54);
+const IP = '2603:7081:3201:14e7:6505:6cb:57f1:e05';
+
+type Sent = {
+  from: string;
+  to: string;
+  subject: string;
+  html: string;
+  text: string;
+  reply_to?: string;
+  tags?: Array<{ name: string; value: string }>;
+};
+const sent: Sent[] = [];
+const keys: string[] = [];
+let resendStatus = 200;
+
+/** One `email.created` as Clerk posts it. */
+function created(
+  slug: string,
+  vars: Record<string, unknown>,
+  over: { id?: string; to?: string; user?: string | null; at?: number; ip?: string | null } = {},
+) {
+  return {
+    type: 'email.created',
+    object: 'event',
+    timestamp: over.at ?? NOW,
+    instance_id: 'ins_test',
+    data: {
+      id: over.id ?? `ema_${Math.random().toString(36).slice(2)}`,
+      object: 'email',
+      slug,
+      to_email_address: over.to ?? 'pat@example.test',
+      email_address_id: 'idn_1',
+      user_id: over.user === undefined ? 'user_pat' : over.user,
+      delivered_by_clerk: true,
+      status: 'queued',
+      subject: '[Development] a subject',
+      body: '<html>Clerk’s own</html>',
+      data: { app: { name: 'Skating App' }, ...vars },
+    },
+    event_attributes: {
+      http_request: { client_ip: over.ip === undefined ? IP : over.ip, user_agent: 'Chrome' },
+    },
+  };
+}
+const code = (c: string, over?: Parameters<typeof created>[2]) =>
+  created(
+    'verification_code',
+    {
+      otp_code: c,
+      requested_at: '15 December 2026, 20:54 UTC',
+      requested_by: 'Chrome, Macintosh',
+      requested_from: `${IP}, Delmar, United States`,
+    },
+    over,
+  );
+
+function signed(payload: unknown) {
+  const body = JSON.stringify(payload);
+  const id = `msg_${Math.random().toString(36).slice(2)}`;
+  return {
+    body,
+    headers: {
+      'content-type': 'application/json',
+      'svix-id': id,
+      'svix-timestamp': String(Math.floor(Date.now() / 1000)),
+      'svix-signature': new Webhook(SECRET).sign(id, new Date(), body),
+    },
+  };
+}
+
+function world() {
+  const t = convexTest(schema, modules);
+  const post = async (payload: unknown) =>
+    (await t.fetch('/clerk-webhook', { method: 'POST', ...signed(payload) })).status;
+  const pat = () =>
+    t.run((ctx) =>
+      ctx.db.insert('profiles', {
+        clerkUserId: 'user_pat',
+        displayName: 'Pat',
+        username: 'pat',
+        email: 'pat@example.test',
+        timezone: 'America/Chicago',
+        driveTimePrefMinutes: 60,
+        profileVisibility: 'public' as const,
+        notificationPrefs: {
+          activityDetected: true,
+          bountyRequest: true,
+          hazardConfirmation: true,
+          bountyAnswered: true,
+          reportRated: true,
+          reportCommented: true,
+          contentFlagResolved: true,
+          favoriteReport: true,
+          nearbyReportDigest: false,
+          greatReportNearby: false,
+          moderatorDecision: false,
+        },
+        dateOfBirth: Date.UTC(1990, 0, 1),
+        reputationPoints: 0,
+        role: 'member' as const,
+        status: 'active' as const,
+        createdAt: Date.now(),
+      }),
+    );
+  const rows = () => t.run((ctx) => ctx.db.query('authEmails').collect());
+  const log = () => t.run((ctx) => ctx.db.query('sentEmails').collect());
+  return { t, post, pat, rows, log };
+}
+
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(NOW);
+  sent.length = 0;
+  keys.length = 0;
+  resendStatus = 200;
+  vi.stubEnv('CLERK_WEBHOOK_SIGNING_SECRET', SECRET);
+  vi.stubEnv('RESEND_API_KEY', 're_test_placeholder');
+  vi.stubEnv('RESEND_FROM_EMAIL', 'gli@example.test');
+  vi.stubEnv('AUTH_FROM_EMAIL', FROM);
+  vi.stubEnv('SUPPORT_INBOUND_EMAIL', SUPPORT);
+  vi.stubEnv('OPERATOR_ALERT_EMAIL', '');
+  vi.stubEnv('CONVEX_CLOUD_URL', 'https://agile-bee-397.convex.cloud');
+  vi.spyOn(console, 'warn').mockImplementation(() => {});
+  vi.spyOn(console, 'log').mockImplementation(() => {});
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
+      const url = String(input instanceof Request ? input.url : input);
+      if (url === 'https://api.resend.com/emails') {
+        const headers = new Headers(init?.headers);
+        keys.push(headers.get('Idempotency-Key') ?? '');
+        if (resendStatus !== 200) return new Response('{}', { status: resendStatus });
+        sent.push(JSON.parse(String(init?.body)) as Sent);
+        return new Response('{"id":"re_1"}', { status: 200 });
+      }
+      throw new Error(`unexpected fetch: ${url}`);
+    }),
+  );
+});
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
+describe('reduceEvent: email.created', () => {
+  test('the three slugs that are ours, whole; the code never anywhere but `code`', () => {
+    expect(reduceEvent(code('974472', { id: 'ema_1', user: null }))).toEqual({
+      type: 'email.created',
+      slug: 'verification_code',
+      emailId: 'ema_1',
+      to: 'pat@example.test',
+      clerkUserId: null,
+      createdAt: NOW,
+      clientIp: IP,
+      code: '974472',
+    });
+    expect(
+      reduceEvent(
+        created('primary_email_address_changed', { new_email_address: 'pat.new@example.test' }),
+      ),
+    ).toMatchObject({ slug: 'primary_email_address_changed', newEmail: 'pat.new@example.test' });
+    expect(
+      reduceEvent(
+        created('account_locked', {
+          failed_attempts: '10',
+          locked_date: '15 December 2026, 20:54 UTC',
+          lockout_duration: '1 hour',
+          unlock_time: '15 December 2026, 21:54 UTC',
+        }),
+      ),
+    ).toMatchObject({
+      slug: 'account_locked',
+      lockoutDuration: '1 hour',
+      unlockTime: '15 December 2026, 21:54 UTC',
+    });
+    expect(reduceEvent(created('account_locked', {}, { ip: null }))).toMatchObject({
+      lockoutDuration: null,
+      unlockTime: null,
+      clientIp: null,
+    });
+  });
+
+  test('every other template stays Clerk’s; a code-less or address-less one is ignored', () => {
+    expect(reduceEvent(created('magic_link_sign_in', {}))).toEqual({
+      type: 'ignored',
+      raw: 'email.created:magic_link_sign_in',
+    });
+    expect(reduceEvent(created('', {}))).toMatchObject({ raw: 'email.created:no-slug' });
+    expect(reduceEvent(code('12ab56'))).toMatchObject({ type: 'ignored' });
+    expect(reduceEvent(created('primary_email_address_changed', {}))).toMatchObject({
+      type: 'ignored',
+    });
+    const noAddress = code('123456');
+    noAddress.data.to_email_address = '';
+    expect(reduceEvent(noAddress)).toMatchObject({ type: 'ignored' });
+    // No template data and no request Clerk saw: the code is missing, so ignored; a pause still reduces.
+    const { event_attributes: _a, ...noRequest } = created('account_locked', {});
+    noRequest.data.data = undefined as never;
+    expect(reduceEvent(noRequest)).toMatchObject({ slug: 'account_locked', clientIp: null });
+    // No timestamp: now.
+    const { timestamp: _, ...bare } = code('123456');
+    expect(reduceEvent(bare)).toMatchObject({ createdAt: NOW });
+  });
+});
+
+describe('POST /clerk-webhook: email.created', () => {
+  test('a sign-up code: from auth@, the right words, the digits in the body only, logged by REF', async () => {
+    const w = world();
+    expect(await w.post(code('974472', { id: 'ema_up', user: null }))).toBe(200);
+    expect(sent).toHaveLength(1);
+    const mail = sent[0];
+    expect(mail?.from).toBe(FROM);
+    expect(mail?.to).toBe('pat@example.test');
+    expect(mail?.subject).toBe('[DEV] Your Gli sign-up code');
+    expect(mail?.subject).not.toContain('974472');
+    expect(mail?.text).toContain('9 7 4 4 7 2');
+    expect(mail?.reply_to).toBe('support+dev@skate.report');
+    expect(keys).toEqual(['ema_up']);
+    const ref = mail?.tags?.find((tag) => tag.name === 'ref')?.value;
+    expect(mail?.tags).toContainEqual({ name: 'kind', value: 'signUpCode' });
+    const [row] = await w.rows();
+    // A digest, never the address or the network.
+    expect(row).toMatchObject({ kind: 'signUpCode', status: 'sent', clerkEmailId: 'ema_up' });
+    expect(JSON.stringify(row)).not.toContain('example.test');
+    expect(JSON.stringify(row)).not.toContain('2603');
+    expect(row?.ipKey).toMatch(/^[0-9a-f]{64}$/);
+    const [logged] = await w.log();
+    expect(logged).toMatchObject({ kind: 'signUpCode', outcome: 'accepted', resendId: 're_1' });
+    expect(logged?.refCode).toMatch(EMAIL_REF_PATTERN);
+    expect(logged?.refCode).toBe(ref);
+    expect(logged?.profileId).toBeUndefined();
+  });
+
+  test('a sign-in and a new address are told apart by the profile’s own address; both logged to it', async () => {
+    const w = world();
+    const patId = await w.pat();
+    expect(await w.post(code('111111'))).toBe(200);
+    expect(await w.post(code('222222', { to: 'pat.new@example.test' }))).toBe(200);
+    expect(sent.map((m) => m.subject)).toEqual([
+      '[DEV] Your Gli sign-in code',
+      '[DEV] Confirm your new Gli email',
+    ]);
+    expect(sent[1]?.to).toBe('pat.new@example.test');
+    // Pat's own zone tells the time.
+    expect(sent[0]?.text).toContain('CST');
+    expect((await w.log()).map((r) => [r.kind, r.profileId])).toEqual([
+      ['signInCode', patId],
+      ['newAddressCode', patId],
+    ]);
+  });
+
+  test('the address changed goes to the old one; the pause says Clerk’s length', async () => {
+    const w = world();
+    await w.pat();
+    await w.post(
+      created('primary_email_address_changed', { new_email_address: 'pat.new@example.test' }),
+    );
+    await w.post(created('account_locked', { lockout_duration: '30 minutes' }));
+    expect(sent.map((m) => [m.subject, m.to])).toEqual([
+      ['[DEV] Your Gli email changed', 'pat@example.test'],
+      ['[DEV] Sign-in to Gli is paused for 30 minutes', 'pat@example.test'],
+    ]);
+    expect(sent[0]?.text).toContain('pa•••@example.test');
+    expect((await w.rows()).map((r) => r.kind)).toEqual(['emailChanged', 'accountLocked']);
+  });
+
+  test('Clerk’s retry sends nothing twice; a failed send asks for one, and the retry sends under the same REF', async () => {
+    const w = world();
+    const event = code('333333', { id: 'ema_retry' });
+    expect(await w.post(event)).toBe(200);
+    expect(await w.post(event)).toBe(200);
+    expect(sent).toHaveLength(1);
+
+    resendStatus = 503;
+    const flaky = code('444444', { id: 'ema_flaky' });
+    expect(await w.post(flaky)).toBe(503);
+    const [failed] = (await w.rows()).filter((r) => r.clerkEmailId === 'ema_flaky');
+    expect(failed?.status).toBe('failed');
+    resendStatus = 200;
+    expect(await w.post(flaky)).toBe(200);
+    expect(keys.slice(-2)).toEqual(['ema_flaky', 'ema_flaky']);
+    const [settled] = (await w.rows()).filter((r) => r.clerkEmailId === 'ema_flaky');
+    expect(settled).toMatchObject({ status: 'sent', refCode: failed?.refCode });
+    expect((await w.log()).map((r) => r.outcome)).toEqual(['accepted', 'unknown', 'accepted']);
+
+    // A refusal that can't be fixed by trying again is settled, not retried.
+    resendStatus = 422;
+    expect(await w.post(code('555555', { id: 'ema_bad' }))).toBe(200);
+  });
+
+  test('a claim stuck sending is taken over after a minute, never before', async () => {
+    const w = world();
+    const claim = (id: string) =>
+      w.t.mutation(internal.authEmails.claim, {
+        clerkEmailId: id,
+        slug: 'verification_code',
+        clerkUserId: 'user_pat',
+        to: 'pat@example.test',
+        toKey: 'k',
+        networkKey: null,
+        createdAt: NOW,
+      });
+    const first = await claim('ema_stuck');
+    expect(first.go).toBe(true);
+    expect(await claim('ema_stuck')).toEqual({ go: false, why: 'repeat' });
+    vi.setSystemTime(NOW + 61_000);
+    expect(await claim('ema_stuck')).toMatchObject({
+      go: true,
+      refCode: first.go ? first.refCode : '',
+    });
+    // A failed row that never got a REF is given one on its retry.
+    await w.t.run((ctx) =>
+      ctx.db.insert('authEmails', {
+        clerkEmailId: 'ema_noref',
+        kind: 'signInCode',
+        toKey: 'k',
+        createdAt: NOW,
+        status: 'failed',
+      }),
+    );
+    const retaken = await claim('ema_noref');
+    expect(retaken.go && retaken.refCode).toMatch(EMAIL_REF_PATTERN);
+  });
+
+  test('a code past its ten minutes is never sent; without AUTH_FROM_EMAIL none is', async () => {
+    const w = world();
+    const late = code('666666', {
+      at: NOW - (AUTH_EMAIL_SETTINGS.codeValidMinutes * 60_000 + 1),
+    });
+    expect(await w.post(late)).toBe(200);
+    // The change and the pause aren't codes: late, still sent.
+    expect(await w.post(created('account_locked', {}, { at: NOW - 60 * 60_000 }))).toBe(200);
+    expect(sent.map((m) => m.subject)).toEqual(['[DEV] Sign-in to Gli is paused for a while']);
+
+    vi.stubEnv('AUTH_FROM_EMAIL', '');
+    expect(await w.post(code('777777'))).toBe(200);
+    expect(sent).toHaveLength(1);
+    expect(console.log).toHaveBeenCalledWith(AUTH_SENDER_UNSET_LOG);
+  });
+
+  test('a send that throws asks Clerk to retry', async () => {
+    const w = world();
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => {
+        throw new Error('network');
+      }),
+    );
+    // Resend's transport never throws (`unknown`): 503 from the outcome, the row failed.
+    expect(await w.post(code('888888', { id: 'ema_net' }))).toBe(503);
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    vi.stubEnv('CLERK_WEBHOOK_SIGNING_SECRET', SECRET);
+    const boom = vi.spyOn(crypto.subtle, 'digest').mockRejectedValueOnce(new Error('no digest'));
+    expect(await w.post(code('999999', { id: 'ema_boom' }))).toBe(503);
+    boom.mockRestore();
+  });
+});
+
+describe('the hourly marks', () => {
+  test('ten codes an hour to one inbox, then dropped — dropped ones count too; the hour after, open again', async () => {
+    const w = world();
+    await w.pat();
+    for (let i = 0; i < AUTH_EMAIL_SETTINGS.inboxCodesPerHour + 3; i++) {
+      expect(await w.post(code('123456'))).toBe(200);
+    }
+    expect(sent).toHaveLength(AUTH_EMAIL_SETTINGS.inboxCodesPerHour);
+    const dropped = (await w.rows()).filter((r) => r.status === 'dropped');
+    expect(dropped.map((r) => r.dropped)).toEqual(['inbox', 'inbox', 'inbox']);
+    // The change notice isn't a code: never capped.
+    await w.post(
+      created('primary_email_address_changed', { new_email_address: 'pat.new@example.test' }),
+    );
+    expect(sent).toHaveLength(AUTH_EMAIL_SETTINGS.inboxCodesPerHour + 1);
+    vi.setSystemTime(NOW + 61 * 60_000);
+    expect(await w.post(code('123456', { at: NOW + 61 * 60_000 }))).toBe(200);
+    expect(sent).toHaveLength(AUTH_EMAIL_SETTINGS.inboxCodesPerHour + 2);
+  });
+
+  test('ten sign-ups an hour from one network (by its /64); sign-ins from it are never capped', async () => {
+    const w = world();
+    await w.pat();
+    const mark = AUTH_EMAIL_SETTINGS.networkSignUpsPerHour;
+    for (let i = 0; i < mark + 2; i++) {
+      // Another device in the same home: the same /64.
+      const ip = `2603:7081:3201:14e7::${(i + 1).toString(16)}`;
+      await w.post(code('123456', { user: null, to: `kid${i}@example.test`, ip }));
+    }
+    expect(sent).toHaveLength(mark);
+    expect((await w.rows()).filter((r) => r.dropped === 'network')).toHaveLength(2);
+    // Pat signs in from the same network: sent.
+    await w.post(code('123456'));
+    expect(sent).toHaveLength(mark + 1);
+    // Another network, or none Clerk saw: sent.
+    await w.post(code('123456', { user: null, to: 'far@example.test', ip: '198.51.100.4' }));
+    await w.post(code('123456', { user: null, to: 'none@example.test', ip: null }));
+    expect(sent).toHaveLength(mark + 3);
+  });
+
+  test('the code that brings the hour to the mark mails the operator once; never a block', async () => {
+    const w = world();
+    const mark = AUTH_EMAIL_SETTINGS.alertCodesPerHour;
+    const alerts = async () =>
+      (await w.t.run((ctx) => ctx.db.system.query('_scheduled_functions').collect())).filter((f) =>
+        f.name.includes('operatorAlerts'),
+      );
+    for (let i = 0; i < mark - 1; i++) {
+      await w.post(code('123456', { user: null, to: `p${i}@example.test`, ip: `198.51.${i}.1` }));
+    }
+    expect(await alerts()).toHaveLength(0);
+    await w.post(code('123456', { user: null, to: 'last@example.test', ip: '203.0.113.1' }));
+    await w.post(code('123456', { user: null, to: 'more@example.test', ip: '203.0.113.2' }));
+    const scheduled = await alerts();
+    expect(scheduled).toHaveLength(1);
+    expect(scheduled[0]?.args[0]).toMatchObject({
+      kind: 'authCodes',
+      hud: { subject: `${mark} sign-in codes in the last hour` },
+    });
+    expect(sent).toHaveLength(mark + 1);
+  });
+
+  test('each claim clears a few rows past their two days', async () => {
+    const w = world();
+    await w.t.run(async (ctx) => {
+      for (let i = 0; i < 6; i++) {
+        await ctx.db.insert('authEmails', {
+          clerkEmailId: `old${i}`,
+          kind: 'signInCode',
+          toKey: 'k',
+          createdAt: NOW - AUTH_EMAIL_SETTINGS.keepMs - 1,
+          status: 'sent',
+        });
+      }
+    });
+    await w.post(code('123456'));
+    expect(await w.rows()).toHaveLength(6 - AUTH_EMAIL_SETTINGS.prunePerClaim + 1);
+  });
+
+  test('a record for a claim that is gone writes nothing', async () => {
+    const w = world();
+    const id = await w.t.run(async (ctx) => {
+      const rowId = await ctx.db.insert('authEmails', {
+        clerkEmailId: 'x',
+        kind: 'signInCode',
+        toKey: 'k',
+        createdAt: NOW,
+        status: 'sending',
+      });
+      await ctx.db.delete(rowId);
+      return rowId;
+    });
+    await w.t.mutation(internal.authEmails.settle, {
+      rowId: id,
+      clerkUserId: null,
+      sent: { refCode: '1234-ABCD', outcome: 'accepted' },
+    });
+    expect(await w.log()).toHaveLength(0);
+  });
+});

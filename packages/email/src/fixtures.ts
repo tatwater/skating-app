@@ -95,7 +95,8 @@ export const FIXTURES = {
     accountLockedEmail({
       stamp: '17 DEC 2026 · 07:12 EST',
       pausedAt: 'Wed, Dec 17, 7:12 am',
-      tryAgain: 'After 8:12 am',
+      pausedFor: 'an hour',
+      tryAgain: 'Wed, Dec 17, 8:12 am',
     }),
     '6E3A-0C9F',
   ),

@@ -43,6 +43,20 @@ export function normalizeRefCode(input: string): string | null {
 }
 
 /**
+ * **The sign-in and account emails** (B08, D444), each a send-log kind: the three codes Clerk's one
+ * `verification_code` template stands for, the old address's word that the email changed, and the
+ * pause after too many wrong codes.
+ */
+export const AUTH_EMAIL_KINDS = [
+  'signInCode',
+  'signUpCode',
+  'newAddressCode',
+  'emailChanged',
+  'accountLocked',
+] as const;
+export type AuthEmailKind = (typeof AUTH_EMAIL_KINDS)[number];
+
+/**
  * The kinds of mail a person gets, as their send-log rows file them: the six notification emails by
  * their type, then each of the others. Staff mail is `STAFF_EMAIL_KINDS`' (`notificationsPage.ts`).
  */
@@ -56,6 +70,8 @@ export const SENT_EMAIL_KINDS = [
   'dataExport',
   'terms',
   'supportReply',
+  // Sign-in and account emails (B08, D444): Clerk asks, we send.
+  ...AUTH_EMAIL_KINDS,
 ] as const;
 export type SentEmailKind = (typeof SENT_EMAIL_KINDS)[number];
 

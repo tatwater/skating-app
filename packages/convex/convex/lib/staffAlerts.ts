@@ -309,6 +309,44 @@ export function exportStuckAlert(input: {
   };
 }
 
+// ── Sign-in codes ──────────────────────────────────────────────────────────────────────────────
+
+/**
+ * **Many sign-in codes in an hour** (B08, D444; B07's ask): every code Clerk asked for in the last
+ * hour reached the mark. A heads-up, never a block: each inbox and each network has its own mark that
+ * does the stopping. Counts only — no address, no network.
+ */
+export function authCodesAlert(input: { count: number; at: number }): StaffContent {
+  return {
+    subject: `${input.count} sign-in codes in the last hour`,
+    channel: 'AUTH',
+    meta: [hudClock(input.at, ET)],
+    title: 'More sign-in codes than usual',
+    blocks: [
+      {
+        kind: 'lede',
+        text: `Clerk asked Gli for ${input.count} sign-in and sign-up codes in the last hour. Nothing was blocked; this is a heads-up.`,
+      },
+      {
+        kind: 'facts',
+        rows: [
+          { label: 'Codes', value: `${input.count} in the last hour` },
+          {
+            label: 'Already capped',
+            value: 'Ten codes an hour to one inbox, and ten sign-ups an hour from one network.',
+          },
+          {
+            label: 'If it isn’t people',
+            value:
+              'Turn on bot protection for sign-ups in the Clerk dashboard, then watch Resend on the Cost Ledger.',
+          },
+        ],
+      },
+    ],
+    button: { label: 'Open the Cost Ledger', path: '/admin/machinery/ledger' },
+  };
+}
+
 // ── Support ────────────────────────────────────────────────────────────────────────────────────
 
 /** How a ticket came in, as a staff email may say it: never who (`lib/supportDigest.TicketOrigin`). */

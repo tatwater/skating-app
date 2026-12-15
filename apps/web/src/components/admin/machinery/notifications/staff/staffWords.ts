@@ -43,6 +43,7 @@ export const KIND_TAG: Readonly<Record<StaffEmailKind, string>> = {
   exportStuck: 'Alert',
   imagery: 'Imagery',
   seasonWatch: 'Ice watch',
+  authCodes: 'Alert',
   test: 'Test',
 };
 
@@ -59,6 +60,7 @@ export const KIND_WORDS: Readonly<Record<StaffEmailKind, string>> = {
   exportStuck: 'Stuck export bundle',
   imagery: 'Imagery needs a look',
   seasonWatch: 'Season watch',
+  authCodes: 'Many sign-in codes',
   test: 'Test send',
 };
 

@@ -237,9 +237,21 @@ describe('auth emails', () => {
     expect(r.text).toContain('6 1 5 2 0 8');
   });
 
-  it('say when sign-in opens again', () => {
-    const e = accountLockedEmail({ stamp: 's', pausedAt: 'a', tryAgain: 'After 8:12 am' });
+  it('say how long sign-in is paused and when it opens again, as Clerk set it', () => {
+    const e = accountLockedEmail({
+      stamp: 's',
+      pausedAt: 'a',
+      pausedFor: '30 minutes',
+      tryAgain: 'After 8:12 am',
+    });
+    expect(e.subject).toBe('Sign-in to Gli is paused for 30 minutes');
+    expect(e.title).toBe('Sign-in is paused for 30 minutes');
     expect(JSON.stringify(e.blocks)).toContain('After 8:12 am');
+    // Clerk's lockout unread: "a while", and no try-again row.
+    const unread = accountLockedEmail({ stamp: 's', pausedAt: 'a' });
+    expect(unread.subject).toBe('Sign-in to Gli is paused for a while');
+    const facts = unread.blocks.find((b) => b.kind === 'facts');
+    expect(facts?.kind === 'facts' && facts.rows.map((r) => r.label)).toEqual(['Paused at']);
   });
 });
 

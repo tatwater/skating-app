@@ -30,7 +30,7 @@
 import { Webhook } from 'standardwebhooks';
 import { type ClerkUserEmails, primaryEmailOf } from './clerkEmail';
 
-/** The events this app acts on, reduced to what the profile mirror needs. */
+/** The events this app acts on, reduced to what the profile mirror and the auth sender need. */
 export type ClerkWebhookEvent =
   | {
       type: 'user.created' | 'user.updated';
@@ -42,7 +42,35 @@ export type ClerkWebhookEvent =
       updatedAt: number | null;
     }
   | { type: 'user.deleted'; clerkUserId: string | null }
+  | ClerkAuthEmail
   | { type: 'ignored'; raw: string };
+
+/**
+ * **An email Clerk asks us to send** (`email.created`, B08 D444), reduced to what our template needs:
+ * one of the three slugs that are ours, the address, the account (none yet for a sign-up code), when
+ * Clerk made it and the requesting IP Clerk saw. The code is carried to the send and nowhere else:
+ * never logged, never stored.
+ */
+export type ClerkAuthEmail = {
+  type: 'email.created';
+  /** Clerk's email id (`ema_…`): one send per id, and Resend's idempotency key. */
+  emailId: string;
+  to: string;
+  clerkUserId: string | null;
+  /** The event's own time (ms). */
+  createdAt: number;
+  /** The requester's IP as Clerk saw it (`event_attributes.http_request.client_ip`). */
+  clientIp: string | null;
+} & (
+  | { slug: 'verification_code'; code: string }
+  | { slug: 'primary_email_address_changed'; newEmail: string }
+  | { slug: 'account_locked'; lockoutDuration: string | null; unlockTime: string | null }
+);
+
+/** A one-time code as Clerk sends one: digits only. */
+const OTP = /^\d{4,10}$/;
+
+const str = (x: unknown): string | null => (typeof x === 'string' && x.length > 0 ? x : null);
 
 export class ClerkWebhookError extends Error {
   constructor(
@@ -117,5 +145,61 @@ export function reduceEvent(payload: unknown): ClerkWebhookEvent {
     };
   }
   if (type === 'user.deleted') return { type, clerkUserId: id };
+  if (type === 'email.created') return reduceEmail(event as Record<string, unknown>, data);
   return { type: 'ignored', raw: type };
+}
+
+/** `email.created`: one of ours, whole, or ignored with the reason in the log (never the content). */
+function reduceEmail(
+  event: Record<string, unknown>,
+  data: Record<string, unknown>,
+): ClerkWebhookEvent {
+  const slug = str(data.slug) ?? '';
+  if (
+    slug !== 'verification_code' &&
+    slug !== 'primary_email_address_changed' &&
+    slug !== 'account_locked'
+  ) {
+    // Every other template stays on Clerk's delivery (B08 §6).
+    return { type: 'ignored', raw: `email.created:${slug || 'no-slug'}` };
+  }
+  const emailId = str(data.id);
+  const to = str(data.to_email_address);
+  const vars = (data.data ?? {}) as Record<string, unknown>;
+  const http = ((event.event_attributes as Record<string, unknown> | undefined)?.http_request ??
+    {}) as Record<string, unknown>;
+  const head = {
+    type: 'email.created' as const,
+    clerkUserId: str(data.user_id),
+    createdAt: typeof event.timestamp === 'number' ? event.timestamp : Date.now(),
+    clientIp: str(http.client_ip),
+  };
+  if (emailId === null || to === null) {
+    console.warn(`clerk-webhook: email.created (${slug}) without an id or an address — ignored`);
+    return { type: 'ignored', raw: `email.created:${slug}:incomplete` };
+  }
+  if (slug === 'verification_code') {
+    const code = str(vars.otp_code);
+    if (code === null || !OTP.test(code)) {
+      console.warn('clerk-webhook: email.created (verification_code) without a code — ignored');
+      return { type: 'ignored', raw: `email.created:${slug}:no-code` };
+    }
+    return { ...head, emailId, to, slug, code };
+  }
+  if (slug === 'primary_email_address_changed') {
+    const newEmail = str(vars.new_email_address);
+    if (newEmail === null) {
+      console.warn('clerk-webhook: email.created (address changed) without the new one — ignored');
+      return { type: 'ignored', raw: `email.created:${slug}:no-address` };
+    }
+    return { ...head, emailId, to, slug, newEmail };
+  }
+  return {
+    ...head,
+    emailId,
+    to,
+    slug,
+    lockoutDuration: str(vars.lockout_duration),
+    unlockTime: str(vars.unlock_time),
+  };
 }

@@ -237,6 +237,8 @@ export const STAFF_EMAIL_KINDS = [
   'exportStuck',
   'imagery',
   'seasonWatch',
+  // Sign-in codes past their hourly mark (B08, D444): a heads-up, never a block.
+  'authCodes',
   'test',
 ] as const;
 export type StaffEmailKind = (typeof STAFF_EMAIL_KINDS)[number];

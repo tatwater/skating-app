@@ -70,7 +70,12 @@ export function devAddress(address: string, ownDomains: readonly string[]): stri
 /** Our own sending domains, from the configured senders: a reply address there is ours. */
 export function ownMailDomains(): string[] {
   const out = new Set<string>();
-  for (const name of ['RESEND_FROM_EMAIL', 'SUPPORT_FROM_EMAIL', 'SUPPORT_INBOUND_EMAIL']) {
+  for (const name of [
+    'RESEND_FROM_EMAIL',
+    'SUPPORT_FROM_EMAIL',
+    'SUPPORT_INBOUND_EMAIL',
+    'AUTH_FROM_EMAIL',
+  ]) {
     const value = process.env[name] ?? '';
     const match = /@([A-Za-z0-9.-]+)>?\s*$/.exec(value.trim());
     if (match?.[1]) out.add(match[1].toLowerCase());
