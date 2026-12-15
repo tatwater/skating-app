@@ -20,6 +20,7 @@ import { useEffect, useState } from 'react';
 export const EMAIL_WIDTHS = {
   'Small phone (320)': 320,
   'Phone (375)': 375,
+  'Large phone (500)': 500,
   'Desktop (680)': 680,
 } as const;
 export type EmailWidth = keyof typeof EMAIL_WIDTHS;

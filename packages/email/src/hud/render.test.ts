@@ -83,7 +83,11 @@ describe('the layout', () => {
     const r = await render(FIXTURES.signInCodeDev);
     expect(r.subject.startsWith(DEV_SUBJECT_PREFIX)).toBe(true);
     expect(r.html).toContain(DEV_BANNER);
-    expect(r.html).toContain('GLI · DEV · SKATING-APP-EIGHT.VERCEL.APP');
+    // The mark breaks only between its parts, each kept whole in a span of its own.
+    expect(r.html.replace(/<[^>]+>/g, '')).toContain('GLI · DEV · SKATING-APP-EIGHT.VERCEL.APP');
+    expect(r.html).toContain(
+      '<span style="white-space:nowrap">SKATING-APP-EIGHT.VERCEL.APP</span>',
+    );
     expect(r.text).toContain(DEV_BANNER);
     expect(r.text).toContain('GLI · DEV · SKATING-APP-EIGHT.VERCEL.APP');
     const prod = await render(FIXTURES.signInCode);
@@ -247,6 +251,8 @@ describe('on a phone', () => {
     expect(html).toMatch(/<\/span> <span[^>]*>Snow/);
     expect(text).toContain('[05] P5');
     expect(html).toContain('@media (max-width:480px){');
+    // Between a phone and the card's width, the photos shrink too (three at full size don't fit).
+    expect(html).toMatch(/@media \(max-width:620px\)\{[^}]*\}\.gl-thumb\{width:120px/);
   });
 });
 

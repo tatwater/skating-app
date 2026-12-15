@@ -7,8 +7,9 @@ import { expectNoSidewaysScroll } from './emailStories';
 
 /**
  * **Every email on the smallest phone, in both modes**: the whole suite at 320 px, light and dark
- * side by side, so a squeeze anywhere is one scroll away. The test refuses any email that scrolls
- * sideways at this width.
+ * side by side, so a squeeze anywhere is one scroll away; and again at 500 px, past the phone rules
+ * but under the card's width, where the desktop sizes have the least room. The tests refuse any
+ * email that scrolls sideways at either width.
  */
 const meta = {
   title: 'Email/Phone check',
@@ -33,6 +34,20 @@ export const SmallPhone: Story = {
           <EmailPreview spec={spec} width="Small phone (320)" scheme="light" />
           <EmailPreview spec={spec} width="Small phone (320)" scheme="dark" />
         </div>
+      ))}
+    </div>
+  ),
+  play: async ({ canvasElement }) => {
+    await expectNoSidewaysScroll(canvasElement);
+  },
+};
+
+export const LargePhone: Story = {
+  name: 'Every email at 500 px',
+  render: () => (
+    <div className="flex flex-col gap-10">
+      {SPECS.map(([name, spec]) => (
+        <EmailPreview key={name} spec={spec} width="Large phone (500)" scheme="light" />
       ))}
     </div>
   ),

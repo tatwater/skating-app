@@ -14,7 +14,7 @@
  * shown exactly as typed.
  */
 
-import type { CSSProperties, ReactNode } from 'react';
+import { type CSSProperties, Fragment, type ReactNode } from 'react';
 import { Head, Html, Preview } from 'react-email';
 import { DARK, FONT, type HudPalette, LIGHT } from './palette';
 import {
@@ -91,7 +91,9 @@ export function hudStyles(assets: HudAssets): string {
     `@font-face{font-family:'Martian Mono';font-style:normal;font-weight:100 800;src:url('${assets.base}/email/martian-mono.woff2') format('woff2');}`,
     ':root{color-scheme:light dark;supported-color-schemes:light dark;}',
     `@media (prefers-color-scheme: dark){${dark}}`,
-    '@media (max-width:620px){.gl-inset{padding-left:20px!important;padding-right:20px!important}}',
+    // Past a phone but under the card's own width, the inset narrows and the photos shrink: three
+    // at full size and the "+N" are wider than what is left between about 480 and 580 px.
+    '@media (max-width:620px){.gl-inset{padding-left:20px!important;padding-right:20px!important}.gl-thumb{width:120px!important;height:83px!important}}',
     `@media (max-width:${PHONE}px){${PHONE_RULES}}`,
   ].join('');
 }
@@ -1100,9 +1102,11 @@ function Footer({ spec }: { spec: HudSpec }) {
           <tr>
             <td
               className="gl-fg3 gl-stack gl-mark"
-              style={mono(10, 14, { color: P.fg3, letterSpacing: '0.08em', whiteSpace: 'nowrap' })}
+              style={mono(10, 14, { color: P.fg3, letterSpacing: '0.08em' })}
             >
-              {spec.dev ? devMark(spec.dev.host) : (footer.mark ?? DEFAULT_MARK)}
+              <MarkSegments
+                mark={spec.dev ? devMark(spec.dev.host) : (footer.mark ?? DEFAULT_MARK)}
+              />
             </td>
             {spec.variant === 'light' ? null : (
               <td
@@ -1125,35 +1129,63 @@ function Footer({ spec }: { spec: HudSpec }) {
 }
 
 /** The dev banner (§4): amber, a hazard stripe, the host the links open. */
+/**
+ * The footer mark, breakable only between its parts: `GLI · DEV · <host>` keeps each part whole, so
+ * a long host moves to the next line beside END OF MESSAGE instead of pushing the card wide.
+ */
+function MarkSegments({ mark }: { mark: string }) {
+  const parts = mark.split(' · ');
+  return (
+    <>
+      {parts.map((part, i) => (
+        <Fragment key={part}>
+          {i > 0 ? ' ' : null}
+          <span style={{ whiteSpace: 'nowrap' }}>{i < parts.length - 1 ? `${part} ·` : part}</span>
+        </Fragment>
+      ))}
+    </>
+  );
+}
+
 function DevBanner({ host }: { host: string }) {
   return (
     <tr>
       <td className="gl-dev" style={{ backgroundColor: '#f3b71a', padding: 0 }}>
         <Table>
           <tr>
+            {/* One inset cell around both: the narrow screen's inset rule pads each side once, not
+                between the label and the host, and a long host breaks rather than scroll. */}
             <td
               className="gl-inset"
-              style={mono(10, 16, {
-                color: '#0a0a0a',
-                fontWeight: 700,
-                letterSpacing: '0.08em',
-                paddingTop: 10,
-                paddingLeft: INSET,
-              })}
+              style={{ paddingTop: 10, paddingLeft: INSET, paddingRight: INSET }}
             >
-              {DEV_BANNER_HEAD}
-            </td>
-            <td
-              align="right"
-              className="gl-inset"
-              style={mono(10, 16, { color: '#0a0a0a', paddingTop: 10, paddingRight: INSET })}
-            >
-              {host}
+              <Table>
+                <tr>
+                  <td
+                    style={mono(10, 16, {
+                      color: '#0a0a0a',
+                      fontWeight: 700,
+                      letterSpacing: '0.08em',
+                    })}
+                  >
+                    {DEV_BANNER_HEAD}
+                  </td>
+                  <td
+                    align="right"
+                    style={mono(10, 16, {
+                      color: '#0a0a0a',
+                      paddingLeft: 12,
+                      wordBreak: 'break-all',
+                    })}
+                  >
+                    {host}
+                  </td>
+                </tr>
+              </Table>
             </td>
           </tr>
           <tr>
             <td
-              colSpan={2}
               className="gl-inset"
               style={sans(13, 20, { color: '#0a0a0a', padding: `4px ${INSET}px 10px` })}
             >
@@ -1162,7 +1194,6 @@ function DevBanner({ host }: { host: string }) {
           </tr>
           <tr>
             <td
-              colSpan={2}
               height={6}
               style={{
                 height: 6,
