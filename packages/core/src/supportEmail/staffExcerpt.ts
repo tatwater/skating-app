@@ -8,11 +8,16 @@
  *
  * 1. Every run of whitespace (line breaks included) becomes one space, and the ends are trimmed.
  * 2. Every control, format (bidi overrides, zero-width joiners) and lone-surrogate character is
- *    **removed**, not spaced: `evil​.com` must not survive as two harmless halves.
+ *    **removed**, not spaced: `evil\u200b.com` must not survive as two harmless halves.
  * 3. Each space-separated word is checked on its compatibility form (NFKC, lowercased, so
- *    full-width `ｅｖｉｌ．ｃｏｍ` reads as `evil.com`): a word holding `://` or `www.`, or shaped like
- *    a domain or an IPv4 address, becomes {@link EXCERPT_LINK}; one holding an `@` becomes
- *    {@link EXCERPT_ADDRESS}. The whole word goes, punctuation and all.
+ *    full-width `ｅｖｉｌ．ｃｏｍ` reads as `evil.com`). It becomes {@link EXCERPT_LINK} when it holds
+ *    `://` or `www.`, a dotted IPv4 address, or a host — labels joined by dots (`.`, or the
+ *    ideographic `。`) — with a label after its first that is a registered top-level domain
+ *    ({@link TOP_LEVEL_DOMAINS}, IANA's list as of its recorded version): `example.com/win`,
+ *    `(example.co.uk)`, `пример.рф`, and `example.com.` with its sentence dot. It becomes
+ *    {@link EXCERPT_ADDRESS} when it holds an `@`. The whole word goes, punctuation and all. Only the
+ *    list decides an ending: `index.html`, `e.g.` and `v1.2` stay, and `file.zip` and `lake.It's`
+ *    (`.zip` and `.it` are real endings) go — accepted false positives.
  * 4. Past {@link STAFF_EXCERPT_MAX} UTF-16 units it is cut to one fewer, on a character boundary,
  *    and ends in `…` — so the whole excerpt is never longer than the cap, and running it again
  *    changes nothing. A cut inside a word backs up to the word before when the word is short; a long
@@ -23,6 +28,8 @@
  * to have): never inside a surrogate pair, never before a combining mark or variation selector, an
  * emoji skin-tone modifier, or the second half of a flag. Joiners are already gone (rule 2).
  */
+
+import { TOP_LEVEL_DOMAINS } from './topLevelDomains';
 
 /** The longest excerpt, in UTF-16 units, its ellipsis included. */
 export const STAFF_EXCERPT_MAX = 200;
@@ -47,9 +54,22 @@ const UNSEEN = /[\p{Cc}\p{Cf}\p{Cs}]/gu;
 /** A run of whitespace, as JavaScript counts it (line and paragraph separators included). */
 const SPACES = /\s+/gu;
 
-/** A domain: labels joined by a dot (or an ideographic one), ending in a letters-only or `xn--` top. */
-const DOMAIN =
-  /[\p{L}\p{N}_-]+(?:[.。][\p{L}\p{N}_-]+)*[.。](?:\p{L}{2,}|xn--[\p{L}\p{N}-]+)(?![\p{L}\p{N}_-])/u;
+/**
+ * A host: two or more labels joined by a dot or an ideographic one. A label is letters, their marks
+ * (Devanagari's `कॉम` is a letter and two marks), digits and hyphens.
+ */
+const HOST = /[\p{L}\p{M}\p{N}-]+(?:[.。][\p{L}\p{M}\p{N}-]+)+/gu;
+
+/** Whether a checked form holds a host with a label past its first on the list of top-level domains. */
+function holdsListedHost(form: string): boolean {
+  for (const [host] of form.matchAll(HOST)) {
+    const labels = host.split(/[.。]/u);
+    for (let i = 1; i < labels.length; i++) {
+      if (TOP_LEVEL_DOMAINS.has(labels[i] as string)) return true;
+    }
+  }
+  return false;
+}
 
 /** A dotted IPv4 address. */
 const IPV4 = /(?:^|[^\p{N}.])\d{1,3}(?:\.\d{1,3}){3}(?!\.?\p{N})/u;
@@ -67,7 +87,7 @@ function wordOut(word: string): string {
   const form = checkedForm(word);
   if (form.includes('://') || form.includes('www.')) return EXCERPT_LINK;
   if (form.includes('@')) return EXCERPT_ADDRESS;
-  if (DOMAIN.test(form) || IPV4.test(form)) return EXCERPT_LINK;
+  if (holdsListedHost(form) || IPV4.test(form)) return EXCERPT_LINK;
   return word;
 }
 

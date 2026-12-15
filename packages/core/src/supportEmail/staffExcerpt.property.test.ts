@@ -1,6 +1,23 @@
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { STAFF_EXCERPT_MAX, staffExcerpt } from './staffExcerpt';
+import { TOP_LEVEL_DOMAINS } from './topLevelDomains';
+
+/**
+ * Whether a word, read as the excerpt reads it (its trailing ellipsis off, NFKC, lowercase), holds
+ * a host — labels joined by `.` or `。` — with any label past its first on the list. Written apart
+ * from the excerpt's own, so the property checks the rule rather than the code.
+ */
+function holdsListedEnding(word: string): boolean {
+  const form = word.replace(/…+$/u, '').normalize('NFKC').toLowerCase();
+  const hosts = form.match(/[\p{L}\p{M}\p{N}-]+(?:[.\u3002][\p{L}\p{M}\p{N}-]+)+/gu) ?? [];
+  return hosts.some((host) =>
+    host
+      .split(/[.\u3002]/u)
+      .slice(1)
+      .some((label) => TOP_LEVEL_DOMAINS.has(label)),
+  );
+}
 
 /** What an excerpt must never hold: a control or format character, or a lone surrogate half. */
 const UNSEEN = /[\p{Cc}\p{Cf}\p{Cs}]/u;
@@ -21,6 +38,19 @@ const hostile = fc.oneof(
         '。',
         '．',
         'com',
+        'co',
+        'uk',
+        'it',
+        'zip',
+        'рф',
+        'xn--p1ai',
+        'example',
+        'html',
+        '/x',
+        ':80',
+        '(',
+        ')',
+        "'s",
         'de',
         '3',
         'evil',
@@ -29,13 +59,13 @@ const hostile = fc.oneof(
         ' ',
         '\n',
         '\t',
-        ' ',
-        ' ',
+        '\u00a0',
+        '\u2028',
         '\u0000',
-        '​',
-        '‮',
-        '⁦',
-        '﻿',
+        '\u200b',
+        '\u202e',
+        '\u2066',
+        '\ufeff',
         '\ud800',
         '\udc00',
         '😀',
@@ -59,6 +89,7 @@ describe('staffExcerpt (property)', () => {
     fc.assert(
       fc.property(hostile, (words) => {
         const out = staffExcerpt(words);
+        for (const word of out.split(' ')) expect(holdsListedEnding(word), word).toBe(false);
         expect(out).not.toContain('://');
         expect(out.toLowerCase()).not.toContain('www.');
         expect(out).not.toContain('@');
@@ -80,6 +111,22 @@ describe('staffExcerpt (property)', () => {
       }),
       { numRuns: 2000 },
     );
+  });
+
+  it('the list alone decides an ending: word.<label> stays as typed for any label not on it', () => {
+    const label = fc
+      .stringMatching(/^[a-z0-9\u0430-\u044f][a-z0-9\u0430-\u044f-]{0,14}$/)
+      .filter((l) => !TOP_LEVEL_DOMAINS.has(l));
+    fc.assert(
+      fc.property(label, (l) => {
+        expect(staffExcerpt(`word.${l}`)).toBe(`word.${l}`);
+      }),
+      { numRuns: 2000 },
+    );
+  });
+
+  it('and word.<label> is a link for every label on it', () => {
+    for (const l of TOP_LEVEL_DOMAINS) expect(staffExcerpt(`word.${l}`), l).toBe('[link]');
   });
 
   it('keeps a short clean text exactly as typed', () => {

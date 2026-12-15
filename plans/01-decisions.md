@@ -12174,9 +12174,11 @@ A lane email names **at most three tickets**, the window's first by filing time,
 own words (an app ticket's text; an emailed ticket's opening excerpt, its new words without the
 quoted tail, D440), so it costs no read. It turns every run of whitespace into one space; removes
 every control and format character, bidi overrides and zero-width characters included; replaces
-every word holding `://`, `www.`, a domain or an IPv4 address with **[link]** and every word holding
-an `@` with **[address]**, checking each word's compatibility form so full-width letters don't slip
-past; and cuts to **200 characters**, its ellipsis included, never inside a character. Nothing left
+with **[link]** every word holding `://`, `www.`, an IPv4 address, or a host whose ending is on the
+list of registered top-level domains (IANA's root-zone list, as of the version the module records;
+`example.com`, `пример.рф`, but not `index.html` or `e.g.`), and every word holding an `@` with
+**[address]**, checking each word's compatibility form so full-width letters don't slip past; and
+cuts to **200 characters**, its ellipsis included, never inside a character. Nothing left
 reads "No text to quote.", in our voice rather than quoted. Running it on its own output changes
 nothing. It runs in the mutation, so a scheduled email's arguments only ever hold cleaned text.
 

@@ -7,6 +7,7 @@ import {
   STAFF_EXCERPT_MAX,
   staffExcerpt,
 } from './staffExcerpt';
+import { TOP_LEVEL_DOMAINS } from './topLevelDomains';
 
 describe('staffExcerpt', () => {
   it('keeps plain words as typed', () => {
@@ -16,13 +17,15 @@ describe('staffExcerpt', () => {
   });
 
   it('turns every run of whitespace into one space and trims the ends', () => {
-    expect(staffExcerpt('  Line one\r\n\r\nline\ttwo three four  ')).toBe(
+    expect(staffExcerpt('  Line one\r\n\r\nline\ttwo\u2028three\u00a0four  ')).toBe(
       'Line one line two three four',
     );
   });
 
   it('removes control, format and bidi characters rather than spacing them', () => {
-    expect(staffExcerpt('Hi\u0000 the​‍re ‮gnirts‬ ok\u0085')).toBe('Hi there gnirts ok');
+    expect(staffExcerpt('Hi\u0000 the\u200b\u200dre \u202egnirts\u202c ok\u0085')).toBe(
+      'Hi there gnirts ok',
+    );
     expect(staffExcerpt('a\ud800b')).toBe('ab');
   });
 
@@ -31,19 +34,68 @@ describe('staffExcerpt', () => {
     expect(staffExcerpt('ftp://a and WWW.Example')).toBe(`${EXCERPT_LINK} and ${EXCERPT_LINK}`);
   });
 
-  it('replaces bare domains, international ones and IPv4 addresses', () => {
+  it('replaces a host on a registered ending, international ones and IPv4 addresses', () => {
     expect(staffExcerpt('go to evil.com now')).toBe(`go to ${EXCERPT_LINK} now`);
     expect(staffExcerpt('bit.ly/abc')).toBe(EXCERPT_LINK);
-    expect(staffExcerpt('пример.рф')).toBe(EXCERPT_LINK);
-    expect(staffExcerpt('example.xn--p1ai')).toBe(EXCERPT_LINK);
-    expect(staffExcerpt('evil。com')).toBe(EXCERPT_LINK);
+    expect(staffExcerpt('evil\u3002com')).toBe(EXCERPT_LINK);
     expect(staffExcerpt('10.0.0.1:8080')).toBe(EXCERPT_LINK);
+  });
+
+  describe('the list of top-level domains decides an ending', () => {
+    // Every case below is asserted from the data, not assumed: `TOP_LEVEL_DOMAINS` holds the ending
+    // or it doesn't (`topLevelDomains.test.ts` pins the ones that matter).
+    it.each([
+      'example.com',
+      'EXAMPLE.COM',
+      'example.com/win',
+      'example.com.',
+      '(example.co.uk)',
+      'sub.example.io',
+      'example.com:8080?x=1',
+      'пример.рф',
+      'пример.xn--p1ai',
+      'пример．рф',
+      'example．com',
+      'example\uff61com',
+    ])('replaces %s', (word) => {
+      expect(staffExcerpt(`see ${word} now`)).toBe(`see ${EXCERPT_LINK} now`);
+    });
+
+    it.each(['index.html', 'photo.jpg', 'report.pdf', 'notes.txt', 'v1.2', 'e.g.', 'a.m.', 'U.S.'])(
+      'keeps %s as written: its ending is not on the list',
+      (word) => {
+        for (const label of word.toLowerCase().split('.').slice(1)) {
+          expect(TOP_LEVEL_DOMAINS.has(label)).toBe(false);
+        }
+        expect(staffExcerpt(`see ${word} now`)).toBe(`see ${word} now`);
+      },
+    );
+
+    it("replaces lake.It's: `.it` is a real ending (Italy), so a missing space reads as a link", () => {
+      expect(TOP_LEVEL_DOMAINS.has('it')).toBe(true);
+      expect(staffExcerpt("the lake.It's thin")).toBe(`the ${EXCERPT_LINK} thin`);
+    });
+
+    it.each(['file.zip', 'clip.mov', 'script.py', 'readme.md'])(
+      'replaces %s: a real ending, an accepted false positive',
+      (word) => {
+        expect(TOP_LEVEL_DOMAINS.has(word.split('.')[1] as string)).toBe(true);
+        expect(staffExcerpt(word)).toBe(EXCERPT_LINK);
+      },
+    );
+
+    it('a sentence dot is not part of the host, and neither is what follows it', () => {
+      expect(TOP_LEVEL_DOMAINS.has('notalabel')).toBe(false);
+      expect(staffExcerpt('see example.com.')).toBe(`see ${EXCERPT_LINK}`);
+      expect(staffExcerpt('example.com.notalabel')).toBe(EXCERPT_LINK);
+      expect(staffExcerpt('example.notalabel')).toBe('example.notalabel');
+    });
   });
 
   it('catches a link spelled in full-width letters or split by an unseen character', () => {
     expect(staffExcerpt('ｅｖｉｌ．ｃｏｍ')).toBe(EXCERPT_LINK);
     expect(staffExcerpt('ｈｔｔｐｓ：／／x')).toBe(EXCERPT_LINK);
-    expect(staffExcerpt('evil​.com')).toBe(EXCERPT_LINK);
+    expect(staffExcerpt('evil\u200b.com')).toBe(EXCERPT_LINK);
     expect(staffExcerpt('evil\u0000.com')).toBe(EXCERPT_LINK);
   });
 
@@ -62,7 +114,7 @@ describe('staffExcerpt', () => {
 
   it('shows a fixed line when nothing is left', () => {
     expect(staffExcerpt('')).toBe(EXCERPT_EMPTY);
-    expect(staffExcerpt(' \n​\u0000 ')).toBe(EXCERPT_EMPTY);
+    expect(staffExcerpt(' \n\u200b\u0000 ')).toBe(EXCERPT_EMPTY);
     expect(staffExcerpt(42 as never)).toBe(EXCERPT_EMPTY);
     expect(staffExcerpt(EXCERPT_EMPTY)).toBe(EXCERPT_EMPTY);
   });

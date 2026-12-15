@@ -620,7 +620,7 @@ describe('a new ticket', () => {
     const t = await world();
     await opened(t, 'Prize Desk <win@prizes.example>', {
       subject: 'You won',
-      text: 'CLAIM NOW at https://prizes.example/claim or www.prizes.example, bit.ly/x9 and ｐｒｉｚｅ．ｅｘａｍｐｌｅ \u202ereversed\u202c — write to win@prizes.example',
+      text: 'CLAIM NOW at https://prizes.example/claim or www.prizes.example, bit.ly/x9 and ｐｒｉｚｅ．ｃｏｍ \u202ereversed\u202c — write to win@prizes.example',
     });
     await runDue(t, Date.now());
     const lane = mailed.filter((m) => m.subject.includes('new in Support'));

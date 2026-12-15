@@ -1685,8 +1685,22 @@ email alert for answers, no sort control):
   `supportDigest.test.ts`.
 - **The words a person wrote are quoted as theirs.** Nothing in our copy speaks of ice, but an
   excerpt can ("the ice by the inlet cracked"): it is a quotation, drawn as one, never our claim.
-- **False positives are accepted.** A word like `lake.It's` (a missing space) or `index.html` reads as
-  a domain and becomes "[link]"; a lone `@` becomes "[address]". The rule leans to replacing.
+- **A host is a link only when its ending is a registered top-level domain** (the founder,
+  2026-12-14: "let's do this right"). The ending is checked against IANA's root-zone list, committed
+  as generated data (`core/src/supportEmail/topLevelDomains.ts`, version 2026121400: 1,435 labels,
+  151 of them internationalized and held in both their `xn--` and typed forms, 1,586 entries in
+  about 12.7 KB), so `index.html`, `photo.jpg`, `notes.txt`, `v1.2`, `e.g.`, `a.m.` and `U.S.` stay as
+  written while `example.com.`, `(example.co.uk)`, `example.com/win` and `пример.рф` become
+  "[link]". `://`, `www.`, an IPv4 address and the `@` rule don't depend on the list. What the data
+  showed: some file extensions are real endings, so `file.zip`, `clip.mov`, `script.py`,
+  `readme.md` and `run.sh` still become "[link]", and `lake.It's` (a missing space; `.it` is Italy)
+  does too: accepted false positives, as is a lone `@` becoming "[address]". An internationalized
+  ending can carry combining marks (Devanagari `कॉम`), so a label is letters, marks, digits and
+  hyphens.
+- **Refreshing the list.** Rebuild it every few months, or when a new ending is in the news, with
+  the generator beside it (`pnpm --filter @skating/core run tlds:generate <fetched file>`; its header
+  has the steps). An ending newer than the list is not recognized, so a link on it would reach a
+  staff mailbox unreplaced until the list is refreshed; a stale list never turns a word into a link.
 
 **The first-delivery questions above, answered so far:**
 
