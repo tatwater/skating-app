@@ -295,7 +295,9 @@ export function notificationEmailContent(
   detail: NotificationEmailDetail | null,
   opts: NotificationEmailOptions,
 ): HudContent | null {
-  if (view.type === 'unknown') return null;
+  // No detail is a row the re-read dropped (the person can no longer be mailed, or the row no
+  // longer resolves): nothing is sent, whatever the type.
+  if (view.type === 'unknown' || detail === null) return null;
   const tz = opts.timeZone;
   const base = opts.webAppUrl;
   const stamp = hudStamp(opts.now, tz);
@@ -313,6 +315,7 @@ export function notificationEmailContent(
         lakes: detail.lakes.map((lake) => ({
           name: lake.name,
           href: `${base}/water/${lake.id}`,
+          count: lake.count,
           reports: lake.reports.map((r) => {
             const rating = ratingWord(r.quality);
             return {

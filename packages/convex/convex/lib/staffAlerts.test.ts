@@ -232,6 +232,20 @@ describe('clerkFailedAlert', () => {
     expect(blockOf(alert, 'facts').rows[1]?.value).toBe('HTTP 503 · after 1 try');
   });
 
+  it('the daily check: its own words, and the job named as a job, not a person', () => {
+    const alert = clerkFailedAlert({
+      ...base,
+      what: 'reconcile',
+      who: null,
+      clerkUserId: 'the daily ban-lock check',
+    });
+    expect(alert.title).toBe("The daily ban-lock check didn't finish");
+    expect(blockOf(alert, 'facts').rows[0]).toEqual({
+      label: 'Job',
+      value: 'the daily ban-lock check',
+    });
+  });
+
   it('a kind of write it has no words for still says what failed', () => {
     const alert = clerkFailedAlert({ ...base, what: 'rename', who: null });
     expect(alert.title).toBe('A Clerk rename failed');

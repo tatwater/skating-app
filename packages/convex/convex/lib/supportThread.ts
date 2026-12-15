@@ -25,6 +25,7 @@
  */
 
 import {
+  cutUnits,
   emailKeyOf,
   isOwnDomain,
   MAX_SUPPORT_NOTE_LENGTH,
@@ -227,7 +228,7 @@ export const REPLY_QUOTE_MAX = 600;
 export function replyQuote(text: string): string {
   const t = text.trim();
   if (t.length <= REPLY_QUOTE_MAX) return t;
-  const cut = t.slice(0, REPLY_QUOTE_MAX);
+  const cut = cutUnits(t, REPLY_QUOTE_MAX);
   const space = cut.lastIndexOf(' ');
   return `${(space > REPLY_QUOTE_MAX / 2 ? cut.slice(0, space) : cut).trimEnd()}…`;
 }

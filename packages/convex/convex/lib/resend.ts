@@ -37,14 +37,27 @@ function retryAfterMs(res: Response): number {
  * body isn't that shape. Never throws: the email has gone, and its id is only a convenience.
  */
 async function resendIdOf(res: Response): Promise<string | null> {
+  // The send's own timeout ended with the headers: a 2xx whose body stalls is still accepted, so
+  // the id is waited for only briefly, never for the rest of the action's time.
+  let timer: ReturnType<typeof setTimeout> | undefined;
   try {
-    const body: unknown = await res.json();
+    const body: unknown = await Promise.race([
+      res.json(),
+      new Promise<null>((resolve) => {
+        timer = setTimeout(() => resolve(null), ID_READ_TIMEOUT_MS);
+      }),
+    ]);
     const id = (body as { id?: unknown } | null)?.id;
     return typeof id === 'string' && id.length > 0 && id.length <= 100 ? id : null;
   } catch {
     return null;
+  } finally {
+    clearTimeout(timer);
   }
 }
+
+/** How long an accepted send waits for Resend's id in the body before going on without it. */
+export const ID_READ_TIMEOUT_MS = 2_000;
 
 export function escapeHtml(s: string): string {
   return s

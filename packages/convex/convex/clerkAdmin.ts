@@ -137,9 +137,15 @@ export async function retryOrPage(
   console.error(`Clerk ${what} for ${subject} gave up after ${attempt + 1} attempt(s): ${failure}`);
   // The person's name when Gli has a profile for the Clerk user (`subject` is a job's name for a
   // run that isn't about one person, and then there is no profile to find).
-  const who = subject.startsWith('user_')
-    ? await ctx.runQuery(internal.clerkAdmin.nameForClerkUser, { clerkUserId: subject })
-    : null;
+  // A failed lookup never stops the page: it goes without the name.
+  let who: string | null = null;
+  if (subject.startsWith('user_')) {
+    try {
+      who = await ctx.runQuery(internal.clerkAdmin.nameForClerkUser, { clerkUserId: subject });
+    } catch (err) {
+      console.warn(`Clerk ${what}: the name lookup for the page failed`, err);
+    }
+  }
   await ctx.scheduler.runAfter(0, internal.operatorAlerts.send, {
     hud: clerkFailedAlert({
       what,

@@ -801,17 +801,30 @@ describe('the bundle’s email (B08)', () => {
     vi.unstubAllGlobals();
   });
 
-  async function built(zone?: string) {
+  async function built(zone?: string, displayName?: string) {
     const t = harness();
     provision();
     const user = await seedUser(t, 'exporter');
     if (zone !== undefined) await t.run((ctx) => ctx.db.patch(user.id, { timezone: zone }));
+    if (displayName !== undefined) await t.run((ctx) => ctx.db.patch(user.id, { displayName }));
     const exportId = await user.as.mutation(api.dataExport.requestExport, {});
     await t.finishAllScheduledFunctions(vi.runAllTimers);
     const row = await t.run((ctx) => ctx.db.get(exportId));
     const sent = await t.run((ctx) => ctx.db.query('sentEmails').collect());
     return { t, user, exportId, row, sent };
   }
+
+  test('the size is the file’s bytes, not its characters', async () => {
+    const { t, row } = await built(undefined, 'Zoë Łukasz 🧊');
+    const storageId = row?.storageId;
+    if (storageId === undefined) throw new Error('expected a stored export');
+    const text = await t.run(
+      async (ctx) => (await (await ctx.storage.get(storageId))?.text()) ?? '',
+    );
+    expect(text).toContain('Zoë Łukasz 🧊');
+    expect(row?.sizeBytes).toBe(new TextEncoder().encode(text).length);
+    expect(row?.sizeBytes).toBeGreaterThan(text.length);
+  });
 
   test('accepted: the facts in the skater’s zone, the link, the REF on the email and its log row, and emailedAt', async () => {
     const { user, row, sent } = await built('America/Chicago');

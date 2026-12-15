@@ -445,8 +445,18 @@ describe('the reply’s frame (B08): who signs, what they wrote, its REF and its
         removedAt: at + 2,
         fromEmail: 'pat@example.test',
       });
+      // More staff notes after it than any fixed lookback of the thread: their answer still wins.
+      for (let i = 0; i < 25; i++) {
+        await ctx.db.insert('supportMessages', {
+          ticketId,
+          kind: 'note',
+          authorId: w.admin.id,
+          body: `Note ${i}`,
+          createdAt: at + 3 + i,
+        });
+      }
     });
-    vi.setSystemTime(at + 10);
+    vi.setSystemTime(at + 100);
     const second = await w.reply(ticketId, 'Two');
     expect(second.mail?.text).toContain(
       `YOU WROTE · ${hudWhen(at - 500, 'America/New_York').toUpperCase()}\n> Still locked out, sadly.`,

@@ -120,6 +120,7 @@ describe('notificationEmailContent', () => {
             },
             { who: 'Dev Mehta', at: Date.UTC(2026, 11, 17, 13, 50) },
           ],
+          count: 4,
         },
       ],
       reportCount: 9,
@@ -133,6 +134,7 @@ describe('notificationEmailContent', () => {
       {
         name: 'Lake Fairlee',
         href: `${WEB}/water/w1`,
+        count: 4,
         reports: [
           { who: 'Joy Okafor', where: 'Treasure Island', time: '10:05 AM', rating: 'GREAT' },
           { who: 'Dev Mehta', time: '8:50 AM' },
@@ -303,6 +305,9 @@ describe('notificationEmailContent', () => {
     expectFooter(c, 'content_flag_resolved');
     expect(buttons(c)).toEqual([]);
     expect(cautions(c)).toHaveLength(1);
+    // A row the re-read dropped (no detail) sends nothing, verdicts included.
+    const flag = { ...base, type: 'content_flag_resolved', resolution: 'dismissed' } as const;
+    expect(notificationEmailContent(flag, null, opts)).toBeNull();
   });
 
   test('a lake added: the inbox’s sentence as the subject, the mock’s words, the note, the lake', () => {

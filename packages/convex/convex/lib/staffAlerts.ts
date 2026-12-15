@@ -141,6 +141,10 @@ const CLERK_TITLES: Record<string, { title: string; lede: string }> = {
     title: "A deletion didn't reach Clerk",
     lede: 'Gli deleted this account, but its Clerk user is still there.',
   },
+  reconcile: {
+    title: "The daily ban-lock check didn't finish",
+    lede: 'Gli couldn’t read Clerk’s sign-in locks, so some bans may not match Clerk until it runs again.',
+  },
 };
 
 /** A Clerk write that ran out of retries (or failed for good): the operator fixes it by hand. */
@@ -148,6 +152,7 @@ export function clerkFailedAlert(input: {
   what: string;
   /** The person's name, when Gli has a profile for the Clerk user. */
   who: string | null;
+  /** The Clerk user (`user_…`), or the job's name for a run about no one person. */
   clerkUserId: string;
   failure: string;
   attempts: number;
@@ -168,9 +173,12 @@ export function clerkFailedAlert(input: {
       {
         kind: 'facts',
         rows: [
-          input.who
-            ? { label: 'Who', value: input.who, sub: input.clerkUserId }
-            : { label: 'Who', value: input.clerkUserId, mono: true },
+          // A Clerk user is a person; anything else (the daily check) is the job that failed.
+          !input.clerkUserId.startsWith('user_')
+            ? { label: 'Job', value: input.clerkUserId }
+            : input.who
+              ? { label: 'Who', value: input.who, sub: input.clerkUserId }
+              : { label: 'Who', value: input.clerkUserId, mono: true },
           {
             label: 'Last error',
             value: `${input.failure} · after ${tries.toLowerCase()}`,

@@ -5129,7 +5129,10 @@ export default defineSchema({
     // A ticket's replies by when their recipient was fixed (B06). Not sparse: every note, answer and
     // unfixed reply sits under `undefined`, first — so every range on it carries `gt(0)`, and it is
     // read only through `lib/supportLookups.repliesFixedNewest`.
-    .index('by_ticket_fixed', ['ticketId', 'recipientFixedAt']),
+    .index('by_ticket_fixed', ['ticketId', 'recipientFixedAt'])
+    // A ticket's messages of one kind, newest last (B08): a reply's frame finds the person's last
+    // emailed answer however many replies and notes came after it.
+    .index('by_ticket_kind_created', ['ticketId', 'kind', 'createdAt']),
 
   /**
    * **The ledger of email received at the support address** (B06, D431, D432): one row per email
@@ -6925,7 +6928,6 @@ export default defineSchema({
     keepUntil: v.number(),
   })
     .index('by_ref_code', ['refCode'])
-    .index('by_profile_sent', ['profileId', 'sentAt'])
     .index('by_keep_until', ['keepUntil']),
 
   // ── B01 server reads: colleague presence ──────────────────────────────────────────────────────

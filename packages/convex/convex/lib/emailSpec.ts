@@ -63,7 +63,14 @@ export const hudBlock = v.union(
   }),
   v.object({
     kind: v.literal('lakes'),
-    lakes: v.array(v.object({ name: v.string(), href: v.string(), reports: v.array(lakeReport) })),
+    lakes: v.array(
+      v.object({
+        name: v.string(),
+        href: v.string(),
+        reports: v.array(lakeReport),
+        count: v.optional(v.number()),
+      }),
+    ),
   }),
   v.object({
     kind: v.literal('letter'),

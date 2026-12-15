@@ -40,6 +40,12 @@ describe('replyQuote', () => {
     expect(quote).toBe(`${`short ${'x'.repeat(1000)}`.slice(0, REPLY_QUOTE_MAX)}…`);
   });
 
+  it('a cut that would split an emoji keeps it whole or leaves it out, never half', () => {
+    // 599 units, then an emoji (2 units) across the bound, then more: no space, so cut at the bound.
+    const quote = replyQuote(`${'x'.repeat(REPLY_QUOTE_MAX - 1)}🧊${'y'.repeat(50)}`);
+    expect(quote).toBe(`${'x'.repeat(REPLY_QUOTE_MAX - 1)}…`);
+  });
+
   it('never longer than the bound and its ellipsis, and the start is always the message’s', () => {
     fc.assert(
       fc.property(fc.string({ maxLength: 2000 }), (s) => {

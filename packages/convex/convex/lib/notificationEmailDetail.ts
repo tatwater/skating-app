@@ -59,6 +59,8 @@ export interface DigestLake {
   id: string;
   name: string;
   reports: EmailReport[];
+  /** The lake's reports in the digest, all of them: the listed ones are capped. */
+  count: number;
 }
 
 export type NotificationEmailDetail =
@@ -209,6 +211,7 @@ async function digestDetail(
       id: body._id,
       name: body.name,
       reports: shown.slice(0, DIGEST_EMAIL_REPORTS_PER_LAKE),
+      count,
     });
   }
   return { type: 'nearby_report_digest', lakes, reportCount, lakeCount };

@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import type { MeterCtx } from './apiMeter';
-import { sendEmail, sendEmailOutcome } from './resend';
+import { ID_READ_TIMEOUT_MS, sendEmail, sendEmailOutcome } from './resend';
 
 /** The Resend meter's context: a stand-in that counts nothing (the meter's own tests are its builder's). */
 const meter = { runMutation: async () => null } as unknown as MeterCtx;
@@ -202,6 +202,18 @@ describe('sendEmailOutcome (B08: tags, and the id Resend answers with)', () => {
       vi.stubGlobal('fetch', vi.fn().mockResolvedValue(answering(json)));
       const out = await sendEmailOutcome(mail);
       expect(out).toEqual(id === undefined ? { kind: 'accepted' } : { kind: 'accepted', id });
+    }
+  });
+
+  test('an accepted send whose body stalls is accepted without its id, after a short wait', async () => {
+    vi.useFakeTimers();
+    try {
+      vi.stubGlobal('fetch', vi.fn().mockResolvedValue(answering(() => new Promise(() => {}))));
+      const pending = sendEmailOutcome(mail);
+      await vi.advanceTimersByTimeAsync(ID_READ_TIMEOUT_MS);
+      expect(await pending).toEqual({ kind: 'accepted' });
+    } finally {
+      vi.useRealTimers();
     }
   });
 });

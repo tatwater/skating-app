@@ -566,12 +566,16 @@ type ReplyClaim = {
   profileId?: Id<'profiles'>;
 };
 
-/** How far back a reply's claim looks for the person's last message: a bounded read, never the thread. */
-const THEIRS_LOOKBACK = 20;
+/**
+ * How many of the person's newest emailed answers a reply's claim reads to find one still standing
+ * with words in it: a bounded read, never the thread.
+ */
+const THEIRS_LOOKBACK = 10;
 
 /**
- * What the person last wrote before `before` (B08): the newest emailed answer on the ticket within
- * {@link THEIRS_LOOKBACK} messages, else the ticket's own words (an app ticket's, in the app).
+ * What the person last wrote before `before` (B08): the newest emailed answer on the ticket (of its
+ * {@link THEIRS_LOOKBACK} newest, however many replies and notes came after), else the ticket's own
+ * words (an app ticket's, in the app).
  */
 async function theirLastWords(
   ctx: MutationCtx,
@@ -580,12 +584,12 @@ async function theirLastWords(
 ): Promise<{ text: string; at: number; inApp: boolean } | undefined> {
   const recent = await ctx.db
     .query('supportMessages')
-    .withIndex('by_ticket_created', (q) => q.eq('ticketId', ticket._id).lt('createdAt', before))
+    .withIndex('by_ticket_kind_created', (q) =>
+      q.eq('ticketId', ticket._id).eq('kind', 'inbound').lt('createdAt', before),
+    )
     .order('desc')
     .take(THEIRS_LOOKBACK);
-  const inbound = recent.find(
-    (m) => m.kind === 'inbound' && m.removedAt === undefined && m.body.trim().length > 0,
-  );
+  const inbound = recent.find((m) => m.removedAt === undefined && m.body.trim().length > 0);
   if (inbound !== undefined) {
     return {
       text: replyQuote(inbound.body),
@@ -984,13 +988,19 @@ export const sendReply = internalAction({
       kind: 'supportReply',
       meter: ctx,
     });
-    await ctx.runMutation(internal.sentEmails.record, {
-      kind: 'supportReply',
-      refCode,
-      ...(claim.profileId !== undefined ? { profileId: claim.profileId } : {}),
-      sentAt: Date.now(),
-      ...sentOutcomeOf(outcome),
-    });
+    // The send log is a convenience: a failed write never stands between Resend's answer and the
+    // reply's own record, or the watch would call an accepted reply's outcome unknown.
+    try {
+      await ctx.runMutation(internal.sentEmails.record, {
+        kind: 'supportReply',
+        refCode,
+        ...(claim.profileId !== undefined ? { profileId: claim.profileId } : {}),
+        sentAt: Date.now(),
+        ...sentOutcomeOf(outcome),
+      });
+    } catch (err) {
+      console.warn('support reply: its send-log row was not written', err);
+    }
     const recipient = claim.recordRecipient ? { recipient: to } : {};
     if (outcome.kind === 'accepted') {
       await ctx.runMutation(internal.support.replySent, {

@@ -610,6 +610,9 @@ export const deliverBatch = internalAction({
     const mailFailed = new Map<string, number>();
     // Rows due an email that had no address or no unsubscribe link, so never reached Resend.
     const mailSkipped = new Map<string, number>();
+    // Rows due an email with nothing left to say by the time it was written: counted as skipped,
+    // under a line of their own.
+    const mailEmpty = new Map<string, number>();
     const addressCache = new Map<Id<'profiles'>, string | null>();
     const secretCache = new Map<Id<'profiles'>, string | null>();
     // What each email shows beyond the sentence (B08 §5), a few rows a query: a chunk that fails
@@ -677,7 +680,10 @@ export const deliverBatch = internalAction({
         );
         // Nothing left to say (a digest whose every report has gone since): like a row the resolver
         // drops, it sends nothing and stays unstamped.
-        if (content === null || !isSentEmailKind(row.view.type)) continue;
+        if (content === null || !isSentEmailKind(row.view.type)) {
+          bump(mailEmpty, row.view.type);
+          continue;
+        }
         const refCode = mintRefCode();
         const outcome = await sendHud(content, {
           to,
@@ -701,7 +707,10 @@ export const deliverBatch = internalAction({
       }
     }
     const emailFailed = [...mailFailed.values()].reduce((a, n) => a + n, 0);
-    const emailSkipped = [...mailSkipped.values()].reduce((a, n) => a + n, 0);
+    const emailSkipped = [...mailSkipped.values(), ...mailEmpty.values()].reduce(
+      (a, n) => a + n,
+      0,
+    );
     const emailLines: CronReportLine[] = [
       ...[...mailSent].map(
         ([type, n]): CronReportLine => ({
@@ -714,6 +723,13 @@ export const deliverBatch = internalAction({
         ([type, n]): CronReportLine => ({
           kind: 'warn',
           text: `email ${type} failed ${n}`,
+          loggedAt: now,
+        }),
+      ),
+      ...[...mailEmpty].map(
+        ([type, n]): CronReportLine => ({
+          kind: 'line',
+          text: `email ${type} nothing left to send ${n}`,
           loggedAt: now,
         }),
       ),

@@ -1,4 +1,9 @@
-import type { SentEmailKind, SentEmailOutcome } from '@skating/core';
+import {
+  SENT_EMAIL_KEEP_DAYS,
+  type SentEmailKind,
+  type SentEmailOutcome,
+  STAFF_EMAIL_KEEP_DAYS,
+} from '@skating/core';
 
 import { TYPE_WORDS } from '../notificationsWords';
 
@@ -23,8 +28,7 @@ export const NOT_A_REF = 'That doesn’t look like a REF';
 export const NOT_A_REF_HINT = 'A REF is eight letters and digits, like 4C1D-90AE.';
 /** A REF no log holds. */
 export const NOT_FOUND = 'No email with that REF';
-export const NOT_FOUND_HINT =
-  'Mail to people is kept for 90 days and mail to staff for 35, so an older one is gone.';
+export const NOT_FOUND_HINT = `Mail to people is kept for ${SENT_EMAIL_KEEP_DAYS} days and mail to staff for ${STAFF_EMAIL_KEEP_DAYS}, so an older one is gone.`;
 export const LOOKING = 'Looking';
 
 /** The read failed: the toast's title (with *Try again*). */

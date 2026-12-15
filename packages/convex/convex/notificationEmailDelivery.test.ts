@@ -5,6 +5,7 @@
  * when Resend took it.
  */
 
+import { NOTIFICATIONS_FLUSH_JOB } from '@skating/core';
 import { convexTest } from 'convex-test';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { internal } from './_generated/api';
@@ -280,6 +281,8 @@ describe('the digest’s detail', () => {
       ['Deleted skater', undefined, undefined],
     ]);
     expect(fairleeLake?.reports).toHaveLength(DIGEST_EMAIL_REPORTS_PER_LAKE);
+    // Each lake carries its whole count, so the REPORTS column never reads the capped list.
+    expect(detail.lakes.map((l) => l.count)).toEqual([3, 8]);
     // Counted as the email can show them: three on Morey (not the nine the digest counted), eight
     // on Fairlee; the taken-down lake not at all.
     expect(detail.reportCount).toBe(3 + 8);
@@ -647,8 +650,16 @@ describe('deliverBatch, by email', () => {
     const calls = stubFetch();
     const result = await t.action(internal.notificationDelivery.deliverBatch, {
       notificationIds: [digest],
+      run: { job: NOTIFICATIONS_FLUSH_JOB, tickAt: Date.now() },
     });
     expect(result).toMatchObject({ emailed: 0 });
+    // Counted skipped, so the batch's counts still add up to the rows due an email, under a line
+    // of its own (not the no-address warning).
+    const [batchReport] = await t.run((ctx) => ctx.db.query('cronRunReports').collect());
+    expect(batchReport?.counts).toMatchObject({ emailed: 0, emailFailed: 0, emailSkipped: 1 });
+    expect(batchReport?.lines.map((l) => [l.kind, l.text])).toEqual([
+      ['line', 'email nearby_report_digest nothing left to send 1'],
+    ]);
     expect(resendBodies(calls)).toHaveLength(0);
     expect(await t.run((ctx) => ctx.db.query('sentEmails').collect())).toHaveLength(0);
     expect((await t.run((ctx) => ctx.db.get(digest)))?.emailedAt).toBeUndefined();

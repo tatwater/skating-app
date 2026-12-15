@@ -544,14 +544,16 @@ export const buildExport = internalAction({
         photoFiles: files,
       };
 
-      const json = JSON.stringify(bundle, null, 2);
-      storageId = await ctx.storage.store(new Blob([json], { type: 'application/json' }) as Blob);
+      // Its size is the file's bytes, not the string's UTF-16 units: a name in any non-Latin
+      // script, or an emoji, takes more of the first than the second.
+      const file = new Blob([JSON.stringify(bundle, null, 2)], { type: 'application/json' });
+      storageId = await ctx.storage.store(file as Blob);
 
       await ctx.runMutation(internal.dataExport.finishExport, {
         exportId,
         userId: row.userId,
         storageId,
-        sizeBytes: json.length,
+        sizeBytes: file.size,
         photoCount: files.length,
         omittedPhotoCount: omitted,
       });

@@ -56,7 +56,9 @@ export function devAddress(address: string, ownDomains: readonly string[]): stri
     local
       .split('+')
       .slice(1)
-      .some((tag) => tag.toLowerCase() === 'dev')
+      // `dev`, or a dev address's own token form (`support+dev-t-<token>`, core's
+      // `replyAddressFor` on dev's `support+dev@`): already dev, so left exactly as it is.
+      .some((tag) => /^dev(?:$|-)/i.test(tag))
   )
     return address;
   const plus = local.indexOf('+');

@@ -4,6 +4,7 @@
  * caller, the recipient's zone, and the asset base. `fetch` is stubbed: nothing reaches Resend.
  */
 
+import { inboundRoute, mintThreadToken, replyAddressFor } from '@skating/core';
 import fc from 'fast-check';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { MeterCtx } from './apiMeter';
@@ -81,6 +82,10 @@ describe('devAddress', () => {
     // Already tagged — dev's own support addresses are configured that way — is left as it is.
     ['support+dev@skate.report', 'support+dev@skate.report'],
     ['support+t-abc+DEV@skate.report', 'support+t-abc+DEV@skate.report'],
+    // Dev's per-ticket reply address (`support+dev@` + a token) is dev already.
+    ['support+dev-t-a4dq@skate.report', 'support+dev-t-a4dq@skate.report'],
+    // A tag that only starts with the letters is not the dev tag.
+    ['support+devon@skate.report', 'support+dev+devon@skate.report'],
     // Anything not ours passes untouched: a skater's own address, a subdomain, a look-alike.
     ['pat@gmail.com', 'pat@gmail.com'],
     ['support@mail.skate.report', 'support@mail.skate.report'],
@@ -90,6 +95,19 @@ describe('devAddress', () => {
     ['@skate.report', '@skate.report'],
   ])('%s → %s', (address, out) => {
     expect(devAddress(address, OURS)).toBe(out);
+  });
+
+  it('keeps a dev ticket reply routable back to its ticket', () => {
+    const support = 'support+dev@skate.report';
+    const token = mintThreadToken(new Uint8Array(16).fill(7));
+    const reply = replyAddressFor(support, token);
+    const sent = devAddress(reply, OURS);
+    expect(sent).toBe(reply);
+    expect(inboundRoute([sent], support)).toEqual({
+      kind: 'support',
+      token,
+      strayTag: false,
+    });
   });
 
   it('no domains of ours: nothing is touched', () => {
@@ -105,7 +123,10 @@ describe('devAddress', () => {
         const once = devAddress(address, OURS);
         expect(devAddress(once, OURS)).toBe(once);
         if (d.toLowerCase() !== 'skate.report') expect(once).toBe(address);
-        else expect(once.toLowerCase().split('@')[0]?.split('+')).toContain('dev');
+        else {
+          const tags = once.toLowerCase().split('@')[0]?.split('+').slice(1) ?? [];
+          expect(tags.some((t) => /^dev(?:$|-)/.test(t))).toBe(true);
+        }
       }),
     );
   });
