@@ -91,6 +91,7 @@ import {
   inboundWithTokenSince,
   ticketByThreadToken,
 } from './supportLookups';
+import { answerStamps } from './supportWaiting';
 import { reopenTicketImpl } from './supportWrites';
 import { droppedAttachment, literals } from './validators';
 
@@ -900,14 +901,16 @@ async function joinTicket(
     via: f.via,
     ...(f.cls === 'bounce' || f.cls === 'autoReply' ? { automated: f.cls } : {}),
   });
-  // A person's answer is the ticket's newest (`lastInboundAt`, by arrival, never moved back): with
-  // `lastReplySentAt`, what tells the list someone answered and nobody has since. A bounce or an
-  // auto-reply is no answer.
+  // A person's answer stamps the ticket (`lib/supportWaiting`): when it arrived, the time staff are
+  // shown, and when it was filed, the time "waiting on staff" is judged by — each the newest, never
+  // moved back. A bounce or an auto-reply is no answer.
   const answer = f.cls === 'person';
   await ctx.db.patch(ticket._id, {
     inboundCount: (ticket.inboundCount ?? 0) + 1,
     emailReferences: mergeReferences(ticket.emailReferences, f.chain),
-    ...(answer ? { lastInboundAt: Math.max(ticket.lastInboundAt ?? 0, row.receivedAt) } : {}),
+    ...(answer
+      ? answerStamps(ticket, { arrivedAt: row.receivedAt, filedAt: f.message.createdAt })
+      : {}),
   });
   // A person's answer or a bounce reopens a resolved ticket; an auto-reply never does. The reopen is
   // the one write here with an audit row, and it has no actor (plan §9.2).
@@ -919,6 +922,9 @@ async function joinTicket(
   // (after the reopen, whose refresh keeps the larger value); an auto-reply that joins without
   // reopening is not (plan §12.3, item 12), and moves nothing.
   if (f.cls !== 'autoReply') await touchTicketItem(ctx, ticket._id, row.receivedAt);
+  // An answer on an open ticket can make it wait on staff again: its item and the lane's count follow
+  // in this transaction (a reopen above already did; this is then unchanged).
+  if (answer && !reopened) await fileMember(ctx, ticketSource(ticket._id), { now });
   await settle(ctx, row, f.email, { outcome: 'threaded', ticketId: ticket._id });
   return { outcome: 'threaded', ticketId: ticket._id, reopened };
 }

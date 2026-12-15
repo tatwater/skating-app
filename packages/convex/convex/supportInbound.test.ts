@@ -57,9 +57,9 @@ import {
   EMAILED_TICKET_CATEGORY,
   inboundReceivedBefore,
   inboundWithOutcomeSince,
-  newAnswerAt as newAnswerAtOf,
 } from './lib/supportLookups';
 import { inboundSenders } from './lib/supportThread';
+import { newAnswerAt as newAnswerAtOf, repliedAt as repliedAtOf } from './lib/supportWaiting';
 import { undoState } from './lib/undo';
 import { INBOUND_REOPEN_NO_UNDO } from './lib/undoHandlersSupport';
 import schema from './schema';
@@ -2870,7 +2870,7 @@ describe('a person’s answer stamps its ticket’s Inbox item', () => {
     expect(item.rankKey).toBe(decided.rankKey);
   });
 
-  test('the list and the item say a person answered and nobody has since, and stop once a reply is sent', async () => {
+  test('the list and the item say a person answered since the newest sent reply, or that the reply is the last word', async () => {
     vi.stubEnv('SUPPORT_FROM_EMAIL', 'Gli Support <support@skate.report>');
     const t = await world();
     const { ticket, token } = await opened(t);
@@ -2881,27 +2881,29 @@ describe('a person’s answer stamps its ticket’s Inbox item', () => {
       const view = await admin(t).query(api.inbox.item, { ref: `ticket:${ticket._id}` });
       if (view.item?.kind !== 'ticket') throw new Error('not a ticket');
       expect(view.item.ticket.newAnswerAt).toBe(row.newAnswerAt);
-      return row.newAnswerAt;
+      expect(view.item.ticket.repliedAt).toBe(row.repliedAt);
+      return { newAnswerAt: row.newAnswerAt, repliedAt: row.repliedAt };
     };
     const item = await itemOf(t, ticket._id);
-    // The email that opened the ticket is no answer.
-    expect(await rowOf()).toBeNull();
+    // The email that opened the ticket is no answer, and nobody has replied: neither.
+    expect(await rowOf()).toEqual({ newAnswerAt: null, repliedAt: null });
+
+    // A second email before any reply: the ticket still waits as never answered, and shows neither.
+    later();
+    await email(t, { to: toToken(token) }, { text: 'Forgot to say: on Android' });
+    expect(await rowOf()).toEqual({ newAnswerAt: null, repliedAt: null });
 
     later();
-    const first = await email(t, { to: toToken(token) }, { text: 'Forgot to say: on Android' });
-    expect(await rowOf()).toBe(first.receivedAt);
-
-    later();
-    await sentReply(t, ticket._id);
-    expect(await rowOf()).toBeNull();
+    const reply = await sentReply(t, ticket._id);
+    expect(await rowOf()).toEqual({ newAnswerAt: null, repliedAt: reply.createdAt });
     // An auto-reply to that reply is no answer either.
     later();
     await email(t, { to: toToken(token) }, AUTO);
-    expect(await rowOf()).toBeNull();
+    expect(await rowOf()).toEqual({ newAnswerAt: null, repliedAt: reply.createdAt });
 
     later();
     const second = await email(t, { to: toToken(token) }, { text: 'Still blank' });
-    expect(await rowOf()).toBe(second.receivedAt);
+    expect(await rowOf()).toEqual({ newAnswerAt: second.receivedAt, repliedAt: null });
   });
 
   test('the stamp only ever moves forward, and a ticket with no item yet is left for its refresh', async () => {
@@ -2917,7 +2919,7 @@ describe('a person’s answer stamps its ticket’s Inbox item', () => {
     expect(await itemOf(t, ticket._id)).toEqual(before);
   });
 
-  test('for any run of answers, replies, resolves and reopens, lastActivityAt never moves back, and the list reads the newest answer until a reply is sent after it', async () => {
+  test('for any run of answers, replies, resolves and reopens, lastActivityAt never moves back, and the list reads the newest answer only once it follows the newest sent reply', async () => {
     vi.stubEnv('SUPPORT_FROM_EMAIL', 'Gli Support <support@skate.report>');
     const op = fc.constantFrom('token', 'chain', 'auto', 'bounce', 'reply', 'resolve', 'reopen');
     await fc.assert(
@@ -2928,7 +2930,7 @@ describe('a person’s answer stamps its ticket’s Inbox item', () => {
         const { ticket, token } = await opened(t);
         let last = (await itemOf(t, ticket._id)).lastActivityAt;
         let answeredAt: number | null = null;
-        let repliedAt: number | null = null;
+        let writtenAt: number | null = null;
         for (const o of ops) {
           later(MIN);
           const status = (await ticketOf(t, ticket._id)).status;
@@ -2943,7 +2945,7 @@ describe('a person’s answer stamps its ticket’s Inbox item', () => {
           } else if (o === 'auto') await email(t, { to: toToken(token) }, AUTO);
           else if (o === 'bounce') await email(t, { to: toToken(token) }, BOUNCE);
           else if (o === 'reply' && status !== 'resolved') {
-            repliedAt = (await sentReply(t, ticket._id)).sentAt as number;
+            writtenAt = (await sentReply(t, ticket._id)).createdAt;
           } else if (o === 'resolve' && status !== 'resolved') {
             await admin(t).mutation(api.support.resolve, { ticketId: ticket._id });
           } else if (o === 'reopen' && status === 'resolved') {
@@ -2954,11 +2956,11 @@ describe('a person’s answer stamps its ticket’s Inbox item', () => {
           if (o === 'token' || o === 'chain')
             expect(now).toBeGreaterThanOrEqual(answeredAt as number);
           last = now;
-          const want =
-            answeredAt !== null && (repliedAt === null || repliedAt < answeredAt)
-              ? answeredAt
-              : null;
-          expect(newAnswerAtOf(await ticketOf(t, ticket._id))).toBe(want);
+          // Here an answer is filed as it arrives, so the two clocks agree.
+          const back = answeredAt !== null && writtenAt !== null && writtenAt < answeredAt;
+          const stored = await ticketOf(t, ticket._id);
+          expect(newAnswerAtOf(stored)).toBe(back ? answeredAt : null);
+          expect(repliedAtOf(stored)).toBe(writtenAt !== null && !back ? writtenAt : null);
         }
       }),
       { numRuns: 12 },

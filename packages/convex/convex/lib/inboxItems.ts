@@ -43,6 +43,7 @@ import { flagSubject, subjectOfTarget } from './flagSubject';
 import { flagBodyId, OPEN_FLAG_STATUSES } from './openFlags';
 import { ROW_MAX, type RowKind } from './readBudget';
 import { requestKeyOf } from './requestDecisions';
+import { waitsOnStaff } from './supportWaiting';
 
 // ── Sources ────────────────────────────────────────────────────────────────────────────────────
 
@@ -97,6 +98,8 @@ export type SourceFacts = {
   decidedByUserId?: Id<'profiles'>;
   /** A landmark ask: its place, for the same-place rule (the key is the place's first ask). */
   landmark?: { waterBodyId: Id<'waterBodies'>; ask: LandmarkAsk };
+  /** An open ticket that waits on staff (`lib/supportWaiting.waitsOnStaff`); absent otherwise. */
+  waiting?: true;
 };
 
 // ── Reads ──────────────────────────────────────────────────────────────────────────────────────
@@ -337,6 +340,7 @@ function ticketFacts(t: Doc<'supportTickets'>): SourceFacts {
     lane: 'support',
     facet: t.category,
     filedAt: t.createdAt,
+    ...(waitsOnStaff(t) ? { waiting: true as const } : {}),
     ...(t.userId ? { subjectUserId: t.userId, filedByUserId: t.userId } : {}),
     ...(t.status === 'resolved' ? { decision: 'resolved' as const } : {}),
     ...(t.resolvedAt !== undefined ? { decidedAt: t.resolvedAt } : {}),
@@ -378,25 +382,35 @@ export function rankKeyOf(lane: InboxLane, memberCount: number, filedAt: number)
   return (MAX_MEMBERS - Math.min(memberCount, MAX_MEMBERS)) * RANK_TIER + filedAt;
 }
 
-/** The count rows an item stands in: its lane and tab while open, the decided total once decided. */
-export function countKeysOf(
-  item: Pick<Doc<'inboxItems'>, 'status' | 'lane' | 'facet'> | null,
-): string[] {
+/** What an item's count rows are read from. */
+type CountedItem = Pick<Doc<'inboxItems'>, 'status' | 'lane' | 'facet' | 'waiting'>;
+
+/** The Support lane's open tickets that wait on staff (`lib/supportWaiting`), beside `open:support`. */
+export const SUPPORT_WAITING_KEY = 'waiting:support';
+
+/**
+ * The count rows an item stands in: its lane and tab while open (and, for an open ticket that waits on
+ * staff, {@link SUPPORT_WAITING_KEY}), the decided total once decided.
+ */
+export function countKeysOf(item: CountedItem | null): string[] {
   if (item === null) return [];
   // Support's decided items are counted apart too, so a viewer without support's read is told the
   // total without them (D37).
   if (item.status === 'decided')
     return item.lane === 'support' ? ['decided', 'decided:support'] : ['decided'];
-  return item.facet === 'all'
-    ? [`open:${item.lane}`]
-    : [`open:${item.lane}`, `open:${item.lane}:${item.facet}`];
+  const keys =
+    item.facet === 'all'
+      ? [`open:${item.lane}`]
+      : [`open:${item.lane}`, `open:${item.lane}:${item.facet}`];
+  if (item.lane === 'support' && item.waiting === true) keys.push(SUPPORT_WAITING_KEY);
+  return keys;
 }
 
 /** Move the counts from what `before` stood in to what `after` does, in this transaction. */
 async function moveCounts(
   ctx: MutationCtx,
-  before: Pick<Doc<'inboxItems'>, 'status' | 'lane' | 'facet'> | null,
-  after: Pick<Doc<'inboxItems'>, 'status' | 'lane' | 'facet'> | null,
+  before: CountedItem | null,
+  after: CountedItem | null,
 ): Promise<void> {
   const delta = new Map<string, number>();
   for (const k of countKeysOf(before)) delta.set(k, (delta.get(k) ?? 0) - 1);
@@ -544,6 +558,7 @@ async function createItem(
     laneOrder: INBOX_LANE_ORDER[facts.lane],
     facet: facts.facet,
     status,
+    ...(facts.waiting ? { waiting: true as const } : {}),
     rankKey: rankKeyOf(facts.lane, 0, facts.filedAt),
     filedAt: facts.filedAt,
     lastActivityAt: facts.filedAt,
@@ -779,10 +794,12 @@ async function refreshItemNow(
       )
     ).length;
   const [firstOpen] = await firstOf('open');
+  // `waiting` is written whenever facts are (absent clears it); without facts it stays as it was.
   const facetFields = facts
     ? {
         facet: facts.facet,
         ...(facts.waterBodyId ? { waterBodyId: facts.waterBodyId } : {}),
+        waiting: facts.waiting,
       }
     : {};
   if (firstOpen) {
@@ -997,8 +1014,12 @@ export async function syncInboxSource(
   // ── Open ──
   const target = await targetItem(ctx, reads, source, facts, current);
   if (member && current && target && current._id === target._id && member.status === 'open') {
-    // Where it belongs: its facts may still move the item's tab or body.
-    if (current.facet !== facts.facet || current.waterBodyId !== facts.waterBodyId) {
+    // Where it belongs: its facts may still move the item's tab or body, or whether it waits.
+    if (
+      current.facet !== facts.facet ||
+      current.waterBodyId !== facts.waterBodyId ||
+      current.waiting !== facts.waiting
+    ) {
       await refreshItem(ctx, reads, current._id, now, facts);
       return 'moved';
     }

@@ -1,7 +1,14 @@
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 
-import { LANES, NO_SUPPORT_LANES, NOW, PENDING_LANES, ZERO_LANES } from '../list/inboxFixtures';
+import {
+  LANES,
+  NO_SUPPORT_LANES,
+  NOW,
+  PENDING_LANES,
+  SUPPORT_LANES,
+  ZERO_LANES,
+} from '../list/inboxFixtures';
 import {
   ageCountsFor,
   inboxRailCount,
@@ -69,6 +76,32 @@ describe('the sidebar', () => {
   it('a lane the read leaves out reads as empty, never as missing', () => {
     const [lanes] = sidebarGroups(NO_SUPPORT_LANES, true);
     expect(lanes?.lanes.find((l) => l.id === 'support')).toMatchObject({ count: '0', dim: true });
+  });
+
+  it('gives Support a second figure for its tickets that wait on staff, amber, and nothing at zero', () => {
+    const support = (view: Parameters<typeof sidebarGroups>[0]) =>
+      sidebarGroups(view, true)[0]?.lanes.find((l) => l.id === 'support');
+    expect(support(SUPPORT_LANES)).toMatchObject({
+      count: '3',
+      aside: '2 waiting',
+      asideTone: 'warn',
+    });
+    // Zero, or a backend a deploy behind that serves no figure: nothing drawn.
+    expect(support(ZERO_LANES)?.aside).toBeUndefined();
+    const behind = {
+      ...SUPPORT_LANES,
+      lanes: SUPPORT_LANES.lanes.map((l) => {
+        const { waiting: _, ...rest } = l;
+        return rest;
+      }),
+    } as unknown as Parameters<typeof sidebarGroups>[0];
+    expect(support(behind)?.aside).toBeUndefined();
+    // Every other lane: none.
+    for (const lane of sidebarGroups(SUPPORT_LANES, true)[0]?.lanes ?? []) {
+      if (lane.id !== 'support') expect(lane.aside).toBeUndefined();
+    }
+    // While preparing: no number of any kind.
+    expect(support({ ...SUPPORT_LANES, pending: true })?.aside).toBeUndefined();
   });
 
   it('writes a capped Today as a floor', () => {

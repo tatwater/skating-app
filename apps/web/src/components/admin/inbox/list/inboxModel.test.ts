@@ -9,6 +9,7 @@ import {
   ADMIT_ROW,
   ALERT_ROW,
   ALL_OPEN_ROWS,
+  ANSWERED_ROW,
   AUTO_ROW,
   BAY_ROW,
   DRAWN_ROW,
@@ -21,11 +22,21 @@ import {
   NOW,
   PHOTO_ROW,
   PLACE_ROW,
+  REPLIED_ROW,
   SAFETY_ROW,
   TICKET_ROW,
   WITHDRAWN_ROW,
 } from './inboxFixtures';
-import { acres, decidedSince, flowEntries, miles, percent, rowAge, rowView } from './inboxModel';
+import {
+  acres,
+  decidedSince,
+  flowEntries,
+  miles,
+  percent,
+  rowAge,
+  rowView,
+  threadLine,
+} from './inboxModel';
 import type { InboxRowView } from './inboxTypes';
 
 const H = 3_600_000;
@@ -240,6 +251,50 @@ describe('a row, as the boards draw it', () => {
 
   it('type-ahead matches the title without its opening quote', () => {
     expect(rowView(SAFETY_ROW, NOW).name.startsWith('Black ice')).toBe(true);
+  });
+});
+
+describe('a ticket’s thread line', () => {
+  const MIN = 60_000;
+  it('says a person answered since staff’s reply, at the answer’s arrival, in the row’s short age', () => {
+    expect(rowView(ANSWERED_ROW, NOW).thread).toEqual({
+      kind: 'answer',
+      at: NOW - 5 * MIN,
+      text: 'New answer · 5 min ago',
+    });
+  });
+
+  it('says staff’s reply is the last word, from when it was written', () => {
+    expect(rowView(REPLIED_ROW, NOW).thread).toEqual({
+      kind: 'replied',
+      at: NOW - 2 * 60 * MIN,
+      text: 'Replied · 2 h ago',
+    });
+    expect(
+      threadLine({ ...REPLIED_ROW, repliedAt: NOW - 36 * 60 * MIN } as InboxRowView, NOW)?.text,
+    ).toBe('Replied · 1.5 d ago');
+  });
+
+  it('shows neither for a ticket nobody has replied to, a decided row, another kind, or a backend a deploy behind', () => {
+    expect(rowView(TICKET_ROW, NOW).thread).toBeNull();
+    expect(rowView(decidedRow(ANSWERED_ROW, MATT, MIN, 'resolved'), NOW).thread).toBeNull();
+    expect(rowView(SAFETY_ROW, NOW).thread).toBeNull();
+    const behind = { ...ANSWERED_ROW } as Record<string, unknown>;
+    delete behind.newAnswerAt;
+    delete behind.repliedAt;
+    expect(threadLine(behind as InboxRowView, NOW)).toBeNull();
+  });
+
+  it('never reads an answer and a reply at once: the answer wins', () => {
+    expect(threadLine({ ...ANSWERED_ROW, repliedAt: NOW - MIN } as InboxRowView, NOW)?.kind).toBe(
+      'answer',
+    );
+  });
+
+  it('never carries a decision number, a section sign or a phase token', () => {
+    for (const row of [ANSWERED_ROW, REPLIED_ROW]) {
+      expect(rowView(row, NOW).thread?.text).not.toMatch(/\bD\d|§|\bB0\d/);
+    }
   });
 });
 

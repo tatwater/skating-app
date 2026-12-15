@@ -5,6 +5,7 @@ import { shortAge } from '@/lib/ages';
 import { dayMonth } from '../../shell/consoleTime';
 import {
   AUTO_CHIP,
+  agoShort,
   andMore,
   askedBy,
   byAuthor,
@@ -20,10 +21,12 @@ import {
   GONE_CHIP,
   LANE_LABELS,
   lookalikeChip,
+  NEW_ANSWER,
   NO_CANDIDATE,
   occurrence,
   overlapChip,
   REASON_CHIP,
+  REPLIED,
   reportsChip,
   requestChip,
   SOMEONE,
@@ -77,6 +80,13 @@ export type RowView = {
    * Never a name without an address: no address, no sender.
    */
   sender: { name: string | null; address: string } | null;
+  /**
+   * An open ticket's second sub-line, in words, never a pill: the person answered since staff's
+   * newest sent reply (`answer`, at the answer's arrival), or that reply is the last word
+   * (`replied`, when it was written). `null` for a ticket nobody has replied to, a decided row, and
+   * every other kind. `at` is the instant, for the hover's clock in the viewer's zone.
+   */
+  thread: { kind: 'answer' | 'replied'; text: string; at: number } | null;
 };
 
 const ACRE_SQM = 4046.8564224;
@@ -283,6 +293,26 @@ export const senderWords = (sender: NonNullable<RowView['sender']>): string =>
 /** "User-drawn body over Caspian Lake" (the board's). */
 export const drawnOver = (name: string) => `User-drawn body over ${name}`;
 
+/**
+ * An open ticket's second sub-line ({@link RowView.thread}): "New answer · 5 min ago" while the
+ * person has answered since the newest sent reply, "Replied · 2 h ago" while that reply is the last
+ * word, else nothing. The age is the list row's short one (`shortAge`), from the server's instant.
+ */
+export function threadLine(row: InboxRowView, now: number): RowView['thread'] {
+  if (row.kind !== 'ticket' || row.decided !== null) return null;
+  // Read nullish: a backend a deploy behind serves neither.
+  const answered = row.newAnswerAt ?? null;
+  const replied = row.repliedAt ?? null;
+  const line = (kind: 'answer' | 'replied', at: number, word: string) => ({
+    kind,
+    at,
+    text: `${word}${SEP}${agoShort(shortAge(now - at))}`,
+  });
+  if (answered !== null) return line('answer', answered, NEW_ANSWER);
+  if (replied !== null) return line('replied', replied, REPLIED);
+  return null;
+}
+
 /** A row as the list draws it. */
 export function rowView(row: InboxRowView, now: number): RowView {
   const facts = openFacts(row);
@@ -300,6 +330,7 @@ export function rowView(row: InboxRowView, now: number): RowView {
       withdrawn: facts.withdrawn === true,
       emailed: facts.emailed === true,
       sender: facts.sender ?? null,
+      thread: threadLine(row, now),
     };
   }
   // A decided row: its decision leads; the sub-line says where (and, for content, whose), then who
@@ -321,8 +352,9 @@ export function rowView(row: InboxRowView, now: number): RowView {
     name: facts.title.replace(/^[“"]/, ''),
     withdrawn: facts.withdrawn === true,
     emailed: facts.emailed === true,
-    // Decided, the sub-line says who decided it: no sender drawn.
+    // Decided, the sub-line says who decided it: no sender drawn, and no thread line.
     sender: null,
+    thread: null,
   };
 }
 

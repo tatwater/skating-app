@@ -152,6 +152,7 @@ export const ROB_APPEAL = {
     resolvedBy: null,
     email: null,
     newAnswerAt: null,
+    repliedAt: null,
   },
   messages: [MATT_NOTE],
   messagesCut: false,
@@ -507,6 +508,7 @@ export const SAM_EMAILED = {
     },
     // Sam answered after Sarah's reply, and nobody has replied since.
     newAnswerAt: at(10, 13, 10, 30),
+    repliedAt: null,
   },
   messages: [SAM_OPENING, SARAH_TO_SAM, SAM_ANSWER],
   messageCount: 3,

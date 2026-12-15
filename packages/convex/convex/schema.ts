@@ -4980,15 +4980,21 @@ export default defineSchema({
     // total cap (core's `INBOUND_PER_TICKET_TOTAL`) reads it, since the ledger that counts a day's is
     // purged after 30 days. Written only by `supportInbound.file`; absent reads as 0.
     inboundCount: v.optional(v.number()),
-    // When the person's newest answer arrived (its ledger row's `receivedAt`): an email joined to the
-    // ticket from a person, never an auto-reply or a bounce, and never the email that opened it.
-    // Written only by `supportInbound.file`, never moved back. Absent: no answer since the field
-    // existed. With `lastReplySentAt`, what tells the list a person answered and nobody has since
-    // (`lib/supportLookups.newAnswerAt`). No index: read only on a row already read.
+    // A person's emailed answers (an email joined to the ticket from a person, never an auto-reply
+    // or a bounce, and never the email that opened it), as two instants, each the newest seen and
+    // never moved back: when one arrived (`lastInboundAt`, its ledger row's `receivedAt`, the time
+    // staff are shown) and when one was filed onto the ticket (`lastInboundFiledAt`, its message's
+    // `createdAt`, the time "waiting" is judged by). Written only by `supportInbound.file` and the
+    // backfill (`supportWaitingBackfill`). Absent: no answer.
     lastInboundAt: v.optional(v.number()),
-    // When a staff reply on the ticket was last sent (its `sentAt`): written only by
-    // `support.replySent`. Absent: none sent since the field existed.
-    lastReplySentAt: v.optional(v.number()),
+    lastInboundFiledAt: v.optional(v.number()),
+    // When the newest staff reply that was sent had been written (the reply message's `createdAt`,
+    // not its `sentAt`): stamped when a reply becomes `sent` (`support.replySent`) and by the backfill.
+    // A failed, canceled or removed reply never counts. Absent: none sent. With the two above, what
+    // says whether the ticket waits on staff (`lib/supportWaiting`): it does with no sent reply, or
+    // once an answer was filed after the newest sent reply was written, which staff could not have
+    // seen when they wrote it. No index on any of the three: read only on a row already read.
+    lastReplyWrittenAt: v.optional(v.number()),
   })
     .index('by_status', ['status'])
     // The People page's Appeals open lane: a status's account tickets only (`lib/peopleFigures`).
@@ -7319,6 +7325,10 @@ export default defineSchema({
     // never reopened since the fields existed — an item reopened before them reads as before.
     reopenedAt: v.optional(v.number()),
     priorDecidedAt: v.optional(v.number()),
+    // An open ticket's item that waits on staff (B06, `lib/supportWaiting`): from its source's facts,
+    // written with them by the refresh, and the `waiting:support` count moves with it. Absent: not
+    // waiting, decided, or not a ticket. No index: counted, never listed by it.
+    waiting: v.optional(v.literal(true)),
     refreshedAt: v.number(),
   })
     .index('by_key', ['key', 'status'])

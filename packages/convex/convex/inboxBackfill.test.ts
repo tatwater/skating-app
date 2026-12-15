@@ -151,6 +151,8 @@ describe('inboxItems:backfill', () => {
         'open:requests:admit=1',
         'open:support=1',
         'open:support:bug=1',
+        // The open ticket has no reply: it waits on staff.
+        'waiting:support=1',
       ].sort(),
     );
     // Two open flags on one person are one question; the resolved one is its own decided item.

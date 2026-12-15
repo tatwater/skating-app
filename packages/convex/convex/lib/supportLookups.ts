@@ -29,21 +29,6 @@ export function ticketOrigin(ticket: Pick<Doc<'supportTickets'>, 'origin'>): Tic
 }
 
 /**
- * **When the person's newest answer arrived, while no staff reply has been sent since** (B06): the
- * ticket's `lastInboundAt` unless a reply was sent at or after it (`lastReplySentAt`); `null` with no
- * answer, or once one has been answered. Read from the ticket row alone, so a list row that already
- * reads its ticket pays nothing for it. Arrival, not filing: an answer held behind older mail still
- * reads at when it came in, the clock a reply's recipient is read against too.
- */
-export function newAnswerAt(
-  ticket: Pick<Doc<'supportTickets'>, 'lastInboundAt' | 'lastReplySentAt'>,
-): number | null {
-  const at = ticket.lastInboundAt;
-  if (at === undefined) return null;
-  return ticket.lastReplySentAt !== undefined && ticket.lastReplySentAt >= at ? null : at;
-}
-
-/**
  * **An emailed ticket's category** (B06, §2.1): the channel is `origin`, the topic is `category`, and an
  * email has no topic picked — so it is `other`, always, and no verb changes a ticket's category. An
  * emailed appeal is found by its sender's address instead (D438).

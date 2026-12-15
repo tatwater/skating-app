@@ -151,8 +151,8 @@ Every new field is optional, so this is a widen with **no backfill and no narrow
 | `emailMessageId`, `emailReferences` | The opening email's `Message-ID` and the chain of ids seen on the ticket (at most ten), each at most 255 characters; a longer id is not stored (D440). |
 | `strayToken` | The email carried this deployment's token tag but no ticket was found for it: "Sent to a conversation we no longer have" (§5.3). |
 | `inboundCount` | How many emails the ticket holds, its opening one included; the per-ticket total cap reads it (§6.2). |
-| `lastInboundAt` | *Since the first live delivery:* when a person's newest emailed answer arrived (its ledger row's `receivedAt`); never an auto-reply, a bounce or the opening email (§12.4). |
-| `lastReplySentAt` | *Since the first live delivery:* when a staff reply on the ticket was last sent. With `lastInboundAt`, what tells the list someone answered and nobody has since (§12.4). |
+| `lastInboundAt`, `lastInboundFiledAt` | *Since the first live delivery:* a person's newest emailed answer — never an auto-reply, a bounce or the opening email — as when it arrived (its ledger row's `receivedAt`, the time staff are shown) and when it was filed onto the ticket (its message's `createdAt`, the time "waiting" is judged by). Each the newest, never moved back (§12.4). |
+| `lastReplyWrittenAt` | *Since the first live delivery:* when the newest staff reply that was **sent** had been written (its `createdAt`, not its `sentAt`). A failed, canceled or removed reply never counts. With the two above, whether the ticket waits on staff (`lib/supportWaiting`, §12.4). |
 
 *Changed in B06-2 (D440):* the ticket row stays app-sized. An emailed ticket's `body` is an opening
 excerpt, the new words cut to the app form's 5,000 characters; the email's full text, whether it was
@@ -250,6 +250,11 @@ depth can tell when a reopened ticket was waiting (§12.4).
 | `priorDecidedAt` | The decision instant that reopen cleared. Written with `reopenedAt` by the one writer (`lib/inboxItems`), and kept through a later decision. |
 
 Absent on an item never reopened since the fields existed, which reads as it did before. No index.
+
+*Since the first live delivery:* `waiting` (`true`, or absent), on an open ticket's item that waits
+on staff, written with the item's other facts by the same writer, and the `waiting:support` count in
+`inboxCounts` moved with it, beside `open:support` (§12.4). Absent: not waiting, decided, or not a
+ticket. No index: it is counted, never listed by.
 
 ---
 
@@ -1579,14 +1584,51 @@ account to `support+dev@skate.report`. All three were accepted, fetched once and
     are not). A bounce is activity but not an answer: it stamps the item and never reads as a
     new answer.
   - The ticket gains `lastInboundAt` (a person's newest answer, by arrival; never an auto-reply, a
-    bounce or the opening email) and `lastReplySentAt` (stamped by `support.replySent`). The list row
-    and the item view both carry `newAnswerAt`: the answer's arrival while no reply has been sent at
-    or after it, else `null`. It is read from the ticket row the list already reads, so it adds no
-    read per row. Both fields are optional with no index (§2.1), and need no backfill: an answer
-    from before them simply doesn't read as waiting.
-  - How the console draws it, and whether an answer should also move the row in the list, are the
-    founder's calls. The open list's order stays by filing: Today's counts and the queue metrics
-    read the rank as the filing.
+    bounce or the opening email), and the list row and the item view carry `newAnswerAt`, read from
+    the ticket row the list already reads, so it adds no read per row. *Reshaped by the founder's
+    ruling the same day (below).*
+  - The open list's order stays by filing (the founder: oldest first stays, no sort control):
+    Today's counts and the queue metrics read the rank as the filing.
+
+**What the Support lane says is waiting** (the founder's ruling, 2026-12-14: markers and a count, no
+email alert for answers, no sort control):
+
+- **The rule** (`convex/lib/supportWaiting.ts`, one module the Inbox's facts, the list row and the
+  backfill all read): an open ticket **waits on staff** when it has no sent reply at all, or when a
+  person's answer was **filed after the newest sent reply was written** — an answer staff could not
+  have seen when they wrote it. Filed, not arrived, because an email held behind older mail can arrive
+  before a reply is written and be filed after it; written, not sent, because a reply leaves after
+  its window and what staff knew is what was on the ticket when they wrote it. The time shown is
+  still the answer's arrival. A failed, canceled or removed reply never counts, and a bounce or an
+  auto-reply is never an answer. Opening an item or writing a note changes nothing. A resolved
+  ticket never waits.
+- **The fields** (§2.1): `lastInboundAt` (arrival, shown), `lastInboundFiledAt` (filing, judged) and
+  `lastReplyWrittenAt` (the newest sent reply's `createdAt`), in place of commit B's
+  `lastReplySentAt`, which never deployed. `supportInbound.file` stamps the first two on a person's
+  answer; `support.replySent`, the only place a reply becomes `sent`, stamps the third.
+- **The count** is an `inboxCounts` row, `waiting:support`, moved in the same transaction as the
+  item, as every other lane and tab count is: the item carries `waiting` from its source's facts
+  (`ticketFacts`), `countKeysOf` adds the key for an open support item that waits, and the writer's
+  `moveCounts` moves it. That is the lanes query's own mechanism (`open:support` and its tabs are
+  counters, not reads), so the figure is one more point read and agrees with the lane's open count by
+  construction. An indexed bounded read was the other way, and it would have needed a new index on
+  an optional field and a read capped short of the truth. Every write that can change "waiting"
+  reaches the item through the one reconcile: a ticket filed from the app or by email (its item is
+  created with it), an answer filed (`joinTicket` reconciles the ticket after stamping it, unless its
+  reopen already did), a reply becoming `sent` (`replySent` reconciles after the stamp), a resolve
+  and a reopen by staff or by email (the item's status moves the count), and an erase, an account
+  deletion's included (the member leaves, the item goes, the count with it). The drift repair checks
+  `waiting` against the facts as it checks the tab (`waiting` drift, fixed by the same reconcile).
+- **The list row** carries `newAnswerAt` and `repliedAt`; the console draws "New answer · 5 min ago"
+  or "Replied · 2 h ago" under the row's sub-line, in words, and a ticket nobody has replied to shows
+  neither. The Support lane shows "2 waiting" beside its open count (the kit lanes' new second
+  figure), nothing at zero.
+- **The backfill** (`supportWaitingBackfill`): a chained, budgeted stamp pass over every message
+  (each ticket's stamps moved up to what its sent replies and its person's answers offer, never
+  down, so a live write is never undone), then a settle pass reconciling every ticket into its item,
+  which writes `waiting` and settles the count; `countUnfinished` reads both, and the stored count
+  against the items that wait (`countDrift`). Run once on each deployment after the deploy (the
+  roadmap entry's Owed list).
 
 **The first-delivery questions above, answered so far:**
 

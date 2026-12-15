@@ -266,6 +266,7 @@ export const TICKET_ROW: InboxRowView = {
   snippet: '“Appeal: my suspension”',
   email: null,
   newAnswerAt: null,
+  repliedAt: null,
 } as InboxRowView;
 
 /** A Feedback ticket's row: the Support lane's Feedback tab, from the skater app's dialog. */
@@ -278,6 +279,7 @@ export const FEEDBACK_ROW: InboxRowView = {
   snippet: '“Love the depth bands. Could the bay outlines be a touch brighter?”',
   email: null,
   newAnswerAt: null,
+  repliedAt: null,
 } as InboxRowView;
 
 /** A sender's address whose local part is 64 characters, the most an address allows. */
@@ -300,6 +302,37 @@ export const EMAILED_ROW: InboxRowView = {
     fromEmail: LONG_LOCAL_ADDRESS,
   },
   newAnswerAt: null,
+  repliedAt: null,
+} as InboxRowView;
+
+/**
+ * The Support lane's three states of a ticket, side by side: nobody has replied yet (`TICKET_ROW`,
+ * no thread line), the person answered five minutes ago after staff's reply (`ANSWERED_ROW`), and
+ * staff's reply two hours ago is the last word (`REPLIED_ROW`).
+ */
+export const ANSWERED_ROW: InboxRowView = {
+  ...EMAILED_ROW,
+  itemId: id('itticket5') as InboxRowView['itemId'],
+  filedAt: NOW - 2 * D,
+  lastActivityAt: NOW - 5 * 60_000,
+  email: {
+    subject: 'The map stays blank after the update',
+    fromName: 'Sam Ortiz',
+    fromEmail: 'sam@example.test',
+  },
+  newAnswerAt: NOW - 5 * 60_000,
+  repliedAt: null,
+} as InboxRowView;
+export const REPLIED_ROW: InboxRowView = {
+  ...base('ticket6', 'support', 'bug', 1.5 * D),
+  kind: 'ticket',
+  body: null,
+  category: 'bug',
+  person: KATE,
+  snippet: '“The bands vanish when I zoom out past the lake.”',
+  email: null,
+  newAnswerAt: null,
+  repliedAt: NOW - 2 * H,
 } as InboxRowView;
 
 /** An emailed row whose name imitates the console's own words. */
@@ -390,6 +423,7 @@ export const LANES: InboxLanesView = {
     {
       lane: 'safety',
       open: 1,
+      waiting: null,
       facets: { all: 1, reports: 1, hazards: 0, people: 0 },
       oldestFiledAt: NOW - 4 * D,
       olderThan: olderThan(NOW - 4 * D, 1),
@@ -397,6 +431,7 @@ export const LANES: InboxLanesView = {
     {
       lane: 'accessReports',
       open: 3,
+      waiting: null,
       facets: { all: 3, disputes: 1, new: 2 },
       oldestFiledAt: NOW - 4 * D,
       olderThan: olderThan(NOW - 4 * D, 3),
@@ -404,6 +439,7 @@ export const LANES: InboxLanesView = {
     {
       lane: 'requests',
       open: 6,
+      waiting: null,
       facets: { all: 6, admit: 2, activate: 2, restore: 1, contest_access: 1, takedown: 0 },
       oldestFiledAt: NOW - 6 * D,
       olderThan: olderThan(NOW - 6 * D, 6),
@@ -411,6 +447,7 @@ export const LANES: InboxLanesView = {
     {
       lane: 'placesAsked',
       open: 4,
+      waiting: null,
       facets: { all: 4, bays: 2, landmarks: 2 },
       oldestFiledAt: NOW - 2 * D,
       olderThan: olderThan(NOW - 2 * D, 4),
@@ -418,6 +455,7 @@ export const LANES: InboxLanesView = {
     {
       lane: 'drawnBodies',
       open: 1,
+      waiting: null,
       facets: { all: 1, overlap: 1, newWater: 0 },
       oldestFiledAt: NOW - 2 * H,
       olderThan: olderThan(NOW - 2 * H, 1),
@@ -425,6 +463,7 @@ export const LANES: InboxLanesView = {
     {
       lane: 'contentFlags',
       open: 2,
+      waiting: null,
       facets: { all: 2, reports: 0, comments: 0, alerts: 1, photos: 1, people: 0 },
       oldestFiledAt: NOW - 6 * H,
       olderThan: olderThan(NOW - 6 * H, 2),
@@ -432,6 +471,7 @@ export const LANES: InboxLanesView = {
     {
       lane: 'support',
       open: 2,
+      waiting: 1,
       facets: { all: 2, account: 1, bug: 1, safety: 0, feedback: 0, other: 0 },
       oldestFiledAt: NOW - 2 * D,
       olderThan: olderThan(NOW - 2 * D, 2),
@@ -451,12 +491,24 @@ export const ZERO_LANES: InboxLanesView = {
     ...l,
     open: 0,
     facets: Object.fromEntries(Object.keys(l.facets).map((k) => [k, 0])),
+    waiting: l.waiting === null ? null : 0,
     oldestFiledAt: null,
   })),
   allOpen: 0,
   decided: 1137,
   today: { count: 22, capped: false },
   medianFiledAt: null,
+};
+
+/** The Support lane with those three open, two of them waiting on staff. */
+export const SUPPORT_LANES: InboxLanesView = {
+  ...LANES,
+  lanes: LANES.lanes.map((l) =>
+    l.lane === 'support'
+      ? { ...l, open: 3, facets: { ...l.facets, all: 3, other: 1, bug: 1 }, waiting: 2 }
+      : l,
+  ),
+  allOpen: 20,
 };
 
 /** The lanes while the server prepares its stored items. */

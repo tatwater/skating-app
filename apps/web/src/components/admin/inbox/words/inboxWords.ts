@@ -53,6 +53,12 @@ export const LANES_PENDING = 'Still being prepared';
 /** The counts' read failed (coined, as People's). */
 export const COUNTS_FAILED = 'The counts didn’t load.';
 
+/**
+ * Support's second figure beside its open count (coined, a draft for the founder's pass): its open
+ * tickets that wait on staff — never replied to, or answered since the newest reply. "2 waiting".
+ */
+export const waitingAside = (count: string) => `${count} waiting`;
+
 // ── The list head ────────────────────────────────────────────────────────────────────────────
 
 /** "1 open", "19 open" — the head's kicker. */
@@ -233,6 +239,16 @@ export const DECISION_WORDS: Readonly<Record<InboxDecision, string>> = {
 
 // ── Row sub-lines ────────────────────────────────────────────────────────────────────────────
 
+/**
+ * An open ticket's second sub-line (coined, drafts for the founder's pass): the person answered
+ * since staff's newest sent reply ("New answer · 5 min ago", at the answer's arrival), or that reply
+ * is the last word ("Replied · 2 h ago", when it was written). A ticket nobody has replied to shows
+ * neither. `ago` is the list row's own short age ("5 min", "2 h", "1.5 d").
+ */
+export const NEW_ANSWER = 'New answer';
+export const REPLIED = 'Replied';
+export const agoShort = (age: string) => `${age} ago`;
+
 export const byAuthor = (name: string) => `by ${name}`;
 export const flaggedBy = (name: string) => `flagged by ${name}`;
 export const FILED_BY_APP = 'Filed by the app';
@@ -410,4 +426,8 @@ export const COINED = [
   'a former staff member',
   'As of ‹time›, nothing decided today.',
   'More than the chart can hold today; it shows the first 500.',
+  '‹n› waiting',
+  'New answer',
+  'Replied',
+  '‹age› ago',
 ] as const;

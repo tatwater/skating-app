@@ -36,6 +36,7 @@ export type InboxDriftKind =
   | 'member_closed'
   | 'fields'
   | 'facet'
+  | 'waiting'
   | 'empty';
 
 /**
@@ -71,7 +72,7 @@ function membersOf(ctx: QueryCtx, item: Pick<Doc<'inboxItems'>, '_id'>, status: 
 type Examination = {
   drifted: { member: Doc<'inboxItemMembers'>; kind: InboxDriftKind }[];
   kinds: Set<InboxDriftKind>;
-  /** An open member whose facts carry the tab the item should have, when the tab drifted. */
+  /** An open member whose facts carry the tab (or the `waiting`) the item should have, when it drifted. */
   facetFrom: Doc<'inboxItemMembers'> | null;
 };
 
@@ -116,10 +117,13 @@ async function examine(ctx: QueryCtx, item: Doc<'inboxItems'>): Promise<Examinat
     kinds.add('fields');
   }
   // The tab follows the source's facts (a body's ruling, a drawing's overlap) — a write with no hook
-  // leaves it behind.
+  // leaves it behind. So does whether a ticket waits on staff (`waiting`, and its count).
   const open = firstOpen as { member: Doc<'inboxItemMembers'>; facts: SourceFacts } | null;
-  const facetFrom = open !== null && open.facts.facet !== item.facet ? open.member : null;
-  if (facetFrom !== null) kinds.add('facet');
+  const facetDrift = open !== null && open.facts.facet !== item.facet;
+  const waitingDrift = open !== null && open.facts.waiting !== item.waiting;
+  if (facetDrift) kinds.add('facet');
+  if (waitingDrift) kinds.add('waiting');
+  const facetFrom = open !== null && (facetDrift || waitingDrift) ? open.member : null;
   return { drifted, kinds, facetFrom };
 }
 

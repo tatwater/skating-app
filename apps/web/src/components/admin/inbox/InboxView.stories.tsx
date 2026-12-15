@@ -11,15 +11,19 @@ import {
   ACCESS_ITEM,
   ACCESS_ROW,
   ALL_OPEN_ROWS,
+  ANSWERED_ROW,
   decidedItem,
   decidedRow,
   MATT,
   PENDING_LANES,
+  REPLIED_ROW,
   SAFETY_ITEM,
   SAFETY_ROW,
   SAFETY_TAIL,
   SARAH,
+  SUPPORT_LANES,
   TEAGAN,
+  TICKET_ROW,
   WITHDRAWN_ROW,
   ZERO_LANES,
   ZERO_TODAY,
@@ -200,6 +204,44 @@ export const AllOpen: Story = {
         }
       }
     });
+  },
+};
+
+/**
+ * The Support lane says what waits on staff: its lane shows "2 waiting" beside its open count, and
+ * each ticket's row a thread line under its sub-line — none for a ticket nobody has replied to,
+ * "New answer · 5 min ago" (warn ink) for one the person answered since staff's reply, "Replied ·
+ * 2 h ago" (quiet) for one whose reply is the last word. Words, never pills; oldest first, as ever.
+ */
+export const SupportWaiting: Story = {
+  args: {
+    initialQuery: queryOf({ lane: 'support' }, true),
+    lanes: SUPPORT_LANES,
+    list: { status: 'done', rows: [ANSWERED_ROW, REPLIED_ROW, TICKET_ROW], pending: false },
+    tail: null,
+  },
+  play: async ({ canvasElement }) => {
+    const lanes = within(canvasElement).getByRole('navigation', { name: 'Inbox' });
+    const support = within(lanes).getByRole('button', { name: /^Support/ });
+    await expect(support).toHaveAttribute('aria-current', 'true');
+    await expect(slot(support, 'lane-count')).toHaveTextContent('3');
+    await expect(slot(support, 'lane-aside')).toHaveTextContent('2 waiting');
+    await expect(slot(support, 'lane-aside').dataset.tone).toBe('warn');
+    // No other lane carries one.
+    await expect(lanes.querySelectorAll('[data-slot="lane-aside"]')).toHaveLength(1);
+    const rows = within(canvasElement).getAllByRole('option');
+    await expect(rows).toHaveLength(3);
+    const thread = (r: HTMLElement | undefined) =>
+      must(r).querySelector<HTMLElement>('[data-slot="inbox-row-thread"]');
+    await expect(thread(rows[0])).toHaveTextContent('New answer · 5 min ago');
+    await expect(thread(rows[0])?.dataset.kind).toBe('answer');
+    await expect(thread(rows[1])).toHaveTextContent('Replied · 2 h ago');
+    await expect(thread(rows[1])?.dataset.kind).toBe('replied');
+    await expect(thread(rows[2])).toBeNull();
+    // Text, not a pill: the line carries no badge, and the row's chips are what they were.
+    await expect(thread(rows[0])?.querySelector('[data-slot="badge"]')).toBeNull();
+    // Under the sub-line, never in place of it: the sender still says who sent it.
+    await expect(slot(must(rows[0]), 'inbox-row-sub')).toHaveTextContent('sam@example.test');
   },
 };
 
