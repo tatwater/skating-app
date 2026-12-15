@@ -1751,6 +1751,9 @@ email alert for answers, no sort control):
     `+1 30 12.15.2026` (which dials as +1 301-215-2026) read `[number]`, and `08:30 2026-12-15`
     reads `08:[number]`. (A first build split a run at a date and judged each side alone; the
     final review found that a date and the short groups beside it can still dial, and it went.)
+    A lone dashed or dotted date such as `2026-12-15` is eight digits, and a phone that treats
+    eight digits as a possible number (Android, where eight-digit numbers exist) may offer to dial
+    it: accepted, for the sake of reading when something happened.
   - *Chinese and Japanese text.* Sentences ending in `。` or `．`, and one with a Latin filename in
     it, pass through as typed, while `例子。中国` becomes "[link]". One false positive is accepted:
     `ありがとう。みんな。` becomes "[link]", because `みんな` is a registered ending.

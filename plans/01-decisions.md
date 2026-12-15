@@ -12198,10 +12198,12 @@ that is not an ASCII letter, digit or hyphen (`evil.comを`, `evil.ruприве�
 link, while `evil.com-x` and `evil.com1` stay, as a hyphen or a digit goes on with the label; and so
 is another script's ending followed by an ASCII letter or digit (`пример.рфtest`). The cost is
 accepted: `Sjön.Björn` and `eis.Größe` read **[link]** too (`.bj` and `.gr` are endings), as
-`lake.It's` does. A line between two other scripts is not read (`пример.рф漢` stays as typed).
-Nothing left reads "No text to quote.", in our voice rather than quoted. Running it on its own
-output changes nothing. It runs in the mutation, so a scheduled email's arguments only ever hold
-cleaned text.
+`lake.It's` does. A line between two other scripts is not read (`пример.рф漢` stays as typed). A lone
+dashed or dotted date such as `2026-12-15` is eight digits, and a phone that treats eight digits as
+a possible number (Android, where eight-digit numbers exist) may offer to dial it: accepted, for the
+sake of reading when something happened. Nothing left reads "No text to quote.", in our voice rather
+than quoted. Running it on its own output changes nothing. It runs in the mutation, so a scheduled
+email's arguments only ever hold cleaned text.
 
 **What it costs:** a copy of up to 200 characters of what a person wrote sits in every staff
 member's mailbox (or the operator address), outside Gli. The July erase (D434) and account deletion
