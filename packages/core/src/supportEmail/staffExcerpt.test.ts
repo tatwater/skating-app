@@ -347,9 +347,35 @@ describe('phone numbers', () => {
     ['a leading plus', '+2026-12-15'],
     ['a year before 1900', '1899-12-15'],
     ['a year after 2099', '2100-01-01'],
-    ['a date and a number in one run', '2026-12-15 555-1234'],
+    ['a date glued to a number', '2026-12-15/555-1234'],
   ])('not a date, so a number: %s', (_, words) => {
     expect(staffExcerpt(words)).toBe(EXCERPT_NUMBER);
+  });
+
+  it.each([
+    ['2026-12-15 08:30', '2026-12-15 08:30'],
+    ['on 2026-12-15 08:30 we went', 'on 2026-12-15 08:30 we went'],
+    ['08:30 2026-12-15', '08:30 2026-12-15'],
+    ['2026-12-15 555-1234', `2026-12-15 ${EXCERPT_NUMBER}`],
+    ['+46 70 123 45 67 2026-12-15', `${EXCERPT_NUMBER} 2026-12-15`],
+    [
+      'call 555-1234 on 2026-12-15. or 555-9876',
+      `call ${EXCERPT_NUMBER} on 2026-12-15. or ${EXCERPT_NUMBER}`,
+    ],
+    // Each side is a run of its own: 555 and 1234 are short apart, though seven digits together.
+    ['555 2026-12-15 1234', '555 2026-12-15 1234'],
+    ['555 1234 2026-12-15 12/15/2026 5678 90', `${EXCERPT_NUMBER} 2026-12-15 12/15/2026 5678 90`],
+    // A date token is judged with its trailing punctuation off, as a run is.
+    ['555-1234 2026-12-15. 08:30', `${EXCERPT_NUMBER} 2026-12-15. 08:30`],
+  ])('a date inside a run splits it, each side judged alone: %s', (words, out) => {
+    expect(staffExcerpt(words)).toBe(out);
+  });
+
+  it('nothing linkable forms where a date splits a run', () => {
+    expect(staffExcerpt('2026-12-15 .com')).toBe('2026-12-15 .com');
+    expect(staffExcerpt('12.12.2026 @x.com')).toBe(`12.12.2026 ${EXCERPT_ADDRESS}`);
+    expect(staffExcerpt('192.168.100.1 2026-12-15')).toBe(`${EXCERPT_LINK} 2026-12-15`);
+    expect(staffExcerpt('1.2.3.4 2026-12-15')).toBe(`${EXCERPT_LINK} 2026-12-15`);
   });
 
   it('a date never uncovers a host or an address', () => {
@@ -358,11 +384,6 @@ describe('phone numbers', () => {
   });
 
   it.each([
-    [
-      'a date and a time in one run',
-      'on 2026-12-15 08:30 we went',
-      `on ${EXCERPT_NUMBER}:30 we went`,
-    ],
     ['a photo’s file name', 'IMG_20261215_083012.jpg', `IMG_${EXCERPT_NUMBER}_083012.jpg`],
     // `2.4.1 (20261215)` is one run (a space and a parenthesis join `+1 (802)` too); the closing
     // parenthesis goes with the opening one it took.
@@ -408,6 +429,9 @@ describe('the work is bounded', () => {
     ['@', '', '@'],
     ['digits', '', '7'],
     ['labels and dots', '', 'a.b'],
+    // A run the phone pass splits at every date, and one it splits between numbers.
+    ['dates and spaces', '', '2026-12-15 '],
+    ['dates between numbers', '', '2026-12-15 555 '],
     // One character as long as the word: the cut can't end it, so it must stop scanning at the cap.
     ['one letter and its combining marks', 'a', '\u0301'],
     ['one letter and skin-tone modifiers', 'a', '\u{1f3fd}'],

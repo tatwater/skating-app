@@ -14,8 +14,11 @@
  *    not spaced: `evil\u200b.com` and `evil\ufe0f.com` must not survive as two harmless halves.
  * 3. Every run of at least {@link PHONE_DIGITS_MIN} digits separated only by spaces, hyphens, dots,
  *    parentheses or slashes (full-width ones too), with an optional leading `+`, becomes
- *    {@link EXCERPT_NUMBER} (a number spans words, so this reads the whole text) — unless it is
- *    exactly a calendar date (`2026-12-15`). Then each space-separated word is checked twice,
+ *    {@link EXCERPT_NUMBER} (a number spans words, so this reads the whole text). A word inside the
+ *    run that is exactly a calendar date (`2026-12-15`, `12/15/2026`) stays as typed and splits
+ *    it, each side judged as a run of its own: `2026-12-15 08:30` stays, `2026-12-15 555-1234`
+ *    reads `2026-12-15 [number]`, and a date glued to more digits is no word of its own
+ *    (`2026-12-15/555-1234` is a number). Then each space-separated word is checked twice,
  *    on its compatibility form (NFKC, lowercased, so full-width `ｅｖｉｌ．ｃｏｍ` reads as
  *    `evil.com`) and on that form with every combining mark taken off (so `evil.c\u0332om` reads as
  *    `evil.com`, while Devanagari's `कॉम`, whose marks are its spelling, still matches as written). It
@@ -203,33 +206,63 @@ const OPEN_PAREN = /^[(\uff08]/u;
 const CLOSE_PAREN = /[)\uff09]/u;
 
 /**
- * Rule 3a, on the whole collapsed text (a number spans words): every run holding at least
- * {@link PHONE_DIGITS_MIN} digits becomes {@link EXCERPT_NUMBER} (or {@link EXCERPT_LINK} when the
- * run is a whole IPv4 address), its trailing separators left as they were — so no run of seven
- * digits survives, whatever is around it — unless it is exactly a calendar date
- * ({@link isCalendarDate}). A parenthesis the number doesn't close stays outside it: `(20261215)`
- * reads `([number])`, and `2.4.1 (20261215)` reads `[number]`, not `[number])`. Accepted false
- * positives: coordinates (`44.475900`), order numbers, long version strings, a date with more
- * digits around it (`2026-12-15 08:30`), and a time just before a number (`12:30 555-1234`, whose
- * `30 555-1234` is one run).
+ * One run, by the ordinary rule: when it holds at least {@link PHONE_DIGITS_MIN} digits it becomes
+ * {@link EXCERPT_NUMBER} (or {@link EXCERPT_LINK} when it is a whole IPv4 address), its trailing
+ * separators left as they were — unless it is exactly a calendar date ({@link isCalendarDate}). A
+ * parenthesis the number doesn't close stays outside it: `(20261215)` reads `([number])`, and
+ * `2.4.1 (20261215)` reads `[number]`, not `[number])`.
+ */
+function numberRun(run: string): string {
+  const end = digitsOf(run).length;
+  // A leading parenthesis with no closing one inside the number is the sentence's, not its.
+  const start = OPEN_PAREN.test(run) && !CLOSE_PAREN.test(run.slice(0, end)) ? 1 : 0;
+  const digits = run.slice(start, end);
+  let count = 0;
+  for (const ch of digits) if (/\p{Nd}/u.test(ch)) count += 1;
+  if (count < PHONE_DIGITS_MIN || isCalendarDate(digits)) return run;
+  let tail = run.slice(end);
+  // An opened parenthesis the number left open takes its closing one with it.
+  const opens = (digits.match(/[(\uff08]/gu) ?? []).length;
+  const closes = (digits.match(/[)\uff09]/gu) ?? []).length;
+  if (opens > closes && CLOSE_PAREN.test(tail[0] ?? '')) tail = tail.slice(1);
+  const placeholder = IPV4_ONLY.test(digits) ? EXCERPT_LINK : EXCERPT_NUMBER;
+  return `${run.slice(0, start)}${placeholder}${tail}`;
+}
+
+/** A token with its trailing non-digits off: what is judged a date (`2026-12-15.` is one). */
+function digitsOf(token: string): string {
+  let end = token.length;
+  while (end > 0 && !/\p{Nd}/u.test(token[end - 1] as string)) end -= 1;
+  return token.slice(0, end);
+}
+
+/**
+ * Rule 3a, on the whole collapsed text (a number spans words). Inside a run, a space-separated
+ * token that is exactly a calendar date stays as typed and splits the run: what is on each side is
+ * judged as a run of its own ({@link numberRun}), so `2026-12-15 08:30` stays and
+ * `2026-12-15 555-1234` reads `2026-12-15 [number]`. A date glued to more digits with no space
+ * (`2026-12-15/555-1234`) is no token, and the run is a number. So no run of seven digits survives
+ * but a date. Accepted false positives: coordinates (`44.475900`), order numbers, long version
+ * strings, and a time just before a number (`12:30 555-1234`, whose `30 555-1234` is one run).
  */
 function replaceNumbers(text: string): string {
   return text.replace(PHONE_RUN, (run) => {
-    let end = run.length;
-    while (end > 0 && !/\p{Nd}/u.test(run[end - 1] as string)) end -= 1;
-    // A leading parenthesis with no closing one inside the number is the sentence's, not its.
-    const start = OPEN_PAREN.test(run) && !CLOSE_PAREN.test(run.slice(0, end)) ? 1 : 0;
-    const digits = run.slice(start, end);
-    let count = 0;
-    for (const ch of digits) if (/\p{Nd}/u.test(ch)) count += 1;
-    if (count < PHONE_DIGITS_MIN || isCalendarDate(digits)) return run;
-    let tail = run.slice(end);
-    // An opened parenthesis the number left open takes its closing one with it.
-    const opens = (digits.match(/[(\uff08]/gu) ?? []).length;
-    const closes = (digits.match(/[)\uff09]/gu) ?? []).length;
-    if (opens > closes && CLOSE_PAREN.test(tail[0] ?? '')) tail = tail.slice(1);
-    const placeholder = IPV4_ONLY.test(digits) ? EXCERPT_LINK : EXCERPT_NUMBER;
-    return `${run.slice(0, start)}${placeholder}${tail}`;
+    const tokens = run.split(' ');
+    if (!tokens.some((t) => isCalendarDate(digitsOf(t)))) return numberRun(run);
+    const out: string[] = [];
+    let side: string[] = [];
+    const flush = () => {
+      if (side.length > 0) out.push(numberRun(side.join(' ')));
+      side = [];
+    };
+    for (const token of tokens) {
+      if (isCalendarDate(digitsOf(token))) {
+        flush();
+        out.push(token);
+      } else side.push(token);
+    }
+    flush();
+    return out.join(' ');
   });
 }
 

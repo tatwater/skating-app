@@ -49,7 +49,39 @@ const UNSEEN = /[\p{Cc}\p{Cf}\p{Cs}\p{Default_Ignorable_Code_Point}]/u;
  */
 function digitRuns(text: string): number[] {
   const runs = text.match(/[\p{Nd}(（][\p{Nd} \p{Pd}.()/．（）／]*/gu) ?? [];
-  return runs.map((run) => (run.match(/\p{Nd}/gu) ?? []).length);
+  // A space-separated calendar date splits a run and is no number: each side is counted alone.
+  return runs.flatMap(splitAtDates).map((side) => (side.match(/\p{Nd}/gu) ?? []).length);
+}
+
+/**
+ * Whether a token, its trailing non-digits and a leading parenthesis off, is a date: a year from
+ * 1900 to 2099, a month and a day.
+ */
+function isDate(token: string): boolean {
+  const t = token.replace(/\D+$/u, '').replace(/^[(（]/u, '');
+  const m =
+    /^(\d{4})([-/.])(\d{1,2})\2(\d{1,2})$/.exec(t) ??
+    /^(\d{1,2})([-/.])(\d{1,2})\2(\d{4})$/.exec(t);
+  if (m === null) return false;
+  const nums = [m[1], m[3], m[4]].map(Number);
+  const year = nums.find((n) => n >= 1000) ?? 0;
+  const [a, b] = nums.filter((n) => n < 1000);
+  const ok = (x = 0, y = 0) => x >= 1 && x <= 12 && y >= 1 && y <= 31;
+  return year >= 1900 && year <= 2099 && (ok(a, b) || ok(b, a));
+}
+
+/** A run cut at its space-separated date tokens, the dates left out. */
+function splitAtDates(run: string): string[] {
+  const sides: string[] = [];
+  let side: string[] = [];
+  for (const token of run.split(' ')) {
+    if (isDate(token)) {
+      sides.push(side.join(' '));
+      side = [];
+    } else side.push(token);
+  }
+  sides.push(side.join(' '));
+  return sides;
 }
 
 /** Characters drawn as nothing, and combining marks: what may hide inside a link. */
@@ -140,6 +172,10 @@ const hostile = fc.oneof(
         'tel:',
         'sms:',
         'callto:',
+        '2026-12-15',
+        '12/15/2026',
+        '15.12.2026',
+        '1999',
         ...HIDERS,
       ),
       { maxLength: 120 },

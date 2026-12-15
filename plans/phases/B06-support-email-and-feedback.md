@@ -1727,9 +1727,9 @@ email alert for answers, no sort control):
     it falls in as a whole, and the longest word a mail program still links is a host name, at most
     253 units (DNS's own limit), which makes 452; another 60 units cover the whitespace and unseen
     characters that cleaning removes ahead of the cut. A single word of up to 1,000,000 units now
-    takes under 0.15 ms in every shape measured: ASCII, Cyrillic, CJK, dots, `@`, digits, and one
-    letter followed by combining marks or skin-tone modifiers. The last two took 22 ms and 18 ms at
-    1,000,000 until the cut stopped scanning at the cap.
+    takes under 0.2 ms in every shape measured: ASCII, Cyrillic, CJK, dots, `@`, digits, runs of
+    dates and numbers, and one letter followed by combining marks or skin-tone modifiers. The last
+    two took 22 ms and 18 ms at 1,000,000 until the cut stopped scanning at the cap.
   - *Phone numbers reached staff mailboxes*, where a phone or a mail app turns them into a call.
     Now any run of seven or more digits, separated only by spaces, hyphens, dots, parentheses or
     slashes (full-width ones too), with an optional leading `+`, becomes "[number]", and so does a
@@ -1737,10 +1737,13 @@ email alert for answers, no sort control):
     false positives are accepted: coordinates (`44.475900, -73.212100` reads
     `[number], -[number]`), order numbers, long version strings (`v1.2.3.4.5.6.7`), and a time just
     before a number (`12:30 555-1234` reads `12:[number]`). Fewer digits stay as written: `v1.2`,
-    `3 km`, `2026`, `12:30`, `555-123`. A run that is exactly a calendar date (a year from 1900 to
-    2099, a month and a day, one of `-`, `/` or `.` between them both times) stays as typed, so
-    `2026-12-15`, `12/15/2026` and `15.12.2026` survive while `2026-12-15 08:30` is still one run
-    and reads `[number]:30`.
+    `3 km`, `2026`, `12:30`, `555-123`. A calendar date (a year from 1900 to 2099, a month and a
+    day, one of `-`, `/` or `.` between them both times) stays as typed, so `2026-12-15`,
+    `12/15/2026` and `15.12.2026` survive. A date that is a word of its own inside a longer run
+    splits it, and each side is judged as a run of its own: `2026-12-15 08:30` stays,
+    `2026-12-15 555-1234` reads `2026-12-15 [number]`, and `+46 70 123 45 67 2026-12-15` reads
+    `[number] 2026-12-15`. A date glued to more digits is part of the number:
+    `2026-12-15/555-1234` reads `[number]`.
   - *Chinese and Japanese text.* Sentences ending in `。` or `．`, and one with a Latin filename in
     it, pass through as typed, while `例子。中国` becomes "[link]". One false positive is accepted:
     `ありがとう。みんな。` becomes "[link]", because `みんな` is a registered ending.
