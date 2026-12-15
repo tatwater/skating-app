@@ -135,7 +135,11 @@ export interface HudSpec {
   meta: string[];
   /** A small line above the title: "NEW BOUNTY POSTED", or the group post's "MASCOMA LAKE · SOUTH". */
   kicker?: string;
-  title: string;
+  /**
+   * The uppercase heading. Absent, the email opens on its first block, as a letter does: a support
+   * reply reads as the staffer's words, not under a heading about them (founder, 2026-12-15).
+   */
+  title?: string;
   /** A line under the title, light variant only: the byline. */
   byline?: string;
   blocks: HudBlock[];

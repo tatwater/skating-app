@@ -111,7 +111,9 @@ export function supportReplyEmail(input: {
     .split(/\n{2,}/)
     .map((p) => p.trim())
     .filter((p) => p.length > 0);
-  const title = input.staffName ? `A reply from ${input.staffName}` : 'A reply from Gli support';
+  // No heading (founder, 2026-12-15): the email opens on the staffer's own words, as a letter does.
+  // Who it's from is the sender's name and their own sign-off; the name only fills an empty preview.
+  const from = input.staffName ? `A reply from ${input.staffName}` : 'A reply from Gli support';
   const blocks: HudBlock[] = [
     { kind: 'letter', paragraphs },
     ...(input.theirs
@@ -127,10 +129,9 @@ export function supportReplyEmail(input: {
   ];
   return {
     subject: input.subject,
-    preview: paragraphs[0] ?? title,
+    preview: paragraphs[0] ?? from,
     channel: 'SUPPORT / REPLY',
     meta: [input.stamp],
-    title,
     blocks,
     footer: { text: 'You get this because you wrote to Gli support.' },
   };

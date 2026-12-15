@@ -155,14 +155,14 @@ describe('support emails', () => {
     expect(facts?.kind === 'facts' && facts.rows.length).toBe(2);
   });
 
-  it('keep both reply footers, and say who wrote when it can', () => {
+  it('keep both reply footers, open on the letter with no heading, and name the writer only in an empty preview', () => {
     const off = supportReplyEmail({
       stamp: 's',
       subject: 'x',
       body: '\n\nHi\n\n\nBye\n',
       answerable: false,
     });
-    expect(off.title).toBe('A reply from Gli support');
+    expect(off.title).toBeUndefined();
     expect(off.blocks[0]).toEqual({ kind: 'letter', paragraphs: ['Hi', 'Bye'] });
     expect(off.blocks.at(-1)).toEqual({ kind: 'caution', text: REPLY_NOTE_OFF });
     const on = supportReplyEmail({
@@ -172,10 +172,19 @@ describe('support emails', () => {
       answerable: true,
       staffName: 'Sam',
     });
-    expect(on.title).toBe('A reply from Sam');
+    expect(on.title).toBeUndefined();
+    expect(on.preview).toBe('Hi');
     expect(on.blocks.at(-1)).toEqual({ kind: 'caution', text: REPLY_NOTE_ANSWERABLE });
     const empty = supportReplyEmail({ stamp: 's', subject: 'x', body: '   ', answerable: true });
     expect(empty.preview).toBe('A reply from Gli support');
+    const emptySigned = supportReplyEmail({
+      stamp: 's',
+      subject: 'x',
+      body: '',
+      answerable: true,
+      staffName: 'Sam',
+    });
+    expect(emptySigned.preview).toBe('A reply from Sam');
   });
 });
 

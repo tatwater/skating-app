@@ -319,6 +319,7 @@ function Meta({ spec }: { spec: HudSpec }) {
 
 function Head_({ spec }: { spec: HudSpec }) {
   const light = spec.variant === 'light';
+  if (!spec.title && !spec.kicker && !spec.byline) return null;
   return (
     <Inset top={light ? 18 : 30}>
       {spec.kicker ? (
@@ -335,18 +336,20 @@ function Head_({ spec }: { spec: HudSpec }) {
           {spec.kicker}
         </p>
       ) : null}
-      <h1
-        className="gl-fg"
-        style={sans(light ? 26 : 22, light ? 32 : 28, {
-          color: P.fg,
-          fontWeight: light ? 400 : 500,
-          letterSpacing: '0.12em',
-          textTransform: 'uppercase',
-          textWrap: 'pretty',
-        } as CSSProperties)}
-      >
-        {spec.title}
-      </h1>
+      {spec.title ? (
+        <h1
+          className="gl-fg"
+          style={sans(light ? 26 : 22, light ? 32 : 28, {
+            color: P.fg,
+            fontWeight: light ? 400 : 500,
+            letterSpacing: '0.12em',
+            textTransform: 'uppercase',
+            textWrap: 'pretty',
+          } as CSSProperties)}
+        >
+          {spec.title}
+        </h1>
+      ) : null}
       {spec.byline ? (
         <p className="gl-fg2" style={sans(14, 22, { color: P.fg2, paddingTop: 8 })}>
           {spec.byline}

@@ -288,7 +288,12 @@ export const FIXTURES = {
     }),
     '41B7-D2E8',
   ),
-  supportReplyOff: withRef(
+  /**
+   * A reply to a ticket filed in the app: answerable by email like any other, so the only difference
+   * is the quote's label and the fixed subject. (The replies-off note is a fallback for a deployment
+   * with email in switched off, not a template of its own; its words are tested, not mocked.)
+   */
+  supportReplyApp: withRef(
     supportReplyEmail({
       stamp: '10 DEC 2026 · 11:05 EST',
       subject: 'A reply to your message to Gli support',
@@ -299,7 +304,7 @@ export const FIXTURES = {
         stamp: 'MON 08 DEC · 18:12 EST',
         inApp: true,
       },
-      answerable: false,
+      answerable: true,
     }),
     '41B7-D2E9',
   ),

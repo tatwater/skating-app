@@ -79,14 +79,14 @@ describe('supportReplyContent', () => {
     theirs: { text: 'The map is blank', stamp: 'Mon, Dec 14, 9:00 am', inApp: true },
   };
 
-  it('the letter, their words under it, then the note; signed by the staffer', () => {
+  it('the letter, their words under it, then the note; no heading over the staffer’s words', () => {
     const content = supportReplyContent('Hi Sam,\n\nTry a refresh.', frame, { answerable: true });
     expect(content).toMatchObject({
       subject: SUPPORT_REPLY_SUBJECT,
       channel: 'SUPPORT / REPLY',
       meta: ['14 DEC 2026 · 10:00 EST'],
-      title: 'A reply from Teagan',
     });
+    expect(content.title).toBeUndefined();
     expect(content.blocks).toEqual([
       { kind: 'letter', paragraphs: ['Hi Sam,', 'Try a refresh.'] },
       {
@@ -99,9 +99,9 @@ describe('supportReplyContent', () => {
     expect(SUPPORT_REPLY_FOOTER_ANSWERABLE).toBe(REPLY_NOTE_ANSWERABLE);
   });
 
-  it('unanswerable by default; no name, no quote: Gli support signs, and only the note follows', () => {
+  it('unanswerable by default; no name, no quote: only the note follows the letter', () => {
     const content = supportReplyContent('Thanks.', { stamp: 'S' });
-    expect(content.title).toBe('A reply from Gli support');
+    expect(content.title).toBeUndefined();
     expect(content.blocks).toEqual([
       { kind: 'letter', paragraphs: ['Thanks.'] },
       { kind: 'caution', text: REPLY_NOTE_OFF },
