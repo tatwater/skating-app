@@ -60,9 +60,10 @@
  * Counts, the count by topic, and up to {@link SUPPORT_EMAIL_TICKETS} tickets — the window's first by
  * filing time, the rest as "And N more." — each as its topic, whether it came from a signed-in member
  * or by email, and a short excerpt of its words, quoted (D441, amending D436's "never a ticket's
- * text"). Never a name, a username or an address: the excerpt is `staffExcerpt`'s (`@skating/core`),
- * which turns every link into "[link]" and every address into "[address]" and stops at 200
- * characters. Then a link to the Support lane. A safety ticket's own email carries the same for its
+ * text"). The lines we add never carry a name, a username or an address. The excerpt is the person's
+ * own words, so it can hold a name they wrote, cleaned by `staffExcerpt` (`@skating/core`), which
+ * turns every link into "[link]", every address into "[address]" and every phone number into
+ * "[number]", and stops at 200 characters. Then a link to the Support lane. A safety ticket's own email carries the same for its
  * one ticket under the line it has always led with, who filed it ("From @ada"), to every active
  * moderator and admin through the same fan-out — or, with nobody on staff to mail, to the operator
  * address (`operatorAlerts.broadcastToStaff`). An emailed ticket has no such line: no address is

@@ -685,8 +685,9 @@ What the plan does about it:
    Support") and opens the next window. The email carries counts and a link, and — since D441
    (2026-12-14), amending D436's "never a ticket's text" — up to three tickets, the window's first
    by filing time and the rest as "And N more.", each with its topic, "from a signed-in member" or
-   "by email", and a quoted excerpt of at most 200 characters, links and addresses replaced, never a
-   name or an address. **Safety tickets are mailed at once**, to every active moderator and admin as
+   "by email" (lines that never carry a name or an address), and a quoted excerpt of at most 200
+   characters: the person's own words with links, addresses and numbers replaced, which may hold a
+   name they wrote. **Safety tickets are mailed at once**, to every active moderator and admin as
    well, under the "From @username" line it has always led with, with the same one-ticket excerpt.
    Fake "Test-" people are never mailed (D287); a person's emailed answers do not alert. The alert
    count is bounded by hours and staff, not by tickets, and the excerpts add no read and no email:
@@ -856,9 +857,10 @@ address, a display name, a subject, their words, and whatever their mail program
 the support read can see it. Resend holds its own copy for 30 days.
 
 **A copy outside Gli (D441, 2026-12-14).** The Support lane's staff email and a safety ticket's
-email quote up to 200 characters of a ticket's words, links and addresses replaced, never a name or
-an address, into every staff member's mailbox (or the operator address); a safety email has always
-also led with its filer's username. That copy is outside Gli: the July erase, account deletion and
+email quote up to 200 characters of a ticket's words, links, addresses and phone numbers replaced,
+into every staff member's mailbox (or the operator address). The lines we add carry no name and no
+address, but the excerpt is the person's own words and may hold a name they wrote; a safety email
+has always also led with its filer's username. That copy is outside Gli: the July erase, account deletion and
 an erase on request cannot reach it. The privacy notice (§10.4) and `docs/account-deletion.md`
 (§10.3) owe a line saying so, landing with the PR that carries the notice's final words; it is in
 the roadmap entry's Owed.
@@ -948,7 +950,7 @@ sliced, now B06-6) amends it, and re-pins the notice's hash (§3.5, §15).
 
 *Editor's note (2026-12-14, D441):* the final notice also owes a sentence, in this list or under
 "Sharing with third parties", that staff are emailed a short excerpt of a new message (at most 200
-characters, links and addresses removed) and that the copy in their mailboxes isn't reached by the
+characters, links, addresses and phone numbers removed) and that the copy in their mailboxes isn't reached by the
 July clear-out or by deleting an account. The founder words it with the rest; it lands with the PR
 that carries the notice's final words.
 
@@ -1009,9 +1011,10 @@ day with the live fixes. Each entry says which PR builds it, by the slicing it w
     most 255 characters (§2.1, §6.2, §12.4).
 14. **D441 — A staff alert quotes a short, cleaned excerpt of each ticket it names** (amends D436's
     "never a ticket's text"): up to three per lane email and one per safety email, each with its
-    topic and "from a signed-in member" or "by email", never a name or an address (a safety email
-    keeps its "From @username" line); the excerpt is `staffExcerpt`'s, at most 200 characters with
-    links and addresses replaced; its cost is a copy in staff mailboxes that no erase reaches, which
+    topic and "from a signed-in member" or "by email", lines that never carry a name or an address
+    (a safety email keeps its "From @username" line); the excerpt is `staffExcerpt`'s, the person's
+    own words at most 200 characters long with links, addresses and numbers replaced, so it may
+    hold a name they wrote; its cost is a copy in staff mailboxes that no erase reaches, which
     the notice and the deletion doc must say (§7, §10).
 
 ---
@@ -1701,6 +1704,41 @@ email alert for answers, no sort control):
   the generator beside it (`pnpm --filter @skating/core run tlds:generate <fetched file>`; its header
   has the steps). An ending newer than the list is not recognized, so a link on it would reach a
   staff mailbox unreplaced until the list is refreshed; a stale list never turns a word into a link.
+- **What an independent review found, and what changed** (2026-12-15):
+  - *A character drawn as nothing, or a mark, could hide an ending.* `evil.com` with a combining low
+    line (U+0332) or a variation selector (U+FE0F) inside its ending passed through. Now every
+    default-ignorable character is removed with the control and format ones: variation selectors,
+    the combining grapheme joiner, Mongolian selectors, Hangul fillers and the tag-range selectors,
+    4,174 code points. Each word is also checked a second time with its combining marks taken off,
+    against the list with its marks taken off too, so Devanagari's `कॉम` still matches as written.
+    The same goes for `://`, `www.`, `@` and IPv4: a selector inside `example@x.com`, a joiner
+    inside `http://`, a low line inside `www.`, or a selector inside `192.168.0.1` no longer gets
+    past. The `\p{Default_Ignorable_Code_Point}` escape was checked on a throwaway local backend,
+    through a real safety ticket's scheduled email.
+  - *One long word took quadratic time*: 20,000 Cyrillic or CJK letters in one word cost about
+    2.9 s. Now the excerpt reads only the text's first 512 units (`STAFF_EXCERPT_READ`), and every
+    pattern after that is linear. Where 512 comes from: 199 units are shown; the cut judges the word
+    it falls in as a whole, and the longest word a mail program still links is a host name, at most
+    253 units (DNS's own limit), which makes 452; another 60 units cover the whitespace and unseen
+    characters that cleaning removes ahead of the cut. A 200,000-unit single word of any kind now
+    takes under 0.2 ms.
+  - *Phone numbers reached staff mailboxes*, where a phone or a mail app turns them into a call.
+    Now any run of seven or more digits, separated only by spaces, hyphens, dots, parentheses or
+    slashes (full-width ones too), with an optional leading `+`, becomes "[number]", and so does a
+    `tel:`, `sms:` or `callto:` word. A run that is exactly an IPv4 address becomes "[link]". Some
+    false positives are accepted: coordinates (`44.475900, -73.212100` reads
+    `[number], -[number]`), order numbers, long version strings (`v1.2.3.4.5.6.7`), and a time just
+    before a number (`12:30 555-1234` reads `12:[number]`). Fewer digits stay as written: `v1.2`,
+    `3 km`, `2026`, `12:30`, `555-123`.
+  - *Chinese and Japanese text.* Sentences ending in `。` or `．`, and one with a Latin filename in
+    it, pass through as typed, while `例子。中国` becomes "[link]". One false positive is accepted:
+    `ありがとう。みんな。` becomes "[link]", because `みんな` is a registered ending.
+  - *A display name made only of angle brackets* (an encoded `>`) is now no name. Brackets are
+    dropped from every name, so `<admin>` reads `admin` and can't pass for an address beside the
+    real one.
+  - *Ties.* An answer filed in the same millisecond its reply was written reads as replied to (the
+    rule is a strict `>`). This is accepted: filing and writing are separate mutations, and the
+    answer is still in the thread.
 
 **The first-delivery questions above, answered so far:**
 

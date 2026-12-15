@@ -12028,8 +12028,8 @@ rows and unbounded staff email.
 > **Amended by [D441](#d441--a-staff-alert-quotes-a-short-cleaned-excerpt-of-each-ticket-it-names-b06-amends-d436) (2026-12-14, B06).** The email is no longer counts and a link
 > only: the lane email names up to three tickets, and a safety ticket's email its one, each with its
 > topic, whether it came from a signed-in member or by email, and an excerpt of at most 200
-> characters with links and addresses replaced. The new lines never carry a name, a username or an
-> address; a safety email still leads with its "From @username" line, as it always has.
+> characters with links, addresses and phone numbers replaced. The new lines never carry a name, a
+> username or an address (the excerpt is the person's own words, and can hold a name they wrote); a safety email still leads with its "From @username" line, as it always has.
 
 **Decided (2026-12-14, the founder's answer to the plan's Q4; the mechanics are the governor's).**
 The Support lane emails every active moderator and admin, not one address, and at most once an hour.
@@ -12164,7 +12164,9 @@ safety ticket's immediate email carry, for each ticket they name:
   led with, "From @username", for a member's ticket; an emailed ticket has no such line, so no
   address is ever mailed;
 - an **excerpt** of its words, drawn as a quotation (a rule down its left in the HTML, `> ` before
-  it in the plain text), escaped and never formatted.
+  it in the plain text), escaped and never formatted. It is the person's own words with links,
+  addresses and phone numbers replaced, so it can hold a name they wrote ("thanks, Sam"); only the
+  lines we add are kept free of names and addresses.
 
 A lane email names **at most three tickets**, the window's first by filing time, and counts the rest
 ("And 2 more."). A safety email names its one ticket. Fake "Test-" people are still never mailed
@@ -12172,15 +12174,21 @@ A lane email names **at most three tickets**, the window's first by filing time,
 
 **The excerpt** is one pure function, `staffExcerpt` in `@skating/core`, cut from the ticket row's
 own words (an app ticket's text; an emailed ticket's opening excerpt, its new words without the
-quoted tail, D440), so it costs no read. It turns every run of whitespace into one space; removes
-every control and format character, bidi overrides and zero-width characters included; replaces
-with **[link]** every word holding `://`, `www.`, an IPv4 address, or a host whose ending is on the
+quoted tail, D440), so it costs no read. It reads only the words' first 512 characters, so its
+work is bounded whatever a stranger sends. It turns every run of whitespace into one space; removes
+every control, format and default-ignorable character (bidi overrides, zero-width characters,
+variation selectors, fillers: anything drawn as nothing); replaces with **[number]** every run of
+seven or more digits separated only by spaces, hyphens, dots, parentheses or slashes (a phone
+number, and accepted with it coordinates, order numbers and long version strings); replaces with
+**[link]** every word holding `://`, `www.`, an IPv4 address, or a host whose ending is on the
 list of registered top-level domains (IANA's root-zone list, as of the version the module records;
-`example.com`, `пример.рф`, but not `index.html` or `e.g.`), and every word holding an `@` with
-**[address]**, checking each word's compatibility form so full-width letters don't slip past; and
-cuts to **200 characters**, its ellipsis included, never inside a character. Nothing left
-reads "No text to quote.", in our voice rather than quoted. Running it on its own output changes
-nothing. It runs in the mutation, so a scheduled email's arguments only ever hold cleaned text.
+`example.com`, `пример.рф`, but not `index.html` or `e.g.`), every word holding an `@` with
+**[address]**, and a `tel:`, `sms:` or `callto:` word with **[number]**, checking each word's
+compatibility form, and that form with its combining marks taken off, so full-width letters and a
+mark slipped into an ending don't get past; and cuts to **200 characters**, its ellipsis included,
+never inside a character. Nothing left reads "No text to quote.", in our voice rather than quoted.
+Running it on its own output changes nothing. It runs in the mutation, so a scheduled email's
+arguments only ever hold cleaned text.
 
 **What it costs:** a copy of up to 200 characters of what a person wrote sits in every staff
 member's mailbox (or the operator address), outside Gli. The July erase (D434) and account deletion
@@ -12189,8 +12197,8 @@ member's mailbox (or the operator address), outside Gli. The July erase (D434) a
 
 **Why:** a count tells staff that something came in but not whether it can wait, so every email
 meant opening the console to find out. Three short, inert excerpts let a staff member triage from
-the email, and the cleaning means a stranger's email can't put a working link or an address in
-front of every staff member.
+the email, and the cleaning means a stranger's email can't put a working link, an address or a
+number to call in front of every staff member.
 
 **Related:** D38, D62, D287, D434, D436, D440, [`phase-B06`](./phases/B06-support-email-and-feedback.md)
 §7, §10, §12.4.
