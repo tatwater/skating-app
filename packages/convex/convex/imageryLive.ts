@@ -266,10 +266,7 @@ export const alertAdmins = internalMutation({
     if (!(await firstToday(ctx, key))) return { sent: false };
     const email = composeImageryAlert(season, problem, detail);
     await ctx.scheduler.runAfter(0, internal.operatorAlerts.broadcastToStaff, {
-      subject: email.subject,
-      heading: email.heading,
-      blocks: email.blocks,
-      deepLinkPath: IMAGERY_PAGE_PATH,
+      hud: { ...email, button: { label: 'Open imagery', path: IMAGERY_PAGE_PATH } },
       roles: ['admin'],
       kind: 'imagery',
       ref: key,

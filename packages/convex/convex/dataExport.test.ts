@@ -4,7 +4,8 @@
  * expensive way: photo bytes travel inside the file, so the export still works after the account it
  * describes is gone.
  */
-import { DATA_EXPORT_TTL_MS } from '@skating/core';
+import { DATA_EXPORT_TTL_DAYS, DATA_EXPORT_TTL_MS, EMAIL_REF_PATTERN } from '@skating/core';
+import { hudBytes, hudDay, hudWhen } from '@skating/email';
 import { convexTest } from 'convex-test';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { api, internal } from './_generated/api';
@@ -756,5 +757,190 @@ describe('bundle reclamation (PR #29 review)', () => {
 
     expect(await t.run((ctx) => ctx.db.get(exportId))).toBeNull();
     expect(await t.run((ctx) => ctx.storage.getUrl(storageId))).toBeNull();
+  });
+});
+
+describe('the bundle’s email (B08)', () => {
+  type Mail = {
+    to: string;
+    subject: string;
+    text: string;
+    reply_to?: string;
+    tags?: Array<{ name: string; value: string }>;
+  };
+  const mailed: Mail[] = [];
+  let resendStatus = 200;
+
+  function provision() {
+    mailed.length = 0;
+    resendStatus = 200;
+    vi.stubEnv('CLERK_SECRET_KEY', 'sk_test_fake');
+    vi.stubEnv('RESEND_API_KEY', 're_test_fake');
+    vi.stubEnv('RESEND_FROM_EMAIL', 'Gli <updates@example.test>');
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
+        const url = String(input instanceof Request ? input.url : input);
+        if (url.startsWith('https://api.clerk.com/')) {
+          return Response.json({
+            primary_email_address_id: 'e1',
+            email_addresses: [{ id: 'e1', email_address: 'exporter@example.test' }],
+          });
+        }
+        if (url.startsWith('https://api.resend.com/')) {
+          mailed.push(JSON.parse(String(init?.body)) as Mail);
+          return Response.json({ id: 'em_export_1' }, { status: resendStatus });
+        }
+        throw new Error(`unexpected fetch: ${url}`);
+      }),
+    );
+  }
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
+  });
+
+  async function built(zone?: string, displayName?: string) {
+    const t = harness();
+    provision();
+    const user = await seedUser(t, 'exporter');
+    if (zone !== undefined) await t.run((ctx) => ctx.db.patch(user.id, { timezone: zone }));
+    if (displayName !== undefined) await t.run((ctx) => ctx.db.patch(user.id, { displayName }));
+    const exportId = await user.as.mutation(api.dataExport.requestExport, {});
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+    const row = await t.run((ctx) => ctx.db.get(exportId));
+    const sent = await t.run((ctx) => ctx.db.query('sentEmails').collect());
+    return { t, user, exportId, row, sent };
+  }
+
+  test('the size is the file’s bytes, not its characters', async () => {
+    const { t, row } = await built(undefined, 'Zoë Łukasz 🧊');
+    const storageId = row?.storageId;
+    if (storageId === undefined) throw new Error('expected a stored export');
+    const text = await t.run(
+      async (ctx) => (await (await ctx.storage.get(storageId))?.text()) ?? '',
+    );
+    expect(text).toContain('Zoë Łukasz 🧊');
+    expect(row?.sizeBytes).toBe(new TextEncoder().encode(text).length);
+    expect(row?.sizeBytes).toBeGreaterThan(text.length);
+  });
+
+  test('accepted: the facts in the skater’s zone, the link, the REF on the email and its log row, and emailedAt', async () => {
+    const { user, row, sent } = await built('America/Chicago');
+    expect(mailed).toHaveLength(1);
+    const [m] = mailed;
+    expect(m?.to).toBe('exporter@example.test');
+    expect(m?.subject).toBe('Your Gli data is ready to download');
+    const zone = 'America/Chicago';
+    expect(m?.text).toMatch(new RegExp(`ASKED FOR:\\s+${hudWhen(row?.requestedAt ?? 0, zone)}`));
+    expect(m?.text).toContain(
+      `${hudDay(row?.expiresAt ?? 0, zone)} · ${DATA_EXPORT_TTL_DAYS} days, then we delete the file`,
+    );
+    expect(m?.text).toContain(`JSON · ${hudBytes(row?.sizeBytes ?? 0)}`);
+    expect(m?.text).toMatch(/Download your data: \S+/);
+    expect(m?.text).toContain(`LINK VALID ${DATA_EXPORT_TTL_DAYS} DAYS`);
+    // With email in off, the footer sends them to the app, and there is no reply-to.
+    expect(m?.reply_to).toBeUndefined();
+    expect(m?.text).toContain('Write to us from the app: Settings → Help.');
+    const ref = m?.tags?.find((tag) => tag.name === 'ref')?.value;
+    expect(ref).toMatch(EMAIL_REF_PATTERN);
+    expect(m?.tags).toEqual([
+      { name: 'ref', value: ref },
+      { name: 'kind', value: 'dataExport' },
+    ]);
+    expect(m?.text).toContain(`REF ${ref}`);
+    expect(sent).toMatchObject([
+      {
+        kind: 'dataExport',
+        refCode: ref,
+        profileId: user.id,
+        outcome: 'accepted',
+        resendId: 'em_export_1',
+      },
+    ]);
+    expect(row?.emailedAt).toBeTypeOf('number');
+  });
+
+  test('with email in on, an answer goes to support', async () => {
+    const t = harness();
+    provision();
+    vi.stubEnv('SUPPORT_INBOUND_EMAIL', 'support@example.test');
+    const user = await seedUser(t, 'exporter');
+    await user.as.mutation(api.dataExport.requestExport, {});
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+    expect(mailed[0]?.reply_to).toBe('support@example.test');
+    expect(mailed[0]?.text).toContain("Reply to this email and we'll be in touch.");
+  });
+
+  test('a support address that is not one address reads as off: no reply-to', async () => {
+    const t = harness();
+    provision();
+    vi.stubEnv('SUPPORT_INBOUND_EMAIL', 'not an address');
+    const user = await seedUser(t, 'exporter');
+    await user.as.mutation(api.dataExport.requestExport, {});
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+    expect(mailed[0]?.reply_to).toBeUndefined();
+    expect(mailed[0]?.text).toContain('Write to us from the app: Settings → Help.');
+  });
+
+  test('refused or lost: logged as such, and emailedAt stays unset', async () => {
+    for (const [status, outcome] of [
+      [422, 'rejected'],
+      [500, 'unknown'],
+    ] as const) {
+      const t = harness();
+      provision();
+      resendStatus = status;
+      const user = await seedUser(t, 'exporter');
+      const exportId = await user.as.mutation(api.dataExport.requestExport, {});
+      await t.finishAllScheduledFunctions(vi.runAllTimers);
+      const row = await t.run((ctx) => ctx.db.get(exportId));
+      expect(row?.status).toBe('ready');
+      expect(row?.emailedAt).toBeUndefined();
+      const sent = await t.run((ctx) => ctx.db.query('sentEmails').collect());
+      expect(sent.map((s) => [s.kind, s.outcome, s.resendId])).toEqual([
+        ['dataExport', outcome, undefined],
+      ]);
+    }
+  });
+
+  test('markEmailed queued before B08 (no send facts) still sets emailedAt, and logs nothing', async () => {
+    const t = harness();
+    const user = await seedUser(t, 'exporter');
+    const exportId = await user.as.mutation(api.dataExport.requestExport, {});
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+    await t.mutation(internal.dataExport.markEmailed, { exportId });
+    expect((await t.run((ctx) => ctx.db.get(exportId)))?.emailedAt).toBeTypeOf('number');
+    expect(await t.run((ctx) => ctx.db.query('sentEmails').collect())).toEqual([]);
+  });
+
+  test('the facts the email reads: none for a vanished row; size and zone only when known', async () => {
+    const t = harness();
+    const user = await seedUser(t, 'exporter');
+    const exportId = await t.run((ctx) =>
+      ctx.db.insert('dataExports', {
+        userId: user.id,
+        status: 'building',
+        requestedAt: T0,
+        expiresAt: T0 + DATA_EXPORT_TTL_MS,
+      }),
+    );
+    expect(await t.query(internal.dataExport.exportEmailFacts, { exportId })).toEqual({
+      requestedAt: T0,
+      expiresAt: T0 + DATA_EXPORT_TTL_MS,
+    });
+    await t.run(async (ctx) => {
+      await ctx.db.patch(exportId, { sizeBytes: 4_200_000 });
+      await ctx.db.patch(user.id, { timezone: 'America/Denver' });
+    });
+    expect(await t.query(internal.dataExport.exportEmailFacts, { exportId })).toEqual({
+      requestedAt: T0,
+      expiresAt: T0 + DATA_EXPORT_TTL_MS,
+      sizeBytes: 4_200_000,
+      timeZone: 'America/Denver',
+    });
+    await t.run((ctx) => ctx.db.delete(exportId));
+    expect(await t.query(internal.dataExport.exportEmailFacts, { exportId })).toBeNull();
   });
 });

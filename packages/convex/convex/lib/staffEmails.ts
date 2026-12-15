@@ -10,7 +10,12 @@
  * holds for two presses at once).
  */
 
-import { STAFF_EMAIL_KEEP_DAYS, type StaffEmailKind, type StaffEmailSentTo } from '@skating/core';
+import {
+  EMAIL_REF_PATTERN,
+  STAFF_EMAIL_KEEP_DAYS,
+  type StaffEmailKind,
+  type StaffEmailSentTo,
+} from '@skating/core';
 import type { Id } from '../_generated/dataModel';
 import type { MutationCtx } from '../_generated/server';
 
@@ -32,6 +37,8 @@ export type StaffEmailFacts = {
   pending?: boolean;
   /** A test send's presser (`kind: 'test'` only): the one-a-minute rule reads their own last press. */
   pressedBy?: Id<'profiles'>;
+  /** The email's REF (B08, D443): kept only when it is one (core's `EMAIL_REF_PATTERN`). */
+  refCode?: string;
 };
 
 /** A count made storable: whole, at least zero (the test send's finish patches through it too). */
@@ -57,6 +64,9 @@ export async function recordStaffEmail(
     ...(facts.pending === true ? { pending: true } : {}),
     ...(facts.kind === 'test' && facts.pressedBy !== undefined
       ? { pressedBy: facts.pressedBy }
+      : {}),
+    ...(facts.refCode !== undefined && EMAIL_REF_PATTERN.test(facts.refCode)
+      ? { refCode: facts.refCode }
       : {}),
     keepUntil: facts.sentAt + STAFF_EMAIL_KEEP_DAYS * DAY_MS,
   });

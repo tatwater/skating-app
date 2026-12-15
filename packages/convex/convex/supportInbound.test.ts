@@ -38,6 +38,7 @@ import {
   replyAddressFor,
   threadHeaders,
 } from '@skating/core';
+import type { StaffContent } from '@skating/email';
 import { convexTest } from 'convex-test';
 import fc from 'fast-check';
 import { Webhook } from 'standardwebhooks';
@@ -49,7 +50,7 @@ import { touchTicketItem } from './lib/inboxItems';
 import { profileEmailFields } from './lib/profileEmail';
 import {
   arrivedBefore,
-  FETCH_FAILED_ALERT,
+  fetchFailedAlert,
   GLOBAL_CAP_ALERT,
   GLOBAL_CAP_ALERT_KEY,
 } from './lib/supportInbound';
@@ -96,6 +97,27 @@ vi.mock('./lib/apiMeter', async (importOriginal) => {
 });
 
 const modules = import.meta.glob('./**/*.*s');
+
+/** The fetch-failed email's subject: the same whatever email it names. */
+const FETCH_FAILED_SUBJECT = fetchFailedAlert('').subject;
+
+/** Every word a staff email says: its subject, title and each block's text, label and value. */
+function wordsOf(content: StaffContent): string {
+  const out: string[] = [content.subject, content.title];
+  for (const b of content.blocks) {
+    if ('text' in b) out.push(b.text);
+    if (b.kind === 'facts') for (const r of b.rows) out.push(r.label, r.value);
+  }
+  return out.join(' ');
+}
+
+/** A facts row's value by its label. */
+function factOf(content: StaffContent, label: string): string | undefined {
+  for (const b of content.blocks) {
+    if (b.kind === 'facts') return b.rows.find((r) => r.label === label)?.value;
+  }
+  return undefined;
+}
 const harness = () => convexTest(schema, modules);
 type T = ReturnType<typeof harness>;
 
@@ -607,7 +629,7 @@ describe('a new ticket', () => {
     const lane = mailed.filter((m) => m.subject.includes('new in Support'));
     expect(lane).toHaveLength(1);
     // Its excerpt, quoted (D441): cut at the excerpt's cap, never the sender's name or address.
-    expect(lane[0]?.text).toContain('Other · by email');
+    expect(lane[0]?.text).toContain('OTHER · BY EMAIL');
     expect(lane[0]?.text).toContain('> Hello there. Hello there.');
     expect(lane[0]?.text).toContain('Hello there.…');
     expect(lane[0]?.text).not.toContain('Sam');
@@ -633,7 +655,7 @@ describe('a new ticket', () => {
       expect(part).not.toContain('bit.ly');
       expect(part).not.toContain('\u202e');
     }
-    expect(lane[0]?.html).toContain('<blockquote');
+    expect(lane[0]?.html).toContain('OTHER · BY EMAIL</p>');
     expect(lane[0]?.text).not.toContain('Prize Desk');
   });
 
@@ -1566,9 +1588,12 @@ describe('the caps', () => {
     const alerts = await cappedAlerts(t);
     expect(alerts).toHaveLength(1);
     expect(alerts[0]?.args[0]).toMatchObject({
-      subject: GLOBAL_CAP_ALERT.subject,
-      lines: [...GLOBAL_CAP_ALERT.lines],
-      deepLinkPath: '/admin/inbox?lane=support',
+      hud: GLOBAL_CAP_ALERT,
+      kind: 'inboundCapped',
+    });
+    expect(GLOBAL_CAP_ALERT.button).toEqual({
+      label: 'Open support',
+      path: '/admin/inbox?lane=support',
     });
     await runDue(t, Date.now());
     expect(mailed.filter((m) => m.subject === GLOBAL_CAP_ALERT.subject).map((m) => m.to)).toEqual([
@@ -1791,14 +1816,19 @@ describe('the caps', () => {
   });
 
   test('the staff email promises only what both bounds keep, and names no count', () => {
-    const words = [GLOBAL_CAP_ALERT.subject, ...GLOBAL_CAP_ALERT.lines].join(' ');
+    const words = wordsOf(GLOBAL_CAP_ALERT);
     expect(words).not.toMatch(/\d+ (new )?tickets/);
     expect(words).not.toContain(String(INBOUND_TICKETS_PER_DAY));
     // Accept's bound on work sets answers by token aside too, so the email never promises they
     // always come in: only that the cap on tickets doesn't hold them.
-    expect(GLOBAL_CAP_ALERT.lines).toContain(
-      'Answers sent to a ticket’s own reply address keep coming in unless far more mail than usual has arrived, when they’re set aside too. A reply sent some other way, or one to a conversation that’s already full, may be set aside with the rest.',
+    expect(factOf(GLOBAL_CAP_ALERT, 'Answers')).toBe(
+      'Answers sent to a ticket’s own reply address keep coming in, unless far more mail than usual has arrived.',
     );
+    expect(factOf(GLOBAL_CAP_ALERT, 'Set aside')).toBe(
+      'A reply sent some other way, or to a conversation that’s already full, may be set aside with the rest.',
+    );
+    // Once a day, said on the meta line.
+    expect(GLOBAL_CAP_ALERT.meta).toEqual(['ONCE A DAY']);
     expect(words).not.toContain('still come in');
   });
 
@@ -1844,14 +1874,14 @@ describe('the fetch and its watch', () => {
       dropWhy: 'fetchFailed',
     });
     expect(fetches).toHaveLength(INBOUND_FETCH_ATTEMPTS);
-    expect(mailed.filter((m) => m.subject === FETCH_FAILED_ALERT.subject)).toHaveLength(1);
+    expect(mailed.filter((m) => m.subject === FETCH_FAILED_SUBJECT)).toHaveLength(1);
     // A second failure today: dropped, no second email.
     const again = nextId();
     answers.set(again, [fails(502)]);
     await deliver(t, { emailId: again });
     await runDue(t, NOW + 7 * STEP);
     expect(await ledgerRow(t, again)).toMatchObject({ outcome: 'dropped', dropWhy: 'fetchFailed' });
-    expect(mailed.filter((m) => m.subject === FETCH_FAILED_ALERT.subject)).toHaveLength(1);
+    expect(mailed.filter((m) => m.subject === FETCH_FAILED_SUBJECT)).toHaveLength(1);
     expect(
       await jobs(t).then((js) => js.filter((j) => j.name === 'supportInbound:watch')),
     ).toHaveLength(6);
@@ -1919,7 +1949,7 @@ describe('the fetch and its watch', () => {
     row = await ledgerRow(t, emailId);
     expect(row).toMatchObject({ outcome: 'ticket', attempts: 1, deferrals: 2, fetchGen: 2 });
     expect(fetches).toHaveLength(2 * PER_INGEST + 1);
-    expect(mailed.filter((m) => m.subject === FETCH_FAILED_ALERT.subject)).toEqual([]);
+    expect(mailed.filter((m) => m.subject === FETCH_FAILED_SUBJECT)).toEqual([]);
     // Every watch left behind is stale or finds it filed: nothing more is fetched.
     await runDue(t, NOW + 4 * 60 * MIN);
     expect(fetches).toHaveLength(2 * PER_INGEST + 1);
@@ -1948,7 +1978,9 @@ describe('the fetch and its watch', () => {
         (j.args[0] as { kind: string }).kind === 'inboundFailed',
     );
     expect(broadcasts).toHaveLength(1);
-    expect(mailed.filter((m) => m.subject === FETCH_FAILED_ALERT.subject)).toHaveLength(1);
+    // The email names the one that was given up, by the provider's id.
+    expect(broadcasts[0]?.args[0]).toMatchObject({ hud: fetchFailedAlert(emailId) });
+    expect(mailed.filter((m) => m.subject === FETCH_FAILED_SUBJECT)).toHaveLength(1);
     expect(warn.mock.calls.filter((c) => String(c[0]).includes('(fetchFailed)'))).toHaveLength(1);
     // Nothing is left to run: no fetch after the drop.
     const fetched = fetches.length;
@@ -1999,7 +2031,7 @@ describe('the fetch and its watch', () => {
     await runDue(t, NOW + 3 * STEP);
     expect(await ledgerRow(t, emailId)).toMatchObject({ outcome: 'ticket', attempts: 2 });
     expect(fetches).toHaveLength(2);
-    expect(mailed.filter((m) => m.subject === FETCH_FAILED_ALERT.subject)).toEqual([]);
+    expect(mailed.filter((m) => m.subject === FETCH_FAILED_SUBJECT)).toEqual([]);
   });
 
   test('a 404 gets the ordinary tries: an email not readable yet is filed by the next one', async () => {
@@ -2036,7 +2068,7 @@ describe('the fetch and its watch', () => {
       attempts: 1,
     });
     expect(fetches).toEqual([]);
-    expect(mailed.filter((m) => m.subject === FETCH_FAILED_ALERT.subject)).toHaveLength(1);
+    expect(mailed.filter((m) => m.subject === FETCH_FAILED_SUBJECT)).toHaveLength(1);
     // Its watch finds nothing to do.
     await runDue(t, NOW + 3 * STEP);
     expect(await ledgerRow(t, emailId)).toMatchObject({ attempts: 1 });
@@ -2060,23 +2092,24 @@ describe('the fetch and its watch', () => {
   });
 
   test('the staff email names no number of tries: it is true however the email was given up', () => {
-    const words = [FETCH_FAILED_ALERT.subject, ...FETCH_FAILED_ALERT.lines].join(' ');
+    const alert = fetchFailedAlert('em_abc123');
+    const words = wordsOf(alert);
     expect(words).not.toMatch(/\btr(y|ies)\b/i);
     expect(words).not.toMatch(/\b\d+ times\b/);
-    expect(FETCH_FAILED_ALERT.lines[0]).toBe(
-      'An email sent to the support address couldn’t be fetched, so it isn’t in the Inbox.',
-    );
+    expect(alert.blocks[0]).toEqual({
+      kind: 'lede',
+      text: 'An email sent to the support address couldn’t be fetched, so it isn’t in the Inbox.',
+    });
+    // It names the provider's id for the email, so it can be found there, and no sender.
+    expect(factOf(alert, 'Email ID')).toBe('em_abc123');
+    expect(words).not.toContain('@');
   });
 
   test('both staff emails name the provider’s keep, the one the ledger is kept by', () => {
     // Core's number, not a copy: change the keep and both emails say so.
     expect(INBOUND_LEDGER_KEEP_DAYS).toBe(30);
-    expect(FETCH_FAILED_ALERT.lines[1]).toBe(
-      'The mail provider keeps it for 30 days, so it can still be read and answered from there.',
-    );
-    expect(GLOBAL_CAP_ALERT.lines[2]).toBe(
-      'Anything set aside stays with the mail provider for 30 days.',
-    );
+    expect(factOf(fetchFailedAlert('em_1'), 'Kept')).toBe('With the mail provider for 30 days');
+    expect(factOf(GLOBAL_CAP_ALERT, 'Kept')).toBe('With the mail provider for 30 days');
   });
 
   test('a filing for a row no longer pending changes nothing; a claim on one fetches nothing', async () => {

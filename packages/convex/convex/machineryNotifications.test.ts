@@ -10,9 +10,11 @@
 
 import {
   CRON_KILLED_AFTER_MS,
+  EMAIL_REF_PATTERN,
   type NotificationDayWriter,
   TEST_SEND_COOLDOWN_MS,
 } from '@skating/core';
+import { TEST_FOOTER } from '@skating/email';
 import { convexTest } from 'convex-test';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { api, internal } from './_generated/api';
@@ -22,9 +24,9 @@ import {
   PARKED_CAP,
   QUEUE_CAP,
   STAFF_MAIL_LISTED,
-  TEST_EMAIL,
   TEST_PUSH,
   TEST_SENT_RECENTLY,
+  testEmail,
 } from './machineryNotifications';
 import schema from './schema';
 
@@ -94,7 +96,13 @@ async function seedToken(t: T, userId: Id<'profiles'>, token: string, disabled =
 
 /** Every Expo push message sent, every Resend body, every Clerk lookup's URL. */
 const pushed: { to: string; title: string; body?: string }[] = [];
-const mailed: { to: string; subject: string }[] = [];
+type Mailed = {
+  to: string;
+  subject: string;
+  text?: string;
+  tags?: Array<{ name: string; value: string }>;
+};
+const mailed: Mailed[] = [];
 const clerkLooked: string[] = [];
 /** Expo's answer per token: a ticket per message. */
 let ticketFor: (token: string, i: number) => Record<string, unknown> = (_, i) => ({
@@ -124,7 +132,7 @@ function stubProviders() {
         return new Response(JSON.stringify({ data: {} }), { status: 200 });
       }
       if (url.startsWith('https://api.resend.com/')) {
-        mailed.push(JSON.parse(String(init?.body)) as { to: string; subject: string });
+        mailed.push(JSON.parse(String(init?.body)) as Mailed);
         return new Response(JSON.stringify({ id: 'mail' }), { status: 200 });
       }
       if (url.startsWith('https://api.clerk.com/')) {
@@ -169,6 +177,9 @@ describe('the gates', () => {
     await expect(mod.as.query(api.machineryNotifications.today, { day: TODAY })).rejects.toThrow();
     await expect(
       mod.as.query(api.machineryNotifications.staffMail, { day: TODAY }),
+    ).rejects.toThrow();
+    await expect(
+      mod.as.query(api.machineryNotifications.staffMailRecord, { id: 'anything' }),
     ).rejects.toThrow();
     await expect(mod.as.mutation(api.machineryNotifications.sendTest, {})).rejects.toThrow();
     expect(await t.run((ctx) => ctx.db.query('staffEmails').collect())).toEqual([]);
@@ -462,6 +473,26 @@ describe('staffMail', () => {
   });
 });
 
+describe('staffMailRecord', () => {
+  test('any kept record by its id, outside the list’s 30 days; an id that isn’t one, or gone, is null', async () => {
+    const t = harness();
+    const admin = await seedPerson(t, 'admin', 'admin');
+    const old = await seedMail(t, TODAY - 33 * DAY, { kind: 'seasonWatch', ref: 'winter' });
+    const listed = await admin.as.query(api.machineryNotifications.staffMail, { day: TODAY });
+    expect(listed.mail.map((row) => row.id)).not.toContain(old);
+    expect(
+      await admin.as.query(api.machineryNotifications.staffMailRecord, { id: old }),
+    ).toMatchObject({ id: old, kind: 'seasonWatch', sentAt: TODAY - 33 * DAY, ref: 'winter' });
+    expect(
+      await admin.as.query(api.machineryNotifications.staffMailRecord, { id: 'not-an-id' }),
+    ).toBeNull();
+    await t.run((ctx) => ctx.db.delete(old));
+    expect(
+      await admin.as.query(api.machineryNotifications.staffMailRecord, { id: old }),
+    ).toBeNull();
+  });
+});
+
 // ── Send a test to me ───────────────────────────────────────────────────────────────────────────
 
 const scheduled = (t: T) => t.run((ctx) => ctx.db.system.query('_scheduled_functions').collect());
@@ -639,12 +670,24 @@ describe('deliverTest', () => {
     ]);
     for (const m of pushed) expect(m).toMatchObject(TEST_PUSH);
     expect(mailed).toEqual([expect.objectContaining({ to: 'founder@example.test' })]);
-    expect(mailed[0]?.subject).toBe(TEST_EMAIL.subject);
+    expect(mailed[0]?.subject).toBe(testEmail('founder').subject);
+    // The staff frame, naming who pressed it.
+    expect(mailed[0]?.text).toContain('GLI · STAFF / TEST');
+    expect(mailed[0]?.text).toMatch(/SENT BY:\s+founder/);
     expect(clerkLooked).toEqual([]);
 
     const row = await t.run((ctx) => ctx.db.get(mailId));
     expect(row).toMatchObject({ recipients: 1, accepted: 1, pushes: 2, pushesOk: 2 });
     expect(row?.pending).toBeUndefined();
+    // One REF: on the email, on its Resend tags beside its kind, and on the record it closes.
+    const ref = mailed[0]?.tags?.find((tag) => tag.name === 'ref')?.value;
+    expect(ref).toMatch(EMAIL_REF_PATTERN);
+    expect(mailed[0]?.tags).toEqual([
+      { name: 'ref', value: ref },
+      { name: 'kind', value: 'test' },
+    ]);
+    expect(mailed[0]?.text).toContain(`REF ${ref}`);
+    expect(row?.refCode).toBe(ref);
     // Their token is untouched; receipts are scheduled for mine, with no run.
     expect((await t.run((ctx) => ctx.db.get(theirs)))?.disabledAt).toBeUndefined();
     const receipts = (await scheduled(t)).filter((j) => j.name.includes('checkPushReceipts'));
@@ -710,6 +753,49 @@ describe('deliverTest', () => {
     const row = await t.run((ctx) => ctx.db.get(mailId));
     expect(row).toMatchObject({ recipients: 0, accepted: 0, pushes: 0, pushesOk: 0 });
     expect(row?.pending).toBeUndefined();
+    // No email went, so the record carries no REF.
+    expect(row?.refCode).toBeUndefined();
+  });
+
+  test('finishTest keeps a REF only when it is one', async () => {
+    const t = harness();
+    const counts = { recipients: 1, accepted: 1, pushes: 0, pushesOk: 0 };
+    const good = await seedMail(t, NOW, { kind: 'test', pending: true });
+    const bad = await seedMail(t, NOW, { kind: 'test', pending: true });
+    await t.mutation(internal.machineryNotifications.finishTest, {
+      mailId: good,
+      ...counts,
+      refCode: '4C1D-90AE',
+    });
+    await t.mutation(internal.machineryNotifications.finishTest, {
+      mailId: bad,
+      ...counts,
+      refCode: 'not a ref',
+    });
+    expect(await t.run((ctx) => ctx.db.get(good))).toMatchObject({ refCode: '4C1D-90AE' });
+    const refused = await t.run((ctx) => ctx.db.get(bad));
+    expect(refused?.refCode).toBeUndefined();
+    expect(refused?.pending).toBeUndefined();
+  });
+
+  test('the test email names its presser, says where it came from, and carries the test footer', () => {
+    expect(testEmail('Sam Rivera')).toEqual({
+      subject: 'A test from Gli',
+      channel: 'TEST',
+      meta: ['EMAIL'],
+      title: 'A test from Gli',
+      blocks: [
+        { kind: 'lede', text: 'If this reached you, email works.' },
+        {
+          kind: 'facts',
+          rows: [
+            { label: 'Sent by', value: 'Sam Rivera' },
+            { label: 'From', value: 'Machinery › Notifications › Send test' },
+          ],
+        },
+      ],
+      footer: TEST_FOOTER,
+    });
   });
 
   test('finishTest closes a pending test once; any other record is left alone', async () => {

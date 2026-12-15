@@ -20,6 +20,7 @@
 import { internal } from '../_generated/api';
 import type { Doc, Id } from '../_generated/dataModel';
 import type { MutationCtx } from '../_generated/server';
+import { exportStuckAlert } from './staffAlerts';
 import { deleteStoredBlob } from './storageBlobs';
 
 /**
@@ -57,14 +58,7 @@ export async function reclaimExportBlob(
   // told once. The `storageId` is in the alert because it is the only handle they have.
   if (attempts === MAX_CLEANUP_ATTEMPTS) {
     await ctx.scheduler.runAfter(0, internal.operatorAlerts.send, {
-      subject: 'Data-export bundle could not be deleted',
-      heading: `Stuck export bundle ${storageId}`,
-      lines: [
-        `Storage id: ${storageId} (dataExports row ${row._id}).`,
-        `${attempts} attempts to delete it have failed. The bundle is a full copy of one account's data — profile, reports, tracks and photos — and a Convex storage URL stays valid until the file is deleted, so anyone holding an old link can still fetch it.`,
-        'Delete the file from the Convex dashboard. The row is deliberately being kept so this stays findable; it disappears on its own once the blob is gone.',
-      ],
-      deepLinkPath: '/admin',
+      hud: exportStuckAlert({ storageId, exportId: row._id, attempts }),
       // The row, never the storage id: the record outlives the alert, and the id fetches the bundle.
       kind: 'exportStuck',
       ref: `dataExports:${row._id}`,

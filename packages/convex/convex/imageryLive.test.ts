@@ -352,7 +352,7 @@ describe('poll', () => {
     expect(alerts).toHaveLength(1);
     expect(alerts[0]?.args[0]).toMatchObject({
       roles: ['admin'],
-      heading: 'Satellite imagery is not configured',
+      hud: { title: 'Satellite imagery is not configured' },
     });
     expect(JSON.stringify(alerts[0]?.args[0])).toContain('FLY_API_TOKEN');
     expect((await runs(t)).map((r) => r.outcome)).toEqual(['refused', 'refused']);
@@ -375,7 +375,7 @@ describe('poll', () => {
     expect(result).toMatchObject({ outcome: 'failed' });
     expect(result.detail).toContain('STAC search failed: 502');
     expect((await scheduled(t, 'broadcastToStaff'))[0]?.args[0]).toMatchObject({
-      heading: 'A satellite catalog check failed',
+      hud: { title: 'A satellite catalog check failed' },
     });
   });
 
@@ -398,7 +398,7 @@ describe('poll', () => {
     // ⚠ The window stops at the newest pass queued, not today, so nothing over the cap is lost.
     expect((await seasonRow(t))?.imageryWindowTo).toBe('2026-10-04');
     expect((await scheduled(t, 'broadcastToStaff'))[0]?.args[0]).toMatchObject({
-      heading: `A satellite check hit its cap of ${POLL_CAP}`,
+      hud: { title: `A satellite check hit its cap of ${POLL_CAP}` },
     });
 
     // The next check starts from the overlap and queues the rest.
@@ -544,7 +544,7 @@ describe('pump — starting cuts', () => {
     // The three tried carry a refusal each; the two never tried carry nothing.
     expect(rows.filter((g) => g.refusals === 1)).toHaveLength(3);
     expect((await scheduled(t, 'broadcastToStaff'))[0]?.args[0]).toMatchObject({
-      heading: 'Fly is refusing new satellite cuts',
+      hud: { title: 'Fly is refusing new satellite cuts' },
       roles: ['admin'],
     });
     expect(((await runState(t))?.backoffUntil ?? 0) - Date.now()).toBeGreaterThanOrEqual(
@@ -599,7 +599,7 @@ describe('pump — starting cuts', () => {
     expect((await granules(t))[0]).toMatchObject({ status: 'failed', refusals: 3 });
     expect((await runState(t))?.backoffUntil).toBeGreaterThan(Date.now());
     const headings = (await scheduled(t, 'broadcastToStaff')).map(
-      (j) => (j.args[0] as { heading: string }).heading,
+      (j) => (j.args[0] as { hud: { title: string } }).hud.title,
     );
     expect(headings).toContain('Fly is refusing new satellite cuts');
     expect(headings).toContain('1 satellite cut failed');
@@ -666,7 +666,7 @@ describe('pump — starting cuts', () => {
     // (Seeded directly, so only the run's own moves are counted: four claimed, two handed back.)
     expect(await counts(t)).toMatchObject({ queued: -2, spawned: 2 });
     expect((await scheduled(t, 'broadcastToStaff'))[0]?.args[0]).toMatchObject({
-      heading: 'Fly is not answering spawns',
+      hud: { title: 'Fly is not answering spawns' },
     });
   });
 
@@ -736,7 +736,7 @@ describe('pump — starting cuts', () => {
     const alerts = await jobs(t, 'broadcastToStaff');
     expect(alerts).toHaveLength(1);
     expect(alerts[0]?.args[0]).toMatchObject({
-      heading: 'The Fly API is refusing the imagery job',
+      hud: { title: 'The Fly API is refusing the imagery job' },
     });
   });
 
@@ -760,7 +760,7 @@ describe('pump — starting cuts', () => {
     expect((state?.backoffUntil ?? 0) - Date.now()).toBeGreaterThanOrEqual(29 * 60_000);
     expect((await runs(t))[0]).toMatchObject({ kind: 'pump', outcome: 'failed' });
     expect((await scheduled(t, 'broadcastToStaff'))[0]?.args[0]).toMatchObject({
-      heading: 'The imagery pump hit an error',
+      hud: { title: 'The imagery pump hit an error' },
     });
   });
 
@@ -1025,7 +1025,7 @@ describe('pump — settling cuts', () => {
     expect(by.get(justSpawned)?.status).toBe('spawned');
     expect((await runState(t, 'index'))?.dirtySeq).toBe(1);
     expect((await scheduled(t, 'broadcastToStaff'))[0]?.args[0]).toMatchObject({
-      heading: '2 satellite cuts failed',
+      hud: { title: '2 satellite cuts failed' },
     });
   });
 
@@ -1151,7 +1151,7 @@ describe('pump — settling cuts', () => {
     await pumpNow(t);
     expect((await granules(t))[0]?.status).toBe('spawned');
     expect((await scheduled(t, 'broadcastToStaff'))[0]?.args[0]).toMatchObject({
-      heading: 'Cuts in flight cannot be checked',
+      hud: { title: 'Cuts in flight cannot be checked' },
     });
     expect(((await runState(t))?.backoffUntil ?? 0) - Date.now()).toBeGreaterThanOrEqual(
       29 * 60_000,
@@ -1299,7 +1299,7 @@ describe('buildIndex', () => {
       counts: expect.objectContaining({ unreadable: 2, frames: 0 }),
     });
     expect((await scheduled(t, 'broadcastToStaff'))[0]?.args[0]).toMatchObject({
-      heading: 'Some cut frames cannot be read into the imagery index',
+      hud: { title: 'Some cut frames cannot be read into the imagery index' },
     });
   });
 
@@ -1678,7 +1678,7 @@ describe('buildIndex', () => {
     expect(await t.query(internal.imageryLive.indexOutstanding, { now: Date.now() })).toBe(1);
     expect((await runState(t, 'index'))?.retryAt).toBeGreaterThan(Date.now());
     expect((await scheduled(t, 'broadcastToStaff'))[0]?.args[0]).toMatchObject({
-      heading: 'Some cut frames cannot be read into the imagery index',
+      hud: { title: 'Some cut frames cannot be read into the imagery index' },
     });
   });
 
@@ -1693,7 +1693,7 @@ describe('buildIndex', () => {
     expect(await tick(t, 'index')).toEqual({});
     expect((await runs(t))[0]).toMatchObject({ kind: 'index', outcome: 'failed' });
     expect((await scheduled(t, 'broadcastToStaff'))[0]?.args[0]).toMatchObject({
-      heading: 'The imagery index could not be rebuilt',
+      hud: { title: 'The imagery index could not be rebuilt' },
     });
     // A failed build leaves its request standing, so the next tick retries.
     expect(await t.query(internal.imageryLive.indexOutstanding, { now: Date.now() })).toBe(1);

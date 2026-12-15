@@ -26,7 +26,7 @@ import fc from 'fast-check';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { api, internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
-import { CONSENT_SWEEP_PAGE, LOOKUP_CAP, READING_TTL_MS, termsCopyEmail } from './consent';
+import { CONSENT_SWEEP_PAGE, LOOKUP_CAP, READING_TTL_MS, termsCopyOf } from './consent';
 import { NOTIFICATION_PREF_DEFAULTS } from './lib/enums';
 import schema from './schema';
 
@@ -370,6 +370,8 @@ describe('acceptTerms: a new account', () => {
     const as = t.withIdentity({ subject: 'user_ada', sid: 'sess_fromtoken' });
     await readToEnd(as);
     const { recordId } = await accept(as, { account: ACCOUNT, clientSessionId: 'sess_client' });
+    // The acceptance's own moment: the record's, which the copy's stamp is.
+    const acceptedAt = (await t.run((ctx) => ctx.db.get(recordId)))?.recordedAt ?? Number.NaN;
     const jobs = (await scheduled(t)).filter((j) => j.state.kind === 'pending');
     expect(jobs.map((j) => [j.name, j.args[0]])).toEqual(
       expect.arrayContaining([
@@ -384,8 +386,12 @@ describe('acceptTerms: a new account', () => {
         ],
         [
           'consent:sendTermsCopy',
-          // The copy, rendered from the accepted words at the acceptance (Greptile on #180).
-          { recordId, clerkUserId: 'user_ada', copy: termsCopyEmail(TERMS) },
+          // The copy, fixed from the accepted words at the acceptance (Greptile on #180).
+          {
+            recordId,
+            clerkUserId: 'user_ada',
+            copy: termsCopyOf(TERMS, acceptedAt),
+          },
         ],
       ]),
     );
@@ -535,6 +541,21 @@ describe('acceptTerms: an existing row', () => {
     await readToEnd(as);
     const { recordId } = await accept(as);
     expect((await t.run((ctx) => ctx.db.get(recordId)))?.context).toBe('version_change');
+  });
+
+  test("the copy is fixed with the acceptance's moment and the profile's own zone, for its stamp", async () => {
+    const t = harness();
+    await existingProfile(t, 'user_bea', { timezone: 'America/Chicago' });
+    const as = caller(t, 'user_bea');
+    await readToEnd(as);
+    const { recordId } = await accept(as);
+    const acceptedAt = (await t.run((ctx) => ctx.db.get(recordId)))?.recordedAt ?? Number.NaN;
+    const copyJob = (await scheduled(t)).find((j) => j.name === 'consent:sendTermsCopy');
+    expect(copyJob?.args[0]).toEqual({
+      recordId,
+      clerkUserId: 'user_bea',
+      copy: termsCopyOf(TERMS, acceptedAt, 'America/Chicago'),
+    });
   });
 
   test('an acceptance of the version already accepted returns it: no second record, email or lookup', async () => {

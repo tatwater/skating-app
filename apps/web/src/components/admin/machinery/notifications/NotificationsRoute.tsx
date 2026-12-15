@@ -45,6 +45,7 @@ import {
 } from './notificationsModel';
 import { type NotificationsSearch, type NotificationsTab, tabOf } from './notificationsSearch';
 import * as N from './notificationsWords';
+import { RefLookup } from './ref/RefLookup';
 import { SendTestAction } from './staff/SendTestAction';
 import { StaffMailPane } from './staff/StaffMailPane';
 
@@ -66,7 +67,8 @@ import { StaffMailPane } from './staff/StaffMailPane';
  *   card, *Runs on schedule only* with a reason in the other two's.
  *
  * Every read failure is a toast with *Try again* (D268), and what it held isn't drawn as current.
- * Every read waits on `machinery.read`. W-B's slots: `StaffMailPane` on *To staff*, `SendTestAction`
+ * Every read waits on `machinery.read`. The REF box (`ref/RefLookup`, its own read on Find) sits at
+ * the tabs' end; a staff record it finds opens on *To staff*. W-B's slots: `StaffMailPane` on *To staff*, `SendTestAction`
  * only for a viewer with `machinery.notifications`. Nothing here sends an event (no count of people).
  */
 
@@ -219,6 +221,11 @@ export function NotificationsRoute(): ReactNode {
           selected={search.mail}
           onSelect={(mail) => go({ ...search, mail }, search.mail !== undefined)}
         />
+      }
+      refBox={
+        canRead ? (
+          <RefLookup onOpenStaffMail={(mail) => go({ ...search, tab: 'staff', mail })} />
+        ) : null
       }
       sendTest={
         can('machinery.notifications') ? (

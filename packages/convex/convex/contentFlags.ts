@@ -11,12 +11,14 @@ import {
   flagRetraction,
   RETRACT_REFUSALS,
   roleMeets,
+  SKATE_QUALITY_LABELS,
+  SUITABILITY_LABELS,
   tooLongMessage,
 } from '@skating/core';
 import { ConvexError, v } from 'convex/values';
 import { internal } from './_generated/api';
 import type { Doc, Id, TableNames } from './_generated/dataModel';
-import { mutation, query } from './_generated/server';
+import { type MutationCtx, mutation, query } from './_generated/server';
 import { getCurrentProfile, requireProfile } from './lib/auth';
 import { resolveSurvivor } from './lib/bodies';
 import { queueLibraryRefresh } from './lib/bodyLibrary';
@@ -27,6 +29,7 @@ import { fileMember, flagSource, leaveMember } from './lib/inboxItems';
 import { OPEN_FLAG_STATUSES } from './lib/openFlags';
 import { photoVisible } from './lib/photoAccess';
 import { isSeedProfile } from './lib/seedPeople';
+import { type FlaggedReportFacts, safetyFlagAlert } from './lib/staffAlerts';
 import { recordTextLength } from './lib/textLengths';
 import { literals } from './lib/validators';
 
@@ -160,15 +163,15 @@ export const flag = mutation({
     // FIFO spam — email the founder to the priority lane. Fire-and-forget; no-ops without Resend keys.
     // Never for a fake person from the dev seed (D287): seeding must not page anyone.
     if (args.reason === 'unsafe_false_report' && !isSeedProfile(profile)) {
+      const now = Date.now();
       await ctx.scheduler.runAfter(0, internal.operatorAlerts.send, {
-        subject: 'Safety flag: unsafe false report',
-        heading: 'New safety flag · unsafe false report',
-        lines: [
-          `A ${args.targetType} was flagged as a dangerously false report.`,
-          'Review it in the priority lane.',
-        ],
-        // The flag's own Inbox item (`/admin/flags` retired with B01-5e).
-        deepLinkPath: `/admin/inbox?item=flag:${flagId}`,
+        hud: safetyFlagAlert({
+          flagId,
+          target: await flaggedFacts(ctx, args.targetType, target),
+          flagger: profile.displayName,
+          flaggedAt: now,
+          ...(args.note !== undefined ? { note: args.note } : {}),
+        }),
         kind: 'safetyFlag',
         ref: `flag:${flagId}`,
       });
@@ -238,3 +241,31 @@ export const myAccessFlags = query({
       .map((row) => row.targetId);
   },
 });
+
+/**
+ * What a safety flag's alert says about what was flagged (B08): a report's lake, place, time, calls
+ * and author; anything else by its kind. Three point reads at most.
+ */
+async function flaggedFacts(
+  ctx: MutationCtx,
+  targetType: (typeof FLAG_TARGET_TYPES)[number],
+  target: Doc<TableNames>,
+): Promise<FlaggedReportFacts | { what: string; author?: string }> {
+  if (targetType !== 'report') return { what: `A ${targetType.replace(/_/g, ' ')}` };
+  const report = target as Doc<'reports'>;
+  const [body, author] = await Promise.all([
+    ctx.db.get(report.waterBodyId),
+    ctx.db.get(report.authorId),
+  ]);
+  const says = [
+    report.skateQuality ? SKATE_QUALITY_LABELS[report.skateQuality] : null,
+    report.suitability ? SUITABILITY_LABELS[report.suitability] : null,
+  ].filter((x): x is string => x !== null);
+  return {
+    lake: body?.name ?? 'A lake',
+    ...(report.subAreaName ? { subArea: report.subAreaName } : {}),
+    at: report.skateStartTime ?? report.skateEndTime,
+    ...(says.length > 0 ? { says: says.join(' · ') } : {}),
+    author: author?.displayName ?? 'Someone',
+  };
+}

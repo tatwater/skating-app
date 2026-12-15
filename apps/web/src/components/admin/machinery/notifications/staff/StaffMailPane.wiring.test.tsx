@@ -19,6 +19,7 @@ import {
   STAFF_MAIL_PENDING,
   STAFF_MAIL_SMUGGLED,
   SUPPORT,
+  staffEmail,
   TEST_DONE,
 } from './staffFixtures';
 import { whenOf } from './staffMailModel';
@@ -231,9 +232,47 @@ describe('the detail', () => {
     expect(slot('staff-test-note')).toHaveTextContent(W.SENDING_NOTE);
   });
 
-  it('a record the list doesn’t hold says so, never another’s detail', () => {
+  it('a record the list doesn’t hold, and its own read finds none, says so, never another’s detail', () => {
+    h.answers['machineryNotifications:staffMailRecord'] = () => null;
     mount('k57notinthelist');
+    expect(asked('machineryNotifications:staffMailRecord').at(-1)?.args).toEqual({
+      id: 'k57notinthelist',
+    });
     expect(slot('staff-none')).toHaveTextContent(W.NOT_IN_LIST);
+    expect(document.querySelector('[data-slot="staff-detail"]')).toBeNull();
+  });
+
+  it('a kept record past the list’s 30 days (as the REF box opens it) is read on its own and opens in place', () => {
+    const older = staffEmail(90, { kind: 'seasonWatch', sentAt: NOW - 33 * DAY, ref: 'opened' });
+    h.answers['machineryNotifications:staffMailRecord'] = () => older;
+    mount(older.id);
+    expect(options()).toHaveLength(STAFF_MAIL.mail.length + 1);
+    expect(options().at(-1)).toHaveAttribute('aria-selected', 'true');
+    expect(slot('staff-detail')).toBeInTheDocument();
+    expect(document.querySelector('[data-slot="staff-none"]')).toBeNull();
+  });
+
+  it('a listed record is not drawn twice; a record read that fails is a toast and the list stands', () => {
+    h.answers['machineryNotifications:staffMailRecord'] = () => SEASON_OPENED;
+    const listed = mount(SEASON_OPENED.id);
+    expect(options()).toHaveLength(STAFF_MAIL.mail.length);
+    listed.unmount();
+    h.answers['machineryNotifications:staffMailRecord'] = () => FAILED_READ;
+    mount('k57notinthelist');
+    expect(toasts).toHaveBeenCalledWith(
+      expect.objectContaining({ title: W.READ_FAILED, tone: 'bad' }),
+    );
+    expect(options()).toHaveLength(STAFF_MAIL.mail.length);
+    // A read that couldn't answer is never drawn as a record that isn't there.
+    expect(document.body).not.toHaveTextContent(W.NOT_IN_LIST);
+    expect(document.querySelector('[data-slot="staff-detail"]')).toBeNull();
+  });
+
+  it('a record the list doesn’t hold is not called missing while its own read is still loading', () => {
+    h.answers['machineryNotifications:staffMailRecord'] = () => undefined;
+    mount('k57notinthelist');
+    expect(options()).toHaveLength(STAFF_MAIL.mail.length);
+    expect(document.body).not.toHaveTextContent(W.NOT_IN_LIST);
     expect(document.querySelector('[data-slot="staff-detail"]')).toBeNull();
   });
 

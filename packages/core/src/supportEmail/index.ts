@@ -11,6 +11,7 @@ export {
   type ReceivedAttachment,
 } from './attachments';
 export { cleanBodyText } from './bodyText';
+export { cutUnits } from './cut';
 export { emailText } from './emailText';
 export {
   cleanHeaderText,

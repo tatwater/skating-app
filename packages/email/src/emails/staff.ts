@@ -16,7 +16,7 @@ export const SEASON_FOOTER = 'Sent to every active moderator and admin when the 
 export const IMAGERY_FOOTER = 'Sent to every active admin when imagery needs a hand.';
 /** The footer of the hourly Support lane email. */
 export const SUPPORT_LANE_FOOTER =
-  "Sent to every active moderator and admin, at most once an hour. It never carries a ticket's words; read and answer them in the console.";
+  'Sent to every active moderator and admin, at most once an hour. It quotes only a short, cleaned excerpt of a ticket; read and answer them in the console.';
 /** The footer of a safety ticket's email. */
 export const SAFETY_TICKET_FOOTER =
   'Sent to every active moderator and admin as soon as a safety ticket comes in. Answer it in the console, not by replying.';

@@ -94,7 +94,7 @@ Each sender keeps its own logic and hands the library data:
 | --- | --- | --- |
 | The six notification emails | `lib/notificationEmail.ts` | A per-type detail read at flush: the digest's reports per lake (who, sub-area, time, rating), the bounty's posting time and the reader's last report or drive time, the answering report's preview, the recorded skate's where and when, the moderator's note |
 | Operator alerts and the season emails | `operatorAlerts.ts`, `lib/emailBlocks.ts`, `lib/seasonWatchEmails.ts` | Blocks map onto the library's blocks; the safety kinds take the safety tone; full names |
-| Support lane, safety ticket, setting email aside, couldn't be brought in | `lib/supportDigest.ts`, `lib/supportInbound.ts` | The failed-fetch email carries the Resend email id so it can be found under Emails › Receiving |
+| Support lane, safety ticket, setting email aside, couldn't be brought in | `lib/supportDigest.ts`, `lib/supportInbound.ts` | The failed-fetch email carries the Resend email id so it can be found under Emails › Receiving. The lane and safety emails quote each ticket's cleaned excerpt (D441, from B06-5a) as a HUD quote under its topic and how it came in; an emailed ticket names no sender |
 | Support reply | `lib/supportThread.ts` | Both footers kept; the "You wrote" quote block added |
 | Data export, terms copy, console test | `dataExport.ts`, `consent.ts`, `machineryNotifications.ts` | Into the library as they are |
 

@@ -46,6 +46,7 @@ import {
   isValidDisplayName,
   knowBeforeYouGoDue,
   meetsMinimumAge,
+  mintRefCode,
   needsProfileSetup,
   normalizeDisplayName,
   PRIVACY_NOTICE_SHA256,
@@ -55,9 +56,10 @@ import {
   TERMS_SHA256,
   type TermsDocument,
   termsAcceptanceContext,
-  termsEmailBlocks,
+  termsEmailSections,
   watchSeasonTitle,
 } from '@skating/core';
+import { hudStamp, termsCopyEmail as termsCopyContent } from '@skating/email';
 import { ConvexError, v } from 'convex/values';
 import { internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
@@ -81,11 +83,13 @@ import {
   termsReaderVia,
   welcomeStep,
 } from './lib/consentValidators';
-import { type EmailBlock, renderBlocksHtml, renderBlocksText } from './lib/emailBlocks';
+import { recipientZone, sendHud } from './lib/hudMail';
 import { refreshPersonRow } from './lib/peopleRows';
 import { profileEmailFields } from './lib/profileEmail';
 import { assertMayRename, checkUsername, newProfileDefaults } from './lib/profileIdentity';
 import { sendEmailOutcome } from './lib/resend';
+import { recordSentEmail, sentOutcomeOf, sentSend } from './lib/sentEmails';
+import { answersComeBackIn, supportInboundAddress } from './lib/supportThread';
 
 /** Rows `pruneReadings` and `purgeDue` delete per run; a full page schedules the next at once. */
 export const CONSENT_SWEEP_PAGE = 256;
@@ -476,10 +480,11 @@ export const acceptTerms = mutation({
     // The copy is rendered here, from the very `TERMS` the record just named, and travels in the
     // job's arguments: a deployment that changes the terms before the job runs can't change what
     // this skater is sent as the copy they accepted (Greptile on #180). About 9 KB today, no arrays.
+    const zone = (await ctx.db.get(profileId))?.timezone;
     await ctx.scheduler.runAfter(0, internal.consent.sendTermsCopy, {
       recordId,
       clerkUserId: subject,
-      copy: termsCopyEmail(TERMS),
+      copy: termsCopyOf(TERMS, now, zone),
     });
     return { recordId, repeat: false };
   },
@@ -672,31 +677,60 @@ export const latestTermsReceipt = query({
   },
 });
 
-/** The words of the copy's email. The terms themselves are core's (`termsEmailBlocks`). */
+/** The copy's subject (B08: the library's words). */
 export const TERMS_COPY_SUBJECT = 'Your copy of the Gli Terms of Use';
-const TERMS_COPY_INTRO = 'Here’s a copy of the Terms of Use you accepted in Gli, for your records.';
 
-/** The emailed copy, whole: what `sendTermsCopy` sends, exactly. */
-const termsCopy = v.object({ subject: v.string(), html: v.string(), text: v.string() });
+const termsRun = v.union(
+  v.object({ kind: v.literal('p'), text: v.string() }),
+  v.object({ kind: v.literal('list'), items: v.array(v.string()) }),
+);
 
 /**
- * The copy of `terms` as HTML and text, from one source: an intro line, then the terms (version, no
- * times). Rendered by the acceptance, from the words its record names, never by the send.
+ * The emailed copy as the acceptance fixes it: the accepted words (version and numbered sections),
+ * when, and the skater's zone for the stamp. The send renders it (B08, `@skating/email`'s
+ * `termsCopyEmail`); the words never come from the current `TERMS`. The old shape, a rendered
+ * `{subject, html, text}`, is still taken, so a copy queued before the deploy still goes.
  */
-export function termsCopyEmail(terms: TermsDocument): {
-  subject: string;
-  html: string;
-  text: string;
+const termsCopy = v.union(
+  v.object({
+    version: v.string(),
+    acceptedAt: v.number(),
+    timeZone: v.optional(v.string()),
+    sections: v.array(v.object({ num: v.string(), title: v.string(), runs: v.array(termsRun) })),
+  }),
+  v.object({ subject: v.string(), html: v.string(), text: v.string() }),
+);
+
+/** The copy of `terms` as the acceptance hands it to the send: the words, fixed now. */
+export function termsCopyOf(
+  terms: TermsDocument,
+  acceptedAt: number,
+  timeZone?: string,
+): {
+  version: string;
+  acceptedAt: number;
+  timeZone?: string;
+  sections: ReturnType<typeof termsEmailSections>;
 } {
-  const blocks: EmailBlock[] = [
-    { kind: 'paragraph', text: TERMS_COPY_INTRO },
-    ...termsEmailBlocks(terms),
-  ];
   return {
-    subject: TERMS_COPY_SUBJECT,
-    html: `<div style="font-family:system-ui,sans-serif;max-width:600px">${renderBlocksHtml(blocks)}</div>`,
-    text: renderBlocksText(blocks),
+    version: terms.version,
+    acceptedAt,
+    ...(timeZone !== undefined ? { timeZone } : {}),
+    sections: termsEmailSections(terms),
   };
+}
+
+/** The copy's email content, as the send renders it: the stamp in the skater's zone. */
+export function termsCopyEmail(
+  copy: ReturnType<typeof termsCopyOf>,
+  answerable: boolean,
+): ReturnType<typeof termsCopyContent> {
+  return termsCopyContent({
+    stamp: hudStamp(copy.acceptedAt, recipientZone(copy.timeZone)),
+    version: copy.version,
+    sections: copy.sections,
+    answerable,
+  });
 }
 
 /** What the copy's send needs off its record: the address, and whether it's still owed. */
@@ -705,7 +739,7 @@ export const copyTarget = internalQuery({
   handler: async (ctx, { recordId }) => {
     const record = await ctx.db.get(recordId);
     if (record === null || record.copyEmail?.status !== 'pending') return null;
-    return { email: record.identity.email ?? null };
+    return { email: record.identity.email ?? null, profileId: record.profileId ?? null };
   },
 });
 
@@ -735,17 +769,40 @@ export const sendTermsCopy = internalAction({
         to = lookup.email;
         found = lookup.email;
       }
-      const outcome = await sendEmailOutcome({
+      if ('html' in copy) {
+        // A copy rendered before B08's deploy: sent as it was rendered, with no REF.
+        const outcome = await sendEmailOutcome({
+          to,
+          ...copy,
+          context: 'terms copy',
+          idempotencyKey: recordId,
+          meter: ctx,
+        });
+        await ctx.runMutation(internal.consent.setCopyOutcome, {
+          recordId,
+          status: outcome.kind,
+          ...(found !== undefined ? { email: found } : {}),
+        });
+        return;
+      }
+      // Replies go to support when email in is on, so the footer's "reply to this email" is true. On
+      // means the support reply's rule (`answersComeBackIn`): an address that isn't one reads as off.
+      const support = answersComeBackIn() ? supportInboundAddress() : '';
+      const refCode = mintRefCode();
+      const outcome = await sendHud(termsCopyEmail(copy, support !== ''), {
         to,
-        ...copy,
+        ...(support !== '' ? { replyTo: support } : {}),
         context: 'terms copy',
         idempotencyKey: recordId,
+        refCode,
+        kind: 'terms',
         meter: ctx,
       });
       await ctx.runMutation(internal.consent.setCopyOutcome, {
         recordId,
         status: outcome.kind,
         ...(found !== undefined ? { email: found } : {}),
+        sent: { refCode, ...sentOutcomeOf(outcome) },
       });
     } catch (err) {
       console.error(`consent: the terms copy for ${recordId} threw`, err);
@@ -762,10 +819,20 @@ export const setCopyOutcome = internalMutation({
     recordId: v.id('consentRecords'),
     status: copyEmailStatus,
     email: v.optional(v.string()),
+    // The send's log row (B08): its REF and what Resend said. Absent for a copy queued before it.
+    sent: v.optional(sentSend),
   },
-  handler: async (ctx, { recordId, status, email }): Promise<void> => {
+  handler: async (ctx, { recordId, status, email, sent }): Promise<void> => {
     const record = await ctx.db.get(recordId);
     if (record === null || record.copyEmail?.status !== 'pending' || status === 'pending') return;
+    if (sent !== undefined) {
+      await recordSentEmail(ctx, {
+        kind: 'terms',
+        ...sent,
+        ...(record.profileId !== undefined ? { profileId: record.profileId } : {}),
+        sentAt: Date.now(),
+      });
+    }
     const fillEmail = email !== undefined && record.identity.email === undefined;
     await ctx.db.patch(recordId, {
       copyEmail: { status, at: Date.now() },

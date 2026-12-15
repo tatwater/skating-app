@@ -13,15 +13,15 @@
  */
 
 import { EXCERPT_EMPTY } from '@skating/core';
+import { renderHudText, SUPPORT_LANE_FOOTER, staffEmail } from '@skating/email';
 import { convexTest } from 'convex-test';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { api, internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
 import { busyUntil, clearBusyUntil } from './lib/dailyThrottle';
-import { renderBlocksText, staffMailBody } from './lib/emailBlocks';
+import { glimpseBlocks } from './lib/staffAlerts';
 import {
   andMoreLine,
-  glimpseBlocks,
   laneEmail,
   noteNewSupportTicket,
   SUPPORT_LANE_KEY,
@@ -295,14 +295,15 @@ describe('a safety ticket', () => {
       'user_admin@example.test',
       'user_mod@example.test',
     ]);
-    expect(safety[0]?.text).toContain('New support ticket · safety');
-    // Who filed it, as it always read (this filer has no profile row), then how it came in and its
-    // excerpt, quoted (D441).
-    expect(safety[0]?.text).toContain('From a signed-in user with no profile row yet');
-    expect(safety[0]?.text).toContain('Safety · from a signed-in member');
-    expect(safety[0]?.text).toContain('> The warning sign at the north launch is down');
-    expect(safety[0]?.html).toContain('The warning sign at the north launch is down</blockquote>');
-    expect(`${safety[0]?.text}${safety[0]?.html}`).not.toContain('@');
+    expect(safety[0]?.text).toContain('GLI · STAFF / SUPPORT · SAFETY');
+    expect(safety[0]?.text).toContain('NEW SAFETY TICKET');
+    // Who filed it (this filer has no profile row yet), and when, in New York; then its excerpt,
+    // quoted (D441).
+    expect(safety[0]?.text).toMatch(
+      /From a signed-in user with no profile yet, \w{3}, \w{3} \d+, \d+:\d{2} [ap]m\./,
+    );
+    expect(safety[0]?.text).toContain('THEIR MESSAGE');
+    expect(safety[0]?.text).toContain('The warning sign at the north launch is down');
     expect(safety[0]?.text).toContain(`/admin/inbox?item=ticket:${safetyId}`);
     expect((await records(t)).map((r) => [r.kind, r.ref ?? null])).toEqual([
       ['supportDigest', null],
@@ -314,6 +315,16 @@ describe('a safety ticket', () => {
     await runDue(t, NOW + HOUR);
     expect(laneSubjects()).toEqual(['1 new in Support']);
     expect(laneMail()).toHaveLength(4);
+  });
+
+  test('a filer with a profile is named by their display name, never their handle', async () => {
+    const t = await world();
+    await person(t, 'user_sam', 'member', { displayName: 'Sam Rivera' });
+    await file(t, 'safety', 'The sign is down', 'user_sam');
+    await runDue(t, NOW);
+    const mail = mailed.find((m) => m.subject === 'New safety ticket') as Mail;
+    expect(mail.text).toContain('From Sam Rivera, ');
+    expect(mail.text).not.toContain('@user_sam');
   });
 
   test('a safety ticket alone opens no window', async () => {
@@ -344,9 +355,9 @@ describe('a safety ticket', () => {
     expect(text).not.toContain('x'.repeat(200));
   });
 
-  test('it leads with the filer’s username, as it always has; its link and address are replaced', async () => {
+  test('it leads with the filer’s name; its link and address are replaced', async () => {
     const t = await world();
-    await person(t, 'user_named', 'member');
+    await person(t, 'user_named', 'member', { displayName: 'Kim Lake' });
     await file(
       t,
       'safety',
@@ -357,24 +368,9 @@ describe('a safety ticket', () => {
     const mail = mailed.find((m) => m.subject === 'New safety ticket') as Mail;
     expect(`${mail.text}${mail.html}`).not.toContain('pics.example');
     expect(`${mail.text}${mail.html}`).not.toContain('kim@');
-    expect(mail.text.replace(/ticket:\w+/, 'ticket:<id>')).toMatchInlineSnapshot(`
-      "New support ticket · safety
-
-      From @user_named
-
-      Safety · from a signed-in member
-
-      > Thin ice, see [link] or ask [address]
-
-      Open: /admin/inbox?item=ticket:<id>"
-    `);
-    expect(mail.html.replace(/ticket:\w+/, 'ticket:<id>')).toMatchInlineSnapshot(`
-      "<div style="font-family:system-ui,sans-serif;max-width:560px">
-            <h2 style="margin:0 0 12px">New support ticket · safety</h2>
-            <p style="margin:0 0 8px;white-space:pre-wrap">From @user_named</p><p style="margin:0 0 8px"><strong>Safety</strong> · from a signed-in member</p><blockquote style="margin:0 0 12px;padding:2px 0 2px 12px;border-left:3px solid #c4c9d0;color:#3d434a;white-space:pre-wrap">Thin ice, see [link] or ask [address]</blockquote>
-            <p style="margin:16px 0 0"><a href="/admin/inbox?item=ticket:<id>" style="color:#0b69ff">Open in /admin →</a></p>
-          </div>"
-    `);
+    expect(mail.text).toMatch(/From Kim Lake, [^\n]+\. Safety tickets come to you right away\./);
+    expect(mail.text).toContain('THEIR MESSAGE\n> Thin ice, see [link] or ask [address]');
+    expect(mail.text).toMatch(/\/admin\/inbox\?item=ticket:\w+/);
   });
 });
 
@@ -401,10 +397,8 @@ describe('an emailed safety ticket', () => {
     });
     await runDue(t, NOW);
     const mail = mailed.find((m) => m.subject === 'New safety ticket') as Mail;
-    expect(mail.text.split('\n\n').slice(1, 3)).toEqual([
-      'Safety · by email',
-      '> Ice hut left on the bay',
-    ]);
+    expect(mail.text).toMatch(/By email, [^\n]+\. Safety tickets come to you right away\./);
+    expect(mail.text).toContain('THEIR MESSAGE\n> Ice hut left on the bay');
     expect(`${mail.text}${mail.html}`).not.toContain('sam@');
     expect(`${mail.text}${mail.html}`).not.toContain('From ');
   });
@@ -549,23 +543,19 @@ describe('what the lane email carries', () => {
     await runDue(t, NOW);
     const first = laneMail()[0] as Mail;
     expect(first.subject).toBe('1 new in Support');
-    expect(first.text).toBe(
-      [
-        '1 new in Support',
-        '',
-        '1 bug',
-        '',
-        'Bug · from a signed-in member',
-        '',
-        '> Purple elephant on the dock',
-        '',
-        'Anything else that comes in within the hour arrives together in one email when the hour is up.',
-        '',
-        `Open: ${process.env.WEB_APP_URL ?? ''}${SUPPORT_LANE_PATH}`,
-      ].join('\n'),
-    );
-    expect(first.html).toContain('<strong>Bug</strong> · from a signed-in member');
-    expect(first.html).toContain('>Purple elephant on the dock</blockquote>');
+    const lines = first.text.split('\n');
+    for (const line of [
+      '1 NEW IN SUPPORT',
+      'Anything else that comes in within the hour arrives together in one email when the hour is up.',
+      'BY TOPIC:  1 bug',
+      'BUG · FROM A SIGNED-IN MEMBER',
+      '> Purple elephant on the dock',
+      `Open support: ${process.env.WEB_APP_URL ?? ''}${SUPPORT_LANE_PATH}`,
+    ]) {
+      expect(lines).toContain(line);
+    }
+    expect(first.html).toContain('BUG · FROM A SIGNED-IN MEMBER</p>');
+    expect(first.html).toContain('>Purple elephant on the dock</p>');
   });
 
   test('a window close with five tickets quotes the first three by filing time, then "And 2 more."', async () => {
@@ -581,15 +571,15 @@ describe('what the lane email carries', () => {
     const text = close.text;
     expect(text).toContain('4 other · 1 account');
     const at = (w: string) => text.indexOf(w);
-    expect(at('Other · from a signed-in member')).toBeLessThan(at('> First held'));
-    expect(at('> First held')).toBeLessThan(at('Account · from a signed-in member'));
+    expect(at('Since the last email.')).toBeLessThan(at('OTHER · FROM A SIGNED-IN MEMBER'));
+    expect(at('OTHER · FROM A SIGNED-IN MEMBER')).toBeLessThan(at('> First held'));
+    expect(at('> First held')).toBeLessThan(at('ACCOUNT · FROM A SIGNED-IN MEMBER'));
     expect(at('> Second held')).toBeLessThan(at('> Third held'));
     expect(at('> Third held')).toBeLessThan(at('And 2 more.'));
-    expect(at('And 2 more.')).toBeLessThan(at('Since the last email.'));
     for (const unseen of ['Opening ticket', 'Fourth held', 'Fifth held']) {
       expect(`${text}${close.html}`).not.toContain(unseen);
     }
-    expect(close.html.match(/<blockquote/g)).toHaveLength(3);
+    expect(close.html.match(/FROM A SIGNED-IN MEMBER<\/p>/g)).toHaveLength(3);
     for (const who of ['user_held', 'user_admin', 'user_mod']) {
       expect(`${text}${close.html}`).not.toContain(who);
     }
@@ -749,87 +739,116 @@ describe('the words', () => {
 
   const HOLD =
     'Anything else that comes in within the hour arrives together in one email when the hour is up.';
-  const lines = (blocks: Parameters<typeof renderBlocksText>[0]) =>
-    renderBlocksText(blocks).split('\n\n');
+  /** Every word the email says, as its plain-text part renders it. */
+  const textOf = (email: ReturnType<typeof laneEmail>) =>
+    renderHudText({
+      ...staffEmail(email, { stamp: 'STAMP', webAppUrl: 'https://app.example' }),
+      ref: 'REF',
+    });
   const bug = { category: 'bug' as const, origin: 'member' as const, excerpt: 'It froze' };
   const mailedIn = { category: 'other' as const, origin: 'email' as const, excerpt: 'Hi there' };
 
   test('the first email, a window’s email, and a capped one', () => {
+    const frame = {
+      channel: 'SUPPORT · HOURLY',
+      meta: ['AT MOST HOURLY'],
+      button: { label: 'Open support', path: SUPPORT_LANE_PATH },
+      footer: SUPPORT_LANE_FOOTER,
+    };
     expect(laneEmail({ count: 1, more: false, topics: { bug: 1 }, tickets: [bug] }, true)).toEqual({
+      ...frame,
       subject: '1 new in Support',
-      heading: '1 new in Support',
+      title: '1 new in Support',
       blocks: [
-        { kind: 'paragraph', text: '1 bug' },
-        { kind: 'paragraph', text: '**Bug** · from a signed-in member' },
-        { kind: 'quote', text: 'It froze' },
-        { kind: 'paragraph', text: HOLD },
+        { kind: 'lede', text: HOLD },
+        { kind: 'facts', rows: [{ label: 'By topic', value: '1 bug' }] },
+        { kind: 'quote', label: 'BUG · FROM A SIGNED-IN MEMBER', text: 'It froze' },
       ],
     });
+    // A window's email says since when, at the time the last one went (New York's clock).
+    const since = Date.parse('2026-12-10T15:05:00Z');
     expect(
-      lines(
-        laneEmail(
-          { count: 3, more: false, topics: { bug: 2, other: 1 }, tickets: [bug, mailedIn, bug] },
-          false,
-        ).blocks,
+      laneEmail(
+        { count: 3, more: false, topics: { bug: 2, other: 1 }, tickets: [bug, mailedIn, bug] },
+        false,
+        since,
       ),
-    ).toEqual([
-      '2 bug · 1 other',
-      'Bug · from a signed-in member',
-      '> It froze',
-      'Other · by email',
-      '> Hi there',
-      'Bug · from a signed-in member',
-      '> It froze',
-      'Since the last email.',
-      HOLD,
-    ]);
+    ).toEqual({
+      ...frame,
+      subject: '3 new in Support',
+      title: '3 new in Support',
+      blocks: [
+        { kind: 'lede', text: `Since the last email. ${HOLD}` },
+        {
+          kind: 'facts',
+          rows: [
+            { label: 'By topic', value: '2 bug · 1 other' },
+            { label: 'Since', value: 'The last email, at 10:05 am' },
+          ],
+        },
+        { kind: 'quote', label: 'BUG · FROM A SIGNED-IN MEMBER', text: 'It froze' },
+        { kind: 'quote', label: 'OTHER · BY EMAIL', text: 'Hi there' },
+        { kind: 'quote', label: 'BUG · FROM A SIGNED-IN MEMBER', text: 'It froze' },
+      ],
+    });
+    // The first email of a window has no "Since", even when handed a time.
+    expect(
+      laneEmail({ count: 1, more: false, topics: { bug: 1 }, tickets: [] }, true, since).blocks[1],
+    ).toEqual({ kind: 'facts', rows: [{ label: 'By topic', value: '1 bug' }] });
     expect(
       laneEmail({ count: 202, more: true, topics: { bug: 202 }, tickets: [] }, false).subject,
     ).toBe('200+ new in Support');
     expect(
-      lines(
-        laneEmail({ count: 150, more: true, topics: { bug: 150 }, tickets: [bug, bug, bug] }, false)
-          .blocks,
-      ),
-    ).toEqual([
-      '150 bug',
-      'More than this email counted. The lane has them all.',
-      'Bug · from a signed-in member',
-      '> It froze',
-      'Bug · from a signed-in member',
-      '> It froze',
-      'Bug · from a signed-in member',
-      '> It froze',
-      'And 147+ more.',
-      'Since the last email.',
-      HOLD,
-    ]);
-    expect(laneEmail({ count: 0, more: true, topics: {}, tickets: [] }, false)).toEqual({
-      subject: 'More new in Support than this email counted',
-      heading: 'More new in Support than this email counted',
+      laneEmail({ count: 150, more: true, topics: { bug: 150 }, tickets: [bug, bug, bug] }, false),
+    ).toEqual({
+      ...frame,
+      subject: '150+ new in Support',
+      title: '150+ new in Support',
       blocks: [
-        { kind: 'paragraph', text: 'The lane has them all.' },
-        { kind: 'paragraph', text: 'Since the last email.' },
-        { kind: 'paragraph', text: HOLD },
+        {
+          kind: 'lede',
+          text: `Since the last email. More than this email counted. The lane has them all. ${HOLD}`,
+        },
+        { kind: 'facts', rows: [{ label: 'By topic', value: '150 bug' }] },
+        { kind: 'quote', label: 'BUG · FROM A SIGNED-IN MEMBER', text: 'It froze' },
+        { kind: 'quote', label: 'BUG · FROM A SIGNED-IN MEMBER', text: 'It froze' },
+        { kind: 'quote', label: 'BUG · FROM A SIGNED-IN MEMBER', text: 'It froze' },
+        { kind: 'paragraph', text: 'And 147+ more.' },
       ],
+    });
+    // Having counted none, it names no topic: with no "Since" either, the facts block is left out.
+    expect(laneEmail({ count: 0, more: true, topics: {}, tickets: [bug] }, false)).toEqual({
+      ...frame,
+      subject: 'More new in Support than this email counted',
+      title: 'More new in Support than this email counted',
+      blocks: [{ kind: 'lede', text: `Since the last email. The lane has them all. ${HOLD}` }],
     });
   });
 
   test('a ticket with no words left is said in our voice, not quoted; the rest is counted plainly', () => {
     expect(glimpseBlocks({ ...mailedIn, excerpt: EXCERPT_EMPTY })).toEqual([
-      { kind: 'paragraph', text: '**Other** · by email' },
-      { kind: 'paragraph', text: EXCERPT_EMPTY },
+      { kind: 'paragraph', text: `Other · by email. ${EXCERPT_EMPTY}` },
+    ]);
+    // A safety ticket's glimpse is on the safety rule.
+    expect(glimpseBlocks({ ...bug, category: 'safety' })).toEqual([
+      {
+        kind: 'quote',
+        label: 'SAFETY · FROM A SIGNED-IN MEMBER',
+        text: 'It froze',
+        rule: 'safety',
+      },
     ]);
     expect(andMoreLine(2, false)).toBe('And 2 more.');
     expect(andMoreLine(197, true)).toBe('And 197+ more.');
     // Fewer glimpses than counted, and none past the count.
     expect(
-      lines(laneEmail({ count: 2, more: false, topics: { bug: 2 }, tickets: [bug] }, false).blocks),
+      textOf(laneEmail({ count: 2, more: false, topics: { bug: 2 }, tickets: [bug] }, false)),
     ).toContain('And 1 more.');
     expect(
-      lines(
-        laneEmail({ count: 1, more: false, topics: { bug: 1 }, tickets: [bug, bug] }, true).blocks,
-      ).filter((l) => l === '> It froze'),
+      laneEmail(
+        { count: 1, more: false, topics: { bug: 1 }, tickets: [bug, bug] },
+        true,
+      ).blocks.filter((b) => b.kind === 'quote'),
     ).toHaveLength(1);
   });
 
@@ -847,43 +866,25 @@ describe('the words', () => {
       },
       false,
     );
-    const body = staffMailBody(
-      email.heading,
-      email.blocks,
+    const text = textOf(email);
+    for (const words of [
+      '5 NEW IN SUPPORT',
+      '3 other · 1 account · 1 bug',
+      'BUG · FROM A SIGNED-IN MEMBER',
+      'It froze',
+      'OTHER · BY EMAIL',
+      'Reach me at [address], my photos are at [link]',
+      'Account · from a signed-in member. No text to quote.',
+      'And 2 more.',
       `https://app.example${SUPPORT_LANE_PATH}`,
+    ]) {
+      expect(text).toContain(words);
+    }
+    // In the order the email gives them: the topics, the tickets by filing time, then the rest.
+    const order = ['3 other', 'It froze', '[address]', 'No text to quote.', 'And 2 more.'].map(
+      (w) => text.indexOf(w),
     );
-    expect(body.text).toMatchInlineSnapshot(`
-      "5 new in Support
-
-      3 other · 1 account · 1 bug
-
-      Bug · from a signed-in member
-
-      > It froze
-
-      Other · by email
-
-      > Reach me at [address], my photos are at [link]
-
-      Account · from a signed-in member
-
-      No text to quote.
-
-      And 2 more.
-
-      Since the last email.
-
-      Anything else that comes in within the hour arrives together in one email when the hour is up.
-
-      Open: https://app.example/admin/inbox?lane=support"
-    `);
-    expect(body.html).toMatchInlineSnapshot(`
-      "<div style="font-family:system-ui,sans-serif;max-width:560px">
-            <h2 style="margin:0 0 12px">5 new in Support</h2>
-            <p style="margin:0 0 8px">3 other · 1 account · 1 bug</p><p style="margin:0 0 8px"><strong>Bug</strong> · from a signed-in member</p><blockquote style="margin:0 0 12px;padding:2px 0 2px 12px;border-left:3px solid #c4c9d0;color:#3d434a;white-space:pre-wrap">It froze</blockquote><p style="margin:0 0 8px"><strong>Other</strong> · by email</p><blockquote style="margin:0 0 12px;padding:2px 0 2px 12px;border-left:3px solid #c4c9d0;color:#3d434a;white-space:pre-wrap">Reach me at [address], my photos are at [link]</blockquote><p style="margin:0 0 8px"><strong>Account</strong> · from a signed-in member</p><p style="margin:0 0 8px">No text to quote.</p><p style="margin:0 0 8px">And 2 more.</p><p style="margin:0 0 8px">Since the last email.</p><p style="margin:0 0 8px">Anything else that comes in within the hour arrives together in one email when the hour is up.</p>
-            <p style="margin:16px 0 0"><a href="https://app.example/admin/inbox?lane=support" style="color:#0b69ff">Open in /admin →</a></p>
-          </div>"
-    `);
+    expect(order).toEqual([...order].sort((x, y) => x - y));
   });
 
   test('nothing says the ice is safe', () => {

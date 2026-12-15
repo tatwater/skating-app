@@ -5,19 +5,22 @@
  */
 
 import {
+  EMAIL_REF_PATTERN,
   KNOW_BEFORE_YOU_GO,
   KNOW_BEFORE_YOU_GO_SHA256,
   PRIVACY_NOTICE_SHA256,
   PRIVACY_NOTICE_VERSION,
   TERMS,
   TERMS_SHA256,
-  termsVersionLabel,
+  termsEmailSections,
 } from '@skating/core';
+import { hudStamp } from '@skating/email';
 import { convexTest } from 'convex-test';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { api, internal } from './_generated/api';
 import type { Id } from './_generated/dataModel';
-import { TERMS_COPY_SUBJECT, termsCopyEmail } from './consent';
+import { TERMS_COPY_SUBJECT, termsCopyEmail, termsCopyOf } from './consent';
+import { DEV_HOST } from './lib/deployment';
 import { NOTIFICATION_PREF_DEFAULTS } from './lib/enums';
 import schema from './schema';
 
@@ -412,30 +415,123 @@ describe('fillRecordEmail', () => {
 });
 
 describe('sendTermsCopy', () => {
+  const ZONE = 'America/New_York';
   const send = (t: T, recordId: Id<'consentRecords'>) =>
     t.action(internal.consent.sendTermsCopy, {
       recordId,
       clerkUserId: SUBJECT,
-      copy: termsCopyEmail(TERMS),
+      copy: termsCopyOf(TERMS, RECORDED_AT, ZONE),
     });
+  /** The one request to Resend, its body parsed. */
+  const resendBody = () =>
+    JSON.parse(seen.find((s) => s.url.includes('api.resend.com'))?.body ?? '{}') as {
+      to?: string;
+      subject?: string;
+      html?: string;
+      text?: string;
+      reply_to?: string;
+      tags?: Array<{ name: string; value: string }>;
+    };
+  const sentRows = (t: T) => t.run((ctx) => ctx.db.query('sentEmails').collect());
 
   test('accepted: sent to the record’s address under the record id, and the receipt reads sent', async () => {
     stubFetch({ 'api.resend.com': { status: 200, body: { id: 'em_1' } } });
-    const { t, recordId, record, as } = await world('ada@example.test');
+    const { t, recordId, record, as, profileId } = await world('ada@example.test');
     await send(t, recordId);
     const r = await record();
     expect(r?.copyEmail?.status).toBe('accepted');
     expect(typeof r?.copyEmail?.at).toBe('number');
     const request = seen.find((s) => s.url.includes('api.resend.com'));
     expect(request?.headers['Idempotency-Key']).toBe(recordId);
-    const body = JSON.parse(request?.body ?? '{}') as Record<string, string>;
+    const body = resendBody();
     expect(body).toMatchObject({ to: 'ada@example.test', subject: TERMS_COPY_SUBJECT });
-    expect(body.text).toContain(termsVersionLabel(TERMS));
-    expect(body.text).toContain('1. Gli is not a safety authority');
+    expect(body.text).toContain(`VERSION ${TERMS.version}`);
+    expect(body.text).toContain('01 GLI IS NOT A SAFETY AUTHORITY');
+    // The REF is on the email and on its Resend tags, beside the kind; the send log keeps the same.
+    const ref = body.tags?.find((tag) => tag.name === 'ref')?.value;
+    expect(ref).toMatch(EMAIL_REF_PATTERN);
+    expect(body.tags).toEqual([
+      { name: 'ref', value: ref },
+      { name: 'kind', value: 'terms' },
+    ]);
+    expect(body.text).toContain(`REF ${ref}`);
+    const rows = await sentRows(t);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({
+      kind: 'terms',
+      refCode: ref,
+      profileId,
+      outcome: 'accepted',
+      resendId: 'em_1',
+    });
     expect(await as.query(api.consent.latestTermsReceipt, {})).toEqual({
       email: 'ada@example.test',
       copy: 'sent',
     });
+  });
+
+  test('with email in off, the footer sends the skater to the app and there is no reply-to', async () => {
+    stubFetch({ 'api.resend.com': { status: 200 } });
+    const { t, recordId } = await world('ada@example.test');
+    await send(t, recordId);
+    const body = resendBody();
+    expect(body.reply_to).toBeUndefined();
+    expect(body.text).toContain('Write to us from the app: Settings → Help.');
+  });
+
+  test('with email in on, an answer goes to support and the footer says to reply', async () => {
+    vi.stubEnv('SUPPORT_INBOUND_EMAIL', 'support@example.test');
+    stubFetch({ 'api.resend.com': { status: 200 } });
+    const { t, recordId } = await world('ada@example.test');
+    await send(t, recordId);
+    const body = resendBody();
+    expect(body.reply_to).toBe('support@example.test');
+    expect(body.text).toContain("Reply to this email and we'll be in touch.");
+    expect(body.subject).toBe(TERMS_COPY_SUBJECT);
+  });
+
+  test('a support address that is not one address reads as off: no reply-to, the app footer', async () => {
+    vi.stubEnv('SUPPORT_INBOUND_EMAIL', 'not an address');
+    stubFetch({ 'api.resend.com': { status: 200 } });
+    const { t, recordId, record } = await world('ada@example.test');
+    await send(t, recordId);
+    const body = resendBody();
+    expect(body.reply_to).toBeUndefined();
+    expect(body.text).toContain('Write to us from the app: Settings → Help.');
+    expect((await record())?.copyEmail?.status).toBe('accepted');
+  });
+
+  test('on dev: the subject says [DEV], the banner shows, and the reply-to takes its +dev form', async () => {
+    vi.stubEnv('CONVEX_CLOUD_URL', `https://${DEV_HOST}`);
+    vi.stubEnv('SUPPORT_INBOUND_EMAIL', 'support@example.test');
+    stubFetch({ 'api.resend.com': { status: 200 } });
+    const { t, recordId } = await world('ada@example.test');
+    await send(t, recordId);
+    const body = resendBody();
+    expect(body.subject).toBe(`[DEV] ${TERMS_COPY_SUBJECT}`);
+    expect(body.reply_to).toBe('support+dev@example.test');
+    expect(body.text).toContain('Test mail from the dev app.');
+  });
+
+  test('a copy queued before the HUD (rendered subject, html, text) still goes, as rendered and untagged', async () => {
+    stubFetch({ 'api.resend.com': { status: 200 } });
+    const { t, recordId, record } = await world('ada@example.test');
+    const legacy = {
+      subject: 'Your copy of the Gli Terms of Use',
+      html: '<p>old</p>',
+      text: 'old',
+    };
+    await t.action(internal.consent.sendTermsCopy, {
+      recordId,
+      clerkUserId: SUBJECT,
+      copy: legacy,
+    });
+    const body = resendBody();
+    expect(body).toMatchObject({ to: 'ada@example.test', ...legacy });
+    expect(body.tags).toBeUndefined();
+    expect((await record())?.copyEmail?.status).toBe('accepted');
+    // No REF was minted, so no send-log row.
+    expect(await sentRows(t)).toEqual([]);
   });
 
   test('a definite refusal is rejected (not_sent); a lost answer is unknown (sent: it may have gone)', async () => {
@@ -448,6 +544,11 @@ describe('sendTermsCopy', () => {
       await send(t, recordId);
       expect((await record())?.copyEmail?.status).toBe(outcome);
       expect((await as.query(api.consent.latestTermsReceipt, {}))?.copy).toBe(copy);
+      // The send log files the same answer, with no Resend id.
+      const rows = await sentRows(t);
+      expect(rows.map((row) => [row.kind, row.outcome, row.resendId])).toEqual([
+        ['terms', outcome, undefined],
+      ]);
     }
   });
 
@@ -494,6 +595,8 @@ describe('sendTermsCopy', () => {
         email: null,
         copy: 'not_sent',
       });
+      // Nothing went, so nothing is logged as sent.
+      expect(await sentRows(t)).toEqual([]);
     }
   });
 
@@ -505,8 +608,14 @@ describe('sendTermsCopy', () => {
     seen.length = 0;
     await send(t, recordId);
     expect(seen).toEqual([]);
-    await t.mutation(internal.consent.setCopyOutcome, { recordId, status: 'rejected' });
+    await t.mutation(internal.consent.setCopyOutcome, {
+      recordId,
+      status: 'rejected',
+      sent: { refCode: 'ABCD-1234', outcome: 'rejected' },
+    });
     expect((await record())?.copyEmail).toEqual(settled?.copyEmail);
+    // The settled record writes no second send-log row.
+    expect(await sentRows(t)).toHaveLength(1);
     await t.run((ctx) => ctx.db.delete(recordId));
     await expect(send(t, recordId)).resolves.toBeNull();
   });
@@ -523,26 +632,55 @@ describe('sendTermsCopy', () => {
     expect((await record())?.identity.email).toBe('ada@example.test');
   });
 
-  test('the copy is the terms with their version line and no times', () => {
-    const { subject, html, text } = termsCopyEmail(TERMS);
-    expect(subject).toBe(TERMS_COPY_SUBJECT);
-    expect(text.split('\n\n')[1]).toBe(termsVersionLabel(TERMS));
-    expect(html).toContain(
-      '<strong>It does not tell you whether ice is safe, and it never will.</strong>',
-    );
-    // No clock: nothing in the copy looks like a time of day.
-    expect(text).not.toMatch(/\b\d{1,2}:\d{2}\b/);
+  test('a record with no profile still logs its send, with no profile on the row', async () => {
+    const { t, recordId } = await world('ada@example.test');
+    await t.run((ctx) => ctx.db.patch(recordId, { profileId: undefined }));
+    await t.mutation(internal.consent.setCopyOutcome, {
+      recordId,
+      status: 'accepted',
+      sent: { refCode: 'ABCD-1234', outcome: 'accepted', resendId: 'em_9' },
+    });
+    const rows = await sentRows(t);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ kind: 'terms', refCode: 'ABCD-1234', resendId: 'em_9' });
+    expect(rows[0]?.profileId).toBeUndefined();
   });
 
-  test('the copy rides in the job’s arguments: three strings, kilobytes, no arrays', () => {
-    const copy = termsCopyEmail(TERMS);
+  test('the copy is the terms with their version on the meta line, stamped with the acceptance in the skater’s zone', () => {
+    const content = termsCopyEmail(termsCopyOf(TERMS, RECORDED_AT, 'America/Los_Angeles'), false);
+    expect(content.subject).toBe(TERMS_COPY_SUBJECT);
+    expect(content.meta).toEqual([
+      hudStamp(RECORDED_AT, 'America/Los_Angeles'),
+      `VERSION ${TERMS.version}`,
+    ]);
+    expect(content.meta[0]).toMatch(/PST$/);
+    const terms = content.blocks.find((b) => b.kind === 'terms');
+    expect(terms).toEqual({ kind: 'terms', sections: termsEmailSections(TERMS) });
+    // The words carry no clock: the only time is the stamp, the acceptance's.
+    expect(JSON.stringify(terms)).not.toMatch(/\b\d{1,2}:\d{2}\b/);
+    // A zone the runtime doesn't know stamps in the pilot default.
+    const unknown = termsCopyEmail(termsCopyOf(TERMS, RECORDED_AT, 'Mars/Olympus'), true);
+    expect(unknown.meta[0]).toBe(hudStamp(RECORDED_AT, 'America/New_York'));
+    expect(unknown.footer.text).toContain('Reply to this email');
+  });
+
+  test('the copy rides in the job’s arguments: the words fixed at acceptance, kilobytes, arrays far under the cap', () => {
+    const copy = termsCopyOf(TERMS, RECORDED_AT, ZONE);
+    expect(copy).toMatchObject({ version: TERMS.version, acceptedAt: RECORDED_AT, timeZone: ZONE });
+    expect(termsCopyOf(TERMS, RECORDED_AT)).not.toHaveProperty('timeZone');
     const bytes = new TextEncoder().encode(JSON.stringify(copy)).length;
-    // About 9 KB today (HTML and text, ~600 words). A scheduled job's arguments are stored as a
-    // document, whose limit is 1 MiB: a bound of 64 KiB leaves the terms room to grow sevenfold before
-    // this asks for a look, and no array means the 8,192-item cap never applies.
+    // A few KB today. A scheduled job's arguments are stored as a document, whose limit is 1 MiB: a
+    // bound of 64 KiB leaves the terms room to grow before this asks for a look, and every array (the
+    // sections, each section's runs, each list's items) stays far below Convex's 8,192-item cap.
     expect(bytes).toBeGreaterThan(1024);
     expect(bytes).toBeLessThan(64 * 1024);
-    expect(Object.values(copy).every((part) => typeof part === 'string')).toBe(true);
+    expect(copy.sections.length).toBeLessThan(100);
+    for (const section of copy.sections) {
+      expect(section.runs.length).toBeLessThan(100);
+      for (const run of section.runs) {
+        if (run.kind === 'list') expect(run.items.length).toBeLessThan(100);
+      }
+    }
   });
 
   test('terms changed by a deployment before the send: the accepted words are what goes out', async () => {
@@ -592,14 +730,16 @@ describe('sendTermsCopy', () => {
 
       // The first skater gets the words they accepted, exactly — never the deployment's.
       const mine = sentTo('new_skater@example.test');
-      expect(mine.text).toBe(termsCopyEmail(accepted).text);
-      expect(mine.html).toBe(termsCopyEmail(accepted).html);
-      expect(mine.text).toContain(termsVersionLabel(accepted));
-      expect(mine.text).toContain('1. Gli is not a safety authority');
-      expect(mine.text).not.toContain('Edited after you accepted');
-      expect(mine.text).not.toContain(termsVersionLabel(edited));
+      expect(mine.text).toContain(`VERSION ${accepted.version}`);
+      expect(mine.text).toContain('01 GLI IS NOT A SAFETY AUTHORITY');
+      expect(mine.html).toContain('Gli is not a safety authority');
+      expect(mine.text).not.toContain('EDITED AFTER YOU ACCEPTED');
+      expect(mine.html).not.toContain('Edited after you accepted');
+      expect(mine.text).not.toContain(`VERSION ${edited.version}`);
       // The second gets the new ones: the swap reached the server's code.
-      expect(sentTo('bea_later@example.test').text).toBe(termsCopyEmail(edited).text);
+      const theirs = sentTo('bea_later@example.test');
+      expect(theirs.text).toContain('01 EDITED AFTER YOU ACCEPTED');
+      expect(theirs.text).toContain(`VERSION ${edited.version}`);
       expect((await t.run((ctx) => ctx.db.get(recordId)))?.copyEmail?.status).toBe('accepted');
     } finally {
       vi.useRealTimers();

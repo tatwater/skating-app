@@ -17,6 +17,10 @@
  * - **`staffMail({ day })`** — the *To staff* tab (N6 (b)): the staff email records of the 30 days
  *   ending with `day` (`staffEmails.by_sent`, newest first, at most {@link STAFF_MAIL_LISTED} + 1).
  *   Kind, time, counts, a reference: never a body, an address or a name. Rare rows; not paced.
+ * - **`lookupEmailRef({ code })`** — the REF box (B08, D443): a pasted REF to its row on either send
+ *   log (`sentEmails` / `staffEmails`, `by_ref_code`, a few rows each at most). Kind, time, outcome
+ *   or counts, Resend's id, the person's profile id for a link: never a body, a subject or an
+ *   address. A code that can't be a REF answers `code: null`, never a throw.
  * - **`sendTest()`** — *Send a test to me* (N5 (a)): `machinery.notifications` (admin-only). Refused,
  *   thrown, one sentence each (a toast): within core's `TEST_SEND_COOLDOWN_MS` of the presser's own
  *   last press ({@link TEST_SENT_RECENTLY}); the presser with no live phone and no address on file
@@ -40,14 +44,26 @@
 import {
   CRON_KILLED_AFTER_MS,
   callerNow,
+  EMAIL_REF_PATTERN,
   MACHINERY_READ_AHEAD_MS,
   MACHINERY_READ_SLACK_MS,
+  mintRefCode,
   NOTIFICATION_DAY_WRITERS,
   NOTIFICATION_RECEIPT_DELAY_MS,
+  normalizeRefCode,
+  SENT_EMAIL_KINDS,
+  SENT_EMAIL_OUTCOMES,
   STAFF_EMAIL_KINDS,
   STAFF_EMAIL_SENT_TO,
   TEST_SEND_COOLDOWN_MS,
 } from '@skating/core';
+import {
+  hudStamp,
+  STAFF_TIME_ZONE,
+  type StaffContent,
+  staffEmail,
+  TEST_FOOTER,
+} from '@skating/email';
 import { ConvexError, v } from 'convex/values';
 import { internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
@@ -69,8 +85,8 @@ import {
   isDeviceNotRegistered,
   sendExpoPush,
 } from './lib/expoPush';
+import { renderForSend, sendRendered } from './lib/hudMail';
 import { dayTotalsOf, notificationDayOf } from './lib/notificationDays';
-import { sendEmail } from './lib/resend';
 import { recordStaffEmail, staffEmailCount } from './lib/staffEmails';
 import { literals } from './lib/validators';
 import { atSupportAddress, SUPPORT_ADDRESS_SKIPPED_LOG } from './operatorAlerts';
@@ -277,6 +293,107 @@ export const staffMail = query({
   },
 });
 
+/**
+ * **One staff record by its id** (B08): what *To staff* shows for a record it was asked to open
+ * outside its list — older than its 30 days (staff mail is kept core's `STAFF_EMAIL_KEEP_DAYS`) or
+ * past its newest 100, as the REF box finds them. An id that isn't one, or a record pruned since,
+ * is `null`.
+ */
+export const staffMailRecord = query({
+  args: { id: v.string() },
+  returns: v.union(staffEmailView, v.null()),
+  handler: async (ctx, { id }) => {
+    await requireCapability(ctx, 'machinery.read');
+    const key = ctx.db.normalizeId('staffEmails', id);
+    const row = key === null ? null : await ctx.db.get(key);
+    return row === null ? null : staffEmailViewOf(row);
+  },
+});
+
+// ── Find an email by its REF (B08, D443) ─────────────────────────────────────────────
+
+/**
+ * Rows each log is read for one REF at most. A REF is four random bytes, so a code holds zero
+ * rows or one; the cap only bounds a clash (core's `emailRef`: the lookup answers every row).
+ */
+export const REF_MATCHES_READ = 5;
+/** Longer than any REF a person could paste, with its "REF" and spaces: not read as one. */
+const REF_INPUT_MAX = 40;
+
+/** A REF found on a person's send log: the kind, when, what Resend said, and whose page. */
+export const refPersonMatchView = v.object({
+  log: v.literal('person'),
+  id: v.id('sentEmails'),
+  kind: literals(SENT_EMAIL_KINDS),
+  sentAt: v.number(),
+  outcome: literals(SENT_EMAIL_OUTCOMES),
+  /** Resend's id, when it accepted the email. */
+  resendId: v.union(v.string(), v.null()),
+  /** The person's console page, by profile id; `null` when the row has none or the account is gone. */
+  profileId: v.union(v.id('profiles'), v.null()),
+});
+
+/** A REF found on the staff log: its *To staff* record, as that tab draws it. */
+export const refStaffMatchView = v.object({ log: v.literal('staff'), ...staffEmailView.fields });
+
+/**
+ * `lookupEmailRef`'s answer: the code as read (`null` when what was typed can't be a REF — a search
+ * box, so never a throw) and every row holding it, newest first. Never a body, a subject, an address
+ * or a name: neither log holds one.
+ */
+export const emailRefLookupView = v.object({
+  code: v.union(v.string(), v.null()),
+  matches: v.array(v.union(refPersonMatchView, refStaffMatchView)),
+});
+
+/** A person's row's profile, if the account is still there (a deleted one is a tombstone). */
+async function liveProfileOf(
+  ctx: QueryCtx,
+  profileId: Id<'profiles'> | undefined,
+): Promise<Id<'profiles'> | null> {
+  if (profileId === undefined) return null;
+  const profile = await ctx.db.get(profileId);
+  return profile === null || profile.status === 'deleted' ? null : profile._id;
+}
+
+/**
+ * **The REF box** (Machinery › Notifications): an email's REF, as pasted off a forwarded email or
+ * a screenshot (core's `normalizeRefCode` forgives case, spaces, the dash and a leading "REF"), to
+ * its row on either send log — one `eq` on each log's `by_ref_code`, a few rows each at most.
+ * `machinery.read`, as every read on the page: admins only.
+ */
+export const lookupEmailRef = query({
+  args: { code: v.string() },
+  returns: emailRefLookupView,
+  handler: async (ctx, args) => {
+    await requireCapability(ctx, 'machinery.read');
+    const code = args.code.length > REF_INPUT_MAX ? null : normalizeRefCode(args.code);
+    if (code === null) return { code: null, matches: [] };
+    const sent = await ctx.db
+      .query('sentEmails')
+      .withIndex('by_ref_code', (q) => q.eq('refCode', code))
+      .take(REF_MATCHES_READ);
+    // `refCode` is optional on the staff log; an `eq` on a code matches no row without one.
+    const staff = await ctx.db
+      .query('staffEmails')
+      .withIndex('by_ref_code', (q) => q.eq('refCode', code))
+      .take(REF_MATCHES_READ);
+    const people = await Promise.all(
+      sent.map(async (row) => ({
+        log: 'person' as const,
+        id: row._id,
+        kind: row.kind,
+        sentAt: row.sentAt,
+        outcome: row.outcome,
+        resendId: row.resendId ?? null,
+        profileId: await liveProfileOf(ctx, row.profileId),
+      })),
+    );
+    const toStaff = staff.map((row) => ({ log: 'staff' as const, ...staffEmailViewOf(row) }));
+    return { code, matches: [...people, ...toStaff].sort((a, b) => b.sentAt - a.sentAt) };
+  },
+});
+
 // ── Send a test to me (N5 (a), D389) ─────────────────────────────────────────────────
 
 /**
@@ -316,15 +433,26 @@ async function liveTokensOf(ctx: QueryCtx, userId: Id<'profiles'>) {
  * be sent. The push names the channel it proves; so does the email.
  */
 export const TEST_PUSH = { title: 'A test from Gli', body: 'If this reached you, push works.' };
-export const TEST_EMAIL = {
-  subject: 'A test from Gli',
-  text: 'If this reached you, email works.\n\nYou sent this from the console, under Machinery, Notifications.',
-  html: `<div style="font-family:system-ui,sans-serif;max-width:520px">
-      <h2 style="margin:0 0 12px">A test from Gli</h2>
-      <p style="margin:0 0 8px">If this reached you, email works.</p>
-      <p style="margin:0;color:#666">You sent this from the console, under Machinery, Notifications.</p>
-    </div>`,
-};
+/** The test email (B08): the staff frame, naming who pressed it. */
+export function testEmail(presser: string): StaffContent {
+  return {
+    subject: 'A test from Gli',
+    channel: 'TEST',
+    meta: ['EMAIL'],
+    title: 'A test from Gli',
+    blocks: [
+      { kind: 'lede', text: 'If this reached you, email works.' },
+      {
+        kind: 'facts',
+        rows: [
+          { label: 'Sent by', value: presser },
+          { label: 'From', value: 'Machinery › Notifications › Send test' },
+        ],
+      },
+    ],
+    footer: TEST_FOOTER,
+  };
+}
 
 export const sendTest = mutation({
   args: {},
@@ -387,17 +515,19 @@ export const testTargets = internalQuery({
     tokens: v.array(v.object({ tokenId: v.id('pushTokens'), token: v.string() })),
     email: v.union(v.string(), v.null()),
     clerkUserId: v.union(v.string(), v.null()),
+    name: v.string(),
   }),
   handler: async (ctx, { userId }) => {
     const profile = await ctx.db.get(userId);
     if (profile?.status !== 'active' || profile.deletionRequestedAt !== undefined) {
-      return { tokens: [], email: null, clerkUserId: null };
+      return { tokens: [], email: null, clerkUserId: null, name: '' };
     }
     const tokens = await liveTokensOf(ctx, userId);
     return {
       tokens: tokens.map((t) => ({ tokenId: t._id, token: t.token })),
       email: profile.email && profile.email.length > 0 ? profile.email : null,
       clerkUserId: profile.clerkUserId,
+      name: profile.displayName,
     };
   },
 });
@@ -410,6 +540,7 @@ export const deliverTest = internalAction({
     let accepted = 0;
     let pushes = 0;
     let pushesOk = 0;
+    const refCode = mintRefCode();
     try {
       const target = await ctx.runQuery(internal.machineryNotifications.testTargets, { userId });
       const sentAt = Date.now();
@@ -471,15 +602,21 @@ export const deliverTest = internalAction({
       }
       if (to) {
         recipients = 1;
-        const sent = await sendEmail({
+        const mail = await renderForSend(
+          staffEmail(testEmail(target.name), {
+            stamp: hudStamp(Date.now(), STAFF_TIME_ZONE),
+            webAppUrl: process.env.WEB_APP_URL ?? '',
+          }),
+          refCode,
+        );
+        const sent = await sendRendered(mail, {
           to,
-          subject: TEST_EMAIL.subject,
-          html: TEST_EMAIL.html,
-          text: TEST_EMAIL.text,
           context: 'test notification',
+          refCode,
+          kind: 'test',
           meter: ctx,
         });
-        if (sent) accepted = 1;
+        if (sent.kind === 'accepted') accepted = 1;
       }
     } finally {
       // Whatever happened above, the record stops reading as sending.
@@ -489,6 +626,7 @@ export const deliverTest = internalAction({
         accepted,
         pushes,
         pushesOk,
+        ...(recipients > 0 ? { refCode } : {}),
       });
     }
     return null;
@@ -503,12 +641,17 @@ export const finishTest = internalMutation({
     accepted: v.number(),
     pushes: v.number(),
     pushesOk: v.number(),
+    // The email's REF (B08), when an email went: optional so a send in flight at the deploy finishes.
+    refCode: v.optional(v.string()),
   },
   returns: v.null(),
   handler: async (ctx, args) => {
     const row = await ctx.db.get(args.mailId);
     if (row?.kind !== 'test' || row.pending !== true) return null;
     await ctx.db.patch(args.mailId, {
+      ...(args.refCode !== undefined && EMAIL_REF_PATTERN.test(args.refCode)
+        ? { refCode: args.refCode }
+        : {}),
       recipients: staffEmailCount(args.recipients),
       accepted: staffEmailCount(args.accepted),
       pushes: staffEmailCount(args.pushes),

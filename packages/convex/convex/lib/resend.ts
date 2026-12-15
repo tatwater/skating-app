@@ -32,6 +32,33 @@ function retryAfterMs(res: Response): number {
   return Math.min(ms, RETRY_AFTER_MAX_MS);
 }
 
+/**
+ * Resend's id for an accepted email, from its answer's body (`{ "id": "…" }`) — or `null` when the
+ * body isn't that shape. Never throws: the email has gone, and its id is only a convenience.
+ */
+async function resendIdOf(res: Response): Promise<string | null> {
+  // The send's own timeout ended with the headers: a 2xx whose body stalls is still accepted, so
+  // the id is waited for only briefly, never for the rest of the action's time.
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    const body: unknown = await Promise.race([
+      res.json(),
+      new Promise<null>((resolve) => {
+        timer = setTimeout(() => resolve(null), ID_READ_TIMEOUT_MS);
+      }),
+    ]);
+    const id = (body as { id?: unknown } | null)?.id;
+    return typeof id === 'string' && id.length > 0 && id.length <= 100 ? id : null;
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** How long an accepted send waits for Resend's id in the body before going on without it. */
+export const ID_READ_TIMEOUT_MS = 2_000;
+
 export function escapeHtml(s: string): string {
   return s
     .replace(/&/g, '&amp;')
@@ -44,7 +71,8 @@ export function escapeHtml(s: string): string {
  * **What became of one send, three ways** (B01-5f, Greptile on #175): a caller that records the result
  * where a person reads it must not turn an uncertain answer into a certain one, in either direction.
  *
- * - `accepted`: Resend answered 2xx — it took the email (its body, the email's id, is not needed).
+ * - `accepted`: Resend answered 2xx — it took the email. `id` is Resend's id for it, when the answer
+ *   carried one: the send log keeps it (B08, D443), so an email can be found in Resend's own log.
  * - `rejected`: **definitely not sent** — the request never left (no key, no sender, no address), or
  *   Resend answered a 4xx other than 409: a validation, auth, permission or missing-field refusal
  *   (`400`, `401`, `403`, `404`, `405`, `422`), or `429` (rate limit or quota: the request was refused,
@@ -56,14 +84,14 @@ export function escapeHtml(s: string): string {
  *   body — either way the email may have gone).
  */
 export type SendOutcome =
-  | { kind: 'accepted' }
+  | { kind: 'accepted'; id?: string }
   | { kind: 'rejected'; code: 'unconfigured' | 'refused4xx' | 'rateLimited' }
   | { kind: 'unknown'; code: 'threw' | 'timeout' | 'server5xx' | 'conflict409' };
 
 /** How long one request to Resend may take before its answer is treated as lost. */
 export const SEND_TIMEOUT_MS = 20_000;
 
-type SendOptions = {
+export type SendOptions = {
   to: string;
   subject: string;
   html: string;
@@ -99,6 +127,12 @@ type SendOptions = {
    */
   idempotencyKey?: string;
   /**
+   * Resend's tags (B08, D443): the email's REF and its kind, so Resend's log can be searched by the
+   * code on the email. Each name and value is ASCII letters, digits, `_` and `-` only (Resend's rule);
+   * `lib/hudMail` builds them.
+   */
+  tags?: ReadonlyArray<{ name: string; value: string }>;
+  /**
    * The sending action's context, for the Cost Ledger's Resend meter (B01-8f): every email Resend
    * accepts is counted once (`lib/apiMeter.ts`' `meterResend`), so no send goes unmetered. Required
    * on purpose — a send can't forget it.
@@ -130,6 +164,7 @@ export async function sendEmailOutcome(opts: SendOptions): Promise<SendOutcome> 
     text: opts.text,
     ...(opts.headers ? { headers: opts.headers } : {}),
     ...(opts.replyTo ? { reply_to: opts.replyTo } : {}),
+    ...(opts.tags && opts.tags.length > 0 ? { tags: opts.tags } : {}),
   });
   try {
     for (let attempt = 0; ; attempt++) {
@@ -152,7 +187,8 @@ export async function sendEmailOutcome(opts: SendOptions): Promise<SendOutcome> 
       }
       if (res.ok) {
         await meterResend(opts.meter);
-        return { kind: 'accepted' };
+        const id = await resendIdOf(res);
+        return id === null ? { kind: 'accepted' } : { kind: 'accepted', id };
       }
       if (res.status === 429 && attempt < RATE_LIMIT_RETRIES) {
         await new Promise((resolve) => setTimeout(resolve, retryAfterMs(res)));

@@ -7,17 +7,20 @@
  * No test reaches a provider: `fetch` is stubbed (Resend and Clerk fakes; anything else throws).
  */
 
-import type { StaffEmailKind } from '@skating/core';
+import { EMAIL_REF_PATTERN, type StaffEmailKind } from '@skating/core';
+import { STAFF_FOOTER, type StaffContent } from '@skating/email';
 import { convexTest } from 'convex-test';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { api, internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
 import type { ActionCtx } from './_generated/server';
 import { retryOrPage } from './clerkAdmin';
+import { DEV_HOST } from './lib/deployment';
 import { reclaimExportBlob } from './lib/exportBundles';
 import {
   BROADCAST_TO_OPERATOR_LOG,
   STAFF_MAIL_UNRECORDED_LOG,
+  staffContentOf,
   unaddressedLog,
 } from './operatorAlerts';
 import schema from './schema';
@@ -82,7 +85,14 @@ async function seedPerson(
 
 // ── The fake providers ──────────────────────────────────────────────────────────────────────────
 
-const mailed: { to: string; subject: string }[] = [];
+type Mailed = {
+  to: string;
+  subject: string;
+  html?: string;
+  text?: string;
+  tags?: Array<{ name: string; value: string }>;
+};
+const mailed: Mailed[] = [];
 /** Resend's answer to every send. */
 let resendStatus = 200;
 /** Clerk's address per subject; absent ⇒ 404. */
@@ -104,7 +114,7 @@ beforeEach(() => {
     vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
       const url = String(input instanceof Request ? input.url : input);
       if (url.startsWith('https://api.resend.com/')) {
-        mailed.push(JSON.parse(String(init?.body)) as { to: string; subject: string });
+        mailed.push(JSON.parse(String(init?.body)) as Mailed);
         return new Response('{}', { status: resendStatus });
       }
       if (url.startsWith('https://api.clerk.com/v1/users/')) {
@@ -362,14 +372,166 @@ describe('operatorAlerts.broadcastToStaff', () => {
   });
 });
 
+// ── The HUD frame and its REF (B08) ─────────────────────────────────────────────────────────────
+
+const hud: StaffContent = {
+  subject: 'A thing to look at',
+  channel: 'TEST CHANNEL',
+  meta: ['LANE: PRIORITY'],
+  title: 'A thing to look at',
+  blocks: [{ kind: 'lede', text: 'Its first words.' }],
+  button: { label: 'Open the inbox', path: '/admin/inbox' },
+};
+
+/** The `ref` tag Resend was sent with this email. */
+const refTag = (m: Mailed | undefined) => m?.tags?.find((tag) => tag.name === 'ref')?.value;
+
+describe('the HUD frame and its REF (B08)', () => {
+  test('send: the staff frame, one REF on the email, its Resend tags and the record', async () => {
+    vi.stubEnv('WEB_APP_URL', 'https://app.example.test/');
+    const t = harness();
+    await t.action(internal.operatorAlerts.send, { hud, kind: 'safetyFlag', ref: 'flag:abc' });
+    expect(mailed).toHaveLength(1);
+    const [m] = mailed;
+    expect(m?.subject).toBe('A thing to look at');
+    const ref = refTag(m);
+    expect(ref).toMatch(EMAIL_REF_PATTERN);
+    expect(m?.tags).toEqual([
+      { name: 'ref', value: ref },
+      { name: 'kind', value: 'safetyFlag' },
+    ]);
+    // The channel under STAFF, the REF then the New York time then the content's meta, its words,
+    // its button under the web app, and the staff footer.
+    expect(m?.text).toContain('GLI · STAFF / TEST CHANNEL');
+    expect(m?.text).toMatch(new RegExp(`REF ${ref} · 10 DEC 2026 · 10:00 EST · LANE: PRIORITY`));
+    expect(m?.text).toContain('Its first words.');
+    expect(m?.text).toContain('Open the inbox: https://app.example.test/admin/inbox');
+    expect(m?.text).toContain(STAFF_FOOTER);
+    expect(m?.html).toContain('href="https://app.example.test/admin/inbox"');
+    expect(m?.subject).not.toContain('[DEV]');
+    expect(await records(t)).toMatchObject([{ kind: 'safetyFlag', ref: 'flag:abc', refCode: ref }]);
+  });
+
+  test('broadcastToStaff: one email for the whole fan-out, so one REF on every copy and the record', async () => {
+    const t = harness();
+    await seedPerson(t, 'user_admin1', 'admin');
+    await seedPerson(t, 'user_mod', 'moderator');
+    clerkAddresses = { user_admin1: 'a1@example.test', user_mod: 'mod@example.test' };
+    await t.action(internal.operatorAlerts.broadcastToStaff, { hud, kind: 'supportDigest' });
+    expect(mailed).toHaveLength(2);
+    const refs = new Set(mailed.map(refTag));
+    expect(refs.size).toBe(1);
+    const [ref] = [...refs];
+    expect(ref).toMatch(EMAIL_REF_PATTERN);
+    expect(mailed[0]?.html).toBe(mailed[1]?.html);
+    expect(await records(t)).toMatchObject([
+      { kind: 'supportDigest', recipients: 2, accepted: 2, refCode: ref },
+    ]);
+  });
+
+  test('the operator fallback of a broadcast carries the same frame and its REF', async () => {
+    const t = harness();
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    await t.action(internal.operatorAlerts.broadcastToStaff, { hud, kind: 'inboundCapped' });
+    expect(mailed.map((m) => m.to)).toEqual(['founder@example.test']);
+    const ref = refTag(mailed[0]);
+    expect(ref).toMatch(EMAIL_REF_PATTERN);
+    expect(await records(t)).toMatchObject([{ sentTo: 'operator', refCode: ref }]);
+  });
+
+  test('on dev: [DEV] on the subject and the dev banner; off dev neither', async () => {
+    vi.stubEnv('CONVEX_CLOUD_URL', `https://${DEV_HOST}`);
+    vi.stubEnv('WEB_APP_URL', 'https://dev-app.example.test');
+    const t = harness();
+    await t.action(internal.operatorAlerts.send, { hud, kind: 'safetyFlag' });
+    expect(mailed[0]?.subject).toBe('[DEV] A thing to look at');
+    expect(mailed[0]?.text).toContain('▲ DEV ENVIRONMENT · dev-app.example.test');
+    expect(mailed[0]?.text).toContain('GLI · DEV · DEV-APP.EXAMPLE.TEST · END OF MESSAGE');
+    // A look-alike host is not dev.
+    mailed.length = 0;
+    vi.stubEnv('CONVEX_CLOUD_URL', 'https://agile-bee-3970.convex.cloud');
+    await t.action(internal.operatorAlerts.send, { hud, kind: 'safetyFlag' });
+    expect(mailed[0]?.subject).toBe('A thing to look at');
+    expect(mailed[0]?.text).not.toContain('DEV ENVIRONMENT');
+  });
+
+  test('a send with no kind is tagged unrecorded, and still goes', async () => {
+    const t = harness();
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    await t.action(internal.operatorAlerts.send, { hud });
+    expect(mailed[0]?.tags?.find((tag) => tag.name === 'kind')?.value).toBe('unrecorded');
+  });
+
+  test('the legacy arguments still send, in the new frame: lines verbatim, blocks unmarked, the old link', async () => {
+    const t = harness();
+    vi.stubEnv('WEB_APP_URL', 'https://app.example.test');
+    await t.action(internal.operatorAlerts.broadcastToStaff, {
+      subject: 'Old subject',
+      heading: 'Old heading',
+      lines: ['A **stranger’s** words, as typed.'],
+      blocks: [{ kind: 'paragraph', text: 'Press **Start**' }],
+      deepLinkPath: '/admin/seasons',
+      kind: 'seasonWatch',
+    });
+    const [m] = mailed;
+    expect(m?.subject).toBe('Old subject');
+    expect(m?.text).toContain('OLD HEADING');
+    expect(m?.text).toContain('A **stranger’s** words, as typed.');
+    expect(m?.text).toContain('Press Start');
+    expect(m?.text).toContain('Open in the console: https://app.example.test/admin/seasons');
+    expect(refTag(m)).toMatch(EMAIL_REF_PATTERN);
+  });
+
+  test('staffContentOf: the hud when there is one, else the old arguments read into the frame', () => {
+    expect(staffContentOf({ hud, subject: 'ignored' })).toBe(hud);
+    expect(
+      staffContentOf({
+        subject: 'S',
+        heading: 'H',
+        lines: ['l1'],
+        blocks: [{ kind: 'list', items: ['`a`'] }],
+        deepLinkPath: '/admin/people',
+      }),
+    ).toEqual({
+      subject: 'S',
+      channel: 'ALERT',
+      title: 'H',
+      blocks: [
+        { kind: 'paragraph', text: 'l1' },
+        { kind: 'list', items: ['a'] },
+      ],
+      button: { label: 'Open in the console', path: '/admin/people' },
+    });
+    // Nothing but a subject: it titles the email; nothing at all still makes one.
+    expect(staffContentOf({ subject: 'Only' })).toMatchObject({ title: 'Only', subject: 'Only' });
+    expect(staffContentOf({})).toEqual({
+      subject: 'An alert from the console',
+      channel: 'ALERT',
+      title: 'An alert from the console',
+      blocks: [],
+      button: { label: 'Open in the console', path: '/admin' },
+    });
+  });
+
+  test('the record keeps a REF only when it is one', async () => {
+    const t = harness();
+    const base = { kind: 'safetyFlag' as const, sentAt: NOW, recipients: 1, accepted: 1 };
+    const good = await t.mutation(internal.staffEmails.record, { ...base, refCode: 'ABCD-0123' });
+    const lower = await t.mutation(internal.staffEmails.record, { ...base, refCode: 'abcd-0123' });
+    const none = await t.mutation(internal.staffEmails.record, base);
+    const row = (id: Id<'staffEmails'>) => t.run((ctx) => ctx.db.get(id));
+    expect((await row(good))?.refCode).toBe('ABCD-0123');
+    expect((await row(lower))?.refCode).toBeUndefined();
+    expect((await row(none))?.refCode).toBeUndefined();
+  });
+});
+
 // ── The call sites ──────────────────────────────────────────────────────────────────────────────
 
 type ScheduledSend = {
   kind?: StaffEmailKind;
   ref?: string;
-  subject: string;
-  heading: string;
-  deepLinkPath: string;
+  hud?: StaffContent;
 };
 const scheduledSends = async (t: T): Promise<ScheduledSend[]> =>
   (await t.run((ctx) => ctx.db.system.query('_scheduled_functions').collect()))
@@ -407,7 +569,15 @@ describe('the call sites', () => {
       targetId: flagged.id,
       reason: 'unsafe_false_report',
     });
-    expect(await scheduledSends(t)).toMatchObject([{ kind: 'safetyFlag', ref: `flag:${flagId}` }]);
+    const sends = await scheduledSends(t);
+    expect(sends).toMatchObject([{ kind: 'safetyFlag', ref: `flag:${flagId}` }]);
+    // Anything but a report is named by its kind; the flagger by their display name.
+    const facts = sends[0]?.hud?.blocks.find((b) => b.kind === 'facts');
+    expect(facts?.kind === 'facts' && facts.rows.map((r) => [r.label, r.value])).toEqual([
+      ['Flagged', 'A user'],
+      ['Flagged as', 'Dangerously false'],
+      ['Flagged by', expect.stringMatching(/^user_flagger · \d{1,2}:\d{2} [ap]m$/)],
+    ]);
   });
 
   test('the live imagery alert: imagery, its throttle key', async () => {
@@ -452,7 +622,9 @@ describe('the call sites', () => {
     const t = harness();
     const subject = 'user_2abcClerkSubject';
     const runAfter = vi.fn();
-    const ctx = { scheduler: { runAfter } } as unknown as ActionCtx;
+    // The alert names the person Gli has for the Clerk user (B08), read by its own query.
+    const runQuery = vi.fn(async () => 'Sam Rivera');
+    const ctx = { scheduler: { runAfter }, runQuery } as unknown as ActionCtx;
     vi.spyOn(console, 'error').mockImplementation(() => {});
     const did = await retryOrPage(ctx, {
       what: 'ban',
@@ -464,9 +636,13 @@ describe('the call sites', () => {
       fix: 'Ban them by hand in Clerk.',
     });
     expect(did).toBe('paged');
-    const args = runAfter.mock.calls[0]?.[2] as ScheduledSend & { lines: string[] };
+    const args = runAfter.mock.calls[0]?.[2] as ScheduledSend;
+    expect(runQuery).toHaveBeenCalledWith(internal.clerkAdmin.nameForClerkUser, {
+      clerkUserId: subject,
+    });
     expect(args.kind).toBe('clerkFailed');
     expect(args.ref).toBeUndefined();
+    expect(JSON.stringify(args.hud)).toContain('Sam Rivera');
     // The record the send writes holds nothing of the subject.
     await t.action(internal.operatorAlerts.send, args);
     const rows = await records(t);

@@ -16,7 +16,13 @@
  * No test reaches a provider: `fetch` is stubbed (Resend's sends, Clerk's users).
  */
 
-import { INBOUND_PER_TICKET_TOTAL, mintThreadToken, replyAddressFor } from '@skating/core';
+import {
+  EMAIL_REF_PATTERN,
+  INBOUND_PER_TICKET_TOTAL,
+  mintThreadToken,
+  replyAddressFor,
+} from '@skating/core';
+import { hudStamp, hudWhen } from '@skating/email';
 import { ConvexError } from 'convex/values';
 import { convexTest } from 'convex-test';
 import fc from 'fast-check';
@@ -75,6 +81,7 @@ type Sent = {
   html: string;
   reply_to?: string;
   headers?: Record<string, string>;
+  tags?: Array<{ name: string; value: string }>;
 };
 const sent: Sent[] = [];
 let clerkAddresses: Record<string, string> = {};
@@ -274,7 +281,7 @@ describe('a reply with email in on: answerable, for every ticket', () => {
       subject: SUPPORT_REPLY_SUBJECT,
       reply_to: replyAddressFor(SUPPORT, stored),
     });
-    expect(mail?.text.endsWith(SUPPORT_REPLY_FOOTER_ANSWERABLE)).toBe(true);
+    expect(mail?.text).toContain(SUPPORT_REPLY_FOOTER_ANSWERABLE);
     expect(mail?.text).not.toContain(SUPPORT_REPLY_FOOTER);
     expect(mail?.html).toContain('Just reply to this email and it’ll come straight back to us.');
     // An app ticket that has seen no email carries neither threading header.
@@ -330,7 +337,7 @@ describe('a reply with email in on: answerable, for every ticket', () => {
         References: '<older@mail.example.test> <open@mail.example.test>',
       },
     });
-    expect(mail?.text.endsWith(SUPPORT_REPLY_FOOTER_ANSWERABLE)).toBe(true);
+    expect(mail?.text).toContain(SUPPORT_REPLY_FOOTER_ANSWERABLE);
     // Its address is the ticket's already: nothing more is kept on the reply.
     expect(row.recipientEmail).toBeUndefined();
   });
@@ -360,6 +367,182 @@ describe('a reply with email in on: answerable, for every ticket', () => {
   });
 });
 
+describe('the reply’s frame (B08): who signs, what they wrote, its REF and its log row', () => {
+  const sentRows = (w: Awaited<ReturnType<typeof world>>) =>
+    w.t.run((ctx) => ctx.db.query('sentEmails').collect());
+  const refOf = (mail: Sent | undefined) => mail?.tags?.find((tag) => tag.name === 'ref')?.value;
+
+  test('an app ticket: signed by the author’s first name, its words quoted as written in the app, logged to the account', async () => {
+    const w = await world();
+    const ticketId = await w.appTicket('The map is blank');
+    const filedAt = (await w.ticket(ticketId)).createdAt;
+    const { mail } = await w.reply(ticketId, 'Thanks — try a refresh.');
+    // The admin's display name is "admin Test-Person": the reply is signed by its first word.
+    expect(mail?.text).toContain('A REPLY FROM ADMIN');
+    expect(mail?.text).toContain(
+      `YOU WROTE IN THE APP · ${hudWhen(filedAt, 'America/New_York').toUpperCase()}\n> The map is blank`,
+    );
+    expect(mail?.text.split('\n')).toContain('Thanks — try a refresh.');
+    const ref = refOf(mail);
+    expect(ref).toMatch(EMAIL_REF_PATTERN);
+    expect(mail?.tags).toEqual([
+      { name: 'ref', value: ref },
+      { name: 'kind', value: 'supportReply' },
+    ]);
+    expect(mail?.text).toContain(`REF ${ref}`);
+    expect(await sentRows(w)).toMatchObject([
+      {
+        kind: 'supportReply',
+        refCode: ref,
+        profileId: w.skater.id,
+        outcome: 'accepted',
+        resendId: 'x',
+      },
+    ]);
+  });
+
+  test('the stamp and the quote’s time are in the skater’s own zone', async () => {
+    const w = await world();
+    await w.t.run((ctx) => ctx.db.patch(w.skater.id, { timezone: 'America/Los_Angeles' }));
+    const ticketId = await w.appTicket();
+    const filedAt = (await w.ticket(ticketId)).createdAt;
+    const out = await w.admin.as.mutation(api.support.reply, { ticketId, body: 'Hi' });
+    const sendAt = out.sendAfter + 1;
+    vi.setSystemTime(sendAt);
+    await w.t.action(internal.support.sendReply, { messageId: out.messageId });
+    const mail = sent.filter((m) => m.from === SUPPORT_FROM).at(-1);
+    expect(mail?.text).toContain(hudStamp(sendAt, 'America/Los_Angeles'));
+    expect(mail?.text).toMatch(/P[SD]T/);
+    expect(mail?.text).toContain(
+      `YOU WROTE IN THE APP · ${hudWhen(filedAt, 'America/Los_Angeles').toUpperCase()}`,
+    );
+  });
+
+  test('an emailed ticket: the newest answer they sent is quoted, a removed one skipped, and the row has no account', async () => {
+    const w = await world();
+    const ticketId = await w.emailedTicket();
+    // Their first email (the opening message) is quoted under the first reply.
+    const first = await w.reply(ticketId, 'One');
+    expect(first.mail?.text).toContain('YOU WROTE · ');
+    expect(first.mail?.text).toContain('> Hello from my mail program');
+    expect(first.mail?.text).not.toContain('YOU WROTE IN THE APP');
+    // Two answers by email since, the newer one taken down.
+    const at = Date.now() + 1_000;
+    await w.t.run(async (ctx) => {
+      await ctx.db.insert('supportMessages', {
+        ticketId,
+        kind: 'inbound',
+        body: 'Still locked out, sadly.',
+        createdAt: at,
+        receivedAt: at - 500,
+        fromEmail: 'pat@example.test',
+      });
+      await ctx.db.insert('supportMessages', {
+        ticketId,
+        kind: 'inbound',
+        body: 'Something removed',
+        createdAt: at + 1,
+        removedAt: at + 2,
+        fromEmail: 'pat@example.test',
+      });
+      // More staff notes after it than any fixed lookback of the thread: their answer still wins.
+      for (let i = 0; i < 25; i++) {
+        await ctx.db.insert('supportMessages', {
+          ticketId,
+          kind: 'note',
+          authorId: w.admin.id,
+          body: `Note ${i}`,
+          createdAt: at + 3 + i,
+        });
+      }
+    });
+    vi.setSystemTime(at + 100);
+    const second = await w.reply(ticketId, 'Two');
+    expect(second.mail?.text).toContain(
+      `YOU WROTE · ${hudWhen(at - 500, 'America/New_York').toUpperCase()}\n> Still locked out, sadly.`,
+    );
+    expect(second.mail?.text).not.toContain('Something removed');
+    expect(second.mail?.text).not.toContain('Hello from my mail program');
+    const rows = await sentRows(w);
+    expect(rows.map((r) => r.kind)).toEqual(['supportReply', 'supportReply']);
+    for (const row of rows) expect(row.profileId).toBeUndefined();
+  });
+
+  test('only the recipient’s own answers are quoted as theirs, never another sender’s on the thread', async () => {
+    const w = await world();
+    const ticketId = await w.emailedTicket();
+    const at = Date.now() + 1_000;
+    await w.t.run(async (ctx) => {
+      // Theirs (the case and spaces of the address forgiven), then someone else with the token.
+      await ctx.db.insert('supportMessages', {
+        ticketId,
+        kind: 'inbound',
+        body: 'Pat again: still locked out.',
+        createdAt: at,
+        fromEmail: ' PAT@Example.test ',
+      });
+      await ctx.db.insert('supportMessages', {
+        ticketId,
+        kind: 'inbound',
+        body: 'Mallory here, chiming in.',
+        createdAt: at + 1,
+        fromEmail: 'mallory@example.test',
+      });
+    });
+    vi.setSystemTime(at + 10);
+    const { mail } = await w.reply(ticketId, 'Two');
+    expect(mail?.text).toContain('> Pat again: still locked out.');
+    expect(mail?.text).not.toContain('Mallory');
+  });
+
+  test('an app ticket with no address known at the claim quotes no emailed answer, only its own words', async () => {
+    const w = await world();
+    await w.t.run((ctx) => ctx.db.patch(w.skater.id, { email: undefined }));
+    const ticketId = await w.appTicket('The map is blank');
+    await w.t.run((ctx) =>
+      ctx.db.insert('supportMessages', {
+        ticketId,
+        kind: 'inbound',
+        body: 'Someone else entirely.',
+        createdAt: Date.now() + 1,
+        fromEmail: 'sam@example.test',
+      }),
+    );
+    vi.setSystemTime(Date.now() + 10);
+    const { mail } = await w.reply(ticketId, 'Hi');
+    expect(mail?.text).toContain('YOU WROTE IN THE APP');
+    expect(mail?.text).toContain('> The map is blank');
+    expect(mail?.text).not.toContain('Someone else entirely');
+  });
+
+  test('no words to quote: the reply carries no quote', async () => {
+    const w = await world();
+    const ticketId = await w.emailedTicket();
+    await w.t.run(async (ctx) => {
+      const opening = await ctx.db
+        .query('supportMessages')
+        .withIndex('by_ticket_created', (q) => q.eq('ticketId', ticketId))
+        .first();
+      if (opening) await ctx.db.patch(opening._id, { body: '   ' });
+      await ctx.db.patch(ticketId, { body: '' });
+    });
+    const { mail } = await w.reply(ticketId);
+    expect(mail?.text).not.toContain('YOU WROTE');
+  });
+
+  test('a reply Resend refuses is logged as rejected, with no Resend id', async () => {
+    const w = await world();
+    resendStatus = 422;
+    const ticketId = await w.appTicket();
+    const { row } = await w.reply(ticketId);
+    expect(row.status).toBe('failed');
+    const rows = await sentRows(w);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ kind: 'supportReply', outcome: 'rejected' });
+    expect(rows[0]?.resendId).toBeUndefined();
+  });
+});
+
 describe('a reply with email in off: exactly the reply before it', () => {
   test('D284’s footer, the fixed subject, `SUPPORT_REPLY_TO_EMAIL` — and no token minted', async () => {
     vi.stubEnv('SUPPORT_INBOUND_EMAIL', '');
@@ -367,14 +550,20 @@ describe('a reply with email in off: exactly the reply before it', () => {
     const w = await world();
     const ticketId = await w.appTicket();
     const { row, mail } = await w.reply(ticketId, 'Hello');
-    expect(mail).toEqual({
+    expect(mail).toMatchObject({
       to: 'Sam@Example.test',
       from: 'Gli Support <support@skate.report>',
       subject: 'A reply to your message to Gli support',
-      html: '<p>Hello</p><hr><p style="color:#666;font-size:13px">Replies to this email aren’t read. Write back from the app: Settings → Help.</p>',
-      text: 'Hello\n\n—\nReplies to this email aren’t read. Write back from the app: Settings → Help.',
       reply_to: 'help@example.test',
     });
+    // No threading headers, and the HUD letter: the words, then D284's note.
+    expect(mail?.headers).toBeUndefined();
+    expect(mail?.text.split('\n')).toContain('Hello');
+    expect(mail?.text).toContain(
+      'Replies to this email aren’t read. Write back from the app: Settings → Help.',
+    );
+    expect(mail?.html).toContain('Hello');
+    expect(mail?.html).toContain('Write back from the app: Settings → Help.');
     expect((await w.ticket(ticketId)).threadToken).toBeUndefined();
     expect(row.recipientEmail).toBeUndefined();
   });
@@ -384,7 +573,8 @@ describe('a reply with email in off: exactly the reply before it', () => {
     const w = await world();
     const { mail } = await w.reply(await w.appTicket());
     expect(mail?.reply_to).toBeUndefined();
-    expect(mail?.text.endsWith(SUPPORT_REPLY_FOOTER)).toBe(true);
+    expect(mail?.text).toContain(SUPPORT_REPLY_FOOTER);
+    expect(mail?.text).not.toContain(SUPPORT_REPLY_FOOTER_ANSWERABLE);
   });
 
   test('an emailed ticket still goes to its own sender', async () => {
@@ -401,7 +591,8 @@ describe('a reply with email in off: exactly the reply before it', () => {
     const w = await world();
     const ticketId = await w.appTicket();
     const { mail } = await w.reply(ticketId);
-    expect(mail?.text.endsWith(SUPPORT_REPLY_FOOTER)).toBe(true);
+    expect(mail?.text).toContain(SUPPORT_REPLY_FOOTER);
+    expect(mail?.text).not.toContain(SUPPORT_REPLY_FOOTER_ANSWERABLE);
     expect((await w.ticket(ticketId)).threadToken).toBeUndefined();
   });
 

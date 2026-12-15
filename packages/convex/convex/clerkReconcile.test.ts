@@ -609,7 +609,9 @@ describe('clerkReconcile.run — bounded and polite', () => {
     const { outcome, alerts } = await drain(t, first);
     expect(outcome?.tally).toMatchObject({ unlockRepairs: MAX_REPAIRS_PER_RUN, overCap: 5 });
     expect(alerts).toHaveLength(1);
-    expect(JSON.stringify(alerts[0])).toMatch(/5 more were out of step/);
+    expect(JSON.stringify(alerts[0])).toMatch(
+      new RegExp(`5 more, past this run's limit of ${MAX_REPAIRS_PER_RUN} repairs`),
+    );
     expect((await mirrorRows(t)).find((r) => r.key === RUN_KEY)?.errorClass).toBe('OverRepairCap');
     // The run's own row reaches Machinery's capped read, though the run wrote a cap's worth of repairs.
     const health = await t.withIdentity({ subject: 'u_admin' }).query(api.recurringJobs.health, {});
@@ -698,7 +700,11 @@ describe('clerkReconcile.run — bounded and polite', () => {
     const { alerts } = await drain(t, out);
     expect(alerts).toHaveLength(1);
     expect(alerts[0]).toMatchObject({
-      subject: 'Clerk sign-in locks: the daily check stopped at its limit',
+      kind: 'clerkLocks',
+      hud: {
+        subject: 'Clerk sign-in locks: the daily check stopped at its limit',
+        title: 'The lock check stopped early',
+      },
     });
     expect(JSON.stringify(alerts[0])).not.toMatch(/out of step|A repair means/);
     expect((await mirrorRows(t)).map((r) => [r.key, r.errorClass])).toEqual([[RUN_KEY, 'Capped']]);
@@ -745,7 +751,10 @@ describe('clerkReconcile — what it reports', () => {
     );
     const { alerts } = await reconcile(t);
     expect(alerts).toHaveLength(1);
-    expect(alerts[0]).toMatchObject({ subject: 'Clerk sign-in locks: 2 repaired' });
+    expect(alerts[0]).toMatchObject({
+      kind: 'clerkLocks',
+      hud: { subject: 'Clerk sign-in locks: 2 repaired', title: 'Sign-in locks: 2 repaired' },
+    });
     const health = await t.withIdentity({ subject: 'u_admin' }).query(api.recurringJobs.health, {});
     const job = health.jobs.find((j) => j.job === 'reconcile clerk ban locks');
     expect(job).toMatchObject({

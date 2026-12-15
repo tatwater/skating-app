@@ -65,6 +65,7 @@ import { CLERK_UNFINISHED_KEY } from './lib/cronJobState';
 import { DOC_MAX, ReadBudget } from './lib/readBudget';
 import { clearFailure, forgetFailuresBefore, recordFailure } from './lib/recurringWork';
 import { isSeedProfile } from './lib/seedPeople';
+import { clerkLocksAlert } from './lib/staffAlerts';
 import { literals } from './lib/validators';
 
 const DAY = 24 * 60 * 60_000;
@@ -566,36 +567,17 @@ export const finishRun = internalMutation({
     const repaired = tally.lockRepairs + tally.unlockRepairs;
     const outOfStep = repaired > 0 || tally.overCap > 0;
     if (!outOfStep && state === 'done') return;
-    const lines = [
-      `Unlocked ${tally.unlockRepairs}: active or suspended in Convex, but Clerk was blocking their sign-in.`,
-      `Locked ${tally.lockRepairs}: banned in Convex, but Clerk was not blocking new sign-ins (every Convex function was already refusing them).`,
-      `Checked ${tally.convexChecked} banned in Convex and ${tally.clerkChecked} locked in Clerk.`,
-    ];
-    if (repaired > 0) {
-      lines.push(
-        'A repair means a sync was lost — a run that stopped after Clerk answered, or a late answer Clerk applied after its retry — or was still retrying when the check ran (a status changed in the half hour before it). Each repair runs through the usual sync, which retries and emails you if Clerk refuses. Nothing to do unless this keeps happening.',
-      );
-    }
-    if (tally.overCap > 0) {
-      lines.push(
-        `${tally.overCap} more were out of step past this run's limit of ${MAX_REPAIRS_PER_RUN} repairs; tomorrow's run takes them. That many suggests the sync itself is failing — check the logs for Clerk errors.`,
-      );
-    }
-    if (state === 'capped') {
-      lines.push(
-        `The run stopped at its limit of ${MAX_READS_PER_RUN} Clerk reads before it had checked everyone.`,
-      );
-    }
     await ctx.scheduler.runAfter(0, internal.operatorAlerts.send, {
-      // A run that only hit its read limit found no one out of step: it says so, not that it did.
-      subject: outOfStep
-        ? `Clerk sign-in locks: ${repaired} repaired`
-        : 'Clerk sign-in locks: the daily check stopped at its limit',
-      heading: outOfStep
-        ? 'The daily check found Clerk out of step with Convex'
-        : 'The daily check of Clerk sign-in locks stopped before it had checked everyone',
-      lines,
-      deepLinkPath: '/admin/people',
+      hud: clerkLocksAlert({
+        unlocked: tally.unlockRepairs,
+        locked: tally.lockRepairs,
+        bannedChecked: tally.convexChecked,
+        lockedChecked: tally.clerkChecked,
+        overCap: tally.overCap,
+        maxRepairs: MAX_REPAIRS_PER_RUN,
+        capped: state === 'capped',
+        maxReads: MAX_READS_PER_RUN,
+      }),
       kind: 'clerkLocks',
     });
   },

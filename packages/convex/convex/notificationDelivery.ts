@@ -13,6 +13,12 @@
  * Actions can't read the database directly, and splitting the reads per row would be the N+1 the
  * inbox avoided.
  *
+ * **The email pass** (B08 §5) reads one more thing, only for the rows due an email: what the email
+ * shows beyond the sentence (`loadEmailDetails`, a few rows a query — a digest's reports are the
+ * costly read). Each email is a HUD email (`lib/notificationEmail` → `lib/hudMail.sendHud`) with a
+ * REF of its own, and every send is filed in the send log (`sentEmails`) with the email stamps, in
+ * one mutation. `emailedAt` is stamped only when Resend accepted the email.
+ *
  * ## What decides whether a row goes anywhere
  *
  * The inbox row already exists — that is the product (D167). Beyond it: `channelPrefs.push`, at
@@ -32,6 +38,7 @@ import {
   type CronReportLine,
   describeNotification,
   effectiveChannelPrefs,
+  mintRefCode,
   NOTIFICATION_EMAIL_ELIGIBLE,
   NOTIFICATION_RECEIPT_DELAY_MS,
   NOTIFICATIONS_FLUSH_JOB,
@@ -39,6 +46,9 @@ import {
   type NotificationView,
   notificationPushes,
   receiptsOwedUntil,
+  SENT_EMAIL_KINDS,
+  SENT_EMAIL_OUTCOMES,
+  type SentEmailKind,
 } from '@skating/core';
 import { type Infer, v } from 'convex/values';
 import { internal } from './_generated/api';
@@ -60,13 +70,25 @@ import {
   isDeviceNotRegistered,
   sendExpoPush,
 } from './lib/expoPush';
-import { renderNotificationEmail, webPathForTarget } from './lib/notificationEmail';
+import { recipientZone, sendHud } from './lib/hudMail';
+import {
+  notificationEmailContent,
+  notificationSettingsUrl,
+  webPathForTarget,
+} from './lib/notificationEmail';
+import {
+  DetailLoader,
+  DIGEST_EMAIL_READ_BUDGET,
+  type NotificationEmailDetail,
+  resolveEmailDetail,
+} from './lib/notificationEmailDetail';
 import { DIGEST_TIMEZONE } from './lib/notificationQueue';
 import { resolveNotifications } from './lib/notificationResolve';
 import { profileEmailFields } from './lib/profileEmail';
 import { loadBlockedAuthorIds } from './lib/reportVisibility';
-import { sendEmail } from './lib/resend';
 import { isSeedProfile } from './lib/seedPeople';
+import { recordSentEmail, sentOutcomeOf } from './lib/sentEmails';
+import { literals } from './lib/validators';
 
 /** iOS caps a collapse id at 64 bytes; the coalesce key is longer, so it's hashed down. */
 const COLLAPSE_ID_MAX = 64;
@@ -158,6 +180,74 @@ export const loadForDelivery = internalQuery({
           email,
         });
       }
+    }
+    return out;
+  },
+});
+
+/**
+ * Rows per {@link loadEmailDetails} call. A digest's detail reads up to a few dozen reports and
+ * their authors (`lib/notificationEmailDetail`'s caps); a whole batch of digests in one query would
+ * pass a transaction's index-range limit, so the action asks for the detail this many rows at a time.
+ */
+export const EMAIL_DETAIL_CHUNK = 10;
+/** The reads one detail query's digests share (a full chunk's, each at its own budget). */
+const EMAIL_DETAIL_READ_BUDGET = EMAIL_DETAIL_CHUNK * DIGEST_EMAIL_READ_BUDGET;
+/**
+ * Reads of one digest on its own, at most, past the shared one: each reads ten shares' worth of
+ * lakes, so this is far past any digest's lakes — a backstop, not a limit a real digest meets.
+ */
+export const DIGEST_EMAIL_PASSES = 20;
+
+/**
+ * **What each due email shows beyond the sentence** (B08 §5), for up to {@link EMAIL_DETAIL_CHUNK}
+ * rows: the digest's reports, a bounty's posting time and the reader's last look, the answering
+ * report, the recorded skate. Its own query rather than part of {@link loadForDelivery}, which reads
+ * the whole batch at once for the push: the detail is the costly read, and only the rows due an
+ * email pay it. The row is re-resolved here through the same resolver, under the reader's block set
+ * as it stands now. A row that is gone, or whose recipient can't be mailed, comes back `null`.
+ */
+export const loadEmailDetails = internalQuery({
+  args: {
+    notificationIds: v.array(v.id('notifications')),
+    /** A digest's first lake to read, for one read again (`unreadFrom` from the read before). */
+    digestFrom: v.optional(v.number()),
+  },
+  handler: async (
+    ctx,
+    { notificationIds, digestFrom },
+  ): Promise<
+    Array<{ notificationId: Id<'notifications'>; detail: NotificationEmailDetail | null }>
+  > => {
+    const now = Date.now();
+    const load = new DetailLoader(ctx);
+    const blockedBy = new Map<Id<'profiles'>, ReadonlySet<string>>();
+    // One budget for the query's digests, split evenly: a digest read alone has all of it.
+    const ids = notificationIds.slice(0, EMAIL_DETAIL_CHUNK);
+    const digestBudget = Math.floor(EMAIL_DETAIL_READ_BUDGET / Math.max(1, ids.length));
+    const out: Array<{
+      notificationId: Id<'notifications'>;
+      detail: NotificationEmailDetail | null;
+    }> = [];
+    for (const notificationId of ids) {
+      const row = await ctx.db.get(notificationId);
+      const profile = row ? await load.get('profiles', row.userId) : null;
+      if (!row || !profile || !canReceiveNotifications(profile)) {
+        out.push({ notificationId, detail: null });
+        continue;
+      }
+      let blocked = blockedBy.get(row.userId);
+      if (!blocked) {
+        blocked = await loadBlockedAuthorIds(ctx, row.userId);
+        blockedBy.set(row.userId, blocked);
+      }
+      const [view] = await resolveNotifications(ctx, [row], blocked, now);
+      out.push({
+        notificationId,
+        detail: view
+          ? await resolveEmailDetail(load, row, view, blocked, now, digestBudget, digestFrom ?? 0)
+          : null,
+      });
     }
     return out;
   },
@@ -259,14 +349,32 @@ export async function recordFromAction(ctx: ActionCtx, rec: DeliveryRecord): Pro
   }
 }
 
-/** Stamp what went out. */
+/** One email the batch handed to Resend, as its send-log row is written (B08, D443). */
+const sentNotificationEmail = v.object({
+  userId: v.id('profiles'),
+  kind: literals(SENT_EMAIL_KINDS),
+  refCode: v.string(),
+  outcome: literals(SENT_EMAIL_OUTCOMES),
+  resendId: v.optional(v.string()),
+});
+
+/** The notification types that are a send-log kind: the six that email. */
+const SENT_KINDS: ReadonlySet<string> = new Set(SENT_EMAIL_KINDS);
+const isSentEmailKind = (type: string): type is SentEmailKind => SENT_KINDS.has(type);
+
+/**
+ * Stamp what went out. `emailed` is only the rows Resend accepted; `sent` is every email the batch
+ * handed to Resend, accepted or not, each filed in the send log under its REF (`lib/sentEmails`) —
+ * here rather than a mutation per send, so a batch's email pass costs one write call.
+ */
 export const markDelivered = internalMutation({
   args: {
     pushed: v.array(v.id('notifications')),
     emailed: v.array(v.id('notifications')),
     now: v.number(),
+    sent: v.optional(v.array(sentNotificationEmail)),
   },
-  handler: async (ctx, { pushed, emailed, now }) => {
+  handler: async (ctx, { pushed, emailed, now, sent }) => {
     for (const id of pushed) {
       const row = await ctx.db.get(id);
       if (row && row.pushedAt === undefined) await ctx.db.patch(id, { pushedAt: now });
@@ -274,6 +382,10 @@ export const markDelivered = internalMutation({
     for (const id of emailed) {
       const row = await ctx.db.get(id);
       if (row && row.emailedAt === undefined) await ctx.db.patch(id, { emailedAt: now });
+    }
+    for (const send of sent ?? []) {
+      const { userId, ...facts } = send;
+      await recordSentEmail(ctx, { ...facts, profileId: userId, sentAt: now });
     }
   },
 });
@@ -508,16 +620,70 @@ export const deliverBatch = internalAction({
 
     // ── Email ────────────────────────────────────────────────────────────────────────────────────
     const emailed: Id<'notifications'>[] = [];
+    // Every email handed to Resend, for its send-log row (B08): stamped with the email stamps.
+    const sends: Infer<typeof sentNotificationEmail>[] = [];
     // Resend's answers by notification type (a kind): sent and failed.
     const mailSent = new Map<string, number>();
     const mailFailed = new Map<string, number>();
     // Rows due an email that had no address or no unsubscribe link, so never reached Resend.
     const mailSkipped = new Map<string, number>();
+    // Rows due an email with nothing left to say by the time it was written: counted as skipped,
+    // under a line of their own.
+    const mailEmpty = new Map<string, number>();
     const addressCache = new Map<Id<'profiles'>, string | null>();
     const secretCache = new Map<Id<'profiles'>, string | null>();
-    for (const row of rows) {
+    // What each email shows beyond the sentence (B08 §5), a few rows a query: a chunk that fails
+    // costs its rows' emails, counted failed below, never the batch.
+    const due = rows.filter((row) => row.email !== null);
+    const details = new Map<Id<'notifications'>, NotificationEmailDetail | null>();
+    for (let i = 0; i < due.length; i += EMAIL_DETAIL_CHUNK) {
+      const chunk = due.slice(i, i + EMAIL_DETAIL_CHUNK).map((row) => row.notificationId);
+      try {
+        const got = await ctx.runQuery(internal.notificationDelivery.loadEmailDetails, {
+          notificationIds: chunk,
+        });
+        for (const { notificationId, detail } of got) details.set(notificationId, detail);
+      } catch (err) {
+        console.warn('notificationDelivery: could not read the email details for a chunk', err);
+      }
+    }
+    // A digest that listed nothing before its share of the reads ran out is read again on its own
+    // (the whole query's budget), from the first lake it never read, until it lists one or has read
+    // every lake. Rare: only a digest with nothing to show so far pays for it.
+    for (const row of due) {
+      let detail = details.get(row.notificationId);
+      for (let pass = 0; pass < DIGEST_EMAIL_PASSES; pass++) {
+        if (detail?.type !== 'nearby_report_digest' || detail.unreadFrom === undefined) break;
+        try {
+          const [alone] = await ctx.runQuery(internal.notificationDelivery.loadEmailDetails, {
+            notificationIds: [row.notificationId],
+            digestFrom: detail.unreadFrom,
+          });
+          const next = alone?.detail ?? null;
+          // Never backwards: a later read that starts no further on can't loop.
+          if (
+            next?.type === 'nearby_report_digest' &&
+            next.unreadFrom !== undefined &&
+            next.unreadFrom <= detail.unreadFrom
+          ) {
+            break;
+          }
+          detail = next;
+          details.set(row.notificationId, detail);
+        } catch (err) {
+          console.warn('notificationDelivery: could not read a digest again on its own', err);
+          break;
+        }
+      }
+    }
+    for (const row of due) {
       if (!row.email) continue;
       try {
+        if (!details.has(row.notificationId)) {
+          // Its chunk's read failed: nothing to say it with.
+          bump(mailFailed, row.view.type);
+          continue;
+        }
         let to = row.email.to ?? addressCache.get(row.userId) ?? null;
         if (to === null && !addressCache.has(row.userId)) {
           // No mirror yet (the JWT template didn't carry an email, or the row predates the field):
@@ -547,24 +713,37 @@ export const deliverBatch = internalAction({
           continue;
         }
         const unsubscribe = unsubscribeUrl(row.userId, secret);
-        const mail = renderNotificationEmail(row.view, {
-          webAppUrl: base,
-          unsubscribeUrl: unsubscribe,
-          timeZone: row.timeZone,
-        });
-        const sent = await sendEmail({
+        const content = notificationEmailContent(
+          row.view,
+          details.get(row.notificationId) ?? null,
+          {
+            webAppUrl: base,
+            settingsUrl: notificationSettingsUrl(base),
+            unsubscribeUrl: unsubscribe,
+            timeZone: recipientZone(row.timeZone),
+            now: Date.now(),
+          },
+        );
+        // Nothing left to say (a digest whose every report has gone since): like a row the resolver
+        // drops, it sends nothing and stays unstamped.
+        if (content === null || !isSentEmailKind(row.view.type)) {
+          bump(mailEmpty, row.view.type);
+          continue;
+        }
+        const refCode = mintRefCode();
+        const outcome = await sendHud(content, {
           to,
-          subject: mail.subject,
-          html: mail.html,
-          text: mail.text,
           context: `notification ${row.view.type}`,
           meter: ctx,
           headers: {
             'List-Unsubscribe': `<${unsubscribe}>`,
             'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click',
           },
+          refCode,
+          kind: row.view.type,
         });
-        if (sent) {
+        sends.push({ userId: row.userId, kind: row.view.type, refCode, ...sentOutcomeOf(outcome) });
+        if (outcome.kind === 'accepted') {
           emailed.push(row.notificationId);
           bump(mailSent, row.view.type);
         } else bump(mailFailed, row.view.type);
@@ -574,7 +753,10 @@ export const deliverBatch = internalAction({
       }
     }
     const emailFailed = [...mailFailed.values()].reduce((a, n) => a + n, 0);
-    const emailSkipped = [...mailSkipped.values()].reduce((a, n) => a + n, 0);
+    const emailSkipped = [...mailSkipped.values(), ...mailEmpty.values()].reduce(
+      (a, n) => a + n,
+      0,
+    );
     const emailLines: CronReportLine[] = [
       ...[...mailSent].map(
         ([type, n]): CronReportLine => ({
@@ -590,6 +772,13 @@ export const deliverBatch = internalAction({
           loggedAt: now,
         }),
       ),
+      ...[...mailEmpty].map(
+        ([type, n]): CronReportLine => ({
+          kind: 'line',
+          text: `email ${type} nothing left to send ${n}`,
+          loggedAt: now,
+        }),
+      ),
       ...[...mailSkipped].map(
         ([type, n]): CronReportLine => ({
           kind: 'warn',
@@ -598,11 +787,12 @@ export const deliverBatch = internalAction({
         }),
       ),
     ];
-    if (emailed.length > 0) {
+    if (sends.length > 0) {
       await ctx.runMutation(internal.notificationDelivery.markDelivered, {
         pushed: [],
         emailed,
         now,
+        sent: sends,
       });
     }
     const emailLeg = rows.some((row) => row.email !== null);

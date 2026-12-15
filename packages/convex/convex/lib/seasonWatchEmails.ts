@@ -14,22 +14,20 @@ import {
   celsiusToFahrenheit,
   formatLow,
   type SeasonWatchSettings,
+  seasonEmailLink,
   windowOptions,
   winterWindow,
 } from '@skating/core';
+import { IMAGERY_FOOTER, SEASON_FOOTER, type StaffContent } from '@skating/email';
 import type { Infer } from 'convex/values';
 
-import type { EmailBlock } from './emailBlocks';
 import type { namedSiteLow, seasonEmail } from './seasonWatchValidators';
 
 export type SeasonEmail = Infer<typeof seasonEmail>;
 type NamedSiteLow = Infer<typeof namedSiteLow>;
 
-export interface ComposedEmail {
-  subject: string;
-  heading: string;
-  blocks: EmailBlock[];
-}
+/** A season email, composed: the staff frame's content (B08), its button included. */
+export type ComposedEmail = StaffContent;
 
 const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 const MONTHS = [
@@ -108,12 +106,31 @@ function siteName(site: { name: string; state?: string | undefined }): string {
   return site.state ? `${site.name}, ${site.state}` : site.name;
 }
 
-function lowsTable(label: string, date: string, sites: readonly NamedSiteLow[]): EmailBlock {
+/** `2026-12-08` → `Dec 8`: a table head's day. */
+export function monthDay(date: string): string {
+  return shortDate(date).replace(/^(\w{3})\w*/, '$1');
+}
+
+/** `2026-11-21` → `Sat, Nov 21`. */
+export function shortWeekday(date: string): string {
+  const d = new Date(`${date}T12:00:00Z`);
+  return `${WEEKDAYS[d.getUTCDay()]?.slice(0, 3)}, ${monthDay(date)}`;
+}
+
+function lowsTable(label: string, date: string, sites: readonly NamedSiteLow[]) {
   return {
-    kind: 'table',
-    columns: [label, `Low on ${shortDate(date)}`],
+    kind: 'table' as const,
+    columns: [label, `Low, ${monthDay(date)}`],
     rows: sites.map((s) => [siteName(s), formatLow(s.lowC)]),
+    // A long list sits as two halves side by side, as the winter email's does.
+    ...(sites.length > 12 ? { split: true } : {}),
   };
+}
+
+/** The button every season email ends with: where `seasonEmailLink` sends its kind. */
+function seasonButton(kind: SeasonEmail['kind']): NonNullable<StaffContent['button']> {
+  const path = seasonEmailLink(kind);
+  return { label: path === '/admin/seasons' ? 'Open seasons' : 'Open imagery', path };
 }
 
 function nightsPhrase(nights: number): string {
@@ -128,110 +145,110 @@ export interface EmailContext {
 }
 
 /** Where every imagery sentence sends its reader (B01-8b-2): Machinery › Imagery, not the Seasons page. */
-const IMAGERY_PAGE = 'the **Imagery** page in Machinery';
+const IMAGERY_PAGE = 'the Imagery page in Machinery';
+
+/** The road ahead, as the opening email draws it. */
+const STILL_TO_COME = 'START IMAGERY → WINTER SET IN → WATCH ENDED';
 
 export function composeSeasonEmail(email: SeasonEmail, ctx: EmailContext): ComposedEmail {
   const title = seasonTitle(ctx.season);
+  const meta = [title.toUpperCase()];
   const { settings } = ctx;
   const freezing = degreesF(settings.freezeC);
   const nudge = degreesF(settings.imageryNudgeC);
   const { window, enter } = winterWindow(windowOptions(settings));
+  const frame = {
+    channel: 'ICE WATCH',
+    footer: SEASON_FOOTER,
+    button: seasonButton(email.kind),
+  };
 
   switch (email.kind) {
     case 'opened': {
-      const blocks: EmailBlock[] = [];
-      if (email.replaces) {
-        blocks.push({
-          kind: 'paragraph',
-          // The notice went out on its New York day, so it is named by that day (D212's clock).
-          text: `This replaces the notice from ${longDate(newYorkDate(email.replaces.detectedAt))}: the watch was reset, and has begun again under the current settings.`,
-        });
-      }
       const bySentinel = email.sentinels.length > 0;
-      blocks.push({
-        kind: 'paragraph',
-        text: bySentinel
-          ? `Daily monitoring has begun across the corpus because at least one sentinel had ${nightsPhrase(settings.sentinelNights)} at or below freezing.`
-          : `Daily monitoring has begun across the corpus because ${email.corpus.frozen} of ${email.corpus.reporting} ordinary lakes had a night at or below freezing.`,
-      });
-      if (bySentinel) {
-        blocks.push({ kind: 'heading', text: 'What set it off' });
-        blocks.push(lowsTable('Sentinel', email.date, email.sentinels));
-      }
-      const roster = ctx.sentinelNames.length
-        ? `any of the ${countWord(ctx.sentinelNames.length)} sentinel ponds (${ctx.sentinelNames.join(', ')})`
-        : 'a sentinel pond';
-      blocks.push({
-        kind: 'paragraph',
-        text:
-          `The rule: ${nightsPhrase(settings.sentinelNights)} at or below ${freezing} at ${roster}, ` +
-          `or at ${shareWord(settings.corpusFraction)} of the ${email.corpus.reporting} ordinary lakes we sample. ` +
-          `That night, ${email.corpus.frozen} of ${email.corpus.reporting} ordinary lakes saw freezing temperatures.`,
-      });
-      blocks.push({ kind: 'heading', text: 'What changes now' });
-      blocks.push({
-        kind: 'list',
-        items: [
-          'The region-wide weather sweep runs daily',
-          `Satellite imagery doesn't start until you start it. Press **Start imagery** on ${IMAGERY_PAGE} to start it now, or wait until the first ${nudge} night (you'll get a reminder email when that happens)`,
-        ],
-      });
-      blocks.push({ kind: 'heading', text: 'What to expect next' });
-      blocks.push({
-        kind: 'list',
-        items: [
-          `That reminder email when a sentinel sees a ${nudge} night`,
-          `An email when winter sets in region-wide: ${settings.winterFraction === 0.5 ? 'half the' : `${shareWord(settings.winterFraction)} of the`} ordinary lakes freezing on ${window === 1 ? 'the same night' : `${enter} of ${window} nights`}`,
-          `An email when the watch ends: ${countWord(settings.thawRunDays)} nights in a row with no freeze at any ordinary lake`,
-        ],
-      });
+      const first = email.sentinels[0];
+      const more = email.sentinels.length - 1;
+      const setOffBy =
+        bySentinel && first
+          ? {
+              label: 'Set off by',
+              value: `${siteName(first)} · sentinel · low ${formatLow(first.lowC)} on ${shortWeekday(email.date)}`,
+              ...(more > 0 ? { note: ` · and ${countWord(more)} more` } : {}),
+            }
+          : {
+              label: 'Set off by',
+              value: `${email.corpus.frozen} of ${email.corpus.reporting} ordinary lakes at or below freezing on ${shortWeekday(email.date)}`,
+            };
+      const rule = `A sentinel lake has ${nightsPhrase(settings.sentinelNights)} at or below ${freezing}, or ${shareWord(settings.corpusFraction)} of the ordinary lakes we sample have one.`;
       return {
+        ...frame,
         subject: `${title}: Ice Watch Has Begun`,
-        heading: `Ice watch began on ${longDate(email.date)}`,
-        blocks,
+        meta,
+        title: `Ice watch began on ${longDate(email.date)}`,
+        blocks: [
+          {
+            kind: 'lede',
+            text: bySentinel
+              ? "The cold has started at our sentinel lakes. It's a weather signal, not a sign of ice."
+              : "The cold has started across our lakes. It's a weather signal, not a sign of ice.",
+          },
+          ...(email.replaces
+            ? [
+                {
+                  kind: 'caution' as const,
+                  // The notice went out on its New York day, so it is named by that day (D212's clock).
+                  text: `This replaces the notice from ${longDate(newYorkDate(email.replaces.detectedAt))}: the watch was reset and began again under the current settings.`,
+                },
+              ]
+            : []),
+          {
+            kind: 'facts',
+            rows: [
+              setOffBy,
+              { label: 'The rule', value: rule },
+              {
+                label: 'What changes',
+                value: `Gli sweeps the weather every day. When the first ${nudge} night comes, you'll be asked to press Start imagery.`,
+              },
+              { label: 'Still to come', value: STILL_TO_COME, mono: true },
+            ],
+          },
+        ],
       };
     }
 
     case 'imagery':
       return {
+        ...frame,
         subject: `${title}: Time to Start Satellite Imagery`,
-        heading: `First ${nudge} night: ${longDate(email.date)}`,
+        meta,
+        title: `First ${nudge} night: ${longDate(email.date)}`,
         blocks: [
+          {
+            kind: 'lede',
+            text: `It's time to start this season's satellite imagery. Press Start imagery on ${IMAGERY_PAGE}.`,
+          },
           lowsTable('Sentinel', email.date, email.sites),
-          {
-            kind: 'paragraph',
-            text: "It's time to start this season's satellite imagery. Running it late loses nothing, since the archive keeps every image, but the app won't show this season's imagery until it's run.",
-          },
-          {
-            kind: 'paragraph',
-            text: `Press **Start imagery** on ${IMAGERY_PAGE}. From then on, Skating checks the satellite catalog every 6 hours and cuts each new image of our lakes, until the watch ends.`,
-          },
         ],
       };
 
     case 'winter': {
-      const lakes = shareWord(settings.winterFraction);
-      const share = email.reporting > 0 ? email.frozen.length / email.reporting : 0;
       // A winter set in before D290 has no window count: one night set it in, against the share.
-      const rule =
-        email.nights === undefined
-          ? `This is ${share > settings.winterFraction ? 'above' : 'at'} the threshold of ${lakes}, and is a measure of the air temperature at those lakes, not actual ice formation.`
-          : window === 1
-            ? `That meets the threshold of ${lakes} on one night. This is a measure of the air temperature at those lakes, not actual ice formation.`
-            : `That made ${email.nights} of the last ${window} nights on which at least ${lakes} of the ordinary lakes we sample froze — the rule needs ${enter}. This is a measure of the air temperature at those lakes, not actual ice formation.`;
+      const over =
+        email.nights === undefined || window === 1
+          ? ''
+          : ` On ${email.nights} of the last ${window} nights, at least ${shareWord(settings.winterFraction)} of them froze; the rule needs ${enter}.`;
       return {
+        ...frame,
         subject: `${title}: Winter Has Set In Region-Wide`,
-        heading: `Winter set in region-wide on ${longDate(email.date)}`,
+        meta: [`${email.frozen.length} OF ${email.reporting} LAKES`],
+        title: `Winter set in region-wide on ${longDate(email.date)}`,
         blocks: [
           {
-            kind: 'paragraph',
-            text: `${email.frozen.length} of ${email.reporting} ordinary lakes had a night at or below ${freezing} on ${shortDate(email.date)}. ${rule}`,
+            kind: 'lede',
+            text: `${email.frozen.length} of ${email.reporting} ordinary lakes had a night at or below ${freezing}.${over} That's the weather turning, not ice forming. The watch keeps running until spring.`,
           },
           lowsTable('Lake', email.date, email.frozen),
-          {
-            kind: 'paragraph',
-            text: 'The watch keeps running until spring; its end is measured from this date.',
-          },
         ],
       };
     }
@@ -239,20 +256,25 @@ export function composeSeasonEmail(email: SeasonEmail, ctx: EmailContext): Compo
     case 'closed': {
       const nights = countWord(settings.thawRunDays);
       return {
+        ...frame,
         subject: `${title}: Ice Watch Has Ended`,
-        heading: `The ice watch ended on ${longDate(email.date)}`,
+        meta,
+        title: `The ice watch ended on ${longDate(email.date)}`,
         blocks: [
           {
-            kind: 'paragraph',
-            text: `${nights[0]?.toUpperCase()}${nights.slice(1)} consecutive nights with no overnight freeze at any of the ${email.sitesSampled} sampled lakes — the reluctant ice-out proxy, which typically lands a couple of weeks after a real Vermont ice-out.`,
+            kind: 'lede',
+            text: 'This is about the weather, not a claim that any particular lake is unskateable. Skaters can still report wherever they go.',
           },
           {
-            kind: 'paragraph',
-            text: "Satellite imagery and the corpus-wide weather sweep stand down until next season's watch begins.",
-          },
-          {
-            kind: 'paragraph',
-            text: 'This is a region-wide signal about monitoring, not a claim that any particular lake is unskateable.',
+            kind: 'facts',
+            rows: [
+              {
+                label: 'Why',
+                value: `${nights[0]?.toUpperCase()}${nights.slice(1)} nights in a row with no freeze at any of the ${email.sitesSampled} lakes we sample, long enough to count as a thaw.`,
+              },
+              { label: 'Standing down', value: 'The daily weather sweep and satellite imagery' },
+              { label: 'Back', value: 'Next fall, with the first cold nights' },
+            ],
           },
         ],
       };
@@ -268,13 +290,27 @@ export function composeImageryAlert(
 ): ComposedEmail {
   return {
     subject: `${seasonTitle(season)}: Satellite Imagery Needs a Look`,
-    heading: problem,
+    channel: 'IMAGERY',
+    meta: [seasonTitle(season).toUpperCase()],
+    title: problem,
     blocks: [
-      { kind: 'paragraph', text: detail },
+      { kind: 'lede', text: 'At most one of these a day for each kind of problem.' },
       {
-        kind: 'paragraph',
-        text: `The run history, and each failed cut's log, is on ${IMAGERY_PAGE}. Nothing else is retried until the next scheduled check, six hours from now.`,
+        kind: 'facts',
+        rows: [
+          { label: 'What happened', value: detail },
+          {
+            label: 'Where to look',
+            value: `The run history and each failed cut's log are on ${IMAGERY_PAGE}.`,
+          },
+          {
+            label: 'Next try',
+            value: 'Nothing is retried until the next scheduled check, about 6 hours from now.',
+          },
+        ],
       },
     ],
+    button: { label: 'Open imagery', path: '/admin/machinery/imagery' },
+    footer: IMAGERY_FOOTER,
   };
 }

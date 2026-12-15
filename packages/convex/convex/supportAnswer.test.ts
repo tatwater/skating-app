@@ -656,7 +656,7 @@ describe('what the dock and the head are told', () => {
     const jobs = await w.t.run((ctx) => ctx.db.system.query('_scheduled_functions').collect());
     const links = jobs
       .filter((j) => /operatorAlerts(\.js)?:broadcastToStaff$/.test(j.name))
-      .map((j) => (j.args[0] as { deepLinkPath?: string }).deepLinkPath);
+      .map((j) => (j.args[0] as { hud?: { button?: { path: string } } }).hud?.button?.path);
     expect(links).toEqual([`/admin/inbox?item=ticket:${safetyId}`, '/admin/inbox?lane=support']);
   });
 });
