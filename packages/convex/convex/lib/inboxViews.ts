@@ -100,7 +100,7 @@ import {
   ownAsks,
   requestNames,
 } from './requestDecisions';
-import { accountForEmail } from './supportAccountMatch';
+import { ACCOUNT_MATCH_READ, accountForEmail } from './supportAccountMatch';
 import { ticketOrigin } from './supportLookups';
 import {
   answersComeBackIn,
@@ -179,6 +179,15 @@ export class InboxReader {
       throw new OverBudget(`inbox item: a required ${kind} row past the item's budget`);
     }
     return this.get<T>(kind, id);
+  }
+
+  /**
+   * Whether `get` of this row would read it: no row to read, already read (memoized, free), or its
+   * worst case still fits. A loop of required rows asks this to stop and say it was cut, rather than
+   * let {@link InboxReader.must} throw.
+   */
+  affordsGet(kind: RowKind, id: string | null | undefined): boolean {
+    return !id || this.memo.has(id) || this.budget.affordsRead(kind);
   }
 
   /** Up to `n` rows of `kind`, charged at their worst — or none when they don't fit. */
@@ -1385,7 +1394,8 @@ export async function rowLabel(
           t && ticketOrigin(t) === 'email'
             ? {
                 subject: t.subject?.trim() || null,
-                from: t.fromName?.trim() || t.fromEmail || null,
+                fromName: t.fromName?.trim() || null,
+                fromEmail: t.fromEmail ?? null,
               }
             : null,
       };
@@ -1760,8 +1770,8 @@ export async function itemView(r: InboxReader, item: Doc<'inboxItems'>): Promise
   }
 }
 
-/** The account hint's one read (`accountForEmail`): two profiles at most, by the sender's key. */
-export const HINT_PROFILES = 2;
+/** The account hint's one read (`accountForEmail`): its profiles at most, by the sender's key. */
+export const HINT_PROFILES = ACCOUNT_MATCH_READ;
 
 /**
  * **An emailed ticket's head** (B06, D430): the sender as the email gave them, the subject, the sender
@@ -1775,12 +1785,17 @@ async function ticketEmailOf(r: InboxReader, t: Doc<'supportTickets'>): Promise<
   const account =
     fromEmail === null
       ? null
-      : await accountForEmail(r.ctx, fromEmail, (n, read) => {
-          if (!r.budget.affordsRead('profile', n)) {
-            throw new OverBudget('inbox item: the account hint past the item’s budget');
-          }
-          return r.budget.takeWeighed('profile', n, read);
-        });
+      : await accountForEmail(
+          r.ctx,
+          fromEmail,
+          (n, read) => {
+            if (!r.budget.affordsRead('profile', n)) {
+              throw new OverBudget('inbox item: the account hint past the item’s budget');
+            }
+            return r.budget.takeWeighed('profile', n, read);
+          },
+          r.now,
+        );
   return {
     fromEmail,
     fromName: t.fromName ?? null,
@@ -1801,9 +1816,11 @@ async function ticketEmailOf(r: InboxReader, t: Doc<'supportTickets'>): Promise<
  * address the conversation is with (`inboundSenders`, over the rows read here — a reply's recorded
  * recipient is read for that and never served). `automated` is `senderLooksAutomated` over them.
  *
- * The read keeps one profile's worst case back ({@link ROW_MAX}`.profile`) for the authors read after
- * it, one at a time and each settled at its real weight — so however the rows before it weighed, a
- * required author can always be read, and a thread the budget can't hold whole says it was cut.
+ * The read keeps one profile's worst case back ({@link ROW_MAX}`.profile`) for what is read after it,
+ * each profile settled at its real weight. Authors are then read newest first, and the first one the
+ * budget can no longer start ends the thread there: it and everything older are left out and the
+ * thread says it was cut (`capped`) — so profiles near the document limit cut the thread, they never
+ * throw, and what is shown is always the newest messages, each with its author.
  */
 async function ticketThread(
   r: InboxReader,
@@ -1823,13 +1840,27 @@ async function ticketThread(
   // Past the bound — or a budget that couldn't ask for one past it and came back full.
   const capped =
     newest.length > THREAD_MESSAGES || (asked <= THREAD_MESSAGES && newest.length === asked);
-  const rows = newest.slice(0, THREAD_MESSAGES).reverse();
-  const viewer = rows.length > 0 ? await r.must<'profiles'>('profile', r.viewerId) : null;
+  const read = newest.slice(0, THREAD_MESSAGES);
+  const viewer = read.length > 0 ? await r.must<'profiles'>('profile', r.viewerId) : null;
+  // Each author, newest first, until one no longer fits: from there back the thread is cut.
+  const authors = new Map<Id<'supportMessages'>, PersonRefView | null>();
+  let cut = false;
+  for (const m of read) {
+    if (m.kind === 'inbound') continue;
+    if (!r.affordsGet('profile', m.authorId)) {
+      cut = true;
+      break;
+    }
+    authors.set(m._id, personRef(await r.get<'profiles'>('profile', m.authorId)));
+  }
+  const kept = cut ? read.slice(0, keptCount(read, authors)) : read;
+  const rows = [...kept].reverse();
+  // Over the rows shown: a reply that recorded where replies went, cut away, reads `unknown`.
   const senders = inboundSenders(t, rows);
   const messages: SupportMessageView[] = [];
   for (const m of rows) {
     const inbound = m.kind === 'inbound';
-    const author = inbound ? null : personRef(await r.must<'profiles'>('profile', m.authorId));
+    const author = inbound ? null : (authors.get(m._id) ?? null);
     messages.push({
       messageId: m._id,
       kind: m.kind,
@@ -1871,7 +1902,19 @@ async function ticketThread(
         : null,
     });
   }
-  return { messages, capped, automated: senderLooksAutomated(rows) };
+  return { messages, capped: capped || cut, automated: senderLooksAutomated(t, rows) };
+}
+
+/**
+ * How many of the newest-first `read` are kept once authors stopped: every row up to the first staff
+ * message whose author wasn't read — the newer emails before it included, none after it.
+ */
+function keptCount(
+  read: readonly Doc<'supportMessages'>[],
+  authors: ReadonlyMap<Id<'supportMessages'>, unknown>,
+): number {
+  const first = read.findIndex((m) => m.kind !== 'inbound' && !authors.has(m._id));
+  return first < 0 ? read.length : first;
 }
 
 /** A person's tickets the head counts, of each status, before it says "50+". */

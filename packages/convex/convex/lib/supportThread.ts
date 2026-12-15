@@ -32,6 +32,7 @@ import {
   parseEmailAddress,
   type ReplyThreading,
   replyThreading,
+  SUPPORT_STAFF_BEFORE_SEND,
   SUPPORT_STAFF_REFUSAL_MESSAGES,
   type SupportStaffRefusalCode,
 } from '@skating/core';
@@ -340,10 +341,12 @@ export function answersComeBackIn(): boolean {
 }
 
 /**
- * **No reply to our own domain** (B06): the reply write's refusal (coded
- * `support_reply_own_domain`), and the Inbox item's `can.reply` beside it — one rule, read from the
- * address known before a reply is written: an emailed ticket's sender, else the filer's mirrored
- * address. The send asks again of the address it resolves. `null` when the reply may go.
+ * **No reply to our own domain** (B06): one rule, read from the address known before a reply is
+ * written — an emailed ticket's sender, else the filer's mirrored address — for the reply write
+ * (which refuses with `support_reply_own_domain`, its words saying nothing was sent) and the Inbox
+ * item's `can.reply`, which says it in place before anything is written, in core's words for then
+ * (`SUPPORT_STAFF_BEFORE_SEND`). The send asks again of the address it resolves. `null` when the
+ * reply may go.
  */
 export function replyOwnDomainRefusal(
   ticket: Pick<Doc<'supportTickets'>, 'origin' | 'fromEmail'>,
@@ -351,7 +354,7 @@ export function replyOwnDomainRefusal(
 ): string | null {
   const known = ticketOrigin(ticket) === 'email' ? ticket.fromEmail : filer?.email;
   return known !== undefined && isOwnDomain(known, supportInboundAddress())
-    ? SUPPORT_STAFF_REFUSAL_MESSAGES.support_reply_own_domain
+    ? SUPPORT_STAFF_BEFORE_SEND.support_reply_own_domain
     : null;
 }
 
@@ -359,7 +362,8 @@ export function replyOwnDomainRefusal(
 
 /**
  * Whether an answer emailed in came from the address the ticket's replies went to: `same`,
- * `different` ("From a different address", plan §5.3), or `unknown` when nothing says where they went.
+ * `different` ("From a different address", plan §5.3), or `unknown` when nothing says where they went
+ * or the answer carries no address of its own to compare.
  */
 export type InboundSender = 'same' | 'different' | 'unknown';
 
@@ -396,8 +400,8 @@ function threadOrder<M extends Pick<Doc<'supportMessages'>, 'createdAt'>>(
  *   that wait never rereads an answer that was already on its way. A row from before the field reads
  *   its `createdAt`. Thread order, and what any view shows, stay by `createdAt`.
  * - **An answer is read against the newest recipient fixed strictly before it arrived:** `same` from
- *   that address, `different` from any other (or from none recorded), `unknown` when no reply's
- *   recipient was fixed before it. Two replies fixed to two addresses: an answer between them is
+ *   that address, `different` from any other, `unknown` when no reply's recipient was fixed before
+ *   it or when the answer has no address of its own (never "a different address" with none to show). Two replies fixed to two addresses: an answer between them is
  *   read against the first, one after both against the second.
  * - **Only a reply holding a recipient counts.** A send known not to have left clears it, instant and
  *   all, so that reply counts for nothing; a reply whose outcome is unknown keeps both, and counts
@@ -446,11 +450,13 @@ export function inboundSenders(
       if (f.at >= arrived) break;
       repliedTo = f.key;
     }
+    // An answer with no address of its own is unknown, never "a different address" with none to show.
+    const from = m.fromEmail === undefined ? '' : emailKeyOf(m.fromEmail);
     out.set(
       m._id,
-      repliedTo === null || repliedTo === ''
+      repliedTo === null || repliedTo === '' || from === ''
         ? 'unknown'
-        : m.fromEmail !== undefined && emailKeyOf(m.fromEmail) === repliedTo
+        : from === repliedTo
           ? 'same'
           : 'different',
     );
@@ -459,18 +465,20 @@ export function inboundSenders(
 }
 
 /**
- * **Whether the ticket's sender looks automated** (B06, plan §5.1, §6.1): its opening message or its
- * newest inbound message carries `automated` (an auto-reply or a bounce). Never a block on the reply —
- * the console says "This looks like an automated sender" above Send. Pure, over the messages the
- * caller read; `false` with no inbound message.
+ * **Whether the ticket's sender looks automated** (B06, plan §5.1, §6.1): an **emailed** ticket whose
+ * newest emailed message is an automatic reply (`automated: 'autoReply'`, an out-of-office). A bounce
+ * of our own reply is not the sender being automated — the thread already says the reply bounced —
+ * and an app ticket's sender is a signed-in person. Never a block on the reply: the console says
+ * "This looks like an automated sender" above Send. Pure, over the messages the caller read; `false`
+ * with no inbound message. The Inbox item is its one reader.
  */
 export function senderLooksAutomated(
-  messages: readonly Pick<Doc<'supportMessages'>, 'kind' | 'createdAt' | 'automated' | 'opening'>[],
+  ticket: Pick<Doc<'supportTickets'>, 'origin'>,
+  messages: readonly Pick<Doc<'supportMessages'>, 'kind' | 'createdAt' | 'automated'>[],
 ): boolean {
+  if (ticketOrigin(ticket) !== 'email') return false;
   const inbound = threadOrder(messages).filter((m) => m.kind === 'inbound');
-  const opening = inbound.find((m) => m.opening === true);
-  const newest = inbound[inbound.length - 1];
-  return opening?.automated !== undefined || newest?.automated !== undefined;
+  return inbound[inbound.length - 1]?.automated === 'autoReply';
 }
 
 /** Whether the person a ticket is from is one of the dev seed's fake people (D287): never mailed. */

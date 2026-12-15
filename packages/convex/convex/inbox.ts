@@ -865,8 +865,8 @@ export type InboxItemView = ItemBase &
          */
         answersByEmail: boolean;
         /**
-         * The sender looks automated (`lib/supportThread.senderLooksAutomated`: the opening or the newest
-         * emailed message is an auto-reply or a bounce) — said above Send, which still works.
+         * The sender looks automated (`lib/supportThread.senderLooksAutomated`: an emailed ticket whose
+         * newest emailed message is an automatic reply) — said above Send, which still works.
          */
         senderAutomated: boolean;
         /**
@@ -972,9 +972,10 @@ export type InboxRowView = RowBase &
         snippet: string;
         /**
          * An emailed ticket's row (B06): its subject (the title; absent, the snippet is) and who it is
-         * from as the email said — the name, else the address. `null` for an app ticket.
+         * from as the email said — the address, and the name it carried, which the row only ever
+         * draws beside the address. `null` for an app ticket.
          */
-        email: { subject: string | null; from: string | null } | null;
+        email: { subject: string | null; fromName: string | null; fromEmail: string | null } | null;
       }
   );
 

@@ -52,8 +52,19 @@ export const SUPPORT_STAFF_REFUSAL_CODES = [
 ] as const;
 export type SupportStaffRefusalCode = (typeof SUPPORT_STAFF_REFUSAL_CODES)[number];
 
-export const SUPPORT_STAFF_REFUSAL_MESSAGES: Readonly<Record<SupportStaffRefusalCode, string>> = {
+/**
+ * **What the console says in place, before anything is written** (B06): the same refusals as the
+ * Inbox item serves them in `can`, so the lever a write would refuse is never drawn. Beside the
+ * write's words so the two can't drift: the write's own-domain refusal is this sentence and that
+ * nothing was sent, which is true of a send that was refused and not of one never tried.
+ */
+export const SUPPORT_STAFF_BEFORE_SEND: Readonly<Record<SupportStaffRefusalCode, string>> = {
   support_own_address: 'This came from your own email address, so another staff member handles it.',
   support_reply_own_domain:
-    'This address is one of ours, so a reply would only land back in the Inbox. Nothing was sent.',
+    'This address is one of ours, so a reply would only land back in the Inbox.',
+};
+
+export const SUPPORT_STAFF_REFUSAL_MESSAGES: Readonly<Record<SupportStaffRefusalCode, string>> = {
+  support_own_address: SUPPORT_STAFF_BEFORE_SEND.support_own_address,
+  support_reply_own_domain: `${SUPPORT_STAFF_BEFORE_SEND.support_reply_own_domain} Nothing was sent.`,
 };

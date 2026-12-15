@@ -685,8 +685,10 @@ describe('inboundSenders and senderLooksAutomated (pure)', () => {
       m(1, { fromEmail: 'PAT@example.test ' }),
       m(2, { fromEmail: 'kim@example.test' }),
       m(3, {}),
+      m(4, { fromEmail: '  ' }),
     ]);
-    expect([...senders.values()]).toEqual(['same', 'different', 'different']);
+    // An answer with no address of its own is unknown: never "a different address" with none to show.
+    expect([...senders.values()]).toEqual(['same', 'different', 'unknown', 'unknown']);
   });
 
   test('an app ticket against the newest reply’s recipient before each answer; unknown before any (rows with no instant: from their writing)', () => {
@@ -763,7 +765,8 @@ describe('inboundSenders and senderLooksAutomated (pure)', () => {
     expect(senders.get(id(30))).toBe('same');
     expect(senders.get(id(50))).toBe('same');
     expect(senders.get(id(60))).toBe('different');
-    expect(senders.get(id(70))).toBe('different');
+    // No address of its own: unknown, never a different address with none to show.
+    expect(senders.get(id(70))).toBe('unknown');
   });
 
   test('ties: an answer at a recipient’s instant reads the one before; one instant orders by written, then id', () => {
@@ -862,6 +865,12 @@ describe('inboundSenders and senderLooksAutomated (pure)', () => {
                 } as Doc<'supportMessages'>),
           );
           const before = inboundSenders({}, thread);
+          // An answer with no address of its own is unknown, whatever was sent before it.
+          for (const t of thread) {
+            if (t.kind === 'inbound' && t.fromEmail === undefined) {
+              expect(before.get(t._id)).toBe('unknown');
+            }
+          }
           // Any order of reading.
           const shuffled = thread
             .map((t, i) => ({ t, k: Math.imul(i + 1, seed | 1) >>> 0 }))
@@ -887,17 +896,32 @@ describe('inboundSenders and senderLooksAutomated (pure)', () => {
     );
   });
 
-  test('automated: the opening or the newest inbound message, never an older answer alone', () => {
-    expect(senderLooksAutomated([])).toBe(false);
-    expect(senderLooksAutomated([m(1, { opening: true })])).toBe(false);
-    expect(senderLooksAutomated([m(1, { opening: true, automated: 'autoReply' })])).toBe(true);
-    expect(senderLooksAutomated([m(1, { opening: true }), m(2, { automated: 'bounce' })])).toBe(
-      true,
-    );
-    expect(senderLooksAutomated([m(1, { automated: 'bounce' }), m(2, {})])).toBe(false);
+  test('automated: an emailed ticket whose newest email is an automatic reply, and nothing else', () => {
+    const emailed = { origin: 'email' as const };
+    expect(senderLooksAutomated(emailed, [])).toBe(false);
+    expect(senderLooksAutomated(emailed, [m(1, { opening: true })])).toBe(false);
+    // The newest email an auto-reply: shown, whatever came before it, a staff reply after it too.
     expect(
-      senderLooksAutomated([m(2, { automated: 'bounce' }), m(1, {}), m(3, { kind: 'reply' })]),
+      senderLooksAutomated(emailed, [m(1, { opening: true }), m(2, { automated: 'autoReply' })]),
     ).toBe(true);
+    expect(
+      senderLooksAutomated(emailed, [
+        m(2, { automated: 'autoReply' }),
+        m(1, {}),
+        m(3, { kind: 'reply' }),
+      ]),
+    ).toBe(true);
+    // A bounce of our own reply says the reply bounced, not that the sender is automated.
+    expect(
+      senderLooksAutomated(emailed, [m(1, { opening: true }), m(2, { automated: 'bounce' })]),
+    ).toBe(false);
+    // A person wrote after the auto-reply: the newest is theirs.
+    expect(senderLooksAutomated(emailed, [m(1, { automated: 'autoReply' }), m(2, {})])).toBe(false);
+    // An app ticket's sender is a signed-in person, whatever came back to its reply.
+    expect(senderLooksAutomated({}, [m(1, { automated: 'autoReply' })])).toBe(false);
+    expect(
+      senderLooksAutomated({ origin: 'app' as const }, [m(1, { automated: 'autoReply' })]),
+    ).toBe(false);
   });
 });
 

@@ -23,6 +23,7 @@ import {
   MAX_STORED_MESSAGE_ID_LENGTH,
   MAX_SUPPORT_REPLY_LENGTH,
   mintThreadToken,
+  SUPPORT_STAFF_BEFORE_SEND,
   SUPPORT_STAFF_REFUSAL_MESSAGES,
 } from '@skating/core';
 import { ConvexError } from 'convex/values';
@@ -34,6 +35,7 @@ import { NOTIFICATION_PREF_DEFAULTS } from './lib/enums';
 import { fileMember, ticketSource } from './lib/inboxItems';
 import { HINT_PROFILES } from './lib/inboxViews';
 import { CHARGED_QUERY_BUDGET, ROW_MAX } from './lib/readBudget';
+import { ACCOUNT_MATCH_READ } from './lib/supportAccountMatch';
 import { insertStaffMessage, THREAD_MESSAGES } from './lib/supportThread';
 import schema from './schema';
 
@@ -42,7 +44,10 @@ const modules = import.meta.glob('./**/*.*s');
 const SUPPORT = 'support+dev@skate.report';
 const NOW = Date.parse('2026-12-14T15:00:00Z');
 const OWN_ADDRESS = SUPPORT_STAFF_REFUSAL_MESSAGES.support_own_address;
-const OWN_DOMAIN = SUPPORT_STAFF_REFUSAL_MESSAGES.support_reply_own_domain;
+/** The own-domain refusal as the item says it in place, before anything is written. */
+const OWN_DOMAIN = SUPPORT_STAFF_BEFORE_SEND.support_reply_own_domain;
+/** And as the reply write refuses an attempted send. */
+const OWN_DOMAIN_SENT = SUPPORT_STAFF_REFUSAL_MESSAGES.support_reply_own_domain;
 /** Values that must never leave the server, whatever they sit on. */
 const RECIPIENT = 'recorded-recipient@example.test';
 const KEPT_KEY = 'kept-for-the-erase@example.test';
@@ -273,6 +278,23 @@ describe('the account hint, read at view time and never stored', () => {
     expect((await w.item(id)).ticket.email?.account?.standing).toBe('banned');
   });
 
+  test('a suspension whose end has passed reads as over, as the sign-in gate reads it, swept or not', async () => {
+    const w = await world();
+    await w.person('sam', 'member', {
+      email: 'pat@example.test',
+      emailKey: 'pat@example.test',
+      status: 'suspended',
+      suspendedUntil: NOW - 1,
+    });
+    const id = await w.emailedTicket();
+    expect((await w.item(id)).ticket.email?.account?.standing).toBe('active');
+  });
+
+  test('its read is the match’s own count, stated once', () => {
+    expect(HINT_PROFILES).toBe(ACCOUNT_MATCH_READ);
+    expect(ACCOUNT_MATCH_READ).toBe(2);
+  });
+
   test('never a deletion-pending account, and its kept key never leaves', async () => {
     const w = await world();
     await w.person('leaving', 'member', {
@@ -321,15 +343,24 @@ describe('each inbound message', () => {
     await w.inbound(id, NOW + 1, { emailAuth: 'fail' });
     await w.inbound(id, NOW + 2, { fromEmail: 'stranger@example.test', emailAuth: 'unknown' });
     await w.inbound(id, NOW + 3, { fromEmail: 'PAT@example.test', automated: 'bounce' });
+    // An answer with no address of its own: unknown, never "a different address" with none to show.
+    await w.inbound(id, NOW + 4, { fromEmail: undefined });
     const view = await w.item(id);
     expect(view.messages.map((m) => [m.inbound?.emailAuth, m.inbound?.sender])).toEqual([
       ['pass', 'same'],
       ['fail', 'same'],
       ['unknown', 'different'],
       ['pass', 'same'],
+      ['pass', 'unknown'],
     ]);
     // The opening message is still marked, the answers are not.
-    expect(view.messages.map((m) => m.inbound?.opening)).toEqual([true, false, false, false]);
+    expect(view.messages.map((m) => m.inbound?.opening)).toEqual([
+      true,
+      false,
+      false,
+      false,
+      false,
+    ]);
   });
 
   test('on an app ticket: unknown before any reply said where it went, then same or different', async () => {
@@ -361,17 +392,24 @@ describe('the reply dock’s facts', () => {
     expect((await w.item(id)).answersByEmail).toBe(false);
   });
 
-  test('the sender looks automated: from its opening or its newest email, and an app ticket not', async () => {
+  test('the sender looks automated: an emailed ticket whose newest email is an automatic reply', async () => {
     const w = await world();
     const id = await w.emailedTicket();
     expect((await w.item(id)).senderAutomated).toBe(false);
     await w.inbound(id, NOW + 1, { automated: 'autoReply' });
     expect((await w.item(id)).senderAutomated).toBe(true);
-    // A person writes again: the newest is theirs, and the opening was a person's.
+    // A person writes again after the auto-reply: the newest is theirs.
     await w.inbound(id, NOW + 2);
     expect((await w.item(id)).senderAutomated).toBe(false);
-    const skater = await w.person('skater');
+    // A bounce of our reply is the newest: the thread says it bounced; the person isn't automated.
+    await w.inbound(id, NOW + 3, { automated: 'bounce', fromEmail: 'mailer-daemon@example.test' });
+    expect((await w.item(id)).senderAutomated).toBe(false);
+    // An app ticket whose reply drew an auto-reply: its sender is a signed-in person.
+    const skater = await w.person('skater', 'member', { email: 'sam@example.test' });
     const app = await skater.as.mutation(api.support.create, { category: 'bug', body: 'x' });
+    expect((await w.item(app)).senderAutomated).toBe(false);
+    await w.sentReply(app, NOW + 4, 'sam@example.test');
+    await w.inbound(app, NOW + 5, { fromEmail: 'sam@example.test', automated: 'autoReply' });
     expect((await w.item(app)).senderAutomated).toBe(false);
   });
 });
@@ -408,10 +446,16 @@ describe('a lever the write would refuse is refused in the item, in the write’
     const app = await insider.as.mutation(api.support.create, { category: 'bug', body: 'x' });
     const view = await w.item(app);
     expect(view.can.reply).toBe(OWN_DOMAIN);
+    // The write refuses an attempted send in its own words, from the same source: that, and that
+    // nothing was sent — which the item, saying it before anything is written, does not claim.
     const err = await w.admin.as
       .mutation(api.support.reply, { ticketId: app, body: 'Hi' })
       .catch((e: unknown) => e);
-    expect((err as ConvexError<{ message: string }>).data.message).toBe(view.can.reply);
+    expect((err as ConvexError<{ code: string; message: string }>).data).toEqual({
+      code: 'support_reply_own_domain',
+      message: OWN_DOMAIN_SENT,
+    });
+    expect(OWN_DOMAIN_SENT).toBe(`${view.can.reply} Nothing was sent.`);
     // Our own address first, as the write asks it first.
     const mod = await w.person('mod', 'moderator', { email: 'someone@skate.report' });
     expect((await w.item(ours, mod.as)).can.reply).toBe(OWN_ADDRESS);
@@ -421,7 +465,7 @@ describe('a lever the write would refuse is refused in the item, in the write’
 // ── The list row ─────────────────────────────────────────────────────────────────────────────
 
 describe('a ticket’s row in the list', () => {
-  test('emailed: its subject, and the name else the address; an app ticket’s carries neither', async () => {
+  test('emailed: its subject, its address and the name beside it; an app ticket’s carries none', async () => {
     const w = await world();
     const named = await w.emailedTicket();
     const bare = await w.emailedTicket({
@@ -438,8 +482,16 @@ describe('a ticket’s row in the list', () => {
       if (r?.kind !== 'ticket') throw new Error('no ticket row');
       return r;
     };
-    expect((await rowOf(named)).email).toEqual({ subject: 'Lost my password', from: 'Pat' });
-    expect((await rowOf(bare)).email).toEqual({ subject: null, from: 'pat@example.test' });
+    expect((await rowOf(named)).email).toEqual({
+      subject: 'Lost my password',
+      fromName: 'Pat',
+      fromEmail: 'pat@example.test',
+    });
+    expect((await rowOf(bare)).email).toEqual({
+      subject: null,
+      fromName: null,
+      fromEmail: 'pat@example.test',
+    });
     expect((await rowOf(bare)).snippet).toBe('Hello from my mail program');
     expect((await rowOf(app)).email).toBeNull();
   });
@@ -474,6 +526,82 @@ describe('what never leaves the server', () => {
     );
     expect(page).not.toContain('recipientEmail');
     expect(page).not.toContain(KEPT_KEY);
+  });
+
+  test('no thread token, message id, references, account key or ledger field, in the item or the list', async () => {
+    const w = await world();
+    const TOKEN = token(9);
+    const MESSAGE_ID = '<never-served-opening@mail.example.test>';
+    const ANSWER_ID = '<never-served-answer@mail.example.test>';
+    // The address is on an account, so the hint reads a profile holding its key.
+    await w.person('sam', 'member', { email: 'pat@example.test', emailKey: 'pat@example.test' });
+    const id = await w.emailedTicket({
+      threadToken: TOKEN,
+      emailMessageId: MESSAGE_ID,
+      emailReferences: [MESSAGE_ID, ANSWER_ID],
+    });
+    await w.inbound(id, NOW + 1, { emailMessageId: ANSWER_ID });
+    await w.sentReply(id, NOW + 2);
+    // The ledger's row for the answer, pointing at the ticket.
+    await w.t.run((ctx) =>
+      ctx.db.insert('supportInbound', {
+        emailId: 'em_never_served',
+        receivedAt: NOW + 1,
+        fromEmail: 'pat@example.test',
+        messageId: ANSWER_ID,
+        token: TOKEN,
+        strayTag: true,
+        outcome: 'threaded',
+        ticketId: id,
+        accepted: true,
+        attempts: 1,
+        deferrals: 0,
+        fetchGen: 1,
+      }),
+    );
+    const NEVER_KEYS = [
+      'recipientEmail',
+      'deletionEmailKey',
+      'threadToken',
+      'emailKey',
+      'emailMessageId',
+      'emailReferences',
+      // The ledger's own fields.
+      'emailId',
+      'receivedAt',
+      'token',
+      'strayTag',
+      'outcome',
+      'dropWhy',
+      'accepted',
+      'attempts',
+      'deferrals',
+      'fetchGen',
+    ];
+    const keysOf = (value: unknown, into = new Set<string>()): Set<string> => {
+      if (Array.isArray(value)) for (const v of value) keysOf(v, into);
+      else if (value !== null && typeof value === 'object') {
+        for (const [k, v] of Object.entries(value)) {
+          into.add(k);
+          keysOf(v, into);
+        }
+      }
+      return into;
+    };
+    const item = await w.item(id);
+    const page = await w.admin.as.query(api.inbox.listPage, { lane: 'support', now: Date.now() });
+    // The read was a real one: the hint, the answer and the row are all there.
+    expect(item.ticket.email?.account?.username).toBe('sam');
+    expect(item.messages).toHaveLength(3);
+    expect(page.rows.some((r) => r.kind === 'ticket' && r.email !== null)).toBe(true);
+    for (const served of [item, page]) {
+      const keys = keysOf(JSON.parse(JSON.stringify(served)));
+      for (const key of NEVER_KEYS) expect(keys.has(key), key).toBe(false);
+      const text = JSON.stringify(served);
+      for (const value of [TOKEN, MESSAGE_ID, ANSWER_ID, 'em_never_served']) {
+        expect(text).not.toContain(value);
+      }
+    }
   });
 });
 
@@ -545,6 +673,106 @@ describe('the item’s reads: a full thread and the hint, inside the limits', ()
       if (m.kind === 'reply') expect(m.author?.userId).toBe(w.admin.id);
       else expect(m.inbound?.sender).toBe('different');
     }
+  });
+
+  test('staff authors near the document limit: the thread stops at the first it can’t read, newest kept', async () => {
+    const w = await world();
+    const big = 'x'.repeat(1_000_000);
+    // Three staffers near the document limit wrote the thread, and a fourth reads it.
+    const staff = await Promise.all(
+      ['s1', 's2', 's3'].map((n) => w.person(n, 'moderator', { displayName: big })),
+    );
+    const viewer = await w.person('viewer', 'moderator', { displayName: big });
+    const skater = await w.person('skater', 'member', { email: 'sam@example.test' });
+    const id = await skater.as.mutation(api.support.create, { category: 'bug', body: 'Map blank' });
+    await w.t.run(async (ctx) => {
+      for (let i = 0; i < THREAD_MESSAGES; i++) {
+        const author = staff[i % staff.length];
+        if (!author) throw new Error('no author');
+        await insertStaffMessage(ctx, {
+          ticketId: id,
+          kind: 'note',
+          authorId: author.id,
+          body: `note ${i}`,
+          createdAt: NOW + i,
+        });
+      }
+    });
+    const view = await w.item(id, viewer.as);
+    expect(view.messagesCut).toBe(true);
+    expect(view.messages.length).toBeGreaterThan(0);
+    expect(view.messages.length).toBeLessThan(THREAD_MESSAGES);
+    // What is shown is the newest, oldest first, each with its author read.
+    expect(view.messages.at(-1)?.body).toBe(`note ${THREAD_MESSAGES - 1}`);
+    const bodies = view.messages.map((m) => m.body);
+    expect(bodies).toEqual(
+      Array.from(
+        { length: bodies.length },
+        (_, k) => `note ${THREAD_MESSAGES - bodies.length + k}`,
+      ),
+    );
+    for (const m of view.messages) expect(m.author).not.toBeNull();
+  });
+
+  test('a cut app thread: an answer whose reply was cut away reads unknown, never a guess', async () => {
+    const w = await world();
+    const big = 'x'.repeat(1_000_000);
+    const [a, b, c] = await Promise.all(
+      ['s1', 's2', 's3'].map((n) => w.person(n, 'moderator', { displayName: big })),
+    );
+    if (!a || !b || !c) throw new Error('no staff');
+    const viewer = await w.person('viewer', 'moderator', { displayName: big });
+    const skater = await w.person('skater', 'member', { email: 'sam@example.test' });
+    const id = await skater.as.mutation(api.support.create, { category: 'bug', body: 'Map blank' });
+    await w.t.run(async (ctx) => {
+      // The oldest: the reply that recorded where replies went, by a staffer whose row is read last.
+      await insertStaffMessage(ctx, {
+        ticketId: id,
+        kind: 'reply',
+        authorId: a.id,
+        body: 'Here is what we found.',
+        createdAt: NOW,
+        sendAfter: NOW + 60_000,
+        status: 'sent',
+        sentAt: NOW + 61_000,
+        recipientEmail: 'sam@example.test',
+      });
+      // Then a full thread: notes by two other staffers, and the person's answers from that address.
+      for (let i = 1; i < THREAD_MESSAGES; i++) {
+        if (i % 2 === 1) {
+          await insertStaffMessage(ctx, {
+            ticketId: id,
+            kind: 'note',
+            authorId: ((i >> 1) % 2 === 0 ? b : c).id,
+            body: `note ${i}`,
+            createdAt: NOW + i,
+          });
+        } else {
+          await ctx.db.insert('supportMessages', {
+            ticketId: id,
+            kind: 'inbound',
+            body: `answer ${i}`,
+            createdAt: NOW + i,
+            fromEmail: 'sam@example.test',
+            via: 'token',
+            emailAuth: 'pass',
+          });
+        }
+      }
+    });
+    const sendersOf = (view: Awaited<ReturnType<typeof w.item>>) =>
+      view.messages.filter((m) => m.kind === 'inbound').map((m) => m.inbound?.sender);
+    // Read whole (a viewer whose own row is small), every answer is from where the reply went.
+    const whole = await w.item(id);
+    expect(whole.messagesCut).toBe(false);
+    expect(whole.messages[0]?.kind).toBe('reply');
+    expect(new Set(sendersOf(whole))).toEqual(new Set(['same']));
+    // Cut before the reply: the answers shown can't say where replies went, so they don't guess.
+    const cut = await w.item(id, viewer.as);
+    expect(cut.messagesCut).toBe(true);
+    expect(cut.messages.some((m) => m.kind === 'reply')).toBe(false);
+    expect(sendersOf(cut).length).toBeGreaterThan(0);
+    expect(new Set(sendersOf(cut))).toEqual(new Set(['unknown']));
   });
 
   test('profiles near the document limit: the thread is cut and says so, and nothing throws', async () => {
