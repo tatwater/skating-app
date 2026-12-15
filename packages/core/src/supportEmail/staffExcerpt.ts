@@ -3,21 +3,29 @@
  * person wrote, for the Support lane's hourly email and a safety ticket's own.
  *
  * The words are a stranger's — an emailed ticket's are anyone's on the internet — and they land in
- * staff mailboxes, where a mail client turns anything link-shaped into a link. So the excerpt keeps
- * the gist and nothing that can be followed or answered:
+ * staff mailboxes, where a mail client turns anything link-shaped into a link and any phone number
+ * into a call. So the excerpt keeps the gist and nothing that can be followed, dialed or answered:
  *
+ * 0. Only the text's first {@link STAFF_EXCERPT_READ} units are read, cut on a character boundary,
+ *    and every step after is linear in them: the work is bounded whatever a stranger sends.
  * 1. Every run of whitespace (line breaks included) becomes one space, and the ends are trimmed.
- * 2. Every control, format (bidi overrides, zero-width joiners) and lone-surrogate character is
- *    **removed**, not spaced: `evil\u200b.com` must not survive as two harmless halves.
- * 3. Each space-separated word is checked on its compatibility form (NFKC, lowercased, so
- *    full-width `ｅｖｉｌ．ｃｏｍ` reads as `evil.com`). It becomes {@link EXCERPT_LINK} when it holds
- *    `://` or `www.`, a dotted IPv4 address, or a host — labels joined by dots (`.`, or the
- *    ideographic `。`) — with a label after its first that is a registered top-level domain
- *    ({@link TOP_LEVEL_DOMAINS}, IANA's list as of its recorded version): `example.com/win`,
- *    `(example.co.uk)`, `пример.рф`, and `example.com.` with its sentence dot. It becomes
- *    {@link EXCERPT_ADDRESS} when it holds an `@`. The whole word goes, punctuation and all. Only the
- *    list decides an ending: `index.html`, `e.g.` and `v1.2` stay, and `file.zip` and `lake.It's`
- *    (`.zip` and `.it` are real endings) go — accepted false positives.
+ * 2. Every control, format (bidi overrides, zero-width joiners), lone-surrogate and default-ignorable
+ *    character (variation selectors, the combining grapheme joiner, Hangul fillers) is **removed**,
+ *    not spaced: `evil\u200b.com` and `evil\ufe0f.com` must not survive as two harmless halves.
+ * 3. Every run of at least {@link PHONE_DIGITS_MIN} digits separated only by spaces, hyphens, dots,
+ *    parentheses or slashes (full-width ones too), with an optional leading `+`, becomes
+ *    {@link EXCERPT_NUMBER} (a number spans words, so this reads the whole text). Then each space-separated word is checked twice,
+ *    on its compatibility form (NFKC, lowercased, so full-width `ｅｖｉｌ．ｃｏｍ` reads as
+ *    `evil.com`) and on that form with every combining mark taken off (so `evil.c\u0332om` reads as
+ *    `evil.com`, while Devanagari's `कॉम`, whose marks are its spelling, still matches as written). It
+ *    becomes {@link EXCERPT_LINK} when it holds `://` or `www.`, a dotted IPv4 address, or a host —
+ *    labels joined by dots (`.`, or the ideographic `。`) — with a label after a non-empty one that
+ *    is a registered top-level domain ({@link TOP_LEVEL_DOMAINS}, IANA's list as of its recorded
+ *    version): `example.com/win`, `(example.co.uk)`, `пример.рф`, and `example.com.` with its
+ *    sentence dot. It becomes {@link EXCERPT_ADDRESS} when it holds an `@`, and
+ *    {@link EXCERPT_NUMBER} when it starts `tel:`, `sms:` or `callto:`. The whole word goes,
+ *    punctuation and all. Only the list decides an ending: `index.html`, `e.g.` and `v1.2` stay, and
+ *    `file.zip` and `lake.It's` (`.zip` and `.it` are real endings) go — accepted false positives.
  * 4. Past {@link STAFF_EXCERPT_MAX} UTF-16 units it is cut to one fewer, on a character boundary,
  *    and ends in `…` — so the whole excerpt is never longer than the cap, and running it again
  *    changes nothing. A cut inside a word backs up to the word before when the word is short; a long
@@ -34,61 +42,151 @@ import { TOP_LEVEL_DOMAINS } from './topLevelDomains';
 /** The longest excerpt, in UTF-16 units, its ellipsis included. */
 export const STAFF_EXCERPT_MAX = 200;
 
+/**
+ * **How much of a stored text the excerpt ever reads**, in UTF-16 units: the bound on its work, so a
+ * stranger's 20,000-character word costs what a 512-character one does (every step after it is
+ * linear in it, too). Derived from what the cut can show and needs: the excerpt shows at most
+ * {@link STAFF_EXCERPT_MAX} − 1 = 199 units, and the cut judges the word it falls in whole; the
+ * longest word that is still something a mail program links is a host name, at most 253 units
+ * (DNS's own limit), so 199 + 253 = 452, and 60 units of headroom for the whitespace and unseen
+ * characters cleaning removes ahead of the cut makes 512. Past it nothing can change what is shown
+ * but a word longer than a host, which is then judged on its first part — conservatively, as the cut
+ * word is (rule 4). A text whose first 512 units clean to almost nothing (runs of invisible
+ * characters) shows what is left, without an ellipsis: the excerpt of any text is the excerpt of
+ * its first 512 units.
+ */
+export const STAFF_EXCERPT_READ = 512;
+
 /** What a link-shaped word becomes. */
 export const EXCERPT_LINK = '[link]';
 
 /** What a word with an `@` in it becomes. */
 export const EXCERPT_ADDRESS = '[address]';
 
+/** What a phone number, or a `tel:`, `sms:` or `callto:` word, becomes. */
+export const EXCERPT_NUMBER = '[number]';
+
 /** The excerpt of words that leave nothing once cleaned. */
 export const EXCERPT_EMPTY = 'No text to quote.';
+
+/** The fewest digits a run holds to read as a phone number. */
+export const PHONE_DIGITS_MIN = 7;
 
 /** How far back a cut inside a word may move to end on the word before. */
 const WORD_BACKUP = 40;
 
 const ELLIPSIS = '…';
 
-/** Rule 2's characters: controls, format characters, lone surrogate halves. */
-const UNSEEN = /[\p{Cc}\p{Cf}\p{Cs}]/gu;
+/**
+ * Rule 2's characters: controls, format characters, lone surrogate halves, and every default
+ * ignorable code point — variation selectors, the combining grapheme joiner, Mongolian free variation
+ * selectors, Khmer's inherent vowels, Hangul fillers — characters a mail program draws as nothing,
+ * so none can sit inside `evil.com` unseen.
+ */
+const UNSEEN = /[\p{Cc}\p{Cf}\p{Cs}\p{Default_Ignorable_Code_Point}]/gu;
 
 /** A run of whitespace, as JavaScript counts it (line and paragraph separators included). */
 const SPACES = /\s+/gu;
 
-/**
- * A host: two or more labels joined by a dot or an ideographic one. A label is letters, their marks
- * (Devanagari's `कॉम` is a letter and two marks), digits and hyphens.
- */
-const HOST = /[\p{L}\p{M}\p{N}-]+(?:[.。][\p{L}\p{M}\p{N}-]+)+/gu;
+/** One character a host's label may hold: letters, their marks, digits, hyphens. */
+const LABEL_CHAR = /[\p{L}\p{M}\p{N}-]/u;
 
-/** Whether a checked form holds a host with a label past its first on the list of top-level domains. */
-function holdsListedHost(form: string): boolean {
-  for (const [host] of form.matchAll(HOST)) {
-    const labels = host.split(/[.。]/u);
-    for (let i = 1; i < labels.length; i++) {
-      if (TOP_LEVEL_DOMAINS.has(labels[i] as string)) return true;
+/** Every combining mark, for a word's bare form. */
+const MARKS = /\p{M}/gu;
+
+/** A text with every combining mark taken off (decomposed first, so `ć` gives `c`). */
+function bareOf(text: string): string {
+  return text.normalize('NFD').replace(MARKS, '').normalize('NFC');
+}
+
+/**
+ * The list's endings, bare: what a bare word's labels are looked up in, so a mark added inside an
+ * ending can't hide it even when the ending's own spelling has marks (`कॉम`).
+ */
+const BARE_TOP_LEVEL_DOMAINS: ReadonlySet<string> = new Set([...TOP_LEVEL_DOMAINS].map(bareOf));
+
+/**
+ * Whether a checked form holds a host — two or more labels joined by `.` or the ideographic `。` —
+ * with a label on the list of top-level domains right after a label that isn't empty. One pass, no
+ * pattern: linear in the form whatever it holds.
+ */
+function holdsListedHost(form: string, endings: ReadonlySet<string>): boolean {
+  let label = '';
+  let before = ''; // the label before the current one in this run
+  let dotted = false; // the current label follows a dot
+  for (const ch of form) {
+    if (ch === '.' || ch === '。') {
+      if (dotted && before !== '' && endings.has(label)) return true;
+      before = label;
+      label = '';
+      dotted = true;
+    } else if (LABEL_CHAR.test(ch)) {
+      label += ch;
+    } else {
+      if (dotted && before !== '' && endings.has(label)) return true;
+      label = '';
+      before = '';
+      dotted = false;
     }
   }
-  return false;
+  return dotted && before !== '' && endings.has(label);
 }
 
-/** A dotted IPv4 address. */
+/** A dotted IPv4 address. Bounded quantifiers only, so each start is a constant amount of work. */
 const IPV4 = /(?:^|[^\p{N}.])\d{1,3}(?:\.\d{1,3}){3}(?!\.?\p{N})/u;
 
-/** A trailing ellipsis, ours or typed: not part of what a word says it is. */
-const TRAILING_ELLIPSIS = /…+$/u;
+/** A word that dials: `tel:`, `sms:` or `callto:` at its start or after punctuation. */
+const DIALS = /(?:^|[^\p{L}\p{N}])(?:tel|sms|callto):/u;
 
-/** A word as it is checked: its trailing ellipsis off, its compatibility form, lowercased. */
-function checkedForm(word: string): string {
-  return word.replace(TRAILING_ELLIPSIS, '').normalize('NFKC').toLowerCase();
+/**
+ * A run a phone number could be: an optional `+`, then digits (any script's), spaces, hyphens and
+ * dashes, dots, parentheses and slashes — each in its full-width form too, since a mail program
+ * reads `５５５－１２３４` as a number. One greedy class and nothing after it, so no start backtracks.
+ */
+const PHONE_RUN = /[+\uff0b]?[\p{Nd}(\uff08][\p{Nd} \p{Pd}.()/\uff0e\uff08\uff09\uff0f]*/gu;
+
+/** An IPv4 address on its own: a link, not a number. */
+const IPV4_ONLY = /^\d{1,3}(?:\.\d{1,3}){3}$/u;
+
+/**
+ * Rule 3a, on the whole collapsed text (a number spans words): every run holding at least
+ * {@link PHONE_DIGITS_MIN} digits becomes {@link EXCERPT_NUMBER} (or {@link EXCERPT_LINK} when the
+ * run is a whole IPv4 address), its trailing separators left as they were — so no run of seven
+ * digits survives, whatever is around it. Accepted false positives: coordinates (`44.475900`),
+ * order numbers, long version strings, and a time just before a number (`12:30 555-1234`, whose
+ * `30 555-1234` is one run).
+ */
+function replaceNumbers(text: string): string {
+  return text.replace(PHONE_RUN, (run) => {
+    let end = run.length;
+    while (end > 0 && !/\p{Nd}/u.test(run[end - 1] as string)) end -= 1;
+    const digits = run.slice(0, end);
+    let count = 0;
+    for (const ch of digits) if (/\p{Nd}/u.test(ch)) count += 1;
+    if (count < PHONE_DIGITS_MIN) return run;
+    return `${IPV4_ONLY.test(digits) ? EXCERPT_LINK : EXCERPT_NUMBER}${run.slice(end)}`;
+  });
 }
 
-/** Rule 3 for one word: the word, or the placeholder it becomes. */
+/** A word with its trailing ellipses, ours or typed, taken off: not part of what it says it is. */
+function withoutTrailingEllipsis(word: string): string {
+  let end = word.length;
+  while (end > 0 && word[end - 1] === ELLIPSIS) end -= 1;
+  return word.slice(0, end);
+}
+
+/** Rule 3b for one word, checked as written and bare (no marks): the word, or its placeholder. */
 function wordOut(word: string): string {
-  const form = checkedForm(word);
-  if (form.includes('://') || form.includes('www.')) return EXCERPT_LINK;
-  if (form.includes('@')) return EXCERPT_ADDRESS;
-  if (holdsListedHost(form) || IPV4.test(form)) return EXCERPT_LINK;
-  return word;
+  const form = withoutTrailingEllipsis(word).normalize('NFKC').toLowerCase();
+  const bare = bareOf(form);
+  const both = [form, bare];
+  if (both.some((f) => f.includes('://') || f.includes('www.'))) return EXCERPT_LINK;
+  if (both.some((f) => f.includes('@'))) return EXCERPT_ADDRESS;
+  if (both.some((f) => DIALS.test(f))) return EXCERPT_NUMBER;
+  if (holdsListedHost(form, TOP_LEVEL_DOMAINS) || holdsListedHost(bare, BARE_TOP_LEVEL_DOMAINS)) {
+    return EXCERPT_LINK;
+  }
+  return both.some((f) => IPV4.test(f)) ? EXCERPT_LINK : word;
 }
 
 /** Whether `cp` never starts a character of its own: it belongs to the one before it. */
@@ -140,8 +238,9 @@ function cutExcerpt(text: string): string {
 /** **The excerpt** (see the module's note): total, at most {@link STAFF_EXCERPT_MAX} units, idempotent. */
 export function staffExcerpt(words: string): string {
   if (typeof words !== 'string') return EXCERPT_EMPTY;
-  const flat = words.replace(SPACES, ' ').replace(UNSEEN, '').replace(SPACES, ' ').trim();
+  const read = cutAtCharacter(words, STAFF_EXCERPT_READ);
+  const flat = read.replace(SPACES, ' ').replace(UNSEEN, '').replace(SPACES, ' ').trim();
   if (flat === '') return EXCERPT_EMPTY;
-  const cleaned = flat.split(' ').map(wordOut).join(' ');
+  const cleaned = replaceNumbers(flat).split(' ').map(wordOut).join(' ');
   return cleaned.length <= STAFF_EXCERPT_MAX ? cleaned : cutExcerpt(cleaned);
 }

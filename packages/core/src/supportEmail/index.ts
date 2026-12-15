@@ -68,6 +68,9 @@ export {
   EXCERPT_ADDRESS,
   EXCERPT_EMPTY,
   EXCERPT_LINK,
+  EXCERPT_NUMBER,
+  PHONE_DIGITS_MIN,
   STAFF_EXCERPT_MAX,
+  STAFF_EXCERPT_READ,
   staffExcerpt,
 } from './staffExcerpt';

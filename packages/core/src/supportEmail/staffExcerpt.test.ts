@@ -4,7 +4,9 @@ import {
   EXCERPT_ADDRESS,
   EXCERPT_EMPTY,
   EXCERPT_LINK,
+  EXCERPT_NUMBER,
   STAFF_EXCERPT_MAX,
+  STAFF_EXCERPT_READ,
   staffExcerpt,
 } from './staffExcerpt';
 import { TOP_LEVEL_DOMAINS } from './topLevelDomains';
@@ -153,6 +155,128 @@ describe('staffExcerpt', () => {
     expect(staffExcerpt(`${'a'.repeat(196)}🇨🇦🇨🇦`)).toBe(`${'a'.repeat(196)}…`);
     expect(staffExcerpt(`${'a'.repeat(197)}👍🏽x`)).toBe(`${'a'.repeat(197)}…`);
     expect(staffExcerpt(`${'a'.repeat(198)}éx`)).toBe(`${'a'.repeat(198)}…`);
+  });
+});
+
+describe('a character drawn as nothing, or a mark, cannot hide a link', () => {
+  // The independent review's inputs (2026-12-15), each of which once came back unchanged.
+  it.each([
+    ['a variation selector before the dot', 'visit evil️.com now'],
+    ['the combining grapheme joiner', 'visit evil͏.com now'],
+    ['a mark inside the ending', 'visit evil.c̲om now'],
+    ['a visible mark before the dot', 'visit evil̲.com now'],
+    ['a Mongolian free variation selector', 'visit evil᠋.com now'],
+    ['a supplementary variation selector', 'visit evil\u{e0100}.com now'],
+    ['a Khmer inherent vowel', 'visit evil឴.com now'],
+    ['a Hangul filler', 'visit evilㅤ.com now'],
+  ])('%s', (_, words) => {
+    expect(staffExcerpt(words)).toBe(`visit ${EXCERPT_LINK} now`);
+  });
+
+  it('a variation selector inside the ending, and an accented ending', () => {
+    expect(staffExcerpt('evil.c️om')).toBe(EXCERPT_LINK);
+    expect(staffExcerpt('evil.ćom')).toBe(EXCERPT_LINK);
+  });
+
+  it('nor split an address, a scheme or an IPv4 address', () => {
+    expect(staffExcerpt('ex️ample@x.com')).toBe(EXCERPT_ADDRESS);
+    expect(staffExcerpt('h͏ttp://x')).toBe(EXCERPT_LINK);
+    expect(staffExcerpt('w̲ww.x')).toBe(EXCERPT_LINK);
+    expect(staffExcerpt('1️92.168.0.1')).toBe(EXCERPT_LINK);
+    expect(staffExcerpt('1̲.2.3.4')).toBe(EXCERPT_LINK);
+  });
+
+  it('an ending whose marks are its spelling still matches as written', () => {
+    expect(TOP_LEVEL_DOMAINS.has('कॉम')).toBe(true);
+    expect(staffExcerpt('उदाहरण.कॉम')).toBe(EXCERPT_LINK);
+  });
+});
+
+describe('Chinese and Japanese sentences', () => {
+  it.each([
+    ['a Chinese sentence with the ideographic full stop', '我今天去了湖边。冰很厚。'],
+    ['a Japanese sentence with the full-width dot', '今日は寒い．氷が厚い．'],
+    ['a Japanese sentence with the ideographic full stop', '湖の氷はまだ薄いです。気をつけて。'],
+    ['a Latin file name inside a Chinese sentence', '请看report.pdf。谢谢'],
+  ])('%s passes through as typed', (_, words) => {
+    expect(staffExcerpt(words)).toBe(words);
+  });
+
+  it('a real internationalized ending after the full stop is a link', () => {
+    expect(TOP_LEVEL_DOMAINS.has('中国')).toBe(true);
+    expect(staffExcerpt('例子。中国')).toBe(EXCERPT_LINK);
+  });
+
+  it('accepted: a clause that happens to be an ending (みんな, "everyone", is one) reads as a link', () => {
+    expect(TOP_LEVEL_DOMAINS.has('みんな')).toBe(true);
+    expect(staffExcerpt('ありがとう。みんな。')).toBe(EXCERPT_LINK);
+  });
+});
+
+describe('phone numbers', () => {
+  it.each([
+    ['call +1 555 123 4567 now', `call ${EXCERPT_NUMBER} now`],
+    ['call (555) 123-4567.', `call ${EXCERPT_NUMBER}.`],
+    ['555.123.4567', EXCERPT_NUMBER],
+    ['+15551234567', EXCERPT_NUMBER],
+    ['5551234567/8', EXCERPT_NUMBER],
+    ['a seven-digit local number: 555-1234', `a seven-digit local number: ${EXCERPT_NUMBER}`],
+    ['tel:+15551234567', EXCERPT_NUMBER],
+    ['sms:5551234', EXCERPT_NUMBER],
+    ['(callto:bob)', EXCERPT_NUMBER],
+    ['٥٥٥١٢٣٤', EXCERPT_NUMBER],
+  ])('%s', (words, out) => {
+    expect(staffExcerpt(words)).toBe(out);
+  });
+
+  it.each([
+    ['coordinates', '44.475900, -73.212100', `${EXCERPT_NUMBER}, -${EXCERPT_NUMBER}`],
+    ['an order number', 'order 12345678', `order ${EXCERPT_NUMBER}`],
+    ['a long version string', 'v1.2.3.4.5.6.7', `v${EXCERPT_NUMBER}`],
+    ['a time beside a short number', 'at 12:30 555-1234', `at 12:${EXCERPT_NUMBER}`],
+  ])('accepted false positive: %s', (_, words, out) => {
+    expect(staffExcerpt(words)).toBe(out);
+  });
+
+  it('fewer than seven digits stay, and so do a word that only contains tel: and an IPv4 address', () => {
+    expect(staffExcerpt('v1.2, 3 km, 2026, 12:30, 555-123')).toBe(
+      'v1.2, 3 km, 2026, 12:30, 555-123',
+    );
+    expect(staffExcerpt('the hotel: great')).toBe('the hotel: great');
+    expect(staffExcerpt('192.168.0.1')).toBe(EXCERPT_LINK);
+  });
+});
+
+describe('the work is bounded', () => {
+  it("reads only the first 512 units: a longer text's excerpt is its first 512 units' excerpt", () => {
+    const tail = 'x'.repeat(STAFF_EXCERPT_READ);
+    expect(staffExcerpt(`${' '.repeat(STAFF_EXCERPT_READ)}evil.com`)).toBe(EXCERPT_EMPTY);
+    expect(staffExcerpt(`${'a '.repeat(256)}${tail}`)).toBe(staffExcerpt('a '.repeat(256)));
+  });
+
+  it('a word the read cut short is judged as cut: a link-shaped fragment is a link', () => {
+    // `zzz….com3` is no link whole; read to 512 it ends `.com`, and is judged so.
+    const word = `${'z'.repeat(STAFF_EXCERPT_READ - 4)}.com3`;
+    expect(staffExcerpt(word)).toBe(EXCERPT_LINK);
+  });
+
+  const MS = 20;
+  it.each([
+    ['ASCII', 'x'],
+    ['Cyrillic', 'ж'],
+    ['CJK', '冰'],
+    ['dots', '.'],
+    ['@', '@'],
+    ['digits', '7'],
+    ['labels and dots', 'a.b'],
+  ])(`a 200,000-unit word of %s takes under ${MS} ms`, (_, ch) => {
+    for (const n of [200, 2000, 200_000]) {
+      const word = ch.repeat(Math.ceil(n / ch.length)).slice(0, n);
+      staffExcerpt(word);
+      const t0 = performance.now();
+      staffExcerpt(word);
+      expect(performance.now() - t0).toBeLessThan(MS);
+    }
   });
 });
 
