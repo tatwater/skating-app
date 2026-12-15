@@ -80,6 +80,7 @@ export function DobField({
           autoComplete="bday-day"
           inputMode="numeric"
           maxLength={2}
+          placeholder={copy.dayPlaceholder}
           value={value.day}
           onValueChange={(day) => onChange({ ...value, day })}
           className={cn(
@@ -94,6 +95,7 @@ export function DobField({
           autoComplete="bday-year"
           inputMode="numeric"
           maxLength={4}
+          placeholder={copy.yearPlaceholder}
           value={value.year}
           onValueChange={(year) => onChange({ ...value, year })}
           className={cn(

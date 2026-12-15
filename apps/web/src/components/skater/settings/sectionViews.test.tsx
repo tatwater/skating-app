@@ -253,6 +253,19 @@ describe('change email, done', () => {
     expect(props.onRetryRemove).toHaveBeenCalled();
   });
 
+  it('opens on the address, then on the code’s first slot once it’s sent', () => {
+    const { rerender } = render(
+      <ChangeEmailView {...props} step="enter" pendingEmail={null} old={null} />,
+    );
+    const address = screen.getByLabelText('Your new address');
+    expect(address).toHaveFocus();
+    expect(address).toHaveAttribute('placeholder', 'you@example.com');
+    rerender(<ChangeEmailView {...props} step="code" old={null} />);
+    expect(document.activeElement?.closest('[data-slot]')).not.toBeNull();
+    expect(document.activeElement).not.toBe(address);
+    expect(document.activeElement?.tagName).toBe('INPUT');
+  });
+
   it('verifies a full code on submit, and shows a wrong code amber on the field', () => {
     render(<ChangeEmailView {...props} step="code" old={null} error="That code didn’t work." />);
     expect(screen.getByRole('alert')).toHaveTextContent('That code didn’t work.');

@@ -172,6 +172,9 @@ export function AddressField({
             onValueChange(e.target.value);
           }}
           onKeyDown={onKeyDown}
+          // Leaving the field closes the list: a click elsewhere can never land on a place the
+          // skater didn't see open (an option's own press keeps the focus, so choosing one still works).
+          onBlur={() => setClosed(true)}
         />
       </InputGroup>
       {open && (

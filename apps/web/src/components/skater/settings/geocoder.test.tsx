@@ -95,6 +95,66 @@ describe('useAddressSuggestions', () => {
     expect(result.current).toEqual({ state: 'idle', attribution: ATTR });
   });
 
+  it('draws an answer that lands after typing went on, while the field still starts with it', async () => {
+    // Each ask is answered when the test says, as a slow action is.
+    const answers: Array<(r: SuggestResult) => void> = [];
+    const suggest = vi.fn<SuggestFn>(
+      () => new Promise<SuggestResult>((resolve) => answers.push(resolve)),
+    );
+    const { result, rerender } = hook(suggest);
+    await act(async () => answers.shift()?.(ok()));
+    rerender({ t: '1108 Rt' });
+    await act(async () => vi.advanceTimersByTime(SUGGEST_DEBOUNCE_MS));
+    rerender({ t: '1108 Rte 12' });
+    await act(async () => vi.advanceTimersByTime(SUGGEST_DEBOUNCE_MS));
+    expect(suggest).toHaveBeenCalledTimes(3);
+    const [broad, narrow] = [answers.shift(), answers.shift()];
+    // The broader ask lands first: drawn, while the field's own is still out.
+    await act(async () => broad?.(ok(['1108 Route 12A, Plainfield, NH'])));
+    expect(result.current).toMatchObject({
+      state: 'loading',
+      suggestions: [{ label: '1108 Route 12A, Plainfield, NH' }],
+    });
+    await act(async () => narrow?.(ok(['1108 Route 12A, Plainfield, NH 03781'])));
+    expect(result.current).toMatchObject({
+      state: 'ok',
+      suggestions: [{ label: '1108 Route 12A, Plainfield, NH 03781' }],
+    });
+  });
+
+  it('never draws an older answer over a newer one, nor one the field has moved away from', async () => {
+    const answers: Array<(r: SuggestResult) => void> = [];
+    const suggest = vi.fn<SuggestFn>(
+      () => new Promise<SuggestResult>((resolve) => answers.push(resolve)),
+    );
+    const { result, rerender } = hook(suggest);
+    await act(async () => answers.shift()?.(ok()));
+    rerender({ t: '14 Sc' });
+    await act(async () => vi.advanceTimersByTime(SUGGEST_DEBOUNCE_MS));
+    rerender({ t: '14 School' });
+    await act(async () => vi.advanceTimersByTime(SUGGEST_DEBOUNCE_MS));
+    const [older, newer] = [answers.shift(), answers.shift()];
+    await act(async () => newer?.(ok(['14 School Street'])));
+    await act(async () => older?.(ok(['14 Scott Road'])));
+    expect(result.current).toMatchObject({
+      state: 'ok',
+      suggestions: [{ label: '14 School Street' }],
+    });
+    // Typed over: the answer to what it no longer says, or a late refusal, isn't drawn.
+    rerender({ t: '22 Main' });
+    await act(async () => vi.advanceTimersByTime(SUGGEST_DEBOUNCE_MS));
+    rerender({ t: '9 Elm' });
+    await act(async () => vi.advanceTimersByTime(SUGGEST_DEBOUNCE_MS));
+    await act(async () => answers.shift()?.(ok(['22 Main Street'])));
+    expect(result.current).toMatchObject({
+      state: 'loading',
+      suggestions: [{ label: '14 School Street' }],
+    });
+    rerender({ t: '9 Elm St' });
+    await act(async () => answers.shift()?.(error));
+    expect(result.current.state).toBe('loading');
+  });
+
   it('a quota refusal stops every call for the rest of the session', async () => {
     const suggest = vi.fn<SuggestFn>().mockResolvedValueOnce(ok()).mockResolvedValue(quota);
     const { result, rerender } = hook(suggest);

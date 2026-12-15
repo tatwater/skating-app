@@ -95,6 +95,15 @@ export function useAddressSuggestions(text: string, suggest: SuggestFn): Address
   const attribution = useRef<string | null>(known?.attribution ?? null);
   const suggestRef = useRef(suggest);
   suggestRef.current = suggest;
+  // What the field says now, and the newest ask whose answer is drawn: an answer that lands after
+  // the skater typed on is still drawn when the field still starts with what it asked (a narrower
+  // address keeps its broader one's places until its own come), never over a newer one's
+  // (founder, 2026-12-15: dropping every answer that lost the race to the next keystroke left the
+  // list empty until typing stopped, then opened it under the pointer as they clicked away).
+  const current = useRef(text.trim());
+  current.current = text.trim();
+  const asked = useRef(0);
+  const drawn = useRef(0);
 
   // The first ask learns whether a provider is on at all, for free — once a session.
   useEffect(() => {
@@ -139,10 +148,26 @@ export function useAddressSuggestions(text: string, suggest: SuggestFn): Address
         if (live) setLookup({ state: latch });
         return;
       }
+      const seq = ++asked.current;
+      // Still worth drawing: this ask is the field's own, or the field has only typed on from it.
+      const wanted = () =>
+        seq > drawn.current &&
+        (live ||
+          (current.current !== query &&
+            current.current.toLowerCase().startsWith(query.toLowerCase())));
       suggestRef
         .current({ text: query })
         .then((result) => {
-          if (live) setLookup(settle(result, query, attribution));
+          // A late refusal says nothing here: the field's own ask answers for it.
+          if (!wanted() || (!live && result.status !== 'ok')) return;
+          drawn.current = seq;
+          const next = settle(result, query, attribution);
+          // A broader ask's places, drawn while the field's own ask is still out.
+          setLookup(
+            !live && next.state === 'ok'
+              ? { state: 'loading', attribution: next.attribution, suggestions: next.suggestions }
+              : next,
+          );
         })
         .catch(() => {
           if (live) setLookup({ state: 'error', attribution: attribution.current });

@@ -129,6 +129,15 @@ describe('AddressField', () => {
     expect(screen.getByRole('listbox')).toBeInTheDocument();
   });
 
+  it('leaving the field closes the list, so a click elsewhere picks nothing; typing reopens it', () => {
+    const { input, onPick } = field();
+    fireEvent.blur(input);
+    expect(screen.queryByRole('listbox')).toBeNull();
+    expect(onPick).not.toHaveBeenCalled();
+    fireEvent.change(input, { target: { value: '14 School S' } });
+    expect(screen.getByRole('listbox')).toBeInTheDocument();
+  });
+
   it('a new list starts lit at its top', () => {
     const { input, rerender, onPick } = field();
     fireEvent.keyDown(input, { key: 'ArrowDown' });

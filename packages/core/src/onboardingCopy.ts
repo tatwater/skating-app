@@ -43,6 +43,9 @@ export const ONBOARDING_COPY = {
     month: 'Month',
     day: 'Day',
     year: 'Year',
+    /** What each typed part takes, shown until it has a value (founder, 2026-12-15). */
+    dayPlaceholder: 'DD',
+    yearPlaceholder: 'YYYY',
     continue: 'Continue',
     /**
      * Draft: the live check (or the acceptance) found the handle in use — an amber line under the
