@@ -1058,7 +1058,7 @@ the founder can keep building on dev without risking what they see.*
 - The repository settings in the plan's §9, applied by the founder or on his word
 
 ## Phase B08 — Every email in one voice: the HUD library, our own sign-in codes, and reports shared to the groups
-🟡 **In progress** 2026-12-14 · [plan](./phases/B08-email-redesign.md) · D442 D443 D444 D445 D446 D447
+🟡 **In progress** 2026-12-14 · [plan](./phases/B08-email-redesign.md) · D442 D443 D444 D445 D446 D447 D448
 
 Every email Gli sends moves onto one library in the HUD style the founder designed in Paper, with a
 dark mode and a REF that is a real row in a send log, so a support conversation can find the exact
@@ -1072,7 +1072,8 @@ like Gli, and a skater's report can reach the group they already read.*
 #### Owed
 - Gli's member address joined to the four groups, and each group's posting address
 - Test groups for dev
-- Clerk's per-template switches on dev, after a second account proves the path
+- Clerk's per-template switches on dev, after a second account proves the path (the next dev sign-in gets both emails)
+- Sentry's missing report of the dev crash: a content blocker, or no DSN on Vercel
 
 ## Deferred register
 
