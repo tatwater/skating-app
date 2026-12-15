@@ -117,7 +117,7 @@ type Answer = () => Response;
 const answers = new Map<string, Answer[]>();
 /** Every receiving-API call: its id and the key it carried. */
 const fetches: { id: string; auth: string | null }[] = [];
-type Mail = { to: string; subject: string; text: string };
+type Mail = { to: string; subject: string; text: string; html: string };
 const mailed: Mail[] = [];
 let clerkAddresses: Record<string, string> = {};
 
@@ -606,10 +606,35 @@ describe('a new ticket', () => {
     await runDue(t, Date.now());
     const lane = mailed.filter((m) => m.subject.includes('new in Support'));
     expect(lane).toHaveLength(1);
-    expect(lane[0]?.text).not.toContain('Hello there');
+    // Its excerpt, quoted (D441): cut at the excerpt's cap, never the sender's name or address.
+    expect(lane[0]?.text).toContain('Other · by email');
+    expect(lane[0]?.text).toContain('> Hello there. Hello there.');
+    expect(lane[0]?.text).toContain('Hello there.…');
     expect(lane[0]?.text).not.toContain('Sam');
+    expect(lane[0]?.text).not.toContain('@');
     // The key was the inbound placeholder, never the sending key.
     expect(fetches.map((f) => f.auth)).toEqual([`Bearer ${PLACEHOLDER_KEY}`]);
+  });
+
+  test('a spam-shaped email’s excerpt in the lane email has its links and addresses replaced', async () => {
+    const t = await world();
+    await opened(t, 'Prize Desk <win@prizes.example>', {
+      subject: 'You won',
+      text: 'CLAIM NOW at https://prizes.example/claim or www.prizes.example, bit.ly/x9 and ｐｒｉｚｅ．ｅｘａｍｐｌｅ \u202ereversed\u202c — write to win@prizes.example',
+    });
+    await runDue(t, Date.now());
+    const lane = mailed.filter((m) => m.subject.includes('new in Support'));
+    expect(lane).toHaveLength(1);
+    for (const part of [lane[0]?.text ?? '', lane[0]?.html ?? '']) {
+      expect(part).toContain(
+        'CLAIM NOW at [link] or [link] [link] and [link] reversed — write to [address]',
+      );
+      expect(part).not.toContain('prizes');
+      expect(part).not.toContain('bit.ly');
+      expect(part).not.toContain('\u202e');
+    }
+    expect(lane[0]?.html).toContain('<blockquote');
+    expect(lane[0]?.text).not.toContain('Prize Desk');
   });
 
   test('HTML-only mail is filed as text; a display name is kept only when it is the ledger’s own sender', async () => {

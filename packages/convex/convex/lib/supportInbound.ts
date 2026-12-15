@@ -959,11 +959,12 @@ async function openTicket(
   const bytes = new Uint8Array(16);
   crypto.getRandomValues(bytes);
   const references = mergeReferences(undefined, f.chain);
+  const opening = openingExcerpt(f.message.body);
   const ticketId = await ctx.db.insert('supportTickets', {
     // A sender's address is a hint, never an identity (D430): no `userId`, no `clerkUserId`, and
     // nothing here looks an account up.
     category: EMAILED_TICKET_CATEGORY,
-    body: openingExcerpt(f.message.body),
+    body: opening,
     status: 'open',
     createdAt: now,
     origin: 'email',
@@ -984,14 +985,14 @@ async function openTicket(
   // this transaction, so a match is invisible to the sender: they got their 200 at the webhook long
   // before, and match or not, nothing is sent, nothing fails and nothing answers differently.
   await notifyEmailArrived(ctx, { fromEmail, emailAuth: email?.emailAuth ?? 'unknown' });
-  // The lane's hourly staff email (D436): an emailed ticket is filed `other`, never safety, so its
-  // `from` and `body` (read only for a safety ticket's own email) are never mailed; none is passed.
+  // The lane's hourly staff email (D436, D441): an emailed ticket is filed `other`, never safety, so
+  // it opens the window or waits for its close; either email may quote its excerpt, cleaned there.
   await noteNewSupportTicket(ctx, {
     ticketId,
     category: EMAILED_TICKET_CATEGORY,
     createdAt: now,
-    from: 'From an email',
-    body: '',
+    origin: 'email',
+    body: opening,
   });
   await settle(ctx, row, email, { outcome: 'ticket', ticketId });
   return { outcome: 'ticket', ticketId };

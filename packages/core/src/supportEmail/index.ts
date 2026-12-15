@@ -63,3 +63,11 @@ export {
   mintThreadToken,
   replyAddressFor,
 } from './routing';
+export {
+  cutAtCharacter,
+  EXCERPT_ADDRESS,
+  EXCERPT_EMPTY,
+  EXCERPT_LINK,
+  STAFF_EXCERPT_MAX,
+  staffExcerpt,
+} from './staffExcerpt';

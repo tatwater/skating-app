@@ -204,6 +204,7 @@ export const create = mutation({
       ticketId,
       category,
       createdAt: now,
+      origin: 'member',
       from: profile ? `From @${profile.username}` : 'From a signed-in user with no profile row yet',
       body: trimmed,
     });

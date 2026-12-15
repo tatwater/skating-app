@@ -4,8 +4,8 @@
 > 2026-12-14** (§12.1, which wins wherever an older line in this doc disagrees); what the
 > interrogation found before the build is §12.3, and his second round of answers is in §12.1. The
 > decisions are minted in the first PR, B06-1, as **D428–D439** (§11); **D440** is B06-2's model
-> ruling, and D441 is held for this phase. What the builds found is §12.4, and the slicing as built
-> is §15. The roadmap entry is in `07-roadmap.md` (pasted from §13 by #246).
+> ruling, and **D441** (2026-12-14) lets a staff alert quote a short, cleaned excerpt. What the
+> builds found is §12.4, and the slicing as built is §15. The roadmap entry is in `07-roadmap.md` (pasted from §13 by #246).
 >
 > **The brief** (founder, 2026-12-13): every support contact lands in one place, the Support lane of
 > the staff Inbox, handled by every staff member, so nothing goes to a personal mailbox. Three doors
@@ -677,15 +677,20 @@ bound what Resend counts.
 What the plan does about it:
 
 1. **Stop alerting per ticket, and tell every staff member** (D436, which amends D38's "every new
-   ticket"; §12 Q4). One email per hour at most for the Support lane, sent to every active
-   moderator and admin through the existing fan-out, which is new behavior: today only one address
-   hears. There is **no pending-count row**. The first non-safety ticket after a quiet hour sends at
-   once ("1 new in Support") and opens an hour's window; when the window ends, the tickets created
-   inside it are counted from `by_created_at`, and if there are any, one email carries the count
-   ("3 new in Support") and opens the next window. The email carries counts and a link, never a
-   ticket's text. **Safety tickets are mailed at once**, to every active moderator and admin as
-   well. Fake "Test-" people are never mailed (D287); a person's emailed answers do not alert. The
-   alert count is bounded by hours and staff, not by tickets.
+   ticket"; §12 Q4). One email per hour at most for the Support lane, sent to every active moderator
+   and admin through the existing fan-out, which is new behavior: today only one address hears.
+   There is **no pending-count row**. The first non-safety ticket after a quiet hour sends at once
+   ("1 new in Support") and opens an hour's window; when the window ends, the tickets created inside
+   it are counted from `by_created_at`, and if there are any, one email carries the count ("3 new in
+   Support") and opens the next window. The email carries counts and a link, and — since D441
+   (2026-12-14), amending D436's "never a ticket's text" — up to three tickets, the window's first
+   by filing time and the rest as "And N more.", each with its topic, "from a signed-in member" or
+   "by email", and a quoted excerpt of at most 200 characters, links and addresses replaced, never a
+   name or an address. **Safety tickets are mailed at once**, to every active moderator and admin as
+   well, under the "From @username" line it has always led with, with the same one-ticket excerpt.
+   Fake "Test-" people are never mailed (D287); a person's emailed answers do not alert. The alert
+   count is bounded by hours and staff, not by tickets, and the excerpts add no read and no email:
+   they are cut from rows the email's mutation already holds.
 2. **No automatic replies** (§6.1).
 3. **A reading on the console.** The Cost Ledger already meters accepted sends (`meterResend`); the
    ledger table adds the day's inbound count beside it, so what the support address costs is one
@@ -850,6 +855,14 @@ An email from someone with no account brings personal data we have never held ab
 address, a display name, a subject, their words, and whatever their mail program quotes. Staff with
 the support read can see it. Resend holds its own copy for 30 days.
 
+**A copy outside Gli (D441, 2026-12-14).** The Support lane's staff email and a safety ticket's
+email quote up to 200 characters of a ticket's words, links and addresses replaced, never a name or
+an address, into every staff member's mailbox (or the operator address); a safety email has always
+also led with its filer's username. That copy is outside Gli: the July erase, account deletion and
+an erase on request cannot reach it. The privacy notice (§10.4) and `docs/account-deletion.md`
+(§10.3) owe a line saying so, landing with the PR that carries the notice's final words; it is in
+the roadmap entry's Owed.
+
 ### §10.2 — Retention (ruled 2026-12-14, §12.1)
 
 **One rule for every ticket, whatever door it came through: support is cleared at the season
@@ -897,7 +910,9 @@ the notice cannot.
   (As built in B06-4: only an answer from the address the ticket's reply went to, and never an
   automated one. When the export's read is cut, its words now say the replies and "what you emailed
   back" may be missing.)
-- `docs/account-deletion.md` gains the emailed-ticket paragraph under *Support tickets*.
+- `docs/account-deletion.md` gains the emailed-ticket paragraph under *Support tickets*, and (D441) a
+  sentence that a staff alert may have quoted up to 200 characters of a ticket into staff mailboxes,
+  which the deletion does not reach.
 
 ### §10.4 — The privacy notice: exact wording
 
@@ -931,6 +946,12 @@ sliced, now B06-6) amends it, and re-pins the notice's hash (§3.5, §15).
 >   directly, because the sender line on an email isn't proof of who sent it — ask and we'll send a
 >   copy to the address it came from.
 
+*Editor's note (2026-12-14, D441):* the final notice also owes a sentence, in this list or under
+"Sharing with third parties", that staff are emailed a short excerpt of a new message (at most 200
+characters, links and addresses removed) and that the copy in their mailboxes isn't reached by the
+July clear-out or by deleting an account. The founder words it with the rest; it lands with the PR
+that carries the notice's final words.
+
 *Editor's note (2026-12-14, second round):* the suspension-or-ban sentence is draft wording for the
 hold in §10.2, which the notice promises from B06-2 (now B06-5) though the erase lands later; the
 export sentences are the founder's agreed wording (D439). He reviews the notice's words before
@@ -948,9 +969,9 @@ to them). A change to the notice alone asks nobody to re-accept (the notice's ow
 
 ## §11 — The decisions
 
-Minted in B06-1, 2026-12-14, as D428–D439 in `01-decisions.md`, and D440 in B06-2 (D441 is held
-for this phase). Each entry says which PR builds it, by the slicing it was written under; §15 is the
-slicing as built.
+Minted in B06-1, 2026-12-14, as D428–D439 in `01-decisions.md`, D440 in B06-2, and D441 the same
+day with the live fixes. Each entry says which PR builds it, by the slicing it was written under;
+§15 is the slicing as built.
 
 1. **D428 — Support has three doors and one lane.** The app form, the Feedback button and email
    all file `supportTickets`; a ticket has an `origin`, and channel and topic are separate fields.
@@ -986,6 +1007,12 @@ slicing as built.
     emailed ticket's `body` is an opening excerpt at the app's cap and the full email is its opening
     message; a person's email on a full thread opens a new ticket; every stored message id is at
     most 255 characters (§2.1, §6.2, §12.4).
+14. **D441 — A staff alert quotes a short, cleaned excerpt of each ticket it names** (amends D436's
+    "never a ticket's text"): up to three per lane email and one per safety email, each with its
+    topic and "from a signed-in member" or "by email", never a name or an address (a safety email
+    keeps its "From @username" line); the excerpt is `staffExcerpt`'s, at most 200 characters with
+    links and addresses replaced; its cost is a copy in staff mailboxes that no erase reaches, which
+    the notice and the deletion doc must say (§7, §10).
 
 ---
 
@@ -1542,6 +1569,10 @@ the sections above say what is now true.
   (`supportMessages.emailAuth`).
 - **B06-7, housekeeping:** narrow `notificationPrefs.supportEmailReceived` to required once every
   deployment's `countUnfinished` reads zero.
+- **The last PR, with the founder: a bounce of our reply.** A bounce stamps the ticket item's
+  activity, but it does not make the ticket read as waiting or give its row a line, so a bounced
+  reply is only seen by opening the ticket. Whether it should count as waiting, or show its own row
+  line, is to be decided with the founder; no code for it in B06-5a.
 
 **What the first live delivery found, 2026-12-14.** The founder sent three emails from a Gmail
 account to `support+dev@skate.report`. All three were accepted, fetched once and filed within about
@@ -1629,6 +1660,33 @@ email alert for answers, no sort control):
   which writes `waiting` and settles the count; `countUnfinished` reads both, and the stored count
   against the items that wait (`countDrift`). Run once on each deployment after the deploy (the
   roadmap entry's Owed list).
+
+**What a staff alert quotes** (D441, the founder's call of 2026-12-14), as built:
+
+- **Where the excerpt comes from.** The ticket row's own `body`: an app ticket's words, or an emailed
+  ticket's opening excerpt, its new words with the quoted tail left out (D440). Not the opening
+  message: that would be a read per ticket for text that is the same at 200 characters, plus the
+  quoted tail an excerpt doesn't want. The window's close already holds the rows (its one bounded
+  read), and a new ticket's caller holds its words, so the excerpts add no read at all.
+- **The cut is 199 characters and the ellipsis**, so an excerpt is never longer than 200, and
+  running the function on its own output changes nothing (a 200-character cut plus the ellipsis
+  would be cut again). A cut inside a word of up to 40 characters backs up to the word before; a
+  longer word stays cut and is checked again, since cutting `abc.de3…` at `.de` makes a domain.
+- **The character boundary is a rule, not `Intl.Segmenter`**, which the Convex runtime isn't
+  promised to have: never inside a surrogate pair, before a combining mark or variation selector, an
+  emoji skin-tone modifier, or the second half of a flag. Zero-width joiners are removed as format
+  characters, so a joined emoji family shows as its members. Hangul spelled in conjoining jamo can
+  be cut between jamo.
+- **The template is the staff email's own**, `lib/emailBlocks` through
+  `operatorAlerts.broadcastToStaff`, which every staff alert uses. `packages/email` is the
+  skater-facing react-email package and holds only the data-export email; no staff email renders
+  through it. The excerpt is a new `quote` block: escaped, never formatted, a rule down its left in
+  the HTML and `> ` before it in the text. The whole email is pinned by an inline snapshot in
+  `supportDigest.test.ts`.
+- **The words a person wrote are quoted as theirs.** Nothing in our copy speaks of ice, but an
+  excerpt can ("the ice by the inlet cracked"): it is a quotation, drawn as one, never our claim.
+- **False positives are accepted.** A word like `lake.It's` (a missing space) or `index.html` reads as
+  a domain and becomes "[link]"; a lone `@` becomes "[address]". The rule leans to replacing.
 
 **The first-delivery questions above, answered so far:**
 
