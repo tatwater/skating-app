@@ -1735,16 +1735,23 @@ email alert for answers, no sort control):
     normalization (`﷽`, and `ﷺ`, which becomes a whole phrase) takes up to about 1.1 ms, flat from
     2,000 units to 1,000,000.
   - *Phone numbers reached staff mailboxes*, where a phone or a mail app turns them into a call.
-    Now any run of seven or more digits, separated only by spaces, hyphens, dots, parentheses or
-    slashes (full-width ones too), with an optional leading `+`, becomes "[number]", and so does a
-    `tel:`, `sms:` or `callto:` word. A run that is exactly an IPv4 address becomes "[link]". Some
-    false positives are accepted: coordinates (`44.475900, -73.212100` reads
-    `[number], -[number]`), order numbers, long version strings (`v1.2.3.4.5.6.7`), and a time just
-    before a number (`12:30 555-1234` reads `12:[number]`). Fewer digits stay as written: `v1.2`,
-    `3 km`, `2026`, `12:30`, `555-123`. A run stays as typed when it is exactly a calendar date,
-    judged with its trailing separators off and one leading parenthesis set aside: a year from 1900
-    to 2099, one field 1–12 and the other 1–31, one separator both times, and either slashes, with
-    one- or two-digit fields, the last at two digits when the year comes first (`1/5/2026`,
+    Now any run of seven or more digits, separated only by what Android's number finder
+    (libphonenumber) reads a number through — spaces, hyphens and dashes, dots, parentheses,
+    slashes, square brackets, the minus sign `−`, the tildes and swung dashes `~`, `∼`, `～` and
+    `⁓`, and `ー`, full-width ones too — with an optional leading `+`, becomes "[number]", and so
+    does a `tel:`, `sms:` or `callto:` word. (The brackets, tildes, swung dashes, minus sign and `ー`
+    were added after the PR opened: the independent review and Greptile's security pass both found
+    `555−1234` and `802~555~0142` reaching staff as typed.) A number in square brackets takes them
+    with it (`[1234567]` reads "[number]"), while a parenthesis stays the sentence's (`(1234567)`
+    reads `([number])`); each kind balances only with its own. A run that is exactly an IPv4 address
+    becomes "[link]". Some false positives are accepted: coordinates (`44.475900, -73.212100` reads
+    `[number], -[number]`), order numbers, long version strings (`v1.2.3.4.5.6.7`), a range of large
+    numbers (`1200~1500 m` reads `[number] m`), and a time just before a number (`12:30 555-1234`
+    reads `12:[number]`). Fewer digits stay as written: `v1.2`, `3 km`, `2026`, `12:30`, `555-123`.
+    A run stays as typed when it is exactly a calendar date, judged with its trailing separators off
+    and one leading parenthesis or square bracket set aside (`ref [2026-12-15]` stays): a year from
+    1900 to 2099, one field 1–12 and the other 1–31, one separator both times, and either slashes,
+    with one- or two-digit fields, the last at two digits when the year comes first (`1/5/2026`,
     `12/1/2026`, `(12/15/2026)`, `2026/1/15`, `2026/12/01`), or dashes or dots, with a two-digit
     month and day (`2026-12-15`, `15.12.2026`, `2026.12.15`). `2026/12/1`, `2026-12-1`,
     `2026-1-15`, `1-12-2026` and `1.12.2026` are seven digits and read `[number]`. Any other digits

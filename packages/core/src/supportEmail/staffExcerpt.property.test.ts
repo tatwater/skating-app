@@ -44,16 +44,17 @@ function holdsListedEnding(word: string): boolean {
 const UNSEEN = /[\p{Cc}\p{Cf}\p{Cs}\p{Default_Ignorable_Code_Point}]/u;
 
 /**
- * The digits in each run a phone number could be (digits, spaces, dashes, dots, parentheses and
- * slashes, full-width or not), for "no run of seven digits survives", but for its one exception,
- * written here apart from the code: a run that is a date alone, judged with its trailing
- * non-digits off and one leading parenthesis set aside.
+ * The digits in each run a phone number could be (digits, spaces, dashes, dots, parentheses,
+ * slashes, square brackets, tildes and swung dashes, the minus sign and `ー`, full-width or not), for
+ * "no run of seven digits survives", but for its one exception, written here apart from the code: a
+ * run that is a date alone, judged with its trailing non-digits off and one leading parenthesis or
+ * bracket set aside.
  */
 function digitRuns(text: string): number[] {
   const counts: number[] = [];
-  for (const m of text.matchAll(/[\p{Nd}(（][\p{Nd} \p{Pd}.()/．（）／]*/gu)) {
+  for (const m of text.matchAll(/[\p{Nd}(（[［][\p{Nd} \p{Pd}.()/．（）／[\]［］~−ー⁓∼～]*/gu)) {
     const run = m[0];
-    const kept = run.replace(/\D+$/u, '').replace(/^[(（]/u, '');
+    const kept = run.replace(/\D+$/u, '').replace(/^[(（[［]/u, '');
     if (!isDate(kept)) counts.push((run.match(/\p{Nd}/gu) ?? []).length);
   }
   return counts;
@@ -175,6 +176,19 @@ const hostile = fc.oneof(
         ':30',
         ':',
         '23',
+        '−',
+        'ー',
+        '［',
+        '］',
+        '[',
+        ']',
+        '~',
+        '⁓',
+        '∼',
+        '～',
+        '[number]',
+        '[link]',
+        '[address]',
         ...HIDERS,
       ),
       { maxLength: 120 },
@@ -197,6 +211,8 @@ describe('staffExcerpt (property)', () => {
           expect(f).not.toMatch(/(?:^|[^\p{L}\p{N}])(?:tel|sms|callto):/u);
         }
         for (const n of digitRuns(out)) expect(n).toBeLessThan(7);
+        // Run twice: the placeholders' brackets are separators too, so they must join nothing.
+        expect(staffExcerpt(out)).toBe(out);
         expect(out).not.toMatch(UNSEEN);
         // The ellipsis is inside the cap, so this is stronger than "the cap plus an ellipsis".
         expect(out.length).toBeLessThanOrEqual(STAFF_EXCERPT_MAX);

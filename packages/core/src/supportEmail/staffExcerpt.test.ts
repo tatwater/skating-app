@@ -508,6 +508,79 @@ describe('phone numbers', () => {
   });
 });
 
+describe("the separators Android's number finder accepts", () => {
+  // libphonenumber reads a number through all of these; each is a separator here too.
+  const SEPARATORS = ['−', 'ー', '［', '］', '[', ']', '~', '⁓', '∼', '～'];
+
+  it.each(SEPARATORS)('reads 555%s1234 as a number, alone and beside the old separators', (sep) => {
+    expect(staffExcerpt(`555${sep}1234`)).toBe(EXCERPT_NUMBER);
+    expect(staffExcerpt(`call 555 ${sep} 1234 now`)).toBe(`call ${EXCERPT_NUMBER} now`);
+    expect(staffExcerpt(`802-555${sep}0142.`)).toBe(`${EXCERPT_NUMBER}.`);
+    expect(staffExcerpt(`+1 802${sep}555${sep}0142`)).toBe(EXCERPT_NUMBER);
+    expect(staffExcerpt(`(802${sep}555${sep}0142)`)).toBe(`(${EXCERPT_NUMBER})`);
+  });
+
+  it.each([
+    ['555−1234', EXCERPT_NUMBER],
+    ['555ー1234', EXCERPT_NUMBER],
+    ['555［1234', EXCERPT_NUMBER],
+    ['802~555~0142', EXCERPT_NUMBER],
+    ['555 ~ 1234', EXCERPT_NUMBER],
+    ['+1 (802) 555ー0142', EXCERPT_NUMBER],
+    ['call (802~555~0142) now', `call (${EXCERPT_NUMBER}) now`],
+    ['[802] 555 0142', EXCERPT_NUMBER],
+    ['電話は0120ー123ー456です', `電話は${EXCERPT_NUMBER}です`],
+    // Eight digits in a range: a number, an accepted false positive.
+    ['1200~1500 m', `${EXCERPT_NUMBER} m`],
+  ])('%s reads %s', (words, out) => {
+    expect(staffExcerpt(words)).toBe(out);
+  });
+
+  it.each([
+    '10~20 cm',
+    '~5 km',
+    '2~3 times',
+    'see [12] and [34567]',
+    'スーパーで3ー4個買いました',
+    'コーヒー1杯',
+  ])('keeps %s as typed: fewer than seven digits', (words) => {
+    expect(staffExcerpt(words)).toBe(words);
+  });
+
+  // A number in square brackets takes them with it, as the placeholder's own stand in for them;
+  // a parenthesis stays the sentence's.
+  it.each([
+    ['[1234567]', EXCERPT_NUMBER],
+    ['［1234567］', EXCERPT_NUMBER],
+    ['see [1234567] now', `see ${EXCERPT_NUMBER} now`],
+    ['(1234567)', `(${EXCERPT_NUMBER})`],
+    ['[1234567)', `[${EXCERPT_NUMBER})`],
+  ])('%s reads %s', (words, out) => {
+    expect(staffExcerpt(words)).toBe(out);
+  });
+
+  // A date in square brackets is set aside as one in parentheses is: it stays as typed.
+  it.each(['ref [2026-12-15]', '[12/15/2026]', '［2026-12-15］', '(2026-12-15)'])(
+    'keeps %s as typed: a bracketed date',
+    (words) => {
+      expect(staffExcerpt(words)).toBe(words);
+    },
+  );
+
+  // The placeholders are written with brackets, which are separators now: they join nothing,
+  // and running the excerpt again changes nothing.
+  it.each([
+    ['555[number]', '555[number]'],
+    ['[number]5551234', `[number]${EXCERPT_NUMBER}`],
+    ['[link]1234567', `[link]${EXCERPT_NUMBER}`],
+    ['1234 [address] 4567', '1234 [address] 4567'],
+    ['12 a@b.example 34567', `12 ${EXCERPT_ADDRESS} 34567`],
+  ])('%s reads %s, and again the same', (words, out) => {
+    expect(staffExcerpt(words)).toBe(out);
+    expect(staffExcerpt(out)).toBe(out);
+  });
+});
+
 describe('the work is bounded', () => {
   it('reads 512 units and no more: 400 unseen characters then a word show the word; 600 show nothing', () => {
     expect(STAFF_EXCERPT_READ).toBe(512);
@@ -557,6 +630,9 @@ describe('the work is bounded', () => {
     ['dates between numbers', '', '2026-12-15 555 '],
     ['timestamps', '', '2026-12-15 08:30 '],
     ['an Arabic ligature', '', '﷽'],
+    // Every separator Android's number finder accepts, and placeholders beside digits.
+    ['the new separators', '', '1~[2]ー3［4］5−6～7⁓8∼9'],
+    ['placeholders and digits', '', '[number]5 '],
     // One character as long as the word: the cut can't end it, so it must stop scanning at the cap.
     ['one letter and its combining marks', 'a', '́'],
     ['one letter and skin-tone modifiers', 'a', '\u{1f3fd}'],

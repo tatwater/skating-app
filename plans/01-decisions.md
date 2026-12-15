@@ -12178,9 +12178,12 @@ quoted tail, D440), so it costs no read. It reads only the words' first 512 char
 work is bounded whatever a stranger sends. It turns every run of whitespace into one space; removes
 every control, format and default-ignorable character (bidi overrides, zero-width characters,
 variation selectors, fillers: anything drawn as nothing); replaces with **[number]** every run of
-seven or more digits separated only by spaces, hyphens, dots, parentheses or slashes (a phone
-number, and accepted with it coordinates, order numbers and long version strings), but leaves a
-run as typed when it is exactly a calendar date with a four-digit year from 1900 to 2099: with
+seven or more digits separated only by what Android's number finder (libphonenumber) reads a
+number through: spaces, hyphens and dashes, dots, parentheses, slashes, square brackets, the minus
+sign `−`, the tildes and swung dashes `~`, `∼`, `～` and `⁓`, and `ー`, full-width ones too (a phone
+number, and accepted with it coordinates, order numbers, long version strings and a range of large
+numbers such as `1200~1500 m`), but leaves a run as typed when it is exactly a calendar date (one
+leading parenthesis or square bracket set aside) with a four-digit year from 1900 to 2099: with
 slashes, one- or two-digit fields, the last at two digits when the year comes first (`1/5/2026`,
 `12/15/2026`, `2026/12/01`; `2026/12/1` is seven digits and replaced), and with dashes or dots, a
 two-digit month and day (`2026-12-15`, `15.12.2026`; `2026-12-1` is replaced), since when

@@ -12,11 +12,14 @@
  * 2. Every control, format (bidi overrides, zero-width joiners), lone-surrogate and default-ignorable
  *    character (variation selectors, the combining grapheme joiner, Hangul fillers) is **removed**,
  *    not spaced: `evil\u200b.com` and `evil\ufe0f.com` must not survive as two harmless halves.
- * 3. Every run of at least {@link PHONE_DIGITS_MIN} digits separated only by spaces, hyphens, dots,
- *    parentheses or slashes (full-width ones too), with an optional leading `+`, becomes
+ * 3. Every run of at least {@link PHONE_DIGITS_MIN} digits separated only by what Android's number
+ *    finder (libphonenumber) reads a number through — spaces, hyphens and dashes, dots,
+ *    parentheses, slashes, square brackets, the minus sign `−`, the tildes and swung dashes `~`,
+ *    `∼`, `～` and `⁓`, and `ー`, full-width ones too — with an optional leading `+`, becomes
  *    {@link EXCERPT_NUMBER} (a number spans words, so this reads the whole text). A run is left as
  *    typed when it is exactly a calendar date, judged with its trailing separators off and one
- *    leading parenthesis set aside, since when something happened matters on a safety ticket: with
+ *    leading parenthesis or square bracket set aside, since when something happened matters on a
+ *    safety ticket: with
  *    slashes, one- or two-digit fields, the last at two digits when the year comes first
  *    (`1/5/2026`, `(12/15/2026)`, `2026/12/01`, as `2026/12/1` is seven digits); with dashes or
  *    dots, a two-digit month and day (`2026-12-15`, `15.12.2026`), as `2026-12-1` is seven digits.
@@ -179,14 +182,23 @@ const IPV4 = /(?:^|[^\p{N}.])\d{1,3}(?:\.\d{1,3}){3}(?!\.?\p{N})/u;
 const DIALS = /(?:^|[^\p{L}\p{N}])(?:tel|sms|callto):/u;
 
 /**
- * A run a phone number could be: an optional `+`, then digits (any script's), spaces, hyphens and
- * dashes, dots, parentheses and slashes — each in its full-width form too, since a mail program
- * reads `５５５－１２３４` as a number. One greedy class and nothing after it, so no start backtracks.
+ * Digits (any script's) and the separators rule 3 lists, the full-width forms too, since a mail
+ * program reads `５５５－１２３４` as a number: one class, written once, for {@link PHONE_RUN} and
+ * {@link RUN_GOES_ON}.
  */
-const PHONE_RUN = /[+\uff0b]?[\p{Nd}(\uff08][\p{Nd} \p{Pd}.()/\uff0e\uff08\uff09\uff0f]*/gu;
+const RUN_CLASS =
+  String.raw`\p{Nd} \p{Pd}.()/\[\]~\u2212\u30fc\u2053\u223c` +
+  String.raw`\uff0e\uff08\uff09\uff0f\uff3b\uff3d\uff5e`;
+
+/**
+ * A run a phone number could be: an optional `+`, then a digit or an opening parenthesis or
+ * bracket, then anything in {@link RUN_CLASS}. One greedy class and nothing after it, so no start
+ * backtracks.
+ */
+const PHONE_RUN = new RegExp(String.raw`[+\uff0b]?[\p{Nd}(\uff08\[\uff3b][${RUN_CLASS}]*`, 'gu');
 
 /** More of a digit run, read from where a cut fell: whether the cut went through one. */
-const RUN_GOES_ON = /[\p{Nd} \p{Pd}.()/\uff0e\uff08\uff09\uff0f]*\p{Nd}/uy;
+const RUN_GOES_ON = new RegExp(String.raw`[${RUN_CLASS}]*\p{Nd}`, 'uy');
 
 /** An IPv4 address on its own: a link, not a number. */
 const IPV4_ONLY = /^\d{1,3}(?:\.\d{1,3}){3}$/u;
@@ -224,40 +236,56 @@ function isCalendarDate(run: string): boolean {
   return y >= 1900 && y <= 2099 && ((month(x) && day(z)) || (day(x) && month(z)));
 }
 
-const OPEN_PAREN = /^[(\uff08]/u;
-const CLOSE_PAREN = /[)\uff09]/u;
+/** Parentheses, then square brackets: each kind's opening and closing marks, full-width too. */
+const PARENS = { open: '(\uff08', close: ')\uff09' };
+const BRACKETS = { open: '[\uff3b', close: ']\uff3d' };
+
+/** How many of `marks` are in `s`. */
+const countOf = (s: string, marks: string) => [...s].filter((c) => marks.includes(c)).length;
 
 /**
  * Rule 3a, on the whole collapsed text (a number spans words): every run holding at least
  * {@link PHONE_DIGITS_MIN} digits becomes {@link EXCERPT_NUMBER} (or {@link EXCERPT_LINK} when the
  * run is a whole IPv4 address), its trailing separators left as they were — so no run of seven
  * digits survives, whatever is around it — unless it is exactly a calendar date
- * ({@link isCalendarDate}), judged with its trailing separators off and one leading parenthesis
- * set aside. A parenthesis the number doesn't close stays outside it: `(20261215)` reads
- * `([number])`, and `2.4.1 (20261215)` reads `[number]`, not `[number])`. Accepted false
- * positives: coordinates (`44.475900`), order numbers, long version strings, a date with other
- * digits beside it (`2026-12-15 555-1234`, `2026-12-15 08:30`), and a time just before a number
- * (`12:30 555-1234`, whose `30 555-1234` is one run).
+ * ({@link isCalendarDate}), judged with its trailing separators off and one leading parenthesis or
+ * square bracket set aside. A parenthesis the number doesn't close stays outside it: `(20261215)`
+ * reads `([number])`, and `2.4.1 (20261215)` reads `[number]`, not `[number])`. A number in square
+ * brackets takes them with it, as the placeholder's own stand in for them: `[1234567]` reads
+ * `[number]`. Each kind balances only with its own: a bracket inside parentheses is a separator.
+ * Accepted false positives: coordinates (`44.475900`), order numbers, long version strings, a
+ * range of large numbers (`1200~1500 m`), a date with other digits beside it
+ * (`2026-12-15 555-1234`, `2026-12-15 08:30`), and a time just before a number (`12:30 555-1234`,
+ * whose `30 555-1234` is one run).
  */
 function replaceNumbers(text: string, lastRunCut = false): string {
   return text.replace(PHONE_RUN, (run: string, at: number) => {
     let end = run.length;
     while (end > 0 && !/\p{Nd}/u.test(run[end - 1] as string)) end -= 1;
-    const opened = OPEN_PAREN.test(run) ? 1 : 0;
+    // The kind of mark the run opens with, if it opens with a parenthesis or a bracket.
+    const pair = [PARENS, BRACKETS].find((p) => p.open.includes(run[0] as string));
+    const opened = pair === undefined ? 0 : 1;
     const cut = lastRunCut && at + run.length === text.length;
     if (!cut && isCalendarDate(run.slice(opened, end))) return run;
-    // A leading parenthesis with no closing one inside the number is the sentence's, not its.
-    const start = opened === 1 && !CLOSE_PAREN.test(run.slice(0, end)) ? 1 : 0;
+    // A leading parenthesis or bracket with no closing one of its kind inside the number is the
+    // sentence's, not its.
+    const start = pair !== undefined && countOf(run.slice(0, end), pair.close) === 0 ? 1 : 0;
     const digits = run.slice(start, end);
     let count = 0;
     for (const ch of digits) if (/\p{Nd}/u.test(ch)) count += 1;
     if (count < PHONE_DIGITS_MIN) return run;
     let tail = run.slice(end);
-    // An opened parenthesis the number left open takes its closing one with it.
-    const opens = (digits.match(/[(\uff08]/gu) ?? []).length;
-    const closes = (digits.match(/[)\uff09]/gu) ?? []).length;
-    if (opens > closes && CLOSE_PAREN.test(tail[0] ?? '')) tail = tail.slice(1);
+    // One the number opened and left open takes its closing one with it.
+    const closer = [PARENS, BRACKETS].find((p) => p.close.includes(tail[0] ?? ' '));
+    if (closer !== undefined && countOf(digits, closer.open) > countOf(digits, closer.close)) {
+      tail = tail.slice(1);
+    }
     const placeholder = IPV4_ONLY.test(digits) ? EXCERPT_LINK : EXCERPT_NUMBER;
+    // A number in square brackets takes them with it, as the placeholder's own stand in for them:
+    // `[1234567]` reads `[number]`, not `[[number]]`.
+    if (start === 1 && pair === BRACKETS && closer === BRACKETS) {
+      return `${placeholder}${tail.slice(1)}`;
+    }
     return `${run.slice(0, start)}${placeholder}${tail}`;
   });
 }
