@@ -779,7 +779,9 @@ export type ExportedTicket = {
    * text only, never an address, a message id or the ledger's facts. Only an answer from the address
    * the ticket's reply went to (`inboundSenders`: `same`), and never an automated one (an
    * out-of-office, a bounce): a token carried by someone else adds to a thread, it never puts a
-   * stranger's words in this person's bundle.
+   * stranger's words in this person's bundle. `receivedAt` is when the email arrived (the ledger's
+   * accept), which filing can trail by hours; an answer written before that was recorded gives when
+   * it was filed.
    */
   answers: { body: string; receivedAt: number }[];
 };
@@ -792,7 +794,7 @@ function answersOf(
   const senders = inboundSenders(ticket, messages);
   return threadOrder(messages).flatMap((m) =>
     m.kind === 'inbound' && m.automated === undefined && senders.get(m._id) === 'same'
-      ? [{ body: m.body, receivedAt: m.createdAt }]
+      ? [{ body: m.body, receivedAt: m.receivedAt ?? m.createdAt }]
       : [],
   );
 }

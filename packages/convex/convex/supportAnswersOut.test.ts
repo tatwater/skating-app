@@ -547,7 +547,33 @@ describe('an app ticket answered by email', () => {
     expect(inboundSenders(await w.ticket(ticketId), thread).get(answer._id)).toBe('same');
     const bundle = await w.t.query(internal.dataExport.collect, { userId: w.skater.id });
     expect(bundle.supportTickets[0]?.answers).toEqual([
-      { body: 'Trying now', receivedAt: answer.createdAt },
+      { body: 'Trying now', receivedAt: answer.receivedAt },
+    ]);
+  });
+
+  test('an answer exports when it arrived; one written before that was recorded, when it was filed', async () => {
+    const w = await world();
+    const ticketId = await w.appTicket();
+    const { row } = await w.reply(ticketId);
+    const at = row.recipientFixedAt as number;
+    // Hand-built: one filed long after it arrived, and one from before the field.
+    await w.t.run(async (ctx) => {
+      for (const m of [
+        { body: 'Arrived early', createdAt: at + 100_000, receivedAt: at + 10_000 },
+        { body: 'An older row', createdAt: at + 200_000 },
+      ]) {
+        await ctx.db.insert('supportMessages', {
+          ticketId,
+          kind: 'inbound',
+          fromEmail: 'sam@example.test',
+          ...m,
+        });
+      }
+    });
+    const bundle = await w.t.query(internal.dataExport.collect, { userId: w.skater.id });
+    expect(bundle.supportTickets[0]?.answers).toEqual([
+      { body: 'Arrived early', receivedAt: at + 10_000 },
+      { body: 'An older row', receivedAt: at + 200_000 },
     ]);
   });
 
@@ -1420,7 +1446,7 @@ describe('where an app ticket’s reply may have gone is on its row exactly whil
       expect(inboundSenders(await w.ticket(ticketId), thread).get(answer._id)).toBe('same');
       const bundle = await w.t.query(internal.dataExport.collect, { userId: w.skater.id });
       expect(bundle.supportTickets[0]?.answers).toEqual([
-        { body: 'Yes, that fixed it', receivedAt: answer.createdAt },
+        { body: 'Yes, that fixed it', receivedAt: answer.receivedAt },
       ]);
     },
   );

@@ -2650,12 +2650,14 @@ describe('an answer is read from when it arrived, not when it was filed', () => 
     const answer = thread.find((m) => m.kind === 'inbound') as Doc<'supportMessages'>;
     expect(answer.createdAt).toBeGreaterThan(second.recipientFixedAt as number);
     expect(answer.receivedAt).toBe(putOff.receivedAt);
-    // Read from when it arrived: from where the first reply went, and in the person's export.
+    // Read from when it arrived: from where the first reply went, and in the person's export, with
+    // when it arrived, not when it was filed.
+    expect(putOff.receivedAt).toBeLessThan(answer.createdAt);
     const ticket = (await t.run((ctx) => ctx.db.get(ticketId))) as Doc<'supportTickets'>;
     expect(inboundSenders(ticket, thread).get(answer._id)).toBe('same');
     const bundle = await t.query(internal.dataExport.collect, { userId: sam });
     expect(bundle.supportTickets[0]?.answers).toEqual([
-      { body: 'Trying now', receivedAt: answer.createdAt },
+      { body: 'Trying now', receivedAt: putOff.receivedAt },
     ]);
   });
 });
