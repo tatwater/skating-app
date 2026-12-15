@@ -245,6 +245,11 @@ describe('an ending followed straight on by anything still reads as an ending', 
     },
   );
 
+  // A hyphen or an ASCII digit goes on with the label, so the head is `com-x` or `com1`: no ending.
+  it.each(['evil.com-x', 'evil.com1'])('%s stays as typed: the ASCII label goes on', (word) => {
+    expect(staffExcerpt(word)).toBe(word);
+  });
+
   it.each(['пример.рфtest', 'пример.рф1', 'x.中国abc'])(
     '%s is a link: an ending in another script runs straight into ASCII',
     (word) => {

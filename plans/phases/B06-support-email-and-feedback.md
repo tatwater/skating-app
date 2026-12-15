@@ -1699,13 +1699,14 @@ email alert for answers, no sort control):
   `readme.md` and `run.sh` still become "[link]", and `lake.It's` (a missing space; `.it` is Italy)
   does too: accepted false positives, as is a lone `@` becoming "[address]". An internationalized
   ending can carry combining marks (Devanagari `कॉम`), so a label is letters, marks, digits and
-  hyphens. A label is also read where a mail program's link could end inside it, at the line
-  between ASCII and the rest (ruled 2026-12-15). By its ASCII head when anything at all follows it
-  with no space: `詳しくはevil.comを見てください`, `evil.ruпривет` and `evil.comé` become "[link]". By
-  its non-ASCII head when an ASCII letter or digit follows: `пример.рфtest` becomes "[link]". A line
-  between two other scripts is not read, so `пример.рф漢` stays as typed: a known limit. The
-  accepted cost: `Sjön.Björn` and `eis.Größe` become "[link]" too (`.bj` is Benin, `.gr` Greece),
-  the same class as `lake.It's`, while `Mr.Müller` and `Dr.Ölz` stay as typed.
+  hyphens. A label is also read where a mail program's link could end inside it, at the line between
+  ASCII and the rest (ruled 2026-12-15). By its ASCII head when a letter or mark that is not an
+  ASCII letter, digit or hyphen follows it with no space: `詳しくはevil.comを見てください`, `evil.ruпривет` and
+  `evil.comé` become "[link]", while `evil.com-x` and `evil.com1` stay, as a hyphen or a digit goes
+  on with the label. By its non-ASCII head when an ASCII letter or digit follows: `пример.рфtest`
+  becomes "[link]". A line between two other scripts is not read, so `пример.рф漢` stays as typed: a
+  known limit. The accepted cost: `Sjön.Björn` and `eis.Größe` become "[link]" too (`.bj` is Benin,
+  `.gr` Greece), the same class as `lake.It's`, while `Mr.Müller` and `Dr.Ölz` stay as typed.
 - **Refreshing the list.** Rebuild it every few months, or when a new ending is in the news, with
   the generator beside it (`pnpm --filter @skating/core run tlds:generate <fetched file>`; its header
   has the steps). An ending newer than the list is not recognized, so a link on it would reach a
