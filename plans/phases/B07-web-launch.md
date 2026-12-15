@@ -152,11 +152,9 @@ skater as a toast. Every row blocks launch (§12).
 
 ## §8 — Branded sign-in codes
 
-Clerk's own delivery is turned off per template, and its `email.created` webhook hands the code to
-our sender, which mails it through Resend in the app's layout. Clerk's delivery stays available as
-the fallback: turning it back on is a dashboard switch, and the runbook says when to use it. The
-send bypasses nothing in the daily quota, so the Cost Ledger shows Resend's own running totals
-(read from its response headers) beside our count.
+Moved to Phase B08 (D444, the founder's ruling of 2026-12-14): B08 §6 builds the sender, the
+templates and the dev switch-over. What stays here is the production half: Clerk's per-template
+switches on the production instance at the cutover (§3), once the path is proven there.
 
 ## §9 — The repository
 
@@ -233,7 +231,7 @@ Four PRs, in this order:
 1. **B07-1** — the tier, the cron marks, the table ruling and their guards; the preflight.
 2. **B07-2** — the limiter and its guard.
 3. **B07-3** — the public pages, the dev banner, the import page and its workflow.
-4. **B07-4** — the deploy workflows, the sign-in code sender, repository files, and the runbook in
+4. **B07-4** — the deploy workflows, repository files, and the runbook in
    `docs/deployment-and-release.md` rewritten for the web cutover.
 
 The cutover (§3) is a runbook the founder walks with the thread, not a PR. Sizes are not estimated

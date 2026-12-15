@@ -12252,3 +12252,68 @@ replies.
 **Related:** Q8;
 [`backlog/email-group-bridge.md`](./backlog/email-group-bridge.md).
 
+## D443 — Every email renders from one library in the HUD style, with a dark mode and a real reference (B08)
+
+**Decided (2026-12-14, the founder, over the email redesign's Paper rounds).** Every email Gli sends
+renders from `packages/email`: one layout in the HUD style and a set of blocks, with senders passing
+data and never HTML. Group posts use a lighter version of it. Every email ships with a dark mode.
+Every email we send gets a row in a send log; the row's short code is the email's REF, shown in its
+meta line, sent to Resend as a tag, and searchable in the console. The log keeps no body and no
+address.
+
+**Why:** a support conversation can start from "my email said REF 4C1D-90AE", and one library keeps
+seventeen kinds of email from drifting apart again, as the hand-built HTML strings did.
+
+**Related:** D38, D174, [`phase-B08`](./phases/B08-email-redesign.md) §2, §3.
+
+## D444 — Sign-in and account emails come from our sender, not Clerk's (B08)
+
+**Decided (2026-12-09, confirmed 2026-12-14, the founder).** Clerk's `email.created` webhook hands
+every sign-in, sign-up and new-address code, the email-changed notice and the account-locked notice
+to our sender and templates. Clerk's *Sign in from new device* email is switched off: with
+email-code sign-in, every sign-in already needs the inbox. The work moves from B07 §8 to B08.
+
+**Why:** the code email is the first mail every skater gets, and it should look like the rest.
+
+**Related:** D443, B07 §8, [`phase-B08`](./phases/B08-email-redesign.md) §6.
+
+## D445 — A new bounty also reaches skaters who live nearby (B08)
+
+**Decided (2026-12-14, the founder).** Besides the skaters who reported on the lake recently, a new
+bounty goes to every skater whose home is within their own digest drive time of the lake and whose
+bounty switch is on. There is no cap. The email and the push say which reason applies.
+
+**Why:** a bounty exists to get someone onto the ice, and the people who live closest are the
+likeliest to go; recent reporters alone are often nobody early in the season.
+
+**Related:** decision 9 of Phase 06, D44, [`phase-B08`](./phases/B08-email-redesign.md) §7.
+
+## D446 — A skater can share their report to their lake's state group, after a 10-minute undo window (B08)
+
+**Decided (2026-12-14, the founder).** The outbound group bridge is built in B08. A report can go
+only to the groups for its lake's states: a border lake lists each, and a lake in no group's state
+can't be shared. A share waits 10 minutes, in which the skater can cancel it and a flag or removal
+stops it. Any skater who isn't suspended or banned can share their own reports, at most 3 group
+posts a day, and staff can turn sharing off for one person from their console page. The post comes
+from "Name via Gli" and its reply-to is the skater's group address (D442). A group member who clicks
+through meets the sign-in screen; there is no public report page. All four groups (Vermont, New
+Hampshire, the Adirondacks and Maine) from the first day.
+
+**Why:** the groups are where the community already talks, and a skater's report reaching them
+under their own name keeps them contributing there while using Gli.
+
+**Related:** D442, D447, Q8, [`backlog/email-group-bridge.md`](./backlog/email-group-bridge.md),
+[`phase-B08`](./phases/B08-email-redesign.md) §8.
+
+## D447 — Gli keeps the groups' mail in a private archive that nothing reads (B08)
+
+**Decided (2026-12-14, the founder).** Gli's member address receives every message each group
+sends, and each is stored whole: admins only, used by no feature, and deleted at the July
+switchover. It isn't named in the privacy notice while nothing uses it; the notice changes only if a
+feature is built on it. A request to delete someone's messages is honored by address.
+
+**Why:** either later bridge (posting a group's reports in Gli, or threading replies to Gli's posts)
+needs the mail, and a season not kept can't be had back. Using it still waits on Q8 / L5.
+
+**Related:** D446, Q8, L5, [`phase-B08`](./phases/B08-email-redesign.md) §9.
+
