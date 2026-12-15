@@ -23,12 +23,13 @@
  *    labels joined by dots (`.`, or the ideographic `。`) — with a label after a non-empty one that
  *    is a registered top-level domain ({@link TOP_LEVEL_DOMAINS}, IANA's list as of its recorded
  *    version): `example.com/win`, `(example.co.uk)`, `пример.рф`, and `example.com.` with its
- *    sentence dot. A label also reads as its ASCII head where another script runs straight into it
- *    (`evil.comを`, `evil.ruпривет`), as a mail program's link ends there; an accented Latin letter
- *    carries the word on (`Sjön.Björn` stays). It becomes {@link EXCERPT_ADDRESS} when it holds an
- *    `@`, and {@link EXCERPT_NUMBER} when it starts `tel:`, `sms:` or `callto:`. The whole word goes,
- *    punctuation and all. Only the list decides an ending: `index.html`, `e.g.` and `v1.2` stay, and
- *    `file.zip` and `lake.It's` (`.zip` and `.it` are real endings) go — accepted false positives.
+ *    sentence dot. A label is also read where a mail program's link could end inside it, at the
+ *    line between ASCII and the rest: by its leading ASCII letters, digits and hyphens when
+ *    anything at all follows them (`evil.comを`, `evil.ruпривет`, `evil.comé`). It becomes
+ *    {@link EXCERPT_ADDRESS} when it holds an `@`, and {@link EXCERPT_NUMBER} when it starts
+ *    `tel:`, `sms:` or `callto:`. The whole word goes, punctuation and all. Only the list decides
+ *    an ending: `index.html`, `e.g.`, `v1.2` and `Mr.Müller` stay, while `file.zip`, `lake.It's`
+ *    and `Sjön.Björn` go (`.zip`, `.it` and `.bj` are real endings) — accepted false positives.
  * 4. Past {@link STAFF_EXCERPT_MAX} UTF-16 units it is cut to one fewer, on a character boundary,
  *    and ends in `…` — so the whole excerpt is never longer than the cap, and running it again
  *    changes nothing. A cut inside a word backs up to the word before when the word is short; a long
@@ -113,24 +114,13 @@ const BARE_TOP_LEVEL_DOMAINS: ReadonlySet<string> = new Set([...TOP_LEVEL_DOMAIN
 const ASCII_HEAD = /^[a-z0-9-]+/u;
 
 /**
- * Whether `ch` carries on a Latin word: a combining mark, or a Latin letter with case (`é`, `ß`).
- * Anything else — another script's letter, a digit of another script, a modifier letter, or an
- * uncased Latin letter like the click `ǃ` — is where a mail program's link ends.
- */
-const carriesOnLatin = (ch: string) =>
-  /\p{M}/u.test(ch) || (/\p{Script=Latin}/u.test(ch) && /\p{LC}/u.test(ch));
-
-/**
- * Whether one label is a listed ending: as a whole, or by its ASCII head when the character after
- * the head ends a link — `comを` and `ruпривет` read as `com` and `ru`, as a mail program reads
- * them, while `björn` and `größe` stay whole words.
+ * Whether one label is a listed ending, read where a mail program's link could end: as a whole, or
+ * by its ASCII head when anything at all follows it (`comを`, `ruпривет`, `comé`, `bjön` as `bj`).
  */
 function listedLabel(label: string, endings: ReadonlySet<string>): boolean {
   if (endings.has(label)) return true;
   const head = ASCII_HEAD.exec(label)?.[0];
-  if (head === undefined || head.length === label.length) return false;
-  const next = String.fromCodePoint(label.codePointAt(head.length) as number);
-  return !carriesOnLatin(next) && endings.has(head);
+  return head !== undefined && head.length < label.length && endings.has(head);
 }
 
 /**

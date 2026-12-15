@@ -192,7 +192,7 @@ describe('a character drawn as nothing, or a mark, cannot hide a link', () => {
   });
 });
 
-describe('an ending followed straight on by another script still reads as an ending', () => {
+describe('an ending followed straight on by anything still reads as an ending', () => {
   it.each([
     '詳しくはevil.comを見てください',
     'evil.comで確認',
@@ -206,7 +206,7 @@ describe('an ending followed straight on by another script still reads as an end
     'evil.comˈs',
     'evil.com٣',
     'evil.comを.見',
-  ])('%s is a link: a mail program ends the link where the Latin letters end', (word) => {
+  ])('%s is a link: a mail program ends the link where the ASCII letters end', (word) => {
     expect(staffExcerpt(word)).toBe(EXCERPT_LINK);
   });
 
@@ -214,16 +214,28 @@ describe('an ending followed straight on by another script still reads as an end
     expect(staffExcerpt('evil.com\u0332を')).toBe(EXCERPT_LINK);
   });
 
-  it.each(['Mr.Müller', 'Sjön.Björn', 'eis.Größe', 'evil.comé', 'Dr.Ölz'])(
-    '%s stays as typed: a Latin letter with an accent goes on with the word',
+  it('and when a mark inside the ending hides it from the head, the bare head still reads it', () => {
+    // `c̲om` has the ASCII head `c`; with the mark off it is `comを`, whose head is `com`.
+    expect(staffExcerpt('evil.c\u0332omを')).toBe(EXCERPT_LINK);
+  });
+
+  // An accent or a mark doesn't carry the word on either: a link pattern that ends at ASCII links
+  // `evil.com` inside `evil.comé`, and the sender chooses the spelling. The accepted cost: a
+  // missing space after a period before a word whose ASCII start is an ending (`bj` is Benin, `gr`
+  // Greece), the same class as `lake.It's`.
+  it.each(['evil.comé', 'evil.com\u0332é', 'Sjön.Björn', 'eis.Größe'])(
+    '%s is a link: what follows the ASCII ending, accent or mark, is no part of it',
+    (word) => {
+      expect(staffExcerpt(word)).toBe(EXCERPT_LINK);
+    },
+  );
+
+  it.each(['Mr.Müller', 'Dr.Ölz', 'Hr.Øster'])(
+    '%s stays as typed: its ASCII start is no ending',
     (word) => {
       expect(staffExcerpt(word)).toBe(word);
     },
   );
-
-  it('a mark carries the word on as an accent does: evil.com, a low line, then é stays as typed', () => {
-    expect(staffExcerpt('evil.com\u0332é')).toBe('evil.com\u0332é');
-  });
 
   it('a dot with nothing before it starts no host, whatever follows', () => {
     expect(staffExcerpt('.com.x')).toBe('.com.x');

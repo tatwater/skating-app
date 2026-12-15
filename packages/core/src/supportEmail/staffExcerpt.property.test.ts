@@ -216,19 +216,28 @@ describe('staffExcerpt (property)', () => {
   });
 
   it('the list alone decides an ending: word.<label> stays as typed for any label whose ending is not on it', () => {
-    // A label of ASCII and Cyrillic reads as an ending two ways: whole, and — where its ASCII head
-    // runs into a Cyrillic letter, which ends a mail program's link — by that head (`ruпр` is `ru`).
-    // With neither on the list, nothing in `word.<label>` is a link. Fewer than seven digits, too, or
-    // it is a number (and not this property's business).
-    const head = (l: string) => /^[a-z0-9-]+/.exec(l)?.[0] ?? '';
-    const label = fc
-      .stringMatching(/^[a-z0-9\u0430-\u044f][a-z0-9\u0430-\u044f-]{0,14}$/)
-      .filter(
-        (l) =>
-          !TOP_LEVEL_DOMAINS.has(l) &&
-          !TOP_LEVEL_DOMAINS.has(head(l)) &&
-          (l.match(/\d/g) ?? []).length < 7,
+    // A label of ASCII, Cyrillic, accented Latin letters and combining marks is read on its
+    // compatibility form and on that form with its marks off (`é` as `e`), and each of those two
+    // ways: whole, and by its ASCII head, whatever follows it (`ruпр` is `ru`, `bjö` is `bj`).
+    // Those four are every reading the excerpt makes, so with none on the list nothing in
+    // `word.<label>` is a link. Fewer than seven digits, too, or it is a number (not this
+    // property's business).
+    const bareOf = (l: string) => l.normalize('NFD').replace(/\p{M}/gu, '').normalize('NFC');
+    const bareEndings = new Set([...TOP_LEVEL_DOMAINS].map(bareOf));
+    const readings = (l: string) => {
+      const ascii = /^[a-z0-9-]+/.exec(l)?.[0] ?? '';
+      return [l, ascii];
+    };
+    const unlisted = (l: string) => {
+      const form = l.normalize('NFKC').toLowerCase();
+      return (
+        readings(form).every((r) => !TOP_LEVEL_DOMAINS.has(r)) &&
+        readings(bareOf(form)).every((r) => !bareEndings.has(r))
       );
+    };
+    const label = fc
+      .stringMatching(/^[a-z0-9\u0430-\u044féöß](?:[a-z0-9\u0430-\u044féöß-]|\u0301|\u0332){0,14}$/)
+      .filter((l) => unlisted(l) && (l.match(/\d/g) ?? []).length < 7);
     fc.assert(
       fc.property(label, (l) => {
         expect(staffExcerpt(`word.${l}`)).toBe(`word.${l}`);
@@ -239,15 +248,21 @@ describe('staffExcerpt (property)', () => {
 
   it('no ASCII host on a listed ending survives, whatever script runs into it on either side', () => {
     // The oracle is a plain linkifier: a host is a run of ASCII letters, digits, hyphens and dots,
-    // ended by any other character, with a listed label after a non-empty one. The soup holds no
-    // accented Latin letter and no mark: after those, the word goes on (`evil.comé`, by design).
+    // ended by any other character (an accented letter or a combining mark included), with a listed
+    // label after a non-empty one.
     const endings = ['com', 'ru', 'de', 'jp', 'co', 'uk', 'xn--p1ai', 'org', 'io'];
     const piece = fc.oneof(
       { weight: 3, arbitrary: fc.constantFrom(...endings, 'evil', 'x', 'a1', '-', '.', '.', '7') },
       {
         weight: 3,
-        // Other scripts' letters and digits, modifier letters, an uncased Latin letter, other dots.
-        arbitrary: fc.constantFrom(...'を見网에서ครпжعא٣०ʼˈǃʔ。．', 'ｃｏｍ'),
+        // Other scripts' letters and digits, modifier letters, an uncased Latin letter, accented
+        // Latin letters, combining marks, other dots.
+        arbitrary: fc.constantFrom(
+          ...'を見网에서ครпжعא٣०ʼˈǃʔéöøßñ。．',
+          'ｃｏｍ',
+          '\u0301',
+          '\u0332',
+        ),
       },
       { weight: 1, arbitrary: fc.constantFrom(' ', ',', '!', '(', ')', '/', "'", '_') },
     );
