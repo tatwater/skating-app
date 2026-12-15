@@ -60,11 +60,11 @@ import {
   leversOf,
   peopleTarget,
   type ReplyStatus,
-  replyRoom,
   replyState,
   replyStateWords,
   signedReply,
   signoffOf,
+  signoffShare,
   type TicketItem,
   threadOf,
   ticketLine,
@@ -624,7 +624,7 @@ describe('a reply’s sign-off', () => {
     expect(signoffOf({ signoff: null }, { replySignoff: null } as TicketItem)).toBe('');
     expect(signedReply('Hi', 'Teagan')).toBe('Hi\n\nTeagan');
     expect(signedReply('Hi', '')).toBe('Hi');
-    expect(replyRoom(100, 'Teagan')).toBe(92);
-    expect(replyRoom(100, '')).toBe(100);
+    expect(signoffShare('Teagan')).toBe(8);
+    expect(signoffShare('')).toBe(0);
   });
 });

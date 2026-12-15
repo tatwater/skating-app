@@ -57,10 +57,10 @@ import {
   leversOf,
   MAX_SIGNOFF_LENGTH,
   peopleTarget,
-  replyRoom,
   replyState,
   replyStateWords,
   signoffOf,
+  signoffShare,
   type ThreadEntry,
   type TicketItem,
   type TicketMessage,
@@ -412,7 +412,7 @@ function Dock({
   const address = dockAddress(item);
   const signoff = signoffOf(draft, item);
   // The field's cap leaves room for the sign-off, so the two together are the server's.
-  const replyMax = replyRoom(MAX_SUPPORT_REPLY_LENGTH, signoff);
+  const share = signoffShare(signoff);
   // What to know before sending: email proves nothing (an emailed ticket's), and a sender that looks
   // automated (an emailed ticket's newest email an auto-reply) — said above Send, which still sends.
   const notices = emailed ? (
@@ -466,8 +466,8 @@ function Dock({
             max: MAX_SIGNOFF_LENGTH,
           },
           send: W.sendReply,
-          max: replyMax,
-          tooLong: (n) => W.tooLong(replyMax, n, W.replyNoun),
+          max: MAX_SUPPORT_REPLY_LENGTH - share,
+          tooLong: (n) => W.tooLong(MAX_SUPPORT_REPLY_LENGTH - share, n, W.replyNoun),
         }
       : {
           id: 'note',

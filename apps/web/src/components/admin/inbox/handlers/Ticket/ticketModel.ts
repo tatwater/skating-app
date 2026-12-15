@@ -492,7 +492,10 @@ export function signedReply(text: string, signoff: string): string {
   return signoff === '' ? text : `${text}\n\n${signoff}`;
 }
 
-/** The room a reply's words have once its sign-off is added under them (its blank line too). */
-export function replyRoom(max: number, signoff: string): number {
-  return signoff === '' ? max : max - signoff.length - 2;
+/**
+ * What a sign-off takes of a reply's cap once added under the words (its blank line too), so the
+ * reply's field is the server's cap less this and the two together are never refused.
+ */
+export function signoffShare(signoff: string): number {
+  return signoff === '' ? 0 : signoff.length + 2;
 }
