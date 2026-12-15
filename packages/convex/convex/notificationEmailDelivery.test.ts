@@ -120,6 +120,51 @@ async function seedReport(
   );
 }
 
+/**
+ * `n` lakes at a digest's worst: each full ({@link DIGEST_SCAN_PER_LAKE} visible reports), every
+ * report by its own seed person (an author read each, listing nothing), distinct everywhere so the
+ * loader's memo saves nothing. Returns the digest's `bodies`.
+ */
+async function seedWorstLakes(t: T, n: number, tag: string) {
+  const lakeId = await seedLake(t, `Template ${tag}`);
+  const author = await seedUser(t, `${SEED_CLERK_PREFIX}template-${tag}`);
+  const reportId0 = await seedReport(t, author, lakeId, 5);
+  const [lake0, author0, report0] = await t.run(async (ctx) => [
+    await ctx.db.get(lakeId),
+    await ctx.db.get(author),
+    await ctx.db.get(reportId0),
+  ]);
+  if (!lake0 || !author0 || !report0) throw new Error('expected templates');
+  const strip = <D extends { _id: unknown; _creationTime: unknown }>({
+    _id,
+    _creationTime,
+    ...rest
+  }: D) => rest;
+  return await t.run(async (ctx) => {
+    const out = [];
+    for (let l = 0; l < n; l++) {
+      const lake = await ctx.db.insert('waterBodies', {
+        ...strip(lake0),
+        name: `Lake ${tag}-${l}`,
+      });
+      let reportId: Id<'reports'> | undefined;
+      for (let r = 0; r < DIGEST_SCAN_PER_LAKE; r++) {
+        const by = await ctx.db.insert('profiles', {
+          ...strip(author0),
+          clerkUserId: `${SEED_CLERK_PREFIX}${tag}-${l}-${r}`,
+        });
+        reportId = await ctx.db.insert('reports', {
+          ...strip(report0),
+          authorId: by,
+          waterBodyId: lake,
+        });
+      }
+      out.push({ waterBodyId: lake, reportId, count: DIGEST_SCAN_PER_LAKE });
+    }
+    return out;
+  });
+}
+
 async function seedNotification(
   t: T,
   userId: Id<'profiles'>,
@@ -339,50 +384,13 @@ describe('the digest’s detail', () => {
   });
 
   test('a full chunk of digests at the worst case stays inside one query’s limits', async () => {
-    // Every digest three times its read cap, every lake full, every report visible but by its own
-    // seed person (a profile read each, listing nothing) — distinct everywhere, so the loader's memo
-    // saves nothing. Without the read cap this passes Convex's 4,096 index ranges.
+    // Every digest three times its share's worth of lakes. Without the read budget this passes
+    // Convex's 4,096 index ranges.
     const t = harness();
     const me = await seedUser(t, 'me');
-    const lakeId = await seedLake(t, 'Template');
-    const author = await seedUser(t, `${SEED_CLERK_PREFIX}template`);
-    const reportId0 = await seedReport(t, author, lakeId, 5);
-    const [lakeTemplate, authorTemplate, reportTemplate] = await t.run(async (ctx) => [
-      await ctx.db.get(lakeId),
-      await ctx.db.get(author),
-      await ctx.db.get(reportId0),
-    ]);
-    if (!lakeTemplate || !authorTemplate || !reportTemplate) throw new Error('expected templates');
-    const strip = <D extends { _id: unknown; _creationTime: unknown }>({
-      _id,
-      _creationTime,
-      ...rest
-    }: D) => rest;
     const ids: Id<'notifications'>[] = [];
     for (let d = 0; d < EMAIL_DETAIL_CHUNK; d++) {
-      const bodies = await t.run(async (ctx) => {
-        const out = [];
-        for (let l = 0; l < 3 * DIGEST_EMAIL_LAKES_READ; l++) {
-          const lake = await ctx.db.insert('waterBodies', {
-            ...strip(lakeTemplate),
-            name: `Lake ${d}-${l}`,
-          });
-          let reportId: Id<'reports'> | undefined;
-          for (let r = 0; r < DIGEST_SCAN_PER_LAKE; r++) {
-            const by = await ctx.db.insert('profiles', {
-              ...strip(authorTemplate),
-              clerkUserId: `${SEED_CLERK_PREFIX}${d}-${l}-${r}`,
-            });
-            reportId = await ctx.db.insert('reports', {
-              ...strip(reportTemplate),
-              authorId: by,
-              waterBodyId: lake,
-            });
-          }
-          out.push({ waterBodyId: lake, reportId, count: DIGEST_SCAN_PER_LAKE });
-        }
-        return out;
-      });
+      const bodies = await seedWorstLakes(t, 3 * DIGEST_EMAIL_LAKES_READ, `${d}`);
       ids.push(await seedNotification(t, me, 'nearby_report_digest', { bodies }));
     }
     const details = await detailsOf(t, ids);
@@ -395,6 +403,22 @@ describe('the digest’s detail', () => {
         reportCount: 2 * DIGEST_EMAIL_LAKES_READ * DIGEST_SCAN_PER_LAKE,
       });
     }
+  });
+
+  test('a digest read alone has the whole query’s budget, and still stays inside its limits', async () => {
+    const t = harness();
+    const me = await seedUser(t, 'me');
+    const total = EMAIL_DETAIL_CHUNK * DIGEST_EMAIL_LAKES_READ + 6;
+    const bodies = await seedWorstLakes(t, total, 'alone');
+    const digest = await seedNotification(t, me, 'nearby_report_digest', { bodies });
+    const [detail] = await detailsOf(t, [digest]);
+    if (detail?.type !== 'nearby_report_digest') throw new Error('expected a digest');
+    expect(detail.lakes).toEqual([]);
+    // At least the whole chunk's ten shares of lakes were read; only the last few are counted unread.
+    expect(detail.lakeCount).toBeGreaterThan(0);
+    expect(detail.lakeCount).toBeLessThanOrEqual(
+      total - EMAIL_DETAIL_CHUNK * DIGEST_EMAIL_LAKES_READ,
+    );
   });
 
   test('finds the digest’s own newest report however far back its skate sorts', async () => {
@@ -726,6 +750,39 @@ describe('deliverBatch, by email', () => {
       { kind: 'content_flag_resolved', profileId: me, outcome: 'rejected' },
     ]);
     expect(logged[0]?.refCode).toMatch(/^[0-9A-F]{4}-[0-9A-F]{4}$/);
+  });
+
+  test('a digest that spent its share of a full chunk’s reads listing nothing is read again alone, and sends', async () => {
+    const t = harness();
+    const me = await seedUser(t, 'me', { email: 'me@example.test' });
+    const pat = await seedUser(t, 'pat');
+    // The first digest: a share's worth of costly lakes that list nothing, then one that can.
+    const costly = await seedWorstLakes(t, DIGEST_EMAIL_LAKES_READ + 1, 'first');
+    const late = await seedLake(t, 'Late Lake');
+    const lateReport = await seedReport(t, pat, late, 5);
+    const first = await seedNotification(t, me, 'nearby_report_digest', {
+      bodies: [...costly, { waterBodyId: late, reportId: lateReport, count: 1 }],
+    });
+    // Nine more to fill the chunk, each with a lake of its own to list.
+    const rest: Id<'notifications'>[] = [];
+    for (let i = 0; i < EMAIL_DETAIL_CHUNK - 1; i++) {
+      const lake = await seedLake(t, `Lake ${i}`);
+      const reportId = await seedReport(t, pat, lake, 5);
+      rest.push(
+        await seedNotification(t, me, 'nearby_report_digest', {
+          bodies: [{ waterBodyId: lake, reportId, count: 1 }],
+        }),
+      );
+    }
+    // Shared, the first lists nothing.
+    const [shared] = await detailsOf(t, [first, ...rest]);
+    expect(shared).toMatchObject({ lakes: [] });
+    const calls = stubFetch();
+    const result = await t.action(internal.notificationDelivery.deliverBatch, {
+      notificationIds: [first, ...rest],
+    });
+    expect(result).toMatchObject({ emailed: EMAIL_DETAIL_CHUNK });
+    expect(resendBodies(calls).filter((b) => b.text?.includes('LATE LAKE'))).toHaveLength(1);
   });
 
   test('a digest with nothing left to show sends nothing, logs nothing and stays unstamped', async () => {

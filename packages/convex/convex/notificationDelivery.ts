@@ -78,6 +78,7 @@ import {
 } from './lib/notificationEmail';
 import {
   DetailLoader,
+  DIGEST_EMAIL_READ_BUDGET,
   type NotificationEmailDetail,
   resolveEmailDetail,
 } from './lib/notificationEmailDetail';
@@ -190,6 +191,8 @@ export const loadForDelivery = internalQuery({
  * pass a transaction's index-range limit, so the action asks for the detail this many rows at a time.
  */
 export const EMAIL_DETAIL_CHUNK = 10;
+/** The reads one detail query's digests share (a full chunk's, each at its own budget). */
+const EMAIL_DETAIL_READ_BUDGET = EMAIL_DETAIL_CHUNK * DIGEST_EMAIL_READ_BUDGET;
 
 /**
  * **What each due email shows beyond the sentence** (B08 §5), for up to {@link EMAIL_DETAIL_CHUNK}
@@ -210,11 +213,14 @@ export const loadEmailDetails = internalQuery({
     const now = Date.now();
     const load = new DetailLoader(ctx);
     const blockedBy = new Map<Id<'profiles'>, ReadonlySet<string>>();
+    // One budget for the query's digests, split evenly: a digest read alone has all of it.
+    const ids = notificationIds.slice(0, EMAIL_DETAIL_CHUNK);
+    const digestBudget = Math.floor(EMAIL_DETAIL_READ_BUDGET / Math.max(1, ids.length));
     const out: Array<{
       notificationId: Id<'notifications'>;
       detail: NotificationEmailDetail | null;
     }> = [];
-    for (const notificationId of notificationIds.slice(0, EMAIL_DETAIL_CHUNK)) {
+    for (const notificationId of ids) {
       const row = await ctx.db.get(notificationId);
       const profile = row ? await load.get('profiles', row.userId) : null;
       if (!row || !profile || !canReceiveNotifications(profile)) {
@@ -229,7 +235,7 @@ export const loadEmailDetails = internalQuery({
       const [view] = await resolveNotifications(ctx, [row], blocked, now);
       out.push({
         notificationId,
-        detail: view ? await resolveEmailDetail(load, row, view, blocked, now) : null,
+        detail: view ? await resolveEmailDetail(load, row, view, blocked, now, digestBudget) : null,
       });
     }
     return out;
@@ -628,6 +634,23 @@ export const deliverBatch = internalAction({
         for (const { notificationId, detail } of got) details.set(notificationId, detail);
       } catch (err) {
         console.warn('notificationDelivery: could not read the email details for a chunk', err);
+      }
+    }
+    // A digest that listed nothing in a shared read may have spent its share of the reads before a
+    // lake it could list: it is read again alone, with the whole query's budget. Rare (a digest with
+    // nothing left to show), so one query each.
+    if (due.length > 1) {
+      for (const row of due) {
+        const detail = details.get(row.notificationId);
+        if (detail?.type !== 'nearby_report_digest' || detail.lakes.length > 0) continue;
+        try {
+          const [alone] = await ctx.runQuery(internal.notificationDelivery.loadEmailDetails, {
+            notificationIds: [row.notificationId],
+          });
+          if (alone) details.set(alone.notificationId, alone.detail);
+        } catch (err) {
+          console.warn('notificationDelivery: could not read a digest again on its own', err);
+        }
       }
     }
     for (const row of due) {

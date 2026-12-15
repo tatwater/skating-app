@@ -46,9 +46,11 @@ export const DIGEST_EMAIL_LAKES_READ = 2 * DIGEST_EMAIL_LAKES;
  */
 const DIGEST_LAKE_MAX_READS = 4 + 2 * DIGEST_SCAN_PER_LAKE;
 /**
- * The reads a digest email may spend finding its lakes: {@link DIGEST_EMAIL_LAKES_READ} lakes at
- * their worst. A lake is read only while its worst still fits; past that, it is counted as the digest
- * counted it, never read. Ten digests a query (the delivery's chunk) then stay inside Convex's limits.
+ * The reads a digest email may spend finding its lakes when it shares its query with a full chunk:
+ * {@link DIGEST_EMAIL_LAKES_READ} lakes at their worst. A lake is read only while its worst still
+ * fits; past that, it is counted as the digest counted it, never read. A query splits one budget
+ * across its digests (`notificationDelivery.loadEmailDetails`), so a digest read alone has the
+ * chunk's whole budget — which is how one that listed nothing in a shared read is read again.
  */
 export const DIGEST_EMAIL_READ_BUDGET = DIGEST_EMAIL_LAKES_READ * DIGEST_LAKE_MAX_READS;
 /**
@@ -179,6 +181,7 @@ async function digestDetail(
   view: DigestView,
   reader: { id: Id<'profiles'>; blocked: ReadonlySet<string> },
   now: number,
+  budget: number,
 ): Promise<NotificationEmailDetail> {
   const lakes: DigestLake[] = [];
   let reportCount = 0;
@@ -187,10 +190,7 @@ async function digestDetail(
   const since = view.createdAt - DIGEST_WINDOW_MS;
   for (const entry of view.bodies) {
     if (!entry.body) continue;
-    if (
-      lakes.length >= DIGEST_EMAIL_LAKES ||
-      spent + DIGEST_LAKE_MAX_READS > DIGEST_EMAIL_READ_BUDGET
-    ) {
+    if (lakes.length >= DIGEST_EMAIL_LAKES || spent + DIGEST_LAKE_MAX_READS > budget) {
       // Past the listed cap or the read budget: counted as the digest counted it, never read.
       reportCount += entry.count;
       lakeCount++;
@@ -282,11 +282,13 @@ export async function resolveEmailDetail(
   view: NotificationView,
   blocked: ReadonlySet<string>,
   now: number,
+  /** The reads a digest may spend finding its lakes; a full chunk's share by default. */
+  digestBudget: number = DIGEST_EMAIL_READ_BUDGET,
 ): Promise<NotificationEmailDetail | null> {
   const reader = { id: row.userId, blocked };
   switch (view.type) {
     case 'nearby_report_digest':
-      return await digestDetail(load, view, reader, now);
+      return await digestDetail(load, view, reader, now, digestBudget);
     case 'bounty_request': {
       const bounty = await load.get('bounties', view.target.id);
       const lastLook = view.body ? await lastLookOn(load, row.userId, view.body.id) : undefined;
