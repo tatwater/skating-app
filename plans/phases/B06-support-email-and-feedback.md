@@ -486,6 +486,26 @@ automatic reply (`automated: 'autoReply'`, an out-of-office). A bounce of our ow
 count, since the thread already says the reply bounced, and an opening message stops counting once a
 newer one arrives. The Inbox item is its one reader.
 
+**As built (B06-5, 2026-12-14): the thread's window.** The Inbox thread shows a ticket's newest
+100 messages, and authors near the document limit can cut it shorter (`keptCount`). Either way the
+reply an answer is read against can fall outside what is shown. So when an app ticket's thread is
+cut and shows an answer, the view also reads the ticket's replies by when their recipient was fixed,
+newest first, through a new index, `supportMessages.by_ticket_fixed` (`ticketId`,
+`recipientFixedAt`), with `repliesFixedNewest` as its one reader. The index is on an optional field,
+so it isn't sparse: every range on it starts above zero, and notes, answers and replies with nothing
+recorded never come back. The read takes at most 40 replies, plus one to learn whether more remain.
+50 would not fit: a full window is charged 101 messages at their worst, which leaves 3,615,229 bytes
+of the item's budget, and 51 more at that worst need 3,998,757. A budget left short by the authors'
+cut reads fewer. `inboundSenders` takes the replies read as an optional third argument, counting
+each reply once, under the same rule. When that read was whole, every verdict is the whole ticket's.
+When it was cut, the oldest instant it read is the floor: every reply fixed after the floor was
+read, and some fixed at or before it may not have been. An answer whose newest reply fixed before it
+was fixed after the floor reads exactly as the whole ticket would. Any other answer reads `unknown`,
+including one whose newest reply sits at the floor itself, since it may tie with a reply never read.
+A whole thread, an emailed ticket (its replies always go to its `fromEmail`), and a cut window with
+no answer in it read nothing more. The export needs none of this: it reads a ticket's oldest
+messages, and every reply fixed before an answer arrived was written before that answer was filed.
+
 ### §5.2 — Matching an answer to its ticket
 
 In order, first hit wins:
@@ -1499,7 +1519,8 @@ the sections above say what is now true.
   whose governing reply falls outside the window reads `unknown`, or `different`: a reply written
   early but fixed late (released, then claimed again) can be cut off while a reply written after it
   to another address, and fixed before it, sits inside the window and is read in its place. The
-  export reads oldest first and never meets this. Also: the
+  export reads oldest first and never meets this. (Built: a cut window also reads the ticket's
+  replies by fix instant; see §5.1, "the thread's window".) Also: the
   reply dock reflects the own-domain refusal (today Send toasts `support_reply_own_domain`) beside
   the own-address lever, and each inbound message shows its own sender check
   (`supportMessages.emailAuth`).

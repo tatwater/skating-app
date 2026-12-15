@@ -14,10 +14,13 @@
  * - A viewer without the support read gets nothing, and no returned value ever carries a reply's
  *   recorded recipient or a departing account's kept key.
  * - The thread's budget with a full thread and the hint's reads, under the harness's limits.
+ * - A cut app thread's replies by fix instant, read for its answers' senders: the read, when it is
+ *   made, and its floor at the bound.
  */
 
 import {
   CAPABILITIES,
+  INBOUND_PER_TICKET_TOTAL,
   MAX_EMAIL_ADDRESS_LENGTH,
   MAX_INBOUND_BODY_LENGTH,
   MAX_STORED_MESSAGE_ID_LENGTH,
@@ -33,10 +36,11 @@ import { api } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
 import { NOTIFICATION_PREF_DEFAULTS } from './lib/enums';
 import { fileMember, ticketSource } from './lib/inboxItems';
-import { HINT_PROFILES } from './lib/inboxViews';
-import { CHARGED_QUERY_BUDGET, ROW_MAX } from './lib/readBudget';
+import { HINT_PROFILES, InboxReader, itemOfRef, itemView } from './lib/inboxViews';
+import { CHARGED_QUERY_BUDGET, ReadBudget, ROW_MAX } from './lib/readBudget';
 import { ACCOUNT_MATCH_READ } from './lib/supportAccountMatch';
-import { insertStaffMessage, THREAD_MESSAGES } from './lib/supportThread';
+import { repliesFixedNewest } from './lib/supportLookups';
+import { insertStaffMessage, THREAD_FIXED_REPLIES, THREAD_MESSAGES } from './lib/supportThread';
 import schema from './schema';
 
 const modules = import.meta.glob('./**/*.*s');
@@ -155,7 +159,8 @@ async function world() {
         sendAfter: at + 60_000,
         status: 'sent',
         sentAt: at + 61_000,
-        ...(recipientEmail !== undefined ? { recipientEmail } : {}),
+        // Recorded together, as every writer records them: the recipient and when it was fixed.
+        ...(recipientEmail !== undefined ? { recipientEmail, recipientFixedAt: at } : {}),
       }),
     );
   const item = async (ticketId: Id<'supportTickets'>, as = admin.as) => {
@@ -714,7 +719,7 @@ describe('the item’s reads: a full thread and the hint, inside the limits', ()
     for (const m of view.messages) expect(m.author).not.toBeNull();
   });
 
-  test('a cut app thread: an answer whose reply was cut away reads unknown, never a guess', async () => {
+  test('a cut app thread (its authors near the document limit): the reply cut away is still read for its answers', async () => {
     const w = await world();
     const big = 'x'.repeat(1_000_000);
     const [a, b, c] = await Promise.all(
@@ -736,6 +741,7 @@ describe('the item’s reads: a full thread and the hint, inside the limits', ()
         status: 'sent',
         sentAt: NOW + 61_000,
         recipientEmail: 'sam@example.test',
+        recipientFixedAt: NOW,
       });
       // Then a full thread: notes by two other staffers, and the person's answers from that address.
       for (let i = 1; i < THREAD_MESSAGES; i++) {
@@ -767,12 +773,13 @@ describe('the item’s reads: a full thread and the hint, inside the limits', ()
     expect(whole.messagesCut).toBe(false);
     expect(whole.messages[0]?.kind).toBe('reply');
     expect(new Set(sendersOf(whole))).toEqual(new Set(['same']));
-    // Cut before the reply: the answers shown can't say where replies went, so they don't guess.
+    // Cut before the reply (the authors' budget, `keptCount`): what is left of the budget still reads
+    // the ticket's replies by fix instant, so the answers shown are read against the one cut away.
     const cut = await w.item(id, viewer.as);
     expect(cut.messagesCut).toBe(true);
     expect(cut.messages.some((m) => m.kind === 'reply')).toBe(false);
     expect(sendersOf(cut).length).toBeGreaterThan(0);
-    expect(new Set(sendersOf(cut))).toEqual(new Set(['unknown']));
+    expect(new Set(sendersOf(cut))).toEqual(new Set(['same']));
   });
 
   test('profiles near the document limit: the thread is cut and says so, and nothing throws', async () => {
@@ -804,5 +811,231 @@ describe('the item’s reads: a full thread and the hint, inside the limits', ()
     expect(view.messagesCut).toBe(true);
     expect(view.messages.length).toBeGreaterThan(80);
     expect(view.messages.length).toBeLessThan(THREAD_MESSAGES);
+  });
+});
+
+// ── A cut thread's replies by fix instant ────────────────────────────────────────────────────
+
+describe('a cut app thread reads its replies by fix instant for its answers', () => {
+  /** An app ticket filed by Sam, and a writer of its messages: `createdAt` at `NOW + 10 × i`. */
+  async function appThread() {
+    const w = await world();
+    const skater = await w.person('skater', 'member', { email: 'sam@example.test' });
+    const id = await skater.as.mutation(api.support.create, { category: 'bug', body: 'Map blank' });
+    const at = (i: number) => NOW + 10 * i;
+    const put = (
+      rows: [number, 'note' | 'answer' | 'reply', Partial<Omit<Doc<'supportMessages'>, 'kind'>>?][],
+    ) =>
+      w.t.run(async (ctx) => {
+        for (const [i, kind, over] of rows) {
+          if (kind === 'note') {
+            await insertStaffMessage(ctx, {
+              ticketId: id,
+              kind: 'note',
+              authorId: w.admin.id,
+              body: `note ${i}`,
+              createdAt: at(i),
+            });
+          } else if (kind === 'reply') {
+            await insertStaffMessage(ctx, {
+              ticketId: id,
+              kind: 'reply',
+              authorId: w.admin.id,
+              body: `reply ${i}`,
+              createdAt: at(i),
+              sendAfter: at(i) + 1,
+              status: 'sent',
+              sentAt: at(i) + 1,
+              recipientEmail: 'sam@example.test',
+              recipientFixedAt: at(i) + 1,
+              ...over,
+            });
+          } else {
+            await ctx.db.insert('supportMessages', {
+              ticketId: id,
+              kind: 'inbound',
+              body: `answer ${i}`,
+              createdAt: at(i),
+              fromEmail: 'sam@example.test',
+              via: 'token',
+              emailAuth: 'pass',
+              ...over,
+            });
+          }
+        }
+      });
+    const notes = (from: number, to: number) =>
+      Array.from({ length: to - from + 1 }, (_, k) => [from + k, 'note'] as [number, 'note']);
+    const answersIn = async (as = w.admin.as) => {
+      const view = await w.item(id, as);
+      return {
+        view,
+        answers: view.messages.flatMap((m) =>
+          m.kind === 'inbound' && m.inbound ? [{ body: m.body, ...m.inbound }] : [],
+        ),
+      };
+    };
+    return { w, id, at, put, notes, answersIn };
+  }
+
+  test('the read: only replies whose recipient was fixed, newest fixed first — never a note, an answer or an unfixed reply', async () => {
+    const { w, id, at, put } = await appThread();
+    await put([
+      [0, 'note'],
+      [1, 'answer'],
+      [2, 'reply', { recipientFixedAt: at(2) + 500 }],
+      // A reply whose send is known not to have left: its recipient and instant both cleared.
+      [3, 'reply', { status: 'failed', recipientEmail: undefined, recipientFixedAt: undefined }],
+      [4, 'reply'],
+      // Still waiting out its window: nothing recorded yet.
+      [5, 'reply', { status: 'settling', recipientEmail: undefined, recipientFixedAt: undefined }],
+    ]);
+    const read = (limit: number) =>
+      w.t.run(async (ctx) => {
+        const got = await repliesFixedNewest(ctx, id, limit);
+        return { bodies: got.replies.map((m) => m.body), cut: got.cut };
+      });
+    expect(await read(5)).toEqual({ bodies: ['reply 2', 'reply 4'], cut: false });
+    expect(await read(2)).toEqual({ bodies: ['reply 2', 'reply 4'], cut: false });
+    // One past the limit came back: more may remain.
+    expect(await read(1)).toEqual({ bodies: ['reply 2', 'reply 4'], cut: true });
+    expect(await read(0)).toEqual({ bodies: ['reply 2'], cut: true });
+    // Asked for none: nothing read, and nothing known.
+    expect(await read(-1)).toEqual({ bodies: [], cut: true });
+  });
+
+  test('the common case: the reply an answer is read against is older than the window, and still read', async () => {
+    const { put, notes, answersIn } = await appThread();
+    // The reply that fixed where replies went, then 111 more: the window is the newest 100.
+    const rows: Parameters<typeof put>[0] = [[0, 'reply'], ...notes(1, 11)];
+    for (let i = 12; i <= 111; i++) rows.push([i, i % 2 === 0 ? 'answer' : 'note']);
+    await put(rows);
+    const { view, answers } = await answersIn();
+    expect(view.messagesCut).toBe(true);
+    expect(view.messages).toHaveLength(THREAD_MESSAGES);
+    expect(view.messages.some((m) => m.kind === 'reply')).toBe(false);
+    expect(answers).toHaveLength(50);
+    // Each from where the reply went, by its token, its check passed: the facts the console marks
+    // "Answered from this address" (`ticketModel.inboundView`).
+    for (const a of answers)
+      expect([a.sender, a.via, a.emailAuth]).toEqual(['same', 'token', 'pass']);
+  });
+
+  test('the rare case: a reply in the window written later but fixed earlier yields to the one fixed after it', async () => {
+    const { at, put, notes, answersIn } = await appThread();
+    await put([
+      // Written first and cut from the window, but its recipient fixed last.
+      [0, 'reply', { recipientFixedAt: at(70) }],
+      ...notes(1, 49),
+      // In the window: written later, fixed earlier, to an older address.
+      [50, 'reply', { recipientEmail: 'old@example.test' }],
+      ...notes(51, 59),
+      [60, 'answer', { fromEmail: 'old@example.test' }],
+      ...notes(61, 79),
+      [80, 'answer'],
+      ...notes(81, 111),
+    ]);
+    const { view, answers } = await answersIn();
+    expect(view.messagesCut).toBe(true);
+    expect(view.messages.some((m) => m.body === 'reply 0')).toBe(false);
+    // Between the two fixes, the shown reply governs; after both, the one cut away does.
+    expect(answers.map((a) => [a.body, a.sender])).toEqual([
+      ['answer 60', 'same'],
+      ['answer 80', 'same'],
+    ]);
+  });
+
+  test('at the edge: 100+ messages, 50 answers at their caps and the read cut at its bound — inside the limits, unknown only at the floor', async () => {
+    const { put, notes, answersIn } = await appThread();
+    const answer = { body: heavy(MAX_INBOUND_BODY_LENGTH), bodyCut: true as const };
+    const reply = { body: heavy(MAX_SUPPORT_REPLY_LENGTH) };
+    // 42 fixed replies (the bound and one past it, and one more the read never reaches), 50
+    // answers, 20 notes: 112 messages, the window the newest 100.
+    const rows: Parameters<typeof put>[0] = [[0, 'reply', reply], ...notes(1, 11)];
+    rows.push([12, 'reply', reply], [13, 'answer', answer]);
+    for (let k = 2; k <= THREAD_FIXED_REPLIES + 1; k++) {
+      rows.push([10 + 2 * k, 'reply', reply], [11 + 2 * k, 'answer', answer]);
+    }
+    for (let i = 94; i <= 102; i++) rows.push([i, 'answer', answer]);
+    rows.push(...notes(103, 111));
+    expect(rows).toHaveLength(112);
+    expect(rows.filter(([, kind]) => kind === 'answer')).toHaveLength(INBOUND_PER_TICKET_TOTAL);
+    expect(rows.filter(([, kind]) => kind === 'reply')).toHaveLength(THREAD_FIXED_REPLIES + 2);
+    await put(rows);
+    const { view, answers } = await answersIn();
+    expect(view.messagesCut).toBe(true);
+    expect(view.messages).toHaveLength(THREAD_MESSAGES);
+    expect(answers).toHaveLength(INBOUND_PER_TICKET_TOTAL);
+    // The read stops at `reply 12`, the floor: the answer read against it may have a tie never read.
+    expect(answers[0]?.sender).toBe('unknown');
+    expect(new Set(answers.slice(1).map((a) => a.sender))).toEqual(new Set(['same']));
+  });
+
+  test('the arithmetic: the read fits beside a full window, and 50 would not', () => {
+    const window = (THREAD_MESSAGES + 1) * ROW_MAX.supportMessage;
+    const left = CHARGED_QUERY_BUDGET - window;
+    expect(left).toBe(3_615_229);
+    expect(left - (THREAD_FIXED_REPLIES + 1) * ROW_MAX.supportMessage).toBe(400_542);
+    expect(51 * ROW_MAX.supportMessage).toBeGreaterThan(left);
+  });
+
+  test('read only when it can matter: an app ticket’s cut window, never a whole one, never an emailed ticket’s', async () => {
+    const { w, id, put, notes } = await appThread();
+    /** `itemView` over a ctx whose queries record the index each reads by. */
+    const indexesOf = (ticketId: Id<'supportTickets'>) =>
+      w.t.run(async (ctx) => {
+        const used: string[] = [];
+        const db = new Proxy(ctx.db, {
+          get(target, p) {
+            const v = Reflect.get(target, p, target);
+            if (p !== 'query') return typeof v === 'function' ? v.bind(target) : v;
+            return (table: never) => {
+              const q = target.query(table);
+              return new Proxy(q, {
+                get(qt, qp) {
+                  const qv = Reflect.get(qt, qp, qt) as (...a: unknown[]) => unknown;
+                  if (qp !== 'withIndex') return typeof qv === 'function' ? qv.bind(qt) : qv;
+                  return (name: string, range?: unknown) => {
+                    used.push(`${table}.${name}`);
+                    return qv.call(qt, name, range);
+                  };
+                },
+              });
+            };
+          },
+        });
+        const item = await itemOfRef(ctx, `ticket:${ticketId}`);
+        if (!item) throw new Error('no item');
+        const r = new InboxReader(
+          { ...ctx, db } as typeof ctx,
+          new ReadBudget(CHARGED_QUERY_BUDGET),
+          NOW,
+          w.admin.id,
+          true,
+        );
+        expect(await itemView(r, item)).not.toBeNull();
+        return used.filter((u) => u === 'supportMessages.by_ticket_fixed').length;
+      });
+    // A whole thread holds every reply it is read against.
+    await put([[0, 'reply'], [1, 'answer'], ...notes(2, 50)]);
+    expect(await indexesOf(id)).toBe(0);
+    // Past the window: read once.
+    await put([[51, 'answer'], ...notes(52, 111)]);
+    expect(await indexesOf(id)).toBe(1);
+    // An emailed ticket's replies go to its `fromEmail`: past the window, still nothing read.
+    const emailed = await w.emailedTicket();
+    await w.t.run(async (ctx) => {
+      for (let i = 1; i <= THREAD_MESSAGES + 10; i++) {
+        await ctx.db.insert('supportMessages', {
+          ticketId: emailed,
+          kind: 'inbound',
+          body: `answer ${i}`,
+          createdAt: NOW + i,
+          fromEmail: 'pat@example.test',
+          emailAuth: 'pass',
+        });
+      }
+    });
+    expect(await indexesOf(emailed)).toBe(0);
   });
 });

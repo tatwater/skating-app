@@ -5083,8 +5083,10 @@ export default defineSchema({
      * the first to record an address or names a different one), kept with it, cleared with it. An
      * answer is read against the recipient fixed before it arrived (its `receivedAt`,
      * `inboundSenders`), never one chosen later — so a reply queued before
-     * an answer and sent after the account's address changed leaves that answer as it was. Optional
-     * with no index: a row from before it reads its reply's `createdAt`, the rule before it.
+     * an answer and sent after the account's address changed leaves that answer as it was. Indexed
+     * (`by_ticket_fixed`) for the thread view, whose window of the newest messages can cut away the
+     * reply an answer is read against (`lib/supportLookups.repliesFixedNewest`). A row without it
+     * reads its reply's `createdAt`, the rule before it.
      */
     recipientFixedAt: v.optional(v.number()),
     // ── An inbound message's own (B06); absent on a note or a reply ──
@@ -5118,7 +5120,11 @@ export default defineSchema({
   })
     .index('by_ticket_created', ['ticketId', 'createdAt'])
     // `eq` on both fields only — a concrete key never matches the rows that lack one (not sparse).
-    .index('by_ticket_client_key', ['ticketId', 'clientKey']),
+    .index('by_ticket_client_key', ['ticketId', 'clientKey'])
+    // A ticket's replies by when their recipient was fixed (B06). Not sparse: every note, answer and
+    // unfixed reply sits under `undefined`, first — so every range on it carries `gt(0)`, and it is
+    // read only through `lib/supportLookups.repliesFixedNewest`.
+    .index('by_ticket_fixed', ['ticketId', 'recipientFixedAt']),
 
   /**
    * **The ledger of email received at the support address** (B06, D431, D432): one row per email

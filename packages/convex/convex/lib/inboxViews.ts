@@ -101,9 +101,11 @@ import {
   requestNames,
 } from './requestDecisions';
 import { ACCOUNT_MATCH_READ, accountForEmail } from './supportAccountMatch';
-import { ticketOrigin } from './supportLookups';
+import { repliesFixedNewest, ticketOrigin } from './supportLookups';
 import {
   answersComeBackIn,
+  type FixedHistory,
+  fixedHistory,
   INBOUND_KEPT_REFUSAL,
   inboundSenders,
   NOT_A_NOTE_REFUSAL,
@@ -112,6 +114,7 @@ import {
   replyOwnDomainRefusal,
   senderLooksAutomated,
   supportUndoRefusal,
+  THREAD_FIXED_REPLIES,
   THREAD_MESSAGES,
 } from './supportThread';
 
@@ -1821,6 +1824,10 @@ async function ticketEmailOf(r: InboxReader, t: Doc<'supportTickets'>): Promise<
  * budget can no longer start ends the thread there: it and everything older are left out and the
  * thread says it was cut (`capped`) — so profiles near the document limit cut the thread, they never
  * throw, and what is shown is always the newest messages, each with its author.
+ *
+ * A window shorter than its ticket can cut away the reply an answer is read against, so an app
+ * ticket's cut thread reads its replies by fix instant too ({@link fixedHistoryOf}); a whole thread,
+ * an emailed ticket, and a window with no answer in it read nothing more.
  */
 async function ticketThread(
   r: InboxReader,
@@ -1855,8 +1862,13 @@ async function ticketThread(
   }
   const kept = cut ? read.slice(0, keptCount(read, authors)) : read;
   const rows = [...kept].reverse();
-  // Over the rows shown: a reply that recorded where replies went, cut away, reads `unknown`.
-  const senders = inboundSenders(t, rows);
+  // Fewer shown than the ticket holds: the replies its answers are read against may be cut away, so
+  // an app ticket's newest by fix instant are read too (an emailed ticket's go to its `fromEmail`).
+  const history =
+    (capped || cut) && ticketOrigin(t) === 'app' && rows.some((m) => m.kind === 'inbound')
+      ? await fixedHistoryOf(r, t._id)
+      : undefined;
+  const senders = inboundSenders(t, rows, history);
   const messages: SupportMessageView[] = [];
   for (const m of rows) {
     const inbound = m.kind === 'inbound';
@@ -1915,6 +1927,24 @@ function keptCount(
 ): number {
   const first = read.findIndex((m) => m.kind !== 'inbound' && !authors.has(m._id));
   return first < 0 ? read.length : first;
+}
+
+/**
+ * **A cut thread's replies by fix instant** (B06): the ticket's newest {@link THREAD_FIXED_REPLIES}
+ * (`repliesFixedNewest`), reserved at a message's worst and settled at what they weigh, as many as the
+ * budget still holds. Read whole, there is no floor; cut — by the bound or by the budget — the floor
+ * is the oldest instant read, or `Infinity` when nothing could be (`FixedHistory`).
+ */
+async function fixedHistoryOf(
+  r: InboxReader,
+  ticketId: Id<'supportTickets'>,
+): Promise<FixedHistory> {
+  const limit = r.budget.rows('supportMessage', THREAD_FIXED_REPLIES + 1) - 1;
+  return fixedHistory(
+    await repliesFixedNewest(r.ctx, ticketId, limit, (n, read) =>
+      r.budget.takeWeighed('supportMessage', n, read),
+    ),
+  );
 }
 
 /** A person's tickets the head counts, of each status, before it says "50+". */
