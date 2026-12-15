@@ -1734,7 +1734,10 @@ email alert for answers, no sort control):
     false positives are accepted: coordinates (`44.475900, -73.212100` reads
     `[number], -[number]`), order numbers, long version strings (`v1.2.3.4.5.6.7`), and a time just
     before a number (`12:30 555-1234` reads `12:[number]`). Fewer digits stay as written: `v1.2`,
-    `3 km`, `2026`, `12:30`, `555-123`.
+    `3 km`, `2026`, `12:30`, `555-123`. A run that is exactly a calendar date (a year from 1900 to
+    2099, a month and a day, one of `-`, `/` or `.` between them both times) stays as typed, so
+    `2026-12-15`, `12/15/2026` and `15.12.2026` survive while `2026-12-15 08:30` is still one run
+    and reads `[number]:30`.
   - *Chinese and Japanese text.* Sentences ending in `。` or `．`, and one with a Latin filename in
     it, pass through as typed, while `例子。中国` becomes "[link]". One false positive is accepted:
     `ありがとう。みんな。` becomes "[link]", because `みんな` is a registered ending.

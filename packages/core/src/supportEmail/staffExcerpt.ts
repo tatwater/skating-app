@@ -14,7 +14,8 @@
  *    not spaced: `evil\u200b.com` and `evil\ufe0f.com` must not survive as two harmless halves.
  * 3. Every run of at least {@link PHONE_DIGITS_MIN} digits separated only by spaces, hyphens, dots,
  *    parentheses or slashes (full-width ones too), with an optional leading `+`, becomes
- *    {@link EXCERPT_NUMBER} (a number spans words, so this reads the whole text). Then each space-separated word is checked twice,
+ *    {@link EXCERPT_NUMBER} (a number spans words, so this reads the whole text) — unless it is
+ *    exactly a calendar date (`2026-12-15`). Then each space-separated word is checked twice,
  *    on its compatibility form (NFKC, lowercased, so full-width `ｅｖｉｌ．ｃｏｍ` reads as
  *    `evil.com`) and on that form with every combining mark taken off (so `evil.c\u0332om` reads as
  *    `evil.com`, while Devanagari's `कॉम`, whose marks are its spelling, still matches as written). It
@@ -175,23 +176,60 @@ const PHONE_RUN = /[+\uff0b]?[\p{Nd}(\uff08][\p{Nd} \p{Pd}.()/\uff0e\uff08\uff09
 /** An IPv4 address on its own: a link, not a number. */
 const IPV4_ONLY = /^\d{1,3}(?:\.\d{1,3}){3}$/u;
 
+/** A date with a four-digit year first: `2026-12-15`, `2026/12/01`, `2026.12.15`. */
+const YEAR_FIRST = /^(\d{4})([-/.])(\d{1,2})\2(\d{1,2})$/u;
+/** A date with a four-digit year last: `15.12.2026`, `12/15/2026`. */
+const YEAR_LAST = /^(\d{1,2})([-/.])(\d{1,2})\2(\d{4})$/u;
+
+/**
+ * Whether a run is exactly a plausible calendar date: a year from 1900 to 2099 and two short fields
+ * — one 1–12, the other 1–31 — with one separator (`-`, `/` or `.`) used both times. Mail programs
+ * don't dial a date, and when something happened matters on a safety ticket, so a date stays as
+ * typed. Nothing else is: a longer run that holds a date is still a number.
+ */
+function isCalendarDate(run: string): boolean {
+  const first = YEAR_FIRST.exec(run);
+  const last = first === null ? YEAR_LAST.exec(run) : null;
+  const m = first ?? last;
+  if (m === null) return false;
+  const [year, a, b] = first ? [m[1], m[3], m[4]] : [m[4], m[1], m[3]];
+  const [y, x, z] = [Number(year), Number(a), Number(b)];
+  const day = (n: number) => n >= 1 && n <= 31;
+  const month = (n: number) => n >= 1 && n <= 12;
+  return y >= 1900 && y <= 2099 && ((month(x) && day(z)) || (day(x) && month(z)));
+}
+
+const OPEN_PAREN = /^[(\uff08]/u;
+const CLOSE_PAREN = /[)\uff09]/u;
+
 /**
  * Rule 3a, on the whole collapsed text (a number spans words): every run holding at least
  * {@link PHONE_DIGITS_MIN} digits becomes {@link EXCERPT_NUMBER} (or {@link EXCERPT_LINK} when the
  * run is a whole IPv4 address), its trailing separators left as they were — so no run of seven
- * digits survives, whatever is around it. Accepted false positives: coordinates (`44.475900`),
- * order numbers, long version strings, and a time just before a number (`12:30 555-1234`, whose
+ * digits survives, whatever is around it — unless it is exactly a calendar date
+ * ({@link isCalendarDate}). A parenthesis the number doesn't close stays outside it: `(20261215)`
+ * reads `([number])`, and `2.4.1 (20261215)` reads `[number]`, not `[number])`. Accepted false
+ * positives: coordinates (`44.475900`), order numbers, long version strings, a date with more
+ * digits around it (`2026-12-15 08:30`), and a time just before a number (`12:30 555-1234`, whose
  * `30 555-1234` is one run).
  */
 function replaceNumbers(text: string): string {
   return text.replace(PHONE_RUN, (run) => {
     let end = run.length;
     while (end > 0 && !/\p{Nd}/u.test(run[end - 1] as string)) end -= 1;
-    const digits = run.slice(0, end);
+    // A leading parenthesis with no closing one inside the number is the sentence's, not its.
+    const start = OPEN_PAREN.test(run) && !CLOSE_PAREN.test(run.slice(0, end)) ? 1 : 0;
+    const digits = run.slice(start, end);
     let count = 0;
     for (const ch of digits) if (/\p{Nd}/u.test(ch)) count += 1;
-    if (count < PHONE_DIGITS_MIN) return run;
-    return `${IPV4_ONLY.test(digits) ? EXCERPT_LINK : EXCERPT_NUMBER}${run.slice(end)}`;
+    if (count < PHONE_DIGITS_MIN || isCalendarDate(digits)) return run;
+    let tail = run.slice(end);
+    // An opened parenthesis the number left open takes its closing one with it.
+    const opens = (digits.match(/[(\uff08]/gu) ?? []).length;
+    const closes = (digits.match(/[)\uff09]/gu) ?? []).length;
+    if (opens > closes && CLOSE_PAREN.test(tail[0] ?? '')) tail = tail.slice(1);
+    const placeholder = IPV4_ONLY.test(digits) ? EXCERPT_LINK : EXCERPT_NUMBER;
+    return `${run.slice(0, start)}${placeholder}${tail}`;
   });
 }
 

@@ -264,6 +264,18 @@ describe('phone numbers', () => {
     ['sms:5551234', EXCERPT_NUMBER],
     ['(callto:bob)', EXCERPT_NUMBER],
     ['٥٥٥١٢٣٤', EXCERPT_NUMBER],
+    ['５５５／１２３４５６７', EXCERPT_NUMBER],
+    ['（５５５）１２３－４５６７', EXCERPT_NUMBER],
+    ['＋１ ５５５ １２３ ４５６７', EXCERPT_NUMBER],
+    ['07700 900123', EXCERPT_NUMBER],
+    ['+46 70 123 45 67', EXCERPT_NUMBER],
+    ['(802) 555-0142', EXCERPT_NUMBER],
+    ['802.555.0142', EXCERPT_NUMBER],
+    ['+1 (802) 555-0142', EXCERPT_NUMBER],
+    [
+      'an unmatched parenthesis stays the sentence’s: (20261215)',
+      `an unmatched parenthesis stays the sentence’s: (${EXCERPT_NUMBER})`,
+    ],
   ])('%s', (words, out) => {
     expect(staffExcerpt(words)).toBe(out);
   });
@@ -273,6 +285,56 @@ describe('phone numbers', () => {
     ['an order number', 'order 12345678', `order ${EXCERPT_NUMBER}`],
     ['a long version string', 'v1.2.3.4.5.6.7', `v${EXCERPT_NUMBER}`],
     ['a time beside a short number', 'at 12:30 555-1234', `at 12:${EXCERPT_NUMBER}`],
+  ])('accepted false positive: %s', (_, words, out) => {
+    expect(staffExcerpt(words)).toBe(out);
+  });
+
+  it.each([
+    ['2026-12-15', '2026-12-15'],
+    ['12/15/2026', '12/15/2026'],
+    ['15.12.2026', '15.12.2026'],
+    ['31/12/2026', '31/12/2026'],
+    ['2026/12/01', '2026/12/01'],
+    ['2026.12.15', '2026.12.15'],
+    ['1900-01-01', '1900-01-01'],
+    ['2099-12-31', '2099-12-31'],
+    // The run is the date alone: `T` ends it, and the time's runs are short.
+    ['2026-12-15T08:30:12Z', '2026-12-15T08:30:12Z'],
+    ['on 2026-12-15.', 'on 2026-12-15.'],
+    ['(12/15/2026)', '(12/15/2026)'],
+  ])('a calendar date stays as typed: %s', (words, out) => {
+    expect(staffExcerpt(words)).toBe(out);
+  });
+
+  it.each([
+    ['an impossible month', '2026-13-15'],
+    ['an impossible day', '2026-12-32'],
+    ['neither field a month', '13/13/2026'],
+    ['mixed separators', '2026-12/15'],
+    ['digits attached', '2026-12-15123'],
+    ['a leading plus', '+2026-12-15'],
+    ['a year before 1900', '1899-12-15'],
+    ['a year after 2099', '2100-01-01'],
+    ['a date and a number in one run', '2026-12-15 555-1234'],
+  ])('not a date, so a number: %s', (_, words) => {
+    expect(staffExcerpt(words)).toBe(EXCERPT_NUMBER);
+  });
+
+  it('a date never uncovers a host or an address', () => {
+    expect(staffExcerpt('2026-12-15.com')).toBe(EXCERPT_LINK);
+    expect(staffExcerpt('12.12.2026@x.com')).toBe(EXCERPT_ADDRESS);
+  });
+
+  it.each([
+    [
+      'a date and a time in one run',
+      'on 2026-12-15 08:30 we went',
+      `on ${EXCERPT_NUMBER}:30 we went`,
+    ],
+    ['a photo’s file name', 'IMG_20261215_083012.jpg', `IMG_${EXCERPT_NUMBER}_083012.jpg`],
+    // `2.4.1 (20261215)` is one run (a space and a parenthesis join `+1 (802)` too); the closing
+    // parenthesis goes with the opening one it took.
+    ['a version and its build number', 'Version 2.4.1 (20261215)', `Version ${EXCERPT_NUMBER}`],
   ])('accepted false positive: %s', (_, words, out) => {
     expect(staffExcerpt(words)).toBe(out);
   });
