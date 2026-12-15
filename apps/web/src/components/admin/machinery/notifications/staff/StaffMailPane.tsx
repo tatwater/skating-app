@@ -8,7 +8,7 @@ import { useFailureToast } from '../../crons/CronRunsDrawer';
 import { useMachineryReadClock, utcDayStart } from '../../readClock';
 import type { StaffMailRead } from '../notificationsModel';
 import { StaffMailView } from './StaffMailView';
-import type { StaffLink } from './staffMailModel';
+import { goToStaffLink, type StaffLink } from './staffMailModel';
 import * as W from './staffWords';
 
 /**
@@ -47,17 +47,7 @@ export function StaffMailPane({ selected, onSelect }: StaffMailPaneProps): React
   const failed = isFailed(asked);
   useFailureToast(failed ? asked : null, W.READ_FAILED, STAFF_MAIL_FAILED_KEY);
 
-  const onLink = useCallback(
-    (link: StaffLink) => {
-      if (link.to === '/admin/inbox') {
-        const search = 'item' in link ? { item: link.item } : { lane: link.lane };
-        void navigate({ to: '/admin/inbox', search: search as never });
-      } else {
-        void navigate({ to: link.to });
-      }
-    },
-    [navigate],
-  );
+  const onLink = useCallback((link: StaffLink) => goToStaffLink(navigate, link), [navigate]);
 
   return (
     <StaffMailView

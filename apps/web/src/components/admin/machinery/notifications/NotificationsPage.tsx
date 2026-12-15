@@ -26,7 +26,8 @@ import { TickList } from './TickList';
  * test to me*. Machinery's sidebar the page's height; beside it the head (`NotificationsHead`: the
  * tiles from the day counter and the queue read, its *today* the UTC day and said so on each, the
  * viewer's zone named once, the cron strip),
- * the tabs, then *To skaters* — the flush's ticks (`TickList`) and the selected tick's detail
+ * the tabs with the REF box at their end (`ref/RefLookup`: one email by its REF, either log), then
+ * *To skaters* — the flush's ticks (`TickList`) and the selected tick's detail
  * (`TickDetail`) — or W-B's `staffPane` when `tab` is `staff`. `sendTest` floats at the foot of
  * either (nothing there for a viewer without `machinery.notifications`).
  *
@@ -47,6 +48,8 @@ export type NotificationsPageProps = {
   staffPane: ReactNode;
   /** The action bar's press: W-B's `staff/SendTestAction`; `null` without the capability. */
   sendTest: ReactNode | null;
+  /** The REF box at the tabs' end (`ref/RefLookup`): find one email by the code on its meta line. */
+  refBox?: ReactNode;
 
   /** Machinery's sidebar, its lane lit. */
   sidebar: ReactNode;
@@ -79,6 +82,7 @@ export function NotificationsPage({
   onTab,
   staffPane,
   sendTest,
+  refBox,
   sidebar,
   head,
   onOpenRuns,
@@ -170,23 +174,31 @@ export function NotificationsPage({
           onOpenRuns={onOpenRuns}
           className={cn(hideForDetail && 'hidden')}
         />
-        <Tabs
-          value={tab}
-          onValueChange={(v) => onTab(v as NotificationsTab)}
+        {/* The tabs, and the REF box at the row's end (it wraps under them on a narrow page). Its
+            card floats over what's below, so the row never grows. */}
+        <div
+          data-slot="tabs-row"
           className={cn(
-            'shrink-0 border-0 border-b border-solid border-line px-gutter py-(--space-2_5)',
+            'flex shrink-0 flex-wrap items-center gap-x-(--space-4) gap-y-(--space-2_5) border-0 border-b border-solid border-line px-gutter py-(--space-2_5)',
             hideForDetail && 'hidden',
           )}
         >
-          <TabsList aria-label={N.TABS_LABEL} className="w-full max-w-[20rem]">
-            <TabsTab value="skaters" className="flex-1" data-slot="tab-skaters">
-              {N.TAB_SKATERS}
-            </TabsTab>
-            <TabsTab value="staff" className="flex-1" data-slot="tab-staff">
-              {N.TAB_STAFF}
-            </TabsTab>
-          </TabsList>
-        </Tabs>
+          <Tabs
+            value={tab}
+            onValueChange={(v) => onTab(v as NotificationsTab)}
+            className="min-w-0 flex-1"
+          >
+            <TabsList aria-label={N.TABS_LABEL} className="w-full max-w-[20rem]">
+              <TabsTab value="skaters" className="flex-1" data-slot="tab-skaters">
+                {N.TAB_SKATERS}
+              </TabsTab>
+              <TabsTab value="staff" className="flex-1" data-slot="tab-staff">
+                {N.TAB_STAFF}
+              </TabsTab>
+            </TabsList>
+          </Tabs>
+          {refBox}
+        </div>
 
         {staff ? (
           <div

@@ -1,4 +1,5 @@
 import { type StaffEmailKind, type StaffEmailSentTo, seasonEmailLink } from '@skating/core';
+import type { useNavigate } from '@tanstack/react-router';
 
 import { sameDay, weekdayDayMonth } from '../../../shell/timeWords';
 import { clock } from '../../runs/runFormat';
@@ -127,6 +128,19 @@ export function staffLinkOf(row: RowKey): StaffLink | null {
       return { to: '/admin/machinery/imagery', label: W.IMAGERY_LINK, what: W.IMAGERY_FOR };
     default:
       return null;
+  }
+}
+
+/**
+ * Follow where a staff email points, with the router's `navigate`: an Inbox item by its key
+ * (`?item=flag:…`), the Support lane, Seasons, Imagery. The *To staff* tab and the REF box both.
+ */
+export function goToStaffLink(navigate: ReturnType<typeof useNavigate>, link: StaffLink): void {
+  if (link.to === '/admin/inbox') {
+    const search = 'item' in link ? { item: link.item } : { lane: link.lane };
+    void navigate({ to: '/admin/inbox', search: search as never });
+  } else {
+    void navigate({ to: link.to });
   }
 }
 

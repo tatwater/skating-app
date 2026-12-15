@@ -20,6 +20,8 @@ import {
   UNREPORTED_TICK,
 } from './notificationsFixtures';
 import * as N from './notificationsWords';
+import { FOUND_STAFF, staffMatch } from './ref/refFixtures';
+import * as R from './ref/refWords';
 
 /**
  * **Notifications, wired**: the real route, the real page under it and the real sidebar provider,
@@ -361,5 +363,33 @@ describe('the page', () => {
     expect(navigate).toHaveBeenCalledWith(
       expect.objectContaining({ search: { run: DIGEST_TICK.id, tab: 'staff' } }),
     );
+  });
+});
+
+describe('the REF box', () => {
+  it('sits at the tabs’ end, asks nothing until Find, and opens a staff record on *To staff*', () => {
+    h.search = { run: DIGEST_TICK.id };
+    h.answers['machineryNotifications:lookupEmailRef'] = () => FOUND_STAFF;
+    mount();
+    const row = slot('tabs-row');
+    const box = slot('ref-lookup', row);
+    expect(asked('machineryNotifications:lookupEmailRef')).toEqual([]);
+    fireEvent.change(slot('ref-input', box), { target: { value: '4c1d90ae' } });
+    fireEvent.click(slot('ref-find', box));
+    expect(asked('machineryNotifications:lookupEmailRef').at(-1)?.args).toEqual({
+      code: '4c1d90ae',
+    });
+    fireEvent.click(within(slot('ref-card')).getByRole('button', { name: R.OPEN_STAFF_MAIL }));
+    expect(navigate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        search: { run: DIGEST_TICK.id, tab: 'staff', mail: staffMatch().id },
+      }),
+    );
+  });
+
+  it('is not drawn for a viewer without machinery.read', () => {
+    h.can = () => false;
+    mount();
+    expect(document.querySelector('[data-slot="ref-lookup"]')).toBeNull();
   });
 });
