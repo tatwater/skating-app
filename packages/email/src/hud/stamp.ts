@@ -60,6 +60,7 @@ export function hudDay(ms: number, timeZone: string): string {
 /** A file's size as a person reads it: `4.2 MB`, `310 KB`, `12 B`. */
 export function hudBytes(bytes: number): string {
   if (bytes < 1000) return `${Math.max(0, Math.round(bytes))} B`;
-  if (bytes < 1_000_000) return `${Math.round(bytes / 1000)} KB`;
+  // Rounded first, so 999,800 B reads "1.0 MB", never "1000 KB".
+  if (Math.round(bytes / 1000) < 1000) return `${Math.round(bytes / 1000)} KB`;
   return `${(bytes / 1_000_000).toFixed(1)} MB`;
 }

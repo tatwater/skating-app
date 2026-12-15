@@ -249,3 +249,50 @@ describe('on a phone', () => {
     expect(html).toContain('@media (max-width:480px){');
   });
 });
+
+describe('a lake shown in part, and the terms in plain text', () => {
+  it('counts every report the lake had, and drops the bold marks from the text part', async () => {
+    const { html, text } = await renderHud(
+      {
+        subject: 's',
+        preview: 'p',
+        channel: 'C',
+        meta: [],
+        title: 't',
+        blocks: [
+          {
+            kind: 'lakes',
+            lakes: [
+              {
+                name: 'Lake X',
+                href: 'https://x.test/w',
+                count: 8,
+                reports: [{ who: 'Pat', time: '9:00 AM' }],
+              },
+            ],
+          },
+          {
+            kind: 'terms',
+            sections: [
+              {
+                num: '01',
+                title: 'T',
+                runs: [
+                  { kind: 'p', text: 'You **must** look.' },
+                  { kind: 'list', items: ['**Never** alone.'] },
+                ],
+              },
+            ],
+          },
+        ],
+        footer: { text: 'f' },
+      },
+      { base: 'https://x.test' },
+    );
+    expect(html).toMatch(/>8<\/td>/);
+    expect(text).toContain('LAKE X (https://x.test/w), 8 reports');
+    expect(text).toContain('You must look.');
+    expect(text).toContain('- Never alone.');
+    expect(text).not.toContain('**');
+  });
+});

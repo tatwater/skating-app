@@ -68,6 +68,19 @@ describe('notification emails', () => {
     expect(part.preview).toBe('Skaters posted on seven lakes within your range today.');
   });
 
+  it('count a lake by its whole count when only some of its reports are listed', () => {
+    const e = digestEmail({
+      stamp: 's',
+      lakes: [
+        { name: 'Mascoma Lake', href: 'h', count: 8, reports: [{ who: 'Pat', time: '1:00 PM' }] },
+      ],
+      latestUrl: 'l',
+      label: 'L',
+      links,
+    });
+    expect(e.subject).toBe('8 new reports near you on Mascoma Lake');
+  });
+
   it('say a skate with no lake plainly, and leave out what isn’t known', () => {
     const e = skateDetectedEmail({ stamp: 's', started: 'Tue', reportUrl: 'r', label: 'L', links });
     expect(e.title).toBe('You recorded a skate. Add a report?');

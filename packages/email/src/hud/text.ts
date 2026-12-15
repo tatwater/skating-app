@@ -13,6 +13,9 @@ import {
   type HudSpec,
 } from './spec';
 
+/** The terms' `**bold**` as plain words: the text part can't draw bold, and shows no marks. */
+const unbold = (text: string): string => text.replace(/\*\*([^*]+)\*\*/g, '$1');
+
 const RULE = '—'.repeat(32);
 
 function block(b: HudBlock): string {
@@ -61,7 +64,11 @@ function block(b: HudBlock): string {
       return b.lakes
         .map((lake) =>
           [
-            `${lake.name.toUpperCase()} (${lake.href})`,
+            `${lake.name.toUpperCase()} (${lake.href})${
+              lake.count !== undefined && lake.count > lake.reports.length
+                ? `, ${lake.count} reports`
+                : ''
+            }`,
             ...lake.reports.map(
               (r) =>
                 `- ${[r.who, r.where].filter(Boolean).join(' · ')}, ${r.time}${r.rating ? `, ${r.rating}` : ''}`,
@@ -77,7 +84,9 @@ function block(b: HudBlock): string {
           [
             `${s.num} ${s.title.toUpperCase()}`,
             ...s.runs.map((run) =>
-              run.kind === 'p' ? run.text : run.items.map((item) => `- ${item}`).join('\n'),
+              run.kind === 'p'
+                ? unbold(run.text)
+                : run.items.map((item) => `- ${unbold(item)}`).join('\n'),
             ),
           ].join('\n\n'),
         )

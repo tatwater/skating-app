@@ -427,7 +427,7 @@ function Facts({ rows }: { rows: Extract<HudBlock, { kind: 'facts' }>['rows'] })
   );
 }
 
-/** A panel with a side rule: ice, safety, or (no rule tone) the quiet grey line. */
+/** A panel with a side rule: ice, safety, or (no rule tone) the quiet gray line. */
 function Panel({ rule, children }: { rule?: HudTone; children: ReactNode }) {
   const edge = rule === undefined ? P.line : toneColor(rule);
   const edgeClass = rule === undefined ? 'gl-line' : rule === 'safety' ? 'gl-bad-bd' : 'gl-acc-bd';
@@ -863,7 +863,7 @@ function Block({ block }: { block: HudBlock }) {
                   borderTop: l === 0 ? undefined : `1px solid ${P.line}`,
                 })}
               >
-                {lake.reports.length}
+                {lake.count ?? lake.reports.length}
               </td>
             </tr>
           ))}

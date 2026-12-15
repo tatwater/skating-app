@@ -63,7 +63,8 @@ export function digestEmail(input: {
   label: string;
   links: NotificationLinks;
 }): Content {
-  const n = input.counts?.reports ?? input.lakes.reduce((sum, l) => sum + l.reports.length, 0);
+  const n =
+    input.counts?.reports ?? input.lakes.reduce((sum, l) => sum + (l.count ?? l.reports.length), 0);
   const k = input.counts?.lakes ?? input.lakes.length;
   const reports = `${n} new ${n === 1 ? 'report' : 'reports'} near you`;
   const subject =

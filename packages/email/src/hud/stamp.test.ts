@@ -32,5 +32,7 @@ describe('email times', () => {
     expect(hudBytes(-3)).toBe('0 B');
     expect(hudBytes(310_400)).toBe('310 KB');
     expect(hudBytes(4_200_000)).toBe('4.2 MB');
+    expect(hudBytes(999_800)).toBe('1.0 MB');
+    expect(hudBytes(999_400)).toBe('999 KB');
   });
 });

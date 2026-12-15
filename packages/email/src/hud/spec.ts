@@ -50,6 +50,8 @@ export interface HudLake {
   name: string;
   href: string;
   reports: HudLakeReport[];
+  /** How many reports the lake had in all, when the email shows only some of them. */
+  count?: number;
 }
 
 export interface HudThumb {
@@ -79,7 +81,7 @@ export type HudBlock =
   /**
    * A person's own words, shown exactly as typed. `label` is the small line above them; `rule` is
    * the panel's side rule: `ice` for a moderator's note (its label in ice too), `safety` for a
-   * safety ticket, and grey when absent (what the reader themselves wrote).
+   * safety ticket, and gray when absent (what the reader themselves wrote).
    */
   | { kind: 'quote'; label?: string; text: string; rule?: HudTone }
   | { kind: 'code'; digits: string }
