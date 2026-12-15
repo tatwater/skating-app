@@ -1,0 +1,493 @@
+/**
+ * **Every email, with the Paper mocks' data** (*Gli · Emails*): what the previews serve
+ * (`pnpm --filter @skating/email dev`) and what the render tests draw in both modes. A fixture is a
+ * finished spec, REF included, as the send step would hand it to the layout.
+ */
+
+import { accountLockedEmail, codeEmail, emailChangedEmail } from './emails/auth';
+import {
+  bountyAnsweredEmail,
+  bountyRequestEmail,
+  digestEmail,
+  flagReviewedEmail,
+  moderatorDecisionEmail,
+  type NotificationLinks,
+  ON_THE_MAP_CAUTION,
+  skateDetectedEmail,
+} from './emails/skater';
+import {
+  IMAGERY_FOOTER,
+  SAFETY_TICKET_FOOTER,
+  SEASON_FOOTER,
+  type StaffContent,
+  SUPPORT_LANE_FOOTER,
+  staffEmail,
+  TEST_FOOTER,
+} from './emails/staff';
+import { dataExportEmail, supportReplyEmail, termsCopyEmail } from './emails/support';
+import type { HudAssets, HudSpec } from './hud/spec';
+
+const WEB = 'https://skate.report';
+export const PREVIEW_ASSETS: HudAssets = { base: WEB };
+
+const links: NotificationLinks = {
+  settingsUrl: `${WEB}/settings/notifications`,
+  unsubscribeUrl: 'https://example.convex.site/unsubscribe?u=p1&t=secret',
+};
+
+const staff = (content: StaffContent, stamp: string, ref: string): HudSpec => ({
+  ...staffEmail(content, { stamp, webAppUrl: WEB }),
+  ref,
+});
+const withRef = (spec: Omit<HudSpec, 'ref' | 'dev'>, ref: string): HudSpec => ({ ...spec, ref });
+
+export const FIXTURES = {
+  // ── Sign-in and account ─────────────────────────────────────────────────────────────────────
+  signInCode: withRef(
+    codeEmail({
+      stamp: '16 DEC 2026 · 09:40 EST',
+      purpose: 'signIn',
+      code: '482916',
+      validMinutes: 10,
+    }),
+    '7F3A-21C9',
+  ),
+  signInCodeDev: {
+    ...withRef(
+      codeEmail({
+        stamp: '16 DEC 2026 · 09:40 EST',
+        purpose: 'signIn',
+        code: '482916',
+        validMinutes: 10,
+      }),
+      '7F3A-21C9',
+    ),
+    dev: { host: 'skating-app-eight.vercel.app' },
+  },
+  signUpCode: withRef(
+    codeEmail({
+      stamp: '16 DEC 2026 · 09:12 EST',
+      purpose: 'signUp',
+      code: '730154',
+      validMinutes: 10,
+    }),
+    '2B90-E41D',
+  ),
+  newAddressCode: withRef(
+    codeEmail({
+      stamp: '10 DEC 2026 · 20:11 EST',
+      purpose: 'newAddress',
+      code: '615208',
+      validMinutes: 10,
+    }),
+    '9D04-5AC7',
+  ),
+  emailChanged: withRef(
+    emailChangedEmail({
+      stamp: '10 DEC 2026 · 20:14 EST',
+      was: 'pat.lacasse@gmail.com',
+      now: 'pa•••@lacassefarm.com',
+      when: 'Wed, Dec 10, 8:14 pm',
+    }),
+    '9D04-5B12',
+  ),
+  accountLocked: withRef(
+    accountLockedEmail({
+      stamp: '17 DEC 2026 · 07:12 EST',
+      pausedAt: 'Wed, Dec 17, 7:12 am',
+      tryAgain: 'After 8:12 am',
+    }),
+    '6E3A-0C9F',
+  ),
+
+  // ── Notifications ─────────────────────────────────────────────────────────────────────────
+  digest: withRef(
+    digestEmail({
+      stamp: '16 DEC 2026 · 20:00 EST',
+      rangeMiles: 25,
+      latestUrl: `${WEB}/latest`,
+      label: 'Daily digest of all reports nearby',
+      links,
+      lakes: [
+        {
+          name: 'Mascoma Lake',
+          href: `${WEB}/water/mascoma`,
+          reports: [
+            { who: 'Pat Lacasse', where: 'South end', time: '11:40 AM', rating: 'GOOD' },
+            { who: 'Ana Whitcomb', where: 'The Narrows', time: '9:15 AM', rating: 'FAIR' },
+          ],
+        },
+        {
+          name: 'Lake Fairlee',
+          href: `${WEB}/water/fairlee`,
+          reports: [
+            { who: 'Joy Okafor', where: 'Treasure Island', time: '10:05 AM', rating: 'GREAT' },
+            { who: 'Dev Mehta', time: '8:50 AM', rating: 'GOOD' },
+          ],
+        },
+        {
+          name: 'Shadow Lake',
+          href: `${WEB}/water/shadow`,
+          reports: [{ who: 'Sam Rivera', time: '8:30 AM', rating: 'POOR' }],
+        },
+      ],
+    }),
+    '4C1D-90AE',
+  ),
+  skateDetected: withRef(
+    skateDetectedEmail({
+      stamp: '16 DEC 2026 · 12:10 EST',
+      lake: 'Mascoma Lake',
+      where: 'Mascoma Lake, Enfield',
+      started: 'Tue, Dec 16, 9:40 am',
+      source: 'Strava',
+      reportUrl: `${WEB}/water/mascoma`,
+      label: "Skates I recorded but haven't reported",
+      links,
+    }),
+    '61E2-07B4',
+  ),
+  bountyReported: withRef(
+    bountyRequestEmail({
+      stamp: '17 DEC 2026 · 07:16 EST',
+      lake: 'Lake Fairlee',
+      posted: 'Today, 7:15 am',
+      reason: { kind: 'reported', lastLook: 'Sat, Dec 13 · Treasure Island' },
+      bountyUrl: `${WEB}/bounty/b1`,
+      label: "Someone's looking for a report on a lake I know",
+      links,
+    }),
+    '3A77-C150',
+  ),
+  bountyNearby: withRef(
+    bountyRequestEmail({
+      stamp: '17 DEC 2026 · 07:16 EST',
+      lake: 'Lake Fairlee',
+      posted: 'Today, 7:15 am',
+      reason: {
+        kind: 'nearby',
+        drive: 'About 20 minutes from home',
+        lastReport: 'Sat, Dec 13 · 4 days ago',
+      },
+      bountyUrl: `${WEB}/bounty/b1`,
+      label: "Someone's looking for a report on a lake I know",
+      links,
+    }),
+    '3A77-C1A2',
+  ),
+  bountyAnswered: withRef(
+    bountyAnsweredEmail({
+      stamp: '17 DEC 2026 · 10:22 EST',
+      lake: 'Lake Fairlee',
+      count: 1,
+      report: {
+        who: 'Joy Okafor',
+        where: 'Treasure Island',
+        when: 'WED 17 DEC · 10:05 AM',
+        rating: 'GOOD',
+        quote:
+          "Two inches of snow on top so I didn't drill past the island. Edges along the east shore were gray and soft.",
+      },
+      url: `${WEB}/bounty/b1`,
+      label: 'A report comes in on a lake I asked about',
+      links,
+    }),
+    '5F20-9E3D',
+  ),
+  flagReviewed: withRef(
+    flagReviewedEmail({
+      stamp: '18 DEC 2026 · 14:03 EST',
+      resolution: 'actioned',
+      label: 'A moderator rules on something I flagged',
+      links,
+    }),
+    '0B6C-4471',
+  ),
+  lakeAdded: withRef(
+    moderatorDecisionEmail({
+      stamp: '12 DEC 2026 · 16:40 EST',
+      subject: 'Gli added Shadow Lake to the map',
+      channel: 'MAP / LAKE ADDED',
+      title: 'Shadow Lake is on the map',
+      lake: 'Shadow Lake',
+      lede: 'A moderator looked over your request and added it. Skaters can find it and report on it now.',
+      note: "Thanks for asking. It was left off because it looked too small from the air, but you're right that people skate it every winter.",
+      button: { label: 'See Shadow Lake', href: `${WEB}/water/shadow` },
+      caution: ON_THE_MAP_CAUTION,
+      because: 'you asked Gli to add a lake',
+      label: 'A moderator decides something I asked for or posted',
+      links,
+    }),
+    '8E15-2DC9',
+  ),
+
+  // ── From Gli Support ──────────────────────────────────────────────────────────────────────
+  dataExport: withRef(
+    dataExportEmail({
+      stamp: '10 DEC 2026 · 19:58 EST',
+      askedFor: 'Wed, Dec 10, 7:52 pm',
+      expires: 'Fri, Jan 9',
+      ttlDays: 30,
+      file: 'gli-data-2026-12-10.zip · 4.2 MB',
+      downloadUrl: 'https://example.convex.cloud/api/storage/abc',
+    }),
+    '2C8F-66D0',
+  ),
+  termsCopy: withRef(
+    termsCopyEmail({
+      stamp: '24 NOV 2026 · 18:22 EST',
+      version: '2026-11-24',
+      sections: [
+        {
+          num: '01',
+          title: 'Gli is not a safety authority',
+          runs: [
+            {
+              kind: 'p',
+              text: 'Gli helps skaters share what they saw on the ice. It does not tell you whether ice is safe, and it never will.',
+            },
+            {
+              kind: 'p',
+              text: 'Every report is one named person’s observation at a specific time and place. It is not a guarantee, a prediction, or a recommendation to go onto any ice.',
+            },
+          ],
+        },
+        {
+          num: '02',
+          title: 'Assumption of risk',
+          runs: [
+            {
+              kind: 'p',
+              text: 'Skating on wild ice is **inherently dangerous** and can result in serious injury or death.',
+            },
+            {
+              kind: 'list',
+              items: [
+                'You alone decide where and whether to skate.',
+                'You do so at your own risk.',
+              ],
+            },
+          ],
+        },
+      ],
+    }),
+    '7A31-0C5E',
+  ),
+  supportReply: withRef(
+    supportReplyEmail({
+      stamp: '10 DEC 2026 · 11:05 EST',
+      subject: 'Re: Strava skates stopped syncing',
+      staffName: 'Teagan',
+      body: "Hi Pat,\n\nThanks for writing in. Strava changed how it shares activities last week, and Gli was asking for the old permission. That's fixed now.\n\nIf you disconnect Strava in Settings and connect it again, your skates from the last two weeks should show up within a few minutes.\n\nTeagan",
+      theirs: {
+        text: 'My Strava skates stopped showing up after Thursday. I tried signing out and back in. Is it something on my end?',
+        stamp: 'MON 08 DEC · 18:12 EST',
+        inApp: false,
+      },
+      answerable: true,
+    }),
+    '41B7-D2E8',
+  ),
+  supportReplyOff: withRef(
+    supportReplyEmail({
+      stamp: '10 DEC 2026 · 11:05 EST',
+      subject: 'A reply to your message to Gli support',
+      staffName: 'Teagan',
+      body: 'Hi Pat,\n\nThat’s fixed now.\n\nTeagan',
+      theirs: {
+        text: 'My Strava skates stopped showing up.',
+        stamp: 'MON 08 DEC · 18:12 EST',
+        inApp: true,
+      },
+      answerable: false,
+    }),
+    '41B7-D2E9',
+  ),
+
+  // ── Staff ───────────────────────────────────────────────────────────────────────────────
+  safetyTicket: staff(
+    {
+      subject: 'New safety ticket',
+      channel: 'SUPPORT · SAFETY',
+      tone: 'safety',
+      meta: ['SENT AT ONCE'],
+      title: 'New safety ticket',
+      blocks: [
+        {
+          kind: 'lede',
+          text: 'From Sam Rivera, Wed, Dec 17, 7:41 am. Safety tickets come to you right away.',
+        },
+        {
+          kind: 'quote',
+          label: 'THEIR MESSAGE · FIRST 200 CHARACTERS',
+          rule: 'safety',
+          text: "There's a fresh crack right across the north cove on Shadow Lake, with open water along part of it. A report from yesterday says the cove is good. Can someone pull that report or flag it before the we…",
+        },
+      ],
+      button: { label: 'Open the ticket', path: '/admin/inbox?item=ticket:t1' },
+      footer: SAFETY_TICKET_FOOTER,
+    },
+    '17 DEC 2026 · 07:41 EST',
+    '1C0D-77A2',
+  ),
+  safetyFlag: staff(
+    {
+      subject: 'Safety flag: unsafe false report',
+      channel: 'SAFETY FLAG',
+      tone: 'safety',
+      meta: ['LANE: PRIORITY'],
+      title: 'Someone flagged a report as dangerously false',
+      blocks: [
+        { kind: 'lede', text: "It's waiting at the top of the priority lane." },
+        {
+          kind: 'facts',
+          rows: [
+            { label: 'Report', value: 'Shadow Lake · North cove · today, 8:30 am' },
+            { label: 'It says', value: 'Good · Not for beginners · 4″ measured near the launch' },
+            { label: 'Flagged as', value: 'Dangerously false', tone: 'safety' },
+            { label: 'Posted by', value: 'Sam Rivera' },
+            { label: 'Flagged by', value: 'Maria Chen · 9:02 am' },
+            {
+              label: 'Their note',
+              value:
+                '“Open water about 50 yards off the boat launch this morning. This report says 4″ there.”',
+            },
+          ],
+        },
+      ],
+      button: { label: 'Review the flag', path: '/admin/inbox?item=flag:f1' },
+    },
+    '16 DEC 2026 · 09:02 EST',
+    '2D1E-88B3',
+  ),
+  clerkFailed: staff(
+    {
+      subject: 'Clerk ban failed — manual fix needed',
+      channel: 'CLERK',
+      meta: ['5 TRIES'],
+      title: "A ban didn't reach Clerk",
+      blocks: [
+        { kind: 'lede', text: 'Gli banned this skater, but Clerk still lets them sign in.' },
+        {
+          kind: 'facts',
+          rows: [
+            { label: 'Who', value: 'Riley Kane', sub: 'user_2qL8…Xf' },
+            { label: 'Last error', value: '503 Service Unavailable · after 5 tries', mono: true },
+            {
+              label: 'To fix',
+              value:
+                'Ban them in the Clerk dashboard by hand. The daily lock check will confirm it tomorrow.',
+            },
+          ],
+        },
+      ],
+      button: { label: 'Open people', path: '/admin/people' },
+    },
+    '15 DEC 2026 · 21:47 EST',
+    '6D09-A3F1',
+  ),
+  seasonWinter: staff(
+    {
+      subject: 'Winter 2026-27: Winter Has Set In Region-Wide',
+      channel: 'ICE WATCH',
+      meta: ['41 OF 52 LAKES'],
+      title: 'Winter set in region-wide on Monday, December 8',
+      blocks: [
+        {
+          kind: 'lede',
+          text: "41 of 52 ordinary lakes had a night at or below 32°F. That's the weather turning, not ice forming. The watch keeps running until spring.",
+        },
+        {
+          kind: 'table',
+          columns: ['Lake', 'Low, Dec 8'],
+          split: true,
+          rows: Array.from({ length: 24 }, (_, i) => [
+            `Lake ${i + 1}`,
+            `${18 + Math.floor(i / 2)}°F`,
+          ]),
+        },
+      ],
+      button: { label: 'Open seasons', path: '/admin/seasons' },
+      footer: SEASON_FOOTER,
+    },
+    '08 DEC 2026 · 07:00 EST',
+    '0A4E-9B57',
+  ),
+  imagery: staff(
+    {
+      subject: 'Winter 2026-27: Satellite Imagery Needs a Look',
+      channel: 'IMAGERY',
+      meta: ['3 FAILED'],
+      title: '3 satellite cuts failed',
+      blocks: [
+        { kind: 'lede', text: 'At most one of these a day for each kind of problem.' },
+        {
+          kind: 'facts',
+          rows: [
+            {
+              label: 'What happened',
+              value: 'The last three cuts for the Champlain tile ran out of memory on Fly.',
+            },
+            {
+              label: 'Where to look',
+              value:
+                'The run history and each failed cut’s log are on the Imagery page in Machinery.',
+            },
+          ],
+        },
+      ],
+      button: { label: 'Open imagery', path: '/admin/machinery/imagery' },
+      footer: IMAGERY_FOOTER,
+    },
+    '14 DEC 2026 · 13:20 EST',
+    '5B12-E09A',
+  ),
+  supportLane: staff(
+    {
+      subject: '3 new in Support',
+      channel: 'SUPPORT · HOURLY',
+      meta: ['AT MOST HOURLY'],
+      title: '3 new in Support',
+      blocks: [
+        {
+          kind: 'lede',
+          text: 'Since the last email. Anything else that comes in within the hour arrives together in one email when the hour is up.',
+        },
+        {
+          kind: 'facts',
+          rows: [
+            { label: 'By topic', value: '2 bug · 1 account' },
+            { label: 'Since', value: 'The last email, at 2:02 pm' },
+          ],
+        },
+      ],
+      button: { label: 'Open support', path: '/admin/inbox?lane=support' },
+      footer: SUPPORT_LANE_FOOTER,
+    },
+    '17 DEC 2026 · 15:02 EST',
+    '7A2C-31F0',
+  ),
+  test: staff(
+    {
+      subject: 'A test from Gli',
+      channel: 'TEST',
+      meta: ['EMAIL'],
+      title: 'A test from Gli',
+      blocks: [
+        { kind: 'lede', text: 'If this reached you, email works.' },
+        {
+          kind: 'facts',
+          rows: [
+            { label: 'Sent by', value: 'Teagan Atwater' },
+            { label: 'From', value: 'Machinery › Notifications › Send test' },
+          ],
+        },
+      ],
+      footer: TEST_FOOTER,
+    },
+    '17 DEC 2026 · 16:30 EST',
+    '2F17-9B3D',
+  ),
+} satisfies Record<string, HudSpec>;
+
+export type FixtureName = keyof typeof FIXTURES;

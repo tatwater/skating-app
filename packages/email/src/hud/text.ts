@@ -1,0 +1,113 @@
+/**
+ * **The plain-text version** of a {@link HudSpec}, written by hand rather than scraped from the
+ * HTML: a scraper reads the layout tables as text and leaves the corner brackets' spacer cells, the
+ * preview's padding and every label run together. This reads like a person typed it.
+ */
+
+import {
+  DEFAULT_MARK,
+  DEV_BANNER,
+  DEV_BANNER_HEAD,
+  devMark,
+  type HudBlock,
+  type HudSpec,
+} from './spec';
+
+const RULE = '—'.repeat(32);
+
+function block(b: HudBlock): string {
+  switch (b.kind) {
+    case 'lede':
+    case 'paragraph':
+      return b.text;
+    case 'heading':
+      return b.text.toUpperCase();
+    case 'list':
+      return b.items.map((item) => `- ${item}`).join('\n');
+    case 'facts': {
+      const width = Math.max(...b.rows.map((r) => r.label.length));
+      return b.rows
+        .map((r) => {
+          const head = `${`${r.label.toUpperCase()}:`.padEnd(width + 2)} ${r.value}${r.note ?? ''}`;
+          return r.sub ? `${head}\n${' '.repeat(width + 3)}${r.sub}` : head;
+        })
+        .join('\n');
+    }
+    case 'quote': {
+      const body = b.text
+        .split('\n')
+        .map((line) => `> ${line}`)
+        .join('\n');
+      return b.label ? `${b.label.toUpperCase()}\n${body}` : body;
+    }
+    case 'code':
+      return b.digits.split('').join(' ');
+    case 'button':
+    case 'link':
+      return `${b.label}: ${b.href}`;
+    case 'caution':
+      return b.text;
+    case 'table':
+      return [
+        `    ${b.columns.join(' | ')}`,
+        ...b.rows.map((row, i) => `${String(i + 1).padStart(2, '0')}  ${row.join(' | ')}`),
+      ].join('\n');
+    case 'report': {
+      const head = [b.who, b.where].filter(Boolean).join(' · ');
+      const tail = [b.when, b.rating].filter(Boolean).join(' · ');
+      return [`${head} — ${tail}`, ...(b.quote ? [`> ${b.quote}`] : [])].join('\n');
+    }
+    case 'lakes':
+      return b.lakes
+        .map((lake) =>
+          [
+            `${lake.name.toUpperCase()} (${lake.href})`,
+            ...lake.reports.map(
+              (r) =>
+                `- ${[r.who, r.where].filter(Boolean).join(' · ')}, ${r.time}${r.rating ? `, ${r.rating}` : ''}`,
+            ),
+          ].join('\n'),
+        )
+        .join('\n\n');
+    case 'letter':
+      return [...b.paragraphs, ...(b.signoff ? [b.signoff] : [])].join('\n\n');
+    case 'terms':
+      return b.sections
+        .map((s) =>
+          [
+            `${s.num} ${s.title.toUpperCase()}`,
+            ...s.runs.map((run) =>
+              run.kind === 'p' ? run.text : run.items.map((item) => `- ${item}`).join('\n'),
+            ),
+          ].join('\n\n'),
+        )
+        .join('\n\n');
+    case 'image':
+      return b.caption ? `[${b.alt}] ${b.caption}` : `[${b.alt}]`;
+    case 'thumbs':
+      return `${b.items.map((t) => `[${String(t.n).padStart(2, '0')}] ${t.alt}`).join('\n')}${
+        b.more ? `\n+${b.more} more` : ''
+      }`;
+    case 'chips':
+      return `${b.label.toUpperCase()}: ${b.items.join(', ')}`;
+  }
+}
+
+export function renderHudText(spec: HudSpec): string {
+  const card = spec.variant !== 'light';
+  const meta = [...(card && spec.ref ? [`REF ${spec.ref}`] : []), ...spec.meta];
+  const links = spec.footer.links ?? [];
+  const mark = spec.dev ? devMark(spec.dev.host) : (spec.footer.mark ?? DEFAULT_MARK);
+  const footer = [spec.footer.text, ...links.map((l) => `${l.label}: ${l.href}`)].join('\n');
+  const parts = [
+    ...(spec.dev ? [`${DEV_BANNER_HEAD} · ${spec.dev.host}\n${DEV_BANNER}`] : []),
+    [`GLI · ${spec.channel}`, ...(meta.length ? [meta.join(' · ')] : [])].join('\n'),
+    ...(spec.kicker ? [spec.kicker] : []),
+    spec.byline ? `${spec.title.toUpperCase()}\n${spec.byline}` : spec.title.toUpperCase(),
+    ...spec.blocks.map(block),
+    RULE,
+    footer,
+    card ? `${mark} · END OF MESSAGE` : mark,
+  ];
+  return `${parts.join('\n\n')}\n`;
+}

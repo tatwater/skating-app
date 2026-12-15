@@ -9,7 +9,7 @@
     ".": "./src/index.ts"
   },
   "scripts": {
-    "dev": "email dev --dir src/templates --port 3030",
+    "dev": "email dev --dir src/previews --port 3030",
     "check-types": "tsc --noEmit",
     "test": "vitest run --coverage",
     "test:watch": "vitest"
