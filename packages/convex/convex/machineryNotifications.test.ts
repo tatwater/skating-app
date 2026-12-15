@@ -178,6 +178,9 @@ describe('the gates', () => {
     await expect(
       mod.as.query(api.machineryNotifications.staffMail, { day: TODAY }),
     ).rejects.toThrow();
+    await expect(
+      mod.as.query(api.machineryNotifications.staffMailRecord, { id: 'anything' }),
+    ).rejects.toThrow();
     await expect(mod.as.mutation(api.machineryNotifications.sendTest, {})).rejects.toThrow();
     expect(await t.run((ctx) => ctx.db.query('staffEmails').collect())).toEqual([]);
   });
@@ -467,6 +470,26 @@ describe('staffMail', () => {
     expect(view.mail).toHaveLength(STAFF_MAIL_LISTED);
     expect(view.mail[0]?.sentAt).toBe(NOW);
     expect(view.mail.at(-1)?.sentAt).toBe(NOW - (STAFF_MAIL_LISTED - 1) * MINUTE);
+  });
+});
+
+describe('staffMailRecord', () => {
+  test('any kept record by its id, outside the list’s 30 days; an id that isn’t one, or gone, is null', async () => {
+    const t = harness();
+    const admin = await seedPerson(t, 'admin', 'admin');
+    const old = await seedMail(t, TODAY - 33 * DAY, { kind: 'seasonWatch', ref: 'winter' });
+    const listed = await admin.as.query(api.machineryNotifications.staffMail, { day: TODAY });
+    expect(listed.mail.map((row) => row.id)).not.toContain(old);
+    expect(
+      await admin.as.query(api.machineryNotifications.staffMailRecord, { id: old }),
+    ).toMatchObject({ id: old, kind: 'seasonWatch', sentAt: TODAY - 33 * DAY, ref: 'winter' });
+    expect(
+      await admin.as.query(api.machineryNotifications.staffMailRecord, { id: 'not-an-id' }),
+    ).toBeNull();
+    await t.run((ctx) => ctx.db.delete(old));
+    expect(
+      await admin.as.query(api.machineryNotifications.staffMailRecord, { id: old }),
+    ).toBeNull();
   });
 });
 

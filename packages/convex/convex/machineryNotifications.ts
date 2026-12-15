@@ -293,6 +293,23 @@ export const staffMail = query({
   },
 });
 
+/**
+ * **One staff record by its id** (B08): what *To staff* shows for a record it was asked to open
+ * outside its list — older than its 30 days (staff mail is kept core's `STAFF_EMAIL_KEEP_DAYS`) or
+ * past its newest 100, as the REF box finds them. An id that isn't one, or a record pruned since,
+ * is `null`.
+ */
+export const staffMailRecord = query({
+  args: { id: v.string() },
+  returns: v.union(staffEmailView, v.null()),
+  handler: async (ctx, { id }) => {
+    await requireCapability(ctx, 'machinery.read');
+    const key = ctx.db.normalizeId('staffEmails', id);
+    const row = key === null ? null : await ctx.db.get(key);
+    return row === null ? null : staffEmailViewOf(row);
+  },
+});
+
 // ── Find an email by its REF (B08, D443) ─────────────────────────────────────────────
 
 /**

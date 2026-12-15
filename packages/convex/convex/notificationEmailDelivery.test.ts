@@ -409,6 +409,9 @@ describe('the other details', () => {
       reportIds: [hidden],
     });
     expect((await detailsOf(t, [none]))[0]).toEqual({ type: 'bounty_answered' });
+    // A lake taken down since: its answer is not previewed, however visible the report.
+    await t.run((ctx) => ctx.db.patch(lake, { removedAt: Date.now() - HOUR }));
+    expect((await detailsOf(t, [row]))[0]).toEqual({ type: 'bounty_answered' });
   });
 
   test('an unreported skate: the bay and lake, and the app it came from — only the reader’s own', async () => {

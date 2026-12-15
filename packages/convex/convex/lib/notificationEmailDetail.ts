@@ -276,6 +276,8 @@ export async function resolveEmailDetail(
       for (const id of answeringIds(row.payload).slice(-BOUNTY_ANSWER_SCAN)) {
         const r = await load.get('reports', id);
         if (!r || (newest !== null && r.createdAt <= newest.createdAt)) continue;
+        // A lake taken down since takes its reports out of email, as it does the digest and feed.
+        if (!(await listedBody(load, r.waterBodyId))) continue;
         const seen = await emailReport(load, r, reader, now, true);
         if (!seen) continue;
         newest = r;
