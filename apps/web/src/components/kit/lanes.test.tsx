@@ -30,6 +30,46 @@ describe('Lanes — a count’s ink', () => {
   });
 });
 
+describe('Lanes — a second figure', () => {
+  it('draws it beside the count in its own ink, quiet by default, and nothing when it is empty', () => {
+    render(
+      <Lanes
+        label="Inbox"
+        selected="support"
+        groups={[
+          {
+            lanes: [
+              { id: 'support', label: 'Support', count: 5, aside: '2 waiting', asideTone: 'warn' },
+              { id: 'quiet', label: 'Quiet', count: 3, aside: '1 waiting' },
+              { id: 'none', label: 'None', count: 4, aside: '' },
+              { id: 'alone', label: 'Alone', aside: '1 waiting' },
+            ],
+          },
+        ]}
+      />,
+    );
+    const aside = (name: string) =>
+      screen
+        .getByRole('button', { name: new RegExp(`^${name}`) })
+        .querySelector('[data-slot="lane-aside"]');
+    // The chosen lane's count lights; its second figure keeps its own ink.
+    expect(aside('Support')).toHaveTextContent('2 waiting');
+    expect(aside('Support')?.getAttribute('data-tone')).toBe('warn');
+    expect(aside('Quiet')?.getAttribute('data-tone')).toBe('default');
+    expect(aside('None')).toBeNull();
+    // Without a count, the figure still has its tail to sit in.
+    expect(aside('Alone')).toHaveTextContent('1 waiting');
+    // Its place, right to left: the count nearest the edge, then the figure.
+    const tail = screen
+      .getByRole('button', { name: /^Support/ })
+      .querySelector('[data-slot="lane-tail"]');
+    expect([...(tail?.children ?? [])].map((c) => c.getAttribute('data-slot'))).toEqual([
+      'lane-count',
+      'lane-aside',
+    ]);
+  });
+});
+
 const PASS_LANES = [
   { id: 'recurrence', label: 'Recurrence', count: 7 },
   { id: 'known-features', label: 'Known features', count: 12 },

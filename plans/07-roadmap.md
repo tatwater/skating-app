@@ -1016,7 +1016,7 @@ the aerial on any lake and it is there in a second, with the months it was flown
 - **B05-2 scoped** (2026-11-29, the plan's §10.8–§10.21): the console's maps read the archive as one PMTiles source with the date index's credit over the view, the rack's winter row renamed *Winter satellite*, a blank URL hiding the row, and the whole USGS path deleted (~1,700–2,500 lines added, ~4,000 deleted, web only); built and proven on the pilot now, opened at once (the governor, at the integration) and merged once the full archive verifies, with `VITE_NAIP_PMTILES_URL` set on Vercel Production before the merge; the old lake editor loses its aerial (the founder's rule on retiring pages); the July check moves to B05-4; one founder question (F-13, how a date range sits under the switch). **Built and integrated** (2026-11-29, X, N and D, independently reviewed; merged with #210): the date line always one line under the switch (the founder's amended F-13), the rack 10.5rem only while it holds *Winter satellite* or *Summer aerial* (the governor), the USGS path deleted with a guard; D367–D368 minted (proposed as D366–D367)
 
 ## Phase B06 — One support lane: email in, replies threaded, and a Feedback button
-🟡 **In progress** 2026-12-14 · [plan](./phases/B06-support-email-and-feedback.md) · D428 D429 D430 D431 D432 D433 D434 D435 D436 D437 D438 D439 D440
+🟡 **In progress** 2026-12-14 · [plan](./phases/B06-support-email-and-feedback.md) · D428 D429 D430 D431 D432 D433 D434 D435 D436 D437 D438 D439 D440 D441
 
 Every way of reaching the people who run Gli lands in the Inbox's Support lane, so no question sits
 in a personal mailbox. Email to the support address arrives through Resend Inbound as a signed
@@ -1032,7 +1032,10 @@ any staff member answers from one place.*
 - The inbound webhook endpoint and its secret per deployment, and `SUPPORT_INBOUND_EMAIL` (the plan's §9.3)
 - One real support reply sent end to end (backlog row In1)
 - `supportAccountBackfill:backfill` run on each deployment after B06-4 deploys, and `countUnfinished` checked until it reads `unfinished: 0`
+- `supportWaitingBackfill:backfill` run once on each deployment after the Support lane's waiting count deploys, and `supportWaitingBackfill:countUnfinished` checked until it reads `unfinished: 0` and `countDrift: 0`
 - The privacy notice's changes (the plan's §10.4), landing with the PR that turns email on, final and re-pinned before production receives mail
+- The privacy notice and `docs/account-deletion.md` each say that a staff alert quotes up to 200 characters of a ticket into staff mailboxes, which the July erase and account deletion cannot reach (D441; the plan's §7 and §10), landing with the PR that carries the notice's final words
+- A bounce of a staff reply decided with the founder: it stamps the ticket item's activity but neither makes the ticket read as waiting nor gives its row a line, so it is seen only by opening the ticket (the plan's §12.4, "What the next PRs owe"); no code until then
 
 ## Phase B07 — The web launch: production, kept apart from dev, without paying twice
 ⚪ **Scoped** 2026-12-13 · [plan](./phases/B07-web-launch.md)
@@ -1197,6 +1200,7 @@ here and defers to this table. The long-form register this table replaced is arc
 | **Bathymetry** — a curving anisotropy axis · contour crowding · the D98 body-probe recalibration (`probeCoverage` exists, the gate still probes the hull) · NY statewide contours (no NY entry in `verify`) · MA + NY depth sources (1,489 bodies ≥ 10 ha with no source point) | ⚪ | a user complaint about a named water body; a founder-re-approved keep-rate; a NY source — the NYSDEC map count is research first | A06b, A07a |
 | **Known defects awaiting A07c** — a second correction reason on a body is silently swallowed (`contentFlags.ts`, D180) · `merge` tombstones half a causeway-split body · no per-body imagery suppression · a moved put-in's access alerts stop on the old body and never appear on the new one (pinned in `accessAlerts.test.ts`) | ⚪ | A07c's five founder calls | A07c § Audit, A06d |
 | **The first complete landmark load** — every row on dev is still the 2026-09-29 campaign: no `landmarkSourceBaselines` bar yet (the first complete load sets it and retires nothing), every river mouth still on its positional `#in0` id (the next five-state run rewrites them to `#in@lat,lng`); dry-run and read `dropped` first. The first `run-corpus.sh` campaign that runs the landmark stage end to end | ⚪ | an operator session (~8 min body export, then the five-state pass) | D202, [`scripts/etl` § The landmark pass](../scripts/etl/README.md) |
+| **Refresh the staff excerpt's top-level-domain list** — recurring, every few months or when a new ending is in the news: fetch IANA's root-zone list and run `pnpm --filter @skating/core run tlds:generate <file>` (the module's header has the steps). An ending newer than the list is not recognized, so a link on it reaches a staff mailbox unreplaced until the list is refreshed. First built from version 2026121400 | ⚪ | a calendar, nothing else | `core/src/supportEmail/topLevelDomains.ts`, D441, B06 §12.4 |
 | Trail-connectivity widening beyond A06e §0 | ⚪ | the launch side is the ceiling | [`backlog/trail-connectivity-pairing.md`](./backlog/trail-connectivity-pairing.md) |
 
 ### Volume, calibration

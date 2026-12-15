@@ -2,7 +2,7 @@ import { INBOX_LANES, type InboxLane, type InboxListLane } from '@skating/core';
 import type { FacetMenuCount } from '@/components/kit/facet-menu';
 import { countText } from '../../overview/overviewModel';
 import type { InboxLanesView } from '../list/inboxTypes';
-import { LANE_LABELS, LANES_GROUP, RECORD_GROUP } from '../words/inboxWords';
+import { LANE_LABELS, LANES_GROUP, RECORD_GROUP, waitingAside } from '../words/inboxWords';
 
 /**
  * **The Inbox's sidebar, as a model** — which lanes a viewer has, in the boards' order, and what
@@ -13,7 +13,9 @@ import { LANE_LABELS, LANES_GROUP, RECORD_GROUP } from '../words/inboxWords';
  * - **Record**: Decided (every decision, newest first), then *Today* — decided since the console's
  *   local midnight — a quiet figure that opens the Decided list.
  * - **Counts** are the server's tallies (`inboxCounts`), never counted here. A lane with nothing in
- *   it dims; Safety's count is red while anything waits in it (the boards'). While the server
+ *   it dims; Safety's count is red while anything waits in it (the boards'). Support's row carries a
+ *   second figure, its tickets that wait on staff ("2 waiting", amber: it waits on a person),
+ *   nothing at zero or from a backend a deploy behind that serves none. While the server
  *   prepares the stored items (`pending`) or the read failed, no row shows a number: a figure that
  *   may be wrong is never drawn (the foot says why).
  */
@@ -26,6 +28,9 @@ export type SidebarRow = {
   label: string;
   count?: string;
   countTone?: 'default' | 'bad';
+  /** Support's second figure, its tickets that wait on staff ("2 waiting"), amber; none at zero. */
+  aside?: string;
+  asideTone?: 'warn';
   dim?: boolean;
 };
 
@@ -53,6 +58,8 @@ export function sidebarGroups(
 ): SidebarGroup[] {
   const shown = countsShown(view) ? view : null;
   const byLane = new Map<InboxLane, number>(shown?.lanes.map((l) => [l.lane, l.open]) ?? []);
+  // Read nullish: a backend a deploy behind serves no `waiting`.
+  const waiting = shown?.lanes.find((l) => l.lane === 'support')?.waiting ?? 0;
   const row = (id: SidebarLane, open: number | undefined, tone?: 'bad'): SidebarRow => ({
     id,
     label: LANE_LABELS[id],
@@ -63,11 +70,15 @@ export function sidebarGroups(
   const lanes = lanesFor(canReadSupport).map((id) =>
     id === 'all'
       ? row('all', shown?.allOpen)
-      : row(
-          id,
-          shown === null ? undefined : (byLane.get(id as InboxLane) ?? 0),
-          id === 'safety' ? 'bad' : undefined,
-        ),
+      : {
+          ...row(
+            id,
+            shown === null ? undefined : (byLane.get(id as InboxLane) ?? 0),
+            id === 'safety' ? 'bad' : undefined,
+          ),
+          ...(id === 'support' &&
+            waiting > 0 && { aside: waitingAside(fmt(waiting)), asideTone: 'warn' as const }),
+        },
   );
   const decided: SidebarRow = {
     id: 'decided',

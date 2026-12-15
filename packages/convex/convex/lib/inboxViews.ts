@@ -66,7 +66,7 @@ import type {
 import { planPostRestore } from '../moderation';
 import { NEIGHBOR_RING_POINTS, simplifiedRing } from './bodyGeo';
 import { heldKindOn, type VerdictTargetType } from './contentVerdicts';
-import { inboxPending, MAX_MEMBERS, readCount } from './inboxItems';
+import { inboxPending, MAX_MEMBERS, readCount, SUPPORT_WAITING_KEY } from './inboxItems';
 import { MAP_OUTLINE_BYTES, MAP_RING_POINTS } from './inboxMapBounds';
 import {
   type AlongsideAnswer,
@@ -117,6 +117,7 @@ import {
   THREAD_FIXED_REPLIES,
   THREAD_MESSAGES,
 } from './supportThread';
+import { newAnswerAt, repliedAt } from './supportWaiting';
 
 /** `Omit` over each member of a union, so a variant keeps its own fields. */
 export type DistOmit<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never;
@@ -1392,6 +1393,8 @@ export async function rowLabel(
         category: t?.category ?? (item.facet as Doc<'supportTickets'>['category']),
         person: personRef(await r.get<'profiles'>('profile', t?.userId)),
         snippet: snippet(t?.body),
+        newAnswerAt: t ? newAnswerAt(t) : null,
+        repliedAt: t ? repliedAt(t) : null,
         // An emailed ticket's subject and who it is from, as the email said (B06): never a person.
         email:
           t && ticketOrigin(t) === 'email'
@@ -1741,6 +1744,8 @@ export async function itemView(r: InboxReader, item: Doc<'inboxItems'>): Promise
         resolvedAt: t.resolvedAt ?? null,
         resolvedBy: personRef(resolver),
         email: emailed ? await ticketEmailOf(r, t) : null,
+        newAnswerAt: newAnswerAt(t),
+        repliedAt: repliedAt(t),
       };
       const thread = await ticketThread(r, t);
       const related = await ticketRelated(r, t.userId);
@@ -2106,6 +2111,7 @@ export async function readInboxLanes(
     lane: (typeof INBOX_LANES)[number];
     open: number;
     facets: Record<string, number>;
+    waiting: number | null;
     oldestFiledAt: number | null;
     olderThan: { days: number; count: Count }[];
   }[];
@@ -2124,6 +2130,8 @@ export async function readInboxLanes(
     for (const facet of INBOX_FACETS[lane]) {
       if (facet !== 'all') facets[facet] = await readCount(ctx, `open:${lane}:${facet}`);
     }
+    // Support's tickets that wait on staff: one more count row, moved with the items.
+    const waiting = lane === 'support' ? await readCount(ctx, SUPPORT_WAITING_KEY) : null;
     const order = INBOX_LANE_ORDER[lane];
     let oldestFiledAt: number | null = null;
     const olderThan: { days: number; count: Count }[] = [];
@@ -2176,7 +2184,7 @@ export async function readInboxLanes(
         olderThan.push({ days, count: { count: 0, capped: false } });
       }
     }
-    lanes.push({ lane, open, facets, oldestFiledAt, olderThan });
+    lanes.push({ lane, open, facets, waiting, oldestFiledAt, olderThan });
   }
   const decidedAll = await readCount(ctx, 'decided');
   const decided = opts.support

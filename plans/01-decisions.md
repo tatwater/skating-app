@@ -12025,6 +12025,11 @@ rows and unbounded staff email.
 **Related:** D268, D428, [`phase-B06`](./phases/B06-support-email-and-feedback.md) §8.
 
 ## D436 — The Support lane's staff email is hourly at most, and goes to every staff member (B06, amends D38)
+> **Amended by [D441](#d441--a-staff-alert-quotes-a-short-cleaned-excerpt-of-each-ticket-it-names-b06-amends-d436) (2026-12-14, B06).** The email is no longer counts and a link
+> only: the lane email names up to three tickets, and a safety ticket's email its one, each with its
+> topic, whether it came from a signed-in member or by email, and an excerpt of at most 200
+> characters with links, addresses and phone numbers replaced. The new lines never carry a name, a
+> username or an address (the excerpt is the person's own words, and can hold a name they wrote); a safety email still leads with its "From @username" line, as it always has.
 
 **Decided (2026-12-14, the founder's answer to the plan's Q4; the mechanics are the governor's).**
 The Support lane emails every active moderator and admin, not one address, and at most once an hour.
@@ -12147,3 +12152,74 @@ A full thread is a long conversation, not abuse, so a person's next email still 
 
 **Related:** D428, D431, D432, D433, [`phase-B06`](./phases/B06-support-email-and-feedback.md) §2.1,
 §6.2, §12.4.
+
+## D441 — A staff alert quotes a short, cleaned excerpt of each ticket it names (B06, amends D436)
+
+**Decided (2026-12-14, the founder's call).** D436's "never a ticket's text" is lifted, within
+bounds. The Support lane's hourly email (the first one, sent at once, and each window's close) and a
+safety ticket's immediate email carry, for each ticket they name:
+
+- its **topic** ("Bug"), and **how it came in**: "from a signed-in member" or "by email". These
+  lines never carry a name, a username or an address. A safety email keeps the line it has always
+  led with, "From @username", for a member's ticket; an emailed ticket has no such line, so no
+  address is ever mailed;
+- an **excerpt** of its words, drawn as a quotation (a rule down its left in the HTML, `> ` before
+  it in the plain text), escaped and never formatted. It is the person's own words with links,
+  addresses and phone numbers replaced, so it can hold a name they wrote ("thanks, Sam"); only the
+  lines we add are kept free of names and addresses.
+
+A lane email names **at most three tickets**, the window's first by filing time, and counts the rest
+("And 2 more."). A safety email names its one ticket. Fake "Test-" people are still never mailed
+(D287), and a person's emailed answers still do not alert.
+
+**The excerpt** is one pure function, `staffExcerpt` in `@skating/core`, cut from the ticket row's
+own words (an app ticket's text; an emailed ticket's opening excerpt, its new words without the
+quoted tail, D440), so it costs no read. It reads only the words' first 512 characters, so its
+work is bounded whatever a stranger sends. It turns every run of whitespace into one space; removes
+every control, format and default-ignorable character (bidi overrides, zero-width characters,
+variation selectors, fillers: anything drawn as nothing); replaces with **[number]** every run of
+seven or more digits separated only by what Android's number finder (libphonenumber) reads a
+number through: spaces, hyphens and dashes, dots, parentheses, slashes, square brackets, the minus
+sign `−`, the tildes and swung dashes `~`, `∼`, `～` and `⁓`, and `ー`, full-width ones too (a phone
+number, and accepted with it coordinates, order numbers, long version strings and a range of large
+numbers such as `1200~1500 m`), but leaves a run as typed when it is exactly a calendar date (one
+leading parenthesis or square bracket set aside) with a four-digit year from 1900 to 2099: with
+slashes, one- or two-digit fields, the last at two digits when the year comes first (`1/5/2026`,
+`12/15/2026`, `2026/12/01`; `2026/12/1` is seven digits and replaced), and with dashes or dots, a
+two-digit month and day (`2026-12-15`, `15.12.2026`; `2026-12-1` is replaced), since when
+something happened matters on a safety ticket (any other digits beside a date are judged as one
+number with it: `2026-12-15 555-1234` is replaced, and `2026-12-15 08:30` reads `[number]:30`);
+replaces with
+**[link]** every word holding `://`, `www.`, an IPv4 address, or a host whose ending is on the
+list of registered top-level domains (IANA's root-zone list, as of the version the module records;
+`example.com`, `пример.рф`, but not `index.html` or `e.g.`), every word holding an `@` with
+**[address]**, and a `tel:`, `sms:` or `callto:` word with **[number]**, checking each word's
+compatibility form, and that form with its combining marks taken off, so full-width letters and a
+mark slipped into an ending don't get past; and cuts to **200 characters**, its ellipsis included,
+never inside a character. An ending also counts where a mail program's link could end inside a word,
+at the line between ASCII and the rest: an ASCII ending followed straight on by a letter or mark
+that is not an ASCII letter, digit or hyphen (`evil.comを`, `evil.ruпривет`, `evil.comé`) is still a
+link, while `evil.com-x` and `evil.com1` stay, as a hyphen or a digit goes on with the label; and so
+is another script's ending followed by an ASCII letter or digit (`пример.рфtest`). The cost is
+accepted: `Sjön.Björn` and `eis.Größe` read **[link]** too (`.bj` and `.gr` are endings), as
+`lake.It's` does. A line between two other scripts is not read (`пример.рф漢` stays as typed). The
+slash shapes follow what is known: Android's phone-number finder (libphonenumber) sets aside a slash
+date whose last field has two or four digits; other phones' detectors were not tested. A dashed or
+dotted date such as `2026-12-15` is eight digits, and a phone that treats eight digits as a possible
+number (Android, where eight-digit numbers exist) may offer to dial it: accepted, for the sake of
+reading when something happened. Nothing left reads
+"No text to quote.", in our voice rather than quoted. Running it on its own output changes nothing.
+It runs in the mutation, so a scheduled email's arguments only ever hold cleaned text.
+
+**What it costs:** a copy of up to 200 characters of what a person wrote sits in every staff
+member's mailbox (or the operator address), outside Gli. The July erase (D434) and account deletion
+(D62) cannot reach it, and neither can an erase on request. The privacy notice and
+`docs/account-deletion.md` must say so; they are owed to the PR that lands the notice's final words.
+
+**Why:** a count tells staff that something came in but not whether it can wait, so every email
+meant opening the console to find out. Three short, inert excerpts let a staff member triage from
+the email, and the cleaning means a stranger's email can't put a working link, an address or a
+number to call in front of every staff member.
+
+**Related:** D38, D62, D287, D434, D436, D440, [`phase-B06`](./phases/B06-support-email-and-feedback.md)
+§7, §10, §12.4.

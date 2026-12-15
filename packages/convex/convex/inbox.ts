@@ -589,6 +589,16 @@ export type TicketView = {
   resolvedBy: PersonRefView | null;
   /** An emailed ticket's sender and its facts (B06); `null` for a ticket filed from the app. */
   email: TicketEmailView | null;
+  /**
+   * When the person's newest emailed answer arrived, while it was filed after the newest sent reply
+   * was written; `null` otherwise (`lib/supportWaiting.newAnswerAt`). The list row carries the same.
+   */
+  newAnswerAt: number | null;
+  /**
+   * When the newest sent reply was written, while it is the last word; `null` otherwise
+   * (`lib/supportWaiting.repliedAt`). The list row carries the same.
+   */
+  repliedAt: number | null;
 };
 
 /**
@@ -976,6 +986,13 @@ export type InboxRowView = RowBase &
          * draws beside the address. `null` for an app ticket.
          */
         email: { subject: string | null; fromName: string | null; fromEmail: string | null } | null;
+        /**
+         * When the person's newest emailed answer arrived, while it was filed after the newest sent
+         * reply was written (B06); `null` otherwise. Read from the ticket row the row already reads.
+         */
+        newAnswerAt: number | null;
+        /** When the newest sent reply was written, while it is the last word (B06); else `null`. */
+        repliedAt: number | null;
       }
   );
 
@@ -1012,6 +1029,11 @@ export type InboxLaneFigures = {
   open: number;
   /** Each tab's open count, `all` included. */
   facets: Record<string, number>;
+  /**
+   * Support's open tickets that wait on staff (`lib/supportWaiting`: never replied to, or answered
+   * since the newest sent reply), from the `waiting:support` count; `null` for every other lane.
+   */
+  waiting: number | null;
   /** The oldest open item's filing; null when the lane is empty. */
   oldestFiledAt: number | null;
   /**

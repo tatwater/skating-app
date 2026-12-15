@@ -24,10 +24,12 @@ import { LANE_DRESSES, type LaneDress } from './lane-dress';
  * - **Group kickers** in caps over their lanes; a group's lanes are a list named by its kicker.
  * - **A lane row** is the lane step tall (28 px on the console): its name in the row step, the
  *   quiet-bright ink; an optional tail (a catalog tag, a solid status badge) and the **count** in
- *   mono at the row's end — quiet, lit (`lit`), amber or red by meaning. **Short of room the tag
- *   gives way first**: it drops out of sight before the name is cut. **The count is never cut** — it
- *   is the lane's figure, and a cut one reads as another number (*411* as *4…*) — so past the tag
- *   the name is cut, with an ellipsis.
+ *   mono at the row's end — quiet, lit (`lit`), amber or red by meaning. An optional **second
+ *   figure** (`aside`, "2 waiting": a share of the count, in words) sits just before the count, in
+ *   the count's mono at the row step, in its own ink. **Short of room the tag gives way first**,
+ *   then the second figure: each drops out of sight before the name is cut. **The count is never
+ *   cut** — it is the lane's figure, and a cut one reads as another number (*411* as *4…*) — so
+ *   past them the name is cut, with an ellipsis.
  * - **On** (the selected lane): the bright ink on the lit plate, with the 2 px bar inset on its left
  *   edge; a quiet count lights with it, an amber or red one keeps its meaning. **Dim**: a lane with
  *   nothing in it, in the quiet ink — still a lane you can open.
@@ -70,6 +72,13 @@ type Lane = {
   count?: number | string;
   /** The count's ink: quiet, lit, amber (needs a person) or red (failed). */
   countTone?: LaneCountTone;
+  /**
+   * A second figure beside the count, in words ("2 waiting"): a share of the lane the count stands
+   * for. Gives way before the name is cut, after the tag. Absent or empty: nothing drawn.
+   */
+  aside?: string;
+  /** The second figure's ink, by the count's meanings; quiet when absent (it never lights). */
+  asideTone?: LaneCountTone;
   /** Nothing in it: the quiet ink. Still a lane you can open. */
   dim?: boolean;
   /** Before the count: a catalog tag, or a solid status badge beside the lane ("Open"). */
@@ -427,6 +436,8 @@ function LaneRow({
         ? 'lit'
         : (lane.countTone ?? 'default');
   const hasCount = lane.count !== undefined && lane.count !== '';
+  const hasAside = lane.aside !== undefined && lane.aside !== '';
+  const asideTone = lane.asideTone ?? 'default';
   return useRender({
     defaultTagName: 'button',
     render,
@@ -456,7 +467,7 @@ function LaneRow({
           <span data-slot="lane-label" className="min-w-0 truncate">
             {lane.label}
           </span>
-          {(lane.tail !== undefined || hasCount) && (
+          {(lane.tail !== undefined || hasCount || hasAside) && (
             // Short of room the tag gives way: laid right to left and wrapping, a part that doesn't
             // fit on the row's one line wraps under it, clipped from sight (`clip`, never `hidden`:
             // a scroll container's minimum width is 0). Its minimum is then its widest part (a
@@ -475,6 +486,19 @@ function LaneRow({
                   )}
                 >
                   {lane.count}
+                </span>
+              )}
+              {hasAside && (
+                // Laid after the count right to left: it wraps out of sight after the tag does.
+                <span
+                  data-slot="lane-aside"
+                  data-tone={asideTone}
+                  className={cn(
+                    'shrink-0 whitespace-nowrap font-(family-name:--family-mono) text-mono-sm leading-(--size-lane) font-regular tabular-nums',
+                    COUNT_TONE[asideTone],
+                  )}
+                >
+                  {lane.aside}
                 </span>
               )}
               {lane.tail !== undefined && (

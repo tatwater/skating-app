@@ -450,6 +450,58 @@ export const NameWins: Story = {
   },
 };
 
+/**
+ * **A second figure** beside the count ("2 waiting", amber: it waits on a person): short of room it
+ * gives way after the tag and before the name is cut, and the count is never cut.
+ */
+export const SecondFigure: Story = {
+  args: {
+    label: 'Inbox',
+    groups: [
+      {
+        label: 'Lanes',
+        lanes: [
+          { id: 'support', label: 'Support', count: 5, aside: '2 waiting', asideTone: 'warn' },
+          { id: 'none', label: 'Access reports', count: 3 },
+          {
+            id: 'tight',
+            label: 'Support for a long-named lane',
+            count: 12,
+            aside: '4 waiting',
+            asideTone: 'warn',
+          },
+        ],
+      },
+    ],
+    selected: 'support',
+  },
+  render: (args) => <Controlled {...args} initial="support" />,
+  play: async ({ canvasElement }) => {
+    const lane = (id: RegExp) => row(canvasElement, id);
+    const bottom = (el: Element) => el.getBoundingClientRect().bottom;
+    const whole = (el: HTMLElement) => el.scrollWidth <= el.clientWidth;
+    const nav = canvasElement.querySelector('nav') as HTMLElement;
+    // Room for it: name, figure and count on the one line; the figure in amber mono, the count lit.
+    const support = lane(/^Support 5/);
+    const aside = part(support, 'lane-aside');
+    await expect(aside).toHaveTextContent('2 waiting');
+    await expect(bottom(aside)).toBeLessThanOrEqual(bottom(support) + 0.5);
+    await expect(getComputedStyle(aside).color).toEqual(
+      sameColor(computedColor(nav, 'var(--warn)')),
+    );
+    await expect(getComputedStyle(aside).fontFamily).toMatch(/Martian Mono/);
+    await expect(part(support, 'lane-count').dataset.tone).toBe('lit');
+    // Short of room: the figure gives way, the count whole, then the name is cut.
+    const tight = lane(/^Support for a long-named lane/);
+    await expect(part(tight, 'lane-aside').getBoundingClientRect().top).toBeGreaterThanOrEqual(
+      bottom(tight) - 0.5,
+    );
+    await expect(whole(part(tight, 'lane-count'))).toBe(true);
+    // A lane without one draws none.
+    await expect(lane(/^Access reports/).querySelector('[data-slot="lane-aside"]')).toBeNull();
+  },
+};
+
 /** The sidebar in all four maps. Admin only: the skater quads show the same lanes, unused there. */
 export const FourUp: Story = {
   decorators: [(Story) => <div>{Story()}</div>],

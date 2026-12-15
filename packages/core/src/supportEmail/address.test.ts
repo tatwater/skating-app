@@ -40,14 +40,33 @@ describe('parseEmailAddress', () => {
     expect(parseEmailAddress("'Sam' <sam@example.com>")?.name).toBe('Sam');
   });
 
-  it('undoes a quoted name’s escapes, and a quoted `<` or `,` stays in the name', () => {
+  it('undoes a quoted name’s escapes, and a quoted `,` stays in the name', () => {
     expect(parseEmailAddress('"Sam \\"Skates\\" Lee" <sam@example.com>')?.name).toBe(
       'Sam "Skates" Lee',
     );
+    expect(parseEmailAddress('"Lee, Sam" <sam@example.com>')?.name).toBe('Lee, Sam');
+  });
+
+  it('drops angle brackets from a name, so none reads as an address beside the real one', () => {
+    // A quoted `<` is the address parser's to skip; the name it leaves has none.
     expect(parseEmailAddress('"Sam <not an address>" <sam@example.com>')).toEqual({
       email: 'sam@example.com',
-      name: 'Sam <not an address>',
+      name: 'Sam not an address',
     });
+    expect(parseEmailAddress('=?UTF-8?Q?Sam_=3Csupport=3E?= <sam@example.com>')?.name).toBe(
+      'Sam support',
+    );
+    expect(parseEmailAddress('"Sam \uff1cadmin\uff1e \ufe64x\ufe65" <sam@example.com>')?.name).toBe(
+      'Sam admin x',
+    );
+    expect(parseEmailAddress('=?UTF-8?Q?=3Cadmin=3E?= <a@b.c>')).toEqual({
+      email: 'a@b.c',
+      name: 'admin',
+    });
+    // A name that is only brackets is no name.
+    for (const raw of ['"=?UTF-8?Q?=3E?=" <a@b.c>', '"<>" <a@b.c>', '"< >" <a@b.c>']) {
+      expect(parseEmailAddress(raw), raw).toEqual({ email: 'a@b.c', name: null });
+    }
   });
 
   it('cleans the name: control characters out, whitespace collapsed, capped, null when empty', () => {

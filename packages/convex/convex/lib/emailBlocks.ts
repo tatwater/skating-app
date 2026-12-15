@@ -7,7 +7,9 @@
  *
  * Inline markup is deliberately tiny: `` `code` `` and `**bold**`. Everything else is escaped.
  * Words a stranger wrote — a skater's ticket — are never ours to format: they go as a `plain`
- * block, escaped and shown exactly as typed, marks and all.
+ * block, escaped and shown exactly as typed, marks and all, or as a `quote` block, the same and
+ * drawn as a quotation (a rule down its left in the HTML, `> ` before each line of the text part)
+ * so nobody reads a person's words as ours (D441).
  */
 
 import { v } from 'convex/values';
@@ -18,6 +20,7 @@ export type EmailBlock =
   | { kind: 'heading'; text: string }
   | { kind: 'paragraph'; text: string }
   | { kind: 'plain'; text: string }
+  | { kind: 'quote'; text: string }
   | { kind: 'list'; items: string[] }
   | { kind: 'table'; columns: string[]; rows: string[][] };
 
@@ -25,6 +28,7 @@ export const emailBlock = v.union(
   v.object({ kind: v.literal('heading'), text: v.string() }),
   v.object({ kind: v.literal('paragraph'), text: v.string() }),
   v.object({ kind: v.literal('plain'), text: v.string() }),
+  v.object({ kind: v.literal('quote'), text: v.string() }),
   v.object({ kind: v.literal('list'), items: v.array(v.string()) }),
   v.object({
     kind: v.literal('table'),
@@ -46,6 +50,8 @@ export function inlineText(text: string): string {
 }
 
 const CELL = 'padding:2px 16px 2px 0;text-align:left;vertical-align:top';
+const QUOTE =
+  'margin:0 0 12px;padding:2px 0 2px 12px;border-left:3px solid #c4c9d0;color:#3d434a;white-space:pre-wrap';
 
 function blockHtml(block: EmailBlock): string {
   switch (block.kind) {
@@ -55,6 +61,8 @@ function blockHtml(block: EmailBlock): string {
       return `<p style="margin:0 0 8px">${inlineHtml(block.text)}</p>`;
     case 'plain':
       return `<p style="margin:0 0 8px;white-space:pre-wrap">${escapeHtml(block.text)}</p>`;
+    case 'quote':
+      return `<blockquote style="${QUOTE}">${escapeHtml(block.text)}</blockquote>`;
     case 'list':
       return `<ul style="margin:0 0 8px;padding-left:20px">${block.items
         .map((item) => `<li style="margin:0 0 4px">${inlineHtml(item)}</li>`)
@@ -98,6 +106,11 @@ function blockText(block: EmailBlock): string {
       return inlineText(block.text);
     case 'plain':
       return block.text;
+    case 'quote':
+      return block.text
+        .split('\n')
+        .map((line) => `> ${line}`)
+        .join('\n');
     case 'list':
       return block.items.map((item) => `- ${inlineText(item)}`).join('\n');
     case 'table':
@@ -107,4 +120,22 @@ function blockText(block: EmailBlock): string {
 
 export function renderBlocksText(blocks: readonly EmailBlock[]): string {
   return blocks.map(blockText).join('\n\n');
+}
+
+/**
+ * **A staff email's whole body** (`operatorAlerts.broadcastToStaff`): the heading, the blocks, and the
+ * link into the console — once as HTML, once as plain text, from the one source.
+ */
+export function staffMailBody(
+  heading: string,
+  blocks: readonly EmailBlock[],
+  link: string,
+): { html: string; text: string } {
+  const html = `<div style="font-family:system-ui,sans-serif;max-width:560px">
+      <h2 style="margin:0 0 12px">${escapeHtml(heading)}</h2>
+      ${renderBlocksHtml(blocks)}
+      <p style="margin:16px 0 0"><a href="${escapeHtml(link)}" style="color:#0b69ff">Open in /admin →</a></p>
+    </div>`;
+  const text = `${heading}\n\n${renderBlocksText(blocks)}\n\nOpen: ${link}`;
+  return { html, text };
 }

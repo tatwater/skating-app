@@ -55,9 +55,10 @@ describe('fetchReceivedEmail', () => {
       Response.json({
         text: 'Hello',
         html: '<p>Hello</p>',
-        headers: { 'In-Reply-To': '<a@x.test>' },
+        // Resend's documented shape: the bare address at the top level, the name in `headers.from`.
+        headers: { 'In-Reply-To': '<a@x.test>', from: 'Sam <sam@example.test>' },
         subject: 'Hi',
-        from: 'Sam <sam@example.test>',
+        from: 'sam@example.test',
         message_id: '<m@x.test>',
         authentication: { dmarc: 'pass' },
         attachments: [{ filename: 'a.png', content_type: 'image/png', size: 3 }],
@@ -72,9 +73,9 @@ describe('fetchReceivedEmail', () => {
       email: {
         text: 'Hello',
         html: '<p>Hello</p>',
-        headers: { 'in-reply-to': '<a@x.test>' },
+        headers: { 'in-reply-to': '<a@x.test>', from: 'Sam <sam@example.test>' },
         subject: 'Hi',
-        from: 'Sam <sam@example.test>',
+        from: 'sam@example.test',
         messageId: '<m@x.test>',
         dmarc: 'pass',
         attachments: [

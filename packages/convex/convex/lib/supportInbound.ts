@@ -35,6 +35,7 @@ import {
   type DroppedAttachment,
   droppedAttachments,
   EMAIL_AUTH_RESULTS,
+  headerSubject,
   holdWaitMs,
   INBOUND_ACCEPTED_PER_DAY,
   INBOUND_ATTACHMENTS_ONLY_BODY,
@@ -74,7 +75,7 @@ import type { Doc, Id } from '../_generated/dataModel';
 import type { MutationCtx } from '../_generated/server';
 import { RESEND_PROVIDER, recordApiCall } from './apiMeter';
 import { firstToday } from './dailyThrottle';
-import { fileMember, ticketSource } from './inboxItems';
+import { fileMember, ticketSource, touchTicketItem } from './inboxItems';
 import type { ReceivedEmail } from './resendInbound';
 import { notifyEmailArrived } from './supportAccountMatch';
 import { noteNewSupportTicket, SUPPORT_LANE_PATH } from './supportDigest';
@@ -90,6 +91,7 @@ import {
   inboundWithTokenSince,
   ticketByThreadToken,
 } from './supportLookups';
+import { answerStamps } from './supportWaiting';
 import { reopenTicketImpl } from './supportWrites';
 import { droppedAttachment, literals } from './validators';
 
@@ -650,21 +652,38 @@ function storedIds(raw: string | null): string[] {
 }
 
 /**
+ * The sender's display name: from the `From` header first, then the top-level `from` — the first of
+ * them whose address is the ledger's own sender and that carries a name (`parseEmailAddress` decodes,
+ * cleans and caps it). Resend's top-level `from` is the bare address ("For received events, this is
+ * the bare email address only"), and the name is in `headers.from`; the top-level value is still read
+ * second, in case it ever carries one.
+ */
+function senderName(email: ReceivedEmail, fromEmail: string): string | null {
+  for (const raw of [firstHeader(email.headers, 'from'), email.from]) {
+    if (raw === null) continue;
+    const parsed = parseEmailAddress(raw);
+    if (parsed !== null && parsed.email === fromEmail && parsed.name !== null) return parsed.name;
+  }
+  return null;
+}
+
+/**
  * **A fetched email, reduced to what filing stores** (pure): the body as text (plain text wins; else
  * HTML turned to text; HTML itself goes no further), its class, the sender's display name only when
- * the `From` it was fetched with is the ledger's own sender, the subject cleaned, the threading ids,
- * its own id, and the attachments not kept.
+ * the `From` that names it is the ledger's own sender ({@link senderName}), the subject cleaned, the
+ * threading ids, its own id, and the attachments not kept.
  */
 export function fetchedFrom(email: ReceivedEmail, fromEmail: string): FetchedEmail {
   const { body, cut } = inboundBody({ text: email.text, html: email.html });
   const from = email.from ?? firstHeader(email.headers, 'from') ?? fromEmail;
-  const parsed = parseEmailAddress(from);
-  const subject = cleanSubject(email.subject ?? firstHeader(email.headers, 'subject') ?? '');
+  // The email's own `subject` is text already; the header it falls back to may hold encoded words.
+  const header = firstHeader(email.headers, 'subject');
+  const subject = email.subject != null ? cleanSubject(email.subject) : headerSubject(header ?? '');
   return {
     kind: 'email',
     body,
     bodyCut: cut,
-    fromName: parsed !== null && parsed.email === fromEmail ? parsed.name : null,
+    fromName: senderName(email, fromEmail),
     subject: subject === '' ? null : subject,
     emailAuth: email.dmarc,
     // The classifier reads a repeated header's every value at run time; its type names one string.
@@ -882,9 +901,16 @@ async function joinTicket(
     via: f.via,
     ...(f.cls === 'bounce' || f.cls === 'autoReply' ? { automated: f.cls } : {}),
   });
+  // A person's answer stamps the ticket (`lib/supportWaiting`): when it arrived, the time staff are
+  // shown, and when it was filed, the time "waiting on staff" is judged by — each the newest, never
+  // moved back. A bounce or an auto-reply is no answer.
+  const answer = f.cls === 'person';
   await ctx.db.patch(ticket._id, {
     inboundCount: (ticket.inboundCount ?? 0) + 1,
     emailReferences: mergeReferences(ticket.emailReferences, f.chain),
+    ...(answer
+      ? answerStamps(ticket, { arrivedAt: row.receivedAt, filedAt: f.message.createdAt })
+      : {}),
   });
   // A person's answer or a bounce reopens a resolved ticket; an auto-reply never does. The reopen is
   // the one write here with an audit row, and it has no actor (plan §9.2).
@@ -892,6 +918,13 @@ async function joinTicket(
   if (reopened) {
     await reopenTicketImpl(ctx, null, { ticketId: ticket._id, now, via: 'inboundEmail' });
   }
+  // What it does to the Inbox item: a person's answer or a bounce is activity, stamped at its arrival
+  // (after the reopen, whose refresh keeps the larger value); an auto-reply that joins without
+  // reopening is not (plan §12.3, item 12), and moves nothing.
+  if (f.cls !== 'autoReply') await touchTicketItem(ctx, ticket._id, row.receivedAt);
+  // An answer on an open ticket can make it wait on staff again: its item and the lane's count follow
+  // in this transaction (a reopen above already did; this is then unchanged).
+  if (answer && !reopened) await fileMember(ctx, ticketSource(ticket._id), { now });
   await settle(ctx, row, f.email, { outcome: 'threaded', ticketId: ticket._id });
   return { outcome: 'threaded', ticketId: ticket._id, reopened };
 }
@@ -926,11 +959,12 @@ async function openTicket(
   const bytes = new Uint8Array(16);
   crypto.getRandomValues(bytes);
   const references = mergeReferences(undefined, f.chain);
+  const opening = openingExcerpt(f.message.body);
   const ticketId = await ctx.db.insert('supportTickets', {
     // A sender's address is a hint, never an identity (D430): no `userId`, no `clerkUserId`, and
     // nothing here looks an account up.
     category: EMAILED_TICKET_CATEGORY,
-    body: openingExcerpt(f.message.body),
+    body: opening,
     status: 'open',
     createdAt: now,
     origin: 'email',
@@ -951,14 +985,14 @@ async function openTicket(
   // this transaction, so a match is invisible to the sender: they got their 200 at the webhook long
   // before, and match or not, nothing is sent, nothing fails and nothing answers differently.
   await notifyEmailArrived(ctx, { fromEmail, emailAuth: email?.emailAuth ?? 'unknown' });
-  // The lane's hourly staff email (D436): an emailed ticket is filed `other`, never safety, so its
-  // `from` and `body` (read only for a safety ticket's own email) are never mailed; none is passed.
+  // The lane's hourly staff email (D436, D441): an emailed ticket is filed `other`, never safety, so
+  // it opens the window or waits for its close; either email may quote its excerpt, cleaned there.
   await noteNewSupportTicket(ctx, {
     ticketId,
     category: EMAILED_TICKET_CATEGORY,
     createdAt: now,
-    from: 'From an email',
-    body: '',
+    origin: 'email',
+    body: opening,
   });
   await settle(ctx, row, email, { outcome: 'ticket', ticketId });
   return { outcome: 'ticket', ticketId };

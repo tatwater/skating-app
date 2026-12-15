@@ -206,12 +206,38 @@ const removedBlock = fc.oneof(
   ),
 );
 
+/** Whether a part opens an `<svg>` or a `<math>`, as `foreign` and some `tag`s do. */
+const opensForeign = (part: string) => /^<(?:svg|math)\b/i.test(part);
+
+/**
+ * Whether a part is a removed block whose opening tag ends `/>`: in an `<svg>` or `<math>` that is
+ * an empty element, not a block, so what the generator put "inside" it is the svg's to show or hide
+ * (a breakout in it shows it, as in a browser).
+ */
+function selfClosedBlock(part: string): boolean {
+  const name = /^<(script|style|title)/i.exec(part)?.[1];
+  if (name === undefined) return false;
+  const lower = part.toLowerCase();
+  const end = scanTag(lower, name.length + 1).end;
+  return end > 0 && lower.charCodeAt(end - 1) === 0x2f;
+}
+
 /**
  * A well-formed-enough HTML email: text, entities, tags, comments, and removed blocks, a removed
  * block's own opening tag carrying soup (so nothing ahead of a `<script>` keeps it from being one).
+ * A removed block that self-closes is kept only where no `<svg>` or `<math>` opened before it: in
+ * HTML `<style/>` is still raw text to its close, in foreign content it is no block.
  */
 const html = fc
   .array(fc.oneof(plainText, entity, tag, foreign, comment, removedBlock), { maxLength: 25 })
+  .filter((parts) => {
+    let foreignOpened = false;
+    for (const part of parts) {
+      if (opensForeign(part)) foreignOpened = true;
+      else if (foreignOpened && selfClosedBlock(part)) return false;
+    }
+    return true;
+  })
   .map((parts) => parts.join(''));
 
 /** Any of that with soup in any tag, so a tag may end early, late, or take the rest. */

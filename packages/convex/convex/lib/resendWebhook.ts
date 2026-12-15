@@ -90,7 +90,13 @@ const MAX_EVENT_VALUE = 2_048;
 export type InboundEmailEvent = {
   type: 'email.received';
   emailId: string;
-  /** The `from` value as the provider gave it (`Name <a@b>` or bare); `''` when it gave none. */
+  /**
+   * The `from` value as the provider gave it; `''` when it gave none. Resend documents it as the bare
+   * address ("For received events, this is the bare email address only",
+   * https://resend.com/docs/webhooks/emails/received, read 2026-12-14), and the first live delivery
+   * agreed; a display-form value (`Name <a@b>`) is read the same way, in case one ever arrives. The
+   * sender's name is taken at the fetch, from the email's `From` header (`lib/supportInbound`).
+   */
   from: string;
   /** Every `to`, `cc` and `received_for` value, in that order, at most {@link MAX_EVENT_RECIPIENTS}. */
   recipients: string[];

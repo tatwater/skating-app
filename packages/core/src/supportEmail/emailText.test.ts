@@ -284,6 +284,26 @@ describe('emailText: svg and math, as a browser ends them', () => {
     expect(emailText('<svg><desc><style/>x</desc><p>y')).toBe('');
   });
 
+  it('shows what follows a self-closed style in svg once a breakout ends the svg, as a browser does', () => {
+    // A browser: `<svg><style/>` is an empty SVG element, `<b/>` ends the svg, and `QZJX` is the
+    // bold text of the body; the `</style>` after it is a stray end tag and ignored. (The case a
+    // property found when its generator called that `<style />` a removed block.)
+    expect(emailText('<svg a=b><style /><b/>QZJX</style>')).toBe('QZJX');
+    // Without the breakout the text is the svg's own, which a browser doesn't draw.
+    expect(emailText('<svg a=b><style />QZJX</style>')).toBe('');
+    // And in HTML the same `<style />` is raw text to its close.
+    expect(emailText('<style /><b/>QZJX</style>')).toBe('');
+  });
+
+  it('hides a self-closed block again once its svg or math has closed, as a browser does', () => {
+    // After `</svg>` a browser is back in HTML, where `<style />` is raw text to its close. The
+    // hidden-block property's generator doesn't make these: once an svg or math opens, it drops
+    // any self-closed block after it rather than track when the svg ends.
+    expect(emailText('<svg></svg><style />QZJX</style>after')).toBe('after');
+    expect(emailText('<math></math><title/>QZJX</title>x')).toBe('x');
+    expect(emailText('<svg><g>s</g></svg><script />QZJX</script>y')).toBe('y');
+  });
+
   it('ends them at `</p>` and `</br>` too, as a browser does', () => {
     expect(emailText('<p><svg>hidden</p>a')).toBe('a');
     expect(emailText('<math>m</br>b')).toBe('b');

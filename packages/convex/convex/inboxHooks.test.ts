@@ -454,7 +454,12 @@ describe('drawn bodies, merges and tickets', () => {
     const a = await person(t, 'a');
     const admin = await person(t, 'admin', 'admin');
     const ticketId = await a.as.mutation(api.support.create, { category: 'account', body: 'help' });
-    expect((await inbox(t)).counts).toEqual({ 'open:support': 1, 'open:support:account': 1 });
+    // Never replied to: it waits on staff, counted beside the lane's open count.
+    expect((await inbox(t)).counts).toEqual({
+      'open:support': 1,
+      'open:support:account': 1,
+      'waiting:support': 1,
+    });
     await admin.as.mutation(api.support.resolve, { ticketId });
     const after = await inbox(t);
     expect(after.decided).toEqual(['resolved']);

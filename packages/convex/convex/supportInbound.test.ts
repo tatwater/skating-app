@@ -33,6 +33,7 @@ import {
   INBOUND_TOO_LARGE_BODY,
   inboundJitterMs,
   isThreadToken,
+  MAX_EMAIL_NAME_LENGTH,
   MAX_SUPPORT_BODY_LENGTH,
   replyAddressFor,
   threadHeaders,
@@ -44,6 +45,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { api, internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
 import { RESEND_PROVIDER } from './lib/apiMeter';
+import { touchTicketItem } from './lib/inboxItems';
 import { profileEmailFields } from './lib/profileEmail';
 import {
   arrivedBefore,
@@ -57,6 +59,7 @@ import {
   inboundWithOutcomeSince,
 } from './lib/supportLookups';
 import { inboundSenders } from './lib/supportThread';
+import { newAnswerAt as newAnswerAtOf, repliedAt as repliedAtOf } from './lib/supportWaiting';
 import { undoState } from './lib/undo';
 import { INBOUND_REOPEN_NO_UNDO } from './lib/undoHandlersSupport';
 import schema from './schema';
@@ -114,7 +117,7 @@ type Answer = () => Response;
 const answers = new Map<string, Answer[]>();
 /** Every receiving-API call: its id and the key it carried. */
 const fetches: { id: string; auth: string | null }[] = [];
-type Mail = { to: string; subject: string; text: string };
+type Mail = { to: string; subject: string; text: string; html: string };
 const mailed: Mail[] = [];
 let clerkAddresses: Record<string, string> = {};
 
@@ -174,9 +177,15 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-/** What the receiving API answers for an email, with sensible defaults. */
+/**
+ * What the receiving API answers for an email, with sensible defaults — in the shape Resend documents
+ * (https://resend.com/docs/api-reference/emails/retrieve-received-email): `from` is the sender's
+ * `From` as their mail program wrote it, which the answer carries in `headers.from`, with the bare
+ * address alone at the top level. `topFrom` sets the top-level value outright.
+ */
 type Received = {
   from?: string | null;
+  topFrom?: string | null;
   subject?: string | null;
   text?: string | null;
   html?: string | null;
@@ -186,20 +195,29 @@ type Received = {
   attachments?: Record<string, unknown>[];
 };
 function answerWith(id: string, r: Received = {}, extra: Answer[] = []) {
+  const from = r.from === undefined ? 'Sam Skater <sam@example.test>' : r.from;
   const json = {
     object: 'email',
     id,
     to: [SUPPORT],
-    from: r.from === undefined ? 'Sam Skater <sam@example.test>' : r.from,
+    from: r.topFrom !== undefined ? r.topFrom : from === null ? null : bareOf(from),
     subject: r.subject === undefined ? 'Help with my account' : r.subject,
     text: r.text === undefined ? 'The map will not load for me.' : r.text,
     html: r.html ?? null,
-    headers: r.headers ?? {},
+    headers: { ...(from !== null ? { from } : {}), ...r.headers },
     message_id: r.message_id === undefined ? `<${id}@mail.example.test>` : r.message_id,
     authentication: { spf: 'pass', dkim: 'pass', dmarc: r.dmarc ?? 'pass' },
     attachments: r.attachments ?? [],
   };
   answers.set(id, [...extra, () => Response.json(json)]);
+}
+
+/**
+ * The bare address in a `From` value (`Sam <sam@x.test>` → `sam@x.test`), as Resend puts it in the
+ * webhook's and the answer's top-level `from`; a value with no angle brackets is already bare.
+ */
+function bareOf(from: string): string {
+  return /<([^<>]*)>\s*$/u.exec(from)?.[1] ?? from;
 }
 
 /** A delivery signed the way Svix signs, as Resend sends it. */
@@ -231,7 +249,7 @@ const eventOf = (e: Event) => ({
   data: {
     email_id: e.emailId,
     created_at: new Date(NOW).toISOString(),
-    from: e.from ?? 'Sam Skater <sam@example.test>',
+    from: bareOf(e.from ?? 'Sam Skater <sam@example.test>'),
     to: e.to ?? [SUPPORT],
     cc: e.cc ?? [],
     bcc: [],
@@ -588,10 +606,35 @@ describe('a new ticket', () => {
     await runDue(t, Date.now());
     const lane = mailed.filter((m) => m.subject.includes('new in Support'));
     expect(lane).toHaveLength(1);
-    expect(lane[0]?.text).not.toContain('Hello there');
+    // Its excerpt, quoted (D441): cut at the excerpt's cap, never the sender's name or address.
+    expect(lane[0]?.text).toContain('Other · by email');
+    expect(lane[0]?.text).toContain('> Hello there. Hello there.');
+    expect(lane[0]?.text).toContain('Hello there.…');
     expect(lane[0]?.text).not.toContain('Sam');
+    expect(lane[0]?.text).not.toContain('@');
     // The key was the inbound placeholder, never the sending key.
     expect(fetches.map((f) => f.auth)).toEqual([`Bearer ${PLACEHOLDER_KEY}`]);
+  });
+
+  test('a spam-shaped email’s excerpt in the lane email has its links and addresses replaced', async () => {
+    const t = await world();
+    await opened(t, 'Prize Desk <win@prizes.example>', {
+      subject: 'You won',
+      text: 'CLAIM NOW at https://prizes.example/claim or www.prizes.example, bit.ly/x9 and ｐｒｉｚｅ．ｃｏｍ \u202ereversed\u202c — write to win@prizes.example',
+    });
+    await runDue(t, Date.now());
+    const lane = mailed.filter((m) => m.subject.includes('new in Support'));
+    expect(lane).toHaveLength(1);
+    for (const part of [lane[0]?.text ?? '', lane[0]?.html ?? '']) {
+      expect(part).toContain(
+        'CLAIM NOW at [link] or [link] [link] and [link] reversed — write to [address]',
+      );
+      expect(part).not.toContain('prizes');
+      expect(part).not.toContain('bit.ly');
+      expect(part).not.toContain('\u202e');
+    }
+    expect(lane[0]?.html).toContain('<blockquote');
+    expect(lane[0]?.text).not.toContain('Prize Desk');
   });
 
   test('HTML-only mail is filed as text; a display name is kept only when it is the ledger’s own sender', async () => {
@@ -656,6 +699,83 @@ describe('a new ticket', () => {
       fromName: 'Sam Header',
       subject: 'From the header',
       emailMessageId: '<hdr@x.test>',
+    });
+  });
+
+  test('a subject read from the header is decoded first; one that cannot be read is no subject', async () => {
+    const subjectOf = async (header: string, subject: string | null = null) => {
+      const t = await world();
+      const { ticket } = await opened(t, 'sam@example.test', {
+        subject,
+        headers: { subject: header },
+      });
+      return ticket.subject;
+    };
+    expect(await subjectOf('=?UTF-8?B?TGFrZSBNb3JleSDinYQ=?=')).toBe('Lake Morey \u2744');
+    expect(await subjectOf('=?UTF-8?Q?Gl=C3=AB_report?=')).toBe('Gl\u00eb report');
+    expect(await subjectOf('=?koi8-r?B?8NLJ18XU?=')).toBeUndefined();
+    expect(await subjectOf('=?UTF-8?Q?a=E2=80=AE?=')).toBe('a');
+    // The email's own subject is text already, and wins: it is not decoded again.
+    expect(await subjectOf('=?UTF-8?B?eA==?=', 'Literal =?x?Q?y?= text')).toBe(
+      'Literal =?x?Q?y?= text',
+    );
+  });
+
+  describe('the sender’s name, in the shape Resend documents (bare top-level `from`, the name in `headers.from`)', () => {
+    const nameOf = async (r: Received, from = 'sam@example.test') => {
+      const t = await world();
+      const { ticket } = await opened(t, from, r);
+      return ticket.fromName;
+    };
+
+    test('is read from the header, the top-level address being bare', async () => {
+      expect(await nameOf({ from: 'Sam Skater <Sam@Example.test>' })).toBe('Sam Skater');
+      expect(await nameOf({ from: '"Lee, Sam" <sam@example.test>' })).toBe('Lee, Sam');
+    });
+
+    test('is no name when the header’s address is not the ledger’s sender', async () => {
+      expect(
+        await nameOf({ topFrom: 'sam@example.test', headers: { from: 'Pat <pat@example.test>' } }),
+      ).toBeUndefined();
+    });
+
+    test('uses a repeated header’s first value', async () => {
+      expect(
+        await nameOf({
+          headers: { from: ['Sam First <sam@example.test>', 'Sam Second <sam@example.test>'] },
+        }),
+      ).toBe('Sam First');
+    });
+
+    test('falls back to a top-level value that carries one, when the header has none', async () => {
+      expect(
+        await nameOf({
+          topFrom: 'Sam Top <sam@example.test>',
+          headers: { from: 'sam@example.test' },
+        }),
+      ).toBe('Sam Top');
+    });
+
+    test('is decoded from RFC 2047 words, and judged after decoding', async () => {
+      expect(await nameOf({ from: '=?UTF-8?B?U8OkbSBTa2F0ZXI=?= <sam@example.test>' })).toBe(
+        'Säm Skater',
+      );
+      expect(
+        await nameOf({ from: '=?UTF-8?Q?S=C3=A4m?= =?UTF-8?Q?_Skater?= <sam@example.test>' }),
+      ).toBe('Säm Skater');
+      // An encoded at sign is no name; an encoded bidi override is removed; an unknown charset is none.
+      expect(
+        await nameOf({ from: '=?UTF-8?Q?support=40skate.report?= <sam@example.test>' }),
+      ).toBeUndefined();
+      expect(await nameOf({ from: '=?UTF-8?Q?Sam=E2=80=AELee?= <sam@example.test>' })).toBe(
+        'SamLee',
+      );
+      expect(await nameOf({ from: '=?KOI8-R?Q?abc?= <sam@example.test>' })).toBeUndefined();
+    });
+
+    test('is capped at the name’s length', async () => {
+      const name = await nameOf({ from: `${'n'.repeat(500)} <sam@example.test>` });
+      expect(name).toBe('n'.repeat(MAX_EMAIL_NAME_LENGTH));
     });
   });
 
@@ -2659,5 +2779,216 @@ describe('an answer is read from when it arrived, not when it was filed', () => 
     expect(bundle.supportTickets[0]?.answers).toEqual([
       { body: 'Trying now', receivedAt: putOff.receivedAt },
     ]);
+  });
+});
+
+// ── What an answer does to the Inbox ─────────────────────────────────────────────────────────────
+
+describe('a person’s answer stamps its ticket’s Inbox item', () => {
+  const BOUNCE = { headers: { 'content-type': 'multipart/report; report-type=delivery-status' } };
+  const AUTO = { headers: { 'x-autoreply': 'yes' } };
+  const admin = (t: T) => t.withIdentity({ subject: 'user_admin' });
+  const itemOf = async (t: T, ticketId: Id<'supportTickets'>) =>
+    (await t.run((ctx) =>
+      ctx.db
+        .query('inboxItems')
+        .withIndex('by_key', (q) => q.eq('key', `ticket:${ticketId}`))
+        .first(),
+    )) as Doc<'inboxItems'>;
+  const ticketOf = async (t: T, ticketId: Id<'supportTickets'>) =>
+    (await t.run((ctx) => ctx.db.get(ticketId))) as Doc<'supportTickets'>;
+  const supportCounts = (t: T) =>
+    t.run(async (ctx) =>
+      Object.fromEntries(
+        (await ctx.db.query('inboxCounts').collect())
+          .filter((c) => c.key.includes('support') && c.count !== 0)
+          .map((c) => [c.key, c.count]),
+      ),
+    );
+  /** What the stamp must never move. */
+  const fixed = (i: Doc<'inboxItems'>) => ({
+    status: i.status,
+    filedAt: i.filedAt,
+    rankKey: i.rankKey,
+    memberCount: i.memberCount,
+    facet: i.facet,
+  });
+  /** The clock moved on, so an arrival is distinguishable from what came before it. */
+  const later = (ms = 10 * MIN) => vi.setSystemTime(Date.now() + ms);
+  /** A staff reply written, its window run, and its send run. */
+  const sentReply = async (t: T, ticketId: Id<'supportTickets'>, body = 'Thanks, looking now') => {
+    const out = await admin(t).mutation(api.support.reply, { ticketId, body });
+    vi.setSystemTime(Math.max(Date.now(), out.sendAfter + 1));
+    await t.action(internal.support.sendReply, { messageId: out.messageId });
+    const row = (await t.run((ctx) => ctx.db.get(out.messageId))) as Doc<'supportMessages'>;
+    expect(row.status).toBe('sent');
+    return row;
+  };
+
+  test('a token answer and a chain answer on an open ticket each move only lastActivityAt, to the arrival', async () => {
+    const t = await world();
+    const { ticket, token } = await opened(t);
+    const before = await itemOf(t, ticket._id);
+    const counts = await supportCounts(t);
+    expect(counts).toMatchObject({ 'open:support': 1 });
+
+    later();
+    const byToken = await email(t, { to: toToken(token) });
+    expect(byToken).toMatchObject({ outcome: 'threaded', ticketId: ticket._id });
+    const afterToken = await itemOf(t, ticket._id);
+    expect(byToken.receivedAt).toBeGreaterThan(before.lastActivityAt);
+    expect(afterToken.lastActivityAt).toBe(byToken.receivedAt);
+    expect(fixed(afterToken)).toEqual(fixed(before));
+    expect((await ticketOf(t, ticket._id)).lastInboundAt).toBe(byToken.receivedAt);
+
+    later();
+    const byChain = await email(
+      t,
+      {},
+      { headers: { 'in-reply-to': ticket.emailMessageId as string } },
+    );
+    expect(byChain).toMatchObject({ outcome: 'threaded', ticketId: ticket._id });
+    expect((await messagesOf(t, ticket._id)).at(-1)?.via).toBe('chain');
+    const afterChain = await itemOf(t, ticket._id);
+    expect(afterChain.lastActivityAt).toBe(byChain.receivedAt);
+    expect(fixed(afterChain)).toEqual(fixed(before));
+    expect(await supportCounts(t)).toEqual(counts);
+    expect((await ticketOf(t, ticket._id)).lastInboundAt).toBe(byChain.receivedAt);
+  });
+
+  test('an auto-reply that joins moves nothing; a bounce is activity on the item, and no answer', async () => {
+    const t = await world();
+    const { ticket, token } = await opened(t);
+    const before = await itemOf(t, ticket._id);
+    later();
+    const auto = await email(t, { to: toToken(token) }, AUTO);
+    expect(auto.outcome).toBe('threaded');
+    expect((await messagesOf(t, ticket._id)).at(-1)?.automated).toBe('autoReply');
+    expect(await itemOf(t, ticket._id)).toEqual(before);
+    expect((await ticketOf(t, ticket._id)).lastInboundAt).toBeUndefined();
+
+    later();
+    const bounce = await email(t, { to: toToken(token) }, BOUNCE);
+    expect((await messagesOf(t, ticket._id)).at(-1)?.automated).toBe('bounce');
+    const item = await itemOf(t, ticket._id);
+    expect(item.lastActivityAt).toBe(bounce.receivedAt);
+    expect(fixed(item)).toEqual(fixed(before));
+    expect((await ticketOf(t, ticket._id)).lastInboundAt).toBeUndefined();
+  });
+
+  test('an answer that reopens a resolved ticket stamps the reopened item with its arrival', async () => {
+    const t = await world();
+    const { ticket, token } = await opened(t);
+    later();
+    await admin(t).mutation(api.support.resolve, { ticketId: ticket._id });
+    const decided = await itemOf(t, ticket._id);
+    expect(decided.status).toBe('decided');
+    later();
+    const answer = await email(t, { to: toToken(token) }, { text: 'It broke again' });
+    expect(answer.outcome).toBe('threaded');
+    const item = await itemOf(t, ticket._id);
+    expect(item.status).toBe('open');
+    expect(item.reopenedAt).toBeDefined();
+    expect(item.lastActivityAt).toBe(answer.receivedAt);
+    expect(item.lastActivityAt).toBeGreaterThan(decided.lastActivityAt);
+    expect(item.filedAt).toBe(decided.filedAt);
+    expect(item.rankKey).toBe(decided.rankKey);
+  });
+
+  test('the list and the item say a person answered since the newest sent reply, or that the reply is the last word', async () => {
+    vi.stubEnv('SUPPORT_FROM_EMAIL', 'Gli Support <support@skate.report>');
+    const t = await world();
+    const { ticket, token } = await opened(t);
+    const rowOf = async () => {
+      const page = await admin(t).query(api.inbox.listPage, { lane: 'support' });
+      const row = page.rows.find((r) => r.kind === 'ticket' && r.itemId === item._id);
+      if (row?.kind !== 'ticket') throw new Error('no ticket row');
+      const view = await admin(t).query(api.inbox.item, { ref: `ticket:${ticket._id}` });
+      if (view.item?.kind !== 'ticket') throw new Error('not a ticket');
+      expect(view.item.ticket.newAnswerAt).toBe(row.newAnswerAt);
+      expect(view.item.ticket.repliedAt).toBe(row.repliedAt);
+      return { newAnswerAt: row.newAnswerAt, repliedAt: row.repliedAt };
+    };
+    const item = await itemOf(t, ticket._id);
+    // The email that opened the ticket is no answer, and nobody has replied: neither.
+    expect(await rowOf()).toEqual({ newAnswerAt: null, repliedAt: null });
+
+    // A second email before any reply: the ticket still waits as never answered, and shows neither.
+    later();
+    await email(t, { to: toToken(token) }, { text: 'Forgot to say: on Android' });
+    expect(await rowOf()).toEqual({ newAnswerAt: null, repliedAt: null });
+
+    later();
+    const reply = await sentReply(t, ticket._id);
+    expect(await rowOf()).toEqual({ newAnswerAt: null, repliedAt: reply.createdAt });
+    // An auto-reply to that reply is no answer either.
+    later();
+    await email(t, { to: toToken(token) }, AUTO);
+    expect(await rowOf()).toEqual({ newAnswerAt: null, repliedAt: reply.createdAt });
+
+    later();
+    const second = await email(t, { to: toToken(token) }, { text: 'Still blank' });
+    expect(await rowOf()).toEqual({ newAnswerAt: second.receivedAt, repliedAt: null });
+  });
+
+  test('the stamp only ever moves forward, and a ticket with no item yet is left for its refresh', async () => {
+    const t = await world();
+    const { ticket } = await opened(t);
+    const before = await itemOf(t, ticket._id);
+    await t.run((ctx) => touchTicketItem(ctx, ticket._id, before.lastActivityAt - MIN));
+    expect(await itemOf(t, ticket._id)).toEqual(before);
+    await t.run(async (ctx) => {
+      for (const m of await ctx.db.query('inboxItemMembers').collect()) await ctx.db.delete(m._id);
+      await touchTicketItem(ctx, ticket._id, Date.now() + MIN);
+    });
+    expect(await itemOf(t, ticket._id)).toEqual(before);
+  });
+
+  test('for any run of answers, replies, resolves and reopens, lastActivityAt never moves back, and the list reads the newest answer only once it follows the newest sent reply', async () => {
+    vi.stubEnv('SUPPORT_FROM_EMAIL', 'Gli Support <support@skate.report>');
+    const op = fc.constantFrom('token', 'chain', 'auto', 'bounce', 'reply', 'resolve', 'reopen');
+    await fc.assert(
+      fc.asyncProperty(fc.array(op, { minLength: 1, maxLength: 7 }), async (ops) => {
+        vi.setSystemTime(NOW);
+        answers.clear();
+        const t = await world();
+        const { ticket, token } = await opened(t);
+        let last = (await itemOf(t, ticket._id)).lastActivityAt;
+        let answeredAt: number | null = null;
+        let writtenAt: number | null = null;
+        for (const o of ops) {
+          later(MIN);
+          const status = (await ticketOf(t, ticket._id)).status;
+          if (o === 'token') answeredAt = (await email(t, { to: toToken(token) })).receivedAt;
+          else if (o === 'chain') {
+            const row = await email(
+              t,
+              {},
+              { headers: { 'in-reply-to': ticket.emailMessageId as string } },
+            );
+            answeredAt = row.receivedAt;
+          } else if (o === 'auto') await email(t, { to: toToken(token) }, AUTO);
+          else if (o === 'bounce') await email(t, { to: toToken(token) }, BOUNCE);
+          else if (o === 'reply' && status !== 'resolved') {
+            writtenAt = (await sentReply(t, ticket._id)).createdAt;
+          } else if (o === 'resolve' && status !== 'resolved') {
+            await admin(t).mutation(api.support.resolve, { ticketId: ticket._id });
+          } else if (o === 'reopen' && status === 'resolved') {
+            await admin(t).mutation(api.support.reopen, { ticketId: ticket._id });
+          }
+          const now = (await itemOf(t, ticket._id)).lastActivityAt;
+          expect(now).toBeGreaterThanOrEqual(last);
+          if (o === 'token' || o === 'chain')
+            expect(now).toBeGreaterThanOrEqual(answeredAt as number);
+          last = now;
+          // Here an answer is filed as it arrives, so the two clocks agree.
+          const back = answeredAt !== null && writtenAt !== null && writtenAt < answeredAt;
+          const stored = await ticketOf(t, ticket._id);
+          expect(newAnswerAtOf(stored)).toBe(back ? answeredAt : null);
+          expect(repliedAtOf(stored)).toBe(writtenAt !== null && !back ? writtenAt : null);
+        }
+      }),
+      { numRuns: 12 },
+    );
   });
 });

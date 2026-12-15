@@ -74,6 +74,7 @@ import {
   supportSendability,
   TICKET_GONE_REFUSAL,
 } from './lib/supportThread';
+import { replyStamp } from './lib/supportWaiting';
 import { removeNoteImpl, reopenTicketImpl, resolveTicketImpl } from './lib/supportWrites';
 import { runUndo, undoRowOf } from './lib/undo';
 import { literals, supportContext } from './lib/validators';
@@ -203,6 +204,7 @@ export const create = mutation({
       ticketId,
       category,
       createdAt: now,
+      origin: 'member',
       from: profile ? `From @${profile.username}` : 'From a signed-in user with no profile row yet',
       body: trimmed,
     });
@@ -678,7 +680,11 @@ function claimAnswerable(
 
 /**
  * The claimed reply went: `sent`, stamped when the provider took it — with where an app ticket's
- * answerable reply went (`recipient`, B06), recorded as `recipientEmail`.
+ * answerable reply went (`recipient`, B06), recorded as `recipientEmail` — and its ticket's
+ * `lastReplyWrittenAt` moved to when it was written (its `createdAt`), so an answer filed before then
+ * no longer reads as waiting on staff (`lib/supportWaiting`). The ticket's item and the lane's
+ * waiting count follow in this transaction. The only place a reply becomes `sent`, so a failed,
+ * canceled or removed reply never counts.
  */
 export const replySent = internalMutation({
   args: {
@@ -697,6 +703,12 @@ export const replySent = internalMutation({
       failedWhy: undefined,
       ...(key !== null ? recipientFields(message, key, now) : {}),
     });
+    const ticket = await ctx.db.get(message.ticketId);
+    const stamp = ticket !== null ? replyStamp(ticket, message.createdAt) : null;
+    if (ticket !== null && stamp !== null) {
+      await ctx.db.patch(ticket._id, stamp);
+      await fileMember(ctx, ticketSource(ticket._id), { now });
+    }
   },
 });
 

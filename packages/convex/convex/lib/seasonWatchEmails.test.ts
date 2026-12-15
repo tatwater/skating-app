@@ -293,6 +293,18 @@ describe('emailBlocks', () => {
     expect(renderBlocksText([{ kind: 'plain', text: words }])).toBe(words);
   });
 
+  it('a quote block is a stranger’s words drawn as a quotation: escaped, unformatted, ruled or `> `-led', () => {
+    const words = 'It says **closed** <b>here</b>\nand `thin` & there';
+    const html = renderBlocksHtml([{ kind: 'quote', text: words }]);
+    expect(html).toMatch(/^<blockquote style="[^"]*border-left:3px solid[^"]*">/);
+    expect(html).toContain('It says **closed** &lt;b&gt;here&lt;/b&gt;\nand `thin` &amp; there');
+    expect(html).not.toContain('<strong>');
+    expect(html).not.toContain('<code');
+    expect(renderBlocksText([{ kind: 'quote', text: words }])).toBe(
+      '> It says **closed** <b>here</b>\n> and `thin` & there',
+    );
+  });
+
   it('pads text columns to the widest cell, and never pads the last', () => {
     expect(
       renderTableText(

@@ -12,7 +12,8 @@
   "scripts": {
     "check-types": "tsc --noEmit",
     "test": "vitest run --coverage",
-    "test:watch": "vitest"
+    "test:watch": "vitest",
+    "tlds:generate": "node src/supportEmail/topLevelDomains.generate.mjs"
   },
   "devDependencies": {
     "@types/node": "^26.6.6",

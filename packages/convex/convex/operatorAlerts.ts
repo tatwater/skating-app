@@ -31,7 +31,7 @@ import {
   internalQuery,
 } from './_generated/server';
 import { clerkEmailForSubject } from './lib/clerkEmail';
-import { emailBlock, renderBlocksHtml, renderBlocksText } from './lib/emailBlocks';
+import { emailBlock, staffMailBody } from './lib/emailBlocks';
 import { escapeHtml, sendEmail } from './lib/resend';
 import { isSeedProfile } from './lib/seedPeople';
 import { closeSupportWindowImpl } from './lib/supportDigest';
@@ -228,8 +228,9 @@ export const staffSubjects = internalQuery({
  * ## Blocks, and who
  *
  * `blocks` (A06i) carries headings, lists and tables, rendered once to HTML and once to aligned
- * plain text (`lib/emailBlocks`); `lines` stays for a caller with only paragraphs, drawn verbatim
- * (escaped, never formatted) because a safety ticket's excerpt is a stranger's words. `roles` narrows
+ * plain text (`lib/emailBlocks`), and a ticket's excerpt as a `quote` block (D441), a stranger's
+ * words escaped and drawn as a quotation; `lines` stays for a caller with only paragraphs, drawn
+ * verbatim (escaped, never formatted). `roles` narrows
  * the list — the live imagery job's alerts go to admins only (founder, 2026-10-06), since only an
  * admin can act on a Fly or R2 credential.
  *
@@ -267,16 +268,11 @@ export const broadcastToStaff = internalAction({
     const base = process.env.WEB_APP_URL ?? '';
     const link = `${base}${deepLinkPath}`;
     const content = [
-      // Lines go verbatim, as `send` has always drawn them: a safety ticket's excerpt is a skater's.
+      // Lines go verbatim, as `send` has always drawn them: escaped, never formatted.
       ...(lines ?? []).map((text) => ({ kind: 'plain' as const, text })),
       ...(blocks ?? []),
     ];
-    const html = `<div style="font-family:system-ui,sans-serif;max-width:560px">
-      <h2 style="margin:0 0 12px">${escapeHtml(heading)}</h2>
-      ${renderBlocksHtml(content)}
-      <p style="margin:16px 0 0"><a href="${escapeHtml(link)}" style="color:#0b69ff">Open in /admin →</a></p>
-    </div>`;
-    const text = `${heading}\n\n${renderBlocksText(content)}\n\nOpen: ${link}`;
+    const { html, text } = staffMailBody(heading, content, link);
 
     let sent = 0;
     let skipped = 0;

@@ -176,5 +176,8 @@ export function ticketRowOf(item: TicketItem, snippet: string): InboxRowView {
             fromName: item.ticket.email.fromName?.trim() || null,
             fromEmail: item.ticket.email.fromEmail,
           },
+    // Read nullish: a backend a deploy behind serves neither.
+    newAnswerAt: item.ticket.newAnswerAt ?? null,
+    repliedAt: item.ticket.repliedAt ?? null,
   } as InboxRowView;
 }

@@ -21,6 +21,7 @@ import { KEYS_PASS_THROUGH } from '@/lib/keys';
 import { useLoadAhead } from '@/lib/loadAhead';
 import { cn } from '@/lib/utils';
 import { withPinned } from '../../bodies/virtualRows';
+import { clock, weekdayDayMonth } from '../../shell/timeWords';
 import { EmailSenderLine } from '../blocks/EmailSender';
 import {
   allOf,
@@ -624,6 +625,24 @@ function InboxRow({
               {row.sub}
             </span>
           )
+        )}
+        {row.thread !== null && (
+          // An open ticket's thread, in words (never a pill): an answer staff haven't replied to
+          // in the warn ink, staff's reply as the last word in the quiet one. The instant on hover,
+          // in the viewer's zone.
+          <span
+            data-slot="inbox-row-thread"
+            data-kind={row.thread.kind}
+            title={`${weekdayDayMonth(row.thread.at)}, ${clock(row.thread.at)}`}
+            className={cn(
+              'mt-(--space-0_5) block min-w-0 truncate text-assist leading-list',
+              row.thread.kind === 'answer'
+                ? 'font-medium text-warn'
+                : 'text-fg3 in-data-selected:text-fg2',
+            )}
+          >
+            {row.thread.text}
+          </span>
         )}
       </span>
       <span

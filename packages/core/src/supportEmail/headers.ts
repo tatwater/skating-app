@@ -8,6 +8,7 @@
 
 import { MAX_EMAIL_REFERENCES, MAX_EMAIL_SUBJECT_LENGTH, MAX_MESSAGE_ID_LENGTH } from '../textCaps';
 import { cutUnits } from './cut';
+import { decodeEncodedWords } from './encodedWords';
 
 /** Line breaks and tabs: whitespace to a reader, so they become a space before anything is removed. */
 const WHITESPACE_CONTROLS = /[\t\n\v\f\r\u0085\u2028\u2029]/g;
@@ -40,6 +41,19 @@ export function cleanHeaderText(s: string, max: number): string {
 /** A subject line, clean and within {@link MAX_EMAIL_SUBJECT_LENGTH}. */
 export function cleanSubject(raw: string): string {
   return cleanHeaderText(raw, MAX_EMAIL_SUBJECT_LENGTH);
+}
+
+/**
+ * A raw `Subject` header's value as a subject line: its encoded words decoded
+ * ({@link decodeEncodedWords}) and then cleaned like any subject ({@link cleanSubject}). A value
+ * with a word that can't be read is no subject at all (the empty string), never a half-decoded one.
+ * For the header itself, read when the email's own `subject` field is missing; that field is already
+ * text.
+ */
+export function headerSubject(raw: string): string {
+  if (typeof raw !== 'string') return '';
+  const decoded = decodeEncodedWords(raw);
+  return decoded === null ? '' : cleanSubject(decoded);
 }
 
 /** Every leading `Re:`, however cased and however often repeated (`RE: re :Re:`). */

@@ -4,8 +4,8 @@
 > 2026-12-14** (§12.1, which wins wherever an older line in this doc disagrees); what the
 > interrogation found before the build is §12.3, and his second round of answers is in §12.1. The
 > decisions are minted in the first PR, B06-1, as **D428–D439** (§11); **D440** is B06-2's model
-> ruling, and D441 is held for this phase. What the builds found is §12.4, and the slicing as built
-> is §15. The roadmap entry is in `07-roadmap.md` (pasted from §13 by #246).
+> ruling, and **D441** (2026-12-14) lets a staff alert quote a short, cleaned excerpt. What the
+> builds found is §12.4, and the slicing as built is §15. The roadmap entry is in `07-roadmap.md` (pasted from §13 by #246).
 >
 > **The brief** (founder, 2026-12-13): every support contact lands in one place, the Support lane of
 > the staff Inbox, handled by every staff member, so nothing goes to a personal mailbox. Three doors
@@ -151,6 +151,8 @@ Every new field is optional, so this is a widen with **no backfill and no narrow
 | `emailMessageId`, `emailReferences` | The opening email's `Message-ID` and the chain of ids seen on the ticket (at most ten), each at most 255 characters; a longer id is not stored (D440). |
 | `strayToken` | The email carried this deployment's token tag but no ticket was found for it: "Sent to a conversation we no longer have" (§5.3). |
 | `inboundCount` | How many emails the ticket holds, its opening one included; the per-ticket total cap reads it (§6.2). |
+| `lastInboundAt`, `lastInboundFiledAt` | *Since the first live delivery:* a person's newest emailed answer — never an auto-reply, a bounce or the opening email — as when it arrived (its ledger row's `receivedAt`, the time staff are shown) and when it was filed onto the ticket (its message's `createdAt`, the time "waiting" is judged by). Each the newest, never moved back (§12.4). |
+| `lastReplyWrittenAt` | *Since the first live delivery:* when the newest staff reply that was **sent** had been written (its `createdAt`, not its `sentAt`). A failed, canceled or removed reply never counts. With the two above, whether the ticket waits on staff (`lib/supportWaiting`, §12.4). |
 
 *Changed in B06-2 (D440):* the ticket row stays app-sized. An emailed ticket's `body` is an opening
 excerpt, the new words cut to the app form's 5,000 characters; the email's full text, whether it was
@@ -248,6 +250,11 @@ depth can tell when a reopened ticket was waiting (§12.4).
 | `priorDecidedAt` | The decision instant that reopen cleared. Written with `reopenedAt` by the one writer (`lib/inboxItems`), and kept through a later decision. |
 
 Absent on an item never reopened since the fields existed, which reads as it did before. No index.
+
+*Since the first live delivery:* `waiting` (`true`, or absent), on an open ticket's item that waits
+on staff, written with the item's other facts by the same writer, and the `waiting:support` count in
+`inboxCounts` moved with it, beside `open:support` (§12.4). Absent: not waiting, decided, or not a
+ticket. No index: it is counted, never listed by.
 
 ---
 
@@ -456,8 +463,10 @@ blocked, but the reply box says "This looks like an automated sender" above the 
   token the ticket stores. A seeded ticket mints none.
 - `In-Reply-To` is the newest id in the ticket's stored chain (`emailReferences`, newest last), and
   `References` is the newest `MAX_EMAIL_REFERENCES` of it, built by core's `replyThreading`. A
-  reply's own `Message-ID` is not stored (§12.4), so a later reply threads under the person's mail,
-  not under ours.
+  reply's own `Message-ID` is not recorded when it is sent (§12.4). It reaches the chain only when
+  a person's answer names it in its own `References` (most mail programs do), and from then on a
+  later reply's `References` carries it too. The chain match never reads it: that match is by the
+  ledger, which holds only inbound mail's ids.
 - The email is built in `lib/supportThread.supportReplyEmail` with the footer as proposed. No
   `packages/email` template carries a support reply.
 - An app ticket's answerable reply records where it may have gone (`supportMessages.recipientEmail`,
@@ -668,15 +677,21 @@ bound what Resend counts.
 What the plan does about it:
 
 1. **Stop alerting per ticket, and tell every staff member** (D436, which amends D38's "every new
-   ticket"; §12 Q4). One email per hour at most for the Support lane, sent to every active
-   moderator and admin through the existing fan-out, which is new behavior: today only one address
-   hears. There is **no pending-count row**. The first non-safety ticket after a quiet hour sends at
-   once ("1 new in Support") and opens an hour's window; when the window ends, the tickets created
-   inside it are counted from `by_created_at`, and if there are any, one email carries the count
-   ("3 new in Support") and opens the next window. The email carries counts and a link, never a
-   ticket's text. **Safety tickets are mailed at once**, to every active moderator and admin as
-   well. Fake "Test-" people are never mailed (D287); a person's emailed answers do not alert. The
-   alert count is bounded by hours and staff, not by tickets.
+   ticket"; §12 Q4). One email per hour at most for the Support lane, sent to every active moderator
+   and admin through the existing fan-out, which is new behavior: today only one address hears.
+   There is **no pending-count row**. The first non-safety ticket after a quiet hour sends at once
+   ("1 new in Support") and opens an hour's window; when the window ends, the tickets created inside
+   it are counted from `by_created_at`, and if there are any, one email carries the count ("3 new in
+   Support") and opens the next window. The email carries counts and a link, and — since D441
+   (2026-12-14), amending D436's "never a ticket's text" — up to three tickets, the window's first
+   by filing time and the rest as "And N more.", each with its topic, "from a signed-in member" or
+   "by email" (lines that never carry a name or an address), and a quoted excerpt of at most 200
+   characters: the person's own words with links, addresses and numbers replaced, which may hold a
+   name they wrote. **Safety tickets are mailed at once**, to every active moderator and admin as
+   well, under the "From @username" line it has always led with, with the same one-ticket excerpt.
+   Fake "Test-" people are never mailed (D287); a person's emailed answers do not alert. The alert
+   count is bounded by hours and staff, not by tickets, and the excerpts add no read and no email:
+   they are cut from rows the email's mutation already holds.
 2. **No automatic replies** (§6.1).
 3. **A reading on the console.** The Cost Ledger already meters accepted sends (`meterResend`); the
    ledger table adds the day's inbound count beside it, so what the support address costs is one
@@ -841,6 +856,15 @@ An email from someone with no account brings personal data we have never held ab
 address, a display name, a subject, their words, and whatever their mail program quotes. Staff with
 the support read can see it. Resend holds its own copy for 30 days.
 
+**A copy outside Gli (D441, 2026-12-14).** The Support lane's staff email and a safety ticket's
+email quote up to 200 characters of a ticket's words, links, addresses and phone numbers replaced,
+into every staff member's mailbox (or the operator address). The lines we add carry no name and no
+address, but the excerpt is the person's own words and may hold a name they wrote; a safety email
+has always also led with its filer's username. That copy is outside Gli: the July erase, account deletion and
+an erase on request cannot reach it. The privacy notice (§10.4) and `docs/account-deletion.md`
+(§10.3) owe a line saying so, landing with the PR that carries the notice's final words; it is in
+the roadmap entry's Owed.
+
 ### §10.2 — Retention (ruled 2026-12-14, §12.1)
 
 **One rule for every ticket, whatever door it came through: support is cleared at the season
@@ -888,7 +912,9 @@ the notice cannot.
   (As built in B06-4: only an answer from the address the ticket's reply went to, and never an
   automated one. When the export's read is cut, its words now say the replies and "what you emailed
   back" may be missing.)
-- `docs/account-deletion.md` gains the emailed-ticket paragraph under *Support tickets*.
+- `docs/account-deletion.md` gains the emailed-ticket paragraph under *Support tickets*, and (D441) a
+  sentence that a staff alert may have quoted up to 200 characters of a ticket into staff mailboxes,
+  which the deletion does not reach.
 
 ### §10.4 — The privacy notice: exact wording
 
@@ -922,6 +948,12 @@ sliced, now B06-6) amends it, and re-pins the notice's hash (§3.5, §15).
 >   directly, because the sender line on an email isn't proof of who sent it — ask and we'll send a
 >   copy to the address it came from.
 
+*Editor's note (2026-12-14, D441):* the final notice also owes a sentence, in this list or under
+"Sharing with third parties", that staff are emailed a short excerpt of a new message (at most 200
+characters, links, addresses and phone numbers removed) and that the copy in their mailboxes isn't reached by the
+July clear-out or by deleting an account. The founder words it with the rest; it lands with the PR
+that carries the notice's final words.
+
 *Editor's note (2026-12-14, second round):* the suspension-or-ban sentence is draft wording for the
 hold in §10.2, which the notice promises from B06-2 (now B06-5) though the erase lands later; the
 export sentences are the founder's agreed wording (D439). He reviews the notice's words before
@@ -939,9 +971,9 @@ to them). A change to the notice alone asks nobody to re-accept (the notice's ow
 
 ## §11 — The decisions
 
-Minted in B06-1, 2026-12-14, as D428–D439 in `01-decisions.md`, and D440 in B06-2 (D441 is held
-for this phase). Each entry says which PR builds it, by the slicing it was written under; §15 is the
-slicing as built.
+Minted in B06-1, 2026-12-14, as D428–D439 in `01-decisions.md`, D440 in B06-2, and D441 the same
+day with the live fixes. Each entry says which PR builds it, by the slicing it was written under;
+§15 is the slicing as built.
 
 1. **D428 — Support has three doors and one lane.** The app form, the Feedback button and email
    all file `supportTickets`; a ticket has an `origin`, and channel and topic are separate fields.
@@ -977,6 +1009,13 @@ slicing as built.
     emailed ticket's `body` is an opening excerpt at the app's cap and the full email is its opening
     message; a person's email on a full thread opens a new ticket; every stored message id is at
     most 255 characters (§2.1, §6.2, §12.4).
+14. **D441 — A staff alert quotes a short, cleaned excerpt of each ticket it names** (amends D436's
+    "never a ticket's text"): up to three per lane email and one per safety email, each with its
+    topic and "from a signed-in member" or "by email", lines that never carry a name or an address
+    (a safety email keeps its "From @username" line); the excerpt is `staffExcerpt`'s, the person's
+    own words at most 200 characters long with links, addresses and numbers replaced, so it may
+    hold a name they wrote; its cost is a copy in staff mailboxes that no erase reaches, which
+    the notice and the deletion doc must say (§7, §10).
 
 ---
 
@@ -1412,11 +1451,18 @@ follow-up's webhook before its parent's, which splits the conversation in two (�
 
 Found while B06-4 was built:
 
-**A reply's own `Message-ID` is not stored.** Resend's docs (read 2026-12-14) don't say a
-`Message-ID` we set on a sent email is honored, and the send response returns only an id. So
-threading rests on the reply address and on `In-Reply-To` and `References` built from the person's
-own message ids (§5.1). A person who replies to an older reply still lands on the right ticket,
-by its token.
+**A reply's own `Message-ID` is not recorded when it is sent.** Resend's docs (read 2026-12-14)
+don't say a `Message-ID` we set on a sent email is honored, and the send response returns only an
+id. So threading rests on the reply address and on `In-Reply-To` and `References` built from the
+chain the ticket stores (§5.1). A person who replies to an older reply still lands on the right
+ticket, by its token. *Corrected after the first live delivery:* the id does reach the chain once a
+person answers. Ticket 1's `emailReferences` on dev holds our reply's id in the form the sending
+service gave it, picked up from the answer's `References` like any other id there, so the next
+reply's `References` names our mail as well as theirs. The chain is capped: at most
+`MAX_EMAIL_REFERENCES` (10) ids, each at most 255 characters (a longer one is not stored, D440).
+`mergeReferences` adds the new ids newest last, moves a repeat to the end, and keeps the newest ten,
+so at the cap the oldest id drops off. The chain match reads at most ten ids of the answer's own
+headers and looks each up in the ledger, so our id in the stored chain matches nothing.
 
 **The notice holds no ticket id, and is written once by where it is written.** A ticket id on the
 notice would link the account to the ticket, which is what D430 forbids. It isn't deduplicated by
@@ -1526,6 +1572,231 @@ the sections above say what is now true.
   (`supportMessages.emailAuth`).
 - **B06-7, housekeeping:** narrow `notificationPrefs.supportEmailReceived` to required once every
   deployment's `countUnfinished` reads zero.
+- **The last PR, with the founder: a bounce of our reply.** A bounce stamps the ticket item's
+  activity, but it does not make the ticket read as waiting or give its row a line, so a bounced
+  reply is only seen by opening the ticket. Whether it should count as waiting, or show its own row
+  line, is to be decided with the founder; no code for it in B06-5a.
+
+**What the first live delivery found, 2026-12-14.** The founder sent three emails from a Gmail
+account to `support+dev@skate.report`. All three were accepted, fetched once and filed within about
+0.3 s: two tickets, the second email joining the first by its `Message-ID` chain.
+
+- **The sender's name is in `headers.from`, not in `from`.** Both tickets were filed with an address
+  and no name. Resend's docs say so in as many words: the webhook's `from` is "the bare email address
+  only", and the display name "from the original `From:` header is preserved in `headers.from`"
+  (https://resend.com/docs/webhooks/emails/received); the received email's own top-level `from` is
+  bare too. The fetch read the top-level `from` first and never reached the header. It now reads the
+  name from `headers.from` first and the top-level `from` second, the first whose address is the
+  ledger's own sender (the rule as before), and decodes RFC 2047 encoded words before the name is
+  cleaned and judged, since the docs don't say whether `headers.from` arrives decoded and Gmail
+  encodes any name with an accent (`core/src/supportEmail/encodedWords.ts`). The tests' fixtures had
+  put a display name in the top-level `from`, a shape Resend never sends; they now use the
+  documented shape. **No backfill:** the two dev tickets stay nameless. A subject read from the
+  `Subject` header (only when the email's own `subject` field is missing; that field is text
+  already) goes through the same decoder before it is cleaned (`core` `headerSubject`), and one with
+  a word that can't be read is no subject at all. The console already draws a subject-less emailed
+  ticket: its list row is titled by the first line of its words, or "Untitled" when there are none,
+  and its thread head leaves the subject line out and still says who sent it.
+- **An answer on an open ticket left no trace in the Inbox.** The second email joined ticket 1 by
+  its chain 33 seconds after the first, and the ticket's item kept the first email's filing time as
+  its `lastActivityAt`. Nothing but the Inbox's own refresh ever wrote that field, and it moves only
+  when a member is filed or a decision is made, so an answer joining an open ticket changed nothing.
+  The reopen of a resolved ticket left it at the resolve instant, not the answer's arrival. The
+  console doesn't read the field either: the open list ranks by filing, a row's age is from its
+  filing, its snippet is the opening excerpt, and a person's emailed answer sends staff nothing
+  (§12.1, Q4). So an answer on an open ticket, including the main round trip (staff reply, the
+  person answers while it is still open), could be seen only by opening the ticket. It was never one
+  rule with two answers: the app has no follow-up path (every app message is a new ticket), and
+  staff notes and replies don't move the item either. The server half is built:
+  - A person's answer (by token or chain) and a bounce stamp the ticket's item with their arrival
+    (`lib/inboxItems.touchTicketItem`: `lastActivityAt` to the larger value, nothing else moved, no
+    count, `rankKey` or `filedAt`; two point reads and at most one write), after the reopen when
+    there is one. An auto-reply that joins without reopening is not activity (§12.3, item 12) and
+    moves nothing. Every refresh keeps the larger value, so a stamp is never moved back. *Accepted
+    as is:* a drift repair that recreates a ticket's item starts its `lastActivityAt` from the
+    member's filing again, so the stamp of an answer before it is lost (the ticket's own fields
+    are not). A bounce is activity but not an answer: it stamps the item and never reads as a
+    new answer.
+  - The ticket gains `lastInboundAt` (a person's newest answer, by arrival; never an auto-reply, a
+    bounce or the opening email), and the list row and the item view carry `newAnswerAt`, read from
+    the ticket row the list already reads, so it adds no read per row. *Reshaped by the founder's
+    ruling the same day (below).*
+  - The open list's order stays by filing (the founder: oldest first stays, no sort control):
+    Today's counts and the queue metrics read the rank as the filing.
+
+**What the Support lane says is waiting** (the founder's ruling, 2026-12-14: markers and a count, no
+email alert for answers, no sort control):
+
+- **The rule** (`convex/lib/supportWaiting.ts`, one module the Inbox's facts, the list row and the
+  backfill all read): an open ticket **waits on staff** when it has no sent reply at all, or when a
+  person's answer was **filed after the newest sent reply was written** — an answer staff could not
+  have seen when they wrote it. Filed, not arrived, because an email held behind older mail can arrive
+  before a reply is written and be filed after it; written, not sent, because a reply leaves after
+  its window and what staff knew is what was on the ticket when they wrote it. The time shown is
+  still the answer's arrival. A failed, canceled or removed reply never counts, and a bounce or an
+  auto-reply is never an answer. Opening an item or writing a note changes nothing. A resolved
+  ticket never waits.
+- **The fields** (§2.1): `lastInboundAt` (arrival, shown), `lastInboundFiledAt` (filing, judged) and
+  `lastReplyWrittenAt` (the newest sent reply's `createdAt`), in place of commit B's
+  `lastReplySentAt`, which never deployed. `supportInbound.file` stamps the first two on a person's
+  answer; `support.replySent`, the only place a reply becomes `sent`, stamps the third.
+- **The count** is an `inboxCounts` row, `waiting:support`, moved in the same transaction as the
+  item, as every other lane and tab count is: the item carries `waiting` from its source's facts
+  (`ticketFacts`), `countKeysOf` adds the key for an open support item that waits, and the writer's
+  `moveCounts` moves it. That is the lanes query's own mechanism (`open:support` and its tabs are
+  counters, not reads), so the figure is one more point read and agrees with the lane's open count by
+  construction. An indexed bounded read was the other way, and it would have needed a new index on
+  an optional field and a read capped short of the truth. Every write that can change "waiting"
+  reaches the item through the one reconcile: a ticket filed from the app or by email (its item is
+  created with it), an answer filed (`joinTicket` reconciles the ticket after stamping it, unless its
+  reopen already did), a reply becoming `sent` (`replySent` reconciles after the stamp), a resolve
+  and a reopen by staff or by email (the item's status moves the count), and an erase, an account
+  deletion's included (the member leaves, the item goes, the count with it). The drift repair checks
+  `waiting` against the facts as it checks the tab (`waiting` drift, fixed by the same reconcile).
+- **The list row** carries `newAnswerAt` and `repliedAt`; the console draws "New answer · 5 min ago"
+  or "Replied · 2 h ago" under the row's sub-line, in words, and a ticket nobody has replied to shows
+  neither. The Support lane shows "2 waiting" beside its open count (the kit lanes' new second
+  figure), nothing at zero.
+- **The backfill** (`supportWaitingBackfill`): a chained, budgeted stamp pass over every message
+  (each ticket's stamps moved up to what its sent replies and its person's answers offer, never
+  down, so a live write is never undone), then a settle pass reconciling every ticket into its item,
+  which writes `waiting` and settles the count; `countUnfinished` reads both, and the stored count
+  against the items that wait (`countDrift`). Run once on each deployment after the deploy (the
+  roadmap entry's Owed list).
+
+**What a staff alert quotes** (D441, the founder's call of 2026-12-14), as built:
+
+- **Where the excerpt comes from.** The ticket row's own `body`: an app ticket's words, or an emailed
+  ticket's opening excerpt, its new words with the quoted tail left out (D440). Not the opening
+  message: that would be a read per ticket for text that is the same at 200 characters, plus the
+  quoted tail an excerpt doesn't want. The window's close already holds the rows (its one bounded
+  read), and a new ticket's caller holds its words, so the excerpts add no read at all.
+- **The cut is 199 characters and the ellipsis**, so an excerpt is never longer than 200, and
+  running the function on its own output changes nothing (a 200-character cut plus the ellipsis
+  would be cut again). A cut inside a word of up to 40 characters backs up to the word before; a
+  longer word stays cut and is checked again, since cutting `abc.de3…` at `.de` makes a domain.
+- **The character boundary is a rule, not `Intl.Segmenter`**, which the Convex runtime isn't
+  promised to have: never inside a surrogate pair, before a combining mark or variation selector, an
+  emoji skin-tone modifier, or the second half of a flag. Zero-width joiners are removed as format
+  characters, so a joined emoji family shows as its members. Hangul spelled in conjoining jamo can
+  be cut between jamo.
+- **The template is the staff email's own**, `lib/emailBlocks` through
+  `operatorAlerts.broadcastToStaff`, which every staff alert uses. `packages/email` is the
+  skater-facing react-email package and holds only the data-export email; no staff email renders
+  through it. The excerpt is a new `quote` block: escaped, never formatted, a rule down its left in
+  the HTML and `> ` before it in the text. The whole email is pinned by an inline snapshot in
+  `supportDigest.test.ts`.
+- **The words a person wrote are quoted as theirs.** Nothing in our copy speaks of ice, but an
+  excerpt can ("the ice by the inlet cracked"): it is a quotation, drawn as one, never our claim.
+- **A host is a link only when its ending is a registered top-level domain** (the founder,
+  2026-12-14: "let's do this right"). The ending is checked against IANA's root-zone list, committed
+  as generated data (`core/src/supportEmail/topLevelDomains.ts`, version 2026121400: 1,435 labels,
+  151 of them internationalized and held in both their `xn--` and typed forms, 1,586 entries in
+  about 12.7 KB), so `index.html`, `photo.jpg`, `notes.txt`, `v1.2`, `e.g.`, `a.m.` and `U.S.` stay as
+  written while `example.com.`, `(example.co.uk)`, `example.com/win` and `пример.рф` become
+  "[link]". `://`, `www.`, an IPv4 address and the `@` rule don't depend on the list. What the data
+  showed: some file extensions are real endings, so `file.zip`, `clip.mov`, `script.py`,
+  `readme.md` and `run.sh` still become "[link]", and `lake.It's` (a missing space; `.it` is Italy)
+  does too: accepted false positives, as is a lone `@` becoming "[address]". An internationalized
+  ending can carry combining marks (Devanagari `कॉम`), so a label is letters, marks, digits and
+  hyphens. A label is also read where a mail program's link could end inside it, at the line between
+  ASCII and the rest (ruled 2026-12-15). By its ASCII head when a letter or mark that is not an
+  ASCII letter, digit or hyphen follows it with no space: `詳しくはevil.comを見てください`, `evil.ruпривет` and
+  `evil.comé` become "[link]", while `evil.com-x` and `evil.com1` stay, as a hyphen or a digit goes
+  on with the label. By its non-ASCII head when an ASCII letter or digit follows: `пример.рфtest`
+  becomes "[link]". A line between two other scripts is not read, so `пример.рф漢` stays as typed: a
+  known limit. The accepted cost: `Sjön.Björn` and `eis.Größe` become "[link]" too (`.bj` is Benin,
+  `.gr` Greece), the same class as `lake.It's`, while `Mr.Müller` and `Dr.Ölz` stay as typed.
+- **Refreshing the list.** Rebuild it every few months, or when a new ending is in the news, with
+  the generator beside it (`pnpm --filter @skating/core run tlds:generate <fetched file>`; its header
+  has the steps). An ending newer than the list is not recognized, so a link on it would reach a
+  staff mailbox unreplaced until the list is refreshed; a stale list never turns a word into a link.
+- **What an independent review found, and what changed** (2026-12-15):
+  - *A character drawn as nothing, or a mark, could hide an ending.* `evil.com` with a combining low
+    line (U+0332) or a variation selector (U+FE0F) inside its ending passed through. Now every
+    default-ignorable character is removed with the control and format ones: variation selectors,
+    the combining grapheme joiner, Mongolian selectors, Hangul fillers and the tag-range selectors,
+    4,174 code points. Each word is also checked a second time with its combining marks taken off,
+    against the list with its marks taken off too, so Devanagari's `कॉम` still matches as written.
+    The same goes for `://`, `www.`, `@` and IPv4: a selector inside `example@x.com`, a joiner
+    inside `http://`, a low line inside `www.`, or a selector inside `192.168.0.1` no longer gets
+    past. The `\p{Default_Ignorable_Code_Point}` escape was checked on a throwaway local backend,
+    through a real safety ticket's scheduled email.
+  - *One long word took quadratic time*: 20,000 Cyrillic or CJK letters in one word cost about
+    2.9 s. Now the excerpt reads only the text's first 512 units (`STAFF_EXCERPT_READ`), and every
+    pattern after that is linear. Where 512 comes from: 199 units are shown; the cut judges the word
+    it falls in as a whole, and the longest word a mail program still links is a host name, at most
+    253 units (DNS's own limit), which makes 452; another 60 units cover the whitespace and unseen
+    characters that cleaning removes ahead of the cut. A single word of up to 1,000,000 units now
+    takes under 0.2 ms in each of these shapes: ASCII, Cyrillic, CJK, dots, `@`, digits, runs of
+    dates, timestamps and numbers, and one letter followed by combining marks or skin-tone
+    modifiers. The last two took 22 ms and 18 ms at 1,000,000 until the cut stopped scanning at the
+    cap. The one bounded exception measured: a word of an Arabic ligature that grows under
+    normalization (`﷽`, and `ﷺ`, which becomes a whole phrase) takes up to about 1.1 ms, flat from
+    2,000 units to 1,000,000.
+  - *Phone numbers reached staff mailboxes*, where a phone or a mail app turns them into a call.
+    Now any run of seven or more digits, separated only by what Android's number finder
+    (libphonenumber) reads a number through — spaces, hyphens and dashes, dots, parentheses,
+    slashes, square brackets, the minus sign `−`, the tildes and swung dashes `~`, `∼`, `～` and
+    `⁓`, and `ー`, full-width ones too — with an optional leading `+`, becomes "[number]", and so
+    does a `tel:`, `sms:` or `callto:` word. (The brackets, tildes, swung dashes, minus sign and `ー`
+    were added after the PR opened: the independent review and Greptile's security pass both found
+    `555−1234` and `802~555~0142` reaching staff as typed.) A number in square brackets takes them
+    with it (`[1234567]` reads "[number]"), while a parenthesis stays the sentence's (`(1234567)`
+    reads `([number])`); each kind balances only with its own. A run that is exactly an IPv4 address
+    becomes "[link]". Some false positives are accepted: coordinates (`44.475900, -73.212100` reads
+    `[number], -[number]`), order numbers, long version strings (`v1.2.3.4.5.6.7`), a range of large
+    numbers (`1200~1500 m` reads `[number] m`), and a time just before a number (`12:30 555-1234`
+    reads `12:[number]`). Fewer digits stay as written: `v1.2`, `3 km`, `2026`, `12:30`, `555-123`.
+    A run stays as typed when it is exactly a calendar date, judged with its trailing separators off
+    and one leading parenthesis or square bracket set aside (`ref [2026-12-15]` stays): a year from
+    1900 to 2099, one field 1–12 and the other 1–31, one separator both times, and either slashes,
+    with one- or two-digit fields, the last at two digits when the year comes first (`1/5/2026`,
+    `12/1/2026`, `(12/15/2026)`, `2026/1/15`, `2026/12/01`), or dashes or dots, with a two-digit
+    month and day (`2026-12-15`, `15.12.2026`, `2026.12.15`). `2026/12/1`, `2026-12-1`,
+    `2026-1-15`, `1-12-2026` and `1.12.2026` are seven digits and read `[number]`. Any other digits
+    beside a date are judged as one number with it: `2026-12-15 555-1234`, `555 2026-12-15 1234`
+    and `+1 30 12.15.2026` (the digits of +1 301-215-2026) read `[number]`, `2026-12-15 08:30`
+    reads `[number]:30`, and `08:30 2026-12-15` reads `08:[number]`; `2026-12-15T08:30:12Z` stays,
+    as the `T` ends the run. When the 200-character cut falls inside a run, that run is never kept
+    as a date: one of seven digits or more reads `[number]`, and a shorter one stays as typed
+    before the ellipsis (`2026/1/15` cut short can read `2026/1/1…`). A known limit, owed as a
+    later fix (treat a run the read bound cuts as cut): when the 512-unit read bound itself lands
+    inside a date, which needs hundreds of invisible characters or spaces ahead of it, the date
+    shows cut short with no ellipsis (`12/15/20`). (Two other shapes were built and removed: a
+    splitter that judged each side of a date alone, and a date-and-hour exception for
+    `2026-12-15 08:30`. The review kept finding shapes of each that a phone dials.) The slash shapes
+    follow what is known: Android's phone-number finder (libphonenumber) sets aside a slash date
+    whose last field has two or four digits; other phones' detectors were not tested. A dashed or
+    dotted date such as `2026-12-15` is eight digits, and a phone that treats eight digits as a
+    possible number (Android, where eight-digit numbers exist) may offer to dial it: accepted, for
+    the sake of reading when something happened.
+  - *Chinese and Japanese text.* Sentences ending in `。` or `．`, and one with a Latin filename in
+    it, pass through as typed, while `例子。中国` becomes "[link]". One false positive is accepted:
+    `ありがとう。みんな。` becomes "[link]", because `みんな` is a registered ending.
+  - *A display name made only of angle brackets* (an encoded `>`) is now no name. Brackets are
+    dropped from every name, so `<admin>` reads `admin` and can't pass for an address beside the
+    real one.
+  - *Ties.* An answer filed in the same millisecond its reply was written reads as replied to (the
+    rule is a strict `>`). This is accepted: filing and writing are separate mutations, and the
+    answer is still in the thread.
+
+**The first-delivery questions above, answered so far:**
+
+- `+` addressing reaches us: `support+dev@` was delivered like any other address.
+- The secret's format, and the verifier: three deliveries of three verified.
+- Whether `from` carries a display name: no; the name is in `headers.from` (above).
+- `authentication.dmarc` for ordinary mail: `pass` for all three, but that's three messages from one
+  Gmail sender, which says nothing about how mail in general reads. The chain match stays at "pass
+  or unknown" (§5.2), to be revisited at the production cutover or after a few dozen sender domains.
+- A quick follow-up's order: the second email, 33 seconds after the first, was filed after it, in
+  order, with no hold (its parent had already settled). One sample doesn't show the provider never
+  delivers out of order.
+
+Still open: the timestamp tolerance; retry and duplicate behavior after a 2xx (none seen); size
+limits; whether a header value arrives as a string or a list (the chain worked, which reads both);
+the 404 and 429 shapes and `Retry-After`; whether `cc` and `bcc` entries are strings; an attachment;
+and an answer carrying a reply token, the round trip of §9.3's step 7.
 
 ---
 

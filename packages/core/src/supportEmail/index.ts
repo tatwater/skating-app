@@ -16,6 +16,7 @@ export {
   cleanHeaderText,
   cleanMessageId,
   cleanSubject,
+  headerSubject,
   newestOnce,
   parseReferences,
   replySubject,
@@ -62,3 +63,14 @@ export {
   mintThreadToken,
   replyAddressFor,
 } from './routing';
+export {
+  cutAtCharacter,
+  EXCERPT_ADDRESS,
+  EXCERPT_EMPTY,
+  EXCERPT_LINK,
+  EXCERPT_NUMBER,
+  PHONE_DIGITS_MIN,
+  STAFF_EXCERPT_MAX,
+  STAFF_EXCERPT_READ,
+  staffExcerpt,
+} from './staffExcerpt';
