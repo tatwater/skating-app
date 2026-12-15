@@ -186,10 +186,21 @@ describe('auth emails', () => {
     expect(maskAddress('nonsense')).toBe('•••');
   });
 
-  it('put the code in the subject and the digits in cells', async () => {
+  it('keep the code out of the subject and the preview, and put the digits in cells', async () => {
+    const subjects = (['signIn', 'signUp', 'newAddress'] as const).map((purpose) => {
+      const e = codeEmail({ stamp: 's', purpose, code: '615208', validMinutes: 10 });
+      // What a lock screen shows: the subject and the preview line. Neither carries the code.
+      expect(`${e.subject} ${e.preview}`).not.toMatch(/\d{3}/);
+      return e.subject;
+    });
+    expect(subjects).toEqual([
+      'Your Gli sign-in code',
+      'Your Gli sign-up code',
+      'Confirm your new Gli email',
+    ]);
     const e = codeEmail({ stamp: 's', purpose: 'newAddress', code: '615208', validMinutes: 10 });
-    expect(e.subject).toBe('615208 is your Gli code');
     const r = await renderHud({ ...e, ref: '0000-0000' }, { base: 'https://x.test' });
+    expect(r.subject).not.toContain('615208');
     expect(r.text).toContain('6 1 5 2 0 8');
   });
 

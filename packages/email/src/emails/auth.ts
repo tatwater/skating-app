@@ -13,23 +13,31 @@ const SUSPICIOUS = 'If something seems suspicious, reply to this message to cont
 /** Which code this is: signing in, signing up, or adding an address. */
 export type CodePurpose = 'signIn' | 'signUp' | 'newAddress';
 
+/**
+ * Each code email's words. **The code is never in the subject** (founder, 2026-12-15): a lock screen
+ * or a watch shows the subject, so a code there could be read off a locked phone by whoever asked
+ * for it. It sits in the body alone, and the preview line doesn't carry it either.
+ */
 const CODE_WORDS: Record<
   CodePurpose,
-  { channel: string; title: string; note: string; why: string }
+  { subject: string; channel: string; title: string; note: string; why: string }
 > = {
   signIn: {
+    subject: 'Your Gli sign-in code',
     channel: 'AUTH / SIGN-IN',
     title: 'Your sign-in code',
     note: "Didn't ask for one? You can ignore this. Nobody can access your account without the code.",
     why: 'Sent because someone asked to sign in to Gli with this address.',
   },
   signUp: {
+    subject: 'Your Gli sign-up code',
     channel: 'AUTH / SIGN-UP',
     title: 'Confirm your email',
     note: "Didn't sign up for Gli? Someone may have typed your address by mistake. Ignore this, and no account gets made.",
     why: 'Sent because someone used this address to sign up for Gli.',
   },
   newAddress: {
+    subject: 'Confirm your new Gli email',
     channel: 'AUTH / NEW ADDRESS',
     title: 'Confirm your new email',
     note: "Didn't ask for this? Ignore it, and this address won't be added to anyone's account.",
@@ -47,7 +55,7 @@ export function codeEmail(input: {
   const w = CODE_WORDS[input.purpose];
   const valid = `Valid for the next ${input.validMinutes} minutes.`;
   return {
-    subject: `${input.code} is your Gli code`,
+    subject: w.subject,
     preview: valid,
     channel: w.channel,
     meta: [input.stamp],

@@ -104,6 +104,10 @@ Each sender keeps its own logic and hands the library data:
   keyed by Clerk's email id as Resend's idempotency key (Clerk retries until it gets a 2xx).
 - Our templates: sign-in code, sign-up code, new-address code, email changed (to the old address)
   and account locked. If Clerk's payload can't tell sign-in from sign-up, one code email serves both.
+- **The code is never in the subject or the preview line** (founder, 2026-12-15, from Greptile's
+  security review of #253): a lock screen or a watch shows both, so a code there could be read off a
+  locked phone. Subjects: *Your Gli sign-in code*, *Your Gli sign-up code*, *Confirm your new Gli
+  email*; the digits are in the body alone. The Paper mocks still show the old subject.
 - **Clerk is left alone until the cutover** (agreed with the B07 thread, founder 2026-12-15), with one
   exception: the dev instance gets the `email.created` subscription early, with Clerk's own delivery
   still on, so a second test account proves the path end to end (it gets two emails per sign-in
