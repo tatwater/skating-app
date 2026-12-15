@@ -50,7 +50,9 @@ const DIGEST_LAKE_MAX_READS = 4 + 2 * DIGEST_SCAN_PER_LAKE;
  * {@link DIGEST_EMAIL_LAKES_READ} lakes at their worst. A lake is read only while its worst still
  * fits; past that, it is counted as the digest counted it, never read. A query splits one budget
  * across its digests (`notificationDelivery.loadEmailDetails`), so a digest read alone has the
- * chunk's whole budget — which is how one that listed nothing in a shared read is read again.
+ * chunk's whole budget. A digest that listed nothing before its budget ran out says where it
+ * stopped (`unreadFrom`), and the delivery reads it again alone from there, until it lists a lake
+ * or has read them all — every read bounded, and no readable digest skipped.
  */
 export const DIGEST_EMAIL_READ_BUDGET = DIGEST_EMAIL_LAKES_READ * DIGEST_LAKE_MAX_READS;
 /**
@@ -90,6 +92,11 @@ export type NotificationEmailDetail =
       /** The whole digest's size, the listed lakes and the ones past the cap together. */
       reportCount: number;
       lakeCount: number;
+      /**
+       * When nothing was listed and the read budget ran out first: the first lake (its place in the
+       * digest's lakes) never read. The delivery reads the digest again from there.
+       */
+      unreadFrom?: number;
     }
   | {
       type: 'bounty_request';
@@ -182,16 +189,21 @@ async function digestDetail(
   reader: { id: Id<'profiles'>; blocked: ReadonlySet<string> },
   now: number,
   budget: number,
+  /** The first lake to read (its place in the digest's lakes): the ones before it listed nothing. */
+  from: number,
 ): Promise<NotificationEmailDetail> {
   const lakes: DigestLake[] = [];
   let reportCount = 0;
   let lakeCount = 0;
   let spent = 0;
+  let unreadFrom: number | undefined;
   const since = view.createdAt - DIGEST_WINDOW_MS;
-  for (const entry of view.bodies) {
-    if (!entry.body) continue;
+  for (let i = Math.max(0, from); i < view.bodies.length; i++) {
+    const entry = view.bodies[i];
+    if (!entry?.body) continue;
     if (lakes.length >= DIGEST_EMAIL_LAKES || spent + DIGEST_LAKE_MAX_READS > budget) {
       // Past the listed cap or the read budget: counted as the digest counted it, never read.
+      if (lakes.length < DIGEST_EMAIL_LAKES) unreadFrom ??= i;
       reportCount += entry.count;
       lakeCount++;
       continue;
@@ -240,7 +252,13 @@ async function digestDetail(
       count,
     });
   }
-  return { type: 'nearby_report_digest', lakes, reportCount, lakeCount };
+  return {
+    type: 'nearby_report_digest',
+    lakes,
+    reportCount,
+    lakeCount,
+    ...(lakes.length === 0 && unreadFrom !== undefined ? { unreadFrom } : {}),
+  };
 }
 
 /** The reader's own latest report on a lake, from their newest {@link LAST_LOOK_SCAN}. */
@@ -284,11 +302,13 @@ export async function resolveEmailDetail(
   now: number,
   /** The reads a digest may spend finding its lakes; a full chunk's share by default. */
   digestBudget: number = DIGEST_EMAIL_READ_BUDGET,
+  /** The digest's first lake to read: `unreadFrom` from a read before. */
+  digestFrom = 0,
 ): Promise<NotificationEmailDetail | null> {
   const reader = { id: row.userId, blocked };
   switch (view.type) {
     case 'nearby_report_digest':
-      return await digestDetail(load, view, reader, now, digestBudget);
+      return await digestDetail(load, view, reader, now, digestBudget, digestFrom);
     case 'bounty_request': {
       const bounty = await load.get('bounties', view.target.id);
       const lastLook = view.body ? await lastLookOn(load, row.userId, view.body.id) : undefined;

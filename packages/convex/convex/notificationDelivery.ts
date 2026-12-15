@@ -193,6 +193,11 @@ export const loadForDelivery = internalQuery({
 export const EMAIL_DETAIL_CHUNK = 10;
 /** The reads one detail query's digests share (a full chunk's, each at its own budget). */
 const EMAIL_DETAIL_READ_BUDGET = EMAIL_DETAIL_CHUNK * DIGEST_EMAIL_READ_BUDGET;
+/**
+ * Reads of one digest on its own, at most, past the shared one: each reads ten shares' worth of
+ * lakes, so this is far past any digest's lakes — a backstop, not a limit a real digest meets.
+ */
+export const DIGEST_EMAIL_PASSES = 20;
 
 /**
  * **What each due email shows beyond the sentence** (B08 §5), for up to {@link EMAIL_DETAIL_CHUNK}
@@ -203,10 +208,14 @@ const EMAIL_DETAIL_READ_BUDGET = EMAIL_DETAIL_CHUNK * DIGEST_EMAIL_READ_BUDGET;
  * as it stands now. A row that is gone, or whose recipient can't be mailed, comes back `null`.
  */
 export const loadEmailDetails = internalQuery({
-  args: { notificationIds: v.array(v.id('notifications')) },
+  args: {
+    notificationIds: v.array(v.id('notifications')),
+    /** A digest's first lake to read, for one read again (`unreadFrom` from the read before). */
+    digestFrom: v.optional(v.number()),
+  },
   handler: async (
     ctx,
-    { notificationIds },
+    { notificationIds, digestFrom },
   ): Promise<
     Array<{ notificationId: Id<'notifications'>; detail: NotificationEmailDetail | null }>
   > => {
@@ -235,7 +244,9 @@ export const loadEmailDetails = internalQuery({
       const [view] = await resolveNotifications(ctx, [row], blocked, now);
       out.push({
         notificationId,
-        detail: view ? await resolveEmailDetail(load, row, view, blocked, now, digestBudget) : null,
+        detail: view
+          ? await resolveEmailDetail(load, row, view, blocked, now, digestBudget, digestFrom ?? 0)
+          : null,
       });
     }
     return out;
@@ -636,20 +647,32 @@ export const deliverBatch = internalAction({
         console.warn('notificationDelivery: could not read the email details for a chunk', err);
       }
     }
-    // A digest that listed nothing in a shared read may have spent its share of the reads before a
-    // lake it could list: it is read again alone, with the whole query's budget. Rare (a digest with
-    // nothing left to show), so one query each.
-    if (due.length > 1) {
-      for (const row of due) {
-        const detail = details.get(row.notificationId);
-        if (detail?.type !== 'nearby_report_digest' || detail.lakes.length > 0) continue;
+    // A digest that listed nothing before its share of the reads ran out is read again on its own
+    // (the whole query's budget), from the first lake it never read, until it lists one or has read
+    // every lake. Rare: only a digest with nothing to show so far pays for it.
+    for (const row of due) {
+      let detail = details.get(row.notificationId);
+      for (let pass = 0; pass < DIGEST_EMAIL_PASSES; pass++) {
+        if (detail?.type !== 'nearby_report_digest' || detail.unreadFrom === undefined) break;
         try {
           const [alone] = await ctx.runQuery(internal.notificationDelivery.loadEmailDetails, {
             notificationIds: [row.notificationId],
+            digestFrom: detail.unreadFrom,
           });
-          if (alone) details.set(alone.notificationId, alone.detail);
+          const next = alone?.detail ?? null;
+          // Never backwards: a later read that starts no further on can't loop.
+          if (
+            next?.type === 'nearby_report_digest' &&
+            next.unreadFrom !== undefined &&
+            next.unreadFrom <= detail.unreadFrom
+          ) {
+            break;
+          }
+          detail = next;
+          details.set(row.notificationId, detail);
         } catch (err) {
           console.warn('notificationDelivery: could not read a digest again on its own', err);
+          break;
         }
       }
     }

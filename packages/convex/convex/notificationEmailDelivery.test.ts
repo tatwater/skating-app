@@ -785,6 +785,35 @@ describe('deliverBatch, by email', () => {
     expect(resendBodies(calls).filter((b) => b.text?.includes('LATE LAKE'))).toHaveLength(1);
   });
 
+  test('a digest read alone that runs out before a lake it can list is read on from there, and sends', async () => {
+    const t = harness();
+    const me = await seedUser(t, 'me', { email: 'me@example.test' });
+    const pat = await seedUser(t, 'pat');
+    // More costly empty lakes than even a whole query's budget reads, then one that can be listed.
+    const costly = await seedWorstLakes(
+      t,
+      EMAIL_DETAIL_CHUNK * DIGEST_EMAIL_LAKES_READ + 6,
+      'deep',
+    );
+    const late = await seedLake(t, 'Late Lake');
+    const lateReport = await seedReport(t, pat, late, 5);
+    const digest = await seedNotification(t, me, 'nearby_report_digest', {
+      bodies: [...costly, { waterBodyId: late, reportId: lateReport, count: 1 }],
+    });
+    // Alone, the first read stops short and says where.
+    const [first] = await detailsOf(t, [digest]);
+    expect(first).toMatchObject({ lakes: [], unreadFrom: expect.any(Number) });
+    const calls = stubFetch();
+    const result = await t.action(internal.notificationDelivery.deliverBatch, {
+      notificationIds: [digest],
+    });
+    expect(result).toMatchObject({ emailed: 1 });
+    const [mail] = resendBodies(calls);
+    expect(mail?.text).toContain('LATE LAKE');
+    // The lakes before it were read and listed nothing: the subject counts the one it shows.
+    expect(mail?.subject).toContain('Late Lake');
+  });
+
   test('a digest with nothing left to show sends nothing, logs nothing and stays unstamped', async () => {
     const t = harness();
     const me = await seedUser(t, 'me', { email: 'me@example.test' });
