@@ -519,33 +519,57 @@ describe('the work is bounded', () => {
     expect(staffExcerpt(word)).toBe(EXCERPT_LINK);
   });
 
-  const MS = 20;
+  // Timing is the fastest of seven calls after one to warm up: a pause for garbage collection or
+  // the scheduler slows one call, not all seven. One timed call failed on a shared CI runner.
+  const fastest = (word: string): number => {
+    staffExcerpt(word);
+    let best = Number.POSITIVE_INFINITY;
+    for (let i = 0; i < 7; i++) {
+      const t0 = performance.now();
+      staffExcerpt(word);
+      best = Math.min(best, performance.now() - t0);
+    }
+    return best;
+  };
+  const wordOf = (lead: string, ch: string, n: number) =>
+    (lead + ch.repeat(Math.ceil(n / ch.length))).slice(0, n);
+
+  // With coverage on, locally, these take at most about 0.25 ms, 40 times under the bound. With the
+  // read bound gone they take 150 ms to 1.3 s, and with the cut's old full scan the two
+  // one-character shapes take about 220 to 300 ms: each over 15 times the bound.
+  const MS = 10;
   it.each([
     ['ASCII', '', 'x'],
     ['Cyrillic', '', 'ж'],
     ['CJK', '', '冰'],
     ['dots', '', '.'],
-    ['@', '', '@'],
     ['digits', '', '7'],
-    ['labels and dots', '', 'a.b'],
     // Runs of dates alone, of dates between numbers, and of timestamps.
     ['dates and spaces', '', '2026-12-15 '],
     ['dates between numbers', '', '2026-12-15 555 '],
     ['timestamps', '', '2026-12-15 08:30 '],
-    // Characters that grow under normalization: `ﷺ` is a whole phrase, spaces and all.
-    ['an Arabic ligature', '', '\ufdfd'],
-    ['an Arabic ligature that normalizes to a phrase', '', '\ufdfa'],
+    ['an Arabic ligature', '', '﷽'],
     // One character as long as the word: the cut can't end it, so it must stop scanning at the cap.
-    ['one letter and its combining marks', 'a', '\u0301'],
+    ['one letter and its combining marks', 'a', '́'],
     ['one letter and skin-tone modifiers', 'a', '\u{1f3fd}'],
   ])(`a 5,000,000-unit word of %s takes under ${MS} ms`, (_, lead, ch) => {
-    for (const n of [200, 2000, 200_000, 1_000_000, 5_000_000]) {
-      const word = (lead + ch.repeat(Math.ceil(n / ch.length))).slice(0, n);
-      staffExcerpt(word);
-      const t0 = performance.now();
-      staffExcerpt(word);
-      expect(performance.now() - t0).toBeLessThan(MS);
-    }
+    expect(fastest(wordOf(lead, ch, 5_000_000))).toBeLessThan(MS);
+  });
+
+  // Three shapes are judged against the same shape 1,000 times shorter instead. Unbounded, `@` and
+  // labels cost only about 2 ms a million units, too little to clear a fixed bound; and `ﷺ`, which
+  // grows into a whole phrase under normalization, costs about 2 ms even when bounded. Bounded, the
+  // long word costs what the short one does, under a twenty-fifth of the limit; unbounded, it costs
+  // over ten times the limit.
+  const TIMES = 25;
+  const FLOOR_MS = 0.5;
+  it.each([
+    ['@', '@'],
+    ['labels and dots', 'a.b'],
+    ['an Arabic ligature that normalizes to a phrase', 'ﷺ'],
+  ])(`a 5,000,000-unit word of %s takes under ${TIMES} times a 5,000-unit one`, (_, ch) => {
+    const short = fastest(wordOf('', ch, 5_000));
+    expect(fastest(wordOf('', ch, 5_000_000))).toBeLessThan(TIMES * short + FLOOR_MS);
   });
 });
 
