@@ -126,6 +126,10 @@ export type TicketViewProps = {
   onCancelReply: (messageId: string) => void;
   /** A note's *Remove* (`support.removeNote`), by its message. */
   onRemoveNote: (messageId: string) => void;
+  /** A kept image's *Delete* (`support.deleteImage`): resolves whether it landed. */
+  onDeleteImage?: (imageId: string) => Promise<boolean>;
+  /** The image a delete is out for. */
+  deletingImage?: string | null;
   pending: TicketAct | null;
   /** The inspector pane: R acts only while focus is inside it. */
   pane?: RefObject<HTMLElement | null>;
@@ -325,8 +329,21 @@ function Entry({ entry, ...props }: TicketViewProps & { entry: ThreadEntry }) {
 function Message({ message, ...props }: TicketViewProps & { message: TicketMessage }) {
   const { item, timeZone, clock, onCancelReply, onRemoveNote, pending } = props;
   if (message.kind === 'inbound') {
-    // Words emailed in: under their address, never as a staff reply, with no lever.
-    return <InboundMessage item={item} message={message} timeZone={timeZone} />;
+    // Words emailed in: under their address, never as a staff reply; its images' Delete the only lever.
+    const { onDeleteImage, deletingImage } = props;
+    return (
+      <InboundMessage
+        item={item}
+        message={message}
+        timeZone={timeZone}
+        imageLevers={{
+          canDelete: leversOf(item).deleteImage,
+          ...(onDeleteImage !== undefined && { onDelete: onDeleteImage }),
+          deleting: deletingImage ?? null,
+          ...(props.pane !== undefined && { fallbackFocus: props.pane }),
+        }}
+      />
+    );
   }
   const name = authorName(message.author);
   const face = shownName(message.author);

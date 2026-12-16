@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { type ReactNode, useState } from 'react';
-import { expect, fn, userEvent, waitFor, within } from 'storybook/test';
+import { expect, fireEvent, fn, userEvent, waitFor, within } from 'storybook/test';
 
 import {
   AlertDialog,
@@ -221,6 +221,36 @@ export const DestructiveTwoPress: Story = {
     await expect(part(dialog, 'dialog-note')).toHaveTextContent('Press again within 3 s');
 
     await userEvent.click(remove);
+    await expect(confirmed).toHaveBeenCalledWith(REMOVE.defaultReason);
+    await waitFor(() => expect(popup()).toBeNull());
+  },
+};
+
+/**
+ * A held ⌘⏎ is one press: the keyboard's repeats neither arm nor confirm, so holding it arms a
+ * destructive action and stops there; a second, deliberate press confirms.
+ */
+export const HeldShortcutArmsOnly: Story = {
+  render: () => <ReasonDialog {...REMOVE} />,
+  beforeEach: () => confirmed.mockClear(),
+  play: async ({ canvasElement }) => {
+    await openWith(canvasElement, 'Remove');
+    const dialog = await waitFor(() => must(popup()));
+    const remove = action(dialog);
+    const chord = (repeat: boolean) =>
+      fireEvent.keyDown(dialog, { key: 'Enter', ctrlKey: true, repeat });
+    // A repeat alone (its first keydown landed elsewhere) does nothing.
+    chord(true);
+    await expect(remove).not.toHaveAttribute('data-armed');
+    // Pressed and held: the first keydown arms, and the repeats that follow don't confirm.
+    chord(false);
+    await waitFor(() => expect(remove).toHaveAttribute('data-armed'));
+    for (let n = 0; n < 3; n++) chord(true);
+    await expect(confirmed).not.toHaveBeenCalled();
+    await expect(remove).toHaveAttribute('data-armed');
+    await expect(popup()).not.toBeNull();
+    // Let go and pressed again: that confirms.
+    chord(false);
     await expect(confirmed).toHaveBeenCalledWith(REMOVE.defaultReason);
     await waitFor(() => expect(popup()).toBeNull());
   },

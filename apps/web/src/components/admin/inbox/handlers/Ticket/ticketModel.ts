@@ -1,4 +1,9 @@
-import { type InboundAutomated, MAX_DROPPED_ATTACHMENTS, splitQuoted } from '@skating/core';
+import {
+  type InboundAutomated,
+  MAX_DROPPED_ATTACHMENTS,
+  SUPPORT_NOT_KEPT_WORDS,
+  splitQuoted,
+} from '@skating/core';
 
 import { ageInWords } from '@/lib/ages';
 import { formatBytes } from '../../../shell/byteWords';
@@ -357,18 +362,23 @@ export function inboundView(item: Pick<TicketItem, 'ticket'>, facts: InboundFact
   };
 }
 
-/** What wasn't kept: the lead ("2 attachments weren’t kept: ") and each file, its size in words. */
+/**
+ * What wasn't kept: the lead ("2 attachments weren’t kept:") and each file on its own line — its
+ * name, its size in words, and why it wasn't kept when the server says (an image's reason).
+ */
 export type AttachmentsLine = {
   lead: string;
-  files: { name: string; size: string | null }[];
+  files: { name: string; size: string | null; why: string | null }[];
 };
 
 /**
- * "2 attachments weren’t kept: notes.pdf (2.1 MB), …" as parts, so each filename can be drawn
- * isolated; `null` for none. Email in lists at most {@link MAX_DROPPED_ATTACHMENTS} in all, images'
- * slots included, and keeps no total, so once `slots` ({@link attachmentSlotsOf}) are full the
- * count is a floor ("10 or more"). A size the email didn't give (stored 0)
- * is left unsaid rather than read as empty.
+ * "2 attachments weren’t kept:" and a line per file — "notes.pdf · 2.1 MB", "shore.heic · 9.0 MB ·
+ * Too large to keep" — as parts, so each filename can be drawn isolated; `null` for none. Email in
+ * lists at most {@link MAX_DROPPED_ATTACHMENTS} in all, images' slots included, and keeps no total,
+ * so once `slots` ({@link attachmentSlotsOf}) are full the count is a floor ("10 or more"). A size
+ * the email didn't give (stored 0) is left unsaid rather than read as empty;
+ * a file listed without a reason (any file but an image, or a listing from before reasons) says
+ * none. The reasons are core's words (`SUPPORT_NOT_KEPT_WORDS`).
  */
 export function attachmentsLine(
   list: InboundFacts['attachmentsDropped'],
@@ -377,16 +387,21 @@ export function attachmentsLine(
   if (list.length === 0) return null;
   return {
     lead: W.attachmentsDropped(list.length, slots >= MAX_DROPPED_ATTACHMENTS),
-    files: list.map((a) => ({ name: a.filename, size: a.size > 0 ? formatBytes(a.size) : null })),
+    files: list.map((a) => ({
+      name: a.filename,
+      size: a.size > 0 ? formatBytes(a.size) : null,
+      why: a.why === undefined ? null : (SUPPORT_NOT_KEPT_WORDS[a.why] ?? null),
+    })),
   };
 }
 
-/** The attachments line as one sentence (what a reader hears; the tests' check). */
+/** One listed file's line: "shore.heic · 9.0 MB · Too large to keep". */
+export const attachmentText = (file: AttachmentsLine['files'][number]): string =>
+  [file.name, file.size, file.why].filter((p) => p !== null).join(W.attachmentPartsSeparator);
+
+/** The attachments lines as text, a line each (what a reader hears; the tests' check). */
 export const attachmentsText = (line: AttachmentsLine): string =>
-  line.lead +
-  line.files
-    .map((f) => (f.size === null ? f.name : `${f.name}${W.attachmentSize(f.size)}`))
-    .join(W.attachmentsSeparator);
+  [line.lead, ...line.files.map(attachmentText)].join('\n');
 
 /**
  * An email's words, split for the fold: the fresh words, and the quoted history under them that
@@ -471,19 +486,23 @@ export type TicketLevers = {
   modes: DockMode[];
   resolve: boolean;
   reopen: boolean;
+  /** A kept image's *Delete* (`support.deleteImage`): drawn beside each image only where allowed. */
+  deleteImage: boolean;
   /** The refusals to say, each once. */
   refusals: string[];
 };
 
 export function leversOf(item: Pick<TicketItem, 'can'>): TicketLevers {
   const can = item.can;
-  const refusals = (['reply', 'note', 'resolve', 'reopen'] as const)
+  // `deleteImage` is absent from a server one deploy older, and from a thread with no kept image.
+  const refusals = (['reply', 'note', 'resolve', 'reopen', 'deleteImage'] as const)
     .map((v) => can[v])
     .filter((s): s is string => typeof s === 'string' && s !== '');
   return {
     modes: (['reply', 'note'] as const).filter((m) => can[m] === null),
     resolve: can.resolve === null,
     reopen: can.reopen === null,
+    deleteImage: can.deleteImage === null,
     refusals: [...new Set(refusals)],
   };
 }

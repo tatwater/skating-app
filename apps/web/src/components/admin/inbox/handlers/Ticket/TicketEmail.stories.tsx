@@ -314,9 +314,12 @@ export const Answers: Story = {
         expect(from).toHaveTextContent('alex@example.test');
         expect(slot(q, 'ticket-message-check-failed')).toHaveTextContent(CHECK_FAILED);
         expect(slot(q, 'ticket-email-cut')).toHaveTextContent('This email was cut to fit.');
-        expect(slot(q, 'ticket-attachments')).toHaveTextContent(
-          '3 attachments weren’t kept: photo.heic (2.1 MB), notes.pdf (85.9 KB), log.bin (12 B)',
-        );
+        expect(slot(q, 'ticket-attachments-lead')).toHaveTextContent('3 attachments weren’t kept:');
+        expect(slots(q, 'ticket-attachment').map((f) => f.textContent)).toEqual([
+          'photo.heic · 2.1 MB',
+          'notes.pdf · 85.9 KB',
+          'log.bin · 12 B',
+        ]);
         const [bounce, auto] = slots(q, 'ticket-automated');
         expect(bounce).toHaveAttribute('data-automated', 'bounce');
         expect(bounce).toHaveTextContent('The reply to this address bounced.');
@@ -505,8 +508,18 @@ export const TenFilesAtPhone: Story = {
     for (const q of quads(canvasElement)) {
       await waitFor(() => {
         const line = must(slot(q, 'ticket-attachments'));
-        expect(line).toHaveTextContent(/^10 or more attachments weren’t kept: /);
-        expect(line).toHaveTextContent(`${LONG_DOUBLE_EXTENSION} (46.9 KB), unknown-size.txt, `);
+        expect(must(slot(line, 'ticket-attachments-lead'))).toHaveTextContent(
+          '10 or more attachments weren’t kept:',
+        );
+        // Each file on its own line; a size the email didn't give, unsaid.
+        const files = slots(line, 'ticket-attachment');
+        expect(files.map((f) => f.textContent).slice(0, 2)).toEqual([
+          `${LONG_DOUBLE_EXTENSION} · 46.9 KB`,
+          'unknown-size.txt',
+        ]);
+        expect(must(files[1]).getBoundingClientRect().top).toBeGreaterThan(
+          must(files[0]).getBoundingClientRect().top,
+        );
         const [long] = slots(line, 'ticket-attachment-name');
         expect(must(long).tagName).toBe('BDI');
         // Never cut: every character of it laid out, `.pdf.exe` at its end.

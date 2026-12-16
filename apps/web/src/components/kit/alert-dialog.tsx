@@ -35,7 +35,8 @@ import { Kbd } from './kbd';
  *   *arms* it (red label and dots, "· again", and the foot says "Press again within 3 s"); only a
  *   second press inside the window acts. The window lapses back to rest on its own.
  * - **⌘⏎ (or Ctrl+⏎) confirms** from anywhere in the dialog — it presses the action, so a
- *   destructive one still takes two, and a waiting one takes none.
+ *   destructive one still takes two, and a waiting one takes none. A held chord counts once: the
+ *   keyboard's repeats are ignored, so holding it arms a destructive action and stops there.
  * - **The server can say no**: `AlertDialogError` holds the refusal (what changed under you) over
  *   the reason, which is kept.
  */
@@ -80,6 +81,8 @@ function AlertDialogContent({
         onKeyDown={(event) => {
           onKeyDown?.(event);
           if (event.key !== 'Enter' || !(event.metaKey || event.ctrlKey)) return;
+          // A held chord is one press: its repeats would confirm an armed action half a second on.
+          if (event.repeat) return;
           event.preventDefault();
           event.currentTarget
             .querySelector<HTMLButtonElement>('[data-slot="alert-dialog-action"]')

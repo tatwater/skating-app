@@ -134,6 +134,8 @@ export default defineConfig({
             'browser-image-compression',
             'exifr',
             'heic2any',
+            // The emailed-image HEIC converter's decoder, loaded only by its worker.
+            'libheif-js/libheif-wasm/libheif-bundle.mjs',
             'pmtiles',
             'react-resizable-panels',
             'recharts',

@@ -1,3 +1,4 @@
+import { SUPPORT_NOT_KEPT_WORDS } from '@skating/core';
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 
@@ -305,12 +306,14 @@ describe('the levers, from can alone', () => {
       modes: ['reply', 'note'],
       resolve: true,
       reopen: false,
+      deleteImage: false,
       refusals: [],
     });
     expect(leversOf(OWN_TICKET)).toEqual({
       modes: [],
       resolve: false,
       reopen: false,
+      deleteImage: false,
       refusals: ['You filed this ticket, so another staff member answers it.'],
     });
     expect(leversOf(RESOLVED)).toMatchObject({ modes: [], resolve: false, reopen: true });
@@ -319,8 +322,29 @@ describe('the levers, from can alone', () => {
       modes: [],
       resolve: false,
       reopen: false,
+      deleteImage: false,
       refusals: [],
     });
+  });
+
+  it('draws an image’s Delete where allowed, and says its refusal once with the rest', () => {
+    const OWN =
+      'You emailed this ticket from your own address, so another staff member handles it.';
+    expect(leversOf({ can: { reopen: null, deleteImage: null } })).toMatchObject({
+      reopen: true,
+      deleteImage: true,
+      refusals: [],
+    });
+    // Its own-address refusal is the same sentence as the others': said once.
+    expect(leversOf({ can: { reply: OWN, note: OWN, resolve: OWN, deleteImage: OWN } })).toEqual({
+      modes: [],
+      resolve: false,
+      reopen: false,
+      deleteImage: false,
+      refusals: [OWN],
+    });
+    // Alone (a resolved ticket's), it is said too.
+    expect(leversOf({ can: { reopen: null, deleteImage: OWN } }).refusals).toEqual([OWN]);
   });
 
   it('keeps the mode chosen while it is allowed, else the first that is', () => {
@@ -559,37 +583,81 @@ describe('an emailed message', () => {
     const cut = byId(EMAILED_ANSWERS, 'm_in_cut');
     expect(cut.cut).toBe(true);
     expect(attachmentsText(must(cut.attachments))).toBe(
-      '3 attachments weren’t kept: photo.heic (2.1 MB), notes.pdf (85.9 KB), log.bin (12 B)',
+      [
+        '3 attachments weren’t kept:',
+        'photo.heic · 2.1 MB',
+        'notes.pdf · 85.9 KB',
+        'log.bin · 12 B',
+      ].join('\n'),
     );
     expect(byId(SAM_EMAILED, 'm_in_answer')).toMatchObject({ cut: false, attachments: null });
   });
 
-  it('lists what wasn’t kept by name and size, and says a full list is a floor', () => {
+  it('lists what wasn’t kept by name and size, a line each, and says a full list is a floor', () => {
     expect(attachmentsLine([])).toBeNull();
     const one = must(
       attachmentsLine([{ filename: 'notes.pdf', contentType: 'application/pdf', size: 2_202_010 }]),
     );
-    expect(attachmentsText(one)).toBe('1 attachment wasn’t kept: notes.pdf (2.1 MB)');
+    expect(attachmentsText(one)).toBe('1 attachment wasn’t kept:\nnotes.pdf · 2.1 MB');
     // Each file as its own part, so its name is drawn isolated; never its kind.
-    expect(one.files).toEqual([{ name: 'notes.pdf', size: '2.1 MB' }]);
+    expect(one.files).toEqual([{ name: 'notes.pdf', size: '2.1 MB', why: null }]);
     const two = must(
       attachmentsLine([
         { filename: 'a.pdf', contentType: 'application/pdf', size: 12 },
         { filename: 'b.heic', contentType: 'image/heic', size: 88_000 },
       ]),
     );
-    expect(attachmentsText(two)).toBe('2 attachments weren’t kept: a.pdf (12 B), b.heic (85.9 KB)');
+    expect(attachmentsText(two)).toBe(
+      '2 attachments weren’t kept:\na.pdf · 12 B\nb.heic · 85.9 KB',
+    );
     // Email in lists ten at most and keeps no total: ten is "10 or more"; nine is nine.
     const files = must(EMAILED_TEN_FILES.messages[1]?.inbound).attachmentsDropped;
     const ten = must(attachmentsLine(files));
-    expect(ten.lead).toBe('10 or more attachments weren’t kept: ');
-    expect(must(attachmentsLine(files.slice(0, 9))).lead).toBe('9 attachments weren’t kept: ');
+    expect(ten.lead).toBe('10 or more attachments weren’t kept:');
+    expect(must(attachmentsLine(files.slice(0, 9))).lead).toBe('9 attachments weren’t kept:');
     // A name is kept whole, its second extension included; a size the email didn't give, unsaid.
-    expect(ten.files[0]).toEqual({ name: LONG_DOUBLE_EXTENSION, size: '46.9 KB' });
-    expect(ten.files[1]).toEqual({ name: 'unknown-size.txt', size: null });
+    expect(ten.files[0]).toEqual({ name: LONG_DOUBLE_EXTENSION, size: '46.9 KB', why: null });
+    expect(ten.files[1]).toEqual({ name: 'unknown-size.txt', size: null, why: null });
     expect(attachmentsText(ten)).toContain(
-      `${LONG_DOUBLE_EXTENSION} (46.9 KB), unknown-size.txt, `,
+      `\n${LONG_DOUBLE_EXTENSION} · 46.9 KB\nunknown-size.txt\n`,
     );
+  });
+
+  it('says why each image wasn’t kept, in core’s words — and nothing for a file listed without one', () => {
+    const line = must(
+      attachmentsLine([
+        { filename: 'big.jpg', contentType: 'image/jpeg', size: 30_000_000, why: 'tooLarge' },
+        { filename: 'sixth.png', contentType: 'image/png', size: 0, why: 'tooMany' },
+        { filename: 'gone.heic', contentType: 'image/heic', size: 2_202_010, why: 'removed' },
+        { filename: 'notes.pdf', contentType: 'application/pdf', size: 12 },
+      ]),
+    );
+    expect(attachmentsText(line)).toBe(
+      [
+        '4 attachments weren’t kept:',
+        'big.jpg · 28.6 MB · Too large to keep',
+        // An unknown size says no size, and still its reason.
+        'sixth.png · Only the first five images are kept',
+        'gone.heic · 2.1 MB · Deleted by staff',
+        'notes.pdf · 12 B',
+      ].join('\n'),
+    );
+  });
+
+  it('says every reason core has, word for word', () => {
+    for (const [why, words] of Object.entries(SUPPORT_NOT_KEPT_WORDS)) {
+      const line = must(
+        attachmentsLine([
+          {
+            filename: 'f.jpg',
+            contentType: 'image/jpeg',
+            size: 1,
+            why: why as keyof typeof SUPPORT_NOT_KEPT_WORDS,
+          },
+        ]),
+      );
+      expect(line.files[0]?.why).toBe(words);
+    }
   });
 
   it('folds the quoted history under the fresh words, and never folds an email to nothing', () => {

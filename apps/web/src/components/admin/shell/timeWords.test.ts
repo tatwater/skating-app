@@ -1,5 +1,5 @@
 import fc from 'fast-check';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, test, vi } from 'vitest';
 import {
   calendarDayMonth,
   calendarDayMonthYear,
@@ -22,8 +22,10 @@ import {
   utcDayKey,
   utcDayMonth,
   utcDayMonthYear,
+  utcOffsetWords,
   utcWeekday,
   utcWeekdayDayMonth,
+  wallClockWords,
   weekday,
   weekdayDayMonth,
   zoneName,
@@ -308,5 +310,83 @@ describe('the viewer’s own zone, when it changes', () => {
     expect(zoneNote(t)).toBe('Times in GMT+9');
     // A zone given outright is never the viewer's.
     expect(clock(t, NY)).toBe('12:05');
+  });
+});
+
+const SHORT_MONTHS = 'Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec'.split(' ');
+
+describe('a wall clock of no known zone', () => {
+  const ORIGINAL_TZ = process.env.TZ;
+  afterEach(() => {
+    if (ORIGINAL_TZ === undefined) delete process.env.TZ;
+    else process.env.TZ = ORIGINAL_TZ;
+  });
+  /**
+   * Zones on both sides of UTC, a quarter-hour one among them: a reading moved into the runner's
+   * zone (or out of it, as if it were UTC) changes its words in every one, whatever zone runs this.
+   */
+  const AWAY_FROM_UTC = ['America/New_York', 'Asia/Kathmandu', 'Pacific/Kiritimati'];
+
+  test('the day and time it names, never moved into the runner’s zone', () => {
+    for (const zone of AWAY_FROM_UTC) {
+      process.env.TZ = zone;
+      expect(wallClockWords('2026-12-03T14:14:00')).toBe('3 Dec 2026, 14:14');
+      expect(wallClockWords('1980-01-01T00:00:59')).toBe('1 Jan 1980, 00:00');
+      expect(wallClockWords('2100-12-31T23:59:00')).toBe('31 Dec 2100, 23:59');
+    }
+  });
+
+  test('a reading that isn’t a real day and time is said as it is', () => {
+    for (const odd of [
+      '',
+      '2026-12-03',
+      '2026-12-03 14:14:00',
+      '2026-02-30T10:00:00',
+      '2026-13-01T10:00:00',
+      '2026-12-03T24:00:00',
+      '2026-12-03T14:60:00',
+      '2026-12-03T14:14:00Z',
+    ]) {
+      expect(wallClockWords(odd)).toBe(odd);
+    }
+  });
+
+  test('any real reading names its own day and its own hour and minute', () => {
+    process.env.TZ = 'Asia/Kathmandu';
+    fc.assert(
+      fc.property(
+        // `noInvalidDate`: fast-check's dates include an invalid one unless told not to.
+        fc.date({
+          min: new Date('1980-01-01T00:00:00Z'),
+          max: new Date('2100-12-31T23:59:59Z'),
+          noInvalidDate: true,
+        }),
+        (d) => {
+          const local = d.toISOString().slice(0, 19);
+          const words = wallClockWords(local);
+          expect(words).toBe(
+            `${d.getUTCDate()} ${SHORT_MONTHS[d.getUTCMonth()]} ${d.getUTCFullYear()}, ${local.slice(11, 16)}`,
+          );
+        },
+      ),
+    );
+  });
+});
+
+describe('a clock’s offset from UTC', () => {
+  test('hours, and minutes only when there are some, with a true minus sign', () => {
+    expect(utcOffsetWords(-300)).toBe('UTC\u22125');
+    expect(utcOffsetWords(330)).toBe('UTC+5:30');
+    expect(utcOffsetWords(345)).toBe('UTC+5:45');
+    expect(utcOffsetWords(-210)).toBe('UTC\u22123:30');
+    expect(utcOffsetWords(840)).toBe('UTC+14');
+    expect(utcOffsetWords(-720)).toBe('UTC\u221212');
+    expect(utcOffsetWords(0)).toBe('UTC');
+  });
+
+  test('none, or one that isn’t a whole number of minutes, says nothing', () => {
+    expect(utcOffsetWords(undefined)).toBeNull();
+    expect(utcOffsetWords(30.5)).toBeNull();
+    expect(utcOffsetWords(Number.NaN)).toBeNull();
   });
 });

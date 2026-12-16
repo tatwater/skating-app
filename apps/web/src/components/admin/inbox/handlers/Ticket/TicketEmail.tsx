@@ -6,6 +6,7 @@ import {
   cloneElement,
   type ReactElement,
   type ReactNode,
+  type RefObject,
   useState,
 } from 'react';
 import { Collapsible, CollapsibleChevron, CollapsibleContent } from '@/components/kit/collapsible';
@@ -14,6 +15,8 @@ import { ThreadEvent, ThreadMessage } from '@/components/kit/thread-message';
 import { PersonName } from '@/components/PersonName';
 import { cn } from '@/lib/utils';
 import { QuotedName } from '../../blocks/EmailSender';
+import { EmailImages } from '../../blocks/emailImages/EmailImages';
+import { imagesOf } from '../../blocks/emailImages/imageModel';
 import { dayTime } from '../Flag/flagFormat';
 import {
   type AttachmentsLine,
@@ -234,39 +237,68 @@ function inboundLines(v: InboundView): ReactNode[] {
 }
 
 /**
- * What wasn't kept: each file by its cleaned name, isolated, and its size. A name is never cut — it
- * wraps — so its extension, and a second one after it (`invoice.pdf.exe`), is always in view.
+ * What wasn't kept: the lead, then each file on its own line — its cleaned name, isolated, its size,
+ * and why it wasn't kept when the server says. A name is never cut — it wraps — so its extension,
+ * and a second one after it (`invoice.pdf.exe`), is always in view.
  */
 function Attachments({ line }: { line: AttachmentsLine }) {
   return (
-    <span data-slot="ticket-attachments" className="basis-full [overflow-wrap:anywhere]">
-      {line.lead}
+    <span
+      data-slot="ticket-attachments"
+      className="flex basis-full flex-col [overflow-wrap:anywhere]"
+    >
+      <span data-slot="ticket-attachments-lead">{line.lead}</span>
       {line.files.map((f, i) => (
         // Their order is the email's, and two may share a name: the index is the key.
         // biome-ignore lint/suspicious/noArrayIndexKey: a fixed list, never reordered
         <span key={i} data-slot="ticket-attachment">
-          {i > 0 && W.attachmentsSeparator}
           <PersonName>
             <bdi data-slot="ticket-attachment-name">{f.name}</bdi>
           </PersonName>
-          {f.size !== null && W.attachmentSize(f.size)}
+          {f.size !== null && (
+            <span data-slot="ticket-attachment-size">
+              {W.attachmentPartsSeparator}
+              {f.size}
+            </span>
+          )}
+          {f.why !== null && (
+            <span data-slot="ticket-attachment-why">
+              {W.attachmentPartsSeparator}
+              {f.why}
+            </span>
+          )}
         </span>
       ))}
     </span>
   );
 }
 
+/** What the thread hands an emailed message's images: whether Delete is drawn, and its write. */
+export type ImageLevers = {
+  /** The server's `can.deleteImage` is `null` for this viewer. */
+  canDelete: boolean;
+  onDelete?: (imageId: string) => Promise<boolean>;
+  /** The image a delete is out for. */
+  deleting?: string | null;
+  /** Where focus goes after a delete leaves no image to take it: the inspector pane. */
+  fallbackFocus?: RefObject<HTMLElement | null>;
+};
+
 /** One email in the thread, under its sender's address, with no lever. */
 function EmailMessage({
   message,
   view,
   timeZone,
+  imageLevers,
 }: {
   message: TicketMessage;
   view: InboundView;
   timeZone: string | undefined;
+  imageLevers: ImageLevers;
 }) {
   const lines = inboundLines(view);
+  const { images, pending } = imagesOf(message.inbound ?? {});
+  const hasImages = images.length > 0 || pending > 0;
   return (
     <ThreadMessage
       data-slot="ticket-inbound"
@@ -276,6 +308,21 @@ function EmailMessage({
       glyph={MAIL}
       kicker={W.inbound}
       at={dayTime(message.createdAt, timeZone)}
+      {...(hasImages && {
+        attachments: (
+          <EmailImages
+            images={images}
+            pending={pending}
+            words={W}
+            canDelete={imageLevers.canDelete}
+            {...(imageLevers.onDelete !== undefined && { onDelete: imageLevers.onDelete })}
+            deleting={imageLevers.deleting ?? null}
+            {...(imageLevers.fallbackFocus !== undefined && {
+              fallbackFocus: imageLevers.fallbackFocus,
+            })}
+          />
+        ),
+      })}
       {...(lines.length > 0 && { status: lines })}
     >
       <EmailWords body={message.body ?? ''} />
@@ -292,15 +339,19 @@ export function InboundMessage({
   item,
   message,
   timeZone,
+  imageLevers = { canDelete: false },
 }: {
   item: Pick<TicketItem, 'ticket'>;
   message: TicketMessage;
   timeZone: string | undefined;
+  imageLevers?: ImageLevers;
 }) {
   if (message.inbound === null) return null;
   const view = inboundView(item, message.inbound);
   if (view.automated === null) {
-    return <EmailMessage message={message} view={view} timeZone={timeZone} />;
+    return (
+      <EmailMessage message={message} view={view} timeZone={timeZone} imageLevers={imageLevers} />
+    );
   }
   const bounce = view.automated === 'bounce';
   return (
@@ -318,7 +369,7 @@ export function InboundMessage({
         hide={W.hideEmail}
         toggleClassName="ms-[calc(var(--size-avatar-lg)+var(--space-3))]"
       >
-        <EmailMessage message={message} view={view} timeZone={timeZone} />
+        <EmailMessage message={message} view={view} timeZone={timeZone} imageLevers={imageLevers} />
       </Fold>
     </div>
   );

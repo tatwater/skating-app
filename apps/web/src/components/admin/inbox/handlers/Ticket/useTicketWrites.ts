@@ -1,13 +1,15 @@
 import { api } from '@skating/convex/api';
 import type { Id } from '@skating/convex/dataModel';
 import { useMutation } from 'convex/react';
-import { useCallback, useMemo } from 'react';
+import { useCallback, useMemo, useRef, useState } from 'react';
 import {
   type Decision,
   type Landed,
   useDecisionRunner,
   type WriteAnswer,
 } from '../../../actions/useDecisionRunner';
+import { notSavedTitle, notSavedWhat } from '../../../body/consoleWords';
+import { said } from '../../../said';
 import type { UndoTarget } from '../../../shell/undo';
 import { askerShown, type FailedWhy, type ReplyStatus, type TicketItem } from './ticketModel';
 import { TICKET_WORDS as W } from './ticketWords';
@@ -20,12 +22,17 @@ import { TICKET_WORDS as W } from './ticketWords';
  * one toast in the server's words (D268), never printed in place; a landed write raises the shell's
  * receipt, its Undo from the write's own answer. Nothing optimistic: the thread draws what the read
  * says.
+ *
+ * A kept image's *Delete* (`support.deleteImage`, behind its confirm) goes through `said` alone: a
+ * refusal is the same toast, in the server's words; a delete that landed raises no receipt — it has
+ * no undo, and the message then lists the image as deleted by staff.
  */
 
 type TicketArgs = { ticketId: Id<'supportTickets'> };
 /** A note or a reply, and the press's own key: the same press sent twice writes once (the server's). */
 type MessageArgs = TicketArgs & { body: string; clientKey: string };
 type MessageIdArgs = { messageId: Id<'supportMessages'> };
+type ImageIdArgs = { imageId: Id<'emailImages'> };
 
 /** What `support.reply` answers of the reply as it stands. */
 export type ReplyAnswer = WriteAnswer & {
@@ -33,7 +40,7 @@ export type ReplyAnswer = WriteAnswer & {
   failedWhy?: FailedWhy | null | undefined;
 };
 
-/** The six writes, as the handler calls them (a story or a test fakes them). */
+/** The seven writes, as the handler calls them (a story or a test fakes them). */
 export type TicketServer = {
   reply: (args: MessageArgs) => Promise<ReplyAnswer>;
   addNote: (args: MessageArgs) => Promise<WriteAnswer>;
@@ -41,6 +48,7 @@ export type TicketServer = {
   reopen: (args: TicketArgs) => Promise<WriteAnswer>;
   removeNote: (args: MessageIdArgs) => Promise<WriteAnswer>;
   cancelReply: (args: MessageIdArgs) => Promise<WriteAnswer>;
+  deleteImage: (args: ImageIdArgs) => Promise<unknown>;
 };
 
 export function useTicketServer(): TicketServer {
@@ -50,9 +58,10 @@ export function useTicketServer(): TicketServer {
   const reopen = useMutation(api.support.reopen);
   const removeNote = useMutation(api.support.removeNote);
   const cancelReply = useMutation(api.support.cancelReply);
+  const deleteImage = useMutation(api.support.deleteImage);
   return useMemo(
-    () => ({ reply, addNote, resolve, reopen, removeNote, cancelReply }),
-    [reply, addNote, resolve, reopen, removeNote, cancelReply],
+    () => ({ reply, addNote, resolve, reopen, removeNote, cancelReply, deleteImage }),
+    [reply, addNote, resolve, reopen, removeNote, cancelReply, deleteImage],
   );
 }
 
@@ -80,6 +89,12 @@ export function replyReceipt(answer: Pick<ReplyAnswer, 'status' | 'failedWhy'> |
   }
 }
 
+/** A refused image delete's toast: whose ticket, and that the delete wasn't done — in the server's words. */
+export const imageDeleteRefusal = (subject: string) => (why: string) => ({
+  title: notSavedTitle(subject),
+  description: notSavedWhat(W.theImageDelete, why),
+});
+
 export type TicketAct = 'reply' | 'note' | 'resolve' | 'reopen' | 'removeNote' | 'cancelReply';
 
 /** Every write lands on the ticket: the receipt's Undo looks there, and History files it there. */
@@ -96,7 +111,11 @@ export type TicketWrites = {
   reopen: () => Promise<boolean>;
   removeNote: (messageId: string) => Promise<boolean>;
   cancelReply: (messageId: string) => Promise<boolean>;
+  /** A kept image's delete: resolves whether it landed (no receipt either way). */
+  deleteImage: (imageId: string) => Promise<boolean>;
   pending: TicketAct | null;
+  /** The image a delete is out for. */
+  deletingImage: string | null;
 };
 
 export function useTicketWrites(
@@ -184,5 +203,37 @@ export function useTicketWrites(
       } satisfies Decision<TicketAct>),
     [run, server, ticketId],
   );
-  return { reply, note, resolve, reopen, removeNote, cancelReply, pending };
+  const subject = W.subject(askerShown(item));
+  const [deletingImage, setDeletingImage] = useState<string | null>(null);
+  const deleteOut = useRef(false);
+  const deleteImage = useCallback(
+    async (imageId: string) => {
+      // One delete at a time: a second press while one is out sends nothing.
+      if (deleteOut.current) return false;
+      deleteOut.current = true;
+      setDeletingImage(imageId);
+      try {
+        const sent = await said(
+          () => server.deleteImage({ imageId: imageId as Id<'emailImages'> }),
+          imageDeleteRefusal(subject),
+        );
+        return sent.landed;
+      } finally {
+        deleteOut.current = false;
+        setDeletingImage(null);
+      }
+    },
+    [server, subject],
+  );
+  return {
+    reply,
+    note,
+    resolve,
+    reopen,
+    removeNote,
+    cancelReply,
+    deleteImage,
+    pending,
+    deletingImage,
+  };
 }

@@ -87,17 +87,71 @@ export const TICKET_WORDS = {
   /** Coined: an email whose body was cut at its cap. */
   emailCut: 'This email was cut to fit.',
   /**
-   * The plan's: what arrived and wasn't kept — "2 attachments weren’t kept: notes.pdf (2.1 MB), …",
-   * each file by its cleaned name and its size. Email in lists ten at most and keeps no total, so at
-   * ten the count is a floor: "10 or more attachments weren’t kept: …".
+   * The plan's lead over what arrived and wasn't kept — "2 attachments weren’t kept:" — then each
+   * file on its own line, by its cleaned name, its size and (an image's) why. Email in lists ten at
+   * most and keeps no total, so at ten the count is a floor: "10 or more attachments weren’t kept:".
    */
   attachmentsDropped: (count: number, floor: boolean) =>
     `${count.toLocaleString('en-US')}${floor ? ' or more' : ''} ${
       count === 1 && !floor ? 'attachment wasn’t' : 'attachments weren’t'
-    } kept: `,
-  /** A file's size beside its name (none said for a size the email didn't give). */
-  attachmentSize: (size: string) => ` (${size})`,
-  attachmentsSeparator: ', ',
+    } kept:`,
+  /** Coined: between a file's name, its size and why it wasn't kept, each file on its own line. */
+  attachmentPartsSeparator: ' · ',
+
+  // ── An emailed message's images ────────────────────────────────────────────────────────────
+  /** Coined: the list's name for a reader. */
+  images: 'Images emailed with this message',
+  /** The brief's: how many of its images are still being fetched and cleaned. */
+  imagesPending: (count: number) =>
+    count === 1
+      ? '1 image is still being brought in.'
+      : `${countOf(count)} images are still being brought in.`,
+  /** Coined: an image's type as a person says it, beside its size — "JPEG · 2.1 MB". */
+  imageKind: { jpeg: 'JPEG', png: 'PNG', webp: 'WebP', heic: 'HEIC' },
+  imageFacts: (kind: string, size: string) => `${kind} · ${size}`,
+  /**
+   * Coined, a draft for the founder's pass: when the photo's file says it was taken, on the camera's
+   * own clock — never the reader's zone — with that clock's offset when the file gave one.
+   */
+  imageTaken: (when: string, offset: string | null) =>
+    `Taken ${when} (camera’s clock${offset === null ? '' : `, ${offset}`})`,
+  /** The brief's levers on each image, and on the list when it holds more than one. */
+  showImage: 'Show',
+  hideImage: 'Hide',
+  showAllImages: 'Show all',
+  downloadImage: 'Download',
+  deleteImage: 'Delete',
+  /** Coined: a Show still fetching, for a reader. */
+  imageLoading: 'Loading the image',
+  /**
+   * The image's text alternative, by its place among the message's images — never its name, which a
+   * stranger chose and which sits as text beside it (an attribute reaches error reports' click trail).
+   */
+  imageAlt: (n: number, of: number) => (of === 1 ? 'Emailed image' : `Emailed image ${n} of ${of}`),
+  /** Coined: the shown image is a button that opens it larger, named by its place, never its name. */
+  openImage: (n: number, of: number) =>
+    of === 1 ? 'Open the image larger' : `Open image ${n} larger`,
+  /** Coined: the viewer's own close. */
+  closeImage: 'Close',
+  /** The brief's: the route answered its 404 — the image was deleted, or its file is gone. */
+  imageGone: 'This image isn’t available anymore.',
+  /** The brief's: the fetch failed (a network error, or any answer but the image or a 404). */
+  imageFailed: 'Couldn’t load this image. Try again.',
+  /** The brief's: a HEIC this browser can't draw and couldn't convert. */
+  heicCantShow: 'This browser can’t show HEIC images. Download it to open it.',
+  /** The brief's: any other image the browser couldn't draw. */
+  imageCantShow: 'This image couldn’t be shown. Download it to open it.',
+  /** Coined, a draft for the founder's pass: an image too large to draw here (Download still works). */
+  imageTooLarge: 'Too large to show here.',
+  /** Coined, a draft for the founder's pass: showing it would pass what may be open at once. */
+  imageTooMany: 'Too many images open. Hide one to show this.',
+  /** The brief's delete confirm. */
+  deleteImageTitle: 'Delete this image?',
+  deleteImageBody:
+    'It’s removed for good and can’t be brought back. The email will show it as deleted by staff.',
+  deleteImageConfirm: 'Delete',
+  /** Coined: what a refused delete's toast says was not done. */
+  theImageDelete: 'Deleting the image',
   /** The plan's: a reply of ours that bounced back. */
   bounced: 'The reply to this address bounced.',
   /** Coined: an out-of-office or other auto-reply. */
