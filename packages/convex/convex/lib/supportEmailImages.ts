@@ -158,8 +158,8 @@ export const STORAGE_FULL_ALERT: StaffContent = {
  * York day, when a kept image takes the rolling day's count or bytes across its near mark without
  * filling it, unless the day cap's full email already went today. Says images are still being kept
  * (true of the present whatever happened before), what happens if it fills, and how full it is:
- * both of the day's totals against their caps. Built per send, since it carries them; never a sender, an
- * address or a file's name.
+ * both of the day's totals against their caps. Built per send, since it carries them; never a
+ * sender, an address or a file's name.
  */
 export function dayNearAlertOf(day: { count: number; bytes: number }): StaffContent {
   const { perDay, bytesPerDay } = SUPPORT_IMAGE_CAPS;

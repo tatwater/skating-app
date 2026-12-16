@@ -121,7 +121,7 @@ form is ephemeral (no drafts — that's the mobile offline queue, D30).
 live `build.protomaps.com/<date>` dated build (fine for local dev, but must be set for prod — the old
 demo bucket is dead). PR#5 first self-hosted a **Vermont** extract (z0–14, ~280 MB) on Convex file
 storage; **Phase 02b** widened it to the **5-state Northeast** (~948 MB) on **Cloudflare R2** (zero
-egress; overflows the Convex free tier) — a `VITE_PMTILES_URL` swap, no code change. Build/host/wire
+egress; it outgrew the Convex free plan the project was on then) — a `VITE_PMTILES_URL` swap, no code change. Build/host/wire
 steps live in [`scripts/basemap`](../../scripts/basemap/README.md); the URL is deployment-specific
 (dev vs prod), so set it per environment (local `.env` + Vercel). Font/sprite assets stay on Protomaps' hosted CDN.
 **Attribution** ("© OpenStreetMap contributors", ODbL) is always visible via a non-compact

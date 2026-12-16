@@ -2059,18 +2059,28 @@ async function alongsideOf(
 /** A flagged hazard's votes the item counts; past it, each count is a floor. */
 export const HAZARD_VOTES_READ = 200;
 
-/** The item a ref names: its id, or a source ref (`flag:`, `request:`, `body:`, `ticket:`), or a bare source id. */
+/**
+ * A source ref's prefix and the table it names. A `Map`, so only these four are ever found: a
+ * plain object would also answer `constructor`, `__proto__` or `toString` with a built-in, which
+ * then reached `normalizeId` as a table name and threw (a link's `?item=` is anyone's to type).
+ */
+const REF_TABLES: ReadonlyMap<string, Doc<'inboxItemMembers'>['sourceTable']> = new Map([
+  ['flag', 'contentFlags'],
+  ['request', 'waterBodyRequests'],
+  ['body', 'waterBodies'],
+  ['ticket', 'supportTickets'],
+]);
+
+/**
+ * The item a ref names: its id, or a source ref (`flag:`, `request:`, `body:`, `ticket:`), or a bare
+ * source id. Any other prefix names nothing.
+ */
 export async function itemOfRef(ctx: QueryCtx, ref: string): Promise<Doc<'inboxItems'> | null> {
   const direct = ctx.db.normalizeId('inboxItems', ref);
   if (direct) return ctx.db.get(direct);
   const [prefix, rest] = ref.includes(':') ? (ref.split(':', 2) as [string, string]) : ['', ref];
-  const tables: Record<string, Doc<'inboxItemMembers'>['sourceTable']> = {
-    flag: 'contentFlags',
-    request: 'waterBodyRequests',
-    body: 'waterBodies',
-    ticket: 'supportTickets',
-  };
-  const candidates = prefix ? (tables[prefix] ? [tables[prefix]] : []) : Object.values(tables);
+  const named = REF_TABLES.get(prefix);
+  const candidates = prefix ? (named ? [named] : []) : [...REF_TABLES.values()];
   for (const table of candidates) {
     if (!ctx.db.normalizeId(table, rest)) continue;
     const m = await ctx.db

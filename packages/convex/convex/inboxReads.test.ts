@@ -528,6 +528,16 @@ describe('inbox.item', () => {
       item: null,
       pending: false,
     });
+    // A prefix is looked up among the four alone, never the object's own built-ins: each of these
+    // is an unknown item, not a thrown error (a link's `?item=` is anyone's to type).
+    for (const prefix of ['constructor', '__proto__', 'toString', 'hasOwnProperty', 'valueOf']) {
+      for (const rest of [flag as string, 'abc', '']) {
+        expect(await mod.as.query(api.inbox.item, { ref: `${prefix}:${rest}` })).toEqual({
+          item: null,
+          pending: false,
+        });
+      }
+    }
     // The flag item: the report as 2.1 draws it, the flag, the author block; the filer can't decide it.
     const item = flagItem.item;
     if (
