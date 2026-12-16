@@ -30824,14 +30824,14 @@ and the scaffold's changes — with no page and no lane; B01-8i-2 draws the four
 person is named only on People's suspension resets; Privacy is counts and kinds only. Parked
 library bodies join the daily 05:50 retry. Drift counts as worked only when a row changed. The
 Inbox drift's failures read amber *retrying*. Core's `ownedFamilies` holds each family's crons in
-the boards' groups and what each reports (D428).
+the boards' groups and what each reports (D456).
 
 ##### The record
 
 - **Every cron of the four families reports** (D376's rule): a tick is a run only when its spec's
   `changed` counts are above zero, so a drift check that only looked is quiet. None of the 18
   reported before this build.
-- **The day counter** (D428): `cronDayCounts` gets one row a UTC day for each cron. Its one writer,
+- **The day counter** (D456): `cronDayCounts` gets one row a UTC day for each cron. Its one writer,
   `lib/cronDayCounts`, is called by the recorder as it writes a run row and by `addToTickRun` as a
   continuation adds to its tick's run. A fast-check property, run through the real recorder and
   `addToTickRun`, holds that a day's row equals its run rows (runs, worked, counts).
@@ -30874,19 +30874,20 @@ the boards' groups and what each reports (D428).
   fold into the same cron's own hourly tick run when the two ticked seconds apart.
 - **The purge used to stop quietly** when a whole page of due records failed its re-check. Its run
   is now marked failed (*A whole page of due records didn't check out, so it stopped for a person*),
-  so the cron goes red. Left as built, for the founder's call: a short page whose rows were all
-  skipped still stays quiet, because `skipped` isn't one of the spec's changed counts, though those
-  records still count in Privacy's *due* (the record's review, 2026-12-12).
+  so the cron goes red. **The founder kept this on 2026-12-16**: a whole page that fails its re-check
+  is a failed run, the chosen behavior. A short page whose rows were all skipped still stays quiet,
+  because `skipped` isn't one of the spec's changed counts, though those records still count in
+  Privacy's *due*; that asymmetry stays as built (the record's review, 2026-12-12).
 - **The reads.**
   - `machineryPrivacy.head`: per kind, waiting, due now and next due; the consent record's due
     purges, first purge and readings past 30 days. Every count is capped.
   - `machineryPrivacy.settlements`: moving and parked settlements, 25 of each.
   - Both reads are `machinery.read` and paced to ten minutes. About 17 capped ranges a call.
 - ***Held back* can't be counted.** No index tells "withdrawn and held" apart from never withdrawn:
-  a held item's clock is cleared. Counting it needs a widen of `contentWithdrawals` (Ma283), which
+  a held item's clock is cleared. Counting it needs a widen of `contentWithdrawals` (Ma284), which
   the founder approved on 2026-12-12 as a follow-up of its own, not part of this build.
 - **No step is recorded for a parked item**, and a failed item rolls back whole. The daily retry
-  re-stamps `parkedAt`, so a retried piece's first parked time is lost (Ma286).
+  re-stamps `parkedAt`, so a retried piece's first parked time is lost (Ma287).
 
 ##### Lists (6.12)
 
@@ -30915,7 +30916,7 @@ the boards' groups and what each reports (D428).
   failed refresh only to the console. A failure is now a `jobFailures` row under the new job
   `peopleDrift`, never parked, retried by the walk's next pass a day later. The widen-only edits are
   to `lib/enums.FAILING_JOBS`, `lib/cronJobState` and `recurringJobs`.
-- **Every finished Clerk check is a run** (the founder, 2026-12-12; Ma287). A step that read Clerk
+- **Every finished Clerk check is a run** (the founder, 2026-12-12; Ma288). A step that read Clerk
   changed something (`changed: ['repaired', 'clerkReads']`), so the tick's own step opens the run
   and each later step adds to it; the run and the day counter see every step. So People's head
   always has its tally, repairs or none. A check that never reached Clerk (no key) stays a quiet
@@ -30953,7 +30954,7 @@ the boards' groups and what each reports (D428).
   - `machineryGeometry.parked`: 50, named from library rows.
   - Both `machinery.read`, bounded.
 - **No live progress while a compute runs.** It isn't a chained run, and the read is paced to ten
-  minutes (Ma288).
+  minutes (Ma289).
 
 ##### The scaffold
 
@@ -30964,7 +30965,7 @@ the boards' groups and what each reports (D428).
   (the founder, 2026-12-12).
 - **`band` may be a function of the family's crons**, and the scaffold passes its board's writes.
 
-##### A sparse cron's last time (Ma285)
+##### A sparse cron's last time (Ma286)
 
 - **A sparse cron's quiet last tick reads *Within the hour*** (the founder, 2026-12-12). It keeps one
   quiet tick an hour, so when its last recorded tick was quiet, within the last hour and no tick is
@@ -30994,7 +30995,7 @@ The founder's, with his go-ahead and when no campaign runs:
 
 #### Machinery follow-ups (the register)
 
-Ruling 20's list, with what each design's reading added (8e's from Ma84; 8e-1's build from Ma93; 8e-2's seams from Ma102, 8e-2's build from Ma106; 8f's from Ma120, 8f-1's build from Ma136; 8f-2's seams from Ma141, 8f-2's build from Ma150; the B01-8 follow-ups from Ma158; 8g-1's design from Ma163, renumbered at 8g-1a's PR; 8g-1a's integration from Ma172; 8g-1b's build from Ma182; 8g-2a's build from Ma202, after B01-3x's Ma189–Ma201; 8g-2b's build from Ma222, after the neighbor search's Ma213–Ma221; 8h-1a's integration from Ma231; 8h-1b's build from Ma242; the record-contention fix from Ma249; 8h-2a from Ma252; 8h-2b's integration from Ma260; the local-time pass from Ma268; its leftovers from Ma275; 8i's build from Ma283). Each row says where it would land.
+Ruling 20's list, with what each design's reading added (8e's from Ma84; 8e-1's build from Ma93; 8e-2's seams from Ma102, 8e-2's build from Ma106; 8f's from Ma120, 8f-1's build from Ma136; 8f-2's seams from Ma141, 8f-2's build from Ma150; the B01-8 follow-ups from Ma158; 8g-1's design from Ma163, renumbered at 8g-1a's PR; 8g-1a's integration from Ma172; 8g-1b's build from Ma182; 8g-2a's build from Ma202, after B01-3x's Ma189–Ma201; 8g-2b's build from Ma222, after the neighbor search's Ma213–Ma221; 8h-1a's integration from Ma231; 8h-1b's build from Ma242; the record-contention fix from Ma249; 8h-2a from Ma252; 8h-2b's integration from Ma260; the local-time pass from Ma268; its leftovers from Ma275; 8i's build from Ma284). Each row says where it would land.
 
 | # | Item | Found | Lands | Status |
 |---|---|---|---|---|
@@ -31250,10 +31251,10 @@ Ruling 20's list, with what each design's reading added (8e's from Ma84; 8e-1's 
 | Ma281 | **Before launch (D248):** an author's delete is erased for good 30 days later unless a moderator holds it, and nothing a skater reads says so: a report's delete confirmation (web `ReportPanel`, mobile `ReportDetail`), a comment's *Delete* (which asks nothing first, on either app), and `PRIVACY.md`'s *Retention, deletion, and export* (which covers account deletion only) | the before-launch triage | the window said where each is deleted, and a sentence in the privacy notice, at the founder's copy pass | open |
 | Ma282 | Machinery Health can keep showing *refresh hazard weather*'s failed tick (*0 hazards refreshed, 5 failed*) after later ticks succeed — seen on dev 2026-12-10 and 2026-12-11. Two ways it can, from the code: the heartbeat's `lastError` is set by a failed tick and never cleared by a good one (`cronRuns.ts`), and Health draws it whenever the cron reads *retrying* (`healthModel.ts` `cronDetail`), which a hazard still counted in `jobFailures` keeps it in after the streak resets (a thrown hazard is never parked, and is tried again only after the 3-hour cadence gate); and a tick that refreshes nothing and fails nothing is quiet and writes no run row, so while the deferred hazards wait out the gate the failed run stays the newest. Which one was seen isn't confirmed on dev | the admin console backlog (2026-12-10) | a dev read of the job's failing keys; then the error line cleared, or dated (*last failed at …*), once a good tick follows | open |
 | Ma283 | The convex suite's harness charges a function 96 index ranges before its handler runs (`START_RANGES`, `packages/convex/vitest.config.ts`), but the geo narrow's local-backend proof measured 106 for its scratch module, which imported `gpsActivities`, `waterBodies`, `lib/bayHolders` and a test world; the harness's calibration measured at most 95, and `gpsActivities` was never measured. A test that passes within about 10 ranges of the 4,096 limit could hide a real refusal. Re-measure the modules' start costs on a local backend (`gpsActivities` included) and raise the constant to the most measured | the geo narrow's real-backend proof (Ma214) | a harness pass; not in the geo narrow's PR | open |
-| Ma283 | Privacy's *Held back* (the head's stat and *By kind*'s column): a held item's clock is cleared, so no index tells it from one never withdrawn. Widen `contentWithdrawals` with the erase clock, indexed `['targetType','eraseAt','eraseParkedAt']`, its writers (`syncWithdrawal`'s callers) reordered to run after the clock is refreshed; widen → deploy → backfill → narrow | 8i's build | its own small PR | open: the founder approved it on 2026-12-12 as a follow-up, not on 8i's branch |
-| Ma285 | A sparse cron's *last HH:MM*, row age and *Last run* on the scaffold: with one quiet tick kept an hour they should read *Within the hour* / *< 1 h* (Lists' four, Notifications' flush); only the sub-line says *quiet ticks recorded hourly* today | 8i's build | the family scaffold | done (8i, the founder's ruling of 2026-12-12): one rule, `cronModel.sparseQuiet`, for the scaffold and the cron card |
-| Ma286 | A daily retry re-stamps `parkedAt` on each failure, so a parked piece's first parked time is lost after one retry and its tries are approximate (Privacy, Lists, Geometry read *Earlier*); keep the first stamp | 8i's build | `lib/recurringWork` | open |
-| Ma287 | The Clerk check keeps no run when it repaired nothing, so People's head shows no tally (*3 banned, 3 locked*) until a check repairs something; and a stopped check reads red on the page but amber on Health (its unfinished row counts as failing work). Whether a finished check is a run, and whether a stop is red on Health too, are the founder's calls | 8i's build | the founder | done (8i): the founder ruled on 2026-12-12 that a finished check is a run, repairs or none, so the head always has its tally; a stop stays amber on Health, the existing split, with no tone change |
+| Ma284 | Privacy's *Held back* (the head's stat and *By kind*'s column): a held item's clock is cleared, so no index tells it from one never withdrawn. Widen `contentWithdrawals` with the erase clock, indexed `['targetType','eraseAt','eraseParkedAt']`, its writers (`syncWithdrawal`'s callers) reordered to run after the clock is refreshed; widen → deploy → backfill → narrow | 8i's build | its own small PR | open: the founder approved it on 2026-12-12 as a follow-up, not on 8i's branch |
+| Ma286 | A sparse cron's *last HH:MM*, row age and *Last run* on the scaffold: with one quiet tick kept an hour they should read *Within the hour* / *< 1 h* (Lists' four, Notifications' flush); only the sub-line says *quiet ticks recorded hourly* today | 8i's build | the family scaffold | done (8i, the founder's ruling of 2026-12-12): one rule, `cronModel.sparseQuiet`, for the scaffold and the cron card |
+| Ma287 | A daily retry re-stamps `parkedAt` on each failure, so a parked piece's first parked time is lost after one retry and its tries are approximate (Privacy, Lists, Geometry read *Earlier*); keep the first stamp | 8i's build | `lib/recurringWork` | open |
+| Ma288 | The Clerk check keeps no run when it repaired nothing, so People's head shows no tally (*3 banned, 3 locked*) until a check repairs something; and a stopped check reads red on the page but amber on Health (its unfinished row counts as failing work). Whether a finished check is a run, and whether a stop is red on Health too, are the founder's calls | 8i's build | the founder | done (8i): the founder ruled on 2026-12-12 that a finished check is a run, repairs or none, so the head always has its tally; a stop stays amber on Health, the existing split, with no tone change |
 
 ## Ruled out
 

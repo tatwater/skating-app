@@ -98,7 +98,7 @@ export type SparseTickInput = {
 };
 
 /**
- * **A sparse cron's quiet last tick** (Ma285, the founder's ruling of 2026-12-12): a cron recorded
+ * **A sparse cron's quiet last tick** (Ma286, the founder's ruling of 2026-12-12): a cron recorded
  * `sparse` keeps one quiet tick an hour, so when its last recorded tick was quiet, inside the last
  * hour and no tick is open, its real last check is known only to fall within the hour. Every place
  * the console says when a cron last ran then says *Within the hour* — the family scaffold's

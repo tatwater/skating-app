@@ -457,7 +457,7 @@ export function troubleOf(s: FamilyCronState): FamilyCronRowView['trouble'] {
 
 /**
  * The row's right column: the last run's age while all is well (a sparse cron's quiet tick *< 1 h*,
- * Ma285), else the verdict's word.
+ * Ma286), else the verdict's word.
  */
 export function whenOf(
   s: Pick<FamilyCronState, 'verdict' | 'reading' | 'now'> & {
@@ -613,7 +613,7 @@ export function familyStatsOf<Job extends string>(
   } else if (tick === null) {
     lastRun = { key: 'lastRun', label: F.STAT_LAST_RUN, value: F.NOT_YET, tone: 'dim' };
   } else if (sparseQuiet(s.cron, s.now)) {
-    // Its quiet ticks are kept one an hour (Ma285): when it last checked is known to the hour only.
+    // Its quiet ticks are kept one an hour (Ma286): when it last checked is known to the hour only.
     lastRun = {
       key: 'lastRun',
       label: F.STAT_LAST_RUN,

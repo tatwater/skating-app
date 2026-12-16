@@ -33,7 +33,7 @@ export const WEEKLY = 'Weekly';
 export const next = (when: string) => `next ${when}`;
 export const last = (when: string) => `last ${when}`;
 /**
- * A sparse cron's last tick when it was quiet (Ma285): its quiet ticks are kept one an hour, so its
+ * A sparse cron's last tick when it was quiet (Ma286): its quiet ticks are kept one an hour, so its
  * last check is known only to fall within the hour — the stat's value, the schedule's *last …*, and
  * the row's age.
  */
