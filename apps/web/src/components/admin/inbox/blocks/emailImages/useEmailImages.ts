@@ -38,15 +38,19 @@ import { isProbedType } from './orientationProbe';
  *   so (`imageTooLarge`); and a Show that would take what the message holds shown, or being shown,
  *   past `MAX_SHOWN_PIXELS_TOGETHER` is refused before anything is fetched (`imageTooMany`), its tile
  *   keeping its Show. An image counts from the moment its Show is accepted, so two quick presses
- *   can't both slip under, and gives its pixels back when it is let go or can't be drawn. *Show all*
- *   is the same Show, image by image in order: it shows what fits and leaves the rest saying why.
+ *   can't both slip under, and gives its pixels back when it is let go or can't be drawn — and then
+ *   every refused image that would now fit is back at rest, its note gone, since "hide one" no longer
+ *   holds. *Show all* is the same Show, image by image in order: it shows what fits and leaves the
+ *   rest saying why. A too-large image holds nothing and has no lever but Download: no Show (it
+ *   never could) and no Hide (nothing is shown).
  * - **Download** saves the file as it was kept, under its cleaned name with the extension its stored
  *   type gives ({@link downloadNameOf}), through a temporary object
  *   URL (the shown copy's bytes when it is shown, else a fetch of its own). A download's fetch is
  *   kept by its image: aborted when that image is deleted here, leaves the message (deleted
  *   elsewhere) or the tiles unmount, and its answer, even one already in, is then never saved and
  *   says nothing (the tile going is what says so, as it is for a shown image). Hiding a shown image
- *   leaves its download be.
+ *   leaves its download be. An image is downloading while any of its downloads is out, so a second
+ *   press's answer arriving first doesn't end the first's.
  */
 
 export type TileState =
@@ -54,6 +58,8 @@ export type TileState =
   | { kind: 'loading' }
   | { kind: 'shown'; url: string }
   | { kind: 'cant'; words: string }
+  /** Never shown, by its stored size alone: nothing is held, and nothing but Download can help. */
+  | { kind: 'tooLarge'; words: string }
   /** At rest, and says why its last Show was refused: a Show may try again once one is hidden. */
   | { kind: 'refused'; words: string };
 
@@ -116,18 +122,47 @@ export function useEmailImages(
    */
   const downloadFetches = useRef(new Map<string, Set<AbortController>>());
 
+  /** The message's images as last drawn, for re-judging a refused Show when pixels come back. */
+  const latest = useRef(images);
+  latest.current = images;
+
   const set = useCallback((imageId: string, state: TileState) => {
     setStates((prev) => new Map(prev).set(imageId, state));
   }, []);
 
-  /** Lets go of everything an image holds: its fetch aborted, every URL made for it revoked. */
-  const release = useCallback((imageId: string) => {
-    const h = held.current.get(imageId);
-    if (h === undefined) return;
-    h.abort?.abort();
-    for (const url of h.urls) URL.revokeObjectURL(url);
-    held.current.delete(imageId);
+  /**
+   * Pixels came back (an image let go, or one that can't be drawn): every refused image that would
+   * now fit beside what is still held is back at rest, its stale "hide one" note gone. One still too
+   * many keeps it. Judged by the budget's own rule, as its Show would judge it.
+   */
+  const recheckRefused = useCallback(() => {
+    setStates((prev) => {
+      let open = 0;
+      for (const h of held.current.values()) open += h.pixels;
+      let next: Map<string, TileState> | null = null;
+      for (const [id, state] of prev) {
+        if (state.kind !== 'refused') continue;
+        const image = latest.current.find((i) => i.imageId === id);
+        if (image !== undefined && showRefusal(image, open) !== null) continue;
+        next ??= new Map(prev);
+        next.set(id, REST);
+      }
+      return next ?? prev;
+    });
   }, []);
+
+  /** Lets go of everything an image holds: its fetch aborted, every URL made for it revoked. */
+  const release = useCallback(
+    (imageId: string) => {
+      const h = held.current.get(imageId);
+      if (h === undefined) return;
+      h.abort?.abort();
+      for (const url of h.urls) URL.revokeObjectURL(url);
+      held.current.delete(imageId);
+      if (h.pixels > 0) recheckRefused();
+    },
+    [recheckRefused],
+  );
 
   const hide = useCallback(
     (imageId: string) => {
@@ -220,7 +255,7 @@ export function useEmailImages(
       for (const other of held.current.values()) open += other.pixels;
       const refused = showRefusal(image, open);
       if (refused === 'tooLarge') {
-        set(id, { kind: 'cant', words: words.imageTooLarge });
+        set(id, { kind: 'tooLarge', words: words.imageTooLarge });
         return;
       }
       if (refused === 'tooMany') {
@@ -256,12 +291,15 @@ export function useEmailImages(
           (): TileState | null => (current() ? { kind: 'cant', words: words.imageCantShow } : null),
         );
         if (state === null || !current()) return;
-        // Nothing drawn is held for an image that can't be drawn: its pixels go back.
-        if (state.kind === 'cant') h.pixels = 0;
         set(id, state);
+        // Nothing drawn is held for an image that can't be drawn: its pixels go back.
+        if (state.kind === 'cant' && h.pixels > 0) {
+          h.pixels = 0;
+          recheckRefused();
+        }
       })();
     },
-    [draw, release, set, source, words],
+    [draw, recheckRefused, release, set, source, words],
   );
 
   const showAll = useCallback(() => {
@@ -311,11 +349,14 @@ export function useEmailImages(
         // out. Checked after the last wait, so an answer already in when the abort came is dropped
         // too: nothing is saved, said or set.
         if (abort.signal.aborted) return;
-        setFetching((prev) => {
-          const next = new Set(prev);
-          next.delete(id);
-          return next;
-        });
+        // Still downloading while another press's fetch of it is out.
+        if ((downloadFetches.current.get(id)?.size ?? 0) === 0) {
+          setFetching((prev) => {
+            const next = new Set(prev);
+            next.delete(id);
+            return next;
+          });
+        }
         if (got.ok) save(got.blob, downloadNameOf(image));
         else sayLoadFailed(got.why, words);
       })();

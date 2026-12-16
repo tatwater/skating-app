@@ -59,6 +59,12 @@ import { useEmailImages } from './useEmailImages';
  *   clock as the file wrote it — the file's claim, never turned into the viewer's zone.
  * - An image of a type this build doesn't know (a newer server's) says its size alone and offers
  *   Download, never Show.
+ * - A tile's note (it can't be shown, or not beside what is open) is also said in the block's polite
+ *   live region, by the image's place, so a reader hears why a Show did nothing.
+ * - *Show all* is offered while an image it could show is at rest: not for images only refused
+ *   (they would be refused again; a refusal clears by itself once one is hidden).
+ * - The block's own hooks are `data-email-image-control` (each lever, and the tile, the viewer and the
+ *   confirm by name); the kit's `data-slot`s stay the kit's.
  * - Nothing here vouches for an image. The whole list, each tile (its id rides on it), the image and
  *   the viewer are out of analytics; a file's name is only ever text, never an attribute (`alt`,
  *   a label or a title name the image by its place), since a click's element trail reaches error
@@ -153,10 +159,14 @@ export function EmailImages({
   const viewedState = viewed === undefined ? null : tiles.stateOf(viewed.imageId);
   const confirmed = images.find((i) => i.imageId === confirming);
   const showable = images.filter((i) => isKnownImageType(i.type));
-  // A tile whose Show was refused is at rest too: Show all tries it again.
-  const anyAtRest = showable.some((i) => {
-    const kind = tiles.stateOf(i.imageId).kind;
-    return kind === 'rest' || kind === 'refused';
+  // Only a tile truly at rest: one refused stays refused until pixels come back, which clears it.
+  const anyAtRest = showable.some((i) => tiles.stateOf(i.imageId).kind === 'rest');
+  // Each tile's note, said again in the live region by the image's place.
+  const notes = images.flatMap((image, i) => {
+    const state = tiles.stateOf(image.imageId);
+    return state.kind === 'cant' || state.kind === 'refused' || state.kind === 'tooLarge'
+      ? [{ imageId: image.imageId, place: W.imageAlt(i + 1, images.length), words: state.words }]
+      : [];
   });
   const remove = async (image: EmailImage) => {
     if (onDelete === undefined) return;
@@ -196,16 +206,26 @@ export function EmailImages({
             const state = tiles.stateOf(image.imageId);
             // Refused a Show: drawn as a tile that can't show, with its note, but its lever is Show.
             const atRest = state.kind === 'rest' || state.kind === 'refused';
+            // Too large: drawn the same, with no Show (it never could) and no Hide (nothing shown).
+            const tooLarge = state.kind === 'tooLarge';
             const box = tileBox(image.width, image.height);
             const place = [i + 1, images.length] as const;
             const taken = takenWords(image, W);
             return (
               <li key={image.imageId} data-image={image.imageId} className="ph-no-capture min-w-0">
                 <ImageTile
-                  data-slot="email-image"
+                  data-email-image-control="tile"
                   frame={TILE}
                   box={box}
-                  state={state.kind === 'refused' ? 'cant' : state.kind}
+                  state={
+                    atRest
+                      ? state.kind === 'refused'
+                        ? 'cant'
+                        : 'rest'
+                      : tooLarge
+                        ? 'cant'
+                        : state.kind
+                  }
                   name={
                     <PersonName>
                       <bdi data-slot="email-image-name">{image.name}</bdi>
@@ -231,7 +251,7 @@ export function EmailImages({
                     openLabel: W.openImage(...place),
                     onOpen: () => setViewing(image.imageId),
                   })}
-                  {...((state.kind === 'cant' || state.kind === 'refused') && {
+                  {...((state.kind === 'cant' || state.kind === 'refused' || tooLarge) && {
                     note: state.words,
                   })}
                   actions={
@@ -247,7 +267,7 @@ export function EmailImages({
                             {W.showImage}
                           </Button>
                         )
-                      ) : (
+                      ) : tooLarge ? null : (
                         // Loading too: Hide stops a slow fetch or conversion.
                         <Button
                           size="xs"
@@ -285,6 +305,13 @@ export function EmailImages({
           })}
         </ul>
       )}
+      <div role="status" aria-live="polite" data-email-image-control="notes" className="sr-only">
+        {notes.map((note) => (
+          <p key={`${note.imageId} ${note.words}`} className="m-0">
+            <span>{note.place}</span> <span>{note.words}</span>
+          </p>
+        ))}
+      </div>
       {pendingLine !== null && (
         <p data-slot="email-images-pending" className="m-0 text-assist leading-list text-fg3">
           {pendingLine}
@@ -297,7 +324,7 @@ export function EmailImages({
         }}
       >
         {viewed !== undefined && viewedState?.kind === 'shown' && (
-          <DialogContent size="viewer" data-slot="email-image-viewer" className="ph-no-capture">
+          <DialogContent size="viewer" data-email-image-control="viewer" className="ph-no-capture">
             <DialogHeader className="flex-row items-start gap-(--space-3)">
               <DialogTitle className="min-w-0 flex-1 text-row leading-list font-medium tracking-normal [overflow-wrap:anywhere] normal-case">
                 <PersonName>
@@ -329,7 +356,7 @@ export function EmailImages({
           if (!open && deleting == null) setConfirming(null);
         }}
       >
-        <AlertDialogContent data-slot="email-image-delete-confirm" finalFocus={afterConfirm}>
+        <AlertDialogContent data-email-image-control="delete-confirm" finalFocus={afterConfirm}>
           <AlertDialogHeader>
             <AlertDialogTitle>{W.deleteImageTitle}</AlertDialogTitle>
             <AlertDialogDescription>{W.deleteImageBody}</AlertDialogDescription>
