@@ -28,8 +28,9 @@ export type BodyHistoryGroup = (typeof BODY_HISTORY_GROUPS)[number];
  * rows `auditBodyLinks` ties to it — on the body, its bays, landmarks, put-ins, features, requests,
  * place names, flags on it and the lots that serve it — never a row on a hazard, a pattern, a report,
  * a post, a comment, a photo or an access alert. So *Hazards* is never offered here (it could only
- * ever be empty), and *Access* and *The record* hold what is linked. Whether those rows should be
- * linked to the body's History is the founder's to decide (new link writes and a backfill).
+ * ever be empty), and *Access* and *The record* hold what is linked. The founder wants those rows
+ * linked, as a follow-up (2026-12-16, register Bo44): new link writes and a backfill, then *Hazards*
+ * is offered here again.
  */
 export const BODY_HISTORY_OFFERED: readonly BodyHistoryGroup[] = BODY_HISTORY_GROUPS.filter(
   (g) => g !== 'hazards',
