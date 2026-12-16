@@ -154,7 +154,7 @@ describe('an Erase, by what its row recorded', () => {
         othersBeyondBound: true,
       }),
     ).toBe(
-      'Erased an open support conversation, and 49+ others from the address, more than could be checked first',
+      'Erased an open support conversation, and 50+ others from the address, more than could be checked first',
     );
     // The address offered, but nothing else was there.
     expect(eraseWords({ ...address, conversations: 1 })).toBe('Erased a support conversation');

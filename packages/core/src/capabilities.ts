@@ -123,7 +123,8 @@ export const CAPABILITIES = {
     'Note, reply to, resolve and reopen a support ticket (PII, staff only).',
   ),
   // Erasing a conversation for good is an admin's, done when the person asks: every message on it,
-  // every kept image, and for an emailed one every conversation from that address.
+  // every kept image, and, when asked for on an emailed one whose sender check passed, every
+  // conversation from that address. An open one or a kept appeal needs the admin's yes (D453).
   'inbox.support.erase': write(
     'admin',
     'Erase a support conversation for good, with its messages and kept images, when the person asks.',

@@ -239,7 +239,9 @@ export function eraseWords(
       ? 'Erased an open support conversation'
       : plain;
   if (m.scope !== 'address' || typeof m.conversations !== 'number') return head;
-  const others = Math.max(0, m.conversations - 1);
+  // Past the bound the count is a floor, said as the confirm said it: the address's others read
+  // reached 50 (`ERASE_AHEAD`), so "50+ others", never one fewer for the conversation pressed.
+  const others = m.capped === true ? m.conversations : Math.max(0, m.conversations - 1);
   if (others === 0 && m.capped !== true) return head;
   const count = `${others}${m.capped === true ? '+' : ''}`;
   let line = `${head}, and ${count} ${plural(others, 'other', 'others')} from the address`;
