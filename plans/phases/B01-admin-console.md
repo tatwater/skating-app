@@ -30824,7 +30824,7 @@ worked only when a row changed. The Inbox drift's failures read amber *retrying*
 reads idle outside July. "Runs on schedule only · reason" is a plain line.* The seams came first:
 core's `ownedFamilies` (each family's crons in the boards' groups and what each reports), the day
 counter, the four routes and lanes, and the shared Parked table. Then one builder for each family
-worked in the same worktree on disjoint files, and their work was integrated and turned on (D428).
+worked in the same worktree on disjoint files, and their work was integrated and turned on (D456).
 
 ##### The record
 
@@ -30904,7 +30904,7 @@ worked in the same worktree on disjoint files, and their work was integrated and
   - `machineryPrivacy.settlements`: moving and parked settlements, 25 of each.
   - Both reads are `machinery.read` and paced to ten minutes. About 17 capped ranges a call.
 - ***Held back* is not drawn.** No index tells "withdrawn and held" apart from never withdrawn: a
-  held item's clock is cleared. Counting it needs a widen of `contentWithdrawals` (Ma283), which
+  held item's clock is cleared. Counting it needs a widen of `contentWithdrawals` (Ma284), which
   the founder approved on 2026-12-12 as a follow-up of its own, not part of this build.
 - **The parked item's three steps are fixed words.** The server records no step, and a failed item
   rolls back whole.
@@ -31067,13 +31067,16 @@ The founder's, with his go-ahead and when no campaign runs:
 1. Run `convex dev --once`. It adds two tables (`cronDayCounts`, `geometryWalks`) with their
    indexes and the optional `cronDays.counted`. It is widen-only, with nothing to backfill.
 2. A day later, read each page against Health and the usage page.
-3. **No repair for dev's first counted day.** Dev has run the record since the codegen push of
-   2026-12-12, so that day holds only the runs after it. Its earliest counter row is that day's,
-   so the four families read 2026-12-12 as missing history (*at least N*), and a row the earlier
-   build rolls up for it as fully counted still reads so: the reads check the same rule. Check
-   one thing first: that no `cronDayCounts` row is from before 2026-12-12 (an earlier push of this
-   branch to dev). If one is, delete those rows, so counting begins on the push's day; otherwise
-   the days between would read as fully counted while holding only some runs.
+3. **Start the counter again on the deploy's day.** Dev ran this branch from the codegen push of
+   2026-12-12 until main was pushed over it (with `cronDays.counted` unset on dev's rows, since main's
+   schema doesn't have it), so its counter stopped for a while. Counting is taken to begin on the earliest
+   `cronDayCounts` row's day, so a row left from that first run would make the deploy's own
+   partial day, and every day after it, read as fully counted. Right after step 1, delete every
+   `cronDayCounts` row whose `day` is before the deploy's UTC day, and the `geometryWalks` rows, so
+   the drift's lap starts fresh rather than closing a lap that the gap cut short. The four
+   families then read the deploy's day as missing history (*at least N*) and count whole days from
+   the next. The days rolled up while main ran carry no `counted`, so they read as missing history
+   too, with no repair.
 
 #### Machinery follow-ups (the register)
 
@@ -31333,12 +31336,12 @@ Ruling 20's list, with what each design's reading added (8e's from Ma84; 8e-1's 
 | Ma281 | **Before launch (D248):** an author's delete is erased for good 30 days later unless a moderator holds it, and nothing a skater reads says so: a report's delete confirmation (web `ReportPanel`, mobile `ReportDetail`), a comment's *Delete* (which asks nothing first, on either app), and `PRIVACY.md`'s *Retention, deletion, and export* (which covers account deletion only) | the before-launch triage | the window said where each is deleted, and a sentence in the privacy notice, at the founder's copy pass | open |
 | Ma282 | Machinery Health can keep showing *refresh hazard weather*'s failed tick (*0 hazards refreshed, 5 failed*) after later ticks succeed — seen on dev 2026-12-10 and 2026-12-11. Two ways it can, from the code: the heartbeat's `lastError` is set by a failed tick and never cleared by a good one (`cronRuns.ts`), and Health draws it whenever the cron reads *retrying* (`healthModel.ts` `cronDetail`), which a hazard still counted in `jobFailures` keeps it in after the streak resets (a thrown hazard is never parked, and is tried again only after the 3-hour cadence gate); and a tick that refreshes nothing and fails nothing is quiet and writes no run row, so while the deferred hazards wait out the gate the failed run stays the newest. Which one was seen isn't confirmed on dev | the admin console backlog (2026-12-10) | a dev read of the job's failing keys; then the error line cleared, or dated (*last failed at …*), once a good tick follows | open |
 | Ma283 | The convex suite's harness charges a function 96 index ranges before its handler runs (`START_RANGES`, `packages/convex/vitest.config.ts`), but the geo narrow's local-backend proof measured 106 for its scratch module, which imported `gpsActivities`, `waterBodies`, `lib/bayHolders` and a test world; the harness's calibration measured at most 95, and `gpsActivities` was never measured. A test that passes within about 10 ranges of the 4,096 limit could hide a real refusal. Re-measure the modules' start costs on a local backend (`gpsActivities` included) and raise the constant to the most measured | the geo narrow's real-backend proof (Ma214) | a harness pass; not in the geo narrow's PR | open |
-| Ma283 | Privacy's *Held back* (the head's stat and *By kind*'s column): a held item's clock is cleared, so no index tells it from one never withdrawn. Widen `contentWithdrawals` with the erase clock, indexed `['targetType','eraseAt','eraseParkedAt']`, its writers (`syncWithdrawal`'s callers) reordered to run after the clock is refreshed; widen → deploy → backfill → narrow | 8i's build | its own small PR | open: the founder approved it on 2026-12-12 as a follow-up, not on 8i's branch |
-| Ma284 | The shared Parked table and the cron tick strip's legend overflow a phone (six columns; ~32rem); each page hides columns through a class. The table and the strip should own their narrow layout, and the four pages' sections want container queries (`@md:`), since a viewport breakpoint misses a phone-width pane in a wide window | 8i's build | the kit | open |
-| Ma285 | A sparse cron's *last HH:MM*, row age and *Last run* on the scaffold: with one quiet tick kept an hour they should read *Within the hour* / *< 1 h* (Lists' four, Notifications' flush); only the sub-line says *quiet ticks recorded hourly* today | 8i's build | the family scaffold | done (8i, the founder's ruling of 2026-12-12): one rule, `cronModel.sparseQuiet`, for the scaffold and the cron card |
-| Ma286 | A daily retry re-stamps `parkedAt` on each failure, so a parked piece's first parked time is lost after one retry and its tries are approximate (Privacy and Lists read *Earlier*; Geometry shows `firstFailedAt`); keep the first stamp | 8i's build | `lib/recurringWork` | open |
-| Ma287 | The Clerk check keeps no run when it repaired nothing, so People's head shows no tally (*3 banned, 3 locked*) until a check repairs something; and a stopped check reads red on the page but amber on Health (its unfinished row counts as failing work). Whether a finished check is a run, and whether a stop is red on Health too, are the founder's calls | 8i's build | the founder | done (8i): the founder ruled on 2026-12-12 that a finished check is a run, repairs or none, so the head always has its tally; a stop stays amber on Health, the existing split, with no tone change |
-| Ma288 | Geometry's compute shows no live progress (*This run 34/60*, elapsed, its log): it isn't a chained run and the page reads every ten minutes; Lists' season turn has no July crop; Lists' Corpus lap reads parts, not a percent; its daily retry has no per-library tried/freed | 8i's build | after a look on dev | open |
+| Ma284 | Privacy's *Held back* (the head's stat and *By kind*'s column): a held item's clock is cleared, so no index tells it from one never withdrawn. Widen `contentWithdrawals` with the erase clock, indexed `['targetType','eraseAt','eraseParkedAt']`, its writers (`syncWithdrawal`'s callers) reordered to run after the clock is refreshed; widen → deploy → backfill → narrow | 8i's build | its own small PR | open: the founder approved it on 2026-12-12 as a follow-up, not on 8i's branch |
+| Ma285 | The shared Parked table and the cron tick strip's legend overflow a phone (six columns; ~32rem); each page hides columns through a class. The table and the strip should own their narrow layout, and the four pages' sections want container queries (`@md:`), since a viewport breakpoint misses a phone-width pane in a wide window | 8i's build | the kit | open |
+| Ma286 | A sparse cron's *last HH:MM*, row age and *Last run* on the scaffold: with one quiet tick kept an hour they should read *Within the hour* / *< 1 h* (Lists' four, Notifications' flush); only the sub-line says *quiet ticks recorded hourly* today | 8i's build | the family scaffold | done (8i, the founder's ruling of 2026-12-12): one rule, `cronModel.sparseQuiet`, for the scaffold and the cron card |
+| Ma287 | A daily retry re-stamps `parkedAt` on each failure, so a parked piece's first parked time is lost after one retry and its tries are approximate (Privacy and Lists read *Earlier*; Geometry shows `firstFailedAt`); keep the first stamp | 8i's build | `lib/recurringWork` | open |
+| Ma288 | The Clerk check keeps no run when it repaired nothing, so People's head shows no tally (*3 banned, 3 locked*) until a check repairs something; and a stopped check reads red on the page but amber on Health (its unfinished row counts as failing work). Whether a finished check is a run, and whether a stop is red on Health too, are the founder's calls | 8i's build | the founder | done (8i): the founder ruled on 2026-12-12 that a finished check is a run, repairs or none, so the head always has its tally; a stop stays amber on Health, the existing split, with no tone change |
+| Ma289 | Geometry's compute shows no live progress (*This run 34/60*, elapsed, its log): it isn't a chained run and the page reads every ten minutes; Lists' season turn has no July crop; Lists' Corpus lap reads parts, not a percent; its daily retry has no per-library tried/freed | 8i's build | after a look on dev | open |
 
 ## Ruled out
 
