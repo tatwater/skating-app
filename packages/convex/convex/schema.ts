@@ -5025,7 +5025,9 @@ export default defineSchema({
     // from the Inbox (its item left in the press), from People's Appeals and a person's record; no
     // staff write and no email reaches it (`lib/supportLookups.isErasing`), until the pass that
     // deletes it. A press whose passes stopped part-way is finished by the daily support clear
-    // (`supportClear`, through `by_erasing_at`). Absent on every other ticket.
+    // (`supportClear`, through `by_erasing_at`). The July clear marks a ticket the same way, at its
+    // run's clock, when a pass stops part-way through it (`lib/supportThread.markUnfinished`).
+    // Absent on every other ticket.
     erasingAt: v.optional(v.number()),
   })
     .index('by_status', ['status'])

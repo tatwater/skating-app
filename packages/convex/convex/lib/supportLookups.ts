@@ -64,8 +64,9 @@ export async function ticketByThreadToken(
 }
 
 /**
- * Whether an admin's Erase is running on this ticket (B06, `supportErase`): it takes nothing more —
- * no staff write, no email (read as a ticket no longer here) — until its passes delete it.
+ * Whether an erase is running on this ticket (B06): an admin's Erase (`supportErase`), or the July
+ * clear part-way through it (`supportClear`). It takes nothing more — no staff write, no email (read
+ * as a ticket no longer here) — until its passes delete it.
  */
 export function isErasing(ticket: Pick<Doc<'supportTickets'>, 'erasingAt'>): boolean {
   return ticket.erasingAt !== undefined;

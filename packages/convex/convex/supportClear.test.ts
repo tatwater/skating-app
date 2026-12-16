@@ -25,6 +25,7 @@ import {
   clearPass,
   strayFailedReason,
   strayFinishedLog,
+  strayPass,
 } from './supportClear';
 
 const modules = import.meta.glob('./**/*.*s');
@@ -183,9 +184,9 @@ async function worstThread(t: T, ticketId: Id<'supportTickets'>, author: Id<'pro
   }
 }
 
-/** The run to its end, pass by pass, with what each counted. */
-async function run(t: T, now: number) {
-  let cursor: string | null = null;
+/** The run to its end, pass by pass, with what each counted: from `from`, a pass's cursor, if given. */
+async function run(t: T, now: number, from: string | null = null) {
+  let cursor: string | null = from;
   let erased = 0;
   let held = 0;
   let passes = 0;
@@ -201,6 +202,66 @@ async function run(t: T, now: number) {
     if (passes > 200) throw new Error('the run did not converge');
   }
   return { erased, held, passes };
+}
+
+const SAM = 'sam@example.test';
+
+/**
+ * A resolved emailed conversation from before the cutoff, with `n` answers at their cap: past one
+ * pass (29 of them fit one), and at 40 inside two.
+ */
+async function bigEmailed(t: T, token: string, n = 60) {
+  const id = await ticket(t, OLD, {
+    category: 'other',
+    origin: 'email',
+    fromEmail: SAM,
+    emailAuth: 'pass',
+    threadToken: token,
+  });
+  await t.run(async (ctx) => {
+    for (let i = 0; i < n; i++) {
+      await ctx.db.insert('supportMessages', {
+        ticketId: id,
+        kind: 'inbound',
+        body: heavy(MAX_INBOUND_BODY_LENGTH),
+        createdAt: OLD - DAY + i,
+        fromEmail: SAM,
+      });
+    }
+  });
+  await ledger(t, id, 0);
+  return id;
+}
+
+/** An email from Sam aimed at `token`, filed through the real inbound path. */
+async function mailByToken(t: T, token: string, emailId: string, cls: 'person' | 'bounce') {
+  const inboundId = await t.run((ctx) =>
+    ctx.db.insert('supportInbound', {
+      emailId,
+      receivedAt: Date.now(),
+      fromEmail: SAM,
+      token,
+      outcome: 'pending',
+      accepted: true,
+      attempts: 1,
+    }),
+  );
+  return t.mutation(internal.supportInbound.file, {
+    inboundId,
+    fetched: {
+      kind: 'email',
+      body: 'Did this reach you?',
+      bodyCut: false,
+      fromName: null,
+      subject: null,
+      emailAuth: 'pass',
+      class: cls,
+      inReplyTo: [],
+      references: [],
+      messageId: `<${emailId}@example.test>`,
+      attachments: [],
+    },
+  });
 }
 
 async function left(t: T) {
@@ -391,6 +452,115 @@ describe('the July clear of support conversations (D434)', () => {
     expect(end.files).toBe(0);
     expect(end.totals).toEqual({ bytes: 0, count: 0 });
     expect(end.members).toEqual([]);
+  });
+
+  test('a ticket split across passes is marked, so mail between them opens a new conversation and the next pass still finishes it', async () => {
+    const t = convexTest(schema, modules);
+    await person(t, 'admin', { role: 'admin' });
+    const TOKEN = `${'c'.repeat(25)}a`;
+    const big = await bigEmailed(t, TOKEN);
+
+    const first = await t.run((ctx) => clearPass(ctx, { now: JULY, cursor: null }));
+    expect(first).toMatchObject({ erased: 0, held: 0, more: true });
+    const mid = await t.run(async (ctx) => ({
+      ticket: await ctx.db.get(big),
+      messages: (await ctx.db.query('supportMessages').collect()).length,
+    }));
+    // Part of its history is gone, and it is marked as being erased at the run's clock.
+    expect(mid.messages).toBeGreaterThan(0);
+    expect(mid.messages).toBeLessThan(60);
+
+    // Between the passes: a person's answer and a bounce, both by its token, and an admin's Erase.
+    const answered = await mailByToken(t, TOKEN, 'em_answer', 'person');
+    const bounced = await mailByToken(t, TOKEN, 'em_bounce', 'bounce');
+    const pressed = await t
+      .withIdentity({ subject: 'admin' })
+      .mutation(api.supportErase.erase, { ticketId: big })
+      .then(
+        () => 'erased',
+        (e: unknown) => String(e),
+      );
+    const rest = await run(t, JULY, first.next);
+    const end = await t.run(async (ctx) => ({
+      tickets: (await ctx.db.query('supportTickets').collect()).map((r) => ({
+        old: r._id === big,
+        status: r.status,
+        fromEmail: r.fromEmail,
+        strayToken: r.strayToken === true,
+      })),
+      // The old history's answers by count, the rest by their words.
+      messages: (await ctx.db.query('supportMessages').collect()).map((m) =>
+        m.body.length > 100 ? 'an old answer' : m.body,
+      ),
+    }));
+    expect({
+      marked: mid.ticket?.erasingAt,
+      answered: answered.outcome,
+      bounced,
+      pressed: pressed.includes('This conversation is being erased.'),
+      erased: first.erased + rest.erased,
+      end,
+    }).toEqual({
+      marked: JULY,
+      // Read as a conversation no longer here: the answer opens its own, the bounce is dropped.
+      answered: 'ticket',
+      bounced: { outcome: 'dropped', dropWhy: 'automated' },
+      pressed: true,
+      // Counted once, by the pass that deleted it.
+      erased: 1,
+      end: {
+        tickets: [{ old: false, status: 'open', fromEmail: SAM, strayToken: true }],
+        messages: ['Did this reach you?'],
+      },
+    });
+  });
+
+  test('a July chain that dies with a ticket half erased: the next day’s run finishes it, counted once', async () => {
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(JULY);
+      const t = convexTest(schema, modules);
+      const big = await bigEmailed(t, `${'d'.repeat(25)}a`, 40);
+      // One pass, and its continuation never runs.
+      expect(await t.run((ctx) => clearPass(ctx, { now: JULY, cursor: null }))).toMatchObject({
+        more: true,
+      });
+      expect((await t.run((ctx) => ctx.db.get(big)))?.erasingAt).toBe(JULY);
+
+      vi.setSystemTime(JULY + DAY);
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      const tick = await t.mutation(internal.supportClear.clear, { now: JULY + DAY });
+      await t.finishAllScheduledFunctions(vi.runAllTimers);
+      // The day's own July pass reaches it first (it is still resolved) and finishes it: erased, not
+      // also finished as a stray, and nothing logged as an Erase that stopped part-way.
+      expect(tick).toMatchObject({ erased: 1, held: 0, finished: 0, truncated: false });
+      expect(warn).not.toHaveBeenCalled();
+      warn.mockRestore();
+      const runs = await clearRuns(t);
+      expect(runs.reduce((sum, r) => sum + (r.counts?.finished ?? 0), 0)).toBe(0);
+      expect(await left(t)).toMatchObject({ tickets: [], messages: 0, ledger: 0, members: [] });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  test('a half-erased ticket whose run can’t reach it again is finished by the stray chain after its grace', async () => {
+    const t = convexTest(schema, modules);
+    const big = await bigEmailed(t, `${'e'.repeat(25)}a`, 40);
+    expect(await t.run((ctx) => clearPass(ctx, { now: JULY, cursor: null }))).toMatchObject({
+      more: true,
+    });
+    // Within the hour, the stray pass leaves it to the chain that may still be running.
+    expect(await t.run((ctx) => strayPass(ctx, JULY + 60_000))).toEqual({
+      finished: 0,
+      more: false,
+    });
+    expect(await t.run((ctx) => strayPass(ctx, JULY + 2 * 60 * 60_000))).toEqual({
+      finished: 1,
+      more: false,
+    });
+    expect((await left(t)).tickets).not.toContain(big);
+    expect(await left(t)).toMatchObject({ tickets: [], messages: 0, ledger: 0 });
   });
 
   test('a resolved ticket with no resolution time is never read (the index is not sparse)', async () => {

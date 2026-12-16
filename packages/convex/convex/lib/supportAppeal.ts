@@ -61,7 +61,8 @@ export function mayBeAppeal(
     'origin' | 'category' | 'userId' | 'fromEmail' | 'emailAuth' | 'erasingAt'
   >,
 ): boolean {
-  // One an admin is erasing is no appeal: it leaves the lane with its Inbox item, and nothing holds it.
+  // One being erased (an admin's Erase, or the July clear part-way through it) is no appeal: it
+  // leaves the lane with its Inbox item, and nothing holds it.
   if (isErasing(ticket)) return false;
   if (ticketOrigin(ticket) === 'email') {
     return ticket.emailAuth === 'pass' && ticket.fromEmail !== undefined;

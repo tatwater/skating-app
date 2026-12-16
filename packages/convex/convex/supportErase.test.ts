@@ -990,7 +990,8 @@ describe('an admin’s Erase of a support conversation', () => {
 
   test('a chain that dies after its first pass: mail aimed at it joins nothing, and the daily clear finishes it', async () => {
     const w = await world();
-    const TOKEN = 'b'.repeat(26);
+    // A token the inbound path accepts as one (`isThreadToken`), so the mail below is really aimed at it.
+    const TOKEN = `${'b'.repeat(25)}a`;
     const a = await w.emailed({ status: 'resolved', resolvedAt: NOW - 1000, threadToken: TOKEN });
     await w.t.run(async (ctx) => {
       for (let i = 0; i < 60; i++) {

@@ -17,12 +17,17 @@
  *   moves past them. A ticket the budget ran out on part way is finished before the cursor moves past
  *   it: the next pass reads the same page again, where the tickets already erased are gone and the
  *   held ones are asked again (and counted only by the pass that moves past them).
+ * - **A ticket left part-erased is marked** (`lib/supportThread.markUnfinished`, `erasingAt` at the
+ *   run's clock, in the pass that stopped on it): mail aimed at it between passes opens a new
+ *   conversation rather than reopening one missing the start of its history, and nothing holds it
+ *   now. It stays resolved, so the next pass finishes it, counted once as `erased`; if the chain
+ *   dies, the next day's July pass reaches it first, or the stray finish below after its hour.
  * - A continuation carries the run's clock (`now`, so its cutoff and every hold are read at one
  *   instant), the page it is on, and its tick (D376: its counts go to that tick's run).
  *
  * **Every run also finishes an admin's Erase that stopped part-way** (B06, {@link strayPass}): a
- * conversation an Erase marked (`erasingAt`, the press's time) is hidden from every list and takes no
- * mail, so one whose passes died (a pass that kept failing, a deploy that changed their arguments)
+ * conversation an Erase marked (`erasingAt`, the press's time; or this clear, above) is hidden from
+ * every list and takes no mail, so one whose passes died (a pass that kept failing, a deploy that changed their arguments)
  * would sit hidden for good. Each run erases every ticket still marked an hour after its press — long
  * past when a working chain is done — through the same shared erase, counted as `finished` and
  * logged. The tickets only: a stopped address press's ledger rows that never became a ticket are left
@@ -53,6 +58,7 @@ import {
   erasePass,
   eraseTicket,
   leaveErasedTickets,
+  markUnfinished,
   type TicketErase,
   ticketErase,
 } from './lib/supportThread';
@@ -152,7 +158,14 @@ export async function clearPass(
       heldHere++;
       continue;
     }
-    if (!eraseHasRoom(erase) || !(await eraseTicket(ctx, ticket, erase))) {
+    if (!eraseHasRoom(erase)) {
+      finished = false;
+      break;
+    }
+    if (!(await eraseTicket(ctx, ticket, erase))) {
+      // Part of it may be gone: marked in this transaction, so no mail joins or reopens it before the
+      // next pass (which reads it again, still resolved) finishes it.
+      await markUnfinished(ctx, ticket, erase);
       finished = false;
       break;
     }

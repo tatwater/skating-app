@@ -887,6 +887,27 @@ export async function eraseTicket(
 }
 
 /**
+ * **A ticket the pass started but couldn't finish, marked as being erased** (B06): when
+ * {@link eraseTicket} returns `false` some of its rows may already be gone, so it carries `erasingAt`
+ * (the pass's clock) from this same transaction on, and its Inbox item is left. Until a later pass
+ * deletes it, it is what an admin's Erase leaves (`isErasing`): mail aimed at it opens a new
+ * conversation rather than joining and reopening it, no staff write or second Erase reaches it, it
+ * is no appeal, and if its passes stop the daily stray finish takes it after its grace. A ticket
+ * already marked is left as it is. The patch is charged to the budget: {@link eraseTicket} always
+ * leaves a ticket's worth unspent when it stops (the delete it held back).
+ */
+export async function markUnfinished(
+  ctx: MutationCtx,
+  ticket: Doc<'supportTickets'>,
+  erase: TicketErase,
+): Promise<void> {
+  if (isErasing(ticket)) return;
+  erase.budget.touch('supportTicket');
+  await ctx.db.patch(ticket._id, { erasingAt: erase.now });
+  await inboxBatch(ctx, () => leaveMember(ctx, ticketSource(ticket._id)));
+}
+
+/**
  * A deleted ticket is no question: each the pass deleted leaves its Inbox item (B01-5) —
  * `leaveMember`: the member goes, and an item with none left is deleted, so no phantom open item is
  * counted — in one Inbox batch.
