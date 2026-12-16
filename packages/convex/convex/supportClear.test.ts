@@ -11,10 +11,11 @@ import {
 } from '@skating/core';
 import { convexTest } from 'convex-test';
 import { describe, expect, test, vi } from 'vitest';
-import { internal } from './_generated/api';
+import { api, internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
 import { countKept, imageTotals } from './lib/emailImageTotals';
 import { fileMember, ticketSource } from './lib/inboxItems';
+import { appealsBudget, readWaitingAppeals } from './lib/peopleFigures';
 import schema from './schema';
 import { CLEAR_PAGE, CLEAR_SUPPORT_JOB, clearPass } from './supportClear';
 
@@ -229,6 +230,41 @@ describe('the July clear of support conversations (D434)', () => {
     expect(after.tickets).not.toContain(gone);
   });
 
+  test('a ticket resolved by staff keeps its item in the decided history until the clear, which takes item and member with it', async () => {
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(OLD);
+      const t = convexTest(schema, modules);
+      await person(t, 'staff', { role: 'moderator', email: 'staff@example.test' });
+      const filer = await person(t, 'filer');
+      const id = await ticket(t, null, { userId: filer, clerkUserId: 'filer' });
+      const keep = await ticket(t, null, { userId: filer, clerkUserId: 'filer' });
+      const as = t.withIdentity({ subject: 'staff' });
+      await as.mutation(api.support.resolve, { ticketId: id });
+      await as.mutation(api.support.resolve, { ticketId: keep });
+      await t.run((ctx) => ctx.db.patch(keep, { resolvedAt: Date.UTC(2027, 5, 2) }));
+      const itemOf = (ticketId: Id<'supportTickets'>) =>
+        t.run(async (ctx) => {
+          const member = await ctx.db
+            .query('inboxItemMembers')
+            .collect()
+            .then((ms) => ms.find((m) => m.sourceId === ticketId));
+          return { member: member ?? null, item: member ? await ctx.db.get(member.itemId) : null };
+        });
+      const decided = await itemOf(id);
+      expect(decided.member).not.toBeNull();
+      expect(decided.item).toMatchObject({ status: 'decided' });
+      const itemId = decided.item?._id as Id<'inboxItems'>;
+      expect(await run(t, JULY)).toMatchObject({ erased: 1 });
+      // Gone from the Inbox, its decided history included; the one resolved after the cutoff stays.
+      expect(await itemOf(id)).toEqual({ member: null, item: null });
+      expect(await t.run((ctx) => ctx.db.get(itemId))).toBeNull();
+      expect((await itemOf(keep)).item).toMatchObject({ status: 'decided' });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   test('the last instant of June still reads last season’s cutoff; 1 July 00:00 reads this one’s', async () => {
     const t = convexTest(schema, modules);
     const may = await ticket(t, Date.UTC(2027, 4, 15));
@@ -272,6 +308,32 @@ describe('the July clear of support conversations (D434)', () => {
     // cutoff; the ban still holds the other two.
     expect(await run(t, JULY + 11 * DAY)).toMatchObject({ erased: 1, held: 2 });
     expect((await left(t)).tickets.sort()).toEqual([appApp, mailed].sort());
+  });
+
+  test('an emailed appeal from a suspended (not banned) account is held and listed, until the suspension ends', async () => {
+    const t = convexTest(schema, modules);
+    const lee = await person(t, 'lee', {
+      status: 'suspended',
+      suspendedUntil: JULY + 10 * DAY,
+      emailKey: 'lee@example.test',
+    });
+    const mailed = { category: 'other', origin: 'email', fromEmail: 'lee@example.test' } as const;
+    const resolved = await ticket(t, OLD, { ...mailed, emailAuth: 'pass' });
+    const open = await ticket(t, null, { ...mailed, emailAuth: 'pass' });
+    const listed = (now: number) =>
+      t.run(async (ctx) =>
+        (await readWaitingAppeals(ctx, now, appealsBudget())).appeals.map((a) => [
+          a.ticket._id,
+          a.appeal.userId,
+        ]),
+      );
+    expect(await listed(JULY)).toEqual([[open, lee]]);
+    expect(await run(t, JULY)).toMatchObject({ erased: 0, held: 1 });
+    expect((await left(t)).tickets.sort()).toEqual([resolved, open].sort());
+    // The suspension ends: no longer listed, and the next run takes the resolved one.
+    expect(await listed(JULY + 11 * DAY)).toEqual([]);
+    expect(await run(t, JULY + 11 * DAY)).toMatchObject({ erased: 1, held: 0 });
+    expect((await left(t)).tickets).toEqual([open]);
   });
 
   test('a page of held appeals ahead of erasable tickets doesn’t stall the run, and each is counted once', async () => {

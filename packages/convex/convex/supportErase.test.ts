@@ -591,6 +591,43 @@ describe('an admin’s Erase of a support conversation', () => {
     expect(rows).toHaveLength(2);
   });
 
+  test('a conversation past the marked window is marked and out of the Inbox before a pass starts erasing it', async () => {
+    const w = await world();
+    // The press marks the one pressed and the address's first ERASE_AHEAD; one pass erases far more
+    // light tickets than that, so it reaches the heavy one past the window before any pass marks it.
+    const light: Id<'supportTickets'>[] = [];
+    for (let i = 0; i <= ERASE_AHEAD; i++) light.push(await w.emailed());
+    const heavyId = await w.emailed();
+    await w.t.run(async (ctx) => {
+      for (let i = 0; i < 60; i++) {
+        await ctx.db.insert('supportMessages', {
+          ticketId: heavyId,
+          kind: 'inbound',
+          body: heavy(MAX_INBOUND_BODY_LENGTH),
+          createdAt: NOW - DAY + i,
+          fromEmail: PAT,
+        });
+      }
+    });
+    const pressedId = light[0] as Id<'supportTickets'>;
+    await w.admin.as.mutation(api.supportErase.erase, { ticketId: pressedId });
+    // Past the window: not yet marked, still in the Inbox.
+    expect((await w.t.run((ctx) => ctx.db.get(heavyId)))?.erasingAt).toBeUndefined();
+    expect((await w.left()).members).toEqual([heavyId]);
+    const pressed = (await w.t.run((ctx) => ctx.db.get(pressedId))) as Doc<'supportTickets'>;
+    const set = eraseSetOf(pressed, pressed.erasingAt as number);
+    expect(await w.t.run((ctx) => eraseSetPass(ctx, set))).toMatchObject({ more: true });
+    // The pass reached it and stopped part-way on it: marked, out of the Inbox, the counts moved once.
+    const after = await w.left();
+    expect(after.tickets).toEqual([heavyId]);
+    expect(after.messages).toBeGreaterThan(0);
+    expect(after.messages).toBeLessThan(60);
+    expect((await w.t.run((ctx) => ctx.db.get(heavyId)))?.erasingAt).toBe(pressed.erasingAt);
+    expect(after).toMatchObject({ members: [], open: 0, waiting: 0, openItems: 0 });
+    await w.drain();
+    expect(await w.left()).toMatchObject({ tickets: [], messages: 0, open: 0, waiting: 0 });
+  });
+
   test('only what existed at the press: mail from the address landing between passes stays', async () => {
     const w = await world();
     const a = await w.emailed();
