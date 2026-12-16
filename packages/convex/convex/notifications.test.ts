@@ -33,6 +33,7 @@ const BASE_PREFS = {
   nearbyReportDigest: false,
   greatReportNearby: false,
   moderatorDecision: false,
+  supportEmailReceived: false,
 };
 
 /** Covers the seeded body centroid (0.5, 0.5) — used as a viewer's 30-min band. */

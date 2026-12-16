@@ -33,6 +33,7 @@ const NOTIF_PREFS = {
   nearbyReportDigest: false,
   greatReportNearby: false,
   moderatorDecision: false,
+  supportEmailReceived: false,
 };
 
 type ProfileOver = Partial<Omit<Doc<'profiles'>, '_id' | '_creationTime'>>;

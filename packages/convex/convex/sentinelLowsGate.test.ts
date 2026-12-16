@@ -28,6 +28,7 @@ const PREFS = {
   nearbyReportDigest: true,
   greatReportNearby: true,
   moderatorDecision: false,
+  supportEmailReceived: false,
 };
 
 async function as(t: ReturnType<typeof convexTest>, subject: string, role: 'moderator' | 'admin') {

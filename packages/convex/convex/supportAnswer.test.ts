@@ -47,6 +47,7 @@ const PREFS = {
   nearbyReportDigest: false,
   greatReportNearby: false,
   moderatorDecision: false,
+  supportEmailReceived: false,
 };
 
 /** Placeholders only: no real key, no real address (the brief's rule). */

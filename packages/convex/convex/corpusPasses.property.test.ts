@@ -99,6 +99,7 @@ const PREFS = {
   nearbyReportDigest: false,
   greatReportNearby: false,
   moderatorDecision: false,
+  supportEmailReceived: false,
 };
 
 type Event =

@@ -58,6 +58,7 @@ const NOTIF_PREFS = {
   nearbyReportDigest: false,
   greatReportNearby: false,
   moderatorDecision: false,
+  supportEmailReceived: false,
 };
 
 function square(half: number): Polygon {

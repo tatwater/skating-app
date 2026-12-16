@@ -63,6 +63,7 @@ const PREFS = {
   nearbyReportDigest: false,
   greatReportNearby: false,
   moderatorDecision: false,
+  supportEmailReceived: false,
 };
 
 type Mail = { to: string; subject: string; text: string; html: string };

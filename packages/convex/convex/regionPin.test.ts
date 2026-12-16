@@ -50,6 +50,7 @@ const NOTIF_PREFS = {
   nearbyReportDigest: false,
   greatReportNearby: false,
   moderatorDecision: false,
+  supportEmailReceived: false,
 };
 
 function rect(x0: number, y0: number, x1: number, y1: number): Polygon {

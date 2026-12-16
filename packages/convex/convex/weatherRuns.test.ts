@@ -881,6 +881,7 @@ describe('the filter append records one run of its whole chain (D349)', () => {
           nearbyReportDigest: false,
           greatReportNearby: false,
           moderatorDecision: false,
+          supportEmailReceived: false,
         },
         dateOfBirth: Date.UTC(1990, 0, 1),
         reputationPoints: 0,

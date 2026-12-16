@@ -74,6 +74,7 @@ async function seed(
         nearbyReportDigest: false,
         greatReportNearby: false,
         moderatorDecision: false,
+        supportEmailReceived: false,
       },
       reputationPoints: 0,
       role: 'moderator',

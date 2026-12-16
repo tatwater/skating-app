@@ -51,6 +51,7 @@ const PREFS = {
   nearbyReportDigest: false,
   greatReportNearby: false,
   moderatorDecision: true,
+  supportEmailReceived: false,
 };
 
 const SQUARE: Polygon = {

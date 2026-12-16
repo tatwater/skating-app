@@ -28,6 +28,7 @@ const PREFS_ON = {
   nearbyReportDigest: true,
   greatReportNearby: true,
   moderatorDecision: false,
+  supportEmailReceived: false,
 };
 
 async function person(t: T, clerkUserId: string, role: 'member' | 'admin' = 'member') {

@@ -222,6 +222,7 @@ describe('the read’s answer is the write’s', () => {
             nearbyReportDigest: false,
             greatReportNearby: false,
             moderatorDecision: false,
+            supportEmailReceived: false,
           },
           dateOfBirth: Date.UTC(1990, 0, 1),
           reputationPoints: 0,

@@ -55,6 +55,7 @@ const NOTIF_PREFS = {
   nearbyReportDigest: false,
   greatReportNearby: false,
   moderatorDecision: false,
+  supportEmailReceived: false,
 };
 
 type Kind = 'report' | 'post' | 'comment' | 'hazard';

@@ -84,6 +84,7 @@ async function seedUser(
         nearbyReportDigest: false,
         greatReportNearby: false,
         moderatorDecision: false,
+        supportEmailReceived: false,
       },
       dateOfBirth,
       reputationPoints: 0,

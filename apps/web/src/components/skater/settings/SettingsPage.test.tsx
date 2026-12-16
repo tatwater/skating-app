@@ -65,6 +65,7 @@ const PREFS = {
   nearbyReportDigest: true,
   greatReportNearby: true,
   moderatorDecision: false,
+  supportEmailReceived: false,
 };
 
 function me(over: Record<string, unknown> = {}) {

@@ -47,6 +47,7 @@ const NOTIF_PREFS = {
   nearbyReportDigest: false,
   greatReportNearby: false,
   moderatorDecision: false,
+  supportEmailReceived: false,
 };
 
 /** A square centered at (lng, lat) with half-width `h` degrees. */

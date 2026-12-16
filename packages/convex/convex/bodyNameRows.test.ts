@@ -44,6 +44,7 @@ const NOTIF_PREFS = {
   nearbyReportDigest: false,
   greatReportNearby: false,
   moderatorDecision: false,
+  supportEmailReceived: false,
 };
 
 function ring(minLng: number, minLat: number, maxLng: number, maxLat: number) {

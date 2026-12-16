@@ -102,6 +102,7 @@ const NOTIF_PREFS = {
   nearbyReportDigest: false,
   greatReportNearby: false,
   moderatorDecision: false,
+  supportEmailReceived: false,
 };
 
 /** Seed a provisioned profile; `minor` true = an under-18 account (read-only — can't post, D41). */

@@ -46,6 +46,7 @@ const PREFS = {
   greatReportNearby: false,
   // On, so every decision here also queues its askers' messages (D285): the heavy paths carry them.
   moderatorDecision: true,
+  supportEmailReceived: false,
 };
 
 /** A ring of `n` points around (0.5, 0.5) — about 18 bytes a point as Convex weighs it. */

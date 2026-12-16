@@ -29,6 +29,7 @@ const NOTIF_PREFS = {
   nearbyReportDigest: false,
   greatReportNearby: false,
   moderatorDecision: false,
+  supportEmailReceived: false,
 };
 
 async function heavy(t: T, subject: string, over: Partial<Doc<'profiles'>> = {}) {

@@ -44,6 +44,7 @@ const PREFS_ON = {
   nearbyReportDigest: true,
   greatReportNearby: true,
   moderatorDecision: false,
+  supportEmailReceived: false,
 };
 
 /**

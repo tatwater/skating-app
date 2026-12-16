@@ -34,6 +34,7 @@ const PREFS = {
   nearbyReportDigest: false,
   greatReportNearby: false,
   moderatorDecision: false,
+  supportEmailReceived: false,
 };
 
 /** Source rows written raw, as before the hooks: nothing files an item for them. */

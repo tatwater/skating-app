@@ -95,6 +95,7 @@ async function seedAdmin(t: T) {
         nearbyReportDigest: false,
         greatReportNearby: false,
         moderatorDecision: false,
+        supportEmailReceived: false,
       },
       reputationPoints: 0,
       role: 'admin' as const,

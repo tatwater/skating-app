@@ -40,6 +40,7 @@ const NOTIF_PREFS = {
   nearbyReportDigest: true,
   greatReportNearby: false,
   moderatorDecision: true,
+  supportEmailReceived: false,
 };
 
 async function seedUser(

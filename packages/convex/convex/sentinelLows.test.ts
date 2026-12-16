@@ -36,6 +36,7 @@ const PREFS = {
   nearbyReportDigest: true,
   greatReportNearby: true,
   moderatorDecision: false,
+  supportEmailReceived: false,
 };
 
 async function seedUser(t: T, subject: string, role: 'member' | 'moderator' | 'admin') {

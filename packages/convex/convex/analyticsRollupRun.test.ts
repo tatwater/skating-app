@@ -86,6 +86,7 @@ const NOTIF_PREFS = {
   nearbyReportDigest: false,
   greatReportNearby: false,
   moderatorDecision: false,
+  supportEmailReceived: false,
 };
 
 async function seedProfile(t: T, subject: string, createdAt = T0 - 400 * DAY) {

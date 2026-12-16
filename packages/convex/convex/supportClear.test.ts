@@ -49,6 +49,7 @@ const PREFS = {
   nearbyReportDigest: false,
   greatReportNearby: false,
   moderatorDecision: false,
+  supportEmailReceived: false,
 };
 
 const heavy = (n: number) => '€'.repeat(n);

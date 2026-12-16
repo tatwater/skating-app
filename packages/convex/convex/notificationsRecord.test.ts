@@ -55,6 +55,7 @@ const PREFS = {
   nearbyReportDigest: true,
   greatReportNearby: false,
   moderatorDecision: true,
+  supportEmailReceived: false,
 };
 
 beforeEach(() => {
