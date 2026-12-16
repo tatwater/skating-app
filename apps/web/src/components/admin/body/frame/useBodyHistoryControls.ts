@@ -25,7 +25,7 @@ export function useBodyHistoryControls(bodyId: string): HistoryControls<HistoryA
   const { can } = useRole();
   const audit = can('audit.read') && ID_SHAPE.test(bodyId);
   const waterBodyId = bodyId as Id<'waterBodies'>;
-  const { filter, setFilter } = useHistoryFilterUrl(BODY_HISTORY_OFFERED);
+  const { filter, setFilter } = useHistoryFilterUrl(BODY_HISTORY_OFFERED, bodyId);
   const [panelOpen, setPanelOpen] = useState(false);
   const now = useClockFor(bodyId);
   const args = useMemo(

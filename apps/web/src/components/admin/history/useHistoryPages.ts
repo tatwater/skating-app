@@ -1,6 +1,11 @@
 import { type HistoryCursor, type HistoryGroup, isOlderThan } from '@skating/core';
 import { useNavigate, useSearch } from '@tanstack/react-router';
-import type { FunctionArgs, FunctionReference, FunctionReturnType } from 'convex/server';
+import {
+  type FunctionArgs,
+  type FunctionReference,
+  type FunctionReturnType,
+  getFunctionName,
+} from 'convex/server';
 import { createContext, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   isFailed,
@@ -92,23 +97,50 @@ export const BodyHistoryControls = createContext<HistoryControls<unknown> | null
 /** A person's History controls, where the person page provides them. */
 export const PersonHistoryControls = createContext<HistoryControls<unknown> | null>(null);
 
-/** The filter in the page's address, and the way to change it (replacing the entry, never piling up). */
-export function useHistoryFilterUrl(groups: readonly string[]): {
+/** A range still missing a day: held on the page, since the address keeps only a whole range. */
+interface UnfinishedRange {
+  from: string | null;
+  to: string | null;
+  /** The page it was begun on; another subject's page doesn't inherit it. */
+  subject: string;
+  /** The address's `hwhen` when it was begun: a Back or a link that changes it lets the range go. */
+  under: string | undefined;
+}
+
+/**
+ * The filter in the page's address, and the way to change it (replacing the entry, never piling up).
+ * *A range* is the one choice the address can't hold half-made: until both its days are in, the
+ * range lives here, on the page, and the address says *any time* — a range missing a day narrows
+ * nothing — so the day fields stay open while the operator types into them.
+ */
+export function useHistoryFilterUrl(
+  groups: readonly string[],
+  subject = '',
+): {
   filter: HistoryFilter;
   setFilter: (next: HistoryFilter) => void;
 } {
   const raw = useSearch({ strict: false }) as Record<string, unknown>;
   const navigate = useNavigate();
   const params = useMemo(() => validateHistorySearch(raw, groups), [raw, groups]);
-  const filter = useMemo(() => filterOf(params), [params]);
+  const [unfinished, setUnfinished] = useState<UnfinishedRange | null>(null);
+  const filter = useMemo((): HistoryFilter => {
+    const kept = filterOf(params);
+    const held =
+      unfinished !== null && unfinished.subject === subject && params.hwhen === unfinished.under;
+    return held ? { ...kept, when: 'range', from: unfinished.from, to: unfinished.to } : kept;
+  }, [params, unfinished, subject]);
   const setFilter = useCallback(
-    (next: HistoryFilter) =>
+    (next: HistoryFilter) => {
+      const half = next.when === 'range' && (next.from === null || next.to === null);
+      setUnfinished(half ? { from: next.from, to: next.to, subject, under: undefined } : null);
       void navigate({
         to: '.',
         search: (prev: Record<string, unknown>) => withFilter(prev, next),
         replace: true,
-      } as never),
-    [navigate],
+      } as never);
+    },
+    [navigate, subject],
   );
   return { filter, setFilter };
 }
@@ -143,7 +175,9 @@ export function useHistoryPages<Q extends AnyQuery, Row extends OrderedRow>({
     () => (on ? filterArgs(filter, now, timeZone) : {}),
     [on, filter, now, timeZone],
   );
-  const key = JSON.stringify(narrowed);
+  // The pages belong to one read of one subject under one filter: another body or person (a route
+  // that keeps its hooks across ids) starts over from the newest, its cursors and held pages none.
+  const key = JSON.stringify([getFunctionName(query), args, narrowed]);
   const [paged, setPaged] = useState<{ key: string; cursors: HistoryCursor[] }>({
     key,
     cursors: [],

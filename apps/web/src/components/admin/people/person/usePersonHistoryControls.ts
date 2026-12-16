@@ -24,7 +24,7 @@ export function usePersonHistoryControls(
   limit: number,
   base: Loadable<HistoryRead | null> | null,
 ): HistoryControls<ActionRow> | null {
-  const { filter, setFilter } = useHistoryFilterUrl(PERSON_HISTORY_GROUPS);
+  const { filter, setFilter } = useHistoryFilterUrl(PERSON_HISTORY_GROUPS, userId);
   const [panelOpen, setPanelOpen] = useState(false);
   const now = useClockFor(userId);
   const readable = base !== null;
