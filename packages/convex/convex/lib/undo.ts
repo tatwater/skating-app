@@ -33,7 +33,9 @@ import { undoHandlers } from './undoHandlers';
 import { UNDO_POLICY, type UndoRule, undoCapability, WORKSTREAM_MODE } from './undoPolicy';
 import { UNDO_CHECKED_ELSEWHERE, undoReader } from './undoReads';
 import {
+  ALREADY_PUT_BACK,
   meta,
+  type PersonRead,
   type UndoHandler,
   type UndoScope,
   type UndoViewer,
@@ -188,11 +190,12 @@ export async function undoStates(
     const row = rows[index] as Doc<'moderationActions'>;
     if ('handler' in state) {
       // A row whose check reads nothing (`refusalCost` says `null`) is decided here, never queued.
-      const cost = state.handler.refusal
-        ? state.handler.refusalCost
-          ? state.handler.refusalCost(scope, row)
-          : { bytes: ROW_MAX.waterBody, reads: 1 }
-        : null;
+      const cost =
+        state.handler.refusal && state.settled !== true
+          ? state.handler.refusalCost
+            ? state.handler.refusalCost(scope, row)
+            : { bytes: ROW_MAX.waterBody, reads: 1 }
+          : null;
       if (cost !== null) pending.push({ index, row, handler: state.handler, cost });
       else out[index] = { state: 'available', needsReason: undoNeedsReason(row) };
     } else out[index] = state;
@@ -215,13 +218,34 @@ export async function undoStates(
   return out;
 }
 
-/** A row's undo state up to its refusal check: decided, or its handler, still to check. */
-type Standing = UndoState | { handler: UndoHandler };
+/**
+ * A row's undo state up to its refusal check: decided, or its handler, still to check — unless
+ * `settled`: the person rule's facts already said the undo still changes something
+ * ({@link alreadyBackOn}), so the profile its refusal would read is not read.
+ */
+type Standing = UndoState | { handler: UndoHandler; settled?: true };
 /** A person with no People row yet: their write rule waits on their profile; past it, `rest`. */
 interface RowlessPending {
   rowless: Id<'profiles'>;
   write: () => PersonWrite;
+  /** The handler's `alreadyBack`, asked of the profile once it is read. */
+  back: (profile: Doc<'profiles'>) => string | { settled: true } | null;
   rest: Standing;
+}
+
+/**
+ * Whether the person already stands where the undo would put them (D270), asked of what the person
+ * rule read (`UndoHandler.alreadyBack`): its refusal when they do; `settled` when the facts say they
+ * don't; `null` when only the handler's `refusal` can say — it reads the profile, in the page's waves.
+ */
+function alreadyBackOn(
+  handler: UndoHandler,
+  person: PersonRead,
+  row: Doc<'moderationActions'>,
+): string | { settled: true } | null {
+  const back = handler.alreadyBack?.(person, row);
+  if (back === true) return ALREADY_PUT_BACK;
+  return back === false ? { settled: true } : null;
 }
 
 /** A rowless person's write rule, on their profile read from the request's budget. */
@@ -235,10 +259,11 @@ async function afterRowlessProfile(
   // Once a page of such rows has spent the budget, the rest say so rather than read past the limit.
   if (target === undefined) return { state: 'unavailable', why: UNDO_NEEDS_ROWS };
   if (!target) return { state: 'unavailable', why: 'This account no longer exists.' };
-  const why = await writeRefusal(ctx, viewer, target, pending.write());
-  return why !== null
-    ? { state: 'unavailable', why: personRefusalFor(why, viewer, audience) }
-    : pending.rest;
+  const why = (await writeRefusal(ctx, viewer, target, pending.write())) ?? pending.back(target);
+  if (typeof why === 'string') {
+    return { state: 'unavailable', why: personRefusalFor(why, viewer, audience) };
+  }
+  return why !== null && 'handler' in pending.rest ? { ...pending.rest, ...why } : pending.rest;
 }
 
 /** A row's undo state up to its refusal check, or up to a rowless person's profile read. */
@@ -298,7 +323,9 @@ async function stateBeforeRefusal(
     return { state: 'unavailable', why: personRefusalFor(person, viewer, audience) };
   }
   const rest = afterPersonRule(viewer, rule, row, handler);
-  return person === null ? rest : { ...person, rest };
+  if (person === null) return rest;
+  if ('settled' in person) return 'handler' in rest ? { ...rest, ...person } : rest;
+  return { ...person, rest };
 }
 
 /** The checks after a person's write rule: the viewer's capability and leaving, then the refusal. */
@@ -347,14 +374,15 @@ export const UNDO_NEEDS_ROWS =
  * The person's facts come from their light People row (a profile can weigh a whole document, and
  * History asks once a line); a person with no row yet is read in full — not here, but by
  * {@link afterRowlessProfile}, in page order, so the profiles a page's budget reaches are the same
- * every time.
+ * every time. Past the write rule, the same facts say whether the person already stands where the
+ * undo would put them ({@link alreadyBackOn}, D270).
  */
 async function personUndoRefusal(
   ctx: QueryCtx | MutationCtx,
   viewer: UndoViewer,
   row: Doc<'moderationActions'>,
   handler: UndoHandler,
-): Promise<string | null | Omit<RowlessPending, 'rest'>> {
+): Promise<string | { settled: true } | null | Omit<RowlessPending, 'rest'>> {
   const personWrite = handler.personWrite;
   if (row.targetType !== 'user' || personWrite === undefined) return null;
   const id = ctx.db.normalizeId('profiles', row.targetId);
@@ -362,8 +390,17 @@ async function personUndoRefusal(
   const light = await personRowOf(ctx, id);
   // Someone with no row yet (before the rows backfill) is read in full, charged to the request's
   // budget; a query reads each such person once, however many rows name them.
-  if (!light) return { rowless: id, write: () => personWrite(row) };
-  return writeRefusal(ctx, viewer, factsOfRow(light), personWrite(row));
+  if (!light) {
+    return {
+      rowless: id,
+      write: () => personWrite(row),
+      back: (profile) => alreadyBackOn(handler, { profile }, row),
+    };
+  }
+  return (
+    (await writeRefusal(ctx, viewer, factsOfRow(light), personWrite(row))) ??
+    alreadyBackOn(handler, { row: light }, row)
+  );
 }
 
 /** Undo `actionId` as `actor` (already gated by the caller), with `reason` when one is needed. */

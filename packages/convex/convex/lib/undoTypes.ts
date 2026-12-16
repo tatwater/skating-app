@@ -70,6 +70,9 @@ export type UndoViewer =
       '_id' | 'role' | 'canEditLedger' | 'canRunExpensive' | 'deletionRequestedAt'
     > & { email: string | undefined });
 
+/** What the person rule read of someone an undo is on: their People row, or, with none yet, their profile. */
+export type PersonRead = { row: Doc<'peopleRows'> } | { profile: Doc<'profiles'> };
+
 export interface UndoHandler {
   /** Why this row can't be undone — by anyone, or (when it depends on who asks) by `viewer`. */
   blocked?: (row: Doc<'moderationActions'>, viewer?: UndoViewer) => string | null;
@@ -80,6 +83,14 @@ export interface UndoHandler {
    * what the write accepts. The handler's `run` makes this same write.
    */
   personWrite?: (row: Doc<'moderationActions'>) => PersonWrite;
+  /**
+   * For an undo on a person: whether they already stand where it would put them — the forward write's
+   * own no-op test — so its write would change nothing and it is refused (D270), and so never offered.
+   * Asked of what the person rule read: a People row answers `true` or `false` when its facts settle
+   * it and `'profile'` when only the whole profile can, which the handler's `refusal` then reads; a
+   * profile (someone with no row yet, read in full already) always settles it.
+   */
+  alreadyBack?: (person: PersonRead, row: Doc<'moderationActions'>) => boolean | 'profile';
   /**
    * Why running this undo now would be refused, read from the row as it stands (B01-3d): the same
    * refusal the forward write of the recorded state gives, so History never offers an undo the write
@@ -123,6 +134,15 @@ export const PREDATES = 'This was done before undo existed, and nothing records 
  * change nothing either, so it is never offered.
  */
 export const NOTHING_TO_UNDO = 'Nothing changed, so there is nothing to undo.';
+
+/**
+ * A person already back as a row found them, by a change no row records (a repair by hand, an
+ * import): a later audited write would overtake the row instead. The undo's write would change
+ * nothing, so it is refused (D270) — and, asked by the same test (`UndoHandler.alreadyBack`), never
+ * offered while their People row is in step with their profile.
+ */
+export const ALREADY_PUT_BACK =
+  'They’re already back to how this found them, so there is nothing to undo.';
 
 /** The undo for each shared verb (`hide`, `remove`, `restore`) on one kind of target. */
 export type TargetUndo = Partial<Record<'hide' | 'remove' | 'restore', UndoHandler>>;
