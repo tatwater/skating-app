@@ -23,17 +23,21 @@ import type { MultiPolygon, Polygon } from 'geojson';
 import type { Doc, Id } from '../_generated/dataModel';
 import type { MutationCtx } from '../_generated/server';
 import {
+  type LotEditSnapshot,
   type LotExpected,
   lotEditUndoRefusalOf,
   lotRemovalRefusalOf,
   lotRestoreRefusalOf,
   MAX_LOT_PUT_INS,
+  recomputeAccessKind,
   relinkRefusalOf,
   removeLotImpl,
   removeOfficialLotImpl,
   restoreLotImpl,
+  restorePutInWalks,
   setOfficialParkingImpl,
   setPutInAccessImpl,
+  walksBackRefusalOf,
 } from '../accessPoints';
 import { setOverrideImpl } from '../imageryOverrides';
 import {
@@ -97,6 +101,7 @@ import { MAX_ACCESS_ROWS_PER_BODY } from './accessLimits';
 import { type ModerationAction, type ModerationTargetType, readSnapshot } from './audit';
 import { resolveSurvivor } from './bodies';
 import { outlineStamp } from './bodyGeo';
+import { refreshBodyLibrary } from './bodyLibrary';
 import { NAMES_NEED_THE_BAY, nameListRefusal } from './bodyNames';
 import { REFIT_ASKED_AGAIN, REFIT_SHORE_MOVED } from './corpusRules/refits';
 import { reopenFlagsClosedBy } from './inboxFlags';
@@ -1163,12 +1168,15 @@ const undoParkingArea: UndoHandler = {
       };
     }
     if (kind === 'link') return { bytes: ROW_MAX.putIn * 2, reads: 2 };
-    // The lot and its links, as the edit's compare-and-set reads them, and one past.
+    // The lot and its links, as the edit's compare-and-set reads them, and one past; and each
+    // put-in the edit unlinked, from its row's list (at most `MAX_LOT_PUT_INS`).
     if (kind === 'lotEdited') {
+      const putIns = removedPutInsOf(row).length;
       return {
-        bytes: ROW_MAX.putIn + (MAX_ACCESS_ROWS_PER_BODY + 1) * ROW_MAX.small,
-        reads: 2,
-        docs: 2 + MAX_ACCESS_ROWS_PER_BODY,
+        bytes:
+          ROW_MAX.putIn + (MAX_ACCESS_ROWS_PER_BODY + 1) * ROW_MAX.small + putIns * ROW_MAX.launch,
+        reads: 2 + putIns,
+        docs: 2 + MAX_ACCESS_ROWS_PER_BODY + putIns,
       };
     }
     return null;
@@ -1224,10 +1232,17 @@ const undoParkingArea: UndoHandler = {
       if (links.length > MAX_ACCESS_ROWS_PER_BODY) {
         return 'This lot serves more bodies than undo can check. Edit it by hand.';
       }
-      return lotEditUndoRefusalOf(
+      const refused = lotEditUndoRefusalOf(
         lot,
         links as Doc<'parkingAreaBodies'>[],
         meta(row).after as LotExpected | undefined,
+      );
+      if (refused !== null) return refused;
+      // The write's own rule on the walks it would give back, from where the lot goes back to.
+      const putIns = await Promise.all(removedPutInsOf(row).map((id) => read.row('launch', id)));
+      return walksBackRefusalOf(
+        { coord: (meta(row).prev as LotEditPrev).coord },
+        putIns as (Doc<'putIns'> | null)[],
       );
     }
     if (kind !== 'link') return null;
@@ -1310,8 +1325,11 @@ interface LotEditPrev {
 
 /**
  * A lot's edit undone: its fields, its rung and exactly the bodies it served put back — a body merged
- * away since as its survivor, one gone dropped — each link guessed or asserted as it was. The
- * compare-and-set is the edit's own result (`after`): a lot changed since is refused, naming who.
+ * away since as its survivor, one gone dropped — each link guessed or asserted as it was, and each
+ * put-in the edit unlinked given its walk back as a removed lot's restore gives them
+ * (`restorePutInWalks`). The compare-and-set is the edit's own result (`after`): a lot changed since
+ * is refused, naming who; so is the whole undo while a walk would come back past the hike-in line
+ * unasserted (`walksBackRefusalOf`), before any write.
  */
 async function undoLotEdit(
   ctx: MutationCtx,
@@ -1322,6 +1340,12 @@ async function undoLotEdit(
   const prev = meta(row).prev as LotEditPrev;
   const after = meta(row).after as LotExpected | undefined;
   const lotId = row.targetId as Id<'parkingAreas'>;
+  const kept =
+    removedPutInsOf(row).length === 0 ? null : await readSnapshot<LotEditSnapshot>(ctx, row._id);
+  const keptPutIns = (kept?.putIns ?? []).slice(0, MAX_LOT_PUT_INS);
+  const current = await Promise.all(keptPutIns.map((p) => ctx.db.get(p.putInId)));
+  const refused = walksBackRefusalOf({ coord: prev.coord }, current);
+  if (refused !== null) throw new ConvexError(refused);
   const links: { waterBodyId: Id<'waterBodies'>; inferred: boolean }[] = [];
   for (const link of prev.links ?? []) {
     const body = await resolveSurvivor(ctx, link.waterBodyId);
@@ -1351,6 +1375,14 @@ async function undoLotEdit(
       )
       .unique();
     if (stored !== null && !stored.inferred) await ctx.db.patch(stored._id, { inferred: true });
+  }
+  if (keptPutIns.length === 0) return;
+  const lot = await ctx.db.get(lotId);
+  if (lot === null) return;
+  const { bodies } = await restorePutInWalks(ctx, lot, keptPutIns, current);
+  for (const waterBodyId of bodies) {
+    await recomputeAccessKind(ctx, waterBodyId);
+    await refreshBodyLibrary(ctx, waterBodyId);
   }
 }
 

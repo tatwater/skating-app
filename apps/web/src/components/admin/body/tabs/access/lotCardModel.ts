@@ -86,7 +86,8 @@ export const LOT_WORDS = {
   back: 'Back to access',
   unnamed: 'A lot with no name of its own, so it’s shown by what it serves',
   namePlaceholder: 'Name it, or leave it shown by what it serves',
-  manyServed: 'Taking a body out stops the lot serving that body only. The lot stays.',
+  manyServed:
+    'Taking a body out stops the lot serving that body only, and the put-ins on that body lose this lot and their walk from it. The lot stays.',
   addBody: 'Adding a body to a lot comes with the body picker.',
   official: 'This lot is official. An import leaves its details alone.',
   becomesOfficial: 'Saving makes this lot official: an import then leaves its details alone.',

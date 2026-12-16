@@ -31592,11 +31592,29 @@ and re-ran at 100, then 45 and 30 (4.5 MB and 3.0 MB). Without the guard that pa
   `linkParkingToBody` makes no guessed link a lot holds off (`linksHeld` on the parking import), and
   `matchAndImportPutIns` leaves a held launch's lot and walk as the staffer left them (`parkingHeld`,
   noted), without the lot's guessed link to that launch's body. An edit holds at most 64 links, one
-  small row each. Measured on a throwaway local backend (2026-12-16): an exact edit of a lot that has
-  64 guessed links, keeping one, wrote 63 holds. It read 1,963 documents (316 KB) and wrote 208
-  (237 KB). On a 50-link lot the edit wrote 49 holds, and its undo put all 50 links back and released
-  every hold (read 329 documents, wrote 167). The 64-link lot's undo was refused by the existing
-  50-body cap on a lot (*A lot serves at most 50 lakes*), as before this change, so its holds stay.
+  small row each.
+- **Taking a body out of a lot's *Serves* takes that body's put-ins off the lot too** (Greptile on
+  #268). The skater app reads a put-in's own lot (`accessForBody`), so a put-in on a body the lot no
+  longer served kept the lot and its walk. The edit now unlinks those put-ins in the same write, with
+  the code a lot's removal uses (`unlinkPutInsFromLot`): the walk goes with the lot, the row lists
+  them (`putInIds`), each walk is kept beside the row (`LotEditSnapshot`), and a staffer's own edit
+  holds each put-in off the lot for the import. The put-ins are read to `MAX_LOT_PUT_INS` (100) and
+  the edit is refused one past it, as a removal is. The edit's undo gives each walk back as a removed
+  lot's restore does (`restorePutInWalks`), releasing the holds, and is refused whole, before any
+  write, while a put-in's walk would come back past the hike-in line unasserted
+  (`walksBackRefusalOf`, the restore's rule); the offer runs the same check. The card's note on
+  *Serves* says that the put-ins on a body taken out lose the lot and their walk.
+- **Measured on a throwaway local backend** (2026-12-16, localhost only; each put-in with a 256-point
+  walk, the most a writer stores):
+  - An exact edit of a lot with 64 guessed links and 100 put-ins, keeping one body, wrote 63 body
+    holds, unlinked 99 put-ins and held them (one put-in was on the body kept). It read 2,419
+    documents (1.8 MB) and wrote 412 (1.1 MB). Its undo was refused by the existing 50-body cap on a
+    lot (*A lot serves at most 50 lakes*), as before this change, so its holds stay.
+  - The same lot with 101 put-ins was refused before any write: 167 documents read (767 KB), none
+    written.
+  - On a 50-link lot with 100 put-ins, the edit (49 body holds, 98 put-ins) read 2,001 documents
+    (1.8 MB) and wrote 368 (1.0 MB). Its undo put all 50 links and every walk back and released every
+    hold: it read 1,400 documents (2.5 MB) and wrote 457 (1.1 MB).
 - **A lot removal's undo stays refused whole** while a put-in crosses the hike-in line, as built.
 
 **Merge order.** This branch is stacked on the Machinery pages, which sit on the People record

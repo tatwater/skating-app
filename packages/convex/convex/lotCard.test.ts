@@ -9,7 +9,7 @@ import { convexTest } from 'convex-test';
 import { describe, expect, test } from 'vitest';
 import { api, internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
-import { sameLotState } from './accessPoints';
+import { MAX_LOT_PUT_INS, sameLotState } from './accessPoints';
 import { undoState } from './lib/undo';
 import schema from './schema';
 
@@ -776,7 +776,7 @@ describe('a link a staffer took off a lot', () => {
     );
 
   test('to a body stays off through every import, until its undo puts it back', async () => {
-    const { t, mod, a, b, lotId } = await seeded();
+    const { t, mod, a, b, lotId, putIns } = await seeded();
     const card = await mod.as.query(api.accessPoints.lotCard, { parkingAreaId: lotId });
     // Mascoma (within the import's reach) taken off on Serves; Crystal kept.
     await mod.as.mutation(api.accessPoints.setOfficialParking, {
@@ -787,7 +787,11 @@ describe('a link a staffer took off a lot', () => {
       exact: true,
       expected: card?.expected,
     });
-    expect((await holds(t)).map((h) => [h.parkingAreaId, h.waterBodyId])).toEqual([[lotId, a]]);
+    // The body held off the lot, and the put-in on it that walked from the lot (Town Beach).
+    expect((await holds(t)).map((h) => [h.parkingAreaId, h.waterBodyId ?? h.putInId])).toEqual([
+      [lotId, a],
+      [lotId, putIns[0]],
+    ]);
     const held = await lotImport(t);
     expect(held.linksHeld).toBe(1);
     expect(held.linksCreated).toBe(0);
@@ -802,7 +806,7 @@ describe('a link a staffer took off a lot', () => {
   });
 
   test('a staffer linking it again by hand clears the hold too', async () => {
-    const { t, mod, a, b, lotId } = await seeded();
+    const { t, mod, a, b, lotId, putIns } = await seeded();
     const save = async (waterBodyIds: Id<'waterBodies'>[]) => {
       const card = await mod.as.query(api.accessPoints.lotCard, { parkingAreaId: lotId });
       await mod.as.mutation(api.accessPoints.setOfficialParking, {
@@ -815,9 +819,11 @@ describe('a link a staffer took off a lot', () => {
       });
     };
     await save([b]);
-    expect(await holds(t)).toHaveLength(1);
+    expect(await holds(t)).toHaveLength(2);
+    // The body linked again by hand releases its hold; the put-in it unlinked stays off until a
+    // staffer links that too (or undoes the edit).
     await save([a, b]);
-    expect(await holds(t)).toEqual([]);
+    expect((await holds(t)).map((h) => h.putInId)).toEqual([putIns[0]]);
   });
 
   test('to a put-in stays off through the put-in import, until its undo puts it back', async () => {
@@ -864,5 +870,145 @@ describe('a link a staffer took off a lot', () => {
     expect(paired.parkingHeld).toBe(0);
     expect(paired.parkingLinked).toBe(1);
     expect((await t.run((ctx) => ctx.db.get(launch)))?.approachMeters).toBe(60);
+  });
+});
+
+describe('a body taken out of a lot’s Serves', () => {
+  /** The moderator's exact edit keeping only `a`: `b` comes out of the lot's *Serves*. */
+  async function takeOutB(s: Awaited<ReturnType<typeof seeded>>) {
+    const card = await s.mod.as.query(api.accessPoints.lotCard, { parkingAreaId: s.lotId });
+    if (card === null) throw new Error('missing');
+    await s.mod.as.mutation(api.accessPoints.setOfficialParking, {
+      parkingAreaId: s.lotId,
+      coord: card.coord,
+      amenities: ['boat_ramp'],
+      waterBodyIds: [s.a],
+      exact: true,
+      expected: card.expected,
+    });
+    return newestOn(s.t, s.lotId);
+  }
+  const holdsOn = (s: Awaited<ReturnType<typeof seeded>>) =>
+    s.t.run((ctx) => ctx.db.query('lotLinkHolds').collect());
+
+  test('unlinks that body’s put-ins from the lot, their walks with them, and the import leaves them off', async () => {
+    const s = await seeded();
+    const { t, a, b, lotId, putIns } = s;
+    await t.run((ctx) => ctx.db.patch(putIns[1], { externalId: 'node/far-launch' }));
+    const edit = await takeOutB(s);
+    expect((edit.metadata as { putInIds?: unknown }).putInIds).toEqual([putIns[1]]);
+    // The put-in on the body taken out has no lot and no walk; the one on the body kept keeps both.
+    const far = await t.run((ctx) => ctx.db.get(putIns[1]));
+    expect(far?.parkingAreaId).toBeUndefined();
+    expect(far?.approachMeters).toBeUndefined();
+    expect(far?.approachKindOverride).toBe('hike_in');
+    const near = await t.run((ctx) => ctx.db.get(putIns[0]));
+    expect(near?.parkingAreaId).toBe(lotId);
+    expect(near?.approachMeters).toBe(32);
+    // The skater's access for the body taken out offers no lot and no walk from it.
+    const access = await t.query(api.accessPoints.accessForBody, { waterBodyId: b });
+    expect(access.parking).toEqual([]);
+    const kept = await t.query(api.accessPoints.accessForBody, { waterBodyId: a });
+    expect(kept.parking.map((p) => p.id)).toContain(lotId);
+    // Held for the imports: the body off the lot, and the put-in off it.
+    expect(
+      (await holdsOn(s)).map((h) => [h.waterBodyId ?? null, h.putInId ?? null]).sort(),
+    ).toEqual(
+      [
+        [b, null],
+        [null, putIns[1]],
+      ].sort(),
+    );
+    const again = await t.mutation(internal.accessPoints.matchAndImportPutIns, {
+      putIns: [
+        {
+          externalId: 'node/far-launch',
+          point: { lat: 44.0901, lng: -72 },
+          parkingExternalId: 'way/lot-1',
+          approachMeters: 140,
+          approachRouted: false,
+        },
+      ],
+    });
+    expect(again.parkingHeld).toBe(1);
+    expect((await t.run((ctx) => ctx.db.get(putIns[1])))?.parkingAreaId).toBeUndefined();
+  });
+
+  test('its undo gives each walk back exactly, links the body again and releases the holds', async () => {
+    const s = await seeded();
+    const { t, mod, b, lotId, putIns } = s;
+    const edit = await takeOutB(s);
+    expect(await offerOf(t, mod.id, edit)).toEqual({ state: 'available', needsReason: false });
+    await mod.as.mutation(api.undo.run, { actionId: edit._id });
+    const far = await t.run((ctx) => ctx.db.get(putIns[1]));
+    expect(far?.parkingAreaId).toBe(lotId);
+    expect(far?.approachMeters).toBe(140);
+    expect(far?.approachRouted).toBe(false);
+    const access = await t.query(api.accessPoints.accessForBody, { waterBodyId: b });
+    expect(access.parking.map((p) => p.id)).toContain(lotId);
+    expect(await holdsOn(s)).toEqual([]);
+  });
+
+  test('its undo is refused whole while a put-in’s walk would come back past the hike-in line unasserted', async () => {
+    const s = await seeded();
+    const { t, mod, b, lotId, putIns } = s;
+    const edit = await takeOutB(s);
+    // The far put-in's hike-in taken off while it has no lot: its walk would come back 8.8 km long.
+    await mod.as.mutation(api.accessPoints.setPutInAccess, {
+      putInId: putIns[1],
+      clearApproachOverride: true,
+    });
+    const why =
+      'One put-in this lot served is now over 1,600 m from it in a straight line, so its walk can’t come back unless marked a hike-in. Mark it a hike-in first, then undo again.';
+    expect(await offerOf(t, mod.id, edit)).toEqual({ state: 'unavailable', why });
+    await expect(mod.as.mutation(api.undo.run, { actionId: edit._id })).rejects.toThrow(why);
+    // Nothing written: the body still off the lot, the put-in still with no lot.
+    const links = await t.run((ctx) =>
+      ctx.db
+        .query('parkingAreaBodies')
+        .withIndex('by_parking_area', (q) => q.eq('parkingAreaId', lotId))
+        .collect(),
+    );
+    expect(links.map((l) => l.waterBodyId)).not.toContain(b);
+    expect((await t.run((ctx) => ctx.db.get(putIns[1])))?.parkingAreaId).toBeUndefined();
+  });
+
+  test('is refused whole past the put-ins a lot unlinks at once, as a removal is', async () => {
+    const s = await seeded();
+    const { t, mod, a, b, lotId } = s;
+    await t.run(async (ctx) => {
+      for (let i = 0; i < MAX_LOT_PUT_INS; i++) {
+        await ctx.db.insert('putIns', {
+          waterBodyId: a,
+          coord: { lat: 44.0101, lng: -72 },
+          source: 'osm',
+          status: 'visible',
+          parkingAreaId: lotId,
+          createdAt: Date.now(),
+        });
+      }
+    });
+    await expect(takeOutB(s)).rejects.toThrow(
+      `More than ${MAX_LOT_PUT_INS} put-ins use that lot, too many to unlink here.`,
+    );
+    const links = await t.run((ctx) =>
+      ctx.db
+        .query('parkingAreaBodies')
+        .withIndex('by_parking_area', (q) => q.eq('parkingAreaId', lotId))
+        .collect(),
+    );
+    expect(links.map((l) => l.waterBodyId).sort()).toEqual([a, b].sort());
+    // An edit that takes no body out reads no put-in, and goes through.
+    const card = await mod.as.query(api.accessPoints.lotCard, { parkingAreaId: lotId });
+    await mod.as.mutation(api.accessPoints.setOfficialParking, {
+      parkingAreaId: lotId,
+      coord: { lat: 44.0105, lng: -72 },
+      name: 'North lot',
+      amenities: ['boat_ramp'],
+      waterBodyIds: [a, b],
+      exact: true,
+      expected: card?.expected,
+    });
+    expect((await t.run((ctx) => ctx.db.get(lotId)))?.name).toBe('North lot');
   });
 });
