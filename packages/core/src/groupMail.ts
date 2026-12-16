@@ -13,7 +13,13 @@ import { parseEmailAddress } from './supportEmail/address';
 import { cutUtf8 } from './supportEmail/cut';
 import { decodeEncodedWords } from './supportEmail/encodedWords';
 import { cleanHeaderText } from './supportEmail/headers';
-import { emailBodyText } from './supportEmail/inbound';
+import {
+  emailBodyText,
+  INBOUND_RATE_LIMIT_DEADLINE_MS,
+  INBOUND_RATE_LIMIT_MAX_WAIT_MS,
+  INBOUND_RETRY_JITTER_MS,
+  INBOUND_RETRY_MS,
+} from './supportEmail/inbound';
 import { MAX_EMAIL_ADDRESS_LENGTH, MAX_EMAIL_NAME_LENGTH } from './textCaps';
 
 // ── The caps ─────────────────────────────────────────────────────────────────────────────────────
@@ -32,14 +38,36 @@ export const GROUP_MAIL_HEADER_MAX = 998;
 /** `References` keeps its newest ids, this many characters from its end. */
 export const GROUP_MAIL_REFERENCES_MAX = 4_096;
 /**
- * **Messages accepted into the archive in one UTC day**, every group and the unmatched together. The
- * four groups send tens a day in a busy week; past this the address is being flooded, and what
- * comes is counted (`capped`) and not stored or fetched, so a flood can never spend the mail
- * provider's shared request limit, which support's own fetches need.
+ * **Messages accepted into the archive in one UTC day, per group** — each group its own, and the
+ * unmatched mail its own, so mail no group matched (spam to the member address) can never crowd out
+ * a group's. A group sends tens a day in a busy week; past this one group's mail is flooding the
+ * address, and what comes is counted (`capped`), recorded by its id only (so a redelivery is a
+ * duplicate) and not stored or fetched, so a flood can never spend the mail provider's shared request
+ * limit, which support's own fetches need.
  */
 export const GROUP_MAIL_PER_DAY = 300;
-/** How many tries a message's body gets before it is kept as failed, five minutes and a jitter apart. */
+/**
+ * How many ordinary tries a message's body gets before it is kept as failed, five minutes and a
+ * jitter apart. A try the provider answered "too many requests" is put off instead, without spending
+ * one, by support's rule (`rateLimitDeferral`), until its deadline.
+ */
 export const GROUP_MAIL_FETCH_ATTEMPTS = 3;
+/**
+ * **The longest a row can stay `pending` while its jobs run**, from its arrival, derived as support's
+ * `INBOUND_PENDING_MAX_MS` is: the rate-limit deadline, the longest put-off made just before it, and a
+ * watch for every ordinary try. A row pending longer has lost its jobs, and a deletion by address
+ * doesn't wait on it.
+ */
+export const GROUP_MAIL_PENDING_MAX_MS =
+  INBOUND_RATE_LIMIT_DEADLINE_MS +
+  INBOUND_RATE_LIMIT_MAX_WAIT_MS +
+  INBOUND_RETRY_JITTER_MS +
+  GROUP_MAIL_FETCH_ATTEMPTS * (INBOUND_RETRY_MS + INBOUND_RETRY_JITTER_MS);
+/**
+ * How often a deletion by address looks again while messages that arrived before it are still being
+ * fetched: it is done only once none are, so a fetch can't store that person's post after it.
+ */
+export const GROUP_MAIL_DELETE_RECHECK_MS = 5 * 60_000;
 
 /**
  * The most a stored row weighs, in bytes, at its caps: the text, the subject and every header at
@@ -83,6 +111,8 @@ function valuesOf(headers: RawHeaders, name: string): string[] {
 function referencesTail(value: string): string {
   if (value.length <= GROUP_MAIL_REFERENCES_MAX) return value;
   const tail = value.slice(-GROUP_MAIL_REFERENCES_MAX);
+  // The cut fell exactly at an id's start: the tail is whole ids already.
+  if (value[value.length - GROUP_MAIL_REFERENCES_MAX - 1] === ' ') return tail;
   const space = tail.indexOf(' ');
   return space < 0 ? '' : tail.slice(space + 1);
 }

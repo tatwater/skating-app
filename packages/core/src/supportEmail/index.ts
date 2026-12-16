@@ -64,6 +64,7 @@ export {
   inboundJitterMs,
   mergeReferences,
   openingExcerpt,
+  rateLimitDeferral,
   rateLimitWaitMs,
   storedMessageId,
 } from './inbound';

@@ -143,6 +143,32 @@ export function rateLimitWaitMs(deferrals: number, retryAfterMs: number | null):
 }
 
 /**
+ * **Whether a rate-limited fetch is put off, and for how long** (pure): `null` when it can't be —
+ * past {@link INBOUND_RATE_LIMIT_DEADLINE_MS} from the email's arrival, or after
+ * {@link INBOUND_RATE_LIMIT_RESCHEDULES} put-offs, a rate-limited answer is an ordinary failed try —
+ * else the wait: {@link rateLimitWaitMs} plus the email's own jitter for this put-off. One rule for
+ * every inbox that fetches received mail (support's ledger and the group archive, B08-3a).
+ */
+export function rateLimitDeferral(args: {
+  emailId: string;
+  receivedAt: number;
+  deferrals: number;
+  retryAfterMs: number | null;
+  now: number;
+}): number | null {
+  if (
+    args.now >= args.receivedAt + INBOUND_RATE_LIMIT_DEADLINE_MS ||
+    args.deferrals >= INBOUND_RATE_LIMIT_RESCHEDULES
+  ) {
+    return null;
+  }
+  return (
+    rateLimitWaitMs(args.deferrals, args.retryAfterMs) +
+    inboundJitterMs(args.emailId, `defer:${args.deferrals}`)
+  );
+}
+
+/**
  * **One email's jitter for one wait** (pure, deterministic): a whole number of milliseconds in
  * `[0, INBOUND_RETRY_JITTER_MS)` from the email's id and which wait it is (`salt`), by FNV-1a. A
  * mutation must give the same answer when it is retried, so this is derived from the row rather than

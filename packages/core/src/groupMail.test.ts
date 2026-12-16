@@ -148,6 +148,21 @@ describe('groupMailHeaders', () => {
     expect(references?.startsWith('<id')).toBe(true);
     expect(groupMailHeaders({ references: 'x'.repeat(GROUP_MAIL_REFERENCES_MAX + 1) })).toEqual({});
   });
+
+  it('keeps the tail whole when the cut lands exactly at an id’s start', () => {
+    const MAX = GROUP_MAIL_REFERENCES_MAX;
+    const id = (fill: string, length: number) => `<${fill.repeat(length - 2)}>`;
+    // One id exactly the cap long, after a space: the cut's first character is its `<`.
+    const one = id('a', MAX);
+    expect(groupMailHeaders({ references: `<old@x> ${one}` }).references).toBe(one);
+    // Two ids that fill the cap together: both kept, the first included.
+    const two = `${id('b', MAX / 2)} ${id('c', MAX / 2 - 1)}`;
+    expect(two.length).toBe(MAX);
+    expect(groupMailHeaders({ references: `<old@x> ${two}` }).references).toBe(two);
+    // The cut one character later falls inside an id, which is dropped.
+    const inside = `${id('d', MAX / 2)} ${id('e', MAX / 2)}`;
+    expect(groupMailHeaders({ references: `<old@x> ${inside}` }).references).toBe(id('e', MAX / 2));
+  });
 });
 
 describe('every stored field stays within its cap, whatever arrives (the row can never near 1 MiB)', () => {
