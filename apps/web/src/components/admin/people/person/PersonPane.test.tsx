@@ -74,7 +74,7 @@ vi.mock('@/components/kit/toast', async (original) => ({
 
 import { viewerZone } from '@/lib/viewerZone';
 import { resetConsoleReads } from '../../reads/consoleReads';
-import { ITEM_HIDDEN, page, STANDING } from '../record/recordFixtures';
+import { ITEM_DELETED, ITEM_HIDDEN, page, STANDING } from '../record/recordFixtures';
 import { PersonPane } from './PersonPane';
 import { NOW, ROB, ROB_HISTORY, ROB_TREND, SARAH_STATS, SEASON } from './personFixtures';
 import {
@@ -342,6 +342,31 @@ describe('the record’s links (8.10)', () => {
     expect(onRecordClosed).toHaveBeenCalledOnce();
     // The sheet stays open on the person's own list.
     expect(screen.getByRole('dialog')).toBe(sheet);
+  });
+
+  it('a link to this same person closes the sheet where it is: no page to leave, nothing to come Back to', async () => {
+    answerRecord();
+    // A comment on their own Report: its author is the person the page is already on.
+    mocks.results.set('contentRecord:item', {
+      ...ITEM_DELETED,
+      reportAuthor: { ...(ITEM_DELETED.reportAuthor as object), userId: ROB_ID },
+    });
+    const onFollowRecord = vi.fn();
+    const onRecordClosed = vi.fn();
+    render(
+      <PersonPane
+        userId={ROB_ID}
+        recordSitting={{ ...SITTING, selected: { targetType: 'comment', targetId: 'cthermo' } }}
+        onFollowRecord={onFollowRecord}
+        onRecordClosed={onRecordClosed}
+      />,
+    );
+    await screen.findByText('Opens');
+    const link = screen.getByText('Open in People').closest('a') as HTMLAnchorElement;
+    await userEvent.click(link);
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(onFollowRecord).not.toHaveBeenCalled();
+    expect(onRecordClosed).toHaveBeenCalledOnce();
   });
 
   it('a viewer who can’t read a body gets no link to one', async () => {

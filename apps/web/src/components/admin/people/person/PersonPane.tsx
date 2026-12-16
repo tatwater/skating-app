@@ -210,8 +210,14 @@ function PersonPage({
           {...(onRecordClosed !== undefined && { onInitialRefused: onRecordClosed })}
           {...(onFollowRecord !== undefined && {
             onFollow: (follow) => {
-              // Closed for the page it leaves to — the sitting stays in the address for Back.
               setRecordOpen(false);
+              // This person's own page is where the sheet already sits: closing it is the whole
+              // way there, and the sitting goes with it (no page to come Back from).
+              if (follow.to.kind === 'person' && follow.to.userId === id) {
+                onRecordClosed?.();
+                return;
+              }
+              // Closed for the page it leaves to — the sitting stays in the address for Back.
               onFollowRecord(follow);
             },
           })}
