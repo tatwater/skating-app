@@ -177,6 +177,11 @@ type AlertDialogActionProps = Omit<ButtonProps, 'variant' | 'armed'> & {
   waiting?: boolean;
   /** The armed window, in ms. */
   armFor?: number;
+  /**
+   * What a press would do, as a key: when it changes (a box that widens what goes), an armed press
+   * doesn't survive it — the second press confirms only what the first was shown.
+   */
+  armedFor?: string;
 };
 
 /**
@@ -187,6 +192,7 @@ function AlertDialogAction({
   destructive = false,
   waiting = false,
   armFor = ARM_WINDOW_MS,
+  armedFor,
   disabled,
   onClick,
   onKeyDown,
@@ -207,6 +213,12 @@ function AlertDialogAction({
   useEffect(() => {
     if (inert) setArmed(false);
   }, [inert, setArmed]);
+
+  // What it would do changed while armed: the next press arms again rather than acting.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: armedFor is the trigger, not a read.
+  useEffect(() => {
+    setArmed(false);
+  }, [armedFor, setArmed]);
 
   return (
     <Button
