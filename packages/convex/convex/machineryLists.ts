@@ -151,11 +151,13 @@ export function drainSpellOf(
   let failed = 0;
   let ended = false;
   for (const [i, run] of newestFirst.entries()) {
-    if (i >= cap) break;
+    // The gap first, the bound after: the row past the bound continues the spell only when it is
+    // close enough, so an older burst read as that row never makes a whole spell a floor.
     if (i > 0 && startedAt - run.startedAt > SPELL_GAP_MS) {
       ended = true;
       break;
     }
+    if (i >= cap) break;
     startedAt = run.startedAt;
     runs++;
     refreshed += countOf(run.counts, 'refreshed');

@@ -321,6 +321,16 @@ describe('drainSpellOf', () => {
       capped: true,
     });
     expect(drainSpellOf(minuteRuns(SPELL_RUNS))).toMatchObject({ runs: SPELL_RUNS, capped: false });
+    // A whole spell of exactly the bound, then an older burst past the gap: complete, not a floor.
+    const older = {
+      startedAt: T0 - SPELL_RUNS * MINUTE - 2 * SPELL_GAP_MS,
+      counts: { refreshed: 9 },
+    };
+    expect(drainSpellOf([...minuteRuns(SPELL_RUNS), older])).toMatchObject({
+      runs: SPELL_RUNS,
+      refreshed: SPELL_RUNS,
+      capped: false,
+    });
   });
 
   test('its sums are exactly the spell’s runs’ (property)', () => {
@@ -360,7 +370,11 @@ describe('drainSpellOf', () => {
             spell.failed === inSpell.reduce((n, r) => n + r.counts.failed, 0) &&
             spell.lastAt === runs[0]?.startedAt &&
             spell.startedAt === inSpell.at(-1)?.startedAt &&
-            (next === undefined || ended || spell.runs === SPELL_RUNS)
+            (next === undefined || ended || spell.runs === SPELL_RUNS) &&
+            // A floor only when the run past what it summed would have continued the spell.
+            spell.capped ===
+              (next !== undefined &&
+                (inSpell.at(-1)?.startedAt ?? 0) - next.startedAt <= SPELL_GAP_MS)
           );
         },
       ),
