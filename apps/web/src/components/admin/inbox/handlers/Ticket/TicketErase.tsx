@@ -80,7 +80,8 @@ export type TicketEraseProps = {
  * email whose sender check passed), an unticked box adds them, with a sub-line when some are open or
  * appeals being kept; where it can't (the sender wasn't confirmed), a line says why. Then one required
  * box for each condition in what is selected — still open, an appeal being kept — and the action stays
- * off until each is ticked. Ticking the address box asks again which are needed, and disarms an
+ * off until each is ticked. Ticking the address box asks again which are needed, unticks every
+ * confirmation already given (a yes for one set is never a yes for another), and disarms an
  * armed action, so its second press never erases more than its first was shown.
  */
 export function TicketErase({ open, onOpenChange, scope, onErase, erasing }: TicketEraseProps) {
@@ -143,7 +144,13 @@ export function TicketErase({ open, onOpenChange, scope, onErase, erasing }: Tic
                   description={hold === '' ? undefined : hold}
                   checked={includeAddress}
                   disabled={erasing}
-                  onCheckedChange={(checked) => setIncludeAddress(checked)}
+                  onCheckedChange={(checked) => {
+                    // A yes given for one set never carries to another: changing what goes asks
+                    // each confirmation again, adding the address or taking it away.
+                    setIncludeAddress(checked);
+                    setAckOpen(false);
+                    setAckHeld(false);
+                  }}
                 />
               )}
               {needs.open && (

@@ -265,6 +265,94 @@ export const EraseAddressUnticked: Story = {
   },
 };
 
+/**
+ * A yes given for the one pressed never carries to the address: ticking the address box (or
+ * unticking it) unticks every confirmation, so the others need their own yes.
+ */
+export const EraseYesDoesNotCarry: Story = {
+  render: () => (
+    <Frame
+      item={SAM_ERASABLE}
+      erase={{
+        scope: scopeOf({
+          pressed: { open: true, heldAppeal: false },
+          others: { count: 2, capped: false, open: 2, heldAppeals: 0 },
+        }),
+        erase: pressed,
+      }}
+    />
+  ),
+  play: async ({ canvasElement }) => {
+    const dialog = await openConfirm(canvasElement);
+    const openBox = () => must(slot(dialog, 'ticket-erase-confirm-open'));
+    await waitFor(() => expect(openBox()).toHaveAccessibleName(W.eraseConfirmOpen(false)));
+    await userEvent.click(openBox());
+    await waitFor(() => expect(action(dialog)).toBeEnabled());
+    // Widened: the same condition, now for three, asks again.
+    await userEvent.click(must(slot(dialog, 'ticket-erase-address')));
+    await waitFor(() => {
+      expect(openBox()).toHaveAccessibleName(W.eraseConfirmOpen(true));
+      expect(openBox()).not.toBeChecked();
+      expect(action(dialog)).toBeDisabled();
+    });
+    // And narrowed again: a yes for three isn't kept for one either.
+    await userEvent.click(openBox());
+    await waitFor(() => expect(action(dialog)).toBeEnabled());
+    await userEvent.click(must(slot(dialog, 'ticket-erase-address')));
+    await waitFor(() => {
+      expect(openBox()).toHaveAccessibleName(W.eraseConfirmOpen(false));
+      expect(openBox()).not.toBeChecked();
+      expect(action(dialog)).toBeDisabled();
+    });
+    await expect(pressed).not.toHaveBeenCalled();
+  },
+};
+
+/**
+ * Armed for the one, then the address added where nothing needs a yes: the next press only arms
+ * again, so the press that erases is one made after the wider title was shown.
+ */
+export const EraseArmedForOneNeverTakesTheAddress: Story = {
+  render: () => (
+    <Frame
+      item={SAM_ERASABLE}
+      erase={{
+        scope: scopeOf({ others: { count: 2, capped: false, open: 0, heldAppeals: 0 } }),
+        erase: pressed,
+      }}
+    />
+  ),
+  play: async ({ canvasElement }) => {
+    const dialog = await openConfirm(canvasElement);
+    await userEvent.click(action(dialog));
+    await waitFor(() => expect(slot(dialog, 'alert-dialog-again')).not.toBeNull());
+    const armedAt = performance.now();
+    await userEvent.click(must(slot(dialog, 'ticket-erase-address')));
+    // Nothing to confirm among the others, so the action stays on: only the key disarms it, and
+    // well inside the arm's own 3 s window, so the lapse can't be what did it.
+    await waitFor(
+      () => {
+        expect(slot(dialog, 'alert-dialog-again')).toBeNull();
+        expect(action(dialog)).toBeEnabled();
+      },
+      { timeout: 500 },
+    );
+    await expect(performance.now() - armedAt).toBeLessThan(2000);
+    await userEvent.click(action(dialog));
+    await waitFor(() => expect(slot(dialog, 'alert-dialog-again')).not.toBeNull());
+    await expect(onWrite).not.toHaveBeenCalled();
+    await expect(pressed).not.toHaveBeenCalled();
+    await userEvent.click(action(dialog));
+    await waitFor(() =>
+      expect(pressed).toHaveBeenCalledWith({
+        includeAddress: true,
+        confirmOpen: false,
+        confirmHeldAppeal: false,
+      }),
+    );
+  },
+};
+
 /** An email whose sender couldn't be confirmed: no box for the others, and a line says why. */
 export const EraseUnconfirmedSender: Story = {
   render: () => (
