@@ -54,7 +54,7 @@ export const BusyDay: Story = {
     await faceLoaded(slot(canvasElement, 'page-word'));
     await expect(slot(canvasElement, 'page-word')).toHaveTextContent('Health');
     await expect(slot(canvasElement, 'health-kicker')).toHaveTextContent(
-      '56 crons on Convex · 5 by hand · live',
+      '57 crons on Convex · 5 by hand · live',
     );
     // The zone, once in the head; the bars say their days are UTC days themselves.
     await expect(slot(canvasElement, 'zone-note')).toHaveTextContent('Times in EDT');
@@ -89,9 +89,9 @@ export const BusyDay: Story = {
     await expect(
       within(canvasElement).getByRole('navigation', { name: 'Machinery' }),
     ).toHaveTextContent('Cost ledger');
-    // Every job: 56 crons, the two laptop runs and the three passes owed; only Weather, Imagery,
+    // Every job: 57 crons, the two laptop runs and the three passes owed; only Weather, Imagery,
     // Notifications, Analytics and Retention link a page.
-    await expect(slots(canvasElement, 'health-job-row')).toHaveLength(61);
+    await expect(slots(canvasElement, 'health-job-row')).toHaveLength(62);
     // The passes a campaign owes: quiet, waiting on you, each opening the campaign's page.
     const machine = must(
       canvasElement.querySelector<HTMLElement>(
@@ -347,7 +347,7 @@ export const NothingRecorded: Story = {
   },
   play: async ({ canvasElement }) => {
     const words = slots(canvasElement, 'health-job-word');
-    await expect(words).toHaveLength(56);
+    await expect(words).toHaveLength(57);
     for (const w of words) await expect(w).toHaveTextContent('not recorded yet');
     await expect(
       slots(canvasElement, 'health-bar').filter((b) => b.dataset.recorded === undefined),

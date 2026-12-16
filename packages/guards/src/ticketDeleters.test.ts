@@ -37,6 +37,8 @@ const THE_ERASE: Record<string, string> = {
 const ERASES_THROUGH_IT: Record<string, string> = {
   'lib/supportThread.ts:eraseTicketsOf':
     'a departing person’s tickets, by their Clerk subject and each address they are known by',
+  'supportClear.ts:clearPass':
+    'the July clear: resolved tickets before the season’s cutoff, an appeal still standing held',
 };
 
 /** Deleters of tickets that don't use the shared erase, with why that is safe. */

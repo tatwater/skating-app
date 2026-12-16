@@ -339,6 +339,7 @@ import type * as strava from "../strava.js";
 import type * as subAreas from "../subAreas.js";
 import type * as support from "../support.js";
 import type * as supportAccountBackfill from "../supportAccountBackfill.js";
+import type * as supportClear from "../supportClear.js";
 import type * as supportInbound from "../supportInbound.js";
 import type * as supportWaitingBackfill from "../supportWaitingBackfill.js";
 import type * as undo from "../undo.js";
@@ -688,6 +689,7 @@ declare const fullApi: ApiFromModules<{
   subAreas: typeof subAreas;
   support: typeof support;
   supportAccountBackfill: typeof supportAccountBackfill;
+  supportClear: typeof supportClear;
   supportInbound: typeof supportInbound;
   supportWaitingBackfill: typeof supportWaitingBackfill;
   undo: typeof undo;

@@ -57,6 +57,7 @@ export const SCHEDULES: Readonly<Record<RetentionJob, CronSchedule>> = {
   'purge support email ledger': daily('purge support email ledger'),
   'sweep email images': daily('sweep email images'),
   'clear group archive': daily('clear group archive'),
+  'clear old support conversations': daily('clear old support conversations'),
   'expire bounties': sixHourly('expire bounties'),
   'expire access alerts': sixHourly('expire access alerts'),
 };
@@ -138,21 +139,29 @@ export const FAMILY_CRONS: readonly HealthCronView[] = [
   okCron('purge support email ledger'),
   okCron('sweep email images'),
   okCron('clear group archive', { lastRun: null }),
+  okCron('clear old support conversations', { lastRun: null }),
   okCron('expire bounties'),
   okCron('expire access alerts'),
 ];
 
-/** The console's summary over the family's crons (and nothing else of the 55). */
+/** The console's summary over the family's crons (and nothing else of the 57). */
 export const FAMILY_SUMMARY: HealthSummaryView = summaryOf(FAMILY_CRONS);
 /** Every cron on time. */
 export const ALL_OK_SUMMARY: HealthSummaryView = summaryOf(
   (Object.keys(SCHEDULES) as RetentionJob[]).map((j) => okCron(j)),
 );
 
+/** The crons whose work comes at the July switchover: no day's work, no runs on the board's clock. */
+const JULY_WORK: readonly RetentionJob[] = [
+  'purge last season notifications',
+  'clear group archive',
+  'clear old support conversations',
+];
+
 /** A day's work for every cron: a small, steady count of its bar key, more on a few days. */
 function workOf(dayIndex: number): FamilyDayWork[] {
   return (Object.keys(SCHEDULES) as RetentionJob[]).flatMap((job, j) => {
-    if (job === 'purge last season notifications' || job === 'clear group archive') return [];
+    if (JULY_WORK.includes(job)) return [];
     if (job === 'sweep photo files') return [];
     const n = (dayIndex * 7 + j * 3) % 5;
     return [
@@ -274,7 +283,7 @@ export function familyRun(
 
 /** Each cron's runs, newest first: one a day, a chained one with passes, the failures. */
 export function familyRunsFor(job: RetentionJob): CronRunView[] {
-  if (job === 'purge last season notifications' || job === 'clear group archive') return [];
+  if (JULY_WORK.includes(job)) return [];
   if (job === 'sweep photo files') return [];
   const key = barKeyOf(job);
   const tick = lastDue(SCHEDULES[job], NOW);

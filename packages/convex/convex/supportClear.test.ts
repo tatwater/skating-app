@@ -1,0 +1,351 @@
+/**
+ * The July clear of support conversations (D434): resolved tickets before the season's cutoff go
+ * whole through the shared erase; open tickets and standing appeals stay; a page of held appeals
+ * never stalls the run, and a ticket the budget ran out on is finished before the cursor moves on.
+ */
+import {
+  MAX_EMAIL_ADDRESS_LENGTH,
+  MAX_INBOUND_BODY_LENGTH,
+  MAX_SUPPORT_REPLY_LENGTH,
+  RETENTION_COUNTS,
+} from '@skating/core';
+import { convexTest } from 'convex-test';
+import { describe, expect, test, vi } from 'vitest';
+import { internal } from './_generated/api';
+import type { Doc, Id } from './_generated/dataModel';
+import { countKept, imageTotals } from './lib/emailImageTotals';
+import { fileMember, ticketSource } from './lib/inboxItems';
+import schema from './schema';
+import { CLEAR_PAGE, CLEAR_SUPPORT_JOB, clearPass } from './supportClear';
+
+const modules = import.meta.glob('./**/*.*s');
+type T = ReturnType<typeof convexTest>;
+
+/** The first July 1 a ticket resolved in May 2027 goes at. */
+const JULY = Date.UTC(2027, 6, 1);
+const DAY = 86_400_000;
+/** Resolved well before the cutoff (1 June 2027) that JULY reads. */
+const OLD = Date.UTC(2027, 1, 1);
+
+const PREFS = {
+  activityDetected: true,
+  bountyRequest: true,
+  hazardConfirmation: true,
+  bountyAnswered: true,
+  reportRated: true,
+  reportCommented: true,
+  contentFlagResolved: true,
+  favoriteReport: true,
+  nearbyReportDigest: false,
+  greatReportNearby: false,
+  moderatorDecision: false,
+};
+
+const heavy = (n: number) => '€'.repeat(n);
+
+async function person(t: T, subject: string, over: Partial<Doc<'profiles'>> = {}) {
+  return t.run((ctx) =>
+    ctx.db.insert('profiles', {
+      clerkUserId: subject,
+      displayName: subject,
+      username: subject,
+      driveTimePrefMinutes: 60,
+      profileVisibility: 'public' as const,
+      notificationPrefs: PREFS,
+      dateOfBirth: Date.UTC(1990, 0, 1),
+      reputationPoints: 0,
+      role: 'member' as const,
+      status: 'active' as const,
+      createdAt: OLD - 30 * DAY,
+      ...over,
+    }),
+  );
+}
+
+/** A ticket, filed in the Inbox, resolved at `resolvedAt` unless it says otherwise. */
+async function ticket(
+  t: T,
+  resolvedAt: number | null,
+  over: Partial<Doc<'supportTickets'>> = {},
+): Promise<Id<'supportTickets'>> {
+  return t.run(async (ctx) => {
+    const id = await ctx.db.insert('supportTickets', {
+      category: 'bug',
+      body: 'The map is blank',
+      status: resolvedAt === null ? 'open' : 'resolved',
+      createdAt: (resolvedAt ?? OLD) - DAY,
+      ...(resolvedAt === null ? {} : { resolvedAt }),
+      ...over,
+    });
+    await fileMember(ctx, ticketSource(id), { now: (resolvedAt ?? OLD) - DAY });
+    return id;
+  });
+}
+
+/** An emailed answer with `kept` images on it, each a real file counted in the lane's totals. */
+async function answerWithImages(t: T, ticketId: Id<'supportTickets'>, kept: number, bytes = 1000) {
+  return t.run(async (ctx) => {
+    const messageId = await ctx.db.insert('supportMessages', {
+      ticketId,
+      kind: 'inbound',
+      body: 'Here is a photo',
+      createdAt: OLD,
+      fromEmail: 'sam@example.test',
+    });
+    const images: Doc<'supportMessages'>['images'] = [];
+    for (let i = 0; i < kept; i++) {
+      const storageId = await ctx.storage.store(new Blob([new Uint8Array(bytes)]));
+      const imageId = await ctx.db.insert('emailImages', {
+        lane: 'support',
+        messageId,
+        parentId: ticketId,
+        ordinal: i,
+        state: 'kept',
+        createdAt: OLD,
+        runs: 1,
+        storageId,
+        keptAt: OLD,
+        bytes,
+      });
+      await countKept(ctx, 'support', bytes);
+      images.push({
+        imageId,
+        storageId,
+        type: 'png',
+        bytes,
+        name: `photo-${i}.png`,
+        width: 4,
+        height: 4,
+      });
+    }
+    await ctx.db.patch(messageId, { images });
+    return messageId;
+  });
+}
+
+/** One ledger row for `ticketId`'s email. */
+const ledger = (t: T, ticketId: Id<'supportTickets'>, i: number) =>
+  t.run((ctx) =>
+    ctx.db.insert('supportInbound', {
+      emailId: `em_${ticketId}_${i}`,
+      receivedAt: OLD,
+      fromEmail: 'sam@example.test',
+      messageId: `<${i}@${ticketId}.test>`,
+      outcome: 'threaded',
+      ticketId,
+      attempts: 1,
+    }),
+  );
+
+/** 50 emailed answers and 50 staff replies at their caps: a ticket past one pass's budget. */
+async function worstThread(t: T, ticketId: Id<'supportTickets'>, author: Id<'profiles'>) {
+  const address = `${'x'.repeat(MAX_EMAIL_ADDRESS_LENGTH - '@example.test'.length)}@example.test`;
+  for (let batch = 0; batch < 5; batch++) {
+    await t.run(async (ctx) => {
+      for (let i = batch * 10; i < batch * 10 + 10; i++) {
+        await ctx.db.insert('supportMessages', {
+          ticketId,
+          kind: 'reply',
+          authorId: author,
+          body: heavy(MAX_SUPPORT_REPLY_LENGTH),
+          createdAt: OLD + 2 * i,
+          status: 'sent',
+          sentAt: OLD + 2 * i,
+          recipientEmail: address,
+        });
+        await ctx.db.insert('supportMessages', {
+          ticketId,
+          kind: 'inbound',
+          body: heavy(MAX_INBOUND_BODY_LENGTH),
+          createdAt: OLD + 2 * i + 1,
+          fromEmail: address,
+        });
+      }
+    });
+  }
+}
+
+/** The run to its end, pass by pass, with what each counted. */
+async function run(t: T, now: number) {
+  let cursor: string | null = null;
+  let erased = 0;
+  let held = 0;
+  let passes = 0;
+  for (;;) {
+    const pass: Awaited<ReturnType<typeof clearPass>> = await t.run((ctx) =>
+      clearPass(ctx, { now, cursor }),
+    );
+    passes++;
+    erased += pass.erased;
+    held += pass.held;
+    if (!pass.more) break;
+    cursor = pass.next;
+    if (passes > 200) throw new Error('the run did not converge');
+  }
+  return { erased, held, passes };
+}
+
+async function left(t: T) {
+  return t.run(async (ctx) => ({
+    tickets: (await ctx.db.query('supportTickets').collect()).map((r) => r._id),
+    messages: (await ctx.db.query('supportMessages').collect()).length,
+    ledger: (await ctx.db.query('supportInbound').collect()).length,
+    images: (await ctx.db.query('emailImages').collect()).filter((r) => !r.erased).length,
+    files: (await ctx.db.system.query('_storage').collect()).length,
+    members: (await ctx.db.query('inboxItemMembers').collect()).map((m) => m.sourceId),
+    totals: await imageTotals(ctx, 'support'),
+  }));
+}
+
+describe('the July clear of support conversations (D434)', () => {
+  test('resolved before the cutoff goes whole; resolved after it, or open, stays; totals back to the byte', async () => {
+    const t = convexTest(schema, modules);
+    const gone = await ticket(t, OLD);
+    await answerWithImages(t, gone, 3, 1234);
+    await ledger(t, gone, 0);
+    await ledger(t, gone, 1);
+    // Resolved on 1 June 00:00 exactly: next July's. Resolved a millisecond before: this one's.
+    const june = await ticket(t, Date.UTC(2027, 5, 1));
+    await answerWithImages(t, june, 2, 500);
+    const may = await ticket(t, Date.UTC(2027, 5, 1) - 1);
+    const open = await ticket(t, null);
+    await answerWithImages(t, open, 1, 77);
+    await ledger(t, open, 0);
+    const before = await left(t);
+    expect(before.totals).toEqual({ bytes: 3 * 1234 + 2 * 500 + 77, count: 6 });
+
+    const counts = await run(t, JULY);
+    expect(counts).toMatchObject({ erased: 2, held: 0 });
+    const after = await left(t);
+    expect(after.tickets.sort()).toEqual([june, open].sort());
+    // A resolved ticket is no open question, so only the open one has an Inbox member.
+    expect(after.members).toEqual([open]);
+    expect(after.ledger).toBe(1);
+    expect(after.images).toBe(3);
+    // The erased ticket's three files went in the same transaction, and the totals with them.
+    expect(after.files).toBe(3);
+    expect(after.totals).toEqual({ bytes: 2 * 500 + 77, count: 3 });
+    expect(after.tickets).not.toContain(may);
+    expect(after.tickets).not.toContain(gone);
+  });
+
+  test('the last instant of June still reads last season’s cutoff; 1 July 00:00 reads this one’s', async () => {
+    const t = convexTest(schema, modules);
+    const may = await ticket(t, Date.UTC(2027, 4, 15));
+    expect(await run(t, JULY - 1)).toMatchObject({ erased: 0 });
+    expect((await left(t)).tickets).toEqual([may]);
+    expect(await run(t, JULY)).toMatchObject({ erased: 1 });
+    expect((await left(t)).tickets).toEqual([]);
+  });
+
+  test('a standing appeal is held, counted once, never erased; lifted, the next daily run takes it', async () => {
+    const t = convexTest(schema, modules);
+    const banned = await person(t, 'banned', { status: 'banned' });
+    const suspended = await person(t, 'susp', {
+      status: 'suspended',
+      suspendedUntil: JULY + 10 * DAY,
+    });
+    await person(t, 'dana', { status: 'banned', emailKey: 'dana@example.test' });
+    const appApp = await ticket(t, OLD, { category: 'account', userId: banned });
+    const susApp = await ticket(t, OLD, { category: 'account', userId: suspended });
+    const mailed = await ticket(t, OLD, {
+      category: 'other',
+      origin: 'email',
+      fromEmail: 'dana@example.test',
+      emailAuth: 'pass',
+    });
+    // The same email with a check that didn't pass is no appeal: it goes.
+    const unchecked = await ticket(t, OLD, {
+      category: 'other',
+      origin: 'email',
+      fromEmail: 'dana@example.test',
+      emailAuth: 'unknown',
+    });
+    const plain = await ticket(t, OLD);
+
+    expect(await run(t, JULY)).toMatchObject({ erased: 2, held: 3 });
+    expect((await left(t)).tickets.sort()).toEqual([appApp, susApp, mailed].sort());
+    expect((await left(t)).tickets).not.toContain(unchecked);
+    expect((await left(t)).tickets).not.toContain(plain);
+
+    // The suspension runs its course: the daily run after it takes that appeal, from before the same
+    // cutoff; the ban still holds the other two.
+    expect(await run(t, JULY + 11 * DAY)).toMatchObject({ erased: 1, held: 2 });
+    expect((await left(t)).tickets.sort()).toEqual([appApp, mailed].sort());
+  });
+
+  test('a page of held appeals ahead of erasable tickets doesn’t stall the run, and each is counted once', async () => {
+    const t = convexTest(schema, modules);
+    const banned = await person(t, 'banned', { status: 'banned' });
+    const heldIds: Id<'supportTickets'>[] = [];
+    for (let i = 0; i < CLEAR_PAGE + 3; i++) {
+      heldIds.push(await ticket(t, OLD + i, { category: 'account', userId: banned }));
+    }
+    const erasable: Id<'supportTickets'>[] = [];
+    for (let i = 0; i < 4; i++) erasable.push(await ticket(t, OLD + 1_000 + i));
+    const counts = await run(t, JULY);
+    expect(counts).toMatchObject({ erased: 4, held: CLEAR_PAGE + 3 });
+    expect((await left(t)).tickets.sort()).toEqual(heldIds.sort());
+  });
+
+  test('a ticket at its worst is split across passes and finished before the cursor moves past it', async () => {
+    const t = convexTest(schema, modules);
+    const staff = await person(t, 'staff', { role: 'admin' });
+    const banned = await person(t, 'banned', { status: 'banned' });
+    // A held appeal first, then the worst ticket, then another the cursor must still reach.
+    const heldId = await ticket(t, OLD, { category: 'account', userId: banned });
+    const worst = await ticket(t, OLD + 1);
+    await worstThread(t, worst, staff);
+    await answerWithImages(t, worst, 5, 4321);
+    for (let i = 0; i < 3; i++) await ledger(t, worst, i);
+    const after = await ticket(t, OLD + 2);
+    await answerWithImages(t, after, 1, 10);
+
+    const counts = await run(t, JULY);
+    expect(counts.passes).toBeGreaterThan(2);
+    // Counted once each, however many passes asked the held one again.
+    expect(counts).toMatchObject({ erased: 2, held: 1 });
+    const end = await left(t);
+    expect(end.tickets).toEqual([heldId]);
+    expect(end.messages).toBe(0);
+    expect(end.ledger).toBe(0);
+    expect(end.files).toBe(0);
+    expect(end.totals).toEqual({ bytes: 0, count: 0 });
+    expect(end.members).toEqual([]);
+  });
+
+  test('a resolved ticket with no resolution time is never read (the index is not sparse)', async () => {
+    const t = convexTest(schema, modules);
+    const id = await t.run((ctx) =>
+      ctx.db.insert('supportTickets', {
+        category: 'bug',
+        body: 'x',
+        status: 'resolved',
+        createdAt: OLD,
+      }),
+    );
+    expect(await run(t, JULY)).toMatchObject({ erased: 0, held: 0 });
+    expect((await left(t)).tickets).toEqual([id]);
+  });
+
+  test('the cron and its continuations: the tick reports its pass, the chain finishes the rest', async () => {
+    vi.useFakeTimers();
+    try {
+      const t = convexTest(schema, modules);
+      for (let i = 0; i < CLEAR_PAGE + 5; i++) await ticket(t, OLD + i);
+      const tick = await t.mutation(internal.supportClear.clear, { now: JULY });
+      expect(tick.truncated).toBe(true);
+      expect(tick.erased).toBe(CLEAR_PAGE);
+      expect('cronReport' in tick ? tick.cronReport : null).toEqual(
+        expect.objectContaining({
+          counts: expect.objectContaining({ erased: CLEAR_PAGE, held: 0 }),
+        }),
+      );
+      await t.finishAllScheduledFunctions(vi.runAllTimers);
+      expect((await left(t)).tickets).toEqual([]);
+      expect(RETENTION_COUNTS[CLEAR_SUPPORT_JOB].keys).toEqual(['erased', 'held', 'passes']);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
