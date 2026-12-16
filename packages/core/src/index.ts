@@ -95,6 +95,7 @@ export * from './hazardWeatherDecay';
 export * from './healthFamilies';
 export * from './healthState';
 export * from './iceThickness';
+export * from './imageClean';
 export * from './imageryArchive';
 export * from './imageryArchiveClient';
 export * from './imageryMask';

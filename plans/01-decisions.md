@@ -12334,3 +12334,52 @@ network, so the network caps only new accounts. Counting a person's sign-ins by 
 let anyone who knows their address keep them out.
 
 **Related:** D444, [`phase-B08`](./phases/B08-email-redesign.md) §6.
+
+## D449 — An emailed image is kept only as a copy core's cleaner rebuilt and a second, strict parse passed, and the cleaner works on the container, never decoding a pixel (B06)
+
+**Decided (2026-12-15, the founder, after the eleventh review).** "Let's ship after this round,
+rather than doing more follow-up loops. We can always refine with experience." The build was the
+governor's to direct, and the rules below are the governor's rulings through it. `cleanImage` in
+`@skating/core` writes a JPEG, PNG, WebP or HEIC anew (a fixed layout, the numbers it read, and the
+compressed picture copied as it is), and a verifier parses the output again against a grammar of
+what a cleaned file may hold. The file is kept only if that passes, its type is unchanged and it is
+at most 32 KiB larger; otherwise it is refused with one of six answers and a code from a closed list
+of 392.
+
+**What it promises.** *Proven by construction:* no metadata carrier the four grammars don't name can
+be in a kept file. *Measured, not proven:* that it shows what the original showed, by ImageIO (and
+libheif for a HEIC) on 1,183 real files and the reviews' probes. *Not promised:* that a decoder
+never compared shows the same, that the differences below look alike, or that the picture and the
+numbers kept to draw it carry nothing the sender chose.
+
+**The rules of the build.** - Anything a decoder might use to choose the shown pixels, tone,
+orientation or shape is refused   rather than normalized, unless honest files need it; then it keeps
+exactly what ImageIO does. - A near miss of any exact form the cleaner recognizes is refused, never
+trusted to be ignored. - A difference that is kept is said, in five places:   - a dropped gain map:
+an HDR photo shows in standard range;   - a dropped lookup-table profile: the picture shows in sRGB;
+- a JPEG's EXIF white point and primaries, not carried: the picture shows as sRGB;   - Apple's
+Display P3 or BT.2020 profile rebuilt on a cropped or odd-sized HEIC: another matrix;   - a HEIC
+thumbnail whose picture differs from its primary: dropped, so thumbnails show the primary. - Nothing
+leaves but the picture and the numbers needed to draw it. Of the source, besides those,   only two
+HEIC `ftyp` facts survive: whether its compatible brands name `miaf`, and whether any   brand names
+`heic`. Returned beside the file, never written into it: its size and orientation,   and the capture
+time and position its EXIF claims (the founder's ask of 2026-12-14, D450); each   caller chooses
+what it stores. - Budgets: 40 MiB of typed arrays a call, input and output included; at most 17.6
+MiB of V8 heap,   measured in the attack corpus's 24 MiB child (so a 64 MiB runtime); 2 s a call,
+held by caps and   a 528 MiB work budget, the slowest file measured 1.79 s (a 10 MiB PNG of 15-bit
+codes at the   256 MiB inflate cap, with XMP of `n` at the 4 MiB text allowance). - The cleaner
+knows nothing of email or support: it is pure and does no I/O, so any photo path can   use it (the
+founder asked on 2026-12-14 that these safeguards be shared infrastructure).
+
+**The ship rule.** It ships now and is refined with experience. The pipeline (D450) stores each
+refusal's rule code, so the rules that trip in real use can be counted. Owed: keeping a JPEG whose
+EXIF resolution is one axis alone (six of Pillow's test files are refused); dropping a PNG's XMP in
+a `tEXt` or `zTXt` chunk (refused as a near miss); building the profile a JPEG's EXIF white point
+and primaries name; and a second-level table for deflate codes past 9 bits, or charging that slow
+path to the work budget.
+
+**Why:** a photo's metadata can carry where a person was, and a list of what to remove misses the
+carrier nobody listed. Writing the file anew and admitting only what a grammar names closes that
+gap, and copying the compressed picture keeps it as it was sent, which re-encoding would not.
+
+**Related:** D433, D450, [`phase-B06`](./phases/B06-support-email-and-feedback.md) §3.5, §12.4.

@@ -29,7 +29,12 @@
     // repo — `plans/`, the other apps' sources, `git ls-files` — none of which this hash can see,
     // so it overrides this task to `"cache": false` in its own `turbo.json`. See D236.
     "test": {
-      "outputs": ["coverage/**"]
+      "outputs": ["coverage/**"],
+      // The image cleaner's fuzz runs a seed (`packages/core`'s property test; 400 when unset).
+      // In `env`, not `passThroughEnv`: strict mode would otherwise strip it, so
+      // `IMAGE_FUZZ_RUNS=20000 pnpm test` silently ran 400, and a long run must not replay a short
+      // one's cached result.
+      "env": ["IMAGE_FUZZ_RUNS"]
     },
     "dev": {
       "persistent": true,
