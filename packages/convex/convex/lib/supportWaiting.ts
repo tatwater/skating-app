@@ -71,6 +71,14 @@ export function repliedAt(t: Omit<WaitingFields, 'status'>): number | null {
  * (`lastBounceAt`) when it came after the newest sent reply was written and no answer has been filed
  * since that reply; `null` otherwise. The list row says it in place of "Replied". It never makes the
  * ticket wait (a bounce is no answer: {@link waitsOnStaff} doesn't read it).
+ *
+ * **Which reply bounced is not known**, only that one did, after the newest was written. A bounce
+ * finds its ticket by the reply-to token, which is the ticket's and the same on every reply; our
+ * replies don't keep the `Message-ID` they were sent with, and a bounce report seldom names the
+ * failed message in its own threading headers (it is in the report's attached copy of them, which
+ * filing doesn't read). So a bounce of an earlier reply that arrives after a newer one was written is
+ * said against the newer one. That takes two replies inside a mail server's bounce time, usually
+ * minutes; the thread shows the bounce's own words beside them.
  */
 export function bouncedAt(
   t: Omit<WaitingFields, 'status'> & Pick<Doc<'supportTickets'>, 'lastBounceAt'>,
