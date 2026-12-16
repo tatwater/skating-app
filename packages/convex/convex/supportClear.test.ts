@@ -233,6 +233,21 @@ async function bigEmailed(t: T, token: string, n = 60) {
   return id;
 }
 
+/** `n` emailed answers at their cap on `ticketId`: at 40, a ticket two passes take. */
+async function heavyAnswers(t: T, ticketId: Id<'supportTickets'>, n: number) {
+  await t.run(async (ctx) => {
+    for (let i = 0; i < n; i++) {
+      await ctx.db.insert('supportMessages', {
+        ticketId,
+        kind: 'inbound',
+        body: heavy(MAX_INBOUND_BODY_LENGTH),
+        createdAt: OLD - DAY + i,
+        fromEmail: SAM,
+      });
+    }
+  });
+}
+
 /** An email from Sam aimed at `token`, filed through the real inbound path. */
 async function mailByToken(t: T, token: string, emailId: string, cls: 'person' | 'bounce') {
   const inboundId = await t.run((ctx) =>
@@ -550,6 +565,59 @@ describe('the July clear of support conversations (D434)', () => {
     },
   );
 
+  test('a ticket the clear leaves half erased leaves its Inbox item in the same pass', async () => {
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(OLD);
+      const t = convexTest(schema, modules);
+      await person(t, 'staff', { role: 'moderator', email: 'staff@example.test' });
+      const filer = await person(t, 'filer');
+      const id = await ticket(t, null, { userId: filer, clerkUserId: 'filer' });
+      await t.withIdentity({ subject: 'staff' }).mutation(api.support.resolve, { ticketId: id });
+      await heavyAnswers(t, id, 40);
+      const memberOf = () =>
+        t.run(
+          async (ctx) =>
+            (await ctx.db.query('inboxItemMembers').collect()).find((m) => m.sourceId === id) ??
+            null,
+        );
+      // Resolved by staff, it sits in the decided history until the clear.
+      expect(await memberOf()).not.toBeNull();
+      const first = await t.run((ctx) => clearPass(ctx, { now: JULY, cursor: null }));
+      expect(first).toMatchObject({ erased: 0, more: true });
+      expect((await t.run((ctx) => ctx.db.get(id)))?.erasingAt).toBe(JULY);
+      expect(await memberOf()).toBeNull();
+      expect(await run(t, JULY, first.next)).toMatchObject({ erased: 1 });
+      expect(await left(t)).toMatchObject({ tickets: [], messages: 0, members: [] });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  test('a ticket the clear has marked is never held as an appeal, even if its filer is suspended between passes', async () => {
+    const t = convexTest(schema, modules);
+    const filer = await person(t, 'filer');
+    // An account question from someone in good standing: no appeal when the clear starts on it.
+    const id = await ticket(t, OLD, { category: 'account', userId: filer, clerkUserId: 'filer' });
+    await heavyAnswers(t, id, 40);
+    const first = await t.run((ctx) => clearPass(ctx, { now: JULY, cursor: null }));
+    expect(first).toMatchObject({ erased: 0, held: 0, more: true });
+    // Suspended before the next pass: the ticket would now be an appeal, were it not being erased.
+    await t.run((ctx) =>
+      ctx.db.patch(filer, { status: 'suspended', suspendedUntil: JULY + 30 * DAY }),
+    );
+    expect(await run(t, JULY, first.next)).toMatchObject({ erased: 1, held: 0 });
+    expect((await left(t)).tickets).toEqual([]);
+    // The same ticket unmarked would be held: the rule the mark switches off is live.
+    const control = await ticket(t, OLD, {
+      category: 'account',
+      userId: filer,
+      clerkUserId: 'filer',
+    });
+    expect(await run(t, JULY)).toMatchObject({ erased: 0, held: 1 });
+    expect((await left(t)).tickets).toEqual([control]);
+  });
+
   test('a July chain that dies with a ticket half erased: the next day’s run finishes it, counted once', async () => {
     vi.useFakeTimers();
     try {
@@ -567,7 +635,7 @@ describe('the July clear of support conversations (D434)', () => {
       const tick = await t.mutation(internal.supportClear.clear, { now: JULY + DAY });
       await t.finishAllScheduledFunctions(vi.runAllTimers);
       // The day's own July pass reaches it first (it is still resolved) and finishes it: erased, not
-      // also finished as a stray, and nothing logged as an Erase that stopped part-way.
+      // also finished as a stray, and nothing logged as an erase that stopped part-way.
       expect(tick).toMatchObject({ erased: 1, held: 0, finished: 0, truncated: false });
       expect(warn).not.toHaveBeenCalled();
       warn.mockRestore();
