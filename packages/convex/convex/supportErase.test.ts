@@ -48,6 +48,8 @@ const UNCONFIRMED = {
 };
 /** The confirm's flags: the address, and yes to every condition. */
 const ADDRESS = { includeAddress: true, confirmOpen: true, confirmHeldAppeal: true } as const;
+/** A scope's count of the address's conversations kept for a legal reason, none. */
+const NONE_KEPT = { count: 0, capped: false };
 /** A scope's conditions, none. */
 const CLEAR = { open: false, heldAppeal: false };
 /** A staff write on a conversation still being erased, as it is refused. */
@@ -231,6 +233,7 @@ describe('an admin’s Erase of a support conversation', () => {
       pressed: { open: true, heldAppeal: false },
       others: null,
       othersNotOffered: false,
+      othersKept: NONE_KEPT,
     });
     const before = await w.left();
     expect(before).toMatchObject({ open: 2, waiting: 2, openItems: 2, waitingItems: 2 });
@@ -322,6 +325,7 @@ describe('an admin’s Erase of a support conversation', () => {
       pressed: CLEAR,
       others: { count: 2, capped: false, open: 2, heldAppeals: 0 },
       othersNotOffered: false,
+      othersKept: NONE_KEPT,
     });
     // Pressed on the resolved one: it takes the open ones from that address too, once said yes to.
     expect(
@@ -584,6 +588,7 @@ describe('an admin’s Erase of a support conversation', () => {
         pressed: { open: true, heldAppeal: false },
         others: null,
         othersNotOffered: true,
+        othersKept: NONE_KEPT,
       });
       // Asked for the address anyway (a stale or forged confirm): refused, never narrowed, and
       // nothing marked.
@@ -627,18 +632,21 @@ describe('an admin’s Erase of a support conversation', () => {
       pressed: open,
       others: { count: 2, capped: false, open: 2, heldAppeals: 0 },
       othersNotOffered: false,
+      othersKept: NONE_KEPT,
     });
     // From the unconfirmed one, the same address isn't offered, and the confirm says why.
     expect(await w.admin.as.query(api.supportErase.scope, { ticketId: failed })).toEqual({
       pressed: open,
       others: null,
       othersNotOffered: true,
+      othersKept: NONE_KEPT,
     });
     // An app ticket has no address to offer and no sender to doubt.
     expect(await w.admin.as.query(api.supportErase.scope, { ticketId: app })).toEqual({
       pressed: open,
       others: null,
       othersNotOffered: false,
+      othersKept: NONE_KEPT,
     });
     expect(
       await refusal(w.admin.as.mutation(api.supportErase.erase, { ticketId: app, ...ADDRESS })),
@@ -706,6 +714,7 @@ describe('an admin’s Erase of a support conversation', () => {
       pressed: { open: true, heldAppeal: true },
       others: null,
       othersNotOffered: false,
+      othersKept: NONE_KEPT,
     });
     // Each condition needs its own yes: one without the other is refused, and nothing moves.
     for (const flags of [{}, { confirmOpen: true }, { confirmHeldAppeal: true }]) {
@@ -798,6 +807,7 @@ describe('an admin’s Erase of a support conversation', () => {
       pressed: { open: true, heldAppeal: false },
       others: { count: ERASE_AHEAD, capped: true, open: ERASE_AHEAD, heldAppeals: 0 },
       othersNotOffered: false,
+      othersKept: NONE_KEPT,
     });
     // Past what one read checks, no appeal was seen, but the kept-appeal yes is asked all the same.
     expect(
@@ -936,6 +946,7 @@ describe('an admin’s Erase of a support conversation', () => {
       pressed: { open: true, heldAppeal: false },
       others: { count: 1, capped: false, open: 1, heldAppeals: 0 },
       othersNotOffered: false,
+      othersKept: NONE_KEPT,
     });
     await w.admin.as.mutation(api.supportErase.erase, { ticketId: odd, ...ADDRESS });
     expect((await w.left()).members).toEqual([]);
@@ -1130,6 +1141,7 @@ describe('an admin’s Erase of a support conversation', () => {
       pressed: CLEAR,
       others: { count: 1, capped: false, open: 1, heldAppeals: 0 },
       othersNotOffered: false,
+      othersKept: NONE_KEPT,
     });
     // A confirmed sender alone at its address: nothing else to offer.
     const alone = await w.emailed({ fromEmail: OTHER, status: 'resolved', resolvedAt: NOW - 1000 });
@@ -1137,6 +1149,7 @@ describe('an admin’s Erase of a support conversation', () => {
       pressed: CLEAR,
       others: null,
       othersNotOffered: false,
+      othersKept: NONE_KEPT,
     });
     // The sibling is open, but it isn't asked for: nothing to confirm.
     const answered = await w.admin.as.mutation(api.supportErase.erase, { ticketId: pressed });
@@ -1175,6 +1188,7 @@ describe('an admin’s Erase of a support conversation', () => {
       pressed: { open: false, heldAppeal: true },
       others: { count: 2, capped: false, open: 1, heldAppeals: 1 },
       othersNotOffered: false,
+      othersKept: NONE_KEPT,
     });
     const press = (flags: { confirmOpen?: boolean; confirmHeldAppeal?: boolean }) =>
       w.admin.as.mutation(api.supportErase.erase, {
@@ -1210,6 +1224,7 @@ describe('an admin’s Erase of a support conversation', () => {
       pressed: CLEAR,
       others: { count: 1, capped: false, open: 0, heldAppeals: 0 },
       othersNotOffered: false,
+      othersKept: NONE_KEPT,
     });
     // The confirm showed nothing open; then a staffer reopened the one pressed.
     await w.admin.as.mutation(api.support.reopen, { ticketId: pressed });
@@ -1271,6 +1286,7 @@ describe('an admin’s Erase of a support conversation', () => {
       pressed: CLEAR,
       others: { count: 1, capped: false, open: 0, heldAppeals: 0 },
       othersNotOffered: false,
+      othersKept: NONE_KEPT,
     });
     await w.t.run((ctx) => ctx.db.patch(holder.id, { status: 'banned' }));
     expect(
@@ -1373,6 +1389,7 @@ describe('an admin’s Erase of a support conversation', () => {
       pressed: CLEAR,
       others: { count: ERASE_AHEAD, capped: true, open: 0, heldAppeals: 0 },
       othersNotOffered: false,
+      othersKept: NONE_KEPT,
     });
     expect(
       await refusal(

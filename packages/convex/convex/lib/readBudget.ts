@@ -30,6 +30,7 @@ import {
   MAX_EMAIL_SUBJECT_LENGTH,
   MAX_INBOUND_BODY_LENGTH,
   MAX_KEPT_IMAGES,
+  MAX_LEGAL_HOLD_NOTE_LENGTH,
   MAX_STORED_MESSAGE_ID_LENGTH,
   MAX_SUPPORT_BODY_LENGTH,
   MAX_SUPPORT_CONTEXT_LABEL_LENGTH,
@@ -175,6 +176,9 @@ export const ROW_MAX = {
         ATTACHMENTS_BYTES +
         MAX_STORED_MESSAGE_ID_LENGTH,
     ) + SLACK,
+  // A legal hold's record (`supportLegalHolds`, B06, D458): its note, capped at its one writer
+  // (`supportHold.place`), and ids, an origin literal and numbers inside the slack. About 9.5 KiB.
+  supportLegalHold: MAX_LEGAL_HOLD_NOTE_LENGTH * TEXT_BYTES + SLACK,
   // A file storage entry (`_storage`: an id, a creation time, a sha256, a size and a content type of
   // at most a type and a row's tag) — what a file's delete reads (`deleteStoredBlob`'s `getUrl`) and
   // deletes. Well under 1 KiB.

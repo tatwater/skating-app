@@ -542,7 +542,7 @@ describe('the readers of a ticket with no person', () => {
     });
     await w.t.run(async (ctx) => {
       const erased = await eraseTicketsOf(ctx, w.skater.subject, 100);
-      expect(erased).toEqual({ deleted: 1, more: false });
+      expect(erased).toEqual({ deleted: 1, more: false, kept: 0 });
       expect(await ctx.db.query('supportTickets').collect()).toHaveLength(5);
     });
   });
@@ -672,7 +672,11 @@ describe('the readers of an inbound message', () => {
       expect(tickets[0]?.answers).toEqual([]);
     });
     await w.t.run(async (ctx) => {
-      expect(await eraseTicketsOf(ctx, w.skater.subject, 10)).toEqual({ deleted: 2, more: false });
+      expect(await eraseTicketsOf(ctx, w.skater.subject, 10)).toEqual({
+        deleted: 2,
+        more: false,
+        kept: 0,
+      });
       expect(await ctx.db.query('supportMessages').collect()).toEqual([]);
     });
   });

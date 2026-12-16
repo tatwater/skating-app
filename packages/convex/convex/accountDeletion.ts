@@ -888,11 +888,13 @@ async function erasePrivate(
   // still name the account here (the `consent` stage severs them later), and from the mirrored
   // address's key the request kept when it scrubbed the mirror (`deletionEmailKey`).
   const addresses = await accountAddresses(ctx, profile);
+  // A conversation kept for a legal reason is left as it is (D458), stamped as past its account and
+  // counted as `kept` on the stage's record.
   const tickets = await eraseTicketsOf(ctx, profile.clerkUserId, size, addresses);
   deleted += tickets.deleted;
   if (tickets.more) full = true;
 
-  return { more: full, deleted };
+  return { more: full, deleted, ...(tickets.kept > 0 ? { kept: tickets.kept } : {}) };
 }
 
 /** How many of an account's consent records, of each kind, its addresses are read from (newest first). */

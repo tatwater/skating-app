@@ -31,7 +31,11 @@
  *   conversation's or an address's — is finished by the daily support clear (`supportClear`), from
  *   the marks it left.
  * - **The confirm's facts** (`scope`): whether the one pressed is open or a kept appeal, and, where it
- *   offers its address, how many others and how many of those are.
+ *   offers its address, how many others and how many of those are, and how many of the address's
+ *   conversations are kept for a legal reason, which it leaves.
+ * - **A conversation kept for a legal reason** (D458) is refused (`support_conversation_held`) and
+ *   has no scope; an address's Erase leaves every held one, and its audit row says how many
+ *   (`othersKept`).
  */
 
 import { v } from 'convex/values';
@@ -53,7 +57,7 @@ import {
   pressCheckOf,
   withinBound,
 } from './lib/supportErase';
-import { isErasing } from './lib/supportLookups';
+import { isErasing, isLegallyHeld } from './lib/supportLookups';
 import { assertNotOwnAddress, SUPPORT_REASONS, staffRefusal } from './lib/supportThread';
 
 /** A press's set, as a pass carries it. */
@@ -90,7 +94,7 @@ export const scope = query({
     const viewer = await requireCapability(ctx, 'inbox.support.read');
     if (!hasCapability(viewer, 'inbox.support.erase')) return null;
     const ticket = await ctx.db.get(ticketId);
-    if (ticket === null || isErasing(ticket)) return null;
+    if (ticket === null || isErasing(ticket) || isLegallyHeld(ticket)) return null;
     return eraseScopeOf(ctx, ticket, Date.now());
   },
 });
@@ -117,6 +121,8 @@ export const erase = mutation({
     const ticket = await ctx.db.get(ticketId);
     if (ticket === null) throw staffRefusal('support_conversation_gone');
     if (isErasing(ticket)) throw staffRefusal('support_conversation_erasing');
+    // Kept for a legal reason (D458): an admin lifts the hold first.
+    if (isLegallyHeld(ticket)) throw staffRefusal('support_conversation_held');
     // The Inbox's one rule, as the item's `can.erase` asks it (a ticket the backfill hasn't reached
     // is filed first, so it gets that answer too).
     const item = await itemToDecide(ctx, ticketSource(ticketId), { now });
@@ -156,6 +162,13 @@ export const erase = mutation({
           ? check.beyondBound
             ? { othersBeyondBound: true }
             : { othersOpen: check.others.open, othersHeldAppeals: check.others.heldAppeals }
+          : {}),
+        // The address's conversations kept for a legal reason, which it leaves (D458).
+        ...(check.kept.count > 0
+          ? {
+              othersKept: check.kept.count,
+              ...(check.kept.capped ? { othersKeptCapped: true } : {}),
+            }
           : {}),
         reasonDefaulted: true,
       },

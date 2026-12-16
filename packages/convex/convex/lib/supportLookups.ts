@@ -14,6 +14,7 @@
 import {
   emailKeyOf,
   isThreadToken,
+  type LegalHoldState,
   type SupportInboundOutcome,
   storedMessageId,
   type TicketOrigin,
@@ -95,6 +96,104 @@ export async function ticketsFromEmail(
     })
     .order(opts.order ?? 'asc')
     .take(opts.limit);
+}
+
+/**
+ * Whether a ticket is kept for a legal reason (B06, D458): `held`, or `accountGone` once its
+ * account's deletion passed it by. No erase reaches it; `eraseTicket` throws on one.
+ */
+export function isLegallyHeld(ticket: Pick<Doc<'supportTickets'>, 'legalHold'>): boolean {
+  return ticket.legalHold !== undefined;
+}
+
+/**
+ * **The emailed tickets from one address that an erase may take** (B06, D458): those with no legal
+ * hold, oldest first, at most `limit`, created at or before `through` when it is given — through
+ * `by_from_email_hold_created`, `eq` on the address and `eq(undefined)` on the hold, so a held ticket
+ * is never read, let alone skipped: an erase that deletes as it reads, with no cursor, would stop on a
+ * skipped one and never pass it. Every erase door reads an address through this (a guard holds them
+ * to it). The address is compared in `emailKeyOf` form; an empty one reads nothing.
+ */
+export async function erasableFromEmail(
+  ctx: Reader,
+  fromEmail: string,
+  opts: { limit: number; through?: number },
+): Promise<Doc<'supportTickets'>[]> {
+  const key = addressKey(fromEmail);
+  if (key === null || opts.limit <= 0) return [];
+  const { through } = opts;
+  return ctx.db
+    .query('supportTickets')
+    .withIndex('by_from_email_hold_created', (q) => {
+      const free = q.eq('fromEmail', key).eq('legalHold', undefined);
+      return through === undefined ? free : free.lte('createdAt', through);
+    })
+    .take(opts.limit);
+}
+
+/**
+ * The emailed tickets from one address kept in one hold state (`by_from_email_hold_created`, `eq` on
+ * both), oldest first, at most `limit`: the account erase's stamp of `held` ones, and the count an
+ * address's Erase gives of the conversations it leaves.
+ */
+export async function heldFromEmail(
+  ctx: Reader,
+  fromEmail: string,
+  state: LegalHoldState,
+  limit: number,
+): Promise<Doc<'supportTickets'>[]> {
+  const key = addressKey(fromEmail);
+  if (key === null || limit <= 0) return [];
+  return ctx.db
+    .query('supportTickets')
+    .withIndex('by_from_email_hold_created', (q) => q.eq('fromEmail', key).eq('legalHold', state))
+    .take(limit);
+}
+
+/**
+ * **The app tickets one person filed that an erase may take** (B06, D458): by their Clerk subject,
+ * with no legal hold (`by_clerk_user_hold_created`, `eq` on both), oldest first, at most `limit`.
+ */
+export function erasableOfClerkUser(
+  ctx: Reader,
+  clerkUserId: string,
+  limit: number,
+): Promise<Doc<'supportTickets'>[]> {
+  return ctx.db
+    .query('supportTickets')
+    .withIndex('by_clerk_user_hold_created', (q) =>
+      q.eq('clerkUserId', clerkUserId).eq('legalHold', undefined),
+    )
+    .take(limit);
+}
+
+/** The app tickets one person filed that are kept in one hold state, oldest first, at most `limit`. */
+export function heldOfClerkUser(
+  ctx: Reader,
+  clerkUserId: string,
+  state: LegalHoldState,
+  limit: number,
+): Promise<Doc<'supportTickets'>[]> {
+  return ctx.db
+    .query('supportTickets')
+    .withIndex('by_clerk_user_hold_created', (q) =>
+      q.eq('clerkUserId', clerkUserId).eq('legalHold', state),
+    )
+    .take(limit);
+}
+
+/**
+ * The hold record of a ticket's current hold (`by_ticket_lifted`, `eq` on the ticket and
+ * `eq(undefined)` on the lift), or `null` when none stands.
+ */
+export function currentHoldRecord(
+  ctx: Reader,
+  ticketId: Id<'supportTickets'>,
+): Promise<Doc<'supportLegalHolds'> | null> {
+  return ctx.db
+    .query('supportLegalHolds')
+    .withIndex('by_ticket_lifted', (q) => q.eq('ticketId', ticketId).eq('liftedAt', undefined))
+    .first();
 }
 
 /**

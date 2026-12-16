@@ -25,7 +25,13 @@ import type { MutationCtx, QueryCtx } from '../_generated/server';
 import { inboxBatch, leaveMember, ticketSource } from './inboxItems';
 import { ReadBudget, ROW_MAX } from './readBudget';
 import { APPEAL_PROFILE_READS, type AppealReads, heldByTheClear } from './supportAppeal';
-import { isErasing, type LedgerMark, ticketOrigin, ticketsFromEmail } from './supportLookups';
+import {
+  erasableFromEmail,
+  heldFromEmail,
+  isErasing,
+  type LedgerMark,
+  ticketOrigin,
+} from './supportLookups';
 import { type ErasePassResult, erasePass, ticketErase } from './supportThread';
 
 /**
@@ -42,7 +48,11 @@ import { type ErasePassResult, erasePass, ticketErase } from './supportThread';
  *   couldn't confirm never reaches the rest of that address's mail: asking for the address on one is
  *   refused, never quietly narrowed (`supportErase.erase`).
  *
- * Either way, only what existed at the press (`at`), and always the ticket pressed (`ticketId`).
+ * Either way, only what existed at the press (`at`), and always the ticket pressed (`ticketId`), and
+ * **never a conversation kept for a legal reason** (D458): the press on a held one is refused, and an
+ * address's Erase reads only its conversations with no hold, at the index (`erasableFromEmail`), so it
+ * leaves the held ones as they are — with their ledger rows, as any conversation outside the set — and
+ * says how many in its confirm and its audit row.
  */
 export type EraseSet =
   | { readonly kind: 'ticket'; readonly ticketId: Id<'supportTickets'>; readonly at: number }
@@ -123,7 +133,7 @@ async function aheadOf(
   const own = pressed ? [pressed] : [];
   if (set.kind === 'ticket') return { tickets: own, more: false };
   const door = await budget.takeWeighed('supportTicket', ERASE_AHEAD + 1, (n) =>
-    ticketsFromEmail(ctx, set.address, { limit: n, through: set.at }),
+    erasableFromEmail(ctx, set.address, { limit: n, through: set.at }),
   );
   return {
     tickets: [...own, ...door.filter((t) => t._id !== set.ticketId)],
@@ -201,7 +211,30 @@ export type PressCheck = {
   /** The set's other conversations read: how many, and their conditions. */
   others: { count: number } & EraseConditions;
   beyondBound: boolean;
+  /** An address set's conversations kept for a legal reason, which it leaves (D458). */
+  kept: KeptCount;
 };
+
+/** How many of an address's conversations are kept for a legal reason: to {@link ERASE_AHEAD}, `capped` past it. */
+export type KeptCount = { count: number; capped: boolean };
+
+/**
+ * **An address's conversations kept for a legal reason** (D458), which its Erase leaves: `held` ones,
+ * then those past their account, at most {@link ERASE_AHEAD} and one more between them, so the
+ * confirm can say "50+". Every one still here, created at any time: the confirm's count is a heads-up,
+ * never what the press checks.
+ */
+async function keptOf(ctx: QueryCtx, address: string): Promise<KeptCount> {
+  const held = await heldFromEmail(ctx, address, 'held', ERASE_AHEAD + 1);
+  const gone =
+    held.length > ERASE_AHEAD
+      ? []
+      : await heldFromEmail(ctx, address, 'accountGone', ERASE_AHEAD + 1 - held.length);
+  const count = held.length + gone.length;
+  return { count: Math.min(count, ERASE_AHEAD), capped: count > ERASE_AHEAD };
+}
+
+const NONE_KEPT: KeptCount = { count: 0, capped: false };
 
 export async function pressCheckOf(ctx: QueryCtx, set: EraseSet, now: number): Promise<PressCheck> {
   const ahead = await aheadOf(ctx, set);
@@ -216,6 +249,7 @@ export async function pressCheckOf(ctx: QueryCtx, set: EraseSet, now: number): P
     // read only says there is more, and both conditions are asked for outright.
     others: { count: others.length, ...tally(others.slice(0, ERASE_AHEAD)) },
     beyondBound: ahead.more,
+    kept: set.kind === 'address' ? await keptOf(ctx, set.address) : NONE_KEPT,
   };
 }
 
@@ -230,12 +264,15 @@ export async function pressCheckOf(ctx: QueryCtx, set: EraseSet, now: number): P
  *   many of them are open or kept appeals, of those read. When `capped`, what lies past the read is
  *   unchecked, so the confirm asks for both conditions;
  * - `othersNotOffered`: emailed, its sender check didn't pass, and its address has sent others — so
- *   the confirm can say why they aren't offered.
+ *   the confirm can say why they aren't offered;
+ * - `othersKept`: when it offers its address, how many of the address's conversations are kept for a
+ *   legal reason (D458) — the address's Erase leaves them, and the confirm says so.
  */
 export type EraseScope = {
   pressed: Condition;
   others: ({ count: number; capped: boolean } & EraseConditions) | null;
   othersNotOffered: boolean;
+  othersKept: KeptCount;
 };
 
 export async function eraseScopeOf(
@@ -248,10 +285,10 @@ export async function eraseScopeOf(
     const othersNotOffered =
       ticketOrigin(ticket) === 'email' &&
       ticket.fromEmail !== undefined &&
-      (await ticketsFromEmail(ctx, ticket.fromEmail, { limit: 2, through: now })).some(
+      (await erasableFromEmail(ctx, ticket.fromEmail, { limit: 2, through: now })).some(
         (t) => t._id !== ticket._id && !isErasing(t),
       );
-    return { pressed: pressed as Condition, others: null, othersNotOffered };
+    return { pressed: pressed as Condition, others: null, othersNotOffered, othersKept: NONE_KEPT };
   }
   const check = await pressCheckOf(ctx, eraseSetOf(ticket, now, true), now);
   const { count, open, heldAppeals } = check.others;
@@ -260,6 +297,7 @@ export async function eraseScopeOf(
     pressed: check.pressed,
     others: count === 0 ? null : { count: Math.min(count, ERASE_AHEAD), capped, open, heldAppeals },
     othersNotOffered: false,
+    othersKept: check.kept,
   };
 }
 
@@ -322,7 +360,7 @@ export async function eraseSetPass(
   const address =
     set.markedOnly === true
       ? (n: number) => markedAt(ctx, set.at, n)
-      : (n: number) => ticketsFromEmail(ctx, set.address, { limit: n, through: set.at });
+      : (n: number) => erasableFromEmail(ctx, set.address, { limit: n, through: set.at });
   return erasePass(ctx, ticketErase(size, now), {
     doors: [pressed, address],
     addresses: [set.address],
