@@ -165,19 +165,74 @@ async function isModeratorSuppressed(
   );
 }
 
-/** Upsert one lot↔body association, never clobbering a human's assertion with an inference. */
+/** A lot's link to a body or a put-in, as {@link lotLinkHold} reads it. */
+export type LotLinkTarget = { waterBodyId: Id<'waterBodies'> } | { putInId: Id<'putIns'> };
+
+/**
+ * The hold on a lot's link a staffer took off (`lotLinkHolds`, D456), or `null` — one indexed point
+ * read. The imports ask it before re-creating a guessed link; a staffer's link clears it.
+ */
+export async function lotLinkHold(
+  ctx: QueryCtx | MutationCtx,
+  parkingAreaId: Id<'parkingAreas'>,
+  target: LotLinkTarget,
+): Promise<Doc<'lotLinkHolds'> | null> {
+  return 'waterBodyId' in target
+    ? ctx.db
+        .query('lotLinkHolds')
+        .withIndex('by_lot_body', (q) =>
+          q.eq('parkingAreaId', parkingAreaId).eq('waterBodyId', target.waterBodyId),
+        )
+        .first()
+    : ctx.db
+        .query('lotLinkHolds')
+        .withIndex('by_lot_put_in', (q) =>
+          q.eq('parkingAreaId', parkingAreaId).eq('putInId', target.putInId),
+        )
+        .first();
+}
+
+/** Hold a link a staffer took off a lot, once: the import leaves it off. */
+async function holdLotLink(
+  ctx: MutationCtx,
+  parkingAreaId: Id<'parkingAreas'>,
+  target: LotLinkTarget,
+): Promise<void> {
+  if ((await lotLinkHold(ctx, parkingAreaId, target)) !== null) return;
+  await ctx.db.insert('lotLinkHolds', { parkingAreaId, ...target, createdAt: Date.now() });
+}
+
+/** A staffer linked them again (an undo included): the import may keep the link up to date. */
+async function releaseLotLink(
+  ctx: MutationCtx,
+  parkingAreaId: Id<'parkingAreas'>,
+  target: LotLinkTarget,
+): Promise<void> {
+  const hold = await lotLinkHold(ctx, parkingAreaId, target);
+  if (hold !== null) await ctx.db.delete(hold._id);
+}
+
+/**
+ * Upsert one lot↔body association, never clobbering a human's assertion with an inference. A guess
+ * a staffer took off the lot (`lotLinkHolds`) is never made again (`held`); a person's link releases
+ * that hold.
+ */
 async function linkParkingToBody(
   ctx: MutationCtx,
   parkingAreaId: Id<'parkingAreas'>,
   waterBodyId: Id<'waterBodies'>,
   inferred: boolean,
-): Promise<'created' | 'kept' | 'promoted'> {
+): Promise<'created' | 'kept' | 'promoted' | 'held'> {
   const existing = await ctx.db
     .query('parkingAreaBodies')
     .withIndex('by_parking_area_water_body', (q) =>
       q.eq('parkingAreaId', parkingAreaId).eq('waterBodyId', waterBodyId),
     )
     .unique();
+  if (inferred && !existing && (await lotLinkHold(ctx, parkingAreaId, { waterBodyId })) !== null) {
+    return 'held';
+  }
+  if (!inferred) await releaseLotLink(ctx, parkingAreaId, { waterBodyId });
   if (!existing) {
     await ctx.db.insert('parkingAreaBodies', {
       parkingAreaId,
@@ -278,6 +333,7 @@ export const matchAndImportParking = internalMutation({
     let lookupPartial = 0;
     let linksPartial = 0;
     let removedHeld = 0;
+    let linksHeld = 0;
     const notes: { key: string; reason: string }[] = [];
     // The lots taken off the map, read once a batch: a removal outlives the catalog's id, as a
     // put-in's hide does, by place (`IMPORT_SUPPRESS_METERS`).
@@ -396,6 +452,7 @@ export const matchAndImportParking = internalMutation({
         await queueLibraryRefresh(ctx, [body._id]);
         if (outcome === 'created') linksCreated++;
         if (outcome === 'promoted') linksPromoted++;
+        if (outcome === 'held') linksHeld++;
       }
     }
 
@@ -415,6 +472,8 @@ export const matchAndImportParking = internalMutation({
       linksPartial,
       /** Lots a moderator took off the map, left off it. */
       removedHeld,
+      /** Guessed links to a body a staffer took off the lot, left off (`lotLinkHolds`). */
+      linksHeld,
       notes,
     };
   },
@@ -454,6 +513,7 @@ export const matchAndImportPutIns = internalMutation({
     let parkingLinked = 0;
     let parkingMissing = 0;
     let lookupPartial = 0;
+    let parkingHeld = 0;
     const notes: { key: string; reason: string }[] = [];
     const touchedBodies = new Set<Id<'waterBodies'>>();
     const newlyAccessible = new Set<Id<'waterBodies'>>();
@@ -497,18 +557,37 @@ export const matchAndImportPutIns = internalMutation({
         continue;
       }
 
+      const existing = await ctx.db
+        .query('putIns')
+        .withIndex('by_external_id', (q) => q.eq('externalId', candidate.externalId))
+        .unique();
+
       // Resolve the lot first: an operator-held put-in still gets its association refreshed, for the
       // same reason an operator-held lot does. Where the car goes is a fact about the world; which
       // rung the row sits on is a statement about who last vouched for it.
       let parkingAreaId: Id<'parkingAreas'> | undefined;
       let walkFromLot = true;
+      // A pairing a staffer took off this put-in (`lotLinkHolds`): its lot, its walk and the lot's
+      // guessed link to the launch's body are left as the staffer left them.
+      let pairingHeld = false;
       const parkingExternalId = candidate.parkingExternalId;
       if (parkingExternalId) {
         const lot = await ctx.db
           .query('parkingAreas')
           .withIndex('by_external_id', (q) => q.eq('externalId', parkingExternalId))
           .unique();
-        if (lot?.status === 'hidden') {
+        if (
+          lot !== null &&
+          existing !== null &&
+          (await lotLinkHold(ctx, lot._id, { putInId: existing._id })) !== null
+        ) {
+          pairingHeld = true;
+          parkingHeld++;
+          notes.push({
+            key: candidate.externalId,
+            reason: `a moderator took this put-in off lot ${parkingExternalId} — not linked again`,
+          });
+        } else if (lot?.status === 'hidden') {
           // A lot a moderator took off the map serves nothing, and its walk goes with it (B01).
           walkFromLot = false;
           notes.push({
@@ -531,11 +610,6 @@ export const matchAndImportPutIns = internalMutation({
         }
       }
 
-      const existing = await ctx.db
-        .query('putIns')
-        .withIndex('by_external_id', (q) => q.eq('externalId', candidate.externalId))
-        .unique();
-
       // The walk the candidate measured is from its paired lot: none when that lot was removed.
       const walk = walkFromLot
         ? {
@@ -550,12 +624,13 @@ export const matchAndImportPutIns = internalMutation({
             approachRouted: undefined,
             approachPath: undefined,
           };
+      // Held: the lot and walk the staffer left (`existing` is set whenever the pairing is held).
+      const pairing = pairingHeld ? {} : { parkingAreaId, ...walk };
       const fields = {
         waterBodyId,
         coord: candidate.point,
         name: candidate.name,
-        parkingAreaId,
-        ...walk,
+        ...pairing,
         // The bay this launch serves (A09), by distance to the outline. Written on insert and on
         // the ordinary update alike, so a re-import after a bay was drawn tags the launch too.
         subAreaId: await resolveSubAreaForPutIn(ctx, waterBodyId, candidate.point),
@@ -576,7 +651,7 @@ export const matchAndImportPutIns = internalMutation({
         // The approach is measured, not asserted — an operator pinning a marker said "you can get on
         // the ice here", not "the walk is 40 m". So the routed numbers refresh while the coordinate,
         // the name and the rung stay exactly as the operator left them.
-        await ctx.db.patch(existing._id, { parkingAreaId, ...walk });
+        if (!pairingHeld) await ctx.db.patch(existing._id, pairing);
         notes.push({
           key: candidate.externalId,
           reason: `an operator owns this put-in on "${nearest.body.name}" — coordinate and name untouched, approach refreshed`,
@@ -609,6 +684,8 @@ export const matchAndImportPutIns = internalMutation({
       tooLong,
       /** Launches skipped: the shore lookup came back partial (Ma214), each noted. */
       lookupPartial,
+      /** Launches a staffer took off their paired lot, left off it (`lotLinkHolds`). */
+      parkingHeld,
       notes,
     };
   },
@@ -1054,7 +1131,7 @@ export const setOfficialParking = mutation({
     const actor = await requireCapability(ctx, 'body.access');
     const trimmed = args.reason?.trim();
     if (trimmed !== undefined && trimmed !== '') checkedReason(trimmed);
-    return setOfficialParkingImpl(ctx, actor, args);
+    return setOfficialParkingImpl(ctx, actor, args, { holdRemoved: true });
   },
 });
 
@@ -1176,6 +1253,11 @@ export async function setOfficialParkingImpl(
   ctx: MutationCtx,
   actor: Doc<'profiles'>,
   args: SetOfficialParkingArgs,
+  /**
+   * A staffer's own edit holds each link it takes off (`lotLinkHolds`), so the import leaves it
+   * off; an undo's write holds none (it puts a lot back as it was, nothing more).
+   */
+  opts: { holdRemoved?: boolean } = {},
 ): Promise<Id<'parkingAreas'>> {
   const now = Date.now();
   const name = args.name?.trim() || undefined;
@@ -1256,6 +1338,10 @@ export async function setOfficialParkingImpl(
     if (!wanted.has(String(link.waterBodyId)) && (!link.inferred || args.exact === true)) {
       await ctx.db.delete(link._id);
       unlinked.push(link.waterBodyId);
+      // At most `MAX_ACCESS_ROWS_PER_BODY` (64) holds, one point read and one small row each.
+      if (opts.holdRemoved === true && parkingAreaId !== undefined) {
+        await holdLotLink(ctx, parkingAreaId, { waterBodyId: link.waterBodyId });
+      }
     }
   }
   for (const waterBodyId of args.waterBodyIds) {
@@ -1807,7 +1893,7 @@ export const setPutInAccess = mutation({
   },
   handler: async (ctx, args) => {
     const actor = await requireCapability(ctx, 'body.access');
-    await setPutInAccessImpl(ctx, actor, args);
+    await setPutInAccessImpl(ctx, actor, args, { holdRemoved: true });
   },
 });
 
@@ -1829,6 +1915,8 @@ export async function setPutInAccessImpl(
   ctx: MutationCtx,
   actor: Doc<'profiles'>,
   args: SetPutInAccessArgs,
+  /** A staffer's own unlink holds the lot it took the put-in off (`lotLinkHolds`); an undo's doesn't. */
+  opts: { holdRemoved?: boolean } = {},
 ): Promise<void> {
   const putIn = await ctx.db.get(args.putInId);
   if (!putIn) throw new ConvexError('Put-in not found');
@@ -1902,6 +1990,15 @@ export async function setPutInAccessImpl(
     approachKindOverride: override,
     approachLinkId,
   });
+  // The lot it left is held off it, so the import doesn't pair them again; the lot it joined, a
+  // staffer's own link (an undo's too), is released.
+  const left = putIn.parkingAreaId;
+  if (left !== undefined && left !== parkingAreaId && opts.holdRemoved === true) {
+    await holdLotLink(ctx, left, { putInId: putIn._id });
+  }
+  if (parkingAreaId !== undefined && parkingAreaId !== left) {
+    await releaseLotLink(ctx, parkingAreaId, { putInId: putIn._id });
+  }
 
   // **The denormalization has two writers, not one.** Everything this mutation touches is an input
   // to `resolveApproachKind`, so skipping the recompute leaves the map card and the feed card

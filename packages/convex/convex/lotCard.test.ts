@@ -755,3 +755,114 @@ describe('a lot taken off the map', () => {
     expect(refused.data).toMatchObject({ code: 'changed_meanwhile', by: 'Matt Steinberg' });
   });
 });
+
+/** The harness as `seeded` types it, with the schema's indexes. */
+type Seeded = Awaited<ReturnType<typeof seeded>>['t'];
+
+describe('a link a staffer took off a lot', () => {
+  const lotImport = (t: Seeded) =>
+    t.mutation(internal.accessPoints.matchAndImportParking, {
+      lots: [{ externalId: 'way/lot-1', point: { lat: 44.0105, lng: -72 }, amenities: [] }],
+    });
+  const holds = (t: Seeded) => t.run((ctx) => ctx.db.query('lotLinkHolds').collect());
+  const linkTo = (t: Seeded, lotId: Id<'parkingAreas'>, body: Id<'waterBodies'>) =>
+    t.run((ctx) =>
+      ctx.db
+        .query('parkingAreaBodies')
+        .withIndex('by_parking_area_water_body', (q) =>
+          q.eq('parkingAreaId', lotId).eq('waterBodyId', body),
+        )
+        .unique(),
+    );
+
+  test('to a body stays off through every import, until its undo puts it back', async () => {
+    const { t, mod, a, b, lotId } = await seeded();
+    const card = await mod.as.query(api.accessPoints.lotCard, { parkingAreaId: lotId });
+    // Mascoma (within the import's reach) taken off on Serves; Crystal kept.
+    await mod.as.mutation(api.accessPoints.setOfficialParking, {
+      parkingAreaId: lotId,
+      coord: { lat: 44.0105, lng: -72 },
+      amenities: ['boat_ramp'],
+      waterBodyIds: [b],
+      exact: true,
+      expected: card?.expected,
+    });
+    expect((await holds(t)).map((h) => [h.parkingAreaId, h.waterBodyId])).toEqual([[lotId, a]]);
+    const held = await lotImport(t);
+    expect(held.linksHeld).toBe(1);
+    expect(held.linksCreated).toBe(0);
+    expect(await linkTo(t, lotId, a)).toBeNull();
+    // The edit's undo links it again and clears the hold; the next import keeps it.
+    await mod.as.mutation(api.undo.run, { actionId: (await newestOn(t, lotId))._id });
+    expect(await linkTo(t, lotId, a)).not.toBeNull();
+    expect(await holds(t)).toEqual([]);
+    const kept = await lotImport(t);
+    expect(kept.linksHeld).toBe(0);
+    expect(await linkTo(t, lotId, a)).not.toBeNull();
+  });
+
+  test('a staffer linking it again by hand clears the hold too', async () => {
+    const { t, mod, a, b, lotId } = await seeded();
+    const save = async (waterBodyIds: Id<'waterBodies'>[]) => {
+      const card = await mod.as.query(api.accessPoints.lotCard, { parkingAreaId: lotId });
+      await mod.as.mutation(api.accessPoints.setOfficialParking, {
+        parkingAreaId: lotId,
+        coord: { lat: 44.0105, lng: -72 },
+        amenities: ['boat_ramp'],
+        waterBodyIds,
+        exact: true,
+        expected: card?.expected,
+      });
+    };
+    await save([b]);
+    expect(await holds(t)).toHaveLength(1);
+    await save([a, b]);
+    expect(await holds(t)).toEqual([]);
+  });
+
+  test('to a put-in stays off through the put-in import, until its undo puts it back', async () => {
+    const { t, mod, a, lotId } = await seeded();
+    const launch = await t.run((ctx) =>
+      ctx.db.insert('putIns', {
+        waterBodyId: a,
+        coord: { lat: 44.0101, lng: -72.001 },
+        name: 'Boat launch',
+        source: 'osm',
+        status: 'visible',
+        externalId: 'node/launch-1',
+        parkingAreaId: lotId,
+        approachMeters: 60,
+        approachRouted: true,
+        createdAt: Date.now(),
+      }),
+    );
+    await mod.as.mutation(api.accessPoints.setPutInAccess, { putInId: launch, clearParking: true });
+    expect((await holds(t)).map((h) => [h.parkingAreaId, h.putInId])).toEqual([[lotId, launch]]);
+    const putInImport = () =>
+      t.mutation(internal.accessPoints.matchAndImportPutIns, {
+        putIns: [
+          {
+            externalId: 'node/launch-1',
+            name: 'Boat launch',
+            point: { lat: 44.0101, lng: -72.001 },
+            parkingExternalId: 'way/lot-1',
+            approachMeters: 60,
+            approachRouted: true,
+          },
+        ],
+      });
+    const held = await putInImport();
+    expect(held.parkingHeld).toBe(1);
+    const after = await t.run((ctx) => ctx.db.get(launch));
+    expect(after?.parkingAreaId).toBeUndefined();
+    expect(after?.approachMeters).toBeUndefined();
+    // Undo the unlink: linked again, the hold gone, and the import pairs them as before.
+    await mod.as.mutation(api.undo.run, { actionId: (await newestOn(t, launch))._id });
+    expect((await t.run((ctx) => ctx.db.get(launch)))?.parkingAreaId).toBe(lotId);
+    expect(await holds(t)).toEqual([]);
+    const paired = await putInImport();
+    expect(paired.parkingHeld).toBe(0);
+    expect(paired.parkingLinked).toBe(1);
+    expect((await t.run((ctx) => ctx.db.get(launch)))?.approachMeters).toBe(60);
+  });
+});

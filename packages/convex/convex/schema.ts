@@ -5920,6 +5920,25 @@ export default defineSchema({
     .index('by_parking_area_water_body', ['parkingAreaId', 'waterBodyId']),
 
   /**
+   * **A lot's link a staffer took off, which the import leaves off** (B01, the founder 2026-12-16,
+   * D456). One row per lot and body, or lot and put-in: written when a staffer removes the link (the
+   * lot card's *Serves*, a put-in unlinked or moved to another lot), deleted when a staffer links them
+   * again — the removal's undo included. The parking and put-in imports ask it before they re-create
+   * a guessed link (`accessPoints.ts`, `linkParkingToBody` and `matchAndImportPutIns`), one indexed
+   * point read per link they would make. Exactly one of `waterBodyId` and `putInId` is set; no person
+   * is stored (the removal's audit row says who).
+   */
+  lotLinkHolds: defineTable({
+    parkingAreaId: v.id('parkingAreas'),
+    waterBodyId: v.optional(v.id('waterBodies')),
+    putInId: v.optional(v.id('putIns')),
+    createdAt: v.number(),
+  })
+    // Point lookups, each `eq` on both fields: a lot's hold on one body, or on one put-in.
+    .index('by_lot_body', ['parkingAreaId', 'waterBodyId'])
+    .index('by_lot_put_in', ['parkingAreaId', 'putInId']),
+
+  /**
    * "Temporarily inaccessible" as a decaying community claim (A06d / D73).
    *
    * A free-text seasonal note is correct the day it is written and wrong by spring, and nothing in the
