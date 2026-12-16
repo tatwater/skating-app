@@ -1308,6 +1308,26 @@ export const CRON_JOBS: readonly CronJobEntry[] = [
     record: 'every',
   },
 
+  // ── B08-3a: the group archive ───────────────────────────────────────────────────────────────────
+
+  /**
+   * The group archive (`groupMail`, D447) is cleared at the July switchover: every message received
+   * before this season's July 1 (D63), then its day counter and deletion records, daily at **06:05
+   * UTC** (core's `RETENTION_DAILY_TIMES`), just after the season's notification purge on the same
+   * boundary, a page at a time and self-continuing (`groupMail.clearArchive`). A no-op for eleven
+   * months.
+   */
+  {
+    name: 'clear group archive',
+    schedule: { daily: RETENTION_DAILY_TIMES['clear group archive'] },
+    kind: 'mutation',
+    fn: internal.groupMail.clearArchive,
+    args: {},
+    pipeline: 'hygiene',
+    retention: CRON_RETENTION,
+    record: 'every',
+  },
+
   // ── B01-8b: the cron backbone's own retention (D343, D347) ──────────────────────────────────────
 
   /**

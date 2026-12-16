@@ -267,7 +267,7 @@ describe('every cron runs through the recorder', () => {
   test('the registrations are the registry’s (the guard on a bare crons.interval is cronJobs.test)', () => {
     const registered = (crons as unknown as { crons: Record<string, unknown> }).crons;
     expect(Object.keys(registered)).toEqual(CRON_JOBS.map((j) => j.name));
-    expect(Object.keys(registered)).toHaveLength(55);
+    expect(Object.keys(registered)).toHaveLength(56);
   });
 
   test("each action entry's handler is the body its function is registered with", async () => {

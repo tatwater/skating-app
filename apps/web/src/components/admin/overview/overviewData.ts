@@ -804,6 +804,9 @@ const ACTION_WORDS: Record<AuditAction, string> = {
   run_cron: 'Ran a cron now',
   // Machinery › Notifications (B01-8g-2): a test to oneself. Words for the copy pass.
   send_test_notification: 'Sent a test notification',
+  // Machinery › Notifications › Groups (B08-3a): words for the copy pass.
+  save_skating_group: 'Saved a skating group',
+  delete_group_mail: 'Deleted archived group mail',
   // Machinery › Rollovers (B01-8h-2): words for the copy pass.
   dry_run_rollover: 'Ran a rollover dry run',
   resume_rollover_pass: 'Resumed the Pre-Season Pass',
@@ -856,6 +859,7 @@ const TARGET_WORDS: Record<AuditTarget, string> = {
   corpusTask: 'Pass task',
   ledgerInvoice: 'Invoice',
   ledgerRate: 'Rate',
+  skatingGroup: 'Skating group',
 };
 
 /**

@@ -174,6 +174,9 @@ function auditPath(
       // A price or limit version: the Cost ledger's Rates sheet (a version's id names no meter, so
       // the sheet opens on its list rather than one meter's history).
       return ledgerHref({ rates: true });
+    case 'skatingGroup':
+      // A skating group saved (B08-3a): the groups list on Machinery › Notifications.
+      return '/admin/machinery/notifications?tab=groups';
     case 'waterBodySubArea':
     case 'putIn':
     case 'parkingArea':
@@ -192,6 +195,7 @@ const MACHINERY_TARGETS: ReadonlySet<FeedTarget['type']> = new Set([
   'cronJob',
   'ledgerInvoice',
   'ledgerRate',
+  'skatingGroup',
 ]);
 
 /**

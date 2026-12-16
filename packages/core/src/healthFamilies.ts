@@ -121,6 +121,7 @@ export const HEALTH_FAMILY_OF: Readonly<Record<string, HealthFamily>> = {
   'sweep photo files': 'retention',
   'purge support email ledger': 'retention',
   'sweep email images': 'retention',
+  'clear group archive': 'retention',
   'expire bounties': 'retention',
   'expire access alerts': 'retention',
   // Privacy (no board yet): a person's withdrawal or consent.
@@ -188,6 +189,7 @@ export const HEALTH_TITLE_OF: Readonly<Record<string, string>> = {
   'sweep photo files': 'Sweep photo files',
   'purge support email ledger': 'Purge the support email ledger',
   'sweep email images': 'Sweep emailed images',
+  'clear group archive': 'Clear the group archive',
   'expire bounties': 'Expire bounties',
   'expire access alerts': 'Expire access alerts',
   'erase withdrawn content': 'Erase withdrawn content',

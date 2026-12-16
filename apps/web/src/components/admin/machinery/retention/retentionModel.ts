@@ -57,6 +57,7 @@ export const BAR_COUNT: Readonly<Record<RetentionJob, string>> = {
   'sweep photo files': 'deleted',
   'purge support email ledger': 'deleted',
   'sweep email images': 'deleted',
+  'clear group archive': 'deleted',
   'expire bounties': 'expired',
   'expire access alerts': 'expired',
 };
@@ -76,6 +77,7 @@ export const RUN_COLUMNS: Readonly<Record<RetentionJob, readonly string[]>> = {
   'sweep photo files': ['reconciled', 'deleted', 'passes'],
   'purge support email ledger': ['deleted', 'passes'],
   'sweep email images': ['reconciled', 'gaveUp', 'deleted', 'failed', 'leftBehind', 'passes'],
+  'clear group archive': ['deleted', 'counters', 'passes'],
   'expire bounties': ['expired', 'passes'],
   'expire access alerts': ['expired', 'seasonExpired', 'passes'],
 };
@@ -120,9 +122,16 @@ function inJuly(now: number, timeZone?: string): boolean {
   return new Intl.DateTimeFormat('en-US', { month: 'numeric', timeZone }).format(now) === '7';
 }
 
+/** The sweeps that only have work the month the season turns over. */
+const JULY_ONLY: readonly RetentionJob[] = [
+  'purge last season notifications',
+  'clear group archive',
+];
+
 /**
  * **A row's sub-line** (after its schedule and any trouble): what it has waiting where a read
- * counts it (*2 waiting*, *none due*), else its week (*1 this week*); the notifications purge *idle
+ * counts it (*2 waiting*, *none due*), else its week (*1 this week*); the notifications purge and the group
+ * archive's clear *idle
  * until July* outside July; the OAuth prune says what it clears. `null` when nothing is known.
  */
 export function subLineOf(
@@ -130,7 +139,7 @@ export function subLineOf(
   at: Pick<FamilyCronContext, 'week' | 'counted' | 'now' | 'timeZone'>,
   reads: RetentionReads,
 ): string | null {
-  if (job === 'purge last season notifications' && !inJuly(at.now, at.timeZone)) {
+  if (JULY_ONLY.includes(job) && !inJuly(at.now, at.timeZone)) {
     return R.IDLE_UNTIL_JULY;
   }
   const week = weekWords(job, at);

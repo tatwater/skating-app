@@ -32,12 +32,17 @@ describe('derivedRows', () => {
     ]);
   });
 
-  it('a pond under the floor keeps its Copernicus row, withheld; a Facebook group opens its page', () => {
+  it('a pond under the floor keeps its Copernicus row, withheld; Maine’s Google Group is searched', () => {
     const rows = derivedRows(SMALL_POND, BODY_NOW);
     expect(rows.find((r) => r.id === 'copernicus')?.offered).toBe(false);
     expect(rows.find((r) => r.id === 'community')?.sub).toBe(
-      'Opens Maine and NH Skating and Ice Report',
+      'Find mentions in Maine’s Google Group',
     );
+  });
+
+  it('a Facebook group opens its page', () => {
+    const rows = derivedRows({ ...SMALL_POND, states: ['MA'] }, BODY_NOW);
+    expect(rows.find((r) => r.id === 'community')?.sub).toBe('Opens New England Nordic Skaters');
   });
 
   it('a body with no point and no community has nothing built from it', () => {

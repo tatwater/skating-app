@@ -513,6 +513,12 @@ export const MODERATION_ACTIONS = [
   // *Send a test to me*: a push to the presser's own live phones and an email to their own address,
   // an audited trigger with no inverse, on the `user` target (its id the presser's own profile).
   'send_test_notification',
+  // ── Machinery › Notifications › Groups (B08-3a, D452) ────────────────────────────────────────────
+  // A skating group added or changed (its name, address, states, test and active flags), on the
+  // `skatingGroup` target; the group archive's messages from one address deleted on request (D447),
+  // on the presser's own `user` record, naming no address. Neither has an inverse.
+  'save_skating_group',
+  'delete_group_mail',
   // ── Machinery › Rollovers (B01-8h-2, V1 (a), V4 (a)) ────────────────────────────────────────────
   // *Dry run now* (a preview of next July's standing pass: it writes only its own record) and
   // *Resume the pass* (this season's stopped Pre-Season Pass, the July path outside its window):
@@ -563,6 +569,7 @@ export const MODERATION_TARGET_TYPES = [
   'corpusTask', // B01-7d (GR45): a pass task decided with nothing written on its subject (*Leave hidden*)
   'ledgerInvoice', // B01-8f (D227): an invoice in the cost ledger; its id the `ledgerInvoices` row
   'ledgerRate', // B01-8f (D227, D362): a price or limit version; its id the `ledgerRates` row
+  'skatingGroup', // B08-3a (D452): a skating group added or changed; its id the `skatingGroups` row
 ] as const;
 
 /**
