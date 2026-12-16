@@ -252,6 +252,32 @@ pnpm test && pnpm check-types && pnpm lint
 Then `pnpm convex-dev --once` from that branch and actually exercise the change in the app —
 CI proves it compiles, not that it works. Check for a pre-created PR before `gh pr create`.
 
+### What CI runs, and in how many pieces
+
+`ci.yml`'s own comments are the reference; this is the map. Every job runs side by side on its
+own runner, and `CI` is the one check that says the run passed.
+
+| Job | Runners | What it runs |
+|---|---|---|
+| `lint · Convex codegen · typecheck` | 1 | `pnpm lint`, the throwaway-backend push, `pnpm check-types` |
+| `test · Convex i/4` | 4 | a quarter of `@skating/convex`'s files each, with coverage, as a blob report |
+| `coverage · Convex` | 1 | merges the four blobs, checks every file ran once, checks the coverage thresholds |
+| `test · web units i/2` | 2 | half of the web `unit` and `unit-node` files each, with coverage |
+| `test · web stories i/2` | 2 | half of the story files each, in headless Chromium |
+| `test · everything else` | 1 | every other package's tests, `packages/guards` among them |
+| `web units in <zone> · i/2` | 6 | the web unit files again in three time zones, half each |
+
+The shards are Vitest's own (`--shard=i/N`): each file lands in exactly one shard, by a hash of
+its path, so a new test file needs no list. To change a suite's N, change its matrix and its
+`/N` together (and the blob count in `coverage · Convex`); `packages/guards`' `ciWorkflow.test.ts`
+fails if they disagree. The Convex coverage thresholds hold over the whole package, never one
+shard: a `--shard` run skips them, the merge checks them.
+
+The Convex suite's floor is one file: `geoNearDense.test.ts` takes 6–8 minutes on the runner with
+coverage, whichever shard draws it, so that shard is the run's longest job.
+`packages/convex/test/slowestFirst.json` starts the slowest files first; refresh it from a CI
+log's per-file times when the slowest files change (a stale list costs time, never a file).
+
 ---
 
 ## Prod cutover — outstanding
