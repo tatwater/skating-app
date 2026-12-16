@@ -241,7 +241,7 @@ describe('POST /clerk-webhook: email.created', () => {
     expect(mail?.to).toBe('pat@example.test');
     expect(mail?.subject).toBe('[DEV] Your Gli sign-up code');
     expect(mail?.subject).not.toContain('974472');
-    expect(mail?.text).toContain('9 7 4 4 7 2');
+    expect(mail?.text).toContain('974472');
     expect(mail?.reply_to).toBe('support+dev@skate.report');
     expect(keys).toEqual(['ema_up']);
     const ref = mail?.tags?.find((tag) => tag.name === 'ref')?.value;

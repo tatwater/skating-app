@@ -657,6 +657,19 @@ export const UNDO_POLICY: Record<ModerationAction, UndoRule> = {
     capability: 'machinery.notifications',
   },
 
+  // ── Machinery › Notifications › Groups (B08-3a, D452) ──────────────────────────────────────────
+  // A group's fields are put back by saving them again; deleted mail is gone for good (D447).
+  save_skating_group: {
+    undo: { kind: 'none', why: 'Change the group again to put back what it was.' },
+    takesAway: never,
+    capability: 'machinery.notifications',
+  },
+  delete_group_mail: {
+    undo: { kind: 'none', why: 'Deleted messages are gone for good.' },
+    takesAway: never,
+    capability: 'machinery.notifications',
+  },
+
   // ── Machinery › Rollovers (B01-8h-2, V1 (a), V4 (a)) ───────────────────────────────────────────
   // A dry run changed nothing but its own record; a resumed pass is the July path, which no person
   // would put back (its run finishes on its own, and what it files Corpus decides).

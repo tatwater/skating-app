@@ -63,8 +63,8 @@ const DARK_RULES: Array<[string, string]> = (() => {
 
 /**
  * **On a phone** (at or under {@link PHONE} px): rows that sit side by side on a desktop stack, so a
- * name never squeezes to a word a line, and the code's cells shrink to fit a 320 px screen. A client
- * that ignores the media query keeps the desktop layout, which every block but the code still fits.
+ * name never squeezes to a word a line. A client that ignores the media query keeps the desktop
+ * layout, which every block still fits (the code's one box is about 230 px wide).
  */
 export const PHONE = 480;
 
@@ -77,10 +77,7 @@ const PHONE_RULES = [
   '.gl-eom{padding-top:6px!important}',
   '.gl-mark{white-space:normal!important}',
   '.gl-split-r{padding-left:0!important;padding-top:16px!important}',
-  '.gl-digit{width:34px!important;height:46px!important;line-height:46px!important;font-size:24px!important}',
-  '.gl-dgap{padding-right:5px!important}',
   '.gl-thumb{width:68px!important;height:47px!important}',
-  '.gl-dgap3{padding-right:12px!important}',
 ].join('');
 
 /** The stylesheet: fonts, the color scheme, dark overrides, and the narrow-screen rules. */
@@ -644,39 +641,26 @@ function Block({ block }: { block: HudBlock }) {
         </Panel>
       );
     case 'code':
+      // One box, the digits one unbroken run (founder, 2026-12-16): a mail program that offers to
+      // copy a code (Gmail's "Copy code") finds it only as one run of digits, never split by cells.
+      // The letter-spacing trails the last digit too, so the right padding is the smaller.
       return (
         <table role="presentation" cellPadding={0} cellSpacing={0} border={0}>
           <tbody>
             <tr>
-              {[...block.digits].map((d, i, all) => (
-                <td
-                  key={`${i}-${d}`}
-                  className={
-                    i === all.length - 1
-                      ? undefined
-                      : i === 2 && all.length === 6
-                        ? 'gl-dgap3'
-                        : 'gl-dgap'
-                  }
-                  style={{
-                    paddingRight: i === all.length - 1 ? 0 : i === 2 && all.length === 6 ? 18 : 8,
-                  }}
-                >
-                  <div
-                    className="gl-panel gl-line gl-fg gl-digit"
-                    style={mono(30, 58, {
-                      width: 46,
-                      height: 58,
-                      textAlign: 'center',
-                      color: P.fg,
-                      backgroundColor: P.panel,
-                      border: `1px solid ${P.line}`,
-                    })}
-                  >
-                    {d}
-                  </div>
-                </td>
-              ))}
+              <td
+                className="gl-panel gl-line gl-fg"
+                style={mono(32, 40, {
+                  color: P.fg,
+                  backgroundColor: P.panel,
+                  border: `1px solid ${P.line}`,
+                  padding: '12px 14px 12px 22px',
+                  letterSpacing: '0.25em',
+                  whiteSpace: 'nowrap',
+                })}
+              >
+                {block.digits}
+              </td>
             </tr>
           </tbody>
         </table>

@@ -165,3 +165,41 @@ export function inboundRoute(recipients: readonly string[], supportAddress: stri
   }
   return matched || stray ? { kind: 'support', token: null, strayTag: stray } : { kind: 'ignore' };
 }
+
+/**
+ * **Whether an email was sent to `address` itself** (B08 §9, D452): one of `recipients` — every
+ * `to`, `cc` and `received_for` value, each possibly in header form or a comma-separated list — is
+ * that address exactly, compared lowercased, as support's own match is ({@link inboundRoute}). No tag,
+ * no other address at the domain: dev and production share one mail account and each receives every
+ * webhook, so exactness is what keeps a deployment to its own mail. An `address` that doesn't parse
+ * matches nothing. Never throws.
+ */
+export function addressedTo(recipients: readonly string[], address: string): boolean {
+  const own = parseEmailAddress(String(address ?? ''));
+  if (own === null || !Array.isArray(recipients)) return false;
+  for (const value of recipients) {
+    if (typeof value !== 'string') continue;
+    for (const piece of addressList(value)) {
+      if (parseEmailAddress(piece)?.email === own.email) return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * Every plausible address among `recipients` (the same reading as {@link addressedTo}), in
+ * {@link parseEmailAddress}'s form, each once, at most `max`.
+ */
+export function recipientAddresses(recipients: readonly string[], max: number): string[] {
+  const out = new Set<string>();
+  if (!Array.isArray(recipients)) return [];
+  for (const value of recipients) {
+    if (typeof value !== 'string') continue;
+    for (const piece of addressList(value)) {
+      if (out.size >= max) return [...out];
+      const email = parseEmailAddress(piece)?.email;
+      if (email !== undefined) out.add(email);
+    }
+  }
+  return [...out];
+}

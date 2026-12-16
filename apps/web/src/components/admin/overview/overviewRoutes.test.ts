@@ -48,6 +48,7 @@ const TARGET_TYPES = [
   'corpusTask',
   'ledgerInvoice',
   'ledgerRate',
+  'skatingGroup',
 ] as const satisfies readonly ActionRow['targetType'][];
 const allListed: Exclude<ActionRow['targetType'], (typeof TARGET_TYPES)[number]> extends never
   ? true
@@ -60,6 +61,7 @@ const MACHINERY: ReadonlySet<string> = new Set([
   'cronJob',
   'ledgerInvoice',
   'ledgerRate',
+  'skatingGroup',
 ]);
 
 /** The audit targets hung on a body: each opens its body's console once the read names it. */

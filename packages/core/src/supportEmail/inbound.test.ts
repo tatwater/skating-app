@@ -33,6 +33,7 @@ import {
   inboundJitterMs,
   mergeReferences,
   openingExcerpt,
+  rateLimitDeferral,
   rateLimitWaitMs,
   storedMessageId,
 } from './inbound';
@@ -59,6 +60,18 @@ describe('the fetch’s patience', () => {
     // A few hours of patience, far inside what the provider keeps.
     expect(INBOUND_RATE_LIMIT_DEADLINE_MS).toBe(6 * INBOUND_HOUR_MS);
     expect(INBOUND_RATE_LIMIT_DEADLINE_MS).toBeLessThan(INBOUND_LEDGER_KEEP_MS);
+  });
+
+  it('a put-off is the wait and the email’s jitter, until the deadline or the most put-offs', () => {
+    const base = { emailId: 'em_1', receivedAt: 0, deferrals: 2, retryAfterMs: null, now: 1 };
+    expect(rateLimitDeferral(base)).toBe(
+      rateLimitWaitMs(2, null) + inboundJitterMs('em_1', 'defer:2'),
+    );
+    expect(rateLimitDeferral({ ...base, retryAfterMs: 20 * 60_000 })).toBe(
+      20 * 60_000 + inboundJitterMs('em_1', 'defer:2'),
+    );
+    expect(rateLimitDeferral({ ...base, now: INBOUND_RATE_LIMIT_DEADLINE_MS })).toBeNull();
+    expect(rateLimitDeferral({ ...base, deferrals: INBOUND_RATE_LIMIT_RESCHEDULES })).toBeNull();
   });
 
   it('a wait doubles from the floor to the ceiling, honoring a longer Retry-After up to it', () => {

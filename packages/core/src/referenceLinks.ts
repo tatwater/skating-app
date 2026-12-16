@@ -18,6 +18,7 @@
 
 import type { LatLng } from './geometry';
 import { isKnownStateCode } from './regions';
+import { googleGroupUrl, SKATING_GROUPS } from './skatingGroups';
 import { MAX_REFERENCE_LINK_LABEL, MAX_URL_CHARS } from './textCaps';
 
 /** A link the lake drawer can render. `id` is stable so a client can key or order on it. */
@@ -195,30 +196,25 @@ interface Community {
  * in-group search is neither stable nor reliably public to a logged-out visitor, so pointing at it
  * would produce a dead end that looks like our bug.
  *
+ * **The Google Groups are core's `SKATING_GROUPS`** (B08, D452), the same list a shared post goes to,
+ * so the group a lake's link searches and the group its posts reach can't disagree: Vermont, New
+ * Hampshire, the Adirondacks (all of New York) and Maine (its Google Group, which replaced the
+ * Facebook group Maine pointed at before). A state in two groups' lists takes the first.
+ *
  * **MA falls back to the New England regional group** because it has no state-level community in
  * Appendix B — which is a real gap in the list rather than an omission here.
  */
 const COMMUNITIES: Record<string, Community> = {
-  VT: {
-    label: 'VTNordicskating',
-    groupSlug: 'vtnordicskating',
-    note: 'Vermont’s Google Group — a searchable archive of skater reports',
-  },
-  NH: {
-    label: 'NHNordicSkating',
-    groupSlug: 'nhnordicskating',
-    note: 'New Hampshire’s Google Group — a searchable archive of skater reports',
-  },
-  NY: {
-    label: 'ADKNordicSkating',
-    groupSlug: 'adknordicskating',
-    note: 'The Adirondacks Google Group — a searchable archive of skater reports',
-  },
-  ME: {
-    label: 'Maine and NH Skating and Ice Report',
-    url: 'https://www.facebook.com/groups/maineandnhskatingandicereport',
-    note: 'A Facebook group for Maine and New Hampshire reports and photos',
-  },
+  ...Object.fromEntries(
+    [...SKATING_GROUPS]
+      .reverse()
+      .flatMap((group) =>
+        group.states.map((state) => [
+          state,
+          { label: group.name, groupSlug: group.slug, note: group.note } satisfies Community,
+        ]),
+      ),
+  ),
   MA: {
     label: 'New England Nordic Skaters',
     url: 'https://www.facebook.com/groups/newenglandnordicskaters',
@@ -251,7 +247,7 @@ export function communityUrl(body: ReferenceLinkBody): string | undefined {
   if (!community) return undefined;
   if (community.url) return community.url;
   if (!community.groupSlug) return undefined;
-  const base = `https://groups.google.com/g/${community.groupSlug}`;
+  const base = googleGroupUrl(community.groupSlug);
   return body.name ? `${base}/search?q=${encodeURIComponent(body.name)}` : base;
 }
 

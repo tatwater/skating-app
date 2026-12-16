@@ -100,6 +100,12 @@ export type InboundEmailEvent = {
   from: string;
   /** Every `to`, `cc` and `received_for` value, in that order, at most {@link MAX_EVENT_RECIPIENTS}. */
   recipients: string[];
+  /**
+   * The envelope's own recipients (`received_for`), at most {@link MAX_EVENT_RECIPIENTS}, read on
+   * their own budget: a post with a hundred `to` and `cc` values crowds them out of `recipients`, and
+   * the group archive's routing (B08-3a) must always see the address the mail was delivered to.
+   */
+  receivedFor: string[];
   /** The email's `Message-ID` as given, or `null`. */
   messageId: string | null;
 };
@@ -141,9 +147,17 @@ export function reduceInboundEvent(payload: unknown): ResendWebhookEvent {
   for (const field of ['to', 'cc', 'received_for'] as const) {
     recipients.push(...stringsOf(data[field], MAX_EVENT_RECIPIENTS - recipients.length));
   }
+  const receivedFor = stringsOf(data.received_for, MAX_EVENT_RECIPIENTS);
   const from = stringsOf(data.from, 1)[0] ?? '';
   const messageId = stringsOf(data.message_id, 1)[0] ?? null;
-  return { type: 'email.received', emailId: data.email_id, from, recipients, messageId };
+  return {
+    type: 'email.received',
+    emailId: data.email_id,
+    from,
+    recipients,
+    receivedFor,
+    messageId,
+  };
 }
 
 /**

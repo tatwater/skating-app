@@ -7,16 +7,17 @@ import { type FamilySearch, familyHref, familySearchValidator } from '../family/
  * `validateSearch`). The family page's own (`job`, one of its three crons; `run`, a `cronRuns` id:
  * Health's `?job=` for these crons lands here, Ma105) and the page's two more:
  *
- * - `tab` — `staff` for *To staff*; absent is *To skaters* (the flush's tick list);
+ * - `tab` — `staff` for *To staff*, `groups` for *Groups* (B08-3a); absent is *To skaters* (the
+ *   flush's tick list);
  * - `mail` — a `staffEmails` id: that staff email selected on *To staff*.
  *
  * `run` on *To skaters* is the selected tick (a flush run); `job` with no `run` opens that cron's
  * runs. Anything else is dropped, and so is a value of the wrong shape.
  */
-export type NotificationsTab = 'skaters' | 'staff';
+export type NotificationsTab = 'skaters' | 'staff' | 'groups';
 
 export type NotificationsSearch = FamilySearch<NotificationsJob> & {
-  tab?: 'staff';
+  tab?: 'staff' | 'groups';
   mail?: string;
 };
 
@@ -25,14 +26,14 @@ const family = familySearchValidator(NOTIFICATIONS_JOBS);
 /** The route's `validateSearch`. */
 export function notificationsSearchValidator(raw: Record<string, unknown>): NotificationsSearch {
   const out: NotificationsSearch = family(raw);
-  if (typeof raw.tab === 'string' && raw.tab.trim() === 'staff') out.tab = 'staff';
+  const tab = typeof raw.tab === 'string' ? raw.tab.trim() : '';
+  if (tab === 'staff' || tab === 'groups') out.tab = tab;
   if (typeof raw.mail === 'string' && ID_SHAPE.test(raw.mail.trim())) out.mail = raw.mail.trim();
   return out;
 }
 
 /** The tab a search opens. */
-export const tabOf = (search: NotificationsSearch): NotificationsTab =>
-  search.tab === 'staff' ? 'staff' : 'skaters';
+export const tabOf = (search: NotificationsSearch): NotificationsTab => search.tab ?? 'skaters';
 
 /** The page's URL with a search. */
 export function notificationsHref(path: string, search: NotificationsSearch = {}): string {

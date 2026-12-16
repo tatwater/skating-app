@@ -12453,3 +12453,53 @@ support keeps nothing of where; and a stranger's mail must never fill the storag
 
 **Related:** D42, D433, D434, D439, D449, [`phase-B06`](./phases/B06-support-email-and-feedback.md)
 §3.5.
+
+## D451 — A shared post goes whole to every group its lakes' states have, and the skater offers it from their post or the New Report sheet (B08, amends D442, D446)
+
+**Decided (2026-12-15 and 2026-12-16, the founder's B08-3 rulings).**
+
+- **The whole post, to every group.** A share sends the whole post, every report in it, to each group
+  whose states hold one of its lakes: the union, so a post with a Vermont lake and a New Hampshire
+  lake goes to both groups ("Share to 2 groups"). D446's "a report goes only to its lake's states'
+  groups" now reads per post.
+- **Where it's offered.** On the skater's own post, and in the New Report sheet's footer: "Also share
+  to NHNordicSkating", unticked every time the sheet opens and set per report tab; ticked, the
+  button reads "Post and share". The designs are the Paper file *Gli · Web app · Review 3*, page
+  *Sharing to groups*, boards 9.1–9.8.
+- **A flag inside the 10-minute window cancels the share.** The skater sees that it couldn't be
+  shared, with no reason given.
+- **What the email carries.** The skate's date and time, a caution line, and only the report's own
+  hazards (none from the lake's other reports).
+- **The reply address is on the skater's account.** The group address a skater confirms (D442) is
+  added to their Clerk account as a secondary email.
+
+Built in B08-3b.
+
+**Why:** a post is what a skater made, and splitting it by group would send a group half a day's
+skate. Offering the share where the report is written, unticked each time, keeps it a choice made
+per report rather than a habit nobody notices. A flag that names its reason would tell the skater
+who flagged them.
+
+**Related:** D3, D442, D446, D452, [`phase-B08`](./phases/B08-email-redesign.md) §1, §8.
+
+## D452 — Gli joins the four groups as gli@post.skate.report, the groups are one list in core, and the archive starts on dev (B08, amends D446, D447)
+
+**Decided (2026-12-15 and 2026-12-16, the founder's B08-3 rulings).**
+
+- **Gli's member address** is `gli@post.skate.report`. It joins all four groups and is the sender
+  group posts come from. Each deployment names its own in `GROUP_MEMBER_EMAIL`; unset, nothing is
+  archived and the log says so.
+- **The groups are one list in core** (`SKATING_GROUPS`): the lake page's community link and the
+  staff-edited groups table are both built from it, so the group a lake's link searches and the group
+  its posts reach can't disagree. Staff edit the table on Machinery › Notifications › Groups.
+- **The Adirondacks group covers all of New York**, not only the Adirondack Park.
+- **Maine's group is the Google Group** `menordicskating@googlegroups.com`. The lake page's link for
+  Maine searches it, in place of the Facebook group it pointed at before.
+- **The archive starts on dev now, with the real groups.** Dev's test groups go in on dev only, never
+  in core's list.
+- **Two PRs:** B08-3a (the groups, the archive, the sign-in code box), then B08-3b (sharing).
+
+**Why:** one list can't drift, and an archive that starts now keeps this season, which can't be had
+back later (D447).
+
+**Related:** D446, D447, D451, [`phase-B08`](./phases/B08-email-redesign.md) §8, §9, §16.

@@ -1,6 +1,7 @@
 /**
- * **Machinery › Retention's shared facts** (B01-8g-1, D375–D380): its fifteen crons (the support
- * email ledger's purge joined in B06-2, the support images' sweep in B06-6) in the board's three groups, what each reports, the six
+ * **Machinery › Retention's shared facts** (B01-8g-1, D375–D380): its sixteen crons (the support
+ * email ledger's purge joined in B06-2, the support images' sweep in B06-6, the group archive's July
+ * clear in B08-3a) in the board's three groups, what each reports, the six
  * one-page prunes that now continue themselves, the daily sweeps' fixed UTC times, and the account
  * deletion chain's seven stages.
  *
@@ -30,6 +31,7 @@ export const RETENTION_JOBS = [
   'sweep photo files',
   'purge support email ledger',
   'sweep email images',
+  'clear group archive',
   'expire bounties',
   'expire access alerts',
 ] as const;
@@ -53,6 +55,7 @@ export const RETENTION_GROUPS: readonly FamilyCronGroup<RetentionJob>[] = [
       'sweep photo files',
       'purge support email ledger',
       'sweep email images',
+      'clear group archive',
     ],
   },
   { id: 'markedExpired', jobs: ['expire bounties', 'expire access alerts'] },
@@ -101,6 +104,11 @@ export const RETENTION_COUNTS: Readonly<Record<RetentionJob, CronCountSpec>> = {
     // keeps failing is owed.
     changed: ['reconciled', 'gaveUp', 'deleted', 'leftBehind'],
   },
+  // B08-3a: the group archive's messages, then its day counter's rows (`counters`), at July 1.
+  'clear group archive': {
+    keys: ['deleted', 'counters', 'passes'],
+    changed: ['deleted', 'counters'],
+  },
   'expire bounties': { keys: ['expired', 'passes'], changed: ['expired'] },
   'expire access alerts': { keys: ['expired', 'seasonExpired', 'passes'], changed: ['expired'] },
 };
@@ -137,6 +145,9 @@ export const RETENTION_DAILY_TIMES = {
   'purge support email ledger': { hourUTC: 6, minuteUTC: 45 },
   // B06-6: emailed images' dead runs and doomed files, after the ledger and before Analytics' 06:50.
   'sweep email images': { hourUTC: 6, minuteUTC: 47 },
+  // B08-3a: the group archive's July clear, beside the season's notification purge at 06:00 (the
+  // same boundary, D63), before the departed skaters' photos at 06:10.
+  'clear group archive': { hourUTC: 6, minuteUTC: 5 },
 } as const satisfies Partial<Record<RetentionJob, { hourUTC: number; minuteUTC: number }>>;
 
 /**

@@ -93,6 +93,7 @@ export const CRON_BAR = 'This cron';
 
 export const TAB_SKATERS = 'To skaters';
 export const TAB_STAFF = 'To staff';
+export const TAB_GROUPS = 'Groups';
 export const TABS_LABEL = 'Who it went to';
 export const LIST_LABEL = 'The flush’s ticks';
 export const DETAIL_LABEL = 'The tick';

@@ -7089,6 +7089,138 @@ export default defineSchema({
     .index('by_ref_code', ['refCode'])
     .index('by_keep_until', ['keepUntil']),
 
+  // ── B08-3a: the skating groups and Gli's archive of their mail ────────────────────────────────
+
+  /**
+   * **The skating groups** (B08 §8, D446, D452): the state email groups a post can be shared to and
+   * whose mail the archive keeps — a staff-edited list (Machinery › Notifications › Groups, admins),
+   * seeded from core's `SKATING_GROUPS` (`machineryGroups.seed`). At most core's
+   * `SKATING_GROUPS_MAX` rows, so every read of it is one bounded page. A group is never deleted:
+   * archived mail points at it, so one that ends is set inactive.
+   *
+   * - `address` — its posting address, bare and lowercased (`skatingGroupFields`); one row each.
+   * - `states` — the states whose lakes' posts it takes; sorted, each a `KNOWN_STATE_CODES` code.
+   * - `test` — a dev test group: the only kind a dev deployment will post to (B08 §4).
+   * - `active` — offered for sharing; an inactive group's mail is still archived under it.
+   */
+  skatingGroups: defineTable({
+    name: v.string(),
+    address: v.string(),
+    states: v.array(v.string()),
+    test: v.boolean(),
+    active: v.boolean(),
+    updatedAt: v.number(),
+  }).index('by_address', ['address']),
+
+  /**
+   * **One message to Gli's member address** (B08 §9, D447, D452): the group archive. Admins only;
+   * read by no feature. Written by `lib/groupMail.ts` alone: accepted from the webhook with metadata
+   * (`pending`), its body fetched later and stored (`stored`), or given up on (`failed`); past its
+   * group's day cap, at accept or when its fetched `List-Id` moves it to a group already at its cap,
+   * recorded by its id alone (`capped`: no sender, no words). Deleted by address on request
+   * (`machineryGroups.deleteMailFrom`), it stays as a tombstone (`deleted`: its id and time only).
+   * Either way a redelivery is a duplicate. Every field is capped (core's `groupMail.ts`): the
+   * heaviest row is `GROUP_MAIL_ROW_MAX_BYTES`, about 100 KB. All of it, tombstones included, goes
+   * at the July switchover (*clear group archive*, Retention).
+   *
+   * - `groupId` — the group it came from: its `List-Id`, else a group's address among its recipients
+   *   (`matchedBy`); absent is unmatched (a join confirmation, a stray).
+   * - `senderKey` — who sent it, as `lib/authEmail.inboxOf` folds an address (a `+tag` dropped,
+   *   Gmail's dots): Google's `X-Original-Sender` when a group rewrote `From`, else `From`. What a
+   *   deletion by address matches. Absent when no address could be read.
+   * - `text` — the body as text (never HTML, never an attachment), at most 64 KiB of UTF-8;
+   *   `textCut` when it was cut. `tooLarge` when the provider's answer was past the fetch's cap, so
+   *   only the metadata is kept.
+   * - `headers` — the allowlist (`GROUP_MAIL_HEADERS`), each a capped single line.
+   * - `fetchGen`, `deferrals` — support's rate-limit put-off (`rateLimitDeferral`): the fetch chain's
+   *   generation (absent is 0; a job on another is stale) and how many times it was put off.
+   */
+  groupMail: defineTable({
+    emailId: v.string(),
+    receivedAt: v.number(),
+    status: v.union(
+      v.literal('pending'),
+      v.literal('stored'),
+      v.literal('failed'),
+      v.literal('capped'),
+      v.literal('deleted'),
+    ),
+    attempts: v.number(),
+    fetchGen: v.optional(v.number()),
+    deferrals: v.optional(v.number()),
+    groupId: v.optional(v.id('skatingGroups')),
+    matchedBy: v.optional(v.union(v.literal('listId'), v.literal('recipient'))),
+    senderKey: v.optional(v.string()),
+    fromEmail: v.optional(v.string()),
+    fromName: v.optional(v.string()),
+    senderEmail: v.optional(v.string()),
+    subject: v.optional(v.string()),
+    text: v.optional(v.string()),
+    textCut: v.optional(v.literal(true)),
+    tooLarge: v.optional(v.literal(true)),
+    headers: v.optional(
+      v.object({
+        listId: v.optional(v.string()),
+        messageId: v.optional(v.string()),
+        inReplyTo: v.optional(v.string()),
+        references: v.optional(v.string()),
+        date: v.optional(v.string()),
+        sender: v.optional(v.string()),
+        originalSender: v.optional(v.string()),
+      }),
+    ),
+    /** Why it was given up on, as a class: the tries ran out, or no try could ever work. */
+    failedWhy: v.optional(
+      v.union(v.literal('fetchFailed'), v.literal('unconfigured'), v.literal('badId')),
+    ),
+  })
+    // A retried webhook finds its row: `eq` on the provider's id.
+    .index('by_email_id', ['emailId'])
+    // The July clear: a `receivedAt` range, which every row has.
+    .index('by_received', ['receivedAt'])
+    // A deletion by address: `eq` on a concrete key and `eq` on a status it may touch (`stored`,
+    // `failed`), never a bare range (the key is optional).
+    .index('by_sender_status', ['senderKey', 'status'])
+    // A deletion's finish: `eq` on `pending` and a bounded `receivedAt` range.
+    .index('by_status_received', ['status', 'receivedAt']),
+
+  /**
+   * **The archive's day counter** (B08 §9): per UTC day (`day`, its midnight) and group (`groupId`,
+   * `null` for unmatched mail), the messages counted under it (`count`, which moves with a message
+   * whose fetched `List-Id` names another group), how many of those couldn't be brought in
+   * (`failed`), how many arrived past the group's own day cap and were not kept (`capped`), and the
+   * day cap's own budget (`admitted`: the messages accepted under it at the webhook, never given back
+   * when one moves, so a cross-post can't reopen a fetch; absent on rows from before it, read as
+   * `count`). Written by `lib/groupMail.ts` alone, in the transaction that accepts or settles a
+   * message; read by Machinery › Notifications › Groups (14 days) and by the day cap. Never rewritten
+   * by a deletion by address; cleared with the archive at the July switchover.
+   */
+  groupMailDays: defineTable({
+    day: v.number(),
+    groupId: v.union(v.id('skatingGroups'), v.null()),
+    count: v.number(),
+    admitted: v.optional(v.number()),
+    failed: v.optional(v.number()),
+    capped: v.optional(v.number()),
+  }).index('by_day_group', ['day', 'groupId']),
+
+  /**
+   * **A deletion by address, as it runs** (B08 §9): how many archived messages it has deleted, and
+   * whether it is done — what the console shows after the press. Never the address (the press's audit
+   * row names no address either). Cleared with the archive at the July switchover.
+   */
+  groupMailDeletes: defineTable({
+    startedAt: v.number(),
+    deleted: v.number(),
+    done: v.boolean(),
+    /**
+     * While finishing: how many messages that arrived before the deletion started are still being
+     * fetched (at most `GROUP_MAIL_SMALL_PAGE`). It is done only once none are.
+     */
+    waiting: v.optional(v.number()),
+    finishedAt: v.optional(v.number()),
+  }).index('by_started', ['startedAt']),
+
   // ── B01 server reads: colleague presence ──────────────────────────────────────────────────────
 
   /**

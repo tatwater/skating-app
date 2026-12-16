@@ -62,6 +62,7 @@ const OTHER_NAME_WRITERS: Record<string, string> = {
   // insert of a built row), which a dry run also replays in memory — no literal `name` here to list.
   'landmarks.ts:createLandmarkImpl': 'a landmark',
   'landmarks.ts:updateLandmarkImpl': 'a landmark',
+  'machineryGroups.ts:seed': 'a skating group (`skatingGroups`, B08-3a)',
 };
 
 /** Writes of a `searchText` to other tables. */

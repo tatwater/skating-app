@@ -172,7 +172,7 @@ describe('the plain text', () => {
       'Riley (soon)',
       'user_1',
       '> line 1\n> line 2',
-      '1 2 3',
+      '123',
       'Comment: https://x.test/c',
       '01  a | b',
       'Joy — NOW',

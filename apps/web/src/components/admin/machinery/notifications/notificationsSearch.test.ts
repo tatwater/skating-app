@@ -23,9 +23,12 @@ describe('the Notifications page’s search', () => {
     expect(notificationsSearchValidator({ tab: 'STAFF', other: 1 })).toEqual({});
   });
 
-  test('the tab: staff only when asked', () => {
+  test('the tab: staff or groups only when asked', () => {
     expect(tabOf({})).toBe('skaters');
     expect(tabOf({ tab: 'staff' })).toBe('staff');
+    expect(tabOf({ tab: 'groups' })).toBe('groups');
+    expect(notificationsSearchValidator({ tab: ' groups ' })).toEqual({ tab: 'groups' });
+    expect(notificationsHref(PATH, { tab: 'groups' })).toBe(`${PATH}?tab=groups`);
   });
 
   test('builds the URL', () => {

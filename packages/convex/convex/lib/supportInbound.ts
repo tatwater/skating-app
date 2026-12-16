@@ -64,7 +64,7 @@ import {
   openingExcerpt,
   parseEmailAddress,
   parseReferences,
-  rateLimitWaitMs,
+  rateLimitDeferral,
   SUPPORT_IMAGE_CAPS,
   type SupportInboundDropReason,
   sortAttachments,
@@ -75,7 +75,7 @@ import { type Infer, v } from 'convex/values';
 import { internal } from '../_generated/api';
 import type { Doc, Id } from '../_generated/dataModel';
 import type { MutationCtx } from '../_generated/server';
-import { RESEND_PROVIDER, recordApiCall } from './apiMeter';
+import { meterReceivedEmail } from './apiMeter';
 import { firstToday } from './dailyThrottle';
 import { fileMember, ticketSource, touchTicketItem } from './inboxItems';
 import type { ReceivedEmail } from './resendInbound';
@@ -152,7 +152,8 @@ export async function acceptInbound(ctx: MutationCtx, args: AcceptArgs): Promise
       : { outcome: 'pending' as const, accepted: true as const }),
     attempts: 0,
   });
-  await meterReceived(ctx, now);
+  // Counted once per email, by whichever inbox took it first (the group archive may have, B08-3a).
+  await meterReceivedEmail(ctx, args.emailId, now, 'groupMail');
   if (dropWhy !== null) return { outcome: 'dropped', dropWhy };
   await ctx.scheduler.runAfter(0, internal.supportInbound.ingest, { inboundId, round: 1 });
   await ctx.scheduler.runAfter(watchAfter(args.emailId, 1), internal.supportInbound.watch, {
@@ -169,19 +170,6 @@ export async function acceptInbound(ctx: MutationCtx, args: AcceptArgs): Promise
  */
 function watchAfter(emailId: string, round: number): number {
   return INBOUND_RETRY_MS + inboundJitterMs(emailId, `watch:${round}`);
-}
-
-/**
- * One received email on the Cost Ledger's Resend row: the provider counts received mail against the
- * same quota as sent (plan §7). Inside accept's transaction, which runs once per email id, so a
- * retried webhook is never counted twice. A failed meter is a gap on a cost page, never a lost email.
- */
-async function meterReceived(ctx: MutationCtx, now: number): Promise<void> {
-  try {
-    await recordApiCall(ctx, RESEND_PROVIDER, 1, now);
-  } catch (err) {
-    console.warn('externalApiCalls Resend metering failed (the email was accepted)', err);
-  }
 }
 
 /**
@@ -605,17 +593,15 @@ export async function deferFetch(
   const row = await ctx.db.get(args.inboundId);
   if (row === null || row.outcome !== 'pending' || genOf(row) !== args.gen) return 'stale';
   const deferrals = row.deferrals ?? 0;
-  const now = Date.now();
-  if (
-    now >= row.receivedAt + INBOUND_RATE_LIMIT_DEADLINE_MS ||
-    deferrals >= INBOUND_RATE_LIMIT_RESCHEDULES
-  ) {
-    return 'spent';
-  }
+  const wait = rateLimitDeferral({
+    emailId: row.emailId,
+    receivedAt: row.receivedAt,
+    deferrals,
+    retryAfterMs: args.retryAfterMs,
+    now: Date.now(),
+  });
+  if (wait === null) return 'spent';
   const gen = args.gen + 1;
-  const wait =
-    rateLimitWaitMs(deferrals, args.retryAfterMs) +
-    inboundJitterMs(row.emailId, `defer:${deferrals}`);
   await ctx.db.patch(row._id, {
     attempts: Math.max(0, row.attempts - 1),
     deferrals: deferrals + 1,

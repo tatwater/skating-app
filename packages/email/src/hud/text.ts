@@ -44,7 +44,8 @@ function block(b: HudBlock): string {
       return b.label ? `${b.label.toUpperCase()}\n${body}` : body;
     }
     case 'code':
-      return b.digits.split('').join(' ');
+      // Unbroken, as the HTML draws it: a mail program offers to copy a code only as one run.
+      return b.digits;
     case 'button':
     case 'link':
       return `${b.label}: ${b.href}`;

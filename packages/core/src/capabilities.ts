@@ -204,7 +204,7 @@ export const CAPABILITIES = {
   ),
   'machinery.notifications': write(
     'admin',
-    "Send a test push and email to your own phones and address, from Notifications (B01-8g-2): a real send, so only the presser's own devices.",
+    "Send a test push and email to your own phones and address, from Notifications (B01-8g-2): a real send, so only the presser's own devices. Add and change the skating groups, and delete the group archive's messages from one address (B08-3a).",
   ),
   'machinery.rollovers': write(
     'admin',

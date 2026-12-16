@@ -39,7 +39,7 @@ export const NONE_THIS_WEEK = 'none this week';
 export const NONE_DUE = 'none due';
 /** What a sweep has waiting (*2 waiting*, *100+ waiting*). */
 export const waiting = (n: string) => `${n} waiting`;
-/** The notifications purge outside July: it only has work the month the season turns over. */
+/** The notifications purge and the group archive's clear outside July: they only have work the month the season turns over. */
 export const IDLE_UNTIL_JULY = 'idle until July';
 /** What the OAuth prune clears, since its name doesn't say. */
 export const OAUTH_WHAT = 'Strava and Google Photos sign-in handshakes';
@@ -76,6 +76,8 @@ export const SCHEDULE_ONLY_REASON: Readonly<Record<RetentionJob, string>> = {
   // and a kept image whose message is gone (a deleter that skipped its images) let go, file and row.
   'sweep email images':
     'It deletes, for good, any file an emailed image’s run stored before it died, and lists that image as not kept, along with any still waiting a day after its email. It also deletes any kept image whose email is already gone. It runs every night, and tries again on any file it couldn’t delete.',
+  'clear group archive':
+    'It deletes last season’s archived group mail and its daily counts for good, and there’s nothing for it to do until July.',
   'expire bounties':
     'It closes bounties nobody answered in time, and a closed bounty stays closed. It runs again within six hours.',
   'expire access alerts':
@@ -110,6 +112,8 @@ export const COUNT_LABEL: Readonly<Record<string, string>> = {
   seasonExpired: 'Season ended',
   // Sealed deletion records past their 30 days, deleted by finalize's own tick.
   pruned: 'Records',
+  // The group archive's days counted, cleared with its mail each July.
+  counters: 'Day counts',
   passes: 'Passes',
 };
 

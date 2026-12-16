@@ -4,9 +4,10 @@
  * mail — so it can also send, delete domains and make more keys. The sending key stays sending-only,
  * and this key is fenced to the one module that fetches a received email:
  * `packages/convex/convex/lib/resendInbound.ts`. Its callers import its fetches and never name the
- * key: the inbound ingest (`supportInbound.ts`, `lib/supportInbound.ts`) and, since the
- * lane-neutral pass, the image keep run in Convex's Node.js runtime (`emailImagesKeep.ts`, a
- * `"use node"` file) — all in the scan below, so a Node file that reads the variable itself fails
+ * key: support's inbound ingest (`supportInbound.ts`, `lib/supportInbound.ts`), the group
+ * archive's ingest (`groupMail.ts`, B08-3a, which calls `fetchReceivedEmail` like support's) and,
+ * since the lane-neutral pass, the image keep run in Convex's Node.js runtime (`emailImagesKeep.ts`,
+ * a `"use node"` file) — all in the scan below, so a Node file that reads the variable itself fails
  * here like any other. This test fails when:
  *
  * 1. **any other tracked file mentions the name** — code, JSON, YAML, `eas.json`, `vercel.json`,

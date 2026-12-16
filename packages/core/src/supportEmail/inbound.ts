@@ -143,6 +143,32 @@ export function rateLimitWaitMs(deferrals: number, retryAfterMs: number | null):
 }
 
 /**
+ * **Whether a rate-limited fetch is put off, and for how long** (pure): `null` when it can't be —
+ * past {@link INBOUND_RATE_LIMIT_DEADLINE_MS} from the email's arrival, or after
+ * {@link INBOUND_RATE_LIMIT_RESCHEDULES} put-offs, a rate-limited answer is an ordinary failed try —
+ * else the wait: {@link rateLimitWaitMs} plus the email's own jitter for this put-off. One rule for
+ * every inbox that fetches received mail (support's ledger and the group archive, B08-3a).
+ */
+export function rateLimitDeferral(args: {
+  emailId: string;
+  receivedAt: number;
+  deferrals: number;
+  retryAfterMs: number | null;
+  now: number;
+}): number | null {
+  if (
+    args.now >= args.receivedAt + INBOUND_RATE_LIMIT_DEADLINE_MS ||
+    args.deferrals >= INBOUND_RATE_LIMIT_RESCHEDULES
+  ) {
+    return null;
+  }
+  return (
+    rateLimitWaitMs(args.deferrals, args.retryAfterMs) +
+    inboundJitterMs(args.emailId, `defer:${args.deferrals}`)
+  );
+}
+
+/**
  * **One email's jitter for one wait** (pure, deterministic): a whole number of milliseconds in
  * `[0, INBOUND_RETRY_JITTER_MS)` from the email's id and which wait it is (`salt`), by FNV-1a. A
  * mutation must give the same answer when it is retried, so this is derived from the row rather than
@@ -217,16 +243,26 @@ export function inboundBody(parts: { text?: unknown; html?: unknown }): {
   body: string;
   cut: boolean;
 } {
-  const text = typeof parts?.text === 'string' ? cleanBodyText(parts.text).trim() : '';
-  let raw = text;
-  let stopped = false;
-  if (text === '' && typeof parts?.html === 'string') {
-    const converted = emailTextWithin(parts.html, INBOUND_HTML_TEXT_LIMIT);
-    raw = converted.text.trim();
-    stopped = converted.stopped;
-  }
+  const { text: raw, stopped } = emailBodyText(parts, INBOUND_HTML_TEXT_LIMIT);
   const { body, cut } = cutEmailBody(raw, MAX_INBOUND_BODY_LENGTH);
   return { body: cut ? body.trimEnd() : body, cut: cut || stopped };
+}
+
+/**
+ * **An email's body as text, before any cap** (the reading {@link inboundBody} and the group archive
+ * share): its plain `text` when that holds anything but whitespace, else its `html` turned to text
+ * within `htmlLimit` UTF-16 units of built text ({@link emailTextWithin}; `stopped` when it stopped
+ * there). Either takes the body's one cleaning step ({@link cleanBodyText}), and is trimmed. HTML
+ * itself goes no further. Never throws.
+ */
+export function emailBodyText(
+  parts: { text?: unknown; html?: unknown },
+  htmlLimit: number,
+): { text: string; stopped: boolean } {
+  const text = typeof parts?.text === 'string' ? cleanBodyText(parts.text).trim() : '';
+  if (text !== '' || typeof parts?.html !== 'string') return { text, stopped: false };
+  const converted = emailTextWithin(parts.html, htmlLimit);
+  return { text: converted.text.trim(), stopped: converted.stopped };
 }
 
 /**

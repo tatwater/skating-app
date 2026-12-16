@@ -11,6 +11,7 @@ import {
   WINDY_ZOOM,
   windyUrl,
 } from './referenceLinks';
+import { SKATING_GROUPS } from './skatingGroups';
 
 /** A fixed clock, so the Copernicus window's shape can be asserted without re-dating the test. */
 const NOW = Date.parse('2026-01-15T12:00:00.000Z');
@@ -75,9 +76,26 @@ describe('communityFor / communityUrl', () => {
   });
 
   it('links a Facebook group’s front page, never its unstable in-group search', () => {
-    const url = communityUrl({ name: 'Sebago Lake', states: ['ME'] });
-    expect(url).toBe('https://www.facebook.com/groups/maineandnhskatingandicereport');
-    expect(url).not.toContain('Sebago');
+    const url = communityUrl({ name: 'Wachusett Reservoir', states: ['MA'] });
+    expect(url).toBe('https://www.facebook.com/groups/newenglandnordicskaters');
+    expect(url).not.toContain('Wachusett');
+  });
+
+  it('searches Maine’s Google Group, the one its posts go to (D452)', () => {
+    expect(communityUrl({ name: 'Sebago Lake', states: ['ME'] })).toBe(
+      'https://groups.google.com/g/menordicskating/search?q=Sebago%20Lake',
+    );
+  });
+
+  it('points every state with a skating group at that group, so a link and a share agree', () => {
+    for (const group of SKATING_GROUPS) {
+      for (const state of group.states) {
+        expect(communityFor({ states: [state] })).toMatchObject({
+          label: group.name,
+          groupSlug: group.slug,
+        });
+      }
+    }
   });
 
   it('gives an unnamed body the group front page rather than nothing', () => {

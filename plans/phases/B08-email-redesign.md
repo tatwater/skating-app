@@ -7,7 +7,8 @@ nearby; and a skater can share a report to their state's Google Group.*
 > **Status:** in progress, 2026-12-14. The designs are final in the Paper file *Gli · Emails*
 > (pages *HUD direction*, *Group post*, *Sign-in codes*, *Notifications*, *From Gli Support* and
 > *Staff*; the pre-HUD pages below the divider are archive only). §1 records the founder's rulings
-> from the design rounds of 2026-12-09 to 2026-12-14. D442–D448 are minted here.
+> from the design rounds of 2026-12-09 to 2026-12-14, and the B08-3 rulings of 2026-12-15 and
+> 2026-12-16. D442–D448, D451 and D452 are minted here.
 
 Sources read: `CLAUDE.md`, `plans/README.md`, the roadmap's template and its deferred register,
 `backlog/email-group-bridge.md`, phases B06 and B07, `04-integrations.md` § Forum / Facebook
@@ -43,6 +44,27 @@ dev Clerk instance's template list was read through its API on 2026-12-14.
 - **Gli keeps every message the groups send it** (D447): admins only, used by no feature, cleared at
   each July switchover, and not named in the privacy notice while nothing uses it.
 
+The B08-3 rulings (2026-12-15 and 2026-12-16):
+
+- **The whole post is shared** (D451), every report in it, to every group whose states hold one of
+  its lakes: the union ("Share to 2 groups"). Sharing is offered on the skater's own post and in the
+  New Report sheet's footer ("Also share to NHNordicSkating", unticked every time, per report tab; the
+  button becomes "Post and share"). The designs are the Paper file *Gli · Web app · Review 3*, page
+  *Sharing to groups*, boards 9.1–9.8.
+- **A flag inside the 10-minute window cancels the share** (D451); the skater sees that it couldn't
+  be shared, with no reason.
+- **The group email carries** the skate's date and time, a caution line, and only the report's own
+  hazards (D451).
+- **The skater's group reply address is added to Clerk** as a secondary email (D451).
+- **Gli's member address is `gli@post.skate.report`** (D452). It joins all four groups and sends the
+  group posts.
+- **The Adirondacks group covers all of New York; Maine's group is the Google Group
+  `menordicskating@googlegroups.com`** (D452); the reference links follow it.
+- **The archive starts on dev now, with the real groups** (D452).
+- **The sign-in code is one box**: its six digits one unbroken run, unbroken in the plain text too,
+  and never in the subject or the preview.
+- **Two PRs**: B08-3a (the groups, the archive, the code box), then B08-3b (sharing).
+
 ## §2 — The library
 
 `packages/email` becomes the only place an email's markup lives. It has one layout and a set of
@@ -53,7 +75,7 @@ blocks, and every sender passes data, never HTML:
   MESSAGE row. A `tone` of `ice` or `safety` colors the brackets, the dot and the rule segment.
   A `light` variant for the group post drops the brackets, the REF and END OF MESSAGE.
 - **Blocks.** A lede, label-and-value rows, a quote block (a person's words, escaped, never
-  formatted), a code display (digits in cells), a button with the mono arrow, a caution line, a
+  formatted), a code display (one box, the digits one unbroken run), a button with the mono arrow, a caution line, a
   table (the season emails' lake lists), a report preview, and a list.
 - **Dark mode.** A `prefers-color-scheme: dark` stylesheet with `color-scheme` meta. Apple Mail and
   iOS honor it; Gmail applies its own inversion, so the light colors are chosen to survive it.
@@ -138,10 +160,13 @@ reuses the digest's, so it stays bounded the same way.
 ## §8 — Sharing a report to a group (D442, D446)
 
 - **Groups** are a small staff-edited list: name, address, states, and a dev-test flag. All four
-  groups are entered at launch.
+  groups are entered at launch, from core's one list (`SKATING_GROUPS`, D452), which the lake page's
+  community link reads too. Staff add and change them on Machinery › Notifications › Groups
+  (B08-3a).
 - **The group address** is a profile setting, defaulted to the Gli sign-up email, changeable to an
   address confirmed with a code. The first share to a group shows it, filled in, with a link to it.
-- **The share step** lists the groups for the lake's states; none, no share option.
+- **The share step** lists the groups for the post's lakes' states, the union (D451); none, no share
+  option. It's offered on the skater's own post and in the New Report sheet's footer.
 - **The undo window.** A share waits 10 minutes; the skater can cancel; a report flagged, removed or
   edited in that time doesn't go as it was (an edit sends the edited version).
 - **Limits.** Not suspended or banned, at most 3 group posts a day, own reports only, and a
@@ -155,15 +180,16 @@ reuses the digest's, so it stays bounded the same way.
 
 ## §9 — The group archive (D447)
 
-Gli's member address receives everything each group sends. Inbound mail to `post.` is stored
-whole (sender, subject, headers, text), admins only, read by no feature, and deleted at the July
-switchover. A count per group per day shows on Machinery › Notifications so the address can be seen
-working. A request to delete someone's messages is honored by address.
+Gli's member address (`gli@post.skate.report`, D452) receives everything each group sends. Inbound
+mail to it is stored (sender, subject, the threading and list headers, text), admins only, read by
+no feature, and deleted at the July switchover. A count per group per day shows on Machinery ›
+Notifications so the address can be seen working. A request to delete someone's messages is honored
+by address. Built in B08-3a; §16 has what it stores and how.
 
 ## §10 — Owed by the founder
 
-- Gli's member address joined to each of the four groups, and each group's posting address.
-- The test groups for dev.
+- Gli's member address joined to each of the four groups.
+- After B08-3a deploys to dev: `GROUP_MEMBER_EMAIL`, the seed and the two test groups (§16).
 - Clerk's per-template switches on dev once the second-account proof passes: the founder's test
   account of 2026-12-15 ran before the router was deployed, so the proof is the next sign-in on dev,
   which now gets both Clerk's email and ours.
@@ -184,7 +210,8 @@ working. A request to delete someone's messages is honored by address.
 1. **B08-1** — the library, the send log and REF, the dev step, and every existing sender moved
    (§2–§5), plus the plan commits that ride with it.
 2. **B08-2** — sign-in and account emails (§6) and bounties nearby (§7).
-3. **B08-3** — the group bridge and its archive (§8, §9).
+3. **B08-3a** — the groups list, the archive (§9) and the sign-in code box; then **B08-3b** — sharing
+   (§8). Two PRs (D452).
 
 Each is expected under the 5,000-line guide.
 
@@ -296,3 +323,80 @@ prod at the cutover. Every step can be undone, and nothing here runs until the p
    Whether these switches need Clerk Pro is unconfirmed (B07 §10).
 5. **Switching back:** turn "Delivered by Clerk" on again for each template, then unset
    `AUTH_FROM_EMAIL` so a skater doesn't get two. A code already sent stays valid either way.
+
+## §16 — What B08-3a found
+
+- **What a message keeps.** Its Resend email id, when it came, whether it is stored, still being
+  fetched or failed, its group and how it matched, the `From` address and name, the original
+  sender's address (Google's `X-Original-Sender`, else `From`), the subject (998 characters at
+  most), the text (the plain part, else the HTML read down to text; 64 KiB of UTF-8 at most, marked
+  when cut), and seven headers: `List-Id`, `Message-ID`, `In-Reply-To`, `References` (4,096 at most),
+  `Date`, `Sender` and `X-Original-Sender` (998 each). Never the HTML, an attachment or any other
+  header. A row at every cap is about 100 KB; the store, a deletion page and a clear page of such rows
+  pass the harness's limits (`groupMail.test.ts`). An answer too large for the fetch keeps the
+  metadata only, marked so.
+- **Google rewrites `From`.** A group's message arrives "'Pat Skater' via VTNordicskating
+  <vtnordicskating@googlegroups.com>"; the poster's own address is only in `X-Original-Sender`. So a
+  deletion by address matches the original sender, folded the way sign-in folds an inbox (a `+tag`
+  and Gmail's dots don't hide one). A group's own address deletes only the mail Google sent as the
+  group (its notices), never a member's post: a message still being fetched (its sender reads as the
+  group's until then) is never touched by a deletion pass.
+- **Matching** is by `List-Id` (`<slug.googlegroups.com>` against each group's address), else a group
+  address among the recipients, else none: an unmatched message is kept and counted under
+  *Unmatched*. The day's count is taken when the webhook arrives, by recipient, and moves if the
+  fetched `List-Id` names another group. Every group matches, test groups and ones turned off alike.
+- **Limits.** At most 300 messages a UTC day for each group, and 300 for the unmatched mail, so one
+  noisy group can't use up the others' room. Past its group's cap a message is counted *past 300 a
+  day* and kept by its Resend id alone (no sender, no words), so a redelivery is still a duplicate,
+  even after midnight; it is never fetched. The cap is spent when the webhook lets a message in and
+  is never given back: a cross-post whose fetched `List-Id` moves it to another group moves the count
+  the tab shows, but the group it left stays as full as it was, and when the group it moves to is
+  already at its cap that day the message is kept by its id alone, counted past that group's cap,
+  its words dropped. A fetch is tried three times, at support's spacing, then
+  the message is kept as failed and counted *not fetched*; with no inbound key it fails at once. A
+  fetch Resend rate-limits is put off by support's rule and doesn't spend a try: Resend's
+  `Retry-After` or the backoff, whichever is longer, never past six hours from the email's arrival or
+  24 put-offs, after which it counts as an ordinary try. Each email received is one call on the Cost
+  Ledger's Resend row, capped mail included, and an email filed by both support and the archive is
+  counted once. Logs carry outcomes only, never an address, name or subject.
+- **Routing.** Mail addressed exactly to `GROUP_MEMBER_EMAIL` (in `to`, `cc` or `received_for`; no
+  tag, no other address at the domain) is archived; unset, nothing is, and the log says so.
+  `received_for` (the envelope's recipients) is read on its own, so a message with a hundred `to` and
+  `cc` values can't crowd the member address out. Support's routing is unchanged, and an email to
+  both addresses is filed by each. The two run independently: one that fails doesn't keep the other
+  from filing, and either failing answers 500 so Resend sends the webhook again, which the one that
+  filed answers as a duplicate.
+- **Deleting by address** deletes a page in the press and continues on its own, one page each run;
+  its record counts what went, and the tab reads it live. What it deletes stays as a tombstone (the
+  Resend id and the time it came, nothing else), so a webhook Resend sends again is a duplicate and
+  never brings the message back, counts it or fetches it; nothing shows or counts tombstones. It
+  takes stored messages, and messages kept as not fetched only when they hold nothing but their
+  `From` (all a failed fetch ever keeps); one holding more whose original sender was never read is
+  left to the July clear. The audit row is on the admin's own record
+  and names no address. The day counts are left as they were. A message still being fetched when the
+  deletion starts can't be matched yet (its sender is the group until the fetch reads
+  `X-Original-Sender`), so the deletion then waits: while any message that arrived before it is still
+  being fetched, it looks again every five minutes, and the tab says *waiting for N messages still
+  coming in*; once none are, it makes one last pass and is done. The address is never stored, only
+  carried in the scheduled steps. A message pending past its longest possible life (its jobs lost) is
+  not waited on.
+- **The July clear** is the Retention cron *clear group archive*, daily at 06:05 UTC: on the first
+  run after July 1 (D63's boundary) it deletes every message from before it (the capped ones' ids
+  and the tombstones too), then the day counts and deletion records, a page a run. Health now counts 56 crons.
+- **The groups list** has no delete: a group is turned off instead. It holds at most 25 groups; the
+  seed keeps to that too, and reports any group it had no room for. The Maine group's display name,
+  *MENordicSkating*, was a guess; staff can change it on the Groups tab.
+- **The sign-in code** is one box with the six digits as one run, in the HTML and the plain text.
+
+**On dev, once B08-3a is deployed** (the founder's deploy; each line pasted alone):
+
+```
+pnpm convex-dev env set GROUP_MEMBER_EMAIL gli@post.skate.report
+pnpm --filter @skating/convex exec convex run machineryGroups:seed
+pnpm --filter @skating/convex exec convex run machineryGroups:addGroup '{"name":"Gli test group 1","address":"gli-test-group-1@googlegroups.com","states":["VT"]}'
+pnpm --filter @skating/convex exec convex run machineryGroups:addGroup '{"name":"Gli test group 2","address":"gli-test-group-2@googlegroups.com","states":["NH"]}'
+```
+
+`seed` adds only the groups not there yet, and `addGroup` keeps an address it already has, so each
+can be run again. A group added by `addGroup` is a test group unless `"test": false`. Test group 1 is Vermont's and
+test group 2 New Hampshire's; any admin can change a group's states on the Groups tab.
