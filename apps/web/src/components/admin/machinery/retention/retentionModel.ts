@@ -79,7 +79,7 @@ export const RUN_COLUMNS: Readonly<Record<RetentionJob, readonly string[]>> = {
   'purge support email ledger': ['deleted', 'passes'],
   'sweep email images': ['reconciled', 'gaveUp', 'deleted', 'failed', 'leftBehind', 'passes'],
   'clear group archive': ['deleted', 'counters', 'passes'],
-  'clear old support conversations': ['erased', 'held', 'passes'],
+  'clear old support conversations': ['erased', 'held', 'finished', 'passes'],
   'expire bounties': ['expired', 'passes'],
   'expire access alerts': ['expired', 'seasonExpired', 'passes'],
 };

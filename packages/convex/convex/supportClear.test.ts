@@ -328,6 +328,54 @@ describe('the July clear of support conversations (D434)', () => {
     expect((await left(t)).tickets).toEqual([id]);
   });
 
+  test('an Erase that stopped part-way is finished first, then the July work follows in a continuation', async () => {
+    vi.useFakeTimers();
+    try {
+      const t = convexTest(schema, modules);
+      // Marked by a press two hours before the run, its Inbox item already left: its chain died.
+      const stray = await t.run((ctx) =>
+        ctx.db.insert('supportTickets', {
+          category: 'bug',
+          body: 'Please erase this',
+          status: 'open',
+          createdAt: JULY - DAY,
+          erasingAt: JULY - 2 * 60 * 60 * 1000,
+        }),
+      );
+      await answerWithImages(t, stray, 2, 600);
+      await ledger(t, stray, 0);
+      // Marked by a press minutes ago: a chain that may still be running, left alone.
+      const running = await t.run((ctx) =>
+        ctx.db.insert('supportTickets', {
+          category: 'bug',
+          body: 'Me too',
+          status: 'open',
+          createdAt: JULY - DAY,
+          erasingAt: JULY - 60_000,
+        }),
+      );
+      const old = await ticket(t, OLD);
+      const open = await ticket(t, null);
+      const tick = await t.mutation(internal.supportClear.clear, { now: JULY });
+      expect(tick).toMatchObject({ finished: 1, erased: 0, truncated: true });
+      expect((await left(t)).tickets.sort()).toEqual([running, old, open].sort());
+      await t.finishAllScheduledFunctions(vi.runAllTimers);
+      const end = await left(t);
+      expect(end.tickets.sort()).toEqual([running, open].sort());
+      expect(end).toMatchObject({ messages: 0, ledger: 0, files: 0, members: [open] });
+      expect(end.totals).toEqual({ bytes: 0, count: 0 });
+      // The continuation's July pass went to the tick's run.
+      const runs = await t.run(async (ctx) =>
+        (await ctx.db.query('cronRuns').collect()).filter((r) => r.job === CLEAR_SUPPORT_JOB),
+      );
+      expect(runs.map((r) => r.counts)).toEqual([
+        expect.objectContaining({ erased: 1, finished: 0, passes: 1 }),
+      ]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   test('the cron and its continuations: the tick reports its pass, the chain finishes the rest', async () => {
     vi.useFakeTimers();
     try {
@@ -343,7 +391,12 @@ describe('the July clear of support conversations (D434)', () => {
       );
       await t.finishAllScheduledFunctions(vi.runAllTimers);
       expect((await left(t)).tickets).toEqual([]);
-      expect(RETENTION_COUNTS[CLEAR_SUPPORT_JOB].keys).toEqual(['erased', 'held', 'passes']);
+      expect(RETENTION_COUNTS[CLEAR_SUPPORT_JOB].keys).toEqual([
+        'erased',
+        'held',
+        'finished',
+        'passes',
+      ]);
     } finally {
       vi.useRealTimers();
     }

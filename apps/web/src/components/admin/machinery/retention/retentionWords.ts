@@ -121,6 +121,8 @@ export const COUNT_LABEL: Readonly<Record<string, string>> = {
   erased: 'Erased',
   // Appeals still standing, kept out of the July clear.
   held: 'Held (appeals)',
+  // Conversations an admin's Erase left part-way, finished by the support clear's daily run.
+  finished: 'Finished erases',
   passes: 'Passes',
 };
 

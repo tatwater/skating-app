@@ -12,7 +12,7 @@ import {
 import type { ConvexError } from 'convex/values';
 import { convexTest } from 'convex-test';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
-import { api } from './_generated/api';
+import { api, internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
 import { countKept, imageTotals } from './lib/emailImageTotals';
 import { fileMember, readCount, SUPPORT_WAITING_KEY, ticketSource } from './lib/inboxItems';
@@ -24,6 +24,7 @@ import { SUPPORT_REASONS, TICKET_GONE_REFUSAL } from './lib/supportThread';
 import { undoState } from './lib/undo';
 import { UNDO_POLICY } from './lib/undoPolicy';
 import schema from './schema';
+import { CLEAR_SUPPORT_JOB, ERASE_STRAY_AFTER_MS } from './supportClear';
 
 const modules = import.meta.glob('./**/*.*s');
 
@@ -579,5 +580,170 @@ describe('an admin’s Erase of a support conversation', () => {
       waiting: 0,
     });
     expect(plain).toBeDefined();
+  });
+
+  test('the press’s own chain drains an erase of several passes, each scheduling the next', async () => {
+    const w = await world();
+    const id = await w.emailed();
+    await w.t.run(async (ctx) => {
+      for (let i = 0; i < 80; i++) {
+        await ctx.db.insert('supportMessages', {
+          ticketId: id,
+          kind: 'inbound',
+          body: heavy(MAX_INBOUND_BODY_LENGTH),
+          createdAt: NOW - DAY + i,
+          fromEmail: PAT,
+        });
+      }
+    });
+    await w.answer(id, 2, 321);
+    await w.ledger(PAT, id);
+    await w.ledger(PAT);
+    const other = await w.ticket();
+    await w.admin.as.mutation(api.supportErase.erase, { ticketId: id });
+    let passes = 0;
+    await w.t.finishAllScheduledFunctions(() => {
+      passes++;
+      vi.runAllTimers();
+    });
+    expect(passes).toBeGreaterThan(1);
+    expect(await w.left()).toMatchObject({
+      tickets: [other],
+      messages: 0,
+      ledger: [],
+      images: 0,
+      files: 0,
+      members: [other],
+      totals: { bytes: 0, count: 0 },
+      open: 1,
+      waiting: 1,
+    });
+  });
+
+  test('a chain that dies after its first pass: mail aimed at it joins nothing, and the daily clear finishes it', async () => {
+    const w = await world();
+    const TOKEN = 'b'.repeat(26);
+    const a = await w.emailed({ status: 'resolved', resolvedAt: NOW - 1000, threadToken: TOKEN });
+    await w.t.run(async (ctx) => {
+      for (let i = 0; i < 60; i++) {
+        await ctx.db.insert('supportMessages', {
+          ticketId: a,
+          kind: 'inbound',
+          body: heavy(MAX_INBOUND_BODY_LENGTH),
+          createdAt: NOW - DAY + i,
+          fromEmail: PAT,
+        });
+      }
+    });
+    await w.answer(a, 2, 300);
+    await w.ledger(PAT, a);
+    const b = await w.emailed();
+    await w.answer(b, 1, 40);
+    await w.ledger(PAT);
+    const other = await w.ticket();
+    expect(await w.left()).toMatchObject({ open: 2, waiting: 2, totals: { bytes: 640, count: 3 } });
+
+    await w.admin.as.mutation(api.supportErase.erase, { ticketId: a });
+    const pressed = (await w.t.run((ctx) => ctx.db.get(a))) as Doc<'supportTickets'>;
+    // Its chain dies after the first pass: the scheduled pass canceled, one pass run by hand.
+    await w.t.run(async (ctx) => {
+      for (const job of await ctx.db.system.query('_scheduled_functions').collect()) {
+        if (job.state.kind === 'pending') await ctx.scheduler.cancel(job._id);
+      }
+    });
+    const set = eraseSetOf(pressed, pressed.erasingAt as number);
+    expect(await w.t.run((ctx) => eraseSetPass(ctx, set))).toMatchObject({ more: true });
+    await w.drain();
+    const stranded = await w.left();
+    expect(stranded.tickets.sort()).toEqual([a, b, other].sort());
+    expect(stranded).toMatchObject({ members: [other], open: 1, waiting: 1 });
+
+    // Mail arrives for it: a bounce and a person's answer, both by its token.
+    vi.setSystemTime(NOW + 10 * 60_000);
+    const mail = (emailId: string, cls: 'person' | 'bounce') =>
+      w.t
+        .run(async (ctx) =>
+          ctx.db.insert('supportInbound', {
+            emailId,
+            receivedAt: Date.now(),
+            fromEmail: PAT,
+            token: TOKEN,
+            outcome: 'pending',
+            accepted: true,
+            attempts: 1,
+          }),
+        )
+        .then((inboundId) =>
+          w.t.mutation(internal.supportInbound.file, {
+            inboundId,
+            fetched: {
+              kind: 'email',
+              body: 'Did this reach you?',
+              bodyCut: false,
+              fromName: null,
+              subject: null,
+              emailAuth: 'pass',
+              class: cls,
+              inReplyTo: [],
+              references: [],
+              messageId: `<${emailId}@example.test>`,
+              attachments: [],
+            },
+          }),
+        );
+    expect(await mail('em_bounce', 'bounce')).toEqual({ outcome: 'dropped', dropWhy: 'automated' });
+    const answered = await mail('em_person', 'person');
+    expect(answered.outcome).toBe('ticket');
+    const fresh = await w.t.run(async (ctx) =>
+      (await ctx.db.query('supportTickets').collect()).find((r) => ![a, b, other].includes(r._id)),
+    );
+    expect(fresh).toMatchObject({ strayToken: true, status: 'open', fromEmail: PAT });
+    const freshId = fresh?._id as Id<'supportTickets'>;
+    // Nothing joined or reopened the one being erased: still resolved, still out of every list.
+    expect((await w.t.run((ctx) => ctx.db.get(a)))?.status).toBe('resolved');
+    expect((await w.left()).members.sort()).toEqual([other, freshId].sort());
+
+    // Within the hour, the daily clear leaves a chain that may still be running alone.
+    const beforeEarly = await w.left();
+    const early = await w.t.mutation(internal.supportClear.clear, {});
+    expect(early).toMatchObject({ finished: 0, truncated: false });
+    expect(await w.left()).toEqual(beforeEarly);
+
+    // An hour on, the daily clear finishes it: both tickets the press marked, the counts unmoved.
+    vi.setSystemTime((pressed.erasingAt as number) + ERASE_STRAY_AFTER_MS + 1);
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const tick = await w.t.mutation(internal.supportClear.clear, {});
+    await w.drain();
+    const run = await w.t.run(async (ctx) =>
+      (await ctx.db.query('cronRuns').collect()).filter((r) => r.job === CLEAR_SUPPORT_JOB),
+    );
+    const finished =
+      ('cronReport' in tick ? (tick.cronReport.counts?.finished ?? 0) : 0) +
+      run.reduce(
+        (n, r) => n + ((r.counts as Record<string, number> | undefined)?.finished ?? 0),
+        0,
+      );
+    expect(finished).toBe(2);
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('whose Erase stopped part-way'));
+    warn.mockRestore();
+    const after = await w.left();
+    expect(after.tickets.sort()).toEqual([other, freshId].sort());
+    expect(after.members.sort()).toEqual([other, freshId].sort());
+    expect(after).toMatchObject({
+      // The fresh ticket's opening message, and nothing of the two erased.
+      messages: 1,
+      images: 0,
+      files: 0,
+      totals: { bytes: 0, count: 0 },
+      open: 2,
+      waiting: 2,
+      openItems: 2,
+      waitingItems: 2,
+    });
+    // The address's ledger row that never became a ticket waits for the 30-day purge; the two new
+    // emails' rows stand.
+    expect(after.ledger).toEqual([PAT, PAT, PAT]);
+    // A run with nothing marked finishes nothing.
+    expect(await w.t.mutation(internal.supportClear.clear, {})).toMatchObject({ finished: 0 });
   });
 });
