@@ -11,7 +11,7 @@ export {
   type ReceivedAttachment,
 } from './attachments';
 export { cleanBodyText } from './bodyText';
-export { cutUnits } from './cut';
+export { cutUnits, cutUtf8 } from './cut';
 export { emailText } from './emailText';
 export {
   cleanHeaderText,
@@ -36,6 +36,7 @@ export {
   SUPPORT_ROOM_PROMPT,
 } from './images';
 export {
+  emailBodyText,
   holdWaitMs,
   INBOUND_ACCEPTED_PER_DAY,
   INBOUND_ATTACHMENTS_ONLY_BODY,
@@ -70,10 +71,12 @@ export { type InboundClass, inboundClass } from './inboundClass';
 export { isSupportRecipient, type ReplyThreading, replyThreading } from './outbound';
 export { cutEmailBody, splitQuoted } from './quoted';
 export {
+  addressedTo,
   type InboundRoute,
   inboundRoute,
   isThreadToken,
   mintThreadToken,
+  recipientAddresses,
   replyAddressFor,
 } from './routing';
 export {

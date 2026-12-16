@@ -217,16 +217,26 @@ export function inboundBody(parts: { text?: unknown; html?: unknown }): {
   body: string;
   cut: boolean;
 } {
-  const text = typeof parts?.text === 'string' ? cleanBodyText(parts.text).trim() : '';
-  let raw = text;
-  let stopped = false;
-  if (text === '' && typeof parts?.html === 'string') {
-    const converted = emailTextWithin(parts.html, INBOUND_HTML_TEXT_LIMIT);
-    raw = converted.text.trim();
-    stopped = converted.stopped;
-  }
+  const { text: raw, stopped } = emailBodyText(parts, INBOUND_HTML_TEXT_LIMIT);
   const { body, cut } = cutEmailBody(raw, MAX_INBOUND_BODY_LENGTH);
   return { body: cut ? body.trimEnd() : body, cut: cut || stopped };
+}
+
+/**
+ * **An email's body as text, before any cap** (the reading {@link inboundBody} and the group archive
+ * share): its plain `text` when that holds anything but whitespace, else its `html` turned to text
+ * within `htmlLimit` UTF-16 units of built text ({@link emailTextWithin}; `stopped` when it stopped
+ * there). Either takes the body's one cleaning step ({@link cleanBodyText}), and is trimmed. HTML
+ * itself goes no further. Never throws.
+ */
+export function emailBodyText(
+  parts: { text?: unknown; html?: unknown },
+  htmlLimit: number,
+): { text: string; stopped: boolean } {
+  const text = typeof parts?.text === 'string' ? cleanBodyText(parts.text).trim() : '';
+  if (text !== '' || typeof parts?.html !== 'string') return { text, stopped: false };
+  const converted = emailTextWithin(parts.html, htmlLimit);
+  return { text: converted.text.trim(), stopped: converted.stopped };
 }
 
 /**
