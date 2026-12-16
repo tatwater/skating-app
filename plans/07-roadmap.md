@@ -1016,7 +1016,7 @@ the aerial on any lake and it is there in a second, with the months it was flown
 - **B05-2 scoped** (2026-11-29, the plan's §10.8–§10.21): the console's maps read the archive as one PMTiles source with the date index's credit over the view, the rack's winter row renamed *Winter satellite*, a blank URL hiding the row, and the whole USGS path deleted (~1,700–2,500 lines added, ~4,000 deleted, web only); built and proven on the pilot now, opened at once (the governor, at the integration) and merged once the full archive verifies, with `VITE_NAIP_PMTILES_URL` set on Vercel Production before the merge; the old lake editor loses its aerial (the founder's rule on retiring pages); the July check moves to B05-4; one founder question (F-13, how a date range sits under the switch). **Built and integrated** (2026-11-29, X, N and D, independently reviewed; merged with #210): the date line always one line under the switch (the founder's amended F-13), the rack 10.5rem only while it holds *Winter satellite* or *Summer aerial* (the governor), the USGS path deleted with a guard; D367–D368 minted (proposed as D366–D367)
 
 ## Phase B06 — One support lane: email in, replies threaded, and a Feedback button
-🟡 **In progress** 2026-12-14 · [plan](./phases/B06-support-email-and-feedback.md) · D428 D429 D430 D431 D432 D433 D434 D435 D436 D437 D438 D439 D440 D441 D449 D450
+🟡 **In progress** 2026-12-14 · [plan](./phases/B06-support-email-and-feedback.md) · D428 D429 D430 D431 D432 D433 D434 D435 D436 D437 D438 D439 D440 D441 D449 D450 D453 D454 D455
 
 Every way of reaching the people who run Gli lands in the Inbox's Support lane, so no question sits
 in a personal mailbox. Email to the support address arrives through Resend Inbound as a signed
@@ -1035,16 +1035,21 @@ any staff member answers from one place.*
 - ⚪ **A failed staff broadcast loses that day's image alert** — the throttle is spent in the transaction that schedules the send, so a send that fails stays quiet until the next day; true of all four image alerts, and worth a retry only if a lost alert is ever seen
 - ⚪ **The console images' smaller limits** — the together-budget is per message rather than per page; turning an image draws it about three times but counts it once; the stored size is trusted (the decoded size is never compared); a device that sends key repeats without `repeat` can step twice; four `TicketImages` stories fail in Firefox and WebKit, where CI runs Chromium only
 - ⚪ **Two flaky stories** — `kit/lanes.stories.tsx` (*Done*, *Pass Done At Bottom*) and `skater/lake/WeatherAccess.stories.tsx` (*Weather*) fail now and then on a cold run and pass on a rerun; not B06's code, recorded so a red run isn't read as this phase's
+- ⚪ **The erase confirm's count is a snapshot** — mail from the address that arrives between the confirm and the press joins the press's set, so the done toast can name more than the confirm did; worth a recount only if an admin is ever surprised by it (D453)
+- ⚪ **A reply claimed before an Erase can't be recalled** — a reply already handed to the provider when the press lands goes out; only one still settling is stopped (D453)
+- ⚪ **Health doesn't flag a stopped erase the daily run finished** — the clear counts it as finished and logs it, and Health stays ok; a stray that finishes means a chain died, which nothing yet surfaces as its own signal (D453)
+- ⚪ **A dead address chain's address isn't recorded** — the daily finish takes only the conversations the press marked; the address's unmarked tail stays as ordinary conversations and its ticketless ledger rows wait for the 30-day purge, until an admin presses again (D453)
+- ⚪ **A bounced reply's row can't say which reply bounced** — the bounce finds its ticket by the shared reply token and our replies don't keep their sent `Message-ID`, so a late bounce of an earlier reply is said against the newer one; recording the id would settle it (D454, and the `email.sent` row above)
+- ⚪ **A bounce from before the stamp has no row line** — tickets bounced before `lastBounceAt` existed say "Replied"; no backfill, since a bounce that old is in its thread (D454)
+- ⚪ **The Retention ruler's support row on a phone** — "Resolved support tickets" overflows the Phone story's row (328 px of 297); "Tickets resolved before 1 June" fits, and the wording is on the founder's list
 
 #### Owed
-- Until the *Erase this conversation* verb exists, the founder erases a no-account conversation on request by hand in the Convex dashboard: the ticket, its messages, its ledger rows and its Inbox item (the plan's §10.3)
 - The inbound webhook endpoint and its secret per deployment, and `SUPPORT_INBOUND_EMAIL` (the plan's §9.3)
 - One real support reply sent end to end (backlog row In1)
 - `supportAccountBackfill:backfill` run on each deployment after B06-4 deploys, and `countUnfinished` checked until it reads `unfinished: 0`
 - `supportWaitingBackfill:backfill` run once on each deployment after the Support lane's waiting count deploys, and `supportWaitingBackfill:countUnfinished` checked until it reads `unfinished: 0` and `countDrift: 0`
-- The privacy notice's changes (the plan's §10.4), landing with the PR that turns email on, final and re-pinned before production receives mail
-- The privacy notice and `docs/account-deletion.md` each say that a staff alert quotes up to 200 characters of a ticket into staff mailboxes, which the July erase and account deletion cannot reach (D441; the plan's §7 and §10), landing with the PR that carries the notice's final words
-- A bounce of a staff reply decided with the founder: it stamps the ticket item's activity but neither makes the ticket read as waiting nor gives its row a line, so it is seen only by opening the ticket (the plan's §12.4, "What the next PRs owe"); no code until then
+- The founder's read of the privacy notice's support paragraphs, landed and re-pinned in B06-7b (the plan's §10.4, "As landed"), before production receives mail
+- The founder's confirmation of the answers B06-7b was built on: what an appeal is (D455), what one Erase takes (D453), when a lifted appeal goes (D434), the notice's three wordings, and the bounce's row line (D454)
 
 ## Phase B07 — The web launch: production, kept apart from dev, without paying twice
 ⚪ **Scoped** 2026-12-13 · [plan](./phases/B07-web-launch.md)
