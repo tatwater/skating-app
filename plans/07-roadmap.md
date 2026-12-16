@@ -1041,6 +1041,7 @@ any staff member answers from one place.*
 - ⚪ **A dead address chain's address isn't recorded** — the daily finish takes only the conversations the press marked; the address's unmarked tail stays as ordinary conversations and its ticketless ledger rows wait for the 30-day purge, until an admin presses again (D453)
 - ⚪ **A bounced reply's row can't say which reply bounced** — the bounce finds its ticket by the shared reply token and our replies don't keep their sent `Message-ID`, so a late bounce of an earlier reply is said against the newer one; recording the id would settle it (D454, and the `email.sent` row above)
 - ⚪ **A bounce from before the stamp has no row line** — tickets bounced before `lastBounceAt` existed say "Replied"; no backfill, since a bounce that old is in its thread (D454)
+- ⚪ **A faster test harness for the Convex shard** — CI stops at about 9.7 minutes (the founder's call, 2026-12-16); speeding up the harness's index reads would bring the Convex shard under its ~8.6-minute floor, and is optional and unscheduled
 - ⚪ **The Retention ruler's support row on a phone** — "Resolved support tickets" overflows the Phone story's row (328 px of 297); "Tickets resolved before 1 June" fits, and the wording is on the founder's list
 
 #### Owed
@@ -1049,7 +1050,7 @@ any staff member answers from one place.*
 - `supportAccountBackfill:backfill` run on each deployment after B06-4 deploys, and `countUnfinished` checked until it reads `unfinished: 0`
 - `supportWaitingBackfill:backfill` run once on each deployment after the Support lane's waiting count deploys, and `supportWaitingBackfill:countUnfinished` checked until it reads `unfinished: 0` and `countDrift: 0`
 - The founder's read of the privacy notice's support paragraphs, landed and re-pinned in B06-7b (the plan's §10.4, "As landed"), before production receives mail
-- The founder's answer to B06-7b's question F: whether the safety staff email names the username or the display name (nothing is built for it; A, B, C, D and E were answered 2026-12-16, B rebuilt to his rule, D453)
+- A legal hold on a support conversation, its own PR after B06-7b (the founder's choice, 2026-12-16): an admin marks a conversation kept for a legal reason, with a note, audit-logged; the July clear skips it, Erase refuses it until the hold is lifted, and it survives the person's account deletion, with the notice saying so (the plan's §12.4, "Coming next")
 
 ## Phase B07 — The web launch: production, kept apart from dev, without paying twice
 ⚪ **Scoped** 2026-12-13 · [plan](./phases/B07-web-launch.md)

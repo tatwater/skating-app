@@ -1042,7 +1042,8 @@ What the plan does about it:
    "by email" (lines that never carry a name or an address), and a quoted excerpt of at most 200
    characters: the person's own words with web links, email addresses and numbers replaced, which may hold a
    name they wrote. **Safety tickets are mailed at once**, to every active moderator and admin as
-   well, under the "From @username" line it has always led with, with the same one-ticket excerpt.
+   well, under the "From {display name}" line it has always led with (corrected 2026-12-16: written
+   "From @username" before; the founder kept the display name, D441), with the same one-ticket excerpt.
    Fake "Test-" people are never mailed (D287); a person's emailed answers do not alert. The alert
    count is bounded by hours and staff, not by tickets, and the excerpts add no read and no email:
    they are cut from rows the email's mutation already holds.
@@ -1221,7 +1222,8 @@ address, but the excerpt is the person's own words and may hold a name they wrot
 has always also led with its filer's username. That copy is outside Gli: the July erase, account deletion and
 an erase on request cannot reach it. The privacy notice (§10.4) and `docs/account-deletion.md`
 (§10.3) say so since B06-7b. (As built, the safety email's line is "From" and the filer's display
-name, not their username; the notice says "your name".)
+name, not their username; the notice says "your name". The founder kept the display name on
+2026-12-16, his answer to question F, and D441 is corrected to say so.)
 
 ### §10.2 — Retention (ruled 2026-12-14, §12.1)
 
@@ -1388,7 +1390,7 @@ words before production. `PRIVACY.md` is the text; what changed from the drafts:
   one; "web links, email addresses and phone numbers taken out", since a street address passes
   through; and that a safety message from the app also gives the filer's name.
 - *Two practice sentences* ("We may reply to that address first to check it's yours"; "ask and we'll
-  send a copy") are the founder's promises to keep or cut, and are with him as a question.
+  send a copy") were the founder's promises to keep or cut; he kept both on 2026-12-16.
 - *Sharing:* "support email, both what you send to support@skate.report and our replies", and
   Resend's 30-day copy.
 
@@ -1438,7 +1440,7 @@ where D434 and D441 are also amended. Each entry says which PR builds it, by the
 14. **D441 — A staff alert quotes a short, cleaned excerpt of each ticket it names** (amends D436's
     "never a ticket's text"): up to three per lane email and one per safety email, each with its
     topic and "from a signed-in member" or "by email", lines that never carry a name or an address
-    (a safety email keeps its "From @username" line); the excerpt is `staffExcerpt`'s, the person's
+    (a safety email keeps its "From {display name}" line, corrected 2026-12-16); the excerpt is `staffExcerpt`'s, the person's
     own words at most 200 characters long with web links, email addresses and numbers replaced, so it may
     hold a name they wrote; its cost is a copy in staff mailboxes that no erase reaches, which
     the notice and the deletion doc must say (§7, §10).
@@ -2558,10 +2560,18 @@ Found while the housekeeping PR was built, 2026-12-16:
 **What the housekeeping PR's second part found, 2026-12-16 (B06-7b).** Built on the governor's
 recommended answers to the founder's questions A to E, each behind one seam so a different answer is
 a small edit. The founder answered on 2026-12-16: A, C and E as built; D's notice wordings with one
-phrase changed; B rebuilt to his option (c) with an addition (below, "The erase, rebuilt"); G, the
-CI's wall time, stops at about 9.7 minutes with no follow-up PR. F (whether the safety staff email
-names the username or the display name) is still open, and nothing is built for it; a legal hold is
-undecided, and its deferred row stands.
+phrase changed and both practice sentences kept; B rebuilt to his option (c) with an addition
+(below, "The erase, rebuilt"); F, the safety staff email keeps the filer's display name, as the code
+always had it (nothing built; D441 corrected, where it had said username); G, the CI's wall time,
+stops at about 9.7 minutes with no follow-up PR, and a faster harness for the Convex shard is
+optional and unscheduled; H, a legal hold on a support conversation, is decided and comes next as
+its own PR (below).
+
+**Coming next: a legal hold on a support conversation (the founder's answer to H, 2026-12-16).** Not
+built on this branch; its own PR, which takes the next free decision number. An admin can mark a
+support conversation as kept for a legal reason, with a note, audit-logged; the July clear skips it;
+*Erase this conversation* refuses it until an admin lifts the hold; and a held conversation survives
+the person's account deletion, with the privacy notice saying so.
 
 - *One appeal rule (D455).* `lib/supportAppeal.appealOf` is D438's definition, read at view time and
   never stored. The Appeals lane reads each waiting status by each door to 50 (`by_status_category`
@@ -2813,7 +2823,8 @@ lines call B06-3 (images) is now B06-6, and B06-4 (housekeeping) is now B06-7.
   one appeal rule on the lane, the record and the hold (D455); the July clear (D434); the admin's erase
   and the daily finish of a stopped one (D453); the bounce's row (D454); and the privacy notice's
   support paragraphs, re-pinned (§10.4). **7c**, the narrow of `supportEmailReceived`, on its own,
-  closes the phase.
+  closes the phase. A legal hold on a support conversation, decided by the founder on 2026-12-16, is
+  its own PR after 7b (§12.4, "Coming next").
 
 **The smallest cut that is safe to launch on:** B06-1 to B06-5. Together they are the whole brief.
 Images and housekeeping can follow launch: until images land every attachment is listed and none

@@ -12053,7 +12053,7 @@ rows and unbounded staff email.
 > only: the lane email names up to three tickets, and a safety ticket's email its one, each with its
 > topic, whether it came from a signed-in member or by email, and an excerpt of at most 200
 > characters with web links, email addresses and phone numbers replaced. The new lines never carry a name, a
-> username or an address (the excerpt is the person's own words, and can hold a name they wrote); a safety email still leads with its "From @username" line, as it always has.
+> username or an address (the excerpt is the person's own words, and can hold a name they wrote); a safety email still leads with its "From {display name}" line, as it always has (corrected by the founder 2026-12-16: it was written "From @username").
 
 **Decided (2026-12-14, the founder's answer to the plan's Q4; the mechanics are the governor's).**
 The Support lane emails every active moderator and admin, not one address, and at most once an hour.
@@ -12185,8 +12185,8 @@ safety ticket's immediate email carry, for each ticket they name:
 
 - its **topic** ("Bug"), and **how it came in**: "from a signed-in member" or "by email". These
   lines never carry a name, a username or an address. A safety email keeps the line it has always
-  led with, "From @username", for a member's ticket; an emailed ticket has no such line, so no
-  address is ever mailed;
+  led with, "From {display name}" (the filer's display name; see the correction below), for a
+  member's ticket; an emailed ticket has no such line, so no address is ever mailed;
 - an **excerpt** of its words, drawn as a quotation (a rule down its left in the HTML, `> ` before
   it in the plain text), escaped and never formatted. It is the person's own words with web links,
   email addresses and phone numbers replaced, so it can hold a name they wrote ("thanks, Sam"); only the
@@ -12259,6 +12259,12 @@ number to call in front of every staff member.
 - **Where the notice says it:** in *Retention, deletion, and export*, as its own item after *Messages
   to support*, and in `docs/account-deletion.md`. The notice also says that a safety message sent from
   the app gives staff the filer's name.
+
+**Corrected (2026-12-16, by the founder, his answer to B06-7b's question F).** The safety email's
+first line names the filer by **display name**, "From {display name}", as the code always has
+(`support.ts` passes the profile's `displayName`; `lib/staffAlerts` writes `From ${fromName}`). This
+decision and D436 said "From @username"; that was wrong, and the founder chose to keep the display
+name rather than switch to the username. Nothing is built, and the notice keeps "gives your name".
 
 **Related:** D38, D62, D287, D434, D436, D440, D453, [`phase-B06`](./phases/B06-support-email-and-feedback.md)
 §7, §10, §12.4.
