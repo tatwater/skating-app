@@ -863,7 +863,30 @@ describe('the drawing budget, by each image’s stored size', () => {
     pane.remove();
   });
 
-  test('each note a press brings is said in the block’s polite live region, by the image’s place; a too-large one is the tile’s alone', async () => {
+  /** The live region, and each change to it as what it added, one entry per change. */
+  const watchRegion = () => {
+    const region = must(
+      document.querySelector<HTMLElement>('[data-email-image-control="notes"]') ?? undefined,
+    );
+    const changes: string[][] = [];
+    const observer = new MutationObserver((records) => {
+      const added = records.flatMap((r) =>
+        [...r.addedNodes].flatMap((n) =>
+          n instanceof HTMLElement
+            ? [...(n.matches('p') ? [n] : n.querySelectorAll('p'))].map((p) => p.textContent ?? '')
+            : [],
+        ),
+      );
+      if (added.length > 0) changes.push(added);
+    });
+    observer.observe(region, { childList: true, subtree: true, characterData: true });
+    const said = () => [...region.querySelectorAll('p')].map((p) => p.textContent);
+    // The observer reports at the next microtask: a press is one change once it is let through.
+    const settle = () => act(async () => {});
+    return { region, changes, said, settle, stop: () => observer.disconnect() };
+  };
+
+  test('a note a press brings is said in the block’s polite live region, place and note joined by a colon; a too-large one is the tile’s alone', async () => {
     const four = [1, 2, 3, 4].map((n) => sized(`said-${n}`, 8_000, 8_000));
     const past = sized('said-past', 1, MAX_SHOWN_PIXELS + 1);
     const fifth = sized('said-fifth', 10, 10);
@@ -871,21 +894,87 @@ describe('the drawing budget, by each image’s stored size', () => {
     const decode = vi.fn<EmailImageSource['decode']>().mockResolvedValue(null);
     const { source, asked } = fakeSource({ decode });
     draw(source, images);
-    const region = must(
-      document.querySelector<HTMLElement>('[data-email-image-control="notes"]') ?? undefined,
-    );
+    const { region, changes, said, settle, stop } = watchRegion();
     expect(region).toHaveAttribute('role', 'status');
     expect(region).toHaveAttribute('aria-live', 'polite');
     expect(region.textContent).toBe('');
-    const said = () => [...region.querySelectorAll('p')].map((p) => p.textContent);
     // The too-large tile says so on itself from the first draw; no press brought it.
     expect(noteOf(past)).toBe(W.imageTooLarge);
     for (const image of four) press(image, W.showImage);
     press(fifth, W.showImage);
-    expect(said()).toEqual([`${W.imageAlt(6, 6)} ${W.imageTooMany}`]);
-    // One can't be drawn: said too, and the refused one, room made, is no longer.
+    expect(said()).toEqual([`${W.imageAlt(6, 6)}: ${W.imageTooMany}`]);
+    await settle();
+    // One can't be drawn: said alone (the refused one, room made, is no longer so, and goes).
     await act(async () => asked[0]?.answer({ ok: true, blob: jpeg() }));
-    await waitFor(() => expect(said()).toEqual([`${W.imageAlt(1, 6)} ${W.imageCantShow}`]));
+    await waitFor(() => expect(said()).toEqual([`${W.imageAlt(1, 6)}: ${W.imageCantShow}`]));
+    expect(changes).toEqual([
+      [`${W.imageAlt(6, 6)}: ${W.imageTooMany}`],
+      [`${W.imageAlt(1, 6)}: ${W.imageCantShow}`],
+    ]);
+    stop();
+  });
+
+  test('the region holds only the new note: an earlier one isn’t read again with it', async () => {
+    const three = [1, 2, 3].map((n) => sized(`new-${n}`, 8_000, 8_000));
+    const [x, y] = [1, 2].map((n) => sized(`new-x-${n}`, 8_000, 8_000)) as [EmailImage, EmailImage];
+    const { source } = fakeSource();
+    draw(source, [...three, x, y]);
+    const { changes, said, settle, stop } = watchRegion();
+    for (const image of three) press(image, W.showImage);
+    press(x, W.showImage);
+    // The fourth whole image fits; the fifth doesn't.
+    press(y, W.showImage);
+    expect(said()).toEqual([`${W.imageAlt(5, 5)}: ${W.imageTooMany}`]);
+    await settle();
+    // A second note, for another image: the region says it alone, not the first again.
+    press(x, W.hideImage);
+    await settle();
+    press(y, W.showImage);
+    await settle();
+    press(x, W.showImage);
+    expect(said()).toEqual([`${W.imageAlt(4, 5)}: ${W.imageTooMany}`]);
+    await settle();
+    expect(changes).toEqual([
+      [`${W.imageAlt(5, 5)}: ${W.imageTooMany}`],
+      [`${W.imageAlt(4, 5)}: ${W.imageTooMany}`],
+    ]);
+    stop();
+  });
+
+  test('a Show refused again is said again, though its note is the same words', async () => {
+    const four = [1, 2, 3, 4].map((n) => sized(`again-${n}`, 8_000, 8_000));
+    const fifth = sized('again-fifth', 10, 10);
+    const { source } = fakeSource();
+    draw(source, [...four, fifth]);
+    const { changes, said, settle, stop } = watchRegion();
+    for (const image of four) press(image, W.showImage);
+    for (const _ of [1, 2, 3]) {
+      press(fifth, W.showImage);
+      await settle();
+    }
+    expect(said()).toEqual([`${W.imageAlt(5, 5)}: ${W.imageTooMany}`]);
+    // Three presses, three changes to the region: a reader hears each.
+    expect(changes).toEqual([
+      [`${W.imageAlt(5, 5)}: ${W.imageTooMany}`],
+      [`${W.imageAlt(5, 5)}: ${W.imageTooMany}`],
+      [`${W.imageAlt(5, 5)}: ${W.imageTooMany}`],
+    ]);
+    stop();
+  });
+
+  test('Show all’s refusals are said together, in one change', async () => {
+    const four = [1, 2, 3, 4].map((n) => sized(`together-${n}`, 8_000, 8_000));
+    const [x, y] = [1, 2].map((n) => sized(`together-x-${n}`, 10, 10)) as [EmailImage, EmailImage];
+    const { source } = fakeSource();
+    draw(source, [...four, x, y]);
+    const { changes, settle, stop } = watchRegion();
+    fireEvent.click(screen.getByRole('button', { name: W.showAllImages }));
+    expect(noteOf(x)).toBe(W.imageTooMany);
+    await settle();
+    expect(changes).toEqual([
+      [`${W.imageAlt(5, 6)}: ${W.imageTooMany}`, `${W.imageAlt(6, 6)}: ${W.imageTooMany}`],
+    ]);
+    stop();
   });
 
   test('an aborted show (hidden while it loads) gives its pixels back at once', () => {

@@ -2,6 +2,7 @@ import {
   type CSSProperties,
   type RefObject,
   useCallback,
+  useEffect,
   useLayoutEffect,
   useRef,
   useState,
@@ -40,7 +41,7 @@ import {
   takenWords,
   tileBox,
 } from './imageModel';
-import { useEmailImages } from './useEmailImages';
+import { type TileState, useEmailImages } from './useEmailImages';
 
 /**
  * **What an email brought, kept: its images, each shown only when asked** — under the message's
@@ -67,8 +68,10 @@ import { useEmailImages } from './useEmailImages';
  * - An image of a type this build doesn't know (a newer server's) says its size alone and offers
  *   Download, never Show. Nor does one too large to draw: its note says so from the first draw.
  * - A note a press brings (it can't be drawn, or not beside what is open) is also said in the
- *   block's polite live region, by the image's place, so a reader hears why a Show did nothing. A
- *   too-large tile's note comes with the tile, before any press, so the region leaves it to the tile.
+ *   block's polite live region, image's place and note joined by a colon, so a reader hears why a
+ *   Show did nothing. The region holds only what the last change brought, so a reader hears the new
+ *   note alone, and a Show refused again is said again. A too-large tile's note comes with the
+ *   tile, before any press, so the region leaves it to the tile.
  * - *Show all* is offered while more than one image could be shown and one of them is at rest: not
  *   for images only refused (they would be refused again; a refusal clears by itself once one is
  *   hidden), nor too large. When it goes while it has focus (its press always takes it away), focus
@@ -131,6 +134,30 @@ export function EmailImages({
       list.current?.querySelector<HTMLElement>('button:not([disabled]):not([data-disabled])') ??
       fallbackFocus?.current;
     to?.focus({ preventScroll: true });
+  });
+  /**
+   * What the live region says: the notes the last change brought, each with the state it was said
+   * for. A note is new when its tile's state is a new one (a Show refused again sets a new one), so
+   * a repeat is said again; the region is keyed afresh each time, so it always changes.
+   */
+  const [said, setSaid] = useState<{
+    key: number;
+    lines: readonly { imageId: string; state: TileState; line: string }[];
+  }>({ key: 0, lines: [] });
+  const heard = useRef(new Map<string, TileState>());
+  useEffect(() => {
+    const now = new Map<string, TileState>();
+    const fresh: { imageId: string; state: TileState; line: string }[] = [];
+    images.forEach((image, i) => {
+      const state = tiles.stateOf(image.imageId);
+      if (state.kind !== 'cant' && state.kind !== 'refused') return;
+      now.set(image.imageId, state);
+      if (heard.current.get(image.imageId) === state) return;
+      const line = `${W.imageAlt(i + 1, images.length)}: ${state.words}`;
+      fresh.push({ imageId: image.imageId, state, line });
+    });
+    heard.current = now;
+    if (fresh.length > 0) setSaid((was) => ({ key: was.key + 1, lines: fresh }));
   });
   /**
    * The image an open confirm is for, and the images either side of it as they were when it opened
@@ -196,14 +223,8 @@ export function EmailImages({
   );
   // Only a tile truly at rest: one refused stays refused until pixels come back, which clears it.
   const anyAtRest = showable.some((i) => tiles.stateOf(i.imageId).kind === 'rest');
-  // Each note a press brought, said again in the live region by the image's place. A too-large
-  // tile's comes with the tile, before any press: the region leaves it to the tile.
-  const notes = images.flatMap((image, i) => {
-    const state = tiles.stateOf(image.imageId);
-    return state.kind === 'cant' || state.kind === 'refused'
-      ? [{ imageId: image.imageId, place: W.imageAlt(i + 1, images.length), words: state.words }]
-      : [];
-  });
+  // What the region last said that is still so: a note gone (room made, hidden) is no longer said.
+  const live = said.lines.filter((l) => tiles.stateOf(l.imageId) === l.state);
   const remove = async (image: EmailImage) => {
     if (onDelete === undefined) return;
     const was = target.current?.imageId === image.imageId ? target.current : null;
@@ -344,11 +365,13 @@ export function EmailImages({
         </ul>
       )}
       <div role="status" aria-live="polite" data-email-image-control="notes" className="sr-only">
-        {notes.map((note) => (
-          <p key={`${note.imageId} ${note.words}`} className="m-0">
-            <span>{note.place}</span> <span>{note.words}</span>
-          </p>
-        ))}
+        <div key={said.key}>
+          {live.map((l) => (
+            <p key={l.imageId} className="m-0">
+              {l.line}
+            </p>
+          ))}
+        </div>
       </div>
       {pendingLine !== null && (
         <p data-slot="email-images-pending" className="m-0 text-assist leading-list text-fg3">

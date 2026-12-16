@@ -603,7 +603,7 @@ export const TooManyOpen: Story = {
         within(tile(first)).getByRole('button', { name: 'Hide' }),
       );
       expect(control(canvasElement, 'notes')).toHaveTextContent(
-        'Emailed image 5 of 5 Too many images open. Hide one to show this.',
+        'Emailed image 5 of 5: Too many images open. Hide one to show this.',
       );
     });
     await expect(LARGE.asked).not.toContain(fifth.imageId);
@@ -611,7 +611,7 @@ export const TooManyOpen: Story = {
     await userEvent.click(within(tile(first)).getByRole('button', { name: 'Hide' }));
     await waitFor(() => {
       expect(slot(tile(fifth), 'image-tile-note')).toBeNull();
-      expect(control(canvasElement, 'notes')).toHaveTextContent('');
+      expect(control(canvasElement, 'notes')?.textContent).toBe('');
       expect(control(canvasElement, 'show-all')).not.toBeNull();
     });
     await userEvent.click(within(tile(fifth)).getByRole('button', { name: 'Show' }));
