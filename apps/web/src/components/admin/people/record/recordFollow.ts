@@ -1,3 +1,5 @@
+import { PERSON_HISTORY_GROUPS } from '@skating/core';
+import { type HistoryFilterSearch, validateHistorySearch } from '../../history/historyFilter';
 import type { PeopleSearch } from '../list/peopleSearch';
 import type { RecordTab, Target } from './recordModel';
 import { KIND_ORDER, type RecordKind } from './recordWords';
@@ -11,16 +13,30 @@ import { KIND_ORDER, type RecordKind } from './recordWords';
  */
 export type RecordSitting = { tab: RecordTab; kind: RecordKind | null; selected: Target | null };
 
+/** One of History's filter params, as the person's History keeps it (a range needs both its days). */
+const historyParam =
+  (key: keyof HistoryFilterSearch) =>
+  (_value: unknown, all: Record<string, unknown>): string | undefined =>
+    validateHistorySearch(all, PERSON_HISTORY_GROUPS)[key];
+
 /**
- * The person route's own params, each with its check — the value kept, or `undefined` to drop it.
- * Another of the page's params is one entry here: `validatePersonSearch` keeps it, `personPath`
- * carries it, and {@link PersonSearch} types it, with nothing else to change.
+ * The person route's own params, each with its check — the value kept, or `undefined` to drop it;
+ * a check sees the whole search too, for a param that only holds beside another. Another of the
+ * page's params is one entry here: `validatePersonSearch` keeps it, `personPath` carries it, and
+ * {@link PersonSearch} types it, with nothing else to change.
  */
 const OWN_PARAMS = {
   /** The record sheet's sitting a followed link left (8.10). */
   record: (raw: unknown): string | undefined =>
     decodeSitting(raw) === null ? undefined : (raw as string),
-} satisfies Record<string, (raw: unknown) => string | undefined>;
+  // History's filter (board *5.4 Body | History | Filters*, its person half), so a followed link's
+  // way back and Back return to the filtered History as well as to the sheet.
+  hwhat: historyParam('hwhat'),
+  hwhen: historyParam('hwhen'),
+  hfrom: historyParam('hfrom'),
+  hto: historyParam('hto'),
+  hwho: historyParam('hwho'),
+} satisfies Record<string, (raw: unknown, all: Record<string, unknown>) => string | undefined>;
 
 type OwnParam = keyof typeof OWN_PARAMS;
 /** The person route's own search, as `validatePersonSearch` keeps it. */
@@ -57,7 +73,7 @@ export function decodeSitting(raw: unknown): RecordSitting | null {
 export function validatePersonSearch(raw: Record<string, unknown>): PersonOwnSearch {
   const out: Record<string, string> = {};
   for (const key of Object.keys(OWN_PARAMS) as OwnParam[]) {
-    const kept = OWN_PARAMS[key](raw[key]);
+    const kept = OWN_PARAMS[key](raw[key], raw);
     if (kept !== undefined) out[key] = kept;
   }
   return out as PersonOwnSearch;
