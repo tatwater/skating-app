@@ -12020,11 +12020,14 @@ now promises:
 - **A lifted appeal goes at the next daily run**, not "at the next July": nothing about the hold is
   stored, so the first run after the suspension or ban lifts, or the account is deleted, finds the
   ticket past the cutoff it was always past (one resolved on or after the cutoff still waits for its
-  July). On the governor's recommended answer to the PR's question C.
+  July). On the governor's recommended answer to the PR's question C, confirmed by the founder
+  2026-12-16.
 - **Account deletion erases a person's tickets when the deletion completes**, not when it is asked
   for.
-- **The erase on request is D453's**: an admin's, and on an emailed conversation whose sender check
-  passed, every conversation from that address. It overrides the open rule and the hold.
+- **The erase on request is D453's**: an admin's, of the conversation pressed, and, when the admin
+  asks for it on an emailed conversation whose sender check passed, every conversation from that
+  address. It overrides the open rule and the hold, but only with the admin's confirmation that it's
+  intentional, recorded on the audit row.
 
 **Related:** D33, D62, D438, D453, D455, [`phase-B06`](./phases/B06-support-email-and-feedback.md) §10.2.
 
@@ -12534,10 +12537,11 @@ back later (D447).
 
 **Related:** D446, D447, D451, [`phase-B08`](./phases/B08-email-redesign.md) §8, §9, §16.
 
-## D453 — An admin erases a support conversation for good, and a confirmed sender's whole address with it (B06)
+## D453 — An admin erases a support conversation for good, and, asked to, a confirmed sender's whole address (B06)
 
-**Decided (2026-12-16, a build decision of the housekeeping PR, B06-7b, on the governor's
-recommended answer to its question B).** *Erase this conversation* on the Ticket handler is how a
+**Decided (2026-12-16, a build decision of the housekeeping PR, B06-7b; confirmed by the founder
+2026-12-16, who chose this rule, his option (c) of its question B, over the built (b), and added the
+extra confirmation and the audit detail).** *Erase this conversation* on the Ticket handler is how a
 person with no account has their support conversations erased when they ask (D434's "on request,
 sooner"). It replaces the by-hand erase in the Convex dashboard.
 
@@ -12545,25 +12549,50 @@ sooner"). It replaces the by-hand erase in the Convex dashboard.
   erase. An admin can't erase a conversation they filed or one emailed from their own address.
 - **What one press takes** (`lib/supportErase.eraseSetOf`, the one rule the confirm, the press and
   every pass ask):
-  - **An emailed conversation whose sender check passed** takes every conversation emailed from
-    that address that existed at the press, including ones whose own check failed or was unknown,
-    because the person asking owns the address. It also takes that address's ledger rows that never
-    became a ticket (mail set aside at the door, mail still waiting on its fetch).
-  - **Any other conversation takes only itself:** an emailed one whose check failed, was unknown or
-    wasn't recorded, and every app ticket. Anyone can write a `From` line, so a forged sender must
-    never be a lever on someone else's mail. The confirm says so: "We couldn't confirm who sent
-    this, so only this conversation goes."
+  - **By default, the conversation pressed, alone:** the ticket, its messages, their kept images, its
+    own ledger rows and its Inbox item. The address's other conversations and its ledger rows with no
+    ticket stay.
+  - **The address, when the admin ticks for it** (`includeAddress`), and only on **an emailed
+    conversation whose sender check passed**: every conversation emailed from that address that
+    existed at the press, including ones whose own check failed or was unknown, because the person
+    asking owns the address, and that address's ledger rows that never became a ticket (mail set
+    aside at the door, mail still waiting on its fetch).
+  - **Asked for on any other conversation, it is refused** and erases nothing
+    (`support_erase_address_unconfirmed`), never quietly narrowed: an emailed one whose check failed,
+    was unknown or wasn't recorded, and every app ticket. Anyone can write a `From` line, so a forged
+    sender must never be a lever on someone else's mail. The confirm doesn't offer it there, and says
+    why when the address has sent others: "We couldn't confirm who sent this, so only this
+    conversation can go, not the others from this address."
   - **Only what existed at the press.** A ticket created after it, or a ledger row received after
     it, is never touched; a new email from the address opens an ordinary conversation. A ledger row
     that belongs to a conversation outside the set (an answer from the address on someone else's
     ticket) stays with that conversation.
-- **It works on an open conversation and on a held appeal.** The July rule's "never an open ticket"
-  and its appeal hold (D434) are about the clock, not about a person asking. **It can't be undone**:
-  the undo refuses, "An erased conversation can't be brought back."
+- **An open conversation, or an appeal the July clear keeps, can be erased, but only on purpose.**
+  The July rule's "never an open ticket" and its appeal hold (D434) are about the clock, not about a
+  person asking, so the founder kept both erasable, with a confirmation from the admin that it's
+  intentional:
+  - **The server is the enforcement.** The press reads, at press time, what it would take — the one
+    pressed and, for the address, at most 51 of its conversations — and asks of each whether it is
+    still open (not resolved) and whether the July clear would hold it as an appeal (the clear's own
+    question, `heldByTheClear`, asked of an open one too). A condition present without its flag
+    (`confirmOpen`, `confirmHeldAppeal`) refuses the whole press (`support_erase_changed`, "This
+    changed while you were looking. Check it and try again."), and nothing is erased. So a reopen or
+    a suspension between the confirm and the press is caught. A set larger than that one read can
+    check needs both flags outright. A conversation an earlier press is already erasing counts toward
+    neither.
+  - **The confirm asks.** An unticked box adds the address's others where it is offered, with a
+    sub-line when some are open or kept; a required box stands for each condition in what is
+    selected; the action stays off until each is ticked, and ticking the address box asks again.
+- **The audit row says who and what** (the founder's "blame log"): the admin, and with no content
+  its scope (`one` or `address`), how many conversations went, whether the one pressed was open,
+  whether it was a kept appeal, and for the address how many of the others were open or kept, or
+  that some lay past what the press could read. The history line says so in words ("Erased an open
+  support conversation", "Erased an appeal that was being kept", "…, and 3 others from the address
+  (2 open, 1 appeal being kept)"). **It can't be undone**: the undo refuses, "An erased conversation
+  can't be brought back."
 - **Each conversation goes whole** through the one shared erase (`lib/supportThread.eraseTicket`):
   its messages (our replies and notes included), their kept images, its ledger rows and its Inbox
-  item. The audit row holds no content: the verb's default reason and how many conversations went.
-  The confirm counts conversations up to 50 and says "50+" past that.
+  item. The confirm counts conversations up to 50 and says "50+" past that.
 - **The marker.** Every conversation the press takes is stamped `erasingAt` (the press's time) before
   anything is deleted: the press marks the first 50 and each pass marks the next 50 ahead of its
   erase. A marked conversation is gone from the Inbox (its item left in the press), the Appeals
@@ -12573,10 +12602,10 @@ sooner"). It replaces the by-hand erase in the Convex dashboard.
   erased.
 - **The passes.** Each deletes at most 200 rows and schedules the next until nothing is left.
 - **A press whose passes stopped part-way is finished by the daily support clear** (06:35 UTC,
-  D434's sweep): every ticket still marked an hour after its press is erased, in a chain of its own,
-  counted as finished and logged. A stray that fails is rolled back alone and marks that day's run
-  failed (Health reads it *retrying*) without holding back the July work, and it is tried again the
-  next day.
+  D434's sweep), one conversation's or an address's alike: every ticket still marked an hour after
+  its press is erased, in a chain of its own, counted as finished and logged. A stray that fails is
+  rolled back alone and marks that day's run failed (Health reads it *retrying*) without holding back
+  the July work, and it is tried again the next day.
 
 **The limits, known:**
 - **A dead chain's unmarked tail.** An address press whose passes stopped part-way leaves the
@@ -12589,14 +12618,19 @@ sooner"). It replaces the by-hand erase in the Convex dashboard.
   behind a pass's ledger cursor (the same class of limit as mail arriving after the account erase's
   stage has run).
 - **A reply already claimed** (handed to the provider) before the press can't be recalled.
-- **The confirm's count is a snapshot**: mail that arrives between the confirm and the press joins
-  the set if it existed at the press.
+- **The confirm's count is a snapshot; its conditions are not.** The press re-checks whether what it
+  takes is open or a kept appeal and refuses on any change it wasn't told yes to, but a conversation
+  the address opened between the confirm and the press joins the set (it existed at the press), and
+  the success toast counts it. Past the 51 the press reads, the open and kept-appeal conditions are
+  confirmed outright rather than read.
 - **Health doesn't flag a stray the daily run finished**: it is logged and counted, not alerted.
 
 **Why:** someone who emailed without an account has no deletion of their own, and asking is their only
-way out. An address's conversations go together because one email can't be erased while its thread
-keeps the rest; a press reaches past one conversation only when the sender check proved the address
-sent it.
+way out. One press takes one conversation unless the admin asks for more, so the common request
+("delete what I sent you") can't take a whole address by accident; the address goes together only
+when asked, and only when the sender check proved the address sent it. An open conversation or a kept
+appeal is erasable because a person asking outranks the clock, but an admin never erases one without
+saying so, and the history says who did.
 
 **Related:** D429, D430, D434, D441, D450, D454, D455,
 [`phase-B06`](./phases/B06-support-email-and-feedback.md) §10.3, §12.4.
@@ -12604,12 +12638,12 @@ sent it.
 ## D454 — A bounced reply says so on its row, and never counts as waiting (B06)
 
 **Decided (2026-12-16, a build decision of the housekeeping PR, B06-7b, on the governor's
-recommended answer to its question E).** When a bounce of our reply is filed on a ticket, the
-ticket stamps it (`lastBounceAt`, kept at its newest). While that bounce is the last word (it came
-after the newest sent reply was written, and no answer has been filed since that reply), the Inbox
-row says **"Our reply bounced · 2 h ago"** in place of "Replied". It never makes the ticket wait on
-staff and is never counted as waiting (`lib/supportWaiting.bouncedAt`; `waitsOnStaff` doesn't read
-it).
+recommended answer to its question E; confirmed by the founder 2026-12-16).** When a bounce of our
+reply is filed on a ticket, the ticket stamps it (`lastBounceAt`, kept at its newest). While that
+bounce is the last word (it came after the newest sent reply was written, and no answer has been
+filed since that reply), the Inbox row says **"Our reply bounced · 2 h ago"** in place of "Replied".
+It never makes the ticket wait on staff and is never counted as waiting
+(`lib/supportWaiting.bouncedAt`; `waitsOnStaff` doesn't read it).
 
 **The limits, known:**
 - **It can't tell which reply bounced**, only that one did after the newest was written. A bounce
@@ -12629,8 +12663,8 @@ would put a mail server's report in the waiting count.
 ## D455 — One rule for an appeal, on every screen that shows one (B06)
 
 **Decided (2026-12-16, a build decision of the housekeeping PR, B06-7b, on the governor's
-recommended answer to its question A).** D438's one definition of an appeal is read by every
-surface that names one:
+recommended answer to its question A; confirmed by the founder 2026-12-16).** D438's one definition
+of an appeal is read by every surface that names one:
 
 - **People's *Appeals open* lane**, its list and its count, and the Overview's *open appeals*
   (`lib/peopleFigures.readWaitingAppeals`);

@@ -1260,14 +1260,16 @@ the notice cannot.
   nothing erases no emailed ticket, and the account's tickets by Clerk subject still go. Each
   emailed ticket goes with its messages, its ledger rows and its Inbox item. The in-app notices go
   with the erase stage's drain of the account's `notifications`.)
-- **On request, with no account** (D453, built in B06-7b). An admin-only *Erase this conversation*
-  verb on the Ticket handler: on an emailed conversation whose sender check passed, every
-  conversation emailed from that address that existed at the press and the address's ledger rows
-  that never became a ticket; on any other conversation, that one alone. Each goes whole through
-  the one shared erase of a ticket (`lib/supportThread.eraseTicket`, which `packages/guards`'
-  `ticketDeleters` holds every ticket deleter to): its messages, their kept images, its ledger rows
-  and its Inbox item, audited without content. It works on an open conversation and on a held
-  appeal, and can't be undone. The by-hand erase in the Convex dashboard, owed until the verb
+- **On request, with no account** (D453, built in B06-7b, rebuilt to the founder's answer of
+  2026-12-16). An admin-only *Erase this conversation* verb on the Ticket handler: by default, the
+  conversation pressed alone; ticked for, and only on an emailed conversation whose sender check
+  passed, every conversation emailed from that address that existed at the press and the address's
+  ledger rows that never became a ticket (asked for anywhere else, refused, nothing erased). Each
+  goes whole through the one shared erase of a ticket (`lib/supportThread.eraseTicket`, which
+  `packages/guards`' `ticketDeleters` holds every ticket deleter to): its messages, their kept
+  images, its ledger rows and its Inbox item. An open conversation or an appeal the July clear keeps
+  can be erased only with the admin's confirmation, which the press checks again against what it
+  takes; the audit row records who and what, without content. It can't be undone. The by-hand erase in the Convex dashboard, owed until the verb
   existed, is retired. What the build found is in §12.4, "What the housekeeping PR's second part
   found".
 - **The ledger by address, at account deletion** (built in the housekeeping PR). Once the account's
@@ -1353,7 +1355,8 @@ to them). A change to the notice alone asks nobody to re-accept (the notice's ow
 
 **As landed (2026-12-16, B06-7b), dated 2026-12-16.** Every draft above landed, reworded where the
 code made a draft untrue, on the governor's recommended answers to the PR's question D; the founder
-reviews the words before production. `PRIVACY.md` is the text; what changed from the drafts:
+changed one phrase on 2026-12-16 ("which way up it goes" became "its orientation") and reviews the
+words before production. `PRIVACY.md` is the text; what changed from the drafts:
 - *What an email stores:* besides the message, the address, the shown name and the subject, "the
   technical details our mail system needs, like message ids and whether the sender check passed".
 - *What the app sends, by where it comes from:* every app message notes the platform (website, iPhone
@@ -1362,7 +1365,7 @@ reviews the words before production. `PRIVACY.md` is the text; what changed from
   support screen).
 - *Images:* "kept with your message, with the hidden details your device adds, like where it was
   taken, removed first. We keep the file's name, size, type and dimensions, the time the photo says it
-  was taken, and which way up it goes." Other attachments aren't kept, but their names, types and
+  was taken, and its orientation." Other attachments aren't kept, but their names, types and
   sizes are noted, and the notice says so. The export sentence is bounded to an email the export
   includes, since emailed conversations aren't in it.
 - *Who reads them:* moderators and admins, with the services that carry them named under Sharing
@@ -1448,10 +1451,12 @@ where D434 and D441 are also amended. Each entry says which PR builds it, by the
     for support, the caps and the 5 GiB ceiling, staff's delete, the export, erasure and the daily
     alerts, the early alerts at three-quarters, and the forged-sender trade-off, which the founder
     accepted on 2026-12-15.
-17. **D453 — An admin erases a support conversation for good, and a confirmed sender's whole
-    address with it** (B06-7b): admins only; a passed sender check takes every conversation from the
-    address that existed at the press and its ticketless ledger rows, anything else only itself; open
-    conversations and held appeals included; no undo; marked first, erased in passes, a stopped press
+17. **D453 — An admin erases a support conversation for good, and, asked to, a confirmed sender's
+    whole address** (B06-7b, the founder's rule of 2026-12-16): admins only; one press takes the
+    conversation pressed; ticked for, and only on a passed sender check, every conversation from the
+    address that existed at the press and its ticketless ledger rows, refused anywhere else; an open
+    conversation or a kept appeal only with the admin's confirmation, which the press checks again;
+    the audit row says who and what; no undo; marked first, erased in passes, a stopped press
     finished by the daily support clear; its limits.
 18. **D454 — A bounced reply says so on its row, and never counts as waiting** (B06-7b): "Our reply
     bounced · 2 h ago" in place of "Replied"; it can't tell which reply bounced, and a ticket bounced
@@ -2552,7 +2557,11 @@ Found while the housekeeping PR was built, 2026-12-16:
 
 **What the housekeeping PR's second part found, 2026-12-16 (B06-7b).** Built on the governor's
 recommended answers to the founder's questions A to E, each behind one seam so a different answer is
-a small edit; the founder confirms them before merge.
+a small edit. The founder answered on 2026-12-16: A, C and E as built; D's notice wordings with one
+phrase changed; B rebuilt to his option (c) with an addition (below, "The erase, rebuilt"); G, the
+CI's wall time, stops at about 9.7 minutes with no follow-up PR. F (whether the safety staff email
+names the username or the display name) is still open, and nothing is built for it; a legal hold is
+undecided, and its deferred row stands.
 
 - *One appeal rule (D455).* `lib/supportAppeal.appealOf` is D438's definition, read at view time and
   never stored. The Appeals lane reads each waiting status by each door to 50 (`by_status_category`
@@ -2601,6 +2610,40 @@ a small edit; the founder confirms them before merge.
   person's ticket), stay until the 30-day purge. And a row received before the press but written
   behind a pass's ledger cursor is left to the 30-day purge too: the same class of limit as mail that
   arrives after the account erase's stage has run.
+- *The erase, rebuilt to the founder's rule (D453, 2026-12-16).* He chose one conversation a press
+  over the built whole-address press, and added: "erasing an open ticket or a held appeal... should
+  require additional confirmation from the staff member that it's intentional (and we should record
+  in the blame log who did it) but it should probably be possible". As built:
+  - `erase` takes `includeAddress`, `confirmOpen` and `confirmHeldAppeal`, all optional. With none,
+    the set is the conversation pressed. `includeAddress` on a ticket that isn't emailed with a passed
+    check is refused before any read (`support_erase_address_unconfirmed`); the set is then the
+    address's, exactly the built (b) set.
+  - Before marking anything, the press reads the set as the passes will (`pressCheckOf`: the one
+    pressed, and for the address at most 51 of its conversations through `ticketsFromEmail`, inside a
+    budget of 52 worst tickets) and asks each whether it is open and whether the July clear holds it
+    (`heldByTheClear`, which `supportClear` now asks too; the address's holders are read once, at most
+    two profiles, and an app ticket's filer, one). A condition without its flag refuses the whole press
+    (`support_erase_changed`), so a reopen or a suspension since the confirm is caught. If the read
+    came back full, both flags are required outright.
+  - Choices the rule didn't settle, each taken the safer way: the kept-appeal question is asked of an
+    open ticket too, not only a resolved one the clear would reach; a read that comes back with exactly
+    51 is treated as past the bound even if nothing lies beyond it; a ticket an earlier press is
+    already erasing counts toward neither condition (it goes either way); and the kit's armed action
+    disarms when the address box changes, so a second press never erases more than the first was shown.
+  - The audit row's metadata: `scope` (`one` or `address`), `conversations`, `capped`, `pressedOpen`,
+    `pressedHeldAppeal`, and for the address `othersOpen` and `othersHeldAppeals`, or
+    `othersBeyondBound`. History, a person's feed and the Overview say it in words
+    (`shell/actionLabels.eraseWords`); a row from before reads as the plain verb.
+  - The confirm (`TicketErase`): title and body as before; an unticked box to add the address's
+    others, with a sub-line when some are open or kept; a required box for each condition in what is
+    selected; the action off until each is ticked.
+  - Proven on a throwaway local backend at the worst address (60 conversations, the worst at its caps,
+    4,004 of the address's ledger rows, its one account banned so every conversation was open and a
+    kept appeal, plus another address's ticket and row): pressed with no yes, with the open yes only,
+    and for the address with the open yes only, each was refused and nothing was marked; with both,
+    one press took the worst alone (60 tickets and 4,002 rows left, the address's others untouched);
+    then the address with both yeses from another of its conversations took the rest (50+ said), and
+    only the other address's ticket and row were left.
 - *The bounce line (D454).* `fileOnTicket` stamps `lastBounceAt` when a bounce of our reply is filed;
   `lib/supportWaiting.bouncedAt` reads it against the newest sent reply, and the row says "Our reply
   bounced · 2 h ago". It never waits. It can't tell which reply bounced, and a legacy bounce has no
@@ -2687,7 +2730,10 @@ functions. Target is 100%; the only lines proposed as not worth a test are the r
 - Replies: an emailed ticket's reply goes to `fromEmail`; with the inbound variable set the reply-to
   is the tagged address and the footer is the new one; unset, both are today's.
 - Erasure: account deletion removes emailed tickets from the account's address; the erase verb
-  removes ticket, messages, ledger rows and item and leaves an audit row with no address; the
+  removes ticket, messages, ledger rows and item and leaves an audit row with no address; it takes
+  the conversation pressed unless the address is asked for on a confirmed sender, refuses the
+  address anywhere else, and refuses an open conversation or a kept appeal it wasn't told yes to,
+  a reopen or a suspension since the confirm included; the
   July erase takes a resolved ticket quiet since before 1 June and leaves an open one, and one
   active on or after 1 June, in bounded batches; a held appeal (§10.2) is left, and goes the July
   after the ban or suspension lifts.
@@ -2761,7 +2807,9 @@ lines call B06-3 (images) is now B06-6, and B06-4 (housekeeping) is now B06-7.
   at account deletion, and what a row holds and the limits that remain in
   `docs/account-deletion.md`; `itemOfRef`'s prefix lookup; #259's small console fixes, and the image
   tiles' focus and live region from review; comment and doc corrections (PR #263). **7b**, built on
-  the governor's recommended answers to the founder's questions A to E, to be confirmed before merge:
+  the governor's recommended answers to the founder's questions A to E, which he confirmed on
+  2026-12-16 except B, where he chose one conversation a press with the address opt-in and an open
+  conversation or kept appeal erased only on a confirmation (D453):
   one appeal rule on the lane, the record and the hold (D455); the July clear (D434); the admin's erase
   and the daily finish of a stopped one (D453); the bounce's row (D454); and the privacy notice's
   support paragraphs, re-pinned (§10.4). **7c**, the narrow of `supportEmailReceived`, on its own,

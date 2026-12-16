@@ -1035,7 +1035,7 @@ any staff member answers from one place.*
 - ⚪ **A failed staff broadcast loses that day's image alert** — the throttle is spent in the transaction that schedules the send, so a send that fails stays quiet until the next day; true of all four image alerts, and worth a retry only if a lost alert is ever seen
 - ⚪ **The console images' smaller limits** — the together-budget is per message rather than per page; turning an image draws it about three times but counts it once; the stored size is trusted (the decoded size is never compared); a device that sends key repeats without `repeat` can step twice; four `TicketImages` stories fail in Firefox and WebKit, where CI runs Chromium only
 - ⚪ **Two flaky stories** — `kit/lanes.stories.tsx` (*Done*, *Pass Done At Bottom*) and `skater/lake/WeatherAccess.stories.tsx` (*Weather*) fail now and then on a cold run and pass on a rerun; not B06's code, recorded so a red run isn't read as this phase's
-- ⚪ **The erase confirm's count is a snapshot** — mail from the address that arrives between the confirm and the press joins the press's set, so the done toast can name more than the confirm did; worth a recount only if an admin is ever surprised by it (D453)
+- ⚪ **The erase confirm's count is a snapshot; its conditions are re-checked** — the press checks again whether what it takes is open or a kept appeal and refuses a change it wasn't told yes to, but a conversation the address opened between the confirm and the press joins an address press's set, so the done toast can name more than the confirm did; worth a recount only if an admin is ever surprised by it (D453)
 - ⚪ **A reply claimed before an Erase can't be recalled** — a reply already handed to the provider when the press lands goes out; only one still settling is stopped (D453)
 - ⚪ **Health doesn't flag a stopped erase the daily run finished** — the clear counts it as finished and logs it, and Health stays ok; a stray that finishes means a chain died, which nothing yet surfaces as its own signal (D453)
 - ⚪ **A dead address chain's address isn't recorded** — the daily finish takes only the conversations the press marked; the address's unmarked tail stays as ordinary conversations and its ticketless ledger rows wait for the 30-day purge, until an admin presses again (D453)
@@ -1049,7 +1049,7 @@ any staff member answers from one place.*
 - `supportAccountBackfill:backfill` run on each deployment after B06-4 deploys, and `countUnfinished` checked until it reads `unfinished: 0`
 - `supportWaitingBackfill:backfill` run once on each deployment after the Support lane's waiting count deploys, and `supportWaitingBackfill:countUnfinished` checked until it reads `unfinished: 0` and `countDrift: 0`
 - The founder's read of the privacy notice's support paragraphs, landed and re-pinned in B06-7b (the plan's §10.4, "As landed"), before production receives mail
-- The founder's confirmation of the answers B06-7b was built on: what an appeal is (D455), what one Erase takes (D453), when a lifted appeal goes (D434), the notice's three wordings, and the bounce's row line (D454)
+- The founder's answer to B06-7b's question F: whether the safety staff email names the username or the display name (nothing is built for it; A, B, C, D and E were answered 2026-12-16, B rebuilt to his rule, D453)
 
 ## Phase B07 — The web launch: production, kept apart from dev, without paying twice
 ⚪ **Scoped** 2026-12-13 · [plan](./phases/B07-web-launch.md)

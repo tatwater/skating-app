@@ -507,13 +507,19 @@ Someone who emailed support with no account has no deletion of their own, so the
 erases from the Ticket handler with *Erase this conversation* (D453). It isn't part of the staged job,
 and it doesn't wait for July.
 
-- **What one press takes.** On an emailed conversation whose sender check passed: every conversation
-  emailed from that address that existed at the press, and that address's ledger rows that never
-  became a ticket. On any other conversation (an app ticket, or email whose sender couldn't be
-  confirmed): that conversation alone, since anyone can write a sender line and a forged one must
-  not reach someone else's mail. Each conversation goes whole through the same `eraseTicket` the
-  account erase uses: messages, kept images, ledger rows, Inbox item. It works on an open
-  conversation and on a held appeal, and it can't be undone.
+- **What one press takes.** By default, the conversation pressed: that one alone, with its own
+  ledger rows. On an emailed conversation whose sender check passed, the admin can tick to add every
+  other conversation emailed from that address that existed at the press, and that address's ledger
+  rows that never became a ticket. Asked for anywhere else (an app ticket, or email whose sender
+  couldn't be confirmed), the address is refused and nothing is erased, since anyone can write a
+  sender line and a forged one must not reach someone else's mail. Each conversation goes whole
+  through the same `eraseTicket` the account erase uses: messages, kept images, ledger rows, Inbox
+  item. It can't be undone.
+- **Open conversations and kept appeals.** Both can be erased, but only with the admin's
+  confirmation that it's intentional: the press re-reads what it takes and refuses, erasing nothing,
+  when any of it is still open or an appeal the July clear would keep and the confirm didn't say yes
+  to that. Past the 51 conversations one press reads, both are confirmed outright. The audit row
+  records who pressed, the scope, and how many of what went were open or kept appeals.
 - **How.** The press stamps what it takes with `erasingAt` (the press's time) before deleting
   anything, so a marked conversation is out of every list and refuses staff writes and mail at once;
   then passes of at most 200 rows erase it. A press whose passes stopped part-way is finished by the
@@ -523,8 +529,10 @@ and it doesn't wait for July.
   use; its ticketless ledger rows wait for the 30-day purge. By design, an address's ledger row that
   belongs to someone else's surviving conversation, or one received before the press but written
   behind a pass's ledger cursor, also waits for the purge. A reply already handed to the provider
-  before the press can't be recalled. The confirm's count is a snapshot. The staff excerpt in staff
-  mailboxes, above, is out of its reach too.
+  before the press can't be recalled. The confirm's count is a snapshot (a conversation the address
+  opens between the confirm and the press joins the set), though whether what it takes is open or a
+  kept appeal is checked again at the press. The staff excerpt in staff mailboxes, above, is out of
+  its reach too.
 
 ## Retention at a glance
 
@@ -550,7 +558,7 @@ and it doesn't wait for July.
 | Your support conversations, at a deletion | not past finalization — app tickets by Clerk subject, emailed ones by address | the finalize `erase` stage |
 | Any support conversation, without a deletion | resolved before 1 June: until that 1 July; resolved on or after it: the July after; open: while open; an appeal: while the suspension or ban stands | the daily support clear, 06:35 UTC |
 | The support email ledger (who sent each email and when, no words) | 30 days from arrival, or with its conversation, or at finalization for the account's addresses | the daily ledger purge, the support erase, the finalize `erase` stage |
-| A conversation an admin erases on request | not at all — from the press, in passes; a stopped one by the next daily run | the support erase's passes, then the daily support clear |
+| A conversation an admin erases on request (and, when asked for on a confirmed sender, the address's others) | not at all — from the press, in passes; a stopped one by the next daily run | the support erase's passes, then the daily support clear |
 | A staff alert's excerpt of a ticket | as long as each staff mailbox keeps it — outside Gli | — |
 
 ---
