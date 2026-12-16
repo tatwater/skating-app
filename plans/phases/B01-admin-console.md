@@ -31592,7 +31592,11 @@ and re-ran at 100, then 45 and 30 (4.5 MB and 3.0 MB). Without the guard that pa
   `linkParkingToBody` makes no guessed link a lot holds off (`linksHeld` on the parking import), and
   `matchAndImportPutIns` leaves a held launch's lot and walk as the staffer left them (`parkingHeld`,
   noted), without the lot's guessed link to that launch's body. An edit holds at most 64 links, one
-  small row each.
+  small row each. Measured on a throwaway local backend (2026-12-16): an exact edit of a lot that has
+  64 guessed links, keeping one, wrote 63 holds. It read 1,963 documents (316 KB) and wrote 208
+  (237 KB). On a 50-link lot the edit wrote 49 holds, and its undo put all 50 links back and released
+  every hold (read 329 documents, wrote 167). The 64-link lot's undo was refused by the existing
+  50-body cap on a lot (*A lot serves at most 50 lakes*), as before this change, so its holds stay.
 - **A lot removal's undo stays refused whole** while a put-in crosses the hike-in line, as built.
 
 **Merge order.** `b01/people-record-links` merges first. It changes `routes/admin.people.$id.tsx`
