@@ -1,17 +1,22 @@
 /**
- * What is offered is what the write accepts — one rule (`lib/peopleCan.writeRefusal`). Over any
- * sequence of person actions, role changes, ledger grants and account-state changes (the deletion
- * window, the finalization lock, the tombstone, the last ledger editor, and a right, a limit or a
- * status put back by a change no row records — a repair by hand): every undo History offers succeeds
- * when run, and every one it doesn't offer is refused; and every lever `people.person` draws is
- * accepted by its forward write, every one it doesn't draw refused.
+ * What is offered is what the write accepts — one rule (`lib/peopleCan.writeRefusal`). The property
+ * draws up to eight steps on one member: posting rights (reports, flagging), the bounty limit,
+ * suspensions, bans and lifts (each with one of two reasons), role changes, ledger grants, and changes
+ * no audit row records — the deletion window, the finalization lock, the tombstone, and repairs by
+ * hand of a right, a limit, the status or the role, with the People row kept in step or dropped (as
+ * before the rows backfill). For the History line it picks, an undo offered runs and one withheld is
+ * refused; one withheld as already back is already back, and one offered is not, by an oracle written
+ * apart from the code. For the lever it picks, `people.person` draws it exactly when the forward write
+ * accepts it. A People row that lags its profile is not drawn: the steps keep every row in step.
  */
 import { convexTest } from 'convex-test';
 import fc from 'fast-check';
 import { describe, expect, test } from 'vitest';
 import { api } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
+import type { MutationCtx } from './_generated/server';
 import { markReady, refreshPersonRow } from './lib/peopleRows';
+import { undoHandlers } from './lib/undoHandlers';
 import { ALREADY_PUT_BACK } from './lib/undoTypes';
 import schema from './schema';
 
@@ -55,9 +60,11 @@ async function seed(t: T, subject: string, over: Partial<Doc<'profiles'>> = {}) 
 }
 
 type Actor = 'adm' | 'mod';
+type Reason = 'r' | 's';
 /**
- * A change no row records, as a repair by hand or an import makes: `flagOff`, `reportsOn`, `limitOff`,
- * `activeAgain` and `bannedAgain` move a right, the bounty limit or the status with no audit row.
+ * A change no row records, as a repair by hand or an import makes: the rights, the bounty limit, the
+ * status and the role moved with no audit row (the People row refreshed, as a well-behaved repair
+ * does), and `dropRow`, the People row taken away (as before the rows backfill).
  */
 type RawState =
   | 'leave'
@@ -65,34 +72,53 @@ type RawState =
   | 'lock'
   | 'tombstone'
   | 'flagOff'
+  | 'flagOn'
   | 'reportsOn'
+  | 'reportsOff'
   | 'limitOff'
+  | 'limit0'
+  | 'limit1'
   | 'activeAgain'
-  | 'bannedAgain';
+  | 'bannedAgain'
+  | 'bannedAgainS'
+  | 'promoteByHand'
+  | 'dropRow';
+/** A write's reason, `r` unless a step says: two of them, so a reason alone can change the terms. */
 type Step =
-  | { kind: 'right'; by: Actor; permission: 'reports' | 'flagging'; allowed: boolean }
-  | { kind: 'limit'; by: Actor; limit: number | undefined }
-  | { kind: 'suspend' | 'ban' | 'lift'; by: Actor }
+  | {
+      kind: 'right';
+      by: Actor;
+      permission: 'reports' | 'flagging';
+      allowed: boolean;
+      reason?: Reason;
+    }
+  | { kind: 'limit'; by: Actor; limit: number | undefined; reason?: Reason }
+  | { kind: 'suspend' | 'ban' | 'lift'; by: Actor; reason?: Reason }
   | { kind: 'role'; role: 'member' | 'moderator' | 'admin' }
   | { kind: 'ledgerGrant' | 'ledgerRevoke' | 'admStepsDown' }
   | { kind: 'state'; state: RawState };
 
 const actor = fc.constantFrom<Actor>('adm', 'mod');
+const reason = fc.constantFrom<Reason>('r', 's');
 const step: fc.Arbitrary<Step> = fc.oneof(
   fc.record({
     kind: fc.constant('right' as const),
     by: actor,
     permission: fc.constantFrom('reports' as const, 'flagging' as const),
     allowed: fc.boolean(),
+    reason,
   }),
   fc.record({
     kind: fc.constant('limit' as const),
     by: actor,
-    limit: fc.constantFrom(undefined, 0, 1, 5),
+    // 1 and 2 both restrict (the cap is 3); 5 and none both don't.
+    limit: fc.constantFrom(undefined, 0, 1, 2, 5),
+    reason,
   }),
   fc.record({
     kind: fc.constantFrom('suspend' as const, 'ban' as const, 'lift' as const),
     by: actor,
+    reason,
   }),
   fc.record({
     kind: fc.constant('role' as const),
@@ -109,10 +135,17 @@ const step: fc.Arbitrary<Step> = fc.oneof(
       'lock',
       'tombstone',
       'flagOff',
+      'flagOn',
       'reportsOn',
+      'reportsOff',
       'limitOff',
+      'limit0',
+      'limit1',
       'activeAgain',
       'bannedAgain',
+      'bannedAgainS',
+      'promoteByHand',
+      'dropRow',
     ),
   }),
 );
@@ -130,7 +163,7 @@ async function apply(t: T, target: Id<'profiles'>, admId: Id<'profiles'>, s: Ste
           userId: target,
           permission: s.permission,
           allowed: s.allowed,
-          reason: 'r',
+          reason: s.reason ?? 'r',
         }),
       );
     case 'limit':
@@ -138,21 +171,25 @@ async function apply(t: T, target: Id<'profiles'>, admId: Id<'profiles'>, s: Ste
         as(s.by).mutation(api.moderation.setBountyPostLimit, {
           userId: target,
           ...(s.limit !== undefined ? { limit: s.limit } : {}),
-          reason: 'r',
+          reason: s.reason ?? 'r',
         }),
       );
     case 'suspend':
       return run(
         as(s.by).mutation(api.moderation.suspendUser, {
           userId: target,
-          reason: 'r',
+          reason: s.reason ?? 'r',
           suspendedUntil: now + DAY,
         }),
       );
     case 'ban':
-      return run(as(s.by).mutation(api.moderation.banUser, { userId: target, reason: 'r' }));
+      return run(
+        as(s.by).mutation(api.moderation.banUser, { userId: target, reason: s.reason ?? 'r' }),
+      );
     case 'lift':
-      return run(as(s.by).mutation(api.moderation.unbanUser, { userId: target, reason: 'r' }));
+      return run(
+        as(s.by).mutation(api.moderation.unbanUser, { userId: target, reason: s.reason ?? 'r' }),
+      );
     case 'role':
       return run(
         s.role === 'member'
@@ -166,36 +203,105 @@ async function apply(t: T, target: Id<'profiles'>, admId: Id<'profiles'>, s: Ste
     case 'admStepsDown':
       return run(as('adm').mutation(api.ledger.revokeEditor, { userId: admId, reason: 'r' }));
     case 'state': {
+      const rowOf = (ctx: MutationCtx) =>
+        ctx.db
+          .query('peopleRows')
+          .withIndex('by_user', (q) => q.eq('userId', target))
+          .first();
+      if (s.state === 'dropRow') {
+        await t.run(async (ctx) => {
+          const row = await rowOf(ctx);
+          if (row) await ctx.db.delete(row._id);
+        });
+        return;
+      }
       const patch: Partial<Doc<'profiles'>> = {
         leave: { deletionRequestedAt: now },
         cancel: { deletionRequestedAt: undefined },
         lock: { status: 'deleting' as const, deletionRequestedAt: now - 31 * DAY },
         tombstone: { status: 'deleted' as const, deletedAt: now, deletionRequestedAt: undefined },
         flagOff: { canFlag: false },
+        flagOn: { canFlag: true },
         reportsOn: { canPostReports: undefined },
+        reportsOff: { canPostReports: false },
         limitOff: { activeBountyPostLimit: undefined },
+        limit0: { activeBountyPostLimit: 0 },
+        limit1: { activeBountyPostLimit: 1 },
         activeAgain: {
           status: 'active' as const,
           statusReason: undefined,
           suspendedUntil: undefined,
         },
-        // The terms a ban by `apply` sets: its reason is `r`.
+        // The terms a ban by `apply` sets, with either reason.
         bannedAgain: { status: 'banned' as const, statusReason: 'r', suspendedUntil: undefined },
+        bannedAgainS: { status: 'banned' as const, statusReason: 's', suspendedUntil: undefined },
+        promoteByHand: { role: 'moderator' as const },
       }[s.state];
       await t.run(async (ctx) => {
         await ctx.db.patch(target, patch);
-        await refreshPersonRow(ctx, target);
+        // A row that exists is kept in step; one dropped stays dropped.
+        if (await rowOf(ctx)) await refreshPersonRow(ctx, target);
       });
     }
   }
 }
 
 /**
- * Runs of the property — `PEOPLE_UNDO_RUNS` raises it for a long local pass — and `PEOPLE_UNDO_SEED`
- * replays a seed a failure printed. Unset on CI: its pinned examples, then a random seed.
+ * **Whether the person already stands where undoing `row` would put them** — written apart from
+ * `lib/undoHandlers`, from the profile alone, so the property catches an undo wrongly withheld as
+ * well as one wrongly offered. `'n/a'` for a row no such check reads.
  */
-const RUNS = Math.max(1, Number(process.env.PEOPLE_UNDO_RUNS ?? 60));
-const SEED = process.env.PEOPLE_UNDO_SEED;
+function oracleBack(person: Doc<'profiles'>, row: Doc<'moderationActions'>): boolean | 'n/a' {
+  // biome-ignore lint/suspicious/noExplicitAny: an audit row's metadata, as each writer recorded it
+  const m = (row.metadata ?? {}) as Record<string, any>;
+  if (row.action === 'set_posting_permission') {
+    if (m.prev === undefined) return 'n/a';
+    if (m.permission === 'bounties') {
+      return (person.activeBountyPostLimit ?? null) === (m.prev.limit ?? null);
+    }
+    const field = {
+      reports: 'canPostReports',
+      hazards: 'canPostHazards',
+      comments: 'canPostComments',
+      flagging: 'canFlag',
+    }[m.permission as string] as keyof Doc<'profiles'>;
+    return (person[field] !== false) === m.prev.allowed;
+  }
+  if (row.action === 'ban' || row.action === 'suspend' || row.action === 'unban') {
+    const prev = m.prev ?? { status: 'active', statusReason: null, suspendedUntil: null };
+    const reason = person.statusReason?.trim() ?? null;
+    const prevReason = prev.statusReason?.trim() ?? null;
+    if (prev.status === 'banned') {
+      return (
+        person.status === 'banned' && reason === prevReason && person.suspendedUntil === undefined
+      );
+    }
+    if (prev.status === 'suspended' && prev.suspendedUntil !== null) {
+      return (
+        person.status === 'suspended' &&
+        reason === prevReason &&
+        person.suspendedUntil === prev.suspendedUntil
+      );
+    }
+    return (
+      person.status === 'active' &&
+      person.statusReason === undefined &&
+      person.suspendedUntil === undefined
+    );
+  }
+  return 'n/a';
+}
+
+/**
+ * Runs of the property — `PEOPLE_UNDO_RUNS` raises it for a long local pass — and `PEOPLE_UNDO_SEED`
+ * replays a seed a failure printed; either one not a whole number is ignored. Unset on CI: its
+ * pinned examples, then 60 runs on a random seed.
+ */
+const RUNS_ASKED = Number(process.env.PEOPLE_UNDO_RUNS);
+const RUNS = Number.isInteger(RUNS_ASKED) && RUNS_ASKED >= 1 ? RUNS_ASKED : 60;
+const SEED_TEXT = process.env.PEOPLE_UNDO_SEED?.trim() ?? '';
+const SEED_ASKED = Number(SEED_TEXT);
+const SEED = SEED_TEXT !== '' && Number.isInteger(SEED_ASKED) ? SEED_ASKED : undefined;
 
 /** Three staff and a member, with `steps` applied to the member. */
 async function world(steps: readonly Step[]) {
@@ -238,13 +344,23 @@ describe('offered is accepted, for undo and for can', () => {
             fc.pre(rows.length > 0);
             const row = rows[pick % rows.length];
             if (!row) return;
+            const { person, audit } = await t.run(async (ctx) => ({
+              person: (await ctx.db.get(target)) as Doc<'profiles'>,
+              audit: (await ctx.db.get(row.id)) as Doc<'moderationActions'>,
+            }));
+            const back = oracleBack(person, audit);
+            const said = `${row.action} ${JSON.stringify(row.undo)} ${JSON.stringify(audit.metadata)}`;
+            if (row.undo.state === 'unavailable' && row.undo.why === ALREADY_PUT_BACK) {
+              expect(back, `withheld as already back: ${said}`).toBe(true);
+            }
+            if (row.undo.state === 'available') {
+              expect(back, `offered though already back: ${said}`).not.toBe(true);
+            }
             const ran = await v.mutation(api.undo.run, { actionId: row.id, reason: 'r' }).then(
               () => true,
               () => false,
             );
-            expect(ran, `${row.action} ${JSON.stringify(row.undo)}`).toBe(
-              row.undo.state === 'available',
-            );
+            expect(ran, said).toBe(row.undo.state === 'available');
             return;
           }
 
@@ -323,6 +439,18 @@ describe('offered is accepted, for undo and for can', () => {
               { kind: 'state', state: 'flagOff' },
               { kind: 'right', by: 'adm', permission: 'flagging', allowed: true },
               { kind: 'state', state: 'flagOff' },
+            ],
+            'adm',
+            0,
+            'undo',
+          ],
+          // A ban's reason alone changed, then the People row dropped: the profile decides, and a
+          // check that ignored the reason would withhold the undo as already back.
+          [
+            [
+              { kind: 'ban', by: 'adm', reason: 'r' },
+              { kind: 'ban', by: 'adm', reason: 's' },
+              { kind: 'state', state: 'dropRow' },
             ],
             'adm',
             0,
@@ -507,5 +635,108 @@ describe('an undo the person is already back from is neither offered nor run', (
     expect(row?.undo).toEqual({ state: 'available', needsReason: false });
     await a.mutation(api.undo.run, { actionId: row?.id as never, reason: 'r' });
     expect((await t.run((ctx) => ctx.db.get(target)))?.canFlag).toBe(true);
+  });
+
+  test('with a People row or without, the same refusals in the same order: the viewer, then already back', async () => {
+    const steps: Step[] = [
+      { kind: 'right', by: 'mod', permission: 'reports', allowed: false },
+      { kind: 'state', state: 'reportsOn' },
+    ];
+    const lineFor = async (viewer: string, dropRow: boolean) => {
+      const { t, target } = await world(
+        dropRow ? [...steps, { kind: 'state', state: 'dropRow' }] : steps,
+      );
+      await seed(t, 'leaving', { role: 'moderator', deletionRequestedAt: Date.now() });
+      const h = await t.withIdentity({ subject: viewer }).query(api.people.history, {
+        userId: target,
+      });
+      return h?.rows[0]?.undo;
+    };
+    // A viewer who can't undo reads why not, never that it's already back — row or no row.
+    const leaving = {
+      state: 'unavailable',
+      why: 'Your account is being deleted, so you can no longer undo.',
+    };
+    expect(await lineFor('leaving', false)).toEqual(leaving);
+    expect(await lineFor('leaving', true)).toEqual(leaving);
+    // One who can reads that it's already back, either way.
+    const back = { state: 'unavailable', why: ALREADY_PUT_BACK };
+    expect(await lineFor('mod', false)).toEqual(back);
+    expect(await lineFor('mod', true)).toEqual(back);
+  });
+
+  test('the People row settles a suspension whose end alone changed, and a ban whose reason alone changed', async () => {
+    const { t, target } = await world([]);
+    const m = t.withIdentity({ subject: 'mod' });
+    const facts = async (action: 'suspend' | 'ban' | 'set_posting_permission') =>
+      t.run(async (ctx) => {
+        const light = await ctx.db
+          .query('peopleRows')
+          .withIndex('by_user', (q) => q.eq('userId', target))
+          .first();
+        const audit = (await ctx.db.query('moderationActions').order('desc').collect()).find(
+          (r) => r.action === action,
+        );
+        if (!light || !audit) throw new Error('no facts');
+        return undoHandlers()[action]?.alreadyBack?.onRow(light, audit);
+      });
+    const now = Date.now();
+    await m.mutation(api.moderation.suspendUser, {
+      userId: target,
+      reason: 'r',
+      suspendedUntil: now + DAY,
+    });
+    await m.mutation(api.moderation.suspendUser, {
+      userId: target,
+      reason: 'r',
+      suspendedUntil: now + 2 * DAY,
+    });
+    // Still suspended, for the same reason, to a different end: no profile read.
+    expect(await facts('suspend')).toBe(false);
+    await m.mutation(api.moderation.banUser, { userId: target, reason: 'r' });
+    await m.mutation(api.moderation.banUser, { userId: target, reason: 's' });
+    // Still banned, the reason alone changed: no profile read either.
+    expect(await facts('ban')).toBe(false);
+    // Banned again by hand on the first reason: the row's line matches, so the profile says.
+    await t.run(async (ctx) => {
+      await ctx.db.patch(target, { statusReason: 'r' });
+      await refreshPersonRow(ctx, target);
+    });
+    expect(await facts('ban')).toBe('profile');
+    // A limit moved between two that both restrict: the row keeps only that it restricts.
+    await t.run(async (ctx) => {
+      await ctx.db.patch(target, { status: 'active', statusReason: undefined });
+      await refreshPersonRow(ctx, target);
+    });
+    await m.mutation(api.moderation.setBountyPostLimit, { userId: target, limit: 2, reason: 'r' });
+    await m.mutation(api.moderation.setBountyPostLimit, { userId: target, limit: 1, reason: 'r' });
+    expect(await facts('set_posting_permission')).toBe('profile');
+  });
+
+  test('a person handler with a refusal of its own: the engine asks both, its own first', async () => {
+    const handler = undoHandlers().ban;
+    if (!handler) throw new Error('no ban handler');
+    let own: string | null = null;
+    handler.refusal = async () => own;
+    handler.refusalCost = () => ({ bytes: 1024, reads: 1 });
+    try {
+      const { t, target } = await world([
+        { kind: 'ban', by: 'adm' },
+        { kind: 'state', state: 'activeAgain' },
+      ]);
+      const a = t.withIdentity({ subject: 'adm' });
+      const line = async () =>
+        ((await a.query(api.people.history, { userId: target }))?.rows ?? []).find(
+          (r) => r.action === 'ban',
+        )?.undo;
+      // Its own check passes: the person is already back, and the profile says so.
+      expect(await line()).toEqual({ state: 'unavailable', why: ALREADY_PUT_BACK });
+      // Its own check refuses: that refusal, asked first.
+      own = 'Its own reason.';
+      expect(await line()).toEqual({ state: 'unavailable', why: 'Its own reason.' });
+    } finally {
+      delete handler.refusal;
+      delete handler.refusalCost;
+    }
   });
 });

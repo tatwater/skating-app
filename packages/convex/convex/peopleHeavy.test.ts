@@ -181,6 +181,24 @@ describe('no People read loads profiles past the read limit', () => {
     ).toBe(true);
   });
 
+  test('Decisions over twelve heavy members, each banned again for another reason: every undo offered', async () => {
+    const t = await setup();
+    const adm = await heavy(t, 'adm', { role: 'admin', bio: undefined });
+    const a = t.withIdentity({ subject: 'adm' });
+    for (let i = 0; i < 12; i++) {
+      const id = await heavy(t, `p${i}`);
+      await a.mutation(api.moderation.banUser, { userId: id, reason: 'r' });
+      await a.mutation(api.moderation.banUser, { userId: id, reason: 's' });
+    }
+    const d = await a.query(api.people.decisions, { userId: adm, limit: 100 });
+    if (!d) throw new Error('no such person');
+    // The People row settles a reason that changed (its line differs), so no profile is read and
+    // the page's budget reaches every line.
+    const newest = d.rows.filter((r) => r.undo.state !== 'overtaken');
+    expect(newest).toHaveLength(12);
+    expect(newest.every((r) => r.undo.state === 'available')).toBe(true);
+  });
+
   test('before the rows exist, undo state reads each person once and then says it can’t check', async () => {
     const t = convexTest({ schema, modules, transactionLimits: true });
     const adm = await heavy(t, 'adm', { role: 'admin' });
