@@ -1,6 +1,7 @@
 /**
  * Once per key per New York day, or busy until a time (A06i) — operator alerts use the first, the
- * full history fill and the Support lane's hourly staff email (`lib/supportDigest`) the second.
+ * full history fill, the Support lane's hourly staff email (`lib/supportDigest`) and the sign-in code
+ * alerts' hour (`authEmails`) the second.
  */
 
 import type { MutationCtx } from '../_generated/server';

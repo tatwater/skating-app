@@ -6937,6 +6937,11 @@ export default defineSchema({
      * absent on the notices.
      */
     ipKey: v.optional(v.string()),
+    /**
+     * `true` on a code, absent on a notice: the marks count codes through their own index ranges, so
+     * a run of notices to an inbox never pushes codes out of a bounded read.
+     */
+    isCode: v.optional(v.literal(true)),
     /** When Clerk made the email (the event's timestamp): the hour marks and the email's stamp. */
     createdAt: v.number(),
     /** When a send last took the claim: a retry waits while it's recent, takes it over once stale. */
@@ -6952,9 +6957,10 @@ export default defineSchema({
     refCode: v.optional(v.string()),
   })
     .index('by_clerk_email_id', ['clerkEmailId'])
-    .index('by_to_key', ['toKey', 'createdAt'])
+    .index('by_to_code', ['toKey', 'isCode', 'createdAt'])
     .index('by_to_ip', ['toKey', 'ipKey', 'createdAt'])
     .index('by_ip_kind', ['ipKey', 'kind', 'createdAt'])
+    .index('by_code_created', ['isCode', 'createdAt'])
     .index('by_created', ['createdAt']),
 
   /**

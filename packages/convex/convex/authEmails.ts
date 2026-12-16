@@ -12,6 +12,7 @@ import { internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
 import { internalMutation, type MutationCtx } from './_generated/server';
 import { AUTH_EMAIL_SETTINGS, CODE_KIND, CODE_KINDS, codePurpose, HOUR_MS } from './lib/authEmail';
+import { busyUntil, setBusyUntil } from './lib/dailyThrottle';
 import { recordSentEmail, sentSend } from './lib/sentEmails';
 import { authCodesAlert, authSendFailingAlert } from './lib/staffAlerts';
 import { literals } from './lib/validators';
@@ -128,7 +129,7 @@ export const claim = internalMutation({
       clerkEmailId: args.clerkEmailId,
       kind,
       toKey: args.toKey,
-      ...(code ? { ipKey } : {}),
+      ...(code ? { ipKey, isCode: true as const } : {}),
       createdAt: args.createdAt,
       claimedAt: now,
       status: dropped !== undefined ? 'dropped' : 'sending',
@@ -160,9 +161,11 @@ async function markPassed(
   }
   const toInbox = await ctx.db
     .query('authEmails')
-    .withIndex('by_to_key', (q) => q.eq('toKey', toKey).gte('createdAt', hourAgo))
-    .take(S.inboxCodesPerHour + 4);
-  if (toInbox.filter((r) => CODE_KINDS.has(r.kind)).length >= S.inboxCodesPerHour) return 'inbox';
+    .withIndex('by_to_code', (q) =>
+      q.eq('toKey', toKey).eq('isCode', true).gte('createdAt', hourAgo),
+    )
+    .take(S.inboxCodesPerHour);
+  if (toInbox.length >= S.inboxCodesPerHour) return 'inbox';
   if (ipKey === UNKNOWN_NETWORK) return undefined;
   const fromNetwork = await ctx.db
     .query('authEmails')
@@ -176,34 +179,37 @@ async function markPassed(
 /**
  * The operator hears as the hour's codes reach the mark — the claim whose code is the mark's own —
  * and at most once an hour: a count hovering at the mark doesn't mail again while the last alert is
- * under an hour old. At most the mark's worth of codes read, and one staff-mail row.
+ * under an hour old. Reads at most the mark's worth of codes (notices never in the range).
  */
 async function alertAtTheMark(ctx: MutationCtx, now: number): Promise<void> {
   const mark = AUTH_EMAIL_SETTINGS.alertCodesPerHour;
-  const recent = await ctx.db
+  const codes = await ctx.db
     .query('authEmails')
-    .withIndex('by_created', (q) => q.gte('createdAt', now - HOUR_MS))
-    .take(mark + 8);
-  const codes = recent.filter((r) => CODE_KINDS.has(r.kind)).length;
-  if (codes !== mark - 1) return;
-  if (await alertedWithinTheHour(ctx, 'authCodes', now)) return;
+    .withIndex('by_code_created', (q) => q.eq('isCode', true).gte('createdAt', now - HOUR_MS))
+    .take(mark);
+  if (codes.length !== mark - 1) return;
+  if (!(await reserveTheHour(ctx, 'authCodes', now))) return;
   await ctx.scheduler.runAfter(0, internal.operatorAlerts.send, {
     hud: authCodesAlert({ count: mark, at: now }),
     kind: 'authCodes',
   });
 }
 
-/** Whether this alert went out in the last hour (its staff-mail record). */
-async function alertedWithinTheHour(
+/**
+ * **Take this hour's alert**, or learn it's taken: the hold is written in the same mutation that
+ * schedules the email, so a burst of claims or failures can never schedule two (the staff-mail
+ * record lands only after the send, too late to dedupe on).
+ */
+async function reserveTheHour(
   ctx: MutationCtx,
   kind: 'authCodes' | 'authSendFailing',
   now: number,
 ): Promise<boolean> {
-  const last = await ctx.db
-    .query('staffEmails')
-    .withIndex('by_kind_sent', (q) => q.eq('kind', kind).gte('sentAt', now - HOUR_MS))
-    .first();
-  return last !== null;
+  const key = `${kind}Alert`;
+  const until = await busyUntil(ctx, key);
+  if (until !== null && until > now) return false;
+  await setBusyUntil(ctx, key, now + HOUR_MS);
+  return true;
 }
 
 /**
@@ -214,7 +220,7 @@ export const alertSendFailing = internalMutation({
   args: { why: v.string() },
   handler: async (ctx, { why }): Promise<void> => {
     const now = Date.now();
-    if (await alertedWithinTheHour(ctx, 'authSendFailing', now)) return;
+    if (!(await reserveTheHour(ctx, 'authSendFailing', now))) return;
     await ctx.scheduler.runAfter(0, internal.operatorAlerts.send, {
       hud: authSendFailingAlert({ why, at: now }),
       kind: 'authSendFailing',

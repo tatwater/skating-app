@@ -4,7 +4,7 @@ import { Webhook } from 'standardwebhooks';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { internal } from './_generated/api';
 import { SENDING_STALE_MS } from './authEmails';
-import { AUTH_EMAIL_SETTINGS } from './lib/authEmail';
+import { AUTH_EMAIL_SETTINGS, authKey, inboxOf } from './lib/authEmail';
 import { AUTH_SENDER_UNSET_LOG } from './lib/authEmailRoute';
 import { reduceEvent } from './lib/clerkWebhook';
 import schema from './schema';
@@ -466,6 +466,28 @@ describe('the hourly marks', () => {
     expect(sent).toHaveLength(mark + 1);
   });
 
+  test('a run of notices to an inbox never hides its codes from the mark', async () => {
+    const w = world();
+    const mark = AUTH_EMAIL_SETTINGS.inboxCodesPerHour;
+    const toKey = await authKey('to', inboxOf('kid@example.test'));
+    await w.t.run(async (ctx) => {
+      for (let i = 0; i < mark + 8; i++) {
+        await ctx.db.insert('authEmails', {
+          clerkEmailId: `notice${i}`,
+          kind: 'emailChanged',
+          toKey,
+          createdAt: NOW - 30 * 60_000,
+          claimedAt: NOW - 30 * 60_000,
+          status: 'sent',
+        });
+      }
+    });
+    for (let i = 0; i < mark + 2; i++) {
+      await w.post(code('123456', { user: null, to: 'kid@example.test', ip: `198.51.100.${i}` }));
+    }
+    expect(sent).toHaveLength(mark);
+  });
+
   test('aliases of one inbox count as one', async () => {
     const w = world();
     const mark = AUTH_EMAIL_SETTINGS.inboxCodesPerHour;
@@ -485,6 +507,19 @@ describe('the hourly marks', () => {
       (await w.t.run((ctx) => ctx.db.system.query('_scheduled_functions').collect())).filter((f) =>
         f.name.includes('operatorAlerts'),
       );
+    // An hour's notices ahead of the codes never push the mark's code out of the count.
+    await w.t.run(async (ctx) => {
+      for (let i = 0; i < mark + 8; i++) {
+        await ctx.db.insert('authEmails', {
+          clerkEmailId: `notice${i}`,
+          kind: 'accountLocked',
+          toKey: `k${i}`,
+          createdAt: NOW - 30 * 60_000,
+          claimedAt: NOW - 30 * 60_000,
+          status: 'sent',
+        });
+      }
+    });
     for (let i = 0; i < mark - 1; i++) {
       await w.post(code('123456', { user: null, to: `p${i}@example.test`, ip: `198.51.${i}.1` }));
     }
@@ -503,14 +538,9 @@ describe('the hourly marks', () => {
   test('a count hovering at the mark doesn’t mail again within the hour', async () => {
     const w = world();
     const mark = AUTH_EMAIL_SETTINGS.alertCodesPerHour;
+    // The last alert took the hour half an hour ago.
     await w.t.run((ctx) =>
-      ctx.db.insert('staffEmails', {
-        kind: 'authCodes',
-        sentAt: NOW - 30 * 60_000,
-        recipients: 1,
-        accepted: 1,
-        keepUntil: NOW + 86_400_000,
-      }),
+      ctx.db.insert('dailyThrottle', { key: 'authCodesAlert', until: NOW + 30 * 60_000 }),
     );
     for (let i = 0; i < mark; i++) {
       await w.post(code('123456', { user: null, to: `p${i}@example.test`, ip: `198.51.${i}.1` }));
@@ -624,18 +654,18 @@ describe('what Clerk and Resend say back', () => {
     expect(alert?.args[0]).toMatchObject({
       hud: { subject: 'Sign-in codes aren’t sending' },
     });
-    // The alert's record marks the hour: the next refusal doesn't mail again.
-    await w.t.run((ctx) =>
-      ctx.db.insert('staffEmails', {
-        kind: 'authSendFailing',
-        sentAt: NOW,
-        recipients: 1,
-        accepted: 1,
-        keepUntil: NOW + 86_400_000,
-      }),
-    );
+    // A burst of refusals while the first alert is still on its way (no staff-mail record yet): one
+    // alert, not one each.
+    await w.t.run(async (ctx) => {
+      for (const r of await ctx.db.query('staffEmails').collect()) await ctx.db.delete(r._id);
+    });
+    expect(await w.post(code('123456', { id: 'ema_401b' }))).toBe(200);
     vi.stubEnv('RESEND_API_KEY', '');
     expect(await w.post(code('123456', { id: 'ema_unset' }))).toBe(200);
     expect(await alertsOf(w, 'authSendFailing')).toHaveLength(1);
+    // The hour after, it can mail again.
+    vi.setSystemTime(NOW + 61 * 60_000);
+    expect(await w.post(code('123456', { id: 'ema_later', at: NOW + 61 * 60_000 }))).toBe(200);
+    expect(await alertsOf(w, 'authSendFailing')).toHaveLength(2);
   });
 });
