@@ -344,23 +344,37 @@ prod at the cutover. Every step can be undone, and nothing here runs until the p
   address among the recipients, else none: an unmatched message is kept and counted under
   *Unmatched*. The day's count is taken when the webhook arrives, by recipient, and moves if the
   fetched `List-Id` names another group. Every group matches, test groups and ones turned off alike.
-- **Limits.** At most 300 messages a group a UTC day; past that a message is counted *over the day's
-  cap* and is neither fetched nor kept. A fetch is tried three times, at support's spacing, then the
-  message is kept as failed and counted *not fetched*; with no inbound key it fails at once. Each
-  message received is one call on the Cost Ledger's Resend row, as support's are. Logs carry outcomes
-  only, never an address, name or subject.
+- **Limits.** At most 300 messages a UTC day for each group, and 300 for the unmatched mail, so one
+  noisy group can't use up the others' room. Past its group's cap a message is counted *past 300 a
+  day* and kept by its Resend id alone (no sender, no words), so a redelivery is still a duplicate,
+  even after midnight; it is never fetched. A fetch is tried three times, at support's spacing, then
+  the message is kept as failed and counted *not fetched*; with no inbound key it fails at once. A
+  fetch Resend rate-limits is put off by support's rule and doesn't spend a try: Resend's
+  `Retry-After` or the backoff, whichever is longer, never past six hours from the email's arrival or
+  24 put-offs, after which it counts as an ordinary try. Each email received is one call on the Cost
+  Ledger's Resend row, capped mail included, and an email filed by both support and the archive is
+  counted once. Logs carry outcomes only, never an address, name or subject.
 - **Routing.** Mail addressed exactly to `GROUP_MEMBER_EMAIL` (in `to`, `cc` or `received_for`; no
-  tag, no other address at the domain) is archived; unset, nothing is, and the log says so. Support's
-  routing is unchanged, and an email to both addresses is filed by each.
+  tag, no other address at the domain) is archived; unset, nothing is, and the log says so.
+  `received_for` (the envelope's recipients) is read on its own, so a message with a hundred `to` and
+  `cc` values can't crowd the member address out. Support's routing is unchanged, and an email to
+  both addresses is filed by each. The two run independently: one that fails doesn't keep the other
+  from filing, and either failing answers 500 so Resend sends the webhook again, which the one that
+  filed answers as a duplicate.
 - **Deleting by address** deletes a page in the press and continues on its own, one page each run;
   its record counts what went, and the tab reads it live. The audit row is on the admin's own record
   and names no address. The day counts are left as they were. A message still being fetched when the
-  deletion runs is matched by its `From` until the fetch reads the original sender, so a deletion
-  pressed in that minute can miss it.
+  deletion starts can't be matched yet (its sender is the group until the fetch reads
+  `X-Original-Sender`), so the deletion then waits: while any message that arrived before it is still
+  being fetched, it looks again every five minutes, and the tab says *waiting for N messages still
+  coming in*; once none are, it makes one last pass and is done. The address is never stored, only
+  carried in the scheduled steps. A message pending past its longest possible life (its jobs lost) is
+  not waited on.
 - **The July clear** is the Retention cron *clear group archive*, daily at 06:05 UTC: on the first
-  run after July 1 (D63's boundary) it deletes every message from before it, then the day counts and
-  deletion records, a page a run. Health now counts 56 crons.
-- **The groups list** has no delete: a group is turned off instead. The Maine group's display name,
+  run after July 1 (D63's boundary) it deletes every message from before it (the capped ones' ids
+  too), then the day counts and deletion records, a page a run. Health now counts 56 crons.
+- **The groups list** has no delete: a group is turned off instead. It holds at most 25 groups; the
+  seed keeps to that too, and reports any group it had no room for. The Maine group's display name,
   *MENordicSkating*, was a guess; staff can change it on the Groups tab.
 - **The sign-in code** is one box with the six digits as one run, in the HTML and the plain text.
 
@@ -369,10 +383,10 @@ prod at the cutover. Every step can be undone, and nothing here runs until the p
 ```
 pnpm convex-dev env set GROUP_MEMBER_EMAIL gli@post.skate.report
 pnpm --filter @skating/convex exec convex run machineryGroups:seed
-pnpm --filter @skating/convex exec convex run machineryGroups:addGroup '{"name":"Gli test group 1","address":"gli-test-group-1@googlegroups.com","states":["VT","NH"]}'
-pnpm --filter @skating/convex exec convex run machineryGroups:addGroup '{"name":"Gli test group 2","address":"gli-test-group-2@googlegroups.com","states":["VT","NH"]}'
+pnpm --filter @skating/convex exec convex run machineryGroups:addGroup '{"name":"Gli test group 1","address":"gli-test-group-1@googlegroups.com","states":["VT"]}'
+pnpm --filter @skating/convex exec convex run machineryGroups:addGroup '{"name":"Gli test group 2","address":"gli-test-group-2@googlegroups.com","states":["NH"]}'
 ```
 
 `seed` adds only the groups not there yet, and `addGroup` keeps an address it already has, so each
-can be run again. A group added by `addGroup` is a test group unless `"test": false`. The test groups'
-states are a placeholder; any admin can change them on the Groups tab.
+can be run again. A group added by `addGroup` is a test group unless `"test": false`. Test group 1 is Vermont's and
+test group 2 New Hampshire's; any admin can change a group's states on the Groups tab.
