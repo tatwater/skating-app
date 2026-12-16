@@ -353,6 +353,13 @@ describe('the ruler', () => {
     expect(keptWords({ kind: 'duration', ms: DAY })).toBe('1 day');
   });
 
+  it('resolved support tickets go for good on 1 July; the label says only resolved ones do', () => {
+    const july = groups.find((g) => g.tick === '1 July');
+    const item = july?.items.find((i) => i.id === 'supportConversations');
+    expect(item).toMatchObject({ fate: 'deletedForGood' });
+    expect(R.RULER_THING.supportConversations).toBe('Resolved support tickets');
+  });
+
   it('durations on a log scale: each tick right of the last; the calendar after the break', () => {
     const W = 1100;
     const xs = groups.map((g) => tickX(g.kept, groups, W));

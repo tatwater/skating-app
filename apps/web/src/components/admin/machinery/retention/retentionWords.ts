@@ -292,6 +292,7 @@ export const RULER_THING: Readonly<Record<string, string>> = {
   bountyGateEvents: 'Bounty-ask log',
   notifications: 'Notifications',
   departedPhotos: 'Departed skaters’ photos',
+  supportConversations: 'Resolved support tickets',
   accessAlertsSeason: 'Access alerts, if sooner',
   weatherArchive: 'Weather archive',
   hazardPhotos: 'Hazard photos',

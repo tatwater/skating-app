@@ -154,6 +154,14 @@ export const RETENTION_RULER: readonly RetentionRulerRow[] = [
     kept: SEASON_END,
     fate: 'deletedForGood',
   },
+  // B06 (D434): only resolved conversations go at the switchover, those resolved before 1 June;
+  // an open one, or an appeal still standing, stays (`supportClear`).
+  {
+    id: 'supportConversations',
+    label: 'Resolved support tickets',
+    kept: SEASON_END,
+    fate: 'deletedForGood',
+  },
   {
     id: 'accessAlertsSeason',
     label: 'Access alerts, if sooner',
