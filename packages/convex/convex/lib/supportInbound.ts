@@ -92,6 +92,7 @@ import {
   inboundOfTicket,
   inboundWithOutcomeSince,
   inboundWithTokenSince,
+  isErasing,
   ticketByThreadToken,
 } from './supportLookups';
 import { answerStamps, bounceStamp } from './supportWaiting';
@@ -773,7 +774,13 @@ async function ticketByChain(
     for (const hit of await inboundByMessageId(ctx, id, fromEmail, CHAIN_ROWS_PER_ID)) {
       if (hit.ticketId === undefined) continue;
       const ticket = await ctx.db.get(hit.ticketId);
-      if (ticket !== null && ticket.fromEmail !== undefined && ticket.fromEmail === fromEmail) {
+      // A ticket being erased is read as one already gone (`isErasing`): the chain finds nothing.
+      if (
+        ticket !== null &&
+        !isErasing(ticket) &&
+        ticket.fromEmail !== undefined &&
+        ticket.fromEmail === fromEmail
+      ) {
         return ticket;
       }
     }

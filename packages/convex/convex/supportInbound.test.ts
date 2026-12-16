@@ -1277,6 +1277,48 @@ describe('an answer to a ticket', () => {
     expect(await messagesOf(t, ticket._id)).toHaveLength(3);
   });
 
+  test('a ticket being erased takes no mail: it is filed as mail to a ticket already gone, and nothing joins or reopens it', async () => {
+    const t = await world();
+    const { ticket, token } = await opened(t);
+    const quoted = ticket.emailMessageId as string;
+    // Resolved, then an admin's Erase pressed and its passes not yet run.
+    await t.run((ctx) =>
+      ctx.db.patch(ticket._id, {
+        status: 'resolved',
+        resolvedAt: Date.now(),
+        erasingAt: Date.now(),
+      }),
+    );
+    const before = await t.run((ctx) => ctx.db.get(ticket._id));
+    // A bounce or an auto-reply by its token finds no ticket, so it is dropped as automated.
+    const BOUNCE = { headers: { 'content-type': 'multipart/report; report-type=delivery-status' } };
+    expect(await email(t, { to: toToken(token) }, BOUNCE)).toMatchObject({
+      outcome: 'dropped',
+      dropWhy: 'automated',
+    });
+    expect(
+      await email(t, { to: toToken(token) }, { headers: { 'x-autoreply': 'yes' } }),
+    ).toMatchObject({ outcome: 'dropped', dropWhy: 'automated' });
+    // A person's answer by its token opens a new ticket, marked as sent to one we no longer have.
+    const byToken = await email(t, { to: toToken(token) }, { text: 'Did you get this?' });
+    expect(byToken.outcome).toBe('ticket');
+    expect(byToken.ticketId).not.toBe(ticket._id);
+    const stray = await t.run((ctx) => ctx.db.get(byToken.ticketId as Id<'supportTickets'>));
+    expect(stray).toMatchObject({ strayToken: true, status: 'open' });
+    expect(stray?.erasingAt).toBeUndefined();
+    // By its chain, a new ticket of its own, not stray.
+    const byChain = await email(t, {}, { headers: { 'in-reply-to': quoted, references: quoted } });
+    expect(byChain.outcome).toBe('ticket');
+    expect(byChain.ticketId).not.toBe(ticket._id);
+    expect(
+      (await t.run((ctx) => ctx.db.get(byChain.ticketId as Id<'supportTickets'>)))?.strayToken,
+    ).toBeUndefined();
+    // The ticket being erased: no message, not reopened, no audit row.
+    expect(await messagesOf(t, ticket._id)).toHaveLength(1);
+    expect(await t.run((ctx) => ctx.db.get(ticket._id))).toEqual(before);
+    expect(await audits(t)).toEqual([]);
+  });
+
   test('an answer too large to read joins its ticket by token', async () => {
     const t = await world();
     const { ticket, token } = await opened(t);

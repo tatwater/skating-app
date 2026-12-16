@@ -45,16 +45,22 @@ function addressKey(email: string): string | null {
  * The ticket a reply token names (`by_thread_token`), or `null` — for a token that is not
  * well-formed (`isThreadToken`), without reading. Tokens are 16 random bytes, so at most one ticket
  * holds one; the first is answered rather than throwing on a duplicate.
+ *
+ * A ticket an admin's Erase is running on is no longer here ({@link isErasing}): its token names
+ * nothing, so mail sent to it is filed as mail to a ticket already gone — a person's opens a new
+ * ticket marked as sent to a conversation we no longer have, a bounce or auto-reply is dropped — and
+ * never joins or reopens it mid-erase.
  */
 export async function ticketByThreadToken(
   ctx: Reader,
   token: string,
 ): Promise<Doc<'supportTickets'> | null> {
   if (!isThreadToken(token)) return null;
-  return ctx.db
+  const ticket = await ctx.db
     .query('supportTickets')
     .withIndex('by_thread_token', (q) => q.eq('threadToken', token))
     .first();
+  return ticket !== null && !isErasing(ticket) ? ticket : null;
 }
 
 /**
