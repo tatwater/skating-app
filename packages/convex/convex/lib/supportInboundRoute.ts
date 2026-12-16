@@ -16,6 +16,9 @@
  * 5. **The group archive** (B08 §9, D452), beside support's and independent of it: mail addressed
  *    exactly to this deployment's `GROUP_MEMBER_EMAIL` goes to `groupMail.accept`, the same way —
  *    metadata only, the fetch later. Unset, nothing is archived.
+ * 6. **Both destinations always run**, each on its own: one that throws doesn't keep the other from
+ *    filing. Either throwing answers 500, so Resend redelivers; both accepts are idempotent on the
+ *    email id, so the one that filed answers `duplicate` the second time.
  *
  * Logs carry event types, outcomes and drop classes: never an address, a name or a subject.
  */
@@ -47,9 +50,20 @@ export async function receiveResendInbound(ctx: ActionCtx, request: Request): Pr
     console.log(`resend-inbound: ignored (${event.why})`);
     return ok();
   }
-  await routeToSupport(ctx, event);
-  await routeToArchive(ctx, event);
-  return ok();
+  const supportOk = await settled('support', () => routeToSupport(ctx, event));
+  const archiveOk = await settled('archive', () => routeToArchive(ctx, event));
+  return supportOk && archiveOk ? ok() : new Response(null, { status: 500 });
+}
+
+/** One destination run on its own: `false` when it threw, logged by its class only. */
+async function settled(name: string, route: () => Promise<void>): Promise<boolean> {
+  try {
+    await route();
+    return true;
+  } catch (err) {
+    console.error(`resend-inbound: ${name} failed (${err instanceof Error ? err.name : 'error'})`);
+    return false;
+  }
 }
 
 /** Support's routing (D431), exactly as it was before the archive joined the route. */
@@ -77,8 +91,9 @@ async function routeToSupport(ctx: ActionCtx, event: InboundEmailEvent): Promise
 }
 
 /**
- * **The group archive's routing** (B08 §9, D452): mail whose `to`, `cc` or `received_for` holds this
- * deployment's `GROUP_MEMBER_EMAIL` exactly (core's `addressedTo`, support's exactness: no tag, no
+ * **The group archive's routing** (B08 §9, D452): mail whose `received_for` (read on its own, so a
+ * hundred `to` and `cc` values can't crowd it out), `to` or `cc` holds this deployment's
+ * `GROUP_MEMBER_EMAIL` exactly (core's `addressedTo`, support's exactness: no tag, no
  * other address at the domain) goes to the archive's one mutation, with metadata only. Unset (or not
  * one address), nothing is archived and the log says so; mail not addressed to it is left alone, with
  * nothing stored and no line of its own. Independent of support's routing: an email to both is
@@ -90,7 +105,7 @@ async function routeToArchive(ctx: ActionCtx, event: InboundEmailEvent): Promise
     console.log('resend-inbound: not archived (GROUP_MEMBER_EMAIL is unset)');
     return;
   }
-  if (!addressedTo(event.recipients, member)) return;
+  if (!addressedTo([...event.receivedFor, ...event.recipients], member)) return;
   const outcome = await ctx.runMutation(internal.groupMail.accept, {
     emailId: event.emailId,
     from: event.from,

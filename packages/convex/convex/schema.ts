@@ -7115,7 +7115,9 @@ export default defineSchema({
   /**
    * **One message to Gli's member address** (B08 §9, D447, D452): the group archive. Admins only;
    * read by no feature. Written by `lib/groupMail.ts` alone: accepted from the webhook with metadata
-   * (`pending`), its body fetched later and stored (`stored`), or given up on (`failed`). Every field
+   * (`pending`), its body fetched later and stored (`stored`), or given up on (`failed`); past its
+   * group's day cap, recorded by its id alone (`capped`: no sender, nothing fetched), so a redelivery is
+   * a duplicate. Every field
    * is capped (core's `groupMail.ts`): the heaviest row is `GROUP_MAIL_ROW_MAX_BYTES`, about 100 KB.
    * Deleted by address on request (`machineryGroups.deleteMailFrom`) and all of it at the July
    * switchover (*clear group archive*, Retention).
@@ -7129,12 +7131,21 @@ export default defineSchema({
    *   `textCut` when it was cut. `tooLarge` when the provider's answer was past the fetch's cap, so
    *   only the metadata is kept.
    * - `headers` — the allowlist (`GROUP_MAIL_HEADERS`), each a capped single line.
+   * - `fetchGen`, `deferrals` — support's rate-limit put-off (`rateLimitDeferral`): the fetch chain's
+   *   generation (absent is 0; a job on another is stale) and how many times it was put off.
    */
   groupMail: defineTable({
     emailId: v.string(),
     receivedAt: v.number(),
-    status: v.union(v.literal('pending'), v.literal('stored'), v.literal('failed')),
+    status: v.union(
+      v.literal('pending'),
+      v.literal('stored'),
+      v.literal('failed'),
+      v.literal('capped'),
+    ),
     attempts: v.number(),
+    fetchGen: v.optional(v.number()),
+    deferrals: v.optional(v.number()),
     groupId: v.optional(v.id('skatingGroups')),
     matchedBy: v.optional(v.union(v.literal('listId'), v.literal('recipient'))),
     senderKey: v.optional(v.string()),
@@ -7166,12 +7177,14 @@ export default defineSchema({
     // The July clear: a `receivedAt` range, which every row has.
     .index('by_received', ['receivedAt'])
     // A deletion by address: `eq` on a concrete key only (optional, so never a bare range).
-    .index('by_sender', ['senderKey']),
+    .index('by_sender', ['senderKey'])
+    // A deletion's finish: `eq` on `pending` and a bounded `receivedAt` range.
+    .index('by_status_received', ['status', 'receivedAt']),
 
   /**
    * **The archive's day counter** (B08 §9): per UTC day (`day`, its midnight) and group (`groupId`,
    * `null` for unmatched mail), the messages accepted (`count`), how many of those couldn't be brought
-   * in (`failed`) and how many arrived past the day's cap and were not kept (`capped`). Written by
+   * in (`failed`) and how many arrived past the group's own day cap and were not kept (`capped`). Written by
    * `lib/groupMail.ts` alone, in the transaction that accepts or settles a message; read by Machinery ›
    * Notifications › Groups (14 days) and by accept's day cap. Never rewritten by a deletion by
    * address; cleared with the archive at the July switchover.
@@ -7193,6 +7206,11 @@ export default defineSchema({
     startedAt: v.number(),
     deleted: v.number(),
     done: v.boolean(),
+    /**
+     * While finishing: how many messages that arrived before the deletion started are still being
+     * fetched (at most `GROUP_MAIL_SMALL_PAGE`). It is done only once none are.
+     */
+    waiting: v.optional(v.number()),
     finishedAt: v.optional(v.number()),
   }).index('by_started', ['startedAt']),
 

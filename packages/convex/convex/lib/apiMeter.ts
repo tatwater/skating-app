@@ -243,3 +243,29 @@ export async function meterResend(ctx: MeterCtx, providerCount?: number): Promis
     console.warn('externalApiCalls Resend metering failed (the email was sent)', err);
   }
 }
+
+/**
+ * **One received email on the Cost Ledger's Resend row, once** — the provider bills received mail
+ * against the same quota as sent (B06 plan §7), once per email, however many of our inboxes file it.
+ * Called from each inbox's accept (support's ledger, the group archive), inside the transaction that
+ * writes that inbox's row for `emailId`, which runs once per email id. The email is counted by the
+ * first inbox to accept it: one that finds the email already in the `other` inbox's table counts
+ * nothing. A failed meter is a gap on a cost page, never a lost email.
+ */
+export async function meterReceivedEmail(
+  ctx: MutationCtx,
+  emailId: string,
+  now: number,
+  other: 'supportInbound' | 'groupMail',
+): Promise<void> {
+  try {
+    const counted = await ctx.db
+      .query(other)
+      .withIndex('by_email_id', (q) => q.eq('emailId', emailId))
+      .first();
+    if (counted !== null) return;
+    await recordApiCall(ctx, RESEND_PROVIDER, 1, now);
+  } catch (err) {
+    console.warn('externalApiCalls Resend metering failed (the email was accepted)', err);
+  }
+}

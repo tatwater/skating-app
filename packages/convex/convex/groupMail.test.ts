@@ -1,8 +1,10 @@
 /**
- * **The group archive** (B08-3a; D447, D452): the route's second destination, accept's one row per
- * email id and its day cap, the fetch and its watch, matching (List-Id, then recipients, else
- * unmatched), the day counter, the console's reads and writes (admins only), a deletion by address
- * across pages, the July clear, and a row at every cap inside the harness's transaction limits.
+ * **The group archive** (B08-3a; D447, D452): the route's second destination (`received_for` read
+ * on its own, each destination independent of the other, an email metered once), accept's one row
+ * per email id and each group's day cap, the fetch, its watch and its put-off when rate-limited,
+ * matching (List-Id, then recipients, else unmatched), the day counter, the console's reads and
+ * writes (admins only), a deletion by address across pages and past the mail still coming in, the
+ * July clear, and a row at every cap inside the harness's transaction limits.
  *
  * No test reaches a provider: `fetch` is stubbed (the receiving API only; anything else throws). The
  * fetch module is wrapped so its key is a placeholder passed in, never a variable this file names.
@@ -10,12 +12,15 @@
  */
 
 import {
+  GROUP_MAIL_DELETE_RECHECK_MS,
   GROUP_MAIL_FETCH_ATTEMPTS,
   GROUP_MAIL_HEADER_MAX,
+  GROUP_MAIL_PENDING_MAX_MS,
   GROUP_MAIL_PER_DAY,
   GROUP_MAIL_REFERENCES_MAX,
   GROUP_MAIL_SUBJECT_MAX,
   GROUP_MAIL_TEXT_MAX_BYTES,
+  INBOUND_RATE_LIMIT_DEADLINE_MS,
   INBOUND_RETRY_JITTER_MS,
   INBOUND_RETRY_MS,
   MAX_EMAIL_NAME_LENGTH,
@@ -51,6 +56,29 @@ vi.mock('./lib/resendInbound', async (importOriginal) => {
   };
 });
 
+/** Email ids whose support (or archive) accept throws, once each: a destination that fails. */
+const throwing = vi.hoisted(() => ({ support: new Set<string>(), archive: new Set<string>() }));
+vi.mock('./lib/supportInbound', async (importOriginal) => {
+  const real = await importOriginal<typeof import('./lib/supportInbound')>();
+  return {
+    ...real,
+    acceptInbound: (...args: Parameters<typeof real.acceptInbound>) => {
+      if (throwing.support.delete(args[1].emailId)) throw new Error('support down');
+      return real.acceptInbound(...args);
+    },
+  };
+});
+vi.mock('./lib/groupMail', async (importOriginal) => {
+  const real = await importOriginal<typeof import('./lib/groupMail')>();
+  return {
+    ...real,
+    acceptGroupMail: (...args: Parameters<typeof real.acceptGroupMail>) => {
+      if (throwing.archive.delete(args[1].emailId)) throw new Error('archive down');
+      return real.acceptGroupMail(...args);
+    },
+  };
+});
+
 const modules = import.meta.glob('./**/*.*s');
 const harness = () => convexTest(schema, modules);
 type T = ReturnType<typeof harness>;
@@ -79,6 +107,8 @@ beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] });
   vi.setSystemTime(NOW);
   keyState.set = true;
+  throwing.support.clear();
+  throwing.archive.clear();
   answers.clear();
   fetches.length = 0;
   logged.length = 0;
@@ -144,6 +174,20 @@ function answerWith(id: string, r: Received = {}) {
     attachments: [{ filename: 'ice.jpg', content_type: 'image/jpeg', size: 10 }],
   };
   answers.set(id, [() => Response.json(json)]);
+}
+
+/** `n` answers of 429 with a `Retry-After` of `seconds`, ahead of whatever `id` answers after. */
+function rateLimited(id: string, n: number, seconds = 600) {
+  const after = answers.get(id) ?? [];
+  const limited = Array.from(
+    { length: n },
+    () => () =>
+      new Response('{"message":"rate limited"}', {
+        status: 429,
+        headers: { 'retry-after': String(seconds) },
+      }),
+  );
+  answers.set(id, [...limited, ...after]);
 }
 
 /** A delivery signed the way Svix signs, as Resend sends it. */
@@ -262,6 +306,13 @@ async function world() {
 }
 
 const mail = (t: T) => t.run((ctx) => ctx.db.query('groupMail').collect());
+const mailOf = async (t: T, emailId: string) => (await mail(t)).find((r) => r.emailId === emailId);
+/** The calls on the Cost Ledger's Resend row. */
+const metered = async (t: T) =>
+  (await t.run((ctx) => ctx.db.query('externalApiCalls').collect()))
+    .filter((r) => r.provider === 'resend')
+    .reduce((n, r) => n + r.calls, 0);
+const support = (t: T) => t.run((ctx) => ctx.db.query('supportInbound').collect());
 const dayRows = (t: T) => t.run((ctx) => ctx.db.query('groupMailDays').collect());
 const dayOf = (rows: Doc<'groupMailDays'>[], groupId: Id<'skatingGroups'> | null | undefined) =>
   rows.find((r) => r.day === TODAY && r.groupId === (groupId ?? null));
@@ -354,11 +405,58 @@ describe('the route', () => {
     expect(await t.run((ctx) => ctx.db.query('supportInbound').collect())).toEqual([]);
   });
 
-  test('an email to both support and the member address is filed by each', async () => {
+  test('an email to both support and the member address is filed by each, and metered once', async () => {
     const { t } = await world();
     await deliver(t, { emailId: 'em_both', to: [SUPPORT], receivedFor: [MEMBER] });
     expect(await mail(t)).toHaveLength(1);
-    expect(await t.run((ctx) => ctx.db.query('supportInbound').collect())).toHaveLength(1);
+    expect(await support(t)).toHaveLength(1);
+    expect(await metered(t)).toBe(1);
+    // A redelivery is a duplicate at both, and counts nothing.
+    await deliver(t, { emailId: 'em_both', to: [SUPPORT], receivedFor: [MEMBER] });
+    expect(await metered(t)).toBe(1);
+  });
+
+  test('received_for is read on its own: a hundred and twenty cc’s can’t crowd out the member address', async () => {
+    const { t, idOf } = await world();
+    const cc = Array.from({ length: 120 }, (_, i) => `skater${i}@example.test`);
+    expect((await deliver(t, { emailId: 'em_crowd', to: [VT], cc })).status).toBe(200);
+    expect(await mailOf(t, 'em_crowd')).toMatchObject({ status: 'pending', groupId: idOf(VT) });
+    // Support's reading is unchanged: its own address past the hundredth value is still not seen.
+    await deliver(t, { emailId: 'em_late_support', to: [VT], cc: [...cc, SUPPORT] });
+    expect(await support(t)).toEqual([]);
+  });
+
+  test('support throwing doesn’t keep the archive from filing: a 500, and the redelivery files the rest, metered once', async () => {
+    const { t } = await world();
+    throwing.support.add('em_boom');
+    const first = await deliver(t, { emailId: 'em_boom', to: [SUPPORT], receivedFor: [MEMBER] });
+    expect(first.status).toBe(500);
+    expect(await mail(t)).toHaveLength(1);
+    expect(await support(t)).toEqual([]);
+    expect(await metered(t)).toBe(1);
+    expect(logged).toContain('resend-inbound: support failed (Error)');
+    const again = await deliver(t, { emailId: 'em_boom', to: [SUPPORT], receivedFor: [MEMBER] });
+    expect(again.status).toBe(200);
+    expect(await support(t)).toHaveLength(1);
+    expect(await mail(t)).toHaveLength(1);
+    expect(logged).toContain('resend-inbound: archive duplicate');
+    // Support found the archive's row: the email was already counted.
+    expect(await metered(t)).toBe(1);
+  });
+
+  test('the archive throwing doesn’t keep support from filing, and the redelivery is counted once', async () => {
+    const { t } = await world();
+    throwing.archive.add('em_boom');
+    const first = await deliver(t, { emailId: 'em_boom', to: [SUPPORT], receivedFor: [MEMBER] });
+    expect(first.status).toBe(500);
+    expect(await support(t)).toHaveLength(1);
+    expect(await mail(t)).toEqual([]);
+    expect(logged).toContain('resend-inbound: archive failed (Error)');
+    expect(
+      (await deliver(t, { emailId: 'em_boom', to: [SUPPORT], receivedFor: [MEMBER] })).status,
+    ).toBe(200);
+    expect(await mail(t)).toHaveLength(1);
+    expect(await metered(t)).toBe(1);
   });
 
   test('a retried webhook is a duplicate: one row, one count, one fetch scheduled', async () => {
@@ -440,7 +538,7 @@ describe('matching a message to its group', () => {
 });
 
 describe('the day cap', () => {
-  test('past GROUP_MAIL_PER_DAY a message is counted capped, and nothing is stored or fetched', async () => {
+  test('past its group’s GROUP_MAIL_PER_DAY a message is recorded by its id alone, counted capped and metered; nothing is fetched', async () => {
     const { t, idOf } = await world();
     await t.run(async (ctx) => {
       await ctx.db.insert('groupMailDays', {
@@ -451,16 +549,64 @@ describe('the day cap', () => {
     });
     await deliver(t, { emailId: 'em_last' });
     await deliver(t, { emailId: 'em_over' });
-    expect((await mail(t)).map((r) => r.emailId)).toEqual(['em_last']);
+    const over = await mailOf(t, 'em_over');
+    expect(over).toMatchObject({
+      status: 'capped',
+      groupId: idOf(VT),
+      matchedBy: 'recipient',
+      attempts: 0,
+    });
+    // No sender: nothing a deletion by address would need to find.
+    expect(over?.senderKey).toBeUndefined();
+    expect(over?.fromEmail).toBeUndefined();
     expect(dayOf(await dayRows(t), idOf(VT))).toMatchObject({
       count: GROUP_MAIL_PER_DAY,
       capped: 1,
     });
     expect(logged).toContain('resend-inbound: archive capped');
-    // Tomorrow is a new day.
+    const fetched = (await jobs(t)).filter((j) => j.name === 'groupMail:ingest');
+    expect(fetched.map((j) => (j.args[0] as { mailId: string }).mailId)).toEqual([
+      (await mailOf(t, 'em_last'))?._id,
+    ]);
+    // Received mail is billed whether kept or not.
+    expect(await metered(t)).toBe(2);
+    // A redelivery is a duplicate, today and after midnight, and counts nothing.
+    logged.length = 0;
+    await deliver(t, { emailId: 'em_over' });
     vi.setSystemTime(NOW + DAY);
+    await deliver(t, { emailId: 'em_over' });
+    expect(logged.filter((l) => l === 'resend-inbound: archive duplicate')).toHaveLength(2);
+    expect((await mail(t)).filter((r) => r.emailId === 'em_over')).toHaveLength(1);
+    expect(dayOf(await dayRows(t), idOf(VT))).toMatchObject({ capped: 1 });
+    expect(await metered(t)).toBe(2);
+    // Tomorrow is a new day.
     await deliver(t, { emailId: 'em_next' });
-    expect((await mail(t)).map((r) => r.emailId)).toContain('em_next');
+    expect(await mailOf(t, 'em_next')).toMatchObject({ status: 'pending' });
+  });
+
+  test('each group has its own cap, and the unmatched mail its own', async () => {
+    const { t, idOf } = await world();
+    await t.run(async (ctx) => {
+      await ctx.db.insert('groupMailDays', {
+        day: TODAY,
+        groupId: idOf(VT) ?? null,
+        count: GROUP_MAIL_PER_DAY,
+      });
+      await ctx.db.insert('groupMailDays', {
+        day: TODAY,
+        groupId: null,
+        count: GROUP_MAIL_PER_DAY,
+      });
+    });
+    await deliver(t, { emailId: 'em_vt', to: [VT] });
+    await deliver(t, { emailId: 'em_nh', to: [NH] });
+    await deliver(t, { emailId: 'em_none', to: [MEMBER] });
+    expect(await mailOf(t, 'em_vt')).toMatchObject({ status: 'capped' });
+    expect(await mailOf(t, 'em_nh')).toMatchObject({ status: 'pending', groupId: idOf(NH) });
+    expect(await mailOf(t, 'em_none')).toMatchObject({ status: 'capped' });
+    const rows = await dayRows(t);
+    expect(dayOf(rows, idOf(NH))).toMatchObject({ count: 1 });
+    expect(dayOf(rows, null)).toMatchObject({ count: GROUP_MAIL_PER_DAY, capped: 1 });
   });
 });
 
@@ -489,6 +635,68 @@ describe('the fetch and its watch', () => {
     answerWith('em_late');
     await runDue(t, NOW + 4 * STEP);
     expect((await mail(t))[0]).toMatchObject({ status: 'stored', attempts: 2 });
+  });
+
+  test('a rate-limited fetch is put off without spending a try, as long as the provider asks, then stored', async () => {
+    const { t } = await world();
+    answerWith('em_429');
+    // Four answers' worth of 429s (each fetch waits a couple out itself): more than the tries.
+    const perFetch = 3;
+    rateLimited('em_429', (GROUP_MAIL_FETCH_ATTEMPTS + 1) * perFetch);
+    await deliver(t, { emailId: 'em_429' });
+    await runDue(t, NOW);
+    expect(await mailOf(t, 'em_429')).toMatchObject({
+      status: 'pending',
+      attempts: 0,
+      deferrals: 1,
+      fetchGen: 1,
+    });
+    // The provider's Retry-After is honored: the next fetch is ten minutes off, not five.
+    const next = (await jobs(t)).filter(
+      (j) => j.name === 'groupMail:ingest' && (j.args[0] as { gen?: number }).gen === 1,
+    );
+    expect(next).toHaveLength(1);
+    expect(next[0]?.scheduledTime).toBeGreaterThanOrEqual(NOW + 600_000);
+    expect(logged).toContain('group archive: rate limited (deferred)');
+    await runDue(t, NOW + 3 * 3_600_000);
+    expect(await mailOf(t, 'em_429')).toMatchObject({
+      status: 'stored',
+      attempts: 1,
+      deferrals: GROUP_MAIL_FETCH_ATTEMPTS + 1,
+    });
+    // The jobs each put-off replaced found themselves stale: no try was spent by a watch.
+    expect(fetches).toHaveLength((GROUP_MAIL_FETCH_ATTEMPTS + 1) * perFetch + 1);
+  });
+
+  test('past support’s keep window a rate-limited fetch is an ordinary failed try', async () => {
+    const { t } = await world();
+    rateLimited('em_429', 1_000);
+    await deliver(t, { emailId: 'em_429' });
+    const late = NOW + INBOUND_RATE_LIMIT_DEADLINE_MS;
+    vi.setSystemTime(late);
+    await runDue(t, late + (GROUP_MAIL_FETCH_ATTEMPTS + 1) * STEP);
+    expect(await mailOf(t, 'em_429')).toMatchObject({
+      status: 'failed',
+      failedWhy: 'fetchFailed',
+      attempts: GROUP_MAIL_FETCH_ATTEMPTS,
+    });
+    expect(logged).toContain('group archive: rate limited (spent)');
+  });
+
+  test('a put-off for a row settled or on another generation changes nothing', async () => {
+    const { t } = await world();
+    await deliver(t, { emailId: 'em_1' });
+    const mailId = (await mailOf(t, 'em_1'))?._id as Id<'groupMail'>;
+    const defer = (gen: number) =>
+      t.mutation(internal.groupMail.defer, { mailId, round: 1, gen, retryAfterMs: null });
+    expect(await defer(1)).toBe('stale');
+    expect(await defer(0)).toBe('deferred');
+    expect(await defer(0)).toBe('stale');
+    expect(await t.mutation(internal.groupMail.claimFetch, { mailId })).toBeNull();
+    expect(await t.mutation(internal.groupMail.watch, { mailId, round: 1 })).toBe('done');
+    expect(await t.mutation(internal.groupMail.claimFetch, { mailId, gen: 1 })).toEqual({
+      emailId: 'em_1',
+    });
   });
 
   test('with no inbound key the message is given up at once', async () => {
@@ -538,8 +746,16 @@ describe('the fetch and its watch', () => {
 describe('the groups list', () => {
   test('the seed adds the four groups once, from core’s list', async () => {
     const t = harness();
-    expect(await t.mutation(internal.machineryGroups.seed, {})).toEqual({ added: 4, kept: 0 });
-    expect(await t.mutation(internal.machineryGroups.seed, {})).toEqual({ added: 0, kept: 4 });
+    expect(await t.mutation(internal.machineryGroups.seed, {})).toEqual({
+      added: 4,
+      kept: 0,
+      skipped: [],
+    });
+    expect(await t.mutation(internal.machineryGroups.seed, {})).toEqual({
+      added: 0,
+      kept: 4,
+      skipped: [],
+    });
     const admin = await person(t, 'admin', 'admin');
     const groups = await admin.as.query(api.machineryGroups.groups, {});
     expect(groups.map((g) => [g.address, g.states, g.test, g.active])).toEqual(
@@ -556,6 +772,31 @@ describe('the groups list', () => {
         ),
       ),
     );
+  });
+
+  test('the seed is held to the list’s cap: a group it has no room for is skipped and reported', async () => {
+    const t = harness();
+    await t.run(async (ctx) => {
+      for (let i = 0; i < SKATING_GROUPS_MAX - 2; i++) {
+        await ctx.db.insert('skatingGroups', {
+          name: `G${i}`,
+          address: `g${i}@googlegroups.com`,
+          states: ['VT'],
+          test: true,
+          active: true,
+          updatedAt: NOW,
+        });
+      }
+    });
+    expect(await t.mutation(internal.machineryGroups.seed, {})).toEqual({
+      added: 2,
+      kept: 0,
+      skipped: ['adknordicskating@googlegroups.com', 'menordicskating@googlegroups.com'],
+    });
+    expect(await t.run((ctx) => ctx.db.query('skatingGroups').collect())).toHaveLength(
+      SKATING_GROUPS_MAX,
+    );
+    expect(logged).toContain('skating groups: seed skipped 2 (list full)');
   });
 
   test('admins read and write it; a moderator and a skater are refused', async () => {
@@ -816,6 +1057,63 @@ describe('deleting by address', () => {
     expect(await admin.as.query(api.machineryGroups.deletion, { id: 'not-an-id' })).toBeNull();
   });
 
+  test('a message still coming in when the deletion starts is waited for, and deleted once it is in', async () => {
+    const { t } = await world();
+    const admin = await person(t, 'admin', 'admin');
+    // Pat's post: until it is fetched its sender is the group's address (Google rewrites From).
+    answerWith('em_race');
+    await deliver(t, { emailId: 'em_race' });
+    expect(await mailOf(t, 'em_race')).toMatchObject({ status: 'pending', senderKey: VT });
+    // One left pending past its longest life has lost its jobs: never waited on.
+    await t.run((ctx) =>
+      ctx.db.insert('groupMail', {
+        emailId: 'em_lost',
+        receivedAt: NOW - GROUP_MAIL_PENDING_MAX_MS - 1,
+        status: 'pending',
+        attempts: 0,
+      }),
+    );
+    vi.setSystemTime(NOW + 1_000);
+    const receipt = await admin.as.mutation(api.machineryGroups.deleteMailFrom, {
+      address: 'pat@example.test',
+    });
+    const read = () => admin.as.query(api.machineryGroups.deletion, { id: receipt.deletionId });
+    expect(await read()).toMatchObject({ deleted: 0, done: false, waiting: 1 });
+    // The fetch lands: the post is Pat's.
+    await runDue(t, NOW + 1_000);
+    expect(await mailOf(t, 'em_race')).toMatchObject({
+      status: 'stored',
+      senderKey: 'pat@example.test',
+    });
+    expect(await read()).toMatchObject({ done: false });
+    // The look again finds nothing pending and makes the last pass.
+    await runDue(t, NOW + 1_000 + GROUP_MAIL_DELETE_RECHECK_MS);
+    expect(await read()).toMatchObject({ deleted: 1, done: true, waiting: 0 });
+    expect(await mailOf(t, 'em_race')).toBeUndefined();
+    // Done, the record keeps no count of what it waited for.
+    expect(await t.run((ctx) => ctx.db.get(receipt.deletionId))).not.toHaveProperty('waiting');
+  });
+
+  test('a deletion keeps looking while a message from before it stays pending', async () => {
+    const { t } = await world();
+    const admin = await person(t, 'admin', 'admin');
+    await deliver(t, { emailId: 'em_slow' });
+    vi.setSystemTime(NOW + 1_000);
+    const receipt = await admin.as.mutation(api.machineryGroups.deleteMailFrom, {
+      address: 'pat@example.test',
+    });
+    // Mail that arrives after the press (and also stays pending) isn't waited for.
+    await deliver(t, { emailId: 'em_after' });
+    const read = () => admin.as.query(api.machineryGroups.deletion, { id: receipt.deletionId });
+    // Its fetch keeps failing (a 404) for a while: the deletion looks again each time.
+    await runDue(t, NOW + 1_000 + 2 * GROUP_MAIL_DELETE_RECHECK_MS);
+    expect(await read()).toMatchObject({ done: false, waiting: 1 });
+    // Kept as failed, it is no longer coming in: the deletion finishes.
+    await runDue(t, NOW + 1_000 + (GROUP_MAIL_FETCH_ATTEMPTS + 2) * STEP);
+    expect(await mailOf(t, 'em_slow')).toMatchObject({ status: 'failed' });
+    expect(await read()).toMatchObject({ deleted: 0, done: true, waiting: 0 });
+  });
+
   test('a continuation whose record is gone or done does nothing', async () => {
     const { t } = await world();
     const deletionId = await t.run((ctx) =>
@@ -846,6 +1144,12 @@ describe('the July clear', () => {
           attempts: 1,
         });
       }
+      await ctx.db.insert('groupMail', {
+        emailId: 'old-capped',
+        receivedAt: JULY - DAY,
+        status: 'capped',
+        attempts: 0,
+      });
       await ctx.db.insert('groupMail', {
         emailId: 'new',
         receivedAt: JULY + 1,

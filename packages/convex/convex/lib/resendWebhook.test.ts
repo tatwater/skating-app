@@ -163,6 +163,7 @@ describe('reduceInboundEvent', () => {
       emailId: data.email_id,
       from: data.from,
       recipients: ['support@skate.report', 'a@example.test', 'support+dev@skate.report'],
+      receivedFor: ['support+dev@skate.report'],
       messageId: '<m@x.test>',
     });
     expect(JSON.stringify(out)).not.toContain('Never carried');
@@ -201,6 +202,7 @@ describe('reduceInboundEvent', () => {
       emailId: 'abc',
       from: '',
       recipients: ['support@skate.report', 'b@example.test'],
+      receivedFor: [],
       messageId: '<first@x.test>',
     });
   });
@@ -212,6 +214,9 @@ describe('reduceInboundEvent', () => {
       data: { email_id: 'abc', to: many, cc: many, received_for: ['support@skate.report'] },
     });
     expect(out.type === 'email.received' && out.recipients.length).toBe(MAX_EVENT_RECIPIENTS);
+    // The envelope's recipients are crowded out of `recipients`, never out of their own list.
+    expect(out.type === 'email.received' && out.recipients).not.toContain('support@skate.report');
+    expect(out.type === 'email.received' && out.receivedFor).toEqual(['support@skate.report']);
   });
 
   test('property: never throws, and an event never carries a field it was not given', () => {
@@ -221,8 +226,9 @@ describe('reduceInboundEvent', () => {
         if (out.type === 'ignored') return;
         expect(isEmailId(out.emailId)).toBe(true);
         expect(out.recipients.length).toBeLessThanOrEqual(MAX_EVENT_RECIPIENTS);
+        expect(out.receivedFor.length).toBeLessThanOrEqual(MAX_EVENT_RECIPIENTS);
         expect(Object.keys(out).sort()).toEqual(
-          ['emailId', 'from', 'messageId', 'recipients', 'type'].sort(),
+          ['emailId', 'from', 'messageId', 'receivedFor', 'recipients', 'type'].sort(),
         );
       }),
     );

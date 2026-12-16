@@ -28,6 +28,7 @@ import {
   archivedArgOf,
   claimGroupMailFetch,
   clearArchivePass,
+  deferGroupMailFetch,
   failGroupMail,
   storeGroupMail,
   watchGroupMail,
@@ -40,10 +41,21 @@ export const accept = internalMutation({
   handler: (ctx, args): Promise<AcceptGroupMailOutcome> => acceptGroupMail(ctx, args),
 });
 
-/** A fetch about to run: its try counted, or `null` when the row is no longer pending. */
+/** A fetch about to run: its try counted, or `null` when the row is no longer pending (or put off). */
 export const claimFetch = internalMutation({
-  args: { mailId: v.id('groupMail') },
-  handler: (ctx, { mailId }) => claimGroupMailFetch(ctx, mailId),
+  args: { mailId: v.id('groupMail'), gen: v.optional(v.number()) },
+  handler: (ctx, { mailId, gen }) => claimGroupMailFetch(ctx, mailId, gen ?? 0),
+});
+
+/** A fetch the provider rate-limited: put off without spending a try (`deferGroupMailFetch`). */
+export const defer = internalMutation({
+  args: {
+    mailId: v.id('groupMail'),
+    round: v.number(),
+    gen: v.number(),
+    retryAfterMs: v.union(v.number(), v.null()),
+  },
+  handler: (ctx, args) => deferGroupMailFetch(ctx, args),
 });
 
 /** **Store one fetched message** (`storeGroupMail`). */
@@ -54,8 +66,8 @@ export const store = internalMutation({
 
 /** **The fetch's watch**: tried again about five minutes on, three tries in all, then `failed`. */
 export const watch = internalMutation({
-  args: { mailId: v.id('groupMail'), round: v.number() },
-  handler: (ctx, { mailId, round }) => watchGroupMail(ctx, mailId, round),
+  args: { mailId: v.id('groupMail'), round: v.number(), gen: v.optional(v.number()) },
+  handler: (ctx, { mailId, round, gen }) => watchGroupMail(ctx, mailId, round, gen ?? 0),
 });
 
 /** A message no later try can bring in (no inbound key on the deployment, or an id that isn't one). */
@@ -70,15 +82,23 @@ export const giveUp = internalMutation({
 /**
  * **Bring one message in**: claim it, fetch its body with the inbound key, reduce it to what the
  * archive keeps (core's `archivedEmail`: text, never HTML or attachments, every field capped) and
- * store it. An answer too large to read keeps the metadata, marked so. A fetch that fails is left
- * `pending` for its watch to try again — a 404 and a rate limit included — except an id that can
- * never be fetched (`badId`) or a deployment with no inbound key (`unconfigured`), given up at once.
- * `round` is the watch's round this fetch belongs to. Logs carry outcomes and error classes only.
+ * store it. An answer too large to read keeps the metadata, marked so. A rate-limited fetch is put
+ * off without spending a try (`defer`). Any other failure is left `pending` for its watch to try
+ * again — a 404 included — except an id that can never be fetched (`badId`) or a deployment with no
+ * inbound key (`unconfigured`), given up at once. `round` is the watch's round this fetch belongs to,
+ * `gen` its generation. Logs carry outcomes and error classes only.
  */
 export const ingest = internalAction({
-  args: { mailId: v.id('groupMail'), round: v.optional(v.number()) },
-  handler: async (ctx, { mailId }): Promise<null> => {
-    const claim = await ctx.runMutation(internal.groupMail.claimFetch, { mailId });
+  args: {
+    mailId: v.id('groupMail'),
+    round: v.optional(v.number()),
+    gen: v.optional(v.number()),
+  },
+  handler: async (ctx, { mailId, round = 1, gen = 0 }): Promise<null> => {
+    const claim = await ctx.runMutation(internal.groupMail.claimFetch, {
+      mailId,
+      ...(gen !== 0 ? { gen } : {}),
+    });
     if (claim === null) return null;
     const got = await fetchReceivedEmail(claim.emailId);
     if (got.ok || got.error === 'tooLarge') {
@@ -92,6 +112,16 @@ export const ingest = internalAction({
     console.warn(
       `group archive: fetch failed (${got.error}${got.error === 'http' ? ` ${got.status}` : ''})`,
     );
+    if (got.error === 'rateLimited') {
+      const out = await ctx.runMutation(internal.groupMail.defer, {
+        mailId,
+        round,
+        gen,
+        retryAfterMs: got.retryAfterMs,
+      });
+      console.log(`group archive: rate limited (${out})`);
+      return null;
+    }
     if (got.error === 'badId' || got.error === 'unconfigured') {
       await ctx.runMutation(internal.groupMail.giveUp, { mailId, why: got.error });
     }

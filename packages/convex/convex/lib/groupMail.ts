@@ -5,33 +5,41 @@
  *
  * - **Accept** ({@link acceptGroupMail}, the webhook's one call for mail to `GROUP_MEMBER_EMAIL`):
  *   one row per provider email id — a row that exists is a retry, answered `duplicate` with nothing
- *   scheduled — matched to a group by its recipients, counted on the day counter, metered, and its
- *   fetch and the fetch's watch scheduled. Past the day's cap (core's `GROUP_MAIL_PER_DAY`) it is
- *   counted `capped` and nothing is stored or fetched.
+ *   scheduled — matched to a group by its recipients, counted on the day counter, metered once per
+ *   email (`meterReceivedEmail`: support may have counted it), and its fetch and the fetch's watch
+ *   scheduled. Past its group's own day cap (core's `GROUP_MAIL_PER_DAY`, the unmatched mail its own)
+ *   it is counted `capped` and recorded by its id alone (`status: 'capped'`, no sender), so a
+ *   redelivery is still a duplicate; nothing is fetched.
  * - **Store** ({@link storeGroupMail}, from the fetch): the row re-read (still `pending`, or nothing
  *   happens), matched again by its `List-Id`, and filled with what core's `archivedEmail` kept. A
  *   match that moved moves its count with it.
  * - **The watch** ({@link watchGroupMail}): a fetch that died is tried again, five minutes and the
  *   email's jitter apart, `GROUP_MAIL_FETCH_ATTEMPTS` in all, then the row is kept as `failed` (and
- *   counted so). Unlike support's, nothing here is put off for the provider's rate limit or held in
- *   a sender's order: the archive files nothing into a conversation, so a rate-limited try is an
- *   ordinary failed one.
- * - **Deleting**: by address ({@link deleteMailFromPass}) and at the July switchover
+ *   counted so). A fetch the provider rate-limited is put off without spending a try
+ *   ({@link deferGroupMailFetch}), by support's rule (core's `rateLimitDeferral`) and support's shape
+ *   (a generation on the row and on every job, so the jobs a put-off replaced do nothing). Unlike
+ *   support's, nothing is held in a sender's order: the archive files nothing into a conversation.
+ * - **Deleting**: by address ({@link deletionStep}) and at the July switchover
  *   ({@link clearArchivePass}), each a bounded page that its caller schedules again while it comes
- *   back full. Neither rewrites the day counter, except the July clear, which deletes it too.
+ *   back full. A deletion by address then waits for the messages that arrived before it and are still
+ *   being fetched, since one may turn out to be that person's, and makes its last pass once none
+ *   are. Neither rewrites the day counter, except the July clear, which deletes it too.
  *
  * **Logs carry outcomes and classes only** — never an address, a name, a subject or a word.
  */
 
 import {
   type ArchivedEmail,
+  GROUP_MAIL_DELETE_RECHECK_MS,
   GROUP_MAIL_FETCH_ATTEMPTS,
+  GROUP_MAIL_PENDING_MAX_MS,
   GROUP_MAIL_PER_DAY,
   INBOUND_RETRY_MS,
   inboundJitterMs,
   listIdKey,
   listIdOf,
   parseEmailAddress,
+  rateLimitDeferral,
   recipientAddresses,
   SKATING_GROUPS_MAX,
 } from '@skating/core';
@@ -39,7 +47,7 @@ import { type Infer, v } from 'convex/values';
 import { internal } from '../_generated/api';
 import type { Doc, Id } from '../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../_generated/server';
-import { RESEND_PROVIDER, recordApiCall } from './apiMeter';
+import { meterReceivedEmail } from './apiMeter';
 import { inboxOf } from './authEmail';
 import { MAX_EVENT_RECIPIENTS } from './resendWebhook';
 
@@ -119,13 +127,17 @@ async function bumpDay(
   else await ctx.db.patch(row._id, { capped: next });
 }
 
-/** The messages accepted on `day`, every group together: at most a row per group and one more. */
-async function acceptedOn(ctx: MutationCtx, day: number): Promise<number> {
-  const rows = await ctx.db
+/** The messages accepted on `day` for one group (`null`: the unmatched): its counter row's count. */
+async function acceptedOn(
+  ctx: MutationCtx,
+  day: number,
+  groupId: Id<'skatingGroups'> | null,
+): Promise<number> {
+  const row = await ctx.db
     .query('groupMailDays')
-    .withIndex('by_day_group', (q) => q.eq('day', day))
-    .take(SKATING_GROUPS_MAX + 1);
-  return rows.reduce((n, r) => n + r.count, 0);
+    .withIndex('by_day_group', (q) => q.eq('day', day).eq('groupId', groupId))
+    .unique();
+  return row?.count ?? 0;
 }
 
 // ── Accept ───────────────────────────────────────────────────────────────────────────────────────
@@ -145,6 +157,26 @@ function watchAfter(emailId: string, round: number): number {
   return INBOUND_RETRY_MS + inboundJitterMs(emailId, `archive:${round}`);
 }
 
+/** A job's generation against the row's: absent on both (every job before a put-off) is `0`. */
+const genOf = (row: Doc<'groupMail'>) => row.fetchGen ?? 0;
+
+/** One round's fetch and its watch, as generation `gen`, `wait` from now. */
+async function scheduleRound(
+  ctx: MutationCtx,
+  row: Pick<Doc<'groupMail'>, '_id' | 'emailId'>,
+  round: number,
+  gen: number,
+  wait: number,
+): Promise<void> {
+  const g = gen !== 0 ? { gen } : {};
+  await ctx.scheduler.runAfter(wait, internal.groupMail.ingest, { mailId: row._id, round, ...g });
+  await ctx.scheduler.runAfter(wait + watchAfter(row.emailId, round), internal.groupMail.watch, {
+    mailId: row._id,
+    round,
+    ...g,
+  });
+}
+
 /**
  * **Accept one message, once.** The row is the idempotency key's record, written before anything is
  * fetched, in the same transaction as its count and its meter, so a retried webhook counts once.
@@ -162,7 +194,18 @@ export async function acceptGroupMail(
   const day = groupMailDayOf(now);
   const group = groupByRecipients(await allGroups(ctx), args.recipients);
   const groupId = group?._id ?? null;
-  if ((await acceptedOn(ctx, day)) >= GROUP_MAIL_PER_DAY) {
+  const matched = group !== null ? { groupId: group._id, matchedBy: 'recipient' as const } : {};
+  // Received mail is billed whether or not it is kept (B06 plan §7): metered before the cap.
+  await meterReceivedEmail(ctx, args.emailId, now, 'supportInbound');
+  if ((await acceptedOn(ctx, day, groupId)) >= GROUP_MAIL_PER_DAY) {
+    // By its id alone, so a redelivery (even after midnight) is a duplicate; never its sender.
+    await ctx.db.insert('groupMail', {
+      emailId: args.emailId,
+      receivedAt: now,
+      status: 'capped',
+      attempts: 0,
+      ...matched,
+    });
     await bumpDay(ctx, day, groupId, 'capped', 1);
     return 'capped';
   }
@@ -172,34 +215,27 @@ export async function acceptGroupMail(
     receivedAt: now,
     status: 'pending',
     attempts: 0,
-    ...(group !== null ? { groupId: group._id, matchedBy: 'recipient' as const } : {}),
+    ...matched,
     ...(from !== null ? { fromEmail: from, senderKey: inboxOf(from) } : {}),
   });
   await bumpDay(ctx, day, groupId, 'count', 1);
-  // Received mail counts against the provider's quota like sent mail (B06 plan §7): one call on the
-  // Cost Ledger's Resend row. A failed meter is a gap on a cost page, never a lost message.
-  try {
-    await recordApiCall(ctx, RESEND_PROVIDER, 1, now);
-  } catch (err) {
-    console.warn('externalApiCalls Resend metering failed (the message was archived)', err);
-  }
-  await ctx.scheduler.runAfter(0, internal.groupMail.ingest, { mailId, round: 1 });
-  await ctx.scheduler.runAfter(watchAfter(args.emailId, 1), internal.groupMail.watch, {
-    mailId,
-    round: 1,
-  });
+  await scheduleRound(ctx, { _id: mailId, emailId: args.emailId }, 1, 0, 0);
   return 'pending';
 }
 
 // ── The fetch, its watch, and giving up ─────────────────────────────────────────────────────────
 
-/** A fetch about to run: its try counted; `null` when the row is gone or no longer pending. */
+/**
+ * A fetch about to run: its try counted; `null` when the row is gone, no longer pending, or on
+ * another generation (put off since).
+ */
 export async function claimGroupMailFetch(
   ctx: MutationCtx,
   mailId: Id<'groupMail'>,
+  gen = 0,
 ): Promise<{ emailId: string } | null> {
   const row = await ctx.db.get(mailId);
-  if (row === null || row.status !== 'pending') return null;
+  if (row === null || row.status !== 'pending' || genOf(row) !== gen) return null;
   await ctx.db.patch(mailId, { attempts: row.attempts + 1 });
   return { emailId: row.emailId };
 }
@@ -229,20 +265,49 @@ export async function watchGroupMail(
   ctx: MutationCtx,
   mailId: Id<'groupMail'>,
   round: number,
+  gen = 0,
 ): Promise<'done' | 'retried' | 'failed'> {
   const row = await ctx.db.get(mailId);
-  if (row === null || row.status !== 'pending') return 'done';
+  if (row === null || row.status !== 'pending' || genOf(row) !== gen) return 'done';
   if (round < GROUP_MAIL_FETCH_ATTEMPTS) {
-    const next = round + 1;
-    await ctx.scheduler.runAfter(0, internal.groupMail.ingest, { mailId, round: next });
-    await ctx.scheduler.runAfter(watchAfter(row.emailId, next), internal.groupMail.watch, {
-      mailId,
-      round: next,
-    });
+    await scheduleRound(ctx, row, round + 1, gen, 0);
     return 'retried';
   }
   await failGroupMail(ctx, mailId, 'fetchFailed');
   return 'failed';
+}
+
+/**
+ * **A fetch the provider rate-limited**: put off without spending a try, by support's rule (core's
+ * `rateLimitDeferral`: the provider's `Retry-After` or the backoff, plus the email's jitter; never
+ * past six hours from its arrival or 24 put-offs). The try the claim counted is given back, the row
+ * moves to the next generation, and the same round's fetch and watch are scheduled for then; the
+ * jobs it replaces find themselves stale. Past its bounds it is `spent`: an ordinary failed try, and
+ * the round's own watch carries on. A stale report changes nothing.
+ */
+export async function deferGroupMailFetch(
+  ctx: MutationCtx,
+  args: { mailId: Id<'groupMail'>; round: number; gen: number; retryAfterMs: number | null },
+): Promise<'deferred' | 'spent' | 'stale'> {
+  const row = await ctx.db.get(args.mailId);
+  if (row === null || row.status !== 'pending' || genOf(row) !== args.gen) return 'stale';
+  const deferrals = row.deferrals ?? 0;
+  const wait = rateLimitDeferral({
+    emailId: row.emailId,
+    receivedAt: row.receivedAt,
+    deferrals,
+    retryAfterMs: args.retryAfterMs,
+    now: Date.now(),
+  });
+  if (wait === null) return 'spent';
+  const gen = args.gen + 1;
+  await ctx.db.patch(row._id, {
+    attempts: Math.max(0, row.attempts - 1),
+    deferrals: deferrals + 1,
+    fetchGen: gen,
+  });
+  await scheduleRound(ctx, row, args.round, gen, wait);
+  return 'deferred';
 }
 
 // ── Store ────────────────────────────────────────────────────────────────────────────────────────
@@ -308,6 +373,8 @@ export async function storeGroupMail(
     receivedAt: row.receivedAt,
     status: 'stored',
     attempts: row.attempts,
+    ...(row.fetchGen !== undefined ? { fetchGen: row.fetchGen } : {}),
+    ...(row.deferrals !== undefined ? { deferrals: row.deferrals } : {}),
     ...(groupId !== undefined ? { groupId } : {}),
     ...(groupId !== undefined && matchedBy !== undefined ? { matchedBy } : {}),
     ...(sender !== null ? { senderKey: inboxOf(sender) } : {}),
@@ -350,6 +417,63 @@ export async function deleteMailFromPass(
     .take(GROUP_MAIL_PAGE);
   for (const row of rows) await ctx.db.delete(row._id);
   return { deleted: rows.length, more: rows.length >= GROUP_MAIL_PAGE };
+}
+
+/**
+ * How many messages that arrived before `startedAt` are still being fetched, at most
+ * {@link GROUP_MAIL_SMALL_PAGE} (a pending row is small: no text yet). One that has been pending past
+ * its longest life (core's `GROUP_MAIL_PENDING_MAX_MS`) has lost its jobs and will never be stored, so
+ * it isn't waited on.
+ */
+export async function pendingBefore(
+  ctx: MutationCtx,
+  startedAt: number,
+  now: number,
+): Promise<number> {
+  const rows = await ctx.db
+    .query('groupMail')
+    .withIndex('by_status_received', (q) =>
+      q
+        .eq('status', 'pending')
+        .gte('receivedAt', now - GROUP_MAIL_PENDING_MAX_MS)
+        .lt('receivedAt', startedAt),
+    )
+    .take(GROUP_MAIL_SMALL_PAGE);
+  return rows.length;
+}
+
+/**
+ * **One step of a deletion by address**: a pass over `senderKey`'s stored rows; while it comes back
+ * full, the next step at once. Then, while any message that arrived before the deletion started is
+ * still `pending` — its sender isn't known until its fetch reads Google's `X-Original-Sender`, so it
+ * may be this person's — the record says how many (`waiting`) and the next step looks again in
+ * {@link GROUP_MAIL_DELETE_RECHECK_MS}; a step that finds none pending made the last pass in its own
+ * transaction, and the record is done. The address is never stored: it rides in the steps'
+ * scheduled arguments only.
+ */
+export async function deletionStep(
+  ctx: MutationCtx,
+  deletion: Doc<'groupMailDeletes'>,
+  senderKey: string,
+): Promise<{ deleted: number; done: boolean }> {
+  const pass = await deleteMailFromPass(ctx, senderKey);
+  const now = Date.now();
+  const deleted = deletion.deleted + pass.deleted;
+  const waiting = pass.more ? 0 : await pendingBefore(ctx, deletion.startedAt, now);
+  const done = !pass.more && waiting === 0;
+  await ctx.db.patch(deletion._id, {
+    deleted,
+    ...(done ? { done: true, finishedAt: now, waiting: undefined } : {}),
+    ...(waiting > 0 ? { waiting } : {}),
+  });
+  if (!done) {
+    await ctx.scheduler.runAfter(
+      pass.more ? 0 : GROUP_MAIL_DELETE_RECHECK_MS,
+      internal.machineryGroups.continueDelete,
+      { deletionId: deletion._id, senderKey },
+    );
+  }
+  return { deleted, done };
 }
 
 /**

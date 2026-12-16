@@ -93,6 +93,25 @@ vi.mock('./lib/apiMeter', async (importOriginal) => {
     ...real,
     recordApiCall: (...args: Parameters<typeof real.recordApiCall>) =>
       meterState.fail ? Promise.reject(new Error('meter down')) : real.recordApiCall(...args),
+    // The received-mail meter calls its own module's `recordApiCall`, past the mock above: its
+    // ledger read is the one that fails, so the real meter's own catch is what's under test.
+    meterReceivedEmail: (...args: Parameters<typeof real.meterReceivedEmail>) => {
+      const [ctx, ...rest] = args;
+      if (!meterState.fail) return real.meterReceivedEmail(ctx, ...rest);
+      const db = new Proxy(ctx.db, {
+        get(target, key) {
+          if (key === 'query') {
+            return (table: string) => {
+              if (table === 'externalApiCalls') throw new Error('meter down');
+              return target.query(table as never);
+            };
+          }
+          const value = Reflect.get(target, key);
+          return typeof value === 'function' ? value.bind(target) : value;
+        },
+      });
+      return real.meterReceivedEmail({ ...ctx, db }, ...rest);
+    },
   };
 });
 
