@@ -50,7 +50,12 @@ import { profileEmailKeyOf } from './profileEmail';
 import { DOC_MAX, ReadBudget, ROW_MAX } from './readBudget';
 import { isSeedProfile } from './seedPeople';
 import { eraseImagesOf, IMAGE_ERASE_COST } from './supportEmailImages';
-import { inboundOfTicket, ticketOrigin, ticketsFromEmail } from './supportLookups';
+import {
+  inboundFromAddress,
+  inboundOfTicket,
+  ticketOrigin,
+  ticketsFromEmail,
+} from './supportLookups';
 
 // ── The words ──────────────────────────────────────────────────────────────────────────────────
 
@@ -892,8 +897,16 @@ export async function leaveErasedTickets(ctx: MutationCtx, erase: TicketErase): 
  *   sits in that index under `undefined`). Erasing on an address that was never verified is the
  *   accepted direction: the worst case is that a forged email goes.
  *
+ * Then, once every ticket is gone, **the ledger's rows from each of `addresses`**, ticket or none
+ * (`inboundFromAddress`: `by_from_received`, `eq` on the address): mail set aside at the door
+ * (dropped, or over a cap), mail still pending its fetch (whose fetch then finds no row and
+ * does nothing), and mail that joined a ticket another door doesn't reach. Each row is the address
+ * and when it wrote; the 30-day purge would take it, and this takes it now.
+ *
  * `size` rows at most, and {@link SUPPORT_ERASE_BUDGET} read at most, each ticket by
- * {@link eraseTicket}, and "more" until every ticket of every door is gone. A pass always deletes at
+ * {@link eraseTicket}, and "more" until every ticket of every door, and every ledger row of every
+ * address, is gone. Deleting as it reads, each pass starts again at the first row left, so no cursor
+ * is carried between passes and one never goes stale. A pass always deletes at
  * least one row while any is left (a fresh budget holds a ticket and dozens of messages), so the
  * stage converges. A reply still settling goes with its row; its send finds nothing and sends
  * nothing. Each deleted ticket leaves its Inbox item ({@link leaveErasedTickets}). The audit rows
@@ -929,6 +942,32 @@ export async function eraseTicketsOf(
       if (!(await eraseTicket(ctx, ticket, erase))) {
         more = true;
         break pass;
+      }
+    }
+  }
+  // The ledger's rows from each address, once no ticket is left: one read each, one past what fits.
+  if (!more) {
+    for (const address of new Set(addresses)) {
+      const l = Math.min(
+        erase.room,
+        Math.floor((erase.budget.bytes - ERASE_LEDGER) / (2 * ERASE_LEDGER)),
+      );
+      if (l <= 0) {
+        more = true;
+        break;
+      }
+      const rows = await erase.budget.take('small', l + 1, (n) =>
+        inboundFromAddress(ctx, address, n),
+      );
+      for (const row of rows.slice(0, l)) {
+        erase.budget.touch('small');
+        await ctx.db.delete(row._id);
+      }
+      erase.deleted += Math.min(rows.length, l);
+      erase.room -= Math.min(rows.length, l);
+      if (rows.length > l) {
+        more = true;
+        break;
       }
     }
   }

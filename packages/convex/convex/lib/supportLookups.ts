@@ -239,6 +239,25 @@ export async function inboundWithTokenSince(
 }
 
 /**
+ * The ledger's rows from one sender, every one (`by_from_received`, `eq` on the address only), at
+ * most `limit`, oldest first — for erasing the address's whole record when the account it belongs
+ * to is deleted. An empty address reads nothing: `fromEmail` is optional, so the index is not
+ * sparse, and a bare range would match every row with no sender.
+ */
+export async function inboundFromAddress(
+  ctx: Reader,
+  fromEmail: string,
+  limit: number,
+): Promise<Doc<'supportInbound'>[]> {
+  const key = addressKey(fromEmail);
+  if (key === null || limit <= 0) return [];
+  return ctx.db
+    .query('supportInbound')
+    .withIndex('by_from_received', (q) => q.eq('fromEmail', key))
+    .take(limit);
+}
+
+/**
  * The ledger's rows that opened or joined one ticket (`by_ticket_received`), at most `limit`, oldest
  * first; only those received at or after `since` when it is given (the per-thread caps). For a
  * ticket's erasure, without `since`.
