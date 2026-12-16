@@ -305,6 +305,22 @@ export const RULER_THING: Readonly<Record<string, string>> = {
   anonymizedReports: 'Reports, without their author',
 };
 
+// ── Legal holds, under the support clear-out (an admin's; drafts for the copy pass) ─────────────
+
+export const LEGAL_HOLDS = 'Legal holds';
+export const LEGAL_HOLDS_NONE = 'No conversation is being kept for a legal reason.';
+/** Who placed a hold and when: "Kept by Sam Lee · 16 Dec 09:12". */
+export const holdPlaced = (by: string | null, at: string) =>
+  `Kept by ${by ?? 'a former staffer'} · ${at}`;
+/** When the account it came from was deleted while it was kept. */
+export const holdAccountGone = (at: string) => `Its account was deleted ${at}`;
+/** Who lifted it and when, and whether that erased it. */
+export const holdLifted = (by: string | null, at: string, erased: boolean) =>
+  `Lifted by ${by ?? 'a former staffer'} · ${at}${erased ? ' · the conversation was erased' : ''}`;
+/** *Open →* the conversation, while it still exists. */
+export const HOLD_OPEN = 'Open';
+export const HOLDS_FAILED = 'Legal holds didn’t load.';
+
 // ── The reads' toasts (never inline) ───────────────────────────────────────────────────────────
 
 export const WAITING_FAILED = 'What each sweep has waiting didn’t load.';

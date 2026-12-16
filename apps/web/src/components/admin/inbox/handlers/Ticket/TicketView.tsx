@@ -39,6 +39,7 @@ import { dayMonth, dayTime } from '../Flag/flagFormat';
 import { FLAG_WORDS, REASON_HEAD } from '../Flag/flagWords';
 import { EmailHeadBlock, InboundMessage, MAIL } from './TicketEmail';
 import { TicketErase, type TicketEraseProps } from './TicketErase';
+import { TicketHold, type TicketHoldProps } from './TicketHold';
 import type { TicketDraft } from './ticketDrafts';
 import {
   answersWords,
@@ -89,7 +90,8 @@ import type { TicketAct } from './useTicketWrites';
  *   emailed ticket, that email proves nothing about who is writing, and an automated sender said.
  * - **The side** — *User* (who wrote in, their standing), *Related* (what else is open on them,
  *   linked), and the full-width *Resolve* (R) at its foot; a resolved ticket offers *Reopen*; an
- *   admin is offered *Erase this conversation* above it, behind its confirm.
+ *   admin is offered *Erase this conversation* above it, behind its confirm — or, on a conversation
+ *   kept for a legal reason, the hold's panel and *Lift the hold* in its place.
  *
  * Every lever is from `item.can` alone: a verb allowed is drawn, a sentence is the server's refusal
  * said in place (never a button), a verb absent is neither. No reads, no writes: the container binds
@@ -134,6 +136,11 @@ export type TicketViewProps = {
   deletingImage?: string | null;
   /** An admin's *Erase this conversation* and its confirm, drawn where `can.erase` allows it. */
   erase?: TicketEraseProps;
+  /**
+   * A legal hold's writes: the panel shows any hold to every staffer, and *Keep* or *Lift* is drawn
+   * where `can.hold` or `can.liftHold` allows it.
+   */
+  hold?: Pick<TicketHoldProps, 'onPlace' | 'onLift' | 'busy'>;
   pending: TicketAct | null;
   /** The inspector pane: R acts only while focus is inside it. */
   pane?: RefObject<HTMLElement | null>;
@@ -208,6 +215,15 @@ export function TicketView(props: TicketViewProps) {
           <UserBlock {...props} />
           <RelatedBlock {...props} />
           <ResolvedLine {...props} />
+          {props.hold !== undefined && (
+            <TicketHold
+              {...props.hold}
+              hold={item.ticket.legalHold}
+              canPlace={levers.hold}
+              canLift={levers.liftHold}
+              timeZone={props.timeZone}
+            />
+          )}
           {levers.erase && props.erase !== undefined && (
             <div data-slot="ticket-erase-line" className="flex min-w-0 items-start">
               <TicketErase {...props.erase} />

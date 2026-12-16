@@ -10,6 +10,7 @@ import { Button } from '@/components/kit/button';
 import { FAILED_READ } from '../../reads/readFailureFixtures';
 import { useFailureToast } from '../crons/CronRunsDrawer';
 import { FamilyBoard, type FamilyBoardProps } from '../family/familyBoard';
+import type { LegalHoldsRead } from './LegalHolds';
 import { DELETIONS, RETENTION_DAYS, RETENTION_TODAY, WAITING } from './retentionFixtures';
 import type { RetentionDeletionsRead, RetentionWaitingRead } from './retentionModel';
 import { retentionSpecOf } from './retentionSpec';
@@ -18,6 +19,8 @@ import * as R from './retentionWords';
 export type RetentionBoardProps = Omit<FamilyBoardProps, 'spec'> & {
   waiting?: RetentionWaitingRead | null;
   deletions?: RetentionDeletionsRead | null;
+  /** *Legal holds* under the support clear-out: an admin's read (absent: not drawn). */
+  holds?: LegalHoldsRead;
   /** One of the page's own reads failed: its toast, and nothing of it drawn. */
   failedRead?: 'waiting' | 'deletions';
 };
@@ -42,6 +45,7 @@ export function RetentionBoard({
   waiting = WAITING,
   deletions = DELETIONS,
   failedRead,
+  holds,
   days = RETENTION_DAYS,
   today = RETENTION_TODAY,
   ...props
@@ -56,8 +60,14 @@ export function RetentionBoard({
             {R.LEAVING_LINK}
           </Button>
         ),
+        holds,
+        holdLink: () => (
+          <Button variant="link" size="xs" data-slot="legal-hold-open">
+            {R.HOLD_OPEN}
+          </Button>
+        ),
       }),
-    [waiting, deletions, failedRead],
+    [waiting, deletions, failedRead, holds],
   );
   return (
     <>

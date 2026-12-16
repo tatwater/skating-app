@@ -509,3 +509,45 @@ export const ModeratorSeesNone: Story = {
     await expect(canvasElement).not.toHaveTextContent('Only admins can erase a conversation.');
   },
 };
+
+/** Some of the address's conversations are kept for a legal reason: the confirm says they stay. */
+export const EraseAddressLeavesKept: Story = {
+  render: () => (
+    <Frame
+      item={SAM_ERASABLE}
+      erase={{
+        scope: { ...ADDRESS, othersKept: { count: 2, capped: false } },
+        erase: pressed,
+      }}
+    />
+  ),
+  play: async ({ canvasElement }) => {
+    const dialog = await openConfirm(canvasElement);
+    await waitFor(() =>
+      expect(must(slot(dialog, 'ticket-erase-kept'))).toHaveTextContent(
+        '2 are kept for a legal reason and won’t be erased.',
+      ),
+    );
+  },
+};
+
+/** One kept, and past the bound "50+": said as the confirm counts everything else. */
+export const EraseAddressLeavesKeptCounts: Story = {
+  render: () => (
+    <Frame
+      item={SAM_ERASABLE}
+      erase={{ scope: { ...ADDRESS, othersKept: { count: 1, capped: false } } }}
+    />
+  ),
+  play: async ({ canvasElement }) => {
+    const dialog = await openConfirm(canvasElement);
+    await waitFor(() =>
+      expect(must(slot(dialog, 'ticket-erase-kept'))).toHaveTextContent(
+        '1 is kept for a legal reason and won’t be erased.',
+      ),
+    );
+    await expect(W.eraseKept(50, true)).toBe(
+      '50+ are kept for a legal reason and won’t be erased.',
+    );
+  },
+};

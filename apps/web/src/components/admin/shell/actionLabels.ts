@@ -217,6 +217,8 @@ type EraseMeta = {
   othersOpen?: unknown;
   othersHeldAppeals?: unknown;
   othersBeyondBound?: unknown;
+  othersKept?: unknown;
+  othersKeptCapped?: unknown;
 };
 
 const plural = (n: number, one: string, many: string) => (n === 1 ? one : many);
@@ -248,7 +250,12 @@ export function eraseWords(
   if (others === 0 && m.capped !== true) return head;
   const count = `${others}${m.capped === true ? '+' : ''}`;
   let line = `${head}, and ${count} ${plural(others, 'other', 'others')} from the address`;
-  if (m.othersBeyondBound === true) return `${line}, more than could be checked first`;
+  // The address's conversations kept for a legal reason, which it left (a draft).
+  const kept =
+    typeof m.othersKept === 'number' && m.othersKept > 0
+      ? `; ${m.othersKept}${m.othersKeptCapped === true ? '+' : ''} kept for a legal reason ${plural(m.othersKept, 'was', 'were')} left`
+      : '';
+  if (m.othersBeyondBound === true) return `${line}, more than could be checked first${kept}`;
   const parts: string[] = [];
   if (typeof m.othersOpen === 'number' && m.othersOpen > 0) parts.push(`${m.othersOpen} open`);
   if (typeof m.othersHeldAppeals === 'number' && m.othersHeldAppeals > 0) {
@@ -257,7 +264,18 @@ export function eraseWords(
     );
   }
   if (parts.length > 0) line += ` (${parts.join(', ')})`;
-  return line;
+  return line + kept;
+}
+
+/**
+ * **A legal hold's lift, from what its row records** (a draft): a lift past the account erased the
+ * conversation (`erased`), and says so after the verb's own words.
+ */
+export function liftWords(metadata: unknown, plain: string): string {
+  const m = (typeof metadata === 'object' && metadata !== null ? metadata : {}) as {
+    erased?: unknown;
+  };
+  return m.erased === true ? `${plain}; its account was gone, so it was erased` : plain;
 }
 
 /**
@@ -272,6 +290,9 @@ export function rowLabel(row: {
 }): string {
   if (isInboundReopen(row)) return INBOUND_REOPEN_WORDS;
   if (row.action === 'erase_support_conversation') return eraseWords(row.metadata);
+  if (row.action === 'lift_support_hold') {
+    return liftWords(row.metadata, actionLabel(row.action, row.targetType));
+  }
   return actionLabel(row.action, row.targetType);
 }
 

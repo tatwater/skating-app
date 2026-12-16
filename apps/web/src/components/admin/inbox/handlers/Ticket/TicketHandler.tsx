@@ -110,6 +110,16 @@ export function TicketHandler({ item, locked, now }: InboxHandlerProps) {
           }),
         erasing: writes.erasing,
       }}
+      hold={{
+        onPlace: writes.placeHold,
+        // Landed past its account, the item leaves the Inbox: the pane takes focus.
+        onLift: (confirmErase) =>
+          writes.liftHold(confirmErase).then((landed) => {
+            keepFocus();
+            return landed;
+          }),
+        busy: writes.holding,
+      }}
       pending={writes.pending}
       pane={pane}
       narrow={narrow === true}

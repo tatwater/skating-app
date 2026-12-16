@@ -15,6 +15,7 @@ import {
   BOUNCED_ROW,
   decidedItem,
   decidedRow,
+  LEGAL_HOLD_ROW,
   MATT,
   PENDING_LANES,
   REPLIED_ROW,
@@ -267,6 +268,21 @@ export const SupportBounced: Story = {
     // Quiet, as a reply is: nothing here waits on staff.
     await expect(thread(rows[0]).className).not.toContain('text-warn');
     await expect(thread(rows[1])).toHaveTextContent('Replied · 2 h ago');
+  },
+};
+
+/** A conversation kept for a legal reason: its row's *Legal hold* chip, beside its category. */
+export const SupportLegalHold: Story = {
+  args: {
+    initialQuery: queryOf({ lane: 'support' }, true),
+    lanes: SUPPORT_LANES,
+    list: { status: 'done', rows: [LEGAL_HOLD_ROW, REPLIED_ROW], pending: false },
+    tail: null,
+  },
+  play: async ({ canvasElement }) => {
+    const rows = within(canvasElement).getAllByRole('option');
+    await expect(must(rows[0])).toHaveTextContent('Legal hold');
+    await expect(must(rows[1])).not.toHaveTextContent('Legal hold');
   },
 };
 

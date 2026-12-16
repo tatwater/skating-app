@@ -20,13 +20,15 @@ type Condition = { open: boolean; heldAppeal: boolean };
 /**
  * What a press would take, as `supportErase.scope` answers it: the one pressed and its conditions;
  * the address's others, where the press may add them (how many, `capped` past 50, and how many of
- * those read are open or kept appeals); and whether others exist that can't be offered because the
- * sender couldn't be confirmed.
+ * those read are open or kept appeals); whether others exist that can't be offered because the
+ * sender couldn't be confirmed; and how many of the address's conversations are kept for a legal
+ * reason, which an Erase of the address leaves (absent from a server one deploy older).
  */
 export type EraseScope = {
   pressed: Condition;
   others: { count: number; capped: boolean; open: number; heldAppeals: number } | null;
   othersNotOffered: boolean;
+  othersKept?: { count: number; capped: boolean };
 };
 
 /** What the admin chose in the confirm: the press's arguments besides the ticket. */
@@ -105,6 +107,7 @@ export function TicketErase({ open, onOpenChange, scope, onErase, erasing }: Tic
   const capped = adding && others?.capped === true;
   const hold =
     others !== null ? W.eraseOthersHold(others.open, others.heldAppeals, others.capped) : '';
+  const kept = scope?.othersKept;
 
   return (
     <>
@@ -131,6 +134,11 @@ export function TicketErase({ open, onOpenChange, scope, onErase, erasing }: Tic
               {scope?.othersNotOffered === true && (
                 <span data-slot="ticket-erase-unconfirmed" className="mt-2 block">
                   {W.eraseUnconfirmed}
+                </span>
+              )}
+              {kept !== undefined && kept.count > 0 && (
+                <span data-slot="ticket-erase-kept" className="mt-2 block">
+                  {W.eraseKept(kept.count, kept.capped)}
                 </span>
               )}
             </AlertDialogDescription>

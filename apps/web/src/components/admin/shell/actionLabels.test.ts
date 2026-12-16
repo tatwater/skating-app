@@ -5,6 +5,7 @@ import {
   eraseWords,
   INBOUND_REOPEN_WORDS,
   isInboundReopen,
+  liftWords,
   rowLabel,
 } from './actionLabels';
 
@@ -179,5 +180,55 @@ describe('an Erase, by what its row recorded', () => {
         metadata: { scope: 'one', conversations: 1, pressedOpen: true, pressedHeldAppeal: false },
       }),
     ).toBe('Erased an open support conversation');
+  });
+});
+
+describe('a legal hold, by what its row recorded', () => {
+  it('names the hold placed and lifted, and a lift that erased the conversation', () => {
+    expect(
+      rowLabel({ action: 'hold_support_conversation', targetType: 'supportTicket', actor: null }),
+    ).toBe('Kept a support ticket for a legal reason');
+    const lift = {
+      action: 'lift_support_hold' as const,
+      targetType: 'supportTicket' as const,
+      actor: null,
+    };
+    expect(rowLabel({ ...lift, metadata: { reasonDefaulted: true } })).toBe(
+      'Lifted the legal hold on a support ticket',
+    );
+    expect(rowLabel({ ...lift, metadata: { reasonDefaulted: true, erased: true } })).toBe(
+      'Lifted the legal hold on a support ticket; its account was gone, so it was erased',
+    );
+    expect(liftWords(null, 'Lifted legal hold')).toBe('Lifted legal hold');
+  });
+
+  it('says how many conversations an address’s Erase left kept', () => {
+    const address = {
+      scope: 'address',
+      conversations: 3,
+      pressedOpen: false,
+      pressedHeldAppeal: false,
+      othersOpen: 0,
+      othersHeldAppeals: 0,
+    };
+    expect(eraseWords({ ...address, othersKept: 2 })).toBe(
+      'Erased a support conversation, and 2 others from the address; 2 kept for a legal reason were left',
+    );
+    expect(eraseWords({ ...address, othersKept: 1 })).toMatch(
+      /; 1 kept for a legal reason was left$/,
+    );
+    expect(eraseWords({ ...address, othersKept: 50, othersKeptCapped: true })).toMatch(
+      /; 50\+ kept for a legal reason were left$/,
+    );
+    expect(
+      eraseWords({
+        scope: 'address',
+        conversations: 51,
+        capped: true,
+        pressedOpen: false,
+        othersBeyondBound: true,
+        othersKept: 1,
+      }),
+    ).toMatch(/more than could be checked first; 1 kept for a legal reason was left$/);
   });
 });

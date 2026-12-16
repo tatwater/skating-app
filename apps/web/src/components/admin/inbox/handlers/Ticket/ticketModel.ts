@@ -493,6 +493,9 @@ export type TicketLevers = {
    * said in place — the lever is simply not theirs — so it is not among `refusals`.
    */
   erase: boolean;
+  /** *Keep for a legal reason* / *Lift the hold* (`supportHold`): an admin's, never said in place. */
+  hold: boolean;
+  liftHold: boolean;
   /** The refusals to say, each once. */
   refusals: string[];
 };
@@ -509,6 +512,8 @@ export function leversOf(item: Pick<TicketItem, 'can'>): TicketLevers {
     reopen: can.reopen === null,
     deleteImage: can.deleteImage === null,
     erase: can.erase === null,
+    hold: can.hold === null,
+    liftHold: can.liftHold === null,
     refusals: [...new Set(refusals)],
   };
 }

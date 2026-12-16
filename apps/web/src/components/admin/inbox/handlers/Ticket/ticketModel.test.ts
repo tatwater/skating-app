@@ -309,6 +309,8 @@ describe('the levers, from can alone', () => {
       reopen: false,
       deleteImage: false,
       erase: false,
+      hold: false,
+      liftHold: false,
       refusals: [],
     });
     expect(leversOf(OWN_TICKET)).toEqual({
@@ -317,6 +319,8 @@ describe('the levers, from can alone', () => {
       reopen: false,
       deleteImage: false,
       erase: false,
+      hold: false,
+      liftHold: false,
       refusals: ['You filed this ticket, so another staff member answers it.'],
     });
     expect(leversOf(RESOLVED)).toMatchObject({ modes: [], resolve: false, reopen: true });
@@ -327,6 +331,8 @@ describe('the levers, from can alone', () => {
       reopen: false,
       deleteImage: false,
       erase: false,
+      hold: false,
+      liftHold: false,
       refusals: [],
     });
   });
@@ -346,6 +352,8 @@ describe('the levers, from can alone', () => {
       reopen: false,
       deleteImage: false,
       erase: false,
+      hold: false,
+      liftHold: false,
       refusals: [OWN],
     });
     // Alone (a resolved ticket's), it is said too.
@@ -367,8 +375,30 @@ describe('the levers, from can alone', () => {
       reopen: false,
       deleteImage: false,
       erase: false,
+      hold: false,
+      liftHold: false,
       refusals: [],
     });
+  });
+
+  it('draws Keep or Lift to an admin only, and never says a hold’s refusal in place', () => {
+    const HELD =
+      'This conversation is kept for a legal reason. An admin has to lift the hold first.';
+    expect(leversOf({ can: { reopen: null, erase: null, hold: null } })).toMatchObject({
+      hold: true,
+      liftHold: false,
+      refusals: [],
+    });
+    // Kept: Lift for an admin, Erase refused and not said; a moderator's levers are simply absent.
+    expect(leversOf({ can: { reopen: null, erase: HELD, liftHold: null } })).toMatchObject({
+      erase: false,
+      hold: false,
+      liftHold: true,
+      refusals: [],
+    });
+    expect(
+      leversOf({ can: { reopen: null, liftHold: 'Only admins can place or lift a legal hold.' } }),
+    ).toMatchObject({ liftHold: false, refusals: [] });
   });
 
   it('says how many conversations an erase takes, and a count that stopped as a floor', () => {

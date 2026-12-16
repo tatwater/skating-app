@@ -357,6 +357,13 @@ export const BOUNCED_ROW: InboxRowView = {
   legalHold: false,
 } as InboxRowView;
 
+/** A conversation kept for a legal reason: its row carries the *Legal hold* chip. */
+export const LEGAL_HOLD_ROW: InboxRowView = {
+  ...REPLIED_ROW,
+  itemId: id('itticket8') as InboxRowView['itemId'],
+  legalHold: true,
+} as InboxRowView;
+
 /** An emailed row whose name imitates the console's own words. */
 export const IMPOSTOR_ROW: InboxRowView = {
   ...EMAILED_ROW,

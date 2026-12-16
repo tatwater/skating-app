@@ -24,6 +24,8 @@ import {
   RESOLVED,
   ROB_APPEAL,
   SAM_ERASABLE,
+  SAM_HELD_GONE,
+  SAM_HOLDABLE,
   SAM_MODERATOR,
   TICKET_NOW,
   WITH_SETTLING,
@@ -516,6 +518,65 @@ describe('a ticket, through the route and the view', () => {
       expect(screen.getAllByText('3 conversations erased.').length).toBeGreaterThan(0),
     );
     await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+  });
+
+  it('an admin keeps a conversation with a note, and a lift past its account sends the erase’s yes', async () => {
+    open(SAM_HOLDABLE);
+    writes.answer['supportHold:place'] = () => ({
+      ticketId: SAM_HOLDABLE.ticket.ticketId,
+      actionId: 'ma_hold',
+      undoable: false,
+      erased: false,
+    });
+    const { unmount } = mount();
+    fireEvent.click(within(inspector()).getByRole('button', { name: 'Keep for a legal reason' }));
+    const dialog = await screen.findByRole('alertdialog');
+    const keep = within(dialog).getByRole('button', { name: 'Keep it' });
+    expect(keep).toBeDisabled();
+    fireEvent.change(within(dialog).getByRole('textbox', { name: 'Why it’s being kept' }), {
+      target: { value: 'County records request' },
+    });
+    fireEvent.click(keep);
+    await waitFor(() =>
+      expect(called('supportHold:place')).toEqual([
+        {
+          name: 'supportHold:place',
+          args: { ticketId: SAM_HOLDABLE.ticket.ticketId, note: 'County records request' },
+        },
+      ]),
+    );
+    await waitFor(() =>
+      expect(screen.getAllByText('Kept for a legal reason.').length).toBeGreaterThan(0),
+    );
+    unmount();
+    open(SAM_HELD_GONE);
+    writes.answer['supportHold:lift'] = () => {
+      throw new ConvexError({
+        code: 'support_hold_changed',
+        message: 'This changed while you were looking. Check it and try again.',
+      });
+    };
+    mount();
+    fireEvent.click(within(inspector()).getByRole('button', { name: 'Lift the hold' }));
+    const lift = await screen.findByRole('alertdialog');
+    const action = within(lift).getByRole('button', { name: /Lift and erase/ });
+    fireEvent.click(action);
+    fireEvent.click(action);
+    await waitFor(() =>
+      expect(called('supportHold:lift')).toEqual([
+        {
+          name: 'supportHold:lift',
+          args: { ticketId: SAM_HELD_GONE.ticket.ticketId, confirmErase: true },
+        },
+      ]),
+    );
+    await waitFor(() =>
+      expect(
+        screen.getAllByText(
+          'Lifting the hold: This changed while you were looking. Check it and try again.',
+        ).length,
+      ).toBeGreaterThan(0),
+    );
   });
 
   it('a refused erase is a toast in the server’s words; a moderator is offered none', async () => {

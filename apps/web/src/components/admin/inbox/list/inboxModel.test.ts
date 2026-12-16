@@ -18,6 +18,7 @@ import {
   EMAILED_ROW,
   FEEDBACK_ROW,
   IMPOSTOR_ROW,
+  LEGAL_HOLD_ROW,
   LONG_LOCAL_ADDRESS,
   MATT,
   NOW,
@@ -284,6 +285,18 @@ describe('a ticket’s thread line', () => {
     delete behind.newAnswerAt;
     delete behind.repliedAt;
     expect(threadLine(behind as InboxRowView, NOW)).toBeNull();
+  });
+
+  it('marks a conversation kept for a legal reason with its chip, after its category', () => {
+    expect(rowView(LEGAL_HOLD_ROW, NOW).chips).toEqual([
+      { label: 'bug', tone: 'default' },
+      { label: 'Legal hold', tone: 'warn' },
+    ]);
+    expect(rowView(REPLIED_ROW, NOW).chips.map((c) => c.label)).not.toContain('Legal hold');
+    // A backend a deploy behind serves no hold: no chip.
+    const behind = { ...LEGAL_HOLD_ROW } as Record<string, unknown>;
+    delete behind.legalHold;
+    expect(rowView(behind as InboxRowView, NOW).chips.map((c) => c.label)).toEqual(['bug']);
   });
 
   it('says a bounce of staff’s reply in its place, from when the bounce came back', () => {
