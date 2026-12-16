@@ -70,6 +70,25 @@ export type UndoViewer =
       '_id' | 'role' | 'canEditLedger' | 'canRunExpensive' | 'deletionRequestedAt'
     > & { email: string | undefined });
 
+/**
+ * **Whether a person already stands where an undo would put them** — the forward write's own no-op
+ * test (D270) — asked by the undo engine of what its person rule read (`lib/undo`), after the
+ * viewer's capability and leaving, so every line reads its refusals in one order. A later audited
+ * write overtakes the row first; what this catches is a change no row records (a repair by hand, an
+ * import). History, the toast and `undo.run` all ask it, so what is offered is what the write accepts.
+ */
+export interface AlreadyBack {
+  /**
+   * From the person's People row: `false` when its facts show the undo still changes something, else
+   * `'profile'` — the engine then reads the profile in the page's waves and asks {@link onProfile}.
+   * Never `true`: a row that lags its profile (a repair by hand the drift repair hasn't reached)
+   * would then withhold an undo the write accepts.
+   */
+  onRow: (light: Doc<'peopleRows'>, row: Doc<'moderationActions'>) => false | 'profile';
+  /** From the profile as it stands — the write's own test: `true` means the write changes nothing. */
+  onProfile: (person: Doc<'profiles'>, row: Doc<'moderationActions'>) => boolean;
+}
+
 export interface UndoHandler {
   /** Why this row can't be undone — by anyone, or (when it depends on who asks) by `viewer`. */
   blocked?: (row: Doc<'moderationActions'>, viewer?: UndoViewer) => string | null;
@@ -80,6 +99,12 @@ export interface UndoHandler {
    * what the write accepts. The handler's `run` makes this same write.
    */
   personWrite?: (row: Doc<'moderationActions'>) => PersonWrite;
+  /**
+   * For an undo on a person: whether they already stand where it would put them, so its write would
+   * change nothing and it is refused (D270) — and so never offered ({@link AlreadyBack}). Its own
+   * field, apart from `refusal`: the engine runs both, so a handler may declare both.
+   */
+  alreadyBack?: AlreadyBack;
   /**
    * Why running this undo now would be refused, read from the row as it stands (B01-3d): the same
    * refusal the forward write of the recorded state gives, so History never offers an undo the write
@@ -123,6 +148,15 @@ export const PREDATES = 'This was done before undo existed, and nothing records 
  * change nothing either, so it is never offered.
  */
 export const NOTHING_TO_UNDO = 'Nothing changed, so there is nothing to undo.';
+
+/**
+ * A person already back as a row found them, by a change no row records (a repair by hand, an
+ * import): a later audited write would overtake the row instead. The undo's write would change
+ * nothing, so it is refused (D270) — and, asked by the same test (`UndoHandler.alreadyBack`), never
+ * offered while their People row is in step with their profile.
+ */
+export const ALREADY_PUT_BACK =
+  'They’re already back to how this found them, so there is nothing to undo.';
 
 /** The undo for each shared verb (`hide`, `remove`, `restore`) on one kind of target. */
 export type TargetUndo = Partial<Record<'hide' | 'remove' | 'restore', UndoHandler>>;

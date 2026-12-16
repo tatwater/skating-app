@@ -9,7 +9,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { api } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
 import { markReady, refreshPersonRow } from './lib/peopleRows';
-import { NOTHING_TO_UNDO } from './lib/undoTypes';
+import { ALREADY_PUT_BACK, NOTHING_TO_UNDO } from './lib/undoTypes';
 import schema from './schema';
 
 const modules = import.meta.glob('./**/*.*s');
@@ -325,10 +325,17 @@ describe('an undo whose write would change nothing is refused, not silently empt
       await ctx.db.patch(id, { status: 'active', statusReason: undefined });
     });
     const rows = await auditRows(t);
+    // The patch left the People row as it was, and an offer reads the row first (it says the ban
+    // still stands) until the drift repair catches it up; the run's write reads the profile, so it
+    // still refuses. With the row in step, neither offers it (`peopleUndo.test.ts`).
     await expect(a.mutation(api.undo.run, { actionId: banned.actionId })).rejects.toThrow(
-      NOTHING_TO_UNDO,
+      ALREADY_PUT_BACK,
     );
     expect(await auditRows(t)).toBe(rows);
+    // Once the row is in step (the drift repair's refresh), the toast stops offering it.
+    await t.run((ctx) => refreshPersonRow(ctx, id));
+    const toast = await a.query(api.undo.latestOwn, { targetType: 'user', targetId: id });
+    expect(toast?.undo).toEqual({ state: 'unavailable', why: ALREADY_PUT_BACK });
   });
 
   test('undoing a reason change puts the prior reason back, whatever reason the undo gives', async () => {

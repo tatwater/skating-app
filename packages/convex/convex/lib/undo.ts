@@ -33,6 +33,7 @@ import { undoHandlers } from './undoHandlers';
 import { UNDO_POLICY, type UndoRule, undoCapability, WORKSTREAM_MODE } from './undoPolicy';
 import { UNDO_CHECKED_ELSEWHERE, undoReader } from './undoReads';
 import {
+  ALREADY_PUT_BACK,
   meta,
   type UndoHandler,
   type UndoScope,
@@ -182,27 +183,51 @@ export async function undoStates(
     index: number;
     row: Doc<'moderationActions'>;
     handler: UndoHandler;
+    own: boolean;
+    profile: boolean;
+    back: boolean;
     cost: WaveCost;
   }[] = [];
   first.forEach((state, index) => {
     const row = rows[index] as Doc<'moderationActions'>;
     if ('handler' in state) {
       // A row whose check reads nothing (`refusalCost` says `null`) is decided here, never queued.
-      const cost = state.handler.refusal
+      const own = state.handler.refusal
         ? state.handler.refusalCost
           ? state.handler.refusalCost(scope, row)
           : { bytes: ROW_MAX.waterBody, reads: 1 }
         : null;
-      if (cost !== null) pending.push({ index, row, handler: state.handler, cost });
-      else out[index] = { state: 'available', needsReason: undoNeedsReason(row) };
+      const profile = state.profileCheck === true ? PROFILE_CHECK : null;
+      const cost = own && profile ? sumCost(own, profile) : (own ?? profile);
+      const back = state.backOnProfile === true;
+      if (cost !== null) {
+        pending.push({
+          index,
+          row,
+          handler: state.handler,
+          own: own !== null,
+          profile: profile !== null,
+          back,
+          cost,
+        });
+      } else {
+        out[index] = back
+          ? { state: 'unavailable', why: ALREADY_PUT_BACK }
+          : { state: 'available', needsReason: undoNeedsReason(row) };
+      }
     } else out[index] = state;
   });
   const checked = await requestBudget(ctx).waves(
     pending,
     ({ cost }) => cost,
-    async ({ row, handler }, share): Promise<UndoState> => {
+    async ({ row, handler, own, profile, back }, share): Promise<UndoState> => {
+      const read = undoReader(ctx, share, scope);
+      // The handler's own refusal first, then whether the person is already back: read now, from
+      // the People row's line, or already answered from a rowless person's profile in hand.
       const why =
-        (await handler.refusal?.(ctx, row, undoReader(ctx, share, scope), viewer)) ?? null;
+        (own ? await handler.refusal?.(ctx, row, read, viewer) : null) ??
+        (profile ? await alreadyBackOnProfile(ctx, row, read, handler) : null) ??
+        (back ? ALREADY_PUT_BACK : null);
       return why
         ? { state: 'unavailable', why }
         : { state: 'available', needsReason: undoNeedsReason(row) };
@@ -215,13 +240,66 @@ export async function undoStates(
   return out;
 }
 
-/** A row's undo state up to its refusal check: decided, or its handler, still to check. */
-type Standing = UndoState | { handler: UndoHandler };
+/**
+ * A row's undo state up to its refusal check: decided, or its handler, still to check — its own
+ * `refusal`, then whether the person is already back ({@link withAlreadyBack}): with `profileCheck`,
+ * to be read, as their People row couldn't settle it; with `backOnProfile`, already answered yes by
+ * the profile a rowless person's write rule read, and given only once the handler's own refusal has
+ * had its say — so a line reads the same refusal with a People row or without.
+ */
+type Standing = UndoState | { handler: UndoHandler; profileCheck?: true; backOnProfile?: true };
 /** A person with no People row yet: their write rule waits on their profile; past it, `rest`. */
 interface RowlessPending {
   rowless: Id<'profiles'>;
   write: () => PersonWrite;
+  handler: UndoHandler;
+  row: Doc<'moderationActions'>;
   rest: Standing;
+}
+
+/** What the already-back check reads when a person's People row can't settle it: their profile. */
+const PROFILE_CHECK: WaveCost = { bytes: ROW_MAX.profile, reads: 1 };
+
+/** Two checks' worst cases, reserved together for one line. */
+function sumCost(a: WaveCost, b: WaveCost): WaveCost {
+  return {
+    bytes: a.bytes + b.bytes,
+    reads: a.reads + b.reads,
+    docs: (a.docs ?? a.reads) + (b.docs ?? b.reads),
+  };
+}
+
+/**
+ * **Whether the person already stands where the undo would put them** (D270, `UndoHandler.
+ * alreadyBack`), asked last of the person checks — after the write rule, the viewer's capability and
+ * leaving, as on every line, with a People row or without — of what the person rule read: a profile
+ * settles it here, carried to after the handler's own refusal; a People row settles "still changes
+ * something", and otherwise queues the profile read for the page's waves.
+ */
+function withAlreadyBack(
+  rest: Standing,
+  handler: UndoHandler,
+  row: Doc<'moderationActions'>,
+  facts: { light: Doc<'peopleRows'> } | { profile: Doc<'profiles'> },
+): Standing {
+  const back = handler.alreadyBack;
+  if (back === undefined || !('handler' in rest)) return rest;
+  if ('profile' in facts) {
+    return back.onProfile(facts.profile, row) ? { ...rest, backOnProfile: true } : rest;
+  }
+  return back.onRow(facts.light, row) === 'profile' ? { ...rest, profileCheck: true } : rest;
+}
+
+/** The already-back check on the profile, read through the line's share of the page's budget. */
+async function alreadyBackOnProfile(
+  ctx: QueryCtx | MutationCtx,
+  row: Doc<'moderationActions'>,
+  read: ReturnType<typeof undoReader>,
+  handler: UndoHandler,
+): Promise<string | null> {
+  const id = ctx.db.normalizeId('profiles', row.targetId);
+  const person = id ? await read.row<'profiles'>('profile', id) : null;
+  return person && handler.alreadyBack?.onProfile(person, row) ? ALREADY_PUT_BACK : null;
 }
 
 /** A rowless person's write rule, on their profile read from the request's budget. */
@@ -236,9 +314,8 @@ async function afterRowlessProfile(
   if (target === undefined) return { state: 'unavailable', why: UNDO_NEEDS_ROWS };
   if (!target) return { state: 'unavailable', why: 'This account no longer exists.' };
   const why = await writeRefusal(ctx, viewer, target, pending.write());
-  return why !== null
-    ? { state: 'unavailable', why: personRefusalFor(why, viewer, audience) }
-    : pending.rest;
+  if (why !== null) return { state: 'unavailable', why: personRefusalFor(why, viewer, audience) };
+  return withAlreadyBack(pending.rest, pending.handler, pending.row, { profile: target });
 }
 
 /** A row's undo state up to its refusal check, or up to a rowless person's profile read. */
@@ -298,7 +375,9 @@ async function stateBeforeRefusal(
     return { state: 'unavailable', why: personRefusalFor(person, viewer, audience) };
   }
   const rest = afterPersonRule(viewer, rule, row, handler);
-  return person === null ? rest : { ...person, rest };
+  if (person === null) return rest;
+  if ('light' in person) return withAlreadyBack(rest, handler, row, person);
+  return { ...person, rest };
 }
 
 /** The checks after a person's write rule: the viewer's capability and leaving, then the refusal. */
@@ -347,14 +426,15 @@ export const UNDO_NEEDS_ROWS =
  * The person's facts come from their light People row (a profile can weigh a whole document, and
  * History asks once a line); a person with no row yet is read in full — not here, but by
  * {@link afterRowlessProfile}, in page order, so the profiles a page's budget reaches are the same
- * every time.
+ * every time. Past the write rule, the row it read is handed on, for whether the person already
+ * stands where the undo would put them ({@link withAlreadyBack}, D270).
  */
 async function personUndoRefusal(
   ctx: QueryCtx | MutationCtx,
   viewer: UndoViewer,
   row: Doc<'moderationActions'>,
   handler: UndoHandler,
-): Promise<string | null | Omit<RowlessPending, 'rest'>> {
+): Promise<string | null | { light: Doc<'peopleRows'> } | Omit<RowlessPending, 'rest'>> {
   const personWrite = handler.personWrite;
   if (row.targetType !== 'user' || personWrite === undefined) return null;
   const id = ctx.db.normalizeId('profiles', row.targetId);
@@ -362,8 +442,8 @@ async function personUndoRefusal(
   const light = await personRowOf(ctx, id);
   // Someone with no row yet (before the rows backfill) is read in full, charged to the request's
   // budget; a query reads each such person once, however many rows name them.
-  if (!light) return { rowless: id, write: () => personWrite(row) };
-  return writeRefusal(ctx, viewer, factsOfRow(light), personWrite(row));
+  if (!light) return { rowless: id, write: () => personWrite(row), handler, row };
+  return (await writeRefusal(ctx, viewer, factsOfRow(light), personWrite(row))) ?? { light };
 }
 
 /** Undo `actionId` as `actor` (already gated by the caller), with `reason` when one is needed. */

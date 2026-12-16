@@ -64,9 +64,13 @@ import { assertInboxVerb } from './lib/inboxRules';
 import { ownContentRefusal } from './lib/ownContent';
 import {
   assertWrite,
+  bountyLimitAlreadyIs,
   DISCIPLINE_REFUSALS,
   type PersonWrite,
+  POSTING_PERMISSION_FIELD,
+  type PostingPermission,
   reasonFor,
+  rightAlreadyIs,
   sameStatusTerms,
   statusTermsOf,
 } from './lib/peopleCan';
@@ -2347,7 +2351,7 @@ export async function setBountyLimitImpl(
     throw new ConvexError('A bounty limit has to be a whole number, zero or more');
   }
   const target = await loadModeratableUser(ctx, actor, userId, { kind: 'bountyLimit' });
-  if ((target.activeBountyPostLimit ?? null) === (limit ?? null)) return unchanged(userId);
+  if (bountyLimitAlreadyIs(target, limit)) return unchanged(userId);
   // Lowering the limit in force takes something away and asks why; raising or clearing it does not.
   const { reason, defaulted } = reasonFor(
     given,
@@ -2372,20 +2376,8 @@ export async function setBountyLimitImpl(
   return personWriteResult(ctx, actor._id, userId, actionId);
 }
 
-/**
- * Which `profiles` boolean each right maps to (D57). Flagging (D222) joins the family rather than
- * getting a verb of its own: it is the same shape — one person's boolean right, off with a reason, on
- * without one — so it shares the audit verb, its undo and History's wording.
- */
-const POSTING_PERMISSION_FIELD = {
-  reports: 'canPostReports',
-  hazards: 'canPostHazards',
-  comments: 'canPostComments',
-  flagging: 'canFlag',
-} as const;
-
 /** The default audit reason when a right is given back without one (D226). */
-const RESTORED_REASON: Record<keyof typeof POSTING_PERMISSION_FIELD, string> = {
+const RESTORED_REASON: Record<PostingPermission, string> = {
   reports: 'Report posting restored',
   hazards: 'Hazard posting restored',
   comments: 'Commenting restored',
@@ -2412,7 +2404,7 @@ export const setPostingPermission = mutation({
   },
 });
 
-export type PostingPermission = keyof typeof POSTING_PERMISSION_FIELD;
+export type { PostingPermission };
 
 export async function setPostingPermissionImpl(
   ctx: MutationCtx,
@@ -2431,8 +2423,8 @@ export async function setPostingPermissionImpl(
     allowed,
   });
   const field = POSTING_PERMISSION_FIELD[permission];
-  // Missing means allowed (D57). Nothing to change, nothing asked: as the bounty limit answers.
-  if ((target[field] !== false) === allowed) return unchanged(userId);
+  // Nothing to change, nothing asked: as the bounty limit answers. The test its undo refuses by too.
+  if (rightAlreadyIs(target, permission, allowed)) return unchanged(userId);
   const { reason, defaulted } = reasonFor(given, !allowed, RESTORED_REASON[permission]);
 
   await ctx.db.patch(userId, { [field]: allowed });

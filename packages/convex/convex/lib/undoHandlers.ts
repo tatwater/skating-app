@@ -14,6 +14,7 @@
  * say which workstream owes them.
  */
 
+import { bountyLimitRestricts } from '@skating/core';
 import { ConvexError } from 'convex/values';
 import type { Doc, Id } from '../_generated/dataModel';
 import type {
@@ -25,7 +26,15 @@ import type {
 import type { ModerationAction, ModerationTargetType } from './audit';
 import { AUTHOR_DELETED_OVERTURN } from './authorDeletion';
 import { reopenFlagsClosedBy } from './inboxFlags';
-import { type PersonWrite, type StatusTerms, sameStatusTerms } from './peopleCan';
+import {
+  bountyLimitAlreadyIs,
+  type PersonWrite,
+  rightAlreadyIs,
+  type StatusTerms,
+  sameStatusTerms,
+  statusTermsOf,
+} from './peopleCan';
+import { OPEN_ENDED, reasonLine } from './peopleRows';
 import { ROW_MAX, type WaveCost } from './readBudget';
 import { termsSetBy } from './statusTerms';
 import { BODY_TARGET_UNDO, BODY_UNDO_HANDLERS } from './undoHandlersBody';
@@ -35,6 +44,8 @@ import { MACHINERY_UNDO_HANDLERS } from './undoHandlersMachinery';
 import { SUPPORT_UNDO_HANDLERS } from './undoHandlersSupport';
 import { UNDO_POLICY } from './undoPolicy';
 import {
+  ALREADY_PUT_BACK,
+  type AlreadyBack,
   meta,
   NOTHING_TO_UNDO,
   PREDATES,
@@ -235,11 +246,32 @@ function statusWrite(prev: StatusPrev): PersonWrite {
 }
 
 /**
+ * The terms an undo to `prev` sets — {@link restoreStatus} hands these to the writer
+ * {@link statusWrite} picks, which builds its terms from them: the prior terms whole, their reason
+ * too, kept on file; the undo's own reason is its audit row's. A row from before `prev` recorded a
+ * reason has none to put back: `null`, "not recorded", as the page then says (`?? null`, as
+ * `lib/statusTerms` reads a `prev`: a missing reason must never fall back to the undo's own —
+ * `banImpl` reads `undefined` as "this write's reason").
+ */
+function termsPutBack(prev: StatusPrev): StatusTerms {
+  const kind = statusWrite(prev).kind;
+  const statusReason = prev.statusReason ?? null;
+  if (kind === 'ban') return { status: 'banned', statusReason, suspendedUntil: null };
+  if (kind === 'suspend') {
+    return { status: 'suspended', statusReason, suspendedUntil: prev.suspendedUntil };
+  }
+  return { status: 'active', statusReason: null, suspendedUntil: null };
+}
+
+/**
  * An undo whose write changed nothing wrote no row (D270), so nothing is tagged as undoing the row and
- * History would keep offering it: refused instead, rolled back, in the write's own words.
+ * History would keep offering it: refused instead, rolled back, in the words History shows for it
+ * (`alreadyBack`, which `undo.run` asks first). Reached only when the person's People row
+ * lags their profile — a repair by hand that the drift repair hasn't caught yet — so the row said the
+ * undo still changes something and the write, reading the profile, finds it doesn't.
  */
 function assertChanged(result: PersonWriteResult): void {
-  if (!result.changed) throw new ConvexError(NOTHING_TO_UNDO);
+  if (!result.changed) throw new ConvexError(ALREADY_PUT_BACK);
 }
 
 /** Put a person's lifecycle back to `prev` through the verb that produces it ({@link statusWrite}). */
@@ -247,21 +279,16 @@ async function restoreStatus(call: UndoCall, prev: StatusPrev): Promise<void> {
   const userId = call.row.targetId as Id<'profiles'>;
   const reason = call.reason;
   const { banImpl, suspendImpl, unbanImpl } = call.writers;
-  const write = statusWrite(prev);
-  // The prior terms whole — their reason too, kept on file; the undo's own reason is its audit row's.
-  // A row from before `prev` recorded one has none to put back: `null`, "not recorded", as the page
-  // then says.
-  // `?? null`, as `lib/statusTerms` reads a `prev`: a missing reason must never fall back to the
-  // undo's own (`banImpl` reads `undefined` as "this write's reason").
-  const statusReason = prev.statusReason ?? null;
-  if (write.kind === 'ban') {
+  const terms = termsPutBack(prev);
+  const statusReason = terms.statusReason;
+  if (terms.status === 'banned') {
     assertChanged(await banImpl(call.ctx, call.actor, { userId, reason, statusReason }));
-  } else if (write.kind === 'suspend') {
+  } else if (terms.status === 'suspended') {
     assertChanged(
       await suspendImpl(call.ctx, call.actor, {
         userId,
         reason,
-        suspendedUntil: prev.suspendedUntil as number,
+        suspendedUntil: terms.suspendedUntil as number,
         statusReason,
       }),
     );
@@ -277,6 +304,26 @@ const disciplinePrev = (row: Doc<'moderationActions'>): StatusPrev =>
     statusReason: null,
     suspendedUntil: null,
   };
+
+/**
+ * Whether the person's terms already are the ones an undo to `prev` would set: the writers' own test
+ * on the profile, and on the People row, which keeps the status and a suspension's end but only a
+ * line of the reason — so a row whose status, end and reason line all match asks the profile.
+ */
+const statusAlreadyBack = (prevOf: (row: Doc<'moderationActions'>) => StatusPrev): AlreadyBack => ({
+  onRow: (light, row) => {
+    const terms = termsPutBack(prevOf(row));
+    const until = terms.status === 'suspended' ? (terms.suspendedUntil ?? OPEN_ENDED) : 0;
+    if (light.status !== terms.status || light.suspendedUntil !== until) return false;
+    // The row keeps a suspension's or a ban's reason as a line (`reasonLine`, trimmed, cut at 280),
+    // and none for any other status: lines that differ are reasons that differ; lines that match may
+    // still be two reasons cut alike, or a reason the row can't show, so the profile says.
+    const reason = terms.statusReason?.trim();
+    const line = terms.status !== 'active' && reason ? reasonLine(reason) : undefined;
+    return light.statusReason === line ? 'profile' : false;
+  },
+  onProfile: (person, row) => sameStatusTerms(statusTermsOf(person), termsPutBack(prevOf(row))),
+});
 
 /** A suspension that has since run out can't be put back; everything else can. */
 function statusPrevBlocked(prev: StatusPrev | undefined, now: number): string | null {
@@ -302,6 +349,7 @@ const undoDiscipline: UndoHandler = {
     return prev !== undefined && prev.status !== 'active';
   },
   personWrite: (row) => statusWrite(disciplinePrev(row)),
+  alreadyBack: statusAlreadyBack(disciplinePrev),
   run: (call) => restoreStatus(call, disciplinePrev(call.row)),
 };
 
@@ -315,6 +363,7 @@ const undoLift: UndoHandler = {
   },
   undoTakesAway: () => true,
   personWrite: (row) => statusWrite(meta(row).prev as StatusPrev),
+  alreadyBack: statusAlreadyBack((row) => meta(row).prev as StatusPrev),
   run: (call) => restoreStatus(call, meta(call.row).prev as StatusPrev),
 };
 
@@ -344,6 +393,26 @@ const undoPostingPermission: UndoHandler = {
           permission: permission as PostingPermission,
           allowed: prev.allowed as boolean,
         };
+  },
+  alreadyBack: {
+    // The People row keeps which rights are off and whether a limit restricts, not the limit itself:
+    // a side that differs settles it, a match asks the profile. Flagging switched off on staff never
+    // shows on the row (they're exempt, D222), so a staffer's undo that turns it back on reads the
+    // row's "on" as a match and asks the profile; one turning it off was refused by the write rule.
+    onRow: (light, row) => {
+      const { prev, permission } = meta(row);
+      if (permission === 'bounties') {
+        const restricts = bountyLimitRestricts(prev.limit ?? undefined);
+        return restricts === light.restrictions.includes('bounties') ? 'profile' : false;
+      }
+      return light.restrictions.includes(permission) === !prev.allowed ? 'profile' : false;
+    },
+    onProfile: (person, row) => {
+      const { prev, permission } = meta(row);
+      return permission === 'bounties'
+        ? bountyLimitAlreadyIs(person, prev.limit)
+        : rightAlreadyIs(person, permission as PostingPermission, prev.allowed as boolean);
+    },
   },
   run: async ({ ctx, actor, row, reason, writers }) => {
     const { prev, permission } = meta(row);
