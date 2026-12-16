@@ -261,7 +261,8 @@ pmtiles verify scripts/basemap/.scratch/<region>-basemap.pmtiles
 - **`--bbox` must match `NORTHEAST_MAX_BOUNDS`** (Step 4). The basemap has to cover everywhere
   the map lets you pan. Ocean/empty land in the box costs almost nothing.
 - **Size:** expect it to scale with area. The 5-state Northeast box came out ~948 MB (z0–14).
-  Anything past a few hundred MB overflows Convex free storage → host on R2 (next step).
+  Anything past a few hundred MB goes on R2 (next step): no egress fees, and it stays off
+  Convex's metered file storage and bandwidth.
 - Record the actual size + source in the README's "Last build" table.
 
 ---

@@ -36,8 +36,9 @@ import { CONVEX, DECLARATION, sources, uncommented } from './sourceScan';
 
 /** Every function that deletes a lane's messages: each lets the message's images go first. */
 const DELETES_MESSAGES: Record<string, string> = {
-  'lib/supportThread.ts:eraseTicketsOf':
-    'a departing person’s tickets, every support message on them (the erase, `eraseTicketsOf`)',
+  'lib/supportThread.ts:eraseTicket':
+    'a ticket’s support messages, every one, before the ticket (the shared erase, `eraseTicket`, ' +
+    'a departing person’s through `eraseTicketsOf`)',
   'inboxSeed.ts:dropTicket': 'a seeded ticket’s support messages, when the seed is dropped',
 };
 

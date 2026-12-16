@@ -173,6 +173,8 @@ export const AsksAtClose: Story = {
       'Asks for the sync when this load closes',
     );
     await expect(slot(canvasElement, 'after-region-command')).toHaveTextContent('about 84 MB');
+    // The team is on Convex's paid plan: the note names no free plan's allowance.
+    await expect(slot(canvasElement, 'after-region-command')).not.toHaveTextContent(/free plan/i);
   },
 };
 

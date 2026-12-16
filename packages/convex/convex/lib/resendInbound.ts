@@ -57,12 +57,12 @@ const DOWNLOAD_HOST = 'cdn.resend.app';
 const FETCH_TIMEOUT_MS = 30_000;
 /**
  * **A 429 is waited out here first, the way `lib/resend.ts` does it.** The provider's limit is
- * account-wide (two requests a second, dev and production together), so a busy sending window
- * answers a fetch "too many requests" as a matter of course. Up to {@link RATE_LIMIT_RETRIES} more
- * tries, each after the `Retry-After` the answer gave ({@link RETRY_AFTER_DEFAULT_MS} without one, or
- * for one of nothing),
- * never more than {@link RETRY_AFTER_MAX_MS}: at most ten seconds of waiting and three timed-out
- * tries, far inside an action's time. Only then is `rateLimited` answered, and the ingest puts the
+ * account-wide (a few a second — 10 when its limits page was read on 2026-12-13 — dev and
+ * production together, and the group archive's fetches share it), so a busy sending window answers
+ * a fetch "too many requests" as a matter of course. Up to {@link RATE_LIMIT_RETRIES} more tries,
+ * each after the `Retry-After` the answer gave ({@link RETRY_AFTER_DEFAULT_MS} without one, or for
+ * one of nothing), never more than {@link RETRY_AFTER_MAX_MS}: at most ten seconds of waiting and
+ * three timed-out tries, far inside an action's time. Only then is `rateLimited` answered, and the ingest puts the
  * email off without spending one of its tries (`lib/supportInbound.deferFetch`).
  */
 const RATE_LIMIT_RETRIES = 2;

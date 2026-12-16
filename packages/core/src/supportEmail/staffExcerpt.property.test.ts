@@ -3,9 +3,11 @@ import { describe, expect, it } from 'vitest';
 import {
   cutAtCharacter,
   EXCERPT_LINK,
+  excerptReadOf,
   STAFF_EXCERPT_MAX,
-  STAFF_EXCERPT_READ,
+  STAFF_EXCERPT_SETTINGS,
   staffExcerpt,
+  staffExcerptWith,
 } from './staffExcerpt';
 import { TOP_LEVEL_DOMAINS } from './topLevelDomains';
 
@@ -233,18 +235,97 @@ describe('staffExcerpt (property)', () => {
     );
   });
 
-  it('reads only the first part of a text: its excerpt is the excerpt of that part', () => {
-    const long = fc.oneof(
-      hostile,
-      fc.tuple(hostile, hostile, hostile, hostile, hostile).map((parts) => parts.join('')),
-    );
-    fc.assert(
-      fc.property(long, (words) => {
-        expect(staffExcerpt(words)).toBe(staffExcerpt(cutAtCharacter(words, STAFF_EXCERPT_READ)));
-      }),
-      { numRuns: 1000 },
-    );
-  });
+  // The shipped knobs, and the cut raised with the read derived from it again.
+  const raisedCut = { ...STAFF_EXCERPT_SETTINGS, cut: 300 };
+  const KNOBS = [
+    ['shipped', STAFF_EXCERPT_SETTINGS],
+    ['with the cut raised', { ...raisedCut, read: excerptReadOf(raisedCut) }],
+  ] as const;
+
+  it.each(KNOBS)(
+    'reads only the first part of a text, %s: what follows it changes nothing',
+    (_, s) => {
+      // The read is cut on a character boundary, found by looking at the unit at the bound (and the
+      // one after, for a surrogate pair), so a text's excerpt is fixed by its first `read` + 2 units
+      // once it runs past them: any other ending, or none, gives the same.
+      const long = fc.oneof(
+        hostile,
+        fc.tuple(hostile, hostile, hostile, hostile, hostile).map((parts) => parts.join('')),
+      );
+      fc.assert(
+        fc.property(long, hostile, (words, tail) => {
+          if (words.length >= s.read + 2) {
+            const kept = words.slice(0, s.read + 2);
+            expect(staffExcerptWith(`${kept}${tail}`, s)).toBe(staffExcerptWith(words, s));
+          }
+          // A text the read reaches the end of is read whole.
+          if (words.length <= s.read) {
+            expect(staffExcerptWith(words, s)).toBe(
+              staffExcerptWith(cutAtCharacter(words, s.read), s),
+            );
+          }
+        }),
+        { numRuns: 1000 },
+      );
+    },
+  );
+
+  // The host property holds at any read, not only the derived one: a read far short of it too.
+  const HOST_KNOBS = [
+    ...KNOBS,
+    ['with the read far short of the derived one', { ...STAFF_EXCERPT_SETTINGS, read: 300 }],
+  ] as const;
+
+  it.each(HOST_KNOBS)(
+    'shows no piece of a host the cut could show part of, whatever cleaning removes ahead of it, %s',
+    (_, s) => {
+      // Plain words (no `z`, no dot, no digit), with runs of what cleaning removes among them —
+      // whitespace, which collapses to one space, and unseen characters, which go — each up to the
+      // whole read long, so together far past `readHeadroom`; then a host of up to `hostMax` units
+      // starting anywhere the cut can show, then more. Read whole, the host is a link; cut by the
+      // read, it is dropped: either way none of its `z`s shows.
+      const plain = fc.stringMatching(/^[a-y]{1,12}$/u);
+      const removable = fc.constantFrom(
+        ' ',
+        '\n',
+        '\t',
+        '\u2028',
+        '\u200b',
+        '\ufe0f',
+        '\u00ad',
+        '\u202e',
+      );
+      const text = fc
+        .record({
+          lead: fc.array(plain, { maxLength: 60 }),
+          runs: fc.array(
+            fc.record({
+              at: fc.nat(),
+              unit: removable,
+              length: fc.integer({ min: 1, max: s.read }),
+            }),
+            { maxLength: 4 },
+          ),
+          hostLength: fc.integer({ min: 5, max: s.hostMax }),
+          rest: fc.array(plain, { minLength: 1, maxLength: 80 }),
+        })
+        .map(({ lead, runs, hostLength, rest }) => {
+          let head = lead.length === 0 ? '' : `${lead.join(' ')} `;
+          head = head.slice(0, s.cut - 1);
+          for (const { at, unit, length } of runs) {
+            const i = at % (head.length + 1);
+            head = `${head.slice(0, i)}${unit.repeat(length)}${head.slice(i)}`;
+          }
+          return `${head}${'z'.repeat(hostLength - 4)}.com ${rest.join(' ')}`;
+        });
+      fc.assert(
+        fc.property(text, (words) => {
+          expect(staffExcerptWith(words, s)).not.toMatch(/z/u);
+        }),
+        { numRuns: 2000 },
+      );
+    },
+  );
 
   it('a mark or an invisible character anywhere in word.<listed label> hides nothing', () => {
     const endings = [...TOP_LEVEL_DOMAINS];

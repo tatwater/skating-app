@@ -63,5 +63,5 @@ export const AFTER_WORDS = {
   failed: (when: string) => `Failed ${when}`,
   states: (n: number) => `${n.toLocaleString('en-US')} ${n === 1 ? 'state' : 'states'} written`,
   regionHow:
-    'Run it from the repo’s root on your machine. One run reads every body, about 84 MB, close to a twelfth of the free plan’s 1 GB a month, so it’s worth running after a load rather than often.',
+    'Run it from the repo’s root on your machine. One run reads every body, about 84 MB of the plan’s monthly database reads, so it’s worth running after a load rather than often.',
 } as const;

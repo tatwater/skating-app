@@ -5259,7 +5259,8 @@ export default defineSchema({
    * **No subject and no body, ever** — and no display name: the email's words live on the ticket or
    * message it became, or in the provider's own copy (30 days). What is here is metadata, and the
    * sender's address (PII), so rows are purged 30 days after `receivedAt` (through `by_received`),
-   * and go with their ticket when it is erased (through `by_ticket_received`).
+   * go with their ticket when it is erased (through `by_ticket_received`), and go with the account
+   * whose address sent them when it is deleted (through `by_from_received`, `eq` on the address).
    */
   supportInbound: defineTable({
     // The provider's id for the email (`email_id`): the idempotency key. Required.
@@ -5315,9 +5316,10 @@ export default defineSchema({
     // Accept's bound on work: `eq` on `accepted: true` (optional, so not sparse: never a bare range)
     // and a `receivedAt` range (`lib/supportLookups.inboundAcceptedSince`).
     .index('by_accepted_received', ['accepted', 'receivedAt'])
-    // Per-sender caps, and a sender's mail filing in arrival order: `eq` on a concrete address plus a
-    // `receivedAt` range (`lib/supportLookups.inboundFromSince`, `inboundFromBetween`) — never a bare
-    // range over the optional address.
+    // Per-sender caps, a sender's mail filing in arrival order, and an account's erasure: `eq` on a
+    // concrete address, plus a `receivedAt` range for the first two (`lib/supportLookups`'
+    // `inboundFromSince`, `inboundFromBetween`, `inboundFromAddress`) — never a bare range over the
+    // optional address.
     .index('by_from_received', ['fromEmail', 'receivedAt'])
     // Per-thread caps and a ticket's erasure: `eq` on a concrete ticket id
     // (`lib/supportLookups.inboundOfTicket`).

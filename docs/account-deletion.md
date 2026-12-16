@@ -268,9 +268,25 @@ the request; the private side-tables wait for finalization.
   the mirrored address but keeps its match key (`deletionEmailKey`) for this erase alone, so an
   address the person switched to after their newest consent record is covered too; a cancel and
   the tombstone clear it. Each goes the way an app ticket does, with its messages and the
-  ledger's record of each email (`supportInbound`). This erases on an address nobody verified,
-  which is the accepted direction: the worst case is that a forged email goes too. The erase is
-  bounded per pass by what it reads at its worst, and resumes until nothing is left.
+  ledger's record of each email (`supportInbound`). Then the ledger's other rows from those
+  addresses go too, ticket or none (through `by_from_received`, `eq` on each address): mail set
+  aside at the door (dropped, or over a cap), mail still waiting on its fetch (the fetch
+  then finds no row and files nothing), and an answer that joined someone else's ticket (that
+  ticket and its message stay theirs; the record of the person's email goes). A row holds no
+  subject and no words: the sender's address, when it arrived, the provider's id for the email,
+  the email's own Message-ID, the reply token its recipient address carried, how it was handled
+  (filed, joined, or dropped and why) and the ticket it opened or joined, beside counts of its
+  fetch's own tries. The ledger's 30-day purge would take it anyway;
+  this takes it at finalization instead. This erases on an address nobody verified, which is the
+  accepted direction: the worst case is that a forged email goes too. Two limits remain. Mail
+  from those addresses that arrives after the stage has run isn't caught by it: its row stays
+  until the 30-day purge, and mail that is filed opens a new ticket like any stranger's. And the
+  provider's id is how a webhook delivered twice is known: one redelivered after its row was
+  erased finds no row and is taken as new. The erase is bounded per pass by
+  what it reads at its worst, and resumes until nothing is left: proven on a throwaway local
+  backend with 5,000 ledger rows from one address at every field's cap, which the stage took in
+  25 pages of 200, and a pass with no page limit took at most 383, the backend refusing a single
+  pass only past about 4,000.
 - **Client signal events**, **export bundles** and their stored blobs
 - **Unpublished GPS recordings**, **unattached photos**
 

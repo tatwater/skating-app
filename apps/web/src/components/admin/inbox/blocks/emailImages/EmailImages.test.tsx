@@ -135,7 +135,7 @@ const press = (image: EmailImage, name: string) =>
 
 const stateOf = (image: EmailImage) =>
   document
-    .querySelector(`[data-image="${image.imageId}"] [data-slot="email-image"]`)
+    .querySelector(`[data-image="${image.imageId}"] [data-email-image-control="image"]`)
     ?.getAttribute('data-state');
 
 describe('showing and hiding', () => {
@@ -571,7 +571,8 @@ describe('the drawing budget, by each image’s stored size', () => {
     const past = sized('past', 1, MAX_SHOWN_PIXELS + 1);
     const { source, asked } = fakeSource();
     draw(source, [past]);
-    press(past, W.showImage);
+    // Decided by its stored size at the draw: no Show is offered to refuse.
+    expect(tileOf(past).queryByRole('button', { name: W.showImage })).toBeNull();
     nothingStarted(source);
     expect(stateOf(past)).toBe('cant');
     expect(noteOf(past)).toBe(W.imageTooLarge);
@@ -602,7 +603,7 @@ describe('the drawing budget, by each image’s stored size', () => {
       const odd = { ...sized(`odd-${width}-${height}`, 1, 1), width, height } as EmailImage;
       const { source } = fakeSource();
       const { unmount } = draw(source, [odd]);
-      press(odd, W.showImage);
+      expect(tileOf(odd).queryByRole('button', { name: W.showImage })).toBeNull();
       nothingStarted(source);
       expect(noteOf(odd)).toBe(W.imageTooLarge);
       unmount();
@@ -623,9 +624,50 @@ describe('the drawing budget, by each image’s stored size', () => {
     press(fifth, W.showImage);
     expect(asked).toHaveLength(4);
     press(must(four[0]), W.hideImage);
+    // Room again: its stale note is gone at once, before any press.
+    expect(noteOf(fifth)).toBeNull();
+    expect(stateOf(fifth)).toBe('rest');
     press(fifth, W.showImage);
     expect(asked.map((a) => a.imageId).at(-1)).toBe(fifth.imageId);
     expect(noteOf(fifth)).toBeNull();
+  });
+
+  test('a refused note clears only once it would fit: one still too many keeps it', async () => {
+    const four = [1, 2, 3, 4].map((n) => sized(`keep-${n}`, 8_000, 8_000));
+    const [a] = four as [EmailImage];
+    const small = sized('small-one', 10, 10);
+    // As large as one image may be: it fits only beside three whole ones, nothing more.
+    const whole = sized('whole', 8_000, 8_000);
+    const half = sized('half', 4_000, 8_000);
+    const decode = vi
+      .fn<EmailImageSource['decode']>()
+      .mockResolvedValueOnce(null)
+      .mockResolvedValue({ width: 1, height: 1 });
+    const { source, asked } = fakeSource({ decode });
+    draw(source, [...four, small, whole, half]);
+    for (const image of four) press(image, W.showImage);
+    press(small, W.showImage);
+    press(whole, W.showImage);
+    expect(noteOf(small)).toBe(W.imageTooMany);
+    expect(noteOf(whole)).toBe(W.imageTooMany);
+    // One the browser can't draw gives its pixels back: both fit again, and both notes go.
+    await act(async () =>
+      asked.find((x) => x.imageId === a.imageId)?.answer({ ok: true, blob: jpeg() }),
+    );
+    await waitFor(() => expect(noteOf(a)).toBe(W.imageCantShow));
+    expect(noteOf(small)).toBeNull();
+    expect(noteOf(whole)).toBeNull();
+    // Half an image's worth taken: the whole one is refused again, the small one fits.
+    press(half, W.showImage);
+    press(whole, W.showImage);
+    press(small, W.showImage);
+    expect(noteOf(whole)).toBe(W.imageTooMany);
+    // The small one let go is not room enough: the note stays, still true.
+    press(small, W.hideImage);
+    expect(noteOf(whole)).toBe(W.imageTooMany);
+    // The half let go is: the note goes.
+    press(half, W.hideImage);
+    expect(noteOf(whole)).toBeNull();
   });
 
   test('counted from the press, not the draw: two presses in one turn can’t both slip under', () => {
@@ -656,7 +698,11 @@ describe('the drawing budget, by each image’s stored size', () => {
     );
     expect(noteOf(must(sixty[4]))).toBe(W.imageTooMany);
     expect(noteOf(huge)).toBe(W.imageTooLarge);
-    // One is refused, at rest: Show all stays, to try again once one is hidden.
+    // Only refused and too large are left: Show all could show neither, so it goes…
+    expect(screen.queryByRole('button', { name: W.showAllImages })).toBeNull();
+    // …and comes back once one is hidden, the refused one at rest again.
+    press(must(sixty[0]), W.hideImage);
+    expect(noteOf(must(sixty[4]))).toBeNull();
     expect(screen.getByRole('button', { name: W.showAllImages })).toBeInTheDocument();
   });
 
@@ -736,18 +782,236 @@ describe('the drawing budget, by each image’s stored size', () => {
     expect(asked.at(-1)?.imageId).toBe(fifth.imageId);
   });
 
-  test('too large is the can’t-show tile: its note, Hide and Download, no Show', () => {
+  test('too large is the can’t-show tile with Download alone from the first draw: no Show, and no Hide of nothing', () => {
     const past = sized('past-shape', 1, MAX_SHOWN_PIXELS + 1);
     const { source } = fakeSource();
     draw(source, [past]);
-    press(past, W.showImage);
     expect(stateOf(past)).toBe('cant');
     expect(noteOf(past)).toBe(W.imageTooLarge);
     expect(
       tileOf(past)
         .getAllByRole('button')
         .map((b) => b.textContent),
-    ).toEqual([W.hideImage, W.downloadImage]);
+    ).toEqual([W.downloadImage]);
+  });
+
+  test('a too-large image doesn’t count toward Show all: beside one other, there is no Show all', () => {
+    const past = sized('alone-past', 1, MAX_SHOWN_PIXELS + 1);
+    const small = sized('alone-small', 10, 10);
+    const { source } = fakeSource();
+    draw(source, [past, small]);
+    expect(screen.queryByRole('button', { name: W.showAllImages })).toBeNull();
+    expect(tileOf(small).getByRole('button', { name: W.showImage })).toBeInTheDocument();
+  });
+
+  test('Show all goes as it is pressed: focus moves to the first lever, past a too-large image, never to the page', () => {
+    const past = sized('focus-past', 1, MAX_SHOWN_PIXELS + 1);
+    const [a, b] = [1, 2].map((n) => sized(`focus-${n}`, 10, 10)) as [EmailImage, EmailImage];
+    const { source } = fakeSource();
+    draw(source, [past, a, b]);
+    const all = screen.getByRole('button', { name: W.showAllImages });
+    all.focus();
+    fireEvent.click(all);
+    expect(screen.queryByRole('button', { name: W.showAllImages })).toBeNull();
+    expect(document.activeElement).not.toBe(document.body);
+    // The first image it acted on: its lever, now Hide.
+    expect(document.activeElement).toBe(tileOf(a).getByRole('button', { name: W.hideImage }));
+  });
+
+  test('Show all that leaves only refused images goes too: focus moves to the first one’s Show', () => {
+    const four = [1, 2, 3, 4].map((n) => sized(`full-focus-${n}`, 8_000, 8_000));
+    const [x, y] = [1, 2].map((n) => sized(`refused-${n}`, 10, 10)) as [EmailImage, EmailImage];
+    const { source } = fakeSource();
+    draw(source, [...four, x, y]);
+    for (const image of four) press(image, W.showImage);
+    // Only the two that can't fit beside the four are at rest; Show all would refuse both.
+    const all = screen.getByRole('button', { name: W.showAllImages });
+    all.focus();
+    fireEvent.click(all);
+    expect(noteOf(x)).toBe(W.imageTooMany);
+    expect(noteOf(y)).toBe(W.imageTooMany);
+    expect(screen.queryByRole('button', { name: W.showAllImages })).toBeNull();
+    expect(document.activeElement).not.toBe(document.body);
+    // The first lever in the list: the first of the four's Hide.
+    expect(document.activeElement).toBe(
+      tileOf(must(four[0])).getByRole('button', { name: W.hideImage }),
+    );
+  });
+
+  test('Show all gone while focus is elsewhere moves nothing', () => {
+    const [a, b] = [1, 2].map((n) => sized(`elsewhere-${n}`, 10, 10)) as [EmailImage, EmailImage];
+    const { source } = fakeSource();
+    draw(source, [a, b]);
+    const download = tileOf(b).getByRole('button', { name: W.downloadImage });
+    download.focus();
+    fireEvent.click(screen.getByRole('button', { name: W.showAllImages }));
+    expect(document.activeElement).toBe(download);
+  });
+
+  test('Show all’s focus move is made once: focus later left on the page stays there through a redraw', () => {
+    const [a, b] = [1, 2].map((n) => sized(`once-${n}`, 10, 10)) as [EmailImage, EmailImage];
+    const { source } = fakeSource();
+    const { redraw } = draw(source, [a, b]);
+    const all = screen.getByRole('button', { name: W.showAllImages });
+    all.focus();
+    fireEvent.click(all);
+    const hide = tileOf(a).getByRole('button', { name: W.hideImage });
+    expect(document.activeElement).toBe(hide);
+    hide.blur();
+    expect(document.activeElement).toBe(document.body);
+    // Any later draw (here, an image starts coming in) never pulls focus into the list again.
+    redraw([a, b], { pending: 1 });
+    expect(document.activeElement).toBe(document.body);
+  });
+
+  test('Show all gone in the same draw that hands focus elsewhere: focus stays where that put it', () => {
+    const [a, b] = [1, 2].map((n) => sized(`taken-${n}`, 10, 10)) as [EmailImage, EmailImage];
+    const { source } = fakeSource();
+    // A field ahead of the block that mounts focused: its focus lands before the block's own move.
+    const tree = (images: readonly EmailImage[], field: boolean): ReactNode => (
+      <Toaster>
+        {/* biome-ignore lint/a11y/noAutofocus: the test is a field that takes focus as it mounts */}
+        {field && <input aria-label="field" autoFocus />}
+        <EmailImageSourceContext.Provider value={source}>
+          <EmailImages images={images} pending={0} words={W} canDelete={false} />
+        </EmailImageSourceContext.Provider>
+      </Toaster>
+    );
+    const view = render(tree([a, b], false));
+    screen.getByRole('button', { name: W.showAllImages }).focus();
+    // b deleted elsewhere: one image is left, so Show all goes, while the field mounts focused.
+    view.rerender(tree([a], true));
+    expect(screen.queryByRole('button', { name: W.showAllImages })).toBeNull();
+    expect(document.activeElement).toBe(screen.getByRole('textbox', { name: 'field' }));
+  });
+
+  test('Show all gone with no lever left to take focus: the list’s first control, else the fallback', () => {
+    const [a, b] = [1, 2].map((n) => sized(`last-${n}`, 10, 10)) as [EmailImage, EmailImage];
+    const pane = document.createElement('div');
+    pane.tabIndex = -1;
+    document.body.append(pane);
+    const fallbackFocus = { current: pane };
+    const { source } = fakeSource();
+    const { redraw } = draw(source, [a, b], { fallbackFocus });
+    // Both deleted elsewhere while Show all has focus: the block has nothing left to focus.
+    screen.getByRole('button', { name: W.showAllImages }).focus();
+    redraw([], { fallbackFocus });
+    expect(document.activeElement).toBe(pane);
+    pane.remove();
+  });
+
+  /** The live region, and each change to it as what it added, one entry per change. */
+  const watchRegion = () => {
+    const region = must(
+      document.querySelector<HTMLElement>('[data-email-image-control="notes"]') ?? undefined,
+    );
+    const changes: string[][] = [];
+    const observer = new MutationObserver((records) => {
+      const added = records.flatMap((r) =>
+        [...r.addedNodes].flatMap((n) =>
+          n instanceof HTMLElement
+            ? [...(n.matches('p') ? [n] : n.querySelectorAll('p'))].map((p) => p.textContent ?? '')
+            : [],
+        ),
+      );
+      if (added.length > 0) changes.push(added);
+    });
+    observer.observe(region, { childList: true, subtree: true, characterData: true });
+    const said = () => [...region.querySelectorAll('p')].map((p) => p.textContent);
+    // The observer reports at the next microtask: a press is one change once it is let through.
+    const settle = () => act(async () => {});
+    return { region, changes, said, settle, stop: () => observer.disconnect() };
+  };
+
+  test('a note a press brings is said in the block’s polite live region, place and note joined by a colon; a too-large one is the tile’s alone', async () => {
+    const four = [1, 2, 3, 4].map((n) => sized(`said-${n}`, 8_000, 8_000));
+    const past = sized('said-past', 1, MAX_SHOWN_PIXELS + 1);
+    const fifth = sized('said-fifth', 10, 10);
+    const images = [...four, past, fifth];
+    const decode = vi.fn<EmailImageSource['decode']>().mockResolvedValue(null);
+    const { source, asked } = fakeSource({ decode });
+    draw(source, images);
+    const { region, changes, said, settle, stop } = watchRegion();
+    expect(region).toHaveAttribute('role', 'status');
+    expect(region).toHaveAttribute('aria-live', 'polite');
+    expect(region.textContent).toBe('');
+    // The too-large tile says so on itself from the first draw; no press brought it.
+    expect(noteOf(past)).toBe(W.imageTooLarge);
+    for (const image of four) press(image, W.showImage);
+    press(fifth, W.showImage);
+    expect(said()).toEqual([`${W.imageAlt(6, 6)}: ${W.imageTooMany}`]);
+    await settle();
+    // One can't be drawn: said alone (the refused one, room made, is no longer so, and goes).
+    await act(async () => asked[0]?.answer({ ok: true, blob: jpeg() }));
+    await waitFor(() => expect(said()).toEqual([`${W.imageAlt(1, 6)}: ${W.imageCantShow}`]));
+    expect(changes).toEqual([
+      [`${W.imageAlt(6, 6)}: ${W.imageTooMany}`],
+      [`${W.imageAlt(1, 6)}: ${W.imageCantShow}`],
+    ]);
+    stop();
+  });
+
+  test('the region holds only the new note: an earlier one isn’t read again with it', async () => {
+    const three = [1, 2, 3].map((n) => sized(`new-${n}`, 8_000, 8_000));
+    const [x, y] = [1, 2].map((n) => sized(`new-x-${n}`, 8_000, 8_000)) as [EmailImage, EmailImage];
+    const { source } = fakeSource();
+    draw(source, [...three, x, y]);
+    const { changes, said, settle, stop } = watchRegion();
+    for (const image of three) press(image, W.showImage);
+    press(x, W.showImage);
+    // The fourth whole image fits; the fifth doesn't.
+    press(y, W.showImage);
+    expect(said()).toEqual([`${W.imageAlt(5, 5)}: ${W.imageTooMany}`]);
+    await settle();
+    // A second note, for another image: the region says it alone, not the first again.
+    press(x, W.hideImage);
+    await settle();
+    press(y, W.showImage);
+    await settle();
+    press(x, W.showImage);
+    expect(said()).toEqual([`${W.imageAlt(4, 5)}: ${W.imageTooMany}`]);
+    await settle();
+    expect(changes).toEqual([
+      [`${W.imageAlt(5, 5)}: ${W.imageTooMany}`],
+      [`${W.imageAlt(4, 5)}: ${W.imageTooMany}`],
+    ]);
+    stop();
+  });
+
+  test('a Show refused again is said again, though its note is the same words', async () => {
+    const four = [1, 2, 3, 4].map((n) => sized(`again-${n}`, 8_000, 8_000));
+    const fifth = sized('again-fifth', 10, 10);
+    const { source } = fakeSource();
+    draw(source, [...four, fifth]);
+    const { changes, said, settle, stop } = watchRegion();
+    for (const image of four) press(image, W.showImage);
+    for (const _ of [1, 2, 3]) {
+      press(fifth, W.showImage);
+      await settle();
+    }
+    expect(said()).toEqual([`${W.imageAlt(5, 5)}: ${W.imageTooMany}`]);
+    // Three presses, three changes to the region: a reader hears each.
+    expect(changes).toEqual([
+      [`${W.imageAlt(5, 5)}: ${W.imageTooMany}`],
+      [`${W.imageAlt(5, 5)}: ${W.imageTooMany}`],
+      [`${W.imageAlt(5, 5)}: ${W.imageTooMany}`],
+    ]);
+    stop();
+  });
+
+  test('Show all’s refusals are said together, in one change', async () => {
+    const four = [1, 2, 3, 4].map((n) => sized(`together-${n}`, 8_000, 8_000));
+    const [x, y] = [1, 2].map((n) => sized(`together-x-${n}`, 10, 10)) as [EmailImage, EmailImage];
+    const { source } = fakeSource();
+    draw(source, [...four, x, y]);
+    const { changes, settle, stop } = watchRegion();
+    fireEvent.click(screen.getByRole('button', { name: W.showAllImages }));
+    expect(noteOf(x)).toBe(W.imageTooMany);
+    await settle();
+    expect(changes).toEqual([
+      [`${W.imageAlt(5, 6)}: ${W.imageTooMany}`, `${W.imageAlt(6, 6)}: ${W.imageTooMany}`],
+    ]);
+    stop();
   });
 
   test('an aborted show (hidden while it loads) gives its pixels back at once', () => {
@@ -991,6 +1255,22 @@ describe('a source that can never fetch', () => {
     expect(tileOf(SHORE_JPEG).getByRole('button', { name: W.deleteImage })).toBeEnabled();
   });
 
+  test('two downloads of one image: it is downloading until the last answer, not the first', async () => {
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+    const { source, asked } = fakeSource();
+    const { result } = renderHook(() => useEmailImages([SHORE_JPEG], source, W));
+    act(() => {
+      result.current.download(SHORE_JPEG);
+      result.current.download(SHORE_JPEG);
+    });
+    expect(asked).toHaveLength(2);
+    expect(result.current.downloading(SHORE_JPEG.imageId)).toBe(true);
+    await act(async () => asked[1]?.answer({ ok: true, blob: jpeg() }));
+    expect(result.current.downloading(SHORE_JPEG.imageId)).toBe(true);
+    await act(async () => asked[0]?.answer({ ok: true, blob: jpeg() }));
+    expect(result.current.downloading(SHORE_JPEG.imageId)).toBe(false);
+  });
+
   test('asked anyway (a caller past the buttons), the hook asks nothing either', () => {
     const { source } = fakeSource({ available: false });
     const { result } = renderHook(() => useEmailImages([SHORE_JPEG], source, W));
@@ -1018,20 +1298,45 @@ describe('the kit’s own slots stay the kit’s', () => {
     );
     expect(action.dataset.slot).toBe('alert-dialog-action');
     const controls = [...document.querySelectorAll<HTMLElement>('[data-email-image-control]')];
-    // Show all, and each image's Show, Download and Delete, and the action.
+    // Show all, each tile and its Show, Download and Delete, the notes' live region, the confirm
+    // and its action.
     expect(controls.map((c) => c.dataset.emailImageControl).sort()).toEqual([
       'delete',
       'delete',
       'delete-action',
+      'delete-confirm',
       'download',
       'download',
+      'image',
+      'image',
+      'notes',
       'show',
       'show',
       'show-all',
     ]);
+    /** The kit's own slot each keeps: none on the live region, the block's own element. */
+    const KIT: Record<string, string | undefined> = {
+      'delete-action': 'alert-dialog-action',
+      'delete-confirm': 'alert-dialog-content',
+      image: 'image-tile',
+      notes: undefined,
+    };
     for (const c of controls) {
-      expect(c.dataset.slot).toBe(c === action ? 'alert-dialog-action' : 'button');
+      const name = c.dataset.emailImageControl ?? '';
+      expect(c.dataset.slot).toBe(name in KIT ? KIT[name] : 'button');
     }
+  });
+
+  test('the viewer keeps the kit’s dialog slot, found by the block’s own hook', async () => {
+    const { source, asked } = fakeSource();
+    draw(source, [SHORE_JPEG]);
+    press(SHORE_JPEG, W.showImage);
+    await act(async () => asked[0]?.answer({ ok: true, blob: jpeg() }));
+    fireEvent.click(await screen.findByRole('button', { name: W.openImage(1, 1) }));
+    const viewer = await waitFor(() =>
+      must(document.querySelector<HTMLElement>('[data-email-image-control="viewer"]') ?? undefined),
+    );
+    expect(viewer.dataset.slot).toBe('dialog-content');
   });
 });
 

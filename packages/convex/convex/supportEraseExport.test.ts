@@ -423,6 +423,121 @@ describe('account deletion erases the emailed tickets from the account’s addre
   });
 });
 
+describe('account deletion erases the ledger’s rows from the account’s addresses', () => {
+  /** A ledger row on no ticket: mail set aside at the door, or still pending its fetch. */
+  const loose = (
+    w: World,
+    fromEmail: string | undefined,
+    i: number,
+    over: Partial<Doc<'supportInbound'>> = {},
+  ) =>
+    w.t.run((ctx) =>
+      ctx.db.insert('supportInbound', {
+        emailId: `em_loose_${fromEmail}_${i}`,
+        receivedAt: Date.now() + i,
+        ...(fromEmail !== undefined ? { fromEmail } : {}),
+        outcome: 'dropped',
+        dropWhy: 'senderCap',
+        attempts: 0,
+        ...over,
+      }),
+    );
+
+  test('dropped and pending mail, and mail on a ticket not theirs, go — nobody else’s', async () => {
+    const w = await world();
+    await w.consent(w.skater.id, 'Sam@Example.TEST');
+    await w.consent(w.skater.id, 'old@example.test', 'questions');
+    await loose(w, 'sam@example.test', 0);
+    await loose(w, 'sam@example.test', 1, {
+      outcome: 'pending',
+      accepted: true,
+      dropWhy: undefined,
+    });
+    await loose(w, 'old@example.test', 2, { dropWhy: 'automated' });
+    // Sam answered into someone else's emailed ticket: the ticket and its message stay theirs, the
+    // record of Sam's email goes.
+    const theirs = await w.emailedTicket('kim@example.test', 50);
+    await w.ledger(theirs, 'sam@example.test', 0);
+    const kims = await w.ledger(theirs, 'kim@example.test', 1);
+    const kimsLoose = await loose(w, 'kim@example.test', 3);
+    const nobodys = await loose(w, undefined, 4, { dropWhy: 'badSender' });
+    await w.finalize();
+    const left = await w.t.run(async (ctx) => ({
+      ledger: (await ctx.db.query('supportInbound').collect()).map((r) => r._id).sort(),
+      tickets: (await ctx.db.query('supportTickets').collect()).map((r) => r._id),
+    }));
+    expect(left.ledger).toEqual([kims, kimsLoose, nobodys].sort());
+    expect(left.tickets).toEqual([theirs]);
+  });
+
+  test('a pending row erased under its fetch leaves the fetch nothing to file', async () => {
+    const w = await world();
+    const id = await loose(w, 'sam@example.test', 0, {
+      outcome: 'pending',
+      accepted: true,
+      dropWhy: undefined,
+    });
+    const out = await w.t.run((ctx) => eraseTicketsOf(ctx, 'nobody', 10, ['sam@example.test']));
+    expect(out).toEqual({ deleted: 1, more: false });
+    expect(await w.t.run((ctx) => ctx.db.get(id))).toBeNull();
+  });
+
+  for (const size of [200, 1_000]) {
+    test(`the rows go across passes, each inside its budget and \`size\` (${size}), and the erase converges`, async () => {
+      const w = await world();
+      await w.t.run(async (ctx) => {
+        for (let i = 0; i < 1_000; i++) {
+          await ctx.db.insert('supportInbound', {
+            emailId: `em_many_${i}`,
+            receivedAt: Date.now() + i,
+            fromEmail: LONG_ADDRESS,
+            messageId: messageId(MAX_STORED_MESSAGE_ID_LENGTH, String(i % 10)),
+            token: token(i % 200),
+            outcome: 'dropped',
+            dropWhy: 'senderCap',
+            attempts: 0,
+          });
+        }
+      });
+      // At most this many rows a pass: each charged read and delete at the small row's worst.
+      const most = Math.floor(SUPPORT_ERASE_BUDGET / (2 * ROW_MAX.small));
+      const counts: number[] = [];
+      let more = true;
+      while (more) {
+        const out = await w.t.run((ctx) => eraseTicketsOf(ctx, 'nobody', size, [LONG_ADDRESS]));
+        expect(out.deleted).toBeGreaterThan(0);
+        expect(out.deleted).toBeLessThanOrEqual(Math.min(most, size));
+        counts.push(out.deleted);
+        more = out.more;
+        expect(counts.length).toBeLessThan(20);
+      }
+      expect(counts.reduce((a, b) => a + b, 0)).toBe(1_000);
+      // `size` binds at 200; the budget, under 400 rows a pass, at 1,000.
+      expect(counts.length).toBe(size === 200 ? 5 : 3);
+      expect(await w.t.run((ctx) => ctx.db.query('supportInbound').collect())).toEqual([]);
+    });
+  }
+
+  test('the same, through the deletion stage under the harness’s transaction limits', async () => {
+    const w = await world();
+    await w.consent(w.skater.id, LONG_ADDRESS);
+    await w.t.run(async (ctx) => {
+      for (let i = 0; i < 1_000; i++) {
+        await ctx.db.insert('supportInbound', {
+          emailId: `em_stage_${i}`,
+          receivedAt: Date.now() + i,
+          fromEmail: LONG_ADDRESS,
+          outcome: 'dropped',
+          dropWhy: 'automated',
+          attempts: 0,
+        });
+      }
+    });
+    await w.finalize();
+    expect(await w.t.run((ctx) => ctx.db.query('supportInbound').collect())).toEqual([]);
+  });
+});
+
 describe('a deletion request keeps the mirrored address’s key for the erase alone', () => {
   /** Through the real writers: the Clerk mirror's sync, then the person's own request. */
   async function switchedThenRequested() {
@@ -692,8 +807,55 @@ describe('the erase is bounded', () => {
   test('an address is read only through its own door: never an app ticket, never a blank one', async () => {
     const w = await world();
     const app = await w.appTicket();
+    // Mail set aside for a sender it couldn't read: no `fromEmail`, and the ledger's address index
+    // is not sparse, so a blank address read as a bare range would take it.
+    const senderless = await w.t.run((ctx) =>
+      ctx.db.insert('supportInbound', {
+        emailId: 'em_senderless',
+        receivedAt: Date.now(),
+        outcome: 'dropped',
+        dropWhy: 'badSender',
+        attempts: 0,
+      }),
+    );
     const out = await w.t.run((ctx) => eraseTicketsOf(ctx, 'nobody', 50, ['', '   ']));
     expect(out).toEqual({ deleted: 0, more: false });
     expect((await w.t.run((ctx) => ctx.db.get(app)))?._id).toBe(app);
+    expect((await w.t.run((ctx) => ctx.db.get(senderless)))?._id).toBe(senderless);
+  });
+
+  test('two addresses’ ledger rows together past `size`: no pass deletes more than `size`', async () => {
+    const w = await world();
+    // Mail from each address that never became a ticket: only the ledger's door reaches it.
+    const loose = (fromEmail: string, i: number) =>
+      w.t.run((ctx) =>
+        ctx.db.insert('supportInbound', {
+          emailId: `em_room_${fromEmail}_${i}`,
+          receivedAt: Date.now() + i,
+          fromEmail,
+          outcome: 'dropped',
+          dropWhy: 'senderCap',
+          attempts: 0,
+        }),
+      );
+    for (let i = 0; i < 3; i++) await loose('sam@example.test', i);
+    for (let i = 0; i < 3; i++) await loose('kim@example.test', i);
+    const size = 4;
+    const passes: { deleted: number; more: boolean }[] = [];
+    for (let i = 0; i < 10; i++) {
+      const out = await w.t.run((ctx) =>
+        eraseTicketsOf(ctx, 'nobody', size, ['sam@example.test', 'kim@example.test']),
+      );
+      passes.push(out);
+      if (!out.more) break;
+    }
+    for (const pass of passes) expect(pass.deleted).toBeLessThanOrEqual(size);
+    expect(passes).toEqual([
+      { deleted: 4, more: true },
+      { deleted: 2, more: false },
+    ]);
+    expect(
+      await w.t.run(async (ctx) => (await ctx.db.query('supportInbound').collect()).length),
+    ).toBe(0);
   });
 });

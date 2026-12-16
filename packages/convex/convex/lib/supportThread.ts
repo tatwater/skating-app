@@ -50,7 +50,12 @@ import { profileEmailKeyOf } from './profileEmail';
 import { DOC_MAX, ReadBudget, ROW_MAX } from './readBudget';
 import { isSeedProfile } from './seedPeople';
 import { eraseImagesOf, IMAGE_ERASE_COST } from './supportEmailImages';
-import { inboundOfTicket, ticketOrigin, ticketsFromEmail } from './supportLookups';
+import {
+  inboundFromAddress,
+  inboundOfTicket,
+  ticketOrigin,
+  ticketsFromEmail,
+} from './supportLookups';
 
 // ── The words ──────────────────────────────────────────────────────────────────────────────────
 
@@ -764,6 +769,122 @@ export const THREAD_FIXED_REPLIES = 40;
  */
 export const SUPPORT_ERASE_BUDGET = 6 * DOC_MAX;
 
+/** A ticket at its worst, as an erase charges it (`ROW_MAX`). */
+const ERASE_TICKET = ROW_MAX.supportTicket;
+/** A message at its worst, as an erase charges its read. */
+const ERASE_MESSAGE = ROW_MAX.supportMessage;
+/**
+ * A message's whole erase: read, deleted, and its images with it (B06-6: its rows and each kept
+ * file's delete, `IMAGE_ERASE_COST`).
+ */
+const MESSAGE_ERASE = 2 * ERASE_MESSAGE + IMAGE_ERASE_COST;
+/**
+ * A ledger row: the provider's id (at most 128 ASCII characters), a sender, a message id and a
+ * token, each capped by its writer, and literals — inside the small row's bound.
+ */
+const ERASE_LEDGER = ROW_MAX.small;
+
+/**
+ * **One erase pass's running state**, carried from ticket to ticket: its read budget, the rows it may
+ * still delete (`room`), how many it has, the clock its images are erased at, and the tickets it
+ * deleted — each of which must leave its Inbox item once the pass is done ({@link leaveErasedTickets}).
+ */
+export interface TicketErase {
+  readonly budget: ReadBudget;
+  room: number;
+  deleted: number;
+  readonly now: number;
+  readonly gone: Id<'supportTickets'>[];
+}
+
+/** A fresh pass: `size` rows at most, {@link SUPPORT_ERASE_BUDGET} read at most. */
+export function ticketErase(size: number, now: number = Date.now()): TicketErase {
+  return { budget: new ReadBudget(SUPPORT_ERASE_BUDGET), room: size, deleted: 0, now, gone: [] };
+}
+
+/**
+ * Whether a pass has room to read one more ticket and then erase at least one of its messages (read,
+ * deleted) past a probe of one more, with the ticket's own delete held back: so {@link eraseTicket}
+ * always makes progress on a ticket it is handed once this holds.
+ */
+export function eraseHasRoom(erase: TicketErase): boolean {
+  return erase.room > 0 && erase.budget.affords(2 * ERASE_TICKET + ERASE_MESSAGE + MESSAGE_ERASE);
+}
+
+/**
+ * **One ticket's erase, everything on it first** (D62's bucket 1; B06): its messages, every kind
+ * (notes, replies, every answer emailed in), each with its kept images (`eraseImagesOf`, in the same
+ * transaction, before the message that names them); then its ledger rows (`supportInbound`, the
+ * record of each email that opened or joined it, by `inboundOfTicket`); then the ticket — only once
+ * nothing is left on it, so a ticket with hundreds of messages takes several passes and never leaves
+ * an orphan. The ticket's id joins `erase.gone`, and its Inbox item must be left by
+ * {@link leaveErasedTickets} before the pass ends (the guard `ticketDeleters` holds every deleter of
+ * a ticket to this and to that).
+ *
+ * The ticket has been read and charged by the caller, after {@link eraseHasRoom}. Returns `true` when
+ * the ticket is gone, `false` when rows are left on it (or no room for its own delete): the pass
+ * stops there, and the next finishes it.
+ */
+export async function eraseTicket(
+  ctx: MutationCtx,
+  ticket: Doc<'supportTickets'>,
+  erase: TicketErase,
+): Promise<boolean> {
+  const { budget } = erase;
+  /** How many rows costing `cost` each (read, then deleted) fit, past a probe of one more and `reserve`. */
+  const fitting = (cost: number, probe: number, reserve: number) =>
+    Math.min(erase.room, Math.floor((budget.bytes - probe - reserve) / cost));
+  // Its messages, every kind: one past the room, to learn whether any stay for the next pass. The
+  // ticket's own delete is held back.
+  const m = fitting(MESSAGE_ERASE, ERASE_MESSAGE, ERASE_TICKET);
+  const messages = await budget.take('supportMessage', m + 1, (n) =>
+    ctx.db
+      .query('supportMessages')
+      .withIndex('by_ticket_created', (q) => q.eq('ticketId', ticket._id))
+      .take(n),
+  );
+  for (const row of messages.slice(0, m)) {
+    // Its kept images go in the same transaction, before the message that names them.
+    await eraseImagesOf(ctx, row, erase.now, budget);
+    budget.touch('supportMessage');
+    await ctx.db.delete(row._id);
+  }
+  erase.deleted += Math.min(messages.length, m);
+  erase.room -= Math.min(messages.length, m);
+  if (messages.length > m) return false;
+  // Its ledger rows: the record of each email that opened or joined it.
+  const l = fitting(2 * ERASE_LEDGER, ERASE_LEDGER, ERASE_TICKET);
+  if (l <= 0) return false;
+  const ledger = await budget.take('small', l + 1, (n) =>
+    inboundOfTicket(ctx, ticket._id, { limit: n }),
+  );
+  for (const row of ledger.slice(0, l)) {
+    budget.touch('small');
+    await ctx.db.delete(row._id);
+  }
+  erase.deleted += Math.min(ledger.length, l);
+  erase.room -= Math.min(ledger.length, l);
+  // Rows left on it, or no room for the ticket itself: the next pass finishes it.
+  if (ledger.length > l || erase.room <= 0) return false;
+  budget.touch('supportTicket');
+  await ctx.db.delete(ticket._id);
+  erase.deleted++;
+  erase.room--;
+  erase.gone.push(ticket._id);
+  return true;
+}
+
+/**
+ * A deleted ticket is no question: each the pass deleted leaves its Inbox item (B01-5) —
+ * `leaveMember`: the member goes, and an item with none left is deleted, so no phantom open item is
+ * counted — in one Inbox batch.
+ */
+export async function leaveErasedTickets(ctx: MutationCtx, erase: TicketErase): Promise<void> {
+  await inboxBatch(ctx, async () => {
+    for (const ticketId of erase.gone) await leaveMember(ctx, ticketSource(ticketId));
+  });
+}
+
 /**
  * **A departing person's tickets, with every message and ledger row on them** (D62's bucket 1,
  * B01-5f; B06): a ticket is private correspondence, and so is every note and reply on it — staff's
@@ -776,15 +897,20 @@ export const SUPPORT_ERASE_BUDGET = 6 * DOC_MAX;
  *   sits in that index under `undefined`). Erasing on an address that was never verified is the
  *   accepted direction: the worst case is that a forged email goes.
  *
- * `size` rows at most, and {@link SUPPORT_ERASE_BUDGET} read at most: a ticket's messages go first,
- * then its ledger rows, then the ticket — only once nothing is left on it, so a ticket with hundreds
- * of messages takes several passes and never leaves an orphan — and "more" until every ticket of
- * every door is gone. A pass always deletes at least one row while any is left (a fresh budget holds
- * a ticket and dozens of messages), so the stage converges. A reply still settling goes with its row;
- * its send finds nothing and sends nothing. Each deleted ticket leaves its Inbox item (`leaveMember`:
- * the member goes, and an item with none left is deleted, so no phantom open item is counted). The
- * audit rows stay (D62: the trail survives), holding only the verbs' default reasons and the
- * messages' ids.
+ * Then, once every ticket is gone, **the ledger's rows from each of `addresses`**, ticket or none
+ * (`inboundFromAddress`: `by_from_received`, `eq` on the address): mail set aside at the door
+ * (dropped, or over a cap), mail still pending its fetch (whose fetch then finds no row and
+ * does nothing), and mail that joined a ticket another door doesn't reach. Each row is the address
+ * and when it wrote; the 30-day purge would take it, and this takes it now.
+ *
+ * `size` rows at most, and {@link SUPPORT_ERASE_BUDGET} read at most, each ticket by
+ * {@link eraseTicket}, and "more" until every ticket of every door, and every ledger row of every
+ * address, is gone. Deleting as it reads, each pass starts again at the first row left, so no cursor
+ * is carried between passes and one never goes stale. A pass always deletes at
+ * least one row while any is left (a fresh budget holds a ticket and dozens of messages), so the
+ * stage converges. A reply still settling goes with its row; its send finds nothing and sends
+ * nothing. Each deleted ticket leaves its Inbox item ({@link leaveErasedTickets}). The audit rows
+ * stay (D62: the trail survives), holding only the verbs' default reasons and the messages' ids.
  */
 export async function eraseTicketsOf(
   ctx: MutationCtx,
@@ -792,16 +918,7 @@ export async function eraseTicketsOf(
   size: number,
   addresses: readonly string[] = [],
 ): Promise<{ deleted: number; more: boolean }> {
-  const budget = new ReadBudget(SUPPORT_ERASE_BUDGET);
-  const TICKET = ROW_MAX.supportTicket;
-  const MESSAGE = ROW_MAX.supportMessage;
-  // A message's whole erase: read, deleted, and its images with it (B06-6: its rows and each kept
-  // file's delete, `IMAGE_ERASE_COST`).
-  const MESSAGE_ERASE = 2 * MESSAGE + IMAGE_ERASE_COST;
-  const now = Date.now();
-  // A ledger row: the provider's id (at most 128 ASCII characters), a sender, a message id and a
-  // token, each capped by its writer, and literals — inside the small row's bound.
-  const LEDGER = ROW_MAX.small;
+  const erase = ticketErase(size);
   /** The next ticket of each door: re-read each time, since the one before it is gone by then. */
   const doors: ((n: number) => Promise<Doc<'supportTickets'>[]>)[] = [
     (n) =>
@@ -813,77 +930,49 @@ export async function eraseTicketsOf(
       (address) => (n: number) => ticketsFromEmail(ctx, address, { limit: n }),
     ),
   ];
-  let room = size;
-  let deleted = 0;
   let more = false;
-  const gone: Id<'supportTickets'>[] = [];
-  /** How many rows costing `cost` each (read, then deleted) fit, past a probe of one more and `reserve`. */
-  const fitting = (cost: number, probe: number, reserve: number) =>
-    Math.min(room, Math.floor((budget.bytes - probe - reserve) / cost));
-
   pass: for (const next of doors) {
     for (;;) {
-      // Room to read a ticket, then at least one of its messages (read, deleted) past a probe of
-      // one more, with the ticket's own delete held back: so `m` below is at least 1.
-      if (room <= 0 || !budget.affords(2 * TICKET + MESSAGE + MESSAGE_ERASE)) {
+      if (!eraseHasRoom(erase)) {
         more = true;
         break pass;
       }
-      const [ticket] = await budget.take('supportTicket', 1, next);
+      const [ticket] = await erase.budget.take('supportTicket', 1, next);
       if (ticket === undefined) break; // this door is done
-      // Its messages, every kind (notes, replies, every answer emailed in): one past the room, to
-      // learn whether any stay for the next pass. The ticket's own delete is held back.
-      const m = fitting(MESSAGE_ERASE, MESSAGE, TICKET);
-      const messages = await budget.take('supportMessage', m + 1, (n) =>
-        ctx.db
-          .query('supportMessages')
-          .withIndex('by_ticket_created', (q) => q.eq('ticketId', ticket._id))
-          .take(n),
-      );
-      for (const row of messages.slice(0, m)) {
-        // Its kept images go in the same transaction, before the message that names them.
-        await eraseImagesOf(ctx, row, now, budget);
-        budget.touch('supportMessage');
-        await ctx.db.delete(row._id);
-      }
-      deleted += Math.min(messages.length, m);
-      room -= Math.min(messages.length, m);
-      if (messages.length > m) {
+      if (!(await eraseTicket(ctx, ticket, erase))) {
         more = true;
         break pass;
       }
-      // Its ledger rows: the record of each email that opened or joined it.
-      const l = fitting(2 * LEDGER, LEDGER, TICKET);
-      if (l <= 0) {
-        more = true;
-        break pass;
-      }
-      const ledger = await budget.take('small', l + 1, (n) =>
-        inboundOfTicket(ctx, ticket._id, { limit: n }),
-      );
-      for (const row of ledger.slice(0, l)) {
-        budget.touch('small');
-        await ctx.db.delete(row._id);
-      }
-      deleted += Math.min(ledger.length, l);
-      room -= Math.min(ledger.length, l);
-      if (ledger.length > l || room <= 0) {
-        // Rows left on it, or no room for the ticket itself: the next pass finishes it.
-        more = true;
-        break pass;
-      }
-      budget.touch('supportTicket');
-      await ctx.db.delete(ticket._id);
-      deleted++;
-      room--;
-      gone.push(ticket._id);
     }
   }
-  // A deleted ticket is no question: each leaves its Inbox item (B01-5), which goes with it.
-  await inboxBatch(ctx, async () => {
-    for (const ticketId of gone) await leaveMember(ctx, ticketSource(ticketId));
-  });
-  return { deleted, more };
+  // The ledger's rows from each address, once no ticket is left: one read each, one past what fits.
+  if (!more) {
+    for (const address of new Set(addresses)) {
+      const l = Math.min(
+        erase.room,
+        Math.floor((erase.budget.bytes - ERASE_LEDGER) / (2 * ERASE_LEDGER)),
+      );
+      if (l <= 0) {
+        more = true;
+        break;
+      }
+      const rows = await erase.budget.take('small', l + 1, (n) =>
+        inboundFromAddress(ctx, address, n),
+      );
+      for (const row of rows.slice(0, l)) {
+        erase.budget.touch('small');
+        await ctx.db.delete(row._id);
+      }
+      erase.deleted += Math.min(rows.length, l);
+      erase.room -= Math.min(rows.length, l);
+      if (rows.length > l) {
+        more = true;
+        break;
+      }
+    }
+  }
+  await leaveErasedTickets(ctx, erase);
+  return { deleted: erase.deleted, more };
 }
 
 // ── The data export ────────────────────────────────────────────────────────────────────────────

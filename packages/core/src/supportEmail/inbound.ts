@@ -81,13 +81,14 @@ export const INBOUND_RETRY_MS = 5 * MINUTE_MS;
 export const INBOUND_RETRY_JITTER_MS = MINUTE_MS;
 /**
  * **How long a rate-limited fetch keeps being put off without spending a try**, measured from when
- * the email arrived: six hours. The provider's limit is account-wide (two requests a second, dev and
- * production together), so a busy sending window can answer every fetch "too many requests" for a
- * while; the provider keeps the email {@link INBOUND_LEDGER_KEEP_MS}, so waiting costs nothing. Past
- * it, a rate-limited answer is an ordinary failed try, and the watch gives up as it does for any.
- * It is also how long an email waits behind its sender's older mail (plan §5.2), on the same clock:
- * held to its deadline behind an email in a long run of rate limits, it has only its three ordinary
- * tries left.
+ * the email arrived: six hours. The provider's limit is account-wide — a few requests a second (its
+ * limits page read 10 on 2026-12-13), dev and production together, shared by every send, support's
+ * fetches and the group archive's (`groupMail`) — so a busy sending window can answer every fetch
+ * "too many requests" for a while; the provider keeps the email {@link INBOUND_LEDGER_KEEP_MS}, so
+ * waiting costs nothing. Past it, a rate-limited answer is an ordinary failed try, and the watch
+ * gives up as it does for any. It is also how long an email waits behind its sender's older mail
+ * (plan §5.2), on the same clock: held to its deadline behind an email in a long run of rate limits,
+ * it has only its three ordinary tries left.
  */
 export const INBOUND_RATE_LIMIT_DEADLINE_MS = 6 * INBOUND_HOUR_MS;
 /**
@@ -113,8 +114,11 @@ export const INBOUND_FIRST_HOLD_MS = 30_000;
  * ordinary try (five minutes and a jitter each), the last of which gives the email up. Nothing puts a
  * fetch off past the deadline: a rate-limited answer is an ordinary failed try from then on, and a
  * hold is never made then nor scheduled past it. So a row still `pending` later than this, on the
- * scheduler's clock, has lost its jobs: it is stuck, and nothing settles it but the 30-day purge. The
- * sender-order wait (`lib/supportInbound.olderPending`) never waits on one.
+ * scheduler's clock, has lost its jobs: it is stuck, and nothing settles it but the 30-day purge (or
+ * its sender's account being deleted, which erases its sender's rows). The sender-order wait
+ * (`lib/supportInbound.olderPending`) never waits on one. The group archive's fetches share the
+ * provider's limit and this rule (`groupMail`'s `GROUP_MAIL_PENDING_MAX_MS` is derived from the same
+ * parts), so a change to any part here moves both.
  */
 export const INBOUND_PENDING_MAX_MS =
   INBOUND_RATE_LIMIT_DEADLINE_MS +

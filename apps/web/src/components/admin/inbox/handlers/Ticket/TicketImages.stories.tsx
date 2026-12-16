@@ -173,7 +173,7 @@ export const OneJpeg: Story = {
     for (const q of quads(canvasElement)) {
       await waitFor(() => {
         const tile = tileOf(q, SHORE_JPEG);
-        expect(tile.querySelector('[data-slot="email-image"]')).toHaveAttribute(
+        expect(tile.querySelector('[data-email-image-control="image"]')).toHaveAttribute(
           'data-state',
           'rest',
         );
@@ -230,16 +230,18 @@ export const ShowOpenHide: Story = {
     // Larger, in the viewer.
     const open = within(tile()).getByRole('button', { name: 'Open the image larger' });
     await userEvent.click(open);
-    const viewer = await waitFor(() => must(slot(document.body, 'email-image-viewer')));
+    const viewer = await waitFor(() => must(control(document.body, 'viewer')));
     await waitFor(() => {
       expect(within(viewer).getByRole('heading', { name: 'shore.jpg' })).toBeVisible();
       expect(slot(viewer, 'email-image-viewer-name')?.tagName).toBe('BDI');
+      // The block's own hook finds it; the kit's slot stays the kit's.
+      expect(control(document.body, 'viewer')?.dataset.slot).toBe('dialog-content');
       expect(viewer.classList.contains('ph-no-capture')).toBe(true);
       const big = must(slot(viewer, 'email-image-viewer-image'));
       expect(big).toHaveAttribute('alt', 'Emailed image');
     });
     await userEvent.keyboard('{Escape}');
-    await waitFor(() => expect(slot(document.body, 'email-image-viewer')).toBeNull());
+    await waitFor(() => expect(control(document.body, 'viewer')).toBeNull());
     await waitFor(() =>
       expect(document.activeElement).toBe(
         within(tile()).getByRole('button', { name: 'Open the image larger' }),
@@ -300,7 +302,7 @@ export const HideWhileLoading: Story = {
     await new Promise((resolve) => setTimeout(resolve, 100));
     await waitFor(() => {
       expect(tile().querySelector('img')).toBeNull();
-      expect(tile().querySelector('[data-slot="email-image"]')).toHaveAttribute(
+      expect(tile().querySelector('[data-email-image-control="image"]')).toHaveAttribute(
         'data-state',
         'rest',
       );
@@ -351,8 +353,12 @@ export const FiveMixed: Story = {
         const img = must(tileOf(canvasElement, image).querySelector<HTMLImageElement>('img'));
         expect(img.complete && img.naturalWidth > 0).toBe(true);
       }
-      // Every image shown: Show all goes.
+      // Every image shown: Show all goes, and focus moves to the first image's lever, now Hide.
       expect(control(canvasElement, 'show-all')).toBeNull();
+      expect(document.activeElement).not.toBe(document.body);
+      expect(document.activeElement).toBe(
+        within(tileOf(canvasElement, must(FIVE_IMAGES[0]))).getByRole('button', { name: 'Hide' }),
+      );
     });
     await expect([...FIVE.asked].sort()).toEqual(FIVE_IMAGES.map((i) => i.imageId).sort());
     // The sideways JPEG drawn upright: portrait, its red block top-left, its blue bottom-right.
@@ -547,18 +553,22 @@ export const CantShow: Story = {
 const HUGE = storyImageSource({ files: paintedFiles([HUGE_PNG]) });
 
 /**
- * An image whose stored size is past what one image is drawn at: its Show fetches nothing and says
- * so on the tile; Download is still there, for its bytes.
+ * An image whose stored size is past what one image is drawn at: from the first draw it says so on
+ * the tile and is never offered a Show; Download is still there, for its bytes, and nothing else is
+ * — no Show, and no Hide, since nothing is shown. No press brought the note, so the live region
+ * leaves it to the tile.
  */
 export const TooLargeToShow: Story = {
   render: () => <Frame item={EMAILED_HUGE_PNG} source={HUGE} />,
   play: async ({ canvasElement }) => {
     const tile = () => tileOf(canvasElement, HUGE_PNG);
-    await userEvent.click(within(tile()).getByRole('button', { name: 'Show' }));
     await waitFor(() => {
       expect(slot(tile(), 'image-tile-note')).toHaveTextContent('Too large to show here.');
       expect(tile().querySelector('img')).toBeNull();
       expect(within(tile()).getByRole('button', { name: 'Download' })).toBeEnabled();
+      expect(within(tile()).queryByRole('button', { name: 'Hide' })).toBeNull();
+      expect(within(tile()).queryByRole('button', { name: 'Show' })).toBeNull();
+      expect(control(canvasElement, 'notes')?.textContent).toBe('');
     });
     await expect(HUGE.asked).toEqual([]);
     await expect(slot(canvasElement, 'toast')).toBeNull();
@@ -569,7 +579,8 @@ const LARGE = storyImageSource({ files: paintedFiles(FIVE_LARGE) });
 
 /**
  * Five 60-megapixel photos and *Show all*: the four that fit what may be open at once are shown, and
- * the fifth says why not, keeping its Show. Hiding one lets it show.
+ * the fifth says why not, keeping its Show, and Show all goes (it could show nothing more). Hiding
+ * one clears the note at once and brings Show all back; the fifth then shows.
  */
 export const TooManyOpen: Story = {
   render: () => <Frame item={EMAILED_FIVE_LARGE} source={LARGE} />,
@@ -586,10 +597,23 @@ export const TooManyOpen: Story = {
         'Too many images open. Hide one to show this.',
       );
       expect(within(tile(fifth)).getByRole('button', { name: 'Show' })).toBeEnabled();
+      expect(control(canvasElement, 'show-all')).toBeNull();
+      // Show all went from under focus: focus is on the first image's lever, now Hide.
+      expect(document.activeElement).toBe(
+        within(tile(first)).getByRole('button', { name: 'Hide' }),
+      );
+      expect(control(canvasElement, 'notes')).toHaveTextContent(
+        'Emailed image 5 of 5: Too many images open. Hide one to show this.',
+      );
     });
     await expect(LARGE.asked).not.toContain(fifth.imageId);
     await expect(slot(canvasElement, 'toast')).toBeNull();
     await userEvent.click(within(tile(first)).getByRole('button', { name: 'Hide' }));
+    await waitFor(() => {
+      expect(slot(tile(fifth), 'image-tile-note')).toBeNull();
+      expect(control(canvasElement, 'notes')?.textContent).toBe('');
+      expect(control(canvasElement, 'show-all')).not.toBeNull();
+    });
     await userEvent.click(within(tile(fifth)).getByRole('button', { name: 'Show' }));
     await waitFor(() => {
       expect(tile(fifth).querySelector('img')).not.toBeNull();
@@ -650,7 +674,7 @@ export const DeleteConfirm: Story = {
     await userEvent.click(within(tile()).getByRole('button', { name: 'Show' }));
     await waitFor(() => expect(tile().querySelector('img')).not.toBeNull());
     await userEvent.click(within(tile()).getByRole('button', { name: 'Delete' }));
-    const dialog = await waitFor(() => must(slot(document.body, 'email-image-delete-confirm')));
+    const dialog = await waitFor(() => must(control(document.body, 'delete-confirm')));
     await waitFor(() => {
       expect(within(dialog).getByRole('heading', { name: 'Delete this image?' })).toBeVisible();
       expect(dialog).toHaveTextContent(
@@ -666,7 +690,7 @@ export const DeleteConfirm: Story = {
     await userEvent.click(within(dialog).getByRole('button', { name: /^Delete/ }));
     await waitFor(() => {
       expect(onWrite).toHaveBeenCalledWith({ act: 'deleteImage', imageId: SHORE_JPEG.imageId });
-      expect(slot(document.body, 'email-image-delete-confirm')).toBeNull();
+      expect(control(document.body, 'delete-confirm')).toBeNull();
       // The shown image is let go; nothing is said for a delete that landed.
       expect(tile().querySelector('img')).toBeNull();
       expect(slot(canvasElement, 'toast')).toBeNull();
@@ -680,9 +704,9 @@ export const DeleteCanceled: Story = {
   play: async ({ canvasElement }) => {
     const tile = () => tileOf(canvasElement, SHORE_JPEG);
     await userEvent.click(within(tile()).getByRole('button', { name: 'Delete' }));
-    const dialog = await waitFor(() => must(slot(document.body, 'email-image-delete-confirm')));
+    const dialog = await waitFor(() => must(control(document.body, 'delete-confirm')));
     await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
-    await waitFor(() => expect(slot(document.body, 'email-image-delete-confirm')).toBeNull());
+    await waitFor(() => expect(control(document.body, 'delete-confirm')).toBeNull());
     await expect(onWrite).not.toHaveBeenCalled();
   },
 };
@@ -745,7 +769,7 @@ async function openConfirmByKeys(root: HTMLElement, image: EmailImage) {
   // Open is not enough: the dialog takes focus a moment after it mounts, and a key pressed before
   // that goes to the tile's Delete, outside it, where the confirm's own shortcut never hears it.
   return waitFor(() => {
-    const dialog = must(slot(document.body, 'email-image-delete-confirm'));
+    const dialog = must(control(document.body, 'delete-confirm'));
     expect(dialog.contains(document.activeElement)).toBe(true);
     return dialog;
   });
@@ -769,7 +793,7 @@ async function deleteByKeys(root: HTMLElement, image: EmailImage) {
     expect(onWrite).toHaveBeenCalledWith({ act: 'deleteImage', imageId: image.imageId }),
   );
   // Read only once the confirm has finished closing.
-  await waitFor(() => expect(slot(document.body, 'email-image-delete-confirm')).toBeNull());
+  await waitFor(() => expect(control(document.body, 'delete-confirm')).toBeNull());
 }
 
 /**
@@ -826,7 +850,7 @@ export const DeleteByShortcut: Story = {
       expect(onWrite).toHaveBeenCalledWith({ act: 'deleteImage', imageId: second.imageId }),
     );
     await waitFor(() => {
-      expect(slot(document.body, 'email-image-delete-confirm')).toBeNull();
+      expect(control(document.body, 'delete-confirm')).toBeNull();
       expect(canvasElement.querySelector(`[data-image="${second.imageId}"]`)).toBeNull();
       expect(firstControlOf(canvasElement, third)).toHaveFocus();
     });
@@ -880,7 +904,7 @@ export const DeleteEscapeKeepsFocus: Story = {
     await openConfirmByKeys(canvasElement, second);
     await userEvent.keyboard('{Escape}');
     await waitFor(() => {
-      expect(slot(document.body, 'email-image-delete-confirm')).toBeNull();
+      expect(control(document.body, 'delete-confirm')).toBeNull();
       expect(
         within(tileOf(canvasElement, second)).getByRole('button', { name: 'Delete' }),
       ).toHaveFocus();
@@ -912,7 +936,7 @@ export const DeleteGoneUnderConfirm: Story = {
     );
     must(elsewhere.take)(second.imageId);
     await waitFor(() => {
-      expect(slot(document.body, 'email-image-delete-confirm')).toBeNull();
+      expect(control(document.body, 'delete-confirm')).toBeNull();
       expect(canvasElement.querySelector(`[data-image="${second.imageId}"]`)).toBeNull();
       expect(firstControlOf(canvasElement, third)).toHaveFocus();
     });
@@ -939,7 +963,7 @@ export const DeleteRefused: Story = {
   play: async ({ canvasElement }) => {
     const tile = () => tileOf(canvasElement, SHORE_JPEG);
     await userEvent.click(within(tile()).getByRole('button', { name: 'Delete' }));
-    const dialog = await waitFor(() => must(slot(document.body, 'email-image-delete-confirm')));
+    const dialog = await waitFor(() => must(control(document.body, 'delete-confirm')));
     await userEvent.click(within(dialog).getByRole('button', { name: /^Delete/ }));
     await userEvent.click(within(dialog).getByRole('button', { name: /^Delete/ }));
     await waitFor(() => {
@@ -948,7 +972,7 @@ export const DeleteRefused: Story = {
       expect(toast).toHaveTextContent(`Deleting the image: ${ALREADY_GONE}`);
     });
     await waitFor(() => {
-      expect(slot(document.body, 'email-image-delete-confirm')).toBeNull();
+      expect(control(document.body, 'delete-confirm')).toBeNull();
       expect(within(tile()).getByRole('button', { name: 'Delete' })).toHaveFocus();
     });
   },
@@ -1077,7 +1101,7 @@ export const ImagesOnly: Story = {
         expect(slot(opening, 'thread-message-body')).toHaveTextContent(
           'This email had no text, only attachments.',
         );
-        expect(slots(opening, 'email-image')).toHaveLength(2);
+        expect([...opening.querySelectorAll('[data-email-image-control="image"]')]).toHaveLength(2);
         expect(control(opening, 'show-all')).toBeVisible();
       });
     }
@@ -1113,7 +1137,7 @@ export const LongName: Story = {
         expect(getComputedStyle(name).textTransform).toBe('none');
         expect(name.getClientRects().length).toBeGreaterThan(1);
         // Its tile holds it: the name never runs past the tile's edge.
-        const tile = must(name.closest<HTMLElement>('[data-slot="email-image"]'));
+        const tile = must(name.closest<HTMLElement>('[data-email-image-control="image"]'));
         expect(name.getBoundingClientRect().right).toBeLessThanOrEqual(
           tile.getBoundingClientRect().right + 0.5,
         );
@@ -1146,7 +1170,7 @@ export const LongestTakenLine: Story = {
       await waitFor(() => {
         const taken = must(slot(q, 'email-image-taken'));
         expect(taken).toHaveTextContent('Taken 31 Dec 2026, 23:59 (camera’s clock, UTC+5:45)');
-        const tile = must(taken.closest<HTMLElement>('[data-slot="email-image"]'));
+        const tile = must(taken.closest<HTMLElement>('[data-email-image-control="image"]'));
         const box = tile.getBoundingClientRect();
         expect(Math.round(box.width)).toBe(128);
         // Wrapped, never cut: its text on more than one line, and nothing it holds wider than it.

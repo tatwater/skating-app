@@ -1049,7 +1049,11 @@ What the plan does about it:
 2. **No automatic replies** (§6.1).
 3. **A reading on the console.** The Cost Ledger already meters accepted sends (`meterResend`); the
    ledger table adds the day's inbound count beside it, so what the support address costs is one
-   number.
+   number. (As built, by #261, B08-3a, not by this phase: `lib/apiMeter`'s `meterReceivedEmail`,
+   called from support's accept for every email the ledger records, dropped ones too, and from the
+   group archive's, counts each received email once on the Resend row, since the provider bills
+   received mail against the same quota as sent. Sent and received are one Resend figure, with no
+   separate inbound line; the governor kept it so on 2026-12-16.)
 4. **A 429 on a staff reply is already honest**: it lands as `failed` / `sendFailed` and the staff
    member sees it and can send again. No change needed.
 5. **Resend went to Pro on 2026-12-14** (§12 Q3), so the risk the free plan's daily cap carried is
@@ -1258,8 +1262,17 @@ the notice cannot.
   with the erase stage's drain of the account's `notifications`.)
 - **On request, with no account.** An admin-only *Erase this conversation* verb on the ticket:
   deletes the ticket, its messages, its ledger rows and its Inbox item, audited without content.
-  Until it exists (the follow-up PR), the founder erases by hand in the Convex dashboard; say so in
-  the phase's Owed.
+  Until it exists (the follow-up PR), the founder erases by hand in the Convex dashboard (in the
+  roadmap entry's Owed since the housekeeping PR). The verb will call the one shared erase of a
+  ticket (`lib/supportThread.eraseTicket`), which `packages/guards`' `ticketDeleters` holds every
+  ticket deleter to.
+- **The ledger by address, at account deletion** (built in the housekeeping PR). Once the account's
+  tickets are gone, the erase stage deletes the ledger's other rows from each of the account's
+  addresses, ticket or none (`by_from_received`, `eq` on the address): mail set aside at the door,
+  mail still waiting on its fetch, and an answer that joined someone else's ticket. Proven on a
+  throwaway local backend: 5,000 rows from one address at every field's cap went in 25 stage pages of
+  200; with no page limit a pass took at most 383 (the read budget), where the backend itself refused
+  one transaction only past 4,096 reads.
 - **Data export** (D439). An account's export does **not** include email matched by address (§4). A
   person who wants a copy of what they emailed asks, and staff send it to that address. An answer
   the person emailed back into their own **app** ticket does join their export (§12.3 item 6).
@@ -2097,7 +2110,8 @@ above say what is now true.
   very file. It now leaves alone the file the row names as kept, and answers `stale`.
 - **Owed:** if a staff broadcast fails at send, that day's alert is lost, since its throttle is
   spent in the transaction that schedules it. True of all four image alerts, as of the two before.
- of an image on dev must prove** (since the mocks only stand in for
+
+**What the first real delivery of an image on dev must prove** (since the mocks only stand in for
 it): that an attachment's answer carries its `id` and it is the one asked for; that `download_url` is
 exactly on `cdn.resend.app` over `https` and serves the bytes without a redirect; and that the
 download works without the key. If any is false, every image is listed "Couldn’t be fetched" — no
@@ -2319,10 +2333,24 @@ email alert for answers, no sort control):
     reads `[number]:30`, and `08:30 2026-12-15` reads `08:[number]`; `2026-12-15T08:30:12Z` stays,
     as the `T` ends the run. When the 200-character cut falls inside a run, that run is never kept
     as a date: one of seven digits or more reads `[number]`, and a shorter one stays as typed
-    before the ellipsis (`2026/1/15` cut short can read `2026/1/1…`). A known limit, owed as a
-    later fix (treat a run the read bound cuts as cut): when the 512-unit read bound itself lands
-    inside a date, which needs hundreds of invisible characters or spaces ahead of it, the date
-    shows cut short with no ellipsis (`12/15/20`). (Two other shapes were built and removed: a
+    before the ellipsis (`2026/1/15` cut short can read `2026/1/1…`). The 512-unit read bound is
+    stricter (fixed in the housekeeping PR; it had shown a date it landed inside cut short with no
+    ellipsis, `12/15/20`): a text the bound cut ends in `…`, and the word the read cut is never
+    shown, nor a digit run that reaches into it, so a date the read lands inside is not shown at all
+    (`…`). When the read ends on whitespace, a run that reaches its end is judged as cut, since a
+    run reads through spaces and what lies past the read could join it: a whole date the read ends
+    on reads `[number]…`, and a run of under seven digits stays as typed (`lake 555 123…`), as it
+    does at the cut.
+    Other shapes that read `[number]`, found in review: a bracketed date before a time
+    (`[12/15/2026] 10:45` reads `[number]:45`, the time's hour joining the run); a date in two
+    openers (`([2026-12-15])` reads `([number])`, as only one is set aside); a range of years
+    (`2019~2026` reads `[number]`, eight digits); single digits each in brackets
+    (`[1][2][3][4][5][6][7]` reads `[number]`); and a number with spaces inside its brackets
+    (`[ 1234567 ]` reads `[[number] ]`, the closing bracket after a space ending the run). Every
+    figure here — the cut, the read and what it is derived from, the seven digits, the word
+    backup, the date years, the separators and the two link-head rules — is one knob in
+    `STAFF_EXCERPT_SETTINGS`, each pinned by a test, with the read derived from the cut so raising
+    one raises the other. (Two other shapes were built and removed: a
     splitter that judged each side of a date alone, and a date-and-hour exception for
     `2026-12-15 08:30`. The review kept finding shapes of each that a phone dials.) The slash shapes
     follow what is known: Android's phone-number finder (libphonenumber) sets aside a slash date
@@ -2430,6 +2458,40 @@ to meet it:
   delete isn't a change, or a file that never deletes would make every night a run that "worked".
   Its count rides the chain into the run a later pass opens. An escalation for a delete that keeps
   failing is owed.
+
+Found while the housekeeping PR was built, 2026-12-16:
+
+- *An excerpt the read bound cut now says so.* `staffExcerpt` reads at most `read` units (512, now
+  derived from the cut, the host maximum and a headroom), so a text longer than that was judged on
+  a cut tail: a date the bound split read as an unknown run, and a short result showed without the
+  ellipsis that says more followed. A read-cut result now ends in `…`. A date ending exactly at the
+  read's edge reads `[number]…`, the safe side. Every knob is in `STAFF_EXCERPT_SETTINGS`, pinned by
+  a test; the property that held is now "the excerpt of a long text equals the excerpt of its first
+  `read + 2` units and any tail".
+- *The read's headroom was carrying safety it couldn't promise.* The read was sized so that a host
+  the cut could show part of would always be read whole, given that cleaning removes at most 60
+  units ahead of the cut; nothing enforced that. 120 line breaks before a 253-unit host brought the
+  read's cut into view, and 49 units of the host showed where the same text without the breaks read
+  `[link]`. The word the read cut is now dropped, and a digit run reaching into it goes with it, so
+  nothing shown is a piece of something that would have been removed, however much cleaning took;
+  the headroom sizes only how much shows. The property is restated for any amount removed (runs of
+  whitespace and unseen characters each up to the whole read, at the shipped values, the cut raised,
+  and a read far short of the derived one). Three pins changed on purpose: `12/15/20…` is now `…`,
+  a 512-unit `zzz….com3` is now `…` (it was `[link]…`), and a read cut inside `more` after a date
+  reads `2026/12/15…`.
+- *Account deletion left mail it should have erased.* Mail from the account's address with no ticket
+  (set aside at the door, still waiting on its fetch) and an answer filed on someone else's ticket
+  outlived the account. The erase stage now deletes them by address (§10.3).
+- *One erase of a ticket.* `lib/supportThread.eraseTicket` is the only way a ticket, its messages,
+  their images and its ledger rows go; `packages/guards`' `ticketDeleters` holds every deleter of a
+  ticket to it. The dev seed's `dropTicket` and `sweepPeople` delete their own way and keep ledger
+  rows; the guard names them, and why (seeded tickets have no ledger rows).
+- *An Inbox link's prefix was looked up on a plain object.* `itemOfRef` read the prefix table with
+  `[]`, so a link starting `constructor:` or `__proto__:` threw a TypeError rather than naming no
+  item. It is a `Map` now, tested with the prototype's names.
+- *A backfilled ticket sorts where a live one does.* The Support lane orders by its rank key, the
+  ticket's filing time, and `supportWaitingBackfill` files through the same refresh a live answer
+  does; only the row's shown activity time can lag.
 
 ---
 
@@ -2555,15 +2617,28 @@ lines call B06-3 (images) is now B06-6, and B06-4 (housekeeping) is now B06-7.
 - **B06-4 — Answers out.** The reply's address, reply-to, headers and footer, account matching by
   address (`emailKey`: widen, deploy, backfill), the in-app notice (§6.1), account deletion's erase
   by address, and the export's emailed answers (D439).
-- **B06-5 — The console.** The Ticket handler's emailed states (the head, the sender-check line, the
-  account hint, the inbound message, dropped attachments, folded quotes, the bounce and automated
-  lines), and the privacy notice (§10.4), re-pinned.
-- **B06-6 — Images on email** (the Q7 ruling). Fetching image attachments, server-side metadata
-  removal (the spike is §12.4), storage, showing them in the Ticket handler, erasure with the
-  ticket.
-- **B06-7 — Housekeeping that nothing waits on.** The July erase, the erase verb, the ledger's
-  inbound count on the Cost Ledger, `docs/account-deletion.md`, and the one definition of an appeal
-  (§4, D438), built once for the Appeals lane's emailed rows and the July erase's hold.
+- **B06-5 — The console** (PR #252). The Ticket handler's emailed states (the head, the sender-check
+  line, the account hint, the inbound message, dropped attachments, folded quotes, the bounce and
+  automated lines). The privacy notice (§10.4) did not land with it and is still owed.
+- **B06-5a — The first live emails** (PR #255). What the first real deliveries on dev showed: a
+  sender's name and subject read as Resend sends them, an answer that shows in the Inbox, the lane's
+  waiting count (with `supportWaitingBackfill`), and the cleaned excerpt in staff email (D441).
+- **B06-6 — Images on email** (the Q7 ruling), in three PRs. **6a** (PR #257): the image cleaner,
+  carried in whole — JPEG, PNG, WebP and HEIC rebuilt around their pictures and checked by a second
+  reader, with its caps, attack corpus and fuzz seed. **6b** (PR #258): the pipeline — fetched,
+  cleaned, stored, served to staff, erased and exported. **6c** (PR #259): the console — each image
+  at rest until asked, fetched with the staffer's own sign-in, HEIC converted in a worker, drawn
+  upright, and deletable where allowed.
+- **B06-7 — Housekeeping**, in three PRs, cut where the founder's answers begin to matter. Planned
+  as the July erase, the erase verb, the ledger's inbound count, `docs/account-deletion.md` and the
+  one definition of an appeal (§4, D438); the inbound count was built by #261 instead (§7 item 3).
+  **7a**, what no answer changes: the excerpt's knobs in one settings block, with its read-cut fix and
+  the word the read cut dropped; one shared erase of a ticket, guarded; the ledger's rows by address
+  at account deletion, and what a row holds and the limits that remain in
+  `docs/account-deletion.md`; `itemOfRef`'s prefix lookup; #259's small console fixes, and the image
+  tiles' focus and live region from review; comment and doc corrections. **7b**, built on the
+  founder's answers: the July erase, the admin's erase verb, the Appeals lane's emailed rows, the
+  bounce's row, and the privacy notice. **7c**, the narrow of `supportEmailReceived`, on its own.
 
 **The smallest cut that is safe to launch on:** B06-1 to B06-5. Together they are the whole brief.
 Images and housekeeping can follow launch: until images land every attachment is listed and none

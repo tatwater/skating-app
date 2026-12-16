@@ -5,9 +5,14 @@ import {
   EXCERPT_EMPTY,
   EXCERPT_LINK,
   EXCERPT_NUMBER,
+  excerptReadOf,
+  PHONE_DIGITS_MIN,
   STAFF_EXCERPT_MAX,
   STAFF_EXCERPT_READ,
+  STAFF_EXCERPT_SETTINGS,
+  type StaffExcerptSettings,
   staffExcerpt,
+  staffExcerptWith,
 } from './staffExcerpt';
 import { TOP_LEVEL_DOMAINS } from './topLevelDomains';
 
@@ -172,11 +177,42 @@ describe('staffExcerpt', () => {
     // A date wholly inside the kept part of a cut word stays.
     const word = `${'z'.repeat(170)}2026/12/15${'z'.repeat(40)}`;
     expect(staffExcerpt(word)).toBe(`${word.slice(0, 199)}…`);
-    // Known limits. A run of under seven digits is no number, so cut short it stays as typed,
-    // before the ellipsis; and the read bound cuts with no ellipsis, so a date it lands inside
-    // shows cut short.
+    // A known limit: a run of under seven digits is no number, so cut short it stays as typed,
+    // before the ellipsis.
     expect(staffExcerpt(`${'z'.repeat(191)}2026/1/15 more`)).toBe(`${'z'.repeat(191)}2026/1/1…`);
-    expect(staffExcerpt(`${'​'.repeat(504)}12/15/2026`)).toBe('12/15/20');
+  });
+
+  it('shows a text the read bound cut as cut, and never keeps a date that bound went through', () => {
+    // The read ends inside the date: the word it cut is not shown at all, only that there was more.
+    expect(staffExcerpt(`${'\u200b'.repeat(504)}12/15/2026`)).toBe('…');
+    expect(staffExcerpt(`${'\u200b'.repeat(503)}2026-12-15`)).toBe('…');
+    expect(staffExcerpt(`${'\u200b'.repeat(503)}2026/12/15 more`)).toBe('…');
+    // And a run reaching into the word it cut goes with it: `555 12` could have been a number.
+    expect(staffExcerpt(`${'\u200b'.repeat(501)}lake 555 123 4567`)).toBe('lake…');
+    // Digits of two units each are walked back whole: none is split, and none shows.
+    expect(staffExcerpt(`${'\u200b'.repeat(489)}lake 𝟓𝟓𝟓 𝟏𝟐𝟑 𝟒𝟓𝟔𝟕`)).toBe('lake…');
+    // A date the read ends just after, or a space after, is judged as cut: a run reads through
+    // spaces and separators, so what lies past the read could still join it (`2026/12/15 555-1234`).
+    expect(staffExcerpt(`${'\u200b'.repeat(502)}2026/12/15 more`)).toBe(`${EXCERPT_NUMBER}…`);
+    expect(staffExcerpt(`${'\u200b'.repeat(501)}2026/12/15 more`)).toBe(`${EXCERPT_NUMBER}…`);
+    // A word after the date ends its run inside the read, so the date stays; the word the read cut
+    // goes.
+    expect(staffExcerpt(`${'\u200b'.repeat(498)}2026/12/15 more`)).toBe('2026/12/15…');
+    // Read whole, the same date stays and nothing is added.
+    expect(staffExcerpt(`${'\u200b'.repeat(400)}2026-12-15`)).toBe('2026-12-15');
+    // A short text the read cut ends in the ellipsis, inside the cap.
+    expect(staffExcerpt(`${'\u200b'.repeat(508)}lake ice`)).toBe('lake…');
+  });
+
+  it('cuts a read-cut text that fills the cap one unit sooner, so its ellipsis still fits', () => {
+    // 199 shown units are the cap less its ellipsis: kept whole, the ellipsis after them.
+    const kept = `${'ab '.repeat(66)}a`;
+    expect(kept).toHaveLength(199);
+    const out = staffExcerpt(`${kept} ${'\u200b'.repeat(400)}`);
+    expect(out).toBe(`${kept}…`);
+    // At 200 the text would fill the cap alone, so the cut takes it, and ends on a word.
+    const full = `${kept}b`;
+    expect(staffExcerpt(`${full} ${'\u200b'.repeat(400)}`)).toBe(`${'ab '.repeat(66).trimEnd()}…`);
   });
 
   it('replaces before it cuts, so a placeholder can push a text over the cap', () => {
@@ -588,16 +624,52 @@ describe('the work is bounded', () => {
     expect(staffExcerpt(`${'\u200b'.repeat(600)}lake`)).toBe(EXCERPT_EMPTY);
   });
 
-  it("reads only the first 512 units: a longer text's excerpt is its first 512 units' excerpt", () => {
+  it('reads only the first 512 units: what lies past them is never shown, and a word they end on keeps its excerpt', () => {
     const tail = 'x'.repeat(STAFF_EXCERPT_READ);
     expect(staffExcerpt(`${' '.repeat(STAFF_EXCERPT_READ)}evil.com`)).toBe(EXCERPT_EMPTY);
     expect(staffExcerpt(`${'a '.repeat(256)}${tail}`)).toBe(staffExcerpt('a '.repeat(256)));
   });
 
-  it('a word the read cut short is judged as cut: a link-shaped fragment is a link', () => {
-    // `zzz….com3` is no link whole; read to 512 it ends `.com`, and is judged so.
+  it('a word the read cut short is never shown, link-shaped or not: only that there was more', () => {
+    // `zzz….com3` is no link whole; read to 512 it ends `.com`. Neither is shown.
     const word = `${'z'.repeat(STAFF_EXCERPT_READ - 4)}.com3`;
-    expect(staffExcerpt(word)).toBe(EXCERPT_LINK);
+    expect(staffExcerpt(word)).toBe('…');
+    expect(staffExcerpt(`lake ${word}`)).toBe('lake…');
+    // A word the read ends on, with whitespace the one unit after, is whole: it is judged and kept.
+    expect(staffExcerpt(`${'\u200b'.repeat(503)}lake more and on`)).toBe('lake more…');
+    expect(staffExcerpt(`${'\u200b'.repeat(504)}lake more and on`)).toBe('lake…');
+  });
+
+  it('reads a host that starts anywhere the cut can show whole, and a read too short drops it rather than show part of it', () => {
+    // A 253-unit host, behind 60 unseen characters, starting where the cut shows 43 units of it:
+    // more than the 40 it would back up over, so a host read only in part would show.
+    const host = `${'z'.repeat(249)}.com`;
+    const unseen = '\u200b'.repeat(60);
+    const text = `${'ab '.repeat(52)}${unseen}${host} and more after it`;
+    expect(staffExcerpt(text)).toBe(`${'ab '.repeat(52)}${EXCERPT_LINK} and more after it`);
+    // A read short of the derived one ends inside the host: the host is dropped, not shown in part.
+    const short = { ...STAFF_EXCERPT_SETTINGS, read: 400 };
+    expect(staffExcerptWith(text, short)).toBe(`${'ab '.repeat(52).trimEnd()}…`);
+    // Raise the cut and keep the read at 512, and the same; derive it again, and the host is read.
+    const raised = { ...STAFF_EXCERPT_SETTINGS, cut: 300 };
+    const longText = `${'ab '.repeat(85)}${unseen}${host} and more`;
+    expect(staffExcerptWith(longText, raised)).toBe(`${'ab '.repeat(85).trimEnd()}…`);
+    const derived = { ...raised, read: excerptReadOf(raised) };
+    expect(staffExcerptWith(longText, derived)).toBe(`${'ab '.repeat(85)}${EXCERPT_LINK} and more`);
+  });
+
+  it('cleaning that removes more than the headroom brings no piece of the cut word into view', () => {
+    // 120 line breaks collapse to one space: 119 units more than the 60 of headroom. The read then
+    // ends 242 units into a host whose excerpt, read whole, is a link: none of it shows.
+    const host = `${'z'.repeat(249)}.com`;
+    const tail = ' and more…';
+    const spread = `${'ab '.repeat(50)}${'\n'.repeat(120)}${host}${tail}`;
+    expect(staffExcerpt(spread)).toBe(`${'ab '.repeat(50).trimEnd()}…`);
+    expect(staffExcerpt(spread)).not.toMatch(/z/u);
+    // The same text without the line breaks reads the host whole, and shows it as a link.
+    expect(staffExcerpt(`${'ab '.repeat(50)}${host}${tail}`)).toBe(
+      `${'ab '.repeat(50)}${EXCERPT_LINK}${tail}`,
+    );
   });
 
   // Timing is the fastest of seven calls after one to warm up: a pause for garbage collection or
@@ -675,5 +747,97 @@ describe('cutAtCharacter', () => {
     expect(cutAtCharacter('🇨🇦🇨🇦', 4)).toBe('🇨🇦');
     // Shorter than one flag: the fallback cuts between its halves rather than return nothing.
     expect(cutAtCharacter('🇨🇦🇨🇦', 3)).toBe('🇨🇦'.slice(0, 2));
+  });
+});
+
+describe('the shapes the phase doc lists as numbers', () => {
+  it.each([
+    ['[12/15/2026] 10:45', `${EXCERPT_NUMBER}:45`],
+    ['([2026-12-15])', `(${EXCERPT_NUMBER})`],
+    ['2019~2026', EXCERPT_NUMBER],
+    ['[1][2][3][4][5][6][7]', EXCERPT_NUMBER],
+    ['[ 1234567 ]', `[${EXCERPT_NUMBER} ]`],
+  ])('%s reads %s', (words, out) => {
+    expect(staffExcerpt(words)).toBe(out);
+  });
+});
+
+describe('the settings block', () => {
+  it('pins every knob at its shipped value', () => {
+    expect(STAFF_EXCERPT_SETTINGS.cut).toBe(200);
+    expect(STAFF_EXCERPT_SETTINGS.hostMax).toBe(253);
+    expect(STAFF_EXCERPT_SETTINGS.readHeadroom).toBe(60);
+    expect(STAFF_EXCERPT_SETTINGS.read).toBe(512);
+    expect(STAFF_EXCERPT_SETTINGS.phoneDigitsMin).toBe(7);
+    expect(STAFF_EXCERPT_SETTINGS.wordBackup).toBe(40);
+    expect(STAFF_EXCERPT_SETTINGS.dateYears).toEqual({ first: 1900, last: 2099 });
+    expect(STAFF_EXCERPT_SETTINGS.phoneRunClass).toBe(
+      String.raw`\p{Nd} \p{Pd}.()/\[\]~\u2212\u30fc\u2053\u223c\uff0e\uff08\uff09\uff0f\uff3b\uff3d\uff5e`,
+    );
+    expect(STAFF_EXCERPT_SETTINGS.linkHeads).toEqual({
+      ascii: 'anythingFollows',
+      other: 'asciiLetterOrDigitFollows',
+    });
+    // The exported names are the block's values.
+    expect(STAFF_EXCERPT_MAX).toBe(STAFF_EXCERPT_SETTINGS.cut);
+    expect(STAFF_EXCERPT_READ).toBe(STAFF_EXCERPT_SETTINGS.read);
+    expect(PHONE_DIGITS_MIN).toBe(STAFF_EXCERPT_SETTINGS.phoneDigitsMin);
+  });
+
+  it('derives the read from the cut, the longest host and the headroom', () => {
+    expect(excerptReadOf(STAFF_EXCERPT_SETTINGS)).toBe(STAFF_EXCERPT_SETTINGS.read);
+    expect(excerptReadOf({ cut: 300, hostMax: 253, readHeadroom: 60 })).toBe(612);
+  });
+
+  it('keeps `x` out of the separators: a resolution and an extension stay as typed', () => {
+    expect(staffExcerpt('555x1234')).toBe('555x1234');
+    expect(staffExcerpt('1920x1080 screen')).toBe('1920x1080 screen');
+  });
+
+  /** The shipped block with some knobs moved. */
+  const tuned = (knobs: Partial<StaffExcerptSettings>): StaffExcerptSettings => ({
+    ...STAFF_EXCERPT_SETTINGS,
+    ...knobs,
+  });
+
+  it('each knob moves what it names', () => {
+    // The cut.
+    expect(staffExcerptWith('lake ice is thin', tuned({ cut: 10 }))).toBe('lake ice…');
+    // The fewest digits a number holds.
+    expect(staffExcerptWith('call 555-123', tuned({ phoneDigitsMin: 6 }))).toBe(
+      `call ${EXCERPT_NUMBER}`,
+    );
+    expect(staffExcerpt('call 555-123')).toBe('call 555-123');
+    // How far back a cut may move to end on a word.
+    const text = `ab ${'c'.repeat(30)}`;
+    expect(staffExcerptWith(text, tuned({ cut: 20 }))).toBe('ab…');
+    expect(staffExcerptWith(text, tuned({ cut: 20, wordBackup: 10 }))).toBe(
+      `ab ${'c'.repeat(16)}…`,
+    );
+    // The years a kept date may name.
+    expect(staffExcerpt('on 12/15/1899')).toBe(`on ${EXCERPT_NUMBER}`);
+    expect(
+      staffExcerptWith('on 12/15/1899', tuned({ dateYears: { first: 1800, last: 2099 } })),
+    ).toBe('on 12/15/1899');
+    // The separators a number is read through: with `x` added, `555x1234` is one.
+    const withX = tuned({ phoneRunClass: `${STAFF_EXCERPT_SETTINGS.phoneRunClass}x` });
+    expect(staffExcerptWith('555x1234', withX)).toBe(EXCERPT_NUMBER);
+  });
+
+  it('a head rule set to never reads only whole labels', () => {
+    const never = tuned({ linkHeads: { ascii: 'never', other: 'never' } });
+    expect(staffExcerpt('evil.comé')).toBe(EXCERPT_LINK);
+    expect(staffExcerptWith('evil.comé', never)).toBe('evil.comé');
+    expect(staffExcerpt('пример.рфtest')).toBe(EXCERPT_LINK);
+    expect(staffExcerptWith('пример.рфtest', never)).toBe('пример.рфtest');
+    // A whole label still counts.
+    expect(staffExcerptWith('evil.com', never)).toBe(EXCERPT_LINK);
+    // The strict rule on an ASCII head: a letter after it counts, `é` does not.
+    const strict = tuned({ linkHeads: { ascii: 'asciiLetterOrDigitFollows', other: 'never' } });
+    expect(staffExcerptWith('evil.comé', strict)).toBe('evil.comé');
+    // The relaxed rule on another script's head: anything after it counts.
+    const relaxed = tuned({ linkHeads: { ascii: 'anythingFollows', other: 'anythingFollows' } });
+    expect(staffExcerpt('пример.рф-ok')).toBe('пример.рф-ok');
+    expect(staffExcerptWith('пример.рф-ok', relaxed)).toBe(EXCERPT_LINK);
   });
 });

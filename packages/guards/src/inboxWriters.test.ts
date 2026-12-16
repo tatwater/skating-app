@@ -92,15 +92,24 @@ const NOT_SOURCES: Record<string, string> = {
 /** Functions that delete rows and name a source table: each calls the writer… */
 const DELETE_WRITERS: Record<string, string> = {
   'erasure.ts#ERASERS': 'a withdrawn flag or ask erased, 30 days on',
-  // B01-5f: moved from `accountDeletion.erasePrivate` with the tickets' messages; each deleted ticket
-  // still leaves its item through `leaveMember`, as before.
-  'lib/supportThread.ts#eraseTicketsOf':
-    'an account’s tickets (and their messages) erased at finalization',
   'waterBodies.ts#mergeBodyInto':
     'a merge deletes favorites; its asks and drawing move through the writer',
 };
+/**
+ * …or deletes a source row whose item its caller leaves, in one Inbox batch after a pass of them —
+ * each named with the guard that holds every caller to it.
+ */
+const DELETE_LEFT_BY_CALLER: Record<string, string> = {
+  // B01-5f, B06: one ticket's erase, shared by every deleter of a ticket; each deleted ticket still
+  // leaves its item through `leaveMember`, in `leaveErasedTickets`, which `ticketDeleters` holds
+  // every caller of `eraseTicket` to.
+  'lib/supportThread.ts#eraseTicket':
+    'a ticket (and its messages) erased, an account’s at finalization',
+};
 /** …or deletes something else, named here with why. */
 const DELETE_NOT_SOURCES: Record<string, string> = {
+  'lib/supportThread.ts#eraseTicketsOf':
+    'deletes the ledger’s rows from an account’s addresses; its tickets go through `eraseTicket`',
   'erasure.ts#eraseReport':
     'deletes the report; a landmark ask it filed is only unlinked (its own life)',
   'lib/contentPurge.ts#redactAgedContent':
@@ -227,7 +236,11 @@ test('every write of an Inbox source’s state calls the one writer, and the wri
   expect(landed).toEqual([]);
   // Deletes in a function that names a source table: the writers call the writer; the rest are named.
   expect([...deletes.keys()].sort()).toEqual(
-    [...Object.keys(DELETE_WRITERS), ...Object.keys(DELETE_NOT_SOURCES)].sort(),
+    [
+      ...Object.keys(DELETE_WRITERS),
+      ...Object.keys(DELETE_LEFT_BY_CALLER),
+      ...Object.keys(DELETE_NOT_SOURCES),
+    ].sort(),
   );
   expect(Object.keys(DELETE_WRITERS).filter((k) => deletes.get(k) !== true)).toEqual([]);
 });

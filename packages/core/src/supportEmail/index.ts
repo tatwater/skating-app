@@ -86,8 +86,13 @@ export {
   EXCERPT_EMPTY,
   EXCERPT_LINK,
   EXCERPT_NUMBER,
+  excerptReadOf,
+  type LinkHeadRule,
   PHONE_DIGITS_MIN,
   STAFF_EXCERPT_MAX,
   STAFF_EXCERPT_READ,
+  STAFF_EXCERPT_SETTINGS,
+  type StaffExcerptSettings,
   staffExcerpt,
+  staffExcerptWith,
 } from './staffExcerpt';
