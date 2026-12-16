@@ -2319,10 +2319,21 @@ email alert for answers, no sort control):
     reads `[number]:30`, and `08:30 2026-12-15` reads `08:[number]`; `2026-12-15T08:30:12Z` stays,
     as the `T` ends the run. When the 200-character cut falls inside a run, that run is never kept
     as a date: one of seven digits or more reads `[number]`, and a shorter one stays as typed
-    before the ellipsis (`2026/1/15` cut short can read `2026/1/1…`). A known limit, owed as a
-    later fix (treat a run the read bound cuts as cut): when the 512-unit read bound itself lands
-    inside a date, which needs hundreds of invisible characters or spaces ahead of it, the date
-    shows cut short with no ellipsis (`12/15/20`). (Two other shapes were built and removed: a
+    before the ellipsis (`2026/1/15` cut short can read `2026/1/1…`). The 512-unit read bound
+    cuts the same way (fixed in the housekeeping PR; it had shown a date it landed inside cut short
+    with no ellipsis, `12/15/20`): a text the bound cut ends in `…`, and a run that reaches the end
+    of what was read is judged as cut, since a run reads through spaces and what lies past the read
+    could join it, so `12/15/20…` shows, and a whole date the read ends on reads `[number]…`.
+    Other shapes that read `[number]`, found in review: a bracketed date before a time
+    (`[12/15/2026] 10:45` reads `[number]:45`, the time's hour joining the run); a date in two
+    openers (`([2026-12-15])` reads `([number])`, as only one is set aside); a range of years
+    (`2019~2026` reads `[number]`, eight digits); single digits each in brackets
+    (`[1][2][3][4][5][6][7]` reads `[number]`); and a number with spaces inside its brackets
+    (`[ 1234567 ]` reads `[[number] ]`, the closing bracket after a space ending the run). Every
+    figure here — the cut, the read and what it is derived from, the seven digits, the word
+    backup, the date years, the separators and the two link-head rules — is one knob in
+    `STAFF_EXCERPT_SETTINGS`, each pinned by a test, with the read derived from the cut so raising
+    one raises the other. (Two other shapes were built and removed: a
     splitter that judged each side of a date alone, and a date-and-hour exception for
     `2026-12-15 08:30`. The review kept finding shapes of each that a phone dials.) The slash shapes
     follow what is known: Android's phone-number finder (libphonenumber) sets aside a slash date

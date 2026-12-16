@@ -3,9 +3,11 @@ import { describe, expect, it } from 'vitest';
 import {
   cutAtCharacter,
   EXCERPT_LINK,
+  excerptReadOf,
   STAFF_EXCERPT_MAX,
-  STAFF_EXCERPT_READ,
+  STAFF_EXCERPT_SETTINGS,
   staffExcerpt,
+  staffExcerptWith,
 } from './staffExcerpt';
 import { TOP_LEVEL_DOMAINS } from './topLevelDomains';
 
@@ -233,14 +235,65 @@ describe('staffExcerpt (property)', () => {
     );
   });
 
-  it('reads only the first part of a text: its excerpt is the excerpt of that part', () => {
-    const long = fc.oneof(
-      hostile,
-      fc.tuple(hostile, hostile, hostile, hostile, hostile).map((parts) => parts.join('')),
-    );
+  // The shipped knobs, and the cut raised with the read derived from it again.
+  const raisedCut = { ...STAFF_EXCERPT_SETTINGS, cut: 300 };
+  const KNOBS = [
+    ['shipped', STAFF_EXCERPT_SETTINGS],
+    ['with the cut raised', { ...raisedCut, read: excerptReadOf(raisedCut) }],
+  ] as const;
+
+  it.each(KNOBS)(
+    'reads only the first part of a text, %s: what follows it changes nothing',
+    (_, s) => {
+      // The read is cut on a character boundary, found by looking at the unit at the bound (and the
+      // one after, for a surrogate pair), so a text's excerpt is fixed by its first `read` + 2 units
+      // once it runs past them: any other ending, or none, gives the same.
+      const long = fc.oneof(
+        hostile,
+        fc.tuple(hostile, hostile, hostile, hostile, hostile).map((parts) => parts.join('')),
+      );
+      fc.assert(
+        fc.property(long, hostile, (words, tail) => {
+          if (words.length >= s.read + 2) {
+            const kept = words.slice(0, s.read + 2);
+            expect(staffExcerptWith(`${kept}${tail}`, s)).toBe(staffExcerptWith(words, s));
+          }
+          // A text the read reaches the end of is read whole.
+          if (words.length <= s.read) {
+            expect(staffExcerptWith(words, s)).toBe(
+              staffExcerptWith(cutAtCharacter(words, s.read), s),
+            );
+          }
+        }),
+        { numRuns: 1000 },
+      );
+    },
+  );
+
+  it.each(KNOBS)('reads whole any host the cut could show part of, %s', (_, s) => {
+    // Plain words (no `z`, no dot, no digit) with up to `readHeadroom` unseen characters among
+    // them, then a host of up to `hostMax` units starting anywhere the cut can show, then more:
+    // the host must read as a link, so none of its `z`s shows.
+    const plain = fc.stringMatching(/^[a-y]{1,12}$/u);
+    const text = fc
+      .record({
+        lead: fc.array(plain, { maxLength: 60 }),
+        unseen: fc.array(fc.nat(), { maxLength: s.readHeadroom }),
+        hostLength: fc.integer({ min: 5, max: s.hostMax }),
+        rest: fc.array(plain, { minLength: 1, maxLength: 80 }),
+      })
+      .map(({ lead, unseen, hostLength, rest }) => {
+        let head = lead.length === 0 ? '' : `${lead.join(' ')} `;
+        head = head.slice(0, s.cut - 1);
+        for (const at of unseen) {
+          const i = at % (head.length + 1);
+          head = `${head.slice(0, i)}\u200b${head.slice(i)}`;
+        }
+        return `${head}${'z'.repeat(hostLength - 4)}.com ${rest.join(' ')}`;
+      });
     fc.assert(
-      fc.property(long, (words) => {
-        expect(staffExcerpt(words)).toBe(staffExcerpt(cutAtCharacter(words, STAFF_EXCERPT_READ)));
+      fc.property(text, (words) => {
+        expect(staffExcerptWith(words, s)).not.toMatch(/z/u);
       }),
       { numRuns: 1000 },
     );
