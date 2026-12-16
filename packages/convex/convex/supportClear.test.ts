@@ -515,6 +515,41 @@ describe('the July clear of support conversations (D434)', () => {
     });
   });
 
+  test.each([
+    ['too few bytes to ask the next one’s hold', 27, 0],
+    ['no rows left to delete', 0, CLEAR_ROWS - 1],
+  ])(
+    'a ticket the pass has no room left to start is left unmarked, untouched, for the next pass: %s',
+    async (_, answers, rows) => {
+      const t = convexTest(schema, modules);
+      // A conversation that fits one pass and leaves too little room to start another.
+      const first = await bigEmailed(t, `${'f'.repeat(25)}a`, answers);
+      await t.run(async (ctx) => {
+        for (let i = 1; i < rows; i++) {
+          await ctx.db.insert('supportInbound', {
+            emailId: `em_rows_${i}`,
+            receivedAt: OLD,
+            fromEmail: SAM,
+            messageId: `<rows${i}@example.test>`,
+            outcome: 'threaded',
+            ticketId: first,
+            attempts: 1,
+          });
+        }
+      });
+      const next = await ticket(t, OLD + 1);
+      await answerWithImages(t, next, 1, 10);
+      const pass = await t.run((ctx) => clearPass(ctx, { now: JULY, cursor: null }));
+      expect(pass).toMatchObject({ erased: 1, more: true, next: null });
+      const after = await t.run((ctx) => ctx.db.get(next));
+      expect(after?.erasingAt).toBeUndefined();
+      expect((await left(t)).tickets).toEqual([next]);
+      expect((await left(t)).tickets).not.toContain(first);
+      expect(await run(t, JULY)).toMatchObject({ erased: 1 });
+      expect((await left(t)).tickets).toEqual([]);
+    },
+  );
+
   test('a July chain that dies with a ticket half erased: the next day’s run finishes it, counted once', async () => {
     vi.useFakeTimers();
     try {
