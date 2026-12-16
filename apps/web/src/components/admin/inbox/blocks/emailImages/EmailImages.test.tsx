@@ -135,7 +135,7 @@ const press = (image: EmailImage, name: string) =>
 
 const stateOf = (image: EmailImage) =>
   document
-    .querySelector(`[data-image="${image.imageId}"] [data-email-image-control="tile"]`)
+    .querySelector(`[data-image="${image.imageId}"] [data-email-image-control="image"]`)
     ?.getAttribute('data-state');
 
 describe('showing and hiding', () => {
@@ -1120,18 +1120,18 @@ describe('the kit’s own slots stay the kit’s', () => {
       'delete-confirm',
       'download',
       'download',
+      'image',
+      'image',
       'notes',
       'show',
       'show',
       'show-all',
-      'tile',
-      'tile',
     ]);
     /** The kit's own slot each keeps: none on the live region, the block's own element. */
     const KIT: Record<string, string | undefined> = {
       'delete-action': 'alert-dialog-action',
       'delete-confirm': 'alert-dialog-content',
-      tile: 'image-tile',
+      image: 'image-tile',
       notes: undefined,
     };
     for (const c of controls) {

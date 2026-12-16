@@ -173,7 +173,7 @@ export const OneJpeg: Story = {
     for (const q of quads(canvasElement)) {
       await waitFor(() => {
         const tile = tileOf(q, SHORE_JPEG);
-        expect(tile.querySelector('[data-email-image-control="tile"]')).toHaveAttribute(
+        expect(tile.querySelector('[data-email-image-control="image"]')).toHaveAttribute(
           'data-state',
           'rest',
         );
@@ -302,7 +302,7 @@ export const HideWhileLoading: Story = {
     await new Promise((resolve) => setTimeout(resolve, 100));
     await waitFor(() => {
       expect(tile().querySelector('img')).toBeNull();
-      expect(tile().querySelector('[data-email-image-control="tile"]')).toHaveAttribute(
+      expect(tile().querySelector('[data-email-image-control="image"]')).toHaveAttribute(
         'data-state',
         'rest',
       );
@@ -1093,7 +1093,7 @@ export const ImagesOnly: Story = {
         expect(slot(opening, 'thread-message-body')).toHaveTextContent(
           'This email had no text, only attachments.',
         );
-        expect([...opening.querySelectorAll('[data-email-image-control="tile"]')]).toHaveLength(2);
+        expect([...opening.querySelectorAll('[data-email-image-control="image"]')]).toHaveLength(2);
         expect(control(opening, 'show-all')).toBeVisible();
       });
     }
@@ -1129,7 +1129,7 @@ export const LongName: Story = {
         expect(getComputedStyle(name).textTransform).toBe('none');
         expect(name.getClientRects().length).toBeGreaterThan(1);
         // Its tile holds it: the name never runs past the tile's edge.
-        const tile = must(name.closest<HTMLElement>('[data-email-image-control="tile"]'));
+        const tile = must(name.closest<HTMLElement>('[data-email-image-control="image"]'));
         expect(name.getBoundingClientRect().right).toBeLessThanOrEqual(
           tile.getBoundingClientRect().right + 0.5,
         );
@@ -1162,7 +1162,7 @@ export const LongestTakenLine: Story = {
       await waitFor(() => {
         const taken = must(slot(q, 'email-image-taken'));
         expect(taken).toHaveTextContent('Taken 31 Dec 2026, 23:59 (camera’s clock, UTC+5:45)');
-        const tile = must(taken.closest<HTMLElement>('[data-email-image-control="tile"]'));
+        const tile = must(taken.closest<HTMLElement>('[data-email-image-control="image"]'));
         const box = tile.getBoundingClientRect();
         expect(Math.round(box.width)).toBe(128);
         // Wrapped, never cut: its text on more than one line, and nothing it holds wider than it.

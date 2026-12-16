@@ -63,7 +63,7 @@ import { useEmailImages } from './useEmailImages';
  *   live region, by the image's place, so a reader hears why a Show did nothing.
  * - *Show all* is offered while an image it could show is at rest: not for images only refused
  *   (they would be refused again; a refusal clears by itself once one is hidden).
- * - The block's own hooks are `data-email-image-control` (each lever, and the tile, the viewer and the
+ * - The block's own hooks are `data-email-image-control` (each lever, and the image, the viewer and the
  *   confirm by name); the kit's `data-slot`s stay the kit's.
  * - Nothing here vouches for an image. The whole list, each tile (its id rides on it), the image and
  *   the viewer are out of analytics; a file's name is only ever text, never an attribute (`alt`,
@@ -214,7 +214,7 @@ export function EmailImages({
             return (
               <li key={image.imageId} data-image={image.imageId} className="ph-no-capture min-w-0">
                 <ImageTile
-                  data-email-image-control="tile"
+                  data-email-image-control="image"
                   frame={TILE}
                   box={box}
                   state={

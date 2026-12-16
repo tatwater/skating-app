@@ -660,7 +660,7 @@ describe('an emailed ticket', () => {
     unmount();
     // Refused for this viewer: no Delete, the refusal said once in place.
     const own = draw({ item: EMAILED_IMAGES_OWN_ADDRESS, onDeleteImage });
-    expect([...own.container.querySelectorAll('[data-email-image-control="tile"]')]).toHaveLength(
+    expect([...own.container.querySelectorAll('[data-email-image-control="image"]')]).toHaveLength(
       1,
     );
     expect(own.container.querySelectorAll('[data-email-image-control="delete"]')).toHaveLength(0);
