@@ -219,7 +219,7 @@ describe('auth emails', () => {
     expect(maskAddress('nonsense')).toBe('•••');
   });
 
-  it('keep the code out of the subject and the preview, and put the digits in cells', async () => {
+  it('keep the code out of the subject and the preview, and draw it as one unbroken run', async () => {
     const subjects = (['signIn', 'signUp', 'newAddress'] as const).map((purpose) => {
       const e = codeEmail({ stamp: 's', purpose, code: '615208', validMinutes: 10 });
       // What a lock screen shows: the subject and the preview line. Neither carries the code.
@@ -234,7 +234,11 @@ describe('auth emails', () => {
     const e = codeEmail({ stamp: 's', purpose: 'newAddress', code: '615208', validMinutes: 10 });
     const r = await renderHud({ ...e, ref: '0000-0000' }, { base: 'https://x.test' });
     expect(r.subject).not.toContain('615208');
-    expect(r.text).toContain('6 1 5 2 0 8');
+    // One run in both parts, so a mail program's "Copy code" finds it: never a digit a cell.
+    expect(r.text).toContain('615208');
+    expect(r.text).not.toContain('6 1 5');
+    expect(r.html).toMatch(/>615208<\/td>/);
+    expect(r.html.match(/>\d<\//g)).toBeNull();
   });
 
   it('say how long sign-in is paused and when it opens again, as Clerk set it', () => {

@@ -53,7 +53,7 @@ blocks, and every sender passes data, never HTML:
   MESSAGE row. A `tone` of `ice` or `safety` colors the brackets, the dot and the rule segment.
   A `light` variant for the group post drops the brackets, the REF and END OF MESSAGE.
 - **Blocks.** A lede, label-and-value rows, a quote block (a person's words, escaped, never
-  formatted), a code display (digits in cells), a button with the mono arrow, a caution line, a
+  formatted), a code display (one box, the digits one unbroken run), a button with the mono arrow, a caution line, a
   table (the season emails' lake lists), a report preview, and a list.
 - **Dark mode.** A `prefers-color-scheme: dark` stylesheet with `color-scheme` meta. Apple Mail and
   iOS honor it; Gmail applies its own inversion, so the light colors are chosen to survive it.
