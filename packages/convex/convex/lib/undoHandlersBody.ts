@@ -37,6 +37,7 @@ import {
   restorePutInWalks,
   setOfficialParkingImpl,
   setPutInAccessImpl,
+  TOO_MANY_LOT_PUT_INS,
   walksBackRefusalOf,
 } from '../accessPoints';
 import { setOverrideImpl } from '../imageryOverrides';
@@ -1170,13 +1171,18 @@ const undoParkingArea: UndoHandler = {
     if (kind === 'link') return { bytes: ROW_MAX.putIn * 2, reads: 2 };
     // The lot and its links, as the edit's compare-and-set reads them, and one past; and each
     // put-in the edit unlinked, from its row's list (at most `MAX_LOT_PUT_INS`).
+    // An edit that added a body is undone by taking it out, which reads the lot's put-ins to the
+    // bound and one past (`putInsWalkingFrom`); the offer reads them too.
     if (kind === 'lotEdited') {
       const putIns = removedPutInsOf(row).length;
+      const walking = addedBodiesOf(row).length > 0 ? MAX_LOT_PUT_INS + 1 : 0;
       return {
         bytes:
-          ROW_MAX.putIn + (MAX_ACCESS_ROWS_PER_BODY + 1) * ROW_MAX.small + putIns * ROW_MAX.launch,
-        reads: 2 + putIns,
-        docs: 2 + MAX_ACCESS_ROWS_PER_BODY + putIns,
+          ROW_MAX.putIn +
+          (MAX_ACCESS_ROWS_PER_BODY + 1) * ROW_MAX.small +
+          (putIns + walking) * ROW_MAX.launch,
+        reads: 2 + putIns + (walking > 0 ? 1 : 0),
+        docs: 2 + MAX_ACCESS_ROWS_PER_BODY + putIns + walking,
       };
     }
     return null;
@@ -1238,6 +1244,16 @@ const undoParkingArea: UndoHandler = {
         meta(row).after as LotExpected | undefined,
       );
       if (refused !== null) return refused;
+      // Taking out a body the edit added unlinks its put-ins, read to the write's own bound.
+      if (lotId !== null && addedBodiesOf(row).length > 0) {
+        const walking = await read.take('launch', MAX_LOT_PUT_INS + 1, () =>
+          ctx.db
+            .query('putIns')
+            .withIndex('by_parking_area', (q) => q.eq('parkingAreaId', lotId))
+            .take(MAX_LOT_PUT_INS + 1),
+        );
+        if (walking.length > MAX_LOT_PUT_INS) return TOO_MANY_LOT_PUT_INS;
+      }
       // The write's own rule on the walks it would give back, from where the lot goes back to.
       const putIns = await Promise.all(removedPutInsOf(row).map((id) => read.row('launch', id)));
       return walksBackRefusalOf(
@@ -1387,6 +1403,17 @@ async function undoLotEdit(
 }
 
 const lotIdOf = (row: Doc<'moderationActions'>) => row.targetId as Id<'parkingAreas'>;
+
+/**
+ * The bodies a lot's edit added (in its result, not among the links it replaced): its undo takes
+ * each out again, and with it the put-ins on them. The undo's compare-and-set holds the lot to
+ * that result, so these are the bodies it would take out.
+ */
+const addedBodiesOf = (row: Doc<'moderationActions'>): string[] => {
+  const m = meta(row) as { prev?: LotEditPrev; after?: LotExpected };
+  const before = new Set((m.prev?.links ?? []).map((l) => String(l.waterBodyId)));
+  return (m.after?.waterBodyIds ?? []).map(String).filter((id) => !before.has(id));
+};
 
 /** The put-ins a lot's removal unlinked, as its row lists them (the snapshot keeps the same list). */
 const removedPutInsOf = (row: Doc<'moderationActions'>): Id<'putIns'>[] => {

@@ -31602,7 +31602,9 @@ and re-ran at 100, then 45 and 30 (4.5 MB and 3.0 MB). Without the guard that pa
   the edit is refused one past it, as a removal is. The edit's undo gives each walk back as a removed
   lot's restore does (`restorePutInWalks`), releasing the holds, and is refused whole, before any
   write, while a put-in's walk would come back past the hike-in line unasserted
-  (`walksBackRefusalOf`, the restore's rule); the offer runs the same check. The card's note on
+  (`walksBackRefusalOf`, the restore's rule); the offer runs the same check. An edit that added a
+  body is undone by taking it out again, so its undo is offered only while the lot's put-ins are
+  within the same bound (Greptile's second review). The card's note on
   *Serves* says that the put-ins on a body taken out lose the lot and their walk.
 - **Measured on a throwaway local backend** (2026-12-16, localhost only; each put-in with a 256-point
   walk, the most a writer stores):

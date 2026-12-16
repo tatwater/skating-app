@@ -973,6 +973,43 @@ describe('a body taken out of a lot’s Serves', () => {
     expect((await t.run((ctx) => ctx.db.get(putIns[1])))?.parkingAreaId).toBeUndefined();
   });
 
+  test('an edit that added a body offers no undo its write would refuse past the put-in bound', async () => {
+    const s = await seeded();
+    const { t, mod, a, b, lotId } = s;
+    const c = await body(t, 'Pond C', 44.2);
+    const card = await mod.as.query(api.accessPoints.lotCard, { parkingAreaId: lotId });
+    await mod.as.mutation(api.accessPoints.setOfficialParking, {
+      parkingAreaId: lotId,
+      coord: { lat: 44.0105, lng: -72 },
+      amenities: ['boat_ramp'],
+      waterBodyIds: [a, b, c],
+      exact: true,
+      expected: card?.expected,
+    });
+    const edit = await newestOn(t, lotId);
+    const addPutIns = (n: number) =>
+      t.run(async (ctx) => {
+        for (let i = 0; i < n; i++) {
+          await ctx.db.insert('putIns', {
+            waterBodyId: a,
+            coord: { lat: 44.0101, lng: -72 },
+            source: 'osm',
+            status: 'visible',
+            parkingAreaId: lotId,
+            createdAt: Date.now(),
+          });
+        }
+      });
+    // Two put-ins walk from the lot already; at the bound the undo is offered.
+    await addPutIns(MAX_LOT_PUT_INS - 2);
+    expect(await offerOf(t, mod.id, edit)).toEqual({ state: 'available', needsReason: false });
+    // One past it: the offer says what the write would, and the write agrees.
+    await addPutIns(1);
+    const why = `More than ${MAX_LOT_PUT_INS} put-ins use that lot, too many to unlink here.`;
+    expect(await offerOf(t, mod.id, edit)).toEqual({ state: 'unavailable', why });
+    await expect(mod.as.mutation(api.undo.run, { actionId: edit._id })).rejects.toThrow(why);
+  });
+
   test('is refused whole past the put-ins a lot unlinks at once, as a removal is', async () => {
     const s = await seeded();
     const { t, mod, a, b, lotId } = s;

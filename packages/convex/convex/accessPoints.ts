@@ -1431,11 +1431,7 @@ async function putInsWalkingFrom(
     .query('putIns')
     .withIndex('by_parking_area', (q) => q.eq('parkingAreaId', parkingAreaId))
     .take(MAX_LOT_PUT_INS + 1);
-  if (linked.length > MAX_LOT_PUT_INS) {
-    throw new ConvexError(
-      `More than ${MAX_LOT_PUT_INS} put-ins use that lot, too many to unlink here.`,
-    );
-  }
+  if (linked.length > MAX_LOT_PUT_INS) throw new ConvexError(TOO_MANY_LOT_PUT_INS);
   return linked.filter((p) => bodies.has(String(p.waterBodyId)));
 }
 
@@ -1589,6 +1585,9 @@ export async function removeOfficialLotImpl(
 /** Put-ins one lot's removal unlinks at most; a lot past it is refused, never part-removed. */
 export const MAX_LOT_PUT_INS = 100;
 
+/** A lot write that would unlink put-ins from a lot past {@link MAX_LOT_PUT_INS}, refused. */
+export const TOO_MANY_LOT_PUT_INS = `More than ${MAX_LOT_PUT_INS} put-ins use that lot, too many to unlink here.`;
+
 /** What a lot's removal keeps to put it back exactly: its links and each put-in's walk. */
 export interface LotRemovalSnapshot {
   links: { waterBodyId: Id<'waterBodies'>; inferred: boolean }[];
@@ -1656,11 +1655,7 @@ export async function removeLotImpl(
     .query('putIns')
     .withIndex('by_parking_area', (q) => q.eq('parkingAreaId', lot._id))
     .take(MAX_LOT_PUT_INS + 1);
-  if (putIns.length > MAX_LOT_PUT_INS) {
-    throw new ConvexError(
-      `More than ${MAX_LOT_PUT_INS} put-ins use that lot, too many to unlink here.`,
-    );
-  }
+  if (putIns.length > MAX_LOT_PUT_INS) throw new ConvexError(TOO_MANY_LOT_PUT_INS);
   const now = Date.now();
   // The row first, while the links still say which bodies' History it belongs in.
   const actionId = await writeAudit(ctx, {
