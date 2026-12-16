@@ -461,8 +461,10 @@ describe('Machinery’s list of legal holds', () => {
         },
       ],
     });
+    await w.t.run((ctx) => ctx.db.patch(b, { erasingAt: Date.now() }));
     await w.t.run((ctx) => ctx.db.delete(a));
-    expect((await w.admin.as.query(api.supportHold.list, {}))?.rows[1]?.ticketId).toBeNull();
+    const after = await w.admin.as.query(api.supportHold.list, {});
+    expect(after?.rows.map((r) => r.ticketId)).toEqual([null, null]);
   });
 
   test('past its bound it says so', async () => {

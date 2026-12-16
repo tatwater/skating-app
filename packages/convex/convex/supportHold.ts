@@ -163,7 +163,7 @@ export type LegalHoldListRow = {
  * **Every legal hold, newest placed first** (`by_placed_at`), standing or lifted and not yet
  * cleared, at most `LEGAL_HOLD_SETTINGS.listBound` (`capped` past it: the page says "50+"). `null` to
  * a staffer who isn't an admin. Who placed and lifted each is a display name (a deleted staffer's is
- * the tombstone's); the conversation's id only while it still exists.
+ * the tombstone's); the conversation's id only while it still exists and isn't being erased.
  */
 export const list = query({
   args: {},
@@ -192,7 +192,8 @@ export const list = query({
       const ticket = await ctx.db.get(h.ticketId);
       rows.push({
         holdId: h._id,
-        ticketId: ticket !== null ? h.ticketId : null,
+        // A conversation being erased (a lift past its account) is as good as gone.
+        ticketId: ticket !== null && !isErasing(ticket) ? h.ticketId : null,
         origin: h.origin,
         placedAt: h.placedAt,
         placedBy: await nameOf(h.placedBy),
