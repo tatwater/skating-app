@@ -30,7 +30,9 @@ import type { ItemRead } from './recordModel';
 
 const ALL: OpensCan = { body: true, people: true, inbox: true };
 const NONE: OpensCan = { body: false, people: false, inbox: false };
-const TZ = 'America/New_York';
+// The fixtures' instants are built in the machine's zone (`recordFixtures.at`), so their days are
+// read in it too: CI runs this suite in several zones, and a fixed one would move them a day.
+const TZ = undefined;
 
 const rows = (item: ItemRead, can: OpensCan = ALL) => opensOf(item, can, NOW, TZ);
 const row = (item: ItemRead, key: string, can: OpensCan = ALL) =>
