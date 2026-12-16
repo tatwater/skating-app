@@ -13,6 +13,7 @@
     "@skating/core": "workspace:*",
     "@skating/run-log": "workspace:*",
     "@types/node": "^26.6.6",
-    "vitest": "^5.1.0"
+    "vitest": "^5.1.0",
+    "yaml": "^2.9.0"
   }
 }

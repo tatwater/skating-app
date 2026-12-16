@@ -10,15 +10,40 @@
  * Vitest project is split into a filter and its negation, so a new package or project lands
  * somewhere rather than nowhere.
  *
+ * And since the long suites run in shards (2026-12-16): a sharded job's matrix lists every shard
+ * from 1 to the N its command divides by — a matrix of `[1, 2, 3]` under `--shard=…/4` would drop
+ * a quarter of the suite and stay green — and the Convex merge expects that many reports and
+ * checks the coverage thresholds over them.
+ *
  * A lint over the workflow's text, not a run of GitHub Actions: the expressions are evaluated here
  * as GitHub would for the few operators they use.
  */
 
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { expect, test } from 'vitest';
+import { parse } from 'yaml';
 
-const CI = readFileSync(resolve(__dirname, '../../../.github/workflows/ci.yml'), 'utf8');
+const REPO = resolve(__dirname, '../../..');
+const CI = readFileSync(resolve(REPO, '.github/workflows/ci.yml'), 'utf8');
+
+/** A job as the YAML parser reads it: the fields these checks look at. */
+type Job = {
+  name?: string;
+  needs?: string | string[];
+  if?: string;
+  'continue-on-error'?: unknown;
+  strategy?: { matrix?: Record<string, unknown> };
+  steps?: {
+    name?: string;
+    run?: string;
+    env?: Record<string, string>;
+    'continue-on-error'?: unknown;
+  }[];
+};
+/** The workflow parsed — the structural checks read this, not the text. */
+const WORKFLOW = parse(CI) as { jobs: Record<string, Job> };
+const JOBS = WORKFLOW.jobs;
 
 /** The workflow-level `concurrency:` block's two values, as written. */
 function concurrency(): { group: string; cancel: string } {
@@ -73,32 +98,72 @@ function jobs(): Map<string, string> {
   return out;
 }
 
+/** A job's `needs:`, parsed: one id or a list, always a list here. */
+function needsOf(id: string): string[] {
+  const needs = JOBS[id]?.needs ?? [];
+  return typeof needs === 'string' ? [needs] : needs;
+}
+
+/** Every `run:` script of a job's steps, joined: the text the script checks read. */
+const scriptsOf = (id: string) =>
+  (JOBS[id]?.steps ?? []).flatMap((s) => (s.run === undefined ? [] : [s.run])).join('\n');
+
 // biome-ignore lint/suspicious/noTemplateCurlyInString: a GitHub Actions expression, not a template
-const SKIP_IF = "if: ${{ !cancelled() && needs.already-tested.outputs.skip != 'true' }}";
+const SKIP_IF = "${{ !cancelled() && needs.already-tested.outputs.skip != 'true' }}";
 const FINAL = 'ci';
+/** The one job that waits on another before it starts: the Convex merge, on the Convex shards. */
+const AFTER: Record<string, string[]> = { 'coverage-convex': ['test-convex'] };
 
 test('every job honors the already-tested skip, the same way', () => {
-  const all = jobs();
-  // A floor: the split parsed (a regex that matched nothing would pass anything).
-  expect(all.size).toBeGreaterThanOrEqual(7);
-  for (const [id, text] of all) {
+  const ids = Object.keys(JOBS);
+  // A floor: the split parsed (a parse that found nothing would pass anything), and the text's
+  // job list is the parser's (the script checks below read the text).
+  expect(ids.length).toBeGreaterThanOrEqual(8);
+  expect([...jobs().keys()]).toEqual(ids);
+  for (const id of ids) {
     if (id === 'already-tested' || id === FINAL) continue;
-    expect(text, id).toMatch(/^ {4}needs: already-tested$/m);
-    expect(text, id).toContain(SKIP_IF);
+    // Nothing else waits: a job that needed another would run after it, not beside it.
+    expect(needsOf(id).sort(), id).toEqual(['already-tested', ...(AFTER[id] ?? [])].sort());
+    expect(JOBS[id]?.if, id).toBe(SKIP_IF);
   }
 });
 
 test('one final check passes only when every other job has, and depends on all of them', () => {
-  const all = jobs();
-  const final = all.get(FINAL) ?? '';
-  expect(final).toMatch(/^ {4}name: CI$/m);
-  expect(final).toMatch(/^ {4}if: \$\{\{ always\(\) \}\}$/m);
-  // The block list under `needs:`, one job id a line.
-  const needs = [
-    ...(/^ {4}needs:\n((?: {6}- [\w-]+\n)+)/m.exec(final)?.[1]?.matchAll(/- ([\w-]+)/g) ?? []),
-  ].map((m) => m[1]);
+  const final = JOBS[FINAL];
+  expect(final?.name).toBe('CI');
+  // biome-ignore lint/suspicious/noTemplateCurlyInString: a GitHub Actions expression, not a template
+  expect(final?.if).toBe('${{ always() }}');
+  const needs = needsOf(FINAL);
   expect(needs.length).toBeGreaterThan(0);
-  expect(needs.sort()).toEqual([...all.keys()].filter((id) => id !== FINAL).sort());
+  expect(needs.sort()).toEqual(
+    Object.keys(JOBS)
+      .filter((id) => id !== FINAL)
+      .sort(),
+  );
+  // Its one rule, pinned: on a run that did not skip, every job it needs but `already-tested` must
+  // be `success`; on a push `already-tested` matched, every one must be `skipped`. Anything else —
+  // a failure, a cancel, a skip for another reason — is red. Weaken any line and this fails.
+  const steps = final?.steps ?? [];
+  expect(steps).toHaveLength(1);
+  expect(steps[0]?.env).toEqual({
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: a GitHub Actions expression, not a template
+    NEEDS: '${{ toJSON(needs) }}',
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: a GitHub Actions expression, not a template
+    SKIP: '${{ needs.already-tested.outputs.skip }}',
+  });
+  expect(steps[0]?.run).toBe(
+    [
+      'want=success',
+      'if [ "$SKIP" = "true" ]; then want=skipped; fi',
+      `bad=$(jq -r --arg want "$want" 'to_entries[] | select(.key != "already-tested") | select(.value.result != $want) | "\\(.key): \\(.value.result)"' <<<"$NEEDS")`,
+      `jq -r 'to_entries[] | "\\(.key): \\(.value.result)"' <<<"$NEEDS"`,
+      'if [ -n "$bad" ]; then',
+      `  echo "::error::Not every job is $want — $(tr '\\n' ' ' <<<"$bad")"`,
+      '  exit 1',
+      'fi',
+      '',
+    ].join('\n'),
+  );
 });
 
 /** Every `turbo run test` the workflow runs: its package filters and the args passed to vitest. */
@@ -111,6 +176,9 @@ function testRuns(): { job: string; filters: string[]; args: string }[] {
     })),
   );
 }
+
+/** The `--project` a run's args name, or '' for none. */
+const projectOf = (args: string) => /(?:^|\s)--project='?([^'\s]+)'?(?=\s|$)/.exec(args)?.[1] ?? '';
 
 test('the test jobs together run every package’s tests — pnpm test, split, with nothing left out', () => {
   const runs = testRuns();
@@ -128,9 +196,7 @@ test('the test jobs together run every package’s tests — pnpm test, split, w
   }
   // A package split across jobs by Vitest project is split exactly in two: a filter and its negation.
   for (const pkg of named) {
-    const projects = runs
-      .filter((r) => r.filters.includes(pkg))
-      .map((r) => /^--project='?([^'\s]+)'?$/.exec(r.args)?.[1] ?? '');
+    const projects = runs.filter((r) => r.filters.includes(pkg)).map((r) => projectOf(r.args));
     if (projects.length === 1) {
       expect(projects, pkg).toEqual(['']);
       continue;
@@ -141,6 +207,128 @@ test('the test jobs together run every package’s tests — pnpm test, split, w
     );
     expect(negative, pkg).toBe(`!${positive}`);
   }
+});
+
+/** A job's `shard:` matrix, parsed, or null when it has none. */
+function shardMatrix(id: string): number[] | null {
+  const shard = JOBS[id]?.strategy?.matrix?.shard;
+  return Array.isArray(shard) ? (shard as number[]) : null;
+}
+
+/** Every shard count a job's commands divide its suite by: the N of each `--shard=…/N` (or `--shard …/N`). */
+const shardCounts = (text: string) =>
+  [...text.matchAll(/--shard[= ](?:\$\{\{[^}]*\}\}|[^\s/])*\/(\d+)/g)].map((m) => Number(m[1]));
+
+/** Every N a job's names and messages say it is split into: `… ${{ matrix.shard }}/N`, `$SHARD/N`. */
+const shardLabels = (text: string) =>
+  [...text.matchAll(/(?:\$\{\{ matrix\.shard \}\}|\$SHARD)\/(\d+)/g)].map((m) => Number(m[1]));
+
+test('a sharded job runs every shard, 1 to the N its command divides by, and only there', () => {
+  const sharded = [...jobs()].filter(([id]) => shardMatrix(id) !== null);
+  // A floor: the four sharded suites parsed (Convex, web units, web stories, the zones).
+  expect(sharded.map(([id]) => id).sort()).toEqual(
+    ['test-convex', 'test-web-stories', 'test-web-units', 'web-time-zones'].sort(),
+  );
+  for (const [id, text] of sharded) {
+    const matrix = shardMatrix(id) as number[];
+    // Every combination runs: an `exclude:` (or an `include:`) would drop or add a leg silently —
+    // `exclude: [{ zone: Etc/GMT+11, shard: 2 }]` is half a zone's tests gone, and CI still green.
+    const keys = Object.keys(JOBS[id]?.strategy?.matrix ?? {});
+    expect(keys, `${id}'s matrix`).not.toContain('exclude');
+    expect(keys, `${id}'s matrix`).not.toContain('include');
+    const counts = shardCounts(text);
+    expect(counts.length, `${id} runs a --shard`).toBeGreaterThan(0);
+    for (const n of [...counts, ...shardLabels(text)]) {
+      expect(matrix, `${id}: …/${n} needs every shard 1–${n}`).toEqual(
+        Array.from({ length: n }, (_, i) => i + 1),
+      );
+    }
+    // The shard comes from the matrix, never a number written into the command.
+    expect(text, id).toMatch(/--shard=(?:\$\{\{ matrix\.shard \}\}|"\$SHARD)\//);
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: a GitHub Actions expression, not a template
+    if (text.includes('$SHARD')) expect(text, id).toContain('SHARD: ${{ matrix.shard }}');
+  }
+  // No job without a shard matrix runs a shard: it would run a part of a suite and nothing the rest.
+  for (const [id, text] of jobs()) {
+    if (shardMatrix(id) === null) expect(shardCounts(text), id).toEqual([]);
+  }
+});
+
+test('the Convex shards’ coverage is checked once, merged: every shard’s report, the whole suite', () => {
+  const all = jobs();
+  const shards = all.get('test-convex') ?? '';
+  const merge = all.get('coverage-convex') ?? '';
+  const n = (shardMatrix('test-convex') ?? []).length;
+  expect(n).toBeGreaterThan(1);
+  // Each shard writes a blob and uploads it; the merge needs the shards and takes every blob.
+  expect(shards).toContain('--reporter=blob');
+  expect(shards).toContain('path: packages/convex/.vitest/blob');
+  expect(needsOf('coverage-convex')).toContain('test-convex');
+  expect(merge).toContain('pattern: convex-blob-*');
+  // It counts N reports, runs the merge with coverage (the thresholds), and matches the files run
+  // to the suite's files.
+  // Each check in its failing form: a count that is not N, and a file list that differs, exit 1
+  // under `set -euo pipefail` — never a warning.
+  const script = scriptsOf('coverage-convex');
+  expect(script.startsWith('set -euo pipefail\n'), 'the merge script fails fast').toBe(true);
+  expect(script).toContain(
+    `if [ "$blobs" -ne ${n} ]; then echo "::error::$blobs of ${n} shard reports"; exit 1; fi\n`,
+  );
+  expect(script).toMatch(/\npnpm exec vitest run --merge-reports --coverage [^\n|;&]*\n/);
+  expect(script).toContain('vitest list --filesOnly');
+  expect(script).toMatch(
+    /\nif ! diff \.vitest\/want\.txt \.vitest\/ran\.txt; then\n {2}echo "::error::[^\n]*"\n {2}exit 1\nfi\n/,
+  );
+  expect(merge).toContain('path: packages/convex/coverage');
+  // The package's config drops the thresholds for a `--shard` run only — never for the merge.
+  const config = readFileSync(resolve(REPO, 'packages/convex/vitest.config.ts'), 'utf8');
+  expect(config).toContain(
+    "const SHARD_RUN = ARGV.some((arg) => arg === '--shard' || arg.startsWith('--shard='));",
+  );
+  expect(config).toMatch(/thresholds: SHARD_RUN\s+\? undefined\s+: \{/);
+});
+
+/** The jobs that test something, and the merge: none of them may pass a failure. */
+const TESTING = [
+  'checks',
+  'test-convex',
+  'coverage-convex',
+  'test-web-units',
+  'test-web-stories',
+  'test-rest',
+  'web-time-zones',
+];
+
+test('no job or step that tests anything can pass a failure: no continue-on-error, no || true', () => {
+  expect(TESTING.filter((id) => JOBS[id] === undefined)).toEqual([]);
+  // `continue-on-error` anywhere: on a job, its failure reads as success to `CI`; on a step, the job
+  // goes on green.
+  for (const [id, job] of Object.entries(JOBS)) {
+    expect(job['continue-on-error'], id).toBeUndefined();
+    for (const step of job.steps ?? []) {
+      expect(step['continue-on-error'], `${id}: ${step.name ?? step.run}`).toBeUndefined();
+    }
+  }
+  // A command whose failure is swallowed: `|| true`, `|| :`, `|| echo …`, `|| exit 0`, `; true`,
+  // `set +e`. (`already-tested` alone may: any doubt there runs everything.)
+  const SWALLOW = /\|\|\s*(?:true|:|echo\b|exit 0)|;\s*true\b|\bset\s+\+e\b/;
+  for (const id of TESTING) {
+    for (const line of scriptsOf(id).split('\n')) {
+      expect(SWALLOW.test(line), `${id}: ${line.trim()}`).toBe(false);
+    }
+  }
+});
+
+test('the Convex suite’s slowest-first list names files that are still there, each once', () => {
+  const list = JSON.parse(
+    readFileSync(resolve(REPO, 'packages/convex/test/slowestFirst.json'), 'utf8'),
+  ) as string[];
+  expect(list.length).toBeGreaterThan(0);
+  expect(new Set(list).size).toBe(list.length);
+  const gone = list.filter((f) => !existsSync(resolve(REPO, 'packages/convex', f)));
+  expect(gone, 'a renamed or deleted file: update packages/convex/test/slowestFirst.json').toEqual(
+    [],
+  );
 });
 
 test('Chromium is installed only where the stories run', () => {
@@ -154,7 +342,7 @@ test('the web unit projects run again in three zones: 1 AM local, and both ends 
   expect(zones).toMatch(/^ {8}zone: \["1 AM local", Etc\/GMT-14, Etc\/GMT\+11\]$/m);
   expect(zones).toContain('if [ "$ZONE" = "1 AM local" ]; then');
   expect(zones).toContain(
-    `TZ="$ZONE" pnpm --filter @skating/web exec vitest run --project 'unit*'`,
+    `TZ="$ZONE" pnpm --filter @skating/web exec vitest run --project 'unit*' --shard="$SHARD/`,
   );
 });
 

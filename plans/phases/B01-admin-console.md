@@ -7155,7 +7155,8 @@ gets its part of what is then left: a track shares among its samples' 0.01° cel
 bathymetry loaders among their batch's lakes, the access loader among its lots or put-ins. A bay is capped
 at 2,048 ranges and 4,096 rows (one lookup a transaction; a 0.1° bay's box is 273 columns). Bytes are
 guarded transaction-wide: a wave of body reads is no wider than the bytes left allow at Convex's 1 MiB a
-document. `geoNearDense.test.ts` holds it at the review's density and through a track's 24 lookups.
+document. `geoNearDenseBox.test.ts` holds it at the review's density and `geoNearDenseTrack.test.ts`
+through a track's 24 lookups.
 
 **Right body or none** (the second review: with the first ceiling, 128 ranges a lookup read coarse rungs
 first and each rung's columns west to east, so a coord in an 80 m pond with 70 ponds to its west resolved

@@ -1,4 +1,7 @@
+import { readFileSync } from 'node:fs';
+import { relative } from 'node:path';
 import { defineConfig, type Plugin } from 'vitest/config';
+import { BaseSequencer, type TestSpecification } from 'vitest/node';
 
 /**
  * **The harness enforces the real backend's limits** (PR #170). Two rewrites of the inlined
@@ -483,9 +486,60 @@ ${rangeKey}`,
   };
 }
 
+/**
+ * **CI runs this suite in shards** (`.github/workflows/ci.yml`: `test · Convex` is `vitest run
+ * --shard=i/N --reporter=blob` on N runners, then `coverage · Convex` merges their blobs with
+ * `vitest run --merge-reports --coverage`). Two things here exist for that.
+ *
+ * - **A shard checks no coverage thresholds.** It holds a part of the suite, so it covers a part of
+ *   the package and would fail them; its coverage rides in its blob, and the merge — every shard's
+ *   coverage, the whole package — checks the thresholds below. Only a `--shard` run drops them: a
+ *   plain `vitest run --coverage` (`pnpm test`) and the merge both keep them.
+ * - **The slowest files start first** ({@link SlowestFirst}).
+ */
+// Convex's types declare `process` as `{ env }` alone (its functions see nothing else); this file
+// runs in Node, where the command line is there.
+const ARGV = (process as unknown as { argv: readonly string[] }).argv;
+const SHARD_RUN = ARGV.some((arg) => arg === '--shard' || arg.startsWith('--shard='));
+/** Asked to shuffle: Vitest's own sequencer, not {@link SlowestFirst}'s fixed order. */
+const SHUFFLE = ARGV.some((arg) => arg.startsWith('--sequence.shuffle'));
+
+/**
+ * The suite's slowest files, slowest first, as measured on CI's runner
+ * (`test/slowestFirst.json`; `packages/guards`' `ciWorkflow.test.ts` checks each still exists).
+ */
+const SLOWEST_FIRST: readonly string[] = JSON.parse(
+  readFileSync(new URL('./test/slowestFirst.json', import.meta.url), 'utf8'),
+);
+
+/**
+ * **The slowest files start first.** With no timings cached from an earlier run — every CI run —
+ * Vitest starts the largest files first, and a file that is small but slow (`geoNearDenseBox`,
+ * minutes on the runner) can start last and finish alone, minutes after the rest. A file in
+ * {@link SLOWEST_FIRST} starts in that order, ahead of everything else, which keeps Vitest's own
+ * order. Only the order: which shard runs a file is still Vitest's own `--shard` split (this class
+ * inherits it), so a stale list costs time, never a file. A run asked to shuffle
+ * (`--sequence.shuffle…`) gets Vitest's own sequencer, so an order-dependent test can still show.
+ */
+class SlowestFirst extends BaseSequencer {
+  override async sort(files: TestSpecification[]): Promise<TestSpecification[]> {
+    const sorted = await super.sort(files);
+    const rank = (spec: TestSpecification) => {
+      const at = SLOWEST_FIRST.indexOf(relative(spec.project.config.root, spec.moduleId));
+      return at === -1 ? SLOWEST_FIRST.length : at;
+    };
+    // A stable sort: the files the list doesn't name keep Vitest's order among themselves.
+    return sorted
+      .map((spec, i) => ({ spec, i, rank: rank(spec) }))
+      .sort((a, b) => a.rank - b.rank || a.i - b.i)
+      .map(({ spec }) => spec);
+  }
+}
+
 export default defineConfig({
   plugins: [singlePaginatePerMutation(), realBackendCounts()],
   test: {
+    sequence: SHUFFLE ? {} : { sequencer: SlowestFirst },
     /**
      * 20s, not vitest's 5s default.
      *
@@ -514,7 +568,8 @@ export default defineConfig({
     setupFiles: ['./test.setup.ts'],
     coverage: {
       provider: 'v8',
-      reporter: ['text', 'html', 'lcov'],
+      // A shard's report is a part of the package's: a one-line summary, no files (see SHARD_RUN).
+      reporter: SHARD_RUN ? ['text-summary'] : ['text', 'html', 'lcov'],
       include: ['convex/**/*.ts'],
       // Generated code and tests aren't our logic; schema/enums/validators are pure
       // data exercised on import.
@@ -532,12 +587,16 @@ export default defineConfig({
       // and the same 1,792 tests measured 86.36% before and 81.88% after. Set at the measurement,
       // not below it — a ratchet (D40) leaves no slack for a real loss to hide in. The climb back
       // to 85 is a register row in `07-roadmap.md`.
-      thresholds: {
-        lines: 90,
-        functions: 90,
-        branches: 81.8,
-        statements: 90,
-      },
+      //
+      // Checked by a whole run and by CI's merge of its shards, never by one shard (SHARD_RUN).
+      thresholds: SHARD_RUN
+        ? undefined
+        : {
+            lines: 90,
+            functions: 90,
+            branches: 81.8,
+            statements: 90,
+          },
     },
   },
 });
