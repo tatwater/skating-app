@@ -20,23 +20,32 @@
  * - A continuation carries the run's clock (`now`, so its cutoff and every hold are read at one
  *   instant), the page it is on, and its tick (D376: its counts go to that tick's run).
  *
- * **Before the July work, every run finishes an admin's Erase that stopped part-way** (B06,
- * {@link strayPass}): a conversation an Erase marked (`erasingAt`, the press's time) is hidden from
- * every list and takes no mail, so one whose passes died (a pass that kept failing, a deploy that
- * changed their arguments) would sit hidden for good. Each run erases every ticket still marked an
- * hour after its press — long past when a working chain is done — through the same shared erase,
- * counted as `finished` and logged. The tickets only: a stopped address press's ledger rows that never
- * became a ticket are left to the ledger's own 30-day purge (`purge support email ledger`), and the
- * address's tickets its passes never reached were never marked, so they were never hidden — they
- * stay ordinary conversations a new press takes.
+ * **Every run also finishes an admin's Erase that stopped part-way** (B06, {@link strayPass}): a
+ * conversation an Erase marked (`erasingAt`, the press's time) is hidden from every list and takes no
+ * mail, so one whose passes died (a pass that kept failing, a deploy that changed their arguments)
+ * would sit hidden for good. Each run erases every ticket still marked an hour after its press — long
+ * past when a working chain is done — through the same shared erase, counted as `finished` and
+ * logged. The tickets only: a stopped address press's ledger rows that never became a ticket are left
+ * to the ledger's own 30-day purge (`purge support email ledger`), and the address's tickets its
+ * passes never reached were never marked, so they were never hidden — they stay ordinary
+ * conversations a new press takes.
+ *
+ * **The two never share an execution's fate.** The tick looks for a stopped erase with one index
+ * read and, when there is one, schedules {@link strays}, a chain of its own; the July pass runs in the
+ * tick either way. Each stray pass runs its page as a nested transaction (`retentionChain`'s shape):
+ * a page that throws is rolled back alone, and the tick's run is marked failed with the reason
+ * ({@link strayFailedReason}) — Health reads it *retrying* and the runs pane shows why — while the
+ * July work, already done or in its own continuations, goes on. The next day's tick tries the strays
+ * again. A stray that fails every time holds back the strays behind it (oldest press first), never the
+ * July work.
  */
 
 import { cronReportOf, RETENTION_COUNTS, supportClearCutoff } from '@skating/core';
 import { v } from 'convex/values';
 import { internal } from './_generated/api';
-import type { Doc } from './_generated/dataModel';
+import type { Doc, Id } from './_generated/dataModel';
 import { internalMutation, type MutationCtx } from './_generated/server';
-import { addToTickRun } from './cronRuns';
+import { addToTickRun, errorText, nestedLimits } from './cronRuns';
 import { DOC_MAX } from './lib/readBudget';
 import { APPEAL_PROFILE_READS, isAppeal } from './lib/supportAppeal';
 import {
@@ -47,6 +56,7 @@ import {
   type TicketErase,
   ticketErase,
 } from './lib/supportThread';
+import { settleCutOffPass } from './retentionChain';
 
 /** The cron's name (core's `RETENTION_JOBS`). */
 export const CLEAR_SUPPORT_JOB = 'clear old support conversations';
@@ -158,58 +168,135 @@ export async function clearPass(
   };
 }
 
-/** The two stages of one run: the Erases that stopped part-way first, then the July clear. */
-const STAGE = v.union(v.literal('strays'), v.literal('july'));
+/** The stray page, in one object a test can spy on (as `retentionChain`'s `chainPages`). */
+export const strayPages = { strayPass };
+
+/** The stray page as its own mutation: what each {@link strays} pass runs as its nested transaction. */
+export const strayPage = internalMutation({
+  args: { now: v.number() },
+  handler: (ctx, { now }): Promise<{ finished: number; more: boolean }> =>
+    strayPages.strayPass(ctx, now),
+});
 
 /**
- * **The cron, and each continuation** (core's `RETENTION_COUNTS`: `erased`, `held`, `finished`,
- * `passes`). The tick starts with the Erases that stopped part-way ({@link strayPass}); with none, its
- * July pass runs in the same execution, and otherwise the next stage is a continuation. The tick
- * reports its own pass; a continuation adds its pass to the tick's run. While a pass leaves work, the
- * next is scheduled with the same clock.
+ * Why a run is marked failed when a stray pass threw: its message's first line only (a nested call's
+ * error on a deployment carries `Uncaught Error: …` and a stack naming a file), never a path.
  */
+export function strayFailedReason(error: unknown): string {
+  const first =
+    errorText(error)
+      .split('\n')[0]
+      ?.replace(/^Uncaught \w*Error: /, '') ?? '';
+  return `Finishing an erase that stopped part-way failed and was rolled back; the next run tries again: ${first}`;
+}
+
+/** The log line a run that finished stopped erases writes: a count, no address and no words. */
+export function strayFinishedLog(finished: number): string {
+  return `clearSupport: finished ${finished} support conversation(s) whose Erase stopped part-way`;
+}
+
+/** Whether any ticket is still marked past the stray grace at `now`: one index read. */
+async function anyStray(ctx: MutationCtx, now: number): Promise<boolean> {
+  const first = await ctx.db
+    .query('supportTickets')
+    .withIndex('by_erasing_at', (q) =>
+      q.gte('erasingAt', 0).lt('erasingAt', now - ERASE_STRAY_AFTER_MS),
+    )
+    .first();
+  return first !== null;
+}
+
+/**
+ * **One pass over the stopped erases**, scheduled by the tick (and by each pass while strays are
+ * left): {@link strayPass} through a nested `ctx.runMutation` under `cronRuns.nestedLimits`, so a
+ * throw rolls back that page alone and is caught here. A throw marks the tick's run failed with
+ * {@link strayFailedReason} and ends the chain (the next day's tick is the retry); a page that
+ * finished something logs it; its `finished` and `passes` go to the tick's run, and the run keeps
+ * the pass it still owes (`cronRuns.pendingPass`) so one that dies outside this catch is closed cut
+ * off by the next tick (`retentionChain.settleCutOffPass`).
+ */
+export const strays = internalMutation({
+  args: { now: v.number(), tickAt: v.number(), pass: v.number() },
+  returns: v.null(),
+  handler: async (ctx, { now, tickAt, pass }): Promise<null> => {
+    let page: { finished: number; more: boolean };
+    try {
+      page = (await ctx.runMutation(
+        internal.supportClear.strayPage,
+        { now },
+        { transactionLimits: await nestedLimits(ctx) },
+      )) as { finished: number; more: boolean };
+    } catch (err) {
+      console.error(`clearSupport: stray pass ${pass} threw; the strays wait for the next run`);
+      await addToTickRun(
+        ctx,
+        CLEAR_SUPPORT_JOB,
+        tickAt,
+        { passes: 1 },
+        { failure: strayFailedReason(err), pendingPass: null },
+      );
+      return null;
+    }
+    // The house way of saying a run caught something that should have finished on its own: the
+    // count on the run (`finished`), and a line in the logs.
+    if (page.finished > 0) console.warn(strayFinishedLog(page.finished));
+    const next = page.more
+      ? await ctx.scheduler.runAfter(0, internal.supportClear.strays, {
+          now,
+          tickAt,
+          pass: pass + 1,
+        })
+      : null;
+    await addToTickRun(
+      ctx,
+      CLEAR_SUPPORT_JOB,
+      tickAt,
+      { finished: page.finished, passes: 1 },
+      { pendingPass: next },
+    );
+    return null;
+  },
+});
+
+/**
+ * **The cron, and each July continuation** (core's `RETENTION_COUNTS`: `erased`, `held`,
+ * `finished`, `passes`). The tick closes a stray pass the last run still owed that died
+ * (`settleCutOffPass`), schedules {@link strays} when a stopped erase is waiting, and runs its July
+ * pass inline whatever the strays do. The tick reports its own pass, keeping the stray pass it owes;
+ * a continuation adds its pass to the tick's run. While a July pass leaves work, the next is
+ * scheduled with the same clock.
+ */
+/** What one July pass reports: its counts, whether it left work, the cutoff, and the tick's report. */
+type ClearResult = {
+  erased: number;
+  held: number;
+  finished: number;
+  truncated: boolean;
+  cutoff: number;
+  cronReport?: ReturnType<typeof cronReportOf>;
+};
+
 export const clear = internalMutation({
   args: {
     now: v.optional(v.number()),
     cursor: v.optional(v.union(v.string(), v.null())),
     /** A continuation's tick clock (D376): its counts go to that tick's run. Absent on the tick. */
     tickAt: v.optional(v.number()),
-    /** Which stage a continuation runs; the tick starts with `strays`. */
-    stage: v.optional(STAGE),
   },
-  handler: async (ctx, args) => {
+  handler: async (ctx, args): Promise<ClearResult> => {
     const now = args.now ?? Date.now();
     const tickAt = args.tickAt ?? Date.now();
     const cutoff = supportClearCutoff(now);
-    const report = async (
-      counts: { erased: number; held: number; finished: number },
-      more: boolean,
-    ) => {
-      const result = { ...counts, truncated: more, cutoff };
-      if (args.tickAt !== undefined) {
-        await addToTickRun(ctx, CLEAR_SUPPORT_JOB, tickAt, { ...counts, passes: 1 });
-        return result;
-      }
-      return { ...result, cronReport: cronReportOf(RETENTION_COUNTS[CLEAR_SUPPORT_JOB], counts) };
-    };
-    if ((args.stage ?? 'strays') === 'strays') {
-      const strays = await strayPass(ctx, now);
-      if (strays.finished > 0) {
-        // The house way of saying a run caught something that should have finished on its own: the
-        // count on the run (`finished`), and a line in the logs. No address and no words.
-        console.warn(
-          `clearSupport: finished ${strays.finished} support conversation(s) whose Erase stopped part-way`,
-        );
-      }
-      if (strays.more || strays.finished > 0) {
-        // This pass spent its budget: the rest (or the July work) in the next execution.
-        await ctx.scheduler.runAfter(0, internal.supportClear.clear, {
+    const tick = args.tickAt === undefined;
+    let owed: Id<'_scheduled_functions'> | null = null;
+    if (tick) {
+      await settleCutOffPass(ctx, CLEAR_SUPPORT_JOB);
+      if (await anyStray(ctx, now)) {
+        owed = await ctx.scheduler.runAfter(0, internal.supportClear.strays, {
           now,
-          cursor: null,
           tickAt,
-          stage: strays.more ? 'strays' : 'july',
+          pass: 1,
         });
-        return report({ erased: 0, held: 0, finished: strays.finished }, true);
       }
     }
     const pass = await clearPass(ctx, { now, cursor: args.cursor ?? null });
@@ -218,9 +305,21 @@ export const clear = internalMutation({
         now,
         cursor: pass.next,
         tickAt,
-        stage: 'july',
       });
     }
-    return report({ erased: pass.erased, held: pass.held, finished: 0 }, pass.more);
+    const counts = { erased: pass.erased, held: pass.held, finished: 0 };
+    const result = { ...counts, truncated: pass.more, cutoff };
+    if (!tick) {
+      await addToTickRun(ctx, CLEAR_SUPPORT_JOB, tickAt, { ...counts, passes: 1 });
+      return result;
+    }
+    return {
+      ...result,
+      cronReport: cronReportOf(
+        RETENTION_COUNTS[CLEAR_SUPPORT_JOB],
+        counts,
+        owed !== null ? { pendingPass: owed } : {},
+      ),
+    };
   },
 });

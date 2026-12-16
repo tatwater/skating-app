@@ -17,7 +17,15 @@ import { countKept, imageTotals } from './lib/emailImageTotals';
 import { fileMember, ticketSource } from './lib/inboxItems';
 import { appealsBudget, readWaitingAppeals } from './lib/peopleFigures';
 import schema from './schema';
-import { CLEAR_PAGE, CLEAR_SUPPORT_JOB, clearPass } from './supportClear';
+import * as clearModule from './supportClear';
+import {
+  CLEAR_PAGE,
+  CLEAR_ROWS,
+  CLEAR_SUPPORT_JOB,
+  clearPass,
+  strayFailedReason,
+  strayFinishedLog,
+} from './supportClear';
 
 const modules = import.meta.glob('./**/*.*s');
 type T = ReturnType<typeof convexTest>;
@@ -81,6 +89,15 @@ async function ticket(
     await fileMember(ctx, ticketSource(id), { now: (resolvedAt ?? OLD) - DAY });
     return id;
   });
+}
+
+/** The clear's runs, oldest first. */
+async function clearRuns(t: T) {
+  return t.run(async (ctx) =>
+    (await ctx.db.query('cronRuns').collect())
+      .filter((r) => r.job === CLEAR_SUPPORT_JOB)
+      .sort((a, b) => a.startedAt - b.startedAt),
+  );
 }
 
 /** An emailed answer with `kept` images on it, each a real file counted in the lane's totals. */
@@ -390,7 +407,7 @@ describe('the July clear of support conversations (D434)', () => {
     expect((await left(t)).tickets).toEqual([id]);
   });
 
-  test('an Erase that stopped part-way is finished first, then the July work follows in a continuation', async () => {
+  test('an Erase that stopped part-way is finished by its own chain beside the July work', async () => {
     vi.useFakeTimers();
     try {
       const t = convexTest(schema, modules);
@@ -416,23 +433,172 @@ describe('the July clear of support conversations (D434)', () => {
           erasingAt: JULY - 60_000,
         }),
       );
-      const old = await ticket(t, OLD);
+      // Due for July: the tick's own pass takes it.
+      await ticket(t, OLD);
       const open = await ticket(t, null);
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
       const tick = await t.mutation(internal.supportClear.clear, { now: JULY });
-      expect(tick).toMatchObject({ finished: 1, erased: 0, truncated: true });
-      expect((await left(t)).tickets.sort()).toEqual([running, old, open].sort());
+      // The July pass ran in the tick; the stray waits for its own pass, which the tick's run owes.
+      expect(tick).toMatchObject({ erased: 1, finished: 0, truncated: false });
+      expect(tick.cronReport?.pendingPass).toBeDefined();
+      expect((await left(t)).tickets.sort()).toEqual([stray, running, open].sort());
       await t.finishAllScheduledFunctions(vi.runAllTimers);
+      expect(warn).toHaveBeenCalledWith(strayFinishedLog(1));
+      warn.mockRestore();
       const end = await left(t);
       expect(end.tickets.sort()).toEqual([running, open].sort());
       expect(end).toMatchObject({ messages: 0, ledger: 0, files: 0, members: [open] });
       expect(end.totals).toEqual({ bytes: 0, count: 0 });
-      // The continuation's July pass went to the tick's run.
-      const runs = await t.run(async (ctx) =>
-        (await ctx.db.query('cronRuns').collect()).filter((r) => r.job === CLEAR_SUPPORT_JOB),
+      // The stray pass went to the tick's run (opened here: no dispatcher in this test).
+      const runs = await clearRuns(t);
+      expect(runs.map((r) => r.counts)).toEqual([{ finished: 1, passes: 1 }]);
+      expect(runs[0]?.pendingPass).toBeUndefined();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  test('a stray whose erase always throws never blocks the July work, is recorded failed, and is tried again the next day', async () => {
+    vi.useFakeTimers();
+    try {
+      const t = convexTest(schema, modules);
+      const stray = await t.run((ctx) =>
+        ctx.db.insert('supportTickets', {
+          category: 'bug',
+          body: 'Please erase this',
+          status: 'open',
+          createdAt: JULY - DAY,
+          erasingAt: JULY - 2 * 60 * 60 * 1000,
+        }),
       );
-      expect(runs.map((r) => r.counts)).toEqual([
-        expect.objectContaining({ erased: 1, finished: 0, passes: 1 }),
+      const due = await ticket(t, OLD);
+      const open = await ticket(t, null);
+      const poisoned = vi
+        .spyOn(clearModule.strayPages, 'strayPass')
+        .mockRejectedValue(new Error('This stray cannot be erased'));
+      const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+      try {
+        vi.setSystemTime(JULY);
+        const tick = await t.mutation(internal.supportClear.clear, { now: JULY });
+        expect(tick).toMatchObject({ erased: 1, truncated: false });
+        await t.finishAllScheduledFunctions(vi.runAllTimers);
+        expect(poisoned).toHaveBeenCalledTimes(1);
+      } finally {
+        poisoned.mockRestore();
+        error.mockRestore();
+      }
+      // The July ticket went; the stray still stands, marked, and the run says why it failed.
+      const afterFirst = (await left(t)).tickets;
+      expect(afterFirst).not.toContain(due);
+      expect(afterFirst.sort()).toEqual([stray, open].sort());
+      const [failed] = await clearRuns(t);
+      expect(failed).toMatchObject({
+        outcome: 'failed',
+        counts: { passes: 1 },
+        error: strayFailedReason(new Error('This stray cannot be erased')),
+      });
+      expect(failed?.error).toBe(
+        'Finishing an erase that stopped part-way failed and was rolled back; the next run tries again: This stray cannot be erased',
+      );
+      expect(failed?.pendingPass).toBeUndefined();
+      // The next day's run tries the stray again, and, the fault gone, finishes it.
+      vi.setSystemTime(JULY + DAY);
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      await t.mutation(internal.supportClear.clear, { now: JULY + DAY });
+      await t.finishAllScheduledFunctions(vi.runAllTimers);
+      warn.mockRestore();
+      expect((await left(t)).tickets).toEqual([open]);
+      const runs = await clearRuns(t);
+      expect(runs.map((r) => [r.outcome, r.counts])).toEqual([
+        ['failed', { passes: 1 }],
+        ['ok', { finished: 1, passes: 1 }],
       ]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  test('a stray past one pass is finished by the next stray pass', async () => {
+    vi.useFakeTimers();
+    try {
+      const t = convexTest(schema, modules);
+      const stray = await t.run((ctx) =>
+        ctx.db.insert('supportTickets', {
+          category: 'bug',
+          body: 'Please erase this',
+          status: 'open',
+          createdAt: JULY - DAY,
+          erasingAt: JULY - 2 * 60 * 60 * 1000,
+        }),
+      );
+      await t.run(async (ctx) => {
+        for (let i = 0; i < CLEAR_ROWS + 20; i++) {
+          await ctx.db.insert('supportMessages', {
+            ticketId: stray,
+            kind: 'inbound',
+            body: 'More',
+            createdAt: JULY - DAY + i,
+            fromEmail: 'sam@example.test',
+          });
+        }
+      });
+      vi.setSystemTime(JULY);
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      const passes = vi.spyOn(clearModule.strayPages, 'strayPass');
+      try {
+        await t.mutation(internal.supportClear.clear, { now: JULY });
+        await t.finishAllScheduledFunctions(vi.runAllTimers);
+        // Each pass's read budget holds a few dozen messages: several passes, chained.
+        expect(passes.mock.calls.length).toBeGreaterThan(1);
+      } finally {
+        passes.mockRestore();
+        warn.mockRestore();
+      }
+      expect(await left(t)).toMatchObject({ tickets: [], messages: 0 });
+      // The passes that finished no ticket opened no run here (no dispatcher in this test); the
+      // last, which did, opened it.
+      expect((await clearRuns(t)).map((r) => r.counts)).toEqual([{ finished: 1, passes: 1 }]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  test('a stray pass that died outside its catch is closed cut off by the next tick', async () => {
+    vi.useFakeTimers();
+    try {
+      const t = convexTest(schema, modules);
+      await t.run((ctx) =>
+        ctx.db.insert('supportTickets', {
+          category: 'bug',
+          body: 'Please erase this',
+          status: 'open',
+          createdAt: JULY - DAY,
+          erasingAt: JULY - 2 * 60 * 60 * 1000,
+        }),
+      );
+      vi.setSystemTime(JULY);
+      const tick = await t.mutation(internal.supportClear.clear, { now: JULY });
+      const owed = tick.cronReport?.pendingPass as Id<'_scheduled_functions'>;
+      // The dispatcher's run keeps the owed pass; the pass is then lost (canceled here).
+      await t.run(async (ctx) => {
+        await ctx.db.insert('cronRuns', {
+          job: CLEAR_SUPPORT_JOB,
+          startedAt: JULY,
+          finishedAt: JULY,
+          outcome: 'ok',
+          trigger: 'cron',
+          pendingPass: owed,
+          keepUntil: JULY + 30 * DAY,
+        });
+        await ctx.scheduler.cancel(owed);
+      });
+      const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+      vi.setSystemTime(JULY + DAY);
+      await t.mutation(internal.supportClear.clear, { now: JULY + DAY });
+      error.mockRestore();
+      const [cut] = await clearRuns(t);
+      expect(cut).toMatchObject({ outcome: 'killed' });
+      expect(cut?.pendingPass).toBeUndefined();
     } finally {
       vi.useRealTimers();
     }

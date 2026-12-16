@@ -826,16 +826,16 @@ describe('an admin’s Erase of a support conversation', () => {
     vi.setSystemTime((pressed.erasingAt as number) + ERASE_STRAY_AFTER_MS + 1);
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const tick = await w.t.mutation(internal.supportClear.clear, {});
+    // The tick's own July pass finishes nothing; its stray chain reports to the tick's run.
+    expect(tick.cronReport?.pendingPass).toBeDefined();
     await w.drain();
     const run = await w.t.run(async (ctx) =>
       (await ctx.db.query('cronRuns').collect()).filter((r) => r.job === CLEAR_SUPPORT_JOB),
     );
-    const finished =
-      ('cronReport' in tick ? (tick.cronReport.counts?.finished ?? 0) : 0) +
-      run.reduce(
-        (n, r) => n + ((r.counts as Record<string, number> | undefined)?.finished ?? 0),
-        0,
-      );
+    const finished = run.reduce(
+      (n, r) => n + ((r.counts as Record<string, number> | undefined)?.finished ?? 0),
+      0,
+    );
     expect(finished).toBe(2);
     expect(warn).toHaveBeenCalledWith(expect.stringContaining('whose Erase stopped part-way'));
     warn.mockRestore();
