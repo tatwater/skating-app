@@ -47,8 +47,7 @@ describe('the support-email notice', () => {
       'utf8',
     );
     expect(you).toMatch(/explainer=\{NOTIFICATION_PREF_SUBLINES\[key\]\}/);
-    // A key a profile doesn't hold yet reads as off, as the server's gate does.
-    expect(you).toMatch(/value=\{prefs\[key\] === true\}/);
+    expect(you).toMatch(/value=\{prefs\[key\]\}/);
     expect(you).toMatch(/setPrefs\(\{ prefs: \{ \[key\]: v \} \}\)/);
   });
 });

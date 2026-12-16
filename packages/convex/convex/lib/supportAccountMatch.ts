@@ -100,8 +100,7 @@ export async function accountForEmail(
 /**
  * **Tell the account an email arrived** (D432), from the mutation that files a new emailed ticket.
  * One in-app notice of `support_email_received` when, and only when, the sender check passed, the
- * address is on exactly one account, and that account has the type's toggle on (absent reads as off
- * until the rollout's backfill has written it, as every pref's gate does). A suspended account gets
+ * address is on exactly one account, and that account has the type's toggle on. A suspended account gets
  * it — they can sign in; a banned one is not special-cased. A fake seeded person never does (D287).
  *
  * The notice holds nothing of the email — not its words, its subject, its sender, the check's result
@@ -116,7 +115,7 @@ export async function notifyEmailArrived(
   if (emailAuth !== 'pass') return false;
   const profile = await soleHolder(ctx, fromEmail);
   if (profile === null || isSeedProfile(profile)) return false;
-  if (profile.notificationPrefs.supportEmailReceived !== true) return false;
+  if (!profile.notificationPrefs.supportEmailReceived) return false;
   await ctx.db.insert('notifications', {
     userId: profile._id,
     type: 'support_email_received',

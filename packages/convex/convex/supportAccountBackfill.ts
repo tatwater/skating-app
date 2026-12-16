@@ -1,14 +1,16 @@
 /**
- * **The support match's rollout on `profiles`** (B06, D430, D432): widen → deploy → backfill. Two
- * fields landed optional, and this writes both on every row that lacks them:
+ * **The support match's rollout on `profiles`** (B06, D430, D432): widen → deploy → backfill. It
+ * keys every row's mirrored address: `emailKey`, the address's match key
+ * (`lib/profileEmail.profileEmailKeyOf`), set where it is missing or wrong and cleared where the row
+ * holds no plausible address. The key stays optional for good (most rows have no address), so there
+ * is no narrow of it; the module stays as its record, and {@link countUnfinished} is the check a
+ * deployment can still run.
  *
- * - `emailKey`, the mirrored address's match key (`lib/profileEmail.profileEmailKeyOf`), set where it
- *   is missing or wrong and cleared where the row holds no plausible address. It stays optional for
- *   good (most rows have no address), so there is no narrow.
- * - `notificationPrefs.supportEmailReceived`, the new type's toggle, filled with its default (on)
- *   where absent — and off for the dev seed's fake people (`isSeedProfile`), whose every toggle is
- *   off (D287; the seed's own `prefsDrifted` reads any other value as drift). Once {@link countUnfinished} reads zero on a deployment, the key narrows back to
- *   required, as `moderatorDecision` did.
+ * It also filled `notificationPrefs.supportEmailReceived`, the new type's toggle, while that landed
+ * optional. That half is gone: the toggle narrowed back to required (B06-7c), as `moderatorDecision`
+ * did, so the schema itself now refuses a row without it, and a deployment's schema push fails while
+ * one remains. So a deployment still holding such a row reaches `unfinished: 0` on the build it already
+ * runs, the one with both halves, before it takes this one.
  *
  * - **Paged and bounded:** one `paginate` a transaction, at most {@link PAGE_ROWS} rows and at most
  *   {@link PAGE_BYTES} of them as they really weigh (`maximumBytesRead`: a profile may weigh up to the
@@ -33,10 +35,8 @@ import { getDocumentSize, type Infer, v } from 'convex/values';
 import { internal } from './_generated/api';
 import type { Doc } from './_generated/dataModel';
 import { internalAction, internalMutation, internalQuery } from './_generated/server';
-import { NOTIFICATION_PREF_DEFAULTS } from './lib/enums';
 import { profileEmailKeyOf } from './lib/profileEmail';
 import { DOC_MAX } from './lib/readBudget';
-import { isSeedProfile } from './lib/seedPeople';
 
 /** Rows one page reads at most — and so patches at most. */
 export const PAGE_ROWS = 256;
@@ -55,23 +55,10 @@ const clampPage = (n: number | undefined) =>
   Math.min(Math.max(Math.floor(n ?? PAGE_ROWS), 1), PAGE_ROWS);
 
 /** The patch a row needs to be finished, or `null` when it is already right. */
-export function backfillPatch(
-  profile: Doc<'profiles'>,
-): Partial<Pick<Doc<'profiles'>, 'emailKey' | 'notificationPrefs'>> | null {
-  const patch: Partial<Pick<Doc<'profiles'>, 'emailKey' | 'notificationPrefs'>> = {};
+export function backfillPatch(profile: Doc<'profiles'>): Pick<Doc<'profiles'>, 'emailKey'> | null {
   const key = profileEmailKeyOf(profile.email);
   // A key missing, stale, or present where none belongs (an empty string included).
-  if (profile.emailKey !== key) patch.emailKey = key;
-  if (profile.notificationPrefs.supportEmailReceived === undefined) {
-    patch.notificationPrefs = {
-      ...profile.notificationPrefs,
-      // A fake person is never told anything (D287): off, as the seed writes every toggle.
-      supportEmailReceived: isSeedProfile(profile)
-        ? false
-        : NOTIFICATION_PREF_DEFAULTS.supportEmailReceived,
-    };
-  }
-  return Object.keys(patch).length > 0 ? patch : null;
+  return profile.emailKey !== key ? { emailKey: key } : null;
 }
 
 /**
@@ -103,7 +90,6 @@ const totalsValidator = v.object({
   scanned: v.number(),
   keyed: v.number(),
   cleared: v.number(),
-  prefsFilled: v.number(),
   oversize: v.number(),
 });
 type Totals = Infer<typeof totalsValidator>;
@@ -112,7 +98,6 @@ const NO_TOTALS: Totals = {
   scanned: 0,
   keyed: 0,
   cleared: 0,
-  prefsFilled: 0,
   oversize: 0,
 };
 
@@ -147,11 +132,8 @@ export const backfill = internalMutation({
       }
       await ctx.db.patch(profile._id, patch);
       written += size;
-      if ('emailKey' in patch) {
-        if (patch.emailKey === undefined) run.cleared++;
-        else run.keyed++;
-      }
-      if (patch.notificationPrefs !== undefined) run.prefsFilled++;
+      if (patch.emailKey === undefined) run.cleared++;
+      else run.keyed++;
     }
     if (!page.isDone) {
       const wait = Math.ceil((written / WRITE_BYTES_PER_SECOND) * 1000);
@@ -163,7 +145,7 @@ export const backfill = internalMutation({
     } else {
       // Numbers only: never an address, a name or an id.
       console.log(
-        `supportAccountBackfill: done — ${run.pages} pages, ${run.scanned} profiles, ${run.keyed} keyed, ${run.cleared} keys cleared, ${run.prefsFilled} prefs filled, ${run.oversize} too large to patch`,
+        `supportAccountBackfill: done — ${run.pages} pages, ${run.scanned} profiles, ${run.keyed} keyed, ${run.cleared} keys cleared, ${run.oversize} too large to patch`,
       );
     }
     return { scanned: page.page.length, isDone: page.isDone, written, totals: run };
@@ -205,9 +187,8 @@ export const unfinishedPage = internalQuery({
 /**
  * **The check the rollout waits for:** every page of {@link unfinishedPage}, summed — each its own
  * bounded query, never a full-table read in one transaction. `unfinished: 0` means the backfill is
- * finished: every profile it can patch holds its key and the new toggle. `tooLarge` counts apart the
- * rows it never can (the done-line's "too large to patch"), so the check can read zero; any such row
- * still lacking the toggle must be dealt with by hand before the toggle narrows to required.
+ * finished: every profile it can patch holds its right key. `tooLarge` counts apart the rows it never
+ * can (the done-line's "too large to patch"), so the check can read zero.
  */
 export const countUnfinished = internalAction({
   args: { pageSize: v.optional(v.number()) },

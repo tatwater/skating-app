@@ -21,11 +21,9 @@ describe('notifications', () => {
 
   it('lists the support-email notice under Support, with its sub-line, never as email', () => {
     const onPrefChange = vi.fn();
-    const { supportEmailReceived: _, ...notYet } = NOTIFICATION_PREF_DEFAULTS;
     render(
       <NotificationsSection
-        // A row the backfill hasn't reached holds no key: the switch reads off, as the server does.
-        prefs={notYet as typeof NOTIFICATION_PREF_DEFAULTS}
+        prefs={{ ...NOTIFICATION_PREF_DEFAULTS, supportEmailReceived: false }}
         channels={{ push: true, email: true }}
         allRadius={undefined}
         greatRadius={undefined}

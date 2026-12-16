@@ -224,18 +224,11 @@ describe('notifyEmailArrived, at the filing of a new emailed ticket', () => {
     expect(await notices(t)).toEqual([]);
   });
 
-  test('the toggle off, or not yet written by the backfill: nothing', async () => {
+  test('the toggle off: nothing', async () => {
     const t = harness();
     const prefs = { ...NOTIFICATION_PREF_DEFAULTS, supportEmailReceived: false };
     await profile(t, { ...SAM, notificationPrefs: prefs });
     await fileEmail(t, 'sam@example.test', fetched('pass'));
-    const { supportEmailReceived: _, ...absent } = NOTIFICATION_PREF_DEFAULTS;
-    await profile(t, {
-      email: 'ann@example.test',
-      emailKey: 'ann@example.test',
-      notificationPrefs: absent,
-    });
-    await fileEmail(t, 'ann@example.test', fetched('pass'));
     expect(await notices(t)).toEqual([]);
   });
 
@@ -402,6 +395,38 @@ describe('the toggle', () => {
     expect((await as.query(api.profiles.current, {}))?.notificationPrefs.supportEmailReceived).toBe(
       true,
     );
+  });
+
+  test('an older build that has never heard of the key saves without it, and the key is kept', async () => {
+    const t = harness();
+    const prefs = { ...NOTIFICATION_PREF_DEFAULTS, supportEmailReceived: false };
+    const id = await profile(t, { clerkUserId: 'user_old', notificationPrefs: prefs });
+    const as = t.withIdentity({ subject: 'user_old' });
+    // Every key such a build knows, as one save; then one toggle, as its settings send; then the
+    // radii alone. None is refused, and none can store a row without the key.
+    const { supportEmailReceived: _, ...known } = NOTIFICATION_PREF_DEFAULTS;
+    await as.mutation(api.profiles.setNotificationPrefs, {
+      prefs: { ...known, reportRated: false },
+    });
+    await as.mutation(api.profiles.setNotificationPrefs, { prefs: { favoriteReport: false } });
+    await as.mutation(api.profiles.setNotificationPrefs, {
+      allRadiusMinutes: 30,
+      greatRadiusMinutes: 60,
+    });
+    const row = await t.run((ctx) => ctx.db.get(id));
+    expect(row?.notificationPrefs).toEqual({
+      ...prefs,
+      reportRated: false,
+      favoriteReport: false,
+    });
+  });
+
+  test('the schema refuses a profile without the key', async () => {
+    const t = harness();
+    const { supportEmailReceived: _, ...absent } = NOTIFICATION_PREF_DEFAULTS;
+    await expect(
+      profile(t, { notificationPrefs: absent as Doc<'profiles'>['notificationPrefs'] }),
+    ).rejects.toThrow(/supportEmailReceived/);
   });
 });
 
