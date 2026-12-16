@@ -8,6 +8,8 @@ import { KeysProvider } from '@/lib/keys';
 
 import { stubJsdomAnimations } from '../../body/tabs/jsdomStubs';
 import { FAILED_READ, failedRead } from '../../reads/readFailureFixtures';
+import { fixedTimeClock } from '../../shell/timeWords';
+import { shortWhen } from '../crons/cronFormat';
 import * as HW from '../health/healthWords';
 import type { HealthSummaryView } from '../machineryTypes';
 import {
@@ -23,6 +25,18 @@ import {
   RUNNING_OVERVIEW,
 } from './geometryFixtures';
 import * as G from './geometryWords';
+
+/**
+ * A cron's fixed time on the runner's own clock, as the page draws it. CI runs these tests in UTC
+ * and in far zones, so an expected time is never written as one zone's.
+ */
+function localTimeOf(s: HealthSummaryView, job: string): { clock: string; weekday: string } {
+  const schedule = s.crons.find((c) => c.job === job)?.schedule;
+  if (schedule === undefined) return { clock: '', weekday: '' };
+  const fixed =
+    'daily' in schedule ? schedule.daily : 'weekly' in schedule ? schedule.weekly : null;
+  return fixed === null ? { clock: '', weekday: '' } : fixedTimeClock(fixed, NOW);
+}
 
 /**
  * **Geometry, wired**: the real route, the real family scaffold under it and the real sidebar
@@ -249,7 +263,13 @@ describe('the page', () => {
     // overloads for the whole program (every `/…/` call in the app's tests failed to type).
     for (const [job, words] of [
       ['repair body geometry drift', G.driftReason(40)],
-      ['find bodies missing geometry', G.missingReason('Wednesday', '01:00')],
+      [
+        'find bodies missing geometry',
+        G.missingReason(
+          localTimeOf(summary, 'find bodies missing geometry').weekday,
+          localTimeOf(summary, 'find bodies missing geometry').clock,
+        ),
+      ],
     ] as const) {
       h.search = { job };
       const { unmount } = mount();
@@ -333,7 +353,9 @@ describe('the page', () => {
     ).toHaveTextContent(G.computedToday(6));
     expect(
       within(list()).getByRole('option', { name: /Retry parked body geometry/i }),
-    ).toHaveTextContent(/tried 3 at 09:12, freed 0/);
+    ).toHaveTextContent(
+      G.triedAt(3, shortWhen(PARKED_OVERVIEW.lastRuns.retry?.startedAt ?? 0, NOW), 0),
+    );
   });
 
   it('says nothing about the ice, and no dollar', () => {

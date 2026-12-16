@@ -8,6 +8,9 @@ import { KeysProvider } from '@/lib/keys';
 
 import { stubJsdomAnimations } from '../../body/tabs/jsdomStubs';
 import { FAILED_READ } from '../../reads/readFailureFixtures';
+import { fixedTimeClock } from '../../shell/timeWords';
+import { dayWords } from '../crons/cronFormat';
+import type { HealthSummaryView } from '../machineryTypes';
 import {
   FACTS,
   FACTS_CLERK,
@@ -23,6 +26,18 @@ import {
   RESETS_NONE,
 } from './peopleFixtures';
 import * as P from './peopleWords';
+
+/**
+ * A cron's fixed time on the runner's own clock, as the page draws it. CI runs these tests in UTC
+ * and in far zones, so an expected time is never written as one zone's.
+ */
+function localTimeOf(s: HealthSummaryView, job: string): { clock: string; weekday: string } {
+  const schedule = s.crons.find((c) => c.job === job)?.schedule;
+  if (schedule === undefined) return { clock: '', weekday: '' };
+  const fixed =
+    'daily' in schedule ? schedule.daily : 'weekly' in schedule ? schedule.weekly : null;
+  return fixed === null ? { clock: '', weekday: '' } : fixedTimeClock(fixed, NOW);
+}
 
 /**
  * **People, wired**: the real route, the real family scaffold under it and the real sidebar provider,
@@ -203,7 +218,9 @@ describe('the reads', () => {
 describe('the page', () => {
   it('the head: five numbers and People →, which opens the People mode', () => {
     mount();
-    expect(slot('head-suspended')).toHaveTextContent('Next ends Fri 16');
+    expect(slot('head-suspended')).toHaveTextContent(
+      P.nextEnds(dayWords(FACTS.nextEndsAt ?? 0, NOW)),
+    );
     expect(slot('head-clerk')).toHaveTextContent('In step');
     fireEvent.click(slot('people-link'));
     expect(navigate).toHaveBeenCalledWith({ to: '/admin/people', search: {} });
@@ -213,7 +230,9 @@ describe('the page', () => {
     h.can = (c: string) => c !== 'people.read';
     mount();
     expect(document.querySelector('[data-slot="people-link"]')).toBeNull();
-    expect(slot('head-suspended')).toHaveTextContent('Next ends Fri 16');
+    expect(slot('head-suspended')).toHaveTextContent(
+      P.nextEnds(dayWords(FACTS.nextEndsAt ?? 0, NOW)),
+    );
   });
 
   it('a press on a row puts its cron in the URL', () => {
@@ -321,6 +340,8 @@ describe('the page', () => {
     expect(slot('tally-banned', tally)).toHaveTextContent('Dev seed people, skipped');
     expect(slot('tally-locked', tally)).toHaveTextContent('Unlock asked for');
     expect(detail().querySelector('[data-slot="person-lockup"]')).toBeNull();
-    expect(slot('schedule-only', detail())).toHaveTextContent('once a day, at 06:20');
+    expect(slot('schedule-only', detail())).toHaveTextContent(
+      `once a day, at ${localTimeOf(PEOPLE_SUMMARY, 'reconcile clerk ban locks').clock}`,
+    );
   });
 });

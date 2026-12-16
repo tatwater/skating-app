@@ -8,6 +8,7 @@ import { KeysProvider } from '@/lib/keys';
 
 import { stubJsdomAnimations } from '../../body/tabs/jsdomStubs';
 import { FAILED_READ, failedRead } from '../../reads/readFailureFixtures';
+import { fixedTimeClock } from '../../shell/timeWords';
 import type { HealthSummaryView } from '../machineryTypes';
 import {
   BUSY_SUMMARY,
@@ -25,6 +26,18 @@ import {
   PARKED_THREE,
 } from './listsFixtures';
 import * as L from './listsWords';
+
+/**
+ * A cron's fixed time on the runner's own clock, as the page draws it. CI runs these tests in UTC
+ * and in far zones, so an expected time is never written as one zone's.
+ */
+function localTimeOf(s: HealthSummaryView, job: string): { clock: string; weekday: string } {
+  const schedule = s.crons.find((c) => c.job === job)?.schedule;
+  if (schedule === undefined) return { clock: '', weekday: '' };
+  const fixed =
+    'daily' in schedule ? schedule.daily : 'weekly' in schedule ? schedule.weekly : null;
+  return fixed === null ? { clock: '', weekday: '' } : fixedTimeClock(fixed, NOW);
+}
 
 /**
  * **Lists, wired**: the real route, the real family scaffold under it and the real sidebar provider,
@@ -256,7 +269,9 @@ describe('the page', () => {
     h.answers['machineryLists:parked'] = () => PARKED_THREE;
     h.search = { job: DRAIN };
     mount();
-    expect(slot('schedule-only', detail())).toHaveTextContent('daily at 05:50');
+    expect(slot('schedule-only', detail())).toHaveTextContent(
+      `daily at ${localTimeOf(PARKED_SUMMARY, 'retry parked recurring work').clock}`,
+    );
     expect(slot('stat-parked', detail())).toHaveTextContent('3');
   });
 
