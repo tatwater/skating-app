@@ -12572,7 +12572,11 @@ sooner"). It replaces the by-hand erase in the Convex dashboard.
   - **Only what existed at the press.** A ticket created after it, or a ledger row received after
     it, is never touched; a new email from the address opens an ordinary conversation. A ledger row
     that belongs to a conversation outside the set (an answer from the address on someone else's
-    ticket) stays with that conversation.
+    ticket) stays with that conversation. When the press read the whole address (51 or fewer), it
+    checked and marked every conversation it takes, and its passes take only those: mail whose
+    filing began before the press and landed after it, dated at or before the press, was never
+    checked, so it stays an ordinary conversation with its ledger rows. Past the bound, both yeses
+    were given outright and the passes take the address's tail as they find it.
 - **An open conversation, or an appeal the July clear keeps, can be erased, but only on purpose.**
   The July rule's "never an open ticket" and its appeal hold (D434) are about the clock, not about a
   person asking, so the founder kept both erasable, with a confirmation from the admin that it's

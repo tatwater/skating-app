@@ -2644,9 +2644,15 @@ the person's account deletion, with the privacy notice saying so.
     `pressedHeldAppeal`, and for the address `othersOpen` and `othersHeldAppeals`, or
     `othersBeyondBound`. History, a person's feed and the Overview say it in words
     (`shell/actionLabels.eraseWords`); a row from before reads as the plain verb.
+  - An address press that read the whole address (`withinBound`) carries `markedOnly`: its passes
+    take only the conversations it marked (`by_erasing_at`, its own time) and mark nothing more, so
+    mail whose filing began before the press but committed after it, without touching anything the
+    press wrote, survives with its ledger rows rather than going unchecked (found by the independent
+    review). Past the bound, the passes take the tail as before. The daily stray chain is unchanged.
   - The confirm (`TicketErase`): title and body as before; an unticked box to add the address's
     others, with a sub-line when some are open or kept; a required box for each condition in what is
-    selected; the action off until each is ticked.
+    selected; the action off until each is ticked. Changing the address box unticks every yes, so a
+    yes for one conversation never carries to the others (found by the independent review).
   - Proven on a throwaway local backend at the worst address (60 conversations, the worst at its caps,
     4,004 of the address's ledger rows, its one account banned so every conversation was open and a
     kept appeal, plus another address's ticket and row): pressed with no yes, with the open yes only,
