@@ -147,7 +147,7 @@ jobs:
           path: packages/convex/.vitest/blob
           include-hidden-files: true
           if-no-files-found: error
-          retention-days: 3
+          retention-days: 7
 
   # The Convex suite's whole-package report: every shard's blob merged, its tests counted against
   # the suite's files, and the coverage thresholds checked over the merge. It runs when a shard

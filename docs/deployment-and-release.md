@@ -272,7 +272,9 @@ The shards are Vitest's own (`--shard=i/N`): each file lands in exactly one shar
 its path, so a new test file needs no list. To change a suite's N, change its matrix and its
 `/N` together (and the blob count in `coverage · Convex`); `packages/guards`' `ciWorkflow.test.ts`
 fails if they disagree. The Convex coverage thresholds hold over the whole package, never one
-shard: a `--shard` run skips them, the merge checks them.
+shard: a `--shard` run skips them, the merge checks them. The shards' blob reports are kept for 7
+days, so re-running only the failed jobs of a run older than that has no reports to merge: use
+"Re-run all jobs" instead.
 
 The Convex suite's floor is one test: the review's density in `geoNearDenseBox.test.ts` takes 6–7
 minutes on the runner with coverage, whichever shard draws it, so the run's longest path is that
