@@ -94,6 +94,12 @@ describe('the spec', () => {
     );
   });
 
+  it('the support clear says it also finishes an erase that stopped part-way', () => {
+    expect(R.SCHEDULE_ONLY_REASON['clear old support conversations']).toBe(
+      'It erases, for good, support conversations resolved before 1 June, with their messages and kept images, each July. An appeal from someone still suspended or banned is kept until that lifts, and the next night takes it. Open conversations are never touched. It also finishes any erase an admin started that stopped part-way.',
+    );
+  });
+
   it('the support images’ sweep says what it clears, and its counts have words', () => {
     expect(R.SCHEDULE_ONLY_REASON['sweep email images']).toBe(
       'It deletes, for good, any file an emailed image’s run stored before it died, and lists that image as not kept, along with any still waiting a day after its email. It also deletes any kept image whose email is already gone. It runs every night, and tries again on any file it couldn’t delete.',
