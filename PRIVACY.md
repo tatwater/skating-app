@@ -95,8 +95,8 @@ anyone under 18, and an account cannot be created for one.
   on, the size of your window, and the id of a recent error if there was one. You don't need an
   account to email us. Images you attach to an email (photos and screenshots) are kept with your
   message, with the hidden details your device adds, like where it was taken, removed first. We
-  keep the file's name, size, type and dimensions, the time the photo says it was taken, and which
-  way up it goes. Other attachments aren't kept: we note only their names, types and sizes, so we
+  keep the file's name, size, type and dimensions, the time the photo says it was taken, and its
+  orientation. Other attachments aren't kept: we note only their names, types and sizes, so we
   can ask you for them. Where your data export includes an email (see below), it lists its images
   by name, size and that time, but not the files. Gli's moderators and admins can read these
   messages. The services that carry them are listed under Sharing. Nobody else can.
