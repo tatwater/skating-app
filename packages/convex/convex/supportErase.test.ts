@@ -20,7 +20,8 @@ import { OWN_FILING_REFUSAL } from './lib/inboxRules';
 import { appealsBudget, readWaitingAppeals } from './lib/peopleFigures';
 import { mayBeAppeal } from './lib/supportAppeal';
 import { ERASE_AHEAD, eraseSetOf, eraseSetPass } from './lib/supportErase';
-import { SUPPORT_REASONS, TICKET_GONE_REFUSAL } from './lib/supportThread';
+import { inboundFromAddress } from './lib/supportLookups';
+import { eraseTicketsOf, SUPPORT_REASONS, TICKET_GONE_REFUSAL } from './lib/supportThread';
 import { undoState } from './lib/undo';
 import { UNDO_POLICY } from './lib/undoPolicy';
 import schema from './schema';
@@ -31,6 +32,7 @@ const modules = import.meta.glob('./**/*.*s');
 const NOW = Date.UTC(2026, 11, 16, 12);
 const DAY = 86_400_000;
 const PAT = 'pat@example.test';
+const OTHER = 'other@example.test';
 const heavy = (n: number) => '€'.repeat(n);
 /** A staff write on a conversation still being erased, as it is refused. */
 const ERASING = {
@@ -316,6 +318,95 @@ describe('an admin’s Erase of a support conversation', () => {
     expect(c).toBeDefined();
     const row = await w.t.run((ctx) => ctx.db.get(answered.actionId));
     expect(row?.metadata).toEqual({ scope: 'address', conversations: 3, reasonDefaulted: true });
+  });
+
+  test('an address erase leaves the ledger rows of a conversation outside it, and takes those with no ticket, a gone one, or one being erased', async () => {
+    const w = await world();
+    const pressed = await w.emailed();
+    const sibling = await w.emailed();
+    // Someone else's conversation the address wrote into, and one it opened after the press.
+    const theirs = await w.ticket();
+    const late = await w.emailed({ createdAt: NOW + 60_000 });
+    const gone = await w.ticket();
+    await w.t.run((ctx) => ctx.db.delete(gone));
+    // Another press's, still being erased: its row goes with it either way.
+    const going = await w.ticket({ erasingAt: NOW - 60_000 });
+    for (const on of [pressed, sibling, theirs, theirs, late, gone, going, undefined]) {
+      await w.ledger(PAT, on);
+    }
+    await w.ledger(OTHER, theirs);
+    await w.admin.as.mutation(api.supportErase.erase, { ticketId: pressed });
+    await w.drain();
+    const rows = await w.t.run((ctx) => ctx.db.query('supportInbound').collect());
+    expect(rows.map((r) => [r.fromEmail, r.ticketId]).sort()).toEqual(
+      [
+        [PAT, theirs],
+        [PAT, theirs],
+        [PAT, late],
+        [OTHER, theirs],
+      ].sort(),
+    );
+    expect((await w.left()).tickets.sort()).toEqual([theirs, late, going].sort());
+    // The account erase's door is unchanged: every row from the address goes, whatever it joined.
+    await w.t.run((ctx) => eraseTicketsOf(ctx, 'nobody', 200, [PAT]));
+    const after = await w.t.run((ctx) => ctx.db.query('supportInbound').collect());
+    expect(after.map((r) => [r.fromEmail, r.ticketId])).toEqual([[OTHER, theirs]]);
+  });
+
+  test('rows it leaves are read once: past a pass of them, the next pass reads on and takes the row behind', async () => {
+    const w = await world();
+    const pressed = await w.emailed();
+    const theirs = await w.ticket();
+    // More rows on another conversation than one pass reads, all in one millisecond, then one with no
+    // ticket: the press must read past the ones it leaves to reach it.
+    const kept = 450;
+    await w.t.run(async (ctx) => {
+      for (let i = 0; i < kept; i++) {
+        await ctx.db.insert('supportInbound', {
+          emailId: `em_kept_${i}`,
+          receivedAt: NOW - DAY,
+          fromEmail: PAT,
+          messageId: `<kept${i}@example.test>`,
+          outcome: 'threaded',
+          ticketId: theirs,
+          attempts: 1,
+        });
+      }
+    });
+    await w.ledger(PAT);
+    await w.admin.as.mutation(api.supportErase.erase, { ticketId: pressed });
+    const passes = vi.spyOn(console, 'log').mockImplementation(() => {});
+    await w.drain();
+    passes.mockRestore();
+    const rows = await w.t.run((ctx) => ctx.db.query('supportInbound').collect());
+    expect(rows).toHaveLength(kept);
+    expect(rows.every((r) => r.ticketId === theirs)).toBe(true);
+  });
+
+  test('an address read past a row picks up in its own millisecond, then reads on, bounded or not', async () => {
+    const w = await world();
+    const ids: Id<'supportInbound'>[] = [];
+    for (let i = 0; i < 3; i++) ids.push(await w.ledger(PAT));
+    await w.t.run((ctx) =>
+      ctx.db.insert('supportInbound', {
+        emailId: 'em_after',
+        receivedAt: NOW,
+        fromEmail: PAT,
+        messageId: '<after@example.test>',
+        outcome: 'dropped',
+        attempts: 1,
+      }),
+    );
+    const first = (await w.t.run((ctx) =>
+      ctx.db.get(ids[0] as Id<'supportInbound'>),
+    )) as Doc<'supportInbound'>;
+    const after = { receivedAt: first.receivedAt, creationTime: first._creationTime };
+    const read = (through?: number) =>
+      w.t.run(async (ctx) =>
+        (await inboundFromAddress(ctx, PAT, 10, through, after)).map((r) => r.emailId),
+      );
+    expect(await read()).toEqual(['em_2', 'em_3', 'em_after']);
+    expect(await read(NOW - 1)).toEqual(['em_2', 'em_3']);
   });
 
   test('every staff write and undo on a conversation still being erased is refused in its own words, coded', async () => {

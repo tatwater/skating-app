@@ -278,25 +278,54 @@ export async function inboundWithTokenSince(
  * The ledger's rows from one sender, every one (`by_from_received`, `eq` on the address only), at
  * most `limit`, oldest first — for erasing the address's whole record when the account it belongs
  * to is deleted, or an admin's Erase takes it (only those received at or before `through`, the
- * press). An empty address reads nothing: `fromEmail` is optional, so the index is not sparse, and a
- * bare range would match every row with no sender.
+ * press, and only past `after`, the last row its passes have read). An empty address reads nothing:
+ * `fromEmail` is optional, so the index is not sparse, and a bare range would match every row with
+ * no sender.
  */
 export async function inboundFromAddress(
   ctx: Reader,
   fromEmail: string,
   limit: number,
   through?: number,
+  after?: LedgerMark,
 ): Promise<Doc<'supportInbound'>[]> {
   const key = addressKey(fromEmail);
   if (key === null || limit <= 0) return [];
-  return ctx.db
+  if (after === undefined) {
+    return ctx.db
+      .query('supportInbound')
+      .withIndex('by_from_received', (q) =>
+        through === undefined
+          ? q.eq('fromEmail', key)
+          : q.eq('fromEmail', key).lte('receivedAt', through),
+      )
+      .take(limit);
+  }
+  // Past the mark, in the index's own order: the rest of its millisecond, then every later one.
+  const same = await ctx.db
     .query('supportInbound')
     .withIndex('by_from_received', (q) =>
-      through === undefined
-        ? q.eq('fromEmail', key)
-        : q.eq('fromEmail', key).lte('receivedAt', through),
+      q
+        .eq('fromEmail', key)
+        .eq('receivedAt', after.receivedAt)
+        .gt('_creationTime', after.creationTime),
     )
     .take(limit);
+  if (same.length >= limit) return same;
+  const later = await ctx.db
+    .query('supportInbound')
+    .withIndex('by_from_received', (q) => {
+      const past = q.eq('fromEmail', key).gt('receivedAt', after.receivedAt);
+      return through === undefined ? past : past.lte('receivedAt', through);
+    })
+    .take(limit - same.length);
+  return [...same, ...later];
+}
+
+/** A ledger row's place in `by_from_received`: where an address's read picks up past it. */
+export interface LedgerMark {
+  receivedAt: number;
+  creationTime: number;
 }
 
 /**

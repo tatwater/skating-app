@@ -54,6 +54,7 @@ import {
   inboundFromAddress,
   inboundOfTicket,
   isErasing,
+  type LedgerMark,
   ticketOrigin,
   ticketsFromEmail,
 } from './supportLookups';
@@ -956,6 +957,25 @@ export interface EraseDoors {
    * console marks it and leaves its Inbox item first, `lib/supportErase`).
    */
   readonly reached?: (ticket: Doc<'supportTickets'>) => Promise<void>;
+  /**
+   * An admin's Erase (B06): its address's ledger rows that joined a ticket outside the set — one
+   * still here and not being erased (another person's conversation the address wrote into, or one
+   * opened after the press) — are left with that ticket, which keeps its record of each email; the
+   * account erase takes every row. `after` is the last row the press's previous pass read, so the
+   * rows it left are never read again ({@link ErasePassResult.ledgerAfter}).
+   */
+  readonly keepSurvivors?: { readonly after?: LedgerMark };
+}
+
+/** What one erase pass did: rows deleted, whether anything is left, and where its ledger read got to. */
+export interface ErasePassResult {
+  deleted: number;
+  more: boolean;
+  /**
+   * With {@link EraseDoors.keepSurvivors}: the last ledger row the pass read, past which the next
+   * pass's read starts. Every row up to it is gone or left with its ticket.
+   */
+  ledgerAfter?: LedgerMark;
 }
 
 /**
@@ -968,9 +988,10 @@ export interface EraseDoors {
 export async function erasePass(
   ctx: MutationCtx,
   erase: TicketErase,
-  { doors, addresses, through, reached }: EraseDoors,
-): Promise<{ deleted: number; more: boolean }> {
+  { doors, addresses, through, reached, keepSurvivors }: EraseDoors,
+): Promise<ErasePassResult> {
   let more = false;
+  let ledgerAfter = keepSurvivors?.after;
   pass: for (const next of doors) {
     for (;;) {
       if (!eraseHasRoom(erase)) {
@@ -987,33 +1008,62 @@ export async function erasePass(
     }
   }
   // The ledger's rows from each address, once no ticket is left: one read each, one past what fits.
+  // Keeping survivors, each row is also asked about its ticket (one point read, at its worst).
   if (!more) {
+    const perRow = 2 * ERASE_LEDGER + (keepSurvivors !== undefined ? ERASE_TICKET : 0);
     for (const address of addresses) {
-      const l = Math.min(
-        erase.room,
-        Math.floor((erase.budget.bytes - ERASE_LEDGER) / (2 * ERASE_LEDGER)),
-      );
+      const l = Math.min(erase.room, Math.floor((erase.budget.bytes - ERASE_LEDGER) / perRow));
       if (l <= 0) {
         more = true;
         break;
       }
       const rows = await erase.budget.take('small', l + 1, (n) =>
-        inboundFromAddress(ctx, address, n, through),
+        inboundFromAddress(ctx, address, n, through, ledgerAfter),
       );
+      let gone = 0;
+      let stopped = false;
       for (const row of rows.slice(0, l)) {
+        if (keepSurvivors !== undefined) {
+          const kept = await survives(ctx, row, erase);
+          if (kept === null) {
+            stopped = true;
+            break;
+          }
+          ledgerAfter = { receivedAt: row.receivedAt, creationTime: row._creationTime };
+          if (kept) continue;
+        }
         erase.budget.touch('small');
         await ctx.db.delete(row._id);
+        gone++;
       }
-      erase.deleted += Math.min(rows.length, l);
-      erase.room -= Math.min(rows.length, l);
-      if (rows.length > l) {
+      erase.deleted += gone;
+      erase.room -= gone;
+      if (stopped || rows.length > l) {
         more = true;
         break;
       }
     }
   }
   await leaveErasedTickets(ctx, erase);
-  return { deleted: erase.deleted, more };
+  return { deleted: erase.deleted, more, ...(ledgerAfter !== undefined ? { ledgerAfter } : {}) };
+}
+
+/**
+ * Whether a ledger row belongs to a ticket that outlives an admin's Erase: it joined one still here
+ * and not being erased. A row with no ticket, or whose ticket is gone or going, is the erase's.
+ * `null` when the pass can't afford to ask (it stops there; each row's read is reserved, so it
+ * doesn't happen).
+ */
+async function survives(
+  ctx: MutationCtx,
+  row: Doc<'supportInbound'>,
+  erase: TicketErase,
+): Promise<boolean | null> {
+  if (row.ticketId === undefined) return false;
+  const id = row.ticketId;
+  const ticket = await erase.budget.measured('supportTicket', () => ctx.db.get(id));
+  if (ticket === undefined) return null;
+  return ticket !== null && !isErasing(ticket);
 }
 
 // ── The data export ────────────────────────────────────────────────────────────────────────────

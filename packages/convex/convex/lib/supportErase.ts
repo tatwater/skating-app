@@ -24,8 +24,8 @@ import type { Doc, Id } from '../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../_generated/server';
 import { inboxBatch, leaveMember, ticketSource } from './inboxItems';
 import { ReadBudget, ROW_MAX } from './readBudget';
-import { isErasing, ticketOrigin, ticketsFromEmail } from './supportLookups';
-import { erasePass, ticketErase } from './supportThread';
+import { isErasing, type LedgerMark, ticketOrigin, ticketsFromEmail } from './supportLookups';
+import { type ErasePassResult, erasePass, ticketErase } from './supportThread';
 
 /**
  * **What one press erases** — the one rule, asked by the press, its count and each pass:
@@ -163,15 +163,18 @@ export async function markErasing(
 /**
  * **One pass of a press's erase**: the set's tickets ahead marked ({@link markErasing}), then the
  * shared erase over the set's doors — the one pressed, then (for an address) the address's tickets
- * that existed at the press and its ledger rows received by then — each ticket marked as it is
- * reached too (one past the window). `more` while anything is left; the caller schedules the next.
+ * that existed at the press and its ledger rows received by then, past `ledgerAfter` (the last row
+ * the previous pass read), but never a row that joined a conversation outside the set (one still here
+ * and not being erased keeps its record) — each ticket marked as it is reached too (one past the
+ * window). `more` while anything is left; the caller schedules the next with its `ledgerAfter`.
  */
 export async function eraseSetPass(
   ctx: MutationCtx,
   set: EraseSet,
   size: number = ERASE_ROWS,
   now: number = Date.now(),
-): Promise<{ deleted: number; more: boolean }> {
+  ledgerAfter?: LedgerMark,
+): Promise<ErasePassResult> {
   await markErasing(ctx, set);
   const reached = (ticket: Doc<'supportTickets'>) => markOne(ctx, ticket, set.at);
   const pressed = async () => {
@@ -186,5 +189,7 @@ export async function eraseSetPass(
     addresses: [set.address],
     through: set.at,
     reached,
+    // A row that joined a conversation outside the set stays with it.
+    keepSurvivors: ledgerAfter !== undefined ? { after: ledgerAfter } : {},
   });
 }

@@ -118,12 +118,23 @@ export const erase = mutation({
   },
 });
 
-/** One pass of a press's erase, and the next scheduled while anything is left. */
+/**
+ * One pass of a press's erase, and the next scheduled while anything is left, carrying the last
+ * ledger row of the address it read (`ledgerAfter`: absent on the first pass).
+ */
 export const chain = internalMutation({
-  args: { set: eraseSet },
-  handler: async (ctx, { set }) => {
-    const { deleted, more } = await eraseSetPass(ctx, set);
-    if (more) await ctx.scheduler.runAfter(0, internal.supportErase.chain, { set });
-    return { deleted, more };
+  args: {
+    set: eraseSet,
+    ledgerAfter: v.optional(v.object({ receivedAt: v.number(), creationTime: v.number() })),
+  },
+  handler: async (ctx, { set, ledgerAfter }) => {
+    const pass = await eraseSetPass(ctx, set, undefined, undefined, ledgerAfter);
+    if (pass.more) {
+      await ctx.scheduler.runAfter(0, internal.supportErase.chain, {
+        set,
+        ...(pass.ledgerAfter !== undefined ? { ledgerAfter: pass.ledgerAfter } : {}),
+      });
+    }
+    return { deleted: pass.deleted, more: pass.more };
   },
 });
