@@ -105,4 +105,8 @@ export const STATE_CHOICES: readonly string[] = KNOWN_STATE_CODES;
 
 /** The deletion's line: how far it has got. */
 export const deletionWords = (d: GroupMailDeletion): string =>
-  d.done ? G.deletedAll(d.deleted) : G.deletingSoFar(d.deleted);
+  d.done
+    ? G.deletedAll(d.deleted)
+    : d.waiting > 0
+      ? G.waitingFor(d.deleted, d.waiting)
+      : G.deletingSoFar(d.deleted);

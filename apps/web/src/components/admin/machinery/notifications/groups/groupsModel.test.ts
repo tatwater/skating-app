@@ -79,11 +79,16 @@ describe('the editor’s draft', () => {
 
 describe('the deletion’s line', () => {
   it('so far while it runs; done with what it deleted', () => {
-    expect(deletionWords({ startedAt: 0, deleted: 64, done: false })).toBe('Deleting · 64 so far');
-    expect(deletionWords({ startedAt: 0, deleted: 133, done: true })).toBe(
+    expect(deletionWords({ startedAt: 0, deleted: 64, waiting: 0, done: false })).toBe(
+      'Deleting · 64 so far',
+    );
+    expect(deletionWords({ startedAt: 0, deleted: 3, waiting: 2, done: false })).toBe(
+      'Deleted 3 so far · waiting for 2 messages still coming in',
+    );
+    expect(deletionWords({ startedAt: 0, deleted: 133, waiting: 0, done: true })).toBe(
       'Done · deleted 133 messages',
     );
-    expect(deletionWords({ startedAt: 0, deleted: 0, done: true })).toBe(
+    expect(deletionWords({ startedAt: 0, deleted: 0, waiting: 0, done: true })).toBe(
       'Done · there were no messages from that address',
     );
   });

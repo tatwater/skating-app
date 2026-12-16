@@ -209,7 +209,7 @@ function DayGridTable({
                 {G.COL_FAILED}
               </TableHead>
               <TableHead sticky={false} align="end">
-                {G.COL_CAPPED}
+                <span title={G.CAPPED_WHAT}>{G.COL_CAPPED}</span>
               </TableHead>
             </TableRow>
           </TableHeader>

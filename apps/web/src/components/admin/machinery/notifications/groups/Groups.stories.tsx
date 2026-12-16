@@ -86,10 +86,19 @@ export const NothingCounted: Story = {
 };
 
 export const Deleting: Story = {
-  args: { deletion: { startedAt: 0, deleted: 64, done: false } },
+  args: { deletion: { startedAt: 0, deleted: 64, waiting: 0, done: false } },
   play: async ({ canvasElement }) => {
     await expect(tab(canvasElement)).toHaveTextContent('Deleting · 64 so far');
   },
 };
 
 export const DeletingLight: Story = { ...light, args: Deleting.args, play: Deleting.play };
+
+export const Finishing: Story = {
+  args: { deletion: { startedAt: 0, deleted: 2, waiting: 3, done: false } },
+  play: async ({ canvasElement }) => {
+    await expect(tab(canvasElement)).toHaveTextContent(
+      'Deleted 2 so far · waiting for 3 messages still coming in',
+    );
+  },
+};

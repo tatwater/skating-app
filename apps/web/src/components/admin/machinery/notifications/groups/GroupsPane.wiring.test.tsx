@@ -88,7 +88,7 @@ beforeEach(() => {
   h.answers = {
     'machineryGroups:groups': () => GROUPS,
     'machineryGroups:days': () => DAYS,
-    'machineryGroups:deletion': () => ({ startedAt: NOW, deleted: 64, done: false }),
+    'machineryGroups:deletion': () => ({ startedAt: NOW, deleted: 64, waiting: 0, done: false }),
   };
 });
 afterEach(() => vi.useRealTimers());
@@ -311,9 +311,33 @@ describe('delete by address', () => {
     expect(document.querySelector('[data-slot="deletion-progress"]')).toBeNull();
   });
 
+  it('a finishing deletion says how many messages it is still waiting for, honestly not done', async () => {
+    server.deleteMailFrom.mockResolvedValue({ actionId: 'k97d', deletionId: 'k1del' });
+    h.answers['machineryGroups:deletion'] = () => ({
+      startedAt: NOW,
+      deleted: 2,
+      waiting: 3,
+      done: false,
+    });
+    mount();
+    type(slot('delete-address'), 'pat@example.test');
+    fireEvent.click(slot('delete-press'));
+    fireEvent.click(slot('delete-confirm-press'));
+    await flush();
+    expect(slot('deletion-progress')).toHaveTextContent(
+      'Deleted 2 so far · waiting for 3 messages still coming in',
+    );
+    expect(slot('deletion-progress')).not.toHaveTextContent('Done');
+  });
+
   it('a finished deletion says how many went', async () => {
     server.deleteMailFrom.mockResolvedValue({ actionId: 'k97d', deletionId: 'k1del' });
-    h.answers['machineryGroups:deletion'] = () => ({ startedAt: NOW, deleted: 133, done: true });
+    h.answers['machineryGroups:deletion'] = () => ({
+      startedAt: NOW,
+      deleted: 133,
+      waiting: 0,
+      done: true,
+    });
     mount();
     type(slot('delete-address'), 'pat@example.test');
     fireEvent.click(slot('delete-press'));

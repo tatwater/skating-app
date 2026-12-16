@@ -5,6 +5,7 @@
  * words (the archive is read by no feature). Nothing here is about the ice (D3).
  */
 
+import { GROUP_MAIL_PER_DAY } from '@skating/core';
 import { plural } from '@/lib/ages';
 
 const n = (x: number) => x.toLocaleString('en-US');
@@ -31,7 +32,7 @@ export const NO_GROUPS = 'No groups yet.';
 export const ADD_TITLE = 'Add a group';
 export const editTitle = (name: string) => `Edit ${name}`;
 export const EDITOR_DESCRIPTION =
-  'Mail Gli’s member address gets from this address is counted under this group.';
+  'Mail Gli’s member address gets is counted under this group when it was sent to this address or carries this group’s list ID.';
 export const NAME = 'Name';
 export const NAME_PLACEHOLDER = 'VTNordicskating';
 export const ADDRESS = 'Posting address';
@@ -60,7 +61,9 @@ export const UNMATCHED = 'Unmatched';
 export const UNMATCHED_WHAT = 'Mail no group’s address or list matched';
 export const COL_TOTAL = 'Total';
 export const COL_FAILED = 'Not fetched';
-export const COL_CAPPED = 'Over the day’s cap';
+/** Each group has its own daily cap, and the unmatched mail its own. */
+export const COL_CAPPED = `Past ${n(GROUP_MAIL_PER_DAY)} a day`;
+export const CAPPED_WHAT = `Each group keeps at most ${n(GROUP_MAIL_PER_DAY)} messages a day, and unmatched mail its own ${n(GROUP_MAIL_PER_DAY)}. The rest are counted here and not kept.`;
 /** A cell's words for a screen reader: the group, the UTC day, the count. */
 export const cellLabel = (group: string, day: string, count: number) =>
   `${group}, ${day} UTC: ${plural(count, 'message', 'messages')}`;
@@ -79,6 +82,9 @@ export const CONFIRM_BODY =
   'Every archived message from this address goes for good, including copies sent with a +tag or, for Gmail, with dots. This can’t be undone.';
 export const CONFIRM = 'Delete';
 export const deletingSoFar = (x: number) => `Deleting · ${n(x)} so far`;
+/** Finishing: messages that arrived before the deletion are still being fetched, and may be theirs. */
+export const waitingFor = (deleted: number, waiting: number) =>
+  `Deleted ${n(deleted)} so far · waiting for ${plural(waiting, 'message', 'messages')} still coming in`;
 export const deletedAll = (x: number) =>
   x === 0
     ? 'Done · there were no messages from that address'
