@@ -184,7 +184,7 @@ function offerOf(town: Doc<'adminAreas'>, meters: number | null): TownToPin | nu
 const NEAR_PAD_DEG = NEAR_TOWN_METERS / 111_000;
 
 /**
- * **Loaded towns near a body, nearest first** (the picker's *Near this lake*): every town whose
+ * **Loaded towns near a body, nearest first** (the picker's *Near this body*): every town whose
  * cell meets the body's box padded by {@link NEAR_TOWN_METERS}, its stored outline measured against
  * the body's simplified outline (both ways, vertex to polygon), kept within the margin, the body's
  * own towns (the rule's and the pins) left out. One page of the town cell index; `capped` when the

@@ -220,7 +220,7 @@ export function filterSummary(filter: HistoryFilter, whoName: string | null): st
 
 /**
  * The empty filter's second line: what was looked for, plainly ("No Access changes in this body's
- * History in the last 30 days.") — what History holds, never a claim about what was done.. `subject` is the page's own ("this lake", "this person").
+ * History in the last 30 days.") — what History holds, never a claim about what was done.. `subject` is the page's own ("this body", "this person").
  */
 export function noMatchWords(
   filter: HistoryFilter,

@@ -6126,7 +6126,7 @@ export async function setModeratorTownsImpl(
   const prev = body.moderatorTownKeys ?? [];
   const moved = listChangedRefusal(prev, expected, 'this body’s pinned towns');
   if (moved !== null) {
-    // Who moved it, for the Names tab's toast (*Sarah changed this lake's pins a moment ago*): the
+    // Who moved it, for the Names tab's toast (*Sarah changed this body's pins a moment ago*): the
     // newest pin write's actor — never the machine's, which writes no pins.
     const last = await ctx.db
       .query('moderationActions')
@@ -6189,7 +6189,7 @@ export async function setModeratorTownsImpl(
   await ctx.db.patch(waterBodyId, townsPatch);
   // The map row carries the states (B01-3x).
   await syncMapRowOfBody(ctx, { ...body, ...townsPatch });
-  // The towns' names for History's line (*pinned the lake in Hartford*), as they stand at the write:
+  // The towns' names for History's line (*pinned the body in Hartford*), as they stand at the write:
   // the old facts name what came out, the new ones what went in (a key naming no loaded town, none).
   const named = (facts: Pick<Doc<'bodyGeoFacts'>, 'pinnedTowns'> | null) =>
     new Map((facts?.pinnedTowns ?? []).map((p) => [p.key, townName(p)]));

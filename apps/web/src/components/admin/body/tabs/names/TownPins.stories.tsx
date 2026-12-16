@@ -93,7 +93,7 @@ export const Picker: Story = {
   },
 };
 
-/** Unpinning the lake's only Vermont town says Vermont goes too, and asks why. */
+/** Unpinning the body's only Vermont town says Vermont goes too, and asks why. */
 export const Unpin: Story = {
   play: async ({ canvasElement, args }) => {
     await userEvent.click(

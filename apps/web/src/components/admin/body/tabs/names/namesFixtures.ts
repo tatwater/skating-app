@@ -104,7 +104,7 @@ export const LOW_PLAINS_NAMES: NamesData = {
 /**
  * Mascoma Lake's pins, invented for the boards *Names | Pin a Town* and *| Pins | States*: the rule
  * finds Enfield and Lebanon; Hanover is pinned in the same state, Hartford across the river in
- * Vermont — the one town putting the lake in Vermont.
+ * Vermont — the one town putting the body in Vermont.
  */
 export const MASCOMA_PINS: PinsData = {
   keys: ['33009-33860', '50027-31900'],
