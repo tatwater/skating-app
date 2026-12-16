@@ -53,6 +53,7 @@ import {
   type AuditAction,
   type AuditTarget,
   actorWords,
+  eraseWords,
   INBOUND_REOPEN_WORDS,
   isInboundReopen,
 } from '../shell/actionLabels';
@@ -902,7 +903,11 @@ export function feedFromActions(rows: readonly ActionRow[]): FeedRow[] {
       at: row.createdAt,
       actor: actorName(row),
       ...(row.via !== undefined ? { via: row.via } : {}),
-      action: isInboundReopen(row) ? INBOUND_REOPEN_WORDS : actionWords(row.action),
+      action: isInboundReopen(row)
+        ? INBOUND_REOPEN_WORDS
+        : row.action === 'erase_support_conversation'
+          ? eraseWords(row.metadata, actionWords(row.action))
+          : actionWords(row.action),
       target: {
         type: row.targetType,
         id: row.targetId,

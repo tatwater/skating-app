@@ -12,6 +12,7 @@ import {
 import { notSavedTitle, notSavedWhat } from '../../../body/consoleWords';
 import { said } from '../../../said';
 import type { UndoTarget } from '../../../shell/undo';
+import type { EraseChoice } from './TicketErase';
 import { askerShown, type FailedWhy, type ReplyStatus, type TicketItem } from './ticketModel';
 import { TICKET_WORDS as W } from './ticketWords';
 
@@ -54,7 +55,7 @@ export type TicketServer = {
   removeNote: (args: MessageIdArgs) => Promise<WriteAnswer>;
   cancelReply: (args: MessageIdArgs) => Promise<WriteAnswer>;
   deleteImage: (args: ImageIdArgs) => Promise<unknown>;
-  erase: (args: TicketArgs) => Promise<EraseAnswer>;
+  erase: (args: TicketArgs & EraseChoice) => Promise<EraseAnswer>;
 };
 
 export function useTicketServer(): TicketServer {
@@ -136,8 +137,12 @@ export type TicketWrites = {
   pending: TicketAct | null;
   /** The image a delete is out for. */
   deletingImage: string | null;
-  /** An admin's erase (behind its confirm): resolves whether it landed; a toast says either way. */
-  erase: () => Promise<boolean>;
+  /**
+   * An admin's erase (behind its confirm), with what the confirm chose — the address's others, and
+   * the confirmations an open conversation or a kept appeal needs: resolves whether it landed; a
+   * toast says either way.
+   */
+  erase: (choice: EraseChoice) => Promise<boolean>;
   /** Whether an erase is out. */
   erasing: boolean;
 };
@@ -251,20 +256,23 @@ export function useTicketWrites(
   );
   const [erasing, setErasing] = useState(false);
   const eraseOut = useRef(false);
-  const erase = useCallback(async () => {
-    // One erase at a time: a second press while one is out sends nothing.
-    if (eraseOut.current) return false;
-    eraseOut.current = true;
-    setErasing(true);
-    try {
-      const sent = await said(() => server.erase({ ticketId }), eraseRefusal(subject));
-      if (sent.landed) sayErased(sent.value);
-      return sent.landed;
-    } finally {
-      eraseOut.current = false;
-      setErasing(false);
-    }
-  }, [server, subject, ticketId]);
+  const erase = useCallback(
+    async (choice: EraseChoice) => {
+      // One erase at a time: a second press while one is out sends nothing.
+      if (eraseOut.current) return false;
+      eraseOut.current = true;
+      setErasing(true);
+      try {
+        const sent = await said(() => server.erase({ ticketId, ...choice }), eraseRefusal(subject));
+        if (sent.landed) sayErased(sent.value);
+        return sent.landed;
+      } finally {
+        eraseOut.current = false;
+        setErasing(false);
+      }
+    },
+    [server, subject, ticketId],
+  );
   return {
     reply,
     note,

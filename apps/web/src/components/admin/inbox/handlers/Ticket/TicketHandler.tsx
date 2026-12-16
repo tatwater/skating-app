@@ -103,8 +103,8 @@ export function TicketHandler({ item, locked, now }: InboxHandlerProps) {
         scope,
         // Landed, the confirm closes and the pane takes focus (the item leaves the Inbox); refused,
         // the confirm closes too — the toast says why, and nothing was erased.
-        onErase: () =>
-          void writes.erase().then(() => {
+        onErase: (choice) =>
+          void writes.erase(choice).then(() => {
             setEraseOpen(false);
             keepFocus();
           }),

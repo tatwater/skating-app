@@ -9,7 +9,7 @@ import {
 } from '../../blocks/emailImages/emailImageSource';
 import type { HandlerKey, InboxHandler } from '../../inspector/handlerRegistry';
 import type { InboxRowView } from '../../list/inboxTypes';
-import type { EraseScope } from './TicketErase';
+import type { EraseChoice, EraseScope } from './TicketErase';
 import { TicketView } from './TicketView';
 import { useTicketDraft } from './ticketDrafts';
 import { TICKET_NOW, TICKET_TZ } from './ticketFixtures';
@@ -49,8 +49,15 @@ export type StoryDeleteImage = (imageId: string) => Promise<unknown>;
  */
 export type StoryErase = {
   scope?: EraseScope | null | undefined;
-  erase?: () => Promise<EraseAnswer>;
+  erase?: (choice: EraseChoice) => Promise<EraseAnswer>;
 };
+
+/** A story's default scope: the ticket alone, open as it is, and no kept appeal. */
+const storyEraseScope = (item: TicketItem): EraseScope => ({
+  pressed: { open: item.ticket.status !== 'resolved', heldAppeal: false },
+  others: null,
+  othersNotOffered: false,
+});
 
 // biome-ignore lint/a11y/useAnchorContent: the view renders its label into it
 const storyLink = (path: string) => <a href={`#${path}`} onClick={(e) => e.preventDefault()} />;
@@ -78,16 +85,13 @@ function Bound({
 }) {
   const [eraseOpen, setEraseOpen] = useState(false);
   const [erasing, setErasing] = useState(false);
-  const scope =
-    'scope' in (erase ?? {})
-      ? erase?.scope
-      : { conversations: 1, capped: false, senderUnconfirmed: false };
-  const onErase = async () => {
+  const scope = 'scope' in (erase ?? {}) ? erase?.scope : storyEraseScope(item);
+  const onErase = async (choice: EraseChoice) => {
     setErasing(true);
     const sent = await said(
       async () => {
         await onWrite({ act: 'erase' });
-        return (await erase?.erase?.()) ?? { conversations: 1, capped: false };
+        return (await erase?.erase?.(choice)) ?? { conversations: 1, capped: false };
       },
       eraseRefusal(W.subject(askerShown(item))),
     );
@@ -157,7 +161,7 @@ function Bound({
         open: eraseOpen,
         onOpenChange: setEraseOpen,
         scope: eraseOpen ? scope : undefined,
-        onErase: () => void onErase(),
+        onErase: (choice) => void onErase(choice),
         erasing,
       }}
       pending={pending}

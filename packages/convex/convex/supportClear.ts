@@ -47,7 +47,7 @@ import type { Doc, Id } from './_generated/dataModel';
 import { internalMutation, type MutationCtx } from './_generated/server';
 import { addToTickRun, errorText, nestedLimits } from './cronRuns';
 import { DOC_MAX } from './lib/readBudget';
-import { APPEAL_PROFILE_READS, isAppeal } from './lib/supportAppeal';
+import { APPEAL_PROFILE_READS, heldByTheClear } from './lib/supportAppeal';
 import {
   eraseHasRoom,
   erasePass,
@@ -114,7 +114,7 @@ function holdHasRoom(erase: TicketErase): boolean {
 /** Whether the ticket is an appeal at the run's clock, its account reads charged to the pass. */
 function held(ctx: MutationCtx, ticket: Doc<'supportTickets'>, erase: TicketErase) {
   const { budget } = erase;
-  return isAppeal(ctx, ticket, erase.now, {
+  return heldByTheClear(ctx, ticket, erase.now, {
     profile: async (id) => (await budget.measured('profile', () => ctx.db.get(id))) ?? null,
     byEmail: (n, read) => budget.takeWeighed('profile', n, read),
   });

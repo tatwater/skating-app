@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   actionLabel,
   actorWords,
+  eraseWords,
   INBOUND_REOPEN_WORDS,
   isInboundReopen,
   rowLabel,
@@ -113,5 +114,70 @@ describe('the reopen an emailed answer made', () => {
     expect(rowLabel({ ...reopen, actor: sarah })).toBe(
       actionLabel('reopen_ticket', 'supportTicket'),
     );
+  });
+});
+
+describe('an Erase, by what its row recorded', () => {
+  const one = { scope: 'one', conversations: 1 };
+  it('says whether the one pressed was open, or an appeal being kept', () => {
+    expect(eraseWords({ ...one, pressedOpen: false, pressedHeldAppeal: false })).toBe(
+      'Erased a support conversation',
+    );
+    expect(eraseWords({ ...one, pressedOpen: true, pressedHeldAppeal: false })).toBe(
+      'Erased an open support conversation',
+    );
+    expect(eraseWords({ ...one, pressedOpen: false, pressedHeldAppeal: true })).toBe(
+      'Erased an appeal that was being kept',
+    );
+    expect(eraseWords({ ...one, pressedOpen: true, pressedHeldAppeal: true })).toBe(
+      'Erased an open appeal that was being kept',
+    );
+  });
+
+  it('says how many others went from the address, and how many of them were open or kept', () => {
+    const address = { scope: 'address', pressedOpen: false, pressedHeldAppeal: false };
+    expect(eraseWords({ ...address, conversations: 2, othersOpen: 0, othersHeldAppeals: 0 })).toBe(
+      'Erased a support conversation, and 1 other from the address',
+    );
+    expect(eraseWords({ ...address, conversations: 4, othersOpen: 2, othersHeldAppeals: 1 })).toBe(
+      'Erased a support conversation, and 3 others from the address (2 open, 1 appeal being kept)',
+    );
+    expect(eraseWords({ ...address, conversations: 3, othersOpen: 0, othersHeldAppeals: 2 })).toBe(
+      'Erased a support conversation, and 2 others from the address (2 appeals being kept)',
+    );
+    expect(
+      eraseWords({
+        ...address,
+        pressedOpen: true,
+        conversations: 50,
+        capped: true,
+        othersBeyondBound: true,
+      }),
+    ).toBe(
+      'Erased an open support conversation, and 49+ others from the address, more than could be checked first',
+    );
+    // The address offered, but nothing else was there.
+    expect(eraseWords({ ...address, conversations: 1 })).toBe('Erased a support conversation');
+  });
+
+  it('reads a row from before the record, or a malformed one, as the plain verb', () => {
+    expect(eraseWords(undefined)).toBe('Erased a support conversation');
+    expect(eraseWords(null)).toBe('Erased a support conversation');
+    expect(eraseWords({ reasonDefaulted: true })).toBe('Erased a support conversation');
+    expect(eraseWords({ scope: 'address', conversations: '3' })).toBe(
+      'Erased a support conversation',
+    );
+    expect(eraseWords({}, 'Erased support conversation')).toBe('Erased support conversation');
+  });
+
+  it('is what a history row says of it', () => {
+    expect(
+      rowLabel({
+        action: 'erase_support_conversation',
+        targetType: 'supportTicket',
+        actor: null,
+        metadata: { scope: 'one', conversations: 1, pressedOpen: true, pressedHeldAppeal: false },
+      }),
+    ).toBe('Erased an open support conversation');
   });
 });

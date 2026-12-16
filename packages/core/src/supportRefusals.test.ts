@@ -54,6 +54,15 @@ describe('what the console’s support writes say when they refuse (B06, answers
     );
   });
 
+  it('says why an Erase was refused before it took anything, never as a narrowed press', () => {
+    expect(SUPPORT_STAFF_REFUSAL_MESSAGES.support_erase_address_unconfirmed).toBe(
+      'We couldn’t confirm who sent this, so only this conversation can be erased.',
+    );
+    expect(SUPPORT_STAFF_REFUSAL_MESSAGES.support_erase_changed).toBe(
+      'This changed while you were looking. Check it and try again.',
+    );
+  });
+
   it('says the own-address refusal in its own words, never “You filed this”', () => {
     expect(SUPPORT_STAFF_REFUSAL_MESSAGES.support_own_address).toBe(
       'This came from your own email address, so another staff member handles it.',

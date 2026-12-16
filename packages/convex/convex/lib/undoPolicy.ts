@@ -497,8 +497,8 @@ export const UNDO_POLICY: Record<ModerationAction, UndoRule> = {
     takesAway: never,
     capability: 'inbox.support',
   },
-  // B06: a conversation an admin erased for good — its messages, kept images and ledger rows, and
-  // for an emailed one every conversation from that address. Nothing is left to put back.
+  // B06: a conversation an admin erased for good — its messages, kept images and ledger rows, and,
+  // asked to, every conversation from a confirmed sender's address. Nothing is left to put back.
   erase_support_conversation: {
     undo: { kind: 'none', why: 'An erased conversation can’t be brought back.' },
     takesAway: never,

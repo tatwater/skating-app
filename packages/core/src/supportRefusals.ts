@@ -54,6 +54,12 @@ export const SUPPORT_REFUSAL_MESSAGES: Readonly<Record<SupportRefusalCode, strin
  * - `support_conversation_gone` — an Erase of a conversation already erased.
  * - `support_conversation_erasing` — an Erase, or any staff write, on a conversation an earlier Erase
  *   is still erasing (a stale tab): its passes finish it, and nothing more is written to it.
+ * - `support_erase_address_unconfirmed` — an Erase asked to take the address's other conversations
+ *   on one that can't offer them: an app ticket, or email whose sender check didn't pass. Nothing is
+ *   erased; a press is never quietly narrowed to one conversation.
+ * - `support_erase_changed` — an Erase whose set holds an open conversation, or an appeal the July
+ *   clear would keep, without the confirm saying so: what the confirm showed changed before the
+ *   press (a reopen, a suspension), or the set was too large to check. Nothing is erased.
  */
 export const SUPPORT_STAFF_REFUSAL_CODES = [
   'support_own_address',
@@ -64,6 +70,8 @@ export const SUPPORT_STAFF_REFUSAL_CODES = [
   'support_erase_admin_only',
   'support_conversation_gone',
   'support_conversation_erasing',
+  'support_erase_address_unconfirmed',
+  'support_erase_changed',
 ] as const;
 export type SupportStaffRefusalCode = (typeof SUPPORT_STAFF_REFUSAL_CODES)[number];
 
@@ -95,4 +103,7 @@ export const SUPPORT_STAFF_REFUSAL_MESSAGES: Readonly<Record<SupportStaffRefusal
   support_erase_admin_only: 'Only admins can erase a conversation.',
   support_conversation_gone: 'This conversation is already gone.',
   support_conversation_erasing: 'This conversation is being erased.',
+  support_erase_address_unconfirmed:
+    'We couldn’t confirm who sent this, so only this conversation can be erased.',
+  support_erase_changed: 'This changed while you were looking. Check it and try again.',
 };

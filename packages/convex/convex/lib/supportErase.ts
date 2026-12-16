@@ -24,24 +24,25 @@ import type { Doc, Id } from '../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../_generated/server';
 import { inboxBatch, leaveMember, ticketSource } from './inboxItems';
 import { ReadBudget, ROW_MAX } from './readBudget';
+import { APPEAL_PROFILE_READS, type AppealReads, heldByTheClear } from './supportAppeal';
 import { isErasing, type LedgerMark, ticketOrigin, ticketsFromEmail } from './supportLookups';
 import { type ErasePassResult, erasePass, ticketErase } from './supportThread';
 
 /**
- * **What one press erases** — the one rule, asked by the press, its count and each pass:
+ * **What one press erases** — the one rule (the founder's choice of 2026-12-16), asked by the confirm,
+ * the press and each pass:
  *
- * - an **emailed** ticket whose sender check passed (`emailAuth: 'pass'`): every conversation
- *   emailed from its sender's address — those whose own check failed or was unknown included, since
- *   the person asking is the address's owner — and then that address's ledger rows that never
- *   became a ticket (the address door the account erase uses);
- * - an emailed ticket whose check **didn't pass** (`fail`, `unknown`, or none recorded): that ticket
- *   only — anyone can write a `From` line, so an email we couldn't confirm never reaches the rest of
- *   that address's mail; the confirm says so ({@link eraseScopeOf}'s `senderUnconfirmed`);
- * - an **app** ticket: that ticket only.
+ * - **By default, the conversation pressed alone**: the ticket, its messages, their kept images, its
+ *   ledger rows and its Inbox item, whatever its door.
+ * - **With the address, when asked for** (`includeAddress`) and only on an **emailed** ticket whose
+ *   sender check passed (`emailAuth: 'pass'`, {@link offersAddress}): every conversation emailed
+ *   from its sender's address, those whose own check failed or was unknown included, since the
+ *   person asking is the address's owner; then that address's ledger rows that never became a
+ *   ticket (the address door the account erase uses). Anyone can write a `From` line, so an email we
+ *   couldn't confirm never reaches the rest of that address's mail: asking for the address on one is
+ *   refused, never quietly narrowed (`supportErase.erase`).
  *
  * Either way, only what existed at the press (`at`), and always the ticket pressed (`ticketId`).
- * The other reading (each press erases the one conversation it was pressed on, emailed or not) is
- * this function answering `kind: 'ticket'` for all.
  */
 export type EraseSet =
   | { readonly kind: 'ticket'; readonly ticketId: Id<'supportTickets'>; readonly at: number }
@@ -54,27 +55,30 @@ export type EraseSet =
 
 type ErasedTicket = Pick<Doc<'supportTickets'>, '_id' | 'origin' | 'fromEmail' | 'emailAuth'>;
 
-/** Whether the ticket was emailed from an address its sender check didn't confirm. */
-function senderUnconfirmedOf(ticket: ErasedTicket): boolean {
+/** Whether a press on this ticket may take its address's other conversations: emailed, check passed. */
+export function offersAddress(ticket: ErasedTicket): boolean {
   return (
     ticketOrigin(ticket) === 'email' &&
     ticket.fromEmail !== undefined &&
-    ticket.emailAuth !== 'pass'
+    ticket.emailAuth === 'pass'
   );
 }
 
-export function eraseSetOf(ticket: ErasedTicket, at: number): EraseSet {
-  return ticketOrigin(ticket) === 'email' &&
-    ticket.fromEmail !== undefined &&
-    !senderUnconfirmedOf(ticket)
-    ? { kind: 'address', address: ticket.fromEmail, ticketId: ticket._id, at }
+/**
+ * The set one press takes: the address's when `includeAddress` and the ticket {@link offersAddress},
+ * the ticket alone otherwise. The press refuses `includeAddress` on a ticket that doesn't offer it
+ * before asking this, so this never narrows a press silently.
+ */
+export function eraseSetOf(ticket: ErasedTicket, at: number, includeAddress = false): EraseSet {
+  return includeAddress && offersAddress(ticket)
+    ? { kind: 'address', address: ticket.fromEmail as string, ticketId: ticket._id, at }
     : { kind: 'ticket', ticketId: ticket._id, at };
 }
 
 /**
- * The conversations of an address the press counts and marks, and each pass marks ahead of its
- * erase, at most: so the confirm can say how many, and every one the erase will reach next is out of
- * the Inbox before it gets there. 50 tickets at their worst (`ROW_MAX`, 29,668 bytes) is 1.5 MiB.
+ * The conversations of an address the press counts, checks and marks, and each pass marks ahead of
+ * its erase, at most: so the confirm can say how many, and every one the erase will reach next is out
+ * of the Inbox before it gets there. 50 tickets at their worst (`ROW_MAX`, 29,668 bytes) is 1.5 MiB.
  */
 export const ERASE_AHEAD = 50;
 
@@ -83,51 +87,155 @@ export const ERASE_ROWS = 200;
 
 /**
  * The set's tickets the press and each pass reach first: the one pressed, then the address's first
- * {@link ERASE_AHEAD} and one more that existed at the press — each once.
+ * {@link ERASE_AHEAD} and one more that existed at the press — each once — and whether the address's
+ * read came back full (`more`: the set may hold more than was read).
  */
-async function aheadOf(ctx: QueryCtx, set: EraseSet): Promise<Doc<'supportTickets'>[]> {
+async function aheadOf(
+  ctx: QueryCtx,
+  set: EraseSet,
+): Promise<{ tickets: Doc<'supportTickets'>[]; more: boolean }> {
   const budget = new ReadBudget((ERASE_AHEAD + 2) * ROW_MAX.supportTicket);
   const pressed = await budget.measured('supportTicket', () => ctx.db.get(set.ticketId));
   const own = pressed ? [pressed] : [];
-  if (set.kind === 'ticket') return own;
+  if (set.kind === 'ticket') return { tickets: own, more: false };
   const door = await budget.takeWeighed('supportTicket', ERASE_AHEAD + 1, (n) =>
     ticketsFromEmail(ctx, set.address, { limit: n, through: set.at }),
   );
-  return [...own, ...door.filter((t) => t._id !== set.ticketId)];
-}
-
-/** How many conversations a set's tickets ahead make (`capped`: more than {@link ERASE_AHEAD}). */
-function countOf(tickets: readonly Doc<'supportTickets'>[]) {
   return {
-    conversations: Math.min(tickets.length, ERASE_AHEAD),
-    capped: tickets.length > ERASE_AHEAD,
+    tickets: [...own, ...door.filter((t) => t._id !== set.ticketId)],
+    more: door.length > ERASE_AHEAD,
   };
 }
 
-/** What a press on a ticket would take, as its confirm says it. */
-export type EraseScope = {
-  /** How many conversations, at most {@link ERASE_AHEAD}. */
-  conversations: number;
-  /** More than {@link ERASE_AHEAD}. */
-  capped: boolean;
-  /** Emailed, but its sender check didn't pass: only this conversation goes, and the confirm says why. */
-  senderUnconfirmed: boolean;
-};
+/** How many conversations a set's tickets ahead make (`capped`: more than {@link ERASE_AHEAD}). */
+function countOf(ahead: { tickets: readonly Doc<'supportTickets'>[]; more: boolean }) {
+  return {
+    conversations: Math.min(ahead.tickets.length, ERASE_AHEAD),
+    capped: ahead.more || ahead.tickets.length > ERASE_AHEAD,
+  };
+}
+
+/** Of some conversations: how many are still open, and how many the July clear keeps as appeals. */
+export type EraseConditions = { open: number; heldAppeals: number };
+
+/** One ticket's conditions: still open (not resolved), and an appeal the July clear keeps. */
+type Condition = { open: boolean; heldAppeal: boolean };
 
 /**
- * **What a press on this ticket would take now** — the confirm's answer, from the same rule the press
- * acts on ({@link eraseSetOf}): its set, how many conversations that holds, and whether the set is one
- * conversation only because the sender wasn't confirmed.
+ * **What needs saying before a press**, ticket by ticket: whether each is still open, and whether the
+ * July clear would keep it as an appeal (`heldByTheClear`, the clear's own question, asked of an open
+ * ticket too). A ticket an earlier press is already erasing has neither: it is going either way.
+ * Every ticket here is the one pressed or shares its address, so the address's holders are read once
+ * (at most {@link APPEAL_PROFILE_READS} profiles), and an app ticket's filer, one profile, once.
  */
+async function conditionsOf(
+  ctx: QueryCtx,
+  tickets: readonly Doc<'supportTickets'>[],
+  now: number,
+): Promise<Condition[]> {
+  let holders: Promise<Doc<'profiles'>[]> | null = null;
+  const reads: AppealReads = {
+    profile: (id) => ctx.db.get(id),
+    byEmail: (n, read) => {
+      holders ??= read(n);
+      return holders;
+    },
+  };
+  const out: Condition[] = [];
+  for (const ticket of tickets) {
+    if (isErasing(ticket)) {
+      out.push({ open: false, heldAppeal: false });
+      continue;
+    }
+    out.push({
+      open: ticket.status !== 'resolved',
+      heldAppeal: await heldByTheClear(ctx, ticket, now, reads),
+    });
+  }
+  return out;
+}
+
+/** Conditions counted. */
+function tally(conditions: readonly Condition[]): EraseConditions {
+  return {
+    open: conditions.filter((c) => c.open).length,
+    heldAppeals: conditions.filter((c) => c.heldAppeal).length,
+  };
+}
+
+/**
+ * **What a press would take now, and what it must have confirmed**, read once by the confirm
+ * ({@link eraseScopeOf}) and again by the press: the set's tickets ahead ({@link aheadOf}: the one
+ * pressed and at most {@link ERASE_AHEAD} + 1 of its address), their count, and each one's conditions.
+ * `beyondBound` when the address's read came back full: the set may hold more than was checked, so a
+ * press must confirm both conditions outright.
+ */
+export type PressCheck = {
+  conversations: number;
+  capped: boolean;
+  pressed: Condition;
+  /** The set's other conversations read: how many, and their conditions. */
+  others: { count: number } & EraseConditions;
+  beyondBound: boolean;
+};
+
+export async function pressCheckOf(ctx: QueryCtx, set: EraseSet, now: number): Promise<PressCheck> {
+  const ahead = await aheadOf(ctx, set);
+  const conditions = await conditionsOf(ctx, ahead.tickets, now);
+  const pressedAt = ahead.tickets.findIndex((t) => t._id === set.ticketId);
+  const pressed = conditions[pressedAt] ?? { open: false, heldAppeal: false };
+  const others = conditions.filter((_, i) => i !== pressedAt);
+  return {
+    ...countOf(ahead),
+    pressed,
+    // Tallied over the first ERASE_AHEAD, as many as a count names: past the bound, the extra one
+    // read only says there is more, and both conditions are asked for outright.
+    others: { count: others.length, ...tally(others.slice(0, ERASE_AHEAD)) },
+    beyondBound: ahead.more,
+  };
+}
+
+/**
+ * **What a press on this ticket would take now** — the confirm's answer, from the same rule and the
+ * same reads the press acts on ({@link pressCheckOf}):
+ *
+ * - `pressed`: whether the conversation pressed is still open, and whether the July clear keeps it as
+ *   an appeal;
+ * - `others`: when the ticket {@link offersAddress} and its address has sent others, the ones a press
+ *   may also take (`includeAddress`): how many (to {@link ERASE_AHEAD}, `capped` past it), and how
+ *   many of them are open or kept appeals, of those read. When `capped`, what lies past the read is
+ *   unchecked, so the confirm asks for both conditions;
+ * - `othersNotOffered`: emailed, its sender check didn't pass, and its address has sent others — so
+ *   the confirm can say why they aren't offered.
+ */
+export type EraseScope = {
+  pressed: Condition;
+  others: ({ count: number; capped: boolean } & EraseConditions) | null;
+  othersNotOffered: boolean;
+};
+
 export async function eraseScopeOf(
   ctx: QueryCtx,
-  ticket: ErasedTicket,
-  at: number,
-): Promise<{ set: EraseSet; scope: EraseScope }> {
-  const set = eraseSetOf(ticket, at);
+  ticket: Doc<'supportTickets'>,
+  now: number,
+): Promise<EraseScope> {
+  if (!offersAddress(ticket)) {
+    const [pressed] = await conditionsOf(ctx, [ticket], now);
+    const othersNotOffered =
+      ticketOrigin(ticket) === 'email' &&
+      ticket.fromEmail !== undefined &&
+      (await ticketsFromEmail(ctx, ticket.fromEmail, { limit: 2, through: now })).some(
+        (t) => t._id !== ticket._id && !isErasing(t),
+      );
+    return { pressed: pressed as Condition, others: null, othersNotOffered };
+  }
+  const check = await pressCheckOf(ctx, eraseSetOf(ticket, now, true), now);
+  const { count, open, heldAppeals } = check.others;
+  const capped = check.beyondBound || count > ERASE_AHEAD;
   return {
-    set,
-    scope: { ...countOf(await aheadOf(ctx, set)), senderUnconfirmed: senderUnconfirmedOf(ticket) },
+    pressed: check.pressed,
+    others: count === 0 ? null : { count: Math.min(count, ERASE_AHEAD), capped, open, heldAppeals },
+    othersNotOffered: false,
   };
 }
 
@@ -152,12 +260,14 @@ export async function markErasing(
   ctx: MutationCtx,
   set: EraseSet,
 ): Promise<{ conversations: number; capped: boolean }> {
-  const tickets = await aheadOf(ctx, set);
+  const ahead = await aheadOf(ctx, set);
   await inboxBatch(ctx, async () => {
     // The one pressed comes first, so it is marked whatever the window holds.
-    for (const ticket of tickets.slice(0, ERASE_AHEAD + 1)) await markOne(ctx, ticket, set.at);
+    for (const ticket of ahead.tickets.slice(0, ERASE_AHEAD + 1)) {
+      await markOne(ctx, ticket, set.at);
+    }
   });
-  return countOf(tickets);
+  return countOf(ahead);
 }
 
 /**

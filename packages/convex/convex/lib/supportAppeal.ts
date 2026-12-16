@@ -102,3 +102,19 @@ export async function isAppeal(
 ): Promise<boolean> {
   return (await appealOf(ctx, ticket, now, reads)) !== null;
 }
+
+/**
+ * **Whether the July clear keeps this ticket as an appeal at `now`** — the one question the clear's
+ * hold asks (`supportClear`) and an admin's Erase asks before it takes a ticket the hold would keep
+ * (`supportErase`): {@link isAppeal}, named once so the two can never ask different rules. The Erase
+ * asks it of an open ticket too, so an appeal still being answered needs the same confirmation as one
+ * the clear is holding.
+ */
+export function heldByTheClear(
+  ctx: Reader,
+  ticket: Doc<'supportTickets'>,
+  now: number,
+  reads?: AppealReads,
+): Promise<boolean> {
+  return isAppeal(ctx, ticket, now, reads);
+}
