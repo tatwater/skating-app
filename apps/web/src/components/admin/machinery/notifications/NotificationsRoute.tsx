@@ -30,6 +30,7 @@ import { useMachinerySidebar } from '../MachineryRoute';
 import type { HealthCronView, HealthSummaryView } from '../machineryTypes';
 import { useMachineryReadClock, usePacedRead, utcDayStart } from '../readClock';
 import { scheduleOnlyLine } from '../words/machineryWords';
+import { GroupsPane } from './groups/GroupsPane';
 import { NotificationsPage } from './NotificationsPage';
 import {
   countLabels,
@@ -68,7 +69,8 @@ import { StaffMailPane } from './staff/StaffMailPane';
  *
  * Every read failure is a toast with *Try again* (D268), and what it held isn't drawn as current.
  * Every read waits on `machinery.read`. The REF box (`ref/RefLookup`, its own read on Find) sits at
- * the tabs' end; a staff record it finds opens on *To staff*. W-B's slots: `StaffMailPane` on *To staff*, `SendTestAction`
+ * the tabs' end; a staff record it finds opens on *To staff*. *Groups* (B08-3a, `groups/GroupsPane`):
+ * the skating groups, the archive's day counts, and deleting one sender's mail. W-B's slots: `StaffMailPane` on *To staff*, `SendTestAction`
  * only for a viewer with `machinery.notifications`. Nothing here sends an event (no count of people).
  */
 
@@ -208,7 +210,7 @@ export function NotificationsRoute(): ReactNode {
 
   const onTab = (next: NotificationsTab) => {
     const { tab: _drop, ...others } = search;
-    go(next === 'staff' ? { ...others, tab: 'staff' } : others);
+    go(next === 'skaters' ? others : { ...others, tab: next });
   };
 
   return (
@@ -222,6 +224,7 @@ export function NotificationsRoute(): ReactNode {
           onSelect={(mail) => go({ ...search, mail }, search.mail !== undefined)}
         />
       }
+      groupsPane={<GroupsPane />}
       refBox={
         canRead ? (
           <RefLookup onOpenStaffMail={(mail) => go({ ...search, tab: 'staff', mail })} />

@@ -46,6 +46,8 @@ export type NotificationsPageProps = {
   onTab: (tab: NotificationsTab) => void;
   /** *To staff*: W-B's `staff/StaffMailPane`, drawn when `tab` is `staff`. */
   staffPane: ReactNode;
+  /** *Groups* (B08-3a): `groups/GroupsPane`, drawn when `tab` is `groups`. */
+  groupsPane?: ReactNode;
   /** The action bar's press: W-B's `staff/SendTestAction`; `null` without the capability. */
   sendTest: ReactNode | null;
   /** The REF box at the tabs' end (`ref/RefLookup`): find one email by the code on its meta line. */
@@ -81,6 +83,7 @@ export function NotificationsPage({
   tab,
   onTab,
   staffPane,
+  groupsPane,
   sendTest,
   refBox,
   sidebar,
@@ -102,17 +105,19 @@ export function NotificationsPage({
   const listBox = useRef<HTMLElement | null>(null);
   const narrow = !useColumnsFit(root, COLUMNS);
   const staff = tab === 'staff';
+  const groups = tab === 'groups';
   // A tick the URL names that isn't loaded (older than the pages read so far) is not swapped for
   // the newest: the detail says so, and the list keeps its place.
   const missing =
     !staff &&
+    !groups &&
     ticks !== undefined &&
     search.run !== undefined &&
     !ticks.some((r) => r.id === search.run);
   const selectedId = ticks === undefined || missing ? null : selectedTickOf(ticks, search.run);
   const selected = ticks?.find((r) => r.id === selectedId) ?? null;
-  const open = !staff && search.run !== undefined && selected !== null;
-  const shown = staff || !narrow ? 'all' : open ? 'detail' : 'list';
+  const open = !staff && !groups && search.run !== undefined && selected !== null;
+  const shown = staff || groups || !narrow ? 'all' : open ? 'detail' : 'list';
   const focusList = () => listBox.current?.querySelector<HTMLElement>('[role="listbox"]')?.focus();
   const panes = usePaneFocus({ page: root, shown, open, focusList, detailPane: 'detail' });
   // A tick opened from the list takes focus into its detail; on a narrow page it waits for it.
@@ -188,19 +193,34 @@ export function NotificationsPage({
             onValueChange={(v) => onTab(v as NotificationsTab)}
             className="min-w-0 flex-1"
           >
-            <TabsList aria-label={N.TABS_LABEL} className="w-full max-w-[20rem]">
+            <TabsList aria-label={N.TABS_LABEL} className="w-full max-w-[30rem]">
               <TabsTab value="skaters" className="flex-1" data-slot="tab-skaters">
                 {N.TAB_SKATERS}
               </TabsTab>
               <TabsTab value="staff" className="flex-1" data-slot="tab-staff">
                 {N.TAB_STAFF}
               </TabsTab>
+              {groupsPane !== undefined && (
+                <TabsTab value="groups" className="flex-1" data-slot="tab-groups">
+                  {N.TAB_GROUPS}
+                </TabsTab>
+              )}
             </TabsList>
           </Tabs>
           {refBox}
         </div>
 
-        {staff ? (
+        {groups ? (
+          <div
+            data-slot="groups-area"
+            className={cn(
+              'relative flex min-h-0 min-w-0 flex-1 flex-col',
+              narrow && 'min-h-[36rem] shrink-0',
+            )}
+          >
+            {groupsPane}
+          </div>
+        ) : staff ? (
           <div
             data-slot="staff-area"
             className={cn(

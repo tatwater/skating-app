@@ -82,6 +82,8 @@ const INVENTORY: Record<string, string> = {
   'components/admin/machinery/health/useHealthWrites.ts': 'said, naming the cron that didn’t run',
   'components/admin/machinery/rollovers/season/useRolloverPresses.ts':
     'said: Dry run not started / Pass not resumed, in the server’s words',
+  'components/admin/machinery/notifications/groups/useGroupWrites.ts':
+    'said: Group not saved, Nothing deleted',
   'components/admin/machinery/notifications/staff/useSendTest.ts':
     'said: "Test not sent", in the server’s own words',
   'components/admin/machinery/ledger/useLedgerWrites.ts':
