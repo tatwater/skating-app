@@ -1028,7 +1028,16 @@ and bulk mail never opens a ticket, Gli never answers an email by itself, and ev
 cleared out at the July season switchover. *A skater, or anyone, writes in by email or from the app, and
 any staff member answers from one place.*
 
+#### Deferred
+- ⚪ **A staff reply's own id from the provider's `email.sent` event** — recorded, it would let a tokenless answer to a staff reply join by its chain; the per-ticket reply address already threads every answer to a staff reply, so it waits until real mail shows answers arriving without their token
+- ⚪ **An escalation for a delete that keeps failing** — in the three photo and image sweeps a night of only failed deletes records no run, and its count rides the chain to a later one; nothing yet says a file has failed for days (the plan's §12.4)
+- ⚪ **The image cleaner's owed edges** — EXIF resolution given on one axis only, PNG XMP carried in `tEXt`/`zTXt`, a color space named in EXIF, a deflate stream's second-level table, and the thin margin under the 2 s budget on Convex's own hardware; none lets a hidden detail through, each waits for a file that shows it (the plan's §12.4)
+- ⚪ **A failed staff broadcast loses that day's image alert** — the throttle is spent in the transaction that schedules the send, so a send that fails stays quiet until the next day; true of all four image alerts, and worth a retry only if a lost alert is ever seen
+- ⚪ **The console images' smaller limits** — the together-budget is per message rather than per page; turning an image draws it about three times but counts it once; the stored size is trusted (the decoded size is never compared); a device that sends key repeats without `repeat` can step twice; four `TicketImages` stories fail in Firefox and WebKit, where CI runs Chromium only
+- ⚪ **Two flaky stories** — `kit/lanes.stories.tsx` (*Done*, *Pass Done At Bottom*) and `skater/lake/WeatherAccess.stories.tsx` (*Weather*) fail now and then on a cold run and pass on a rerun; not B06's code, recorded so a red run isn't read as this phase's
+
 #### Owed
+- Until the *Erase this conversation* verb exists, the founder erases a no-account conversation on request by hand in the Convex dashboard: the ticket, its messages, its ledger rows and its Inbox item (the plan's §10.3)
 - The inbound webhook endpoint and its secret per deployment, and `SUPPORT_INBOUND_EMAIL` (the plan's §9.3)
 - One real support reply sent end to end (backlog row In1)
 - `supportAccountBackfill:backfill` run on each deployment after B06-4 deploys, and `countUnfinished` checked until it reads `unfinished: 0`

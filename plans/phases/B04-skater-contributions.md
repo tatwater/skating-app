@@ -170,6 +170,15 @@ Each entry: the date, where it was found, what is wrong or missing, and where th
   and a fresh load see nothing), but the phone's image cache still holds its copy. Whether the phone
   should drop a cached photo the server no longer serves, and when, is a skater-app question. *Not
   yet planned.*
+- **2026-12-16 · found by** the B06 housekeeping scoping (the web's support form after #252) — the
+  phone's support screen (`apps/mobile/app/support.tsx`) is behind the web's: its message box has no
+  5,000-character limit, so a long message is refused only by the server; a refusal shows one generic
+  inline line ("Couldn't send that") rather than the server's coded words in a toast (D268); and it
+  sends no Sentry event id, so a bug report can't be tied to the error that prompted it. *Not yet
+  planned.*
+- **2026-12-16 · found by** the same scoping — the phone has no Feedback door: the web's skater shell
+  files feedback into the Support lane, and the phone offers only the support screen. Whether the
+  phone gets its own, and where it sits, is a skater-app question. *Not yet planned.*
 
 ---
 
