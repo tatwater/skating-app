@@ -289,8 +289,8 @@ the request; the private side-tables wait for finalization.
   25 pages of 200, and a pass with no page limit took at most 383, the backend refusing a single
   pass only past about 4,000.
 - **Not reached: the staff excerpt.** When a ticket is filed, the Support lane's hourly email, or a
-  safety ticket's own email, can quote up to 200 characters of what the person wrote, with links,
-  addresses and phone numbers replaced (D441), and a safety ticket's email from the app names the
+  safety ticket's own email, can quote up to 200 characters of what the person wrote, with web links,
+  email addresses and phone numbers replaced (D441), and a safety ticket's email from the app names the
   filer. Those copies are in each staff member's mailbox (or the operator address), outside Gli, so
   neither this deletion nor the July clear-out can reach them. The privacy notice says so.
 - **Client signal events**, **export bundles** and their stored blobs
@@ -520,7 +520,9 @@ and it doesn't wait for July.
   daily support clear an hour or more after the press.
 - **Limits.** A dead address press's unmarked tail (conversations its passes never reached) stays as
   ordinary conversations a new press takes, and the address isn't recorded for the daily finish to
-  use; its ticketless ledger rows wait for the 30-day purge. A reply already handed to the provider
+  use; its ticketless ledger rows wait for the 30-day purge. By design, an address's ledger row that
+  belongs to someone else's surviving conversation, or one received before the press but written
+  behind a pass's ledger cursor, also waits for the purge. A reply already handed to the provider
   before the press can't be recalled. The confirm's count is a snapshot. The staff excerpt in staff
   mailboxes, above, is out of its reach too.
 

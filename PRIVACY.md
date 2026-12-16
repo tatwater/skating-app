@@ -89,14 +89,17 @@ anyone under 18, and an account cannot be created for one.
 - **Messages you send us** — when you write to us from the app (Contact support, or the Feedback
   button) or email **support@skate.report**, we keep what you wrote so we can answer it. For an
   email that means your message, your email address, the name your mail program shows, and the
-  subject line. From the app we also note the app version, the kind of device or browser, the page
-  you were on, a recent error id if there was one, and, for feedback, the size of your window. You
-  don't need an account to email us. Images you attach to an email (photos and screenshots) are
-  kept with your message, with the hidden details your device adds, like where it was taken,
-  removed first. We keep the time the photo says it was taken, and which way up it goes. Other
-  attachments aren't kept: we note only their names, types and sizes, so we can ask you for them.
-  Where your data export includes an email (see below), it lists its images by name, size and that
-  time, but not the files. Gli's moderators and admins can read these messages; nobody else can.
+  subject line, and the technical details our mail system needs, like message ids and whether the
+  sender check passed. A message from the app notes whether it came from the website, iPhone or
+  Android, and the app version. The Feedback button on the website also notes the page you were
+  on, the size of your window, and the id of a recent error if there was one. You don't need an
+  account to email us. Images you attach to an email (photos and screenshots) are kept with your
+  message, with the hidden details your device adds, like where it was taken, removed first. We
+  keep the file's name, size, type and dimensions, the time the photo says it was taken, and which
+  way up it goes. Other attachments aren't kept: we note only their names, types and sizes, so we
+  can ask you for them. Where your data export includes an email (see below), it lists its images
+  by name, size and that time, but not the files. Gli's moderators and admins can read these
+  messages. The services that carry them are listed under Sharing. Nobody else can.
 - **Device & diagnostic data** — for crash, error, and performance monitoring (Sentry)
   we collect technical data like app version, device model, OS, and error details, plus
   timing information about how the app performs: how long screens and pages take to
@@ -229,8 +232,10 @@ support@skate.report for up to 30 days.
   records as they were, and accepting the terms again adds new ones.
 - **Messages to support** are cleared out **each July**. A conversation closed before June is
   erased at the start of July, with our replies and any images kept with it; one closed later is
-  kept until the July after. A conversation that's still open is kept while it's open. If you've
-  appealed a suspension or ban, that conversation is kept while the suspension or ban is in place.
+  kept until the July after (we count those dates in UTC). A conversation that's still open is
+  kept while it's open. If you've appealed a suspension or ban, from the app as an account question
+  or by email we can confirm came from the address on your account, that conversation is kept while
+  the suspension or ban is in place.
   When your account's deletion is final, your support messages are erased with it, including
   conversations you started or answered by email from the address on your account. If you emailed
   us without an account, write to **support@skate.report** and ask: we'll erase the conversation,
@@ -242,8 +247,8 @@ support@skate.report for up to 30 days.
   because the sender line on an email isn't proof of who sent it; ask and we'll send a copy to the
   address it came from.
 - **Copies in our team's mailboxes.** When you write to us, the people who answer support may get an
-  email with up to 200 characters of what you wrote, with links, addresses and phone numbers taken
-  out; for a safety message sent from the app, it also gives your name. Those copies sit in their
+  email with up to 200 characters of what you wrote, with web links, email addresses and phone
+  numbers taken out; for a safety message sent from the app, it also gives your name. Those copies sit in their
   mailboxes, so the July clear-out and deleting your account don't reach them.
 - Your past reports, comments, hazard reports and published skate paths are **kept, detached
   from your identity**, so the community's historical ice record is preserved. They show as

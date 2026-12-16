@@ -1040,7 +1040,7 @@ What the plan does about it:
    (2026-12-14), amending D436's "never a ticket's text" — up to three tickets, the window's first
    by filing time and the rest as "And N more.", each with its topic, "from a signed-in member" or
    "by email" (lines that never carry a name or an address), and a quoted excerpt of at most 200
-   characters: the person's own words with links, addresses and numbers replaced, which may hold a
+   characters: the person's own words with web links, email addresses and numbers replaced, which may hold a
    name they wrote. **Safety tickets are mailed at once**, to every active moderator and admin as
    well, under the "From @username" line it has always led with, with the same one-ticket excerpt.
    Fake "Test-" people are never mailed (D287); a person's emailed answers do not alert. The alert
@@ -1215,7 +1215,7 @@ address, a display name, a subject, their words, and whatever their mail program
 the support read can see it. Resend holds its own copy for 30 days.
 
 **A copy outside Gli (D441, 2026-12-14).** The Support lane's staff email and a safety ticket's
-email quote up to 200 characters of a ticket's words, links, addresses and phone numbers replaced,
+email quote up to 200 characters of a ticket's words, web links, email addresses and phone numbers replaced,
 into every staff member's mailbox (or the operator address). The lines we add carry no name and no
 address, but the excerpt is the person's own words and may hold a name they wrote; a safety email
 has always also led with its filer's username. That copy is outside Gli: the July erase, account deletion and
@@ -1334,7 +1334,7 @@ in bytes, and never a file, a storage id or an image's row id.
 
 *Editor's note (2026-12-14, D441):* the final notice also owes a sentence, in this list or under
 "Sharing with third parties", that staff are emailed a short excerpt of a new message (at most 200
-characters, links, addresses and phone numbers removed) and that the copy in their mailboxes isn't reached by the
+characters, web links, email addresses and phone numbers removed) and that the copy in their mailboxes isn't reached by the
 July clear-out or by deleting an account. The founder words it with the rest; it lands with the PR
 that carries the notice's final words.
 
@@ -1354,14 +1354,25 @@ to them). A change to the notice alone asks nobody to re-accept (the notice's ow
 **As landed (2026-12-16, B06-7b), dated 2026-12-16.** Every draft above landed, reworded where the
 code made a draft untrue, on the governor's recommended answers to the PR's question D; the founder
 reviews the words before production. `PRIVACY.md` is the text; what changed from the drafts:
+- *What an email stores:* besides the message, the address, the shown name and the subject, "the
+  technical details our mail system needs, like message ids and whether the sender check passed".
+- *What the app sends, by where it comes from:* every app message notes the platform (website, iPhone
+  or Android) and the app version; only the Feedback button on the website adds the page, the window
+  size and a recent error id (`supportContext`, `useFeedback`, the Settings form and the phone's
+  support screen).
 - *Images:* "kept with your message, with the hidden details your device adds, like where it was
-  taken, removed first. We keep the time the photo says it was taken, and which way up it goes." Other
-  attachments aren't kept, but their names, types and sizes are noted, and the notice says so. The
-  export sentence is bounded to an email the export includes, since emailed conversations aren't in it.
-- *Appeals:* "If you've appealed a suspension or ban, that conversation is kept while the suspension
-  or ban is in place."
+  taken, removed first. We keep the file's name, size, type and dimensions, the time the photo says it
+  was taken, and which way up it goes." Other attachments aren't kept, but their names, types and
+  sizes are noted, and the notice says so. The export sentence is bounded to an email the export
+  includes, since emailed conversations aren't in it.
+- *Who reads them:* moderators and admins, with the services that carry them named under Sharing
+  rather than denied.
+- *Appeals:* "If you've appealed a suspension or ban, from the app as an account question or by email
+  we can confirm came from the address on your account, that conversation is kept while the
+  suspension or ban is in place." That is `isAppeal`'s reach: an appeal filed under another topic,
+  from another address, or with a failed sender check is cleared with the rest.
 - *The July rule, plainly:* closed before June, erased at the start of July; closed later, kept until
-  the July after; open, kept while it's open. No UTC, no times.
+  the July after; open, kept while it's open; "(we count those dates in UTC)", and no times.
 - *Your address:* "including conversations you started or answered by email from the address on your
   account". An answer emailed into someone else's conversation stays with that conversation (only its
   ledger row goes), and the notice doesn't imply otherwise.
@@ -1371,7 +1382,10 @@ reviews the words before production. `PRIVACY.md` is the text; what changed from
   "for feedback, the size of your window" among the app's notes, which the Feedback button sends.
 - *The excerpt (D441):* its own item, *Copies in our team's mailboxes*, after *Messages to support*,
   saying "may get", since a lane email quotes at most three tickets and an emailed answer alerts no
-  one, and that a safety message from the app also gives the filer's name.
+  one; "web links, email addresses and phone numbers taken out", since a street address passes
+  through; and that a safety message from the app also gives the filer's name.
+- *Two practice sentences* ("We may reply to that address first to check it's yours"; "ask and we'll
+  send a copy") are the founder's promises to keep or cut, and are with him as a question.
 - *Sharing:* "support email, both what you send to support@skate.report and our replies", and
   Resend's 30-day copy.
 
@@ -1422,7 +1436,7 @@ where D434 and D441 are also amended. Each entry says which PR builds it, by the
     "never a ticket's text"): up to three per lane email and one per safety email, each with its
     topic and "from a signed-in member" or "by email", lines that never carry a name or an address
     (a safety email keeps its "From @username" line); the excerpt is `staffExcerpt`'s, the person's
-    own words at most 200 characters long with links, addresses and numbers replaced, so it may
+    own words at most 200 characters long with web links, email addresses and numbers replaced, so it may
     hold a name they wrote; its cost is a copy in staff mailboxes that no erase reaches, which
     the notice and the deletion doc must say (§7, §10).
 15. **D449 — An emailed image is kept only as a copy core's cleaner rebuilt and a second, strict
@@ -2582,6 +2596,11 @@ a small edit; the founder confirms them before merge.
 - *Three notes about a dead address chain.* Its unmarked tail stays as ordinary conversations (never
   hidden, a new press takes them); its ticketless ledger rows are left to the 30-day purge; and the
   address isn't recorded on the marks, so the daily finish takes the marked tickets only.
+- *Two ledger limits of an address press, by design.* An address's ledger rows that belong to someone
+  else's conversation, which survives the press (an answer from the address filed on another
+  person's ticket), stay until the 30-day purge. And a row received before the press but written
+  behind a pass's ledger cursor is left to the 30-day purge too: the same class of limit as mail that
+  arrives after the account erase's stage has run.
 - *The bounce line (D454).* `fileOnTicket` stamps `lastBounceAt` when a bounce of our reply is filed;
   `lib/supportWaiting.bouncedAt` reads it against the newest sent reply, and the row says "Our reply
   bounced · 2 h ago". It never waits. It can't tell which reply bounced, and a legacy bounce has no

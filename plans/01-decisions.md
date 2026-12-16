@@ -12049,7 +12049,7 @@ rows and unbounded staff email.
 > **Amended by [D441](#d441--a-staff-alert-quotes-a-short-cleaned-excerpt-of-each-ticket-it-names-b06-amends-d436) (2026-12-14, B06).** The email is no longer counts and a link
 > only: the lane email names up to three tickets, and a safety ticket's email its one, each with its
 > topic, whether it came from a signed-in member or by email, and an excerpt of at most 200
-> characters with links, addresses and phone numbers replaced. The new lines never carry a name, a
+> characters with web links, email addresses and phone numbers replaced. The new lines never carry a name, a
 > username or an address (the excerpt is the person's own words, and can hold a name they wrote); a safety email still leads with its "From @username" line, as it always has.
 
 **Decided (2026-12-14, the founder's answer to the plan's Q4; the mechanics are the governor's).**
@@ -12185,8 +12185,8 @@ safety ticket's immediate email carry, for each ticket they name:
   led with, "From @username", for a member's ticket; an emailed ticket has no such line, so no
   address is ever mailed;
 - an **excerpt** of its words, drawn as a quotation (a rule down its left in the HTML, `> ` before
-  it in the plain text), escaped and never formatted. It is the person's own words with links,
-  addresses and phone numbers replaced, so it can hold a name they wrote ("thanks, Sam"); only the
+  it in the plain text), escaped and never formatted. It is the person's own words with web links,
+  email addresses and phone numbers replaced, so it can hold a name they wrote ("thanks, Sam"); only the
   lines we add are kept free of names and addresses.
 
 A lane email names **at most three tickets**, the window's first by filing time, and counts the rest
@@ -12584,6 +12584,10 @@ sooner"). It replaces the by-hand erase in the Convex dashboard.
   Inbox; a new press takes them. The daily finish takes only what was marked: the address itself
   isn't recorded on the tickets.
 - **A dead chain's ticketless ledger rows** are left to the ledger's own 30-day purge.
+- **Two ledger rows of an address are left to the purge by design:** one that belongs to someone
+  else's conversation, which survives the press, and one received before the press but written
+  behind a pass's ledger cursor (the same class of limit as mail arriving after the account erase's
+  stage has run).
 - **A reply already claimed** (handed to the provider) before the press can't be recalled.
 - **The confirm's count is a snapshot**: mail that arrives between the confirm and the press joins
   the set if it existed at the press.
