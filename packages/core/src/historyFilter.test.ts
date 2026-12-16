@@ -32,6 +32,21 @@ describe('history groups', () => {
 
   it('places every other verb by the verb alone', () => {
     expect(bodyHistoryGroupOf('set_moderator_towns', 'waterbody')).toBe('names');
+    // Names keeps names only; what is known about the body is Data (the founder, 2026-12-16).
+    for (const verb of ['set_water_body_name', 'set_aliases', 'set_class']) {
+      expect(bodyHistoryGroupOf(verb, 'waterbody')).toBe('names');
+    }
+    for (const verb of [
+      'set_lake_depth',
+      'choose_depth_source',
+      'set_imagery_override',
+      'set_satellite_imagery',
+      'set_reference_links',
+      'set_weather_sample_points',
+    ]) {
+      expect(bodyHistoryGroupOf(verb, 'waterbody')).toBe('data');
+    }
+    expect(HISTORY_GROUP_LABELS.data).toBe('Data');
     expect(bodyHistoryGroupOf('set_parking_area', 'parkingArea')).toBe('access');
     expect(bodyHistoryGroupOf('create_landmark', undefined)).toBe('places');
     expect(bodyHistoryGroupOf('merge_hazards', 'hazard')).toBe('hazards');
@@ -51,7 +66,14 @@ describe('history groups', () => {
 
   it('offers on a body only the kinds its History can fill', () => {
     // A hazard's, a pattern's rows are never linked to a body's History: never offered there.
-    expect(BODY_HISTORY_OFFERED).toEqual(['names', 'places', 'access', 'standing', 'record']);
+    expect(BODY_HISTORY_OFFERED).toEqual([
+      'names',
+      'data',
+      'places',
+      'access',
+      'standing',
+      'record',
+    ]);
     expect(BODY_HISTORY_OFFERED).not.toContain('hazards');
   });
 

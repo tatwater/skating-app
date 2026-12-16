@@ -48,6 +48,7 @@ const ROWS = [
   { ...row('r5', 81, 'set_public_access', 'waterbody', 'Teagan Atwater'), group: 'access' },
   { ...row('r6', 83, 'set_curated_boost', 'waterbody', null), group: 'standing' },
   { ...row('r7', 92, 'create_sub_area', 'waterBodySubArea', 'Teagan Atwater'), group: 'places' },
+  { ...row('r8', 95, 'set_lake_depth', 'waterbody', 'Sarah Berman'), group: 'data' },
 ];
 
 const WHO = [
@@ -112,10 +113,13 @@ type Story = StoryObj<typeof meta>;
 export const AtRest: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    await expect(canvas.getByText('7 changes')).toBeVisible();
+    await expect(canvas.getByText('8 changes')).toBeVisible();
     await userEvent.click(canvas.getByRole('button', { name: 'Filter' }));
     await userEvent.click(canvas.getByRole('button', { name: 'Places' }));
-    await expect(canvas.getByText('3 of 7')).toBeVisible();
+    await expect(canvas.getByText('3 of 8')).toBeVisible();
+    // Depth, imagery, links and sample points are Data, apart from the body's names.
+    await userEvent.click(canvas.getByRole('button', { name: 'Data' }));
+    await expect(canvas.getByText('1 of 8')).toBeVisible();
   },
 };
 

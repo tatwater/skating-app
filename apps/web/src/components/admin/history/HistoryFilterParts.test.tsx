@@ -36,6 +36,11 @@ describe('the filter panel', () => {
       'false',
     );
     expect(within(what).getByRole('button', { name: 'The record' })).toBeInTheDocument();
+    // Names and Data are their own chips, in that order.
+    const chips = within(what)
+      .getAllByRole('button')
+      .map((b) => b.textContent);
+    expect(chips.indexOf('Data')).toBe(chips.indexOf('Names') + 1);
     const when = screen.getByRole('group', { name: 'When' });
     expect(within(when).getByRole('button', { name: 'Any time' })).toHaveAttribute(
       'aria-pressed',

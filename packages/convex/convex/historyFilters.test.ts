@@ -207,13 +207,17 @@ describe('a body’s History, filtered', () => {
       waterBodyId: id,
       group: 'names',
     });
-    // Names: the renames and the depths.
-    expect(names.entries).toHaveLength(30);
-    expect(new Set(names.entries.map((e) => e.action))).toEqual(
-      new Set(['set_water_body_name', 'set_lake_depth']),
-    );
+    // Names: the renames only; the depths are Data.
+    expect(names.entries).toHaveLength(15);
+    expect(new Set(names.entries.map((e) => e.action))).toEqual(new Set(['set_water_body_name']));
     expect(names.next).toBeNull();
     expect(names.capped).toBe(false);
+    const data = await teagan.as.query(api.bodyConsole.history, {
+      waterBodyId: id,
+      group: 'data',
+    });
+    expect(data.entries).toHaveLength(15);
+    expect(new Set(data.entries.map((e) => e.action))).toEqual(new Set(['set_lake_depth']));
     const standing = await teagan.as.query(api.bodyConsole.history, {
       waterBodyId: id,
       group: 'standing',

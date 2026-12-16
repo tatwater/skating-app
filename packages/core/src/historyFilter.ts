@@ -14,6 +14,7 @@
 /** The kinds of change on a body, in the order the control shows them. */
 export const BODY_HISTORY_GROUPS = [
   'names',
+  'data',
   'places',
   'access',
   'standing',
@@ -43,6 +44,7 @@ export type HistoryGroup = BodyHistoryGroup | PersonHistoryGroup;
 /** Each group's chip, as the control shows it. */
 export const HISTORY_GROUP_LABELS: Record<HistoryGroup, string> = {
   names: 'Names',
+  data: 'Data',
   places: 'Places',
   access: 'Access',
   standing: 'Standing',
@@ -77,17 +79,19 @@ const BODY_GROUP_BY_TARGET: Readonly<Record<string, BodyHistoryGroup>> = {
 
 /** A body's group for every verb whose group doesn't turn on its target. */
 const BODY_GROUP_BY_VERB: Readonly<Record<string, BodyHistoryGroup>> = {
-  // The body's own record: what it is called and what is known about it.
+  // What the body is called: its name, aliases, class and the towns it is pinned to.
   set_water_body_name: 'names',
   set_aliases: 'names',
   set_class: 'names',
   set_moderator_towns: 'names',
-  set_reference_links: 'names',
-  set_lake_depth: 'names',
-  choose_depth_source: 'names',
-  set_imagery_override: 'names',
-  set_satellite_imagery: 'names',
-  set_weather_sample_points: 'names',
+  // What is known about it: depth, imagery, reference links and weather sample points (the
+  // founder, 2026-12-16: *Names* keeps names only).
+  set_reference_links: 'data',
+  set_lake_depth: 'data',
+  choose_depth_source: 'data',
+  set_imagery_override: 'data',
+  set_satellite_imagery: 'data',
+  set_weather_sample_points: 'data',
   // Its bays, landmarks, known features and place names.
   create_sub_area: 'places',
   redraw_sub_area: 'places',
