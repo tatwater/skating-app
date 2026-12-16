@@ -56,8 +56,13 @@ export function standingHoldsAppeal(
  * before any account is read; {@link appealOf} still decides.
  */
 export function mayBeAppeal(
-  ticket: Pick<Doc<'supportTickets'>, 'origin' | 'category' | 'userId' | 'fromEmail' | 'emailAuth'>,
+  ticket: Pick<
+    Doc<'supportTickets'>,
+    'origin' | 'category' | 'userId' | 'fromEmail' | 'emailAuth' | 'erasing'
+  >,
 ): boolean {
+  // One an admin is erasing is no appeal: it leaves the lane with its Inbox item, and nothing holds it.
+  if (ticket.erasing === true) return false;
   if (ticketOrigin(ticket) === 'email') {
     return ticket.emailAuth === 'pass' && ticket.fromEmail !== undefined;
   }

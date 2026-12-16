@@ -1,5 +1,7 @@
+import { api } from '@skating/convex/api';
 import { type RefObject, useCallback, useEffect, useState } from 'react';
 import { useInspectorContext } from '../../../inspector/inspectorContext';
+import { isFailed, read, useConsoleReadSet } from '../../../reads/consoleReads';
 import { type InboxQuery, inboxHref } from '../../inboxSearch';
 import type { InboxHandlerProps } from '../../inspector/handlerRegistry';
 import { TicketView } from './TicketView';
@@ -10,7 +12,8 @@ import { useTicketServer, useTicketWrites } from './useTicketWrites';
 /**
  * **The ticket handler** (board 2.8), registered for the `ticket` key (`register.tsx`): the item
  * drawn by `TicketView`, its writes bound (`useTicketWrites` → `support.reply`, `addNote`,
- * `resolve`, `reopen`, `removeNote`, `cancelReply`, `deleteImage` — each drawn only where the server's answer
+ * `resolve`, `reopen`, `removeNote`, `cancelReply`, `deleteImage`, and an admin's `supportErase.erase`
+ * behind its confirm, which reads `supportErase.scope` while open — each drawn only where the server's answer
  * allows it, a refusal in the server's words), the draft kept by ticket
  * (`ticketDrafts`), and the links through the inspector's router.
  *
@@ -36,6 +39,12 @@ export function TicketHandler({ item, locked, now }: InboxHandlerProps) {
   );
   const clock = useSecondClock(anySettling(ticket));
   const keepFocus = useKeepFocusIn(pane);
+  // An admin's Erase: what it takes is read only while its confirm is open.
+  const [eraseOpen, setEraseOpen] = useState(false);
+  const { reads } = useConsoleReadSet({
+    scope: eraseOpen ? read(api.supportErase.scope, { ticketId: ticket.ticket.ticketId }) : null,
+  });
+  const scope = isFailed(reads.scope) ? null : reads.scope;
   const send = useCallback(
     async (
       mode: DockMode,
@@ -88,6 +97,19 @@ export function TicketHandler({ item, locked, now }: InboxHandlerProps) {
       // would run while the confirm still holds focus, and miss the drop that follows.
       onDeleteImage={writes.deleteImage}
       deletingImage={writes.deletingImage}
+      erase={{
+        open: eraseOpen,
+        onOpenChange: setEraseOpen,
+        scope,
+        // Landed, the confirm closes and the pane takes focus (the item leaves the Inbox); refused,
+        // the confirm closes too — the toast says why, and nothing was erased.
+        onErase: () =>
+          void writes.erase().then(() => {
+            setEraseOpen(false);
+            keepFocus();
+          }),
+        erasing: writes.erasing,
+      }}
       pending={writes.pending}
       pane={pane}
       narrow={narrow === true}

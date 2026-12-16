@@ -38,6 +38,7 @@ import { TARGET_CHIP } from '../../words/inboxWords';
 import { dayMonth, dayTime } from '../Flag/flagFormat';
 import { FLAG_WORDS, REASON_HEAD } from '../Flag/flagWords';
 import { EmailHeadBlock, InboundMessage, MAIL } from './TicketEmail';
+import { TicketErase, type TicketEraseProps } from './TicketErase';
 import type { TicketDraft } from './ticketDrafts';
 import {
   answersWords,
@@ -87,7 +88,8 @@ import type { TicketAct } from './useTicketWrites';
  *   it reaches, where a reply goes from and whether their emailed answer comes back here; on an
  *   emailed ticket, that email proves nothing about who is writing, and an automated sender said.
  * - **The side** — *User* (who wrote in, their standing), *Related* (what else is open on them,
- *   linked), and the full-width *Resolve* (R) at its foot; a resolved ticket offers *Reopen*.
+ *   linked), and the full-width *Resolve* (R) at its foot; a resolved ticket offers *Reopen*; an
+ *   admin is offered *Erase this conversation* above it, behind its confirm.
  *
  * Every lever is from `item.can` alone: a verb allowed is drawn, a sentence is the server's refusal
  * said in place (never a button), a verb absent is neither. No reads, no writes: the container binds
@@ -130,6 +132,8 @@ export type TicketViewProps = {
   onDeleteImage?: (imageId: string) => Promise<boolean>;
   /** The image a delete is out for. */
   deletingImage?: string | null;
+  /** An admin's *Erase this conversation* and its confirm, drawn where `can.erase` allows it. */
+  erase?: TicketEraseProps;
   pending: TicketAct | null;
   /** The inspector pane: R acts only while focus is inside it. */
   pane?: RefObject<HTMLElement | null>;
@@ -204,6 +208,11 @@ export function TicketView(props: TicketViewProps) {
           <UserBlock {...props} />
           <RelatedBlock {...props} />
           <ResolvedLine {...props} />
+          {levers.erase && props.erase !== undefined && (
+            <div data-slot="ticket-erase-line" className="flex min-w-0 items-start">
+              <TicketErase {...props.erase} />
+            </div>
+          )}
           {wide && resolveBar}
         </aside>
       </div>

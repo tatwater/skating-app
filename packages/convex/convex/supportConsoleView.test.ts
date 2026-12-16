@@ -50,6 +50,8 @@ const NOW = Date.parse('2026-12-14T15:00:00Z');
 const OWN_ADDRESS = SUPPORT_STAFF_REFUSAL_MESSAGES.support_own_address;
 /** The own-domain refusal as the item says it in place, before anything is written. */
 const OWN_DOMAIN = SUPPORT_STAFF_BEFORE_SEND.support_reply_own_domain;
+/** Erase, to a staffer who isn't an admin. */
+const ADMIN_ONLY = SUPPORT_STAFF_REFUSAL_MESSAGES.support_erase_admin_only;
 /** And as the reply write refuses an attempted send. */
 const OWN_DOMAIN_SENT = SUPPORT_STAFF_REFUSAL_MESSAGES.support_reply_own_domain;
 /** Values that must never leave the server, whatever they sit on. */
@@ -491,17 +493,22 @@ describe('a lever the write would refuse is refused in the item, in the write’
     const mod = await w.person('mod', 'moderator', { email: ' PAT@Example.TEST' });
     const id = await w.emailedTicket();
     const mine = await w.item(id, mod.as);
-    expect(mine.can).toEqual({ reply: OWN_ADDRESS, note: OWN_ADDRESS, resolve: OWN_ADDRESS });
+    expect(mine.can).toEqual({
+      reply: OWN_ADDRESS,
+      note: OWN_ADDRESS,
+      resolve: OWN_ADDRESS,
+      erase: ADMIN_ONLY,
+    });
     // The write says exactly the same.
     const err = await mod.as
       .mutation(api.support.reply, { ticketId: id, body: 'Hi' })
       .catch((e: unknown) => e);
     expect((err as ConvexError<{ message: string }>).data.message).toBe(mine.can.reply);
     // Anyone else on staff may.
-    expect((await w.item(id)).can).toEqual({ reply: null, note: null, resolve: null });
+    expect((await w.item(id)).can).toEqual({ reply: null, note: null, resolve: null, erase: null });
     await w.admin.as.mutation(api.support.resolve, { ticketId: id });
-    expect((await w.item(id, mod.as)).can).toEqual({ reopen: OWN_ADDRESS });
-    expect((await w.item(id)).can).toEqual({ reopen: null });
+    expect((await w.item(id, mod.as)).can).toEqual({ reopen: OWN_ADDRESS, erase: ADMIN_ONLY });
+    expect((await w.item(id)).can).toEqual({ reopen: null, erase: null });
   });
 
   test('a reply to our own domain: the reply alone, from an emailed sender or an app filer’s mirror', async () => {
@@ -510,7 +517,12 @@ describe('a lever the write would refuse is refused in the item, in the write’
       fromEmail: 'someone@skate.report',
       threadToken: token(2),
     });
-    expect((await w.item(ours)).can).toEqual({ reply: OWN_DOMAIN, note: null, resolve: null });
+    expect((await w.item(ours)).can).toEqual({
+      reply: OWN_DOMAIN,
+      note: null,
+      resolve: null,
+      erase: null,
+    });
     const insider = await w.person('insider', 'member', { email: 'insider@post.skate.report' });
     const app = await insider.as.mutation(api.support.create, { category: 'bug', body: 'x' });
     const view = await w.item(app);
@@ -612,7 +624,12 @@ describe('an emailed message’s kept images', () => {
     const mod = await w.person('mod', 'moderator', { email: 'PAT@example.test' });
     const plain = await w.emailedTicket();
     // No image shown: no Delete at all.
-    expect((await w.item(plain)).can).toEqual({ reply: null, note: null, resolve: null });
+    expect((await w.item(plain)).can).toEqual({
+      reply: null,
+      note: null,
+      resolve: null,
+      erase: null,
+    });
     const id = await w.emailedTicket({ fromEmail: 'pat@example.test' });
     const { imageId } = await w.keptImage(await w.openingOf(id), id);
     expect((await w.item(id)).can).toEqual({
@@ -620,6 +637,7 @@ describe('an emailed message’s kept images', () => {
       note: null,
       resolve: null,
       deleteImage: null,
+      erase: null,
     });
     // A moderator may delete, as an admin may — but not on an email from their own address,
     // said before a click in the write's own words.
@@ -631,17 +649,18 @@ describe('an emailed message’s kept images', () => {
     expect((err as ConvexError<{ message: string }>).data.message).toBe(mine.can.deleteImage);
     // Resolved, it is still drawn: deleting an image decides nothing.
     await w.admin.as.mutation(api.support.resolve, { ticketId: id });
-    expect((await w.item(id)).can).toEqual({ reopen: null, deleteImage: null });
+    expect((await w.item(id)).can).toEqual({ reopen: null, deleteImage: null, erase: null });
     expect((await w.item(id, mod.as)).can).toEqual({
       reopen: OWN_ADDRESS,
       deleteImage: OWN_ADDRESS,
+      erase: ADMIN_ONLY,
     });
     const other = await w.person('other', 'moderator', { email: 'other@example.test' });
     expect((await w.item(id, other.as)).can.deleteImage).toBeNull();
     await other.as.mutation(api.support.deleteImage, { imageId });
     // Gone, the item draws no Delete again, and the image is listed in its place.
     const after = await w.item(id);
-    expect(after.can).toEqual({ reopen: null });
+    expect(after.can).toEqual({ reopen: null, erase: null });
     expect(after.messages[0]?.inbound?.images).toEqual([]);
     expect(after.messages[0]?.inbound?.attachmentsDropped).toEqual([
       { filename: 'shore.png', contentType: 'image/png', size: 2_202_010, why: 'removed' },

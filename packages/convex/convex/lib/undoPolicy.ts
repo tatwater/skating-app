@@ -497,6 +497,13 @@ export const UNDO_POLICY: Record<ModerationAction, UndoRule> = {
     takesAway: never,
     capability: 'inbox.support',
   },
+  // B06: a conversation an admin erased for good — its messages, kept images and ledger rows, and
+  // for an emailed one every conversation from that address. Nothing is left to put back.
+  erase_support_conversation: {
+    undo: { kind: 'none', why: 'An erased conversation can’t be brought back.' },
+    takesAway: never,
+    capability: 'inbox.support.erase',
+  },
 
   // ── Photos (B01-5e) ────────────────────────────────────────────────────────────────────────────
   // The purge is permanent (§11's *Permanent* row): the bytes are gone, and the removal's dialog says

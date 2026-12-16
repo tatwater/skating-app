@@ -152,6 +152,28 @@ export const TICKET_WORDS = {
   deleteImageConfirm: 'Delete',
   /** Coined: what a refused delete's toast says was not done. */
   theImageDelete: 'Deleting the image',
+
+  // ── Erase (an admin's, when the person asks) ─────────────────────────────────────────────────
+  /** Drafts for the founder's pass. The lever, at the side's foot, drawn only to an admin. */
+  erase: 'Erase this conversation',
+  /**
+   * The confirm's title: one conversation, or every one from the address — "50+" when the count
+   * stopped at its bound, never passed off as a total.
+   */
+  eraseTitle: (conversations: number, capped: boolean) =>
+    conversations <= 1 && !capped
+      ? 'Erase this conversation for good?'
+      : `Erase all ${countOf(conversations, capped)} conversations from this address for good?`,
+  eraseBody:
+    'Every message on it goes, our replies and any kept images too. This can’t be undone. Do this when the person asks.',
+  eraseConfirm: 'Erase',
+  /** The done toast, from the count the press answered with. */
+  erased: (conversations: number, capped: boolean) =>
+    conversations <= 1 && !capped
+      ? 'Conversation erased.'
+      : `${countOf(conversations, capped)} conversations erased.`,
+  /** Coined: what a refused erase's toast says was not done. */
+  theErase: 'Erasing the conversation',
   /** The plan's: a reply of ours that bounced back. */
   bounced: 'The reply to this address bounced.',
   /** Coined: an out-of-office or other auto-reply. */

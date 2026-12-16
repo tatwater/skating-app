@@ -9,12 +9,19 @@ import {
 } from '../../blocks/emailImages/emailImageSource';
 import type { HandlerKey, InboxHandler } from '../../inspector/handlerRegistry';
 import type { InboxRowView } from '../../list/inboxTypes';
+import type { EraseScope } from './TicketErase';
 import { TicketView } from './TicketView';
 import { useTicketDraft } from './ticketDrafts';
 import { TICKET_NOW, TICKET_TZ } from './ticketFixtures';
 import { askerShown, signedReply, signoffOf, type TicketItem } from './ticketModel';
 import { TICKET_WORDS as W } from './ticketWords';
-import { imageDeleteRefusal, type TicketAct } from './useTicketWrites';
+import {
+  type EraseAnswer,
+  eraseRefusal,
+  imageDeleteRefusal,
+  sayErased,
+  type TicketAct,
+} from './useTicketWrites';
 
 /**
  * **Story support for the ticket handler**: `TicketView` over fixtures — alone at the boards'
@@ -24,7 +31,7 @@ import { imageDeleteRefusal, type TicketAct } from './useTicketWrites';
 
 /** What a story's writes record: which lever, and what it sent. */
 export type StoryWrite = {
-  act: TicketAct | 'deleteImage';
+  act: TicketAct | 'deleteImage' | 'erase';
   text?: string;
   messageId?: string;
   imageId?: string;
@@ -35,6 +42,15 @@ export type StoryWrite = {
  * (a coded `ConvexError` in its words), and the handler's toast says it.
  */
 export type StoryDeleteImage = (imageId: string) => Promise<unknown>;
+
+/**
+ * A story's `supportErase`: what the confirm reads it takes (`scope`; `undefined` while it loads),
+ * and the press — lands with the count by default; a story that refuses throws as the server does.
+ */
+export type StoryErase = {
+  scope?: EraseScope | null | undefined;
+  erase?: () => Promise<EraseAnswer>;
+};
 
 // biome-ignore lint/a11y/useAnchorContent: the view renders its label into it
 const storyLink = (path: string) => <a href={`#${path}`} onClick={(e) => e.preventDefault()} />;
@@ -48,6 +64,7 @@ function Bound({
   narrow = false,
   clock = TICKET_NOW,
   deleteImage,
+  erase,
 }: {
   item: TicketItem;
   now: number;
@@ -57,7 +74,24 @@ function Bound({
   narrow?: boolean;
   clock?: number;
   deleteImage?: StoryDeleteImage;
+  erase?: StoryErase;
 }) {
+  const [eraseOpen, setEraseOpen] = useState(false);
+  const [erasing, setErasing] = useState(false);
+  const scope = 'scope' in (erase ?? {}) ? erase?.scope : { conversations: 1, capped: false };
+  const onErase = async () => {
+    setErasing(true);
+    const sent = await said(
+      async () => {
+        await onWrite({ act: 'erase' });
+        return (await erase?.erase?.()) ?? { conversations: 1, capped: false };
+      },
+      eraseRefusal(W.subject(askerShown(item))),
+    );
+    if (sent.landed) sayErased(sent.value);
+    setErasing(false);
+    setEraseOpen(false);
+  };
   const [deletingImage, setDeletingImage] = useState<string | null>(null);
   const onDeleteImage = async (imageId: string) => {
     setDeletingImage(imageId);
@@ -116,6 +150,13 @@ function Bound({
       onRemoveNote={(messageId) => void onWrite({ act: 'removeNote', messageId })}
       onDeleteImage={onDeleteImage}
       deletingImage={deletingImage}
+      erase={{
+        open: eraseOpen,
+        onOpenChange: setEraseOpen,
+        scope: eraseOpen ? scope : undefined,
+        onErase: () => void onErase(),
+        erasing,
+      }}
       pending={pending}
       pane={pane}
       narrow={narrow}
@@ -134,6 +175,7 @@ export function StoryTicketInspector({
   clock,
   imageSource = NO_IMAGE_SOURCE,
   deleteImage,
+  erase,
 }: {
   item: TicketItem;
   onWrite: (write: StoryWrite) => Promise<boolean>;
@@ -145,6 +187,7 @@ export function StoryTicketInspector({
   /** Where the story's emailed images come from (none by default: every Show fails). */
   imageSource?: EmailImageSource;
   deleteImage?: StoryDeleteImage;
+  erase?: StoryErase;
 }) {
   const pane = useRef<HTMLElement | null>(null);
   return (
@@ -169,6 +212,7 @@ export function StoryTicketInspector({
             narrow={narrow}
             {...(clock !== undefined && { clock })}
             {...(deleteImage !== undefined && { deleteImage })}
+            {...(erase !== undefined && { erase })}
           />
         </InspectorProvider>
       </section>

@@ -369,7 +369,9 @@ export async function factsOf(
     }
     case 'supportTickets': {
       const t = await reads.get('supportTicket', source.id);
-      return t ? ticketFacts(t) : null;
+      // A ticket an admin is erasing (B06, `supportErase`) is no Inbox row: every filing path,
+      // the repair's included, leaves it out, so nothing files it again mid-erase.
+      return t && t.erasing !== true ? ticketFacts(t) : null;
     }
   }
 }

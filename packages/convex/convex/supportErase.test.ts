@@ -1,0 +1,461 @@
+/**
+ * An admin's Erase of a support conversation (B06): what one press takes (an app ticket alone; every
+ * conversation from an emailed one's address, and that address's ledger rows), out of every list in
+ * the press, then erased whole in passes through the shared erase — the counts moved once, the
+ * image totals back to the byte, and a second press or a write mid-erase refused or a no-op.
+ */
+import {
+  MAX_INBOUND_BODY_LENGTH,
+  MAX_SUPPORT_REPLY_LENGTH,
+  SUPPORT_STAFF_REFUSAL_MESSAGES,
+} from '@skating/core';
+import type { ConvexError } from 'convex/values';
+import { convexTest } from 'convex-test';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { api } from './_generated/api';
+import type { Doc, Id } from './_generated/dataModel';
+import { countKept, imageTotals } from './lib/emailImageTotals';
+import { fileMember, readCount, SUPPORT_WAITING_KEY, ticketSource } from './lib/inboxItems';
+import { OWN_FILING_REFUSAL } from './lib/inboxRules';
+import { appealsBudget, readWaitingAppeals } from './lib/peopleFigures';
+import { mayBeAppeal } from './lib/supportAppeal';
+import { ERASE_AHEAD, eraseSetOf, eraseSetPass } from './lib/supportErase';
+import { SUPPORT_REASONS, TICKET_GONE_REFUSAL } from './lib/supportThread';
+import { UNDO_POLICY } from './lib/undoPolicy';
+import schema from './schema';
+
+const modules = import.meta.glob('./**/*.*s');
+
+const NOW = Date.UTC(2026, 11, 16, 12);
+const DAY = 86_400_000;
+const PAT = 'pat@example.test';
+const heavy = (n: number) => '€'.repeat(n);
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  vi.setSystemTime(NOW);
+});
+
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+const PREFS = {
+  activityDetected: true,
+  bountyRequest: true,
+  hazardConfirmation: true,
+  bountyAnswered: true,
+  reportRated: true,
+  reportCommented: true,
+  contentFlagResolved: true,
+  favoriteReport: true,
+  nearbyReportDigest: false,
+  greatReportNearby: false,
+  moderatorDecision: false,
+};
+
+async function world() {
+  const t = convexTest(schema, modules);
+  let seq = 0;
+  const person = async (
+    subject: string,
+    role: Doc<'profiles'>['role'] = 'member',
+    over: Partial<Doc<'profiles'>> = {},
+  ) => {
+    seq++;
+    const id = await t.run((ctx) =>
+      ctx.db.insert('profiles', {
+        clerkUserId: subject,
+        displayName: subject,
+        username: subject,
+        driveTimePrefMinutes: 60,
+        profileVisibility: 'public' as const,
+        notificationPrefs: PREFS,
+        dateOfBirth: Date.UTC(1990, 0, 1),
+        reputationPoints: 0,
+        role,
+        status: 'active' as const,
+        createdAt: NOW - DAY - seq,
+        ...over,
+      }),
+    );
+    return { id, subject, as: t.withIdentity({ subject }) };
+  };
+  const admin = await person('admin', 'admin', { email: 'admin@example.test' });
+  const skater = await person('skater');
+  let made = 0;
+  /** A ticket, filed in the Inbox (an open one waits on staff: no reply sent). */
+  const ticket = (over: Partial<Doc<'supportTickets'>> = {}) =>
+    t.run(async (ctx) => {
+      made++;
+      const id = await ctx.db.insert('supportTickets', {
+        category: 'bug',
+        body: 'The map is blank',
+        status: 'open',
+        createdAt: NOW - DAY + made,
+        userId: skater.id,
+        clerkUserId: skater.subject,
+        ...over,
+      });
+      await fileMember(ctx, ticketSource(id), { now: NOW - DAY + made });
+      return id;
+    });
+  const emailed = (over: Partial<Doc<'supportTickets'>> = {}) =>
+    ticket({
+      origin: 'email',
+      fromEmail: PAT,
+      emailAuth: 'pass',
+      userId: undefined,
+      clerkUserId: undefined,
+      ...over,
+    });
+  /** An emailed answer on `ticketId` with `kept` images, each a real file in the lane's totals. */
+  const answer = (ticketId: Id<'supportTickets'>, kept = 0, bytes = 1000, from = PAT) =>
+    t.run(async (ctx) => {
+      const messageId = await ctx.db.insert('supportMessages', {
+        ticketId,
+        kind: 'inbound',
+        body: 'Here is a photo',
+        createdAt: NOW - DAY,
+        fromEmail: from,
+      });
+      const images: Doc<'supportMessages'>['images'] = [];
+      for (let i = 0; i < kept; i++) {
+        const storageId = await ctx.storage.store(new Blob([new Uint8Array(bytes)]));
+        const imageId = await ctx.db.insert('emailImages', {
+          lane: 'support',
+          messageId,
+          parentId: ticketId,
+          ordinal: i,
+          state: 'kept',
+          createdAt: NOW - DAY,
+          runs: 1,
+          storageId,
+          keptAt: NOW - DAY,
+          bytes,
+        });
+        await countKept(ctx, 'support', bytes);
+        images.push({
+          imageId,
+          storageId,
+          type: 'png',
+          bytes,
+          name: `p${i}.png`,
+          width: 4,
+          height: 4,
+        });
+      }
+      await ctx.db.patch(messageId, { images });
+      return messageId;
+    });
+  /** A ledger row from `from`, on `ticketId` or on none (set aside at the door). */
+  let rows = 0;
+  const ledger = (from: string, ticketId?: Id<'supportTickets'>) =>
+    t.run((ctx) =>
+      ctx.db.insert('supportInbound', {
+        emailId: `em_${++rows}`,
+        receivedAt: NOW - DAY,
+        fromEmail: from,
+        messageId: `<${rows}@example.test>`,
+        outcome: ticketId ? 'threaded' : 'dropped',
+        ...(ticketId ? { ticketId } : {}),
+        attempts: 1,
+      }),
+    );
+  /** Every scheduled pass, to the end. */
+  const drain = () => t.finishAllScheduledFunctions(vi.runAllTimers);
+  /** What is left, read from the tables; the counts against the items they count. */
+  const left = () =>
+    t.run(async (ctx) => {
+      const items = await ctx.db.query('inboxItems').collect();
+      const open = items.filter((i) => i.lane === 'support' && i.status === 'open');
+      return {
+        tickets: (await ctx.db.query('supportTickets').collect()).map((r) => r._id),
+        messages: (await ctx.db.query('supportMessages').collect()).length,
+        ledger: (await ctx.db.query('supportInbound').collect()).map((r) => r.fromEmail),
+        images: (await ctx.db.query('emailImages').collect()).filter((r) => !r.erased).length,
+        files: (await ctx.db.system.query('_storage').collect()).length,
+        members: (await ctx.db.query('inboxItemMembers').collect()).map((m) => m.sourceId),
+        totals: await imageTotals(ctx, 'support'),
+        open: await readCount(ctx, 'open:support'),
+        waiting: await readCount(ctx, SUPPORT_WAITING_KEY),
+        openItems: open.length,
+        waitingItems: open.filter((i) => i.waiting === true).length,
+      };
+    });
+  return { t, person, admin, skater, ticket, emailed, answer, ledger, drain, left };
+}
+
+/** A press's refusal: its code and its words. */
+async function refusal(p: Promise<unknown>) {
+  const err = (await p.catch((e: unknown) => e)) as ConvexError<
+    string | { code: string; message: string }
+  >;
+  return err.data;
+}
+
+describe('an admin’s Erase of a support conversation', () => {
+  test('an app ticket: that one alone, out of every list in the press, then erased whole', async () => {
+    const w = await world();
+    const id = await w.ticket({ category: 'account' });
+    const other = await w.ticket();
+    await w.answer(id, 2, 999);
+    await w.ledger('skater@example.test', id);
+    expect(await w.admin.as.query(api.supportErase.scope, { ticketId: id })).toEqual({
+      conversations: 1,
+      capped: false,
+    });
+    const before = await w.left();
+    expect(before).toMatchObject({ open: 2, waiting: 2, openItems: 2, waitingItems: 2 });
+
+    const answered = await w.admin.as.mutation(api.supportErase.erase, { ticketId: id });
+    expect(answered).toMatchObject({
+      ticketId: id,
+      conversations: 1,
+      capped: false,
+      undoable: false,
+    });
+    // In the press: marked, its item left, the counts moved once — and nothing deleted yet.
+    const pressed = await w.left();
+    expect(pressed).toMatchObject({ open: 1, waiting: 1, openItems: 1, waitingItems: 1 });
+    expect(pressed.members).toEqual([other]);
+    expect(pressed.tickets).toEqual([id, other]);
+    expect(await w.t.run((ctx) => ctx.db.get(id))).toMatchObject({ erasing: true });
+    // The item is gone; a reply or a resolve mid-erase is refused and files nothing again.
+    expect((await w.admin.as.query(api.inbox.item, { ref: `ticket:${id}` })).item).toBeNull();
+    expect(
+      await refusal(w.admin.as.mutation(api.support.reply, { ticketId: id, body: 'Hi' })),
+    ).toBe(TICKET_GONE_REFUSAL);
+    expect(await refusal(w.admin.as.mutation(api.support.resolve, { ticketId: id }))).toBe(
+      TICKET_GONE_REFUSAL,
+    );
+    // A second press is refused, coded, before anything is written.
+    expect(await refusal(w.admin.as.mutation(api.supportErase.erase, { ticketId: id }))).toEqual({
+      code: 'support_conversation_gone',
+      message: 'This conversation is already gone.',
+    });
+    expect(await w.admin.as.query(api.supportErase.scope, { ticketId: id })).toBeNull();
+    expect((await w.left()).members).toEqual([other]);
+
+    await w.drain();
+    const after = await w.left();
+    expect(after).toMatchObject({
+      tickets: [other],
+      messages: 0,
+      ledger: [],
+      images: 0,
+      files: 0,
+      members: [other],
+      totals: { bytes: 0, count: 0 },
+      open: 1,
+      waiting: 1,
+    });
+    // The audit row stays, with no content: the verb's default reason and how many.
+    const row = await w.t.run((ctx) => ctx.db.get(answered.actionId));
+    expect(row).toMatchObject({
+      action: 'erase_support_conversation',
+      targetType: 'supportTicket',
+      targetId: id,
+      reason: SUPPORT_REASONS.erase_support_conversation,
+      metadata: { scope: 'ticket', conversations: 1, reasonDefaulted: true },
+    });
+    expect(SUPPORT_REASONS.erase_support_conversation).toBe('Erased a support conversation');
+    // Its undo refuses, in its own words.
+    expect(await refusal(w.admin.as.mutation(api.undo.run, { actionId: answered.actionId }))).toBe(
+      'An erased conversation can’t be brought back.',
+    );
+    expect(UNDO_POLICY.erase_support_conversation.capability).toBe('inbox.support.erase');
+  });
+
+  test('an emailed ticket: every conversation from the address, and its ledger rows with no ticket', async () => {
+    const w = await world();
+    const a = await w.emailed();
+    const b = await w.emailed({ status: 'resolved', resolvedAt: NOW - 1000 });
+    const c = await w.emailed({ fromEmail: 'PAT@Example.test'.toLowerCase(), emailAuth: 'fail' });
+    const elsewhere = await w.emailed({ fromEmail: 'sam@example.test' });
+    const app = await w.ticket();
+    await w.answer(a, 3, 4321);
+    await w.answer(b, 1, 10);
+    await w.answer(elsewhere, 1, 7, 'sam@example.test');
+    await w.ledger(PAT, a);
+    for (let i = 0; i < 4; i++) await w.ledger(PAT);
+    await w.ledger('sam@example.test');
+    expect(await w.admin.as.query(api.supportErase.scope, { ticketId: b })).toEqual({
+      conversations: 3,
+      capped: false,
+    });
+    // Pressed on the resolved one: it takes the open ones from that address too.
+    const answered = await w.admin.as.mutation(api.supportErase.erase, { ticketId: b });
+    expect(answered).toMatchObject({ conversations: 3, capped: false });
+    const pressed = await w.left();
+    expect(pressed.members.sort()).toEqual([elsewhere, app].sort());
+    expect(pressed).toMatchObject({ open: 2, waiting: 2, openItems: 2, waitingItems: 2 });
+    await w.drain();
+    const after = await w.left();
+    expect(after.tickets.sort()).toEqual([elsewhere, app].sort());
+    expect(after.ledger).toEqual(['sam@example.test']);
+    expect(after).toMatchObject({
+      messages: 1,
+      images: 1,
+      files: 1,
+      totals: { bytes: 7, count: 1 },
+      open: 2,
+      waiting: 2,
+    });
+    expect(c).toBeDefined();
+    const row = await w.t.run((ctx) => ctx.db.get(answered.actionId));
+    expect(row?.metadata).toEqual({ scope: 'address', conversations: 3, reasonDefaulted: true });
+  });
+
+  test('refused, coded, to a moderator, on a ticket gone, and on the admin’s own', async () => {
+    const w = await world();
+    const mod = await w.person('mod', 'moderator', { email: 'mod@example.test' });
+    const id = await w.emailed();
+    expect(await refusal(mod.as.mutation(api.supportErase.erase, { ticketId: id }))).toEqual({
+      code: 'support_erase_admin_only',
+      message: 'Only admins can erase a conversation.',
+    });
+    expect(await mod.as.query(api.supportErase.scope, { ticketId: id })).toBeNull();
+    // The item says the same before a click.
+    const asMod = await mod.as.query(api.inbox.item, { ref: `ticket:${id}` });
+    expect(asMod.item?.can.erase).toBe(SUPPORT_STAFF_REFUSAL_MESSAGES.support_erase_admin_only);
+    // A skater can't even ask.
+    await expect(w.skater.as.mutation(api.supportErase.erase, { ticketId: id })).rejects.toThrow();
+    // Gone.
+    const gone = await w.emailed({ fromEmail: 'gone@example.test' });
+    await w.t.run((ctx) => ctx.db.delete(gone));
+    expect(await refusal(w.admin.as.mutation(api.supportErase.erase, { ticketId: gone }))).toEqual(
+      expect.objectContaining({ code: 'support_conversation_gone' }),
+    );
+    expect(await w.admin.as.query(api.supportErase.scope, { ticketId: gone })).toBeNull();
+    // From the admin's own address, or filed by them: another admin erases it.
+    const mine = await w.emailed({ fromEmail: 'admin@example.test' });
+    expect(await refusal(w.admin.as.mutation(api.supportErase.erase, { ticketId: mine }))).toEqual(
+      expect.objectContaining({ code: 'support_own_address' }),
+    );
+    const filed = await w.ticket({ userId: w.admin.id, clerkUserId: w.admin.subject });
+    expect(await refusal(w.admin.as.mutation(api.supportErase.erase, { ticketId: filed }))).toBe(
+      OWN_FILING_REFUSAL,
+    );
+    // Nothing was marked by any refusal.
+    const marked = await w.t.run(async (ctx) =>
+      (await ctx.db.query('supportTickets').collect()).filter((r) => r.erasing),
+    );
+    expect(marked).toEqual([]);
+  });
+
+  test('an appeal still standing is erased all the same, and leaves the Appeals lane in the press', async () => {
+    const w = await world();
+    const banned = await w.person('banned', 'member', { status: 'banned' });
+    const id = await w.ticket({
+      category: 'account',
+      userId: banned.id,
+      clerkUserId: banned.subject,
+    });
+    const lane = () =>
+      w.t.run(async (ctx) =>
+        (await readWaitingAppeals(ctx, Date.now(), appealsBudget())).appeals.map(
+          (a) => a.ticket._id,
+        ),
+      );
+    const ticketRow = () => w.t.run((ctx) => ctx.db.get(id));
+    expect(await lane()).toEqual([id]);
+    await w.admin.as.mutation(api.supportErase.erase, { ticketId: id });
+    expect(mayBeAppeal((await ticketRow()) as Doc<'supportTickets'>)).toBe(false);
+    expect(await lane()).toEqual([]);
+    await w.drain();
+    expect((await w.left()).tickets).toEqual([]);
+  });
+
+  test('the worst ticket takes several passes, each starting at the first row left, and ends with nothing', async () => {
+    const w = await world();
+    const id = await w.ticket();
+    await w.t.run(async (ctx) => {
+      for (let i = 0; i < 40; i++) {
+        await ctx.db.insert('supportMessages', {
+          ticketId: id,
+          kind: 'reply',
+          authorId: w.admin.id,
+          body: heavy(MAX_SUPPORT_REPLY_LENGTH),
+          createdAt: NOW - DAY + 2 * i,
+          status: 'sent',
+          sentAt: NOW - DAY + 2 * i,
+        });
+        await ctx.db.insert('supportMessages', {
+          ticketId: id,
+          kind: 'inbound',
+          body: heavy(MAX_INBOUND_BODY_LENGTH),
+          createdAt: NOW - DAY + 2 * i + 1,
+          fromEmail: PAT,
+        });
+      }
+    });
+    await w.answer(id, 5, 4321);
+    for (let i = 0; i < 3; i++) await w.ledger(PAT, id);
+    const ticket = (await w.t.run((ctx) => ctx.db.get(id))) as Doc<'supportTickets'>;
+    await w.admin.as.mutation(api.supportErase.erase, { ticketId: id });
+    const set = eraseSetOf(ticket);
+    let passes = 0;
+    let deleted = 0;
+    for (;;) {
+      const pass = await w.t.run((ctx) => eraseSetPass(ctx, set));
+      passes++;
+      deleted += pass.deleted;
+      if (!pass.more) break;
+      if (passes > 20) throw new Error('did not converge');
+    }
+    expect(passes).toBeGreaterThan(1);
+    // 80 messages, the answer, its 3 ledger rows, the ticket.
+    expect(deleted).toBe(80 + 1 + 3 + 1);
+    expect(await w.left()).toMatchObject({
+      tickets: [],
+      messages: 0,
+      ledger: [],
+      images: 0,
+      files: 0,
+      members: [],
+      totals: { bytes: 0, count: 0 },
+      open: 0,
+      waiting: 0,
+    });
+    // A pass after the end finds nothing and changes nothing.
+    expect(await w.t.run((ctx) => eraseSetPass(ctx, set))).toEqual({ deleted: 0, more: false });
+    await w.drain();
+  });
+
+  test('past the window: the confirm says “and more”, the press marks the one pressed, and a second press on the tail is a no-op on the counts', async () => {
+    const w = await world();
+    const ids: Id<'supportTickets'>[] = [];
+    for (let i = 0; i < ERASE_AHEAD + 5; i++) ids.push(await w.emailed());
+    const last = ids[ids.length - 1] as Id<'supportTickets'>;
+    const tail = ids[ERASE_AHEAD + 1] as Id<'supportTickets'>;
+    expect(await w.admin.as.query(api.supportErase.scope, { ticketId: last })).toEqual({
+      conversations: ERASE_AHEAD,
+      capped: true,
+    });
+    const answered = await w.admin.as.mutation(api.supportErase.erase, { ticketId: last });
+    expect(answered).toMatchObject({ conversations: ERASE_AHEAD, capped: true });
+    const pressed = await w.left();
+    // The window and the one pressed are out; the tail between waits for a pass to reach it.
+    expect(pressed.members.sort()).toEqual(ids.slice(ERASE_AHEAD, -1).sort());
+    expect(pressed).toMatchObject({ open: 4, waiting: 4, openItems: 4, waitingItems: 4 });
+    // A second admin presses one in the tail before the passes reach it: allowed, a second chain.
+    const other = await w.person('other', 'admin', { email: 'other@example.test' });
+    await other.as.mutation(api.supportErase.erase, { ticketId: tail });
+    await w.drain();
+    expect(await w.left()).toMatchObject({
+      tickets: [],
+      members: [],
+      open: 0,
+      waiting: 0,
+      openItems: 0,
+      waitingItems: 0,
+    });
+    const rows = await w.t.run(async (ctx) =>
+      (await ctx.db.query('moderationActions').collect()).filter(
+        (r) => r.action === 'erase_support_conversation',
+      ),
+    );
+    expect(rows).toHaveLength(2);
+  });
+});

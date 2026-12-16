@@ -605,6 +605,22 @@ export const EMAILED_STRAY = {
 } as TicketItem;
 
 /** The sender looks automated: the dock says so above Send, which still sends. */
+/** An admin's view of Sam's emailed ticket: *Erase this conversation* drawn. */
+export const SAM_ERASABLE = {
+  ...SAM_EMAILED,
+  can: { ...OPEN_CAN, erase: null },
+} as TicketItem;
+/** An admin's view of Rob's resolved appeal: Reopen, and Erase. */
+export const RESOLVED_ERASABLE = {
+  ...RESOLVED,
+  can: { reopen: null, erase: null },
+} as TicketItem;
+/** A moderator's view: the server refuses them Erase, and nothing of it is drawn or said. */
+export const SAM_MODERATOR = {
+  ...SAM_EMAILED,
+  can: { ...OPEN_CAN, erase: 'Only admins can erase a conversation.' },
+} as TicketItem;
+
 export const EMAILED_AUTOMATED = { ...SAM_EMAILED, senderAutomated: true } as TicketItem;
 
 /** An app ticket the server (wrongly) called automated: the dock never says so on an app ticket. */

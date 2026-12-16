@@ -1198,7 +1198,8 @@ export const person = query({
       );
       appealsCapped = tickets.capped;
       appeals = tickets.rows
-        .filter((t) => t.category === 'account' && t.status !== 'resolved')
+        // One an admin is erasing (B06) is gone from here as from the Inbox.
+        .filter((t) => t.category === 'account' && t.status !== 'resolved' && t.erasing !== true)
         .map((t) => ({ ticketId: t._id, status: t.status, createdAt: t.createdAt, body: t.body }))
         .reverse();
     }

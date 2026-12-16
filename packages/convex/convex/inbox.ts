@@ -111,7 +111,8 @@ export type InboxVerb =
   | 'note'
   | 'resolve'
   | 'reopen'
-  | 'deleteImage';
+  | 'deleteImage'
+  | 'erase';
 
 /**
  * For each verb the item's handler draws: `null` — the viewer may; a sentence — the write's own

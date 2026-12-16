@@ -115,6 +115,14 @@ describe('the capability map (D217)', () => {
     expect(CAPABILITIES['inbox.support'].write).toBe(true);
   });
 
+  it('keeps erasing a support conversation for good to admins (B06)', () => {
+    expect(CAPABILITIES['inbox.support.erase'].role).toBe('admin');
+    expect(CAPABILITIES['inbox.support.erase'].write).toBe(true);
+    expect(can('admin', 'inbox.support.erase')).toBe(true);
+    expect(can('moderator', 'inbox.support.erase')).toBe(false);
+    expect(canUse('admin', true, 'inbox.support.erase')).toBe(false);
+  });
+
   it('roleMeets is reflexive and ordered', () => {
     expect(roleMeets('moderator', 'moderator')).toBe(true);
     expect(roleMeets('moderator', 'admin')).toBe(false);

@@ -84,6 +84,7 @@ export const SUPPORT_REASONS = {
   resolve_ticket: 'Resolved',
   reopen_ticket: 'Reopened',
   delete_support_image: 'Deleted an emailed image',
+  erase_support_conversation: 'Erased a support conversation',
 } as const;
 
 /** A sent reply's undo: it went, and nothing calls an email back (D284). */
@@ -918,18 +919,45 @@ export async function eraseTicketsOf(
   size: number,
   addresses: readonly string[] = [],
 ): Promise<{ deleted: number; more: boolean }> {
-  const erase = ticketErase(size);
-  /** The next ticket of each door: re-read each time, since the one before it is gone by then. */
-  const doors: ((n: number) => Promise<Doc<'supportTickets'>[]>)[] = [
-    (n) =>
-      ctx.db
-        .query('supportTickets')
-        .withIndex('by_clerk_user_created', (q) => q.eq('clerkUserId', clerkUserId))
-        .take(n),
-    ...[...new Set(addresses)].map(
-      (address) => (n: number) => ticketsFromEmail(ctx, address, { limit: n }),
-    ),
-  ];
+  const unique = [...new Set(addresses)];
+  return erasePass(ctx, ticketErase(size), {
+    doors: [
+      (n) =>
+        ctx.db
+          .query('supportTickets')
+          .withIndex('by_clerk_user_created', (q) => q.eq('clerkUserId', clerkUserId))
+          .take(n),
+      ...unique.map((address) => (n: number) => ticketsFromEmail(ctx, address, { limit: n })),
+    ],
+    addresses: unique,
+  });
+}
+
+/** Where one erase pass finds its tickets, and which addresses' ledger rows go once they are gone. */
+export interface EraseDoors {
+  /** Each door's next tickets, oldest first: re-read each time, since the one before it is gone. */
+  readonly doors: readonly ((n: number) => Promise<Doc<'supportTickets'>[]>)[];
+  /** The addresses whose ledger rows go once every door is empty (`inboundFromAddress`). */
+  readonly addresses: readonly string[];
+  /**
+   * Called on each ticket as a door hands it over, before its erase (B06: an Erase pressed in the
+   * console marks it and leaves its Inbox item first, `lib/supportErase`).
+   */
+  readonly reached?: (ticket: Doc<'supportTickets'>) => Promise<void>;
+}
+
+/**
+ * **One pass of the shared erase over its doors** — every ticket each door gives, by
+ * {@link eraseTicket}, then every ledger row of each address, then each deleted ticket leaves its
+ * Inbox item ({@link leaveErasedTickets}). The account erase ({@link eraseTicketsOf}) and the
+ * console's Erase (`lib/supportErase`) are this over their own doors. Deleting as it reads, each pass
+ * starts again at the first row left, so no cursor is carried; `more` until nothing is left.
+ */
+export async function erasePass(
+  ctx: MutationCtx,
+  erase: TicketErase,
+  { doors, addresses, reached }: EraseDoors,
+): Promise<{ deleted: number; more: boolean }> {
   let more = false;
   pass: for (const next of doors) {
     for (;;) {
@@ -939,6 +967,7 @@ export async function eraseTicketsOf(
       }
       const [ticket] = await erase.budget.take('supportTicket', 1, next);
       if (ticket === undefined) break; // this door is done
+      if (reached !== undefined) await reached(ticket);
       if (!(await eraseTicket(ctx, ticket, erase))) {
         more = true;
         break pass;
@@ -947,7 +976,7 @@ export async function eraseTicketsOf(
   }
   // The ledger's rows from each address, once no ticket is left: one read each, one past what fits.
   if (!more) {
-    for (const address of new Set(addresses)) {
+    for (const address of addresses) {
       const l = Math.min(
         erase.room,
         Math.floor((erase.budget.bytes - ERASE_LEDGER) / (2 * ERASE_LEDGER)),

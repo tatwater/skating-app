@@ -35,8 +35,10 @@ const THE_ERASE: Record<string, string> = {
 
 /** Every function that deletes tickets through the shared erase, and leaves their Inbox items. */
 const ERASES_THROUGH_IT: Record<string, string> = {
-  'lib/supportThread.ts:eraseTicketsOf':
-    'a departing person’s tickets, by their Clerk subject and each address they are known by',
+  'lib/supportThread.ts:erasePass':
+    'one pass over its doors: a departing person’s tickets (`eraseTicketsOf`, by their Clerk ' +
+    'subject and each address they are known by), or what one Erase in the console takes ' +
+    '(`lib/supportErase`)',
   'supportClear.ts:clearPass':
     'the July clear: resolved tickets before the season’s cutoff, an appeal still standing held',
 };

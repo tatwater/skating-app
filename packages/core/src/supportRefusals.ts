@@ -49,6 +49,9 @@ export const SUPPORT_REFUSAL_MESSAGES: Readonly<Record<SupportRefusalCode, strin
  *   deleted it first, or its ticket was erased (B06-6).
  * - `support_message_gone` / `support_ticket_gone` — the message or the ticket that image was on is
  *   gone (B06-6).
+ * - `support_erase_admin_only` — an Erase asked by a staff member who isn't an admin
+ *   (`inbox.support.erase`): erasing a conversation for good is an admin's.
+ * - `support_conversation_gone` — an Erase of a conversation already erased, or being erased.
  */
 export const SUPPORT_STAFF_REFUSAL_CODES = [
   'support_own_address',
@@ -56,6 +59,8 @@ export const SUPPORT_STAFF_REFUSAL_CODES = [
   'support_image_gone',
   'support_message_gone',
   'support_ticket_gone',
+  'support_erase_admin_only',
+  'support_conversation_gone',
 ] as const;
 export type SupportStaffRefusalCode = (typeof SUPPORT_STAFF_REFUSAL_CODES)[number];
 
@@ -84,4 +89,6 @@ export const SUPPORT_STAFF_REFUSAL_MESSAGES: Readonly<Record<SupportStaffRefusal
   support_image_gone: 'This image is already gone.',
   support_message_gone: 'This message no longer exists.',
   support_ticket_gone: 'This ticket no longer exists.',
+  support_erase_admin_only: 'Only admins can erase a conversation.',
+  support_conversation_gone: 'This conversation is already gone.',
 };

@@ -113,6 +113,8 @@ const VERB: Record<AuditAction, string> = {
   reopen_ticket: 'Reopened {t}',
   // B06-6: a kept emailed image deleted, for good. The label never names the file.
   delete_support_image: 'Deleted an emailed image on {t}',
+  // B06: a conversation erased for good. The ticket is gone, so the label names none.
+  erase_support_conversation: 'Erased a support conversation',
   // T0 PLACEHOLDER (B01-5e): words for the copy pass; the photos slice's web builder settles it.
   purge_photo: 'Deleted the file of {t}',
   // The skater's own button, quoted: "open" alone would read as the alert reopened, when their word

@@ -5016,6 +5016,11 @@ export default defineSchema({
     // once an answer was filed after the newest sent reply was written, which staff could not have
     // seen when they wrote it. No index on any of the three: read only on a row already read.
     lastReplyWrittenAt: v.optional(v.number()),
+    // An admin pressed Erase on it (B06, `supportErase`): its erase is running in passes. Gone from
+    // the Inbox (its item left in the press), from People's Appeals and a person's record, and no
+    // write reaches it, until the pass that deletes it. Absent on every other ticket. No index:
+    // read only on a row already read.
+    erasing: v.optional(v.literal(true)),
   })
     .index('by_status', ['status'])
     // The People page's Appeals open lane: a status's account tickets only (`lib/peopleFigures`).

@@ -72,6 +72,7 @@ import {
   ticketLine,
   ticketWhere,
 } from './ticketModel';
+import { TICKET_WORDS as W } from './ticketWords';
 
 describe('the head', () => {
   it('names the lane and the category, and links People only for someone here', () => {
@@ -307,6 +308,7 @@ describe('the levers, from can alone', () => {
       resolve: true,
       reopen: false,
       deleteImage: false,
+      erase: false,
       refusals: [],
     });
     expect(leversOf(OWN_TICKET)).toEqual({
@@ -314,6 +316,7 @@ describe('the levers, from can alone', () => {
       resolve: false,
       reopen: false,
       deleteImage: false,
+      erase: false,
       refusals: ['You filed this ticket, so another staff member answers it.'],
     });
     expect(leversOf(RESOLVED)).toMatchObject({ modes: [], resolve: false, reopen: true });
@@ -323,6 +326,7 @@ describe('the levers, from can alone', () => {
       resolve: false,
       reopen: false,
       deleteImage: false,
+      erase: false,
       refusals: [],
     });
   });
@@ -341,10 +345,42 @@ describe('the levers, from can alone', () => {
       resolve: false,
       reopen: false,
       deleteImage: false,
+      erase: false,
       refusals: [OWN],
     });
     // Alone (a resolved ticket's), it is said too.
     expect(leversOf({ can: { reopen: null, deleteImage: OWN } }).refusals).toEqual([OWN]);
+  });
+
+  it('draws Erase to an admin only, and never says its refusal in place', () => {
+    const ADMIN_ONLY = 'Only admins can erase a conversation.';
+    expect(leversOf({ can: { reopen: null, erase: null } })).toMatchObject({
+      reopen: true,
+      erase: true,
+      refusals: [],
+    });
+    expect(
+      leversOf({ can: { reply: null, note: null, resolve: null, erase: ADMIN_ONLY } }),
+    ).toEqual({
+      modes: ['reply', 'note'],
+      resolve: true,
+      reopen: false,
+      deleteImage: false,
+      erase: false,
+      refusals: [],
+    });
+  });
+
+  it('says how many conversations an erase takes, and a count that stopped as a floor', () => {
+    expect(W.eraseTitle(1, false)).toBe('Erase this conversation for good?');
+    expect(W.eraseTitle(3, false)).toBe('Erase all 3 conversations from this address for good?');
+    expect(W.eraseTitle(50, true)).toBe('Erase all 50+ conversations from this address for good?');
+    expect(W.erased(1, false)).toBe('Conversation erased.');
+    expect(W.erased(3, false)).toBe('3 conversations erased.');
+    expect(W.erased(50, true)).toBe('50+ conversations erased.');
+    for (const words of [W.erase, W.eraseBody, W.eraseConfirm, W.eraseTitle(2, false)]) {
+      expect(words).not.toMatch(/\b(D\d+|ice|safe)\b|§/);
+    }
   });
 
   it('keeps the mode chosen while it is allowed, else the first that is', () => {

@@ -817,7 +817,7 @@ describe('inbox.item’s ticket: the thread, the person, related flags — staff
     expect(item.messagesCut).toBe(false);
     expect(item.person?.person.userId).toBe(w.skater.id);
     expect(item.related.flags.map((f) => [f.reason, f.status])).toEqual([['spam', 'open']]);
-    expect(item.can).toEqual({ reply: null, note: null, resolve: null });
+    expect(item.can).toEqual({ reply: null, note: null, resolve: null, erase: null });
     // The colleague's cancel offer for the admin's reply: the same rule, so the same answer.
     const asColleague = await w.colleague.as.query(api.inbox.item, { ref: `ticket:${ticketId}` });
     if (asColleague.item?.kind !== 'ticket') throw new Error('not a ticket');
