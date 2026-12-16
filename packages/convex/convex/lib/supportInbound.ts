@@ -92,6 +92,7 @@ import {
   inboundOfTicket,
   inboundWithOutcomeSince,
   inboundWithTokenSince,
+  isClosedRecord,
   isErasing,
   ticketByThreadToken,
 } from './supportLookups';
@@ -774,10 +775,12 @@ async function ticketByChain(
     for (const hit of await inboundByMessageId(ctx, id, fromEmail, CHAIN_ROWS_PER_ID)) {
       if (hit.ticketId === undefined) continue;
       const ticket = await ctx.db.get(hit.ticketId);
-      // A ticket being erased is read as one already gone (`isErasing`): the chain finds nothing.
+      // A ticket being erased is read as one already gone (`isErasing`), and so is a closed record
+      // (`isClosedRecord`, D458): the chain finds nothing.
       if (
         ticket !== null &&
         !isErasing(ticket) &&
+        !isClosedRecord(ticket) &&
         ticket.fromEmail !== undefined &&
         ticket.fromEmail === fromEmail
       ) {

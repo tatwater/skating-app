@@ -343,6 +343,7 @@ import type * as support from "../support.js";
 import type * as supportAccountBackfill from "../supportAccountBackfill.js";
 import type * as supportClear from "../supportClear.js";
 import type * as supportErase from "../supportErase.js";
+import type * as supportHold from "../supportHold.js";
 import type * as supportInbound from "../supportInbound.js";
 import type * as supportWaitingBackfill from "../supportWaitingBackfill.js";
 import type * as undo from "../undo.js";
@@ -696,6 +697,7 @@ declare const fullApi: ApiFromModules<{
   supportAccountBackfill: typeof supportAccountBackfill;
   supportClear: typeof supportClear;
   supportErase: typeof supportErase;
+  supportHold: typeof supportHold;
   supportInbound: typeof supportInbound;
   supportWaitingBackfill: typeof supportWaitingBackfill;
   undo: typeof undo;

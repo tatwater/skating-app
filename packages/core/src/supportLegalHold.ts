@@ -22,7 +22,7 @@ export const LEGAL_HOLD_SETTINGS = {
   keepAfterLiftMs: 6 * YEAR_MS,
   /** The words the console uses for {@link keepAfterLiftMs}: change both together. */
   keepAfterLiftWords: 'six years',
-  /** How many holds the Machinery list reads, each half (current, then lifted); past it, "50+". */
+  /** How many holds Machinery's list reads, newest placed first; past it, "50+". */
   listBound: 50,
   /** How many lifted records one pass of the clear-out deletes at most. */
   purgePage: 100,

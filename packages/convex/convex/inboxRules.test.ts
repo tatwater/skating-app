@@ -4,6 +4,7 @@
  * the read's answer equals the write's, and where a write exists today, its own words.
  */
 
+import { SUPPORT_STAFF_REFUSAL_MESSAGES } from '@skating/core';
 import { convexTest } from 'convex-test';
 import { describe, expect, test } from 'vitest';
 import { api } from './_generated/api';
@@ -152,15 +153,37 @@ describe('the verbs a handler draws, and their preconditions (rule 5)', () => {
     ]);
     expect(verbsOf(item({ kind: 'place' }), { hasLookalike: true })).toContain('sameAs');
     expect(verbsOf(item({ kind: 'drawn' }), { hasOverlap: true })).toContain('mergeDrawn');
-    expect(verbsOf(item({ kind: 'ticket' }), {})).toEqual(['reply', 'note', 'resolve', 'erase']);
-    expect(verbsOf(item({ kind: 'ticket', status: 'decided' }), {})).toEqual(['reopen', 'erase']);
+    expect(verbsOf(item({ kind: 'ticket' }), {})).toEqual([
+      'reply',
+      'note',
+      'resolve',
+      'erase',
+      'hold',
+    ]);
+    expect(verbsOf(item({ kind: 'ticket', status: 'decided' }), {})).toEqual([
+      'reopen',
+      'erase',
+      'hold',
+    ]);
     expect(verbsOf(item({ kind: 'ticket' }), { keptImages: true })).toEqual([
       'reply',
       'note',
       'resolve',
       'deleteImage',
       'erase',
+      'hold',
     ]);
+    // A legal hold's lever (D458): *Lift* on one kept, held or past its account.
+    expect(verbsOf(item({ kind: 'ticket' }), { legalHold: 'held' })).toEqual([
+      'reply',
+      'note',
+      'resolve',
+      'erase',
+      'liftHold',
+    ]);
+    expect(
+      verbsOf(item({ kind: 'ticket', status: 'decided' }), { legalHold: 'accountGone' }),
+    ).toEqual(['reopen', 'erase', 'liftHold']);
   });
 
   test('each precondition refuses in its own words, and allows what it should', () => {
@@ -183,6 +206,26 @@ describe('the verbs a handler draws, and their preconditions (rule 5)', () => {
       preconditionRefusal('retract', { alert: { status: 'active', pinned: false } }),
     ).toBeNull();
     expect(preconditionRefusal('clearRuling', {})).toMatch(/no ruling/);
+    // A legal hold (B06, D458): its own address first, then the hold itself.
+    const says = SUPPORT_STAFF_REFUSAL_MESSAGES;
+    expect(preconditionRefusal('hold', {})).toBeNull();
+    expect(preconditionRefusal('hold', { legalHold: 'held' })).toBe(says.support_hold_already);
+    expect(preconditionRefusal('hold', { ownAddress: 'own', legalHold: 'held' })).toBe('own');
+    expect(preconditionRefusal('liftHold', { legalHold: null })).toBe(says.support_hold_not_held);
+    expect(preconditionRefusal('liftHold', { legalHold: 'accountGone' })).toBeNull();
+    for (const verb of ['erase', 'deleteImage'] as const) {
+      expect(preconditionRefusal(verb, { legalHold: 'held' })).toBe(says.support_conversation_held);
+      expect(preconditionRefusal(verb, { legalHold: 'accountGone' })).toBe(
+        says.support_conversation_held,
+      );
+    }
+    expect(preconditionRefusal('reply', { legalHold: 'held' })).toBeNull();
+    expect(preconditionRefusal('reply', { legalHold: 'accountGone', replyOwnDomain: 'd' })).toBe(
+      says.support_conversation_account_gone,
+    );
+    for (const verb of ['note', 'resolve', 'reopen'] as const) {
+      expect(preconditionRefusal(verb, { legalHold: 'accountGone' })).toBeNull();
+    }
     expect(preconditionRefusal('approve', { requestKind: 'admit' })).toMatch(/catalog/);
     expect(preconditionRefusal('approve', { requestKind: 'name_bay', bayMissing: 'draw it' })).toBe(
       'draw it',

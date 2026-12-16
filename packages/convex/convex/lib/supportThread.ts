@@ -92,6 +92,8 @@ export const SUPPORT_REASONS = {
   reopen_ticket: 'Reopened',
   delete_support_image: 'Deleted an emailed image',
   erase_support_conversation: 'Erased a support conversation',
+  hold_support_conversation: 'Kept a support conversation for a legal reason',
+  lift_support_hold: 'Lifted a legal hold on a support conversation',
 } as const;
 
 /** A sent reply's undo: it went, and nothing calls an email back (D284). */

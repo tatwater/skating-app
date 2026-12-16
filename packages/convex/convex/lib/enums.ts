@@ -465,6 +465,10 @@ export const MODERATION_ACTIONS = [
   // B06: an admin erased a support conversation for good (and, asked to, every conversation from a
   // confirmed sender's address). Permanent: the row's target names a ticket that no longer exists.
   'erase_support_conversation',
+  // B06 (D458): an admin kept a support conversation for a legal reason, and lifted that hold. The
+  // rows carry who and when for good, with a fixed reason: never the hold's note.
+  'hold_support_conversation',
+  'lift_support_hold',
   // B01-5e, photos (D222): a removed photo's bytes deleted 30 days on, by the sweep with no actor.
   // Permanent; a photo's hide and removal reuse `hide` / `remove` / `restore` on the `photo` target.
   'purge_photo',

@@ -51,6 +51,10 @@ const WRITERS: Record<string, string> = {
     'the account erase: a `held` ticket stamped `accountGone`, its record given `accountGoneAt`',
   'lib/supportHold.ts:purgeLiftedHolds':
     'the daily clear: a lifted record deleted six years after its lift',
+  'supportHold.ts:place': 'an admin keeps a conversation: its record inserted, the ticket `held`',
+  'supportHold.ts:lift':
+    'an admin lifts the hold: the record stamped lifted (and `erasedOnLift` past its account), the ' +
+    'ticket’s hold cleared',
 };
 
 const FORBIDDEN: [string, RegExp][] = [

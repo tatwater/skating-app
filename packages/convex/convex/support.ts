@@ -54,7 +54,7 @@ import { isSeedProfile } from './lib/seedPeople';
 import { sentOutcomeOf } from './lib/sentEmails';
 import { noteNewSupportTicket } from './lib/supportDigest';
 import { keptImageOf, SUPPORT_IMAGE_LANE } from './lib/supportEmailImages';
-import { isErasing, ticketOrigin } from './lib/supportLookups';
+import { isClosedRecord, isErasing, isLegallyHeld, ticketOrigin } from './lib/supportLookups';
 import {
   assertNotOwnAddress,
   bodyRefusal,
@@ -371,6 +371,8 @@ export const reply = mutation({
     const keyRefused = clientKeyRefusal(clientKey);
     if (keyRefused !== null) throw new ConvexError(keyRefused);
     const { ticket, item } = await ticketAndItem(ctx, ticketId, now);
+    // A closed record (D458): kept for a legal reason past its account, it takes no reply.
+    if (isClosedRecord(ticket)) throw staffRefusal('support_conversation_account_gone');
     // The same request again (a Send pressed twice): the first reply's answer — no second row, no
     // second send scheduled.
     const earlier = await messageByClientKey(ctx, {
@@ -566,6 +568,8 @@ export const deleteImage = mutation({
     if (kept === 'messageGone') throw staffRefusal('support_message_gone');
     if ((await ctx.db.get(kept.ticketId)) === null) throw staffRefusal('support_ticket_gone');
     const { ticket, item } = await ticketAndItem(ctx, kept.ticketId, now);
+    // Kept for a legal reason (D458): its images stay, whoever asks.
+    if (isLegallyHeld(ticket)) throw staffRefusal('support_conversation_held');
     // The Inbox's rule, as the item's `can.deleteImage` asks it: a resolved ticket's images too.
     await assertInboxVerb(ctx, actor, item, 'deleteImage');
     assertNotOwnAddress(actor, ticket);
@@ -735,8 +739,8 @@ export const claimReply = internalMutation({
     const ticket = await ctx.db.get(message.ticketId);
     // A ticket an admin's Erase is running on is read as one already gone (`isErasing`): pressed
     // while this reply was still settling, nothing is sent, and the reply is failed as one whose
-    // ticket vanished, until the erase's pass takes it.
-    if (!ticket || isErasing(ticket)) {
+    // ticket vanished, until the erase's pass takes it. A closed record (D458) takes no reply either.
+    if (!ticket || isErasing(ticket) || isClosedRecord(ticket)) {
       await ctx.db.patch(messageId, { status: 'failed', failedWhy: 'noAddress' });
       return null;
     }

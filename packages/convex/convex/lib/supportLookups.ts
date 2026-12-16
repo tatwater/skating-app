@@ -50,7 +50,7 @@ function addressKey(email: string): string | null {
  * A ticket an admin's Erase is running on is no longer here ({@link isErasing}): its token names
  * nothing, so mail sent to it is filed as mail to a ticket already gone — a person's opens a new
  * ticket marked as sent to a conversation we no longer have, a bounce or auto-reply is dropped — and
- * never joins or reopens it mid-erase.
+ * never joins or reopens it mid-erase. A closed record ({@link isClosedRecord}) is read the same way.
  */
 export async function ticketByThreadToken(
   ctx: Reader,
@@ -61,7 +61,17 @@ export async function ticketByThreadToken(
     .query('supportTickets')
     .withIndex('by_thread_token', (q) => q.eq('threadToken', token))
     .first();
-  return ticket !== null && !isErasing(ticket) ? ticket : null;
+  return ticket !== null && !isErasing(ticket) && !isClosedRecord(ticket) ? ticket : null;
+}
+
+/**
+ * **A closed record** (B06, D458): a conversation kept for a legal reason past the account it came
+ * from (`accountGone`). It takes no reply, and mail aimed at it is read as mail to a conversation no
+ * longer here — a person's opens a new one, a bounce or an auto-reply is dropped — exactly as for one
+ * being erased; notes, resolve and reopen still work.
+ */
+export function isClosedRecord(ticket: Pick<Doc<'supportTickets'>, 'legalHold'>): boolean {
+  return ticket.legalHold === 'accountGone';
 }
 
 /**
