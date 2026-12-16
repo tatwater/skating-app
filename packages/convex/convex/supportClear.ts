@@ -25,10 +25,11 @@
  * - A continuation carries the run's clock (`now`, so its cutoff and every hold are read at one
  *   instant), the page it is on, and its tick (D376: its counts go to that tick's run).
  *
- * **Every run also finishes an admin's Erase that stopped part-way** (B06, {@link strayPass}): a
- * conversation an Erase marked (`erasingAt`, the press's time; or this clear, above) is hidden from
- * every list and takes no mail, so one whose passes died (a pass that kept failing, a deploy that changed their arguments)
- * would sit hidden for good. Each run erases every ticket still marked an hour after its press — long
+ * **Every run also finishes an erase that stopped part-way** (B06, {@link strayPass}), an admin's
+ * or this clear's own: a conversation an erase marked (`erasingAt`, the press's time, or this
+ * clear's run clock, above) is hidden from every list and takes no mail, so one whose passes died
+ * (a pass that kept failing, a deploy that changed their arguments) would sit hidden for good.
+ * Each run erases every ticket still marked an hour after it was marked — long
  * past when a working chain is done — through the same shared erase, counted as `finished` and
  * logged. The tickets only: a stopped address press's ledger rows that never became a ticket are left
  * to the ledger's own 30-day purge (`purge support email ledger`), and the address's tickets its
@@ -81,7 +82,7 @@ export const CLEAR_ROWS = 200;
 export const ERASE_STRAY_AFTER_MS = 60 * 60 * 1000;
 
 /**
- * **One pass over the Erases that stopped part-way**: every ticket marked as being erased more than
+ * **One pass over the erases that stopped part-way**: every ticket marked as being erased more than
  * {@link ERASE_STRAY_AFTER_MS} before `now` (`by_erasing_at`, bounded both ways: the index is not
  * sparse, so a ticket never marked sorts first and is never read), oldest press first, each finished
  * by the shared erase in the clear's own pass size. Its Inbox item left at the press, the leave here
@@ -205,7 +206,7 @@ export function strayFailedReason(error: unknown): string {
 
 /** The log line a run that finished stopped erases writes: a count, no address and no words. */
 export function strayFinishedLog(finished: number): string {
-  return `clearSupport: finished ${finished} support conversation(s) whose Erase stopped part-way`;
+  return `clearSupport: finished ${finished} support conversation(s) whose erase stopped part-way`;
 }
 
 /** Whether any ticket is still marked past the stray grace at `now`: one index read. */

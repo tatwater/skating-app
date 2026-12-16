@@ -1093,7 +1093,7 @@ describe('an admin’s Erase of a support conversation', () => {
       0,
     );
     expect(finished).toBe(2);
-    expect(warn).toHaveBeenCalledWith(expect.stringContaining('whose Erase stopped part-way'));
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('whose erase stopped part-way'));
     warn.mockRestore();
     const after = await w.left();
     expect(after.tickets.sort()).toEqual([other, freshId].sort());

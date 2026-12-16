@@ -96,7 +96,7 @@ describe('the spec', () => {
 
   it('the support clear says it also finishes an erase that stopped part-way', () => {
     expect(R.SCHEDULE_ONLY_REASON['clear old support conversations']).toBe(
-      'It erases, for good, support conversations resolved before 1 June, with their messages and kept images, each July. An appeal from someone still suspended or banned is kept until that lifts, and the next night takes it. Open conversations are never touched. It also finishes any erase an admin started that stopped part-way.',
+      'It erases, for good, support conversations resolved before 1 June, with their messages and kept images, each July. An appeal from someone still suspended or banned is kept until that lifts, and the next night takes it. Open conversations are never touched. It also finishes any erase that stopped part-way.',
     );
   });
 

@@ -80,7 +80,7 @@ export const SCHEDULE_ONLY_REASON: Readonly<Record<RetentionJob, string>> = {
     'It deletes last season’s archived group mail and its daily counts for good, and there’s nothing for it to do until July.',
   // Resolved conversations past the July cutoff, erased whole; a standing appeal held.
   'clear old support conversations':
-    'It erases, for good, support conversations resolved before 1 June, with their messages and kept images, each July. An appeal from someone still suspended or banned is kept until that lifts, and the next night takes it. Open conversations are never touched. It also finishes any erase an admin started that stopped part-way.',
+    'It erases, for good, support conversations resolved before 1 June, with their messages and kept images, each July. An appeal from someone still suspended or banned is kept until that lifts, and the next night takes it. Open conversations are never touched. It also finishes any erase that stopped part-way.',
   'expire bounties':
     'It closes bounties nobody answered in time, and a closed bounty stays closed. It runs again within six hours.',
   'expire access alerts':
