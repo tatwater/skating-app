@@ -309,6 +309,12 @@ export function stepDetail(end: StepEnd): string | null {
   }
 }
 
+/**
+ * A step whose retried read went through: its run's headline, in place of the retry's (*it tries
+ * again from the same place*), which `addToTickRun` would otherwise keep once the check had moved on.
+ */
+export const RETRY_WENT_THROUGH = 'Clerk turned a read down, then answered on its retry';
+
 /** A step's outcome, with the tick's report when the step was the cron's own. */
 export type StepOutcome = RunOutcome & { cronReport?: CronReport };
 
@@ -355,7 +361,8 @@ export async function runHandler(
     if (reported) return;
     reported = true;
     const counts = stepCounts(started, tally);
-    const detail = stepDetail(end);
+    // A read that had failed went through: the retry's headline is replaced, never left standing.
+    const detail = stepDetail(end) ?? (recovered ? RETRY_WENT_THROUGH : null);
     const failure = end.kind === 'stopped' ? end.failure : undefined;
     const unfinished =
       end.kind === 'retrying' || end.kind === 'stopped'

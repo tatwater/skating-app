@@ -15,6 +15,7 @@ import {
   causeOf,
   EMPTY_TALLY,
   READS_PER_STEP,
+  RETRY_WENT_THROUGH,
   RUN_KEY,
   stepCounts,
   stepDetail,
@@ -250,6 +251,8 @@ describe('the unfinished row', () => {
     expect(await unfinished(t)).toBeNull();
     const [run] = await runs(t);
     expect(run?.counts).toMatchObject({ steps: 2, repaired: 1 });
+    // The retry's headline is replaced once it went through: the run never says it still tries.
+    expect(run?.detail).toBe(RETRY_WENT_THROUGH);
   });
 
   test('a later step that runs out of retries fails its run, says why, and keeps the row', async () => {
