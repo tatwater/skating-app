@@ -139,7 +139,8 @@ export const isLocalFailure = (run: Pick<Doc<'importRuns'>, 'status' | 'markedFa
 export const ROLLUP_KEEP_DAYS = CRON_RETENTION.tickDays;
 /**
  * **The crons whose day the rollup counts, and their specs** (B01-8g, D376): every family page's
- * counted crons (`machineryFamily.FAMILY_COUNTED`), flattened — Retention's thirteen today.
+ * counted crons (`machineryFamily.FAMILY_COUNTED`), flattened — Retention's sixteen, Notifications'
+ * and Analytics' own, and since B01-8i the four last families' eighteen.
  */
 export const ROLLUP_COUNTED: ReadonlyMap<string, CronCountSpec> = new Map(
   Object.values(FAMILY_COUNTED).flatMap((specs) => Object.entries(specs ?? {})),
@@ -159,10 +160,10 @@ const DAY_COUNTED = [...ROLLUP_COUNTED.keys()].filter(isDayCounted).length;
 const RUN_COUNTED = ROLLUP_COUNTED.size - DAY_COUNTED;
 
 /**
- * What must be left of the transaction before a day is rolled up: one day's worst read (53 jobs × 2
- * ranges and a heartbeat's point read, D407, ≤ 53 × 27 tick rows of ≤ ~3 KB, 200 import runs of ≤ ~8 KB; and since B01-8g, a run range
- * for each counted cron, ≤ {@link ROLLUP_RUNS_PER_JOB} + 1 rows of ≤ ~2 KB: 13 ranges, 637 rows,
- * ~1.3 MB for Retention; since B01-8i a day-counted cron's one counter row instead) with room to spare, and the pass after it (500 deletes, each a read). Below
+ * What must be left of the transaction before a day is rolled up: one day's worst read (56 jobs × 2
+ * ranges and a heartbeat's point read, D407, ≤ 56 × 27 tick rows of ≤ ~3 KB, 200 import runs of ≤ ~8 KB; and since B01-8g, a run range
+ * for each counted cron, ≤ {@link ROLLUP_RUNS_PER_JOB} + 1 rows of ≤ ~2 KB: 16 ranges, 784 rows,
+ * ~1.6 MB for Retention; since B01-8i a day-counted cron's one counter row instead) with room to spare, and the pass after it (500 deletes, each a read). Below
  * it the tick stops rolling and says so; the next tick goes on from the newest day written.
  */
 export const ROLLUP_HEADROOM = {
