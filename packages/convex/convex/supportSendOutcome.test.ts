@@ -289,6 +289,39 @@ describe('the Clerk fallback, three ways', () => {
   });
 });
 
+describe('a reply still settling when an Erase is pressed', () => {
+  test('is never sent: the claim finds the ticket being erased and fails it as one whose ticket vanished', async () => {
+    stubFetch([200]);
+    const w = await world();
+    // Pressed inside the send window; the erase's passes haven't reached the reply yet.
+    await w.t.run(async (ctx) => {
+      const reply = await ctx.db.get(w.messageId);
+      await ctx.db.patch(reply?.ticketId as Id<'supportTickets'>, { erasingAt: Date.now() });
+    });
+    await w.send();
+    expect(await w.row()).toMatchObject({ status: 'failed', failedWhy: 'noAddress' });
+    expect((await w.row()).sentAt).toBeUndefined();
+    expect(requests).toEqual([]);
+    // Its watch, and any resend it would schedule, send nothing either.
+    vi.setSystemTime(Date.now() + 60 * 60 * 1000);
+    await w.t.finishAllScheduledFunctions(vi.runAllTimers);
+    expect(requests).toEqual([]);
+    expect(await w.row()).toMatchObject({ status: 'failed', failedWhy: 'noAddress' });
+  });
+
+  test('the claim gives nothing to send, the same as for a ticket already gone', async () => {
+    stubFetch([200]);
+    const w = await world();
+    await w.t.run(async (ctx) => {
+      const reply = await ctx.db.get(w.messageId);
+      await ctx.db.patch(reply?.ticketId as Id<'supportTickets'>, { erasingAt: Date.now() });
+    });
+    vi.setSystemTime(w.out.sendAfter + 1);
+    expect(await w.t.mutation(internal.support.claimReply, { messageId: w.messageId })).toBeNull();
+    expect(await w.row()).toMatchObject({ status: 'failed', failedWhy: 'noAddress' });
+  });
+});
+
 describe('the other callers keep their boolean', () => {
   test('sendEmail is true only for accepted; its timeout is the outcome’s', async () => {
     vi.stubEnv('RESEND_FROM_EMAIL', 'updates@example.test');

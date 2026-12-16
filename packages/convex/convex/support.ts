@@ -723,7 +723,8 @@ function usableAddress(address: string | undefined): string | null {
  * **The send's claim** — the re-read the snippet's `replyToSend` is, as a mutation: a reply still
  * settling (not canceled, not claimed before) is stamped `sentAt` while it still reads `settling`, and
  * from then on its cancel is refused — so a cancel and a send can't both land (they write the same row,
- * and one of them retries and sees the other). `null`: canceled, gone, already sent or claimed.
+ * and one of them retries and sees the other). `null`: canceled, gone, being erased, already sent or
+ * claimed.
  */
 export const claimReply = internalMutation({
   args: { messageId: v.id('supportMessages') },
@@ -732,7 +733,10 @@ export const claimReply = internalMutation({
     if (message?.kind !== 'reply') return null;
     if (message.status !== 'settling' || message.sentAt !== undefined) return null;
     const ticket = await ctx.db.get(message.ticketId);
-    if (!ticket) {
+    // A ticket an admin's Erase is running on is read as one already gone (`isErasing`): pressed
+    // while this reply was still settling, nothing is sent, and the reply is failed as one whose
+    // ticket vanished, until the erase's pass takes it.
+    if (!ticket || isErasing(ticket)) {
       await ctx.db.patch(messageId, { status: 'failed', failedWhy: 'noAddress' });
       return null;
     }

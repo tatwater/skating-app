@@ -75,6 +75,11 @@
  * already holds the rows, and a new ticket's caller holds its words. It is made here, in the
  * mutation, so the scheduled email's arguments only ever carry cleaned text, at most three of them.
  *
+ * A ticket an admin's Erase is running on (`lib/supportLookups.isErasing`) is skipped by the close
+ * like a seeded one: not counted, its words never quoted. Both emails that announce a ticket at
+ * once are scheduled in the transaction that writes it, with its words already in their arguments,
+ * so no Erase can come between.
+ *
  * Seeded tickets (D287) never reach here: `support.create` returns before. A person's emailed answer
  * on an existing ticket never calls {@link noteNewSupportTicket}; an emailed new ticket will.
  */
@@ -88,6 +93,7 @@ import { busyUntil, clearBusyUntil, setBusyUntil } from './dailyThrottle';
 import { SUPPORT_STATUSES } from './enums';
 import { isSeedProfile } from './seedPeople';
 import { safetyTicketAlert, supportLaneAlert } from './staffAlerts';
+import { isErasing } from './supportLookups';
 
 /** A ticket's topic: the category union, so a new category is covered with no edit here. */
 export type SupportCategory = Doc<'supportTickets'>['category'];
@@ -373,7 +379,11 @@ export async function windowTally(
   for (const row of rows) {
     // A safety ticket counts only when it was held for the lane; one mailed at once was told.
     const mailedAtOnce = row.category === 'safety' && row.heldForLane !== true;
-    if (row._id === announced || mailedAtOnce || isSeedProfile(row.clerkUserId)) continue;
+    // A ticket an admin's Erase is running on is read as one already gone: never counted, and its
+    // words never quoted to staff.
+    if (row._id === announced || mailedAtOnce || isErasing(row) || isSeedProfile(row.clerkUserId)) {
+      continue;
+    }
     if (count === SUPPORT_WINDOW_COUNT_CAP) {
       past = true;
       break;
