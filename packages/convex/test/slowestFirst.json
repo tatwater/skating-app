@@ -1,5 +1,5 @@
 [
-  "convex/geoNearDense.test.ts",
+  "convex/geoNearDenseBox.test.ts",
   "convex/corpusPasses.test.ts",
   "convex/inboxRulesVsWritesModerator.test.ts",
   "convex/geoNearResolve.test.ts",
@@ -7,6 +7,7 @@
   "convex/weatherRuns.test.ts",
   "convex/corpusDuplicateReads.test.ts",
   "convex/mergeV2.test.ts",
+  "convex/geoNearDenseTrack.test.ts",
   "convex/scoreRanks.test.ts",
   "convex/undoOfferVsRun.test.ts",
   "convex/bodyGeoMarks.test.ts",

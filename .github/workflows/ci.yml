@@ -114,8 +114,8 @@ jobs:
         run: pnpm check-types
 
   # The longest suite, in four shards: one runner took 14–24 minutes. Its slowest file
-  # (`geoNearDense`, 6–8 minutes on the runner) is the floor of whichever shard draws it; the
-  # package's config starts it first (packages/convex/vitest.config.ts, SlowestFirst).
+  # (`geoNearDenseBox`, one test of 6–7 minutes on the runner) is the floor of whichever shard draws
+  # it; the package's config starts it first (packages/convex/vitest.config.ts, SlowestFirst).
   test-convex:
     name: test · Convex ${{ matrix.shard }}/4
     needs: already-tested

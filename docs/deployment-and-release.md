@@ -274,9 +274,11 @@ its path, so a new test file needs no list. To change a suite's N, change its ma
 fails if they disagree. The Convex coverage thresholds hold over the whole package, never one
 shard: a `--shard` run skips them, the merge checks them.
 
-The Convex suite's floor is one file: `geoNearDense.test.ts` takes 6–8 minutes on the runner with
-coverage, whichever shard draws it, so the run's longest path is that shard and then
-`coverage · Convex` (an install and a merge, about a minute and a half).
+The Convex suite's floor is one test: the review's density in `geoNearDenseBox.test.ts` takes 6–7
+minutes on the runner with coverage, whichever shard draws it, so the run's longest path is that
+shard and then `coverage · Convex` (an install and a merge, about a minute and a half). Its partner,
+a track's 24 lookups, is `geoNearDenseTrack.test.ts`: they were one file, split so two shards can
+run them side by side.
 `packages/convex/test/slowestFirst.json` starts the slowest files first; refresh it from a CI
 log's per-file times when the slowest files change (a stale list costs time, never a file).
 

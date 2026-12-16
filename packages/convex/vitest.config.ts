@@ -514,8 +514,8 @@ const SLOWEST_FIRST: readonly string[] = JSON.parse(
 
 /**
  * **The slowest files start first.** With no timings cached from an earlier run — every CI run —
- * Vitest starts the largest files first, and a file that is small but slow (`geoNearDense`, minutes
- * on the runner) can start last and finish alone, minutes after the rest. A file in
+ * Vitest starts the largest files first, and a file that is small but slow (`geoNearDenseBox`,
+ * minutes on the runner) can start last and finish alone, minutes after the rest. A file in
  * {@link SLOWEST_FIRST} starts in that order, ahead of everything else, which keeps Vitest's own
  * order. Only the order: which shard runs a file is still Vitest's own `--shard` split (this class
  * inherits it), so a stale list costs time, never a file. A run asked to shuffle
