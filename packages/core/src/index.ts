@@ -217,6 +217,7 @@ export * from './subAreaPlace';
 export * from './subAreaSpread';
 export * from './supportClear';
 export * from './supportEmail';
+export * from './supportLegalHold';
 export * from './supportRefusals';
 export * from './supportVocabulary';
 export * from './termsOpening';

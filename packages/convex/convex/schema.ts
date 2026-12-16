@@ -48,6 +48,7 @@ import {
   LEDGER_PROVIDER_KEYS,
   LEDGER_RATE_KINDS,
   LEDGER_USES,
+  LEGAL_HOLD_STATES,
   LENGTH_BANDS,
   LIBRARY_LANES,
   LIBRARY_STANDINGS,
@@ -5015,6 +5016,13 @@ export default defineSchema({
     // run's clock, when a pass stops part-way through it (`lib/supportThread.markUnfinished`).
     // Absent on every other ticket.
     erasingAt: v.optional(v.number()),
+    // A legal hold (B06, D458): `held` while an admin keeps it for a legal reason, `accountGone` once
+    // the person's account deletion has passed it by (a closed record: no reply, no mail). While it's
+    // set, nothing erases it — the July clear passes it by, an Erase refuses it, an address's Erase
+    // and the account erase read only erasable tickets (`by_from_email_hold_created`,
+    // `by_clerk_user_hold_created`), and the shared erase throws on one. The note and who placed it
+    // live on its record (`supportLegalHolds`), never here. Absent: not kept.
+    legalHold: v.optional(literals(LEGAL_HOLD_STATES)),
   })
     .index('by_status', ['status'])
     // The People page's Appeals open lane: a status's account tickets only (`lib/peopleFigures`).
@@ -5036,7 +5044,40 @@ export default defineSchema({
     .index('by_status_origin_auth', ['status', 'origin', 'emailAuth'])
     // The erases a press left part-way (B06): `erasingAt` is optional, so this is not sparse — read
     // only with a lower bound (`gte(0)`) and an upper one (`supportClear`'s stray pass), never bare.
-    .index('by_erasing_at', ['erasingAt']),
+    .index('by_erasing_at', ['erasingAt'])
+    // The erase doors (D458): an address's, and an account's by its Clerk subject, read only with
+    // `eq` on a concrete address or subject and `eq` on the hold — `undefined` for what may be erased,
+    // a state for what is kept (`lib/supportLookups.erasableFromEmail`, `heldFromEmail`, …). Never a
+    // bare range: `legalHold` is optional, so every ticket sits in each.
+    .index('by_from_email_hold_created', ['fromEmail', 'legalHold', 'createdAt'])
+    .index('by_clerk_user_hold_created', ['clerkUserId', 'legalHold', 'createdAt']),
+
+  /**
+   * **A legal hold's record** (B06, D458): who kept a support conversation for a legal reason, when,
+   * and why (`note`, staff-only, at most `LEGAL_HOLD_SETTINGS.noteMax` characters, trimmed), and, once
+   * lifted, who lifted it and when. No copy of the person's name or address: the note is the only
+   * prose. A hold the account erase passed by carries when (`accountGoneAt`); one lifted after that
+   * erased its conversation (`erasedOnLift`). Kept `LEGAL_HOLD_SETTINGS.keepAfterLiftMs` after the
+   * lift, then deleted by the daily support clear (`supportClear`); the audit rows keep who and when
+   * for good, never the note. One current record a ticket at most (`liftedAt` absent).
+   */
+  supportLegalHolds: defineTable({
+    ticketId: v.id('supportTickets'),
+    origin: literals(TICKET_ORIGINS),
+    placedAt: v.number(),
+    placedBy: v.id('profiles'),
+    note: v.string(),
+    accountGoneAt: v.optional(v.number()),
+    liftedAt: v.optional(v.number()),
+    liftedBy: v.optional(v.id('profiles')),
+    erasedOnLift: v.optional(v.literal(true)),
+  })
+    // A ticket's current hold: `eq` on the ticket and `liftedAt: undefined` (not sparse).
+    .index('by_ticket_lifted', ['ticketId', 'liftedAt'])
+    // Machinery's list, newest first, read to a bound.
+    .index('by_placed_at', ['placedAt'])
+    // The clear's purge: lifted ones only, read with a lower bound (`gte(0)`), never bare.
+    .index('by_lifted_at', ['liftedAt']),
 
   /**
    * **A staffer's note or email reply on a support ticket** (B01-5f, D284), **or an answer the person
