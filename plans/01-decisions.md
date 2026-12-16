@@ -12028,6 +12028,11 @@ now promises:
   asks for it on an emailed conversation whose sender check passed, every conversation from that
   address. It overrides the open rule and the hold, but only with the admin's confirmation that it's
   intentional, recorded on the audit row.
+- **A ticket the sweep only partly erased is marked as being erased** (`erasingAt`, at the run's
+  clock), in the same pass that stopped on it, so it is hidden and takes no mail, as D453's marked
+  conversations do: an answer between passes opens a new conversation rather than reopening one
+  with the start of its history gone (found by Greptile on the PR, 2026-12-16). It stays resolved,
+  so the next pass finishes it, counted once as erased; if the chain dies, the next day's run does.
 
 **Related:** D33, D62, D438, D453, D455, [`phase-B06`](./phases/B06-support-email-and-feedback.md) §10.2.
 
@@ -12578,10 +12583,11 @@ sooner"). It replaces the by-hand erase in the Convex dashboard.
     ones: mail whose filing began before the press and landed after it, dated at or before the
     press, was never checked, so it stays an ordinary conversation with its ledger rows. The passes
     find them by the press's millisecond (`by_erasing_at`), not by address, so they also take any
-    ticket another press marked in that same millisecond. That's harmless: only an Erase press
-    writes `erasingAt`, each such ticket was checked by its own press, and the end state and counts
-    come out exact. Past the bound, both yeses were given outright and the passes take the
-    address's tail as they find it.
+    ticket marked in that same millisecond, by another press or by the July clear part-way through
+    it (D434). That's harmless: only an erase writes `erasingAt`, so each such ticket is already
+    being erased, was checked by whatever marked it, and the end state comes out exact; a ticket
+    two erases share is counted by the one that deletes it. Past the bound, both yeses were given
+    outright and the passes take the address's tail as they find it.
 - **An open conversation, or an appeal the July clear keeps, can be erased, but only on purpose.**
   The July rule's "never an open ticket" and its appeal hold (D434) are about the clock, not about a
   person asking, so the founder kept both erasable, with a confirmation from the admin that it's

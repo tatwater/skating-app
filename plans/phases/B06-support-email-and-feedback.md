@@ -2647,11 +2647,25 @@ the person's account deletion, with the privacy notice saying so.
   - An address press that read the whole address (`withinBound`: 50 or fewer conversations, the
     pressed one included) carries `markedOnly`: its passes take only marked conversations, read by
     the press's millisecond (`by_erasing_at`), and mark nothing more. That read isn't filtered by
-    address, so it also takes a ticket another press marked in the same millisecond, which is
-    harmless: only an Erase press writes `erasingAt`, each such ticket was checked by its own press,
-    and the end state and counts come out exact. So mail whose filing began before the press but
-    committed after it, without touching anything the press wrote, survives with its ledger rows
-    rather than going unchecked (found by the independent review). Past the bound, the passes take the tail as before. The daily stray chain is unchanged.
+    address, so it also takes a ticket marked in the same millisecond by another press or by the
+    July clear part-way through it, which is harmless: only an erase writes `erasingAt`, so each such
+    ticket is already being erased, and the end state comes out exact (a ticket two erases share is
+    counted by the one that deletes it). So mail whose filing began before the press but committed
+    after it, without touching anything the press wrote, survives with its ledger rows rather than
+    going unchecked (found by the independent review). Past the bound, the passes take the tail as
+    before. The daily stray chain is unchanged.
+  - Proven on a throwaway local backend, read whole: 40 conversations from one address whose check
+    passed (20 open, 20 resolved, its one account banned, so all 40 kept appeals), 4,000 of its
+    ledger rows (480 threaded, 3,520 ticketless), and another person's ticket and row. The scope read
+    39 others, not capped, 20 open, 39 kept; the address with only one yes was refused, nothing
+    marked; with both, 40 conversations. Late mail (an open ticket dated a millisecond before the
+    press, with its own row) was filed between passes, once with 19 conversations still marked and
+    once in the ticketless-row stretch: each time the chain drained in 30 passes (3.0 s and 3.8 s),
+    nothing failed, nothing stayed marked, the 40 and all 3,520 ticketless rows went, and the late
+    ticket, its row and the other person's stayed. The late one, Erased alone, needed both yeses (it
+    is a kept appeal too) and went. The same press with its chain dead after one pass (152 deleted,
+    30 left marked) was left alone within the hour and finished an hour on, 30 in three stray passes;
+    its 3,520 ticketless rows stay for the 30-day purge.
   - The confirm (`TicketErase`): title and body as before; an unticked box to add the address's
     others, with a sub-line when some are open or kept; a required box for each condition in what is
     selected; the action off until each is ticked. Changing the address box unticks every yes, so a
@@ -2667,6 +2681,23 @@ the person's account deletion, with the privacy notice saying so.
   `lib/supportWaiting.bouncedAt` reads it against the newest sent reply, and the row says "Our reply
   bounced · 2 h ago". It never waits. It can't tell which reply bounced, and a legacy bounce has no
   stamp.
+- *A conversation the July clear only partly erased is marked (D434, found by Greptile on #264).* A
+  conversation too large for one pass had some messages deleted and was left unmarked until the
+  next pass; an answer or a bounce by its token or chain could join it in between, a person's
+  answer reopened it, and the next pass, which reads only resolved tickets, never came back: a live
+  conversation with the start of its history gone. Now the pass that stops part-way through one
+  marks it in the same transaction (`lib/supportThread.markUnfinished`: `erasingAt` at the run's
+  clock, its Inbox item left), so mail aimed at it opens a new conversation, nothing holds it as an
+  appeal, no staff write or Erase reaches it, and the next pass (or, if the chain dies, the next
+  day's run, or the stray finish after its hour) finishes it, counted once as erased. One ticket
+  write and one Inbox leave on a pass that stops mid-conversation. Account deletion's stage has the
+  same partial state but not the harm: its doors read a person's tickets whatever their status, so
+  the next pass takes the reopened ticket and what joined it; and an admin's Erase marks before it
+  deletes. The admin Erase's dead-chain test had aimed its mail at a malformed token, which the
+  inbound path rejects before any lookup; it now uses a well-formed one. Re-proven on a throwaway
+  local backend (28 held appeals, then the worst ticket, then four more): five passes as before,
+  five erased and 28 held, the worst marked from the pass that started it to the one that deleted
+  it, nothing failed and nothing left marked.
 - *A resolved ticket is always stamped.* A guard (`ticketResolvedStamp`) holds every write of a
   resolved support ticket to stamping `resolvedAt` in the same write, since the clear reads nothing
   else; a behavioral test resolves a ticket every way the code can.
