@@ -322,6 +322,13 @@ export const notificationTrigger = v.union(
     bountyId: v.id('bounties'),
     waterBodyId: v.id('waterBodies'),
     requesterId: v.id('profiles'),
+    // Told because it's within their drive time (D445); absent, they reported there lately.
+    near: v.optional(
+      v.object({
+        band: v.union(v.literal(30), v.literal(60), v.literal(90)),
+        from: v.union(v.literal('home'), v.literal('travel')),
+      }),
+    ),
   }),
   v.object({
     kind: v.literal('bounty_answered'),

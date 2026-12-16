@@ -204,6 +204,7 @@ export function ledgerSeasonOf(
       total: mm.total,
       peak: mm.peak,
       peakDay: mm.peakDay,
+      providerCount: mm.providerCount ?? null,
       limit:
         inForce?.limitBase != null && inForce.period != null
           ? { limitBase: inForce.limitBase, period: inForce.period }
@@ -312,11 +313,15 @@ const FILLED_METERS: LedgerMeterMonth[] = [
     '2026-10',
     daily(1, 14, (d) => (d * 5) % 31),
   ),
-  meterMonth(
-    'resend',
-    '2026-10',
-    daily(1, 14, (d) => (d % 4 === 0 ? 1 : 0)),
-  ),
+  {
+    ...meterMonth(
+      'resend',
+      '2026-10',
+      daily(1, 14, (d) => (d % 4 === 0 ? 1 : 0)),
+    ),
+    // Resend's own count for its billing period: mail received counts too, so it runs higher.
+    providerCount: { count: 41, at: Date.UTC(2026, 9, 14, 20, 5) },
+  },
   meterMonth(
     'r2',
     '2026-10',

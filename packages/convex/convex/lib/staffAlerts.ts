@@ -15,6 +15,7 @@ import {
   type StaffContent,
   SUPPORT_LANE_FOOTER,
 } from '@skating/email';
+import { AUTH_EMAIL_SETTINGS } from './authEmail';
 
 const ET = STAFF_TIME_ZONE;
 
@@ -306,6 +307,80 @@ export function exportStuckAlert(input: {
       },
     ],
     button: { label: 'Open the console', path: '/admin' },
+  };
+}
+
+// ── Sign-in codes ──────────────────────────────────────────────────────────────────────────────
+
+/**
+ * **Many sign-in codes in an hour** (B08, D444; B07's ask): every code Clerk asked for in the last
+ * hour reached the mark. A heads-up, never a block: each inbox and each network has its own mark that
+ * does the stopping. Counts only — no address, no network.
+ */
+export function authCodesAlert(input: { count: number; at: number }): StaffContent {
+  return {
+    subject: `${input.count} sign-in codes in the last hour`,
+    channel: 'AUTH',
+    meta: [hudClock(input.at, ET)],
+    title: 'More sign-in codes than usual',
+    blocks: [
+      {
+        kind: 'lede',
+        text: `Clerk asked Gli for ${input.count} sign-in and sign-up codes in the last hour. Nothing was blocked; this is a heads-up.`,
+      },
+      {
+        kind: 'facts',
+        rows: [
+          { label: 'Codes', value: `${input.count} in the last hour` },
+          {
+            label: 'Already capped',
+            value: `${AUTH_EMAIL_SETTINGS.inboxCodesPerHour} codes an hour to one inbox from one network, and ${AUTH_EMAIL_SETTINGS.networkSignUpsPerHour} sign-ups an hour from one network.`,
+          },
+          {
+            label: 'If it isn’t people',
+            value:
+              'Turn on bot protection for sign-ups in the Clerk dashboard, then watch Resend on the Cost Ledger.',
+          },
+        ],
+      },
+    ],
+    button: { label: 'Open the Cost Ledger', path: '/admin/machinery/ledger' },
+  };
+}
+
+/**
+ * **Resend is refusing the sign-in codes** (B08): unset, an unauthorized key, or a domain it won't
+ * send from. Once Clerk's own delivery is off, no one can sign in until it's fixed — so this mails at
+ * the first refusal of an hour, not at a count.
+ */
+export function authSendFailingAlert(input: { why: string; at: number }): StaffContent {
+  return {
+    subject: 'Sign-in codes aren’t sending',
+    channel: 'AUTH',
+    meta: [hudClock(input.at, ET)],
+    title: 'Resend refused a sign-in code',
+    blocks: [
+      {
+        kind: 'lede',
+        text: 'Resend refused a sign-in or account email. With Clerk’s own delivery off, nobody gets a code until this is fixed.',
+      },
+      {
+        kind: 'facts',
+        rows: [
+          { label: 'What Resend said', value: input.why },
+          {
+            label: 'Check',
+            value:
+              'RESEND_API_KEY and AUTH_FROM_EMAIL on the deployment, and that skate.report is verified in Resend.',
+          },
+          {
+            label: 'To switch back',
+            value: 'Turn “Delivered by Clerk” on for the code templates in the Clerk dashboard.',
+          },
+        ],
+      },
+    ],
+    button: { label: 'Open Machinery', path: '/admin/machinery' },
   };
 }
 

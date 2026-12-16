@@ -59,7 +59,9 @@ function sameMonth(row: Doc<'ledgerMonths'>, m: LedgerMeterMonth): boolean {
     row.peak === m.peak &&
     (row.peakDay ?? null) === m.peakDay &&
     row.days.length === m.days.length &&
-    row.days.every((d, i) => d.day === m.days[i]?.day && d.quantity === m.days[i]?.quantity)
+    row.days.every((d, i) => d.day === m.days[i]?.day && d.quantity === m.days[i]?.quantity) &&
+    row.providerCount === m.providerCount?.count &&
+    row.providerCountAt === m.providerCount?.at
   );
 }
 
@@ -105,6 +107,8 @@ async function rollUp(
           total: m.total,
           peak: m.peak,
           peakDay: m.peakDay ?? undefined,
+          providerCount: m.providerCount?.count,
+          providerCountAt: m.providerCount?.at,
           computedAt: now,
         });
         written++;
@@ -116,6 +120,9 @@ async function rollUp(
           total: m.total,
           peak: m.peak,
           ...(m.peakDay !== null ? { peakDay: m.peakDay } : {}),
+          ...(m.providerCount !== undefined
+            ? { providerCount: m.providerCount.count, providerCountAt: m.providerCount.at }
+            : {}),
           computedAt: now,
         });
         written++;

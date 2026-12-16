@@ -1,5 +1,5 @@
 import type { OldEmailOutcome } from '@skating/core';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Button } from '../../kit/button';
 import { Field, FieldDescription, FieldLabel, Input } from '../../kit/input';
 import { Section } from '../../kit/section-slug';
@@ -35,6 +35,16 @@ export interface ChangeEmailViewProps {
 export function ChangeEmailView(props: ChangeEmailViewProps) {
   const [email, setEmail] = useState(props.pendingEmail ?? '');
   const [code, setCode] = useState('');
+  const emailRef = useRef<HTMLInputElement>(null);
+  const codeRef = useRef<HTMLDivElement>(null);
+  // Each step opens on its own field (founder, 2026-12-15): the address when the form appears, the
+  // code's first slot once it's sent.
+  useEffect(() => {
+    if (props.step === 'enter') emailRef.current?.focus();
+    if (props.step === 'code') {
+      codeRef.current?.querySelector<HTMLInputElement>('input[tabindex="0"]')?.focus();
+    }
+  }, [props.step]);
 
   if (props.step === 'done') {
     return (
@@ -81,10 +91,12 @@ export function ChangeEmailView(props: ChangeEmailViewProps) {
         }}
       >
         <Field>
-          <FieldLabel>New email</FieldLabel>
+          <FieldLabel>Your new address</FieldLabel>
           <Input
+            ref={emailRef}
             type="email"
             autoComplete="email"
+            placeholder="you@example.com"
             value={email}
             readOnly={coding}
             onChange={(e) => setEmail(e.target.value)}
@@ -99,7 +111,12 @@ export function ChangeEmailView(props: ChangeEmailViewProps) {
         </Field>
         {coding && (
           <AuthField label="Verification code" need={props.error}>
-            <CodeInput value={code} onValueChange={setCode} disabled={props.busy} />
+            <CodeInput
+              rootRef={codeRef}
+              value={code}
+              onValueChange={setCode}
+              disabled={props.busy}
+            />
             <FieldDescription>
               We sent a six-digit code to {props.pendingEmail}. It can take a minute.
             </FieldDescription>

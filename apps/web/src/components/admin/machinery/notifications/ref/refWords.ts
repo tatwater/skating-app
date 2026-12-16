@@ -62,6 +62,11 @@ export const PERSON_KIND_WORDS: Readonly<Record<SentEmailKind, string>> = {
   dataExport: 'Data export',
   terms: 'Copy of the terms',
   supportReply: 'Support reply',
+  signInCode: 'Sign-in code',
+  signUpCode: 'Sign-up code',
+  newAddressCode: 'Code for a new address',
+  emailChanged: 'Their email changed',
+  accountLocked: 'Sign-in paused',
 };
 
 /** The links. The link buttons draw their own arrow. */

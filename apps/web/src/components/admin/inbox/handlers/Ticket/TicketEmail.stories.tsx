@@ -398,7 +398,9 @@ export const AutomatedSender: Story = {
     });
     await userEvent.type(s.getByRole('textbox', { name: 'Your reply' }), 'Thanks.');
     await userEvent.click(s.getByRole('button', { name: /Send reply/ }));
-    await waitFor(() => expect(onWrite).toHaveBeenCalledWith({ act: 'reply', text: 'Thanks.' }));
+    await waitFor(() =>
+      expect(onWrite).toHaveBeenCalledWith({ act: 'reply', text: 'Thanks.\n\nTeagan' }),
+    );
   },
 };
 
@@ -413,7 +415,7 @@ export const OwnAddress: Story = {
         expect(refusals[0]).toHaveTextContent(
           'This came from your own email address, so another staff member handles it.',
         );
-        expect(within(q).queryByRole('textbox')).toBeNull();
+        expect(within(q).queryByRole('textbox', { name: /^Your (reply|note)$/ })).toBeNull();
         expect(within(q).queryByRole('button', { name: /Resolve/ })).toBeNull();
       });
     }

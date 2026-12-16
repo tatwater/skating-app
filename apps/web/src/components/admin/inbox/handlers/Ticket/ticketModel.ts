@@ -475,3 +475,27 @@ export function leversOf(item: Pick<TicketItem, 'can'>): TicketLevers {
 export function dockModeOf(chosen: DockMode, modes: readonly DockMode[]): DockMode | null {
   return modes.includes(chosen) ? chosen : (modes[0] ?? null);
 }
+
+/** The longest sign-off the dock takes: a name, or a name and a word or two. */
+export const MAX_SIGNOFF_LENGTH = 60;
+
+/**
+ * **A reply's sign-off as it stands** (founder, 2026-12-15): what the staffer made of it, else
+ * their first name as the read gives it (`replySignoff`); `''` when cleared or there is none.
+ */
+export function signoffOf(draft: { signoff: string | null }, item: TicketItem): string {
+  return (draft.signoff ?? item.replySignoff ?? '').trim();
+}
+
+/** What a reply sends: the words, then the sign-off as its own last paragraph when there is one. */
+export function signedReply(text: string, signoff: string): string {
+  return signoff === '' ? text : `${text}\n\n${signoff}`;
+}
+
+/**
+ * What a sign-off takes of a reply's cap once added under the words (its blank line too), so the
+ * reply's field is the server's cap less this and the two together are never refused.
+ */
+export function signoffShare(signoff: string): number {
+  return signoff === '' ? 0 : signoff.length + 2;
+}

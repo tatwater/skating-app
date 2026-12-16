@@ -13,6 +13,7 @@ import {
   type LedgerUse,
   ledgerMonthOf,
 } from '@skating/core';
+import { clock, dayMonth } from '../../shell/timeWords';
 import { centsWords, changedWhen } from '../frame/ledgerFrame';
 import { limitOf, type MeterFigures, meterLimitFacts } from '../ledgerLimits';
 import { ledgerCellOf } from '../ledgerSearch';
@@ -127,6 +128,8 @@ export interface LedgerFreeTierRow {
   seasonText: string;
   /** The season figure is a level's newest reading (its title says so). */
   seasonIsLevel: boolean;
+  /** The provider's own count, said under the table (Resend's), or `null` where it reports none. */
+  providerNote: string | null;
   /**
    * The figure against the typed limit (`value` and `max` in units), or words only — a minute's or
    * an hour's limit, or no figure for its period (`value: null`).
@@ -477,7 +480,7 @@ export function ledgerPageOf({
     rows,
     seasonRow,
     spend,
-    freeTiers: freeTiersOf(s, now, limitsToday),
+    freeTiers: freeTiersOf(s, now, limitsToday, timeZone),
     invoices,
     invoiceCount: s.invoices.length,
     narrowed,
@@ -502,10 +505,25 @@ function labelOfColumn(column: string): string {
  * rolled up) and its month for a month's, a level meter's newest reading for a stored one; a minute's
  * or an hour's limit in words only.
  */
+/** Resend's own count, in the viewer's zone: "Resend’s own count: 1,310 … as of 15 Dec, 16:43". */
+function providerNoteOf(
+  provider: string,
+  count: { count: number; at: number } | null,
+  timeZone?: string,
+): string | null {
+  if (count === null) return null;
+  return L.providerCountWords(
+    provider,
+    L.units(count.count, 'email'),
+    `${dayMonth(count.at, timeZone)}, ${clock(count.at, timeZone)}`,
+  );
+}
+
 export function freeTiersOf(
   s: LedgerSeasonView,
   now: number,
   limitsToday?: readonly LedgerLimitView[],
+  timeZone?: string,
 ): LedgerFreeTierRow[] {
   const nowMonth = ledgerMonthOf(now);
   const today = new Date(now).getUTCDate();
@@ -546,6 +564,11 @@ export function freeTiersOf(
         monthText: L.units(latest.total / per, def.unit),
         seasonText: L.units(seasonBase / per, def.unit),
         seasonIsLevel: level,
+        providerNote: providerNoteOf(
+          LEDGER_PROVIDERS[def.provider].label,
+          s.freeTiers.filter((f) => f.meter === meter).at(-1)?.providerCount ?? null,
+          timeZone,
+        ),
         limit: {
           value,
           max,

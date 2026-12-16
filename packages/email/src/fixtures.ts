@@ -95,7 +95,8 @@ export const FIXTURES = {
     accountLockedEmail({
       stamp: '17 DEC 2026 · 07:12 EST',
       pausedAt: 'Wed, Dec 17, 7:12 am',
-      tryAgain: 'After 8:12 am',
+      pausedFor: 'an hour',
+      tryAgain: 'Wed, Dec 17, 8:12 am',
     }),
     '6E3A-0C9F',
   ),
@@ -154,7 +155,7 @@ export const FIXTURES = {
       posted: 'Today, 7:15 am',
       reason: { kind: 'reported', lastLook: 'Sat, Dec 13 · Treasure Island' },
       bountyUrl: `${WEB}/bounty/b1`,
-      label: "Someone's looking for a report on a lake I know",
+      label: "Someone's looking for a report on a lake near me or one I know",
       links,
     }),
     '3A77-C150',
@@ -166,11 +167,11 @@ export const FIXTURES = {
       posted: 'Today, 7:15 am',
       reason: {
         kind: 'nearby',
-        drive: 'About 20 minutes from home',
-        lastReport: 'Sat, Dec 13 · 4 days ago',
+        drive: 'Within 30 minutes of home',
+        lastReport: 'Sat, Dec 13',
       },
       bountyUrl: `${WEB}/bounty/b1`,
-      label: "Someone's looking for a report on a lake I know",
+      label: "Someone's looking for a report on a lake near me or one I know",
       links,
     }),
     '3A77-C1A2',
@@ -288,7 +289,12 @@ export const FIXTURES = {
     }),
     '41B7-D2E8',
   ),
-  supportReplyOff: withRef(
+  /**
+   * A reply to a ticket filed in the app: answerable by email like any other, so the only difference
+   * is the quote's label and the fixed subject. (The replies-off note is a fallback for a deployment
+   * with email in switched off, not a template of its own; its words are tested, not mocked.)
+   */
+  supportReplyApp: withRef(
     supportReplyEmail({
       stamp: '10 DEC 2026 · 11:05 EST',
       subject: 'A reply to your message to Gli support',
@@ -299,7 +305,7 @@ export const FIXTURES = {
         stamp: 'MON 08 DEC · 18:12 EST',
         inApp: true,
       },
-      answerable: false,
+      answerable: true,
     }),
     '41B7-D2E9',
   ),

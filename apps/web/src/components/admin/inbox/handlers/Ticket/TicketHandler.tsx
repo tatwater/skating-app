@@ -4,7 +4,7 @@ import { type InboxQuery, inboxHref } from '../../inboxSearch';
 import type { InboxHandlerProps } from '../../inspector/handlerRegistry';
 import { TicketView } from './TicketView';
 import { useTicketDraft } from './ticketDrafts';
-import { anySettling, type DockMode, type TicketItem } from './ticketModel';
+import { anySettling, type DockMode, signedReply, signoffOf, type TicketItem } from './ticketModel';
 import { useTicketServer, useTicketWrites } from './useTicketWrites';
 
 /**
@@ -29,18 +29,21 @@ export function TicketHandler({ item, locked, now }: InboxHandlerProps) {
   const { pane, timeZone, linkFor, narrow } = useInspectorContext();
   const server = useTicketServer();
   const writes = useTicketWrites(ticket, server);
-  const { draft, setText, setMode, beginSend, endSend } = useTicketDraft(ticket.ticket.ticketId);
+  const { draft, setText, setMode, setSignoff, beginSend, endSend } = useTicketDraft(
+    ticket.ticket.ticketId,
+  );
   const clock = useSecondClock(anySettling(ticket));
   const keepFocus = useKeepFocusIn(pane);
   const send = useCallback(
     async (
       mode: DockMode,
       write: (body: string, clientKey: string) => Promise<boolean>,
-      body: string,
+      text: string,
+      body: string = text,
     ) => {
       // One send out per ticket, wherever its dock is drawn (the store's, not this handler's, which
       // remounts as the inspector moves): a second press, here or after coming back, sends nothing.
-      const clientKey = beginSend(mode, body);
+      const clientKey = beginSend(mode, text, body);
       if (clientKey === null) return;
       let landed = false;
       try {
@@ -69,7 +72,11 @@ export function TicketHandler({ item, locked, now }: InboxHandlerProps) {
       draft={draft}
       onDraftText={setText}
       onDraftMode={setMode}
-      onReply={(text) => void send('reply', writes.reply, text)}
+      onDraftSignoff={setSignoff}
+      // A reply closes with its sign-off (founder, 2026-12-15); the field's words alone are cleared.
+      onReply={(text) =>
+        void send('reply', writes.reply, text, signedReply(text, signoffOf(draft, ticket)))
+      }
       onNote={(text) => void send('note', writes.note, text)}
       onResolve={() => void writes.resolve()}
       onReopen={() => void writes.reopen().then(keepFocus)}

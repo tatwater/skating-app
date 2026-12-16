@@ -74,6 +74,12 @@ describe('AccountStep', () => {
     });
   });
 
+  it('shows what the day and the year take until they have one', () => {
+    renderAccount();
+    expect(field('Day')).toHaveAttribute('placeholder', 'DD');
+    expect(field('Year')).toHaveAttribute('placeholder', 'YYYY');
+  });
+
   it('holds the 18+ gate in the field: amber on every part, Continue off', () => {
     const { onContinue } = renderAccount({
       initial: { ...KATE, month: 3, day: '14', year: '2010' },

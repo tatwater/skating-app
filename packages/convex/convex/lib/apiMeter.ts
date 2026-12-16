@@ -233,9 +233,12 @@ export async function meterFly(ctx: MutationCtx, ms: number): Promise<void> {
  * retries, timed out or answered 5xx is never counted. Swallows its own failure, loudly, as
  * {@link meterOrs}.
  */
-export async function meterResend(ctx: MeterCtx): Promise<void> {
+export async function meterResend(ctx: MeterCtx, providerCount?: number): Promise<void> {
   try {
-    await ctx.runMutation(internal.ledgerMeters.recordResendSend, { nowMs: Date.now() });
+    await ctx.runMutation(internal.ledgerMeters.recordResendSend, {
+      nowMs: Date.now(),
+      ...(providerCount !== undefined ? { providerCount } : {}),
+    });
   } catch (err) {
     console.warn('externalApiCalls Resend metering failed (the email was sent)', err);
   }

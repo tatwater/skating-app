@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import type { MeterCtx } from './apiMeter';
-import { ID_READ_TIMEOUT_MS, sendEmail, sendEmailOutcome } from './resend';
+import { ID_READ_TIMEOUT_MS, monthlyCountOf, sendEmail, sendEmailOutcome } from './resend';
 
 /** The Resend meter's context: a stand-in that counts nothing (the meter's own tests are its builder's). */
 const meter = { runMutation: async () => null } as unknown as MeterCtx;
@@ -215,5 +215,37 @@ describe('sendEmailOutcome (B08: tags, and the id Resend answers with)', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+describe('Resend’s own count (x-resend-monthly-quota)', () => {
+  const withQuota = (value: string | null): Response =>
+    ({
+      ok: true,
+      status: 200,
+      statusText: '200',
+      headers: { get: (name: string) => (name === 'x-resend-monthly-quota' ? value : null) },
+      json: async () => ({ id: 're_1' }),
+    }) as unknown as Response;
+
+  test('a whole count is read; anything else is no count', () => {
+    expect(monthlyCountOf(withQuota('1310'))).toBe(1310);
+    expect(monthlyCountOf(withQuota(' 7 '))).toBe(7);
+    for (const bad of [null, '', '-1', '2.5', 'many', '1'.repeat(13)]) {
+      expect(monthlyCountOf(withQuota(bad))).toBeUndefined();
+    }
+  });
+
+  test('an accepted send hands the count to the meter', async () => {
+    const runMutation = vi.fn(async () => null);
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(withQuota('42')));
+    await sendEmailOutcome({ ...mail, meter: { runMutation } as unknown as MeterCtx });
+    expect(runMutation).toHaveBeenCalledWith(expect.anything(), {
+      nowMs: expect.any(Number),
+      providerCount: 42,
+    });
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(withQuota(null)));
+    await sendEmailOutcome({ ...mail, meter: { runMutation } as unknown as MeterCtx });
+    expect(runMutation).toHaveBeenLastCalledWith(expect.anything(), { nowMs: expect.any(Number) });
   });
 });

@@ -7,7 +7,7 @@ nearby; and a skater can share a report to their state's Google Group.*
 > **Status:** in progress, 2026-12-14. The designs are final in the Paper file *Gli · Emails*
 > (pages *HUD direction*, *Group post*, *Sign-in codes*, *Notifications*, *From Gli Support* and
 > *Staff*; the pre-HUD pages below the divider are archive only). §1 records the founder's rulings
-> from the design rounds of 2026-12-09 to 2026-12-14. D442–D447 are minted here.
+> from the design rounds of 2026-12-09 to 2026-12-14. D442–D448 are minted here.
 
 Sources read: `CLAUDE.md`, `plans/README.md`, the roadmap's template and its deferred register,
 `backlog/email-group-bridge.md`, phases B06 and B07, `04-integrations.md` § Forum / Facebook
@@ -120,7 +120,13 @@ Each sender keeps its own logic and hands the library data:
 - **No tracking in sign-in mail:** no open pixel and no rewritten links; Resend's open and click
   tracking stay off on `skate.report`, the domain the codes send from.
 - The code emails count against Resend's quota like any other, so the Cost Ledger shows Resend's
-  own running totals (read from its response headers) beside our count, as B07 §8 planned.
+  own running total (read from its response headers) beside our count.
+- **Limits** (D448, the founder, 2026-12-15): a sign-up code at 10 an hour to one inbox and 10 an
+  hour from one network (an IPv4 address, or an IPv6 /64); a sign-in or new-address code at 10 an
+  hour to one inbox from one network, so someone asking for a person's codes from elsewhere never
+  keeps them out. Aliases of one inbox count as one. The 50th code of any hour mails the operator,
+  once an hour; it blocks nothing. A code that reaches us after its ten minutes isn't sent. Each
+  number is one setting (`AUTH_EMAIL_SETTINGS`).
 
 ## §7 — Bounties for skaters nearby (D445)
 
@@ -158,7 +164,9 @@ working. A request to delete someone's messages is honored by address.
 
 - Gli's member address joined to each of the four groups, and each group's posting address.
 - The test groups for dev.
-- Clerk's per-template switches on dev once the second-account proof passes.
+- Clerk's per-template switches on dev once the second-account proof passes: the founder's test
+  account of 2026-12-15 ran before the router was deployed, so the proof is the next sign-in on dev,
+  which now gets both Clerk's email and ours.
 
 ## §11 — Tests that land with it
 
@@ -217,3 +225,74 @@ Each is expected under the 5,000-line guide.
   since the lookup returns none.
 - **Copy for the copy pass:** the moderator-decision emails other than "lake added" (their channels,
   ledes and footer reasons) and the REF box's words were written in the build, not mocked.
+
+## §14 — What B08-2 found
+
+- **Clerk's payload tells the three codes apart.** One template, `verification_code`, carries every
+  code. A sign-up has no `user_id`. A new address has a `user_id` and goes to an address that isn't
+  the profile's. Anything else is a sign-in. The request's IP is in
+  `event_attributes.http_request.client_ip` (dev's payloads, 2026-12-15).
+- **Clerk's lockout length is words** ("1 hour"), so the locked email says "an hour", and "a while"
+  when it can't be read.
+- **Clerk's payload can't tell every sign-in from a new address**: a code to an address that isn't
+  the profile's may be a sign-in to an address kept on the account. The webhook asks Clerk whether
+  that address is already verified (3 seconds at most), and keeps its guess when Clerk can't say.
+- **What's kept** (`authEmails`): Clerk's email id, the kind, keyed hashes (HMAC under the webhook
+  secret) of the inbox and, for a code, of its network, how the send ended, and its REF, for two
+  days. Never the code, the address or the network itself.
+- **Retries.** A send whose outcome Resend left unknown, or that Resend's limit refused, answers
+  Clerk 503, so Clerk retries. So does a retry that arrives while the first try is still sending (a
+  slow Resend can outrun Clerk's own timeout); a claim is taken over only after two minutes, longer
+  than one send can run. A retry sends the same email (stamped with Clerk's time), so Resend's
+  idempotency key matches it. A refusal that's the sender's setup (no key, a 401 or 403) mails the
+  operator once an hour: after the cutover it would stop every code.
+- **Clerk's test addresses** (`…+clerk_test@…`) get nothing from us, as from Clerk: they sit at
+  reserved domains that bounce.
+- **Resend's own count runs on its billing period**, which starts on the 14th on our Pro plan, and
+  it counts mail received too. So the ledger says it under Free tiers, beside the calendar month's
+  count, never in it. Only paid plans' monthly header is read; the daily one is the free plan's.
+- **Bounties nearby use each skater's own drive time** (`allRadiusMinutes`) from home, or from where
+  they're staying, and the email says which. Nobody who can't post a report is asked: not a minor,
+  not someone barred from posting. The fan-out is its own paginated job, 50 profiles a page: a
+  profile with its drive-time shapes runs to ~130 KB (dev's largest), so a page stays near 6.5 MB.
+- **Support replies close with the staffer's first name** (the founder, 2026-12-15): the console
+  fills it in under the reply and the staffer can change or clear it. The email draws a last
+  paragraph that matches as the letter's sign-off.
+- **The founder's test account (2026-12-15) found four sign-up bugs**, fixed here:
+  - *Start the questions* crashed every new account. The gate drew the page being left while the
+    router loaded the next one, and that page set its URL back, until React stopped with "Maximum
+    update depth exceeded". The gate now holds until the router has drawn the new page.
+  - No address suggestions showed while typing: each keystroke dropped the answer still out, and the
+    lookup is slower than typing. When typing stopped, the list opened under the pointer, and the
+    click away picked its first place. A late answer now draws while the field still starts with what
+    it asked, and leaving the field closes the list.
+  - The birthday's day and year show DD and YYYY.
+  - Change email: the field says "Your new address", has a placeholder, and takes the focus, and
+    the code's first slot takes it once the code is sent.
+- **Sentry missed the founder's crash** on the deployed dev site, but got the same crash from a
+  local build. Either a content blocker stopped the report or the Vercel build has no DSN. That's
+  still open with the founder.
+
+## §15 — The cutover, for B07
+
+What B07 §3 runs to move the code emails onto our sender on an instance: dev at the founder's word,
+prod at the cutover. Every step can be undone, and nothing here runs until the proof in step 3 passes.
+
+1. **Settings on the Convex deployment** (names only; `05-accounts-and-credentials.md` § 2 has each):
+   `AUTH_FROM_EMAIL` (`Gli <auth@skate.report>`), `CLERK_WEBHOOK_SIGNING_SECRET`, `RESEND_API_KEY`,
+   and `SUPPORT_INBOUND_EMAIL` so a reply to a code email reaches support. Unset `AUTH_FROM_EMAIL`
+   and the router acknowledges every email and sends none.
+2. **Clerk, with its own delivery still on:**
+   - Webhooks → the `/clerk-webhook` endpoint → subscribe to `email.created`.
+   - Attack protection → bot sign-up protection on.
+   - Resend: open and click tracking stay off on `skate.report`.
+3. **The proof.** Sign in, sign up and change an address with a real inbox, not a `+clerk_test`
+   one: each should bring two emails, Clerk's and ours, with the same code. Each of ours is a
+   `sentEmails` row (`signInCode`, `signUpCode`, `newAddressCode`) with outcome `accepted`, and
+   Resend's log shows it from `auth@skate.report`.
+4. **Clerk's delivery off**, one template at a time, re-running its row of step 3 after each:
+   Customization → Emails → *Verification code*, *Primary email address changed* and *Account
+   locked* → "Delivered by Clerk" off. *Sign in from new device* is switched off, not replaced.
+   Whether these switches need Clerk Pro is unconfirmed (B07 §10).
+5. **Switching back:** turn "Delivered by Clerk" on again for each template, then unset
+   `AUTH_FROM_EMAIL` so a skater doesn't get two. A code already sent stays valid either way.

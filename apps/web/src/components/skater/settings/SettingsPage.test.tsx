@@ -232,7 +232,7 @@ describe('account', () => {
     page('account');
     fireEvent.click(screen.getByRole('button', { name: 'Change email' }));
     expect(screen.queryByRole('button', { name: 'Change email' })).toBeNull();
-    fireEvent.change(screen.getByLabelText('New email'), {
+    fireEvent.change(screen.getByLabelText('Your new address'), {
       target: { value: 'kdonovan@fastmail.com' },
     });
     await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Email me a code' })));
@@ -253,7 +253,7 @@ describe('account', () => {
     };
     page('account');
     fireEvent.click(screen.getByRole('button', { name: 'Change email' }));
-    fireEvent.change(screen.getByLabelText('New email'), { target: { value: 'x@y.z' } });
+    fireEvent.change(screen.getByLabelText('Your new address'), { target: { value: 'x@y.z' } });
     await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Email me a code' })));
     expect(screen.getByRole('alert')).toHaveTextContent('That address is taken.');
   });

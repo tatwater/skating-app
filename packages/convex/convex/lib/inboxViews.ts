@@ -113,6 +113,7 @@ import {
   replyBlockedOf,
   replyOwnDomainRefusal,
   senderLooksAutomated,
+  staffFirstName,
   supportUndoRefusal,
   THREAD_FIXED_REPLIES,
   THREAD_MESSAGES,
@@ -1730,10 +1731,11 @@ export async function itemView(r: InboxReader, item: Doc<'inboxItems'>): Promise
       if (!t) return null;
       const resolver = await r.must<'profiles'>('profile', t.resolvedByUserId);
       const filer = await r.must<'profiles'>('profile', t.userId);
-      // An emailed ticket (B06): the viewer, for D289 read by address, and the account hint — both
-      // required, read before the thread fills the budget (`ticketEmailOf`).
+      // The viewer, required: their first name signs a reply (B08), and an emailed ticket (B06)
+      // reads D289 by their address; then that ticket's account hint, before the thread fills the
+      // budget (`ticketEmailOf`).
       const emailed = ticketOrigin(t) === 'email';
-      const viewer = emailed ? await r.must<'profiles'>('profile', r.viewerId) : null;
+      const viewer = await r.must<'profiles'>('profile', r.viewerId);
       const ticket: TicketView = {
         ticketId: t._id,
         category: t.category,
@@ -1760,6 +1762,7 @@ export async function itemView(r: InboxReader, item: Doc<'inboxItems'>): Promise
           messageCount: thread.messages.length,
           messagesCut: thread.capped,
           replyFrom,
+          replySignoff: (viewer ? staffFirstName(viewer.displayName) : undefined) ?? null,
           replyBlocked: replyBlockedOf(t, filer),
           answersByEmail: answersComeBackIn(),
           senderAutomated: thread.automated,
@@ -1770,7 +1773,7 @@ export async function itemView(r: InboxReader, item: Doc<'inboxItems'>): Promise
         },
         // The writes' own refusals of who may answer (B06), so a lever they'd refuse isn't drawn.
         facts: {
-          ownAddress: viewer ? ownAddressRefusal(viewer, t) : null,
+          ownAddress: emailed && viewer ? ownAddressRefusal(viewer, t) : null,
           replyOwnDomain: replyOwnDomainRefusal(t, filer),
         },
       };

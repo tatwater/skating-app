@@ -41,9 +41,9 @@ export const LakeAdded: Story = emailStory(FIXTURES.lakeAdded, 'Lake added');
 export const DataExport: Story = emailStory(FIXTURES.dataExport, 'Data export');
 export const TermsCopy: Story = emailStory(FIXTURES.termsCopy, 'Terms copy');
 export const SupportReply: Story = emailStory(FIXTURES.supportReply, 'Support reply');
-export const SupportReplyOff: Story = emailStory(
-  FIXTURES.supportReplyOff,
-  'Support reply, replies off',
+export const SupportReplyApp: Story = emailStory(
+  FIXTURES.supportReplyApp,
+  'Support reply, to an app ticket',
 );
 
 // ── Staff ────────────────────────────────────────────────────────────────────────────────────

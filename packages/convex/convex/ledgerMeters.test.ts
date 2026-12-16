@@ -61,6 +61,35 @@ describe('recordResendSend', () => {
   });
 });
 
+describe('recordResendSend: Resend’s own count', () => {
+  const counts = (t: ReturnType<typeof convexTest>) =>
+    t.run(async (ctx) =>
+      (await ctx.db.query('externalApiCalls').collect()).map((r) => [
+        r.calls,
+        r.providerCount,
+        r.providerCountAt,
+      ]),
+    );
+  test('the newest reading of the day is kept, never an older one; a bad one is no reading', async () => {
+    const t = convexTest(schema, modules);
+    await t.mutation(internal.ledgerMeters.recordResendSend, {
+      nowMs: D0 + 10,
+      providerCount: 900,
+    });
+    // The billing period restarted: the newer, lower count wins.
+    await t.mutation(internal.ledgerMeters.recordResendSend, { nowMs: D0 + 20, providerCount: 3 });
+    // An answer read out of order is older: kept out.
+    await t.mutation(internal.ledgerMeters.recordResendSend, {
+      nowMs: D0 + 15,
+      providerCount: 950,
+    });
+    for (const providerCount of [-1, 2.5]) {
+      await t.mutation(internal.ledgerMeters.recordResendSend, { nowMs: D0 + 30, providerCount });
+    }
+    expect(await counts(t)).toEqual([[5, 3, D0 + 20]]);
+  });
+});
+
 describe('recordR2Storage', () => {
   test('sets the day (a level), and a value that is not a byte count records nothing', async () => {
     vi.spyOn(console, 'warn').mockImplementation(() => undefined);

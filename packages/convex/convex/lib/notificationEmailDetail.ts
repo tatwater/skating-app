@@ -101,8 +101,10 @@ export type NotificationEmailDetail =
   | {
       type: 'bounty_request';
       postedAt: number;
-      /** The reader's own latest report on the lake. */
+      /** The reader's own latest report on the lake (they were told because they reported). */
       lastLook?: { at: number; where?: string };
+      /** When the lake's newest visible report's skate ended (they were told because it's near). */
+      lastReport?: number;
     }
   | { type: 'bounty_answered'; report?: EmailReport }
   | { type: 'activity_detected'; where?: string; source?: string }
@@ -285,6 +287,24 @@ async function lastLookOn(
   return { at: last.skateEndTime, ...(where !== undefined ? { where } : {}) };
 }
 
+/**
+ * When the lake's newest visible report's skate ended: one row off the body's visible reports by skate
+ * end. A date only — never whose, nor what it said — so a report by someone the reader blocked still
+ * dates the lake.
+ */
+async function lastReportOn(load: DetailLoader, bodyId: string): Promise<number | undefined> {
+  // The view's body ref, read from the row this id names (`bodyRef`): a body id by construction.
+  const id = bodyId as Id<'waterBodies'>;
+  const newest = await load.ctx.db
+    .query('reports')
+    .withIndex('by_water_body_moderation_and_skate_end_time', (q) =>
+      q.eq('waterBodyId', id).eq('moderationStatus', 'visible'),
+    )
+    .order('desc')
+    .first();
+  return newest?.skateEndTime;
+}
+
 /** The ids a bounty-answered row's payload carries, newest last; `[]` for a shape it doesn't. */
 function answeringIds(payload: unknown): string[] {
   const ids = (payload as { reportIds?: unknown } | null)?.reportIds;
@@ -313,10 +333,21 @@ export async function resolveEmailDetail(
       return await digestDetail(load, view, reader, now, digestBudget, digestFrom);
     case 'bounty_request': {
       const bounty = await load.get('bounties', view.target.id);
+      const postedAt = bounty?.createdAt ?? view.createdAt;
+      // Told because it's near (D445): when the lake was last looked at, by anyone. Told because
+      // they reported there: their own last look.
+      if (view.near !== undefined) {
+        const lastReport = view.body ? await lastReportOn(load, view.body.id) : undefined;
+        return {
+          type: 'bounty_request',
+          postedAt,
+          ...(lastReport !== undefined ? { lastReport } : {}),
+        };
+      }
       const lastLook = view.body ? await lastLookOn(load, row.userId, view.body.id) : undefined;
       return {
         type: 'bounty_request',
-        postedAt: bounty?.createdAt ?? view.createdAt,
+        postedAt,
         ...(lastLook !== undefined ? { lastLook } : {}),
       };
     }

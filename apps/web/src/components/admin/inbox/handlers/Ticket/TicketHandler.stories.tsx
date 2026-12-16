@@ -313,7 +313,7 @@ export const Resolved: Story = {
         expect(q.querySelector('[data-slot="inbox-inspector-lock"]')).not.toBeNull();
         expect(s.getByRole('button', { name: 'Reopen' })).toBeVisible();
         expect(s.getByText(/Resolved by Matt Steinberg/)).toBeVisible();
-        expect(s.queryByRole('textbox')).toBeNull();
+        expect(s.queryByRole('textbox', { name: /^Your (reply|note)$/ })).toBeNull();
         expect(seenBar(q)).toBeUndefined();
       });
     }
@@ -327,7 +327,7 @@ export const OwnTicket: Story = {
     for (const q of quads(canvasElement)) {
       await waitFor(() => {
         expect(q.querySelectorAll('[data-slot="ticket-refusal"]')).toHaveLength(1);
-        expect(within(q).queryByRole('textbox')).toBeNull();
+        expect(within(q).queryByRole('textbox', { name: /^Your (reply|note)$/ })).toBeNull();
         expect(seenBar(q)).toBeUndefined();
       });
     }
@@ -403,14 +403,14 @@ export const Keys: Story = {
   render: () => pair(() => <StoryTicketInspector item={ROB_APPEAL} onWrite={onWrite} />),
   play: async ({ canvasElement }) => {
     const q = must(quads(canvasElement)[0]);
-    const field = within(q).getByRole('textbox');
+    const field = within(q).getByRole('textbox', { name: /^Your (reply|note)$/ });
     await userEvent.click(field);
     await userEvent.keyboard('Thanks, reading now');
     await expect(onWrite).not.toHaveBeenCalled();
     await expect(field).toHaveValue('Thanks, reading now');
     await userEvent.keyboard(MOD());
     await waitFor(() =>
-      expect(onWrite).toHaveBeenCalledWith({ act: 'reply', text: 'Thanks, reading now' }),
+      expect(onWrite).toHaveBeenCalledWith({ act: 'reply', text: 'Thanks, reading now\n\nTeagan' }),
     );
     await waitFor(() => expect(field).toHaveValue(''));
     // Focus stays in the field after the send (a mail client's), ready for the next.
@@ -429,7 +429,7 @@ export const RefusedKeepsDraft: Story = {
   play: async ({ canvasElement }) => {
     onWrite.mockImplementation(async () => false);
     const q = must(quads(canvasElement)[0]);
-    const field = within(q).getByRole('textbox');
+    const field = within(q).getByRole('textbox', { name: /^Your (reply|note)$/ });
     await userEvent.click(field);
     await userEvent.keyboard('Please hold');
     await userEvent.keyboard(MOD());

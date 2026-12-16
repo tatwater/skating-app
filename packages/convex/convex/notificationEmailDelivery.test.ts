@@ -504,6 +504,45 @@ describe('the other details', () => {
     expect(none).toEqual({ type: 'bounty_request', postedAt: expect.any(Number) });
   });
 
+  test('a bounty nearby: when the lake was last looked at by anyone, never the reader’s own look (D445)', async () => {
+    const t = harness();
+    const me = await seedUser(t, 'me');
+    const asker = await seedUser(t, 'asker');
+    const pat = await seedUser(t, 'pat');
+    const fairlee = await seedLake(t, 'Lake Fairlee');
+    const bounty = await seedBounty(t, asker, fairlee, Date.now() - 2 * HOUR);
+    await seedReport(t, pat, fairlee, 60, { moderationStatus: 'hidden' });
+    const newest = await seedReport(t, pat, fairlee, 3 * 60);
+    await seedReport(t, me, fairlee, 5 * 60);
+    const near = { band: 30, from: 'home' };
+    const row = await seedNotification(t, me, 'bounty_request', {
+      bountyId: bounty,
+      waterBodyId: fairlee,
+      near,
+    });
+    const report = await t.run((ctx) => ctx.db.get(newest));
+    expect((await detailsOf(t, [row]))[0]).toEqual({
+      type: 'bounty_request',
+      postedAt: expect.any(Number),
+      lastReport: report?.skateEndTime,
+    });
+    // A lake nobody has reported on, or an id that isn't one: no last report.
+    const empty = await seedLake(t, 'Lake Morey');
+    const quiet = await seedNotification(t, me, 'bounty_request', {
+      bountyId: bounty,
+      waterBodyId: empty,
+      near,
+    });
+    const nowhere = await seedNotification(t, me, 'bounty_request', {
+      bountyId: bounty,
+      waterBodyId: 'gone',
+      near,
+    });
+    for (const d of await detailsOf(t, [quiet, nowhere])) {
+      expect(d).toEqual({ type: 'bounty_request', postedAt: expect.any(Number) });
+    }
+  });
+
   test('an answered bounty: the newest answer the reader may see, quoted as the card quotes it', async () => {
     const t = harness();
     const me = await seedUser(t, 'me');

@@ -28,6 +28,7 @@ import {
 import { httpRouter } from 'convex/server';
 import { internal } from './_generated/api';
 import { type ActionCtx, httpAction } from './_generated/server';
+import { sendAuthEmail } from './lib/authEmailRoute';
 import { ClerkWebhookError, type ClerkWebhookEvent, verifyClerkWebhook } from './lib/clerkWebhook';
 import { receiveResendInbound } from './lib/supportInboundRoute';
 import { OAUTH_STATE_TTL_SECONDS, stravaAuthorizeUrl } from './strava';
@@ -134,6 +135,9 @@ http.route({
           `clerk-webhook: user.deleted for ${event.clerkUserId ?? '(no id)'} — not acted on`,
         );
         break;
+      case 'email.created':
+        // A sign-in or account email that is ours to send (B08, D444): 503 asks Clerk to retry.
+        return new Response(null, { status: await sendAuthEmail(ctx, event) });
       case 'ignored':
         break;
     }

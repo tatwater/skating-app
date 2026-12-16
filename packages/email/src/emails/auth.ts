@@ -115,23 +115,27 @@ export function maskAddress(address: string): string {
 export function accountLockedEmail(input: {
   stamp: string;
   pausedAt: string;
-  tryAgain: string;
+  /** How long, in words ("an hour", "30 minutes"), from Clerk's lockout; absent, "a while". */
+  pausedFor?: string;
+  /** When sign-in opens again; absent when Clerk's lockout couldn't be read. */
+  tryAgain?: string;
 }): Content {
+  const pausedFor = input.pausedFor ?? 'a while';
   const text =
     'There were too many wrong codes for your account in a row, so we’ve paused sign-in for a bit. It stops anyone from guessing their way in.';
   return {
-    subject: 'Sign-in to Gli is paused for an hour',
+    subject: `Sign-in to Gli is paused for ${pausedFor}`,
     preview: text,
     channel: 'AUTH / LOCKED',
     meta: [input.stamp],
-    title: 'Sign-in is paused for an hour',
+    title: `Sign-in is paused for ${pausedFor}`,
     blocks: [
       { kind: 'lede', text },
       {
         kind: 'facts',
         rows: [
           { label: 'Paused at', value: input.pausedAt },
-          { label: 'Try again', value: input.tryAgain },
+          ...(input.tryAgain !== undefined ? [{ label: 'Try again', value: input.tryAgain }] : []),
         ],
       },
       {

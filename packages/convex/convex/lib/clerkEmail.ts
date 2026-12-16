@@ -103,3 +103,40 @@ export async function clerkEmailForSubject(subject: string): Promise<string | nu
   const lookup = await clerkEmailLookup(subject);
   return lookup.kind === 'found' ? lookup.email : null;
 }
+
+/** How long the sign-in email's address check may take before it goes on without an answer. */
+export const ADDRESS_CHECK_TIMEOUT_MS = 3_000;
+
+/**
+ * **Whether an address is already a verified one on the account** (B08): a code sent to it is a
+ * sign-in (an old address kept linked, or a new one the profile's mirror hasn't caught up to), and a
+ * code to an unverified one is confirming a new address. `null` when Clerk can't say — the caller
+ * keeps its own guess. Never throws, never waits past {@link ADDRESS_CHECK_TIMEOUT_MS}.
+ */
+export async function clerkAddressVerified(
+  subject: string,
+  address: string,
+): Promise<boolean | null> {
+  const key = process.env.CLERK_SECRET_KEY;
+  if (!key || !subject) return null;
+  const abort = new AbortController();
+  const timer = setTimeout(() => abort.abort(), ADDRESS_CHECK_TIMEOUT_MS);
+  try {
+    const res = await fetch(`${CLERK_API_BASE}/users/${encodeURIComponent(subject)}`, {
+      headers: { Authorization: `Bearer ${key}` },
+      signal: abort.signal,
+    });
+    if (!res.ok) return null;
+    const body = (await res.json()) as ClerkUserEmails;
+    const wanted = address.trim().toLowerCase();
+    const found = (body.email_addresses ?? []).find(
+      (a) => a.email_address.trim().toLowerCase() === wanted,
+    );
+    if (found === undefined) return null;
+    return found.verification?.status === 'verified';
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}

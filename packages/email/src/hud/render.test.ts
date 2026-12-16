@@ -79,6 +79,24 @@ describe('the layout', () => {
     expect(r.text).toContain('Pat Lacasse skated');
   });
 
+  it('opens on the first block when there is no heading, in both parts', async () => {
+    const r = await render(FIXTURES.supportReply);
+    expect(r.html).not.toContain('<h1');
+    const text = renderHudText(FIXTURES.supportReply);
+    // The meta line, then straight into the letter: no blank heading paragraph between them.
+    expect(text).toMatch(/11:05 EST\n\nHi Pat,/);
+    const titled = await render(FIXTURES.dataExport);
+    expect(titled.html).toContain('<h1');
+    // A byline with no title still reads under the kicker, alone.
+    const bylineOnly = renderHudText({
+      ...FIXTURES.supportReply,
+      variant: 'light',
+      kicker: 'MASCOMA LAKE',
+      byline: 'Pat Lacasse skated',
+    });
+    expect(bylineOnly).toContain('MASCOMA LAKE\n\nPat Lacasse skated\n\nHi Pat,');
+  });
+
   it('marks dev mail in the subject, the banner and the footer', async () => {
     const r = await render(FIXTURES.signInCodeDev);
     expect(r.subject.startsWith(DEV_SUBJECT_PREFIX)).toBe(true);

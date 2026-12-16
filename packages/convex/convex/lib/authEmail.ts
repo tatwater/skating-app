@@ -1,0 +1,235 @@
+/**
+ * **Sign-in and account emails, the pure half** (B08, D444): Clerk asks (`email.created`), we send in
+ * our own frame. This file holds the rules a test can drive without a deployment — the hourly marks,
+ * which code a `verification_code` is, how one network is told apart, the digests the counting rows
+ * keep, and each email's words. The claim (`authEmails.claim`) and the send
+ * (`lib/authEmailRoute`) use them.
+ */
+
+import type { AuthEmailKind } from '@skating/core';
+import {
+  accountLockedEmail,
+  type CodePurpose,
+  codeEmail,
+  emailChangedEmail,
+  hudStamp,
+  hudWhen,
+  maskAddress,
+} from '@skating/email';
+import type { ClerkAuthEmail } from './clerkWebhook';
+import type { HudContent } from './hudMail';
+
+/**
+ * **The knobs, in one place** (founder, 2026-12-15: a safeguard's heuristics are tunable and kept
+ * together). Each is a ruling or Clerk's own figure:
+ *
+ * - `codeValidMinutes` — how long Clerk's code works (10 minutes, seen in its payloads); a code older
+ *   than that when it reaches us (a delivery Clerk retried late) is never sent.
+ * - `inboxCodesPerHour` — codes to one address in an hour; past it, dropped and logged (founder,
+ *   2026-12-15). Counted over every code, dropped or not, so a flood keeps the inbox quiet.
+ * - `networkSignUpsPerHour` — sign-up codes from one network in an hour; sign-in codes are never
+ *   capped by network, so nobody is locked out of an account they have (founder, 2026-12-15: 10,
+ *   not 5, because a phone carrier or a club's Wi-Fi puts many people behind one address).
+ * - `alertCodesPerHour` — every code together in an hour; reaching it mails the operator once, and
+ *   blocks nothing (B07's ask, founder 2026-12-15).
+ * - `keepMs` — how long a counting row lasts; `prunePerClaim` — how many old rows each claim clears.
+ */
+export const AUTH_EMAIL_SETTINGS = {
+  codeValidMinutes: 10,
+  inboxCodesPerHour: 10,
+  networkSignUpsPerHour: 10,
+  alertCodesPerHour: 50,
+  keepMs: 2 * 24 * 60 * 60 * 1000,
+  prunePerClaim: 4,
+} as const;
+
+export const HOUR_MS = 60 * 60 * 1000;
+
+/** The three code kinds: the ones the marks count. */
+export const CODE_KINDS: ReadonlySet<AuthEmailKind> = new Set([
+  'signInCode',
+  'signUpCode',
+  'newAddressCode',
+]);
+
+/** The sender for these emails (`AUTH_FROM_EMAIL`, "Gli <auth@skate.report>"); unset, none are sent. */
+export function authFromAddress(): string {
+  return process.env.AUTH_FROM_EMAIL?.trim() ?? '';
+}
+
+/** An address as two of them compare: trimmed, lowercased. */
+export function normalizeAddress(address: string): string {
+  return address.trim().toLowerCase();
+}
+
+/**
+ * **The inbox an address lands in**, for counting only: a `+tag` dropped, and Gmail's dots and its
+ * second domain folded, so `pat+1@gmail.com` and `p.at@googlemail.com` are one inbox's codes.
+ */
+export function inboxOf(address: string): string {
+  const normal = normalizeAddress(address);
+  const at = normal.lastIndexOf('@');
+  if (at <= 0) return normal;
+  let local = normal.slice(0, at).replace(/\+.*$/, '');
+  let domain = normal.slice(at + 1);
+  if (domain === 'gmail.com' || domain === 'googlemail.com') {
+    local = local.replaceAll('.', '');
+    domain = 'gmail.com';
+  }
+  return `${local || normal.slice(0, at)}@${domain}`;
+}
+
+/**
+ * **Which code a `verification_code` is.** Clerk's one template stands for three, and its payload
+ * names none; what tells them apart (seen in dev's payloads, 2026-12-15):
+ *
+ * - no account yet (`user_id` null) — a **sign-up**;
+ * - an account, and the address isn't the one its profile signs in with — a **new address** being
+ *   added (Clerk mails the code to the new one, before it is primary);
+ * - otherwise a **sign-in**, including an account that hasn't finished onboarding (no profile yet).
+ */
+export function codePurpose(input: {
+  clerkUserId: string | null;
+  to: string;
+  profileEmail: string | undefined;
+}): CodePurpose {
+  if (input.clerkUserId === null) return 'signUp';
+  if (
+    input.profileEmail !== undefined &&
+    normalizeAddress(input.profileEmail) !== normalizeAddress(input.to)
+  ) {
+    return 'newAddress';
+  }
+  return 'signIn';
+}
+
+/** A code purpose as the send log files it. */
+export const CODE_KIND: Readonly<Record<CodePurpose, AuthEmailKind>> = {
+  signIn: 'signInCode',
+  signUp: 'signUpCode',
+  newAddress: 'newAddressCode',
+};
+
+/**
+ * **One network, for the sign-up mark**: an IPv4 address as itself, an IPv6 address by its /64 — the
+ * block one home or one phone is given, which its devices rotate through freely, so counting whole
+ * addresses would let one person look like thousands. An IPv4 address written as IPv6
+ * (`::ffff:1.2.3.4`) is the IPv4 one. `null` for anything that isn't an address.
+ */
+export function networkOf(ip: string): string | null {
+  const raw = ip.trim().toLowerCase();
+  const mapped = /^::ffff:(\d{1,3}(?:\.\d{1,3}){3})$/.exec(raw);
+  const v4 = mapped?.[1] ?? raw;
+  if (/^\d{1,3}(?:\.\d{1,3}){3}$/.test(v4)) {
+    return v4.split('.').every((n) => Number(n) <= 255) ? v4 : null;
+  }
+  if (!raw.includes(':') || !/^[0-9a-f:]+$/.test(raw)) return null;
+  const halves = raw.split('::');
+  if (halves.length > 2) return null;
+  const head = halves[0] ? halves[0].split(':') : [];
+  const tail = halves.length === 2 && halves[1] ? halves[1].split(':') : [];
+  const fill = halves.length === 2 ? 8 - head.length - tail.length : 0;
+  if (fill < 0 || (halves.length === 1 && head.length !== 8)) return null;
+  const groups = [...head, ...Array<string>(fill).fill('0'), ...tail];
+  if (groups.length !== 8 || groups.some((g) => g.length === 0 || g.length > 4)) return null;
+  return `${groups
+    .slice(0, 4)
+    .map((g) => g.replace(/^0+(?=.)/, ''))
+    .join(':')}::/64`;
+}
+
+/**
+ * A counting row's key: HMAC-SHA-256 of what it counts by, keyed by the deployment's Clerk webhook
+ * secret, hex. A plain hash of an address or an IPv4 address could be matched by hashing every
+ * candidate; keyed, a row says nothing to someone who can read the table but not the secret. The
+ * secret is always set where this runs (the webhook verifies with it), and rotating it only resets
+ * two days of counts.
+ */
+export async function authKey(kind: 'to' | 'network', value: string): Promise<string> {
+  const secret = process.env.CLERK_WEBHOOK_SIGNING_SECRET ?? '';
+  if (secret === '') throw new Error('auth key: CLERK_WEBHOOK_SIGNING_SECRET is unset');
+  const enc = new TextEncoder();
+  const key = await crypto.subtle.importKey(
+    'raw',
+    enc.encode(`gli-auth-key:${secret}`),
+    { name: 'HMAC', hash: 'SHA-256' },
+    false,
+    ['sign'],
+  );
+  const mac = new Uint8Array(
+    await crypto.subtle.sign('HMAC', key, enc.encode(`gli-auth:${kind}:${value}`)),
+  );
+  return Array.from(mac, (b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+const UNIT_MS = { minute: 60_000, hour: HOUR_MS, day: 24 * HOUR_MS } as const;
+
+/**
+ * **How long sign-in is paused**, from Clerk's `lockout_duration` — words like "1 hour" or "30
+ * minutes" (its own template prints "unlocked after {{lockout_duration}}"). Read into the email's
+ * words ("an hour") and a length; `null` for words this doesn't know, and the email says less.
+ */
+export function pauseOf(duration: string | null): { words: string; ms: number } | null {
+  const m = /^(\d+)\s*(minute|hour|day)s?$/i.exec(duration?.trim() ?? '');
+  if (!m?.[1] || !m[2]) return null;
+  const n = Number(m[1]);
+  const unit = m[2].toLowerCase() as keyof typeof UNIT_MS;
+  if (n <= 0) return null;
+  const words = n === 1 ? `${unit === 'hour' ? 'an' : 'a'} ${unit}` : `${n} ${unit}s`;
+  return { words, ms: n * UNIT_MS[unit] };
+}
+
+/**
+ * What the claim settled about one email: its kind, the zone its times are told in, and the instant
+ * its stamp reads — Clerk's own, so a retry under the same idempotency key sends the same email.
+ */
+export type AuthEmailFrame = { kind: AuthEmailKind; timeZone: string; now: number };
+
+/** The email itself, in our frame: the code, the old address's notice, or the pause. */
+export function authEmailContent(event: ClerkAuthEmail, frame: AuthEmailFrame): HudContent {
+  const stamp = hudStamp(frame.now, frame.timeZone);
+  switch (event.slug) {
+    case 'verification_code': {
+      const purpose = (Object.keys(CODE_KIND) as CodePurpose[]).find(
+        (p) => CODE_KIND[p] === frame.kind,
+      );
+      return codeEmail({
+        stamp,
+        purpose: purpose ?? 'signIn',
+        code: event.code,
+        validMinutes: AUTH_EMAIL_SETTINGS.codeValidMinutes,
+      });
+    }
+    case 'primary_email_address_changed':
+      return emailChangedEmail({
+        stamp,
+        was: event.to,
+        now: maskAddress(event.newEmail),
+        when: hudWhen(event.createdAt, frame.timeZone),
+      });
+    case 'account_locked': {
+      const pause = pauseOf(event.lockoutDuration);
+      return accountLockedEmail({
+        stamp,
+        pausedAt: hudWhen(event.createdAt, frame.timeZone),
+        ...(pause !== null
+          ? {
+              pausedFor: pause.words,
+              tryAgain: hudWhen(event.createdAt + pause.ms, frame.timeZone),
+            }
+          : event.unlockTime !== null
+            ? { tryAgain: event.unlockTime }
+            : {}),
+      });
+    }
+  }
+}
+
+/**
+ * **Clerk's test addresses** (`…+clerk_test@…`): on a development instance Clerk takes the fixed
+ * code `424242` for them and sends nothing, so automated sign-ups never reach a real inbox. Ours
+ * sends nothing to them either — they are usually at reserved domains that bounce.
+ */
+export function isClerkTestAddress(address: string): boolean {
+  return /\+clerk_test@/i.test(address);
+}

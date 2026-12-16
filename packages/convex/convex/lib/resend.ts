@@ -56,6 +56,17 @@ async function resendIdOf(res: Response): Promise<string | null> {
   }
 }
 
+/**
+ * Resend's own count of the emails this account sent and received in its billing period, from the
+ * header every answer carries (`x-resend-monthly-quota`: used, not remaining) — or `undefined` when
+ * it's absent or not a whole number.
+ */
+export function monthlyCountOf(res: Response): number | undefined {
+  const raw = res.headers?.get?.('x-resend-monthly-quota')?.trim() ?? '';
+  if (!/^\d{1,12}$/.test(raw)) return undefined;
+  return Number(raw);
+}
+
 /** How long an accepted send waits for Resend's id in the body before going on without it. */
 export const ID_READ_TIMEOUT_MS = 2_000;
 
@@ -85,7 +96,9 @@ export function escapeHtml(s: string): string {
  */
 export type SendOutcome =
   | { kind: 'accepted'; id?: string }
-  | { kind: 'rejected'; code: 'unconfigured' | 'refused4xx' | 'rateLimited' }
+  | { kind: 'rejected'; code: 'unconfigured' | 'rateLimited' }
+  /** Resend's 4xx, with its status: a 401 or 403 is the sender's setup, a 422 one email's. */
+  | { kind: 'rejected'; code: 'refused4xx'; status: number }
   | { kind: 'unknown'; code: 'threw' | 'timeout' | 'server5xx' | 'conflict409' };
 
 /** How long one request to Resend may take before its answer is treated as lost. */
@@ -186,7 +199,7 @@ export async function sendEmailOutcome(opts: SendOptions): Promise<SendOutcome> 
         clearTimeout(timer);
       }
       if (res.ok) {
-        await meterResend(opts.meter);
+        await meterResend(opts.meter, monthlyCountOf(res));
         const id = await resendIdOf(res);
         return id === null ? { kind: 'accepted' } : { kind: 'accepted', id };
       }
@@ -198,7 +211,7 @@ export async function sendEmailOutcome(opts: SendOptions): Promise<SendOutcome> 
       if (res.status >= 500) return { kind: 'unknown', code: 'server5xx' };
       if (res.status === 409) return { kind: 'unknown', code: 'conflict409' };
       if (res.status === 429) return { kind: 'rejected', code: 'rateLimited' };
-      return { kind: 'rejected', code: 'refused4xx' };
+      return { kind: 'rejected', code: 'refused4xx', status: res.status };
     }
   } catch (err) {
     const name = (err as { name?: unknown } | null)?.name;

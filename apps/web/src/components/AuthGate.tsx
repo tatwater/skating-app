@@ -86,10 +86,21 @@ export function AuthGate({ children }: { children: ReactNode }) {
 
   const router = useRouter();
   const pathname = useRouterState({ select: (s) => s.location.pathname });
+  // The path the router is still drawing. A navigation moves `location` at once but keeps the old
+  // page on screen until the next route has loaded, so for that moment `children` is the page being
+  // left. Drawn in the wrong zone, it must not come back: the Account step remounted and set its URL
+  // back to `/onboarding`, and that and the push below looped until React gave up ("Maximum update
+  // depth exceeded" after *Start the questions*, founder's test account, 2026-12-15). Before the
+  // first load it is `location`, so the server render and hydration agree.
+  const drawn = useRouterState({
+    select: (s) => s.resolvedLocation?.pathname ?? s.location.pathname,
+  });
   // A 404 under an old-shell prefix (`/admin/nope`, `/u/a/b`) is still the 404: one shell, its own.
   const notFound = useRouterState({ select: isNotFound });
   const bare = pathname === GOOGLE_PHOTOS_CALLBACK;
   const target = bare ? null : authZoneTarget(route, pathname);
+  // The push keys off `location` alone (it never pushes twice); the hold also covers the page left.
+  const leaving = !bare && drawn !== pathname && authZoneTarget(route, drawn) !== null;
 
   useEffect(() => {
     // `history.push` takes a plain path string, sidestepping typed-route friction for a
@@ -107,7 +118,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
   }, [route]);
 
   if (bare) return <>{children}</>;
-  if (route === 'loading' || target) {
+  if (route === 'loading' || target || leaving) {
     // Only the skater shell has a boot shape; the console — old pages and new — keeps its own hold
     // (each admin shell's gate), so every `/admin` path gets the splash here, not skater skeletons.
     //

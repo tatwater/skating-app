@@ -155,14 +155,14 @@ describe('support emails', () => {
     expect(facts?.kind === 'facts' && facts.rows.length).toBe(2);
   });
 
-  it('keep both reply footers, and say who wrote when it can', () => {
+  it('keep both reply footers, open on the letter with no heading, and name the writer only in an empty preview', () => {
     const off = supportReplyEmail({
       stamp: 's',
       subject: 'x',
       body: '\n\nHi\n\n\nBye\n',
       answerable: false,
     });
-    expect(off.title).toBe('A reply from Gli support');
+    expect(off.title).toBeUndefined();
     expect(off.blocks[0]).toEqual({ kind: 'letter', paragraphs: ['Hi', 'Bye'] });
     expect(off.blocks.at(-1)).toEqual({ kind: 'caution', text: REPLY_NOTE_OFF });
     const on = supportReplyEmail({
@@ -172,10 +172,43 @@ describe('support emails', () => {
       answerable: true,
       staffName: 'Sam',
     });
-    expect(on.title).toBe('A reply from Sam');
+    expect(on.title).toBeUndefined();
+    expect(on.preview).toBe('Hi');
     expect(on.blocks.at(-1)).toEqual({ kind: 'caution', text: REPLY_NOTE_ANSWERABLE });
     const empty = supportReplyEmail({ stamp: 's', subject: 'x', body: '   ', answerable: true });
     expect(empty.preview).toBe('A reply from Gli support');
+    const emptySigned = supportReplyEmail({
+      stamp: 's',
+      subject: 'x',
+      body: '',
+      answerable: true,
+      staffName: 'Sam',
+    });
+    expect(emptySigned.preview).toBe('A reply from Sam');
+  });
+
+  it('draws a closing line that is just the staffer’s name as the letter’s sign-off', () => {
+    const reply = (body: string, staffName?: string) =>
+      supportReplyEmail({
+        stamp: 's',
+        subject: 'x',
+        body,
+        answerable: true,
+        ...(staffName !== undefined ? { staffName } : {}),
+      }).blocks[0];
+    expect(reply('Hi Pat,\n\nFixed.\n\nSam', 'Sam')).toEqual({
+      kind: 'letter',
+      paragraphs: ['Hi Pat,', 'Fixed.'],
+      signoff: 'Sam',
+    });
+    // Any case; an edited closing stays a paragraph; a reply that is only the name keeps it.
+    expect(reply('Fixed.\n\nsam', 'Sam')).toMatchObject({ signoff: 'sam' });
+    expect(reply('Fixed.\n\nSam and the Gli team', 'Sam')).toEqual({
+      kind: 'letter',
+      paragraphs: ['Fixed.', 'Sam and the Gli team'],
+    });
+    expect(reply('Sam', 'Sam')).toEqual({ kind: 'letter', paragraphs: ['Sam'] });
+    expect(reply('Fixed.\n\nSam')).toEqual({ kind: 'letter', paragraphs: ['Fixed.', 'Sam'] });
   });
 });
 
@@ -204,9 +237,21 @@ describe('auth emails', () => {
     expect(r.text).toContain('6 1 5 2 0 8');
   });
 
-  it('say when sign-in opens again', () => {
-    const e = accountLockedEmail({ stamp: 's', pausedAt: 'a', tryAgain: 'After 8:12 am' });
+  it('say how long sign-in is paused and when it opens again, as Clerk set it', () => {
+    const e = accountLockedEmail({
+      stamp: 's',
+      pausedAt: 'a',
+      pausedFor: '30 minutes',
+      tryAgain: 'After 8:12 am',
+    });
+    expect(e.subject).toBe('Sign-in to Gli is paused for 30 minutes');
+    expect(e.title).toBe('Sign-in is paused for 30 minutes');
     expect(JSON.stringify(e.blocks)).toContain('After 8:12 am');
+    // Clerk's lockout unread: "a while", and no try-again row.
+    const unread = accountLockedEmail({ stamp: 's', pausedAt: 'a' });
+    expect(unread.subject).toBe('Sign-in to Gli is paused for a while');
+    const facts = unread.blocks.find((b) => b.kind === 'facts');
+    expect(facts?.kind === 'facts' && facts.rows.map((r) => r.label)).toEqual(['Paused at']);
   });
 });
 

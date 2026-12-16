@@ -10,6 +10,7 @@
  */
 
 import {
+  type BountyNear,
   describeNotification,
   NOTIFICATION_PREF_KEY_FOR,
   NOTIFICATION_PREF_LABELS,
@@ -348,16 +349,27 @@ export function notificationEmailContent(
     case 'bounty_request': {
       if (detail?.type !== view.type) return null;
       const look = detail.lastLook;
+      const near = view.near;
       return bountyRequestEmail({
         stamp,
         ...(view.body ? { lake: view.body.name } : {}),
         posted: hudWhen(detail.postedAt, tz),
-        reason: {
-          kind: 'reported',
-          ...(look
-            ? { lastLook: `${hudDay(look.at, tz)}${look.where ? ` · ${look.where}` : ''}` }
-            : {}),
-        },
+        reason:
+          near !== undefined
+            ? {
+                kind: 'nearby',
+                staying: near.from === 'travel',
+                drive: driveLine(near),
+                ...(detail.lastReport !== undefined
+                  ? { lastReport: hudDay(detail.lastReport, tz) }
+                  : {}),
+              }
+            : {
+                kind: 'reported',
+                ...(look
+                  ? { lastLook: `${hudDay(look.at, tz)}${look.where ? ` · ${look.where}` : ''}` }
+                  : {}),
+              },
         bountyUrl: `${base}/bounty/${view.target.id}`,
         label,
         links,
@@ -403,4 +415,9 @@ export function notificationEmailContent(
       // no email written for it.
       return null;
   }
+}
+
+/** A nearby bounty's drive line (D445): the skater's own band, from where they're measured. */
+export function driveLine(near: BountyNear): string {
+  return `Within ${near.band} minutes of ${near.from === 'travel' ? 'where you’re staying' : 'home'}`;
 }

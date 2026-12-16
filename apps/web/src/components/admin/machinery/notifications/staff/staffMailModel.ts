@@ -39,6 +39,8 @@ const AUDIENCE_BEFORE: Readonly<Record<StaffEmailKind, Audience>> = {
   exportStuck: 'founder',
   imagery: 'admins',
   seasonWatch: 'staff',
+  authCodes: 'founder',
+  authSendFailing: 'founder',
   test: 'presser',
 };
 

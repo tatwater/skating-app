@@ -1,7 +1,7 @@
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import { faLocationDot, faMagnifyingGlass } from '@fortawesome/sharp-light-svg-icons';
 import { ADDRESS_FIELD_COPY } from '@skating/core';
-import { type KeyboardEvent, type ReactNode, useEffect, useId, useState } from 'react';
+import { type KeyboardEvent, type ReactNode, useEffect, useId, useRef, useState } from 'react';
 
 import { cn } from '@/lib/utils';
 
@@ -96,6 +96,8 @@ export function AddressField({
   const listId = useId();
   const [lit, setLit] = useState(0);
   const [closed, setClosed] = useState(false);
+  /** A press inside the open list is under way: the blur it causes isn't the skater leaving. */
+  const pressingList = useRef(false);
   const suggestions = lookup.state === 'ok' || lookup.state === 'loading' ? lookup.suggestions : [];
   const open = !closed && suggestions.length > 0;
   useEffect(() => onOpenChange?.(open), [open, onOpenChange]);
@@ -172,12 +174,29 @@ export function AddressField({
             onValueChange(e.target.value);
           }}
           onKeyDown={onKeyDown}
+          // Leaving the field closes the list: a click elsewhere can never land on a place the
+          // skater didn't see open. A press inside the list (an option, the credits' links) isn't
+          // leaving: it keeps the list for its click, in browsers that move the focus and those that don't.
+          onBlur={() => {
+            if (pressingList.current) {
+              pressingList.current = false;
+              return;
+            }
+            setClosed(true);
+          }}
         />
       </InputGroup>
       {open && (
         <div
           data-slot="address-suggestions"
           className={cn(PLATE, 'relative z-4 mt-(--space-1) py-(--space-1_5)')}
+          onPointerDown={() => {
+            pressingList.current = true;
+          }}
+          // A press that never moved the focus leaves nothing to excuse.
+          onPointerUp={() => {
+            pressingList.current = false;
+          }}
         >
           <div id={listId} role="listbox" aria-label="Suggested addresses">
             {suggestions.map((s, i) => {
@@ -197,6 +216,7 @@ export function AddressField({
                   onPointerMove={() => setLit(i)}
                   // Keep the input focused through the press.
                   onPointerDown={(e) => e.preventDefault()}
+                  onMouseDown={(e) => e.preventDefault()}
                   onClick={() => pick(s)}
                 >
                   <FontAwesomeIcon

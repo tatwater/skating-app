@@ -136,7 +136,8 @@ export function skateDetectedEmail(input: {
 /** Why this skater heard about the bounty: they reported there lately, or they live nearby. */
 export type BountyReason =
   | { kind: 'reported'; lastLook?: string }
-  | { kind: 'nearby'; drive?: string; lastReport?: string };
+  /** `staying`: near where they're staying (a travel base), not their home. */
+  | { kind: 'nearby'; staying?: boolean; drive?: string; lastReport?: string };
 
 export function bountyRequestEmail(input: {
   stamp: string;
@@ -154,7 +155,9 @@ export function bountyRequestEmail(input: {
   const text =
     input.reason.kind === 'reported'
       ? "You reported there recently. Here's an excuse to return."
-      : 'You live nearby. Can you scout it out?';
+      : input.reason.staying
+        ? 'You’re staying nearby. Can you scout it out?'
+        : 'You live nearby. Can you scout it out?';
   const r = input.reason;
   const facts: HudFact[] = [
     { label: 'Posted', value: input.posted },

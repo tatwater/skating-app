@@ -30,6 +30,7 @@
  */
 
 import {
+  type BountyNear,
   type HazardLifecyclePhase,
   hazardLifecyclePhase,
   isPassageMarker,
@@ -227,6 +228,8 @@ export async function enqueueActorNotification(
   ctx: MutationCtx,
   args: {
     recipientId: Id<'profiles'>;
+    /** The recipient's profile, when the caller has just read it: not read again. */
+    recipient?: Doc<'profiles'>;
     /** The person whose action this is, when there is one — for the self/block gates. */
     actorId?: Id<'profiles'>;
     /** What the coalesce key is scoped to: the report, hazard, bounty, flag, or activity id. */
@@ -241,7 +244,8 @@ export async function enqueueActorNotification(
   const kind = args.trigger.kind;
   const type = TYPE_FOR_KIND[kind];
   if (args.actorId !== undefined && args.actorId === args.recipientId) return false;
-  const recipient = await ctx.db.get(args.recipientId);
+  const recipient =
+    args.recipient?._id === args.recipientId ? args.recipient : await ctx.db.get(args.recipientId);
   if (!recipient) return false;
   if (!recipientWants(recipient, type)) return false;
   // What a fake person from the dev seed does tells no one anything (D287): a comment, a thumb, a
@@ -369,6 +373,7 @@ export type ActorPayload =
       bountyId: Id<'bounties'>;
       waterBodyId: Id<'waterBodies'>;
       requesterId: Id<'profiles'>;
+      near?: BountyNear;
     }
   | {
       kind: 'bounty_answered';
@@ -528,6 +533,7 @@ export async function settleTrigger(
         bountyId: trigger.bountyId,
         waterBodyId: trigger.waterBodyId,
         requesterId: trigger.requesterId,
+        ...(trigger.near !== undefined ? { near: trigger.near } : {}),
       };
     }
     case 'bounty_answered': {

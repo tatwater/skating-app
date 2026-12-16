@@ -47,6 +47,8 @@ const CAPS_IN: Record<string, RegExp> = { ReplyDock: /\bmax:\s*(\w+)/g };
  * `aria-label`, or `#n` for the file's nth field).
  */
 const NO_CAPPED_WRITE: Record<string, string> = {
+  'components/admin/inbox/handlers/Ticket/TicketView.tsx :: #1 (MAX_SIGNOFF_LENGTH)':
+    'a reply’s sign-off is no write of its own: it rides under the reply, whose field is the shared cap less the sign-off’s share',
   'components/admin/body/tabs/water/WaterView.tsx :: A survey the next build should load':
     'no write yet: what a filing records is the founder’s call, and the field is drawn disabled',
   'components/admin/body/tabs/imagery/ImageryTabView.tsx :: #1':

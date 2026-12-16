@@ -40,6 +40,7 @@ import {
   type LedgerMeterKey,
   type LedgerMeterMonth,
   type LedgerMonth,
+  type LedgerProviderCount,
   type LedgerProviderKey,
   type LedgerRateKind,
   type LedgerRepricePreview,
@@ -254,6 +255,8 @@ export interface LedgerFreeTierView {
   total: number;
   peak: number;
   peakDay: number | null;
+  /** The provider's own count, newest read in the month (Resend's, for its billing period). */
+  providerCount: LedgerProviderCount | null;
   /** The limit in force on the month's last metered day, or `null` (draw none: ruling 6). */
   limit: { limitBase: number; period: LedgerLimitPeriod } | null;
 }
@@ -645,6 +648,7 @@ export const season = query({
         total: mm.total,
         peak: mm.peak,
         peakDay: mm.peakDay,
+        providerCount: mm.providerCount ?? null,
         limit:
           inForce !== null && inForce.limitBase !== null && inForce.period !== null
             ? { limitBase: inForce.limitBase, period: inForce.period }

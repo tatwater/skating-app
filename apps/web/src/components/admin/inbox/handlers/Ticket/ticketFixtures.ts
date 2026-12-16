@@ -158,6 +158,7 @@ export const ROB_APPEAL = {
   messagesCut: false,
   messageCount: 1,
   replyFrom: SUPPORT_FROM,
+  replySignoff: 'Teagan',
   replyBlocked: null,
   answersByEmail: false,
   senderAutomated: false,

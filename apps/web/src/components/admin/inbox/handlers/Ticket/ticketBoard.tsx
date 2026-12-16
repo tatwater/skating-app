@@ -6,7 +6,7 @@ import type { InboxRowView } from '../../list/inboxTypes';
 import { TicketView } from './TicketView';
 import { useTicketDraft } from './ticketDrafts';
 import { TICKET_NOW, TICKET_TZ } from './ticketFixtures';
-import type { TicketItem } from './ticketModel';
+import { signedReply, signoffOf, type TicketItem } from './ticketModel';
 import type { TicketAct } from './useTicketWrites';
 
 /**
@@ -38,18 +38,21 @@ function Bound({
   narrow?: boolean;
   clock?: number;
 }) {
-  const { draft, setText, setMode, beginSend, endSend } = useTicketDraft(
+  const { draft, setText, setMode, setSignoff, beginSend, endSend } = useTicketDraft(
     `story:${item.ticket.ticketId}`,
   );
   const [pending, setPending] = useState<TicketAct | null>(null);
   const write = (act: TicketAct, text?: string) => {
     // A reply or note goes through the ticket's own send bracket, as the handler's does.
+    // A reply closes with its sign-off, as the handler's does; the field's words alone are cleared.
+    const body =
+      text !== undefined && act === 'reply' ? signedReply(text, signoffOf(draft, item)) : text;
     const clientKey =
-      text !== undefined && (act === 'reply' || act === 'note') ? beginSend(act, text) : '';
+      text !== undefined && (act === 'reply' || act === 'note') ? beginSend(act, text, body) : '';
     if (clientKey === null) return;
     setPending(act);
     let landed = false;
-    void onWrite({ act, ...(text !== undefined && { text }) })
+    void onWrite({ act, ...(body !== undefined && { text: body }) })
       .then((ok) => {
         landed = ok;
       })
@@ -71,6 +74,7 @@ function Bound({
       draft={draft}
       onDraftText={setText}
       onDraftMode={setMode}
+      onDraftSignoff={setSignoff}
       onReply={(text) => write('reply', text)}
       onNote={(text) => write('note', text)}
       onResolve={() => write('resolve')}

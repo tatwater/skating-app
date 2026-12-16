@@ -14,6 +14,7 @@
 
 // ── B01-3: the Bodies library ──
 import {
+  AUTH_EMAIL_KINDS,
   CLAIM_SOURCES,
   COLD_CHAIN_THRESHOLDS_F,
   COMPLETE_OPTIONS,
@@ -3129,6 +3130,13 @@ export default defineSchema({
      * meter began (`ledgerMeters.backfillFly`). Present only on the rows it touched: its re-run guard.
      */
     backfilled: v.optional(v.number()),
+    /**
+     * The provider's own running count for its billing period, as its newest answer of the day
+     * said, and when (B08): Resend's `x-resend-monthly-quota`, emails sent and received since its
+     * billing day. Present only on `resend` rows from sends that carried the header.
+     */
+    providerCount: v.optional(v.number()),
+    providerCountAt: v.optional(v.number()),
   }).index('by_provider_day', ['provider', 'dayMs']),
 
   // ── B01-8f: the Cost Ledger (D219, D227, D360–D363) ────────────────────────────────────────────
@@ -3214,6 +3222,9 @@ export default defineSchema({
     peak: v.number(),
     /** The busiest day of the month, or absent with no days. */
     peakDay: v.optional(v.number()),
+    /** The provider's own count, newest read in the month, and when (core's `LedgerProviderCount`). */
+    providerCount: v.optional(v.number()),
+    providerCountAt: v.optional(v.number()),
     computedAt: v.number(),
   }).index('by_month_meter', ['month', 'meter']),
 
@@ -6907,6 +6918,50 @@ export default defineSchema({
     .index('by_presser_sent', ['pressedBy', 'sentAt'])
     .index('by_ref_code', ['refCode'])
     .index('by_keep_until', ['keepUntil']),
+
+  /**
+   * **A sign-in or account email Clerk asked us to send** (B08, D444): one row per Clerk email id
+   * (`email.created`), so a webhook Clerk sends again sends nothing twice, and so the hourly marks can
+   * be counted — codes to one inbox, sign-up codes from one network, every code together.
+   *
+   * Never an address, a code or an IP: `toKey` and `ipKey` are SHA-256 digests (`lib/authEmail`'s
+   * `authKey`), enough to count by and nothing to read back. Kept two days, cleared a few rows at a
+   * time by each new claim (`authEmails.claim`); nothing else reads them.
+   */
+  authEmails: defineTable({
+    clerkEmailId: v.string(),
+    kind: literals(AUTH_EMAIL_KINDS),
+    toKey: v.string(),
+    /**
+     * The requesting network's key, for a code (the marks read it; `unknown` when Clerk saw none);
+     * absent on the notices.
+     */
+    ipKey: v.optional(v.string()),
+    /**
+     * `true` on a code, absent on a notice: the marks count codes through their own index ranges, so
+     * a run of notices to an inbox never pushes codes out of a bounded read.
+     */
+    isCode: v.optional(v.literal(true)),
+    /** When Clerk made the email (the event's timestamp): the hour marks and the email's stamp. */
+    createdAt: v.number(),
+    /** When a send last took the claim: a retry waits while it's recent, takes it over once stale. */
+    claimedAt: v.number(),
+    status: v.union(
+      v.literal('sending'),
+      v.literal('sent'),
+      v.literal('failed'),
+      v.literal('dropped'),
+    ),
+    /** Why it was never sent: past one inbox's hourly mark, or one network's. */
+    dropped: v.optional(v.union(v.literal('inbox'), v.literal('network'))),
+    refCode: v.optional(v.string()),
+  })
+    .index('by_clerk_email_id', ['clerkEmailId'])
+    .index('by_to_code', ['toKey', 'isCode', 'createdAt'])
+    .index('by_to_ip', ['toKey', 'ipKey', 'createdAt'])
+    .index('by_ip_kind', ['ipKey', 'kind', 'createdAt'])
+    .index('by_code_created', ['isCode', 'createdAt'])
+    .index('by_created', ['createdAt']),
 
   /**
    * **One email a person got** (B08, D443): the send log for every email that isn't staff mail — a

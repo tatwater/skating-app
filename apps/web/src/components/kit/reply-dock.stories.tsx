@@ -47,14 +47,32 @@ const WITH_NOTICES: ReplyDockMode<'reply' | 'note'>[] = MODES.map((m) =>
     : m,
 );
 
-function Dock({ initial = '', notices = false }: { initial?: string; notices?: boolean }) {
+function Dock({
+  initial = '',
+  notices = false,
+  signed = false,
+}: {
+  initial?: string;
+  notices?: boolean;
+  signed?: boolean;
+}) {
   const [mode, setMode] = useState<'reply' | 'note'>('reply');
   const [value, setValue] = useState(initial);
+  const [signoff, setSignoff] = useState('Teagan');
+  const base = notices ? WITH_NOTICES : MODES;
+  // The reply closes with a sign-off the writer may edit; a note has none.
+  const modes = signed
+    ? base.map((m) =>
+        m.id === 'reply'
+          ? { ...m, signoff: { label: 'Signed', value: signoff, onChange: setSignoff, max: 60 } }
+          : m,
+      )
+    : base;
   return (
     <KeysProvider>
       <ReplyDock
         className="max-w-[32rem]"
-        modes={notices ? WITH_NOTICES : MODES}
+        modes={modes}
         mode={mode}
         onModeChange={setMode}
         modesLabel="Answer as"
@@ -117,6 +135,21 @@ export const WithNotices: Story = {
     // The note mode carries none.
     await userEvent.click(within(quad).getByRole('button', { name: 'Note' }));
     await waitFor(() => expect(quad.querySelector('[data-slot="reply-dock-notices"]')).toBeNull());
+  },
+};
+
+/** A reply's sign-off: one line under the field, prefilled and the writer's to change; a note has none. */
+export const Signed: Story = {
+  args: { signed: true, initial: 'Thanks for writing.' },
+  play: async ({ canvasElement }) => {
+    const quad = must(canvasElement.querySelector<HTMLElement>('[data-theme-scope]'));
+    const signed = await within(quad).findByRole('textbox', { name: 'Signed' });
+    await expect(signed).toHaveValue('Teagan');
+    await userEvent.clear(signed);
+    await userEvent.type(signed, 'Teagan and the Gli team');
+    await expect(signed).toHaveValue('Teagan and the Gli team');
+    await userEvent.click(within(quad).getByRole('button', { name: 'Note' }));
+    await waitFor(() => expect(within(quad).queryByRole('textbox', { name: 'Signed' })).toBeNull());
   },
 };
 

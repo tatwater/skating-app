@@ -867,6 +867,11 @@ export type InboxItemView = ItemBase &
          * else from the environment), or `null` when it is unset and no reply will be sent.
          */
         replyFrom: string | null;
+        /**
+         * The viewer's first name, as the dock fills a reply's sign-off (founder, 2026-12-15) —
+         * theirs to edit or clear; `null` when their display name has none.
+         */
+        replySignoff: string | null;
         /** Why a reply written now would not be sent, before it is written; `null` when it would. */
         replyBlocked: 'unconfigured' | 'seed' | null;
         /**

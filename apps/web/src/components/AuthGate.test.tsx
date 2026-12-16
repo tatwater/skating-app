@@ -9,6 +9,8 @@ const mocks = vi.hoisted(() => ({
   profile: undefined as unknown,
   watch: null as unknown,
   pathname: '/',
+  // The path the router still draws (`resolvedLocation`); `null` is `pathname`'s.
+  drawn: null as string | null,
   notFound: false,
   push: vi.fn(),
 }));
@@ -25,6 +27,7 @@ vi.mock('@tanstack/react-router', () => ({
   useRouterState: ({ select }: { select: (s: unknown) => unknown }) =>
     select({
       location: { pathname: mocks.pathname },
+      resolvedLocation: { pathname: mocks.drawn ?? mocks.pathname },
       matches: [{ _notFound: mocks.notFound }],
     }),
 }));
@@ -70,6 +73,7 @@ beforeEach(() => {
   mocks.profile = undefined;
   mocks.watch = null;
   mocks.pathname = '/';
+  mocks.drawn = null;
   mocks.notFound = false;
   mocks.push = vi.fn();
   clearBootCookie();
@@ -458,6 +462,19 @@ describe('the receipt hold', () => {
     expect(mocks.push).not.toHaveBeenCalled();
     act(() => finishReceipt(true));
     expect(mocks.push).toHaveBeenCalledWith('/know-before-you-go');
+  });
+
+  it('holds while the router still draws the page being left, and pushes nothing more', () => {
+    mocks.auth = { isLoaded: true, isSignedIn: true };
+    mocks.profile = { ...PROVISIONED, knowBeforeYouGoAt: undefined };
+    mocks.pathname = '/know-before-you-go';
+    mocks.drawn = '/onboarding';
+    const { rerender } = render(<AuthGate>page</AuthGate>);
+    expect(screen.queryByText('page')).toBeNull();
+    expect(mocks.push).not.toHaveBeenCalled();
+    mocks.drawn = '/know-before-you-go';
+    rerender(<AuthGate>page</AuthGate>);
+    expect(screen.getByText('page')).toBeInTheDocument();
   });
 
   it('is ignored once signed out', () => {

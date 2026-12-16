@@ -376,9 +376,12 @@ describe('the reply’s frame (B08): who signs, what they wrote, its REF and its
     const w = await world();
     const ticketId = await w.appTicket('The map is blank');
     const filedAt = (await w.ticket(ticketId)).createdAt;
-    const { mail } = await w.reply(ticketId, 'Thanks — try a refresh.');
-    // The admin's display name is "admin Test-Person": the reply is signed by its first word.
-    expect(mail?.text).toContain('A REPLY FROM ADMIN');
+    // The dock closes the words with the sign-off it offered: the admin's display name is
+    // "admin Test-Person", so its first word. No heading: the email opens on the letter.
+    const { mail } = await w.reply(ticketId, 'Thanks — try a refresh.\n\nadmin');
+    expect(mail?.text).not.toContain('A REPLY FROM');
+    expect(mail?.text).toContain('Thanks — try a refresh.\n\nadmin');
+    expect(mail?.html).not.toContain('<h1');
     expect(mail?.text).toContain(
       `YOU WROTE IN THE APP · ${hudWhen(filedAt, 'America/New_York').toUpperCase()}\n> The map is blank`,
     );

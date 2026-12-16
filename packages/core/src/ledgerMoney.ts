@@ -63,6 +63,20 @@ export interface LedgerMeterRow {
   weightedCalls: number;
   /** The base quantity where the meter's unit isn't calls (Fly's ms, R2's bytes). */
   quantity?: number;
+  /** The provider's own running count for its billing period, newest of the day (Resend's). */
+  providerCount?: number;
+  /** When {@link providerCount} was read. */
+  providerCountAt?: number;
+}
+
+/**
+ * **A provider's own count, as it last told us** (B08, Resend's `x-resend-monthly-quota`): its
+ * running total for its own billing period — Resend's counts mail sent and received, and its period
+ * starts on the subscription's day, not the 1st — so it sits beside the ledger's count, never in it.
+ */
+export interface LedgerProviderCount {
+  count: number;
+  at: number;
 }
 
 /** A meter's month, as the rollup stores it (`ledgerMonths`) and the reads price it. */
@@ -77,6 +91,8 @@ export interface LedgerMeterMonth {
   peak: number;
   /** The busiest day of the month (the earliest on a tie), or `null` with no days. */
   peakDay: number | null;
+  /** The provider's own count, newest read in the month; absent where it reports none. */
+  providerCount?: LedgerProviderCount;
 }
 
 /** One version of a meter's price. `priceMicros: null` with `stops` ends pricing from its day. */
@@ -422,7 +438,22 @@ export function rollupMeterMonth(
       peakDay = d.day;
     }
   }
-  return { meter, month, days, total, peak, peakDay };
+  let providerCount: LedgerProviderCount | undefined;
+  for (const row of rows) {
+    if (ledgerMonthOf(row.dayMs) !== month) continue;
+    const { providerCount: count, providerCountAt: at } = row;
+    if (count === undefined || at === undefined) continue;
+    if (providerCount === undefined || at > providerCount.at) providerCount = { count, at };
+  }
+  return {
+    meter,
+    month,
+    days,
+    total,
+    peak,
+    peakDay,
+    ...(providerCount !== undefined ? { providerCount } : {}),
+  };
 }
 
 /** One month's exact numerator and what it priced, at the price `priceOn` gives each day. */

@@ -112,7 +112,9 @@ export function renderHudText(spec: HudSpec): string {
     ...(spec.dev ? [`${DEV_BANNER_HEAD} · ${spec.dev.host}\n${DEV_BANNER}`] : []),
     [`GLI · ${spec.channel}`, ...(meta.length ? [meta.join(' · ')] : [])].join('\n'),
     ...(spec.kicker ? [spec.kicker] : []),
-    spec.byline ? `${spec.title.toUpperCase()}\n${spec.byline}` : spec.title.toUpperCase(),
+    ...[[...(spec.title ? [spec.title.toUpperCase()] : []), ...(spec.byline ? [spec.byline] : [])]]
+      .filter((head) => head.length > 0)
+      .map((head) => head.join('\n')),
     ...spec.blocks.map(block),
     RULE,
     footer,

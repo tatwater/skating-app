@@ -2,6 +2,7 @@ import { type ComponentProps, type ReactNode, useId, useRef } from 'react';
 
 import { keyCap } from '@/components/kit/app-shell';
 import { Button } from '@/components/kit/button';
+import { Input } from '@/components/kit/input';
 import { Kbd } from '@/components/kit/kbd';
 import { Textarea } from '@/components/kit/textarea';
 import { ToggleGroup, ToggleGroupItem } from '@/components/kit/toggle-group';
@@ -24,6 +25,8 @@ import { cn } from '@/lib/utils';
  *   keeps what was typed. While a send is out the field is read-only, so nothing typed then is lost
  *   to the clear that follows a landed send.
  * - With one mode the picker isn't drawn; with none, nor is the dock (the caller's rule).
+ * - **A mode's sign-off** (`signoff`, a reply's): one short line under the field, prefilled by the
+ *   caller and the writer's to change or clear; the caller adds it to what it sends.
  * - **A mode's standing lines** (`notices`) sit under the field and over the foot, so the last of
  *   them is right above Send: what the writer should know before sending, never a refusal (a send
  *   the server refuses is the caller's toast, and a mode it would refuse isn't offered).
@@ -41,6 +44,8 @@ type ReplyDockMode<M extends string> = {
   foot: ReactNode;
   /** Lines under the field, over the foot and Send: what to know before sending. */
   notices?: ReactNode;
+  /** The words that close what's sent ("Teagan"), the writer's to edit: its label and value. */
+  signoff?: { label: string; value: string; onChange: (value: string) => void; max: number };
   /** The send button's word ("Send reply"). */
   send: string;
   /** The server's cap for this mode. */
@@ -77,6 +82,7 @@ function ReplyDock<M extends string>({
 }: ReplyDockProps<M>) {
   const dock = useRef<HTMLElement | null>(null);
   const checkId = useId();
+  const signoffId = useId();
   const current = modes.find((m) => m.id === mode) ?? modes[0];
   const text = value.trim();
   const over = current !== undefined && text.length > current.max;
@@ -134,6 +140,24 @@ function ReplyDock<M extends string>({
         rows={4}
         className="min-h-[5.75rem]"
       />
+      {current.signoff !== undefined && (
+        <div data-slot="reply-dock-signoff" className="flex min-w-0 items-center gap-(--space-3)">
+          <label
+            htmlFor={signoffId}
+            className="shrink-0 font-(family-name:--family-mono) text-kick leading-none tracking-micro text-fg3 uppercase"
+          >
+            {current.signoff.label}
+          </label>
+          <Input
+            id={signoffId}
+            value={current.signoff.value}
+            onValueChange={(next) => current.signoff?.onChange(String(next))}
+            maxLength={current.signoff.max}
+            readOnly={sending}
+            className="max-w-[16rem]"
+          />
+        </div>
+      )}
       {over && (
         <span
           id={checkId}
