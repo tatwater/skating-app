@@ -1923,6 +1923,8 @@ and that ticket's notice is sent like any other; that is accepted.
 **No notice goes out on a deployment until its backfill has run.** `notificationPrefs.supportEmailReceived`
 landed optional. A missing value reads as off in the notice and in `recipientWants` alike. A new
 account is born with it on (`newProfileDefaults`), so only accounts from before the deploy wait.
+(Narrowed back to required in B06-7c, so a deployment can no longer hold an account without it; the
+gates read it as the boolean it always is.)
 
 **The backfill's proof, on a throwaway local backend.** 20,560 profiles in 101 pages, in about 42
 seconds. The first cut failed there, for two reasons no test harness showed. A `patch` re-reads its
@@ -2207,7 +2209,7 @@ real photo, the threshold is wrong for it.
   false`, and the message and image ids) offers no undo, the thread's live read redraws the message
   with the image gone and listed "Deleted by staff", and a refusal's `message` is the toast.
 - **B06-7, housekeeping:** narrow `notificationPrefs.supportEmailReceived` to required once every
-  deployment's `countUnfinished` reads zero.
+  deployment's `countUnfinished` reads zero. (Built in B06-7c.)
 - **The last PR, with the founder: a bounce of our reply.** A bounce stamps the ticket item's
   activity, but it does not make the ticket read as waiting or give its row a line, so a bounced
   reply is only seen by opening the ticket. Whether it should count as waiting, or show its own row
@@ -2710,6 +2712,39 @@ the person's account deletion, with the privacy notice saying so.
   press refused, a settling reply never sent, the hourly email skipping a marked conversation, an
   address press leaving another conversation's ledger rows alone, and the resolved stamp guarded.
 
+**What the housekeeping PR's third part found, 2026-12-16 (B06-7c).** The narrow of
+`notificationPrefs.supportEmailReceived`, on its own. It is the last step of the toggle's widen,
+deploy, backfill and narrow, done as `moderatorDecision`'s was in B01-5d; it does not close the phase,
+since the legal hold above comes after it.
+
+- *The schema.* `notificationPrefs` is `boolFlags(NOTIFICATION_PREF_KEYS)` whole again; the
+  `SettledPrefKey` filter and the rollout comment are gone.
+- *The precondition.* A deployment refuses the narrowed schema while any profile lacks the key, so
+  each deployment's `supportAccountBackfill:countUnfinished` reads `unfinished: 0`, on the build it
+  already runs, before this one deploys there. Production has never been initialized and starts
+  empty with the key required, so only dev needs it. Proven on a throwaway anonymous local backend:
+  main's schema pushed, three profiles imported (two without the toggle), the narrowed push refused
+  with "Object is missing the required field `supportEmailReceived`" at `.notificationPrefs`; main's
+  backfill then filled two toggles and keyed two addresses, `countUnfinished` read 0, and the
+  narrowed push succeeded, its `_generated` unchanged.
+- *An older client.* A phone build older than the backend never sends the key: its settings save one
+  toggle at a time. `setNotificationPrefs` takes a partial patch (`partialBoolFlags`) and merges it
+  onto the stored full set, so such a save is neither refused nor able to store a row without the key.
+  No other mutation writes the toggles from a client's arguments: a new profile takes
+  `newProfileDefaults`, and the seed builds its fake people's from core's keys. Tested, with the
+  schema's own refusal of a row without the key.
+- *What tolerated the key's absence.* The notice's gate and the web's and the phone's switches read it
+  as the boolean it now always is. `recipientWants` still reads `=== true` and the seed's
+  `prefsDrifted` still sees a missing key, as after `moderatorDecision`'s narrow: both are generic over
+  every key and cost nothing.
+- *The backfill stays, smaller.* `supportAccountBackfill` keeps its `emailKey` half: that key stays
+  optional for good, so the module is its record and `countUnfinished` the check a deployment can still
+  run, as `photoRollout` stayed after its narrow. The toggle's half (its fill, the seed's off, the
+  `prefsFilled` count) is gone, since no stored row can lack the key. A backfill chain must not be
+  mid-run when the narrow deploys: its next page would carry the old totals.
+- *The fixtures.* One line, `supportEmailReceived: false`, beside each full prefs literal's
+  `moderatorDecision` (263 lines in 252 files); false is what each test read before.
+
 ---
 
 ## §13 — Draft roadmap entry
@@ -2862,9 +2897,9 @@ lines call B06-3 (images) is now B06-6, and B06-4 (housekeeping) is now B06-7.
   conversation or kept appeal erased only on a confirmation (D453):
   one appeal rule on the lane, the record and the hold (D455); the July clear (D434); the admin's erase
   and the daily finish of a stopped one (D453); the bounce's row (D454); and the privacy notice's
-  support paragraphs, re-pinned (§10.4). **7c**, the narrow of `supportEmailReceived`, on its own,
-  closes the phase. A legal hold on a support conversation, decided by the founder on 2026-12-16, is
-  its own PR after 7b (§12.4, "Coming next").
+  support paragraphs, re-pinned (§10.4). **7c**, the narrow of `supportEmailReceived`, on its own
+  (§12.4, "the housekeeping PR's third part"). A legal hold on a support conversation, decided by
+  the founder on 2026-12-16, is its own PR after 7c, and it closes the phase (§12.4, "Coming next").
 
 **The smallest cut that is safe to launch on:** B06-1 to B06-5. Together they are the whole brief.
 Images and housekeeping can follow launch: until images land every attachment is listed and none
