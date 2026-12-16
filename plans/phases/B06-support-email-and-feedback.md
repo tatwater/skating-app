@@ -2333,11 +2333,14 @@ email alert for answers, no sort control):
     reads `[number]:30`, and `08:30 2026-12-15` reads `08:[number]`; `2026-12-15T08:30:12Z` stays,
     as the `T` ends the run. When the 200-character cut falls inside a run, that run is never kept
     as a date: one of seven digits or more reads `[number]`, and a shorter one stays as typed
-    before the ellipsis (`2026/1/15` cut short can read `2026/1/1…`). The 512-unit read bound
-    cuts the same way (fixed in the housekeeping PR; it had shown a date it landed inside cut short
-    with no ellipsis, `12/15/20`): a text the bound cut ends in `…`, and a run that reaches the end
-    of what was read is judged as cut, since a run reads through spaces and what lies past the read
-    could join it, so `12/15/20…` shows, and a whole date the read ends on reads `[number]…`.
+    before the ellipsis (`2026/1/15` cut short can read `2026/1/1…`). The 512-unit read bound is
+    stricter (fixed in the housekeeping PR; it had shown a date it landed inside cut short with no
+    ellipsis, `12/15/20`): a text the bound cut ends in `…`, and the word the read cut is never
+    shown, nor a digit run that reaches into it, so a date the read lands inside is not shown at all
+    (`…`). When the read ends on whitespace, a run that reaches its end is judged as cut, since a
+    run reads through spaces and what lies past the read could join it: a whole date the read ends
+    on reads `[number]…`, and a run of under seven digits stays as typed (`lake 555 123…`), as it
+    does at the cut.
     Other shapes that read `[number]`, found in review: a bracketed date before a time
     (`[12/15/2026] 10:45` reads `[number]:45`, the time's hour joining the run); a date in two
     openers (`([2026-12-15])` reads `([number])`, as only one is set aside); a range of years
@@ -2461,10 +2464,21 @@ Found while the housekeeping PR was built, 2026-12-16:
 - *An excerpt the read bound cut now says so.* `staffExcerpt` reads at most `read` units (512, now
   derived from the cut, the host maximum and a headroom), so a text longer than that was judged on
   a cut tail: a date the bound split read as an unknown run, and a short result showed without the
-  ellipsis that says more followed. The last run of a read-cut text is now judged as cut, and the
-  result ends in `…`. A date ending exactly at the read's edge reads `[number]…`, the safe side.
-  Every knob is in `STAFF_EXCERPT_SETTINGS`, pinned by a test; the property that held is now "the
-  excerpt of a long text equals the excerpt of its first `read + 2` units and any tail".
+  ellipsis that says more followed. A read-cut result now ends in `…`. A date ending exactly at the
+  read's edge reads `[number]…`, the safe side. Every knob is in `STAFF_EXCERPT_SETTINGS`, pinned by
+  a test; the property that held is now "the excerpt of a long text equals the excerpt of its first
+  `read + 2` units and any tail".
+- *The read's headroom was carrying safety it couldn't promise.* The read was sized so that a host
+  the cut could show part of would always be read whole, given that cleaning removes at most 60
+  units ahead of the cut; nothing enforced that. 120 line breaks before a 253-unit host brought the
+  read's cut into view, and 49 units of the host showed where the same text without the breaks read
+  `[link]`. The word the read cut is now dropped, and a digit run reaching into it goes with it, so
+  nothing shown is a piece of something that would have been removed, however much cleaning took;
+  the headroom sizes only how much shows. The property is restated for any amount removed (runs of
+  whitespace and unseen characters each up to the whole read, at the shipped values, the cut raised,
+  and a read far short of the derived one). Three pins changed on purpose: `12/15/20…` is now `…`,
+  a 512-unit `zzz….com3` is now `…` (it was `[link]…`), and a read cut inside `more` after a date
+  reads `2026/12/15…`.
 - *Account deletion left mail it should have erased.* Mail from the account's address with no ticket
   (set aside at the door, still waiting on its fetch) and an answer filed on someone else's ticket
   outlived the account. The erase stage now deletes them by address (§10.3).
@@ -2615,13 +2629,16 @@ lines call B06-3 (images) is now B06-6, and B06-4 (housekeeping) is now B06-7.
   cleaned, stored, served to staff, erased and exported. **6c** (PR #259): the console — each image
   at rest until asked, fetched with the staffer's own sign-in, HEIC converted in a worker, drawn
   upright, and deletable where allowed.
-- **B06-7 — Housekeeping.** Planned as the July erase, the erase verb, the ledger's inbound count,
-  `docs/account-deletion.md` and the one definition of an appeal (§4, D438). As built so far: the
-  excerpt's knobs in one settings block with its read-cut fix; one shared erase of a ticket, guarded;
-  the ledger's rows by address at account deletion; `itemOfRef`'s prefix lookup; #259's small console
-  fixes; comment and doc corrections. The inbound count was built by #261 instead (§7 item 3). The
-  July erase, the erase verb, the Appeals lane's emailed rows, the bounce's row and the notice wait on
-  the founder's answers, and the narrow of `supportEmailReceived` is its own later PR.
+- **B06-7 — Housekeeping**, in three PRs, cut where the founder's answers begin to matter. Planned
+  as the July erase, the erase verb, the ledger's inbound count, `docs/account-deletion.md` and the
+  one definition of an appeal (§4, D438); the inbound count was built by #261 instead (§7 item 3).
+  **7a**, what no answer changes: the excerpt's knobs in one settings block, with its read-cut fix and
+  the word the read cut dropped; one shared erase of a ticket, guarded; the ledger's rows by address
+  at account deletion, and what a row holds and the limits that remain in
+  `docs/account-deletion.md`; `itemOfRef`'s prefix lookup; #259's small console fixes, and the image
+  tiles' focus and live region from review; comment and doc corrections. **7b**, built on the
+  founder's answers: the July erase, the admin's erase verb, the Appeals lane's emailed rows, the
+  bounce's row, and the privacy notice. **7c**, the narrow of `supportEmailReceived`, on its own.
 
 **The smallest cut that is safe to launch on:** B06-1 to B06-5. Together they are the whole brief.
 Images and housekeeping can follow launch: until images land every attachment is listed and none
