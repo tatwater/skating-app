@@ -146,3 +146,50 @@ export const RightToLeft: Story = {
     }
   },
 };
+
+/**
+ * What came with an email (its images), between its words and its status line: outside the words'
+ * box, so it keeps neither their line breaks nor their direction.
+ */
+export const WithAttachments: Story = {
+  render: () => (
+    <div className="flex max-w-[32rem] flex-col gap-(--space-4)">
+      <ThreadMessage
+        data-story="attached"
+        name="sam@example.test"
+        face={null}
+        glyph={<FontAwesomeIcon icon={faEnvelope} />}
+        kicker="Emailed in"
+        at="12 Oct 19:02"
+        attachments={<span data-story="files">Two photos</span>}
+        status={<span data-story="status">1 attachment wasn’t kept:</span>}
+      >
+        {'Photos of the dock below.\n\nSam'}
+      </ThreadMessage>
+    </div>
+  ),
+  play: async ({ canvasElement }) => {
+    const quads = [...canvasElement.querySelectorAll<HTMLElement>('[data-theme-scope]')];
+    await expect(quads).toHaveLength(4);
+    for (const q of quads) {
+      await waitFor(() => {
+        const message = must(q.querySelector<HTMLElement>('[data-story="attached"]'));
+        const body = must(message.querySelector('[data-slot="thread-message-body"]'));
+        const slot = must(
+          message.querySelector<HTMLElement>('[data-slot="thread-message-attachments"]'),
+        );
+        const status = must(message.querySelector('[data-slot="thread-message-status"]'));
+        // Under the words, above the status, and never inside the words' box.
+        expect(body.contains(slot)).toBe(false);
+        expect(body.compareDocumentPosition(slot) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+        expect(
+          slot.compareDocumentPosition(status) & Node.DOCUMENT_POSITION_FOLLOWING,
+        ).toBeTruthy();
+        expect(getComputedStyle(slot).whiteSpace).toBe('normal');
+        expect(slot.getAttribute('dir')).toBeNull();
+        // What came with the words (an email's images and their ids) stays out of analytics.
+        expect(slot.classList.contains('ph-no-capture')).toBe(true);
+      });
+    }
+  },
+};

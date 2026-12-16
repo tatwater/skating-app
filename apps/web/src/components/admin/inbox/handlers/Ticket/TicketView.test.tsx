@@ -20,11 +20,14 @@ import {
   EMAILED_EXCERPT,
   EMAILED_FAILED,
   EMAILED_FAILED_HINT,
+  EMAILED_IMAGES_OWN_ADDRESS,
+  EMAILED_IMAGES_PENDING,
   EMAILED_NO_HINT,
   EMAILED_OWN_DOMAIN,
   EMAILED_STRAY,
   EVERY_STATE,
   GONE,
+  IMAGES_BEFORE_FIELDS,
   KATE_FEEDBACK,
   LONG_THREAD,
   LONG_WORDS,
@@ -531,8 +534,14 @@ describe('an emailed ticket', () => {
     expect(slots(container, 'ticket-message-check-failed')).toHaveLength(1);
     expect(slots(container, 'ticket-email-cut')[0]).toHaveTextContent('This email was cut to fit.');
     expect(slots(container, 'ticket-attachments')[0]).toHaveTextContent(
-      '3 attachments weren’t kept: photo.heic (2.1 MB), notes.pdf (85.9 KB), log.bin (12 B)',
+      '3 attachments weren’t kept:photo.heic · 2.1 MBnotes.pdf · 85.9 KBlog.bin · 12 B',
     );
+    // Each file on its own line, under the lead.
+    expect(slots(container, 'ticket-attachment').map((f) => f.textContent)).toEqual([
+      'photo.heic · 2.1 MB',
+      'notes.pdf · 85.9 KB',
+      'log.bin · 12 B',
+    ]);
     // Each filename isolated; the address in "Replies still go to" too.
     const names = slots(container, 'ticket-attachment-name');
     expect(names.map((n) => n.tagName)).toEqual(['BDI', 'BDI', 'BDI']);
@@ -630,6 +639,30 @@ describe('an emailed ticket', () => {
     expect(slots(container, 'reply-dock-foot')[0]).toHaveTextContent(
       'Their answer by email isn’t read.',
     );
+  });
+
+  it('draws an emailed message from a backend without image fields: no images, nothing pending', () => {
+    const { container } = draw({ item: IMAGES_BEFORE_FIELDS });
+    expect(slots(container, 'ticket-inbound').length).toBeGreaterThan(0);
+    expect(slots(container, 'email-images')).toHaveLength(0);
+    expect(slots(container, 'thread-message-attachments')).toHaveLength(0);
+  });
+
+  it('draws a message’s images under its words, with Delete only where the server’s can allows it', () => {
+    const onDeleteImage = vi.fn(async () => true);
+    const { container, unmount } = draw({ item: EMAILED_IMAGES_PENDING, onDeleteImage });
+    const [images] = slots(container, 'thread-message-attachments');
+    expect(must(images).querySelector('[data-slot="email-images"]')).not.toBeNull();
+    expect(slots(container, 'email-images-pending')[0]).toHaveTextContent(
+      '2 images are still being brought in.',
+    );
+    expect(container.querySelectorAll('[data-email-image-control="delete"]')).toHaveLength(1);
+    unmount();
+    // Refused for this viewer: no Delete, the refusal said once in place.
+    const own = draw({ item: EMAILED_IMAGES_OWN_ADDRESS, onDeleteImage });
+    expect(slots(own.container, 'email-image')).toHaveLength(1);
+    expect(own.container.querySelectorAll('[data-email-image-control="delete"]')).toHaveLength(0);
+    expect(slots(own.container, 'ticket-refusal')).toHaveLength(1);
   });
 
   it('keeps a message’s author and words out of analytics', () => {

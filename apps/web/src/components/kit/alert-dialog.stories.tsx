@@ -1,10 +1,11 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { type ReactNode, useState } from 'react';
-import { expect, fn, userEvent, waitFor, within } from 'storybook/test';
+import { expect, fireEvent, fn, userEvent, waitFor, within } from 'storybook/test';
 
 import {
   AlertDialog,
   AlertDialogAction,
+  type AlertDialogActionProps,
   AlertDialogBody,
   AlertDialogCancel,
   AlertDialogContent,
@@ -20,7 +21,7 @@ import { Button } from './button';
 import { Dialog, DialogTrigger } from './dialog';
 import { Field, FieldLabel, Input } from './input';
 import { computedColor, JUNCTION_TOLERANCE_PX, resolvePx, sameColor } from './measure';
-import { closeWithEscape, must, openWith, useQuadOpen } from './storyKit';
+import { closeWithEscape, must, openWith, realKeyboard, useQuadOpen } from './storyKit';
 
 const meta = {
   title: 'Kit/AlertDialog',
@@ -53,6 +54,8 @@ type ReasonDialogProps = {
   /** Extra fields over the reason, and whether they're complete. */
   extra?: (ready: (ok: boolean) => void) => ReactNode;
   error?: ReactNode;
+  /** A caller's own key handler on the action. */
+  onActionKeyDown?: AlertDialogActionProps['onKeyDown'];
 };
 
 /** The reason dialog as the console uses it: a question, a reason, Cancel and the one action. */
@@ -67,6 +70,7 @@ function ReasonDialog({
   container,
   extra,
   error,
+  onActionKeyDown,
 }: ReasonDialogProps) {
   const [open, setOpen] = useState(false);
   const [reason, setReason] = useState(defaultReason);
@@ -96,6 +100,7 @@ function ReasonDialog({
             destructive={destructive}
             armFor={armFor}
             waiting={reason.trim() === '' || !extraReady}
+            onKeyDown={onActionKeyDown}
             onClick={() => {
               confirmed(reason);
               setOpen(false);
@@ -223,6 +228,150 @@ export const DestructiveTwoPress: Story = {
     await userEvent.click(remove);
     await expect(confirmed).toHaveBeenCalledWith(REMOVE.defaultReason);
     await waitFor(() => expect(popup()).toBeNull());
+  },
+};
+
+/**
+ * A held ⌘⏎ is one press: the keyboard's repeats neither arm nor confirm, so holding it arms a
+ * destructive action and stops there; a second, deliberate press confirms.
+ */
+export const HeldShortcutArmsOnly: Story = {
+  render: () => <ReasonDialog {...REMOVE} />,
+  beforeEach: () => confirmed.mockClear(),
+  play: async ({ canvasElement }) => {
+    await openWith(canvasElement, 'Remove');
+    const dialog = await waitFor(() => must(popup()));
+    const remove = action(dialog);
+    const chord = (repeat: boolean) =>
+      fireEvent.keyDown(dialog, { key: 'Enter', ctrlKey: true, repeat });
+    // A repeat alone (its first keydown landed elsewhere) does nothing — and is cancelled, so it
+    // reaches nothing else either.
+    await expect(chord(true)).toBe(false);
+    await expect(remove).not.toHaveAttribute('data-armed');
+    // Pressed and held: the first keydown arms, and the repeats that follow don't confirm.
+    chord(false);
+    await waitFor(() => expect(remove).toHaveAttribute('data-armed'));
+    for (let n = 0; n < 3; n++) await expect(chord(true)).toBe(false);
+    await expect(confirmed).not.toHaveBeenCalled();
+    await expect(remove).toHaveAttribute('data-armed');
+    await expect(popup()).not.toBeNull();
+    // A repeat on anything else in the dialog is cancelled too — Cancel, the reason — so a held
+    // chord presses nothing that has focus.
+    for (const target of [
+      within(dialog).getByRole('button', { name: 'Cancel' }),
+      within(dialog).getByRole('textbox'),
+    ]) {
+      const repeat = { key: 'Enter', ctrlKey: true, repeat: true };
+      await expect(fireEvent.keyDown(target, repeat)).toBe(false);
+    }
+    await expect(confirmed).not.toHaveBeenCalled();
+    await expect(popup()).not.toBeNull();
+    // Let go and pressed again: that confirms.
+    chord(false);
+    await expect(confirmed).toHaveBeenCalledWith(REMOVE.defaultReason);
+    await waitFor(() => expect(popup()).toBeNull());
+  },
+};
+
+/**
+ * The same held ⌘⏎ with the action itself focused, on the real keyboard: the first keydown arms,
+ * and every repeat is cancelled before it can reach the button — Firefox presses a focused button
+ * on each repeated Ctrl+⏎, and a repeat left alone would confirm. (Chromium never presses a button
+ * on Ctrl+⏎, so there the cancelled repeat is what shows it.) Let go and pressed again: that
+ * confirms.
+ */
+export const HeldShortcutOnTheAction: Story = {
+  tags: ['!dev'],
+  render: () => <ReasonDialog {...REMOVE} />,
+  beforeEach: () => confirmed.mockClear(),
+  play: async ({ canvasElement }) => {
+    await openWith(canvasElement, 'Remove');
+    const dialog = await waitFor(() => must(popup()));
+    const remove = action(dialog);
+    remove.focus();
+    await expect(remove).toHaveFocus();
+
+    await realKeyboard().press('{Control>}{Enter>6}{/Control}');
+    await waitFor(() => expect(remove).toHaveAttribute('data-armed'));
+    await expect(confirmed).not.toHaveBeenCalled();
+    await expect(popup()).not.toBeNull();
+
+    // Each repeat, sent to the focused action, comes back cancelled (`fireEvent` answers whether
+    // the event went uncancelled).
+    for (const ctrlKey of [true, false]) {
+      const repeat = { key: 'Enter', ctrlKey, metaKey: !ctrlKey, repeat: true };
+      await expect(fireEvent.keyDown(remove, repeat)).toBe(false);
+    }
+    await expect(confirmed).not.toHaveBeenCalled();
+    await expect(remove).toHaveAttribute('data-armed');
+
+    await realKeyboard().press('{Control>}{Enter}{/Control}');
+    await expect(confirmed).toHaveBeenCalledWith(REMOVE.defaultReason);
+    await waitFor(() => expect(popup()).toBeNull());
+  },
+};
+
+/**
+ * A held ⏎ on the focused action is one press, too: every browser presses a focused button again
+ * on each repeat, so without this the first would arm and the second confirm. Held, it arms and
+ * stops there; let go and pressed again, it confirms. (A held Space presses once, on its keyup.)
+ */
+export const HeldEnterOnTheAction: Story = {
+  tags: ['!dev'],
+  render: () => <ReasonDialog {...REMOVE} />,
+  beforeEach: () => confirmed.mockClear(),
+  play: async ({ canvasElement }) => {
+    await openWith(canvasElement, 'Remove');
+    const dialog = await waitFor(() => must(popup()));
+    const remove = action(dialog);
+    remove.focus();
+    await expect(remove).toHaveFocus();
+
+    await realKeyboard().press('{Enter>6}');
+    await waitFor(() => expect(remove).toHaveAttribute('data-armed'));
+    await expect(confirmed).not.toHaveBeenCalled();
+    await expect(popup()).not.toBeNull();
+    for (const shiftKey of [false, true]) {
+      await expect(fireEvent.keyDown(remove, { key: 'Enter', shiftKey, repeat: true })).toBe(false);
+    }
+    // A first keydown is never cancelled: it's a press.
+    await expect(fireEvent.keyDown(remove, { key: 'Enter' })).toBe(true);
+
+    await realKeyboard().press('{Enter}');
+    await expect(confirmed).toHaveBeenCalledWith(REMOVE.defaultReason);
+    await waitFor(() => expect(popup()).toBeNull());
+
+    // The keypad's ⏎ is the same key ('Enter', from the code 'NumpadEnter'), held the same way.
+    confirmed.mockClear();
+    await openWith(canvasElement, 'Remove');
+    const again = action(await waitFor(() => must(popup())));
+    again.focus();
+    await expect(again).toHaveFocus();
+    await realKeyboard().press('{NumpadEnter>6}');
+    await waitFor(() => expect(again).toHaveAttribute('data-armed'));
+    await expect(confirmed).not.toHaveBeenCalled();
+    await expect(popup()).not.toBeNull();
+    await closeWithEscape(popup);
+  },
+};
+
+/**
+ * The action cancels its own repeated chord, not only the dialog: a caller whose handler on the
+ * action stops the keydown short of the dialog still can't have a held ⌘⏎ press it again.
+ */
+export const HeldShortcutPastAStoppedAction: Story = {
+  render: () => <ReasonDialog {...REMOVE} onActionKeyDown={(event) => event.stopPropagation()} />,
+  beforeEach: () => confirmed.mockClear(),
+  play: async ({ canvasElement }) => {
+    await openWith(canvasElement, 'Remove');
+    const dialog = await waitFor(() => must(popup()));
+    const remove = action(dialog);
+    for (const ctrlKey of [true, false]) {
+      const repeat = { key: 'Enter', ctrlKey, metaKey: !ctrlKey, repeat: true };
+      await expect(fireEvent.keyDown(remove, repeat)).toBe(false);
+    }
+    await expect(confirmed).not.toHaveBeenCalled();
+    await closeWithEscape(popup);
   },
 };
 

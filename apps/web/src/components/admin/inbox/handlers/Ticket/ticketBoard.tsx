@@ -1,13 +1,20 @@
 import { type RefObject, useRef, useState } from 'react';
 import type { DecidedState } from '../../../inspector/InspectorFrame';
 import { InspectorProvider, useInspectorContext } from '../../../inspector/inspectorContext';
+import { said } from '../../../said';
+import {
+  type EmailImageSource,
+  EmailImageSourceContext,
+  NO_IMAGE_SOURCE,
+} from '../../blocks/emailImages/emailImageSource';
 import type { HandlerKey, InboxHandler } from '../../inspector/handlerRegistry';
 import type { InboxRowView } from '../../list/inboxTypes';
 import { TicketView } from './TicketView';
 import { useTicketDraft } from './ticketDrafts';
 import { TICKET_NOW, TICKET_TZ } from './ticketFixtures';
-import { signedReply, signoffOf, type TicketItem } from './ticketModel';
-import type { TicketAct } from './useTicketWrites';
+import { askerShown, signedReply, signoffOf, type TicketItem } from './ticketModel';
+import { TICKET_WORDS as W } from './ticketWords';
+import { imageDeleteRefusal, type TicketAct } from './useTicketWrites';
 
 /**
  * **Story support for the ticket handler**: `TicketView` over fixtures — alone at the boards'
@@ -16,7 +23,18 @@ import type { TicketAct } from './useTicketWrites';
  */
 
 /** What a story's writes record: which lever, and what it sent. */
-export type StoryWrite = { act: TicketAct; text?: string; messageId?: string };
+export type StoryWrite = {
+  act: TicketAct | 'deleteImage';
+  text?: string;
+  messageId?: string;
+  imageId?: string;
+};
+
+/**
+ * A story's `support.deleteImage`: lands by default; a story that refuses throws as the server does
+ * (a coded `ConvexError` in its words), and the handler's toast says it.
+ */
+export type StoryDeleteImage = (imageId: string) => Promise<unknown>;
 
 // biome-ignore lint/a11y/useAnchorContent: the view renders its label into it
 const storyLink = (path: string) => <a href={`#${path}`} onClick={(e) => e.preventDefault()} />;
@@ -29,6 +47,7 @@ function Bound({
   onWrite,
   narrow = false,
   clock = TICKET_NOW,
+  deleteImage,
 }: {
   item: TicketItem;
   now: number;
@@ -37,7 +56,21 @@ function Bound({
   onWrite: (write: StoryWrite) => Promise<boolean>;
   narrow?: boolean;
   clock?: number;
+  deleteImage?: StoryDeleteImage;
 }) {
+  const [deletingImage, setDeletingImage] = useState<string | null>(null);
+  const onDeleteImage = async (imageId: string) => {
+    setDeletingImage(imageId);
+    const sent = await said(
+      async () => {
+        await onWrite({ act: 'deleteImage', imageId });
+        await deleteImage?.(imageId);
+      },
+      imageDeleteRefusal(W.subject(askerShown(item))),
+    );
+    setDeletingImage(null);
+    return sent.landed;
+  };
   const { draft, setText, setMode, setSignoff, beginSend, endSend } = useTicketDraft(
     `story:${item.ticket.ticketId}`,
   );
@@ -81,6 +114,8 @@ function Bound({
       onReopen={() => write('reopen')}
       onCancelReply={(messageId) => void onWrite({ act: 'cancelReply', messageId })}
       onRemoveNote={(messageId) => void onWrite({ act: 'removeNote', messageId })}
+      onDeleteImage={onDeleteImage}
+      deletingImage={deletingImage}
       pending={pending}
       pane={pane}
       narrow={narrow}
@@ -97,6 +132,8 @@ export function StoryTicketInspector({
   height = 874,
   narrow = false,
   clock,
+  imageSource = NO_IMAGE_SOURCE,
+  deleteImage,
 }: {
   item: TicketItem;
   onWrite: (write: StoryWrite) => Promise<boolean>;
@@ -105,31 +142,37 @@ export function StoryTicketInspector({
   height?: number;
   narrow?: boolean;
   clock?: number;
+  /** Where the story's emailed images come from (none by default: every Show fails). */
+  imageSource?: EmailImageSource;
+  deleteImage?: StoryDeleteImage;
 }) {
   const pane = useRef<HTMLElement | null>(null);
   return (
-    <section
-      ref={pane}
-      tabIndex={-1}
-      aria-label="Inspector"
-      data-pane="inspector"
-      className="relative flex overflow-hidden bg-bg outline-none"
-      style={{ width, height }}
-    >
-      <InspectorProvider
-        value={{ pane, decidedOnOpen: false, now: TICKET_NOW, timeZone: TICKET_TZ, narrow }}
+    <EmailImageSourceContext.Provider value={imageSource}>
+      <section
+        ref={pane}
+        tabIndex={-1}
+        aria-label="Inspector"
+        data-pane="inspector"
+        className="relative flex overflow-hidden bg-bg outline-none"
+        style={{ width, height }}
       >
-        <Bound
-          item={item}
-          now={TICKET_NOW}
-          locked={locked}
-          pane={pane}
-          onWrite={onWrite}
-          narrow={narrow}
-          {...(clock !== undefined && { clock })}
-        />
-      </InspectorProvider>
-    </section>
+        <InspectorProvider
+          value={{ pane, decidedOnOpen: false, now: TICKET_NOW, timeZone: TICKET_TZ, narrow }}
+        >
+          <Bound
+            item={item}
+            now={TICKET_NOW}
+            locked={locked}
+            pane={pane}
+            onWrite={onWrite}
+            narrow={narrow}
+            {...(clock !== undefined && { clock })}
+            {...(deleteImage !== undefined && { deleteImage })}
+          />
+        </InspectorProvider>
+      </section>
+    </EmailImageSourceContext.Provider>
   );
 }
 

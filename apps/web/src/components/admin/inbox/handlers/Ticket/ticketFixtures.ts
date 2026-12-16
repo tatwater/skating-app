@@ -1,6 +1,19 @@
 import type { Id, TableNames } from '@skating/convex/dataModel';
-import { SUPPORT_STAFF_BEFORE_SEND, SUPPORT_STAFF_REFUSAL_MESSAGES } from '@skating/core';
-
+import {
+  INBOUND_ATTACHMENTS_ONLY_BODY,
+  SUPPORT_STAFF_BEFORE_SEND,
+  SUPPORT_STAFF_REFUSAL_MESSAGES,
+} from '@skating/core';
+import {
+  FIVE_IMAGES,
+  HEIC_PHOTO,
+  keptImage,
+  LONG_IMAGE_NAME,
+  LONGEST_TAKEN,
+  SHORE_JPEG,
+  TURNED_WEBP,
+} from '../../blocks/emailImages/imageFixtures';
+import type { EmailImage } from '../../blocks/emailImages/imageModel';
 import type { InboxItemView } from '../../list/inboxTypes';
 import { at, BOARD_NOW, BOARD_ZONE, KATE, MATT, ROB, SARAH, TEAGAN } from '../Flag/flagFixtures';
 import type { AuthorBlockData } from '../Flag/flagTypes';
@@ -787,6 +800,124 @@ export const EMAILED_NAMED_LONG = {
     ticketId: id<'supportTickets'>('tk_named_long'),
   },
 } as TicketItem;
+
+// ── Emailed images (B06) ─────────────────────────────────────────────────────────────────────
+
+// The images themselves are the block's (`blocks/emailImages/imageFixtures`), any inbox's to use;
+// re-exported for the Ticket stories and tests that name them here.
+export { FIVE_IMAGES, HEIC_PHOTO, keptImage, LONG_IMAGE_NAME, SHORE_JPEG, TURNED_WEBP };
+
+/** The viewer's own address refused, as the item says it before a press. */
+const OWN_ADDRESS_IMAGES = {
+  reply: OWN_ADDRESS,
+  note: OWN_ADDRESS,
+  resolve: OWN_ADDRESS,
+  deleteImage: OWN_ADDRESS,
+};
+
+/** Sam's emailed ticket, its opening email carrying `facts` (images, pending, dropped files). */
+function samWith(
+  facts: Partial<NonNullable<TicketMessage['inbound']>>,
+  can: Record<string, string | null> = {
+    reply: null,
+    note: null,
+    resolve: null,
+    deleteImage: null,
+  },
+  body?: string,
+): TicketItem {
+  const opening = SAM_OPENING;
+  return {
+    ...SAM_EMAILED,
+    messages: [
+      {
+        ...opening,
+        ...(body !== undefined && { body }),
+        inbound: { ...(opening.inbound as NonNullable<TicketMessage['inbound']>), ...facts },
+      },
+      SARAH_TO_SAM,
+      SAM_ANSWER,
+    ],
+    can,
+  } as TicketItem;
+}
+
+export const EMAILED_ONE_IMAGE = samWith({ images: [SHORE_JPEG] });
+export const EMAILED_FIVE_IMAGES = samWith({ images: FIVE_IMAGES });
+export const EMAILED_TURNED_WEBP = samWith({ images: [TURNED_WEBP] });
+/** A PNG of a few KB whose stored size (20,000 × 20,000, 400 MP) is past what one image is drawn at. */
+export const HUGE_PNG = keptImage('scan-of-the-whole-lake.png', 'png', 6_144, 20_000, 20_000);
+export const EMAILED_HUGE_PNG = samWith({ images: [HUGE_PNG] });
+/** Five 60-megapixel photos: four fit what may be open at once, and the fifth would pass it. */
+export const FIVE_LARGE = [1, 2, 3, 4, 5].map((n) =>
+  keptImage(`large-${n}.jpg`, 'jpeg', 9_800_000, 8_000, 7_500),
+);
+export const EMAILED_FIVE_LARGE = samWith({ images: FIVE_LARGE });
+export const EMAILED_HEIC = samWith({ images: [HEIC_PHOTO] });
+/** One image kept and two still being brought in. */
+export const EMAILED_IMAGES_PENDING = samWith({ images: [SHORE_JPEG], imagesPending: 2 });
+/** Nothing kept yet: one still being brought in. */
+export const EMAILED_ONE_PENDING = samWith(
+  { imagesPending: 1 },
+  { reply: null, note: null, resolve: null },
+);
+/** The image with the long, mixed-direction name. */
+export const EMAILED_LONG_IMAGE_NAME = samWith({
+  images: [keptImage(LONG_IMAGE_NAME, 'png', 88_000, 800, 600)],
+});
+/** The image whose capture time makes the longest line a tile carries. */
+export const EMAILED_LONGEST_TAKEN = samWith({ images: [LONGEST_TAKEN] });
+/** From the viewer's own address: Delete refused in place, in the same sentence as the rest. */
+export const EMAILED_IMAGES_OWN_ADDRESS = samWith({ images: [SHORE_JPEG] }, OWN_ADDRESS_IMAGES);
+/** An email with no words, only images: core's line says so, and the images are under it. */
+export const EMAILED_IMAGES_ONLY = samWith(
+  { images: [SHORE_JPEG, FIVE_IMAGES[0] as EmailImage] },
+  undefined,
+  INBOUND_ATTACHMENTS_ONLY_BODY,
+);
+/** Resolved, its image still deletable: deleting an image decides nothing. */
+export const EMAILED_IMAGES_RESOLVED = {
+  ...samWith({ images: [SHORE_JPEG] }, { reopen: null, deleteImage: null }),
+  decided: RESOLVED.decided,
+  ticket: {
+    ...SAM_EMAILED.ticket,
+    status: 'resolved',
+    resolvedAt: at(10, 13, 11),
+    resolvedBy: ref(MATT),
+  },
+} as unknown as TicketItem;
+
+/** One image of each reason it wasn't kept, in core's words; one deleted by staff among them. */
+export const EMAILED_NOT_KEPT = samWith({
+  images: [SHORE_JPEG],
+  attachmentsDropped: [
+    { filename: 'whole-roll.jpg', contentType: 'image/jpeg', size: 31_000_000, why: 'tooLarge' },
+    { filename: 'scan.tiff', contentType: 'image/tiff', size: 4_400_000, why: 'notImage' },
+    { filename: 'odd.png', contentType: 'image/png', size: 92_000, why: 'notCleaned' },
+    { filename: 'lost.webp', contentType: 'image/webp', size: 0, why: 'notFetched' },
+    { filename: 'sixth.jpg', contentType: 'image/jpeg', size: 2_100_000, why: 'tooMany' },
+    { filename: 'late.jpg', contentType: 'image/jpeg', size: 1_900_000, why: 'dayFull' },
+    { filename: 'full.jpg', contentType: 'image/jpeg', size: 1_800_000, why: 'storageFull' },
+    { filename: 'signature.png', contentType: 'image/png', size: 8_000, why: 'automated' },
+    { filename: 'deleted.jpg', contentType: 'image/jpeg', size: 2_202_010, why: 'removed' },
+  ],
+});
+
+/**
+ * As a backend a deploy behind serves an emailed message: no images, no pending count, and no
+ * `deleteImage` in `can` — no images drawn, and nothing else changes.
+ */
+export const IMAGES_BEFORE_FIELDS = (() => {
+  const item = samWith({}, { reply: null, note: null, resolve: null });
+  return {
+    ...item,
+    messages: item.messages.map((m) => {
+      if (m.inbound === null) return m;
+      const { images: _i, imagesPending: _p, ...inbound } = m.inbound;
+      return { ...m, inbound };
+    }),
+  } as unknown as TicketItem;
+})();
 
 /** As the Inbox's list read hands the item (the published variant). */
 export const asItem = (t: TicketItem) => t as unknown as InboxItemView;

@@ -19,6 +19,7 @@ import {
 import { forgetTicketDrafts } from './ticketDrafts';
 import {
   asItem,
+  EMAILED_ONE_IMAGE,
   KATE_BUG,
   RESOLVED,
   ROB_APPEAL,
@@ -424,6 +425,34 @@ describe('a ticket, through the route and the view', () => {
       ).toBeGreaterThan(0),
     );
     expect(within(inspector()).queryByText(/already removed/)).toBeNull();
+  });
+
+  it('an image’s Delete, confirmed, calls support.deleteImage with that image’s id; a refusal is a toast', async () => {
+    const image = must(EMAILED_ONE_IMAGE.messages[0]?.inbound?.images[0], 'the image');
+    open(EMAILED_ONE_IMAGE);
+    writes.answer['support:deleteImage'] = () => {
+      throw new ConvexError({ code: 'support_image_gone', message: 'That image is already gone.' });
+    };
+    mount();
+    fireEvent.click(within(inspector()).getByRole('button', { name: 'Delete' }));
+    const confirm = await screen.findByRole('alertdialog');
+    expect(writes.calls).toEqual([]);
+    const action = within(confirm).getByRole('button', { name: /Delete/ });
+    // A destructive action arms on its first press and acts on its second.
+    fireEvent.click(action);
+    fireEvent.click(action);
+    await waitFor(() =>
+      expect(called('support:deleteImage')).toEqual([
+        { name: 'support:deleteImage', args: { imageId: image.imageId } },
+      ]),
+    );
+    await waitFor(() =>
+      expect(
+        screen.getAllByText('Deleting the image: That image is already gone.').length,
+      ).toBeGreaterThan(0),
+    );
+    expect(within(inspector()).queryByText(/already gone/)).toBeNull();
+    expect(writes.calls.map((c) => c.name)).toEqual(['support:deleteImage']);
   });
 
   it.each([

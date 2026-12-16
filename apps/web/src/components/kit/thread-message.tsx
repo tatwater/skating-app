@@ -14,6 +14,9 @@ import { cn } from '@/lib/utils';
  * - **`glyph`: a sender who is not a person record** (an email address): the glyph stands in the
  *   circle's place, so nothing reads as a person who isn't one.
  * - **`staff`**: a note only staff see — its words in the dashed staff box, a step quieter.
+ * - **`attachments`**: what came with the words (an email's images), under them and above the
+ *   status — outside the words' box, so it keeps none of their line breaks or direction, and out of
+ *   analytics like the words (a file's name, an image, an id a click's element chain would carry).
  * - **`status`**: a line under the words (a reply's *Sending in 42 s · Cancel*, *Not sent · …*).
  * - The words keep their line breaks and wrap anywhere a long run would push the pane sideways.
  * - **The name and the words are kept out of analytics** (`ph-no-capture`): a person's name and
@@ -36,6 +39,8 @@ type ThreadMessageProps = Omit<ComponentProps<'article'>, 'children'> & {
   at: ReactNode;
   /** A staff-only note: the dashed box. */
   staff?: boolean;
+  /** What came with the words, under them and above the status. */
+  attachments?: ReactNode;
   /** A line under the words. */
   status?: ReactNode;
   children: ReactNode;
@@ -48,6 +53,7 @@ function ThreadMessage({
   kicker,
   at,
   staff = false,
+  attachments,
   status,
   children,
   className,
@@ -121,6 +127,14 @@ function ThreadMessage({
         >
           {children}
         </div>
+        {attachments !== undefined && (
+          <div
+            data-slot="thread-message-attachments"
+            className="ph-no-capture mt-(--space-2) min-w-0"
+          >
+            {attachments}
+          </div>
+        )}
         {status !== undefined && (
           <div
             data-slot="thread-message-status"

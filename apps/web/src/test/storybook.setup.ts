@@ -2,7 +2,7 @@ import { configure } from 'storybook/test';
 import { beforeEach } from 'vitest';
 import { commands, userEvent } from 'vitest/browser';
 
-import type { RealPointer } from '../components/kit/storyKit';
+import type { RealKeyboard, RealPointer } from '../components/kit/storyKit';
 
 declare module 'vitest/browser' {
   interface BrowserCommands {
@@ -43,3 +43,11 @@ const pointer: RealPointer = {
   park: () => commands.parkPointer(),
 };
 globalThis.__kitRealPointer = pointer;
+
+/** The real keyboard, for the few stories that hold a key (`realKeyboard()` in `storyKit`). */
+const keyboard: RealKeyboard = {
+  press: async (keys) => {
+    await userEvent.keyboard(keys);
+  },
+};
+globalThis.__kitRealKeyboard = keyboard;

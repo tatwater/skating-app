@@ -79,6 +79,34 @@ export function realPointer(): RealPointer {
   return pointer;
 }
 
+/** The real keyboard the story tests install (`src/test/storybook.setup.ts`). */
+export type RealKeyboard = {
+  /**
+   * Press `keys` (Testing Library's syntax: `{Enter>6}` holds ⏎ for six keydowns, the last five
+   * repeats) with the browser's own keyboard, to whatever has focus — so the browser's default
+   * actions run, as they don't for a dispatched event.
+   */
+  press: (keys: string) => Promise<void>;
+};
+
+declare global {
+  var __kitRealKeyboard: RealKeyboard | undefined;
+}
+
+/**
+ * The real keyboard, for a story that tests what a held key does — a dispatched keydown never
+ * presses a focused button, a real one does. Like `realPointer`, such a story is tagged `!dev`.
+ */
+export function realKeyboard(): RealKeyboard {
+  const keyboard = globalThis.__kitRealKeyboard;
+  // As for `realPointer`: only Storybook's own UI lacks it, which no test runs.
+  /* v8 ignore next 3 */
+  if (keyboard === undefined) {
+    throw new Error('This story drives the real keyboard; it runs under the story tests only.');
+  }
+  return keyboard;
+}
+
 /**
  * Resolves once every animation and transition running on `el` has finished (a canceled one
  * counts as done), so what's read next is the state's color, not a frame of the way there.

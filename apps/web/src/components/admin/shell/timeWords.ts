@@ -11,6 +11,9 @@
  * - **A stored UTC day** (a per-day count's key, a provider's billing day) and a lake's weather day
  *   (its own date at UTC midnight): `utc…`, which never read the viewer's zone or the runner's. A
  *   chart or tile drawn from them says *UTC days*.
+ * - **A wall clock of no known zone** (a photo's capture time, a camera's own clock as its file wrote
+ *   it): `wallClock…`, the day and time it names, never converted — read as an instant in the
+ *   viewer's zone it would move by however far the camera was from them. Its words say whose clock.
  *
  * A cron registered at a fixed UTC time is written as the viewer's clock at its next occurrence
  * ({@link fixedTimeClock}), so a schedule moves with daylight saving as the clock on the wall does.
@@ -240,6 +243,32 @@ export function calendarDayMonthYear(key: string): string {
 export function calendarDays(month: number, first: number, last: number): string {
   const name = LONG_MONTHS[month - 1] ?? '';
   return first === last ? `${first} ${name}` : `${first}–${last} ${name}`;
+}
+
+// ── A wall clock of no known zone ────────────────────────────────────────────────────────────
+
+/**
+ * "3 Dec 2026, 14:14" for a wall clock's reading as stored (`YYYY-MM-DDTHH:MM:SS`, a camera's clock):
+ * the day and time it names, never converted to any zone. The reading itself when it isn't one.
+ */
+export function wallClockWords(local: string): string {
+  const m = /^(\d{4}-\d{2}-\d{2})T(\d{2}):(\d{2}):\d{2}$/.exec(local);
+  const day = m === null ? null : calendarParts(m[1] as string);
+  if (m === null || day === null || Number(m[2]) > 23 || Number(m[3]) > 59) return local;
+  return `${day.day} ${MONTHS[day.month - 1]} ${day.year}, ${m[2]}:${m[3]}`;
+}
+
+/**
+ * "UTC−5", "UTC+5:30", "UTC" for a clock's UTC offset in minutes (east positive), with a true minus
+ * sign; `null` when there is none.
+ */
+export function utcOffsetWords(minutes: number | undefined): string | null {
+  if (minutes === undefined || !Number.isInteger(minutes)) return null;
+  if (minutes === 0) return 'UTC';
+  const m = Math.abs(minutes);
+  const hours = Math.floor(m / 60);
+  const rest = m % 60;
+  return `UTC${minutes < 0 ? '\u2212' : '+'}${hours}${rest === 0 ? '' : `:${pad(rest)}`}`;
 }
 
 // ── A stored UTC day, or a lake's own date at UTC midnight ───────────────────────────────────

@@ -10,7 +10,7 @@ import { useTicketServer, useTicketWrites } from './useTicketWrites';
 /**
  * **The ticket handler** (board 2.8), registered for the `ticket` key (`register.tsx`): the item
  * drawn by `TicketView`, its writes bound (`useTicketWrites` → `support.reply`, `addNote`,
- * `resolve`, `reopen`, `removeNote`, `cancelReply` — each drawn only where the server's answer
+ * `resolve`, `reopen`, `removeNote`, `cancelReply`, `deleteImage` — each drawn only where the server's answer
  * allows it, a refusal in the server's words), the draft kept by ticket
  * (`ticketDrafts`), and the links through the inspector's router.
  *
@@ -18,7 +18,9 @@ import { useTicketServer, useTicketWrites } from './useTicketWrites';
  * decision, which the Inbox's view already follows (the next row, or the inspector under a lock).
  * A note, a reply, a cancel or a reopen leaves focus where it was; when the control that held it
  * is gone (*Cancel* once the reply is canceled, *Reopen* once reopened), the inspector pane takes
- * it, where the item's keys act.
+ * it, where the item's keys act. An image's delete is placed by its own confirm as that closes (the
+ * next image's first control, else the pane), since its write answers while the confirm still holds
+ * focus.
  */
 /** The Inbox's All open list, the place a Related link starts from. */
 const ALL_OPEN: InboxQuery = { lane: 'all', facet: 'all', filter: null, item: null, from: null };
@@ -82,6 +84,10 @@ export function TicketHandler({ item, locked, now }: InboxHandlerProps) {
       onReopen={() => void writes.reopen().then(keepFocus)}
       onCancelReply={(messageId) => void writes.cancelReply(messageId).then(keepFocus)}
       onRemoveNote={(messageId) => void writes.removeNote(messageId).then(keepFocus)}
+      // Its confirm places focus once it has closed (the next image, else the pane): a check here
+      // would run while the confirm still holds focus, and miss the drop that follows.
+      onDeleteImage={writes.deleteImage}
+      deletingImage={writes.deletingImage}
       pending={writes.pending}
       pane={pane}
       narrow={narrow === true}
