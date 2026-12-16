@@ -848,6 +848,43 @@ describe('the drawing budget, by each image’s stored size', () => {
     expect(document.activeElement).toBe(download);
   });
 
+  test('Show all’s focus move is made once: focus later left on the page stays there through a redraw', () => {
+    const [a, b] = [1, 2].map((n) => sized(`once-${n}`, 10, 10)) as [EmailImage, EmailImage];
+    const { source } = fakeSource();
+    const { redraw } = draw(source, [a, b]);
+    const all = screen.getByRole('button', { name: W.showAllImages });
+    all.focus();
+    fireEvent.click(all);
+    const hide = tileOf(a).getByRole('button', { name: W.hideImage });
+    expect(document.activeElement).toBe(hide);
+    hide.blur();
+    expect(document.activeElement).toBe(document.body);
+    // Any later draw (here, an image starts coming in) never pulls focus into the list again.
+    redraw([a, b], { pending: 1 });
+    expect(document.activeElement).toBe(document.body);
+  });
+
+  test('Show all gone in the same draw that hands focus elsewhere: focus stays where that put it', () => {
+    const [a, b] = [1, 2].map((n) => sized(`taken-${n}`, 10, 10)) as [EmailImage, EmailImage];
+    const { source } = fakeSource();
+    // A field ahead of the block that mounts focused: its focus lands before the block's own move.
+    const tree = (images: readonly EmailImage[], field: boolean): ReactNode => (
+      <Toaster>
+        {/* biome-ignore lint/a11y/noAutofocus: the test is a field that takes focus as it mounts */}
+        {field && <input aria-label="field" autoFocus />}
+        <EmailImageSourceContext.Provider value={source}>
+          <EmailImages images={images} pending={0} words={W} canDelete={false} />
+        </EmailImageSourceContext.Provider>
+      </Toaster>
+    );
+    const view = render(tree([a, b], false));
+    screen.getByRole('button', { name: W.showAllImages }).focus();
+    // b deleted elsewhere: one image is left, so Show all goes, while the field mounts focused.
+    view.rerender(tree([a], true));
+    expect(screen.queryByRole('button', { name: W.showAllImages })).toBeNull();
+    expect(document.activeElement).toBe(screen.getByRole('textbox', { name: 'field' }));
+  });
+
   test('Show all gone with no lever left to take focus: the list’s first control, else the fallback', () => {
     const [a, b] = [1, 2].map((n) => sized(`last-${n}`, 10, 10)) as [EmailImage, EmailImage];
     const pane = document.createElement('div');

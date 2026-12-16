@@ -274,8 +274,9 @@ the request; the private side-tables wait for finalization.
   then finds no row and files nothing), and an answer that joined someone else's ticket (that
   ticket and its message stay theirs; the record of the person's email goes). A row holds no
   subject and no words: the sender's address, when it arrived, the provider's id for the email,
-  the email's own Message-ID, the reply token its recipient address carried, and how it was
-  handled (filed, joined, or dropped and why). The ledger's 30-day purge would take it anyway;
+  the email's own Message-ID, the reply token its recipient address carried, how it was handled
+  (filed, joined, or dropped and why) and the ticket it opened or joined, beside counts of its
+  fetch's own tries. The ledger's 30-day purge would take it anyway;
   this takes it at finalization instead. This erases on an address nobody verified, which is the
   accepted direction: the worst case is that a forged email goes too. Two limits remain. Mail
   from those addresses that arrives after the stage has run isn't caught by it: its row stays
