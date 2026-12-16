@@ -259,8 +259,9 @@ the request; the private side-tables wait for finalization.
   blocker forever, over a person who no longer exists
 - **Support tickets** — private correspondence, free text likely to carry a name or an email, not
   community record. (The `moderationActions` audit trail is separate and survives.) Each goes with
-  every message on it — staff notes and replies, and any answer the person emailed back — and leaves
-  its Inbox item.
+  every message on it — staff notes and replies, and any answer the person emailed back — with every
+  image kept from an email on those messages (an image goes with its message, D450), and leaves its
+  Inbox item.
 - **Support email sent from your address** — a ticket emailed to support is filed with no account
   attached, since anyone can type any sender line. So the `erase` stage also looks for emailed
   tickets whose sender is an address the account went by: every address on its consent records,
@@ -287,6 +288,11 @@ the request; the private side-tables wait for finalization.
   backend with 5,000 ledger rows from one address at every field's cap, which the stage took in
   25 pages of 200, and a pass with no page limit took at most 383, the backend refusing a single
   pass only past about 4,000.
+- **Not reached: the staff excerpt.** When a ticket is filed, the Support lane's hourly email, or a
+  safety ticket's own email, can quote up to 200 characters of what the person wrote, with links,
+  addresses and phone numbers replaced (D441), and a safety ticket's email from the app names the
+  filer. Those copies are in each staff member's mailbox (or the operator address), outside Gli, so
+  neither this deletion nor the July clear-out can reach them. The privacy notice says so.
 - **Client signal events**, **export bundles** and their stored blobs
 - **Unpublished GPS recordings**, **unattached photos**
 
@@ -495,6 +501,29 @@ most likely to want their record — and the moment after confirming is too late
 
 ---
 
+## Support conversations without an account: the admin erase
+
+Someone who emailed support with no account has no deletion of their own, so they ask, and an admin
+erases from the Ticket handler with *Erase this conversation* (D453). It isn't part of the staged job,
+and it doesn't wait for July.
+
+- **What one press takes.** On an emailed conversation whose sender check passed: every conversation
+  emailed from that address that existed at the press, and that address's ledger rows that never
+  became a ticket. On any other conversation (an app ticket, or email whose sender couldn't be
+  confirmed): that conversation alone, since anyone can write a sender line and a forged one must
+  not reach someone else's mail. Each conversation goes whole through the same `eraseTicket` the
+  account erase uses: messages, kept images, ledger rows, Inbox item. It works on an open
+  conversation and on a held appeal, and it can't be undone.
+- **How.** The press stamps what it takes with `erasingAt` (the press's time) before deleting
+  anything, so a marked conversation is out of every list and refuses staff writes and mail at once;
+  then passes of at most 200 rows erase it. A press whose passes stopped part-way is finished by the
+  daily support clear an hour or more after the press.
+- **Limits.** A dead address press's unmarked tail (conversations its passes never reached) stays as
+  ordinary conversations a new press takes, and the address isn't recorded for the daily finish to
+  use; its ticketless ledger rows wait for the 30-day purge. A reply already handed to the provider
+  before the press can't be recalled. The confirm's count is a snapshot. The staff excerpt in staff
+  mailboxes, above, is out of its reach too.
+
 ## Retention at a glance
 
 | Thing | Kept for | Swept by |
@@ -516,6 +545,11 @@ most likely to want their record — and the moment after confirming is too late
 | Your consent records (terms acceptances, Know Before You Go completions) | while the account lives, then six years past finalization, severed | the finalize `consent` stage, then the daily `purgeDue` |
 | A terms reading that never became an acceptance | 30 days, or finalization | daily `pruneReadings`, and the finalize `erase` stage |
 | The record that your deletion ran (dates and counts per stage, no identity) | 30 days past finalization | the hourly finalize cron |
+| Your support conversations, at a deletion | not past finalization — app tickets by Clerk subject, emailed ones by address | the finalize `erase` stage |
+| Any support conversation, without a deletion | resolved before 1 June: until that 1 July; resolved on or after it: the July after; open: while open; an appeal: while the suspension or ban stands | the daily support clear, 06:35 UTC |
+| The support email ledger (who sent each email and when, no words) | 30 days from arrival, or with its conversation, or at finalization for the account's addresses | the daily ledger purge, the support erase, the finalize `erase` stage |
+| A conversation an admin erases on request | not at all — from the press, in passes; a stopped one by the next daily run | the support erase's passes, then the daily support clear |
+| A staff alert's excerpt of a ticket | as long as each staff mailbox keeps it — outside Gli | — |
 
 ---
 
