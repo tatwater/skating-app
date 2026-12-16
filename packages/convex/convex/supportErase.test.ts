@@ -409,6 +409,65 @@ describe('an admin’s Erase of a support conversation', () => {
     expect(await read(NOW - 1)).toEqual(['em_2', 'em_3']);
   });
 
+  test('the press is inclusive: a conversation opened and a row received at its very millisecond go; one a millisecond later stays', async () => {
+    const w = await world();
+    // Times set by hand: the press's own clock would sit a tick past anything written before it.
+    const AT = NOW + 5_000;
+    const pressed = await w.emailed({ createdAt: AT - 1 });
+    // Opened at the press's very millisecond: taken.
+    await w.emailed({ createdAt: AT });
+    const after = await w.emailed({ createdAt: AT + 1 });
+    const row = (emailId: string, receivedAt: number) =>
+      w.t.run((ctx) =>
+        ctx.db.insert('supportInbound', {
+          emailId,
+          receivedAt,
+          fromEmail: PAT,
+          messageId: `<${emailId}@example.test>`,
+          outcome: 'dropped',
+          attempts: 1,
+        }),
+      );
+    await row('em_at', AT);
+    await row('em_later', AT + 1);
+    const ticket = (await w.t.run((ctx) => ctx.db.get(pressed))) as Doc<'supportTickets'>;
+    const set = eraseSetOf(ticket, AT);
+    for (let i = 0; ; i++) {
+      const pass = await w.t.run((ctx) => eraseSetPass(ctx, set));
+      if (!pass.more) break;
+      if (i > 10) throw new Error('did not converge');
+    }
+    expect((await w.left()).tickets).toEqual([after]);
+    const rows = await w.t.run((ctx) => ctx.db.query('supportInbound').collect());
+    expect(rows.map((r) => r.emailId)).toEqual(['em_later']);
+  });
+
+  test("a conversation another press marked keeps that press's time: a later press never stamps it again", async () => {
+    const w = await world();
+    const earlier = NOW - 30 * 60 * 1000;
+    const marked = await w.emailed({ erasingAt: earlier });
+    const pressed = await w.emailed();
+    await w.admin.as.mutation(api.supportErase.erase, { ticketId: pressed });
+    const [a, b] = await w.t.run(async (ctx) => [
+      await ctx.db.get(marked),
+      await ctx.db.get(pressed),
+    ]);
+    expect(a?.erasingAt).toBe(earlier);
+    expect(b?.erasingAt).toBeGreaterThan(earlier);
+    // And a pass that reaches it, after the press, leaves the earlier time too.
+    await w.t.run((ctx) =>
+      ctx.db.insert('supportMessages', {
+        ticketId: pressed,
+        kind: 'note',
+        body: 'x',
+        createdAt: NOW,
+      }),
+    );
+    const set = eraseSetOf(b as Doc<'supportTickets'>, b?.erasingAt as number);
+    await w.t.run((ctx) => eraseSetPass(ctx, set, 1));
+    expect((await w.t.run((ctx) => ctx.db.get(marked)))?.erasingAt).toBe(earlier);
+  });
+
   test('every staff write and undo on a conversation still being erased is refused in its own words, coded', async () => {
     const w = await world();
     const id = await w.ticket();
