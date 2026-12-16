@@ -939,6 +939,8 @@ export interface EraseDoors {
   readonly doors: readonly ((n: number) => Promise<Doc<'supportTickets'>[]>)[];
   /** The addresses whose ledger rows go once every door is empty (`inboundFromAddress`). */
   readonly addresses: readonly string[];
+  /** Only ledger rows received at or before this (an admin's Erase: what existed at its press). */
+  readonly through?: number;
   /**
    * Called on each ticket as a door hands it over, before its erase (B06: an Erase pressed in the
    * console marks it and leaves its Inbox item first, `lib/supportErase`).
@@ -956,7 +958,7 @@ export interface EraseDoors {
 export async function erasePass(
   ctx: MutationCtx,
   erase: TicketErase,
-  { doors, addresses, reached }: EraseDoors,
+  { doors, addresses, through, reached }: EraseDoors,
 ): Promise<{ deleted: number; more: boolean }> {
   let more = false;
   pass: for (const next of doors) {
@@ -986,7 +988,7 @@ export async function erasePass(
         break;
       }
       const rows = await erase.budget.take('small', l + 1, (n) =>
-        inboundFromAddress(ctx, address, n),
+        inboundFromAddress(ctx, address, n, through),
       );
       for (const row of rows.slice(0, l)) {
         erase.budget.touch('small');

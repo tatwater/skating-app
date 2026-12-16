@@ -220,7 +220,10 @@ describe('an admin’s Erase of a support conversation', () => {
     expect(pressed).toMatchObject({ open: 1, waiting: 1, openItems: 1, waitingItems: 1 });
     expect(pressed.members).toEqual([other]);
     expect(pressed.tickets).toEqual([id, other]);
-    expect(await w.t.run((ctx) => ctx.db.get(id))).toMatchObject({ erasing: true });
+    // Marked with the press's time, the audit row's.
+    const marked = await w.t.run((ctx) => ctx.db.get(id));
+    const audit = await w.t.run((ctx) => ctx.db.get(answered.actionId));
+    expect(marked?.erasingAt).toBe(audit?.createdAt);
     // The item is gone; a reply or a resolve mid-erase is refused and files nothing again.
     expect((await w.admin.as.query(api.inbox.item, { ref: `ticket:${id}` })).item).toBeNull();
     expect(
@@ -229,10 +232,10 @@ describe('an admin’s Erase of a support conversation', () => {
     expect(await refusal(w.admin.as.mutation(api.support.resolve, { ticketId: id }))).toBe(
       TICKET_GONE_REFUSAL,
     );
-    // A second press is refused, coded, before anything is written.
+    // A second press (a stale tab) is refused, coded, before anything is written.
     expect(await refusal(w.admin.as.mutation(api.supportErase.erase, { ticketId: id }))).toEqual({
-      code: 'support_conversation_gone',
-      message: 'This conversation is already gone.',
+      code: 'support_conversation_erasing',
+      message: 'This conversation is being erased.',
     });
     expect(await w.admin.as.query(api.supportErase.scope, { ticketId: id })).toBeNull();
     expect((await w.left()).members).toEqual([other]);
@@ -339,7 +342,7 @@ describe('an admin’s Erase of a support conversation', () => {
     );
     // Nothing was marked by any refusal.
     const marked = await w.t.run(async (ctx) =>
-      (await ctx.db.query('supportTickets').collect()).filter((r) => r.erasing),
+      (await ctx.db.query('supportTickets').collect()).filter((r) => r.erasingAt !== undefined),
     );
     expect(marked).toEqual([]);
   });
@@ -394,7 +397,7 @@ describe('an admin’s Erase of a support conversation', () => {
     for (let i = 0; i < 3; i++) await w.ledger(PAT, id);
     const ticket = (await w.t.run((ctx) => ctx.db.get(id))) as Doc<'supportTickets'>;
     await w.admin.as.mutation(api.supportErase.erase, { ticketId: id });
-    const set = eraseSetOf(ticket);
+    const set = eraseSetOf(ticket, NOW);
     let passes = 0;
     let deleted = 0;
     for (;;) {
@@ -457,5 +460,71 @@ describe('an admin’s Erase of a support conversation', () => {
       ),
     );
     expect(rows).toHaveLength(2);
+  });
+
+  test('only what existed at the press: mail from the address landing between passes stays', async () => {
+    const w = await world();
+    const a = await w.emailed();
+    // Heavy enough that the erase takes more than one pass.
+    await w.t.run(async (ctx) => {
+      for (let i = 0; i < 60; i++) {
+        await ctx.db.insert('supportMessages', {
+          ticketId: a,
+          kind: 'inbound',
+          body: heavy(MAX_INBOUND_BODY_LENGTH),
+          createdAt: NOW - DAY + i,
+          fromEmail: PAT,
+        });
+      }
+    });
+    await w.ledger(PAT);
+    const ticket = (await w.t.run((ctx) => ctx.db.get(a))) as Doc<'supportTickets'>;
+    await w.admin.as.mutation(api.supportErase.erase, { ticketId: a });
+    const set = eraseSetOf(ticket, NOW);
+    expect(await w.t.run((ctx) => eraseSetPass(ctx, set))).toMatchObject({ more: true });
+    // A minute on, the address writes again: a new conversation and a row set aside at the door.
+    vi.setSystemTime(NOW + 60_000);
+    const later = await w.emailed({ createdAt: NOW + 60_000 });
+    const laterRow = await w.t.run((ctx) =>
+      ctx.db.insert('supportInbound', {
+        emailId: 'em_later',
+        receivedAt: NOW + 60_000,
+        fromEmail: PAT,
+        messageId: '<later@example.test>',
+        outcome: 'dropped',
+        attempts: 1,
+      }),
+    );
+    await w.drain();
+    const after = await w.left();
+    expect(after.tickets).toEqual([later]);
+    expect(after.members).toEqual([later]);
+    expect(after).toMatchObject({ messages: 0, ledger: [PAT], open: 1, waiting: 1 });
+    expect(await w.t.run((ctx) => ctx.db.get(laterRow))).not.toBeNull();
+    expect((await w.t.run((ctx) => ctx.db.get(later)))?.erasingAt).toBeUndefined();
+  });
+
+  test('the ticket pressed always goes, even where its address’s door can’t find it', async () => {
+    const w = await world();
+    // A sender stored in a form the address door doesn't read (not its key form).
+    const odd = await w.emailed({ fromEmail: 'Pat@Example.TEST' });
+    const plain = await w.emailed();
+    await w.answer(odd, 1, 55);
+    expect(await w.admin.as.query(api.supportErase.scope, { ticketId: odd })).toEqual({
+      conversations: 2,
+      capped: false,
+    });
+    await w.admin.as.mutation(api.supportErase.erase, { ticketId: odd });
+    expect((await w.left()).members).toEqual([]);
+    await w.drain();
+    expect(await w.left()).toMatchObject({
+      tickets: [],
+      messages: 0,
+      files: 0,
+      totals: { bytes: 0, count: 0 },
+      open: 0,
+      waiting: 0,
+    });
+    expect(plain).toBeDefined();
   });
 });

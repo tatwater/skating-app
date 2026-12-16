@@ -94,6 +94,7 @@ import { trustClassFor } from './lib/reputation';
 import { readRoots, readTenure, tenureCappedOf } from './lib/staffTenure';
 import { startOfCurrentState } from './lib/stateSince';
 import { readTermsSet } from './lib/statusTerms';
+import { isErasing } from './lib/supportLookups';
 import { type UndoState, undoStates } from './lib/undo';
 import { stands, undoneBy } from './lib/undoChains';
 
@@ -1199,7 +1200,7 @@ export const person = query({
       appealsCapped = tickets.capped;
       appeals = tickets.rows
         // One an admin is erasing (B06) is gone from here as from the Inbox.
-        .filter((t) => t.category === 'account' && t.status !== 'resolved' && t.erasing !== true)
+        .filter((t) => t.category === 'account' && t.status !== 'resolved' && !isErasing(t))
         .map((t) => ({ ticketId: t._id, status: t.status, createdAt: t.createdAt, body: t.body }))
         .reverse();
     }

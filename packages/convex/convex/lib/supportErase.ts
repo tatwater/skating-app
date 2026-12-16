@@ -5,18 +5,26 @@
  * ({@link markErasing}), and one pass of its erase ({@link eraseSetPass}), which goes through the one
  * shared erase (`lib/supportThread.erasePass` → `eraseTicket`).
  *
- * **Marked first.** A ticket being erased carries `erasing` from the press on: the Inbox reads it as
- * no row (`lib/inboxItems.factsOf`), so its item is left in the press and nothing files it again —
- * no reply, note, resolve or reopen reaches it (each asks its item first), and the repair leaves it
- * out — and People's Appeals lane and a person's record leave it out too. The erase then runs in
- * passes, each deleting what fits and scheduling the next.
+ * **Marked first.** A ticket being erased carries `erasingAt` (the press's time) from the press on:
+ * the Inbox reads it as no row (`lib/inboxItems.factsOf`), so its item is left in the press and
+ * nothing files it again; a staff write on it is refused, coded (`support_conversation_erasing`); an
+ * email aimed at it is filed as one aimed at a ticket no longer here (`lib/supportInbound`); and
+ * People's Appeals lane and a person's record leave it out. The erase then runs in passes, each
+ * deleting what fits and scheduling the next. A press whose passes stopped part-way (a pass that
+ * kept failing, a deploy that changed its arguments) is finished by the daily support clear
+ * (`supportClear`), which reads every ticket still marked a while after its press.
+ *
+ * **Only what existed at the press.** The set carries the press's time: the address's tickets
+ * created after it and its ledger rows received after it are never touched — a new email from the
+ * address opens an ordinary ticket. And the set carries the ticket pressed, which every pass reaches
+ * first, so it goes even where its address's door can't find it.
  */
 
 import type { Doc, Id } from '../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../_generated/server';
 import { inboxBatch, leaveMember, ticketSource } from './inboxItems';
 import { ReadBudget, ROW_MAX } from './readBudget';
-import { ticketOrigin, ticketsFromEmail } from './supportLookups';
+import { isErasing, ticketOrigin, ticketsFromEmail } from './supportLookups';
 import { erasePass, ticketErase } from './supportThread';
 
 /**
@@ -26,19 +34,26 @@ import { erasePass, ticketErase } from './supportThread';
  *   address's ledger rows that never became a ticket (the address door the account erase uses);
  * - an **app** ticket: that ticket only.
  *
+ * Either way, only what existed at the press (`at`), and always the ticket pressed (`ticketId`).
  * The other reading (each press erases the one conversation it was pressed on, emailed or not) is
- * this function answering `{ ticketId }` for both.
+ * this function answering `kind: 'ticket'` for both.
  */
 export type EraseSet =
-  | { readonly kind: 'ticket'; readonly ticketId: Id<'supportTickets'> }
-  | { readonly kind: 'address'; readonly address: string };
+  | { readonly kind: 'ticket'; readonly ticketId: Id<'supportTickets'>; readonly at: number }
+  | {
+      readonly kind: 'address';
+      readonly address: string;
+      readonly ticketId: Id<'supportTickets'>;
+      readonly at: number;
+    };
 
 export function eraseSetOf(
   ticket: Pick<Doc<'supportTickets'>, '_id' | 'origin' | 'fromEmail'>,
+  at: number,
 ): EraseSet {
   return ticketOrigin(ticket) === 'email' && ticket.fromEmail !== undefined
-    ? { kind: 'address', address: ticket.fromEmail }
-    : { kind: 'ticket', ticketId: ticket._id };
+    ? { kind: 'address', address: ticket.fromEmail, ticketId: ticket._id, at }
+    : { kind: 'ticket', ticketId: ticket._id, at };
 }
 
 /**
@@ -51,16 +66,27 @@ export const ERASE_AHEAD = 50;
 /** Rows one pass deletes at most (messages, ledger rows and tickets), as the account erase's stage. */
 export const ERASE_ROWS = 200;
 
-/** The set's tickets the press and each pass reach first: {@link ERASE_AHEAD} and one more. */
+/**
+ * The set's tickets the press and each pass reach first: the one pressed, then the address's first
+ * {@link ERASE_AHEAD} and one more that existed at the press — each once.
+ */
 async function aheadOf(ctx: QueryCtx, set: EraseSet): Promise<Doc<'supportTickets'>[]> {
-  const budget = new ReadBudget((ERASE_AHEAD + 1) * ROW_MAX.supportTicket);
-  if (set.kind === 'ticket') {
-    const ticket = await budget.measured('supportTicket', () => ctx.db.get(set.ticketId));
-    return ticket ? [ticket] : [];
-  }
-  return budget.takeWeighed('supportTicket', ERASE_AHEAD + 1, (n) =>
-    ticketsFromEmail(ctx, set.address, { limit: n }),
+  const budget = new ReadBudget((ERASE_AHEAD + 2) * ROW_MAX.supportTicket);
+  const pressed = await budget.measured('supportTicket', () => ctx.db.get(set.ticketId));
+  const own = pressed ? [pressed] : [];
+  if (set.kind === 'ticket') return own;
+  const door = await budget.takeWeighed('supportTicket', ERASE_AHEAD + 1, (n) =>
+    ticketsFromEmail(ctx, set.address, { limit: n, through: set.at }),
   );
+  return [...own, ...door.filter((t) => t._id !== set.ticketId)];
+}
+
+/** How many conversations a set's tickets ahead make (`capped`: more than {@link ERASE_AHEAD}). */
+function countOf(tickets: readonly Doc<'supportTickets'>[]) {
+  return {
+    conversations: Math.min(tickets.length, ERASE_AHEAD),
+    capped: tickets.length > ERASE_AHEAD,
+  };
 }
 
 /** How many conversations the set holds now (`capped`: more than {@link ERASE_AHEAD}). */
@@ -68,53 +94,43 @@ export async function eraseCountOf(
   ctx: QueryCtx,
   set: EraseSet,
 ): Promise<{ conversations: number; capped: boolean }> {
-  const tickets = await aheadOf(ctx, set);
-  return {
-    conversations: Math.min(tickets.length, ERASE_AHEAD),
-    capped: tickets.length > ERASE_AHEAD,
-  };
+  return countOf(await aheadOf(ctx, set));
 }
 
 /**
- * One ticket marked as being erased, and its Inbox item left: gone from every list from here on.
- * `false` when it was marked already (a second press, a retry, a pass after the press).
+ * One ticket marked as being erased at the press's time, and its Inbox item left: gone from every
+ * list from here on. A ticket already marked (a retry, a pass after the press, another press's) is
+ * left as it is.
  */
-async function markOne(ctx: MutationCtx, ticket: Doc<'supportTickets'>): Promise<boolean> {
-  if (ticket.erasing === true) return false;
-  await ctx.db.patch(ticket._id, { erasing: true });
+async function markOne(ctx: MutationCtx, ticket: Doc<'supportTickets'>, at: number): Promise<void> {
+  if (isErasing(ticket)) return;
+  await ctx.db.patch(ticket._id, { erasingAt: at });
   await leaveMember(ctx, ticketSource(ticket._id));
-  return true;
 }
 
 /**
- * **The set's first {@link ERASE_AHEAD} tickets marked, and their Inbox items left** — by the press,
- * and again by each pass, so the marked window stays ahead of the erase (each pass erases from the
- * front), and the ticket `pressed` on wherever it falls. Returns the count the press answers with.
- * One Inbox batch: each item refreshed once.
+ * **The set's tickets ahead marked, and their Inbox items left** — the one pressed and the address's
+ * first {@link ERASE_AHEAD} — by the press, and again by each pass, so the marked window stays ahead
+ * of the erase (each pass erases from the front). Returns the count the press answers with. One
+ * Inbox batch: each item refreshed once.
  */
 export async function markErasing(
   ctx: MutationCtx,
   set: EraseSet,
-  pressed?: Doc<'supportTickets'>,
 ): Promise<{ conversations: number; capped: boolean }> {
   const tickets = await aheadOf(ctx, set);
   await inboxBatch(ctx, async () => {
-    for (const ticket of tickets.slice(0, ERASE_AHEAD)) await markOne(ctx, ticket);
-    // The one pressed, wherever it falls in its address's conversations (re-read: marked above?).
-    const own = pressed && (await ctx.db.get(pressed._id));
-    if (own) await markOne(ctx, own);
+    // The one pressed comes first, so it is marked whatever the window holds.
+    for (const ticket of tickets.slice(0, ERASE_AHEAD + 1)) await markOne(ctx, ticket, set.at);
   });
-  return {
-    conversations: Math.min(tickets.length, ERASE_AHEAD),
-    capped: tickets.length > ERASE_AHEAD,
-  };
+  return countOf(tickets);
 }
 
 /**
  * **One pass of a press's erase**: the set's tickets ahead marked ({@link markErasing}), then the
- * shared erase over the set's doors — the one ticket, or the address's tickets and then its ledger
- * rows — each ticket marked as it is reached too (a ticket past the window, or one emailed in since
- * the press). `more` while anything is left; the caller schedules the next pass.
+ * shared erase over the set's doors — the one pressed, then (for an address) the address's tickets
+ * that existed at the press and its ledger rows received by then — each ticket marked as it is
+ * reached too (one past the window). `more` while anything is left; the caller schedules the next.
  */
 export async function eraseSetPass(
   ctx: MutationCtx,
@@ -123,25 +139,18 @@ export async function eraseSetPass(
   now: number = Date.now(),
 ): Promise<{ deleted: number; more: boolean }> {
   await markErasing(ctx, set);
-  const reached = async (ticket: Doc<'supportTickets'>) => {
-    await markOne(ctx, ticket);
+  const reached = (ticket: Doc<'supportTickets'>) => markOne(ctx, ticket, set.at);
+  const pressed = async () => {
+    const ticket = await ctx.db.get(set.ticketId);
+    return ticket ? [ticket] : [];
   };
   if (set.kind === 'ticket') {
-    const { ticketId } = set;
-    return erasePass(ctx, ticketErase(size, now), {
-      doors: [
-        async () => {
-          const ticket = await ctx.db.get(ticketId);
-          return ticket ? [ticket] : [];
-        },
-      ],
-      addresses: [],
-      reached,
-    });
+    return erasePass(ctx, ticketErase(size, now), { doors: [pressed], addresses: [], reached });
   }
   return erasePass(ctx, ticketErase(size, now), {
-    doors: [(n) => ticketsFromEmail(ctx, set.address, { limit: n })],
+    doors: [pressed, (n) => ticketsFromEmail(ctx, set.address, { limit: n, through: set.at })],
     addresses: [set.address],
+    through: set.at,
     reached,
   });
 }

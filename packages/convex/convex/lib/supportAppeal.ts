@@ -17,7 +17,7 @@ import { isSuspendedNow } from '@skating/core';
 import type { Doc, Id } from '../_generated/dataModel';
 import type { QueryCtx } from '../_generated/server';
 import { accountForEmail } from './supportAccountMatch';
-import { type ProfileTake, ticketOrigin } from './supportLookups';
+import { isErasing, type ProfileTake, ticketOrigin } from './supportLookups';
 
 type Reader = Pick<QueryCtx, 'db'>;
 
@@ -58,11 +58,11 @@ export function standingHoldsAppeal(
 export function mayBeAppeal(
   ticket: Pick<
     Doc<'supportTickets'>,
-    'origin' | 'category' | 'userId' | 'fromEmail' | 'emailAuth' | 'erasing'
+    'origin' | 'category' | 'userId' | 'fromEmail' | 'emailAuth' | 'erasingAt'
   >,
 ): boolean {
   // One an admin is erasing is no appeal: it leaves the lane with its Inbox item, and nothing holds it.
-  if (ticket.erasing === true) return false;
+  if (isErasing(ticket)) return false;
   if (ticketOrigin(ticket) === 'email') {
     return ticket.emailAuth === 'pass' && ticket.fromEmail !== undefined;
   }

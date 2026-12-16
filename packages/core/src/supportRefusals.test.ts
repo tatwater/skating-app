@@ -45,6 +45,15 @@ describe('what the console’s support writes say when they refuse (B06, answers
     );
   });
 
+  it('says an erase already gone and one still running apart', () => {
+    expect(SUPPORT_STAFF_REFUSAL_MESSAGES.support_conversation_gone).toBe(
+      'This conversation is already gone.',
+    );
+    expect(SUPPORT_STAFF_REFUSAL_MESSAGES.support_conversation_erasing).toBe(
+      'This conversation is being erased.',
+    );
+  });
+
   it('says the own-address refusal in its own words, never “You filed this”', () => {
     expect(SUPPORT_STAFF_REFUSAL_MESSAGES.support_own_address).toBe(
       'This came from your own email address, so another staff member handles it.',

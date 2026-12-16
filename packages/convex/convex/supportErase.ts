@@ -9,12 +9,14 @@
  *   admin filed or emailed from their own address), marks what it takes as being erased and leaves
  *   its Inbox items — so it is gone from every list in that same write, and nothing answers it
  *   mid-erase — writes its audit row (no content: the verb's default reason and how many), and
- *   schedules the first pass. Refused, coded, to a staffer who isn't an admin and on a conversation
- *   already gone or going. Its undo refuses ("An erased conversation can't be brought back.").
+ *   schedules the first pass. Refused, coded, to a staffer who isn't an admin, on a conversation
+ *   already gone, and on one an earlier press is still erasing (a stale tab: "This conversation is
+ *   being erased."). Its undo refuses ("An erased conversation can't be brought back.").
  * - **The passes** (`chain`) erase through the one shared erase (`lib/supportThread.erasePass`), each
  *   deleting what fits and scheduling the next until nothing is left. A pass re-run after a conflict
  *   repeats nothing: it starts again at the first row left, and every Inbox leave is a no-op the
- *   second time, so `open:support` and `waiting:support` move once.
+ *   second time, so `open:support` and `waiting:support` move once. A chain that stops part-way is
+ *   finished by the daily support clear (`supportClear`), from the marks it left.
  * - **The count** (`scope`) is what the confirm says before the press: how many conversations.
  */
 
@@ -33,12 +35,18 @@ import {
   eraseSetPass,
   markErasing,
 } from './lib/supportErase';
+import { isErasing } from './lib/supportLookups';
 import { assertNotOwnAddress, SUPPORT_REASONS, staffRefusal } from './lib/supportThread';
 
 /** A press's set, as a pass carries it. */
 const eraseSet = v.union(
-  v.object({ kind: v.literal('ticket'), ticketId: v.id('supportTickets') }),
-  v.object({ kind: v.literal('address'), address: v.string() }),
+  v.object({ kind: v.literal('ticket'), ticketId: v.id('supportTickets'), at: v.number() }),
+  v.object({
+    kind: v.literal('address'),
+    address: v.string(),
+    ticketId: v.id('supportTickets'),
+    at: v.number(),
+  }),
 );
 
 /** How many conversations one press takes: at most `ERASE_AHEAD` counted, `capped` past that. */
@@ -61,8 +69,8 @@ export const scope = query({
     const viewer = await requireCapability(ctx, 'inbox.support.read');
     if (!hasCapability(viewer, 'inbox.support.erase')) return null;
     const ticket = await ctx.db.get(ticketId);
-    if (ticket === null || ticket.erasing === true) return null;
-    return eraseCountOf(ctx, eraseSetOf(ticket));
+    if (ticket === null || isErasing(ticket)) return null;
+    return eraseCountOf(ctx, eraseSetOf(ticket, Date.now()));
   },
 });
 
@@ -75,16 +83,17 @@ export const erase = mutation({
       throw staffRefusal('support_erase_admin_only');
     const now = Date.now();
     const ticket = await ctx.db.get(ticketId);
-    if (ticket === null || ticket.erasing === true) throw staffRefusal('support_conversation_gone');
+    if (ticket === null) throw staffRefusal('support_conversation_gone');
+    if (isErasing(ticket)) throw staffRefusal('support_conversation_erasing');
     // The Inbox's one rule, as the item's `can.erase` asks it (a ticket the backfill hasn't reached
     // is filed first, so it gets that answer too).
     const item = await itemToDecide(ctx, ticketSource(ticketId), { now });
     if (item === null) throw staffRefusal('support_conversation_gone');
     await assertInboxVerb(ctx, actor, item, 'erase');
     assertNotOwnAddress(actor, ticket);
-    const set: EraseSet = eraseSetOf(ticket);
+    const set: EraseSet = eraseSetOf(ticket, now);
     // Out of every list first, in this write: no one answers it while its passes run.
-    const taken = await markErasing(ctx, set, ticket);
+    const taken = await markErasing(ctx, set);
     const actionId = await writeAudit(ctx, {
       actorId: actor._id,
       action: 'erase_support_conversation',

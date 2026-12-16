@@ -5021,11 +5021,12 @@ export default defineSchema({
     // above ignore it; the list row reads this to say the reply bounced (`lib/supportWaiting`).
     // Absent: none. No index: read only on a row already read.
     lastBounceAt: v.optional(v.number()),
-    // An admin pressed Erase on it (B06, `supportErase`): its erase is running in passes. Gone from
-    // the Inbox (its item left in the press), from People's Appeals and a person's record, and no
-    // write reaches it, until the pass that deletes it. Absent on every other ticket. No index:
-    // read only on a row already read.
-    erasing: v.optional(v.literal(true)),
+    // When an admin pressed Erase on it (B06, `supportErase`): its erase is running in passes. Gone
+    // from the Inbox (its item left in the press), from People's Appeals and a person's record; no
+    // staff write and no email reaches it (`lib/supportLookups.isErasing`), until the pass that
+    // deletes it. A press whose passes stopped part-way is finished by the daily support clear
+    // (`supportClear`, through `by_erasing_at`). Absent on every other ticket.
+    erasingAt: v.optional(v.number()),
   })
     .index('by_status', ['status'])
     // The People page's Appeals open lane: a status's account tickets only (`lib/peopleFigures`).
@@ -5044,7 +5045,10 @@ export default defineSchema({
     // The Appeals lane's emailed candidates (D438): a status's emailed tickets whose sender check
     // passed. `origin` and `emailAuth` are optional, so this is not sparse either — read only with
     // `eq` on all three, through `lib/supportLookups.emailedPassedByStatus`.
-    .index('by_status_origin_auth', ['status', 'origin', 'emailAuth']),
+    .index('by_status_origin_auth', ['status', 'origin', 'emailAuth'])
+    // The erases a press left part-way (B06): `erasingAt` is optional, so this is not sparse — read
+    // only with a lower bound (`gte(0)`) and an upper one (`supportClear`'s stray pass), never bare.
+    .index('by_erasing_at', ['erasingAt']),
 
   /**
    * **A staffer's note or email reply on a support ticket** (B01-5f, D284), **or an answer the person

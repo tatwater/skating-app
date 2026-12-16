@@ -43,6 +43,7 @@ import { flagSubject, subjectOfTarget } from './flagSubject';
 import { flagBodyId, OPEN_FLAG_STATUSES } from './openFlags';
 import { ROW_MAX, type RowKind } from './readBudget';
 import { requestKeyOf } from './requestDecisions';
+import { isErasing } from './supportLookups';
 import { waitsOnStaff } from './supportWaiting';
 
 // ── Sources ────────────────────────────────────────────────────────────────────────────────────
@@ -371,7 +372,7 @@ export async function factsOf(
       const t = await reads.get('supportTicket', source.id);
       // A ticket an admin is erasing (B06, `supportErase`) is no Inbox row: every filing path,
       // the repair's included, leaves it out, so nothing files it again mid-erase.
-      return t && t.erasing !== true ? ticketFacts(t) : null;
+      return t && !isErasing(t) ? ticketFacts(t) : null;
     }
   }
 }

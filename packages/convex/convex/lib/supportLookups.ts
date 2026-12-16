@@ -58,23 +58,34 @@ export async function ticketByThreadToken(
 }
 
 /**
+ * Whether an admin's Erase is running on this ticket (B06, `supportErase`): it takes nothing more —
+ * no staff write, no email (read as a ticket no longer here) — until its passes delete it.
+ */
+export function isErasing(ticket: Pick<Doc<'supportTickets'>, 'erasingAt'>): boolean {
+  return ticket.erasingAt !== undefined;
+}
+
+/**
  * The emailed tickets from one address (`by_from_email_created`), at most `limit`, oldest first
  * unless `order` says otherwise; only those created at or after `since` when it is given (the
- * per-sender cap). The address is compared in `emailKeyOf` form; an empty one reads nothing.
+ * per-sender cap), and at or before `through` when it is given (an Erase's press: what existed then).
+ * The address is compared in `emailKeyOf` form; an empty one reads nothing.
  */
 export async function ticketsFromEmail(
   ctx: Reader,
   fromEmail: string,
-  opts: { limit: number; since?: number; order?: 'asc' | 'desc' },
+  opts: { limit: number; since?: number; through?: number; order?: 'asc' | 'desc' },
 ): Promise<Doc<'supportTickets'>[]> {
   const key = addressKey(fromEmail);
   if (key === null || opts.limit <= 0) return [];
-  const { since } = opts;
+  const { since, through } = opts;
   return ctx.db
     .query('supportTickets')
-    .withIndex('by_from_email_created', (q) =>
-      since === undefined ? q.eq('fromEmail', key) : q.eq('fromEmail', key).gte('createdAt', since),
-    )
+    .withIndex('by_from_email_created', (q) => {
+      const from = q.eq('fromEmail', key);
+      const lower = since === undefined ? from : from.gte('createdAt', since);
+      return through === undefined ? lower : lower.lte('createdAt', through);
+    })
     .order(opts.order ?? 'asc')
     .take(opts.limit);
 }
@@ -260,19 +271,25 @@ export async function inboundWithTokenSince(
 /**
  * The ledger's rows from one sender, every one (`by_from_received`, `eq` on the address only), at
  * most `limit`, oldest first — for erasing the address's whole record when the account it belongs
- * to is deleted. An empty address reads nothing: `fromEmail` is optional, so the index is not
- * sparse, and a bare range would match every row with no sender.
+ * to is deleted, or an admin's Erase takes it (only those received at or before `through`, the
+ * press). An empty address reads nothing: `fromEmail` is optional, so the index is not sparse, and a
+ * bare range would match every row with no sender.
  */
 export async function inboundFromAddress(
   ctx: Reader,
   fromEmail: string,
   limit: number,
+  through?: number,
 ): Promise<Doc<'supportInbound'>[]> {
   const key = addressKey(fromEmail);
   if (key === null || limit <= 0) return [];
   return ctx.db
     .query('supportInbound')
-    .withIndex('by_from_received', (q) => q.eq('fromEmail', key))
+    .withIndex('by_from_received', (q) =>
+      through === undefined
+        ? q.eq('fromEmail', key)
+        : q.eq('fromEmail', key).lte('receivedAt', through),
+    )
     .take(limit);
 }
 

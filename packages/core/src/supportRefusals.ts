@@ -51,7 +51,9 @@ export const SUPPORT_REFUSAL_MESSAGES: Readonly<Record<SupportRefusalCode, strin
  *   gone (B06-6).
  * - `support_erase_admin_only` — an Erase asked by a staff member who isn't an admin
  *   (`inbox.support.erase`): erasing a conversation for good is an admin's.
- * - `support_conversation_gone` — an Erase of a conversation already erased, or being erased.
+ * - `support_conversation_gone` — an Erase of a conversation already erased.
+ * - `support_conversation_erasing` — an Erase, or any staff write, on a conversation an earlier Erase
+ *   is still erasing (a stale tab): its passes finish it, and nothing more is written to it.
  */
 export const SUPPORT_STAFF_REFUSAL_CODES = [
   'support_own_address',
@@ -61,6 +63,7 @@ export const SUPPORT_STAFF_REFUSAL_CODES = [
   'support_ticket_gone',
   'support_erase_admin_only',
   'support_conversation_gone',
+  'support_conversation_erasing',
 ] as const;
 export type SupportStaffRefusalCode = (typeof SUPPORT_STAFF_REFUSAL_CODES)[number];
 
@@ -91,4 +94,5 @@ export const SUPPORT_STAFF_REFUSAL_MESSAGES: Readonly<Record<SupportStaffRefusal
   support_ticket_gone: 'This ticket no longer exists.',
   support_erase_admin_only: 'Only admins can erase a conversation.',
   support_conversation_gone: 'This conversation is already gone.',
+  support_conversation_erasing: 'This conversation is being erased.',
 };
