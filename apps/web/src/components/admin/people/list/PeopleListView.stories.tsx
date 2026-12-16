@@ -15,6 +15,7 @@ import {
 import { resetScrollMemory } from './PeopleList';
 import { PeopleBoard } from './peopleBoard';
 import {
+  DANA,
   JAMIE,
   KATE,
   LANES,
@@ -196,6 +197,29 @@ export const Capped: Story = {
     await expect(
       within(canvasElement).getByRole('option', { name: /Rob Tremblay/ }),
     ).toHaveTextContent('1+ open flags on their content');
+  },
+};
+
+/**
+ * Appeals open with both doors: Rob filed his in the app; Dana's came by email from her account's
+ * address with a passed sender check, so her row is marked and says where it came from.
+ */
+export const AppealsByEmail: Story = {
+  args: {
+    initialQuery: { lane: 'appeals', q: '' },
+    initialSelected: DANA.userId,
+    list: { status: 'done', rows: [ROB, DANA], reasons: [], pending: [] },
+  },
+  play: async ({ canvasElement }) => {
+    const page = within(canvasElement);
+    const dana = must(page.getByRole('option', { name: /Dana Roy/ }));
+    await expect(slot(dana, 'people-row-chips')).toHaveTextContent(/Banned\s*By email/i);
+    await expect(slot(dana, 'people-row-sub')).toHaveTextContent(
+      '1 appeal · Emailed from this account’s address',
+    );
+    const rob = must(page.getByRole('option', { name: /Rob Tremblay/ }));
+    await expect(slot(rob, 'people-row-chips')).not.toHaveTextContent(/By email/i);
+    await expect(slot(rob, 'people-row-sub')).not.toHaveTextContent('Emailed');
   },
 };
 

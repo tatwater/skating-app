@@ -101,6 +101,25 @@ export async function profilesByEmailKey(
   );
 }
 
+/**
+ * **A status's emailed tickets whose sender check passed** (`by_status_origin_auth`, D438), oldest
+ * first, at most `limit`: the only emailed tickets that can be appeals, read with `eq` on all three
+ * fields (none of `origin` and `emailAuth` is on an app ticket, so a bare range would read them all).
+ */
+export async function emailedPassedByStatus(
+  ctx: Reader,
+  status: Doc<'supportTickets'>['status'],
+  limit: number,
+): Promise<Doc<'supportTickets'>[]> {
+  if (limit <= 0) return [];
+  return ctx.db
+    .query('supportTickets')
+    .withIndex('by_status_origin_auth', (q) =>
+      q.eq('status', status).eq('origin', 'email').eq('emailAuth', 'pass'),
+    )
+    .take(limit);
+}
+
 /** How a lookup's `take` is made: given its count and the read itself. */
 export type Take<D> = (n: number, read: (n: number) => Promise<D[]>) => Promise<D[]>;
 /** How a lookup's `take` of profiles is made. */

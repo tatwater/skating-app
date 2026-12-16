@@ -5030,7 +5030,11 @@ export default defineSchema({
     // `undefined`. Read only with `eq` on a concrete value, through `lib/supportLookups`
     // (`ticketByThreadToken`, `ticketsFromEmail`), never a bare range.
     .index('by_thread_token', ['threadToken'])
-    .index('by_from_email_created', ['fromEmail', 'createdAt']),
+    .index('by_from_email_created', ['fromEmail', 'createdAt'])
+    // The Appeals lane's emailed candidates (D438): a status's emailed tickets whose sender check
+    // passed. `origin` and `emailAuth` are optional, so this is not sparse either — read only with
+    // `eq` on all three, through `lib/supportLookups.emailedPassedByStatus`.
+    .index('by_status_origin_auth', ['status', 'origin', 'emailAuth']),
 
   /**
    * **A staffer's note or email reply on a support ticket** (B01-5f, D284), **or an answer the person

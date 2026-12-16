@@ -239,7 +239,13 @@ export function rowChips(row: PersonListRow): RowChip[] {
   if (row.trustClass !== null) {
     chips.push({ label: TRUST_CLASS_LABELS[row.trustClass], tone: 'default' });
   }
+  if (emailedAppeal(row)) chips.push({ label: CHIP_WORDS.byEmail, tone: 'default' });
   return chips;
+}
+
+/** Whether an appeal waiting about them came by email from the account's address (D438). */
+function emailedAppeal(row: PersonListRow): boolean {
+  return (row.appealsByEmail ?? 0) > 0;
 }
 
 function subLine(
@@ -282,6 +288,7 @@ function subLine(
   if (flags !== null) parts.push(flags);
   if (row.appeals !== null && row.appeals > 0) {
     parts.push(SUB_WORDS.appeals(row.appeals, facts.appealsFloor));
+    if (emailedAppeal(row)) parts.push(SUB_WORDS.emailedFromAddress);
   }
   if (parts.length === 0) return null;
   const line = parts.join(' · ');

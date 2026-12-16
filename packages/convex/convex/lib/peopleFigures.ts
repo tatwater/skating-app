@@ -24,7 +24,9 @@ import {
   readPending,
   type StoredCountKey,
 } from './peopleRows';
-import { ROW_MAX, requestBudget } from './readBudget';
+import { DOC_MAX, ReadBudget, ROW_MAX, requestBudget } from './readBudget';
+import { APPEAL_PROFILE_READS, type Appeal, appealOf, mayBeAppeal } from './supportAppeal';
+import { emailedPassedByStatus } from './supportLookups';
 
 const DAY_MS = 86_400_000;
 
@@ -169,58 +171,142 @@ export function readOpenFlagQueue(ctx: QueryCtx) {
   return readOpenFlags(ctx, LANE_COUNT_CAP);
 }
 
-/** Account tickets read per waiting status for the Appeals open lane, at most (one past it). */
+/**
+ * Candidate tickets read per waiting status and door for the Appeals open lane, at most (one past
+ * it): a status's `account` tickets, and its emailed tickets whose sender check passed.
+ */
 export const APPEALS_CAP = 50;
 
 /**
- * The account tickets still waiting — the Appeals open lane's queue — each status read through its
- * own index range to {@link APPEALS_CAP} and one past it, so the lane never reads the whole support
- * queue's bodies. PII (D37): callers check `inbox.support.read`.
+ * **What the Appeals lane's queue may spend**, in real bytes: what its two `account` reads were
+ * charged at their worst before email joined the lane, so a request's other reads keep the room they
+ * always had. Tickets and the accounts behind them are read as they weigh; a read whose worst case
+ * would pass this is not made, and the queue says it is `capped`, a floor.
+ */
+export const APPEALS_BYTES = 2 * (APPEALS_CAP + 1) * ROW_MAX.supportTicket;
+
+/** A waiting ticket that is an appeal, with whose it is and how it arrived. */
+export interface WaitingAppeal {
+  ticket: Doc<'supportTickets'>;
+  appeal: Appeal;
+}
+
+/**
+ * **The Appeals lane's membership** (D438): a waiting ticket is in the lane exactly when it is an
+ * appeal by the one definition the July erase's hold also reads (`lib/supportAppeal.appealOf`). This
+ * is the lane's one seam: a lane that listed every waiting `account` ticket, whatever its filer's
+ * standing, and emailed appeals beside them would change only this function — the hold keeps the
+ * definition either way.
+ */
+function laneAppealOf(
+  ctx: QueryCtx,
+  ticket: Doc<'supportTickets'>,
+  now: number,
+  reads: Parameters<typeof appealOf>[3],
+): Promise<Appeal | null> {
+  return appealOf(ctx, ticket, now, reads);
+}
+
+/**
+ * **The appeals still waiting** — the Appeals open lane's queue, its count and its list alike, and the
+ * Overview's *open appeals*. Each waiting status is read by each door through its own index range to
+ * {@link APPEALS_CAP} and one past it (a status's `account` tickets first, as before email; then its
+ * emailed tickets whose sender check passed), so the lane never reads the whole support queue; then
+ * each candidate, oldest first, is asked the one definition of an appeal. Every read is charged to
+ * `budget` as it weighs, within {@link APPEALS_BYTES} of what it held when this began: a read whose
+ * worst case would pass that is not made, and the answer is `capped`, a floor, as a status read to its
+ * cap is. The same reads in the same order, so every caller with the room gets the same answer.
+ * PII (D37): callers check `inbox.support.read`.
  */
 export async function readWaitingAppeals(
   ctx: QueryCtx,
-): Promise<{ tickets: Doc<'supportTickets'>[]; capped: boolean }> {
-  const tickets: Doc<'supportTickets'>[] = [];
+  now: number,
+  budget: ReadBudget,
+): Promise<{ appeals: WaitingAppeal[]; capped: boolean }> {
+  const floor = budget.bytes - APPEALS_BYTES;
+  const room = (bytes: number) => budget.bytes - bytes >= floor;
+  const candidates: Doc<'supportTickets'>[] = [];
   let capped = false;
-  for (const status of ['open', 'in_progress'] as const) {
-    const page = await ctx.db
-      .query('supportTickets')
-      .withIndex('by_status_category', (q) => q.eq('status', status).eq('category', 'account'))
-      .take(APPEALS_CAP + 1);
+  const keep = async (read: (n: number) => Promise<Doc<'supportTickets'>[]>) => {
+    const n = APPEALS_CAP + 1;
+    if (!room(n * ROW_MAX.supportTicket) || !budget.affordsRead('supportTicket', n)) {
+      capped = true;
+      return;
+    }
+    const page = await budget.takeWeighed('supportTicket', n, read);
     capped ||= page.length > APPEALS_CAP;
-    tickets.push(...page.slice(0, APPEALS_CAP));
+    candidates.push(...page.slice(0, APPEALS_CAP));
+  };
+  const statuses = ['open', 'in_progress'] as const;
+  for (const status of statuses) {
+    await keep((n) =>
+      ctx.db
+        .query('supportTickets')
+        .withIndex('by_status_category', (q) => q.eq('status', status).eq('category', 'account'))
+        .take(n),
+    );
   }
-  return { tickets, capped };
+  for (const status of statuses) await keep((n) => emailedPassedByStatus(ctx, status, n));
+  // Oldest first, so a budget that runs short leaves out the newest.
+  candidates.sort((a, b) => a.createdAt - b.createdAt || (a._id < b._id ? -1 : 1));
+  const appeals: WaitingAppeal[] = [];
+  for (const ticket of candidates) {
+    if (!mayBeAppeal(ticket)) continue;
+    // Its worst: an address's two holders (an app ticket's filer is one).
+    if (
+      !room(APPEAL_PROFILE_READS * DOC_MAX) ||
+      !budget.affordsRead('profile', APPEAL_PROFILE_READS)
+    ) {
+      capped = true;
+      break;
+    }
+    const appeal = await laneAppealOf(ctx, ticket, now, {
+      profile: async (id) => (await budget.measured('profile', () => ctx.db.get(id))) ?? null,
+      byEmail: (n, read) => budget.takeWeighed('profile', n, read),
+    });
+    if (appeal !== null) appeals.push({ ticket, appeal });
+  }
+  return { appeals, capped };
 }
 
-/** One person with an appeal open: an account ticket still waiting. */
+/**
+ * The Overview's queue read: its own allowance of {@link APPEALS_BYTES}, apart from the request's
+ * helpers' budget its lanes count with, as the queue was read before it was charged at all.
+ */
+export function appealsBudget(): ReadBudget {
+  return new ReadBudget(APPEALS_BYTES);
+}
+
+/** One person with an appeal open: the appeals still waiting about them, and how many came by email. */
 export interface AppealingPerson {
   userId: Id<'profiles'>;
   appeals: number;
+  /** Of {@link AppealingPerson.appeals}, those emailed from the account's address. */
+  byEmail: number;
   oldestAt: number;
 }
 
 /**
- * Appeals are account tickets still waiting: who filed them, oldest first — the Appeals open lane and
- * the Overview's *open appeals*, which count people, not tickets ({@link laneCounter}), and can only
- * list a ticket with a profile behind it. A floor whenever a status read stopped short (`capped`).
+ * The people with appeals waiting, oldest first — the Appeals open lane and the Overview's *open
+ * appeals*, which count people, not tickets ({@link laneCounter}), and can only list a person with a
+ * row. A floor whenever a read stopped short (`capped`).
  */
 export function appealsFrom(
-  waiting: readonly Doc<'supportTickets'>[],
+  waiting: readonly WaitingAppeal[],
   capped: boolean,
 ): { people: AppealingPerson[]; capped: boolean } {
-  const appeals = waiting.filter((t) => t.category === 'account');
   const byPerson = new Map<string, AppealingPerson>();
-  for (const ticket of appeals) {
-    if (ticket.userId === undefined) continue;
-    const person = byPerson.get(ticket.userId) ?? {
-      userId: ticket.userId,
+  for (const { ticket, appeal } of waiting) {
+    const person = byPerson.get(appeal.userId) ?? {
+      userId: appeal.userId,
       appeals: 0,
+      byEmail: 0,
       oldestAt: ticket.createdAt,
     };
     person.appeals++;
+    if (appeal.door === 'email') person.byEmail++;
     person.oldestAt = Math.min(person.oldestAt, ticket.createdAt);
-    byPerson.set(ticket.userId, person);
+    byPerson.set(appeal.userId, person);
   }
   const people = [...byPerson.values()].sort(
     (a, b) => a.oldestAt - b.oldestAt || (a.userId < b.userId ? -1 : 1),
@@ -303,8 +389,8 @@ export async function peopleCardFigures(
 ) {
   const stored = await readStoredCounts(ctx);
   const flagged = flaggedPeopleFrom(flags.flags, flags.capped);
-  const waiting = readsSupport ? await readWaitingAppeals(ctx) : null;
-  const appealing = waiting === null ? null : appealsFrom(waiting.tickets, waiting.capped);
+  const waiting = readsSupport ? await readWaitingAppeals(ctx, now, appealsBudget()) : null;
+  const appealing = waiting === null ? null : appealsFrom(waiting.appeals, waiting.capped);
   const counts = laneCounter(ctx, now, stored, flagged.people, appealing?.people ?? null);
   const stamp = (lane: LaneCount, capped = false): Count => ({
     count: lane.count,

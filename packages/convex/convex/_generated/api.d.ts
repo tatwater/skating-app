@@ -260,6 +260,7 @@ import type * as lib_statusTerms from "../lib/statusTerms.js";
 import type * as lib_stefanWindow from "../lib/stefanWindow.js";
 import type * as lib_storageBlobs from "../lib/storageBlobs.js";
 import type * as lib_supportAccountMatch from "../lib/supportAccountMatch.js";
+import type * as lib_supportAppeal from "../lib/supportAppeal.js";
 import type * as lib_supportDigest from "../lib/supportDigest.js";
 import type * as lib_supportEmailImages from "../lib/supportEmailImages.js";
 import type * as lib_supportInbound from "../lib/supportInbound.js";
@@ -608,6 +609,7 @@ declare const fullApi: ApiFromModules<{
   "lib/stefanWindow": typeof lib_stefanWindow;
   "lib/storageBlobs": typeof lib_storageBlobs;
   "lib/supportAccountMatch": typeof lib_supportAccountMatch;
+  "lib/supportAppeal": typeof lib_supportAppeal;
   "lib/supportDigest": typeof lib_supportDigest;
   "lib/supportEmailImages": typeof lib_supportEmailImages;
   "lib/supportInbound": typeof lib_supportInbound;

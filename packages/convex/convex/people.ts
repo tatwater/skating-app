@@ -69,7 +69,6 @@ import {
   yes,
 } from './lib/peopleCan';
 import {
-  APPEALS_CAP,
   appealsFrom,
   flaggedPeopleFrom,
   laneCounter,
@@ -166,7 +165,7 @@ function lanesFor(viewer: Doc<'profiles'>): PeopleLane[] {
 export type PartialReason = 'rows_missing' | 'flags_capped' | 'tickets_capped' | 'count_capped';
 
 /** Every upstream read a People lane can depend on, read once for a request. */
-async function readUpstream(ctx: QueryCtx, viewer: Doc<'profiles'>) {
+async function readUpstream(ctx: QueryCtx, viewer: Doc<'profiles'>, now: number) {
   // The shared helpers' reads, charged ahead to the request's budget: the counts, each open-flag
   // status and each waiting-ticket status read one past their cap.
   const budget = queryBudget(ctx);
@@ -177,13 +176,10 @@ async function readUpstream(ctx: QueryCtx, viewer: Doc<'profiles'>) {
   const queue = await readOpenFlagQueue(ctx);
   const flagged = flaggedPeopleFrom(queue.flags, queue.capped);
   const support = hasCapability(viewer, 'inbox.support.read');
-  if (support) {
-    // `account` tickets, each at a ticket's worst (one kind, app or emailed, since B06-2).
-    budget.reserve('supportTicket', APPEALS_CAP + 1);
-    budget.reserve('supportTicket', APPEALS_CAP + 1);
-  }
-  const waiting = support ? await readWaitingAppeals(ctx) : null;
-  const appeals = waiting === null ? null : appealsFrom(waiting.tickets, waiting.capped);
+  // The appeals' tickets and the accounts behind them, charged as they weigh within the queue's own
+  // allowance (`APPEALS_BYTES`, what its account tickets were reserved at before email joined it).
+  const waiting = support ? await readWaitingAppeals(ctx, now, budget) : null;
+  const appeals = waiting === null ? null : appealsFrom(waiting.appeals, waiting.capped);
   return {
     stored,
     flagged,
@@ -243,7 +239,7 @@ export const lanes = query({
   handler: async (ctx, args) => {
     const viewer = await requireCapability(ctx, 'people.read');
     const now = clock(args.now);
-    const up = await readUpstream(ctx, viewer);
+    const up = await readUpstream(ctx, viewer, now);
     const counts = laneCounter(ctx, now, up.stored, up.flagged.people, up.appeals?.people ?? null);
     const out: Array<{
       lane: PeopleLane;
@@ -298,6 +294,11 @@ export interface PersonListRow {
   /** Appeals still waiting — support's readers only (`null` for a viewer without support). */
   appeals: number | null;
   /**
+   * Of {@link PersonListRow.appeals}, those emailed from the account's address (D438) — the list
+   * marks them, since nothing ties an email to the account but its sender line and a passed check.
+   */
+  appealsByEmail: number | null;
+  /**
    * On the Flagged and Appeals lanes, when their oldest open flag or oldest waiting ticket was filed —
    * the very key those lanes sort by, so the order and the age are one rule. `null` on other lanes.
    */
@@ -324,7 +325,7 @@ function toListRow(
   row: Doc<'peopleRows'>,
   now: number,
   flags: Map<string, { onUser: number; onContent: number }>,
-  appeals: Map<string, number> | null,
+  appeals: Map<string, { appeals: number; byEmail: number }> | null,
   oldest: Map<string, number> | null = null,
 ): PersonListRow {
   const live = row.suspendedUntil > now;
@@ -347,7 +348,8 @@ function toListRow(
     deletedAt: row.deletedAt > 0 ? row.deletedAt : null,
     createdAt: row.createdAt,
     openFlags: flags.get(row.userId) ?? { onUser: 0, onContent: 0 },
-    appeals: appeals === null ? null : (appeals.get(row.userId) ?? 0),
+    appeals: appeals === null ? null : (appeals.get(row.userId)?.appeals ?? 0),
+    appealsByEmail: appeals === null ? null : (appeals.get(row.userId)?.byEmail ?? 0),
     oldestOpenAt: oldest?.get(row.userId) ?? null,
     staff: null,
   };
@@ -629,13 +631,20 @@ export const listPage = query({
         pageStatus: 'SplitRequired',
       };
     };
-    const up = await readUpstream(ctx, viewer);
+    const up = await readUpstream(ctx, viewer, now);
     const { flagged, appeals } = up;
     const flagsBy = new Map(
       flagged.people.map((p) => [p.userId as string, { onUser: p.onUser, onContent: p.onContent }]),
     );
     const appealsBy =
-      appeals === null ? null : new Map(appeals.people.map((p) => [p.userId as string, p.appeals]));
+      appeals === null
+        ? null
+        : new Map(
+            appeals.people.map((p) => [
+              p.userId as string,
+              { appeals: p.appeals, byEmail: p.byEmail },
+            ]),
+          );
     const shape = (rows: Doc<'peopleRows'>[]) =>
       rows.map((r) => toListRow(r, now, flagsBy, appealsBy));
     // What this page may be missing: the lane's own reads (a search reads only the rows), and the
