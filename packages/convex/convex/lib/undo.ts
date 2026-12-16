@@ -185,6 +185,7 @@ export async function undoStates(
     handler: UndoHandler;
     own: boolean;
     profile: boolean;
+    back: boolean;
     cost: WaveCost;
   }[] = [];
   first.forEach((state, index) => {
@@ -198,6 +199,7 @@ export async function undoStates(
         : null;
       const profile = state.profileCheck === true ? PROFILE_CHECK : null;
       const cost = own && profile ? sumCost(own, profile) : (own ?? profile);
+      const back = state.backOnProfile === true;
       if (cost !== null) {
         pending.push({
           index,
@@ -205,19 +207,27 @@ export async function undoStates(
           handler: state.handler,
           own: own !== null,
           profile: profile !== null,
+          back,
           cost,
         });
-      } else out[index] = { state: 'available', needsReason: undoNeedsReason(row) };
+      } else {
+        out[index] = back
+          ? { state: 'unavailable', why: ALREADY_PUT_BACK }
+          : { state: 'available', needsReason: undoNeedsReason(row) };
+      }
     } else out[index] = state;
   });
   const checked = await requestBudget(ctx).waves(
     pending,
     ({ cost }) => cost,
-    async ({ row, handler, own, profile }, share): Promise<UndoState> => {
+    async ({ row, handler, own, profile, back }, share): Promise<UndoState> => {
       const read = undoReader(ctx, share, scope);
+      // The handler's own refusal first, then whether the person is already back: read now, from
+      // the People row's line, or already answered from a rowless person's profile in hand.
       const why =
         (own ? await handler.refusal?.(ctx, row, read, viewer) : null) ??
-        (profile ? await alreadyBackOnProfile(ctx, row, read, handler) : null);
+        (profile ? await alreadyBackOnProfile(ctx, row, read, handler) : null) ??
+        (back ? ALREADY_PUT_BACK : null);
       return why
         ? { state: 'unavailable', why }
         : { state: 'available', needsReason: undoNeedsReason(row) };
@@ -232,10 +242,12 @@ export async function undoStates(
 
 /**
  * A row's undo state up to its refusal check: decided, or its handler, still to check — its own
- * `refusal`, and with `profileCheck`, whether the person is already back, which their People row
- * couldn't settle ({@link withAlreadyBack}).
+ * `refusal`, then whether the person is already back ({@link withAlreadyBack}): with `profileCheck`,
+ * to be read, as their People row couldn't settle it; with `backOnProfile`, already answered yes by
+ * the profile a rowless person's write rule read, and given only once the handler's own refusal has
+ * had its say — so a line reads the same refusal with a People row or without.
  */
-type Standing = UndoState | { handler: UndoHandler; profileCheck?: true };
+type Standing = UndoState | { handler: UndoHandler; profileCheck?: true; backOnProfile?: true };
 /** A person with no People row yet: their write rule waits on their profile; past it, `rest`. */
 interface RowlessPending {
   rowless: Id<'profiles'>;
@@ -261,8 +273,8 @@ function sumCost(a: WaveCost, b: WaveCost): WaveCost {
  * **Whether the person already stands where the undo would put them** (D270, `UndoHandler.
  * alreadyBack`), asked last of the person checks — after the write rule, the viewer's capability and
  * leaving, as on every line, with a People row or without — of what the person rule read: a profile
- * settles it here; a People row settles "still changes something", and otherwise queues the profile
- * read for the page's waves.
+ * settles it here, carried to after the handler's own refusal; a People row settles "still changes
+ * something", and otherwise queues the profile read for the page's waves.
  */
 function withAlreadyBack(
   rest: Standing,
@@ -273,9 +285,7 @@ function withAlreadyBack(
   const back = handler.alreadyBack;
   if (back === undefined || !('handler' in rest)) return rest;
   if ('profile' in facts) {
-    return back.onProfile(facts.profile, row)
-      ? { state: 'unavailable', why: ALREADY_PUT_BACK }
-      : rest;
+    return back.onProfile(facts.profile, row) ? { ...rest, backOnProfile: true } : rest;
   }
   return back.onRow(facts.light, row) === 'profile' ? { ...rest, profileCheck: true } : rest;
 }

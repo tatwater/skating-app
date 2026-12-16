@@ -714,7 +714,7 @@ describe('an undo the person is already back from is neither offered nor run', (
     expect(await facts('set_posting_permission')).toBe('profile');
   });
 
-  test('a person handler with a refusal of its own: the engine asks both, its own first, reserving both', async () => {
+  test('a person handler with a refusal of its own: its own first, then already back, reserving both — with a People row or without', async () => {
     const handler = undoHandlers().ban;
     if (!handler) throw new Error('no ban handler');
     let own: string | null = null;
@@ -726,21 +726,45 @@ describe('an undo the person is already back from is neither offered nor run', (
       return own;
     };
     handler.refusalCost = () => ({ bytes: ROW_MAX.profile, reads: 1, docs: 1 });
+    const OWN = 'Its own reason.';
     try {
-      const { t, target } = await world([
-        { kind: 'ban', by: 'adm' },
-        { kind: 'state', state: 'activeAgain' },
-      ]);
-      const a = t.withIdentity({ subject: 'adm' });
-      const line = async () =>
-        ((await a.query(api.people.history, { userId: target }))?.rows ?? []).find(
-          (r) => r.action === 'ban',
-        )?.undo;
-      // Its own check passes: the person is already back, and the profile says so.
-      expect(await line()).toEqual({ state: 'unavailable', why: ALREADY_PUT_BACK });
-      // Its own check refuses: that refusal, asked first.
-      own = 'Its own reason.';
-      expect(await line()).toEqual({ state: 'unavailable', why: 'Its own reason.' });
+      for (const back of [false, true]) {
+        for (const ownWhy of [null, OWN]) {
+          // Its own refusal's words win whenever it refuses; past it, already back when they are.
+          const why = ownWhy ?? (back ? ALREADY_PUT_BACK : null);
+          for (const dropRow of [false, true]) {
+            const steps: Step[] = [{ kind: 'ban', by: 'adm' }];
+            if (back) steps.push({ kind: 'state', state: 'activeAgain' });
+            if (dropRow) steps.push({ kind: 'state', state: 'dropRow' });
+            const { t, target } = await world(steps);
+            own = ownWhy;
+            const a = t.withIdentity({ subject: 'adm' });
+            const history = (
+              (await a.query(api.people.history, { userId: target }))?.rows ?? []
+            ).find((r) => r.action === 'ban');
+            const toast = await a.query(api.undo.latestOwn, {
+              targetType: 'user',
+              targetId: target,
+            });
+            const ran = await a
+              .mutation(api.undo.run, { actionId: history?.id as never, reason: 'r' })
+              .then(
+                () => null,
+                (e: Error) => e.message,
+              );
+            const label = `back=${back} own=${ownWhy !== null} row=${!dropRow}`;
+            const expected = why
+              ? { state: 'unavailable', why }
+              : { state: 'available', needsReason: false };
+            expect({ label, history: history?.undo }).toEqual({ label, history: expected });
+            expect({ label, toast: toast?.undo }).toEqual({ label, toast: expected });
+            expect({ label, ran }).toEqual({
+              label,
+              ran: why ? expect.stringContaining(why) : null,
+            });
+          }
+        }
+      }
     } finally {
       delete handler.refusal;
       delete handler.refusalCost;
