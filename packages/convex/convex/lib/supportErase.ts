@@ -51,6 +51,11 @@ export type EraseSet =
       readonly address: string;
       readonly ticketId: Id<'supportTickets'>;
       readonly at: number;
+      /**
+       * The press read the whole address and marked every conversation it took ({@link
+       * withinBound}): the passes take only what this press marked, never one they find unmarked.
+       */
+      readonly markedOnly?: true;
     };
 
 type ErasedTicket = Pick<Doc<'supportTickets'>, '_id' | 'origin' | 'fromEmail' | 'emailAuth'>;
@@ -74,6 +79,25 @@ export function eraseSetOf(ticket: ErasedTicket, at: number, includeAddress = fa
     ? { kind: 'address', address: ticket.fromEmail as string, ticketId: ticket._id, at }
     : { kind: 'ticket', ticketId: ticket._id, at };
 }
+
+/**
+ * **An address set the press read whole**: when its read of the address didn't come back full, it
+ * checked and marked every conversation the set holds, so the passes take only those
+ * (`markedOnly`). A conversation the passes then find unmarked though created by the press's time
+ * (mail whose filing began before the press and committed after it, without touching anything the
+ * press wrote) was never checked: it stays, an ordinary conversation, with its ledger rows. Past the
+ * bound, both confirmations were given outright and the passes take the tail as they find it.
+ */
+export function withinBound(set: EraseSet, beyondBound: boolean): EraseSet {
+  return set.kind === 'address' && !beyondBound ? { ...set, markedOnly: true } : set;
+}
+
+/** The tickets one press marked, by its time (`by_erasing_at`, both bounds: never an unmarked one). */
+const markedAt = (ctx: QueryCtx, at: number, n: number) =>
+  ctx.db
+    .query('supportTickets')
+    .withIndex('by_erasing_at', (q) => q.gte('erasingAt', at).lte('erasingAt', at))
+    .take(n);
 
 /**
  * The conversations of an address the press counts, checks and marks, and each pass marks ahead of
@@ -285,7 +309,8 @@ export async function eraseSetPass(
   now: number = Date.now(),
   ledgerAfter?: LedgerMark,
 ): Promise<ErasePassResult> {
-  await markErasing(ctx, set);
+  // A set the press read whole was marked whole at the press: nothing more is marked after it.
+  if (set.kind === 'ticket' || set.markedOnly !== true) await markErasing(ctx, set);
   const reached = (ticket: Doc<'supportTickets'>) => markOne(ctx, ticket, set.at);
   const pressed = async () => {
     const ticket = await ctx.db.get(set.ticketId);
@@ -294,8 +319,12 @@ export async function eraseSetPass(
   if (set.kind === 'ticket') {
     return erasePass(ctx, ticketErase(size, now), { doors: [pressed], addresses: [], reached });
   }
+  const address =
+    set.markedOnly === true
+      ? (n: number) => markedAt(ctx, set.at, n)
+      : (n: number) => ticketsFromEmail(ctx, set.address, { limit: n, through: set.at });
   return erasePass(ctx, ticketErase(size, now), {
-    doors: [pressed, (n) => ticketsFromEmail(ctx, set.address, { limit: n, through: set.at })],
+    doors: [pressed, address],
     addresses: [set.address],
     through: set.at,
     reached,

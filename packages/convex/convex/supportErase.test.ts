@@ -1326,4 +1326,63 @@ describe('an admin’s Erase of a support conversation', () => {
       waiting: 1,
     });
   });
+
+  test('mail whose filing began before an address press and landed after it is never taken: it stays, with its ledger rows', async () => {
+    const w = await world();
+    const pressed = await w.emailed({ status: 'resolved', resolvedAt: NOW - 1000 });
+    const sibling = await w.emailed({ status: 'resolved', resolvedAt: NOW - 1000 });
+    await w.ledger(PAT, sibling);
+    await w.ledger(PAT);
+    const answered = await w.admin.as.mutation(api.supportErase.erase, {
+      ticketId: pressed,
+      includeAddress: true,
+    });
+    expect(answered).toMatchObject({ conversations: 2, capped: false });
+    // A filing that read nothing the press wrote commits after it, its ticket dated before the
+    // press's time: open, unmarked and never checked.
+    const late = await w.emailed({ createdAt: NOW - 1 });
+    await w.ledger(PAT, late);
+    await w.drain();
+    const after = await w.left();
+    expect(after.tickets).toEqual([late]);
+    expect(after.members).toEqual([late]);
+    const rows = await w.t.run((ctx) => ctx.db.query('supportInbound').collect());
+    expect(rows.map((r) => r.ticketId)).toEqual([late]);
+    expect((await w.t.run((ctx) => ctx.db.get(late)))?.erasingAt).toBeUndefined();
+  });
+
+  test('an in-progress conversation counts as open, and past the bound the open yes is asked though none read is open', async () => {
+    const w = await world();
+    const working = await w.ticket({ status: 'in_progress' });
+    expect(await w.admin.as.query(api.supportErase.scope, { ticketId: working })).toMatchObject({
+      pressed: { open: true, heldAppeal: false },
+    });
+    expect(
+      await refusal(w.admin.as.mutation(api.supportErase.erase, { ticketId: working })),
+    ).toEqual(CHANGED);
+    await w.admin.as.mutation(api.supportErase.erase, { ticketId: working, confirmOpen: true });
+    // Every conversation from the address resolved, more than one read checks.
+    const ids: Id<'supportTickets'>[] = [];
+    for (let i = 0; i < ERASE_AHEAD + 3; i++) {
+      ids.push(await w.emailed({ status: 'resolved', resolvedAt: NOW - 1000 }));
+    }
+    const first = ids[0] as Id<'supportTickets'>;
+    expect(await w.admin.as.query(api.supportErase.scope, { ticketId: first })).toEqual({
+      pressed: CLEAR,
+      others: { count: ERASE_AHEAD, capped: true, open: 0, heldAppeals: 0 },
+      othersNotOffered: false,
+    });
+    expect(
+      await refusal(
+        w.admin.as.mutation(api.supportErase.erase, {
+          ticketId: first,
+          includeAddress: true,
+          confirmHeldAppeal: true,
+        }),
+      ),
+    ).toEqual(CHANGED);
+    await w.admin.as.mutation(api.supportErase.erase, { ticketId: first, ...ADDRESS });
+    await w.drain();
+    expect((await w.left()).tickets).toEqual([]);
+  });
 });

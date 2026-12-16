@@ -51,6 +51,7 @@ import {
   markErasing,
   offersAddress,
   pressCheckOf,
+  withinBound,
 } from './lib/supportErase';
 import { isErasing } from './lib/supportLookups';
 import { assertNotOwnAddress, SUPPORT_REASONS, staffRefusal } from './lib/supportThread';
@@ -63,6 +64,7 @@ const eraseSet = v.union(
     address: v.string(),
     ticketId: v.id('supportTickets'),
     at: v.number(),
+    markedOnly: v.optional(v.literal(true)),
   }),
 );
 
@@ -125,10 +127,12 @@ export const erase = mutation({
     if (includeAddress === true && !offersAddress(ticket)) {
       throw staffRefusal('support_erase_address_unconfirmed');
     }
-    const set: EraseSet = eraseSetOf(ticket, now, includeAddress === true);
+    const asked: EraseSet = eraseSetOf(ticket, now, includeAddress === true);
     // What the confirm said yes to, checked against what the set holds now: a reopen or a
     // suspension since the confirm was drawn is caught here, before anything is marked.
-    const check = await pressCheckOf(ctx, set, now);
+    const check = await pressCheckOf(ctx, asked, now);
+    // Read whole, the set is what was checked and marked here, and the passes take no more.
+    const set = withinBound(asked, check.beyondBound);
     const anyOpen = check.beyondBound || check.pressed.open || check.others.open > 0;
     const anyHeld = check.beyondBound || check.pressed.heldAppeal || check.others.heldAppeals > 0;
     if ((anyOpen && confirmOpen !== true) || (anyHeld && confirmHeldAppeal !== true)) {
