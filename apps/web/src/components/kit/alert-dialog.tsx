@@ -226,9 +226,11 @@ function AlertDialogAction({
       onKeyDown={(event) => {
         onKeyDown?.(event);
         // A held ⏎ on the focused action is one press, too: every browser presses a focused button
-        // again on each repeat, so the first would arm and the next confirm. The chord's repeats
-        // are the dialog's to cancel.
-        if (event.key === 'Enter' && event.repeat && !isConfirmChord(event)) event.preventDefault();
+        // again on each repeat, so the first would arm and the next confirm. The action cancels
+        // every repeated ⏎ on itself, the chord's included; the dialog cancels the chord's repeats
+        // wherever focus is. Both, so a caller's handler that stops the chord short of the dialog
+        // still leaves the action's own repeats cancelled.
+        if (event.key === 'Enter' && event.repeat) event.preventDefault();
       }}
       {...props}
     >
