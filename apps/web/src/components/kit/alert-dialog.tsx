@@ -2,6 +2,7 @@ import { AlertDialog as AlertDialogPrimitive } from '@base-ui/react/alert-dialog
 import {
   type ComponentProps,
   createContext,
+  type KeyboardEvent,
   type ReactNode,
   useContext,
   useEffect,
@@ -35,8 +36,9 @@ import { Kbd } from './kbd';
  *   *arms* it (red label and dots, "· again", and the foot says "Press again within 3 s"); only a
  *   second press inside the window acts. The window lapses back to rest on its own.
  * - **⌘⏎ (or Ctrl+⏎) confirms** from anywhere in the dialog — it presses the action, so a
- *   destructive one still takes two, and a waiting one takes none. A held chord counts once: the
- *   keyboard's repeats are ignored, so holding it arms a destructive action and stops there.
+ *   destructive one still takes two, and a waiting one takes none. A held key counts once — the
+ *   chord anywhere in the dialog, ⏎ on the focused action — so holding either arms a destructive
+ *   action and stops there.
  * - **The server can say no**: `AlertDialogError` holds the refusal (what changed under you) over
  *   the reason, which is kept.
  */
@@ -49,6 +51,10 @@ type ArmState = { armed: boolean; setArmed: (armed: boolean) => void };
 // worth a test.
 /* v8 ignore next */
 const Arm = createContext<ArmState>({ armed: false, setArmed: () => {} });
+
+/** ⌘⏎ or Ctrl+⏎: the dialog's confirm. */
+const isConfirmChord = (event: KeyboardEvent) =>
+  event.key === 'Enter' && (event.metaKey || event.ctrlKey);
 
 function AlertDialog(props: AlertDialogPrimitive.Root.Props) {
   return <AlertDialogPrimitive.Root data-slot="alert-dialog" {...props} />;
@@ -80,10 +86,13 @@ function AlertDialogContent({
         className={cn(position, POPUP_FACE, 'z-(--z-sheet)', CENTERED, FADE, className)}
         onKeyDown={(event) => {
           onKeyDown?.(event);
-          if (event.key !== 'Enter' || !(event.metaKey || event.ctrlKey)) return;
-          // A held chord is one press: its repeats would confirm an armed action half a second on.
-          if (event.repeat) return;
+          if (!isConfirmChord(event)) return;
+          // Cancelled before the repeat check: a held chord is one press, and a repeat left alone
+          // reaches whatever has focus — Firefox presses a focused button on every repeated
+          // Ctrl+⏎, which would confirm an armed action half a second on. Every browser honors a
+          // cancelled keydown, so this order holds in each.
           event.preventDefault();
+          if (event.repeat) return;
           event.currentTarget
             .querySelector<HTMLButtonElement>('[data-slot="alert-dialog-action"]')
             ?.click();
@@ -180,6 +189,7 @@ function AlertDialogAction({
   armFor = ARM_WINDOW_MS,
   disabled,
   onClick,
+  onKeyDown,
   children,
   ...props
 }: AlertDialogActionProps) {
@@ -212,6 +222,13 @@ function AlertDialogAction({
         }
         setArmed(false);
         onClick?.(event);
+      }}
+      onKeyDown={(event) => {
+        onKeyDown?.(event);
+        // A held ⏎ on the focused action is one press, too: every browser presses a focused button
+        // again on each repeat, so the first would arm and the next confirm. The chord's repeats
+        // are the dialog's to cancel.
+        if (event.key === 'Enter' && event.repeat && !isConfirmChord(event)) event.preventDefault();
       }}
       {...props}
     >
