@@ -167,6 +167,11 @@ export const TICKET_WORDS = {
   /** The confirm's body, singular or plural as its title is. */
   eraseBody: (conversations: number, capped: boolean) =>
     `Every message on ${conversations <= 1 && !capped ? 'it' : 'them'} goes, our replies and any kept images too. This can’t be undone. Do this when the person asks.`,
+  /**
+   * The confirm's added line when an emailed ticket's sender check didn't pass: only it goes, never
+   * the rest of that address's mail.
+   */
+  eraseUnconfirmed: 'We couldn’t confirm who sent this, so only this conversation goes.',
   eraseConfirm: 'Erase',
   /** The done toast, from the count the press answered with. */
   erased: (conversations: number, capped: boolean) =>

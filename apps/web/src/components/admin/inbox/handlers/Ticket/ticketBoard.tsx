@@ -78,7 +78,10 @@ function Bound({
 }) {
   const [eraseOpen, setEraseOpen] = useState(false);
   const [erasing, setErasing] = useState(false);
-  const scope = 'scope' in (erase ?? {}) ? erase?.scope : { conversations: 1, capped: false };
+  const scope =
+    'scope' in (erase ?? {})
+      ? erase?.scope
+      : { conversations: 1, capped: false, senderUnconfirmed: false };
   const onErase = async () => {
     setErasing(true);
     const sent = await said(

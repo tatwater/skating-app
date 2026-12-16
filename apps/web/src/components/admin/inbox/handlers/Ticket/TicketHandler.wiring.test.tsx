@@ -459,7 +459,11 @@ describe('a ticket, through the route and the view', () => {
 
   it('an admin’s Erase reads what it takes while open, then calls supportErase.erase with the ticket’s id', async () => {
     open(SAM_ERASABLE);
-    h.answers['supportErase:scope'] = () => ({ conversations: 3, capped: false });
+    h.answers['supportErase:scope'] = () => ({
+      conversations: 3,
+      capped: false,
+      senderUnconfirmed: false,
+    });
     writes.answer['supportErase:erase'] = () => ({
       ticketId: SAM_ERASABLE.ticket.ticketId,
       actionId: 'ma_erase',
@@ -475,6 +479,7 @@ describe('a ticket, through the route and the view', () => {
     expect(
       within(confirm).getByText('Erase all 3 conversations from this address for good?'),
     ).toBeVisible();
+    expect(within(confirm).queryByText(/couldn’t confirm who sent this/)).toBeNull();
     expect(h.asked.find((a) => a.name === 'supportErase:scope')?.args).toEqual({
       ticketId: SAM_ERASABLE.ticket.ticketId,
     });
@@ -495,7 +500,11 @@ describe('a ticket, through the route and the view', () => {
 
   it('a refused erase is a toast in the server’s words; a moderator is offered none', async () => {
     open(SAM_ERASABLE);
-    h.answers['supportErase:scope'] = () => ({ conversations: 1, capped: false });
+    h.answers['supportErase:scope'] = () => ({
+      conversations: 1,
+      capped: false,
+      senderUnconfirmed: true,
+    });
     writes.answer['supportErase:erase'] = () => {
       throw new ConvexError({
         code: 'support_conversation_gone',
@@ -505,6 +514,14 @@ describe('a ticket, through the route and the view', () => {
     const { unmount } = mount();
     fireEvent.click(within(inspector()).getByRole('button', { name: 'Erase this conversation' }));
     const confirm = await screen.findByRole('alertdialog');
+    // The server's answer says the sender wasn't confirmed: the confirm says why only this one goes.
+    await waitFor(() =>
+      expect(
+        within(confirm).getByText(
+          'We couldn’t confirm who sent this, so only this conversation goes.',
+        ),
+      ).toBeVisible(),
+    );
     const action = within(confirm).getByRole('button', { name: /Erase/ });
     fireEvent.click(action);
     fireEvent.click(action);

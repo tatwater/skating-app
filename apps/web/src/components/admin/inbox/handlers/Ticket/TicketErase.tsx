@@ -11,8 +11,14 @@ import {
 import { Button } from '@/components/kit/button';
 import { TICKET_WORDS as W } from './ticketWords';
 
-/** How many conversations one press takes, as `supportErase.scope` answers it. */
-export type EraseScope = { conversations: number; capped: boolean };
+/**
+ * How many conversations one press takes, as `supportErase.scope` answers it, and whether it is one
+ * only because the email's sender couldn't be confirmed.
+ */
+export type EraseScope = { conversations: number; capped: boolean; senderUnconfirmed: boolean };
+
+/** What the confirm draws before the count is read: one conversation. */
+const ONE: EraseScope = { conversations: 1, capped: false, senderUnconfirmed: false };
 
 /**
  * What the view needs to draw *Erase this conversation* and its confirm — the container binds it
@@ -31,10 +37,11 @@ export type TicketEraseProps = {
  * **An admin's Erase**, at the side's foot (drawn only where the server's `can.erase` is `null`): the
  * lever, and the kit's confirm — destructive, so its action arms on the first press and acts on the
  * second, and a held ⏎ or ⌘⏎ counts once (the kit's own guards). Its title says how many
- * conversations go: one, or every one from the address. The action waits until that count is read.
+ * conversations go: one, or every one from the address — and, where it is one only because the
+ * email's sender couldn't be confirmed, a line saying so. The action waits until that count is read.
  */
 export function TicketErase({ open, onOpenChange, scope, onErase, erasing }: TicketEraseProps) {
-  const taken = scope ?? { conversations: 1, capped: false };
+  const taken = scope ?? ONE;
   return (
     <>
       <Button
@@ -57,6 +64,11 @@ export function TicketErase({ open, onOpenChange, scope, onErase, erasing }: Tic
             <AlertDialogTitle>{W.eraseTitle(taken.conversations, taken.capped)}</AlertDialogTitle>
             <AlertDialogDescription>
               {W.eraseBody(taken.conversations, taken.capped)}
+              {taken.senderUnconfirmed && (
+                <span data-slot="ticket-erase-unconfirmed" className="mt-2 block">
+                  {W.eraseUnconfirmed}
+                </span>
+              )}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

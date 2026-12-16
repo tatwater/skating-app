@@ -75,6 +75,8 @@ export const EraseOne: Story = {
       expect(dialog).toHaveTextContent(
         'Every message on it goes, our replies and any kept images too. This can’t be undone. Do this when the person asks.',
       );
+      // A confirmed sender, or an app ticket: no line about who sent it.
+      expect(slot(dialog, 'ticket-erase-unconfirmed')).toBeNull();
     });
     await pressTwice(dialog);
     await waitFor(() => {
@@ -91,7 +93,7 @@ export const EraseAddress: Story = {
     <Frame
       item={SAM_ERASABLE}
       erase={{
-        scope: { conversations: 3, capped: false },
+        scope: { conversations: 3, capped: false, senderUnconfirmed: false },
         erase: async () => ({ conversations: 3, capped: false }),
       }}
     />
@@ -116,13 +118,41 @@ export const EraseAddress: Story = {
   },
 };
 
+/** An email whose sender couldn't be confirmed: that conversation alone, and the confirm says why. */
+export const EraseUnconfirmedSender: Story = {
+  render: () => (
+    <Frame
+      item={SAM_ERASABLE}
+      erase={{
+        scope: { conversations: 1, capped: false, senderUnconfirmed: true },
+        erase: async () => ({ conversations: 1, capped: false }),
+      }}
+    />
+  ),
+  play: async ({ canvasElement }) => {
+    const dialog = await openConfirm(canvasElement);
+    await waitFor(() => {
+      expect(
+        within(dialog).getByRole('heading', { name: 'Erase this conversation for good?' }),
+      ).toBeVisible();
+      expect(must(slot(dialog, 'ticket-erase-unconfirmed'))).toHaveTextContent(
+        'We couldn’t confirm who sent this, so only this conversation goes.',
+      );
+    });
+    await pressTwice(dialog);
+    await waitFor(() =>
+      expect(must(slot(canvasElement, 'toast'))).toHaveTextContent('Conversation erased.'),
+    );
+  },
+};
+
 /** A count that stopped at its bound is said as a floor, never a total. */
 export const EraseCapped: Story = {
   render: () => (
     <Frame
       item={SAM_ERASABLE}
       erase={{
-        scope: { conversations: 50, capped: true },
+        scope: { conversations: 50, capped: true, senderUnconfirmed: false },
         erase: async () => ({ conversations: 50, capped: true }),
       }}
     />

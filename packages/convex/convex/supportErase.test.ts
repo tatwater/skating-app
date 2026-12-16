@@ -211,6 +211,7 @@ describe('an admin’s Erase of a support conversation', () => {
     expect(await w.admin.as.query(api.supportErase.scope, { ticketId: id })).toEqual({
       conversations: 1,
       capped: false,
+      senderUnconfirmed: false,
     });
     const before = await w.left();
     expect(before).toMatchObject({ open: 2, waiting: 2, openItems: 2, waitingItems: 2 });
@@ -292,6 +293,7 @@ describe('an admin’s Erase of a support conversation', () => {
     expect(await w.admin.as.query(api.supportErase.scope, { ticketId: b })).toEqual({
       conversations: 3,
       capped: false,
+      senderUnconfirmed: false,
     });
     // Pressed on the resolved one: it takes the open ones from that address too.
     const answered = await w.admin.as.mutation(api.supportErase.erase, { ticketId: b });
@@ -362,6 +364,78 @@ describe('an admin’s Erase of a support conversation', () => {
     expect(await refusal(mod.as.mutation(api.undo.run, { actionId: resolved.actionId }))).toBe(
       TICKET_GONE_REFUSAL,
     );
+  });
+
+  test.each([
+    ['failed', 'fail'],
+    ['unknown', 'unknown'],
+    ['never recorded', undefined],
+  ] as const)(
+    'an emailed ticket whose sender check %s: that conversation alone, and the confirm says why',
+    async (_, auth) => {
+      const w = await world();
+      const pressed = await w.emailed({ emailAuth: 'pass' });
+      if (auth === undefined) {
+        await w.t.run((ctx) => ctx.db.patch(pressed, { emailAuth: undefined }));
+      } else {
+        await w.t.run((ctx) => ctx.db.patch(pressed, { emailAuth: auth }));
+      }
+      await w.answer(pressed, 1, 90);
+      await w.ledger(PAT, pressed);
+      // The address's other conversation, its check passed, and its ledger row with no ticket.
+      const sibling = await w.emailed();
+      await w.answer(sibling, 1, 11);
+      await w.ledger(PAT);
+      const scope = await w.admin.as.query(api.supportErase.scope, { ticketId: pressed });
+      expect(scope).toEqual({ conversations: 1, capped: false, senderUnconfirmed: true });
+      const answered = await w.admin.as.mutation(api.supportErase.erase, { ticketId: pressed });
+      // The press acts on what the confirm said.
+      expect(answered).toMatchObject({ conversations: scope?.conversations, capped: false });
+      expect((await w.left()).members).toEqual([sibling]);
+      await w.drain();
+      const after = await w.left();
+      expect(after).toMatchObject({
+        tickets: [sibling],
+        members: [sibling],
+        ledger: [PAT],
+        messages: 1,
+        files: 1,
+        totals: { bytes: 11, count: 1 },
+        open: 1,
+        waiting: 1,
+      });
+      const row = await w.t.run((ctx) => ctx.db.get(answered.actionId));
+      expect(row?.metadata).toMatchObject({ scope: 'ticket', conversations: 1 });
+    },
+  );
+
+  test('an emailed ticket whose sender check passed: every conversation from the address, failed and unknown checks included', async () => {
+    const w = await world();
+    const pressed = await w.emailed();
+    const failed = await w.emailed({ emailAuth: 'fail' });
+    const unknown = await w.emailed({ emailAuth: 'unknown' });
+    const app = await w.ticket();
+    expect(await w.admin.as.query(api.supportErase.scope, { ticketId: pressed })).toEqual({
+      conversations: 3,
+      capped: false,
+      senderUnconfirmed: false,
+    });
+    // From the unconfirmed one, the same address is one conversation.
+    expect(await w.admin.as.query(api.supportErase.scope, { ticketId: failed })).toEqual({
+      conversations: 1,
+      capped: false,
+      senderUnconfirmed: true,
+    });
+    // An app ticket is never unconfirmed: it has no sender to check.
+    expect(await w.admin.as.query(api.supportErase.scope, { ticketId: app })).toEqual({
+      conversations: 1,
+      capped: false,
+      senderUnconfirmed: false,
+    });
+    await w.admin.as.mutation(api.supportErase.erase, { ticketId: pressed });
+    await w.drain();
+    expect((await w.left()).tickets).toEqual([app]);
+    expect([failed, unknown]).toHaveLength(2);
   });
 
   test('refused, coded, to a moderator, on a ticket gone, and on the admin’s own', async () => {
@@ -489,6 +563,7 @@ describe('an admin’s Erase of a support conversation', () => {
     expect(await w.admin.as.query(api.supportErase.scope, { ticketId: last })).toEqual({
       conversations: ERASE_AHEAD,
       capped: true,
+      senderUnconfirmed: false,
     });
     const answered = await w.admin.as.mutation(api.supportErase.erase, { ticketId: last });
     expect(answered).toMatchObject({ conversations: ERASE_AHEAD, capped: true });
@@ -567,6 +642,7 @@ describe('an admin’s Erase of a support conversation', () => {
     expect(await w.admin.as.query(api.supportErase.scope, { ticketId: odd })).toEqual({
       conversations: 2,
       capped: false,
+      senderUnconfirmed: false,
     });
     await w.admin.as.mutation(api.supportErase.erase, { ticketId: odd });
     expect((await w.left()).members).toEqual([]);

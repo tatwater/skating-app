@@ -30,13 +30,18 @@ import { erasePass, ticketErase } from './supportThread';
 /**
  * **What one press erases** — the one rule, asked by the press, its count and each pass:
  *
- * - an **emailed** ticket: every conversation emailed from its sender's address, and then that
- *   address's ledger rows that never became a ticket (the address door the account erase uses);
+ * - an **emailed** ticket whose sender check passed (`emailAuth: 'pass'`): every conversation
+ *   emailed from its sender's address — those whose own check failed or was unknown included, since
+ *   the person asking is the address's owner — and then that address's ledger rows that never
+ *   became a ticket (the address door the account erase uses);
+ * - an emailed ticket whose check **didn't pass** (`fail`, `unknown`, or none recorded): that ticket
+ *   only — anyone can write a `From` line, so an email we couldn't confirm never reaches the rest of
+ *   that address's mail; the confirm says so ({@link eraseScopeOf}'s `senderUnconfirmed`);
  * - an **app** ticket: that ticket only.
  *
  * Either way, only what existed at the press (`at`), and always the ticket pressed (`ticketId`).
  * The other reading (each press erases the one conversation it was pressed on, emailed or not) is
- * this function answering `kind: 'ticket'` for both.
+ * this function answering `kind: 'ticket'` for all.
  */
 export type EraseSet =
   | { readonly kind: 'ticket'; readonly ticketId: Id<'supportTickets'>; readonly at: number }
@@ -47,11 +52,21 @@ export type EraseSet =
       readonly at: number;
     };
 
-export function eraseSetOf(
-  ticket: Pick<Doc<'supportTickets'>, '_id' | 'origin' | 'fromEmail'>,
-  at: number,
-): EraseSet {
-  return ticketOrigin(ticket) === 'email' && ticket.fromEmail !== undefined
+type ErasedTicket = Pick<Doc<'supportTickets'>, '_id' | 'origin' | 'fromEmail' | 'emailAuth'>;
+
+/** Whether the ticket was emailed from an address its sender check didn't confirm. */
+function senderUnconfirmedOf(ticket: ErasedTicket): boolean {
+  return (
+    ticketOrigin(ticket) === 'email' &&
+    ticket.fromEmail !== undefined &&
+    ticket.emailAuth !== 'pass'
+  );
+}
+
+export function eraseSetOf(ticket: ErasedTicket, at: number): EraseSet {
+  return ticketOrigin(ticket) === 'email' &&
+    ticket.fromEmail !== undefined &&
+    !senderUnconfirmedOf(ticket)
     ? { kind: 'address', address: ticket.fromEmail, ticketId: ticket._id, at }
     : { kind: 'ticket', ticketId: ticket._id, at };
 }
@@ -89,12 +104,31 @@ function countOf(tickets: readonly Doc<'supportTickets'>[]) {
   };
 }
 
-/** How many conversations the set holds now (`capped`: more than {@link ERASE_AHEAD}). */
-export async function eraseCountOf(
+/** What a press on a ticket would take, as its confirm says it. */
+export type EraseScope = {
+  /** How many conversations, at most {@link ERASE_AHEAD}. */
+  conversations: number;
+  /** More than {@link ERASE_AHEAD}. */
+  capped: boolean;
+  /** Emailed, but its sender check didn't pass: only this conversation goes, and the confirm says why. */
+  senderUnconfirmed: boolean;
+};
+
+/**
+ * **What a press on this ticket would take now** — the confirm's answer, from the same rule the press
+ * acts on ({@link eraseSetOf}): its set, how many conversations that holds, and whether the set is one
+ * conversation only because the sender wasn't confirmed.
+ */
+export async function eraseScopeOf(
   ctx: QueryCtx,
-  set: EraseSet,
-): Promise<{ conversations: number; capped: boolean }> {
-  return countOf(await aheadOf(ctx, set));
+  ticket: ErasedTicket,
+  at: number,
+): Promise<{ set: EraseSet; scope: EraseScope }> {
+  const set = eraseSetOf(ticket, at);
+  return {
+    set,
+    scope: { ...countOf(await aheadOf(ctx, set)), senderUnconfirmed: senderUnconfirmedOf(ticket) },
+  };
 }
 
 /**

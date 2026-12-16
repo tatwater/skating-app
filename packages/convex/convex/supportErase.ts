@@ -3,7 +3,8 @@
  * person asks: every message on it, our replies and notes too, every kept image, and the ledger's
  * record of each email. On an **emailed** ticket the press takes every conversation emailed from that
  * address, and that address's ledger rows that never became a ticket; on an **app** ticket, that one
- * ticket (`lib/supportErase.eraseSetOf`, the one rule).
+ * ticket (`lib/supportErase.eraseSetOf`, the one rule). An emailed ticket whose sender check didn't
+ * pass takes itself alone: anyone can write a `From` line, and the confirm says why.
  *
  * - **The press** (`erase`) asks the Inbox's one rule (`erase`: a decided ticket too, never one the
  *   admin filed or emailed from their own address), marks what it takes as being erased and leaves
@@ -29,8 +30,9 @@ import { hasCapability, requireCapability } from './lib/auth';
 import { itemToDecide, ticketSource } from './lib/inboxItems';
 import { assertInboxVerb } from './lib/inboxRules';
 import {
+  type EraseScope,
   type EraseSet,
-  eraseCountOf,
+  eraseScopeOf,
   eraseSetOf,
   eraseSetPass,
   markErasing,
@@ -49,11 +51,14 @@ const eraseSet = v.union(
   }),
 );
 
-/** How many conversations one press takes: at most `ERASE_AHEAD` counted, `capped` past that. */
-export type SupportEraseScope = { conversations: number; capped: boolean };
+/**
+ * How many conversations one press takes: at most `ERASE_AHEAD` counted, `capped` past that; and
+ * `senderUnconfirmed` when an emailed ticket's sender check didn't pass, so only it goes.
+ */
+export type SupportEraseScope = EraseScope;
 
 /** `erase`'s answer: the audit row, and how many conversations it took (the done toast's count). */
-export type SupportEraseResult = SupportEraseScope & {
+export type SupportEraseResult = Omit<SupportEraseScope, 'senderUnconfirmed'> & {
   ticketId: Id<'supportTickets'>;
   actionId: Id<'moderationActions'>;
   undoable: false;
@@ -70,7 +75,7 @@ export const scope = query({
     if (!hasCapability(viewer, 'inbox.support.erase')) return null;
     const ticket = await ctx.db.get(ticketId);
     if (ticket === null || isErasing(ticket)) return null;
-    return eraseCountOf(ctx, eraseSetOf(ticket, Date.now()));
+    return (await eraseScopeOf(ctx, ticket, Date.now())).scope;
   },
 });
 
