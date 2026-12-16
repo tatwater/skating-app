@@ -807,8 +807,55 @@ describe('the erase is bounded', () => {
   test('an address is read only through its own door: never an app ticket, never a blank one', async () => {
     const w = await world();
     const app = await w.appTicket();
+    // Mail set aside for a sender it couldn't read: no `fromEmail`, and the ledger's address index
+    // is not sparse, so a blank address read as a bare range would take it.
+    const senderless = await w.t.run((ctx) =>
+      ctx.db.insert('supportInbound', {
+        emailId: 'em_senderless',
+        receivedAt: Date.now(),
+        outcome: 'dropped',
+        dropWhy: 'badSender',
+        attempts: 0,
+      }),
+    );
     const out = await w.t.run((ctx) => eraseTicketsOf(ctx, 'nobody', 50, ['', '   ']));
     expect(out).toEqual({ deleted: 0, more: false });
     expect((await w.t.run((ctx) => ctx.db.get(app)))?._id).toBe(app);
+    expect((await w.t.run((ctx) => ctx.db.get(senderless)))?._id).toBe(senderless);
+  });
+
+  test('two addresses’ ledger rows together past `size`: no pass deletes more than `size`', async () => {
+    const w = await world();
+    // Mail from each address that never became a ticket: only the ledger's door reaches it.
+    const loose = (fromEmail: string, i: number) =>
+      w.t.run((ctx) =>
+        ctx.db.insert('supportInbound', {
+          emailId: `em_room_${fromEmail}_${i}`,
+          receivedAt: Date.now() + i,
+          fromEmail,
+          outcome: 'dropped',
+          dropWhy: 'senderCap',
+          attempts: 0,
+        }),
+      );
+    for (let i = 0; i < 3; i++) await loose('sam@example.test', i);
+    for (let i = 0; i < 3; i++) await loose('kim@example.test', i);
+    const size = 4;
+    const passes: { deleted: number; more: boolean }[] = [];
+    for (let i = 0; i < 10; i++) {
+      const out = await w.t.run((ctx) =>
+        eraseTicketsOf(ctx, 'nobody', size, ['sam@example.test', 'kim@example.test']),
+      );
+      passes.push(out);
+      if (!out.more) break;
+    }
+    for (const pass of passes) expect(pass.deleted).toBeLessThanOrEqual(size);
+    expect(passes).toEqual([
+      { deleted: 4, more: true },
+      { deleted: 2, more: false },
+    ]);
+    expect(
+      await w.t.run(async (ctx) => (await ctx.db.query('supportInbound').collect()).length),
+    ).toBe(0);
   });
 });
