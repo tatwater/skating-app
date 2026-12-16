@@ -55,7 +55,9 @@ export function TicketErase({ open, onOpenChange, scope, onErase, erasing }: Tic
         <AlertDialogContent data-slot="ticket-erase-confirm">
           <AlertDialogHeader>
             <AlertDialogTitle>{W.eraseTitle(taken.conversations, taken.capped)}</AlertDialogTitle>
-            <AlertDialogDescription>{W.eraseBody}</AlertDialogDescription>
+            <AlertDialogDescription>
+              {W.eraseBody(taken.conversations, taken.capped)}
+            </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel disabled={erasing} />

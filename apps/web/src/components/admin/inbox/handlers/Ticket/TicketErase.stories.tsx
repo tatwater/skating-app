@@ -98,13 +98,17 @@ export const EraseAddress: Story = {
   ),
   play: async ({ canvasElement }) => {
     const dialog = await openConfirm(canvasElement);
-    await waitFor(() =>
+    await waitFor(() => {
       expect(
         within(dialog).getByRole('heading', {
           name: 'Erase all 3 conversations from this address for good?',
         }),
-      ).toBeVisible(),
-    );
+      ).toBeVisible();
+      // The body follows the title's plural.
+      expect(dialog).toHaveTextContent(
+        'Every message on them goes, our replies and any kept images too. This can’t be undone. Do this when the person asks.',
+      );
+    });
     await pressTwice(dialog);
     await waitFor(() =>
       expect(must(slot(canvasElement, 'toast'))).toHaveTextContent('3 conversations erased.'),

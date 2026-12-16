@@ -378,7 +378,25 @@ describe('the levers, from can alone', () => {
     expect(W.erased(1, false)).toBe('Conversation erased.');
     expect(W.erased(3, false)).toBe('3 conversations erased.');
     expect(W.erased(50, true)).toBe('50+ conversations erased.');
-    for (const words of [W.erase, W.eraseBody, W.eraseConfirm, W.eraseTitle(2, false)]) {
+    // The body follows the title: "on it" for one, "on them" for several or a floor.
+    expect(W.eraseBody(1, false)).toBe(
+      'Every message on it goes, our replies and any kept images too. This can’t be undone. Do this when the person asks.',
+    );
+    for (const [n, capped] of [
+      [3, false],
+      [50, true],
+    ] as const) {
+      expect(W.eraseBody(n, capped)).toBe(
+        'Every message on them goes, our replies and any kept images too. This can’t be undone. Do this when the person asks.',
+      );
+    }
+    for (const words of [
+      W.erase,
+      W.eraseBody(1, false),
+      W.eraseBody(2, false),
+      W.eraseConfirm,
+      W.eraseTitle(2, false),
+    ]) {
       expect(words).not.toMatch(/\b(D\d+|ice|safe)\b|§/);
     }
   });

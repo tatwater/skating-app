@@ -164,8 +164,9 @@ export const TICKET_WORDS = {
     conversations <= 1 && !capped
       ? 'Erase this conversation for good?'
       : `Erase all ${countOf(conversations, capped)} conversations from this address for good?`,
-  eraseBody:
-    'Every message on it goes, our replies and any kept images too. This can’t be undone. Do this when the person asks.',
+  /** The confirm's body, singular or plural as its title is. */
+  eraseBody: (conversations: number, capped: boolean) =>
+    `Every message on ${conversations <= 1 && !capped ? 'it' : 'them'} goes, our replies and any kept images too. This can’t be undone. Do this when the person asks.`,
   eraseConfirm: 'Erase',
   /** The done toast, from the count the press answered with. */
   erased: (conversations: number, capped: boolean) =>
