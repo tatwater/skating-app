@@ -534,6 +534,29 @@ and it doesn't wait for July.
   kept appeal is checked again at the press. The staff excerpt in staff mailboxes, above, is out of
   its reach too.
 
+## A legal hold: what no erase takes
+
+An admin can keep a support conversation for a legal reason, with a note saying why (D458): a legal
+claim, say, or a request we're required to answer. The hold is on one conversation, never a person,
+and it keeps only what that conversation already holds — never the original email.
+
+- **While it's kept**, nothing erases it: the July clear passes it by, an *Erase* pressed on it is
+  refused (and an address's *Erase* leaves it, saying how many it left), nobody deletes its images,
+  admins included, and the person's account deletion leaves it as it is.
+- **At a deletion.** The `erase` stage never reads a held conversation: its two doors read only
+  tickets with no hold, at the index. Each held one either door would have reached is stamped
+  `accountGone` instead and counted as `kept` on the stage's record — a closed record from then on:
+  no reply can be sent, mail aimed at it is read as mail to a conversation no longer here, while
+  notes, resolve and reopen still work. It keeps exactly what it had (an emailed one still has its
+  sender line; an app one shows the deleted account). The address's ledger rows still go: they
+  record its mail, they aren't part of it.
+- **Lifting.** An admin lifts the hold and it follows the usual rules again. Lifted past its
+  account, it is erased at once, through the one-conversation erase, on the lift dialog's own yes.
+- **The record.** The note lives on the hold's own row (`supportLegalHolds`), never on the ticket and
+  never in the audit log; the record (who placed it and when, the note, who lifted it and when) is
+  kept six years after the lift, then the daily support clear deletes it. The audit rows keep who and
+  when, under fixed reasons, for good.
+
 ## Retention at a glance
 
 | Thing | Kept for | Swept by |
@@ -559,6 +582,8 @@ and it doesn't wait for July.
 | Any support conversation, without a deletion | resolved before 1 June: until that 1 July; resolved on or after it: the July after; open: while open; an appeal: while the suspension or ban stands | the daily support clear, 06:35 UTC |
 | The support email ledger (who sent each email and when, no words) | 30 days from arrival, or with its conversation, or at finalization for the account's addresses | the daily ledger purge, the support erase, the finalize `erase` stage |
 | A conversation an admin erases on request (and, when asked for on a confirmed sender, the address's others) | not at all — from the press, in passes; a stopped one by the next daily run | the support erase's passes, then the daily support clear |
+| A support conversation kept for a legal reason | while the hold stands, whatever else would erase it; lifted past its account, erased at once | — (the admin's lift) |
+| A legal hold's record (who, when, the note, who lifted it) | six years past the lift, even after the conversation and the account are gone | the daily support clear, a page a run |
 | A staff alert's excerpt of a ticket | as long as each staff mailbox keeps it — outside Gli | — |
 
 ---
@@ -603,6 +628,12 @@ rows look right, and something is quietly wrong for a person who can no longer c
   early is evidence lost for good; one left linked re-identifies a pseudonymized ice record. Every
   range on `by_purge` starts at `purgeAt ≥ 1`, for the same optional-index reason as the finalize
   sweep.
+- **No erase door reads a held support conversation.** The shared erase deletes as it reads, with no
+  cursor, so a held ticket read and skipped would stop it there for good — an account erase that
+  never converges. Every door reads through `erasableFromEmail` / `erasableOfClerkUser` (`eq` on the
+  hold's absence), the account erase stamps each held one out of the `held` range it read, and
+  `eraseTicket` throws on a held ticket as the backstop. The guard `legalHoldWriters` holds the doors
+  to it and inventories every writer of a hold.
 - **A gate that asks about `status` is asking the wrong question about a ghost.** `status` stays
   `active` for the whole window on purpose, because it is what `requireProfile` reads and a departing
   person has to keep being able to sign in and cancel. Anything that means "is this account really
@@ -660,6 +691,11 @@ rows look right, and something is quietly wrong for a person who can no longer c
   today, since nothing is ever marked emailed.
 - **A still-valid session between the tombstone and the Clerk delete** can create a fresh, empty
   profile. Not a leak — the same thing signing up again gives you — so it's logged rather than guarded.
+- **A legal hold reaches only the conversations the doors can see.** An emailed conversation from an
+  address the account's consent records and mirrored address never named isn't the account's to the
+  erase: kept, it stays `held` after the deletion, and a later lift puts it back under the usual
+  rules (the July clear, an erase on request) rather than erasing it at once. And the six-year keep
+  and the notice's sentence want a legal read before production.
 - **A redacted comment's moderator view is unaudited**, as is whether `commentCount` should follow a
   redaction (it currently doesn't — the comment still exists, which is arguably correct). In the A05a
   deferred register.

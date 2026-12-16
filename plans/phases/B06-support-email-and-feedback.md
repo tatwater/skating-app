@@ -2575,6 +2575,35 @@ support conversation as kept for a legal reason, with a note, audit-logged; the 
 *Erase this conversation* refuses it until an admin lifts the hold; and a held conversation survives
 the person's account deletion, with the privacy notice saying so.
 
+**Built (2026-12-16), its own PR after 7b, on the founder's answers L1 to L8 (D458).** What the build
+found, against the read-only scoping pass:
+- *The decision number.* The scoping's D456 was taken by an open B01 PR, and D457 by another; the
+  hold is D458.
+- *Why the doors read at the index.* `erasePass` and the account erase delete as they read and carry
+  no cursor, so a held ticket read and skipped would be read again first on every pass: the stage
+  would never converge. Every erase door reads through `erasableFromEmail` / `erasableOfClerkUser`
+  (`by_from_email_hold_created`, `by_clerk_user_hold_created`, `eq` on the hold's absence, the
+  precedent `notifications.ts`'s `parkedAt`). The account erase first stamps each `held` ticket its
+  doors would reach `accountGone`, which moves it out of the `held` range that read it, so that read
+  converges too; it is counted as `kept` on the stage's record. Proven at the worst address on a
+  throwaway backend (the PR's body).
+- *The note lives off the ticket.* `supportLegalHolds`, so `ROW_MAX.supportTicket`, which 26 reads
+  charge, doesn't grow; a new `ROW_MAX.supportLegalHold` charges the record's reads.
+- *A half-erased ticket can't be held.* The account erase's pass that stopped part-way through a
+  ticket left it unmarked; it is now marked as being erased (`markUnfinished`, as the July clear's
+  was), and a hold refuses a ticket being erased. A side effect: an account erase's half-erased
+  ticket now leaves its Inbox item at the pass that stopped, not the pass that finished it.
+- *Mail and replies past the account.* The token lookup and the chain match read a closed record as
+  a conversation no longer here, as they read one being erased; a reply still settling when the
+  account went is failed at its claim and never sent.
+- *The ledger.* The account erase still takes the address's ledger rows, a held conversation's among
+  them (they record its mail; L1 keeps the conversation). An address's Erase leaves a held sibling's
+  rows with it, as it does any conversation outside its set.
+- *What stays undecided, recorded.* A held emailed conversation from an address the account never
+  went by isn't stamped (nothing links it to the account): its lift puts it back under the usual
+  rules rather than erasing it. The six-year keep and the notice's sentence want a legal read before
+  production.
+
 - *One appeal rule (D455).* `lib/supportAppeal.appealOf` is D438's definition, read at view time and
   never stored. The Appeals lane reads each waiting status by each door to 50 (`by_status_category`
   for `account`, and the new `by_status_origin_auth` for emailed tickets whose check passed), every
@@ -2902,7 +2931,9 @@ lines call B06-3 (images) is now B06-6, and B06-4 (housekeeping) is now B06-7.
   and the daily finish of a stopped one (D453); the bounce's row (D454); and the privacy notice's
   support paragraphs, re-pinned (§10.4). **7c**, the narrow of `supportEmailReceived`, on its own
   (§12.4, "the housekeeping PR's third part"). A legal hold on a support conversation, decided by
-  the founder on 2026-12-16, is its own PR after 7c, and it closes the phase (§12.4, "Coming next").
+  the founder on 2026-12-16, is its own PR after 7c, and it closes the phase (§12.4, "Coming next",
+  and "Built"; D458): the hold's contract, the erase doors and the backstop, the verbs and the closed
+  record, the console, and the notice.
 
 **The smallest cut that is safe to launch on:** B06-1 to B06-5. Together they are the whole brief.
 Images and housekeeping can follow launch: until images land every attachment is listed and none

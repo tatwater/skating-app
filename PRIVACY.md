@@ -237,7 +237,16 @@ support@skate.report for up to 30 days.
   or by email we can confirm came from the address on your account, that conversation is kept while
   the suspension or ban is in place.
   When your account's deletion is final, your support messages are erased with it, including
-  conversations you started or answered by email from the address on your account. If you emailed
+  conversations you started or answered by email from the address on your account. An admin may
+  keep a conversation for a legal reason, such as a legal claim or a request we're required to
+  answer. While it's kept, it isn't cleared out in July, it isn't erased if you ask, and it isn't
+  erased when your account's deletion is final: what you wrote, our replies and any images kept
+  with it stay as they were, along with the address it was emailed from. Once the reason has
+  passed, an admin lifts the hold and it follows the usual rules again; if your account has
+  already been deleted by then, it's erased right away. We keep only what we'd already kept, never
+  the original email. We keep a short record of the hold itself (who placed it, when, and the
+  reason) for six years after it's lifted, even if the conversation and your account are gone by
+  then. If you emailed
   us without an account, write to **support@skate.report** and ask: we'll erase the conversation,
   and, when we can confirm the email came from that address, every conversation from it. We may
   reply to that address first to check it's yours. We also keep a note of each email that reaches
