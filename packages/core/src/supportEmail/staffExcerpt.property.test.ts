@@ -270,34 +270,62 @@ describe('staffExcerpt (property)', () => {
     },
   );
 
-  it.each(KNOBS)('reads whole any host the cut could show part of, %s', (_, s) => {
-    // Plain words (no `z`, no dot, no digit) with up to `readHeadroom` unseen characters among
-    // them, then a host of up to `hostMax` units starting anywhere the cut can show, then more:
-    // the host must read as a link, so none of its `z`s shows.
-    const plain = fc.stringMatching(/^[a-y]{1,12}$/u);
-    const text = fc
-      .record({
-        lead: fc.array(plain, { maxLength: 60 }),
-        unseen: fc.array(fc.nat(), { maxLength: s.readHeadroom }),
-        hostLength: fc.integer({ min: 5, max: s.hostMax }),
-        rest: fc.array(plain, { minLength: 1, maxLength: 80 }),
-      })
-      .map(({ lead, unseen, hostLength, rest }) => {
-        let head = lead.length === 0 ? '' : `${lead.join(' ')} `;
-        head = head.slice(0, s.cut - 1);
-        for (const at of unseen) {
-          const i = at % (head.length + 1);
-          head = `${head.slice(0, i)}\u200b${head.slice(i)}`;
-        }
-        return `${head}${'z'.repeat(hostLength - 4)}.com ${rest.join(' ')}`;
-      });
-    fc.assert(
-      fc.property(text, (words) => {
-        expect(staffExcerptWith(words, s)).not.toMatch(/z/u);
-      }),
-      { numRuns: 1000 },
-    );
-  });
+  // The host property holds at any read, not only the derived one: a read far short of it too.
+  const HOST_KNOBS = [
+    ...KNOBS,
+    ['with the read far short of the derived one', { ...STAFF_EXCERPT_SETTINGS, read: 300 }],
+  ] as const;
+
+  it.each(HOST_KNOBS)(
+    'shows no piece of a host the cut could show part of, whatever cleaning removes ahead of it, %s',
+    (_, s) => {
+      // Plain words (no `z`, no dot, no digit), with runs of what cleaning removes among them —
+      // whitespace, which collapses to one space, and unseen characters, which go — each up to the
+      // whole read long, so together far past `readHeadroom`; then a host of up to `hostMax` units
+      // starting anywhere the cut can show, then more. Read whole, the host is a link; cut by the
+      // read, it is dropped: either way none of its `z`s shows.
+      const plain = fc.stringMatching(/^[a-y]{1,12}$/u);
+      const removable = fc.constantFrom(
+        ' ',
+        '\n',
+        '\t',
+        '\u2028',
+        '\u200b',
+        '\ufe0f',
+        '\u00ad',
+        '\u202e',
+      );
+      const text = fc
+        .record({
+          lead: fc.array(plain, { maxLength: 60 }),
+          runs: fc.array(
+            fc.record({
+              at: fc.nat(),
+              unit: removable,
+              length: fc.integer({ min: 1, max: s.read }),
+            }),
+            { maxLength: 4 },
+          ),
+          hostLength: fc.integer({ min: 5, max: s.hostMax }),
+          rest: fc.array(plain, { minLength: 1, maxLength: 80 }),
+        })
+        .map(({ lead, runs, hostLength, rest }) => {
+          let head = lead.length === 0 ? '' : `${lead.join(' ')} `;
+          head = head.slice(0, s.cut - 1);
+          for (const { at, unit, length } of runs) {
+            const i = at % (head.length + 1);
+            head = `${head.slice(0, i)}${unit.repeat(length)}${head.slice(i)}`;
+          }
+          return `${head}${'z'.repeat(hostLength - 4)}.com ${rest.join(' ')}`;
+        });
+      fc.assert(
+        fc.property(text, (words) => {
+          expect(staffExcerptWith(words, s)).not.toMatch(/z/u);
+        }),
+        { numRuns: 2000 },
+      );
+    },
+  );
 
   it('a mark or an invisible character anywhere in word.<listed label> hides nothing', () => {
     const endings = [...TOP_LEVEL_DOMAINS];

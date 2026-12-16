@@ -8,9 +8,14 @@
  *
  * 0. Only the text's first {@link STAFF_EXCERPT_READ} units are read, cut on a character boundary,
  *    and every step after is linear in them: the work is bounded whatever a stranger sends. A text
- *    the read bound cut is shown as cut: it ends in `…`, and a digit run that reaches the end of
- *    what was read, its separators and spaces included, is judged as a run the cut went through
- *    (rule 4), so it is never kept as a date: what lies past the read could still join it.
+ *    the read bound cut is shown as cut: it ends in `…`. **The word the read cut is never shown**:
+ *    the last word read, unless what was read ends on whitespace or the unit after it is whitespace,
+ *    is dropped once cleaned, and so is a digit run that reaches into it through its separators and
+ *    spaces — what lay past the read could make either a link or a number, so no piece of them is
+ *    shown, however much cleaning removed ahead of it; with nothing else read, the excerpt is `…`
+ *    alone. When the read ends on whitespace, a digit run that reaches its end is judged as a run
+ *    the cut went through (rule 4), so it is never kept as a date: what lies past the read could
+ *    still join it.
  * 1. Every run of whitespace (line breaks included) becomes one space, and the ends are trimmed.
  * 2. Every control, format (bidi overrides, zero-width joiners), lone-surrogate and default-ignorable
  *    character (variation selectors, the combining grapheme joiner, Hangul fillers) is **removed**,
@@ -52,8 +57,8 @@
  *    judged again: a date cut short (`15.12.202`) is seven digits, and a run the cut went through
  *    is never kept as a date (a backstop: as the date rule stands, no cut leaves a seven-digit
  *    date). A cut run of under seven digits stays as typed before the ellipsis (`2026/1/15` can
- *    show as `2026/1/1…`). The read bound in rule 0 cuts the same way: a date it lands inside
- *    shows cut short and says so (`12/15/20…`).
+ *    show as `2026/1/1…`). The read bound in rule 0 is stricter: a word or a date it lands inside
+ *    is not shown at all.
  * 5. Nothing left: {@link EXCERPT_EMPTY}.
  *
  * Every number above is a knob in {@link STAFF_EXCERPT_SETTINGS}, the one place to tune the rules
@@ -89,7 +94,9 @@ const READ_HEADROOM = 60;
  * (`cut` − 1, the ellipsis after it), plus the longest word the cut judges whole that a mail program
  * still links (`hostMax`: the cut judges the word it falls in whole), plus `readHeadroom` for the
  * whitespace and unseen characters cleaning removes ahead of the cut. So raising the cut raises the
- * read with it, and nothing a mail program links can be shown cut short by the read bound instead.
+ * read with it. This sizes what is shown, not what is safe: a text whose cleaning removes more than
+ * the headroom ahead of the cut brings the word the read cut into view, and rule 0 drops that word
+ * rather than show any piece of it.
  */
 export function excerptReadOf(knobs: { cut: number; hostMax: number; readHeadroom: number }) {
   return knobs.cut - 1 + knobs.hostMax + knobs.readHeadroom;
@@ -106,7 +113,10 @@ export const STAFF_EXCERPT_SETTINGS = {
   cut: CUT,
   /** The longest word a mail program still links: a host name, DNS's 253. */
   hostMax: HOST_MAX,
-  /** Room in the read for whitespace and unseen characters cleaning removes ahead of the cut. */
+  /**
+   * Room in the read for whitespace and unseen characters cleaning removes ahead of the cut: past it,
+   * a word the read cut is dropped (rule 0), so this sizes what shows, never what is safe.
+   */
   readHeadroom: READ_HEADROOM,
   /** How much of a text is ever read: {@link excerptReadOf} the three above, 512. */
   read: excerptReadOf({ cut: CUT, hostMax: HOST_MAX, readHeadroom: READ_HEADROOM }),
@@ -160,10 +170,11 @@ export const STAFF_EXCERPT_MAX = STAFF_EXCERPT_SETTINGS.cut;
  * most {@link STAFF_EXCERPT_MAX} − 1 = 199 units, and the cut judges the word it falls in whole; the
  * longest word that is still something a mail program links is a host name, at most 253 units
  * (DNS's own limit), so 199 + 253 = 452, and 60 units of headroom for the whitespace and unseen
- * characters cleaning removes ahead of the cut makes 512. Past it nothing can change what is shown
- * but a word longer than a host, which is then judged on its first part — conservatively, as the cut
- * word is (rule 4) — and a placeholder that shrinks a long word, which can only leave the excerpt
- * shorter. A text the bound cut says so with its ellipsis (rule 0).
+ * characters cleaning removes ahead of the cut makes 512. Nothing past it is looked at but the one
+ * unit after it (whether the last word read ended there). The word the read cut is never shown,
+ * whatever came before it (rule 0), so a text whose cleaning removes more than the headroom shows
+ * less, never a piece of a word that would have been removed. A text the bound cut says so with its
+ * ellipsis.
  */
 export const STAFF_EXCERPT_READ = STAFF_EXCERPT_SETTINGS.read;
 
@@ -296,6 +307,8 @@ interface RunPatterns {
   phoneRun: RegExp;
   /** More of a digit run, read from where a cut fell: whether the cut went through one. */
   runGoesOn: RegExp;
+  /** One character a run reads through: a digit or one of its separators, a space included. */
+  runChar: RegExp;
 }
 
 const RUN_PATTERNS = new Map<string, RunPatterns>();
@@ -311,6 +324,7 @@ function runPatternsOf(runClass: string): RunPatterns {
     patterns = {
       phoneRun: new RegExp(String.raw`[+\uff0b]?[\p{Nd}(\uff08\[\uff3b][${runClass}]*`, 'gu'),
       runGoesOn: new RegExp(String.raw`[${runClass}]*\p{Nd}`, 'uy'),
+      runChar: new RegExp(`^[${runClass}]$`, 'u'),
     };
     RUN_PATTERNS.set(runClass, patterns);
   }
@@ -484,6 +498,32 @@ function cutExcerpt(text: string, s: StaffExcerptSettings): string {
   return `${head.trimEnd()}${ELLIPSIS}`;
 }
 
+/** The character that ends at `end` in `s`: one unit, or a surrogate pair's two. */
+function characterBefore(s: string, end: number): string {
+  const low = s.charCodeAt(end - 1);
+  const high = end >= 2 ? s.charCodeAt(end - 2) : 0;
+  const pair = low >= 0xdc00 && low <= 0xdfff && high >= 0xd800 && high <= 0xdbff;
+  return s.slice(pair ? end - 2 : end - 1, end);
+}
+
+/**
+ * Rule 0's drop: the cleaned text without its last word, the one the read cut, nor a digit run that
+ * reaches into it — a word that starts with a run's character takes back with it every run
+ * character before it, spaces included. Linear: one step back per character.
+ */
+function withoutReadCutWord(flat: string, s: StaffExcerptSettings): string {
+  const { runChar } = runPatternsOf(s.phoneRunClass);
+  let end = flat.lastIndexOf(' ') + 1;
+  if (runChar.test(String.fromCodePoint(flat.codePointAt(end) as number))) {
+    while (end > 0) {
+      const before = characterBefore(flat, end);
+      if (!runChar.test(before)) break;
+      end -= before.length;
+    }
+  }
+  return flat.slice(0, end).trimEnd();
+}
+
 /**
  * **The excerpt under a given block of knobs** — the shipped ones are {@link staffExcerpt}'s; another
  * block is for tuning and for the tests that hold a rule at other values (the read bound with a
@@ -498,7 +538,17 @@ export function staffExcerptWith(words: string, s: StaffExcerptSettings): string
   const readCut = read.length < words.length;
   const flat = read.replace(SPACES, ' ').replace(UNSEEN, '').replace(SPACES, ' ').trim();
   if (flat === '') return EXCERPT_EMPTY;
-  const cleaned = replaceNumbers(flat, s, readCut)
+  // The word the read cut: the last one read, unless the read ended on whitespace (unseen characters
+  // after it go in cleaning) or the one unit after it is whitespace. Never shown, whatever cleaning
+  // removed ahead of it: what lay past the read could have made it a link or a number.
+  const isSpace = (ch: string | undefined) => ch === undefined || /\s/u.test(ch);
+  const wordCut =
+    readCut && !isSpace(read.replace(UNSEEN, '').at(-1)) && !isSpace(words[read.length]);
+  const kept = wordCut ? withoutReadCutWord(flat, s) : flat;
+  if (kept === '') return ELLIPSIS;
+  // A run that reaches the end of a read cut on whitespace is judged cut; one dropped with the word
+  // the read cut is gone, and what is left ends where a word did.
+  const cleaned = replaceNumbers(kept, s, readCut && !wordCut)
     .split(' ')
     .map((word) => wordOut(word, s))
     .join(' ');

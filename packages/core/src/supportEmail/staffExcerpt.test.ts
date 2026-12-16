@@ -183,17 +183,21 @@ describe('staffExcerpt', () => {
   });
 
   it('shows a text the read bound cut as cut, and never keeps a date that bound went through', () => {
-    // The read ends inside the date: what is left is shown cut short, and says so.
-    expect(staffExcerpt(`${'\u200b'.repeat(504)}12/15/2026`)).toBe('12/15/20…');
-    // A date the read ends inside, left with seven digits, is a number, as the cut's is.
-    expect(staffExcerpt(`${'\u200b'.repeat(503)}2026-12-15`)).toBe(`${EXCERPT_NUMBER}…`);
-    expect(staffExcerpt(`${'\u200b'.repeat(503)}2026/12/15 more`)).toBe(`${EXCERPT_NUMBER}…`);
-    // A date the read ends just after, or a space after, is judged as cut too: a run reads through
+    // The read ends inside the date: the word it cut is not shown at all, only that there was more.
+    expect(staffExcerpt(`${'\u200b'.repeat(504)}12/15/2026`)).toBe('…');
+    expect(staffExcerpt(`${'\u200b'.repeat(503)}2026-12-15`)).toBe('…');
+    expect(staffExcerpt(`${'\u200b'.repeat(503)}2026/12/15 more`)).toBe('…');
+    // And a run reaching into the word it cut goes with it: `555 12` could have been a number.
+    expect(staffExcerpt(`${'\u200b'.repeat(501)}lake 555 123 4567`)).toBe('lake…');
+    // Digits of two units each are walked back whole: none is split, and none shows.
+    expect(staffExcerpt(`${'\u200b'.repeat(489)}lake 𝟓𝟓𝟓 𝟏𝟐𝟑 𝟒𝟓𝟔𝟕`)).toBe('lake…');
+    // A date the read ends just after, or a space after, is judged as cut: a run reads through
     // spaces and separators, so what lies past the read could still join it (`2026/12/15 555-1234`).
     expect(staffExcerpt(`${'\u200b'.repeat(502)}2026/12/15 more`)).toBe(`${EXCERPT_NUMBER}…`);
     expect(staffExcerpt(`${'\u200b'.repeat(501)}2026/12/15 more`)).toBe(`${EXCERPT_NUMBER}…`);
-    // A word after the date ends its run inside the read, so the date stays.
-    expect(staffExcerpt(`${'\u200b'.repeat(498)}2026/12/15 more`)).toBe('2026/12/15 mor…');
+    // A word after the date ends its run inside the read, so the date stays; the word the read cut
+    // goes.
+    expect(staffExcerpt(`${'\u200b'.repeat(498)}2026/12/15 more`)).toBe('2026/12/15…');
     // Read whole, the same date stays and nothing is added.
     expect(staffExcerpt(`${'\u200b'.repeat(400)}2026-12-15`)).toBe('2026-12-15');
     // A short text the read cut ends in the ellipsis, inside the cap.
@@ -620,34 +624,52 @@ describe('the work is bounded', () => {
     expect(staffExcerpt(`${'\u200b'.repeat(600)}lake`)).toBe(EXCERPT_EMPTY);
   });
 
-  it("reads only the first 512 units: a longer text's excerpt is its first 512 units' excerpt", () => {
+  it('reads only the first 512 units: what lies past them is never shown, and a word they end on keeps its excerpt', () => {
     const tail = 'x'.repeat(STAFF_EXCERPT_READ);
     expect(staffExcerpt(`${' '.repeat(STAFF_EXCERPT_READ)}evil.com`)).toBe(EXCERPT_EMPTY);
     expect(staffExcerpt(`${'a '.repeat(256)}${tail}`)).toBe(staffExcerpt('a '.repeat(256)));
   });
 
-  it('a word the read cut short is judged as cut: a link-shaped fragment is a link', () => {
-    // `zzz….com3` is no link whole; read to 512 it ends `.com`, and is judged so, and shown cut.
+  it('a word the read cut short is never shown, link-shaped or not: only that there was more', () => {
+    // `zzz….com3` is no link whole; read to 512 it ends `.com`. Neither is shown.
     const word = `${'z'.repeat(STAFF_EXCERPT_READ - 4)}.com3`;
-    expect(staffExcerpt(word)).toBe(`${EXCERPT_LINK}…`);
+    expect(staffExcerpt(word)).toBe('…');
+    expect(staffExcerpt(`lake ${word}`)).toBe('lake…');
+    // A word the read ends on, with whitespace the one unit after, is whole: it is judged and kept.
+    expect(staffExcerpt(`${'\u200b'.repeat(503)}lake more and on`)).toBe('lake more…');
+    expect(staffExcerpt(`${'\u200b'.repeat(504)}lake more and on`)).toBe('lake…');
   });
 
-  it('reads a host that starts anywhere the cut can show whole: a stale read would show part of it', () => {
+  it('reads a host that starts anywhere the cut can show whole, and a read too short drops it rather than show part of it', () => {
     // A 253-unit host, behind 60 unseen characters, starting where the cut shows 43 units of it:
     // more than the 40 it would back up over, so a host read only in part would show.
     const host = `${'z'.repeat(249)}.com`;
     const unseen = '\u200b'.repeat(60);
     const text = `${'ab '.repeat(52)}${unseen}${host} and more after it`;
     expect(staffExcerpt(text)).toBe(`${'ab '.repeat(52)}${EXCERPT_LINK} and more after it`);
-    // A read short of the derived one ends inside the host, and shows its first part.
+    // A read short of the derived one ends inside the host: the host is dropped, not shown in part.
     const short = { ...STAFF_EXCERPT_SETTINGS, read: 400 };
-    expect(staffExcerptWith(text, short)).toMatch(/z{40}/u);
-    // Raise the cut and keep the read at 512, and the same happens; derive it again, and it doesn't.
+    expect(staffExcerptWith(text, short)).toBe(`${'ab '.repeat(52).trimEnd()}…`);
+    // Raise the cut and keep the read at 512, and the same; derive it again, and the host is read.
     const raised = { ...STAFF_EXCERPT_SETTINGS, cut: 300 };
     const longText = `${'ab '.repeat(85)}${unseen}${host} and more`;
-    expect(staffExcerptWith(longText, raised)).toMatch(/z{40}/u);
+    expect(staffExcerptWith(longText, raised)).toBe(`${'ab '.repeat(85).trimEnd()}…`);
     const derived = { ...raised, read: excerptReadOf(raised) };
-    expect(staffExcerptWith(longText, derived)).not.toMatch(/z/u);
+    expect(staffExcerptWith(longText, derived)).toBe(`${'ab '.repeat(85)}${EXCERPT_LINK} and more`);
+  });
+
+  it('cleaning that removes more than the headroom brings no piece of the cut word into view', () => {
+    // 120 line breaks collapse to one space: 119 units more than the 60 of headroom. The read then
+    // ends 242 units into a host whose excerpt, read whole, is a link: none of it shows.
+    const host = `${'z'.repeat(249)}.com`;
+    const tail = ' and more…';
+    const spread = `${'ab '.repeat(50)}${'\n'.repeat(120)}${host}${tail}`;
+    expect(staffExcerpt(spread)).toBe(`${'ab '.repeat(50).trimEnd()}…`);
+    expect(staffExcerpt(spread)).not.toMatch(/z/u);
+    // The same text without the line breaks reads the host whole, and shows it as a link.
+    expect(staffExcerpt(`${'ab '.repeat(50)}${host}${tail}`)).toBe(
+      `${'ab '.repeat(50)}${EXCERPT_LINK}${tail}`,
+    );
   });
 
   // Timing is the fastest of seven calls after one to warm up: a pause for garbage collection or
