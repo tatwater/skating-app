@@ -339,7 +339,8 @@ prod at the cutover. Every step can be undone, and nothing here runs until the p
   <vtnordicskating@googlegroups.com>"; the poster's own address is only in `X-Original-Sender`. So a
   deletion by address matches the original sender, folded the way sign-in folds an inbox (a `+tag`
   and Gmail's dots don't hide one). A group's own address deletes only the mail Google sent as the
-  group (its notices).
+  group (its notices), never a member's post: a message still being fetched (its sender reads as the
+  group's until then) is never touched by a deletion pass.
 - **Matching** is by `List-Id` (`<slug.googlegroups.com>` against each group's address), else a group
   address among the recipients, else none: an unmatched message is kept and counted under
   *Unmatched*. The day's count is taken when the webhook arrives, by recipient, and moves if the
@@ -347,7 +348,11 @@ prod at the cutover. Every step can be undone, and nothing here runs until the p
 - **Limits.** At most 300 messages a UTC day for each group, and 300 for the unmatched mail, so one
   noisy group can't use up the others' room. Past its group's cap a message is counted *past 300 a
   day* and kept by its Resend id alone (no sender, no words), so a redelivery is still a duplicate,
-  even after midnight; it is never fetched. A fetch is tried three times, at support's spacing, then
+  even after midnight; it is never fetched. The cap is spent when the webhook lets a message in and
+  is never given back: a cross-post whose fetched `List-Id` moves it to another group moves the count
+  the tab shows, but the group it left stays as full as it was, and when the group it moves to is
+  already at its cap that day the message is kept by its id alone, counted past that group's cap,
+  its words dropped. A fetch is tried three times, at support's spacing, then
   the message is kept as failed and counted *not fetched*; with no inbound key it fails at once. A
   fetch Resend rate-limits is put off by support's rule and doesn't spend a try: Resend's
   `Retry-After` or the backoff, whichever is longer, never past six hours from the email's arrival or
@@ -362,7 +367,12 @@ prod at the cutover. Every step can be undone, and nothing here runs until the p
   from filing, and either failing answers 500 so Resend sends the webhook again, which the one that
   filed answers as a duplicate.
 - **Deleting by address** deletes a page in the press and continues on its own, one page each run;
-  its record counts what went, and the tab reads it live. The audit row is on the admin's own record
+  its record counts what went, and the tab reads it live. What it deletes stays as a tombstone (the
+  Resend id and the time it came, nothing else), so a webhook Resend sends again is a duplicate and
+  never brings the message back, counts it or fetches it; nothing shows or counts tombstones. It
+  takes stored messages, and messages kept as not fetched only when they hold nothing but their
+  `From` (all a failed fetch ever keeps); one holding more whose original sender was never read is
+  left to the July clear. The audit row is on the admin's own record
   and names no address. The day counts are left as they were. A message still being fetched when the
   deletion starts can't be matched yet (its sender is the group until the fetch reads
   `X-Original-Sender`), so the deletion then waits: while any message that arrived before it is still
@@ -372,7 +382,7 @@ prod at the cutover. Every step can be undone, and nothing here runs until the p
   not waited on.
 - **The July clear** is the Retention cron *clear group archive*, daily at 06:05 UTC: on the first
   run after July 1 (D63's boundary) it deletes every message from before it (the capped ones' ids
-  too), then the day counts and deletion records, a page a run. Health now counts 56 crons.
+  and the tombstones too), then the day counts and deletion records, a page a run. Health now counts 56 crons.
 - **The groups list** has no delete: a group is turned off instead. It holds at most 25 groups; the
   seed keeps to that too, and reports any group it had no room for. The Maine group's display name,
   *MENordicSkating*, was a guess; staff can change it on the Groups tab.
