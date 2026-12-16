@@ -353,8 +353,12 @@ export const FiveMixed: Story = {
         const img = must(tileOf(canvasElement, image).querySelector<HTMLImageElement>('img'));
         expect(img.complete && img.naturalWidth > 0).toBe(true);
       }
-      // Every image shown: Show all goes.
+      // Every image shown: Show all goes, and focus moves to the first image's lever, now Hide.
       expect(control(canvasElement, 'show-all')).toBeNull();
+      expect(document.activeElement).not.toBe(document.body);
+      expect(document.activeElement).toBe(
+        within(tileOf(canvasElement, must(FIVE_IMAGES[0]))).getByRole('button', { name: 'Hide' }),
+      );
     });
     await expect([...FIVE.asked].sort()).toEqual(FIVE_IMAGES.map((i) => i.imageId).sort());
     // The sideways JPEG drawn upright: portrait, its red block top-left, its blue bottom-right.
@@ -549,22 +553,22 @@ export const CantShow: Story = {
 const HUGE = storyImageSource({ files: paintedFiles([HUGE_PNG]) });
 
 /**
- * An image whose stored size is past what one image is drawn at: its Show fetches nothing and says
- * so on the tile, and to a reader; Download is still there, for its bytes, and nothing else is —
- * no Show, and no Hide, since nothing is shown.
+ * An image whose stored size is past what one image is drawn at: from the first draw it says so on
+ * the tile and is never offered a Show; Download is still there, for its bytes, and nothing else is
+ * — no Show, and no Hide, since nothing is shown. No press brought the note, so the live region
+ * leaves it to the tile.
  */
 export const TooLargeToShow: Story = {
   render: () => <Frame item={EMAILED_HUGE_PNG} source={HUGE} />,
   play: async ({ canvasElement }) => {
     const tile = () => tileOf(canvasElement, HUGE_PNG);
-    await userEvent.click(within(tile()).getByRole('button', { name: 'Show' }));
     await waitFor(() => {
       expect(slot(tile(), 'image-tile-note')).toHaveTextContent('Too large to show here.');
       expect(tile().querySelector('img')).toBeNull();
       expect(within(tile()).getByRole('button', { name: 'Download' })).toBeEnabled();
       expect(within(tile()).queryByRole('button', { name: 'Hide' })).toBeNull();
       expect(within(tile()).queryByRole('button', { name: 'Show' })).toBeNull();
-      expect(control(canvasElement, 'notes')).toHaveTextContent('Too large to show here.');
+      expect(control(canvasElement, 'notes')?.textContent).toBe('');
     });
     await expect(HUGE.asked).toEqual([]);
     await expect(slot(canvasElement, 'toast')).toBeNull();
@@ -594,6 +598,10 @@ export const TooManyOpen: Story = {
       );
       expect(within(tile(fifth)).getByRole('button', { name: 'Show' })).toBeEnabled();
       expect(control(canvasElement, 'show-all')).toBeNull();
+      // Show all went from under focus: focus is on the first image's lever, now Hide.
+      expect(document.activeElement).toBe(
+        within(tile(first)).getByRole('button', { name: 'Hide' }),
+      );
       expect(control(canvasElement, 'notes')).toHaveTextContent(
         'Emailed image 5 of 5 Too many images open. Hide one to show this.',
       );

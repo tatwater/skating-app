@@ -1,4 +1,11 @@
-import { type CSSProperties, type RefObject, useRef, useState } from 'react';
+import {
+  type CSSProperties,
+  type RefObject,
+  useCallback,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from 'react';
 
 import {
   AlertDialog,
@@ -58,11 +65,15 @@ import { useEmailImages } from './useEmailImages';
  * - When its file says the photo was taken, that is a second line of its facts, on the camera's own
  *   clock as the file wrote it — the file's claim, never turned into the viewer's zone.
  * - An image of a type this build doesn't know (a newer server's) says its size alone and offers
- *   Download, never Show.
- * - A tile's note (it can't be shown, or not beside what is open) is also said in the block's polite
- *   live region, by the image's place, so a reader hears why a Show did nothing.
- * - *Show all* is offered while an image it could show is at rest: not for images only refused
- *   (they would be refused again; a refusal clears by itself once one is hidden).
+ *   Download, never Show. Nor does one too large to draw: its note says so from the first draw.
+ * - A note a press brings (it can't be drawn, or not beside what is open) is also said in the
+ *   block's polite live region, by the image's place, so a reader hears why a Show did nothing. A
+ *   too-large tile's note comes with the tile, before any press, so the region leaves it to the tile.
+ * - *Show all* is offered while more than one image could be shown and one of them is at rest: not
+ *   for images only refused (they would be refused again; a refusal clears by itself once one is
+ *   hidden), nor too large. When it goes while it has focus (its press always takes it away), focus
+ *   moves to the first Show or Hide in the list: the lever of the first image it acted on, next in
+ *   the reading order and still there, else the list's first control, else `fallbackFocus`.
  * - The block's own hooks are `data-email-image-control` (each lever, and the image, the viewer and the
  *   confirm by name); the kit's `data-slot`s stay the kit's.
  * - Nothing here vouches for an image. The whole list, each tile (its id rides on it), the image and
@@ -99,6 +110,28 @@ export function EmailImages({
   const [viewing, setViewing] = useState<string | null>(null);
   const [confirming, setConfirming] = useState<string | null>(null);
   const list = useRef<HTMLUListElement>(null);
+  /** Show all went while it had focus: focus is moved once the draw has settled. */
+  const showAllLeftFocused = useRef(false);
+  const showAllRef = useCallback((button: HTMLButtonElement | null) => {
+    if (button === null) return;
+    // Called as it leaves, before it is taken out: whether it still has focus can still be read.
+    return () => {
+      if (button.ownerDocument.activeElement === button) showAllLeftFocused.current = true;
+    };
+  }, []);
+  useLayoutEffect(() => {
+    if (!showAllLeftFocused.current) return;
+    showAllLeftFocused.current = false;
+    const active = document.activeElement;
+    if (active !== null && active !== document.body) return;
+    const to =
+      list.current?.querySelector<HTMLElement>(
+        '[data-email-image-control="show"]:not([disabled]), [data-email-image-control="hide"]',
+      ) ??
+      list.current?.querySelector<HTMLElement>('button:not([disabled]):not([data-disabled])') ??
+      fallbackFocus?.current;
+    to?.focus({ preventScroll: true });
+  });
   /**
    * The image an open confirm is for, and the images either side of it as they were when it opened
    * (by id, so an image that leaves meanwhile never shifts which is "next"). Recorded afresh by each
@@ -158,13 +191,16 @@ export function EmailImages({
   const viewed = images.find((i) => i.imageId === viewing);
   const viewedState = viewed === undefined ? null : tiles.stateOf(viewed.imageId);
   const confirmed = images.find((i) => i.imageId === confirming);
-  const showable = images.filter((i) => isKnownImageType(i.type));
+  const showable = images.filter(
+    (i) => isKnownImageType(i.type) && tiles.stateOf(i.imageId).kind !== 'tooLarge',
+  );
   // Only a tile truly at rest: one refused stays refused until pixels come back, which clears it.
   const anyAtRest = showable.some((i) => tiles.stateOf(i.imageId).kind === 'rest');
-  // Each tile's note, said again in the live region by the image's place.
+  // Each note a press brought, said again in the live region by the image's place. A too-large
+  // tile's comes with the tile, before any press: the region leaves it to the tile.
   const notes = images.flatMap((image, i) => {
     const state = tiles.stateOf(image.imageId);
-    return state.kind === 'cant' || state.kind === 'refused' || state.kind === 'tooLarge'
+    return state.kind === 'cant' || state.kind === 'refused'
       ? [{ imageId: image.imageId, place: W.imageAlt(i + 1, images.length), words: state.words }]
       : [];
   });
@@ -186,6 +222,7 @@ export function EmailImages({
     <div data-slot="email-images" className="ph-no-capture flex min-w-0 flex-col gap-(--space-2_5)">
       {showable.length > 1 && anyAtRest && (
         <Button
+          ref={showAllRef}
           size="xs"
           data-email-image-control="show-all"
           className="self-start"
@@ -206,7 +243,8 @@ export function EmailImages({
             const state = tiles.stateOf(image.imageId);
             // Refused a Show: drawn as a tile that can't show, with its note, but its lever is Show.
             const atRest = state.kind === 'rest' || state.kind === 'refused';
-            // Too large: drawn the same, with no Show (it never could) and no Hide (nothing shown).
+            // Too large, from the first draw: drawn the same, with no Show (it never could) and no
+            // Hide (nothing shown).
             const tooLarge = state.kind === 'tooLarge';
             const box = tileBox(image.width, image.height);
             const place = [i + 1, images.length] as const;

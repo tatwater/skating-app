@@ -571,7 +571,8 @@ describe('the drawing budget, by each image’s stored size', () => {
     const past = sized('past', 1, MAX_SHOWN_PIXELS + 1);
     const { source, asked } = fakeSource();
     draw(source, [past]);
-    press(past, W.showImage);
+    // Decided by its stored size at the draw: no Show is offered to refuse.
+    expect(tileOf(past).queryByRole('button', { name: W.showImage })).toBeNull();
     nothingStarted(source);
     expect(stateOf(past)).toBe('cant');
     expect(noteOf(past)).toBe(W.imageTooLarge);
@@ -602,7 +603,7 @@ describe('the drawing budget, by each image’s stored size', () => {
       const odd = { ...sized(`odd-${width}-${height}`, 1, 1), width, height } as EmailImage;
       const { source } = fakeSource();
       const { unmount } = draw(source, [odd]);
-      press(odd, W.showImage);
+      expect(tileOf(odd).queryByRole('button', { name: W.showImage })).toBeNull();
       nothingStarted(source);
       expect(noteOf(odd)).toBe(W.imageTooLarge);
       unmount();
@@ -781,11 +782,10 @@ describe('the drawing budget, by each image’s stored size', () => {
     expect(asked.at(-1)?.imageId).toBe(fifth.imageId);
   });
 
-  test('too large is the can’t-show tile with Download alone: no Show, and no Hide of nothing', () => {
+  test('too large is the can’t-show tile with Download alone from the first draw: no Show, and no Hide of nothing', () => {
     const past = sized('past-shape', 1, MAX_SHOWN_PIXELS + 1);
     const { source } = fakeSource();
     draw(source, [past]);
-    press(past, W.showImage);
     expect(stateOf(past)).toBe('cant');
     expect(noteOf(past)).toBe(W.imageTooLarge);
     expect(
@@ -795,7 +795,75 @@ describe('the drawing budget, by each image’s stored size', () => {
     ).toEqual([W.downloadImage]);
   });
 
-  test('each note is said in the block’s polite live region, by the image’s place', async () => {
+  test('a too-large image doesn’t count toward Show all: beside one other, there is no Show all', () => {
+    const past = sized('alone-past', 1, MAX_SHOWN_PIXELS + 1);
+    const small = sized('alone-small', 10, 10);
+    const { source } = fakeSource();
+    draw(source, [past, small]);
+    expect(screen.queryByRole('button', { name: W.showAllImages })).toBeNull();
+    expect(tileOf(small).getByRole('button', { name: W.showImage })).toBeInTheDocument();
+  });
+
+  test('Show all goes as it is pressed: focus moves to the first lever, past a too-large image, never to the page', () => {
+    const past = sized('focus-past', 1, MAX_SHOWN_PIXELS + 1);
+    const [a, b] = [1, 2].map((n) => sized(`focus-${n}`, 10, 10)) as [EmailImage, EmailImage];
+    const { source } = fakeSource();
+    draw(source, [past, a, b]);
+    const all = screen.getByRole('button', { name: W.showAllImages });
+    all.focus();
+    fireEvent.click(all);
+    expect(screen.queryByRole('button', { name: W.showAllImages })).toBeNull();
+    expect(document.activeElement).not.toBe(document.body);
+    // The first image it acted on: its lever, now Hide.
+    expect(document.activeElement).toBe(tileOf(a).getByRole('button', { name: W.hideImage }));
+  });
+
+  test('Show all that leaves only refused images goes too: focus moves to the first one’s Show', () => {
+    const four = [1, 2, 3, 4].map((n) => sized(`full-focus-${n}`, 8_000, 8_000));
+    const [x, y] = [1, 2].map((n) => sized(`refused-${n}`, 10, 10)) as [EmailImage, EmailImage];
+    const { source } = fakeSource();
+    draw(source, [...four, x, y]);
+    for (const image of four) press(image, W.showImage);
+    // Only the two that can't fit beside the four are at rest; Show all would refuse both.
+    const all = screen.getByRole('button', { name: W.showAllImages });
+    all.focus();
+    fireEvent.click(all);
+    expect(noteOf(x)).toBe(W.imageTooMany);
+    expect(noteOf(y)).toBe(W.imageTooMany);
+    expect(screen.queryByRole('button', { name: W.showAllImages })).toBeNull();
+    expect(document.activeElement).not.toBe(document.body);
+    // The first lever in the list: the first of the four's Hide.
+    expect(document.activeElement).toBe(
+      tileOf(must(four[0])).getByRole('button', { name: W.hideImage }),
+    );
+  });
+
+  test('Show all gone while focus is elsewhere moves nothing', () => {
+    const [a, b] = [1, 2].map((n) => sized(`elsewhere-${n}`, 10, 10)) as [EmailImage, EmailImage];
+    const { source } = fakeSource();
+    draw(source, [a, b]);
+    const download = tileOf(b).getByRole('button', { name: W.downloadImage });
+    download.focus();
+    fireEvent.click(screen.getByRole('button', { name: W.showAllImages }));
+    expect(document.activeElement).toBe(download);
+  });
+
+  test('Show all gone with no lever left to take focus: the list’s first control, else the fallback', () => {
+    const [a, b] = [1, 2].map((n) => sized(`last-${n}`, 10, 10)) as [EmailImage, EmailImage];
+    const pane = document.createElement('div');
+    pane.tabIndex = -1;
+    document.body.append(pane);
+    const fallbackFocus = { current: pane };
+    const { source } = fakeSource();
+    const { redraw } = draw(source, [a, b], { fallbackFocus });
+    // Both deleted elsewhere while Show all has focus: the block has nothing left to focus.
+    screen.getByRole('button', { name: W.showAllImages }).focus();
+    redraw([], { fallbackFocus });
+    expect(document.activeElement).toBe(pane);
+    pane.remove();
+  });
+
+  test('each note a press brings is said in the block’s polite live region, by the image’s place; a too-large one is the tile’s alone', async () => {
     const four = [1, 2, 3, 4].map((n) => sized(`said-${n}`, 8_000, 8_000));
     const past = sized('said-past', 1, MAX_SHOWN_PIXELS + 1);
     const fifth = sized('said-fifth', 10, 10);
@@ -810,21 +878,14 @@ describe('the drawing budget, by each image’s stored size', () => {
     expect(region).toHaveAttribute('aria-live', 'polite');
     expect(region.textContent).toBe('');
     const said = () => [...region.querySelectorAll('p')].map((p) => p.textContent);
+    // The too-large tile says so on itself from the first draw; no press brought it.
+    expect(noteOf(past)).toBe(W.imageTooLarge);
     for (const image of four) press(image, W.showImage);
-    press(past, W.showImage);
     press(fifth, W.showImage);
-    expect(said()).toEqual([
-      `${W.imageAlt(5, 6)} ${W.imageTooLarge}`,
-      `${W.imageAlt(6, 6)} ${W.imageTooMany}`,
-    ]);
+    expect(said()).toEqual([`${W.imageAlt(6, 6)} ${W.imageTooMany}`]);
     // One can't be drawn: said too, and the refused one, room made, is no longer.
     await act(async () => asked[0]?.answer({ ok: true, blob: jpeg() }));
-    await waitFor(() =>
-      expect(said()).toEqual([
-        `${W.imageAlt(1, 6)} ${W.imageCantShow}`,
-        `${W.imageAlt(5, 6)} ${W.imageTooLarge}`,
-      ]),
-    );
+    await waitFor(() => expect(said()).toEqual([`${W.imageAlt(1, 6)} ${W.imageCantShow}`]));
   });
 
   test('an aborted show (hidden while it loads) gives its pixels back at once', () => {

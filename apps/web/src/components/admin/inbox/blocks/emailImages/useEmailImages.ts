@@ -35,14 +35,15 @@ import { isProbedType } from './orientationProbe';
  *   updated in place, never five stacked.
  * - **Drawn within a budget** (`imageLimits`), by each image's stored size, never its bytes: one
  *   image past `MAX_SHOWN_PIXELS` (or with no size to count) is never fetched to be shown, and says
- *   so (`imageTooLarge`); and a Show that would take what the message holds shown, or being shown,
+ *   so (`imageTooLarge`) from the first draw, since its stored size alone decides it: it is never
+ *   offered a Show to refuse; and a Show that would take what the message holds shown, or being shown,
  *   past `MAX_SHOWN_PIXELS_TOGETHER` is refused before anything is fetched (`imageTooMany`), its tile
  *   keeping its Show. An image counts from the moment its Show is accepted, so two quick presses
  *   can't both slip under, and gives its pixels back when it is let go or can't be drawn — and then
  *   every refused image that would now fit is back at rest, its note gone, since "hide one" no longer
  *   holds. *Show all* is the same Show, image by image in order: it shows what fits and leaves the
- *   rest saying why. A too-large image holds nothing and has no lever but Download: no Show (it
- *   never could) and no Hide (nothing is shown).
+ *   rest saying why, passing over a too-large one. A too-large image holds nothing and has no lever
+ *   but Download: no Show (it never could) and no Hide (nothing is shown).
  * - **Download** saves the file as it was kept, under its cleaned name with the extension its stored
  *   type gives ({@link downloadNameOf}), through a temporary object
  *   URL (the shown copy's bytes when it is shown, else a fetch of its own). A download's fetch is
@@ -254,10 +255,8 @@ export function useEmailImages(
       let open = 0;
       for (const other of held.current.values()) open += other.pixels;
       const refused = showRefusal(image, open);
-      if (refused === 'tooLarge') {
-        set(id, { kind: 'tooLarge', words: words.imageTooLarge });
-        return;
-      }
+      // Too large is the tile's from the first draw (`stateOf`): there is nothing to set.
+      if (refused === 'tooLarge') return;
       if (refused === 'tooMany') {
         set(id, { kind: 'refused', words: words.imageTooMany });
         return;
@@ -387,9 +386,19 @@ export function useEmailImages(
     [release],
   );
 
+  // Too large is decided at the draw, by the stored size alone: no press is needed to know it.
   const stateOf = useCallback(
-    (imageId: string): TileState => states.get(imageId) ?? REST,
-    [states],
+    (imageId: string): TileState => {
+      const state = states.get(imageId);
+      if (state !== undefined) return state;
+      const image = images.find((i) => i.imageId === imageId);
+      return image !== undefined &&
+        isKnownImageType(image.type) &&
+        showRefusal(image, 0) === 'tooLarge'
+        ? { kind: 'tooLarge', words: words.imageTooLarge }
+        : REST;
+    },
+    [states, images, words],
   );
   const downloading = useCallback((imageId: string) => fetching.has(imageId), [fetching]);
   return { stateOf, show, showAll, hide, download, downloading, deleted };
