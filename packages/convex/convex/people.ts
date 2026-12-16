@@ -74,7 +74,9 @@ import {
   laneCounter,
   laneRange,
   listablePeople,
+  type PersonAppeal,
   readOpenFlagQueue,
+  readPersonAppeals,
   readStoredCounts,
   readWaitingAppeals,
 } from './lib/peopleFigures';
@@ -94,7 +96,6 @@ import { trustClassFor } from './lib/reputation';
 import { readRoots, readTenure, tenureCappedOf } from './lib/staffTenure';
 import { startOfCurrentState } from './lib/stateSince';
 import { readTermsSet } from './lib/statusTerms';
-import { isErasing } from './lib/supportLookups';
 import { type UndoState, undoStates } from './lib/undo';
 import { stands, undoneBy } from './lib/undoChains';
 
@@ -788,8 +789,6 @@ async function personRef(ctx: QueryCtx, id: Id<'profiles'> | undefined): Promise
 
 /** Open flags read for a person, at most this many a status and kind. */
 const PERSON_FLAG_CAP = 50;
-/** A person's support tickets read for their appeals, newest first, at most. */
-const PERSON_TICKETS = 50;
 /** Flags a person filed, counted to at most. */
 const PERSON_FILED = 100;
 
@@ -1180,29 +1179,13 @@ export const person = query({
       }));
 
     // ── Appeals: support tickets, staff who hold support's read only (PII) ──
-    let appeals: Array<{
-      ticketId: Id<'supportTickets'>;
-      status: string;
-      createdAt: number;
-      /** What they wrote — support's to read (PII, D37), and only ever sent to a viewer who may. */
-      body: string;
-    }> | null = null;
+    // By the Appeals lane's own rule (`readPersonAppeals`): while they are suspended or banned, an
+    // app `account` ticket they filed, or an email from their account's address whose sender check
+    // passed. Any other account ticket is support's, in the Inbox's Support lane, not an appeal here.
+    let appeals: PersonAppeal[] | null = null;
     let appealsCapped = false;
     if (hasCapability(viewer, 'inbox.support.read')) {
-      // A concrete Clerk subject finds app tickets only: an emailed ticket names nobody (B06, D430).
-      const tickets = await takeCapped(budget, 'supportTicket', PERSON_TICKETS, (n) =>
-        ctx.db
-          .query('supportTickets')
-          .withIndex('by_clerk_user_created', (q) => q.eq('clerkUserId', target.clerkUserId))
-          .order('desc')
-          .take(n),
-      );
-      appealsCapped = tickets.capped;
-      appeals = tickets.rows
-        // One an admin is erasing (B06) is gone from here as from the Inbox.
-        .filter((t) => t.category === 'account' && t.status !== 'resolved' && !isErasing(t))
-        .map((t) => ({ ticketId: t._id, status: t.status, createdAt: t.createdAt, body: t.body }))
-        .reverse();
+      ({ appeals, capped: appealsCapped } = await readPersonAppeals(ctx, target, now, budget));
     }
 
     // ── Flags they filed (the Flagging lever's "N filed") ──

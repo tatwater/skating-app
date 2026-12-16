@@ -13,6 +13,7 @@ import {
   ROB,
   ROB_CAPPED,
   ROB_DELETED,
+  ROB_EMAILED_APPEAL,
   ROB_HISTORY,
   ROB_LEAVING,
   ROB_PENDING,
@@ -118,6 +119,22 @@ export const Suspended: Story = {
     ).toBeInTheDocument();
     // Focus stayed in Can do.
     await expect(slot(canvasElement, 'levers-can-do').contains(document.activeElement)).toBe(true);
+  },
+};
+
+/** A suspended skater who also emailed an appeal from their account's address: marked By email. */
+export const EmailedAppeal: Story = {
+  args: { person: ROB_EMAILED_APPEAL },
+  play: async ({ canvasElement }) => {
+    const appeals = [
+      ...slot(canvasElement, 'open-about').querySelectorAll<HTMLElement>(
+        '[data-slot="open-appeal"]',
+      ),
+    ];
+    await expect(appeals).toHaveLength(2);
+    await expect(appeals[0]).toHaveTextContent('Appeal · waiting');
+    await expect(appeals[1]).toHaveTextContent('Appeal · By email · waiting');
+    await expect(appeals[1]).toHaveTextContent('the ice had been cut');
   },
 };
 

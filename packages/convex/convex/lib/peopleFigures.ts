@@ -25,8 +25,19 @@ import {
   type StoredCountKey,
 } from './peopleRows';
 import { DOC_MAX, ReadBudget, ROW_MAX, requestBudget } from './readBudget';
-import { APPEAL_PROFILE_READS, type Appeal, appealOf, mayBeAppeal } from './supportAppeal';
-import { emailedPassedByStatus } from './supportLookups';
+import {
+  APPEAL_PROFILE_READS,
+  type Appeal,
+  type AppealDoor,
+  appealOf,
+  mayBeAppeal,
+} from './supportAppeal';
+import {
+  emailedPassedByStatus,
+  type ProfileTake,
+  ticketOrigin,
+  ticketsFromEmail,
+} from './supportLookups';
 
 const DAY_MS = 86_400_000;
 
@@ -194,8 +205,9 @@ export interface WaitingAppeal {
 /**
  * **The Appeals lane's membership** (D438): a waiting ticket is in the lane exactly when it is an
  * appeal by the one definition the July erase's hold also reads (`lib/supportAppeal.appealOf`). This
- * is the lane's one seam: a lane that listed every waiting `account` ticket, whatever its filer's
- * standing, and emailed appeals beside them would change only this function — the hold keeps the
+ * is the lane's one seam, and the person's record reads it too ({@link readPersonAppeals}): a lane
+ * that listed every waiting `account` ticket, whatever its filer's standing, and emailed appeals
+ * beside them would change only this function, and the record with it — the hold keeps the
  * definition either way.
  */
 function laneAppealOf(
@@ -266,6 +278,95 @@ export async function readWaitingAppeals(
     });
     if (appeal !== null) appeals.push({ ticket, appeal });
   }
+  return { appeals, capped };
+}
+
+/** A person's support tickets read for their appeals, by each door, newest first, at most. */
+export const PERSON_APPEAL_TICKETS = 50;
+
+/** One appeal on a person's record: what they wrote, and the door it came through. */
+export interface PersonAppeal {
+  ticketId: Id<'supportTickets'>;
+  status: Doc<'supportTickets'>['status'];
+  createdAt: number;
+  /** What they wrote — support's to read (PII, D37), and only ever sent to a viewer who may. */
+  body: string;
+  door: AppealDoor;
+}
+
+/**
+ * **A person's appeals still waiting**, for their record, oldest first — by the lane's own rule
+ * ({@link laneAppealOf}), so the record and the Appeals lane never disagree about which ticket is
+ * someone's appeal. Two reads, each to {@link PERSON_APPEAL_TICKETS} and one past it, newest first:
+ * the app tickets they filed (`by_clerk_user_created`), and the emailed tickets from their account's
+ * address (`ticketsFromEmail` on `emailKey`; none without one). Each is weighed as it is read and
+ * sized by what the budget has left, and the address's holders are read once (an emailed ticket's
+ * rule asks who holds its address, and every one here shares it), so a person past the budget gets a
+ * `capped` answer, a floor, rather than a throw. An address on two accounts names nobody, as in the
+ * lane. PII (D37): callers check `inbox.support.read`.
+ */
+export async function readPersonAppeals(
+  ctx: QueryCtx,
+  target: Doc<'profiles'>,
+  now: number,
+  budget: ReadBudget,
+): Promise<{ appeals: PersonAppeal[]; capped: boolean }> {
+  const n = PERSON_APPEAL_TICKETS + 1;
+  const tickets: Doc<'supportTickets'>[] = [];
+  let capped = false;
+  const keep = async (read: (n: number) => Promise<Doc<'supportTickets'>[]>) => {
+    const size = budget.affordsRead('supportTicket') ? budget.rows('supportTicket', n) : 0;
+    if (size === 0) {
+      capped = true;
+      return;
+    }
+    const rows = await budget.takeWeighed('supportTicket', size, read);
+    capped ||= rows.length >= size;
+    tickets.push(...rows.slice(0, PERSON_APPEAL_TICKETS));
+  };
+  // A concrete Clerk subject finds app tickets only: an emailed ticket names nobody (B06, D430).
+  await keep((size) =>
+    ctx.db
+      .query('supportTickets')
+      .withIndex('by_clerk_user_created', (q) => q.eq('clerkUserId', target.clerkUserId))
+      .order('desc')
+      .take(size),
+  );
+  const address = target.emailKey;
+  if (address !== undefined) {
+    await keep((size) => ticketsFromEmail(ctx, address, { limit: size, order: 'desc' }));
+  }
+  // The address's holders, read once and charged as they weigh: every emailed ticket here is from it.
+  let holders: Promise<Doc<'profiles'>[]> | null = null;
+  const byEmail: ProfileTake = (size, read) => {
+    holders ??= budget.takeWeighed('profile', size, read);
+    return holders;
+  };
+  const appeals: PersonAppeal[] = [];
+  for (const ticket of tickets) {
+    if (ticket.status === 'resolved' || !mayBeAppeal(ticket)) continue;
+    const emailed = ticketOrigin(ticket) === 'email';
+    if (emailed && holders === null && !budget.affordsRead('profile', APPEAL_PROFILE_READS)) {
+      capped = true;
+      continue;
+    }
+    const appeal = await laneAppealOf(ctx, ticket, now, {
+      // An app ticket's filer is the person whose record this is; any other is not their appeal.
+      profile: async (id) => (id === target._id ? target : null),
+      byEmail,
+    });
+    // An emailed ticket here is from their own address, so the rule's one holder is them; an app
+    // ticket names them as its filer (above). Either way an appeal found is theirs.
+    if (appeal === null) continue;
+    appeals.push({
+      ticketId: ticket._id,
+      status: ticket.status,
+      createdAt: ticket.createdAt,
+      body: ticket.body,
+      door: appeal.door,
+    });
+  }
+  appeals.sort((a, b) => a.createdAt - b.createdAt || (a.ticketId < b.ticketId ? -1 : 1));
   return { appeals, capped };
 }
 

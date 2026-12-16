@@ -34,6 +34,7 @@ const APPEAL = (i: number) => ({
   status: 'open' as const,
   createdAt: NOW - i * 60_000,
   body: `Appeal number ${i}`,
+  door: 'app' as const,
 });
 
 describe('the one rule', () => {

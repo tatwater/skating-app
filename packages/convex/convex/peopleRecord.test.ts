@@ -7,7 +7,9 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { api } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
 import { writeAudit } from './lib/audit';
+import { PERSON_APPEAL_TICKETS, readPersonAppeals } from './lib/peopleFigures';
 import { markReady, refreshPersonRow } from './lib/peopleRows';
+import { ReadBudget, ROW_MAX } from './lib/readBudget';
 import schema from './schema';
 
 const modules = import.meta.glob('./**/*.*s');
@@ -504,7 +506,7 @@ describe('time to decide on rows from before they recorded the filing', () => {
     const { t } = await setup();
     await seed(t, 'adm', { role: 'admin' });
     await seed(t, 'mod', { role: 'moderator' });
-    const rob = await seed(t, 'rob');
+    const rob = await seed(t, 'rob', { status: 'banned' });
     await t.run(async (ctx) => {
       await ctx.db.insert('supportTickets', {
         userId: rob,
@@ -524,10 +526,123 @@ describe('time to decide on rows from before they recorded the filing', () => {
       });
     });
     const a = await as(t, 'adm').query(api.people.person, { userId: rob });
-    expect(a?.open.appeals).toHaveLength(1);
+    expect(a?.open.appeals).toEqual([expect.objectContaining({ body: 'Appeal', door: 'app' })]);
     expect(
       (await as(t, 'mod').query(api.people.person, { userId: rob }))?.open.appeals,
     ).toHaveLength(1);
+  });
+});
+
+describe('a person’s appeals follow the Appeals lane’s one rule (B06)', () => {
+  const ROB_EMAIL = 'rob@example.test';
+  const app = (t: T, rob: Id<'profiles'>, over: Partial<Doc<'supportTickets'>> = {}) =>
+    t.run((ctx) =>
+      ctx.db.insert('supportTickets', {
+        userId: rob,
+        clerkUserId: 'rob',
+        category: 'account',
+        status: 'open',
+        body: 'Please lift it',
+        createdAt: Date.now(),
+        ...over,
+      }),
+    );
+  const emailed = (t: T, over: Partial<Doc<'supportTickets'>> = {}) =>
+    t.run((ctx) =>
+      ctx.db.insert('supportTickets', {
+        category: 'other',
+        body: 'Writing from my mail program',
+        status: 'open',
+        createdAt: Date.now(),
+        origin: 'email',
+        fromEmail: ROB_EMAIL,
+        emailAuth: 'pass',
+        threadToken: `tok${Math.random()}`,
+        inboundCount: 1,
+        ...over,
+      }),
+    );
+  const record = async (t: T, userId: Id<'profiles'>) =>
+    (await as(t, 'adm').query(api.people.person, { userId }))?.open;
+  const lane = async (t: T) =>
+    (await as(t, 'adm').query(api.people.lanes, {})).lanes.find((l) => l.lane === 'appeals')?.count;
+
+  test('an active person’s account ticket is support’s, not an appeal, on the record as in the lane', async () => {
+    const { t } = await setup();
+    await seed(t, 'adm', { role: 'admin' });
+    const rob = await seed(t, 'rob', { email: ROB_EMAIL, emailKey: ROB_EMAIL });
+    await app(t, rob);
+    await emailed(t);
+    expect((await record(t, rob))?.appeals).toEqual([]);
+    expect(await lane(t)).toEqual({ count: 0, capped: false });
+  });
+
+  test('a suspended person’s app and emailed appeals are both on the record, oldest first, the emailed one marked', async () => {
+    const { t } = await setup();
+    await seed(t, 'adm', { role: 'admin' });
+    const rob = await seed(t, 'rob', {
+      email: ROB_EMAIL,
+      emailKey: ROB_EMAIL,
+      status: 'suspended',
+      suspendedUntil: T0 + DAY,
+    });
+    await emailed(t, { createdAt: T0 - 2 * DAY, body: 'Did my form reach you?' });
+    await app(t, rob, { createdAt: T0 - DAY });
+    // Not appeals: a resolved one, one whose sender check failed, an emailed one being erased.
+    await app(t, rob, { status: 'resolved' });
+    await emailed(t, { emailAuth: 'fail' });
+    await emailed(t, { erasingAt: T0 });
+    const open = await record(t, rob);
+    expect(open?.appeals).toEqual([
+      expect.objectContaining({ body: 'Did my form reach you?', door: 'email' }),
+      expect.objectContaining({ body: 'Please lift it', door: 'app' }),
+    ]);
+    expect(open?.appealsCapped).toBe(false);
+    // The lane counts the same person once, from the same rule.
+    expect(await lane(t)).toEqual({ count: 1, capped: false });
+    // Lifted: neither screen holds an appeal any more.
+    await t.run((ctx) => ctx.db.patch(rob, { status: 'active', suspendedUntil: undefined }));
+    expect((await record(t, rob))?.appeals).toEqual([]);
+    expect(await lane(t)).toEqual({ count: 0, capped: false });
+  });
+
+  test('an address on two accounts names nobody, and a person without one reads no email', async () => {
+    const { t } = await setup();
+    await seed(t, 'adm', { role: 'admin' });
+    const rob = await seed(t, 'rob', { email: ROB_EMAIL, emailKey: ROB_EMAIL, status: 'banned' });
+    await seed(t, 'twin', { email: ROB_EMAIL, emailKey: ROB_EMAIL, status: 'banned' });
+    const ann = await seed(t, 'ann', { status: 'banned' });
+    await emailed(t);
+    expect((await record(t, rob))?.appeals).toEqual([]);
+    expect((await record(t, ann))?.appeals).toEqual([]);
+  });
+
+  test('a read past its cap says the list is a floor', async () => {
+    const { t } = await setup();
+    await seed(t, 'adm', { role: 'admin' });
+    const rob = await seed(t, 'rob', { email: ROB_EMAIL, emailKey: ROB_EMAIL, status: 'banned' });
+    for (let i = 0; i <= PERSON_APPEAL_TICKETS; i++) await emailed(t, { createdAt: T0 - i });
+    const open = await record(t, rob);
+    expect(open?.appeals).toHaveLength(PERSON_APPEAL_TICKETS);
+    expect(open?.appealsCapped).toBe(true);
+  });
+
+  test('a budget too short for a read, or for the address’s holders, answers a floor, never a throw', async () => {
+    const { t } = await setup();
+    const rob = await seed(t, 'rob', { email: ROB_EMAIL, emailKey: ROB_EMAIL, status: 'banned' });
+    await app(t, rob);
+    await emailed(t);
+    const read = (bytes: number) =>
+      t.run(async (ctx) => {
+        const target = (await ctx.db.get(rob)) as Doc<'profiles'>;
+        return readPersonAppeals(ctx, target, Date.now(), new ReadBudget(bytes));
+      });
+    // Nothing affordable: no read is made.
+    expect(await read(0)).toEqual({ appeals: [], capped: true });
+    // Two tickets' worth: both read, the address's holders not — the app appeal alone, a floor.
+    const short = await read(2 * ROW_MAX.supportTicket);
+    expect(short.appeals.map((a) => a.door)).toEqual(['app']);
+    expect(short.capped).toBe(true);
   });
 });
 
