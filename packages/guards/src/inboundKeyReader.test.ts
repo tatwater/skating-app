@@ -3,7 +3,11 @@
  * deployment, is a Resend key with All Access — Resend offers no narrower key that can read received
  * mail — so it can also send, delete domains and make more keys. The sending key stays sending-only,
  * and this key is fenced to the one module that fetches a received email:
- * `packages/convex/convex/lib/resendInbound.ts`. This test fails when:
+ * `packages/convex/convex/lib/resendInbound.ts`. Its callers import its fetches and never name the
+ * key: the inbound ingest (`supportInbound.ts`, `lib/supportInbound.ts`) and, since the
+ * lane-neutral pass, the image keep run in Convex's Node.js runtime (`emailImagesKeep.ts`, a
+ * `"use node"` file) — all in the scan below, so a Node file that reads the variable itself fails
+ * here like any other. This test fails when:
  *
  * 1. **any other tracked file mentions the name** — code, JSON, YAML, `eas.json`, `vercel.json`,
  *    the workflows, an `.env*` example: every tracked file under `packages/`, `apps/`, `scripts/`,
@@ -22,6 +26,12 @@
  *    and is either a proper part of the name (`'RESEND_INBOUND' + '_API_KEY'`, `` `${p}INBOUND_` ``)
  *    or holds `INBOUND_API_KEY` without being exactly the name (`'RESEND_' + 'INBOUND_API_KEY'`,
  *    `` `${'RESEND'}_INBOUND_API_KEY` ``).
+ *
+ * 4. **the reader grows a door** (B06-6): it exports exactly the functions and types listed below —
+ *    fetching a received email and one of its attachments, by ids, and nothing that sends, lists or
+ *    takes a URL or a path; its code names one API URL (the receiving base) and one download host;
+ *    `Authorization` is written once, in the try that talks to the API; and it calls `fetch` twice —
+ *    that try, and the attachment's download, which sends no header at all.
  *
  * It is a lint, not a proof, in the spirit of `turboCache.test.ts`. It cannot see a name split so
  * that no piece holds `INBOUND` whole (`'RESEND_INB' + 'OUND_API_KEY'`), or built any other way (from
@@ -98,6 +108,8 @@ describe('the inbound key has one reader', () => {
       'apps/web/.env.example',
       'package.json',
       'packages/convex/convex/support.ts',
+      // The Node.js runtime's one file, which fetches attachments through the reader.
+      'packages/convex/convex/emailImagesKeep.ts',
       'exports/weather-timeline/fetch-archive.ts',
     ]) {
       expect(scanned, `${f} is not scanned`).toContain(f);
@@ -148,6 +160,100 @@ describe('the inbound key has one reader', () => {
   });
 });
 
+/** What the reader may export: functions by ids, and their types. Anything new is a reviewed choice. */
+const READER_EXPORTS = [
+  'function dmarcOf',
+  'function parseReceivedEmail',
+  'async function fetchReceivedEmail',
+  'async function fetchImageAttachment',
+  'type DmarcResult',
+  'type ReceivedEmail',
+  'type ReceivedFetchError',
+  'type ReceivedFetch',
+  'type Sleep',
+  'type AttachmentFetchError',
+  'type AttachmentFetch',
+];
+
+/** A source with its block comments and whole-line `//` comments gone: the code and its strings. */
+function code(text: string): string {
+  return text.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
+}
+
+/**
+ * A top-level function in `text`, from its name to the brace that closes its body. The body opens on
+ * the first line ending in `{` once the parameters' parentheses have closed (a return type may hold
+ * braces of its own).
+ */
+function functionBody(text: string, name: string): string {
+  const start = text.search(new RegExp(String.raw`\bfunction ${name}\b`));
+  if (start < 0) return '';
+  let parens = 0;
+  let open = -1;
+  for (let i = start; i < text.length && open < 0; i++) {
+    const c = text[i];
+    if (c === '(') parens++;
+    else if (c === ')') parens--;
+    else if (c === '{' && parens === 0 && text[i + 1] === '\n') open = i;
+  }
+  let depth = 0;
+  for (let i = open; open >= 0 && i < text.length; i++) {
+    if (text[i] === '{') depth++;
+    else if (text[i] === '}' && --depth === 0) return text.slice(start, i + 1);
+  }
+  return '';
+}
+
+describe('the reader has no other door', () => {
+  const text = existsSync(resolve(REPO, READER)) ? code(read(READER)) : '';
+
+  test('it exports exactly the fetches by id and their types', () => {
+    const exported = [...text.matchAll(/^export\s+((?:async\s+)?function\s+\w+|type\s+\w+)/gm)].map(
+      (m) => (m[1] ?? '').replace(/\s+/g, ' '),
+    );
+    expect(exported.sort()).toEqual([...READER_EXPORTS].sort());
+    // Nothing else leaves: no `export {`, no `export const`, no default.
+    expect(text).not.toMatch(/^export\s+(?:\{|const|let|default|\*)/m);
+  });
+
+  test('no exported fetch takes a URL or a path', () => {
+    for (const name of ['fetchReceivedEmail', 'fetchImageAttachment']) {
+      const head = functionBody(text, name).split('{')[0] ?? '';
+      expect(head, name).not.toMatch(/\b(?:url|path|href|host|endpoint)\b/i);
+    }
+  });
+
+  test('its code names one API base and one download host', () => {
+    const urls = [...text.matchAll(/[a-z]+:\/\/[^'"`\s]*/g)].map((m) => m[0]);
+    expect(urls).toEqual(['https://api.resend.com/emails/receiving/']);
+    const hosts = [...text.matchAll(/'([a-z0-9-]+(?:\.[a-z0-9-]+)+)'/g)].map((m) => m[1]);
+    expect(hosts).toEqual(['cdn.resend.app']);
+  });
+
+  test('nothing a deployment sets can move the pin: one variable read, and the pin is constant', () => {
+    // The key is the only thing read from the environment, so no variable (a test's or a
+    // deployment's) can point the fetch or the download anywhere else; the base and the host are
+    // module constants, never reassigned and never exported (above).
+    const reads = [...text.matchAll(/process\.env\.([A-Z_][A-Z0-9_]*)/g)].map((m) => m[1]);
+    expect(reads).toEqual([NAME]);
+    expect(text).not.toMatch(/\b(?:globalThis|process\.argv|Deno\.env|import\.meta\.env)\b/);
+    expect(text).toMatch(/^const RECEIVING = 'https:\/\/api\.resend\.com\/emails\/receiving\/';$/m);
+    expect(text).toMatch(/^const DOWNLOAD_HOST = 'cdn\.resend\.app';$/m);
+    // Assigned once each, at their declarations.
+    expect([...text.matchAll(/\b(?:RECEIVING|DOWNLOAD_HOST)\s*=(?!=)/g)]).toHaveLength(2);
+  });
+
+  test('the key goes out once, in the API’s try, and the download sends nothing of ours', () => {
+    expect(text.split('Authorization').length - 1).toBe(1);
+    expect(functionBody(text, 'tryFetch')).toContain('Authorization');
+    expect([...text.matchAll(/\bfetch\(/g)]).toHaveLength(2);
+    const download = functionBody(text, 'download');
+    expect(download).toMatch(/\bfetch\(url,/);
+    expect(download).not.toMatch(/headers|Authorization|key|cookie/i);
+    expect(download).toContain(`redirect: 'error'`);
+  });
+});
+
 describe('the checks bite', () => {
   test('a computed read and a quoted fragment are seen; the member read and other names are not', () => {
     expect(BRACKET.test(`process.env['${NAME}']`)).toBe(true);
@@ -168,6 +274,26 @@ describe('the checks bite', () => {
     expect(fragments(`process.env.${NAME}`)).toEqual([]);
     // What it cannot see, as the header says.
     expect(fragments(`'RESEND_INB' + 'OUND_API_KEY'`)).toEqual([]);
+  });
+
+  test('the door checks read code, not comments, and find a body past a typed return', () => {
+    const sample = [
+      '/** https://example.test/doc */',
+      '// fetch(elsewhere)',
+      'async function f(a: string): Promise<{ ok: true } | { ok: false }> {',
+      '  if (a) {',
+      "    return fetch('https://x.test/', { headers: {} });",
+      '  }',
+      '}',
+      'function g() {}',
+    ].join('\n');
+    const stripped = code(sample);
+    expect(stripped).not.toContain('example.test');
+    expect(stripped).not.toContain('elsewhere');
+    expect(functionBody(stripped, 'f')).toMatch(
+      /^function f[\s\S]*headers: \{\} \}\);\n {2}\}\n\}$/,
+    );
+    expect(functionBody(stripped, 'missing')).toBe('');
   });
 
   test('scope: Markdown, plans, generated output and binaries are out; config and code are in', () => {

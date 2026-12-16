@@ -22,11 +22,13 @@
  * 6. **No storage id leaves the server to any caller**: a photo document goes out only through
  *    {@link projectPhoto}'s allow-list; reads serve URLs.
  * 7. **No write accepts a storage id that is named, reserved, or not a fresh unattached upload**
- *    ({@link fileTaken}).
+ *    ({@link fileTaken}) — nor one that carries an emailed image's tag (B06-6, any lane): its
+ *    file is staff's, not a skater's upload, and its own run lets it go.
  */
 import type { Doc, Id } from '../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../_generated/server';
 import { type AttemptState, failedAttempt } from './attempts';
+import { isEmailImageFile } from './emailImageTag';
 import { blobReferenced } from './photoAccess';
 import { clearFailure, mirrorFailure } from './recurringWork';
 import { deleteStoredBlob } from './storageBlobs';
@@ -53,11 +55,24 @@ export function ledgerRowOf(ctx: QueryCtx, storageId: string): Promise<Doc<'phot
 }
 
 /**
- * **Whether a write must refuse `storageId`** (invariant 7): a photo row names it, or the ledger does
- * (a rotation's reserved copy, a file owed a deletion).
+ * **Whether a photo names `storageId`**: a photo row in either slot, or the ledger (a rotation's
+ * reserved copy, a file owed a deletion). Two exact reads on `photos` and one on `photoFiles`; when
+ * the answer is `false`, none of them read a document. What the emailed images' window search asks
+ * before it deletes a file carrying its tag, since a client could have written the tag (B06-6).
+ */
+export async function photoNamesFile(ctx: QueryCtx, storageId: string): Promise<boolean> {
+  return (await blobReferenced(ctx, storageId)) || (await ledgerRowOf(ctx, storageId)) !== null;
+}
+
+/**
+ * **Whether a write must refuse `storageId`** (invariant 7): a photo names it ({@link photoNamesFile}),
+ * or it carries an emailed image's tag (`lib/emailImageTag`, any lane) — an emailed image's cleaned file, which
+ * no skater uploaded, or a file a client tagged as one, which nothing of a photo's may take.
  */
 export async function fileTaken(ctx: QueryCtx, storageId: string): Promise<boolean> {
-  return (await blobReferenced(ctx, storageId)) || (await ledgerRowOf(ctx, storageId)) !== null;
+  if (await photoNamesFile(ctx, storageId)) return true;
+  const file = await ctx.db.system.get(storageId as Id<'_storage'>);
+  return file !== null && isEmailImageFile(file.contentType);
 }
 
 /**

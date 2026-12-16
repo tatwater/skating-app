@@ -27,6 +27,7 @@
 import {
   cutUnits,
   emailKeyOf,
+  IMAGE_CONTENT_TYPES,
   isOwnDomain,
   MAX_SUPPORT_NOTE_LENGTH,
   MAX_SUPPORT_REPLY_LENGTH,
@@ -36,6 +37,7 @@ import {
   SUPPORT_STAFF_BEFORE_SEND,
   SUPPORT_STAFF_REFUSAL_MESSAGES,
   type SupportStaffRefusalCode,
+  takenAtIso,
 } from '@skating/core';
 import { REPLY_NOTE_ANSWERABLE, REPLY_NOTE_OFF, supportReplyEmail } from '@skating/email';
 import { ConvexError } from 'convex/values';
@@ -47,6 +49,7 @@ import { capabilityRefusal, DECIDED_REFUSAL, OWN_FILING_REFUSAL } from './inboxR
 import { profileEmailKeyOf } from './profileEmail';
 import { DOC_MAX, ReadBudget, ROW_MAX } from './readBudget';
 import { isSeedProfile } from './seedPeople';
+import { eraseImagesOf, IMAGE_ERASE_COST } from './supportEmailImages';
 import { inboundOfTicket, ticketOrigin, ticketsFromEmail } from './supportLookups';
 
 // ── The words ──────────────────────────────────────────────────────────────────────────────────
@@ -75,6 +78,7 @@ export const SUPPORT_REASONS = {
   cancel_support_reply: 'Canceled an email reply',
   resolve_ticket: 'Resolved',
   reopen_ticket: 'Reopened',
+  delete_support_image: 'Deleted an emailed image',
 } as const;
 
 /** A sent reply's undo: it went, and nothing calls an email back (D284). */
@@ -152,6 +156,8 @@ export type StaffMessageRow = Omit<
   | 'emailMessageId'
   | 'bodyCut'
   | 'attachmentsDropped'
+  | 'images'
+  | 'imagesPending'
   | 'opening'
   | 'recipientEmail'
   | 'recipientFixedAt'
@@ -733,13 +739,13 @@ export const THREAD_MESSAGES = 100;
  * to learn whether more remain (`repliesFixedNewest`; {@link FixedHistory}). What that costs against
  * the item's budget (`CHARGED_QUERY_BUDGET`, 12 MiB less the caller's profile, 11,534,336 bytes):
  *
- * - a full window is `THREAD_MESSAGES + 1` messages charged at a message's worst (`ROW_MAX`, 78,407
- *   bytes): 101 × 78,407 = 7,919,107, leaving 3,615,229 less what is read besides at its real weight
+ * - a full window is `THREAD_MESSAGES + 1` messages charged at a message's worst (`ROW_MAX`, 78,827
+ *   bytes): 101 × 78,827 = 7,961,527, leaving 3,572,809 less what is read besides at its real weight
  *   (the item and its member, the ticket, who resolved and who filed it, the viewer, the authors);
  * - this read is reserved at the same worst and settled at what the replies really weigh
- *   (`takeWeighed`): 41 × 78,407 = 3,214,687, which fits while what is read besides stays under
- *   400,542 bytes — a ticket at its worst is 29,668, and a profile a few hundred bytes to a few KiB.
- *   50 would not fit at all: 51 × 78,407 = 3,998,757 is past the 3,615,229 a full window leaves.
+ *   (`takeWeighed`): 41 × 78,827 = 3,231,907, which fits while what is read besides stays under
+ *   340,902 bytes — a ticket at its worst is 29,668, and a profile a few hundred bytes to a few KiB.
+ *   50 would not fit at all: 51 × 78,827 = 4,020,177 is past the 3,572,809 a full window leaves.
  *
  * A budget holding fewer asks for what fits — the authors' cut (`keptCount`) leaves under one
  * profile's worst, so at most 13 — and the floor turns what wasn't read into `unknown`, never a guess.
@@ -789,6 +795,10 @@ export async function eraseTicketsOf(
   const budget = new ReadBudget(SUPPORT_ERASE_BUDGET);
   const TICKET = ROW_MAX.supportTicket;
   const MESSAGE = ROW_MAX.supportMessage;
+  // A message's whole erase: read, deleted, and its images with it (B06-6: its rows and each kept
+  // file's delete, `IMAGE_ERASE_COST`).
+  const MESSAGE_ERASE = 2 * MESSAGE + IMAGE_ERASE_COST;
+  const now = Date.now();
   // A ledger row: the provider's id (at most 128 ASCII characters), a sender, a message id and a
   // token, each capped by its writer, and literals — inside the small row's bound.
   const LEDGER = ROW_MAX.small;
@@ -807,15 +817,15 @@ export async function eraseTicketsOf(
   let deleted = 0;
   let more = false;
   const gone: Id<'supportTickets'>[] = [];
-  /** How many rows of `perRow` (read, then deleted) fit, past a probe of one more and `reserve`. */
-  const fitting = (perRow: number, probe: number, reserve: number) =>
-    Math.min(room, Math.floor((budget.bytes - probe - reserve) / (2 * perRow)));
+  /** How many rows costing `cost` each (read, then deleted) fit, past a probe of one more and `reserve`. */
+  const fitting = (cost: number, probe: number, reserve: number) =>
+    Math.min(room, Math.floor((budget.bytes - probe - reserve) / cost));
 
   pass: for (const next of doors) {
     for (;;) {
       // Room to read a ticket, then at least one of its messages (read, deleted) past a probe of
       // one more, with the ticket's own delete held back: so `m` below is at least 1.
-      if (room <= 0 || !budget.affords(2 * TICKET + 3 * MESSAGE)) {
+      if (room <= 0 || !budget.affords(2 * TICKET + MESSAGE + MESSAGE_ERASE)) {
         more = true;
         break pass;
       }
@@ -823,7 +833,7 @@ export async function eraseTicketsOf(
       if (ticket === undefined) break; // this door is done
       // Its messages, every kind (notes, replies, every answer emailed in): one past the room, to
       // learn whether any stay for the next pass. The ticket's own delete is held back.
-      const m = fitting(MESSAGE, MESSAGE, TICKET);
+      const m = fitting(MESSAGE_ERASE, MESSAGE, TICKET);
       const messages = await budget.take('supportMessage', m + 1, (n) =>
         ctx.db
           .query('supportMessages')
@@ -831,6 +841,8 @@ export async function eraseTicketsOf(
           .take(n),
       );
       for (const row of messages.slice(0, m)) {
+        // Its kept images go in the same transaction, before the message that names them.
+        await eraseImagesOf(ctx, row, now, budget);
         budget.touch('supportMessage');
         await ctx.db.delete(row._id);
       }
@@ -841,7 +853,7 @@ export async function eraseTicketsOf(
         break pass;
       }
       // Its ledger rows: the record of each email that opened or joined it.
-      const l = fitting(LEDGER, LEDGER, TICKET);
+      const l = fitting(2 * LEDGER, LEDGER, TICKET);
       if (l <= 0) {
         more = true;
         break pass;
@@ -881,7 +893,7 @@ export const EXPORT_TICKETS = 200;
 export const EXPORT_MESSAGES_READ = 400;
 /**
  * **What the support part of an export may read**, inside the export's own read: 8 MiB (B06). Each
- * read is reserved at its table's worst case — a ticket 29,668 bytes, a message 78,407 (an emailed
+ * read is reserved at its table's worst case — a ticket 29,668 bytes, a message 78,827 (an emailed
  * answer at its 20,000-character cap) — so no read can pass the budget, then settled at what it really
  * read (`ReadBudget.takeWeighed`), so what is left is spent on real bytes. Guaranteed at the worst
  * case: a person with one ticket at its worst holding 100 messages at their caps — its 50 emailed
@@ -891,7 +903,9 @@ export const EXPORT_MESSAGES_READ = 400;
  * less — a note or a reply about 15 KiB at its longest and most a few hundred bytes, an answer what
  * was written — so a typical export pages on and carries far more, up to `EXPORT_MESSAGES_READ`, the
  * count's own ceiling. Any message of an exported ticket that isn't read is cut and said (`capped`),
- * never silently dropped.
+ * never silently dropped. What a message adds to the bundle — its words, and its kept images' names,
+ * types and sizes (B06-6) — is drawn from the row as read, so it is never more than the row weighed:
+ * the read bounds the bundle's support part too.
  */
 export const EXPORT_SUPPORT_BUDGET = 8 * 1024 * 1024;
 
@@ -917,9 +931,19 @@ export type ExportedTicket = {
    * out-of-office, a bounce): a token carried by someone else adds to a thread, it never puts a
    * stranger's words in this person's bundle. `receivedAt` is when the email arrived (the ledger's
    * accept), which filing can trail by hours; an answer written before that was recorded gives when
-   * it was filed.
+   * it was filed. The images it brought and kept (B06-6) are listed by name, type and size in bytes,
+   * as text facts read from the message row the export already read — never a file, a storage id or
+   * an image's row id: the bundle is text, and the person sent the image, so they hold it already. An
+   * image whose file said when it was taken carries that too (`takenAt`, as ISO 8601 text: the
+   * camera's clock, with its offset when known — the file's claim, as stored). An attachment listed
+   * as not kept is not exported. (An app ticket's opening is its own words, typed in the app, so it
+   * never carries an image.)
    */
-  answers: { body: string; receivedAt: number }[];
+  answers: {
+    body: string;
+    receivedAt: number;
+    images: { name: string; type: string; bytes: number; takenAt?: string }[];
+  }[];
 };
 
 /**
@@ -934,7 +958,18 @@ function answersOf(
   const senders = inboundSenders(ticket, messages);
   return threadOrder(messages).flatMap((m) =>
     m.kind === 'inbound' && m.automated === undefined && senders.get(m._id) === 'same'
-      ? [{ body: m.body, receivedAt: m.receivedAt ?? m.createdAt }]
+      ? [
+          {
+            body: m.body,
+            receivedAt: m.receivedAt ?? m.createdAt,
+            images: (m.images ?? []).map((i) => ({
+              name: i.name,
+              type: IMAGE_CONTENT_TYPES[i.type],
+              bytes: i.bytes,
+              ...(i.takenAt !== undefined ? { takenAt: takenAtIso(i.takenAt) } : {}),
+            })),
+          },
+        ]
       : [],
   );
 }

@@ -36,6 +36,10 @@ export const KIND_TAG: Readonly<Record<StaffEmailKind, string>> = {
   supportDigest: 'Alert',
   inboundFailed: 'Alert',
   inboundCapped: 'Alert',
+  supportImagesCapped: 'Alert',
+  supportImagesFull: 'Alert',
+  supportImagesNearCap: 'Alert',
+  supportImagesNearFull: 'Alert',
   safetyFlag: 'Alert',
   contradiction: 'Alert',
   clerkLocks: 'Alert',
@@ -54,6 +58,16 @@ export const KIND_WORDS: Readonly<Record<StaffEmailKind, string>> = {
   supportDigest: 'New in Support',
   inboundFailed: 'An email to support didn’t come in',
   inboundCapped: 'Support set new emails aside',
+  // Past tense, as the row is a record: everyone's day cap was filled, or refused an image, so any
+  // more are listed on their emails without being kept (kept again once the day's count drops). It
+  // can be sent before anything is refused, so it never says one was.
+  supportImagesCapped: 'Emailed images reached the day’s limit',
+  // The room for kept images was used up, by a kept image or at a refusal: any more are listed on
+  // their emails without being kept (kept again once older tickets are erased or the limit is raised).
+  supportImagesFull: 'Emailed images ran out of room',
+  // A heads-up, images still kept: everyone's day cap, or the room, was near (three-quarters full).
+  supportImagesNearCap: 'Emailed images neared the day’s limit',
+  supportImagesNearFull: 'Emailed images were running out of room',
   safetyFlag: 'Safety flag',
   contradiction: 'Contradiction pattern',
   clerkLocks: 'Clerk sign-in locks',
@@ -169,7 +183,10 @@ export const TICKET_BEFORE = 'Support ticket';
 export const TICKET_BEFORE_FOR = 'The ticket it was about.';
 /** Coined: where the Support lane's hourly email points. */
 export const SUPPORT_LANE_FOR = 'The Support lane, where the new messages wait.';
-/** Coined: where the alerts about email coming in point (an email set aside, or one not fetched). */
+/**
+ * Coined: where the alerts about email coming in point (an email set aside, one not fetched, or
+ * images past the day's cap or the room for them).
+ */
 export const INBOUND_LANE_FOR = 'The Support lane, where emailed tickets come in.';
 export const SEASONS_FOR = 'The season watch, on the Seasons page.';
 export const IMAGERY_FOR = 'This season’s imagery, under Machinery.';

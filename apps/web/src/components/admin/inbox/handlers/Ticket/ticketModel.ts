@@ -1,7 +1,7 @@
 import { type InboundAutomated, MAX_DROPPED_ATTACHMENTS, splitQuoted } from '@skating/core';
 
 import { ageInWords } from '@/lib/ages';
-import { formatBytes } from '../../../machinery/runs/runFormat';
+import { formatBytes } from '../../../shell/byteWords';
 import { shownName } from '../../blocks/shownName';
 import type { InboxItemView } from '../../list/inboxTypes';
 import { TICKET_CHIP } from '../../words/inboxWords';
@@ -42,6 +42,19 @@ export type TicketEmail = NonNullable<TicketItem['ticket']['email']>;
 
 /** An emailed message's own facts. */
 export type InboundFacts = NonNullable<TicketMessage['inbound']>;
+
+/**
+ * **How many of an email's ten attachment slots are taken**: what was listed as not kept, what was
+ * kept as an image, and what is still being brought in. Filing keeps a slot for each image it queues
+ * and cuts the not-kept list to what is left, so once the slots are full the not-kept count is a
+ * floor, however short its list ("5 or more").
+ */
+export function attachmentSlotsOf(
+  facts: Pick<InboundFacts, 'attachmentsDropped'> &
+    Partial<Pick<InboundFacts, 'images' | 'imagesPending'>>,
+): number {
+  return facts.attachmentsDropped.length + (facts.images?.length ?? 0) + (facts.imagesPending ?? 0);
+}
 
 // ── The head ─────────────────────────────────────────────────────────────────────────────────
 
@@ -340,7 +353,7 @@ export function inboundView(item: Pick<TicketItem, 'ticket'>, facts: InboundFact
     // The opening email's check is the head's, said there once.
     caution: !opening && failed,
     cut: facts.bodyCut,
-    attachments: attachmentsLine(facts.attachmentsDropped),
+    attachments: attachmentsLine(facts.attachmentsDropped, attachmentSlotsOf(facts)),
   };
 }
 
@@ -352,14 +365,18 @@ export type AttachmentsLine = {
 
 /**
  * "2 attachments weren’t kept: notes.pdf (2.1 MB), …" as parts, so each filename can be drawn
- * isolated; `null` for none. Email in lists at most {@link MAX_DROPPED_ATTACHMENTS} and keeps no
- * total, so a full list's count is a floor ("10 or more"). A size the email didn't give (stored 0)
+ * isolated; `null` for none. Email in lists at most {@link MAX_DROPPED_ATTACHMENTS} in all, images'
+ * slots included, and keeps no total, so once `slots` ({@link attachmentSlotsOf}) are full the
+ * count is a floor ("10 or more"). A size the email didn't give (stored 0)
  * is left unsaid rather than read as empty.
  */
-export function attachmentsLine(list: InboundFacts['attachmentsDropped']): AttachmentsLine | null {
+export function attachmentsLine(
+  list: InboundFacts['attachmentsDropped'],
+  slots: number = list.length,
+): AttachmentsLine | null {
   if (list.length === 0) return null;
   return {
-    lead: W.attachmentsDropped(list.length, list.length >= MAX_DROPPED_ATTACHMENTS),
+    lead: W.attachmentsDropped(list.length, slots >= MAX_DROPPED_ATTACHMENTS),
     files: list.map((a) => ({ name: a.filename, size: a.size > 0 ? formatBytes(a.size) : null })),
   };
 }

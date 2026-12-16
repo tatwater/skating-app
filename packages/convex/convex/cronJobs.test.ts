@@ -325,6 +325,8 @@ const BEFORE: readonly [string, string, Record<string, unknown>, Record<string, 
     { type: 'daily', hourUTC: 6, minuteUTC: 45 },
     {},
   ],
+  // New in B06-6: emailed images' daily sweep.
+  ['sweep email images', 'emailImages:sweep', { type: 'daily', hourUTC: 6, minuteUTC: 47 }, {}],
   // New with the backbone (D347): its retention sweep.
   ['prune cron records', 'cronRunJobs:prune', { type: 'daily', hourUTC: 10, minuteUTC: 50 }, {}],
 ];
@@ -342,8 +344,8 @@ const FREQUENT = [
 ];
 
 describe('the registry is the crons as they were', () => {
-  test('the same 53 names, in the same order, and the backbone’s prune after them', () => {
-    expect(BEFORE).toHaveLength(54);
+  test('the same 54 names, in the same order, and the backbone’s prune after them', () => {
+    expect(BEFORE).toHaveLength(55);
     expect(Object.keys(registered)).toEqual(BEFORE.map(([name]) => name));
     expect(CRON_JOBS.map((j) => j.name)).toEqual(BEFORE.map(([name]) => name));
   });

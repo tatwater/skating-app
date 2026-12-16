@@ -139,6 +139,7 @@ export const FIXTURE_SCHEDULE: Readonly<Record<string, CronSchedule>> = {
   'purge removed photos': every(DAY),
   'sweep photo files': every(DAY),
   'purge support email ledger': every(DAY),
+  'sweep email images': every(DAY),
   'expire bounties': every(6 * HOUR),
   'expire access alerts': every(6 * HOUR),
   'erase withdrawn content': every(HOUR),

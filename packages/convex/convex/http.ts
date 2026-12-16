@@ -30,6 +30,7 @@ import { internal } from './_generated/api';
 import { type ActionCtx, httpAction } from './_generated/server';
 import { sendAuthEmail } from './lib/authEmailRoute';
 import { ClerkWebhookError, type ClerkWebhookEvent, verifyClerkWebhook } from './lib/clerkWebhook';
+import { EMAIL_IMAGE_PATH, preflightEmailImage, serveEmailImage } from './lib/emailImageRoute';
 import { receiveResendInbound } from './lib/supportInboundRoute';
 import { OAUTH_STATE_TTL_SECONDS, stravaAuthorizeUrl } from './strava';
 
@@ -156,6 +157,22 @@ http.route({
   path: '/resend-inbound',
   method: 'POST',
   handler: httpAction(receiveResendInbound),
+});
+
+/**
+ * A kept email image, to staff (B06-6, `lib/emailImageRoute.ts`): the staffer's own sign-in token
+ * and the Support lane's read, or the same 404 for anything else. The preflight answers the web
+ * app's origin alone.
+ */
+http.route({
+  path: EMAIL_IMAGE_PATH,
+  method: 'GET',
+  handler: httpAction(serveEmailImage),
+});
+http.route({
+  path: EMAIL_IMAGE_PATH,
+  method: 'OPTIONS',
+  handler: httpAction(async (_ctx, request) => preflightEmailImage(request)),
 });
 
 /** Escape text destined for the fallback page's HTML. */

@@ -8,7 +8,6 @@ import {
   coverageLedger,
   elapsedParts,
   everyWords,
-  formatBytes,
   groupCounts,
   groupStages,
   headlineCounts,
@@ -112,13 +111,6 @@ describe('names and sizes', () => {
     expect(humanize('NHD_ids')).toBe('NHD ids');
     expect(stripPrefix('refused.no-class')).toBe('no-class');
     expect(stripPrefix('inserted')).toBe('inserted');
-  });
-
-  test('bytes', () => {
-    expect(formatBytes(412)).toBe('412 B');
-    expect(formatBytes(318 * 1024 ** 2)).toBe('318 MB');
-    expect(formatBytes(1.9 * 1024 ** 3)).toBe('1.9 GB');
-    expect(formatBytes(5 * 1024 ** 5)).toBe('5120 TB');
   });
 });
 

@@ -1,9 +1,12 @@
 /**
- * **Attachments that were not kept** (B06, plan §3.5). Until images are kept (B06-3), no attachment
- * is fetched; a ticket or message lists up to ten of what arrived, so staff can ask for what they
- * need. A file name and a type are a stranger's text, so each is cleaned and capped.
+ * **Attachments that were not kept** (B06, plan §3.5). A ticket or message lists up to ten of what
+ * arrived and wasn't kept, so staff can ask for what they need. A file name and a type are a
+ * stranger's text, so each is cleaned and capped. Since B06-6 an email's images may be kept: which
+ * ones are tried is `../emailImages` (`sortAttachments`), and an image that wasn't kept is listed here with
+ * its reason.
  */
 
+import type { ImageNotKeptReason } from '../emailImages';
 import {
   MAX_ATTACHMENT_FILENAME_LENGTH,
   MAX_ATTACHMENT_TYPE_LENGTH,
@@ -13,6 +16,8 @@ import { cleanHeaderText } from './headers';
 
 /** One attachment as the provider lists it; any field may be missing. */
 export type ReceivedAttachment = {
+  /** The provider's id for it, which the image fetch names it by (B06-6). */
+  id?: string | null;
   filename?: string | null;
   contentType?: string | null;
   size?: number | null;
@@ -20,7 +25,13 @@ export type ReceivedAttachment = {
 };
 
 /** One attachment as a ticket lists it. */
-export type DroppedAttachment = { filename: string; contentType: string; size: number };
+export type DroppedAttachment = {
+  filename: string;
+  contentType: string;
+  size: number;
+  /** An image that was tried and not kept (B06-6), and why; absent on every other attachment. */
+  why?: ImageNotKeptReason;
+};
 
 /** A disposition's first token, before any `;` parameter, trimmed and lowercased. */
 function dispositionOf(value: unknown): string {

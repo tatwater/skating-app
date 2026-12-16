@@ -19,7 +19,7 @@ import { patchBody } from '../test/bodyFixtures';
 import { api, internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
 import type { InboxVerb } from './inbox';
-import { bodySource, fileMember, requestSource } from './lib/inboxItems';
+import { bodySource, fileMember, requestSource, ticketSource } from './lib/inboxItems';
 import { inboxCanWithCodes, inboxVerbRefusal } from './lib/inboxRules';
 import { InboxReader, itemOfRef, itemView } from './lib/inboxViews';
 import { ReadBudget } from './lib/readBudget';
@@ -142,6 +142,8 @@ type Setup = {
   waterBodyId?: Id<'waterBodies'>;
   requestId?: Id<'waterBodyRequests'>;
   ticketId?: Id<'supportTickets'>;
+  /** For `deleteImage`: the kept image the message shows. */
+  imageId?: Id<'emailImages'>;
   /** For `sameAs`: the landmark the moderator names — the item's lookalike, where it has one. */
   landmarkId?: Id<'bodyLandmarks'>;
 };
@@ -258,6 +260,9 @@ async function write(w: W, verb: InboxVerb, s: Setup): Promise<void> {
         body: 'Thanks',
       });
       return;
+    case 'deleteImage':
+      await as.mutation(api.support.deleteImage, { imageId: s.imageId as Id<'emailImages'> });
+      return;
     default:
       throw new Error(`no write for ${verb} yet`);
   }
@@ -290,8 +295,13 @@ async function codeOf(w: W, verb: InboxVerb, s: Setup): Promise<string | undefin
 /** A place ask's *Approve* refused because its bay or landmark isn't drawn yet — the write's words. */
 const AWAITS_DRAWING = / yet — (draw|add) it in the lake editor first, then approve\.$/;
 
+/** A refusal's words: the sentence, or a coded refusal's `message` (D268). */
 const sentence = (err: unknown) =>
-  err instanceof ConvexError ? String(err.data) : `NOT A REFUSAL: ${(err as Error)?.message}`;
+  err instanceof ConvexError
+    ? typeof err.data === 'object' && err.data !== null && 'message' in err.data
+      ? String(err.data.message)
+      : String(err.data)
+    : `NOT A REFUSAL: ${(err as Error)?.message}`;
 
 // ── The cells ──────────────────────────────────────────────────────────────────────────────────
 
@@ -1246,6 +1256,130 @@ const ticketCells: Cell[] = [
 ];
 
 /**
+ * A ticket with one kept image on an emailed message, as the keep run leaves it (B06): an emailed
+ * ticket from `pat@example.test` (the viewer's own address when `ownAddress` is set), its opening
+ * message the image's; or, with `app`, a ticket filed in the app whose emailed answer brought it.
+ * `filedByViewer` makes the viewer the ticket's filer (an app ticket's, or an emailed one's matched
+ * account).
+ */
+const emailedWithImage = async (
+  w: W,
+  opts: { ownAddress?: boolean; decided?: boolean; app?: boolean; filedByViewer?: boolean } = {},
+) => {
+  if (opts.ownAddress)
+    await w.t.run((ctx) => ctx.db.patch(w.viewer.id, { email: 'pat@example.test' }));
+  const s = await w.t.run(async (ctx) => {
+    const ticketId = await ctx.db.insert('supportTickets', {
+      category: 'other',
+      body: 'Here is the photo',
+      status: 'open',
+      createdAt: NOW,
+      ...(opts.filedByViewer && { userId: w.viewer.id }),
+      ...(opts.app
+        ? {}
+        : {
+            origin: 'email' as const,
+            fromEmail: 'pat@example.test',
+            fromName: 'Pat',
+            subject: 'A photo',
+            emailAuth: 'pass' as const,
+          }),
+      inboundCount: 1,
+    });
+    const messageId = await ctx.db.insert('supportMessages', {
+      ticketId,
+      kind: 'inbound',
+      body: 'Here is the photo',
+      createdAt: NOW,
+      fromEmail: 'pat@example.test',
+      emailAuth: 'pass',
+      ...(!opts.app && { opening: true }),
+    });
+    const storageId = await ctx.storage.store(new Blob(['x'], { type: 'image/png' }));
+    const imageId = await ctx.db.insert('emailImages', {
+      lane: 'support',
+      messageId,
+      parentId: ticketId,
+      ordinal: 0,
+      state: 'kept',
+      createdAt: NOW,
+      runs: 1,
+      fromEmail: 'pat@example.test',
+      storageId,
+      keptAt: NOW,
+      bytes: 1,
+    });
+    await ctx.db.patch(messageId, {
+      images: [
+        {
+          imageId,
+          storageId,
+          type: 'png' as const,
+          bytes: 1,
+          name: 'shore.png',
+          width: 4,
+          height: 3,
+        },
+      ],
+    });
+    await fileMember(ctx, ticketSource(ticketId), { now: NOW });
+    return { ref: `ticket:${ticketId}`, ticketId, imageId };
+  });
+  if (opts.decided) {
+    await w.t.run((ctx) => ctx.db.patch(w.other.id, { role: 'admin' }));
+    await w.other.as.mutation(api.support.resolve, { ticketId: s.ticketId });
+  }
+  return s;
+};
+/** Deleting a kept image (B06): no decision, so a resolved ticket's too; never from one's own address. */
+const imageCells: Cell[] = [
+  {
+    kind: 'ticket',
+    state: 'emailed, an image kept',
+    verbs: ['deleteImage'],
+    setup: (w) => emailedWithImage(w),
+  },
+  {
+    kind: 'ticket',
+    state: 'emailed, an image kept, decided',
+    verbs: ['deleteImage'],
+    setup: (w) => emailedWithImage(w, { decided: true }),
+  },
+  {
+    kind: 'ticket',
+    state: 'emailed from the viewer’s own address, an image kept',
+    verbs: ['deleteImage'],
+    setup: (w) => emailedWithImage(w, { ownAddress: true }),
+  },
+  {
+    kind: 'ticket',
+    state: 'emailed from the viewer’s own address, an image kept, decided',
+    verbs: ['deleteImage'],
+    setup: (w) => emailedWithImage(w, { ownAddress: true, decided: true }),
+  },
+  // The Inbox's rule refuses the viewer's own ticket: the write asks it, not only the own-address check.
+  {
+    kind: 'ticket',
+    state: 'the viewer’s own filing in the app, an emailed answer’s image kept',
+    verbs: ['deleteImage'],
+    setup: (w) => emailedWithImage(w, { app: true, filedByViewer: true }),
+  },
+  {
+    kind: 'ticket',
+    state: 'the viewer’s own filing in the app, an emailed answer’s image kept, decided',
+    verbs: ['deleteImage'],
+    setup: (w) => emailedWithImage(w, { app: true, filedByViewer: true, decided: true }),
+  },
+  // Both refuse: the rule's answer comes first, as the view says it, never the own-address check's.
+  {
+    kind: 'ticket',
+    state: 'emailed from the viewer’s own address, matched to them, an image kept',
+    verbs: ['deleteImage'],
+    setup: (w) => emailedWithImage(w, { ownAddress: true, filedByViewer: true }),
+  },
+];
+
+/**
  * A takedown, an unpin and a retraction close every open flag on the target, in every lane (D289): one
  * the viewer filed in another lane refuses them, while a dismissal — this item's flags only — stands.
  */
@@ -1308,6 +1442,7 @@ const GROUPS: Record<string, Cell[]> = {
   sameAs: sameAsCells,
   drawn: drawnCells,
   ticket: ticketCells,
+  'emailed image': imageCells,
 };
 const ALL_CELLS: Cell[] = Object.values(GROUPS).flat();
 
@@ -1362,8 +1497,10 @@ describe('the rule and the write', () => {
     // and decline, and the viewer's own landmark ask's approve and decline; R10-A a drawing whose
     // survivor is mid-unmerge. B01-5f gave a ticket all four of its verbs in each state (open,
     // decided, the viewer's own, the viewer's own decided, and filed before a profile existed): 3
-    // cells became 20. B01-5e added a photo's nine states × its four verbs (198 → 234).
-    expect(ALL_CELLS.reduce((n, c) => n + c.verbs.length, 0)).toBe(234);
+    // cells became 20. B01-5e added a photo's nine states × its four verbs (198 → 234). B06 added
+    // deleting an emailed image: open, decided, and each from the viewer's own address (234 → 238);
+    // then the viewer's own app filing, open and decided, and an own address matched to them (241).
+    expect(ALL_CELLS.reduce((n, c) => n + c.verbs.length, 0)).toBe(241);
   });
 
   test.each(Object.keys(GROUPS))('agree in every %s cell', async (group) => {

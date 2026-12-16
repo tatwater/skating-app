@@ -1,6 +1,6 @@
 /**
- * **Machinery › Retention's shared facts** (B01-8g-1, D375–D380): its fourteen crons (the support
- * email ledger's purge joined in B06-2) in the board's three groups, what each reports, the six
+ * **Machinery › Retention's shared facts** (B01-8g-1, D375–D380): its fifteen crons (the support
+ * email ledger's purge joined in B06-2, the support images' sweep in B06-6) in the board's three groups, what each reports, the six
  * one-page prunes that now continue themselves, the daily sweeps' fixed UTC times, and the account
  * deletion chain's seven stages.
  *
@@ -29,6 +29,7 @@ export const RETENTION_JOBS = [
   'purge removed photos',
   'sweep photo files',
   'purge support email ledger',
+  'sweep email images',
   'expire bounties',
   'expire access alerts',
 ] as const;
@@ -51,6 +52,7 @@ export const RETENTION_GROUPS: readonly FamilyCronGroup<RetentionJob>[] = [
       'purge removed photos',
       'sweep photo files',
       'purge support email ledger',
+      'sweep email images',
     ],
   },
   { id: 'markedExpired', jobs: ['expire bounties', 'expire access alerts'] },
@@ -91,6 +93,14 @@ export const RETENTION_COUNTS: Readonly<Record<RetentionJob, CronCountSpec>> = {
     changed: ['reconciled', 'deleted'],
   },
   'purge support email ledger': { keys: ['deleted', 'passes'], changed: ['deleted'] },
+  'sweep email images': {
+    keys: ['reconciled', 'gaveUp', 'deleted', 'failed', 'leftBehind', 'passes'],
+    // A failed delete is not a change, as in the two photo sweeps that count one: with it in, a file
+    // that never deletes would make every night a run that "worked", with nothing escalating. So a
+    // night of only failed deletes records no run, in all three; an escalation for a delete that
+    // keeps failing is owed.
+    changed: ['reconciled', 'gaveUp', 'deleted', 'leftBehind'],
+  },
   'expire bounties': { keys: ['expired', 'passes'], changed: ['expired'] },
   'expire access alerts': { keys: ['expired', 'seasonExpired', 'passes'], changed: ['expired'] },
 };
@@ -125,6 +135,8 @@ export const RETENTION_DAILY_TIMES = {
   'sweep photo files': { hourUTC: 6, minuteUTC: 40 },
   // B06-2: the support email ledger's 30 days, after the photo sweeps and before Analytics' 06:50.
   'purge support email ledger': { hourUTC: 6, minuteUTC: 45 },
+  // B06-6: emailed images' dead runs and doomed files, after the ledger and before Analytics' 06:50.
+  'sweep email images': { hourUTC: 6, minuteUTC: 47 },
 } as const satisfies Partial<Record<RetentionJob, { hourUTC: number; minuteUTC: number }>>;
 
 /**

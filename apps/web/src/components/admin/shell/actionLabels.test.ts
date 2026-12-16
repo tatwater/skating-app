@@ -43,6 +43,9 @@ describe('actionLabel', () => {
     );
     expect(actionLabel('resolve_ticket', 'supportTicket')).toBe('Resolved a support ticket');
     expect(actionLabel('reopen_ticket', 'supportTicket')).toBe('Reopened a support ticket');
+    expect(actionLabel('delete_support_image', 'supportTicket')).toBe(
+      'Deleted an emailed image on a support ticket',
+    );
     for (const a of ['support_reply', 'cancel_support_reply'] as const) {
       expect(actionLabel(a, 'supportTicket')).not.toMatch(/\b(sent to|emailed|replied)\b/i);
     }

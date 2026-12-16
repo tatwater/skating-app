@@ -15,6 +15,8 @@
  */
 
 import {
+  IMAGE_CLEAN_DETAILS,
+  IMAGE_NOT_KEPT_REASONS,
   MAX_ATTACHMENT_FILENAME_LENGTH,
   MAX_ATTACHMENT_TYPE_LENGTH,
   MAX_DROPPED_ATTACHMENTS,
@@ -23,6 +25,7 @@ import {
   MAX_EMAIL_REFERENCES,
   MAX_EMAIL_SUBJECT_LENGTH,
   MAX_INBOUND_BODY_LENGTH,
+  MAX_KEPT_IMAGES,
   MAX_STORED_MESSAGE_ID_LENGTH,
   MAX_SUPPORT_BODY_LENGTH,
   MAX_SUPPORT_CONTEXT_LABEL_LENGTH,
@@ -36,7 +39,7 @@ import { describe, expect, test } from 'vitest';
 import { api, internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
 import { fileMember, ticketSource } from './lib/inboxItems';
-import { ROW_MAX, TX_BUDGET } from './lib/readBudget';
+import { IMAGE_FACTS, IMAGE_FIELDS, ROW_MAX, TX_BUDGET } from './lib/readBudget';
 import { WINDOW_READ_LIMIT } from './lib/supportDigest';
 import {
   EMAILED_TICKET_CATEGORY,
@@ -597,6 +600,8 @@ describe('the readers of an inbound message', () => {
       opening: false,
       bodyCut: false,
       attachmentsDropped: [],
+      images: [],
+      imagesPending: 0,
       emailAuth: 'unknown',
       // No sender on it: nothing to compare with where replies go, so it says neither.
       sender: 'unknown',
@@ -679,11 +684,32 @@ const ATTACHMENTS = Array.from({ length: MAX_DROPPED_ATTACHMENTS }, () => ({
   contentType: heavy(MAX_ATTACHMENT_TYPE_LENGTH),
   size: Number.MAX_SAFE_INTEGER,
 }));
+/** The longest reason an attachment can be listed with: what a worst-case row carries on each. */
+const LONGEST_WHY = [...IMAGE_NOT_KEPT_REASONS].sort((a, b) => b.length - a.length)[0] as string;
+/** The longest rule a cleaning's refusal may name (core's closed list), as a not-kept row stores it. */
+const LONGEST_DETAIL = [...IMAGE_CLEAN_DETAILS].sort((a, b) => b.length - a.length)[0] as string;
 const REFERENCES = Array.from({ length: MAX_EMAIL_REFERENCES }, (_, i) =>
   messageId(MAX_STORED_MESSAGE_ID_LENGTH, String.fromCharCode(0x61 + i)),
 );
 
 describe('the row budgets hold every field at its cap', () => {
+  test('a kept image’s facts, both at their widest, measured as Convex measures a document, fit their share', () => {
+    const facts = {
+      takenAt: { local: '2026-12-03T14:14:00', offsetMinutes: -Number.MAX_SAFE_INTEGER },
+      position: {
+        lat: -Number.MAX_VALUE,
+        lon: -Number.MAX_VALUE,
+        altitudeMeters: -Number.MAX_VALUE,
+      },
+    };
+    // What the two fields add to an entry: the entry with them, less the entry without.
+    const entry = { name: 'a.png', width: 1 };
+    const measured = getDocumentSize({ ...entry, ...facts }) - getDocumentSize(entry);
+    expect(measured).toBe(121);
+    expect(measured).toBeLessThanOrEqual(IMAGE_FACTS);
+    expect(IMAGE_FACTS).toBe(128);
+  });
+
   test('any ticket: an emailed one with every field at its cap, and an app one’s context besides', async () => {
     const w = await world();
     const id = await w.emailedTicket({
@@ -762,6 +788,134 @@ describe('the row budgets hold every field at its cap', () => {
     const row = (await w.t.run((ctx) => ctx.db.get(id))) as Doc<'supportMessages'>;
     expect(getDocumentSize(row)).toBeLessThanOrEqual(ROW_MAX.supportMessage);
     expect(ROW_MAX.supportMessage - getDocumentSize(row)).toBeLessThan(8 * 1024);
+  });
+
+  test('a message listing ten attachments, each with the longest reason, every field at its cap', async () => {
+    // An auto-reply's images are listed with a reason too (`automated`), so all ten can carry one.
+    const w = await world();
+    const ticketId = await w.emailedTicket();
+    const id = await w.inbound(ticketId, {
+      body: heavy(MAX_INBOUND_BODY_LENGTH),
+      fromEmail: heavy(MAX_EMAIL_ADDRESS_LENGTH),
+      emailMessageId: messageId(MAX_STORED_MESSAGE_ID_LENGTH),
+      bodyCut: true,
+      opening: true,
+      automated: 'autoReply',
+      emailAuth: 'unknown',
+      attachmentsDropped: ATTACHMENTS.map((a) => ({ ...a, why: LONGEST_WHY as never })),
+      clientKey: 'k'.repeat(64),
+      removedAt: Date.now(),
+      imagesPending: MAX_KEPT_IMAGES,
+    });
+    const row = (await w.t.run((ctx) => ctx.db.get(id))) as Doc<'supportMessages'>;
+    expect(row.attachmentsDropped).toHaveLength(MAX_DROPPED_ATTACHMENTS);
+    expect(row.attachmentsDropped?.every((a) => a.why === LONGEST_WHY)).toBe(true);
+    expect(getDocumentSize(row)).toBeLessThanOrEqual(ROW_MAX.supportMessage);
+  });
+
+  test('a message with images: its ten slots shared by kept images and reasons, every field at its cap', async () => {
+    // B06-6: a message describes at most ten attachments in all (core's `sortAttachments`): here
+    // five listed with their reasons, and five kept images whose names are at their cap.
+    const w = await world();
+    const ticketId = await w.emailedTicket();
+    const id = await w.inbound(ticketId, {
+      body: heavy(MAX_INBOUND_BODY_LENGTH),
+      fromEmail: heavy(MAX_EMAIL_ADDRESS_LENGTH),
+      emailMessageId: messageId(MAX_STORED_MESSAGE_ID_LENGTH),
+      bodyCut: true,
+      opening: true,
+      automated: 'autoReply',
+      emailAuth: 'unknown',
+      attachmentsDropped: ATTACHMENTS.slice(0, MAX_DROPPED_ATTACHMENTS - MAX_KEPT_IMAGES).map(
+        (a) => ({ ...a, why: 'notCleaned' as const }),
+      ),
+      clientKey: 'k'.repeat(64),
+      removedAt: Date.now(),
+      imagesPending: MAX_KEPT_IMAGES,
+    });
+    await w.t.run(async (ctx) => {
+      const images = [];
+      for (let i = 0; i < MAX_KEPT_IMAGES; i++) {
+        const imageId = await ctx.db.insert('emailImages', {
+          lane: 'support',
+          messageId: id,
+          parentId: ticketId,
+          ordinal: i,
+          state: 'kept',
+          createdAt: Date.now(),
+          runs: 1,
+        });
+        const storageId = await ctx.storage.store(new Blob(['x']));
+        images.push({
+          imageId,
+          storageId,
+          type: 'heic' as const,
+          bytes: Number.MAX_SAFE_INTEGER,
+          name: heavy(MAX_ATTACHMENT_FILENAME_LENGTH),
+          width: Number.MAX_SAFE_INTEGER,
+          height: Number.MAX_SAFE_INTEGER,
+          // Since 2026-12-14: the turn its EXIF orientation asks for, a number inside the slack.
+          orientation: 8,
+          // Since 2026-12-15: its place in the email, a number, and every fact a lane may keep, at
+          // its widest (support keeps the first).
+          ordinal: Number.MAX_SAFE_INTEGER,
+          takenAt: { local: '2026-12-03T14:14:00', offsetMinutes: -Number.MAX_SAFE_INTEGER },
+          position: {
+            lat: -Number.MAX_VALUE,
+            lon: -Number.MAX_VALUE,
+            altitudeMeters: -Number.MAX_VALUE,
+          },
+        });
+      }
+      await ctx.db.patch(id, { images });
+    });
+    const row = (await w.t.run((ctx) => ctx.db.get(id))) as Doc<'supportMessages'>;
+    expect(row.images).toHaveLength(MAX_KEPT_IMAGES);
+    // Each entry's own fields, its name and facts aside, inside their share.
+    const entry = row.images?.[0] as NonNullable<Doc<'supportMessages'>['images']>[number];
+    const { name, takenAt, position, ...fields } = entry;
+    const bare = { name, takenAt, position };
+    // (Its optional facts are present here, so both are documents; the casts only say so.)
+    const measured =
+      getDocumentSize({ ...bare, ...fields } as never) - getDocumentSize(bare as never);
+    expect(measured).toBeLessThanOrEqual(IMAGE_FIELDS);
+    expect(getDocumentSize(row)).toBeLessThanOrEqual(ROW_MAX.supportMessage);
+  });
+
+  test('an emailed image’s row with every field at its cap', async () => {
+    const w = await world();
+    const ticketId = await w.emailedTicket();
+    const messageId_ = await w.inbound(ticketId);
+    const id = await w.t.run(async (ctx) =>
+      ctx.db.insert('emailImages', {
+        lane: 'support',
+        messageId: messageId_,
+        parentId: ticketId,
+        ordinal: MAX_KEPT_IMAGES - 1,
+        state: 'notKept',
+        createdAt: Date.now(),
+        emailId: 'e'.repeat(128),
+        attachmentId: 'a'.repeat(128),
+        fromEmail: heavy(MAX_EMAIL_ADDRESS_LENGTH),
+        filename: heavy(MAX_ATTACHMENT_FILENAME_LENGTH),
+        contentType: heavy(MAX_ATTACHMENT_TYPE_LENGTH),
+        size: Number.MAX_SAFE_INTEGER,
+        runs: 2,
+        claimedAt: Date.now(),
+        scanFrom: Date.now(),
+        storageId: await ctx.storage.store(new Blob(['x'])),
+        keptAt: Date.now(),
+        bytes: Number.MAX_SAFE_INTEGER,
+        why: LONGEST_WHY as never,
+        detail: LONGEST_DETAIL,
+        erased: true,
+        nextTryAt: Date.now(),
+        tries: Number.MAX_SAFE_INTEGER,
+      }),
+    );
+    const row = (await w.t.run((ctx) => ctx.db.get(id))) as Doc<'emailImages'>;
+    expect(getDocumentSize(row)).toBeLessThanOrEqual(ROW_MAX.emailImage);
+    expect(ROW_MAX.emailImage - getDocumentSize(row)).toBeLessThan(2 * 1024);
   });
 
   test('the hourly staff email’s close reads its whole ticket rows inside the transaction’s budget', () => {

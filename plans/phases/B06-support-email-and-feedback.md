@@ -4,7 +4,8 @@
 > 2026-12-14** (§12.1, which wins wherever an older line in this doc disagrees); what the
 > interrogation found before the build is §12.3, and his second round of answers is in §12.1. The
 > decisions are minted in the first PR, B06-1, as **D428–D439** (§11); **D440** is B06-2's model
-> ruling, and **D441** (2026-12-14) lets a staff alert quote a short, cleaned excerpt. What the
+> ruling, **D441** (2026-12-14) lets a staff alert quote a short, cleaned excerpt, **D449** is the
+> image cleaner (B06-6a), and **D450** writes up the founder's rulings on emailed images (B06-6). What the
 > builds found is §12.4, and the slicing as built is §15. The roadmap entry is in `07-roadmap.md` (pasted from §13 by #246).
 >
 > **The brief** (founder, 2026-12-13): every support contact lands in one place, the Support lane of
@@ -96,7 +97,7 @@ from them and which are still unverified.
   returns `text`, `html`, a `headers` object (lowercase keys), `reply_to`, `message_id`, an
   `authentication` object with SPF, DKIM and DMARC results (`pass`, `fail`, `gray`,
   `processing_failed`, `unknown`), a `raw` download URL that expires in about an hour, and the
-  attachments with a `size`. `html_format=cid` keeps inline images as references; the default
+  attachments, each with its `id` and a `size`. `html_format=cid` keeps inline images as references; the default
   inlines them as base64.
 - Attachments are listed through a separate API; each `download_url` lives one hour.
 - Webhooks are signed the Svix way: `svix-id`, `svix-timestamp`, `svix-signature`, verified over the
@@ -355,15 +356,368 @@ of it scales with user data, so there is no large-write proof to run.
 
 ### §3.5 — Attachments
 
-**Ruled 2026-12-14 (§12.1): images are kept.** JPEG, PNG, WebP and HEIC, up to 10 MB each and five
+**Ruled 2026-12-14 (§12.1; D450, which amends D433): images are kept.** JPEG, PNG, WebP and HEIC, up to 10 MB each and five
 per email, go to file storage **only after their metadata is removed on the server**; the photo
 pipeline does that on the device today, so this is new code, and an image whose metadata cannot be
 removed is not kept. Every other attachment is not fetched: the ticket or message records up to ten
 of `{ filename, contentType, size }` and the console shows them as "2 attachments weren’t kept:
 `notes.pdf` (2.1 MB) …", so staff can ask for what they need. Inline images (a signature logo:
-`content_disposition: inline`) are neither kept nor listed. Kept images are erased with their
-ticket. This lands as its own PR after email-in works (§15), so text email is not held up by it;
-until then every attachment is listed and none is kept.
+`content_disposition: inline`) are neither kept nor listed. *Amended 2026-12-14 (the founder):* an
+inline image is kept like an attached one when it is 50 KB or more, or gives no size — "I can think
+of several report emails that dropped important photos inline instead of just attaching them" — and
+only a smaller one, a signature's logo, is neither kept nor listed. Kept images are erased with their
+ticket. This lands as its own PR after email-in works (§15), so text email is not held up by it.
+Before B06-6's server half every attachment was listed and none kept; since it, images are kept as
+below (2026-12-14).
+
+**As built (B06-6, server half).** Filing picks the candidates from the listing (core's
+`sortAttachments`: by declared type or extension, as hints only; an inline part under 50 KB
+skipped) and writes one
+`emailImages` row each in the message's transaction; a run (`emailImagesKeep.keep`) then claims,
+fetches, cleans and stores them strictly one at a time. The type is decided by the bytes, never the
+listing; a file is stored as `image/<type>; gli-email-image=<row>`, so a run that dies leaves
+nothing its watch (15 minutes on) or the daily *sweep email images* (Retention, 06:47) can't
+find and delete. The listing describes ten attachments in all, a not-kept image among them with its
+reason (`tooLarge`, `notImage`, `notCleaned`, `notFetched`, `tooMany`, `dayFull`, `storageFull`,
+`automated`, `removed`; the words staff read are in the table below). A failure that may pass (a reset, a 5xx) is tried once more in the run, and once more
+by the watch's run; a rate limit is not tried again inside the run — the watch's run tries it once;
+an unfetchable id or URL, or no inbound key, is listed at once. A run claims for about five minutes
+and then hands the rest to a continuation of itself, so it never outlives its action. Day caps: ten
+images from one sender, fifty in all and 100 MiB in all in any 24 hours, past which images are
+listed `dayFull`; staff get one email that day when a kept image fills everyone's cap or one is
+refused for it, whichever comes first (one sender's cap tells no one). **A ceiling on what is kept (2026-12-14; D450):** 5 GiB of kept images in all (core's
+`SUPPORT_IMAGE_BYTES_MAX`, sized for the file storage the Professional plan includes — both
+deployments are one team on it — and shared with skaters' photos; the one number to change if the
+plan changes, the day caps staying as they are: they are the abuse brake, the ceiling the backstop),
+counted exactly in `emailImageTotals`. Past it an
+image is listed `storageFull` ("No room left to keep it") and its file let go, and staff get their
+own email that day, at that refusal or as a kept image fills the room exactly, whichever comes
+first (`supportImagesFull`: "Support has no room left for emailed images"). **Before either fills
+(the founder, 2026-12-15):** when a kept image takes everyone's day cap (count or bytes) or the
+ceiling across three-quarters (core's `IMAGE_NEAR_SHARE`, each cap's mark rounded up: 38 of fifty),
+staff get an early email that day, once per cap on throttles apart from the full ones', with how
+full it is (`supportImagesNearCap`, `supportImagesNearFull`). All four cap emails end with a prompt
+for a coding assistant to raise that limit. An
+auto-reply's or a bounce's images are listed `automated` ("Not kept from an automatic reply") and
+never fetched. A storage id is a key both ways: a skater's photo paths refuse a file carrying a
+support image's tag, and the window search never deletes a file a photo or the photo ledger names.
+Kept images are erased with their message (every deleter of one, held by `emailImageMessageDeleters`
+in `packages/guards`, `supportMessageDeleters` until the lane-neutral pass; the daily sweep's drift
+check deletes a row of any state whose message is gone, a kept one's file with it, the Retention
+run's *Left behind*), and are
+served to staff only, at `GET /email-image?id=<row>`, as a download (`attachment`, `nosniff`, a
+sandboxing CSP, `private, no-store`); every other answer is the same empty 404. The export stays
+text: an answer carries its words and lists the images it kept by name, type and size, never the
+files (2026-12-14).
+
+**Inline photos (the founder, 2026-12-14; D450).** `sortAttachments` sorts an inline part like any other
+attachment when its declared size is at least 50 KB (core's `INLINE_IMAGE_MIN_BYTES`) or missing or
+zero, since an unknown leans toward keeping. A smaller inline part is neither kept nor listed. The
+declared size is the sender's word and only a sorting hint; the fetch's 10 MB, the bytes' own type,
+the cleaning, the five, the day caps and the ceiling all still apply. The email's own order is kept,
+inline photos where they sit among the attachments, so the five kept are the first five the sender
+put in. Choosing attachments ahead of inline parts would keep a different five than the sender sent
+first, for no reason staff could see.
+
+**Staff can delete a kept image (2026-12-14; D450).** `support.deleteImage({ imageId })` is open to every
+staff member (`inbox.support`), on an open or a resolved ticket, never on one emailed from their own
+address. In one transaction it lets the file go the way every file goes (a delete that fails leaves
+a `doomed` tombstone that still counts its bytes until the sweep's retry succeeds), deletes the
+image's row, and replaces the message's entry for it with a listing, `removed` ("Deleted by staff"),
+in its slot of the ten. From then on the route answers its empty 404. It is permanent. Its audit row
+(`delete_support_image`, "Deleted an emailed image") names the staffer and the message, never the
+file, and its undo refuses: "A deleted image can’t be brought back." The refusals are coded and
+reach a toast: `support_image_gone` ("This image is already gone."), `support_message_gone`,
+`support_ticket_gone`, and the own-address refusal.
+
+| Reason | What staff read |
+| --- | --- |
+| `tooLarge` | Too large to keep |
+| `notImage` | Not an image we keep |
+| `notCleaned` | Couldn’t be cleaned of its hidden details |
+| `notFetched` | Couldn’t be fetched |
+| `tooMany` | Only the first five images are kept |
+| `dayFull` | Too many images today |
+| `storageFull` | No room left to keep it |
+| `automated` | Not kept from an automatic reply |
+| `removed` | Deleted by staff |
+
+`tooLarge` reads "Too large to keep" since 2026-12-14; it said "(over 10 MB)" before.
+
+**As built (B06-6, console half, 2026-12-14).** Each emailed message in the Inbox's view now carries
+`images` (each kept image's id, type, size, cleaned name, and width and height *as shown*) and
+`imagesPending` (how many are still being fetched and cleaned). Both are read nullishly, so a page
+deployed before its backend draws neither. The cleaner's EXIF orientation is stored on the row
+(`orientation`, optional), and for 5–8 the served width and height are swapped. The view never
+serves a storage id, an attachment id, the original filename or a claim's times. `can.deleteImage`
+is the Inbox's one rule for the write, the same rule `support.deleteImage` asks before its own
+checks. The console draws Delete from it, and the own-address refusal is said once, in place, with
+the other refusals. `whyOfFetch` is an exhaustive switch over the fetch's outcomes.
+
+- **Where.** The images sit under the message's words (after the quoted fold, never inside it),
+  above "N attachments weren’t kept:". An email with no words keeps core's "only attachments" line,
+  with its images under it.
+- **Nothing is fetched before a press.** Each image is a tile in its own shape (a 128 × 96 frame,
+  the ratio held between 1 : 3 and 3 : 1). *Show* fetches it, and so does *Show all*, offered when
+  there is more than one. The fetch goes to the deployment's own HTTP origin (the `.convex.site`
+  twin of `VITE_CONVEX_URL`) with the staffer's Convex token in the `Authorization` header: no
+  cookies, no cache, no referrer, and a redirect is refused rather than followed. The answer must
+  carry exactly the kept type's content type, and its bytes are rewrapped in a Blob typed from the
+  kept type, never the answer's. The Blob becomes an object URL. The URL is revoked when the image
+  is hidden, deleted or dropped from the message, or when the tiles unmount. A loading tile's lever
+  reads Hide. Letting go of an image at any step (its fetch, decode, probe, turn or conversion)
+  aborts what is still out, and the draw checks after every step that its press is still current,
+  so nothing is made after it and everything made before it is revoked.
+- **Refusals.** A 404 says "This image isn’t available anymore." Any other failure says "Couldn’t
+  load this image. Try again." That includes no site, no token, a redirect and an answer of the
+  wrong type. Each is a toast, and the tile goes back to rest.
+- **Drawn upright.** The cleaner writes the image's orientation back as a 26-byte EXIF block, and
+  whether a browser applies it differs by format. So the console probes each format, using a 2 × 1
+  image the cleaner itself produced (white then black), tagged orientation 2, and keeps a definite
+  answer for the page's life. Only a white-and-black contrast across both pixels is an answer, so a
+  browser that blanks or fuzzes canvas readback can't tell (never "not applied"), and after a probe
+  that couldn't tell or failed, the next image of that format probes again (the review's round,
+  2026-12-14). A test rebuilds those bytes with core's writer and cleaner. Orientations 2–8, squares and mirrors
+  included, are redrawn upright on a canvas as a PNG exactly when the probe says the browser leaves
+  that format's orientation alone. A probe that can't tell means no turn. HEIC is never turned: its
+  `irot` and `imir` are transformative properties, which a conforming reader applies and libheif's
+  conversion bakes in. A story proves, in Chromium, that all eight orientations of core's cleaned
+  JPEG, PNG and WebP fixtures, and a real HEIC, come out pixel for pixel upright.
+- **Across browsers (run once, by hand, 2026-12-14).** Chromium 159 and Firefox 159 apply JPEG's
+  and PNG's orientation but not WebP's. WebKit 27.2 (Safari) applies all three. In each browser the
+  probe said so, and the console ended all 24 upright. Neither Chromium nor Firefox decodes HEIC, so
+  the converter showed it upright. WebKit decodes HEIC natively, `irot` applied, and showed it
+  upright without turning. A size rule would have turned WebKit's WebP twice.
+- **HEIC.** The browser's own decode is tried first. Only a HEIC that fails to draw is converted, by
+  libheif-js 1.23.7 (LGPL-3.0, its wasm embedded), in a worker of its own. Conversions run one at a
+  time, and an abort ends a running conversion's worker or drops a queued one. The worker saves the
+  JPEG itself with `OffscreenCanvas` where it can. Otherwise it hands its pixels back, and the page
+  saves them. The worker and its decoder are a separate file of about 2 MB (about 0.7 MB gzipped),
+  and the loader is a 1.2 kB chunk that is fetched only then. The console's own bundle grew about
+  5 kB. The page sets no Content-Security-Policy today, so nothing was needed. One added later would
+  need `script-src 'wasm-unsafe-eval'`, `worker-src 'self'` and `connect-src` for the `.convex.site`
+  origin. "This browser can’t show HEIC images. Download it to open it." is said only when this
+  browser can't convert at all: no workers, no WebAssembly, or a `new Worker` that throws. *Changed
+  at the pre-PR review:* a worker's `error` event was read as that too, but its likeliest cause is a
+  tab open across a deploy asking for the old build's worker file (a 404), where a reload converts
+  fine, so it now reads as a failed conversion. A conversion that fails for any reason but those (a
+  file it couldn't decode, an answer the page couldn't read, which ends the worker at once, a worker
+  that erred or whose file didn't load, an abort, the deadline) says "This image couldn’t be shown.
+  Download it to open it.", which promises nothing of trying again. The worker also answers "couldn't
+  decode" at once for a promise rejected outside the decode (libheif draws in a timer of its own),
+  so a trap there no longer spins the tile for the 30-second deadline and holds the queue behind it;
+  and the decoder refuses a file that doesn't hold exactly one top-level image, the one the cleaner
+  keeps.
+- **A type this build doesn't know** (from a newer server) shows its size alone and Download. It
+  never gets Show, and Show all never asks for it.
+- **Download** is on every image and saves the file as kept, under its cleaned name.
+- **The viewer.** A shown image opens larger in a viewer titled with its name (Esc closes it).
+- **Delete.** It asks first. A deleted image goes for good, with no undo and no receipt. A refusal
+  reaches a toast in the server's words.
+- **Pending.** "2 images are still being brought in." sits under the tiles.
+- **Not kept.** Each file is on its own line: its name, its size and core's reason, separated by
+  " · ".
+- **Analytics and names.** The images' list, each tile, the message's attachments slot and the
+  viewer are out of analytics (`ph-no-capture`), so neither a name nor an image id reaches PostHog.
+  A name is isolated (`<bdi>`), never uppercased, and wraps rather than losing its extension. No
+  `alt`, `aria-label` or `title` carries a file's name. Those use position words instead.
+
+Words for the wording pass (each coined here unless marked as the brief's):
+
+| Where | Words |
+| --- | --- |
+| The tiles' list, for a reader | Images emailed with this message |
+| Beside each image | JPEG · 2.1 MB (and PNG, WebP, HEIC) |
+| A Show still fetching, for a reader | Loading the image |
+| A shown image, for a reader | Emailed image 2 of 3 (one alone: Emailed image) |
+| The shown image's button | Open image 2 larger (one alone: Open the image larger) |
+| The viewer's close | Close |
+| The refused delete's toast | Not saved · *subject* / Deleting the image: *the server's words* |
+| Between a not-kept file's parts | " · " |
+| The brief's | Show, Hide, Show all, Download, Delete; "1 image is still being brought in." / "N images are still being brought in."; This image isn’t available anymore.; Couldn’t load this image. Try again.; This browser can’t show HEIC images. Download it to open it. (only when this browser can't convert at all); This image couldn’t be shown. Download it to open it. (any other image that can't be shown, a failed conversion included); Delete this image? / It’s removed for good and can’t be brought back. The email will show it as deleted by staff. |
+
+
+**As built (B06-6, lane-neutral pass, 2026-12-14).** Before any deploy, the image pipeline became
+a mechanism every inbox can share, with support as its first lane: the founder's rule that the
+cleaner, the caps and the keep pipeline are shared infrastructure (a `posts` inbox is expected).
+The names above are the new ones; nothing a person reads changed.
+
+| Before | Now |
+| --- | --- |
+| `supportImages` (table), `supportImageTotals` (table, one row) | `emailImages` (with a required `lane`, today `'support'`), `emailImageTotals` (one row per lane) |
+| `convex/supportImages.ts`, `lib/supportImages.ts`, `lib/supportImageTotals.ts`, `lib/supportImageTag.ts`, `lib/supportImageRoute.ts` | `convex/emailImages.ts`, `lib/emailImages.ts`, `lib/emailImageTotals.ts`, `lib/emailImageTag.ts`, `lib/emailImageRoute.ts` |
+| the keep action in `convex/supportImages.ts` | `convex/emailImagesKeep.ts`, a `"use node"` file of actions only |
+| support's caps, alerts and message-side writes inside the mechanism | `lib/emailImageLanes.ts` (the binding's type and the registry) and `lib/supportEmailImages.ts` (support's binding) |
+| `GET/OPTIONS /support-image?id=`, cron *sweep support images*, tag `gli-support-image` | `/email-image?id=`, *sweep email images* (same time, one sweep over every lane), `gli-email-image` |
+| core `supportEmail/images.ts` | core `emailImages/` (`sortAttachments` by a lane's caps, the not-kept reasons, `notKeptWordsOf(caps)`, the inline floor, `EmailImageCaps`); support's numbers stay in `supportEmail/images.ts` as `SUPPORT_IMAGE_CAPS`, and its words as `SUPPORT_NOT_KEPT_WORDS` (`NOT_KEPT_WORDS` until the review's round) |
+| `ROW_MAX.supportImage`; the row's `ticketId` | `ROW_MAX.emailImage` (same 3,140 bytes); `parentId` |
+| web `handlers/Ticket/` image files, `SupportImageSource` | `blocks/emailImages/` (same file names), `EmailImageSource`; the ticket image stories stayed under the handler (`Admin/Inbox/Handlers/Ticket/Images`: they mount the ticket inspector) |
+
+Unchanged on purpose: the staff-mail kinds (`supportImagesCapped`, `supportImagesFull`) and their
+throttle keys, the audit action, every refusal code, support's not-kept words (byte for byte, now
+computed from its caps), `support.deleteImage` (now a thin call into the mechanism) and its
+`SupportImageDeleteResult`, and every budget: `DAY_CAP_READ` 194,680, `CLAIM_READ_MAX` 1,501,526,
+`ATTACH_READ_MAX` 367,946, `IMAGE_ERASE_COST` 51,880, `IMAGE_DELETE_COST` 164,050 bytes, now each
+computed from support's binding (the 1,024-byte slack in `ROW_MAX.emailImage` covers `lane` and the
+row's four Convex ids). One word a person reads changed in the review's round: the sweep's Machinery
+label, "Sweep support images" → "Sweep emailed images", since it sweeps every lane (for the
+founder's wording pass).
+
+- **The boundary.** The mechanism owns the ledger and its states, the fenced fetch's use, the
+  cleaning, tagged storage, each lane's total and ceiling, the day caps, the sweep, the route and
+  the delete of one image, and knows nothing of support, tickets or the Inbox. A lane's binding owns
+  its name, caps and ceiling, its read and delete capabilities, how a kept or not-kept image joins
+  its message row (support's: `supportMessages.images`, `imagesPending`, `attachmentsDropped`), how
+  a view reads them (`imagesOn`, `pendingOn`, which `imageListsOf` hands `imageFactsOf`), what it
+  does when a cap that is everyone's is reached (support's: its two staff emails), its message
+  table as a literal (`messageTable`), and a typed slot for which facts about a photo it stores
+  (`EmailImageFact`, `never` until the cleaner reports any). Erasing a message, or the parent it
+  hangs from, is the lane's own code (support's `eraseImagesOf`, called by `eraseTicketsOf` and the
+  seed's drop), held to the mechanism's `eraseImagesOfMessage` by `emailImageMessageDeleters` in
+  `packages/guards`, which reads every binding's `messageTable` and holds every deleter of any of
+  those tables to the erase or a lane's wrapper of it (checked by mutation: a scratch binding's
+  table and a deleter of it without the erase go red).
+- **Every row and total carries its lane**, and every index that scopes by lane leads with it
+  (`by_lane_message`, `by_lane_kept`, `by_lane_from_kept`; the totals' `by_lane`). A row's
+  `messageId` and `parentId` are **typed ids** (the review's round): a union of each lane's message
+  table and of its parent table, declared once beside the lane literals (`lib/enums`'
+  `EMAIL_IMAGE_LANE_TABLES`, one line a lane: lane, message table, parent table) and used by the
+  schema and the internal steps' arguments (`claim`, `watch`, `keep`, `attach`'s lane). Each binding
+  still tells its own table's ids from another lane's by `normalizeId`. A call's lane is one of the
+  literals, and the registry refuses one with no binding.
+- **Day caps and the room are a lane's own**, read through its own indexes and its own total. The
+  route asks who is calling before it reads anything (no identity: the same 404, no read of the
+  row), then the image's lane's read capability (support's `inbox.support.read`) once the row says
+  which lane it is; every answer but the image is still the same empty 404.
+- **A second lane, only in a test** (`emailImageLanes.test.ts`): a `notes` binding with tables of
+  its own, its line added to `lib/enums` by a mock (so the schema's and the arguments' unions take
+  it as a real lane's line would) and its binding to the registry. It keeps images end to end onto
+  its own fields at its own per-message cap, cleaned, and a view reads them through its binding's
+  lists (`photos`, `waiting`); its rule hears both caps and no staff email is scheduled; the route
+  refuses a moderator (the lane's read is admin-only) and serves an admin; staff delete, the erase
+  and the drift check work through its binding; support's binding never finds its rows. **What
+  proves the lanes never read each other's**, each side asserted on its own and both ways (the
+  review's round): a day full in one lane, for everyone and for one sender, is not full in the
+  other; a claim refuses its own lane's full room without a fetch and claims while only the other's
+  is full; an attach, the claim's check behind it, refuses its own lane's full room and keeps while
+  only the other's is full; and the nightly drift check leaves a kept image of either lane on its
+  live message, file, row and total, in a sweep that lets an orphan go. Five mutants that pass a
+  lane's read to the other or to every lane (the day's two reads, the drift's binding, the claim's
+  and the attach's totals) each go red. The real registry refuses an unknown lane.
+- **The keep run moved to Convex's Node.js runtime.** The limits relied on, as Convex documents
+  them (read 2026-12-14): [limits](https://docs.convex.dev/production/state/limits) — "Node runtime
+  action execution time" 10 minutes (the default runtime's is 30), "Node.js runtime: 512 MiB RAM, or
+  2048 MiB with `node.defaultMemoryMb`" (not raised), "Node actions only support arguments up to
+  5MiB", scheduled arguments 4 MiB; [runtimes](https://docs.convex.dev/functions/runtimes) — a
+  `"use node"` file holds no queries or mutations, and no other file may import it; the version is
+  `convex.json`'s `node.nodeVersion`, and a self-hosted backend ignores it. The version stays `"24"`:
+  Convex's default, and the newest the repo's Convex CLI (1.50.0) lists, though the docs now list 26
+  too; 26 can't be proven anywhere but a hosted deploy, and nothing here needs it.
+- **The constants, re-derived.** `ACTION_LIFETIME_MS` stays 10 minutes, now the platform's own limit
+  for the run (under the default runtime's documented 30 minutes it understated a run's possible
+  life; the claim's stamp fenced a slow run either way). `KEEP_RUN_MS` stays 5 minutes: with the last
+  image's `IMAGE_FETCH_WORST_MS` (262 s) that is 562 s, 38 s inside the limit for a clean, a store
+  and an attach that took about a quarter of a second. `KEEP_HOPS` is the lane's `perMessage` (5 for
+  support). One image at a time stays; the memory is headroom, not a reason to hold five.
+- **convex-test runs the `"use node"` action** like any other, and the harness still wraps it: its
+  transform rewrites convex-test itself, so the array cap on every function's arguments and results
+  covers the action. Neither enforces Node's 5 MiB argument limit; the run's arguments are a lane,
+  an id and two numbers.
+- **The inbound key.** `lib/resendInbound.ts` stays its one reader; the Node file imports its fetch
+  and never names the variable. The guard (`inboundKeyReader.test.ts`) scans the Node file like any
+  other, and fails when it reads the key (checked by mutation).
+- **Proven on a throwaway local backend** (a copy of the package, its own anonymous deployment, crons
+  emptied, dummy values only, the provider mocked over https on 127.0.0.1 with a throwaway
+  certificate; stopped and deleted after). The local backend ran the action in Node 26.13.1, its
+  own. Five 9,995,246-byte PNGs, each with a planted GPS line: all kept, 9,995,213 bytes each, the
+  location in none of them, the one run 1.18 s from start to finish (about 0.2 s an image). A
+  redirect on the API and on the CDN: each refused (`network`, left for the watch's run), the
+  redirect's target never asked, the CDN never sent an `Authorization` header. The ceiling, 5 GiB
+  exactly: with room for one image of three, the first was kept and the total stood at
+  5,368,709,120; the other two were listed `storageFull` without a fetch; one staff email. Erasing
+  that message freed exactly 9,995,213 bytes and one count. One byte short of room: the image was
+  fetched, stored, refused at attach and its file let go, no file left, still one email that day.
+  A run shortened to 1 ms handed five images to five runs (hops 0–4, about 0.2 s each), the last
+  saying it was out of continuations with nothing left. Two allowances, both for the mock: 443
+  couldn't be bound here, so the copy's download rule took the mock's one port as none; and the two
+  provider URLs pointed at the mock. Protocol, host and redirect rules were untouched.
+
+**The review's round (B06-6, lane-neutral pass, 2026-12-14).** What the review asked for, built:
+
+- **The drift check takes a row of any state whose message is gone.** It used to let go only of
+  kept rows; a queued (`pending`) or listed (`notKept`) row whose message was deleted kept the
+  sender's address and the image's name with nothing ever to delete it. Now it pages every row in
+  creation order (one `.paginate()` a pass, the cursor riding the sweep's continuation, as before)
+  and deletes each kept, pending or not-kept row whose message is gone, a kept one's file let go and
+  its bytes uncounted first. A claim (`storing`) waits for its window's search, which settles it
+  first; a tombstone names no message. They count in the Retention run's existing *Left behind*
+  (no new column). The now-unread `by_kept` index is dropped. Each pass's worst case per row is
+  named once (`sweepCostsOf`). **Proven on a throwaway local backend** at the edge of one pass
+  (a copy of the package, its own anonymous deployment, crons emptied, one dummy value; deleted
+  after): 57 orphaned kept rows at their text caps, each with a stored, counted file, plus a full page
+  of 20 stale queued rows and 20 due tombstones. The first pass let 50 orphans go, settled the 20 and
+  deleted the 20: 1,045,368 bytes, 360 documents read, 170 written, 195 queries (of 16 MiB, 32,000,
+  16,000 and 4,096), `more` with a cursor. The next pass, from the cursor, let the last 7 go
+  (498,120 bytes, 68 read, 14 written) and finished the check. The total came out at 0 bytes and 0
+  images, no file left, and the 20 rows on their live message untouched.
+- **Every lane's costs, against a transaction.** One test walks the real registry and holds every
+  binding's claim and attach under a transaction's budget, twenty erases within half of one (support's
+  erase budget), a staff delete within a fiftieth, and a full page of each of the sweep's kinds
+  within a fresh pass, swept alone or beside every other lane. Support's claim and attach also run at
+  their worst under the harness's real limits: a message near its bound (its body at its cap, its
+  ten slots full once the claim lists its five), five rows at their text caps, and a day full past
+  both caps, every image listed `dayFull` in one claim; and an attach refused `dayFull` at the same
+  worst.
+- **The staff route asks who is calling first**: no identity costs no read of the row, the same 404.
+- **The neutral modules carry no support numbers or words.** Core's not-kept words are
+  `notKeptWordsOf(caps)` (only `tooMany` depends on a lane: its `perMessage`, spelled to twelve), and
+  support's are `SUPPORT_NOT_KEPT_WORDS`, asserted byte for byte. The listing cap is the lane's
+  (`EmailImageCaps.listed`; support's `MAX_DROPPED_ATTACHMENTS`, ten). The console's image block
+  imports nothing of the Ticket handler: it takes its words as a prop (`EmailImageWords`), which the
+  handler supplies whole, and its own tests use words of a made-up inbox. `imageFactsOf` takes a
+  lane's lists (`imageListsOf`), never a message's field names.
+- **One word changed**, for the founder's wording pass: the Machinery label "Sweep emailed images".
+
+**A second inbox's checklist** — everything a new lane (a `posts` inbox, say) adds, and whether
+forgetting it fails loudly.
+
+Fails loudly if forgotten:
+
+- **Its line** in `lib/enums`' `EMAIL_IMAGE_LANE_TABLES` (lane, message table, parent table): the
+  schema's and the steps' typed-id unions follow from it. A line without a binding, or a binding
+  whose `messageTable` has no line, fails `emailImageMessageDeleters`; the registry's type
+  (`LANE_BINDINGS`, keyed by every lane) fails to compile without the binding.
+- **Its binding** (`EmailImageBinding`): every member required, so a missing one fails to compile.
+- **Its `ROW_MAX` entry** for its message row (`messageRow` is a `RowKind`): no entry, no compile;
+  a bound too large for its claim, attach, erase, delete or sweep fails the every-lane budget test.
+- **Its caps in core** (`EmailImageCaps`, `listed` and `nearShare` included): every field required.
+- **Its message table's fields** (the kept images, the count still being kept, the not-kept
+  listing): the binding's functions write them, and the schema refuses the first write without them.
+- **Its delete verb's parts**: an audit action (the audit vocabulary and `auditWriters`), a write
+  capability that exists (`capabilityGates`), and, if its messages are Inbox items, its kind's verbs
+  (`KIND_VERBS` in `lib/inboxRules`, keyed by every kind, so a kind without them doesn't compile).
+- **Staff-mail kinds, if it emails** on a cap, full or near (`onCapReached`, `onCapNear`): each a
+  literal at its call site (`staffMailKinds`).
+- **Every deleter of its messages** calls the erase or a wrapper of it (`emailImageMessageDeleters`,
+  by its binding's `messageTable`), and its tables have rows in `plans/06-data-model.md`
+  (`dataModelRegister`).
+
+Silent if forgotten (nothing fails; each is the lane's own code and its own tests):
+
+- **The email helpers still live under core's `supportEmail/`** (an attachment's listing shape, a cut
+  by code units, a header's cleaning, imported by `emailImages/` with a comment saying so). A second
+  lane imports them from support's folder and works; it only reads as support's. Moving them, with
+  their tests, is a pass of its own.
+- **Its `ROW_MAX` entry being true.** The budget test checks the bound fits; only a test of the
+  lane's own, measuring a message at its worst (support's does), proves the row stays inside it —
+  its `caps.listed` slots included.
+- **Its view** shows its images only if it calls `imageFactsOf(imageListsOf(binding, message))`; one
+  that doesn't simply shows none.
+- **Its delete verb asking the Inbox's rule** (`assertInboxVerb`, as `support.deleteImage` does
+  before its own checks): no guard holds a verb to asking it; the verb's own tests do.
+- **Its export and its erasure of a departing person.** Whether a person's export lists the lane's
+  images, and whether the person's messages are erased at all, is the lane's own export and erasure
+  code: the guard holds a deleter to the image erase, but nothing makes a lane write one.
 
 ---
 
@@ -935,6 +1289,17 @@ after.
 notice (B06-2 as first sliced, now B06-5) until images are kept. The images PR (B06-3 as first
 sliced, now B06-6) amends it, and re-pins the notice's hash (§3.5, §15).
 
+*Editor's note (2026-12-14, B06-6's review):* the notice, and its hash, change once, in the phase's
+last PR (the housekeeping slice), and that wording is final before production receives any mail.
+Draft sentence, replacing "We don't keep email attachments." (amended 2026-12-14):
+
+> Images you attach to an email (photos and screenshots) are kept with your message, with the hidden
+> details your device adds (like location) removed first; other attachments aren't kept. Your data
+> export lists those images by name and size but doesn't include the files.
+
+True as built since 2026-12-14: the export lists each kept image on an answer by name, type and size
+in bytes, and never a file, a storage id or an image's row id.
+
 **Add to "Retention, deletion, and export":**
 
 > - **Messages to support** are cleared out **each July**: a closed conversation that has been quiet
@@ -971,8 +1336,8 @@ to them). A change to the notice alone asks nobody to re-accept (the notice's ow
 
 ## §11 — The decisions
 
-Minted in B06-1, 2026-12-14, as D428–D439 in `01-decisions.md`, D440 in B06-2, and D441 the same
-day with the live fixes. Each entry says which PR builds it, by the slicing it was written under;
+Minted in B06-1, 2026-12-14, as D428–D439 in `01-decisions.md`, D440 in B06-2, D441 the same
+day with the live fixes, and D449–D450 with B06-6's images. Each entry says which PR builds it, by the slicing it was written under;
 §15 is the slicing as built.
 
 1. **D428 — Support has three doors and one lane.** The app form, the Feedback button and email
@@ -1016,6 +1381,15 @@ day with the live fixes. Each entry says which PR builds it, by the slicing it w
     own words at most 200 characters long with links, addresses and numbers replaced, so it may
     hold a name they wrote; its cost is a copy in staff mailboxes that no erase reaches, which
     the notice and the deletion doc must say (§7, §10).
+15. **D449 — An emailed image is kept only as a copy core's cleaner rebuilt and a second, strict
+    parse passed** (B06-6a): `cleanImage` writes the file anew around its compressed picture and a
+    verifier parses the output against a grammar of what a cleaned file may hold; it refuses with
+    one of six answers and a code from a closed list, and ships to be refined with experience.
+16. **D450 — An emailed image is kept as a cleaned copy, within caps, and goes with its message**
+    (B06-6b, amends D433): the capture time and orientation kept beside it, the position not kept
+    for support, the caps and the 5 GiB ceiling, staff's delete, the export, erasure and the daily
+    alerts, the early alerts at three-quarters, and the forged-sender trade-off, which the founder
+    accepted on 2026-12-15.
 
 ---
 
@@ -1290,7 +1664,7 @@ email on a full thread opens a new ticket instead of being dropped (§6.2).
 
 - The `email.received` payload carries metadata only, as §1.3 lists it; the received-email endpoint
   returns `from`, `subject`, `text` and `html` (each a string or `null`), a `headers` object,
-  `message_id`, an `authentication` object and `attachments` (`filename`, `content_type`,
+  `message_id`, an `authentication` object and `attachments` (`id`, `filename`, `content_type`,
   `content_disposition`, `content_id`, `size`).
 - `authentication.dmarc` is one of `pass`, `fail`, `gray`, `processing_failed` or `unknown`, or the
   whole object is `null`. Anything but `pass` or `fail` is stored as `unknown`.
@@ -1556,6 +1930,182 @@ the sections above say what is now true.
   `noAddress` without asking Clerk.
 - **What's owed to the console** now says a cut window can change a verdict, not only lose one.
 
+**B06-6, images, server half (2026-12-14).**
+
+- **A storage id is a key.** The run's attach first checks that the file carries its row's tag; any
+  other is refused (`notOurs`) and left alone. Before that check, a stale claim attached with a photo's
+  id would have deleted the photo.
+- **The listing stays at ten in all.** Counting kept images on top of ten listed would have grown a
+  message to 87,507 bytes, and a 100-message export would no longer be read whole. Every candidate
+  holds one of the ten slots instead, so `ROW_MAX.supportMessage` stays at 78,407.
+- **The sweep lists a dead claim instead of retrying it.** No run would pick up a row the sweep put
+  back to `pending`, so it is listed `notFetched`.
+- **Proven on a throwaway local backend** (crons emptied, the provider and the JWT issuer mocked on
+  127.0.0.1, no provider key): one email of five images just under 10 MB (JPEG 9.84 MB, PNG 9.72,
+  WebP 9.67, HEIC 9.49, JPEG 9.54) was kept in 1.8 s from webhook to the last attach, in one action.
+  Every download went without the key. The planted location string was gone from all three files
+  that carried one (PNG, HEIC, JPEG). The refusals each got their reason, with no file stored: over
+  10 MB as listed, a PDF named `.png`, a truncated JPEG, and 11 MB behind a declared 5 KB (stopped by
+  the download cap). Through the route, a moderator got 200 with the headers above, and no sign-in, a
+  member, an unknown person and a bad id all got 404. A dead claim's tagged file was deleted by the
+  sweep while a same-minute untagged file survived. Erasing the sender's tickets left no image file,
+  and the route then answered 404. A message at its cap (five kept images and five listed PDFs, all
+  with 200-character names) filed and kept.
+- **Not done here:** the privacy notice still says attachments aren't kept (§10.4; it changes once,
+  in the phase's last PR). The web app's side of the staff email kind and the Retention job landed
+  in a later commit on this branch.
+
+**What B06-6's independent review found, 2026-12-14.** The governor ruled on each; the sections
+above say what is now true.
+
+- **Nothing bounded what is kept.** The day caps bound a day, but a kept image lives until its ticket
+  is erased, and the free plan's 1 GB of file storage is shared with photos. There is a ceiling now:
+  300 MiB (core's `SUPPORT_IMAGE_BYTES_MAX`), counted to the byte in `emailImageTotals` — added in
+  the transaction that attaches a file, taken off in the one that really deletes it (a `doomed`
+  tombstone carries a counted file's bytes until then), never counting a file the window search
+  lets go. One module reads and writes it (`emailImageTotals` in `packages/guards`), and a
+  property test over random histories of attaches, erases, refused deletes, dead runs, watches and
+  sweeps holds the total to the files it counts and under the ceiling after every step. No backfill:
+  no deployment has kept an image.
+- **The day cap's email told staff about one sender.** Only everyone's cap (by count or bytes)
+  sends it now, in new words that say what happened and how long the provider keeps what wasn't
+  kept (core's 30 days).
+- **A storage id was a key one way only.** A photo's `create` and `removeBlob` now refuse a file
+  carrying a support image's tag (`fileTaken`), and the window search leaves a file a photo or the
+  photo ledger names.
+- **A slow run could outlive its action, and an untried image could be given up.** A run stops
+  claiming after about five minutes and hands on to a continuation (at most five); the watch's last
+  round gives up only images that have had their two runs, and schedules a run for any that haven't.
+- **Only a lint kept a deleter honest.** `supportMessageDeleters` (now `emailImageMessageDeleters`, every lane's message table) in `packages/guards` inventories
+  every function that could delete a message and fails unless it calls `eraseImagesOf`; the daily
+  sweep's drift check is the backstop.
+- **The sweep could take a claim its watch still owned, starve behind a stuck file, and spend reads
+  it didn't count.** It takes only claims dead past the action's lifetime and two watch rounds; a
+  stuck file is put off (`nextTryAt`), read with a lower bound; a window searched in part is
+  progress; every `_storage` read, call and document is charged to its budget, the erase's too
+  (`IMAGE_ERASE_COST` 51,880 bytes, 21 calls, 15 documents; a claim's worst read 1,501,526 bytes, an
+  attach's 367,946), and the seed's ticket drop passes its budget.
+- **An auto-reply's images were kept.** They are listed `automated` and never fetched.
+- **Small things:** the release's validator takes core's reasons; a download with no length is
+  tested at the cap and one byte past (the buffer grows 1, 2, 4, 8 then 10 MiB, so at most the old
+  buffer and its successor, 18 MiB, plus one chunk, are held at once); the worst-case message row
+  carries a reason on all ten listed entries and still fits 78,407 bytes.
+- **Proven on a throwaway local backend** (crons emptied; the provider, its CDN, the mail send and
+  the JWT issuer mocked on 127.0.0.1; no real key). *Redirects:* an attachment answer that is a 302,
+  and a download that is a 302, were each refused by the runtime as a `network` failure (`redirect:
+  'error'` holds in Convex's own runtime), tried twice, never followed — the mock's redirect targets
+  got no request at all, so the key went nowhere else — and nothing was stored. *The deadline*, with
+  the run's five minutes shortened to 30 s in the copy and each download stalled 12 s: the run kept
+  three, handed on to a continuation, and the continuation kept the other two. *The ceiling*, with
+  ten-megabyte files and the kept rows' day moved back so the day caps didn't bind: seven emails
+  filled it to 308,566,225 bytes in 37 files; three more were refused `storageFull`, their files let
+  go (37 files, 37 counted), with one staff email; a 582-byte image was then kept in the 6 MB left;
+  a 9.84 MB one was refused with no second email; erasing one sender's tickets took off exactly its
+  48,261,289 bytes and five files; and the next 9.84 MB image was kept. Every count matched the
+  files in storage at every step. The pin on the provider's hosts has no override: the module reads
+  one variable (the key), and its API address and download host are constants a guard holds.
+
+**What the governor's second round ruled, 2026-12-14.** The sections above say what is now true.
+
+- **The ceiling is 5 GiB.** Both deployments are one team on Convex's Professional plan, so the
+  ceiling is sized for its included file storage, which photos share. The comparisons are plain
+  float arithmetic and the counter a `v.number()`, so a total past 2³² stays exact. A `convex-test`
+  test seeds the counter to the ceiling less one real file's size, keeps that file to land on 5 GiB
+  exactly, then lists the next without a fetch, and refuses a file one byte over. The real-file proof
+  above, at 300 MiB, still stands for the mechanics.
+- **Inline photos are kept** from 50 KB, or with no size, in the email's own order (above).
+- **Staff can delete a kept image** (above). Its own part costs at most 164,050 bytes
+  (`IMAGE_DELETE_COST`), on top of what every support verb reads, and runs under the harness's real
+  limits on a message at its worst. The totals property test gained a staff-delete step, and the
+  guard on the total inventories every caller of its writers and of `letFileGo`, the new one
+  included.
+- **The export lists kept images** on each emailed answer it carries, by name, type and size, read
+  from the message row it already read: no new read, and a row's facts never weigh more than the row,
+  so the export's budget arithmetic is unchanged. Nothing listed as not kept is exported.
+- **`tooLarge` reads "Too large to keep"**, with no number.
+
+**What the pipeline PR's review found, 2026-12-15.**
+
+- **A kept image that filled a shared cap told no one** (Greptile, on the pipeline PR). The 50th
+  image of a day, or one that landed exactly on the day's bytes or on the ceiling, was kept with no
+  staff email; staff heard only when a later image was refused, and a day with nothing after it
+  never told them. The founder chose on 2026-12-15 that the fill tells them too. The attach now
+  tells the lane when it fills a cap: the day's count at its cap with this file, or the day's bytes
+  or the room at theirs to the byte (equality is all a kept file can reach, since the checks refuse
+  a file that would pass a cap). It reuses the reads its checks already made, so it reads nothing
+  more. The lane's throttle is unchanged, so staff hear once a day for each cap kind, at whichever
+  comes first. The two emails' words now hold before anything is refused: the day's lede says
+  support has kept all the images it takes in a day, so any more are listed without being kept;
+  the room's says any more are; and *Not kept* reads *Any not kept*. Tests cover the fill, the
+  refusal first, one sender's cap, one image filling three caps at once, and an attach that fails
+  after telling the lane; the totals property test now also holds the room's alert to once a New
+  York day and to the day of every fill or refusal.
+- **Staff heard only once a cap had filled, so the founder asked for an earlier word** (2026-12-15:
+  "I'd like to get alerted if we ever get close, not once we've hit the limit and photos start
+  getting lost. Maybe an alert at 75% or something? With a draft prompt for how to raise the
+  limit?"). He also accepted the forged-sender trade-off in D450 for now: the caps stay, to be raised
+  if we ever get close. Built:
+  - **"Near"** is a crossing: a kept image takes a shared cap from not near to near. The day's
+    count and bytes are one cap here, as for the full email: near when either rolling total is at
+    or past its mark. The room is near when its total is at or past its own. The mark is
+    `IMAGE_NEAR_SHARE` (0.75) of the cap, rounded up (core's `nearMarkOf`): 38 images, 75 MiB,
+    3.75 GiB. A day already near tells nothing more; one that drops below and crosses again is
+    throttled that day. An image that fills a cap sends only the full email; a refused image is
+    never near; one sender's cap never is.
+  - **The lane hears it** through a second method, `onCapNear`, beside `onCapReached`: it carries
+    how full the cap is, which a fill or a refusal has no use for, and keeps "reached" meaning what
+    it says. The attach uses the totals its checks already read, so it reads nothing more; a kept
+    attach still calls the lane at most twice (one cap is never both near and full).
+  - **Support's two near emails** (`supportImagesNearCap`, `supportImagesNearFull`) are built per
+    send with how full the cap is, rounded down so near never reads as full, and naming no sender
+    or file. Each says images are still being kept (true of the present, whatever happened before)
+    and what happens if it fills. They throttle on keys of their own (`supportImages:dayNear`,
+    `supportImages:storageNear`), so a day brings at most one near and one full email for each
+    cap, and none near once that cap's full email went that day.
+  - **All four emails end with a prompt** to paste into a coding assistant (core's
+    `SUPPORT_DAY_CAP_PROMPT`, `SUPPORT_ROOM_PROMPT`), in the email library's quote block under a
+    label. It names the constants and their file, says their values today from the constants
+    themselves, leaves the new ones blank, and lists what moves with them. `packages/guards`'
+    `capPrompts` holds every name and path in it to one that exists.
+  - **Tests:** the crossing at 37 → 38, at the bytes' and the room's marks to the byte and one
+    short, a day past the mark, a fill that crosses too, near then full on one day, a second
+    crossing the same day and the next, the near keys apart from the full ones', one sender's cap,
+    and a refusal at the attach; the totals property test holds the room's near email to once a
+    day, only by a kept file crossing the mark, never by the step that told the fill.
+
+**What the independent check of the near round found, 2026-12-16.**
+
+- **A near email could follow that cap's full email the same day**, and then say two false things
+  (that nothing had been lost, and that one more email might come) and make the full email's "the
+  only email about it today" false. Support's `onCapNear` now reads that cap's full throttle row
+  (`dailyThrottle`'s new `usedToday`, which marks nothing) and stays quiet if it went today; the
+  other cap's full email doesn't hold it back. It is one more small row, inside the attach's stated
+  worst read: a kept attach reads at most four (32 KiB) against the refused path's delete and
+  second message read. The near ledes now open "Emailed images are still being kept.", which holds
+  in every state a near email can still be sent in.
+- **The day's count and bytes were one cap for the fill but two for the crossing**, so a day near
+  by its count could be told near again when its bytes crossed (after midnight, past the throttle).
+  The attach now asks one question of the day before and after the image: is either total at or
+  past its mark.
+- **The raise prompt left two things to be found by surprise**: that the day's image count sizes
+  what each claim and attach reads (`CLAIM_READ_MAX`, `ATTACH_READ_MAX`), so a large raise can fail
+  the read-budget tests, and that docs and comments quote the numbers too. The day-cap prompt says
+  the first, both say the second, and `capPrompts` accepts a constant from any file a prompt names.
+- **An attach told twice of one file would have deleted it** (hardening; unreachable today, since
+  no run attaches twice and a retry re-runs the whole transaction). The attach's stale path let the
+  stored file go whenever the claim wasn't the run's, including when the row had already kept that
+  very file. It now leaves alone the file the row names as kept, and answers `stale`.
+- **Owed:** if a staff broadcast fails at send, that day's alert is lost, since its throttle is
+  spent in the transaction that schedules it. True of all four image alerts, as of the two before.
+ of an image on dev must prove** (since the mocks only stand in for
+it): that an attachment's answer carries its `id` and it is the one asked for; that `download_url` is
+exactly on `cdn.resend.app` over `https` and serves the bytes without a redirect; and that the
+download works without the key. If any is false, every image is listed "Couldn’t be fetched" — no
+alert says so, so the first deliveries are watched by hand. And one email from iPhone Mail with a
+photo placed in its body: how the provider reports that photo's disposition and size (2026-12-14).
+If it says `inline` with no size, or a size of 0, it is kept; if it gives a size under 50 KB for a
+real photo, the threshold is wrong for it.
+
 **What the next PRs owe:**
 
 - **B06-5, the console:** call `accountForEmail` at view time for the ticket head's hint, and fold
@@ -1570,6 +2120,15 @@ the sections above say what is now true.
   reply dock reflects the own-domain refusal (today Send toasts `support_reply_own_domain`) beside
   the own-address lever, and each inbound message shows its own sender check
   (`supportMessages.emailAuth`).
+- **B06-6, the images' console half:** draw each inbound message's `imageFactsOf` (its images
+  without their storage ids, and how many are still pending) and fetch each one's bytes from
+  `GET /email-image?id=` with the staffer's Convex token (CORS answers only `WEB_APP_URL`'s
+  origin). Show a not-kept image's `why` in core's `SUPPORT_NOT_KEPT_WORDS` (`notKeptWordsOf` of support's caps since the lane-neutral pass); `inbox.ts`'s view type for
+  `attachmentsDropped` doesn't declare `why` yet, though the field reaches the client. A *Delete*
+  on each kept image calls `support.deleteImage({ imageId })`, behind a confirm that says it can't be
+  undone; its answer (`SupportImageDeleteResult`: the item, the ticket, the audit row, `undoable:
+  false`, and the message and image ids) offers no undo, the thread's live read redraws the message
+  with the image gone and listed "Deleted by staff", and a refusal's `message` is the toast.
 - **B06-7, housekeeping:** narrow `notificationPrefs.supportEmailReceived` to required once every
   deployment's `countUnfinished` reads zero.
 - **The last PR, with the founder: a bounce of our reply.** A bounce stamps the ticket item's
@@ -1797,6 +2356,80 @@ Still open: the timestamp tolerance; retry and duplicate behavior after a 2xx (n
 limits; whether a header value arrives as a string or a list (the chain worked, which reads both);
 the 404 and 429 shapes and `Retry-After`; whether `cc` and `bcc` entries are strings; an attachment;
 and an answer carrying a reply token, the round trip of §9.3's step 7.
+
+**Images, second pass (2026-12-15): the finished cleaner, and what the pipeline keeps of a photo.**
+The cleaner was replaced whole by its finished version. What the pipeline and the console changed
+to meet it:
+
+- *Refusals.* The cleaner now refuses in six kinds, not four: `unsupported` (an animated PNG or
+  WebP, an arithmetic, lossless, hierarchical or 12-bit JPEG, a HEIC sequence) and `croppedContent`
+  (a HEIC under 97 pixels wide that hides content in its conformance window) are new. Staff still
+  read three plain reasons: `unsupported` is "Not an image we keep", `croppedContent` is "Couldn't
+  be cleaned of its hidden details". `whyOfClean` is exhaustive over the kinds, so a new kind fails
+  the build.
+- *The rule behind a refusal.* Every refusal now names its rule (`detail`, one of about 390 codes in
+  core's `IMAGE_CLEAN_DETAILS`). A not-kept row keeps it (`emailImages.detail`) so the rules that
+  refuse real mail can be counted. It is checked against core's list at the write, an unlisted one
+  is dropped with a warning, and it is never served, listed on the message or shown. It is a
+  bounded string, not a union of literals, so a rule the cleaner adds is no migration; the row's
+  worst case counts the list's longest code (`CLEAN_DETAIL_BYTES`, 59 bytes; `ROW_MAX.emailImage`
+  3,199). The detail is *not* exhaustive at the type level: no detail changes the reason, so a
+  400-line table restating core's list would hold only the same three answers. Instead the run
+  releases a refusal through one pure step (`notKeptOfRefusal`: the reason from the kind, the code
+  checked against core's list), and a test puts all 2,352 pairs (6 kinds × 392 codes) through it:
+  for each, the words staff read are the kind's, hold neither the code nor its rule, and the row
+  keeps the code.
+- *A photo's facts.* The cleaner returns what the file's EXIF claims: when it was taken (the
+  camera's clock, `YYYY-MM-DDTHH:MM:SS`, with an offset when the file gives one) and where (GPS).
+  Both are the file's claims. A lane names the facts it keeps (`storedFacts`), and core's
+  `takenAtToStore` and `positionToStore` are the caller contract. A time is kept only as a real date
+  and time from 1980 on that is at most an hour ahead of now on any clock on Earth (a camera that
+  missed a daylight-saving change runs an hour fast), with an offset only as a whole number of
+  minutes within ±14 h. The offset is either stated or implied by the file's own UTC
+  instant, to the quarter hour. A position is kept only inside the globe, with an altitude only
+  within −1 km to 100 km. Support keeps `takenAt` and not the position: the founder asked on
+  2026-12-14 that neither be thrown away where it needn't be, and support leaves the position out
+  because the app keeps a photo's location only on its author's opt-in (D42), which an emailed
+  sender hasn't given. That is the founder's decision of 2026-12-15 (D450).
+  Keeping `position` would take a founder decision, then four changes: `'position'` in the lane's
+  `storedFacts`, `position` back in the attach's `facts` validator (which refuses one today, so a run
+  that handed one over fails at the boundary), the person's export listing it, and the privacy
+  notice saying so. Only the entry's optional field and the message's worst case are ready for it.
+  The run hands the attach only its lane's facts, and the attach checks them again against the
+  row's own lane.
+- *Where they show.* The served entry carries `takenAt`, never a position or a storage id. The
+  console shows it as a second line of the image's facts, on the camera's clock and never converted
+  to the viewer's zone (drafts: "Taken 3 Dec 2026, 14:14 (camera's clock, UTC−5)", or "Taken 3 Dec
+  2026, 14:14 (camera's clock)"). The export adds `takenAt` beside each kept image's name, type and
+  size, as ISO 8601 text (`2026-12-03T14:14:00-05:00`, or the clock alone).
+- *Budgets.* The message's worst case counts five kept images with both facts at their widest:
+  `ROW_MAX.supportMessage` is 78,827 bytes (was 78,407). At the absolute worst an emailed thread's
+  window is cut at 92 messages, not 93. An older ticket's export room after the newest goes from 4
+  to 3. The 100-message guarantee holds. `DAY_CAP_READ` 198,338, `CLAIM_READ_MAX` 1,522,631,
+  `ATTACH_READ_MAX` 372,503, `IMAGE_ERASE_COST` 52,470, `IMAGE_DELETE_COST` 164,949 bytes.
+- *Memory.* The cleaner asks for a 64 MiB runtime with nothing else held, and 10 MiB more for each
+  further copy the caller keeps. The keep run holds more than that: the fetch's growing buffer, the
+  `Blob` and the upload's copy. `KEEP_IMAGE_WORST_BYTES` counts every step as if nothing were
+  collected, 114 MiB; twice that is under the Node action's documented 512 MiB. That is arithmetic
+  on constants, which a test checks, not a measurement. The one measurement was taken by hand on
+  2026-12-15, with a script that isn't in the repo and that no test reruns: the whole path, on the
+  corpus's worst cases in a 24 MiB-heap child, added at most 62.4 MiB of resident memory (the most
+  of two runs, one on each side of the cleaner's last round).
+- *HEIC.* A cleaned HEIC holds no EXIF; its turn stays in `irot`/`imir`, with `miaf` carried only
+  where the source had it. The console's libheif is now tested on the cleaner's output as well as
+  its input, at the size the server serves.
+- *The privacy notice's draft (§10.4) is owed an amendment, for the founder's call.* It says the
+  hidden details are "removed first", which is true of the file. But the message now keeps when a
+  photo says it was taken, and the export lists it. A draft, replacing the sentence: "Images you
+  attach to an email (photos and screenshots) are kept with your message, with the hidden details
+  your device adds (like location) removed first; we keep only the time the photo says it was taken.
+  Other attachments aren't kept. Your data export lists those images by name, size and that time but
+  doesn't include the files."
+- *A delete that keeps failing is owed an escalation.* A night of only failed deletes records no
+  run, in all three photo and image sweeps (orphan photos, removed photos, emailed images): a failed
+  delete isn't a change, or a file that never deletes would make every night a run that "worked".
+  Its count rides the chain into the run a later pass opens. An escalation for a delete that keeps
+  failing is owed.
 
 ---
 

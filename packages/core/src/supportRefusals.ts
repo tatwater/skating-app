@@ -37,7 +37,7 @@ export const SUPPORT_REFUSAL_MESSAGES: Readonly<Record<SupportRefusalCode, strin
 
 /**
  * **What the console's support writes say when they refuse** (B06, answers out), in the same coded
- * shape, for the two refusals email brought — staff-facing, so the console's toast shows the words:
+ * shape, for the refusals email brought — staff-facing, so the console's toast shows the words:
  *
  * - `support_own_address` — the ticket was emailed from this staff member's own account address, so
  *   another staff member answers, resolves or reopens it (D289's own-filing rule, read by address).
@@ -45,10 +45,17 @@ export const SUPPORT_REFUSAL_MESSAGES: Readonly<Record<SupportRefusalCode, strin
  * - `support_reply_own_domain` — the reply would go to an address at our own domain, which would
  *   only loop back into the Inbox. Email in never opens a ticket from our own domain, so this is a
  *   ticket that should not exist; the reply is refused all the same.
+ * - `support_image_gone` — an emailed image a staff member asked to delete is no longer kept: someone
+ *   deleted it first, or its ticket was erased (B06-6).
+ * - `support_message_gone` / `support_ticket_gone` — the message or the ticket that image was on is
+ *   gone (B06-6).
  */
 export const SUPPORT_STAFF_REFUSAL_CODES = [
   'support_own_address',
   'support_reply_own_domain',
+  'support_image_gone',
+  'support_message_gone',
+  'support_ticket_gone',
 ] as const;
 export type SupportStaffRefusalCode = (typeof SUPPORT_STAFF_REFUSAL_CODES)[number];
 
@@ -56,9 +63,16 @@ export type SupportStaffRefusalCode = (typeof SUPPORT_STAFF_REFUSAL_CODES)[numbe
  * **What the console says in place, before anything is written** (B06): the same refusals as the
  * Inbox item serves them in `can`, so the lever a write would refuse is never drawn. Beside the
  * write's words so the two can't drift: the write's own-domain refusal is this sentence and that
- * nothing was sent, which is true of a send that was refused and not of one never tried.
+ * nothing was sent, which is true of a send that was refused and not of one never tried. Only the
+ * two send refusals have a before-send form: the image codes refuse a delete of something already
+ * gone, which no lever is drawn for.
  */
-export const SUPPORT_STAFF_BEFORE_SEND: Readonly<Record<SupportStaffRefusalCode, string>> = {
+export const SUPPORT_STAFF_BEFORE_SEND: Readonly<
+  Record<
+    Extract<SupportStaffRefusalCode, 'support_own_address' | 'support_reply_own_domain'>,
+    string
+  >
+> = {
   support_own_address: 'This came from your own email address, so another staff member handles it.',
   support_reply_own_domain:
     'This address is one of ours, so a reply would only land back in the Inbox.',
@@ -67,4 +81,7 @@ export const SUPPORT_STAFF_BEFORE_SEND: Readonly<Record<SupportStaffRefusalCode,
 export const SUPPORT_STAFF_REFUSAL_MESSAGES: Readonly<Record<SupportStaffRefusalCode, string>> = {
   support_own_address: SUPPORT_STAFF_BEFORE_SEND.support_own_address,
   support_reply_own_domain: `${SUPPORT_STAFF_BEFORE_SEND.support_reply_own_domain} Nothing was sent.`,
+  support_image_gone: 'This image is already gone.',
+  support_message_gone: 'This message no longer exists.',
+  support_ticket_gone: 'This ticket no longer exists.',
 };

@@ -33,7 +33,6 @@
 import {
   cleanSubject,
   type DroppedAttachment,
-  droppedAttachments,
   EMAIL_AUTH_RESULTS,
   headerSubject,
   holdWaitMs,
@@ -66,7 +65,9 @@ import {
   parseEmailAddress,
   parseReferences,
   rateLimitWaitMs,
+  SUPPORT_IMAGE_CAPS,
   type SupportInboundDropReason,
+  sortAttachments,
   storedMessageId,
 } from '@skating/core';
 import type { StaffContent } from '@skating/email';
@@ -80,6 +81,7 @@ import { fileMember, ticketSource, touchTicketItem } from './inboxItems';
 import type { ReceivedEmail } from './resendInbound';
 import { notifyEmailArrived } from './supportAccountMatch';
 import { noteNewSupportTicket, SUPPORT_LANE_PATH } from './supportDigest';
+import { queueSupportImages } from './supportEmailImages';
 import {
   EMAILED_TICKET_CATEGORY,
   inboundAcceptedSince,
@@ -660,6 +662,21 @@ export const fetchedEmail = v.object({
   references: v.array(v.string()),
   messageId: v.union(v.string(), v.null()),
   attachments: v.array(droppedAttachment),
+  /**
+   * B06-6: the attachments that may be images we keep (core's `sortAttachments`: at most five, the
+   * provider's id with each), to be fetched one at a time once the message is filed. Optional so a
+   * fetch in flight at the deploy still files.
+   */
+  images: v.optional(
+    v.array(
+      v.object({
+        attachmentId: v.string(),
+        filename: v.string(),
+        contentType: v.string(),
+        size: v.number(),
+      }),
+    ),
+  ),
 });
 export type FetchedEmail = Infer<typeof fetchedEmail>;
 /** An answer too large to read: filed from the ledger's metadata, with a line saying so. */
@@ -705,7 +722,7 @@ function senderName(email: ReceivedEmail, fromEmail: string): string | null {
  * **A fetched email, reduced to what filing stores** (pure): the body as text (plain text wins; else
  * HTML turned to text; HTML itself goes no further), its class, the sender's display name only when
  * the `From` that names it is the ledger's own sender ({@link senderName}), the subject cleaned, the
- * threading ids, its own id, and the attachments not kept.
+ * threading ids, its own id, the attachments not kept, and the ones that may be images we keep.
  */
 export function fetchedFrom(email: ReceivedEmail, fromEmail: string): FetchedEmail {
   const { body, cut } = inboundBody({ text: email.text, html: email.html });
@@ -713,6 +730,7 @@ export function fetchedFrom(email: ReceivedEmail, fromEmail: string): FetchedEma
   // The email's own `subject` is text already; the header it falls back to may hold encoded words.
   const header = firstHeader(email.headers, 'subject');
   const subject = email.subject != null ? cleanSubject(email.subject) : headerSubject(header ?? '');
+  const sorted = sortAttachments(email.attachments, SUPPORT_IMAGE_CAPS);
   return {
     kind: 'email',
     body,
@@ -725,7 +743,8 @@ export function fetchedFrom(email: ReceivedEmail, fromEmail: string): FetchedEma
     inReplyTo: storedIds(headerOf(email.headers, 'in-reply-to')),
     references: storedIds(headerOf(email.headers, 'references')),
     messageId: storedMessageId(email.messageId ?? firstHeader(email.headers, 'message-id')),
-    attachments: droppedAttachments(email.attachments),
+    attachments: sorted.dropped,
+    images: sorted.candidates,
   };
 }
 
@@ -855,14 +874,21 @@ export async function fileInbound(
   if (cls === 'bulk') return drop(ctx, row, email, 'bulk');
   if (cls !== 'person' && ticket === null) return drop(ctx, row, email, 'automated');
 
-  const attachments = email?.attachments ?? [];
+  // An auto-reply's or a bounce's images are never kept (B06-6): each is listed with the others,
+  // saying why. The listing already held a slot for each, so it stays at ten in all.
+  const candidates = email?.images ?? [];
+  const images = cls === 'person' ? candidates : [];
+  const attachments = [
+    ...(email?.attachments ?? []),
+    ...(cls === 'person' ? [] : candidates.map(automatedListing)),
+  ];
   let body: string;
   let bodyCut = false;
   if (email === null) body = INBOUND_TOO_LARGE_BODY;
   else if (email.body !== '') {
     body = email.body;
     bodyCut = email.bodyCut;
-  } else if (attachments.length > 0) body = INBOUND_ATTACHMENTS_ONLY_BODY;
+  } else if (attachments.length > 0 || images.length > 0) body = INBOUND_ATTACHMENTS_ONLY_BODY;
   else return drop(ctx, row, email, 'empty');
 
   const message = {
@@ -879,6 +905,7 @@ export async function fileInbound(
     ...(email?.messageId != null ? { emailMessageId: email.messageId } : {}),
     ...(bodyCut ? { bodyCut: true as const } : {}),
     ...(attachments.length > 0 ? { attachmentsDropped: attachments } : {}),
+    ...(images.length > 0 ? { imagesPending: images.length } : {}),
   };
   // The ids a reply's `References` is built from: this email's chain, its parent, then itself —
   // newest last, each once (`mergeReferences` moves a repeat to the end and keeps the newest ten).
@@ -887,14 +914,14 @@ export async function fileInbound(
   if (ticket !== null && via !== null) {
     const room = await threadRoom(ctx, ticket, now);
     if (room === null)
-      return joinTicket(ctx, { row, email, ticket, via, cls, message, chain, now });
+      return joinTicket(ctx, { row, email, ticket, via, cls, message, chain, now, images });
     if (room === 'day' || cls !== 'person') return drop(ctx, row, email, 'threadFull');
     // A full thread (D440): the person's email is never silently lost. It opens a ticket of its own,
     // under the opening caps, and is not stray: its token was good.
-    return openTicket(ctx, { row, email, message, chain, now, stray: false });
+    return openTicket(ctx, { row, email, message, chain, now, stray: false, images });
   }
   const stray = row.token !== undefined || row.strayTag === true;
-  return openTicket(ctx, { row, email, message, chain, now, stray });
+  return openTicket(ctx, { row, email, message, chain, now, stray, images });
 }
 
 type InboundMessage = {
@@ -907,7 +934,16 @@ type InboundMessage = {
   emailMessageId?: string;
   bodyCut?: true;
   attachmentsDropped?: DroppedAttachment[];
+  imagesPending?: number;
 };
+
+/** The image candidates a filed message queues (`queueSupportImages`). */
+type Candidates = NonNullable<FetchedEmail['images']>;
+
+/** An automated email's image candidate, listed as not kept: automatic replies keep no images. */
+function automatedListing(c: Candidates[number]): DroppedAttachment {
+  return { filename: c.filename, contentType: c.contentType, size: c.size, why: 'automated' };
+}
 
 /**
  * An answer joins its ticket, which has room (`threadRoom`): one message, the ticket's count and
@@ -924,16 +960,27 @@ async function joinTicket(
     message: InboundMessage;
     chain: (string | null)[];
     now: number;
+    images: Candidates;
   },
 ): Promise<FileOutcome> {
   const { row, ticket, now } = f;
   // A token from a different sender joins all the same, with that sender's address on the message;
   // replies keep going to the ticket's own address. The token adds to a thread; it never reads one.
-  await ctx.db.insert('supportMessages', {
+  const messageId = await ctx.db.insert('supportMessages', {
     ticketId: ticket._id,
     ...f.message,
     via: f.via,
     ...(f.cls === 'bounce' || f.cls === 'autoReply' ? { automated: f.cls } : {}),
+  });
+  // Its images, if any (B06-6): queued in this transaction, fetched one at a time after it — a
+  // person's only (an automated email's come here as none, listed instead by `fileInbound`).
+  await queueSupportImages(ctx, {
+    messageId,
+    ticketId: ticket._id,
+    emailId: row.emailId,
+    fromEmail: f.message.fromEmail,
+    candidates: f.images,
+    now,
   });
   // A person's answer stamps the ticket (`lib/supportWaiting`): when it arrived, the time staff are
   // shown, and when it was filed, the time "waiting on staff" is judged by — each the newest, never
@@ -974,6 +1021,7 @@ async function openTicket(
     now: number;
     /** Its token (or tag) named no ticket: marked for staff, "sent to a conversation we no longer have". */
     stray: boolean;
+    images: Candidates;
   },
 ): Promise<FileOutcome> {
   const { row, email, now } = f;
@@ -1013,7 +1061,19 @@ async function openTicket(
     inboundCount: 1,
   });
   // Its full text, on the opening message (the ticket row keeps only the excerpt).
-  await ctx.db.insert('supportMessages', { ticketId, ...f.message, opening: true });
+  const messageId = await ctx.db.insert('supportMessages', {
+    ticketId,
+    ...f.message,
+    opening: true,
+  });
+  await queueSupportImages(ctx, {
+    messageId,
+    ticketId,
+    emailId: row.emailId,
+    fromEmail,
+    candidates: f.images,
+    now,
+  });
   await fileMember(ctx, ticketSource(ticketId), { now });
   // The in-app notice (D432), when the address is on one account and the sender check passed. In
   // this transaction, so a match is invisible to the sender: they got their 200 at the webhook long

@@ -15,8 +15,8 @@ import {
 // the Convex package's `healthFamilies.test.ts`, which can import the registry.
 
 describe('the cron families (D357)', () => {
-  it('names 54 crons, each in one family, and every family has at least one', () => {
-    expect(Object.keys(HEALTH_FAMILY_OF)).toHaveLength(54);
+  it('names 55 crons, each in one family, and every family has at least one', () => {
+    expect(Object.keys(HEALTH_FAMILY_OF)).toHaveLength(55);
     for (const family of HEALTH_FAMILIES)
       expect(healthFamilyJobs(family).length).toBeGreaterThan(0);
     const sizes = Object.fromEntries(HEALTH_FAMILIES.map((f) => [f, healthFamilyJobs(f).length]));
@@ -26,7 +26,7 @@ describe('the cron families (D357)', () => {
       notifications: 3,
       rollovers: 2,
       analytics: 5,
-      retention: 14,
+      retention: 15,
       privacy: 5,
       lists: 5,
       people: 4,
@@ -40,6 +40,10 @@ describe('the cron families (D357)', () => {
     for (const title of Object.values(HEALTH_TITLE_OF)) {
       expect(title.charAt(0)).toBe(title.charAt(0).toUpperCase());
     }
+  });
+
+  it('names the image sweep for every inbox it sweeps, not support’s alone', () => {
+    expect(healthTitleOf('sweep email images')).toBe('Sweep emailed images');
   });
 
   it('gives every family a page status and a title, and no catch-all', () => {

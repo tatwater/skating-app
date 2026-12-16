@@ -26,6 +26,7 @@ import {
   type DormancyReason,
   type EmailAuthResult,
   type HazardVerdict,
+  type ImageNotKeptReason,
   INBOX_LANE_ORDER,
   INBOX_LANES,
   INBOX_LIST_LANES,
@@ -54,6 +55,7 @@ import type { DataModel, Doc, Id } from './_generated/dataModel';
 import { type QueryCtx, query } from './_generated/server';
 import { inboxPending } from './inboxItems';
 import { hasCapability, requireCapability } from './lib/auth';
+import type { ImageFacts } from './lib/emailImages';
 import { type InboxRuleFacts, inboxCan, inboxCanWithCodes } from './lib/inboxRules';
 import {
   claimsOf,
@@ -108,7 +110,8 @@ export type InboxVerb =
   | 'reply'
   | 'note'
   | 'resolve'
-  | 'reopen';
+  | 'reopen'
+  | 'deleteImage';
 
 /**
  * For each verb the item's handler draws: `null` — the viewer may; a sentence — the write's own
@@ -688,10 +691,24 @@ export type SupportMessageView = {
     opening: boolean;
     /** The body was cut at its cap. */
     bodyCut: boolean;
-    /** What arrived and wasn't kept, at most ten. */
-    attachmentsDropped: { filename: string; contentType: string; size: number }[];
+    /** What arrived and wasn't kept, at most ten; `why` on an image, its reason (absent on any other). */
+    attachmentsDropped: {
+      filename: string;
+      contentType: string;
+      size: number;
+      why?: ImageNotKeptReason;
+    }[];
     /** This email's own sender check (DMARC); `unknown` when none was read. */
     emailAuth: EmailAuthResult;
+    /**
+     * Its kept images (B06-6, `lib/emailImages.imageFactsOf`), in the email's order: each one's id
+     * — what the staff route `GET /email-image?id=` is asked for by, with the staffer's own token —
+     * its cleaned name, the type its bytes are, its size in bytes, the width and height it is shown
+     * at (its orientation applied) and that orientation. Never a storage id or a URL.
+     */
+    images: ImageFacts[];
+    /** How many of its images are still being fetched and cleaned (0 for none). */
+    imagesPending: number;
     /**
      * Whether it came from the address the conversation is with (`lib/supportThread.inboundSenders`):
      * `same`, `different` ("From a different address" — replies still go to the ticket's own), or

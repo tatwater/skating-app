@@ -178,7 +178,71 @@ async function world() {
         .first();
       return member?.itemId as Id<'inboxItems'>;
     });
-  return { t, person, admin, emailedTicket, inbound, sentReply, item, itemIdOf };
+  /**
+   * A kept image on `messageId`, as the keep run leaves one: its row, its file, and its entry on
+   * the message (stored at 40 × 30, turned by `orientation` when given).
+   */
+  const keptImage = (
+    messageId: Id<'supportMessages'>,
+    ticketId: Id<'supportTickets'>,
+    over: { name?: string; orientation?: number; pending?: number } = {},
+  ) =>
+    t.run(async (ctx) => {
+      const imageId = await ctx.db.insert('emailImages', {
+        lane: 'support',
+        messageId,
+        parentId: ticketId,
+        ordinal: 0,
+        state: 'kept',
+        createdAt: Date.now(),
+        runs: 1,
+        emailId: 'em_never_served_image',
+        attachmentId: 'att_never_served',
+        fromEmail: 'pat@example.test',
+        filename: 'never-served-original.png',
+      });
+      const storageId = await ctx.storage.store(new Blob(['x'], { type: 'image/png' }));
+      await ctx.db.patch(imageId, { storageId, keptAt: Date.now(), bytes: 1 });
+      const message = await ctx.db.get(messageId);
+      await ctx.db.patch(messageId, {
+        images: [
+          ...(message?.images ?? []),
+          {
+            imageId,
+            storageId,
+            type: 'png' as const,
+            bytes: 2_202_010,
+            name: over.name ?? 'shore.png',
+            width: 40,
+            height: 30,
+            ...(over.orientation !== undefined ? { orientation: over.orientation } : {}),
+          },
+        ],
+        ...(over.pending !== undefined ? { imagesPending: over.pending } : {}),
+      });
+      return { imageId, storageId };
+    });
+  /** A ticket's opening message (`emailedTicket` writes one). */
+  const openingOf = (ticketId: Id<'supportTickets'>) =>
+    t.run(async (ctx) => {
+      const m = await ctx.db
+        .query('supportMessages')
+        .withIndex('by_ticket_created', (q) => q.eq('ticketId', ticketId))
+        .first();
+      return m?._id as Id<'supportMessages'>;
+    });
+  return {
+    t,
+    person,
+    admin,
+    emailedTicket,
+    inbound,
+    sentReply,
+    item,
+    itemIdOf,
+    keptImage,
+    openingOf,
+  };
 }
 
 // ── The head ─────────────────────────────────────────────────────────────────────────────────
@@ -502,6 +566,89 @@ describe('a ticket’s row in the list', () => {
   });
 });
 
+// ── Kept images ──────────────────────────────────────────────────────────────────────────────
+
+describe('an emailed message’s kept images', () => {
+  test('each with its id, name, type, size and the shape it is shown at, and how many are pending', async () => {
+    const w = await world();
+    const id = await w.emailedTicket();
+    const opening = await w.openingOf(id);
+    const side = await w.keptImage(opening, id, { name: 'side.png', orientation: 6, pending: 2 });
+    const before = await w.keptImage(opening, id, { name: 'before.png' });
+    const answer = await w.inbound(id, NOW + 1);
+    const item = await w.item(id);
+    const first = item.messages.find((m) => m.messageId === opening);
+    expect(first?.inbound?.images).toEqual([
+      // Stored 40 × 30 and turned a quarter: shown 30 wide and 40 high.
+      {
+        imageId: side.imageId,
+        type: 'png',
+        bytes: 2_202_010,
+        name: 'side.png',
+        width: 30,
+        height: 40,
+        orientation: 6,
+      },
+      // Kept before orientation was stored: upright, as stored.
+      {
+        imageId: before.imageId,
+        type: 'png',
+        bytes: 2_202_010,
+        name: 'before.png',
+        width: 40,
+        height: 30,
+        orientation: 1,
+      },
+    ]);
+    expect(first?.inbound?.imagesPending).toBe(2);
+    // An answer with none: an empty list and nothing pending, never absent.
+    const next = item.messages.find((m) => m.messageId === answer);
+    expect(next?.inbound?.images).toEqual([]);
+    expect(next?.inbound?.imagesPending).toBe(0);
+  });
+
+  test('Delete is drawn only beside a kept image, open or resolved, and refused in the write’s words', async () => {
+    const w = await world();
+    const mod = await w.person('mod', 'moderator', { email: 'PAT@example.test' });
+    const plain = await w.emailedTicket();
+    // No image shown: no Delete at all.
+    expect((await w.item(plain)).can).toEqual({ reply: null, note: null, resolve: null });
+    const id = await w.emailedTicket({ fromEmail: 'pat@example.test' });
+    const { imageId } = await w.keptImage(await w.openingOf(id), id);
+    expect((await w.item(id)).can).toEqual({
+      reply: null,
+      note: null,
+      resolve: null,
+      deleteImage: null,
+    });
+    // A moderator may delete, as an admin may — but not on an email from their own address,
+    // said before a click in the write's own words.
+    const mine = await w.item(id, mod.as);
+    expect(mine.can.deleteImage).toBe(OWN_ADDRESS);
+    const err = await mod.as
+      .mutation(api.support.deleteImage, { imageId })
+      .catch((e: unknown) => e);
+    expect((err as ConvexError<{ message: string }>).data.message).toBe(mine.can.deleteImage);
+    // Resolved, it is still drawn: deleting an image decides nothing.
+    await w.admin.as.mutation(api.support.resolve, { ticketId: id });
+    expect((await w.item(id)).can).toEqual({ reopen: null, deleteImage: null });
+    expect((await w.item(id, mod.as)).can).toEqual({
+      reopen: OWN_ADDRESS,
+      deleteImage: OWN_ADDRESS,
+    });
+    const other = await w.person('other', 'moderator', { email: 'other@example.test' });
+    expect((await w.item(id, other.as)).can.deleteImage).toBeNull();
+    await other.as.mutation(api.support.deleteImage, { imageId });
+    // Gone, the item draws no Delete again, and the image is listed in its place.
+    const after = await w.item(id);
+    expect(after.can).toEqual({ reopen: null });
+    expect(after.messages[0]?.inbound?.images).toEqual([]);
+    expect(after.messages[0]?.inbound?.attachmentsDropped).toEqual([
+      { filename: 'shore.png', contentType: 'image/png', size: 2_202_010, why: 'removed' },
+    ]);
+  });
+});
+
 // ── Never served ─────────────────────────────────────────────────────────────────────────────
 
 describe('what never leaves the server', () => {
@@ -545,8 +692,10 @@ describe('what never leaves the server', () => {
       emailMessageId: MESSAGE_ID,
       emailReferences: [MESSAGE_ID, ANSWER_ID],
     });
-    await w.inbound(id, NOW + 1, { emailMessageId: ANSWER_ID });
+    const answer = await w.inbound(id, NOW + 1, { emailMessageId: ANSWER_ID });
     await w.sentReply(id, NOW + 2);
+    // A kept image on the answer (B06-6): its id is served, never its file's or the email's.
+    const image = await w.keptImage(answer, id);
     // The ledger's row for the answer, pointing at the ticket.
     await w.t.run((ctx) =>
       ctx.db.insert('supportInbound', {
@@ -582,6 +731,10 @@ describe('what never leaves the server', () => {
       'attempts',
       'deferrals',
       'fetchGen',
+      // A kept image's file: the one unserved field on the message's own list of its images. The view
+      // reads that list, never the image's row (whose email ids and original name it never sees), and
+      // the list's served shape is pinned exactly in "an emailed message’s kept images" above.
+      'storageId',
     ];
     const keysOf = (value: unknown, into = new Set<string>()): Set<string> => {
       if (Array.isArray(value)) for (const v of value) keysOf(v, into);
@@ -598,12 +751,13 @@ describe('what never leaves the server', () => {
     // The read was a real one: the hint, the answer and the row are all there.
     expect(item.ticket.email?.account?.username).toBe('sam');
     expect(item.messages).toHaveLength(3);
+    expect(item.messages.some((m) => m.inbound?.images[0]?.imageId === image.imageId)).toBe(true);
     expect(page.rows.some((r) => r.kind === 'ticket' && r.email !== null)).toBe(true);
     for (const served of [item, page]) {
       const keys = keysOf(JSON.parse(JSON.stringify(served)));
       for (const key of NEVER_KEYS) expect(keys.has(key), key).toBe(false);
       const text = JSON.stringify(served);
-      for (const value of [TOKEN, MESSAGE_ID, ANSWER_ID, 'em_never_served']) {
+      for (const value of [TOKEN, MESSAGE_ID, ANSWER_ID, 'em_never_served', image.storageId]) {
         expect(text).not.toContain(value);
       }
     }
@@ -622,12 +776,12 @@ describe('the item’s reads: a full thread and the hint, inside the limits', ()
     );
     expect(room).toBeGreaterThanOrEqual(THREAD_MESSAGES + 1);
     // An emailed ticket reads the viewer and the hint's two profiles instead of a filer: at every
-    // profile's 1 MiB worst an open one's thread is cut to 93 and says so — never past the budget.
+    // profile's 1 MiB worst an open one's thread is cut to 92 and says so — never past the budget.
     const emailed =
       ROW_MAX.supportTicket + ROW_MAX.inboxMember + (1 + HINT_PROFILES) * ROW_MAX.profile;
     expect(
       Math.floor((CHARGED_QUERY_BUDGET - emailed - ROW_MAX.profile) / ROW_MAX.supportMessage),
-    ).toBe(93);
+    ).toBe(92);
   });
 
   test('50 emails at the row maximum and 50 staff replies, with the hint and a resolver: whole', async () => {
@@ -974,8 +1128,8 @@ describe('a cut app thread reads its replies by fix instant for its answers', ()
   test('the arithmetic: the read fits beside a full window, and 50 would not', () => {
     const window = (THREAD_MESSAGES + 1) * ROW_MAX.supportMessage;
     const left = CHARGED_QUERY_BUDGET - window;
-    expect(left).toBe(3_615_229);
-    expect(left - (THREAD_FIXED_REPLIES + 1) * ROW_MAX.supportMessage).toBe(400_542);
+    expect(left).toBe(3_572_809);
+    expect(left - (THREAD_FIXED_REPLIES + 1) * ROW_MAX.supportMessage).toBe(340_902);
     expect(51 * ROW_MAX.supportMessage).toBeGreaterThan(left);
   });
 

@@ -324,7 +324,7 @@ describe('collect — what a bundle carries', () => {
     expect(JSON.stringify(data)).not.toContain('clerk_exporter');
   });
 
-  test('omits the delivery details: the mirrored email, its compare form and the unsubscribe secret', async () => {
+  test('omits the delivery details: the mirrored email, its compare form, the unsubscribe secret, and an emailed image’s keys', async () => {
     const t = harness();
     const user = await seedUser(t, 'exporter');
     // Written the way every real writer writes it (`profileEmailFields`, the guard's helper): a
@@ -338,8 +338,82 @@ describe('collect — what a bundle carries', () => {
     );
     const stored = await t.run((ctx) => ctx.db.get(user.id));
     expect(stored?.emailKey).toBe('exporter@example.com');
+    // An app ticket of theirs, answered by email with a photo kept (B06-6) and a file listed as not
+    // kept — written as the keep run writes them: a stored file, its row, and the message naming both.
+    const { storageId, imageId } = await t.run(async (ctx) => {
+      const ticketId = await ctx.db.insert('supportTickets', {
+        category: 'bug',
+        body: 'The map is blank',
+        status: 'open',
+        createdAt: T0,
+        clerkUserId: 'clerk_exporter',
+        userId: user.id,
+      });
+      await ctx.db.insert('supportMessages', {
+        ticketId,
+        kind: 'reply',
+        authorId: user.id,
+        body: 'Could you send a photo?',
+        createdAt: T0 + 1,
+        status: 'sent',
+        sentAt: T0 + 1,
+        recipientEmail: 'exporter@example.com',
+      });
+      const storageId = await ctx.storage.store(new Blob(['png'], { type: 'image/png' }));
+      const imageId = await ctx.db.insert('emailImages', {
+        lane: 'support',
+        ordinal: 0,
+        state: 'kept',
+        createdAt: T0 + 2,
+        runs: 1,
+        storageId,
+        bytes: 3,
+      });
+      const messageId = await ctx.db.insert('supportMessages', {
+        ticketId,
+        kind: 'inbound',
+        body: 'Here it is',
+        createdAt: T0 + 2,
+        fromEmail: 'exporter@example.com',
+        via: 'token',
+        emailMessageId: '<answer@mail.example.test>',
+        images: [
+          {
+            imageId,
+            storageId,
+            type: 'png',
+            bytes: 3,
+            name: 'inlet.png',
+            width: 4,
+            height: 4,
+            takenAt: { local: '2026-12-03T14:14:00', offsetMinutes: -300 },
+          },
+        ],
+        attachmentsDropped: [
+          { filename: 'site-plan.pdf', contentType: 'application/pdf', size: 9 },
+        ],
+      });
+      await ctx.db.patch(imageId, { messageId, parentId: ticketId });
+      return { storageId, imageId };
+    });
 
     const data = await t.query(internal.dataExport.collect, { userId: user.id });
+    // The kept image as text facts only; nothing listed as not kept.
+    expect(data.supportTickets[0]?.answers).toEqual([
+      {
+        body: 'Here it is',
+        receivedAt: T0 + 2,
+        images: [
+          {
+            name: 'inlet.png',
+            type: 'image/png',
+            bytes: 3,
+            // When the photo's file says it was taken: the camera's clock and its offset.
+            takenAt: '2026-12-03T14:14:00-05:00',
+          },
+        ],
+      },
+    ]);
 
     expect('email' in data.profile).toBe(false);
     expect('emailKey' in data.profile).toBe(false);
@@ -349,6 +423,11 @@ describe('collect — what a bundle carries', () => {
     expect(bundle).not.toMatch(/"email(?:Key)?"\s*:/i);
     expect(bundle.toLowerCase()).not.toContain('exporter@example.com');
     expect(bundle).not.toContain('unsub-secret-value');
+    // No key to an image's bytes, and no id of its row, under any name.
+    expect(bundle).not.toContain(storageId);
+    expect(bundle).not.toContain(imageId);
+    expect(bundle).not.toMatch(/"(?:storageId|imageId)"\s*:/);
+    expect(bundle).not.toContain('site-plan');
   });
 });
 

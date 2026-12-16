@@ -8,6 +8,7 @@ import { Section } from '@/components/kit/section-slug';
 import { cn } from '@/lib/utils';
 
 import { useInspectorContext } from '../../inspector/inspectorContext';
+import { formatBytes } from '../../shell/byteWords';
 import { utcDayKey } from '../../shell/timeWords';
 import { RUN_WORDS as W } from '../words/runWords';
 import {
@@ -15,7 +16,6 @@ import {
   type CountGroup,
   count,
   coverageLedger,
-  formatBytes,
   groupCounts,
   humanize,
   type Stage,

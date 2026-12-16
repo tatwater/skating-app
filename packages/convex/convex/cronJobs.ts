@@ -1288,6 +1288,26 @@ export const CRON_JOBS: readonly CronJobEntry[] = [
     record: 'every',
   },
 
+  // ── B06-6: emailed images ───────────────────────────────────────────────────────────────────────
+
+  /**
+   * What no image watch finished (`emailImages.sweep`): a dead run's window searched for a file it
+   * stored and never attached (by its row's tag, never anyone else's file), an image still pending a
+   * day after its email listed not kept, and a file whose delete failed tried again. Daily at
+   * **06:47 UTC** (core's `RETENTION_DAILY_TIMES`), a page of each, continuing while a full page
+   * changed something.
+   */
+  {
+    name: 'sweep email images',
+    schedule: { daily: RETENTION_DAILY_TIMES['sweep email images'] },
+    kind: 'mutation',
+    fn: internal.emailImages.sweep,
+    args: {},
+    pipeline: 'hygiene',
+    retention: CRON_RETENTION,
+    record: 'every',
+  },
+
   // ── B01-8b: the cron backbone's own retention (D343, D347) ──────────────────────────────────────
 
   /**

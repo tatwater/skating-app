@@ -9,6 +9,8 @@
 
 import {
   HAZARD_LIFECYCLE_PHASES,
+  IMAGE_NOT_KEPT_REASONS,
+  KEPT_IMAGE_TYPES,
   SECTORS,
   SNOW_COVERAGES,
   SNOW_DRIFTS,
@@ -18,6 +20,7 @@ import {
   WHERE_EXTENTS,
 } from '@skating/core';
 import { v } from 'convex/values';
+import { EMAIL_IMAGE_LANE_TABLES } from './enums';
 
 /** Build a `v.union(v.literal(...))` from a readonly tuple, keeping literal types. */
 export function literals<
@@ -74,12 +77,79 @@ export const supportContext = v.object({
  * **An email attachment that was not kept** (B06): what staff are told arrived, so they can ask for
  * it — core's `DroppedAttachment`, as `droppedAttachments` builds it (the file name cut to
  * `MAX_ATTACHMENT_FILENAME_LENGTH`, the type to `MAX_ATTACHMENT_TYPE_LENGTH`, the size in bytes).
- * A ticket or an inbound message lists at most `MAX_DROPPED_ATTACHMENTS` of them, capped at its writer.
+ * A ticket or an inbound message lists at most `MAX_DROPPED_ATTACHMENTS` of them, capped at its
+ * writer — since B06-6 counting a message's image candidates, so one that isn't kept always has room
+ * (core's `sortAttachments`). `why` is an image's reason it wasn't kept (core's
+ * `IMAGE_NOT_KEPT_REASONS`), absent on any other attachment.
  */
 export const droppedAttachment = v.object({
   filename: v.string(),
   contentType: v.string(),
   size: v.number(),
+  why: v.optional(literals(IMAGE_NOT_KEPT_REASONS)),
+});
+
+/**
+ * **An email inbox that keeps images** (`lib/enums`' `EMAIL_IMAGE_LANE_TABLES`; `lib/emailImageLanes`): the
+ * `lane` every `emailImages` and `emailImageTotals` row carries. A union of each lane's literal, so a
+ * lane added to the list joins it, one lane or many (`literals` asks for two at least).
+ */
+export const emailImageLane = v.union(...EMAIL_IMAGE_LANE_TABLES.map((l) => v.literal(l.lane)));
+/** An `emailImages` row's message: a typed id of one lane's message table (`lib/enums`). */
+export const emailImageMessageId = v.union(...EMAIL_IMAGE_LANE_TABLES.map((l) => v.id(l.message)));
+/** An `emailImages` row's parent (support: its ticket): a typed id of one lane's parent table. */
+export const emailImageParentId = v.union(...EMAIL_IMAGE_LANE_TABLES.map((l) => v.id(l.parent)));
+
+/**
+ * A photo's capture time as a lane stores it (core's `StoredTakenAt`): the camera's clock as the file
+ * wrote it, `YYYY-MM-DDTHH:MM:SS`, and its UTC offset in minutes when known. Checked at the write by
+ * core's `takenAtToStore` (the shape, a real date, 1980 or later, at most an hour ahead of now on any
+ * clock on Earth).
+ */
+export const storedTakenAt = v.object({
+  local: v.string(),
+  offsetMinutes: v.optional(v.number()),
+});
+
+/** A photo's position as a lane would store it (core's `StoredPosition`; none does today). */
+export const storedPosition = v.object({
+  lat: v.number(),
+  lon: v.number(),
+  altitudeMeters: v.optional(v.number()),
+});
+
+/**
+ * **An image kept on an inbound message** (B06-6, plan §3.5): its cleaned bytes in file storage, the
+ * type its bytes are (never the email's declared one), their size, its name (core's `keptImageName`:
+ * cleaned, its extension the type's, at most `MAX_ATTACHMENT_FILENAME_LENGTH`), its picture's size,
+ * and the `emailImages` row that kept it — what the staff route is asked for by. Every lane's message
+ * carries its kept images in this one shape. A storage id is a key to the bytes: no read serves one
+ * (`lib/emailImages.imageFactsOf` leaves it out). Stored as a string, as every stored file ref is:
+ * only a function's arguments name `v.id('_storage')`, each one listed with its check
+ * (`packages/guards/src/photoDeleters.test.ts`).
+ *
+ * `width` and `height` are the picture as stored, before the turn its EXIF orientation asks for;
+ * `orientation` is that value (1–8, core's `CleanedImage`), added 2026-12-14 and optional: an image
+ * kept before it reads as 1, upright as stored (`lib/emailImages.imageFactsOf`).
+ *
+ * `ordinal` is the image's place among the email's candidates (its row's), so a message lists its
+ * kept images in the email's order whichever keep finished first (`lib/emailImages`'
+ * `inEmailOrder`). Never served. Optional like `orientation`: an entry without one keeps its place.
+ */
+export const keptImage = v.object({
+  imageId: v.id('emailImages'),
+  storageId: v.string(),
+  type: literals(KEPT_IMAGE_TYPES),
+  bytes: v.number(),
+  name: v.string(),
+  width: v.number(),
+  height: v.number(),
+  orientation: v.optional(v.number()),
+  ordinal: v.optional(v.number()),
+  // The facts a lane keeps of the photo (`lib/emailImageLanes`' `storedFacts`), each optional so a
+  // lane turning one on is no migration.
+  takenAt: v.optional(storedTakenAt),
+  position: v.optional(storedPosition),
 });
 
 /** A geographic point. Used for report points, centroids, and tested coords. */

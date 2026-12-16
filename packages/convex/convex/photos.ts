@@ -99,7 +99,8 @@ export const create = mutation({
     }
     // A blob belongs to at most one photo row (B01-5e): a storage id works like a key, so a second
     // row on a held photo's blobs could be removed — deleting the held photo's bytes — or attached
-    // to a new report, serving them again. Each id must name a stored file no row holds yet.
+    // to a new report, serving them again. Each id must name a stored file no row holds yet, and
+    // never an emailed image's (B06-6: `fileTaken` refuses its tag), which would serve staff's file.
     if (args.storageId === args.thumbStorageId) throw new ConvexError(BLOB_TAKEN);
     for (const id of [args.storageId, args.thumbStorageId]) {
       if ((await ctx.db.system.get(id)) === null) throw new ConvexError(BLOB_NOT_FOUND);
@@ -169,8 +170,9 @@ export const BLOB_ATTACHED = 'Only a fresh upload no photo uses can be removed t
  * abandoned between `generateUploadUrl` and `create`. Idempotent — an already-gone id is a no-op.
  *
  * **Only an unattached, fresh upload** (B01-5e): a storage id works like a key, so this refuses a blob
- * any photo row names (`blobReferenced` — a held photo's bytes can't be taken this way) and one older
- * than {@link PENDING_UPLOAD_MS} (an abandoned form is cleaned up within the hour, not weeks later).
+ * any photo row names (`blobReferenced` — a held photo's bytes can't be taken this way), a rotation's
+ * copy, an emailed image's file of any lane (B06-6: `fileTaken` refuses its tag), and one older than
+ * {@link PENDING_UPLOAD_MS} (an abandoned form is cleaned up within the hour, not weeks later).
  * Who uploaded a bare blob isn't recorded anywhere today — Convex's upload POST returns the id to the
  * client and writes no owner — so "the caller's own" can't be checked; that wants a pending-uploads
  * row written on upload (a seam). What is left to any signed-in contributor is deleting a fresh blob

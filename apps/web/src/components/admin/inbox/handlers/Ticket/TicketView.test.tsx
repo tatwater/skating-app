@@ -163,6 +163,8 @@ describe('the thread', () => {
         opening: false,
         bodyCut: false,
         attachmentsDropped: [],
+        images: [],
+        imagesPending: 0,
         emailAuth: 'unknown',
         sender: 'unknown',
       },

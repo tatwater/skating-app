@@ -20,6 +20,7 @@ import {
   COMMENT_BODY_MAX_LENGTH,
   FLAG_NOTE_MAX_CHARS,
   IDEMPOTENCY_KEY_MAX_CHARS,
+  IMAGE_CLEAN_DETAILS,
   MAX_ATTACHMENT_FILENAME_LENGTH,
   MAX_ATTACHMENT_TYPE_LENGTH,
   MAX_DROPPED_ATTACHMENTS,
@@ -28,6 +29,7 @@ import {
   MAX_EMAIL_REFERENCES,
   MAX_EMAIL_SUBJECT_LENGTH,
   MAX_INBOUND_BODY_LENGTH,
+  MAX_KEPT_IMAGES,
   MAX_STORED_MESSAGE_ID_LENGTH,
   MAX_SUPPORT_BODY_LENGTH,
   MAX_SUPPORT_CONTEXT_LABEL_LENGTH,
@@ -77,9 +79,33 @@ const APP_TICKET_TEXT =
   MAX_SUPPORT_VIEWPORT_LENGTH +
   MAX_SUPPORT_CONTEXT_LABEL_LENGTH * 3 +
   MAX_SUPPORT_SENTRY_EVENT_ID_LENGTH;
-/** The attachments a ticket or an inbound message lists as not kept, each a name and a type. */
-const DROPPED_TEXT =
-  MAX_DROPPED_ATTACHMENTS * (MAX_ATTACHMENT_FILENAME_LENGTH + MAX_ATTACHMENT_TYPE_LENGTH);
+/**
+ * What an inbound message says of its attachments: at most `MAX_DROPPED_ATTACHMENTS` in all — each
+ * listed as not kept (a name and a type) or, since B06-6, kept as an image (a name under the same cap,
+ * {@link IMAGE_FIELDS} of ids, a literal and five numbers with their names, and {@link IMAGE_FACTS}).
+ * Filing leaves a slot for each image candidate (core's `sortAttachments`), so the two together never
+ * pass ten, and at most `MAX_KEPT_IMAGES` of the ten are kept: those slots are counted at the larger
+ * of the two shapes, the rest at a listing's.
+ */
+export const IMAGE_FIELDS = 256;
+/**
+ * The facts a kept image may carry (`lib/emailImageLanes`' `EmailImageFact`): a capture time (a
+ * 19-character clock and an offset) and a position (three numbers), with their names — 121 bytes
+ * measured with both at their widest. Counted for both whichever a lane keeps, so a lane turning one
+ * on moves no bound.
+ */
+export const IMAGE_FACTS = 128;
+const LISTED_SLOT = (MAX_ATTACHMENT_FILENAME_LENGTH + MAX_ATTACHMENT_TYPE_LENGTH) * TEXT_BYTES;
+const KEPT_SLOT = MAX_ATTACHMENT_FILENAME_LENGTH * TEXT_BYTES + IMAGE_FIELDS + IMAGE_FACTS;
+const ATTACHMENTS_BYTES =
+  MAX_KEPT_IMAGES * Math.max(KEPT_SLOT, LISTED_SLOT) +
+  (MAX_DROPPED_ATTACHMENTS - MAX_KEPT_IMAGES) * LISTED_SLOT;
+/**
+ * A cleaning's refusal's rule on an image's row (`detail`): the longest code of core's closed list
+ * (`IMAGE_CLEAN_DETAILS`, every one ASCII), with its field name and type. Computed from the list, so a
+ * longer code the cleaner adds is counted without an edit here.
+ */
+export const CLEAN_DETAIL_BYTES = Math.max(...IMAGE_CLEAN_DETAILS.map((d) => d.length)) + 16;
 /**
  * A ticket's ASCII ids: its reply token, the opening email's id, and the chain of ids seen on it —
  * each id at most the stored cap (`MAX_STORED_MESSAGE_ID_LENGTH`; a longer one is never stored).
@@ -137,13 +163,34 @@ export const ROW_MAX = {
   // A message on a ticket: a staffer's note or reply (B01-5f), or an email (B06) — an answer, or an
   // emailed ticket's opening message — with its longer body, sender, dropped attachments, its own
   // ASCII message id, its sender check (a short literal) and when it arrived (a number), both inside
-  // the slack. 78,407 bytes, about 77 KiB.
+  // the slack, and since B06-6 its kept images' facts in the same ten slots (never their bytes, which
+  // are in file storage; at most five of them, each with what its lane keeps of the photo) and the
+  // count still being cleaned (a number, inside the slack). 78,827 bytes, about 77 KiB.
   supportMessage:
     Math.max(
       Math.max(MAX_SUPPORT_NOTE_LENGTH, MAX_SUPPORT_REPLY_LENGTH) * TEXT_BYTES,
-      (MAX_INBOUND_BODY_LENGTH + MAX_EMAIL_ADDRESS_LENGTH + DROPPED_TEXT) * TEXT_BYTES +
+      (MAX_INBOUND_BODY_LENGTH + MAX_EMAIL_ADDRESS_LENGTH) * TEXT_BYTES +
+        ATTACHMENTS_BYTES +
         MAX_STORED_MESSAGE_ID_LENGTH,
     ) + SLACK,
+  // A file storage entry (`_storage`: an id, a creation time, a sha256, a size and a content type of
+  // at most a type and a row's tag) — what a file's delete reads (`deleteStoredBlob`'s `getUrl`) and
+  // deletes. Well under 1 KiB.
+  storageEntry: 1024,
+  // An emailed image's row (B06-6, `emailImages`): its listed name and type, its sender's address
+  // (each capped by its writer, three bytes a unit), the provider's two ASCII ids (at most 128 each)
+  // and, in the last 1 KiB, its literals (its lane among them), its numbers and its four Convex ids
+  // (its message and parent typed since the lane-neutral pass's review, each a few dozen bytes, as
+  // its storage id and its own are), and a not-kept row's cleaning rule ({@link CLEAN_DETAIL_BYTES}):
+  // 3,199 bytes.
+  emailImage:
+    (MAX_ATTACHMENT_FILENAME_LENGTH + MAX_ATTACHMENT_TYPE_LENGTH + MAX_EMAIL_ADDRESS_LENGTH) *
+      TEXT_BYTES +
+    2 * 128 +
+    1024 +
+    CLEAN_DETAIL_BYTES,
+  // A lane's one total of kept images (`emailImageTotals`): its lane and two numbers. Well under 1 KiB.
+  imageTotals: 1024,
   // A People row: names, a handle, an avatar URL, a reason line cut to 280 characters.
   personRow: 4 * 1024,
   // A body's previous weather grid as its snapshot stores it: at most `MAX_SUGGESTED_SAMPLE_POINTS`

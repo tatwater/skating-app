@@ -59,6 +59,7 @@ export * from './dobFields';
 export * from './draftQueue';
 export * from './driveTime';
 export * from './elevation';
+export * from './emailImages';
 export * from './emailRef';
 export * from './endTimeChips';
 export * from './enrichmentPlan';

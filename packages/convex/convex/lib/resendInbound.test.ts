@@ -4,9 +4,14 @@
  * `fetch` is stubbed; nothing reaches the provider.
  */
 
-import { INBOUND_FETCH_MAX_BYTES } from '@skating/core';
+import { INBOUND_FETCH_MAX_BYTES, MAX_IMAGE_BYTES } from '@skating/core';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
-import { dmarcOf, fetchReceivedEmail, parseReceivedEmail } from './resendInbound';
+import {
+  dmarcOf,
+  fetchImageAttachment,
+  fetchReceivedEmail,
+  parseReceivedEmail,
+} from './resendInbound';
 
 const KEY = 're_test_inbound_key_never_leaks';
 const ID = '4ef9a417-02e9-4d39-ad75-9611e0fcc33c';
@@ -79,7 +84,13 @@ describe('fetchReceivedEmail', () => {
         messageId: '<m@x.test>',
         dmarc: 'pass',
         attachments: [
-          { filename: 'a.png', contentType: 'image/png', size: 3, contentDisposition: null },
+          {
+            id: null,
+            filename: 'a.png',
+            contentType: 'image/png',
+            size: 3,
+            contentDisposition: null,
+          },
         ],
       },
     });
@@ -335,9 +346,15 @@ describe('parseReceivedEmail', () => {
   });
 
   test('attachments: the fields read, non-objects skipped, fifty at most', () => {
-    const list = [null, 'x', { filename: 'a', size: '3', content_disposition: 'inline' }];
+    const list = [
+      null,
+      'x',
+      { id: 'att-1', filename: 'a', size: '3', content_disposition: 'inline' },
+      { id: 7, filename: 'b' },
+    ];
     expect(parseReceivedEmail({ attachments: list })?.attachments).toEqual([
-      { filename: 'a', contentType: null, size: null, contentDisposition: 'inline' },
+      { id: 'att-1', filename: 'a', contentType: null, size: null, contentDisposition: 'inline' },
+      { id: null, filename: 'b', contentType: null, size: null, contentDisposition: null },
     ]);
     const many = Array.from({ length: 80 }, () => ({ filename: 'f' }));
     expect(parseReceivedEmail({ attachments: many })?.attachments).toHaveLength(50);
@@ -356,5 +373,255 @@ describe('parseReceivedEmail', () => {
     ]) {
       expect(dmarcOf(a)).toBe('unknown');
     }
+  });
+});
+
+describe('fetchImageAttachment', () => {
+  const ATT = '2a0c4b15-7f7e-4b9e-9d1d-5b9a3c3f1e01';
+  const DOWNLOAD = 'https://cdn.resend.app/attachments/abc?signature=xyz';
+  const meta = (over: Record<string, unknown> = {}) =>
+    Response.json({ object: 'attachment', id: ATT, size: 5, download_url: DOWNLOAD, ...over });
+  const bytes = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0x01]);
+  /** The first answer is the attachment's metadata, every later one the download. */
+  const twoStep = (first: () => Response, second: () => Response | Promise<Response>) => () =>
+    calls.length === 1 ? first() : second();
+
+  test('asks for the attachment with the key, then downloads its URL without it', async () => {
+    respond = twoStep(meta, () => new Response(bytes));
+    const got = await fetchImageAttachment(ID, ATT, KEY, { sleep });
+    expect(got).toEqual({ ok: true, bytes });
+    expect(calls.map((c) => c.url)).toEqual([
+      `https://api.resend.com/emails/receiving/${ID}/attachments/${ATT}`,
+      DOWNLOAD,
+    ]);
+    expect(new Headers(calls[0]?.init?.headers).get('authorization')).toBe(`Bearer ${KEY}`);
+    // The download carries nothing of ours: no header at all, and never a redirect.
+    expect(calls[1]?.init?.headers).toBeUndefined();
+    expect(JSON.stringify(calls[1]?.init ?? {})).not.toContain(KEY);
+    expect(calls[1]?.init?.redirect).toBe('error');
+    expect(calls[0]?.init?.redirect).toBe('error');
+  });
+
+  test('reads the deployment’s key when none is passed; with none set, nothing is fetched', async () => {
+    vi.stubEnv('RESEND_INBOUND_API_KEY', '');
+    expect(await fetchImageAttachment(ID, ATT)).toEqual({ ok: false, error: 'unconfigured' });
+    expect(calls).toEqual([]);
+  });
+
+  test('an id that is not one is refused before any URL is built', async () => {
+    for (const [e, a] of [
+      ['a/b', ATT],
+      [ID, '../../domains'],
+      [ID, 'x?y'],
+      [ID, ''],
+    ]) {
+      expect(await fetchImageAttachment(e as string, a as string, KEY)).toEqual({
+        ok: false,
+        error: 'badId',
+      });
+    }
+    expect(calls).toEqual([]);
+  });
+
+  test('a download URL anywhere but the provider’s CDN over https is never fetched', async () => {
+    for (const url of [
+      'http://cdn.resend.app/a',
+      'https://cdn.resend.app.evil.test/a',
+      'https://evil.test/cdn.resend.app',
+      'https://user:pw@cdn.resend.app/a',
+      'https://cdn.resend.app:8443/a',
+      'https://cdn.resend.app:443@evil.test/a',
+      'https://cdn.resend.app@evil.test/a',
+      'https://cdn.resend.app%2F@evil.test/a',
+      'https://evil.test#cdn.resend.app',
+      'https://evil.test/?h=cdn.resend.app',
+      'https://cdn.resend.app./a',
+      'https://CDN.RESEND.APP.evil.test/a',
+      'https://xn--cdn-resnd-app.test/a',
+      'https://cdn.rеsend.app/a',
+      'https://resend.app/a',
+      'https://x.cdn.resend.app/a',
+      'https://104.18.0.1/a',
+      'https://[::1]/a',
+      'https://127.0.0.1/a',
+      'ws://cdn.resend.app/a',
+      'ftp://cdn.resend.app/a',
+      'data:image/png;base64,AAAA',
+      'javascript:alert(1)',
+      'blob:https://cdn.resend.app/a',
+      '//cdn.resend.app/a',
+      '/a',
+      '',
+      ' https://evil.test/a',
+      'https://api.resend.com/domains',
+      'file:///etc/passwd',
+      'not a url',
+      7,
+      null,
+      ['https://cdn.resend.app/a'],
+      { href: 'https://cdn.resend.app/a' },
+    ]) {
+      calls = [];
+      respond = () => meta({ download_url: url });
+      expect(await fetchImageAttachment(ID, ATT, KEY)).toEqual({ ok: false, error: 'badUrl' });
+      expect(calls).toHaveLength(1);
+    }
+  });
+
+  test('an answer about another attachment, or none at all, is malformed', async () => {
+    for (const answer of [
+      () => meta({ id: 'someone-else' }),
+      () => Response.json([]),
+      () => Response.json(null),
+      () => new Response('not json'),
+      () =>
+        new Response('{}', { headers: { 'content-length': String(INBOUND_FETCH_MAX_BYTES + 1) } }),
+    ]) {
+      calls = [];
+      respond = answer;
+      expect(await fetchImageAttachment(ID, ATT, KEY)).toEqual({ ok: false, error: 'malformed' });
+      expect(calls).toHaveLength(1);
+    }
+  });
+
+  test('past ten megabytes it is tooLarge: by the listing, the declared length, or the stream', async () => {
+    respond = () => meta({ size: MAX_IMAGE_BYTES + 1 });
+    expect(await fetchImageAttachment(ID, ATT, KEY)).toEqual({ ok: false, error: 'tooLarge' });
+    expect(calls).toHaveLength(1);
+    calls = [];
+    respond = twoStep(
+      meta,
+      () => new Response('x', { headers: { 'content-length': String(MAX_IMAGE_BYTES + 1) } }),
+    );
+    expect(await fetchImageAttachment(ID, ATT, KEY)).toEqual({ ok: false, error: 'tooLarge' });
+    calls = [];
+    const mib = new Uint8Array(1024 * 1024);
+    const chunks = (n: number, extra: number) =>
+      new Response(
+        new ReadableStream({
+          start(c) {
+            for (let i = 0; i < n; i++) c.enqueue(mib);
+            if (extra > 0) c.enqueue(new Uint8Array(extra));
+            c.close();
+          },
+        }),
+      );
+    // A streamed body declares no length: the cap is the bytes that come.
+    expect(chunks(1, 0).headers.has('content-length')).toBe(false);
+    respond = twoStep(meta, () => chunks(10, 1));
+    expect(await fetchImageAttachment(ID, ATT, KEY)).toEqual({ ok: false, error: 'tooLarge' });
+    // Exactly at the cap, with no length declared, it is read whole: the buffer grows to fit
+    // (1, 2, 4, 8, then 10 MiB; at most the old buffer and its successor at once, 18 MiB, plus a chunk).
+    calls = [];
+    respond = twoStep(meta, () => chunks(10, 0));
+    const at = await fetchImageAttachment(ID, ATT, KEY);
+    expect(at.ok && at.bytes.length).toBe(MAX_IMAGE_BYTES);
+    // The same in uneven pieces, at the cap and one byte past it.
+    const uneven = (total: number) =>
+      new Response(
+        new ReadableStream({
+          start(c) {
+            for (let sent = 0; sent < total; ) {
+              const n = Math.min(777_777, total - sent);
+              c.enqueue(new Uint8Array(n).fill(sent % 251));
+              sent += n;
+            }
+            c.close();
+          },
+        }),
+      );
+    expect(uneven(1).headers.has('content-length')).toBe(false);
+    calls = [];
+    respond = twoStep(meta, () => uneven(MAX_IMAGE_BYTES));
+    const atUneven = await fetchImageAttachment(ID, ATT, KEY);
+    expect(atUneven.ok && atUneven.bytes.length).toBe(MAX_IMAGE_BYTES);
+    expect(atUneven.ok && atUneven.bytes[777_777]).toBe(777_777 % 251);
+    calls = [];
+    respond = twoStep(meta, () => uneven(MAX_IMAGE_BYTES + 1));
+    expect(await fetchImageAttachment(ID, ATT, KEY)).toEqual({ ok: false, error: 'tooLarge' });
+    // A declared length sizes the buffer; a short body is cut to what came.
+    calls = [];
+    respond = twoStep(meta, () => {
+      const r = new Response(new Uint8Array(3));
+      r.headers.set('content-length', '10');
+      return r;
+    });
+    const short = await fetchImageAttachment(ID, ATT, KEY);
+    expect(short.ok && short.bytes.length).toBe(3);
+  });
+
+  test('each download failure is a class; an empty body is no bytes', async () => {
+    const cases: [() => Response | Promise<Response>, unknown][] = [
+      [() => new Response('gone', { status: 404 }), { ok: false, error: 'notFound' }],
+      [() => new Response('', { status: 403 }), { ok: false, error: 'http', status: 403 }],
+      [
+        () => new Response('', { status: 302, headers: { location: 'https://x.test' } }),
+        { ok: false, error: 'http', status: 302 },
+      ],
+      [() => Promise.reject(new TypeError('redirect')), { ok: false, error: 'network' }],
+      [() => new Response(null, { status: 200 }), { ok: true, bytes: new Uint8Array(0) }],
+      [
+        () =>
+          new Response(
+            new ReadableStream({
+              pull(c) {
+                c.error(new Error('reset'));
+              },
+            }),
+          ),
+        { ok: false, error: 'network' },
+      ],
+    ];
+    for (const [second, want] of cases) {
+      calls = [];
+      respond = twoStep(meta, second);
+      expect(await fetchImageAttachment(ID, ATT, KEY)).toEqual(want);
+      expect(calls).toHaveLength(2);
+    }
+  });
+
+  test('the attachment’s own answer: a 429 waited out, a 404 and other statuses classes', async () => {
+    let n = 0;
+    respond = () => {
+      n++;
+      if (n === 1) return new Response('', { status: 429, headers: { 'retry-after': '2' } });
+      if (n === 2) return meta();
+      return new Response(bytes);
+    };
+    expect(await fetchImageAttachment(ID, ATT, KEY, { sleep })).toEqual({ ok: true, bytes });
+    expect(slept).toEqual([2_000]);
+    for (const [status, want] of [
+      [404, { ok: false, error: 'notFound' }],
+      [500, { ok: false, error: 'http', status: 500 }],
+    ] as const) {
+      calls = [];
+      respond = () => new Response('', { status });
+      expect(await fetchImageAttachment(ID, ATT, KEY, { sleep })).toEqual(want);
+      expect(calls).toHaveLength(1);
+    }
+    respond = () =>
+      new Response(
+        new ReadableStream({
+          pull(c) {
+            c.error(new Error('reset'));
+          },
+        }),
+      );
+    expect(await fetchImageAttachment(ID, ATT, KEY)).toEqual({ ok: false, error: 'network' });
+  });
+
+  test('a download that hangs is abandoned after 30 seconds', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    respond = twoStep(
+      meta,
+      () =>
+        new Promise((_, reject) => {
+          const signal = calls.at(-1)?.init?.signal;
+          signal?.addEventListener('abort', () => reject(new Error('aborted')));
+        }),
+    );
+    const pending = fetchImageAttachment(ID, ATT, KEY);
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(await pending).toEqual({ ok: false, error: 'network' });
   });
 });

@@ -65,6 +65,31 @@ describe('the kinds in words', () => {
     expect(W.KIND_TAG.seasonWatch).toBe('Ice watch');
   });
 
+  it('the emailed images’ day cap is an alert, said as what happened to the images', () => {
+    expect(W.KIND_TAG.supportImagesCapped).toBe('Alert');
+    expect(kindWordsOf({ kind: 'supportImagesCapped', ref: null })).toBe(
+      'Emailed images reached the day’s limit',
+    );
+  });
+
+  it('the emailed images’ full room is an alert of its own, said as what happened to the images', () => {
+    expect(W.KIND_TAG.supportImagesFull).toBe('Alert');
+    expect(kindWordsOf({ kind: 'supportImagesFull', ref: null })).toBe(
+      'Emailed images ran out of room',
+    );
+  });
+
+  it('the emailed images’ two near alerts are alerts too, said as a heads-up', () => {
+    expect(W.KIND_TAG.supportImagesNearCap).toBe('Alert');
+    expect(W.KIND_TAG.supportImagesNearFull).toBe('Alert');
+    expect(kindWordsOf({ kind: 'supportImagesNearCap', ref: null })).toBe(
+      'Emailed images neared the day’s limit',
+    );
+    expect(kindWordsOf({ kind: 'supportImagesNearFull', ref: null })).toBe(
+      'Emailed images were running out of room',
+    );
+  });
+
   it('the season watch carries its own email’s kind, and an unknown one is the watch alone', () => {
     expect(kindWordsOf(SEASON_OPENED)).toBe('Season watch · Ice watch started');
     expect(kindWordsOf(SEASON_IMAGERY)).toBe('Season watch · Time to start imagery');
@@ -139,6 +164,40 @@ describe('the sub-lines', () => {
     expect(audienceOf({ ...IMAGERY, sentTo: null })).toBe('admins');
     expect(audienceOf({ ...SAFETY, sentTo: null })).toBe('founder');
     expect(audienceOf({ ...DIGEST, sentTo: null })).toBe('staff');
+  });
+
+  it('the emailed images’ day cap goes to every staff member, as the other alerts about email in do', () => {
+    const capped = staffEmail(16, { kind: 'supportImagesCapped', recipients: 3, accepted: 3 });
+    for (const sentTo of [null, 'staff'] as const) {
+      expect(audienceOf({ ...capped, sentTo })).toBe('staff');
+      expect(audienceOf({ ...capped, sentTo })).toBe(audienceOf({ kind: 'inboundCapped', sentTo }));
+      expect(subLineOf({ ...capped, sentTo })).toBe('Every active staff member · 3 of 3');
+    }
+    expect(audienceOf({ ...capped, sentTo: 'operator' })).toBe('founder');
+    expect(statsOf(capped, ZONE).find((s) => s.key === 'people')?.sub).toBe(W.EVERY_STAFF_SUB);
+  });
+
+  it('the emailed images’ full room goes to every staff member, as the day cap’s does', () => {
+    const full = staffEmail(17, { kind: 'supportImagesFull', recipients: 3, accepted: 2 });
+    for (const sentTo of [null, 'staff'] as const) {
+      expect(audienceOf({ ...full, sentTo })).toBe('staff');
+      expect(audienceOf({ ...full, sentTo })).toBe(
+        audienceOf({ kind: 'supportImagesCapped', sentTo }),
+      );
+      expect(subLineOf({ ...full, sentTo })).toBe('Every active staff member · 2 of 3');
+    }
+    expect(audienceOf({ ...full, sentTo: 'operator' })).toBe('founder');
+  });
+
+  it('the two near alerts go to every staff member, as the full ones do', () => {
+    for (const kind of ['supportImagesNearCap', 'supportImagesNearFull'] as const) {
+      const near = staffEmail(18, { kind, recipients: 3, accepted: 3 });
+      for (const sentTo of [null, 'staff'] as const) {
+        expect(audienceOf({ ...near, sentTo })).toBe('staff');
+        expect(subLineOf({ ...near, sentTo })).toBe('Every active staff member · 3 of 3');
+      }
+      expect(audienceOf({ ...near, sentTo: 'operator' })).toBe('founder');
+    }
   });
 
   it('broadcasts say who and how many took it', () => {
@@ -234,7 +293,14 @@ describe('the links', () => {
   });
 
   it('the alerts about email coming in open the Support lane, as their own button does', () => {
-    for (const kind of ['inboundFailed', 'inboundCapped'] as const) {
+    for (const kind of [
+      'inboundFailed',
+      'inboundCapped',
+      'supportImagesCapped',
+      'supportImagesFull',
+      'supportImagesNearCap',
+      'supportImagesNearFull',
+    ] as const) {
       expect(staffLinkOf({ kind, ref: null })).toEqual({
         to: '/admin/inbox',
         lane: 'support',

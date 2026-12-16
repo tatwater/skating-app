@@ -17,7 +17,7 @@ import type { FamilyCronContext } from '../family/familyModel';
 import * as R from './retentionWords';
 
 /**
- * **Machinery › Retention's model** (B01-8g-1): what the page says about each of its thirteen sweeps
+ * **Machinery › Retention's model** (B01-8g-1): what the page says about each of its fifteen sweeps
  * beyond the scaffold's own (a row's sub-line, its waiting and failing stats), *Account deletions*
  * from `machineryRetention.deletions`, and the ruler's layout. Pure: no clock of its own, no read.
  *
@@ -56,6 +56,7 @@ export const BAR_COUNT: Readonly<Record<RetentionJob, string>> = {
   'purge removed photos': 'purged',
   'sweep photo files': 'deleted',
   'purge support email ledger': 'deleted',
+  'sweep email images': 'deleted',
   'expire bounties': 'expired',
   'expire access alerts': 'expired',
 };
@@ -74,6 +75,7 @@ export const RUN_COLUMNS: Readonly<Record<RetentionJob, readonly string[]>> = {
   'purge removed photos': ['purged', 'retained', 'failed', 'passes'],
   'sweep photo files': ['reconciled', 'deleted', 'passes'],
   'purge support email ledger': ['deleted', 'passes'],
+  'sweep email images': ['reconciled', 'gaveUp', 'deleted', 'failed', 'leftBehind', 'passes'],
   'expire bounties': ['expired', 'passes'],
   'expire access alerts': ['expired', 'seasonExpired', 'passes'],
 };

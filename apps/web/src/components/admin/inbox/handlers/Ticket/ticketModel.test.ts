@@ -42,6 +42,7 @@ import {
   answersWords,
   askerName,
   askerShown,
+  attachmentSlotsOf,
   attachmentsLine,
   attachmentsText,
   authorName,
@@ -165,6 +166,8 @@ describe('the thread', () => {
         opening,
         bodyCut: false,
         attachmentsDropped: [],
+        images: [],
+        imagesPending: 0,
         emailAuth: 'unknown' as const,
         sender: 'unknown' as const,
       },
@@ -626,5 +629,49 @@ describe('a reply’s sign-off', () => {
     expect(signedReply('Hi', '')).toBe('Hi');
     expect(signoffShare('Teagan')).toBe(8);
     expect(signoffShare('')).toBe(0);
+  });
+});
+
+describe('the not-kept count beside images', () => {
+  it('a not-kept list cut to leave the images their slots is a floor too: 5 images and 7 files, 2 and 12', () => {
+    // The lead's own spacing before its list is the view's; the words are what is checked.
+    const pdfs = (n: number) =>
+      Array.from({ length: n }, (_, i) => ({
+        filename: `f${i}.pdf`,
+        contentType: 'application/pdf',
+        size: 12,
+      }));
+    // Five images kept or coming: filing listed five of the seven files, so "5" would be false.
+    const five = { attachmentsDropped: pdfs(5), images: [], imagesPending: 5 };
+    expect(attachmentSlotsOf(five)).toBe(10);
+    expect(
+      must(attachmentsLine(five.attachmentsDropped, attachmentSlotsOf(five))).lead.trim(),
+    ).toBe('5 or more attachments weren’t kept:');
+    // Two images: eight of the twelve files listed.
+    const two = { attachmentsDropped: pdfs(8), images: [], imagesPending: 2 };
+    expect(must(attachmentsLine(two.attachmentsDropped, attachmentSlotsOf(two))).lead.trim()).toBe(
+      '8 or more attachments weren’t kept:',
+    );
+    // Room to spare: the count is exact.
+    const short = { attachmentsDropped: pdfs(3), images: [], imagesPending: 2 };
+    expect(
+      must(attachmentsLine(short.attachmentsDropped, attachmentSlotsOf(short))).lead.trim(),
+    ).toBe('3 attachments weren’t kept:');
+    // Five images already kept, none coming: the kept take their slots as the coming do.
+    const kept = {
+      attachmentsDropped: pdfs(5),
+      images: Array.from({ length: 5 }, () => ({}) as never),
+      imagesPending: 0,
+    };
+    expect(attachmentSlotsOf(kept)).toBe(10);
+    expect(
+      must(attachmentsLine(kept.attachmentsDropped, attachmentSlotsOf(kept))).lead.trim(),
+    ).toBe('5 or more attachments weren’t kept:');
+    // A view from before images counts its list alone.
+    expect(attachmentSlotsOf({ attachmentsDropped: pdfs(4) })).toBe(4);
+    // And the message's own view counts its images' slots.
+    const opening = must(inbound('o', 0, 'x', { opening: true }).inbound);
+    const view = inboundView(SAM_EMAILED, { ...opening, ...five });
+    expect(must(view.attachments).lead.trim()).toBe('5 or more attachments weren’t kept:');
   });
 });

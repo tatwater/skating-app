@@ -63,6 +63,11 @@ const PHOTO_DELETERS: Record<string, string> = {
 const NOT_PHOTO_BLOBS: Record<string, string> = {
   'lib/exportBundles.ts:reclaimExportBlob': 'an export bundle',
   'dataExport.ts:finishExport': 'an export bundle',
+  // An emailed support image: never a photo, and nothing holds one but its message's erase. Every
+  // caller of `letFileGo` — the erase, the sweep, the attach, the window search and a staff member's
+  // delete (`deleteKeptImage`, B06-6) — is inventoried by `emailImageTotals.test.ts`.
+  'lib/emailImages.ts:letFileGo': 'a support image’s cleaned file',
+  'lib/emailImages.ts:sweepImages': 'a support image’s file owed a deletion (a doomed row)',
 };
 
 /** The honest delete itself (`lib/storageBlobs`), which every blob delete above goes through. */
@@ -185,9 +190,13 @@ test('only the purge calls the blob half', () => {
  * it is added here.
  */
 const STORAGE_ID_TAKERS: Record<string, string> = {
-  'photos.ts:create': 'refuses an id naming no file, the same id twice, and one any row holds',
-  'photos.ts:removeBlob': 'deletes only a fresh upload no photo row names',
+  'photos.ts:create':
+    'refuses an id naming no file, the same id twice, one any row holds, and a support image’s file',
+  'photos.ts:removeBlob':
+    'deletes only a fresh upload no photo row names that isn’t a support image’s file',
   'basemap.ts:getServingUrl': 'internal: the operator resolves an uploaded basemap’s URL',
+  'emailImages.ts:attach':
+    'internal, the keep run’s own file: refuses one not tagged with the row (notOurs), untouched',
 };
 
 test('every function that takes a storage id from a caller is listed with its check', () => {
@@ -206,7 +215,7 @@ test('every function that takes a storage id from a caller is listed with its ch
   expect(Object.keys(STORAGE_ID_TAKERS).filter((f) => !takers.has(f))).toEqual([]);
 });
 
-test('create and removeBlob ask whether a row already holds the blob; deleteBlobsOf leaves a shared one', () => {
+test('create and removeBlob ask whether a row already holds the blob, or a support image is it; deleteBlobsOf leaves a shared one', () => {
   const photos = readFileSync(join(CONVEX, 'photos.ts'), 'utf8');
   const body = (name: string) => {
     const at = photos.indexOf(`export const ${name} = `);
@@ -219,6 +228,13 @@ test('create and removeBlob ask whether a row already holds the blob; deleteBlob
   expect(body('removeBlob')).toMatch(/isRotationCopy\(/);
   // Every file release leaves a file another row names (`releaseFile` asks `blobReferenced`).
   const files = readFileSync(join(CONVEX, 'lib/photoFiles.ts'), 'utf8');
+  // A support image's file (its tag) is taken too: a storage id is a key in both directions.
+  const taken = files.slice(files.indexOf('export async function fileTaken'));
+  expect(taken.slice(0, taken.indexOf('\n}\n'))).toMatch(/isEmailImageFile\(file\.contentType\)/);
+  // And the support images' window search leaves a file a photo or its ledger names.
+  const images = readFileSync(join(CONVEX, 'lib/emailImages.ts'), 'utf8');
+  const dead = images.slice(images.indexOf('export async function reconcileDead'));
+  expect(dead.slice(0, dead.indexOf('\n}\n'))).toMatch(/photoNamesFile\(ctx, file\._id\)/);
   const fn = files.slice(files.indexOf('export async function releaseFile'));
   expect(fn.slice(0, fn.indexOf('\n}\n'))).toMatch(/blobReferenced\(/);
   // The window's search deletes only a file its own attempt tagged.
