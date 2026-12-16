@@ -501,6 +501,8 @@ ${rangeKey}`,
 // runs in Node, where the command line is there.
 const ARGV = (process as unknown as { argv: readonly string[] }).argv;
 const SHARD_RUN = ARGV.some((arg) => arg === '--shard' || arg.startsWith('--shard='));
+/** Asked to shuffle: Vitest's own sequencer, not {@link SlowestFirst}'s fixed order. */
+const SHUFFLE = ARGV.some((arg) => arg.startsWith('--sequence.shuffle'));
 
 /**
  * The suite's slowest files, slowest first, as measured on CI's runner
@@ -516,7 +518,8 @@ const SLOWEST_FIRST: readonly string[] = JSON.parse(
  * on the runner) can start last and finish alone, minutes after the rest. A file in
  * {@link SLOWEST_FIRST} starts in that order, ahead of everything else, which keeps Vitest's own
  * order. Only the order: which shard runs a file is still Vitest's own `--shard` split (this class
- * inherits it), so a stale list costs time, never a file.
+ * inherits it), so a stale list costs time, never a file. A run asked to shuffle
+ * (`--sequence.shuffle…`) gets Vitest's own sequencer, so an order-dependent test can still show.
  */
 class SlowestFirst extends BaseSequencer {
   override async sort(files: TestSpecification[]): Promise<TestSpecification[]> {
@@ -536,7 +539,7 @@ class SlowestFirst extends BaseSequencer {
 export default defineConfig({
   plugins: [singlePaginatePerMutation(), realBackendCounts()],
   test: {
-    sequence: { sequencer: SlowestFirst },
+    sequence: SHUFFLE ? {} : { sequencer: SlowestFirst },
     /**
      * 20s, not vitest's 5s default.
      *

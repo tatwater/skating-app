@@ -82,7 +82,11 @@ function jobs(): Map<string, string> {
 /** A job's `needs:`, as written: one id (`needs: x`), a flow list (`[x, y]`) or a block list. */
 function needsOf(text: string): string[] {
   const line = /^ {4}needs: (.+)$/m.exec(text)?.[1];
-  if (line !== undefined) return line.replace(/^\[|\]$/g, '').split(/,\s*/);
+  if (line !== undefined)
+    return line
+      .replace(/^\[|\]$/g, '')
+      .split(',')
+      .map((id) => id.trim());
   const block = /^ {4}needs:\n((?: {6}- [\w-]+\n)+)/m.exec(text)?.[1] ?? '';
   return [...block.matchAll(/- ([\w-]+)/g)].map((m) => m[1] as string);
 }
@@ -90,6 +94,8 @@ function needsOf(text: string): string[] {
 // biome-ignore lint/suspicious/noTemplateCurlyInString: a GitHub Actions expression, not a template
 const SKIP_IF = "if: ${{ !cancelled() && needs.already-tested.outputs.skip != 'true' }}";
 const FINAL = 'ci';
+/** The one job that waits on another before it starts: the Convex merge, on the Convex shards. */
+const AFTER: Record<string, string[]> = { 'coverage-convex': ['test-convex'] };
 
 test('every job honors the already-tested skip, the same way', () => {
   const all = jobs();
@@ -97,7 +103,8 @@ test('every job honors the already-tested skip, the same way', () => {
   expect(all.size).toBeGreaterThanOrEqual(8);
   for (const [id, text] of all) {
     if (id === 'already-tested' || id === FINAL) continue;
-    expect(needsOf(text), id).toContain('already-tested');
+    // Nothing else waits: a job that needed another would run after it, not beside it.
+    expect(needsOf(text).sort(), id).toEqual(['already-tested', ...(AFTER[id] ?? [])].sort());
     expect(text, id).toContain(SKIP_IF);
   }
 });
@@ -161,9 +168,13 @@ function shardMatrix(text: string): number[] | null {
   return list === undefined ? null : list.split(/,\s*/).map(Number);
 }
 
-/** Every shard count a job's commands divide its suite by: the N of each `--shard=…/N`. */
+/** Every shard count a job's commands divide its suite by: the N of each `--shard=…/N` (or `--shard …/N`). */
 const shardCounts = (text: string) =>
-  [...text.matchAll(/--shard=(?:\$\{\{[^}]*\}\}|[^\s/])*\/(\d+)/g)].map((m) => Number(m[1]));
+  [...text.matchAll(/--shard[= ](?:\$\{\{[^}]*\}\}|[^\s/])*\/(\d+)/g)].map((m) => Number(m[1]));
+
+/** Every N a job's names and messages say it is split into: `… ${{ matrix.shard }}/N`, `$SHARD/N`. */
+const shardLabels = (text: string) =>
+  [...text.matchAll(/(?:\$\{\{ matrix\.shard \}\}|\$SHARD)\/(\d+)/g)].map((m) => Number(m[1]));
 
 test('a sharded job runs every shard, 1 to the N its command divides by, and only there', () => {
   const sharded = [...jobs()].filter(([, text]) => shardMatrix(text) !== null);
@@ -175,13 +186,15 @@ test('a sharded job runs every shard, 1 to the N its command divides by, and onl
     const matrix = shardMatrix(text) as number[];
     const counts = shardCounts(text);
     expect(counts.length, `${id} runs a --shard`).toBeGreaterThan(0);
-    for (const n of counts) {
-      expect(matrix, `${id}: --shard=…/${n} needs every shard 1–${n}`).toEqual(
+    for (const n of [...counts, ...shardLabels(text)]) {
+      expect(matrix, `${id}: …/${n} needs every shard 1–${n}`).toEqual(
         Array.from({ length: n }, (_, i) => i + 1),
       );
     }
     // The shard comes from the matrix, never a number written into the command.
     expect(text, id).toMatch(/--shard=(?:\$\{\{ matrix\.shard \}\}|"\$SHARD)\//);
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: a GitHub Actions expression, not a template
+    if (text.includes('$SHARD')) expect(text, id).toContain('SHARD: ${{ matrix.shard }}');
   }
   // No job without a shard matrix runs a shard: it would run a part of a suite and nothing the rest.
   for (const [id, text] of jobs()) {
@@ -202,7 +215,9 @@ test('the Convex shards’ coverage is checked once, merged: every shard’s rep
   expect(merge).toContain('pattern: convex-blob-*');
   // It counts N reports, runs the merge with coverage (the thresholds), and matches the files run
   // to the suite's files.
-  expect(merge).toContain(`if [ "$blobs" -ne ${n} ]; then`);
+  expect(merge).toContain(
+    `if [ "$blobs" -ne ${n} ]; then echo "::error::$blobs of ${n} shard reports"`,
+  );
   expect(merge).toMatch(/vitest run --merge-reports --coverage /);
   expect(merge).toContain('vitest list --filesOnly');
   expect(merge).toContain('diff .vitest/want.txt .vitest/ran.txt');

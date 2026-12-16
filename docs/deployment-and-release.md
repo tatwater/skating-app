@@ -255,7 +255,8 @@ CI proves it compiles, not that it works. Check for a pre-created PR before `gh 
 ### What CI runs, and in how many pieces
 
 `ci.yml`'s own comments are the reference; this is the map. Every job runs side by side on its
-own runner, and `CI` is the one check that says the run passed.
+own runner except `coverage · Convex`, which starts when the last Convex shard ends, and `CI` is
+the one check that says the run passed.
 
 | Job | Runners | What it runs |
 |---|---|---|
@@ -274,7 +275,8 @@ fails if they disagree. The Convex coverage thresholds hold over the whole packa
 shard: a `--shard` run skips them, the merge checks them.
 
 The Convex suite's floor is one file: `geoNearDense.test.ts` takes 6–8 minutes on the runner with
-coverage, whichever shard draws it, so that shard is the run's longest job.
+coverage, whichever shard draws it, so the run's longest path is that shard and then
+`coverage · Convex` (an install and a merge, about a minute and a half).
 `packages/convex/test/slowestFirst.json` starts the slowest files first; refresh it from a CI
 log's per-file times when the slowest files change (a stale list costs time, never a file).
 

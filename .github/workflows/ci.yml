@@ -57,9 +57,10 @@ jobs:
           echo "skip=$skip" >> "$GITHUB_OUTPUT"
           echo "skip=$skip"
 
-  # Every job below runs side by side, and each one honors the skip the same way: `needs:
-  # already-tested` and this `if`. `already-tested` runs only on a push; elsewhere it is skipped and
-  # its output is empty, so a pull request, the nightly run and a manual run run everything. The
+  # Every job below runs side by side — but `coverage · Convex`, which waits for the Convex shards —
+  # and each one honors the skip the same way: `needs: already-tested` and this `if`.
+  # `already-tested` runs only on a push; elsewhere it is skipped and its output is empty, so a pull
+  # request, the nightly run and a manual run run everything. The
   # tests are split four ways — the Convex suite, the web unit projects, the web stories, everything
   # else — and together they are exactly `pnpm test`'s 20 Turbo tasks (packages/guards
   # ciWorkflow.test holds the split). The last job, `CI`, is the one check that says the run passed.
@@ -176,6 +177,7 @@ jobs:
         working-directory: packages/convex
         run: |
           set -euo pipefail
+          mkdir -p .vitest/blob
           blobs=$(find .vitest/blob -name 'blob-*.json' | wc -l)
           if [ "$blobs" -ne 4 ]; then echo "::error::$blobs of 4 shard reports"; exit 1; fi
           pnpm exec vitest list --filesOnly --json=.vitest/files.json >/dev/null
@@ -308,7 +310,7 @@ jobs:
       #
       # `packages/guards/src/testClock.test.ts` is the static half: it stops a new fixture or
       # calendar-asserting test from reading the live clock. This is the dynamic half, and it takes
-      # three zones — one job each — because there are two ways a clock word goes wrong and one
+      # three zones — a job each, in two shards — because there are two ways a clock word goes wrong and one
       # zone cannot show both. Note that `Etc/GMT+N` is UTC−N, the sign inverted, so an
       # east-positive offset O maps to `Etc/GMT-O`.
       #
