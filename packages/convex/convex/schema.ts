@@ -34,6 +34,7 @@ import {
   ELEVATION_SOURCES,
   HAZARD_TYPES,
   ICE_TYPES,
+  IMAGE_NOT_KEPT_REASONS,
   INBOX_DECISIONS,
   INBOX_ITEM_KINDS,
   INBOX_ITEM_STATUSES,
@@ -177,9 +178,13 @@ import {
   boolFlags,
   decileBlock,
   droppedAttachment,
+  emailImageLane,
+  emailImageMessageId,
+  emailImageParentId,
   forecastHour,
   geoJson,
   iceThickness,
+  keptImage,
   latLng,
   literals,
   locatedChip,
@@ -5131,8 +5136,15 @@ export default defineSchema({
     emailMessageId: v.optional(v.string()),
     // The stored body was cut at `MAX_INBOUND_BODY_LENGTH`.
     bodyCut: v.optional(v.literal(true)),
-    // What arrived and was not kept (`droppedAttachments`): at most `MAX_DROPPED_ATTACHMENTS`.
+    // What arrived and was not kept (`sortAttachments`): with its kept and pending images, at most
+    // `MAX_DROPPED_ATTACHMENTS` in all; an image candidate that isn't kept joins it with its `why`.
     attachmentsDropped: v.optional(v.array(droppedAttachment)),
+    // B06-6: the images kept from it, cleaned of their hidden details, at most `MAX_KEPT_IMAGES`, in
+    // the order they arrived. Each is written by the mutation that records its `emailImages` row as
+    // kept, and its bytes are deleted by the mutation that deletes this message.
+    images: v.optional(v.array(keptImage)),
+    // B06-6: how many of its image candidates are still being fetched and cleaned; absent at none.
+    imagesPending: v.optional(v.number()),
     // The email that opened an emailed ticket (B06-2): its full text, where the ticket row keeps only
     // an opening excerpt. One per emailed ticket, written with it; never on an answer.
     opening: v.optional(v.literal(true)),
@@ -5147,6 +5159,95 @@ export default defineSchema({
     // A ticket's messages of one kind, newest last (B08): a reply's frame finds the person's last
     // emailed answer however many replies and notes came after it.
     .index('by_ticket_kind_created', ['ticketId', 'kind', 'createdAt']),
+
+  /**
+   * **One emailed image, from candidate to kept or not** (B06-6, plan §3.5): the attempt, the
+   * idempotency key and the ledger of its bytes at once, for every email inbox that keeps images —
+   * each row names its `lane` (support's is the first; `lib/emailImageLanes`). A lane's filing writes
+   * one row per image candidate (core's `sortAttachments`, at most the lane's `perMessage`: support's
+   * five) in the transaction that writes its message; the keep run takes them one at a time, in
+   * `ordinal` order.
+   *
+   * - `pending` — waiting for a run (`runs` counts the runs that tried it: two at most).
+   * - `storing` — claimed by a run at `claimedAt`: being fetched, cleaned and stored. A blob that run
+   *   stores carries this row's id in its content type (`gli-email-image=<id>`), so a run that died
+   *   leaves nothing a sweep can't find: it searches `_storage` from `claimedAt` to the action's
+   *   lifetime for that tag (`scanFrom` is its place).
+   * - `kept` — `storageId` named, written in the same mutation that adds the image to its message.
+   * - `notKept` — `why`, also written onto the message's listing.
+   * - `doomed` — a blob whose delete failed: `storageId` kept so the sweep retries until it is gone,
+   *   each try at `nextTryAt` (`tries` so far), and `bytes` when the file was a kept one, still counted
+   *   in its lane's `emailImageTotals` row until the delete succeeds.
+   *
+   * **PII**: the file's name and the sender's address (for the per-sender cap). A row goes with its
+   * message; one whose message is erased while its blob is in flight or undeletable stays only as a
+   * tombstone (`erased`: no message, no parent and nothing of the email) until the sweep finishes
+   * with its blob; a blob that couldn't be deleted at once gets a `doomed` tombstone of its own.
+   */
+  emailImages: defineTable({
+    // Which inbox it is: its binding reads its message, and its lane's caps and total hold it.
+    // Required, so every index that leads with it holds every row.
+    lane: emailImageLane,
+    // Its message and that message's parent (support: a `supportMessages` and a `supportTickets`
+    // id): typed ids of one lane's tables, by `lib/enums`' one line a lane; each binding tells its
+    // own table's from another lane's (`normalizeId`). Absent only on a tombstone, so
+    // `by_lane_message` never reaches one.
+    messageId: v.optional(emailImageMessageId),
+    parentId: v.optional(emailImageParentId),
+    // Its place in the email's attachments among the candidates, from 0.
+    ordinal: v.number(),
+    state: literals(['pending', 'storing', 'kept', 'notKept', 'doomed'] as const),
+    createdAt: v.number(),
+    // The provider's ids it is fetched by (`isEmailId`, `isAttachmentId`). Gone on a tombstone.
+    emailId: v.optional(v.string()),
+    attachmentId: v.optional(v.string()),
+    // The sender, in `emailKeyOf` form, at most `MAX_EMAIL_ADDRESS_LENGTH`: the per-sender day cap's
+    // key, read only with `eq` on a concrete value and a lower bound on `keptAt`. Gone on a tombstone.
+    fromEmail: v.optional(v.string()),
+    // Its listing (`ImageCandidate`): what the message lists if it isn't kept. Gone on a tombstone.
+    filename: v.optional(v.string()),
+    contentType: v.optional(v.string()),
+    size: v.optional(v.number()),
+    // How many runs have tried it (each claim adds one).
+    runs: v.number(),
+    claimedAt: v.optional(v.number()),
+    scanFrom: v.optional(v.number()),
+    storageId: v.optional(v.string()), // its cleaned file, once stored (a `_storage` id)
+    keptAt: v.optional(v.number()),
+    bytes: v.optional(v.number()),
+    why: v.optional(literals(IMAGE_NOT_KEPT_REASONS)),
+    // A cleaning's refusal's rule: one of core's `IMAGE_CLEAN_DETAILS`, checked at the write
+    // (`lib/emailImages.cleanDetailOf`). A bounded string, not a literal union, so a rule the cleaner
+    // adds is never a migration. Served by no read; there to count which rules refuse real mail.
+    detail: v.optional(v.string()),
+    erased: v.optional(v.literal(true)),
+    // A `doomed` row's delete: when it is next tried, and how many tries have failed.
+    nextTryAt: v.optional(v.number()),
+    tries: v.optional(v.number()),
+  })
+    .index('by_lane_message', ['lane', 'messageId', 'ordinal'])
+    // `eq` on a state; `storing` rows always carry `claimedAt`, and reads give both bounds.
+    .index('by_state_claimed', ['state', 'claimedAt'])
+    .index('by_state_created', ['state', 'createdAt'])
+    // A lane's day caps: `eq` on the lane (and the sender), and a lower bound on `keptAt` always.
+    .index('by_lane_kept', ['lane', 'keptAt'])
+    .index('by_lane_from_kept', ['lane', 'fromEmail', 'keptAt'])
+    // The sweep's due `doomed` rows: `eq` on the state and a lower bound on `nextTryAt` always, so a
+    // row lacking it (none is written without one) is never read as due.
+    .index('by_state_next', ['state', 'nextTryAt']),
+
+  /**
+   * **What each lane's kept emailed images weigh, all told** (B06-6): one row a lane, `bytes` and
+   * `count` of its kept images' files in storage now, held under the lane's `caps.bytesMax`
+   * (support's is core's `SUPPORT_IMAGE_BYTES_MAX`). Written only by `lib/emailImageTotals`
+   * (`packages/guards`' `emailImageTotals.test.ts`): added when a file is attached, taken off when it
+   * is really deleted. No row means nothing of that lane is kept. No PII.
+   */
+  emailImageTotals: defineTable({
+    lane: emailImageLane,
+    bytes: v.number(),
+    count: v.number(),
+  }).index('by_lane', ['lane']),
 
   /**
    * **The ledger of email received at the support address** (B06, D431, D432): one row per email

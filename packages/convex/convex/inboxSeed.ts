@@ -37,6 +37,7 @@ import {
   pointInPolygon,
   representativePoint,
   SCOPE_ALL,
+  SUPPORT_IMAGE_CAPS,
   standingOf,
   TERMS,
 } from '@skating/core';
@@ -91,6 +92,12 @@ import {
   type SeedPersonKey,
   seedPerson,
 } from './lib/seedPeople';
+import {
+  eraseImagesOf,
+  IMAGE_ERASE_CALLS,
+  IMAGE_ERASE_COST,
+  IMAGE_ERASE_DOCS,
+} from './lib/supportEmailImages';
 import { literals } from './lib/validators';
 import { dropWithdrawal, WITHDRAWAL_DROP_COST } from './lib/withdrawals';
 
@@ -2535,6 +2542,12 @@ const CORPUS_TASKS_DROP_RESERVE = DOC_MAX + 64 * ROW_MAX.small;
 /** Rows one call deletes at most, whatever the reads allow — the write side's own bound. */
 export const CLEAR_WRITES_PER_CALL = 1_500;
 
+/**
+ * Writes one message's image erase makes at its worst: each kept file's delete and the total's write
+ * (or, when the delete fails, its tombstone), and each row's delete or patch.
+ */
+const IMAGE_ERASE_WRITES = 3 * SUPPORT_IMAGE_CAPS.perMessage;
+
 class OutOfRoom extends Error {}
 
 /** The clear's tally, by table, and its budget. */
@@ -2559,6 +2572,12 @@ class Sweep {
     const row = await this.budget.measured(kind, read);
     if (row === undefined) throw new OutOfRoom();
     return row;
+  }
+
+  /** Writes a writer makes on its own, counted at their worst before it runs, or the call stops here. */
+  reserveWrites(n: number): void {
+    if (this.writes + n > CLEAR_WRITES_PER_CALL) throw new OutOfRoom();
+    this.writes += n;
   }
 
   async delete(table: TableNames, id: Id<TableNames>): Promise<void> {
@@ -2707,14 +2726,32 @@ async function dropFlag(s: Sweep, f: Doc<'contentFlags'>): Promise<void> {
   if (f.targetType === 'waterbody') await touchBody(s, f.targetId as Id<'waterBodies'>);
 }
 
-/** A ticket: out of its Inbox item, then every note and reply on it, then its audit rows (B01-5f). */
+/**
+ * A ticket: out of its Inbox item, then every note and reply on it — and any answer emailed into it,
+ * whose kept images go with it (B06-6: a seeded ticket's reply address can be written to) — then its
+ * audit rows (B01-5f).
+ */
 async function dropTicket(s: Sweep, t: Doc<'supportTickets'>): Promise<void> {
   await leave(s, ticketSource(t._id));
-  await s.drain('supportMessages', 'supportMessage', () =>
-    s.ctx.db
-      .query('supportMessages')
-      .withIndex('by_ticket_created', (q) => q.eq('ticketId', t._id))
-      .first(),
+  await s.drain(
+    'supportMessages',
+    'supportMessage',
+    () =>
+      s.ctx.db
+        .query('supportMessages')
+        .withIndex('by_ticket_created', (q) => q.eq('ticketId', t._id))
+        .first(),
+    async (m) => {
+      // Its images' rows and files, charged to the call's budget like every other read here.
+      if (
+        !s.budget.affords(IMAGE_ERASE_COST) ||
+        !s.budget.affordsCalls(IMAGE_ERASE_CALLS, IMAGE_ERASE_DOCS)
+      ) {
+        throw new OutOfRoom();
+      }
+      s.reserveWrites(IMAGE_ERASE_WRITES);
+      await eraseImagesOf(s.ctx, m, Date.now(), s.budget);
+    },
   );
   await dropAuditsOf(s, 'supportTicket', t._id);
 }

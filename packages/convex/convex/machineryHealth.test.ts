@@ -164,7 +164,7 @@ describe('summary', () => {
     const s = await admin.query(api.machineryHealth.summary, { now: T0 });
     expect(s.answeredAt).toBe(T0);
     expect(s.crons.map((c) => c.job)).toEqual(CRON_JOBS.map((e) => e.name));
-    expect(s.crons).toHaveLength(54);
+    expect(s.crons).toHaveLength(55);
     for (const c of s.crons) {
       expect(c.title.length).toBeGreaterThan(0);
       expect(c.verdict).toEqual({ word: 'notRecorded', tone: 'quiet' });
@@ -466,7 +466,7 @@ describe('summary', () => {
     });
   });
 
-  test('within the read limits at its worst: 54 heartbeats with last runs, every failing job at its cap', async () => {
+  test('within the read limits at its worst: 55 heartbeats with last runs, every failing job at its cap', async () => {
     const t = harness();
     const admin = await seedPerson(t, 'admin', 'admin');
     for (const entry of CRON_JOBS) {
@@ -497,7 +497,7 @@ describe('summary', () => {
     }
     // The harness counts ranges, documents and bytes as the backend does: this read must fit.
     const s = await admin.query(api.machineryHealth.summary, { now: T0 });
-    expect(s.crons).toHaveLength(54);
+    expect(s.crons).toHaveLength(55);
     expect(s.crons.filter((c) => c.capped).length).toBeGreaterThan(10);
   });
 });

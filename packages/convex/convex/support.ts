@@ -43,6 +43,7 @@ import { internalAction, internalMutation, type MutationCtx, mutation } from './
 import { writeAudit } from './lib/audit';
 import { getCurrentProfile, requireCapability } from './lib/auth';
 import { clerkEmailLookup } from './lib/clerkEmail';
+import { deleteKeptImage } from './lib/emailImages';
 import { SUPPORT_CATEGORIES } from './lib/enums';
 import { recipientZone, sendHud } from './lib/hudMail';
 import { fileMember, itemToDecide, ticketSource } from './lib/inboxItems';
@@ -52,6 +53,7 @@ import { profileEmailKeyOf } from './lib/profileEmail';
 import { isSeedProfile } from './lib/seedPeople';
 import { sentOutcomeOf } from './lib/sentEmails';
 import { noteNewSupportTicket } from './lib/supportDigest';
+import { keptImageOf, SUPPORT_IMAGE_LANE } from './lib/supportEmailImages';
 import { ticketOrigin } from './lib/supportLookups';
 import {
   assertNotOwnAddress,
@@ -249,6 +251,12 @@ export type SupportReplyResult = SupportWriteResult & {
   status: 'settling' | 'sent' | 'canceled' | 'failed';
   sendAfter: number;
   failedWhy: Doc<'supportMessages'>['failedWhy'] | null;
+};
+
+/** `deleteImage`'s answer: the message the image was on, and the image's id. */
+export type SupportImageDeleteResult = SupportWriteResult & {
+  messageId: Id<'supportMessages'>;
+  imageId: Id<'emailImages'>;
 };
 
 /** `cancelReply`'s answer: the cancel's own row (which has no undo: a canceled reply is written anew). */
@@ -530,6 +538,50 @@ export const reopen = mutation({
     assertNotOwnAddress(actor, ticket);
     const actionId = await reopenTicketImpl(ctx, actor, { ticketId, now });
     return answer(ctx, actor, { itemId: item._id, ticketId, actionId }, {});
+  },
+});
+
+/**
+ * **Delete an emailed image a ticket kept** (B06-6) — any staff member, moderators included, on an
+ * open or a resolved ticket (an image is no decision: the Inbox's rule for `deleteImage` passes a
+ * decided ticket, as the item's `can.deleteImage` says before a click), never on one emailed from
+ * their own address. Permanent: its file is deleted in this write
+ * (the mechanism's `lib/emailImages.deleteKeptImage`, with the support lane's binding; a delete that
+ * fails leaves a tombstone the sweep retries),
+ * the message lists it "Deleted by staff" in its place, and the staff route answers its empty 404
+ * from then on. Audited on the ticket with the message's id and no file name; its undo refuses ("A
+ * deleted image can’t be brought back."). Refused, coded, when the image is already gone, or its
+ * message or ticket is.
+ */
+export const deleteImage = mutation({
+  args: { imageId: v.id('emailImages') },
+  handler: async (ctx, { imageId }): Promise<SupportImageDeleteResult> => {
+    const actor = await requireCapability(ctx, SUPPORT_IMAGE_LANE.deleteCapability);
+    const now = Date.now();
+    const kept = await keptImageOf(ctx, imageId);
+    if (kept === 'imageGone') throw staffRefusal('support_image_gone');
+    if (kept === 'messageGone') throw staffRefusal('support_message_gone');
+    if ((await ctx.db.get(kept.ticketId)) === null) throw staffRefusal('support_ticket_gone');
+    const { ticket, item } = await ticketAndItem(ctx, kept.ticketId, now);
+    // The Inbox's rule, as the item's `can.deleteImage` asks it: a resolved ticket's images too.
+    await assertInboxVerb(ctx, actor, item, 'deleteImage');
+    assertNotOwnAddress(actor, ticket);
+    await deleteKeptImage(ctx, SUPPORT_IMAGE_LANE, kept, now);
+    const actionId = await writeAudit(ctx, {
+      actorId: actor._id,
+      action: 'delete_support_image',
+      targetType: 'supportTicket',
+      targetId: ticket._id,
+      reason: SUPPORT_REASONS.delete_support_image,
+      metadata: { messageId: kept.message._id, kind: 'image', reasonDefaulted: true },
+      createdAt: now,
+    });
+    return answer(
+      ctx,
+      actor,
+      { itemId: item._id, ticketId: ticket._id, actionId },
+      { messageId: kept.message._id, imageId },
+    );
   },
 });
 

@@ -249,8 +249,8 @@ describe('the export carries their emailed answers on their own app tickets, and
       { body: 'Could you try again?', sentAt: NOW, delivery: 'sent' },
     ]);
     expect(exported?.answers).toEqual([
-      { body: 'First answer', receivedAt: later(2) },
-      { body: 'Second answer', receivedAt: later(6) },
+      { body: 'First answer', receivedAt: later(2), images: [] },
+      { body: 'Second answer', receivedAt: later(6), images: [] },
     ]);
     const text = JSON.stringify(bundle.supportTickets);
     expect(text).not.toContain('@');
@@ -312,13 +312,13 @@ describe('the export carries their emailed answers on their own app tickets, and
     expect(tickets[1]?.answers.length).toBeLessThan(50);
     // …but each page is settled at what it really read (a reply here weighs about a fifth of a
     // message's worst), so it carries far more than charging every message at its worst would leave
-    // room for after the newest: 4, where this reads 88.
+    // room for after the newest: 3, where this reads 88.
     const worstCaseRoom =
       Math.floor(
         (EXPORT_SUPPORT_BUDGET - 2 * ROW_MAX.supportTicket - 101 * ROW_MAX.supportMessage) /
           ROW_MAX.supportMessage,
       ) - 1;
-    expect(worstCaseRoom).toBe(4);
+    expect(worstCaseRoom).toBe(3);
     expect(older).toBeGreaterThan(20 * worstCaseRoom);
     const bundle = await w.t.query(internal.dataExport.collect, { userId: w.skater.id });
     // …so the bundle's words name both, in the export's own voice.

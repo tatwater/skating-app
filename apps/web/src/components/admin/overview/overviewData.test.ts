@@ -249,7 +249,7 @@ describe('machinery and cost', () => {
       at: HEALTH_SUMMARY_CAMPAIGN.corpus?.at,
       runId: HEALTH_SUMMARY_CAMPAIGN.corpus?.runId,
     });
-    expect(card?.more).toBe(50);
+    expect(card?.more).toBe(51);
     expect(card?.counts).toEqual({ needsHand: 0, retrying: 0 });
     const with_ = (word: 'stalled' | 'late') =>
       machineryFromSummary({
@@ -298,7 +298,7 @@ describe('machinery and cost', () => {
   });
 
   it('draws every cron worst first, five rows, the rest counted, the counts as the summary says', () => {
-    expect(HEALTH_SUMMARY.crons).toHaveLength(54);
+    expect(HEALTH_SUMMARY.crons).toHaveLength(55);
     expect(MACHINERY.jobs.map((j) => [j.name, j.state])).toEqual([
       ['Sweep photo files', 'stalled'],
       ['Compute body geometry facts', 'failed'],
@@ -307,8 +307,8 @@ describe('machinery and cost', () => {
       ['Refresh hazard weather', 'retrying'],
     ]);
     expect(MACHINERY.jobs).toHaveLength(CARD_ROWS);
-    // A retried cron is among the 49 left out, so they aren't all ok.
-    expect(MACHINERY.more).toBe(49);
+    // A retried cron is among the 50 left out, so they aren't all ok.
+    expect(MACHINERY.more).toBe(50);
     expect(MACHINERY.moreAllOk).toBe(false);
     expect(MACHINERY.counts).toEqual({ needsHand: 3, retrying: 3 });
     const quiet = machineryFromSummary(HEALTH_SUMMARY_QUIET);

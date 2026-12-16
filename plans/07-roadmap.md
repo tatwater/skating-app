@@ -1016,7 +1016,7 @@ the aerial on any lake and it is there in a second, with the months it was flown
 - **B05-2 scoped** (2026-11-29, the plan's §10.8–§10.21): the console's maps read the archive as one PMTiles source with the date index's credit over the view, the rack's winter row renamed *Winter satellite*, a blank URL hiding the row, and the whole USGS path deleted (~1,700–2,500 lines added, ~4,000 deleted, web only); built and proven on the pilot now, opened at once (the governor, at the integration) and merged once the full archive verifies, with `VITE_NAIP_PMTILES_URL` set on Vercel Production before the merge; the old lake editor loses its aerial (the founder's rule on retiring pages); the July check moves to B05-4; one founder question (F-13, how a date range sits under the switch). **Built and integrated** (2026-11-29, X, N and D, independently reviewed; merged with #210): the date line always one line under the switch (the founder's amended F-13), the rack 10.5rem only while it holds *Winter satellite* or *Summer aerial* (the governor), the USGS path deleted with a guard; D367–D368 minted (proposed as D366–D367)
 
 ## Phase B06 — One support lane: email in, replies threaded, and a Feedback button
-🟡 **In progress** 2026-12-14 · [plan](./phases/B06-support-email-and-feedback.md) · D428 D429 D430 D431 D432 D433 D434 D435 D436 D437 D438 D439 D440 D441
+🟡 **In progress** 2026-12-14 · [plan](./phases/B06-support-email-and-feedback.md) · D428 D429 D430 D431 D432 D433 D434 D435 D436 D437 D438 D439 D440 D441 D449 D450
 
 Every way of reaching the people who run Gli lands in the Inbox's Support lane, so no question sits
 in a personal mailbox. Email to the support address arrives through Resend Inbound as a signed

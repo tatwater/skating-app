@@ -207,6 +207,7 @@ export function capabilitiesFor(
     case 'note':
     case 'resolve':
     case 'reopen':
+    case 'deleteImage':
       return ['inbox.support'];
   }
 }
@@ -283,6 +284,11 @@ export type InboxRuleFacts = {
    * (`lib/supportThread.replyOwnDomainRefusal`), else `null`.
    */
   replyOwnDomain?: string | null;
+  /**
+   * A support ticket whose thread, as the item shows it, holds a kept emailed image (B06-6): its
+   * *Delete* (`support.deleteImage`) is drawn, on an open ticket or a resolved one.
+   */
+  keptImages?: boolean;
 };
 
 /**
@@ -330,8 +336,12 @@ export function verbsOf(
       return facts.hasOverlap
         ? ['approveDrawn', 'mergeDrawn', 'rejectDrawn']
         : ['approveDrawn', 'rejectDrawn'];
-    case 'ticket':
-      return item.status === 'decided' ? ['reopen'] : ['reply', 'note', 'resolve'];
+    case 'ticket': {
+      const verbs: InboxVerb[] =
+        item.status === 'decided' ? ['reopen'] : ['reply', 'note', 'resolve'];
+      // Deleting an image decides nothing, so it is drawn on a resolved ticket too.
+      return facts.keptImages === true ? [...verbs, 'deleteImage'] : verbs;
+    }
   }
 }
 
@@ -377,7 +387,7 @@ const KIND_VERBS: Record<InboxItemKind, ReadonlySet<InboxVerb>> = {
   request: new Set(['approve', 'decline', 'sameAs', 'lookUpAgain']),
   place: new Set(['approve', 'decline', 'sameAs', 'lookUpAgain']),
   drawn: new Set(['approveDrawn', 'rejectDrawn', 'mergeDrawn']),
-  ticket: new Set(['reply', 'note', 'resolve', 'reopen']),
+  ticket: new Set(['reply', 'note', 'resolve', 'reopen', 'deleteImage']),
 };
 
 /** What a verb outside an item's choices is told (a write that would act on the wrong kind of thing). */
@@ -493,7 +503,8 @@ export function whoRefusal(
     const refused = capabilityRefusal(viewer, cap);
     if (refused !== null) return refused;
   }
-  const decidedOk = item.kind === 'ticket' && verb === 'reopen';
+  // A ticket's *Reopen* is for a decided one; deleting an emailed image decides nothing (B06-6).
+  const decidedOk = item.kind === 'ticket' && (verb === 'reopen' || verb === 'deleteImage');
   if (item.status === 'decided' && !decidedOk) return DECIDED_REFUSAL;
   if (item.status === 'open' && verb === 'reopen') return 'This ticket is still open.';
   if (filed) return OWN_FILING_REFUSAL;
@@ -548,6 +559,7 @@ export function preconditionRefusal(verb: InboxVerb, facts: InboxRuleFacts): str
     case 'note':
     case 'resolve':
     case 'reopen':
+    case 'deleteImage':
       return facts.ownAddress ?? null;
     default:
       return null;

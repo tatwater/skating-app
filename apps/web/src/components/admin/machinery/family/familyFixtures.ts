@@ -55,6 +55,7 @@ export const SCHEDULES: Readonly<Record<RetentionJob, CronSchedule>> = {
   'purge removed photos': daily('purge removed photos'),
   'sweep photo files': daily('sweep photo files'),
   'purge support email ledger': daily('purge support email ledger'),
+  'sweep email images': daily('sweep email images'),
   'expire bounties': sixHourly('expire bounties'),
   'expire access alerts': sixHourly('expire access alerts'),
 };
@@ -134,11 +135,12 @@ export const FAMILY_CRONS: readonly HealthCronView[] = [
     NOW,
   ),
   okCron('purge support email ledger'),
+  okCron('sweep email images'),
   okCron('expire bounties'),
   okCron('expire access alerts'),
 ];
 
-/** The console's summary over the family's crons (and nothing else of the 54). */
+/** The console's summary over the family's crons (and nothing else of the 55). */
 export const FAMILY_SUMMARY: HealthSummaryView = summaryOf(FAMILY_CRONS);
 /** Every cron on time. */
 export const ALL_OK_SUMMARY: HealthSummaryView = summaryOf(

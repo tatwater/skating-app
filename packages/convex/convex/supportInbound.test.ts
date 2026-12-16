@@ -2810,7 +2810,7 @@ describe('an answer is read from when it arrived, not when it was filed', () => 
     expect(inboundSenders(ticket, thread).get(answer._id)).toBe('same');
     const bundle = await t.query(internal.dataExport.collect, { userId: sam });
     expect(bundle.supportTickets[0]?.answers).toEqual([
-      { body: 'Trying now', receivedAt: putOff.receivedAt },
+      { body: 'Trying now', receivedAt: putOff.receivedAt, images: [] },
     ]);
   });
 });

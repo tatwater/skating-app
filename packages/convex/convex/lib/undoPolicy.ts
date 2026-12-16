@@ -489,6 +489,14 @@ export const UNDO_POLICY: Record<ModerationAction, UndoRule> = {
     takesAway: never,
     capability: 'inbox.support',
   },
+  // B06-6: a kept emailed image deleted by staff. Permanent, as the purge is: its file is deleted in
+  // the same write, so there is nothing to put back. Skaters never see these images, so it takes
+  // nothing away from them.
+  delete_support_image: {
+    undo: { kind: 'none', why: 'A deleted image can’t be brought back.' },
+    takesAway: never,
+    capability: 'inbox.support',
+  },
 
   // ── Photos (B01-5e) ────────────────────────────────────────────────────────────────────────────
   // The purge is permanent (§11's *Permanent* row): the bytes are gone, and the removal's dialog says

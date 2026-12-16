@@ -742,7 +742,7 @@ describe('an app ticket answered by email', () => {
     expect(inboundSenders(await w.ticket(ticketId), thread).get(answer._id)).toBe('same');
     const bundle = await w.t.query(internal.dataExport.collect, { userId: w.skater.id });
     expect(bundle.supportTickets[0]?.answers).toEqual([
-      { body: 'Trying now', receivedAt: answer.receivedAt },
+      { body: 'Trying now', receivedAt: answer.receivedAt, images: [] },
     ]);
   });
 
@@ -767,8 +767,8 @@ describe('an app ticket answered by email', () => {
     });
     const bundle = await w.t.query(internal.dataExport.collect, { userId: w.skater.id });
     expect(bundle.supportTickets[0]?.answers).toEqual([
-      { body: 'Arrived early', receivedAt: at + 10_000 },
-      { body: 'An older row', receivedAt: at + 200_000 },
+      { body: 'Arrived early', receivedAt: at + 10_000, images: [] },
+      { body: 'An older row', receivedAt: at + 200_000, images: [] },
     ]);
   });
 
@@ -1734,7 +1734,7 @@ describe('where an app ticket’s reply may have gone is on its row exactly whil
       { body: 'Could you try again?', sentAt: null, delivery: 'unknown' },
     ]);
     expect(exported?.answers).toEqual([
-      { body: 'Yes, that fixed it', receivedAt: expect.any(Number) },
+      { body: 'Yes, that fixed it', receivedAt: expect.any(Number), images: [] },
     ]);
   });
 
@@ -1846,7 +1846,7 @@ describe('where an app ticket’s reply may have gone is on its row exactly whil
       expect(inboundSenders(await w.ticket(ticketId), thread).get(answer._id)).toBe('same');
       const bundle = await w.t.query(internal.dataExport.collect, { userId: w.skater.id });
       expect(bundle.supportTickets[0]?.answers).toEqual([
-        { body: 'Yes, that fixed it', receivedAt: answer.receivedAt },
+        { body: 'Yes, that fixed it', receivedAt: answer.receivedAt, images: [] },
       ]);
     },
   );

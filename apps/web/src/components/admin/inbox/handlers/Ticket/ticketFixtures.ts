@@ -442,8 +442,10 @@ export const inbound = (
     attachmentsDropped: [],
     emailAuth: 'pass',
     sender: 'same',
+    images: [],
+    imagesPending: 0,
     ...facts,
-  },
+  } as NonNullable<TicketMessage['inbound']>,
 });
 
 /** Sam's first email, in full: fresh words over the quoted history of an older thread. */
@@ -762,7 +764,7 @@ export const BEFORE_EMAIL_FIELDS = (() => {
     ticket,
     messages: APP_WITH_EMAIL.messages.map((m) => {
       if (m.inbound === null) return m;
-      const { emailAuth: _e, sender: _r, ...inbound } = m.inbound;
+      const { emailAuth: _e, sender: _r, images: _i, imagesPending: _p, ...inbound } = m.inbound;
       return { ...m, inbound };
     }),
     can: { reply: null, note: null, resolve: null },

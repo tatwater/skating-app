@@ -460,6 +460,8 @@ export const MODERATION_ACTIONS = [
   'cancel_support_reply',
   'resolve_ticket',
   'reopen_ticket',
+  // B06-6: an emailed image a staffer deleted from a ticket. Permanent: its file is gone.
+  'delete_support_image',
   // B01-5e, photos (D222): a removed photo's bytes deleted 30 days on, by the sweep with no actor.
   // Permanent; a photo's hide and removal reuse `hide` / `remove` / `restore` on the `photo` target.
   'purge_photo',
@@ -594,6 +596,28 @@ export const INBOUND_VIAS = CORE_INBOUND_VIAS;
 export const INBOUND_AUTOMATED = CORE_INBOUND_AUTOMATED;
 export const SUPPORT_INBOUND_OUTCOMES = CORE_SUPPORT_INBOUND_OUTCOMES;
 export const SUPPORT_INBOUND_DROP_REASONS = CORE_SUPPORT_INBOUND_DROP_REASONS;
+
+/**
+ * **The email inboxes that keep images** (B06-6; `lib/emailImageLanes`), one line a lane: its name,
+ * its message table and that message's parent table. Each `emailImages` and `emailImageTotals` row
+ * names its lane, and a row's `messageId` and `parentId` are typed ids of one of these tables
+ * (`lib/validators`' `emailImageMessageId`, `emailImageParentId`). Support is the first; a lane is a
+ * line here and its binding there, and nothing in the mechanism changes.
+ */
+export const EMAIL_IMAGE_LANE_TABLES = [
+  { lane: 'support', message: 'supportMessages', parent: 'supportTickets' },
+] as const;
+export type EmailImageLane = (typeof EMAIL_IMAGE_LANE_TABLES)[number]['lane'];
+/** A lane's message table, by lane. */
+export type EmailImageMessageTable<L extends EmailImageLane = EmailImageLane> = Extract<
+  (typeof EMAIL_IMAGE_LANE_TABLES)[number],
+  { lane: L }
+>['message'];
+/** A lane's parent table, by lane. */
+export type EmailImageParentTable<L extends EmailImageLane = EmailImageLane> = Extract<
+  (typeof EMAIL_IMAGE_LANE_TABLES)[number],
+  { lane: L }
+>['parent'];
 
 /**
  * Data-export bundle lifecycle (D33/D62, A03). `building` is a real state rather than an

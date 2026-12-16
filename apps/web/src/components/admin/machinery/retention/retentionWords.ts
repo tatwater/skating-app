@@ -71,6 +71,11 @@ export const SCHEDULE_ONLY_REASON: Readonly<Record<RetentionJob, string>> = {
     'It deletes stored files whose photo is gone, for good. It runs every night, after the photo sweeps.',
   // The provider's keep, which the sweep keeps too (core's).
   'purge support email ledger': `It deletes the record of emails received more than ${INBOUND_LEDGER_KEEP_DAYS} days ago, for good. The tickets they became stay. It runs every night.`,
+  // What no image watch finished: a dead run's stored file let go and its image listed not kept, an
+  // image still pending a day after filing listed not kept, a file whose delete failed tried again;
+  // and a kept image whose message is gone (a deleter that skipped its images) let go, file and row.
+  'sweep email images':
+    'It deletes, for good, any file an emailed image’s run stored before it died, and lists that image as not kept, along with any still waiting a day after its email. It also deletes any kept image whose email is already gone. It runs every night, and tries again on any file it couldn’t delete.',
   'expire bounties':
     'It closes bounties nobody answered in time, and a closed bounty stays closed. It runs again within six hours.',
   'expire access alerts':
@@ -97,6 +102,10 @@ export const COUNT_LABEL: Readonly<Record<string, string>> = {
   accounts: 'Accounts',
   escalated: 'Escalated',
   reconciled: 'Reconciled',
+  // Emailed images still waiting a day after their email, listed as not kept.
+  gaveUp: 'Given up',
+  // Kept emailed images whose email was already gone, deleted with their files.
+  leftBehind: 'Left behind',
   expired: 'Expired',
   seasonExpired: 'Season ended',
   // Sealed deletion records past their 30 days, deleted by finalize's own tick.

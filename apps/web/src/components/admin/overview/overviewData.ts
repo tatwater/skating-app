@@ -760,6 +760,7 @@ const ACTION_WORDS: Record<AuditAction, string> = {
   cancel_support_reply: 'Canceled email reply before it was sent',
   resolve_ticket: 'Resolved ticket',
   reopen_ticket: 'Reopened ticket',
+  delete_support_image: 'Deleted emailed image',
   // T0 PLACEHOLDER (B01-5e): words for the copy pass; the photos slice's web builder settles it.
   purge_photo: 'Deleted photo file',
   author_resolve_access_alert: 'Said “It’s open” on their pinned alert',

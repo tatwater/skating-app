@@ -94,6 +94,21 @@ describe('the spec', () => {
     );
   });
 
+  it('the support images’ sweep says what it clears, and its counts have words', () => {
+    expect(R.SCHEDULE_ONLY_REASON['sweep email images']).toBe(
+      'It deletes, for good, any file an emailed image’s run stored before it died, and lists that image as not kept, along with any still waiting a day after its email. It also deletes any kept image whose email is already gone. It runs every night, and tries again on any file it couldn’t delete.',
+    );
+    expect(BAR_COUNT['sweep email images']).toBe('deleted');
+    expect(runColumnsOf('sweep email images')).toEqual([
+      { key: 'reconciled', label: 'Reconciled' },
+      { key: 'gaveUp', label: 'Given up' },
+      { key: 'deleted', label: 'Deleted' },
+      { key: 'failed', label: 'Failed' },
+      { key: 'leftBehind', label: 'Left behind' },
+      { key: 'passes', label: 'Passes' },
+    ]);
+  });
+
   it('every count a cron reports has a word', () => {
     for (const job of RETENTION_JOBS) {
       for (const key of RETENTION_COUNTS[job].keys) expect(R.COUNT_LABEL[key]).toBeTruthy();

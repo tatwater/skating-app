@@ -11963,6 +11963,12 @@ caps bound how often.
 §12.1.
 
 ## D433 — Emailed text is text (B06)
+> **Amended by [D450](#d450--an-emailed-image-is-kept-as-a-cleaned-copy-within-caps-and-goes-with-its-message-b06-amends-d433) (2026-12-14, B06).** An emailed image is no longer
+> "only after its metadata is removed": it is kept as a cleaned copy, and two facts read from its
+> metadata before the cleaning are kept beside it: the capture time its file claims, and the turn its
+> EXIF orientation asks for. Nor is "nothing in an emailed ticket an image": staff see a kept image
+> in the console on a press, served by the deployment only to staff. The text stays text, and
+> nothing in an emailed ticket is a link.
 
 **Decided (2026-12-14, the founder's answer to the plan's Q7).** An email's body is kept as plain
 text: its `text` part, else text derived from its HTML by one pure function, capped at 20,000
@@ -12383,3 +12389,67 @@ carrier nobody listed. Writing the file anew and admitting only what a grammar n
 gap, and copying the compressed picture keeps it as it was sent, which re-encoding would not.
 
 **Related:** D433, D450, [`phase-B06`](./phases/B06-support-email-and-feedback.md) §3.5, §12.4.
+
+## D450 — An emailed image is kept as a cleaned copy, within caps, and goes with its message (B06, amends D433)
+
+**Decided (2026-12-14, the founder's rulings on the B06-6 build, written up at its pre-PR review).**
+
+- **A cleaned copy, by a pipeline no inbox owns.** An emailed JPEG, PNG, WebP or HEIC is fetched,
+  its type decided by its bytes, cleaned on the server by core's cleaner (D449), and stored. Only the
+  cleaned copy is ever stored; an image the cleaner refuses is listed as not kept. The pipeline is
+  lane-neutral: support is its first inbox, and another binds to it without a second copy of the
+  mechanism.
+- **What is kept beside it.** Two facts read before the cleaning. The capture time its file claims:
+  the camera's clock as written, with its offset when the file states one or its GPS time implies
+  one, checked first (a year before 1980 is dropped, and so is a time more than an hour ahead of now
+  on every clock on Earth; with no offset known, the latest zone is assumed). It is the file's claim,
+  never evidence, and is shown as the camera's clock. And the turn its EXIF orientation asks for,
+  kept on the image so the console can draw it upright.
+- **The position is not kept for support (the founder's decision, 2026-12-15).** The founder asked on 2026-12-14 that a photo's capture time and position not be
+  thrown away where they needn't be. The cleaner returns both, and a lane keeps only the facts it
+  names. Support names the capture time and not the position, because the app keeps a photo's
+  location only when its author opts in ([D42](#d42--photo-exif-stripping--opt-in-geotag-placement),
+  and its A10-7 amendment), and a person emailing support has not opted in. Turning it on would take
+  the founder's decision first, then the lane naming the position as a fact it stores, the attach
+  accepting it, the export listing it and the privacy notice saying so.
+- **Inline photos count.** An inline part of 50 KB or more, or one with no size, is sorted like an
+  attachment; a smaller one (a signature's logo) is neither kept nor listed.
+- **The caps.** Five an email, 10 MiB each; ten from one sender, and fifty and 100 MiB from
+  everyone, in any rolling 24 hours (past them an image is listed *Too many images today*); and a
+  ceiling of 5 GiB kept at once, counted exactly and sized for the file storage the Professional plan
+  includes (past it, *No room left to keep it*). The ceiling is the one number to change if the plan
+  changes; the day caps stay.
+- **Staff can delete a kept image.** Any staff member, on an open or a resolved ticket, never on one
+  emailed from their own address. It is permanent, the image is listed *Deleted by staff* in its
+  slot of the ten, and the audit row names the staffer and the message, never the file.
+- **The export lists them.** A person's export names each kept image of theirs by name, type and size,
+  with its capture time when it has one; never the file.
+- **Erasure reaches them.** A kept image goes with its message. Built today: account deletion, and
+  the daily sweep for any image whose message is gone. The July erase (D434) and the admin erase are
+  held to the same rule when they are built: the guard over every deleter of a message fails on one
+  that deletes messages without erasing their images.
+- **Staff hear once a day.** When a kept image fills everyone's day cap or the ceiling, or one is
+  refused for it, whichever comes first, every staff member is told once that New York day, each
+  cap on its own throttle (the founder's choice, 2026-12-15); one sender's cap tells no one.
+- **And before it fills.** When a kept image takes everyone's day cap (by count or bytes) or the
+  ceiling to three-quarters, staff get an early email that day saying images are still being kept,
+  and how full it is: the founder, 2026-12-15, "I'd like to get alerted if we ever get close, not
+  once we've hit the limit and photos start getting lost." Once a New York day per cap, on
+  throttles apart from the full ones', so a day brings at most one of each, and never after that
+  cap's full email; an image that fills a cap sends only the full email. All four emails end with a prompt to paste into a coding assistant to raise
+  that limit.
+
+**The trade-off, known.** On a new email, `From` is the sender's word: nothing
+authenticates it. Five forged addresses at ten images each use the day's fifty for everyone, and a
+sustained run of that fills the 5 GiB ceiling in about 51 days (5 GiB at 100 MiB a day). The daily
+caps are the brake, the ceiling is the backstop, and the staff alert is the signal: a day that hits
+the everyone cap tells staff the same day, long before the ceiling. **Accepted by the founder,
+2026-12-15**: the caps stay as they are, to be raised if we ever get close, and the early alert is
+how we'll know.
+
+**Why:** report emails carry photos that matter, inline as often as attached, and staff need to see
+them. A photo's metadata can carry where a person was, so nothing is stored before it is cleaned, and
+support keeps nothing of where; and a stranger's mail must never fill the storage skaters' photos share.
+
+**Related:** D42, D433, D434, D439, D449, [`phase-B06`](./phases/B06-support-email-and-feedback.md)
+§3.5.

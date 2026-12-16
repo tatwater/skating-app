@@ -34,6 +34,14 @@ export async function firstToday(ctx: MutationCtx, key: string): Promise<boolean
   return true;
 }
 
+/**
+ * Whether `key` was already used today (New York), read only: it marks nothing. For a caller whose
+ * own send defers to another key's (support's near image alerts, to their full ones').
+ */
+export async function usedToday(ctx: MutationCtx, key: string): Promise<boolean> {
+  return (await throttleRow(ctx, key))?.lastOn === newYorkDate(Date.now());
+}
+
 /** The New York day `key` was last used, or `null` — for a caller deciding on a day it was given. */
 export async function lastUsedOn(ctx: MutationCtx, key: string): Promise<string | null> {
   return (await throttleRow(ctx, key))?.lastOn ?? null;

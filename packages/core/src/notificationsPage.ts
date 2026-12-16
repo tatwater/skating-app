@@ -222,14 +222,22 @@ export function receiptsOwedUntil(sentAt: number): number {
  * the rest operator alerts by their trigger — `supportTicket` is now a safety ticket's, the one kind of
  * ticket still mailed at once; `inboundFailed` that an email to support could not be brought in, and
  * `inboundCapped` that the day's cap on emailed tickets was reached (B06-2, each at most once a New
- * York day, to every staff member, naming no sender); `test` is *Send a test to me* (its pushes
- * counted too).
+ * York day, to every staff member, naming no sender); `supportImagesCapped` that a day's cap on
+ * emailed images was filled or refused an image, so any more are listed and not kept (B06-6, the
+ * same once a day, no sender), and `supportImagesFull` that the room for kept images is used up
+ * (B06-6, once a day on a throttle of its own); `supportImagesNearCap` and `supportImagesNearFull`
+ * that the same two are near (core's `IMAGE_NEAR_SHARE` of each), images still being kept (each
+ * once a day on a throttle apart from the full ones', and never after that cap's full one); `test` is *Send a test to me* (its pushes counted too).
  */
 export const STAFF_EMAIL_KINDS = [
   'supportTicket',
   'supportDigest',
   'inboundFailed',
   'inboundCapped',
+  'supportImagesCapped',
+  'supportImagesFull',
+  'supportImagesNearCap',
+  'supportImagesNearFull',
   'safetyFlag',
   'contradiction',
   'clerkLocks',

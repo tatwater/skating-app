@@ -32,6 +32,13 @@ const AUDIENCE_BEFORE: Readonly<Record<StaffEmailKind, Audience>> = {
   // Email in's two alerts (B06-2) always record how they were addressed; every staff member.
   inboundFailed: 'staff',
   inboundCapped: 'staff',
+  // The emailed images' day cap (B06-6): the same fan-out, always recorded; every staff member.
+  supportImagesCapped: 'staff',
+  // The room for kept images used up (B06-6): the same fan-out, always recorded.
+  supportImagesFull: 'staff',
+  // The two near alerts (B06-6): the same fan-out, always recorded.
+  supportImagesNearCap: 'staff',
+  supportImagesNearFull: 'staff',
   safetyFlag: 'founder',
   contradiction: 'founder',
   clerkLocks: 'founder',
@@ -90,8 +97,8 @@ const INBOX_REF = /^(flag|ticket):[A-Za-z0-9_]{1,64}$/;
 
 /**
  * **Where an email's reference points** — `flag:`/`ticket:` on an alert about an Inbox item opens
- * that item; the Support lane's hourly email, and the alerts about email coming in, open the lane; the
- * season watch opens Seasons; the imagery alert opens Imagery. Every other kind, and
+ * that item; the Support lane's hourly email, and the alerts about email coming in (its images' too),
+ * open the lane; the season watch opens Seasons; the imagery alert opens Imagery. Every other kind, and
  * a reference of any other shape on the Inbox kinds, is no link.
  */
 export function staffLinkOf(row: RowKey): StaffLink | null {
@@ -117,8 +124,13 @@ export function staffLinkOf(row: RowKey): StaffLink | null {
       return { to: '/admin/inbox', lane: 'support', label: W.INBOX_LINK, what: W.SUPPORT_LANE_FOR };
     case 'inboundFailed':
     case 'inboundCapped':
-      // About email coming in, never one ticket (an email set aside, or one not fetched, made none):
-      // the lane, where the emails' own button points.
+    case 'supportImagesCapped':
+    case 'supportImagesFull':
+    case 'supportImagesNearCap':
+    case 'supportImagesNearFull':
+      // About email coming in, never one ticket (an email set aside, or one not fetched, made none;
+      // images past or near the day's cap or the room are on many): the lane, where the emails' own button
+      // points.
       return { to: '/admin/inbox', lane: 'support', label: W.INBOX_LINK, what: W.INBOUND_LANE_FOR };
     case 'seasonWatch':
       // The email's own button (core's `seasonEmailLink`): *opened* and *imagery* ask for Start

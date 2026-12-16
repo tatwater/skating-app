@@ -53,20 +53,31 @@ describe('what the console’s support writes say when they refuse (B06, answers
   });
 
   it('says a refusal before a send without saying a send was refused, from the same words', () => {
-    expect(Object.keys(SUPPORT_STAFF_BEFORE_SEND).sort()).toEqual(
-      [...SUPPORT_STAFF_REFUSAL_CODES].sort(),
-    );
+    expect(Object.keys(SUPPORT_STAFF_BEFORE_SEND).sort()).toEqual([
+      'support_own_address',
+      'support_reply_own_domain',
+    ]);
     expect(SUPPORT_STAFF_BEFORE_SEND.support_reply_own_domain).toBe(
       'This address is one of ours, so a reply would only land back in the Inbox.',
     );
     expect(SUPPORT_STAFF_REFUSAL_MESSAGES.support_reply_own_domain).toBe(
       'This address is one of ours, so a reply would only land back in the Inbox. Nothing was sent.',
     );
-    for (const code of SUPPORT_STAFF_REFUSAL_CODES) {
+    for (const code of ['support_own_address', 'support_reply_own_domain'] as const) {
       expect(SUPPORT_STAFF_BEFORE_SEND[code]).not.toContain('Nothing was sent');
       expect(SUPPORT_STAFF_REFUSAL_MESSAGES[code].startsWith(SUPPORT_STAFF_BEFORE_SEND[code])).toBe(
         true,
       );
     }
+  });
+
+  it('says an emailed image, its message or its ticket is gone, plainly (B06-6)', () => {
+    expect(SUPPORT_STAFF_REFUSAL_MESSAGES.support_image_gone).toBe('This image is already gone.');
+    expect(SUPPORT_STAFF_REFUSAL_MESSAGES.support_message_gone).toBe(
+      'This message no longer exists.',
+    );
+    expect(SUPPORT_STAFF_REFUSAL_MESSAGES.support_ticket_gone).toBe(
+      'This ticket no longer exists.',
+    );
   });
 });

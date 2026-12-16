@@ -5,12 +5,14 @@
  * mail), so it could also send, delete domains and make more keys; and dev and production share one
  * account, so it can fetch any email received on it. It is therefore fenced: this module is the only
  * file that names it (`packages/guards`' `inboundKeyReader.test.ts`), it reads it in one place as a
- * plain member read, and it exposes one thing — {@link fetchReceivedEmail}: `GET` one received email
- * by a validated id. No function here sends, lists, or takes a URL or a path.
+ * plain member read, and it exposes two things — {@link fetchReceivedEmail}: `GET` one received email
+ * by a validated id; and {@link fetchImageAttachment}: one attachment of it, by validated ids. No
+ * function here sends, lists, or takes a URL or a path.
  *
  * **Nothing leaves with the key.** An error is a class (`unconfigured`, `badId`, `notFound`,
- * `rateLimited`, `http`, `network`, `malformed`, `tooLarge`) with at most a status and a wait — never
- * the key, a header's value or a byte of the response. The caller logs classes only.
+ * `rateLimited`, `http`, `network`, `malformed`, `tooLarge`, and an attachment's `badUrl`) with at
+ * most a status and a wait — never the key, a header's value, a URL or a byte of the response. The
+ * caller logs classes only.
  *
  * **What Resend's docs say the answer holds** (read 2026-12-14,
  * https://resend.com/docs/api-reference/emails/retrieve-received-email): `from`, the **bare**
@@ -21,17 +23,36 @@
  * `"from": "Acme <onboarding@resend.dev>"`; the docs don't say whether a repeated header is a list or
  * whether an encoded name arrives decoded, so both are handled), `message_id`, an
  * `authentication` object whose `dmarc` is `pass`, `fail`, `gray`, `processing_failed` or `unknown`
- * (or the object `null`, for mail received before it existed), and `attachments` (`filename`,
- * `content_type`, `content_disposition`, `content_id`, `size`). Everything is read as if any of it
+ * (or the object `null`, for mail received before it existed), and `attachments` (`id`, `filename`,
+ * `content_type`, `content_disposition`, `content_id`, `size`; `id` is what an image's fetch below
+ * names). Everything is read as if any of it
  * could be missing or the wrong type, since the first real delivery is what proves the shape.
+ *
+ * **And one image attachment of it** (B06-6, plan §3.5): {@link fetchImageAttachment} takes the same
+ * validated email id and an attachment id from that email's own listing, and nothing else — never a
+ * URL or a path. It asks the provider for that attachment with the key, which answers with a
+ * short-lived `download_url` (read 2026-12-14,
+ * https://resend.com/docs/api-reference/emails/retrieve-received-email-attachment and
+ * https://resend.com/docs/dashboard/receiving/attachments: `GET
+ * /emails/receiving/{email_id}/attachments/{id}` gives `id`, `filename`, `size`, `content_type`,
+ * `content_disposition`, `content_id`, `download_url` and `expires_at`; the URL is good for an hour,
+ * its host `cdn.resend.app` in every example). That URL is downloaded **without the key**, only when
+ * it is `https` on exactly {@link DOWNLOAD_HOST}, never followed through a redirect, under a timeout
+ * and a hard cap of {@link MAX_IMAGE_BYTES} streamed (a `Content-Length` past it refused before a byte
+ * is read). The URL never leaves this module: not returned, not stored, not logged.
  */
 
 import type { ReceivedAttachment } from '@skating/core';
-import { INBOUND_FETCH_MAX_BYTES } from '@skating/core';
+import { INBOUND_FETCH_MAX_BYTES, isAttachmentId, MAX_IMAGE_BYTES } from '@skating/core';
 import { isEmailId } from './resendWebhook';
 
 /** The receiving API's base; the id is appended, encoded, after validation. */
 const RECEIVING = 'https://api.resend.com/emails/receiving/';
+/**
+ * The one host an attachment's `download_url` may name (Resend's attachment CDN). Anything else —
+ * another host, `http`, a port, credentials in the URL — is `badUrl`, and nothing is downloaded.
+ */
+const DOWNLOAD_HOST = 'cdn.resend.app';
 /** How long one fetch may take before it is abandoned as a network failure. */
 const FETCH_TIMEOUT_MS = 30_000;
 /**
@@ -145,6 +166,7 @@ function attachmentsOf(raw: unknown): ReceivedAttachment[] {
     if (item === null || typeof item !== 'object') continue;
     const a = item as Record<string, unknown>;
     out.push({
+      id: str(a, 'id'),
       filename: str(a, 'filename'),
       contentType: str(a, 'content_type'),
       size: typeof a.size === 'number' ? a.size : null,
@@ -245,30 +267,23 @@ async function tryFetch(
 }
 
 /**
- * **One received email, by its provider id**: `GET /emails/receiving/{id}?html_format=cid` (inline
- * images stay `cid:` references, never base64 in the answer), with the inbound key. The id is
- * validated before it is put in the URL (it comes from a verified webhook, and is still checked).
- * A 429 is waited out and tried again a couple of times before `rateLimited` is answered
- * ({@link RATE_LIMIT_RETRIES}). Never throws: every failure is a {@link ReceivedFetchError} class.
- *
- * `key` defaults to the deployment's inbound key; a test passes a placeholder rather than set the
- * variable, so no other file names it. `opts.sleep` is how the 429's wait is spent (a timer).
+ * **One `GET` to the provider's API with the key, a 429 waited out**: the answer when it is a 2xx,
+ * else its class. Up to {@link RATE_LIMIT_RETRIES} more tries after a 429, each after its
+ * `Retry-After` (bounded); a 404 is `notFound`, anything else `http`. The 2xx answer is read inside
+ * its try's timeout by `read`, which never throws.
  */
-export async function fetchReceivedEmail(
-  emailId: string,
-  key: string | undefined = inboundKey(),
-  opts: { sleep?: Sleep } = {},
-): Promise<ReceivedFetch> {
-  if (!key) return { ok: false, error: 'unconfigured' };
-  if (!isEmailId(emailId)) return { ok: false, error: 'badId' };
-  const sleep = opts.sleep ?? sleepFor;
-  const url = `${RECEIVING}${encodeURIComponent(emailId)}?html_format=cid`;
+async function getWithKey<T>(
+  url: string,
+  key: string,
+  sleep: Sleep,
+  read: (response: Response) => Promise<T>,
+): Promise<T | ({ ok: false } & ReceivedFetchError)> {
   for (let attempt = 0; ; attempt++) {
     const tried = await tryFetch(url, key);
     if (!tried.ok) return { ok: false, error: 'network' };
     const { response, done } = tried;
     try {
-      if (response.ok) return await readAnswer(response);
+      if (response.ok) return await read(response);
       await response.body?.cancel().catch(() => undefined);
       if (response.status === 404) return { ok: false, error: 'notFound' };
       if (response.status !== 429) return { ok: false, error: 'http', status: response.status };
@@ -285,6 +300,27 @@ export async function fetchReceivedEmail(
       done();
     }
   }
+}
+
+/**
+ * **One received email, by its provider id**: `GET /emails/receiving/{id}?html_format=cid` (inline
+ * images stay `cid:` references, never base64 in the answer), with the inbound key. The id is
+ * validated before it is put in the URL (it comes from a verified webhook, and is still checked).
+ * A 429 is waited out and tried again a couple of times before `rateLimited` is answered
+ * ({@link RATE_LIMIT_RETRIES}). Never throws: every failure is a {@link ReceivedFetchError} class.
+ *
+ * `key` defaults to the deployment's inbound key; a test passes a placeholder rather than set the
+ * variable, so no other file names it. `opts.sleep` is how the 429's wait is spent (a timer).
+ */
+export async function fetchReceivedEmail(
+  emailId: string,
+  key: string | undefined = inboundKey(),
+  opts: { sleep?: Sleep } = {},
+): Promise<ReceivedFetch> {
+  if (!key) return { ok: false, error: 'unconfigured' };
+  if (!isEmailId(emailId)) return { ok: false, error: 'badId' };
+  const url = `${RECEIVING}${encodeURIComponent(emailId)}?html_format=cid`;
+  return getWithKey(url, key, opts.sleep ?? sleepFor, readAnswer);
 }
 
 /** A 2xx answer, read to its cap and parsed (inside its try's timeout). */
@@ -304,4 +340,151 @@ async function readAnswer(response: Response): Promise<ReceivedFetch> {
   }
   const email = parseReceivedEmail(json);
   return email === null ? { ok: false, error: 'malformed' } : { ok: true, email };
+}
+
+// ── One image attachment ─────────────────────────────────────────────────────────────────────────
+
+/** Why an attachment's bytes didn't come: the email's classes, and a download URL we won't fetch. */
+export type AttachmentFetchError = ReceivedFetchError | { error: 'badUrl' };
+
+export type AttachmentFetch =
+  | { ok: true; bytes: Uint8Array<ArrayBuffer> }
+  | ({ ok: false } & AttachmentFetchError);
+
+/**
+ * An answer's `download_url` as a URL we will fetch: `https`, exactly {@link DOWNLOAD_HOST}, no port,
+ * no credentials. `null` otherwise — the attachment is then `badUrl`, and nothing is downloaded.
+ */
+function downloadUrlOf(raw: unknown): string | null {
+  if (typeof raw !== 'string') return null;
+  let url: URL;
+  try {
+    url = new URL(raw);
+  } catch {
+    return null;
+  }
+  const plain = url.username === '' && url.password === '' && url.port === '';
+  return url.protocol === 'https:' && url.hostname === DOWNLOAD_HOST && plain ? url.href : null;
+}
+
+/** The attachment's own answer: its download URL when it is the one asked for and within the cap. */
+async function readAttachmentAnswer(
+  response: Response,
+  attachmentId: string,
+): Promise<{ ok: true; url: string } | ({ ok: false } & AttachmentFetchError)> {
+  let text: string | null;
+  try {
+    text = await boundedText(response);
+  } catch {
+    return { ok: false, error: 'network' };
+  }
+  if (text === null) return { ok: false, error: 'malformed' };
+  let json: unknown;
+  try {
+    json = JSON.parse(text);
+  } catch {
+    return { ok: false, error: 'malformed' };
+  }
+  if (json === null || typeof json !== 'object' || Array.isArray(json)) {
+    return { ok: false, error: 'malformed' };
+  }
+  const o = json as Record<string, unknown>;
+  // The answer must be about the attachment asked for, under this email's own listing.
+  if (o.id !== attachmentId) return { ok: false, error: 'malformed' };
+  if (typeof o.size === 'number' && o.size > MAX_IMAGE_BYTES)
+    return { ok: false, error: 'tooLarge' };
+  const url = downloadUrlOf(o.download_url);
+  return url === null ? { ok: false, error: 'badUrl' } : { ok: true, url };
+}
+
+/**
+ * A download's bytes, never more than {@link MAX_IMAGE_BYTES}: a `Content-Length` past it is refused
+ * before reading, and a stream that runs past it is canceled (`null`). One buffer, sized by the
+ * declared length when there is one and grown by doubling when not — so at most the image and one
+ * copy of it are held while it arrives.
+ */
+async function boundedBytes(response: Response): Promise<Uint8Array<ArrayBuffer> | null> {
+  const declared = Number(response.headers.get('content-length'));
+  const known = response.headers.has('content-length') && Number.isSafeInteger(declared);
+  if (known && declared > MAX_IMAGE_BYTES) {
+    await response.body?.cancel().catch(() => undefined);
+    return null;
+  }
+  const body = response.body;
+  if (body === null) return new Uint8Array(0);
+  const reader = body.getReader();
+  let buffer = new Uint8Array(known && declared > 0 ? declared : 1024 * 1024);
+  let total = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    if (total + value.byteLength > MAX_IMAGE_BYTES) {
+      await reader.cancel().catch(() => undefined);
+      return null;
+    }
+    if (total + value.byteLength > buffer.length) {
+      const grown = new Uint8Array(
+        Math.min(MAX_IMAGE_BYTES, Math.max(buffer.length * 2, total + value.byteLength)),
+      );
+      grown.set(buffer.subarray(0, total));
+      buffer = grown;
+    }
+    buffer.set(value, total);
+    total += value.byteLength;
+  }
+  return total === buffer.length ? buffer : buffer.slice(0, total);
+}
+
+/**
+ * The download itself: a plain `GET` of a URL {@link downloadUrlOf} passed, **with no key** — no
+ * `Authorization`, no cookie, nothing of ours — never redirected, inside its own timeout.
+ */
+async function download(url: string): Promise<AttachmentFetch> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
+  try {
+    const response = await fetch(url, {
+      method: 'GET',
+      redirect: 'error',
+      signal: controller.signal,
+    });
+    if (!response.ok) {
+      await response.body?.cancel().catch(() => undefined);
+      return response.status === 404
+        ? { ok: false, error: 'notFound' }
+        : { ok: false, error: 'http', status: response.status };
+    }
+    const bytes = await boundedBytes(response);
+    return bytes === null ? { ok: false, error: 'tooLarge' } : { ok: true, bytes };
+  } catch {
+    return { ok: false, error: 'network' };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/**
+ * **One image attachment of a received email, by its ids** (B06-6): its bytes, at most
+ * {@link MAX_IMAGE_BYTES}, or a class. The ids are validated before either is put in a URL; the
+ * attachment is asked for with the key (`GET /emails/receiving/{email_id}/attachments/{id}`, a 429
+ * waited out as {@link fetchReceivedEmail} does), its answer must name the same id, and its
+ * `download_url` is then fetched without the key, only on {@link DOWNLOAD_HOST} over `https`. The
+ * caller never sees the URL. Never throws.
+ *
+ * `key` and `opts.sleep` as {@link fetchReceivedEmail}'s.
+ */
+export async function fetchImageAttachment(
+  emailId: string,
+  attachmentId: string,
+  key: string | undefined = inboundKey(),
+  opts: { sleep?: Sleep } = {},
+): Promise<AttachmentFetch> {
+  if (!key) return { ok: false, error: 'unconfigured' };
+  if (!isEmailId(emailId) || !isAttachmentId(attachmentId)) return { ok: false, error: 'badId' };
+  const url = `${RECEIVING}${encodeURIComponent(emailId)}/attachments/${encodeURIComponent(attachmentId)}`;
+  const answer = await getWithKey(url, key, opts.sleep ?? sleepFor, (response) =>
+    readAttachmentAnswer(response, attachmentId),
+  );
+  if (!answer.ok) return answer;
+  return download(answer.url);
 }

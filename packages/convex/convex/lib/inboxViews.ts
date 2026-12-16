@@ -66,6 +66,7 @@ import type {
 import { planPostRestore } from '../moderation';
 import { NEIGHBOR_RING_POINTS, simplifiedRing } from './bodyGeo';
 import { heldKindOn, type VerdictTargetType } from './contentVerdicts';
+import { type ImageFacts, imageFactsOf, imageListsOf } from './emailImages';
 import { inboxPending, MAX_MEMBERS, readCount, SUPPORT_WAITING_KEY } from './inboxItems';
 import { MAP_OUTLINE_BYTES, MAP_RING_POINTS } from './inboxMapBounds';
 import {
@@ -101,6 +102,7 @@ import {
   requestNames,
 } from './requestDecisions';
 import { ACCOUNT_MATCH_READ, accountForEmail } from './supportAccountMatch';
+import { SUPPORT_IMAGE_LANE } from './supportEmailImages';
 import { repliesFixedNewest, ticketOrigin } from './supportLookups';
 import {
   answersComeBackIn,
@@ -1771,10 +1773,12 @@ export async function itemView(r: InboxReader, item: Doc<'inboxItems'>): Promise
           person: await authorBlock(r, t.userId),
           related,
         },
-        // The writes' own refusals of who may answer (B06), so a lever they'd refuse isn't drawn.
+        // The writes' own refusals of who may answer (B06), so a lever they'd refuse isn't drawn;
+        // and whether the thread shows a kept image, for its *Delete* (B06-6).
         facts: {
           ownAddress: emailed && viewer ? ownAddressRefusal(viewer, t) : null,
           replyOwnDomain: replyOwnDomainRefusal(t, filer),
+          keptImages: thread.messages.some((msg) => (msg.inbound?.images.length ?? 0) > 0),
         },
       };
     }
@@ -1918,11 +1922,19 @@ async function ticketThread(
             attachmentsDropped: m.attachmentsDropped ?? [],
             emailAuth: m.emailAuth ?? 'unknown',
             sender: senders.get(m._id) ?? 'unknown',
+            // Read from the row already charged at its worst: no read of its own, no storage id.
+            ...imagesOf(m),
           }
         : null,
     });
   }
   return { messages, capped: capped || cut, automated: senderLooksAutomated(t, rows) };
+}
+
+/** An emailed message's kept images and its pending count, as its view carries them. */
+function imagesOf(m: Doc<'supportMessages'>): { images: ImageFacts[]; imagesPending: number } {
+  const { images, pending } = imageFactsOf(imageListsOf(SUPPORT_IMAGE_LANE, m));
+  return { images, imagesPending: pending };
 }
 
 /**
