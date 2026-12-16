@@ -401,6 +401,59 @@ describe('the weekly walk', () => {
     expect(await runsOf(t, MISSING)).toEqual([]);
   });
 
+  test('the quiet pages before it ride on: the page that opens the run opens it with every check', async () => {
+    const t = harness();
+    await onePresentOneMissing(t);
+    // The second page of a walk whose first page (500 bodies, none missing) wrote no run.
+    const cursor = await t.run(
+      async (ctx) =>
+        (
+          await ctx.db
+            .query('bodyLibraryRows')
+            .withIndex('by_scope_name', (q) => q.eq('scope', '*'))
+            .paginate({ cursor: null, numItems: 1 })
+        ).continueCursor,
+    );
+    await t.mutation(internal.bodyGeoMissing.repairMissing, {
+      cursor,
+      tickAt: NOW,
+      carried: { checked: 500, missing: 0, failed: 0 },
+    });
+    const [run] = await runsOf(t, MISSING);
+    expect(run?.counts).toEqual({ checked: 501, missing: 1, failed: 0, passes: 1 });
+    expect(await linesOf(t, run?._id as Id<'cronRuns'>)).toEqual([
+      { kind: 'line', text: 'B Pond · no facts row · marked' },
+    ]);
+    // The day holds the whole walk too, not the opening page alone.
+    expect(await dayOf(t, MISSING)).toMatchObject({
+      runs: 1,
+      worked: 1,
+      counts: { checked: 501, missing: 1, passes: 1 },
+    });
+  });
+
+  test('a quiet later page with counts riding on writes no run', async () => {
+    const t = harness();
+    const { missing } = await onePresentOneMissing(t);
+    await t.run((ctx) => markGeoStale(ctx, [missing]));
+    const cursor = await t.run(
+      async (ctx) =>
+        (
+          await ctx.db
+            .query('bodyLibraryRows')
+            .withIndex('by_scope_name', (q) => q.eq('scope', '*'))
+            .paginate({ cursor: null, numItems: 1 })
+        ).continueCursor,
+    );
+    await t.mutation(internal.bodyGeoMissing.repairMissing, {
+      cursor,
+      tickAt: NOW,
+      carried: { checked: 500, missing: 0, failed: 0 },
+    });
+    expect(await runsOf(t, MISSING)).toEqual([]);
+    expect(await dayOf(t, MISSING)).toBeNull();
+  });
+
   test('a walk that finds nothing writes no run but is still kept', async () => {
     const t = harness();
     const a = await seedBody(t, 'A Pond', -72);

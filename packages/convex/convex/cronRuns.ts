@@ -1023,7 +1023,9 @@ export const carriedArg = v.optional(v.record(v.string(), v.number()));
  * **A pass's counts added to its tick's run, or carried on** (B01-8g-1a): with nothing carried, the
  * tick's run is written (or the lap predates carrying): {@link addToTickRun}, `passes` + 1. With
  * counts carried, this pass's are summed into them; if the sum changed something the run is opened
- * with it, else nothing is written and the sum is what the next pass carries. Returns that.
+ * with it, else nothing is written and the sum is what the next pass carries. Returns that. `add`
+ * (its log lines, a detail) goes with whichever write this pass makes; a pass that only carries
+ * writes nothing, so it has none to keep.
  */
 export async function addOrCarry(
   ctx: MutationCtx,
@@ -1031,16 +1033,17 @@ export async function addOrCarry(
   tickAt: number,
   counts: Readonly<Record<string, number>>,
   carried: Readonly<Record<string, number>> | undefined,
+  add: TickRunAddition = {},
 ): Promise<Record<string, number> | undefined> {
   const own = { ...counts, passes: (counts.passes ?? 0) + 1 };
   if (carried === undefined) {
-    await addToTickRun(ctx, job, tickAt, own);
+    await addToTickRun(ctx, job, tickAt, own, add);
     return undefined;
   }
   const total: Record<string, number> = { ...carried };
   for (const [k, n] of Object.entries(own)) total[k] = (total[k] ?? 0) + n;
   if (!continuationChanged(job, total)) return total;
-  await addToTickRun(ctx, job, tickAt, total);
+  await addToTickRun(ctx, job, tickAt, total, add);
   return undefined;
 }
 
