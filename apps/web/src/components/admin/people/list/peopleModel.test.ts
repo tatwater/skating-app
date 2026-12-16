@@ -2,6 +2,7 @@ import { PEOPLE_LANES } from '@skating/core';
 import { describe, expect, it } from 'vitest';
 
 import {
+  DANA,
   KATE,
   LANES,
   LANES_CAPPED,
@@ -249,6 +250,28 @@ describe('a row', () => {
     expect(rowView(ROB, 'appeals', NO_FACTS, NOW).sub).toMatch(/1 appeal$/);
     const moderatorView = rowView({ ...ROB, appeals: null }, 'suspended', NO_FACTS, NOW);
     expect(moderatorView.sub).not.toContain('appeal');
+  });
+
+  it('marks an appeal emailed from the account’s address, and only that one', () => {
+    const view = rowView(DANA, 'appeals', NO_FACTS, NOW);
+    expect(view.chips).toEqual([
+      { label: 'Banned', tone: 'bad' },
+      { label: 'By email', tone: 'default' },
+    ]);
+    expect(view.sub).toBe('1 appeal · Emailed from this account’s address');
+    // An app appeal says nothing of email; a moderator's row (no support read) says neither.
+    expect(rowView(ROB, 'appeals', NO_FACTS, NOW).chips.map((c) => c.label)).not.toContain(
+      'By email',
+    );
+    expect(rowView(ROB, 'appeals', NO_FACTS, NOW).sub).not.toContain('Emailed');
+    const unread = rowView(
+      { ...DANA, appeals: null, appealsByEmail: null },
+      'banned',
+      NO_FACTS,
+      NOW,
+    );
+    expect(unread.chips.map((c) => c.label)).toEqual(['Banned']);
+    expect(unread.sub).toBeNull();
   });
 
   it('chips a ban red, a deletion and a departure dim, and an open-ended suspension “until lifted”', () => {

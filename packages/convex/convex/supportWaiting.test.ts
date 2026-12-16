@@ -30,6 +30,8 @@ import type { FetchedEmail } from './lib/supportInbound';
 import { eraseTicketsOf } from './lib/supportThread';
 import {
   answerStamps,
+  bouncedAt,
+  bounceStamp,
   newAnswerAt,
   repliedAt,
   replyStamp,
@@ -162,6 +164,42 @@ describe('the rule', () => {
       expect(repliedAt(t)).toBe(replied);
     },
   );
+
+  test('a bounce after the newest sent reply is said in its place, and never makes the ticket wait', () => {
+    const replied = open({ lastReplyWrittenAt: 10 });
+    expect(bouncedAt({ ...replied, lastBounceAt: 12 })).toBe(12);
+    // A bounce before that reply was written is about an older one: the reply stands.
+    expect(bouncedAt({ ...replied, lastBounceAt: 8 })).toBeNull();
+    // No sent reply, or an answer since it: nothing to say about a bounce.
+    expect(bouncedAt({ ...open({}), lastBounceAt: 12 })).toBeNull();
+    expect(
+      bouncedAt({ ...open({ lastReplyWrittenAt: 10, lastInboundFiledAt: 15 }), lastBounceAt: 12 }),
+    ).toBeNull();
+    expect(bounceStamp({}, 5)).toEqual({ lastBounceAt: 5 });
+    expect(bounceStamp({ lastBounceAt: 9 }, 5)).toEqual({ lastBounceAt: 9 });
+    const at = fc.option(fc.integer({ min: 0, max: 100 }), { nil: undefined });
+    fc.assert(
+      fc.property(at, at, at, at, fc.boolean(), (written, arrived, filed, bounce, resolved) => {
+        const t = {
+          status: resolved ? ('resolved' as const) : ('open' as const),
+          lastReplyWrittenAt: written,
+          lastInboundAt: arrived,
+          lastInboundFiledAt: filed,
+        };
+        const withBounce = { ...t, lastBounceAt: bounce };
+        // The bounce moves no wait, and no other line.
+        expect(waitsOnStaff(withBounce)).toBe(waitsOnStaff(t));
+        expect(newAnswerAt(withBounce)).toBe(newAnswerAt(t));
+        expect(repliedAt(withBounce)).toBe(repliedAt(t));
+        // It is said only beside a reply that is the last word, and only after it.
+        const said = bouncedAt(withBounce);
+        if (said !== null) {
+          expect(repliedAt(t)).not.toBeNull();
+          expect(said).toBeGreaterThan(repliedAt(t) as number);
+        }
+      }),
+    );
+  });
 
   test('the stamps keep each newest, and a reply stamp older than the one held is none', () => {
     expect(answerStamps({}, { arrivedAt: 5, filedAt: 7 })).toEqual({

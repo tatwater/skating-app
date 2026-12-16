@@ -143,6 +143,8 @@ export const WORDS = {
   system: 'System',
   anUndo: 'an undo',
   appealWaiting: 'waiting',
+  /** Said of an appeal emailed from the account's address rather than filed in the app. */
+  appealByEmail: 'By email',
   undone: 'Undone',
   changedSince: 'Changed since',
 

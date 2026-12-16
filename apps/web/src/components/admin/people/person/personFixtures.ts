@@ -194,6 +194,7 @@ export const ROB: PersonRead = personOf({
         status: 'open',
         createdAt: at(10, 13, 10, 0),
         body: 'The second report was right; the ice had been cut',
+        door: 'app',
       },
     ],
     appealsCapped: false,
@@ -642,6 +643,24 @@ export const SARAH_BY_MODERATOR: PersonRead = {
 
 /** Still being prepared after a deploy: the subject and undo-chain backfills haven't run. */
 export const ROB_PENDING: PersonRead = { ...ROB, pending: ['flagSubjects'] };
+
+/** Rob also emailed an appeal from his account's address: the record marks it By email. */
+export const ROB_EMAILED_APPEAL: PersonRead = {
+  ...ROB,
+  open: {
+    ...ROB.open,
+    appeals: [
+      ...(ROB.open.appeals ?? []),
+      {
+        ticketId: 'ticket2' as Id<'supportTickets'>,
+        status: 'open',
+        createdAt: at(10, 13, 18, 30),
+        body: 'Writing in case the app form didn’t reach you: the ice had been cut',
+        door: 'email',
+      },
+    ],
+  },
+};
 export const STATS_PENDING: StaffStatsRead = { ...SARAH_STATS, pending: ['undoChains'] };
 export const SEASON_PENDING: StaffSeasonRead = { ...SEASON, pending: ['undoChains'] };
 export const HISTORY_PENDING: HistoryRead = { ...ROB_HISTORY, pending: ['flagSubjects'] };

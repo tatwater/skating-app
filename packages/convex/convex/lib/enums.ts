@@ -462,6 +462,9 @@ export const MODERATION_ACTIONS = [
   'reopen_ticket',
   // B06-6: an emailed image a staffer deleted from a ticket. Permanent: its file is gone.
   'delete_support_image',
+  // B06: an admin erased a support conversation for good (and, asked to, every conversation from a
+  // confirmed sender's address). Permanent: the row's target names a ticket that no longer exists.
+  'erase_support_conversation',
   // B01-5e, photos (D222): a removed photo's bytes deleted 30 days on, by the sweep with no actor.
   // Permanent; a photo's hide and removal reuse `hide` / `remove` / `restore` on the `photo` target.
   'purge_photo',

@@ -2,6 +2,7 @@ import { api } from '@skating/convex/api';
 import type { Id } from '@skating/convex/dataModel';
 import { useMutation } from 'convex/react';
 import { useCallback, useMemo, useRef, useState } from 'react';
+import { type ToastManager, toast } from '@/components/kit/toast';
 import {
   type Decision,
   type Landed,
@@ -11,6 +12,7 @@ import {
 import { notSavedTitle, notSavedWhat } from '../../../body/consoleWords';
 import { said } from '../../../said';
 import type { UndoTarget } from '../../../shell/undo';
+import type { EraseChoice } from './TicketErase';
 import { askerShown, type FailedWhy, type ReplyStatus, type TicketItem } from './ticketModel';
 import { TICKET_WORDS as W } from './ticketWords';
 
@@ -25,7 +27,9 @@ import { TICKET_WORDS as W } from './ticketWords';
  *
  * A kept image's *Delete* (`support.deleteImage`, behind its confirm) goes through `said` alone: a
  * refusal is the same toast, in the server's words; a delete that landed raises no receipt — it has
- * no undo, and the message then lists the image as deleted by staff.
+ * no undo, and the message then lists the image as deleted by staff. An admin's *Erase*
+ * (`supportErase.erase`, behind its confirm) goes the same way, and a landed one says how many
+ * conversations went in a toast of its own: it has no undo, and the item is gone from the Inbox.
  */
 
 type TicketArgs = { ticketId: Id<'supportTickets'> };
@@ -33,6 +37,8 @@ type TicketArgs = { ticketId: Id<'supportTickets'> };
 type MessageArgs = TicketArgs & { body: string; clientKey: string };
 type MessageIdArgs = { messageId: Id<'supportMessages'> };
 type ImageIdArgs = { imageId: Id<'emailImages'> };
+/** What `supportErase.erase` answers of what it took: how many conversations. */
+export type EraseAnswer = { conversations: number; capped: boolean };
 
 /** What `support.reply` answers of the reply as it stands. */
 export type ReplyAnswer = WriteAnswer & {
@@ -40,7 +46,7 @@ export type ReplyAnswer = WriteAnswer & {
   failedWhy?: FailedWhy | null | undefined;
 };
 
-/** The seven writes, as the handler calls them (a story or a test fakes them). */
+/** The eight writes, as the handler calls them (a story or a test fakes them). */
 export type TicketServer = {
   reply: (args: MessageArgs) => Promise<ReplyAnswer>;
   addNote: (args: MessageArgs) => Promise<WriteAnswer>;
@@ -49,6 +55,7 @@ export type TicketServer = {
   removeNote: (args: MessageIdArgs) => Promise<WriteAnswer>;
   cancelReply: (args: MessageIdArgs) => Promise<WriteAnswer>;
   deleteImage: (args: ImageIdArgs) => Promise<unknown>;
+  erase: (args: TicketArgs & EraseChoice) => Promise<EraseAnswer>;
 };
 
 export function useTicketServer(): TicketServer {
@@ -59,9 +66,10 @@ export function useTicketServer(): TicketServer {
   const removeNote = useMutation(api.support.removeNote);
   const cancelReply = useMutation(api.support.cancelReply);
   const deleteImage = useMutation(api.support.deleteImage);
+  const erase = useMutation(api.supportErase.erase);
   return useMemo(
-    () => ({ reply, addNote, resolve, reopen, removeNote, cancelReply, deleteImage }),
-    [reply, addNote, resolve, reopen, removeNote, cancelReply, deleteImage],
+    () => ({ reply, addNote, resolve, reopen, removeNote, cancelReply, deleteImage, erase }),
+    [reply, addNote, resolve, reopen, removeNote, cancelReply, deleteImage, erase],
   );
 }
 
@@ -95,6 +103,19 @@ export const imageDeleteRefusal = (subject: string) => (why: string) => ({
   description: notSavedWhat(W.theImageDelete, why),
 });
 
+/** A refused erase's toast: whose ticket, and that the erase wasn't done — in the server's words. */
+export const eraseRefusal = (subject: string) => (why: string) => ({
+  title: notSavedTitle(subject),
+  description: notSavedWhat(W.theErase, why),
+});
+
+/** An erase that landed: how many conversations went, said once (it has no undo). */
+export function sayErased(answer: EraseAnswer, manager?: ToastManager): void {
+  const options = { title: W.erased(answer.conversations, answer.capped), tone: 'lit' as const };
+  if (manager === undefined) toast(options);
+  else toast(options, manager);
+}
+
 export type TicketAct = 'reply' | 'note' | 'resolve' | 'reopen' | 'removeNote' | 'cancelReply';
 
 /** Every write lands on the ticket: the receipt's Undo looks there, and History files it there. */
@@ -116,6 +137,14 @@ export type TicketWrites = {
   pending: TicketAct | null;
   /** The image a delete is out for. */
   deletingImage: string | null;
+  /**
+   * An admin's erase (behind its confirm), with what the confirm chose — the address's others, and
+   * the confirmations an open conversation or a kept appeal needs: resolves whether it landed; a
+   * toast says either way.
+   */
+  erase: (choice: EraseChoice) => Promise<boolean>;
+  /** Whether an erase is out. */
+  erasing: boolean;
 };
 
 export function useTicketWrites(
@@ -225,6 +254,25 @@ export function useTicketWrites(
     },
     [server, subject],
   );
+  const [erasing, setErasing] = useState(false);
+  const eraseOut = useRef(false);
+  const erase = useCallback(
+    async (choice: EraseChoice) => {
+      // One erase at a time: a second press while one is out sends nothing.
+      if (eraseOut.current) return false;
+      eraseOut.current = true;
+      setErasing(true);
+      try {
+        const sent = await said(() => server.erase({ ticketId, ...choice }), eraseRefusal(subject));
+        if (sent.landed) sayErased(sent.value);
+        return sent.landed;
+      } finally {
+        eraseOut.current = false;
+        setErasing(false);
+      }
+    },
+    [server, subject, ticketId],
+  );
   return {
     reply,
     note,
@@ -235,5 +283,7 @@ export function useTicketWrites(
     deleteImage,
     pending,
     deletingImage,
+    erase,
+    erasing,
   };
 }

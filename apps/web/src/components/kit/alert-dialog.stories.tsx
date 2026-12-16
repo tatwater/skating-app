@@ -231,6 +231,82 @@ export const DestructiveTwoPress: Story = {
   },
 };
 
+/** A destructive dialog with a choice that widens what it does, its key given or not. */
+function WideningDialog({ keyed }: { keyed: boolean }) {
+  const [open, setOpen] = useState(false);
+  const [wide, setWide] = useState(false);
+  return (
+    <AlertDialog open={open} onOpenChange={setOpen}>
+      <AlertDialogTrigger render={<Button variant="danger" />}>Remove</AlertDialogTrigger>
+      <AlertDialogContent>
+        <AlertDialogHeader>
+          <AlertDialogTitle>
+            {wide ? 'Remove all three reports?' : 'Remove this report?'}
+          </AlertDialogTitle>
+          <AlertDialogDescription>They leave storage after 30 days.</AlertDialogDescription>
+        </AlertDialogHeader>
+        <AlertDialogBody>
+          <Button variant="outline" onClick={() => setWide((w) => !w)}>
+            Widen
+          </Button>
+        </AlertDialogBody>
+        <AlertDialogFooter>
+          <AlertDialogCancel />
+          <AlertDialogAction
+            destructive
+            {...(keyed ? { armedFor: wide ? 'wide' : 'one' } : {})}
+            onClick={() => {
+              confirmed(wide ? 'wide' : 'one');
+              setOpen(false);
+            }}
+          >
+            Remove
+          </AlertDialogAction>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
+  );
+}
+
+/**
+ * Armed, then widened: with `armedFor`, the change lapses the arming, so the next press only arms
+ * again and the one after acts on what is now shown.
+ */
+export const ArmedForChangeDisarms: Story = {
+  render: () => <WideningDialog keyed />,
+  beforeEach: () => confirmed.mockClear(),
+  play: async ({ canvasElement }) => {
+    await openWith(canvasElement, 'Remove');
+    const dialog = await waitFor(() => must(popup()));
+    await userEvent.click(action(dialog));
+    await waitFor(() => expect(action(dialog)).toHaveAttribute('data-armed'));
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Widen' }));
+    // Well inside the 3 s arm window, so the lapse can't be what disarmed it.
+    await waitFor(() => expect(action(dialog)).not.toHaveAttribute('data-armed'), { timeout: 500 });
+    await userEvent.click(action(dialog));
+    await expect(confirmed).not.toHaveBeenCalled();
+    await waitFor(() => expect(action(dialog)).toHaveAttribute('data-armed'));
+    await userEvent.click(action(dialog));
+    await expect(confirmed).toHaveBeenCalledWith('wide');
+  },
+};
+
+/** With no `armedFor`, a change in the body leaves the arming as it was. */
+export const NoArmedForKeepsArm: Story = {
+  render: () => <WideningDialog keyed={false} />,
+  beforeEach: () => confirmed.mockClear(),
+  play: async ({ canvasElement }) => {
+    await openWith(canvasElement, 'Remove');
+    const dialog = await waitFor(() => must(popup()));
+    await userEvent.click(action(dialog));
+    await waitFor(() => expect(action(dialog)).toHaveAttribute('data-armed'));
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Widen' }));
+    await expect(action(dialog)).toHaveAttribute('data-armed');
+    await userEvent.click(action(dialog));
+    await expect(confirmed).toHaveBeenCalledWith('wide');
+  },
+};
+
 /**
  * A held ⌘⏎ is one press: the keyboard's repeats neither arm nor confirm, so holding it arms a
  * destructive action and stops there; a second, deliberate press confirms.

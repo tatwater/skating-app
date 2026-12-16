@@ -78,6 +78,9 @@ export const SCHEDULE_ONLY_REASON: Readonly<Record<RetentionJob, string>> = {
     'It deletes, for good, any file an emailed image’s run stored before it died, and lists that image as not kept, along with any still waiting a day after its email. It also deletes any kept image whose email is already gone. It runs every night, and tries again on any file it couldn’t delete.',
   'clear group archive':
     'It deletes last season’s archived group mail and its daily counts for good, and there’s nothing for it to do until July.',
+  // Resolved conversations past the July cutoff, erased whole; a standing appeal held.
+  'clear old support conversations':
+    'It erases, for good, support conversations resolved before 1 June, with their messages and kept images, each July. An appeal from someone still suspended or banned is kept until that lifts, and the next night takes it. Open conversations are never touched. It also finishes any erase that stopped part-way.',
   'expire bounties':
     'It closes bounties nobody answered in time, and a closed bounty stays closed. It runs again within six hours.',
   'expire access alerts':
@@ -114,6 +117,12 @@ export const COUNT_LABEL: Readonly<Record<string, string>> = {
   pruned: 'Records',
   // The group archive's days counted, cleared with its mail each July.
   counters: 'Day counts',
+  // Support conversations erased whole by the July clear.
+  erased: 'Erased',
+  // Appeals still standing, kept out of the July clear.
+  held: 'Held (appeals)',
+  // Conversations an admin's Erase left part-way, finished by the support clear's daily run.
+  finished: 'Finished erases',
   passes: 'Passes',
 };
 
@@ -285,6 +294,7 @@ export const RULER_THING: Readonly<Record<string, string>> = {
   bountyGateEvents: 'Bounty-ask log',
   notifications: 'Notifications',
   departedPhotos: 'Departed skaters’ photos',
+  supportConversations: 'Resolved support tickets',
   accessAlertsSeason: 'Access alerts, if sooner',
   weatherArchive: 'Weather archive',
   hazardPhotos: 'Hazard photos',

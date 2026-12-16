@@ -1328,6 +1328,26 @@ export const CRON_JOBS: readonly CronJobEntry[] = [
     record: 'every',
   },
 
+  // ── B06: support conversations, cleared each July ───────────────────────────────────────────────
+
+  /**
+   * Every support ticket resolved before the season's cutoff (1 June of the year it starts in, D434),
+   * erased whole through the shared erase, an appeal still standing held; daily at **06:35 UTC**
+   * (core's `RETENTION_DAILY_TIMES`), before the emailed images' sweep, a page at a time and
+   * self-continuing (`supportClear.clear`). Its real work is on 1 July; the runs between take only
+   * what a lifted hold let go.
+   */
+  {
+    name: 'clear old support conversations',
+    schedule: { daily: RETENTION_DAILY_TIMES['clear old support conversations'] },
+    kind: 'mutation',
+    fn: internal.supportClear.clear,
+    args: {},
+    pipeline: 'hygiene',
+    retention: CRON_RETENTION,
+    record: 'every',
+  },
+
   // ── B01-8b: the cron backbone's own retention (D343, D347) ──────────────────────────────────────
 
   /**

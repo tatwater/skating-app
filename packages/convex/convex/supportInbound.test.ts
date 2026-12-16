@@ -46,7 +46,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { api, internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
 import { RESEND_PROVIDER } from './lib/apiMeter';
-import { touchTicketItem } from './lib/inboxItems';
+import { readCount, SUPPORT_WAITING_KEY, touchTicketItem } from './lib/inboxItems';
 import { profileEmailFields } from './lib/profileEmail';
 import {
   arrivedBefore,
@@ -1275,6 +1275,48 @@ describe('an answer to a ticket', () => {
     const list = await email(t, { to: toToken(token) }, { headers: { precedence: 'bulk' } });
     expect(list).toMatchObject({ outcome: 'dropped', dropWhy: 'bulk' });
     expect(await messagesOf(t, ticket._id)).toHaveLength(3);
+  });
+
+  test('a ticket being erased takes no mail: it is filed as mail to a ticket already gone, and nothing joins or reopens it', async () => {
+    const t = await world();
+    const { ticket, token } = await opened(t);
+    const quoted = ticket.emailMessageId as string;
+    // Resolved, then an admin's Erase pressed and its passes not yet run.
+    await t.run((ctx) =>
+      ctx.db.patch(ticket._id, {
+        status: 'resolved',
+        resolvedAt: Date.now(),
+        erasingAt: Date.now(),
+      }),
+    );
+    const before = await t.run((ctx) => ctx.db.get(ticket._id));
+    // A bounce or an auto-reply by its token finds no ticket, so it is dropped as automated.
+    const BOUNCE = { headers: { 'content-type': 'multipart/report; report-type=delivery-status' } };
+    expect(await email(t, { to: toToken(token) }, BOUNCE)).toMatchObject({
+      outcome: 'dropped',
+      dropWhy: 'automated',
+    });
+    expect(
+      await email(t, { to: toToken(token) }, { headers: { 'x-autoreply': 'yes' } }),
+    ).toMatchObject({ outcome: 'dropped', dropWhy: 'automated' });
+    // A person's answer by its token opens a new ticket, marked as sent to one we no longer have.
+    const byToken = await email(t, { to: toToken(token) }, { text: 'Did you get this?' });
+    expect(byToken.outcome).toBe('ticket');
+    expect(byToken.ticketId).not.toBe(ticket._id);
+    const stray = await t.run((ctx) => ctx.db.get(byToken.ticketId as Id<'supportTickets'>));
+    expect(stray).toMatchObject({ strayToken: true, status: 'open' });
+    expect(stray?.erasingAt).toBeUndefined();
+    // By its chain, a new ticket of its own, not stray.
+    const byChain = await email(t, {}, { headers: { 'in-reply-to': quoted, references: quoted } });
+    expect(byChain.outcome).toBe('ticket');
+    expect(byChain.ticketId).not.toBe(ticket._id);
+    expect(
+      (await t.run((ctx) => ctx.db.get(byChain.ticketId as Id<'supportTickets'>)))?.strayToken,
+    ).toBeUndefined();
+    // The ticket being erased: no message, not reopened, no audit row.
+    expect(await messagesOf(t, ticket._id)).toHaveLength(1);
+    expect(await t.run((ctx) => ctx.db.get(ticket._id))).toEqual(before);
+    expect(await audits(t)).toEqual([]);
   });
 
   test('an answer too large to read joins its ticket by token', async () => {
@@ -2981,6 +3023,45 @@ describe('a person’s answer stamps its ticket’s Inbox item', () => {
     later();
     const second = await email(t, { to: toToken(token) }, { text: 'Still blank' });
     expect(await rowOf()).toEqual({ newAnswerAt: second.receivedAt, repliedAt: null });
+  });
+
+  test('a bounce that reopens a resolved ticket is said on its row in place of the reply, and it waits on no one', async () => {
+    vi.stubEnv('SUPPORT_FROM_EMAIL', 'Gli Support <support@skate.report>');
+    const t = await world();
+    const { ticket, token } = await opened(t);
+    const rowOf = async () => {
+      const page = await admin(t).query(api.inbox.listPage, { lane: 'support' });
+      const row = page.rows.find((r) => r.kind === 'ticket' && r.itemId === item._id);
+      if (row?.kind !== 'ticket') throw new Error('no ticket row');
+      return { newAnswerAt: row.newAnswerAt, repliedAt: row.repliedAt, bouncedAt: row.bouncedAt };
+    };
+    const item = await itemOf(t, ticket._id);
+    later();
+    const reply = await sentReply(t, ticket._id);
+    later();
+    await admin(t).mutation(api.support.resolve, { ticketId: ticket._id });
+    const waiting = await t.run((ctx) => readCount(ctx, SUPPORT_WAITING_KEY));
+    later();
+    const bounce = await email(t, { to: toToken(token) }, BOUNCE);
+    expect((await ticketOf(t, ticket._id)).status).toBe('open');
+    expect((await ticketOf(t, ticket._id)).lastBounceAt).toBe(bounce.receivedAt);
+    expect(await rowOf()).toEqual({
+      newAnswerAt: null,
+      repliedAt: reply.createdAt,
+      bouncedAt: bounce.receivedAt,
+    });
+    // Reopened, and still waiting on no one: the count didn't move.
+    expect(await t.run((ctx) => readCount(ctx, SUPPORT_WAITING_KEY))).toBe(waiting);
+    expect((await itemOf(t, ticket._id)).waiting).toBeUndefined();
+    // A person's answer after it: the answer is the last word.
+    later();
+    const answer = await email(t, { to: toToken(token) }, { text: 'Try my other address' });
+    expect(await rowOf()).toEqual({
+      newAnswerAt: answer.receivedAt,
+      repliedAt: null,
+      bouncedAt: null,
+    });
+    expect(await t.run((ctx) => readCount(ctx, SUPPORT_WAITING_KEY))).toBe(waiting + 1);
   });
 
   test('the stamp only ever moves forward, and a ticket with no item yet is left for its refresh', async () => {

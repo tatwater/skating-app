@@ -1,4 +1,4 @@
-import { actionLabel } from '../../shell/actionLabels';
+import { actionLabel, rowLabel } from '../../shell/actionLabels';
 import {
   type ActionRow,
   dateWords,
@@ -33,7 +33,7 @@ export function rowSentence(row: ActionRow, now: number, timeZone?: string): str
   const m = (row.metadata ?? {}) as Meta;
   let words: string;
   if (row.targetType !== 'user') {
-    words = `${actionLabel(row.action, row.targetType)}${label !== undefined ? ` · ${label}` : ''}`;
+    words = `${rowLabel(row)}${label !== undefined ? ` · ${label}` : ''}`;
   } else {
     switch (row.action) {
       case 'suspend':

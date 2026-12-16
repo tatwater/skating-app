@@ -111,6 +111,8 @@ export const CHIP_WORDS = {
   suspended: 'Suspended',
   deleted: 'Deleted',
   leaving: 'Leaving',
+  /** An appeal emailed from the account's address (the server matched the sender; nothing more). */
+  byEmail: 'By email',
 } as const;
 
 export const ROLE_WORDS = { admin: 'Admin', moderator: 'Moderator' } as const;
@@ -139,6 +141,8 @@ export const SUB_WORDS = {
   deleted: (date: string) => `Deleted ${date}`,
   deletionCompletes: (date: string) => `Deletion completes ${date}`,
   appeals: (n: number, floor: boolean) => `${n}${floor ? '+' : ''} ${plural(n, 'appeal', floor)}`,
+  /** Said beside the appeals when one of them was emailed rather than filed in the app. */
+  emailedFromAddress: 'Emailed from this account’s address',
   reason: (reason: string) => `Reason: “${reason}”`,
 } as const;
 

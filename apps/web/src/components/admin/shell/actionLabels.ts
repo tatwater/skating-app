@@ -113,6 +113,8 @@ const VERB: Record<AuditAction, string> = {
   reopen_ticket: 'Reopened {t}',
   // B06-6: a kept emailed image deleted, for good. The label never names the file.
   delete_support_image: 'Deleted an emailed image on {t}',
+  // B06: a conversation erased for good. The ticket is gone, so the label names none.
+  erase_support_conversation: 'Erased a support conversation',
   // T0 PLACEHOLDER (B01-5e): words for the copy pass; the photos slice's web builder settles it.
   purge_photo: 'Deleted the file of {t}',
   // The skater's own button, quoted: "open" alone would read as the alert reopened, when their word
@@ -202,14 +204,72 @@ export function isInboundReopen(row: {
   );
 }
 
-/** A row's sentence, reading the row: the automatic reopen in its own words, every other by its verb. */
+/** What an Erase's audit row records of what it took (the server's `supportErase.erase`). */
+type EraseMeta = {
+  scope?: unknown;
+  conversations?: unknown;
+  capped?: unknown;
+  pressedOpen?: unknown;
+  pressedHeldAppeal?: unknown;
+  othersOpen?: unknown;
+  othersHeldAppeals?: unknown;
+  othersBeyondBound?: unknown;
+};
+
+const plural = (n: number, one: string, many: string) => (n === 1 ? one : many);
+
+/**
+ * **An Erase's line, from what its row records**: whether the conversation pressed was still open or
+ * an appeal the July clear was keeping, and, for an address, how many others went and how many of
+ * those were. A row from before the record (no `pressedOpen`) reads as the plain verb — `plain`, so
+ * the Overview's terser feed keeps its own. Drafts for the founder's wording pass.
+ */
+export function eraseWords(
+  metadata: unknown,
+  plain: string = VERB.erase_support_conversation,
+): string {
+  const m = (typeof metadata === 'object' && metadata !== null ? metadata : {}) as EraseMeta;
+  const open = m.pressedOpen === true;
+  const held = m.pressedHeldAppeal === true;
+  const head = held
+    ? open
+      ? 'Erased an open appeal that was being kept'
+      : 'Erased an appeal that was being kept'
+    : open
+      ? 'Erased an open support conversation'
+      : plain;
+  if (m.scope !== 'address' || typeof m.conversations !== 'number') return head;
+  // Past the bound the count is a floor, said as the confirm said it: the address's others read
+  // reached 50 (`ERASE_AHEAD`), so "50+ others", never one fewer for the conversation pressed.
+  const others = m.capped === true ? m.conversations : Math.max(0, m.conversations - 1);
+  if (others === 0 && m.capped !== true) return head;
+  const count = `${others}${m.capped === true ? '+' : ''}`;
+  let line = `${head}, and ${count} ${plural(others, 'other', 'others')} from the address`;
+  if (m.othersBeyondBound === true) return `${line}, more than could be checked first`;
+  const parts: string[] = [];
+  if (typeof m.othersOpen === 'number' && m.othersOpen > 0) parts.push(`${m.othersOpen} open`);
+  if (typeof m.othersHeldAppeals === 'number' && m.othersHeldAppeals > 0) {
+    parts.push(
+      `${m.othersHeldAppeals} ${plural(m.othersHeldAppeals, 'appeal', 'appeals')} being kept`,
+    );
+  }
+  if (parts.length > 0) line += ` (${parts.join(', ')})`;
+  return line;
+}
+
+/**
+ * A row's sentence, reading the row: the automatic reopen in its own words, an Erase by what it took,
+ * every other by its verb.
+ */
 export function rowLabel(row: {
   action: AuditAction;
   targetType: AuditTarget;
   actor: unknown;
   metadata?: unknown;
 }): string {
-  return isInboundReopen(row) ? INBOUND_REOPEN_WORDS : actionLabel(row.action, row.targetType);
+  if (isInboundReopen(row)) return INBOUND_REOPEN_WORDS;
+  if (row.action === 'erase_support_conversation') return eraseWords(row.metadata);
+  return actionLabel(row.action, row.targetType);
 }
 
 /** Verbs a skater does to their own content: their row names them in full, not as staff. */

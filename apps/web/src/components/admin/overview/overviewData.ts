@@ -53,6 +53,7 @@ import {
   type AuditAction,
   type AuditTarget,
   actorWords,
+  eraseWords,
   INBOUND_REOPEN_WORDS,
   isInboundReopen,
 } from '../shell/actionLabels';
@@ -761,6 +762,7 @@ const ACTION_WORDS: Record<AuditAction, string> = {
   resolve_ticket: 'Resolved ticket',
   reopen_ticket: 'Reopened ticket',
   delete_support_image: 'Deleted emailed image',
+  erase_support_conversation: 'Erased support conversation',
   // T0 PLACEHOLDER (B01-5e): words for the copy pass; the photos slice's web builder settles it.
   purge_photo: 'Deleted photo file',
   author_resolve_access_alert: 'Said “It’s open” on their pinned alert',
@@ -901,7 +903,11 @@ export function feedFromActions(rows: readonly ActionRow[]): FeedRow[] {
       at: row.createdAt,
       actor: actorName(row),
       ...(row.via !== undefined ? { via: row.via } : {}),
-      action: isInboundReopen(row) ? INBOUND_REOPEN_WORDS : actionWords(row.action),
+      action: isInboundReopen(row)
+        ? INBOUND_REOPEN_WORDS
+        : row.action === 'erase_support_conversation'
+          ? eraseWords(row.metadata, actionWords(row.action))
+          : actionWords(row.action),
       target: {
         type: row.targetType,
         id: row.targetId,

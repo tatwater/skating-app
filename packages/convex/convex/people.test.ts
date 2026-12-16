@@ -269,7 +269,8 @@ describe('people.lanes and people.listPage', () => {
     const t = convexTest(schema, modules);
     await seed(t, 'mod', { role: 'moderator' });
     await seed(t, 'adm', { role: 'admin' });
-    const skater = await seed(t, 'skater');
+    // An appeal is from someone suspended or banned (D438): the skater is banned.
+    const skater = await seed(t, 'skater', { status: 'banned' });
     await ready(t);
     for (let i = 0; i < 2; i++) {
       await t.run((ctx) =>

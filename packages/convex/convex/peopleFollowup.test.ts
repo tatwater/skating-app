@@ -841,7 +841,11 @@ describe('people.person: when, the public profile, labels and appeals', () => {
     expect(forAdm?.publicProfile).toEqual({ opens: true, private: true, path: '/u/skater' });
     expect(forAdm?.open.flags[0]?.targetLabel).toBe('Mascoma Lake');
     expect(forAdm?.open.flagLabelsCapped).toBe(false);
-    expect(forAdm?.open.appeals?.[0]?.body).toBe('Please lift it');
+    // An account ticket is an appeal only while its filer is suspended or banned (the lane's rule).
+    expect(forAdm?.open.appeals).toEqual([]);
+    await t.run((ctx) => ctx.db.patch(skater, { status: 'banned' }));
+    const banned = await as(t, 'adm').query(api.people.person, { userId: skater });
+    expect(banned?.open.appeals?.[0]?.body).toBe('Please lift it');
     // A moderator reads the appeal's words too, since the founder's ruling of 2026-12-14 (B06).
     expect(
       (await as(t, 'mod').query(api.people.person, { userId: skater }))?.open.appeals?.[0]?.body,

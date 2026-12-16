@@ -1,6 +1,6 @@
 # Privacy notice
 
-**Last updated: 2026-12-14**
+**Last updated: 2026-12-16**
 
 This app helps ice skaters share peer reports about ice conditions. Because it's a
 location-based app, it necessarily handles some location data. This notice explains what
@@ -86,6 +86,20 @@ anyone under 18, and an account cannot be created for one.
   from Strava. You control the connection and can disconnect it, which deletes the token we
   hold. Other providers (Garmin, COROS, Polar, Apple Health, Google Health Connect) are not
   connected yet.
+- **Messages you send us** — when you write to us from the app (Contact support, or the Feedback
+  button) or email **support@skate.report**, we keep what you wrote so we can answer it. For an
+  email that means your message, your email address, the name your mail program shows, and the
+  subject line, and the technical details our mail system needs, like message ids and whether the
+  sender check passed. A message from the app notes whether it came from the website, iPhone or
+  Android, and the app version. The Feedback button on the website also notes the page you were
+  on, the size of your window, and the id of a recent error if there was one. You don't need an
+  account to email us. Images you attach to an email (photos and screenshots) are kept with your
+  message, with the hidden details your device adds, like where it was taken, removed first. We
+  keep the file's name, size, type and dimensions, the time the photo says it was taken, and its
+  orientation. Other attachments aren't kept: we note only their names, types and sizes, so we
+  can ask you for them. Where your data export includes an email (see below), it lists its images
+  by name, size and that time, but not the files. Gli's moderators and admins can read these
+  messages. The services that carry them are listed under Sharing. Nobody else can.
 - **Device & diagnostic data** — for crash, error, and performance monitoring (Sentry)
   we collect technical data like app version, device model, OS, and error details, plus
   timing information about how the app performs: how long screens and pages take to
@@ -191,9 +205,11 @@ satellite-imagery archive), OpenRouteService (drive-time and walking routes), Ge
 suggestions when you type a home address), Open-Meteo and
 the US National Weather Service (weather), Sentry (crash/error), PostHog (website product
 analytics), Resend (sign-in codes, email notifications, the copy
-of the terms you accept, support replies, and operator email), Expo and Apple/Google (app distribution & push), Google Photos — only when you pick from
+of the terms you accept, support email, both what you send to support@skate.report and our replies,
+and operator email), Expo and Apple/Google (app distribution & push), Google Photos — only when you pick from
 it — and — only if you connect it — Strava. Data you push to a fitness provider is also governed by that
-provider's own terms and privacy policy.
+provider's own terms and privacy policy. Resend keeps its own copy of email sent to
+support@skate.report for up to 30 days.
 
 ## Retention, deletion, and export
 - You can **export your data** (a JSON bundle of your own content, the records of what you
@@ -214,6 +230,26 @@ provider's own terms and privacy policy.
   of birth your account had at each acceptance, unlinked from your account, for **six years after your
   deletion is final**, and is then deleted automatically. Canceling a deletion leaves your old
   records as they were, and accepting the terms again adds new ones.
+- **Messages to support** are cleared out **each July**. A conversation closed before June is
+  erased at the start of July, with our replies and any images kept with it; one closed later is
+  kept until the July after (we count those dates in UTC). A conversation that's still open is
+  kept while it's open. If you've appealed a suspension or ban, from the app as an account question
+  or by email we can confirm came from the address on your account, that conversation is kept while
+  the suspension or ban is in place.
+  When your account's deletion is final, your support messages are erased with it, including
+  conversations you started or answered by email from the address on your account. If you emailed
+  us without an account, write to **support@skate.report** and ask: we'll erase the conversation,
+  and, when we can confirm the email came from that address, every conversation from it. We may
+  reply to that address first to check it's yours. We also keep a note of each email that reaches
+  support@skate.report (the address it came from and when, never what it says) for 30 days, to
+  stop spam and loops. Your data export includes what you sent from the app, our replies, and
+  anything you emailed back in answer to them. It doesn't include email you sent us directly,
+  because the sender line on an email isn't proof of who sent it; ask and we'll send a copy to the
+  address it came from.
+- **Copies in our team's mailboxes.** When you write to us, the people who answer support may get an
+  email with up to 200 characters of what you wrote, with web links, email addresses and phone
+  numbers taken out; for a safety message sent from the app, it also gives your name. Those copies sit in their
+  mailboxes, so the July clear-out and deleting your account don't reach them.
 - Your past reports, comments, hazard reports and published skate paths are **kept, detached
   from your identity**, so the community's historical ice record is preserved. They show as
   "Deleted skater". This is **pseudonymization, not full anonymization**: each of those

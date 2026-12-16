@@ -176,3 +176,53 @@ describe('support inbox (staff-only, PII)', () => {
     expect(ticket?.resolvedByUserId).toBe(adminId);
   });
 });
+
+/**
+ * The behavioral side of the guard `ticketResolvedStamp` (which reads the sources): after every path
+ * that ends with a ticket resolved, its `resolvedAt` is a number, and the July clear's read
+ * (`by_status_resolved_at`, bounded below) finds it.
+ */
+describe('every path that ends with a ticket resolved', () => {
+  const stampedAndRead = async (t: ReturnType<typeof harness>, ticketId: Id<'supportTickets'>) => {
+    const ticket = await t.run((ctx) => ctx.db.get(ticketId));
+    expect(ticket?.status).toBe('resolved');
+    expect(typeof ticket?.resolvedAt).toBe('number');
+    const read = await t.run((ctx) =>
+      ctx.db
+        .query('supportTickets')
+        .withIndex('by_status_resolved_at', (q) => q.eq('status', 'resolved').gte('resolvedAt', 0))
+        .collect(),
+    );
+    expect(read.map((r) => r._id)).toContain(ticketId);
+  };
+
+  test('a resolve, a reopen undone, and a resolve after a resolve undone each stamp a number', async () => {
+    const t = harness();
+    await seed(t, 'admin', 'admin');
+    await seed(t, 'reporter');
+    const file = () =>
+      as(t, 'reporter').mutation(api.support.create, { category: 'bug', body: 'x is broken' });
+    const admin = as(t, 'admin');
+
+    // Resolved.
+    const first = await file();
+    await admin.mutation(api.support.resolve, { ticketId: first });
+    await stampedAndRead(t, first);
+
+    // Resolved, reopened, and the reopen undone: resolved again.
+    const second = await file();
+    await admin.mutation(api.support.resolve, { ticketId: second });
+    const reopen = await admin.mutation(api.support.reopen, { ticketId: second });
+    expect((await t.run((ctx) => ctx.db.get(second)))?.resolvedAt).toBeUndefined();
+    await admin.mutation(api.undo.run, { actionId: reopen.actionId });
+    await stampedAndRead(t, second);
+
+    // Resolved, the resolve undone (open), then resolved once more.
+    const third = await file();
+    const resolve = await admin.mutation(api.support.resolve, { ticketId: third });
+    await admin.mutation(api.undo.run, { actionId: resolve.actionId });
+    expect((await t.run((ctx) => ctx.db.get(third)))?.status).toBe('open');
+    await admin.mutation(api.support.resolve, { ticketId: third });
+    await stampedAndRead(t, third);
+  });
+});

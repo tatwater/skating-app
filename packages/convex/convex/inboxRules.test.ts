@@ -152,8 +152,15 @@ describe('the verbs a handler draws, and their preconditions (rule 5)', () => {
     ]);
     expect(verbsOf(item({ kind: 'place' }), { hasLookalike: true })).toContain('sameAs');
     expect(verbsOf(item({ kind: 'drawn' }), { hasOverlap: true })).toContain('mergeDrawn');
-    expect(verbsOf(item({ kind: 'ticket' }), {})).toEqual(['reply', 'note', 'resolve']);
-    expect(verbsOf(item({ kind: 'ticket', status: 'decided' }), {})).toEqual(['reopen']);
+    expect(verbsOf(item({ kind: 'ticket' }), {})).toEqual(['reply', 'note', 'resolve', 'erase']);
+    expect(verbsOf(item({ kind: 'ticket', status: 'decided' }), {})).toEqual(['reopen', 'erase']);
+    expect(verbsOf(item({ kind: 'ticket' }), { keptImages: true })).toEqual([
+      'reply',
+      'note',
+      'resolve',
+      'deleteImage',
+      'erase',
+    ]);
   });
 
   test('each precondition refuses in its own words, and allows what it should', () => {

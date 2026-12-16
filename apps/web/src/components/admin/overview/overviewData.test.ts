@@ -249,7 +249,7 @@ describe('machinery and cost', () => {
       at: HEALTH_SUMMARY_CAMPAIGN.corpus?.at,
       runId: HEALTH_SUMMARY_CAMPAIGN.corpus?.runId,
     });
-    expect(card?.more).toBe(52);
+    expect(card?.more).toBe(53);
     expect(card?.counts).toEqual({ needsHand: 0, retrying: 0 });
     const with_ = (word: 'stalled' | 'late') =>
       machineryFromSummary({
@@ -298,7 +298,7 @@ describe('machinery and cost', () => {
   });
 
   it('draws every cron worst first, five rows, the rest counted, the counts as the summary says', () => {
-    expect(HEALTH_SUMMARY.crons).toHaveLength(56);
+    expect(HEALTH_SUMMARY.crons).toHaveLength(57);
     expect(MACHINERY.jobs.map((j) => [j.name, j.state])).toEqual([
       ['Sweep photo files', 'stalled'],
       ['Compute body geometry facts', 'failed'],
@@ -308,7 +308,7 @@ describe('machinery and cost', () => {
     ]);
     expect(MACHINERY.jobs).toHaveLength(CARD_ROWS);
     // A retried cron is among the 51 left out, so they aren't all ok.
-    expect(MACHINERY.more).toBe(51);
+    expect(MACHINERY.more).toBe(52);
     expect(MACHINERY.moreAllOk).toBe(false);
     expect(MACHINERY.counts).toEqual({ needsHand: 3, retrying: 3 });
     const quiet = machineryFromSummary(HEALTH_SUMMARY_QUIET);
@@ -553,6 +553,29 @@ describe('the audit feed', () => {
     expect(inbound?.actor).toBeNull();
     expect(inbound?.action).toBe('Reopened when an email came in');
     expect(staff?.action).toBe('Reopened ticket');
+  });
+
+  it('says what an Erase took, keeping the feed’s own words for a plain one', () => {
+    const [plain, held] = feedFromActions([
+      row({ action: 'erase_support_conversation', targetType: 'supportTicket' }),
+      row({
+        id: 'b',
+        action: 'erase_support_conversation',
+        targetType: 'supportTicket',
+        metadata: {
+          scope: 'address',
+          conversations: 3,
+          pressedOpen: false,
+          pressedHeldAppeal: true,
+          othersOpen: 1,
+          othersHeldAppeals: 0,
+        },
+      }),
+    ]);
+    expect(plain?.action).toBe('Erased support conversation');
+    expect(held?.action).toBe(
+      'Erased an appeal that was being kept, and 2 others from the address (1 open)',
+    );
   });
 
   it('carries what a person made the write through, and nothing on a row without it', () => {

@@ -318,6 +318,14 @@ async function afterRowlessProfile(
   return withAlreadyBack(pending.rest, pending.handler, pending.row, { profile: target });
 }
 
+/**
+ * The verbs whose row, newest on a target, leaves an older row's undo to its own refusal rather than
+ * calling it overtaken: each takes its target away, and the refusal reads the target as it stands.
+ */
+const SAYS_ITS_OWN_REFUSAL: ReadonlySet<Doc<'moderationActions'>['action']> = new Set([
+  'erase_support_conversation',
+]);
+
 /** A row's undo state up to its refusal check, or up to a rowless person's profile read. */
 async function stateBeforeRefusal(
   ctx: QueryCtx | MutationCtx,
@@ -343,12 +351,15 @@ async function stateBeforeRefusal(
   ]);
   if (undoneBy) return { state: 'undone', byActionId: undoneBy._id };
   // A row about one part of a shared target (a ticket's note or reply) is held current by its own
-  // refusal, which reads that part (`UndoHandler.overtakenByTarget`).
+  // refusal, which reads that part (`UndoHandler.overtakenByTarget`). A row that erases its target
+  // overtakes nothing: the target's own refusal says what became of it (B06: a conversation an admin's
+  // Erase is erasing is refused as that, coded — never "something changed this since").
   if (
     handler.overtakenByTarget !== false &&
     newest &&
     newest._id !== row._id &&
-    newest._creationTime > row._creationTime
+    newest._creationTime > row._creationTime &&
+    !SAYS_ITS_OWN_REFUSAL.has(newest.action)
   ) {
     return { state: 'overtaken', byActionId: newest._id };
   }

@@ -53,6 +53,8 @@ import { eraseImagesOf, IMAGE_ERASE_COST } from './supportEmailImages';
 import {
   inboundFromAddress,
   inboundOfTicket,
+  isErasing,
+  type LedgerMark,
   ticketOrigin,
   ticketsFromEmail,
 } from './supportLookups';
@@ -84,6 +86,7 @@ export const SUPPORT_REASONS = {
   resolve_ticket: 'Resolved',
   reopen_ticket: 'Reopened',
   delete_support_image: 'Deleted an emailed image',
+  erase_support_conversation: 'Erased a support conversation',
 } as const;
 
 /** A sent reply's undo: it went, and nothing calls an email back (D284). */
@@ -341,16 +344,23 @@ export function staffRefusal(code: SupportStaffRefusalCode): ConvexError<{
   return new ConvexError({ code, message: SUPPORT_STAFF_REFUSAL_MESSAGES[code] });
 }
 
+/** The refusals an undo gives that are coded as their forward writes throw them. */
+const UNDO_CODED = [
+  'support_own_address',
+  'support_conversation_erasing',
+] as const satisfies readonly SupportStaffRefusalCode[];
+
 /**
- * A support refusal's error: the own-address refusal coded (`support_own_address`), every older one
- * as the plain sentence it has always been.
+ * A support refusal's error: the own-address refusal (`support_own_address`) and a conversation an
+ * admin's Erase is still erasing (`support_conversation_erasing`) coded, as their forward writes throw
+ * them, so the toast knows them from the words alone; every older one as the plain sentence it has
+ * always been.
  */
 export function supportRefusalError(
   refused: string,
 ): ConvexError<string | { code: SupportStaffRefusalCode; message: string }> {
-  return refused === SUPPORT_STAFF_REFUSAL_MESSAGES.support_own_address
-    ? staffRefusal('support_own_address')
-    : new ConvexError(refused);
+  const code = UNDO_CODED.find((c) => SUPPORT_STAFF_REFUSAL_MESSAGES[c] === refused);
+  return code !== undefined ? staffRefusal(code) : new ConvexError(refused);
 }
 
 /** The write's side of {@link ownAddressRefusal}: refused coded, for the toast. */
@@ -721,6 +731,8 @@ export function supportUndoRefusal(
   if (capability !== null) return capability;
   const { ticket } = facts;
   if (!ticket) return TICKET_GONE_REFUSAL;
+  // An admin's Erase is running on it: nothing more is written to it, and an undo is a write.
+  if (isErasing(ticket)) return SUPPORT_STAFF_REFUSAL_MESSAGES.support_conversation_erasing;
   const decided = ticket.status === 'resolved';
   if (verb === 'resolve' && decided) return DECIDED_REFUSAL;
   if (verb === 'reopen' && !decided) return TICKET_OPEN_REFUSAL;
@@ -875,6 +887,27 @@ export async function eraseTicket(
 }
 
 /**
+ * **A ticket the pass started but couldn't finish, marked as being erased** (B06): when
+ * {@link eraseTicket} returns `false` some of its rows may already be gone, so it carries `erasingAt`
+ * (the pass's clock) from this same transaction on, and its Inbox item is left. Until a later pass
+ * deletes it, it is what an admin's Erase leaves (`isErasing`): mail aimed at it opens a new
+ * conversation rather than joining and reopening it, no staff write or second Erase reaches it, it
+ * is no appeal, and if its passes stop the daily stray finish takes it after its grace. A ticket
+ * already marked is left as it is. The patch is charged to the budget: {@link eraseTicket} always
+ * leaves a ticket's worth unspent when it stops (the delete it held back).
+ */
+export async function markUnfinished(
+  ctx: MutationCtx,
+  ticket: Doc<'supportTickets'>,
+  erase: TicketErase,
+): Promise<void> {
+  if (isErasing(ticket)) return;
+  erase.budget.touch('supportTicket');
+  await ctx.db.patch(ticket._id, { erasingAt: erase.now });
+  await inboxBatch(ctx, () => leaveMember(ctx, ticketSource(ticket._id)));
+}
+
+/**
  * A deleted ticket is no question: each the pass deleted leaves its Inbox item (B01-5) —
  * `leaveMember`: the member goes, and an item with none left is deleted, so no phantom open item is
  * counted — in one Inbox batch.
@@ -918,19 +951,68 @@ export async function eraseTicketsOf(
   size: number,
   addresses: readonly string[] = [],
 ): Promise<{ deleted: number; more: boolean }> {
-  const erase = ticketErase(size);
-  /** The next ticket of each door: re-read each time, since the one before it is gone by then. */
-  const doors: ((n: number) => Promise<Doc<'supportTickets'>[]>)[] = [
-    (n) =>
-      ctx.db
-        .query('supportTickets')
-        .withIndex('by_clerk_user_created', (q) => q.eq('clerkUserId', clerkUserId))
-        .take(n),
-    ...[...new Set(addresses)].map(
-      (address) => (n: number) => ticketsFromEmail(ctx, address, { limit: n }),
-    ),
-  ];
+  const unique = [...new Set(addresses)];
+  return erasePass(ctx, ticketErase(size), {
+    doors: [
+      (n) =>
+        ctx.db
+          .query('supportTickets')
+          .withIndex('by_clerk_user_created', (q) => q.eq('clerkUserId', clerkUserId))
+          .take(n),
+      ...unique.map((address) => (n: number) => ticketsFromEmail(ctx, address, { limit: n })),
+    ],
+    addresses: unique,
+  });
+}
+
+/** Where one erase pass finds its tickets, and which addresses' ledger rows go once they are gone. */
+export interface EraseDoors {
+  /** Each door's next tickets, oldest first: re-read each time, since the one before it is gone. */
+  readonly doors: readonly ((n: number) => Promise<Doc<'supportTickets'>[]>)[];
+  /** The addresses whose ledger rows go once every door is empty (`inboundFromAddress`). */
+  readonly addresses: readonly string[];
+  /** Only ledger rows received at or before this (an admin's Erase: what existed at its press). */
+  readonly through?: number;
+  /**
+   * Called on each ticket as a door hands it over, before its erase (B06: an Erase pressed in the
+   * console marks it and leaves its Inbox item first, `lib/supportErase`).
+   */
+  readonly reached?: (ticket: Doc<'supportTickets'>) => Promise<void>;
+  /**
+   * An admin's Erase (B06): its address's ledger rows that joined a ticket outside the set — one
+   * still here and not being erased (another person's conversation the address wrote into, or one
+   * opened after the press) — are left with that ticket, which keeps its record of each email; the
+   * account erase takes every row. `after` is the last row the press's previous pass read, so the
+   * rows it left are never read again ({@link ErasePassResult.ledgerAfter}).
+   */
+  readonly keepSurvivors?: { readonly after?: LedgerMark };
+}
+
+/** What one erase pass did: rows deleted, whether anything is left, and where its ledger read got to. */
+export interface ErasePassResult {
+  deleted: number;
+  more: boolean;
+  /**
+   * With {@link EraseDoors.keepSurvivors}: the last ledger row the pass read, past which the next
+   * pass's read starts. Every row up to it is gone or left with its ticket.
+   */
+  ledgerAfter?: LedgerMark;
+}
+
+/**
+ * **One pass of the shared erase over its doors** — every ticket each door gives, by
+ * {@link eraseTicket}, then every ledger row of each address, then each deleted ticket leaves its
+ * Inbox item ({@link leaveErasedTickets}). The account erase ({@link eraseTicketsOf}) and the
+ * console's Erase (`lib/supportErase`) are this over their own doors. Deleting as it reads, each pass
+ * starts again at the first row left, so no cursor is carried; `more` until nothing is left.
+ */
+export async function erasePass(
+  ctx: MutationCtx,
+  erase: TicketErase,
+  { doors, addresses, through, reached, keepSurvivors }: EraseDoors,
+): Promise<ErasePassResult> {
   let more = false;
+  let ledgerAfter = keepSurvivors?.after;
   pass: for (const next of doors) {
     for (;;) {
       if (!eraseHasRoom(erase)) {
@@ -939,6 +1021,7 @@ export async function eraseTicketsOf(
       }
       const [ticket] = await erase.budget.take('supportTicket', 1, next);
       if (ticket === undefined) break; // this door is done
+      if (reached !== undefined) await reached(ticket);
       if (!(await eraseTicket(ctx, ticket, erase))) {
         more = true;
         break pass;
@@ -946,33 +1029,62 @@ export async function eraseTicketsOf(
     }
   }
   // The ledger's rows from each address, once no ticket is left: one read each, one past what fits.
+  // Keeping survivors, each row is also asked about its ticket (one point read, at its worst).
   if (!more) {
-    for (const address of new Set(addresses)) {
-      const l = Math.min(
-        erase.room,
-        Math.floor((erase.budget.bytes - ERASE_LEDGER) / (2 * ERASE_LEDGER)),
-      );
+    const perRow = 2 * ERASE_LEDGER + (keepSurvivors !== undefined ? ERASE_TICKET : 0);
+    for (const address of addresses) {
+      const l = Math.min(erase.room, Math.floor((erase.budget.bytes - ERASE_LEDGER) / perRow));
       if (l <= 0) {
         more = true;
         break;
       }
       const rows = await erase.budget.take('small', l + 1, (n) =>
-        inboundFromAddress(ctx, address, n),
+        inboundFromAddress(ctx, address, n, through, ledgerAfter),
       );
+      let gone = 0;
+      let stopped = false;
       for (const row of rows.slice(0, l)) {
+        if (keepSurvivors !== undefined) {
+          const kept = await survives(ctx, row, erase);
+          if (kept === null) {
+            stopped = true;
+            break;
+          }
+          ledgerAfter = { receivedAt: row.receivedAt, creationTime: row._creationTime };
+          if (kept) continue;
+        }
         erase.budget.touch('small');
         await ctx.db.delete(row._id);
+        gone++;
       }
-      erase.deleted += Math.min(rows.length, l);
-      erase.room -= Math.min(rows.length, l);
-      if (rows.length > l) {
+      erase.deleted += gone;
+      erase.room -= gone;
+      if (stopped || rows.length > l) {
         more = true;
         break;
       }
     }
   }
   await leaveErasedTickets(ctx, erase);
-  return { deleted: erase.deleted, more };
+  return { deleted: erase.deleted, more, ...(ledgerAfter !== undefined ? { ledgerAfter } : {}) };
+}
+
+/**
+ * Whether a ledger row belongs to a ticket that outlives an admin's Erase: it joined one still here
+ * and not being erased. A row with no ticket, or whose ticket is gone or going, is the erase's.
+ * `null` when the pass can't afford to ask (it stops there; each row's read is reserved, so it
+ * doesn't happen).
+ */
+async function survives(
+  ctx: MutationCtx,
+  row: Doc<'supportInbound'>,
+  erase: TicketErase,
+): Promise<boolean | null> {
+  if (row.ticketId === undefined) return false;
+  const id = row.ticketId;
+  const ticket = await erase.budget.measured('supportTicket', () => ctx.db.get(id));
+  if (ticket === undefined) return null;
+  return ticket !== null && !isErasing(ticket);
 }
 
 // ── The data export ────────────────────────────────────────────────────────────────────────────

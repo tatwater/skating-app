@@ -45,36 +45,54 @@ function addressKey(email: string): string | null {
  * The ticket a reply token names (`by_thread_token`), or `null` — for a token that is not
  * well-formed (`isThreadToken`), without reading. Tokens are 16 random bytes, so at most one ticket
  * holds one; the first is answered rather than throwing on a duplicate.
+ *
+ * A ticket an admin's Erase is running on is no longer here ({@link isErasing}): its token names
+ * nothing, so mail sent to it is filed as mail to a ticket already gone — a person's opens a new
+ * ticket marked as sent to a conversation we no longer have, a bounce or auto-reply is dropped — and
+ * never joins or reopens it mid-erase.
  */
 export async function ticketByThreadToken(
   ctx: Reader,
   token: string,
 ): Promise<Doc<'supportTickets'> | null> {
   if (!isThreadToken(token)) return null;
-  return ctx.db
+  const ticket = await ctx.db
     .query('supportTickets')
     .withIndex('by_thread_token', (q) => q.eq('threadToken', token))
     .first();
+  return ticket !== null && !isErasing(ticket) ? ticket : null;
+}
+
+/**
+ * Whether an erase is running on this ticket (B06): an admin's Erase (`supportErase`), or the July
+ * clear part-way through it (`supportClear`). It takes nothing more — no staff write, no email (read
+ * as a ticket no longer here) — until its passes delete it.
+ */
+export function isErasing(ticket: Pick<Doc<'supportTickets'>, 'erasingAt'>): boolean {
+  return ticket.erasingAt !== undefined;
 }
 
 /**
  * The emailed tickets from one address (`by_from_email_created`), at most `limit`, oldest first
  * unless `order` says otherwise; only those created at or after `since` when it is given (the
- * per-sender cap). The address is compared in `emailKeyOf` form; an empty one reads nothing.
+ * per-sender cap), and at or before `through` when it is given (an Erase's press: what existed then).
+ * The address is compared in `emailKeyOf` form; an empty one reads nothing.
  */
 export async function ticketsFromEmail(
   ctx: Reader,
   fromEmail: string,
-  opts: { limit: number; since?: number; order?: 'asc' | 'desc' },
+  opts: { limit: number; since?: number; through?: number; order?: 'asc' | 'desc' },
 ): Promise<Doc<'supportTickets'>[]> {
   const key = addressKey(fromEmail);
   if (key === null || opts.limit <= 0) return [];
-  const { since } = opts;
+  const { since, through } = opts;
   return ctx.db
     .query('supportTickets')
-    .withIndex('by_from_email_created', (q) =>
-      since === undefined ? q.eq('fromEmail', key) : q.eq('fromEmail', key).gte('createdAt', since),
-    )
+    .withIndex('by_from_email_created', (q) => {
+      const from = q.eq('fromEmail', key);
+      const lower = since === undefined ? from : from.gte('createdAt', since);
+      return through === undefined ? lower : lower.lte('createdAt', through);
+    })
     .order(opts.order ?? 'asc')
     .take(opts.limit);
 }
@@ -99,6 +117,25 @@ export async function profilesByEmailKey(
       .withIndex('by_email_key', (q) => q.eq('emailKey', key))
       .take(n),
   );
+}
+
+/**
+ * **A status's emailed tickets whose sender check passed** (`by_status_origin_auth`, D438), oldest
+ * first, at most `limit`: the only emailed tickets that can be appeals, read with `eq` on all three
+ * fields (none of `origin` and `emailAuth` is on an app ticket, so a bare range would read them all).
+ */
+export async function emailedPassedByStatus(
+  ctx: Reader,
+  status: Doc<'supportTickets'>['status'],
+  limit: number,
+): Promise<Doc<'supportTickets'>[]> {
+  if (limit <= 0) return [];
+  return ctx.db
+    .query('supportTickets')
+    .withIndex('by_status_origin_auth', (q) =>
+      q.eq('status', status).eq('origin', 'email').eq('emailAuth', 'pass'),
+    )
+    .take(limit);
 }
 
 /** How a lookup's `take` is made: given its count and the read itself. */
@@ -241,20 +278,55 @@ export async function inboundWithTokenSince(
 /**
  * The ledger's rows from one sender, every one (`by_from_received`, `eq` on the address only), at
  * most `limit`, oldest first — for erasing the address's whole record when the account it belongs
- * to is deleted. An empty address reads nothing: `fromEmail` is optional, so the index is not
- * sparse, and a bare range would match every row with no sender.
+ * to is deleted, or an admin's Erase takes it (only those received at or before `through`, the
+ * press, and only past `after`, the last row its passes have read). An empty address reads nothing:
+ * `fromEmail` is optional, so the index is not sparse, and a bare range would match every row with
+ * no sender.
  */
 export async function inboundFromAddress(
   ctx: Reader,
   fromEmail: string,
   limit: number,
+  through?: number,
+  after?: LedgerMark,
 ): Promise<Doc<'supportInbound'>[]> {
   const key = addressKey(fromEmail);
   if (key === null || limit <= 0) return [];
-  return ctx.db
+  if (after === undefined) {
+    return ctx.db
+      .query('supportInbound')
+      .withIndex('by_from_received', (q) =>
+        through === undefined
+          ? q.eq('fromEmail', key)
+          : q.eq('fromEmail', key).lte('receivedAt', through),
+      )
+      .take(limit);
+  }
+  // Past the mark, in the index's own order: the rest of its millisecond, then every later one.
+  const same = await ctx.db
     .query('supportInbound')
-    .withIndex('by_from_received', (q) => q.eq('fromEmail', key))
+    .withIndex('by_from_received', (q) =>
+      q
+        .eq('fromEmail', key)
+        .eq('receivedAt', after.receivedAt)
+        .gt('_creationTime', after.creationTime),
+    )
     .take(limit);
+  if (same.length >= limit) return same;
+  const later = await ctx.db
+    .query('supportInbound')
+    .withIndex('by_from_received', (q) => {
+      const past = q.eq('fromEmail', key).gt('receivedAt', after.receivedAt);
+      return through === undefined ? past : past.lte('receivedAt', through);
+    })
+    .take(limit - same.length);
+  return [...same, ...later];
+}
+
+/** A ledger row's place in `by_from_received`: where an address's read picks up past it. */
+export interface LedgerMark {
+  receivedAt: number;
+  creationTime: number;
 }
 
 /**

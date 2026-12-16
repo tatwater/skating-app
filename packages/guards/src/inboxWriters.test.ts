@@ -108,8 +108,6 @@ const DELETE_LEFT_BY_CALLER: Record<string, string> = {
 };
 /** …or deletes something else, named here with why. */
 const DELETE_NOT_SOURCES: Record<string, string> = {
-  'lib/supportThread.ts#eraseTicketsOf':
-    'deletes the ledger’s rows from an account’s addresses; its tickets go through `eraseTicket`',
   'erasure.ts#eraseReport':
     'deletes the report; a landmark ask it filed is only unlinked (its own life)',
   'lib/contentPurge.ts#redactAgedContent':

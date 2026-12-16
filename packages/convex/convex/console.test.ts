@@ -177,6 +177,10 @@ describe('console.overview (B01 §5.1)', () => {
     const mod = await seedUser(t, 'mod', 'moderator');
     const admin = await seedUser(t, 'adm', 'admin');
     const appellant = await seedUser(t, 'appellant');
+    await t.run(async (ctx) => {
+      // An appeal is from someone suspended or banned (D438).
+      await ctx.db.patch(appellant.id, { status: 'banned' });
+    });
     await t.run((ctx) =>
       ctx.db.insert('supportTickets', {
         userId: appellant.id,
@@ -246,6 +250,9 @@ describe('console.overview (B01 §5.1)', () => {
     const one = await seedUser(t, 'one');
     const two = await seedUser(t, 'two');
     await t.run(async (ctx) => {
+      // An appeal is from someone suspended or banned (D438).
+      await ctx.db.patch(one.id, { status: 'banned' });
+      await ctx.db.patch(two.id, { status: 'suspended' });
       for (const status of ['open', 'in_progress', 'resolved'] as const) {
         await ctx.db.insert('supportTickets', {
           userId: status === 'in_progress' ? two.id : one.id,
@@ -331,7 +338,9 @@ describe('console.overview (B01 §5.1)', () => {
   test('an appeal past a full page of other tickets still counts, and is whole', async () => {
     const t = convexTest(schema, modules);
     const admin = await seedUser(t, 'adm', 'admin');
+    const appellant = await seedUser(t, 'appellant');
     await t.run(async (ctx) => {
+      await ctx.db.patch(appellant.id, { status: 'suspended' });
       for (let i = 0; i < 201; i++) {
         await ctx.db.insert('supportTickets', {
           category: 'bug',
@@ -341,7 +350,7 @@ describe('console.overview (B01 §5.1)', () => {
         });
       }
       await ctx.db.insert('supportTickets', {
-        userId: admin.id,
+        userId: appellant.id,
         category: 'account',
         status: 'in_progress',
         body: 'Appeal: my suspension',

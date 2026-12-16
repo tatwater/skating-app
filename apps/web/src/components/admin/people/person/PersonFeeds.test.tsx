@@ -37,6 +37,7 @@ const appeal = (over: Partial<Appeal> = {}): Appeal => ({
   status: 'open',
   createdAt: NOW - 7_200_000,
   body: 'I was told the ice had been cut',
+  door: 'app',
   ...over,
 });
 
@@ -138,6 +139,17 @@ describe('an appeal', () => {
     const block = draw({ appeals: [appeal({ body: long })] });
     expect(within(block).queryByRole('button')).toBeNull();
     expect(block.querySelector('[data-slot="clamped-text-body"]')).toHaveTextContent(long);
+  });
+
+  it('says an emailed one came by email, as the Appeals lane does, and nothing for the app’s', () => {
+    const block = draw({ appeals: [appeal(), appeal({ ticketId: 't2' as never, door: 'email' })] });
+    const [app, emailed] = rows(block, 'open-appeal');
+    expect(app).toHaveTextContent('Appeal · waiting');
+    expect(app?.querySelector('[data-slot="open-appeal-door"]')).toBeNull();
+    expect(emailed).toHaveTextContent('Appeal · By email · waiting');
+    expect(emailed?.querySelector('[data-slot="their-words"]')).toHaveTextContent(
+      '“I was told the ice had been cut”',
+    );
   });
 
   it('draws nothing in quotes for an appeal with no words', () => {

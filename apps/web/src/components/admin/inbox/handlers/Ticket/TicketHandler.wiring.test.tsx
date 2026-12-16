@@ -23,6 +23,8 @@ import {
   KATE_BUG,
   RESOLVED,
   ROB_APPEAL,
+  SAM_ERASABLE,
+  SAM_MODERATOR,
   TICKET_NOW,
   WITH_SETTLING,
 } from './ticketFixtures';
@@ -453,6 +455,108 @@ describe('a ticket, through the route and the view', () => {
     );
     expect(within(inspector()).queryByText(/already gone/)).toBeNull();
     expect(writes.calls.map((c) => c.name)).toEqual(['support:deleteImage']);
+  });
+
+  it('an admin’s Erase reads what it takes while open, then sends the ticket’s id with what the confirm chose', async () => {
+    open(SAM_ERASABLE);
+    h.answers['supportErase:scope'] = () => ({
+      pressed: { open: true, heldAppeal: false },
+      others: { count: 2, capped: false, open: 0, heldAppeals: 1 },
+      othersNotOffered: false,
+    });
+    writes.answer['supportErase:erase'] = () => ({
+      ticketId: SAM_ERASABLE.ticket.ticketId,
+      actionId: 'ma_erase',
+      undoable: false,
+      conversations: 3,
+      capped: false,
+    });
+    mount();
+    // Nothing is read about it until its confirm opens.
+    expect(h.asked.some((a) => a.name === 'supportErase:scope')).toBe(false);
+    fireEvent.click(within(inspector()).getByRole('button', { name: 'Erase this conversation' }));
+    const confirm = await screen.findByRole('alertdialog');
+    expect(within(confirm).getByText('Erase this conversation for good?')).toBeVisible();
+    expect(within(confirm).queryByText(/couldn’t confirm who sent this/)).toBeNull();
+    expect(h.asked.find((a) => a.name === 'supportErase:scope')?.args).toEqual({
+      ticketId: SAM_ERASABLE.ticket.ticketId,
+    });
+    const action = within(confirm).getByRole('button', { name: /Erase/ });
+    // The pressed one is open: its box is asked for before anything can be sent.
+    expect(action).toBeDisabled();
+    fireEvent.click(
+      within(confirm).getByRole('checkbox', {
+        name: /^Also erase the 2 other conversations from this address/,
+      }),
+    );
+    expect(
+      within(confirm).getByText('Erase all 3 conversations from this address for good?'),
+    ).toBeVisible();
+    fireEvent.click(within(confirm).getByRole('checkbox', { name: /may still be open/ }));
+    expect(action).toBeDisabled();
+    fireEvent.click(within(confirm).getByRole('checkbox', { name: /may be appeals/ }));
+    expect(action).toBeEnabled();
+    fireEvent.click(action);
+    expect(writes.calls).toEqual([]);
+    fireEvent.click(action);
+    await waitFor(() =>
+      expect(called('supportErase:erase')).toEqual([
+        {
+          name: 'supportErase:erase',
+          args: {
+            ticketId: SAM_ERASABLE.ticket.ticketId,
+            includeAddress: true,
+            confirmOpen: true,
+            confirmHeldAppeal: true,
+          },
+        },
+      ]),
+    );
+    await waitFor(() =>
+      expect(screen.getAllByText('3 conversations erased.').length).toBeGreaterThan(0),
+    );
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+  });
+
+  it('a refused erase is a toast in the server’s words; a moderator is offered none', async () => {
+    open(SAM_ERASABLE);
+    h.answers['supportErase:scope'] = () => ({
+      pressed: { open: false, heldAppeal: false },
+      others: null,
+      othersNotOffered: true,
+    });
+    writes.answer['supportErase:erase'] = () => {
+      throw new ConvexError({
+        code: 'support_conversation_gone',
+        message: 'This conversation is already gone.',
+      });
+    };
+    const { unmount } = mount();
+    fireEvent.click(within(inspector()).getByRole('button', { name: 'Erase this conversation' }));
+    const confirm = await screen.findByRole('alertdialog');
+    // The server's answer says the sender wasn't confirmed: the confirm says why only this one goes.
+    await waitFor(() =>
+      expect(
+        within(confirm).getByText(
+          'We couldn’t confirm who sent this, so only this conversation can go, not the others from this address.',
+        ),
+      ).toBeVisible(),
+    );
+    const action = within(confirm).getByRole('button', { name: /Erase/ });
+    fireEvent.click(action);
+    fireEvent.click(action);
+    await waitFor(() =>
+      expect(
+        screen.getAllByText('Erasing the conversation: This conversation is already gone.').length,
+      ).toBeGreaterThan(0),
+    );
+    unmount();
+    open(SAM_MODERATOR);
+    mount();
+    expect(
+      within(inspector()).queryByRole('button', { name: 'Erase this conversation' }),
+    ).toBeNull();
+    expect(within(inspector()).queryByText('Only admins can erase a conversation.')).toBeNull();
   });
 
   it.each([

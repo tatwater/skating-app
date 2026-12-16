@@ -94,6 +94,12 @@ describe('the spec', () => {
     );
   });
 
+  it('the support clear says it also finishes an erase that stopped part-way', () => {
+    expect(R.SCHEDULE_ONLY_REASON['clear old support conversations']).toBe(
+      'It erases, for good, support conversations resolved before 1 June, with their messages and kept images, each July. An appeal from someone still suspended or banned is kept until that lifts, and the next night takes it. Open conversations are never touched. It also finishes any erase that stopped part-way.',
+    );
+  });
+
   it('the support images’ sweep says what it clears, and its counts have words', () => {
     expect(R.SCHEDULE_ONLY_REASON['sweep email images']).toBe(
       'It deletes, for good, any file an emailed image’s run stored before it died, and lists that image as not kept, along with any still waiting a day after its email. It also deletes any kept image whose email is already gone. It runs every night, and tries again on any file it couldn’t delete.',
@@ -351,6 +357,13 @@ describe('the ruler', () => {
     for (const g of groups) for (const i of g.items) expect(R.RULER_THING[i.id]).toBeDefined();
     expect(keptWords({ kind: 'duration', ms: 3 * 60_000 })).toBe('3 min');
     expect(keptWords({ kind: 'duration', ms: DAY })).toBe('1 day');
+  });
+
+  it('resolved support tickets go for good on 1 July; the label says only resolved ones do', () => {
+    const july = groups.find((g) => g.tick === '1 July');
+    const item = july?.items.find((i) => i.id === 'supportConversations');
+    expect(item).toMatchObject({ fate: 'deletedForGood' });
+    expect(R.RULER_THING.supportConversations).toBe('Resolved support tickets');
   });
 
   it('durations on a log scale: each tick right of the last; the calendar after the break', () => {

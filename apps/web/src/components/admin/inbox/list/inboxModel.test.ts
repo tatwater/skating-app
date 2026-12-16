@@ -12,6 +12,7 @@ import {
   ANSWERED_ROW,
   AUTO_ROW,
   BAY_ROW,
+  BOUNCED_ROW,
   DRAWN_ROW,
   decidedRow,
   EMAILED_ROW,
@@ -285,6 +286,22 @@ describe('a ticket’s thread line', () => {
     expect(threadLine(behind as InboxRowView, NOW)).toBeNull();
   });
 
+  it('says a bounce of staff’s reply in its place, from when the bounce came back', () => {
+    expect(rowView(BOUNCED_ROW, NOW).thread).toEqual({
+      kind: 'bounced',
+      at: NOW - 2 * 60 * MIN,
+      text: 'Our reply bounced · 2 h ago',
+    });
+    // An answer after it is the last word.
+    expect(threadLine({ ...BOUNCED_ROW, newAnswerAt: NOW - MIN } as InboxRowView, NOW)?.kind).toBe(
+      'answer',
+    );
+    // A backend a deploy behind serves no bounce: the reply as before.
+    const behind = { ...BOUNCED_ROW } as Record<string, unknown>;
+    delete behind.bouncedAt;
+    expect(threadLine(behind as InboxRowView, NOW)?.text).toBe('Replied · 1 d ago');
+  });
+
   it('never reads an answer and a reply at once: the answer wins', () => {
     expect(threadLine({ ...ANSWERED_ROW, repliedAt: NOW - MIN } as InboxRowView, NOW)?.kind).toBe(
       'answer',
@@ -292,7 +309,7 @@ describe('a ticket’s thread line', () => {
   });
 
   it('never carries a decision number, a section sign or a phase token', () => {
-    for (const row of [ANSWERED_ROW, REPLIED_ROW]) {
+    for (const row of [ANSWERED_ROW, REPLIED_ROW, BOUNCED_ROW]) {
       expect(rowView(row, NOW).thread?.text).not.toMatch(/\bD\d|§|\bB0\d/);
     }
   });

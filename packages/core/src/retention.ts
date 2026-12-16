@@ -1,7 +1,7 @@
 /**
- * **Machinery › Retention's shared facts** (B01-8g-1, D375–D380): its sixteen crons (the support
+ * **Machinery › Retention's shared facts** (B01-8g-1, D375–D380): its seventeen crons (the support
  * email ledger's purge joined in B06-2, the support images' sweep in B06-6, the group archive's July
- * clear in B08-3a) in the board's three groups, what each reports, the six
+ * clear in B08-3a, the support conversations' July clear in B06) in the board's three groups, what each reports, the six
  * one-page prunes that now continue themselves, the daily sweeps' fixed UTC times, and the account
  * deletion chain's seven stages.
  *
@@ -32,6 +32,7 @@ export const RETENTION_JOBS = [
   'purge support email ledger',
   'sweep email images',
   'clear group archive',
+  'clear old support conversations',
   'expire bounties',
   'expire access alerts',
 ] as const;
@@ -56,6 +57,7 @@ export const RETENTION_GROUPS: readonly FamilyCronGroup<RetentionJob>[] = [
       'purge support email ledger',
       'sweep email images',
       'clear group archive',
+      'clear old support conversations',
     ],
   },
   { id: 'markedExpired', jobs: ['expire bounties', 'expire access alerts'] },
@@ -109,6 +111,14 @@ export const RETENTION_COUNTS: Readonly<Record<RetentionJob, CronCountSpec>> = {
     keys: ['deleted', 'counters', 'passes'],
     changed: ['deleted', 'counters'],
   },
+  // B06: resolved support conversations past the July cutoff, erased whole; an appeal still standing
+  // is held (counted, never erased) until its suspension or ban lifts. First, every conversation an
+  // erase marked (an admin's, or this clear's own) and whose passes stopped part-way is finished
+  // (`finished`).
+  'clear old support conversations': {
+    keys: ['erased', 'held', 'finished', 'passes'],
+    changed: ['erased', 'finished'],
+  },
   'expire bounties': { keys: ['expired', 'passes'], changed: ['expired'] },
   'expire access alerts': { keys: ['expired', 'seasonExpired', 'passes'], changed: ['expired'] },
 };
@@ -148,6 +158,9 @@ export const RETENTION_DAILY_TIMES = {
   // B08-3a: the group archive's July clear, beside the season's notification purge at 06:00 (the
   // same boundary, D63), before the departed skaters' photos at 06:10.
   'clear group archive': { hourUTC: 6, minuteUTC: 5 },
+  // B06: resolved support conversations past the July cutoff, before the emailed images' 06:47 sweep,
+  // so a file whose delete failed here is tried again the same morning.
+  'clear old support conversations': { hourUTC: 6, minuteUTC: 35 },
 } as const satisfies Partial<Record<RetentionJob, { hourUTC: number; minuteUTC: number }>>;
 
 /**

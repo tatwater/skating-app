@@ -242,11 +242,13 @@ export const DECISION_WORDS: Readonly<Record<InboxDecision, string>> = {
 /**
  * An open ticket's second sub-line (coined, drafts for the founder's pass): the person answered
  * since staff's newest sent reply ("New answer · 5 min ago", at the answer's arrival), or that reply
- * is the last word ("Replied · 2 h ago", when it was written). A ticket nobody has replied to shows
- * neither. `ago` is the list row's own short age ("5 min", "2 h", "1.5 d").
+ * is the last word ("Replied · 2 h ago", when it was written) — or that reply bounced, said in its
+ * place ("Our reply bounced · 2 h ago", when the bounce arrived). A ticket nobody has replied to
+ * shows none. `ago` is the list row's own short age ("5 min", "2 h", "1.5 d").
  */
 export const NEW_ANSWER = 'New answer';
 export const REPLIED = 'Replied';
+export const REPLY_BOUNCED = 'Our reply bounced';
 export const agoShort = (age: string) => `${age} ago`;
 
 export const byAuthor = (name: string) => `by ${name}`;

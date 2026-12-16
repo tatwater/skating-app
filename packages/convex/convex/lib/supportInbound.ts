@@ -92,9 +92,10 @@ import {
   inboundOfTicket,
   inboundWithOutcomeSince,
   inboundWithTokenSince,
+  isErasing,
   ticketByThreadToken,
 } from './supportLookups';
-import { answerStamps } from './supportWaiting';
+import { answerStamps, bounceStamp } from './supportWaiting';
 import { reopenTicketImpl } from './supportWrites';
 import { droppedAttachment, literals } from './validators';
 
@@ -773,7 +774,13 @@ async function ticketByChain(
     for (const hit of await inboundByMessageId(ctx, id, fromEmail, CHAIN_ROWS_PER_ID)) {
       if (hit.ticketId === undefined) continue;
       const ticket = await ctx.db.get(hit.ticketId);
-      if (ticket !== null && ticket.fromEmail !== undefined && ticket.fromEmail === fromEmail) {
+      // A ticket being erased is read as one already gone (`isErasing`): the chain finds nothing.
+      if (
+        ticket !== null &&
+        !isErasing(ticket) &&
+        ticket.fromEmail !== undefined &&
+        ticket.fromEmail === fromEmail
+      ) {
         return ticket;
       }
     }
@@ -978,6 +985,8 @@ async function joinTicket(
     ...(answer
       ? answerStamps(ticket, { arrivedAt: row.receivedAt, filedAt: f.message.createdAt })
       : {}),
+    // A bounce of our reply: when it arrived, for the list row's "Our reply bounced" (never a wait).
+    ...(f.cls === 'bounce' ? bounceStamp(ticket, row.receivedAt) : {}),
   });
   // A person's answer or a bounce reopens a resolved ticket; an auto-reply never does. The reopen is
   // the one write here with an audit row, and it has no actor (plan §9.2).

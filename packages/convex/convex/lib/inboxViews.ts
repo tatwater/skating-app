@@ -120,7 +120,7 @@ import {
   THREAD_FIXED_REPLIES,
   THREAD_MESSAGES,
 } from './supportThread';
-import { newAnswerAt, repliedAt } from './supportWaiting';
+import { bouncedAt, newAnswerAt, repliedAt } from './supportWaiting';
 
 /** `Omit` over each member of a union, so a variant keeps its own fields. */
 export type DistOmit<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never;
@@ -1398,6 +1398,7 @@ export async function rowLabel(
         snippet: snippet(t?.body),
         newAnswerAt: t ? newAnswerAt(t) : null,
         repliedAt: t ? repliedAt(t) : null,
+        bouncedAt: t ? bouncedAt(t) : null,
         // An emailed ticket's subject and who it is from, as the email said (B06): never a person.
         email:
           t && ticketOrigin(t) === 'email'

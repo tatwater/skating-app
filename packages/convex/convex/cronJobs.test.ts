@@ -67,8 +67,8 @@ const registered = (crons as unknown as { crons: Record<string, Registration> })
  *   recurrence at the rollover* 03:00, *demote inactive bodies at the rollover* 03:05; each was
  *   `{ type: 'interval', hours: 24 }`.
  * - The last row, *prune cron records*, is new: the backbone's own retention sweep (D347),
- *   registered as an entry like any other; *purge support email ledger* (B06-2) and *clear group
- *   archive* (B08-3a) sit just above it — 55 in all.
+ *   registered as an entry like any other; *purge support email ledger* (B06-2), *clear group
+ *   archive* (B08-3a) and *clear old support conversations* (B06) sit just above it — 56 in all.
  */
 const BEFORE: readonly [string, string, Record<string, unknown>, Record<string, unknown>][] = [
   [
@@ -334,6 +334,13 @@ const BEFORE: readonly [string, string, Record<string, unknown>, Record<string, 
     { type: 'daily', hourUTC: 6, minuteUTC: 5 },
     {},
   ],
+  // New in B06: the support conversations' July clear.
+  [
+    'clear old support conversations',
+    'supportClear:clear',
+    { type: 'daily', hourUTC: 6, minuteUTC: 35 },
+    {},
+  ],
   // New with the backbone (D347): its retention sweep.
   ['prune cron records', 'cronRunJobs:prune', { type: 'daily', hourUTC: 10, minuteUTC: 50 }, {}],
 ];
@@ -351,8 +358,8 @@ const FREQUENT = [
 ];
 
 describe('the registry is the crons as they were', () => {
-  test('the same 56 names, in the same order, and the backbone’s prune after them', () => {
-    expect(BEFORE).toHaveLength(56);
+  test('the same 57 names, in the same order, and the backbone’s prune after them', () => {
+    expect(BEFORE).toHaveLength(57);
     expect(Object.keys(registered)).toEqual(BEFORE.map(([name]) => name));
     expect(CRON_JOBS.map((j) => j.name)).toEqual(BEFORE.map(([name]) => name));
   });

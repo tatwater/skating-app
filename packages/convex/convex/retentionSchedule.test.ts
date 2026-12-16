@@ -1,5 +1,5 @@
 /**
- * **Retention's fixed times and the truth fix** (B01-8g-1): the eight daily sweeps run at core's
+ * **Retention's fixed times and the truth fix** (B01-8g-1): the nine daily sweeps run at core's
  * `RETENTION_DAILY_TIMES` (D379), each its own minute among every fixed-time cron, as are the five
  * six-hourly prunes' four times a day (`RETENTION_SIX_HOURLY_TIMES`); and the two photo
  * jobs whose own walk retries their parked rows read *retrying* on Health, never *parked* (D356
@@ -43,7 +43,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-describe('the eight daily sweeps (D379; the support email ledger’s purge since B06-2, the support images’ sweep since B06-6, the group archive’s July clear since B08-3a)', () => {
+describe('the nine daily sweeps (D379; the support email ledger’s purge since B06-2, the support images’ sweep since B06-6, the group archive’s July clear since B08-3a, the support conversations’ since B06)', () => {
   test('the registry holds each at its fixed UTC time, and no other Retention cron is daily', () => {
     for (const [job, at] of Object.entries(RETENTION_DAILY_TIMES)) {
       const entry = CRON_JOBS.find((e) => e.name === job);
@@ -71,7 +71,7 @@ describe('the eight daily sweeps (D379; the support email ledger’s purge since
       const at_ = at.hourUTC * 60 + at.minuteUTC;
       expect(taken.get(at_), job).toEqual([job]);
     }
-    expect(Object.keys(RETENTION_DAILY_TIMES)).toHaveLength(8);
+    expect(Object.keys(RETENTION_DAILY_TIMES)).toHaveLength(9);
   });
 });
 

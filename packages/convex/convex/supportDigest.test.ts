@@ -536,6 +536,39 @@ describe('a seeded person’s ticket', () => {
   });
 });
 
+describe('a ticket being erased', () => {
+  test("is not counted at its window's close, and its words are never quoted to staff", async () => {
+    const t = await world();
+    await file(t, 'bug', 'Opening ticket');
+    await runDue(t, NOW + 5 * MIN);
+    const erasing = await file(t, 'other', 'Purple elephant being erased', 'user_erased');
+    await runDue(t, NOW + 10 * MIN);
+    await file(t, 'account', 'Kept in the count', 'user_kept');
+    // An admin pressed Erase on it inside the window; its passes haven't reached it yet.
+    await t.run((ctx) => ctx.db.patch(erasing, { erasingAt: Date.now() }));
+    await runDue(t, NOW + HOUR);
+    expect(laneSubjects()).toEqual(['1 new in Support']);
+    const close = laneMail()
+      .filter((m) => m.subject === '1 new in Support')
+      .at(-1) as Mail;
+    expect(close.text).toContain('Since the last email.');
+    expect(close.text).toContain('1 account');
+    expect(close.text).toContain('> Kept in the count');
+    for (const m of mailed) expect(`${m.text}${m.html}`).not.toContain('Purple elephant');
+  });
+
+  test('alone in its window, the window closes quiet', async () => {
+    const t = await world();
+    await file(t, 'bug', 'Opening ticket');
+    await runDue(t, NOW + 5 * MIN);
+    const erasing = await file(t, 'other', 'Purple elephant being erased', 'user_erased');
+    await t.run((ctx) => ctx.db.patch(erasing, { erasingAt: Date.now() }));
+    await runDue(t, NOW + HOUR);
+    expect(await records(t)).toHaveLength(1);
+    expect(await laneUntil(t)).toBeNull();
+  });
+});
+
 describe('what the lane email carries', () => {
   test('the first email of a window quotes its one ticket: topic, how it came, its excerpt', async () => {
     const t = await world();

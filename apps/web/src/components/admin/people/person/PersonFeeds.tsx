@@ -146,7 +146,8 @@ function flagLabel(flag: PersonRead['open']['flags'][number]): string | null {
 /**
  * Open flags on them or their content, and appeals for a viewer the read gives them to — drawn only
  * when something is open (or while flags on their content are still being prepared, which may hide
- * some). A flag names the body it is on; an appeal shows what the person wrote.
+ * some). A flag names the body it is on; an appeal shows what the person wrote, and says when it
+ * came by email.
  */
 export function OpenAbout({
   person,
@@ -227,8 +228,12 @@ export function OpenAbout({
                 </GoLink>
               }
             >
-              <b className="font-medium text-fg">Appeal</b> ·{' '}
-              {a.status === 'open' ? WORDS.appealWaiting : a.status.replace(/_/g, ' ')}
+              <b className="font-medium text-fg">Appeal</b>
+              {/* Emailed from the account's address, as the Appeals lane marks it. */}
+              {a.door === 'email' && (
+                <span data-slot="open-appeal-door"> · {WORDS.appealByEmail}</span>
+              )}{' '}
+              · {a.status === 'open' ? WORDS.appealWaiting : a.status.replace(/_/g, ' ')}
               {/* What they wrote is support's to read (D37): the read sends it only to a viewer who may. */}
               <TheirWords text={a.body} />
             </HistoryRow>

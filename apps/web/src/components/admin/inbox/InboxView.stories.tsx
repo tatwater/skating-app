@@ -12,6 +12,7 @@ import {
   ACCESS_ROW,
   ALL_OPEN_ROWS,
   ANSWERED_ROW,
+  BOUNCED_ROW,
   decidedItem,
   decidedRow,
   MATT,
@@ -242,6 +243,30 @@ export const SupportWaiting: Story = {
     await expect(thread(rows[0])?.querySelector('[data-slot="badge"]')).toBeNull();
     // Under the sub-line, never in place of it: the sender still says who sent it.
     await expect(slot(must(rows[0]), 'inbox-row-sub')).toHaveTextContent('sam@example.test');
+  },
+};
+
+/**
+ * A resolved ticket a bounce of staff's reply reopened: its row says "Our reply bounced · 2 h ago"
+ * (quiet ink) in place of "Replied", and the lane's waiting count doesn't count it.
+ */
+export const SupportBounced: Story = {
+  args: {
+    initialQuery: queryOf({ lane: 'support' }, true),
+    lanes: SUPPORT_LANES,
+    list: { status: 'done', rows: [BOUNCED_ROW, REPLIED_ROW], pending: false },
+    tail: null,
+  },
+  play: async ({ canvasElement }) => {
+    const rows = within(canvasElement).getAllByRole('option');
+    const thread = (r: HTMLElement | undefined) =>
+      must(must(r).querySelector<HTMLElement>('[data-slot="inbox-row-thread"]'));
+    await expect(thread(rows[0])).toHaveTextContent('Our reply bounced · 2 h ago');
+    await expect(thread(rows[0]).dataset.kind).toBe('bounced');
+    await expect(thread(rows[0])).not.toHaveTextContent('Replied');
+    // Quiet, as a reply is: nothing here waits on staff.
+    await expect(thread(rows[0]).className).not.toContain('text-warn');
+    await expect(thread(rows[1])).toHaveTextContent('Replied · 2 h ago');
   },
 };
 

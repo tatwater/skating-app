@@ -27,6 +27,7 @@ import {
   overlapChip,
   REASON_CHIP,
   REPLIED,
+  REPLY_BOUNCED,
   reportsChip,
   requestChip,
   SOMEONE,
@@ -83,10 +84,11 @@ export type RowView = {
   /**
    * An open ticket's second sub-line, in words, never a pill: the person answered since staff's
    * newest sent reply (`answer`, at the answer's arrival), or that reply is the last word
-   * (`replied`, when it was written). `null` for a ticket nobody has replied to, a decided row, and
+   * (`replied`, when it was written), or that reply bounced (`bounced`, when the bounce arrived — in
+   * the reply's place, never waiting). `null` for a ticket nobody has replied to, a decided row, and
    * every other kind. `at` is the instant, for the hover's clock in the viewer's zone.
    */
-  thread: { kind: 'answer' | 'replied'; text: string; at: number } | null;
+  thread: { kind: 'answer' | 'replied' | 'bounced'; text: string; at: number } | null;
 };
 
 const ACRE_SQM = 4046.8564224;
@@ -296,19 +298,22 @@ export const drawnOver = (name: string) => `User-drawn body over ${name}`;
 /**
  * An open ticket's second sub-line ({@link RowView.thread}): "New answer · 5 min ago" while the
  * person has answered since the newest sent reply, "Replied · 2 h ago" while that reply is the last
- * word, else nothing. The age is the list row's short one (`shortAge`), from the server's instant.
+ * word — "Our reply bounced · 2 h ago" in its place once a bounce of it came back — else nothing. The age is the list row's short one (`shortAge`), from the server's instant.
  */
 export function threadLine(row: InboxRowView, now: number): RowView['thread'] {
   if (row.kind !== 'ticket' || row.decided !== null) return null;
   // Read nullish: a backend a deploy behind serves neither.
   const answered = row.newAnswerAt ?? null;
   const replied = row.repliedAt ?? null;
-  const line = (kind: 'answer' | 'replied', at: number, word: string) => ({
+  const bounced = row.bouncedAt ?? null;
+  const line = (kind: 'answer' | 'replied' | 'bounced', at: number, word: string) => ({
     kind,
     at,
     text: `${word}${SEP}${agoShort(shortAge(now - at))}`,
   });
   if (answered !== null) return line('answer', answered, NEW_ANSWER);
+  // A bounce of that reply is said in its place: the reply didn't reach them.
+  if (bounced !== null) return line('bounced', bounced, REPLY_BOUNCED);
   if (replied !== null) return line('replied', replied, REPLIED);
   return null;
 }

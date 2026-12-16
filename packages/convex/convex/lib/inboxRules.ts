@@ -29,6 +29,7 @@ import {
   MERGE_SUGGEST_SHARE,
   mergedModeratorLists,
   type RequestKind,
+  SUPPORT_STAFF_REFUSAL_MESSAGES,
 } from '@skating/core';
 import { ConvexError } from 'convex/values';
 import type { MultiPolygon, Polygon } from 'geojson';
@@ -209,6 +210,8 @@ export function capabilitiesFor(
     case 'reopen':
     case 'deleteImage':
       return ['inbox.support'];
+    case 'erase':
+      return ['inbox.support', 'inbox.support.erase'];
   }
 }
 
@@ -339,8 +342,9 @@ export function verbsOf(
     case 'ticket': {
       const verbs: InboxVerb[] =
         item.status === 'decided' ? ['reopen'] : ['reply', 'note', 'resolve'];
-      // Deleting an image decides nothing, so it is drawn on a resolved ticket too.
-      return facts.keptImages === true ? [...verbs, 'deleteImage'] : verbs;
+      // Deleting an image decides nothing, so it is drawn on a resolved ticket too; so is Erase
+      // (`supportErase`), an admin's, which takes the whole conversation.
+      return [...verbs, ...(facts.keptImages === true ? ['deleteImage' as const] : []), 'erase'];
     }
   }
 }
@@ -387,7 +391,7 @@ const KIND_VERBS: Record<InboxItemKind, ReadonlySet<InboxVerb>> = {
   request: new Set(['approve', 'decline', 'sameAs', 'lookUpAgain']),
   place: new Set(['approve', 'decline', 'sameAs', 'lookUpAgain']),
   drawn: new Set(['approveDrawn', 'rejectDrawn', 'mergeDrawn']),
-  ticket: new Set(['reply', 'note', 'resolve', 'reopen', 'deleteImage']),
+  ticket: new Set(['reply', 'note', 'resolve', 'reopen', 'deleteImage', 'erase']),
 };
 
 /** What a verb outside an item's choices is told (a write that would act on the wrong kind of thing). */
@@ -501,10 +505,16 @@ export function whoRefusal(
 ): string | null {
   for (const cap of capabilitiesFor(verb, facts)) {
     const refused = capabilityRefusal(viewer, cap);
+    // Erase's own words for a staffer who isn't an admin: the write's coded refusal (`supportErase`).
+    if (refused !== null && cap === 'inbox.support.erase' && !hasCapability(viewer, cap)) {
+      return SUPPORT_STAFF_REFUSAL_MESSAGES.support_erase_admin_only;
+    }
     if (refused !== null) return refused;
   }
-  // A ticket's *Reopen* is for a decided one; deleting an emailed image decides nothing (B06-6).
-  const decidedOk = item.kind === 'ticket' && (verb === 'reopen' || verb === 'deleteImage');
+  // A ticket's *Reopen* is for a decided one; deleting an emailed image decides nothing (B06-6), and
+  // an Erase takes the conversation whatever its state.
+  const decidedOk =
+    item.kind === 'ticket' && (verb === 'reopen' || verb === 'deleteImage' || verb === 'erase');
   if (item.status === 'decided' && !decidedOk) return DECIDED_REFUSAL;
   if (item.status === 'open' && verb === 'reopen') return 'This ticket is still open.';
   if (filed) return OWN_FILING_REFUSAL;
@@ -560,6 +570,7 @@ export function preconditionRefusal(verb: InboxVerb, facts: InboxRuleFacts): str
     case 'resolve':
     case 'reopen':
     case 'deleteImage':
+    case 'erase':
       return facts.ownAddress ?? null;
     default:
       return null;

@@ -5016,6 +5016,19 @@ export default defineSchema({
     // once an answer was filed after the newest sent reply was written, which staff could not have
     // seen when they wrote it. No index on any of the three: read only on a row already read.
     lastReplyWrittenAt: v.optional(v.number()),
+    // When the newest bounce of one of our replies arrived (its ledger row's `receivedAt`, never
+    // moved back): written only by `supportInbound.file`. A bounce is never an answer, so the three
+    // above ignore it; the list row reads this to say the reply bounced (`lib/supportWaiting`).
+    // Absent: none. No index: read only on a row already read.
+    lastBounceAt: v.optional(v.number()),
+    // When an admin pressed Erase on it (B06, `supportErase`): its erase is running in passes. Gone
+    // from the Inbox (its item left in the press), from People's Appeals and a person's record; no
+    // staff write and no email reaches it (`lib/supportLookups.isErasing`), until the pass that
+    // deletes it. A press whose passes stopped part-way is finished by the daily support clear
+    // (`supportClear`, through `by_erasing_at`). The July clear marks a ticket the same way, at its
+    // run's clock, when a pass stops part-way through it (`lib/supportThread.markUnfinished`).
+    // Absent on every other ticket.
+    erasingAt: v.optional(v.number()),
   })
     .index('by_status', ['status'])
     // The People page's Appeals open lane: a status's account tickets only (`lib/peopleFigures`).
@@ -5030,7 +5043,14 @@ export default defineSchema({
     // `undefined`. Read only with `eq` on a concrete value, through `lib/supportLookups`
     // (`ticketByThreadToken`, `ticketsFromEmail`), never a bare range.
     .index('by_thread_token', ['threadToken'])
-    .index('by_from_email_created', ['fromEmail', 'createdAt']),
+    .index('by_from_email_created', ['fromEmail', 'createdAt'])
+    // The Appeals lane's emailed candidates (D438): a status's emailed tickets whose sender check
+    // passed. `origin` and `emailAuth` are optional, so this is not sparse either — read only with
+    // `eq` on all three, through `lib/supportLookups.emailedPassedByStatus`.
+    .index('by_status_origin_auth', ['status', 'origin', 'emailAuth'])
+    // The erases a press left part-way (B06): `erasingAt` is optional, so this is not sparse — read
+    // only with a lower bound (`gte(0)`) and an upper one (`supportClear`'s stray pass), never bare.
+    .index('by_erasing_at', ['erasingAt']),
 
   /**
    * **A staffer's note or email reply on a support ticket** (B01-5f, D284), **or an answer the person

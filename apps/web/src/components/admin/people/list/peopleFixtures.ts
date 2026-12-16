@@ -40,6 +40,7 @@ export function personRow(
     createdAt: at(1, 14),
     openFlags: { onUser: 0, onContent: 0 },
     appeals: 0,
+    appealsByEmail: 0,
     ...over,
   };
 }
@@ -90,6 +91,15 @@ export const PAT = personRow('pat', 'Pat Lacasse', 'mascoma_pat', {
   createdAt: at(2, 20),
   restrictions: ['hazards'],
   restrictedSince: at(10, 11),
+});
+
+/** Banned, with an appeal emailed from the account's address (D438): the Appeals lane's email door. */
+export const DANA = personRow('dana', 'Dana Roy', 'droy', {
+  status: 'banned',
+  statusSince: at(9, 30),
+  statusReason: 'Repeated false hazard reports',
+  appeals: 1,
+  appealsByEmail: 1,
 });
 
 /** A page of a list, done, with nothing short and nothing pending. */

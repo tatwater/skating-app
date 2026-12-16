@@ -1040,9 +1040,10 @@ What the plan does about it:
    (2026-12-14), amending D436's "never a ticket's text" — up to three tickets, the window's first
    by filing time and the rest as "And N more.", each with its topic, "from a signed-in member" or
    "by email" (lines that never carry a name or an address), and a quoted excerpt of at most 200
-   characters: the person's own words with links, addresses and numbers replaced, which may hold a
+   characters: the person's own words with web links, email addresses and numbers replaced, which may hold a
    name they wrote. **Safety tickets are mailed at once**, to every active moderator and admin as
-   well, under the "From @username" line it has always led with, with the same one-ticket excerpt.
+   well, under the "From {display name}" line it has always led with (corrected 2026-12-16: written
+   "From @username" before; the founder kept the display name, D441), with the same one-ticket excerpt.
    Fake "Test-" people are never mailed (D287); a person's emailed answers do not alert. The alert
    count is bounded by hours and staff, not by tickets, and the excerpts add no read and no email:
    they are cut from rows the email's mutation already holds.
@@ -1215,13 +1216,14 @@ address, a display name, a subject, their words, and whatever their mail program
 the support read can see it. Resend holds its own copy for 30 days.
 
 **A copy outside Gli (D441, 2026-12-14).** The Support lane's staff email and a safety ticket's
-email quote up to 200 characters of a ticket's words, links, addresses and phone numbers replaced,
+email quote up to 200 characters of a ticket's words, web links, email addresses and phone numbers replaced,
 into every staff member's mailbox (or the operator address). The lines we add carry no name and no
 address, but the excerpt is the person's own words and may hold a name they wrote; a safety email
 has always also led with its filer's username. That copy is outside Gli: the July erase, account deletion and
 an erase on request cannot reach it. The privacy notice (§10.4) and `docs/account-deletion.md`
-(§10.3) owe a line saying so, landing with the PR that carries the notice's final words; it is in
-the roadmap entry's Owed.
+(§10.3) say so since B06-7b. (As built, the safety email's line is "From" and the filer's display
+name, not their username; the notice says "your name". The founder kept the display name on
+2026-12-16, his answer to question F, and D441 is corrected to say so.)
 
 ### §10.2 — Retention (ruled 2026-12-14, §12.1)
 
@@ -1260,12 +1262,18 @@ the notice cannot.
   nothing erases no emailed ticket, and the account's tickets by Clerk subject still go. Each
   emailed ticket goes with its messages, its ledger rows and its Inbox item. The in-app notices go
   with the erase stage's drain of the account's `notifications`.)
-- **On request, with no account.** An admin-only *Erase this conversation* verb on the ticket:
-  deletes the ticket, its messages, its ledger rows and its Inbox item, audited without content.
-  Until it exists (the follow-up PR), the founder erases by hand in the Convex dashboard (in the
-  roadmap entry's Owed since the housekeeping PR). The verb will call the one shared erase of a
-  ticket (`lib/supportThread.eraseTicket`), which `packages/guards`' `ticketDeleters` holds every
-  ticket deleter to.
+- **On request, with no account** (D453, built in B06-7b, rebuilt to the founder's answer of
+  2026-12-16). An admin-only *Erase this conversation* verb on the Ticket handler: by default, the
+  conversation pressed alone; ticked for, and only on an emailed conversation whose sender check
+  passed, every conversation emailed from that address that existed at the press and the address's
+  ledger rows that never became a ticket (asked for anywhere else, refused, nothing erased). Each
+  goes whole through the one shared erase of a ticket (`lib/supportThread.eraseTicket`, which
+  `packages/guards`' `ticketDeleters` holds every ticket deleter to): its messages, their kept
+  images, its ledger rows and its Inbox item. An open conversation or an appeal the July clear keeps
+  can be erased only with the admin's confirmation, which the press checks again against what it
+  takes; the audit row records who and what, without content. It can't be undone. The by-hand erase in the Convex dashboard, owed until the verb
+  existed, is retired. What the build found is in §12.4, "What the housekeeping PR's second part
+  found".
 - **The ledger by address, at account deletion** (built in the housekeeping PR). Once the account's
   tickets are gone, the erase stage deletes the ledger's other rows from each of the account's
   addresses, ticket or none (`by_from_received`, `eq` on the address): mail set aside at the door,
@@ -1281,7 +1289,8 @@ the notice cannot.
   back" may be missing.)
 - `docs/account-deletion.md` gains the emailed-ticket paragraph under *Support tickets*, and (D441) a
   sentence that a staff alert may have quoted up to 200 characters of a ticket into staff mailboxes,
-  which the deletion does not reach.
+  which the deletion does not reach. (Both landed: the first in B06-4 and B06-7a, the second with the
+  admin erase, the kept images and the support rows of *Retention at a glance* in B06-7b.)
 
 ### §10.4 — The privacy notice: exact wording
 
@@ -1304,6 +1313,7 @@ sliced, now B06-6) amends it, and re-pins the notice's hash (§3.5, §15).
 
 *Editor's note (2026-12-14, B06-6's review):* the notice, and its hash, change once, in the phase's
 last PR (the housekeeping slice), and that wording is final before production receives any mail.
+(Landed in B06-7b; see "As landed" below.)
 Draft sentence, replacing "We don't keep email attachments." (amended 2026-12-14):
 
 > Images you attach to an email (photos and screenshots) are kept with your message, with the hidden
@@ -1328,7 +1338,7 @@ in bytes, and never a file, a storage id or an image's row id.
 
 *Editor's note (2026-12-14, D441):* the final notice also owes a sentence, in this list or under
 "Sharing with third parties", that staff are emailed a short excerpt of a new message (at most 200
-characters, links, addresses and phone numbers removed) and that the copy in their mailboxes isn't reached by the
+characters, web links, email addresses and phone numbers removed) and that the copy in their mailboxes isn't reached by the
 July clear-out or by deleting an account. The founder words it with the rest; it lands with the PR
 that carries the notice's final words.
 
@@ -1345,12 +1355,52 @@ that address for up to 30 days."
 `packages/core/src/legal/privacyNotice.ts` (`termsDocument.test.ts` prints both and holds the file
 to them). A change to the notice alone asks nobody to re-accept (the notice's own rule).
 
+**As landed (2026-12-16, B06-7b), dated 2026-12-16.** Every draft above landed, reworded where the
+code made a draft untrue, on the governor's recommended answers to the PR's question D; the founder
+changed one phrase on 2026-12-16 ("which way up it goes" became "its orientation") and reviews the
+words before production. `PRIVACY.md` is the text; what changed from the drafts:
+- *What an email stores:* besides the message, the address, the shown name and the subject, "the
+  technical details our mail system needs, like message ids and whether the sender check passed".
+- *What the app sends, by where it comes from:* every app message notes the platform (website, iPhone
+  or Android) and the app version; only the Feedback button on the website adds the page, the window
+  size and a recent error id (`supportContext`, `useFeedback`, the Settings form and the phone's
+  support screen).
+- *Images:* "kept with your message, with the hidden details your device adds, like where it was
+  taken, removed first. We keep the file's name, size, type and dimensions, the time the photo says it
+  was taken, and its orientation." Other attachments aren't kept, but their names, types and
+  sizes are noted, and the notice says so. The export sentence is bounded to an email the export
+  includes, since emailed conversations aren't in it.
+- *Who reads them:* moderators and admins, with the services that carry them named under Sharing
+  rather than denied.
+- *Appeals:* "If you've appealed a suspension or ban, from the app as an account question or by email
+  we can confirm came from the address on your account, that conversation is kept while the
+  suspension or ban is in place." That is `isAppeal`'s reach: an appeal filed under another topic,
+  from another address, or with a failed sender check is cleared with the rest.
+- *The July rule, plainly:* closed before June, erased at the start of July; closed later, kept until
+  the July after; open, kept while it's open; "(we count those dates in UTC)", and no times.
+- *Your address:* "including conversations you started or answered by email from the address on your
+  account". An answer emailed into someone else's conversation stays with that conversation (only its
+  ledger row goes), and the notice doesn't imply otherwise.
+- *On request, with no account:* "we'll erase the conversation, and, when we can confirm the email
+  came from that address, every conversation from it" (D453).
+- *Added:* the ledger's note of each email (the address and when, never what it says) for 30 days;
+  "for feedback, the size of your window" among the app's notes, which the Feedback button sends.
+- *The excerpt (D441):* its own item, *Copies in our team's mailboxes*, after *Messages to support*,
+  saying "may get", since a lane email quotes at most three tickets and an emailed answer alerts no
+  one; "web links, email addresses and phone numbers taken out", since a street address passes
+  through; and that a safety message from the app also gives the filer's name.
+- *Two practice sentences* ("We may reply to that address first to check it's yours"; "ask and we'll
+  send a copy") were the founder's promises to keep or cut; he kept both on 2026-12-16.
+- *Sharing:* "support email, both what you send to support@skate.report and our replies", and
+  Resend's 30-day copy.
+
 ---
 
 ## §11 — The decisions
 
 Minted in B06-1, 2026-12-14, as D428–D439 in `01-decisions.md`, D440 in B06-2, D441 the same
-day with the live fixes, and D449–D450 with B06-6's images. Each entry says which PR builds it, by the slicing it was written under;
+day with the live fixes, D449–D450 with B06-6's images, and D453–D455 with B06-7b (2026-12-16),
+where D434 and D441 are also amended. Each entry says which PR builds it, by the slicing it was written under;
 §15 is the slicing as built.
 
 1. **D428 — Support has three doors and one lane.** The app form, the Feedback button and email
@@ -1390,8 +1440,8 @@ day with the live fixes, and D449–D450 with B06-6's images. Each entry says wh
 14. **D441 — A staff alert quotes a short, cleaned excerpt of each ticket it names** (amends D436's
     "never a ticket's text"): up to three per lane email and one per safety email, each with its
     topic and "from a signed-in member" or "by email", lines that never carry a name or an address
-    (a safety email keeps its "From @username" line); the excerpt is `staffExcerpt`'s, the person's
-    own words at most 200 characters long with links, addresses and numbers replaced, so it may
+    (a safety email keeps its "From {display name}" line, corrected 2026-12-16); the excerpt is `staffExcerpt`'s, the person's
+    own words at most 200 characters long with web links, email addresses and numbers replaced, so it may
     hold a name they wrote; its cost is a copy in staff mailboxes that no erase reaches, which
     the notice and the deletion doc must say (§7, §10).
 15. **D449 — An emailed image is kept only as a copy core's cleaner rebuilt and a second, strict
@@ -1403,6 +1453,19 @@ day with the live fixes, and D449–D450 with B06-6's images. Each entry says wh
     for support, the caps and the 5 GiB ceiling, staff's delete, the export, erasure and the daily
     alerts, the early alerts at three-quarters, and the forged-sender trade-off, which the founder
     accepted on 2026-12-15.
+17. **D453 — An admin erases a support conversation for good, and, asked to, a confirmed sender's
+    whole address** (B06-7b, the founder's rule of 2026-12-16): admins only; one press takes the
+    conversation pressed; ticked for, and only on a passed sender check, every conversation from the
+    address that existed at the press and its ticketless ledger rows, refused anywhere else; an open
+    conversation or a kept appeal only with the admin's confirmation, which the press checks again;
+    the audit row says who and what; no undo; marked first, erased in passes, a stopped press
+    finished by the daily support clear; its limits.
+18. **D454 — A bounced reply says so on its row, and never counts as waiting** (B06-7b): "Our reply
+    bounced · 2 h ago" in place of "Replied"; it can't tell which reply bounced, and a ticket bounced
+    before the stamp has none.
+19. **D455 — One rule for an appeal, on every screen that shows one** (B06-7b): the Appeals lane, the
+    Overview, a person's record and the July hold read D438's definition, the lane and the record
+    through one seam; emailed appeals are listed and marked "By email".
 
 ---
 
@@ -2148,7 +2211,8 @@ real photo, the threshold is wrong for it.
 - **The last PR, with the founder: a bounce of our reply.** A bounce stamps the ticket item's
   activity, but it does not make the ticket read as waiting or give its row a line, so a bounced
   reply is only seen by opening the ticket. Whether it should count as waiting, or show its own row
-  line, is to be decided with the founder; no code for it in B06-5a.
+  line, is to be decided with the founder; no code for it in B06-5a. (Built in B06-7b on the
+  governor's recommended answer, D454: a row line, never waiting.)
 
 **What the first live delivery found, 2026-12-14.** The founder sent three emails from a Gmail
 account to `support+dev@skate.report`. All three were accepted, fetched once and filed within about
@@ -2493,6 +2557,159 @@ Found while the housekeeping PR was built, 2026-12-16:
   ticket's filing time, and `supportWaitingBackfill` files through the same refresh a live answer
   does; only the row's shown activity time can lag.
 
+**What the housekeeping PR's second part found, 2026-12-16 (B06-7b).** Built on the governor's
+recommended answers to the founder's questions A to E, each behind one seam so a different answer is
+a small edit. The founder answered on 2026-12-16: A, C and E as built; D's notice wordings with one
+phrase changed and both practice sentences kept; B rebuilt to his option (c) with an addition
+(below, "The erase, rebuilt"); F, the safety staff email keeps the filer's display name, as the code
+always had it (nothing built; D441 corrected, where it had said username); G, the CI's wall time,
+stops at about 9.7 minutes with no follow-up PR, and a faster harness for the Convex shard is
+optional and unscheduled; H, a legal hold on a support conversation, is decided and comes next as
+its own PR (below).
+
+**Coming next: a legal hold on a support conversation (the founder's answer to H, 2026-12-16).** Not
+built on this branch; its own PR, which takes the next free decision number. An admin can mark a
+support conversation as kept for a legal reason, with a note, audit-logged; the July clear skips it;
+*Erase this conversation* refuses it until an admin lifts the hold; and a held conversation survives
+the person's account deletion, with the privacy notice saying so.
+
+- *One appeal rule (D455).* `lib/supportAppeal.appealOf` is D438's definition, read at view time and
+  never stored. The Appeals lane reads each waiting status by each door to 50 (`by_status_category`
+  for `account`, and the new `by_status_origin_auth` for emailed tickets whose check passed), every
+  read weighed within what the lane's two reads were charged before email joined it. A person's record
+  had its own rule (every open `account` ticket, whatever the standing, and never an email); it now
+  reads its app tickets and the emailed tickets from the account's `emailKey`, to 50 each, through the
+  lane's seam, and marks the emailed ones "By email". An active person's account question is no longer
+  drawn as an appeal on their page; it is in the Support lane, where it always was, and nothing counted
+  it from the page.
+- *The July clear (D434, amended).* `supportClear`, daily at 06:35 UTC: one `.paginate()` an execution
+  over `by_status_resolved_at` (`eq` on `resolved`, both bounds on `resolvedAt`), 25 tickets a page,
+  at most 200 rows deleted a pass, inside the erase's read budget. It keeps every open ticket, every
+  held appeal (counted `held`, the cursor moving past a page of them), and everything resolved on or
+  after the cutoff. A ticket the budget ran out on is finished before the cursor moves. Proven on a
+  throwaway backend: 28 held appeals (a full page and three past it) before the worst ticket (50
+  replies and 50 answers at their caps, five kept images) and four more; five passes erased five and
+  held 28, leaving no message, ledger row or image of the five.
+- *The ruler.* The Retention ruler's row is "Resolved support tickets", gone for good at the season's
+  end; its help says open conversations are never touched and the clear also finishes a stopped erase.
+  "Tickets resolved before 1 June" is the wording that fits the phone, on the founder's list.
+- *The erase (D453).* `lib/supportErase.eraseSetOf` is the rule the confirm, the press and each pass
+  ask. The press marks up to 50 conversations `erasingAt` (its time) and leaves their Inbox items in
+  the same write; each pass marks the next 50 ahead of deleting at most 200 rows through
+  `eraseTicket`. A marked conversation refuses staff writes (coded `support_conversation_erasing`),
+  files mail aimed at it as mail to a gone conversation, is left out of the Appeals lane, a person's
+  record and the hourly email, and a reply still settling on it is failed as one whose ticket vanished
+  rather than sent. Proven at the worst address (60 conversations, the worst with 50 replies and 50
+  answers at their caps, 4,000 ticketless ledger rows, 457 messages, 8 images): two admins pressing
+  at once both landed, a third press on a marked one was refused as gone, and afterwards only the
+  other address's ticket and ledger row were left; the worst address took 34 chain passes. A failed
+  sender check's press took its one conversation of four.
+- *A stopped press is finished daily.* The clear's tick looks for a ticket still marked an hour after
+  its press and, if there is one, schedules a stray chain of its own, each page a nested transaction:
+  a page that throws is rolled back alone, the tick's run is marked failed with "Finishing an erase
+  that stopped part-way failed and was rolled back; the next run tries again: …", Health reads the
+  clear *retrying* (amber), and the July work goes on. Proven: a press stopped after one pass (29
+  deleted, 51 marked) was untouched within the hour and finished an hour on (51 in 10 passes); a
+  poisoned stray failed day 1 and day 2 beside a July ticket that went on day 1, and finished (2) on
+  day 3 once cured, Health back to ok.
+- *Three notes about a dead address chain.* Its unmarked tail stays as ordinary conversations (never
+  hidden, a new press takes them); its ticketless ledger rows are left to the 30-day purge; and the
+  address isn't recorded on the marks, so the daily finish takes the marked tickets only.
+- *Two ledger limits of an address press, by design.* An address's ledger rows that belong to someone
+  else's conversation, which survives the press (an answer from the address filed on another
+  person's ticket), stay until the 30-day purge. And a row received before the press but written
+  behind a pass's ledger cursor is left to the 30-day purge too: the same class of limit as mail that
+  arrives after the account erase's stage has run.
+- *The erase, rebuilt to the founder's rule (D453, 2026-12-16).* He chose one conversation a press
+  over the built whole-address press, and added: "erasing an open ticket or a held appeal... should
+  require additional confirmation from the staff member that it's intentional (and we should record
+  in the blame log who did it) but it should probably be possible". As built:
+  - `erase` takes `includeAddress`, `confirmOpen` and `confirmHeldAppeal`, all optional. With none,
+    the set is the conversation pressed. `includeAddress` on a ticket that isn't emailed with a passed
+    check is refused before any read (`support_erase_address_unconfirmed`); the set is then the
+    address's, exactly the built (b) set.
+  - Before marking anything, the press reads the set as the passes will (`pressCheckOf`: the one
+    pressed, and for the address at most 51 of its conversations through `ticketsFromEmail`, inside a
+    budget of 52 worst tickets) and asks each whether it is open and whether the July clear holds it
+    (`heldByTheClear`, which `supportClear` now asks too; the address's holders are read once, at most
+    two profiles, and an app ticket's filer, one). A condition without its flag refuses the whole press
+    (`support_erase_changed`), so a reopen or a suspension since the confirm is caught. If the read
+    came back full, both flags are required outright.
+  - Choices the rule didn't settle, each taken the safer way: the kept-appeal question is asked of an
+    open ticket too, not only a resolved one the clear would reach; a read that comes back with exactly
+    51 is treated as past the bound even if nothing lies beyond it; a ticket an earlier press is
+    already erasing counts toward neither condition (it goes either way); and the kit's armed action
+    disarms when the address box changes, so a second press never erases more than the first was shown.
+  - The audit row's metadata: `scope` (`one` or `address`), `conversations`, `capped`, `pressedOpen`,
+    `pressedHeldAppeal`, and for the address `othersOpen` and `othersHeldAppeals`, or
+    `othersBeyondBound`. History, a person's feed and the Overview say it in words
+    (`shell/actionLabels.eraseWords`); a row from before reads as the plain verb.
+  - An address press that read the whole address (`withinBound`: 50 or fewer conversations, the
+    pressed one included) carries `markedOnly`: its passes take only marked conversations, read by
+    the press's millisecond (`by_erasing_at`), and mark nothing more. That read isn't filtered by
+    address, so it also takes a ticket marked in the same millisecond by another press or by the
+    July clear part-way through it, which is harmless: only an erase writes `erasingAt`, so each such
+    ticket is already being erased, and the end state comes out exact (a ticket two erases share is
+    counted by the one that deletes it). So mail whose filing began before the press but committed
+    after it, without touching anything the press wrote, survives with its ledger rows rather than
+    going unchecked (found by the independent review). Past the bound, the passes take the tail as
+    before. The daily stray chain is unchanged.
+  - Proven on a throwaway local backend, read whole: 40 conversations from one address whose check
+    passed (20 open, 20 resolved, its one account banned, so all 40 kept appeals), 4,000 of its
+    ledger rows (480 threaded, 3,520 ticketless), and another person's ticket and row. The scope read
+    39 others, not capped, 20 open, 39 kept; the address with only one yes was refused, nothing
+    marked; with both, 40 conversations. Late mail (an open ticket dated a millisecond before the
+    press, with its own row) was filed between passes, once with 19 conversations still marked and
+    once in the ticketless-row stretch: each time the chain drained in 30 passes (3.0 s and 3.8 s),
+    nothing failed, nothing stayed marked, the 40 and all 3,520 ticketless rows went, and the late
+    ticket, its row and the other person's stayed. The late one, Erased alone, needed both yeses (it
+    is a kept appeal too) and went. The same press with its chain dead after one pass (152 deleted,
+    30 left marked) was left alone within the hour and finished an hour on, 30 in three stray passes;
+    its 3,520 ticketless rows stay for the 30-day purge.
+  - The confirm (`TicketErase`): title and body as before; an unticked box to add the address's
+    others, with a sub-line when some are open or kept; a required box for each condition in what is
+    selected; the action off until each is ticked. Changing the address box unticks every yes, so a
+    yes for one conversation never carries to the others (found by the independent review).
+  - Proven on a throwaway local backend at the worst address (60 conversations, the worst at its caps,
+    4,004 of the address's ledger rows, its one account banned so every conversation was open and a
+    kept appeal, plus another address's ticket and row): pressed with no yes, with the open yes only,
+    and for the address with the open yes only, each was refused and nothing was marked; with both,
+    one press took the worst alone (60 tickets and 4,002 rows left, the address's others untouched);
+    then the address with both yeses from another of its conversations took the rest (50+ said), and
+    only the other address's ticket and row were left.
+- *The bounce line (D454).* `fileOnTicket` stamps `lastBounceAt` when a bounce of our reply is filed;
+  `lib/supportWaiting.bouncedAt` reads it against the newest sent reply, and the row says "Our reply
+  bounced · 2 h ago". It never waits. It can't tell which reply bounced, and a legacy bounce has no
+  stamp.
+- *A conversation the July clear only partly erased is marked (D434, found by Greptile on #264).* A
+  conversation too large for one pass had some messages deleted and was left unmarked until the
+  next pass; an answer or a bounce by its token or chain could join it in between, a person's
+  answer reopened it, and the next pass, which reads only resolved tickets, never came back: a live
+  conversation with the start of its history gone. Now the pass that stops part-way through one
+  marks it in the same transaction (`lib/supportThread.markUnfinished`: `erasingAt` at the run's
+  clock, its Inbox item left), so mail aimed at it opens a new conversation, nothing holds it as an
+  appeal, no staff write or Erase reaches it, and the next pass (or, if the chain dies, the next
+  day's run, or the stray finish after its hour) finishes it, counted once as erased. One ticket
+  write and one Inbox leave on a pass that stops mid-conversation. Account deletion's stage has the
+  same partial state but not the harm: its doors read a person's tickets whatever their status, so
+  the next pass takes the reopened ticket and what joined it; and an admin's Erase marks before it
+  deletes. The admin Erase's dead-chain test had aimed its mail at a malformed token, which the
+  inbound path rejects before any lookup; it now uses a well-formed one. Re-proven on a throwaway
+  local backend (28 held appeals, then the worst ticket, then four more): five passes as before,
+  five erased and 28 held, the worst marked from the pass that started it to the one that deleted
+  it, nothing failed and nothing left marked.
+- *A resolved ticket is always stamped.* A guard (`ticketResolvedStamp`) holds every write of a
+  resolved support ticket to stamping `resolvedAt` in the same write, since the clear reads nothing
+  else; a behavioral test resolves a ticket every way the code can.
+- *The schema, all additive, no backfill:* `supportTickets.lastBounceAt` and `erasingAt` (optional),
+  and the indexes `by_status_origin_auth` and `by_erasing_at` (read with both bounds, never bare).
+- *The review rounds.* Two must-fixes: a press whose chain stopped left its conversations hidden for
+  good (now finished daily, in a chain that can't sink the July work), and an unconfirmed sender's
+  press reached the whole address (now that conversation alone, said in the confirm). Should-fixes:
+  mail and staff writes on a marked conversation, the press taking only what existed at it, a second
+  press refused, a settling reply never sent, the hourly email skipping a marked conversation, an
+  address press leaving another conversation's ledger rows alone, and the resolved stamp guarded.
+
 ---
 
 ## §13 — Draft roadmap entry
@@ -2563,7 +2780,10 @@ functions. Target is 100%; the only lines proposed as not worth a test are the r
 - Replies: an emailed ticket's reply goes to `fromEmail`; with the inbound variable set the reply-to
   is the tagged address and the footer is the new one; unset, both are today's.
 - Erasure: account deletion removes emailed tickets from the account's address; the erase verb
-  removes ticket, messages, ledger rows and item and leaves an audit row with no address; the
+  removes ticket, messages, ledger rows and item and leaves an audit row with no address; it takes
+  the conversation pressed unless the address is asked for on a confirmed sender, refuses the
+  address anywhere else, and refuses an open conversation or a kept appeal it wasn't told yes to,
+  a reopen or a suspension since the confirm included; the
   July erase takes a resolved ticket quiet since before 1 June and leaves an open one, and one
   active on or after 1 June, in bounded batches; a held appeal (§10.2) is left, and goes the July
   after the ban or suspension lifts.
@@ -2636,14 +2856,22 @@ lines call B06-3 (images) is now B06-6, and B06-4 (housekeeping) is now B06-7.
   the word the read cut dropped; one shared erase of a ticket, guarded; the ledger's rows by address
   at account deletion, and what a row holds and the limits that remain in
   `docs/account-deletion.md`; `itemOfRef`'s prefix lookup; #259's small console fixes, and the image
-  tiles' focus and live region from review; comment and doc corrections. **7b**, built on the
-  founder's answers: the July erase, the admin's erase verb, the Appeals lane's emailed rows, the
-  bounce's row, and the privacy notice. **7c**, the narrow of `supportEmailReceived`, on its own.
+  tiles' focus and live region from review; comment and doc corrections (PR #263). **7b**, built on
+  the governor's recommended answers to the founder's questions A to E, which he confirmed on
+  2026-12-16 except B, where he chose one conversation a press with the address opt-in and an open
+  conversation or kept appeal erased only on a confirmation (D453):
+  one appeal rule on the lane, the record and the hold (D455); the July clear (D434); the admin's erase
+  and the daily finish of a stopped one (D453); the bounce's row (D454); and the privacy notice's
+  support paragraphs, re-pinned (§10.4). **7c**, the narrow of `supportEmailReceived`, on its own,
+  closes the phase. A legal hold on a support conversation, decided by the founder on 2026-12-16, is
+  its own PR after 7b (§12.4, "Coming next").
 
 **The smallest cut that is safe to launch on:** B06-1 to B06-5. Together they are the whole brief.
 Images and housekeeping can follow launch: until images land every attachment is listed and none
 kept, nothing reaches the July erase before 1 July 2027, and an erasure request can be done by hand
-until the verb exists; both are written into the roadmap entry's Owed when B06-5 merges.
+until the verb exists; both are written into the roadmap entry's Owed when B06-5 merges. (As built,
+images landed in B06-6 and the verb in B06-7b, so neither is owed; the notice is the one thing that
+must be final before production receives mail.)
 
 **If two weeks gets tight,** the order to shed is: the chain match (§5.2 step 2) first, then the
 folded quotes, then the hourly alert (Resend is on Pro, so there is no daily cap for it to guard).

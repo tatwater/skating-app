@@ -488,6 +488,11 @@ export type TicketLevers = {
   reopen: boolean;
   /** A kept image's *Delete* (`support.deleteImage`): drawn beside each image only where allowed. */
   deleteImage: boolean;
+  /**
+   * *Erase this conversation* (`supportErase.erase`): an admin's. Its refusal to anyone else is never
+   * said in place — the lever is simply not theirs — so it is not among `refusals`.
+   */
+  erase: boolean;
   /** The refusals to say, each once. */
   refusals: string[];
 };
@@ -503,6 +508,7 @@ export function leversOf(item: Pick<TicketItem, 'can'>): TicketLevers {
     resolve: can.resolve === null,
     reopen: can.reopen === null,
     deleteImage: can.deleteImage === null,
+    erase: can.erase === null,
     refusals: [...new Set(refusals)],
   };
 }

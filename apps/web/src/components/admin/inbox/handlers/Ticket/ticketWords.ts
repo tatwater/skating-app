@@ -152,6 +152,57 @@ export const TICKET_WORDS = {
   deleteImageConfirm: 'Delete',
   /** Coined: what a refused delete's toast says was not done. */
   theImageDelete: 'Deleting the image',
+
+  // ── Erase (an admin's, when the person asks) ─────────────────────────────────────────────────
+  /** Drafts for the founder's pass. The lever, at the side's foot, drawn only to an admin. */
+  erase: 'Erase this conversation',
+  /**
+   * The confirm's title: one conversation, or every one from the address — "50+" when the count
+   * stopped at its bound, never passed off as a total.
+   */
+  eraseTitle: (conversations: number, capped: boolean) =>
+    conversations <= 1 && !capped
+      ? 'Erase this conversation for good?'
+      : `Erase all ${countOf(conversations, capped)} conversations from this address for good?`,
+  /** The confirm's body, singular or plural as its title is. */
+  eraseBody: (conversations: number, capped: boolean) =>
+    `Every message on ${conversations <= 1 && !capped ? 'it' : 'them'} goes, our replies and any kept images too. This can’t be undone. Do this when the person asks.`,
+  /**
+   * The confirm's added line when an emailed ticket's sender check didn't pass and its address has
+   * sent others: why they aren't offered.
+   */
+  eraseUnconfirmed:
+    'We couldn’t confirm who sent this, so only this conversation can go, not the others from this address.',
+  /** The box that adds the address's other conversations: unticked until the admin ticks it. */
+  eraseAlsoAddress: (others: number, capped: boolean) =>
+    `Also erase the ${countOf(others, capped)} other ${others === 1 && !capped ? 'conversation' : 'conversations'} from this address`,
+  /** Its sub-line, when some of those are open or appeals being kept (of those read). */
+  eraseOthersHold: (open: number, held: number, capped: boolean) =>
+    [
+      open > 0 ? `${open} ${open === 1 ? 'is' : 'are'} still open.` : null,
+      held > 0 ? `${held} ${held === 1 ? 'is an appeal' : 'are appeals'} we’re keeping.` : null,
+      capped ? 'Past the first 50 we haven’t checked, so you’ll confirm both below.' : null,
+    ]
+      .filter((part) => part !== null)
+      .join(' '),
+  /** A required box: something in what's selected is still open. */
+  eraseConfirmOpen: (many: boolean) =>
+    many
+      ? 'Some of these conversations may still be open. Erase them anyway.'
+      : 'This conversation is still open. Erase it anyway.',
+  /** A required box: something in what's selected is an appeal the July clear-out keeps. */
+  eraseConfirmHeld: (many: boolean) =>
+    many
+      ? 'Some of these may be appeals we’re keeping while a suspension or ban is in place. Erase them anyway.'
+      : 'This is an appeal we’re keeping while the suspension or ban is in place. Erase it anyway.',
+  eraseConfirm: 'Erase',
+  /** The done toast, from the count the press answered with. */
+  erased: (conversations: number, capped: boolean) =>
+    conversations <= 1 && !capped
+      ? 'Conversation erased.'
+      : `${countOf(conversations, capped)} conversations erased.`,
+  /** Coined: what a refused erase's toast says was not done. */
+  theErase: 'Erasing the conversation',
   /** The plan's: a reply of ours that bounced back. */
   bounced: 'The reply to this address bounced.',
   /** Coined: an out-of-office or other auto-reply. */

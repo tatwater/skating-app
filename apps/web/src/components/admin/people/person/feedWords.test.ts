@@ -79,6 +79,18 @@ describe('a feed row in words', () => {
     expect(
       rowSentence(rowOf({ action: 'ban', undoesActionId: 'a0' as Id<'moderationActions'> }), NOW),
     ).toBe('Banned Rob Tremblay · an undo');
+    // An Erase says what it took, read from its row.
+    expect(
+      rowSentence(
+        rowOf({
+          action: 'erase_support_conversation',
+          targetType: 'supportTicket',
+          targetLabel: 'Rob’s question',
+          metadata: { scope: 'one', conversations: 1, pressedOpen: false, pressedHeldAppeal: true },
+        }),
+        NOW,
+      ),
+    ).toBe('Erased an appeal that was being kept · Rob’s question');
   });
 
   it('keeps a typed reason and leaves out a give-back’s default', () => {
