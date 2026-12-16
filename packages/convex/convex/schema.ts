@@ -5921,7 +5921,7 @@ export default defineSchema({
 
   /**
    * **A lot's link a staffer took off, which the import leaves off** (B01, the founder 2026-12-16,
-   * D456). One row per lot and body, or lot and put-in: written when a staffer removes the link (the
+   * D457). One row per lot and body, or lot and put-in: written when a staffer removes the link (the
    * lot card's *Serves*, a put-in unlinked or moved to another lot), deleted when a staffer links them
    * again — the removal's undo included. The parking and put-in imports ask it before they re-create
    * a guessed link (`accessPoints.ts`, `linkParkingToBody` and `matchAndImportPutIns`), one indexed

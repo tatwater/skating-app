@@ -14293,8 +14293,8 @@ Row ids: `Bo` is Bodies, `Pe` is People, `Sh` is shared or engine.
 | Bo41 | The rack's *Bathy* switch was disabled on every body: nothing in any scene belonged to the layer | `map/bathyContours.ts`, `glLayers.ts`, kit `switch.tsx` | done in #213: the Bathy layer draws the body's contour lines | missing planned | M | — |
 | Bo42 | `bathymetryCoverage` withheld *Bathy* from the 36 contoured lakes the corpus holds from NHD: the rows match the current archive's 2,287 lakes, but the loader filed every one under `osm` (§5.4 *What Bo42 found*) | `scripts/bathymetry` `coverage`, `contourCoverage.ts`, `lib/contourCoverage.ts` | in PR #218 (D371); the dev run waits on the founder’s go, after the deploy · on the prod cutover list (`docs/deployment-and-release.md`, *Prod cutover — outstanding*, 2026-12-10) | ops-or-data | S | The coverage run on dev (the bathymetry README's *Coverage* runbook) |
 | Bo43 | A click on a mark on the console map lights its item only on Access (a lot opens its card); every other tab's marks answer hover alone, where the boards light the mark's row on a click on every tab | `map/BodyMapPane.tsx` `picks`; `frame/BodyConsoleRoute.tsx` (passes picks on Access only) | open: later (the founder, 2026-12-12) | missing | S | A `picks` per tab (put-ins, hazards, names, landmarks) wired to each tab's lit row |
-| Bo44 | A body's History holds no hazard, pattern, Report, post, comment, photo or access-alert row: `bodiesOfTarget` links none of them, so *Hazards* isn't offered on a body and *The record* and *Access* hold only what is linked | `lib/auditLinks.ts` `bodiesOfTarget`; core `historyFilter.ts` `BODY_HISTORY_OFFERED` | open: yes, as a follow-up (the founder, 2026-12-16, D456) | missing | M | Link writes for those targets, a backfill over the audit log, then *Hazards* offered again (one line in `BODY_HISTORY_OFFERED`) |
-| Bo45 | The Hazards tab doesn't show staff the pins taken down | Body console Hazards tab | open: yes, as a follow-up (the founder, 2026-12-16, D456) | missing | S | The taken-down pins, read for staff, drawn as the tab's removed rows |
+| Bo44 | A body's History holds no hazard, pattern, Report, post, comment, photo or access-alert row: `bodiesOfTarget` links none of them, so *Hazards* isn't offered on a body and *The record* and *Access* hold only what is linked | `lib/auditLinks.ts` `bodiesOfTarget`; core `historyFilter.ts` `BODY_HISTORY_OFFERED` | open: yes, as a follow-up (the founder, 2026-12-16, D457) | missing | M | Link writes for those targets, a backfill over the audit log, then *Hazards* offered again (one line in `BODY_HISTORY_OFFERED`) |
+| Bo45 | The Hazards tab doesn't show staff the pins taken down | Body console Hazards tab | open: yes, as a follow-up (the founder, 2026-12-16, D457) | missing | S | The taken-down pins, read for staff, drawn as the tab's removed rows |
 | Bo46 | A body's History made of audit rows near a document's weight (~1 MB) fails to load past about nine rows a page: each row is read for the page and again for its undo state (measured on a throwaway local backend, 2026-12-12) | `bodyConsole.ts` `historyPage`; `lib/undo.ts` `undoStates` | open | performance | M | Size the page by the rows' real weight, or read each row once for both; not designed, and not checked against dev's data |
 
 #### The People rows
@@ -31573,7 +31573,7 @@ and re-ran at 100, then 45 and 30 (4.5 MB and 3.0 MB). Without the guard that pa
 - **Smaller:** *Who* says capped only past 24 names, not at exactly 24; *Pin a town* finds
   *north hero* (each word capitalized, as names are stored, besides the first letter alone).
 
-**The founder's rulings (2026-12-16, D456).**
+**The founder's rulings (2026-12-16, D457).**
 
 - **Yes, as a follow-up:** a body's History should hold its hazard, Report and access-alert rows
   (Bo44): new link writes in `bodiesOfTarget` plus a backfill. *Hazards* stays hidden on a body until

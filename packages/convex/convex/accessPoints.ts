@@ -169,7 +169,7 @@ async function isModeratorSuppressed(
 export type LotLinkTarget = { waterBodyId: Id<'waterBodies'> } | { putInId: Id<'putIns'> };
 
 /**
- * The hold on a lot's link a staffer took off (`lotLinkHolds`, D456), or `null` — one indexed point
+ * The hold on a lot's link a staffer took off (`lotLinkHolds`, D457), or `null` — one indexed point
  * read. The imports ask it before re-creating a guessed link; a staffer's link clears it.
  */
 export async function lotLinkHold(
