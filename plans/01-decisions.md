@@ -12572,11 +12572,16 @@ sooner"). It replaces the by-hand erase in the Convex dashboard.
   - **Only what existed at the press.** A ticket created after it, or a ledger row received after
     it, is never touched; a new email from the address opens an ordinary conversation. A ledger row
     that belongs to a conversation outside the set (an answer from the address on someone else's
-    ticket) stays with that conversation. When the press read the whole address (51 or fewer), it
-    checked and marked every conversation it takes, and its passes take only those: mail whose
-    filing began before the press and landed after it, dated at or before the press, was never
-    checked, so it stays an ordinary conversation with its ledger rows. Past the bound, both yeses
-    were given outright and the passes take the address's tail as they find it.
+    ticket) stays with that conversation. When the press read the whole address (50 or fewer
+    conversations, the pressed one included; a read that comes back with 51 counts as past the
+    bound), it checked and marked every conversation it takes, and its passes take only marked
+    ones: mail whose filing began before the press and landed after it, dated at or before the
+    press, was never checked, so it stays an ordinary conversation with its ledger rows. The passes
+    find them by the press's millisecond (`by_erasing_at`), not by address, so they also take any
+    ticket another press marked in that same millisecond. That's harmless: only an Erase press
+    writes `erasingAt`, each such ticket was checked by its own press, and the end state and counts
+    come out exact. Past the bound, both yeses were given outright and the passes take the
+    address's tail as they find it.
 - **An open conversation, or an appeal the July clear keeps, can be erased, but only on purpose.**
   The July rule's "never an open ticket" and its appeal hold (D434) are about the clock, not about a
   person asking, so the founder kept both erasable, with a confirmation from the admin that it's
@@ -12623,6 +12628,9 @@ sooner"). It replaces the by-hand erase in the Convex dashboard.
   Inbox; a new press takes them. The daily finish takes only what was marked: the address itself
   isn't recorded on the tickets.
 - **A dead chain's ticketless ledger rows** are left to the ledger's own 30-day purge.
+- **A conversation an earlier press already marked** is left to that press's chain or the daily
+  finish, but an address press may take its ledger rows first, so for up to a day a hidden, marked
+  conversation can exist with its email records gone.
 - **Two ledger rows of an address are left to the purge by design:** one that belongs to someone
   else's conversation, which survives the press, and one received before the press but written
   behind a pass's ledger cursor (the same class of limit as mail arriving after the account erase's
