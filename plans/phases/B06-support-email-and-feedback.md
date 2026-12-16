@@ -2722,7 +2722,10 @@ since the legal hold above comes after it.
 - *The precondition.* A deployment refuses the narrowed schema while any profile lacks the key, so
   each deployment's `supportAccountBackfill:countUnfinished` reads `unfinished: 0`, on the build it
   already runs, before this one deploys there. Production has never been initialized and starts
-  empty with the key required, so only dev needs it. Proven on a throwaway anonymous local backend:
+  empty with the key required, so only dev needs it, and dev met it on 2026-12-16: on `a154e2b5b`,
+  its `countUnfinished` read `scanned: 23, unfinished: 0, tooLarge: 0` with no backfill chain running
+  (and `supportWaitingBackfill:countUnfinished` read `unfinished: 0, countDrift: 0`). Proven on a
+  throwaway anonymous local backend:
   main's schema pushed, three profiles imported (two without the toggle), the narrowed push refused
   with "Object is missing the required field `supportEmailReceived`" at `.notificationPrefs`; main's
   backfill then filled two toggles and keyed two addresses, `countUnfinished` read 0, and the
