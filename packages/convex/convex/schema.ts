@@ -5016,6 +5016,11 @@ export default defineSchema({
     // once an answer was filed after the newest sent reply was written, which staff could not have
     // seen when they wrote it. No index on any of the three: read only on a row already read.
     lastReplyWrittenAt: v.optional(v.number()),
+    // When the newest bounce of one of our replies arrived (its ledger row's `receivedAt`, never
+    // moved back): written only by `supportInbound.file`. A bounce is never an answer, so the three
+    // above ignore it; the list row reads this to say the reply bounced (`lib/supportWaiting`).
+    // Absent: none. No index: read only on a row already read.
+    lastBounceAt: v.optional(v.number()),
     // An admin pressed Erase on it (B06, `supportErase`): its erase is running in passes. Gone from
     // the Inbox (its item left in the press), from People's Appeals and a person's record, and no
     // write reaches it, until the pass that deletes it. Absent on every other ticket. No index:

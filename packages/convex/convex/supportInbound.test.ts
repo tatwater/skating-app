@@ -46,7 +46,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { api, internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
 import { RESEND_PROVIDER } from './lib/apiMeter';
-import { touchTicketItem } from './lib/inboxItems';
+import { readCount, SUPPORT_WAITING_KEY, touchTicketItem } from './lib/inboxItems';
 import { profileEmailFields } from './lib/profileEmail';
 import {
   arrivedBefore,
@@ -2981,6 +2981,45 @@ describe('a person’s answer stamps its ticket’s Inbox item', () => {
     later();
     const second = await email(t, { to: toToken(token) }, { text: 'Still blank' });
     expect(await rowOf()).toEqual({ newAnswerAt: second.receivedAt, repliedAt: null });
+  });
+
+  test('a bounce that reopens a resolved ticket is said on its row in place of the reply, and it waits on no one', async () => {
+    vi.stubEnv('SUPPORT_FROM_EMAIL', 'Gli Support <support@skate.report>');
+    const t = await world();
+    const { ticket, token } = await opened(t);
+    const rowOf = async () => {
+      const page = await admin(t).query(api.inbox.listPage, { lane: 'support' });
+      const row = page.rows.find((r) => r.kind === 'ticket' && r.itemId === item._id);
+      if (row?.kind !== 'ticket') throw new Error('no ticket row');
+      return { newAnswerAt: row.newAnswerAt, repliedAt: row.repliedAt, bouncedAt: row.bouncedAt };
+    };
+    const item = await itemOf(t, ticket._id);
+    later();
+    const reply = await sentReply(t, ticket._id);
+    later();
+    await admin(t).mutation(api.support.resolve, { ticketId: ticket._id });
+    const waiting = await t.run((ctx) => readCount(ctx, SUPPORT_WAITING_KEY));
+    later();
+    const bounce = await email(t, { to: toToken(token) }, BOUNCE);
+    expect((await ticketOf(t, ticket._id)).status).toBe('open');
+    expect((await ticketOf(t, ticket._id)).lastBounceAt).toBe(bounce.receivedAt);
+    expect(await rowOf()).toEqual({
+      newAnswerAt: null,
+      repliedAt: reply.createdAt,
+      bouncedAt: bounce.receivedAt,
+    });
+    // Reopened, and still waiting on no one: the count didn't move.
+    expect(await t.run((ctx) => readCount(ctx, SUPPORT_WAITING_KEY))).toBe(waiting);
+    expect((await itemOf(t, ticket._id)).waiting).toBeUndefined();
+    // A person's answer after it: the answer is the last word.
+    later();
+    const answer = await email(t, { to: toToken(token) }, { text: 'Try my other address' });
+    expect(await rowOf()).toEqual({
+      newAnswerAt: answer.receivedAt,
+      repliedAt: null,
+      bouncedAt: null,
+    });
+    expect(await t.run((ctx) => readCount(ctx, SUPPORT_WAITING_KEY))).toBe(waiting + 1);
   });
 
   test('the stamp only ever moves forward, and a ticket with no item yet is left for its refresh', async () => {

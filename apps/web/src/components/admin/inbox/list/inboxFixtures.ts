@@ -267,6 +267,7 @@ export const TICKET_ROW: InboxRowView = {
   email: null,
   newAnswerAt: null,
   repliedAt: null,
+  bouncedAt: null,
 } as InboxRowView;
 
 /** A Feedback ticket's row: the Support lane's Feedback tab, from the skater app's dialog. */
@@ -280,6 +281,7 @@ export const FEEDBACK_ROW: InboxRowView = {
   email: null,
   newAnswerAt: null,
   repliedAt: null,
+  bouncedAt: null,
 } as InboxRowView;
 
 /** A sender's address whose local part is 64 characters, the most an address allows. */
@@ -303,6 +305,7 @@ export const EMAILED_ROW: InboxRowView = {
   },
   newAnswerAt: null,
   repliedAt: null,
+  bouncedAt: null,
 } as InboxRowView;
 
 /**
@@ -322,6 +325,7 @@ export const ANSWERED_ROW: InboxRowView = {
   },
   newAnswerAt: NOW - 5 * 60_000,
   repliedAt: null,
+  bouncedAt: null,
 } as InboxRowView;
 export const REPLIED_ROW: InboxRowView = {
   ...base('ticket6', 'support', 'bug', 1.5 * D),
@@ -333,6 +337,18 @@ export const REPLIED_ROW: InboxRowView = {
   email: null,
   newAnswerAt: null,
   repliedAt: NOW - 2 * H,
+  bouncedAt: null,
+} as InboxRowView;
+
+/**
+ * A resolved ticket a bounce of staff's reply reopened, two hours on: the bounce is said in the
+ * reply's place, and the row waits on no one.
+ */
+export const BOUNCED_ROW: InboxRowView = {
+  ...REPLIED_ROW,
+  itemId: id('itticket7') as InboxRowView['itemId'],
+  repliedAt: NOW - 26 * H,
+  bouncedAt: NOW - 2 * H,
 } as InboxRowView;
 
 /** An emailed row whose name imitates the console's own words. */

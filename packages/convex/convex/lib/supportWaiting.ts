@@ -66,6 +66,28 @@ export function repliedAt(t: Omit<WaitingFields, 'status'>): number | null {
   return written === undefined || answeredBack(t) ? null : written;
 }
 
+/**
+ * **When our newest reply bounced**, while that bounce is the last word: the bounce's arrival
+ * (`lastBounceAt`) when it came after the newest sent reply was written and no answer has been filed
+ * since that reply; `null` otherwise. The list row says it in place of "Replied". It never makes the
+ * ticket wait (a bounce is no answer: {@link waitsOnStaff} doesn't read it).
+ */
+export function bouncedAt(
+  t: Omit<WaitingFields, 'status'> & Pick<Doc<'supportTickets'>, 'lastBounceAt'>,
+): number | null {
+  const replied = repliedAt(t);
+  const bounced = t.lastBounceAt;
+  return replied !== null && bounced !== undefined && bounced > replied ? bounced : null;
+}
+
+/** A bounce filed: the stamp, kept at its newest. */
+export function bounceStamp(
+  t: Pick<Doc<'supportTickets'>, 'lastBounceAt'>,
+  arrivedAt: number,
+): { lastBounceAt: number } {
+  return { lastBounceAt: Math.max(t.lastBounceAt ?? arrivedAt, arrivedAt) };
+}
+
 /** A person's answer filed: the two answer stamps, each kept at its newest. */
 export function answerStamps(
   t: Pick<WaitingFields, 'lastInboundAt' | 'lastInboundFiledAt'>,

@@ -270,5 +270,6 @@ export function ticketRowOf(item: TicketItem, snippet: string): InboxRowView {
     // Read nullish: a backend a deploy behind serves neither.
     newAnswerAt: item.ticket.newAnswerAt ?? null,
     repliedAt: item.ticket.repliedAt ?? null,
+    bouncedAt: null,
   } as InboxRowView;
 }

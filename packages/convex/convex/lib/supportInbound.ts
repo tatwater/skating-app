@@ -94,7 +94,7 @@ import {
   inboundWithTokenSince,
   ticketByThreadToken,
 } from './supportLookups';
-import { answerStamps } from './supportWaiting';
+import { answerStamps, bounceStamp } from './supportWaiting';
 import { reopenTicketImpl } from './supportWrites';
 import { droppedAttachment, literals } from './validators';
 
@@ -978,6 +978,8 @@ async function joinTicket(
     ...(answer
       ? answerStamps(ticket, { arrivedAt: row.receivedAt, filedAt: f.message.createdAt })
       : {}),
+    // A bounce of our reply: when it arrived, for the list row's "Our reply bounced" (never a wait).
+    ...(f.cls === 'bounce' ? bounceStamp(ticket, row.receivedAt) : {}),
   });
   // A person's answer or a bounce reopens a resolved ticket; an auto-reply never does. The reopen is
   // the one write here with an audit row, and it has no actor (plan §9.2).

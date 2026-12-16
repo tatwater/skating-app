@@ -1016,6 +1016,11 @@ export type InboxRowView = RowBase &
         newAnswerAt: number | null;
         /** When the newest sent reply was written, while it is the last word (B06); else `null`. */
         repliedAt: number | null;
+        /**
+         * When that reply's bounce arrived, while the bounce is the last word (B06,
+         * `lib/supportWaiting.bouncedAt`); else `null`. The row says it in place of `repliedAt`.
+         */
+        bouncedAt: number | null;
       }
   );
 
