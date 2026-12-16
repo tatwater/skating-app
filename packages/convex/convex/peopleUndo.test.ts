@@ -15,7 +15,8 @@ import { describe, expect, test } from 'vitest';
 import { api } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
 import type { MutationCtx } from './_generated/server';
-import { markReady, refreshPersonRow } from './lib/peopleRows';
+import { markReady, REASON_LINE_CHARS, refreshPersonRow } from './lib/peopleRows';
+import { ROW_MAX } from './lib/readBudget';
 import { undoHandlers } from './lib/undoHandlers';
 import { ALREADY_PUT_BACK } from './lib/undoTypes';
 import schema from './schema';
@@ -713,12 +714,18 @@ describe('an undo the person is already back from is neither offered nor run', (
     expect(await facts('set_posting_permission')).toBe('profile');
   });
 
-  test('a person handler with a refusal of its own: the engine asks both, its own first', async () => {
+  test('a person handler with a refusal of its own: the engine asks both, its own first, reserving both', async () => {
     const handler = undoHandlers().ban;
     if (!handler) throw new Error('no ban handler');
     let own: string | null = null;
-    handler.refusal = async () => own;
-    handler.refusalCost = () => ({ bytes: 1024, reads: 1 });
+    // Its own check reads one document, the actor's profile, and declares exactly that: the line's
+    // share must hold it and the profile check's read together, or the second read is past its
+    // reservation and the page throws.
+    handler.refusal = async (_ctx, row, read) => {
+      if (row.actorId) await read.row('profile', row.actorId);
+      return own;
+    };
+    handler.refusalCost = () => ({ bytes: ROW_MAX.profile, reads: 1, docs: 1 });
     try {
       const { t, target } = await world([
         { kind: 'ban', by: 'adm' },
@@ -738,5 +745,87 @@ describe('an undo the person is already back from is neither offered nor run', (
       delete handler.refusal;
       delete handler.refusalCost;
     }
+  });
+});
+
+/**
+ * **The reason line the People row keeps** (`reasonLine`: trimmed, cut at 280 UTF-16 units, never
+ * through an emoji): two reasons cut alike, or alike once trimmed, read as a match on the row, so the
+ * profile decides — never the row alone.
+ */
+describe('a ban whose reason is put back by hand, as the row keeps reasons', () => {
+  /** Two reasons that share their first 280 units, an emoji across the cut, and differ after it. */
+  const SHARED = 'x'.repeat(REASON_LINE_CHARS - 1);
+  const LA = `${SHARED}\u{1F600}a`;
+  const LB = `${SHARED}\u{1F600}b`;
+
+  /** By hand, as a repair does: the profile patched, the People row refreshed to match. */
+  const byHand = (t: T, target: Id<'profiles'>, patch: Partial<Doc<'profiles'>>) =>
+    t.run(async (ctx) => {
+      await ctx.db.patch(target, patch);
+      await refreshPersonRow(ctx, target);
+    });
+
+  /** The newest ban line as the admin reads it, its undo run, and the reason on file after. */
+  async function newestBan(t: T, target: Id<'profiles'>) {
+    const a = t.withIdentity({ subject: 'adm' });
+    const rows = (await a.query(api.people.history, { userId: target }))?.rows ?? [];
+    const row = rows.find((r) => r.action === 'ban');
+    if (!row) throw new Error('no ban line');
+    const ran = await a.mutation(api.undo.run, { actionId: row.id, reason: 'r' }).then(
+      () => 'ran',
+      (e: Error) => e.message,
+    );
+    const after = await t.run((ctx) => ctx.db.get(target));
+    return { undo: row.undo, ran, reason: after?.statusReason };
+  }
+
+  const withheld = {
+    undo: { state: 'unavailable', why: ALREADY_PUT_BACK },
+    ran: expect.stringContaining(ALREADY_PUT_BACK),
+  };
+
+  test('long reasons cut alike: offered while they differ, withheld once put back', async () => {
+    expect(LA.slice(0, REASON_LINE_CHARS)).toBe(LB.slice(0, REASON_LINE_CHARS));
+    const banTwice = async () => {
+      const w = await world([]);
+      const a = w.t.withIdentity({ subject: 'adm' });
+      await a.mutation(api.moderation.banUser, { userId: w.target, reason: LA });
+      await a.mutation(api.moderation.banUser, { userId: w.target, reason: LB });
+      return w;
+    };
+    // Still LB: the undo puts LA back, and runs.
+    const differ = await banTwice();
+    expect(await newestBan(differ.t, differ.target)).toEqual({
+      undo: { state: 'available', needsReason: true },
+      ran: 'ran',
+      reason: LA,
+    });
+    // LA put back by hand: the row's lines match, the profile says it's already back.
+    const back = await banTwice();
+    await byHand(back.t, back.target, { statusReason: LA });
+    expect(await newestBan(back.t, back.target)).toMatchObject(withheld);
+  });
+
+  test('a whitespace-only reason, and a padded one, are the reasons they trim to', async () => {
+    /** Banned with `prior` on file by hand, then an audited ban `s` over it, then `now` by hand. */
+    const overPrior = async (prior: string, now: string | undefined) => {
+      const w = await world([]);
+      await byHand(w.t, w.target, { status: 'banned', statusReason: prior });
+      await w.t
+        .withIdentity({ subject: 'adm' })
+        .mutation(api.moderation.banUser, { userId: w.target, reason: 's' });
+      await byHand(w.t, w.target, { statusReason: now });
+      return newestBan(w.t, w.target);
+    };
+    // The blank reason put back: already back.
+    expect(await overPrior('   ', '   ')).toMatchObject(withheld);
+    // A blank reason before, none now: not the same, so offered, and the run puts it back.
+    expect(await overPrior('   ', undefined)).toMatchObject({
+      undo: { state: 'available' },
+      ran: 'ran',
+    });
+    // `r` before, `  r ` put back: the same reason once trimmed.
+    expect(await overPrior('r', '  r ')).toMatchObject(withheld);
   });
 });
