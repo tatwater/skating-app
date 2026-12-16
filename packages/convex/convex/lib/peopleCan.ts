@@ -119,7 +119,7 @@ export async function disciplineRefusal(
  * (`lib/undoHandlers`' `personWrite`), so what History offers is what the write accepts.
  */
 export type PersonWrite =
-  | { kind: 'right'; permission: 'reports' | 'hazards' | 'comments' | 'flagging'; allowed: boolean }
+  | { kind: 'right'; permission: PostingPermission; allowed: boolean }
   | { kind: 'bountyLimit' }
   | { kind: 'suspend' }
   /** A new window for a suspension already running — the suspend write, offered on a suspended account. */
@@ -182,6 +182,44 @@ export function writeTakesAway(target: Pick<Profile, 'role'>, write: PersonWrite
     default:
       return true;
   }
+}
+
+/**
+ * Which `profiles` boolean each posting right maps to (D57). Flagging (D222) joins the family rather
+ * than getting a verb of its own: it is the same shape — one person's boolean right, off with a
+ * reason, on without one — so it shares the audit verb, its undo and History's wording.
+ */
+export const POSTING_PERMISSION_FIELD = {
+  reports: 'canPostReports',
+  hazards: 'canPostHazards',
+  comments: 'canPostComments',
+  flagging: 'canFlag',
+} as const;
+
+export type PostingPermission = keyof typeof POSTING_PERMISSION_FIELD;
+
+/**
+ * **Whether `person` already has `permission` at `allowed`** — so a write setting it would change
+ * nothing (D270). The forward write's no-op test and its undo's refusal both ask this, so History
+ * never offers an undo whose write would leave the person as they are. Missing means allowed (D57).
+ */
+export function rightAlreadyIs(
+  person: Pick<Profile, (typeof POSTING_PERMISSION_FIELD)[PostingPermission]>,
+  permission: PostingPermission,
+  allowed: boolean,
+): boolean {
+  return (person[POSTING_PERMISSION_FIELD[permission]] !== false) === allowed;
+}
+
+/**
+ * Whether `person`'s own bounty limit already is `limit` (`null` or absent: none, the global cap) —
+ * {@link rightAlreadyIs} for the limit: the forward write and its undo's refusal both ask it.
+ */
+export function bountyLimitAlreadyIs(
+  person: Pick<Profile, 'activeBountyPostLimit'>,
+  limit: number | null | undefined,
+): boolean {
+  return (person.activeBountyPostLimit ?? null) === (limit ?? null);
 }
 
 /** Refuse unless {@link writeRefusal} allows it. */
