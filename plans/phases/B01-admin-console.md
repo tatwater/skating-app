@@ -31599,10 +31599,14 @@ and re-ran at 100, then 45 and 30 (4.5 MB and 3.0 MB). Without the guard that pa
   50-body cap on a lot (*A lot serves at most 50 lakes*), as before this change, so its holds stay.
 - **A lot removal's undo stays refused whole** while a put-in crosses the hike-in line, as built.
 
-**Merge order.** `b01/people-record-links` merges first. It changes `routes/admin.people.$id.tsx`
-(`validateSearch: validatePersonSearch`, keeping only `record`) and `PersonPane.tsx` (`personPath`
-from `lane`, `q`, `record`). On rebasing this branch, the two `validateSearch` functions merge so
-History's `h*` params survive, and `personPath` carries them.
+**Merge order.** This branch is stacked on the Machinery pages, which sit on the People record
+links (`b01/people-record-links`). Those links gave the person route its own search
+(`validatePersonSearch`, keeping `record`) and `personPath`. On the restack, History's `h*` params
+moved there from the People list's search: one entry each in `OWN_PARAMS`
+(`people/record/recordFollow.ts`), whose checks now see the whole search, since a range holds only
+with both its days. So `personPath` carries them on a followed link's way back, and Back lands on the
+sheet over the same filtered History (`routes/-admin.people.follow.test.tsx`, against the real route
+tree). The decision this branch minted as D456 is D457: the Machinery pages took D456.
 
 #### Where the build stops short of the boards
 
