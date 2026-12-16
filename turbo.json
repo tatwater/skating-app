@@ -33,8 +33,9 @@
       // The image cleaner's fuzz runs a seed (`packages/core`'s property test; 400 when unset).
       // In `env`, not `passThroughEnv`: strict mode would otherwise strip it, so
       // `IMAGE_FUZZ_RUNS=20000 pnpm test` silently ran 400, and a long run must not replay a short
-      // one's cached result.
-      "env": ["IMAGE_FUZZ_RUNS"]
+      // one's cached result. The people-undo property (`packages/convex`; 60 runs when unset) reads
+      // its run count and seed the same way.
+      "env": ["IMAGE_FUZZ_RUNS", "PEOPLE_UNDO_RUNS", "PEOPLE_UNDO_SEED"]
     },
     "dev": {
       "persistent": true,
