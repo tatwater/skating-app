@@ -584,6 +584,66 @@ describe('the day cap', () => {
     expect(await mailOf(t, 'em_next')).toMatchObject({ status: 'pending' });
   });
 
+  test('a cross-post into a group already at its cap is kept as capped, and never reopens the group it left', async () => {
+    const { t, idOf } = await world();
+    await t.run(async (ctx) => {
+      await ctx.db.insert('groupMailDays', {
+        day: TODAY,
+        groupId: idOf(VT) ?? null,
+        count: GROUP_MAIL_PER_DAY,
+        admitted: GROUP_MAIL_PER_DAY,
+      });
+      await ctx.db.insert('groupMailDays', {
+        day: TODAY,
+        groupId: idOf(NH) ?? null,
+        count: GROUP_MAIL_PER_DAY - 1,
+        admitted: GROUP_MAIL_PER_DAY - 1,
+      });
+    });
+    // Sent to NH (NH's last place today), but its List-Id says VT, which is full.
+    answerWith('em_cross');
+    await deliver(t, { emailId: 'em_cross', to: [NH] });
+    expect(await mailOf(t, 'em_cross')).toMatchObject({ status: 'pending', groupId: idOf(NH) });
+    await runDue(t, NOW);
+    const cross = await mailOf(t, 'em_cross');
+    expect(cross).toMatchObject({ status: 'capped', groupId: idOf(VT), matchedBy: 'listId' });
+    for (const field of ['senderKey', 'fromEmail', 'subject', 'text', 'headers'] as const) {
+      expect(cross?.[field]).toBeUndefined();
+    }
+    expect(logged).toContain('group archive: capped');
+    const rows = await dayRows(t);
+    expect(dayOf(rows, idOf(VT))).toMatchObject({ count: GROUP_MAIL_PER_DAY, capped: 1 });
+    // NH shows one fewer, but what it let in today stays spent.
+    expect(dayOf(rows, idOf(NH))).toMatchObject({
+      count: GROUP_MAIL_PER_DAY - 1,
+      admitted: GROUP_MAIL_PER_DAY,
+    });
+    await deliver(t, { emailId: 'em_nh_next', to: [NH] });
+    expect(await mailOf(t, 'em_nh_next')).toMatchObject({ status: 'capped' });
+    // Still deduped.
+    logged.length = 0;
+    await deliver(t, { emailId: 'em_cross', to: [NH] });
+    expect(logged).toContain('resend-inbound: archive duplicate');
+  });
+
+  test('a day counted before the admission budget existed reads its count as what it let in', async () => {
+    const { t, idOf } = await world();
+    await t.run((ctx) =>
+      ctx.db.insert('groupMailDays', {
+        day: TODAY,
+        groupId: idOf(VT) ?? null,
+        count: GROUP_MAIL_PER_DAY - 1,
+      }),
+    );
+    await deliver(t, { emailId: 'em_1' });
+    expect(dayOf(await dayRows(t), idOf(VT))).toMatchObject({
+      count: GROUP_MAIL_PER_DAY,
+      admitted: GROUP_MAIL_PER_DAY,
+    });
+    await deliver(t, { emailId: 'em_2' });
+    expect(await mailOf(t, 'em_2')).toMatchObject({ status: 'capped' });
+  });
+
   test('each group has its own cap, and the unmatched mail its own', async () => {
     const { t, idOf } = await world();
     await t.run(async (ctx) => {
@@ -1026,7 +1086,17 @@ describe('deleting by address', () => {
     expect(
       await admin.as.query(api.machineryGroups.deletion, { id: receipt.deletionId }),
     ).toMatchObject({ deleted: GROUP_MAIL_PAGE * 2 + 5, done: true });
-    expect((await mail(t)).map((r) => r.senderKey)).toEqual(Array(3).fill('sam@example.test'));
+    const left = await mail(t);
+    expect(left.filter((r) => r.status !== 'deleted').map((r) => r.senderKey)).toEqual(
+      Array(3).fill('sam@example.test'),
+    );
+    // What stays of each is a tombstone: its id and time, nothing of the person.
+    const tombs = left.filter((r) => r.status === 'deleted');
+    expect(tombs).toHaveLength(GROUP_MAIL_PAGE * 2 + 5);
+    for (const tomb of tombs) {
+      const { _id: _i, _creationTime: _c, ...kept } = tomb;
+      expect(Object.keys(kept).sort()).toEqual(['attempts', 'emailId', 'receivedAt', 'status']);
+    }
     expect((await dayRows(t))[0]?.count).toBe(7);
     const [audit] = await t.run((ctx) => ctx.db.query('moderationActions').collect());
     expect(audit).toMatchObject({
@@ -1089,9 +1159,98 @@ describe('deleting by address', () => {
     // The look again finds nothing pending and makes the last pass.
     await runDue(t, NOW + 1_000 + GROUP_MAIL_DELETE_RECHECK_MS);
     expect(await read()).toMatchObject({ deleted: 1, done: true, waiting: 0 });
-    expect(await mailOf(t, 'em_race')).toBeUndefined();
+    expect(await mailOf(t, 'em_race')).toMatchObject({ status: 'deleted' });
+    expect((await mailOf(t, 'em_race'))?.senderKey).toBeUndefined();
     // Done, the record keeps no count of what it waited for.
     expect(await t.run((ctx) => ctx.db.get(receipt.deletionId))).not.toHaveProperty('waiting');
+  });
+
+  test('a redelivery after a deletion is a duplicate: not counted, metered or fetched again', async () => {
+    const { t, idOf } = await world();
+    const admin = await person(t, 'admin', 'admin');
+    answerWith('em_1');
+    // Support throws, so Resend will send the webhook again; the archive files it meanwhile.
+    throwing.support.add('em_1');
+    expect((await deliver(t, { emailId: 'em_1', to: [SUPPORT, VT] })).status).toBe(500);
+    await runDue(t, NOW);
+    expect(await mailOf(t, 'em_1')).toMatchObject({ status: 'stored' });
+    const receipt = await admin.as.mutation(api.machineryGroups.deleteMailFrom, {
+      address: 'pat@example.test',
+    });
+    expect(
+      await admin.as.query(api.machineryGroups.deletion, { id: receipt.deletionId }),
+    ).toMatchObject({ deleted: 1, done: true });
+    const ingests = (await jobs(t)).filter((j) => j.name === 'groupMail:ingest').length;
+    logged.length = 0;
+    expect((await deliver(t, { emailId: 'em_1', to: [SUPPORT, VT] })).status).toBe(200);
+    expect(logged).toContain('resend-inbound: archive duplicate');
+    expect(await mail(t)).toHaveLength(1);
+    expect(await mailOf(t, 'em_1')).toMatchObject({ status: 'deleted' });
+    expect(dayOf(await dayRows(t), idOf(VT))).toMatchObject({ count: 1 });
+    expect(await metered(t)).toBe(1);
+    expect((await jobs(t)).filter((j) => j.name === 'groupMail:ingest')).toHaveLength(ingests);
+    // Support's own copy went in on the redelivery, counted by the archive's earlier meter.
+    expect(await support(t)).toHaveLength(1);
+  });
+
+  test('deleting a group’s own address leaves a member’s post still coming in, which is stored under its real sender', async () => {
+    const { t } = await world();
+    const admin = await person(t, 'admin', 'admin');
+    // Google's own notice, sent as the group: stored under the group's address.
+    answerWith('em_notice', {
+      from: 'VTNordicskating <vtnordicskating@googlegroups.com>',
+      headers: { 'x-original-sender': [] },
+    });
+    await deliver(t, { emailId: 'em_notice' });
+    await runDue(t, NOW);
+    expect(await mailOf(t, 'em_notice')).toMatchObject({ status: 'stored', senderKey: VT });
+    // A member's post, not yet fetched: its key is the group's rewritten From.
+    answerWith('em_post');
+    await deliver(t, { emailId: 'em_post' });
+    expect(await mailOf(t, 'em_post')).toMatchObject({ status: 'pending', senderKey: VT });
+    vi.setSystemTime(NOW + 1_000);
+    const receipt = await admin.as.mutation(api.machineryGroups.deleteMailFrom, { address: VT });
+    const read = () => admin.as.query(api.machineryGroups.deletion, { id: receipt.deletionId });
+    expect(await read()).toMatchObject({ deleted: 1, done: false, waiting: 1 });
+    expect(await mailOf(t, 'em_notice')).toMatchObject({ status: 'deleted' });
+    expect(await mailOf(t, 'em_post')).toMatchObject({ status: 'pending' });
+    await runDue(t, NOW + 1_000 + GROUP_MAIL_DELETE_RECHECK_MS);
+    expect(await read()).toMatchObject({ deleted: 1, done: true });
+    expect(await mailOf(t, 'em_post')).toMatchObject({
+      status: 'stored',
+      senderKey: 'pat@example.test',
+      text: 'Black ice along the east shore.',
+    });
+  });
+
+  test('a failed row goes with its address only when it holds nothing but its From', async () => {
+    const { t } = await world();
+    const admin = await person(t, 'admin', 'admin');
+    const key = 'sam@example.test';
+    const failed = (emailId: string, more: Partial<Doc<'groupMail'>> = {}) =>
+      t.run((ctx) =>
+        ctx.db.insert('groupMail', {
+          emailId,
+          receivedAt: NOW,
+          status: 'failed',
+          failedWhy: 'fetchFailed',
+          attempts: 3,
+          senderKey: key,
+          fromEmail: key,
+          ...more,
+        }),
+      );
+    await failed('em_bare');
+    // More than a page of failed rows holding words whose original sender was never read: left
+    // for the July clear, and they can't keep the deletion going.
+    for (let i = 0; i < GROUP_MAIL_PAGE; i++) await failed(`em_words_${i}`, { subject: 'Ice' });
+    const receipt = await admin.as.mutation(api.machineryGroups.deleteMailFrom, { address: key });
+    await runDue(t, NOW);
+    expect(
+      await admin.as.query(api.machineryGroups.deletion, { id: receipt.deletionId }),
+    ).toMatchObject({ deleted: 1, done: true });
+    expect(await mailOf(t, 'em_bare')).toMatchObject({ status: 'deleted' });
+    expect((await mail(t)).filter((r) => r.status === 'failed')).toHaveLength(GROUP_MAIL_PAGE);
   });
 
   test('a deletion keeps looking while a message from before it stays pending', async () => {
@@ -1144,6 +1303,12 @@ describe('the July clear', () => {
           attempts: 1,
         });
       }
+      await ctx.db.insert('groupMail', {
+        emailId: 'old-deleted',
+        receivedAt: JULY - DAY,
+        status: 'deleted',
+        attempts: 0,
+      });
       await ctx.db.insert('groupMail', {
         emailId: 'old-capped',
         receivedAt: JULY - DAY,

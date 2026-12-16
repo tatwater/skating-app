@@ -18,7 +18,9 @@
  *   ({@link continueDelete}); the first page in the press's own transaction. Then it waits for the
  *   messages that arrived before it and are still being fetched (one may be that person's, its
  *   sender known only once fetched), looking again every five minutes, and makes its last pass once
- *   none are (`lib/groupMail.deletionStep`). A deletion record counts them.
+ *   none are (`lib/groupMail.deletionStep`). Only rows whose sender is known are touched (never one
+ *   still being fetched, whose sender reads as the group's), and each stays as a tombstone (its id
+ *   and time), so a redelivered webhook can't bring it back. A deletion record counts them.
  *   `machinery.notifications`. One audit row (`delete_group_mail`) on the presser's own record that
  *   names no address. The day counter is not rewritten.
  * - **`seed()`** (internal) — the four groups from core's `SKATING_GROUPS`, each added only when no

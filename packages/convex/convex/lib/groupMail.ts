@@ -9,10 +9,13 @@
  *   email (`meterReceivedEmail`: support may have counted it), and its fetch and the fetch's watch
  *   scheduled. Past its group's own day cap (core's `GROUP_MAIL_PER_DAY`, the unmatched mail its own)
  *   it is counted `capped` and recorded by its id alone (`status: 'capped'`, no sender), so a
- *   redelivery is still a duplicate; nothing is fetched.
+ *   redelivery is still a duplicate; nothing is fetched. What accept lets in is spent from the
+ *   group's admission budget (`admitted`), which is never given back.
  * - **Store** ({@link storeGroupMail}, from the fetch): the row re-read (still `pending`, or nothing
  *   happens), matched again by its `List-Id`, and filled with what core's `archivedEmail` kept. A
- *   match that moved moves its count with it.
+ *   match that moved moves its displayed count with it, but not its admission, so a cross-post can't
+ *   reopen the group it left; and a message whose `List-Id` names a group already at its cap that
+ *   day is kept as `capped` (its words dropped) instead.
  * - **The watch** ({@link watchGroupMail}): a fetch that died is tried again, five minutes and the
  *   email's jitter apart, `GROUP_MAIL_FETCH_ATTEMPTS` in all, then the row is kept as `failed` (and
  *   counted so). A fetch the provider rate-limited is put off without spending a try
@@ -21,9 +24,13 @@
  *   support's, nothing is held in a sender's order: the archive files nothing into a conversation.
  * - **Deleting**: by address ({@link deletionStep}) and at the July switchover
  *   ({@link clearArchivePass}), each a bounded page that its caller schedules again while it comes
- *   back full. A deletion by address then waits for the messages that arrived before it and are still
- *   being fetched, since one may turn out to be that person's, and makes its last pass once none
- *   are. Neither rewrites the day counter, except the July clear, which deletes it too.
+ *   back full. A deletion by address touches only rows whose sender is known to be that address
+ *   (`stored`, and `failed` rows holding nothing but their `From`), never a `pending` one (its
+ *   sender is the group's until fetched); it then waits for the messages that arrived before it and
+ *   are still being fetched, since one may turn out to be that person's, and makes its last pass
+ *   once none are. What it deletes stays as a tombstone (`deleted`: the email id and its time), so a
+ *   redelivered webhook is a duplicate and never brings the message back. Neither rewrites the day
+ *   counter, except the July clear, which deletes it too, tombstones and all.
  *
  * **Logs carry outcomes and classes only** — never an address, a name, a subject or a word.
  */
@@ -96,48 +103,53 @@ export function groupByListId(
 
 // ── The day counter ──────────────────────────────────────────────────────────────────────────────
 
-type DayField = 'count' | 'failed' | 'capped';
+type DayField = 'count' | 'admitted' | 'failed' | 'capped';
 
-/** Add `by` to one day's field for one group (`null`: unmatched); never below zero. */
+/** Add each delta to one day's fields for one group (`null`: unmatched); never below zero. */
 async function bumpDay(
   ctx: MutationCtx,
   day: number,
   groupId: Id<'skatingGroups'> | null,
-  field: DayField,
-  by: number,
+  by: Partial<Record<DayField, number>>,
 ): Promise<void> {
   const row = await ctx.db
     .query('groupMailDays')
     .withIndex('by_day_group', (q) => q.eq('day', day).eq('groupId', groupId))
     .unique();
   if (row === null) {
-    if (by <= 0) return;
-    await ctx.db.insert('groupMailDays', {
-      day,
-      groupId,
-      count: field === 'count' ? by : 0,
-      ...(field === 'failed' ? { failed: by } : {}),
-      ...(field === 'capped' ? { capped: by } : {}),
-    });
+    const start: Partial<Record<DayField, number>> = {};
+    for (const [field, n] of Object.entries(by) as [DayField, number][]) {
+      if (n > 0) start[field] = n;
+    }
+    if (Object.keys(start).length === 0) return;
+    await ctx.db.insert('groupMailDays', { day, groupId, ...start, count: start.count ?? 0 });
     return;
   }
-  const next = Math.max(0, (row[field] ?? 0) + by);
-  if (field === 'count') await ctx.db.patch(row._id, { count: next });
-  else if (field === 'failed') await ctx.db.patch(row._id, { failed: next });
-  else await ctx.db.patch(row._id, { capped: next });
+  const next: Partial<Record<DayField, number>> = {};
+  for (const [field, n] of Object.entries(by) as [DayField, number][]) {
+    // A row from before `admitted` existed spent its admission as its count.
+    const was = field === 'admitted' ? (row.admitted ?? row.count) : (row[field] ?? 0);
+    next[field] = Math.max(0, was + n);
+  }
+  await ctx.db.patch(row._id, next);
 }
 
-/** The messages accepted on `day` for one group (`null`: the unmatched): its counter row's count. */
-async function acceptedOn(
+/**
+ * Whether one group's day (`null`: the unmatched) is at its cap: its admission budget (what accept
+ * let in, never given back) or the messages now counted under it (cross-posts moved in) at
+ * `GROUP_MAIL_PER_DAY`.
+ */
+async function atDayCap(
   ctx: MutationCtx,
   day: number,
   groupId: Id<'skatingGroups'> | null,
-): Promise<number> {
+): Promise<boolean> {
   const row = await ctx.db
     .query('groupMailDays')
     .withIndex('by_day_group', (q) => q.eq('day', day).eq('groupId', groupId))
     .unique();
-  return row?.count ?? 0;
+  if (row === null) return false;
+  return Math.max(row.admitted ?? row.count, row.count) >= GROUP_MAIL_PER_DAY;
 }
 
 // ── Accept ───────────────────────────────────────────────────────────────────────────────────────
@@ -197,7 +209,7 @@ export async function acceptGroupMail(
   const matched = group !== null ? { groupId: group._id, matchedBy: 'recipient' as const } : {};
   // Received mail is billed whether or not it is kept (B06 plan §7): metered before the cap.
   await meterReceivedEmail(ctx, args.emailId, now, 'supportInbound');
-  if ((await acceptedOn(ctx, day, groupId)) >= GROUP_MAIL_PER_DAY) {
+  if (await atDayCap(ctx, day, groupId)) {
     // By its id alone, so a redelivery (even after midnight) is a duplicate; never its sender.
     await ctx.db.insert('groupMail', {
       emailId: args.emailId,
@@ -206,7 +218,7 @@ export async function acceptGroupMail(
       attempts: 0,
       ...matched,
     });
-    await bumpDay(ctx, day, groupId, 'capped', 1);
+    await bumpDay(ctx, day, groupId, { capped: 1 });
     return 'capped';
   }
   const from = parseEmailAddress(args.from)?.email ?? null;
@@ -218,7 +230,7 @@ export async function acceptGroupMail(
     ...matched,
     ...(from !== null ? { fromEmail: from, senderKey: inboxOf(from) } : {}),
   });
-  await bumpDay(ctx, day, groupId, 'count', 1);
+  await bumpDay(ctx, day, groupId, { count: 1, admitted: 1 });
   await scheduleRound(ctx, { _id: mailId, emailId: args.emailId }, 1, 0, 0);
   return 'pending';
 }
@@ -251,7 +263,7 @@ export async function failGroupMail(
   const row = await ctx.db.get(mailId);
   if (row === null || row.status !== 'pending') return false;
   await ctx.db.patch(mailId, { status: 'failed', failedWhy: why });
-  await bumpDay(ctx, groupMailDayOf(row.receivedAt), row.groupId ?? null, 'failed', 1);
+  await bumpDay(ctx, groupMailDayOf(row.receivedAt), row.groupId ?? null, { failed: 1 });
   console.warn(`group archive: failed (${why})`);
   return true;
 }
@@ -344,12 +356,15 @@ export function archivedArgOf(email: ArchivedEmail): ArchivedArg {
   return { kind: 'email', ...email };
 }
 
-export type StoreGroupMailOutcome = 'skipped' | 'stored';
+export type StoreGroupMailOutcome = 'skipped' | 'stored' | 'capped';
 
 /**
  * **Store one fetched message**: the row still `pending` (else `skipped`), its group by `List-Id`
  * first, then the recipients' match accept made, then none; what core's `archivedEmail` kept, its
- * sender key refined from the headers. A group that changed moves its day's count with it.
+ * sender key refined from the headers. A group that changed moves its day's displayed count with it
+ * (never the admission accept spent: the group it left stays as full as it was). When the group it
+ * moves to is already at its cap that day, it is kept as `capped` instead: its id, time and group,
+ * its words dropped, counted past that group's cap.
  */
 export async function storeGroupMail(
   ctx: MutationCtx,
@@ -364,8 +379,20 @@ export async function storeGroupMail(
   const matchedBy = byList !== null ? ('listId' as const) : row.matchedBy;
   if ((groupId ?? null) !== (row.groupId ?? null)) {
     const day = groupMailDayOf(row.receivedAt);
-    await bumpDay(ctx, day, row.groupId ?? null, 'count', -1);
-    await bumpDay(ctx, day, groupId ?? null, 'count', 1);
+    await bumpDay(ctx, day, row.groupId ?? null, { count: -1 });
+    if (await atDayCap(ctx, day, groupId ?? null)) {
+      await ctx.db.replace(mailId, {
+        emailId: row.emailId,
+        receivedAt: row.receivedAt,
+        status: 'capped',
+        attempts: row.attempts,
+        ...(groupId !== undefined ? { groupId } : {}),
+        ...(groupId !== undefined && matchedBy !== undefined ? { matchedBy } : {}),
+      });
+      await bumpDay(ctx, day, groupId ?? null, { capped: 1 });
+      return 'capped';
+    }
+    await bumpDay(ctx, day, groupId ?? null, { count: 1 });
   }
   const sender = email?.senderEmail ?? email?.fromEmail ?? row.fromEmail ?? null;
   await ctx.db.replace(mailId, {
@@ -406,17 +433,58 @@ export const GROUP_MAIL_PAGE = 64;
 /** Counter and deletion-record rows one July pass takes: each is under a hundred bytes. */
 export const GROUP_MAIL_SMALL_PAGE = 500;
 
-/** One pass of a deletion by address: the next page of `senderKey`'s rows, deleted. */
+/**
+ * Whether a `failed` row holds nothing but its `From` (what accept wrote): then its sender key is
+ * all it says about anyone, and it can go with that address. One holding more (a subject, words)
+ * whose original sender was never read is left to the July clear.
+ */
+function holdsOnlyItsFrom(row: Doc<'groupMail'>): boolean {
+  return (
+    row.fromName === undefined &&
+    row.senderEmail === undefined &&
+    row.subject === undefined &&
+    row.text === undefined &&
+    row.headers === undefined &&
+    row.tooLarge === undefined
+  );
+}
+
+/** A deleted message, as what stays of it: its id (so a redelivery is a duplicate) and its time. */
+async function tombstone(ctx: MutationCtx, row: Doc<'groupMail'>): Promise<void> {
+  await ctx.db.replace(row._id, {
+    emailId: row.emailId,
+    receivedAt: row.receivedAt,
+    status: 'deleted',
+    attempts: 0,
+  });
+}
+
+/**
+ * One pass of a deletion by address: the next page of `senderKey`'s rows whose sender is known —
+ * `stored`, then `failed` holding nothing but their `From` — each turned into a tombstone. A
+ * `pending` row is never touched: its key is the group's rewritten `From` until its fetch reads
+ * the original sender. `more` while the page came back full and the pass deleted something (a page
+ * of `failed` rows it must leave can't keep a deletion going).
+ */
 export async function deleteMailFromPass(
   ctx: MutationCtx,
   senderKey: string,
 ): Promise<{ deleted: number; more: boolean }> {
-  const rows = await ctx.db
+  const stored = await ctx.db
     .query('groupMail')
-    .withIndex('by_sender', (q) => q.eq('senderKey', senderKey))
+    .withIndex('by_sender_status', (q) => q.eq('senderKey', senderKey).eq('status', 'stored'))
     .take(GROUP_MAIL_PAGE);
-  for (const row of rows) await ctx.db.delete(row._id);
-  return { deleted: rows.length, more: rows.length >= GROUP_MAIL_PAGE };
+  const failed =
+    stored.length < GROUP_MAIL_PAGE
+      ? await ctx.db
+          .query('groupMail')
+          .withIndex('by_sender_status', (q) => q.eq('senderKey', senderKey).eq('status', 'failed'))
+          .take(GROUP_MAIL_PAGE - stored.length)
+      : [];
+  const gone = [...stored, ...failed.filter(holdsOnlyItsFrom)];
+  for (const row of gone) await tombstone(ctx, row);
+  const read = stored.length + failed.length;
+  return { deleted: gone.length, more: read >= GROUP_MAIL_PAGE && gone.length > 0 };
 }
 
 /**
@@ -443,8 +511,8 @@ export async function pendingBefore(
 }
 
 /**
- * **One step of a deletion by address**: a pass over `senderKey`'s stored rows; while it comes back
- * full, the next step at once. Then, while any message that arrived before the deletion started is
+ * **One step of a deletion by address**: a pass over `senderKey`'s rows whose sender is known
+ * ({@link deleteMailFromPass}); while it comes back full, the next step at once. Then, while any message that arrived before the deletion started is
  * still `pending` — its sender isn't known until its fetch reads Google's `X-Original-Sender`, so it
  * may be this person's — the record says how many (`waiting`) and the next step looks again in
  * {@link GROUP_MAIL_DELETE_RECHECK_MS}; a step that finds none pending made the last pass in its own

@@ -7116,11 +7116,12 @@ export default defineSchema({
    * **One message to Gli's member address** (B08 §9, D447, D452): the group archive. Admins only;
    * read by no feature. Written by `lib/groupMail.ts` alone: accepted from the webhook with metadata
    * (`pending`), its body fetched later and stored (`stored`), or given up on (`failed`); past its
-   * group's day cap, recorded by its id alone (`capped`: no sender, nothing fetched), so a redelivery is
-   * a duplicate. Every field
-   * is capped (core's `groupMail.ts`): the heaviest row is `GROUP_MAIL_ROW_MAX_BYTES`, about 100 KB.
-   * Deleted by address on request (`machineryGroups.deleteMailFrom`) and all of it at the July
-   * switchover (*clear group archive*, Retention).
+   * group's day cap, at accept or when its fetched `List-Id` moves it to a group already at its cap,
+   * recorded by its id alone (`capped`: no sender, no words). Deleted by address on request
+   * (`machineryGroups.deleteMailFrom`), it stays as a tombstone (`deleted`: its id and time only).
+   * Either way a redelivery is a duplicate. Every field is capped (core's `groupMail.ts`): the
+   * heaviest row is `GROUP_MAIL_ROW_MAX_BYTES`, about 100 KB. All of it, tombstones included, goes
+   * at the July switchover (*clear group archive*, Retention).
    *
    * - `groupId` — the group it came from: its `List-Id`, else a group's address among its recipients
    *   (`matchedBy`); absent is unmatched (a join confirmation, a stray).
@@ -7142,6 +7143,7 @@ export default defineSchema({
       v.literal('stored'),
       v.literal('failed'),
       v.literal('capped'),
+      v.literal('deleted'),
     ),
     attempts: v.number(),
     fetchGen: v.optional(v.number()),
@@ -7176,23 +7178,28 @@ export default defineSchema({
     .index('by_email_id', ['emailId'])
     // The July clear: a `receivedAt` range, which every row has.
     .index('by_received', ['receivedAt'])
-    // A deletion by address: `eq` on a concrete key only (optional, so never a bare range).
-    .index('by_sender', ['senderKey'])
+    // A deletion by address: `eq` on a concrete key and `eq` on a status it may touch (`stored`,
+    // `failed`), never a bare range (the key is optional).
+    .index('by_sender_status', ['senderKey', 'status'])
     // A deletion's finish: `eq` on `pending` and a bounded `receivedAt` range.
     .index('by_status_received', ['status', 'receivedAt']),
 
   /**
    * **The archive's day counter** (B08 §9): per UTC day (`day`, its midnight) and group (`groupId`,
-   * `null` for unmatched mail), the messages accepted (`count`), how many of those couldn't be brought
-   * in (`failed`) and how many arrived past the group's own day cap and were not kept (`capped`). Written by
-   * `lib/groupMail.ts` alone, in the transaction that accepts or settles a message; read by Machinery ›
-   * Notifications › Groups (14 days) and by accept's day cap. Never rewritten by a deletion by
-   * address; cleared with the archive at the July switchover.
+   * `null` for unmatched mail), the messages counted under it (`count`, which moves with a message
+   * whose fetched `List-Id` names another group), how many of those couldn't be brought in
+   * (`failed`), how many arrived past the group's own day cap and were not kept (`capped`), and the
+   * day cap's own budget (`admitted`: the messages accepted under it at the webhook, never given back
+   * when one moves, so a cross-post can't reopen a fetch; absent on rows from before it, read as
+   * `count`). Written by `lib/groupMail.ts` alone, in the transaction that accepts or settles a
+   * message; read by Machinery › Notifications › Groups (14 days) and by the day cap. Never rewritten
+   * by a deletion by address; cleared with the archive at the July switchover.
    */
   groupMailDays: defineTable({
     day: v.number(),
     groupId: v.union(v.id('skatingGroups'), v.null()),
     count: v.number(),
+    admitted: v.optional(v.number()),
     failed: v.optional(v.number()),
     capped: v.optional(v.number()),
   }).index('by_day_group', ['day', 'groupId']),
