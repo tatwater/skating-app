@@ -53,6 +53,7 @@ import { eraseImagesOf, IMAGE_ERASE_COST } from './supportEmailImages';
 import {
   inboundFromAddress,
   inboundOfTicket,
+  isErasing,
   ticketOrigin,
   ticketsFromEmail,
 } from './supportLookups';
@@ -342,16 +343,23 @@ export function staffRefusal(code: SupportStaffRefusalCode): ConvexError<{
   return new ConvexError({ code, message: SUPPORT_STAFF_REFUSAL_MESSAGES[code] });
 }
 
+/** The refusals an undo gives that are coded as their forward writes throw them. */
+const UNDO_CODED = [
+  'support_own_address',
+  'support_conversation_erasing',
+] as const satisfies readonly SupportStaffRefusalCode[];
+
 /**
- * A support refusal's error: the own-address refusal coded (`support_own_address`), every older one
- * as the plain sentence it has always been.
+ * A support refusal's error: the own-address refusal (`support_own_address`) and a conversation an
+ * admin's Erase is still erasing (`support_conversation_erasing`) coded, as their forward writes throw
+ * them, so the toast knows them from the words alone; every older one as the plain sentence it has
+ * always been.
  */
 export function supportRefusalError(
   refused: string,
 ): ConvexError<string | { code: SupportStaffRefusalCode; message: string }> {
-  return refused === SUPPORT_STAFF_REFUSAL_MESSAGES.support_own_address
-    ? staffRefusal('support_own_address')
-    : new ConvexError(refused);
+  const code = UNDO_CODED.find((c) => SUPPORT_STAFF_REFUSAL_MESSAGES[c] === refused);
+  return code !== undefined ? staffRefusal(code) : new ConvexError(refused);
 }
 
 /** The write's side of {@link ownAddressRefusal}: refused coded, for the toast. */
@@ -722,6 +730,8 @@ export function supportUndoRefusal(
   if (capability !== null) return capability;
   const { ticket } = facts;
   if (!ticket) return TICKET_GONE_REFUSAL;
+  // An admin's Erase is running on it: nothing more is written to it, and an undo is a write.
+  if (isErasing(ticket)) return SUPPORT_STAFF_REFUSAL_MESSAGES.support_conversation_erasing;
   const decided = ticket.status === 'resolved';
   if (verb === 'resolve' && decided) return DECIDED_REFUSAL;
   if (verb === 'reopen' && !decided) return TICKET_OPEN_REFUSAL;

@@ -21,6 +21,7 @@ import { appealsBudget, readWaitingAppeals } from './lib/peopleFigures';
 import { mayBeAppeal } from './lib/supportAppeal';
 import { ERASE_AHEAD, eraseSetOf, eraseSetPass } from './lib/supportErase';
 import { SUPPORT_REASONS, TICKET_GONE_REFUSAL } from './lib/supportThread';
+import { undoState } from './lib/undo';
 import { UNDO_POLICY } from './lib/undoPolicy';
 import schema from './schema';
 
@@ -30,6 +31,11 @@ const NOW = Date.UTC(2026, 11, 16, 12);
 const DAY = 86_400_000;
 const PAT = 'pat@example.test';
 const heavy = (n: number) => '€'.repeat(n);
+/** A staff write on a conversation still being erased, as it is refused. */
+const ERASING = {
+  code: 'support_conversation_erasing',
+  message: 'This conversation is being erased.',
+};
 
 beforeEach(() => {
   vi.useFakeTimers();
@@ -224,19 +230,18 @@ describe('an admin’s Erase of a support conversation', () => {
     const marked = await w.t.run((ctx) => ctx.db.get(id));
     const audit = await w.t.run((ctx) => ctx.db.get(answered.actionId));
     expect(marked?.erasingAt).toBe(audit?.createdAt);
-    // The item is gone; a reply or a resolve mid-erase is refused and files nothing again.
+    // The item is gone; a reply or a resolve mid-erase is refused, coded, and files nothing again.
     expect((await w.admin.as.query(api.inbox.item, { ref: `ticket:${id}` })).item).toBeNull();
     expect(
       await refusal(w.admin.as.mutation(api.support.reply, { ticketId: id, body: 'Hi' })),
-    ).toBe(TICKET_GONE_REFUSAL);
-    expect(await refusal(w.admin.as.mutation(api.support.resolve, { ticketId: id }))).toBe(
-      TICKET_GONE_REFUSAL,
+    ).toEqual(ERASING);
+    expect(await refusal(w.admin.as.mutation(api.support.resolve, { ticketId: id }))).toEqual(
+      ERASING,
     );
     // A second press (a stale tab) is refused, coded, before anything is written.
-    expect(await refusal(w.admin.as.mutation(api.supportErase.erase, { ticketId: id }))).toEqual({
-      code: 'support_conversation_erasing',
-      message: 'This conversation is being erased.',
-    });
+    expect(await refusal(w.admin.as.mutation(api.supportErase.erase, { ticketId: id }))).toEqual(
+      ERASING,
+    );
     expect(await w.admin.as.query(api.supportErase.scope, { ticketId: id })).toBeNull();
     expect((await w.left()).members).toEqual([other]);
 
@@ -308,6 +313,54 @@ describe('an admin’s Erase of a support conversation', () => {
     expect(c).toBeDefined();
     const row = await w.t.run((ctx) => ctx.db.get(answered.actionId));
     expect(row?.metadata).toEqual({ scope: 'address', conversations: 3, reasonDefaulted: true });
+  });
+
+  test('every staff write and undo on a conversation still being erased is refused in its own words, coded', async () => {
+    const w = await world();
+    const id = await w.ticket();
+    const answerId = await w.answer(id, 1, 77);
+    const imageId = await w.t.run(async (ctx) => {
+      const m = await ctx.db.get(answerId);
+      return m?.images?.[0]?.imageId as Id<'emailImages'>;
+    });
+    const mod = await w.person('mod', 'moderator', { email: 'mod@example.test' });
+    const note = await mod.as.mutation(api.support.addNote, { ticketId: id, body: 'Seen' });
+    const resolved = await mod.as.mutation(api.support.resolve, { ticketId: id });
+    await w.admin.as.mutation(api.supportErase.erase, { ticketId: id });
+    const writes: [string, Promise<unknown>][] = [
+      ['reply', mod.as.mutation(api.support.reply, { ticketId: id, body: 'Hi' })],
+      ['note', mod.as.mutation(api.support.addNote, { ticketId: id, body: 'Again' })],
+      ['resolve', mod.as.mutation(api.support.resolve, { ticketId: id })],
+      ['reopen', mod.as.mutation(api.support.reopen, { ticketId: id })],
+      ['remove note', mod.as.mutation(api.support.removeNote, { messageId: note.messageId })],
+      ['delete image', mod.as.mutation(api.support.deleteImage, { imageId })],
+      // Undoing the resolve, or the note: never "something changed this since".
+      ['undo resolve', mod.as.mutation(api.undo.run, { actionId: resolved.actionId })],
+      ['undo note', mod.as.mutation(api.undo.run, { actionId: note.actionId })],
+    ];
+    for (const [what, write] of writes) {
+      expect({ what, refused: await refusal(write) }).toEqual({ what, refused: ERASING });
+    }
+    // History says the same before a click.
+    const modRow = (await w.t.run((ctx) => ctx.db.get(mod.id))) as Doc<'profiles'>;
+    const state = await w.t.run(async (ctx) =>
+      undoState(
+        ctx,
+        modRow,
+        (await ctx.db.get(resolved.actionId)) as Doc<'moderationActions'>,
+        'one',
+      ),
+    );
+    expect(state).toEqual({ state: 'unavailable', why: ERASING.message });
+    // Nothing was written: the note, the image and the resolve stand until the passes take them.
+    expect((await w.t.run((ctx) => ctx.db.get(id)))?.status).toBe('resolved');
+    expect((await w.left()).images).toBe(1);
+    await w.drain();
+    expect(await w.left()).toMatchObject({ tickets: [], messages: 0, files: 0, members: [] });
+    // Once it is gone, the undo says so.
+    expect(await refusal(mod.as.mutation(api.undo.run, { actionId: resolved.actionId }))).toBe(
+      TICKET_GONE_REFUSAL,
+    );
   });
 
   test('refused, coded, to a moderator, on a ticket gone, and on the admin’s own', async () => {

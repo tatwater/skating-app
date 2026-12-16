@@ -54,7 +54,7 @@ import { isSeedProfile } from './lib/seedPeople';
 import { sentOutcomeOf } from './lib/sentEmails';
 import { noteNewSupportTicket } from './lib/supportDigest';
 import { keptImageOf, SUPPORT_IMAGE_LANE } from './lib/supportEmailImages';
-import { ticketOrigin } from './lib/supportLookups';
+import { isErasing, ticketOrigin } from './lib/supportLookups';
 import {
   assertNotOwnAddress,
   bodyRefusal,
@@ -278,6 +278,9 @@ async function ticketAndItem(
 ): Promise<{ ticket: Doc<'supportTickets'>; item: Doc<'inboxItems'> }> {
   const ticket = await ctx.db.get(ticketId);
   if (!ticket) throw new ConvexError(TICKET_GONE_REFUSAL);
+  // An admin's Erase is running on it (a stale tab): refused in its own words, coded, before the
+  // Inbox reads it as no row.
+  if (isErasing(ticket)) throw staffRefusal('support_conversation_erasing');
   const item = await itemToDecide(ctx, ticketSource(ticketId), { now });
   // A ticket is always an Inbox item (`lib/inboxItems.ticketFacts`); none means it is going.
   if (!item) throw new ConvexError(TICKET_GONE_REFUSAL);
