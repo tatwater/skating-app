@@ -9,7 +9,7 @@ import { tableNumberOf } from './ids';
 import { parseRow } from './json';
 import { formatCensus, formatSeed } from './report';
 import { FOUNDER_CLEARED } from './rules';
-import { repointRow, runSeed, type SeedOptions } from './seed';
+import { repointRow, runSeed, type SeedOptions, settleQuiet } from './seed';
 import { openSnapshot, rowsOf } from './snapshot';
 import { Stop } from './stop';
 import {
@@ -224,10 +224,9 @@ function fixture(overrides: Record<string, (Record<string, unknown> | string)[]>
         markedFailed: { byUserId: S, actionId: A8 },
       }),
     ],
-    corpusTaskJobRuns: [
-      row('corpusTaskJobRuns', 1, { done: false, cursor: 'abc' }),
-      row('corpusTaskJobRuns', 2, { done: true, cursor: 'abc' }),
-    ],
+    // A job mid-phase is a §3.2 condition, so the snapshot holds finished ones (the cursor reset is
+    // the refresh's).
+    corpusTaskJobRuns: [row('corpusTaskJobRuns', 2, { done: true, cursor: 'abc' })],
     regionStats: [row('regionStats', 1, { share: float('2.0') })],
     reports: [row('reports', 1, { userId: K, text: 'a skater report' })],
     ...overrides,
@@ -315,7 +314,7 @@ describe('the seed', () => {
     expect(run).toContain('"bytes":2.0');
     expect(run).not.toContain(S);
     const jobs = await tableRows(outPath, 'corpusTaskJobRuns');
-    expect(jobs.map((l) => parseRow(l, 'j').cursor)).toEqual([null, 'abc']);
+    expect(jobs.map((l) => parseRow(l, 'j').cursor)).toEqual(['abc']);
     expect((await tableRows(outPath, 'waterBodies')).join('')).not.toContain(S);
 
     const c = (t: string) => report.tables.get(t);
@@ -457,6 +456,10 @@ describe('the seed', () => {
       ],
       bodyLibraryQueue: [row('bodyLibraryQueue', 1, { waterBodyId: B1 })],
       bodyGeoMarkQueue: [row('bodyGeoMarkQueue', 1, { waterBodyId: B1 })],
+      corpusTaskJobRuns: [
+        row('corpusTaskJobRuns', 1, { job: 'backfill', done: false, cursor: 'c' }),
+        row('corpusTaskJobRuns', 2, { job: 'repair', done: true, cursor: null }),
+      ],
     });
     spec.waterBodies = [
       ...(spec.waterBodies ?? []),
@@ -464,18 +467,25 @@ describe('the seed', () => {
     ];
     const error = (await seed(spec).catch((e: unknown) => e)) as Error;
     expect(error).toBeInstanceOf(Stop);
+    const found: [string, number][] = [
+      ['groupMail rows pending', 2],
+      ['importRuns rows running', 1],
+      ['imageryAttempts still cutting', 1],
+      ['imagery seasons with mail queued (emailQueue not empty)', 1],
+      ['bodyLibraryQueue rows (not drained)', 1],
+      ['bodyGeoMarkQueue rows (not drained)', 1],
+      ['corpusTaskJobRuns rows mid-phase (done false)', 1],
+      ['water bodies locked by an unmerge (unmergeActionId set)', 1],
+    ];
     expect(error.message).toBe(
       [
         "dev wasn't quiet when the snapshot was taken (§3.2); settle each, then take it again:",
-        '  groupMail rows pending: 2',
-        '  importRuns rows running: 1',
-        '  imageryAttempts still cutting: 1',
-        '  imagery seasons with mail queued (emailQueue not empty): 1',
-        '  bodyLibraryQueue rows (not drained): 1',
-        '  bodyGeoMarkQueue rows (not drained): 1',
-        '  water bodies locked by an unmerge (unmergeActionId set): 1',
+        ...found.map(([what, n]) => `  ${what}: ${n}; ${settleQuiet(what)}`),
       ].join('\n'),
     );
+    // Each says how to settle it.
+    for (const [what] of found) expect(settleQuiet(what)).not.toBe('');
+    expect(error.message).toContain('would go out again from production');
   });
 
   test('audit rows about any row the seed drops stay with it: pass tasks, place names, put-ins, runs', async () => {
@@ -667,7 +677,7 @@ describe('the census', () => {
       'dangling after the filter: seasonWatchSettings.sentinels[].waterBodyId → waterBodies: 1',
     );
     expect(text).toContain(
-      'not quiet (§3.2): groupMail rows pending: 1; the seed refuses until it is settled',
+      `not quiet (§3.2): groupMail rows pending: 1; ${settleQuiet('groupMail rows pending')}`,
     );
     expect(text).not.toContain(F);
     expect(text).not.toContain(S);

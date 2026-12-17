@@ -5,7 +5,7 @@
  */
 
 import type { RefreshReport } from './refresh';
-import type { SeedReport } from './seed';
+import { type SeedReport, settleQuiet } from './seed';
 import type { TableComparison } from './verify';
 
 const pad = (text: string | number, width: number) => String(text).padStart(width);
@@ -79,7 +79,7 @@ export function formatCensus(
   if (order.length === 0) lines.push('no profile reference in a crossing row');
   for (const [k, n] of report.dangling) lines.push(`dangling after the filter: ${k}: ${n}`);
   for (const [what, n] of report.notQuiet)
-    lines.push(`not quiet (§3.2): ${what}: ${n}; the seed refuses until it is settled`);
+    lines.push(`not quiet (§3.2): ${what}: ${n}; ${settleQuiet(what)}`);
   lines.push(
     report.unknownProfiles.size === 0 && report.dangling.size === 0 && report.notQuiet.size === 0
       ? 'census clean: the seed would run with these ids'

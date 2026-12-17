@@ -159,16 +159,50 @@ function planFor(table: string, ruling: TableRuling): TablePlan {
   };
 }
 
-/** The conditions of §3.2's quiesce the snapshot can show, by what the operator would check on dev. */
+/**
+ * The conditions of §3.2's quiesce the snapshot can show, by what the operator would check on dev,
+ * each with how to settle it. Each is a half-finished state that would cross and never finish: what
+ * finishes it on dev is a scheduled job or a chain, and neither carries.
+ */
 const QUIET = {
-  pendingGroupMail: 'groupMail rows pending',
-  unmergeLocks: 'water bodies locked by an unmerge (unmergeActionId set)',
-  runningImports: 'importRuns rows running',
-  openAttempts: 'imageryAttempts still cutting',
-  emailQueues: 'imagery seasons with mail queued (emailQueue not empty)',
-  libraryQueue: 'bodyLibraryQueue rows (not drained)',
-  geoMarkQueue: 'bodyGeoMarkQueue rows (not drained)',
-} as const;
+  pendingGroupMail: [
+    'groupMail rows pending',
+    'wait for their scheduled fetches to finish on dev (a fetch is a scheduled job, which never carries)',
+  ],
+  unmergeLocks: [
+    'water bodies locked by an unmerge (unmergeActionId set)',
+    'let the unmerge finish on dev; it clears both bodies when it is done',
+  ],
+  runningImports: [
+    'importRuns rows running',
+    'let each run finish, or stop it from its Machinery page; start no campaign before the snapshot',
+  ],
+  openAttempts: [
+    'imageryAttempts still cutting',
+    'pause imagery and wait for each cut to settle on Machinery › Imagery',
+  ],
+  emailQueues: [
+    'imagery seasons with mail queued (emailQueue not empty)',
+    'wait for the season watch to send it (one a day): the table crosses, so mail queued at the snapshot would go out again from production after dev sent it',
+  ],
+  libraryQueue: [
+    'bodyLibraryQueue rows (not drained)',
+    'let the Bodies library drain its queue on dev',
+  ],
+  geoMarkQueue: [
+    'bodyGeoMarkQueue rows (not drained)',
+    'let the geometry marks drain on dev; a queue row is also the mark chain’s lease',
+  ],
+  openJobRuns: [
+    'corpusTaskJobRuns rows mid-phase (done false)',
+    'let each Corpus job finish its phase on dev (Machinery shows each)',
+  ],
+} as const satisfies Record<string, readonly [string, string]>;
+
+/** How to settle a condition the census or the seed found, by its label. */
+export function settleQuiet(label: string): string {
+  return Object.values(QUIET).find(([l]) => l === label)?.[1] ?? '';
+}
 
 /**
  * Whether the write would drop this row: its row rule, a cascade, a reference to a dropped row that
@@ -241,7 +275,7 @@ export async function readContext(
 
   const notQuiet = new Map<string, number>();
   const notice = (what: keyof typeof QUIET, n = 1) =>
-    notQuiet.set(QUIET[what], (notQuiet.get(QUIET[what]) ?? 0) + n);
+    notQuiet.set(QUIET[what][0], (notQuiet.get(QUIET[what][0]) ?? 0) + n);
 
   const carriedGroups = new Set<string>();
   for await (const line of rowsOf(snapshot, 'skatingGroups')) {
@@ -263,6 +297,9 @@ export async function readContext(
   }
   for await (const _ of rowsOf(snapshot, 'bodyLibraryQueue')) notice('libraryQueue');
   for await (const _ of rowsOf(snapshot, 'bodyGeoMarkQueue')) notice('geoMarkQueue');
+  for await (const line of rowsOf(snapshot, 'corpusTaskJobRuns')) {
+    if (parseRow(line, 'corpusTaskJobRuns').done === false) notice('openJobRuns');
+  }
 
   const droppedBodies = new Set<string>();
   for await (const line of rowsOf(snapshot, 'waterBodies')) {
@@ -554,7 +591,7 @@ export async function runSeed(
     options,
   );
   if (notQuiet.size > 0 && stopOnFindings) {
-    const lines = [...notQuiet].map(([what, n]) => `${what}: ${n}`);
+    const lines = [...notQuiet].map(([what, n]) => `${what}: ${n}; ${settleQuiet(what)}`);
     throw new Stop(
       `dev wasn't quiet when the snapshot was taken (§3.2); settle each, then take it again:\n  ${lines.join('\n  ')}`,
     );

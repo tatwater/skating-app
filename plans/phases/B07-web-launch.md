@@ -558,14 +558,24 @@ shows which one answered, since a key or an env file can choose another than the
 
 ### §3.2 — On dev, before the snapshot (announced: a deploy and writes on dev)
 
-1. **Quiesce:** no running `importRuns` row (no campaign, the 2026-11-29 rule); imagery paused, no
-   open `imageryAttempts`; `imageryIngestSeasons.emailQueue` empty; `bodyLibraryQueue` and
-   `bodyGeoMarkQueue` drained; no `waterBodies.unmergeActionId`; no `corpusTaskJobRuns` row
-   mid-phase; no live geo-mark lease; no `groupMail` row `pending` (§2.5); and the link backfills
-   done, so the carried `auditBodyLinks` hold their actors (`auditLinks:backfillActors` was owed
-   after #268's deploy and its run wasn't confirmed on 2026-12-17; it pages itself, 200 links a page,
-   and is run once if it hasn't been). The census and the seed refuse a snapshot that shows any of
-   the first seven, each with its count, in one message.
+1. **Quiesce.** The census and the seed refuse a snapshot that shows any of these eight, each with
+   its count and how to settle it, in one message; each is a half-finished state whose finisher (a
+   scheduled job or a chain) doesn't carry:
+   - no `groupMail` row `pending` (§2.5): wait for their fetches;
+   - no `waterBodies.unmergeActionId`: let the unmerge finish;
+   - no running `importRuns` row: no campaign (the 2026-11-29 rule), each run finished or stopped;
+   - no `imageryAttempts` still cutting: imagery paused and each cut settled;
+   - `imageryIngestSeasons.emailQueue` empty: the table crosses, so mail queued at the snapshot
+     would go out from dev until the handover and again from production; wait for the season watch
+     to send it (one a day);
+   - `bodyLibraryQueue` drained;
+   - `bodyGeoMarkQueue` drained (a queue row is also the mark chain's lease, so this covers it);
+   - no `corpusTaskJobRuns` row mid-phase (`done: false`): let each Corpus job finish its phase.
+
+   Not in the snapshot, so checked by hand: imagery paused, and the link backfills done, so the
+   carried `auditBodyLinks` hold their actors (`auditLinks:backfillActors` was owed after #268's
+   deploy and its run wasn't confirmed on 2026-12-17; it pages itself, 200 links a page, and is run
+   once if it hasn't been).
 2. **The clean-up:** delete dev's two orphan tables, `bodyGeoIndexState` (0 rows on 2026-12-16) and
    `follows` (0), and the dead components `geospatial` and `adminAreasGeo` (retired from the code in
    July; nothing reads them). Not `cronDayCounts` or `geometryWalks`: both are live since #266.
