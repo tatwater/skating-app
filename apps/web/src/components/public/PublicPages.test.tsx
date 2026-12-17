@@ -30,7 +30,7 @@ describe('PublicFrame', () => {
 
   it('links the terms, the notice, support, deleting an account and About from every page', () => {
     render(<PublicFrame signedIn={false}>page</PublicFrame>);
-    const nav = within(screen.getByRole('navigation', { name: 'Gli' }));
+    const nav = within(screen.getByRole('navigation', { name: FOOTER.navLabel }));
     expect(nav.getAllByRole('link').map((a) => a.getAttribute('href'))).toEqual([
       '/terms',
       '/privacy',

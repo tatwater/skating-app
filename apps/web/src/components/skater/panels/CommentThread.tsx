@@ -11,7 +11,7 @@ import {
 } from '@skating/core';
 import { Link } from '@tanstack/react-router';
 import { useMutation, useQuery } from 'convex/react';
-import { type ReactNode, useState } from 'react';
+import { type ReactNode, useRef, useState } from 'react';
 
 import { useAnalytics } from '@/lib/analytics';
 import { useRole } from '@/lib/useRole';
@@ -365,20 +365,48 @@ function Compose({
   );
 }
 
+/** The thread's own compose box (not a reply's), where a deleted comment's focus lands. */
+function threadCompose(thread: Element | null): HTMLElement | null {
+  return (
+    thread?.querySelector<HTMLElement>(':scope > [data-slot="comment-compose"] textarea') ?? null
+  );
+}
+
 /**
  * A comment's *Delete*, asked first (Ma281): it can't be brought back, so the same confirmation a
  * report's *Delete* asks. A refusal is a toast, and the dialog stays open to try again (D268); a
  * delete that lands closes it, and the comment leaves the thread.
+ *
+ * Focus, as the dialog closes: back on *Delete* when the comment stays (canceled, or refused). A
+ * deleted comment takes its *Delete* with it, so focus goes to the thread's compose box, the next
+ * thing someone who just tidied a thread is likely to want, rather than falling to the page.
  */
 export function DeleteComment({ onDelete }: { onDelete: () => Promise<void> }) {
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
+  const trigger = useRef<HTMLButtonElement>(null);
+  // Found when the dialog opens: by the time it closes, the row (and the trigger) may be gone.
+  const thread = useRef<Element | null>(null);
+  const deleted = useRef(false);
+  const finalFocus = (): HTMLElement | true => {
+    if (!deleted.current && trigger.current?.isConnected) return trigger.current;
+    return threadCompose(thread.current) ?? true;
+  };
   return (
-    <AlertDialog open={open} onOpenChange={setOpen}>
-      <AlertDialogTrigger data-attr="comment-delete" render={<Button size="xs" />}>
+    <AlertDialog
+      open={open}
+      onOpenChange={(next) => {
+        if (next) {
+          deleted.current = false;
+          thread.current = trigger.current?.closest('[data-slot="comment-thread"]') ?? null;
+        }
+        setOpen(next);
+      }}
+    >
+      <AlertDialogTrigger ref={trigger} data-attr="comment-delete" render={<Button size="xs" />}>
         Delete
       </AlertDialogTrigger>
-      <AlertDialogContent>
+      <AlertDialogContent finalFocus={finalFocus}>
         <AlertDialogHeader>
           <AlertDialogTitle>{DELETE_COMMENT_TITLE}</AlertDialogTitle>
           <AlertDialogDescription>{DELETE_OWN_POST_WORDS}</AlertDialogDescription>
@@ -393,6 +421,7 @@ export function DeleteComment({ onDelete }: { onDelete: () => Promise<void> }) {
               setBusy(true);
               try {
                 await onDelete();
+                deleted.current = true;
                 setOpen(false);
               } catch (err) {
                 toast({

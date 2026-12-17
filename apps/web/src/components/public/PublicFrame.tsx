@@ -120,7 +120,7 @@ export function PublicFrame({
       </main>
       <footer className="flex-none border-0 border-line border-t border-solid">
         <div className="mx-auto flex w-full max-w-[44rem] flex-col gap-(--space-3) px-(--space-4) py-(--space-6)">
-          <nav aria-label="Gli">
+          <nav aria-label={FOOTER.navLabel}>
             <ul className="m-0 flex list-none flex-wrap gap-x-(--space-4) gap-y-(--space-2) p-0 text-assist">
               {FOOT_LINKS.map((link) => (
                 <li key={link.href}>

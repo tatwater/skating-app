@@ -31,6 +31,8 @@ export const HOME = {
 } as const;
 
 export const FOOTER = {
+  /** The footer's links, as a screen reader names the list. */
+  navLabel: 'About Gli, policies and help',
   terms: 'Terms of Use',
   privacy: 'Privacy notice',
   support: 'Support',

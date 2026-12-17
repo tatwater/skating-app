@@ -271,6 +271,46 @@ describe('DeleteComment', () => {
     expect(m.toast).not.toHaveBeenCalled();
   });
 
+  it('hands focus to the thread’s compose box once the comment is gone', async () => {
+    const own = NODES[0]?.replies[0] as CommentNodeData;
+    const props = {
+      now,
+      viewer: { displayName: 'Pat Lacasse' },
+      onCreate: vi.fn(() => Promise.resolve()),
+      onEdit: vi.fn(() => Promise.resolve()),
+    };
+    let view: ReturnType<typeof render> | undefined;
+    const onRemove = vi.fn(async () => {
+      // The thread redraws without the comment as the delete lands.
+      view?.rerender(
+        <CommentThreadView
+          {...props}
+          nodes={[{ ...(NODES[0] as CommentNodeData), replies: [] }]}
+          onRemove={onRemove}
+        />,
+      );
+    });
+    view = render(
+      <CommentThreadView {...props} nodes={[NODES[0] as CommentNodeData]} onRemove={onRemove} />,
+    );
+    expect(own.comment?.isOwn).toBe(true);
+    await userEvent.click(screen.getByRole('button', { name: 'Delete' }));
+    await confirmDelete();
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument());
+    await waitFor(() =>
+      expect(screen.getByRole('textbox', { name: 'Add a comment' })).toHaveFocus(),
+    );
+  });
+
+  it('hands focus back to Delete when the comment stays', async () => {
+    render(<DeleteComment onDelete={vi.fn(() => Promise.resolve())} />);
+    const button = screen.getByRole('button', { name: 'Delete' });
+    await userEvent.click(button);
+    await userEvent.click(await screen.findByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument());
+    await waitFor(() => expect(button).toHaveFocus());
+  });
+
   it('toasts a refusal and stays open to try again', async () => {
     const onDelete = vi.fn(() => Promise.reject(new Error('offline')));
     render(<DeleteComment onDelete={onDelete} />);
