@@ -1057,7 +1057,7 @@ member answers from one place.*
 - The founder's pass on the sign-in failure screen's draft words (`SIGN_IN_FAILED_COPY` in core)
 
 ## Phase B07 — The web launch: production, kept apart from dev, without paying twice
-🟡 **In progress** 2026-12-17 · [plan](./phases/B07-web-launch.md) · D464 D465 D466 D467 D468
+🟡 **In progress** 2026-12-17 · PR #279 · [plan](./phases/B07-web-launch.md) · D464 D465 D466 D467 D468
 
 The web app opens to the public at `skate.report` on its own production backend, with the phone app
 deferred to early 2027. Production is seeded once from a filtered dev snapshot, proven on two
@@ -1072,6 +1072,7 @@ keeps building on dev without risking what they see.*
 
 #### Data runs
 - **2026-12-15 — the seed rehearsal, on two throwaway cloud deployments:** dev's export took two minutes; the filtered seed added 595,684 documents, the full import 1,703,784 in 443 s; a refresh of 63 tables matched its source in ids, content and table numbers (the plan's §2.2)
+- **2026-12-17 — the filter in the repo (B07-1b), on throwaway local backends from fixtures:** the seed imported and `verify` found all 153 tables equal; the refresh's 63 tables equal on a second backend; at 113 MB the seed took 3 s (212 MB) and the refresh 14 s (758 MB) (the plan's §2.2)
 
 #### Deferred
 - ⚪ **The phone app's launch** — early 2027; Phase B02 keeps that scope (its plan is unpushed)
@@ -1121,7 +1122,7 @@ here and defers to this table. The long-form register this table replaced is arc
 | Item | Status | Blocked on | Where |
 | --- | --- | --- | --- |
 | **The prod cutover** — moved into B07 on 2026-12-17: production is seeded once from a filtered dev snapshot (D464) instead of rebuilt by the old corpus runbook, so the loaders, the coverage run, the standing seed and most backfills drop. The ordered runbook, with the founder's items (the production Clerk instance, `gliapp.co` and the tiles' domain, every `05` § 2a variable, his own Google Cloud project), is B07 §3; the rewrite of `docs/deployment-and-release.md` is B07-5 | 🟡 | B07's build | [`phases/B07-web-launch.md`](./phases/B07-web-launch.md) §3 · `05` § 4 |
-| **Dev's corpus decisions carried to prod** (D311) — the founder, 2026-11-25: corpus work done on dev, even for testing, is not to be done again on prod. Designed and ruled in B07 on 2026-12-17 (D464, amending D311): every table carries a ruling, the carry is the filtered snapshot seed, only the founder's dev profile carries, and every other staff id in a carried row is re-pointed to his. The audit rows carry for corpus and ledger targets; put-ins, lots and known features carry, while access alerts and recurrence decisions stay. Until the seed, dev's corpus state is not disposable: a snapshot export before any campaign or reset | 🟡 | B07's build (B07-1, then the seed at the cutover) | D311, D464, [`phases/B07-web-launch.md`](./phases/B07-web-launch.md) §2.1, §2.4, §3 |
+| **Dev's corpus decisions carried to prod** (D311) — the founder, 2026-11-25: corpus work done on dev, even for testing, is not to be done again on prod. Designed and ruled in B07 on 2026-12-17 (D464, amending D311): every table carries a ruling, the carry is the filtered snapshot seed, only the founder's dev profile carries, and every other staff id in a carried row is re-pointed to his. The audit rows carry for corpus and ledger targets; put-ins, lots and known features carry, while access alerts and recurrence decisions stay. Until the seed, dev's corpus state is not disposable: a snapshot export before any campaign or reset | 🟡 | B07's build (B07-1b's filter, then the seed at the cutover) | D311, D464, [`phases/B07-web-launch.md`](./phases/B07-web-launch.md) §2.1, §2.4, §3 |
 | **The iOS build / TestFlight and the Play track** — and every native surface's first iOS look (recorder background/battery, on-ice background location, APNs end-to-end, Layer-3, A05a/A05b), the HealthKit adapter (needs no approval, only the build), the store listing (which also waits on the name, Q15, and L4's exception text) | ⚪ | an iPhone (Apple is enrolled, APNs key on EAS, no iOS build has ever been made); a Play account (none yet) — with the prod cutover | [`backlog/ios-distribution.md`](./backlog/ios-distribution.md), `05` |
 | **Data credits the apps don't render** — `requiredDepthCredits` (HydroLAKES, LAGOS-US CC BY 4.0) has no consumer; the OSM credit isn't linked to openstreetmap.org/copyright; `copernicusCredit` lacks ESA's "Contains modified"; the courtesy rows `04` § Attribution marks rendered (NREL on the wind rose, 3DEP, NHD/GNIS/TIGER, Natural Earth) aren't; the Strava button is hand-rolled text and `/oauth/deauthorize` is never called. One About § Data surface closes most of it | ⚪ | nothing; an afternoon | A06a, `04` § Attribution |
 | **Weather sample grid on Lake Memphremagog and Connecticut River Reservoir** — `suggestSamplePoints` at 11 km, or bays drawn; Champlain is answered by sub-areas | ⚪ | an operator call in `/admin/water/$id`; one fetch + one row per point | A02, A06h |

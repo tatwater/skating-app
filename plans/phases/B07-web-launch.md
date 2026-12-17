@@ -39,7 +39,7 @@ outside the repo; §2.2 records what they measured.
 - **Dev writes the shared data until the cutover** (the governor's ruling, closing a gap the build
   found): a deployment writes shared data on `production`, or on `dev` with `DEV_WRITES_SHARED_DATA`
   exactly `until-cutover`; only the production-only crons and production's names read it. Set on dev
-  before B07-1 merges, unset at the cutover, its code deleted in the last PR (§2.3, §3, §14).
+  before B07-1a merges, unset at the cutover, its code deleted in the last PR (§2.3, §3, §14).
 - **Dev keeps its address,** `skating-app-eight.vercel.app`, on one Vercel project; there is no
   `dev.skate.report` (§3.5, §4).
 - **The refresh is a console button that starts a GitHub workflow** (§5), in B07-5.
@@ -51,7 +51,8 @@ outside the repo; §2.2 records what they measured.
 - **Sign-in codes are B08's and done** (#256, D444, D448); §8 points there.
 - **GDPR is supported up front:** consent asked after sign-in, PostHog off until yes (§7.2).
 - **Limits** gain global ceilings and the paths the first audit missed (§6).
-- **The slicing is five PRs** (§14).
+- **The slicing is six PRs** (§14): B07-1 split in two the same day, the foundations (B07-1a) and
+  the data tools (B07-1b).
 - **The two questions of 2026-12-17 are ruled** (the founder, A on each): the group archive carries
   once (§2.5), and the privacy notice names it (§7.2, D447 amended).
 
@@ -201,6 +202,30 @@ deployments in the same Convex project, from a read-only snapshot export of dev:
 - **Dangling after the filter:** 2 `bodyGeoFacts.neighbors[].waterBodyId`, 2
   `bodyGeoLinks.neighborId`, 1 `putIns.subAreaId` and 3 `waterBodySubAreaCells.subAreaId`, all naming
   Inbox-seed rows. Clearing the Inbox seed on dev first (§3.2) removes them at the source.
+- **The read key:** a key holding only `deployment:data:view` reads the data sync endpoint, component
+  tables too (about 10,000 rows a second). Asking it for the table numbers (`getTableMapping`) was not
+  tried, so the refresh never asks production for them (§5).
+
+**The filter in the repo, proven again** (B07-1b, 2026-12-17, `scripts/deployment-data`). The
+rehearsal's scripts were rebuilt as one package and proven on throwaway local backends only, from
+fixtures, never against dev or production:
+
+- **The seed** of a local export: imported into an empty backend, the schema pushed over it, and
+  `verify` found all 153 tables equal. At 113 MB the seed took 3 s and 212 MB of memory; import, push
+  and verify 13 s and 238 MB.
+- **The refresh** of the 63 tables, read through the sync endpoint into a ZIP and imported with
+  `--replace` into a second backend: every table equal, the seed-only tables untouched. At 113 MB it
+  took 14 s and 758 MB.
+- **Numbers on the wire:** an export writes a float as `2.0` and an integer as `2`, and the import
+  reads a bare `2` as an integer, which a float field refuses. Rows cross as written, never
+  re-serialized.
+- **Table numbers:** `import --replace` moves a table whose number differs to the incoming number and
+  keeps its ids. Only an incoming number that belongs to *another* table on the target stops a run,
+  and the filter names both before the import does.
+- **Staff a refresh names:** after a refresh, dev's corpus, imagery, run and ledger rows can name
+  production's staff, whose profiles dev doesn't hold. Every reader of those fields shows no one,
+  *Someone*, or the day alone rather than throwing; the two that showed an empty name (the Imagery
+  head's *Started by*, and the person on a run marked failed or held) say so in words since B07-1b.
 
 ### §2.3 — The tier, the off-switch, and dev's own names
 
@@ -230,7 +255,7 @@ deployments in the same Convex project, from a read-only snapshot export of dev:
   `writesSharedData`; the host check keeps a rehearsal that copied dev's variables from becoming a
   second writer). Only the production-only crons and production's names read it; the `[DEV]` mark,
   the test groups, the Inbox seed and `isProd` read the tier alone. The variable is set on dev with
-  `DEPLOYMENT_TIER` before B07-1 merges (so no dev deploy of main runs without them), and unset at the cutover — the same moment dev's
+  `DEPLOYMENT_TIER` before B07-1a merges (so no dev deploy of main runs without them), and unset at the cutover — the same moment dev's
   own `R2_BUCKET` and `FLY_APP` are set, before production's first deploy (§3.1, §3.4). Its code is
   deleted in B07's last PR after the cutover (§14). Machinery's Health says which deployment writes
   the shared data, in a line under its head — red when the deployment states no tier, since then
@@ -391,8 +416,8 @@ on production. On 2026-12-17 dev held 4 archived messages, all unmatched, none f
 
 ## §3 — Standing up production
 
-> **⚠ Before B07-1 merges, on dev:** set `DEPLOYMENT_TIER=dev` and
-> `DEV_WRITES_SHARED_DATA=until-cutover`. Nothing on main before B07-1 reads either name, so they
+> **⚠ Before B07-1a merges, on dev:** set `DEPLOYMENT_TIER=dev` and
+> `DEV_WRITES_SHARED_DATA=until-cutover`. Nothing on main before B07-1a reads either name, so they
 > are harmless to the code dev runs now. Without them, the first dev deploy of merged main — by any
 > thread — reads dev as having no tier: its weather, imagery and corpus crons stop (Health says so
 > in red), and its mail and group shares fall back to dev's test behavior. Check on dev's Health,
@@ -413,7 +438,7 @@ says this section supersedes it). The order, each step checked before the next:
    Photos client; production's own read-only Cloudflare analytics token (dev's is set, Ma124); a
    production PostHog project if wanted; the favicon and share image.
 2. Dev's own R2 bucket and Fly app made, not yet set on dev's deployment: dev keeps writing
-   production's until the cutover (§2.3). The names guard is already deployed with B07-1, which set
+   production's until the cutover (§2.3). The names guard is already deployed with B07-1a, which set
    `DEPLOYMENT_TIER=dev` and `DEV_WRITES_SHARED_DATA=until-cutover` on dev before it merged.
    - **The cutter image first.** Rebuild the cutter image from main (it carries the bucket check,
      `scripts/imagery/cut-log.sh`) and push it to each app's registry — production's
@@ -431,10 +456,20 @@ says this section supersedes it). The order, each step checked before the next:
      deploy token scoped to dev's app alone, and `FLY_APP` and `R2_BUCKET` naming dev's own (set at
      §3.4 step 1, not before).
 3. Every variable in `05` § 2a set on production, by name — `DEPLOYMENT_TIER=production` among them,
-   and never `DEV_WRITES_SHARED_DATA`. The preflight (§13) compares the register
-   to the deployment and never prints a value. It also refuses a production where `AUTH_FROM_EMAIL`
-   is unset while Clerk's delivery is off for any template; Clerk's switches can't be read by name,
-   so that half is a runbook check.
+   and never `DEV_WRITES_SHARED_DATA`. The preflight (`scripts/deployment-data`, §13) compares the
+   names set on a deployment with each name's level on its tier, and never reads a value. It prints
+   every list each run:
+   - **required** — an unset one fails it;
+   - **owed by launch** — listed as still owed, and fails only under `--launch`, production's last
+     check before the doors open (§3.6); `--launch` on dev stops;
+   - **optional** — listed with what is off without it.
+
+   On dev, `R2_BUCKET` and `FLY_APP` go by the switch: while `DEV_WRITES_SHARED_DATA` is set they read
+   *owed at the handover* and don't fail; once it's gone they are required, since unset they default
+   to production's. `DEV_WRITES_SHARED_DATA` set on production fails it. A value's shape is the
+   running deployment's to judge, and Health names a bad one; the preflight says so every run. It
+   also prints the one check it can't make by name: Clerk's delivery stays on for every template
+   while `AUTH_FROM_EMAIL` is unset.
 4. **Production's own host.** Production's `CONVEX_CLOUD_URL` must be its own
    `diligent-guanaco-965.convex.cloud`, never a custom domain: the guard allows production's names
    only on production's or dev's own host, so production would refuse its own bucket and app.
@@ -453,22 +488,29 @@ says this section supersedes it). The order, each step checked before the next:
    July; nothing reads them). Not `cronDayCounts` or `geometryWalks`: both are live since #266.
 3. **Clear the Inbox seed** (`inboxSeed:clear`), then check that no seed profile is left and no
    corpus-target audit row is `via: seed-inbox`.
-4. **The census:** every field in §2.4, grouped by profile; any id but the founder's and the known
-   staff account's is the founder's call.
+4. **The census** (`census -- --snapshot dev.zip --founder <id> --repoint <ids>`): every field in
+   §2.4, grouped by profile; any id but the founder's and the staff he re-points is the founder's
+   call. It also lists every field that would still name a row that won't cross, each with its
+   count, and exits 2 on either, so one run says everything that would stop the seed.
 5. **Experiments:** test invoices and rates, the newest `seasonWatchSettings` version (the highest
    governs), test `seasonFieldDates`, imagery resets and pass overrides, and names that say "Test".
-6. **The snapshot:** `convex export` of dev (read-only); then the Inbox seed re-applied on dev
+6. **The snapshot:** `convex export` of dev (read-only), without `--include-file-storage`: the
+   filter stops on `_storage/` and on `_components/`. Then the Inbox seed re-applied on dev
    (`scripts/seed-inbox`).
 
 ### §3.3 — The seed (before the first deploy)
 
 1. The filter builds the seed ZIP from the snapshot (§2.1, §2.4, §2.5): carry and seed-only tables
-   with their row rules and transforms, every other table empty, the full `_tables` list. It prints
-   counts only.
+   with their row rules and transforms, every other table empty, the full `_tables` list (`seed --
+   --snapshot dev.zip --out seed.zip --founder <id> --repoint <ids> --target-empty`, with
+   `--founder-clerk <subject>` once production's Clerk subject is known). It prints counts only, never
+   overwrites a file, and stops on what the census reports, listing every finding in one message.
 2. `convex import` into the empty production deployment. Seeding before the first deploy means the
    deploy then checks every carried row against the schema, and no cron runs on an empty production.
-3. **Counts:** each table's rows against the filter's own count (for a split table, the predicate's
-   count, not dev's), and each table's number in production's `_tables` against the ZIP's.
+3. **Counts, and more:** `convex export --prod` before the first deploy, then `verify -- --expected
+   seed.zip --actual prod.zip`: every table's rows, ids, creation times, content (numbers as written)
+   and number, so every table the seed left empty is shown empty too. Exit 1 on any difference.
+   After the deploy, production's crons write tables of their own; compare then with `--seed-set`.
 4. **The fallback,** if the edited ZIP is ever refused: a full import, then every leave table and
    every non-carried row of a split table deleted in one step, before anyone is let in. Dev's people
    rows would pass through production, which is why it is not the plan.
@@ -478,7 +520,8 @@ says this section supersedes it). The order, each step checked before the next:
 1. **Dev hands over the shared data**, the moment before: on dev, set its own `R2_BUCKET` and
    `FLY_APP` and unset `DEV_WRITES_SHARED_DATA`, together. No dev deploy is needed: from its next
    tick dev skips its production-only crons, which read *not run here* on its Health. Nothing writes
-   the shared data until step 2 (the weather gap repair fills the days missed).
+   the shared data until step 2 (the weather gap repair fills the days missed). The preflight on dev
+   now requires both names, and passes.
    - **Then wait for dev's two imagery leases to clear.** A pump run or index build already going
      when the switch is unset keeps the settings it started with, production's bucket and app
      among them, for as long as an action lives (30 minutes measured). On dev's dashboard, table
@@ -529,6 +572,8 @@ people.
 4. Tiles on `tiles.gliapp.co`.
 5. Sentry and PostHog tagged by environment and release.
 6. Google's verification submitted (`docs/google-oauth-verification.md`).
+7. **The last check before the doors open:** `preflight -- --tier production --prod --launch`, which
+   fails on anything still owed by launch.
 
 ## §4 — Deploys
 
@@ -554,7 +599,7 @@ people.
 ## §5 — Knowing which environment you are in
 
 - **An amber banner** across the top of every page on dev, skater and staff, driven by the tier
-  the backend reports (`deployment.current`, a public query landed in B07-1: the tier, `null` when
+  the backend reports (`deployment.current`, a public query landed in B07-1a: the tier, `null` when
   unknown, and whether this deployment writes shared data), showing when the last refresh ran. Dev also gets its own tab title and icon,
   `noindex`, and sign-up limited by an allowlist on the dev Clerk instance (the founder's setting).
 - **The refresh** (B07-5) is a console page on dev that any staff member can use. Its button starts
@@ -563,8 +608,16 @@ people.
   only the refresh set (people's tables are never fetched); builds a refresh ZIP; clears the Inbox
   seed on dev; imports with `--replace`; re-applies the seed; and runs the post-refresh rebuilds
   (§3.4's third step and the transforms of §2.1). Its logs print counts only, since the repository
-  is public. It stops, and names the table, when dev holds a table production doesn't. It brings
-  weather, season and imagery too. The page shows the last run (when, and each table's count before
+  is public. It brings weather, season and imagery too.
+  - **The read key is `REFRESH_SOURCE_KEY`**, read by the refresh alone and never passed to a child
+    process; never `CONVEX_DEPLOY_KEY`, which the Convex CLI prefers over `--prod` in a job that also
+    imports into dev (`05` § 2e).
+  - **It never asks production for its table numbers** (§2.2). An empty table's number comes from
+    dev's own list, the `_tables` of a dev export, or `tables` run with dev's key. A refresh-set table
+    dev's list lacks stops the run, named; so does a production number that belongs to another table
+    on dev, naming both.
+  - **After a refresh, dev's rows can name production's staff**, who aren't on dev; the console shows
+    no one in their place (§2.2), never an error. The page shows the last run (when, and each table's count before
   and after) and warns that a refresh overwrites curation made on dev and deletes bodies drawn there.
 - **Never on production.** The page's route is not registered there and the server refuses the
   call.
@@ -745,11 +798,11 @@ no cache serving it; a restore gave it a new link, and a removal killed that one
 restored photo's content type carrying its `gli-rotation` tag, registered as a small follow-up);
 Ma27 (measured on dev the same day: an action is killed at 30 minutes in the default runtime and at
 25 in a `"use node"` file, not the docs' 10; the windows that wait out an action derive from those
-in B07-1).
+in B07-1a).
 Moved out of the web launch: In2
 (a phone pass) and Ma44 (the store app). With the lawyer, not gating: Ma174. Not a launch row:
 Ma195 (it returns with a new region's campaign). Still open: Ma76 with Ma91 (ruled, §2.3; built in
-B07-1) and Ma281 (B07-3).
+B07-1a) and Ma281 (B07-3).
 
 ## §13 — Tests that land with it
 
@@ -758,7 +811,10 @@ B07-1) and Ma281 (B07-3).
   doesn't carry unless it is listed as allowed to dangle; every `_storage` field sits in a leave
   table; every row rule names a predicate the filter exports.
 - The filter: fixtures for each row rule, transform and re-point (§2.4), the walk of the `any`
-  fields, the pending-row refusal (§2.5) and the table-number check; counts only in its output.
+  fields, the pending-row refusal (§2.5) and the table-number check; counts only in its output; the
+  census and the seed listing every unknown profile and every field naming a row that won't cross in
+  one run; the refresh's allowlist checked where each request is built, its key's name, and its
+  table numbers from a dev export without a mapping call; `verify` on every table.
 - The cron marks: every registered job carries one, the 16 named; the dispatcher on each kind of
   deployment (production, dev until the cutover, dev after it, a rehearsal with dev's variables, no
   tier, an unknown or contradicted one) skips the production-only ones unrecorded; every press and
@@ -781,20 +837,30 @@ B07-1) and Ma281 (B07-3).
   guard over public functions; no sign-in code is ever refused by it.
 - The banner and the refresh page: stories and component tests for dev, and for their absence on
   production.
-- The preflight: fails on a missing variable and never prints a value.
+- The preflight: each level on each tier (required fails; owed by launch fails only under
+  `--launch`, on production alone; optional never fails), dev's bucket and app by the switch, the
+  switch failing production, no value ever read or printed, and the CLI's child run without any key
+  that would choose its deployment. `packages/guards` holds its list equal to what the backend reads
+  and to § 2a.
+- Dev's console after a refresh: the two Machinery renders that named an absent staffer say so in
+  words (a unit test and stories).
 - The seed itself was proven on throwaway deployments (§2.2), since `convex-test` can't stand in
   for an import; any change to the filter is proven the same way before cutover day.
 
 ## §14 — Slicing
 
-Five PRs, one at a time. The limiter, the pages and the consent PR don't depend on each other.
+Six PRs, one at a time. The limiter, the pages and the consent PR don't depend on each other.
+B07-1 was one PR until 2026-12-17, when it split in two along the review boundary: what deploys, and
+the tools that run beside it.
 
-1. **B07-1** — the tier and its readers, the cron marks (with Ma76's and Ma91's cadence), the table
-   ruling and its guards, the seed and refresh filter (from the prep's scripts and table map), the
-   production-names guard for R2 and Fly, and the preflight. This plan update is its first commit.
-   **Its deploy order** (§3's note): `DEPLOYMENT_TIER=dev` and `DEV_WRITES_SHARED_DATA=until-cutover`
-   are set on dev before it merges, or the first dev deploy of main stops dev's weather, imagery and
-   corpus crons.
+1. **B07-1a** (#279) — this plan update, the tier and its readers, the cron marks (with Ma76's and
+   Ma91's cadence), and the production-names guard for R2 and Fly. **Its deploy order** (§3's note):
+   `DEPLOYMENT_TIER=dev` and `DEV_WRITES_SHARED_DATA=until-cutover` are set on dev before it merges,
+   or the first dev deploy of main stops dev's weather, imagery and corpus crons.
+   **B07-1b**, after it — the table ruling and its guards; `scripts/deployment-data`, the seed and
+   refresh filter (from the prep's scripts and table map) with its census, `verify` and the
+   preflight; the preflight's guard; Machinery's words for a staffer dev doesn't hold; and this
+   plan's record of what it proved. Nothing in it deploys or runs by itself.
 2. **B07-2** — the limiter, the ceilings and their guard; public reads behind sign-in.
 3. **B07-3** — the public pages (home, `/privacy`, `/terms`, `/delete-account`, `/support`), headers,
    `robots.txt`, favicon and share image, the dev banner and `noindex` on dev, fewer and larger
@@ -807,7 +873,8 @@ Five PRs, one at a time. The limiter, the pages and the consent PR don't depend 
    workflow it starts), the repository files, and the runbook in `docs/deployment-and-release.md`
    rewritten from §3.
 
-Each PR is expected under the 5,000-line guide. The cutover (§3) is walked with the founder after
+Each PR is expected under the 5,000-line guide, except B07-1b: the filter's fixtures and tests are
+about as long as the filter, and the ruling of 153 tables is one file the type check holds whole. The cutover (§3) is walked with the founder after
 B07-5, not a PR.
 
 **After the cutover, one last PR** removes `DEV_WRITES_SHARED_DATA`: `writesSharedData` becomes
