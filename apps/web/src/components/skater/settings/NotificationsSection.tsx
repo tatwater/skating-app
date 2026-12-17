@@ -101,9 +101,7 @@ export function NotificationsSection(props: NotificationsSectionProps) {
               <ToggleRow
                 key={key}
                 label={NOTIFICATION_PREF_LABELS[key]}
-                // A key a profile doesn't hold yet (`supportEmailReceived`, until its backfill) reads
-                // as off, exactly as the server's gate does.
-                checked={prefs[key] === true}
+                checked={prefs[key]}
                 onCheckedChange={(on) => props.onPrefChange(key, on)}
                 dataAttr={`settings-notify-${key}`}
                 badge={emailEligible(key) ? <EmailMark /> : undefined}

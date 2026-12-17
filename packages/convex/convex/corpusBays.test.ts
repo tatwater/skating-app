@@ -104,6 +104,7 @@ const NOTIF_PREFS = {
   nearbyReportDigest: false,
   greatReportNearby: false,
   moderatorDecision: false,
+  supportEmailReceived: false,
 };
 
 async function seedUser(t: T, subject: string, role: Doc<'profiles'>['role'] = 'moderator') {

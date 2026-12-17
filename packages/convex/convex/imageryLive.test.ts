@@ -429,6 +429,7 @@ async function seedAdmin(t: T) {
         nearbyReportDigest: true,
         greatReportNearby: true,
         moderatorDecision: false,
+        supportEmailReceived: false,
       },
       dateOfBirth: Date.UTC(1990, 0, 1),
       reputationPoints: 0,

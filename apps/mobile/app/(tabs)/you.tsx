@@ -504,9 +504,7 @@ function NotificationSettings() {
       key={key}
       label={NOTIFICATION_PREF_LABELS[key]}
       explainer={NOTIFICATION_PREF_SUBLINES[key]}
-      // A key a profile doesn't hold yet (`supportEmailReceived`, until its backfill, B06) reads as
-      // off, exactly as the server's gate does.
-      value={prefs[key] === true}
+      value={prefs[key]}
       onToggle={(v) => void setPrefs({ prefs: { [key]: v } })}
     />
   );

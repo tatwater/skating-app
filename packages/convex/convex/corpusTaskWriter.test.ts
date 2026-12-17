@@ -76,6 +76,7 @@ async function moderator(t: T, name = 'Casey Example'): Promise<Id<'profiles'>> 
         nearbyReportDigest: false,
         greatReportNearby: false,
         moderatorDecision: false,
+        supportEmailReceived: false,
       },
       dateOfBirth: Date.UTC(1990, 0, 1),
       reputationPoints: 0,

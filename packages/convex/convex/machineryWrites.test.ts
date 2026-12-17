@@ -56,6 +56,7 @@ const NOTIF_PREFS = {
   nearbyReportDigest: false,
   greatReportNearby: false,
   moderatorDecision: false,
+  supportEmailReceived: false,
 };
 
 const MINUTE = 60_000;

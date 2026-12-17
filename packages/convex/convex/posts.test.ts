@@ -45,6 +45,7 @@ async function seedProfile(
         nearbyReportDigest: false,
         greatReportNearby: false,
         moderatorDecision: false,
+        supportEmailReceived: false,
       },
       dateOfBirth: Date.UTC(1990, 0, 1),
       reputationPoints: 0,

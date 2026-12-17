@@ -51,6 +51,7 @@ const NOTIF_PREFS = {
   nearbyReportDigest: false,
   greatReportNearby: false,
   moderatorDecision: false,
+  supportEmailReceived: false,
 };
 
 async function person(t: T, subject: string, over: Partial<Doc<'profiles'>> = {}) {

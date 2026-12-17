@@ -57,6 +57,7 @@ const PREFS = {
   nearbyReportDigest: false,
   greatReportNearby: false,
   moderatorDecision: false,
+  supportEmailReceived: false,
 };
 
 /** `€`: one UTF-16 unit, three bytes of UTF-8 — the heaviest a character counted by length gets. */

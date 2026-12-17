@@ -35,6 +35,7 @@ const PREFS = {
   nearbyReportDigest: false,
   greatReportNearby: false,
   moderatorDecision: false,
+  supportEmailReceived: false,
 };
 
 /** The lake: a square a degree wide whose drive-time coordinate is its middle. */

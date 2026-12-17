@@ -986,6 +986,7 @@ describe('who is never told', () => {
         notificationPrefs: {
           ...(p as Doc<'profiles'>).notificationPrefs,
           moderatorDecision: false,
+          supportEmailReceived: false,
         },
       });
     });

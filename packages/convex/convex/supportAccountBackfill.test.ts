@@ -1,8 +1,8 @@
 /**
  * **The support match's backfill on `profiles`** (`supportAccountBackfill`, B06): it keys every
- * profile with a plausible address, clears a key where none belongs, fills the new toggle, pages and
- * reschedules itself to the end, counts what it did, writes nothing on a re-run, ends right beside
- * a live write, and leaves a row the patch would push past Convex's document limit (counted). The
+ * profile with a plausible address, clears a key where none belongs, never touches a toggle, pages
+ * and reschedules itself to the end, counts what it did, writes nothing on a re-run, ends right
+ * beside a live write, and leaves a row the patch would push past Convex's document limit (counted). The
  * check (`countUnfinished`) walks bounded pages, counts such a row apart (`tooLarge`), and reads zero
  * after it.
  */
@@ -12,10 +12,8 @@ import { convexTest } from 'convex-test';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
-import { PREFS_OFF, prefsDrifted } from './inboxSeed';
 import { NOTIFICATION_PREF_DEFAULTS } from './lib/enums';
 import { DOC_MAX } from './lib/readBudget';
-import { SEED_CLERK_PREFIX } from './lib/seedPeople';
 import schema from './schema';
 import {
   backfillPatch,
@@ -38,8 +36,6 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-const { supportEmailReceived: _, ...OLD_PREFS } = NOTIFICATION_PREF_DEFAULTS;
-
 let seq = 0;
 async function profile(t: T, extra: Partial<Doc<'profiles'>> = {}): Promise<Id<'profiles'>> {
   seq++;
@@ -50,8 +46,7 @@ async function profile(t: T, extra: Partial<Doc<'profiles'>> = {}): Promise<Id<'
       username: `person${seq}`,
       driveTimePrefMinutes: 60,
       profileVisibility: 'public',
-      // As every row stood before this deploy: no new toggle.
-      notificationPrefs: { ...OLD_PREFS },
+      notificationPrefs: { ...NOTIFICATION_PREF_DEFAULTS },
       dateOfBirth: Date.UTC(1990, 0, 1),
       reputationPoints: 0,
       role: 'member',
@@ -89,38 +84,6 @@ describe('backfillPatch', () => {
     expect(backfillPatch({ ...base, email: 'junk', emailKey: 'junk' })).toEqual({
       emailKey: undefined,
     });
-    expect(
-      backfillPatch({
-        clerkUserId: 'user_x',
-        notificationPrefs: OLD_PREFS,
-      } as unknown as Doc<'profiles'>),
-    ).toEqual({ notificationPrefs: { ...OLD_PREFS, supportEmailReceived: true } });
-    // A fake person's is filled off (D287).
-    expect(
-      backfillPatch({
-        clerkUserId: `${SEED_CLERK_PREFIX}ada`,
-        notificationPrefs: OLD_PREFS,
-      } as unknown as Doc<'profiles'>),
-    ).toEqual({ notificationPrefs: { ...OLD_PREFS, supportEmailReceived: false } });
-  });
-
-  test('a fake person’s toggle is filled off, so the seed’s drift check stays quiet', async () => {
-    const t = harness();
-    // A seeded person as `inboxSeed.ensurePeople` wrote one before the toggle existed: every other
-    // toggle and both channels off.
-    const { supportEmailReceived: _new, ...oldOff } = PREFS_OFF;
-    const fake = await profile(t, {
-      clerkUserId: `${SEED_CLERK_PREFIX}ada`,
-      notificationPrefs: oldOff as Doc<'profiles'>['notificationPrefs'],
-      channelPrefs: { push: false, email: false },
-    });
-    const real = await profile(t);
-    await runToEnd(t);
-    const after = (await get(t, fake)) as Doc<'profiles'>;
-    expect(after.notificationPrefs.supportEmailReceived).toBe(false);
-    expect(prefsDrifted(after)).toBe(false);
-    // Everyone else gets the default.
-    expect((await get(t, real))?.notificationPrefs.supportEmailReceived).toBe(true);
   });
 
   test('rowState: done with nothing to write, unfinished with a patch that fits', () => {
@@ -134,7 +97,7 @@ describe('backfillPatch', () => {
 });
 
 describe('the backfill', () => {
-  test('pages to the end, keys, clears and fills, and counts what it did', async () => {
+  test('pages to the end, keys and clears, and counts what it did', async () => {
     const t = harness();
     const mixed = await profile(t, { email: ' Sam@Example.TEST ' });
     const none = await profile(t);
@@ -144,12 +107,12 @@ describe('the backfill', () => {
     const off = await profile(t, {
       email: 'done@example.test',
       emailKey: 'done@example.test',
-      notificationPrefs: { ...OLD_PREFS, supportEmailReceived: false },
+      notificationPrefs: { ...NOTIFICATION_PREF_DEFAULTS, supportEmailReceived: false },
     });
-    // A row whose toggle is already there and whose key alone is wrong: keyed, its toggle untouched.
+    // A row whose toggle is off and whose key alone is wrong: keyed, its toggle untouched.
     const keyOnly = await profile(t, {
       email: 'Key@Example.test',
-      notificationPrefs: { ...OLD_PREFS, supportEmailReceived: false },
+      notificationPrefs: { ...NOTIFICATION_PREF_DEFAULTS, supportEmailReceived: false },
     });
     const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
     await runToEnd(t, 2);
@@ -163,16 +126,16 @@ describe('the backfill', () => {
     expect((await get(t, empty))?.emailKey).toBeUndefined();
     expect(await get(t, empty)).not.toHaveProperty('emailKey');
     expect((await get(t, junk))?.emailKey).toBeUndefined();
+    // The toggles are never written: a choice made stays as it was.
     for (const id of [mixed, none, stale, empty, junk]) {
-      expect((await get(t, id))?.notificationPrefs.supportEmailReceived).toBe(true);
+      expect((await get(t, id))?.notificationPrefs).toEqual(NOTIFICATION_PREF_DEFAULTS);
     }
-    // A choice already made is never overwritten by the default.
     expect((await get(t, off))?.notificationPrefs.supportEmailReceived).toBe(false);
     const done = log.mock.calls
       .map((c) => String(c[0]))
       .filter((l) => l.startsWith('supportAccountBackfill'));
     expect(done).toEqual([
-      'supportAccountBackfill: done — 4 pages, 7 profiles, 3 keyed, 1 keys cleared, 5 prefs filled, 0 too large to patch',
+      'supportAccountBackfill: done — 4 pages, 7 profiles, 3 keyed, 1 keys cleared, 0 too large to patch',
     ]);
     // Numbers only: never an address.
     expect(done.join('')).not.toMatch(/@/);
@@ -190,7 +153,7 @@ describe('the backfill', () => {
     const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
     await runToEnd(t, 2);
     expect(log.mock.calls.map((c) => String(c[0]))).toContain(
-      'supportAccountBackfill: done — 3 pages, 5 profiles, 0 keyed, 0 keys cleared, 0 prefs filled, 0 too large to patch',
+      'supportAccountBackfill: done — 3 pages, 5 profiles, 0 keyed, 0 keys cleared, 0 too large to patch',
     );
     log.mockRestore();
     expect(await t.run((ctx) => ctx.db.query('profiles').collect())).toEqual(before);
@@ -266,7 +229,7 @@ describe('the backfill', () => {
           ...(i % 2 === 0 ? { email: `Bulk${i}@Example.test` } : {}),
           driveTimePrefMinutes: 60,
           profileVisibility: 'public',
-          notificationPrefs: { ...OLD_PREFS },
+          notificationPrefs: { ...NOTIFICATION_PREF_DEFAULTS },
           dateOfBirth: Date.UTC(1990, 0, 1),
           reputationPoints: 0,
           role: 'member',
@@ -275,8 +238,9 @@ describe('the backfill', () => {
         });
       }
     });
+    // Only the rows with an address have a key to write.
     expect((await t.action(internal.supportAccountBackfill.countUnfinished, {})).unfinished).toBe(
-      PAGE_ROWS + 10,
+      (PAGE_ROWS + 10) / 2,
     );
     const first = await runToEnd(t);
     expect(first).toMatchObject({ scanned: PAGE_ROWS, isDone: false });

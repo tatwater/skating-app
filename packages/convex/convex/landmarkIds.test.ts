@@ -176,6 +176,7 @@ describe('a merge folding one waterway into its twin', () => {
           nearbyReportDigest: false,
           greatReportNearby: false,
           moderatorDecision: false,
+          supportEmailReceived: false,
         },
         reputationPoints: 0,
         role: 'admin',

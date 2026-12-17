@@ -29,6 +29,7 @@ const NOTIF_PREFS = {
   nearbyReportDigest: false,
   greatReportNearby: false,
   moderatorDecision: false,
+  supportEmailReceived: false,
 };
 const square = (x: number, side = 0.02) => ({
   type: 'Polygon' as const,

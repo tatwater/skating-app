@@ -91,6 +91,7 @@ const PREFS = {
   nearbyReportDigest: false,
   greatReportNearby: false,
   moderatorDecision: true,
+  supportEmailReceived: false,
 };
 
 /** A rectangle as a body's or a bay's outline. */

@@ -250,6 +250,7 @@ const PREFS = {
   nearbyReportDigest: false,
   greatReportNearby: false,
   moderatorDecision: false,
+  supportEmailReceived: false,
 };
 
 type Ticket = { id: Id<'supportTickets'>; sender: string };

@@ -37,6 +37,7 @@ const NOTIF_PREFS = {
   nearbyReportDigest: false,
   greatReportNearby: false,
   moderatorDecision: false,
+  supportEmailReceived: false,
 };
 
 function profileDoc(over: Partial<Doc<'profiles'>> = {}): Doc<'profiles'> {

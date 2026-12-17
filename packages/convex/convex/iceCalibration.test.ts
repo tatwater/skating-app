@@ -69,6 +69,7 @@ async function seedProfile(
         nearbyReportDigest: true,
         greatReportNearby: true,
         moderatorDecision: false,
+        supportEmailReceived: false,
       },
       dateOfBirth: Date.UTC(1990, 0, 1),
       role,

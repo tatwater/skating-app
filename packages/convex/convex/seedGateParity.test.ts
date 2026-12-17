@@ -28,6 +28,7 @@ const PREFS = {
   nearbyReportDigest: true,
   greatReportNearby: true,
   moderatorDecision: false,
+  supportEmailReceived: false,
 };
 
 const QUALITIES = ['great', 'good', 'fair', 'poor'] as const;

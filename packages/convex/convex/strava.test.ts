@@ -24,6 +24,7 @@ const NOTIF_PREFS = {
   nearbyReportDigest: false,
   greatReportNearby: false,
   moderatorDecision: false,
+  supportEmailReceived: false,
 };
 
 const T0 = Date.UTC(2026, 0, 15, 14, 0, 0);

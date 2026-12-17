@@ -109,6 +109,7 @@ const NOTIF_PREFS = {
   nearbyReportDigest: false,
   greatReportNearby: false,
   moderatorDecision: false,
+  supportEmailReceived: false,
 };
 
 const KILL_POINTS = ['begin', 'store1', 'record1', 'store2', 'record2', 'swap'] as const;

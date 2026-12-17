@@ -64,6 +64,7 @@ const NOTIF_PREFS = {
   nearbyReportDigest: false,
   greatReportNearby: false,
   moderatorDecision: false,
+  supportEmailReceived: false,
 };
 
 /** A person; an admin holds expensive runs (D426) unless `expensive` says not. */

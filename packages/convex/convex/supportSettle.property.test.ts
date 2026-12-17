@@ -40,6 +40,7 @@ const PREFS = {
   nearbyReportDigest: false,
   greatReportNearby: false,
   moderatorDecision: false,
+  supportEmailReceived: false,
 };
 
 /** A moment inside or past a window, never within {@link EDGE} of its end. */

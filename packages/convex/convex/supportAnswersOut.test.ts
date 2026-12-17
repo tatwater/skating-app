@@ -70,6 +70,7 @@ const PREFS = {
   nearbyReportDigest: false,
   greatReportNearby: false,
   moderatorDecision: false,
+  supportEmailReceived: false,
 };
 
 /** A Resend send as it left: the JSON body and the request's headers. */

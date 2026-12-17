@@ -30,6 +30,7 @@ const PREFS = {
   nearbyReportDigest: false,
   greatReportNearby: false,
   moderatorDecision: false,
+  supportEmailReceived: false,
 };
 const SQUARE = {
   type: 'Polygon' as const,

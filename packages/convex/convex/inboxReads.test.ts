@@ -39,6 +39,7 @@ const PREFS = {
   nearbyReportDigest: false,
   greatReportNearby: false,
   moderatorDecision: false,
+  supportEmailReceived: false,
 };
 
 async function person(t: T, subject: string, role: 'member' | 'moderator' | 'admin' = 'member') {

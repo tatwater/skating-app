@@ -20,6 +20,7 @@ const NOTIF_PREFS = {
   nearbyReportDigest: false,
   greatReportNearby: false,
   moderatorDecision: false,
+  supportEmailReceived: false,
 };
 
 /** Pinned, per the convention `accountDeletion.test.ts` documents: a January fixture is in this season
