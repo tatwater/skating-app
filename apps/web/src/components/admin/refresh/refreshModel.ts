@@ -17,9 +17,13 @@ export type RunTone = 'quiet' | 'warn' | 'bad' | 'hollow';
 export interface RefreshRow {
   table: string;
   before: string;
+  /** What production's copy wrote into it. */
+  copied: string;
   after: string;
   /** Both counts taken, and they differ. */
   changed: boolean;
+  /** Dev's count right after the import isn't what the copy wrote: dev's own jobs moved it. */
+  moved: boolean;
 }
 
 export interface RunView {
@@ -33,6 +37,8 @@ export interface RunView {
   /** GitHub never picked it up: link to the workflow's runs, where the reason is. */
   showRunsLink: boolean;
   tables: RefreshRow[];
+  /** How many tables moved between the copy and the count after (dev's own jobs). */
+  moved: number;
 }
 
 export interface RefreshView {
@@ -53,6 +59,15 @@ const count = (n: number | undefined) => (n === undefined ? W.NO_COUNT : n.toLoc
 export function runView(run: RefreshRun, now: number, timeZone?: string): RunView {
   const state = shownState(run, now);
   const step = run.step ?? 'starting';
+  const tables = run.tables.map((t) => ({
+    table: t.table,
+    before: count(t.before),
+    copied: count(t.imported),
+    after: count(t.after),
+    changed: t.before !== undefined && t.after !== undefined && t.before !== t.after,
+    moved: t.imported !== undefined && t.after !== undefined && t.imported !== t.after,
+  }));
+  const moved = tables.filter((t) => t.moved).length;
   let result: string;
   let tone: RunTone;
   switch (state) {
@@ -73,7 +88,12 @@ export function runView(run: RefreshRun, now: number, timeZone?: string): RunVie
       tone = 'bad';
       break;
     case 'succeeded':
-      result = [W.RESULT_WORDS.succeeded, run.seed && W.SEED_WORDS[run.seed], W.LIBRARY_LAG]
+      result = [
+        W.RESULT_WORDS.succeeded,
+        moved > 0 && W.MOVED_RESULT(moved),
+        run.seed && W.SEED_WORDS[run.seed],
+        W.LIBRARY_LAG,
+      ]
         .filter(Boolean)
         .join(' ');
       tone = run.seed === 'failed' ? 'warn' : 'quiet';
@@ -82,8 +102,8 @@ export function runView(run: RefreshRun, now: number, timeZone?: string): RunVie
       result = W.RESULT_WORDS.failed(step);
       tone = 'bad';
       break;
-    case 'cancelled':
-      result = W.RESULT_WORDS.cancelled(step);
+    case 'canceled':
+      result = W.RESULT_WORDS.canceled(step);
       tone = 'bad';
       break;
   }
@@ -95,12 +115,8 @@ export function runView(run: RefreshRun, now: number, timeZone?: string): RunVie
     ...(run.finishedAt !== undefined && { finished: when(run.finishedAt, timeZone) }),
     ...(run.githubRunUrl !== undefined && { runUrl: run.githubRunUrl }),
     showRunsLink: state === 'notStarted',
-    tables: run.tables.map((t) => ({
-      table: t.table,
-      before: count(t.before),
-      after: count(t.after),
-      changed: t.before !== undefined && t.after !== undefined && t.before !== t.after,
-    })),
+    tables,
+    moved,
   };
 }
 

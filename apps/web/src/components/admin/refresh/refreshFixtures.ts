@@ -40,13 +40,17 @@ const TABLES = [
 const rows = (table: string, bump = 0) =>
   [...table].reduce((n, c) => (n * 31 + c.charCodeAt(0)) % 90_000, 7) + 120 + bump;
 
-/** Each table counted before; `after` for the tables the import reached (all, by default). */
-export function tableCounts(reached = TABLES.length) {
+/**
+ * Each table counted before; what the copy wrote and `after` for the tables the import reached (all,
+ * by default). `moved` names tables dev's own jobs changed in the moments after the import.
+ */
+export function tableCounts(reached = TABLES.length, moved: readonly string[] = []) {
   return TABLES.map((table, i) => {
     const before = rows(table);
     // A few tables moved on production since the last refresh; most didn't.
-    const after = i % 4 === 0 ? rows(table, 37 + i) : i % 7 === 3 ? before - 12 : before;
-    return i < reached ? { table, before, after } : { table, before };
+    const imported = i % 4 === 0 ? rows(table, 37 + i) : i % 7 === 3 ? before - 12 : before;
+    const after = moved.includes(table) ? imported - 3 : imported;
+    return i < reached ? { table, before, imported, after } : { table, before };
   });
 }
 
@@ -65,6 +69,12 @@ export const SUCCEEDED: RefreshRun = {
   finishedAt: NOW - 9 * MIN,
   tables: tableCounts(),
   seed: 'refiled',
+};
+
+/** Done, with two tables dev's own jobs changed right after the import. */
+export const SUCCEEDED_MOVED: RefreshRun = {
+  ...SUCCEEDED,
+  tables: tableCounts(TABLES.length, ['bodyGeoLinks', 'weatherHours']),
 };
 
 export const RUNNING: RefreshRun = {

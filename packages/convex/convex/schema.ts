@@ -7818,11 +7818,16 @@ export default defineSchema({
     finishedAt: v.optional(v.number()),
     /** The workflow run on GitHub (public, as the repository is). */
     githubRunUrl: v.optional(v.string()),
-    /** The refresh set's tables, sorted, each with dev's count before and after. */
+    /**
+     * The refresh set's tables, sorted, each with dev's count before, the rows production's copy
+     * wrote (`imported`), and dev's count after the import (dev's own jobs can move it from
+     * `imported` in the seconds between).
+     */
     tables: v.array(
       v.object({
         table: v.string(),
         before: v.optional(v.number()),
+        imported: v.optional(v.number()),
         after: v.optional(v.number()),
       }),
     ),

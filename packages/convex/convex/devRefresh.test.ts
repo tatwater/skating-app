@@ -213,7 +213,7 @@ describe('the press', () => {
 });
 
 describe('the workflow’s steps', () => {
-  test('a whole run: begin, steps, counts before and after, finish', async () => {
+  test('a whole run: begin, steps, counts before, imported and after, finish', async () => {
     const t = convexTest(schema, modules);
     const admin = await person(t, 'admin', 'admin');
     const run = await running(t, admin);
@@ -232,27 +232,78 @@ describe('the workflow’s steps', () => {
     });
     await t.mutation(internal.devRefresh.counts, {
       run,
+      phase: 'imported',
+      counts: { waterBodies: 12, weatherDays: 2 },
+    });
+    await t.mutation(internal.devRefresh.counts, {
+      run,
       phase: 'after',
       counts: { waterBodies: 12, weatherDays: 0 },
     });
-    await t.mutation(internal.devRefresh.finish, { run, outcome: 'succeeded', seed: 'refiled' });
+    expect(
+      await t.mutation(internal.devRefresh.finish, { run, outcome: 'succeeded', seed: 'refiled' }),
+    ).toEqual({ closed: true, host: DEV_HOST });
     const row = await rowOf(t, run);
     expect(row).toMatchObject({ state: 'succeeded', step: 'importing', seed: 'refiled' });
     expect(row?.finishedAt).toBeTypeOf('number');
     expect(row?.tables.find((x: { table: string }) => x.table === 'waterBodies')).toEqual({
       table: 'waterBodies',
       before: 10,
+      imported: 12,
       after: 12,
     });
     expect(row?.tables.find((x: { table: string }) => x.table === 'weatherDays')).toEqual({
       table: 'weatherDays',
       before: 3,
+      imported: 2,
       after: 0,
     });
-    // Closed: no step writes to it again.
-    await expect(
-      t.mutation(internal.devRefresh.finish, { run, outcome: 'failed' }),
-    ).rejects.toThrow('isn’t running');
+    // Closed: no step writes to it again, and a second close leaves it as it is.
+    await expect(t.mutation(internal.devRefresh.step, { run, step: 'seeding' })).rejects.toThrow(
+      'isn’t running',
+    );
+    expect(await t.mutation(internal.devRefresh.finish, { run, outcome: 'failed' })).toEqual({
+      closed: false,
+      host: DEV_HOST,
+    });
+    expect(await rowOf(t, run)).toMatchObject({ state: 'succeeded' });
+  });
+
+  test('a close finds the row where begin left it: one still waiting, or unknown, is left alone', async () => {
+    const t = convexTest(schema, modules);
+    const admin = await person(t, 'admin', 'admin');
+    const { run } = await admin.as.action(api.devRefresh.start, {});
+    expect(await t.mutation(internal.devRefresh.finish, { run, outcome: 'failed' })).toEqual({
+      closed: false,
+      host: DEV_HOST,
+    });
+    expect(await rowOf(t, run)).toMatchObject({ state: 'requested' });
+    expect(
+      await t.mutation(internal.devRefresh.finish, { run: 'nope', outcome: 'failed' }),
+    ).toMatchObject({ closed: false });
+    // Begun, then the step failed before it said so: the close finds it running and closes it.
+    await t.mutation(internal.devRefresh.begin, { run, githubRunUrl: RUN_URL });
+    expect(await t.mutation(internal.devRefresh.finish, { run, outcome: 'failed' })).toMatchObject({
+      closed: true,
+    });
+    expect(await rowOf(t, run)).toMatchObject({ state: 'failed', step: 'counting' });
+  });
+
+  test('begin refuses a press older than the start wait: the page already says nothing changed', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    const pressAndBeginAfter = async (wait: number) => {
+      vi.setSystemTime(Date.UTC(2026, 11, 17, 12));
+      const t = convexTest(schema, modules);
+      const admin = await person(t, 'admin', 'admin');
+      const { run } = await admin.as.action(api.devRefresh.start, {});
+      vi.setSystemTime(Date.UTC(2026, 11, 17, 12) + wait);
+      const answer = await t.mutation(internal.devRefresh.begin, { run, githubRunUrl: RUN_URL });
+      return { answer, row: await rowOf(t, run) };
+    };
+    const late = await pressAndBeginAfter(START_WAIT_MS);
+    expect(late.answer).toMatchObject({ go: false });
+    expect(late.row).toMatchObject({ state: 'requested' });
+    expect((await pressAndBeginAfter(START_WAIT_MS - 1)).answer).toMatchObject({ go: true });
   });
 
   test('a count for a table outside the refresh set is refused', async () => {
@@ -320,7 +371,7 @@ describe('the workflow’s steps', () => {
     expect(await t.query(internal.devRefresh.seedOperator, { run })).toEqual({
       clerkUserId: 'user_admin',
     });
-    await t.mutation(internal.devRefresh.finish, { run, outcome: 'cancelled' });
+    await t.mutation(internal.devRefresh.finish, { run, outcome: 'canceled' });
     // Closed: nobody to file it as.
     expect(await t.query(internal.devRefresh.seedOperator, { run })).toBeNull();
     const mod = await person(t, 'user_mod', 'moderator');

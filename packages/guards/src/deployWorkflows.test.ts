@@ -264,12 +264,31 @@ describe('no deploy key is reachable from a pull request', () => {
           // biome-ignore lint/suspicious/noTemplateCurlyInString: a GitHub Actions expression, not a template
           expect(env.REFRESH_SOURCE_KEY).toBe('${{ secrets.REFRESH_SOURCE_KEY }}');
           expect(step.run).toBe('node .github/scripts/refresh.mjs read');
-          // Its only secret, and no deploy key or deployment beside it.
-          expect(Object.keys(env).sort()).toEqual(['REFRESH_SOURCE_KEY', 'RUN']);
+          // Its only secret, and no deploy key or deployment beside it; the staff list, a variable.
+          expect(Object.keys(env).sort()).toEqual([
+            'REFRESH_SOURCE_KEY',
+            'REFRESH_STAFF_IDS',
+            'RUN',
+          ]);
+          // biome-ignore lint/suspicious/noTemplateCurlyInString: a GitHub Actions expression, not a template
+          expect(env.REFRESH_STAFF_IDS).toBe('${{ vars.REFRESH_STAFF_IDS }}');
         }
       }
     }
     expect(holders).toBe(1);
+  });
+
+  test('the staff list reaches the refresh’s read step alone', () => {
+    const holders: string[] = [];
+    for (const f of files) {
+      if (f !== REFRESH) expect(TEXT[f], f).not.toContain('REFRESH_STAFF_IDS');
+      for (const job of Object.values(wf(f).jobs)) {
+        for (const step of job.steps ?? []) {
+          if (JSON.stringify(step).includes('REFRESH_STAFF_IDS')) holders.push(step.run ?? '');
+        }
+      }
+    }
+    expect(holders).toEqual(['node .github/scripts/refresh.mjs read']);
   });
 
   test('only the backend jobs enter an environment, each its own', () => {
@@ -435,10 +454,10 @@ describe('refresh-dev.yml: the gate, then dev, read before written', () => {
     expect(at('read')).toBeLessThan(at('import'));
   });
 
-  test('each step after begin runs only on its word; the close runs on every ending, but only after begin', () => {
+  test('each step after begin runs only on its word; the close runs on every ending once begin ran', () => {
     for (const step of steps.slice(3)) {
       // biome-ignore lint/suspicious/noTemplateCurlyInString: a GitHub Actions expression, not a template
-      const always = "${{ always() && steps.begin.outputs.go == 'true' }}";
+      const always = "${{ always() && steps.begin.outcome != 'skipped' }}";
       // biome-ignore lint/suspicious/noTemplateCurlyInString: a GitHub Actions expression, not a template
       const onGo = "${{ steps.begin.outputs.go == 'true' }}";
       const want = step.run === 'node .github/scripts/refresh.mjs finish' ? always : onGo;
@@ -458,6 +477,14 @@ describe('refresh-dev.yml: the gate, then dev, read before written', () => {
       'persist-credentials': false,
     });
     expect(steps[1]?.uses).toBe('./.github/actions/setup');
+  });
+
+  test('the close is told begin’s word, so a run begin didn’t pick up never closes as succeeded', () => {
+    const finish = steps.find((s) => s.run === 'node .github/scripts/refresh.mjs finish');
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: a GitHub Actions expression, not a template
+    expect(finish?.env?.GO).toBe('${{ steps.begin.outputs.go }}');
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: a GitHub Actions expression, not a template
+    expect(finish?.env?.JOB_STATUS).toBe('${{ job.status }}');
   });
 
   test('no step uploads an artifact, writes a cache, makes a release or sends anything with curl', () => {

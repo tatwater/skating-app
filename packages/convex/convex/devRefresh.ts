@@ -8,10 +8,11 @@
  *   only, Actions: write) held in `REFRESH_DISPATCH_TOKEN` and read here alone, never sent to
  *   a browser. GitHub refusing closes the row at `starting` and says so in a toast.
  * - **The workflow** writes with dev's deploy key, through the internal functions below: `begin`
- *   (only the newest `requested` row, so a stale or superseded start does nothing), `step`,
- *   `counts` (each refreshed table's count, before and after; names and numbers only), and
- *   `finish`. Each refuses off dev, so production can never hold a row, and refuses a row that
- *   isn't running, so a run that was given up on can't write over the next.
+ *   (only the newest `requested` row, younger than the start wait, so a stale or superseded start
+ *   does nothing), `step`, `counts` (each refreshed table's count before, what production's copy
+ *   wrote, and dev's count after; names and numbers only), and `finish`. Each refuses off dev, so
+ *   production can never hold a row; the steps refuse a row that isn't running, so a run that was
+ *   given up on can't write over the next, and `finish` leaves such a row as it is.
  * - **The page** reads `status`: the newest run with its counts, whether the viewer's press would
  *   file the Inbox's sample work again (only an admin's does: the seed approves a takedown), and
  *   whether the token is set.
@@ -28,6 +29,7 @@ import {
   REFRESH_REF,
   REFRESH_REPOSITORY,
   REFRESH_WORKFLOW,
+  START_WAIT_MS,
 } from '@skating/core';
 import { ConvexError, v } from 'convex/values';
 import { REFRESH_TABLES } from '../rulings/tableRulings';
@@ -195,6 +197,7 @@ export const start = action({
 const tableCount = v.object({
   table: v.string(),
   before: v.optional(v.number()),
+  imported: v.optional(v.number()),
   after: v.optional(v.number()),
 });
 
@@ -291,9 +294,11 @@ export const answering = internalQuery({
 });
 
 /**
- * **The workflow picks up its run**: only the newest row, and only while it is `requested`. Any
- * other answer is `go: false`, and the workflow stops without touching dev: a start superseded by a
- * later press, one already closed, or a deployment that isn't dev.
+ * **The workflow picks up its run**: only the newest row, only while it is `requested`, and only
+ * within the start wait (`START_WAIT_MS`): past it the page already says GitHub didn't start it and
+ * nothing on dev changed, which stays true. Any other answer is `go: false`, and the workflow stops
+ * without touching dev: a start superseded by a later press, one already closed, one too old, or a
+ * deployment that isn't dev.
  */
 export const begin = internalMutation({
   args: { run: v.string(), githubRunUrl: v.string() },
@@ -303,13 +308,19 @@ export const begin = internalMutation({
     if (!isDev()) return { go: false, host };
     const row = await runNamed(ctx, run);
     const newest = await newestRun(ctx);
-    if (row === null || newest?._id !== row._id || row.state !== 'requested') {
+    const now = Date.now();
+    if (
+      row === null ||
+      newest?._id !== row._id ||
+      row.state !== 'requested' ||
+      now - row.requestedAt >= START_WAIT_MS
+    ) {
       return { go: false, host };
     }
     await ctx.db.patch(row._id, {
       state: 'running',
       step: 'counting',
-      updatedAt: Date.now(),
+      updatedAt: now,
       ...(isRefreshRunUrl(githubRunUrl) && { githubRunUrl }),
     });
     return { go: true, host };
@@ -331,13 +342,14 @@ export const step = internalMutation({
 });
 
 /**
- * Dev's count of each refreshed table, before the refresh or after its import. Only refresh-set
- * tables are kept; a name outside it is refused.
+ * Each refreshed table's count: dev's before the refresh, the rows production's copy wrote
+ * (`imported`), or dev's after the import. Only refresh-set tables are kept; a name outside it is
+ * refused.
  */
 export const counts = internalMutation({
   args: {
     run: v.string(),
-    phase: v.union(v.literal('before'), v.literal('after')),
+    phase: v.union(v.literal('before'), v.literal('imported'), v.literal('after')),
     counts: v.record(v.string(), v.number()),
   },
   returns: v.null(),
@@ -358,18 +370,22 @@ export const counts = internalMutation({
 });
 
 /**
- * **The workflow closes its run**: `succeeded`, `failed` on the step it stopped at, or `cancelled`;
- * and whether the Inbox's sample work was filed again.
+ * **The workflow closes its run**: `succeeded`, `failed` on the step it stopped at, or `canceled`;
+ * and whether the Inbox's sample work was filed again. It runs on every ending, even one where the
+ * run's start went wrong after `begin` wrote, so a row that isn't running (never picked up, or
+ * already closed) is left as it is: `closed: false`.
  */
 export const finish = internalMutation({
   args: {
     run: v.string(),
-    outcome: v.union(v.literal('succeeded'), v.literal('failed'), v.literal('cancelled')),
+    outcome: v.union(v.literal('succeeded'), v.literal('failed'), v.literal('canceled')),
     seed: v.optional(literals(DEV_REFRESH_SEED)),
   },
-  returns: v.null(),
+  returns: v.object({ closed: v.boolean(), host: v.string() }),
   handler: async (ctx, args) => {
-    const row = await runningRun(ctx, args.run);
+    if (!isDev()) throw new ConvexError(REFRESH_REFUSALS.notDev);
+    const row = await runNamed(ctx, args.run);
+    if (row === null || row.state !== 'running') return { closed: false, host: answeringHost() };
     const now = Date.now();
     await ctx.db.patch(row._id, {
       state: args.outcome,
@@ -377,7 +393,7 @@ export const finish = internalMutation({
       finishedAt: now,
       ...(args.seed !== undefined && { seed: args.seed }),
     });
-    return null;
+    return { closed: true, host: answeringHost() };
   },
 });
 

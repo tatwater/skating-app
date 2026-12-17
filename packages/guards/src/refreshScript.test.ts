@@ -9,8 +9,13 @@
  * - **The log holds counts and table names only.** A command's lines go to a private file; the only
  *   ones shown are deployment-data's (through the redactor), the seed's two count lines and the
  *   import's count. A failure says which step stopped, never the command's own words.
- * - **The import is `--replace`, never `--replace-all`**, and dev's counts after it are held to what
- *   the ZIP wrote.
+ * - **The import is `--replace`, never `--replace-all`**; what the ZIP wrote and dev's counts after
+ *   it are both recorded, a difference shown and gone on from (dev's own jobs at work), and only a
+ *   filled table left empty, that dev's jobs don't drain, stops the run.
+ * - **The read takes the staff list from `REFRESH_STAFF_IDS`**, `none` when unset, and refuses
+ *   anything else without repeating it.
+ * - **The close is true**: succeeded only on `begin`'s word, canceled in words true of a timeout
+ *   too, and a row `begin` wrote before its step failed is closed, not left running.
  *
  * Here because it reads the repository's `.github/`, which only this uncached package may do (D236).
  */
@@ -28,6 +33,7 @@ import {
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { REFRESH_TABLES } from '../../convex/rulings/tableRulings';
 
 const REPO = resolve(__dirname, '../../..');
 
@@ -74,6 +80,12 @@ const script = (await import(resolve(REPO, '.github/scripts/refresh.mjs'))) as {
     after: Record<string, number>,
     wrote: Record<string, number>,
   ) => [string, number | null, number][];
+  emptiedTables: (d: [string, number | null, number][]) => [string, number | null, number][];
+  DRAINED_BY_DEV: string[];
+  STAFF_NAME: string;
+  staffArg: (value: string | undefined) => string | null;
+  closingOutcome: (go: string | undefined, jobStatus: string | undefined) => string;
+  OUTCOME_WORDS: Record<string, string>;
   main: (
     argv: string[],
     env: Record<string, string | undefined>,
@@ -198,9 +210,10 @@ function fakeExec(
         return { code: 0, stdout: JSON.stringify({ host: answers.host ?? DEV_HOST }) };
       }
       const answer = answers.convex?.(fn, parsed) ?? {};
-      if (fn === 'devRefresh:begin' || fn === 'devRefresh:step') {
+      if (fn === 'devRefresh:begin' || fn === 'devRefresh:step' || fn === 'devRefresh:finish') {
         const value = {
           host: answers.stepHost ?? answers.host ?? DEV_HOST,
+          ...(fn === 'devRefresh:finish' ? { closed: true } : {}),
           ...(answer.value ?? {}),
         };
         return { code: answer.code ?? 0, stdout: JSON.stringify(value) };
@@ -511,12 +524,37 @@ describe('a whole run, step by step', () => {
     expect(c?.args.slice(0, 3)).toEqual(['--filter', '@skating/deployment-data', 'refresh']);
     expect(c?.args).toContain('https://diligent-guanaco-965.convex.cloud');
     expect(c?.args[c.args.indexOf('--out') + 1]).toBe(join(temp, 'refresh', 'refresh.zip'));
+    // No staff list set: no production staff's drawings come.
+    expect(c?.args.slice(-2)).toEqual(['--staff', 'none']);
     expect(c?.env).toEqual(expect.objectContaining({ REFRESH_SOURCE_KEY: READ_KEY, CI: 'true' }));
     expect(c?.env.CONVEX_DEPLOY_KEY).toBeUndefined();
     expect(logged.join('\n')).not.toContain('prod-read-secret');
     const failed = stepEnv({ REFRESH_SOURCE_KEY: READ_KEY });
     expect(await runMain(['read'], failed.env, { exec: fakeExec({ data: () => 1 }).exec })).toBe(1);
     expect(failed.summary()).toContain('Nothing on dev changed.');
+  });
+
+  test('read passes the staff list from REFRESH_STAFF_IDS, and refuses one that isn’t ids without repeating it', async () => {
+    const ids = ['k17abcdefghijklmnopqrstuvwxyz0001', 'k17abcdefghijklmnopqrstuvwxyz0002'];
+    expect(script.STAFF_NAME).toBe('REFRESH_STAFF_IDS');
+    expect(script.staffArg(undefined)).toBe('none');
+    expect(script.staffArg(' none ')).toBe('none');
+    expect(script.staffArg(` ${ids[0]} , ${ids[1]}`)).toBe(ids.join(','));
+    for (const bad of ['all', `${ids[0]},`, `${ids[0]};rm -rf /`, 'none,x', 'K17ABC']) {
+      expect(script.staffArg(bad), bad).toBeNull();
+    }
+    const listed = stepEnv({ REFRESH_SOURCE_KEY: READ_KEY, REFRESH_STAFF_IDS: ids.join(',') });
+    const { exec, calls } = fakeExec();
+    expect(await runMain(['read'], listed.env, { exec })).toBe(0);
+    expect(calls[0]?.args.slice(-2)).toEqual(['--staff', ids.join(',')]);
+    expect(listed.summary()).toContain('Drawings by 2 production staff come to dev');
+    expect(listed.summary()).not.toContain(ids[0]);
+    const bad = stepEnv({ REFRESH_SOURCE_KEY: READ_KEY, REFRESH_STAFF_IDS: 'pat@example.com' });
+    const refused = fakeExec();
+    expect(await runMain(['read'], bad.env, { exec: refused.exec })).toBe(1);
+    expect(refused.calls).toEqual([]);
+    expect(bad.summary()).toContain("isn't a list of profile ids");
+    expect(bad.summary()).not.toContain('pat@example.com');
   });
 
   test('clear runs the seed’s clear, again while it isn’t done, showing only what it removed', async () => {
@@ -549,7 +587,7 @@ describe('a whole run, step by step', () => {
     );
   });
 
-  test('import replaces only the ZIP’s tables, records the counts after, and holds them to the ZIP', async () => {
+  test('import replaces only the ZIP’s tables, and records what the ZIP wrote and dev’s counts after', async () => {
     const { env } = stepEnv({ CONVEX_DEPLOY_KEY: DEV_KEY });
     mkdirSync(join(temp, 'refresh'), { recursive: true });
     writeFileSync(join(temp, 'refresh', 'refresh.zip'), 'zip');
@@ -578,6 +616,10 @@ describe('a whole run, step by step', () => {
       ['devRefresh:step', { run: RUN, step: 'importing' }],
       [
         'devRefresh:counts',
+        { run: RUN, phase: 'imported', counts: { regionStats: 4, weatherDays: 2 } },
+      ],
+      [
+        'devRefresh:counts',
         { run: RUN, phase: 'after', counts: { regionStats: 4, weatherDays: 2 } },
       ],
     ]);
@@ -585,17 +627,51 @@ describe('a whole run, step by step', () => {
     expect(logged.join('\n')).not.toContain('Importing /tmp');
   });
 
-  test('import stops when dev doesn’t hold what the ZIP wrote, naming tables and counts only', async () => {
+  test('a count that moved after the import is shown and gone on from: dev’s own jobs at work', async () => {
+    const { env, summary } = stepEnv({ CONVEX_DEPLOY_KEY: DEV_KEY });
+    mkdirSync(join(temp, 'refresh'), { recursive: true });
+    writeFileSync(join(temp, 'refresh', 'refresh.zip'), 'zip');
+    // Dev counts regionStats 4 and weatherDays 2 after; the ZIP wrote 5 and 2, and a queue dev drains.
+    writeFileSync(
+      join(temp, 'refresh', 'refresh-counts.json'),
+      '{"regionStats":5,"weatherDays":2,"bodyLibraryQueue":7}',
+    );
+    expect(await runMain(['import'], env, { exec: fakeExec().exec })).toBe(0);
+    expect(summary()).toContain("regionStats: production's copy wrote 5, dev held 4 right after.");
+    expect(summary()).toContain(
+      "bodyLibraryQueue: production's copy wrote 7, dev held no count right after.",
+    );
+    expect(summary()).toContain('the refresh goes on');
+    expect(script.countMismatches({ a: 1 }, { a: 1, b: 0 })).toEqual([['b', null, 0]]);
+  });
+
+  test('import stops only when a filled table is empty and isn’t one dev’s jobs drain, naming tables and counts only', async () => {
     const { env, summary } = stepEnv({ CONVEX_DEPLOY_KEY: DEV_KEY });
     mkdirSync(join(temp, 'refresh'), { recursive: true });
     writeFileSync(join(temp, 'refresh', 'refresh.zip'), 'zip');
     writeFileSync(
       join(temp, 'refresh', 'refresh-counts.json'),
-      '{"regionStats":5,"weatherDays":2}',
+      '{"regionStats":4,"weatherDays":2,"waterBodies":900}',
     );
     expect(await runMain(['import'], env, { exec: fakeExec().exec })).toBe(1);
-    expect(summary()).toContain('regionStats: dev holds 4, the ZIP wrote 5.');
-    expect(script.countMismatches({ a: 1 }, { a: 1, b: 0 })).toEqual([['b', null, 0]]);
+    expect(summary()).toContain("waterBodies: production's copy wrote 900, dev holds none.");
+    expect(summary()).not.toContain('regionStats: production');
+    expect(
+      script.emptiedTables([
+        ['waterBodies', 0, 900],
+        ['weatherCache', 0, 40],
+        ['putIns', null, 3],
+        ['regionStats', 3, 4],
+        ['emptyOnProduction', 0, 0],
+      ]),
+    ).toEqual([
+      ['waterBodies', 0, 900],
+      ['putIns', null, 3],
+    ]);
+  });
+
+  test('the tables dev’s jobs drain are all in the refresh set', () => {
+    for (const table of script.DRAINED_BY_DEV) expect(REFRESH_TABLES.has(table), table).toBe(true);
   });
 
   test('import stops before anything with no ZIP, and says a failed import left dev as it was', async () => {
@@ -663,10 +739,15 @@ describe('a whole run, step by step', () => {
     for (const [status, seed, outcome] of [
       ['success', 'refiled', 'succeeded'],
       ['failure', '', 'failed'],
-      ['cancelled', 'notRefiled', 'cancelled'],
+      ['cancelled', 'notRefiled', 'canceled'],
       ['', 'bogus', 'failed'],
     ] as const) {
-      const { env } = stepEnv({ CONVEX_DEPLOY_KEY: DEV_KEY, JOB_STATUS: status, SEED: seed });
+      const { env, summary } = stepEnv({
+        CONVEX_DEPLOY_KEY: DEV_KEY,
+        GO: 'true',
+        JOB_STATUS: status,
+        SEED: seed,
+      });
       const seen: unknown[] = [];
       const { exec } = fakeExec({
         convex: (fn, args) => {
@@ -685,7 +766,32 @@ describe('a whole run, step by step', () => {
           },
         ],
       ]);
+      expect(summary()).toContain(`## Closed: ${script.OUTCOME_WORDS[outcome]}`);
     }
+    // GitHub's one word for a canceled job, and perhaps a timed-out one: the words are true of both.
+    expect(script.OUTCOME_WORDS.canceled).toBe('canceled or out of time');
+  });
+
+  test('succeeded only on begin’s word; a row begin wrote before its step failed is closed failed', () => {
+    expect(script.closingOutcome('true', 'success')).toBe('succeeded');
+    // Begin didn't say go (it failed after writing, or found nothing waiting): never succeeded.
+    expect(script.closingOutcome(undefined, 'success')).toBe('failed');
+    expect(script.closingOutcome('false', 'success')).toBe('failed');
+    expect(script.closingOutcome('', 'failure')).toBe('failed');
+    expect(script.closingOutcome('true', 'cancelled')).toBe('canceled');
+  });
+
+  test('finish leaves a row that isn’t running as it is, and says so', async () => {
+    const { env, summary } = stepEnv({ CONVEX_DEPLOY_KEY: DEV_KEY, JOB_STATUS: 'failure' });
+    const { exec } = fakeExec({ convex: () => ({ value: { closed: false } }) });
+    expect(await runMain(['finish'], env, { exec })).toBe(0);
+    expect(summary()).toContain('## Nothing to close');
+  });
+
+  test('the seed says failed before it does anything, so an early stop never reads as filed', async () => {
+    const { env, outputs } = stepEnv({ CONVEX_DEPLOY_KEY: PROD_DEPLOY_KEY });
+    expect(await runMain(['seed'], env, { exec: fakeExec().exec })).toBe(1);
+    expect(outputs()).toEqual({ seed: 'failed' });
   });
 
   test('a convex call that fails or answers nonsense stops its step, its words withheld', async () => {

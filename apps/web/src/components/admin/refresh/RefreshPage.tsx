@@ -143,6 +143,7 @@ export function RefreshPage({
               <TableRow>
                 <TableHead>{W.TABLE_HEAD}</TableHead>
                 <TableHead align="end">{W.BEFORE}</TableHead>
+                <TableHead align="end">{W.COPIED}</TableHead>
                 <TableHead align="end">{W.AFTER}</TableHead>
               </TableRow>
             </TableHeader>
@@ -155,7 +156,16 @@ export function RefreshPage({
                   <TableCell align="end" mono>
                     {row.before}
                   </TableCell>
-                  <TableCell align="end" mono lead={row.changed}>
+                  <TableCell align="end" mono>
+                    {row.copied}
+                  </TableCell>
+                  <TableCell
+                    align="end"
+                    mono
+                    lead={row.changed}
+                    data-moved={row.moved || undefined}
+                    className={row.moved ? 'text-warn' : undefined}
+                  >
                     {row.after}
                   </TableCell>
                 </TableRow>
@@ -168,6 +178,14 @@ export function RefreshPage({
           >
             {W.TABLES_NOTE}
           </p>
+          {view.run.moved > 0 && (
+            <p
+              data-slot="refresh-moved-note"
+              className="m-0 max-w-[44rem] text-row leading-body text-fg3"
+            >
+              {W.MOVED_NOTE(view.run.moved)}
+            </p>
+          )}
         </Section>
       )}
     </div>

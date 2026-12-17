@@ -9,15 +9,24 @@
  * - `begin` (dev's key) picks up the row: only the newest press, still waiting. Anything else ends
  *   the run without touching dev.
  * - `count` (dev's key) writes dev's table numbers and each refreshed table's count before.
- * - `read` (production's read key, and no other) reads production's refresh set into the ZIP.
+ * - `read` (production's read key, and no other) reads production's refresh set into the ZIP,
+ *   bringing the drawings of the production staff named in the `convex-dev` environment's
+ *   `REFRESH_STAFF_IDS` (`none` when it is unset). It reads only the refresh set, never a full
+ *   export of production.
  * - `clear` (dev's key) clears the Inbox seed, so the import never strands its rows.
- * - `import` (dev's key) imports the ZIP with `--replace` (never `--replace-all`), counts each table
- *   after, and holds every count to the rows the ZIP wrote.
+ * - `import` (dev's key) imports the ZIP with `--replace` (never `--replace-all`), then records what
+ *   the ZIP wrote and dev's count of each table after. The import lands whole or not at all, so a
+ *   count that differs afterwards is dev's own jobs at work (a queue draining, a cache expiring):
+ *   it is recorded and shown, and the run goes on. It stops only when a table production's copy
+ *   filled is empty and isn't one dev's jobs drain.
  * - `seed` (dev's key) files the Inbox's sample work again, as the person who pressed if they are
- *   an active admin on dev.
+ *   an active admin on dev. It says `failed` before it starts, so a step that dies early never
+ *   reads as filed.
  * - `rebuild` (dev's key) runs the rebuilds a refresh needs (B07 §2.2, §3.4): the cells, the Bodies
  *   library and its drift, the body summaries, and the Corpus tasks' repair.
- * - `finish` (dev's key, on every way the job ends) closes the row: succeeded, failed or cancelled.
+ * - `finish` (dev's key, on every way the job ends after `begin` ran) closes the row, if it is
+ *   running: succeeded only when `begin` picked it up and the job succeeded; else failed, or
+ *   canceled (GitHub's word for a canceled job, and perhaps for one out of time).
  *
  * **What can't happen.** Dev is the only target: every step that writes checks first that the key
  * it holds is dev's own (`dev:agile-bee-397|…`), and the job's environment holds no other deploy
@@ -78,6 +87,42 @@ const KEY_NAMES = [
 
 /** How many times the seed's clear is run before the step gives up (each run takes what it can). */
 export const CLEAR_ATTEMPTS = 3;
+
+/**
+ * The `convex-dev` environment's variable naming the production staff whose drawn bodies come to
+ * dev: profile ids, comma-separated, or `none`. Unset is `none` (no drawing comes).
+ */
+export const STAFF_NAME = 'REFRESH_STAFF_IDS';
+/** A Convex document id, as a profile's. */
+const PROFILE_ID = /^[a-z0-9]{31,37}$/;
+
+/**
+ * The refresh's `--staff` value: `none`, or the ids, or `null` when the variable holds anything
+ * else (it is refused, never repeated).
+ *
+ * @param {string | undefined} value
+ * @returns {string | null}
+ */
+export function staffArg(value) {
+  const text = (value ?? '').trim();
+  if (text === '' || text === 'none') return 'none';
+  const ids = text.split(',').map((id) => id.trim());
+  return ids.every((id) => PROFILE_ID.test(id)) ? ids.join(',') : null;
+}
+
+/**
+ * Refresh-set tables dev's own jobs empty as they work: queues its walkers drain, caches that
+ * expire, a list its imagery rebuilds. One of these empty after the import is dev at work, not a
+ * lost import. `refreshScript.test.ts` holds each to the refresh set.
+ */
+export const DRAINED_BY_DEV = [
+  'bodyGeoMarkQueue',
+  'bodyLibraryQueue',
+  'imageryUnreadable',
+  'weatherAlerts',
+  'weatherCache',
+  'weatherForecastCache',
+];
 
 // ---------------------------------------------------------------------------------------------
 // The gate
@@ -286,6 +331,39 @@ export function countMismatches(after, wrote) {
   }
   return out;
 }
+
+/**
+ * Of the differences, the ones that mean the import was lost: a table production's copy filled,
+ * empty (or uncounted) on dev, and not one dev's jobs drain.
+ *
+ * @param {[string, number | null, number][]} differences
+ */
+export function emptiedTables(differences) {
+  return differences.filter(
+    ([table, after, wrote]) => wrote > 0 && (after ?? 0) === 0 && !DRAINED_BY_DEV.includes(table),
+  );
+}
+
+/**
+ * How the run closes: succeeded only when `begin` picked it up and the job succeeded; canceled when
+ * GitHub says so (a person's cancel, and perhaps a run out of time: GitHub's word may be the same
+ * for both); failed otherwise, a start that went wrong after `begin` wrote among them.
+ *
+ * @param {string | undefined} go `begin`'s answer
+ * @param {string | undefined} jobStatus `job.status`
+ * @returns {'succeeded' | 'failed' | 'canceled'}
+ */
+export function closingOutcome(go, jobStatus) {
+  if (jobStatus === 'cancelled') return 'canceled';
+  return go === 'true' && jobStatus === 'success' ? 'succeeded' : 'failed';
+}
+
+/** The summary's words for each close: true of a canceled job and one out of time alike. */
+export const OUTCOME_WORDS = {
+  succeeded: 'succeeded',
+  failed: 'failed',
+  canceled: 'canceled or out of time',
+};
 
 // ---------------------------------------------------------------------------------------------
 // The steps
@@ -521,6 +599,12 @@ export async function main(argv, env, deps = {}) {
           ]);
         }
         t.requireNoChooser();
+        const staff = staffArg(env[STAFF_NAME]);
+        if (staff === null) {
+          throw new Stopped(`Refused: \`${STAFF_NAME}\` isn't a list of profile ids`, [
+            `It must be \`none\`, or production staff profile ids separated by commas (its value isn't shown here). Nothing was read, and nothing on dev changed.`,
+          ]);
+        }
         const code = await t.data(
           readerChildEnv(env, env.REFRESH_SOURCE_KEY ?? ''),
           env.REFRESH_SOURCE_KEY,
@@ -533,13 +617,21 @@ export async function main(argv, env, deps = {}) {
           join(t.dir, 'refresh.zip'),
           '--counts',
           join(t.dir, 'refresh-counts.json'),
+          '--staff',
+          staff,
         );
         if (code !== 0) {
           throw new Stopped('Stopped: production couldn’t be read whole', [
             `The read exited ${code}; the lines above say where it stopped. Nothing on dev changed.`,
           ]);
         }
-        summary('## Production read', 'Its refresh set is in the ZIP, on this runner only.');
+        summary(
+          '## Production read',
+          'Its refresh set is in the ZIP, on this runner only.',
+          staff === 'none'
+            ? `No production staff's drawings come to dev (\`${STAFF_NAME}\` is unset or \`none\`).`
+            : `Drawings by ${staff.split(',').length} production staff come to dev (\`${STAFF_NAME}\`).`,
+        );
         return 0;
       }
       case 'clear': {
@@ -594,20 +686,37 @@ export async function main(argv, env, deps = {}) {
           ]);
         }
         const afterCounts = t.readJson('after.json');
+        const wrote = t.readJson('refresh-counts.json');
+        await t.convexRun('devRefresh:counts', { run, phase: 'imported', counts: wrote });
         await t.convexRun('devRefresh:counts', { run, phase: 'after', counts: afterCounts });
-        const wrong = countMismatches(afterCounts, t.readJson('refresh-counts.json'));
-        if (wrong.length > 0) {
-          throw new Stopped(
-            'Stopped: dev doesn’t hold what was imported',
-            wrong.map(
-              ([table, after, wrote]) => `${table}: dev holds ${after}, the ZIP wrote ${wrote}.`,
+        const differences = countMismatches(afterCounts, wrote);
+        const lines = differences.map(
+          ([table, after, rows]) =>
+            `${table}: production's copy wrote ${rows}, dev held ${after ?? 'no count'} right after.`,
+        );
+        const emptied = emptiedTables(differences);
+        if (emptied.length > 0) {
+          throw new Stopped('Stopped: a table production’s copy filled is empty on dev', [
+            ...emptied.map(
+              ([table, , rows]) => `${table}: production's copy wrote ${rows}, dev holds none.`,
             ),
+            'Dev’s own jobs don’t empty these tables, so the import didn’t land as it should. The Inbox seed and the rebuilds didn’t run; another refresh runs the whole of it again.',
+          ]);
+        }
+        if (differences.length === 0) {
+          summary('## Imported', 'Every refreshed table holds what production’s copy wrote.');
+        } else {
+          summary(
+            '## Imported',
+            'The import lands whole or not at all, so these differences are dev’s own jobs at work since (a queue draining, a cache expiring, a pass writing). Recorded on the run; the refresh goes on.',
+            ...lines,
           );
         }
-        summary('## Imported', 'Every refreshed table holds what production’s copy wrote.');
         return 0;
       }
       case 'seed': {
+        // Said first, so a step that dies before its end never reads as filed.
+        setOutputs(env, { seed: 'failed' });
         await t.requireDev();
         await t.stepTo('seeding');
         const operator = await t.convexRun('devRefresh:seedOperator', { run });
@@ -666,22 +775,25 @@ export async function main(argv, env, deps = {}) {
         // The ZIP and every file of the run go, whatever else happens here.
         try {
           await t.requireDev();
-          const outcome =
-            env.JOB_STATUS === 'success'
-              ? 'succeeded'
-              : env.JOB_STATUS === 'cancelled'
-                ? 'cancelled'
-                : 'failed';
+          const outcome = closingOutcome(env.GO, env.JOB_STATUS);
           const seed = ['refiled', 'notRefiled', 'failed'].includes(env.SEED ?? '')
             ? env.SEED
             : undefined;
-          await t.convexRun('devRefresh:finish', {
+          const answer = await t.convexRun('devRefresh:finish', {
             run,
             outcome,
             ...(seed !== undefined && { seed }),
           });
+          confirmDev(answer);
+          if (answer?.closed !== true) {
+            summary(
+              '## Nothing to close',
+              'Dev answered that this refresh isn’t running: it was never picked up here, or it was already closed.',
+            );
+            return 0;
+          }
           summary(
-            `## Closed: ${outcome}`,
+            `## Closed: ${OUTCOME_WORDS[outcome]}`,
             'The console’s Refresh page shows each table’s count before and after.',
           );
           return 0;

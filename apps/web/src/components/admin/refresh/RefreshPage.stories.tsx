@@ -4,7 +4,15 @@ import { expect, userEvent, waitFor, within } from 'storybook/test';
 import { must } from '@/components/kit/storyKit';
 
 import { GITHUB_REFUSED, RefreshBoard } from './refreshBoard';
-import { FAILED_CLEARING, FAILED_IMPORTING, NOT_STARTED, RUNNING, status } from './refreshFixtures';
+import {
+  FAILED_CLEARING,
+  FAILED_IMPORTING,
+  NOT_STARTED,
+  RUNNING,
+  SUCCEEDED,
+  SUCCEEDED_MOVED,
+  status,
+} from './refreshFixtures';
 import * as W from './refreshWords';
 
 /**
@@ -42,6 +50,8 @@ export const Done: Story = {
     await expect(board).toHaveTextContent('Teagan Atwater');
     await expect(board).toHaveTextContent("The Inbox's sample work is filed again.");
     await expect(board).toHaveTextContent(W.TABLES_NOTE);
+    // Nothing moved after the import: no marks and no line about it.
+    await expect(board.querySelector('[data-slot="refresh-moved-note"]')).toBeNull();
     await expect(within(board).getByRole('link', { name: W.RUN_LINK })).toHaveAttribute(
       'target',
       '_blank',
@@ -52,6 +62,38 @@ export const Done: Story = {
   },
 };
 export const DoneLight: Story = { ...light, play: Done.play };
+
+/**
+ * Done, with two tables dev's own jobs changed right after the import: still done, both counts
+ * shown, the moved ones marked, and a line saying why.
+ */
+export const DoneWithChanges: Story = {
+  args: { status: status({ run: SUCCEEDED_MOVED }) },
+  play: async ({ canvasElement }) => {
+    const board = boardOf(canvasElement);
+    await expect(board).toHaveTextContent(W.MOVED_RESULT(2));
+    await expect(board).toHaveTextContent(W.MOVED_NOTE(2));
+    await expect(board.querySelectorAll('[data-moved]')).toHaveLength(2);
+    await expect(within(board).getByRole('columnheader', { name: W.COPIED })).toBeVisible();
+  },
+};
+export const DoneWithChangesLight: Story = {
+  ...light,
+  args: DoneWithChanges.args,
+  play: DoneWithChanges.play,
+};
+
+const { seed: _seed, ...unseeded } = SUCCEEDED;
+
+/** Canceled, or out of time: GitHub's one word, so the page's words fit both. */
+export const Canceled: Story = {
+  args: { status: status({ run: { ...unseeded, state: 'canceled', step: 'rebuilding' } }) },
+  play: async ({ canvasElement }) => {
+    await expect(boardOf(canvasElement)).toHaveTextContent(
+      'Canceled or out of time while rebuilding the map cells and the Bodies library.',
+    );
+  },
+};
 
 /** The confirm, open: the warning again before anything starts. */
 export const Confirm: Story = {

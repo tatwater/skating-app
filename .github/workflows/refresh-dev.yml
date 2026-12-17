@@ -13,7 +13,8 @@ name: Refresh dev
 #   changed only once that read is whole. Every step that writes holds dev's deploy key, checked as
 #   dev's own before anything runs. No step holds both, and no job here can reach production's
 #   deploy key: it lives only in the `convex-production` environment, which this workflow never
-#   names.
+#   names. The read step alone also reads REFRESH_STAFF_IDS (production staff whose drawings come to
+#   dev; `none` when unset).
 # - The log and the run summary hold counts and table names only; the ZIP stays on the runner and is
 #   never uploaded.
 #
@@ -97,6 +98,7 @@ jobs:
         if: ${{ steps.begin.outputs.go == 'true' }}
         env:
           REFRESH_SOURCE_KEY: ${{ secrets.REFRESH_SOURCE_KEY }}
+          REFRESH_STAFF_IDS: ${{ vars.REFRESH_STAFF_IDS }}
           RUN: ${{ inputs.run }}
         run: node .github/scripts/refresh.mjs read
 
@@ -131,11 +133,14 @@ jobs:
           RUN: ${{ inputs.run }}
         run: node .github/scripts/refresh.mjs rebuild
 
+      # On every ending once begin ran, even one where begin wrote and then failed: the row is closed
+      # if it is running, and left as it is if not. Succeeded only on begin's word.
       - name: Close the run on dev
-        if: ${{ always() && steps.begin.outputs.go == 'true' }}
+        if: ${{ always() && steps.begin.outcome != 'skipped' }}
         env:
           CONVEX_DEPLOY_KEY: ${{ secrets.CONVEX_DEPLOY_KEY }}
           RUN: ${{ inputs.run }}
+          GO: ${{ steps.begin.outputs.go }}
           JOB_STATUS: ${{ job.status }}
           SEED: ${{ steps.seed.outputs.seed }}
         run: node .github/scripts/refresh.mjs finish

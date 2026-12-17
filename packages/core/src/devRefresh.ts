@@ -5,7 +5,8 @@
  * reads the same clock, so the page and the server never disagree on whether a run still holds it.
  *
  * A run is pressed (`requested`), picked up by the workflow (`running`, through its steps), and
- * closed by it (`succeeded`, `failed` or `cancelled`). Two ways a run can end without the workflow
+ * closed by it (`succeeded`, `failed` or `canceled`: GitHub's word for a canceled job, and perhaps
+ * for one past its time limit). Two ways a run can end without the workflow
  * closing it, each with a clock so the button is never held for good:
  *
  * - **Never picked up**: the workflow is switched off, held for a campaign, or the dispatch was lost.
@@ -23,7 +24,7 @@ export const DEV_REFRESH_STATES = [
   'running',
   'succeeded',
   'failed',
-  'cancelled',
+  'canceled',
 ] as const;
 export type DevRefreshState = (typeof DEV_REFRESH_STATES)[number];
 
@@ -46,7 +47,11 @@ export type DevRefreshStep = (typeof DEV_REFRESH_STEPS)[number];
 export const DEV_REFRESH_SEED = ['refiled', 'notRefiled', 'failed'] as const;
 export type DevRefreshSeed = (typeof DEV_REFRESH_SEED)[number];
 
-/** How long a pressed run waits for GitHub to pick it up before the button is free again. */
+/**
+ * How long a pressed run waits for GitHub to pick it up before the button is free again. A run the
+ * workflow finds older than this is refused at its start too, so a page that already reads "GitHub
+ * didn't start it. Nothing on dev changed." stays true.
+ */
 export const START_WAIT_MS = 15 * 60_000;
 
 /**

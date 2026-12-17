@@ -8,6 +8,7 @@ import {
   NOW,
   RUNNING,
   SUCCEEDED,
+  SUCCEEDED_MOVED,
   status,
   ZONE,
 } from './refreshFixtures';
@@ -51,9 +52,10 @@ describe('a run, as the page reads it', () => {
       tone: 'bad',
       result: W.RESULT_WORDS.failed('clearing'),
     });
-    expect(runView({ ...FAILED_CLEARING, state: 'cancelled' }, NOW).result).toBe(
-      W.RESULT_WORDS.cancelled('clearing'),
-    );
+    const canceled = runView({ ...FAILED_CLEARING, state: 'canceled' }, NOW).result;
+    expect(canceled).toBe(W.RESULT_WORDS.canceled('clearing'));
+    // GitHub's one word may mean a person's cancel or a run out of time: the words fit both.
+    expect(canceled).toMatch(/^Canceled or out of time while /);
     // A run closed with no step reads as stopped while starting.
     const { step: _, ...noStep } = FAILED_CLEARING;
     expect(runView(noStep, NOW).result).toBe(W.RESULT_WORDS.failed('starting'));
@@ -84,12 +86,45 @@ describe('a run, as the page reads it', () => {
     expect(reached.length).toBe(9);
     expect(rows.filter((r) => r.after === W.NO_COUNT).every((r) => !r.changed)).toBe(true);
     expect(
-      runView({ ...SUCCEEDED, tables: [{ table: 't', before: 1234, after: 1234 }] }, NOW).tables[0],
-    ).toEqual({ table: 't', before: '1,234', after: '1,234', changed: false });
+      runView(
+        { ...SUCCEEDED, tables: [{ table: 't', before: 1234, imported: 1234, after: 1234 }] },
+        NOW,
+      ).tables[0],
+    ).toEqual({
+      table: 't',
+      before: '1,234',
+      copied: '1,234',
+      after: '1,234',
+      changed: false,
+      moved: false,
+    });
     expect(
       runView({ ...SUCCEEDED, tables: [{ table: 't', before: 1, after: 2 }] }, NOW).tables[0]
         ?.changed,
     ).toBe(true);
+  });
+});
+
+describe('a count dev’s own jobs moved after the import', () => {
+  it('is marked, counted, and the run still reads done, saying why the counts differ', () => {
+    const v = runView(SUCCEEDED_MOVED, NOW);
+    expect(v.moved).toBe(2);
+    expect(v.tables.filter((r) => r.moved).map((r) => r.table)).toEqual([
+      'bodyGeoLinks',
+      'weatherHours',
+    ]);
+    expect(v.tone).toBe('quiet');
+    expect(v.result).toContain(W.RESULT_WORDS.succeeded);
+    expect(v.result).toContain(W.MOVED_RESULT(2));
+    expect(W.MOVED_NOTE(2)).toContain('not a lost import');
+    expect(W.MOVED_NOTE(1)).toMatch(/^One table/);
+    expect(runView(SUCCEEDED, NOW)).toMatchObject({ moved: 0 });
+    expect(runView(SUCCEEDED, NOW).result).not.toContain('changed right after');
+  });
+
+  it('a count not taken is neither moved nor copied', () => {
+    const rows = runView(RUNNING, NOW).tables;
+    expect(rows.every((r) => !r.moved && r.copied === W.NO_COUNT)).toBe(true);
   });
 });
 

@@ -55,7 +55,20 @@ export const TABLES_NOTE =
 
 export const TABLE_HEAD = 'Table';
 export const BEFORE = 'Before';
+/** What production's copy wrote into the table. */
+export const COPIED = 'Copied';
 export const AFTER = 'After';
+
+/**
+ * Under the table, when a count moved between the copy and the count after: dev's own jobs, not a
+ * lost import (an import lands whole or not at all).
+ */
+export const MOVED_NOTE = (n: number) =>
+  `${n === 1 ? 'One table' : `${n.toLocaleString('en-US')} tables`} changed in the moments after the import: dev's own jobs at work, a queue draining or a cache expiring, not a lost import. Copied is what production's copy wrote; After is dev's count right after.`;
+
+/** In a finished run's result, when some count moved after the import. */
+export const MOVED_RESULT = (n: number) =>
+  `${n === 1 ? 'One table' : `${n.toLocaleString('en-US')} tables`} changed right after the import, by dev's own jobs; the table shows both counts.`;
 /** A count not taken (the run stopped before it). */
 export const NO_COUNT = '—';
 
@@ -81,7 +94,7 @@ export const STOPPED_AT: Readonly<Record<DevRefreshStep, string>> = {
   clearing:
     "Dev's data is as it was, but some or all of the Inbox's sample work is gone. Another refresh puts it back.",
   importing:
-    "An import lands whole or not at all: where a table has no count after, dev still holds its own copy. The Inbox's sample work was cleared first and isn't back. Another refresh finishes both.",
+    "An import lands whole or not at all. The Inbox's sample work was cleared first and isn't back, and the rebuilds didn't run. Another refresh runs the whole of it again.",
   seeding:
     "Production's copy is in; the Inbox's sample work and the rebuilds didn't run. Another refresh finishes them.",
   rebuilding:
@@ -97,7 +110,9 @@ export const RESULT_WORDS = {
     `It stopped answering while ${STEP_DOING[step]}. ${STOPPED_AT[step]}`,
   succeeded: 'Done.',
   failed: (step: DevRefreshStep) => `Stopped while ${STEP_DOING[step]}. ${STOPPED_AT[step]}`,
-  cancelled: (step: DevRefreshStep) => `Cancelled while ${STEP_DOING[step]}. ${STOPPED_AT[step]}`,
+  /** GitHub has one word for a canceled job, and may use it for one out of time: true of both. */
+  canceled: (step: DevRefreshStep) =>
+    `Canceled or out of time while ${STEP_DOING[step]}. ${STOPPED_AT[step]}`,
 } as const;
 
 /** After a run that went through, what happened to the Inbox's sample work. */
