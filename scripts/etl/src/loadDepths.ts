@@ -31,11 +31,6 @@ export function loadOsmDepths(args: string[]): void {
     process.exit(1);
   }
 
-  // Was a bare `process.env.CONVEX_DEPLOYMENT` read, which meant the dev guard silently did nothing
-  // in the normal case — the deployment lives in `packages/convex/.env.local`, not the environment,
-  // so `isDev` was false, the third clause was false, and the refusal never fired.
-  const { call, target } = openTarget(convexRun, { prod: args.includes('--prod'), tag: 'etl' });
-
   const depths = readFileSync(inputPath, 'utf8')
     .split('\n')
     .map((line) => line.trim())
@@ -45,6 +40,10 @@ export function loadOsmDepths(args: string[]): void {
     process.stderr.write('[etl] nothing to load: no OSM depth tags in this export.\n');
     return;
   }
+
+  // The deployment `--prod` chooses, asked what it is before anything is sent (an empty export
+  // needs none).
+  const { call, target } = openTarget(convexRun, { prod: args.includes('--prod'), tag: 'etl' });
 
   const logger = new RunLogger({
     kind: 'osm_depths',

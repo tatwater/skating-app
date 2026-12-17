@@ -13,6 +13,8 @@ vi.mock('@skating/run-log', async (importOriginal) => ({
 
 const call = vi.mocked(convexRun);
 let fixtureDirectory: string;
+/** What the deployment says it is when asked (`deployment:current`). */
+let tier: 'dev' | 'production' | null = 'dev';
 
 function writeAreas(count: number, malformedFirstRow = false): string {
   const inputPath = join(fixtureDirectory, 'areas.ndjson');
@@ -25,6 +27,7 @@ function writeAreas(count: number, malformedFirstRow = false): string {
 
 function simulateImports(importAreas: () => unknown) {
   call.mockImplementation((functionName) => {
+    if (functionName === 'deployment:current') return { tier };
     if (functionName === 'adminAreas:importCanonical') return importAreas();
     if (functionName === 'importRuns:start') return 'fixture-run';
   });
@@ -34,12 +37,16 @@ function writesTo(functionName: string) {
   return call.mock.calls.filter(([name]) => name === functionName).map(([, args]) => args);
 }
 
+/** Every call but the question of what the deployment is. */
+const writes = () => call.mock.calls.filter(([name]) => name !== 'deployment:current');
+
 beforeEach(() => {
   fixtureDirectory = mkdtempSync(join(tmpdir(), 'admin-areas-load-'));
   vi.stubEnv('CONVEX_DEPLOYMENT', 'dev:fixture');
   vi.stubEnv('CONVEX_DEPLOY_KEY', undefined);
   vi.spyOn(process.stderr, 'write').mockReturnValue(true);
   call.mockReset();
+  tier = 'dev';
 });
 
 afterEach(() => {
@@ -59,15 +66,41 @@ describe('load admin areas', () => {
       expect.stringContaining('unknown --state=ZZ'),
     );
     expect(process.stderr.write).toHaveBeenCalledWith(
-      expect.stringContaining('not a dev deployment'),
+      expect.stringContaining('names production; re-run with --prod'),
     );
+  });
+
+  it('asks the deployment what it is before the first write, and keeps --prod on every call', () => {
+    simulateImports(() => ({ inserted: 1, updated: 0 }));
+    // A deployment that states no tier: nothing is written, and it says what to set.
+    tier = null;
+    expect(loadAdminAreas([writeAreas(1), '--state=VT'])).toBe(1);
+    expect(writes()).toEqual([]);
+    expect(process.stderr.write).toHaveBeenCalledWith(
+      expect.stringContaining('convex env set DEPLOYMENT_TIER dev'),
+    );
+    // Production, reached without --prod (a key in the shell, say): refused.
+    tier = 'production';
+    expect(loadAdminAreas([writeAreas(1), '--state=VT'])).toBe(1);
+    expect(writes()).toEqual([]);
+    // With --prod, production is proven, and every call after carries --prod.
+    call.mockClear();
+    expect(loadAdminAreas([writeAreas(1), '--state=VT', '--prod'])).toBe(0);
+    expect(call.mock.calls[0]).toEqual(['deployment:current', {}, { prod: true }]);
+    expect(writes().length).toBeGreaterThan(0);
+    for (const [, , options] of writes()) expect(options).toMatchObject({ prod: true });
+    // With --prod and a deployment that says dev: refused before anything is written.
+    call.mockClear();
+    tier = 'dev';
+    expect(loadAdminAreas([writeAreas(1), '--state=VT', '--prod'])).toBe(1);
+    expect(writes()).toEqual([]);
   });
 
   it('stamps the normalized state on every row and can load without a receipt', () => {
     simulateImports(() => ({ inserted: 2, updated: 0 }));
     const inputPath = writeAreas(2);
     expect(loadAdminAreas([inputPath, '--state=vt', '--no-run-log'])).toBe(0);
-    expect(call.mock.calls).toEqual([
+    expect(writes()).toEqual([
       [
         'adminAreas:importCanonical',
         {

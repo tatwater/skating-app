@@ -36,12 +36,6 @@ export function main(): void {
     process.exitCode = 1;
     return;
   }
-  const opened = tryOpenTarget(convexRun, { prod: args.includes('--prod'), tag: 'mentions' });
-  if (opened === null) {
-    process.exitCode = 1;
-    return;
-  }
-  const { call, target } = opened;
   // In memory only: the inventory is read here and never written anywhere.
   const { rows, report } = aggregateMentions(readFileSync(inputPath, 'utf8').split('\n'));
   // Every refusal the publish would make, asked before anything is sent — dry or applied — so a
@@ -57,6 +51,13 @@ export function main(): void {
     process.exitCode = 1;
     return;
   }
+  // The deployment `--prod` chooses, asked what it is before anything is sent, dry run or not.
+  const opened = tryOpenTarget(convexRun, { prod: args.includes('--prod'), tag: 'mentions' });
+  if (opened === null) {
+    process.exitCode = 1;
+    return;
+  }
+  const { call, target } = opened;
   const loadId = loadIdOf(rows);
   const batches = batchesOf(rows.map(toPayload));
 

@@ -6,7 +6,11 @@
  * wire. Never re-measured: the merge made the verdict.
  *
  *   pnpm --filter @skating/etl pair-duplicates <master.ndjson> [--pairs <duplicate-pairs.ndjson>]
- *   pnpm --filter @skating/etl pair-duplicates <master.ndjson> --apply
+ *   pnpm --filter @skating/etl pair-duplicates <master.ndjson> --apply [--prod]
+ *
+ * **Which deployment** (B07-5): dev, or production with `--prod`; either way the deployment is asked
+ * what it is before the first page (run-log's `openTarget`), the dry run included, and every page
+ * after goes the same way.
  *
  * **Dry by default**: every page read, nothing written, the report printed (pairs that would be
  * flagged, already flagged, held by a settle, and each half no stored body resolves, by name).
@@ -142,20 +146,22 @@ export const PAIRS_PER_CALL = 1_000;
 
 /* v8 ignore start -- the shell: file reads, `convex run` and the report; every rule is above. */
 async function main(): Promise<void> {
-  const { convexRun, resolveDeployment } = await import('@skating/run-log');
+  const { convexRun, openTarget } = await import('@skating/run-log');
   const args = process.argv.slice(2);
   const apply = args.includes('--apply');
   const pairsAt = args.indexOf('--pairs');
   const pairsFile = pairsAt >= 0 ? args[pairsAt + 1] : undefined;
   const file = args.find((a) => a.endsWith('.ndjson') && a !== pairsFile);
   if (file === undefined) {
-    process.stderr.write('usage: pair-duplicates <master.ndjson> [--pairs <file>] [--apply]\n');
+    process.stderr.write(
+      'usage: pair-duplicates <master.ndjson> [--pairs <file>] [--apply] [--prod]\n',
+    );
     process.exit(1);
   }
   const lines = parseMasterLines(readFileSync(file, 'utf8'));
   const ious = pairsFile ? parsePairIous(readFileSync(pairsFile, 'utf8')) : new Map();
   const { pairs, dangling } = pairsFromMaster(lines, ious);
-  const target = resolveDeployment();
+  const { call, target } = openTarget(convexRun, { prod: args.includes('--prod'), tag: 'pair' });
   process.stderr.write(
     `[pair] ${pairs.length} pair(s) from ${lines.length} line(s); ${dangling.length} dangling\n` +
       `[pair] target ${target.label}${apply ? '' : ' — DRY RUN, nothing will be written'}\n`,
@@ -174,7 +180,7 @@ async function main(): Promise<void> {
     let from: number | null = 0;
     // Applied, the mutation schedules the rest of its chunk itself; dry, this pages it.
     while (from !== null) {
-      const answer: Answer = convexRun<Answer>('corpusTaskJobs:stampPartners', {
+      const answer: Answer = call<Answer>('corpusTaskJobs:stampPartners', {
         pairs: chunk,
         from,
         ...(apply ? { apply: true } : {}),

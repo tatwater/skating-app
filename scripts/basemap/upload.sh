@@ -5,7 +5,10 @@
 #   scripts/basemap/upload.sh <file.pmtiles> [--prod]
 #
 # Dev-first (same rule as the ETL loader): targets the dev deployment unless --prod is passed,
-# so the normal command can't touch production by accident.
+# so the normal command can't touch production by accident. Before its first call it asks the
+# deployment it reaches what it is (`confirm-target`, run-log): without --prod that must answer dev,
+# with it production, and a deployment that states no DEPLOYMENT_TIER is refused. Every call after
+# goes the same way (the same folder, the same --prod), so the file lands where that looked.
 set -euo pipefail
 
 FILE=""
@@ -33,7 +36,11 @@ run_convex() {
   (cd "$REPO_ROOT/packages/convex" && pnpm exec convex run "$@" ${PROD:+$PROD})
 }
 
-TARGET="dev"; [[ -n "$PROD" ]] && TARGET="PRODUCTION"
+# The target, proven before anything is minted; the refusal (on stderr) says what to set.
+TARGET="$(cd "$REPO_ROOT" && pnpm --silent --filter @skating/run-log confirm-target ${PROD:+$PROD})" || {
+  echo "[basemap] refused: nothing was uploaded" >&2
+  exit 1
+}
 echo "[basemap] target: $TARGET · file: $FILE ($(du -h "$FILE" | cut -f1))"
 
 echo "[basemap] minting upload URL…"

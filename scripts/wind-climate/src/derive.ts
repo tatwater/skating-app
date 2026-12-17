@@ -44,11 +44,6 @@ export function deriveWindClimate(args: string[], archiveDirectory = RAW_DIR): n
     Number(args.find((a) => a.startsWith('--min-mps='))?.slice('--min-mps='.length)) ||
     STRONG_WIND_MIN_MPS;
 
-  const opened = tryOpenTarget(convexRun, { prod: args.includes('--prod'), tag: 'derive' });
-  if (opened === null) {
-    return 1;
-  }
-  const { call, target } = opened;
   if (!existsSync(archiveDirectory)) {
     process.stderr.write(
       `[derive] no archive at ${archiveDirectory}.\n` +
@@ -58,6 +53,12 @@ export function deriveWindClimate(args: string[], archiveDirectory = RAW_DIR): n
     );
     return 1;
   }
+  // The deployment `--prod` chooses, asked what it is before the corpus is read from it.
+  const opened = tryOpenTarget(convexRun, { prod: args.includes('--prod'), tag: 'derive' });
+  if (opened === null) {
+    return 1;
+  }
+  const { call, target } = opened;
 
   const { cells, scanned, belowFloor, bodies } = collectWindTargets(importFloorOnly, call);
 

@@ -46,6 +46,8 @@ vi.mock('@skating/run-log', async (importActual) => {
     RunLogger: RecordingLogger,
     resolveDeployment: () => ({ label: 'dev:fake', isDev: world.isDev, isProd: false }),
     convexRun: (fn: string, args: Record<string, unknown>) => {
+      // The deployment says what it is before the first call: dev, or (a test's say) production.
+      if (fn === 'deployment:current') return { tier: world.isDev ? 'dev' : 'production' };
       world.calls.push({ fn, args });
       if (world.refuse) throw new Error('Row 1: A row’s count isn’t a positive whole number.');
       if (fn === 'mentionCounts:importBatch') {
