@@ -14406,12 +14406,12 @@ waiting on him. The design and its briefs are *The Corpus tasks (B01-7, the desi
 from 7a's build (2026-11-25, *What the build found (B01-7a)*); Co5 and Co6 were ruled the same day,
 and Co13–Co20 and Co25 came from the round that built them (*The last round*). Co21–Co24 came from 7b's
 build, Co26–Co31 from 7c's and Co32–Co37 from 7d's (*What the build found (B01-7b)*, *(B01-7c)*,
-*(B01-7d)*).
+*(B01-7d)*); Co43 from Co2's (*What the build found (Co2)*).
 
 | # | Item | Where recorded | Who can act | Blocks | Status |
 |---|---|---|---|---|---|
 | Co1 | The shape of Contested as water — its tabs, its words, whether it is one lane — ruled on the real rows the next campaign stores (`classRefusals`) | D307; *After merge, on dev* (7a), step 9 | the founder, after a full campaign | 7b's Contested lane | closed: superseded by the founder's rulings on campaign `n7-4-20261128` — *B*, then *C* (D330, §4.8); a lane if the count grows is Co22 |
-| Co2 | A cross-lake list of the season's automatic hazard merges, with *Unmerge*: fork 14 moved *Unmerge* to the Body console's Hazards tab and History, and `/admin/recurrence`'s list goes with 7d | fork 14; *Legacy retirement* | Machinery (its hazard-identity job); not in B01-8e (its ruling 6): a mock first | nothing | open |
+| ~~Co2~~ | A cross-lake list of the season's automatic hazard merges, with *Unmerge*: fork 14 moved *Unmerge* to the Body console's Hazards tab and History, and `/admin/recurrence`'s list goes with 7d | fork 14; *Legacy retirement* | Machinery (its hazard-identity job); not in B01-8e (its ruling 6): a mock first | nothing | done on `b01/corpus-hazard-merges` (board *Corpus · Hazard merges*, the founder's rulings of 2026-12-16), not yet merged → *What the build found (Co2)* below |
 | Co3 | Fork 10's reading: Known features as a lane inside the Pre-Season Pass group, never in *Views* — or no cross-lake lane at all | D309 | the founder (a confirmation) | 7d's Known features | closed: confirmed (D309) and built in 7d (#205): `knownFeatures` is a Pre-Season Pass lane (`core/corpusTasks.ts`' `CORPUS_TASK_LANES`) |
 | Co4 | The next full campaign (merge and load): without it Class conflicts' rows sit under *All* with the catalogs *not recorded*, and Co1 can't be looked at | *What the founder sees on dev after 7a* | the founder | Co1; Class conflicts' tabs | closed: campaign `n7-4-20261128` ran and was read back (§4.8) |
 | Co5 | The task lanes' columns: the console's tokens 236 \| 340 (fork 19, the governor's) wrap the tabs; the boards draw 212 \| 420 | *What the build found (B01-7a)*, *Board differences*; *Ruled on 2026-11-25, second batch* | the founder | 7a's PR | closed 2026-11-25: the lanes keep 236, the list takes 420 (fork 19, amended); built in 7a |
@@ -14452,6 +14452,36 @@ build, Co26–Co31 from 7c's and Co32–Co37 from 7d's (*What the build found (B
 | Co40 | **A decision's `shown` guards the value shown, not the evidence.** `settleReason` records the body's evidence as it stands at the write (`evidenceOf`), so a catalog load that adds a spelling or class claim while a task is open, the shown name or class unchanged, is settled with the decision the person made before it — and D306 never asks it again. Its client twin: a mention load that makes a spelling *suggested* while a task is open moves the default lever from *Keep* to *Display … instead* under the person, the shown name unchanged | Found 2026-11-30 (loose ends, review) | the founder (2026-11-30, D372): compare what the task held when the decision was drawn | nothing | closed — `refreshedAt` doesn't move on every evidence change (a class token, a spelling differing in case only), and moves on a rank change that is no evidence, so the guard compares the evidence itself: `corpusTasks.item` serves `evidence` (`lib/corpusRules`' `drawnEvidenceOf`, the very fingerprint the settle records — a pair's on both bodies), and `decideName`, `decideClass`, `notABay` and `decideDuplicate` take it **required**; a task whose evidence moved is refused before any write (*This task has new information. Look again, then decide.*, a toast). By class: the lanes that settle on D306 evidence have it (Names, Classes, Orphan bays' *Not a bay*, Duplicates); the folds (`makeBay`, `bayToLandmark`, `foldIntoBay`) merge the bay away and settle nothing; Chord re-fits, Recurrence, Promotion and Place names record no D306 evidence. The Names and Classes inspectors hold the evidence and the pick they opened on (`drawnOn.ts`): new evidence, or a mention load that moves the default lever, draws no lever until a new pick (*This task has new information. Pick again.*); a pick the person made holds through a moved default, never through new evidence. Duplicates sends the item's evidence with no such baseline |
 | Co41 | **A refused decision could give the wrong reason.** In Name conflicts on a body with three or more spellings, after a Body console rename, the lane's precondition answered before `shown` (*No catalog gives this body another name to show.*), though nothing was written; #221 kept the order so that a lost race still said *Decided by …* | Found 2026-11-30 (loose ends, review) | a build | nothing | closed — one order in `lib/corpusRules` for every lever of these lanes: the capability, the lock (*Decided by …*), the body gone, then what the lever was drawn against (`Drawn`: the name or class shown, then the task's evidence), then the lane's precondition, then the argument; table-tested state by state |
 | Co42 | **A class *Keep* didn't pin the class against a later campaign, as a name *Keep*'s `keptName` pins the name.** The import set `type: existing.moderatorClass ?? item.type`; a Keep writes no moderator's class, so a campaign whose ranking picked another class from the same claims moved the class while the question read as settled (D306: never asked again). Proven by a failing `convex-test` on main: Keep on *Lake or pond*, a campaign with the same claims ranking *Wetland* → `type: wetland`, the task `decided · kept`, `settledHeld: 1` | Found 2026-11-30 (an old branch's review, checked against main) | a build | nothing | closed — a class Keep's settle records `keptClass` (`reviewSettled`, optional, widen only); `honorSettled` returns it while the body still has that class, and the import writes `moderatorClass ?? keptClass ?? item.type` (the catalogs' ranking still kept as `baseClass`). Its undo, new claims, or a Body console reclass since drop the pin as they drop `keptName`'s |
+| Co43 | **What board *Corpus · Hazard merges* draws that Co2's build doesn't:** the town in the inspector's where line (*Enfield, NH*: no read serves a lake's town cheaply); the list's *Filter ▾* (a lake or type filter would read every row's pins; the state tabs are the only filter); the map's solid kept outline, dashed folded one and red *on the map now* plate (the console map's own styles stand in: the kept drawing in the candidate's bright dash, the folded in the neighbor's quiet one, the plate as a footprint, no new style); the legend's *Folded in · erased, not drawn* row (a legend row needs a stroke); the sorted arrow on *Merged* (the list is newest first only); the amber tone of *someone unmerged it first* (every refusal is the shell's bad toast) | *What the build found (Co2)* | the founder (accept, or a build each) | nothing | open |
+
+**What the build found (Co2)** (`b01/corpus-hazard-merges`, 2026-12-16): Corpus's *Hazard merges*,
+under a new sidebar group *All season*, for moderators and admins (`corpus.read`; *Unmerge* with
+`corpus.preIce`). The founder's rulings of 2026-12-16 are built: two presses (the bar's *Unmerge* (U)
+opens the same bar into an optional reason with *Unmerge* (⌘⏎) and *Cancel* (Esc), no modal); the
+hazard type on each pin, kept and folded; the count line under the title.
+
+- **Server.** `hazardMerges.ts`: `listPage` (one `.paginate()` of 10 `merge_hazards` rows on a new
+  `moderationActions.by_action_time` index — verb, then the season's July-to-July range — newest
+  first; `maximumRowsRead` 40), `seasonCount` (at most 1,001 rows, a floor said *1,000+* past it),
+  `item` and `shapes` (the two pins' drawn and shown outlines, apart so a map that fails leaves the
+  pins named). Worst case a page: 10 audit rows, 20 hazards, 10 bodies (the weight: ten distinct
+  1 MiB lakes stay under a query's 16 MiB), 30 profiles, 10 index reads. The state tabs filter what
+  a page read, so a page can be short or empty; the list's load-ahead asks again on every page
+  landed, not on the rows' count. No corpus-wide scan; no backfill; the schema change is one index
+  (widen only).
+- **The merge now records its overlap and its lake** (`overlap`, `waterBodyId` in the row's
+  metadata; core's `mergeOverlapOf`). A row from before says *overlap not recorded*, its lake read
+  from its pins; both pins erased, *A lake not on record*.
+- **`hazards.unmerge` takes the kept pin it was read with** (`survivorId`, optional, so the Body
+  console's call is unchanged) and refuses in words: a pair already apart (*These two are already
+  apart. Sarah unmerged them.*, naming who from the newest unmerge row), folded elsewhere since, or a
+  pin erased since (*That pin is gone. It was erased after its author withdrew it.*). The audit row
+  needs a reason: a blank one is kept as *No reason given*. Its Undo is the existing re-merge, which
+  takes a pin off the map, so it asks why.
+- **Every failed read is a toast with *Try again*** (the list, the count, the merge, the map); the
+  list and the map say it in place too, as the States board draws. An erased folded pin and a pair
+  apart draw no bar; a viewer who may read but not unmerge sees no bar and the same page.
+- **What the board draws that the build doesn't** is Co43.
 
 Skater-app questions are on B04's running list: a report's photo cap (2026-11-22) and the phone's
 cached copy of a taken-down photo (2026-11-23).
