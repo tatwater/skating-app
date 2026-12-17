@@ -13,6 +13,7 @@ import fc from 'fast-check';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { api, internal } from './_generated/api';
 import type { Id } from './_generated/dataModel';
+import { HAZARD_MAX_PER_REPORT } from './hazards';
 import { recordApiCall } from './lib/apiMeter';
 import { PERSON_LIMITS_PAGE } from './limits';
 import { profileFor } from './limits.testing';
@@ -286,6 +287,68 @@ describe('Reports: counted as reports, whichever way they are posted', () => {
         }),
       ),
     ).toMatchObject({ limit: 'report' });
+  });
+
+  test('only what was really filed counts: an id that attaches nothing is no way past the limit', async () => {
+    const t = convexTest(schema, modules);
+    const skater = await person(t, 'skater');
+    const other = await person(t, 'other');
+    const waterBodyId = await seedBody(t);
+    const elsewhere = await seedBody(t);
+    const pin = (body: Id<'waterBodies'>, lng: number) => ({
+      waterBodyId: body,
+      type: 'open_water' as const,
+      geometryKind: 'point_radius' as const,
+      geometry: { type: 'Point' as const, coordinates: [lng, 0.3] },
+      radiusMeters: 40,
+    });
+    const theirs = await other.as.mutation(api.hazards.create, pin(waterBodyId, 0.3));
+    const onAnotherLake = await skater.as.mutation(api.hazards.create, pin(elsewhere, 0.5));
+    const mine = await skater.as.mutation(api.hazards.create, pin(waterBodyId, 0.7));
+    const at = (n: number) => ({ ...REPORT, waterBodyId, skateEndTime: T0 - n * HOUR });
+    // One short of the line; bundling `mine` files a hazard, so it is counted, and the line is reached.
+    await counted(t, skater.id, 'report', LIMITS.report.max - 1);
+    await skater.as.mutation(api.reports.create, { ...at(1), attachHazardIds: [mine] });
+    expect(await stampsOf(t, skater.id, 'report')).toHaveLength(LIMITS.report.max);
+    const reportsBefore = (await t.run((ctx) => ctx.db.query('reports').collect())).length;
+
+    for (const [label, ids] of [
+      ['someone else’s', [theirs]],
+      ['on another lake', [onAnotherLake]],
+      ['already bundled', [mine]],
+    ] as const) {
+      const refused = await refusalOf(
+        skater.as.mutation(api.posts.create, {
+          idempotencyKey: `attach-${label}`,
+          reports: Array.from({ length: 3 }, (_, i) => ({
+            ...at(i + 2),
+            attachHazardIds: [...ids],
+          })),
+        }),
+      );
+      expect(refused, label).toMatchObject({ code: LIMIT_REFUSAL_CODE, limit: 'report' });
+    }
+    // A located sighting that pins nothing is plain too: here the report's hazard budget is spent
+    // on ids that attach nothing, so the sighting the client reads as a pin derives none.
+    expect(
+      await refusalOf(
+        skater.as.mutation(api.reports.create, {
+          ...at(5),
+          observedFrom: 'on_ice',
+          sightings: [{ type: 'open', where: { sector: 'S' } }],
+          attachHazardIds: Array.from({ length: HAZARD_MAX_PER_REPORT }, () => theirs),
+        }),
+      ),
+    ).toMatchObject({ limit: 'report' });
+    // Nothing written by any of them: the members rolled back with the refusal.
+    expect(await t.run((ctx) => ctx.db.query('reports').collect())).toHaveLength(reportsBefore);
+    expect((await t.run((ctx) => ctx.db.get(theirs)))?.originReportId).toBeUndefined();
+    expect((await t.run((ctx) => ctx.db.get(onAnotherLake)))?.originReportId).toBeUndefined();
+    expect(await stampsOf(t, skater.id, 'report')).toHaveLength(LIMITS.report.max);
+    // The author's own unbundled pin on this lake is a hazard really filed: counted, never refused.
+    const fresh = await skater.as.mutation(api.hazards.create, pin(waterBodyId, 0.9));
+    await skater.as.mutation(api.reports.create, { ...at(6), attachHazardIds: [fresh] });
+    expect((await t.run((ctx) => ctx.db.get(fresh)))?.originReportId).toBeDefined();
   });
 
   test('an author whose hazards are restricted gets no way around the limit', async () => {

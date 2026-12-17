@@ -45,7 +45,6 @@ import {
   STALE_REPORT_MESSAGE,
   SUITABILITIES,
   SURFACE_TAGS,
-  sightingsMakePins,
   validatePostInput,
   validateReportInput,
 } from '@skating/core';
@@ -568,25 +567,6 @@ export function assertMayPost(report: Doc<'reports'>, hazardCount: number, now: 
 }
 
 /**
- * Whether a Post files a hazard (B07-2, D3): a Report in it draws one, bundles one, or holds a
- * located sighting that pins one (D210, `sightingsMakePins` — the client's own hint, so generous
- * where a landmark chosen by name pins nothing). An author whose hazard posting is restricted files
- * none: their drawn or bundled ones are refused below, and their sightings pin nothing.
- */
-export function postFilesHazard(
-  profile: Pick<Doc<'profiles'>, 'canPostHazards'>,
-  reports: PostArgs['reports'],
-): boolean {
-  if (profile.canPostHazards === false) return false;
-  return reports.some(
-    (r) =>
-      (r.hazards?.length ?? 0) > 0 ||
-      (r.attachHazardIds?.length ?? 0) > 0 ||
-      sightingsMakePins((r.sightings ?? []).filter((s) => typeof s !== 'string')),
-  );
-}
-
-/**
  * The transactional Post create (A10 §2.4 / D186): gate the author once, dedup on the Post's key,
  * validate the title and prose, write every Report, hold each to the create-only rules, then the
  * Post — its `reportIds` in the author's order, `latestSkateEndTime` as the max, `photoIds` as
@@ -638,14 +618,6 @@ export async function createPost(
     });
   }
 
-  // The day's reports (B07-2): counted as reports, through either create, before anything is
-  // written, so a refusal leaves the draft with the skater. A retry of a post that landed returned
-  // above, so a resend never counts twice. A post that files a hazard is counted and never refused
-  // (D3): nothing may hold a hazard back, and hazards have no limit of their own to get around.
-  if (postFilesHazard(profile, args.reports))
-    await countLimit(ctx, profile, 'report', args.reports.length);
-  else await takeLimit(ctx, profile, 'report', args.reports.length);
-
   // The Post first, empty, so each Report is born with its `postId`; the members fill it in below,
   // inside the same transaction — a reader can never see the empty shell.
   const postId = await ctx.db.insert('posts', {
@@ -663,6 +635,7 @@ export async function createPost(
 
   const reportIds: Id<'reports'>[] = [];
   const members: { photoIds: Id<'photos'>[]; skateEndTime: number }[] = [];
+  let filedHazard = false;
   for (const report of args.reports) {
     const { reportId, hazardCount, inserted } = await createReportRow(
       ctx,
@@ -674,7 +647,21 @@ export async function createPost(
     assertMayPost(inserted, hazardCount, now);
     reportIds.push(reportId);
     members.push({ photoIds: inserted.photoIds, skateEndTime: inserted.skateEndTime });
+    if (hazardCount > 0) filedHazard = true;
   }
+
+  // The day's reports (B07-2), counted through either create. Decided from what the members really
+  // filed — a hazard drawn, a located sighting that pinned one, or one of the author's own unbundled
+  // pins on this lake actually attached (`hazardIdsCreated`) — never from what the caller sent, so
+  // an id that attaches nothing is no way past the limit. A Post that filed one is counted and never
+  // refused (D3): nothing may hold a hazard back, and hazards have no limit of their own to get
+  // around. Any other is taken, and its refusal throws here, inside the one transaction, so every
+  // member write above rolls back with it (the scheduled follow-ups too: Convex schedules a
+  // mutation's functions only when it commits) and the draft stays with the skater. A retry of a
+  // Post that landed returned at the key's check above, so a resend never counts twice.
+  if (filedHazard) await countLimit(ctx, profile, 'report', args.reports.length);
+  else await takeLimit(ctx, profile, 'report', args.reports.length);
+
   await ctx.db.patch(postId, {
     reportIds,
     photoIds: postPhotoIds(members),
