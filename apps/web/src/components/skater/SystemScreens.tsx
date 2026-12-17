@@ -44,7 +44,7 @@ export function SystemStage({ backdrop, logo = true, children, className }: Syst
     <div
       data-slot="system-stage"
       className={cn(
-        'relative isolate h-full min-h-dvh w-full overflow-hidden bg-bg font-(family-name:--family-sans) text-fg',
+        'relative isolate h-full min-h-(--app-h) w-full overflow-hidden bg-bg font-(family-name:--family-sans) text-fg',
         className,
       )}
     >

@@ -356,7 +356,7 @@ function ShellFrame({
         data-go={go ? '' : undefined}
         data-stacked={stacked ? '' : undefined}
         className={cn(
-          'relative grid h-dvh w-full overflow-hidden bg-bg font-(family-name:--family-sans) text-fg',
+          'relative grid h-(--app-h) w-full overflow-hidden bg-bg font-(family-name:--family-sans) text-fg',
           'grid-cols-[var(--size-rail)_minmax(0,1fr)] grid-rows-[var(--size-top)_minmax(0,1fr)_var(--size-status)]',
           className,
         )}

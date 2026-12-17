@@ -9,30 +9,51 @@ import { type ReactNode, useEffect } from 'react';
 import { AppProviders } from '../components/AppProviders';
 import { AppToaster } from '../components/AppToaster';
 import { AuthGate } from '../components/AuthGate';
+import { DevBanner } from '../components/DevBanner';
+import { PAGE_HEAD } from '../components/public/publicWords';
 import { RouteAnalytics } from '../components/RouteAnalytics';
 import { RoutePrefetch } from '../components/RoutePrefetch';
 import { CrashScreen } from '../components/skater/CrashScreen';
 import { NotFoundRoute } from '../components/skater/SkaterShell';
+import { isProductionTier } from '../lib/deploymentTier';
 import { isConfigured } from '../lib/env';
 import '../lib/fontawesome';
 import { FONT_PRELOADS } from '../lib/fontPreloads';
+import { pageMeta, type SiteFacts, siteIcons, siteMeta } from '../lib/pageHead';
+import { loadSiteFacts } from '../lib/siteFacts';
+// Starts the skater app's code downloading at once when this browser is probably signed in.
+import '../lib/skaterChunks';
 import appCss from '../styles/app.css?url';
+
+/** Before the loader has answered (it always has, on a page the server rendered): marked as dev. */
+const UNKNOWN_SITE: SiteFacts = { tier: 'unknown', origin: '' };
 
 /**
  * Root document + providers. `shellComponent` owns the full HTML shell; the providers and
  * the `AuthGate` (D26/D45) wrap the routed content (`children`). `suppressHydrationWarning`
  * on <html> is required because the theme init script sets `data-mode` and the theme class
  * before hydration (D34/D241).
+ *
+ * The loader asks the server which deployment this is (`lib/siteFacts`, D465), once: the server
+ * render carries the answer, and `staleTime` keeps a navigation from asking again. Anything but
+ * production wears the dev marking — the banner over every page, the `[Dev]` title and amber icon,
+ * and `noindex` (here, and as a header from `start.ts`).
  */
 export const Route = createRootRoute({
-  head: () => ({
-    meta: [
-      { charSet: 'utf-8' },
-      { name: 'viewport', content: 'width=device-width, initial-scale=1' },
-      { title: 'Gli' },
-    ],
-    links: [...FONT_PRELOADS, { rel: 'stylesheet', href: appCss }],
-  }),
+  loader: () => loadSiteFacts(),
+  staleTime: Number.POSITIVE_INFINITY,
+  head: ({ loaderData }) => {
+    const facts = loaderData ?? UNKNOWN_SITE;
+    return {
+      meta: [
+        { charSet: 'utf-8' },
+        { name: 'viewport', content: 'width=device-width, initial-scale=1' },
+        ...pageMeta(PAGE_HEAD.home, facts),
+        ...siteMeta(facts),
+      ],
+      links: [...siteIcons(facts.tier), ...FONT_PRELOADS, { rel: 'stylesheet', href: appCss }],
+    };
+  },
   shellComponent: RootDocument,
   notFoundComponent: NotFoundRoute,
   errorComponent: RootCrash,
@@ -50,12 +71,15 @@ function RootCrash({ error, reset }: ErrorComponentProps) {
 }
 
 function RootDocument({ children }: { children: ReactNode }) {
+  const facts = Route.useLoaderData() ?? UNKNOWN_SITE;
+  const dev = !isProductionTier(facts.tier);
   return (
-    <html lang="en" suppressHydrationWarning>
+    <html lang="en" suppressHydrationWarning {...(dev ? { 'data-dev-banner': '' } : {})}>
       <head>
         <HeadContent />
       </head>
       <body>
+        {dev && <DevBanner />}
         <AppProviders>
           <RouteAnalytics />
           <RoutePrefetch />

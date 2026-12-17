@@ -1,0 +1,137 @@
+/**
+ * **The website's security headers** (B07 §7.1).
+ *
+ * The fixed ones ({@link SECURITY_HEADERS}) go on every response, page and file alike, as Nitro
+ * route rules (`vite.config.ts`): Nitro's Vercel preset writes them into the routes of
+ * `.vercel/output/config.json` (checked on a `VERCEL_ENV=preview` build), so they don't depend on
+ * Vercel also honoring `vercel.json` for a prebuilt output. `Strict-Transport-Security` is
+ * not among them because Vercel already sends it on every response
+ * (`max-age=63072000; includeSubDomains; preload`, read off dev on 2026-12-17).
+ *
+ * The Content-Security-Policy is **report-only** ({@link contentSecurityPolicy}): it blocks
+ * nothing, and a browser says in its console what it would have blocked. Its hosts depend on the
+ * deployment (dev's Clerk, Convex and buckets are not production's), so the server builds it per
+ * deployment from the same values the app itself is configured with, and `start.ts` sends it on
+ * each page. It becomes enforcing only once a dev pass shows no reports. One report is expected
+ * and harmless: zod compiles its validators with `new Function` where a page allows it, and where
+ * an enforcing policy doesn't, its probe fails and it validates without compiling.
+ */
+
+/** On every response: no sniffing, a short referrer, never framed, and only the device APIs we use. */
+export const SECURITY_HEADERS: Readonly<Record<string, string>> = {
+  'X-Content-Type-Options': 'nosniff',
+  'Referrer-Policy': 'strict-origin-when-cross-origin',
+  'X-Frame-Options': 'DENY',
+  // Location for the map's *Locate me* and the home and drive-time pickers; the camera for a photo
+  // taken in a report. Everything else that could ask is off.
+  'Permissions-Policy':
+    'geolocation=(self), camera=(self), microphone=(), payment=(), usb=(), serial=(), hid=(), bluetooth=(), browsing-topics=()',
+};
+
+/** What the policy is built from: the deployment's own configuration, as the app reads it. */
+export interface PolicyHosts {
+  /** Clerk's publishable key; its Frontend API host is encoded inside it. */
+  clerkPublishableKey: string | undefined;
+  convexUrl: string;
+  sentryDsn: string;
+  posthogHost: string;
+  /** Every map archive the app reads: basemap, world, bathymetry, imagery, summer aerial. */
+  tileUrls: readonly string[];
+}
+
+/**
+ * The Clerk Frontend API host a publishable key names: `pk_test_` or `pk_live_`, then the host
+ * base64-encoded with a trailing `$`. `null` for anything that isn't one.
+ */
+export function clerkFrontendApiHost(publishableKey: string | undefined): string | null {
+  const encoded = /^pk_(?:test|live)_([A-Za-z0-9+/=_-]+)$/.exec(publishableKey ?? '')?.[1];
+  if (!encoded) return null;
+  try {
+    const decoded = atob(encoded.replace(/-/g, '+').replace(/_/g, '/'));
+    const host = decoded.endsWith('$') ? decoded.slice(0, -1) : decoded;
+    return /^[a-z0-9.-]+\.[a-z]{2,}$/i.test(host) ? host : null;
+  } catch {
+    return null;
+  }
+}
+
+/** `https://host` of a URL, or `null` when it isn't an http(s) one. */
+function originOf(url: string): string | null {
+  try {
+    const parsed = new URL(url);
+    return parsed.protocol === 'https:' || parsed.protocol === 'http:' ? parsed.origin : null;
+  } catch {
+    return null;
+  }
+}
+
+/** PostHog serves its lazily loaded scripts from an `-assets` twin of its ingestion host. */
+function posthogAssets(host: string): string | null {
+  const origin = originOf(host);
+  if (!origin) return null;
+  const url = new URL(origin);
+  const [first, ...rest] = url.hostname.split('.');
+  return rest.length > 1 && first !== undefined
+    ? `${url.protocol}//${first}-assets.${rest.join('.')}`
+    : null;
+}
+
+const present = (values: ReadonlyArray<string | null>): string[] => [
+  ...new Set(values.filter((v): v is string => v !== null && v !== '')),
+];
+
+/**
+ * The report-only policy for one deployment. Clerk's part is the one B07 §7.1 lists for its sign-up
+ * challenge; the rest is what the app reaches: Convex (queries over a socket, uploads, photos),
+ * Sentry and PostHog, the map's archives and its fonts, and the browser-made workers and pictures
+ * (`blob:`) the map and the photo pipeline use.
+ */
+export function contentSecurityPolicy(hosts: PolicyHosts): string {
+  const clerk = clerkFrontendApiHost(hosts.clerkPublishableKey);
+  const clerkOrigin = clerk ? `https://${clerk}` : null;
+  const convex = originOf(hosts.convexUrl);
+  const convexSocket = convex ? convex.replace(/^http/, 'ws') : null;
+  const sentry = originOf(hosts.sentryDsn);
+  const posthog = originOf(hosts.posthogHost);
+  const tiles = hosts.tileUrls.map(originOf);
+
+  const directives: Record<string, string[]> = {
+    'default-src': ["'self'"],
+    'script-src': present([
+      "'self'",
+      // The server's render inlines the router's hydration data and the theme's before-paint script.
+      "'unsafe-inline'",
+      // The HEIC decoder compiles WebAssembly in the browser.
+      "'wasm-unsafe-eval'",
+      clerkOrigin,
+      'https://challenges.cloudflare.com',
+      'https://*.protect.clerk.com',
+      posthogAssets(hosts.posthogHost),
+    ]),
+    'connect-src': present([
+      "'self'",
+      convex,
+      convexSocket,
+      clerkOrigin,
+      'https://*.protect.clerk.com:*',
+      sentry,
+      posthog,
+      posthogAssets(hosts.posthogHost),
+      ...tiles,
+      // The map's fonts and the basemap's labels (`@protomaps/basemaps`).
+      'https://protomaps.github.io',
+    ]),
+    'img-src': present(["'self'", 'data:', 'blob:', 'https://img.clerk.com', convex, ...tiles]),
+    'style-src': ["'self'", "'unsafe-inline'"],
+    'font-src': ["'self'", 'data:'],
+    'worker-src': ["'self'", 'blob:'],
+    'frame-src': ['https://challenges.cloudflare.com', 'https://*.protect.clerk.com'],
+    'frame-ancestors': ["'none'"],
+    'object-src': ["'none'"],
+    'base-uri': ["'self'"],
+    'form-action': ["'self'"],
+  };
+  return Object.entries(directives)
+    .map(([name, values]) => `${name} ${values.join(' ')}`)
+    .join('; ');
+}
