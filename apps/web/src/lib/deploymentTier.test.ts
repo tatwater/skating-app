@@ -174,13 +174,31 @@ describe('serverTier', () => {
     expect(error).not.toHaveBeenCalled();
   });
 
-  it('asks once and keeps an answer for good', async () => {
-    const fetchImpl = success('dev');
-    expect(await serverTier(DEV_URL, 0, fetchImpl)).toBe('dev');
-    expect(await serverTier(DEV_URL, 1, fetchImpl)).toBe('dev');
-    expect(await serverTier(DEV_URL, TIER_RETRY_MS * 100, fetchImpl)).toBe('dev');
+  it.each(['dev', 'production'])('asks once and keeps a stated %s for good', async (tier) => {
+    const fetchImpl = success(tier);
+    expect(await serverTier(DEV_URL, 0, fetchImpl)).toBe(tier);
+    expect(await serverTier(DEV_URL, 1, fetchImpl)).toBe(tier);
+    expect(await serverTier(DEV_URL, TIER_RETRY_MS * 100, fetchImpl)).toBe(tier);
     expect(fetchImpl).toHaveBeenCalledOnce();
   });
+
+  it.each([null, 'staging'])(
+    'asks again after a while when production answered a %j tier, and sees it put right',
+    async (tier) => {
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+      const fetchImpl = success(tier);
+      expect(await serverTier(PROD_URL, 0, fetchImpl)).toBe('unknown');
+      expect(await serverTier(PROD_URL, TIER_RETRY_MS, fetchImpl)).toBe('unknown');
+      expect(fetchImpl).toHaveBeenCalledOnce();
+      fetchImpl.mockImplementation(
+        async () =>
+          new Response(JSON.stringify({ status: 'success', value: { tier: 'production' } })),
+      );
+      expect(await serverTier(PROD_URL, TIER_RETRY_MS + 1, fetchImpl)).toBe('production');
+      expect(await serverTier(PROD_URL, TIER_RETRY_MS * 100, fetchImpl)).toBe('production');
+      expect(fetchImpl).toHaveBeenCalledTimes(2);
+    },
+  );
 
   it('shares one question between requests that arrive together', async () => {
     const fetchImpl = success('production');

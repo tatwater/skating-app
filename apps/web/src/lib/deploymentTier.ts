@@ -20,8 +20,10 @@
  *   cutover, a website deployed against a production backend that doesn't have the query yet
  *   answers "no such function", and falls to the host rule rather than wearing the banner.
  *
- * The server asks once per server instance: an answer is kept for the life of the process (a
- * deployment's tier never changes under it); no answer is asked again after {@link TIER_RETRY_MS}.
+ * The server asks once per server instance: an explicit `production` or `dev` is kept for the life
+ * of the process (a deployment's tier never changes under it); anything else, a `null` or unknown
+ * tier as much as no answer, is asked again after {@link TIER_RETRY_MS}, so a corrected backend is
+ * seen within that, without waiting for every server instance to recycle.
  * So `noindex` is on the very response and the page renders marked from its first paint, with no
  * client query to wait on.
  */
@@ -117,7 +119,10 @@ export function tierFrom(answer: TierAnswer, convexUrl: string): ShownTier {
   return isProductionHost(convexUrl) ? 'production' : 'unknown';
 }
 
-/** The server's remembered answer: kept for good, or, when there was none, for {@link TIER_RETRY_MS}. */
+/**
+ * The server's remembered answer: an explicit tier kept for good, anything else for
+ * {@link TIER_RETRY_MS}.
+ */
 let remembered: { answer: Promise<TierAnswer>; at: number } | null = null;
 
 /** This deployment's tier, asked once per server instance. Never throws. */
@@ -132,8 +137,9 @@ export async function serverTier(
     remembered = entry;
     void answer.then((got) => {
       if (!got.answered) return;
-      // An answer never needs asking again; a missing one waits out the retry.
-      if (remembered === entry) entry.at = Number.POSITIVE_INFINITY;
+      // A stated tier never needs asking again. A null or unknown one is a misconfiguration that
+      // may be put right at any moment, so it waits out the retry like a missing answer.
+      if (got.tier !== 'unknown' && remembered === entry) entry.at = Number.POSITIVE_INFINITY;
       if (got.tier !== 'production' && isProductionHost(convexUrl)) {
         console.error(
           `Production's backend answered ${TIER_QUERY} with tier "${got.tier}": the site is marked as dev until the backend states its tier.`,
