@@ -8,7 +8,7 @@ import { useMutation, useQueries, useQuery } from 'convex/react';
 import { useMemo, useState } from 'react';
 
 import { useRole } from '@/lib/useRole';
-
+import { limitToasted } from '../../../lib/limitToast';
 import { Button } from '../../kit/button';
 import { ProfileModeratorTools } from './ModeratorTools';
 import { BlockDialog, type DialogState, FlagDialog, type FlagReason } from './ProfileDialogs';
@@ -64,7 +64,8 @@ export function ProfilePage({
   const details = useQueries(detailQueries);
   const cancelBounty = useMutation(api.bounties.cancel);
   const block = useMutation(api.blocks.block);
-  const flag = useMutation(api.contentFlags.flag);
+  // A limit's refusal is a toast too (B07-2), beside the dialog's own failed state.
+  const flag = limitToasted(useMutation(api.contentFlags.flag));
 
   const [dialog, setDialog] = useState<'block' | 'flag' | null>(null);
   const [blockState, setBlockState] = useState<DialogState>('idle');

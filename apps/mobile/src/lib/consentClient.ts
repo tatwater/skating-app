@@ -3,7 +3,12 @@
  * §9.5). Pure, so the rules are tested without a device.
  */
 
-import { CONSENT_REFUSAL_FALLBACK, consentRefusalMessage, isCannotActRefusal } from '@skating/core';
+import {
+  CONSENT_REFUSAL_FALLBACK,
+  consentRefusalMessage,
+  isCannotActRefusal,
+  LIMIT_REFUSAL_CODE,
+} from '@skating/core';
 import { ConvexError } from 'convex/values';
 
 /** The record's client-reported surface. The phone is one of two; anything else reads as Android. */
@@ -79,5 +84,7 @@ export function readRefusal(error: unknown): Refusal {
  */
 export function readSaveRefusal(error: unknown, notSaved: string): Refusal {
   const refusal = readRefusal(error);
+  // A limit's refusal (B07-2: a home changed often today, or drive times resting) says when.
+  if (refusal.code === LIMIT_REFUSAL_CODE) return refusal;
   return refusal.cannotAct ? refusal : { code: null, message: notSaved };
 }

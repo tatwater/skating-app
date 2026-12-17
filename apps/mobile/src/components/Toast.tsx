@@ -1,3 +1,4 @@
+import { limitRefusalIn } from '@skating/core';
 import {
   createContext,
   type ReactNode,
@@ -37,6 +38,23 @@ export function useToast(): Show {
 }
 
 function noop() {}
+
+/**
+ * A limit's refusal (B07-2) as a toast in its own words, saying when to try again: true when the
+ * error was one (shown), false when it is someone else's to handle.
+ */
+export function useLimitToast(): (error: unknown) => boolean {
+  const show = useToast();
+  return useCallback(
+    (error: unknown) => {
+      const refusal = limitRefusalIn(error);
+      if (refusal === null) return false;
+      show(refusal.message);
+      return true;
+    },
+    [show],
+  );
+}
 
 export function ToastProvider({ children }: { children: ReactNode }) {
   const [queue, setQueue] = useState<ToastQueue>(EMPTY_TOASTS);

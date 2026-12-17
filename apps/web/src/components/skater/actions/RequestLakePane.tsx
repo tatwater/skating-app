@@ -20,7 +20,7 @@ import { Note } from '@/components/kit/note';
 import { Textarea } from '@/components/kit/textarea';
 import { useAnalytics } from '@/lib/analytics';
 import { useSkaterMapStore } from '@/stores/skaterMapStore';
-
+import { toastLimitRefusal } from '../../../lib/limitToast';
 import { INK_PRIMARY } from '../styles';
 
 /**
@@ -246,6 +246,8 @@ function RequestForCoord({
         onOpenLake(known);
         return;
       }
+      // The day's asks spent (B07-2): a toast that says when.
+      if (toastLimitRefusal(e)) return;
       setError(messageOf(e));
     } finally {
       setPending(false);

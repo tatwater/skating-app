@@ -3,6 +3,7 @@ import type { Id } from '@skating/convex/dataModel';
 import { hoursInWindow, placeHours, type WindowHour } from '@skating/core';
 import { useAction } from 'convex/react';
 import { useEffect, useMemo, useState } from 'react';
+import { toastLimitRefusal } from '../../../lib/limitToast';
 
 /**
  * The archive's hours for the skate (founder call 2026-09-21; the band, A10-6): read through the
@@ -45,8 +46,10 @@ export function useSkateWeather(
         if (cancelled) return;
         setHours({ key, hours: res ? placeHours(res.hours, timeZone) : [], failed: false });
       })
-      .catch(() => {
+      .catch((error) => {
         // No connection, most often: answered with nothing for now, and asked again on reconnect.
+        // A limit's refusal says when instead (B07-2).
+        if (!cancelled) toastLimitRefusal(error);
         if (!cancelled) setHours({ key, hours: [], failed: true });
       });
     return () => {

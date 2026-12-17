@@ -16,7 +16,7 @@ import {
 } from '@skating/core';
 import { useAction } from 'convex/react';
 import { useEffect, useMemo, useState } from 'react';
-
+import { toastLimitRefusal } from '../../../../lib/limitToast';
 import { SENTENCE_DAYS, sentenceRows } from './weatherModel';
 
 /**
@@ -115,9 +115,11 @@ export function usePastWeather(
           forBody: waterBodyId,
         });
       })
-      .catch(() => {
+      .catch((error) => {
         // Fail open and quiet, like every other weather surface: nothing cached means the next
-        // open retries, and a missing history is not an error a skater can act on.
+        // open retries, and a missing history is not an error a skater can act on — except a
+        // limit's refusal, which says when it will load again (B07-2).
+        if (!canceled) toastLimitRefusal(error);
         if (!canceled) setState(emptyPast(waterBodyId, false));
       });
     return () => {
@@ -196,8 +198,10 @@ export function useForecast(
       .then((p) => {
         if (!canceled) setState({ payload: p, forBody: waterBodyId, loading: false });
       })
-      .catch(() => {
-        // Fail open and silently: a missing forecast is not an error a skater can act on.
+      .catch((error) => {
+        // Fail open and silently: a missing forecast is not an error a skater can act on — except
+        // a limit's refusal, which says when it will load again (B07-2).
+        if (!canceled) toastLimitRefusal(error);
         if (!canceled) setState({ payload: null, forBody: waterBodyId, loading: false });
       });
     return () => {

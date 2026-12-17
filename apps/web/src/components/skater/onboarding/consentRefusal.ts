@@ -1,4 +1,4 @@
-import { consentRefusalMessage, isCannotActRefusal } from '@skating/core';
+import { consentRefusalMessage, isCannotActRefusal, LIMIT_REFUSAL_CODE } from '@skating/core';
 import { ConvexError } from 'convex/values';
 
 import { toast } from '../../kit/toast';
@@ -68,7 +68,9 @@ export function toastRefusal(error: unknown): ConsentRefusal {
  * the step's `notSaved` line.
  */
 export function toastSaveRefusal(error: unknown, notSaved: string): void {
-  if (readConsentRefusal(error).cannotAct) {
+  const read = readConsentRefusal(error);
+  // A limit's refusal (B07-2: a home changed often today, or drive times resting) says when.
+  if (read.cannotAct || read.code === LIMIT_REFUSAL_CODE) {
     toastRefusal(error);
     return;
   }

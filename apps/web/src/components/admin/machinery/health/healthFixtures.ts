@@ -129,6 +129,7 @@ export const FIXTURE_SCHEDULE: Readonly<Record<string, CronSchedule>> = {
   'prune client signal events': every(DAY),
   'finalize account deletions': every(HOUR),
   'sweep expired exports': every(HOUR),
+  'prune person limits': every(HOUR),
   'prune photo picker sessions': every(HOUR),
   'prune oauth states': every(6 * HOUR),
   'prune weather cache': every(6 * HOUR),

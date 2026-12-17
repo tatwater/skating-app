@@ -49,6 +49,7 @@ import { useSheet } from '../lib/sheetStore';
 import { useIsLeaving } from './LeavingNotice';
 import { useMapSelection } from './MapSelectionContext';
 import { pickPhotos, processPhoto, uploadToStorage } from './photoPipeline';
+import { useLimitToast } from './Toast';
 
 /**
  * On-ice hazard capture (Phase 09a, D51 §Mobile) — the FAB, the type sheet, and the adjust bar.
@@ -80,6 +81,7 @@ export function HazardCapture() {
   const createHazard = useMutation(api.hazards.create);
   const confirmHazard = useMutation(api.hazardConfirmations.confirm);
   const generateUploadUrl = useMutation(api.photos.generateUploadUrl);
+  const limitToast = useLimitToast();
   const createPhoto = useMutation(api.photos.create);
   const deletePhoto = useMutation(api.photos.remove);
   const removeBlob = useMutation(api.photos.removeBlob);
@@ -602,6 +604,12 @@ export function HazardCapture() {
       setTimeout(() => setToast(null), 3000);
       returnToSheet();
     } catch (e) {
+      // A photo limit's refusal (B07-2): the draft and the photos already sent stay as they are, so
+      // posting again later resumes where this stopped. Hazards themselves are never limited.
+      if (limitToast(e)) {
+        setSaving(false);
+        return;
+      }
       if (classifyFlushError(e) === 'permanent') {
         // A real rejection (a minor posting, a removed lake) — retrying won't help, so reclaim the
         // photo rows/blobs this attempt uploaded rather than orphan them, and leave the draft up with

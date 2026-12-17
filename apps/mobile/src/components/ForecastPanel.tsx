@@ -27,6 +27,7 @@ import {
 } from 'react-native';
 import { Paragraph, Text, useTheme, XStack, YStack } from 'tamagui';
 import { Section } from './detailUi';
+import { useLimitToast } from './Toast';
 import { GLYPH_ICON } from './weatherGlyphs';
 
 /**
@@ -55,6 +56,7 @@ export function ForecastPanel({
   reveal?: boolean;
 }) {
   const getForecast = useAction(api.weather.getForecastForBody);
+  const limitToast = useLimitToast();
   // Held across a bay switch (dimmed, busy), dropped across a lake switch — the rule
   // `PastWeatherPanel` follows and the web panel documents.
   const [state, setState] = useState<{
@@ -78,13 +80,14 @@ export function ForecastPanel({
       .then((p) => {
         if (!canceled) setState({ payload: p, forBody: waterBodyId, loading: false });
       })
-      .catch(() => {
+      .catch((error: unknown) => {
+        limitToast(error);
         if (!canceled) setState({ payload: null, forBody: waterBodyId, loading: false });
       });
     return () => {
       canceled = true;
     };
-  }, [getForecast, waterBodyId, subAreaId, pending]);
+  }, [getForecast, waterBodyId, subAreaId, pending, limitToast]);
 
   const derived = useMemo(() => {
     const payload = state.payload;

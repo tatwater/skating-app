@@ -3,6 +3,7 @@ import type { Id } from '@skating/convex/dataModel';
 import { formatWeatherSinceStrip, type WeatherSinceSummary } from '@skating/core';
 import { useAction } from 'convex/react';
 import { type ReactNode, useEffect, useState } from 'react';
+import { toastLimitRefusal } from '../../../lib/limitToast';
 
 /**
  * The weather since a report, or around a hazard (Phase 10 / D19; boards 2.1, 2.4): a ruled box with
@@ -69,7 +70,9 @@ export function WeatherSince(
       .then((s) => {
         if (live) setSummary(s);
       })
-      .catch(() => {
+      .catch((error) => {
+        // A limit's refusal says when weather will load again (B07-2); anything else is quiet.
+        if (live) toastLimitRefusal(error);
         if (live) setSummary(null);
       });
     return () => {

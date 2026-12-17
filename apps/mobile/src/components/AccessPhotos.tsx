@@ -5,6 +5,7 @@ import { useMutation, useQuery } from 'convex/react';
 import { useState } from 'react';
 import { Button, Image, Text, XStack, YStack } from 'tamagui';
 import { pickPhotos, processPhoto, uploadToStorage } from './photoPipeline';
+import { useLimitToast } from './Toast';
 
 /**
  * Photos of an access point — the mobile half of web's `AccessPhotos` (A06d Workstream 4 / D88).
@@ -40,6 +41,7 @@ export function AccessPhotos({
   const detach = useMutation(api.accessPoints.detachPhoto);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const limitToast = useLimitToast();
 
   const existing = photos ?? [];
   const remaining = MAX_ACCESS_PHOTOS - existing.length;
@@ -69,7 +71,8 @@ export function AccessPhotos({
         await attach({ targetType, ...target, photoId });
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Couldn’t add that photo.');
+      if (!limitToast(err))
+        setError(err instanceof Error ? err.message : 'Couldn’t add that photo.');
     } finally {
       setBusy(false);
     }

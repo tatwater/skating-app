@@ -19,6 +19,7 @@ import { useEffect, useState } from 'react';
 import { Modal } from 'react-native';
 import { Button, H4, Paragraph, Text, XStack, YStack } from 'tamagui';
 import { Input, TextArea } from './ThemedInputs';
+import { useLimitToast } from './Toast';
 
 /**
  * Asking for a lake (A07b PR 2) — the mobile half of web's `RequestLake`: the drawer's buttons
@@ -121,6 +122,7 @@ function RequestSheet({
   const [name, setName] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const limitToast = useLimitToast();
   const prompt = requestPrompt(kind);
   const needsName = prompt.name !== undefined && name.trim().length === 0;
   return (
@@ -174,7 +176,7 @@ function RequestSheet({
                   await onSubmit(note.trim(), prompt.name ? name.trim() : undefined);
                   onClose();
                 } catch (err) {
-                  setError(messageOf(err));
+                  if (!limitToast(err)) setError(messageOf(err));
                 } finally {
                   setBusy(false);
                 }

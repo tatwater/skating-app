@@ -7,6 +7,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/kit/toolti
 import { useAnalytics } from '@/lib/analytics';
 import { nextPickStep } from '@/lib/googlePhotosPoll';
 import { addSheetPhoto, releaseSheetPhoto } from '@/lib/sheetPhotos';
+import { toastLimitRefusal } from '../../../lib/limitToast';
 import { StatusSquare } from './SheetPanel';
 import type { GooglePhotosSlotProps } from './sheetSlots';
 
@@ -132,7 +133,9 @@ export function useGooglePhotos(onPhotos: (photos: DraftPhoto[]) => void) {
           drafts.push(
             item.takenAtMs !== undefined ? { ...draft, takenAtMs: item.takenAtMs } : draft,
           );
-        } catch {
+        } catch (error) {
+          // A limit's refusal says when more can come (B07-2); the photo counts as missed.
+          toastLimitRefusal(error);
           missed += 1;
         }
       }
@@ -148,7 +151,8 @@ export function useGooglePhotos(onPhotos: (photos: DraftPhoto[]) => void) {
         }
       }
       end(current);
-    } catch {
+    } catch (error) {
+      toastLimitRefusal(error);
       // What was already processed holds blobs nobody will add; let them go.
       release(drafts);
       if (!current.cancelled) setError("Couldn't bring those photos over from Google Photos.");

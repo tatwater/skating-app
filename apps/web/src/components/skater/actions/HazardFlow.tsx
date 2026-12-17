@@ -14,6 +14,7 @@ import { useEffect, useRef, useState } from 'react';
 
 import { useAnalytics } from '@/lib/analytics';
 import { type HazardDraft, useHazardDraftStore } from '@/stores/hazardDraftStore';
+import { toastLimitRefusal } from '../../../lib/limitToast';
 import { HazardFlowView, type NudgeView } from './HazardFlowView';
 import {
   applyAreaRing,
@@ -213,6 +214,8 @@ export function HazardFlow({
       });
       finish({ outcome: 'filed', hazardId: String(hazardId) }, current.draftId);
     } catch (e) {
+      // A photo limit's refusal (B07-2) is a toast that says when; the draft stays as it is.
+      if (toastLimitRefusal(e)) return;
       setError(messageOf(e, 'Couldn’t save that hazard. Check your connection and try again.'));
     } finally {
       setSubmitting(false);

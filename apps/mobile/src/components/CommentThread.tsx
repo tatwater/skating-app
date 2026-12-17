@@ -15,6 +15,7 @@ import { Button, Paragraph, Separator, Text, XStack, YStack } from 'tamagui';
 import { ModeratorActions, useCanModerate } from './ModeratorActions';
 import { FlagControl } from './SafetyControls';
 import { TextArea } from './ThemedInputs';
+import { useLimitToast } from './Toast';
 import { TrustAvatar } from './TrustDisplay';
 
 /** Public author attribution on a comment (mirrors the server payload). */
@@ -274,6 +275,7 @@ export function Comments({ reportId }: { reportId: string }) {
   const create = useMutation(api.comments.create);
   const edit = useMutation(api.comments.update);
   const remove = useMutation(api.comments.remove);
+  const limitToast = useLimitToast();
 
   // Signed-in, active adults may comment; minors are read-only (D41) — hide the compose box. A
   // pending deletion is read-only for the same reason and by the same mechanism (D62 amendment).
@@ -290,10 +292,14 @@ export function Comments({ reportId }: { reportId: string }) {
         nodes={nodes ?? []}
         canComment={canComment}
         onCreate={async (body, parentId) => {
+          // A refusal rethrows, so the composer keeps what was written.
           await create({
             reportId: rid,
             body,
             ...(parentId ? { parentCommentId: parentId as Id<'comments'> } : {}),
+          }).catch((error: unknown) => {
+            limitToast(error);
+            throw error;
           });
         }}
         onEdit={async (commentId, body) => {

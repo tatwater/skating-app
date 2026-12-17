@@ -187,7 +187,7 @@ describe('the reads', () => {
     expect(slot('health-quota-open-meteo')).toHaveTextContent('1,940');
     expect(slot('health-quota-ors')).toHaveTextContent('14');
     // The page asks nothing of its own for the passes a campaign owes: they ride the console's one read.
-    expect(slot('health-kicker')).toHaveTextContent('57 crons on Convex · 5 by hand · live');
+    expect(slot('health-kicker')).toHaveTextContent('58 crons on Convex · 5 by hand · live');
   });
 
   it('a viewer without machinery.read is asked nothing, and sees no page', () => {

@@ -3,7 +3,7 @@ import { faFlag } from '@fortawesome/sharp-light-svg-icons';
 import { api } from '@skating/convex/api';
 import { useMutation } from 'convex/react';
 import { useState } from 'react';
-
+import { limitToasted } from '../../../lib/limitToast';
 import { Button } from '../../kit/button';
 import {
   Dialog,
@@ -156,7 +156,8 @@ export function FlagDialog({
   label?: string;
   size?: 'sm' | 'xs';
 }) {
-  const flag = useMutation(api.contentFlags.flag);
+  // A limit's refusal is a toast too (B07-2), beside the dialog's own failed state.
+  const flag = limitToasted(useMutation(api.contentFlags.flag));
   return (
     <FlagDialogView
       target={target}

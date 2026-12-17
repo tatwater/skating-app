@@ -15,6 +15,7 @@ import { type ReactNode, useState } from 'react';
 
 import { useAnalytics } from '@/lib/analytics';
 import { useRole } from '@/lib/useRole';
+import { limitToasted } from '../../../lib/limitToast';
 import { Avatar } from '../../kit/avatar';
 import { Button } from '../../kit/button';
 import { SectionSlug } from '../../kit/section-slug';
@@ -361,7 +362,8 @@ export function Comments({ reportId, now }: { reportId: string; now: number }) {
   const nodes = useQuery(api.comments.listByReport, { reportId: rid });
   const me = useQuery(api.profiles.current, {});
   const { canModerate } = useRole();
-  const create = useMutation(api.comments.create);
+  // A limit's refusal is a toast too (B07-2); the box keeps the words either way.
+  const create = limitToasted(useMutation(api.comments.create));
   const edit = useMutation(api.comments.update);
   const remove = useMutation(api.comments.remove);
 

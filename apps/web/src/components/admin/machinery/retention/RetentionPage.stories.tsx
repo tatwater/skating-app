@@ -57,7 +57,7 @@ async function noIceNoDollars(root: HTMLElement) {
 export const FailedSweep: Story = {
   play: async ({ canvasElement }) => {
     await expect(slot(canvasElement, 'page-word')).toHaveTextContent('Retention');
-    await expect(slot(canvasElement, 'family-kicker')).toHaveTextContent('17 crons · on Convex');
+    await expect(slot(canvasElement, 'family-kicker')).toHaveTextContent('18 crons · on Convex');
     // The ruler: a line at the board's width, every keep's tick, the legend's four fates.
     const ruler = slot(canvasElement, 'retention-ruler');
     await expect(ruler).toHaveAttribute('data-layout', 'line');
