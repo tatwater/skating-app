@@ -36,10 +36,15 @@ Run from the repository root with `pnpm --filter @skating/deployment-data <comma
      check before the doors open (`--launch` on dev stops);
    - **optional**: listed with what is off without it.
 
-   It also fails on a proof-only knob that is set; warns on a name the code doesn't read, a half-set
-   pair, and `DEV_WRITES_SHARED_DATA` on production; and always prints the one check it can't make
-   (Clerk's delivery stays on while `AUTH_FROM_EMAIL` is unset). The list is `src/variables.ts`;
-   `packages/guards` holds it equal to what the backend reads.
+   `R2_BUCKET` and `FLY_APP` on dev go by `DEV_WRITES_SHARED_DATA`. Until the cutover dev uses
+   production's names, set or by default, and gets its own at the handover, in the same step that
+   unsets the switch (B07 §2.3). So while the switch is set they are listed as owed at the handover
+   and don't fail; once it is gone they are required, since unset they would default to production's.
+
+   It also fails on a proof-only knob that is set and on `DEV_WRITES_SHARED_DATA` on production;
+   warns on a name the code doesn't read and a half-set pair; and always prints the one check it
+   can't make (Clerk's delivery stays on while `AUTH_FROM_EMAIL` is unset). The list is
+   `src/variables.ts`; `packages/guards` holds it equal to what the backend reads.
 
 2. **Snapshot of dev** (§3.2.6), after the quiesce and clean-up of §3.2: `convex export --path
    dev.zip` without `--include-file-storage`. The filter stops on `_components/` (delete the dead
