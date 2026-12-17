@@ -58,9 +58,14 @@ const CRYSTAL = lake('wb_crystal', 'Crystal Lake');
 const SUNAPEE = lake('wb_sunapee', 'Lake Sunapee');
 
 const merge = (
-  view: Omit<MergeView, 'actionId' | 'keptId'> & { actionId: string; keptId?: string | null },
+  view: Omit<MergeView, 'actionId' | 'keptId' | 'triggeredBy'> & {
+    actionId: string;
+    keptId?: string | null;
+    triggeredBy?: MergeView['triggeredBy'];
+  },
 ): MergeView =>
   ({
+    triggeredBy: 'folded',
     ...view,
     keptId: view.keptId === undefined ? (view.kept?.hazardId ?? null) : view.keptId,
   }) as MergeView;

@@ -89,8 +89,9 @@ export const MERGES_WORDS = {
   erased: 'Erased after its author withdrew it',
   nothingLeft: 'Nothing left to unmerge',
   /** What an unmerge does, this winter and a past one. */
-  ifMap: 'Both pins, each with its own outline',
-  ifMapOne: (name: string) => `Only ${name}’s pin, its own outline`,
+  // The kept pin may hold other pins folded into it: never promised back to its own drawing.
+  ifMap: 'Both pins, apart',
+  ifMapOne: (name: string) => `Only ${name}’s pin`,
   ifMapNone: 'Neither pin is drawn',
   ifWarning: (name: string) => `Nothing comes off: ${name}’s outline comes back as ${name}’s pin`,
   ifWarningOff: (name: string, why: string) =>
@@ -123,11 +124,12 @@ export const MERGES_WORDS = {
   legendOwn: (name: string) => `${name}’s pin · its own outline`,
   legendOwnAgain: (name: string) => `${name}’s pin · its own outline again`,
   legendNowTwo: 'On the map now · two pins',
+  legendNowOne: 'On the map now · one pin',
   legendErased: 'Folded in · erased, not drawn',
   /** The bar: Unmerge, then the reason and the confirm. */
   unmerge: 'Unmerge',
   /** What the press does, from each pin's state; the bar says it before the reason opens and at the confirm. */
-  whatBoth: 'Both pins go back on the map, each its own, and won’t be folded again.',
+  whatBoth: 'Both pins go back on the map apart, and won’t be folded again.',
   whatKeptOnly: (kept: string, folded: string) =>
     `Only ${kept}’s pin stays on the map; ${folded}’s outline comes off. They won’t be folded again.`,
   whatFoldedOnly: (folded: string) =>

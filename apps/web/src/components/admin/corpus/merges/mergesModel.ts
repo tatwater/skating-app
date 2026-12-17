@@ -198,9 +198,13 @@ export function pinFacts(
   ];
 }
 
-/** *as Pat drew it* — the folded pin's author, whose drawing set off the merge. */
+/**
+ * *as Pat drew it* — the author of the pin whose drawing set off the merge, as the row recorded it
+ * (either pin: the earlier sighting survives). Unrecorded (a row from before), unknown or deleted:
+ * *as it was drawn*, never a guess.
+ */
 export function drawnBy(view: MergeView): string {
-  const by = view.folded?.by ?? null;
+  const by = view.triggeredBy === null ? null : (view[view.triggeredBy]?.by ?? null);
   return by === null || by.deleted ? W.asItWasDrawn : W.asDrawnBy(shortName(by));
 }
 

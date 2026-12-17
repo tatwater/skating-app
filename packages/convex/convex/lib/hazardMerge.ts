@@ -195,11 +195,17 @@ export async function mergeHazards(
     actorId,
     reason,
     overlap,
+    triggerId,
   }: {
     actorId?: Id<'profiles'>;
     reason: string;
     /** The footprints' overlap the bar judged (0–1), when the machine merged. */
     overlap?: number | null;
+    /**
+     * The pin whose drawing set the merge off (the one just created), when the machine merged — the
+     * earlier sighting survives, so it may be either pin (an offline report can arrive older).
+     */
+    triggerId?: Id<'hazards'>;
   },
 ): Promise<void> {
   // Merged away: when it left the lake as its own pin, stamped once (B01-3b).
@@ -230,6 +236,7 @@ export async function mergeHazards(
       automatic: actorId === undefined,
       waterBodyId: loser.waterBodyId,
       ...(typeof overlap === 'number' ? { overlap } : {}),
+      ...(triggerId !== undefined ? { triggerId } : {}),
     },
     createdAt: Date.now(),
   });
@@ -508,6 +515,7 @@ export async function tryAutoMerge(
     await mergeHazards(ctx, survivor, loser, {
       reason: 'Footprints overlap above the automatic-merge bar (D80).',
       overlap: mergeOverlapOf(candidate, toCandidate(other)),
+      triggerId: hazardId,
     });
     return { survivorId: survivor._id, mergedLoserId: loser._id };
   }

@@ -15,7 +15,14 @@ import { useFailureToast } from '../../reads/useFailureToast';
 import { HEAD_MAP_MAX_ZOOM } from '../map/CorpusHeadMap';
 import { embedOutline } from '../map/headMapScene';
 import { mergeMapScene } from './mergeMapScene';
-import { isApart, isPast, type MergeShapes, type MergeView, shortName } from './mergesModel';
+import {
+  drawnAlone,
+  isApart,
+  isPast,
+  type MergeShapes,
+  type MergeView,
+  shortName,
+} from './mergesModel';
 import { MERGES_WORDS as W } from './mergesWords';
 
 /** The board's band: 280 px across the inspector. */
@@ -89,6 +96,7 @@ export function mergeMapState(
       kept: shortName(view.kept?.by ?? null),
       folded: shortName(view.folded?.by ?? null),
     },
+    shows: { kept: drawnAlone(view.kept), folded: drawnAlone(view.folded) },
   });
 }
 

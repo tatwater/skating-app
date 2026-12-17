@@ -131,6 +131,11 @@ export type HazardMergeView = {
   lake: { id: Id<'waterBodies'>; name: string | null } | null;
   /** The overlap the bar judged, 0–1; `null` on a row from before it was recorded. */
   overlap: number | null;
+  /**
+   * Whose drawing set the merge off — the pin just created, which may be either (the earlier sighting
+   * survives); `null` on a row from before it was recorded.
+   */
+  triggeredBy: 'kept' | 'folded' | null;
   /** The kept pin's id, as the row recorded it — what an Unmerge names, even once it is erased. */
   keptId: Id<'hazards'> | null;
   /** The pin kept (the earlier); `null` once erased. */
@@ -154,6 +159,7 @@ type MergeMeta = {
   automatic?: boolean;
   waterBodyId?: string;
   overlap?: unknown;
+  triggerId?: string;
 };
 const metaOf = (row: Doc<'moderationActions'>): MergeMeta => (row.metadata ?? {}) as MergeMeta;
 
@@ -362,6 +368,14 @@ async function viewOf(
     lake: lakeId === null ? null : { id: lakeId, name },
     overlap:
       typeof meta.overlap === 'number' && Number.isFinite(meta.overlap) ? meta.overlap : null,
+    triggeredBy:
+      meta.triggerId === undefined
+        ? null
+        : meta.triggerId === row.targetId
+          ? 'folded'
+          : meta.triggerId === meta.survivorId
+            ? 'kept'
+            : null,
     keptId:
       typeof meta.survivorId === 'string' ? ctx.db.normalizeId('hazards', meta.survivorId) : null,
     kept,

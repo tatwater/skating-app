@@ -202,7 +202,7 @@ describe('what unmerging does, from each pin’s state', () => {
     (_, off, why) => {
       const view = { ...thin, folded: { ...folded, ...off } } as MergeView;
       expect(values(view)).toEqual([
-        'Only Rob’s pin, its own outline',
+        'Only Rob’s pin',
         `Pat’s outline comes off the map (their pin is ${why}): where only it reached is no longer marked`,
         'Stay on Rob’s pin',
         'Won’t be folded together again',
@@ -219,7 +219,7 @@ describe('what unmerging does, from each pin’s state', () => {
   it.each(OFF)('a kept pin %s: the folded pin goes on the map on its own', (_, off) => {
     const view = { ...thin, kept: { ...kept, ...off } } as MergeView;
     expect(values(view)).toEqual([
-      'Only Pat’s pin, its own outline',
+      'Only Pat’s pin',
       'Nothing comes off: Pat’s outline goes on the map as Pat’s pin',
       'Stay on Rob’s pin',
       'Won’t be folded together again',
@@ -235,7 +235,7 @@ describe('what unmerging does, from each pin’s state', () => {
     const view = { ...thin, kept: null } as MergeView;
     expect(pinNow(view, 'folded', CURRENT, ZONE)).toBe('Inside an erased pin, so not on the map');
     expect(values(view)).toEqual([
-      'Only Pat’s pin, its own outline',
+      'Only Pat’s pin',
       'Nothing comes off: Pat’s outline goes on the map as Pat’s pin',
       'Went with the erased pin',
       'Won’t be folded together again',
@@ -261,7 +261,7 @@ describe('what unmerging does, from each pin’s state', () => {
 
   it('both drawn, and a past winter', () => {
     expect(unmergeWhat(thin, CURRENT)).toBe(
-      'Both pins go back on the map, each its own, and won’t be folded again.',
+      'Both pins go back on the map apart, and won’t be folded again.',
     );
     expect(unmergeWhat(MASCOMA_RIDGE, CURRENT)).toBe(
       'They stand apart on the record, and won’t be folded again.',
@@ -326,10 +326,14 @@ describe('the merge and what unmerging does', () => {
   it('names whose drawing set it off, unless the account is gone', () => {
     expect(drawnBy(MASCOMA_THIN)).toBe('as Pat drew it');
     expect(drawnBy(SUNAPEE_CRACK)).toBe('as it was drawn');
+    // An older report arriving late is kept, and its own drawing set the merge off.
+    expect(drawnBy({ ...MASCOMA_THIN, triggeredBy: 'kept' })).toBe('as Rob drew it');
+    // A row from before the trigger was recorded: never a guess.
+    expect(drawnBy({ ...MASCOMA_THIN, triggeredBy: null })).toBe('as it was drawn');
   });
   it('this winter, and a past one', () => {
     expect(ifUnmerged(MASCOMA_THIN, CURRENT).map((f) => f.value)).toEqual([
-      'Both pins, each with its own outline',
+      'Both pins, apart',
       'Nothing comes off: Pat’s outline comes back as Pat’s pin',
       'Stay on Rob’s pin',
       'Won’t be folded together again',
@@ -422,6 +426,42 @@ describe('the map', () => {
       'Folded in · Pat’s pin',
       'As it was shown · one pin',
     ]);
+  });
+  it('shades only what skaters see now: a hidden kept pin, or one pin of a pair apart', () => {
+    const hidden = mergeMapScene({
+      lake: null,
+      kept: THIN_SHAPES.kept,
+      folded: THIN_SHAPES.folded,
+      mode: 'merged',
+      names,
+      shows: { kept: false, folded: true },
+    });
+    // The drawings stay as lines, for comparison; no area claims to be on the map.
+    expect(hidden?.scene.items.map((i) => i.id)).toEqual(['folded', 'kept']);
+    expect(hidden?.legend.map((l) => l.label)).toEqual([
+      'Kept · Rob’s pin',
+      'Folded in · Pat’s pin',
+    ]);
+    const oneApart = mergeMapScene({
+      lake: null,
+      kept: THIN_SHAPES.kept,
+      folded: THIN_SHAPES.folded,
+      mode: 'apart',
+      names,
+      shows: { kept: true, folded: false },
+    });
+    expect(oneApart?.scene.items.filter((i) => i.id.startsWith('now:'))).toHaveLength(1);
+    expect(oneApart?.legend.at(-1)?.label).toBe('On the map now · one pin');
+    // A past winter is as it was shown, whatever the pins are now.
+    const then = mergeMapScene({
+      lake: null,
+      kept: THIN_SHAPES.kept,
+      folded: THIN_SHAPES.folded,
+      mode: 'then',
+      names,
+      shows: { kept: false, folded: false },
+    });
+    expect(then?.legend.at(-1)?.label).toBe('As it was shown · one pin');
   });
   it('an erased pin: its row dimmed with no layer, nothing of it drawn', () => {
     const erased = mergeMapScene({

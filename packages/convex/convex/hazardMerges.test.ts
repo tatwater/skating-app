@@ -163,6 +163,19 @@ describe('hazardMerges.listPage', () => {
     expect(row?.overlap).toBeGreaterThanOrEqual(AUTOMERGE_MIN_FOOTPRINT_IOU);
     expect(row?.state).toEqual({ kind: 'merged' });
     expect(row?.season).toBe(SEASON);
+    // The pin just drawn set it off: here the second, folded in.
+    expect(row?.triggeredBy).toBe('folded');
+    await t.run(async (ctx) => {
+      const r = await ctx.db.get(actionId);
+      await ctx.db.patch(actionId, { metadata: { ...(r?.metadata as object), triggerId: kept } });
+    });
+    expect((await page(mod.as)).rows[0]?.triggeredBy).toBe('kept');
+    await t.run(async (ctx) => {
+      const r = await ctx.db.get(actionId);
+      const { triggerId: _, ...rest } = (r?.metadata ?? {}) as { triggerId?: string };
+      await ctx.db.patch(actionId, { metadata: rest });
+    });
+    expect((await page(mod.as)).rows[0]?.triggeredBy).toBeNull();
   });
 
   test('newest first, a page at a time, through every row', async () => {

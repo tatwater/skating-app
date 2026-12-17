@@ -14484,7 +14484,13 @@ hazard type on each pin, kept and folded; the count line under the title.
   erased isn't drawn on its own, so *If it's unmerged*, the bar and the receipt say which pins are
   drawn after and, when the folded pin isn't, that its outline comes off the map and the area only
   it reached is no longer marked. A kept pin erased leaves the folded one inside nothing on the map;
-  *Unmerge* is offered, naming the merge by the row's kept id (the server allows it).
+  *Unmerge* is offered, naming the merge by the row's kept id (the server allows it). The kept pin
+  can hold other pins folded into it, so nothing promises it back to its own drawing (*Both pins,
+  apart*). The map shades as *on the map now* only what skaters see (a hidden, withdrawn or archived
+  pin's drawing stays as a line); a past winter's is *as it was shown*.
+- **The merge records whose drawing set it off** (`triggerId`, the pin just created): the earlier
+  sighting survives, so it may be either pin. *as Pat drew it* names that pin's author; a row from
+  before says *as it was drawn*, never a guess.
 - **`hazards.unmerge` takes the kept pin it was read with** (`survivorId`, optional, so the Body
   console's call is unchanged) and refuses in words: a pair already apart (*These two are already
   apart. Sarah unmerged them.*, naming who from the newest unmerge row), folded elsewhere since, or a
