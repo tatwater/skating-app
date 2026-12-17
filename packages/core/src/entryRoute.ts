@@ -114,8 +114,8 @@ export const SIGN_IN_FAILED_COPY = {
  * `true`. Recorded against dev on 2026-12-16 (a made-up issuer, and the real issuer with a bad
  * signature), the reconnects came after about 1.3, 1.7, 5.4, 10.8, 20.8 and 15.7 s; a throwaway
  * local backend does the same (1.5, 2.3, 4.9, 7.5, 13.9 s). So the first screen shows about 9–11 s
-in. Fewer would catch a flaky first connection; more would leave a person on the loading screen
-for 20 s and then 40.
+ * in. Fewer would catch a flaky first connection; more would leave a person on the loading screen
+ * for 20 s and then 40.
  *
  * It counts drops of a socket that opened, never time: offline, or on a link that never connects, the
  * socket doesn't open, the count stays at 0, and the existing offline hold is what shows. It counts
