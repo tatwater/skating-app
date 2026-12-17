@@ -10,6 +10,7 @@ import { convexTest } from 'convex-test';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { api, internal } from './_generated/api';
 import type { Id } from './_generated/dataModel';
+import { RECORD_CAPS } from './dataExport';
 import { retainOrphanedBundle } from './lib/exportBundles';
 import { profileEmailFields } from './lib/profileEmail';
 import schema from './schema';
@@ -257,41 +258,246 @@ describe('collect — what a bundle carries', () => {
     });
 
     const data = await t.query(internal.dataExport.collect, { userId: user.id });
+    const records = await t.query(internal.dataExport.collectRecords, { userId: user.id });
 
     expect(data.profile.analyticsConsent).toEqual({
       answer: 'no',
       at: T0 - 5,
       version: '2026-12-17',
     });
-    expect(data.bounties).toHaveLength(1);
-    expect(data.bounties[0]).not.toHaveProperty('requesterId');
-    expect(data.blockedPeople).toEqual([{ username: 'someone', createdAt: T0 }]);
-    expect(data.notifications).toHaveLength(1);
-    expect(data.notifications[0]).not.toHaveProperty('userId');
-    expect(data.signInDays).toEqual([{ day: '2026-01-15', firstAt: T0 }]);
-    expect(data.groupShares).toHaveLength(1);
-    expect(data.groupShares[0]).toMatchObject({ status: 'sent', mapCount: 1 });
-    expect(data.groupShares[0]).not.toHaveProperty('replyTo');
-    expect(data.groupShares[0]).not.toHaveProperty('maps');
-    expect(data.sentEmails).toEqual([
+    expect(records.bounties).toHaveLength(1);
+    expect(records.bounties[0]).not.toHaveProperty('requesterId');
+    expect(records.blockedPeople).toEqual([{ username: 'someone', createdAt: T0 }]);
+    // The kind and the times, never the payload (it names whoever acted, by id).
+    expect(records.notifications).toEqual([{ type: 'bounty_answered', createdAt: T0 }]);
+    expect(records.signInDays).toEqual([{ day: '2026-01-15', firstAt: T0 }]);
+    expect(records.groupShares).toHaveLength(1);
+    expect(records.groupShares[0]).toMatchObject({ status: 'sent', mapCount: 1 });
+    expect(records.groupShares[0]).not.toHaveProperty('replyTo');
+    expect(records.groupShares[0]).not.toHaveProperty('maps');
+    expect(records.sentEmails).toEqual([
       { kind: 'bounty_answered', refCode: 'REF-MINE', sentAt: T0, outcome: 'accepted' },
     ]);
-    expect(data.termsReadings).toHaveLength(1);
-    expect(data.termsReadings[0]).not.toHaveProperty('clerkUserId');
-    expect(data.pushDevices).toEqual([
+    expect(records.termsReadings).toHaveLength(1);
+    expect(records.termsReadings[0]).not.toHaveProperty('clerkUserId');
+    expect(records.pushDevices).toEqual([
       { platform: 'android', deviceName: 'Pixel', createdAt: T0, lastSeenAt: T0 },
     ]);
-    expect(data.bountyGateEvents).toEqual([
+    expect(records.bountyGateEvents).toEqual([
       { waterBodyId: bodyId, decision: 'allowed', createdAt: T0 },
     ]);
-    expect(data.clientSignals).toEqual([{ signal: 'future_skate', createdAt: T0 }]);
+    expect(records.clientSignals).toEqual([{ signal: 'future_skate', createdAt: T0 }]);
 
-    const text = JSON.stringify(data);
+    const text = JSON.stringify({ data, records });
     for (const secret of ['ExponentPushToken', 'resend_secret', 'me@example.test', 'REF-THEIRS']) {
       expect(text).not.toContain(secret);
     }
     expect(text).not.toContain(other.id);
   });
+
+  /**
+   * **Nobody else is in it** (B07-4). A second person is planted in every field of the reader's rows
+   * that can name another account — a notification's payload, a moderator's pin, retraction and
+   * resolution, a flag's subject, a request's decider, the profile's moderator, a block — and the
+   * bundle is searched for their id, address, name and words. The one trace the rule allows is the
+   * handle the reader can still see, on a block; a blocked account that is gone is `null`, never the
+   * stand-in it now holds.
+   */
+  test('a second person leaves no trace beyond a handle the reader can still see', async () => {
+    const t = harness();
+    const user = await seedUser(t, 'exporter');
+    const other = await seedUser(t, 'zedother');
+    const gone = await seedUser(t, 'goneperson');
+    const bodyId = await seedBody(t);
+    await t.run(async (ctx) => {
+      await ctx.db.patch(other.id, { displayName: 'Zed Other', email: 'zed@other.example' });
+      await ctx.db.patch(gone.id, { status: 'deleted', username: 'deleted-1a2b3c' });
+    });
+    const putInId = (await t.run((ctx) =>
+      ctx.db.insert('putIns', {
+        waterBodyId: bodyId,
+        coord: { lat: 0.5, lng: 0.5 },
+        source: 'osm' as const,
+        status: 'visible' as const,
+        createdAt: T0,
+      }),
+    )) as Id<'putIns'>;
+    const alertId = await user.as.mutation(api.accessAlerts.create, {
+      targetType: 'put_in' as const,
+      putInId,
+      reason: 'not_plowed' as const,
+    });
+    const flagId = await user.as.mutation(api.contentFlags.flag, {
+      targetType: 'waterbody',
+      targetId: bodyId,
+      reason: 'no_public_access',
+    });
+    await t.run(async (ctx) => {
+      await ctx.db.patch(alertId, { pinnedByUserId: other.id, retractedByUserId: other.id });
+      await ctx.db.patch(flagId, { subjectUserId: other.id, resolvedByUserId: other.id });
+      await ctx.db.patch(user.id, { moderatedByUserId: other.id });
+      await ctx.db.insert('waterBodyRequests', {
+        kind: 'admit',
+        status: 'declined',
+        requesterId: user.id,
+        decidedByUserId: other.id,
+        coord: { lat: 0.4, lng: 0.8 },
+        createdAt: T0,
+      });
+      await ctx.db.insert('notifications', {
+        userId: user.id,
+        type: 'bounty_answered',
+        payload: {
+          actorIds: [other.id],
+          requesterId: other.id,
+          actorName: 'Zed Other',
+          text: 'Zed wrote this',
+        },
+        createdAt: T0,
+      });
+      await ctx.db.insert('blocks', { blockerId: user.id, blockedId: other.id, createdAt: T0 });
+      await ctx.db.insert('blocks', { blockerId: user.id, blockedId: gone.id, createdAt: T0 + 1 });
+    });
+
+    const data = await t.query(internal.dataExport.collect, { userId: user.id });
+    const records = await t.query(internal.dataExport.collectRecords, { userId: user.id });
+    const text = JSON.stringify({ data, records });
+
+    for (const trace of [other.id, gone.id, 'zed@other.example', 'Zed Other', 'Zed wrote this']) {
+      expect(text).not.toContain(trace);
+    }
+    expect(text).not.toContain('deleted-1a2b3c');
+    expect(text).not.toContain('goneperson');
+    expect(text.split('zedother').length - 1).toBe(1);
+    expect(records.blockedPeople).toEqual(
+      expect.arrayContaining([
+        { username: 'zedother', createdAt: T0 },
+        { username: null, createdAt: T0 + 1 },
+      ]),
+    );
+    // The rows themselves still ship: only the other person is taken out.
+    expect(data.accessAlerts).toHaveLength(1);
+    expect(data.contentFlags).toHaveLength(1);
+    expect(data.waterBodyRequests).toHaveLength(1);
+    expect(records.notifications).toEqual([{ type: 'bounty_answered', createdAt: T0 }]);
+  });
+
+  /**
+   * **The records fit one query** (B07-4): an account at every `RECORD_CAPS` cap, and one past each,
+   * read by the harness that counts as the backend does — so a heavy account's export can't fail on
+   * Convex's read limits, and a cap reached is named rather than cut silently.
+   */
+  test('an account past every cap still reads in one query, and says what was cut', async () => {
+    const t = harness();
+    const user = await seedUser(t, 'heavy');
+    const other = await seedUser(t, 'blocked');
+    const bodyId = await seedBody(t);
+    const rows: Array<[string, (i: number) => Record<string, unknown>]> = [
+      [
+        'bounties',
+        (i) => ({
+          requesterId: user.id,
+          waterBodyId: bodyId,
+          windowHours: 24,
+          status: 'expired',
+          rewardPoints: 5,
+          fulfillingReportIds: [],
+          createdAt: T0 + i,
+          expiresAt: T0 + i,
+        }),
+      ],
+      ['blocks', (i) => ({ blockerId: user.id, blockedId: other.id, createdAt: T0 + i })],
+      [
+        'notifications',
+        (i) => ({ userId: user.id, type: 'bounty_answered', payload: { n: i }, createdAt: T0 + i }),
+      ],
+      ['signInDays', (i) => ({ userId: user.id, day: `d${i}`, firstAt: T0 + i })],
+      [
+        'sentEmails',
+        (i) => ({
+          kind: 'bounty_answered',
+          refCode: `R${i}`,
+          profileId: user.id,
+          sentAt: T0 + i,
+          outcome: 'accepted',
+          keepUntil: T0,
+        }),
+      ],
+      [
+        'termsReadings',
+        (i) => ({
+          clerkUserId: 'clerk_heavy',
+          termsVersion: `v${i}`,
+          openedAt: T0 + i,
+          surface: 'web',
+        }),
+      ],
+      [
+        'pushTokens',
+        (i) => ({
+          userId: user.id,
+          token: `t${i}`,
+          platform: 'android',
+          createdAt: T0,
+          lastSeenAt: T0,
+        }),
+      ],
+      [
+        'bountyGateEvents',
+        (i) => ({
+          waterBodyId: bodyId,
+          requesterId: user.id,
+          decision: 'allowed',
+          weatherReopened: false,
+          trustClass: 'internal',
+          createdAt: T0 + i,
+        }),
+      ],
+      [
+        'clientSignalEvents',
+        (i) => ({ userId: user.id, signal: 'future_skate', createdAt: T0 + i }),
+      ],
+    ];
+    const capOf: Record<string, number> = {
+      bounties: RECORD_CAPS.bounties,
+      blocks: RECORD_CAPS.blockedPeople,
+      notifications: RECORD_CAPS.notifications,
+      signInDays: RECORD_CAPS.signInDays,
+      sentEmails: RECORD_CAPS.sentEmails,
+      termsReadings: RECORD_CAPS.termsReadings,
+      pushTokens: RECORD_CAPS.pushDevices,
+      bountyGateEvents: RECORD_CAPS.bountyGateEvents,
+      clientSignalEvents: RECORD_CAPS.clientSignals,
+    };
+    for (const [table, row] of rows) {
+      const n = (capOf[table] ?? 0) + 1;
+      for (let from = 0; from < n; from += 2000) {
+        await t.run(async (ctx) => {
+          for (let i = from; i < Math.min(n, from + 2000); i++) {
+            // biome-ignore lint/suspicious/noExplicitAny: one loop over nine tables' fixtures
+            await ctx.db.insert(table as any, row(i) as any);
+          }
+        });
+      }
+    }
+
+    const records = await t.query(internal.dataExport.collectRecords, { userId: user.id });
+    expect(records.notifications).toHaveLength(RECORD_CAPS.notifications);
+    expect(records.blockedPeople).toHaveLength(RECORD_CAPS.blockedPeople);
+    expect(records.recordsCapped).toEqual(
+      expect.arrayContaining([
+        'bounties',
+        'blockedPeople',
+        'notifications',
+        'signInDays',
+        'sentEmails',
+        'termsReadings',
+        'pushDevices',
+        'bountyGateEvents',
+        'clientSignals',
+      ]),
+    );
+  }, 120_000);
 
   /**
    * The two omissions, as tests rather than comments. A downloadable copy of a live Strava token is a

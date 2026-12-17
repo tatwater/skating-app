@@ -63,6 +63,28 @@ const PHOTO_BYTE_BUDGET = 25 * 1024 * 1024;
 const ROW_CAP = 5000;
 
 /**
+ * **Per-table caps for `collectRecords`** (B07-4). Sized so the worst case of all of them together
+ * fits one query by the harness's own counting (`vitest.config.ts`): rows read, with one more each to
+ * tell a cap was reached, plus one `get` per blocked person — 13,511 documents and 1,107 index
+ * ranges at most, the 96 a function is charged to start included (the limits are 32,000 and 4,096),
+ * and, at about half a kilobyte a row, near 7 MB of
+ * the 16 MiB read limit. Real accounts sit far below: notifications are purged each season, the send
+ * log keeps 90 days, sign-in days two seasons. `dataExport.test.ts` builds an account at every cap.
+ */
+export const RECORD_CAPS = {
+  bounties: 1000,
+  blockedPeople: 1000,
+  notifications: 5000,
+  signInDays: 800,
+  groupShares: 1000,
+  sentEmails: 2000,
+  termsReadings: 100,
+  pushDevices: 100,
+  bountyGateEvents: 1000,
+  clientSignals: 500,
+} as const;
+
+/**
  * What the bundle says when its support part was cut (`lib/supportThread.exportTicketsOf`'s
  * `capped`): older tickets, or some of a thread's messages — the replies sent to them and, since B06,
  * what they emailed back into it (D439) — did not fit.
@@ -277,73 +299,6 @@ export const collect = internalQuery({
       .withIndex('by_profile', (q) => q.eq('profileId', userId))
       .take(ROW_CAP);
 
-    // The gaps B07-4 found (D468: the export holds everything it should). Each is the person's own
-    // record — what they asked for, chose, were sent, or did — read by their own index, newest first
-    // where a table grows with time.
-    //
-    // The bounties they posted: a standing ask, erased when they ask to delete the account.
-    const bounties = await ctx.db
-      .query('bounties')
-      .withIndex('by_requester_status', (q) => q.eq('requesterId', userId))
-      .take(ROW_CAP);
-    // Who they blocked: their own choice, named by the handle that person has now (never an id).
-    const blocks = await ctx.db
-      .query('blocks')
-      .withIndex('by_blocker', (q) => q.eq('blockerId', userId))
-      .take(ROW_CAP);
-    const blockedPeople = await Promise.all(
-      blocks.map(async (b) => ({
-        username: (await ctx.db.get(b.blockedId))?.username ?? null,
-        createdAt: b.createdAt,
-      })),
-    );
-    // What Gli told them, in the app and by push or email.
-    const notifications = await ctx.db
-      .query('notifications')
-      .withIndex('by_user', (q) => q.eq('userId', userId))
-      .order('desc')
-      .take(ROW_CAP);
-    // The days they opened the app (the Metrics' *Signed in* counts).
-    const signInDays = await ctx.db
-      .query('signInDays')
-      .withIndex('by_user_day', (q) => q.eq('userId', userId))
-      .order('desc')
-      .take(ROW_CAP);
-    // Their posts shared to the skating groups (B08-3b): which post, when, and what became of it.
-    const groupShares = await ctx.db
-      .query('groupShares')
-      .withIndex('by_author', (q) => q.eq('authorId', userId))
-      .take(ROW_CAP);
-    // The emails Gli sent them, as the send log keeps them for 90 days: what kind, when, and whether
-    // the mail service took it — never the words or the address.
-    const sentEmails = await ctx.db
-      .query('sentEmails')
-      .withIndex('by_profile', (q) => q.eq('profileId', userId))
-      .order('desc')
-      .take(ROW_CAP);
-    // A terms reading not yet accepted: when they opened the terms and reached their end.
-    const termsReadings = await ctx.db
-      .query('termsReadings')
-      .withIndex('by_clerk_version', (q) => q.eq('clerkUserId', profile.clerkUserId))
-      .take(ROW_CAP);
-    // The phones Gli can ring: which kind, and when — never the token, a live capability to push to
-    // the phone, by the OAuth tokens' rule above.
-    const pushTokens = await ctx.db
-      .query('pushTokens')
-      .withIndex('by_user', (q) => q.eq('userId', userId))
-      .take(ROW_CAP);
-    // Their attempts to post a bounty, and the gate's answer to each.
-    const bountyGateEvents = await ctx.db
-      .query('bountyGateEvents')
-      .withIndex('by_requester_created', (q) => q.eq('requesterId', userId))
-      .order('desc')
-      .take(ROW_CAP);
-    // The one counter a client reports (a report refused for a future skate time).
-    const clientSignals = await ctx.db
-      .query('clientSignalEvents')
-      .withIndex('by_user_created', (q) => q.eq('userId', userId))
-      .take(ROW_CAP);
-
     const {
       // Not exported: the Clerk subject is an internal identifier for a system the user already has
       // access to, and it's the join key an attacker would want most from a leaked bundle.
@@ -362,6 +317,8 @@ export const collect = internalQuery({
       // addresses on the account, the same rule as `email`.
       groupReplyEmail: _groupReplyEmail,
       groupReplyPendingEmail: _groupReplyPendingEmail,
+      // Nor which staff member moderated them (B07-4): another person's id, as on a flag's resolver.
+      moderatedByUserId: _moderatedBy,
       ...exportableProfile
     } = profile;
 
@@ -377,12 +334,19 @@ export const collect = internalQuery({
       waterBodyFavorites: favorites,
       reportRatings: ratings,
       pointEvents: points,
-      accessAlerts: accessAlerts,
+      // Who pinned or retracted an alert is a moderator's (or their own) internal id: dropped, the
+      // times kept (B07-4).
+      accessAlerts: accessAlerts.map(
+        ({ pinnedByUserId: _pinnedBy, retractedByUserId: _retractedBy, ...alert }) => alert,
+      ),
       accessAlertVotes: accessAlertVotes,
       accessPhotos: accessPhotos,
       // Which moderator decided is the console's, not theirs: the requester-facing reads leave it
       // out, and so does this.
-      contentFlags: flags.map(({ resolvedByUserId: _resolver, ...flag }) => flag),
+      // Whose content a flag was about is that person's id, not theirs to carry (B07-4).
+      contentFlags: flags.map(
+        ({ resolvedByUserId: _resolver, subjectUserId: _subject, ...flag }) => flag,
+      ),
       // The catalog's answer to an `admit` is the catalog's polygon, not something they said: named,
       // not copied — a lake outline can be most of a document.
       waterBodyRequests: requests.map(({ candidate, decidedByUserId: _decider, ...rest }) => ({
@@ -409,36 +373,6 @@ export const collect = internalQuery({
           identity,
         }),
       ),
-      bounties: bounties.map(({ requesterId: _r, ...b }) => b),
-      blockedPeople,
-      notifications: notifications.map(({ userId: _u, ...n }) => n),
-      signInDays: signInDays.map((d) => ({ day: d.day, firstAt: d.firstAt })),
-      // The reply address a share went out with is a delivery address (the profile's rule above),
-      // and its maps are files in storage: counted, not linked.
-      groupShares: groupShares.map(({ authorId: _a, replyTo: _to, maps, ...g }) => ({
-        ...g,
-        mapCount: maps?.length ?? 0,
-      })),
-      sentEmails: sentEmails.map((e) => ({
-        kind: e.kind,
-        refCode: e.refCode,
-        sentAt: e.sentAt,
-        outcome: e.outcome,
-      })),
-      termsReadings: termsReadings.map(({ clerkUserId: _s, ...r }) => r),
-      pushDevices: pushTokens.map((t) => ({
-        platform: t.platform,
-        ...(t.deviceName !== undefined ? { deviceName: t.deviceName } : {}),
-        createdAt: t.createdAt,
-        lastSeenAt: t.lastSeenAt,
-        ...(t.disabledAt !== undefined ? { disabledAt: t.disabledAt } : {}),
-      })),
-      bountyGateEvents: bountyGateEvents.map((e) => ({
-        waterBodyId: e.waterBodyId,
-        decision: e.decision,
-        createdAt: e.createdAt,
-      })),
-      clientSignals: clientSignals.map((c) => ({ signal: c.signal, createdAt: c.createdAt })),
       // The no-silent-caps rule: a person with more tickets, replies or emailed answers than one
       // bundle reads is told — a cut thread loses its answers with its replies (B06, D439).
       ...(support.capped ? { supportTicketsCapped: SUPPORT_TICKETS_CAPPED } : {}),
@@ -466,6 +400,173 @@ export const collect = internalQuery({
     };
   },
 });
+
+/**
+ * **The records B07-4 found missing from the bundle**, read in a transaction of their own so the
+ * export's first read (`collect`, as it stood before) carries no more than it did. Each table is
+ * the person's own record — what they asked for, chose, were sent or did — read by their own index,
+ * newest first where it grows with time, and **capped by `RECORD_CAPS`**, sized so the worst case
+ * of all of them together fits one query (see the constant); a table that reaches its cap is named
+ * in `recordsCapped`, never cut silently.
+ *
+ * **Nobody else is in it** (B07-4): no other person's id, address or words. A notification is its
+ * kind and its times, never its payload (which names whoever acted, by id); a blocked person is the
+ * handle the reader can still see, or `null` once that account is leaving or gone.
+ */
+export const collectRecords = internalQuery({
+  args: { userId: v.id('profiles') },
+  handler: async (ctx, { userId }) => {
+    const profile = await ctx.db.get(userId);
+    if (!profile) throw new ConvexError('No such profile');
+    const capped: string[] = [];
+    const capOf = <T>(name: keyof typeof RECORD_CAPS, rows: T[]): T[] => {
+      if (rows.length > RECORD_CAPS[name]) capped.push(name);
+      return rows.slice(0, RECORD_CAPS[name]);
+    };
+
+    // The bounties they posted: a standing ask, erased when they ask to delete the account.
+    const bounties = capOf(
+      'bounties',
+      await ctx.db
+        .query('bounties')
+        .withIndex('by_requester_status', (q) => q.eq('requesterId', userId))
+        .take(RECORD_CAPS.bounties + 1),
+    );
+    // Who they blocked: their own choice, named by the handle that person has now.
+    const blocks = capOf(
+      'blockedPeople',
+      await ctx.db
+        .query('blocks')
+        .withIndex('by_blocker', (q) => q.eq('blockerId', userId))
+        .take(RECORD_CAPS.blockedPeople + 1),
+    );
+    const blockedPeople = await Promise.all(
+      blocks.map(async (b) => ({
+        username: visibleHandle(await ctx.db.get(b.blockedId)),
+        createdAt: b.createdAt,
+      })),
+    );
+    // What Gli told them, in the app and by push or email: the kind and the times.
+    const notifications = capOf(
+      'notifications',
+      await ctx.db
+        .query('notifications')
+        .withIndex('by_user', (q) => q.eq('userId', userId))
+        .order('desc')
+        .take(RECORD_CAPS.notifications + 1),
+    );
+    // The days they opened the app (the Metrics' *Signed in* counts).
+    const signInDays = capOf(
+      'signInDays',
+      await ctx.db
+        .query('signInDays')
+        .withIndex('by_user_day', (q) => q.eq('userId', userId))
+        .order('desc')
+        .take(RECORD_CAPS.signInDays + 1),
+    );
+    // Their posts shared to the skating groups (B08-3b): which post, when, and what became of it.
+    const groupShares = capOf(
+      'groupShares',
+      await ctx.db
+        .query('groupShares')
+        .withIndex('by_author', (q) => q.eq('authorId', userId))
+        .order('desc')
+        .take(RECORD_CAPS.groupShares + 1),
+    );
+    // The emails Gli sent them, as the send log keeps them for 90 days: what kind, when, and whether
+    // the mail service took it — never the words or the address.
+    const sentEmails = capOf(
+      'sentEmails',
+      await ctx.db
+        .query('sentEmails')
+        .withIndex('by_profile', (q) => q.eq('profileId', userId))
+        .order('desc')
+        .take(RECORD_CAPS.sentEmails + 1),
+    );
+    // A terms reading not yet accepted: when they opened the terms and reached their end.
+    const termsReadings = capOf(
+      'termsReadings',
+      await ctx.db
+        .query('termsReadings')
+        .withIndex('by_clerk_version', (q) => q.eq('clerkUserId', profile.clerkUserId))
+        .take(RECORD_CAPS.termsReadings + 1),
+    );
+    // The phones Gli can ring: which kind, and when — never the token, a live capability to push to
+    // the phone, by the OAuth tokens' rule.
+    const pushTokens = capOf(
+      'pushDevices',
+      await ctx.db
+        .query('pushTokens')
+        .withIndex('by_user', (q) => q.eq('userId', userId))
+        .take(RECORD_CAPS.pushDevices + 1),
+    );
+    // Their attempts to post a bounty, and the gate's answer to each.
+    const bountyGateEvents = capOf(
+      'bountyGateEvents',
+      await ctx.db
+        .query('bountyGateEvents')
+        .withIndex('by_requester_created', (q) => q.eq('requesterId', userId))
+        .order('desc')
+        .take(RECORD_CAPS.bountyGateEvents + 1),
+    );
+    // The one counter a client reports (a report refused for a future skate time).
+    const clientSignals = capOf(
+      'clientSignals',
+      await ctx.db
+        .query('clientSignalEvents')
+        .withIndex('by_user_created', (q) => q.eq('userId', userId))
+        .order('desc')
+        .take(RECORD_CAPS.clientSignals + 1),
+    );
+
+    return {
+      bounties: bounties.map(({ requesterId: _r, ...b }) => b),
+      blockedPeople,
+      notifications: notifications.map((n) => ({
+        type: n.type,
+        createdAt: n.createdAt,
+        ...(n.readAt !== undefined ? { readAt: n.readAt } : {}),
+        ...(n.pushedAt !== undefined ? { pushedAt: n.pushedAt } : {}),
+        ...(n.emailedAt !== undefined ? { emailedAt: n.emailedAt } : {}),
+      })),
+      signInDays: signInDays.map((d) => ({ day: d.day, firstAt: d.firstAt })),
+      // The reply address a share went out with is a delivery address (the profile's rule), and its
+      // maps are files in storage: counted, not linked.
+      groupShares: groupShares.map(({ authorId: _a, replyTo: _to, maps, ...g }) => ({
+        ...g,
+        mapCount: maps?.length ?? 0,
+      })),
+      sentEmails: sentEmails.map((e) => ({
+        kind: e.kind,
+        refCode: e.refCode,
+        sentAt: e.sentAt,
+        outcome: e.outcome,
+      })),
+      termsReadings: termsReadings.map(({ clerkUserId: _s, ...r }) => r),
+      pushDevices: pushTokens.map((t) => ({
+        platform: t.platform,
+        ...(t.deviceName !== undefined ? { deviceName: t.deviceName } : {}),
+        createdAt: t.createdAt,
+        lastSeenAt: t.lastSeenAt,
+        ...(t.disabledAt !== undefined ? { disabledAt: t.disabledAt } : {}),
+      })),
+      bountyGateEvents: bountyGateEvents.map((e) => ({
+        waterBodyId: e.waterBodyId,
+        decision: e.decision,
+        createdAt: e.createdAt,
+      })),
+      clientSignals: clientSignals.map((c) => ({ signal: c.signal, createdAt: c.createdAt })),
+      ...(capped.length > 0 ? { recordsCapped: capped } : {}),
+    };
+  },
+});
+
+/** A blocked person as the reader can still see them: their handle, or `null` once leaving or gone. */
+function visibleHandle(person: Doc<'profiles'> | null): string | null {
+  if (person === null || person.status === 'deleted' || person.status === 'deleting') return null;
+  if (person.deletionRequestedAt !== undefined) return null;
+  return person.username || null;
+}
 
 /**
  * Mark a bundle ready (or failed) — the only writer of the terminal states.
@@ -613,6 +714,10 @@ export const buildExport = internalAction({
     let storageId: Id<'_storage'> | undefined;
     try {
       const data = await ctx.runQuery(internal.dataExport.collect, { userId: row.userId });
+      // B07-4's records, in a read of their own (`collectRecords`): one query can't hold both.
+      const records = await ctx.runQuery(internal.dataExport.collectRecords, {
+        userId: row.userId,
+      });
 
       let used = 0;
       let omitted = 0;
@@ -647,6 +752,7 @@ export const buildExport = internalAction({
             }
           : {}),
         ...data,
+        ...records,
         // No storage id leaves the server (B01-5e): one works like a key to the blob, so the bundle
         // carries each photo's bytes (`photoFiles`) and its facts, never the id the bytes live at.
         photos: data.photos.map(({ storageId: _id, ...photo }) => photo),
