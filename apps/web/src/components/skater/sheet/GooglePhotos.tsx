@@ -21,6 +21,18 @@ function release(drafts: readonly DraftPhoto[]): void {
   for (const d of drafts) releaseSheetPhoto(d.id);
 }
 
+/** The line under the button when some of a pick didn't come over; "the rest" only when some did. */
+export function missedWords(missed: number, added: number): string {
+  if (added === 0) {
+    return missed === 1
+      ? "That photo couldn't be brought over."
+      : `Those ${missed} photos couldn't be brought over.`;
+  }
+  return missed === 1
+    ? "One photo couldn't be brought over. The rest were added."
+    : `${missed} photos couldn't be brought over. The rest were added.`;
+}
+
 /**
  * *From Google Photos* (A10-8 §8.6, D207): the person picks inside Google's own Photos Picker, in a
  * window of its own, and the picked photos arrive in the Post's pool like any other — their capture
@@ -123,7 +135,7 @@ export function useGooglePhotos(onPhotos: (photos: DraftPhoto[]) => void) {
       setPhase('adding');
       const picked = await list({ state });
       let missed = 0;
-      for (const item of picked) {
+      for (const [index, item] of picked.entries()) {
         if (current.cancelled) break;
         // Each photo on its own: one Google won't hand over, or that won't decode, costs itself.
         try {
@@ -134,21 +146,19 @@ export function useGooglePhotos(onPhotos: (photos: DraftPhoto[]) => void) {
             item.takenAtMs !== undefined ? { ...draft, takenAtMs: item.takenAtMs } : draft,
           );
         } catch (error) {
-          // A limit's refusal says when more can come (B07-2); the photo counts as missed.
-          toastLimitRefusal(error);
+          // A limit's refusal says when more can come (B07-2), and every photo after it would meet the
+          // same answer: stop asking, and count this one and the rest as missed.
+          if (toastLimitRefusal(error)) {
+            missed += picked.length - index;
+            break;
+          }
           missed += 1;
         }
       }
       if (current.cancelled) release(drafts);
       else {
         if (drafts.length > 0) onPhotos(drafts);
-        if (missed > 0) {
-          setError(
-            missed === 1
-              ? "One photo couldn't be brought over. The rest were added."
-              : `${missed} photos couldn't be brought over. The rest were added.`,
-          );
-        }
+        if (missed > 0) setError(missedWords(missed, drafts.length));
       }
       end(current);
     } catch (error) {

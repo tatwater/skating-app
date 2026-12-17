@@ -1,5 +1,6 @@
 import { api } from '@skating/convex/api';
 import {
+  limitRefusal,
   openPostSheet,
   type PostSheet,
   reportEndMs,
@@ -81,7 +82,7 @@ import { BOARD_NOON } from '@/test/boardNow';
 import { HazardSheetHost } from '../actions/HazardSheetHost';
 import { AnotherReport, addAnotherVisit, addDifferentLake } from './AnotherReport';
 import { ConsoleModeProvider, useConsoleMode } from './ConsoleMode';
-import { GooglePhotosSlot } from './GooglePhotos';
+import { GooglePhotosSlot, missedWords } from './GooglePhotos';
 import { GpxImport, ingestMessage, seedFromTrack, trackRefusal } from './GpxImport';
 import { HazardSheetFrame } from './HazardSheetFrame';
 import { useInstrumentHeld } from './instrumentLease';
@@ -798,6 +799,51 @@ describe('Google Photos (slot)', () => {
       count: 1,
     });
     expect(getFunctionName(api.googlePhotos.list)).toBe('googlePhotos:list');
+  });
+
+  it('stops asking after a limit refuses one, and counts it and the rest as missed (B07-2)', async () => {
+    fakes.queries.set('googlePhotos:available', true);
+    const win = { location: { href: '' }, closed: false, close: vi.fn() };
+    vi.spyOn(window, 'open').mockReturnValue(win as never);
+    fakes.mutations.set(
+      'googlePhotos:begin',
+      vi.fn().mockResolvedValue({ state: 's1', consentUrl: 'https://accounts.example/consent' }),
+    );
+    const onPhotos = vi.fn();
+    render(<GooglePhotosSlot disabled={false} onPhotos={onPhotos} />);
+    (actionOf(api.googlePhotos.status) as ReturnType<typeof vi.fn>).mockResolvedValue({
+      phase: 'picked',
+    });
+    (actionOf(api.googlePhotos.list) as ReturnType<typeof vi.fn>).mockResolvedValue([
+      { id: 'g1', filename: 'a.jpg' },
+      { id: 'g2', filename: 'b.jpg' },
+      { id: 'g3', filename: 'c.jpg' },
+      { id: 'g4', filename: 'd.jpg' },
+    ]);
+    const refused = Object.assign(new Error('rate_limited'), {
+      name: 'ConvexError',
+      data: limitRefusal('googlePhotosFetch', Date.now() + 60_000, Date.now()),
+    });
+    const photo = actionOf(api.googlePhotos.photo) as ReturnType<typeof vi.fn>;
+    photo
+      .mockReset()
+      .mockResolvedValueOnce({ bytes: new ArrayBuffer(4), mimeType: 'image/jpeg' })
+      .mockRejectedValueOnce(refused)
+      .mockResolvedValue({ bytes: new ArrayBuffer(4), mimeType: 'image/jpeg' });
+    await userEvent.click(screen.getByRole('button', { name: 'From Google Photos' }));
+    await waitFor(() => expect(onPhotos).toHaveBeenCalled());
+    expect(onPhotos.mock.calls[0]?.[0]).toHaveLength(1);
+    expect(photo).toHaveBeenCalledTimes(2);
+    expect(
+      await screen.findByText("3 photos couldn't be brought over. The rest were added."),
+    ).toBeInTheDocument();
+  });
+
+  it('never says "the rest" when none came over', () => {
+    expect(missedWords(1, 0)).toBe("That photo couldn't be brought over.");
+    expect(missedWords(4, 0)).toBe("Those 4 photos couldn't be brought over.");
+    expect(missedWords(1, 2)).toBe("One photo couldn't be brought over. The rest were added.");
+    expect(missedWords(2, 1)).toBe("2 photos couldn't be brought over. The rest were added.");
   });
 });
 
