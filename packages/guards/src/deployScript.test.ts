@@ -1,0 +1,697 @@
+/**
+ * **The deploy workflows' script** (B07 §4, D466): `.github/scripts/deploy.mjs`, which every step of
+ * `deploy-production.yml` and `deploy-dev.yml` runs. Its gates, its key check, its output filter
+ * and its branch move, each against a fake of GitHub's API — no network, no deploy.
+ *
+ * The safety properties it carries, each held here:
+ *
+ * - **Off until switched on, and held during a campaign**, with a summary that says so and a run
+ *   that ends green (a merge never leaves a red run on main).
+ * - **Production only from main, only a commit that passed CI, never older than what serves** (the
+ *   backend has no rollback), and the same commit again allowed (finishing a failed website step).
+ * - **A swapped key can't deploy**: dev's key refused for production and production's for dev,
+ *   before `convex deploy` is reached; no part of the secret in a message.
+ * - **Logs carry no key and no customer data**: a schema failure's document dump withheld.
+ * - **The website moves forward only**, and a move that can't says where it leaves the two sites.
+ *
+ * Here rather than beside the script because it reads the repository's `.github/`, which only this
+ * uncached package may do (D236).
+ */
+
+import {
+  chmodSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+
+const REPO = resolve(__dirname, '../../..');
+
+type Answer = { status: number; json: unknown };
+type Api = (method: string, path: string, body?: unknown) => Promise<Answer>;
+type Decision = {
+  go: boolean;
+  sha?: string;
+  website?: boolean;
+  fail: boolean;
+  title: string;
+  lines: string[];
+};
+type Target = { key: string; branch: string; switchName: string };
+const script = (await import(resolve(REPO, '.github/scripts/deploy.mjs'))) as {
+  TARGETS: Record<'production' | 'dev', Target & Record<string, string>>;
+  CI_CHECK: string;
+  githubApi: (o: {
+    token: string;
+    repo: string;
+    base?: string;
+    fetchImpl?: (url: string, init: RequestInit) => Promise<Response>;
+  }) => Api;
+  branchTip: (api: Api, branch: string) => Promise<string | null>;
+  compare: (api: Api, base: string, head: string) => Promise<string>;
+  ciPassed: (api: Api, sha: string) => Promise<{ passed: boolean; why: string }>;
+  decideDev: (input: Record<string, string | null | undefined>) => Decision;
+  decideProduction: (input: {
+    switchValue?: string;
+    ref: string;
+    commit?: string;
+    api: Api;
+  }) => Promise<Decision>;
+  checkDeployKey: (key: string | undefined, expected: string) => { ok: boolean; why: string };
+  makeRedactor: (secret?: string) => {
+    line: (t: string) => string | null;
+    end: () => string | null;
+  };
+  lineSplitter: (onLine: (l: string) => void) => { push: (c: string) => void; flush: () => void };
+  planBackend: (input: {
+    target: string;
+    key?: string;
+    missing: string[];
+    convexDeployment?: string;
+    sha?: string;
+    runUrl?: string;
+    largeIndexOk?: boolean;
+  }) => { ok: true; args: string[] } | { ok: false; why: string };
+  moveBranch: (api: Api, branch: string, sha: string) => Promise<{ ok: boolean; lines: string[] }>;
+  main: (
+    argv: string[],
+    env: Record<string, string | undefined>,
+    deps?: { api?: Api },
+  ) => Promise<number>;
+};
+
+const A = 'a'.repeat(40);
+const B = 'b'.repeat(40);
+const C = 'c'.repeat(40);
+const MAIN = 'refs/heads/main';
+const PROD_KEY = `${script.TARGETS.production.key}|eyJzZWNyZXQiOiJ0b3Atc2VjcmV0In0=`;
+const DEV_KEY = `${script.TARGETS.dev.key}|eyJzZWNyZXQiOiJkZXYtc2VjcmV0In0=`;
+
+/**
+ * A fake of the GitHub API over a tiny repository: branch tips, an ancestry relation, and each
+ * commit's `CI` check runs. Records every call, so a test can say nothing was written.
+ */
+function fakeGitHub(opts: {
+  branches: Record<string, string>;
+  /** `[older, newer]` pairs: `newer` contains `older`. Transitive closure is the caller's. */
+  ancestry?: [string, string][];
+  checks?: Record<string, unknown[]>;
+  failWrites?: boolean;
+}) {
+  const calls: { method: string; path: string; body?: unknown }[] = [];
+  const branches = { ...opts.branches };
+  const contains = (newer: string, older: string) =>
+    (opts.ancestry ?? []).some(([o, n]) => o === older && n === newer);
+  const api: Api = async (method, path, body) => {
+    calls.push({ method, path, body });
+    let m = /^\/git\/ref\/heads\/(.+)$/.exec(path);
+    if (method === 'GET' && m) {
+      const tip = branches[m[1] as string];
+      return tip ? { status: 200, json: { object: { sha: tip } } } : { status: 404, json: null };
+    }
+    m = /^\/compare\/([0-9a-f]+)\.\.\.([0-9a-f]+)$/.exec(path);
+    if (method === 'GET' && m) {
+      const [base, head] = [m[1] as string, m[2] as string];
+      const status =
+        base === head
+          ? 'identical'
+          : contains(head, base)
+            ? 'ahead'
+            : contains(base, head)
+              ? 'behind'
+              : 'diverged';
+      return { status: 200, json: { status } };
+    }
+    m = /^\/commits\/([0-9a-f]+)\/check-runs\?check_name=CI&filter=all&per_page=100$/.exec(path);
+    if (method === 'GET' && m) {
+      return { status: 200, json: { check_runs: opts.checks?.[m[1] as string] ?? [] } };
+    }
+    if (opts.failWrites) return { status: 422, json: { message: 'nope' } };
+    if (method === 'POST' && path === '/git/refs') {
+      const { ref, sha } = body as { ref: string; sha: string };
+      branches[ref.replace('refs/heads/', '')] = sha;
+      return { status: 201, json: {} };
+    }
+    m = /^\/git\/refs\/heads\/(.+)$/.exec(path);
+    if (method === 'PATCH' && m) {
+      branches[m[1] as string] = (body as { sha: string }).sha;
+      return { status: 200, json: {} };
+    }
+    return { status: 500, json: null };
+  };
+  const writes = () => calls.filter((c) => c.method !== 'GET');
+  return { api, calls, writes, branches };
+}
+
+const ci = (
+  conclusion: string,
+  completed_at = '2026-12-17T10:00:00Z',
+  slug = 'github-actions',
+) => ({
+  name: 'CI',
+  status: 'completed',
+  conclusion,
+  completed_at,
+  app: { slug },
+});
+
+describe('the targets', () => {
+  test('production and dev name different deployments, each by its own key type', () => {
+    const { production, dev } = script.TARGETS;
+    expect(production.key).toMatch(/^prod:[a-z]+-[a-z]+-\d+$/);
+    expect(dev.key).toMatch(/^dev:[a-z]+-[a-z]+-\d+$/);
+    expect(production.key.split(':')[1]).not.toBe(dev.key.split(':')[1]);
+    expect(production.branch).toBe('production');
+    expect(dev.branch).not.toBe('main');
+    expect(dev.branch).not.toBe(production.branch);
+  });
+
+  test('the CI check production waits on is the name of ci.yml’s final job', () => {
+    expect(readFileSync(resolve(REPO, '.github/workflows/ci.yml'), 'utf8')).toMatch(
+      new RegExp(`^ {2}ci:\\n {4}name: ${script.CI_CHECK}\\n`, 'm'),
+    );
+  });
+});
+
+describe('the dev gate', () => {
+  const on = {
+    switchValue: 'on',
+    hold: '',
+    websiteValue: 'on',
+    event: 'push',
+    ref: MAIN,
+    sha: A,
+    mainTip: A,
+  };
+
+  test('off unless the switch is exactly `on`: green, nothing deployed, the summary says so', () => {
+    for (const switchValue of [undefined, '', 'true', 'On', 'yes', ' on']) {
+      const d = script.decideDev({ ...on, switchValue });
+      expect(d, String(switchValue)).toMatchObject({ go: false, fail: false });
+      expect(d.title).toMatch(/^Off/);
+      expect(d.lines.join(' ')).toContain('DEPLOY_DEV');
+    }
+  });
+
+  test('held while the hold is set to anything: green, and it says how to catch up', () => {
+    for (const hold of ['1', 'imagery run until Friday', ' x ']) {
+      const d = script.decideDev({ ...on, hold });
+      expect(d).toMatchObject({ go: false, fail: false });
+      expect(d.title).toMatch(/^Held/);
+      const text = d.lines.join(' ');
+      expect(text).toContain('DEV_DEPLOY_HOLD');
+      expect(text).toContain('Run workflow');
+      // The hold's own text is the founder's, and stays out of a public log.
+      expect(text).not.toContain('until Friday');
+    }
+    expect(script.decideDev({ ...on, hold: '   ' }).go).toBe(true);
+  });
+
+  test('a push whose commit main has moved past deploys nothing, green', () => {
+    const d = script.decideDev({ ...on, sha: A, mainTip: B });
+    expect(d).toMatchObject({ go: false, fail: false });
+    expect(d.title).toMatch(/^Superseded/);
+  });
+
+  test('a run by hand deploys main’s newest commit, whatever its own commit', () => {
+    const d = script.decideDev({ ...on, event: 'workflow_dispatch', sha: A, mainTip: B });
+    expect(d).toMatchObject({ go: true, sha: B, fail: false });
+  });
+
+  test('only from main', () => {
+    const d = script.decideDev({ ...on, event: 'workflow_dispatch', ref: 'refs/heads/feature' });
+    expect(d).toMatchObject({ go: false, fail: true });
+    expect(script.decideDev({ ...on, mainTip: null })).toMatchObject({ go: false, fail: true });
+  });
+
+  test('the website moves only while its own switch is on, and says so when it doesn’t', () => {
+    expect(script.decideDev(on)).toMatchObject({ go: true, sha: A, website: true });
+    for (const websiteValue of [undefined, '', 'off', 'true']) {
+      const d = script.decideDev({ ...on, websiteValue });
+      expect(d).toMatchObject({ go: true, website: false });
+      expect(d.lines.join(' ')).toContain('DEPLOY_DEV_WEBSITE');
+    }
+  });
+});
+
+describe('the production gate', () => {
+  const repo = (extra: Partial<Parameters<typeof fakeGitHub>[0]> = {}) =>
+    fakeGitHub({
+      branches: { main: C, production: A },
+      ancestry: [
+        [A, B],
+        [A, C],
+        [B, C],
+      ],
+      checks: { [A]: [ci('success')], [B]: [ci('success')], [C]: [ci('success')] },
+      ...extra,
+    });
+  const decide = (gh: ReturnType<typeof fakeGitHub>, commit = '', switchValue = 'on', ref = MAIN) =>
+    script.decideProduction({ switchValue, ref, commit, api: gh.api });
+
+  test('off unless the switch is `on`: green, and not a call to GitHub', async () => {
+    const gh = repo();
+    const d = await decide(gh, '', 'yes');
+    expect(d).toMatchObject({ go: false, fail: false });
+    expect(d.lines.join(' ')).toContain('DEPLOY_PRODUCTION');
+    expect(gh.calls).toEqual([]);
+  });
+
+  test('main’s newest commit by default; a named one when it is on main and newer than production', async () => {
+    expect(await decide(repo())).toMatchObject({ go: true, sha: C, fail: false });
+    expect(await decide(repo(), B.toUpperCase())).toMatchObject({ go: true, sha: B });
+  });
+
+  test('refused, red: from another branch, a short or malformed sha, a commit off main', async () => {
+    expect(await decide(repo(), '', 'on', 'refs/heads/x')).toMatchObject({ go: false, fail: true });
+    for (const commit of ['abc1234', `${A}0`, 'main', '$(rm -rf /)']) {
+      expect(await decide(repo(), commit), commit).toMatchObject({ go: false, fail: true });
+    }
+    const gh = repo({ branches: { main: C } });
+    const offMain = await decide(gh, 'd'.repeat(40));
+    expect(offMain).toMatchObject({ go: false, fail: true, title: 'Refused: not on main' });
+  });
+
+  test('refused unless the newest finished CI check by GitHub Actions passed', async () => {
+    const cases: [unknown[], boolean][] = [
+      [[], false],
+      [[ci('failure')], false],
+      [[ci('cancelled')], false],
+      [[{ ...ci('success'), status: 'in_progress', completed_at: null }], false],
+      [[ci('success', '2026-12-17T10:00:00Z', 'someone-else')], false],
+      [[ci('success', '2026-12-17T09:00:00Z'), ci('failure', '2026-12-17T10:00:00Z')], false],
+      [[ci('failure', '2026-12-17T09:00:00Z'), ci('success', '2026-12-17T10:00:00Z')], true],
+      [[ci('success'), { ...ci('failure'), status: 'in_progress', completed_at: null }], true],
+    ];
+    for (const [runs, go] of cases) {
+      const d = await decide(repo({ checks: { [C]: runs } }));
+      expect(d.go, JSON.stringify(runs)).toBe(go);
+      if (!go) expect(d.title).toBe('Refused: CI');
+    }
+  });
+
+  test('never older than what production serves: the backend has no rollback', async () => {
+    const gh = repo({ branches: { main: C, production: C } });
+    const older = await decide(gh, B);
+    expect(older).toMatchObject({ go: false, fail: true, title: 'Refused: older than production' });
+    expect(older.lines.join(' ')).toContain('no rollback');
+    // A production branch someone moved off main's line is refused too.
+    const diverged = repo({ branches: { main: C, production: 'e'.repeat(40) } });
+    expect(await decide(diverged)).toMatchObject({ go: false, fail: true });
+  });
+
+  test('the same commit again is allowed (a rerun to finish the website), and the first deploy too', async () => {
+    const again = await decide(repo({ branches: { main: C, production: C } }));
+    expect(again).toMatchObject({ go: true, sha: C });
+    expect(again.lines.join(' ')).toContain('already at this commit');
+    const first = await decide(repo({ branches: { main: C } }));
+    expect(first).toMatchObject({ go: true, sha: C });
+    expect(first.lines.join(' ')).toContain('first production deploy');
+  });
+
+  test('the gate never writes', async () => {
+    const gh = repo();
+    await decide(gh);
+    expect(gh.writes()).toEqual([]);
+  });
+});
+
+describe('the deploy key', () => {
+  test('production takes only production’s key, and dev only dev’s', () => {
+    const { production, dev } = script.TARGETS;
+    expect(script.checkDeployKey(PROD_KEY, production.key).ok).toBe(true);
+    expect(script.checkDeployKey(DEV_KEY, dev.key).ok).toBe(true);
+    expect(script.checkDeployKey(DEV_KEY, production.key)).toMatchObject({ ok: false });
+    expect(script.checkDeployKey(PROD_KEY, dev.key)).toMatchObject({ ok: false });
+  });
+
+  test('refuses an empty, bare, preview, project or prefix-only key, and never repeats its secret', () => {
+    const expected = script.TARGETS.production.key;
+    const keys = [
+      undefined,
+      '',
+      'eyJzZWNyZXQiOiJ0b3Atc2VjcmV0In0=',
+      `preview:team:project|eyJzZWNyZXQiOiJ0b3Atc2VjcmV0In0=`,
+      `project:team:project|eyJzZWNyZXQiOiJ0b3Atc2VjcmV0In0=`,
+      `prod:other-deployment-123|eyJzZWNyZXQiOiJ0b3Atc2VjcmV0In0=`,
+      `${expected}|`,
+      `${expected}x|eyJzZWNyZXQiOiJ0b3Atc2VjcmV0In0=`,
+    ];
+    for (const key of keys) {
+      const r = script.checkDeployKey(key, expected);
+      expect(r.ok, String(key)).toBe(false);
+      expect(r.why).not.toContain('eyJzZWNyZXQ');
+    }
+    // A key with no recognizable prefix isn't quoted at all.
+    expect(script.checkDeployKey('sk_live_123|abc', expected).why).toContain('not a deploy key');
+  });
+
+  test('nothing reaches `convex deploy` until the key is the target’s and the links are there', () => {
+    const base = {
+      target: 'production',
+      key: PROD_KEY,
+      missing: [],
+      sha: A,
+      runUrl: 'https://x/1',
+    };
+    const plan = script.planBackend(base);
+    expect(plan).toEqual({
+      ok: true,
+      args: ['exec', 'convex', 'deploy', '--message', `${A} from GitHub Actions (https://x/1)`],
+    });
+    expect(script.planBackend({ ...base, largeIndexOk: true })).toMatchObject({
+      ok: true,
+      args: expect.arrayContaining(['--skip-large-indexes-check']),
+    });
+    const refusals = [
+      { ...base, key: DEV_KEY },
+      { ...base, target: 'dev' },
+      { ...base, target: 'staging' },
+      { ...base, missing: ['@resvg/resvg-wasm'] },
+      { ...base, convexDeployment: 'dev:agile-bee-397' },
+      { ...base, sha: 'abc' },
+    ];
+    for (const input of refusals) {
+      const r = script.planBackend(input);
+      expect(r.ok, JSON.stringify({ ...input, key: '…' })).toBe(false);
+      if (!r.ok) expect(r.why).not.toContain('eyJzZWNyZXQ');
+    }
+    // No argument ever carries the key: it reaches the CLI by its environment only.
+    if (plan.ok) expect(plan.args.join(' ')).not.toContain('eyJ');
+  });
+});
+
+describe('the log filter', () => {
+  const run = (lines: string[], secret = PROD_KEY) => {
+    const r = script.makeRedactor(secret);
+    const out = lines.map((l) => r.line(l)).filter((l): l is string => l !== null);
+    const end = r.end();
+    return end === null ? out : [...out, end];
+  };
+
+  test('passes a successful deploy’s output through untouched', () => {
+    const lines = [
+      '✔ Deployed Convex functions to https://diligent-guanaco-965.convex.cloud',
+      'Added table indexes:',
+      '  [+] profiles.by_handle ["handle","_creationTime"]',
+    ];
+    expect(run(lines)).toEqual(lines);
+  });
+
+  test('withholds a schema failure’s document, keeping the table', () => {
+    const out = run([
+      'Preparing Convex functions...',
+      '✖ Error: Unable to push deployment config',
+      'Hit an error while pushing:',
+      'Schema validation failed.',
+      'Document with ID "k57abc" in table "profiles" does not match the schema: Object is missing the required field `handle`.',
+      '',
+      'Object: {email: "skater@example.com", name: "Pat Example"}',
+      'Validator: v.object({handle: v.string()})',
+    ]);
+    expect(out.slice(0, 3)).toEqual([
+      'Preparing Convex functions...',
+      '✖ Error: Unable to push deployment config',
+      'Hit an error while pushing:',
+    ]);
+    expect(out).toContain(
+      'A document in table "profiles" doesn\'t match the schema (its values are withheld).',
+    );
+    const text = out.join('\n');
+    expect(text).not.toContain('skater@example.com');
+    expect(text).not.toContain('Pat Example');
+    expect(text).not.toContain('k57abc');
+    expect(out.at(-1)).toMatch(/^5 lines of the CLI's output withheld/);
+  });
+
+  test('blanks the key, anything shaped like a key, and email addresses on any line', () => {
+    const out = run([
+      `using ${PROD_KEY}`,
+      'other dev:some-deployment-1|c2VjcmV0 here',
+      'contact support@skate.report',
+      '  Object: {a: 1}',
+    ]);
+    expect(out[0]).toBe('using ***');
+    expect(out[1]).toBe('other dev:some-deployment-1|*** here');
+    expect(out[2]).toBe('contact [email withheld]');
+    expect(out).toHaveLength(4);
+    expect(out[3]).toMatch(/^1 line of/);
+    expect(out.join('\n')).not.toContain('eyJzZWNyZXQ');
+  });
+
+  test('splits streamed chunks into whole lines, CRLF included', () => {
+    const lines: string[] = [];
+    const split = script.lineSplitter((l) => lines.push(l));
+    split.push('one\r\ntw');
+    split.push('o\nthree');
+    expect(lines).toEqual(['one', 'two']);
+    split.flush();
+    split.flush();
+    expect(lines).toEqual(['one', 'two', 'three']);
+  });
+});
+
+describe('the website branch', () => {
+  test('creates it on the first deploy, moves it forward, and leaves it when it is there', async () => {
+    const gh = fakeGitHub({ branches: { main: C }, ancestry: [[B, C]] });
+    expect((await script.moveBranch(gh.api, 'production', B)).ok).toBe(true);
+    expect(gh.branches.production).toBe(B);
+    const moved = await script.moveBranch(gh.api, 'production', C);
+    expect(moved.ok).toBe(true);
+    expect(gh.branches.production).toBe(C);
+    // A fast-forward, never forced.
+    expect(gh.writes().at(-1)).toEqual({
+      method: 'PATCH',
+      path: '/git/refs/heads/production',
+      body: { sha: C, force: false },
+    });
+    const n = gh.writes().length;
+    expect((await script.moveBranch(gh.api, 'production', C)).lines[0]).toContain('already at');
+    expect(gh.writes()).toHaveLength(n);
+  });
+
+  test('never moves it back, or off its line', async () => {
+    for (const [tip, sha] of [
+      [C, B],
+      ['e'.repeat(40), C],
+    ] as const) {
+      const gh = fakeGitHub({ branches: { production: tip }, ancestry: [[B, C]] });
+      const r = await script.moveBranch(gh.api, 'production', sha);
+      expect(r.ok).toBe(false);
+      expect(gh.writes()).toEqual([]);
+      expect(gh.branches.production).toBe(tip);
+    }
+  });
+
+  test('an API refusal is an error that names the step, not the token', async () => {
+    const gh = fakeGitHub({ branches: { production: B }, ancestry: [[B, C]], failWrites: true });
+    await expect(script.moveBranch(gh.api, 'production', C)).rejects.toThrow(
+      'GitHub answered 422 to moving the production branch',
+    );
+  });
+});
+
+describe('the GitHub caller', () => {
+  test('sends the token as a header only, and answers status and body, 404 included', async () => {
+    const seen: { url: string; init: RequestInit }[] = [];
+    const fetchImpl = async (url: string, init: RequestInit) => {
+      seen.push({ url, init });
+      return new Response(url.endsWith('/missing') ? '' : '{"ok":true}', {
+        status: url.endsWith('/missing') ? 404 : 200,
+      });
+    };
+    const api = script.githubApi({ token: 'ghs_secret', repo: 'o/r', fetchImpl });
+    expect(await api('GET', '/x')).toEqual({ status: 200, json: { ok: true } });
+    expect(await api('GET', '/missing')).toEqual({ status: 404, json: null });
+    await api('POST', '/y', { a: 1 });
+    expect(seen[0]?.url).toBe('https://api.github.com/repos/o/r/x');
+    expect((seen[0]?.init.headers as Record<string, string> | undefined)?.authorization).toBe(
+      'Bearer ghs_secret',
+    );
+    expect(seen[0]?.init.body).toBeUndefined();
+    expect(seen[2]?.init.body).toBe('{"a":1}');
+    const garbled = script.githubApi({
+      token: 't',
+      repo: 'o/r',
+      fetchImpl: async () => new Response('<html>', { status: 502 }),
+    });
+    expect(await garbled('GET', '/z')).toEqual({ status: 502, json: null });
+    await expect(script.branchTip(garbled, 'main')).rejects.toThrow(
+      'GitHub answered 502 to reading the main branch',
+    );
+  });
+});
+
+describe('the steps, end to end with a fake GitHub', () => {
+  let dir: string;
+  let env: Record<string, string>;
+  const summary = () => readFileSync(env.GITHUB_STEP_SUMMARY as string, 'utf8');
+  const outputs = () =>
+    Object.fromEntries(
+      readFileSync(env.GITHUB_OUTPUT as string, 'utf8')
+        .trim()
+        .split('\n')
+        .map((l) => l.split('=') as [string, string]),
+    );
+
+  beforeEach(() => {
+    dir = mkdtempSync(join(tmpdir(), 'deploy-steps-'));
+    env = { GITHUB_STEP_SUMMARY: join(dir, 'summary.md'), GITHUB_OUTPUT: join(dir, 'out') };
+    writeFileSync(env.GITHUB_STEP_SUMMARY as string, '');
+    writeFileSync(env.GITHUB_OUTPUT as string, '');
+    vi.spyOn(console, 'log').mockImplementation(() => {});
+  });
+  afterEach(() => {
+    rmSync(dir, { recursive: true, force: true });
+    vi.restoreAllMocks();
+  });
+
+  test('dev’s gate, off: green, outputs go=false, and reads nothing from GitHub', async () => {
+    const gh = fakeGitHub({ branches: { main: A } });
+    const code = await script.main(['gate-dev'], { ...env, EVENT: 'push', REF: MAIN, SHA: A }, gh);
+    expect(code).toBe(0);
+    expect(outputs()).toEqual({ go: 'false', sha: '', website: 'false' });
+    expect(summary()).toContain('## Off: nothing deployed');
+    expect(gh.calls).toEqual([]);
+  });
+
+  test('dev’s gate, on: deploys main’s tip and passes the website switch on', async () => {
+    const gh = fakeGitHub({ branches: { main: A } });
+    const code = await script.main(
+      ['gate-dev'],
+      { ...env, SWITCH: 'on', WEBSITE: 'on', EVENT: 'push', REF: MAIN, SHA: A },
+      gh,
+    );
+    expect(code).toBe(0);
+    expect(outputs()).toEqual({ go: 'true', sha: A, website: 'true' });
+  });
+
+  test('production’s gate refuses red, and an API failure stops the step red', async () => {
+    const gh = fakeGitHub({ branches: { main: C }, checks: {} });
+    expect(await script.main(['gate-production'], { ...env, SWITCH: 'on', REF: MAIN }, gh)).toBe(1);
+    expect(outputs().go).toBe('false');
+    const broken: Api = async () => ({ status: 500, json: null });
+    expect(
+      await script.main(['gate-production'], { ...env, SWITCH: 'on', REF: MAIN }, { api: broken }),
+    ).toBe(1);
+    expect(summary()).toContain('## Stopped');
+  });
+
+  test('the backend step refuses a swapped key before it runs anything', async () => {
+    const code = await script.main(['backend', 'production'], {
+      ...env,
+      CONVEX_DEPLOY_KEY: DEV_KEY,
+      SHA: A,
+    });
+    expect(code).toBe(1);
+    expect(summary()).toContain('Refused before anything was pushed');
+    expect(summary()).not.toContain('eyJzZWNyZXQ');
+  });
+
+  /**
+   * The step's whole path with a stand-in `pnpm` first on the PATH: it records its arguments and
+   * whether it saw the key, prints what a failed push prints, and exits as told. What the log shows
+   * is what reached stdout and stderr.
+   */
+  const fakeCli = (exit: number) => {
+    const bin = join(dir, 'bin');
+    mkdirSync(bin);
+    const record = join(dir, 'args.json');
+    writeFileSync(
+      join(bin, 'pnpm'),
+      [
+        '#!/usr/bin/env node',
+        `require('node:fs').writeFileSync(${JSON.stringify(record)}, JSON.stringify({ args: process.argv.slice(2), cwd: process.cwd(), keyed: !!process.env.CONVEX_DEPLOY_KEY }));`,
+        `console.log('Deploying with ' + process.env.CONVEX_DEPLOY_KEY);`,
+        `console.error('Schema validation failed.');`,
+        `console.error('Document with ID "k1" in table "profiles" does not match the schema');`,
+        `console.error('Object: {email: "pat@example.com"}');`,
+        `process.exit(${exit});`,
+      ].join('\n'),
+    );
+    chmodSync(join(bin, 'pnpm'), 0o755);
+    return { path: `${bin}:${process.env.PATH}`, record };
+  };
+
+  test('the backend step runs the CLI with the key in its environment only, and filters its log', async () => {
+    const { path, record } = fakeCli(0);
+    const written: string[] = [];
+    vi.spyOn(process.stdout, 'write').mockImplementation((s) => {
+      written.push(String(s));
+      return true;
+    });
+    vi.spyOn(process.stderr, 'write').mockImplementation((s) => {
+      written.push(String(s));
+      return true;
+    });
+    const code = await script.main(['backend', 'production'], {
+      ...env,
+      PATH: path,
+      CONVEX_DEPLOY_KEY: PROD_KEY,
+      SHA: A,
+      LARGE_INDEX_OK: 'true',
+      GITHUB_RUN_ID: '42',
+      GITHUB_SERVER_URL: 'https://github.com',
+      GITHUB_REPOSITORY: 'o/r',
+    });
+    expect(code).toBe(0);
+    const ran = JSON.parse(readFileSync(record, 'utf8'));
+    expect(ran.args).toEqual([
+      'exec',
+      'convex',
+      'deploy',
+      '--message',
+      `${A} from GitHub Actions (https://github.com/o/r/actions/runs/42)`,
+      '--skip-large-indexes-check',
+    ]);
+    expect(realpathSync(ran.cwd)).toBe(realpathSync(resolve(REPO, 'packages/convex')));
+    expect(ran.keyed).toBe(true);
+    const log = written.join('');
+    expect(log).toContain('Deploying with ***');
+    expect(log).toContain('A document in table "profiles"');
+    expect(log).not.toContain('eyJzZWNyZXQ');
+    expect(log).not.toContain('pat@example.com');
+    expect(summary()).toContain('## Backend deployed');
+  });
+
+  test('a failed push says the website wasn’t moved, and the exit code passes through', async () => {
+    const { path } = fakeCli(3);
+    vi.spyOn(process.stdout, 'write').mockImplementation(() => true);
+    vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
+    const code = await script.main(['backend', 'dev'], {
+      ...env,
+      PATH: path,
+      CONVEX_DEPLOY_KEY: DEV_KEY,
+      SHA: A,
+    });
+    expect(code).toBe(3);
+    expect(summary()).toContain('## Backend deploy failed');
+    expect(summary()).toContain("the website wasn't moved");
+  });
+
+  test('the website step moves the branch, and a refusal says where the two sites stand', async () => {
+    const gh = fakeGitHub({ branches: { production: A }, ancestry: [[A, B]] });
+    expect(await script.main(['move-branch', 'production'], { ...env, SHA: B }, gh)).toBe(0);
+    expect(gh.branches.production).toBe(B);
+    const stuck = fakeGitHub({ branches: { production: C }, ancestry: [[B, C]] });
+    expect(await script.main(['move-branch', 'production'], { ...env, SHA: B }, stuck)).toBe(1);
+    const failed = fakeGitHub({
+      branches: { production: A },
+      ancestry: [[A, B]],
+      failWrites: true,
+    });
+    expect(await script.main(['move-branch', 'production'], { ...env, SHA: B }, failed)).toBe(1);
+    const text = summary();
+    expect(text).toContain('## Website not moved');
+    expect(text).toContain('the website still serves the previous commit');
+    expect(text).toContain('Re-run failed jobs');
+    expect(await script.main(['move-branch', 'staging'], { ...env, SHA: B }, gh)).toBe(1);
+    expect(await script.main(['nonsense'], env, gh)).toBe(1);
+  });
+});
