@@ -2823,12 +2823,17 @@ since the legal hold above comes after it.
     10.8, 20.8 and 15.7 s) and sends the token again, for good; Convex's `onChange` never fires, so
     `useConvexAuth` stays `isLoading: true`. The first build read that as `settling` and would have
     held the splash forever. So the read also counts the socket's drops since the attempt (or retry)
-    began, from the client's own connection state (`connectionCount` and up/down, never elapsed
-    time), and calls the fourth a refusal (`CONVEX_SILENT_DROPS_BEFORE_REFUSED` in core says why
-    four: about 8–9 s in on both recordings). Offline, or on one slow connection, the count stays at
-    0; *Try again* starts it over; the drop path takes no quiet retry, since the drops already were
-    the retries. A link that drops four times before its first answer may see the screen; it leaves
-    by itself the moment Convex confirms. A token Clerk can't give (none at all) is the other shape:
+    began, while Convex hasn't confirmed, from the client's own connection state (`connectionCount`
+    and up/down, never elapsed time), and calls the fourth a refusal
+    (`CONVEX_SILENT_DROPS_BEFORE_REFUSED` in core says why four: the first screen shows about 9–11 s
+    in). After a press of *Try again* one drop is enough (`CONVEX_SILENT_DROPS_AFTER_TRY_AGAIN`):
+    Convex's backoff isn't reset by a retry (about 8, 16, 16, 16 s), so four more would hold the
+    splash for about a minute, and the backend has already shown the pattern. The gate's quiet retry
+    keeps the count of four. A confirmation drops the count, so drops over a long healthy session
+    never add up to the screen. Offline, or on one slow connection, the count stays at 0; the drop
+    path takes no quiet retry, since the drops already were the retries. A link that drops four
+    times before its first answer may see the screen; it leaves by itself the moment Convex
+    confirms. A token Clerk can't give (none at all) is the other shape:
     Convex reports `false` at once and the socket then opens, so the "no" and its quiet retry apply.
   - *Why dev offered Create your account*, reproduced on a local backend: `profiles.current` is
     subscribed on the socket, which opens before the provider's `setAuth` has a token to send. The

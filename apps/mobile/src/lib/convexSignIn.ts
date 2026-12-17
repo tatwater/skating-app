@@ -19,17 +19,23 @@ import { isConfigured } from './env';
  *   still loading. That is the one input that makes Convex's provider drop what it last knew and start
  *   again from "loading", so a fresh sign-in or sign-up never reads, for a moment, as the previous
  *   sign-out's `false` (which is exactly what a refusal looks like), and a retry asks for a new token.
- * - **`retryConvexSignIn`** starts such a render: the failure screen's *Try again*, and the gate's one
- *   quiet retry. No reload: the app keeps its place.
+ * - **`retryConvexSignIn`** starts such a render for the failure screen's *Try again* (the gate's one
+ *   quiet retry starts the same render, without counting as a press). No reload: the app keeps its place.
  * - **`useConvexSignIn`** is the gate's read: Convex's answer, the socket (up or down, and how often
- *   it has dropped since this attempt began), and the quiet retry.
+ *   it has dropped since this attempt began, while Convex hasn't confirmed), whether this attempt is a
+ *   press of *Try again*, and the quiet retry.
  *
  * The web has the same three (`apps/web/src/lib/convexSignIn.ts`); only the Clerk and Sentry packages
  * differ, and the web's server render, which the socket read below is shaped for.
  */
 
 let attempt = 0;
+/** The attempt a *Try again* press started, or -1: a press, not the quiet retry, earns the short count. */
+let pressedAt = -1;
 const listeners = new Set<() => void>();
+const notify = () => {
+  for (const onChange of listeners) onChange();
+};
 const subscribeAttempt = (onChange: () => void) => {
   listeners.add(onChange);
   return () => {
@@ -37,11 +43,26 @@ const subscribeAttempt = (onChange: () => void) => {
   };
 };
 const readAttempt = () => attempt;
+const readPressed = () => pressedAt;
 
-/** Asks Convex for the sign-in again, with a fresh token from Clerk. */
+/** Asks Convex for the sign-in again, with a fresh token from Clerk: the failure screen's *Try again*. */
 export function retryConvexSignIn(): void {
   attempt += 1;
-  for (const onChange of listeners) onChange();
+  pressedAt = attempt;
+  notify();
+}
+
+/** The gate's quiet retry: the same new start, but not a press. */
+function retryQuietly(): void {
+  attempt += 1;
+  notify();
+}
+
+/** A confirmation or a sign-out: the next attempt is a first one again. */
+function forgetPress(): void {
+  if (pressedAt === -1) return;
+  pressedAt = -1;
+  notify();
 }
 
 type ClerkAuth = ReturnType<typeof useAuth>;
@@ -87,14 +108,17 @@ function useSocket(): SocketSnapshot {
 
 /**
  * The socket's drops since the attempt named `key` began: counted from where the socket stood when
- * the attempt started, so *Try again* (a new key) starts the count over. 0 while signed out, and on
- * the attempt's first render, before its starting point is set.
+ * the attempt started, so *Try again* (a new key) starts a new count. `key` is null while signed out
+ * and once Convex has confirmed, which drops the starting point: a session that stops confirming
+ * counts from then, never from drops it rode out while confirmed. 0 on an attempt's first render,
+ * before its starting point is set.
  */
 function useDropsSince(key: string | null, socket: SocketSnapshot): number {
   const [start, setStart] = useState<(SocketSnapshot & { key: string }) | null>(null);
   const started = start !== null && start.key === key;
   useEffect(() => {
-    if (key !== null && !started) setStart({ key, ...socket });
+    if (key === null) setStart(null);
+    else if (!started) setStart({ key, ...socket });
   }, [key, started, socket]);
   return started ? socketDropsSince(start, socket) : 0;
 }
@@ -106,18 +130,30 @@ export function useConvexSignIn(): ConvexSignIn {
   const { isLoading, isAuthenticated } = useConvexAuth();
   const socket = useSocket();
   const isConnected = socket.connected;
-  const drops = useDropsSince(useAttemptKey(auth), socket);
+  const attemptKey = useAttemptKey(auth);
+  const drops = useDropsSince(isAuthenticated ? null : attemptKey, socket);
+  const tries = useSyncExternalStore(subscribeAttempt, readAttempt, readAttempt);
+  const afterTryAgain = useSyncExternalStore(subscribeAttempt, readPressed, readPressed) === tries;
   const [retried, setRetried] = useState(false);
   const saidNo = isSignedIn === true && !isLoading && !isAuthenticated && isConnected;
   useEffect(() => {
     // A confirmation or a sign-out earns the next refusal its own quiet retry.
-    if (isAuthenticated || isSignedIn !== true) setRetried(false);
-    else if (saidNo && !retried) {
+    if (isAuthenticated || isSignedIn !== true) {
+      setRetried(false);
+      forgetPress();
+    } else if (saidNo && !retried) {
       setRetried(true);
-      retryConvexSignIn();
+      retryQuietly();
     }
   }, [isAuthenticated, isSignedIn, saidNo, retried]);
-  return readConvexSignIn({ isLoading, isAuthenticated, isConnected, retried, drops });
+  return readConvexSignIn({
+    isLoading,
+    isAuthenticated,
+    isConnected,
+    retried,
+    drops,
+    afterTryAgain,
+  });
 }
 
 /**

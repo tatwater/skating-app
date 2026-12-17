@@ -1,4 +1,5 @@
 import {
+  CONVEX_SILENT_DROPS_AFTER_TRY_AGAIN as AFTER_TRY_AGAIN,
   type ConvexSignIn,
   type EntryRoute,
   resolveEntryRoute,
@@ -25,7 +26,7 @@ type Auth = {
   isLoaded: boolean;
   isSignedIn: boolean | undefined;
   sessionId: string | null;
-  orgId: null;
+  orgId: string | null;
   orgRole: null;
   sessionClaims: null;
   getToken: () => Promise<string | null>;
@@ -327,6 +328,46 @@ function replayRefusal(drops: number) {
   }
 }
 
+/** A step of a recorded refusal: the socket opening or dropping, `at` seconds in. */
+type Step = readonly [at: number, kind: 'open' | 'drop'];
+
+/**
+ * Dev's recorded gaps, as the socket saw them. A sign-in on an open socket: dropped 0.2 s after the
+ * token, then reconnects after about 1.3, 1.7 and 5.4 s, each dropped 0.2 s after it opens.
+ */
+const DEV_FIRST_ATTEMPT: Step[] = [
+  [0.2, 'drop'],
+  [1.5, 'open'],
+  [1.7, 'drop'],
+  [3.4, 'open'],
+  [3.6, 'drop'],
+  [9.0, 'open'],
+  [9.2, 'drop'],
+  [20.0, 'open'],
+  [20.2, 'drop'],
+];
+
+/** After a press of Try again with the socket down: the backoff isn't reset, so 8, 16, 16, 16 s. */
+const DEV_AFTER_TRY_AGAIN: Step[] = [
+  [8.0, 'open'],
+  [8.2, 'drop'],
+  [24.0, 'open'],
+  [24.2, 'drop'],
+  [40.0, 'open'],
+  [40.2, 'drop'],
+  [56.0, 'open'],
+  [56.2, 'drop'],
+];
+
+/** Plays `steps` and says when the read first became `refused`, in the recording's seconds. */
+function replayTimeline(steps: Step[]): number | undefined {
+  for (const [at, kind] of steps) {
+    act(() => client.setConnected(kind === 'open'));
+    if (reads.at(-1)?.read === 'refused') return at;
+  }
+  return undefined;
+}
+
 describe('a refusal the server answers only by dropping the socket', () => {
   it('ends on the failure screen at the fourth drop, with no quiet retry doubling the wait', () => {
     const app = mount(useAuthForConvex);
@@ -387,18 +428,75 @@ describe('a refusal the server answers only by dropping the socket', () => {
     expect(reads.at(-1)?.read).toBe('refused');
   });
 
-  it('starts the count over on Try again', () => {
+  it('shows the screen about 9 s in on dev’s recorded gaps, and 8 s after a pressed Try again', () => {
+    const app = mount(useAuthForConvex);
+    app.clerk(signedIn('sess_1'));
+    expect(replayTimeline(DEV_FIRST_ATTEMPT)).toBe(9.2);
+    // Pressed while the socket waits on its backoff: one drop is enough, not four more (56 s).
+    const before = reads.length;
+    act(() => retryConvexSignIn());
+    expect(client.setAuths).toHaveLength(2);
+    expect(replayTimeline(DEV_AFTER_TRY_AGAIN)).toBe(8.2);
+    expect(since(before)).toContain('settling');
+  });
+
+  it('starts a new count on Try again, never reading the old one for a frame', () => {
     const app = mount(useAuthForConvex);
     app.clerk(signedIn('sess_1'));
     replayRefusal(SILENT);
     expect(reads.at(-1)?.read).toBe('refused');
+    act(() => client.setConnected(true));
+    const before = reads.length;
     act(() => retryConvexSignIn());
-    expect(reads.at(-1)?.read).toBe('settling');
+    // Every frame from the press until the next drop, the first one included, is "settling".
+    expect(since(before).length).toBeGreaterThan(0);
+    expect(since(before).every((r) => r === 'settling')).toBe(true);
+    expect(client.setAuths).toHaveLength(2);
+    replayRefusal(AFTER_TRY_AGAIN);
+    expect(reads.at(-1)?.read).toBe('refused');
+  });
+
+  it('gives the quiet retry the first attempt’s full count', () => {
+    const app = mount(useAuthForConvex);
+    app.clerk(signedIn('sess_1'));
+    act(() => client.answer(false));
     expect(client.setAuths).toHaveLength(2);
     replayRefusal(SILENT - 1);
     expect(reads.at(-1)?.read).toBe('settling');
     replayRefusal(1);
     expect(reads.at(-1)?.read).toBe('refused');
+  });
+
+  it('counts only while Convex hasn’t confirmed: drops in a healthy session never add up', () => {
+    const app = mount(useAuthForConvex);
+    app.clerk(signedIn('sess_1'));
+    act(() => client.answer(true));
+    replayRefusal(SILENT * 3);
+    act(() => client.setConnected(true));
+    expect(reads.at(-1)?.read).toBe('confirmed');
+    // Convex starts the session over (the token's inputs changed) and gets no answer: a new count.
+    const before = reads.length;
+    app.clerk({ ...signedIn('sess_1'), orgId: 'org_1' });
+    expect(client.setAuths).toHaveLength(2);
+    expect(since(before)).not.toContain('refused');
+    expect(reads.at(-1)?.read).toBe('settling');
+    replayRefusal(SILENT - 1);
+    expect(reads.at(-1)?.read).toBe('settling');
+    replayRefusal(1);
+    expect(reads.at(-1)?.read).toBe('refused');
+  });
+
+  it('forgets a press once Convex confirms, so a later silence gets the full count', () => {
+    const app = mount(useAuthForConvex);
+    app.clerk(signedIn('sess_1'));
+    replayRefusal(SILENT);
+    act(() => client.setConnected(true));
+    act(() => retryConvexSignIn());
+    act(() => client.answer(true));
+    expect(reads.at(-1)?.read).toBe('confirmed');
+    app.clerk({ ...signedIn('sess_1'), orgId: 'org_1' });
+    replayRefusal(AFTER_TRY_AGAIN);
+    expect(reads.at(-1)?.read).toBe('settling');
   });
 
   it('never shows Create your account for the anonymous null answered before the token, and ends on the screen', () => {

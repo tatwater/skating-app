@@ -1,6 +1,7 @@
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import {
+  CONVEX_SILENT_DROPS_AFTER_TRY_AGAIN as AFTER_TRY_AGAIN,
   type ConvexSignIn,
   type EntryProfile,
   type EntryRoute,
@@ -248,7 +249,8 @@ describe('readConvexSignIn', () => {
     isConnected = true,
     retried = true,
     drops = 0,
-  ) => readConvexSignIn({ isLoading, isAuthenticated, isConnected, retried, drops });
+    afterTryAgain = false,
+  ) => readConvexSignIn({ isLoading, isAuthenticated, isConnected, retried, drops, afterTryAgain });
 
   it('is confirmed whenever Convex says authenticated, refreshing or not', () => {
     expect(read(false, true)).toBe('confirmed');
@@ -270,6 +272,15 @@ describe('readConvexSignIn', () => {
     expect(read(true, false, false, false, SILENT + 3)).toBe('refused');
     // An answer ends it, however many drops came first.
     expect(read(false, true, true, false, SILENT + 3)).toBe('confirmed');
+  });
+
+  it('takes a single silent drop as a refusal after a pressed Try again', () => {
+    expect(AFTER_TRY_AGAIN).toBe(1);
+    expect(read(true, false, true, true, 0, true)).toBe('settling');
+    expect(read(true, false, true, true, AFTER_TRY_AGAIN, true)).toBe('refused');
+    // The first attempt and the quiet retry wait for the full count.
+    expect(read(true, false, true, true, AFTER_TRY_AGAIN, false)).toBe('settling');
+    expect(read(false, true, true, true, SILENT, true)).toBe('confirmed');
   });
 
   it('gives a first "no" its quiet retry before calling it refused', () => {
@@ -496,15 +507,18 @@ describe('the Convex sign-in, properties', () => {
         fc.boolean(),
         fc.boolean(),
         fc.nat(20),
-        (l, a, c, t, drops) => {
+        fc.boolean(),
+        (l, a, c, t, drops, pressed) => {
           const read = readConvexSignIn({
             isLoading: l,
             isAuthenticated: a,
             isConnected: c,
             retried: t,
             drops,
+            afterTryAgain: pressed,
           });
-          if (read === 'refused') return !a && (l ? drops >= SILENT : c && t);
+          const enough = pressed ? AFTER_TRY_AGAIN : SILENT;
+          if (read === 'refused') return !a && (l ? drops >= enough : c && t);
           if (read === 'confirmed') return a;
           return !a;
         },
@@ -515,7 +529,7 @@ describe('the Convex sign-in, properties', () => {
   it('never calls a socket that never opened, or opened once and stayed, refused while silent', () => {
     // Offline from the start, or a slow link with one connection: no drops, so the hold stays.
     fc.assert(
-      fc.property(fc.boolean(), fc.boolean(), (c, t) => {
+      fc.property(fc.boolean(), fc.boolean(), fc.boolean(), (c, t, pressed) => {
         const offline = socketDropsSince(
           { connected: false, opens: 0 },
           { connected: false, opens: 0 },
@@ -532,6 +546,7 @@ describe('the Convex sign-in, properties', () => {
               isConnected: c,
               retried: t,
               drops,
+              afterTryAgain: pressed,
             }) === 'settling',
         );
       }),
