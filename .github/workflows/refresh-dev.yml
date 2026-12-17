@@ -1,0 +1,140 @@
+name: Refresh dev
+
+# Dev takes production's copy of the refresh set (B07 §5): the corpus, its derived tables, weather,
+# the season and imagery. Started from the console's Refresh page on dev, never by hand: the page
+# writes the run's row and passes its id here, and each step records where it is on that row.
+#
+# - Off until the repository variable REFRESH_DEV is `on`: before that a press starts a run that
+#   changes nothing and ends green, and the page says the refresh never started.
+# - Held while the repository variable DEV_DEPLOY_HOLD is set (a campaign is running), like a dev
+#   deploy. A held run ends green and changes nothing.
+# - It shares dev deploys' lock (`deploy-dev`), so a refresh and a dev deploy never run at once.
+# - Production is read first, by a step holding production's view-only key and no other; dev is
+#   changed only once that read is whole. Every step that writes holds dev's deploy key, checked as
+#   dev's own before anything runs. No step holds both, and no job here can reach production's
+#   deploy key: it lives only in the `production` environment, which this workflow never names.
+# - The log and the run summary hold counts and table names only; the ZIP stays on the runner and is
+#   never uploaded.
+#
+# Everything a step does is in `.github/scripts/refresh.mjs`; `packages/guards`
+# `deployWorkflows.test.ts` holds this file's shape.
+
+on:
+  workflow_dispatch:
+    inputs:
+      run:
+        description: "The refresh's row on dev (the console's Refresh page fills this in)"
+        required: true
+        type: string
+
+permissions: {}
+
+# Dev's one lock: a refresh waits for a dev deploy and a dev deploy for a refresh.
+concurrency:
+  group: deploy-dev
+  cancel-in-progress: false
+
+jobs:
+  gate:
+    name: Check the switch, the hold and the run
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      go: ${{ steps.gate.outputs.go }}
+      sha: ${{ steps.gate.outputs.sha }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+
+      - name: Decide whether to refresh
+        id: gate
+        env:
+          REF: ${{ github.ref }}
+          SHA: ${{ github.sha }}
+          RUN: ${{ inputs.run }}
+          SWITCH: ${{ vars.REFRESH_DEV }}
+          HOLD: ${{ vars.DEV_DEPLOY_HOLD }}
+        run: node .github/scripts/refresh.mjs gate
+
+  refresh:
+    name: Refresh dev from production
+    needs: gate
+    if: ${{ needs.gate.outputs.go == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    environment: dev
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ needs.gate.outputs.sha }}
+          persist-credentials: false
+
+      - uses: ./.github/actions/setup
+        with:
+          fontawesome-token: ${{ secrets.FONTAWESOME_NPM_AUTH_TOKEN }}
+
+      - name: Pick up the run on dev
+        id: begin
+        env:
+          CONVEX_DEPLOY_KEY: ${{ secrets.CONVEX_DEPLOY_KEY }}
+          RUN: ${{ inputs.run }}
+        run: node .github/scripts/refresh.mjs begin
+
+      - name: Count dev before
+        if: ${{ steps.begin.outputs.go == 'true' }}
+        env:
+          CONVEX_DEPLOY_KEY: ${{ secrets.CONVEX_DEPLOY_KEY }}
+          RUN: ${{ inputs.run }}
+        run: node .github/scripts/refresh.mjs count
+
+      - name: Read production's refresh set
+        if: ${{ steps.begin.outputs.go == 'true' }}
+        env:
+          REFRESH_SOURCE_KEY: ${{ secrets.REFRESH_SOURCE_KEY }}
+          RUN: ${{ inputs.run }}
+        run: node .github/scripts/refresh.mjs read
+
+      - name: Clear the Inbox seed on dev
+        if: ${{ steps.begin.outputs.go == 'true' }}
+        env:
+          CONVEX_DEPLOY_KEY: ${{ secrets.CONVEX_DEPLOY_KEY }}
+          RUN: ${{ inputs.run }}
+        run: node .github/scripts/refresh.mjs clear
+
+      - name: Import into dev
+        if: ${{ steps.begin.outputs.go == 'true' }}
+        env:
+          CONVEX_DEPLOY_KEY: ${{ secrets.CONVEX_DEPLOY_KEY }}
+          RUN: ${{ inputs.run }}
+        run: node .github/scripts/refresh.mjs import
+
+      # A seed that doesn't file whole doesn't stop the rebuilds; the row records it.
+      - name: File the Inbox seed again
+        id: seed
+        if: ${{ steps.begin.outputs.go == 'true' }}
+        continue-on-error: true
+        env:
+          CONVEX_DEPLOY_KEY: ${{ secrets.CONVEX_DEPLOY_KEY }}
+          RUN: ${{ inputs.run }}
+        run: node .github/scripts/refresh.mjs seed
+
+      - name: Rebuild what a refresh leaves stale
+        if: ${{ steps.begin.outputs.go == 'true' }}
+        env:
+          CONVEX_DEPLOY_KEY: ${{ secrets.CONVEX_DEPLOY_KEY }}
+          RUN: ${{ inputs.run }}
+        run: node .github/scripts/refresh.mjs rebuild
+
+      - name: Close the run on dev
+        if: ${{ always() && steps.begin.outputs.go == 'true' }}
+        env:
+          CONVEX_DEPLOY_KEY: ${{ secrets.CONVEX_DEPLOY_KEY }}
+          RUN: ${{ inputs.run }}
+          JOB_STATUS: ${{ job.status }}
+          SEED: ${{ steps.seed.outputs.seed }}
+        run: node .github/scripts/refresh.mjs finish

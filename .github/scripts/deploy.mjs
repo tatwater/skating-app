@@ -5,9 +5,13 @@
  * - `gate-production` / `gate-dev` decide whether a run deploys, and which commit. They read only
  *   repository variables and GitHub's API, hold no key, and write the run summary that says what
  *   happened — off, held, superseded or refused — so a run that deploys nothing still says why.
- * - `backend <target>` checks that the deploy key is the target's own and that the external packages
+ * - `backend <target>` checks that the deploy key is the target's own, that nothing else could pick
+ *   the deployment (a chooser variable, a `.env` or `.env.local`), and that the external packages
  *   are linked, then runs `convex deploy`, passing its output through a filter: the repository is
  *   public, and so are its logs.
+ * - `confirm-answered <target>` is run by `convex deploy --cmd` after the CLI has asked the
+ *   deployment for its own address and before it pushes: it stops the deploy unless that address
+ *   is the target's.
  * - `move-branch <target>` moves the branch Vercel builds the website from (`production`, or dev's
  *   `dev`) to the commit the backend took — forward only, never back — so GitHub holds no Vercel
  *   token.
@@ -18,7 +22,7 @@
  */
 
 import { spawn } from 'node:child_process';
-import { appendFileSync } from 'node:fs';
+import { appendFileSync, existsSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
@@ -386,22 +390,84 @@ export function lineSplitter(onLine) {
 }
 
 /**
+ * **What else picks a deployment.** Besides its key, the Convex CLI takes its deployment from
+ * `CONVEX_DEPLOYMENT`, `CONVEX_DEPLOYMENT_TOKEN`, the self-hosted pair, and a `.env` or `.env.local`
+ * in the folder it runs from. A deploy or refresh job holds none of them; each is refused before
+ * anything is written.
+ */
+export const DEPLOYMENT_CHOOSERS = [
+  'CONVEX_DEPLOYMENT',
+  'CONVEX_DEPLOYMENT_TOKEN',
+  'CONVEX_SELF_HOSTED_URL',
+  'CONVEX_SELF_HOSTED_ADMIN_KEY',
+];
+
+/** The `.env` and `.env.local` present in the repository's root and `packages/convex`, by path. */
+export function envFilesFound(root = REPO_ROOT) {
+  return ['packages/convex', '.']
+    .flatMap((dir) => ['.env', '.env.local'].map((f) => (dir === '.' ? f : `${dir}/${f}`)))
+    .filter((f) => existsSync(join(root, f)));
+}
+
+/**
+ * Why the CLI could pick a deployment other than its key's, or `null`: a chooser variable set, or
+ * an env file present. Names only, never a value.
+ *
+ * @param {Record<string, string | undefined>} env
+ * @param {string[]} files
+ */
+export function chooserRefusal(env, files) {
+  const set = DEPLOYMENT_CHOOSERS.filter((name) => env[name]);
+  if (set.length > 0) {
+    return `${set.join(', ')} ${set.length === 1 ? 'is' : 'are'} set, so the CLI could pick a deployment other than the key's`;
+  }
+  if (files.length > 0) {
+    return `${files.join(', ')} ${files.length === 1 ? 'is' : 'are'} in the checkout, so the CLI could pick a deployment other than the key's`;
+  }
+  return null;
+}
+
+/** The host a target's deployment answers from: its name on Convex's cloud. */
+export function targetHost(target) {
+  const t = TARGETS[target];
+  return t ? `${t.key.split(':')[1]}.convex.cloud` : '';
+}
+
+/** The variable `convex deploy --cmd` fills with the address of the deployment that answered. */
+export const ANSWERED_URL = 'DEPLOY_ANSWERED_URL';
+
+/**
+ * **Which deployment answered**, run by `convex deploy --cmd` after the CLI has asked the deployment
+ * for its own address and before it pushes anything: the deploy stops unless that is the target's.
+ *
+ * @returns {{ ok: true } | { ok: false, why: string }}
+ */
+export function confirmAnswered(target, url) {
+  const expected = targetHost(target);
+  let host = '';
+  try {
+    host = new URL(url ?? '').host;
+  } catch {}
+  if (expected !== '' && host === expected) return { ok: true };
+  return {
+    ok: false,
+    why: `the deployment that answered is ${host === '' ? 'unnamed' : `\`${host}\``}, not ${target}'s \`${expected}\``,
+  };
+}
+
+/**
  * The checks before a push, in order, and the CLI's arguments. Pure, so the test can hold the
  * order: nothing reaches `convex deploy` until the key is the target's and the links are there.
  *
  * @returns {{ ok: true, args: string[] } | { ok: false, why: string }}
  */
-export function planBackend({ target, key, missing, convexDeployment, sha, runUrl, largeIndexOk }) {
+export function planBackend({ target, key, missing, env, envFiles, sha, runUrl, largeIndexOk }) {
   const t = TARGETS[target];
   if (!t) return { ok: false, why: `no target "${target}"` };
   const keyCheck = checkDeployKey(key, t.key);
   if (!keyCheck.ok) return { ok: false, why: keyCheck.why };
-  if (convexDeployment) {
-    return {
-      ok: false,
-      why: "CONVEX_DEPLOYMENT is set, so the CLI could pick a deployment other than the key's",
-    };
-  }
+  const chooser = chooserRefusal(env, envFiles);
+  if (chooser !== null) return { ok: false, why: chooser };
   if (missing.length > 0) {
     return {
       ok: false,
@@ -415,12 +481,17 @@ export function planBackend({ target, key, missing, convexDeployment, sha, runUr
     'deploy',
     '--message',
     `${sha} from GitHub Actions${runUrl ? ` (${runUrl})` : ''}`,
+    // Before the push: the CLI asks the deployment its address, and this stops it unless it's the target's.
+    '--cmd',
+    `node ${JSON.stringify(join(REPO_ROOT, '.github/scripts/deploy.mjs'))} confirm-answered ${target}`,
+    '--cmd-url-env-var-name',
+    ANSWERED_URL,
   ];
   if (largeIndexOk) args.push('--skip-large-indexes-check');
   return { ok: true, args };
 }
 
-async function runBackend(target, env, summary) {
+async function runBackend(target, env, summary, envFiles = envFilesFound) {
   const t = TARGETS[target];
   const convexRoot = join(REPO_ROOT, 'packages/convex');
   const { missingExternalPackages } = await import(
@@ -433,7 +504,8 @@ async function runBackend(target, env, summary) {
     target,
     key: env.CONVEX_DEPLOY_KEY,
     missing: missingExternalPackages(convexRoot),
-    convexDeployment: env.CONVEX_DEPLOYMENT,
+    env,
+    envFiles: envFiles(),
     sha: env.SHA,
     runUrl,
     largeIndexOk: env.LARGE_INDEX_OK === 'true',
@@ -556,7 +628,7 @@ function setOutputs(env, outputs) {
  *
  * @param {string[]} argv
  * @param {Record<string, string | undefined>} env
- * @param {{ api?: ReturnType<typeof githubApi> }} [deps]
+ * @param {{ api?: ReturnType<typeof githubApi>, envFiles?: () => string[] }} [deps]
  */
 export async function main(argv, env, deps = {}) {
   const [command, target] = argv;
@@ -599,7 +671,16 @@ export async function main(argv, env, deps = {}) {
           }),
         );
       case 'backend':
-        return await runBackend(target ?? '', env, summary);
+        return await runBackend(target ?? '', env, summary, deps.envFiles);
+      case 'confirm-answered': {
+        const answered = confirmAnswered(target ?? '', env[ANSWERED_URL]);
+        if (answered.ok) {
+          console.log(`The deployment that answered is ${target}'s; pushing.`);
+          return 0;
+        }
+        summary('## Backend not deployed', `Refused before anything was pushed: ${answered.why}.`);
+        return 1;
+      }
       case 'move-branch': {
         const t = TARGETS[target ?? ''];
         if (!t || !FULL_SHA.test(env.SHA ?? '')) {

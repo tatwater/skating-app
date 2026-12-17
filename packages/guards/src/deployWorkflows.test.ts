@@ -19,6 +19,10 @@
  * - **No injection**: no `${{ … }}` inside a deploy workflow's scripts — inputs and variables reach
  *   the script through `env`.
  * - **A fresh install that runs `postinstall`** before the backend deploys, by the setup action.
+ * - **The refresh can't write production, or leak** (B07 §5): `refresh-dev.yml` runs only by hand,
+ *   only its one job enters an environment (`dev`); dev's deploy key reaches only that job's step
+ *   envs, production's read key exactly one step, never beside a deploy key; it shares dev's lock;
+ *   and nothing it makes is uploaded.
  *
  * A lint over the files' YAML, not a run of GitHub Actions. The script the steps run is held by
  * `deployScript.test.ts`.
@@ -65,6 +69,11 @@ const TEXT = Object.fromEntries(files.map((f) => [f, readFileSync(join(WORKFLOWS
 const PARSED = Object.fromEntries(files.map((f) => [f, parse(TEXT[f] as string) as Workflow]));
 const wf = (f: string) => PARSED[f] as Workflow;
 
+/** The refresh of dev from production (B07 §5). */
+const REFRESH = 'refresh-dev.yml';
+/** The refresh's steps that act on dev, each holding dev's deploy key (`refresh.mjs`). */
+const REFRESH_DEV_STEPS = ['begin', 'count', 'clear', 'import', 'seed', 'rebuild', 'finish'];
+
 /** The two deploy workflows, by the target each deploys. */
 const DEPLOYS = { 'deploy-production.yml': 'production', 'deploy-dev.yml': 'dev' } as const;
 type DeployFile = keyof typeof DEPLOYS;
@@ -76,9 +85,9 @@ const needsOf = (j: Job): string[] => (typeof j.needs === 'string' ? [j.needs] :
 const envName = (j: Job) =>
   typeof j.environment === 'string' ? j.environment : j.environment?.name;
 
-test('the workflows parsed, the two deploy workflows among them', () => {
-  expect(files.length).toBeGreaterThanOrEqual(3);
-  for (const f of DEPLOY_FILES) expect(files, f).toContain(f);
+test('the workflows parsed, the two deploy workflows and the refresh among them', () => {
+  expect(files.length).toBeGreaterThanOrEqual(4);
+  for (const f of [...DEPLOY_FILES, REFRESH]) expect(files, f).toContain(f);
   for (const f of files) expect(Object.keys(wf(f).jobs ?? {}).length, f).toBeGreaterThan(0);
 });
 
@@ -178,8 +187,13 @@ describe('no deploy key is reachable from a pull request', () => {
     expect(triggers(wf('deploy-dev.yml')).sort()).toEqual(['push', 'workflow_dispatch']);
   });
 
-  test('the deploy key is named only in a deploy workflow’s backend step, inside an environment', () => {
+  test('the refresh runs only by hand', () => {
+    expect(triggers(wf(REFRESH))).toEqual(['workflow_dispatch']);
+  });
+
+  test('the deploy key is named only in a deploy workflow’s backend step, or a dev step of the refresh, inside an environment', () => {
     let named = 0;
+    let refreshNamed = 0;
     for (const f of files) {
       const text = TEXT[f] as string;
       // Secrets handed on wholesale would carry the key anywhere.
@@ -198,17 +212,52 @@ describe('no deploy key is reachable from a pull request', () => {
           );
           expect(anywhere, `${f}: ${id}: the key outside a step's env`).toBe(false);
           if (!inEnv) continue;
+          if (f === REFRESH) {
+            // Dev's key, in the refresh's one job, in dev's environment, for a step that acts on dev.
+            refreshNamed++;
+            expect(id, f).toBe('refresh');
+            expect(envName(job), f).toBe('dev');
+            const step_ = /^node \.github\/scripts\/refresh\.mjs ([a-z]+)$/.exec(step.run ?? '');
+            expect(REFRESH_DEV_STEPS, `${f}: ${step.name}`).toContain(step_?.[1]);
+            continue;
+          }
           named++;
           expect(DEPLOY_FILES as string[], `${f} names the deploy key`).toContain(f);
           expect(id, f).toBe('backend');
           expect(envName(job), f).toBe(DEPLOYS[f as DeployFile]);
         }
       }
-      // And the text agrees with the parse: one mention, the step's.
+      // And the text agrees with the parse: one mention per deploy workflow, the step's; one per
+      // dev step in the refresh.
       const mentions = text.match(/secrets\.CONVEX_DEPLOY_KEY/g)?.length ?? 0;
-      expect(mentions, f).toBe(f in DEPLOYS ? 1 : 0);
+      expect(mentions, f).toBe(f in DEPLOYS ? 1 : f === REFRESH ? REFRESH_DEV_STEPS.length : 0);
     }
     expect(named).toBe(2);
+    expect(refreshNamed).toBe(REFRESH_DEV_STEPS.length);
+  });
+
+  test('production’s read key reaches one step of the refresh, which holds no deploy key', () => {
+    let holders = 0;
+    for (const f of files) {
+      const text = TEXT[f] as string;
+      const mentions = text.match(/secrets\.REFRESH_SOURCE_KEY/g)?.length ?? 0;
+      expect(mentions, f).toBe(f === REFRESH ? 1 : 0);
+      if (f !== REFRESH) expect(text, f).not.toContain('REFRESH_SOURCE_KEY');
+      for (const [id, job] of Object.entries(wf(f).jobs)) {
+        for (const step of job.steps ?? []) {
+          const env = step.env ?? {};
+          if (!('REFRESH_SOURCE_KEY' in env)) continue;
+          holders++;
+          expect(id).toBe('refresh');
+          // biome-ignore lint/suspicious/noTemplateCurlyInString: a GitHub Actions expression, not a template
+          expect(env.REFRESH_SOURCE_KEY).toBe('${{ secrets.REFRESH_SOURCE_KEY }}');
+          expect(step.run).toBe('node .github/scripts/refresh.mjs read');
+          // Its only secret, and no deploy key or deployment beside it.
+          expect(Object.keys(env).sort()).toEqual(['REFRESH_SOURCE_KEY', 'RUN']);
+        }
+      }
+    }
+    expect(holders).toBe(1);
   });
 
   test('only the backend jobs enter an environment, each its own', () => {
@@ -219,7 +268,11 @@ describe('no deploy key is reachable from a pull request', () => {
       }
     }
     expect(entered.sort()).toEqual(
-      ['deploy-dev.yml:backend:dev', 'deploy-production.yml:backend:production'].sort(),
+      [
+        'deploy-dev.yml:backend:dev',
+        'deploy-production.yml:backend:production',
+        'refresh-dev.yml:refresh:dev',
+      ].sort(),
     );
   });
 
@@ -310,10 +363,82 @@ describe.each(DEPLOY_FILES)('%s: backend before website, one at a time', (f) => 
   });
 });
 
-test('the two deploy workflows never share a concurrency group, nor one with CI', () => {
-  const groups = files.map((f) => {
+test('the two deploy workflows never share a concurrency group, nor one with CI; the refresh shares dev’s', () => {
+  const groupOf = (f: string) => {
     const c = wf(f).concurrency;
     return typeof c === 'string' ? c : (c?.group ?? '');
-  });
+  };
+  const groups = files.filter((f) => f !== REFRESH).map(groupOf);
   expect(new Set(groups).size).toBe(groups.length);
+  expect(groupOf(REFRESH)).toBe(groupOf('deploy-dev.yml'));
+  const c = wf(REFRESH).concurrency as { 'cancel-in-progress'?: unknown };
+  expect(c['cancel-in-progress']).toBe(false);
+});
+
+describe('refresh-dev.yml: the gate, then dev, read before written', () => {
+  const w = wf(REFRESH);
+  const job = w.jobs.refresh as Job;
+  const steps = job.steps ?? [];
+  const runs = steps.flatMap((s) => (s.run === undefined ? [] : [s.run]));
+
+  test('two jobs: the gate, and the refresh only on its word', () => {
+    expect(Object.keys(w.jobs)).toEqual(['gate', 'refresh']);
+    expect(needsOf(job)).toEqual(['gate']);
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: a GitHub Actions expression, not a template
+    expect(job.if).toBe("${{ needs.gate.outputs.go == 'true' }}");
+    expect(w.jobs.gate?.steps?.at(-1)?.run).toBe('node .github/scripts/refresh.mjs gate');
+    expect(JSON.stringify(w.jobs.gate)).not.toContain('secrets.');
+    expect((job as { 'timeout-minutes'?: number })['timeout-minutes']).toBe(90);
+  });
+
+  test('its steps, in order: production read before dev is cleared or written', () => {
+    expect(runs).toEqual(
+      ['begin', 'count', 'read', 'clear', 'import', 'seed', 'rebuild', 'finish'].map(
+        (s) => `node .github/scripts/refresh.mjs ${s}`,
+      ),
+    );
+    const at = (s: string) => runs.indexOf(`node .github/scripts/refresh.mjs ${s}`);
+    expect(at('read')).toBeLessThan(at('clear'));
+    expect(at('read')).toBeLessThan(at('import'));
+  });
+
+  test('each step after begin runs only on its word; the close runs on every ending, but only after begin', () => {
+    for (const step of steps.slice(3)) {
+      // biome-ignore lint/suspicious/noTemplateCurlyInString: a GitHub Actions expression, not a template
+      const always = "${{ always() && steps.begin.outputs.go == 'true' }}";
+      // biome-ignore lint/suspicious/noTemplateCurlyInString: a GitHub Actions expression, not a template
+      const onGo = "${{ steps.begin.outputs.go == 'true' }}";
+      const want = step.run === 'node .github/scripts/refresh.mjs finish' ? always : onGo;
+      expect((step as { if?: string }).if, step.name).toBe(want);
+    }
+    // Only the seed may fail without stopping the rebuilds.
+    const lenient = steps.filter(
+      (s) => (s as { 'continue-on-error'?: boolean })['continue-on-error'],
+    );
+    expect(lenient.map((s) => s.run)).toEqual(['node .github/scripts/refresh.mjs seed']);
+  });
+
+  test('the checkout is the gate’s commit with no token kept; the install before any step', () => {
+    expect(steps[0]?.with).toEqual({
+      // biome-ignore lint/suspicious/noTemplateCurlyInString: a GitHub Actions expression, not a template
+      ref: '${{ needs.gate.outputs.sha }}',
+      'persist-credentials': false,
+    });
+    expect(steps[1]?.uses).toBe('./.github/actions/setup');
+  });
+
+  test('nothing it makes leaves the runner: no artifact, no cache, no upload', () => {
+    expect(TEXT[REFRESH]).not.toMatch(/upload-artifact|actions\/cache|gh release|curl /);
+  });
+
+  test('no expression inside a script, and every checkout leaves no credentials behind', () => {
+    for (const [id, j] of Object.entries(w.jobs)) {
+      for (const step of j.steps ?? []) {
+        expect(step.run ?? '', `${id}`).not.toContain('${{');
+        if ((step.uses ?? '').startsWith('actions/checkout@')) {
+          expect(step.with?.['persist-credentials'], id).toBe(false);
+        }
+      }
+    }
+  });
 });

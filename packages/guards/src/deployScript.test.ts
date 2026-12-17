@@ -73,16 +73,25 @@ const script = (await import(resolve(REPO, '.github/scripts/deploy.mjs'))) as {
     target: string;
     key?: string;
     missing: string[];
-    convexDeployment?: string;
+    env: Record<string, string | undefined>;
+    envFiles: string[];
     sha?: string;
     runUrl?: string;
     largeIndexOk?: boolean;
   }) => { ok: true; args: string[] } | { ok: false; why: string };
+  chooserRefusal: (env: Record<string, string | undefined>, files: string[]) => string | null;
+  envFilesFound: (root?: string) => string[];
+  targetHost: (target: string) => string;
+  confirmAnswered: (
+    target: string,
+    url: string | undefined,
+  ) => { ok: true } | { ok: false; why: string };
+  ANSWERED_URL: string;
   moveBranch: (api: Api, branch: string, sha: string) => Promise<{ ok: boolean; lines: string[] }>;
   main: (
     argv: string[],
     env: Record<string, string | undefined>,
-    deps?: { api?: Api },
+    deps?: { api?: Api; envFiles?: () => string[] },
   ) => Promise<number>;
 };
 
@@ -357,13 +366,27 @@ describe('the deploy key', () => {
       target: 'production',
       key: PROD_KEY,
       missing: [],
+      env: {},
+      envFiles: [],
       sha: A,
       runUrl: 'https://x/1',
     };
     const plan = script.planBackend(base);
-    expect(plan).toEqual({
+    expect(plan).toMatchObject({
       ok: true,
-      args: ['exec', 'convex', 'deploy', '--message', `${A} from GitHub Actions (https://x/1)`],
+      args: [
+        'exec',
+        'convex',
+        'deploy',
+        '--message',
+        `${A} from GitHub Actions (https://x/1)`,
+        '--cmd',
+        expect.stringMatching(
+          /^node ".*\/\.github\/scripts\/deploy\.mjs" confirm-answered production$/,
+        ),
+        '--cmd-url-env-var-name',
+        script.ANSWERED_URL,
+      ],
     });
     expect(script.planBackend({ ...base, largeIndexOk: true })).toMatchObject({
       ok: true,
@@ -374,7 +397,10 @@ describe('the deploy key', () => {
       { ...base, target: 'dev' },
       { ...base, target: 'staging' },
       { ...base, missing: ['@resvg/resvg-wasm'] },
-      { ...base, convexDeployment: 'dev:agile-bee-397' },
+      { ...base, env: { CONVEX_DEPLOYMENT: 'dev:agile-bee-397' } },
+      { ...base, env: { CONVEX_DEPLOYMENT_TOKEN: 'x' } },
+      { ...base, env: { CONVEX_SELF_HOSTED_URL: 'http://127.0.0.1:3210' } },
+      { ...base, envFiles: ['packages/convex/.env.local'] },
       { ...base, sha: 'abc' },
     ];
     for (const input of refusals) {
@@ -384,6 +410,82 @@ describe('the deploy key', () => {
     }
     // No argument ever carries the key: it reaches the CLI by its environment only.
     if (plan.ok) expect(plan.args.join(' ')).not.toContain('eyJ');
+  });
+});
+
+describe('nothing but the key picks the deployment', () => {
+  test('a chooser variable or an env file is refused by name, never by value', () => {
+    expect(script.chooserRefusal({}, [])).toBeNull();
+    expect(script.chooserRefusal({ CONVEX_DEPLOYMENT: '' }, [])).toBeNull();
+    const token = script.chooserRefusal({ CONVEX_DEPLOYMENT_TOKEN: 'secret-value' }, []);
+    expect(token).toContain('CONVEX_DEPLOYMENT_TOKEN is set');
+    expect(token).not.toContain('secret-value');
+    expect(
+      script.chooserRefusal({ CONVEX_DEPLOYMENT: 'a', CONVEX_SELF_HOSTED_ADMIN_KEY: 'b' }, []),
+    ).toContain('CONVEX_DEPLOYMENT, CONVEX_SELF_HOSTED_ADMIN_KEY are set');
+    expect(script.chooserRefusal({}, ['.env', 'packages/convex/.env.local'])).toContain(
+      '.env, packages/convex/.env.local are in the checkout',
+    );
+  });
+
+  test('the env files are looked for in the root and where the CLI runs, and nowhere else', () => {
+    const root = mkdtempSync(join(tmpdir(), 'choosers-'));
+    try {
+      expect(script.envFilesFound(root)).toEqual([]);
+      mkdirSync(join(root, 'packages/convex'), { recursive: true });
+      writeFileSync(join(root, 'packages/convex/.env.local'), '');
+      writeFileSync(join(root, '.env'), '');
+      mkdirSync(join(root, 'apps/web'), { recursive: true });
+      writeFileSync(join(root, 'apps/web/.env.local'), '');
+      expect(script.envFilesFound(root)).toEqual(['packages/convex/.env.local', '.env']);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+});
+
+describe('which deployment answered', () => {
+  test('the push goes on only when the deployment that answered is the target’s', () => {
+    expect(script.targetHost('production')).toBe('diligent-guanaco-965.convex.cloud');
+    expect(script.targetHost('dev')).toBe('agile-bee-397.convex.cloud');
+    expect(script.targetHost('staging')).toBe('');
+    expect(script.confirmAnswered('dev', 'https://agile-bee-397.convex.cloud')).toEqual({
+      ok: true,
+    });
+    for (const [target, url] of [
+      ['production', 'https://agile-bee-397.convex.cloud'],
+      ['dev', 'https://diligent-guanaco-965.convex.cloud'],
+      ['dev', 'https://agile-bee-397.convex.cloud.example.com'],
+      ['dev', undefined],
+      ['dev', 'not a url'],
+      ['staging', 'https://agile-bee-397.convex.cloud'],
+    ] as const) {
+      expect(script.confirmAnswered(target, url).ok, `${target} ${url}`).toBe(false);
+    }
+  });
+
+  test('the step `convex deploy --cmd` runs: green for the target, red and said otherwise', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'answered-'));
+    const file = join(dir, 'summary.md');
+    try {
+      const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+      expect(
+        await script.main(['confirm-answered', 'dev'], {
+          [script.ANSWERED_URL]: 'https://agile-bee-397.convex.cloud',
+          GITHUB_STEP_SUMMARY: file,
+        }),
+      ).toBe(0);
+      log.mockRestore();
+      expect(
+        await script.main(['confirm-answered', 'dev'], {
+          [script.ANSWERED_URL]: 'https://diligent-guanaco-965.convex.cloud',
+          GITHUB_STEP_SUMMARY: file,
+        }),
+      ).toBe(1);
+      expect(readFileSync(file, 'utf8')).toContain('Refused before anything was pushed');
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
 
@@ -630,16 +732,20 @@ describe('the steps, end to end with a fake GitHub', () => {
       written.push(String(s));
       return true;
     });
-    const code = await script.main(['backend', 'production'], {
-      ...env,
-      PATH: path,
-      CONVEX_DEPLOY_KEY: PROD_KEY,
-      SHA: A,
-      LARGE_INDEX_OK: 'true',
-      GITHUB_RUN_ID: '42',
-      GITHUB_SERVER_URL: 'https://github.com',
-      GITHUB_REPOSITORY: 'o/r',
-    });
+    const code = await script.main(
+      ['backend', 'production'],
+      {
+        ...env,
+        PATH: path,
+        CONVEX_DEPLOY_KEY: PROD_KEY,
+        SHA: A,
+        LARGE_INDEX_OK: 'true',
+        GITHUB_RUN_ID: '42',
+        GITHUB_SERVER_URL: 'https://github.com',
+        GITHUB_REPOSITORY: 'o/r',
+      },
+      { envFiles: () => [] },
+    );
     expect(code).toBe(0);
     const ran = JSON.parse(readFileSync(record, 'utf8'));
     expect(ran.args).toEqual([
@@ -648,6 +754,10 @@ describe('the steps, end to end with a fake GitHub', () => {
       'deploy',
       '--message',
       `${A} from GitHub Actions (https://github.com/o/r/actions/runs/42)`,
+      '--cmd',
+      `node ${JSON.stringify(join(REPO, '.github/scripts/deploy.mjs'))} confirm-answered production`,
+      '--cmd-url-env-var-name',
+      'DEPLOY_ANSWERED_URL',
       '--skip-large-indexes-check',
     ]);
     expect(realpathSync(ran.cwd)).toBe(realpathSync(resolve(REPO, 'packages/convex')));
@@ -664,15 +774,33 @@ describe('the steps, end to end with a fake GitHub', () => {
     const { path } = fakeCli(3);
     vi.spyOn(process.stdout, 'write').mockImplementation(() => true);
     vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
-    const code = await script.main(['backend', 'dev'], {
-      ...env,
-      PATH: path,
-      CONVEX_DEPLOY_KEY: DEV_KEY,
-      SHA: A,
-    });
+    const code = await script.main(
+      ['backend', 'dev'],
+      { ...env, PATH: path, CONVEX_DEPLOY_KEY: DEV_KEY, SHA: A },
+      { envFiles: () => [] },
+    );
     expect(code).toBe(3);
     expect(summary()).toContain('## Backend deploy failed');
     expect(summary()).toContain("the website wasn't moved");
+  });
+
+  test('a token or an env file that could pick the deployment stops the push before the CLI runs', async () => {
+    const { path, record } = fakeCli(0);
+    const inputs: [Record<string, string>, string[]][] = [
+      [{ CONVEX_DEPLOYMENT_TOKEN: 'token-value' }, []],
+      [{}, ['packages/convex/.env.local']],
+    ];
+    for (const [extra, files] of inputs) {
+      const code = await script.main(
+        ['backend', 'dev'],
+        { ...env, PATH: path, CONVEX_DEPLOY_KEY: DEV_KEY, SHA: A, ...extra },
+        { envFiles: () => files },
+      );
+      expect(code).toBe(1);
+      expect(() => readFileSync(record)).toThrow();
+      expect(summary()).toContain('could pick a deployment other than the key');
+      expect(summary()).not.toContain('token-value');
+    }
   });
 
   test('the website step moves the branch, and a refusal says where the two sites stand', async () => {
