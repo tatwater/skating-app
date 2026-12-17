@@ -24,6 +24,7 @@ import { classifyFlushError, PermanentFlushError } from './draftQueue';
 import type { LatLng } from './geometry';
 import { type HazardShape, isValidHazardShape } from './hazardGeometry';
 import type { HazardVerdict } from './hazardLifecycle';
+import { limitRefusalIn, photosLeftOutWords } from './rateLimits';
 import type { HazardType } from './types';
 
 /**
@@ -224,6 +225,8 @@ export function createQueuedConfirmation(args: {
 export interface HazardFlushEffects {
   resolveBody(coord: LatLng): Promise<string | null>;
   uploadPhoto(localUri: string): Promise<string>;
+  /** Free a file uploaded for a photo a limit left off the hazard (B07-2); best-effort. */
+  removeBlob?(storageId: string): Promise<void>;
   createPhotoRow(input: {
     storageId: string;
     thumbStorageId: string;
@@ -255,7 +258,13 @@ export interface HazardFlushEffects {
 }
 
 export type HazardFlushResult =
-  | { ok: true; item: HazardQueueItem; hazardId?: string }
+  | {
+      ok: true;
+      item: HazardQueueItem;
+      hazardId?: string;
+      /** Something the person should hear though the hazard is up: photos a limit left off (B07-2). */
+      notice?: string;
+    }
   | { ok: false; item: HazardQueueItem; kind: FlushErrorKind; message: string };
 
 function replacePhoto(photos: readonly DraftPhoto[], updated: DraftPhoto): DraftPhoto[] {
@@ -319,31 +328,44 @@ export async function flushHazardItem(
     }
 
     // 3. Photos, checkpointing each id the instant it lands so a partial failure keeps what uploaded.
+    //    **A photo limit never holds the hazard** (B07-2, D3): from the first photo a limit refuses,
+    //    the rest are left off and the hazard goes now. A hazard takes no photos once posted, so
+    //    those don't wait for it; the person is told how many (the result's `notice`).
     const photoIds: string[] = [];
+    const leftOff: DraftPhoto[] = [];
     for (const original of h.photos) {
       let p = original;
+      if (p.photoId === undefined && leftOff.length > 0) {
+        leftOff.push(p);
+        continue;
+      }
       if (p.photoId === undefined) {
-        let fullStorageId = p.fullStorageId;
-        if (fullStorageId === undefined) {
-          fullStorageId = await effects.uploadPhoto(p.fullUri);
-          p = { ...p, fullStorageId };
+        try {
+          let fullStorageId = p.fullStorageId;
+          if (fullStorageId === undefined) {
+            fullStorageId = await effects.uploadPhoto(p.fullUri);
+            p = { ...p, fullStorageId };
+            await save({ photos: replacePhoto((current as QueuedHazard).photos, p) });
+          }
+          let thumbStorageId = p.thumbStorageId;
+          if (thumbStorageId === undefined) {
+            thumbStorageId = await effects.uploadPhoto(p.thumbUri);
+            p = { ...p, thumbStorageId };
+            await save({ photos: replacePhoto((current as QueuedHazard).photos, p) });
+          }
+          const photoId = await effects.createPhotoRow({
+            storageId: fullStorageId,
+            thumbStorageId,
+            placeOnMap: p.placeOnMap,
+            ...(p.coord ? { coord: p.coord } : {}),
+          });
+          p = { ...p, photoId };
           await save({ photos: replacePhoto((current as QueuedHazard).photos, p) });
+          photoIds.push(photoId);
+        } catch (error) {
+          if (limitRefusalIn(error) === null) throw error;
+          leftOff.push(p);
         }
-        let thumbStorageId = p.thumbStorageId;
-        if (thumbStorageId === undefined) {
-          thumbStorageId = await effects.uploadPhoto(p.thumbUri);
-          p = { ...p, thumbStorageId };
-          await save({ photos: replacePhoto((current as QueuedHazard).photos, p) });
-        }
-        const photoId = await effects.createPhotoRow({
-          storageId: fullStorageId,
-          thumbStorageId,
-          placeOnMap: p.placeOnMap,
-          ...(p.coord ? { coord: p.coord } : {}),
-        });
-        p = { ...p, photoId };
-        await save({ photos: replacePhoto((current as QueuedHazard).photos, p) });
-        photoIds.push(photoId);
       } else {
         photoIds.push(p.photoId);
       }
@@ -367,7 +389,18 @@ export async function flushHazardItem(
     // The server id is checkpointed on the row: a hazard's row outlives its flush while a draft
     // bundles it (a confirmation returned above — it carries the id it voted on already).
     await save({ status: 'done', hazardId });
-    return { ok: true, item: current, hazardId };
+    // The halves of a left-off photo that landed belong to nothing now.
+    for (const p of leftOff) {
+      for (const id of [p.fullStorageId, p.thumbStorageId]) {
+        if (id !== undefined) await effects.removeBlob?.(id).catch(() => {});
+      }
+    }
+    return {
+      ok: true,
+      item: current,
+      hazardId,
+      ...(leftOff.length > 0 ? { notice: photosLeftOutWords('hazard', leftOff.length) } : {}),
+    };
   } catch (error) {
     const kind = classifyFlushError(error);
     const message = error instanceof Error ? error.message : String(error);

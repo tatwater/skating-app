@@ -1131,3 +1131,139 @@ describe('the Post’s own photos (A10-7, step 8)', () => {
     expect(result.ok).toBe(true);
   });
 });
+
+// ── B07-2: the limits ──────────────────────────────────────────────────────────────────────────
+
+import fc from 'fast-check';
+import { postFilesHazard } from './draftQueue';
+import type { ReportInput } from './report';
+
+const HOUR_MS = 3_600_000;
+
+/** A limit's refusal as the client receives it: a `ConvexError` whose data is the refusal. */
+function limitError(action: 'report' | 'photoUpload' = 'report'): Error {
+  return Object.assign(new Error('rate_limited'), {
+    name: 'ConvexError',
+    data: limitRefusal(action, NOW + HOUR_MS, NOW),
+  });
+}
+
+describe('flushPost — a limit’s refusal (B07-2)', () => {
+  it('a create the report limit refused goes back to `pending`: not sent, editable, its rules asked again', async () => {
+    const { effects } = makeEffects({
+      createPost: async () => {
+        throw limitError();
+      },
+    });
+    const res = await flushPost(draftWith({}, { photos: [photo('p1')] }), effects, NOW);
+    expect(res).toMatchObject({ ok: false, kind: 'transient', refusal: { limit: 'report' } });
+    expect(res.draft.status).toBe('pending');
+    expect(postCreateSent(res.draft)).toBe(false);
+    expect(isFlushable(res.draft)).toBe(true);
+    // The photos that landed stay checkpointed for the retry.
+    expect(res.draft.reports[0]?.photos[0]?.photoId).toBeDefined();
+    // Past the week, the retry is refused as stale rather than posted: no Post was ever written.
+    const late = makeEffects();
+    const again = await flushPost(res.draft, late.effects, NOW + 8 * 24 * HOUR_MS);
+    expect(again).toMatchObject({ ok: false, kind: 'permanent' });
+    expect(late.calls.posts).toEqual([]);
+  });
+
+  it('a draft found in `creating` and then refused by the limit was never written: back to `pending`', async () => {
+    const { effects } = makeEffects({
+      createPost: async () => {
+        throw limitError();
+      },
+    });
+    const res = await flushPost(draftWith({ status: 'creating' }), effects, NOW);
+    expect(res.draft.status).toBe('pending');
+    expect(postCreateSent(res.draft)).toBe(false);
+  });
+
+  it('a photo limit holds a plain post in the queue, sending nothing', async () => {
+    const { effects, calls } = makeEffects({
+      uploadPhoto: async () => {
+        throw limitError('photoUpload');
+      },
+    });
+    const res = await flushPost(draftWith({}, { photos: [photo('p1')] }), effects, NOW);
+    expect(res).toMatchObject({ ok: false, kind: 'transient', refusal: { limit: 'photoUpload' } });
+    expect(res.draft.status).toBe('pending');
+    expect(calls.posts).toEqual([]);
+  });
+
+  it('a post with a hazard goes without the photos a limit held back, says so, and frees the halves that landed', async () => {
+    const freed: string[] = [];
+    let uploads = 0;
+    const { effects, calls } = makeEffects({
+      // The first photo goes; the second's thumbnail is refused, after its full image landed.
+      uploadPhoto: async (uri) => {
+        uploads++;
+        if (uploads >= 4) throw limitError('photoUpload');
+        return `storage-${uri}`;
+      },
+      removeBlob: async (id) => {
+        freed.push(id);
+      },
+    });
+    const draft = draftWith(
+      {},
+      { hazardRefs: [{ hazardId: 'srv-1' }], photos: [photo('p1'), photo('p2'), photo('p3')] },
+    );
+    const res = await flushPost(draft, effects, NOW);
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+    expect(calls.reports[0]?.photoIds).toHaveLength(1);
+    expect(calls.reports[0]?.attachHazardIds).toEqual(['srv-1']);
+    expect(res.notice).toBe(
+      "Your post is up. 2 photos didn't go with it, since you've added a lot of photos this hour. You can add them later by editing your report.",
+    );
+    expect(freed).toEqual(['storage-p2-full']);
+    // Asked once: the third photo was never tried.
+    expect(uploads).toBe(4);
+  });
+
+  it('for any photo the limit refuses first, a post with a hazard is sent (property, D3)', async () => {
+    await fc.assert(
+      fc.asyncProperty(
+        fc.integer({ min: 0, max: 5 }),
+        fc.integer({ min: 0, max: 12 }),
+        async (photos, refuseFrom) => {
+          let uploads = 0;
+          const { effects, calls } = makeEffects({
+            uploadPhoto: async (uri) => {
+              if (uploads++ >= refuseFrom) throw limitError('photoUpload');
+              return `s-${uri}`;
+            },
+            removeBlob: async () => {},
+          });
+          const draft = draftWith(
+            {},
+            {
+              hazardRefs: [{ hazardId: 'srv-1' }],
+              photos: Array.from({ length: photos }, (_, i) => photo(`p${i}`)),
+            },
+          );
+          const res = await flushPost(draft, effects, NOW);
+          expect(res.ok).toBe(true);
+          expect(calls.posts).toHaveLength(1);
+          const sent = calls.reports[0]?.photoIds.length ?? 0;
+          expect(sent).toBe(Math.min(photos, Math.floor(refuseFrom / 2)));
+          if (res.ok) expect(res.notice !== undefined).toBe(sent < photos);
+        },
+      ),
+    );
+  });
+
+  it('files a hazard: a bundled one, or a sighting with a place that pins one', () => {
+    const input = (sightings?: ReportInput['sightings']) => ({
+      input: sightings !== undefined ? { sightings } : {},
+      attachHazardIds: [],
+    });
+    expect(postFilesHazard([{ input: {}, attachHazardIds: ['h1'] }])).toBe(true);
+    expect(postFilesHazard([input([{ type: 'open', where: { sector: 'S' } }])])).toBe(true);
+    expect(postFilesHazard([input([{ type: 'open' }]), input(['open'])])).toBe(false);
+    expect(postFilesHazard([input([{ type: 'frozen', where: { sector: 'S' } }])])).toBe(false);
+    expect(postFilesHazard([])).toBe(false);
+  });
+});

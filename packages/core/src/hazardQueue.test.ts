@@ -363,3 +363,98 @@ describe('flushHazardItem — confirmations', () => {
     expect(eff.resolveBody).not.toHaveBeenCalled();
   });
 });
+
+// ── B07-2: a photo limit never holds a hazard (D3) ──────────────────────────────────────────────
+
+import fc from 'fast-check';
+import { limitRefusal } from './rateLimits';
+
+function photoLimit(): Error {
+  return Object.assign(new Error('rate_limited'), {
+    name: 'ConvexError',
+    data: limitRefusal('hazardPhotoUpload', NOW + 60_000, NOW),
+  });
+}
+
+function photos(n: number) {
+  return Array.from({ length: n }, (_, i) => ({
+    id: `p${i}`,
+    fullUri: `p${i}-full`,
+    thumbUri: `p${i}-thumb`,
+    placeOnMap: false,
+  }));
+}
+
+describe('flushHazardItem — a photo limit (B07-2, D3)', () => {
+  it('sends the hazard now without the photos a limit held back, says so, and frees what landed', async () => {
+    let uploads = 0;
+    const freed: string[] = [];
+    const { eff } = effects({
+      uploadPhoto: vi.fn(async (uri: string) => {
+        if (++uploads >= 2) throw photoLimit();
+        return `storage-${uri}`;
+      }),
+      removeBlob: vi.fn(async (id: string) => {
+        freed.push(id);
+      }),
+    });
+    const result = await flushHazardItem(hazard({ photos: photos(2) }), eff, NOW);
+    expect(result).toMatchObject({ ok: true, hazardId: 'hazard1' });
+    expect(eff.createHazard).toHaveBeenCalledWith(expect.objectContaining({ photoIds: [] }));
+    if (result.ok) {
+      expect(result.notice).toBe(
+        "Your hazard is up. 2 photos didn't go with it, since you've added a lot of hazard photos this hour.",
+      );
+    }
+    expect(freed).toEqual(['storage-p0-full']);
+    expect(uploads).toBe(2); // the second photo was never tried
+  });
+
+  it('one photo left off says so in the singular', async () => {
+    const { eff } = effects({
+      uploadPhoto: vi.fn(async () => {
+        throw photoLimit();
+      }),
+    });
+    const result = await flushHazardItem(hazard({ photos: photos(1) }), eff, NOW);
+    expect(result.ok && result.notice).toBe(
+      "Your hazard is up. One photo didn't go with it, since you've added a lot of hazard photos this hour.",
+    );
+  });
+
+  it('for any limiter state, a hazard is sent (property)', async () => {
+    await fc.assert(
+      fc.asyncProperty(
+        fc.integer({ min: 0, max: 5 }),
+        fc.array(fc.boolean(), { maxLength: 12 }),
+        async (count, refusals) => {
+          let call = 0;
+          const { eff } = effects({
+            uploadPhoto: vi.fn(async (uri: string) => {
+              if (refusals[call++] === true) throw photoLimit();
+              return `s-${uri}`;
+            }),
+            createPhotoRow: vi.fn(async (input: { storageId: string }) => `row-${input.storageId}`),
+          });
+          const result = await flushHazardItem(hazard({ photos: photos(count) }), eff, NOW);
+          expect(result.ok).toBe(true);
+          expect(eff.createHazard).toHaveBeenCalledTimes(1);
+          const sent = (eff.createHazard as ReturnType<typeof vi.fn>).mock.calls[0]?.[0]
+            .photoIds as string[];
+          if (result.ok) expect(result.notice !== undefined).toBe(sent.length < count);
+        },
+      ),
+    );
+  });
+
+  it('anything else still waits, as before', async () => {
+    const { eff } = effects({
+      uploadPhoto: vi.fn(async () => {
+        throw new Error('offline');
+      }),
+    });
+    const result = await flushHazardItem(hazard({ photos: photos(1) }), eff, NOW);
+    expect(result).toMatchObject({ ok: false, kind: 'transient' });
+    expect(eff.createHazard).not.toHaveBeenCalled();
+  });
+});

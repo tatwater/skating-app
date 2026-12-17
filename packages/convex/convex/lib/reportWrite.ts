@@ -45,6 +45,7 @@ import {
   STALE_REPORT_MESSAGE,
   SUITABILITIES,
   SURFACE_TAGS,
+  sightingsMakePins,
   validatePostInput,
   validateReportInput,
 } from '@skating/core';
@@ -71,7 +72,7 @@ import { bumpContributionCount } from './contributionCounts';
 import { tryAutoMerge } from './hazardMerge';
 import { fileLandmarkProposals } from './landmarkProposals';
 import { noteLandmarksNamed, resolveLocatedLandmarks } from './landmarkRows';
-import { takeLimit } from './limits';
+import { countLimit, takeLimit } from './limits';
 import { isListed } from './listing';
 import { enqueueActorNotification } from './notificationQueue';
 import { assertOwnedPhotos, syncReportPhotoLinks } from './photoAccess';
@@ -567,6 +568,25 @@ export function assertMayPost(report: Doc<'reports'>, hazardCount: number, now: 
 }
 
 /**
+ * Whether a Post files a hazard (B07-2, D3): a Report in it draws one, bundles one, or holds a
+ * located sighting that pins one (D210, `sightingsMakePins` — the client's own hint, so generous
+ * where a landmark chosen by name pins nothing). An author whose hazard posting is restricted files
+ * none: their drawn or bundled ones are refused below, and their sightings pin nothing.
+ */
+export function postFilesHazard(
+  profile: Pick<Doc<'profiles'>, 'canPostHazards'>,
+  reports: PostArgs['reports'],
+): boolean {
+  if (profile.canPostHazards === false) return false;
+  return reports.some(
+    (r) =>
+      (r.hazards?.length ?? 0) > 0 ||
+      (r.attachHazardIds?.length ?? 0) > 0 ||
+      sightingsMakePins((r.sightings ?? []).filter((s) => typeof s !== 'string')),
+  );
+}
+
+/**
  * The transactional Post create (A10 §2.4 / D186): gate the author once, dedup on the Post's key,
  * validate the title and prose, write every Report, hold each to the create-only rules, then the
  * Post — its `reportIds` in the author's order, `latestSkateEndTime` as the max, `photoIds` as
@@ -620,8 +640,11 @@ export async function createPost(
 
   // The day's reports (B07-2): counted as reports, through either create, before anything is
   // written, so a refusal leaves the draft with the skater. A retry of a post that landed returned
-  // above, so a resend never counts twice.
-  await takeLimit(ctx, profile, 'report', args.reports.length);
+  // above, so a resend never counts twice. A post that files a hazard is counted and never refused
+  // (D3): nothing may hold a hazard back, and hazards have no limit of their own to get around.
+  if (postFilesHazard(profile, args.reports))
+    await countLimit(ctx, profile, 'report', args.reports.length);
+  else await takeLimit(ctx, profile, 'report', args.reports.length);
 
   // The Post first, empty, so each Report is born with its `postId`; the members fill it in below,
   // inside the same transaction — a reader can never see the empty shell.

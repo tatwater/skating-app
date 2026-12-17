@@ -9,6 +9,7 @@
 
 import { CEILINGS, LIMIT_REFUSAL_CODE, LIMITS, type LimitAction } from '@skating/core';
 import { convexTest } from 'convex-test';
+import fc from 'fast-check';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { api, internal } from './_generated/api';
 import type { Id } from './_generated/dataModel';
@@ -118,6 +119,19 @@ async function scheduledNames(t: T): Promise<string[]> {
   );
 }
 
+const SQUARE = {
+  type: 'Polygon' as const,
+  coordinates: [
+    [
+      [0.2, 0.2],
+      [0.2, 0.4],
+      [0.4, 0.4],
+      [0.4, 0.2],
+      [0.2, 0.2],
+    ],
+  ],
+};
+
 const REPORT = { suitability: 'experienced_only' as const, surfaceTags: ['glass' as const] };
 
 // ── The limiter itself ──────────────────────────────────────────────────────────────────────────
@@ -223,6 +237,121 @@ describe('Reports: counted as reports, whichever way they are posted', () => {
       await refusalOf(skater.as.mutation(api.reports.create, { ...args, idempotencyKey: 'r-4' })),
     ).toMatchObject({ code: LIMIT_REFUSAL_CODE, limit: 'report' });
     expect(await t.run((ctx) => ctx.db.query('reports').collect())).toHaveLength(2);
+  });
+
+  test('a post that files a hazard is counted and never refused (D3)', async () => {
+    const t = convexTest(schema, modules);
+    const skater = await person(t, 'skater');
+    const waterBodyId = await seedBody(t);
+    await counted(t, skater.id, 'report', LIMITS.report.max);
+    const at = (n: number) => ({ ...REPORT, waterBodyId, skateEndTime: T0 - n * HOUR });
+
+    // A plain one is refused at the line…
+    expect(
+      await refusalOf(
+        skater.as.mutation(api.reports.create, { ...at(1), idempotencyKey: 'plain' }),
+      ),
+    ).toMatchObject({ limit: 'report' });
+    // …one with a drawn hazard, one with a sighting that pins one, and a Post holding either, post.
+    await skater.as.mutation(api.reports.create, {
+      ...at(1),
+      hazards: [{ type: 'open_water', geometryKind: 'polygon', geometry: SQUARE }],
+    });
+    await skater.as.mutation(api.reports.create, {
+      ...at(2),
+      observedFrom: 'on_ice',
+      sightings: [{ type: 'open', where: { sector: 'S' } }],
+    });
+    await skater.as.mutation(api.posts.create, {
+      idempotencyKey: 'mixed',
+      reports: [
+        at(3),
+        { ...at(4), observedFrom: 'on_ice', sightings: [{ type: 'open', where: { sector: 'N' } }] },
+      ],
+    });
+    expect(await t.run((ctx) => ctx.db.query('reports').collect())).toHaveLength(4);
+    // Each counted, the list kept to the line's length, so the next plain one waits as long as the
+    // newest acts say.
+    const stamps = await stampsOf(t, skater.id, 'report');
+    expect(stamps).toHaveLength(LIMITS.report.max);
+    expect(stamps.slice(-4).every((ms: number) => ms >= T0)).toBe(true);
+    expect(stamps.filter((ms: number) => ms >= T0)).toHaveLength(4);
+    // A sighting with no place pins nothing, so it is a plain report.
+    expect(
+      await refusalOf(
+        skater.as.mutation(api.reports.create, {
+          ...at(5),
+          observedFrom: 'shore',
+          sightings: [{ type: 'open' }],
+        }),
+      ),
+    ).toMatchObject({ limit: 'report' });
+  });
+
+  test('an author whose hazards are restricted gets no way around the limit', async () => {
+    const t = convexTest(schema, modules);
+    const skater = await person(t, 'skater');
+    await t.run((ctx) => ctx.db.patch(skater.id, { canPostHazards: false }));
+    const waterBodyId = await seedBody(t);
+    await counted(t, skater.id, 'report', LIMITS.report.max);
+    expect(
+      await refusalOf(
+        skater.as.mutation(api.reports.create, {
+          ...REPORT,
+          waterBodyId,
+          skateEndTime: T0 - HOUR,
+          observedFrom: 'on_ice',
+          sightings: [{ type: 'open', where: { sector: 'S' } }],
+        }),
+      ),
+    ).toMatchObject({ limit: 'report' });
+  });
+
+  test('for any limiter state, a post with a hazard lands (property, D3)', async () => {
+    await fc.assert(
+      fc.asyncProperty(
+        fc.array(fc.integer({ min: 0, max: 2 * DAY }), { maxLength: LIMITS.report.max + 5 }),
+        fc.integer({ min: 1, max: 3 }),
+        async (ages, reports) => {
+          const t = convexTest(schema, modules);
+          const skater = await person(t, 'skater');
+          const waterBodyId = await seedBody(t);
+          const stamps = ages.map((age) => T0 - age).sort((a, b) => a - b);
+          await t.run((ctx) =>
+            ctx.db.insert('personLimits', {
+              profileId: skater.id,
+              action: 'report',
+              stamps,
+              expiresAt: (stamps[stamps.length - 1] ?? T0) + DAY,
+            }),
+          );
+          await skater.as.mutation(api.posts.create, {
+            idempotencyKey: 'hazard-post',
+            reports: Array.from({ length: reports }, (_, i) => ({
+              ...REPORT,
+              waterBodyId,
+              skateEndTime: T0 - (i + 1) * HOUR,
+              ...(i === 0
+                ? {
+                    hazards: [
+                      {
+                        type: 'open_water' as const,
+                        geometryKind: 'polygon' as const,
+                        geometry: SQUARE,
+                      },
+                    ],
+                  }
+                : {}),
+            })),
+          });
+          expect(await t.run((ctx) => ctx.db.query('reports').collect())).toHaveLength(reports);
+          expect((await stampsOf(t, skater.id, 'report')).length).toBeLessThanOrEqual(
+            LIMITS.report.max,
+          );
+        },
+      ),
+      { numRuns: 20 },
+    );
   });
 
   test('staff post past any limit', async () => {

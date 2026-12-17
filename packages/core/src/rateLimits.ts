@@ -199,6 +199,25 @@ export function decideTake(
   return { ok: false, retryAt: leaving + rule.windowMs, stamps };
 }
 
+/**
+ * **Count a take that is never refused** (B07-2, D3): a report that files a hazard is counted toward
+ * the day's reports like any other, but nothing may hold it back. The window's stamps plus `cost` at
+ * `at`, keeping only the newest `max`, so the stored list stays as short as {@link decideTake}'s (and
+ * the next refusal's retry time is the one the newest acts imply).
+ */
+export function countTake(
+  stored: readonly number[],
+  now: number,
+  cost: number,
+  rule: LimitRule,
+): { stamps: number[]; at: number; expiresAt: number } {
+  const decision = decideTake(stored, now, cost, rule);
+  if (decision.ok) return decision;
+  const at = Math.max(now, ...stored);
+  const stamps = [...decision.stamps, ...Array.from({ length: cost }, () => at)].slice(-rule.max);
+  return { stamps, at, expiresAt: at + rule.windowMs };
+}
+
 // ── The words ──────────────────────────────────────────────────────────────────────────────────
 
 /** The refusal's code: the clients read it (`isLimitRefusal`), every one shows its `message`. */
@@ -259,8 +278,10 @@ const PERSON_WORDS: Readonly<Record<LimitAction, (when: string) => string>> = {
   report: (when) =>
     `You've posted a lot of reports today. Your post is kept, and you can send it ${when}.`,
   photoUpload: (when) => `You've added a lot of photos this hour. You can add more ${when}.`,
+  // The apps post the hazard without the photos and say so (`photosLeftOutWords`); these words are
+  // for any other caller of the limit.
   hazardPhotoUpload: (when) =>
-    `You've added a lot of hazard photos this hour. Post the hazard without photos now, or with them ${when}.`,
+    `You've added a lot of hazard photos this hour. Hazards still post, and photos can go with them again ${when}.`,
   comment: (when) => `You've commented a lot this hour. You can comment again ${when}.`,
   flag: (when) => `You've flagged a lot today. You can flag again ${when}.`,
   dataExport: (when) => `You can ask for one export a day. The next one can start ${when}.`,
@@ -273,6 +294,18 @@ const PERSON_WORDS: Readonly<Record<LimitAction, (when: string) => string>> = {
     `That's a lot of tries to confirm an address today. You can try again ${when}.`,
   stravaPush: (when) => `You've sent a lot to Strava today. You can send more ${when}.`,
 };
+
+/**
+ * What a person hears when a hazard, or a post that files one, went up without the photos a limit
+ * held back (B07-2, D3): the hazard never waits for its pictures. A hazard can't take photos after
+ * it is posted, so those are gone; a report's can be added by editing it.
+ */
+export function photosLeftOutWords(what: 'hazard' | 'post', count: number): string {
+  const which = count === 1 ? 'One photo' : `${count} photos`;
+  return what === 'hazard'
+    ? `Your hazard is up. ${which} didn't go with it, since you've added a lot of hazard photos this hour.`
+    : `Your post is up. ${which} didn't go with it, since you've added a lot of photos this hour. You can add ${count === 1 ? 'it' : 'them'} later by editing your report.`;
+}
 
 /** What a person hears when the cost can never fit (a post holding more reports than a day allows). */
 const TOO_BIG: Readonly<Partial<Record<LimitAction, string>>> = {
@@ -293,7 +326,8 @@ export function limitRefusal(
 }
 
 const CEILING_WORDS: Readonly<Record<CeilingProvider, (when: string) => string>> = {
-  ors: (when) => `Drive times are taking a break for today. You can change it again ${when}.`,
+  ors: (when) =>
+    `Drive times are taking a break for today. You can change your home or travel base again ${when}.`,
   geoapify: (when) => `Address search is taking a break for today. Try it again ${when}.`,
   'open-meteo': (when) => `Weather lookups are taking a break for today. They'll be back ${when}.`,
 };

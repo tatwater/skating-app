@@ -5,6 +5,7 @@ import {
   CEILINGS,
   ceilingReached,
   ceilingRefusal,
+  countTake,
   decideTake,
   isLimitAction,
   isLimitRefusal,
@@ -75,6 +76,35 @@ describe('the window math', () => {
           stored = d.stamps;
         }
       }),
+    );
+  });
+
+  it('counts a take that is never refused: as decided when it fits, else the newest max kept', () => {
+    fc.assert(
+      fc.property(
+        ruleArb,
+        fc.array(takeArb(2 * DAY), { maxLength: 60 }),
+        takeArb(2 * DAY),
+        (rule, takes, take) => {
+          const { stored } = run(rule, takes);
+          const now = Math.max(take.now, ...takes.map((t) => t.now));
+          const counted = countTake(stored, now, take.cost, rule);
+          const decided = decideTake(stored, now, take.cost, rule);
+          if (decided.ok) {
+            expect(counted).toEqual(decided);
+            return;
+          }
+          expect(counted.stamps.length).toBeLessThanOrEqual(rule.max);
+          expect(counted.stamps).toEqual([...counted.stamps].sort((a, b) => a - b));
+          // The take itself is in it, as far as the line's length allows.
+          const own = counted.stamps.filter((t) => t === counted.at).length;
+          expect(own).toBeGreaterThanOrEqual(Math.min(take.cost, rule.max));
+          expect(counted.expiresAt).toBe(counted.at + rule.windowMs);
+          // And the next plain take is refused until the window clears.
+          expect(decideTake(counted.stamps, counted.at, 1, rule).ok).toBe(false);
+        },
+      ),
+      { numRuns: 2_000 },
     );
   });
 

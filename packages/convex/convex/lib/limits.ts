@@ -31,6 +31,7 @@ import {
   type CeilingProvider,
   ceilingReached,
   ceilingRefusal,
+  countTake,
   decideTake,
   LIMITS,
   type LimitAction,
@@ -76,6 +77,25 @@ export async function tryTakeLimit(
   if (row) await ctx.db.patch(row._id, fields);
   else await ctx.db.insert('personLimits', { profileId: profile._id, action, ...fields });
   return null;
+}
+
+/**
+ * Count `cost` of `action` for `profile` and never refuse (B07-2, D3): for an act nothing may hold
+ * back — a report that files a hazard — which still counts toward the day's line for the acts after
+ * it. Staff are not counted, as in {@link tryTakeLimit}.
+ */
+export async function countLimit(
+  ctx: MutationCtx,
+  profile: Pick<Doc<'profiles'>, '_id' | 'role'>,
+  action: LimitAction,
+  cost = 1,
+  now: number = Date.now(),
+): Promise<void> {
+  if (limitExempt(profile) || cost === 0) return;
+  const row = await limitRow(ctx, profile._id, action);
+  const { stamps, expiresAt } = countTake(row?.stamps ?? [], now, cost, LIMITS[action]);
+  if (row) await ctx.db.patch(row._id, { stamps, expiresAt });
+  else await ctx.db.insert('personLimits', { profileId: profile._id, action, stamps, expiresAt });
 }
 
 /**
