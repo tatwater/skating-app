@@ -42,6 +42,7 @@ import {
   minutesLeftWords,
   nextTurnAt,
   outOfStepOf,
+  parkedNoteOf,
   parkedRowsOf,
   runColumnsOf,
   statsOf,
@@ -643,6 +644,15 @@ describe('the library lap', () => {
 });
 
 describe('parked bodies', () => {
+  it('the note leads with the first ones listed only when the list is shorter than the count', () => {
+    expect(parkedNoteOf(3, { count: 3 })).toBe(L.PARKED_NOTE);
+    // At the cap the list is full: the count's *20+* says the rest.
+    expect(parkedNoteOf(20, { count: 20 })).toBe(L.PARKED_NOTE);
+    expect(parkedNoteOf(3, { count: 7 })).toBe(
+      `The first 3 parked, oldest first. ${L.PARKED_NOTE}`,
+    );
+  });
+
   it('named from the library, never a body document; Not listed yet otherwise', () => {
     const rows = parkedRowsOf(PARKED_THREE, NOW, ZONE);
     expect(rows.map((r) => r.item)).toEqual(['Lake Champlain', 'Squam Lake', 'Not listed yet']);

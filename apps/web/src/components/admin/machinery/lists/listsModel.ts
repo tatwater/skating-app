@@ -544,6 +544,15 @@ export type ParkedBodyView = {
 };
 
 /**
+ * **The parked table's note**: what a parked body is skipped by and what frees it, led by *The first
+ * N parked* when the list is shorter than the count (the read stops before a body's library row it
+ * has no room for, so the count, the queue's own, can be more than the rows it names).
+ */
+export function parkedNoteOf(shown: number, count: { count: number }): string {
+  return shown < count.count ? `${L.parkedFirst(shown)} ${L.PARKED_NOTE}` : L.PARKED_NOTE;
+}
+
+/**
  * **The parked bodies' rows**, oldest first: a body's name from its library row (*Not listed yet*
  * for one with none — its document is never read on this page), when its rows are from, its tries
  * of the drain's (*3 / 3*), its last error in plain words over its class, when it parked, and what

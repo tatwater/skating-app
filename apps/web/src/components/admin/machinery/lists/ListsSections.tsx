@@ -25,7 +25,7 @@ import type { FamilyStatView } from '../family/familyModel';
 import { ParkedTable, ReadFailedSection } from '../family/ParkedTable';
 import { useMachineryReadClock, usePacedRead } from '../readClock';
 import type { DrainProgress, ParkedBodyView } from './listsModel';
-import { SIX_HOURS_MS } from './listsModel';
+import { parkedNoteOf, SIX_HOURS_MS } from './listsModel';
 import * as L from './listsWords';
 
 /**
@@ -187,7 +187,7 @@ export function ParkedSection({
       <ParkedTable
         itemHead={L.ITEM_HEAD}
         count={count}
-        note={L.PARKED_NOTE}
+        note={parkedNoteOf(rows.length, count)}
         rows={rows.map((r) => ({
           key: r.key,
           item: r.item,

@@ -29,7 +29,7 @@ const n = (x: number) => x.toLocaleString('en-US');
 
 // ── The head ───────────────────────────────────────────────────────────────────────────────────
 
-/** The kicker: *53 crons on Convex · 2 by hand · live*. */
+/** The kicker: *57 crons on Convex · 2 by hand · live*. */
 export const headKicker = (crons: number, byHand: number) =>
   `${n(crons)} crons on Convex · ${n(byHand)} by hand · live`;
 

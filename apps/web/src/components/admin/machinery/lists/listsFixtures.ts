@@ -370,6 +370,12 @@ export const PARKED_MANY: ListsParkedRead = {
   })),
 };
 
+/** Seven parked, three named: the read stopped before a library row it had no room for. */
+export const PARKED_SHORT: ListsParkedRead = {
+  ...PARKED_THREE,
+  count: { count: 7, capped: false },
+};
+
 export const PARKED_NONE: ListsParkedRead = {
   answeredAt: READ_AT,
   count: none,

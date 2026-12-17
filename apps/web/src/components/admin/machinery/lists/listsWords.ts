@@ -190,6 +190,8 @@ export const EARLIER = 'Earlier';
 export const OPEN_IN_BODY = 'Open in Body →';
 export const PARKED_NOTE =
   'A parked body is skipped by the drain and by the drift repair. A new edit to the body frees it at once; otherwise the daily retry on Health tries it.';
+/** The list is shorter than the count: the read stopped before a body's row it had no room for. */
+export const parkedFirst = (shown: number) => `The first ${shown} parked, oldest first.`;
 export const PARKED_FAILED = 'The parked bodies didn’t load.';
 export const HEAD_FAILED = 'The lists’ numbers didn’t load.';
 

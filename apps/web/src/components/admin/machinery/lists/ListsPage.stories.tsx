@@ -19,6 +19,7 @@ import {
   HEAD_PARKED,
   NOT_RECORDED_SUMMARY,
   PARKED_MANY,
+  PARKED_SHORT,
   PARKED_SUMMARY,
   PARKED_THREE,
   RETRYING_SUMMARY,
@@ -267,6 +268,18 @@ export const ParkedAtScale: Story = {
     const detail = detailOf(canvasElement);
     await expect(slot(detail, 'stat-parked')).toHaveTextContent('20+');
     await expect(all(slot(detail, 'family-parked'), 'parked-row')).toHaveLength(20);
+  },
+};
+
+/** Fewer named than parked: the table says it lists the first ones. */
+export const ParkedShorterThanCount: Story = {
+  args: { ...drain, summary: PARKED_SUMMARY, head: HEAD_PARKED, parked: PARKED_SHORT },
+  play: async ({ canvasElement }) => {
+    const parked = slot(detailOf(canvasElement), 'family-parked');
+    await expect(all(parked, 'parked-row')).toHaveLength(3);
+    await expect(slot(parked, 'parked-note')).toHaveTextContent(L.parkedFirst(3));
+    await expect(slot(parked, 'parked-note')).toHaveTextContent('daily retry');
+    await noIceNoDollars(canvasElement);
   },
 };
 

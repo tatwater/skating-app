@@ -30927,7 +30927,9 @@ worked in the same worktree on disjoint files, and their work was integrated and
     index is not sparse. Also the library's oldest refresh, the Corpus lap's part, the drain's
     latest busy spell and the newest Corpus drift found.
   - `machineryLists.parked`: 20 bodies, named from their library row and never the body document. A
-    body with no row reads *Not listed yet*.
+    body with no row reads *Not listed yet*. The read stops before a library row its byte budget
+    can't hold, so the list can be shorter than the queue's exact count; the table's note then leads
+    with *The first N parked, oldest first* (`parkedNoteOf`), as Geometry's says *more*.
   - No schema change.
 - **Checked against the code:** `recurringJobs.DAILY_JOBS` already retries the library's parked
   bodies at 09:50 UTC, and `RETRIED_BY_ITS_WALK` already reads the Inbox drift's failures amber.
