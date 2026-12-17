@@ -1,6 +1,6 @@
 import { join } from 'node:path';
 import { countAddressOf, removedCountDeltas } from '@skating/convex/libraryCounts';
-import { SEED_TABLES } from '@skating/convex/tableRulings';
+import { ON_A_DROPPED_ROW, SEED_TABLES } from '@skating/convex/tableRulings';
 import { TASK_COUNTED_TABLES, taskCountKeysOf } from '@skating/convex/taskCounts';
 import fc from 'fast-check';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
@@ -11,6 +11,7 @@ import { formatCensus, formatSeed } from './report';
 import { FOUNDER_CLEARED } from './rules';
 import {
   AUDIT_DANGLING,
+  danglingMessage,
   incompleteAuditMessage,
   repointRow,
   runSeed,
@@ -18,6 +19,7 @@ import {
   seedFindings,
   settleQuiet,
   staffDrawingsMessage,
+  UNRULED_DANGLING,
 } from './seed';
 import { openSnapshot, rowsOf } from './snapshot';
 import { Stop } from './stop';
@@ -441,12 +443,124 @@ describe('the seed', () => {
         "1 profile id(s) in crossing rows are neither the founder's nor one to re-point:",
         `  ${U}, admin (bodyFeatures.addedByUserId 1)`,
         "3 field(s) reference rows that didn't cross:",
-        '  importRuns.markedFailed.actionId → moderationActions: 1',
-        '  seasonWatchSettings.pinned[].waterBodyId → waterBodies: 1',
-        '  seasonWatchSettings.sentinels[].waterBodyId → waterBodies: 1',
+        '  importRuns.markedFailed.actionId → moderationActions: 1: see below',
+        `  seasonWatchSettings.pinned[].waterBodyId → waterBodies: 1: ${ON_A_DROPPED_ROW['seasonWatchSettings.pinned[].waterBodyId']?.onDev}; or pass --clean-references to census and seed, which takes the entry out of its list, counted, as a refresh does`,
+        `  seasonWatchSettings.sentinels[].waterBodyId → waterBodies: 1: ${ON_A_DROPPED_ROW['seasonWatchSettings.sentinels[].waterBodyId']?.onDev}; or pass --clean-references to census and seed, which takes the entry out of its list, counted, as a refresh does`,
         AUDIT_DANGLING,
       ].join('\n'),
     );
+  });
+
+  test('every reference a refresh treats stops the seed, named with what to do; --clean-references treats it as a refresh does', async () => {
+    const site = (id: string) => ({ waterBodyId: id, name: 'x' });
+    const B6 = idOf('waterBodies', 6);
+    const L1 = idOf('bodyLandmarks', 1);
+    const L3 = idOf('bodyLandmarks', 3);
+    const seasonRecord = {
+      season: 'winter-2025',
+      sentinels: [site(B3), site(B1)],
+      opening: { sentinels: [site(B3)] },
+      imageryNudgeSites: [site(B3)],
+      winter: { frozen: [site(B3)] },
+    };
+    const spec = fixture({
+      // A chain into the skater's drawing: B5 into B6, B6 into B3.
+      bodyLandmarks: [
+        row('bodyLandmarks', 1, { waterBodyId: B1, mergedIntoId: L3 }),
+        row('bodyLandmarks', 3, { waterBodyId: B3 }),
+      ],
+      // One placed by the merged landmark (dropped only with it), one by the drawing's own.
+      corpusPlaceNames: [
+        row('corpusPlaceNames', 1, { status: 'placed', landmarkId: L1 }),
+        row('corpusPlaceNames', 2, { status: 'placed', landmarkId: L3 }),
+      ],
+      rolloverDormantPages: [
+        row('rolloverDormantPages', 1, {
+          runId: idOf('importRuns', 2),
+          entries: [{ waterBodyId: B3, name: 'x', states: [] }],
+        }),
+      ],
+      seasonWatchSettings: [
+        row('seasonWatchSettings', 1, { sentinels: [site(B3)], pinned: [site(B3)] }),
+      ],
+      imageryIngestSeasons: [row('imageryIngestSeasons', 1, seasonRecord)],
+      imageryIngestSeasonsSuperseded: [
+        row('imageryIngestSeasonsSuperseded', 1, {
+          ...seasonRecord,
+          emailQueue: [{ email: { sentinels: [site(B3)], sites: [site(B3)], frozen: [site(B3)] } }],
+        }),
+      ],
+    });
+    spec.waterBodies = [
+      ...(spec.waterBodies ?? []),
+      row('waterBodies', 5, { source: 'osm', dedupStatus: 'merged', mergedIntoId: B6 }),
+      row('waterBodies', 6, { source: 'osm', dedupStatus: 'merged', mergedIntoId: B3 }),
+    ];
+    // A run whose parent, the summary backfill, doesn't cross.
+    spec.importRuns = [
+      ...(spec.importRuns ?? []),
+      row('importRuns', 3, { campaignId: 'c3', parentRunId: idOf('importRuns', 1) }),
+    ];
+    const error = (await seed(spec).catch((e: unknown) => e)) as Error;
+    expect(error).toBeInstanceOf(Stop);
+    const treated = Object.entries(ON_A_DROPPED_ROW).filter(([key, on]) => {
+      // The live season's mail queue is a quiet condition: the seed stops on it before this.
+      return on.at === 'refresh' && !key.startsWith('imageryIngestSeasons.emailQueue');
+    });
+    expect(treated).toHaveLength(18);
+    for (const [key, on] of treated) {
+      const line = error.message.split('\n').find((l) => l.startsWith(`  ${key} → `));
+      // Each names its table and field, its count, and what to do: on dev, or the flag.
+      expect(line, key).toMatch(/ → \w+: \d+: /);
+      expect(line, key).toContain(on.onDev);
+      expect(line, key).toContain(
+        `or pass --clean-references to census and seed, which ${on.treat === 'drop' ? 'leaves the row on dev too' : 'takes the entry out of its list'}, counted, as a refresh does`,
+      );
+    }
+    // Told to, the seed treats each as a refresh does, and counts it.
+    const { report, outPath } = await seed(spec, options({ cleanReferences: true }));
+    const ids = async (t: string) => (await tableRows(outPath, t)).map((l) => parseRow(l, t)._id);
+    expect(await ids('waterBodies')).toEqual([B1, idOf('waterBodies', 2), B4]);
+    expect(await ids('bodyLandmarks')).toEqual([]);
+    expect(await ids('corpusPlaceNames')).toEqual([]);
+    expect(await ids('importRuns')).toEqual([idOf('importRuns', 2)]);
+    const [record] = (await tableRows(outPath, 'imageryIngestSeasonsSuperseded')).map((l) =>
+      parseRow(l, 's'),
+    );
+    expect(record).toMatchObject({
+      sentinels: [site(B1)],
+      opening: { sentinels: [] },
+      imageryNudgeSites: [],
+      winter: { frozen: [] },
+      emailQueue: [{ email: { sentinels: [], sites: [], frozen: [] } }],
+    });
+    expect(Object.fromEntries(report.referenceDrops)).toMatchObject({
+      'waterBodies.mergedIntoId': 2,
+      'bodyLandmarks.mergedIntoId': 1,
+      'corpusPlaceNames.landmarkId': 2,
+      'importRuns.parentRunId': 1,
+    });
+    expect(Object.fromEntries(report.referenceCleans)).toMatchObject({
+      'rolloverDormantPages.entries[].waterBodyId': 1,
+      'seasonWatchSettings.sentinels[].waterBodyId': 1,
+      'seasonWatchSettings.pinned[].waterBodyId': 1,
+      'imageryIngestSeasons.sentinels[].waterBodyId': 1,
+      'imageryIngestSeasonsSuperseded.emailQueue[].email.frozen[].waterBodyId': 1,
+    });
+    expect(report.dangling.size).toBe(0);
+    // The census takes the same flag and then finds nothing.
+    const census = await runCensus(await writeSnapshot(path(), { rows: spec }), {
+      founder: F,
+      repoint: [S],
+      cleanReferences: true,
+    });
+    expect(census.dangling.size).toBe(0);
+  });
+
+  test('a field the rulings give no treatment at all says a ruling is owed', () => {
+    expect(danglingMessage(new Map([['putIns.lotId → parkingAreas', 2]]))).toEqual([
+      `1 field(s) reference rows that didn't cross:\n  putIns.lotId → parkingAreas: 2: ${UNRULED_DANGLING}`,
+    ]);
   });
 
   test('refuses a dev that was not quiet, naming every condition with its count in one stop', async () => {

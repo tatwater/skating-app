@@ -33,6 +33,7 @@ import schema from '@skating/convex/schema';
 import {
   AUDIT_TARGET_TABLES,
   MAY_DANGLE,
+  ON_A_DROPPED_ROW,
   RULE_CONSTANTS,
   rulingOf,
   SEED_TABLES,
@@ -52,7 +53,15 @@ import {
   valuesAt,
 } from './json';
 import { adjustedCount, adjustedTaskCount, countText } from './libraryCountRows';
-import { cleanRow, type Dropped, dependsOn, hitsOf, readOrder, tally } from './references';
+import {
+  cleanRow,
+  type Dropped,
+  dependsOn,
+  hitsOf,
+  readOrder,
+  referencesOf,
+  tally,
+} from './references';
 import {
   auditRowCarries,
   cascades,
@@ -90,6 +99,12 @@ export interface SeedOptions {
    * links, counted. Without it, the seed stops on any (the census reports them).
    */
   leaveIncompleteAudit?: boolean;
+  /**
+   * Treat each reference the rulings treat on a refresh only (`at: 'refresh'`) as a refresh does:
+   * drop the row, or take the entry out of its list, counted. Without it the seed stops on any, each
+   * named with what to settle on dev.
+   */
+  cleanReferences?: boolean;
   /** The target's table numbers (production's, empty before its first deploy). */
   target: TableNumbers;
 }
@@ -131,7 +146,7 @@ export interface SeedReport {
   taskCountsAdjusted: number;
   /** Rows dropped for a reference to a dropped row, by `table.field` (`references.ts`). */
   referenceDrops: Map<string, number>;
-  /** Rows whose references to dropped rows were cleaned or unset, by `table.field`. */
+  /** Entries taken out of lists for naming a dropped row, by `table.field`. */
   referenceCleans: Map<string, number>;
   droppedBodies: number;
   droppedBays: number;
@@ -236,7 +251,7 @@ export function dropsAtSeed(
 ): boolean {
   if (ruling.rows && !ROW_RULES[ruling.rows.name](row, ctx)) return true;
   if (cascades(table, row, ctx)) return true;
-  if (hitsOf(table, row, dropped, 'seed').drop !== null) return true;
+  if (hitsOf(table, row, dropped, 'seed', ctx.cleanReferences === true).drop !== null) return true;
   if (ruling.transform) {
     return TRANSFORMS[ruling.transform.name](parseLossless(line, table), ctx) === 'dropped';
   }
@@ -266,7 +281,7 @@ function checkRepoint(
 /** The first read: the context the row rules need. Stops on a founder or re-point it can't vouch for. */
 export async function readContext(
   snapshot: Snapshot,
-  options: Pick<SeedOptions, 'founder' | 'repoint' | 'founderClerkUserId'>,
+  options: Pick<SeedOptions, 'founder' | 'repoint' | 'founderClerkUserId' | 'cleanReferences'>,
 ): Promise<{
   ctx: SeedContext;
   notQuiet: Map<string, number>;
@@ -338,6 +353,20 @@ export async function readContext(
     }
     if (b.unmergeActionId !== undefined) notice('unmergeLocks');
   }
+  // A body merged into one that stays behind stays too, when references are treated as a refresh
+  // treats them: to a fixed point, so a chain of merges goes whole.
+  const bodiesBehind = new Map([['waterBodies', droppedBodies]]);
+  for (let grew = options.cleanReferences === true; grew; ) {
+    grew = false;
+    for await (const line of rowsOf(snapshot, 'waterBodies')) {
+      const b = parseRow(line, 'waterBodies');
+      if (droppedBodies.has(b._id as string)) continue;
+      if (hitsOf('waterBodies', b, bodiesBehind, 'seed', true).drop !== null) {
+        droppedBodies.add(b._id as string);
+        grew = true;
+      }
+    }
+  }
   const droppedBays = new Set<string>();
   if (droppedBodies.size > 0) {
     for await (const line of rowsOf(snapshot, 'waterBodySubAreas')) {
@@ -360,6 +389,7 @@ export async function readContext(
     ...(options.founderClerkUserId !== undefined
       ? { founderClerkUserId: options.founderClerkUserId }
       : {}),
+    ...(options.cleanReferences === true ? { cleanReferences: true } : {}),
   };
 
   // Every row the write drops in a table that another row's fate or a count depends on, by the
@@ -378,17 +408,24 @@ export async function readContext(
     const ruling = rulingOf(table) as TableRuling;
     const ids = new Set<string>();
     dropped.set(table, ids);
-    for await (const line of rowsOf(snapshot, table)) {
-      const r = parseRow(line, table);
-      if (!dropsAtSeed(table, ruling, line, r, ctx, dropped)) continue;
-      ids.add(r._id as string);
-      if (table === 'bodyLibraryRows') {
-        const body = r.waterBodyId as string;
-        libraryRows.set(body, [...(libraryRows.get(body) ?? []), r]);
-      }
-      if (counted.has(table)) {
-        const keys = taskCountKeysOf(table as (typeof TASK_COUNTED_TABLES)[number], r as never);
-        for (const key of keys) taskDeltas.set(key, (taskDeltas.get(key) ?? 0) - 1);
+    // A table naming its own rows is read again until a pass drops nothing new.
+    const ownRows = referencesOf(table, 'seed').some((r) => r.target === table);
+    for (let grew = true; grew; ) {
+      grew = false;
+      for await (const line of rowsOf(snapshot, table)) {
+        const r = parseRow(line, table);
+        if (ids.has(r._id as string) || !dropsAtSeed(table, ruling, line, r, ctx, dropped))
+          continue;
+        ids.add(r._id as string);
+        grew = ownRows;
+        if (table === 'bodyLibraryRows') {
+          const body = r.waterBodyId as string;
+          libraryRows.set(body, [...(libraryRows.get(body) ?? []), r]);
+        }
+        if (counted.has(table)) {
+          const keys = taskCountKeysOf(table as (typeof TASK_COUNTED_TABLES)[number], r as never);
+          for (const key of keys) taskDeltas.set(key, (taskDeltas.get(key) ?? 0) - 1);
+        }
       }
     }
   }
@@ -660,7 +697,39 @@ function chunkOf(value: unknown): { chunk: string } | null {
  * metadata or snapshot, so it stays with that row, and the decision naming it can't cross whole.
  */
 export const AUDIT_DANGLING =
-  'a field naming moderationActions names an audit row that stays on dev, because it is about a row that does not cross or copies one in its snapshot. Settle it on dev before the snapshot: clear the Inbox seed if the action was the seed’s (§3.2), or carry the drawing it is about (--repoint its drawer); else undo that decision on dev and make it again once nothing it copies stays behind.';
+  'a field naming moderationActions names an audit row that stays on dev, because it is about a row that does not cross or copies one in its snapshot. Only that reference is the problem: the row holding it is otherwise fine to cross. Settle it on dev before the snapshot: clear the Inbox seed if the action was the seed’s (§3.2), or carry the drawing it is about (--repoint its drawer). Else undo that decision on dev, which puts back what it changed, and make it again once nothing it copies stays behind: production then holds the new decision alone, dated when it was made again and by whoever made it, while the original and its undo stay on dev.';
+
+/** What the seed's run gives a field naming a row that didn't cross, as the stop says it. */
+export const UNRULED_DANGLING =
+  'the rulings give it no treatment: nothing on dev settles it, and a ruling is owed (tell the thread)';
+
+/**
+ * The stop's lines for fields naming rows that didn't cross: each field (`table.path → target`) with
+ * its count and what to do. A field the rulings treat on a refresh only says what to settle on dev,
+ * and that `--clean-references` treats it as a refresh does.
+ */
+export function danglingMessage(dangling: ReadonlyMap<string, number>): string[] {
+  const lines = [...dangling].sort().map(([k, n]) => {
+    const field = k.split(' → ')[0] as string;
+    const on = ON_A_DROPPED_ROW[field];
+    const what =
+      on?.onDev !== undefined
+        ? `${on.onDev}; or pass --clean-references to census and seed, which ${
+            on.treat === 'drop' ? 'leaves the row on dev too' : 'takes the entry out of its list'
+          }, counted, as a refresh does`
+        : k.endsWith('→ moderationActions')
+          ? 'see below'
+          : UNRULED_DANGLING;
+    return `${k}: ${n}: ${what}`;
+  });
+  const parts = [
+    `${dangling.size} field(s) reference rows that didn't cross:\n  ${lines.join('\n  ')}`,
+  ];
+  if ([...dangling.keys()].some((k) => k.endsWith('→ moderationActions'))) {
+    parts.push(AUDIT_DANGLING);
+  }
+  return parts;
+}
 
 /** Whether the census or the seed found drawings by uncarried staff and they weren't accepted as lost. */
 export function staffDrawingsAtStake(report: SeedReport): boolean {
@@ -811,7 +880,7 @@ export async function runSeed(
         }
         // A reference to a dropped row: the row goes, or the reference is cleaned once the row is
         // parsed to be changed. One with no treatment crosses and is found by the check below.
-        const hits = hitsOf(name, row, dropped, 'seed');
+        const hits = hitsOf(name, row, dropped, 'seed', options.cleanReferences === true);
         if (hits.drop !== null) {
           count.cascaded++;
           tally(report.referenceDrops, hits.drop);
@@ -845,8 +914,8 @@ export async function runSeed(
             }
           }
           if (hits.clean.length > 0) {
-            cleanRow(name, row, dropped, hits.clean, 'seed');
-            for (const field of hits.clean) tally(report.referenceCleans, field);
+            const lost = cleanRow(name, row, dropped, hits.clean, 'seed');
+            for (const [field, n] of lost) tally(report.referenceCleans, field, n);
             if (!changed) count.transformed++;
             changed = true;
           }
@@ -942,15 +1011,7 @@ export async function runSeed(
         `${report.unknownProfiles.size} profile id(s) in crossing rows are neither the founder's nor one to re-point:\n  ${lines.join('\n  ')}`,
       );
     }
-    if (report.dangling.size > 0) {
-      const lines = [...report.dangling].sort().map(([k, n]) => `${k}: ${n}`);
-      parts.push(
-        `${report.dangling.size} field(s) reference rows that didn't cross:\n  ${lines.join('\n  ')}`,
-      );
-      if ([...report.dangling.keys()].some((k) => k.endsWith('→ moderationActions'))) {
-        parts.push(AUDIT_DANGLING);
-      }
-    }
+    if (report.dangling.size > 0) parts.push(...danglingMessage(report.dangling));
     if (staffDrawingsAtStake(report)) parts.push(staffDrawingsMessage(report));
     if (incompleteAudit(report) > 0) parts.push(incompleteAuditMessage(report));
     throw new Stop(parts.join('\n'));

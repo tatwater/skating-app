@@ -196,24 +196,62 @@ export const MAY_DANGLE: Readonly<Record<string, { why: string; at: 'both' | 're
  * What happens to a reference to a row the seed or a refresh drops, when the reference is anywhere
  * but a row's top-level `waterBodyId` or `subAreaId` (those take their row with them: the cascade).
  * Nothing that crosses names a row that didn't (B07 §2.1, the ruling of 2026-12-17):
- * - `drop`: the row goes too; it is about the dropped row.
+ * - `drop`: the row goes too; it is about the dropped row (a row of the same table included: a body
+ *   merged into one that goes, a run whose parent goes; worked to a fixed point).
  * - `clean`: the list loses the entry naming it (an id in an id list, or the whole object holding it,
  *   with whatever it copied from the dropped row: a name, a ring, an extent), and `alongside`, a
- *   list kept in step, loses the entry at the same place. A list left empty stays empty (`keep`,
- *   where empty says something: measured, none), goes (`unset`, as its writer leaves it), or
- *   (`dropIfOpen`) takes an `open` row with it and goes from a decided one.
+ *   list kept in step, loses the entry at the same place. The list may sit inside objects and other
+ *   lists (`emailQueue[].email.sites[].waterBodyId`): every such list loses its entries. A list left
+ *   empty stays empty (`keep`, where empty says something: measured, none) or goes (`unset`, as its
+ *   writer leaves it); `whenEmptySet` then sets a field as that writer does, unless it holds `unless`.
+ * - `at: 'refresh'`: the treatment applies on a refresh, which runs unattended, so no row a person
+ *   can make on production stops it for good. At the seed such a reference stops the run, named, with
+ *   `onDev` (what to settle on dev before the snapshot), unless the seed is told to treat it as a
+ *   refresh does (`--clean-references`).
  *
  * Any other reference to a dropped row, at any depth, stops the run, naming its field: cleaning it
  * would change what the row says. Keyed `table.path`; the test holds each to the schema.
  */
-export type OnDroppedRow =
+export type OnDroppedRow = (
   | { treat: 'drop'; why: string }
   | {
       treat: 'clean';
       why: string;
-      whenEmpty: 'keep' | 'unset' | 'dropIfOpen';
+      whenEmpty: 'keep' | 'unset';
       alongside?: string;
-    };
+      whenEmptySet?: { field: string; value: string; unless: string };
+    }
+) & { at?: 'refresh'; onDev?: string };
+
+/** What to do on dev about a history record, which no screen edits. */
+const HISTORY =
+  'a record of what was, which nothing on dev edits: carry the drawing (--repoint its drawer, if staff drew it)';
+
+/** The season record's lists that name a body, in both of its tables (`seasonRecordFields`). */
+const SEASON_LISTS = [
+  'sentinels[].waterBodyId',
+  'opening.sentinels[].waterBodyId',
+  'imageryNudgeSites[].waterBodyId',
+  'winter.frozen[].waterBodyId',
+  'emailQueue[].email.sentinels[].waterBodyId',
+  'emailQueue[].email.sites[].waterBodyId',
+  'emailQueue[].email.frozen[].waterBodyId',
+] as const;
+
+const seasonLists = Object.fromEntries(
+  ['imageryIngestSeasons', 'imageryIngestSeasonsSuperseded'].flatMap((table) =>
+    SEASON_LISTS.map((path) => [
+      `${table}.${path}`,
+      {
+        treat: 'clean',
+        why: 'the season’s record loses a site that stays behind; its counts stay as recorded',
+        whenEmpty: 'keep',
+        at: 'refresh',
+        onDev: HISTORY,
+      } satisfies OnDroppedRow,
+    ]),
+  ),
+);
 
 export const ON_A_DROPPED_ROW: Readonly<Record<string, OnDroppedRow>> = {
   'bodyGeoLinks.neighborId': { treat: 'drop', why: 'a link between two bodies, one of them gone' },
@@ -233,8 +271,9 @@ export const ON_A_DROPPED_ROW: Readonly<Record<string, OnDroppedRow>> = {
   },
   'waterBodies.duplicateCandidateIds[]': {
     treat: 'clean',
-    why: 'a duplicate partner that is gone; the flagging writer leaves no list rather than an empty one',
+    why: 'a duplicate partner that is gone; left with none, the body is unflagged as clearDuplicateFlag leaves it (no list, dedupStatus clean unless merged)',
     whenEmpty: 'unset',
+    whenEmptySet: { field: 'dedupStatus', value: 'clean', unless: 'merged' },
   },
   'waterBodies.dedupEvidence[].otherId': {
     treat: 'clean',
@@ -253,8 +292,8 @@ export const ON_A_DROPPED_ROW: Readonly<Record<string, OnDroppedRow>> = {
   },
   'corpusPlaceNames.candidateBodyIds[]': {
     treat: 'clean',
-    why: 'a place name loses a candidate lake that is gone; an open one left with none goes, a decided one stays',
-    whenEmpty: 'dropIfOpen',
+    why: 'a place name loses a candidate lake that is gone, with its label; left with none, both go and the row stays, as the corpus loader leaves it',
+    whenEmpty: 'unset',
     alongside: 'candidateLabels',
   },
   'bodyGeoMarkQueue.all[].skip': {
@@ -267,6 +306,59 @@ export const ON_A_DROPPED_ROW: Readonly<Record<string, OnDroppedRow>> = {
     why: 'a neighbor that is gone goes whole, with the name and ring copied from it; an empty list still says the facts were computed',
     whenEmpty: 'keep',
   },
+
+  // On a refresh only; at the seed each stops, named, with what to do on dev.
+  'waterBodies.mergedIntoId': {
+    treat: 'drop',
+    why: 'a body merged into one that stays behind: its tombstone would point at nothing, so it stays behind too, with what names it',
+    at: 'refresh',
+    onDev:
+      'a body merged into a drawing that stays on dev: unmerge it on dev, or carry the drawing (--repoint its drawer, if staff drew it)',
+  },
+  'bodyLandmarks.mergedIntoId': {
+    treat: 'drop',
+    why: 'a landmark merged into one that stays behind stays behind too',
+    at: 'refresh',
+    onDev:
+      'a landmark merged into one on a drawing that stays on dev: carry the drawing (--repoint its drawer, if staff drew it)',
+  },
+  'corpusPlaceNames.landmarkId': {
+    treat: 'drop',
+    why: 'a name placed by a landmark that stays behind; a placed name isn’t counted in the queue',
+    at: 'refresh',
+    onDev:
+      'a place name placed by a landmark that stays on dev: carry the landmark’s drawing (--repoint its drawer, if staff drew it)',
+  },
+  'importRuns.parentRunId': {
+    treat: 'drop',
+    why: 'a run follows its parent',
+    at: 'refresh',
+    onDev: HISTORY,
+  },
+  'rolloverDormantPages.entries[].waterBodyId': {
+    treat: 'clean',
+    why: 'the July pass’s list loses a body that stays behind, with its name and states',
+    whenEmpty: 'keep',
+    at: 'refresh',
+    onDev: HISTORY,
+  },
+  'seasonWatchSettings.sentinels[].waterBodyId': {
+    treat: 'clean',
+    why: 'a sentinel that stays behind leaves the roster',
+    whenEmpty: 'keep',
+    at: 'refresh',
+    onDev:
+      'take it off the season watch’s sentinels on dev (Seasons › Settings); an older saved version can’t be edited, so carry the drawing instead if one names it',
+  },
+  'seasonWatchSettings.pinned[].waterBodyId': {
+    treat: 'clean',
+    why: 'a pinned site that stays behind leaves the roster',
+    whenEmpty: 'keep',
+    at: 'refresh',
+    onDev:
+      'unpin it on dev (Seasons › Settings); an older saved version can’t be edited, so carry the drawing instead if one names it',
+  },
+  ...seasonLists,
 };
 
 const carry = (why: string, more: Partial<TableRuling> = {}): TableRuling => ({

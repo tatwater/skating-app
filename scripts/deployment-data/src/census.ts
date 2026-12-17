@@ -14,6 +14,7 @@ export function runCensus(
     repoint: readonly string[];
     leaveStaffDrawings?: boolean;
     leaveIncompleteAudit?: boolean;
+    cleanReferences?: boolean;
   },
 ): Promise<SeedReport> {
   return runSeed(snapshotPath, { ...options, target: new Map() }, null, false);

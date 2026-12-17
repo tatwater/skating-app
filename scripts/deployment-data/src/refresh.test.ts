@@ -1,6 +1,6 @@
 import { join } from 'node:path';
 import { removedCountDeltas } from '@skating/convex/libraryCounts';
-import { REFRESH_TABLES, TABLE_RULINGS } from '@skating/convex/tableRulings';
+import { REFRESH_TABLES, RULE_CONSTANTS, TABLE_RULINGS } from '@skating/convex/tableRulings';
 import { TASK_COUNTED_TABLES, taskCountKeysOf } from '@skating/convex/taskCounts';
 import fc from 'fast-check';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
@@ -524,6 +524,7 @@ describe('people’s drawings on the refresh (D464)', () => {
       waterBodies: [
         row('waterBodies', 1, {
           source: 'osm',
+          dedupStatus: 'near_certain',
           duplicateCandidateIds: [B3],
           dedupEvidence: [{ otherId: B3, reason: 'create-overlap' }],
         }),
@@ -566,13 +567,21 @@ describe('people’s drawings on the refresh (D464)', () => {
     const [b1] = (await lines(outPath, 'waterBodies')).map((l) => parseRow(l, 'b'));
     expect(b1).not.toHaveProperty('duplicateCandidateIds');
     expect(b1).not.toHaveProperty('dedupEvidence');
+    // Left with no partner, it is unflagged as clearDuplicateFlag leaves a body.
+    expect(b1?.dedupStatus).toBe('clean');
     expect(await ids(outPath, 'corpusTasks')).toEqual([idOf('corpusTasks', 6)]);
     const placeNames = (await lines(outPath, 'corpusPlaceNames')).map((l) => parseRow(l, 'p'));
+    // Left with no candidate, a place name loses the list and its labels and stays, open or not, as
+    // the corpus loader leaves one: its count in the queue is untouched.
     expect(placeNames).toMatchObject([
+      { status: 'open' },
       { candidateBodyIds: [B1], candidateLabels: ['y'] },
       { status: 'placed' },
     ]);
-    expect(placeNames[1]).not.toHaveProperty('candidateBodyIds');
+    for (const i of [0, 2]) {
+      expect(placeNames[i]).not.toHaveProperty('candidateBodyIds');
+      expect(placeNames[i]).not.toHaveProperty('candidateLabels');
+    }
     const facts = parseRow((await lines(outPath, 'bodyGeoFacts'))[0] as string, 'f');
     expect((facts.neighbors as Value[]).map((n) => n.waterBodyId)).toEqual([B2]);
     // The box about the dropped drawing goes whole: it is the drawing's padded extent.
@@ -584,53 +593,110 @@ describe('people’s drawings on the refresh (D464)', () => {
       expect.stringContaining('"key":"open:duplicates","count":1.0'),
       expect.stringContaining('"key":"open:duplicates:suspected","count":1.0'),
       expect.stringContaining('"key":"open:recurrence","count":0.0'),
-      expect.stringContaining('"key":"open:placeNames","count":1.0'),
+      expect.stringContaining('"key":"open:placeNames","count":2.0'),
       expect.stringContaining('"key":"open:classConflicts","count":4.0'),
     ]);
-    expect(report.taskCountsAdjusted).toBe(4);
+    expect(report.taskCountsAdjusted).toBe(3);
     expect([...report.referenceDrops].sort()).toEqual([
-      ['corpusPlaceNames.candidateBodyIds[]', 1],
       ['corpusTasks.pairedWaterBodyId', 1],
       ['lotLinkHolds.putInId', 1],
     ]);
     expect([...report.referenceCleans].sort()).toEqual([
       ['bodyGeoFacts.neighbors[].waterBodyId', 1],
       ['bodyGeoMarkQueue.all[].skip', 1],
-      ['corpusPlaceNames.candidateBodyIds[]', 2],
+      ['corpusPlaceNames.candidateBodyIds[]', 3],
       ['waterBodies.dedupEvidence[].otherId', 1],
       ['waterBodies.duplicateCandidateIds[]', 1],
     ]);
     const text = formatRefresh(report);
-    expect(text).toContain('Corpus queue counts adjusted for the dropped tasks: 4');
+    expect(text).toContain('Corpus queue counts adjusted for the dropped tasks: 3');
     expect(text).toContain('cleaned of a dropped row: bodyGeoFacts.neighbors[].waterBodyId: 1');
   });
 
-  test('a reference to a dropped row that the rulings give no treatment stops the run, every field named', async () => {
+  test('no row a person makes on production stops a refresh: merges, rosters and records are treated, counted', async () => {
     const prod = production();
-    const site = { waterBodyId: B3, name: 'x' };
+    const site = (id: string) => ({ waterBodyId: id, name: 'x' });
+    const B5 = idOf('waterBodies', 5);
     const { source } = fakeSource({
       ...prod,
       waterBodies: [
         ...prod.waterBodies,
-        row('waterBodies', 4, { source: 'osm', mergedIntoId: B3 }),
+        // A chain into the dropped drawing, read before the body it is merged into: the own-drops
+        // pass goes again until nothing new drops, so both stay behind.
+        row('waterBodies', 4, { source: 'osm', dedupStatus: 'merged', mergedIntoId: B5 }),
+        row('waterBodies', 5, { source: 'osm', dedupStatus: 'merged', mergedIntoId: B3 }),
       ],
-      seasonWatchSettings: [row('seasonWatchSettings', 1, { sentinels: [site], pinned: [site] })],
+      seasonWatchSettings: [
+        row('seasonWatchSettings', 1, {
+          sentinels: [site(B3), site(B1)],
+          pinned: [site(B3)],
+        }),
+      ],
+      imageryIngestSeasons: [
+        row('imageryIngestSeasons', 1, {
+          season: 'winter-2026',
+          sentinels: [site(B3)],
+          winter: { frozen: [site(B3), site(B1)], reported: 2 },
+          emailQueue: [{ email: { sites: [site(B3)] } }],
+        }),
+      ],
+      bodyLandmarks: [
+        row('bodyLandmarks', 1, { waterBodyId: B1, mergedIntoId: idOf('bodyLandmarks', 2) }),
+        row('bodyLandmarks', 2, { waterBodyId: B3 }),
+      ],
+      corpusPlaceNames: [
+        row('corpusPlaceNames', 1, { status: 'placed', landmarkId: idOf('bodyLandmarks', 1) }),
+      ],
+      // A run whose parent is the dropped summary backfill, and one whose parent crosses.
+      importRuns: [
+        row('importRuns', 1, { campaignId: RULE_CONSTANTS.summaryBackfillCampaign }),
+        row('importRuns', 2, { campaignId: 'c', parentRunId: idOf('importRuns', 1) }),
+        row('importRuns', 3, { campaignId: 'c' }),
+        row('importRuns', 4, { campaignId: 'c', parentRunId: idOf('importRuns', 3) }),
+      ],
     });
-    const error = (await refresh(source, ['waterBodies', 'seasonWatchSettings'], TARGET, [
-      ST,
-    ]).catch((e: unknown) => e)) as Error;
-    expect(error).toBeInstanceOf(Stop);
-    expect(error.message).toBe(
-      [
-        '3 field(s) name a row the refresh dropped, and the rulings give them no treatment (B07 §2.1):',
-        '  seasonWatchSettings.pinned[].waterBodyId: 1',
-        '  seasonWatchSettings.sentinels[].waterBodyId: 1',
-        '  waterBodies.mergedIntoId: 1',
-      ].join('\n'),
+    const asked = [
+      'waterBodies',
+      'seasonWatchSettings',
+      'imageryIngestSeasons',
+      'bodyLandmarks',
+      'corpusPlaceNames',
+      'importRuns',
+    ];
+    const { outPath, report } = await refresh(source, asked, TARGET, [ST]);
+    expect(await ids(outPath, 'waterBodies')).toEqual([B1, idOf('waterBodies', 2)]);
+    expect(await ids(outPath, 'importRuns')).toEqual([
+      idOf('importRuns', 3),
+      idOf('importRuns', 4),
+    ]);
+    const [settings] = (await lines(outPath, 'seasonWatchSettings')).map((l) => parseRow(l, 's'));
+    expect(settings).toMatchObject({ sentinels: [site(B1)], pinned: [] });
+    const [season] = (await lines(outPath, 'imageryIngestSeasons')).map((l) => parseRow(l, 's'));
+    expect(season).toMatchObject({
+      sentinels: [],
+      winter: { frozen: [site(B1)], reported: 2 },
+      emailQueue: [{ email: { sites: [] } }],
+    });
+    expect(await ids(outPath, 'bodyLandmarks')).toEqual([]);
+    expect(await ids(outPath, 'corpusPlaceNames')).toEqual([]);
+    expect(Object.fromEntries(report.referenceDrops)).toEqual({
+      'waterBodies.mergedIntoId': 2,
+      'bodyLandmarks.mergedIntoId': 1,
+      'corpusPlaceNames.landmarkId': 1,
+      'importRuns.parentRunId': 1,
+    });
+    expect(Object.fromEntries(report.referenceCleans)).toEqual({
+      'seasonWatchSettings.sentinels[].waterBodyId': 1,
+      'seasonWatchSettings.pinned[].waterBodyId': 1,
+      'imageryIngestSeasons.sentinels[].waterBodyId': 1,
+      'imageryIngestSeasons.winter.frozen[].waterBodyId': 1,
+      'imageryIngestSeasons.emailQueue[].email.sites[].waterBodyId': 1,
+    });
+    expect(formatRefresh(report)).toContain(
+      'cleaned of a dropped row: seasonWatchSettings.sentinels[].waterBodyId: 1',
     );
-    expect(error.message).not.toContain(B3);
-    // Read only for what it drops, the same table records none of its findings: putIns alone reads
-    // waterBodies for context, and neither stops nor counts its untreated field.
+    // Read only for what it drops, a table records none of its findings: putIns alone reads
+    // waterBodies for context, and counts nothing of it.
     const alone = await refresh(source, ['putIns'], TARGET, [ST]);
     expect(alone.report.readForContext).toEqual(['waterBodies', 'waterBodySubAreas']);
     expect(alone.report.referenceDrops.size + alone.report.referenceCleans.size).toBe(0);

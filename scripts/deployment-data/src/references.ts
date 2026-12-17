@@ -77,10 +77,8 @@ export function canDrop(table: string, at: At): boolean {
       applies(ruling.transform) ||
       idPaths(table).some((p) => {
         if (CASCADE[p.path] === p.table) return canDrop(p.table, at);
-        const on = ON_A_DROPPED_ROW[`${table}.${p.path}`];
-        const takesRow =
-          on?.treat === 'drop' || (on?.treat === 'clean' && on.whenEmpty === 'dropIfOpen');
-        return takesRow && canDrop(p.table, at);
+        // A refresh-only drop counts at the seed too: at most it orders a read the seed didn't need.
+        return ON_A_DROPPED_ROW[`${table}.${p.path}`]?.treat === 'drop' && canDrop(p.table, at);
       }));
   memo.set(table, answer);
   return answer;
@@ -148,8 +146,24 @@ export interface Hits {
 
 const NONE: Hits = Object.freeze({ drop: null, clean: [], stop: [] }) as Hits;
 
+/**
+ * The treatment a reference gets here: a refresh-only one (`at: 'refresh'`) applies at the seed only
+ * when the seed is told to treat such references as a refresh does (`--clean-references`).
+ */
+export function treatmentOf(ref: Reference, at: At, cleanAtSeed = false): OnDroppedRow | null {
+  const on = ref.on;
+  if (on?.at === 'refresh' && at === 'seed' && !cleanAtSeed) return null;
+  return on;
+}
+
 /** What a row's references to the rows dropped so far ask for. Reads the row; changes nothing. */
-export function hitsOf(table: string, row: Row, dropped: Dropped, at: At): Hits {
+export function hitsOf(
+  table: string,
+  row: Row,
+  dropped: Dropped,
+  at: At,
+  cleanAtSeed = false,
+): Hits {
   let hits: Hits | null = null;
   for (const ref of referencesOf(table, at)) {
     const gone = dropped.get(ref.target);
@@ -157,53 +171,69 @@ export function hitsOf(table: string, row: Row, dropped: Dropped, at: At): Hits 
     const values = valuesAt(row, ref.path).filter((v): v is string => typeof v === 'string');
     if (!values.some((v) => gone.has(v))) continue;
     hits ??= { drop: null, clean: [], stop: [] };
-    const on = ref.on;
+    const on = treatmentOf(ref, at, cleanAtSeed);
     if (on === null) hits.stop.push(ref.key);
     else if (on.treat === 'drop') hits.drop ??= ref.key;
-    else if (
-      on.treat === 'clean' &&
-      on.whenEmpty === 'dropIfOpen' &&
-      row.status === 'open' &&
-      values.every((v) => gone.has(v))
-    )
-      hits.drop ??= ref.key;
     else hits.clean.push(ref.key);
   }
   return hits ?? NONE;
 }
 
-/** Cleans a row's references to dropped rows, in place (`keys` from `hitsOf`). */
+const isObject = (v: unknown): v is Row => v !== null && typeof v === 'object' && !Array.isArray(v);
+
+/**
+ * Cleans a row's references to dropped rows, in place (`keys` from `hitsOf`): every list the path
+ * reaches loses each entry naming a dropped row. Returns how many entries each key lost.
+ */
 export function cleanRow(
   table: string,
   row: Row,
   dropped: Dropped,
   keys: readonly string[],
   at: At,
-): void {
+): Map<string, number> {
+  const removed = new Map<string, number>();
   for (const key of keys) {
     const ref = referencesOf(table, at).find((r) => r.key === key);
     const on = ref?.on;
     if (!ref || !on || on.treat === 'drop') throw new Error(`${key} isn't a reference to clean`);
     const gone = dropped.get(ref.target) as ReadonlySet<string>;
-    // `list[]` or `list[].field` (the rulings' test holds every treated path to these two shapes).
-    const [list = '', rest = ''] = ref.path.split('[]');
-    const field = rest.slice(1);
-    const items = Array.isArray(row[list]) ? (row[list] as unknown[]) : [];
-    const named = (item: unknown) => gone.has((field ? (item as Row)[field] : item) as string);
-    const keep = items.map((item) => !named(item));
-    row[list] = items.filter((_, i) => keep[i]);
-    const beside = on.alongside;
-    if (beside !== undefined && Array.isArray(row[beside])) {
-      row[beside] = (row[beside] as unknown[]).filter((_, i) => keep[i]);
+    // `…list[]` or `…list[].field`: the list is the last `[]`'s, held by every object the path before
+    // it reaches (the row itself for a top-level list; the rulings' test holds every path to this).
+    const cut = ref.path.lastIndexOf('[]');
+    const container = ref.path.slice(0, cut);
+    const rest = ref.path.slice(cut + 2);
+    const field = rest.startsWith('.') ? rest.slice(1) : '';
+    const dot = container.lastIndexOf('.');
+    const list = container.slice(dot + 1);
+    const holders = dot === -1 ? [row] : valuesAt(row, container.slice(0, dot)).filter(isObject);
+    const named = (item: unknown) =>
+      gone.has((field ? (isObject(item) ? item[field] : undefined) : item) as string);
+    let lost = 0;
+    for (const holder of holders) {
+      if (!Array.isArray(holder[list])) continue;
+      const items = holder[list] as unknown[];
+      const keep = items.map((item) => !named(item));
+      holder[list] = items.filter((_, i) => keep[i]);
+      lost += items.length - (holder[list] as unknown[]).length;
+      const beside = on.alongside;
+      if (beside !== undefined && Array.isArray(holder[beside])) {
+        holder[beside] = (holder[beside] as unknown[]).filter((_, i) => keep[i]);
+      }
+      if ((holder[list] as unknown[]).length === 0 && on.whenEmpty === 'unset') {
+        delete holder[list];
+        if (beside !== undefined) delete holder[beside];
+        const then = on.whenEmptySet;
+        if (then !== undefined && holder[then.field] !== then.unless)
+          holder[then.field] = then.value;
+      }
     }
-    if ((row[list] as unknown[]).length === 0 && on.whenEmpty !== 'keep') {
-      delete row[list];
-      if (beside !== undefined) delete row[beside];
-    }
+    removed.set(key, lost);
   }
+  return removed;
 }
 
-/** Adds one to `field`'s tally. */
-export function tally(map: Map<string, number>, field: string): void {
-  map.set(field, (map.get(field) ?? 0) + 1);
+/** Adds `n` (one by default) to `field`'s tally. */
+export function tally(map: Map<string, number>, field: string, n = 1): void {
+  map.set(field, (map.get(field) ?? 0) + n);
 }

@@ -110,25 +110,30 @@ describe('the table ruling', () => {
       // Both ends are refreshed, and the cascade's own fields are the cascade's.
       expect(REFRESH_TABLES.has(table) && REFRESH_TABLES.has(target), key).toBe(true);
       expect(['waterBodyId', 'subAreaId'], key).not.toContain(path);
-      if (on.treat === 'drop') {
-        // A row dropped for naming its own table's dropped row would need a fixed point.
-        expect(target, key).not.toBe(table);
-      } else {
-        expect(path, key).toMatch(/^\w+\[\](\.\w+)?$/);
+      // A refresh-only treatment says what to do on dev when the seed stops on it.
+      expect(on.at === 'refresh', key).toBe(on.onDev !== undefined);
+      if (on.treat === 'clean') {
+        // The list may sit inside objects and lists; the entry is an id or an object holding one.
+        expect(path, key).toMatch(/^(\w+(\[\])?\.)*\w+\[\](\.\w+)?$/);
         if (on.alongside !== undefined) {
+          expect(path, key).toMatch(/^\w+\[\](\.\w+)?$/);
           expect(
             pathsOf(table).some((p) => p.path.startsWith(`${on.alongside}[]`)),
             key,
           ).toBe(true);
         }
-        if (on.whenEmpty === 'unset' || on.whenEmpty === 'dropIfOpen') {
+        if (on.whenEmpty === 'unset') {
+          expect(path, key).toMatch(/^\w+\[\]/);
           expect(optional(table, path.split('[]')[0] as string), key).toBe(true);
         }
-        if (on.whenEmpty === 'dropIfOpen') {
-          const statuses = pathsOf(table).flatMap((p) =>
-            p.path === 'status' && p.kind === 'literal' ? [p.value] : [],
+        if (on.whenEmptySet !== undefined) {
+          expect(on.whenEmpty, key).toBe('unset');
+          const values = pathsOf(table).flatMap((p) =>
+            p.path === on.whenEmptySet?.field && p.kind === 'literal' ? [p.value] : [],
           );
-          expect(statuses, key).toContain('open');
+          expect(values, key).toEqual(
+            expect.arrayContaining([on.whenEmptySet.value, on.whenEmptySet.unless]),
+          );
         }
       }
     }

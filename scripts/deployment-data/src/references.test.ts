@@ -9,6 +9,7 @@ import {
   hitsOf,
   readOrder,
   referencesOf,
+  treatmentOf,
 } from './references';
 import { idOf } from './testing';
 
@@ -24,11 +25,11 @@ const dropped = new Map([
 ]);
 
 /** A row's hits, then the row as cleaned. */
-function treat(table: string, row: Row, at: At = 'refresh') {
-  const hits = hitsOf(table, row, dropped, at);
+function treat(table: string, row: Row, at: At = 'refresh', cleanAtSeed = false) {
+  const hits = hitsOf(table, row, dropped, at, cleanAtSeed);
   const copy = structuredClone(row);
-  if (hits.drop === null) cleanRow(table, copy, dropped, hits.clean, at);
-  return { hits, row: copy };
+  const lost = hits.drop === null ? cleanRow(table, copy, dropped, hits.clean, at) : new Map();
+  return { hits, row: copy, lost };
 }
 
 describe('which references are judged', () => {
@@ -60,13 +61,21 @@ describe('which references are judged', () => {
     ]);
   });
 
-  test('the cascade’s own fields are the cascade’s; a field with no treatment stops', () => {
+  test('the cascade’s own fields are the cascade’s; a refresh-only treatment stops the seed', () => {
     expect(referencesOf('putIns', 'refresh').map((r) => r.path)).toEqual([]);
-    expect(referencesOf('waterBodies', 'refresh').find((r) => r.path === 'mergedIntoId')?.on).toBe(
-      null,
-    );
+    const merged = referencesOf('waterBodies', 'seed').find((r) => r.path === 'mergedIntoId');
+    expect(merged && treatmentOf(merged, 'refresh')?.treat).toBe('drop');
+    expect(merged && treatmentOf(merged, 'seed')).toBe(null);
+    expect(merged && treatmentOf(merged, 'seed', true)?.treat).toBe('drop');
     expect(dependsOn('bodyLibraryCounts', 'refresh')).toEqual(['bodyLibraryRows']);
     expect(dependsOn('corpusTaskCounts', 'refresh')).toEqual(['corpusPlaceNames', 'corpusTasks']);
+  });
+
+  test('no row on production can stop a refresh for good: every reference it judges is treated', () => {
+    const untreated = [...REFRESH_TABLES].flatMap((t) =>
+      referencesOf(t, 'refresh').flatMap((r) => (treatmentOf(r, 'refresh') ? [] : [r.key])),
+    );
+    expect(untreated).toEqual([]);
   });
 
   test('a table the write never drops from is never waited on', () => {
@@ -101,6 +110,7 @@ describe('what a reference to a dropped row does', () => {
 
   test('a list loses the entry, kept empty or removed as its writer leaves it', () => {
     const body = treat('waterBodies', {
+      dedupStatus: 'near_certain',
       bayHolders: [
         { waterBodyId: B3, share: 0.6 },
         { waterBodyId: B2, share: 0.3 },
@@ -113,7 +123,23 @@ describe('what a reference to a dropped row does', () => {
       'waterBodies.duplicateCandidateIds[]',
       'waterBodies.dedupEvidence[].otherId',
     ]);
-    expect(body.row).toEqual({ bayHolders: [{ waterBodyId: B2, share: 0.3 }] });
+    // Left with no partner, the body is unflagged as clearDuplicateFlag leaves it.
+    expect(body.row).toEqual({
+      dedupStatus: 'clean',
+      bayHolders: [{ waterBodyId: B2, share: 0.3 }],
+    });
+    expect([...body.lost]).toEqual([
+      ['waterBodies.bayHolders[].waterBodyId', 1],
+      ['waterBodies.duplicateCandidateIds[]', 1],
+      ['waterBodies.dedupEvidence[].otherId', 1],
+    ]);
+    // A merged body stays merged; one with a partner left keeps its flag.
+    expect(
+      treat('waterBodies', { dedupStatus: 'merged', duplicateCandidateIds: [B3] }).row,
+    ).toEqual({ dedupStatus: 'merged' });
+    expect(
+      treat('waterBodies', { dedupStatus: 'near_certain', duplicateCandidateIds: [B3, B2] }).row,
+    ).toEqual({ dedupStatus: 'near_certain', duplicateCandidateIds: [B2] });
     const facts = treat('bodyGeoFacts', { waterBodyId: B1, neighbors: [{ waterBodyId: B3 }] });
     expect(facts.row.neighbors).toEqual([]);
     const names = treat('bodyNameLists', {
@@ -124,7 +150,7 @@ describe('what a reference to a dropped row does', () => {
     expect(names.row).toEqual({ waterBodyId: B1, landmarks: [], bays: [] });
   });
 
-  test('a place name loses a candidate and its label; an open one left with none goes', () => {
+  test('a place name loses a candidate and its label; left with none, both go and the row stays', () => {
     const two = treat('corpusPlaceNames', {
       status: 'open',
       candidateBodyIds: [B3, B1],
@@ -132,19 +158,62 @@ describe('what a reference to a dropped row does', () => {
     });
     expect(two.hits.drop).toBe(null);
     expect(two.row).toEqual({ status: 'open', candidateBodyIds: [B1], candidateLabels: ['kept'] });
-    const open = treat('corpusPlaceNames', {
-      status: 'open',
-      candidateBodyIds: [B3],
-      candidateLabels: ['gone'],
+    for (const status of ['open', 'placed']) {
+      const none = treat('corpusPlaceNames', {
+        status,
+        candidateBodyIds: [B3],
+        candidateLabels: ['gone'],
+      });
+      expect(none.hits.drop).toBe(null);
+      expect(none.row).toEqual({ status });
+    }
+  });
+
+  test('a list inside objects and lists loses its entries wherever the path reaches, counted', () => {
+    const season = treat('imageryIngestSeasons', {
+      sentinels: [{ waterBodyId: B3 }, { waterBodyId: B2 }],
+      opening: { sentinels: [{ waterBodyId: B3 }] },
+      imageryNudgeSites: [{ waterBodyId: B1 }],
+      winter: { frozen: [{ waterBodyId: B3 }], of: 4 },
+      emailQueue: [
+        {
+          email: {
+            sentinels: [{ waterBodyId: B3 }],
+            sites: [{ waterBodyId: B3 }, { waterBodyId: B1 }],
+          },
+        },
+        { email: { frozen: [{ waterBodyId: B3 }] } },
+      ],
     });
-    expect(open.hits.drop).toBe('corpusPlaceNames.candidateBodyIds[]');
-    const placed = treat('corpusPlaceNames', {
-      status: 'placed',
-      candidateBodyIds: [B3],
-      candidateLabels: ['gone'],
+    expect(season.hits.drop).toBe(null);
+    expect(season.row).toEqual({
+      sentinels: [{ waterBodyId: B2 }],
+      opening: { sentinels: [] },
+      imageryNudgeSites: [{ waterBodyId: B1 }],
+      // The counts beside a list stay as recorded.
+      winter: { frozen: [], of: 4 },
+      emailQueue: [
+        { email: { sentinels: [], sites: [{ waterBodyId: B1 }] } },
+        { email: { frozen: [] } },
+      ],
     });
-    expect(placed.hits.drop).toBe(null);
-    expect(placed.row).toEqual({ status: 'placed' });
+    expect(Object.fromEntries(season.lost)).toEqual({
+      'imageryIngestSeasons.sentinels[].waterBodyId': 1,
+      'imageryIngestSeasons.opening.sentinels[].waterBodyId': 1,
+      'imageryIngestSeasons.winter.frozen[].waterBodyId': 1,
+      'imageryIngestSeasons.emailQueue[].email.sentinels[].waterBodyId': 1,
+      'imageryIngestSeasons.emailQueue[].email.sites[].waterBodyId': 1,
+      'imageryIngestSeasons.emailQueue[].email.frozen[].waterBodyId': 1,
+    });
+    const roster = treat('seasonWatchSettings', {
+      sentinels: [{ waterBodyId: B3 }],
+      pinned: [{ waterBodyId: B3 }, { waterBodyId: B2 }],
+    });
+    expect(roster.row).toEqual({ sentinels: [], pinned: [{ waterBodyId: B2 }] });
+    const pages = treat('rolloverDormantPages', {
+      entries: [{ waterBodyId: B3, name: 'gone', states: ['VT'] }],
+    });
+    expect(pages.row).toEqual({ entries: [] });
   });
 
   test('a box about a dropped body goes whole, with the extent it copied', () => {
@@ -158,13 +227,22 @@ describe('what a reference to a dropped row does', () => {
     expect(queue.row.all).toEqual([{ ...box, skip: B1 }]);
   });
 
-  test('a field with no treatment is named, and nothing about it changes', () => {
-    const merged = treat('waterBodies', { mergedIntoId: B3, duplicateCandidateIds: [B3, B2] });
+  test('at the seed a refresh-only treatment is a stop, named, and nothing about it changes', () => {
+    const merged = treat(
+      'waterBodies',
+      { mergedIntoId: B3, duplicateCandidateIds: [B3, B2] },
+      'seed',
+    );
     expect(merged.hits.stop).toEqual(['waterBodies.mergedIntoId']);
     expect(merged.row).toEqual({ mergedIntoId: B3, duplicateCandidateIds: [B2] });
     expect(
       treat('corpusPlaceNames', { status: 'placed', landmarkId: L3 }, 'seed').hits.stop,
     ).toEqual(['corpusPlaceNames.landmarkId']);
+    // On a refresh, and at the seed when told to, the row goes.
+    expect(treat('waterBodies', { mergedIntoId: B3 }).hits.drop).toBe('waterBodies.mergedIntoId');
+    expect(
+      treat('corpusPlaceNames', { status: 'placed', landmarkId: L3 }, 'seed', true).hits.drop,
+    ).toBe('corpusPlaceNames.landmarkId');
   });
 
   test('only a reference to clean is cleaned', () => {

@@ -8,9 +8,10 @@
  * but the production staff named with `staff` is dropped, and with it every row that names it or its
  * bays at the top level; a put-in only loses the bay. **Nothing that crosses names a row that
  * didn't** (the ruling of 2026-12-17): a reference deeper in a row to any dropped row is treated as
- * the rulings say (`references.ts`): the row goes, its list loses the entry, or the field goes; one
- * they give no treatment stops the run, every such field named with its count, once the whole set is
- * read. So each table is read after the tables its drops depend on (`readOrder`); one that wasn't
+ * the rulings say (`references.ts`): the row goes, or every list it sits in loses the entry, each
+ * counted. A refresh runs unattended, so every reference it judges has a treatment
+ * (`references.test.ts` holds the rulings to that): no row anyone makes on production can stop it for
+ * good. So each table is read after the tables its drops depend on (`readOrder`); one that wasn't
  * asked for is read for what it drops, without writing it. The Bodies library's counts and the
  * Corpus queue's lose what the dropped rows stood in.
  *
@@ -73,7 +74,7 @@ export interface RefreshReport {
   staff: number;
   /** Rows dropped for a reference to a dropped row, by `table.field`. */
   referenceDrops: Map<string, number>;
-  /** Rows whose references to dropped rows were cleaned or unset, by `table.field`. */
+  /** Entries taken out of lists for naming a dropped row, by `table.field`. */
   referenceCleans: Map<string, number>;
   /** Count rows of the Bodies library moved or dropped to take the dropped bodies' rows out. */
   libraryCountsAdjusted: number;
@@ -158,8 +159,6 @@ interface Run {
   libraryDeltas: Map<string, number> | null;
   /** What the dropped tasks and place names took out of each Corpus queue count. */
   taskDeltas: Map<string, number>;
-  /** Fields naming a dropped row that the rulings give no treatment, with their counts. */
-  stops: Map<string, number>;
   report: RefreshReport;
 }
 
@@ -172,9 +171,8 @@ interface Decision {
   field: string | null;
   /** The row as it is to be written, when something changed it. */
   row: Row | null;
-  /** The fields cleaned, when the row crosses. */
-  cleaned: readonly string[];
-  stop: readonly string[];
+  /** The fields cleaned, when the row crosses, with the entries each lost. */
+  cleaned: ReadonlyMap<string, number>;
 }
 
 /** What becomes of one row: the rule, the cascade, a reference, the transform, then the clean. */
@@ -182,7 +180,7 @@ function decide(table: string, ruling: TableRuling, line: string, plain: Row, ru
   const { ctx } = run;
   const rule = ruling.rows?.on === 'both' ? ROW_RULES[ruling.rows.name] : undefined;
   const transform = ruling.transform?.on === 'both' ? TRANSFORMS[ruling.transform.name] : undefined;
-  const none = { field: null, row: null, cleaned: [], stop: [] };
+  const none = { field: null, row: null, cleaned: new Map<string, number>() };
   if (rule && !rule(plain, ctx)) return { ...none, gone: 'byRule' };
   if (cascades(table, plain, ctx)) return { ...none, gone: 'cascaded' };
   const hits = hitsOf(table, plain, run.dropped, 'refresh');
@@ -194,11 +192,12 @@ function decide(table: string, ruling: TableRuling, line: string, plain: Row, ru
     if (result === 'dropped') return { ...none, gone: 'dropped' };
     if (result === 'changed') row = lossless;
   }
+  let cleaned: ReadonlyMap<string, number> = none.cleaned;
   if (hits.clean.length > 0) {
     row ??= parseLossless(line, table);
-    cleanRow(table, row, run.dropped, hits.clean, 'refresh');
+    cleaned = cleanRow(table, row, run.dropped, hits.clean, 'refresh');
   }
-  return { gone: null, field: null, row, cleaned: hits.clean, stop: hits.stop };
+  return { gone: null, field: null, row, cleaned };
 }
 
 /** A row that doesn't cross: kept for what references it, and for the counts it stood in. */
@@ -243,8 +242,7 @@ async function* filtered(
     }
     let row = d.row;
     if (written) {
-      for (const field of d.cleaned) tally(run.report.referenceCleans, field);
-      for (const field of d.stop) tally(run.stops, field);
+      for (const [field, n] of d.cleaned) tally(run.report.referenceCleans, field, n);
     }
     if (table === 'bodyLibraryCounts' && run.libraryDeltas) {
       const next = adjustedCount(plain, run.libraryDeltas);
@@ -283,20 +281,31 @@ async function drain(rows: AsyncIterable<string>): Promise<void> {
 
 /**
  * A table that names its own rows (a body merged into another, a run's parent) learns what it drops
- * before its rows are written, so a reference to a later row is judged against the whole set.
+ * before its rows are written, so a reference to a later row is judged against the whole set: read
+ * again until a pass drops nothing new (a chain of merges into a dropped drawing goes whole).
  */
-async function readOwnDrops(table: string, rows: AsyncIterable<string>, run: Run): Promise<void> {
+async function readOwnDrops(
+  table: string,
+  rows: () => AsyncIterable<string>,
+  run: Run,
+): Promise<void> {
   if (!referencesOf(table, 'refresh').some((r) => r.target === table)) return;
   const ruling = rulingOf(table) as TableRuling;
-  for await (const line of rows) {
-    const plain = parseRow(line, table);
-    if (decide(table, ruling, line, plain, run).gone !== null) {
-      let ids = run.dropped.get(table);
-      if (ids === undefined) {
-        ids = new Set();
-        run.dropped.set(table, ids);
+  let ids = run.dropped.get(table);
+  if (ids === undefined) {
+    ids = new Set();
+    run.dropped.set(table, ids);
+  }
+  let grew = true;
+  while (grew) {
+    grew = false;
+    for await (const line of rows()) {
+      const plain = parseRow(line, table);
+      if (ids.has(plain._id as string)) continue;
+      if (decide(table, ruling, line, plain, run).gone !== null) {
+        ids.add(plain._id as string);
+        grew = true;
       }
-      ids.add(plain._id as string);
     }
   }
 }
@@ -341,7 +350,6 @@ export async function runRefresh(
     libraryRows: new Map(),
     libraryDeltas: null,
     taskDeltas: new Map(),
-    stops: new Map(),
     report: {
       tables: new Map(),
       droppedBodies: 0,
@@ -377,7 +385,7 @@ export async function runRefresh(
           ...run.libraryRows.values(),
         ] as unknown as Parameters<typeof removedCountDeltas>[0]);
       }
-      await readOwnDrops(table, buffer.rows(), run);
+      await readOwnDrops(table, () => buffer.rows(), run);
       const numbers = new Set<number>();
       const rows = filtered(table, ruling, buffer.rows(), count, numbers, run, asked.has(table));
       if (!asked.has(table)) {
@@ -401,13 +409,6 @@ export async function runRefresh(
     }
   } finally {
     await rm(dir, { recursive: true, force: true });
-  }
-  // Every finding in one stop, each with its count, once the whole set is read.
-  if (run.stops.size > 0) {
-    const lines = [...run.stops].sort().map(([field, n]) => `${field}: ${n}`);
-    throw new Stop(
-      `${run.stops.size} field(s) name a row the refresh dropped, and the rulings give them no treatment (B07 §2.1):\n  ${lines.join('\n  ')}`,
-    );
   }
   run.report.droppedBodies = run.ctx.droppedBodies.size;
   run.report.droppedBays = run.ctx.droppedBays.size;

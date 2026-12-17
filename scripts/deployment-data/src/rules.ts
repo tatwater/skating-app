@@ -42,6 +42,8 @@ export interface SeedContext {
   carriedGroups: ReadonlySet<string>;
   /** The production Clerk subject for the founder's row, when known at the seed. */
   founderClerkUserId?: string;
+  /** At the seed, treat each refresh-only reference as a refresh does (`--clean-references`). */
+  cleanReferences?: boolean;
 }
 
 /** The context a refresh can know: whose drawings carry, and the drawings and bays it dropped. */
