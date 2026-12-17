@@ -134,6 +134,19 @@ export const BLOCK_SAMPLES: { [K in HudBlock['kind']]: Sample<K> } = {
     more: 3,
   },
   chips: { kind: 'chips', label: 'Seen', items: ['Black ice', 'Snow patches', 'Pressure ridge'] },
+  section: {
+    kind: 'section',
+    head: '02 · MASCOMA LAKE · SOUTH',
+    time: '09:40–11:40',
+    calls: { label: 'Pat’s call', who: 'Experienced only', rating: 'Good' },
+  },
+  legend: {
+    kind: 'legend',
+    track: 'Track 6.2 mi',
+    hazards: '2 hazards',
+    photos: '5 photos',
+    link: { label: 'Explore in Gli', href: 'https://skate.report/water/w1' },
+  },
 };
 
 /** The frame every block sample sits in: a plain notification card. */

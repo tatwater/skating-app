@@ -5,6 +5,7 @@
  */
 
 import { accountLockedEmail, codeEmail, emailChangedEmail } from './emails/auth';
+import { type GroupPostInput, groupPostEmail } from './emails/groupPost';
 import {
   bountyAnsweredEmail,
   bountyRequestEmail,
@@ -41,6 +42,103 @@ const staff = (content: StaffContent, stamp: string, ref: string): HudSpec => ({
 });
 const withRef = (spec: Omit<HudSpec, 'ref' | 'dev'>, ref: string): HudSpec => ({ ...spec, ref });
 
+/** A gray placeholder image: a fixture needs pixels, not a network. */
+const placeholder = (w: number, h: number, label: string, fill = '#9aa4ad'): string =>
+  `data:image/svg+xml,${encodeURIComponent(
+    `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}"><rect width="100%" height="100%" fill="${fill}"/><text x="50%" y="50%" fill="#fff" font-family="sans-serif" font-size="${Math.round(h / 8)}" text-anchor="middle" dominant-baseline="middle">${label}</text></svg>`,
+  )}`;
+
+/** Wed, Dec 16, 2026 at `h:m` Eastern (EST, UTC−5). */
+const dec16 = (h: number, m: number): number => Date.UTC(2026, 11, 16, h + 5, m);
+
+/** The *Group post · two lakes* board: a title and words, Crystal with no track or photos, Mascoma with both. */
+export const GROUP_POST_TWO_LAKES: GroupPostInput = {
+  subject: 'Crystal Lake and Mascoma Lake · First real day',
+  author: 'Pat Lacasse',
+  first: 'Pat',
+  title: 'First real day',
+  body: 'First real day on both. Crystal was solid but snowy along the east shore, so I moved on to Mascoma, which had black ice from the Shaker Bridge launch to the islands.',
+  timeZone: 'America/New_York',
+  sections: [
+    {
+      lake: 'Crystal Lake',
+      start: dec16(7, 15),
+      end: dec16(8, 40),
+      calls: { who: 'Not for beginners', rating: 'Fair' },
+      map: {
+        src: placeholder(600, 320, 'Map', '#bad1e3'),
+        alt: 'Map of Crystal Lake',
+        width: 600,
+        height: 320,
+      },
+      hazards: 1,
+      photos: 0,
+      exploreHref: `${WEB}/water/w-crystal`,
+      thumbs: [],
+      facts: [
+        { label: 'Ice types', value: 'Snow ice' },
+        { label: 'Snow', value: '2″', note: ' along the east shore' },
+        { label: 'Put-in', value: 'Town beach, Enfield' },
+      ],
+      reportHref: `${WEB}/report/k57db9`,
+    },
+    {
+      lake: 'Mascoma Lake',
+      subArea: 'South',
+      start: dec16(9, 40),
+      end: dec16(11, 40),
+      calls: { who: 'Experienced only', rating: 'Good' },
+      map: {
+        src: placeholder(600, 320, 'Map with track', '#bad1e3'),
+        alt: 'Map of Mascoma Lake with the skate’s track',
+        width: 600,
+        height: 320,
+      },
+      trackMiles: 6.2,
+      hazards: 2,
+      photos: 5,
+      exploreHref: `${WEB}/water/w-mascoma`,
+      thumbs: [1, 2, 3].map((n) => ({
+        src: placeholder(320, 220, `Photo ${n}`),
+        n,
+        alt: `Photo ${n} on Mascoma Lake`,
+      })),
+      more: 2,
+      facts: [
+        { label: 'Ice types', value: 'Black ice' },
+        { label: 'Surface', value: 'Wind-roughened', note: ' after noon' },
+        { label: 'Thickness', value: '5″ (measured)\n4″ (measured)' },
+        { label: 'Snow', value: 'A dusting' },
+        { label: 'Weather', value: '18°F, overcast, wind 8 mph NW' },
+        { label: 'Put-in', value: 'Shaker Bridge launch, Enfield' },
+      ],
+      reportHref: `${WEB}/report/k57dc2`,
+    },
+  ],
+};
+
+/** The *Group post · sparse* board: no title, no words, no map, no photos; one fact. */
+export const GROUP_POST_SPARSE: GroupPostInput = {
+  subject: 'Crystal Lake',
+  author: 'Pat Lacasse',
+  first: 'Pat',
+  timeZone: 'America/New_York',
+  sections: [
+    {
+      lake: 'Crystal Lake',
+      start: dec16(7, 15),
+      end: dec16(8, 40),
+      calls: { who: 'Not for beginners', rating: 'Fair' },
+      hazards: 0,
+      photos: 0,
+      exploreHref: `${WEB}/water/w-crystal`,
+      thumbs: [],
+      facts: [{ label: 'Ice types', value: 'Snow ice' }],
+      reportHref: `${WEB}/report/k57db9`,
+    },
+  ],
+};
+
 export const FIXTURES = {
   // ── Sign-in and account ─────────────────────────────────────────────────────────────────────
   signInCode: withRef(
@@ -72,6 +170,15 @@ export const FIXTURES = {
       validMinutes: 10,
     }),
     '2B90-E41D',
+  ),
+  groupReplyCode: withRef(
+    codeEmail({
+      stamp: '16 DEC 2026 · 12:20 EST',
+      purpose: 'groupReply',
+      code: '208431',
+      validMinutes: 10,
+    }),
+    '9D04-5AC9',
   ),
   newAddressCode: withRef(
     codeEmail({
@@ -309,6 +416,10 @@ export const FIXTURES = {
     }),
     '41B7-D2E9',
   ),
+
+  // ── Shared to a skating group (light: no REF on the page; it rides the send's tags) ─────────
+  groupPost: { ...groupPostEmail(GROUP_POST_TWO_LAKES), ref: '5C20-71AA' },
+  groupPostSparse: { ...groupPostEmail(GROUP_POST_SPARSE), ref: '5C20-71AB' },
 
   // ── Staff ───────────────────────────────────────────────────────────────────────────────
   safetyTicket: staff(

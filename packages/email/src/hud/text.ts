@@ -100,6 +100,19 @@ function block(b: HudBlock): string {
       }`;
     case 'chips':
       return `${b.label.toUpperCase()}: ${b.items.join(', ')}`;
+    case 'section': {
+      const head = b.time ? `${b.head} · ${b.time}` : b.head;
+      const calls = [b.calls?.who, b.calls?.rating].filter((c): c is string => !!c);
+      return b.calls && calls.length > 0
+        ? `${head}\n\n${b.calls.label}: ${calls.join(' · ')}`
+        : head;
+    }
+    case 'legend': {
+      const shown = [b.track, b.hazards, b.photos].filter((c): c is string => !!c);
+      const lines = shown.length > 0 ? [`On the map: ${shown.join(', ')}`] : [];
+      if (b.link) lines.push(`${b.link.label}: ${b.link.href}`);
+      return lines.join('\n');
+    }
   }
 }
 

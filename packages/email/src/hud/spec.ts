@@ -109,7 +109,24 @@ export type HudBlock =
   | { kind: 'terms'; sections: HudTermsSection[] }
   | { kind: 'image'; src: string; alt: string; width: number; height: number; caption?: string }
   | { kind: 'thumbs'; items: HudThumb[]; more?: number }
-  | { kind: 'chips'; label: string; items: string[] };
+  | { kind: 'chips'; label: string; items: string[] }
+  /**
+   * A group post's section head: "01 · MASCOMA LAKE · SOUTH" over a heavy rule, the skate's time at
+   * the right, and under it the author's calls — who it's for as an outlined chip, how it skated as
+   * a filled one.
+   */
+  | { kind: 'section'; head: string; time?: string; calls?: HudCalls }
+  /** What a map shows, by its marks' colors, and a link to explore it on Gli. */
+  | { kind: 'legend'; track?: string; hazards?: string; photos?: string; link?: HudLink };
+
+/** The author's calls under a section head: "Pat's call" · NOT FOR BEGINNERS · FAIR. */
+export interface HudCalls {
+  label: string;
+  /** Who the ice is for, in their words: "Not for beginners". */
+  who?: string;
+  /** How it skated: "Fair". */
+  rating?: string;
+}
 
 export interface HudFooter {
   /** Why this email arrived, in a sentence. */

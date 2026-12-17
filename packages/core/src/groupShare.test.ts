@@ -1,0 +1,264 @@
+import { describe, expect, test } from 'vitest';
+import {
+  GROUP_SHARE_SUBJECT_MAX,
+  GROUP_SHARE_WINDOW_MS,
+  GROUP_SHARES_PER_DAY,
+  groupSenderFrom,
+  groupSenderName,
+  groupShareCalls,
+  groupShareDayOf,
+  groupShareFacts,
+  groupShareSubject,
+  holdsShareSlot,
+  listWords,
+  possessive,
+  type ShareGroupCandidate,
+  shareGroupsFor,
+  sharerFirstName,
+  shareStates,
+  sharesLeftToday,
+  stateWords,
+  trackMiles,
+} from './groupShare';
+
+describe('the window and the day', () => {
+  test('a share waits ten minutes', () => {
+    expect(GROUP_SHARE_WINDOW_MS).toBe(600_000);
+  });
+
+  test('the day is the Eastern calendar day, across midnight UTC and DST', () => {
+    // 11:30 pm EST on Dec 16 is 04:30 UTC on Dec 17: still Eastern's Dec 16.
+    const lateEvening = Date.UTC(2026, 11, 17, 4, 30);
+    const nextMorning = Date.UTC(2026, 11, 17, 5, 30);
+    expect(groupShareDayOf(lateEvening)).toBe(Date.UTC(2026, 11, 16));
+    expect(groupShareDayOf(nextMorning)).toBe(Date.UTC(2026, 11, 17));
+    // In summer (EDT, UTC−4) the day turns at 04:00 UTC.
+    expect(groupShareDayOf(Date.UTC(2026, 6, 2, 3, 59))).toBe(Date.UTC(2026, 6, 1));
+    expect(groupShareDayOf(Date.UTC(2026, 6, 2, 4, 0))).toBe(Date.UTC(2026, 6, 2));
+  });
+
+  test('waiting and sent hold a slot; canceled and failed give it back', () => {
+    expect(holdsShareSlot('waiting')).toBe(true);
+    expect(holdsShareSlot('sent')).toBe(true);
+    expect(holdsShareSlot('canceled')).toBe(false);
+    expect(holdsShareSlot('failed')).toBe(false);
+  });
+
+  test('three a day, never below zero', () => {
+    expect(GROUP_SHARES_PER_DAY).toBe(3);
+    expect(sharesLeftToday(0)).toBe(3);
+    expect(sharesLeftToday(2)).toBe(1);
+    expect(sharesLeftToday(3)).toBe(0);
+    expect(sharesLeftToday(7)).toBe(0);
+    expect(sharesLeftToday(-1)).toBe(3);
+  });
+});
+
+describe('the groups', () => {
+  const g = (name: string, states: string[], over: Partial<ShareGroupCandidate> = {}) => ({
+    name,
+    states,
+    test: false,
+    active: true,
+    ...over,
+  });
+  const groups = [
+    g('VT Skaters', ['VT']),
+    g('NHNordicSkating', ['NH']),
+    g('Twin States', ['NH', 'VT']),
+    g('Old list', ['NH'], { active: false }),
+    g('Dev test', ['NH', 'VT'], { test: true }),
+    g('Maine', ['ME']),
+  ];
+
+  test('the union of groups for the lakes, active, real, by name', () => {
+    expect(shareGroupsFor(groups, ['NH'], false).map((x) => x.name)).toEqual([
+      'NHNordicSkating',
+      'Twin States',
+    ]);
+    expect(shareGroupsFor(groups, ['NH', 'VT', 'NH'], false).map((x) => x.name)).toEqual([
+      'NHNordicSkating',
+      'Twin States',
+      'VT Skaters',
+    ]);
+  });
+
+  test('dev sends only to test groups, and prod never does', () => {
+    expect(shareGroupsFor(groups, ['VT'], true).map((x) => x.name)).toEqual(['Dev test']);
+    expect(shareGroupsFor(groups, ['VT'], false).some((x) => x.test)).toBe(false);
+  });
+
+  test('a lake in no group’s state contributes nothing', () => {
+    expect(shareGroupsFor(groups, ['NY'], false)).toEqual([]);
+    expect(shareGroupsFor(groups, [], false)).toEqual([]);
+    expect(shareGroupsFor(groups, ['', 'NY'], false)).toEqual([]);
+  });
+
+  test('the states the lists cover, in words', () => {
+    const chosen = shareGroupsFor(groups, ['NH', 'NY'], false);
+    expect(shareStates(chosen, ['NH', 'NY'])).toEqual(['NH']);
+    expect(stateWords(['NH', 'VT'])).toBe('NH and VT');
+    expect(listWords([])).toBe('');
+    expect(listWords(['A'])).toBe('A');
+    expect(listWords(['A', 'B', 'C'])).toBe('A, B and C');
+  });
+});
+
+describe('the subject', () => {
+  test('one lake, with its sub-area only when the report has one', () => {
+    expect(groupShareSubject([{ name: 'Mascoma Lake', subArea: 'North Bay' }], 'Glass')).toBe(
+      'Mascoma Lake, North Bay · Glass',
+    );
+    expect(groupShareSubject([{ name: 'Mascoma Lake' }], 'Glass')).toBe('Mascoma Lake · Glass');
+  });
+
+  test('two lakes, three or more, and no title', () => {
+    expect(
+      groupShareSubject(
+        [{ name: 'Crystal Lake' }, { name: 'Mascoma Lake', subArea: 'South' }],
+        'Day',
+      ),
+    ).toBe('Crystal Lake and Mascoma Lake · Day');
+    expect(
+      groupShareSubject([
+        { name: 'A Pond' },
+        { name: 'B Pond' },
+        { name: 'C Pond' },
+        { name: 'D Pond' },
+      ]),
+    ).toBe('A Pond, B Pond and 2 more');
+    expect(groupShareSubject([{ name: 'A Pond' }, { name: 'B Pond' }, { name: 'C Pond' }])).toBe(
+      'A Pond, B Pond and 1 more',
+    );
+  });
+
+  test('a lake skated twice is named once, and a sub-area needs a single report', () => {
+    expect(
+      groupShareSubject([
+        { name: 'Mascoma Lake', subArea: 'North' },
+        { name: 'Mascoma Lake', subArea: 'South' },
+      ]),
+    ).toBe('Mascoma Lake');
+  });
+
+  test('never a date, never a line break, never past the cap', () => {
+    const subject = groupShareSubject([{ name: 'Lake\r\nBcc: x@y.z' }], 'T'.repeat(500));
+    expect(subject).not.toMatch(/[\r\n]/);
+    expect(subject.length).toBeLessThanOrEqual(GROUP_SHARE_SUBJECT_MAX);
+    expect(groupShareSubject([], 'Only words')).toBe('Only words');
+    expect(groupShareSubject([], '')).toBe('');
+  });
+});
+
+describe('the sender', () => {
+  test('"Name via Gli", stripped of what a header would have to quote', () => {
+    expect(groupSenderName('Pat Lacasse')).toBe('Pat Lacasse via Gli');
+    expect(groupSenderName('Pat "The Blade" <evil>, Lacasse;')).toBe(
+      'Pat The Blade evil Lacasse via Gli',
+    );
+    expect(groupSenderName('  ')).toBe('A skater via Gli');
+    expect(groupSenderName(undefined)).toBe('A skater via Gli');
+    expect(groupSenderName('x'.repeat(200)).length).toBeLessThanOrEqual(60 + ' via Gli'.length);
+    expect(groupSenderFrom('Pat Lacasse', 'gli@post.skate.report')).toBe(
+      '"Pat Lacasse via Gli" <gli@post.skate.report>',
+    );
+  });
+
+  test('a first name and its possessive', () => {
+    expect(sharerFirstName('Pat Lacasse')).toBe('Pat');
+    expect(sharerFirstName('')).toBe('the skater');
+    expect(possessive('Pat')).toBe('Pat’s');
+    expect(possessive('James')).toBe('James’');
+  });
+});
+
+describe('a report’s words', () => {
+  test('an empty report has no facts and no calls', () => {
+    expect(groupShareFacts({})).toEqual([]);
+    expect(groupShareCalls({})).toEqual({});
+  });
+
+  test('the calls', () => {
+    expect(groupShareCalls({ suitability: 'not_for_beginners', skateQuality: 'fair' })).toEqual({
+      who: 'Not for beginners',
+      rating: 'Fair',
+    });
+  });
+
+  test('every field, in the board’s order', () => {
+    const facts = groupShareFacts({
+      observedFrom: 'shore',
+      sightings: ['open'],
+      iceTypes: [{ type: 'black_ice' }, { type: 'snow_ice', note: 'near the inlet' }],
+      surfaceTags: [{ type: 'wind_roughened', note: 'after noon' }],
+      iceThickness: {
+        readings: [
+          { valueCm: 12.7, method: 'measured' },
+          { minCm: 10, maxCm: 12, method: 'estimated' },
+          { method: 'measured' },
+        ],
+      },
+      snow: { depthCm: 1 },
+      conditions: {
+        airTempC: -8,
+        windSpeedKph: 13,
+        windDir: 'NW',
+        sky: 'overcast',
+        source: 'manual',
+      },
+      putIn: 'Shaker Bridge launch, Enfield',
+      hazardTypes: ['pressure_ridge', 'pressure_ridge'],
+    });
+    expect(facts.map((f) => f.label)).toEqual([
+      'Seen',
+      'Saw',
+      'Ice types',
+      'Surface',
+      'Thickness',
+      'Snow',
+      'Weather',
+      'Hazards',
+      'Put-in',
+    ]);
+    expect(facts.find((f) => f.label === 'Ice types')?.value).toBe(
+      'Black ice, Snow ice near the inlet',
+    );
+    expect(facts.find((f) => f.label === 'Surface')).toEqual({
+      label: 'Surface',
+      value: 'Wind roughened',
+      note: ' after noon',
+    });
+    expect(facts.find((f) => f.label === 'Thickness')?.value.split('\n')).toHaveLength(2);
+    expect(facts.find((f) => f.label === 'Weather')?.value).toMatch(/°F, wind .* NW, overcast$/);
+    expect(facts.find((f) => f.label === 'Hazards')?.value).not.toContain(',');
+  });
+
+  test('from the ice is said by leaving it out; empty chips and blank snow leave nothing', () => {
+    expect(
+      groupShareFacts({ observedFrom: 'on_ice', iceTypes: [], surfaceTags: [], snow: {} }),
+    ).toEqual([]);
+    expect(groupShareFacts({ iceTypes: ['black_ice'] })).toEqual([
+      { label: 'Ice types', value: 'Black ice' },
+    ]);
+  });
+});
+
+describe('the track’s length', () => {
+  test('to a tenth of a mile, nothing under one', () => {
+    expect(trackMiles([])).toBeNull();
+    expect(trackMiles([[-72.1, 43.6]])).toBeNull();
+    expect(
+      trackMiles([
+        [-72.1, 43.6],
+        [-72.1, 43.6001],
+      ]),
+    ).toBeNull();
+    // One degree of latitude is about 69 miles.
+    expect(
+      trackMiles([
+        [-72.1, 43],
+        [-72.1, 44],
+      ]),
+    ).toBeCloseTo(69.1, 0);
+  });
+});

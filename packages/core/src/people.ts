@@ -99,7 +99,14 @@ export function normalizePeopleListArgs(args: {
 }
 
 /** The rights a moderator can switch off one at a time (D57, D222). */
-export const RESTRICTIONS = ['reports', 'hazards', 'comments', 'bounties', 'flagging'] as const;
+export const RESTRICTIONS = [
+  'reports',
+  'hazards',
+  'comments',
+  'bounties',
+  'flagging',
+  'groups',
+] as const;
 export type Restriction = (typeof RESTRICTIONS)[number];
 
 /** The profile fields the restriction rule reads. Absent means allowed (D57's fail-open default). */
@@ -110,6 +117,8 @@ export interface RestrictionFields {
   canPostHazards?: boolean;
   canPostComments?: boolean;
   canFlag?: boolean;
+  /** Sharing posts to the skating groups (B08-3b). */
+  canShareToGroups?: boolean;
   activeBountyPostLimit?: number;
 }
 
@@ -125,6 +134,7 @@ export function restrictionsOf(p: RestrictionFields): Restriction[] {
   if (p.canPostComments === false) off.push('comments');
   if (bountyLimitRestricts(p.activeBountyPostLimit)) off.push('bounties');
   if (p.canFlag === false && (p.role === undefined || p.role === 'member')) off.push('flagging');
+  if (p.canShareToGroups === false) off.push('groups');
   return off;
 }
 
