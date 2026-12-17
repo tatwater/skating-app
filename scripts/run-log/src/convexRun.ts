@@ -57,6 +57,11 @@ export class ConvexRunTimeout extends Error {
  * what they did it through, so the console reads "Teagan via seed-destinations" (D256). See
  * `runAs.ts`.
  *
+ * **`options.prod`** runs it on the project's production deployment (`convex run --prod`): what a
+ * script's own `--prod` must pass on, or it only lifts a guard and the call still goes where
+ * `.env.local` points (B07-5). A caller confirms the deployment that answers first
+ * (`deploymentTier.ts`).
+ *
  * **`options.timeoutMs`** bounds the call ({@link CONVEX_RUN_TIMEOUT_MS} when absent): past it the
  * call is stopped and throws {@link ConvexRunTimeout}. **`options.shielded`** keeps a signal to this
  * process's group from reaching the CLI (`runTeed`).
@@ -64,7 +69,7 @@ export class ConvexRunTimeout extends Error {
 export function convexRun<T>(
   functionName: string,
   args: unknown,
-  options: { runAs?: RunAs; timeoutMs?: number; shielded?: boolean } = {},
+  options: { runAs?: RunAs; timeoutMs?: number; shielded?: boolean; prod?: boolean } = {},
 ): T {
   const identity = identityArgs(options.runAs);
   const timeoutMs = options.timeoutMs ?? CONVEX_RUN_TIMEOUT_MS;
@@ -79,6 +84,7 @@ export function convexRun<T>(
       functionName,
       JSON.stringify(args),
       ...identity,
+      ...(options.prod === true ? ['--prod'] : []),
     ],
     { timeoutMs, ...(options.shielded === true && { shielded: true }) },
   );
