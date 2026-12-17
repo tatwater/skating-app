@@ -29,6 +29,7 @@ import { ConvexError, v } from 'convex/values';
 import { internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
 import { type MutationCtx, mutation, type QueryCtx, query } from './_generated/server';
+import { cronJobRunsHere } from './cronJobs';
 import {
   auditImagery,
   IMAGERY_CRON_JOBS,
@@ -124,6 +125,18 @@ export type ImageryPageView = {
   backoffUntil: number | null;
   /** Whether Fly and R2 are configured on this deployment (names only, never values). */
   configured: boolean;
+  /**
+   * Why not (B07 §2.3): `missing` — a variable unset; `productionNames` — production's bucket or
+   * app, set or defaulted, on a deployment that doesn't write shared data. `null` when configured;
+   * absent from an older answer.
+   */
+  unconfigured?: 'missing' | 'productionNames' | null;
+  /**
+   * Whether imagery runs on this deployment at all (its crons are production-only, B07 §2.3):
+   * `false` where it doesn't write shared data — the page says so and *Start* is off. Absent from an
+   * older answer: read as `true`.
+   */
+  runsHere?: boolean;
   watch: WatchFacts | null;
 };
 
@@ -242,7 +255,12 @@ export async function imageryLaneTail(ctx: QueryCtx, now: number): Promise<Image
     return {
       state: state === 'noWatch' ? 'notStarted' : state,
       crons: null,
-      ready: state === 'notStarted' && row?.imageryNudgeOn !== undefined,
+      // A start waits on a person only where imagery runs (B07 §2.3): never on a deployment that
+      // doesn't write shared data.
+      ready:
+        state === 'notStarted' &&
+        row?.imageryNudgeOn !== undefined &&
+        cronJobRunsHere(IMAGERY_CRON_JOBS.poll),
       health: null,
     };
   }
@@ -472,6 +490,13 @@ export const page = query({
       backoffUntil:
         pump?.backoffUntil !== undefined && pump.backoffUntil > now ? pump.backoffUntil : null,
       configured: fly.ok && r2.ok,
+      unconfigured:
+        fly.ok && r2.ok
+          ? null
+          : (!fly.ok && fly.missing.length > 0) || (!r2.ok && r2.missing.length > 0)
+            ? 'missing'
+            : 'productionNames',
+      runsHere: cronJobRunsHere(IMAGERY_CRON_JOBS.poll),
       watch: await watchFactsOf(
         ctx,
         season,

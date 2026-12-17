@@ -15,6 +15,7 @@ import {
   FAILED_OOM,
   LANDED_A,
   NO_WATCH_PAGE,
+  NOT_HERE_PAGE,
   OLD_IMAGE_VIEW,
   PAUSED_PAGE,
   REFUSED_VIEW,
@@ -440,6 +441,32 @@ export const NoWatch: Story = {
       'aria-disabled',
       'true',
     );
+  },
+};
+
+/**
+ * A deployment that doesn't write the shared data, with production's bucket and app (B07 §2.3):
+ * both said in the head, the panel says imagery starts elsewhere, start drawn disabled, nothing
+ * waiting on a person.
+ */
+export const NotRunHere: Story = {
+  args: { view: NOT_HERE_PAGE, initialOpen: null },
+  play: async ({ canvasElement }) => {
+    await expect(slot(canvasElement, 'imagery-not-run-here')).toHaveTextContent(
+      'Imagery runs only on the deployment that writes the shared data',
+    );
+    await expect(slot(canvasElement, 'imagery-unconfigured')).toHaveTextContent(
+      'production’s (unset, both default to it)',
+    );
+    const panel = slot(canvasElement, 'start-panel');
+    await expect(panel).toHaveTextContent(
+      'Imagery starts on the deployment that writes the shared data',
+    );
+    await expect(within(panel).getByRole('button', { name: /Start imagery/ })).toHaveAttribute(
+      'aria-disabled',
+      'true',
+    );
+    await expect(panel.querySelector('[data-slot="ready-to-start"]')).toBeNull();
   },
 };
 

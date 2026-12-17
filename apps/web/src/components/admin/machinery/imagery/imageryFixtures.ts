@@ -236,7 +236,22 @@ export const NO_WATCH_PAGE: ImageryPageView = {
 };
 
 /** Fly and R2 missing on the deployment. */
-export const UNCONFIGURED_PAGE: ImageryPageView = { ...CROSSED_PAGE, configured: false };
+export const UNCONFIGURED_PAGE: ImageryPageView = {
+  ...CROSSED_PAGE,
+  configured: false,
+  unconfigured: 'missing',
+};
+
+/**
+ * Dev after the cutover (B07 §2.3): imagery doesn't run here, and the bucket and app are left at
+ * production's defaults — both said, the start off.
+ */
+export const NOT_HERE_PAGE: ImageryPageView = {
+  ...CROSSED_PAGE,
+  configured: false,
+  unconfigured: 'productionNames',
+  runsHere: false,
+};
 
 // ── The granules ───────────────────────────────────────────────────────────────────────────────
 

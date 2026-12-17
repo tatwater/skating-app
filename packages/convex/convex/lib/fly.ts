@@ -21,6 +21,8 @@
  * (`fan-out.sh`) still auto-destroys: nothing reads its exits, and the sweep leaves it alone.
  */
 
+import { PRODUCTION_IMAGERY_NAME, refusedProductionNames } from './deployment';
+
 /** The Machines API. `FLY_API_URL` replaces both hosts (a local stand-in, for a proof). */
 const FLY_API = 'https://api.machines.dev';
 /** Fly's app log API (where `fly logs` reads), filtered by instance. */
@@ -32,7 +34,8 @@ const FLY_TIMEOUT_MS = 30_000;
 /** `fan-out.sh`'s defaults: `shared-cpu-4x`, 2048 MB, San Jose. */
 export const FLY_GUEST = { cpu_kind: 'shared', cpus: 4, memory_mb: 2048 } as const;
 export const FLY_VM_SIZE_LABEL = 'shared-cpu-4x/2048MB';
-const DEFAULT_APP = 'skating-imagery';
+/** Production's app (B07 §2.3): refused off a deployment that writes shared data, default too. */
+const DEFAULT_APP = PRODUCTION_IMAGERY_NAME;
 const DEFAULT_REGION = 'sjc';
 
 /**
@@ -57,19 +60,26 @@ export interface FlyConfig {
   logsBase?: string;
 }
 
-/** The config from the environment, or the names of what is missing. */
+/**
+ * The config from the environment, or why not: the names of what is missing, or `productionNames`
+ * — the app is production's (`FLY_APP`, or its default) on a deployment that doesn't write shared
+ * data (B07 §2.3, D465), refused before any Machine is listed, started or destroyed. Names only.
+ */
 export function flyConfigFromEnv(
   env: Record<string, string | undefined> = process.env,
-): { ok: true; config: FlyConfig } | { ok: false; missing: string[] } {
+): { ok: true; config: FlyConfig } | { ok: false; missing: string[]; productionNames?: string[] } {
   const missing = (['FLY_API_TOKEN', 'FLY_IMAGE'] as const).filter((k) => !env[k]);
   if (missing.length > 0) return { ok: false, missing };
+  const app = env.FLY_APP || DEFAULT_APP;
+  const productionNames = refusedProductionNames({ FLY_APP: app }, env);
+  if (productionNames.length > 0) return { ok: false, missing: [], productionNames };
   return {
     ok: true,
     config: {
       token: env.FLY_API_TOKEN as string,
       // ⚠ Pinned by digest/label, never `:latest` — every Machine in a season must run the same code.
       image: env.FLY_IMAGE as string,
-      app: env.FLY_APP || DEFAULT_APP,
+      app,
       region: env.FLY_REGION || DEFAULT_REGION,
       // A stand-in for both of Fly's hosts, for a proof on a throwaway backend; never set on a real one.
       ...(env.FLY_API_URL

@@ -30,21 +30,53 @@ describe('flyConfigFromEnv', () => {
     expect(flyConfigFromEnv({})).toEqual({ ok: false, missing: ['FLY_API_TOKEN', 'FLY_IMAGE'] });
   });
   it('defaults the app and region to fan-out.sh’s', () => {
-    expect(flyConfigFromEnv({ FLY_API_TOKEN: 't', FLY_IMAGE: 'i' })).toEqual({
+    const prod = { DEPLOYMENT_TIER: 'production' };
+    expect(flyConfigFromEnv({ ...prod, FLY_API_TOKEN: 't', FLY_IMAGE: 'i' })).toEqual({
       ok: true,
       config: { token: 't', image: 'i', app: 'skating-imagery', region: 'sjc' },
     });
     expect(
-      flyConfigFromEnv({ FLY_API_TOKEN: 't', FLY_IMAGE: 'i', FLY_APP: 'a', FLY_REGION: 'ewr' }),
+      flyConfigFromEnv({
+        ...prod,
+        FLY_API_TOKEN: 't',
+        FLY_IMAGE: 'i',
+        FLY_APP: 'a',
+        FLY_REGION: 'ewr',
+      }),
     ).toMatchObject({
       config: { app: 'a', region: 'ewr' },
     });
   });
   it('points both of Fly’s hosts at a stand-in when FLY_API_URL is set (a proof)', () => {
     expect(
-      flyConfigFromEnv({ FLY_API_TOKEN: 't', FLY_IMAGE: 'i', FLY_API_URL: 'http://127.0.0.1:9/' }),
+      flyConfigFromEnv({
+        DEPLOYMENT_TIER: 'production',
+        FLY_API_TOKEN: 't',
+        FLY_IMAGE: 'i',
+        FLY_API_URL: 'http://127.0.0.1:9/',
+      }),
     ).toMatchObject({
       config: { apiBase: 'http://127.0.0.1:9', logsBase: 'http://127.0.0.1:9' },
+    });
+  });
+  it('refuses production’s app, named or defaulted, where shared data isn’t written (B07 §2.3)', () => {
+    const dev = {
+      DEPLOYMENT_TIER: 'dev',
+      CONVEX_CLOUD_URL: 'https://agile-bee-397.convex.cloud',
+      FLY_API_TOKEN: 't',
+      FLY_IMAGE: 'i',
+    };
+    const refused = { ok: false, missing: [], productionNames: ['FLY_APP'] };
+    expect(flyConfigFromEnv(dev)).toEqual(refused);
+    expect(flyConfigFromEnv({ ...dev, FLY_APP: 'SKATING-IMAGERY' })).toEqual(refused);
+    expect(flyConfigFromEnv({ ...dev, DEPLOYMENT_TIER: undefined })).toEqual(refused);
+    expect(flyConfigFromEnv({ ...dev, FLY_APP: 'skating-imagery-dev' })).toMatchObject({
+      ok: true,
+      config: { app: 'skating-imagery-dev' },
+    });
+    expect(flyConfigFromEnv({ ...dev, DEV_WRITES_SHARED_DATA: 'until-cutover' })).toMatchObject({
+      ok: true,
+      config: { app: 'skating-imagery' },
     });
   });
 });

@@ -16,6 +16,8 @@ import {
 afterEach(() => vi.unstubAllGlobals());
 
 const env = {
+  // Production: the one deployment that may name production's bucket (B07 §2.3).
+  DEPLOYMENT_TIER: 'production',
   IMAGERY_ARCHIVE_URL: 'https://imagery.example.com/',
   R2_ACCESS_KEY_ID: 'id',
   R2_SECRET_ACCESS_KEY: 'secret',
@@ -42,6 +44,32 @@ describe('r2ConfigFromEnv', () => {
     expect(c.bucket).toBe('skating-imagery');
     const named = r2ConfigFromEnv({ ...env, R2_BUCKET: 'other' });
     expect(named.ok && named.config.bucket).toBe('other');
+  });
+  it('refuses production’s bucket, named or defaulted, where shared data isn’t written (B07 §2.3)', () => {
+    const dev = {
+      ...env,
+      DEPLOYMENT_TIER: 'dev',
+      CONVEX_CLOUD_URL: 'https://agile-bee-397.convex.cloud',
+    };
+    const refused = { ok: false, missing: [], productionNames: ['R2_BUCKET'] };
+    expect(r2ConfigFromEnv(dev)).toEqual(refused);
+    expect(r2ConfigFromEnv({ ...dev, R2_BUCKET: 'skating-imagery' })).toEqual(refused);
+    // However it is cased or padded.
+    expect(r2ConfigFromEnv({ ...dev, R2_BUCKET: ' Skating-Imagery ' })).toEqual(refused);
+    // No tier, or an unknown one, is not a writer either.
+    expect(r2ConfigFromEnv({ ...env, DEPLOYMENT_TIER: undefined })).toEqual(refused);
+    expect(r2ConfigFromEnv({ ...env, DEPLOYMENT_TIER: 'staging' })).toEqual(refused);
+    // Its own bucket is fine anywhere.
+    const own = r2ConfigFromEnv({ ...dev, R2_BUCKET: 'skating-imagery-dev' });
+    expect(own.ok && own.config.bucket).toBe('skating-imagery-dev');
+    // Dev until the cutover still writes the shared data, so production's name passes there.
+    const writer = r2ConfigFromEnv({ ...dev, DEV_WRITES_SHARED_DATA: 'until-cutover' });
+    expect(writer.ok && writer.config.bucket).toBe('skating-imagery');
+    // What's missing is said first, and never with a value.
+    expect(r2ConfigFromEnv({ DEPLOYMENT_TIER: 'dev' })).toMatchObject({
+      ok: false,
+      missing: expect.arrayContaining(['R2_ENDPOINT']),
+    });
   });
 });
 

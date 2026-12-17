@@ -172,6 +172,33 @@ export function writesSharedData(env: DeploymentEnv = process.env): boolean {
  */
 export type SharedDataWriter = 'production' | 'devUntilCutover' | 'elsewhere';
 
+/**
+ * **Production's R2 bucket and Fly app**: one name for both, and what `R2_BUCKET` and `FLY_APP`
+ * default to when unset. Off a deployment that writes shared data the name is refused — set or
+ * defaulted — before anything is written, a Machine started or one destroyed (`lib/r2`'s and
+ * `lib/fly`'s configs), so dev can keep its keys under names of its own.
+ */
+export const PRODUCTION_IMAGERY_NAME = 'skating-imagery';
+
+/** Whether `name` is production's bucket or app, however it is cased or padded. */
+export function isProductionImageryName(name: string): boolean {
+  return name.trim().toLowerCase() === PRODUCTION_IMAGERY_NAME;
+}
+
+/**
+ * The variables naming production's bucket or app (`names`: variable → its value, the default
+ * included) that this deployment may not use: none where it writes shared data. Names only.
+ */
+export function refusedProductionNames(
+  names: Readonly<Record<string, string>>,
+  env: DeploymentEnv = process.env,
+): string[] {
+  if (writesSharedData(env)) return [];
+  return Object.entries(names)
+    .filter(([, value]) => isProductionImageryName(value))
+    .map(([variable]) => variable);
+}
+
 export function sharedDataWriter(env: DeploymentEnv = process.env): SharedDataWriter {
   if (!writesSharedData(env)) return 'elsewhere';
   return deploymentTier(env) === 'production' ? 'production' : 'devUntilCutover';

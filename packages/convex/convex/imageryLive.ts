@@ -971,17 +971,33 @@ interface SearchPlan {
 
 type Configured = { ok: true; fly: FlyConfig; r2: R2Config } | { ok: false; detail: string };
 
-function configured(): Configured {
+/**
+ * The job's Fly and R2 configs, or why not (names only, never a value): a variable missing, or
+ * production's bucket or app named on a deployment that doesn't write shared data (B07 §2.3) —
+ * the one gate every poll, pump, sweep and index build passes before it lists, writes, starts or
+ * destroys anything.
+ */
+export function configured(): Configured {
   const fly = flyConfigFromEnv();
   const r2 = r2ConfigFromEnv();
+  if (fly.ok && r2.ok) return { ok: true, fly: fly.config, r2: r2.config };
   const missing = [...(fly.ok ? [] : fly.missing), ...(r2.ok ? [] : r2.missing)];
-  if (!fly.ok || !r2.ok) {
+  if (missing.length > 0) {
     return {
       ok: false,
       detail: `The live imagery job is missing Convex environment variables: ${missing.join(', ')}. Set them on the deployment and it will run on the next check.`,
     };
   }
-  return { ok: true, fly: fly.config, r2: r2.config };
+  const names = [
+    ...(fly.ok ? [] : (fly.productionNames ?? [])),
+    ...(r2.ok ? [] : (r2.productionNames ?? [])),
+  ];
+  return { ok: false, detail: productionNamesDetail(names) };
+}
+
+/** Why imagery is off when this deployment names production's bucket or app (names only). */
+export function productionNamesDetail(names: readonly string[]): string {
+  return `The live imagery job is off here: this deployment doesn't write the shared data, and ${names.join(' and ')} ${names.length === 1 ? 'names' : 'name'} production's (unset, ${names.length === 1 ? 'it defaults' : 'they default'} to it). Give this deployment a bucket and a Fly app of its own to test imagery here.`;
 }
 
 /** `S2C_19TEM_20251101_0_L2A` → `S2C_19TEM_20251101`; `S1A_…_<start>_…` → `S1A_<start>`. */

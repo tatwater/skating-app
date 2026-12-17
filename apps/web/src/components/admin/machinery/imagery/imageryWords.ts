@@ -163,6 +163,12 @@ export const backingOffUntil = (time: string) =>
   `Fly or the bucket was failing, so the pump is waiting until ${time}`;
 export const UNCONFIGURED =
   'Fly and R2 aren’t set up on this deployment, so nothing can be cut until they are.';
+/** Imagery's crons are production-only (B07 §2.3): said where this deployment doesn't write. */
+export const NOT_RUN_HERE =
+  'Imagery runs only on the deployment that writes the shared data, and this one doesn’t, so nothing is cut here.';
+/** Production's bucket or Fly app named, or defaulted, off a shared-data writer (B07 §2.3). */
+export const PRODUCTION_NAMES =
+  'This deployment’s bucket or Fly app is production’s (unset, both default to it), so imagery is off here. Give it a bucket and a Fly app of its own to test imagery.';
 
 // ── The waiting head ────────────────────────────────────────────────────────────────────────────
 
@@ -235,6 +241,8 @@ export const START_NO_WATCH =
   'The ice watch hasn’t opened this season, so there’s nothing to look for yet.';
 export const START_UNCONFIGURED =
   'Fly and R2 aren’t set up on this deployment. Start it once they are.';
+export const START_NOT_HERE =
+  'Imagery starts on the deployment that writes the shared data, not this one.';
 export const WHAT_STARTING_DOES = 'What starting does, in order';
 export const STARTING_STEPS: readonly { head: string; body: string }[] = [
   {

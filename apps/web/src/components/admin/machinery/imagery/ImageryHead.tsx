@@ -121,9 +121,14 @@ export function ImageryHead({
           ? workingStats(view, now, timeZone)
           : waitingStats(view, lows, now, timeZone)}
       </StatGrid>
+      {view.runsHere === false && (
+        <Note data-slot="imagery-not-run-here" className="mx-gutter mb-(--space-3)">
+          {W.NOT_RUN_HERE}
+        </Note>
+      )}
       {!view.configured && (
         <Note data-slot="imagery-unconfigured" tone="warn" className="mx-gutter mb-(--space-3)">
-          {W.UNCONFIGURED}
+          {view.unconfigured === 'productionNames' ? W.PRODUCTION_NAMES : W.UNCONFIGURED}
         </Note>
       )}
       {view.backoffUntil !== null && view.backoffUntil > now && (
