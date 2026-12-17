@@ -1,5 +1,5 @@
 import { mkdir, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { join, relative } from 'node:path';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { inputPath, outputPath, repoRoot, runFolder } from './paths';
 import { tempDir } from './testing';
@@ -28,9 +28,10 @@ describe('where the commands read and write', () => {
 
   test('an output inside the repository is refused, however it is reached', () => {
     const root = repoRoot();
+    const pkg = join(root, 'scripts/deployment-data');
     for (const [path, from] of [
       ['seed.zip', root],
-      ['../../seed.zip', join(root, 'scripts/deployment-data')],
+      [relative(pkg, join(root, 'seed.zip')), pkg], // two folders up, from this package
       [join(root, 'plans/new-folder/x.zip'), dir],
       [root, dir],
     ] as const) {
