@@ -3,12 +3,15 @@ import { api } from '@skating/convex/api';
 import { resolveEntryRoute } from '@skating/core';
 import { useRouter, useRouterState } from '@tanstack/react-router';
 import { useQuery } from 'convex/react';
-import { type ReactNode, useEffect, useState } from 'react';
-import { authZoneTarget } from '../lib/authZone';
+import { type ReactNode, useEffect, useRef, useState } from 'react';
+import { authZoneTarget, ENTRY_PATHS, OPEN_PATHS } from '../lib/authZone';
 import { type BootZone, bootCookieString, readBootZone } from '../lib/boot';
 import { useConvexSignIn } from '../lib/convexSignIn';
 import { useEntryStore } from '../lib/entryHold';
+import { EntryRouteContext } from '../lib/entryRouteContext';
+import { rememberReturnPath, takeReturnPath } from '../lib/returnPath';
 import { useSheetOwnerBinding } from '../lib/sheetOwner';
+import { warmSkater } from '../lib/skaterChunks';
 import { useEntryNow } from '../lib/useEntryNow';
 import { AppShell } from './AppShell';
 import { isConsolePath, usesOldShell } from './admin/shell/consoleNav';
@@ -92,9 +95,15 @@ export function AuthGate({ children }: { children: ReactNode }) {
   });
   // The report sheet is the signed-in author's; a change of account drops it (PR #77 review).
   useSheetOwnerBinding();
+  // Signed in: the skater app's code downloads while the gate holds, not after (`lib/skaterChunks`).
+  useEffect(() => {
+    if (isSignedIn) warmSkater();
+  }, [isSignedIn]);
 
   const router = useRouter();
   const pathname = useRouterState({ select: (s) => s.location.pathname });
+  // The whole address, search and hash too, for the page a signed-out visitor is sent away from.
+  const href = useRouterState({ select: (s) => s.location.href });
   // The path the router is still drawing. A navigation moves `location` at once but keeps the old
   // page on screen until the next route has loaded, so for that moment `children` is the page being
   // left. Drawn in the wrong zone, it must not come back: the Account step remounted and set its URL
@@ -109,13 +118,33 @@ export function AuthGate({ children }: { children: ReactNode }) {
   const bare = pathname === GOOGLE_PHOTOS_CALLBACK;
   const target = bare ? null : authZoneTarget(route, pathname);
   // The push keys off `location` alone (it never pushes twice); the hold also covers the page left.
-  const leaving = !bare && drawn !== pathname && authZoneTarget(route, drawn) !== null;
+  // Leaving `/terms` holds too: once the Terms step is through, the same path is the terms to read,
+  // and the step it just finished must not turn into that on its way out (`TermsPage`).
+  const leaving =
+    !bare &&
+    drawn !== pathname &&
+    (authZoneTarget(route, drawn) !== null || drawn === ENTRY_PATHS.terms);
 
+  // The page a visitor comes back to, taken once per trip home: a second run of the same effect
+  // (React's development double-run) must send them to the same place, not to the map.
+  const returning = useRef<string | null>(null);
   useEffect(() => {
+    if (!target || target === pathname) {
+      returning.current = null;
+      return;
+    }
+    // A signed-out visitor sent to sign in from someone's page (a report a group email linked)
+    // comes back to it once through, rather than to the map (`lib/returnPath`).
+    if (route === 'auth') rememberReturnPath(href || pathname);
+    let to = target;
+    if (route === 'app' && target === '/') {
+      returning.current ??= takeReturnPath() ?? '/';
+      to = returning.current;
+    }
     // `history.push` takes a plain path string, sidestepping typed-route friction for a
     // computed redirect target.
-    if (target && target !== pathname) router.history.push(target);
-  }, [target, pathname, router]);
+    router.history.push(to);
+  }, [target, pathname, href, route, router]);
 
   // Remember the zone this session settled in, for the *next* document load's hold. Written on
   // every settled answer, not only the first, so signing out doesn't leave a cookie that would
@@ -127,7 +156,13 @@ export function AuthGate({ children }: { children: ReactNode }) {
     document.cookie = bootCookieString(route);
   }, [route]);
 
-  if (bare) return <>{children}</>;
+  if (bare) return <EntryRouteContext value={route}>{children}</EntryRouteContext>;
+  // The open pages (the privacy notice, support, deleting an account) read the same for anyone, so
+  // they don't wait for the session: the server renders them whole, and only their header's way in
+  // arrives once Clerk has answered.
+  if (route === 'loading' && !leaving && OPEN_PATHS.has(pathname)) {
+    return <EntryRouteContext value={route}>{children}</EntryRouteContext>;
+  }
   if (route === 'loading' || target || leaving) {
     // Only the skater shell has a boot shape; the console — old pages and new — keeps its own hold
     // (each admin shell's gate), so every `/admin` path gets the splash here, not skater skeletons.
@@ -145,8 +180,13 @@ export function AuthGate({ children }: { children: ReactNode }) {
   }
   // At the URL asked for: no redirect, so a retry that works lands on the page the person wanted.
   if (route === 'signInFailed') return <SignInFailedScreen />;
-  if (route === 'app' && usesOldShell(pathname) && !notFound) {
-    return <AppShell>{children}</AppShell>;
-  }
-  return <>{children}</>;
+  return (
+    <EntryRouteContext value={route}>
+      {route === 'app' && usesOldShell(pathname) && !notFound ? (
+        <AppShell>{children}</AppShell>
+      ) : (
+        children
+      )}
+    </EntryRouteContext>
+  );
 }

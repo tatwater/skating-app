@@ -54,6 +54,9 @@ export default defineConfig({
         'src/lib/**/*.ts',
         'src/components/kit/**/*.{ts,tsx}',
         'src/components/skater/**/*.{ts,tsx}',
+        // The public pages and the dev banner (B07).
+        'src/components/public/**/*.{ts,tsx}',
+        'src/components/DevBanner.tsx',
         // The console (B01), mode by mode; the old admin pages it replaces stay out until they go.
         'src/components/admin/{shell,overview,metrics,season,bodies,body,reads,people,inbox,corpus}/**/*.{ts,tsx}',
       ],

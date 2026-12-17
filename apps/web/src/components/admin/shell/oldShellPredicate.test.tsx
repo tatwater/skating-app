@@ -37,6 +37,8 @@ vi.mock('@tanstack/react-router', () => ({
   useRouterState: ({ select }: { select: (s: unknown) => unknown }) =>
     select({ location: { pathname: mocks.pathname }, matches: [] }),
 }));
+// The skater app's on-demand code (`lib/skaterChunks`) is the router's; this suite has none.
+vi.mock('../../../lib/skaterChunks', () => ({ warmSkater: vi.fn() }));
 vi.mock('../../../lib/sheetOwner', () => ({ useSheetOwnerBinding: vi.fn() }));
 // Convex accepted the sign-in (`AuthGate.test.tsx` holds the refusal).
 vi.mock('../../../lib/convexSignIn', () => ({ useConvexSignIn: () => 'confirmed' }));

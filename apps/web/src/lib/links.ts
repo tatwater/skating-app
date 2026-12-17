@@ -1,8 +1,12 @@
 /**
- * Canonical links to the repo's public legal / informational docs. Single-sourced so the
- * About page (D43) and the signup acknowledgment (D45) point at the same place — the
- * assumption-of-risk consent must link to the privacy notice + interim terms. Mirrors the
- * mobile app's `src/lib/links.ts` (each surface owns its own copy of presentational bits).
+ * Canonical links to the public legal / informational docs. Single-sourced so the About page (D43)
+ * and the Terms step's agree line (D295) point at the same place.
+ *
+ * The privacy notice and the terms are the site's own pages (B07 §7.1): `/privacy` draws
+ * `PRIVACY.md` itself and `/terms` core's terms, which `TERMS.md` is generated from, so neither can
+ * drift from the file a record's hash pins. The licenses stay on GitHub, beside the code they
+ * cover. The phone app's `src/lib/links.ts` still points every one at GitHub; it moves to the site
+ * when the phone app ships, since `skate.report` serves these pages only from the cutover on.
  */
 const REPO = 'https://github.com/tatwater/skating-app';
 const doc = (file: string) => `${REPO}/blob/main/${file}`;
@@ -10,8 +14,8 @@ const doc = (file: string) => `${REPO}/blob/main/${file}`;
 export const DOC_URLS = {
   license: doc('LICENSE'),
   licenseExceptions: doc('LICENSE-EXCEPTIONS.md'),
-  privacy: doc('PRIVACY.md'),
-  terms: doc('TERMS.md'),
+  privacy: '/privacy',
+  terms: '/terms',
 } as const;
 
 /**
