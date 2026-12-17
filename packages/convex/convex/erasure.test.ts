@@ -14,6 +14,7 @@ import {
 import { convexTest } from 'convex-test';
 import fc from 'fast-check';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { heldRowDrift } from '../test/heldRows';
 import { api, internal } from './_generated/api';
 import type { Id } from './_generated/dataModel';
 import type { MutationCtx } from './_generated/server';
@@ -2312,6 +2313,8 @@ describe('the erasure holds under any order', () => {
       }
       // The member clocks a Post's hold moves follow in their own jobs.
       await t.finishAllScheduledFunctions(vi.runAllTimers);
+      // The held-back rows (Ma284) follow every clock write, in its transaction.
+      expect(await heldRowDrift(t)).toEqual([]);
       // A verdict stands at most once on an item.
       for (const k of ['comment', 'report', 'hazard'] as const) {
         const standing = await t.run((raw) =>

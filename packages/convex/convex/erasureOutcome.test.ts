@@ -5,13 +5,16 @@
  * deletion — and after every step its trace records, for each item, its clock (as an offset from the
  * script's start), whether it is parked, and whether it is gone. The traces are inline snapshots
  * recorded on the code before Privacy's *Held back* existed, so a change to how a hold is counted that
- * moved any clock, parked anything differently or erased anything sooner or later fails here.
+ * moved any clock, parked anything differently or erased anything sooner or later fails here. After
+ * every step the held-back rows (`erasureHolds`) are checked against the clocks too
+ * (`test/heldRows`).
  *
  * A support conversation's legal hold (D458) is not on this list: support tickets are not erasable
  * content (`lib/eraseClock.ERASABLE`), have no erasure clock, and are erased by their own doors.
  */
 import { convexTest } from 'convex-test';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { heldRowDrift } from '../test/heldRows';
 import { api, internal } from './_generated/api';
 import type { Id } from './_generated/dataModel';
 import * as audit from './lib/audit';
@@ -207,7 +210,7 @@ async function world() {
   };
   const lines: string[] = [];
   /** Every item's clock (`+<ms>` from the start), parked, or gone — one line a step. */
-  const record = async (label: string) => {
+  const record = async (label: string, { rowsChecked = true } = {}) => {
     await t.finishAllScheduledFunctions(vi.runAllTimers);
     const cells: string[] = [];
     for (const [name, id] of Object.entries(items)) {
@@ -225,6 +228,8 @@ async function world() {
       }
     }
     lines.push(`${label} | ${cells.join(' ')}`);
+    // And the held-back rows (Ma284) say what the clocks say, after every step of every path.
+    if (rowsChecked) expect(await heldRowDrift(t), label).toEqual([]);
   };
   const advance = (ms: number) => vi.setSystemTime(Date.now() + ms);
   /** The hourly sweep, and what it scheduled. */
@@ -606,7 +611,9 @@ describe('what is erased, and when, on every path that moves a clock', () => {
       await ctx.db.patch(items.comment, { moderationStatus: 'removed', authorDeletedAt: T0 });
       await ctx.db.patch(items.hazard, { moderationStatus: 'removed', authorDeletedAt: T0 });
     });
-    await w.record('stamped, no clock');
+    // Written behind the writers' backs, as the old stamp backfill wrote them: no clock and no
+    // held-back row, until the clock backfill gives them both.
+    await w.record('stamped, no clock', { rowsChecked: false });
     w.advance(DAY);
     await w.t.mutation(internal.erasure.backfillClocks, { pageSize: 1 });
     await w.record('backfilled');

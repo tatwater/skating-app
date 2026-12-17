@@ -4836,6 +4836,47 @@ export default defineSchema({
     ]),
 
   /**
+   * **One small row per withdrawn item held back from its erasure** (Ma284, D464): a Report, Post,
+   * comment, hazard or access alert its author withdrew whose clock is stopped because a moderator's
+   * standing decision or an undecided flag holds it — Machinery › Privacy's *Held back*, counted per
+   * kind as one index range of rows a few dozen bytes each. A Post whose Reports are still listed
+   * waits for them, not for a hold, and has none (its held Reports each have theirs). A row exists
+   * exactly while the item's clock writer last stopped its clock for a hold: `lib/eraseClock` is its
+   * one writer, in the same transaction as the clock (and drops it with content the Inbox seed's
+   * clear deletes) (`packages/guards`' `eraseClockWriters.test.ts`
+   * holds it). Nothing about a person. New in Ma284, widen-only, filled for what came before by
+   * `erasureHolds:backfill`.
+   */
+  erasureHolds: defineTable({
+    targetType: literals(['report', 'post', 'comment', 'hazard', 'accessAlert'] as const),
+    targetId: v.string(),
+  })
+    // An item's row (the writer's point read), and a kind's rows (the count): both required fields.
+    .index('by_target', ['targetType', 'targetId']),
+
+  /**
+   * **Where the held-back backfill stands** (Ma284): one row. `done` only when a run that began at the
+   * start of every kind reached the end of the last; until then Privacy's *Held back* says it isn't
+   * counted yet rather than drawing a number short of the truth. `run` names the current run, so a
+   * pass of an older one does nothing.
+   */
+  erasureHoldBackfill: defineTable({
+    run: v.number(),
+    done: v.boolean(),
+    /**
+     * The kind the run has reached (`''` once it has ended), and where in it the next page starts
+     * (`null`: the kind's start).
+     */
+    kind: v.string(),
+    cursor: v.union(v.string(), v.null()),
+    /** Rows given their hold so far this run, and rows looked at. */
+    set: v.number(),
+    looked: v.number(),
+    startedAt: v.number(),
+    updatedAt: v.number(),
+  }).index('by_run', ['run']),
+
+  /**
    * **A photo settlement owed** (D248). When the erasure sweep erases an item that carried photos, it
    * writes rows here in the same transaction — the uploader and the item's photo ids, at most
    * `SETTLE_CHUNK_IDS` a row, nothing else — and `erasure.settleStep` works from these rows, deleting

@@ -226,6 +226,8 @@ export const ROW_MAX = {
   verdict: SLACK,
   // A withdrawal row (B01-4m): two ids, a literal, four numbers and a boolean — about 250 bytes.
   withdrawal: 1024,
+  // A held-back row (Ma284, `erasureHolds`): a literal and an id — under 100 bytes.
+  erasureHold: 1024,
   small: SLACK,
   // An Inbox member: its one writer (`lib/inboxItems`) stores three ids, a source id it copies from a
   // row's `_id`, two literals and a number — about 250 bytes, so 1 KiB.

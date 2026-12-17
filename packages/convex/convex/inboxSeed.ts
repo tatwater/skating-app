@@ -57,6 +57,7 @@ import { queueSummaryRefresh } from './lib/bodySummary';
 import { ADMIN_AREA_LADDER } from './lib/cellIndex';
 import { bumpContributionCount, visibleDelta } from './lib/contributionCounts';
 import { dropBodyTasks } from './lib/corpusTasks';
+import { dropHeldRow, HELD_ROW_COST } from './lib/eraseClock';
 import { GEO_ROWS_TAKE, syncGeoCells } from './lib/geoCells';
 import {
   bodySource,
@@ -2790,6 +2791,9 @@ async function dropContentSides(
   // The person's Deleted-list row, through its one writer (an author-deleted report has one).
   s.need(WITHDRAWAL_DROP_COST);
   await dropWithdrawal(s.ctx, targetType, id as Id<'reports'>, s.budget);
+  // Its held-back row (Ma284), through the clock's module, which keeps it.
+  s.need(HELD_ROW_COST);
+  await dropHeldRow(s.ctx, s.budget, targetType, id);
 
   await s.drain(
     'contentFlags',
