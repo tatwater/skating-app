@@ -1,0 +1,636 @@
+import { join } from 'node:path';
+import { SEED_TABLES } from '@skating/convex/tableRulings';
+import fc from 'fast-check';
+import { afterAll, beforeAll, describe, expect, test } from 'vitest';
+import { runCensus } from './census';
+import { tableNumberOf } from './ids';
+import { parseRow } from './json';
+import { formatCensus, formatSeed } from './report';
+import { FOUNDER_CLEARED } from './rules';
+import { repointRow, runSeed, type SeedOptions } from './seed';
+import { openSnapshot, rowsOf } from './snapshot';
+import { Stop } from './stop';
+import { float, idOf, NUMBERS, row, SCHEMA_TABLES, tempDir, writeSnapshot } from './testing';
+import { ZipWriter } from './zip';
+
+let dir: string;
+let cleanup: () => Promise<void>;
+let n = 0;
+beforeAll(async () => ({ dir, cleanup } = await tempDir()));
+afterAll(() => cleanup());
+const path = (name = 'z') => join(dir, `${name}${n++}.zip`);
+
+// People.
+const F = idOf('profiles', 1); // the founder
+const S = idOf('profiles', 2); // a moderator, re-pointed
+const K = idOf('profiles', 3); // a skater
+const Z = idOf('profiles', 4); // an Inbox-seed profile
+const U = idOf('profiles', 5); // another admin, not named
+// Groups.
+const G1 = idOf('skatingGroups', 1);
+const G2 = idOf('skatingGroups', 2);
+// Bodies and bays.
+const B1 = idOf('waterBodies', 1);
+const B2 = idOf('waterBodies', 2);
+const B3 = idOf('waterBodies', 3); // a skater's drawing: stays on dev
+const B4 = idOf('waterBodies', 4);
+const BAY1 = idOf('waterBodySubAreas', 1);
+const BAY3 = idOf('waterBodySubAreas', 3);
+// Actions.
+const A1 = idOf('moderationActions', 1); // a corpus decision by S
+const A2 = idOf('moderationActions', 2); // about a report: stays
+const A3 = idOf('moderationActions', 3); // via the Inbox seed
+const A4 = idOf('moderationActions', 4); // by a seed profile
+const A5 = idOf('moderationActions', 5); // a merge by F
+const A6 = idOf('moderationActions', 6); // on a real group
+const A7 = idOf('moderationActions', 7); // on a test group
+const SCHEDULED = '10000aaaaaaaaaaaaaaaaaaaaaaaaaaaa';
+
+function fixture(overrides: Record<string, (Record<string, unknown> | string)[]> = {}) {
+  return {
+    profiles: [
+      row('profiles', 1, {
+        role: 'admin',
+        clerkUserId: 'user_founder',
+        displayName: 'The Founder',
+        termsVersion: 'v1',
+        termsAcceptedAt: float('1.0'),
+        riskAckAt: 2,
+        welcomeStep: 'home',
+        emailUnsubscribeSecret: 'secret',
+        moderatedByUserId: S,
+        travelBase: { coord: { lat: 1.5, lng: float('2.0') }, until: 3, expiryJobId: SCHEDULED },
+        reputationPoints: float('2.0'),
+      }),
+      row('profiles', 2, { role: 'moderator', clerkUserId: 'user_s' }),
+      row('profiles', 3, { role: 'member', clerkUserId: 'user_k' }),
+      row('profiles', 4, { role: 'member', clerkUserId: 'seed_inbox_1' }),
+      row('profiles', 5, { role: 'admin', clerkUserId: 'user_u' }),
+    ],
+    skatingGroups: [
+      row('skatingGroups', 1, { test: false }),
+      row('skatingGroups', 2, { test: true }),
+    ],
+    groupMail: [
+      row('groupMail', 1, { groupId: G1, status: 'stored' }),
+      row('groupMail', 2, { groupId: G2, status: 'stored' }),
+      row('groupMail', 3, { status: 'failed' }),
+    ],
+    groupMailDays: [
+      row('groupMailDays', 1, { groupId: null, count: 1 }),
+      row('groupMailDays', 2, { groupId: G1, count: 1 }),
+      row('groupMailDays', 3, { groupId: G2, count: 1 }),
+    ],
+    waterBodies: [
+      row('waterBodies', 1, {
+        source: 'osm',
+        reviewSettled: [{ actionId: A2, at: 1 }], // an action that doesn't cross: allowed to dangle
+        area: float('12.0'),
+      }),
+      row('waterBodies', 2, { source: 'user', createdByUserId: S }),
+      row('waterBodies', 3, { source: 'user', createdByUserId: K }),
+      row('waterBodies', 4, {
+        source: 'osm',
+        publicAccess: { verdict: 'open', decidedByUserId: F },
+        dormant: { since: 1, reason: 'moderator', byUserId: S },
+      }),
+    ],
+    waterBodySubAreas: [
+      row('waterBodySubAreas', 1, { waterBodyId: B1, createdByUserId: F }),
+      row('waterBodySubAreas', 3, { waterBodyId: B3, createdByUserId: K }),
+    ],
+    putIns: [
+      row('putIns', 1, { waterBodyId: B1, source: 'osm', status: 'visible' }),
+      row('putIns', 2, { waterBodyId: B1, source: 'derived', status: 'visible' }),
+      row('putIns', 3, {
+        waterBodyId: B1,
+        source: 'derived',
+        status: 'hidden',
+        createdByUserId: S,
+      }),
+      row('putIns', 4, { waterBodyId: B1, source: 'official', status: 'visible', subAreaId: BAY1 }),
+      row('putIns', 5, { waterBodyId: B3, source: 'official', status: 'visible' }),
+      row('putIns', 6, { waterBodyId: B1, source: 'official', status: 'visible', subAreaId: BAY3 }),
+    ],
+    bodyFeatures: [
+      row('bodyFeatures', 1, { waterBodyId: B1, addedByUserId: S, subAreaId: BAY1 }),
+      row('bodyFeatures', 2, { waterBodyId: B3, addedByUserId: K }),
+      row('bodyFeatures', 3, { waterBodyId: B4, addedByUserId: F, subAreaId: BAY3 }),
+    ],
+    corpusTasks: [
+      row('corpusTasks', 1, {
+        kind: 'reason',
+        waterBodyId: B1,
+        decidedByUserId: S,
+        decisionActionId: A1,
+      }),
+      row('corpusTasks', 2, { kind: 'pattern', waterBodyId: B1 }),
+      row('corpusTasks', 3, { kind: 'candidate', waterBodyId: B1 }),
+    ],
+    moderationActions: [
+      row('moderationActions', 1, {
+        targetType: 'waterbody',
+        targetId: B1,
+        action: 'restore',
+        actorId: S,
+        metadata: { by: S, list: [F, { deep: S }], [S]: 'as a key', count: float('2.0') },
+      }),
+      row('moderationActions', 2, {
+        targetType: 'report',
+        targetId: 'x',
+        action: 'hide',
+        actorId: K,
+      }),
+      row('moderationActions', 3, {
+        targetType: 'waterbody',
+        targetId: B1,
+        action: 'restore',
+        via: 'seed-inbox',
+      }),
+      row('moderationActions', 4, {
+        targetType: 'waterbody',
+        targetId: B1,
+        action: 'restore',
+        actorId: Z,
+      }),
+      row('moderationActions', 5, {
+        targetType: 'waterbody',
+        targetId: B1,
+        action: 'merge_waterbody',
+        actorId: F,
+      }),
+      row('moderationActions', 6, {
+        targetType: 'skatingGroup',
+        targetId: G1,
+        action: 'restore',
+        actorId: F,
+      }),
+      row('moderationActions', 7, {
+        targetType: 'skatingGroup',
+        targetId: G2,
+        action: 'restore',
+        actorId: F,
+      }),
+    ],
+    auditSnapshots: [
+      row('auditSnapshots', 1, {
+        actionId: A1,
+        payload: { before: { createdByUserId: S, n: float('1.0') } },
+      }),
+      row('auditSnapshots', 2, { actionId: A5, payload: {} }),
+      row('auditSnapshots', 3, { actionId: A2, payload: {} }),
+    ],
+    auditBodyLinks: [
+      row('auditBodyLinks', 1, { actionId: A1, waterBodyId: B1, actor: S }),
+      row('auditBodyLinks', 2, { actionId: A2, waterBodyId: B1, actor: K }),
+      row('auditBodyLinks', 3, { actionId: A5, waterBodyId: B1, actor: 'machine' }),
+    ],
+    waterBodyRequests: [
+      row('waterBodyRequests', 1, { origin: 'seed', requesterId: F, decidedByUserId: S }),
+      row('waterBodyRequests', 2, { origin: 'app', requesterId: K }),
+    ],
+    importRuns: [
+      row('importRuns', 1, {
+        campaignId: 'body-summary-refresh-backfill',
+        stages: [],
+      }),
+      row('importRuns', 2, {
+        campaignId: 'c1',
+        stages: [
+          { command: 'pnpm load /Users/someone/data/x.json', bytes: float('2.0') },
+          { name: 'no command' },
+        ],
+        markedFailed: { byUserId: S, actionId: A2 },
+      }),
+    ],
+    corpusTaskJobRuns: [
+      row('corpusTaskJobRuns', 1, { done: false, cursor: 'abc' }),
+      row('corpusTaskJobRuns', 2, { done: true, cursor: 'abc' }),
+    ],
+    regionStats: [row('regionStats', 1, { share: float('2.0') })],
+    reports: [row('reports', 1, { userId: K, text: 'a skater report' })],
+    ...overrides,
+  };
+}
+
+const options = (extra: Partial<SeedOptions> = {}): SeedOptions => ({
+  founder: F,
+  repoint: [S],
+  target: new Map(),
+  ...extra,
+});
+
+async function seed(spec = fixture(), opts = options()) {
+  const snapshot = await writeSnapshot(path('snap'), { rows: spec });
+  const outPath = path('seed');
+  const out = await ZipWriter.create(outPath);
+  try {
+    const report = await runSeed(snapshot, opts, out);
+    await out.finish();
+    return { report, outPath, snapshot };
+  } catch (error) {
+    await out.abort();
+    throw error;
+  }
+}
+
+async function tableRows(zip: string, table: string) {
+  const s = await openSnapshot(zip);
+  const lines: string[] = [];
+  for await (const l of rowsOf(s, table)) lines.push(l);
+  return lines;
+}
+
+describe('the seed', () => {
+  test('applies every row rule, cascade, transform and re-point', async () => {
+    const { report, outPath } = await seed();
+    const ids = async (t: string) => (await tableRows(outPath, t)).map((l) => parseRow(l, t)._id);
+
+    expect(await ids('profiles')).toEqual([F]);
+    expect(await ids('skatingGroups')).toEqual([G1]);
+    expect(await ids('groupMail')).toEqual([idOf('groupMail', 1), idOf('groupMail', 3)]);
+    expect(await ids('groupMailDays')).toEqual([
+      idOf('groupMailDays', 1),
+      idOf('groupMailDays', 2),
+    ]);
+    expect(await ids('waterBodies')).toEqual([B1, B2, B4]);
+    expect(await ids('waterBodySubAreas')).toEqual([BAY1]);
+    expect(await ids('putIns')).toEqual([1, 3, 4, 6].map((k) => idOf('putIns', k)));
+    // A feature naming a dropped bay goes with it, even on a body that crosses.
+    expect(await ids('bodyFeatures')).toEqual([idOf('bodyFeatures', 1)]);
+    expect(await ids('corpusTasks')).toEqual([idOf('corpusTasks', 1)]);
+    expect(await ids('moderationActions')).toEqual([A1, A5, A6]);
+    for (const left of [A2, A3, A4, A7]) expect(await ids('moderationActions')).not.toContain(left);
+    expect(await ids('auditSnapshots')).toEqual([idOf('auditSnapshots', 1)]);
+    expect(await ids('auditBodyLinks')).toEqual([
+      idOf('auditBodyLinks', 1),
+      idOf('auditBodyLinks', 3),
+    ]);
+    expect(await ids('waterBodyRequests')).toEqual([idOf('waterBodyRequests', 1)]);
+    expect(await ids('importRuns')).toEqual([idOf('importRuns', 2)]);
+    expect(await ids('reports')).toEqual([]);
+
+    // Rows that change are written with every number as it was; rows that don't, verbatim.
+    const [founder] = await tableRows(outPath, 'profiles');
+    for (const field of FOUNDER_CLEARED) expect(founder).not.toContain(`"${field}"`);
+    expect(founder).not.toContain('expiryJobId');
+    expect(founder).toContain('"reputationPoints":2.0');
+    expect(founder).toContain('"lng":2.0');
+    expect(founder).toContain('"clerkUserId":"user_founder"');
+    const [action1] = await tableRows(outPath, 'moderationActions');
+    expect(action1).not.toContain(S);
+    expect(action1).toContain('"count":2.0');
+    expect(parseRow(action1 as string, 'x').metadata).toEqual({
+      by: F,
+      list: [F, { deep: F }],
+      [F]: 'as a key',
+      count: 2,
+    });
+    expect((await tableRows(outPath, 'regionStats'))[0]).toContain('"share":2.0');
+    const putIn6 = (await tableRows(outPath, 'putIns'))[3] as string;
+    expect(putIn6).not.toContain('subAreaId');
+    const [run] = await tableRows(outPath, 'importRuns');
+    expect(run).toContain('pnpm load ~/data/x.json');
+    expect(run).toContain('"bytes":2.0');
+    expect(run).not.toContain(S);
+    const jobs = await tableRows(outPath, 'corpusTaskJobRuns');
+    expect(jobs.map((l) => parseRow(l, 'j').cursor)).toEqual([null, 'abc']);
+    expect((await tableRows(outPath, 'waterBodies')).join('')).not.toContain(S);
+
+    const c = (t: string) => report.tables.get(t);
+    expect(c('profiles')).toMatchObject({
+      rowsIn: 5,
+      rowsOut: 1,
+      byRule: 4,
+      transformed: 1,
+      repointed: 0,
+    });
+    expect(c('putIns')).toMatchObject({
+      rowsIn: 6,
+      rowsOut: 4,
+      byRule: 1,
+      cascaded: 1,
+      transformed: 1,
+      repointed: 1,
+    });
+    expect(c('bodyFeatures')).toMatchObject({ cascaded: 2, repointed: 1 });
+    expect(c('importRuns')).toMatchObject({ byTransform: 1, transformed: 1, repointed: 1 });
+    expect(c('moderationActions')).toMatchObject({ rowsOut: 3, repointed: 4 });
+    expect(c('reports')).toMatchObject({ ruling: 'leave', rowsIn: 1, rowsOut: 0 });
+    expect(report.droppedBodies).toBe(1);
+    expect(report.droppedBays).toBe(1);
+    expect(report.seedProfiles).toBe(1);
+    expect(report.unknownProfiles.size).toBe(0);
+    expect(report.dangling.size).toBe(0);
+    expect(formatSeed(report).at(-2)).toMatch(/tables listed/);
+  });
+
+  test('lists every table with its number, a schema for each, and the README', async () => {
+    const { outPath } = await seed();
+    const s = await openSnapshot(outPath);
+    expect(s.tables.map((t) => t.name)).toEqual(SCHEMA_TABLES);
+    expect(s.tables.every((t) => t.number === NUMBERS.get(t.name))).toBe(true);
+    expect(s.entries.has('README.md')).toBe(true);
+  });
+
+  test('stops on a profile id that is neither the founder’s nor one to re-point, naming only it', async () => {
+    const spec = fixture();
+    spec.bodyFeatures = [row('bodyFeatures', 9, { waterBodyId: B1, addedByUserId: U })];
+    spec.auditSnapshots = [row('auditSnapshots', 9, { actionId: A1, payload: { who: K } })];
+    const error = await seed(spec).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(Stop);
+    const message = (error as Error).message;
+    expect(message).toContain(`${U}, admin (bodyFeatures.addedByUserId 1)`);
+    expect(message).toContain(`${K}, member (auditSnapshots.payload 1)`);
+    expect(message).not.toContain('user_');
+    expect(message).not.toContain('Founder');
+  });
+
+  test('stops on a reference to a row that did not cross', async () => {
+    const spec = fixture();
+    spec.corpusTasks = [
+      row('corpusTasks', 9, { kind: 'reason', waterBodyId: B1, pairedWaterBodyId: B3 }),
+    ];
+    await expect(seed(spec)).rejects.toThrow('corpusTasks.pairedWaterBodyId → waterBodies: 1');
+  });
+
+  test('refuses a pending group message', async () => {
+    const spec = fixture();
+    spec.groupMail = [row('groupMail', 9, { groupId: G1, status: 'pending' })];
+    await expect(seed(spec)).rejects.toThrow('1 pending message');
+  });
+
+  test('refuses a founder who is not an admin, and a re-point that is not other staff', async () => {
+    await expect(seed(fixture(), options({ founder: K }))).rejects.toThrow('founder');
+    await expect(seed(fixture(), options({ founder: Z }))).rejects.toThrow('founder');
+    await expect(seed(fixture(), options({ repoint: [K] }))).rejects.toThrow(
+      `re-point isn’t another staff profile in the snapshot: ${K}`,
+    );
+    await expect(seed(fixture(), options({ repoint: [F] }))).rejects.toThrow('re-point');
+    await expect(seed(fixture(), options({ repoint: [idOf('profiles', 99)] }))).rejects.toThrow(
+      're-point',
+    );
+  });
+
+  test('re-points the founder’s own Clerk subject when it is given', async () => {
+    const { outPath } = await seed(fixture(), options({ founderClerkUserId: 'user_prod' }));
+    expect((await tableRows(outPath, 'profiles'))[0]).toContain('"clerkUserId":"user_prod"');
+  });
+
+  test('stops when the target uses a table’s number for another table', async () => {
+    const target = new Map([['someOtherTable', NUMBERS.get('profiles') as number]]);
+    await expect(seed(fixture(), options({ target }))).rejects.toThrow(
+      'profiles would take number 10',
+    );
+    // The same name with the same number is fine.
+    const same = new Map([['profiles', NUMBERS.get('profiles') as number]]);
+    await expect(seed(fixture(), options({ target: same }))).resolves.toBeTruthy();
+  });
+
+  test('stops on a table the schema lacks or a schema table the snapshot lacks', async () => {
+    const orphan = await writeSnapshot(path(), {
+      tables: [...SCHEMA_TABLES, 'follows'],
+      numbers: new Map([...NUMBERS, ['follows', 20_000]]),
+    });
+    await expect(runSeed(orphan, options(), null)).rejects.toThrow(
+      "tables the schema doesn't (delete them on dev first): follows",
+    );
+    const missing = await writeSnapshot(path(), {
+      tables: SCHEMA_TABLES.filter((t) => t !== 'regionStats'),
+    });
+    await expect(runSeed(missing, options(), null)).rejects.toThrow(
+      'lacks schema tables (deploy dev first): regionStats',
+    );
+  });
+
+  test('a row that is not JSON stops without repeating it', async () => {
+    const spec = fixture({ regionStats: ['{"name":"Jane'] });
+    const error = await seed(spec).catch((e: unknown) => e);
+    expect((error as Error).message).toBe("regionStats: a line isn't valid JSON");
+  });
+});
+
+describe('the census', () => {
+  test('groups every crossing profile reference by profile, and names only the unknown', async () => {
+    const spec = fixture();
+    spec.bodyFeatures = [row('bodyFeatures', 9, { waterBodyId: B1, addedByUserId: U })];
+    spec.groupMail = [row('groupMail', 9, { groupId: G1, status: 'pending' })];
+    spec.corpusTasks = [
+      row('corpusTasks', 9, { kind: 'reason', waterBodyId: B1, pairedWaterBodyId: B3 }),
+    ];
+    const snapshot = await writeSnapshot(path(), { rows: spec });
+    const report = await runCensus(snapshot, { founder: F, repoint: [S] });
+    const lines = formatCensus(report, F, [S]);
+    const text = lines.join('\n');
+    expect(lines[0]).toMatch(/^the founder: \d+ reference\(s\)$/);
+    expect(text).toContain('re-point 1 (as given)');
+    expect(text).toContain(`${U}, admin on dev: the founder's call: 1 reference(s)`);
+    expect(text).toContain(
+      'dangling after the filter: corpusTasks.pairedWaterBodyId → waterBodies: 1',
+    );
+    expect(text).toContain('1 pending message');
+    expect(text).not.toContain(F);
+    expect(text).not.toContain(S);
+    expect(lines.at(-1)).toBe('census: 1 unknown profile id(s), 1 dangling field(s)');
+
+    const clean = await runCensus(await writeSnapshot(path(), { rows: fixture() }), {
+      founder: F,
+      repoint: [S],
+    });
+    expect(formatCensus(clean, F, [S]).at(-1)).toBe(
+      'census clean: the seed would run with these ids',
+    );
+    const none = await runCensus(
+      await writeSnapshot(path(), { rows: { profiles: fixture().profiles } }),
+      {
+        founder: F,
+        repoint: [],
+      },
+    );
+    // The founder's own row loses the one profile field it holds to the scrub.
+    expect(formatCensus(none, F, [])[0]).toBe('no profile reference in a crossing row');
+  });
+});
+
+describe('the re-point walk (property)', () => {
+  const profilesNumber = NUMBERS.get('profiles') as number;
+  const staff = [S, U, idOf('profiles', 6), idOf('profiles', 7)];
+  const others = [K, Z, idOf('reports', 1), idOf('waterBodies', 1), 'machine', 'free text'];
+  const anyId = fc.constantFrom(F, ...staff, ...others);
+  // An `any` value: nested objects, arrays, keys that may be ids, numbers and ids.
+  const anyValue = fc.letrec((tie) => ({
+    value: fc.oneof(
+      { depthSize: 'small' },
+      anyId,
+      fc.integer(),
+      fc.array(tie('value'), { maxLength: 4 }),
+      fc.dictionary(fc.oneof(anyId, fc.string({ maxLength: 3 })), tie('value'), { maxKeys: 3 }),
+    ),
+  })).value;
+
+  test('after the walk no id to re-point is left anywhere, and nothing else changed', () => {
+    fc.assert(
+      fc.property(
+        fc.subarray(staff, { minLength: 0 }),
+        fc.record({ a: anyId, list: fc.array(fc.record({ b: anyId })), meta: anyValue }),
+        (repoint, data) => {
+          const row: Record<string, unknown> = structuredClone(data);
+          const seen: string[] = [];
+          const ctx = { founder: F, repoint: new Set(repoint) };
+          const plan = { profileFields: ['a', 'list[].b'], anyFields: ['meta'] };
+          const would = repointRow(row, plan, 't', profilesNumber, ctx, () => undefined, false);
+          expect(row).toEqual(data); // a dry run changes nothing
+          const did = repointRow(
+            row,
+            plan,
+            't',
+            profilesNumber,
+            ctx,
+            (_f, _id, kind) => seen.push(kind),
+            true,
+          );
+          expect(did).toBe(would);
+          const text = JSON.stringify(row);
+          for (const id of repoint) expect(text).not.toContain(id);
+          // Undo the re-point on the original: every other string is where it was.
+          const strip = (s: string) => (repoint.includes(s) ? F : s);
+          const expected = JSON.parse(
+            JSON.stringify(data, (_k, v) => {
+              if (typeof v === 'string') return strip(v);
+              if (v && typeof v === 'object' && !Array.isArray(v)) {
+                return Object.fromEntries(Object.entries(v).map(([k, x]) => [strip(k), x]));
+              }
+              return v;
+            }),
+          );
+          expect(row).toEqual(expected);
+          // Every profile id reached was classified, and only profile ids were.
+          const unknown = seen.filter((k) => k === 'unknown').length;
+          const staffLeft = staff.filter((s) => !repoint.includes(s));
+          if (
+            !staffLeft.some((s) => JSON.stringify(data).includes(s)) &&
+            !JSON.stringify(data).includes(K) &&
+            !JSON.stringify(data).includes(Z)
+          ) {
+            expect(unknown).toBe(0);
+          }
+        },
+      ),
+    );
+  });
+
+  test('a string that is not a profile id is never touched', () => {
+    fc.assert(
+      fc.property(fc.string(), (s) => {
+        const row: Record<string, unknown> = { a: s, meta: { [s]: s } };
+        repointRow(
+          row,
+          { profileFields: ['a'], anyFields: ['meta'] },
+          't',
+          profilesNumber,
+          { founder: F, repoint: new Set([S]) },
+          () => undefined,
+          true,
+        );
+        return s === S || (row.a === s && (row.meta as Record<string, unknown>)[s] === s);
+      }),
+    );
+  });
+});
+
+describe('the reference closure (property)', () => {
+  test('whatever bodies skaters drew, nothing that crosses names a row that did not', async () => {
+    await fc.assert(
+      fc.asyncProperty(
+        fc.array(
+          fc.record({
+            drawnBy: fc.constantFrom(null, F, S, K),
+            bays: fc.nat(2),
+            putIns: fc.nat(2),
+            features: fc.nat(2),
+          }),
+          {
+            minLength: 1,
+            maxLength: 6,
+          },
+        ),
+        async (bodies) => {
+          const spec = fixture();
+          spec.waterBodies = [];
+          spec.waterBodySubAreas = [];
+          spec.putIns = [];
+          spec.bodyFeatures = [];
+          spec.corpusTasks = [];
+          spec.auditBodyLinks = [];
+          let k = 100;
+          const bays: string[] = [];
+          bodies.forEach((b, i) => {
+            const body = idOf('waterBodies', 100 + i);
+            spec.waterBodies.push(
+              row(
+                'waterBodies',
+                100 + i,
+                b.drawnBy ? { source: 'user', createdByUserId: b.drawnBy } : { source: 'osm' },
+              ),
+            );
+            for (let j = 0; j < b.bays; j++) {
+              spec.waterBodySubAreas.push(
+                row('waterBodySubAreas', ++k, { waterBodyId: body, createdByUserId: F }),
+              );
+              bays.push(idOf('waterBodySubAreas', k));
+            }
+            for (let j = 0; j < b.putIns; j++) {
+              // A put-in may name any bay, even another body's.
+              const bay = bays[(k + j) % Math.max(bays.length, 1)];
+              spec.putIns.push(
+                row('putIns', ++k, {
+                  waterBodyId: body,
+                  source: 'osm',
+                  status: 'visible',
+                  ...(bay ? { subAreaId: bay } : {}),
+                }),
+              );
+            }
+            for (let j = 0; j < b.features; j++) {
+              spec.bodyFeatures.push(
+                row('bodyFeatures', ++k, { waterBodyId: body, addedByUserId: F }),
+              );
+            }
+          });
+          const { outPath } = await seed(spec, options());
+          const out = await openSnapshot(outPath);
+          const present = new Set<string>();
+          for (const t of ['waterBodies', 'waterBodySubAreas']) {
+            for await (const l of rowsOf(out, t)) present.add(parseRow(l, t)._id as string);
+          }
+          for (const t of ['waterBodySubAreas', 'putIns', 'bodyFeatures']) {
+            for await (const l of rowsOf(out, t)) {
+              const r = parseRow(l, t);
+              expect(present.has(r.waterBodyId as string)).toBe(true);
+              if (r.subAreaId !== undefined) expect(present.has(r.subAreaId as string)).toBe(true);
+              expect(JSON.stringify(r)).not.toContain(K);
+            }
+          }
+          // A skater's drawing never crosses; staff and catalog bodies always do.
+          const kept = bodies.filter((b) => b.drawnBy !== K).length;
+          let written = 0;
+          for await (const _ of rowsOf(out, 'waterBodies')) written++;
+          expect(written).toBe(kept);
+        },
+      ),
+      { numRuns: 12 },
+    );
+  }, 90_000);
+});
+
+describe('seed tables', () => {
+  test('every crossing table’s ids carry its own number', async () => {
+    const { outPath } = await seed();
+    const out = await openSnapshot(outPath);
+    for (const t of SCHEMA_TABLES.filter((x) => SEED_TABLES.has(x))) {
+      for await (const l of rowsOf(out, t)) {
+        expect(tableNumberOf(parseRow(l, t)._id as string)).toBe(NUMBERS.get(t));
+      }
+    }
+  });
+});

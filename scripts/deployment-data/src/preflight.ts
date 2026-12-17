@@ -1,0 +1,142 @@
+/**
+ * **The preflight** (B07 §3.1): the variables a tier needs, against the names set on a deployment.
+ * By name only — no value enters this process, its output, or an error:
+ *
+ * - The names come from `convex env list --names-only` (CLI 1.50.0), run as a child process. The CLI
+ *   fetches the variables to list them, so their values pass through *its* memory, but it prints
+ *   only names in that mode, and nothing of the values reaches this process.
+ * - Its output is accepted only as lines that are each a variable name. Any other line stops the run
+ *   without showing it: if a future CLI ignored the flag and printed `NAME=value`, no value is shown.
+ * - Its error output is shown only after `redact` (quotes, ids and addresses taken out).
+ */
+
+import { spawn } from 'node:child_process';
+import { createRequire } from 'node:module';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { redact, Stop } from './stop';
+import { PROVIDED, RUNBOOK_REMINDER, type Tier, VARIABLES } from './variables';
+
+export interface PreflightResult {
+  /** Required and unset: the preflight fails. */
+  missing: { name: string; why: string }[];
+  /** Set though it must never be: the preflight fails. */
+  forbidden: { name: string; why: string }[];
+  /** Set, allowed, but worth a look. */
+  warnings: string[];
+  reminder: string;
+}
+
+/** Compares the names set on a deployment with what its tier needs. */
+export function comparePreflight(names: readonly string[], tier: Tier): PreflightResult {
+  const set = new Set(names);
+  const missing: PreflightResult['missing'] = [];
+  const forbidden: PreflightResult['forbidden'] = [];
+  const warnings: string[] = [];
+  const groups = new Map<string, { set: string[]; unset: string[] }>();
+  for (const [name, v] of Object.entries(VARIABLES)) {
+    const need = v[tier];
+    if (need === 'required' && !set.has(name)) missing.push({ name, why: v.why });
+    if (need === 'never' && set.has(name)) forbidden.push({ name, why: v.why });
+    if (need === 'unwanted' && set.has(name)) warnings.push(`${name} is set on ${tier}: ${v.why}`);
+    if (v.group) {
+      const g = groups.get(v.group) ?? { set: [], unset: [] };
+      (set.has(name) ? g.set : g.unset).push(name);
+      groups.set(v.group, g);
+    }
+  }
+  for (const g of groups.values()) {
+    if (g.set.length > 0 && g.unset.length > 0) {
+      warnings.push(`${g.set.join(', ')} set without ${g.unset.join(', ')}; they work together`);
+    }
+  }
+  for (const name of [...set].sort()) {
+    if (!Object.hasOwn(VARIABLES, name) && !PROVIDED.has(name)) {
+      warnings.push(`${name} is set but the code reads no such variable`);
+    }
+  }
+  return { missing, forbidden, warnings, reminder: RUNBOOK_REMINDER };
+}
+
+/** A name as Convex allows one. */
+const NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
+
+/** Reads the CLI's `--names-only` output: every non-empty line must be a bare name. */
+export function parseNames(stdout: string): string[] {
+  const names: string[] = [];
+  const lines = stdout
+    .split('\n')
+    .map((l) => l.trim())
+    .filter((l) => l !== '');
+  lines.forEach((line, i) => {
+    if (!NAME.test(line)) {
+      throw new Stop(`the CLI's line ${i + 1} isn't a variable name; nothing of it is shown`);
+    }
+    names.push(line);
+  });
+  return names;
+}
+
+/**
+ * The CLI's entry point (this package's own `convex`) and the folder it runs in: `@skating/convex`'s,
+ * whose project and login `--prod` and `--deployment` resolve against.
+ */
+export function convexCli(): { cwd: string; bin: string } {
+  const here = dirname(fileURLToPath(import.meta.url));
+  const pkg = createRequire(import.meta.url).resolve('convex/package.json');
+  return { cwd: resolve(here, '../../../packages/convex'), bin: join(dirname(pkg), 'bin/main.js') };
+}
+
+/** Runs `convex env list --names-only` with the target's flags and returns the names. */
+export async function readDeploymentNames(
+  targetArgs: readonly string[],
+  run: (
+    args: readonly string[],
+  ) => Promise<{ code: number; stdout: string; stderr: string }> = runCli,
+): Promise<string[]> {
+  const { code, stdout, stderr } = await run(['env', 'list', '--names-only', ...targetArgs]);
+  if (code !== 0) {
+    const said = stderr
+      .split('\n')
+      .map((l) => redact(l.trim()))
+      .filter(Boolean)
+      .slice(-5)
+      .join(' | ');
+    throw new Stop(`convex env list failed (exit ${code})${said ? `: ${said}` : ''}`);
+  }
+  return parseNames(stdout);
+}
+
+function runCli(
+  args: readonly string[],
+): Promise<{ code: number; stdout: string; stderr: string }> {
+  const { cwd, bin } = convexCli();
+  return new Promise((resolve, reject) => {
+    const child = spawn(process.execPath, [bin, ...args], {
+      cwd,
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    let stdout = '';
+    let stderr = '';
+    child.stdout.on('data', (d: Buffer) => (stdout += d.toString('utf8')));
+    child.stderr.on('data', (d: Buffer) => (stderr += d.toString('utf8')));
+    child.on('error', reject);
+    child.on('close', (code) => resolve({ code: code ?? 1, stdout, stderr }));
+  });
+}
+
+/** The preflight's printed report: lines, and whether it passed. */
+export function formatPreflight(
+  result: PreflightResult,
+  tier: Tier,
+): { lines: string[]; ok: boolean } {
+  const lines: string[] = [];
+  for (const m of result.missing) lines.push(`MISSING  ${m.name} (required on ${tier}): ${m.why}`);
+  for (const f of result.forbidden)
+    lines.push(`SET      ${f.name} (never set on ${tier}): ${f.why}`);
+  for (const w of result.warnings) lines.push(`warning  ${w}`);
+  lines.push(`reminder ${result.reminder}`);
+  const ok = result.missing.length === 0 && result.forbidden.length === 0;
+  lines.push(ok ? `preflight passed for ${tier}` : `preflight failed for ${tier}`);
+  return { lines, ok };
+}
