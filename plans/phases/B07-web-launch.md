@@ -35,9 +35,13 @@ outside the repo; §2.2 records what they measured.
 - **The group archive carries once** (§2.5): the one exception to "people's content never
   crosses", ruled by the founder 2026-12-17.
 - **Dev keeps its keys,** reversing "dev never holds the keys": its own R2 bucket and Fly app, and a
-  guard that refuses production's names off production (§2.3).
+  guard that refuses production's names off a deployment that writes shared data (§2.3).
+- **Dev writes the shared data until the cutover** (the governor's ruling, closing a gap the build
+  found): a deployment writes shared data on `production`, or on `dev` with `DEV_WRITES_SHARED_DATA`
+  exactly `until-cutover`; only the production-only crons and production's names read it. Set on dev
+  before B07-1 deploys, unset at the cutover, its code deleted in the last PR (§2.3, §3, §14).
 - **Dev keeps its address,** `skating-app-eight.vercel.app`, on one Vercel project; there is no
-  `dev.skate.report` (§3.6, §4).
+  `dev.skate.report` (§3.5, §4).
 - **The refresh is a console button that starts a GitHub workflow** (§5), in B07-5.
 - **`cronDayCounts` and `geometryWalks` are live tables** since #266; the cutover's clean-up deletes
   only `bodyGeoIndexState` and `follows` and the dead components `geospatial` and `adminAreasGeo`.
@@ -201,8 +205,10 @@ deployments in the same Convex project, from a read-only snapshot export of dev:
 ### §2.3 — The tier, the off-switch, and dev's own names
 
 - **A tier variable.** Each deployment states its tier (`DEPLOYMENT_TIER`, `production` or `dev`),
-  replacing the URL check in `lib/deployment.ts`. A function that needs to know and can't tell
-  refuses to run.
+  replacing the URL check in `lib/deployment.ts`, its one reader. The host is a contradiction check,
+  never the answer: `production` stated on dev's own host, or `dev` on production's, is refused
+  loudly and read as no tier, logged once by the variable's name, never its value. A function that
+  needs to know and can't tell fails toward dev, as below.
 - **Its readers, and which way each fails.** Today the URL check fails toward production: any
   deployment that isn't exactly dev's host (production, a rehearsal's throwaway deployment, a local
   backend) sends real group posts and unmarked mail. Under the tier variable, only an explicit
@@ -212,13 +218,28 @@ deployments in the same Convex project, from a read-only snapshot export of dev:
   - `lib/groupShares.ts` (dev shares to test groups only, through `shareGroupsFor`'s `dev` flag): an
     unknown tier shares to test groups only, or refuses. It never sends to a real group.
   - `lib/seedPeople.ts` (the Inbox seed refuses off dev): runs only on an explicit `dev`.
-  - The run rows' `isProd` (`standing.ts`, `regionStats.ts`, `waterBodies.ts`) reads the tier.
-    `importRuns.start` takes `isProd` from its caller (the ETL's own flag); the server stamps it
-    from the tier instead.
-  - The production-only crons (below) run only on an explicit `production`.
+  - The run rows' `isProd` is stamped by `importRuns.start` alone, from the tier: `true` only on an
+    explicit `production`. A caller's own `isProd` (the ETL's flag, an older laptop) is accepted
+    and ignored; `standing.ts`, `regionStats.ts` and `waterBodies.ts` no longer send one.
+  - The production-only crons (below), and production's bucket and Fly app names, are allowed only
+    where the deployment **writes shared data** (next).
+- **Which deployment writes shared data** (the governor's ruling, 2026-12-17, closing a gap: dev
+  writes the shared data today, and must go on doing so until production takes over). A deployment
+  writes shared data when its tier is `production`, or when its tier is `dev`, it runs on dev's own
+  host, and `DEV_WRITES_SHARED_DATA` is exactly `until-cutover` (`lib/deployment`'s
+  `writesSharedData`; the host check keeps a rehearsal that copied dev's variables from becoming a
+  second writer). Only the production-only crons and production's names read it; the `[DEV]` mark,
+  the test groups, the Inbox seed and `isProd` read the tier alone. The variable is set on dev with
+  `DEPLOYMENT_TIER` before B07-1's code is deployed, and unset at the cutover — the same moment dev's
+  own `R2_BUCKET` and `FLY_APP` are set, before production's first deploy (§3.1, §3.4). Its code is
+  deleted in B07's last PR after the cutover (§14). Machinery's Health says which deployment writes
+  the shared data, in a line under its head; the web app reads the tier and the writer through one
+  public query, `deployment.current` (no sign-in: B07-2's sign-in guard must let it through, and
+  B07-3's banner draws from it).
 - **Crons that fetch, spend or write shared data run on production only.** Each entry in
   `cronJobs.ts` carries a required mark (`production` or `both`), and dev skips the production-only
-  ones. The registry holds 57 crons on 2026-12-17. Production only, 16: the weather archive's four
+  ones where the deployment doesn't write shared data. The registry holds 57 crons on 2026-12-17.
+  Production only, 16 (verified job by job in the build; none moved): the weather archive's four
   (*reconcile weather cell registry*, *append daily weather archive*, *append daily bay weather
   archive*, *repair weather archive gaps*); imagery's four (*watch for the imagery season to open*,
   *poll for new satellite imagery*, *pump live satellite imagery*, *rebuild the live imagery index*);
@@ -230,15 +251,38 @@ deployments in the same Convex project, from a read-only snapshot export of dev:
   NWS alerts (they serve dev's own test content), the Inbox's and People's repairs, and the three
   daily crons B06 and B08 added (*sweep email images*, *clear group archive*, *clear old support
   conversations*).
+- **What a skipped job looks like.** The dispatcher skips a production-only tick before reading or
+  writing anything: no heartbeat, tick or run, so it can never read late, failed or stalled. Core's
+  liveness and health rules carry a quiet word, *not run here*, which Health, the Overview, the cron
+  cards, the family lanes and the week's rollup read from the registry and the deployment. A press
+  (*Run now* on Health and Weather, *Start imagery*, *Poll now*, *Retry failed*, *Try again now*,
+  the standing pass's dry run) is refused in one sentence, and Weather's and Health's tooltips say
+  the same. A job's work that passes no dispatcher — a weather chain's next batch, the corpus
+  sweep's next page, the geometry walks, the season watch's own retry, the registry walk a corpus
+  load asks for, the standing walk's continuation — asks first and stops: a chain's branch closes
+  with one plain line, the standing walk's run closes `failed` (never `succeeded`, so the July check
+  retries on the deployment that writes). The Bodies library, Corpus tasks and geometry drift
+  repairs' function bodies are not gated, because the post-refresh rebuilds on dev run them by
+  hand; only their ticks are.
 - **The drift repairs' cadence** (Ma76, Ma91; the founder's ruling): the Bodies library repair laps
   the corpus every 7 days, about 2.1 GB of database I/O a month, against about 3.7 GB measured at
   its present lap of about four days; the Corpus tasks repair runs hourly; both on production only.
-  The Inbox repair runs hourly, on both.
+  The Inbox repair runs hourly, on both. As built: the Bodies library repair ticks every 4 minutes
+  and sizes its batch from the library's own body count (`driftBatchFor`: 10 at 24,961 bodies, a
+  6.9-day lap; it holds 7 days to 50,400 bodies, after which the cap of 20 a tick lets the lap
+  stretch, 8.3 days at 60,000). The two hourly repairs keep their pages (8 Corpus tasks bodies and
+  12 Inbox items a tick), so their laps are 20 times slower than at 3 minutes; they record every
+  tick, leaving three sparse crons.
 - **Dev keeps its keys,** under names of its own: its own R2 bucket and its own Fly app. A `dev/`
   prefix in the shared bucket is not enough: dev's pump would destroy production's Machines and
   overwrite the public index. A guard refuses production's bucket and app names on any deployment
-  that isn't production. Today `R2_BUCKET` and `FLY_APP` both **default** to `skating-imagery`,
-  the name production keeps, when unset; the guard refuses the default too.
+  where the deployment doesn't write shared data. Today `R2_BUCKET` and `FLY_APP` both **default**
+  to `skating-imagery`, the name production keeps, when unset; the guard refuses the default too,
+  however it is cased. It sits in `lib/r2`'s and `lib/fly`'s config readers, before anything is
+  signed, listed, written, started or destroyed; `imageryLive`'s `configured()` is the one gate the
+  poll, the pump, the sweep and the index build pass, and its refusal names the variables, never a
+  value. Reading the public archive by its URL is untouched. Imagery's page says when imagery
+  doesn't run here and when its names are production's, with *Start* off.
 - **People's tables are never fetched** by the refresh, and its logs print counts only (§5).
 
 ### §2.4 — Staff, and every field that names a profile
@@ -322,8 +366,11 @@ says this section supersedes it). The order, each step checked before the next:
    sign-up protection); a Google Cloud project holding only `skate.report` addresses with its own
    Photos client; production's own read-only Cloudflare analytics token (dev's is set, Ma124); a
    production PostHog project if wanted; the favicon and share image.
-2. Dev's own R2 bucket and Fly app made and set on dev, and the names guard deployed (§2.3).
-3. Every variable in `05` § 2a set on production, by name. The preflight (§13) compares the register
+2. Dev's own R2 bucket and Fly app made, not yet set: dev keeps writing production's until the
+   cutover (§2.3). The names guard is already deployed with B07-1, which set `DEPLOYMENT_TIER=dev`
+   and `DEV_WRITES_SHARED_DATA=until-cutover` on dev before its code went out.
+3. Every variable in `05` § 2a set on production, by name — `DEPLOYMENT_TIER=production` among them,
+   and never `DEV_WRITES_SHARED_DATA`. The preflight (§13) compares the register
    to the deployment and never prints a value. It also refuses a production where `AUTH_FROM_EMAIL`
    is unset while Clerk's delivery is off for any template; Clerk's switches can't be read by name,
    so that half is a runbook check.
@@ -364,15 +411,20 @@ says this section supersedes it). The order, each step checked before the next:
 
 ### §3.4 — The first deploy, and the one-offs after it
 
-1. The first production deploy, from the approved workflow (§4).
-2. **Rebuilds** (times from §2.2): `bodyGeo:backfillMapRows`, then `waterBodies:backfillCells`
+1. **Dev hands over the shared data**, the moment before: on dev, set its own `R2_BUCKET` and
+   `FLY_APP` and unset `DEV_WRITES_SHARED_DATA`, together. No dev deploy is needed: from its next
+   tick dev skips its production-only crons, which read *not run here* on its Health. Nothing writes
+   the shared data until step 2 (the weather gap repair fills the days missed).
+2. The first production deploy, from the approved workflow (§4).
+3. **Rebuilds** (times from §2.2): `waterBodies:backfillCells`
    (about 10 minutes), then `bodyLibrary:backfillAll` (about 27 minutes) and
    `bodyLibrary:repairDrift`; `waterBodies:sweepAllBodySummaries` (20 s; the hourly tick also runs
    it, since the dropped run row leaves no `succeeded` walk); `corpusTaskJobs:repair`; the People
    backfills (`peopleJobs:backfillRows`, `backfillFlagSubjects`, `backfillUndoChains`,
    `backfillVerdicts`, `backfillWithdrawals`), so People stops reading *pending*; and
    `profiles:backfillContributionCounts` and `reputation:backfillReputation` for the founder's row.
-3. **One-offs:** `erasureHolds:backfill` (until its run row reads `done`, Privacy's *Held back* reads
+   Not `bodyGeo:backfillMapRows`: on the rehearsal it had nothing to do, the map rows carrying.
+4. **One-offs:** `erasureHolds:backfill` (until its run row reads `done`, Privacy's *Held back* reads
    *Not counted yet*); `ledger:seedRates` only if no rates carried (dev held none on 2026-12-15);
    `inboxItems:backfill` only if a carried body is pending review (none on 2026-12-15). Not needed:
    `machineryGroups:seed` (the groups carry); `auditLinks:backfillActors` and
@@ -382,10 +434,19 @@ says this section supersedes it). The order, each step checked before the next:
    `ledger:seedEditor` (the grant carries on the founder's row; confirm it does); and the old list's
    loaders, coverage run and standing seed (the carried tables replace them). Never
    `ledgerMeters:backfillFly`.
-4. Production's crons run from this deploy; dev's production-only ones stop with the same day's dev
-   deploy.
+5. Production's crons run from this deploy; dev's production-only ones stopped at step 1.
 
-### §3.5 — People and services
+### §3.5 — Vercel: the website serves production
+
+The founder can sign in on production only once the website serves it, so this comes before
+people.
+
+1. Reassign dev's address (`skating-app-eight.vercel.app`) to the Preview environment on `main`
+   **before** changing the production branch to `production`; then `skate.report` serves production.
+2. The production variables on Vercel, and the website deployed by the approved workflow after the
+   backend.
+
+### §3.6 — People and services, and last
 
 1. The founder signs in on production; his row is re-pointed before he accepts (§2.4); he reaches
    the console. Matt signs up and is made admin.
@@ -397,15 +458,8 @@ says this section supersedes it). The order, each step checked before the next:
    production; `SUPPORT_INBOUND_EMAIL` and the inbound webhook for `skate.report`; then
    `GROUP_MEMBER_EMAIL` and the `post.skate.report` webhook moved from dev, and unset on dev (§2.5).
 4. Tiles on `tiles.gliapp.co`.
-
-### §3.6 — Vercel, and last
-
-1. Reassign dev's address (`skating-app-eight.vercel.app`) to the Preview environment on `main`
-   **before** changing the production branch to `production`; then `skate.report` serves production.
-2. The production variables on Vercel, and the website deployed by the approved workflow after the
-   backend.
-3. Sentry and PostHog tagged by environment and release.
-4. Google's verification submitted (`docs/google-oauth-verification.md`).
+5. Sentry and PostHog tagged by environment and release.
+6. Google's verification submitted (`docs/google-oauth-verification.md`).
 
 ## §4 — Deploys
 
@@ -431,14 +485,15 @@ says this section supersedes it). The order, each step checked before the next:
 ## §5 — Knowing which environment you are in
 
 - **An amber banner** across the top of every page on dev, skater and staff, driven by the tier
-  the backend reports, showing when the last refresh ran. Dev also gets its own tab title and icon,
+  the backend reports (`deployment.current`, a public query landed in B07-1: the tier, `null` when
+  unknown, and whether this deployment writes shared data), showing when the last refresh ran. Dev also gets its own tab title and icon,
   `noindex`, and sign-up limited by an allowlist on the dev Clerk instance (the founder's setting).
 - **The refresh** (B07-5) is a console page on dev that any staff member can use. Its button starts
   a GitHub Actions workflow through a fine-grained token (Actions: write) held on dev. The workflow
   reads production one table at a time through Convex's data sync endpoint with a view-only key,
   only the refresh set (people's tables are never fetched); builds a refresh ZIP; clears the Inbox
   seed on dev; imports with `--replace`; re-applies the seed; and runs the post-refresh rebuilds
-  (§3.4's second step and the transforms of §2.1). Its logs print counts only, since the repository
+  (§3.4's third step and the transforms of §2.1). Its logs print counts only, since the repository
   is public. It stops, and names the table, when dev holds a table production doesn't. It brings
   weather, season and imagery too. The page shows the last run (when, and each table's count before
   and after) and warns that a refresh overwrites curation made on dev and deletes bodies drawn there.
@@ -523,7 +578,7 @@ measured at the build, and it goes back to the founder if it runs large.
 ## §8 — Branded sign-in codes (B08's, done)
 
 Built in Phase B08 (D444, D448; #256): our sender and templates through Clerk's `email.created`,
-capped per inbox and per network. What stays here is the production half, in §3.5: B08 §15 run on
+capped per inbox and per network. What stays here is the production half, in §3.6: B08 §15 run on
 the production instance at the cutover.
 
 ## §9 — The repository
@@ -629,10 +684,17 @@ B07-1), Ma281 (B07-3), and In3 and Ma27 (dev runs approved 2026-12-17).
   table; every row rule names a predicate the filter exports.
 - The filter: fixtures for each row rule, transform and re-point (§2.4), the walk of the `any`
   fields, the pending-row refusal (§2.5) and the table-number check; counts only in its output.
-- The cron marks: every registered job carries one; dev skips the production-only ones.
-- The tier: each reader's failure direction (§2.3); a function that needs a tier refuses without
-  one; the refresh page's call is refused on production; the names guard refuses production's
-  bucket and app, the defaults included, off production.
+- The cron marks: every registered job carries one, the 16 named; the dispatcher on each kind of
+  deployment (production, dev until the cutover, dev after it, a rehearsal with dev's variables, no
+  tier, an unknown or contradicted one) skips the production-only ones unrecorded; every press and
+  continuation obeys the same rule; Health, the Overview, the cards and the week's rollup read a
+  skipped job *not run here*, never late, failed or stalled (stories with tests).
+- The tier: each reader's failure direction (§2.3), with fast-check over tiers, hosts and the
+  switch; the refresh page's call is refused on production; the names guard refuses production's
+  bucket and app, the defaults included and however cased, where shared data isn't written, at
+  each of its callers.
+- The drift lap: fast-check that the Bodies library's batch holds a seven-day lap to its cap and
+  never shrinks as the corpus grows.
 - The limiter: property tests for its window math; a `convex-test` case per limited function; the
   guard over public functions; no sign-in code is ever refused by it.
 - The banner and the refresh page: stories and component tests for dev, and for their absence on
@@ -662,3 +724,8 @@ Five PRs, one at a time. The limiter, the pages and the consent PR don't depend 
 
 Each PR is expected under the 5,000-line guide. The cutover (§3) is walked with the founder after
 B07-5, not a PR.
+
+**After the cutover, one last PR** removes `DEV_WRITES_SHARED_DATA`: `writesSharedData` becomes
+`isProduction`, `sharedDataWriter`'s `devUntilCutover` and Health's words for it go, and the
+register's row is deleted (§2.3). Small on purpose: the variable and its reader live in
+`lib/deployment.ts` alone.

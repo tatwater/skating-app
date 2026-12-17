@@ -13028,11 +13028,22 @@ exception because D452 started it on dev only so this season's mail wouldn't be 
   the season watch and imagery, and the corpus walks (the coverage sweep, the July standing demotion,
   geometry's four, and the drift repairs of the Bodies library and the Corpus tasks). Everything
   that works on a deployment's own rows runs on both.
+- **Until the cutover, dev writes the shared data** (2026-12-17, the governor's ruling on a gap the
+  build found: production has no corpus yet, so "production only" would have stopped the weather
+  archive and imagery the day B07-1 deployed). A deployment *writes shared data* on `production`, or
+  on `dev` while `DEV_WRITES_SHARED_DATA` is exactly `until-cutover` and the deployment is dev's
+  own. Only the production-only crons, their presses and continuations, and production's bucket
+  and app names read it; the mark, the test groups, the Inbox seed and `isProd` read the tier
+  alone. Unset at the cutover, when dev's own names are set; its code goes in B07's last PR. A job
+  that doesn't run where it is reads *not run here*, never late or failed.
 - **The drift repairs' cadence:** the Bodies library repair laps the corpus every 7 days and the
   Corpus tasks repair runs hourly, both on production only; the Inbox repair runs hourly on both.
+  As built: the Bodies library repair ticks every 4 minutes and sizes its batch from the corpus
+  count (10 to 20 a tick: a 6.9-day lap at 24,961 bodies, held to 7 days up to 50,400, slower
+  only past that); the hourly repairs keep their page sizes, so their laps run 20 times longer.
 - **Dev keeps its keys** (ORS, Geoapify, Resend, Fly and R2) for testing, under names of its own: its
   own R2 bucket and its own Fly app, with a guard that refuses production's names, defaults
-  included, off production.
+  included, off a deployment that writes shared data.
 - **The refresh** is a console page on dev that any staff member can use: its button starts a GitHub
   Actions workflow that reads production one table at a time through Convex's data sync endpoint
   with a view-only key, never a person's table, prints counts only, clears and re-applies dev's Inbox

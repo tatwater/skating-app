@@ -91,6 +91,8 @@ Read by running functions only; `.env.local` values are read by the CLI, never b
 
 | Variable | Dev | Prod | Secret? |
 | --- | --- | --- | --- |
+| `DEPLOYMENT_TIER` | ⬜ owed — `dev`, set **before** B07-1's code is deployed (B07 §2.3, D465): the one reader of the tier (`convex/lib/deployment.ts`). Only an exact `production` is production; unset, blank, anything else, or a value the deployment's own host contradicts (`production` on dev's host, `dev` on prod's) is no tier: mail marked dev's, test groups only, no production-only cron, the Inbox seed refused (it runs on an explicit `dev` only) — logged once by name, never by value | ⬜ `production`, before its first deploy | no |
+| `DEV_WRITES_SHARED_DATA` | ⬜ owed — `until-cutover`, set on dev beside `DEPLOYMENT_TIER` **before** B07-1's code is deployed (B07 §2.3, D465): while it holds exactly that, on dev's own host, dev still writes the shared data — the weather archive, imagery, the corpus walks — and may use production's bucket and Fly app names. Anything else is off. **Unset at the cutover**, the same moment dev's own `R2_BUCKET` and `FLY_APP` are set, before production's first deploy; deleted from the code in B07's last PR (§14) | never | no |
 | `CLERK_JWT_ISSUER_DOMAIN` | ✅ | ⬜ prod instance's | no |
 | `CLERK_SECRET_KEY` | ✅ | ⬜ | **yes** |
 | `CLERK_WEBHOOK_SIGNING_SECRET` | ✅ 2026-09-15 | ⬜ its own endpoint + secret | **yes** |
@@ -111,8 +113,8 @@ Read by running functions only; `.env.local` values are read by the CLI, never b
 | `GOOGLE_PHOTOS_CLIENT_ID` · `GOOGLE_PHOTOS_CLIENT_SECRET` | ✅ 2026-09-28 | ⬜ | id no · secret **yes** |
 | `WEB_APP_URL` | ✅ the Vercel deployment URL | ⬜ the prod URL | no |
 | `IMAGERY_ARCHIVE_URL` | ⬜ owed — A06i live imagery; the same base as web's `VITE_IMAGERY_ARCHIVE_URL` | ⬜ | no |
-| `R2_ACCESS_KEY_ID` · `R2_SECRET_ACCESS_KEY` · `R2_ENDPOINT` · `R2_BUCKET` | ⬜ owed — A06i lists `frames/` and writes `index/` in `skating-imagery` (`R2_BUCKET` defaults to it) | ⬜ | key id no · secret **yes** |
-| `FLY_API_TOKEN` · `FLY_IMAGE` · `FLY_APP` · `FLY_REGION` | ⬜ owed — A06i spawns cut Machines; `FLY_IMAGE` is the pinned cutter image, `FLY_APP`/`FLY_REGION` default to `skating-imagery`/`sjc` | ⬜ | token **yes** |
+| `R2_ACCESS_KEY_ID` · `R2_SECRET_ACCESS_KEY` · `R2_ENDPOINT` · `R2_BUCKET` | ⬜ owed — A06i lists `frames/` and writes `index/` in `skating-imagery` (`R2_BUCKET` defaults to it). `skating-imagery` is production's: set or defaulted, it is refused on any deployment that doesn't write shared data (B07 §2.3, D465), so dev sets a bucket of its own at the cutover | ⬜ | key id no · secret **yes** |
+| `FLY_API_TOKEN` · `FLY_IMAGE` · `FLY_APP` · `FLY_REGION` | ⬜ owed — A06i spawns cut Machines; `FLY_IMAGE` is the pinned cutter image, `FLY_APP`/`FLY_REGION` default to `skating-imagery`/`sjc`. The `skating-imagery` app is production's: set or defaulted, it is refused where shared data isn't written (B07 §2.3, D465), so dev sets an app of its own at the cutover | ⬜ | token **yes** |
 | `NAIP_MANIFEST_URL` | ⬜ planned — Phase B05 (building): the public URL of the published summer aerial's manifest, which the July check diffs against; set at publish beside the web's `VITE_NAIP_PMTILES_URL` | ⬜ | no |
 | `FLY_API_URL` | a knob, **never set on dev or prod** — B01-8b-2: replaces both of Fly's hosts (the Machines API and the log API) with a local stand-in, for a proof on a throwaway backend only | never | no |
 | `IMAGERY_STAC_URL` | a knob, **never set on dev or prod** — B01-8b-2: replaces Earth Search (the poll's STAC catalog) with a local stand-in, for a proof on a throwaway backend only | never | no |
