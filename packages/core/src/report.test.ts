@@ -2,6 +2,7 @@ import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { POST_MAX_PHOTOS, postPhotosRefusal } from './post';
 import {
+  capsHeldBy,
   isValidThicknessReading,
   locatedNamedSpots,
   locatedSubAreaIds,
@@ -805,5 +806,100 @@ describe('the caps on a Report’s lists (B07)', () => {
     expect(postPhotosRefusal(POST_MAX_PHOTOS + 1)).toBe(
       '301 photos is more than one post can carry; keep it to 300 or fewer',
     );
+  });
+
+  describe('an edit to a Report already past a cap', () => {
+    const long = (n: number) => 'x'.repeat(REPORT_CHIP_NOTE_MAX_CHARS + n);
+    const stored = {
+      surfaceTags: [
+        ...glass(REPORT_MAX_CHIPS_PER_FIELD + 4),
+        { type: 'glass' as const, note: long(50) },
+      ],
+      iceTypes: [
+        { type: 'black_ice' as const, note: long(20) },
+        { type: 'black_ice' as const, note: long(10) },
+      ],
+      iceThickness: { readings: readings(REPORT_MAX_READINGS + 3) },
+      notes: 'y'.repeat(REPORT_NOTES_MAX_CHARS + 7),
+    };
+    const held = capsHeldBy(stored);
+    const edit = (over: Partial<ReportInput>) =>
+      validateReportInput(base({ ...stored, ...over }), { now: NOW, held });
+    const fieldsOfEdit = (over: Partial<ReportInput>) => {
+      const result = edit(over);
+      return result.ok ? [] : result.errors.map((e) => e.field);
+    };
+
+    it('reads what the Report holds past each cap', () => {
+      expect(held).toEqual({
+        sightings: 0,
+        iceTypes: 2,
+        surfaceTags: REPORT_MAX_CHIPS_PER_FIELD + 5,
+        readings: REPORT_MAX_READINGS + 3,
+        chipNotes: {
+          sightings: [],
+          iceTypes: [long(20).length, long(10).length],
+          surfaceTags: [long(50).length],
+        },
+        notes: REPORT_NOTES_MAX_CHARS + 7,
+      });
+      expect(capsHeldBy({})).toMatchObject({ sightings: 0, readings: 0, notes: 0 });
+    });
+
+    it('goes through unchanged, cut down, or corrected at the same length', () => {
+      expect(edit({}).ok).toBe(true);
+      expect(
+        edit({ surfaceTags: glass(2), iceThickness: { readings: readings(1) }, notes: 'ok' }).ok,
+      ).toBe(true);
+      // A note rewritten at the same length, and the two long notes swapped between chips.
+      expect(
+        edit({
+          iceTypes: [
+            { type: 'black_ice', note: 'z'.repeat(long(10).length) },
+            { type: 'black_ice', note: long(20) },
+          ],
+        }).ok,
+      ).toBe(true);
+    });
+
+    it('is refused for one more of anything, or a longer note', () => {
+      expect(fieldsOfEdit({ surfaceTags: [...stored.surfaceTags, 'glass'] })).toEqual([
+        'surfaceTags',
+      ]);
+      expect(
+        fieldsOfEdit({ iceThickness: { readings: readings(REPORT_MAX_READINGS + 4) } }),
+      ).toEqual(['iceThickness.readings']);
+      expect(fieldsOfEdit({ notes: 'y'.repeat(REPORT_NOTES_MAX_CHARS + 8) })).toEqual(['notes']);
+      expect(
+        fieldsOfEdit({
+          iceTypes: [
+            { type: 'black_ice', note: long(21) },
+            { type: 'black_ice', note: long(10) },
+          ],
+        }),
+      ).toEqual(['iceTypes[0].note']);
+      // A third long note where the Report had two.
+      expect(
+        fieldsOfEdit({
+          iceTypes: [...stored.iceTypes, { type: 'black_ice', note: long(1) }],
+        }),
+      ).toEqual(['iceTypes[2].note']);
+      // A long note moved to a field that had none.
+      expect(
+        fieldsOfEdit({ observedFrom: 'shore', sightings: [{ type: 'frozen', note: long(1) }] }),
+      ).toEqual(['sightings[0].note']);
+      const refused = edit({ surfaceTags: [...stored.surfaceTags, 'glass'] });
+      expect(refused.ok ? '' : refused.errors[0]?.message).toContain(
+        `keep it to ${REPORT_MAX_CHIPS_PER_FIELD + 5} or fewer`,
+      );
+    });
+
+    it('photos: as many as it holds, never more', () => {
+      expect(reportPhotosRefusal(REPORT_MAX_PHOTOS + 10, REPORT_MAX_PHOTOS + 10)).toBeNull();
+      expect(reportPhotosRefusal(REPORT_MAX_PHOTOS + 11, REPORT_MAX_PHOTOS + 10)).toContain(
+        'keep it to 110 or fewer',
+      );
+      expect(reportPhotosRefusal(REPORT_MAX_PHOTOS + 1, 3)).toContain('keep it to 100 or fewer');
+    });
   });
 });

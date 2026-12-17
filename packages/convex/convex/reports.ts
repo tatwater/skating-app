@@ -11,6 +11,7 @@
 
 import {
   type ChipInput,
+  capsHeldBy,
   type FeedCardData,
   type IceType,
   iceTypeKeys,
@@ -638,7 +639,9 @@ export const update = mutation({
       throw new ConvexError('This report has been moderated and can no longer be edited');
 
     const now = Date.now();
-    const result = validateReportInput(toReportInput(args, existing.waterBodyId), { now });
+    // A Report already past a cap may be corrected or cut down, never grown (B07, `CapsHeld`).
+    const held = capsHeldBy(existing);
+    const result = validateReportInput(toReportInput(args, existing.waterBodyId), { now, held });
     if (!result.ok) {
       throw new ConvexError({
         code: 'invalid_report',
@@ -649,10 +652,14 @@ export const update = mutation({
     // An edit records the new length (the old one stays counted: the record is of writes).
     await recordTextLength(ctx, 'report_notes', n.notes, now);
 
-    // An edit's photos are capped as a create's are (B07). Only the Report's own set: the edit reads
-    // and links only these, so the Post's whole-set cap (a create's one transaction) is not asked.
+    // An edit's photos are capped as a create's are (B07), or at as many as the Report holds, when
+    // that is more. Only the Report's own set: the edit reads and links only these, so the Post's
+    // whole-set cap (a create's one transaction) is not asked.
     if (args.photoIds !== undefined) {
-      const photosRefusal = reportPhotosRefusal(new Set(args.photoIds).size);
+      const photosRefusal = reportPhotosRefusal(
+        new Set(args.photoIds).size,
+        existing.photoIds.length,
+      );
       if (photosRefusal !== null) throw new ConvexError(photosRefusal);
     }
 

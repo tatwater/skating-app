@@ -211,9 +211,58 @@ function tooMany(count: number, max: number, what: string): string {
   return `${count.toLocaleString('en-US')} ${what} is more than one report can carry; keep it to ${max.toLocaleString('en-US')} or fewer`;
 }
 
-/** Why a Report's photos are too many, or `null` — the server's create and edit, and the queue. */
-export function reportPhotosRefusal(count: number): string | null {
-  return count > REPORT_MAX_PHOTOS ? tooMany(count, REPORT_MAX_PHOTOS, 'photos') : null;
+/**
+ * Why a Report's photos are too many, or `null` — the server's create and edit, and the queue. An
+ * edit passes what the Report holds now (`held`): a Report already past the cap may keep as many,
+ * or fewer, never more (`CapsHeld`).
+ */
+export function reportPhotosRefusal(count: number, held = 0): string | null {
+  const max = Math.max(REPORT_MAX_PHOTOS, held);
+  return count > max ? tooMany(count, max, 'photos') : null;
+}
+
+/**
+ * **What an edited Report already holds past a cap** (B07): a cap never traps an author out of
+ * correcting or removing what they wrote. A Report written before a cap, or past it some other
+ * way, may be edited as long as the edit makes no list longer and no note longer — each limit is
+ * the cap or what the Report holds, whichever is more. `capsHeldBy` reads it off the stored Report.
+ */
+export interface CapsHeld {
+  sightings: number;
+  iceTypes: number;
+  surfaceTags: number;
+  readings: number;
+  /** Per chip field, the trimmed lengths of the notes already past `REPORT_CHIP_NOTE_MAX_CHARS`. */
+  chipNotes: { sightings: number[]; iceTypes: number[]; surfaceTags: number[] };
+  /** The Report's notes, trimmed. */
+  notes: number;
+}
+
+/** What a stored Report holds against the caps (`CapsHeld`). */
+export function capsHeldBy(report: {
+  sightings?: readonly ChipInput<string>[];
+  iceTypes?: readonly ChipInput<string>[];
+  surfaceTags?: readonly ChipInput<string>[];
+  iceThickness?: { readings: readonly unknown[] };
+  notes?: string;
+}): CapsHeld {
+  const longNotes = (chips: readonly ChipInput<string>[] | undefined) =>
+    (chips ?? []).flatMap((chip) => {
+      const length = typeof chip === 'string' ? 0 : (chip.note?.trim().length ?? 0);
+      return length > REPORT_CHIP_NOTE_MAX_CHARS ? [length] : [];
+    });
+  return {
+    sightings: report.sightings?.length ?? 0,
+    iceTypes: report.iceTypes?.length ?? 0,
+    surfaceTags: report.surfaceTags?.length ?? 0,
+    readings: report.iceThickness?.readings.length ?? 0,
+    chipNotes: {
+      sightings: longNotes(report.sightings),
+      iceTypes: longNotes(report.iceTypes),
+      surfaceTags: longNotes(report.surfaceTags),
+    },
+    notes: report.notes?.trim().length ?? 0,
+  };
 }
 
 export interface ReportValidationError {
@@ -242,6 +291,8 @@ export function hasFutureSkateTimeError(errors: readonly ReportValidationError[]
 export interface ReportValidationContext {
   /** Current time (epoch ms) — injected, not read, so validation stays pure/testable. */
   now: number;
+  /** An edit: what the Report holds now, which it may keep past a cap but not grow (`CapsHeld`). */
+  held?: CapsHeld;
 }
 
 function isMember<T extends string>(arr: readonly T[], value: unknown): value is T {
@@ -415,12 +466,16 @@ function validateChips<T extends string>(
   field: string,
   unknownMessage: string,
   errors: ReportValidationError[],
+  held?: { count: number; notes: readonly number[] },
 ): { type: T; where?: Where; note?: string }[] {
   const out: { type: T; where?: Where; note?: string }[] = [];
-  if (chips.length > REPORT_MAX_CHIPS_PER_FIELD) {
-    errors.push({ field, message: tooMany(chips.length, REPORT_MAX_CHIPS_PER_FIELD, 'places') });
+  const maxChips = Math.max(REPORT_MAX_CHIPS_PER_FIELD, held?.count ?? 0);
+  if (chips.length > maxChips) {
+    errors.push({ field, message: tooMany(chips.length, maxChips, 'places') });
     return out;
   }
+  /** The notes past the cap, longest first, each held to the longest the Report already had. */
+  const longNotes: { path: string; length: number }[] = [];
   for (const [i, chip] of chips.entries()) {
     const path = `${field}[${i}]`;
     const before = errors.length;
@@ -432,16 +487,25 @@ function validateChips<T extends string>(
     }
     const note = located.note?.trim();
     if (note && note.length > REPORT_CHIP_NOTE_MAX_CHARS) {
-      errors.push({
-        field: `${path}.note`,
-        message: `is ${note.length.toLocaleString('en-US')} characters; shorten it to ${REPORT_CHIP_NOTE_MAX_CHARS.toLocaleString('en-US')} or fewer`,
-      });
+      longNotes.push({ path: `${path}.note`, length: note.length });
     }
     if (errors.length > before) continue;
     const normalized: { type: T; where?: Where; note?: string } = { type: located.type };
     if (where !== undefined) normalized.where = where;
     if (note) normalized.note = note;
     out.push(normalized);
+  }
+  // A note past the cap passes only against one the Report already held at least as long: an edit
+  // may keep, shorten or drop those, never lengthen one or add another.
+  const allowed = [...(held?.notes ?? [])].sort((a, b) => b - a);
+  longNotes.sort((a, b) => b.length - a.length);
+  for (const [k, { path, length }] of longNotes.entries()) {
+    const max = Math.max(REPORT_CHIP_NOTE_MAX_CHARS, allowed[k] ?? 0);
+    if (length <= max) continue;
+    errors.push({
+      field: path,
+      message: `is ${length.toLocaleString('en-US')} characters; shorten it to ${max.toLocaleString('en-US')} or fewer`,
+    });
   }
   return out;
 }
@@ -542,12 +606,14 @@ export function validateReportInput(
   if (input.sighting !== undefined && input.sightings !== undefined) {
     errors.push({ field: 'sighting', message: 'send sightings, not both' });
   }
+  const held = ctx.held;
   const sightings = validateChips(
     input.sightings ?? (input.sighting !== undefined ? [input.sighting] : []),
     SIGHTINGS,
     input.sightings !== undefined ? 'sightings' : 'sighting',
     'is not a known sighting',
     errors,
+    held && { count: held.sightings, notes: held.chipNotes.sightings },
   );
   for (const sighting of sightings) {
     if (sightingAllowedFrom(input.observedFrom, sighting.where)) continue;
@@ -567,6 +633,7 @@ export function validateReportInput(
     'iceTypes',
     'is not a known ice type',
     errors,
+    held && { count: held.iceTypes, notes: held.chipNotes.iceTypes },
   );
   const surfaceTags = validateChips(
     input.surfaceTags ?? [],
@@ -574,6 +641,7 @@ export function validateReportInput(
     'surfaceTags',
     'is not a known surface tag',
     errors,
+    held && { count: held.surfaceTags, notes: held.chipNotes.surfaceTags },
   );
 
   if (input.skateQuality !== undefined && !isMember(SKATE_QUALITIES, input.skateQuality)) {
@@ -589,10 +657,14 @@ export function validateReportInput(
     const readings = input.iceThickness.readings;
     if (!Array.isArray(readings)) {
       errors.push({ field: 'iceThickness.readings', message: 'must be a list of readings' });
-    } else if (readings.length > REPORT_MAX_READINGS) {
+    } else if (readings.length > Math.max(REPORT_MAX_READINGS, held?.readings ?? 0)) {
       errors.push({
         field: 'iceThickness.readings',
-        message: tooMany(readings.length, REPORT_MAX_READINGS, 'readings'),
+        message: tooMany(
+          readings.length,
+          Math.max(REPORT_MAX_READINGS, held?.readings ?? 0),
+          'readings',
+        ),
       });
     } else {
       for (const [i, reading] of readings.entries()) {
@@ -622,11 +694,13 @@ export function validateReportInput(
   }
 
   // Capped at the write (B01's read budget): a Report's notes were the one uncapped prose on it.
+  // An edit may keep notes written past it, never lengthen them (`CapsHeld`).
   const notesLength = input.notes?.trim().length ?? 0;
-  if (notesLength > REPORT_NOTES_MAX_CHARS) {
+  const maxNotes = Math.max(REPORT_NOTES_MAX_CHARS, held?.notes ?? 0);
+  if (notesLength > maxNotes) {
     errors.push({
       field: 'notes',
-      message: `are ${notesLength.toLocaleString('en-US')} characters; shorten them to ${REPORT_NOTES_MAX_CHARS.toLocaleString('en-US')} or fewer`,
+      message: `are ${notesLength.toLocaleString('en-US')} characters; shorten them to ${maxNotes.toLocaleString('en-US')} or fewer`,
     });
   }
 

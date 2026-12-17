@@ -31,8 +31,15 @@ import {
   unassignedPhotos,
   updateReport,
 } from './postSheet';
+import { REPORT_CHIP_NOTE_MAX_CHARS } from './report';
 import { emptyReportForm } from './reportForm';
-import { type ReportSheetState, selectedValues, sheetReducer, toReportInput } from './reportSheet';
+import {
+  type ReportSheetState,
+  selectedValues,
+  sheetFromReport,
+  sheetReducer,
+  toReportInput,
+} from './reportSheet';
 
 const NOW = Date.UTC(2026, 0, 10, 20);
 let seq = 0;
@@ -309,7 +316,7 @@ describe('postSheetForEdit', () => {
       NOW,
       mint,
     );
-    expect(post.mode).toEqual({ kind: 'edit', reportId: 'rep-1', postId: 'post-1' });
+    expect(post.mode).toMatchObject({ kind: 'edit', reportId: 'rep-1', postId: 'post-1' });
     expect(post.title).toBe('Morey');
     expect(post.reports[0]?.keptPhotoIds).toEqual(['ph1']);
     expect(post.reports[0]?.id).toBe('rep-1');
@@ -321,7 +328,29 @@ describe('postSheetForEdit', () => {
       NOW,
       mint,
     );
-    expect(noPost.mode).toEqual({ kind: 'edit', reportId: 'rep-1' });
+    expect(noPost.mode).toMatchObject({ kind: 'edit', reportId: 'rep-1' });
+    expect(noPost.mode).not.toHaveProperty('postId');
+  });
+
+  it('lets a Report already past a cap be saved as it is, but not grown (B07)', () => {
+    const long = 'x'.repeat(REPORT_CHIP_NOTE_MAX_CHARS + 40);
+    const seed = {
+      reportId: 'rep-1',
+      waterBodyId: 'wb1',
+      skateEndTime: NOW - 3600e3,
+      iceTypes: [{ type: 'black_ice' as const, note: long }],
+      photoIds: [],
+    };
+    const post = postSheetForEdit(seed, null, NOW, mint);
+    expect(post.mode.kind === 'edit' && post.mode.held?.chipNotes.iceTypes).toEqual([long.length]);
+    // Opened and saved as it is: nothing to refuse.
+    expect(postRefusals(post, NOW)).toEqual([]);
+    // The note made longer is refused, at the length it may keep.
+    const grown = updateReport(post, 'rep-1', (r) => ({
+      ...r,
+      sheet: sheetFromReport({ ...seed, iceTypes: [{ type: 'black_ice', note: `${long}y` }] }, NOW),
+    }));
+    expect(postRefusals(grown, NOW)[0]?.message).toContain(`shorten it to ${long.length} or fewer`);
   });
 });
 

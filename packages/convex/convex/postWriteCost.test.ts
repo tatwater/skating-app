@@ -4,6 +4,11 @@
  * Report's sighting pins on their own, which a later create bundles rather than filing twice.
  */
 import {
+  clipFootprintToBody,
+  hazardBbox,
+  hazardFootprint,
+  LIMITS,
+  PARTITION_SECTORS,
   POST_MAX_PHOTOS,
   REPORT_CHIP_NOTE_MAX_CHARS,
   REPORT_MAX_CHIPS_PER_FIELD,
@@ -12,9 +17,11 @@ import {
   sightingPinKey,
 } from '@skating/core';
 import { convexTest } from 'convex-test';
+import type { Polygon } from 'geojson';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { api } from './_generated/api';
 import type { Id } from './_generated/dataModel';
+import { HAZARD_MAX_PER_REPORT } from './hazards';
 import { profileFor } from './limits.testing';
 import schema from './schema';
 
@@ -36,20 +43,26 @@ type T = ReturnType<typeof world>;
 
 const ME = { subject: 'skater' };
 
-/** A round lake of 64 points about (0.5, 0.5). */
-async function seedLake(t: T): Promise<Id<'waterBodies'>> {
+/** A round outline of 64 points about (0.5, 0.5), `r` degrees across. */
+const roundPond = (r: number): Polygon => {
   const ring = Array.from({ length: 64 }, (_, k) => {
     const a = (2 * Math.PI * k) / 64;
-    return [0.5 + 0.05 * Math.cos(a), 0.5 + 0.05 * Math.sin(a)];
+    return [0.5 + r * Math.cos(a), 0.5 + r * Math.sin(a)];
   });
+  return { type: 'Polygon', coordinates: [[...ring, ring[0] as number[]]] };
+};
+
+/** A round lake of 64 points about (0.5, 0.5), 0.05° across unless `r` says otherwise. */
+async function seedLake(t: T, r = 0.05): Promise<Id<'waterBodies'>> {
+  const polygon = roundPond(r);
   return t.run((ctx) =>
     ctx.db.insert('waterBodies', {
       source: 'osm',
       name: 'Round Pond',
       searchText: 'round pond',
       type: 'lakePond',
-      polygon: { type: 'Polygon', coordinates: [[...ring, ring[0] as number[]]] },
-      bbox: { minLat: 0.45, minLng: 0.45, maxLat: 0.55, maxLng: 0.55 },
+      polygon,
+      bbox: { minLat: 0.5 - r, minLng: 0.5 - r, maxLat: 0.5 + r, maxLng: 0.5 + r },
       centroid: { lat: 0.5, lng: 0.5 },
       interiorPoint: { lat: 0.5, lng: 0.5 },
       dedupStatus: 'clean',
@@ -184,6 +197,72 @@ describe('the caps on what a Report carries', () => {
         ],
       }),
     ).rejects.toThrow(`iceThickness.readings: ${REPORT_MAX_READINGS + 1} readings`);
+  });
+});
+
+describe('an edit to a Report already past a cap (B07)', () => {
+  test('saves it as it is or cut down, and refuses it grown', async () => {
+    const t = world();
+    const me = await profileFor(t, 'skater');
+    const lake = await seedLake(t);
+    const photos = await seedPhotos(t, me, REPORT_MAX_PHOTOS + 3);
+    const as = t.withIdentity(ME);
+    const { reportIds } = await as.mutation(api.posts.create, { reports: [report(lake)] });
+    const reportId = reportIds[0] as Id<'reports'>;
+    // Written before the caps: more places, a longer chip note and more photos than one may carry.
+    const glass = (n: number) => Array.from({ length: n }, () => ({ type: 'glass' as const }));
+    const longNote = 'x'.repeat(REPORT_CHIP_NOTE_MAX_CHARS + 20);
+    const over = [
+      ...glass(REPORT_MAX_CHIPS_PER_FIELD + 2),
+      { type: 'glass' as const, note: longNote },
+    ];
+    await t.run(async (ctx) => {
+      await ctx.db.patch(reportId, {
+        surfaceTags: over,
+        photoIds: photos.slice(0, REPORT_MAX_PHOTOS + 2),
+      });
+      for (const photoId of photos) await ctx.db.patch(photoId, { reportId });
+    });
+    const edit = { reportId, skateEndTime: T0 - HOUR, surfaceTags: over };
+    const kept = photos.slice(0, REPORT_MAX_PHOTOS + 2);
+    // As it is, and with its note corrected at the same length: through.
+    await as.mutation(api.reports.update, { ...edit, photoIds: kept });
+    await as.mutation(api.reports.update, {
+      ...edit,
+      surfaceTags: [
+        ...glass(REPORT_MAX_CHIPS_PER_FIELD + 2),
+        { type: 'glass', note: 'z'.repeat(longNote.length) },
+      ],
+      photoIds: kept,
+    });
+    // Grown, in any one list or the note: refused, in the count or length it may keep.
+    await expect(
+      as.mutation(api.reports.update, { ...edit, surfaceTags: [...over, { type: 'glass' }] }),
+    ).rejects.toThrow(`keep it to ${REPORT_MAX_CHIPS_PER_FIELD + 3} or fewer`);
+    await expect(as.mutation(api.reports.update, { ...edit, photoIds: photos })).rejects.toThrow(
+      `keep it to ${REPORT_MAX_PHOTOS + 2} or fewer`,
+    );
+    await expect(
+      as.mutation(api.reports.update, {
+        ...edit,
+        surfaceTags: [
+          ...glass(REPORT_MAX_CHIPS_PER_FIELD + 2),
+          { type: 'glass', note: `${longNote}y` },
+        ],
+      }),
+    ).rejects.toThrow(`shorten it to ${longNote.length} or fewer`);
+    // Cut down: through, and then the cap is the cap again.
+    await as.mutation(api.reports.update, {
+      ...edit,
+      surfaceTags: glass(3),
+      photoIds: kept.slice(0, 2),
+    });
+    await expect(
+      as.mutation(api.reports.update, {
+        ...edit,
+        surfaceTags: glass(REPORT_MAX_CHIPS_PER_FIELD + 1),
+      }),
+    ).rejects.toThrow(`keep it to ${REPORT_MAX_CHIPS_PER_FIELD} or fewer`);
   });
 });
 
@@ -329,6 +408,48 @@ describe("a Report's sighting pins on their own", () => {
     expect(mine).toHaveLength(1);
   });
 
+  test('never limited nor counted, as hazards.create, and at most 25 pins a call', async () => {
+    const t = world();
+    const me = await profileFor(t, 'skater');
+    const lake = await seedLake(t);
+    const as = t.withIdentity(ME);
+    // A person at every limit there is: today's reports used up.
+    const stamps = Array.from({ length: LIMITS.report.max }, (_, i) => T0 - i * 1000);
+    await t.run((ctx) =>
+      ctx.db.insert('personLimits', {
+        profileId: me,
+        action: 'report',
+        stamps,
+        expiresAt: T0 + HOUR,
+      }),
+    );
+    // Thirty tapped spots, far enough apart that none folds into another.
+    const sightings = Array.from({ length: REPORT_MAX_CHIPS_PER_FIELD }, (_, i) => ({
+      type: 'open' as const,
+      where: { point: { coord: { lat: 0.5, lng: 0.46 + i * 0.0025 }, radiusMeters: 30 } },
+    }));
+    const pins = await as.mutation(api.posts.fileSightingPins, {
+      waterBodyId: lake,
+      idempotencyKey: 'r1',
+      observedFrom: 'shore',
+      sightings,
+    });
+    expect(pins).toHaveLength(HAZARD_MAX_PER_REPORT);
+    // Nothing was counted against the person, as nothing is for a hazard.
+    const rows = await t.run((ctx) => ctx.db.query('personLimits').collect());
+    expect(rows).toHaveLength(1);
+    expect(rows[0]?.stamps).toEqual(stamps);
+    // And a sightings list past the chip cap is refused before anything is read.
+    await expect(
+      as.mutation(api.posts.fileSightingPins, {
+        waterBodyId: lake,
+        idempotencyKey: 'r2',
+        observedFrom: 'shore',
+        sightings: [...sightings, sightings[0] as (typeof sightings)[number]],
+      }),
+    ).rejects.toThrow(`${REPORT_MAX_CHIPS_PER_FIELD + 1} places is more than one report can carry`);
+  });
+
   test('refused to a minor, to a restricted poster, for a missing lake, and for a bad sighting', async () => {
     const t = world();
     const me = await profileFor(t, 'skater');
@@ -370,5 +491,39 @@ describe("a Report's sighting pins on their own", () => {
       'Water body not found',
     );
     expect((await hazardsOn(t, lake)).filter((h) => h.type === 'open_water')).toHaveLength(0);
+  });
+});
+
+describe("a sector pin's clip (B07)", () => {
+  test('each wedge stores the clip of its buffered footprint, its bbox from the same polygon', async () => {
+    const t = world();
+    await profileFor(t, 'skater');
+    // A pond half a kilometer across, so a wedge's 10 m buffer over the shore is worth clipping.
+    const lake = await seedLake(t, 0.005);
+    const sightings = PARTITION_SECTORS.map((sector) => ({
+      type: 'open' as const,
+      where: { sector },
+    }));
+    await t.withIdentity(ME).mutation(api.posts.fileSightingPins, {
+      waterBodyId: lake,
+      idempotencyKey: 'r1',
+      observedFrom: 'on_ice',
+      sightings,
+    });
+    const pins = await hazardsOn(t, lake);
+    expect(pins).toHaveLength(PARTITION_SECTORS.length);
+    for (const pin of pins) {
+      const shape = {
+        geometryKind: pin.geometryKind,
+        geometry: pin.geometry,
+        ...(pin.bufferMeters !== undefined ? { bufferMeters: pin.bufferMeters } : {}),
+      } as Parameters<typeof hazardFootprint>[0];
+      // The crop's answer is the whole outline's (`outlineCrop.test.ts` in core holds that).
+      const clipped = clipFootprintToBody(hazardFootprint(shape), roundPond(0.005));
+      expect(pin.clippedFootprint ?? null).toEqual(clipped);
+      expect(pin.bbox).toEqual(hazardBbox(shape, clipped));
+    }
+    // A compass wedge's buffer crosses the shore, so its clip is stored; the middle's does not.
+    expect(pins.filter((p) => p.clippedFootprint !== undefined)).toHaveLength(8);
   });
 });

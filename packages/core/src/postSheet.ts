@@ -32,6 +32,8 @@ import { type LatLng, polygonBBox } from './geometry';
 import { hazardRefFor } from './hazardBundle';
 import { type AssignCandidate, assignPhoto, onWater } from './photoAssignment';
 import {
+  type CapsHeld,
+  capsHeldBy,
   type MinimumSetTerm,
   minimumSetGaps,
   minimumSetMessage,
@@ -76,7 +78,13 @@ export interface SheetReport {
 export type SheetMode =
   | { kind: 'create' }
   /** A published Report opened from its page: *Save changes* runs one `reports.update`, the Post's words included. */
-  | { kind: 'edit'; reportId: string; postId?: string };
+  | {
+      kind: 'edit';
+      reportId: string;
+      postId?: string;
+      /** What the Report held when opened: a list or note past a cap may stay, not grow (B07). */
+      held?: CapsHeld;
+    };
 
 /** Which door opened the sheet — only the layout reads it (the tab focuses the prose). */
 /** `share`: photos shared to Gli from another app (A10-8 §8.7). */
@@ -268,7 +276,12 @@ export function postSheetForEdit(
         unbundledHazardIds: [],
       },
     ],
-    mode: { kind: 'edit', reportId: report.reportId, ...(post ? { postId: post.postId } : {}) },
+    mode: {
+      kind: 'edit',
+      reportId: report.reportId,
+      ...(post ? { postId: post.postId } : {}),
+      held: capsHeldBy(report),
+    },
     door: 'edit',
     openedAtMs,
     dirty: false,
@@ -369,7 +382,7 @@ export function toPostDraft(
   const reports: ReportDraft[] = post.reports.map((r) => {
     const prior = existing?.reports.find((p) => p.id === r.id);
     const hazardRefs = bundledIds(r).map(hazardRefFor);
-    return createReportDraft({
+    const report = createReportDraft({
       id: r.id,
       idempotencyKey: r.idempotencyKey,
       sheet: r.sheet,
@@ -390,6 +403,9 @@ export function toPostDraft(
           ? r.savedHazardRefs
           : hazardRefs,
     });
+    // The pins a server failure sent on their own (B07) stay with the Report through a re-save, so
+    // the next send bundles them rather than pinning what was seen a second time.
+    return prior?.sentPinIds !== undefined ? { ...report, sentPinIds: prior.sentPinIds } : report;
   });
   const draft = createPostDraft({
     id: post.draftId,
@@ -442,7 +458,8 @@ export function postRefusals(post: PostSheet, now: number): ReportRefusal[] {
         continue;
       }
     }
-    const validation = validateReportInput(input, { now });
+    const held = post.mode.kind === 'edit' ? post.mode.held : undefined;
+    const validation = validateReportInput(input, { now, ...(held ? { held } : {}) });
     if (!validation.ok) {
       out.push({
         reportId: r.id,
