@@ -736,6 +736,7 @@ describe('can', () => {
       reports: { ok: true, needsReason: false },
       hazards: { ok: true, needsReason: false },
       comments: { ok: true, needsReason: false },
+      groups: { ok: true, needsReason: false },
     });
     expect(can?.flaggingOn).toEqual({ ok: true, needsReason: false });
     expect(can?.bountyRaise).toEqual({ ok: true, needsReason: false });
@@ -837,6 +838,7 @@ describe('people.person: when, the public profile, labels and appeals', () => {
       hazards: T0 - 2 * DAY,
       comments: null,
       flagging: null,
+      groups: null,
     });
     expect(forAdm?.rightsSinceCapped).toBe(false);
     expect(forAdm?.publicProfile).toEqual({ opens: true, private: true, path: '/u/skater' });

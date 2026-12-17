@@ -49,7 +49,9 @@ describe('Can do', () => {
       ['Comments', 'Restricted', 'bad'],
       ['Bounties', 'Limit 1 (default 3)', 'warn'],
       ['Flagging', 'Allowed · 0 filed', 'ok'],
+      ['Sharing to groups', 'Allowed', 'ok'],
     ]);
+    expect(labels(rows, 'groups')).toEqual(['Switch off']);
     expect(labels(rows, 'reports')).toEqual(['Restrict']);
     expect(labels(rows, 'comments')).toEqual(['Restore']);
     expect(labels(rows, 'bounties')).toEqual(['Set limit']);
@@ -90,6 +92,32 @@ describe('Can do', () => {
       kind: 'now',
       action: { kind: 'right', permission: 'flagging', allowed: true },
     });
+  });
+
+  it('sharing to groups switches off with a reason, reads red, and switches back on without one', () => {
+    const on = row(canDoRows(ROB, AT), 'groups')?.buttons[0];
+    if (!on || !('opens' in on) || on.opens.kind !== 'reason') throw new Error('ask');
+    expect(on.opens.ask.title).toBe('Switch off sharing to groups?');
+    expect(on.opens.ask.description).toMatch(/A share that’s still waiting won’t go out\./);
+    expect(on.opens.ask.action('Spam')).toEqual({
+      kind: 'right',
+      permission: 'groups',
+      allowed: false,
+      reason: 'Spam',
+    });
+    const off = canDoRows(personOf({ rights: { ...ROB.rights, groups: false } }), AT);
+    expect(row(off, 'groups')).toMatchObject({
+      status: 'Switched off',
+      tone: 'bad',
+      second: 'Since: not recorded yet',
+    });
+    const b = row(off, 'groups')?.buttons[0];
+    expect(b && 'opens' in b && b.opens).toEqual({
+      kind: 'now',
+      action: { kind: 'right', permission: 'groups', allowed: true },
+    });
+    // Nobody who may not restrict sees the switch.
+    expect(labels(canDoRows(TEAGAN_PAGE, AT), 'groups')).toEqual([]);
   });
 
   it('the default bounty limit and a limit at or over it read quiet-white', () => {
@@ -490,6 +518,7 @@ const personArb = fc
     hazards: fc.boolean(),
     comments: fc.boolean(),
     flagging: fc.boolean(),
+    groups: fc.boolean(),
     ledgerShown: fc.boolean(),
     editor: fc.boolean(),
     last: fc.boolean(),
@@ -507,6 +536,7 @@ const personArb = fc
       restoreReports: canArb,
       restoreHazards: canArb,
       restoreComments: canArb,
+      restoreGroups: canArb,
       flaggingOn: canArb,
       bountyRaise: canArb,
       bountyLower: canArb,
@@ -538,6 +568,7 @@ const personArb = fc
           hazards: x.hazards,
           comments: x.comments,
           flagging: x.flagging,
+          groups: x.groups,
         },
         ledger: x.ledgerShown
           ? { editor: x.editor, last: x.last, since: null, sinceCapped: false }
@@ -554,6 +585,7 @@ const personArb = fc
             reports: x.can.restoreReports,
             hazards: x.can.restoreHazards,
             comments: x.can.restoreComments,
+            groups: x.can.restoreGroups,
           },
           flaggingOn: x.can.flaggingOn,
           bountyRaise: x.can.bountyRaise,
@@ -573,6 +605,7 @@ function expected(p: PersonRead): string[] {
     if (rights[r] ? can.restrict.ok : can.restore[r].ok) ids.push(`${r}-restrict`);
   if (can.bountyRaise.ok || can.bountyLower.ok) ids.push('bounties-set');
   if (rights.flagging ? can.flaggingOff.ok : can.flaggingOn.ok) ids.push('flagging-switch');
+  if (rights.groups ? can.restrict.ok : can.restore.groups.ok) ids.push('groups-switch');
   if ((['admin', 'moderator', 'member'] as const).some((r) => r !== p.role && can.role[r].ok))
     ids.push('role-menu');
   if (p.ledger !== null && can.ledger !== null) {
@@ -650,7 +683,7 @@ describe('the facts the server sends, drawn under their rows', () => {
   it('a right that is off says since when — a date, not recorded, or not found in the read', () => {
     const at = Date.UTC(2026, 9, 3, 12);
     const dated = off({
-      rightsSince: { reports: null, hazards: null, comments: at, flagging: null },
+      rightsSince: { reports: null, hazards: null, comments: at, flagging: null, groups: null },
     });
     expect(row(canDoRows(dated, IN_NH), 'comments')?.second).toBe('Since 3 Oct');
     expect(row(canDoRows(dated, IN_NH), 'flagging')?.second).toBe('Since: not recorded yet');
@@ -666,6 +699,7 @@ describe('the facts the server sends, drawn under their rows', () => {
         hazards: null,
         comments: Date.UTC(2025, 1, 2, 12),
         flagging: null,
+        groups: null,
       },
     });
     expect(row(canDoRows(old, IN_NH), 'comments')?.second).toBe('Since 2 Feb 2025');

@@ -54,6 +54,10 @@ const OTHER_EMAIL: Record<string, string> = {
     'an answer joining its ticket (`fromEmail`); its `email` is the fetched email, passed on',
   'lib/supportInbound.ts:settle':
     'the ledger row’s outcome and message id; its `email` is the fetched email, read',
+  'lib/groupShares.ts:cancelShare':
+    'a share’s cancel stamp; the `email` it spans is the claim type declared after it, not a write',
+  'lib/groupShares.ts:claimShare':
+    'a share’s claim stamp; its answer carries the message to send (`email`), never written to a row',
   'profiles.ts:setChannelPrefs': 'the email channel switch, `channelPrefs.email`',
   'profiles.ts:unsubscribeEmailBySecret': 'the email channel switch, `channelPrefs.email`',
   'support.ts:claimReply': 'a staff reply’s send state and where it may go (`recipientEmail`)',

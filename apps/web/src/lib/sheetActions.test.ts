@@ -138,6 +138,77 @@ describe('postSheetOnWeb', () => {
       iceTypes: [{ type: 'black_ice' }],
     });
     expect(reports[0]?.idempotencyKey).toEqual(expect.any(String));
+    // No box ticked, no share asked for.
+    expect(create?.args).not.toHaveProperty('shareToGroups');
+  });
+
+  it('"Post and share" asks the create to share, and hands its answer back', async () => {
+    const { client, find } = recorder({
+      'posts:create': () => ({
+        postId: 'post-1',
+        reportIds: ['rep-1'],
+        share: { kind: 'refused', message: 'This post can’t be shared.' },
+      }),
+    });
+    const onShare = vi.fn();
+    const outcome = await postSheetOnWeb(client, filled(), NOW, null, {
+      shareToGroups: true,
+      onShare,
+    });
+    expect(outcome).toEqual({ kind: 'posted', postId: 'post-1', reportId: 'rep-1' });
+    expect(find('posts:create')[0]?.args.shareToGroups).toBe(true);
+    expect(onShare).toHaveBeenCalledWith({
+      kind: 'refused',
+      message: 'This post can’t be shared.',
+    });
+    // Unticked: nothing asked, and no answer to hand back.
+    const plain = recorder({ 'posts:create': () => ({ postId: 'post-2', reportIds: ['rep-2'] }) });
+    const quiet = vi.fn();
+    await postSheetOnWeb(plain.client, filled(), NOW, null, {
+      shareToGroups: false,
+      onShare: quiet,
+    });
+    expect(plain.find('posts:create')[0]?.args).not.toHaveProperty('shareToGroups');
+    expect(quiet).not.toHaveBeenCalled();
+  });
+
+  it('a failed "Post and share" keeps the choice, and a resend without the sheet still shares', async () => {
+    const failing = recorder({
+      'posts:create': () => {
+        throw new Error('The connection dropped.');
+      },
+    });
+    const first = await postSheetOnWeb(failing.client, filled(), NOW, null, {
+      shareToGroups: true,
+      onShare: vi.fn(),
+    });
+    expect(first.kind).toBe('refused');
+    if (first.kind !== 'refused') return;
+    expect(first.draft.shareToGroups).toBe(true);
+    // The host's resend after a reload passes no options: the attempt's choice stands.
+    const again = recorder({ 'posts:create': () => ({ postId: 'post-1', reportIds: ['rep-1'] }) });
+    const outcome = await postSheetOnWeb(again.client, filled(), NOW, first.draft);
+    expect(outcome).toEqual({ kind: 'posted', postId: 'post-1', reportId: 'rep-1' });
+    expect(again.find('posts:create')[0]?.args.shareToGroups).toBe(true);
+  });
+
+  it('a retry from the sheet unticked drops the share the failed attempt asked for', async () => {
+    const failing = recorder({
+      'posts:create': () => {
+        throw new Error('The connection dropped.');
+      },
+    });
+    const first = await postSheetOnWeb(failing.client, filled(), NOW, null, {
+      shareToGroups: true,
+      onShare: vi.fn(),
+    });
+    if (first.kind !== 'refused') throw new Error('expected a refusal');
+    const again = recorder({ 'posts:create': () => ({ postId: 'post-1', reportIds: ['rep-1'] }) });
+    await postSheetOnWeb(again.client, filled(), NOW, first.draft, {
+      shareToGroups: false,
+      onShare: vi.fn(),
+    });
+    expect(again.find('posts:create')[0]?.args).not.toHaveProperty('shareToGroups');
   });
 
   /**

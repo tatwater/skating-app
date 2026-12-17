@@ -117,6 +117,19 @@ export async function clerkAddressVerified(
   subject: string,
   address: string,
 ): Promise<boolean | null> {
+  const state = await clerkAddressState(subject, address);
+  return state === null || state === 'absent' ? null : state === 'verified';
+}
+
+/**
+ * **What Clerk holds of an address on the account** (B08-3b): `verified`, `unverified`, or `absent`
+ * (Clerk answered, and the account has no such address — removed since, say). `null` when Clerk
+ * can't say. Never throws, never waits past {@link ADDRESS_CHECK_TIMEOUT_MS}.
+ */
+export async function clerkAddressState(
+  subject: string,
+  address: string,
+): Promise<'verified' | 'unverified' | 'absent' | null> {
   const key = process.env.CLERK_SECRET_KEY;
   if (!key || !subject) return null;
   const abort = new AbortController();
@@ -132,8 +145,8 @@ export async function clerkAddressVerified(
     const found = (body.email_addresses ?? []).find(
       (a) => a.email_address.trim().toLowerCase() === wanted,
     );
-    if (found === undefined) return null;
-    return found.verification?.status === 'verified';
+    if (found === undefined) return 'absent';
+    return found.verification?.status === 'verified' ? 'verified' : 'unverified';
   } catch {
     return null;
   } finally {

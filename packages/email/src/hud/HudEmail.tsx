@@ -50,6 +50,7 @@ const DARK_RULES: Array<[string, string]> = (() => {
     ['.gl-acc', `color:${color('acc')}!important`],
     ['.gl-bad', `color:${color('bad')}!important`],
     ['.gl-acc-bd', `border-color:${color('acc')}!important`],
+    ['.gl-fg-bd', `border-color:${color('fg')}!important`],
     ['.gl-bad-bd', `border-color:${color('bad')}!important`],
     ['.gl-acc-bg', `background-color:${color('acc')}!important`],
     ['.gl-bad-bg', `background-color:${color('bad')}!important`],
@@ -392,6 +393,8 @@ function Facts({ rows }: { rows: Extract<HudBlock, { kind: 'facts' }>['rows'] })
                 // which a table's layout reads; `break-word` is the same for older WebKit.
                 overflowWrap: 'anywhere',
                 wordBreak: 'break-word',
+                // A value of several lines (a report's thickness readings) keeps its breaks.
+                whiteSpace: 'pre-line',
                 paddingTop: 10,
                 paddingBottom: 10,
                 borderTop: edge,
@@ -1035,6 +1038,113 @@ function Block({ block }: { block: HudBlock }) {
           ])}
         </p>
       );
+    case 'section': {
+      const chip = (text: string, filled: boolean) => (
+        <span
+          className={filled ? 'gl-btn' : 'gl-fg1'}
+          style={mono(10, 22, {
+            color: filled ? P.invFg : P.fg1,
+            ...(filled
+              ? { backgroundColor: P.invBg, border: `1px solid ${P.invBg}` }
+              : { border: `1px solid ${P.fg3}` }),
+            padding: '2px 8px',
+            marginRight: 6,
+            letterSpacing: '0.06em',
+            textTransform: 'uppercase',
+            whiteSpace: 'nowrap',
+          })}
+        >
+          {text}
+        </span>
+      );
+      const calls = block.calls;
+      return (
+        <>
+          <Table className="gl-fg-bd" style={{ borderTop: `2px solid ${P.fg}` }}>
+            <tr>
+              <td
+                className="gl-fg"
+                style={mono(12, 20, {
+                  color: P.fg,
+                  fontWeight: 600,
+                  letterSpacing: '0.1em',
+                  paddingTop: 14,
+                })}
+              >
+                {block.head}
+              </td>
+              {block.time ? (
+                <td
+                  align="right"
+                  className="gl-fg3"
+                  style={mono(11, 20, { color: P.fg3, paddingTop: 14, whiteSpace: 'nowrap' })}
+                >
+                  {block.time}
+                </td>
+              ) : null}
+            </tr>
+          </Table>
+          {calls && (calls.who || calls.rating) ? (
+            <p style={sans(13, 26, { paddingTop: 10 })}>
+              <span className="gl-fg3" style={sans(12, 26, { color: P.fg3, paddingRight: 10 })}>
+                {calls.label}
+              </span>{' '}
+              {calls.who ? chip(calls.who, false) : null}{' '}
+              {calls.rating ? chip(calls.rating, true) : null}
+            </p>
+          ) : null}
+        </>
+      );
+    }
+    case 'legend': {
+      const mark = (swatch: CSSProperties, swatchClass: string, text: string) => (
+        <span style={{ whiteSpace: 'nowrap', paddingRight: 14 }}>
+          <span
+            className={swatchClass}
+            style={{ display: 'inline-block', verticalAlign: 'middle', marginRight: 6, ...swatch }}
+          />
+          <span className="gl-fg2" style={{ color: P.fg2 }}>
+            {text}
+          </span>
+        </span>
+      );
+      return (
+        <Table>
+          <tr>
+            <td
+              className="gl-stack"
+              style={mono(9.5, 18, { letterSpacing: '0.06em', textTransform: 'uppercase' })}
+            >
+              {block.track
+                ? mark({ width: 14, height: 2, backgroundColor: P.acc }, 'gl-acc-bg', block.track)
+                : null}{' '}
+              {block.hazards
+                ? mark({ width: 8, height: 8, backgroundColor: P.bad }, 'gl-bad-bg', block.hazards)
+                : null}{' '}
+              {block.photos
+                ? mark({ width: 8, height: 8, backgroundColor: P.fg }, 'gl-btn', block.photos)
+                : null}
+            </td>
+            {block.link ? (
+              <td align="right" className="gl-stack" style={{ whiteSpace: 'nowrap' }}>
+                <a
+                  href={block.link.href}
+                  className="gl-acc"
+                  style={mono(9.5, 18, {
+                    color: P.acc,
+                    letterSpacing: '0.06em',
+                    textTransform: 'uppercase',
+                    textDecoration: 'underline',
+                  })}
+                >
+                  {block.link.label} →
+                </a>
+              </td>
+            ) : null}
+          </tr>
+        </Table>
+      );
+    }
   }
 }
 
@@ -1054,6 +1164,10 @@ function gapBefore(block: HudBlock, i: number): number {
       return 22;
     case 'link':
       return 12;
+    case 'section':
+      return 34;
+    case 'legend':
+      return 8;
     default:
       return 14;
   }

@@ -51,6 +51,9 @@ export const AUTH_EMAIL_KINDS = [
   'signInCode',
   'signUpCode',
   'newAddressCode',
+  // The code that confirms a group reply address (B08-3b): Clerk's new-address code, asked for by
+  // the group reply setting rather than a change of sign-in address.
+  'groupReplyCode',
   'emailChanged',
   'accountLocked',
 ] as const;
@@ -70,6 +73,8 @@ export const SENT_EMAIL_KINDS = [
   'dataExport',
   'terms',
   'supportReply',
+  // A post shared to a skating group (B08-3b): filed under its author, since a group has no profile.
+  'groupPost',
   // Sign-in and account emails (B08, D444): Clerk asks, we send.
   ...AUTH_EMAIL_KINDS,
 ] as const;

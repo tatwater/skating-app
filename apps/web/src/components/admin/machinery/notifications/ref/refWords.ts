@@ -67,6 +67,8 @@ export const PERSON_KIND_WORDS: Readonly<Record<SentEmailKind, string>> = {
   newAddressCode: 'Code for a new address',
   emailChanged: 'Their email changed',
   accountLocked: 'Sign-in paused',
+  groupPost: 'Post shared to a skating group',
+  groupReplyCode: 'Code for a group reply address',
 };
 
 /** The links. The link buttons draw their own arrow. */

@@ -86,9 +86,12 @@ describe('restrictions', () => {
         canPostHazards: false,
         canPostComments: false,
         canFlag: false,
+        canShareToGroups: false,
         activeBountyPostLimit: 0,
       }),
     ).toEqual([...RESTRICTIONS]);
+    // Sharing to the groups (B08-3b) has no staff exemption: staff share as skaters.
+    expect(restrictionsOf({ role: 'admin', canShareToGroups: false })).toEqual(['groups']);
     expect(restrictionsOf({ canPostReports: true, canFlag: true })).toEqual([]);
     // Staff are exempt from the flagging switch: a dormant `false` restricts nothing until a demotion.
     expect(restrictionsOf({ role: 'moderator', canFlag: false })).toEqual([]);

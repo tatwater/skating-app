@@ -1,6 +1,7 @@
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import { faXmark } from '@fortawesome/sharp-light-svg-icons';
 import { api } from '@skating/convex/api';
+import type { Id } from '@skating/convex/dataModel';
 import {
   assignCandidates,
   isMinor,
@@ -16,7 +17,7 @@ import {
   updateReport,
 } from '@skating/core';
 import { useConvex, useQuery } from 'convex/react';
-import { type ReactNode, useCallback, useEffect, useMemo, useState } from 'react';
+import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -29,11 +30,13 @@ import {
 } from '@/components/kit/alert-dialog';
 import { Button } from '@/components/kit/button';
 import { Kbd } from '@/components/kit/kbd';
+import { toast } from '@/components/kit/toast';
 import { INK_PRIMARY } from '@/components/skater/styles';
 import { useAnalytics } from '@/lib/analytics';
 import { useBodyOutlines } from '@/lib/bodyOutlines';
 import { useFeatureFlag } from '@/lib/featureFlags';
-import { postSheetOnWeb, saveSheetEditOnWeb } from '@/lib/sheetActions';
+import { useShareDay } from '@/lib/shareDay';
+import { postSheetOnWeb, type ShareAnswer, saveSheetEditOnWeb } from '@/lib/sheetActions';
 import { addSheetPhoto } from '@/lib/sheetPhotos';
 import { useResendOnReconnect } from '@/lib/sheetReconnect';
 import {
@@ -59,6 +62,7 @@ import { LakeNameSearch } from './LakeNameSearch';
 import { addSheetPhotos, PhotoSorter } from './PhotoSorter';
 import { ReportPanels } from './ReportPanels';
 import { StatusSquare } from './SheetPanel';
+import { SheetShare, sheetOffers, sheetShares } from './SheetShare';
 import { SheetWords } from './SheetWords';
 import {
   defaultFold,
@@ -131,6 +135,17 @@ function Sheet({ post, exits }: { post: PostSheet; exits: ReportSheetExits }) {
   const [removing, setRemoving] = useState<SheetReport | null>(null);
   const [discarding, setDiscarding] = useState(false);
   const [photosBusy, setPhotosBusy] = useState(false);
+  // "Also share to N groups" (9.7, 9.8): unticked each time a sheet opens, but a failed "Post and
+  // share" keeps the choice on its attempt, so the sheet that comes back (a reload, a retry) is still
+  // ticked. A ref too, so a reconnect's resend reads it as it is.
+  const [shareTicked, setShareTicked] = useState(() => attempt?.shareToGroups === true);
+  const attemptShares = attempt?.shareToGroups === true;
+  const attemptId = attempt?.id;
+  useEffect(() => {
+    if (attemptId !== undefined && attemptShares) setShareTicked(true);
+  }, [attemptId, attemptShares]);
+  const shareRef = useRef(false);
+  const shareAnswer = useRef<ShareAnswer | null>(null);
 
   const editing = post.mode.kind === 'edit';
   const sent = postCreateSent(attempt);
@@ -138,6 +153,18 @@ function Sheet({ post, exits }: { post: PostSheet; exits: ReportSheetExits }) {
   const ordered = useMemo(() => reportsInTimeOrder(post), [post]);
   const active = post.reports.find((r) => r.id === activeId) ?? post.reports[0];
   const body = useSheetBody(active?.sheet.waterBodyId);
+  const lakeIds = useMemo(
+    () =>
+      [...new Set(post.reports.flatMap((r) => r.sheet.waterBodyId ?? []))] as Id<'waterBodies'>[],
+    [post.reports],
+  );
+  const shareDay = useShareDay();
+  const shareOffer = useQuery(
+    api.groupShares.sheetOffer,
+    !editing && lakeIds.length > 0 ? { waterBodyIds: lakeIds, day: shareDay } : 'skip',
+  );
+  const sharing = !editing && sheetShares(shareOffer, shareTicked);
+  shareRef.current = sharing;
   useEffect(() => {
     if (active && active.id !== activeId) setActiveId(active.id);
   }, [active, activeId]);
@@ -174,7 +201,12 @@ function Sheet({ post, exits }: { post: PostSheet; exits: ReportSheetExits }) {
   const sender =
     (now: number): SheetSender =>
     (sheet, previous) =>
-      postSheetOnWeb(convex, sheet, now, previous);
+      postSheetOnWeb(convex, sheet, now, previous, {
+        shareToGroups: shareRef.current,
+        onShare: (answer) => {
+          shareAnswer.current = answer;
+        },
+      });
 
   /** What came of a send — *Post* pressed, a retry, or a resend when the connection came back. */
   const afterSend = useCallback(
@@ -185,6 +217,10 @@ function Sheet({ post, exits }: { post: PostSheet; exits: ReportSheetExits }) {
         return;
       }
       capture('report_posted', { report_count: post.reports.length });
+      // The post stands either way; a share that couldn't start says why (D268: a toast).
+      const share = shareAnswer.current;
+      shareAnswer.current = null;
+      if (share?.kind === 'refused') toast({ title: share.message, tone: 'bad' });
       // A Post that landed after the author moved on to another sheet leaves that one alone.
       if (result.stillOpen) exits.onDone(result.reportId);
     },
@@ -338,6 +374,14 @@ function Sheet({ post, exits }: { post: PostSheet; exits: ReportSheetExits }) {
               </div>
               <div className="h-9 shrink-0" />
             </div>
+            {!editing && sheetOffers(shareOffer) && (
+              <SheetShare
+                offer={shareOffer}
+                checked={shareTicked}
+                disabled={posting || sent || offlineCreate}
+                onCheckedChange={setShareTicked}
+              />
+            )}
             <SheetFoot
               {...(phone
                 ? {
@@ -352,6 +396,7 @@ function Sheet({ post, exits }: { post: PostSheet; exits: ReportSheetExits }) {
                   }
                 : {})}
               editing={editing}
+              sharing={sharing}
               sent={sent}
               posting={posting}
               offline={offlineCreate}
@@ -762,6 +807,7 @@ function Notice({
 function SheetFoot({
   meter,
   editing,
+  sharing,
   sent,
   posting,
   offline,
@@ -772,6 +818,8 @@ function SheetFoot({
   /** Phone (row 9): the ten cells and "N of 10", where the desktop draws them on the lake's tab. */
   meter?: ReactNode;
   editing: boolean;
+  /** "Also share" ticked: *Post* reads *Post and share*. */
+  sharing: boolean;
   sent: boolean;
   posting: boolean;
   offline: boolean;
@@ -787,7 +835,9 @@ function SheetFoot({
       ? 'Save changes'
       : sent
         ? 'Try again'
-        : 'Post';
+        : sharing
+          ? 'Post and share'
+          : 'Post';
   const line =
     message ??
     (offline ? 'Your draft is saved on this device. Post once you’re back online.' : null);
@@ -817,7 +867,7 @@ function SheetFoot({
       <Button
         variant="primary"
         data-attr="sheet-post"
-        className={cn('w-35', INK_PRIMARY)}
+        className={cn('min-w-35', INK_PRIMARY)}
         loading={posting}
         disabled={offline}
         onClick={onPost}

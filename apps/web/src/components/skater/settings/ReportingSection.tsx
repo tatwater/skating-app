@@ -44,6 +44,8 @@ export interface ReportingSectionProps {
   onExcludeTracksChange: (on: boolean) => void;
   onConnectStrava: () => void;
   onDisconnectStrava: () => void;
+  /** "Sharing to skating groups": where replies go, and the change (absent while leaving). */
+  groupReplies?: ReactNode;
 }
 
 const SKATES_TO_STRAVA =
@@ -86,6 +88,7 @@ export function ReportingSection(props: ReportingSectionProps) {
           />
         </ToggleGroupRows>
       </Section>
+      {props.groupReplies}
       <Section title="Connected accounts">
         <div className="flex flex-col border-0 border-line border-t border-solid [&>*:last-child]:border-b-0">
           <Account

@@ -123,6 +123,7 @@ const RESTRICTION_WORDS: Record<Restriction, string> = {
   comments: 'comments',
   bounties: 'bounties',
   flagging: 'flagging',
+  groups: 'group sharing',
 };
 
 /** The sub-line's pieces. Dates come in formatted ("Thu 15 Oct"). */

@@ -37,7 +37,7 @@ import { WORDS } from './personWords';
 
 export type LeverTone = 'quiet' | 'ok' | 'warn' | 'bad';
 
-export type Permission = 'reports' | 'hazards' | 'comments' | 'flagging';
+export type Permission = 'reports' | 'hazards' | 'comments' | 'flagging' | 'groups';
 
 /** What a lever's button does, as the page asks it of the server. */
 export type PersonAction =
@@ -119,7 +119,10 @@ export type LeverRow = {
   review?: boolean;
 };
 
-const RIGHT_WORDS: Record<Exclude<Permission, 'flagging'>, { label: string; verb: string }> = {
+const RIGHT_WORDS: Record<
+  Exclude<Permission, 'flagging' | 'groups'>,
+  { label: string; verb: string }
+> = {
   reports: { label: 'Reports', verb: WORDS.rightVerb.reports },
   hazards: { label: 'Hazards', verb: WORDS.rightVerb.hazards },
   comments: { label: 'Comments', verb: WORDS.rightVerb.comments },
@@ -193,7 +196,7 @@ export function seasonAsksWords(season: PersonRead['bountySeason']): string {
   );
 }
 
-/** "Can do": the posting rights, the bounty limit and flagging. */
+/** "Can do": the posting rights, the bounty limit, flagging and sharing to groups. */
 export function canDoRows(p: PersonRead, opts: { now: number; timeZone?: string }): LeverRow[] {
   const { rights, can } = p;
   const name = shownName(p);
@@ -281,6 +284,38 @@ export function canDoRows(p: PersonRead, opts: { now: number; timeZone?: string 
     tone: rights.flagging ? 'ok' : 'bad',
     ...(!rights.flagging && { second: offSince('flagging') }),
     buttons: flagButtons,
+  });
+
+  // Sharing posts to the skating groups (B08-3b): a switch like flagging's, staff included.
+  const groupButtons: LeverButton[] = [];
+  if (rights.groups && can.restrict.ok) {
+    groupButtons.push({
+      id: 'groups-switch',
+      label: 'Switch off',
+      opens: {
+        kind: 'reason',
+        ask: {
+          title: WORDS.groupsOffTitle,
+          description: WORDS.groupsOffBody(name),
+          confirm: 'Switch off',
+          action: (reason) => ({ kind: 'right', permission: 'groups', allowed: false, reason }),
+        },
+      },
+    });
+  } else if (!rights.groups && can.restore.groups.ok) {
+    groupButtons.push({
+      id: 'groups-switch',
+      label: WORDS.switchOn,
+      opens: { kind: 'now', action: { kind: 'right', permission: 'groups', allowed: true } },
+    });
+  }
+  rows.push({
+    key: 'groups',
+    label: 'Sharing to groups',
+    status: rights.groups ? 'Allowed' : 'Switched off',
+    tone: rights.groups ? 'ok' : 'bad',
+    ...(!rights.groups && { second: offSince('groups') }),
+    buttons: groupButtons,
   });
   return rows;
 }

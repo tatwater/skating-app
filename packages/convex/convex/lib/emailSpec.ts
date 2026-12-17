@@ -95,6 +95,21 @@ export const hudBlock = v.union(
     more: v.optional(v.number()),
   }),
   v.object({ kind: v.literal('chips'), label: v.string(), items: v.array(v.string()) }),
+  v.object({
+    kind: v.literal('section'),
+    head: v.string(),
+    time: v.optional(v.string()),
+    calls: v.optional(
+      v.object({ label: v.string(), who: v.optional(v.string()), rating: v.optional(v.string()) }),
+    ),
+  }),
+  v.object({
+    kind: v.literal('legend'),
+    track: v.optional(v.string()),
+    hazards: v.optional(v.string()),
+    photos: v.optional(v.string()),
+    link: v.optional(v.object({ label: v.string(), href: v.string() })),
+  }),
 );
 
 /** `@skating/email`'s `StaffContent`: a staff email before the send step stamps it. */

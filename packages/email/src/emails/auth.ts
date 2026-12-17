@@ -10,8 +10,11 @@ type Content = Omit<HudSpec, 'ref' | 'dev'>;
 
 const SUSPICIOUS = 'If something seems suspicious, reply to this message to contact support.';
 
-/** Which code this is: signing in, signing up, or adding an address. */
-export type CodePurpose = 'signIn' | 'signUp' | 'newAddress';
+/**
+ * Which code this is: signing in, signing up, adding an address, or confirming the address replies to
+ * a group post go to (B08-3b: Clerk's new-address code, asked for by the group reply setting).
+ */
+export type CodePurpose = 'signIn' | 'signUp' | 'newAddress' | 'groupReply';
 
 /**
  * Each code email's words. **The code is never in the subject** (founder, 2026-12-15): a lock screen
@@ -42,6 +45,13 @@ const CODE_WORDS: Record<
     title: 'Confirm your new email',
     note: "Didn't ask for this? Ignore it, and this address won't be added to anyone's account.",
     why: 'Sent because someone asked to add this address to a Gli account.',
+  },
+  groupReply: {
+    subject: 'Confirm your group reply address',
+    channel: 'AUTH / GROUP REPLIES',
+    title: 'Confirm your group reply address',
+    note: "Didn't ask for this? Ignore it, and this address won't be added to anyone's account.",
+    why: 'Sent because someone asked for replies to their skating group posts to come to this address.',
   },
 };
 

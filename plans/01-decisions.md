@@ -12513,8 +12513,9 @@ support keeps nothing of where; and a stranger's mail must never fill the storag
   lake goes to both groups ("Share to 2 groups"). D446's "a report goes only to its lake's states'
   groups" now reads per post.
 - **Where it's offered.** On the skater's own post, and in the New Report sheet's footer: "Also share
-  to NHNordicSkating", unticked every time the sheet opens and set per report tab; ticked, the
-  button reads "Post and share". The designs are the Paper file *Gli · Web app · Review 3*, page
+  to NHNordicSkating", unticked every time the sheet opens, one box for the whole post (B08-3b: it
+  was to be set per report tab, but the share is the post's, so one box); ticked, the button reads
+  "Post and share". The designs are the Paper file *Gli · Web app · Review 3*, page
   *Sharing to groups*, boards 9.1–9.8.
 - **A flag inside the 10-minute window cancels the share.** The skater sees that it couldn't be
   shared, with no reason given.
@@ -12818,3 +12819,106 @@ only as long as the reason lasts.
 
 **Related:** D62, D428, D430, D434, D438, D453, D455,
 [`phase-B06`](./phases/B06-support-email-and-feedback.md) §15.
+
+## D459 — Gli's own shared posts coming back through a group are kept by their id alone (B08)
+
+**Decided (2026-12-16, the founder's B08-3b ruling).** A group sends every member's post to every
+member, Gli included, so each shared post comes back to the archive (D447). One is recognized by its
+sender: its `From`, or the original sender a group that rewrites `From` keeps, being this
+deployment's member address. Nothing of it is kept but its Resend id, as a tombstone, so a
+redelivery is still a duplicate; it is never counted toward a group's day cap. One whose `From` a
+group rewrote that arrives on a day already at its cap is kept as capped, by id alone, like any
+other message then.
+
+Built in B08-3b.
+
+**Why:** the archive is for what the groups say, and a copy of our own email says nothing new; its id
+alone is enough to keep it from coming back.
+
+**Related:** D447, D451, D461, [`phase-B08`](./phases/B08-email-redesign.md) §9, §17.
+
+## D460 — The group reply address starts as the sign-in address and changes by a code to a second address on the account (B08, settles D442)
+
+**Decided (2026-12-16, the founder's B08-3b rulings).**
+
+- **Stored as nothing.** The default is "use my sign-in address", stored as no address at all, so a
+  change of sign-in address carries it along.
+- **A change is a code.** The new address is added to the skater's Clerk account as a second address
+  and confirmed by a six-digit code; it is stored only once Clerk says it is verified on their
+  account, and it can sign in too. It never becomes the primary address, and the old one is kept.
+- **Not another account's.** An address another account holds is refused, with a toast.
+- **The code email** reads "Confirm your group reply address", for 30 minutes after the change
+  starts. The code is never logged or stored.
+- **At send time** a chosen address goes out while Clerk still holds it verified; otherwise the
+  sign-in address; with neither, the share fails.
+- **Gone at the deletion request,** with the pending change.
+
+Built in B08-3b.
+
+**Why:** a group member's reply belongs in the skater's own inbox, and an address they proved they
+read is the only one Gli should put on their behalf in front of a group.
+
+**Related:** D26, D442, D444, D451, D461, [`phase-B08`](./phases/B08-email-redesign.md) §8, §17.
+
+## D461 — A share waits ten minutes, is checked again as it goes, and a skater shares three posts a day (B08)
+
+**Decided (2026-12-16, the founder's B08-3b rulings, with the build's calls).** Sharing a post to the
+skating groups (D451) is the author's alone and works like a support reply's send:
+
+- **The window.** A share waits ten minutes, then the send claims it; until the claim the skater can
+  cancel, and an edit made in the window goes out. Once claimed, a cancel is refused with words for a
+  toast. A send that never answers is watched and, past the longest an action can run, marked
+  *outcome unknown*; it is never sent again.
+- **Checked again at the claim.** An open flag on the post, any of its reports, a report's hazard or
+  photo; a moderator's hide or removal; anything deleted; or an author no longer allowed — each fails
+  the share, and the skater reads only that it couldn't be shared.
+- **Who may.** The author, through the contributor check: not leaving, suspended, banned or barred from
+  posting reports, and their *Can share to groups* switch on. The switch is a person's right like the
+  others (absent ⇒ on), staff included, switched off with a reason and an audit row.
+- **How many.** Three posts a day, counted by US Eastern day; a canceled or failed share gives its slot
+  back. One post has one live share (waiting or sent); after a cancel or a failure it can be shared
+  again. Twenty share rows a person a day is the hard bound, canceled ones included.
+- **"Post and share."** A share refused at the post keeps the post, and the refusal is a toast. A
+  retried post (its answer lost) answers with the share its first try started.
+- **Where it goes.** The union of active groups whose states hold one of the post's lakes; on dev,
+  only test groups. With `GROUP_MEMBER_EMAIL` unset, sharing is off and nothing offers it.
+- **The send.** From "Name via Gli" at the member address, reply-to the skater's group reply address
+  (D460), to each group, one idempotent send per group. A send that reached at least one group counts
+  as sent. Each is logged in the send log as a group post, on the author's record.
+
+Built in B08-3b.
+
+**Why:** the ten minutes is the only undo an email allows, and the claim is where a cancel stops being
+true. Checking again at the claim means a post flagged or hidden in the window never reaches a group
+under the skater's name. Counting posts rather than emails keeps a two-lake post from costing two of
+the day's three.
+
+**Related:** D3, D226, D268, D442, D446, D451, D460, D462,
+[`phase-B08`](./phases/B08-email-redesign.md) §8, §17.
+
+## D462 — Each lake's map in a shared post is drawn on the server, framed on the skate, and kept with the share (B08)
+
+**Decided (2026-12-16, the founder's B08-3b rulings, with the build's calls).** Each section of a
+shared post's email carries a map of that report:
+
+- **Framing.** The track and pins, never shrunk to the whole lake; else the report's sub-area; else the
+  whole lake.
+- **Privacy.** The track's ends are clipped as the app clips them, and the put-in is not drawn when the
+  report hides it.
+- **What's drawn.** The outline, the track, the put-in, the report's own hazards and numbered photo
+  pins (seven-segment digits, so the renderer needs no font), in one light palette for both modes.
+  The lake's and the put-in's names sit just outside the image, in the email's own text. A report
+  whose map would show nothing but the outline gets no map; the legend lists only what's there.
+- **How.** The claim reads what each map shows; the send reads the lake's outline and draws the SVG
+  (core's), off the claim mutation's one-second clock, rasterizes it with resvg (WebAssembly, an
+  external package, not bundled) and stores one PNG per report, once per share. A map that won't draw
+  leaves its hazards named in the section's facts. The maps go with their report, the post and the
+  account; a share that fails sending nothing drops them, and one whose outcome is unknown keeps them.
+
+Built in B08-3b. The proof: a two-lake map about 34 KB, drawn in about 50 ms after a 13 ms start.
+
+**Why:** an email can't run a map, and a picture drawn in the email client would leak where the
+skater put in. Drawing on the server keeps D3's caution and the put-in rule where the code can test
+them.
+
+**Related:** D3, D451, D461, [`phase-B08`](./phases/B08-email-redesign.md) §8, §17.

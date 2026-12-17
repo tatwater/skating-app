@@ -2382,6 +2382,7 @@ const RESTORED_REASON: Record<PostingPermission, string> = {
   hazards: 'Hazard posting restored',
   comments: 'Commenting restored',
   flagging: 'Flagging restored',
+  groups: 'Sharing to groups restored',
 };
 
 /**
@@ -2393,7 +2394,7 @@ const RESTORED_REASON: Record<PostingPermission, string> = {
 export const setPostingPermission = mutation({
   args: {
     userId: v.id('profiles'),
-    permission: literals(['reports', 'hazards', 'comments', 'flagging']),
+    permission: literals(['reports', 'hazards', 'comments', 'flagging', 'groups']),
     allowed: v.boolean(),
     /** Asked only when a right is taken away (D226). */
     reason: v.optional(v.string()),

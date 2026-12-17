@@ -90,6 +90,7 @@ import {
   sealDeletionRecord,
 } from './lib/deletionRecords';
 import { reclaimExportBlob } from './lib/exportBundles';
+import { deleteShareMapFiles } from './lib/groupShares';
 import { refreshPersonRow } from './lib/peopleRows';
 import { deletePhotoAndBlobs, referencedPhotoIds } from './lib/photoOrphans';
 import { deletionRequestEmailFields, profileEmailKeyOf } from './lib/profileEmail';
@@ -203,6 +204,10 @@ export const requestDeletion = mutation({
       // The Clerk mirror (A08 PR 3) goes at the request, like the avatar, and its match key with it
       // (B06, D430) — the key kept once more for the account erase alone (`deletionEmailKey`).
       ...deletionRequestEmailFields(profile.email),
+      // The group reply address (B08-3b) is an address too, chosen or pending.
+      groupReplyEmail: undefined,
+      groupReplyPendingEmail: undefined,
+      groupReplyPendingAt: undefined,
       emailUnsubscribeSecret: undefined,
       bio: undefined,
       homeTownLabel: undefined,
@@ -766,6 +771,23 @@ async function erasePrivate(
       .withIndex('by_uploader', (q) => q.eq('uploaderId', userId))
       .take(size),
   );
+  // Their shares to the skating groups (B08-3b), each with the maps it stored: the reply address
+  // a share went out with is theirs.
+  {
+    const shares = await ctx.db
+      .query('groupShares')
+      .withIndex('by_author', (q) => q.eq('authorId', userId))
+      .take(size);
+    for (const share of shares) {
+      const kept = await deleteShareMapFiles(ctx, share.maps ?? []);
+      // A file storage won't delete: this page rolls back with its pointer intact, the chain stops,
+      // and the finalize tick re-drives it later (every stage is idempotent), rather than dropping
+      // the only pointer to a map of their skate, or looping on it at once.
+      if (kept.length > 0)
+        throw new Error('A group share’s map could not be deleted; retried later');
+    }
+    await drain(shares);
+  }
   // A *From Google Photos* in flight holds a live one-hour token (A10-8, D207).
   await drain(
     await ctx.db

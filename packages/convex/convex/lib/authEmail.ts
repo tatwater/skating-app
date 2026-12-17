@@ -50,6 +50,7 @@ export const CODE_KINDS: ReadonlySet<AuthEmailKind> = new Set([
   'signInCode',
   'signUpCode',
   'newAddressCode',
+  'groupReplyCode',
 ]);
 
 /** The sender for these emails (`AUTH_FROM_EMAIL`, "Gli <auth@skate.report>"); unset, none are sent. */
@@ -108,7 +109,34 @@ export const CODE_KIND: Readonly<Record<CodePurpose, AuthEmailKind>> = {
   signIn: 'signInCode',
   signUp: 'signUpCode',
   newAddress: 'newAddressCode',
+  groupReply: 'groupReplyCode',
 };
+
+/**
+ * How long a group reply address being confirmed (`profiles.groupReplyPendingEmail`) tells its code
+ * apart from a change of sign-in address: Clerk's code is good for ten minutes, and a person may ask
+ * for a new one; past this, a code to that address reads as an ordinary new-address code.
+ */
+export const GROUP_REPLY_PENDING_MS = 30 * 60 * 1000;
+
+/**
+ * **A new-address code that is really the group reply address's** (B08-3b): Clerk's payload is the
+ * same for both, so the profile's pending group reply address says which — the same address, asked
+ * for within {@link GROUP_REPLY_PENDING_MS}. Anything else keeps the kind it had.
+ */
+export function groupReplyKind(
+  kind: AuthEmailKind,
+  to: string,
+  profile: { groupReplyPendingEmail?: string; groupReplyPendingAt?: number } | null,
+  now: number,
+): AuthEmailKind {
+  if (kind !== 'newAddressCode' || profile?.groupReplyPendingEmail === undefined) return kind;
+  const at = profile.groupReplyPendingAt ?? 0;
+  if (now - at > GROUP_REPLY_PENDING_MS || at > now + 60_000) return kind;
+  return normalizeAddress(profile.groupReplyPendingEmail) === normalizeAddress(to)
+    ? 'groupReplyCode'
+    : kind;
+}
 
 /**
  * **One network, for the sign-up mark**: an IPv4 address as itself, an IPv6 address by its /64 — the

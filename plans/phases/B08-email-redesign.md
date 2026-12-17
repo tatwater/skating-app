@@ -157,26 +157,28 @@ whose bounty switch is on, after the recent reporters, deduplicated, no cap. The
 say which reason applies ("You reported there recently" or "You live nearby"). The recipient query
 reuses the digest's, so it stays bounded the same way.
 
-## §8 — Sharing a report to a group (D442, D446)
+## §8 — Sharing a post to a group (D442, D446, D451, D460, D461, D462)
 
 - **Groups** are a small staff-edited list: name, address, states, and a dev-test flag. All four
   groups are entered at launch, from core's one list (`SKATING_GROUPS`, D452), which the lake page's
   community link reads too. Staff add and change them on Machinery › Notifications › Groups
   (B08-3a).
-- **The group address** is a profile setting, defaulted to the Gli sign-up email, changeable to an
-  address confirmed with a code. The first share to a group shows it, filled in, with a link to it.
-- **The share step** lists the groups for the post's lakes' states, the union (D451); none, no share
-  option. It's offered on the skater's own post and in the New Report sheet's footer.
-- **The undo window.** A share waits 10 minutes; the skater can cancel; a report flagged, removed or
-  edited in that time doesn't go as it was (an edit sends the edited version).
-- **Limits.** Not suspended or banned, at most 3 group posts a day, own reports only, and a
-  per-person *Can share to groups* switch on the person's console page.
-- **The email.** From "Name via Gli" at `post.skate.report`, reply-to the group address, subject
-  "Lake, sub-area · title" with no date, the light HUD layout, a full-width static track map, the
-  photo thumbnails, the facts, *See Pat's report* and *Comment on Pat's post in the app*, and the
-  footer's time-of-day phrase. Links open the normal report page; signed out, that is sign-in.
-- **The track map** is drawn on the server: the lake's outline, the track, the put-in, hazards and
-  numbered camera pins, rasterized to a PNG and stored once per share.
+- **The group reply address** is a profile setting (Settings › Reports and tracks), stored as "use my
+  sign-in address" until the skater changes it to a second address on their account, confirmed with
+  a code (D460). The sheet and the share block show it, with a link to change it.
+- **The share step** goes to the groups for the post's lakes' states, the union (D451); none, no share
+  option. It's offered on the skater's own post and in the New Report sheet's footer, one box for the
+  whole post, unticked each time the sheet opens.
+- **The undo window.** A share waits 10 minutes; the skater can cancel until the send claims it; a
+  post flagged, hidden or deleted in that time doesn't go, and an edit goes out edited (D461).
+- **Limits.** Not suspended, banned or barred from posting reports, at most 3 posts shared a day (US
+  Eastern), own posts only, and a per-person *Can share to groups* switch on the person's console page.
+- **The email.** From "Name via Gli" at the member address, reply-to the group reply address,
+  subject "Lake, sub-area · title" with no date, the light HUD layout: one section per lake in skate
+  order, each with its map, legend, photos, facts, *See Pat's report on Lake* and the caution line,
+  and plain text beside it. Links open the normal report page; signed out, that is sign-in.
+- **The map** is drawn on the server: the lake's outline, the track, the put-in, hazards and numbered
+  photo pins, rasterized to a PNG and stored once per share (D462).
 
 ## §9 — The group archive (D447)
 
@@ -193,6 +195,9 @@ by address. Built in B08-3a; §16 has what it stores and how.
 - Clerk's per-template switches on dev once the second-account proof passes: the founder's test
   account of 2026-12-15 ran before the router was deployed, so the proof is the next sign-in on dev,
   which now gets both Clerk's email and ours.
+- For B08-3b on dev: Resend's sending domain `post.skate.report` verified for sending (the From is
+  the member address); Clerk allowing more than one email address per account (the group reply
+  address is a second one); the two test groups added (§16), since dev shares to test groups only.
 
 ## §11 — Tests that land with it
 
@@ -400,3 +405,93 @@ pnpm --filter @skating/convex exec convex run machineryGroups:addGroup '{"name":
 `seed` adds only the groups not there yet, and `addGroup` keeps an address it already has, so each
 can be run again. A group added by `addGroup` is a test group unless `"test": false`. Test group 1 is Vermont's and
 test group 2 New Hampshire's; any admin can change a group's states on the Groups tab.
+
+## §17 — What B08-3b found
+
+- **The map renderer** is `@resvg/resvg-wasm` 2.6.2 in a Node action, its WebAssembly read from the
+  package at run time (an external package in `convex.json`, so the 2.4 MB module isn't bundled). On
+  this machine a two-lake map is a PNG of about 34 KB, drawn in about 50 ms after a 13 ms start
+  (`groupShareMap.test.ts` draws one for real). There's no font in the renderer: the photo pins'
+  numbers are seven-segment digits drawn as shapes, and the two labels the mock puts inside the map
+  (the lake, the put-in) sit just outside the image, in the email's text. One light palette serves
+  both modes, since an email client may invert a dark image badly.
+- **No map, sometimes.** A report whose map would show only its outline (no track, no put-in shown,
+  no hazards, no placed photos) gets none, and its legend lists only what the map has. With no map,
+  its hazards are a fact row instead, and the plain text gives its photo count without "On the map".
+  A skater with no name to go by reads as "The skater" where a sentence or a label starts.
+- **The switch** is like the other rights: absent means on, and an admin's switch-off applies to
+  staff too (sharing is a skater's act, unlike flagging, D222). Switching it off fails a share still
+  waiting.
+- **Bounds.** No one under 18 shares (D41: a minor never broadcasts, as every other public surface
+  refuses them; checked at the start and again at the send). Three posts a day by US Eastern day, a canceled or failed share's slot given back; one
+  live share per post (waiting or sent), shared again only after a cancel or a failure (the Report
+  view's *Couldn't be shared* state offers no button, as the board draws it, so a second try is from
+  the server's side only); and 20 share rows a person a day, canceled ones included, so cancel and
+  share again can't run up rows. A page left open past midnight (US Eastern) asks its share reads
+  again, so "0 left today" turns back to three without a reload; the count is always the server's.
+- **"Post and share"** never refuses the post: a share refused at the post comes back with its words
+  and the post opens as usual, the refusal a toast. A retry of the same post (a lost answer) answers
+  with the share its first try started, not with *already shared*.
+- **The claim** reads everything the email needs in one transaction (sections, facts, photos' URLs,
+  map inputs, groups, the reply address), so what goes out is what was true at the claim. It doesn't
+  draw the maps: at the edge (ten reports on lakes of 8,000-point outlines, each with an 8,192-point
+  track) drawing them took the claim to 918 ms in the test harness, against a mutation's one second.
+  The send reads each lake's outline in its own query and draws in the Node action; the claim is
+  404 ms there now, and reads each lake once where `posts.create` reads it several times (lakes of
+  two such rings already take a ten-report post's create past Convex's 16 MiB, so no bigger post
+  exists to claim). A send that reached some groups and not others counts as sent. One that failed
+  sending nothing drops its maps; one whose answer never came is *outcome unknown*, keeps its maps
+  (the email may hold their links), gives the slot back, and the Report view says it may have gone
+  out. One Resend rate-limited, sending nothing, lets the claim go and the watch sends it again.
+- **What's left off, and what stops it.** A photo or hazard a moderator hid is left off the email,
+  as the app leaves it off the report; a hidden or deleted post or report stops the share. An open
+  flag on anything in it stops it too, and one already there when the skater presses *Share* is
+  refused at once (*This post can't be shared*), rather than counting down and failing.
+- **A map that won't draw** (resvg, storage or the attach failing) leaves its section without one,
+  and its hazards are named in the facts instead, so a hazard never drops out of the email. Each map
+  is on the share the moment it's stored; one stored and not attached is deleted by the send, and
+  one storage won't delete then is handed to a job that tries again (its arguments the file's only
+  pointer), as is one stored after its share was gone.
+- **Maps go with what they show.** An erased report's map leaves every share of its post (in a job
+  of its own, as the post's own re-derive is, paging through all the post's shares, 200 a run); one storage won't delete stays pointed at — kept on
+  the share, the report's job trying again (a minute, then four times longer each time, then every
+  six hours until it goes, an error logged from the eighth try), the post's erase retrying it, the
+  account's erase stopping its page for the finalize tick to re-drive — never dropped with its only
+  pointer. A moderator's removal leaves the map be.
+- **"Post and share" survives a failed send.** The choice is kept with the failed attempt, so a
+  retry, the resend when the connection comes back and a reload all share as asked, and the sheet
+  that comes back after a reload is still ticked. A sheet opened fresh starts unticked.
+- **Each chip says where.** A sighting, ice type or surface chip carries its place, as the app says
+  it ("Frozen over, north end"; "Black ice, north end of Malletts Bay; Snow ice"), the bay's name read
+  at the claim; a sighting whose place can't be put in words reads "part of the lake", never as the
+  whole lake (D210).
+- **The reply address at send time.** A chosen one goes out while Clerk still holds it verified;
+  Clerk unreachable keeps it; Clerk saying no — unverified, or no longer on the account at all — falls
+  back to the sign-in address, from the profile or else Clerk. With none at all the share fails (*no
+  address*). *Send a new code* begins the change again, so its window restarts with the new code.
+- **The export** leaves out the group reply address and a pending one, as it leaves out `email`; a
+  share is a delivery record, like the send log, and isn't in it.
+- **Times in the email** are US Eastern, the groups' own zone; the subject has no date and the byline
+  has the day (Dec 16, 2026 is a Wednesday; the mock's "Tue" was the mock's).
+- **The caution line** reads "one skater's report from one outing", where the mock said "one
+  morning": a skate may be any time of day.
+- **Weather** is a fact in each section rather than a line in the email's status bar: a two-lake post
+  can have two weathers.
+- **Echoes (D459).** Accept matches a message's `From`, the fetch its `X-Original-Sender` (or
+  `From`); either way it becomes an id-only tombstone, its day count given back. An id-only dedup
+  key is all that's kept.
+- **The reply address form** sits under its own heading in Settings › Reports and tracks (9.5, 9.6),
+  only while sharing is on and the account isn't leaving. A chosen address also offers *Use my
+  sign-in address*, which the boards don't show. Our server's refusals (an address another account
+  holds, a code not yet confirmed) are toasts; Clerk's own words for a code or an address it refuses
+  sit under the field, as Change email's do.
+- **The sheet's box** shows only when sharing is on, a group takes the lakes and the skater may share;
+  with three shared today it shows, can't be ticked, and says why. *Change* opens Settings and leaves
+  the sheet, whose draft is kept.
+- **Stored files** are `_storage` ids kept as strings on the share, as every other stored file is.
+- **Mobile** has none of this yet (a B04 line).
+- **A retried post never starts a share.** Only the create that writes the post may start one; a
+  retry of it (the same key, its answer lost) reports the share only while it still waits, so a
+  share canceled in between, or refused the first time, stays that way.
+- **Decision numbers.** Main took D456 (B01-8i) and then D457 (B01's pins, lots and History filters)
+  while this branch was open, so the share window is D461 and the share map D462.

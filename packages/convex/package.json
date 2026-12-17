@@ -22,6 +22,7 @@
     "test:watch": "vitest"
   },
   "dependencies": {
+    "@resvg/resvg-wasm": "2.6.2",
     "@skating/core": "workspace:*",
     "aws4fetch": "^1.0.20",
     "convex": "^1.50.0",

@@ -11,7 +11,14 @@ import { v } from 'convex/values';
 import { internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
 import { internalMutation, type MutationCtx } from './_generated/server';
-import { AUTH_EMAIL_SETTINGS, CODE_KIND, CODE_KINDS, codePurpose, HOUR_MS } from './lib/authEmail';
+import {
+  AUTH_EMAIL_SETTINGS,
+  CODE_KIND,
+  CODE_KINDS,
+  codePurpose,
+  groupReplyKind,
+  HOUR_MS,
+} from './lib/authEmail';
 import { busyUntil, setBusyUntil } from './lib/dailyThrottle';
 import { recordSentEmail, sentSend } from './lib/sentEmails';
 import { authCodesAlert, authSendFailingAlert } from './lib/staffAlerts';
@@ -107,13 +114,18 @@ export const claim = internalMutation({
 
     const kind: AuthEmailKind =
       args.slug === 'verification_code'
-        ? CODE_KIND[
-            codePurpose({
-              clerkUserId: args.clerkUserId,
-              to: args.to,
-              profileEmail: profile?.email,
-            })
-          ]
+        ? groupReplyKind(
+            CODE_KIND[
+              codePurpose({
+                clerkUserId: args.clerkUserId,
+                to: args.to,
+                profileEmail: profile?.email,
+              })
+            ],
+            args.to,
+            profile,
+            now,
+          )
         : args.slug === 'primary_email_address_changed'
           ? 'emailChanged'
           : 'accountLocked';

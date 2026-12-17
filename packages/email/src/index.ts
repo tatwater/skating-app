@@ -1,4 +1,5 @@
 export * from './emails/auth';
+export * from './emails/groupPost';
 export * from './emails/skater';
 export * from './emails/staff';
 export * from './emails/support';

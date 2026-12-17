@@ -58,11 +58,14 @@ export interface ReportPanelData {
 export function ReportPanelView({
   data,
   weather,
+  share,
   comments,
 }: {
   data: ReportPanelData;
   /** The weather-since strip; the container builds it so the view stays Convex-free. */
   weather?: ReactNode;
+  /** The author's "Share to a skating group" block, above the comments. */
+  share?: ReactNode;
   comments?: ReactNode;
 }) {
   return (
@@ -214,6 +217,7 @@ export function ReportPanelView({
           </p>
         )}
       </div>
+      {share}
       {comments !== undefined && (
         <>
           <CardRule />

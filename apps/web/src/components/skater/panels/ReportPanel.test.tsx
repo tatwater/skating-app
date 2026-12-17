@@ -250,6 +250,35 @@ describe('ReportPanel', () => {
     expect(remove).toHaveBeenCalledWith({ reportId: 'r1' });
   });
 
+  it('offers the author a share to their skating group, above the comments; nobody else', async () => {
+    seed();
+    fakes.queries.set('groupShares:forPost', {
+      share: null,
+      offer: {
+        groups: [{ id: 'g1', name: 'NHNordicSkating' }],
+        states: ['NH'],
+        left: 3,
+        replyTo: 'pat@example.test',
+        allowed: true,
+      },
+      lakes: 2,
+    });
+    fakes.queries.set('profiles:current', { _id: 'u1', status: 'active', displayName: 'Pat' });
+    const { unmount } = renderPanel();
+    expect(await screen.findByText('Share to a skating group')).toBeInTheDocument();
+    expect(fakes.calls).toContainEqual({
+      name: 'groupShares:forPost',
+      args: { postId: 'post1', day: expect.any(Number) },
+    });
+    unmount();
+    fakes.calls = [];
+    fakes.queries.set('profiles:current', { _id: 'u2', status: 'active', displayName: 'Kate' });
+    renderPanel();
+    await screen.findByRole('dialog', { name: 'Mascoma South · Mascoma Lake' });
+    expect(screen.queryByText('Share to a skating group')).toBeNull();
+    expect(fakes.calls.some((c) => c.name === 'groupShares:forPost')).toBe(false);
+  });
+
   it('keeps a moderated report’s author from editing it', async () => {
     seed({ moderationStatus: 'hidden' });
     fakes.queries.set('profiles:current', { _id: 'u1', status: 'active', displayName: 'Pat' });

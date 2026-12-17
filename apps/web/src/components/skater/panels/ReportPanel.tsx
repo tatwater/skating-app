@@ -42,6 +42,7 @@ import { defineMapSpec, HIDDEN_MAP_SPEC, panelMapSpec } from '../map/mapSpec';
 import { useMapSpec } from '../map/useMapSpec';
 import { Comments } from './CommentThread';
 import { FlagDialog } from './FlagDialog';
+import { GroupShare } from './GroupShare';
 import { InsetCard, PanelLoading, PanelUnavailable } from './InsetCard';
 import { PanelDrawer } from './PanelDrawer';
 import { panelTriggerKey, useClosePanel, usePanelViewed } from './panelNavigation';
@@ -243,6 +244,11 @@ export function ReportPanel({ reportId, host }: { reportId: string; host?: Repor
       <ReportPanelView
         data={data}
         weather={weather}
+        share={
+          isOwn && report.postId && report.moderationStatus === 'visible' && !leaving ? (
+            <GroupShare postId={report.postId} />
+          ) : undefined
+        }
         comments={<Comments reportId={reportId} now={now} />}
       />
       {me && !isOwn ? <ModeratorTools reportId={reportId} postId={report.postId ?? null} /> : null}

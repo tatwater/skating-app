@@ -32,6 +32,8 @@ import {
   DELETION_STAGES,
   DEPTH_SOURCES,
   ELEVATION_SOURCES,
+  GROUP_SHARE_FAILED_WHYS,
+  GROUP_SHARE_STATUSES,
   HAZARD_TYPES,
   ICE_TYPES,
   IMAGE_NOT_KEPT_REASONS,
@@ -487,6 +489,28 @@ export default defineSchema({
      * it off on a staffer is refused (`lib/peopleCan`).
      */
     canFlag: v.optional(v.boolean()),
+    /**
+     * Whether this person may share their posts to the skating groups (B08-3b, D451): absent ⇒
+     * allowed, like the posting rights. Switched off from People with a reason (`setPostingPermission`,
+     * `groups`); a posting bar (`canPostReports`) bars sharing too.
+     */
+    canShareToGroups: v.optional(v.boolean()),
+    /**
+     * **Where replies to this person's group posts go** (D442, D451), once they changed it: an address
+     * on their Clerk account that they confirmed with a code and the server saw verified there
+     * (`groupReply.confirm`). Absent ⇒ their sign-in address, read at each send, so a change of sign-in
+     * address never breaks it. PRIVATE, like `email`: never on a public profile, scrubbed at the
+     * deletion request.
+     */
+    groupReplyEmail: v.optional(v.string()),
+    /**
+     * The address this person is confirming as their group reply address, and when they asked
+     * (`groupReply.begin`): what tells the code email Clerk asks us to send for it from a change of
+     * sign-in address, so it reads "Confirm your group reply address". Cleared by the confirm, and
+     * ignored after `GROUP_REPLY_PENDING_MS`. PRIVATE, scrubbed with `email`.
+     */
+    groupReplyPendingEmail: v.optional(v.string()),
+    groupReplyPendingAt: v.optional(v.number()),
     /**
      * The lapsed-suspension sweep's attempts on this person (B01, `peopleJobs.sweepLapsedSuspensions`,
      * `lib/attempts`): failures in a row, the last one's error class (never its message), and when it
@@ -7198,6 +7222,45 @@ export default defineSchema({
   })
     .index('by_ref_code', ['refCode'])
     .index('by_keep_until', ['keepUntil']),
+
+  // ── B08-3b: a post shared to the skating groups ─────────────────────────────────────────────────
+
+  /**
+   * **One share of a post to the skating groups** (B08 §8, §17; D446, D451): asked for by the post's
+   * author, it waits `GROUP_SHARE_WINDOW_MS` (`waiting`, with `sendAfter`), then its send claims it
+   * (`claimedAt`), re-checks everything (`lib/groupShares.shareRefusal`) and either sends the whole
+   * post to every group its lakes' states have (`sent`) or gives up (`failed`, `failedWhy`, shown to
+   * the skater with no reason). The author can cancel it until the claim (`canceled`). Written by
+   * `lib/groupShares.ts` alone.
+   *
+   * - `day` — the US Eastern calendar day it was asked for (core's `groupShareDayOf`): at most
+   *   `GROUP_SHARES_PER_DAY` rows a day per author hold a slot (`waiting`, `sent`).
+   * - `groupIds` — the groups it went to (or, once claimed, is going to); `replyTo` — the reply
+   *   address it went out with, shown on the post afterwards. PRIVATE: the author's own.
+   * - `maps` — each report's map image (Convex storage), drawn at the send; deleted with the post
+   *   (`erasure.erasePost`), its report, and the author's account (`accountDeletion`).
+   * - `attempts` — sends scheduled by its watch when none claimed it.
+   */
+  groupShares: defineTable({
+    postId: v.id('posts'),
+    authorId: v.id('profiles'),
+    status: literals(GROUP_SHARE_STATUSES),
+    day: v.number(),
+    createdAt: v.number(),
+    sendAfter: v.number(),
+    claimedAt: v.optional(v.number()),
+    sentAt: v.optional(v.number()),
+    canceledAt: v.optional(v.number()),
+    failedWhy: v.optional(literals(GROUP_SHARE_FAILED_WHYS)),
+    attempts: v.optional(v.number()),
+    groupIds: v.optional(v.array(v.id('skatingGroups'))),
+    replyTo: v.optional(v.string()),
+    // Each report's map PNG; a `_storage` id, kept as a string as every stored file's is here.
+    maps: v.optional(v.array(v.object({ reportId: v.id('reports'), storageId: v.string() }))),
+  })
+    .index('by_post', ['postId'])
+    .index('by_author', ['authorId'])
+    .index('by_author_day', ['authorId', 'day']),
 
   // ── B08-3a: the skating groups and Gli's archive of their mail ────────────────────────────────
 

@@ -68,6 +68,12 @@ const NOT_PHOTO_BLOBS: Record<string, string> = {
   // delete (`deleteKeptImage`, B06-6) — is inventoried by `emailImageTotals.test.ts`.
   'lib/emailImages.ts:letFileGo': 'a support image’s cleaned file',
   'lib/emailImages.ts:sweepImages': 'a support image’s file owed a deletion (a doomed row)',
+  // A shared post's map PNGs (B08-3b): drawn by the send, never a photo; every caller — a failed
+  // share, a claim that no longer stands, the post's erase, the account's — goes through it.
+  'lib/groupShares.ts:deleteShareMapFiles': 'a group share’s map file',
+  'groupShareSend.ts:storeMap': 'a group share’s map file the send stored and couldn’t attach',
+  'lib/groupShares.ts:deleteOrphanMapFiles':
+    'a group share’s map file no share lists (the send’s, refused at its first delete), retried',
 };
 
 /** The honest delete itself (`lib/storageBlobs`), which every blob delete above goes through. */
@@ -195,6 +201,10 @@ const STORAGE_ID_TAKERS: Record<string, string> = {
   'photos.ts:removeBlob':
     'deletes only a fresh upload no photo row names that isn’t a support image’s file',
   'basemap.ts:getServingUrl': 'internal: the operator resolves an uploaded basemap’s URL',
+  'groupShares.ts:attachMaps':
+    'internal, the send’s own just-stored map files: kept on its share while the claim stands, else deleted at once',
+  'groupShares.ts:deleteMapFiles':
+    'internal, only ever scheduled by the send or attachMaps with map files they stored themselves and couldn’t delete',
   'emailImages.ts:attach':
     'internal, the keep run’s own file: refuses one not tagged with the row (notOurs), untouched',
 };

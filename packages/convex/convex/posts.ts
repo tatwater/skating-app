@@ -31,6 +31,7 @@ import { ConvexError, v } from 'convex/values';
 import { internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
 import { internalMutation, mutation, query } from './_generated/server';
+import { startAndSchedule } from './groupShares';
 import { requireContributor, requireProfile } from './lib/auth';
 import {
   bodyInfoFor,
@@ -39,6 +40,7 @@ import {
   servedFeedSeason,
   toPostCard,
 } from './lib/feedCards';
+import { latestShareOf } from './lib/groupShares';
 import { refreshPostSearchText } from './lib/postSync';
 import { createPost, editPostWords, postArgs } from './lib/reportWrite';
 import { authorRemovePost } from './moderation';
@@ -68,8 +70,35 @@ export function legacyPostFor(report: Doc<'reports'>): Omit<Doc<'posts'>, '_id' 
  * `lib/reportWrite.ts` for the path and `reports.create` for the one-Report form of it.
  */
 export const create = mutation({
-  args: postArgs,
-  handler: (ctx, args) => createPost(ctx, args),
+  args: { ...postArgs, shareToGroups: v.optional(v.boolean()) },
+  handler: async (ctx, { shareToGroups, ...args }) => {
+    // A retried create (the same key, a lost ack) is not a second press: the first try alone may
+    // start a share, so a share canceled in between (from another tab, say) never starts again.
+    const retried =
+      args.idempotencyKey !== undefined &&
+      (await ctx.db
+        .query('posts')
+        .withIndex('by_idempotency_key', (q) => q.eq('idempotencyKey', args.idempotencyKey))
+        .unique()) !== null;
+    const created = await createPost(ctx, args);
+    if (shareToGroups !== true) return created;
+    if (retried) {
+      // The first try's outcome, as far as the post still has one: its share, if it still waits.
+      const latest = await latestShareOf(ctx, created.postId);
+      if (latest?.status !== 'waiting') return created;
+      return { ...created, share: { kind: 'started' as const, sendAfter: latest.sendAfter } };
+    }
+    // "Post and share" (B08-3b, D451): the post stands whatever the share's answer; a refusal comes
+    // back with its words for the toast, and the post opens on its share waiting otherwise.
+    const profile = await requireContributor(ctx);
+    const post = await ctx.db.get(created.postId);
+    if (!post) return created;
+    const started = await startAndSchedule(ctx, profile, post, Date.now());
+    if (started.kind === 'started') {
+      return { ...created, share: { kind: 'started' as const, sendAfter: started.sendAfter } };
+    }
+    return { ...created, share: { kind: 'refused' as const, message: started.message } };
+  },
 });
 
 /**
