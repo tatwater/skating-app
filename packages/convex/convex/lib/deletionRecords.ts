@@ -68,8 +68,17 @@ export function stagesWithPage(
   );
 }
 
+/**
+ * The stages whose `kept` counts what a run *changed*, so a re-run never counts it again: `erase`
+ * keeps a conversation held for a legal reason (D458) by stamping it past its account, which moves it
+ * out of the range that read it. Their `kept` sums across a re-drive, as `deleted` does.
+ */
+const KEPT_BY_CHANGE: ReadonlySet<DeletionStage> = new Set<DeletionStage>(['erase']);
+
 /** A stage's entry without its `kept` count (a re-driven chain counts its kept rows again). */
-function withoutKept({ kept: _kept, ...rest }: DeletionStageRecord): DeletionStageRecord {
+function withoutKept(entry: DeletionStageRecord): DeletionStageRecord {
+  if (KEPT_BY_CHANGE.has(entry.stage)) return entry;
+  const { kept: _kept, ...rest } = entry;
   return rest;
 }
 
@@ -89,8 +98,9 @@ async function openRecordOf(
  * A re-driven chain (the finalize tick hands a `deleting` account out again; it re-runs from the
  * lock) finds its open record, and each stage's `kept` starts again from nothing: kept rows stay
  * where they were, so the re-run counts them again, and the record keeps the last run's count rather
- * than the sum (B01-8g-1a). What a run changed — `deleted`, `redacted`, `severed` — a re-run finds
- * already done, so those go on summing.
+ * than the sum (B01-8g-1a). What a run changed — `deleted`, `redacted`, `severed`, and `erase`'s
+ * `kept` (its legal holds, stamped once; {@link KEPT_BY_CHANGE}) — a re-run finds already done, so
+ * those go on summing.
  */
 export async function openDeletionRecord(
   ctx: MutationCtx,
@@ -99,7 +109,7 @@ export async function openDeletionRecord(
 ): Promise<Id<'deletionRecords'>> {
   const open = await openRecordOf(ctx, profile._id);
   if (open !== null) {
-    if (open.stages.some((s) => s.kept !== undefined)) {
+    if (open.stages.some((s) => s.kept !== undefined && !KEPT_BY_CHANGE.has(s.stage))) {
       await ctx.db.patch(open._id, { stages: open.stages.map(withoutKept) });
     }
     return open._id;

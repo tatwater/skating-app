@@ -262,6 +262,39 @@ describe('the account erase leaves a conversation kept for a legal reason as it 
     expect(erase).toMatchObject({ kept: 2 });
   });
 
+  test('a chain re-driven from the lock keeps the count of what it kept: each held one stamped once, counted once', async () => {
+    const w = await world();
+    await w.consent();
+    await w.hold(await w.ticket());
+    await w.hold(await w.emailed());
+    await w.ticket();
+    await w.t.run((ctx) =>
+      ctx.db.patch(w.skater.id, { deletionRequestedAt: Date.now() - 1, email: undefined }),
+    );
+    const page = (stage: 'lock' | 'erase') =>
+      w.t.mutation(internal.accountDeletion.finalizeAccount, {
+        userId: w.skater.id,
+        stage,
+        pageSize: 10,
+      });
+    const erase = async () => {
+      const [rec] = await w.t.run((ctx) => ctx.db.query('deletionRecords').collect());
+      return rec?.stages.find((s) => s.stage === 'erase');
+    };
+    // The first run gets through the erase, then stops; the finalize tick hands the account out
+    // again, and the re-run passes the erase a second time, finding both already stamped.
+    await page('lock');
+    await page('erase');
+    expect(await erase()).toMatchObject({ kept: 2 });
+    await page('lock');
+    expect(await erase()).toMatchObject({ kept: 2 });
+    await page('erase');
+    await w.drain();
+    expect(await erase()).toMatchObject({ kept: 2 });
+    const left = await w.tickets();
+    expect(left.map((r) => r.legalHold)).toEqual(['accountGone', 'accountGone']);
+  });
+
   test('a hundred held at the head, then one to erase: the passes converge, each stamped once', async () => {
     const w = await world();
     const held: Id<'supportTickets'>[] = [];

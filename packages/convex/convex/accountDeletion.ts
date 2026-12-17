@@ -721,10 +721,14 @@ async function lockAccount(ctx: MutationCtx, profile: Doc<'profiles'>): Promise<
  *
  * `supportTickets` are erased rather than anonymized: they're private correspondence between one
  * person and the operator, free text likely to carry a name or an email, and not community record.
- * The `moderationActions` audit trail is a separate table and survives regardless.
+ * The one exception is a conversation an admin keeps for a legal reason (D458): it is left as it is,
+ * stamped as past its account and counted as `kept`. The `moderationActions` audit trail is a
+ * separate table and survives regardless.
  *
  * These are pure deletes, so the table shrinks under the query: re-running `.take(PAGE)` walks forward
- * on its own and needs no cursor. The stage reports "more" whenever a page came back full.
+ * on its own and needs no cursor. The held tickets are the same: the stamp moves each out of the range
+ * that read it, so it is counted once, and a re-driven chain keeps that count (`lib/deletionRecords`).
+ * The stage reports "more" whenever a page came back full.
  */
 async function erasePrivate(
   ctx: MutationCtx,
