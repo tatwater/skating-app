@@ -67,9 +67,15 @@ export const NOT_RUN_HERE =
  * name passes: nothing here gates it.
  */
 export function refuseUnlessHere(job: string): void {
-  if ((PRODUCTION_ONLY_JOBS as readonly string[]).includes(job) && !writesSharedData()) {
-    throw new ConvexError(NOT_RUN_HERE);
-  }
+  if (!jobRunsHere(job)) throw new ConvexError(NOT_RUN_HERE);
+}
+
+/**
+ * **Whether a job runs on this deployment**, for a read that says so (a page's note): a job on both
+ * always does, a production-only one only where the deployment writes shared data. Never logs.
+ */
+export function jobRunsHere(job: string): boolean {
+  return !(PRODUCTION_ONLY_JOBS as readonly string[]).includes(job) || writesSharedData();
 }
 
 /** The line a chain's run closes on when its next batch finds it may not go on here. */

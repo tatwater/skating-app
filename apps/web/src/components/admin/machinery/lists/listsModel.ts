@@ -262,7 +262,8 @@ export function corpusLapStat(
  */
 export function statsOf(
   job: ListsJob,
-  at: Pick<FamilyCronContext, 'cron' | 'month' | 'counted' | 'now' | 'timeZone' | 'failingSince'>,
+  at: Pick<FamilyCronContext, 'cron' | 'month' | 'counted' | 'now' | 'timeZone' | 'failingSince'> &
+    Partial<Pick<FamilyCronContext, 'verdict'>>,
   reads: ListsReads,
 ): Stat[] {
   const { now, timeZone: tz } = at;
@@ -405,7 +406,7 @@ export function statsOf(
         label: L.STAT_LAP,
         value: lap ?? L.NO_ROWS_YET,
         ...(lap !== null ? { unit: L.A_LAP } : { tone: 'dim' as const }),
-        sub: L.libraryLapSub(fig(head.library.bodies)),
+        sub: L.libraryLapSub(head.library.bodies, at.verdict?.word !== 'notRunHere'),
       });
       break;
     }
@@ -457,7 +458,8 @@ const FOUND_JOBS = {
  */
 export function headStatsOf(
   head: ListsHeadRead | undefined,
-  crons: readonly Pick<FamilyCronState, 'job' | 'month' | 'counted'>[],
+  crons: readonly (Pick<FamilyCronState, 'job' | 'month' | 'counted'> &
+    Partial<Pick<FamilyCronState, 'verdict'>>)[],
   now: number,
   timeZone?: string,
 ): Stat[] {
@@ -496,7 +498,10 @@ export function headStatsOf(
       label: L.HEAD_DRIFT,
       value: lap ?? L.NO_ROWS_YET,
       ...(lap !== null ? { unit: L.A_LAP } : { tone: 'dim' as const }),
-      sub: L.libraryLapSub(fig(head.library.bodies)),
+      sub: L.libraryLapSub(
+        head.library.bodies,
+        crons.find((c) => c.job === 'repair bodies library drift')?.verdict?.word !== 'notRunHere',
+      ),
     });
   }
   const found = Object.entries(FOUND_JOBS).map(([k, job]) => {

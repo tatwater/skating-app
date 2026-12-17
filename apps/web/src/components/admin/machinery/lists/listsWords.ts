@@ -6,7 +6,7 @@
  * body named here is a place, never a person.
  */
 
-import type { ListsJob } from '@skating/core';
+import { driftLapDays, type ListsJob } from '@skating/core';
 
 import { plural } from '@/lib/ages';
 
@@ -37,7 +37,16 @@ export const bodiesUnit = (n: number, capped = false) => (n === 1 && !capped ? B
 export const DRAINS_TEN = 'Drains 10 a minute';
 export const KEEP_LAST_FACTS = 'Their rows keep their last facts';
 export const A_LAP = 'a lap';
-export const libraryLapSub = (bodies: string) => `${bodies} bodies · a lap every 7 days`;
+/**
+ * The library drift's sub-line: its lap, from the library's size (it holds a week to 50,400 bodies,
+ * then stretches), or plainly that it doesn't run here (B07 §2.3).
+ */
+export const libraryLapSub = (bodies: number, runsHere = true) => {
+  const count = `${bodies.toLocaleString('en-US')} bodies`;
+  if (!runsHere) return `${count} · the repair doesn’t run on this deployment`;
+  const days = Math.max(1, Math.round(driftLapDays(bodies)));
+  return `${count} · ${days === 7 ? 'a lap about once a week' : `a lap about every ${days} days`}`;
+};
 export const NO_ROWS_YET = 'No rows yet';
 export const ROWS = 'rows';
 export const ROW = 'row';

@@ -80,10 +80,16 @@ export const ENRICHMENT_LOOK: RowLook = {
 export type HeadModel =
   /** No answer yet (loading, or a failed read: the toast says so). */
   | { state: 'unread' }
-  /** No counts at all yet. */
-  | { state: 'notCounted'; waiting: number | null }
+  /** No counts at all yet. `driftRunsHere`: whether the repair that fills them runs here (B07 §2.3). */
+  | { state: 'notCounted'; waiting: number | null; driftRunsHere: boolean }
   /** The counts are filling: their figures are held back until every listed body is counted. */
-  | { state: 'counting'; counted: number; listed: number; waiting: number | null }
+  | {
+      state: 'counting';
+      counted: number;
+      listed: number;
+      waiting: number | null;
+      driftRunsHere: boolean;
+    }
   | {
       state: 'whole';
       listed: number;
@@ -105,7 +111,9 @@ export type HeadModel =
 export function headModel(head: EnrichmentHeadView | undefined): HeadModel {
   if (head === undefined) return { state: 'unread' };
   const { listed, counted, waiting } = head;
-  if (listed === null) return { state: 'notCounted', waiting };
+  // An older server's answer doesn't say: the repair ran everywhere before B07.
+  const driftRunsHere = head.driftRunsHere !== false;
+  if (listed === null) return { state: 'notCounted', waiting, driftRunsHere };
   const c = counted ?? 0;
   // Nothing counted is never whole, even against an empty library (fast-check's listed 0, counted null).
   if (
@@ -116,7 +124,7 @@ export function headModel(head: EnrichmentHeadView | undefined): HeadModel {
     head.depth === null ||
     head.contours === null
   ) {
-    return { state: 'counting', counted: Math.min(c, listed), listed, waiting };
+    return { state: 'counting', counted: Math.min(c, listed), listed, waiting, driftRunsHere };
   }
   const sources =
     head.depthBySource === null

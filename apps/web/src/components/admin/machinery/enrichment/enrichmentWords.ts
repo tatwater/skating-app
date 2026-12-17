@@ -1,4 +1,10 @@
-import type { DepthSource, EnrichmentPipeline, EnrichmentRerun } from '@skating/core';
+import {
+  type DepthSource,
+  DRIFT_LAP_DAYS,
+  driftLapDays,
+  type EnrichmentPipeline,
+  type EnrichmentRerun,
+} from '@skating/core';
 
 import { plural } from '@/lib/ages';
 
@@ -44,13 +50,32 @@ export const WAITING_LINK = 'See them in Bodies →';
 /** A figure held back while the counts fill: never a partial count drawn as the corpus's. */
 export const COUNTING_VALUE = '—';
 export const COUNTING_SUB = 'Counting';
-/** The note under the head while the counts fill (about a week after the deploy: the drift lap). */
-export const countingNote = (counted: number, listed: number) =>
-  `Counting · ${n(counted)} of ${n(listed)} bodies so far. The figures appear once every body is counted, in about a week.`;
+/** A lap of the library's drift repair, in words: *about a week*, *about 8 days*. */
+const aboutDays = (days: number) => {
+  const whole = Math.max(1, Math.round(days));
+  return whole === 7 ? 'about a week' : `about ${plural(whole, 'day', 'days')}`;
+};
+/** Where the drift repair doesn't run (B07 §2.3): no promise the counts will fill. */
+const NOT_HERE_TAIL =
+  'The repair that reads every body again doesn’t run on this deployment, so the rest only fill in as bodies are refreshed for other reasons.';
+/**
+ * The note under the head while the counts fill. They fill as the library's drift repair reads every
+ * body again, so where it runs they're whole within one of its laps (its length from the library's
+ * size); where it doesn't, the note says so and promises nothing.
+ */
+export const countingNote = (counted: number, listed: number, driftRunsHere = true) =>
+  `Counting · ${n(counted)} of ${n(listed)} bodies so far. ${
+    driftRunsHere
+      ? `The figures appear once every body is counted, within ${aboutDays(driftLapDays(listed))}.`
+      : NOT_HERE_TAIL
+  }`;
 /** No counts at all yet (nothing read, or the counts' first fill hasn't begun). */
 export const NOT_COUNTED_SUB = 'Not counted yet';
-export const NOT_COUNTED_NOTE =
-  'Nothing is counted yet. The figures fill in over about a week as every body is read again.';
+/** No count yet, so no size to time a lap by: the repair's own target lap. */
+export const notCountedNote = (driftRunsHere = true) =>
+  driftRunsHere
+    ? `Nothing is counted yet. The figures fill in over ${aboutDays(DRIFT_LAP_DAYS)} as every body is read again.`
+    : `Nothing is counted yet. ${NOT_HERE_TAIL}`;
 export const HEAD_FAILED = 'The coverage counts didn’t load';
 
 // ── The topics (the list's chip, the run's kicker) ──────────────────────────────────────────

@@ -121,6 +121,27 @@ describe('the spec', () => {
     );
   });
 
+  it('the library lap: timed by the library’s size, or said not to run here (B07 §2.3)', () => {
+    const DRIFT = 'repair bodies library drift' as const;
+    const at = stateOf(DRIFT);
+    const reads = { ...READS, head: HEAD_QUIET };
+    const bodies = HEAD_QUIET.library.bodies;
+    expect(statOf(statsOf(DRIFT, at, reads), 'lap').sub).toBe(L.libraryLapSub(bodies));
+    const notHere = { ...at, verdict: healthVerdict('notRunHere') };
+    expect(statOf(statsOf(DRIFT, notHere, reads), 'lap').sub).toBe(L.libraryLapSub(bodies, false));
+    // The head reads the same from its crons.
+    const crons = [{ job: DRIFT, month: at.month, counted: true, verdict: notHere.verdict }];
+    expect(statOf(headStatsOf(HEAD_QUIET, crons, NOW, ZONE), 'drift').sub).toBe(
+      L.libraryLapSub(bodies, false),
+    );
+    expect(L.libraryLapSub(24_961)).toBe('24,961 bodies · a lap about once a week');
+    // Past 50,400 bodies the batch is capped and the lap stretches; the words follow it.
+    expect(L.libraryLapSub(60_000)).toBe('60,000 bodies · a lap about every 8 days');
+    expect(L.libraryLapSub(24_961, false)).toBe(
+      '24,961 bodies · the repair doesn’t run on this deployment',
+    );
+  });
+
   it('a drift repair this deployment doesn’t run promises no schedule (B07 §2.3)', () => {
     const at = stateOf('repair bodies library drift');
     const notHere = { ...at, verdict: healthVerdict('notRunHere') };

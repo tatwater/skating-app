@@ -19,7 +19,7 @@ import * as W from './enrichmentWords';
  * - **Waiting**: the active bodies still awaiting elevation, wind or depth, with a link to the Bodies
  *   library with *Awaiting enrichment* applied.
  *
- * **While the counts fill** (about a week after the deploy, the drift repair's lap) the four coverage figures are held
+ * **While the counts fill** (within one of the drift repair's laps, where it runs) the four coverage figures are held
  * back, never drawn from a partial count, and a note says *Counting · N of M bodies so far*. Every
  * figure is a body with a record *on file*, never a word about the water (D3).
  */
@@ -103,12 +103,12 @@ export function EnrichmentHead({
       </StatGrid>
       {head.state === 'counting' && (
         <Note data-slot="enrichment-counting" className="mx-gutter mb-(--space-3)">
-          {W.countingNote(head.counted, head.listed)}
+          {W.countingNote(head.counted, head.listed, head.driftRunsHere)}
         </Note>
       )}
       {head.state === 'notCounted' && (
         <Note data-slot="enrichment-not-counted" className="mx-gutter mb-(--space-3)">
-          {W.NOT_COUNTED_NOTE}
+          {W.notCountedNote(head.driftRunsHere)}
         </Note>
       )}
     </header>
