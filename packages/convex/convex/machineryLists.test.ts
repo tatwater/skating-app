@@ -13,6 +13,7 @@ import {
   LISTS_COUNTS,
   LISTS_JOBS,
   MACHINERY_READ_SLACK_MS,
+  SCOPE_ALL,
 } from '@skating/core';
 import { convexTest } from 'convex-test';
 import fc from 'fast-check';
@@ -463,6 +464,41 @@ describe('parked', () => {
     const [row] = (await as.query(api.machineryLists.parked, { now: T0 })).rows;
     expect(row).toMatchObject({ rowsFrom: T0 - 20 * DAY, rowsBefore: true });
   });
+
+  test('library rows near a MiB each: the list stops before one the budget can’t hold, each listed named', async () => {
+    const t = harness();
+    // A library row's aliases are uncapped: 20 near a MiB, past the 16 MiB a query reads.
+    const aliases = Array.from({ length: 11 }, (_, i) => `${i}`.padEnd(80 * 1024, 'x'));
+    const ids: Id<'waterBodies'>[] = [];
+    for (let i = 0; i < PARKED_LISTED; i++) {
+      const id = await seedBody(t, `Heavy ${i}`);
+      await t.mutation(internal.bodyLibrary.refreshOne, { waterBodyId: id, now: T0 - DAY });
+      await t.run(async (ctx) => {
+        const row = await ctx.db
+          .query('bodyLibraryRows')
+          .withIndex('by_body', (q) => q.eq('waterBodyId', id).eq('scope', SCOPE_ALL))
+          .first();
+        if (row !== null) await ctx.db.patch(row._id, { aliases });
+      });
+      ids.push(id);
+    }
+    await queue(
+      t,
+      ids.map((id, i) => ({
+        waterBodyId: id,
+        queuedAt: T0 - DAY,
+        attempts: MAX_REFRESH_ATTEMPTS,
+        parkedAt: T0 - DAY + i,
+      })),
+    );
+    const as = await admin(t);
+    const out = await as.query(api.machineryLists.parked, { now: T0 });
+    // The count is the queue's own, exact; the list is shorter, and never says *Not listed yet*.
+    expect(out.count).toEqual({ count: PARKED_LISTED, capped: false });
+    expect(out.rows.length).toBeGreaterThanOrEqual(1);
+    expect(out.rows.length).toBeLessThan(PARKED_LISTED);
+    expect(out.rows.every((r) => r.name?.startsWith('Heavy '))).toBe(true);
+  }, 60_000);
 
   test(`lists at most ${PARKED_LISTED}, and says there are more`, async () => {
     const t = harness();

@@ -17,11 +17,26 @@
  * count needs the mirror widened with the clock (an open question for the founder), so the page draws
  * none rather than one that undercounts.
  *
- * **The bounds.** Each range is a capped `take` (one past the cap says *N+*). The kinds whose rows are
- * small (a comment, a flag, an access alert) are counted to {@link PRIVACY_COUNT_CAP}; the four whose
- * rows can be large (a Report, a Post, a hazard, a request) to {@link PRIVACY_HEAVY_CAP}, as
- * Retention's waiting read counts profiles. The queue's rows hold at most a chunk of photo ids each.
- * Both reads take Machinery's ten-minute clock (core's `callerNow`) and are paced on the web.
+ * **The bounds.** Each range is counted to a cap and one past it (*N+*). The kinds whose rows are small
+ * (a comment, a flag, an access alert) are counted to {@link PRIVACY_COUNT_CAP}; the four whose rows
+ * can be large (a Report, a Post, a hazard, a request) to {@link PRIVACY_HEAVY_CAP}. A row count is not
+ * a byte bound, though: a withdrawn request keeps its catalog polygon, and 26 of them near a MiB each
+ * would pass the 16 MiB a query may read on their own. So `head` reads every range as a
+ * `lib/readBudget` {@link RangeWalk} against one budget for the whole query
+ * ({@link CHARGED_QUERY_BUDGET}: 11 MiB, the caller's profile already read), each chunk's worst case
+ * reserved before it is read and its rows then charged what they weigh, and in an order no kind can
+ * starve another by:
+ *
+ * 1. **every range's first row** — which the plan has room for even at the document limit each
+ *    ({@link PRIVACY_FIRST_ROWS_WORST}, ~10 MiB): so no range ever reads as empty for want of budget,
+ *    and each kind's next due is always its own;
+ * 2. **the small-rowed ranges to their caps**, the consent purge's and the terms readings' with them;
+ * 3. **the large-rowed ranges a row at a time in turn** (`inTurn`), with what is left.
+ *
+ * A range the budget stopped is capped, a floor (*N+*, with N at least its first row), as a range past
+ * its cap is; the page draws both alike. The worst the query reads is the budget and the caller's
+ * profile, 12 MiB. The queue's rows hold at most a chunk of photo ids each. Both reads take
+ * Machinery's ten-minute clock (core's `callerNow`) and are paced on the web.
  */
 
 import { callerNow, MACHINERY_READ_AHEAD_MS, MACHINERY_READ_SLACK_MS } from '@skating/core';
@@ -32,6 +47,14 @@ import { READING_TTL_MS } from './consent';
 import { MAX_ATTEMPTS } from './lib/attempts';
 import { requireCapability } from './lib/auth';
 import { ERASABLE, type Erasable } from './lib/eraseClock';
+import {
+  CHARGED_QUERY_BUDGET,
+  inTurn,
+  RangeWalk,
+  ReadBudget,
+  ROW_MAX,
+  readAfterTie,
+} from './lib/readBudget';
 
 /** Rows a range of a small-rowed kind counts at most, plus one to say *100+*. */
 export const PRIVACY_COUNT_CAP = 100;
@@ -125,31 +148,53 @@ export function sumCapped(counts: readonly CappedCount[]): CappedCount {
   };
 }
 
-/** One kind's clock ranges. Typed as one table: every erasable table has the same `by_erase_at`. */
-async function kindOf(
-  ctx: QueryCtx,
-  kind: Erasable,
-  cap: number,
-  now: number,
-): Promise<PrivacyKindView> {
+/**
+ * What `head`'s first rows weigh at worst: each kind's two ranges, the consent purge's range and its
+ * first purge, the terms readings' range. Under {@link CHARGED_QUERY_BUDGET}, so the first pass never
+ * throws (a test holds it).
+ */
+export const PRIVACY_FIRST_ROWS_WORST =
+  PRIVACY_KINDS.reduce((sum, { kind }) => sum + 2 * ROW_MAX[kind], 0) +
+  2 * ROW_MAX.consentRecord +
+  ROW_MAX.termsReading;
+
+/** An erasable row, typed as one table: every erasable table has the same `by_erase_at`. */
+type Clocked = Doc<'reports'>;
+/** A row's clock, set on every row in either range. */
+const clockOf = (row: Clocked): number => row.eraseAt ?? 0;
+
+/** One kind's two clock ranges, as walks: waiting (after now), then due. */
+function kindWalks(ctx: QueryCtx, kind: Erasable, cap: number, now: number) {
   const table = ERASABLE[kind] as 'reports';
+  const byClock = () => ctx.db.query(table);
+  // The tie on one clock, created after the last row: one withdrawal stamps its items alike.
+  const tied = (last: Clocked) =>
+    byClock().withIndex('by_erase_at', (q) =>
+      q.eq('eraseAt', last.eraseAt).gt('_creationTime', last._creationTime),
+    );
   // Not yet due: after now. `eraseAt` is optional, but a range above a number never holds the
   // missing value (it sorts first).
-  const waiting = await ctx.db
-    .query(table)
-    .withIndex('by_erase_at', (q) => q.gt('eraseAt', now))
-    .take(cap + 1);
+  const waiting = new RangeWalk<Clocked>(kind, cap + 1, (last, n) =>
+    readAfterTie(
+      n,
+      last,
+      () => byClock().withIndex('by_erase_at', (q) => q.gt('eraseAt', now)),
+      tied,
+      (l) => byClock().withIndex('by_erase_at', (q) => q.gt('eraseAt', clockOf(l))),
+    ),
+  );
   // Due: the sweep's own range, bounded below (the index is not sparse).
-  const due = await ctx.db
-    .query(table)
-    .withIndex('by_erase_at', (q) => q.gt('eraseAt', 0).lte('eraseAt', now))
-    .take(cap + 1);
-  return {
-    kind,
-    waiting: cappedOf(waiting.length, cap),
-    due: cappedOf(due.length, cap),
-    nextDueAt: waiting[0]?.eraseAt ?? null,
-  };
+  const due = new RangeWalk<Clocked>(kind, cap + 1, (last, n) =>
+    readAfterTie(
+      n,
+      last,
+      () => byClock().withIndex('by_erase_at', (q) => q.gt('eraseAt', 0).lte('eraseAt', now)),
+      tied,
+      (l) =>
+        byClock().withIndex('by_erase_at', (q) => q.gt('eraseAt', clockOf(l)).lte('eraseAt', now)),
+    ),
+  );
+  return { waiting, due };
 }
 
 export const head = query({
@@ -157,22 +202,86 @@ export const head = query({
   handler: async (ctx, args): Promise<PrivacyHeadView> => {
     await requireCapability(ctx, 'machinery.read');
     const now = nowOf(args.now);
-    const kinds: PrivacyKindView[] = [];
-    for (const { kind, cap } of PRIVACY_KINDS) kinds.push(await kindOf(ctx, kind, cap, now));
-    const dues = kinds.flatMap((k) => (k.nextDueAt === null ? [] : [k.nextDueAt]));
+    const budget = new ReadBudget(CHARGED_QUERY_BUDGET);
+    const walked = PRIVACY_KINDS.map(({ kind, cap }) => ({
+      kind,
+      cap,
+      ...kindWalks(ctx, kind, cap, now),
+    }));
+    const consent = () => ctx.db.query('consentRecords');
+    const purgeTied = (last: Doc<'consentRecords'>) =>
+      consent().withIndex('by_purge', (q) =>
+        q.eq('purgeAt', last.purgeAt).gt('_creationTime', last._creationTime),
+      );
     // The purge's own range: `purgeAt >= 1`, never the live records' missing value.
-    const purges = await ctx.db
-      .query('consentRecords')
-      .withIndex('by_purge', (q) => q.gte('purgeAt', 1).lte('purgeAt', now))
-      .take(PRIVACY_COUNT_CAP + 1);
-    const firstPurge = await ctx.db
-      .query('consentRecords')
-      .withIndex('by_purge', (q) => q.gte('purgeAt', 1))
-      .first();
-    const readings = await ctx.db
-      .query('termsReadings')
-      .withIndex('by_opened', (q) => q.lt('openedAt', now - READING_TTL_MS))
-      .take(PRIVACY_COUNT_CAP + 1);
+    const purges = new RangeWalk<Doc<'consentRecords'>>(
+      'consentRecord',
+      PRIVACY_COUNT_CAP + 1,
+      (last, n) =>
+        readAfterTie(
+          n,
+          last,
+          () => consent().withIndex('by_purge', (q) => q.gte('purgeAt', 1).lte('purgeAt', now)),
+          purgeTied,
+          (l) =>
+            consent().withIndex('by_purge', (q) =>
+              q.gt('purgeAt', l.purgeAt ?? 0).lte('purgeAt', now),
+            ),
+        ),
+    );
+    // The first purge, due or not: the due range's first row, or with none due the first after now.
+    const later = new RangeWalk<Doc<'consentRecords'>>('consentRecord', 1, (_last, n) =>
+      consent()
+        .withIndex('by_purge', (q) => q.gt('purgeAt', now))
+        .take(n),
+    );
+    const cutoff = now - READING_TTL_MS;
+    const terms = () => ctx.db.query('termsReadings');
+    const readings = new RangeWalk<Doc<'termsReadings'>>(
+      'termsReading',
+      PRIVACY_COUNT_CAP + 1,
+      (last, n) =>
+        readAfterTie(
+          n,
+          last,
+          () => terms().withIndex('by_opened', (q) => q.lt('openedAt', cutoff)),
+          (l) =>
+            terms().withIndex('by_opened', (q) =>
+              q.eq('openedAt', l.openedAt).gt('_creationTime', l._creationTime),
+            ),
+          (l) =>
+            terms().withIndex('by_opened', (q) =>
+              q.gt('openedAt', l.openedAt).lt('openedAt', cutoff),
+            ),
+        ),
+    );
+    const heavy = walked.filter((k) => k.cap === PRIVACY_HEAVY_CAP);
+    const small = [
+      ...walked.filter((k) => k.cap !== PRIVACY_HEAVY_CAP).flatMap((k) => [k.waiting, k.due]),
+      purges,
+      readings,
+    ];
+    // 1. Every range's first row, which the plan holds room for (`PRIVACY_FIRST_ROWS_WORST`).
+    for (const walk of small) await walk.first(budget);
+    if (purges.rows.length === 0) await later.first(budget);
+    for (const k of heavy) {
+      await k.waiting.first(budget);
+      await k.due.first(budget);
+    }
+    // 2. The small-rowed ranges to their caps; 3. the large-rowed ones a row at a time in turn.
+    for (const walk of small) await walk.drain(budget);
+    await inTurn(
+      budget,
+      heavy.flatMap((k) => [k.waiting, k.due]),
+    );
+    const kinds: PrivacyKindView[] = walked.map(({ kind, cap, waiting, due }) => ({
+      kind,
+      waiting: waiting.counted(cap),
+      due: due.counted(cap),
+      nextDueAt: waiting.rows[0]?.eraseAt ?? null,
+    }));
+    const dues = kinds.flatMap((k) => (k.nextDueAt === null ? [] : [k.nextDueAt]));
+    const firstPurge = purges.rows[0] ?? later.rows[0] ?? null;
     return {
       answeredAt: now,
       kinds,
@@ -180,9 +289,9 @@ export const head = query({
       due: sumCapped(kinds.map((k) => k.due)),
       firstDueAt: dues.length === 0 ? null : Math.min(...dues),
       consent: {
-        due: cappedOf(purges.length, PRIVACY_COUNT_CAP),
+        due: purges.counted(PRIVACY_COUNT_CAP),
         firstPurgeAt: firstPurge?.purgeAt ?? null,
-        readingsDue: cappedOf(readings.length, PRIVACY_COUNT_CAP),
+        readingsDue: readings.counted(PRIVACY_COUNT_CAP),
       },
     };
   },

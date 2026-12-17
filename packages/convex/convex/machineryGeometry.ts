@@ -22,12 +22,17 @@
  *   them would be one hot row every corpus-load mutation and the compute's six concurrent stores
  *   contend on, and a writer it missed would leave it wrong for good, with nothing to bring it back. A
  *   capped read of the index is right by construction: about 200 rows, small while a load is fresh
- *   (a new body's row holds only its mark), at most a few megabytes, every ten minutes while the page
- *   is open.
+ *   (a new body's row holds only its mark), every ten minutes while the page is open. A row count is
+ *   not a byte bound, though — a computed row holds its neighbors' rings, uncapped in count — so both
+ *   facts reads are `lib/readBudget` {@link RangeWalk}s against one budget for the query
+ *   ({@link CHARGED_QUERY_BUDGET}), each row charged what it weighs: each range's first row first
+ *   (room for both at the document limit), then *Due* to its cap, then the parked facts. A range the
+ *   budget stopped is capped (*N+*), as one past its cap is.
  * - **`parked({ now })`** — the parked bodies, oldest parked first, to {@link GEOMETRY_PARKED_LISTED}:
  *   each mirror row's tries, class, clocks, and the body's name and states from its body-wide library
- *   row (`bodyLibraryRows.by_body`, small) — bodies aren't personal, so they are named. Mounted only
- *   with the *Parked* section.
+ *   row (`bodyLibraryRows.by_body`; its names and aliases are uncapped, so each is read as it weighs
+ *   against the query's budget, and the list stops, saying *more*, before one the budget can't hold)
+ *   — bodies aren't personal, so they are named. Mounted only with the *Parked* section.
  *
  * Both answer on the caller's clock (core's `callerNow` with Machinery's slack), so a paced read
  * re-runs only when the caller asks again.
@@ -42,12 +47,13 @@ import {
   TOTAL_KEY,
 } from '@skating/core';
 import { v } from 'convex/values';
-import type { Id } from './_generated/dataModel';
+import type { Doc, Id } from './_generated/dataModel';
 import { type QueryCtx, query } from './_generated/server';
 import { DRIFT_BATCH, MISSING_PAGE } from './bodyGeo';
 import { requireCapability } from './lib/auth';
 import { readCount } from './lib/bodyLibrary';
 import { driftLapOf, missingWalkOf, walkRowOf } from './lib/geometryWalks';
+import { CHARGED_QUERY_BUDGET, RangeWalk, ReadBudget, readAfterTie } from './lib/readBudget';
 
 /** Due rows the overview reads at most, plus one to say *200+*. */
 export const GEOMETRY_DUE_CAP = 200;
@@ -151,23 +157,63 @@ export const overview = query({
   handler: async (ctx, args): Promise<GeometryOverview> => {
     await requireCapability(ctx, 'machinery.read');
     const now = nowOf(args.now);
+    const budget = new ReadBudget(CHARGED_QUERY_BUDGET);
+    const facts = () => ctx.db.query('bodyGeoFacts');
     // Stale and not parked: `parkedAt` absent sorts first under `eq(undefined)`, and `gt(0)` keeps
     // every row without a mark out of the range (an index on an optional field isn't sparse).
-    const due = await ctx.db
-      .query('bodyGeoFacts')
-      .withIndex('by_parked_stale', (q) => q.eq('parkedAt', undefined).gt('staleAt', 0))
-      .take(GEOMETRY_DUE_CAP + 1);
-    const seen = due.slice(0, GEOMETRY_DUE_CAP);
+    const due = new RangeWalk<Doc<'bodyGeoFacts'>>(
+      'bodyGeoFacts',
+      GEOMETRY_DUE_CAP + 1,
+      (last, n) =>
+        readAfterTie(
+          n,
+          last,
+          () =>
+            facts().withIndex('by_parked_stale', (q) =>
+              q.eq('parkedAt', undefined).gt('staleAt', 0),
+            ),
+          (l) =>
+            facts().withIndex('by_parked_stale', (q) =>
+              q
+                .eq('parkedAt', undefined)
+                .eq('staleAt', l.staleAt)
+                .gt('_creationTime', l._creationTime),
+            ),
+          (l) =>
+            facts().withIndex('by_parked_stale', (q) =>
+              q.eq('parkedAt', undefined).gt('staleAt', l.staleAt ?? 0),
+            ),
+        ),
+    );
     // A body parked before it was ever computed is not computed either: its facts row leaves the due
     // range when it parks. Parked rows are few and Health's cap bounds the read (a computed one can
     // hold its rings), so past it the count is a floor.
-    const parkedFacts = await ctx.db
-      .query('bodyGeoFacts')
-      .withIndex('by_parked', (q) => q.gt('parkedAt', 0))
-      .take(GEOMETRY_PARKED_CAP + 1);
-    const never = [...seen, ...parkedFacts.slice(0, GEOMETRY_PARKED_CAP)].filter(
-      (r) => r.computedAt === undefined,
-    ).length;
+    const parkedFacts = new RangeWalk<Doc<'bodyGeoFacts'>>(
+      'bodyGeoFacts',
+      GEOMETRY_PARKED_CAP + 1,
+      (last, n) =>
+        readAfterTie(
+          n,
+          last,
+          () => facts().withIndex('by_parked', (q) => q.gt('parkedAt', 0)),
+          (l) =>
+            facts().withIndex('by_parked', (q) =>
+              q.eq('parkedAt', l.parkedAt).gt('_creationTime', l._creationTime),
+            ),
+          (l) => facts().withIndex('by_parked', (q) => q.gt('parkedAt', l.parkedAt ?? 0)),
+        ),
+    );
+    // Each range's first row (room for both at the document limit), then each as far as it goes.
+    await due.first(budget);
+    await parkedFacts.first(budget);
+    await due.drain(budget);
+    await parkedFacts.drain(budget);
+    const dueCount = due.counted(GEOMETRY_DUE_CAP);
+    const parkedCount = parkedFacts.counted(GEOMETRY_PARKED_CAP);
+    const never = [
+      ...due.rows.slice(0, GEOMETRY_DUE_CAP),
+      ...parkedFacts.rows.slice(0, GEOMETRY_PARKED_CAP),
+    ].filter((r) => r.computedAt === undefined).length;
     const parked = await ctx.db
       .query('jobFailures')
       .withIndex('by_job_parked', (q) => q.eq('job', 'bodyGeo').gt('parkedAt', 0))
@@ -176,11 +222,8 @@ export const overview = query({
     const walk = missingWalkOf(await walkRowOf(ctx, 'missing'));
     return {
       answeredAt: now,
-      due: cappedOf(due.length, GEOMETRY_DUE_CAP),
-      notComputed: {
-        n: never,
-        capped: due.length > GEOMETRY_DUE_CAP || parkedFacts.length > GEOMETRY_PARKED_CAP,
-      },
+      due: dueCount,
+      notComputed: { n: never, capped: dueCount.capped || parkedCount.capped },
       libraryBodies: await readCount(ctx, ALL_LANE, SCOPE_ALL, TOTAL_KEY),
       parked: cappedOf(parked.length, GEOMETRY_PARKED_CAP),
       drift: {
@@ -228,15 +271,24 @@ export const parked = query({
       .withIndex('by_job_parked', (q) => q.eq('job', 'bodyGeo').gt('parkedAt', 0))
       .take(GEOMETRY_PARKED_LISTED + 1);
     const listed = rows.slice(0, GEOMETRY_PARKED_LISTED);
+    const budget = new ReadBudget(CHARGED_QUERY_BUDGET);
     const bodies: GeometryParkedBody[] = [];
+    let stopped = false;
     for (const row of listed) {
       const waterBodyId = ctx.db.normalizeId('waterBodies', row.key);
       // A key that isn't a body id can't be one of the computation's (its key is the body's id).
       if (waterBodyId === null) continue;
-      const library = await ctx.db
-        .query('bodyLibraryRows')
-        .withIndex('by_body', (q) => q.eq('waterBodyId', waterBodyId).eq('scope', SCOPE_ALL))
-        .first();
+      // Read as it weighs; the list stops before a row the budget can't hold (and says there's more).
+      const library = await budget.measured('bodyLibraryRow', () =>
+        ctx.db
+          .query('bodyLibraryRows')
+          .withIndex('by_body', (q) => q.eq('waterBodyId', waterBodyId).eq('scope', SCOPE_ALL))
+          .first(),
+      );
+      if (library === undefined) {
+        stopped = true;
+        break;
+      }
       bodies.push({
         waterBodyId,
         name: library?.name ?? null,
@@ -248,6 +300,6 @@ export const parked = query({
         retriedAt: row.retriedAt ?? null,
       });
     }
-    return { answeredAt: now, bodies, more: rows.length > GEOMETRY_PARKED_LISTED };
+    return { answeredAt: now, bodies, more: stopped || rows.length > GEOMETRY_PARKED_LISTED };
   },
 });

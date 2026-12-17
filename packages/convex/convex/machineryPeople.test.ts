@@ -324,6 +324,38 @@ describe('resets', () => {
     expect(crowded.count.n).toBe(0);
   });
 
+  test('history rows near a MiB each: the scan stops within its budget and says the count is a floor', async () => {
+    const t = harness();
+    const admin = await staff(t, 'admin');
+    const id = await seed(t, 'heavy', { displayName: 'Heavy Person' });
+    // An audit row's metadata is uncapped: 20 near a MiB, past the 16 MiB a query reads, some tied.
+    const blob = 'x'.repeat(900 * 1024);
+    for (let batch = 0; batch < 20; batch += 5) {
+      await t.run(async (ctx) => {
+        for (let i = batch; i < batch + 5; i++) {
+          await ctx.db.insert('moderationActions', {
+            action: 'unban',
+            targetType: 'user',
+            targetId: id,
+            reason: 'The suspension ran its course',
+            metadata: { lapsed: true, prev: {}, blob },
+            createdAt: T0 - DAY - Math.floor(i / 2),
+          });
+        }
+      });
+    }
+    const out = await admin.query(api.machineryPeople.resets, {});
+    expect(out.scanCapped).toBe(true);
+    expect(out.count.n).toBeGreaterThanOrEqual(1);
+    expect(out.count.n).toBeLessThan(20);
+    // Newest first, each read once across the ties, each named.
+    expect(new Set(out.people.map((p) => p.key)).size).toBe(out.people.length);
+    expect(out.people.map((p) => p.resetAt)).toEqual(
+      [...out.people.map((p) => p.resetAt)].sort((x, y) => y - x),
+    );
+    expect(out.people.every((p) => p.name === 'Heavy Person')).toBe(true);
+  }, 60_000);
+
   test('a history row is the sweep’s reset only as the sweep writes it', () => {
     const base = {
       action: 'unban' as const,

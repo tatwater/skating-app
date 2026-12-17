@@ -1,8 +1,11 @@
 /**
  * **Machinery › People's own reads** (B01-8i, board 6.13), beside the family scaffold's
- * (`machineryFamily.ts`) and Health's one summary. Every read is small rows: People's light rows
- * (`peopleRows`), the `jobFailures` mirrors, a capped page of person audit rows, one run row — never a
- * profile (a profile can weigh a whole document, its cached drive-time polygons).
+ * (`machineryFamily.ts`) and Health's one summary. Every read is small rows — People's light rows
+ * (`peopleRows`), the `jobFailures` mirrors, one run row, never a profile (a profile can weigh a whole
+ * document, its cached drive-time polygons) — but the person audit rows: an audit row's reason and
+ * metadata are uncapped, so *Reset this week* reads them as a `lib/readBudget` {@link RangeWalk}
+ * against one budget for the query, each charged what it weighs, and a scan the budget stopped is a
+ * floor, as one past its cap is.
  *
  * - **`facts({ now })`** — the head's and the details' counts: who is suspended now and whose ends
  *   next (`peopleRows.by_suspended_until`, ≤ 51), whose suspension has run its course but whose stored
@@ -37,6 +40,13 @@ import { MAX_ATTEMPTS } from './lib/attempts';
 import { hasCapability, requireCapability } from './lib/auth';
 import { CLERK_UNFINISHED_KEY as RUN_KEY } from './lib/cronJobState';
 import { OPEN_ENDED } from './lib/peopleRows';
+import {
+  CHARGED_QUERY_BUDGET,
+  RangeWalk,
+  ReadBudget,
+  ROW_MAX,
+  readAfterTie,
+} from './lib/readBudget';
 
 const DAY = 86_400_000;
 
@@ -260,14 +270,45 @@ export const resets = query({
     const viewer = await requireCapability(ctx, 'machinery.read');
     const seesPeople = hasCapability(viewer, 'people.read');
     const now = nowOf(args.now);
-    const rows = await ctx.db
-      .query('moderationActions')
-      .withIndex('by_target_type_time', (q) =>
-        q.eq('targetType', 'user').gt('createdAt', now - PEOPLE_RESETS_WINDOW_MS),
-      )
-      .order('desc')
-      .take(PEOPLE_AUDIT_SCAN + 1);
-    const scanCapped = rows.length > PEOPLE_AUDIT_SCAN;
+    const since = now - PEOPLE_RESETS_WINDOW_MS;
+    // The listed people's rows, read after the scan, are held back from its budget (each small).
+    const budget = new ReadBudget(CHARGED_QUERY_BUDGET - PEOPLE_RESETS_LISTED * ROW_MAX.personRow);
+    const audit = () => ctx.db.query('moderationActions');
+    // Newest first; a row after `last` is older, or as old and created before it.
+    const scan = new RangeWalk<Doc<'moderationActions'>>(
+      'moderationAction',
+      PEOPLE_AUDIT_SCAN + 1,
+      (last, n) =>
+        readAfterTie(
+          n,
+          last,
+          () =>
+            audit()
+              .withIndex('by_target_type_time', (q) =>
+                q.eq('targetType', 'user').gt('createdAt', since),
+              )
+              .order('desc'),
+          (l) =>
+            audit()
+              .withIndex('by_target_type_time', (q) =>
+                q
+                  .eq('targetType', 'user')
+                  .eq('createdAt', l.createdAt)
+                  .lt('_creationTime', l._creationTime),
+              )
+              .order('desc'),
+          (l) =>
+            audit()
+              .withIndex('by_target_type_time', (q) =>
+                q.eq('targetType', 'user').gt('createdAt', since).lt('createdAt', l.createdAt),
+              )
+              .order('desc'),
+        ),
+    );
+    await scan.first(budget);
+    await scan.drain(budget);
+    const rows = scan.rows;
+    const scanCapped = scan.counted(PEOPLE_AUDIT_SCAN).capped;
     const found = rows.slice(0, PEOPLE_AUDIT_SCAN).filter(isLapseReset);
     const people: PeopleResetView[] = [];
     for (const row of found.slice(0, PEOPLE_RESETS_LISTED)) {

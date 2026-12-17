@@ -30863,6 +30863,26 @@ the boards' groups and what each reports (D456).
   forwarder left at `bodyGeo.repairMissing` for pages scheduled before the deploy; it goes at the
   next narrow. The Clerk check's step end is now `clerkReconcileSteps.endStep`.
   `packages/guards`' `importCycles.test.ts` caught it.
+- **A row cap is not a byte cap** (Greptile on #266, 2026-12-16). Privacy's head counted 26 rows of
+  each heavy range, and a withdrawn request keeps its catalog polygon, so 26 near a MiB would pass
+  the 16 MiB a query reads. Four reads had that shape:
+  - Privacy's head;
+  - Geometry's facts rows (a computed one holds its neighbors' rings);
+  - People's audit scan (a reason and metadata are uncapped);
+  - the library rows that name the parked bodies on Lists and Geometry.
+
+  Each now reads against one `ReadBudget` for the query (`CHARGED_QUERY_BUDGET`, 11 MiB), so the
+  query reads at most 12 MiB with the caller's profile. A chunk's worst case is reserved before it
+  is read, and its rows are then charged what they weigh (`lib/readBudget`'s `RangeWalk`, resuming
+  on the key and then `_creationTime`, since one withdrawal stamps its items with one clock).
+  - **Every range's first row is read first.** The plan has room for all of them at a MiB each, so
+    no range reads as empty for want of budget, and each kind's next due is its own.
+  - **Then the small-rowed ranges, to their caps.**
+  - **Then the heavy ranges, a row at a time in turn**, so one kind can't take what is left.
+
+  A range the budget stopped reads as capped, a floor, as one past its cap does. A parked list stops
+  before a row it can't hold: Geometry's says *more*, and Lists' is shorter than its exact count.
+  No body is ever named *Not listed yet* for want of room. The result shapes don't change.
 
 ##### Privacy (6.11)
 

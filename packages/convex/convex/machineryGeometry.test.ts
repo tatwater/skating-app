@@ -4,6 +4,7 @@
  * bounds and their caps, and what each count leaves out.
  */
 
+import { SCOPE_ALL } from '@skating/core';
 import { convexTest } from 'convex-test';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { api } from './_generated/api';
@@ -90,6 +91,32 @@ function parkedRow(ctx: MutationCtx, id: string, at: number, retriedAt?: number)
     parkedAt: at,
     ...(retriedAt !== undefined && { retriedAt }),
   });
+}
+
+/** About 80 KB of ring: 4,000 points, under the array cap. */
+const heavyRing = Array.from({ length: 4_000 }, (_, i) => [
+  -72 + i / 4_000,
+  44 + ((i * 7) % 4_000) / 4_000,
+]);
+
+/** `n` bodies, each with its library row's aliases near a MiB (they are uncapped). */
+async function heavyLibraryBodies(t: T, n: number): Promise<Id<'waterBodies'>[]> {
+  const aliases = Array.from({ length: 11 }, (_, i) => `${i}`.padEnd(80 * 1024, 'x'));
+  const ids: Id<'waterBodies'>[] = [];
+  for (let batch = 0; batch < n; batch += 5) {
+    await t.run(async (ctx) => {
+      for (let i = batch; i < Math.min(n, batch + 5); i++) {
+        const id = await body(ctx, `Heavy ${i}`, true);
+        const row = await ctx.db
+          .query('bodyLibraryRows')
+          .withIndex('by_body', (q) => q.eq('waterBodyId', id).eq('scope', SCOPE_ALL))
+          .first();
+        if (row !== null) await ctx.db.patch(row._id, { aliases });
+        ids.push(id);
+      }
+    });
+  }
+  return ids;
 }
 
 describe('the gates', () => {
@@ -207,6 +234,40 @@ describe('overview', () => {
       parked: { n: GEOMETRY_PARKED_CAP, capped: true },
     });
   });
+
+  test('facts rows near a MiB each: read within one budget, *due* and *not computed* as floors', async () => {
+    const t = harness();
+    // A computed row holds its neighbors' rings: 20 stale ones near a MiB, past the 16 MiB a query reads.
+    for (let batch = 0; batch < 20; batch += 5) {
+      await t.run(async (ctx) => {
+        for (let i = batch; i < batch + 5; i++) {
+          const id = await body(ctx, `Crowded ${i}`);
+          await ctx.db.insert('bodyGeoFacts', {
+            waterBodyId: id,
+            // Ties on one mark: a load stamps its bodies alike.
+            staleAt: T0 + Math.floor(i / 4),
+            computedAt: T0 - 1,
+            neighbors: Array.from({ length: 11 }, () => ({
+              waterBodyId: id,
+              name: 'Next Door Pond',
+              ring: heavyRing,
+            })),
+          });
+        }
+      });
+    }
+    await t.run(async (ctx) => {
+      const id = await body(ctx, 'Parked Pond');
+      await ctx.db.insert('bodyGeoFacts', { waterBodyId: id, staleAt: T0, parkedAt: T0 });
+    });
+    const admin = await staff(t, 'admin');
+    const view = await admin.query(api.machineryGeometry.overview, {});
+    expect(view.due.capped).toBe(true);
+    expect(view.due.n).toBeGreaterThanOrEqual(1);
+    expect(view.due.n).toBeLessThan(20);
+    // The parked facts' first row is always read: the body parked before it was computed counts.
+    expect(view.notComputed).toEqual({ n: 1, capped: true });
+  }, 60_000);
 
   test('the lap, the last walk and the newest runs, as their rows hold them', async () => {
     const t = harness();
@@ -330,6 +391,21 @@ describe('parked', () => {
       ],
     });
   });
+
+  test('library rows near a MiB each: the list stops before one the budget can’t hold, and says more', async () => {
+    const t = harness();
+    const ids = await heavyLibraryBodies(t, 20);
+    await t.run(async (ctx) => {
+      for (const [i, id] of ids.entries()) await parkedRow(ctx, id, T0 - 100_000 + i);
+    });
+    const admin = await staff(t, 'admin');
+    const view = await admin.query(api.machineryGeometry.parked, { now: T0 });
+    expect(view.more).toBe(true);
+    expect(view.bodies.length).toBeGreaterThanOrEqual(1);
+    expect(view.bodies.length).toBeLessThan(20);
+    // Every body listed is named: none reads as unlisted for want of room.
+    expect(view.bodies.every((b) => b.name?.startsWith('Heavy '))).toBe(true);
+  }, 60_000);
 
   test('past its list, it says there are more; a key that is no body is passed', async () => {
     const t = harness();

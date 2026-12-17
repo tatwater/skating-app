@@ -245,6 +245,14 @@ export const ROW_MAX = {
   seasonRecord: DOC_MAX,
   watchSettings: DOC_MAX,
   seasonSeries: DOC_MAX,
+  // A consent record (B03 §9.2): its attested name and email are the profile's and Clerk's as they
+  // stood, neither capped at the validator, so the document limit (B01-8i, Machinery › Privacy).
+  consentRecord: DOC_MAX,
+  // A terms reading: a Clerk id, this build's terms version (`openTerms` refuses any other), a literal
+  // and numbers.
+  termsReading: SLACK,
+  // A body's geometry facts (B01-3b): its neighbors' simplified rings and its towns, uncapped in count.
+  bodyGeoFacts: DOC_MAX,
 } as const;
 export type RowKind = keyof typeof ROW_MAX;
 
@@ -703,6 +711,116 @@ export function requestBudget(ctx: object, opening: number = REQUEST_PROFILE_BUD
     REQUEST_BUDGETS.set(ctx, budget);
   }
   return budget;
+}
+
+/**
+ * **One index range, read in order against a budget, resumable after its last row** (B01-8i). For a
+ * paced console read that counts a range to a cap when its rows can weigh up to the document limit:
+ * a capped `take` of such rows can pass the transaction's 16 MiB read on its own (26 withdrawn
+ * requests each carrying a catalog polygon near 1 MiB), so the walk reads a chunk at a time through
+ * {@link ReadBudget.takeWeighed} — a chunk's worst cases reserved before it starts, so no read can pass
+ * the budget, then charged what the rows really weigh, so small rows count on — and stops when the
+ * budget can't afford the next row. Stopped short of its range and its `want`, it is {@link
+ * RangeWalk.short}: the count it holds is a floor, never the range's size.
+ *
+ * `readAfter(last, n)` reads up to `n` rows after `last` (from the range's start when `undefined`), in
+ * the range's order; {@link readAfterTie} is the usual shape. Each chunk is one call to the budget,
+ * though a resumed one makes two queries (the tie and the rest): a walk's calls are few beside the
+ * transaction's headroom.
+ */
+export class RangeWalk<D> {
+  readonly rows: D[] = [];
+  /** The range ran out: every row in it is in `rows`. */
+  ended = false;
+
+  constructor(
+    readonly kind: RowKind,
+    /** The rows wanted at most (a cap and one past it, to say *N+*). */
+    readonly want: number,
+    private readonly readAfter: (last: D | undefined, n: number) => Promise<D[]>,
+  ) {}
+
+  /** Neither ended nor full: more may be read. */
+  get open(): boolean {
+    return !this.ended && this.rows.length < this.want;
+  }
+
+  /** Stopped (by the budget) before its range or its `want` did: what it holds is a floor. */
+  get short(): boolean {
+    return this.open;
+  }
+
+  /**
+   * Read one chunk of up to `most` rows, as many as the budget affords at their worst. False, reading
+   * nothing, when the walk is done or the budget can't afford one more row.
+   */
+  async step(budget: ReadBudget, most = Number.POSITIVE_INFINITY): Promise<boolean> {
+    if (!this.open) return false;
+    const n = budget.rows(this.kind, Math.min(most, this.want - this.rows.length));
+    if (n < 1) return false;
+    const got = await budget.takeWeighed(this.kind, n, (k) => this.readAfter(this.rows.at(-1), k));
+    this.rows.push(...got);
+    if (got.length < n) this.ended = true;
+    return true;
+  }
+
+  /**
+   * Its first row, which the plan has room for: a budget that can't hold it is a plan error, thrown
+   * ({@link ReadBudget.takeWeighed} charges before it reads), never a range read as empty.
+   */
+  async first(budget: ReadBudget): Promise<void> {
+    if (this.rows.length > 0 || this.ended || this.want < 1) return;
+    const got = await budget.takeWeighed(this.kind, 1, (k) => this.readAfter(undefined, k));
+    this.rows.push(...got);
+    if (got.length < 1) this.ended = true;
+  }
+
+  /** As far as the budget allows, a chunk at a time. */
+  async drain(budget: ReadBudget): Promise<void> {
+    let more = true;
+    while (more) more = await this.step(budget);
+  }
+
+  /** `{ n, capped }` of a walk that wanted a cap and one past it: capped past the cap, or short. */
+  counted(cap: number): { n: number; capped: boolean } {
+    return { n: Math.min(this.rows.length, cap), capped: this.rows.length > cap || this.short };
+  }
+}
+
+/**
+ * Walks read a row at a time in turn, until each is done or the budget can't afford another (B01-8i):
+ * so ranges of heavy rows share what is left, and one whose rows weigh the most can't take it all.
+ */
+export async function inTurn(
+  budget: ReadBudget,
+  walks: readonly Pick<RangeWalk<unknown>, 'step'>[],
+): Promise<void> {
+  for (;;) {
+    let moved = false;
+    for (const walk of walks) if (await walk.step(budget, 1)) moved = true;
+    if (!moved) return;
+  }
+}
+
+/** A query's `take`, as {@link readAfterTie} uses it. */
+type Takes<D> = { take(n: number): Promise<D[]> };
+
+/**
+ * Up to `n` rows after `last` on an index ordered by a key and then `_creationTime` (B01-8i): the rows
+ * tied with `last` on the key and created after it (`tied`), then the rows past the key (`past`); from
+ * the range's start (`start`) with no `last`. Ties are real — one withdrawal stamps a person's items
+ * with one `eraseAt` — so resuming on the key alone would skip them.
+ */
+export async function readAfterTie<D>(
+  n: number,
+  last: D | undefined,
+  start: () => Takes<D>,
+  tied: (last: D) => Takes<D>,
+  past: (last: D) => Takes<D>,
+): Promise<D[]> {
+  if (last === undefined) return start().take(n);
+  const rows = await tied(last).take(n);
+  return rows.length < n ? [...rows, ...(await past(last).take(n - rows.length))] : rows;
 }
 
 /** Photo ids per debt row, and so per settlement the queue carries: an erased item's list is chunked. */

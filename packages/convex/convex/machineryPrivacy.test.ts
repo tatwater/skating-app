@@ -7,6 +7,7 @@
  */
 
 import { MACHINERY_READ_SLACK_MS } from '@skating/core';
+import { getDocumentSize } from 'convex/values';
 import { convexTest } from 'convex-test';
 import fc from 'fast-check';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
@@ -14,9 +15,11 @@ import { api } from './_generated/api';
 import type { Id } from './_generated/dataModel';
 import { READING_TTL_MS } from './consent';
 import { NOTIFICATION_PREF_DEFAULTS } from './lib/enums';
+import { CHARGED_QUERY_BUDGET, DOC_MAX } from './lib/readBudget';
 import {
   cappedOf,
   PRIVACY_COUNT_CAP,
+  PRIVACY_FIRST_ROWS_WORST,
   PRIVACY_HEAVY_CAP,
   PRIVACY_KINDS,
   PRIVACY_OWED_LISTED,
@@ -165,6 +168,74 @@ describe('the gate and the clock', () => {
   });
 });
 
+/** A catalog polygon of `rings` rings of 4,000 points: about 80 KB a ring, under the array cap. */
+const bigPolygon = (rings: number) => ({
+  type: 'Polygon' as const,
+  coordinates: Array.from({ length: rings }, (_, r) =>
+    Array.from({ length: 4_000 }, (_, i) => [r + i / 4_000, ((i * 7) % 4_000) / 4_000]),
+  ),
+});
+
+/** Withdrawn requests, each holding a catalog polygon of `rings` rings, on the clock at `clocks`. */
+async function seedRequests(t: T, clocks: readonly number[], rings: number) {
+  const requester = await seedProfile(t, `requester-${Math.random()}`);
+  const polygon = bigPolygon(rings);
+  // A few to a transaction: each near a MiB, and a transaction writes at most 16.
+  for (let i = 0; i < clocks.length; i += 8) {
+    await t.run(async (ctx) => {
+      for (const eraseAt of clocks.slice(i, i + 8)) {
+        await ctx.db.insert('waterBodyRequests', {
+          kind: 'admit',
+          status: 'retracted',
+          requesterId: requester,
+          coord: { lat: 44.1, lng: -72.3 },
+          candidate: {
+            source: '3dhp' as const,
+            externalId: `x-${eraseAt}-${Math.random()}`,
+            name: 'Barn Pond',
+            featureType: 390,
+            polygon,
+            bbox: { minLat: 0, minLng: 0, maxLat: 1, maxLng: 1 },
+            centroid: { lat: 0.5, lng: 0.5 },
+            surfaceAreaSqM: 1000,
+            serviceUrl: 'https://example.test',
+            fetchedAt: T0 - 9 * DAY,
+          },
+          retractedAt: T0 - 5 * DAY,
+          eraseAt,
+          createdAt: T0 - 9 * DAY,
+        });
+      }
+    });
+  }
+}
+
+/** Reports their author withdrew, on the clock at each of `clocks`. */
+async function seedReports(t: T, clocks: readonly number[]) {
+  const author = await seedProfile(t, `reporter-${Math.random()}`);
+  const body = await seedBody(t);
+  await t.run(async (ctx) => {
+    for (const eraseAt of clocks) {
+      await ctx.db.insert('reports', {
+        authorId: author,
+        waterBodyId: body,
+        point: { lat: 0.4321, lng: 0.8765 },
+        skateEndTime: T0 - 6 * DAY,
+        reportTime: T0 - 6 * DAY,
+        source: 'native' as const,
+        iceTypes: [{ type: 'black_ice' as const }],
+        surfaceTags: [],
+        photoIds: [],
+        moderationStatus: 'visible' as const,
+        hazardIdsCreated: [],
+        eraseAt,
+        createdAt: T0 - 6 * DAY,
+        updatedAt: T0 - 5 * DAY,
+      });
+    }
+  });
+}
+
 describe('head', () => {
   test('an empty corpus: every kind listed in the page’s order, all zero, nothing due', async () => {
     const t = harness();
@@ -261,6 +332,88 @@ describe('head', () => {
     head = await as.query(api.machineryPrivacy.head, { now: T0 });
     expect(head.consent.due).toEqual({ n: 1, capped: false });
     expect(head.consent.firstPurgeAt).toBe(T0 - DAY);
+  });
+
+  test('withdrawn requests near a MiB each: read within one budget, counted as floors; the rest whole', async () => {
+    const t = harness();
+    const as = await admin(t);
+    // 40 requests of about 0.9 MiB: the old capped reads took 52 rows, past the 16 MiB a query reads.
+    const rings = 11;
+    expect(getDocumentSize(bigPolygon(rings))).toBeGreaterThan(0.8 * DOC_MAX);
+    const waitingClocks = Array.from({ length: 20 }, (_, i) => T0 + (i + 1) * HOUR);
+    await seedRequests(t, waitingClocks, rings);
+    await seedRequests(
+      t,
+      Array.from({ length: 20 }, (_, i) => T0 - (i + 1) * HOUR),
+      rings,
+    );
+    // A small-rowed kind and a lighter heavy one beside them: neither starved.
+    await seedFlags(t, [T0 + DAY, T0 + 2 * DAY, T0 - DAY]);
+    await seedReports(t, [T0 + 30 * HOUR]);
+    const head = await as.query(api.machineryPrivacy.head, { now: T0 });
+    const requests = head.kinds.find((k) => k.kind === 'waterBodyRequest');
+    expect(requests?.waiting.capped).toBe(true);
+    expect(requests?.due.capped).toBe(true);
+    expect(requests?.waiting.n).toBeGreaterThanOrEqual(1);
+    expect(requests?.due.n).toBeGreaterThanOrEqual(1);
+    // In turn: the two ranges share what is left, a row apart at most.
+    expect(Math.abs((requests?.waiting.n ?? 0) - (requests?.due.n ?? 0))).toBeLessThanOrEqual(1);
+    // The next due is the range's own first row, always read.
+    expect(requests?.nextDueAt).toBe(T0 + HOUR);
+    expect(head.kinds.find((k) => k.kind === 'contentFlag')).toMatchObject({
+      waiting: { n: 2, capped: false },
+      due: { n: 1, capped: false },
+    });
+    expect(head.kinds.find((k) => k.kind === 'report')).toMatchObject({
+      waiting: { n: 1, capped: false },
+      due: { n: 0, capped: false },
+      nextDueAt: T0 + 30 * HOUR,
+    });
+    // A floor in any kind is a floor in the total.
+    expect(head.waiting.capped).toBe(true);
+    expect(head.firstDueAt).toBe(T0 + HOUR);
+  }, 60_000);
+
+  test('every range’s first row fits the budget at the document limit, so none reads as empty', () => {
+    expect(PRIVACY_FIRST_ROWS_WORST).toBeLessThanOrEqual(CHARGED_QUERY_BUDGET);
+  });
+
+  test('a heavy range read a row at a time crosses ties on one clock, to its cap', async () => {
+    const t = harness();
+    const as = await admin(t);
+    // One withdrawal stamps its items alike: 30 Reports on two clocks.
+    await seedReports(t, [
+      ...Array.from({ length: 20 }, () => T0 + DAY),
+      ...Array.from({ length: 10 }, () => T0 + 2 * DAY),
+    ]);
+    await seedReports(
+      t,
+      Array.from({ length: 3 }, () => T0 - DAY),
+    );
+    const head = await as.query(api.machineryPrivacy.head, { now: T0 });
+    expect(head.kinds.find((k) => k.kind === 'report')).toEqual({
+      kind: 'report',
+      waiting: { n: PRIVACY_HEAVY_CAP, capped: true },
+      due: { n: 3, capped: false },
+      nextDueAt: T0 + DAY,
+    });
+  });
+
+  test('the consent purges and the terms readings cross ties on their clocks too', async () => {
+    const t = harness();
+    const as = await admin(t);
+    await t.run(async (ctx) => {
+      for (let i = 0; i < PRIVACY_COUNT_CAP + 5; i++) {
+        await ctx.db.insert('termsReadings', {
+          clerkUserId: `user_${i}`,
+          termsVersion: 'v1',
+          openedAt: T0 - READING_TTL_MS - DAY,
+          surface: 'web',
+        });
+      }
+    });
+    const head = await as.query(api.machineryPrivacy.head, { now: T0 });
+    expect(head.consent.readingsDue).toEqual({ n: PRIVACY_COUNT_CAP, capped: true });
   });
 
   test('the heavy kinds’ cap is the smaller one', () => {

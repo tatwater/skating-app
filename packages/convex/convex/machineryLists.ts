@@ -18,7 +18,10 @@
  * - **`parked({ now })`** — the parked library bodies, oldest first, at most {@link PARKED_LISTED}:
  *   each its tries, its last error's class (never a message), when it parked, and its name from its
  *   library row. **Never the body document** (its polygon, up to a MiB) on a paced page: a body that
- *   has no row yet reads `name: null`, which the page says as *Not listed yet*.
+ *   has no row yet reads `name: null`, which the page says as *Not listed yet*. A library row's names
+ *   and aliases are uncapped, so each is read as it weighs against one budget for the query
+ *   ({@link CHARGED_QUERY_BUDGET}); the list stops before a row the budget can't hold, shorter than
+ *   its count, never naming a body *Not listed yet* for want of room.
  *
  * Names are bodies' (public places), never people's. Nothing here says or implies anything about the
  * ice (D3): the queue is the console's own list, kept current.
@@ -37,6 +40,7 @@ import { type QueryCtx, query } from './_generated/server';
 import { BODY_PHASES } from './corpusTaskJobs';
 import { requireCapability } from './lib/auth';
 import { MAX_REFRESH_ATTEMPTS, QUEUE_COUNT_CAP, readCount } from './lib/bodyLibrary';
+import { CHARGED_QUERY_BUDGET, ReadBudget } from './lib/readBudget';
 
 export { QUEUE_COUNT_CAP };
 
@@ -118,6 +122,7 @@ export type ListsParkedRow = {
 export type ListsParkedView = {
   answeredAt: number;
   count: CappedCount;
+  /** The oldest parked, to {@link PARKED_LISTED}; fewer than `count` only if the read's budget ran out. */
   rows: ListsParkedRow[];
   /** The drain's tries before a body parks. */
   maxTries: number;
@@ -254,13 +259,18 @@ export const parked = query({
       .query('bodyLibraryQueue')
       .withIndex('by_parked_queued', (q) => q.gt('parkedAt', 0))
       .take(PARKED_LISTED + 1);
+    const budget = new ReadBudget(CHARGED_QUERY_BUDGET);
     const out: ListsParkedRow[] = [];
     for (const row of rows.slice(0, PARKED_LISTED)) {
-      // The body's library row, a small document — never the body itself (its polygon).
-      const listed = await ctx.db
-        .query('bodyLibraryRows')
-        .withIndex('by_body', (q) => q.eq('waterBodyId', row.waterBodyId).eq('scope', SCOPE_ALL))
-        .first();
+      // The body's library row — never the body itself (its polygon) — read as it weighs; the list
+      // stops before one the budget can't hold.
+      const listed = await budget.measured('bodyLibraryRow', () =>
+        ctx.db
+          .query('bodyLibraryRows')
+          .withIndex('by_body', (q) => q.eq('waterBodyId', row.waterBodyId).eq('scope', SCOPE_ALL))
+          .first(),
+      );
+      if (listed === undefined) break;
       const attempts = row.attempts ?? 0;
       // A refresh that went through clears the entry, so nothing rebuilt the rows since it was made.
       const rowsBefore = listed !== null && listed.refreshedAt > row._creationTime;
