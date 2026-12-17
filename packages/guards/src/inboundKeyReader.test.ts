@@ -131,10 +131,16 @@ describe('the inbound key has one reader', () => {
     ).toEqual([]);
   });
 
-  test('the preflight’s name list names it and reads no variable', () => {
+  test('the preflight’s name list names it and reads no variable, nor does any file that imports it', () => {
     if (!existsSync(resolve(REPO, NAME_LIST))) return;
     expect(read(NAME_LIST)).not.toContain('process.env');
     expect(read(NAME_LIST)).not.toMatch(/\benv\s*[.[]/);
+    // The list's names are data: a file that imports them could read any of them by a computed name.
+    const importers = scanned.filter((f) =>
+      /from\s+['"](?:@skating\/deployment-data\/variables|\.\/variables)['"]/.test(read(f)),
+    );
+    expect(importers.length).toBeGreaterThan(0);
+    expect(importers.filter((f) => /process\.env\s*\[|\benv\s*\[/.test(read(f)))).toEqual([]);
   });
 
   test('the reader’s own test names it, never reads it', () => {

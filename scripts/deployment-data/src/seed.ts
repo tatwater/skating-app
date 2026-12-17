@@ -35,7 +35,15 @@ import {
   stringifyRow,
   valuesAt,
 } from './json';
-import { auditRowCarries, bodyStaysOnDev, ROW_RULES, type SeedContext, TRANSFORMS } from './rules';
+import {
+  auditRowCarries,
+  BODY_BOUND_TARGETS,
+  bodyStaysOnDev,
+  cascades,
+  ROW_RULES,
+  type SeedContext,
+  TRANSFORMS,
+} from './rules';
 import {
   entryText,
   openSnapshot,
@@ -143,7 +151,9 @@ export async function readContext(
   for (const id of repoint) {
     const r = role.get(id);
     if (id === options.founder || seedProfiles.has(id) || (r !== 'admin' && r !== 'moderator')) {
-      throw new Stop(`a profile to re-point isn’t another staff profile in the snapshot: ${id}`);
+      // Named by its place in the argument, never by id: a mistyped id may be a skater's.
+      const place = [...repoint].indexOf(id) + 1;
+      throw new Stop(`re-point ${place} (as given) isn’t another staff profile in the snapshot`);
     }
   }
   const carriedStaff = new Set([options.founder, ...repoint]);
@@ -158,15 +168,6 @@ export async function readContext(
     if (parseRow(line, 'groupMail').status === 'pending') pendingGroupMail++;
   }
 
-  const keptActions = new Set<string>();
-  const mergeActions = new Set<string>();
-  for await (const line of rowsOf(snapshot, 'moderationActions')) {
-    const a = parseRow(line, 'moderationActions');
-    if (!auditRowCarries(a, { seedProfiles, carriedGroups })) continue;
-    keptActions.add(a._id as string);
-    if (a.action === RULE_CONSTANTS.mergeAction) mergeActions.add(a._id as string);
-  }
-
   const droppedBodies = new Set<string>();
   for await (const line of rowsOf(snapshot, 'waterBodies')) {
     const b = parseRow(line, 'waterBodies');
@@ -178,6 +179,26 @@ export async function readContext(
       const bay = parseRow(line, 'waterBodySubAreas');
       if (droppedBodies.has(bay.waterBodyId as string)) droppedBays.add(bay._id as string);
     }
+  }
+  // Rows an audit row can be about that go with a dropped body: their audit rows stay too.
+  const droppedTargets = new Set<string>([...droppedBodies, ...droppedBays]);
+  if (droppedBodies.size > 0) {
+    for (const table of BODY_BOUND_TARGETS) {
+      for await (const line of rowsOf(snapshot, table)) {
+        const r = parseRow(line, table);
+        if (cascades(table, r, { droppedBodies, droppedBays })) droppedTargets.add(r._id as string);
+      }
+    }
+  }
+
+  const keptActions = new Set<string>();
+  const mergeActions = new Set<string>();
+  for await (const line of rowsOf(snapshot, 'moderationActions')) {
+    const a = parseRow(line, 'moderationActions');
+    if (!auditRowCarries(a, { seedProfiles, carriedGroups })) continue;
+    if (droppedTargets.has(a.targetId as string)) continue;
+    keptActions.add(a._id as string);
+    if (a.action === RULE_CONSTANTS.mergeAction) mergeActions.add(a._id as string);
   }
 
   return {
@@ -348,10 +369,7 @@ export async function runSeed(
           count.byRule++;
           continue;
         }
-        if (
-          ctx.droppedBodies.has(row.waterBodyId as string) ||
-          (name !== 'putIns' && ctx.droppedBays.has(row.subAreaId as string))
-        ) {
+        if (cascades(name, row, ctx)) {
           count.cascaded++;
           continue;
         }

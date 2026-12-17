@@ -26,7 +26,8 @@ Run from the repository root with `pnpm --filter @skating/deployment-data <comma
    ```
 
    It runs `convex env list --names-only` from `packages/convex` and reads only lines that are names;
-   no value reaches it. Fails on a required name that is unset or a proof-only knob that is set; warns
+   no value reaches it. The CLI runs without `CONVEX_DEPLOY_KEY`, `CONVEX_DEPLOYMENT` and the
+   self-hosted pair in its environment, since a deploy key there makes it ignore `--prod`. Fails on a required name that is unset or a proof-only knob that is set; warns
    on a name the code doesn't read, a half-set pair, and `DEV_WRITES_SHARED_DATA` on production; and
    always prints the one check it can't make (Clerk's delivery stays on while `AUTH_FROM_EMAIL` is
    unset). The list is `src/variables.ts`; `packages/guards` holds it equal to what the backend reads.
@@ -54,12 +55,14 @@ Run from the repository root with `pnpm --filter @skating/deployment-data <comma
 
    `--target-empty` before production's first deploy; otherwise `--target-tables <file>` from the
    `tables` command. `--founder-clerk <subject>` writes production's Clerk subject onto his row if it is
-   known. Then the founder runs `convex import --prod seed.zip`, the first deploy, `convex export
-   --prod --path prod.zip`, and:
+   known. Then the founder runs `convex import --prod seed.zip` and, **before the first deploy**,
+   `convex export --prod --path prod.zip`, and:
 
 5. **Verify** (§3.3.3): `verify -- --expected seed.zip --actual prod.zip` compares every table's rows,
-   ids, creation times, content (key order aside, numbers as written) and table number. Exit 1 on any
-   difference.
+   ids, creation times, content (key order aside, numbers as written) and table number, so it also
+   shows that every table the seed left empty is empty. Exit 1 on any difference. After the first
+   deploy production's crons write tables of their own; compare then with `--seed-set` (only the
+   tables the seed carries). A table name in `--tables` that neither export holds stops the run.
 
 6. **Refresh** (§5, B07-5), with production's key in `CONVEX_DEPLOY_KEY` for the read and dev's for
    `tables`:
@@ -72,8 +75,9 @@ Run from the repository root with `pnpm --filter @skating/deployment-data <comma
 
    Then `convex import --replace refresh.zip` on dev. Only the refresh set is ever asked for: the
    allowlist is checked in the function that builds each request, and an answer naming another table
-   stops the run. `verify -- --expected prod.zip --actual dev.zip --tables <the set>
-   --refresh-transforms` compares production with dev afterwards.
+   stops the run. `verify -- --expected prod.zip --actual dev.zip --refresh-set` compares production
+   with dev afterwards: the refresh set, production's rows through the refresh's transforms, and an
+   empty table's number left out (the refresh lists it under dev's own number).
 
 ## What the files look like (read from a local backend's export, 2026-12-17)
 
@@ -96,7 +100,7 @@ Run from the repository root with `pnpm --filter @skating/deployment-data <comma
   re-pointed, and on a pending group message; the seed then imported into an empty backend, a schema
   push validated every carried row, and `verify` found all 153 tables equal (27 rows).
 - The refresh read 63 tables from that backend into a ZIP, `import --replace` put it on a second
-  backend holding the seed plus a dev-only row, and `verify --refresh-transforms` found all 63 equal;
+  backend holding the seed plus a dev-only row, and `verify --refresh-set` found all 63 equal;
   seed-only tables were untouched.
 - At size: a 113 MB `weatherDays` (172,000 rows, 40 MB zipped). Seed 3 s, 212 MB peak; import into an
   empty backend, schema push and `verify` equal (13 s, 238 MB). Refresh of the 63 tables over the sync

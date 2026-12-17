@@ -36,7 +36,12 @@ const MAPPED_NAME = /^_?[A-Za-z][A-Za-z0-9_]*$/;
 const ATTEMPTS = 4;
 
 function sourceUrl(source: Source): string {
-  const url = new URL(source.url);
+  let url: URL;
+  try {
+    url = new URL(source.url);
+  } catch {
+    throw new Stop('the source URL isn’t a URL (https://<deployment>.convex.cloud)');
+  }
   const loopback = ['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname);
   if (url.protocol !== 'https:' && !(url.protocol === 'http:' && loopback)) {
     throw new Stop('the source must be an https URL (or a local backend on loopback)');
@@ -46,17 +51,17 @@ function sourceUrl(source: Source): string {
 
 async function post(source: Source, path: string, body: unknown, what: string): Promise<unknown> {
   const fetcher = source.fetch ?? fetch;
+  const origin = sourceUrl(source);
   let lastStatus = 'no answer';
   for (let attempt = 1; attempt <= ATTEMPTS; attempt++) {
     let response: Response;
     try {
-      response = await fetcher(`${sourceUrl(source)}${path}`, {
+      response = await fetcher(`${origin}${path}`, {
         method: 'POST',
         headers: { Authorization: `Convex ${source.key}`, 'Content-Type': 'application/json' },
         body: JSON.stringify(body),
       });
-    } catch (error) {
-      if (error instanceof Stop) throw error;
+    } catch {
       lastStatus = 'a network error';
       await new Promise((r) => setTimeout(r, 250 * 2 ** attempt));
       continue;

@@ -1,7 +1,9 @@
 import { describe, expect, test } from 'vitest';
 import {
+  childEnv,
   comparePreflight,
   convexCli,
+  DEPLOYMENT_CHOOSERS,
   formatPreflight,
   parseNames,
   readDeploymentNames,
@@ -113,9 +115,7 @@ describe('names from the CLI, and nothing else', () => {
       (e: unknown) => e,
     )) as Error;
     expect(error).toBeInstanceOf(Stop);
-    expect(error.message).toBe(
-      'convex env list failed (exit 1): Error: "…" for <email> | hint: run login',
-    );
+    expect(error.message).toBe('convex env list failed (exit 1): Error: … | hint: run login');
     expect(error.message).not.toContain('sk_live');
     const quiet = await readDeploymentNames([], async () => ({
       code: 2,
@@ -127,6 +127,18 @@ describe('names from the CLI, and nothing else', () => {
     await expect(
       readDeploymentNames([], async () => ({ code: 0, stdout: 'A=b\n', stderr: '' })),
     ).rejects.toThrow("isn't a variable name");
+  });
+
+  test('the CLI never inherits a deployment chosen by the environment', () => {
+    const env = childEnv({
+      PATH: '/bin',
+      CONVEX_DEPLOY_KEY: 'k',
+      CONVEX_DEPLOYMENT: 'd',
+      CONVEX_SELF_HOSTED_URL: 'u',
+      CONVEX_SELF_HOSTED_ADMIN_KEY: 'a',
+    });
+    expect(env).toEqual({ PATH: '/bin' });
+    expect(DEPLOYMENT_CHOOSERS).toHaveLength(4);
   });
 
   test('the CLI is this package’s convex, run from the backend package', () => {
