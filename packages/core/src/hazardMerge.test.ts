@@ -3,6 +3,7 @@ import { destinationPoint, type LatLng } from './geometry';
 import {
   AUTOMERGE_MIN_FOOTPRINT_IOU,
   type MergeCandidate,
+  mergeOverlapOf,
   mergeSurvivorOf,
   shouldAutoMerge,
 } from './hazardMerge';
@@ -174,6 +175,24 @@ describe('shouldAutoMerge', () => {
 
   it('sits the bar above half the combined area', () => {
     expect(AUTOMERGE_MIN_FOOTPRINT_IOU).toBe(0.5);
+  });
+});
+
+describe('mergeOverlapOf', () => {
+  it('is 1 for one footprint drawn twice, and what the bar judged for two', () => {
+    expect(mergeOverlapOf(pin('a'), pin('b'))).toBeCloseTo(1, 5);
+    const near = mergeOverlapOf(pin('a'), pin('b', { metersEast: 5 }));
+    expect(near).toBeGreaterThan(AUTOMERGE_MIN_FOOTPRINT_IOU);
+    expect(near).toBeLessThan(1);
+  });
+
+  it('is 0 for two that never touch', () => {
+    expect(mergeOverlapOf(pin('a'), pin('b', { metersEast: 500 }))).toBe(0);
+  });
+
+  it('is null for a pin with no usable footprint', () => {
+    const shapeless = pin('b', { geometry: { type: 'Point', coordinates: [Number.NaN, 0] } });
+    expect(mergeOverlapOf(pin('a'), { ...shapeless, radiusMeters: 0 })).toBeNull();
   });
 });
 

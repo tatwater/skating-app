@@ -68,6 +68,7 @@ import type * as googlePhotos from "../googlePhotos.js";
 import type * as gpsActivities from "../gpsActivities.js";
 import type * as groupMail from "../groupMail.js";
 import type * as hazardConfirmations from "../hazardConfirmations.js";
+import type * as hazardMerges from "../hazardMerges.js";
 import type * as hazardWeather from "../hazardWeather.js";
 import type * as hazardWithdrawal from "../hazardWithdrawal.js";
 import type * as hazards from "../hazards.js";
@@ -430,6 +431,7 @@ declare const fullApi: ApiFromModules<{
   gpsActivities: typeof gpsActivities;
   groupMail: typeof groupMail;
   hazardConfirmations: typeof hazardConfirmations;
+  hazardMerges: typeof hazardMerges;
   hazardWeather: typeof hazardWeather;
   hazardWithdrawal: typeof hazardWithdrawal;
   hazards: typeof hazards;

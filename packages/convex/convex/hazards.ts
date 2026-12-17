@@ -937,10 +937,23 @@ export type HazardDecisionResult = {
  * `noMergeWith` before (`prev`, B01-7d), so its undo re-merges exactly; it answers that row.
  */
 export const unmerge = mutation({
-  args: { hazardId: v.id('hazards'), reason: v.string() },
-  handler: async (ctx, { hazardId, reason }): Promise<HazardDecisionResult> => {
+  args: {
+    hazardId: v.id('hazards'),
+    reason: v.string(),
+    /**
+     * The pin it is folded into, as the page that pressed *Unmerge* read it (Corpus's Hazard merges,
+     * Co2): a pin unmerged since — and perhaps folded into another — is refused in words rather than
+     * taken out of a merge nobody looked at. Absent: whatever it is folded into (the Body console).
+     */
+    survivorId: v.optional(v.id('hazards')),
+  },
+  handler: async (ctx, { hazardId, reason, survivorId }): Promise<HazardDecisionResult> => {
     const actor = await requireCapability(ctx, 'corpus.preIce');
-    const actionId = await unmergeImpl(ctx, actor, { hazardId, reason });
+    const actionId = await unmergeImpl(ctx, actor, {
+      hazardId,
+      reason,
+      ...(survivorId !== undefined && { survivorId }),
+    });
     // A nested query in this transaction: it reads the unmerge just written.
     const offer: UndoOffer = await ctx.runQuery(internal.moderation.undoOfferForRow, {
       actorId: actor._id,
@@ -950,19 +963,60 @@ export const unmerge = mutation({
   },
 });
 
-/** `unmerge`'s body — also what undoing a merge runs, automatic or not (D226). Answers its row. */
+/** `unmerge`'s refusals, in the words the operator reads (a toast, D268). */
+export const UNMERGE_GONE = 'That pin is gone. It was erased after its author withdrew it.';
+export const UNMERGE_APART = 'These two are already apart.';
+
+/**
+ * Who took a pin out of its merge, for the refusal of a second press: the newest `unmerge_hazards`
+ * row on it — out of `survivorId`'s merge when one is named — and its actor's name. One index read
+ * and one profile; `null` when no person's unmerge is recorded.
+ */
+async function unmergedBy(
+  ctx: QueryCtx,
+  hazardId: Id<'hazards'>,
+  survivorId: Id<'hazards'> | undefined,
+): Promise<string | null> {
+  const row = await ctx.db
+    .query('moderationActions')
+    .withIndex('by_target_action', (q) =>
+      q.eq('targetType', 'hazard').eq('targetId', hazardId).eq('action', 'unmerge_hazards'),
+    )
+    .order('desc')
+    .first();
+  if (row?.actorId === undefined) return null;
+  const from = (row.metadata as { survivorId?: string } | undefined)?.survivorId;
+  if (survivorId !== undefined && from !== survivorId) return null;
+  return (await ctx.db.get(row.actorId))?.displayName ?? null;
+}
+
+/**
+ * `unmerge`'s body — also what undoing a merge runs, automatic or not (D226). Answers its row.
+ * `survivorId`, when given, is the merge the operator saw: a pin out of it is refused as apart.
+ */
 export async function unmergeImpl(
   ctx: MutationCtx,
   actor: Doc<'profiles'>,
-  { hazardId, reason }: { hazardId: Id<'hazards'>; reason: string },
+  {
+    hazardId,
+    reason,
+    survivorId,
+  }: { hazardId: Id<'hazards'>; reason: string; survivorId?: Id<'hazards'> },
 ): Promise<Id<'moderationActions'>> {
   if (reason.trim().length === 0) throw new ConvexError('A reason is required');
   // Fetched raw, not through `resolveHazardSurvivor` — the whole point is to act on the tombstone.
   const loser = await ctx.db.get(hazardId);
-  if (!loser) throw new ConvexError('Hazard not found');
-  if (loser.mergedIntoHazardId === undefined) throw new ConvexError('Hazard is not merged');
+  if (!loser) throw new ConvexError(UNMERGE_GONE);
+  if (
+    loser.mergedIntoHazardId === undefined ||
+    (survivorId !== undefined && loser.mergedIntoHazardId !== survivorId)
+  ) {
+    const by = await unmergedBy(ctx, hazardId, survivorId);
+    throw new ConvexError(by === null ? UNMERGE_APART : `${UNMERGE_APART} ${by} unmerged them.`);
+  }
   const actionId = await unmergeHazard(ctx, loser, { actorId: actor._id, reason });
-  if (actionId === null) throw new ConvexError('Hazard is not merged');
+  /* v8 ignore next — `unmergeHazard` answers null only for a pin not merged, refused above */
+  if (actionId === null) throw new ConvexError(UNMERGE_APART);
   return actionId;
 }
 

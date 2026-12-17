@@ -1,0 +1,452 @@
+import {
+  AUTOMERGE_MIN_FOOTPRINT_IOU,
+  DELETED_DISPLAY_NAME,
+  seasonOf,
+  seasonStartMs,
+} from '@skating/core';
+import { convexTest } from 'convex-test';
+import { describe, expect, test } from 'vitest';
+import { api } from './_generated/api';
+import type { Id } from './_generated/dataModel';
+import { MERGE_COUNT_CAP, MERGE_PAGE_SIZE } from './hazardMerges';
+import { UNMERGE_APART, UNMERGE_GONE } from './hazards';
+import schema from './schema';
+
+const modules = import.meta.glob('./**/*.*s');
+
+type T = ReturnType<typeof convexTest>;
+
+const NOTIF_PREFS = {
+  activityDetected: true,
+  bountyRequest: true,
+  hazardConfirmation: true,
+  bountyAnswered: true,
+  reportRated: true,
+  reportCommented: true,
+  contentFlagResolved: true,
+  favoriteReport: true,
+  nearbyReportDigest: false,
+  greatReportNearby: false,
+  moderatorDecision: false,
+  supportEmailReceived: false,
+};
+
+async function seedUser(t: T, subject: string, role: 'member' | 'moderator' | 'admin' = 'member') {
+  const id = await t.run((ctx) =>
+    ctx.db.insert('profiles', {
+      clerkUserId: subject,
+      displayName: subject,
+      username: subject,
+      driveTimePrefMinutes: 60,
+      profileVisibility: 'public' as const,
+      notificationPrefs: NOTIF_PREFS,
+      dateOfBirth: Date.UTC(1990, 0, 1),
+      reputationPoints: 0,
+      role,
+      status: 'active' as const,
+      createdAt: Date.now(),
+    }),
+  );
+  return { id, as: t.withIdentity({ subject }) };
+}
+
+async function seedBody(t: T, name = 'Shelburne Pond') {
+  return t.run((ctx) =>
+    ctx.db.insert('waterBodies', {
+      name,
+      searchText: name,
+      type: 'lakePond' as const,
+      source: 'osm' as const,
+      polygon: {
+        type: 'Polygon' as const,
+        coordinates: [
+          [
+            [0, 0],
+            [0, 1],
+            [1, 1],
+            [1, 0],
+            [0, 0],
+          ],
+        ],
+      },
+      bbox: { minLat: 0, minLng: 0, maxLat: 1, maxLng: 1 },
+      centroid: { lat: 0.5, lng: 0.5 },
+      dedupStatus: 'clean' as const,
+      createdAt: Date.now(),
+    }),
+  );
+}
+
+/** A point `m` meters east of the pond's middle. */
+const eastOf = (m: number) => ({
+  type: 'Point' as const,
+  coordinates: [0.5 + m / 111_320, 0.5],
+});
+
+function createArgs(waterBodyId: Id<'waterBodies'>, overrides = {}) {
+  return {
+    waterBodyId,
+    type: 'open_water' as const,
+    geometryKind: 'point_radius' as const,
+    geometry: eastOf(0),
+    radiusMeters: 40,
+    ...overrides,
+  };
+}
+
+/** Two skaters' pins drawn nearly on top of each other: the second folds into the first. */
+async function seedMerge(
+  t: T,
+  waterBodyId: Id<'waterBodies'>,
+  at = 0,
+  types: [string, string] = ['open_water', 'open_water'],
+) {
+  const alex = await seedUser(t, `alex${at}`);
+  const sam = await seedUser(t, `sam${at}`);
+  const kept = await alex.as.mutation(
+    api.hazards.create,
+    createArgs(waterBodyId, { geometry: eastOf(at), type: types[0] }),
+  );
+  await sam.as.mutation(
+    api.hazards.create,
+    createArgs(waterBodyId, { geometry: eastOf(at + 5), type: types[1] }),
+  );
+  const folded = await t.run(async (ctx) => {
+    const all = await ctx.db.query('hazards').collect();
+    return all.find((h) => h.mergedIntoHazardId === kept)?._id as Id<'hazards'>;
+  });
+  const row = await t.run(async (ctx) =>
+    (await ctx.db.query('moderationActions').collect()).find(
+      (r) => r.action === 'merge_hazards' && r.targetId === folded,
+    ),
+  );
+  return { kept, folded, alex, sam, actionId: row?._id as Id<'moderationActions'> };
+}
+
+const SEASON = seasonOf(Date.now());
+
+async function page(
+  as: ReturnType<T['withIdentity']>,
+  state: 'all' | 'merged' | 'unmerged' = 'all',
+  season = SEASON,
+  cursor: string | null = null,
+) {
+  return as.query(api.hazardMerges.listPage, { season, state, cursor });
+}
+
+describe('hazardMerges.listPage', () => {
+  test('a season’s automatic merges, each with its lake, its two pins and the overlap judged', async () => {
+    const t = convexTest(schema, modules);
+    const mod = await seedUser(t, 'mod', 'moderator');
+    const lake = await seedBody(t, 'Mascoma Lake');
+    const { kept, folded, actionId } = await seedMerge(t, lake, 0, ['thin_ice', 'open_water']);
+
+    const got = await page(mod.as);
+    expect(got.isDone).toBe(true);
+    expect(got.rows).toHaveLength(1);
+    const row = got.rows[0];
+    expect(row?.actionId).toBe(actionId);
+    expect(row?.lake).toEqual({ id: lake, name: 'Mascoma Lake' });
+    // Pins fold by family: each keeps the type its skater chose.
+    expect(row?.kept).toMatchObject({ hazardId: kept, type: 'thin_ice', confirms: 0 });
+    expect(row?.folded).toMatchObject({ hazardId: folded, type: 'open_water' });
+    expect(row?.kept?.by).toMatchObject({ name: 'alex0', handle: 'alex0', deleted: false });
+    expect(row?.overlap).toBeGreaterThanOrEqual(AUTOMERGE_MIN_FOOTPRINT_IOU);
+    expect(row?.state).toEqual({ kind: 'merged' });
+    expect(row?.season).toBe(SEASON);
+  });
+
+  test('newest first, a page at a time, through every row', async () => {
+    const t = convexTest(schema, modules);
+    const mod = await seedUser(t, 'mod', 'moderator');
+    const lake = await seedBody(t);
+    const ids: string[] = [];
+    for (let i = 0; i < MERGE_PAGE_SIZE + 2; i++) {
+      ids.push((await seedMerge(t, lake, i * 500)).actionId);
+    }
+    const first = await page(mod.as);
+    expect(first.rows).toHaveLength(MERGE_PAGE_SIZE);
+    expect(first.isDone).toBe(false);
+    const second = await page(mod.as, 'all', SEASON, first.continueCursor);
+    expect(second.isDone).toBe(true);
+    const all = [...first.rows, ...second.rows].map((r) => r.actionId);
+    expect(all).toEqual([...ids].reverse());
+  });
+
+  test('the state filter: still merged, or unmerged with who, when and why', async () => {
+    const t = convexTest(schema, modules);
+    const mod = await seedUser(t, 'Sarah Berman', 'moderator');
+    const lake = await seedBody(t);
+    const a = await seedMerge(t, lake, 0);
+    const b = await seedMerge(t, lake, 1000);
+    await mod.as.mutation(api.hazards.unmerge, {
+      hazardId: b.folded,
+      survivorId: b.kept,
+      reason: 'Two soft spots side by side, not one',
+    });
+
+    const merged = await page(mod.as, 'merged');
+    expect(merged.rows.map((r) => r.actionId)).toEqual([a.actionId]);
+    const unmerged = await page(mod.as, 'unmerged');
+    expect(unmerged.rows.map((r) => r.actionId)).toEqual([b.actionId]);
+    expect(unmerged.rows[0]?.state).toMatchObject({
+      kind: 'unmerged',
+      by: { id: mod.id, name: 'Sarah Berman' },
+      at: expect.any(Number),
+      reason: 'Two soft spots side by side, not one',
+    });
+    expect((await page(mod.as, 'all')).rows).toHaveLength(2);
+  });
+
+  test('another season’s merges, and a person’s merge, are not this season’s list', async () => {
+    const t = convexTest(schema, modules);
+    const mod = await seedUser(t, 'mod', 'moderator');
+    const lake = await seedBody(t);
+    const { kept, folded } = await seedMerge(t, lake);
+    // The same pair, recorded a season back, and once as a person's merge (an undo's re-merge).
+    await t.run(async (ctx) => {
+      const lastSeason = seasonStartMs(SEASON - 1) + 1000;
+      await ctx.db.insert('moderationActions', {
+        action: 'merge_hazards',
+        targetType: 'hazard',
+        targetId: folded,
+        reason: 'old',
+        metadata: { survivorId: kept, automatic: true },
+        createdAt: lastSeason,
+      });
+      await ctx.db.insert('moderationActions', {
+        actorId: mod.id,
+        action: 'merge_hazards',
+        targetType: 'hazard',
+        targetId: folded,
+        reason: 'by hand',
+        metadata: { survivorId: kept, automatic: false },
+        createdAt: Date.now(),
+      });
+    });
+    expect((await page(mod.as)).rows).toHaveLength(1);
+    const last = await page(mod.as, 'all', SEASON - 1);
+    expect(last.rows).toHaveLength(1);
+    expect(last.rows[0]?.season).toBe(SEASON - 1);
+    // An older row: no overlap, no lake recorded — its lake read from its pins.
+    expect(last.rows[0]?.overlap).toBeNull();
+    expect(last.rows[0]?.lake?.id).toBe(lake);
+    // A season no read would browse is this one.
+    expect((await page(mod.as, 'all', Number.NaN)).rows).toHaveLength(1);
+  });
+
+  test('a folded pin erased since: nothing to unmerge, and the press says so', async () => {
+    const t = convexTest(schema, modules);
+    const mod = await seedUser(t, 'mod', 'moderator');
+    const lake = await seedBody(t);
+    const { kept, folded, actionId } = await seedMerge(t, lake);
+    await t.run((ctx) => ctx.db.delete(folded));
+
+    const row = (await page(mod.as)).rows[0];
+    expect(row?.folded).toBeNull();
+    expect(row?.state).toEqual({ kind: 'erased' });
+    // Read as still merged: it was never unmerged.
+    expect((await page(mod.as, 'merged')).rows).toHaveLength(1);
+    expect(row?.lake?.id).toBe(lake);
+    await expect(
+      mod.as.mutation(api.hazards.unmerge, { hazardId: folded, survivorId: kept, reason: 'x' }),
+    ).rejects.toThrow(UNMERGE_GONE);
+    expect(await mod.as.query(api.hazardMerges.item, { actionId })).toMatchObject({
+      state: { kind: 'erased' },
+    });
+  });
+
+  test('both pins erased and no lake recorded: the row stands with no lake', async () => {
+    const t = convexTest(schema, modules);
+    const mod = await seedUser(t, 'mod', 'moderator');
+    const lake = await seedBody(t);
+    const { kept, folded, actionId } = await seedMerge(t, lake);
+    await t.run(async (ctx) => {
+      await ctx.db.patch(actionId, { metadata: { survivorId: kept, automatic: true } });
+      await ctx.db.delete(folded);
+      await ctx.db.delete(kept);
+    });
+    const row = (await page(mod.as)).rows[0];
+    expect(row).toMatchObject({ lake: null, kept: null, folded: null, overlap: null });
+  });
+
+  test('a skater who deleted their account reads as the tombstone, with no handle', async () => {
+    const t = convexTest(schema, modules);
+    const mod = await seedUser(t, 'mod', 'moderator');
+    const lake = await seedBody(t);
+    const { sam } = await seedMerge(t, lake);
+    await t.run((ctx) => ctx.db.patch(sam.id, { deletionRequestedAt: Date.now() }));
+    const row = (await page(mod.as)).rows[0];
+    expect(row?.folded?.by).toEqual({
+      id: sam.id,
+      name: DELETED_DISPLAY_NAME,
+      handle: null,
+      deleted: true,
+    });
+  });
+
+  test('unmerged by no one on record: the pair apart, its unmerge not found', async () => {
+    const t = convexTest(schema, modules);
+    const mod = await seedUser(t, 'mod', 'moderator');
+    const lake = await seedBody(t);
+    const { folded } = await seedMerge(t, lake);
+    await t.run((ctx) => ctx.db.patch(folded, { mergedIntoHazardId: undefined }));
+    expect((await page(mod.as)).rows[0]?.state).toEqual({
+      kind: 'unmerged',
+      by: null,
+      at: null,
+      reason: null,
+    });
+  });
+
+  test('a viewer without the Corpus reads nothing', async () => {
+    const t = convexTest(schema, modules);
+    const skater = await seedUser(t, 'skater');
+    await expect(page(skater.as)).rejects.toThrow();
+    await expect(
+      skater.as.query(api.hazardMerges.seasonCount, { season: SEASON }),
+    ).rejects.toThrow();
+  });
+});
+
+describe('hazardMerges.seasonCount', () => {
+  test('counts the season’s automatic merges only', async () => {
+    const t = convexTest(schema, modules);
+    const mod = await seedUser(t, 'mod', 'moderator');
+    const lake = await seedBody(t);
+    await seedMerge(t, lake, 0);
+    await seedMerge(t, lake, 1000);
+    expect(await mod.as.query(api.hazardMerges.seasonCount, { season: SEASON })).toEqual({
+      count: 2,
+      capped: false,
+    });
+    expect(await mod.as.query(api.hazardMerges.seasonCount, { season: SEASON - 1 })).toEqual({
+      count: 0,
+      capped: false,
+    });
+  });
+
+  test('past its cap it is a floor, said capped — never a number shown as whole', async () => {
+    const t = convexTest(schema, modules);
+    const mod = await seedUser(t, 'mod', 'moderator');
+    const start = seasonStartMs(SEASON - 1);
+    await t.run(async (ctx) => {
+      for (let i = 0; i <= MERGE_COUNT_CAP; i++) {
+        await ctx.db.insert('moderationActions', {
+          action: 'merge_hazards',
+          targetType: 'hazard',
+          targetId: `h${i}`,
+          reason: 'auto',
+          metadata: { survivorId: `s${i}`, automatic: true },
+          createdAt: start + i,
+        });
+      }
+    });
+    expect(await mod.as.query(api.hazardMerges.seasonCount, { season: SEASON - 1 })).toEqual({
+      count: MERGE_COUNT_CAP,
+      capped: true,
+    });
+  });
+});
+
+describe('hazardMerges.item and shapes', () => {
+  test('one merge read whole; an id that names no automatic merge is none', async () => {
+    const t = convexTest(schema, modules);
+    const mod = await seedUser(t, 'mod', 'moderator');
+    const lake = await seedBody(t);
+    const { actionId, kept, folded } = await seedMerge(t, lake);
+    expect(await mod.as.query(api.hazardMerges.item, { actionId })).toMatchObject({
+      actionId,
+      state: { kind: 'merged' },
+    });
+    expect(await mod.as.query(api.hazardMerges.item, { actionId: 'junk' })).toBeNull();
+    expect(await mod.as.query(api.hazardMerges.shapes, { actionId: 'junk' })).toBeNull();
+
+    const shapes = await mod.as.query(api.hazardMerges.shapes, { actionId });
+    expect(shapes?.lakeId).toBe(lake);
+    expect(shapes?.kept?.drawn?.type).toBe('Polygon');
+    expect(shapes?.folded?.drawn?.type).toBe('Polygon');
+    // While merged, the kept pin's map outline is the union: wider than its own drawing.
+    const span = (g: { coordinates: unknown } | null | undefined) =>
+      Math.max(...(JSON.stringify(g?.coordinates).match(/-?\d+\.\d+/g) ?? []).map(Number));
+    expect(span(shapes?.kept?.shown)).toBeGreaterThan(span(shapes?.kept?.drawn));
+
+    await t.run((ctx) => ctx.db.delete(folded));
+    const after = await mod.as.query(api.hazardMerges.shapes, { actionId });
+    expect(after?.folded).toBeNull();
+    expect(after?.lakeId).toBe(lake);
+    await t.run((ctx) => ctx.db.delete(kept));
+    expect((await mod.as.query(api.hazardMerges.shapes, { actionId }))?.lakeId).toBeNull();
+  });
+});
+
+describe('Unmerge from the list, and its Undo', () => {
+  test('a second press on a pair already apart is refused, naming who', async () => {
+    const t = convexTest(schema, modules);
+    const sarah = await seedUser(t, 'Sarah', 'moderator');
+    const matt = await seedUser(t, 'Matt', 'admin');
+    const lake = await seedBody(t);
+    const { kept, folded } = await seedMerge(t, lake);
+    await sarah.as.mutation(api.hazards.unmerge, {
+      hazardId: folded,
+      survivorId: kept,
+      reason: 'two',
+    });
+    await expect(
+      matt.as.mutation(api.hazards.unmerge, { hazardId: folded, survivorId: kept, reason: 'x' }),
+    ).rejects.toThrow(`${UNMERGE_APART} Sarah unmerged them.`);
+    // Without the merge named (the Body console's press), the same refusal.
+    await expect(
+      matt.as.mutation(api.hazards.unmerge, { hazardId: folded, reason: 'x' }),
+    ).rejects.toThrow(`${UNMERGE_APART} Sarah unmerged them.`);
+  });
+
+  test('a pin folded into another since is never taken out of a merge nobody looked at', async () => {
+    const t = convexTest(schema, modules);
+    const mod = await seedUser(t, 'mod', 'moderator');
+    const lake = await seedBody(t);
+    const { kept, folded } = await seedMerge(t, lake);
+    const other = await seedMerge(t, lake, 2000);
+    await t.run((ctx) => ctx.db.patch(folded, { mergedIntoHazardId: other.kept }));
+    await expect(
+      mod.as.mutation(api.hazards.unmerge, { hazardId: folded, survivorId: kept, reason: 'x' }),
+    ).rejects.toThrow(UNMERGE_APART);
+    expect((await t.run((ctx) => ctx.db.get(folded)))?.mergedIntoHazardId).toBe(other.kept);
+  });
+
+  test('Undo merges the pair again: the row reads merged, and the re-merge is no automatic merge', async () => {
+    const t = convexTest(schema, modules);
+    const mod = await seedUser(t, 'mod', 'moderator');
+    const lake = await seedBody(t);
+    const { kept, folded, actionId } = await seedMerge(t, lake);
+    const answer = await mod.as.mutation(api.hazards.unmerge, {
+      hazardId: folded,
+      survivorId: kept,
+      reason: 'two',
+    });
+    // Merging again folds a pin away from skaters' sight, so its Undo asks why (the existing rule).
+    expect(answer).toMatchObject({ hazardId: folded, undoable: true, undoNeedsReason: true });
+    expect((await mod.as.query(api.hazardMerges.item, { actionId }))?.state.kind).toBe('unmerged');
+    await mod.as.mutation(api.undo.run, {
+      actionId: answer.actionId,
+      reason: 'one ridge after all',
+    });
+    expect((await mod.as.query(api.hazardMerges.item, { actionId }))?.state).toEqual({
+      kind: 'merged',
+    });
+    // The re-merge is the operator's: the season still holds one automatic merge.
+    expect((await page(mod.as)).rows.map((r) => r.actionId)).toEqual([actionId]);
+    expect((await mod.as.query(api.hazardMerges.seasonCount, { season: SEASON })).count).toBe(1);
+  });
+
+  test('a press with no merge for the pin at all is refused as apart, no one named', async () => {
+    const t = convexTest(schema, modules);
+    const mod = await seedUser(t, 'mod', 'moderator');
+    const lake = await seedBody(t);
+    const alex = await seedUser(t, 'alex');
+    const lone = await alex.as.mutation(api.hazards.create, createArgs(lake));
+    await expect(
+      mod.as.mutation(api.hazards.unmerge, { hazardId: lone, reason: 'x' }),
+    ).rejects.toThrow(new RegExp(`^.*${UNMERGE_APART}$`));
+  });
+});

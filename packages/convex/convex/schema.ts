@@ -4701,6 +4701,9 @@ export default defineSchema({
     // ── B01-3: a body's history filtered by verb (Access's rulings, a tab's receipts) — an equality
     // on all three, so the filter is a range rather than a filter over a capped page. ──
     .index('by_target_action', ['targetType', 'targetId', 'action'])
+    // ── Corpus's Hazard merges (Co2): one verb's rows in a time range, newest first — a season's
+    // automatic hazard merges across every lake. Both fields are required, so the range is exact. ──
+    .index('by_action_time', ['action', 'createdAt'])
     // ── B01-8f: a ledger history of every invoice or every rate, newest first — `by_target`'s type
     // prefix runs in target order, so its first 500 would be whichever targets sort last. ──
     .index('by_target_type_time', ['targetType', 'createdAt']),
