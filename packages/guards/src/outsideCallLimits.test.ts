@@ -9,8 +9,9 @@
  *
  * **What it can't see** (`limitReach.ts` has the detail): a call through a value it can't name (a
  * handler looked up from a table built at runtime, a reference held in a variable), a re-export or
- * `import * as`, and anything off the convex package (a script on a laptop, a client calling a
- * provider itself). It proves a path exists, not that the limit sits *before* the call on every
+ * `import * as`, a route registered some other way than `http.route({ path: …, method: … })`, mail
+ * queued in a table other than `notificationQueue` for a cron to send, and anything off the convex
+ * package (a script on a laptop, a client calling a provider itself). It proves a path exists, not that the limit sits *before* the call on every
  * branch, nor that the bound is sufficient: those are the convex suite's tests and this file's
  * reasons. A reached sink on a branch that never runs still counts, which is why the cron registry
  * makes every Machinery "run now" reach everything: those are staff's.
@@ -47,6 +48,8 @@ const RULES: Readonly<Record<string, Rule>> = {
   'googlePhotos.ts#photo': { limit: 'googlePhotosFetch' },
   'groupReply.ts#confirm': { limit: 'groupReplyConfirm' },
   'strava.ts#pushActivity': { limit: 'stravaPush' },
+  // Its notice to the report's author is mail the queue sends later (QUEUED_MAIL).
+  'comments.ts#create': { limit: 'comment' },
 
   // ── Bounds older than the limiter, kept ──────────────────────────────────────────────────────
   'support.ts#create': {
@@ -83,6 +86,24 @@ const RULES: Readonly<Record<string, Rule>> = {
     bounded: 'Closes the caller’s own live picker session.',
     by: 'callerSession',
   },
+  'ratings.ts#rate': {
+    bounded:
+      'One thumb per person per thing; its notice to the author coalesces per recipient and ' +
+      'thing in the settle queue, and is re-checked before it goes.',
+    by: 'actorCoalesceKey',
+  },
+  'accessAlerts.ts#retract': {
+    bounded:
+      'A notice goes only when a moderator (the alert lever) retracts someone else’s alert; an ' +
+      'author retracting their own tells no one.',
+    by: 'holdsLever',
+  },
+  'http.ts#GET EMAIL_IMAGE_PATH': {
+    bounded:
+      'Staff only: the query the route runs checks the image lane’s read capability. It reads a ' +
+      'kept file and sends nothing; the walk reaches mail only through the lanes’ table it reads.',
+    by: 'readCapability',
+  },
   'http.ts#GET /strava/callback': {
     bounded:
       'Each token exchange spends a single-use OAuth state nonce minted for a signed-in flow.',
@@ -100,6 +121,11 @@ const RULES: Readonly<Record<string, Rule>> = {
       'Signed Resend events for mail people send us; the support inbox caps its own intake per ' +
       'sender, per ticket and per day (INBOUND_EMAILS_PER_SENDER_DAY and its siblings in lib/supportInbound.ts).',
   },
+  'hazardConfirmations.ts#confirm': {
+    exempt:
+      'A vote on a hazard is never limited (D3). Its notice to the hazard’s author coalesces per ' +
+      'hazard in the settle queue.',
+  },
   'profiles.ts#clearTravelBase': {
     exempt: 'Clearing is never refused; it redraws drive times from the home, which was limited.',
   },
@@ -112,6 +138,24 @@ const RULES: Readonly<Record<string, Rule>> = {
 
   // ── Console staff (every capability is staff's, D217) ────────────────────────────────────────
   'accessPoints.ts#setPutInAccess': staff,
+  'corpusBays.ts#bayToLandmark': staff,
+  'corpusBays.ts#foldIntoBay': staff,
+  'corpusBays.ts#makeBay': staff,
+  'corpusDuplicates.ts#decideDuplicate': staff,
+  'corpusRequests.ts#approve': staff,
+  'corpusRequests.ts#decline': staff,
+  'inboxWrites.ts#alertVerdict': staff,
+  'inboxWrites.ts#dismissFlags': staff,
+  'inboxWrites.ts#mergeDrawn': staff,
+  'inboxWrites.ts#ruleAccess': staff,
+  'landmarks.ts#create': staff,
+  'moderation.ts#resolveFlag': staff,
+  'subAreas.ts#create': staff,
+  'subAreas.ts#createFromChord': staff,
+  'waterBodies.ts#approve': staff,
+  'waterBodies.ts#merge': staff,
+  'waterBodies.ts#reject': staff,
+  'waterBodies.ts#setPublicAccess': staff,
   'corpusRequests.ts#reresolve': staff,
   'inboxWrites.ts#restoreAndDismiss': staff,
   'inboxWrites.ts#takeDown': staff,
@@ -191,6 +235,12 @@ describe('the guard on a made-up package', () => {
       `import { callOut } from './lib/outside';`,
       `export const send = internalAction({ handler: async () => callOut() });`,
       `http.route({ path: '/hook', method: 'POST', handler: httpAction(async () => callOut()) });`,
+      // A route at a constant path is its own node, never folded into the one before it.
+      `http.route({ path: HOOK_PATH, method: 'GET', handler: httpAction(async () => callOut()) });`,
+      // A row in the mail queue is mail, sent later by the queue's cron.
+      `export const queues = mutation({`,
+      `  handler: async (ctx) => ctx.db.insert('notificationQueue', {}),`,
+      `});`,
     ].join('\n'),
   );
   afterAll(() => rmSync(root, { recursive: true, force: true }));
@@ -201,12 +251,22 @@ describe('the guard on a made-up package', () => {
     'things.ts#limited': { limit: 'comment' },
     'things.ts#staffOnly': { staff: 'console' },
     'later.ts#POST /hook': { exempt: 'signed' },
+    'later.ts#GET HOOK_PATH': { exempt: 'signed too' },
+    'later.ts#queues': { exempt: 'made up' },
   };
 
   test('passes when each reaching function declares a bound it really has', () => {
     expect(ruleProblems(nodes, { ...declared, 'things.ts#leaky': { exempt: 'made up' } })).toEqual(
       [],
     );
+  });
+
+  test('a constant-path route and a queued mail are each their own reach', () => {
+    const { 'later.ts#GET HOOK_PATH': _, 'later.ts#queues': __, ...rest } = declared;
+    expect(ruleProblems(nodes, { ...rest, 'things.ts#leaky': { exempt: 'made up' } })).toEqual([
+      expect.stringContaining('later.ts#GET HOOK_PATH reaches outside'),
+      expect.stringContaining('later.ts#queues reaches mail'),
+    ]);
   });
 
   test('fails a scheduled path to fetch with no limit, naming the path', () => {

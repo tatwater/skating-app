@@ -12,16 +12,19 @@
  *   from another convex source (`./lib/x`, `../x`), which is how a helper is followed.
  *
  * A node is a **sink** when its own text sends something out: `fetch(` (an outside service; in
- * `lib/resend.ts` it is mail), or `ctx.storage.generateUploadUrl(` / `ctx.storage.store(` (a stored
- * file). A node **declares a limit** when its own text calls the limiter (`takeLimit(`,
+ * `lib/resend.ts` it is mail), `ctx.storage.generateUploadUrl(` / `ctx.storage.store(` (a stored
+ * file), or a row in `notificationQueue` (mail its cron sends later, off any person's walk). A node **declares a limit** when its own text calls the limiter (`takeLimit(`,
  * `takeLimitInAction(`, or the action-side mutation `internal.limits.take`) with a quoted action.
  *
  * **What it can't see**, said plainly in the guard's docblock too: a function passed through a
  * value it doesn't name (a table of handlers looked up by a key built at runtime, `ctx.runAction`
  * on a reference held in a variable typed elsewhere), a declaration's text that runs past the next
- * top-level declaration's start (the body is cut there), a re-export (`export { x } from`), and an
- * `import * as`. A reached sink on a branch the function never takes still counts: the walk is
- * reachability, not a proof that a call happens.
+ * top-level declaration's start (the body is cut there), a re-export (`export { x } from`), an
+ * `import * as`, a route registered other than by a line starting `http.route({` with its `path`
+ * first, and mail queued in any table but `notificationQueue` and sent by a cron (a scheduled send
+ * is followed; a row a cron picks up later is not). A reached sink on a branch the function never
+ * takes still counts: the walk is reachability, not a proof that a call happens, nor that the limit
+ * comes before the call.
  */
 
 import { readFileSync } from 'node:fs';
@@ -29,6 +32,12 @@ import { dirname, join, relative, resolve } from 'node:path';
 import { CONVEX, sources, uncommented } from './sourceScan';
 
 export type SinkKind = 'outside' | 'mail' | 'storage';
+
+/**
+ * Mail sent later: a row in the queue a cron drains into mail (`notificationQueue`, B07-2). The send
+ * is the cron's, off any person's walk, so the write that queues it is taken as the sink.
+ */
+const QUEUED_MAIL = /\bctx\.db\.insert\(\s*'notificationQueue'/;
 
 export interface Node {
   /** `file.ts#name`, the file relative to `convex/`. */
@@ -48,8 +57,13 @@ export interface Node {
 const REGISTERED =
   /^export const (\w+) = (query|mutation|action|internalQuery|internalMutation|internalAction|httpAction)\(/;
 const DECLARATION = /^(?:export )?(?:const|let|async function\*?|function\*?) (\w+)/gm;
-/** An HTTP route (`http.ts`): public, named by its method and path. */
-const ROUTE = /^http\.route\(\{\s*path(?:Prefix)?:\s*'([^']+)',\s*method:\s*'(\w+)'/gm;
+/**
+ * An HTTP route (`http.ts`): public, named by its method and path — a quoted path, or the constant
+ * that holds one (`GET EMAIL_IMAGE_PATH`). Missing a route would fold its handler into the node
+ * before it, under that node's rule.
+ */
+const ROUTE =
+  /^http\.route\(\{\s*path(?:Prefix)?:\s*(?:'([^']+)'|([A-Za-z_]\w*)),\s*method:\s*'(\w+)'/gm;
 const IMPORT = /import\s+(?:type\s+)?\{([^}]*)\}\s+from\s+'(\.[^']+)'/g;
 const REFERENCE = /\b(?:internal|api)\.(\w+)\.(\w+)\b/g;
 const LIMIT_CALL = /\b(?:takeLimit|takeLimitInAction)\(\s*[\w.]+\s*,[^)]*?'(\w+)'/g;
@@ -77,7 +91,7 @@ export function buildGraph(root: string = CONVEX): Map<string, Node> {
         route: false,
       })),
       ...[...text.matchAll(ROUTE)].map((m) => ({
-        name: `${m[2]} ${m[1]}`,
+        name: `${m[3]} ${m[1] ?? m[2]}`,
         at: m.index ?? 0,
         route: true,
       })),
@@ -107,6 +121,7 @@ export function buildGraph(root: string = CONVEX): Map<string, Node> {
       const sinks = new Set<SinkKind>();
       if (/\bfetch\(/.test(body)) sinks.add(file === join('lib', 'resend.ts') ? 'mail' : 'outside');
       if (/\bctx\.storage\.(?:generateUploadUrl|store)\(/.test(body)) sinks.add('storage');
+      if (QUEUED_MAIL.test(body)) sinks.add('mail');
       const limits = [
         ...[...body.matchAll(LIMIT_CALL)].map((m) => m[1] as string),
         ...[...body.matchAll(ACTION_LIMIT)].map((m) => m[1] as string),
