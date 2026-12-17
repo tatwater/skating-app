@@ -269,31 +269,75 @@ describe('Machinery reads a skipped job as not run here', () => {
   });
 });
 
+/**
+ * A context whose writes are written down as they are asked for. A refusal rolls its transaction
+ * back, so an empty table after one proves nothing about order; this list survives the rollback,
+ * so an empty one proves the press threw before its first insert, patch, delete or schedule.
+ */
+function watched<C extends { db: object; scheduler: object }>(ctx: C, writes: string[]): C {
+  const watch = <O extends object>(target: O, area: string, verbs: readonly string[]): O =>
+    new Proxy(target, {
+      get(obj, prop) {
+        const value: unknown = Reflect.get(obj, prop, obj);
+        if (typeof value !== 'function') return value;
+        if (!verbs.includes(String(prop))) return value.bind(obj);
+        return (...args: unknown[]) => {
+          writes.push(`${area}.${String(prop)}`);
+          return value.apply(obj, args);
+        };
+      },
+    });
+  return {
+    ...ctx,
+    db: watch(ctx.db, 'db', ['insert', 'patch', 'replace', 'delete']),
+    scheduler: watch(ctx.scheduler, 'scheduler', ['runAfter', 'runAt', 'cancel']),
+  };
+}
+
+describe('a deployment with no tier needs a hand', () => {
+  test('Health’s summary counts it once, beside its crons', async () => {
+    stub({ DEPLOYMENT_TIER: '' });
+    const t = harness();
+    const admin = await seedAdmin(t);
+    const view = await admin.query(api.machineryHealth.summary, { now: T0 });
+    expect(view.sharedData).toBe('noTier');
+    const reds = view.crons.filter((c) => c.verdict.tone === 'red').length;
+    expect(view.counts.needsHand).toBe(reds + 1);
+    // Where a tier is set, nothing is added.
+    stub(NOT_WRITING);
+    const set = await admin.query(api.machineryHealth.summary, { now: T0 });
+    expect(set.counts.needsHand).toBe(set.crons.filter((c) => c.verdict.tone === 'red').length);
+  });
+});
+
 describe('the presses are refused before any write', () => {
   const actor = {} as Doc<'profiles'>;
+  type Ctx = Parameters<Parameters<T['run']>[0]>[0];
 
   test.each([
-    [
-      'Health’s Run now',
-      (t: T) => t.run((ctx) => healthRunNow(ctx, actor, 'retry parked body geometry')),
-    ],
-    [
-      'Weather’s Run now',
-      (t: T) => t.run((ctx) => weatherRunNow(ctx, actor, 'append daily weather archive')),
-    ],
-    ['Start imagery', (t: T) => t.run((ctx) => startImageryImpl(ctx, actor, { season: '2026' }))],
-    ['Poll now', (t: T) => t.run((ctx) => pollNowImpl(ctx, actor))],
-    ['Retry failed', (t: T) => t.run((ctx) => retryFailedImpl(ctx, actor))],
-    ['Try again now', (t: T) => t.run((ctx) => tryAgainNowImpl(ctx, actor))],
+    ['Health’s Run now', (ctx: Ctx) => healthRunNow(ctx, actor, 'retry parked body geometry')],
+    ['Weather’s Run now', (ctx: Ctx) => weatherRunNow(ctx, actor, 'append daily weather archive')],
+    ['Start imagery', (ctx: Ctx) => startImageryImpl(ctx, actor, { season: '2026' })],
+    ['Poll now', (ctx: Ctx) => pollNowImpl(ctx, actor)],
+    ['Retry failed', (ctx: Ctx) => retryFailedImpl(ctx, actor)],
+    ['Try again now', (ctx: Ctx) => tryAgainNowImpl(ctx, actor)],
   ])('%s', async (_label, press) => {
     stub(NOT_WRITING);
     const t = harness();
-    await expect(press(t)).rejects.toThrow(NOT_RUN_HERE);
-    expect(await t.run((ctx) => ctx.db.query('moderationActions').collect())).toEqual([]);
-    expect(await t.run((ctx) => ctx.db.system.query('_scheduled_functions').collect())).toEqual([]);
+    const writes: string[] = [];
+    await expect(t.run((ctx) => press(watched(ctx, writes)))).rejects.toThrow(NOT_RUN_HERE);
+    expect(writes).toEqual([]);
   });
 
-  test('the standing pass’s dry run', async () => {
+  test('the watch sees a press’s writes where it is allowed (the control)', async () => {
+    const t = harness();
+    const writes: string[] = [];
+    await t.run((ctx) => healthRunNow(watched(ctx, writes), actor, 'roll up operator metrics'));
+    expect(writes).toContain('db.insert');
+    expect(writes).toContain('scheduler.runAfter');
+  });
+
+  test('the standing pass’s dry run is refused, and leaves no run', async () => {
     stub(NOT_WRITING);
     const t = harness();
     const admin = await seedAdmin(t);
