@@ -768,3 +768,70 @@ describe('a body’s History of heavy rows on its hazards, Reports and posts (Bo
     );
   });
 });
+
+describe('a History at the end of a long merge chain (Bo46)', () => {
+  test('the links of every body the walk kept leave the first row room: the page moves on, never throws', async () => {
+    const t = harness();
+    const teagan = await person(t, 'Teagan Atwater');
+    const survivor = await lake(t);
+    const T1 = NOW - 60 * MIN;
+    const T2 = NOW - 61 * MIN;
+    // Fifty bodies merged into it, each weighing ~170 KB (a long shore), so the walk takes as many as
+    // the read can afford; each with a tie of links at the cursor's instant and a full page and a
+    // tie before it — every link an *Older* page reads of a body at its worst.
+    const HEAVY = 'x'.repeat(170_000);
+    const light = await t.run((ctx) =>
+      ctx.db.insert('moderationActions', {
+        action: 'set_aliases',
+        targetType: 'waterbody',
+        targetId: survivor,
+        reason: 'Sample',
+        actorId: teagan.id,
+        createdAt: T2,
+      }),
+    );
+    for (let b = 0; b < 50; b++) {
+      await t.run(async (ctx) => {
+        const base = (await ctx.db.get(survivor)) as Doc<'waterBodies'>;
+        const { _id, _creationTime, ...rest } = base;
+        const id = await ctx.db.insert('waterBodies', {
+          ...rest,
+          name: `Cove ${b}`,
+          searchText: `Cove ${b} ${HEAVY}`,
+          mergedIntoId: survivor,
+        });
+        for (let i = 0; i < 520; i++) {
+          await ctx.db.insert('auditBodyLinks', {
+            actionId: light,
+            waterBodyId: id,
+            action: 'set_aliases',
+            self: false,
+            createdAt: i < 200 ? T1 : T2,
+            actor: teagan.id,
+            targetType: 'waterbody',
+          });
+        }
+      });
+    }
+    // The survivor's own row at the cursor's instant, near a document's weight.
+    const [own] = await heavyRows(t, survivor, [
+      {
+        action: 'set_aliases',
+        targetType: 'waterbody',
+        targetId: survivor,
+        at: T1,
+        actorId: teagan.id,
+      },
+    ]);
+    const page = await teagan.as.query(api.bodyConsole.history, {
+      waterBodyId: survivor,
+      limit: 100,
+      before: { at: T1, id: 'z'.repeat(32) },
+    });
+    // The walk ended where the links it would read still left the page its first row: the page
+    // shows rows and says more is left, rather than fail.
+    expect(page.entries.length).toBeGreaterThan(0);
+    expect(page.entries.map((e) => e.id)).toContain(own);
+    expect(page.capped).toBe(true);
+  }, 300_000);
+});

@@ -291,9 +291,10 @@ const nameOf = (p: TakedownPerson | null): string | null =>
 /**
  * The taken-down pins in words, newest first (the server's order), dates in the viewer's zone. A
  * withdrawal is said as its author's, and a decision that also holds a withdrawn pin after it; a
- * reason only where the server sent one (the viewer reads History).
+ * reason only where the server sent one (the viewer reads History). `now` says whether a withdrawn
+ * pin's erasure day has passed (the sweep may not have reached it yet).
  */
-export function takenDownRows(page: TakenDownPage, timeZone?: string): TakenDownRows {
+export function takenDownRows(page: TakenDownPage, now: number, timeZone?: string): TakenDownRows {
   return {
     capped: page.capped,
     rows: page.rows.map((r) => {
@@ -324,7 +325,10 @@ export function takenDownRows(page: TakenDownPage, timeZone?: string): TakenDown
             : TAKEDOWN_WORDS.reason(r.decision.reason.trim()),
         note:
           r.withdrawnAt !== null
-            ? TAKEDOWN_WORDS.erased(r.eraseAt === null ? null : statusDate(r.eraseAt, timeZone))
+            ? TAKEDOWN_WORDS.toBeErased(
+                r.eraseAt === null ? null : statusDate(r.eraseAt, timeZone),
+                r.eraseAt !== null && r.eraseAt <= now,
+              )
             : r.status === 'archived'
               ? TAKEDOWN_WORDS.archived
               : null,

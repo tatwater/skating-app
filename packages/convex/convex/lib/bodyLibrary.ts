@@ -793,7 +793,7 @@ export const isContentTarget = (targetType: ModerationTargetType): boolean =>
  * document's worst: the writer's own transaction is already part spent, and a link is never worth
  * failing it. A member past it is left unread (its body unlinked), never read over the limit.
  */
-const MEMBER_READ_RESERVE = 4 * 1024 * 1024;
+export const MEMBER_READ_RESERVE = 4 * 1024 * 1024;
 
 /**
  * **The body an audit row recorded for its target** (Bo44): the target's own body at the write,

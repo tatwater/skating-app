@@ -231,7 +231,9 @@ function HazardsReads({ bodyId: id, lit: framed = null, onLitChange }: BodyTabPr
       patternsWaiting={can('body.read') ? patternsWaitingOf(readState(waiting)) : null}
       folded={litHazard === null ? null : foldedOf(folded as Loadable<FoldedAnswer> | undefined)}
       takenDown={
-        takenDown === null ? null : readOf(takenDown, (page) => takenDownRows(page, timeZone))
+        takenDown === null
+          ? null
+          : readOf(takenDown, (page) => takenDownRows(page, ageNow, timeZone))
       }
       {...(can('content.moderate')
         ? {

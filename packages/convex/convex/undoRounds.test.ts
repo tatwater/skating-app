@@ -1377,13 +1377,14 @@ const PAGE_ROUNDS = 8;
  * so at most a wave's worth of audit-row reads are in flight at once: {@link HISTORY_ROW_WAVE} rows
  * (the rows keep three documents back for the steps after them), then {@link HISTORY_UNDO_WAVE}
  * undoing rows. The first row is read whole by itself (`headFirst`), so a page of ten costs
- * {@link HISTORY_PAGE_ROUNDS}, and each further wave of rows or of undoing rows a round. Before Bo46
- * a page of 50 cost 8 rounds, and could read past the transaction's limit on rows near a document's
- * weight.
+ * {@link HISTORY_PAGE_ROUNDS}, and each further wave of rows or of undoing rows a round. Each actor a
+ * link names is read in its link's wave, no round of its own (measured: 50 rows 18 rounds, 10 rows 9;
+ * 19 and 10 before). Before Bo46 a page of 50 cost 8 rounds, and could read past the transaction's
+ * limit on rows near a document's weight.
  */
 const HISTORY_UNDO_WAVE = Math.floor(CHARGED_QUERY_BUDGET / DOC_MAX);
 const HISTORY_ROW_WAVE = HISTORY_UNDO_WAVE - 3;
-const HISTORY_PAGE_ROUNDS = 10;
+const HISTORY_PAGE_ROUNDS = 9;
 const waves = (rows: number, wave: number) => Math.ceil(Math.max(0, rows - 1) / wave);
 const historyRounds = (rows: number) =>
   HISTORY_PAGE_ROUNDS +

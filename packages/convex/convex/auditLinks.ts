@@ -22,7 +22,6 @@
  * *What* reads an older removal's row to place it.
  */
 
-import { POST_MAX_REPORTS } from '@skating/core';
 import { type Infer, v } from 'convex/values';
 import { internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
@@ -33,6 +32,7 @@ import {
   isContentTarget,
   LOT_LINK_CAP,
   linkAuditRow,
+  MEMBER_READ_RESERVE,
   recordedBodyOf,
 } from './lib/bodyLibrary';
 import { literals } from './lib/validators';
@@ -154,9 +154,14 @@ export const CONTENT_KINDS = [
 type ContentKind = (typeof CONTENT_KINDS)[number];
 
 /**
- * The most one row's resolution can read (`bodiesOfTarget`), at a document's worst each: the target;
- * a comment's or photo's Report (or a photo's put-in); a Post's members, read past the resolver's own
- * 4 MiB reserve. A row that recorded its body reads nothing.
+ * What one row's resolution needs left to start (`bodiesOfTarget`), at a document's worst each: the
+ * target; a comment's or photo's Report (or a photo's put-in). A Post is priced at itself and one
+ * member past the resolver's own reserve ({@link MEMBER_READ_RESERVE}), not at all ten members: its
+ * members are read in waves only while the transaction affords them, so a Post never reads past the
+ * limit — one whose members it couldn't all read comes back `partial`, which stops the page there
+ * (and a page of one links it short, logged). Priced at its whole worst, no Post fit a page that had
+ * read anything, and every page of Posts halved down to one. A row that recorded its body reads
+ * nothing.
  */
 const RESOLVE_WORST: Record<ContentKind, number> = {
   hazard: MiB,
@@ -165,7 +170,7 @@ const RESOLVE_WORST: Record<ContentKind, number> = {
   accessAlert: MiB,
   comment: 2 * MiB,
   photo: 2 * MiB,
-  post: (1 + POST_MAX_REPORTS) * MiB + 4 * MiB,
+  post: 2 * MiB + MEMBER_READ_RESERVE,
 };
 /** Kept back past a row's worst for its links' own reads (`linkAuditRow`'s one small range). */
 const LINK_RESERVE = MiB / 2;

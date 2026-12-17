@@ -7,6 +7,7 @@ import { faceLoaded, must } from '@/components/kit/storyKit';
 import { ThemePair } from '../../../../../../.storybook/theme';
 import { HazardsTabView, type HazardsTabViewProps } from './HazardsTabView';
 import {
+  BODY_NOW,
   dailyFrom,
   FEB_ARCHIVED,
   FEB_HAZARDS,
@@ -299,7 +300,7 @@ export const TakenDown: Story = {
   args: {
     hazards: hazardRows(FEB_HAZARDS, FEB_NOW),
     archived: archivedRows(FEB_ARCHIVED),
-    takenDown: takenDownRows(TAKEN_DOWN_PAGE),
+    takenDown: takenDownRows(TAKEN_DOWN_PAGE, BODY_NOW),
     onRestore: fn(async () => true),
   },
   play: async ({ canvasElement, args }) => {
@@ -327,7 +328,7 @@ export const TakenDown: Story = {
 export const TakenDownCapped: Story = {
   name: 'Taken down, capped',
   args: {
-    takenDown: { ...takenDownRows(TAKEN_DOWN_PAGE), capped: true },
+    takenDown: { ...takenDownRows(TAKEN_DOWN_PAGE, BODY_NOW), capped: true },
     onRestore: fn(async () => true),
   },
   play: async ({ canvasElement }) => {

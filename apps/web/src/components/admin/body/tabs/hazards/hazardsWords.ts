@@ -280,9 +280,17 @@ export const TAKEDOWN_WORDS = {
   /** Its author took it back: *Withdrawn by Sam, its author, 3 Feb 2027*. */
   withdrawn: (day: string, by: string | null): string =>
     by === null ? `Withdrawn by its author ${day}` : `Withdrawn by ${by}, its author, ${day}`,
-  /** When a withdrawn pin is erased, or that nothing has set the day. */
-  erased: (day: string | null): string =>
-    day === null ? 'No erasure date set while something holds it' : `Erased ${day}`,
+  /**
+   * When a withdrawn pin is due to be erased: a pin on this list isn't erased yet, so a day to come
+   * reads *To be erased*, a day gone by that the sweep hasn't reached yet reads as overdue, and a pin
+   * a decision or a flag holds has no day at all.
+   */
+  toBeErased: (day: string | null, passed: boolean): string =>
+    day === null
+      ? 'No erasure date set while something holds it'
+      : passed
+        ? `Due to be erased ${day}, not erased yet`
+        : `To be erased ${day}`,
   /** A decision's reason, as the moderator wrote it. */
   reason: (reason: string): string => `“${reason}”`,
   /** A pin archived by skaters' votes before or after it was taken down. */

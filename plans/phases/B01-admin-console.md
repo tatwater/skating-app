@@ -14297,6 +14297,7 @@ Row ids: `Bo` is Bodies, `Pe` is People, `Sh` is shared or engine.
 | Bo45 | The Hazards tab doesn't show staff the pins taken down | Body console Hazards tab | built on `b01/body-followups` (2026-12-17; *A body's follow-ups*), not merged | missing | S | `convex dev --once` on dev after merge (one new index) |
 | Bo46 | A body's History made of audit rows near a document's weight (~1 MB) fails to load past about nine rows a page: each row is read for the page and again for its undo state (measured on a throwaway local backend, 2026-12-12) | `bodyConsole.ts` `historyPage`; `lib/undo.ts` `undoStates` | built on `b01/body-followups` (2026-12-17; *A body's follow-ups*), not merged | performance | M | — |
 | Bo47 | Four other lists still read audit rows without charging them to the request's budget, as History did before Bo46: the Overview's feed (`moderation.listActions`), a person's Decisions (`decisionsPage`), the cost ledger's history, and the record's Reversed list | `moderation.ts`, `people.ts`, the ledger's reads, `contentRecord.ts` | open: later | performance | M | Each read through the budget as History now is (`undoStatesWithin`, `headFirst`); not designed |
+| Bo48 | `writeAudit`'s link reads (`bodiesOfTarget`: a target, a Report, a Post's members) aren't charged to a bulk writer's own read budget: a writer that sizes its page by a budget can be surprised by them. They are bounded by the transaction's real bytes (a Post's members past a 4 MiB reserve, linked short and logged when spent), so nothing fails, but the writer's plan doesn't see them | `lib/audit.ts`, `lib/bodyLibrary.ts`, the bulk writers | open: later | performance | S | Charge the hook's reads to the writer's `ReadBudget` when it has one; not designed |
 
 #### The People rows
 
@@ -31714,16 +31715,21 @@ Bo46 and the town Co43 left open.
   only way to be right for a write that deleted its target first (an erasure), and it keeps a
   backfilled row on the body it was written on after a refile. It costs no read: the id is checked
   as a body's id and taken as is. A body merged away since is still the body the row was written on,
-  and History reads a survivor's absorbed bodies with it, as for every other link; an unmerge
-  gives the rows back with the body, as it does for put-ins and bays. A row that recorded none reads
-  its target as it stands (a refiled pin's later rows go to its new body).
+  and History reads a survivor's absorbed bodies with it, as for every other link, so an unmerge
+  gives those rows back with the body. A row that recorded none links to the body its target is on
+  when it is written or backfilled (a refiled pin's later rows go to its new body): one written while
+  its body is merged away links to the survivor and stays there after an unmerge, as a put-in's rows
+  do. An unmerge doesn't give every row back.
 - **Linked, never refreshing.** The library counts none of these (a Report's own write and
   moderation recompute the body already), so `refreshesTheBody` keeps them out of the audit hook's
   refresh: a Post's takedown, which audits every member, adds links and no refresh.
 - **What isn't linked, by default** (the coordinator's acceptance of these as the defaults,
-  2026-12-17; the founder can reverse any): an erased Post's, comment's or photo's `erase` row stays
-  unlinked — the erasure keeps no body for them and the record sheet shows staff none, so History
-  adds none (`noBody`); recording one at the erasure, as Pe25 does for a Report, is the way back.
+  2026-12-17; the founder can reverse any): an erased Post's `erase` row stays unlinked — the erasure
+  keeps no body for it and the record sheet shows staff none, so History adds none (`noBody`);
+  recording one at the erasure, as Pe25 does for a Report, is the way back. A comment's or photo's
+  row links while the row it names is still there with its Report — a comment kept as a shell for its
+  replies, or a purged photo's tombstone, keeps its `reportId` — and stays unlinked only once that
+  row is gone.
   Flags on a Report or a hazard stay unlinked, as before (only a flag on the body is one of its
   asks), and a hazard's photo stays unlinked (no row points from a photo to its pin): both later.
 - **#272 (group shares)** writes no audit row about a post or a body: only `set_posting_permission`
@@ -31742,8 +31748,10 @@ Bo46 and the town Co43 left open.
   any of these rows.
 - **The backfill** (`auditLinks:backfillContent`): one target kind at a time over its own `by_target`
   range, one `.paginate()` per execution, at most 100 audit rows and 2 MiB a page; each row resolved
-  only while the transaction affords that kind's worst (1 MiB a target, 2 MiB a comment or photo,
-  15 MiB a Post with its members and reserve). A row it can't afford, or a Post whose members it
+  only while the transaction affords that kind's worst (1 MiB a target, 2 MiB a comment or photo; a
+  Post at itself and one member past the resolver's 4 MiB reserve, since its members are read only
+  as far as the transaction affords — priced at all ten members, no Post fit a page that had read
+  anything and every page of Posts halved down to one). A row it can't afford, or a Post whose members it
   couldn't all read, stops the page: what it linked stays linked, and the page runs again at half the
   size from the same cursor, passing over (`skip`) the rows it already counted, so no row is counted
   twice or passed by (a page of one always runs whole, and a Post it still links short there is
@@ -31768,8 +31776,9 @@ Bo46 and the town Co43 left open.
   *Hazards* offered); the web's `BodyHistoryFilter.test.tsx` (each kind's words, *Hazards* offered)
   and `bodySearch.test.ts`; the *Admin/History/Filters* stories (two hazard rows, a *Hazards* story).
   The halving is driven by a test seam (`stopAfter`) and the spent writer by a stubbed meter: the
-  harness doesn't meter an inline handler, and real ~1 MiB rows would need ~14 MiB of fixtures. Not
-  tested: a backfill page stopped by a Post read short (the same stop as the budget's).
+  harness doesn't meter an inline handler. Under the harness's real meter: a page of Posts read past
+  half a MiB goes through in one execution, and a page stopped by a Post read short (eighteen
+  ~0.9 MB Reports) re-runs and links it whole.
 
 #### The pins taken down, on the Hazards tab (Bo45)
 
@@ -31777,8 +31786,10 @@ Bo46 and the town Co43 left open.
   named winter for an earlier one), collapsed at first: the winter's pins a moderator hid or removed,
   and those their author withdrew that aren't erased yet, newest first. Each row says *Not on the
   map*, who drew it and when, and the decision that holds it down (or the withdrawal and when it is
-  erased); the group's own line says none of it is on the map for skaters or counted under *On the
-  lake*, and its count is its own, never the live count's. A pin skaters' votes archived says so,
+  due to be erased); the group's own line says none of it is on the map for skaters or counted under *On
+  the lake*, and its count is its own, never the live count's. A withdrawn pin is never said to be
+  erased: its day reads *To be erased*, a day gone by that the sweep hasn't reached *Due to be erased
+  …, not erased yet*, and one a decision or a flag holds has no date at all. A pin skaters' votes archived says so,
   and stays archived when restored. Nothing in the group says a hazard is gone or the body clear
   (`LAKE_CLAIM`, fast-checked).
 - **The read** (`hazardTakedowns.listForBody`): `content.read`; who decided and why only with
@@ -31790,7 +31801,10 @@ Bo46 and the town Co43 left open.
 - **Restore** where `recordCan` offers it, the record sheet's own rule: the record write to visible
   (`setModerationStatus`), current winter only. Its receipt's Undo takes the pin down again. Both
   write an audit row on the hazard, so (Bo44) each is in the body's History under *Hazards*
-  (`auditLinksContent.test.ts`).
+  (`auditLinksContent.test.ts`). Each row's Restore waits on its own write, so one in flight holds
+  no other back; a restored row leaves, and focus goes to the next row's Restore, else the one
+  before, else the group's head, else the group's place — never the page. The group is drawn when
+  the lake's reports couldn't be read, its own read having come in.
 
 #### The hazard's town on Hazard Merges (Co43)
 
@@ -31812,13 +31826,23 @@ Bo46 and the town Co43 left open.
   row it couldn't reach `CUT`), the first row alone first (`headFirst`, now in `lib/readBudget`), so
   a page is never empty. A body's History keeps 8 MiB back; a person's keeps about 3 MiB for its
   first row.
-- **The cost.** More read rounds: 50 light rows take 8 to 19, the worst page 29. A page of ~1 MiB
-  rows is short: about 8 on a body, about 2 on a person.
+- **The cost.** More read rounds: 50 light rows take 8 to 18, the worst page 30 (measured after
+  Bo44's merge). Each actor a link names is read in its link's wave, with no round of its own
+  (19 before). A page of ~1 MiB rows is short: about 8 on a body, about 2 on a person.
+- **Not done: the first row read inside the first wave.** The review measured 16 rounds that way.
+  Keeping its guarantee (the first row always fits) needs the head's worst kept back across each of
+  the undo engine's steps, since later rows in one step could spend what the head needs in the next.
+  That is a change inside `lib/undo.ts`'s steps, not a reordering, so it was left for later.
+- **A long merge chain leaves the first row room.** The walk over absorbed bodies now keeps back,
+  past its 8 MiB, the links it will read of every body it keeps (a tie, a page and a tie each, at
+  ~384 bytes a link). Before, 50 heavy bodies' links could eat the first row's share and the page
+  threw (`historyWeight.test.ts`, reproduced first). A chain now stops sooner and says `capped`.
 - **With Bo44:** a body's History of heavy rows on its hazards, Reports and post pages every row
   once, in order, with the undo the engine gives each row alone, unfiltered and under *Hazards* and
   *The record* (`historyWeight.test.ts`).
 - **Left for later** (register Bo47): four other lists read audit rows uncharged — the Overview's
-  feed, a person's Decisions, the cost ledger's history and the record's Reversed list.
+  feed, a person's Decisions, the cost ledger's history and the record's Reversed list. And (Bo48)
+  `writeAudit`'s link reads aren't charged to a bulk writer's own budget.
 
 #### What the build found (Bo45, Co43)
 

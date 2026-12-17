@@ -6,6 +6,7 @@ import { statusDate } from '../../frame/bodyModel';
 import { stubJsdomAnimations } from '../jsdomStubs';
 import { HazardsTabView, type HazardsTabViewProps } from './HazardsTabView';
 import {
+  BODY_NOW,
   FEB_ARCHIVED,
   FEB_HAZARDS,
   FEB_NOW,
@@ -26,7 +27,7 @@ import { LAKE_CLAIM, TAKEDOWN_WORDS } from './hazardsWords';
 beforeAll(stubJsdomAnimations);
 
 const TZ = 'America/New_York';
-const ROWS = takenDownRows(TAKEN_DOWN_PAGE, TZ);
+const ROWS = takenDownRows(TAKEN_DOWN_PAGE, BODY_NOW, TZ);
 const [WITHDRAWN, REMOVED, HIDDEN] = TAKEN_DOWN_PAGE.rows;
 const day = (at: number) => statusDate(at, TZ);
 
@@ -46,7 +47,7 @@ describe('takenDownRows', () => {
       reported: `Reported ${day(WITHDRAWN?.reportedAt ?? 0)} by Sam`,
       down: `Withdrawn by Sam, its author, ${day(WITHDRAWN?.withdrawnAt ?? 0)}`,
       reason: null,
-      note: `Erased ${day(WITHDRAWN?.eraseAt ?? 0)}`,
+      note: `To be erased ${day(WITHDRAWN?.eraseAt ?? 0)}`,
       restorable: false,
     });
     // A deleted account is named by the tombstone; staff by first name.
@@ -94,7 +95,7 @@ describe('takenDownRows', () => {
         },
       ],
     };
-    const [a, b, c] = takenDownRows(page, TZ).rows;
+    const [a, b, c] = takenDownRows(page, BODY_NOW, TZ).rows;
     expect(a?.reported).toBe(`Reported ${day(REMOVED?.reportedAt ?? 0)}`);
     expect(a?.down).toBe('Hidden · who and when aren’t on record');
     expect(a?.reason).toBeNull();
@@ -104,7 +105,29 @@ describe('takenDownRows', () => {
     expect(b?.note).toBe('No erasure date set while something holds it');
     // Nothing on record at all: still never on the map.
     expect(c?.down).toBe('Not on the map');
-    expect(takenDownRows(page, TZ).capped).toBe(true);
+    expect(takenDownRows(page, BODY_NOW, TZ).capped).toBe(true);
+  });
+
+  it('a withdrawn pin is never said to be erased: its day to come, a day gone by the sweep hasn’t reached, or held', () => {
+    const withdrawn = WITHDRAWN as TakenDownPage['rows'][number];
+    const at = (eraseAt: number | null) =>
+      takenDownRows({ capped: false, rows: [{ ...withdrawn, eraseAt }] }, BODY_NOW, TZ).rows[0]
+        ?.note;
+    const later = BODY_NOW + 3 * 86_400_000;
+    const gone = BODY_NOW - 2 * 86_400_000;
+    expect(at(later)).toBe(`To be erased ${day(later)}`);
+    // Its day has passed and the sweep hasn't reached it: still on the list, so not erased yet.
+    expect(at(gone)).toBe(`Due to be erased ${day(gone)}, not erased yet`);
+    expect(at(BODY_NOW)).toBe(`Due to be erased ${day(BODY_NOW)}, not erased yet`);
+    // A decision or a flag holds it: no clock, so no date at all.
+    expect(at(null)).toBe('No erasure date set while something holds it');
+    fc.assert(
+      fc.property(fc.option(fc.integer({ min: -400, max: 400 })), (days) => {
+        const note = at(days === null ? null : BODY_NOW + days * 86_400_000) ?? '';
+        expect(note).not.toMatch(/^Erased/);
+        if (days === null) expect(note).not.toMatch(/\d/);
+      }),
+    );
   });
 
   it('nothing the group says reads as the lake being clear (fast-check)', () => {
@@ -126,7 +149,8 @@ describe('takenDownRows', () => {
             TAKEDOWN_WORDS.decision('hidden', when, who),
             TAKEDOWN_WORDS.decision('removed', when, who),
             TAKEDOWN_WORDS.withdrawn(when ?? '1 Jan 2027', who),
-            TAKEDOWN_WORDS.erased(when),
+            TAKEDOWN_WORDS.toBeErased(when, false),
+            TAKEDOWN_WORDS.toBeErased(when, true),
             TAKEDOWN_WORDS.archived,
             TAKEDOWN_WORDS.restore,
             TAKEDOWN_WORDS.restoreLabel('Thin ice'),
@@ -205,8 +229,8 @@ describe('the taken-down group', () => {
   });
 
   it('Restore on the rows the server offers it, this winter only; pressed, it waits on the write', async () => {
-    let land: (v: boolean) => void = () => {};
-    const onRestore = vi.fn(() => new Promise<boolean>((r) => (land = r)));
+    const lands: ((v: boolean) => void)[] = [];
+    const onRestore = vi.fn(() => new Promise<boolean>((r) => lands.push(r)));
     const { rerender } = render(
       <HazardsTabView {...base} takenDown={ROWS} onRestore={onRestore} />,
     );
@@ -219,16 +243,77 @@ describe('the taken-down group', () => {
     await userEvent.click(buttons[0] as HTMLElement);
     expect(onRestore).toHaveBeenCalledWith('h-down-removed');
     expect(buttons[0]).toHaveAttribute('aria-busy', 'true');
-    // A second press while one is out sends nothing.
-    await userEvent.click(buttons[1] as HTMLElement);
+    // Pressed again while it is out, it sends nothing; another pin's Restore isn't held back.
+    await userEvent.click(buttons[0] as HTMLElement);
     expect(onRestore).toHaveBeenCalledTimes(1);
-    land(true);
+    await userEvent.click(buttons[1] as HTMLElement);
+    expect(onRestore).toHaveBeenLastCalledWith('h-down-hidden');
+    expect(onRestore).toHaveBeenCalledTimes(2);
+    expect(buttons[1]).toHaveAttribute('aria-busy', 'true');
+    for (const land of lands) land(false);
     await vi.waitFor(() => expect(buttons[0]).not.toHaveAttribute('aria-busy'));
+    await vi.waitFor(() => expect(buttons[1]).not.toHaveAttribute('aria-busy'));
     // A past winter is a record: nothing on it acts.
     rerender(
       <HazardsTabView {...base} season={SEASON - 1} takenDown={ROWS} onRestore={onRestore} />,
     );
     expect(screen.queryAllByRole('button', { name: /^Restore / })).toHaveLength(0);
+    cleanup();
+  });
+
+  it('a restored row leaves, and focus goes to the next Restore, else the one before, never the page', async () => {
+    const onRestore = vi.fn(async () => true);
+    const without = (...ids: string[]) => ({
+      ...ROWS,
+      rows: ROWS.rows.filter((r) => !ids.includes(r.id)),
+    });
+    const { rerender } = render(
+      <HazardsTabView {...base} takenDown={ROWS} onRestore={onRestore} />,
+    );
+    await open();
+    const removed = screen.getByRole('button', { name: 'Restore Open water / lead' });
+    await userEvent.click(removed);
+    await vi.waitFor(() => expect(removed).not.toHaveAttribute('aria-busy'));
+    // The read drops the restored pin's row: the next row's Restore takes focus.
+    rerender(
+      <HazardsTabView {...base} takenDown={without('h-down-removed')} onRestore={onRestore} />,
+    );
+    expect(document.activeElement).toBe(
+      screen.getByRole('button', { name: 'Restore Pressure ridge, Shaker Bridge' }),
+    );
+    // The last Restore on the list, restored: the group's head, its rows still listed.
+    await userEvent.click(document.activeElement as HTMLElement);
+    rerender(
+      <HazardsTabView
+        {...base}
+        takenDown={without('h-down-removed', 'h-down-hidden')}
+        onRestore={onRestore}
+      />,
+    );
+    expect(document.activeElement).toBe(
+      screen.getByRole('button', { name: /Taken down this winter/ }),
+    );
+    cleanup();
+  });
+
+  it('the last pin restored: focus stays at the group’s place, not on the page', async () => {
+    const onRestore = vi.fn(async () => true);
+    const one = { ...ROWS, rows: ROWS.rows.filter((r) => r.id === 'h-down-hidden') };
+    const { rerender } = render(<HazardsTabView {...base} takenDown={one} onRestore={onRestore} />);
+    await open();
+    const button = screen.getByRole('button', { name: /^Restore / });
+    await userEvent.click(button);
+    await vi.waitFor(() => expect(button).not.toHaveAttribute('aria-busy'));
+    rerender(<HazardsTabView {...base} takenDown={{ ...one, rows: [] }} onRestore={onRestore} />);
+    expect(document.activeElement).toBe(group());
+    cleanup();
+  });
+
+  it('is drawn when the lake’s reports couldn’t be read, its own read having come in', async () => {
+    render(<HazardsTabView {...base} hazards="error" takenDown={ROWS} onRetry={vi.fn()} />);
+    expect(screen.getByText('The hazards on the lake couldn’t be read')).toBeVisible();
+    await open();
+    expect(document.querySelectorAll('[data-slot="taken-down-row"]')).toHaveLength(3);
     cleanup();
   });
 

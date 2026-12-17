@@ -304,7 +304,9 @@ const HISTORY_BYTES_RESERVE = 8 * 1024 * 1024;
  * The bodies merged into this one — and into those, hop by hop, since a body that absorbed others
  * can itself be merged later while its absorbed keep pointing at it. Up to
  * {@link HISTORY_ABSORBED}, and only while the read can afford another body after the rest of the
- * history; either stop says `truncated`.
+ * history — the page's reserve ({@link HISTORY_BYTES_RESERVE}) past the links it will read of the body
+ * and of every body kept, at their worst, so those reads never eat into the page's first row (a long
+ * chain once could, and its History failed). Either stop says `truncated`.
  */
 async function absorbedInto(
   ctx: QueryCtx,
@@ -320,10 +322,11 @@ async function absorbedInto(
     for await (const b of children) {
       if (seen.has(b._id)) continue;
       if (ids.length >= HISTORY_ABSORBED) return { ids, truncated: true };
+      const m = await ctx.meta.getTransactionMetrics();
+      const links = (LINKS_OWN_MAX + (ids.length + 1) * LINKS_ABSORBED_MAX) * LINK_ROW_MAX;
+      if (m.bytesRead.remaining < HISTORY_BYTES_RESERVE + links) return { ids, truncated: true };
       seen.add(b._id);
       ids.push(b._id);
-      const m = await ctx.meta.getTransactionMetrics();
-      if (m.bytesRead.remaining < HISTORY_BYTES_RESERVE) return { ids, truncated: true };
     }
   }
   return { ids, truncated: false };
@@ -370,6 +373,22 @@ const FILTER_SCAN_ABSORBED = 60;
 const TIE_TAKE = 200;
 /** Rounds a filtered page reads, past its first, while it is short and more is left (one body). */
 const FILTER_ROUNDS = 3;
+
+/**
+ * The most a link (`auditBodyLinks`) weighs: four ids, a verb, a target kind, a flag and two numbers
+ * — about 300 bytes as Convex counts them, rounded up.
+ */
+const LINK_ROW_MAX = 384;
+/**
+ * The links a page reads of one body merged in, at most: the cursor's tie, a page and the tie at its
+ * last instant ({@link bodyLinksPage}, its take at most a page and one past it).
+ */
+const LINKS_ABSORBED_MAX = 2 * TIE_TAKE + HISTORY_MAX + 1;
+/**
+ * And of the body itself, once a body is merged in (a chain reads one round): a filtered page's scan,
+ * with both ties.
+ */
+const LINKS_OWN_MAX = 2 * TIE_TAKE + FILTER_SCAN;
 /**
  * Audit rows a *What* page reads at most to place links written before links carried their target
  * kind (`auditLinks:backfillActors` fills them; until it has, a removal's kind is its row's).
@@ -607,7 +626,8 @@ const PROFILE: WaveCost = { bytes: ROW_MAX.profile, reads: 1 };
  * **The leading run of `links` read whole within the request's budget** (Bo46) — each row's audit
  * row (once: a *What* lookup's row is taken from `inHand`, and its undo state never reads it again),
  * its undo state (`undoStatesWithin`: every read it makes charged, in page order), and its actor
- * (each person once a page, into `people`). Each step's reads go in page order, in waves, each at
+ * (each person once a page, into `people`: read in the wave of the first link naming them, or after
+ * the undo step for a link from before links carried their actor). Each step's reads go in page order, in waves, each at
  * its worst case and then charged what it weighs; the run ends before the first row a step had no
  * room for, so which rows a page shows depends only on the data. `head`: `links` is the page's first
  * row alone, whose undo check past the budget says "check elsewhere" rather than end the page.
@@ -626,14 +646,39 @@ async function historyRowsWhole(
   // first row.
   const aside = head ? 0 : Math.max(0, Math.min(HISTORY_FOLLOW, budget.bytes));
   budget.setAside(aside);
+  // Each actor a link names is read with the first link naming it, in that link's wave: no round of
+  // its own (the links carry their actor; a link from before they did is named after the undo step).
+  const actorWith = new Map<string, string>();
+  for (const link of links) {
+    const id = link.actor;
+    if (id === undefined || id === 'machine' || people.has(id)) continue;
+    if (![...actorWith.values()].includes(id)) actorWith.set(link.actionId, id);
+  }
   const read = await budget
     .waves<LinkRow, Doc<'moderationActions'> | null | Cut>(
       links,
-      (link) => (inHand.has(link.actionId) ? IN_HAND : AUDIT_ROW),
-      (link, share): Promise<Doc<'moderationActions'> | null> =>
-        inHand.has(link.actionId)
-          ? Promise.resolve(inHand.get(link.actionId) ?? null)
-          : share.read('moderationAction', () => ctx.db.get(link.actionId)),
+      (link) => {
+        const row = inHand.has(link.actionId) ? IN_HAND : AUDIT_ROW;
+        return actorWith.has(link.actionId)
+          ? { bytes: row.bytes + PROFILE.bytes, reads: row.reads + 1 }
+          : row;
+      },
+      async (link, share): Promise<Doc<'moderationActions'> | null> => {
+        const actor = actorWith.get(link.actionId);
+        const [row] = await Promise.all([
+          inHand.has(link.actionId)
+            ? Promise.resolve(inHand.get(link.actionId) ?? null)
+            : share.read('moderationAction', () => ctx.db.get(link.actionId)),
+          actor === undefined
+            ? undefined
+            : share
+                .read('profile', () => ctx.db.get(actor as Id<'profiles'>))
+                .then((p) => {
+                  people.set(actor, personViewOf(p));
+                }),
+        ]);
+        return row;
+      },
       () => CUT,
     )
     .finally(() => budget.release(aside));

@@ -688,6 +688,96 @@ describe('the backfill', () => {
     },
   );
 
+  test('an ordinary page of Posts goes through in one execution, its page read past half a MiB', async () => {
+    const t = harness();
+    const w = await seed(t);
+    // Thirty rows on the seeded Post, each with a long reason: the page reads ~0.9 MB before any
+    // Post is resolved (priced at all ten members' worst, no Post fit after that, and the page
+    // halved down to one).
+    await t.run(async (ctx) => {
+      for (let i = 0; i < 30; i++) {
+        await ctx.db.insert('moderationActions', {
+          actorId: w.mod,
+          action: 'hide',
+          targetType: 'post',
+          targetId: w.post,
+          reason: 'r'.repeat(30_000),
+          createdAt: NOW - 1000 + i,
+        });
+      }
+    });
+    const out = await t.mutation(internal.auditLinks.backfillContent, {
+      kind: 'post',
+      chain: false,
+    });
+    expect(out).toMatchObject({ rows: 30, linked: 60, rerunAt: null });
+  });
+
+  test('a Post read short stops its page, and the re-run links it whole; a page of Posts isn’t halved first', async () => {
+    const t = harness();
+    const w = await seed(t);
+    // Two Posts of Reports near a document's weight each: eight in the first (~7 MB), read whole;
+    // ten in the second, which the page can afford to start (itself and a member past the reserve)
+    // but not to finish — its members are read only as far as the transaction affords.
+    const HEAVY = 'x'.repeat(900_000);
+    const rows: Id<'moderationActions'>[] = [];
+    for (const [p, n] of [8, 10].entries()) {
+      // A few heavy Reports a transaction, so no seeding write passes the limit.
+      const members: Id<'reports'>[] = [];
+      for (let i = 0; i < n; i += 2) {
+        members.push(
+          ...(await t.run(async (ctx) => {
+            const made: Id<'reports'>[] = [];
+            for (let k = i; k < i + 2; k++) {
+              const r = await report(ctx, w.skater, k % 2 === 0 ? w.a : w.b);
+              await ctx.db.patch(r, { subAreaName: HEAVY });
+              made.push(r);
+            }
+            return made;
+          })),
+        );
+      }
+      await t.run(async (ctx) => {
+        const post = await ctx.db.insert('posts', {
+          authorId: w.skater,
+          reportIds: members,
+          photoIds: [],
+          latestSkateEndTime: NOW,
+          moderationStatus: 'visible' as const,
+          createdAt: NOW,
+          updatedAt: NOW,
+        });
+        rows.push(
+          await ctx.db.insert('moderationActions', {
+            actorId: w.mod,
+            action: 'hide',
+            targetType: 'post',
+            targetId: post,
+            reason: 'an older action',
+            createdAt: NOW - 1000 + p,
+          }),
+        );
+      });
+    }
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      const first = await t.mutation(internal.auditLinks.backfillContent, {
+        kind: 'post',
+        pageSize: 2,
+        chain: true,
+      });
+      // The first Post went through on a page that had read the page; the second stopped it.
+      expect(first).toMatchObject({ rows: 1, linked: 2, rerunAt: 1, isDone: false });
+      expect(await linksOf(t, rows[0] as Id<'moderationActions'>)).toEqual([w.a, w.b].sort());
+      await t.finishAllScheduledFunctions(() => {});
+      // The re-run read the second whole in a transaction of its own: no row linked short.
+      expect(await linksOf(t, rows[1] as Id<'moderationActions'>)).toEqual([w.a, w.b].sort());
+      expect(warn).not.toHaveBeenCalled();
+    } finally {
+      warn.mockRestore();
+    }
+  }, 120_000);
+
   test('a row linked short gets only its missing links, counted as written', async () => {
     const t = harness();
     const w = await seed(t);
