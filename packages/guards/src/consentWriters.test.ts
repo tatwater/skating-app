@@ -100,6 +100,9 @@ const TOUCHES: Record<string, Touch> = {
     patches: ['record._id'],
   },
   'dataExport.ts:collect': { why: 'the export (read)' },
+  'dataExport.ts:collectRecords': {
+    why: 'the export’s per-account records: the terms readings (read)',
+  },
   'machineryPrivacy.ts:head': {
     why: 'Machinery › Privacy’s head: due purges and old readings counted, capped (read; B01-8i)',
   },
