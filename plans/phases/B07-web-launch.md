@@ -39,7 +39,7 @@ outside the repo; §2.2 records what they measured.
 - **Dev writes the shared data until the cutover** (the governor's ruling, closing a gap the build
   found): a deployment writes shared data on `production`, or on `dev` with `DEV_WRITES_SHARED_DATA`
   exactly `until-cutover`; only the production-only crons and production's names read it. Set on dev
-  before B07-1 deploys, unset at the cutover, its code deleted in the last PR (§2.3, §3, §14).
+  before B07-1 merges, unset at the cutover, its code deleted in the last PR (§2.3, §3, §14).
 - **Dev keeps its address,** `skating-app-eight.vercel.app`, on one Vercel project; there is no
   `dev.skate.report` (§3.5, §4).
 - **The refresh is a console button that starts a GitHub workflow** (§5), in B07-5.
@@ -230,7 +230,7 @@ deployments in the same Convex project, from a read-only snapshot export of dev:
   `writesSharedData`; the host check keeps a rehearsal that copied dev's variables from becoming a
   second writer). Only the production-only crons and production's names read it; the `[DEV]` mark,
   the test groups, the Inbox seed and `isProd` read the tier alone. The variable is set on dev with
-  `DEPLOYMENT_TIER` before B07-1's code is deployed, and unset at the cutover — the same moment dev's
+  `DEPLOYMENT_TIER` before B07-1 merges (so no dev deploy of main runs without them), and unset at the cutover — the same moment dev's
   own `R2_BUCKET` and `FLY_APP` are set, before production's first deploy (§3.1, §3.4). Its code is
   deleted in B07's last PR after the cutover (§14). Machinery's Health says which deployment writes
   the shared data, in a line under its head — red when the deployment states no tier, since then
@@ -273,9 +273,15 @@ deployments in the same Convex project, from a read-only snapshot export of dev:
   The Inbox repair runs hourly, on both. As built: the Bodies library repair ticks every 4 minutes
   and sizes its batch from the library's own body count (`driftBatchFor`: 10 at 24,961 bodies, a
   6.9-day lap; it holds 7 days to 50,400 bodies, after which the cap of 20 a tick lets the lap
-  stretch, 8.3 days at 60,000). The two hourly repairs keep their pages (8 Corpus tasks bodies and
-  12 Inbox items a tick), so their laps are 20 times slower than at 3 minutes; they record every
-  tick, leaving three sparse crons.
+  stretch, 8.3 days at 60,000). The two hourly repairs keep their pages, so their laps are 20 times
+  slower than at 3 minutes; they record every tick, leaving three sparse crons. The Inbox repair
+  takes 12 items a tick. The Corpus tasks repair's 8 bodies a tick (`REPAIR_PAGE`) is a cap, not
+  what it takes: its page is sized by the transaction's worst case, and on dev it takes about 2. Its
+  current lap there began 2026-12-16 05:02 UTC at every 3 minutes and was still on its next-to-last
+  phase at 2026-12-17 09:41, so at hourly a lap is roughly a month — an estimate from that one lap.
+  The founder's ruling stands (hourly; no code change). What waits on the lap is only a question
+  whose task was missed when it was written: every write files its own task, and the repair only
+  finds the ones a write missed.
 - **Dev keeps its keys,** under names of its own: its own R2 bucket and its own Fly app. A `dev/`
   prefix in the shared bucket is not enough: dev's pump would destroy production's Machines and
   overwrite the public index. A guard refuses production's bucket and app names on any deployment
@@ -358,6 +364,14 @@ on production. On 2026-12-17 dev held 4 archived messages, all unmatched, none f
 
 ## §3 — Standing up production
 
+> **⚠ Before B07-1 merges, on dev:** set `DEPLOYMENT_TIER=dev` and
+> `DEV_WRITES_SHARED_DATA=until-cutover`. Nothing on main before B07-1 reads either name, so they
+> are harmless to the code dev runs now. Without them, the first dev deploy of merged main — by any
+> thread — reads dev as having no tier: its weather, imagery and corpus crons stop (Health says so
+> in red), and its mail and group shares fall back to dev's test behavior. Check on dev's Health,
+> after that deploy, that its line reads *This deployment writes the shared data until production
+> takes over*.
+
 The cutover is a runbook the founder walks with the thread. B07-5 writes it out in
 `docs/deployment-and-release.md`, whose present list still describes a full import (its top note
 says this section supersedes it). The order, each step checked before the next:
@@ -373,7 +387,7 @@ says this section supersedes it). The order, each step checked before the next:
    production PostHog project if wanted; the favicon and share image.
 2. Dev's own R2 bucket and Fly app made, not yet set: dev keeps writing production's until the
    cutover (§2.3). The names guard is already deployed with B07-1, which set `DEPLOYMENT_TIER=dev`
-   and `DEV_WRITES_SHARED_DATA=until-cutover` on dev before its code went out.
+   and `DEV_WRITES_SHARED_DATA=until-cutover` on dev before it merged.
 3. Every variable in `05` § 2a set on production, by name — `DEPLOYMENT_TIER=production` among them,
    and never `DEV_WRITES_SHARED_DATA`. The preflight (§13) compares the register
    to the deployment and never prints a value. It also refuses a production where `AUTH_FROM_EMAIL`
@@ -675,11 +689,17 @@ Ma86 and Ma20 (#267, #266); In1 (a real reply went out and was answered from Gma
 2026-12-15); Bo42 (36 NHD rows in dev's `bathymetryCoverage`, read 2026-12-17; the table carries);
 Pe28 (one ledger editor on dev, an admin, read 2026-12-17); Bo37; Ma124 (both Cloudflare variables
 set on dev, the R2 meter holding rows for 16 days from 2026-12-02, the newest updated
-2026-12-17T03:20Z, read by the governor 2026-12-17; production sets its own at the cutover, §3.1).
+2026-12-17T03:20Z, read by the governor 2026-12-17; production sets its own at the cutover, §3.1);
+In3 (on dev, 2026-12-17: a photo taken down, its old link answered 404 within 2 to 7 seconds with
+no cache serving it; a restore gave it a new link, and a removal killed that one too; In32, a
+restored photo's content type carrying its `gli-rotation` tag, registered as a small follow-up);
+Ma27 (measured on dev the same day: an action is killed at 30 minutes in the default runtime and at
+25 in a `"use node"` file, not the docs' 10; the windows that wait out an action derive from those
+in B07-1).
 Moved out of the web launch: In2
 (a phone pass) and Ma44 (the store app). With the lawyer, not gating: Ma174. Not a launch row:
 Ma195 (it returns with a new region's campaign). Still open: Ma76 with Ma91 (ruled, §2.3; built in
-B07-1), Ma281 (B07-3), and In3 and Ma27 (dev runs approved 2026-12-17).
+B07-1) and Ma281 (B07-3).
 
 ## §13 — Tests that land with it
 
@@ -715,6 +735,9 @@ Five PRs, one at a time. The limiter, the pages and the consent PR don't depend 
 1. **B07-1** — the tier and its readers, the cron marks (with Ma76's and Ma91's cadence), the table
    ruling and its guards, the seed and refresh filter (from the prep's scripts and table map), the
    production-names guard for R2 and Fly, and the preflight. This plan update is its first commit.
+   **Its deploy order** (§3's note): `DEPLOYMENT_TIER=dev` and `DEV_WRITES_SHARED_DATA=until-cutover`
+   are set on dev before it merges, or the first dev deploy of main stops dev's weather, imagery and
+   corpus crons.
 2. **B07-2** — the limiter, the ceilings and their guard; public reads behind sign-in.
 3. **B07-3** — the public pages (home, `/privacy`, `/terms`, `/delete-account`, `/support`), headers,
    `robots.txt`, favicon and share image, the dev banner and `noindex` on dev, fewer and larger

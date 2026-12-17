@@ -13040,7 +13040,9 @@ exception because D452 started it on dev only so this season's mail wouldn't be 
   Corpus tasks repair runs hourly, both on production only; the Inbox repair runs hourly on both.
   As built: the Bodies library repair ticks every 4 minutes and sizes its batch from the corpus
   count (10 to 20 a tick: a 6.9-day lap at 24,961 bodies, held to 7 days up to 50,400, slower
-  only past that); the hourly repairs keep their page sizes, so their laps run 20 times longer.
+  only past that); the hourly repairs keep their page sizes, so their laps run 20 times longer —
+  the Corpus tasks lap roughly a month (its 8 bodies a tick is a cap; it takes about 2 on dev),
+  which delays only a question whose task was missed when it was written.
 - **Dev keeps its keys** (ORS, Geoapify, Resend, Fly and R2) for testing, under names of its own: its
   own R2 bucket and its own Fly app, with a guard that refuses production's names, defaults
   included, off a deployment that writes shared data.
