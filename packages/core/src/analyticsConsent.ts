@@ -19,6 +19,15 @@ export type AnalyticsAnswer = (typeof ANALYTICS_ANSWERS)[number];
  */
 export const ANALYTICS_CONSENT_VERSION = '2026-12-17';
 
+/**
+ * Whether a client's `version` could name wording Gli has asked: a calendar date (`YYYY-MM-DD`), no
+ * later than the current one. The server stores what a no answered, so it takes only this short,
+ * fixed shape — never a client's arbitrary string.
+ */
+export function isAnalyticsConsentVersion(version: string): boolean {
+  return /^\d{4}-\d{2}-\d{2}$/.test(version) && version <= ANALYTICS_CONSENT_VERSION;
+}
+
 /** A profile's stored answer: what, when, and to which wording. */
 export interface AnalyticsConsent {
   answer: AnalyticsAnswer;

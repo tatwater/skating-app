@@ -102,6 +102,19 @@ describe('analyticsConsent.set', () => {
     expect((await read(t, me.id))?.analyticsConsent).toBeUndefined();
   });
 
+  test('a version that names no wording Gli asked is refused, and nothing is stored', async () => {
+    const t = harness();
+    const me = await seed(t);
+    for (const version of ['', 'anything', '9999-12-31', 'x'.repeat(5000)]) {
+      for (const answer of ['yes', 'no'] as const) {
+        await expect(me.as.mutation(api.analyticsConsent.set, { answer, version })).rejects.toThrow(
+          ANALYTICS_WORDS_OUTDATED,
+        );
+      }
+    }
+    expect((await read(t, me.id))?.analyticsConsent).toBeUndefined();
+  });
+
   test('signed out, neither answer is taken', async () => {
     const t = harness();
     for (const answer of ['yes', 'no'] as const) {

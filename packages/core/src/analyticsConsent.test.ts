@@ -6,6 +6,7 @@ import {
   type AnalyticsConsent,
   analyticsAllowed,
   analyticsAnswerDue,
+  isAnalyticsConsentVersion,
 } from './analyticsConsent';
 
 const yes: AnalyticsConsent = { answer: 'yes', at: 1, version: ANALYTICS_CONSENT_VERSION };
@@ -57,6 +58,16 @@ describe('analyticsAnswerDue', () => {
     expect(analyticsAnswerDue({ analyticsConsent: { ...no, version: 'old' } })).toBe(true);
     expect(analyticsAnswerDue({ analyticsConsent: no })).toBe(false);
     expect(analyticsAnswerDue({ analyticsConsent: yes })).toBe(false);
+  });
+});
+
+describe('isAnalyticsConsentVersion', () => {
+  it('takes a date no later than the current wording, and nothing else', () => {
+    expect(isAnalyticsConsentVersion(ANALYTICS_CONSENT_VERSION)).toBe(true);
+    expect(isAnalyticsConsentVersion('2020-01-01')).toBe(true);
+    for (const bad of ['', 'old', '2026-12-17 ', '9999-12-31', '2026-1-1', 'x'.repeat(10_000)]) {
+      expect(isAnalyticsConsentVersion(bad)).toBe(false);
+    }
   });
 });
 

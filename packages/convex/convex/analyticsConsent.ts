@@ -17,6 +17,7 @@ import {
   ACCOUNT_NOT_ACTIVE_MESSAGE,
   ANALYTICS_ANSWERS,
   ANALYTICS_CONSENT_VERSION,
+  isAnalyticsConsentVersion,
 } from '@skating/core';
 import { ConvexError, v } from 'convex/values';
 import { mutation } from './_generated/server';
@@ -34,6 +35,9 @@ export const ANALYTICS_WHILE_LEAVING =
 export const set = mutation({
   args: { answer: literals(ANALYTICS_ANSWERS), version: v.string() },
   handler: async (ctx, { answer, version }) => {
+    // Bounded before anything is read: the version is stored, so it's a date the website could have
+    // bundled, never an arbitrary string.
+    if (!isAnalyticsConsentVersion(version)) throw new ConvexError(ANALYTICS_WORDS_OUTDATED);
     const profile = await getCurrentProfile(ctx);
     if (profile === null) throw new ConvexError('Not authenticated');
     if (profile.status === 'deleting' || profile.status === 'deleted') {
