@@ -314,6 +314,22 @@ describe('photo uploads, comments, flags and exports', () => {
   });
 });
 
+describe('an export that failed', () => {
+  test('asking again after a failed one is free; after a delivered one it waits', async () => {
+    const t = convexTest(schema, modules);
+    const skater = await person(t, 'skater');
+    const first = await skater.as.mutation(api.dataExport.requestExport, {});
+    await t.run((ctx) => ctx.db.patch(first, { status: 'failed' }));
+    const second = await skater.as.mutation(api.dataExport.requestExport, {});
+    expect(second).not.toEqual(first);
+    expect(await stampsOf(t, skater.id, 'dataExport')).toHaveLength(1);
+    await t.run((ctx) => ctx.db.patch(second, { status: 'ready' }));
+    expect(await refusalOf(skater.as.mutation(api.dataExport.requestExport, {}))).toMatchObject({
+      limit: 'dataExport',
+    });
+  });
+});
+
 describe('a home or travel base: the person’s limit and the ORS ceiling', () => {
   test('a new place counts; clearing one never does, and is never refused', async () => {
     const t = convexTest(schema, modules);

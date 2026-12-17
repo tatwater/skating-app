@@ -7,6 +7,7 @@
 
 import type { Id } from './_generated/dataModel';
 import type { MutationCtx } from './_generated/server';
+import { refreshPersonRow } from './lib/peopleRows';
 
 /** What a test harness offers: `t.run`. */
 type Runs = { run: <T>(fn: (ctx: MutationCtx) => Promise<T>) => Promise<T> };
@@ -23,7 +24,7 @@ export async function profileFor(
       .withIndex('by_clerk_user_id', (q) => q.eq('clerkUserId', subject))
       .unique();
     if (held !== null) return held._id;
-    return ctx.db.insert('profiles', {
+    const id = await ctx.db.insert('profiles', {
       clerkUserId: subject,
       displayName: subject,
       username: subject,
@@ -49,5 +50,8 @@ export async function profileFor(
       status: 'active',
       createdAt: Date.UTC(2025, 0, 1),
     });
+    // As every profile insert does, so People's row is there for a test that reads it.
+    await refreshPersonRow(ctx, id);
+    return id;
   });
 }

@@ -89,10 +89,16 @@ export const requestExport = mutation({
       .collect();
     const building = existing.find((e) => e.status === 'building');
     if (building) return building._id;
-    // One a day (B07-2): the build re-reads the whole account and emails when it is ready.
-    await takeLimit(ctx, profile, 'dataExport');
-
     const now = Date.now();
+    // One a day (B07-2): the build re-reads the whole account and emails when it is ready. The page
+    // says "try again" under one that failed, so asking again after the newest one failed is free:
+    // the day's export was never delivered, and a failure is ours, not the person's.
+    const newest = existing.reduce<(typeof existing)[number] | null>(
+      (a, e) => (a === null || e.requestedAt > a.requestedAt ? e : a),
+      null,
+    );
+    if (newest?.status !== 'failed') await takeLimit(ctx, profile, 'dataExport');
+
     const exportId = await ctx.db.insert('dataExports', {
       userId: profile._id,
       status: 'building',
