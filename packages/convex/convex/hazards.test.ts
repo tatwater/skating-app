@@ -1286,9 +1286,12 @@ describe('hazards.listForBody — cluster consensus', () => {
         as.query(api.hazards.listClusterMembers, { hazardId: first }),
         as.query(api.hazardConfirmations.listForHazard, { hazardId: first }),
         as.query(api.hazards.listForBody, { waterBodyId }),
+        as.query(api.hazards.listInViewport, {
+          viewport: { minLat: -90, minLng: -180, maxLat: 90, maxLng: 180 },
+        }),
       ]);
-    const [inGet, inMembers, inVotes, inList] = await reads(alex.as);
-    const [outGet, outMembers, outVotes, outList] = await reads(t);
+    const [inGet, inMembers, inVotes, inList, inView] = await reads(alex.as);
+    const [outGet, outMembers, outVotes, outList, outView] = await reads(t);
     // Who, signed in: the reporter, every sighting's reporter, every confirmer.
     expect(inGet).toMatchObject({ reporterName: 'alex', createdByUserId: alex.id });
     expect(inMembers.map((m) => m.reporterName).sort()).toEqual(['alex', 'sam']);
@@ -1298,7 +1301,15 @@ describe('hazards.listForBody — cluster consensus', () => {
     expect(outGet).toEqual(hazard);
     expect(outMembers).toEqual(inMembers.map(({ reporterName: _n, ...m }) => m));
     expect(outVotes).toEqual(inVotes.map(({ displayName: _n, userId: _u, ...v }) => v));
-    expect(outList).toEqual(inList);
+    // The map's lists: every hazard, in full, without its reporter's id, so one person's pins can't
+    // be linked across the map.
+    expect(inList.map((h) => h.createdByUserId).sort()).toEqual([alex.id, sam.id].sort());
+    expect(outList).toEqual(inList.map(({ createdByUserId: _who, ...h }) => h));
+    expect(inView.hazards).toHaveLength(inList.length);
+    expect(outView).toEqual({
+      ...inView,
+      hazards: inView.hazards.map(({ createdByUserId: _who, ...h }) => h),
+    });
   });
 
   test('a lone hazard has no cluster members to list', async () => {

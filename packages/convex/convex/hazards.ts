@@ -331,6 +331,21 @@ export type HazardDetailView = Omit<HazardView, 'createdByUserId'> & {
   createdByUserId?: Id<'profiles'>;
 };
 
+/**
+ * A map list's answer (`listForBody`, `listInViewport`): for a signed-out caller, every hazard in
+ * full without who reported it (B07-2), so one person's pins can't be linked across the map. The
+ * hazards themselves are never withheld, emptied or delayed (D3).
+ */
+export type HazardListView = Omit<HazardView, 'createdByUserId'> & {
+  createdByUserId?: Id<'profiles'>;
+};
+
+/** `views` as a caller may read them: unchanged signed in; signed out, each without its reporter. */
+async function listedFor(ctx: QueryCtx, views: HazardView[]): Promise<HazardListView[]> {
+  if (!(await signedOut(ctx))) return views;
+  return views.map(({ createdByUserId: _who, ...unnamed }) => unnamed);
+}
+
 /** A hazard as the map and drawers consume it — with freshness/provisional derived server-side. */
 export interface HazardView extends Doc<'hazards'> {
   freshness: ReturnType<typeof deriveHazardFreshness>;
@@ -607,7 +622,7 @@ export const listForBody = query({
       .filter((h) => h.moderationStatus === 'visible')
       .filter((h) => isInSeason(h.firstReportedAt, target))
       .filter((h) => subAreaId === undefined || h.subAreaId === subAreaId);
-    return renderInScope(ctx, inScope, now);
+    return listedFor(ctx, await renderInScope(ctx, inScope, now));
   },
 });
 
@@ -711,7 +726,7 @@ export const listInViewport = query({
       hazards.push(...views.filter(inView));
     }
     hazards.sort((a, b) => b.lastConfirmedAt - a.lastConfirmedAt);
-    return { hazards, truncated };
+    return { hazards: await listedFor(ctx, hazards), truncated };
   },
 });
 
