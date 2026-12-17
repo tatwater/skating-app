@@ -780,7 +780,7 @@ export function cronCardOf(
     state: reading.state,
     tone: reading.tone,
     sub: cronSubLine(cron, reading, note, now, timeZone, workOfCron(cron)),
-    when: whenSlot(reading, now, timeZone),
+    when: whenSlot(reading, now, timeZone, cron),
   };
 }
 

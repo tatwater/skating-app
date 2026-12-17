@@ -373,7 +373,10 @@ describe('kept current at the writes', () => {
     expect(await t.mutation(internal.bodyLibrary.drainQueue, {})).toEqual({
       refreshed: 1,
       failed: 0,
+      parked: 0,
       more: false,
+      // A tick that refreshed a body is a run (the Lists page), the queue left behind it counted.
+      cronReport: { worked: true, counts: { refreshed: 1, failed: 0, parked: 0, waiting: 0 } },
     });
     expect(await rowsOf(t, id)).toHaveLength(0);
     await t.run(async (ctx) => {
@@ -490,12 +493,15 @@ describe('kept current at the writes', () => {
       refreshed: 1,
       failed: 0,
       closed: 0,
+      cronReport: { worked: true, counts: { refreshed: 1, failed: 0, closed: 0 } },
     });
     expect((await rowsOf(t, id))[0]).toMatchObject({ reports: 0, reportsSeason: 2027 });
+    // Nothing left to turn: a quiet tick, no run.
     expect(await t.mutation(internal.bodyLibrary.turnSeason, {})).toEqual({
       refreshed: 0,
       failed: 0,
       closed: 0,
+      cronReport: { worked: false, counts: { refreshed: 0, failed: 0, closed: 0 } },
     });
   });
 
@@ -505,12 +511,31 @@ describe('kept current at the writes', () => {
     await backfill(t);
     await t.run((ctx) => ctx.db.patch(id, { curatedBoost: 1 }));
     vi.setSystemTime(NOW + DAY);
+    // The row changed: a fix, so the tick is a run.
     expect(await t.mutation(internal.bodyLibrary.repairDrift, {})).toEqual({
       refreshed: 1,
+      fixed: 1,
       skipped: 0,
       failed: 0,
+      cronReport: { worked: true, counts: { checked: 1, fixed: 1, skipped: 0, failed: 0 } },
     });
     expect((await rowsOf(t, id))[0]).toMatchObject({ curated: true, refreshedAt: NOW + DAY });
+  });
+
+  test('a drift refresh that changes nothing is read, not fixed: a quiet tick (the founder’s ruling)', async () => {
+    const t = harness();
+    const id = await seedBody(t, { name: 'Current' });
+    await backfill(t);
+    vi.setSystemTime(NOW + 2 * DAY);
+    expect(await t.mutation(internal.bodyLibrary.repairDrift, {})).toEqual({
+      refreshed: 1,
+      fixed: 0,
+      skipped: 0,
+      failed: 0,
+      cronReport: { worked: false, counts: { checked: 1, fixed: 0, skipped: 0, failed: 0 } },
+    });
+    // Read again all the same: the repair moves on from it.
+    expect((await rowsOf(t, id))[0]?.refreshedAt).toBe(NOW + 2 * DAY);
   });
 
   test('an unchanged row is marked read at most daily, so the drift repair moves on', async () => {
@@ -519,7 +544,7 @@ describe('kept current at the writes', () => {
     await backfill(t);
     vi.setSystemTime(NOW + DAY / 2);
     // Younger than a day: not re-read, so the repair doesn't spend each tick on the same bodies.
-    expect(await t.mutation(internal.bodyLibrary.repairDrift, {})).toEqual({
+    expect(await t.mutation(internal.bodyLibrary.repairDrift, {})).toMatchObject({
       refreshed: 0,
       skipped: 0,
       failed: 0,
@@ -1270,10 +1295,12 @@ describe('a body whose refresh throws', () => {
     await t.run((ctx) => queueLibraryRefresh(ctx, [bad, ...good], NOW - DAY));
     const drainedAt = NOW + 1_000;
     vi.setSystemTime(drainedAt);
-    expect(await t.mutation(internal.bodyLibrary.drainQueue, {})).toEqual({
+    expect(await t.mutation(internal.bodyLibrary.drainQueue, {})).toMatchObject({
       refreshed: 2,
       failed: 1,
+      parked: 0,
       more: false,
+      cronReport: { worked: true, counts: { refreshed: 2, failed: 1, parked: 0, waiting: 1 } },
     });
     for (const id of good) expect(await rowsOf(t, id)).toHaveLength(2);
     expect(await rowsOf(t, bad)).toHaveLength(0);
@@ -1329,7 +1356,7 @@ describe('a body whose refresh throws', () => {
     });
     vi.setSystemTime(Date.UTC(2027, 6, 2));
     // The good body is re-counted; the parked one's rows close on the new season.
-    expect(await t.mutation(internal.bodyLibrary.turnSeason, {})).toEqual({
+    expect(await t.mutation(internal.bodyLibrary.turnSeason, {})).toMatchObject({
       refreshed: 1,
       failed: 0,
       closed: 1,
@@ -1345,13 +1372,23 @@ describe('a body whose refresh throws', () => {
     const parkedAt = NOW + MAX_REFRESH_ATTEMPTS * 1_000;
     for (let i = 0; i < MAX_REFRESH_ATTEMPTS; i++) {
       vi.setSystemTime(NOW + (i + 1) * 1_000);
-      expect(await t.mutation(internal.bodyLibrary.drainQueue, {})).toMatchObject({ failed: 1 });
+      const last = i === MAX_REFRESH_ATTEMPTS - 1;
+      // Each failure a run; the last one parks it, and the report says so (nothing left waiting).
+      expect(await t.mutation(internal.bodyLibrary.drainQueue, {})).toMatchObject({
+        failed: 1,
+        parked: last ? 1 : 0,
+        cronReport: {
+          worked: true,
+          counts: { refreshed: 0, failed: 1, parked: last ? 1 : 0, waiting: last ? 0 : 1 },
+        },
+      });
     }
     expect((await queueRow(t, bad))?.parkedAt).toBe(parkedAt);
-    expect(await t.mutation(internal.bodyLibrary.drainQueue, {})).toEqual({
+    expect(await t.mutation(internal.bodyLibrary.drainQueue, {})).toMatchObject({
       refreshed: 0,
       failed: 0,
       more: false,
+      cronReport: { worked: false },
     });
     expect(await t.query(internal.bodyLibrary.state, {})).toMatchObject({
       queued: 0,
@@ -1447,10 +1484,11 @@ describe('a body whose refresh throws', () => {
       });
     }
     // Never released to the drain: the minute cron still passes both over.
-    expect(await t.mutation(internal.bodyLibrary.drainQueue, {})).toEqual({
+    expect(await t.mutation(internal.bodyLibrary.drainQueue, {})).toMatchObject({
       refreshed: 0,
       failed: 0,
       more: false,
+      cronReport: { worked: false },
     });
     expect(await t.query(internal.bodyLibrary.state, {})).toMatchObject({ queued: 0, parked: 2 });
 
@@ -1534,10 +1572,12 @@ describe('a body whose refresh throws', () => {
     });
     await seedReport(t, bad, NOW - DAY);
     vi.setSystemTime(NOW + 2 * DAY);
-    expect(await t.mutation(internal.bodyLibrary.repairDrift, {})).toEqual({
+    expect(await t.mutation(internal.bodyLibrary.repairDrift, {})).toMatchObject({
       refreshed: 0,
       skipped: 1,
       failed: 1,
+      // A body that failed makes the tick a run; the parked one is skipped, not counted as work.
+      cronReport: { worked: true, counts: { checked: 1, fixed: 0, skipped: 1, failed: 1 } },
     });
     for (const id of [bad, parked]) {
       expect((await rowsOf(t, id))[0]?.refreshedAt).toBe(NOW + 2 * DAY);
@@ -1569,6 +1609,7 @@ describe('a body whose refresh throws', () => {
       expect(await drainLibraryQueue(starved as typeof ctx, 10)).toEqual({
         refreshed: 0,
         failed: 0,
+        parked: 0,
         more: true,
       });
       // A moderator's refresh in a spent transaction is queued, never attempted half-funded.
@@ -1694,10 +1735,11 @@ describe('a body whose refresh throws', () => {
       }),
     );
     vi.setSystemTime(Date.UTC(2027, 6, 2));
-    expect(await t.mutation(internal.bodyLibrary.turnSeason, {})).toEqual({
+    expect(await t.mutation(internal.bodyLibrary.turnSeason, {})).toMatchObject({
       refreshed: 0,
       failed: 0,
       closed: 1,
+      cronReport: { worked: true },
     });
     for (const row of await rowsOf(t, id)) {
       expect(row).toMatchObject({ reports: 0, reportsCapped: false, reportsSeason: 2027 });

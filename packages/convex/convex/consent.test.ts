@@ -1290,7 +1290,7 @@ describe('the retention sweeps', () => {
         });
       }
     });
-    expect(await t.mutation(internal.consent.pruneReadings, {})).toEqual({ deleted: 1 });
+    expect(await t.mutation(internal.consent.pruneReadings, {})).toMatchObject({ deleted: 1 });
     expect((await readings(t)).map((r) => r.clerkUserId).sort()).toEqual(['edge', 'new']);
   });
 
@@ -1306,7 +1306,7 @@ describe('the retention sweeps', () => {
         });
       }
     });
-    expect(await t.mutation(internal.consent.pruneReadings, {})).toEqual({
+    expect(await t.mutation(internal.consent.pruneReadings, {})).toMatchObject({
       deleted: CONSENT_SWEEP_PAGE,
     });
     expect((await scheduled(t)).map((j) => j.name)).toContain('consent:pruneReadings');
@@ -1337,7 +1337,7 @@ describe('the retention sweeps', () => {
       now: await ctx.db.insert('consentRecords', recordFixture(T0)),
       later: await ctx.db.insert('consentRecords', recordFixture(T0 + 1)),
     }));
-    expect(await t.mutation(internal.consent.purgeDue, {})).toEqual({ deleted: 2 });
+    expect(await t.mutation(internal.consent.purgeDue, {})).toMatchObject({ deleted: 2 });
     const left = (await records(t)).map((r) => r._id).sort();
     expect(left).toEqual([ids.live, ids.later].sort());
   });
@@ -1351,7 +1351,7 @@ describe('the retention sweeps', () => {
         await ctx.db.insert('consentRecords', unsevered);
       }
     });
-    expect(await t.mutation(internal.consent.purgeDue, {})).toEqual({ deleted: 0 });
+    expect(await t.mutation(internal.consent.purgeDue, {})).toMatchObject({ deleted: 0 });
     expect((await scheduled(t)).map((j) => j.name)).not.toContain('consent:purgeDue');
     expect(await records(t)).toHaveLength(CONSENT_SWEEP_PAGE);
   });
@@ -1364,7 +1364,7 @@ describe('the retention sweeps', () => {
         await ctx.db.insert('consentRecords', recordFixture(T0 - 1 - i));
       }
     });
-    expect(await t.mutation(internal.consent.purgeDue, {})).toEqual({
+    expect(await t.mutation(internal.consent.purgeDue, {})).toMatchObject({
       deleted: CONSENT_SWEEP_PAGE,
     });
     await t.finishAllScheduledFunctions(vi.runAllTimers);

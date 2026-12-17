@@ -30814,9 +30814,208 @@ named calendar days; skater pages are the viewer's for every instant, a lake's w
 - **`LabelRows` has a `labelColumn="wide"`** (Ma262): Rollovers' 124 px column, the label over its
   text on a phone; Rollovers' stories prove it unchanged.
 
+#### B01-8i — Machinery's four last pages: Privacy, Lists, People, Geometry
+
+*Built on `b01/machinery-owed-pages` from `origin/main` at `f66d98090` (2026-12-11), from boards
+6.11–6.14 and the owed pages' specs, all of whose recommendations the founder accepted, with his
+rulings of 2026-12-11 and 2026-12-12, then split in two PRs along the build (the governor): this
+one, B01-8i-1, is the record — what the 18 crons report, the day counter, the four families' reads
+and the scaffold's changes — with no page and no lane; B01-8i-2 draws the four pages on it.* A
+person is named only on People's suspension resets; Privacy is counts and kinds only. Parked
+library bodies join the daily 05:50 retry. Drift counts as worked only when a row changed. The
+Inbox drift's failures read amber *retrying*. Core's `ownedFamilies` holds each family's crons in
+the boards' groups and what each reports (D456).
+
+##### The record
+
+- **Every cron of the four families reports** (D376's rule): a tick is a run only when its spec's
+  `changed` counts are above zero, so a drift check that only looked is quiet. None of the 18
+  reported before this build.
+- **The day counter** (D456): `cronDayCounts` gets one row a UTC day for each cron. Its one writer,
+  `lib/cronDayCounts`, is called by the recorder as it writes a run row and by `addToTickRun` as a
+  continuation adds to its tick's run. A fast-check property, run through the real recorder and
+  `addToTickRun`, holds that a day's row equals its run rows (runs, worked, counts).
+  - The rollup copies the row into `cronDays.work`, never capped, and marks the day `counted` for
+    every counted family, but for the four only once counting covered the day whole: after the
+    day counting began on, which is the earliest counter row's day (one read, `by_keep_until`).
+    The day it began on holds only the runs after the deploy, and a day before it (a catch-up)
+    none, so both read as missing history, never an exact low day or a recorded zero. The family
+    reads check the same rule, so a row an earlier build marked whole reads right with no repair,
+    and today on the day counting began is a floor too (the record's review, 2026-12-12).
+    `machineryFamily.today` reads the row with one point read.
+  - A day without the marker counted only Retention, Notifications and Analytics. For the four
+    families, every day before this ships reads as missing history, and their 30-day totals read
+    *at least N* until 30 days of reports exist.
+  - `RECORDER_RESERVE` gains a range, a read and a write. A continuation of these crons is judged
+    by its own spec (before, any count but `passes` opened a run).
+  - **A continuation can land before its tick is recorded.** The Clerk check schedules its next
+    step two seconds after its tick, and the dispatcher's `finish` is a later transaction. When the
+    step won, it opened the tick's run at its exact start and the finish inserted a second. The
+    recorder now looks, for these crons, for a run of the job at exactly the tick's start (one more
+    range and read in its reserve) and merges the tick into it, so a tick is one run and one in its
+    day. Every other cron's record stays a row of its own.
+- **No chained runs.** Every continuation adds through `addToTickRun`, so the day counter sees what
+  the run sees. The recorder's chained-head path (`mergeHead`) is not hooked, because none of these
+  crons uses it.
+- **Two modules moved, so no module joins an import cycle.** The registry (`cronJobs.ts`) imports
+  `bodyGeo.ts` and `clerkReconcile.ts` for their action handlers, and a write through `cronRuns`
+  imports the registry back. So the missing-row walk is now `bodyGeoMissing.repairMissing`, with a
+  forwarder left at `bodyGeo.repairMissing` for pages scheduled before the deploy; it goes at the
+  next narrow. The Clerk check's step end is now `clerkReconcileSteps.endStep`.
+  `packages/guards`' `importCycles.test.ts` caught it.
+- **A row cap is not a byte cap** (Greptile on #266, 2026-12-16). Privacy's head counted 26 rows of
+  each heavy range, and a withdrawn request keeps its catalog polygon, so 26 near a MiB would pass
+  the 16 MiB a query reads. Four reads had that shape:
+  - Privacy's head;
+  - Geometry's facts rows (a computed one holds its neighbors' rings);
+  - People's audit scan (a reason and metadata are uncapped);
+  - the library rows that name the parked bodies on Lists and Geometry.
+
+  Each now reads against one `ReadBudget` for the query (`CHARGED_QUERY_BUDGET`, 11 MiB), so the
+  query reads at most 12 MiB with the caller's profile. A chunk's worst case is reserved before it
+  is read, and its rows are then charged what they weigh (`lib/readBudget`'s `RangeWalk`, resuming
+  on the key and then `_creationTime`, since one withdrawal stamps its items with one clock).
+  - **Every range's first row is read first.** The plan has room for all of them at a MiB each, so
+    no range reads as empty for want of budget, and each kind's next due is its own.
+  - **Then the small-rowed ranges, to their caps.**
+  - **Then the heavy ranges, a row at a time in turn**, so one kind can't take what is left.
+
+  A range the budget stopped reads as capped, a floor, as one past its cap does. A parked list stops
+  before a row it can't hold: Geometry's says *more*, and Lists' is shorter than its exact count.
+  No body is ever named *Not listed yet* for want of room. The result shapes don't change.
+
+##### Privacy (6.11)
+
+- **The five crons continue themselves, so each pass carries its tick's clock** (`tickAt`) and adds
+  to that tick's run with `passes` + 1. A start that follows another job (`follows`: the erasure
+  starting the settlement, the daily retry starting both walks, and now the orphan-photo sweep's
+  settlement) records a run of its own, at exactly its own clock, and its continuations carry
+  `follows` to add to that run alone. Before, it searched the minute before its clock, so it could
+  fold into the same cron's own hourly tick run when the two ticked seconds apart.
+- **The purge used to stop quietly** when a whole page of due records failed its re-check. Its run
+  is now marked failed (*A whole page of due records didn't check out, so it stopped for a person*),
+  so the cron goes red. **The founder kept this on 2026-12-16**: a whole page that fails its re-check
+  is a failed run, the chosen behavior. A short page whose rows were all skipped still stays quiet,
+  because `skipped` isn't one of the spec's changed counts, though those records still count in
+  Privacy's *due*; that asymmetry stays as built (the record's review, 2026-12-12).
+- **The reads.**
+  - `machineryPrivacy.head`: per kind, waiting, due now and next due; the consent record's due
+    purges, first purge and readings past 30 days. Every count is capped.
+  - `machineryPrivacy.settlements`: moving and parked settlements, 25 of each.
+  - Both reads are `machinery.read` and paced to ten minutes. About 17 capped ranges a call.
+- ***Held back* can't be counted.** No index tells "withdrawn and held" apart from never withdrawn:
+  a held item's clock is cleared. Counting it needs a widen of `contentWithdrawals` (Ma284), which
+  the founder approved on 2026-12-12 as a follow-up of its own, not part of this build.
+- **No step is recorded for a parked item**, and a failed item rolls back whole. The daily retry
+  re-stamps `parkedAt`, so a retried piece's first parked time is lost (Ma287).
+
+##### Lists (6.12)
+
+- **The library's refresh now says whether a row changed** (`refreshBodyLibraryOutcome`). The
+  drift repair counts `fixed` only then, and a lap that finds every body current is a quiet tick.
+  The Inbox and Corpus repairs count `freed` (a retried backfill failure that went through), and
+  the Corpus repair reports its five drift kinds under their own keys.
+- **Waiting in the queue is a level, not work.** The drain reports it, counted to the queue's cap,
+  but never as worked.
+- **The reads.**
+  - `machineryLists.head`: waiting and parked to 500+, with lower-bounded ranges because the parked
+    index is not sparse. Also the library's oldest refresh, the Corpus lap's part, the drain's
+    latest busy spell and the newest Corpus drift found.
+  - `machineryLists.parked`: 20 bodies, named from their library row and never the body document. A
+    body with no row reads *Not listed yet*.
+  - No schema change.
+- **Checked against the code:** `recurringJobs.DAILY_JOBS` already retries the library's parked
+  bodies at 09:50 UTC, and `RETRIED_BY_ITS_WALK` already reads the Inbox drift's failures amber.
+- **What the record doesn't hold.** The Corpus lap is kept as a part (*5 of 13*), not a percent,
+  and the daily retry keeps no per-library counts.
+
+##### People (6.13)
+
+- **The rows drift now reports how many rows it checked and how many drifted**, and what each
+  drifted row was behind on. Before, it counted every row it looked at as repaired, and logged a
+  failed refresh only to the console. A failure is now a `jobFailures` row under the new job
+  `peopleDrift`, never parked, retried by the walk's next pass a day later. The widen-only edits are
+  to `lib/enums.FAILING_JOBS`, `lib/cronJobState` and `recurringJobs`.
+- **Every finished Clerk check is a run** (the founder, 2026-12-12; Ma288). A step that read Clerk
+  changed something (`changed: ['repaired', 'clerkReads']`), so the tick's own step opens the run
+  and each later step adds to it; the run and the day counter see every step. So People's head
+  always has its tally, repairs or none. A check that never reached Clerk (no key) stays a quiet
+  tick. A stopped check keeps its tones: amber on Health, the existing split (red is stalled, three failures in a row, or parked and needing a
+  hand; amber is late, a single failure, or retrying on its own).
+- **The check's unfinished row says where it stopped** (retrying, stopped, at a limit), why and on
+  which try. A retrying row clears when Clerk answers again.
+- **The reads.**
+  - `machineryPeople.facts`: suspended now, next to lapse, rows older than a day, the drift
+    failures, the Clerk check's last run and unfinished row.
+  - `machineryPeople.resets`: the sweep's history rows, at most 200 scanned.
+  - `machineryPeople.parked`.
+  - Names appear only on resets and parked resets, only to a viewer who also holds `people.read`,
+    and are read from People rows, never a profile document.
+- **Not kept.** The mail a reset sent (the server keeps kinds and counts, never a body). People
+  rows have no last-seen field, so it is no drift kind.
+
+##### Geometry (6.14)
+
+- **The compute and the retry report every body they tried**, with a line each. The drift check
+  records why a row was behind (outline, neighbor, places, rule, gone), counting a reason only after
+  the repair went through.
+- **The weekly walk's later pages add to the first page's run** with `passes`, matched by its
+  `tickAt`.
+- **New table `geometryWalks`**, one row a walk (`by_kind`), each written by its own cron alone. It
+  holds the drift lap (when it began, rows checked, the last whole lap's rows and length) and the
+  missing walk (pages, checked, missing, failed, the last walk that found any). Widen-only: the rows
+  appear on each cron's next tick.
+- ***Due* and *Not computed* are counted at read time, capped at 200** (`200+`). A dozen writers in
+  five modules mark rows stale, so a counter kept at the write would be one hot row and wrong for
+  good once a writer was missed.
+- **The reads.**
+  - `machineryGeometry.overview`: due, not computed, the library total, parked count, the two walks,
+    the newest retry and drift runs.
+  - `machineryGeometry.parked`: 50, named from library rows.
+  - Both `machinery.read`, bounded.
+- **No live progress while a compute runs.** It isn't a chained run, and the read is paced to ten
+  minutes (Ma289).
+
+##### The scaffold
+
+- **A family's press may carry its own gate.** The family bar's `runNow` may carry its own
+  `refusal` and tooltip (`what`), and `actionOf` sees the cron's state, for a press whose busy rule
+  isn't its status word (Geometry's retry, which stays *parked* mid-run). Otherwise Health's gate
+  holds: a retry with nothing parked is off, with Health's reason as its tooltip, on every family
+  (the founder, 2026-12-12).
+- **`band` may be a function of the family's crons**, and the scaffold passes its board's writes.
+
+##### A sparse cron's last time (Ma286)
+
+- **A sparse cron's quiet last tick reads *Within the hour*** (the founder, 2026-12-12). It keeps one
+  quiet tick an hour, so when its last recorded tick was quiet, within the last hour and no tick is
+  open, its real last check is known only to the hour. One rule (`crons/cronModel.sparseQuiet`)
+  serves the scaffold's schedule (*Every 5 minutes · last within the hour*), its row age (*< 1 h*)
+  and its *Last run* stat (*Within the hour · nothing to do*), and the cron card's time slot, which
+  is Notifications' flush and Health's cards. A run, a failure or a cut-off tick keeps its own time.
+  So does a tick more than an hour old, because by then the cron is late.
+
+##### Proof, and what isn't proven
+
+- **Gates passed** on this PR alone, without the pages: `pnpm check-types`, the suites and
+  `pnpm lint`. Each family's convex-test suites cover its reports and reads, with fast-check where
+  counts must sum; the scaffold's sparse rule and gate have model tests.
+- **Not proven on a deployment.** The reads were not timed and nothing was proven on a local
+  backend.
+- **Codegen.** `convex dev --once` ran against dev on 2026-12-12 with the founder's go-ahead, and
+  its `_generated/api.d.ts` matched the hand edit.
+
+##### After merge, on dev
+
+The founder's, with his go-ahead and when no campaign runs:
+
+1. Run `convex dev --once`. It adds two tables (`cronDayCounts`, `geometryWalks`) with their
+   indexes and the optional `cronDays.counted`. It is widen-only, with nothing to backfill.
+2. A day later, read Health's rows for the four families and the usage page.
+
 #### Machinery follow-ups (the register)
 
-Ruling 20's list, with what each design's reading added (8e's from Ma84; 8e-1's build from Ma93; 8e-2's seams from Ma102, 8e-2's build from Ma106; 8f's from Ma120, 8f-1's build from Ma136; 8f-2's seams from Ma141, 8f-2's build from Ma150; the B01-8 follow-ups from Ma158; 8g-1's design from Ma163, renumbered at 8g-1a's PR; 8g-1a's integration from Ma172; 8g-1b's build from Ma182; 8g-2a's build from Ma202, after B01-3x's Ma189–Ma201; 8g-2b's build from Ma222, after the neighbor search's Ma213–Ma221; 8h-1a's integration from Ma231; 8h-1b's build from Ma242; the record-contention fix from Ma249; 8h-2a from Ma252; 8h-2b's integration from Ma260; the local-time pass from Ma268; its leftovers from Ma275). Each row says where it would land.
+Ruling 20's list, with what each design's reading added (8e's from Ma84; 8e-1's build from Ma93; 8e-2's seams from Ma102, 8e-2's build from Ma106; 8f's from Ma120, 8f-1's build from Ma136; 8f-2's seams from Ma141, 8f-2's build from Ma150; the B01-8 follow-ups from Ma158; 8g-1's design from Ma163, renumbered at 8g-1a's PR; 8g-1a's integration from Ma172; 8g-1b's build from Ma182; 8g-2a's build from Ma202, after B01-3x's Ma189–Ma201; 8g-2b's build from Ma222, after the neighbor search's Ma213–Ma221; 8h-1a's integration from Ma231; 8h-1b's build from Ma242; the record-contention fix from Ma249; 8h-2a from Ma252; 8h-2b's integration from Ma260; the local-time pass from Ma268; its leftovers from Ma275; 8i's build from Ma284). Each row says where it would land.
 
 | # | Item | Found | Lands | Status |
 |---|---|---|---|---|
@@ -31072,6 +31271,10 @@ Ruling 20's list, with what each design's reading added (8e's from Ma84; 8e-1's 
 | Ma281 | **Before launch (D248):** an author's delete is erased for good 30 days later unless a moderator holds it, and nothing a skater reads says so: a report's delete confirmation (web `ReportPanel`, mobile `ReportDetail`), a comment's *Delete* (which asks nothing first, on either app), and `PRIVACY.md`'s *Retention, deletion, and export* (which covers account deletion only) | the before-launch triage | the window said where each is deleted, and a sentence in the privacy notice, at the founder's copy pass | open |
 | Ma282 | Machinery Health can keep showing *refresh hazard weather*'s failed tick (*0 hazards refreshed, 5 failed*) after later ticks succeed — seen on dev 2026-12-10 and 2026-12-11. Two ways it can, from the code: the heartbeat's `lastError` is set by a failed tick and never cleared by a good one (`cronRuns.ts`), and Health draws it whenever the cron reads *retrying* (`healthModel.ts` `cronDetail`), which a hazard still counted in `jobFailures` keeps it in after the streak resets (a thrown hazard is never parked, and is tried again only after the 3-hour cadence gate); and a tick that refreshes nothing and fails nothing is quiet and writes no run row, so while the deferred hazards wait out the gate the failed run stays the newest. Which one was seen isn't confirmed on dev | the admin console backlog (2026-12-10) | a dev read of the job's failing keys; then the error line cleared, or dated (*last failed at …*), once a good tick follows | open |
 | Ma283 | The convex suite's harness charges a function 96 index ranges before its handler runs (`START_RANGES`, `packages/convex/vitest.config.ts`), but the geo narrow's local-backend proof measured 106 for its scratch module, which imported `gpsActivities`, `waterBodies`, `lib/bayHolders` and a test world; the harness's calibration measured at most 95, and `gpsActivities` was never measured. A test that passes within about 10 ranges of the 4,096 limit could hide a real refusal. Re-measure the modules' start costs on a local backend (`gpsActivities` included) and raise the constant to the most measured | the geo narrow's real-backend proof (Ma214) | a harness pass; not in the geo narrow's PR | open |
+| Ma284 | Privacy's *Held back* (the head's stat and *By kind*'s column): a held item's clock is cleared, so no index tells it from one never withdrawn. Widen `contentWithdrawals` with the erase clock, indexed `['targetType','eraseAt','eraseParkedAt']`, its writers (`syncWithdrawal`'s callers) reordered to run after the clock is refreshed; widen → deploy → backfill → narrow | 8i's build | its own small PR | open: the founder approved it on 2026-12-12 as a follow-up, not on 8i's branch |
+| Ma286 | A sparse cron's *last HH:MM*, row age and *Last run* on the scaffold: with one quiet tick kept an hour they should read *Within the hour* / *< 1 h* (Lists' four, Notifications' flush); only the sub-line says *quiet ticks recorded hourly* today | 8i's build | the family scaffold | done (8i, the founder's ruling of 2026-12-12): one rule, `cronModel.sparseQuiet`, for the scaffold and the cron card |
+| Ma287 | A daily retry re-stamps `parkedAt` on each failure, so a parked piece's first parked time is lost after one retry and its tries are approximate (Privacy, Lists, Geometry read *Earlier*); keep the first stamp | 8i's build | `lib/recurringWork` | open |
+| Ma288 | The Clerk check keeps no run when it repaired nothing, so People's head shows no tally (*3 banned, 3 locked*) until a check repairs something; and a stopped check reads red on the page but amber on Health (its unfinished row counts as failing work). Whether a finished check is a run, and whether a stop is red on Health too, are the founder's calls | 8i's build | the founder | done (8i): the founder ruled on 2026-12-12 that a finished check is a run, repairs or none, so the head always has its tally; a stop stays amber on Health, the existing split, with no tone change |
 
 ## Ruled out
 

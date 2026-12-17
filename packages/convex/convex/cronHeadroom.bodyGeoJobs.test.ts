@@ -6,4 +6,4 @@
 import { rerunThroughDispatcher } from './cronHeadroom.harness';
 import './bodyGeoJobs.test';
 
-rerunThroughDispatcher(['bodyGeo:repairMissing']);
+rerunThroughDispatcher(['bodyGeoMissing:repairMissing']);

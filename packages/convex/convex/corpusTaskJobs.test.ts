@@ -12,7 +12,13 @@ import type { Polygon } from 'geojson';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
-import { BODY_PHASES, ITEM_BYTES, ITEM_LIMITS } from './corpusTaskJobs';
+import {
+  BODY_PHASES,
+  CORPUS_DRIFT_REPORT_KEY,
+  corpusRepairCounts,
+  ITEM_BYTES,
+  ITEM_LIMITS,
+} from './corpusTaskJobs';
 import { bodyTaskDrift, laneCountDrift } from './lib/corpusTaskRepair';
 import { corpusTasksPending, countKeysOf } from './lib/corpusTasks';
 import { ROW_MAX } from './lib/readBudget';
@@ -307,6 +313,19 @@ describe('the drift repair', () => {
         ...(dryRun ? { dryRun: true, ...(lap ? { lap } : {}) } : {}),
       });
       totals.fixed += r.fixed;
+      // The Lists page's report: none on a dry run; else its counts, a run exactly when it fixed a
+      // row, freed a failure or an item failed (a lap that finds everything current is quiet).
+      if (dryRun) expect(r.cronReport).toBeUndefined();
+      else {
+        expect(r.cronReport).toEqual({
+          worked: expect.any(Boolean),
+          counts: corpusRepairCounts(r),
+        });
+        expect(r.cronReport?.worked).toBe(r.fixed > 0 || r.failed > 0 || r.freed > 0);
+        for (const [kind, key] of Object.entries(CORPUS_DRIFT_REPORT_KEY)) {
+          expect(r.cronReport?.counts?.[key]).toBe(r.drift[kind as keyof typeof r.drift] ?? 0);
+        }
+      }
       for (const [k, n] of Object.entries(r.drift)) {
         // A dry run meets the same drift on every pass; count each kind once.
         totals.drift[k] = dryRun ? 1 : (totals.drift[k] ?? 0) + (n ?? 0);

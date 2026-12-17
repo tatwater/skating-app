@@ -455,7 +455,7 @@ describe('the drift repair', () => {
         .first();
       if (row) await ctx.db.delete(row._id);
     });
-    expect(await t.mutation(internal.bodyGeo.repairMissing, {})).toMatchObject({
+    expect(await t.mutation(internal.bodyGeoMissing.repairMissing, {})).toMatchObject({
       marked: 1,
       isDone: true,
     });

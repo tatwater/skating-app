@@ -364,8 +364,23 @@ describe('inboxItems:repair', () => {
     });
     const first = await t.mutation(internal.inboxItems.repair, {});
     expect(first.fixed).toBeGreaterThanOrEqual(2);
+    // A pass that fixed drift is a run on the Lists page, its counts the report's own.
+    expect(first.cronReport).toEqual({
+      worked: true,
+      counts: {
+        checked: first.checked,
+        decidedChecked: first.decidedChecked,
+        fixed: first.fixed,
+        failed: 0,
+        retried: first.retried,
+        freed: first.freed,
+      },
+    });
     expect(await snapshot(t)).toEqual(good);
-    expect((await t.mutation(internal.inboxItems.repair, {})).fixed).toBe(0);
+    const again = await t.mutation(internal.inboxItems.repair, {});
+    expect(again.fixed).toBe(0);
+    // Everything read and found current: a quiet tick, never a run (the founder's ruling).
+    expect(again.cronReport.worked).toBe(false);
 
     // A source closed without its hook: the repair closes its member.
     await t.run(async (ctx) => {
@@ -389,6 +404,8 @@ describe('inboxItems:repair', () => {
     });
     const failed = await t.mutation(internal.inboxItems.repair, {});
     expect(failed.failed).toBe(1);
+    // A failing item makes the tick a run (Health reads it amber: its own walk retries it).
+    expect(failed.cronReport).toMatchObject({ worked: true, counts: { failed: 1 } });
     const after = await t.run((ctx) => ctx.db.get(item._id));
     expect(after?.refreshedAt).toBeGreaterThan(item.refreshedAt);
     expect(
@@ -416,7 +433,11 @@ describe('inboxItems:repair', () => {
     });
     expect(tight).toMatchObject({ checked: 1, decidedChecked: 0, retried: 0 });
     expect(await t.run((ctx) => ctx.db.query('jobFailures').collect())).toHaveLength(1);
-    expect((await t.mutation(internal.inboxItems.repair, {})).retried).toBe(1);
+    const retry = await t.mutation(internal.inboxItems.repair, {});
+    expect(retry.retried).toBe(1);
+    // The backfill failure went through on its retry: freed, and the tick is a run for it.
+    expect(retry.freed).toBe(1);
+    expect(retry.cronReport).toMatchObject({ worked: true, counts: { retried: 1, freed: 1 } });
   });
 
   test('a bounded pass: a page cap of one checks one item', async () => {

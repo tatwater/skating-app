@@ -565,6 +565,16 @@ describe('one item that always fails', () => {
     expect(report.settlements).toHaveLength(50);
     expect(report.items.length).toBeGreaterThan(0);
     expect(report.capped).toBe(true);
+    expect(report.settlementsCapped).toBe(true);
+  });
+
+  test('each list says its own cap: settlements past the list leave the items uncapped', async () => {
+    const { t } = await setup();
+    const admin = await seedUser(t, 'admin', 'admin');
+    await parkSettlements(t, 60);
+    const report = await admin.as.query(api.erasure.parked, {});
+    expect(report).toMatchObject({ settlementsCapped: true, itemsCapped: false, capped: true });
+    expect(report.items).toEqual([]);
   });
 });
 

@@ -191,9 +191,9 @@ describe('finalization and the consent record', () => {
       expect(tombstone?.[field]).toBeUndefined();
     }
     // The purge leaves a severed record until its six years are up, then deletes it.
-    expect(await t.mutation(internal.consent.purgeDue, {})).toEqual({ deleted: 0 });
+    expect(await t.mutation(internal.consent.purgeDue, {})).toMatchObject({ deleted: 0 });
     vi.setSystemTime(consentPurgeAt(T0) + DAY);
-    expect(await t.mutation(internal.consent.purgeDue, {})).toEqual({ deleted: mine.length });
+    expect(await t.mutation(internal.consent.purgeDue, {})).toMatchObject({ deleted: mine.length });
     const left = await t.run((ctx) => ctx.db.query('consentRecords').collect());
     expect(left.map((r) => r._id).sort()).toEqual([...theirs].sort());
   });

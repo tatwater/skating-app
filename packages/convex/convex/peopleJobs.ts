@@ -23,10 +23,12 @@
  * document limit, its cached isochrones being polygons — and sizes its page to fit.
  */
 
+import { cronReportOf, PEOPLE_COUNTS, type PeopleDriftKey } from '@skating/core';
 import { v } from 'convex/values';
 import { internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
 import { internalMutation, internalQuery, type MutationCtx, query } from './_generated/server';
+import { addOrCarry, carriedAfterTick, carriedArg } from './cronRuns';
 import { nextAttemptState } from './lib/attempts';
 import { typed, writePersonAudit } from './lib/audit';
 import { requireCapability } from './lib/auth';
@@ -54,6 +56,7 @@ import {
   lapOf,
   mirrorFailure,
   positionOf,
+  recordFailure,
   saveLap,
 } from './lib/recurringWork';
 import { STAMP_WORK, stampTenure } from './lib/staffTenure';
@@ -331,13 +334,18 @@ export const sweepLapsedSuspensions = internalMutation({
     after: v.optional(position),
     run: v.optional(v.number()),
     pass: v.optional(v.number()),
+    /** A continuation's tick clock (B01-8i): its counts go to that tick's run. Absent on the tick. */
+    tickAt: v.optional(v.number()),
+    /** The counts of a quiet tick and the quiet passes since, while its run is unwritten. */
+    carried: carriedArg,
   },
   handler: (ctx, args) =>
     traced('peopleJobs.sweepLapsedSuspensions', args, async () => {
       const reads = new ReadBudget();
-      reads.reserve('small', 4);
+      reads.reserve('small', 6);
       const lease = await takeLease(ctx, 'lapseSweep', args);
       if (lease === null) return { reset: 0, failed: 0, parked: 0, skipped: 0, more: false };
+      const tickAt = args.tickAt ?? Date.now();
       const cutoff = args.cutoff ?? Date.now();
       let after = args.after;
       let reset = 0;
@@ -383,6 +391,13 @@ export const sweepLapsedSuspensions = internalMutation({
       if (more && !moved) {
         throw new Error('peopleJobs.sweepLapsedSuspensions: a pass made no progress');
       }
+      const job = 'reset lapsed suspensions';
+      const counts = { reset, failed, parked, skipped };
+      // A continuation adds to its tick's run, or carries its counts while that run is unwritten.
+      const carried =
+        args.tickAt === undefined
+          ? carriedAfterTick(job, counts)
+          : await addOrCarry(ctx, job, args.tickAt, counts, args.carried);
       if (more) {
         const next = await savePass(ctx, lease, {
           cursor: positionKey(after),
@@ -392,9 +407,18 @@ export const sweepLapsedSuspensions = internalMutation({
           cutoff,
           ...next,
           ...(after !== undefined ? { after } : {}),
+          tickAt,
+          ...(carried !== undefined ? { carried } : {}),
         });
       } else await endRun(ctx, lease, lease.failed + failed);
-      return { reset, failed, parked, skipped, more };
+      return {
+        ...counts,
+        more,
+        // The tick reports (the README's question 1); a continuation added or carried its counts.
+        ...(args.tickAt === undefined
+          ? { cronReport: cronReportOf(PEOPLE_COUNTS[job], counts) }
+          : {}),
+      };
     }),
 });
 
@@ -449,11 +473,15 @@ export const retryLapsedDaily = internalMutation({
     after: v.optional(position),
     run: v.optional(v.number()),
     pass: v.optional(v.number()),
+    /** A continuation's tick clock (B01-8i): its counts go to that tick's run. Absent on the tick. */
+    tickAt: v.optional(v.number()),
+    /** The counts of a quiet tick and the quiet passes since, while its run is unwritten. */
+    carried: carriedArg,
   },
   handler: (ctx, args) =>
     traced('peopleJobs.retryLapsedDaily', args, async () => {
       const reads = new ReadBudget();
-      reads.reserve('small', 4);
+      reads.reserve('small', 6);
       const lease = await takeLease(ctx, 'lapseRetry', args);
       if (lease === null) return { reset: 0, failed: 0, skipped: 0, more: false };
       const runStart = args.runStart ?? Date.now();
@@ -498,6 +526,15 @@ export const retryLapsedDaily = internalMutation({
       if (more && reset + failed + skipped === 0) {
         throw new Error('peopleJobs.retryLapsedDaily: a pass made no progress');
       }
+      const job = 'retry parked suspension resets';
+      const counts = { tried: reset + failed + skipped, reset, failed, skipped };
+      // A continuation adds to its tick's run, or carries its counts while that run is unwritten.
+      const carried =
+        args.tickAt === undefined
+          ? carriedAfterTick(job, counts)
+          : await addOrCarry(ctx, job, args.tickAt, counts, args.carried);
+      const report =
+        args.tickAt === undefined ? { cronReport: cronReportOf(PEOPLE_COUNTS[job], counts) } : {};
       if (more) {
         const next = await savePass(ctx, lease, {
           cursor: positionKey(after),
@@ -507,6 +544,8 @@ export const retryLapsedDaily = internalMutation({
           runStart,
           ...next,
           ...(after !== undefined ? { after } : {}),
+          tickAt: args.tickAt ?? runStart,
+          ...(carried !== undefined ? { carried } : {}),
         });
       } else {
         await endRun(ctx, lease, lease.failed + failed);
@@ -515,7 +554,7 @@ export const retryLapsedDaily = internalMutation({
         // place, so the ones it keeps never hold a stale one behind them.
         await lapLapseMirrors(ctx, reads, now);
       }
-      return { reset, failed, skipped, more };
+      return { reset, failed, skipped, more, ...report };
     }),
 });
 
@@ -591,15 +630,71 @@ export const stampTermsOne = internalMutation({
 /** What a pass of a superseded run returns: it read its lease and did nothing else. */
 const SUPERSEDED = { done: false, superseded: true } as const;
 
-/** A refresh, its row read beside it, and a failure's touch of that row. */
-const REPAIR_STEP = ROW_MAX.small + PERSON_WORK + ROW_MAX.small;
+/**
+ * A refresh, its row read beside it, the row read again when it drifted, and a failure's record (or a
+ * success's clearing) of the row's `peopleDrift` mirror.
+ */
+const REPAIR_STEP = ROW_MAX.small + PERSON_WORK + 3 * ROW_MAX.small;
 /** Rows a drift repair looks at a run, at most. */
-const REPAIR_ROWS = 10;
+export const REPAIR_ROWS = 10;
+
+/** The fields of a People row each drift key stands for (`PEOPLE_DRIFT_KEYS`); the rest are `other`. */
+const DRIFT_FIELDS: Readonly<Record<Exclude<PeopleDriftKey, 'otherDrift'>, readonly string[]>> = {
+  statusDrift: [
+    'status',
+    'statusSince',
+    'suspendedUntil',
+    'statusReason',
+    'leavingUntil',
+    'live',
+    'deletedAt',
+  ],
+  roleDrift: [
+    'role',
+    'staffRank',
+    'ledgerEditor',
+    'expensiveRunner',
+    'roleSince',
+    'staffSince',
+    'tenureCapped',
+    'tenureAt',
+  ],
+  restrictionsDrift: ['restricted', 'restrictions', 'restrictedSince'],
+  profileDrift: ['displayName', 'username', 'profileImageUrl', 'nameKey', 'searchText'],
+};
 
 /**
- * Re-derive the rows refreshed longest ago (a day or more), a few a run. A row whose refresh throws is
- * stamped as refreshed anyway, so it goes to the back and never holds up the rest; the failure is
- * logged with the person's id.
+ * **What a drifted row was behind its profile on** (pure): each key whose fields differ between the
+ * row before its refresh and after it, `otherDrift` for any other field; the row gone (its profile
+ * was) is a status drift. A refresh that said it changed something but differs in no field compared
+ * (it can't, but a count never goes missing) is `otherDrift`.
+ */
+export function driftKeysOf(
+  before: Readonly<Record<string, unknown>>,
+  after: Readonly<Record<string, unknown>> | null,
+): PeopleDriftKey[] {
+  if (after === null) return ['statusDrift'];
+  const differs = (field: string) =>
+    JSON.stringify(before[field] ?? null) !== JSON.stringify(after[field] ?? null);
+  const keys: PeopleDriftKey[] = [];
+  const named = new Set<string>(['refreshedAt']);
+  for (const [key, fields] of Object.entries(DRIFT_FIELDS) as [PeopleDriftKey, string[]][]) {
+    for (const f of fields) named.add(f);
+    if (fields.some(differs)) keys.push(key);
+  }
+  const fields = new Set([...Object.keys(before), ...Object.keys(after)]);
+  const other = [...fields].some((f) => !f.startsWith('_') && !named.has(f) && differs(f));
+  if (other || keys.length === 0) keys.push('otherDrift');
+  return keys;
+}
+
+/**
+ * Re-derive the rows refreshed longest ago (a day or more), a few a run, and report what it found
+ * (the README's question 4, accepted): `checked` every row it refreshed or tried, `drifted` each whose
+ * facts had moved from its profile's — counted by what they were behind on — and `failed`. A row whose
+ * refresh throws is stamped as refreshed anyway, so it goes to the back and never holds up the rest;
+ * the failure is a `peopleDrift` row (never parked, keyed by the profile, never a name), cleared when
+ * the row next refreshes — so Health reads the cron as retrying meanwhile.
  */
 export const repairDrift = internalMutation({
   args: {},
@@ -614,28 +709,45 @@ export const repairDrift = internalMutation({
           .withIndex('by_refreshed_at', (q) => q.lt('refreshedAt', now - DAY))
           .take(k),
       );
-      let repaired = 0;
-      let failed = 0;
+      const counts: Record<string, number> = { checked: 0, drifted: 0, failed: 0 };
       for (const row of rows) {
         // A failure charges its whole allowance, which leaves the rest for the next run.
-        if (!reads.affords(NESTED_NEED)) break;
-        const allowance = nestedAllowance(reads);
+        if (!reads.affords(NESTED_NEED + 2 * ROW_MAX.small)) break;
+        const allowance = nestedAllowance(reads) - 2 * ROW_MAX.small;
+        counts.checked = (counts.checked ?? 0) + 1;
         try {
-          await ctx.runMutation(
+          const changed = await ctx.runMutation(
             internal.peopleJobs.refreshOne,
             { userId: row.userId, touch: true },
             { transactionLimits: { bytesRead: allowance } },
           );
-          repaired++;
           reads.spend(PERSON_WORK);
+          if (changed) {
+            counts.drifted = (counts.drifted ?? 0) + 1;
+            const after = await reads.one('small', () =>
+              ctx.db
+                .query('peopleRows')
+                .withIndex('by_user', (q) => q.eq('userId', row.userId))
+                .first(),
+            );
+            for (const key of driftKeysOf(row, after)) counts[key] = (counts[key] ?? 0) + 1;
+          }
+          reads.touch('small');
+          await clearFailure(ctx, 'peopleDrift', row.userId);
         } catch (err) {
           reads.spend(allowance);
-          failed++;
-          console.error(`peopleJobs.repairDrift: ${row.userId} failed (${errorClassOf(err)})`);
+          counts.failed = (counts.failed ?? 0) + 1;
+          const errorClass = errorClassOf(err);
+          console.error(`peopleJobs.repairDrift: ${row.userId} failed (${errorClass})`);
           await ctx.db.patch(row._id, { refreshedAt: now });
+          reads.touch('small');
+          await recordFailure(ctx, 'peopleDrift', row.userId, errorClass, now, { park: false });
         }
       }
-      return { repaired, failed };
+      return {
+        ...counts,
+        cronReport: cronReportOf(PEOPLE_COUNTS['repair people rows drift'], counts),
+      };
     }),
 });
 

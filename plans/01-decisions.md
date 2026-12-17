@@ -12720,6 +12720,29 @@ ban leaves them.
 
 **Related:** D37, D434, D438, D453, [`phase-B06`](./phases/B06-support-email-and-feedback.md) §4.
 
+## D456 — The four last cron families keep a day counter; a rolled-up day says which families it counted (B01-8i)
+
+**Decided (2026-12-11, B01-8i's build of Machinery's Privacy, Lists, People and Geometry pages,
+Ma86–Ma89).** The drains and drift repairs of these four families tick every one to five minutes,
+so a busy day holds more run rows than the day rollup sums (48 a cron, D376). Their days are kept
+instead by a counter, `cronDayCounts`: one row a UTC day and cron, whose one writer
+(`lib/cronDayCounts`) is called by the recorder as it writes a run row and by `addToTickRun` as a
+continuation adds to its tick's run, so a day's row always equals its run rows (runs, worked, and
+the counts under the cron's spec; a property test holds it). The rollup copies the row into
+`cronDays.work` (never capped) and `machineryFamily.today` reads it with one point read. A
+continuation of one of these crons opens a run only when its spec says it changed something, as the
+earlier families' do.
+
+A rolled-up day now carries `counted`, the families whose work it holds. A day without it counted
+only Retention, Notifications and Analytics, so for the four families every day before their reports
+existed reads as missing history, and their 30-day totals read as a floor (*at least N*) until 30
+days of reports exist, rather than as zero.
+
+**Why:** a run-row sum would cap the drains' days within hours, and one row a cron keeps a tick
+contending only with its own continuations (the lesson of D388's one row a writer).
+
+**Related:** D375, D376, D388, D407, D427.
+
 ## D458 — An admin keeps a support conversation for a legal reason, and no erase takes it while it's kept (B06)
 
 **Decided (2026-12-16, the founder's rule and his answers L1–L8).** An admin can keep one support

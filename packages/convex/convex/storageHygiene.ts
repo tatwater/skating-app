@@ -342,7 +342,10 @@ export const sweepOrphanPhotos = internalMutation({
       for (const [uploaderId, photoIds] of owe) {
         await owePhotos(ctx, new ReadBudget(), { uploaderId, photoIds }, now);
       }
-      if (owe.size > 0) await ctx.scheduler.runAfter(0, internal.erasure.settleOwed, {});
+      // A start that follows this sweep: the settlement records its own run (B01-8i).
+      if (owe.size > 0) {
+        await ctx.scheduler.runAfter(0, internal.erasure.settleOwed, { follows: true });
+      }
       // A pass adds to its tick's run, or carries its counts while that run is unwritten (D376).
       const carried =
         args.run === undefined

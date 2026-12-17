@@ -1261,7 +1261,7 @@ export const CRON_JOBS: readonly CronJobEntry[] = [
     name: 'find bodies missing geometry',
     schedule: { weekly: { dayOfWeek: 'wednesday', hourUTC: 5, minuteUTC: 0 } },
     kind: 'mutation',
-    fn: internal.bodyGeo.repairMissing,
+    fn: internal.bodyGeoMissing.repairMissing,
     args: {},
     pipeline: 'geometry',
     retention: CRON_RETENTION,

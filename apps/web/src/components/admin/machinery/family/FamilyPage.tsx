@@ -110,7 +110,7 @@ export function FamilyPage<Job extends string>({
             <FamilyActionBar
               // One bar a cron: a press still out on one never leaves another's busy.
               key={cron.job}
-              action={spec.actionOf(cron.job)}
+              action={spec.actionOf(cron.job, cron)}
               {...(spec.barNoun !== undefined && { noun: spec.barNoun })}
               summary={data.summary}
               writes={writes}

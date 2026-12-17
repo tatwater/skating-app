@@ -52,21 +52,25 @@ export function FamilyActionBar({
     default: {
       const gate = runNowGate(action.job, summary, writes !== null);
       if (gate === null || writes === null) return null;
+      const kicker = action.noun ?? noun;
+      // The family's own refusal where it gives one (Geometry's retry while it runs), else Health's:
+      // a family adds a refusal, never lifts Health's.
+      const refusal = action.refusal ?? gate.refusal;
       return (
         <ActionBar
           data-slot="family-actions"
-          aria-label={noun}
+          aria-label={kicker}
           groups={[
             {
               id: 'cron',
-              label: noun,
+              label: kicker,
               items: [
                 {
                   id: 'run',
                   label: action.label,
                   hotkey: 'R',
-                  what: gate.refusal ?? H.runNowWhat(healthTitleOf(action.job)),
-                  disabled: gate.refusal !== null,
+                  what: refusal ?? action.what ?? H.runNowWhat(healthTitleOf(action.job)),
+                  disabled: refusal !== null,
                   loading: busy,
                   onPress: () => {
                     if (busy) return;

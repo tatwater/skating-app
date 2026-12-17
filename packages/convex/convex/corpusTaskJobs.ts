@@ -18,7 +18,11 @@
 
 import {
   CORPUS_TASK_ROW_LANES,
+  type CorpusDriftKey,
+  type CronReport,
+  cronReportOf,
   isPassTaskKind,
+  LISTS_COUNTS,
   REVIEW_REASONS,
   type ReviewReason,
   SCOPE_ALL,
@@ -747,7 +751,39 @@ export type RepairAnswer = {
   failed: number;
   /** Backfill failures retried (none on a dry run). */
   retried: number;
+  /** Retried backfill failures that went through. */
+  freed: number;
+  /**
+   * The Lists page's report (not on a dry run): a run only when it fixed a row, freed a failure, or
+   * an item failed — a lap that finds every body current is a quiet tick.
+   */
+  cronReport?: CronReport;
 };
+
+/** The repair's drift kinds under the Lists report's keys (core's `CORPUS_DRIFT_KEYS`). */
+export const CORPUS_DRIFT_REPORT_KEY: Readonly<Record<CorpusDriftKind, CorpusDriftKey>> = {
+  task_without_question: 'orphanTask',
+  question_without_task: 'missingTask',
+  stale_facet: 'staleTask',
+  pass_drift: 'passDrift',
+  counts: 'laneCounts',
+};
+
+/** A repair answer's counts as the Lists report keeps them. */
+export function corpusRepairCounts(answer: RepairAnswer): Record<string, number> {
+  const counts: Record<string, number> = {
+    checked: answer.checked,
+    lapped: answer.lapped,
+    fixed: answer.fixed,
+    failed: answer.failed,
+    retried: answer.retried,
+    freed: answer.freed,
+  };
+  for (const [kind, key] of Object.entries(CORPUS_DRIFT_REPORT_KEY)) {
+    counts[key] = answer.drift[kind as CorpusDriftKind] ?? 0;
+  }
+  return counts;
+}
 
 /**
  * **The drift repair** (the cron, every few minutes): the oldest-refreshed open tasks' bodies, a page
@@ -789,6 +825,7 @@ async function repairPass(
     drift: {},
     failed: 0,
     retried: 0,
+    freed: 0,
   };
   const seen = new Set<string>();
 
@@ -1001,11 +1038,19 @@ async function repairPass(
               { waterBodyId: id as Id<'waterBodies'> },
               ITEM_LIMITS,
             );
-      if (result.ok) await clearFailure(ctx, 'corpusTaskBackfill', failure.key);
-      else await recordFailure(ctx, 'corpusTaskBackfill', failure.key, result.errorClass, now);
+      if (result.ok) {
+        answer.freed++;
+        await clearFailure(ctx, 'corpusTaskBackfill', failure.key);
+      } else await recordFailure(ctx, 'corpusTaskBackfill', failure.key, result.errorClass, now);
     }
   }
   if (answer.fixed > 0) console.info(`corpusTaskJobs:repair: fixed ${answer.fixed} drifted row(s)`);
+  if (!dry) {
+    answer.cronReport = cronReportOf(
+      LISTS_COUNTS['repair corpus tasks drift'],
+      corpusRepairCounts(answer),
+    );
+  }
   return answer;
 }
 

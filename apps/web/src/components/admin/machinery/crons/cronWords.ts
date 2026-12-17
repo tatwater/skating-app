@@ -86,6 +86,8 @@ export const CRON_WORDS = {
   next: (when: string) => `next ${when}`,
   /** A sparse cron's card: its quiet ticks are kept once an hour. */
   keptHourly: 'quiet checks kept hourly',
+  /** A sparse cron's quiet last tick, inside the hour: its time is known only to the hour. */
+  withinTheHour: 'Within the hour',
   startedBy: (name: string) => `Started by ${name}`,
   noRunsYet: 'No runs yet',
   noFailedRuns: 'No failed runs',

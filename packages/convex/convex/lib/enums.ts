@@ -1100,6 +1100,9 @@ export const FAILING_JOBS = [
   // The neighbor index's walker hardening: a mark walk that failed at its smallest page (keyed by its
   // `bodyGeoMarkQueue` row), failing while it halves, parked at the third, retried daily.
   'geoMarks',
+  // B01-8i (People): a People row whose refresh threw in the drift repair (keyed by profile id, never
+  // parked: the row is stamped and comes round again in a day; cleared when it refreshes).
+  'peopleDrift',
 ] as const;
 export type FailingJob = (typeof FAILING_JOBS)[number];
 

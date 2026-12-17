@@ -6939,10 +6939,42 @@ export default defineSchema({
         }),
       ),
     ),
+    /**
+     * **The families whose crons' work the rollup counted that day** (B01-8i; widen-only, absent on
+     * every row from before it): a family missing here had no reports then, so its day is missing
+     * history (a total over it is a floor), never a recorded zero. A row without the field counted
+     * only the families counted before it (Retention, Notifications, Analytics).
+     */
+    counted: v.optional(v.array(v.string())),
     computedAt: v.number(),
     keepUntil: v.number(),
   })
     .index('by_day', ['day'])
+    .index('by_keep_until', ['keepUntil']),
+
+  /**
+   * **One cron's runs on one UTC day, counted as they are recorded** (B01-8i): the day counter for
+   * the four families whose crons tick every one to five minutes (core's `DAY_COUNTED_FAMILIES`:
+   * Privacy, Lists, People, Geometry), whose busy days hold more runs than the rollup's run-row read
+   * sums. `runs` the day's run rows, `worked` those whose counts changed something, `counts` their
+   * counts summed under the cron's spec (core's `DAY_COUNTED_SPECS`) — counts and kinds, never a
+   * person. Written only by `lib/cronDayCounts.ts`, from the recorder (`cronRuns.recordTick`, a run
+   * row written) and a continuation's addition (`cronRuns.addToTickRun`); the day is the tick's, so
+   * a day's counts equal its runs'. One row a day per cron (~0.3 KB), a patch per run; the rollup
+   * copies a finished day into `cronDays.work`, and `machineryFamily.today` reads today's. Kept 35
+   * days and swept by *prune cron records* (`cronRunJobs.PRUNED_TABLES`).
+   */
+  cronDayCounts: defineTable({
+    /** The UTC midnight the row counts. */
+    day: v.number(),
+    job: v.string(),
+    runs: v.number(),
+    worked: v.number(),
+    counts: v.record(v.string(), v.number()),
+    updatedAt: v.number(),
+    keepUntil: v.number(),
+  })
+    .index('by_job_day', ['job', 'day'])
     .index('by_keep_until', ['keepUntil']),
 
   // ── B01-8g-1: an account deletion's chain, recorded (D378) ──────────────────────────────────────
@@ -7565,6 +7597,36 @@ export default defineSchema({
   })
     .index('by_holder', ['waterBodyId'])
     .index('by_neighbor', ['neighborId']),
+
+  /**
+   * **Where geometry's two slow nets are** (B01-8i, Machinery › Geometry): one row a walk, each
+   * written by its own cron alone, so a count kept here has one writer and no contention.
+   *
+   * - `drift` — `bodyGeo.repairDrift`'s lap: when this lap began (`lapStartedAt`), the rows checked in
+   *   it (`lapChecked`), and the last whole lap's rows and length (`lastLapRows`, `lastLapMs`). A lap
+   *   ends when the tick reads a row checked since the lap began (the walk has come round).
+   * - `missing` — `bodyGeoMissing.repairMissing`'s last walk: its tick (`walkStartedAt`), its pages, rows
+   *   checked, bodies found missing and probes failed so far (`done` once its last page ran), and the
+   *   last walk that found any (`lastFoundAt`, `lastFound`).
+   *
+   * New in B01-8i, widen-only: the rows appear on each cron's next tick; nothing to backfill.
+   */
+  geometryWalks: defineTable({
+    kind: v.union(v.literal('drift'), v.literal('missing')),
+    lapStartedAt: v.optional(v.number()),
+    lapChecked: v.optional(v.number()),
+    lastLapRows: v.optional(v.number()),
+    lastLapMs: v.optional(v.number()),
+    walkStartedAt: v.optional(v.number()),
+    pages: v.optional(v.number()),
+    checked: v.optional(v.number()),
+    missing: v.optional(v.number()),
+    failed: v.optional(v.number()),
+    done: v.optional(v.boolean()),
+    lastFoundAt: v.optional(v.number()),
+    lastFound: v.optional(v.number()),
+    updatedAt: v.number(),
+  }).index('by_kind', ['kind']),
 
   /**
    * **When an input of the geometry facts outside the bodies changed** (B01-3b) — today the places

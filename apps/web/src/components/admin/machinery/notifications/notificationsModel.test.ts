@@ -408,6 +408,13 @@ describe('the cron strip', () => {
     const card = cronCardOf('flush notification queue', cron, note, NOW, ZONE);
     expect(card).toMatchObject({ label: 'Flush the queue', tab: 'Flush', state: 'ok' });
     expect(card.sub).toBe(`Every minute · ${note}`);
+    // Its last tick was quiet, so its time is the hour's kept tick: *Within the hour*, not a clock.
+    expect(card.when.text).toBe('Within the hour');
+    // A tick that was a run keeps its clock.
+    const ran = { ...cron, lastRun: { startedAt: NOW - 30_000, outcome: 'ok' as const } };
+    expect(cronCardOf('flush notification queue', ran, note, NOW, ZONE).when.text).not.toBe(
+      'Within the hour',
+    );
     expect(
       cronNoteOf('flush notification queue', { newest: undefined, queue: QUEUE, today: TODAY }),
     ).toBe(N.QUIET_HOURLY);

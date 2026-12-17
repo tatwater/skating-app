@@ -65,6 +65,7 @@ import {
   changedSomething,
   cronTickBucketMs,
   cronTickBucketStart,
+  DAY_COUNTED_SPECS,
   failStreakOf,
   mergeCauseTallies,
   mergeChainCounts,
@@ -96,6 +97,7 @@ import {
   scheduleMoved,
 } from './cronJobs';
 import { retryOnWriteConflict } from './lib/chainRun';
+import { addToCronDay, isDayCounted, runChanged } from './lib/cronDayCounts';
 import { cronCauseTally, cronReportLine } from './lib/cronValidators';
 import { type CRON_OUTCOMES, type CRON_RUN_OUTCOMES, CRON_TRIGGERS } from './lib/enums';
 import { foldLaneOf, wakeFold, wakeIfWaiting } from './lib/foldLanes';
@@ -118,15 +120,18 @@ const MIB = 1024 * KIB;
  * The recorder itself reads two rows by index (the heartbeat, the bucket) and writes at most a
  * heartbeat, a bucket, a run row and its lines ({@link CRON_REPORT_MAX_LINES} of at most 500
  * characters); a run that owes work reads and may write its fold lane's row (D407), one more of each;
- * a tick that finds its schedule moved reads the cron records' heartbeat (Ma250), one more read. Against Convex's 4,096 ranges, 32,000 documents read, 16,000 written and 16 MiB each
- * way, the job loses 9 ranges, 9 reads, 209 writes, 1.06 MiB of reads and 1.5 MiB of writes — far
+ * a tick that finds its schedule moved reads the cron records' heartbeat (Ma250), one more read; a
+ * day-counted cron's run reads and writes its day counter row (B01-8i), one more of each, and looks
+ * for a run a continuation opened at its exact start, one more range and read (and, when found, its
+ * lines' last seq). Against Convex's 4,096 ranges, 32,000 documents read, 16,000 written and 16 MiB each
+ * way, the job loses 12 ranges, 12 reads, 210 writes, 1.06 MiB of reads and 1.5 MiB of writes — far
  * inside the headroom every budgeting job already keeps (`lib/readBudget`: 3,500 ranges, 28,000
  * documents, 12 MiB).
  */
 export const RECORDER_RESERVE = {
-  databaseQueries: 9,
-  documentsRead: 9,
-  documentsWritten: 9 + CRON_REPORT_MAX_LINES,
+  databaseQueries: 12,
+  documentsRead: 12,
+  documentsWritten: 10 + CRON_REPORT_MAX_LINES,
   bytesRead: MIB + 64 * KIB,
   bytesWritten: MIB + 512 * KIB,
 } as const;
@@ -531,40 +536,88 @@ async function recordTick(
       r?.pendingPass === undefined
         ? null
         : ctx.db.system.normalizeId('_scheduled_functions', r.pendingPass);
-    runId = await ctx.db.insert('cronRuns', {
-      job,
-      startedAt: tick.startedAt,
-      finishedAt: tick.finishedAt,
-      outcome: out.run,
-      trigger: tick.trigger,
-      ...(tick.byUserId !== undefined ? { byUserId: tick.byUserId } : {}),
-      ...(r?.season !== undefined ? { season: r.season } : {}),
-      ...(r?.detail !== undefined ? { detail: r.detail } : {}),
-      ...(tick.error !== undefined ? { error: tick.error } : {}),
-      ...(r?.counts !== undefined ? { counts: r.counts } : {}),
-      ...(causes !== undefined ? { causes } : {}),
-      ...(pendingPass !== null ? { pendingPass } : {}),
-      ...(r?.owed !== undefined
-        ? { owed: r.owed, owedUntil: r.owedUntil ?? tick.finishedAt + CRON_KILLED_AFTER_MS }
-        : {}),
-      keepUntil: tick.startedAt + entry.retention.runDays * DAY_MS,
-    });
-    // A run that owes work wakes its lane's fold now (D407), so the reports of that work find a fold
-    // pending and only read the lane: one point read, a write and a scheduled call when it was idle.
-    const lane = r?.owed !== undefined ? foldLaneOf(job) : null;
-    if (lane !== null) await wakeFold(ctx, lane.lane);
-    const at = Date.now();
-    const keepUntil = tick.startedAt + entry.retention.lineDays * DAY_MS;
-    for (const [seq, line] of (r?.lines ?? []).entries()) {
-      await ctx.db.insert('runEvents', {
-        cronRunId: runId,
-        seq,
-        at,
-        loggedAt: line.loggedAt,
-        kind: line.kind,
-        text: line.text,
-        keepUntil,
+    // A continuation can land before its tick is recorded (an action's next step, scheduled seconds
+    // after the tick, outrunning the dispatcher's finish) and open the tick's run at its exact start.
+    // That run is this tick's: the tick's own record is merged into it, never a second row. Kept to
+    // the four families' crons (the Clerk check's steps raced so), whose day counter must hold one
+    // run a tick; every other cron's record stays a row of its own, as before.
+    const early = isDayCounted(job)
+      ? await ctx.db
+          .query('cronRuns')
+          .withIndex('by_job_started', (q) => q.eq('job', job).eq('startedAt', tick.startedAt))
+          .first()
+      : null;
+    if (early !== null) {
+      runId = early._id;
+      const summed = sumCounts(early.counts, readCounts(r?.counts) ?? {});
+      await ctx.db.patch(early._id, {
+        finishedAt: Math.max(early.finishedAt, tick.finishedAt),
+        // A failure either way stands; else the tick's own outcome.
+        outcome: early.outcome === 'failed' ? early.outcome : out.run,
+        trigger: tick.trigger,
+        ...(tick.byUserId !== undefined ? { byUserId: tick.byUserId } : {}),
+        ...(r?.season !== undefined ? { season: r.season } : {}),
+        ...(r?.detail !== undefined ? { detail: r.detail } : {}),
+        ...(tick.error !== undefined ? { error: tick.error } : {}),
+        counts: summed,
+        ...(causes !== undefined ? { causes } : {}),
+        ...(pendingPass !== null ? { pendingPass } : {}),
+        ...(r?.owed !== undefined
+          ? { owed: r.owed, owedUntil: r.owedUntil ?? tick.finishedAt + CRON_KILLED_AFTER_MS }
+          : {}),
       });
+      const lane = r?.owed !== undefined ? foldLaneOf(job) : null;
+      if (lane !== null) await wakeFold(ctx, lane.lane);
+      // The day counter already holds the run (its opener added it): the tick's counts, and the run
+      // turning worked only now.
+      await addToCronDay(ctx, job, tick.startedAt, {
+        counts: r?.counts,
+        run: false,
+        worked: !runChanged(job, early.counts) && runChanged(job, summed),
+      });
+      await appendRunLines(ctx, early, r?.lines ?? [], Date.now());
+    } else {
+      runId = await ctx.db.insert('cronRuns', {
+        job,
+        startedAt: tick.startedAt,
+        finishedAt: tick.finishedAt,
+        outcome: out.run,
+        trigger: tick.trigger,
+        ...(tick.byUserId !== undefined ? { byUserId: tick.byUserId } : {}),
+        ...(r?.season !== undefined ? { season: r.season } : {}),
+        ...(r?.detail !== undefined ? { detail: r.detail } : {}),
+        ...(tick.error !== undefined ? { error: tick.error } : {}),
+        ...(r?.counts !== undefined ? { counts: r.counts } : {}),
+        ...(causes !== undefined ? { causes } : {}),
+        ...(pendingPass !== null ? { pendingPass } : {}),
+        ...(r?.owed !== undefined
+          ? { owed: r.owed, owedUntil: r.owedUntil ?? tick.finishedAt + CRON_KILLED_AFTER_MS }
+          : {}),
+        keepUntil: tick.startedAt + entry.retention.runDays * DAY_MS,
+      });
+      // A run that owes work wakes its lane's fold now (D407), so the reports of that work find a fold
+      // pending and only read the lane: one point read, a write and a scheduled call when it was idle.
+      const lane = r?.owed !== undefined ? foldLaneOf(job) : null;
+      if (lane !== null) await wakeFold(ctx, lane.lane);
+      // The day counter (B01-8i): a day-counted cron's run is added to its tick's day as it is written.
+      await addToCronDay(ctx, job, tick.startedAt, {
+        counts: r?.counts,
+        run: true,
+        worked: runChanged(job, r?.counts),
+      });
+      const at = Date.now();
+      const keepUntil = tick.startedAt + entry.retention.lineDays * DAY_MS;
+      for (const [seq, line] of (r?.lines ?? []).entries()) {
+        await ctx.db.insert('runEvents', {
+          cronRunId: runId,
+          seq,
+          at,
+          loggedAt: line.loggedAt,
+          kind: line.kind,
+          text: line.text,
+          keepUntil,
+        });
+      }
     }
   }
 
@@ -776,10 +829,20 @@ export async function addToTickRun(
     if (opened !== null && (lines !== undefined || closingLines !== undefined)) {
       await appendRunLines(ctx, opened, lines ?? [], now, closingLines);
     }
+    if (opened !== null) {
+      await addToCronDay(ctx, job, tickAt, { counts, run: true, worked: runChanged(job, counts) });
+    }
     return opened !== null;
   }
+  const summed = sumCounts(run.counts, readCounts(counts) ?? {});
+  // The day counter (B01-8i): the addition's counts, and the run turning worked only now.
+  await addToCronDay(ctx, job, run.startedAt, {
+    counts,
+    run: false,
+    worked: !runChanged(job, run.counts) && runChanged(job, summed),
+  });
   await ctx.db.patch(run._id, {
-    counts: sumCounts(run.counts, readCounts(counts) ?? {}),
+    counts: summed,
     ...(followUp === true ? {} : { finishedAt: Math.max(run.finishedAt, now) }),
     ...marks,
   });
@@ -960,7 +1023,9 @@ export const carriedArg = v.optional(v.record(v.string(), v.number()));
  * **A pass's counts added to its tick's run, or carried on** (B01-8g-1a): with nothing carried, the
  * tick's run is written (or the lap predates carrying): {@link addToTickRun}, `passes` + 1. With
  * counts carried, this pass's are summed into them; if the sum changed something the run is opened
- * with it, else nothing is written and the sum is what the next pass carries. Returns that.
+ * with it, else nothing is written and the sum is what the next pass carries. Returns that. `add`
+ * (its log lines, a detail) goes with whichever write this pass makes; a pass that only carries
+ * writes nothing, so it has none to keep.
  */
 export async function addOrCarry(
   ctx: MutationCtx,
@@ -968,32 +1033,36 @@ export async function addOrCarry(
   tickAt: number,
   counts: Readonly<Record<string, number>>,
   carried: Readonly<Record<string, number>> | undefined,
+  add: TickRunAddition = {},
 ): Promise<Record<string, number> | undefined> {
   const own = { ...counts, passes: (counts.passes ?? 0) + 1 };
   if (carried === undefined) {
-    await addToTickRun(ctx, job, tickAt, own);
+    await addToTickRun(ctx, job, tickAt, own, add);
     return undefined;
   }
   const total: Record<string, number> = { ...carried };
   for (const [k, n] of Object.entries(own)) total[k] = (total[k] ?? 0) + n;
   if (!continuationChanged(job, total)) return total;
-  await addToTickRun(ctx, job, tickAt, total);
+  await addToTickRun(ctx, job, tickAt, total, add);
   return undefined;
 }
 
 /**
  * Every family cron's count spec (core's `RETENTION_COUNTS`, `NOTIFICATIONS_COUNTS`, and since
- * B01-8h-1 `ANALYTICS_COUNTS`), by job.
+ * B01-8h-1 `ANALYTICS_COUNTS`; since B01-8i the four day-counted families', `DAY_COUNTED_SPECS`),
+ * by job.
  */
 const COUNT_SPECS: Readonly<Record<string, CronCountSpec | undefined>> = {
   ...RETENTION_COUNTS,
   ...NOTIFICATIONS_COUNTS,
   ...ANALYTICS_COUNTS,
+  ...DAY_COUNTED_SPECS,
 };
 
 /**
  * Whether a continuation's counts changed something: its job's spec (core's `RETENTION_COUNTS`,
- * `NOTIFICATIONS_COUNTS`, `ANALYTICS_COUNTS`) when it has one, else any count but `passes` above zero.
+ * `NOTIFICATIONS_COUNTS`, `ANALYTICS_COUNTS`, `DAY_COUNTED_SPECS`) when it has one, else any count
+ * but `passes` above zero.
  */
 function continuationChanged(job: string, counts: Readonly<Record<string, number>>): boolean {
   const spec = COUNT_SPECS[job];
