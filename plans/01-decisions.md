@@ -12744,32 +12744,30 @@ contending only with its own continuations (the lesson of D388's one row a write
 
 **Related:** D375, D376, D388, D407, D427.
 
-## D457 — Each lake's map in a shared post is drawn on the server, framed on the skate, and kept with the share (B08)
+## D457 — A body's History splits *Names* from *Data*, and the import leaves off a lot link a staffer took off (B01)
 
-**Decided (2026-12-16, the founder's B08-3b rulings, with the build's calls).** Each section of a
-shared post's email carries a map of that report:
+**Decided (2026-12-16, the founder's rulings on the pins, lots and History filters build).**
 
-- **Framing.** The track and pins, never shrunk to the whole lake; else the report's sub-area; else the
-  whole lake.
-- **Privacy.** The track's ends are clipped as the app clips them, and the put-in is not drawn when the
-  report hides it.
-- **What's drawn.** The outline, the track, the put-in, the report's own hazards and numbered photo
-  pins (seven-segment digits, so the renderer needs no font), in one light palette for both modes.
-  The lake's and the put-in's names sit just outside the image, in the email's own text. A report
-  whose map would show nothing but the outline gets no map; the legend lists only what's there.
-- **How.** The claim reads what each map shows; the send reads the lake's outline and draws the SVG
-  (core's), off the claim mutation's one-second clock, rasterizes it with resvg (WebAssembly, an
-  external package, not bundled) and stores one PNG per report, once per share. A map that won't draw
-  leaves its hazards named in the section's facts. The maps go with their report, the post and the
-  account; a share that fails sending nothing drops them, and one whose outcome is unknown keeps them.
+- **Names and Data.** A body's History offers *Names* for what the body is called (its name,
+  aliases, class and pinned towns) and, beside it, *Data* for what is known about it (depth and its
+  source, imagery and the satellite link, reference links, weather sample points).
+- **The import remembers a removed lot link.** When a staffer takes a link off a lot — a body on the
+  lot card's *Serves*, or a put-in unlinked or moved to another lot — the parking and put-in imports
+  don't make that link again for that lot. A staffer linking them again, the removal's undo included,
+  lets the import keep it up to date again. Held in `lotLinkHolds`, one small row per lot and body or
+  lot and put-in, no person stored.
+- **A lot removal's undo stays refused whole** while a put-in's walk would come back past the
+  hike-in line unasserted (D144), as built.
+- **Follow-ups, registered:** a body's History holds its hazard, report and access-alert rows (new
+  link writes and a backfill; *Hazards* stays hidden on a body until then); the Hazards tab shows
+  staff the pins taken down.
 
-Built in B08-3b. The proof: a two-lake map about 34 KB, drawn in about 50 ms after a 13 ms start.
+**Why:** *Names* had grown to hold everything about a body, so a rename was hard to find among depth
+and imagery changes. A staffer who takes a guessed link off has said the lot doesn't serve it; an
+import that puts it back the next night makes them say it again, unseen.
 
-**Why:** an email can't run a map, and a picture drawn in the email client would leak where the
-skater put in. Drawing on the server keeps D3's caution and the put-in rule where the code can test
-them.
-
-**Related:** D3, D451, D461, [`phase-B08`](./phases/B08-email-redesign.md) §8, §17.
+**Related:** D3, D144, D226, D313, [`phase-B01`](./phases/B01-admin-console.md) *Pins, lots and
+History filters*.
 
 ## D458 — An admin keeps a support conversation for a legal reason, and no erase takes it while it's kept (B06)
 
@@ -12895,5 +12893,32 @@ true. Checking again at the claim means a post flagged or hidden in the window n
 under the skater's name. Counting posts rather than emails keeps a two-lake post from costing two of
 the day's three.
 
-**Related:** D3, D226, D268, D442, D446, D451, D457, D460,
+**Related:** D3, D226, D268, D442, D446, D451, D460, D462,
 [`phase-B08`](./phases/B08-email-redesign.md) §8, §17.
+
+## D462 — Each lake's map in a shared post is drawn on the server, framed on the skate, and kept with the share (B08)
+
+**Decided (2026-12-16, the founder's B08-3b rulings, with the build's calls).** Each section of a
+shared post's email carries a map of that report:
+
+- **Framing.** The track and pins, never shrunk to the whole lake; else the report's sub-area; else the
+  whole lake.
+- **Privacy.** The track's ends are clipped as the app clips them, and the put-in is not drawn when the
+  report hides it.
+- **What's drawn.** The outline, the track, the put-in, the report's own hazards and numbered photo
+  pins (seven-segment digits, so the renderer needs no font), in one light palette for both modes.
+  The lake's and the put-in's names sit just outside the image, in the email's own text. A report
+  whose map would show nothing but the outline gets no map; the legend lists only what's there.
+- **How.** The claim reads what each map shows; the send reads the lake's outline and draws the SVG
+  (core's), off the claim mutation's one-second clock, rasterizes it with resvg (WebAssembly, an
+  external package, not bundled) and stores one PNG per report, once per share. A map that won't draw
+  leaves its hazards named in the section's facts. The maps go with their report, the post and the
+  account; a share that fails sending nothing drops them, and one whose outcome is unknown keeps them.
+
+Built in B08-3b. The proof: a two-lake map about 34 KB, drawn in about 50 ms after a 13 ms start.
+
+**Why:** an email can't run a map, and a picture drawn in the email client would leak where the
+skater put in. Drawing on the server keeps D3's caution and the put-in rule where the code can test
+them.
+
+**Related:** D3, D451, D461, [`phase-B08`](./phases/B08-email-redesign.md) §8, §17.

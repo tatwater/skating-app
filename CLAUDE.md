@@ -40,6 +40,10 @@ Read, in this order: `plans/README.md` (conventions), the phase doc, its `07-roa
 - **Tests and commits don't deploy.** Run `convex dev --once` before using the app against dev;
   `convex/_generated` is committed, so new `convex/` files need codegen before a push.
 - **Prod has never been initialized.** Every "shipped" means dev. Don't `convex deploy` to prod.
+- **Offline codegen is `pnpm codegen:check` (in `packages/convex`), never CI's steps by hand.** On
+  2026-12-16 those steps, run in a folder holding dev's `.env.local`, wrote a placeholder Clerk
+  issuer to dev, and every dev sign-in was refused. The script refuses a real deployment before any
+  `convex` command. A `.env.local` copied in for a dev deploy is deleted right after it.
 - **A campaign is announced before it starts.** A dev deploy mid-campaign can fail one of its load
   batches, so no thread starts a campaign (corpus or aerial) without telling the founder first, and
   none deploys to dev while one runs (2026-11-29).

@@ -1,3 +1,10 @@
+import { BODY_HISTORY_OFFERED } from '@skating/core';
+import {
+  type HistoryFilterSearch,
+  historyParamsOf,
+  validateHistorySearch,
+} from '../../history/historyFilter';
+
 /**
  * The Body console's search: everything about the page a link, a reload and the back button must
  * keep — which tab is open, which item is lit, and where ⇧⏎ (and the place control) go back to.
@@ -19,6 +26,8 @@
  *   (`?tab=places&landmarkAsk=<request id>`).
  * - **`mouth`** — the same for a chord re-fit's hand-off (B01-7c, D326): a bay whose mouth to move
  *   (`?lit=bay:<id>&mouth=<id>`, Shape), the Corpus lane's *Redraw in Body →*.
+ * - **`hwhat`, `hwhen`, `hfrom`, `hto`, `hwho`** — History's filter (`history/historyFilter`): kept
+ *   across a change of tab on this body, and by Back; a link to another body carries none of it.
  */
 
 export const BODY_TABS = [
@@ -35,7 +44,7 @@ export const BODY_TABS = [
 export type BodyTabKey = (typeof BODY_TABS)[number];
 
 /** What the route keeps: a tab other than Shape, a lit item, a return path — each only if valid. */
-export type BodyConsoleSearch = {
+export type BodyConsoleSearch = HistoryFilterSearch & {
   tab?: Exclude<BodyTabKey, 'shape'>;
   lit?: string;
   from?: string;
@@ -110,7 +119,7 @@ export function validateBodySearch(raw: Record<string, unknown>): BodyConsoleSea
   if (typeof raw.landmarkAsk === 'string' && ARRIVAL_ID.test(raw.landmarkAsk))
     out.landmarkAsk = raw.landmarkAsk;
   if (typeof raw.mouth === 'string' && ARRIVAL_ID.test(raw.mouth)) out.mouth = raw.mouth;
-  return out;
+  return { ...out, ...validateHistorySearch(raw, BODY_HISTORY_OFFERED) };
 }
 
 /** The open tab. */
@@ -138,6 +147,7 @@ export function searchFor(
     ...(tab !== 'shape' ? { tab } : {}),
     ...(lit !== null && isLit(lit) ? { lit } : {}),
     ...(search.from !== undefined ? { from: search.from } : {}),
+    ...historyParamsOf(search),
   };
 }
 

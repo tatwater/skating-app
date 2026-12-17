@@ -56,7 +56,8 @@ export function authZoneTarget(route: EntryRoute, pathname: string): string | nu
       // Through: the auth pages and the way in no longer apply — send home.
       return AUTH_PATHS.has(pathname) || WAY_IN_PATHS.has(pathname) ? '/' : null;
     default:
-      // `loading` — decide nothing yet.
+      // `loading` — decide nothing yet. `signInFailed` — stay put: the failure screen draws over the
+      // path asked for, and a retry that works should land there.
       return null;
   }
 }

@@ -1,11 +1,16 @@
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import {
+  CONVEX_SILENT_DROPS_AFTER_TRY_AGAIN as AFTER_TRY_AGAIN,
+  type ConvexSignIn,
   type EntryProfile,
   type EntryRoute,
   entryRouteRecheckIn,
   MAX_TIMER_DELAY_MS,
+  readConvexSignIn,
   resolveEntryRoute,
+  CONVEX_SILENT_DROPS_BEFORE_REFUSED as SILENT,
+  socketDropsSince,
 } from './entryRoute';
 import { KNOW_BEFORE_YOU_GO_EARLY_MS, knowBeforeYouGoDue } from './knowBeforeYouGoSeason';
 import { TERMS } from './legal/terms';
@@ -26,7 +31,7 @@ const done: EntryProfile = {
   knowBeforeYouGoAt: ANSWERED_THIS_SEASON,
 };
 
-const signedIn = { isLoaded: true, isSignedIn: true, now: NOW } as const;
+const signedIn = { isLoaded: true, isSignedIn: true, convex: 'confirmed', now: NOW } as const;
 /** Signed in, against the open watch unless a second argument (even `undefined`) says otherwise. */
 const route = (
   profile: EntryProfile | null | undefined,
@@ -36,10 +41,18 @@ const route = (
 describe('resolveEntryRoute, row by row', () => {
   it('1: holds on loading until Clerk is ready, whatever else is known', () => {
     expect(
-      resolveEntryRoute({ isLoaded: false, isSignedIn: true, profile: done, watch, now: NOW }),
+      resolveEntryRoute({
+        convex: 'confirmed',
+        isLoaded: false,
+        isSignedIn: true,
+        profile: done,
+        watch,
+        now: NOW,
+      }),
     ).toBe('loading');
     expect(
       resolveEntryRoute({
+        convex: 'confirmed',
         isLoaded: false,
         isSignedIn: undefined,
         profile: undefined,
@@ -51,10 +64,18 @@ describe('resolveEntryRoute, row by row', () => {
 
   it('2: sends a signed-out caller to auth', () => {
     expect(
-      resolveEntryRoute({ isLoaded: true, isSignedIn: false, profile: done, watch, now: NOW }),
+      resolveEntryRoute({
+        convex: 'confirmed',
+        isLoaded: true,
+        isSignedIn: false,
+        profile: done,
+        watch,
+        now: NOW,
+      }),
     ).toBe('auth');
     expect(
       resolveEntryRoute({
+        convex: 'confirmed',
         isLoaded: true,
         isSignedIn: undefined,
         profile: undefined,
@@ -167,6 +188,7 @@ describe('resolveEntryRoute, row by row', () => {
     expect(resolveEntryRoute({ ...signedIn, profile: done, watch, hold: null })).toBe('app');
     expect(
       resolveEntryRoute({
+        convex: 'confirmed',
         isLoaded: true,
         isSignedIn: false,
         profile: done,
@@ -177,6 +199,7 @@ describe('resolveEntryRoute, row by row', () => {
     ).toBe('auth');
     expect(
       resolveEntryRoute({
+        convex: 'confirmed',
         isLoaded: false,
         isSignedIn: true,
         profile: done,
@@ -185,6 +208,84 @@ describe('resolveEntryRoute, row by row', () => {
         now: NOW,
       }),
     ).toBe('loading');
+  });
+});
+
+describe('the Convex sign-in, row by row', () => {
+  const at = (convex: ConvexSignIn, profile: EntryProfile | null | undefined) =>
+    resolveEntryRoute({ ...signedIn, convex, profile, watch });
+
+  it('sends a refused sign-in to the failure screen, whatever the profile query says', () => {
+    for (const profile of [undefined, null, done, { displayName: 'Kate' }]) {
+      expect(at('refused', profile)).toBe('signInFailed');
+    }
+  });
+
+  it('holds a null profile on loading until Convex confirms the session', () => {
+    expect(at('settling', null)).toBe('loading');
+    expect(at('confirmed', null)).toBe('account');
+  });
+
+  it('keeps a loaded profile routing while Convex settles: a refresh never swaps the screen', () => {
+    expect(at('settling', done)).toBe('app');
+    expect(at('settling', { displayName: 'Kate' })).toBe('terms');
+    expect(at('settling', undefined)).toBe('loading');
+  });
+
+  it('lets Clerk, the sign-out and the receipt hold come before a refusal', () => {
+    const refused = { convex: 'refused', profile: null, watch, now: NOW } as const;
+    expect(resolveEntryRoute({ ...refused, isLoaded: false, isSignedIn: true })).toBe('loading');
+    expect(resolveEntryRoute({ ...refused, isLoaded: true, isSignedIn: false })).toBe('auth');
+    expect(
+      resolveEntryRoute({ ...refused, isLoaded: true, isSignedIn: true, hold: 'receipt' }),
+    ).toBe('receipt');
+  });
+});
+
+describe('readConvexSignIn', () => {
+  const read = (
+    isLoading: boolean,
+    isAuthenticated: boolean,
+    isConnected = true,
+    retried = true,
+    drops = 0,
+    afterTryAgain = false,
+  ) => readConvexSignIn({ isLoading, isAuthenticated, isConnected, retried, drops, afterTryAgain });
+
+  it('is confirmed whenever Convex says authenticated, refreshing or not', () => {
+    expect(read(false, true)).toBe('confirmed');
+    expect(read(false, true, false, false)).toBe('confirmed');
+  });
+
+  it('is settling while Convex hasn’t answered', () => {
+    expect(read(true, false)).toBe('settling');
+  });
+
+  it('doesn’t believe a "no" heard with the socket down: that’s a token fetch failing offline', () => {
+    expect(read(false, false, false)).toBe('settling');
+  });
+
+  it('calls a silence refused once the socket has dropped enough times, and not before', () => {
+    expect(SILENT).toBe(4);
+    expect(read(true, false, true, false, SILENT - 1)).toBe('settling');
+    expect(read(true, false, true, false, SILENT)).toBe('refused');
+    expect(read(true, false, false, false, SILENT + 3)).toBe('refused');
+    // An answer ends it, however many drops came first.
+    expect(read(false, true, true, false, SILENT + 3)).toBe('confirmed');
+  });
+
+  it('takes a single silent drop as a refusal after a pressed Try again', () => {
+    expect(AFTER_TRY_AGAIN).toBe(1);
+    expect(read(true, false, true, true, 0, true)).toBe('settling');
+    expect(read(true, false, true, true, AFTER_TRY_AGAIN, true)).toBe('refused');
+    // The first attempt and the quiet retry wait for the full count.
+    expect(read(true, false, true, true, AFTER_TRY_AGAIN, false)).toBe('settling');
+    expect(read(false, true, true, true, SILENT, true)).toBe('confirmed');
+  });
+
+  it('gives a first "no" its quiet retry before calling it refused', () => {
+    expect(read(false, false, true, false)).toBe('settling');
+    expect(read(false, false, true, true)).toBe('refused');
   });
 });
 
@@ -238,6 +339,7 @@ const input = fc.record({
   profile: fc.oneof(fc.constant(undefined), fc.constant(null), profileArb),
   watch: fc.oneof(fc.constant(undefined), watchArb),
   hold: fc.constantFrom('receipt' as const, null),
+  convex: fc.constantFrom<ConvexSignIn>('settling', 'confirmed', 'refused'),
   now: instant,
 });
 
@@ -303,7 +405,7 @@ describe('resolveEntryRoute, properties', () => {
     );
   });
 
-  it('is total and ordered: Clerk, then sign-in, then the hold, then a deletion or the gate', () => {
+  it('is total and ordered: Clerk, then sign-in, then the hold, then Convex, then a deletion or the gate', () => {
     const routes = new Set<EntryRoute>([
       'loading',
       'auth',
@@ -313,6 +415,7 @@ describe('resolveEntryRoute, properties', () => {
       'questions',
       'welcome',
       'app',
+      'signInFailed',
     ]);
     fc.assert(
       fc.property(input, (i) => {
@@ -321,6 +424,7 @@ describe('resolveEntryRoute, properties', () => {
         if (!i.isLoaded) return r === 'loading';
         if (!i.isSignedIn) return r === 'auth';
         if (i.hold === 'receipt') return r === 'receipt';
+        if (i.convex === 'refused') return r === 'signInFailed';
         if (i.profile?.deletionRequestedAt !== undefined) return r === 'app';
         if (i.profile && !canActNow(i.profile, i.now)) return r === 'app';
         return r !== 'auth' && r !== 'receipt';
@@ -351,6 +455,7 @@ describe('resolveEntryRoute, properties', () => {
         return (
           !i.isLoaded ||
           i.profile === undefined ||
+          (i.profile === null && i.convex !== 'confirmed') ||
           (i.isSignedIn === true &&
             i.hold === null &&
             i.profile !== null &&
@@ -358,6 +463,118 @@ describe('resolveEntryRoute, properties', () => {
             canActNow(i.profile, i.now) &&
             i.profile.displayName !== DELETED_DISPLAY_NAME)
         );
+      }),
+    );
+  });
+});
+
+describe('the Convex sign-in, properties', () => {
+  it('never sends a session Convex refused to the Account step, or anywhere past the hold', () => {
+    fc.assert(
+      fc.property(input, (i) => {
+        if (i.convex !== 'refused') return true;
+        const r = resolveEntryRoute(i);
+        return ['loading', 'auth', 'receipt', 'signInFailed'].includes(r);
+      }),
+    );
+  });
+
+  it('reads a null profile as "no row" only from a session Convex confirmed', () => {
+    fc.assert(
+      fc.property(input, (i) => {
+        const r = resolveEntryRoute({ ...i, profile: null });
+        return r !== 'account' || i.convex === 'confirmed';
+      }),
+    );
+  });
+
+  it('never routes a loaded profile differently while Convex settles', () => {
+    // A token refresh (or the quiet retry) must not swap a working screen for a hold.
+    fc.assert(
+      fc.property(input, profileArb, (i, profile) => {
+        const settling = resolveEntryRoute({ ...i, profile, convex: 'settling' });
+        const confirmed = resolveEntryRoute({ ...i, profile, convex: 'confirmed' });
+        return settling === confirmed;
+      }),
+    );
+  });
+
+  it('only shows the failure on a spent "no" heard online, or on enough silent drops', () => {
+    fc.assert(
+      fc.property(
+        fc.boolean(),
+        fc.boolean(),
+        fc.boolean(),
+        fc.boolean(),
+        fc.nat(20),
+        fc.boolean(),
+        (l, a, c, t, drops, pressed) => {
+          const read = readConvexSignIn({
+            isLoading: l,
+            isAuthenticated: a,
+            isConnected: c,
+            retried: t,
+            drops,
+            afterTryAgain: pressed,
+          });
+          const enough = pressed ? AFTER_TRY_AGAIN : SILENT;
+          if (read === 'refused') return !a && (l ? drops >= enough : c && t);
+          if (read === 'confirmed') return a;
+          return !a;
+        },
+      ),
+    );
+  });
+
+  it('never calls a socket that never opened, or opened once and stayed, refused while silent', () => {
+    // Offline from the start, or a slow link with one connection: no drops, so the hold stays.
+    fc.assert(
+      fc.property(fc.boolean(), fc.boolean(), fc.boolean(), (c, t, pressed) => {
+        const offline = socketDropsSince(
+          { connected: false, opens: 0 },
+          { connected: false, opens: 0 },
+        );
+        const slow = socketDropsSince(
+          { connected: false, opens: 0 },
+          { connected: true, opens: 1 },
+        );
+        return [offline, slow].every(
+          (drops) =>
+            readConvexSignIn({
+              isLoading: true,
+              isAuthenticated: false,
+              isConnected: c,
+              retried: t,
+              drops,
+              afterTryAgain: pressed,
+            }) === 'settling',
+        );
+      }),
+    );
+  });
+});
+
+describe('socketDropsSince', () => {
+  it('counts the drops in the recorded refusal, from an open socket and from a closed one', () => {
+    // An in-app sign-in: the socket was already up when the token went out.
+    const up = { connected: true, opens: 1 };
+    expect(socketDropsSince(up, up)).toBe(0);
+    expect(socketDropsSince(up, { connected: false, opens: 1 })).toBe(1);
+    expect(socketDropsSince(up, { connected: true, opens: 2 })).toBe(1);
+    expect(socketDropsSince(up, { connected: false, opens: 4 })).toBe(4);
+    // A fresh load: nothing open yet.
+    const down = { connected: false, opens: 0 };
+    expect(socketDropsSince(down, { connected: true, opens: 1 })).toBe(0);
+    expect(socketDropsSince(down, { connected: false, opens: 4 })).toBe(4);
+  });
+
+  it('never goes below zero, and only grows as opens do', () => {
+    fc.assert(
+      fc.property(fc.boolean(), fc.boolean(), fc.nat(50), fc.nat(50), (c0, c1, o0, more) => {
+        const from = { connected: c0, opens: o0 };
+        const to = { connected: c1, opens: o0 + more };
+        const d = socketDropsSince(from, to);
+        return d >= 0 && socketDropsSince(from, { connected: c1, opens: o0 + more + 1 }) >= d;
       }),
     );
   });

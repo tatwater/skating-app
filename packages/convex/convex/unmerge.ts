@@ -415,6 +415,7 @@ export async function unmergeBodyImpl(
       targetType: 'waterbody',
       targetId: loser._id,
       createdAt: now,
+      actorId: actor._id,
     },
     [survivor._id],
   );

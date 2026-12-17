@@ -27,6 +27,7 @@ import {
   rulingWithPick,
 } from './accessModel';
 import { useAccessTask } from './useAccessTask';
+import { useLotCard } from './useLotCard';
 
 /**
  * Body › Access, wired. Reads: the body's record (the ruling, the posted rule), its access in one
@@ -119,6 +120,8 @@ export function AccessTab({ bodyId, lit = null, onLitChange }: BodyTabProps) {
     onLitChange,
   });
   const canPlace = can('body.access');
+  // A lot's card, open while one of the body's lots is lit (its mark on the map lights it).
+  const card = useLotCard({ bodyId, lit, lots: loaded?.lots ?? NO_LOTS, now, onLitChange });
   // **The latest press wins** (`useLatestPick`): the ruling pressed shows at once, presses are sent
   // one at a time in press order (one waiting behind the write out is replaced by a newer one), and
   // the record is drawn again once every press has been answered. Ruling
@@ -151,6 +154,7 @@ export function AccessTab({ bodyId, lit = null, onLitChange }: BodyTabProps) {
       now={now}
       canPlace={canPlace}
       task={tasks.task}
+      card={card}
       {...(canPlace
         ? { onAddPutIn: tasks.addPutIn, onAddLot: tasks.addLot, onLinkLot: tasks.linkLot }
         : {})}

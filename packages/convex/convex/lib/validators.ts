@@ -460,3 +460,9 @@ export const forecastHour = v.object({
   shortwaveWm2: v.optional(v.number()),
   cloudCoverPct: v.optional(v.number()),
 });
+
+/**
+ * Where an *Older* page of History starts (B01, History's filters): rows strictly older than this
+ * one — earlier, or at the same instant with a smaller id (`@skating/core`'s `HistoryCursor`).
+ */
+export const historyCursorV = v.object({ at: v.number(), id: v.string() });

@@ -27,6 +27,7 @@ describe('entryGroup', () => {
     expect(entryGroup('questions', null)).toBe('know-before-you-go');
     expect(entryGroup('welcome', null)).toBe('welcome');
     expect(entryGroup('app', null)).toBe('app');
+    expect(entryGroup('signInFailed', null)).toBe('sign-in-failed');
   });
 
   it('keeps the receipt on the screen the acceptance happened on', () => {
@@ -36,11 +37,59 @@ describe('entryGroup', () => {
   });
 });
 
+describe('a refused sign-in, through core’s rule', () => {
+  const groupFor = (convex: 'settling' | 'confirmed' | 'refused', profile: EntryProfile | null) =>
+    entryGroup(
+      resolveEntryRoute({
+        isLoaded: true,
+        isSignedIn: true,
+        convex,
+        profile,
+        watch: WATCH,
+        now: NOW,
+      }),
+      null,
+    );
+
+  it('opens the failure screen, never the Account step, for a session Convex refused', () => {
+    expect(groupFor('refused', null)).toBe('sign-in-failed');
+    expect(groupFor('refused', CURRENT)).toBe('sign-in-failed');
+  });
+
+  it('draws nothing for a null profile until Convex confirms, then the Account step', () => {
+    expect(groupFor('settling', null)).toBeNull();
+    expect(groupFor('confirmed', null)).toBe('onboarding');
+  });
+
+  it('keeps the tabs open while Convex settles a loaded session', () => {
+    expect(groupFor('settling', CURRENT)).toBe('app');
+  });
+
+  it('keeps a held receipt on its screen over a refusal', () => {
+    const held = entrySessionReducer(EMPTY_ENTRY_SESSION, { type: 'accepted', on: 'onboarding' });
+    expect(
+      entryGroup(
+        resolveEntryRoute({
+          isLoaded: true,
+          isSignedIn: true,
+          convex: 'refused',
+          profile: CURRENT,
+          watch: WATCH,
+          hold: held.hold,
+          now: NOW,
+        }),
+        held.heldOn,
+      ),
+    ).toBe('onboarding');
+  });
+});
+
 describe('the hold, through core’s rule', () => {
   const route = (session: EntrySession, profile: EntryProfile | null) =>
     entryGroup(
       resolveEntryRoute({
         isLoaded: true,
+        convex: 'confirmed',
         isSignedIn: true,
         profile,
         watch: WATCH,
@@ -82,6 +131,7 @@ describe('the hold, through core’s rule', () => {
       entryGroup(
         resolveEntryRoute({
           isLoaded: true,
+          convex: 'confirmed',
           isSignedIn: false,
           profile: undefined,
           watch: undefined,
@@ -144,6 +194,7 @@ describe('scheduleEntryRecheck', () => {
     const routeAt = (now: number) =>
       resolveEntryRoute({
         isLoaded: true,
+        convex: 'confirmed',
         isSignedIn: true,
         profile: suspended,
         watch: WATCH,

@@ -4730,7 +4730,11 @@ export default defineSchema({
     .index('by_action_time', ['action', 'createdAt'])
     // ── B01-8f: a ledger history of every invoice or every rate, newest first — `by_target`'s type
     // prefix runs in target order, so its first 500 would be whichever targets sort last. ──
-    .index('by_target_type_time', ['targetType', 'createdAt']),
+    .index('by_target_type_time', ['targetType', 'createdAt'])
+    // ── B01, History's filters: a person's own rows in a date range, and past an *Older* cursor —
+    // `by_target` runs in creation order, which a backfilled or seeded row's `createdAt` needn't
+    // follow, so a range over it would be a guess. ──
+    .index('by_target_time', ['targetType', 'targetId', 'createdAt']),
 
   /**
    * **A moderator's verdict on someone's content, kept with the person** (D248). One row per
@@ -5892,7 +5896,10 @@ export default defineSchema({
     postedAccess: v.optional(postedAccess),
   })
     .index('by_external_id', ['externalId'])
-    .index('by_created_by', ['createdByUserId']),
+    .index('by_created_by', ['createdByUserId'])
+    // The lots a moderator took off the map: an import holds back a new lot at one's spot, whatever
+    // id the catalog gives it now (B01, *Remove a lot*). `status` is required, so the range is exact.
+    .index('by_status', ['status']),
 
   /**
    * Which bodies a parking area serves (A06d / D72 amendment) — a join table, and it has to be one.
@@ -5935,6 +5942,25 @@ export default defineSchema({
     // Point lookup + uniqueness for the upsert (one row per lot×body), the `waterBodyFavorites`
     // shape: a re-import must update the association rather than stack a second copy of it.
     .index('by_parking_area_water_body', ['parkingAreaId', 'waterBodyId']),
+
+  /**
+   * **A lot's link a staffer took off, which the import leaves off** (B01, the founder 2026-12-16,
+   * D457). One row per lot and body, or lot and put-in: written when a staffer removes the link (the
+   * lot card's *Serves*, a put-in unlinked or moved to another lot), deleted when a staffer links them
+   * again — the removal's undo included. The parking and put-in imports ask it before they re-create
+   * a guessed link (`accessPoints.ts`, `linkParkingToBody` and `matchAndImportPutIns`), one indexed
+   * point read per link they would make. Exactly one of `waterBodyId` and `putInId` is set; no person
+   * is stored (the removal's audit row says who).
+   */
+  lotLinkHolds: defineTable({
+    parkingAreaId: v.id('parkingAreas'),
+    waterBodyId: v.optional(v.id('waterBodies')),
+    putInId: v.optional(v.id('putIns')),
+    createdAt: v.number(),
+  })
+    // Point lookups, each `eq` on both fields: a lot's hold on one body, or on one put-in.
+    .index('by_lot_body', ['parkingAreaId', 'waterBodyId'])
+    .index('by_lot_put_in', ['parkingAreaId', 'putInId']),
 
   /**
    * "Temporarily inaccessible" as a decaying community claim (A06d / D73).
@@ -7533,13 +7559,24 @@ export default defineSchema({
     action: literals(MODERATION_ACTIONS),
     self: v.boolean(),
     createdAt: v.number(),
+    /**
+     * Who wrote the row (History's *Who* filter, B01): the actor's profile, or `machine` for a row no
+     * person wrote. Optional while `auditLinks:backfillActors` fills the links written before it; a
+     * link without it is in no actor's range (`by_body_actor_time` starts past `undefined`).
+     */
+    actor: v.optional(v.union(v.id('profiles'), v.literal('machine'))),
+    /** The row's target kind (History's *What* filter: a bay removed is Places, a lot Access). */
+    targetType: v.optional(literals(MODERATION_TARGET_TYPES)),
   })
     .index('by_action', ['actionId'])
     .index('by_body_time', ['waterBodyId', 'createdAt'])
     .index('by_body_action_time', ['waterBodyId', 'action', 'createdAt'])
     .index('by_body_self_time', ['waterBodyId', 'self', 'createdAt'])
     // A verb among the body's own rows — `bodyOnly` with `action`, in the index, never a filter.
-    .index('by_body_self_action_time', ['waterBodyId', 'self', 'action', 'createdAt']),
+    .index('by_body_self_action_time', ['waterBodyId', 'self', 'action', 'createdAt'])
+    // One actor's rows on the body, by time (History's *Who* filter), and the actors themselves (a
+    // skip scan over the actor key).
+    .index('by_body_actor_time', ['waterBodyId', 'actor', 'createdAt']),
 
   // ── B01-3b: a body's geometry facts, computed at the write ──
   /**

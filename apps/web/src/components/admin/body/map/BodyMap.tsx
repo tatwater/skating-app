@@ -67,9 +67,12 @@ export function BodyMap({
   mode,
   foot,
   aerialScale,
+  picks,
   className,
 }: Common & {
   mode: BodyMapMode;
+  /** The marks that open something on a click (`BodyMapPane`'s). */
+  picks?: BodyMapPaneProps['picks'];
   /** The scale's form over the photograph: `AERIAL_SCALE`'s, unless a story compares the other. */
   aerialScale?: BodyMapPaneProps['aerialScale'];
 }) {
@@ -110,6 +113,7 @@ export function BodyMap({
       atMinZoom={canvas.atMinZoom}
       atMaxZoom={canvas.atMaxZoom}
       foot={foot}
+      picks={picks}
     />
   );
 }
@@ -130,6 +134,7 @@ export function BodyMapStillView({
   aerialLoad,
   aerialScale,
   tool = null,
+  picks,
   className,
 }: Common & {
   width: number;
@@ -149,6 +154,8 @@ export function BodyMapStillView({
   aerialScale?: BodyMapPaneProps['aerialScale'];
   /** A tool held on the still (the app's comes from the tab's claim): its mode bar over the map. */
   tool?: BodyMapPaneProps['tool'];
+  /** The marks that open something on a click. */
+  picks?: BodyMapPaneProps['picks'];
 }) {
   const { drawn, rack, onLayerChange } = useRack(scene, resetKey);
   const [aerialSwitch, setAerial] = useState(aerialAtFirst);
@@ -185,6 +192,7 @@ export function BodyMapStillView({
       atMinZoom={zoomStep <= -1}
       hoverId={hoverId ?? null}
       foot={foot}
+      picks={picks}
     />
   );
 }

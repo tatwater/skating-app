@@ -81,10 +81,42 @@ describe('the person route’s search', () => {
     expect(validatePersonSearch({})).toEqual({});
   });
 
+  it('keeps History’s filter beside it: a person’s group, a whole range, a staffer', () => {
+    expect(
+      validatePersonSearch({
+        record: 'standing.all.none',
+        hwhat: 'discipline',
+        hwhen: 'range',
+        hfrom: '2026-12-01',
+        hto: '2026-11-01',
+        hwho: 'k17abc',
+      }),
+    ).toEqual({
+      record: 'standing.all.none',
+      hwhat: 'discipline',
+      hwhen: 'range',
+      // A range typed backwards is put in order, as History keeps it.
+      hfrom: '2026-11-01',
+      hto: '2026-12-01',
+      hwho: 'k17abc',
+    });
+    // A body's group, a range missing a day and a malformed staffer are dropped.
+    expect(
+      validatePersonSearch({ hwhat: 'names', hwhen: 'range', hfrom: '2026-12-01', hwho: 'a b' }),
+    ).toEqual({});
+    expect(validatePersonSearch({ hwhen: 'last30' })).toEqual({ hwhen: 'last30' });
+  });
+
   it('the person’s own path carries the list’s place and the sitting', () => {
     expect(personPath('u1', {})).toBe('/admin/people/u1');
     expect(
       personPath('u 1', { lane: 'suspended', q: 'ana r', record: 'standing.all.report.r1' }),
     ).toBe('/admin/people/u%201?lane=suspended&q=ana+r&record=standing.all.report.r1');
+  });
+
+  it('and History’s filter after them', () => {
+    expect(
+      personPath('u1', { record: 'standing.all.none', hwhat: 'role', hwhen: 'season', hwho: 'k1' }),
+    ).toBe('/admin/people/u1?record=standing.all.none&hwhat=role&hwhen=season&hwho=k1');
   });
 });

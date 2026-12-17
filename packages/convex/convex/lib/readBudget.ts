@@ -826,6 +826,51 @@ export async function readAfterTie<D>(
   return rows.length < n ? [...rows, ...(await past(last).take(n - rows.length))] : rows;
 }
 
+/** What {@link readInWaves} asks of a function's context: the transaction's own read meter. */
+type Metered = {
+  meta: { getTransactionMetrics(): Promise<{ bytesRead: { remaining: number } }> };
+};
+
+/** Items {@link readInWaves} reads at once at most. */
+export const READ_WAVE = 25;
+
+/**
+ * **Reads of rows that can weigh up to a document, one per item, bounded in bytes** (B01): `read` for
+ * each of `items`, concurrently a wave at a time, each wave only as wide as the transaction's real
+ * bytes left past `reserve` afford at `worst` an item — so no read starts that could pass the
+ * transaction's read limit, and rows that really weigh little read on. For a read that is one row an
+ * item (a person, a body's library row) but too many items to price at the document limit together.
+ * The items from the first one no wave can afford come back `undefined`, unread: the caller says its
+ * answer is short. Every row a wave reads is charged as Convex counts it, so the next wave sees it.
+ */
+export async function readInWaves<T, R>(
+  ctx: Metered,
+  items: readonly T[],
+  read: (item: T) => Promise<R>,
+  { worst = DOC_MAX, reserve = 0 }: { worst?: number; reserve?: number } = {},
+): Promise<(R | undefined)[]> {
+  const out: (R | undefined)[] = items.map(() => undefined);
+  for (let at = 0; at < items.length; ) {
+    const left = (await ctx.meta.getTransactionMetrics()).bytesRead.remaining - reserve;
+    const size = Math.min(READ_WAVE, items.length - at, Math.floor(left / worst));
+    if (size < 1) break;
+    const got = await Promise.all(items.slice(at, at + size).map(read));
+    got.forEach((r, k) => {
+      out[at + k] = r;
+    });
+    at += size;
+  }
+  return out;
+}
+
+/**
+ * Whether the transaction's real bytes left, past `reserve`, still afford `bytes` more (B01): asked
+ * before a read sized by its rows' worst case, which then can't pass the read limit.
+ */
+export async function bytesAfford(ctx: Metered, bytes: number, reserve = 0): Promise<boolean> {
+  return (await ctx.meta.getTransactionMetrics()).bytesRead.remaining - reserve >= bytes;
+}
+
 /** Photo ids per debt row, and so per settlement the queue carries: an erased item's list is chunked. */
 export const SETTLE_CHUNK_IDS = 500;
 

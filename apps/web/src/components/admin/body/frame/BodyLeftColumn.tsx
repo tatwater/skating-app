@@ -13,13 +13,30 @@ import { Skeleton, SkeletonText } from '@/components/kit/skeleton';
 import { Slider } from '@/components/kit/slider';
 import { LedStrip } from '@/components/kit/trace-chart';
 import { cn } from '@/lib/utils';
+import {
+  HistoryFilterButton,
+  HistoryFilterPanel,
+  HistoryFilterSummary,
+  HistoryNoMatch,
+  HistoryOlderFoot,
+} from '../../history/HistoryFilterParts';
+import { filteredHead, filterSummary, NO_FILTER, noMatchWords } from '../../history/historyFilter';
+import { BodyHistoryControls, type HistoryControls } from '../../history/useHistoryPages';
 import { UnmergeLive } from '../../shell/UnmergeLeft';
 import { ZoneNote } from '../../shell/ZoneNote';
 import { type Completeness, completenessSegments, missingSentence } from '../completeness';
 import { PICK_WHAT } from '../consoleWords';
 import { outcomeOf, useLatestPick } from '../tabs/latestPick';
-import type { BodyAsk, BodyHistoryView, BodyIdentity, OutlineTrust } from './bodyModel';
+import type {
+  BodyAsk,
+  BodyHistoryView,
+  BodyIdentity,
+  HistoryAction,
+  HistoryEntry,
+  OutlineTrust,
+} from './bodyModel';
 import {
+  bodyHistory,
   historyHead,
   historyTime,
   IN_NO_TOWN_WORDS,
@@ -182,7 +199,9 @@ export function BodyLeftColumn({
 
 /**
  * History: the body's whole family, newest first. A capped read is never drawn as whole: its head
- * says how many it shows (never a total) and a note under it says more exists than is shown.
+ * says how many it shows (never a total) and a note under it says more exists than is shown. Where
+ * the route provides its controls (`BodyHistoryControls`), the head carries *Filter* and the list
+ * pages *Older* (board *5.4 Body | History | Filters*).
  */
 export function BodyHistorySection({
   history,
@@ -195,28 +214,31 @@ export function BodyHistorySection({
   timeZone?: string;
   className?: string;
 }) {
-  const ready = history === undefined || isFailed(history) ? undefined : history;
-  const head = ready === undefined ? null : historyHead(ready);
+  const controls = useContext(BodyHistoryControls) as HistoryControls<HistoryAction> | null;
   // An unmerge row's live line — History's one action (*Resume*, while stalled) — where the route
   // provides it (`UnmergeLive`); the cross-console History with Undo (`shell/HistoryPanel`) is still
   // unmounted.
   const live = useContext(UnmergeLive)?.line ?? null;
+  const panelId = useId();
+  if (controls !== null) {
+    return (
+      <FilteredHistory
+        controls={controls}
+        now={now}
+        timeZone={timeZone}
+        className={className}
+        live={live}
+        panelId={panelId}
+      />
+    );
+  }
+  const ready = history === undefined || isFailed(history) ? undefined : history;
+  const head = ready === undefined ? null : historyHead(ready);
   return (
     <Section
       className={className}
       title="History"
-      {...(head !== null
-        ? {
-            end: (
-              <span
-                data-slot="body-history-head"
-                className="font-(family-name:--family-mono) text-kick leading-none tracking-micro text-fg2 uppercase"
-              >
-                {head}
-              </span>
-            ),
-          }
-        : {})}
+      {...(head !== null ? { end: <HistoryHeadWords>{head}</HistoryHeadWords> } : {})}
     >
       <ReadNote data-for="body-history" reads={[history]}>
         The history couldn’t be read
@@ -225,26 +247,7 @@ export function BodyHistorySection({
         <Skeleton className="h-(--space-20)" />
       ) : (
         <>
-          {ready.entries.length > 0 && (
-            <HistoryList>
-              {ready.entries.map((h) => (
-                <HistoryRow
-                  key={h.id}
-                  when={historyTime(h.at, now, timeZone)}
-                  {...(h.who !== null ? { who: h.who } : {})}
-                >
-                  {h.what}
-                  {(h.line !== undefined || h.unmergeOf !== undefined) && (
-                    <span data-slot="body-history-line" className="block text-assist text-fg3">
-                      {h.unmergeOf !== undefined && live !== null
-                        ? live(h.unmergeOf, h.line ?? null)
-                        : h.line}
-                    </span>
-                  )}
-                </HistoryRow>
-              ))}
-            </HistoryList>
-          )}
+          <HistoryEntries entries={ready.entries} now={now} timeZone={timeZone} live={live} />
           {ready.capped ? (
             // On a very large lake the read always stops short.
             <Note data-slot="body-history-capped" className="mt-(--space-3)">
@@ -252,6 +255,137 @@ export function BodyHistorySection({
             </Note>
           ) : (
             ready.entries.length === 0 && <ListEnd>Nothing recorded</ListEnd>
+          )}
+        </>
+      )}
+    </Section>
+  );
+}
+
+function HistoryHeadWords({ children }: { children: ReactNode }) {
+  return (
+    <span
+      data-slot="body-history-head"
+      className="font-(family-name:--family-mono) text-kick leading-none tracking-micro text-fg2 uppercase"
+    >
+      {children}
+    </span>
+  );
+}
+
+type LiveLine = ((mergeId: string, line: string | null) => ReactNode) | null;
+
+function HistoryEntries({
+  entries,
+  now,
+  timeZone,
+  live,
+}: {
+  entries: readonly HistoryEntry[];
+  now: number;
+  timeZone: string | undefined;
+  live: LiveLine;
+}) {
+  if (entries.length === 0) return null;
+  return (
+    <HistoryList>
+      {entries.map((h) => (
+        <HistoryRow
+          key={h.id}
+          when={historyTime(h.at, now, timeZone)}
+          {...(h.who !== null ? { who: h.who } : {})}
+        >
+          {h.what}
+          {(h.line !== undefined || h.unmergeOf !== undefined) && (
+            <span data-slot="body-history-line" className="block text-assist text-fg3">
+              {h.unmergeOf !== undefined && live !== null
+                ? live(h.unmergeOf, h.line ?? null)
+                : h.line}
+            </span>
+          )}
+        </HistoryRow>
+      ))}
+    </HistoryList>
+  );
+}
+
+/** History with its filter and its *Older* pages: the route's controls, drawn. */
+function FilteredHistory({
+  controls,
+  now,
+  timeZone,
+  className,
+  live,
+  panelId,
+}: {
+  controls: HistoryControls<HistoryAction>;
+  now: number;
+  timeZone: string | undefined;
+  className: string;
+  live: LiveLine;
+  panelId: string;
+}) {
+  const { view, filter, setFilter, on, panelOpen, setPanelOpen, who } = controls;
+  const ready = view === undefined || isFailed(view) ? undefined : view;
+  const entries = ready === undefined ? [] : bodyHistory(ready.rows);
+  const head =
+    ready === undefined
+      ? null
+      : filteredHead({
+          shown: entries.length,
+          capped: ready.capped,
+          total: controls.total,
+          filtered: on,
+        });
+  const whoName = who.people.find((p) => p.id === filter.who)?.name ?? null;
+  const clear = () => setFilter(NO_FILTER);
+  return (
+    <Section
+      className={className}
+      title="History"
+      end={
+        <span className="flex items-center gap-(--space-2_5)">
+          {head !== null && <HistoryHeadWords>{head}</HistoryHeadWords>}
+          <HistoryFilterButton
+            open={panelOpen}
+            on={on}
+            onToggle={() => setPanelOpen(!panelOpen)}
+            {...(panelOpen ? { controls: panelId } : {})}
+          />
+        </span>
+      }
+    >
+      {panelOpen ? (
+        <HistoryFilterPanel
+          id={panelId}
+          filter={filter}
+          groups={controls.groups}
+          who={who.people}
+          machine={who.machine}
+          whoCapped={who.capped === true}
+          onChange={setFilter}
+        />
+      ) : (
+        on && <HistoryFilterSummary text={filterSummary(filter, whoName)} onClear={clear} />
+      )}
+      <ReadNote data-for="body-history" reads={[view]}>
+        The history couldn’t be read
+      </ReadNote>
+      {isFailed(view) ? null : ready === undefined ? (
+        <Skeleton className="h-(--space-20)" />
+      ) : (
+        <>
+          <HistoryEntries entries={entries} now={now} timeZone={timeZone} live={live} />
+          {ready.capped ? (
+            <HistoryOlderFoot
+              shown={entries.length}
+              pending={controls.olderPending}
+              onOlder={controls.older}
+            />
+          ) : entries.length > 0 ? null : on ? (
+            <HistoryNoMatch words={noMatchWords(filter, 'this body', whoName)} onClear={clear} />
+          ) : (
+            <ListEnd>Nothing recorded</ListEnd>
           )}
         </>
       )}

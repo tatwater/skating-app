@@ -707,8 +707,12 @@ export const PARKING_STATUSES = ['visible', 'hidden'] as const;
  * ⚠ `trail` is **derived from a successful ORS `foot-hiking` route**, not extracted (A06d correction 9).
  * ORS routes over the same `highway=path` / `route=hiking` ways a second extract would have pulled, so
  * a routed leg *is* the evidence a trail exists — which removed the line-geometry export entirely.
+ *
+ * `plowed_in_winter` (B01, the lot card's board) is the **lot** kept plowed through the winter, set
+ * by a moderator only — no catalog tag is read for it. It says where a car can park, never a word
+ * about the ice (D3): its words always name the lot.
  */
-export const ACCESS_AMENITIES = ['toilets', 'trail', 'boat_ramp'] as const;
+export const ACCESS_AMENITIES = ['toilets', 'trail', 'boat_ramp', 'plowed_in_winter'] as const;
 
 /**
  * How you get from the car to the ice (A06d / D144) — **re-exported from `@skating/core`, not

@@ -12,8 +12,9 @@ import { useRecordFollow } from '../components/admin/people/record/useRecordFoll
  * list's layout (`admin.people.tsx`): the page draws in the list's third column, the list beside it
  * on the lane and search the URL holds (Everyone when none), and its way back returns to that same
  * list. Its own search keeps the record sheet's sitting a followed link left (`?record=`, board
- * 8.10), so Back opens the sheet on the same item. This file is only the route binding; the page
- * lives in `components/admin/people/person/PersonPane`.
+ * 8.10) and History's filter (`hwhat`, `hwhen`, `hfrom`, `hto`, `hwho`), so Back opens the sheet on
+ * the same item over the same filtered History. This file is only the route binding; the page lives
+ * in `components/admin/people/person/PersonPane`.
  */
 export const Route = createFileRoute('/admin/people/$id')({
   validateSearch: validatePersonSearch,

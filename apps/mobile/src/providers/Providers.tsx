@@ -1,4 +1,4 @@
-import { ClerkProvider, useAuth } from '@clerk/expo';
+import { ClerkProvider } from '@clerk/expo';
 import { tokenCache } from '@clerk/expo/token-cache';
 import { themes as designThemes } from '@skating/design';
 import { ConvexProviderWithClerk } from 'convex/react-clerk';
@@ -10,6 +10,7 @@ import { TamaguiProvider, Theme } from 'tamagui';
 import { config } from '../../tamagui.config';
 import { OfflineDraftsProvider } from '../components/OfflineDraftsContext';
 import { convex } from '../lib/convex';
+import { useAuthForConvex } from '../lib/convexSignIn';
 import { env } from '../lib/env';
 import { ThemePreferenceProvider, useThemePreference } from './ThemeProvider';
 
@@ -66,7 +67,8 @@ function ThemedApp({ children }: { children: ReactNode }) {
 export function Providers({ children }: { children: ReactNode }) {
   return (
     <ClerkProvider publishableKey={env.clerkPublishableKey} tokenCache={tokenCache}>
-      <ConvexProviderWithClerk client={convex} useAuth={useAuth}>
+      {/* Clerk's `useAuth`, made to start Convex afresh for each session (`lib/convexSignIn`). */}
+      <ConvexProviderWithClerk client={convex} useAuth={useAuthForConvex}>
         <ThemePreferenceProvider>
           <ThemedApp>{children}</ThemedApp>
         </ThemePreferenceProvider>

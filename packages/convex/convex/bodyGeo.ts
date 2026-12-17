@@ -356,7 +356,7 @@ function seam(n: number | undefined, max: number): number {
 }
 
 /** One page of town candidates — {@link townCandidates}' work: its cells planned, then settled. */
-async function townCandidatesPage(
+export async function townCandidatesPage(
   ctx: QueryCtx,
   box: Box,
   from: { z: number; i: number } | undefined,

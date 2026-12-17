@@ -157,7 +157,7 @@ whose bounty switch is on, after the recent reporters, deduplicated, no cap. The
 say which reason applies ("You reported there recently" or "You live nearby"). The recipient query
 reuses the digest's, so it stays bounded the same way.
 
-## §8 — Sharing a post to a group (D442, D446, D451, D457, D460, D461)
+## §8 — Sharing a post to a group (D442, D446, D451, D460, D461, D462)
 
 - **Groups** are a small staff-edited list: name, address, states, and a dev-test flag. All four
   groups are entered at launch, from core's one list (`SKATING_GROUPS`, D452), which the lake page's
@@ -178,7 +178,7 @@ reuses the digest's, so it stays bounded the same way.
   order, each with its map, legend, photos, facts, *See Pat's report on Lake* and the caution line,
   and plain text beside it. Links open the normal report page; signed out, that is sign-in.
 - **The map** is drawn on the server: the lake's outline, the track, the put-in, hazards and numbered
-  photo pins, rasterized to a PNG and stored once per share (D457).
+  photo pins, rasterized to a PNG and stored once per share (D462).
 
 ## §9 — The group archive (D447)
 
@@ -490,3 +490,5 @@ test group 2 New Hampshire's; any admin can change a group's states on the Group
   the sheet, whose draft is kept.
 - **Stored files** are `_storage` ids kept as strings on the share, as every other stored file is.
 - **Mobile** has none of this yet (a B04 line).
+- **Decision numbers.** Main took D456 (B01-8i) and then D457 (B01's pins, lots and History filters)
+  while this branch was open, so the share window is D461 and the share map D462.

@@ -30,8 +30,8 @@
  *     removing a `convex/*.ts` file updates the typed API automatically.
  *
  * Its output typechecks and passes the suite, but it is not what should be committed.
- * After using it, run `npx convex dev` (or `convex codegen`) against a deployment and
- * commit that. Templates mirror `convex/dist/esm/cli/codegen_templates/*` loosely; if
+ * After using it, run `pnpm codegen:check` (the real CLI against a throwaway anonymous
+ * backend; it refuses to touch a real deployment) and commit what it leaves. Templates mirror `convex/dist/esm/cli/codegen_templates/*` loosely; if
  * the two ever need to agree byte-for-byte, that is the file to bring up to date.
  */
 

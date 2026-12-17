@@ -1,7 +1,7 @@
 'use node';
 
 /**
- * **A share's send** (B08 §8, §17; D451, D457), scheduled at its `sendAfter`: claim it (the claim
+ * **A share's send** (B08 §8, §17; D451, D462), scheduled at its `sendAfter`: claim it (the claim
  * re-checks everything and reads the post as it is now), draw each report's map — from what the
  * claim read and its lake's outline, as an SVG (core's `shareMapSvg`), rasterized here by resvg (WebAssembly, an external package: `convex.json`) and stored once per
  * share — then send the whole post to each group: from "Pat Skater via Gli" at

@@ -1,5 +1,5 @@
 /**
- * **Sharing a post to the skating groups** (B08 §8, §17; D446, D451, D457, D459, D460, D461): the one writer of
+ * **Sharing a post to the skating groups** (B08 §8, §17; D446, D451, D459, D460, D461, D462): the one writer of
  * `groupShares`. The rules themselves (the window, the day's three, which groups, the words) are
  * core's (`groupShare.ts`, `shareMap.ts`); this file reads the database for them.
  *

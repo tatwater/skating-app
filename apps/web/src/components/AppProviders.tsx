@@ -1,9 +1,10 @@
-import { ClerkProvider, useAuth } from '@clerk/tanstack-react-start';
+import { ClerkProvider } from '@clerk/tanstack-react-start';
 import * as Sentry from '@sentry/tanstackstart-react';
 import { ConvexReactClient } from 'convex/react';
 import { ConvexProviderWithClerk } from 'convex/react-clerk';
 import { type ReactNode, useState } from 'react';
 import { CLERK_APPEARANCE } from '../lib/clerkAppearance';
+import { useAuthForConvex } from '../lib/convexSignIn';
 import { env } from '../lib/env';
 import { AnalyticsProvider } from './Analytics';
 import { PostHogIdentity } from './PostHogIdentity';
@@ -59,7 +60,8 @@ function AuthedProviders({ children }: { children: ReactNode }) {
 
   return (
     <ClerkProvider appearance={appearance}>
-      <ConvexProviderWithClerk client={convex} useAuth={useAuth}>
+      {/* Clerk's `useAuth`, made to start Convex afresh for each session (`lib/convexSignIn`). */}
+      <ConvexProviderWithClerk client={convex} useAuth={useAuthForConvex}>
         <PostHogIdentity>{children}</PostHogIdentity>
       </ConvexProviderWithClerk>
     </ClerkProvider>

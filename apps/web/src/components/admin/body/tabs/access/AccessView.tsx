@@ -68,6 +68,8 @@ export type AccessViewProps = {
   onLinkLot?: (putIn: PutInRow) => void;
   /** The map task in progress, drawn over the blocks; its entry points rest while it is up. */
   task?: ReactNode;
+  /** A lot's card (opened from its mark on the map), an inset card over the tab. */
+  card?: ReactNode;
 };
 
 const TOOLS = {
@@ -116,6 +118,7 @@ export function AccessView({
   onAddLot,
   onLinkLot,
   task,
+  card,
 }: AccessViewProps) {
   const root = useRef<HTMLDivElement>(null);
   const tasked = task != null;
@@ -156,94 +159,97 @@ export function AccessView({
     .map((source) => ({ source, rows: data.putIns.filter((p) => p.source === source) }))
     .filter((g) => g.rows.length > 0);
   return (
-    <TabBody ref={root} data-slot="access-tab">
-      <ReadFailures failures={data.failures} onRetry={onRetry} pending={retryPending} />
-      {task}
-      <RulingSection data={data} lit={lit} now={now} onRule={onRule} />
-      <Section title="Put-ins" count={data.putIns.length} data-slot="put-ins">
-        {groups.length > 0 && (
-          <ul className="flex flex-col">
-            {groups.map((g) => (
-              <li key={g.source} className="flex flex-col">
-                <span data-slot="put-in-group" className={GROUP}>
-                  <span className="text-row text-fg1">{SOURCE_HEAD[g.source].title}</span>
-                  <span className="text-assist text-fg3">{SOURCE_HEAD[g.source].aside}</span>
-                </span>
-                <ul className="flex flex-col">
-                  {g.rows.map((p) => (
-                    <PutInItem
-                      key={p.id}
-                      putIn={p}
-                      lit={lit}
-                      onMakeOfficial={onMakeOfficial}
-                      onHide={onHide}
-                      onLinkLot={tasked ? undefined : onLinkLot}
-                    />
-                  ))}
-                </ul>
-              </li>
-            ))}
-          </ul>
-        )}
-        {(onAddPutIn || onAddLot) && !tasked && (
-          <div className="mt-(--space-1_5) flex flex-wrap gap-(--space-2)">
-            {onAddPutIn && (
-              <Button size="sm" data-slot="add-put-in" onClick={onAddPutIn}>
-                Add a put-in
-                <Kbd variant="dim" aria-hidden="true">
-                  P
-                </Kbd>
-              </Button>
-            )}
-            {onAddLot && (
-              <Button size="sm" data-slot="add-lot" onClick={onAddLot}>
-                Add a lot
-                <Kbd variant="dim" aria-hidden="true">
-                  L
-                </Kbd>
-              </Button>
-            )}
-          </div>
-        )}
-      </Section>
-      {data.alerts.length > 0 && (
-        <Section title="Alerts" count={data.alerts.length} data-slot="alerts">
-          <ul className="flex flex-col">
-            {data.alerts.map((a) => (
-              <li
-                key={a.id}
-                className="flex items-baseline justify-between gap-(--space-3) border-0 border-b border-dotted border-line py-(--space-1_5) last:border-b-0"
-              >
-                <span className="flex min-w-0 flex-col">
-                  <span className="text-row text-fg">{a.label}</span>
-                  {a.on !== null && <span className="text-assist text-fg3">{a.on}</span>}
-                </span>
-                {a.official && <Badge tone="lit">Pinned</Badge>}
-              </li>
-            ))}
-          </ul>
+    <div className="relative flex min-h-full flex-col">
+      <TabBody ref={root} data-slot="access-tab">
+        <ReadFailures failures={data.failures} onRetry={onRetry} pending={retryPending} />
+        {task}
+        <RulingSection data={data} lit={lit} now={now} onRule={onRule} />
+        <Section title="Put-ins" count={data.putIns.length} data-slot="put-ins">
+          {groups.length > 0 && (
+            <ul className="flex flex-col">
+              {groups.map((g) => (
+                <li key={g.source} className="flex flex-col">
+                  <span data-slot="put-in-group" className={GROUP}>
+                    <span className="text-row text-fg1">{SOURCE_HEAD[g.source].title}</span>
+                    <span className="text-assist text-fg3">{SOURCE_HEAD[g.source].aside}</span>
+                  </span>
+                  <ul className="flex flex-col">
+                    {g.rows.map((p) => (
+                      <PutInItem
+                        key={p.id}
+                        putIn={p}
+                        lit={lit}
+                        onMakeOfficial={onMakeOfficial}
+                        onHide={onHide}
+                        onLinkLot={tasked ? undefined : onLinkLot}
+                      />
+                    ))}
+                  </ul>
+                </li>
+              ))}
+            </ul>
+          )}
+          {(onAddPutIn || onAddLot) && !tasked && (
+            <div className="mt-(--space-1_5) flex flex-wrap gap-(--space-2)">
+              {onAddPutIn && (
+                <Button size="sm" data-slot="add-put-in" onClick={onAddPutIn}>
+                  Add a put-in
+                  <Kbd variant="dim" aria-hidden="true">
+                    P
+                  </Kbd>
+                </Button>
+              )}
+              {onAddLot && (
+                <Button size="sm" data-slot="add-lot" onClick={onAddLot}>
+                  Add a lot
+                  <Kbd variant="dim" aria-hidden="true">
+                    L
+                  </Kbd>
+                </Button>
+              )}
+            </div>
+          )}
         </Section>
-      )}
-      <Section
-        title="Posted rules"
-        count={data.postedRule === null ? 0 : 1}
-        data-slot="posted-rules"
-      >
-        {data.postedRule !== null ? (
-          <p className="text-row leading-list text-fg1">{data.postedRule}</p>
-        ) : (
-          canPlace && (
-            <EntryTile
-              glyph={SIGN}
-              title="Add what a sign says"
-              description="For the ice only, a put-in or lot gets its own"
-              kbd="R"
-              what={TOOLS.rules}
-            />
-          )
+        {data.alerts.length > 0 && (
+          <Section title="Alerts" count={data.alerts.length} data-slot="alerts">
+            <ul className="flex flex-col">
+              {data.alerts.map((a) => (
+                <li
+                  key={a.id}
+                  className="flex items-baseline justify-between gap-(--space-3) border-0 border-b border-dotted border-line py-(--space-1_5) last:border-b-0"
+                >
+                  <span className="flex min-w-0 flex-col">
+                    <span className="text-row text-fg">{a.label}</span>
+                    {a.on !== null && <span className="text-assist text-fg3">{a.on}</span>}
+                  </span>
+                  {a.official && <Badge tone="lit">Pinned</Badge>}
+                </li>
+              ))}
+            </ul>
+          </Section>
         )}
-      </Section>
-    </TabBody>
+        <Section
+          title="Posted rules"
+          count={data.postedRule === null ? 0 : 1}
+          data-slot="posted-rules"
+        >
+          {data.postedRule !== null ? (
+            <p className="text-row leading-list text-fg1">{data.postedRule}</p>
+          ) : (
+            canPlace && (
+              <EntryTile
+                glyph={SIGN}
+                title="Add what a sign says"
+                description="For the ice only, a put-in or lot gets its own"
+                kbd="R"
+                what={TOOLS.rules}
+              />
+            )
+          )}
+        </Section>
+      </TabBody>
+      {card}
+    </div>
   );
 }
 

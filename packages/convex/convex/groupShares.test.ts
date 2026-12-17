@@ -1,5 +1,5 @@
 /**
- * **Sharing a post to the skating groups** (B08-3b; D451, D457, D459, D460, D461): the sheet's "Post and share"
+ * **Sharing a post to the skating groups** (B08-3b; D451, D459, D460, D461, D462): the sheet's "Post and share"
  * and the post's own share, the ten-minute window (cancel, an edit that goes out, a flag or a hide
  * that stops it), the day's three, the switch, the dev allowlist, the send (sender, reply-to, one
  * email per group, the send log, the stored map), the watch, and what a deletion takes with it.

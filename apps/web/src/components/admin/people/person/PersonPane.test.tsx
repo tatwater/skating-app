@@ -45,6 +45,9 @@ vi.mock('convex/react', async () => {
   };
 });
 vi.mock('@tanstack/react-router', () => ({
+  // History's filter reads the page's address (none here) and writes it back.
+  useSearch: () => ({}),
+  useNavigate: () => () => {},
   // A link names its search apart from its path; the href puts them back together.
   Link: ({
     to,

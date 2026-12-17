@@ -20,13 +20,21 @@
 
 import {
   archiveSeasonLabel,
+  BODY_HISTORY_GROUPS,
+  type BodyHistoryGroup,
+  bodyHistoryGroupOf,
   callerNow,
+  compareHistoryRows,
   currentSeason,
   dayKeyIn,
   dayKeyStart,
+  groupNeedsTarget,
+  type HistoryCursor,
+  historyWindow,
   hoursToMs,
   isPassageMarker,
   libraryStandingOf,
+  MACHINE_ACTOR,
   MAX_MODERATOR_ALIASES,
   MAX_MODERATOR_TOWNS,
   MAX_REFERENCE_LINKS,
@@ -43,7 +51,7 @@ import type { Doc, Id } from './_generated/dataModel';
 import { type QueryCtx, query } from './_generated/server';
 import type { BodyRefView } from './inbox';
 import type { ModerationAction } from './lib/audit';
-import { auditLinksOnBody } from './lib/auditReads';
+import { auditLinksOnBody, historyActorOf } from './lib/auditReads';
 import { requireCapability } from './lib/auth';
 import { resolveSurvivor } from './lib/bodies';
 import { geoFactsOf, placesOf, townNamesOf, townRowsOf, townsWithStateOf } from './lib/bodyGeo';
@@ -61,11 +69,12 @@ import {
   mergeLoadOf,
 } from './lib/mergeLoad';
 import { OPEN_FLAG_STATUSES } from './lib/openFlags';
+import { readInWaves } from './lib/readBudget';
 import { readerZone, readerZoneArg } from './lib/readerZone';
 import { QUEUE_CAP } from './lib/requestDecisions';
 import { type UndoState, undoStates } from './lib/undo';
 import type { UndoViewer } from './lib/undoTypes';
-import { literals } from './lib/validators';
+import { historyCursorV, literals } from './lib/validators';
 import { bayClashes, subAreasForBody } from './subAreas';
 import {
   depthChoicesOf,
@@ -320,9 +329,84 @@ export const history = query({
     action: v.optional(literals(MODERATION_ACTIONS)),
     bodyOnly: v.optional(v.boolean()),
     limit: v.optional(v.number()),
+    // History's filters (B01, board *5.4 Body | History | Filters*): a kind of change, an instant
+    // range (both ends included), one actor; and where an *Older* page starts.
+    group: v.optional(literals(BODY_HISTORY_GROUPS)),
+    from: v.optional(v.number()),
+    to: v.optional(v.number()),
+    // A person's id or the machine; anything else is dropped (`whoDropped`), never a failed read.
+    actor: v.optional(v.string()),
+    before: v.optional(historyCursorV),
   },
-  handler: async (ctx, args) => historyPage(ctx, await requireCapability(ctx, 'audit.read'), args),
+  handler: async (ctx, { actor: raw, ...args }) => {
+    const viewer = await requireCapability(ctx, 'audit.read');
+    const { actor, dropped } = historyActorOf(ctx, raw);
+    const page = await historyPage(ctx, viewer, { ...args, ...(actor ? { actor } : {}) });
+    return dropped ? { ...page, whoDropped: true as const } : page;
+  },
 });
+
+/** Links a filtered page reads per body at most before it says where to go on (the body's own). */
+const FILTER_SCAN = 300;
+/** And per body merged into it. */
+const FILTER_SCAN_ABSORBED = 60;
+/** Links at one instant an *Older* page reads for its tie (no index orders a tie by id). */
+const TIE_TAKE = 200;
+/** Rounds a filtered page reads, past its first, while it is short and more is left (one body). */
+const FILTER_ROUNDS = 3;
+/**
+ * Audit rows a *What* page reads at most to place links written before links carried their target
+ * kind (`auditLinks:backfillActors` fills them; until it has, a removal's kind is its row's).
+ */
+export const TARGET_LOOKUPS = 200;
+/** And at most at once. */
+const LOOKUP_WAVE = 25;
+/** The most an audit row weighs (its reason is uncapped): each lookup is sized at it. */
+const AUDIT_ROW_MAX = 1024 * 1024;
+
+type LinkRow = Doc<'auditBodyLinks'>;
+
+/**
+ * One body's links in a page's window, newest first: at the cursor's instant only those older than
+ * it (read whole, to {@link TIE_TAKE}), then everything earlier to `take`. When that read is full its
+ * last instant is read whole too (to {@link TIE_TAKE}) — no index orders a tie by id, and a burst of
+ * rows one write made at one instant must never leave a page empty. `frontier` is then that instant:
+ * every link at it is read, any before it may not be.
+ */
+async function bodyLinksPage(
+  ctx: QueryCtx,
+  query: {
+    waterBodyId: Id<'waterBodies'>;
+    action?: ModerationAction;
+    bodyOnly?: boolean;
+    actor?: Id<'profiles'> | 'machine';
+  },
+  window: { lo: number; hi: number },
+  before: HistoryCursor | undefined,
+  take: number,
+): Promise<{ links: LinkRow[]; frontier: number | null }> {
+  const tie =
+    before !== undefined && before.id !== '' && before.at >= window.lo && before.at <= window.hi
+      ? (await auditLinksOnBody(ctx, { ...query, window: { at: before.at } }, TIE_TAKE)).filter(
+          (l) => l.actionId < before.id,
+        )
+      : [];
+  const rest = await auditLinksOnBody(
+    ctx,
+    {
+      ...query,
+      window:
+        before !== undefined
+          ? { lo: window.lo, hi: Math.min(window.hi + 1, before.at), hiOpen: true }
+          : { lo: window.lo, hi: window.hi },
+    },
+    take,
+  );
+  const last = rest[rest.length - 1];
+  if (rest.length < take || last === undefined) return { links: [...tie, ...rest], frontier: null };
+  const whole = await auditLinksOnBody(ctx, { ...query, window: { at: last.createdAt } }, TIE_TAKE);
+  return { links: [...tie, ...rest, ...whole], frontier: last.createdAt };
+}
 
 /** `history`'s body, for a viewer already let in. */
 export async function historyPage(
@@ -333,44 +417,107 @@ export async function historyPage(
     action,
     bodyOnly,
     limit,
+    group,
+    from,
+    to,
+    actor,
+    before,
   }: {
     waterBodyId: Id<'waterBodies'>;
     action?: ModerationAction;
     bodyOnly?: boolean;
     limit?: number;
+    group?: BodyHistoryGroup;
+    from?: number;
+    to?: number;
+    actor?: Id<'profiles'> | 'machine';
+    before?: HistoryCursor;
   },
 ) {
+  // No index holds an actor with a verb or the body alone (`auditLinksOnBody`): asked for, refused.
+  if (actor !== undefined && (action !== undefined || bodyOnly === true)) {
+    throw new ConvexError('History reads one person’s changes, or one verb, but not both at once.');
+  }
   // Held to one row and the most; a missing or non-finite limit is the default.
   const n = Number.isFinite(limit)
     ? Math.min(HISTORY_MAX, Math.max(1, Math.floor(limit as number)))
     : 50;
   const body = await bodyOrThrow(ctx, waterBodyId);
   const absorbed = await absorbedInto(ctx, body._id);
-  let capped = absorbed.truncated;
-  const links = new Map<string, { actionId: Id<'moderationActions'>; createdAt: number }>();
-  // Every body in the chain at once — one round, not one per body (B01-3h).
-  const reads = await Promise.all(
-    [body._id, ...absorbed.ids].map((id) =>
-      // The same range `moderation.listActions` reads for a body (`lib/auditReads`): one rule.
-      auditLinksOnBody(
-        ctx,
-        {
-          waterBodyId: id,
-          ...(action !== undefined ? { action } : {}),
-          ...(bodyOnly === true ? { bodyOnly } : {}),
-        },
-        n + 1,
+  const window = historyWindow({ from, to });
+  // A kind of change is placed in hand (its verbs and, for a removal, its target), so its page reads
+  // past its rows; every other narrowing is the index's own range.
+  const query = {
+    ...(action !== undefined ? { action } : {}),
+    ...(bodyOnly === true ? { bodyOnly } : {}),
+    ...(actor !== undefined ? { actor } : {}),
+  };
+  let kept: LinkRow[] = [];
+  const seen = new Set<string>();
+  let cursor = before;
+  let next: HistoryCursor | null = null;
+  const rounds = group !== undefined && absorbed.ids.length === 0 ? FILTER_ROUNDS : 1;
+  const lookups = { left: TARGET_LOOKUPS, done: 0 };
+  // Audit rows a *What* lookup already read: the page's rows are taken from here, never read twice.
+  const inHand = new Map<string, Doc<'moderationActions'> | null>();
+  for (let round = 0; round < rounds; round++) {
+    // Every body in the chain at once — one round, not one per body (B01-3h).
+    const reads = await Promise.all(
+      [body._id, ...absorbed.ids].map((id, i) =>
+        // The same ranges `moderation.listActions` reads for a body (`lib/auditReads`): one rule.
+        bodyLinksPage(
+          ctx,
+          { waterBodyId: id, ...query },
+          window,
+          cursor,
+          group === undefined ? n + 1 : i === 0 ? FILTER_SCAN : FILTER_SCAN_ABSORBED,
+        ),
       ),
-    ),
-  );
-  for (const read of reads) {
-    if (read.length > n) capped = true;
-    for (const l of read) links.set(l.actionId, l);
+    );
+    // A body that stopped short read nothing before its frontier: nothing before the latest frontier
+    // is kept, so a row the order puts first is never dropped for one read past it.
+    const horizon = Math.max(-1, ...reads.map((r) => r.frontier ?? -1));
+    const fresh = reads
+      .flatMap((r) => r.links)
+      .filter((l) => {
+        if (seen.has(l.actionId) || l.createdAt < horizon) return false;
+        seen.add(l.actionId);
+        return true;
+      })
+      .sort(linkOrder);
+    const placed =
+      group === undefined
+        ? { links: fresh, stop: null }
+        : await inGroup(ctx, fresh, group, lookups, inHand);
+    kept.push(...placed.links);
+    kept.sort(linkOrder);
+    if (placed.stop !== null) {
+      // Lookups spent: the page ends above the first link it couldn't place, and the next starts
+      // at that link (an id just past its own, so the cursor's tie keeps it).
+      const stop = placed.stop;
+      kept = kept.filter((l) => linkOrder(l, stop) < 0);
+      if (kept.length > n) {
+        const last = kept[n - 1] as LinkRow;
+        next = { at: last.createdAt, id: last.actionId };
+        kept.length = n;
+      } else {
+        next = { at: stop.createdAt, id: `${stop.actionId}\u0000` };
+      }
+      break;
+    }
+    if (kept.length > n) {
+      const last = kept[n - 1] as LinkRow;
+      next = { at: last.createdAt, id: last.actionId };
+      kept.length = n;
+      break;
+    }
+    // Short: what's left starts below the horizon, every link at it read (no id sorts below '').
+    next = horizon >= 0 ? { at: horizon, id: '' } : null;
+    if (next === null) break;
+    cursor = next;
   }
-  const newest = [...links.values()].sort(
-    (a, b) => b.createdAt - a.createdAt || (a.actionId < b.actionId ? 1 : -1),
-  );
-  if (newest.length > n) capped = true;
+  const capped = absorbed.truncated || next !== null;
+  const newest = kept;
   // **The page's rows at once, never one after another** (B01-3h): every row's reads — its actor
   // (once a page per person), its undo state's few indexed reads and any refusal check — run
   // concurrently, so the page costs a few rounds whatever its length. The refusal checks share the
@@ -387,8 +534,14 @@ export async function historyPage(
     return found;
   };
   const rows = (
-    await Promise.all(newest.slice(0, n).map((link) => ctx.db.get(link.actionId)))
-  ).filter((row): row is Doc<'moderationActions'> => row !== null);
+    await Promise.all(
+      newest
+        .slice(0, n)
+        .map((link) =>
+          inHand.has(link.actionId) ? inHand.get(link.actionId) : ctx.db.get(link.actionId),
+        ),
+    )
+  ).filter((row): row is Doc<'moderationActions'> => row !== null && row !== undefined);
   // The page's undo states in one reading (`undoStates`): its refusal checks in page order.
   const [actors, undos] = await Promise.all([
     Promise.all(rows.map((row) => actorOf(row.actorId))),
@@ -412,8 +565,118 @@ export async function historyPage(
       undo,
     };
   });
-  return { entries, capped };
+  /** Where the next *Older* page starts; `null` when this page reached the end. */
+  return { entries, capped, next };
 }
+
+/** History's order over links: newest first, ids descending on a tie. */
+const linkOrder = (a: LinkRow, b: LinkRow) =>
+  compareHistoryRows({ at: a.createdAt, id: a.actionId }, { at: b.createdAt, id: b.actionId });
+
+/**
+ * The links of `links` (in History's order) whose row falls in `group` (`@skating/core`'s
+ * `bodyHistoryGroupOf`): by the link's verb, and for a removal by its target kind — read from the
+ * audit row for a link written before links carried it (`auditLinks:backfillActors`), so the answer
+ * never waits on the backfill. Those reads are **bounded**: at most `lookups.left` a page
+ * ({@link TARGET_LOOKUPS}), a wave at a time, each wave only as wide as the transaction's bytes left
+ * past {@link HISTORY_BYTES_RESERVE} afford at an audit row's worst weight. The first link it can't
+ * place is `stop`: only the links before it are answered, and the page ends there. A page that has
+ * placed none yet places one whenever a row's worst case still fits, so *Older* always moves. The
+ * rows read are kept in `inHand`, so the page never reads one twice.
+ */
+async function inGroup(
+  ctx: QueryCtx,
+  links: readonly LinkRow[],
+  group: BodyHistoryGroup,
+  lookups: { left: number; done: number },
+  inHand: Map<string, Doc<'moderationActions'> | null>,
+): Promise<{ links: LinkRow[]; stop: LinkRow | null }> {
+  const kinds: (string | undefined)[] = links.map((l) => l.targetType);
+  const unplaced = links.flatMap((l, i) =>
+    l.targetType === undefined && groupNeedsTarget(l.action) ? [i] : [],
+  );
+  let stopAt = links.length;
+  for (let at = 0; at < unplaced.length; ) {
+    const m = await ctx.meta.getTransactionMetrics();
+    const room = Math.min(
+      Math.floor((m.bytesRead.remaining - HISTORY_BYTES_RESERVE) / AUDIT_ROW_MAX),
+      m.documentsRead.remaining - 2 * HISTORY_MAX,
+      m.databaseQueries.remaining - 2 * HISTORY_MAX,
+    );
+    let size = Math.min(LOOKUP_WAVE, lookups.left, unplaced.length - at, room);
+    if (size <= 0 && lookups.done === 0 && m.bytesRead.remaining >= 2 * AUDIT_ROW_MAX) size = 1;
+    if (size <= 0) {
+      stopAt = unplaced[at] as number;
+      break;
+    }
+    const wave = unplaced.slice(at, at + size);
+    const rows = await Promise.all(wave.map((i) => ctx.db.get((links[i] as LinkRow).actionId)));
+    wave.forEach((i, k) => {
+      kinds[i] = rows[k]?.targetType;
+      inHand.set((links[i] as LinkRow).actionId, rows[k] ?? null);
+    });
+    lookups.left -= size;
+    lookups.done += size;
+    at += size;
+  }
+  return {
+    links: links
+      .slice(0, stopAt)
+      .filter((l, i) => bodyHistoryGroupOf(l.action, kinds[i]) === group),
+    stop: stopAt < links.length ? (links[stopAt] as LinkRow) : null,
+  };
+}
+
+/** Distinct actors one body's skip scan names at most. */
+const ACTORS_PER_BODY = 24;
+/** Bodies merged in whose actors are read too. */
+const ACTORS_ABSORBED = 10;
+
+/**
+ * **Who has acted on a body** (History's *Who*): every staffer with a row linked to it or a body
+ * merged into it, and the machine when it has one — one skip over the actor index a name, to
+ * {@link ACTORS_PER_BODY} a body. Links written before they carried an actor
+ * (`auditLinks:backfillActors`) aren't in the index, so until the backfill runs the list is those
+ * since. `capped` when a body or the chain ran past its bound.
+ */
+export const historyActors = query({
+  args: { waterBodyId: v.id('waterBodies') },
+  handler: async (ctx, { waterBodyId }) => {
+    await requireCapability(ctx, 'audit.read');
+    const body = await bodyOrThrow(ctx, waterBodyId);
+    const absorbed = await absorbedInto(ctx, body._id);
+    let capped = absorbed.truncated || absorbed.ids.length > ACTORS_ABSORBED;
+    const found = new Set<string>();
+    for (const id of [body._id, ...absorbed.ids.slice(0, ACTORS_ABSORBED)]) {
+      // Every actor sorts past the empty string, and a link with none (`undefined`) before it.
+      let after = '' as Id<'profiles'> | typeof MACHINE_ACTOR;
+      // One skip past the last name kept: a body with exactly the most names is not cut short.
+      for (let i = 0; i <= ACTORS_PER_BODY; i++) {
+        const link = await ctx.db
+          .query('auditBodyLinks')
+          .withIndex('by_body_actor_time', (q) => q.eq('waterBodyId', id).gt('actor', after))
+          .first();
+        if (link?.actor === undefined) break;
+        if (i === ACTORS_PER_BODY) {
+          capped = true;
+          break;
+        }
+        found.add(link.actor);
+        after = link.actor;
+      }
+    }
+    // Each person once, bounded in bytes: a person past the read limit is left out (`capped`).
+    const ids = [...found].filter((id): id is Id<'profiles'> => id !== MACHINE_ACTOR);
+    const read = await readInWaves(ctx, ids, (id) => personOf(ctx, id));
+    const people: { userId: Id<'profiles'>; username: string; displayName: string }[] = [];
+    for (const person of read) {
+      if (person === undefined) capped = true;
+      else if (person !== null) people.push(person);
+    }
+    people.sort((a, b) => a.displayName.localeCompare(b.displayName));
+    return { people, machine: found.has(MACHINE_ACTOR), capped };
+  },
+});
 
 // ── Places ───────────────────────────────────────────────────────────────────────────────────
 

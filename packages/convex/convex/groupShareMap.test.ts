@@ -1,6 +1,6 @@
 // @vitest-environment node
 /**
- * **The share map, drawn for real** (B08-3b, D457): core's SVG through the same rasterizer the send
+ * **The share map, drawn for real** (B08-3b, D462): core's SVG through the same rasterizer the send
  * uses (`@resvg/resvg-wasm`, loaded from disk as `groupShareSend` loads it), so a drawing resvg can't
  * read never ships. A long lake, a track, a hazard, the put-in and numbered photos; then the sparse
  * case, pins only.

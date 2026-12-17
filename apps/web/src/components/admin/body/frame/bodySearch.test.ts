@@ -24,6 +24,11 @@ describe('validateBodySearch', () => {
     expect(validateBodySearch({ tab: 3 })).toEqual({});
   });
 
+  it('keeps a History kind the body offers, and drops one its History can never fill', () => {
+    expect(validateBodySearch({ hwhat: 'access' })).toEqual({ hwhat: 'access' });
+    expect(validateBodySearch({ hwhat: 'hazards' })).toEqual({});
+  });
+
   it('keeps a lit address of a kind and an id, and drops anything else', () => {
     expect(validateBodySearch({ lit: 'bay:k57abc' })).toEqual({ lit: 'bay:k57abc' });
     expect(validateBodySearch({ lit: 'landmarkAsk:j9_x-1.2' })).toEqual({
