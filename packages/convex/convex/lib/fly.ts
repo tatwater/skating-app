@@ -21,7 +21,12 @@
  * (`fan-out.sh`) still auto-destroys: nothing reads its exits, and the sweep leaves it alone.
  */
 
-import { isFlyAppName, PRODUCTION_IMAGERY_NAME, refusedProductionNames } from './deployment';
+import {
+  isFlyAppName,
+  PRODUCTION_IMAGERY_NAME,
+  refusedProductionNames,
+  standInOrigin,
+} from './deployment';
 
 /** The Machines API. `FLY_API_URL` replaces both hosts (a local stand-in, for a proof). */
 const FLY_API = 'https://api.machines.dev';
@@ -74,7 +79,14 @@ export function flyConfigFromEnv(
   const missing = (['FLY_API_TOKEN', 'FLY_IMAGE'] as const).filter((k) => !env[k]);
   if (missing.length > 0) return { ok: false, missing };
   const app = env.FLY_APP || DEFAULT_APP;
-  if (!isFlyAppName(app)) return { ok: false, missing: [], invalid: ['FLY_APP'] };
+  // A stand-in is a loopback origin only: a real host, or one carrying a path of its own, would send
+  // every call somewhere the app guard never judged (B07 §2.3).
+  const standIn = env.FLY_API_URL ? standInOrigin(env.FLY_API_URL) : undefined;
+  const invalid = [
+    ...(isFlyAppName(app) ? [] : ['FLY_APP']),
+    ...(standIn === null ? ['FLY_API_URL'] : []),
+  ];
+  if (invalid.length > 0) return { ok: false, missing: [], invalid };
   const productionNames = refusedProductionNames({ FLY_APP: app }, env);
   if (productionNames.length > 0) return { ok: false, missing: [], productionNames };
   return {
@@ -86,12 +98,7 @@ export function flyConfigFromEnv(
       app,
       region: env.FLY_REGION || DEFAULT_REGION,
       // A stand-in for both of Fly's hosts, for a proof on a throwaway backend; never set on a real one.
-      ...(env.FLY_API_URL
-        ? {
-            apiBase: env.FLY_API_URL.replace(/\/+$/, ''),
-            logsBase: env.FLY_API_URL.replace(/\/+$/, ''),
-          }
-        : {}),
+      ...(typeof standIn === 'string' ? { apiBase: standIn, logsBase: standIn } : {}),
     },
   };
 }
@@ -106,8 +113,23 @@ export function machineName(granuleId: string, attempt: number): string {
   return attempt > 1 ? `${base}-r${attempt}` : base;
 }
 
+/**
+ * **The one way a Fly URL is made**: the base, the checked app, then `path`. Parsed and held to what
+ * was checked — the base's origin and a path under this app's own — so nothing built after the guard
+ * (a Machine id from a response, say) can turn a call toward another app. Throws, naming nothing.
+ */
+export function appUrl(base: string, prefix: string, app: string, path: string): URL {
+  const own = `${prefix}/${app}`;
+  const url = new URL(`${base}${own}${path}`);
+  const under = url.pathname === own || url.pathname.startsWith(`${own}/`);
+  if (url.origin !== new URL(base).origin || !under || url.hash !== '') {
+    throw new Error('Fly: a request would leave its app');
+  }
+  return url;
+}
+
 async function fly(config: FlyConfig, path: string, init?: RequestInit): Promise<Response> {
-  return await fetch(`${config.apiBase ?? FLY_API}/v1/apps/${config.app}${path}`, {
+  return await fetch(appUrl(config.apiBase ?? FLY_API, '/v1/apps', config.app, path).toString(), {
     // ⚠ Bounded: `fan-out.sh` saw `fly machine run` hang for over an hour, and an unbounded call
     // here would hold the pump's lease and its action to the 10-minute limit for nothing.
     signal: AbortSignal.timeout(FLY_TIMEOUT_MS),
@@ -329,14 +351,12 @@ const MAX_FLY_LOG_LINES = 2_000;
  * deployment's token can't read it, an attempt keeps Fly's exit event and loses only these lines.
  */
 export async function machineLogs(config: FlyConfig, id: string): Promise<FlyMachineLogLine[]> {
-  const params = new URLSearchParams({ instance: id });
-  const res = await fetch(
-    `${config.logsBase ?? FLY_LOGS_API}/api/v1/apps/${config.app}/logs?${params.toString()}`,
-    {
-      signal: AbortSignal.timeout(FLY_TIMEOUT_MS),
-      headers: { Authorization: `Bearer ${config.token}`, Accept: 'application/json' },
-    },
-  );
+  const url = appUrl(config.logsBase ?? FLY_LOGS_API, '/api/v1/apps', config.app, '/logs');
+  url.search = new URLSearchParams({ instance: id }).toString();
+  const res = await fetch(url.toString(), {
+    signal: AbortSignal.timeout(FLY_TIMEOUT_MS),
+    headers: { Authorization: `Bearer ${config.token}`, Accept: 'application/json' },
+  });
   if (!res.ok) throw await failure(res, `logs ${id}`);
   const body = (await res.json()) as {
     data?: {

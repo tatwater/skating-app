@@ -171,7 +171,7 @@ export const NO_TIER =
   'This deployment doesn’t know which tier it is, so imagery and the rest of the shared-data upkeep are stopped. Set DEPLOYMENT_TIER on it and they start on the next check.';
 /** A bucket, endpoint or Fly app that isn't a plain name (B07 §2.3) — named on Health, never shown. */
 export const INVALID_NAMES =
-  'One of this deployment’s imagery settings isn’t a plain name: a bucket or Fly app is lowercase letters, digits and hyphens, and the endpoint is just a scheme and a host. Imagery is off until it’s fixed.';
+  'One of this deployment’s imagery settings isn’t a plain name: a bucket or Fly app is lowercase letters, digits and hyphens, and the R2 endpoint is just R2’s account address. Imagery is off until it’s fixed.';
 /** Imagery's crons are production-only (B07 §2.3): said where this deployment doesn't write. */
 export const NOT_RUN_HERE =
   'Imagery runs only on the deployment that writes the shared data, and this one doesn’t, so nothing is cut here.';

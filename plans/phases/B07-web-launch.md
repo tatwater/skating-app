@@ -263,7 +263,7 @@ deployments in the same Convex project, from a read-only snapshot export of dev:
   load asks for, the standing walk's continuation — asks first and stops: a chain's branch closes
   with one plain line, the standing walk's run closes `failed` (never `succeeded`, so the July check
   retries on the deployment that writes), and a missing-geometry walk cut mid-way is marked
-  `stopped` on its `geometryWalks` row (never `done`; Geometry reads *Stopped at page N*). The daily
+  `stopped` on its `geometryWalks` row (never `done`; Geometry reads *Stopped after page N*). The daily
   retry of parked work passes over the rollover's bodies where the rollover doesn't run, and
   Health's *Run now* on it doesn't count them as something to retry. The Bodies library, Corpus
   tasks and geometry drift repairs' function bodies are not gated, because the post-refresh
@@ -297,9 +297,16 @@ deployments in the same Convex project, from a read-only snapshot export of dev:
   from a host other than production's own, so a rehearsal or local backend running production's
   crons never reaches its Machines or index. On Convex `R2_BUCKET` and `FLY_APP` both **default** to
   `skating-imagery`, the name production keeps, when unset; the guard refuses the default too.
-  `R2_BUCKET`, `R2_ENDPOINT` and `FLY_APP` are also checked as plain names before they are spliced
-  into a URL — a bucket or app is lowercase letters, digits and hyphens, an endpoint a scheme and a
-  host with nothing after it but one slash — and anything else is refused by the variable's name.
+  `R2_BUCKET`, `R2_ENDPOINT`, `FLY_APP` and `FLY_API_URL` are also checked before they go into a
+  URL, and refused by the variable's name otherwise: a bucket or app is lowercase letters, digits
+  and hyphens; `R2_ENDPOINT` is exactly R2's account origin (`<account>.r2.cloudflarestorage.com`,
+  or a jurisdiction's), never the bucket-first `<bucket>.<account>.…` host that would put every
+  request in that bucket, or a loopback stand-in; `FLY_API_URL` is a loopback stand-in only. Each is
+  judged as the URL parser reads it and must already be in the form it would leave it (no
+  backslash, control character, capital or escape for it to rewrite), and every request is built
+  from the checked origin and held inside its bucket or app, so what was checked is what is used.
+  A fast-check property holds that no accepted endpoint and bucket ever addresses production's
+  bucket, by path or by host.
   The guard sits in `lib/r2`'s and `lib/fly`'s config readers, before anything is signed, listed,
   written, started or destroyed; `imageryLive`'s `configured()` is the one gate the poll, the pump,
   the sweep and the index build pass, and its refusal names the variables, never a value. **What
@@ -414,7 +421,10 @@ says this section supersedes it). The order, each step checked before the next:
      image, before dev's deployment is pointed at its own app (§3.4 step 1). An older image
      defaults `R2_BUCKET` and ignores `CUT_EXPECTED_BUCKET`. Before the rebuilt image runs on an
      app, `fly secrets list --app <the app>` must list `R2_BUCKET` (it prints names only): the new
-     cutter refuses when it's unset.
+     cutter refuses when it's unset, when it isn't a plain bucket name, and when `R2_ENDPOINT` isn't
+     exactly R2's account address (`https://<account>.r2.cloudflarestorage.com`, as the imagery
+     README stages it). Values can't be read back from Fly, so if the first cut on the new image
+     refuses, its log names which variable.
    - **What dev's Fly app stages** (`fly secrets import --app <dev's app> --stage`):
      `R2_ACCESS_KEY_ID` and `R2_SECRET_ACCESS_KEY` from an R2 token scoped to dev's bucket alone,
      `R2_ENDPOINT`, and `R2_BUCKET=<dev's bucket>`. Dev's deployment gets `FLY_API_TOKEN` as a

@@ -7,15 +7,19 @@ import {
   DEV_HOST,
   DEV_WRITES_VALUE,
   deploymentTier,
+  hostNamesProduction,
   isDev,
   isDevHost,
   isProdHost,
   isProduction,
   PROD_HOST,
+  plainOrigin,
+  r2EndpointOrigin,
   readTier,
   refusedProductionNames,
   resetTierLog,
   sharedDataWriter,
+  standInOrigin,
   TIER_REFUSED_LOG,
   writesSharedData,
 } from './lib/deployment';
@@ -282,5 +286,73 @@ describe('the tier the web app reads (B07-3 draws its banner from it)', () => {
       tier: null,
       writesSharedData: false,
     });
+  });
+});
+
+describe('an endpoint is judged as it will be used (B07 §2.3)', () => {
+  test('an origin only, and only in the form the parser would leave it', () => {
+    expect(plainOrigin('https://a.example')?.origin).toBe('https://a.example');
+    expect(plainOrigin('https://a.example/')?.origin).toBe('https://a.example');
+    for (const v of [
+      'https://a.example\\x',
+      'https://a.example\tx',
+      'https://a.example\r',
+      'https://A.example',
+      'https://a.example:443',
+      'https://a%2eexample',
+      'https://a.example/x',
+      'https://a.example?',
+      'https://a.example#',
+      'https://u@a.example',
+      'ftp://a.example',
+      'https://é.example',
+      'nope',
+    ]) {
+      expect(plainOrigin(v), v).toBeNull();
+    }
+  });
+
+  test('whatever it accepts is exactly the origin the parser makes of it', () => {
+    fc.assert(
+      fc.property(
+        fc.oneof(
+          fc.string(),
+          fc
+            .tuple(
+              fc.constantFrom('https://', 'http://', 'HTTP://'),
+              fc.string({ maxLength: 12 }),
+              fc.constantFrom('', '/', '\\', '\t', ':443', ':9000', '/x'),
+            )
+            .map((p) => p.join('')),
+        ),
+        (v) => {
+          const url = plainOrigin(v);
+          if (url === null) return;
+          expect([url.origin, `${url.origin}/`]).toContain(v);
+          expect(v).not.toMatch(/[\\\s%]/);
+        },
+      ),
+    );
+  });
+
+  test('R2’s account host, a jurisdiction’s, or a loopback stand-in; never a bucket-first host', () => {
+    expect(r2EndpointOrigin('https://acct.r2.cloudflarestorage.com/')).toBe(
+      'https://acct.r2.cloudflarestorage.com',
+    );
+    expect(r2EndpointOrigin('https://acct.eu.r2.cloudflarestorage.com')).not.toBeNull();
+    expect(r2EndpointOrigin('http://localhost:9000')).toBe('http://localhost:9000');
+    for (const v of [
+      'https://skating-imagery.acct.r2.cloudflarestorage.com',
+      'https://acct.r2.cloudflarestorage.com:8443',
+      'http://acct.r2.cloudflarestorage.com',
+      'https://r2.example',
+    ]) {
+      expect(r2EndpointOrigin(v), v).toBeNull();
+    }
+    expect(standInOrigin('http://127.0.0.1:9')).toBe('http://127.0.0.1:9');
+    expect(standInOrigin('https://api.machines.dev')).toBeNull();
+    // A host naming production's bucket in any label, cased or not.
+    expect(hostNamesProduction('https://skating-imagery.acct.r2.cloudflarestorage.com')).toBe(true);
+    expect(hostNamesProduction('https://acct.r2.cloudflarestorage.com')).toBe(false);
   });
 });

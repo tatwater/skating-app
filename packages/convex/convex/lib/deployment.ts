@@ -198,26 +198,70 @@ export function isFlyAppName(name: string): boolean {
 }
 
 /**
- * **An endpoint with nothing but a scheme and a host**: `http` or `https`, a host, an optional port,
- * and at most a bare trailing `/` — no path, query, fragment or credentials, since the bucket and key
- * are appended to it as they come.
+ * **A URL that is exactly an origin**, or `null`: `http` or `https`, a host and an optional port,
+ * and at most one bare trailing `/` — no path, query, fragment or credentials. Judged on what the
+ * URL parser makes of it *and* on the raw string: the raw value must already be the parsed origin
+ * (with or without that one slash), so nothing the parser would rewrite or drop gets past — a
+ * backslash (a path separator to the parser), a tab, a newline or any control character (stripped),
+ * a capital (lowercased), a percent-escape (decoded), a default port (dropped). What was checked is
+ * then the one form used: callers build every request from the returned origin, never the raw value.
  */
-export function isPlainEndpoint(value: string): boolean {
-  if (/[\s]/.test(value)) return false;
+export function plainOrigin(value: string): URL | null {
+  // Belt and braces for the raw characters the parser rewrites or drops (the equality below holds
+  // them out too): controls, spaces, anything past ASCII, a backslash, a percent-escape.
+  // biome-ignore lint/suspicious/noControlCharactersInRegex: control characters are what it refuses.
+  if (/[\u0000-\u0020\u007f-\uffff\\%]/.test(value)) return null;
   let url: URL;
   try {
     url = new URL(value);
   } catch {
-    return false;
+    return null;
   }
-  if (url.protocol !== 'https:' && url.protocol !== 'http:') return false;
-  if (url.username !== '' || url.password !== '' || url.hostname === '') return false;
-  if (url.search !== '' || url.hash !== '' || value.includes('?') || value.includes('#')) {
-    return false;
-  }
-  const rest = value.slice(value.indexOf('//') + 2);
-  const slash = rest.indexOf('/');
-  return slash === -1 || slash === rest.length - 1;
+  if (url.protocol !== 'https:' && url.protocol !== 'http:') return null;
+  if (url.username !== '' || url.password !== '' || url.hostname === '') return null;
+  if (url.pathname !== '/' || url.search !== '' || url.hash !== '') return null;
+  return value === url.origin || value === `${url.origin}/` ? url : null;
+}
+
+/** A local stand-in's host (a proof on a throwaway backend, a test): loopback only. */
+const LOOPBACK_HOSTS: ReadonlySet<string> = new Set(['localhost', '127.0.0.1', '[::1]']);
+
+/**
+ * R2's S3 API for an account: `<account>.r2.cloudflarestorage.com`, or a jurisdiction's
+ * (`<account>.eu.…`, `<account>.fedramp.…`). One label before them, so a bucket-first
+ * (virtual-hosted) host — `<bucket>.<account>.r2.cloudflarestorage.com`, which puts every request in
+ * that bucket whatever the path says — is never an endpoint.
+ */
+const R2_ACCOUNT_HOST = /^[a-z0-9]{1,63}(?:\.(?:eu|fedramp))?\.r2\.cloudflarestorage\.com$/;
+
+/**
+ * **`R2_ENDPOINT`, as the origin requests are built from**, or `null`: a {@link plainOrigin} that is
+ * R2's own account host over `https` on the default port, or a loopback stand-in. Any other host —
+ * a bucket-first R2 host above all — is refused, so the bucket a request reaches is only ever the
+ * one its path names.
+ */
+export function r2EndpointOrigin(value: string): string | null {
+  const url = plainOrigin(value);
+  if (url === null) return null;
+  if (LOOPBACK_HOSTS.has(url.hostname)) return url.origin;
+  const r2 = url.protocol === 'https:' && url.port === '' && R2_ACCOUNT_HOST.test(url.hostname);
+  return r2 ? url.origin : null;
+}
+
+/**
+ * **`FLY_API_URL`, a stand-in for Fly's hosts in a proof**, or `null`: a loopback
+ * {@link plainOrigin} only. A real host is refused — otherwise a value carrying its own
+ * `/v1/apps/<app>` path, or any host of its own, would send the pump's calls to an app the guard
+ * never judged.
+ */
+export function standInOrigin(value: string): string | null {
+  const url = plainOrigin(value);
+  return url !== null && LOOPBACK_HOSTS.has(url.hostname) ? url.origin : null;
+}
+
+/** Whether an endpoint's host names production's bucket in any label (a bucket-first host). */
+export function hostNamesProduction(origin: string): boolean {
+  return new URL(origin).hostname.split('.').some((label) => isProductionImageryName(label));
 }
 
 /** Whether `name` is production's bucket or app, however it is cased or padded. */

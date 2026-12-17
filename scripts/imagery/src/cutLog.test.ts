@@ -120,7 +120,7 @@ function run(b: Box, opts: RunOptions = {}): Promise<Result> {
     GRANULE_WORKDIR: b.work,
     R2_ACCESS_KEY_ID: ACCESS,
     R2_SECRET_ACCESS_KEY: SECRET,
-    R2_ENDPOINT: 'https://example.invalid',
+    R2_ENDPOINT: 'https://acct.r2.cloudflarestorage.com',
     R2_BUCKET: 'skating-imagery',
     FAKE_BODY: opts.body ?? 'echo hello',
     ...(opts.key === false ? {} : { CUT_LOG_KEY: KEY, CUT_ATTEMPT: '2' }),
@@ -288,6 +288,31 @@ describe('the uploads', () => {
         expect(r.stderr).toMatch(/FATAL: R2_BUCKET is not/);
         expect(r.stderr).not.toContain('skating-imagery');
       }
+    }
+    // A bucket that isn't a plain name, or an endpoint that isn't R2's account address (a
+    // bucket-first host above all): refused the same way, by the variable's name.
+    for (const env of [
+      { R2_BUCKET: 'skating-imagery-dev/../skating-imagery' },
+      { R2_BUCKET: 'Skating-Imagery' },
+      { R2_ENDPOINT: 'https://skating-imagery.acct.r2.cloudflarestorage.com' },
+      { R2_ENDPOINT: 'https://acct.r2.cloudflarestorage.com\\skating-imagery' },
+      { R2_ENDPOINT: 'https://acct.r2.cloudflarestorage.com/skating-imagery' },
+      { R2_ENDPOINT: 'http://acct.r2.cloudflarestorage.com' },
+      { R2_ENDPOINT: 'https://example.invalid' },
+    ]) {
+      const b = box();
+      const r = await run(b, { env });
+      expect(r.code).toBe(2);
+      expect(calls(b)).toEqual([]);
+      expect(r.stdout).not.toContain('hello');
+      expect(r.stderr).toMatch(/FATAL: R2_(BUCKET|ENDPOINT) is not/);
+      expect(r.stderr).not.toContain('skating-imagery');
+    }
+    for (const R2_ENDPOINT of [
+      'https://acct.r2.cloudflarestorage.com/',
+      'https://acct.eu.r2.cloudflarestorage.com',
+    ]) {
+      expect((await run(box(), { env: { R2_ENDPOINT } })).code).toBe(0);
     }
     // The bucket the pump expects: the cut runs and its log goes there.
     const ok = box();

@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import {
+  appUrl,
   createCutMachine,
   destroyMachine,
   exitCodeOf,
@@ -62,6 +63,55 @@ describe('flyConfigFromEnv', () => {
     ).toMatchObject({
       config: { apiBase: 'http://127.0.0.1:9', logsBase: 'http://127.0.0.1:9' },
     });
+  });
+  it('takes a stand-in only on loopback, as an origin: never a real host or a path of its own (B07 §2.3)', () => {
+    const dev = {
+      DEPLOYMENT_TIER: 'dev',
+      CONVEX_CLOUD_URL: 'https://agile-bee-397.convex.cloud',
+      FLY_API_TOKEN: 't',
+      FLY_IMAGE: 'i',
+      FLY_APP: 'skating-imagery-dev',
+    };
+    // Each would send dev's calls to production's app, whatever FLY_APP says.
+    for (const FLY_API_URL of [
+      'https://api.machines.dev/v1/apps/skating-imagery/machines?x=',
+      'https://api.machines.dev/v1/apps/skating-imagery#',
+      'https://api.machines.dev',
+      'https://proxy.example',
+      'http://127.0.0.1:9/v1/apps/skating-imagery',
+      'http://127.0.0.1:9\\v1\\apps\\skating-imagery',
+      'http://127.0.0.1:9?',
+      'http://127.0.0.1.nip.io:9',
+    ]) {
+      expect(flyConfigFromEnv({ ...dev, FLY_API_URL })).toEqual({
+        ok: false,
+        missing: [],
+        invalid: ['FLY_API_URL'],
+      });
+    }
+    for (const FLY_API_URL of ['http://127.0.0.1:9', 'http://localhost:9/', 'http://[::1]:9']) {
+      expect(flyConfigFromEnv({ ...dev, FLY_API_URL }).ok).toBe(true);
+    }
+  });
+  it('builds every call under its own app, or refuses', () => {
+    const base = 'https://api.machines.dev';
+    expect(appUrl(base, '/v1/apps', 'dev-app', '/machines').toString()).toBe(
+      'https://api.machines.dev/v1/apps/dev-app/machines',
+    );
+    expect(appUrl(base, '/v1/apps', 'dev-app', '/machines/m1?force=true').search).toBe(
+      '?force=true',
+    );
+    for (const path of [
+      '/machines/../../skating-imagery/machines',
+      '/../skating-imagery',
+      '-x',
+      '/machines#x',
+      '\\..\\..\\skating-imagery',
+    ]) {
+      expect(() => appUrl(base, '/v1/apps', 'dev-app', path)).toThrow(
+        'Fly: a request would leave its app',
+      );
+    }
   });
   it('refuses production’s app, named or defaulted, where shared data isn’t written (B07 §2.3)', () => {
     const dev = {

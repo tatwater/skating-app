@@ -1002,7 +1002,7 @@ export function configured(): Configured {
 
 /** Why imagery is off when a name it splices into a URL isn't a plain name (names only). */
 export function invalidNamesDetail(names: readonly string[]): string {
-  return `The live imagery job is off here: ${names.join(' and ')} ${names.length === 1 ? 'isn’t' : 'aren’t'} a plain name — a bucket or app name is lowercase letters, digits and hyphens, and an endpoint is a scheme and a host with nothing after it. Fix ${names.length === 1 ? 'it' : 'them'} on the deployment and it runs on the next check.`;
+  return `The live imagery job is off here: ${names.join(' and ')} ${names.length === 1 ? 'isn’t' : 'aren’t'} a plain name — a bucket or app name is lowercase letters, digits and hyphens, R2_ENDPOINT is R2’s account address with nothing after it, and FLY_API_URL is only ever a local stand-in. Fix ${names.length === 1 ? 'it' : 'them'} on the deployment and it runs on the next check.`;
 }
 
 /** Why imagery is off when this deployment names production's bucket or app (names only). */

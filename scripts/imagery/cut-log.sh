@@ -50,13 +50,28 @@
 #   a Machine's env, so a wrong one staged on the app would win. A laptop `fan-out.sh` run passes none
 #   and uses the app's staged `R2_BUCKET`, as it always has.
 #
+# - `R2_BUCKET` must be a plain bucket name (lowercase letters, digits and hyphens), since it goes
+#   into every rclone and GDAL path as it stands — the same rule the deployment holds its own to.
+# - `R2_ENDPOINT`, when set, must be exactly R2's account origin (`https://<account>.r2.…`, or a
+#   jurisdiction's, one trailing slash at most). A bucket-first host (`<bucket>.<account>.r2.…`)
+#   would put every upload in that bucket whatever `R2_BUCKET` says. (Unset, the cut's own check of
+#   its R2 variables refuses it.)
+#
 # A refusal names the variables, never their values, and exits 2 before anything is read or written.
 if [[ -z "${R2_BUCKET:-}" ]]; then
   echo "[cut-granule] FATAL: R2_BUCKET is not set: stage the bucket this app writes as its R2_BUCKET secret; nothing was read or written" >&2
   exit 2
 fi
+if [[ ! "$R2_BUCKET" =~ ^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$ ]]; then
+  echo "[cut-granule] FATAL: R2_BUCKET is not a plain bucket name: fix the app's R2_BUCKET secret; nothing was read or written" >&2
+  exit 2
+fi
 if [[ -n "${CUT_EXPECTED_BUCKET:-}" && "$R2_BUCKET" != "$CUT_EXPECTED_BUCKET" ]]; then
   echo "[cut-granule] FATAL: R2_BUCKET is not CUT_EXPECTED_BUCKET, the bucket the deployment that started this cut writes: fix the app's R2_BUCKET secret; nothing was read or written" >&2
+  exit 2
+fi
+if [[ -n "${R2_ENDPOINT:-}" && ! "$R2_ENDPOINT" =~ ^https://[a-z0-9]{1,63}(\.(eu|fedramp))?\.r2\.cloudflarestorage\.com/?$ ]]; then
+  echo "[cut-granule] FATAL: R2_ENDPOINT is not R2's account address: fix the app's R2_ENDPOINT secret; nothing was read or written" >&2
   exit 2
 fi
 
