@@ -147,6 +147,17 @@ describe('markdownSlug', () => {
       'sharing-with-third-parties-processors',
     );
     expect(markdownSlug('Retention, deletion, and export')).toBe('retention-deletion-and-export');
+    expect(markdownSlug('The `snake_case` field')).toBe('the-snake_case-field');
+  });
+
+  it('refuses a repeated heading, loudly, rather than land an anchor on the wrong one', () => {
+    expect(() => parseMarkdown('## Your rights\n\ntext\n\n### Your rights!')).toThrow(
+      /line 5 repeats the heading anchor #your-rights/,
+    );
+    expect(parseMarkdown('## Rights\n\n## Your rights').map((b) => b.kind)).toEqual([
+      'heading',
+      'heading',
+    ]);
   });
 });
 

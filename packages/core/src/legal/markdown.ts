@@ -39,14 +39,16 @@ const REFUSED: ReadonlyArray<[RegExp, string]> = [
 ];
 
 /**
- * GitHub's anchor for a heading: lowercased, everything but letters, digits, spaces and hyphens
- * dropped, spaces to hyphens. `## The record of what you agreed to` →
- * `the-record-of-what-you-agreed-to`, which is what the notice's own `(#…)` links name.
+ * GitHub's anchor for a heading: lowercased, everything but letters, digits, underscores, spaces and
+ * hyphens dropped, spaces to hyphens. `## The record of what you agreed to` →
+ * `the-record-of-what-you-agreed-to`, which is what the notice's own `(#…)` links name. GitHub
+ * numbers a repeated heading's anchor (`-1`, `-2`); this reader refuses a repeat instead
+ * ({@link parseMarkdown}), so an anchor never lands on a different heading here than on GitHub.
  */
 export function markdownSlug(text: string): string {
   return text
     .toLowerCase()
-    .replace(/[^\p{L}\p{N} -]/gu, '')
+    .replace(/[^\p{L}\p{N}_ -]/gu, '')
     .replace(/ /g, '-');
 }
 
@@ -72,6 +74,7 @@ export function parseMarkdown(source: string): MarkdownBlock[] {
   const lines = source.replace(/\r\n?/g, '\n').split('\n');
   let paragraph: string[] | null = null;
   let items: string[][] | null = null;
+  const anchors = new Set<string>();
 
   const flush = () => {
     if (paragraph) blocks.push({ kind: 'paragraph', inline: parseInline(paragraph.join(' ')) });
@@ -97,10 +100,17 @@ export function parseMarkdown(source: string): MarkdownBlock[] {
     if (heading) {
       flush();
       const inline = parseInline((heading[2] as string).trim());
+      const id = markdownSlug(inlineText(inline));
+      if (anchors.has(id)) {
+        throw new Error(
+          `markdown: line ${index + 1} repeats the heading anchor #${id}, which this reader refuses`,
+        );
+      }
+      anchors.add(id);
       blocks.push({
         kind: 'heading',
         level: (heading[1] as string).length as 1 | 2 | 3 | 4,
-        id: markdownSlug(inlineText(inline)),
+        id,
         inline,
       });
       return;
