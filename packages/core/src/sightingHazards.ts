@@ -31,6 +31,31 @@ import { type PartitionSector, sectorFrame, sectorPolygons } from './sectorGeome
 import type { HazardType, Sighting } from './types';
 import type { Where } from './where';
 
+/**
+ * The idempotency key of a Report's sighting pin filed on its own (B07, `posts.fileSightingPins`):
+ * the Report's key and the sighting itself, as the server normalized it. The Post sent later skips
+ * deriving a sighting whose pin it bundles under this key — no geometry asked twice — and a
+ * sighting edited since is a different key, so it is pinned afresh.
+ */
+export function sightingPinKey(
+  reportKey: string,
+  sighting: { type: Sighting; where?: Where },
+): string {
+  const text = JSON.stringify([sighting.type, sighting.where ?? null]);
+  return `${reportKey}:pin:${fnv1a(text, 0x811c9dc5)}${fnv1a(text, 0x050c5d1f)}`;
+}
+
+const encoder = new TextEncoder();
+
+function fnv1a(text: string, seed: number): string {
+  let hash = seed >>> 0;
+  for (const byte of encoder.encode(text)) {
+    hash ^= byte;
+    hash = Math.imul(hash, 0x01000193) >>> 0;
+  }
+  return hash.toString(16).padStart(8, '0');
+}
+
 /** What the sheet says under a located open or skim sighting: the author is the claimant (D196). */
 export const SIGHTING_PIN_HINT =
   'Open water or skim ice with a place goes on the map as a hazard, under your name.';

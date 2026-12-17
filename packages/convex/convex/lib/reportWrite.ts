@@ -47,6 +47,7 @@ import {
   STALE_REPORT_MESSAGE,
   SUITABILITIES,
   SURFACE_TAGS,
+  sightingPinKey,
   sightingsMakePins,
   sightingsOf,
   validatePostInput,
@@ -487,6 +488,13 @@ export async function createReportRow(
   // hazard there, whichever control said it. Not for an author whose hazard posting is restricted —
   // their sighting still posts as a line on the card, and is not a way around the restriction.
   const bundled = await Promise.all(bundledHazardIds.map((id) => ctx.db.get(id)));
+  const filedPinKeys = new Set(
+    bundled.flatMap((h) =>
+      h?.idempotencyKey !== undefined && h.createdByUserId === profile._id
+        ? [h.idempotencyKey]
+        : [],
+    ),
+  );
   const derivedHazardIds =
     profile.canPostHazards === false
       ? []
@@ -505,6 +513,12 @@ export async function createReportRow(
             (args.hazards?.length ?? 0) -
             (args.attachHazardIds?.length ?? 0),
           inPost: true,
+          // A pin this Report's sighting already has — filed on its own when an earlier send failed
+          // inside the server (B07) and bundled here — is not derived again: no geometry twice.
+          filed: (sighting) => {
+            const key = args.idempotencyKey;
+            return key !== undefined && filedPinKeys.has(sightingPinKey(key, sighting));
+          },
         });
   const hazardIdsCreated = [
     ...new Set([...createdHazardIds, ...derivedHazardIds, ...bundledHazardIds]),

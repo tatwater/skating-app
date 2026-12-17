@@ -195,10 +195,10 @@ export const REPORT_NOTES_MAX_CHARS = 5_000;
 // spends a photo, so a draft past a cap waits with the reason rather than failing at the end.
 
 /** The most chips one located field (sightings, ice types, surface tags) may carry. */
-export const REPORT_MAX_CHIPS_PER_FIELD = 50;
+export const REPORT_MAX_CHIPS_PER_FIELD = 30;
 
 /** The longest one chip's note may be, trimmed. Only older forms wrote one; a sentence or two. */
-export const REPORT_CHIP_NOTE_MAX_CHARS = 1_000;
+export const REPORT_CHIP_NOTE_MAX_CHARS = 280;
 
 /** The most thickness readings one Report may carry. */
 export const REPORT_MAX_READINGS = 50;

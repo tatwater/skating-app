@@ -71,8 +71,10 @@ export async function deriveSightingHazards(
     budget?: number;
     /** Inside a Post: file on `body` as held, standing left to the Post (`insertHazard`'s `lake`). */
     inPost?: boolean;
-    /** Each pin's idempotency key, by the index of the sighting that implies it. */
-    keyOf?: (index: number) => string;
+    /** The idempotency key each pin is filed under, by the sighting that implies it. */
+    keyOf?: (sighting: LocatedSighting) => string;
+    /** A sighting whose pin is filed already (bundled under its `sightingPinKey`): not derived again. */
+    filed?: (sighting: LocatedSighting) => boolean;
   },
 ): Promise<Id<'hazards'>[]> {
   const { body } = args;
@@ -107,8 +109,16 @@ export async function deriveSightingHazards(
   };
   const out: Id<'hazards'>[] = [];
   let written = 0;
-  for (const [index, sighting] of args.sightings.entries()) {
+  /** Keys already filed in this pass: a sighting said twice is one pin, under one key. */
+  const keyed = new Set<string>();
+  for (const sighting of args.sightings) {
     if (written >= budget) break;
+    if (args.filed?.(sighting)) continue;
+    const key = args.keyOf?.(sighting);
+    if (key !== undefined) {
+      if (keyed.has(key)) continue;
+      keyed.add(key);
+    }
     const derived = sightingHazardShape(sighting, geometry);
     if (!derived || drawnCoversDerived(derived, args.drawn)) continue;
     const hazardId = await insertHazard(
@@ -122,7 +132,7 @@ export async function deriveSightingHazards(
           ? { radiusMeters: derived.shape.radiusMeters }
           : {}),
         description: `Seen, not skated: ${describeSighting(sighting, bayNames)}`,
-        ...(args.keyOf ? { idempotencyKey: args.keyOf(index) } : {}),
+        ...(key !== undefined ? { idempotencyKey: key } : {}),
       },
       args.authorId,
       args.now,

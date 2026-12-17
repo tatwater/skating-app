@@ -27,6 +27,7 @@ import {
   seasonEndMs,
   seasonOf,
   seasonStartMs,
+  sightingPinKey,
   validateReportInput,
 } from '@skating/core';
 import { paginationOptsValidator } from 'convex/server';
@@ -131,11 +132,6 @@ export const update = mutation({
   },
 });
 
-/** The idempotency key of the pin a Post's `index`-th sighting implies, filed on its own. */
-export function sightingPinKey(key: string, index: number): string {
-  return `${key}#${index}`;
-}
-
 /**
  * One Report's sighting pins on their own (B07, D3): the open water and skim its located sightings
  * imply, filed as the Post would have filed them but without the Post. The queue sends this when
@@ -144,8 +140,9 @@ export function sightingPinKey(key: string, index: number): string {
  * create skips each one it bundles (`drawnCoversDerived`), so nothing is pinned twice.
  *
  * The rules are a hazard's: never limited (D3), refused to a minor and to a person whose hazard
- * posting is restricted. One key per Report; each pin keyed by its sighting's index, so a retry
- * returns the pins the first try filed. `coveredBy` is the Report's bundled hazards — the author's
+ * posting is restricted. `idempotencyKey` is the Report's own; each pin is keyed by it and its
+ * sighting (`sightingPinKey`), so a retry returns the pins the first try filed, and the Post knows
+ * which of its sightings are pinned already. `coveredBy` is the Report's bundled hazards — the author's
  * own pins on this lake, the rest ignored — and a pin they cover is not filed again.
  */
 export const fileSightingPins = mutation({
@@ -181,14 +178,15 @@ export const fileSightingPins = mutation({
     }
 
     // A retry returns what the first try filed: the pins under this key, through any merge since.
+    const sightings = result.normalized.sightings ?? [];
     const replayed: Id<'hazards'>[] = [];
-    for (const index of args.sightings.keys()) {
+    for (const sighting of sightings) {
       const pin = await ctx.db
         .query('hazards')
         .withIndex('by_idempotency_key', (q) =>
-          q.eq('idempotencyKey', sightingPinKey(args.idempotencyKey, index)),
+          q.eq('idempotencyKey', sightingPinKey(args.idempotencyKey, sighting)),
         )
-        .unique();
+        .first();
       if (!pin) continue;
       if (pin.createdByUserId !== profile._id) throw new ConvexError('Idempotency key conflict');
       const survivor = (await resolveHazardSurvivor(ctx, pin._id))?._id ?? pin._id;
@@ -211,14 +209,14 @@ export const fileSightingPins = mutation({
     );
     const pins = await deriveSightingHazards(ctx, {
       body,
-      sightings: result.normalized.sightings ?? [],
+      sightings,
       drawn,
       authorId: profile._id,
       now,
       budget: HAZARD_MAX_PER_REPORT - coveredBy.length,
       // The lake is held: it wakes once, and its card is recomputed once, below.
       inPost: true,
-      keyOf: (index) => sightingPinKey(args.idempotencyKey, index),
+      keyOf: (sighting) => sightingPinKey(args.idempotencyKey, sighting),
     });
     if (pins.length > 0) {
       await activateOnEvidence(ctx, body._id, 'hazard', body);

@@ -1650,7 +1650,7 @@ describe('a failure inside the server (B07)', () => {
     expect(pinCalls).toEqual([
       {
         waterBodyId: 'wb-1',
-        idempotencyKey: 'rkey-r1:pins',
+        idempotencyKey: 'rkey-r1',
         observedFrom: 'on_ice',
         sightings: [{ type: 'open', where: { sector: 'N' } }],
         coveredBy: [],

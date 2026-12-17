@@ -9,6 +9,7 @@ import {
   fitToVertexCap,
   landmarkPointsOf,
   sightingHazardShape,
+  sightingPinKey,
   sightingsMakePins,
   whereNamesPinShape,
 } from './sightingHazards';
@@ -268,5 +269,21 @@ describe('fitToVertexCap', () => {
     expect(out.length).toBeLessThanOrEqual(HAZARD_MAX_VERTICES);
     expect(out[0]).toEqual(out[out.length - 1]);
     expect(isValidHazardShape({ geometryKind: 'polygon', geometry: fitted as Polygon })).toBe(true);
+  });
+});
+
+describe('sightingPinKey (B07)', () => {
+  it('is the Report’s key and the sighting: the same for the same, different for any change', () => {
+    const north = { type: 'open' as const, where: { sector: 'N' as const } };
+    expect(sightingPinKey('r1', north)).toBe(sightingPinKey('r1', { ...north }));
+    expect(sightingPinKey('r1', north)).toMatch(/^r1:pin:[0-9a-f]{16}$/);
+    expect(sightingPinKey('r2', north)).not.toBe(sightingPinKey('r1', north));
+    expect(sightingPinKey('r1', { ...north, where: { sector: 'S' } })).not.toBe(
+      sightingPinKey('r1', north),
+    );
+    expect(sightingPinKey('r1', { type: 'skim', where: north.where })).not.toBe(
+      sightingPinKey('r1', north),
+    );
+    expect(sightingPinKey('r1', { type: 'open' })).not.toBe(sightingPinKey('r1', north));
   });
 });

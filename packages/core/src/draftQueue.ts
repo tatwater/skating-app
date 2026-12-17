@@ -555,7 +555,7 @@ export interface PostFlushEffects {
   resolveHazardId?(localId: string): Promise<HazardRefResolution>;
   /**
    * File one Report's sighting pins on their own (`posts.fileSightingPins`, B07, D3), idempotent on
-   * `idempotencyKey`; returns the pins' ids. Asked only when the create failed inside the server.
+   * the Report's own `idempotencyKey`; returns the pins' ids. Asked only when the create failed inside the server.
    * Absent, a Post that fails so keeps its pins with the draft until it sends.
    */
   fileSightingPins?(input: {
@@ -709,7 +709,7 @@ export async function flushPost(
       try {
         const ids = await effects.fileSightingPins({
           waterBodyId: original.waterBodyId,
-          idempotencyKey: `${original.idempotencyKey}:pins`,
+          idempotencyKey: original.idempotencyKey,
           ...(input?.observedFrom !== undefined ? { observedFrom: input.observedFrom } : {}),
           sightings,
           coveredBy: refs.flatMap((ref) => (ref.hazardId !== undefined ? [ref.hazardId] : [])),

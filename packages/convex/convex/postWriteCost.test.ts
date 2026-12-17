@@ -9,13 +9,13 @@ import {
   REPORT_MAX_CHIPS_PER_FIELD,
   REPORT_MAX_PHOTOS,
   REPORT_MAX_READINGS,
+  sightingPinKey,
 } from '@skating/core';
 import { convexTest } from 'convex-test';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { api } from './_generated/api';
 import type { Id } from './_generated/dataModel';
 import { profileFor } from './limits.testing';
-import { sightingPinKey } from './posts';
 import schema from './schema';
 
 const modules = import.meta.glob('./**/*.*s');
@@ -31,7 +31,8 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-type T = ReturnType<typeof convexTest>;
+const world = () => convexTest(schema, modules);
+type T = ReturnType<typeof world>;
 
 const ME = { subject: 'skater' };
 
@@ -99,7 +100,7 @@ const hazardsOn = (t: T, lake: Id<'waterBodies'>) =>
 
 describe('the caps on what a Report carries', () => {
   test('a Report past its photo cap is refused, and one at it is not', async () => {
-    const t = convexTest(schema, modules);
+    const t = world();
     const me = await profileFor(t, 'skater');
     const lake = await seedLake(t);
     const photos = await seedPhotos(t, me, REPORT_MAX_PHOTOS + 1);
@@ -114,7 +115,7 @@ describe('the caps on what a Report carries', () => {
   });
 
   test("a Post past its whole photo cap is refused before any member's photos are read", async () => {
-    const t = convexTest(schema, modules);
+    const t = world();
     const me = await profileFor(t, 'skater');
     const lake = await seedLake(t);
     const photos = await seedPhotos(t, me, POST_MAX_PHOTOS + 1);
@@ -132,7 +133,7 @@ describe('the caps on what a Report carries', () => {
   });
 
   test('an edit past the photo cap is refused; an edit that sends none keeps what is there', async () => {
-    const t = convexTest(schema, modules);
+    const t = world();
     const me = await profileFor(t, 'skater');
     const lake = await seedLake(t);
     const photos = await seedPhotos(t, me, REPORT_MAX_PHOTOS + 1);
@@ -150,7 +151,7 @@ describe('the caps on what a Report carries', () => {
   });
 
   test('chips, chip notes and readings past their caps are refused with the field named', async () => {
-    const t = convexTest(schema, modules);
+    const t = world();
     await profileFor(t, 'skater');
     const lake = await seedLake(t);
     const as = t.withIdentity(ME);
@@ -159,7 +160,9 @@ describe('the caps on what a Report carries', () => {
       as.mutation(api.posts.create, {
         reports: [report(lake, { surfaceTags: glass(REPORT_MAX_CHIPS_PER_FIELD + 1) })],
       }),
-    ).rejects.toThrow(/surfaceTags: 51 places is more than one report can carry/);
+    ).rejects.toThrow(
+      `surfaceTags: ${REPORT_MAX_CHIPS_PER_FIELD + 1} places is more than one report can carry`,
+    );
     await expect(
       as.mutation(api.posts.create, {
         reports: [
@@ -168,7 +171,7 @@ describe('the caps on what a Report carries', () => {
           }),
         ],
       }),
-    ).rejects.toThrow(/surfaceTags\[0\]\.note: is 1,001 characters/);
+    ).rejects.toThrow(`surfaceTags[0].note: is ${REPORT_CHIP_NOTE_MAX_CHARS + 1} characters`);
     const reading = { method: 'measured' as const, valueCm: 10 };
     await expect(
       as.mutation(api.posts.create, {
@@ -180,19 +183,19 @@ describe('the caps on what a Report carries', () => {
           }),
         ],
       }),
-    ).rejects.toThrow(/iceThickness\.readings: 51 readings/);
+    ).rejects.toThrow(`iceThickness.readings: ${REPORT_MAX_READINGS + 1} readings`);
   });
 });
 
 describe("a Report's sighting pins on their own", () => {
   test('pins what the sightings imply, once — a retry returns the same pins', async () => {
-    const t = convexTest(schema, modules);
+    const t = world();
     await profileFor(t, 'skater');
     const lake = await seedLake(t);
     const as = t.withIdentity(ME);
     const args = {
       waterBodyId: lake,
-      idempotencyKey: 'r1:pins',
+      idempotencyKey: 'r1',
       observedFrom: 'on_ice' as const,
       // The open water pins; frozen never does.
       sightings: [{ type: 'frozen' as const, where: { sector: 'S' as const } }, OPEN_NORTH],
@@ -200,7 +203,10 @@ describe("a Report's sighting pins on their own", () => {
     const pins = await as.mutation(api.posts.fileSightingPins, args);
     expect(pins).toHaveLength(1);
     const [pin] = await hazardsOn(t, lake);
-    expect(pin).toMatchObject({ type: 'open_water', idempotencyKey: sightingPinKey('r1:pins', 1) });
+    expect(pin).toMatchObject({
+      type: 'open_water',
+      idempotencyKey: sightingPinKey('r1', OPEN_NORTH),
+    });
     expect(pin?.originReportId).toBeUndefined();
     expect(await as.mutation(api.posts.fileSightingPins, args)).toEqual(pins);
     expect(await hazardsOn(t, lake)).toHaveLength(1);
@@ -210,26 +216,65 @@ describe("a Report's sighting pins on their own", () => {
   });
 
   test('the Post sent later bundles them and pins nothing twice', async () => {
-    const t = convexTest(schema, modules);
+    const t = world();
     await profileFor(t, 'skater');
     const lake = await seedLake(t);
     const as = t.withIdentity(ME);
     const pins = await as.mutation(api.posts.fileSightingPins, {
       waterBodyId: lake,
-      idempotencyKey: 'r1:pins',
+      idempotencyKey: 'r1',
       observedFrom: 'on_ice',
       sightings: [OPEN_NORTH],
     });
+    // Shrunk to a sliver, so only its key — not its shape covering the wedge — can say it is filed.
+    const sliver = [
+      [0.5, 0.53],
+      [0.501, 0.53],
+      [0.501, 0.531],
+      [0.5, 0.53],
+    ];
+    await t.run((ctx) =>
+      ctx.db.patch(pins[0] as Id<'hazards'>, {
+        geometryKind: 'polygon',
+        geometry: { type: 'Polygon', coordinates: [sliver] },
+      }),
+    );
     const { reportIds } = await as.mutation(api.posts.create, {
-      reports: [report(lake, { sightings: [OPEN_NORTH], attachHazardIds: pins })],
+      reports: [
+        report(lake, { idempotencyKey: 'r1', sightings: [OPEN_NORTH], attachHazardIds: pins }),
+      ],
     });
     expect(await hazardsOn(t, lake)).toHaveLength(1);
     const filed = await t.run((ctx) => ctx.db.get(reportIds[0] as Id<'reports'>));
     expect(filed?.hazardIdsCreated).toEqual(pins);
   });
 
+  test('a sighting changed since its pin went is pinned afresh', async () => {
+    const t = world();
+    await profileFor(t, 'skater');
+    const lake = await seedLake(t);
+    const as = t.withIdentity(ME);
+    const pins = await as.mutation(api.posts.fileSightingPins, {
+      waterBodyId: lake,
+      idempotencyKey: 'r1',
+      observedFrom: 'on_ice',
+      sightings: [OPEN_NORTH, OPEN_NORTH],
+    });
+    expect(pins).toHaveLength(1);
+    await as.mutation(api.posts.create, {
+      reports: [
+        report(lake, {
+          idempotencyKey: 'r1',
+          sightings: [{ type: 'open', where: { sector: 'S' } }],
+          attachHazardIds: pins,
+        }),
+      ],
+    });
+    expect(await hazardsOn(t, lake)).toHaveLength(2);
+  });
+
   test('a pin the author already drew there is not filed again', async () => {
-    const t = convexTest(schema, modules);
+    const t = world();
     await profileFor(t, 'skater');
     const lake = await seedLake(t);
     const as = t.withIdentity(ME);
@@ -245,7 +290,7 @@ describe("a Report's sighting pins on their own", () => {
     });
     const pins = await as.mutation(api.posts.fileSightingPins, {
       waterBodyId: lake,
-      idempotencyKey: 'r1:pins',
+      idempotencyKey: 'r1',
       observedFrom: 'on_ice',
       sightings: [OPEN_NORTH],
       coveredBy: [drawn],
@@ -255,13 +300,13 @@ describe("a Report's sighting pins on their own", () => {
   });
 
   test("someone else's pins never cover, nor answer a replay", async () => {
-    const t = convexTest(schema, modules);
+    const t = world();
     await profileFor(t, 'skater');
     await profileFor(t, 'other');
     const lake = await seedLake(t);
     const theirs = await t.withIdentity({ subject: 'other' }).mutation(api.posts.fileSightingPins, {
       waterBodyId: lake,
-      idempotencyKey: 'theirs:pins',
+      idempotencyKey: 'theirs',
       observedFrom: 'on_ice',
       sightings: [OPEN_NORTH],
     });
@@ -269,14 +314,14 @@ describe("a Report's sighting pins on their own", () => {
     await expect(
       as.mutation(api.posts.fileSightingPins, {
         waterBodyId: lake,
-        idempotencyKey: 'theirs:pins',
+        idempotencyKey: 'theirs',
         observedFrom: 'on_ice',
         sightings: [OPEN_NORTH],
       }),
     ).rejects.toThrow('Idempotency key conflict');
     const mine = await as.mutation(api.posts.fileSightingPins, {
       waterBodyId: lake,
-      idempotencyKey: 'mine:pins',
+      idempotencyKey: 'mine',
       observedFrom: 'on_ice',
       sightings: [{ type: 'skim', where: { sector: 'S' } }],
       coveredBy: theirs,
@@ -285,7 +330,7 @@ describe("a Report's sighting pins on their own", () => {
   });
 
   test('refused to a minor, to a restricted poster, for a missing lake, and for a bad sighting', async () => {
-    const t = convexTest(schema, modules);
+    const t = world();
     const me = await profileFor(t, 'skater');
     const lake = await seedLake(t);
     const as = t.withIdentity(ME);
