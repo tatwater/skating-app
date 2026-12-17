@@ -244,9 +244,10 @@ support@skate.report for up to 30 days.
   with it stay as they were, along with the address it was emailed from. Once the reason has
   passed, an admin lifts the hold and it follows the usual rules again; if your account has
   already been deleted by then, it's erased right away. We keep only what we'd already kept, never
-  the original email. We keep a short record of the hold itself (who placed it, when, and the
-  reason) for six years after it's lifted, even if the conversation and your account are gone by
-  then. If you emailed
+  the original email. We keep a short record of the hold itself (who placed it, when, the reason,
+  and who the conversation was with) for six years after it's lifted, even if the conversation and
+  your account are gone by then. Our staff log keeps who placed and lifted a hold, and when, for
+  good, but never the reason. If you emailed
   us without an account, write to **support@skate.report** and ask: we'll erase the conversation,
   and, when we can confirm the email came from that address, every conversation from it. We may
   reply to that address first to check it's yours. We also keep a note of each email that reaches

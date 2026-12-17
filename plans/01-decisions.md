@@ -12743,8 +12743,10 @@ note; only an admin places or lifts one, and never on a conversation from their 
   own row, kept six years after the lift (one setting), then cleared by the daily support clear. The
   audit rows keep who and when for good, under fixed reasons, and never the note.
 - **The person is told only by the notice** (L7, L8): the privacy notice says a conversation may be
-  kept for a legal reason and what that means; their export carries a held conversation as any other,
-  with no mark.
+  kept for a legal reason and what that means — the hold's record (who placed it, when, the reason,
+  and who the conversation was with, since the note may name them) for six years after the lift, and
+  the staff log's who and when for good, never the reason; their export carries a held conversation
+  as any other, with no mark.
 
 **As built.** `supportTickets.legalHold` (`held` | `accountGone`) with two indexes every erase door
 reads through, `eq` on the hold's absence — `by_from_email_hold_created` and

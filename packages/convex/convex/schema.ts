@@ -5055,9 +5055,10 @@ export default defineSchema({
   /**
    * **A legal hold's record** (B06, D458): who kept a support conversation for a legal reason, when,
    * and why (`note`, staff-only, at most `LEGAL_HOLD_SETTINGS.noteMax` characters, trimmed), and, once
-   * lifted, who lifted it and when. No copy of the person's name or address: the note is the only
-   * prose. A hold the account erase passed by carries when (`accountGoneAt`); one lifted after that
-   * erased its conversation (`erasedOnLift`). Kept `LEGAL_HOLD_SETTINGS.keepAfterLiftMs` after the
+   * lifted, who lifted it and when. The note is the only prose, and it may say who the conversation
+   * was with (the place dialog asks for that, since an app one past its account names nobody): the
+   * notice says so. A hold the account erase passed by carries when (`accountGoneAt`); one lifted
+   * after that erased its conversation (`erasedOnLift`). Kept `LEGAL_HOLD_SETTINGS.keepAfterLiftMs` after the
    * lift, then deleted by the daily support clear (`supportClear`); the audit rows keep who and when
    * for good, never the note. One current record a ticket at most (`liftedAt` absent).
    */

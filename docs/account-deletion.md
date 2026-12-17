@@ -554,8 +554,9 @@ and it keeps only what that conversation already holds — never the original em
   account, it is erased at once, through the one-conversation erase, on the lift dialog's own yes.
 - **The record.** The note lives on the hold's own row (`supportLegalHolds`), never on the ticket and
   never in the audit log; the record (who placed it and when, the note, who lifted it and when) is
-  kept six years after the lift, then the daily support clear deletes it. The audit rows keep who and
-  when, under fixed reasons, for good.
+  kept six years after the lift, then the daily support clear deletes it. The note may say who the
+  conversation was with (an app one past its account names nobody else). The audit rows keep who and
+  when, under fixed reasons, for good. The privacy notice says both.
 
 ## Retention at a glance
 
@@ -583,7 +584,7 @@ and it keeps only what that conversation already holds — never the original em
 | The support email ledger (who sent each email and when, no words) | 30 days from arrival, or with its conversation, or at finalization for the account's addresses | the daily ledger purge, the support erase, the finalize `erase` stage |
 | A conversation an admin erases on request (and, when asked for on a confirmed sender, the address's others) | not at all — from the press, in passes; a stopped one by the next daily run | the support erase's passes, then the daily support clear |
 | A support conversation kept for a legal reason | while the hold stands, whatever else would erase it; lifted past its account, erased at once | — (the admin's lift) |
-| A legal hold's record (who, when, the note, who lifted it) | six years past the lift, even after the conversation and the account are gone | the daily support clear, a page a run |
+| A legal hold's record (who, when, the note, which may name the person, who lifted it) | six years past the lift, even after the conversation and the account are gone | the daily support clear, a page a run |
 | A staff alert's excerpt of a ticket | as long as each staff mailbox keeps it — outside Gli | — |
 
 ---
