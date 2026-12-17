@@ -1,6 +1,7 @@
 # Phase B06 — One support lane: email in, replies threaded, and a Feedback button
 
-> **Status:** scoped 2026-12-13; **build started 2026-12-14**. **The founder answered §12 on
+> **Status:** scoped 2026-12-13; **build started 2026-12-14**; **complete 2026-12-16** with the
+> legal hold's PR (D458). **The founder answered §12 on
 > 2026-12-14** (§12.1, which wins wherever an older line in this doc disagrees); what the
 > interrogation found before the build is §12.3, and his second round of answers is in §12.1. The
 > decisions are minted in the first PR, B06-1, as **D428–D439** (§11); **D440** is B06-2's model
@@ -2587,8 +2588,8 @@ found, against the read-only scoping pass:
   doors would reach `accountGone`, which moves it out of the `held` range that read it, so that read
   converges too; it is counted as `kept` on the stage's record. Proven at the worst address on a
   throwaway backend (the PR's body).
-- *The note lives off the ticket.* `supportLegalHolds`, so `ROW_MAX.supportTicket`, which 26 reads
-  charge, doesn't grow; a new `ROW_MAX.supportLegalHold` charges the record's reads.
+- *The note lives off the ticket.* `supportLegalHolds`, so `ROW_MAX.supportTicket`, which every
+  ticket read charges, doesn't grow; a new `ROW_MAX.supportLegalHold` charges the record's reads.
 - *A half-erased ticket can't be held.* The account erase's pass that stopped part-way through a
   ticket left it unmarked; it is now marked as being erased (`markUnfinished`, as the July clear's
   was), and a hold refuses a ticket being erased. A side effect: an account erase's half-erased
@@ -2603,6 +2604,21 @@ found, against the read-only scoping pass:
   went by isn't stamped (nothing links it to the account): its lift puts it back under the usual
   rules rather than erasing it. The six-year keep and the notice's sentence want a legal read before
   production.
+- *What the independent review changed.* The notice's last sentence now says the record keeps who
+  the conversation was with (the note may name them) and that the staff log keeps who placed and
+  lifted a hold, and when, for good, never the reason. A re-driven account deletion kept the erase
+  stage's `kept` at zero (opening the record clears every stage's `kept`, and a held ticket is stamped
+  once): that stage's `kept` now sums across a re-drive, as `deleted` does. Machinery's list read
+  every hold newest-placed first to 50, so a standing hold could drop off behind fifty newer lifted
+  records: it now reads the standing ones and the most recently lifted separately, each to 50
+  (`by_lifted_at`), in two sections, each "50+" past its own bound. The panel's byline says "a former
+  staffer" for a placer no longer here.
+- *Known limits, recorded, not built.* A reply refused on a closed record reads to staff as a reply
+  with no address to send to. An image still being fetched when the account erase stamps its
+  conversation is stored afterward, into the kept conversation. A new account on the same address can
+  show as the account hint on an old closed conversation. A hold placed after an address's Erase was
+  pressed, on a conversation past the press's bound, is honored (the conversation stays) but isn't in
+  that Erase's history line.
 
 - *One appeal rule (D455).* `lib/supportAppeal.appealOf` is D438's definition, read at view time and
   never stored. The Appeals lane reads each waiting status by each door to 50 (`by_status_category`

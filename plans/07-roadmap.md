@@ -1016,7 +1016,7 @@ the aerial on any lake and it is there in a second, with the months it was flown
 - **B05-2 scoped** (2026-11-29, the plan's §10.8–§10.21): the console's maps read the archive as one PMTiles source with the date index's credit over the view, the rack's winter row renamed *Winter satellite*, a blank URL hiding the row, and the whole USGS path deleted (~1,700–2,500 lines added, ~4,000 deleted, web only); built and proven on the pilot now, opened at once (the governor, at the integration) and merged once the full archive verifies, with `VITE_NAIP_PMTILES_URL` set on Vercel Production before the merge; the old lake editor loses its aerial (the founder's rule on retiring pages); the July check moves to B05-4; one founder question (F-13, how a date range sits under the switch). **Built and integrated** (2026-11-29, X, N and D, independently reviewed; merged with #210): the date line always one line under the switch (the founder's amended F-13), the rack 10.5rem only while it holds *Winter satellite* or *Summer aerial* (the governor), the USGS path deleted with a guard; D367–D368 minted (proposed as D366–D367)
 
 ## Phase B06 — One support lane: email in, replies threaded, and a Feedback button
-🟡 **In progress** 2026-12-14 · [plan](./phases/B06-support-email-and-feedback.md) · D428 D429 D430 D431 D432 D433 D434 D435 D436 D437 D438 D439 D440 D441 D449 D450 D453 D454 D455 D458
+🟢 **Complete** 2026-12-16 · PRs #247, #249–#252, #255, #257–#259, #263, #264, #269 · [plan](./phases/B06-support-email-and-feedback.md) · D428 D429 D430 D431 D432 D433 D434 D435 D436 D437 D438 D439 D440 D441 D449 D450 D453 D454 D455 D458
 
 Every way of reaching the people who run Gli lands in the Inbox's Support lane, so no question sits
 in a personal mailbox. Email to the support address arrives through Resend Inbound as a signed
@@ -1025,8 +1025,9 @@ sender's address is treated as a hint and never as an identity. Staff replies ca
 reply address, so the person's answer joins the same ticket instead of opening another. A Feedback
 button in the skater web app files into the same lane through the existing ticket path. Automated
 and bulk mail never opens a ticket, Gli never answers an email by itself, and every conversation is
-cleared out at the July season switchover. *A skater, or anyone, writes in by email or from the app, and
-any staff member answers from one place.*
+cleared out at the July season switchover unless an admin keeps it for a legal reason, which no erase
+takes while the hold stands. *A skater, or anyone, writes in by email or from the app, and any staff
+member answers from one place.*
 
 #### Deferred
 - ⚪ **A staff reply's own id from the provider's `email.sent` event** — recorded, it would let a tokenless answer to a staff reply join by its chain; the per-ticket reply address already threads every answer to a staff reply, so it waits until real mail shows answers arriving without their token
@@ -1049,7 +1050,7 @@ any staff member answers from one place.*
 - The inbound webhook endpoint and its secret per deployment, and `SUPPORT_INBOUND_EMAIL` (the plan's §9.3)
 - One real support reply sent end to end (backlog row In1)
 - The founder's read of the privacy notice's support paragraphs, landed and re-pinned in B06-7b (the plan's §10.4, "As landed"), before production receives mail
-- A legal read of the legal hold's six-year keep of its record and of the privacy notice's sentence about it, before production receives mail (D458; the hold itself is built, its own PR after B06-7b)
+- A legal read of the legal hold's six-year keep of its record and of the privacy notice's sentences about it, before production receives mail (D458)
 
 ## Phase B07 — The web launch: production, kept apart from dev, without paying twice
 ⚪ **Scoped** 2026-12-13 · [plan](./phases/B07-web-launch.md)

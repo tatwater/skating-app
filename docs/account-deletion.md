@@ -697,6 +697,10 @@ rows look right, and something is quietly wrong for a person who can no longer c
   erase: kept, it stays `held` after the deletion, and a later lift puts it back under the usual
   rules (the July clear, an erase on request) rather than erasing it at once. And the six-year keep
   and the notice's sentence want a legal read before production.
+- **A held conversation past its account has rough edges.** An image still being fetched when the
+  erase stamps the conversation is stored afterward, into the kept conversation. A new account on
+  the same address can show as the account hint on the old closed conversation. A reply staff try
+  there is refused as having no address to send to.
 - **A redacted comment's moderator view is unaudited**, as is whether `commentCount` should follow a
   redaction (it currently doesn't — the comment still exists, which is arguably correct). In the A05a
   deferred register.
