@@ -284,6 +284,43 @@ export const posthogOptions = {
    */
   capture_pageview: 'history_change',
 
-  /** SDK console diagnostics in development only. */
-  debug: import.meta.env.DEV,
+  /**
+   * **Nothing until a yes (B07-4).** The SDK is only loaded once the person has said yes
+   * (`lib/analyticsClient.ts`), and even then it starts opted out: capture, and the cookie and
+   * local storage it keeps, wait for an explicit `opt_in_capturing()`. So a load that races a
+   * withdrawal, or a stored consent marker from some older build, still sends and stores nothing.
+   * `opt_out_persistence_by_default` is what keeps an opted-out SDK from writing its cookie.
+   */
+  opt_out_capturing_by_default: true,
+  opt_out_persistence_by_default: true,
+
+  /**
+   * **No feature flags and no remote config from PostHog — `true`, the one switch for both.** The
+   * skater app's flags live in Convex now (`featureFlags`), so a refusal never costs a feature;
+   * and with nothing fetched from the dashboard, no setting there can switch on what this file
+   * switches off. It also removes the one request the SDK would otherwise make at load.
+   */
+  advanced_disable_flags: true,
+
+  /**
+   * **No scripts from PostHog's CDN.** Everything above that would pull one in (recording, surveys,
+   * dead-click and web-vitals capture, the toolbar) is off; this makes sure no extension is
+   * fetched and run even if one were switched on by mistake.
+   */
+  disable_external_dependency_loading: true,
+
+  /**
+   * Two more captures that defer to the dashboard when left out (`undefined` is not off): dead
+   * clicks (another lazily loaded script) and the recorder's console log. Pinned off for the
+   * `capture_performance` reason.
+   */
+  capture_dead_clicks: false,
+  enable_recording_console_log: false,
+
+  /**
+   * **No SDK diagnostics, in development too.** `debug: true` makes the SDK write a `ph_debug` key
+   * to local storage the moment it initializes — before any opt-in — and leaves it there. For a
+   * session's console diagnostics, open the page with `?__posthog_debug=true`.
+   */
+  debug: false,
 } as const satisfies Partial<PostHogConfig>;

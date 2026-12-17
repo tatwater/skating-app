@@ -1,7 +1,6 @@
-import { usePostHog } from '@posthog/react';
 import { useRouter } from '@tanstack/react-router';
 import { useEffect } from 'react';
-import { isConfigured } from '../lib/env';
+import { useAnalyticsClient } from '../lib/analyticsClient';
 import { setRouteIdResolver, surfaceForRouteId } from '../lib/posthogOptions';
 
 /**
@@ -15,16 +14,16 @@ import { setRouteIdResolver, surfaceForRouteId } from '../lib/posthogOptions';
  *    history hook fires on `pushState`, before resolution, so pageviews can't trust the
  *    super-property — they'd carry the previous route (`lib/posthogOptions.ts`).
  *
- * Renders nothing. Mounted once in the root document, inside both the analytics provider and the
- * router.
+ * Renders nothing, and does nothing while there is no live client — before a yes, after a no
+ * (`lib/analyticsClient.ts`). Mounted once in the root document, inside the router.
  */
 export function RouteAnalytics() {
-  const posthog = usePostHog();
+  const posthog = useAnalyticsClient();
   const router = useRouter();
 
+  // The resolver first, and whether or not anyone is counted: it is only a function in memory, and
+  // installing it before the client appears is what stamps the first pageview a yes captures.
   useEffect(() => {
-    if (!isConfigured.posthog) return;
-
     setRouteIdResolver((url) => {
       try {
         const pathname = new URL(url, window.location.origin).pathname;
@@ -35,7 +34,11 @@ export function RouteAnalytics() {
         return null;
       }
     });
+    return () => setRouteIdResolver(null);
+  }, [router]);
 
+  useEffect(() => {
+    if (posthog === null) return;
     const register = () => {
       const matches = router.state.matches;
       const routeId = matches[matches.length - 1]?.routeId;
@@ -43,11 +46,7 @@ export function RouteAnalytics() {
       posthog.register({ route_id: routeId, surface: surfaceForRouteId(routeId) });
     };
     register();
-    const unsubscribe = router.subscribe('onResolved', register);
-    return () => {
-      unsubscribe();
-      setRouteIdResolver(null);
-    };
+    return router.subscribe('onResolved', register);
   }, [posthog, router]);
 
   return null;

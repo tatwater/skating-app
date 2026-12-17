@@ -17,6 +17,7 @@
   "src/components/skater/sheet/useSkateWeather.test.ts",
   "src/components/useFreezeUpFrame.test.ts",
   "src/components/usePhotoDrafts.test.ts",
+  "src/lib/analyticsClient.dom.test.ts",
   "src/lib/bodyOutlines.test.ts",
   "src/lib/boot.test.ts",
   "src/lib/hazardDraftOwner.test.ts",

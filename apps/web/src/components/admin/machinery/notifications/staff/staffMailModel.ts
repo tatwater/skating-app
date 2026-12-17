@@ -44,6 +44,7 @@ const AUDIENCE_BEFORE: Readonly<Record<StaffEmailKind, Audience>> = {
   clerkLocks: 'founder',
   clerkFailed: 'founder',
   exportStuck: 'founder',
+  analyticsEraseFailed: 'founder',
   imagery: 'admins',
   seasonWatch: 'staff',
   authCodes: 'founder',

@@ -129,6 +129,33 @@ describe('posthogOptions', () => {
     expect(Object.hasOwn(posthogOptions, 'capture_performance')).toBe(true);
     expect(posthogOptions.capture_performance).toBe(false);
   });
+
+  /**
+   * **Nothing until a yes (B07-4).** The SDK is loaded only after a yes, and these make it start
+   * opted out even then, so a load that races a withdrawal sends and stores nothing. The proof at
+   * the network and storage level is `analyticsClient.dom.test.ts`; this pins the switches.
+   */
+  it('starts opted out of capture and of persistence', () => {
+    expect(posthogOptions.opt_out_capturing_by_default).toBe(true);
+    expect(posthogOptions.opt_out_persistence_by_default).toBe(true);
+  });
+
+  it('asks PostHog for no flags, no remote config and no scripts', () => {
+    expect(posthogOptions.advanced_disable_flags).toBe(true);
+    expect(posthogOptions.disable_external_dependency_loading).toBe(true);
+  });
+
+  /** Absent is not off: each of these defers to the dashboard when left out. */
+  it('pins the remaining dashboard-deferred captures off', () => {
+    for (const key of ['capture_dead_clicks', 'enable_recording_console_log'] as const) {
+      expect(Object.hasOwn(posthogOptions, key)).toBe(true);
+      expect(posthogOptions[key]).toBe(false);
+    }
+  });
+
+  it('keeps SDK diagnostics off, which would otherwise write to local storage before any yes', () => {
+    expect(posthogOptions.debug).toBe(false);
+  });
 });
 
 /**

@@ -10,7 +10,9 @@ vi.mock('@tanstack/react-router', () => panelRouter);
 vi.mock('@sentry/tanstackstart-react', () => ({
   captureException: (e: unknown) => captured.exceptions.push(e),
 }));
-vi.mock('@/lib/env', () => ({
+// Partial: the analytics client this tree now reaches reads `env` when its options load.
+vi.mock('@/lib/env', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/env')>()),
   isConfigured: {
     get sentry() {
       return captured.sentry;

@@ -6,8 +6,8 @@ import { type ReactNode, useState } from 'react';
 import { CLERK_APPEARANCE } from '../lib/clerkAppearance';
 import { useAuthForConvex } from '../lib/convexSignIn';
 import { env } from '../lib/env';
-import { AnalyticsProvider } from './Analytics';
-import { PostHogIdentity } from './PostHogIdentity';
+import { FeatureFlagsProvider } from '../lib/featureFlags';
+import { AnalyticsBridge } from './Analytics';
 import { CrashScreen } from './skater/CrashScreen';
 import { ThemeProvider, useTheme } from './theme-provider';
 
@@ -26,19 +26,15 @@ import { ThemeProvider, useTheme } from './theme-provider';
  * `Sentry.wrap(RootLayout)`: it reports render-time crashes and shows a recoverable fallback
  * instead of a blank page (a passthrough during SSR, where React error boundaries don't run).
  *
- * `AnalyticsProvider` (D235) is the other half of D29's observability pair, and sits **outside**
- * Clerk because the SDK has to be initialized before `PostHogIdentity` — which is inside Clerk,
- * where the user id lives — can hand it one. It is also under the error boundary rather than over
- * it, so a crash in analytics setup lands in the fallback like any other and never takes the app
- * with it.
+ * Analytics (D235, the other half of D29's observability pair) is `AnalyticsBridge`, inside Clerk
+ * and Convex because it starts PostHog only on the signed-in person's yes, read from their profile
+ * (B07-4). It renders nothing and holds no children, so the app never waits on it.
  */
 export function AppProviders({ children }: { children: ReactNode }) {
   return (
     <Sentry.ErrorBoundary fallback={({ resetError }) => <CrashScreen onRetry={resetError} />}>
       <ThemeProvider>
-        <AnalyticsProvider>
-          <AuthedProviders>{children}</AuthedProviders>
-        </AnalyticsProvider>
+        <AuthedProviders>{children}</AuthedProviders>
       </ThemeProvider>
     </Sentry.ErrorBoundary>
   );
@@ -62,7 +58,9 @@ function AuthedProviders({ children }: { children: ReactNode }) {
     <ClerkProvider appearance={appearance}>
       {/* Clerk's `useAuth`, made to start Convex afresh for each session (`lib/convexSignIn`). */}
       <ConvexProviderWithClerk client={convex} useAuth={useAuthForConvex}>
-        <PostHogIdentity>{children}</PostHogIdentity>
+        {/* PostHog on a yes only (B07-4), and the flags it no longer serves. */}
+        <AnalyticsBridge />
+        <FeatureFlagsProvider>{children}</FeatureFlagsProvider>
       </ConvexProviderWithClerk>
     </ClerkProvider>
   );

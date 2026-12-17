@@ -19,14 +19,17 @@ const mocks = vi.hoisted(() => {
         : [{ routeId: '__root__' }, { routeId: '/_map/water/$id' }],
     ),
   };
-  return { register, router, subscribers, configured: { posthog: true } };
+  const client = { register };
+  return {
+    register,
+    router,
+    subscribers,
+    client,
+    live: { client: client as typeof client | null },
+  };
 });
 
-vi.mock('../lib/env', () => ({
-  env: { posthogKey: 'phc_test', posthogHost: 'https://us.i.posthog.com' },
-  isConfigured: mocks.configured,
-}));
-vi.mock('@posthog/react', () => ({ usePostHog: () => ({ register: mocks.register }) }));
+vi.mock('../lib/analyticsClient', () => ({ useAnalyticsClient: () => mocks.live.client }));
 vi.mock('@tanstack/react-router', () => ({ useRouter: () => mocks.router }));
 
 import { RouteAnalytics } from './RouteAnalytics';
@@ -34,7 +37,7 @@ import { RouteAnalytics } from './RouteAnalytics';
 beforeEach(() => {
   mocks.register.mockClear();
   mocks.subscribers.length = 0;
-  mocks.configured.posthog = true;
+  mocks.live.client = mocks.client;
   resetPageviewDedupe();
 });
 
@@ -75,8 +78,9 @@ describe('RouteAnalytics', () => {
     expect(pageview('https://gli.app/water/b')?.properties?.route_id).toBeUndefined();
   });
 
-  it('does nothing when PostHog is unconfigured', () => {
-    mocks.configured.posthog = false;
+  it('does nothing while there is no live client — no key, no yes, or a no', () => {
+    mocks.live.client = null;
+    mocks.router.subscribe.mockClear();
     render(<RouteAnalytics />);
     expect(mocks.register).not.toHaveBeenCalled();
     expect(mocks.router.subscribe).not.toHaveBeenCalled();

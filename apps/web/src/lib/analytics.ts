@@ -1,8 +1,7 @@
-import { usePostHog } from '@posthog/react';
 import type { HazardGeometryKind, HazardType, NotificationType, RequestKind } from '@skating/core';
 import type { ThemePreference } from '@skating/design';
 import { useMemo } from 'react';
-import { isConfigured } from './env';
+import { useAnalyticsClient } from './analyticsClient';
 
 /**
  * The product-analytics event contract (D235).
@@ -24,7 +23,7 @@ import { isConfigured } from './env';
  * nothing here needs the content to answer them.
  *
  * **Never an identifier.** No `reportId`, no `waterBodyId`, no `userId` on an event. Identity is
- * attached once, centrally, by `PostHogIdentity`; an id on an event is a join key into skater
+ * attached once, centrally, by `lib/analyticsClient`; an id on an event is a join key into skater
  * content living in a third-party processor, which is a different and much larger privacy posture
  * than counting.
  *
@@ -315,20 +314,17 @@ export interface Analytics {
 /**
  * The typed `capture` for the app's product events.
  *
- * Returns a no-op when no PostHog token is configured, which is the normal state in tests and in
- * any deployment that has not been given one. Without this guard every call site would reach the
- * uninitialized `posthog-js` singleton that `usePostHog` falls back to outside a provider, which
- * does not throw but does log an error per call — so a test suite would pass while printing one
- * "You must initialize PostHog" line per interaction, and a keyless deployment would do the same
- * in a real user's console.
+ * Returns a no-op whenever there is no live client (`lib/analyticsClient.ts`): no PostHog key in the
+ * build, signed out, no yes yet, a no, or a pending deletion. The client appears only after a yes,
+ * so an event from before one is dropped here, never queued for later.
  */
 export function useAnalytics(): Analytics {
-  const posthog = usePostHog();
+  const posthog = useAnalyticsClient();
 
   return useMemo<Analytics>(
     () => ({
       capture: (name, ...args) => {
-        if (!isConfigured.posthog) return;
+        if (posthog === null) return;
         try {
           posthog.capture(name, args[0]);
         } catch {

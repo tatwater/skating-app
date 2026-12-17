@@ -1,29 +1,50 @@
-import { PostHogProvider } from '@posthog/react';
-import type { ReactNode } from 'react';
-import { env, isConfigured } from '../lib/env';
-import { posthogOptions } from '../lib/posthogOptions';
+import { useAuth } from '@clerk/tanstack-react-start';
+import { api } from '@skating/convex/api';
+import { useConvexAuth, useQuery } from 'convex/react';
+import { useEffect } from 'react';
+import { analyticsDecision, startAnalytics, stopAnalytics } from '../lib/analyticsClient';
+import { isConfigured } from '../lib/env';
 
 /**
- * Product analytics (D29's "later" half, wired in D235).
+ * **Product analytics, on a yes only** (D235, B07-4). Renders nothing: it reads who is signed
+ * in (Clerk), whether Convex holds their session, and their answer on the profile, and starts or
+ * stops PostHog to match (`lib/analyticsClient.ts`, which owns the SDK and the rule).
  *
- * `PostHogProvider` initializes the SDK inside an effect, so it is inert during SSR and this can
- * sit in the root document without a `typeof window` dance. The options — including the
- * session-replay lock that L12 still gates — are in `lib/posthogOptions.ts`, where a test reads
- * them.
+ * The answer lives in Convex, so it follows the person to every browser and every tab: a no in
+ * Settings on the phone stops the laptop's tab the moment the profile query updates.
  *
- * **Unconfigured means absent, not broken.** With no token the provider is skipped entirely: no
- * init, no network, and `useAnalytics`/`useFeatureFlag` degrade to a no-op and their fallbacks.
- * That is the same posture `lib/env.ts` takes for the basemap and the imagery archive, and the
- * reason this does not throw the way the generated version did — a missing analytics key is not a
- * reason for a skater to get a blank page, and on a field app it is not a reason to break the dev
- * server either.
+ * **What PostHog is told: the Clerk user id and nothing else.** No email, no display name, no person
+ * properties (the founder's call, D235): this is a location app, and `/admin` already resolves an
+ * id to a person, so nothing wants a name in PostHog — and nothing there outlives a deletion but
+ * what `analyticsErasure` asks PostHog to delete.
+ *
+ * **Unconfigured means absent, not broken.** With no PostHog key in the build the bridge does
+ * nothing at all, and every capture is a no-op.
+ *
+ * Mounted once in `AppProviders`, inside Clerk and Convex.
  */
-export function AnalyticsProvider({ children }: { children: ReactNode }) {
-  if (!isConfigured.posthog) return children;
-
-  return (
-    <PostHogProvider apiKey={env.posthogKey} options={posthogOptions}>
-      {children}
-    </PostHogProvider>
+export function AnalyticsBridge() {
+  const { isLoaded, isSignedIn, userId } = useAuth();
+  const { isLoading, isAuthenticated } = useConvexAuth();
+  const convexReady = !isLoading && isAuthenticated;
+  const profile = useQuery(
+    api.profiles.current,
+    isConfigured.posthog && isSignedIn && convexReady ? {} : 'skip',
   );
+  const decision = analyticsDecision({
+    configured: isConfigured.posthog,
+    authLoaded: isLoaded,
+    signedIn: Boolean(isSignedIn),
+    userId,
+    convexReady,
+    profile,
+  });
+  const on = decision.kind === 'on' ? decision.userId : null;
+
+  useEffect(() => {
+    if (on !== null) void startAnalytics(on);
+    else if (decision.kind === 'off') stopAnalytics();
+  }, [decision.kind, on]);
+
+  return null;
 }
