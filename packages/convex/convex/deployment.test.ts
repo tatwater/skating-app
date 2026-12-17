@@ -1,70 +1,240 @@
 import { convexTest } from 'convex-test';
-import { afterEach, describe, expect, test, vi } from 'vitest';
-import { internal } from './_generated/api';
-import { DEV_DEPLOYMENT, isDevDeployment, isProdDeployment } from './lib/deployment';
+import fc from 'fast-check';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { api, internal } from './_generated/api';
+import {
+  DEV_DEPLOYMENT,
+  DEV_HOST,
+  DEV_WRITES_VALUE,
+  deploymentTier,
+  isDev,
+  isDevHost,
+  isProdHost,
+  isProduction,
+  PROD_HOST,
+  readTier,
+  resetTierLog,
+  sharedDataWriter,
+  TIER_REFUSED_LOG,
+  writesSharedData,
+} from './lib/deployment';
 import schema from './schema';
 
 const modules = import.meta.glob('./**/*.*s');
 
 /**
- * **A run row's `isProd` is the one exact deployment check** (`lib/deployment`, B01-5). Each of the
- * three run-row writers labels a look-alike host as prod — a name that merely contains dev's used to
- * pass a substring test — and labels dev's own URL as dev, exactly as before.
+ * **The tier** (B07 §2.3, D465): each deployment states `production` or `dev` in `DEPLOYMENT_TIER`;
+ * only an explicit, uncontradicted `production` is production, and every reader fails the way the
+ * plan gives with the tier absent, wrong or contradicted. The readers' own directions are tested
+ * beside them (`lib/hudMail.test.ts`, `groupShares.test.ts`, `seedPeople.test.ts`); here, the rule
+ * itself, the run rows' `isProd`, shared data, and the public query.
  */
 
-const DEV_URL = `https://${DEV_DEPLOYMENT}.convex.cloud`;
+const DEV_URL = `https://${DEV_HOST}`;
+const PROD_URL = `https://${PROD_HOST}`;
+const OTHER_URL = 'https://rehearsal-otter-123.convex.cloud';
 const LOOK_ALIKE = `https://${DEV_DEPLOYMENT}0.convex.cloud`;
 
+let warn: ReturnType<typeof vi.spyOn>;
+let error: ReturnType<typeof vi.spyOn>;
+beforeEach(() => {
+  resetTierLog();
+  warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+  error = vi.spyOn(console, 'error').mockImplementation(() => {});
+});
 afterEach(() => {
   vi.unstubAllEnvs();
+  vi.restoreAllMocks();
 });
 
-async function runRowIsProd(
-  url: string,
-  run: (t: ReturnType<typeof convexTest>) => Promise<unknown>,
-): Promise<boolean> {
-  vi.stubEnv('CONVEX_CLOUD_URL', url);
-  const t = convexTest(schema, modules);
-  await run(t);
-  const rows = await t.run((ctx) => ctx.db.query('importRuns').collect());
-  expect(rows).toHaveLength(1);
-  return (rows[0] as { isProd: boolean }).isProd;
-}
+const env = (tier: string | undefined, url: string | undefined, writes?: string) => ({
+  DEPLOYMENT_TIER: tier,
+  CONVEX_CLOUD_URL: url,
+  ...(writes === undefined ? {} : { DEV_WRITES_SHARED_DATA: writes }),
+});
 
-const CALLERS: [string, (t: ReturnType<typeof convexTest>) => Promise<unknown>][] = [
-  [
-    'standing.runStandingRollover',
-    (t) => t.action(internal.standing.runStandingRollover, { season: 2029 }),
-  ],
-  ['regionStats.recompute', (t) => t.action(internal.regionStats.recompute, {})],
-  [
-    'waterBodies.sweepAllBodySummaries',
-    (t) => t.action(internal.waterBodies.sweepAllBodySummaries, {}),
-  ],
-];
+describe('the tier as stated and checked', () => {
+  test('production and dev, on their own hosts or any other, are what they state', () => {
+    for (const url of [PROD_URL, OTHER_URL, LOOK_ALIKE, '', undefined, 'not a url']) {
+      expect(readTier(env('production', url))).toEqual({ tier: 'production' });
+    }
+    for (const url of [DEV_URL, OTHER_URL, LOOK_ALIKE, '', undefined]) {
+      expect(readTier(env('dev', url))).toEqual({ tier: 'dev' });
+    }
+  });
 
-describe('every run row labels its deployment by the exact check', () => {
+  test('absent, unknown, and contradicted by the host are no tier', () => {
+    expect(readTier(env(undefined, DEV_URL))).toEqual({ tier: null, refused: 'absent' });
+    expect(readTier(env('', PROD_URL))).toEqual({ tier: null, refused: 'absent' });
+    for (const wrong of [
+      'Production',
+      'prod',
+      'PRODUCTION',
+      ' production',
+      'dev ',
+      'staging',
+      '1',
+    ]) {
+      expect(readTier(env(wrong, OTHER_URL))).toEqual({ tier: null, refused: 'unknown' });
+    }
+    expect(readTier(env('production', DEV_URL))).toEqual({ tier: null, refused: 'contradicted' });
+    expect(readTier(env('dev', PROD_URL))).toEqual({ tier: null, refused: 'contradicted' });
+    // A look-alike of a host is not that host, so it contradicts nothing.
+    expect(readTier(env('production', LOOK_ALIKE))).toEqual({ tier: 'production' });
+  });
+
+  test('only an explicit, uncontradicted production is production, whatever the strings', () => {
+    fc.assert(
+      fc.property(
+        fc.option(fc.oneof(fc.string(), fc.constantFrom('production', 'dev')), { nil: undefined }),
+        fc.option(fc.constantFrom(DEV_URL, PROD_URL, OTHER_URL, LOOK_ALIKE, ''), {
+          nil: undefined,
+        }),
+        fc.option(fc.oneof(fc.string(), fc.constant(DEV_WRITES_VALUE)), { nil: undefined }),
+        (tier, url, writes) => {
+          const e = env(tier, url, writes);
+          const prod = isProduction(e);
+          expect(prod).toBe(tier === 'production' && url !== DEV_URL);
+          expect(isDev(e)).toBe(tier === 'dev' && url !== PROD_URL);
+          // Shared data: production, or dev on dev's own host with exactly the temporary value.
+          expect(writesSharedData(e)).toBe(
+            prod || (tier === 'dev' && url === DEV_URL && writes === DEV_WRITES_VALUE),
+          );
+        },
+      ),
+    );
+  });
+
+  test('a refusal is logged once, by name, never with a value; a contradiction as an error', () => {
+    deploymentTier(env('staging-secret-value', OTHER_URL));
+    deploymentTier(env('staging-secret-value', OTHER_URL));
+    deploymentTier(env('production', DEV_URL));
+    deploymentTier(env(undefined, OTHER_URL));
+    expect(warn.mock.calls).toEqual([[TIER_REFUSED_LOG.unknown], [TIER_REFUSED_LOG.absent]]);
+    expect(error.mock.calls).toEqual([[TIER_REFUSED_LOG.contradicted]]);
+    const lines = [...warn.mock.calls, ...error.mock.calls].flat().join(' ');
+    expect(lines).not.toContain('staging-secret-value');
+    expect(lines).not.toContain(DEV_DEPLOYMENT);
+  });
+
+  test('the hosts are exact', () => {
+    expect(isDevHost(DEV_URL)).toBe(true);
+    expect(isProdHost(PROD_URL)).toBe(true);
+    expect(isDevHost(PROD_URL)).toBe(false);
+    for (const url of [LOOK_ALIKE, `http://${DEV_HOST}`, `https://${DEV_HOST}:8443`, '', 'x']) {
+      expect(isDevHost(url)).toBe(false);
+    }
+  });
+});
+
+describe('who writes shared data (the temporary switch until the cutover)', () => {
+  test('production always; the switch is ignored there', () => {
+    expect(sharedDataWriter(env('production', PROD_URL))).toBe('production');
+    expect(sharedDataWriter(env('production', OTHER_URL, 'no'))).toBe('production');
+  });
+
+  test('dev only with exactly until-cutover, on dev’s own host', () => {
+    expect(sharedDataWriter(env('dev', DEV_URL, DEV_WRITES_VALUE))).toBe('devUntilCutover');
+    for (const writes of [undefined, '', 'true', '1', 'yes', 'Until-Cutover', 'until-cutover ']) {
+      expect(sharedDataWriter(env('dev', DEV_URL, writes))).toBe('elsewhere');
+    }
+    // A rehearsal that copied dev's variables is not a second writer.
+    expect(sharedDataWriter(env('dev', OTHER_URL, DEV_WRITES_VALUE))).toBe('elsewhere');
+  });
+
+  test('no tier never writes shared data, the switch or not', () => {
+    for (const tier of [undefined, '', 'prod', 'staging']) {
+      expect(writesSharedData(env(tier, DEV_URL, DEV_WRITES_VALUE))).toBe(false);
+    }
+    expect(writesSharedData(env('production', DEV_URL, DEV_WRITES_VALUE))).toBe(false);
+  });
+});
+
+describe('every run row’s isProd is the server’s tier, never its caller’s', () => {
+  async function runRowIsProd(
+    tier: string | undefined,
+    url: string,
+    run: (t: ReturnType<typeof convexTest>) => Promise<unknown>,
+  ): Promise<boolean> {
+    vi.stubEnv('DEPLOYMENT_TIER', tier);
+    vi.stubEnv('CONVEX_CLOUD_URL', url);
+    const t = convexTest(schema, modules);
+    await run(t);
+    const rows = await t.run((ctx) => ctx.db.query('importRuns').collect());
+    expect(rows).toHaveLength(1);
+    return (rows[0] as { isProd: boolean }).isProd;
+  }
+
+  const CALLERS: [string, (t: ReturnType<typeof convexTest>) => Promise<unknown>][] = [
+    [
+      'standing.runStandingRollover',
+      (t) => t.action(internal.standing.runStandingRollover, { season: 2029 }),
+    ],
+    ['regionStats.recompute', (t) => t.action(internal.regionStats.recompute, {})],
+    [
+      'waterBodies.sweepAllBodySummaries',
+      (t) => t.action(internal.waterBodies.sweepAllBodySummaries, {}),
+    ],
+    // A laptop caller from before B07 sends its own reading: accepted, and ignored.
+    [
+      'importRuns.start from an older caller claiming prod',
+      (t) =>
+        t.mutation(internal.importRuns.start, {
+          kind: 'osm_depths',
+          label: 'a laptop load',
+          deployment: 'prod:anything',
+          isProd: true,
+        }),
+    ],
+  ];
+
   for (const [name, run] of CALLERS) {
-    test(`${name}: a look-alike host is prod; dev's own URL is not`, async () => {
-      expect(await runRowIsProd(LOOK_ALIKE, run)).toBe(true);
-      expect(await runRowIsProd(DEV_URL, run)).toBe(false);
+    test(`${name}: production only on an explicit production`, async () => {
+      expect(await runRowIsProd('production', PROD_URL, run)).toBe(true);
+      expect(await runRowIsProd('dev', DEV_URL, run)).toBe(false);
+      expect(await runRowIsProd(undefined, PROD_URL, run)).toBe(false);
+      expect(await runRowIsProd('prod', PROD_URL, run)).toBe(false);
+      expect(await runRowIsProd('production', DEV_URL, run)).toBe(false);
     });
   }
 
-  test('the check itself fails toward prod', () => {
-    expect(isDevDeployment(DEV_URL)).toBe(true);
-    expect(isProdDeployment(DEV_URL)).toBe(false);
-    for (const url of [
-      LOOK_ALIKE,
-      `https://x${DEV_DEPLOYMENT}.convex.cloud`,
-      `https://${DEV_DEPLOYMENT}.convex.cloud.evil.example`,
-      `http://${DEV_DEPLOYMENT}.convex.cloud`,
-      `https://${DEV_DEPLOYMENT}.convex.cloud:8443`,
-      `https://evil.example/${DEV_DEPLOYMENT}.convex.cloud`,
-      '',
-      'not a url',
-    ]) {
-      expect(isProdDeployment(url)).toBe(true);
-    }
+  test('a caller that sends no isProd is stamped all the same', async () => {
+    vi.stubEnv('DEPLOYMENT_TIER', 'production');
+    const t = convexTest(schema, modules);
+    const id = await t.mutation(internal.importRuns.start, {
+      kind: 'osm_depths',
+      label: 'a new laptop load',
+      deployment: 'prod:anything',
+    });
+    expect((await t.run((ctx) => ctx.db.get(id)))?.isProd).toBe(true);
+  });
+});
+
+describe('the tier the web app reads (B07-3 draws its banner from it)', () => {
+  test('anyone may ask, signed in or not; it answers the tier and who writes shared data', async () => {
+    const t = convexTest(schema, modules);
+    vi.stubEnv('DEPLOYMENT_TIER', 'production');
+    vi.stubEnv('CONVEX_CLOUD_URL', PROD_URL);
+    expect(await t.query(api.deployment.current, {})).toEqual({
+      tier: 'production',
+      writesSharedData: true,
+    });
+    vi.stubEnv('DEPLOYMENT_TIER', 'dev');
+    vi.stubEnv('CONVEX_CLOUD_URL', DEV_URL);
+    vi.stubEnv('DEV_WRITES_SHARED_DATA', DEV_WRITES_VALUE);
+    expect(await t.query(api.deployment.current, {})).toEqual({
+      tier: 'dev',
+      writesSharedData: true,
+    });
+    vi.stubEnv('DEV_WRITES_SHARED_DATA', '');
+    expect(await t.query(api.deployment.current, {})).toEqual({
+      tier: 'dev',
+      writesSharedData: false,
+    });
+    vi.stubEnv('DEPLOYMENT_TIER', 'production');
+    expect(await t.query(api.deployment.current, {})).toEqual({
+      tier: null,
+      writesSharedData: false,
+    });
   });
 });

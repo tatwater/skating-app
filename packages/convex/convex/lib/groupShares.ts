@@ -55,7 +55,7 @@ import type { LineString, MultiPolygon, Polygon } from 'geojson';
 import { internal } from '../_generated/api';
 import type { Doc, Id } from '../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../_generated/server';
-import { isDevDeployment } from './deployment';
+import { isProduction } from './deployment';
 import { type BodyInfo, bodyInfoFor } from './feedCards';
 import { allGroups, groupMemberAddress } from './groupMail';
 import { OPEN_FLAG_STATUSES } from './openFlags';
@@ -140,14 +140,18 @@ async function statesOf(
   return states;
 }
 
-/** The groups lakes go to, and the states they cover, on this deployment (core's `shareGroupsFor`). */
+/**
+ * The groups lakes go to, and the states they cover, on this deployment (core's `shareGroupsFor`):
+ * real groups only on an explicit `production`; every other deployment, one with no tier included,
+ * shares to test groups only and never to a real group (B07 §2.3).
+ */
 export async function groupsForLakes(
   ctx: QueryCtx,
   waterBodyIds: readonly Id<'waterBodies'>[],
   cache: Map<string, BodyInfo> = new Map(),
 ): Promise<{ groups: Doc<'skatingGroups'>[]; states: string[] }> {
   const lakeStates = await statesOf(ctx, waterBodyIds, cache);
-  const groups = shareGroupsFor(await allGroups(ctx), lakeStates, isDevDeployment());
+  const groups = shareGroupsFor(await allGroups(ctx), lakeStates, !isProduction());
   return { groups, states: shareStates(groups, lakeStates) };
 }
 

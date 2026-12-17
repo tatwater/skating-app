@@ -21,7 +21,7 @@
 import { ConvexError } from 'convex/values';
 import type { Id } from '../_generated/dataModel';
 import type { QueryCtx } from '../_generated/server';
-import { isDevDeployment } from './deployment';
+import { isDev } from './deployment';
 
 /** The prefix of every fake person's `clerkUserId`. Clerk's own ids start `user_`. */
 export const SEED_CLERK_PREFIX = 'seed_inbox_';
@@ -103,15 +103,15 @@ export function seedPerson(key: SeedPersonKey): SeedPerson {
   return person;
 }
 
-/** Which deployment this is: the one exact check, shared with the run rows (`lib/deployment`). */
-export { DEV_DEPLOYMENT, DEV_HOST, isDevDeployment } from './deployment';
+/** Dev's name and host (`lib/deployment`): the seed's tests and its laptop upload name them. */
+export { DEV_DEPLOYMENT, DEV_HOST } from './deployment';
 
 /** What the seed's functions say on any deployment that isn't dev. */
 export const SEED_DEV_ONLY = 'The inbox seed runs only on the dev deployment.';
 
-/** Refuse, before any read or write, on a deployment that isn't dev. */
+/** Refuse, before any read or write, on any deployment but an explicit `dev` (B07 §2.3). */
 export function assertSeedDeployment(): void {
-  if (!isDevDeployment()) throw new ConvexError(SEED_DEV_ONLY);
+  if (!isDev()) throw new ConvexError(SEED_DEV_ONLY);
 }
 
 // ── Telling seed from real on a real write path, cheaply ───────────────────────────────────────

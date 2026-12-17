@@ -1,28 +1,68 @@
 /**
- * **Which deployment this is** — dev or not — told by the deployment's own URL (`CONVEX_CLOUD_URL`):
- * an action has no other view of where it runs. `plans/05-accounts-and-credentials.md` registers the
- * two: dev is `agile-bee-397`; prod (`diligent-guanaco-965`) has never been initialized.
+ * **Which deployment this is** (B07 §2.3, D465): each deployment states its tier in
+ * `DEPLOYMENT_TIER`, `production` or `dev`, and every caller reads it here, nowhere else.
+ * `plans/05-accounts-and-credentials.md` § 2a registers the variable; dev is `agile-bee-397`, and
+ * production is `diligent-guanaco-965`.
  *
- * One exact check, read by the dev inbox seed's refusal (`lib/seedPeople`) and by every run row's
- * `isProd` (`standing.ts`, `regionStats.ts`, `waterBodies.ts`), so a look-alike host can never pass as
- * dev (B01-5; it replaced a substring test that a name merely containing dev's would have passed).
+ * **Only an explicit `production` counts as production.** A tier that is absent, misspelled, or
+ * contradicted by the deployment's own host is *no tier* ({@link deploymentTier} answers `null`), and
+ * each reader fails the way §2.3 gives:
+ *
+ * - the email's dev step (`lib/hudMail`): marked dev's unless the tier is `production`;
+ * - group sharing (`lib/groupShares`): test groups only unless the tier is `production`;
+ * - the Inbox seed (`lib/seedPeople`): runs only on an explicit `dev`;
+ * - a run row's `isProd` (`standing.ts`, `regionStats.ts`, `waterBodies.ts`, `importRuns.start`):
+ *   `true` only on `production`;
+ * - the production-only crons and production's R2 bucket and Fly app names
+ *   ({@link writesSharedData}): only where this deployment writes shared data.
+ *
+ * **The host is a contradiction check, never the answer.** `production` stated on dev's own host, or
+ * `dev` stated on production's, is refused loudly: treated as no tier, logged by name, never by value.
+ * Any other host (a rehearsal's throwaway deployment, a local backend) takes the tier it states.
+ *
+ * **Writing shared data** (the weather archive, imagery, the corpus walks: B07 §2.3) is production's,
+ * and dev's until the cutover: production doesn't exist yet and the season is running, so dev keeps
+ * writing while `DEV_WRITES_SHARED_DATA` is exactly `until-cutover` on dev's own deployment. That
+ * variable is unset on dev at the cutover, the moment dev's own bucket and app names are set, before
+ * production's first deploy starts its crons — never two writers. It is read by
+ * {@link writesSharedData} alone; the dev mark, test groups, the Inbox seed and `isProd` read the
+ * tier and ignore it. **Temporary:** this variable and its branch are deleted by the last PR after
+ * the cutover (B07 §14).
  */
+
+/** The tiers a deployment can state. */
+export const DEPLOYMENT_TIERS = ['production', 'dev'] as const;
+export type DeploymentTier = (typeof DEPLOYMENT_TIERS)[number];
+
+/** The variable each deployment states its tier in. */
+export const TIER_VARIABLE = 'DEPLOYMENT_TIER';
+
+/**
+ * The temporary variable that lets dev keep writing shared data until the cutover (B07 §2.3), and
+ * the one value that turns it on: anything else, `true` and `1` included, is off.
+ */
+export const DEV_WRITES_VARIABLE = 'DEV_WRITES_SHARED_DATA';
+export const DEV_WRITES_VALUE = 'until-cutover';
 
 /** The dev deployment's name. */
 export const DEV_DEPLOYMENT = 'agile-bee-397';
+/** The production deployment's name (`05`'s register). */
+export const PROD_DEPLOYMENT = 'diligent-guanaco-965';
 
 /** The dev deployment's own host: the deployment name, exactly, under Convex's cloud domain. */
 export const DEV_HOST = `${DEV_DEPLOYMENT}.convex.cloud`;
+/** The production deployment's own host. */
+export const PROD_HOST = `${PROD_DEPLOYMENT}.convex.cloud`;
+
+/** What a reader is given: the deployment's variables (`process.env` on a deployment). */
+export type DeploymentEnv = Readonly<Record<string, string | undefined>>;
 
 /**
- * Whether this deployment is dev: its URL parses, is `https`, and its host is exactly
- * {@link DEV_HOST} with no port — so a look-alike (`agile-bee-3970.convex.cloud`,
- * `agile-bee-397.evil.example`, the name in a path or a query) is not, and a missing or unparseable
- * value fails closed.
+ * Whether `cloudUrl` is exactly `host`'s: it parses, is `https`, and its host is exactly `host` with
+ * no port — so a look-alike (`agile-bee-3970.convex.cloud`, `agile-bee-397.evil.example`, the name
+ * in a path or a query) is not, and a missing or unparseable value is not.
  */
-export function isDevDeployment(
-  cloudUrl: string | undefined = process.env.CONVEX_CLOUD_URL,
-): boolean {
+function isHost(cloudUrl: string | undefined, host: string): boolean {
   if (!cloudUrl) return false;
   let url: URL;
   try {
@@ -30,9 +70,109 @@ export function isDevDeployment(
   } catch {
     return false;
   }
-  return url.protocol === 'https:' && url.hostname === DEV_HOST && url.port === '';
+  return url.protocol === 'https:' && url.hostname === host && url.port === '';
 }
 
-/** A run row's `isProd`: every deployment that isn't exactly dev (fails toward prod). */
-export const isProdDeployment = (cloudUrl?: string): boolean =>
-  !isDevDeployment(cloudUrl ?? process.env.CONVEX_CLOUD_URL);
+/**
+ * Whether `cloudUrl` is dev's own host ({@link DEV_HOST}), exactly: the contradiction check's half,
+ * and the rule the seed's laptop upload mirrors (`scripts/seed-inbox/src/upload.ts`, held by
+ * `packages/guards`' `uploadHostRule.test.ts`). Never the tier: a deployment's tier is what it states.
+ */
+export function isDevHost(cloudUrl: string | undefined): boolean {
+  return isHost(cloudUrl, DEV_HOST);
+}
+
+/** Whether `cloudUrl` is production's own host ({@link PROD_HOST}), exactly. */
+export function isProdHost(cloudUrl: string | undefined): boolean {
+  return isHost(cloudUrl, PROD_HOST);
+}
+
+/** Why a stated tier was refused: no value, a value that isn't a tier, or one the host contradicts. */
+export type TierRefusal = 'absent' | 'unknown' | 'contradicted';
+
+/**
+ * The tier as stated and checked, or why there is none. Pure: `env` is the deployment's variables
+ * (`CONVEX_CLOUD_URL` is Convex's own, set on every deployment).
+ */
+export function readTier(
+  env: DeploymentEnv,
+): { tier: DeploymentTier } | { tier: null; refused: TierRefusal } {
+  const stated = env[TIER_VARIABLE];
+  if (stated === undefined || stated === '') return { tier: null, refused: 'absent' };
+  if (stated !== 'production' && stated !== 'dev') return { tier: null, refused: 'unknown' };
+  const cloudUrl = env.CONVEX_CLOUD_URL;
+  if (stated === 'production' && isDevHost(cloudUrl))
+    return { tier: null, refused: 'contradicted' };
+  if (stated === 'dev' && isProdHost(cloudUrl)) return { tier: null, refused: 'contradicted' };
+  return { tier: stated };
+}
+
+/** Each refusal's log line: the variable's name and the reason, never its value or the host. */
+export const TIER_REFUSED_LOG: Readonly<Record<TierRefusal, string>> = {
+  absent: `${TIER_VARIABLE} is not set: this deployment is treated as having no tier (mail marked dev's, test groups only, nothing that writes shared data)`,
+  unknown: `${TIER_VARIABLE} is neither "production" nor "dev": this deployment is treated as having no tier`,
+  contradicted: `${TIER_VARIABLE} contradicts this deployment's own host: refused, and treated as no tier`,
+};
+
+/** The refusals this isolate has logged: one line each, not one a read. */
+const logged = new Set<TierRefusal>();
+
+/**
+ * **This deployment's tier**, or `null` for none: absent, unknown or contradicted, logged once an
+ * isolate (a contradiction as an error). Every reader of the deployment's tier calls this.
+ */
+export function deploymentTier(env: DeploymentEnv = process.env): DeploymentTier | null {
+  const read = readTier(env);
+  if (read.tier !== null) return read.tier;
+  if (!logged.has(read.refused)) {
+    logged.add(read.refused);
+    const line = TIER_REFUSED_LOG[read.refused];
+    if (read.refused === 'contradicted') console.error(line);
+    else console.warn(line);
+  }
+  return null;
+}
+
+/** Forget which refusals were logged (for a test). */
+export function resetTierLog(): void {
+  logged.clear();
+}
+
+/** Whether this deployment is production: an explicit, uncontradicted `production` only. */
+export function isProduction(env: DeploymentEnv = process.env): boolean {
+  return deploymentTier(env) === 'production';
+}
+
+/** Whether this deployment is dev: an explicit, uncontradicted `dev` only. */
+export function isDev(env: DeploymentEnv = process.env): boolean {
+  return deploymentTier(env) === 'dev';
+}
+
+/**
+ * **Whether this deployment writes shared data** (B07 §2.3): production always; dev only while
+ * {@link DEV_WRITES_VARIABLE} is exactly {@link DEV_WRITES_VALUE} *and* it runs on dev's own host, so
+ * a rehearsal that copies dev's variables can't become a second writer. Every other deployment, one
+ * with no tier included, doesn't. The production-only crons, and production's R2 bucket and Fly app
+ * names, are allowed exactly where this is `true`.
+ */
+export function writesSharedData(env: DeploymentEnv = process.env): boolean {
+  const tier = deploymentTier(env);
+  if (tier === 'production') return true;
+  return (
+    tier === 'dev' &&
+    env[DEV_WRITES_VARIABLE] === DEV_WRITES_VALUE &&
+    isDevHost(env.CONVEX_CLOUD_URL)
+  );
+}
+
+/**
+ * **Who writes shared data, as this deployment says it** (Machinery's line): `production` (it is
+ * production), `devUntilCutover` (it is dev, by the temporary variable), or `elsewhere` (it doesn't:
+ * production does).
+ */
+export type SharedDataWriter = 'production' | 'devUntilCutover' | 'elsewhere';
+
+export function sharedDataWriter(env: DeploymentEnv = process.env): SharedDataWriter {
+  if (!writesSharedData(env)) return 'elsewhere';
+  return deploymentTier(env) === 'production' ? 'production' : 'devUntilCutover';
+}

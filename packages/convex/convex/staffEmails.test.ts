@@ -442,18 +442,34 @@ describe('the HUD frame and its REF (B08)', () => {
 
   test('on dev: [DEV] on the subject and the dev banner; off dev neither', async () => {
     vi.stubEnv('CONVEX_CLOUD_URL', `https://${DEV_HOST}`);
+    vi.stubEnv('DEPLOYMENT_TIER', 'dev');
     vi.stubEnv('WEB_APP_URL', 'https://dev-app.example.test');
     const t = harness();
     await t.action(internal.operatorAlerts.send, { hud, kind: 'safetyFlag' });
     expect(mailed[0]?.subject).toBe('[DEV] A thing to look at');
     expect(mailed[0]?.text).toContain('▲ DEV ENVIRONMENT · dev-app.example.test');
     expect(mailed[0]?.text).toContain('GLI · DEV · DEV-APP.EXAMPLE.TEST · END OF MESSAGE');
-    // A look-alike host is not dev.
+    // An explicit production (here on a look-alike of dev's host) is not dev.
     mailed.length = 0;
     vi.stubEnv('CONVEX_CLOUD_URL', 'https://agile-bee-3970.convex.cloud');
+    vi.stubEnv('DEPLOYMENT_TIER', 'production');
     await t.action(internal.operatorAlerts.send, { hud, kind: 'safetyFlag' });
     expect(mailed[0]?.subject).toBe('A thing to look at');
     expect(mailed[0]?.text).not.toContain('DEV ENVIRONMENT');
+    // No tier, or one the host contradicts, is marked dev's (B07 §2.3): never unmarked.
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    for (const [tier, url] of [
+      ['', 'https://agile-bee-3970.convex.cloud'],
+      ['prod', 'https://agile-bee-3970.convex.cloud'],
+      ['production', `https://${DEV_HOST}`],
+    ] as const) {
+      mailed.length = 0;
+      vi.stubEnv('DEPLOYMENT_TIER', tier);
+      vi.stubEnv('CONVEX_CLOUD_URL', url);
+      await t.action(internal.operatorAlerts.send, { hud, kind: 'safetyFlag' });
+      expect(mailed[0]?.subject).toBe('[DEV] A thing to look at');
+    }
   });
 
   test('a send with no kind is tagged unrecorded, and still goes', async () => {

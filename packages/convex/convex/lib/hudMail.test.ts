@@ -68,7 +68,10 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-const onDev = () => vi.stubEnv('CONVEX_CLOUD_URL', `https://${DEV_HOST}`);
+const onDev = () => {
+  vi.stubEnv('CONVEX_CLOUD_URL', `https://${DEV_HOST}`);
+  vi.stubEnv('DEPLOYMENT_TIER', 'dev');
+};
 
 describe('devAddress', () => {
   it.each([
@@ -199,6 +202,24 @@ describe('renderForSend', () => {
     expect(out.text).toContain('REF ABCD-1234 · 10 DEC 2026 · 10:00 EST');
     expect(out.text).not.toContain('DEV ENVIRONMENT');
     expect(out.html).toContain('ABCD-1234');
+  });
+
+  it('no tier, an unknown one, or one the host contradicts: marked dev’s, never skipped', () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    for (const [tier, url] of [
+      ['', 'https://diligent-guanaco-965.convex.cloud'],
+      ['prod', 'https://diligent-guanaco-965.convex.cloud'],
+      ['staging', 'https://diligent-guanaco-965.convex.cloud'],
+      ['production', `https://${DEV_HOST}`],
+    ] as const) {
+      vi.stubEnv('DEPLOYMENT_TIER', tier);
+      vi.stubEnv('CONVEX_CLOUD_URL', url);
+      expect([tier, devMail()]).toEqual([tier, true]);
+    }
+    vi.stubEnv('DEPLOYMENT_TIER', 'production');
+    vi.stubEnv('CONVEX_CLOUD_URL', 'https://diligent-guanaco-965.convex.cloud');
+    expect(devMail()).toBe(false);
   });
 
   it('on dev: [DEV] on the subject, the banner naming the web app’s host', async () => {

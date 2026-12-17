@@ -62,7 +62,6 @@ import {
 import { DRY_RUN_NOTE } from './importRuns';
 import { requireCapability } from './lib/auth';
 import { resolveSurvivor } from './lib/bodies';
-import { isProdDeployment } from './lib/deployment';
 import { DOC_MAX, OverBudget, ReadBudget, sizePage } from './lib/readBudget';
 import {
   affords,
@@ -1003,7 +1002,6 @@ export function rolloverStartArgs(season: number, applied: boolean) {
     label: `standing rollover into ${season}${applied ? '' : ' (dry)'}`,
     campaignId: rolloverCampaignId(season, applied),
     deployment: process.env.CONVEX_CLOUD_URL ?? 'unknown',
-    isProd: isProdDeployment(),
     ...(applied ? {} : { notes: [DRY_RUN_NOTE] }),
     // Every active body, every state (D218): the rollover is never partial by design.
     scope: { pass: 'rollover' as const, complete: true },

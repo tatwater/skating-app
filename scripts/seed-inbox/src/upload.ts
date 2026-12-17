@@ -18,7 +18,7 @@ export const THUMB_PX = 16;
 
 /**
  * What an upload address may point at: the dev deployment's own origin, by the server's own rule for
- * "this is dev" (`packages/convex/convex/lib/deployment.ts` `isDevDeployment`): `https:`, exactly
+ * dev's host (`packages/convex/convex/lib/deployment.ts` `isDevHost`): `https:`, exactly
  * `<name>.convex.cloud`, no port — never a look-alike host, a host in a path, plain `http:` or another
  * port. `null` when it may; otherwise why not (no address in the words). The two are held to one table
  * of addresses (`UPLOAD_HOST_CASES`).
@@ -40,7 +40,7 @@ export function uploadRefusal(url: string, deploymentName: string | null): strin
 
 /**
  * The addresses both rules are held to, with whether each is the deployment's own — the server's own
- * cases (`deployment.test.ts`) with an upload path: each must read the same here as `isDevDeployment`
+ * cases (`deployment.test.ts`) with an upload path: each must read the same here as `isDevHost`
  * reads the address's origin there.
  */
 export const UPLOAD_HOST_CASES = (name: string): readonly [string, boolean][] => [

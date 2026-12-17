@@ -585,6 +585,7 @@ function seedPng(key: string, slot: 'full' | 'thumb'): string {
 beforeEach(() => {
   vi.useFakeTimers();
   vi.stubEnv('CONVEX_CLOUD_URL', `https://${DEV_DEPLOYMENT}.convex.cloud`);
+  vi.stubEnv('DEPLOYMENT_TIER', 'dev');
 });
 
 afterEach(() => {
@@ -1848,16 +1849,18 @@ describe('the merge-proof pair never reaches a real body (R10-E)', () => {
   });
 });
 
-describe('the seed refuses any deployment that is not dev', () => {
+describe('the seed refuses any deployment that is not an explicit dev (B07 §2.3)', () => {
   test.each([
-    ['no URL', undefined],
-    ['prod', 'https://diligent-guanaco-965.convex.cloud'],
-    ['a look-alike host', `https://${DEV_DEPLOYMENT}.convex.cloud.evil.example`],
-    ['garbage', 'not a url'],
-  ])('%s', async (_, url) => {
+    ['no tier', '', `https://${DEV_DEPLOYMENT}.convex.cloud`],
+    ['production', 'production', 'https://diligent-guanaco-965.convex.cloud'],
+    ['a misspelled tier', 'Dev', `https://${DEV_DEPLOYMENT}.convex.cloud`],
+    ['dev, contradicted by production’s host', 'dev', 'https://diligent-guanaco-965.convex.cloud'],
+  ])('%s', async (_, tier, url) => {
     const t = harness();
-    if (url === undefined) vi.stubEnv('CONVEX_CLOUD_URL', '');
-    else vi.stubEnv('CONVEX_CLOUD_URL', url);
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    vi.stubEnv('DEPLOYMENT_TIER', tier);
+    vi.stubEnv('CONVEX_CLOUD_URL', url);
     await expect(t.mutation(internal.inboxSeed.ensurePeople, { apply: true })).rejects.toThrow(
       SEED_DEV_ONLY,
     );

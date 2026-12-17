@@ -146,6 +146,7 @@ beforeEach(() => {
   vi.stubEnv('SUPPORT_INBOUND_EMAIL', SUPPORT);
   vi.stubEnv('OPERATOR_ALERT_EMAIL', '');
   vi.stubEnv('CONVEX_CLOUD_URL', 'https://agile-bee-397.convex.cloud');
+  vi.stubEnv('DEPLOYMENT_TIER', 'dev');
   vi.spyOn(console, 'warn').mockImplementation(() => {});
   vi.spyOn(console, 'log').mockImplementation(() => {});
   vi.stubGlobal(
