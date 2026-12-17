@@ -25,6 +25,7 @@
  */
 
 import {
+  CONVEX_ACTION_LIMIT_MS,
   cutUnits,
   emailKeyOf,
   IMAGE_CONTENT_TYPES,
@@ -655,8 +656,11 @@ export function replyBlockedOf(
  * - A late answer from that same claim (`claimedAt` matching) still lands and wins: it knows.
  */
 export const REPLY_WATCH_MS = 5 * 60 * 1000;
-/** Convex's limit on an action's run (10 minutes), and a minute's slack: a claim older is dead. */
-export const SEND_ACTION_LIMIT_MS = 11 * 60 * 1000;
+/**
+ * `support.sendReply`'s longest run — the default runtime's measured 30 minutes (core's
+ * `CONVEX_ACTION_LIMIT_MS`; this was 10) — and a minute's slack: a claim older is dead.
+ */
+export const SEND_ACTION_LIMIT_MS = CONVEX_ACTION_LIMIT_MS + 60 * 1000;
 /** How many times a reply's send is scheduled when none ever claimed it. */
 export const REPLY_SEND_ATTEMPTS = 3;
 

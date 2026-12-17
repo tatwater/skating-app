@@ -23,11 +23,13 @@
  * rest ({@link KEEP_RUN_MS}). The memory is headroom, not a reason to hold five at once. Memory is not
  * raised (`node.defaultMemoryMb` stays unset).
  *
- * **The limits relied on**, as Convex documents them (read 2026-12-14):
+ * **The limits relied on**, as Convex documents them (read 2026-12-14), but one:
  *
  * - docs.convex.dev/production/state/limits — "Node runtime action execution time": **10 minutes**
- *   (the default runtime's is 30), which is `ACTION_LIFETIME_MS`, the window a dead run's file is
- *   searched in; "Node.js runtime: 512 MiB RAM, or 2048 MiB with `node.defaultMemoryMb`"; "Node
+ *   in the docs, but **measured at 25** on dev, 2026-12-17 (Ma27; core's
+ *   `CONVEX_NODE_ACTION_LIMIT_MS`), which is `ACTION_LIFETIME_MS`, the window a dead run's file is
+ *   searched in — taken at the measured, longer value, so no live run's file is ever searched for
+ *   as a dead one's; "Node.js runtime: 512 MiB RAM, or 2048 MiB with `node.defaultMemoryMb`"; "Node
  *   actions only support arguments up to 5MiB" (the run's are a lane, an id and two numbers); a
  *   scheduled function's arguments, 4 MiB (the continuation's are the same few).
  * - docs.convex.dev/functions/runtimes — "Files with the "use node" directive should not contain any
@@ -37,7 +39,8 @@
  *   A self-hosted backend ignores the setting and uses its own.
  *
  * The one time bound that matters is one run's: {@link KEEP_RUN_MS} of claiming plus the last
- * image's `IMAGE_FETCH_WORST_MS` (262 s) and its clean and store, inside the 10 minutes.
+ * image's `IMAGE_FETCH_WORST_MS` (262 s) and its clean and store, inside 10 minutes — well inside
+ * the measured 25.
  *
  * Its name is a scheduled reference: keep it, or a run in flight at a deploy never starts.
  */

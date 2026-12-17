@@ -25,6 +25,7 @@
  */
 
 import {
+  CONVEX_NODE_ACTION_LIMIT_MS,
   canActNow,
   clipPathEnds,
   GROUP_SHARE_WINDOW_MS,
@@ -61,12 +62,16 @@ import { allGroups, groupMemberAddress } from './groupMail';
 import { OPEN_FLAG_STATUSES } from './openFlags';
 import { resolvePhotoUrls } from './photoAccess';
 import { deleteStoredBlob } from './storageBlobs';
-import { REPLY_SEND_ATTEMPTS, REPLY_WATCH_MS, SEND_ACTION_LIMIT_MS } from './supportThread';
+import { REPLY_SEND_ATTEMPTS, REPLY_WATCH_MS } from './supportThread';
 
 /** How long after its send is due a share's watch looks at it (support's reply watch). */
 export const GROUP_SHARE_WATCH_MS = REPLY_WATCH_MS;
-/** How long a claimed send may still answer: longer than an action can run. */
-export const GROUP_SHARE_SEND_LIMIT_MS = SEND_ACTION_LIMIT_MS;
+/**
+ * How long a claimed send may still answer: longer than `groupShareSend.send` can run — a
+ * `"use node"` action, measured to stop at 25 minutes (core's `CONVEX_NODE_ACTION_LIMIT_MS`;
+ * Convex's docs say 10) — and a minute's slack. Its own value, not support's: the runtimes differ.
+ */
+export const GROUP_SHARE_SEND_LIMIT_MS = CONVEX_NODE_ACTION_LIMIT_MS + 60 * 1000;
 /** How many sends the watch schedules for a share no send claimed, before it gives up. */
 export const GROUP_SHARE_SEND_ATTEMPTS = REPLY_SEND_ATTEMPTS;
 /**

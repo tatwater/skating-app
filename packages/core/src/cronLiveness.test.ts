@@ -16,6 +16,8 @@
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import {
+  CONVEX_ACTION_LIMIT_MS,
+  CONVEX_NODE_ACTION_LIMIT_MS,
   CRON_EARLY_TICK_SLACK_MS,
   CRON_KILLED_AFTER_MS,
   CRON_SPARSE_QUIET_FLOOR_MS,
@@ -126,6 +128,11 @@ describe('cronLiveness, by hand', () => {
     expect(
       cronLiveness({ lastTickAt: NOW - 13 * HOUR, lastOutcome: 'failed' }, POLL, NOW).state,
     ).toBe('late');
+  });
+
+  it('holds the limits measured on dev (Ma27, 2026-12-17), not the docs’ 10 minutes', () => {
+    expect(CONVEX_ACTION_LIMIT_MS).toBe(30 * MINUTE);
+    expect(CONVEX_NODE_ACTION_LIMIT_MS).toBe(25 * MINUTE);
   });
 
   it('running inside the action limit and its minute of slack, killed past it', () => {

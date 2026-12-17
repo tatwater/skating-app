@@ -3277,7 +3277,12 @@ describe('a run that would outlive its action hands on; an untried image is neve
     );
     await runDue(t, NOW);
     expect(died).toHaveLength(1);
+    // A watch round inside the dead run's lifetime looks again a round later: the first round past
+    // it reconciles the claim and runs again.
+    const deadBy = Math.ceil(ACTION_LIFETIME_MS / IMAGE_WATCH_MS) * IMAGE_WATCH_MS;
     await runDue(t, NOW + IMAGE_WATCH_MS);
+    expect(died).toHaveLength(1);
+    await runDue(t, NOW + deadBy);
     expect(died).toHaveLength(2);
     const rows = await imageRows(t);
     expect(rows.map((r) => [r.state, r.runs])).toEqual([
@@ -3288,7 +3293,7 @@ describe('a run that would outlive its action hands on; an untried image is neve
       ['pending', 0],
     ]);
     // The watch's second round: the fourth back to pending, the fifth never tried — both run again.
-    await runDue(t, NOW + 2 * IMAGE_WATCH_MS);
+    await runDue(t, NOW + 2 * deadBy);
     const after = await imageRows(t);
     expect(after.map((r) => [r.state, r.runs])).toEqual([
       ['kept', 1],
@@ -3298,7 +3303,7 @@ describe('a run that would outlive its action hands on; an untried image is neve
       ['kept', 1],
     ]);
     expect(after.some((r) => r.why === 'notFetched')).toBe(false);
-    await runDue(t, NOW + 4 * IMAGE_WATCH_MS);
+    await runDue(t, NOW + 2 * deadBy + 2 * IMAGE_WATCH_MS);
     expect(await pendingJobs(t, 'emailImages:watch')).toHaveLength(0);
   });
 

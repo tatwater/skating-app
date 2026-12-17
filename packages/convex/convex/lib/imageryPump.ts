@@ -18,7 +18,12 @@ import type { MutationCtx, QueryCtx } from '../_generated/server';
 
 export type JobKey = 'pump' | 'index';
 
-/** Longer than Convex's 10-minute action limit: a lease can only lapse once its holder is dead. */
+/**
+ * Longer than any pump or index run: each stops itself well inside its lease (`imageryLive`'s
+ * `RUN_DEADLINE_MS`, 6 minutes, for the pump; its reads' `READ_BUDGET_MS`, 4, for the index), so a lease can only lapse once its holder is dead. Not longer
+ * than Convex's action limit, measured at 30 minutes (core's `CONVEX_ACTION_LIMIT_MS`; this comment
+ * once said 10): the run's own deadline is what keeps it inside the lease, not the platform's kill.
+ */
 export const LEASE_MS = 15 * 60_000;
 
 /** How long a failing Fly or archive holds the pump off. */
