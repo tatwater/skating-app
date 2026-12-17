@@ -1,3 +1,4 @@
+import { existsSync } from 'node:fs';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join, relative } from 'node:path';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
@@ -15,7 +16,15 @@ describe('where the commands read and write', () => {
     expect(runFolder({})).toBe(process.cwd());
     await writeFile(join(dir, 'snap.zip'), '');
     expect(await inputPath('snap.zip', 'snapshot', dir)).toBe(join(dir, 'snap.zip'));
+    await mkdir(join(dir, 'out'));
     expect(outputPath('out/seed.zip', dir, '/nowhere')).toBe(join(dir, 'out/seed.zip'));
+  });
+
+  test('an output whose folder doesn’t exist is refused before any work', () => {
+    expect(() => outputPath('missing/seed.zip', dir, '/nowhere')).toThrow(
+      `no folder at ${join(dir, 'missing')} to write ${join(dir, 'missing/seed.zip')} in; make it first`,
+    );
+    expect(() => outputPath('snap.zip/x.zip', dir, '/nowhere')).toThrow('no folder at');
   });
 
   test('a missing input names the path it looked for', async () => {
@@ -39,7 +48,14 @@ describe('where the commands read and write', () => {
         /is inside the repository; write outside it/,
       );
     }
+    // On a case-insensitive disk (macOS's default) the repository reached in other letters is still it.
+    const shouted = root.toUpperCase();
+    if (shouted !== root && existsSync(shouted)) {
+      expect(() => outputPath(join(shouted, 'x.zip'), dir, root)).toThrow(
+        /is inside the repository/,
+      );
+    }
     // Beside the repository is outside it.
-    expect(() => outputPath(`${root}-sibling/x.zip`, dir, root)).not.toThrow();
+    expect(() => outputPath(`${root}-sibling/x.zip`, dir, root)).toThrow('no folder at');
   });
 });

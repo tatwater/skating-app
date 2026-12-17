@@ -1,11 +1,13 @@
 /**
  * The commands (see the README for their order). Each reads files or a deployment and writes a new
- * file; none writes to a deployment, and none overwrites a file that exists.
+ * file, and none overwrites a file that exists; `import` alone writes to a deployment, the one it
+ * names and proves (`convexData.ts`).
  */
 
 import { writeFile } from 'node:fs/promises';
 import { parseArgs } from 'node:util';
 import { runCensus } from './census';
+import { exportDeployment, importDeployment } from './convexData';
 import { inputPath, outputPath } from './paths';
 import { comparePreflight, formatPreflight, readDeployment } from './preflight';
 import { runRefresh } from './refresh';
@@ -30,13 +32,18 @@ const USAGE = `usage: pnpm --filter @skating/deployment-data <command> -- [optio
   seed      --snapshot <dev.zip> --out <seed.zip> --founder <profile id> [--repoint <id,id>]
             [--leave-staff-drawings] [--leave-incomplete-audit] (--target-tables <file> | --target-empty --founder-clerk
             <production subject>)
-  refresh   --url <source url> --target-tables <file> --out <refresh.zip> [--tables <a,b>]
-            [--staff <id,id>]  Key from REFRESH_SOURCE_KEY: production's view-only key.
-            --staff: production staff profile ids whose drawings come to dev; anyone
-            else's drawing stays on production (D464).
+  refresh   --url <source url> --target-tables <file> --out <refresh.zip> --staff <id,id | none>
+            [--tables <a,b>]  Key from REFRESH_SOURCE_KEY: production's view-only key.
+            --staff: production staff profile ids whose drawings come to dev, or none;
+            anyone else's drawing stays on production (D464).
   verify    --expected <a.zip> --actual <b.zip> [--tables <a,b> | --seed-set | --refresh-set]
   preflight --tier <production|dev> --deployment <name> [--launch]
             The deployment by its own name (like happy-animal-123); prints which one answered.
+  export-data --tier <production|dev> --deployment <name> --out <file.zip>
+            convex export, without file storage, from the deployment named and proven.
+  import-data --tier <production|dev> --deployment <name> --file <file.zip>
+            convex import into the deployment named and proven: onto production a seed, into
+            empty tables only; onto dev a refresh's ZIP, replacing the tables it lists.
 `;
 
 function list(value: string | undefined): string[] {
@@ -61,6 +68,31 @@ function need(values: Record<string, unknown>, name: string): string {
   const v = values[name];
   if (typeof v !== 'string' || v === '') throw new Stop(`--${name} is required\n${USAGE}`);
   return v;
+}
+
+/** `--tier`, and never `--prod`: the deployment is named, so the run can prove which one answered. */
+function tierOf(values: Record<string, unknown>): Tier {
+  const tier = need(values, 'tier');
+  if (tier !== 'production' && tier !== 'dev') throw new Stop('--tier is production or dev');
+  if (values.prod === true) {
+    throw new Stop(
+      '--prod is refused: name the deployment (--deployment <name>), so the run can prove which one answered',
+    );
+  }
+  return tier;
+}
+
+/** `--staff`: required, as ids or `none`, so leaving it out never means "nobody" by accident. */
+function staffOf(value: unknown): string[] {
+  if (typeof value !== 'string' || value === '') {
+    throw new Stop(
+      "--staff is required: production's staff profile ids whose drawings come to dev, or --staff none to keep every drawing on production",
+    );
+  }
+  if (value.trim() === 'none') return [];
+  const ids = list(value);
+  if (ids.includes('none')) throw new Stop('--staff takes ids or none, not both');
+  return ids;
 }
 
 function sourceFromEnv(url: string): Source {
@@ -114,6 +146,7 @@ const OPTIONS = {
   prod: { type: 'boolean' },
   deployment: { type: 'string' },
   launch: { type: 'boolean' },
+  file: { type: 'string' },
 } as const;
 
 export async function main(
@@ -182,7 +215,7 @@ export async function main(
         await inputPath(need(values, 'target-tables'), 'table list'),
       );
       const only = distinct(values.tables, 'tables');
-      const staff = list(values.staff);
+      const staff = staffOf(values.staff);
       const report = await withZip(outputPath(need(values, 'out')), (out) =>
         runRefresh(source, numbers, out, { ...(only ? { only } : {}), staff }),
       );
@@ -207,26 +240,32 @@ export async function main(
       for (const line of lines) print(line);
       return ok ? 0 : 1;
     }
+    case 'export-data': {
+      const tier = tierOf(values);
+      const out = outputPath(need(values, 'out'));
+      const done = await exportDeployment(need(values, 'deployment'), tier, out);
+      print(`exported ${done.type} deployment ${done.name}: ${done.bytes} bytes to ${out}`);
+      return 0;
+    }
+    case 'import-data': {
+      const tier = tierOf(values);
+      const file = await inputPath(need(values, 'file'), 'file to import');
+      const done = await importDeployment(need(values, 'deployment'), tier, file);
+      print(
+        `imported into ${done.type} deployment ${done.name}: ${done.added ?? 'an unreported number of'} documents added`,
+      );
+      return 0;
+    }
     case 'preflight': {
-      const tier = need(values, 'tier');
-      if (tier !== 'production' && tier !== 'dev') throw new Stop('--tier is production or dev');
-      if (values.prod === true) {
-        throw new Stop(
-          '--prod is refused: name the deployment (--deployment <name>), so the check can confirm which one answered',
-        );
-      }
+      const tier = tierOf(values);
       if (values.launch === true && tier !== 'production') {
         throw new Stop('--launch is production’s last check before launch');
       }
-      const checked = await readDeployment(need(values, 'deployment'), tier as Tier);
+      const checked = await readDeployment(need(values, 'deployment'), tier);
       print(`checked ${checked.type} deployment ${checked.name}`);
-      const { lines, ok } = formatPreflight(
-        comparePreflight(checked.names, tier as Tier),
-        tier as Tier,
-        {
-          launch: values.launch === true,
-        },
-      );
+      const { lines, ok } = formatPreflight(comparePreflight(checked.names, tier), tier, {
+        launch: values.launch === true,
+      });
       for (const line of lines) print(line);
       return ok ? 0 : 1;
     }

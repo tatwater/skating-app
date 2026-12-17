@@ -631,7 +631,7 @@ describe('people’s drawings on the refresh (D464)', () => {
     expect(error.message).not.toContain(B3);
   });
 
-  test('without --staff every drawing stays on production', async () => {
+  test('with --staff none every drawing stays on production', async () => {
     const { source } = fakeSource(production());
     const { outPath, report } = await refresh(source, ALL);
     expect(await ids(outPath, 'waterBodies')).toEqual([B1]);
@@ -660,13 +660,17 @@ describe('people’s drawings on the refresh (D464)', () => {
     expect(counts.report.libraryCountsAdjusted).toBeGreaterThan(0);
   });
 
-  test('--staff takes profile ids', async () => {
+  test('--staff takes profile ids, checked against the profiles table', async () => {
     const { source, calls } = fakeSource(production());
-    for (const staff of [['jane'], [ST, idOf('waterBodies', 1)]]) {
+    for (const staff of [['jane'], [ST, idOf('waterBodies', 1)], [idOf('waterBodies', 1)]]) {
       await expect(refresh(source, ALL, TARGET, staff)).rejects.toThrow(
-        '--staff takes production profile ids, comma-separated',
+        '--staff takes production profile ids, comma-separated (or none): each must be an id from the profiles table',
       );
     }
+    const noProfiles = new Map([...TARGET].filter(([t]) => t !== 'profiles'));
+    await expect(refresh(source, ALL, noProfiles, [ST])).rejects.toThrow(
+      'the target’s table list has no profiles',
+    );
     expect(calls).toHaveLength(0);
   });
 });

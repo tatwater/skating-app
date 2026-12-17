@@ -231,12 +231,12 @@ describe('names from the CLI, and nothing else', () => {
   test('stops unless the deployment that answered is the one named, of the tier’s type', async () => {
     const wrongName = fakeCli('prod', 'other-animal-9');
     await expect(readDeployment('happy-animal-123', 'production', wrongName.run)).rejects.toThrow(
-      'asked for happy-animal-123, but other-animal-9 answered; nothing was checked',
+      'asked for happy-animal-123, but other-animal-9 answered; nothing was done',
     );
     expect(wrongName.seen).toHaveLength(1);
     const wrongType = fakeCli('dev', 'happy-animal-123');
     await expect(readDeployment('happy-animal-123', 'production', wrongType.run)).rejects.toThrow(
-      'happy-animal-123 is a dev deployment, not production; nothing was checked',
+      'happy-animal-123 is a dev deployment, not production; nothing was done',
     );
     await expect(
       readDeployment('happy-animal-123', 'dev', fakeCli('prod', 'happy-animal-123').run),

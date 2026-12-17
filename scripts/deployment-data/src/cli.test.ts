@@ -1,3 +1,4 @@
+import { existsSync } from 'node:fs';
 import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
@@ -158,6 +159,50 @@ describe('the commands', () => {
         run('preflight', '--tier', 'production', '--deployment', deployment),
       ).rejects.toThrow('name the deployment by its own name');
     }
+    // export-data and import-data take the tier and a deployment's own name, like the preflight.
+    for (const command of ['export-data', 'import-data']) {
+      await expect(run(command, '--tier', 'production', '--prod')).rejects.toThrow(
+        '--prod is refused',
+      );
+      await expect(run(command, '--tier', 'staging')).rejects.toThrow('production or dev');
+    }
+    await expect(
+      run(
+        'export-data',
+        '--tier',
+        'dev',
+        '--deployment',
+        'dev',
+        '--out',
+        join(dir, 'export-name.zip'),
+      ),
+    ).rejects.toThrow('name the deployment by its own name');
+    await expect(
+      run('import-data', '--tier', 'dev', '--deployment', 'x-y-1', '--file', join(dir, 'no.zip')),
+    ).rejects.toThrow(`no file to import at ${join(dir, 'no.zip')}`);
+    // The refresh's --staff is required: ids, or none.
+    const refresh = (...staff: string[]) =>
+      run(
+        'refresh',
+        '--url',
+        'https://x.convex.cloud',
+        '--target-tables',
+        join(dir, 't.json'),
+        '--out',
+        join(dir, 'r.zip'),
+        ...staff,
+      );
+    const saved = process.env.REFRESH_SOURCE_KEY;
+    process.env.REFRESH_SOURCE_KEY = 'not-a-key';
+    try {
+      await expect(refresh()).rejects.toThrow(
+        "--staff is required: production's staff profile ids whose drawings come to dev, or --staff none",
+      );
+      await expect(refresh('--staff', `${F},none`)).rejects.toThrow('ids or none, not both');
+    } finally {
+      if (saved === undefined) delete process.env.REFRESH_SOURCE_KEY;
+      else process.env.REFRESH_SOURCE_KEY = saved;
+    }
     await expect(run('seed', '--bogus')).rejects.toThrow();
     const help = await run();
     expect(help.code).toBe(0);
@@ -219,6 +264,33 @@ describe('the commands', () => {
     await expect(
       run('verify', '--expected', snap, '--actual', join(dir, 'nope.zip')),
     ).rejects.toThrow(`no export at ${join(dir, 'nope.zip')}`);
+  });
+
+  test('a relative path is taken from INIT_CWD, the folder the command was run from', async () => {
+    const saved = process.env.INIT_CWD;
+    process.env.INIT_CWD = dir;
+    try {
+      await writeSnapshot(join(dir, 'rel.zip'), {
+        rows: { profiles: [row('profiles', 1, { role: 'admin', clerkUserId: 'u' })] },
+      });
+      const seeded = await run(
+        'seed',
+        '--snapshot',
+        'rel.zip',
+        '--out',
+        'rel-seed.zip',
+        '--founder',
+        F,
+        '--founder-clerk',
+        'user_prod',
+        '--target-empty',
+      );
+      expect(seeded.code).toBe(0);
+      expect(existsSync(join(dir, 'rel-seed.zip'))).toBe(true);
+    } finally {
+      if (saved === undefined) delete process.env.INIT_CWD;
+      else process.env.INIT_CWD = saved;
+    }
   });
 
   test('a command that reads a deployment wants its key from the environment', async () => {

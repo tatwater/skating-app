@@ -126,10 +126,10 @@ export const DEPLOYMENT_NAME = /^[a-z]+-[a-z]+-[0-9]+$/;
 /** The name the preflight reads, so the CLI prints which deployment answered. Never set. */
 export const PROBE = 'DEPLOYMENT_DATA_PREFLIGHT_PROBE';
 
-/** `env get`'s answer for an unset name, without colour: `… not found (on <type> deployment <name>)`. */
+/** `env get`'s answer for an unset name, without color: `… not found (on <type> deployment <name>)`. */
 const ANSWERED = /not found \(on ([a-z]+) deployment ([a-z0-9-]+)\)/;
 
-/** Colour codes the CLI prints around the type and name. */
+/** Color codes the CLI prints around the type and name. */
 const ANSI = new RegExp(`${String.fromCharCode(27)}\\[[0-9;]*m`, 'g');
 
 /** What a deployment tier is called in the CLI's own words. */
@@ -140,7 +140,7 @@ export type CliRunner = (
   cwd: string,
 ) => Promise<{ code: number; stdout: string; stderr: string }>;
 
-function failure(what: string, code: number, stderr: string): Stop {
+export function failure(what: string, code: number, stderr: string): Stop {
   const said = stderr
     .replace(ANSI, '')
     .split('\n')
@@ -152,63 +152,81 @@ function failure(what: string, code: number, stderr: string): Stop {
 }
 
 /** Stops if the CLI said it chose its deployment some other way than the name it was given. */
-function refuseIgnored(stderr: string): void {
+export function refuseIgnored(stderr: string): void {
   if (/Ignoring `--/.test(stderr.replace(ANSI, ''))) {
     throw new Stop(
-      'the CLI ignored the deployment named and chose one from its environment; nothing was checked',
+      'the CLI ignored the deployment named and chose one from its environment; nothing was done',
     );
   }
 }
 
 /**
- * The names set on the deployment called `deployment`, and which deployment answered, as the CLI
- * itself says. The CLI runs from an empty folder (no env file to choose a deployment) with no
- * deployment-choosing variable; it is asked first for {@link PROBE}, whose "not found" line names
- * the deployment it reached and its type, which must be the one named and the tier's.
+ * Runs `body` in an empty temporary folder holding only a `package.json` naming convex: no env file
+ * there can choose a deployment for the CLI. The folder goes afterwards, whatever happened.
  */
-export async function readDeployment(
+export async function inCliFolder<T>(body: (dir: string) => Promise<T>): Promise<T> {
+  const dir = await mkdtemp(join(tmpdir(), 'deployment-data-cli-'));
+  try {
+    const { version } = convexCli();
+    await writeFile(
+      join(dir, 'package.json'),
+      `${JSON.stringify({ private: true, dependencies: { convex: version } })}\n`,
+    );
+    return await body(dir);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+}
+
+/**
+ * Proves which deployment the CLI reaches as `--deployment <deployment>`, before anything else is
+ * asked of it: it is asked for {@link PROBE}, whose "not found" line names the deployment that
+ * answered and its type, which must be the one named and the tier's. Run in {@link inCliFolder}.
+ */
+export async function proveDeployment(
   deployment: string,
   tier: Tier,
+  dir: string,
   run: CliRunner = runCli,
-): Promise<{ names: string[]; type: string; name: string }> {
+): Promise<{ type: string; name: string }> {
   if (!DEPLOYMENT_NAME.test(deployment)) {
     throw new Stop(
       'name the deployment by its own name (as the dashboard shows it, like happy-animal-123): --prod, prod, dev, local and team:project references are refused',
     );
   }
-  const dir = await mkdtemp(join(tmpdir(), 'deployment-data-cli-'));
-  try {
-    const { version } = convexCli();
-    // Only what the CLI needs to run (a package.json naming convex), and no env file.
-    await writeFile(
-      join(dir, 'package.json'),
-      `${JSON.stringify({ private: true, dependencies: { convex: version } })}\n`,
-    );
-    const target = ['--deployment', deployment];
-    const probe = await run(['env', 'get', PROBE, ...target], dir);
-    refuseIgnored(probe.stderr);
-    if (probe.code !== 0) throw failure('convex env get', probe.code, probe.stderr);
-    if (probe.stdout.trim() !== '') {
-      throw new Stop(`${PROBE} is set on the deployment; unset it (nothing of it is shown)`);
-    }
-    const answered = ANSWERED.exec(probe.stderr.replace(ANSI, ''));
-    if (!answered) {
-      throw new Stop('the CLI didn’t say which deployment answered; nothing was checked');
-    }
-    const [, type, name] = answered as unknown as [string, string, string];
-    if (name !== deployment) {
-      throw new Stop(`asked for ${deployment}, but ${name} answered; nothing was checked`);
-    }
-    if (type !== CLI_TYPE[tier]) {
-      throw new Stop(`${name} is a ${type} deployment, not ${tier}; nothing was checked`);
-    }
-    const listed = await run(['env', 'list', '--names-only', ...target], dir);
+  const probe = await run(['env', 'get', PROBE, '--deployment', deployment], dir);
+  refuseIgnored(probe.stderr);
+  if (probe.code !== 0) throw failure('convex env get', probe.code, probe.stderr);
+  if (probe.stdout.trim() !== '') {
+    throw new Stop(`${PROBE} is set on the deployment; unset it (nothing of it is shown)`);
+  }
+  const answered = ANSWERED.exec(probe.stderr.replace(ANSI, ''));
+  if (!answered) {
+    throw new Stop('the CLI didn’t say which deployment answered; nothing was done');
+  }
+  const [, type, name] = answered as unknown as [string, string, string];
+  if (name !== deployment) {
+    throw new Stop(`asked for ${deployment}, but ${name} answered; nothing was done`);
+  }
+  if (type !== CLI_TYPE[tier]) {
+    throw new Stop(`${name} is a ${type} deployment, not ${tier}; nothing was done`);
+  }
+  return { type, name };
+}
+
+/** The names set on the deployment called `deployment`, once it is proven the one that answers. */
+export function readDeployment(
+  deployment: string,
+  tier: Tier,
+  run: CliRunner = runCli,
+): Promise<{ names: string[]; type: string; name: string }> {
+  return inCliFolder(async (dir) => {
+    const proven = await proveDeployment(deployment, tier, dir, run);
+    const listed = await run(['env', 'list', '--names-only', '--deployment', deployment], dir);
     refuseIgnored(listed.stderr);
     if (listed.code !== 0) throw failure('convex env list', listed.code, listed.stderr);
-    return { names: parseNames(listed.stdout), type, name };
-  } finally {
-    await rm(dir, { recursive: true, force: true });
-  }
+    return { names: parseNames(listed.stdout), ...proven };
+  });
 }
 
 /**

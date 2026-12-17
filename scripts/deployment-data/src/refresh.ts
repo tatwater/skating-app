@@ -86,7 +86,10 @@ export interface RefreshReport {
 export interface RefreshOptions {
   /** A subset of the refresh set; all of it when absent. */
   only?: readonly string[];
-  /** Production staff profile ids whose drawings carry (the founder's and each moderator's). */
+  /**
+   * Production staff profile ids whose drawings carry (the founder's and each moderator's); none
+   * keeps every drawing on production. The command requires it, as ids or `none`.
+   */
   staff?: readonly string[];
   progress?: (table: string, count: RefreshCount) => void;
 }
@@ -315,9 +318,16 @@ export async function runRefresh(
     if (!target.has(t)) throw new Stop(`the target has no ${t}; deploy it first`);
   }
   const staff = options.staff ?? [];
-  const staffNumbers = new Set(staff.map((id) => tableNumberOf(id)));
-  if (staffNumbers.has(null) || staffNumbers.size > 1) {
-    throw new Stop('--staff takes production profile ids, comma-separated');
+  // Production's profiles carry the number the seed gave them, which is dev's: the seed's import
+  // created every table under dev's numbers (README, "What the files look like").
+  const profiles = target.get('profiles');
+  if (staff.length > 0 && profiles === undefined) {
+    throw new Stop('the target’s table list has no profiles, so --staff can’t be checked');
+  }
+  if (staff.some((id) => tableNumberOf(id) !== profiles)) {
+    throw new Stop(
+      '--staff takes production profile ids, comma-separated (or none): each must be an id from the profiles table',
+    );
   }
   const asked = new Set(names);
   const order = readOrder(names, 'refresh');
