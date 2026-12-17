@@ -268,9 +268,7 @@ function stateSub(view: ImageryPageView, timeZone?: string): string {
       const parts: string[] = [];
       if (view.startedAt !== null) {
         const day = shortDayWords(view.startedAt, timeZone);
-        parts.push(
-          view.startedBy === null ? W.startedOn(day) : W.startedBy(view.startedBy.name, day),
-        );
+        parts.push(W.startedWords(view.startedBy, day));
       }
       if (view.image !== null)
         parts.push(W.cutterPinned(shortDayWords(view.image.seenAt, timeZone)));

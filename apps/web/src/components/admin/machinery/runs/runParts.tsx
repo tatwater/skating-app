@@ -81,8 +81,19 @@ export function StateBadge({ badge }: { badge: HeadBadge }) {
   }
 }
 
-/** A person, as the notes stand them on their own line: a circle and their real name. */
-function Who({ person }: { person: MarkedView['by'] }) {
+/**
+ * A person, as the notes stand them on their own line: a circle and their real name. A name that's
+ * gone (a profile this deployment doesn't hold reads as an empty name) is said in words instead, as
+ * the cron and weather pages drop a presser whose name is gone.
+ */
+export function Who({ person }: { person: MarkedView['by'] }) {
+  if (person.name === '') {
+    return (
+      <span data-slot="person-not-here" className="text-fg3">
+        {W.someoneNotHere}
+      </span>
+    );
+  }
   return <PersonLockup size="md" name={person.name} src={person.avatarUrl} />;
 }
 

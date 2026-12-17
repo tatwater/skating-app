@@ -130,6 +130,13 @@ export const STATE_WORDS = {
 } as const;
 export const startedBy = (name: string, day: string) => `Started by ${name} ${day}`;
 export const startedOn = (day: string) => `Started ${day}`;
+/**
+ * The season's start, with who started it when their name is known: *Started 9 Oct* when no one is
+ * named or the name is gone (a profile not on this deployment reads as an empty name), as the cron
+ * and weather pages say a press whose presser is gone.
+ */
+export const startedWords = (by: { name: string } | null, day: string) =>
+  by === null || by.name === '' ? startedOn(day) : startedBy(by.name, day);
 export const cutterPinned = (day: string) => `cutter pinned ${day}`;
 export const PAUSED_SUB = 'No new cuts start until someone resumes it';
 export const ENDED_SUB = 'The watch ended, and imagery stood down with it';
