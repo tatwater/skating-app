@@ -9,7 +9,7 @@ import { type BootZone, bootCookieString, readBootZone } from '../lib/boot';
 import { useConvexSignIn } from '../lib/convexSignIn';
 import { useEntryStore } from '../lib/entryHold';
 import { EntryRouteContext } from '../lib/entryRouteContext';
-import { rememberReturnPath, takeReturnPath } from '../lib/returnPath';
+import { forgetReturnPath, rememberReturnPath, takeReturnPath } from '../lib/returnPath';
 import { useSheetOwnerBinding } from '../lib/sheetOwner';
 import { warmSkater } from '../lib/skaterChunks';
 import { useEntryNow } from '../lib/useEntryNow';
@@ -47,6 +47,20 @@ export function isNotFound(state: { matches: ReadonlyArray<{ _notFound?: boolean
 export { usesOldShell };
 
 /**
+ * The page `owner` was going to (`lib/returnPath`), if it's one a skater through the way in can
+ * open: a path the gate would only send home again (an old `/reack` bookmark) is home, never a loop.
+ */
+function takeAppReturnPath(owner: string | null): string | null {
+  const back = takeReturnPath(owner);
+  if (back === null) return null;
+  const path = back.replace(/[?#].*$/, '');
+  return authZoneTarget('app', path) === null && path !== ENTRY_PATHS.terms ? back : null;
+}
+
+/** The steps of the way in a signed-in skater can be sent to from a page they asked for. */
+const STEP_ROUTES: ReadonlySet<string> = new Set(['account', 'terms', 'questions', 'welcome']);
+
+/**
  * Web counterpart to mobile's `Stack.Protected` gate (D26, D298), driven by the *same* pure
  * `resolveEntryRoute` (shared in `@skating/core`, D7). It resolves where the skater's way in
  * stands from Clerk, the reactive `profiles.current` query, the Ice Watch's opening
@@ -69,22 +83,12 @@ export { usesOldShell };
  * page would be, with no redirect and no boot cookie, so *Try again* that works lands on the page the
  * person asked for and the next load holds as before. The Google Photos callback stays bare.
  */
-/**
- * The remembered page (`lib/returnPath`), if it's one a skater through the way in can open: a path
- * the gate would only send home again (an old `/reack` bookmark) is home, never a loop.
- */
-function takeAppReturnPath(): string | null {
-  const back = takeReturnPath();
-  if (back === null) return null;
-  const path = back.replace(/[?#].*$/, '');
-  return authZoneTarget('app', path) === null && path !== ENTRY_PATHS.terms ? back : null;
-}
-
 export function AuthGate({ children }: { children: ReactNode }) {
   // Read once, at the first render on each side: the server reads the request's cookie and the
   // browser reads `document.cookie`, so the first client render matches the server's exactly.
   const [booted] = useState<BootZone | null>(readBootZone);
-  const { isLoaded, isSignedIn } = useAuth();
+  const { isLoaded, isSignedIn, userId } = useAuth();
+  const owner = isSignedIn ? (userId ?? null) : null;
   // Clerk's "signed in" is not Convex's: a session Convex refuses answers every query as nobody.
   const convex = useConvexSignIn();
   const profile = useQuery(api.profiles.current, isSignedIn ? {} : 'skip');
@@ -145,6 +149,21 @@ export function AuthGate({ children }: { children: ReactNode }) {
   // The push keys off `location` alone (it never pushes twice); the hold also covers the page left.
   const leaving = !bare && drawn !== pathname && zoneTarget(drawn) !== null;
 
+  // Who was signed in when this load last settled. A session that ends (*Sign out* in another tab;
+  // this tab's own buttons forget first, `lib/sheetOwner`) or changes hands forgets the page it was
+  // going to, so it can't reach whoever signs in next (`lib/returnPath`). Declared before the
+  // redirect below so it runs first in the same commit.
+  const session = useRef<{ owner: string | null; everSignedIn: boolean }>({
+    owner: null,
+    everSignedIn: false,
+  });
+  useEffect(() => {
+    if (!isLoaded) return;
+    const was = session.current.owner;
+    if (was !== null && was !== owner) forgetReturnPath();
+    session.current = { owner, everSignedIn: session.current.everSignedIn || owner !== null };
+  }, [isLoaded, owner]);
+
   // The page a visitor comes back to, taken once per trip home: a second run of the same effect
   // (React's development double-run) must send them to the same place, not to the map.
   const returning = useRef<string | null>(null);
@@ -153,18 +172,21 @@ export function AuthGate({ children }: { children: ReactNode }) {
       returning.current = null;
       return;
     }
-    // A signed-out visitor sent to sign in from someone's page (a report a group email linked)
-    // comes back to it once through, rather than to the map (`lib/returnPath`).
-    if (route === 'auth') rememberReturnPath(href || pathname);
+    // Someone sent away from the page they asked for (a report a group email linked) comes back to
+    // it once through, rather than to the map (`lib/returnPath`): a signed-out visitor sent to sign
+    // in, for whoever signs in; a skater sent to a step of the way in, for them alone. Never the
+    // page someone was on when their session ended in this load: that page was theirs.
+    if (route === 'auth' && !session.current.everSignedIn) rememberReturnPath(href || pathname);
+    if (STEP_ROUTES.has(route)) rememberReturnPath(href || pathname, owner);
     let to = target;
     if (route === 'app' && target === '/') {
-      returning.current ??= takeAppReturnPath() ?? '/';
+      returning.current ??= takeAppReturnPath(owner) ?? '/';
       to = returning.current;
     }
     // `history.push` takes a plain path string, sidestepping typed-route friction for a
     // computed redirect target.
     router.history.push(to);
-  }, [target, pathname, href, route, router]);
+  }, [target, pathname, href, route, router, owner]);
 
   // A sign-in that finishes with a full page load (Clerk's cookie refresh in Safari lands on `/`
   // by `window.location`) never passes the redirect above; the page they were going to is taken
@@ -174,9 +196,9 @@ export function AuthGate({ children }: { children: ReactNode }) {
     if (route !== 'app' || arrived.current) return;
     arrived.current = true;
     if (target !== null || pathname !== '/') return;
-    const back = takeAppReturnPath();
+    const back = takeAppReturnPath(owner);
     if (back) router.history.push(back);
-  }, [route, target, pathname, router]);
+  }, [route, target, pathname, router, owner]);
 
   // Remember the zone this session settled in, for the *next* document load's hold. Written on
   // every settled answer, not only the first, so signing out doesn't leave a cookie that would
@@ -190,9 +212,10 @@ export function AuthGate({ children }: { children: ReactNode }) {
 
   if (bare) return <EntryRouteContext value={route}>{children}</EntryRouteContext>;
   // The open pages (the privacy notice, support, deleting an account) read the same for anyone, so
-  // they don't wait for the session: the server renders them whole, and only their header's way in
-  // arrives once Clerk has answered.
-  if (route === 'loading' && !leaving && OPEN_PATHS.has(pathname)) {
+  // nothing about the session draws over them: not the hold while it loads (the server renders them
+  // whole, and only their header's way in arrives once Clerk has answered), and not a refused
+  // sign-in's screen, whose stuck skater is exactly who needs Support and how to leave.
+  if ((route === 'loading' || route === 'signInFailed') && !leaving && OPEN_PATHS.has(pathname)) {
     return <EntryRouteContext value={route}>{children}</EntryRouteContext>;
   }
   if (route === 'loading' || target || leaving) {

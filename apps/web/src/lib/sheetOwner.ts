@@ -7,6 +7,7 @@
 import { useAuth } from '@clerk/tanstack-react-start';
 import { useCallback, useEffect } from 'react';
 import { bindAccountOwner, forgetAccountScoped } from './accountScoped';
+import { forgetReturnPath } from './returnPath';
 import { bindSheetOwner, forgetSheet, getSheet, getSheetAttempt } from './sheetStore';
 import { answerUnsavedAsks, holdsUnsentWork } from './unsavedElsewhere';
 
@@ -31,13 +32,15 @@ export function useSheetOwnerBinding(): void {
 /**
  * Clerk's sign-out, with the sheet — and every in-memory store the person owns (`accountScoped`: a
  * ticket's unsent reply) — forgotten first: someone signing out is leaving this browser, and what they
- * were writing leaves with them. Every *Sign out* button goes through this.
+ * were writing leaves with them, as does a page they were on their way to (`lib/returnPath`). Every
+ * *Sign out* button goes through this.
  */
 export function useSignOut(): () => Promise<void> {
   const { signOut } = useAuth();
   return useCallback(async () => {
     forgetSheet();
     forgetAccountScoped();
+    forgetReturnPath();
     await signOut();
   }, [signOut]);
 }

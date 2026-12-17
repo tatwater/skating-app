@@ -1,7 +1,16 @@
 /**
- * **Where a signed-out visitor was going** (B07 §7.1): a link from a group email to a report, a
- * bookmark to a lake. The gate sends them to sign in; this remembers the page so that, once they're
- * through (sign-in, or the whole way in for a new account), they land on it instead of the map.
+ * **Where someone was going** (B07 §7.1): a link from a group email to a report, a bookmark to a
+ * lake. The gate sends a signed-out visitor to sign in, and a signed-in skater to a step of the way
+ * in (new terms, the season's questions); this remembers the page so that, once they're through,
+ * they land on it instead of the map.
+ *
+ * A page remembered for a signed-in skater is theirs: it's kept with their Clerk user id and given
+ * back to no one else. A page a signed-out visitor was going to goes to whoever signs in from that
+ * tab, which is the point. Either is forgotten when a signed-in person signs out or changes: every
+ * *Sign out* button forgets it (`lib/sheetOwner`'s `useSignOut`), and the gate forgets it when Clerk
+ * reports the session gone, as after a sign-out in another tab (`AuthGate`). So a page never outlives
+ * the session it was remembered in to reach the next person at this browser. (Not `accountScoped`,
+ * whose change of person includes signing in, the very moment the page is wanted.)
  *
  * Kept in `sessionStorage`, so it lives as long as the tab and no longer, and only for half an hour:
  * someone who wandered off and signed in later from the home page shouldn't be thrown back to a page
@@ -41,18 +50,28 @@ function storage(): Storage | null {
   }
 }
 
-/** Remembers `path` (path, search and hash) as where this visitor was going. */
-export function rememberReturnPath(path: string, now: number = Date.now()): void {
+/**
+ * Remembers `path` (path, search and hash) as where this visitor was going: for `owner` (a Clerk user
+ * id) alone, or, `null`, for whoever signs in next.
+ */
+export function rememberReturnPath(
+  path: string,
+  owner: string | null = null,
+  now: number = Date.now(),
+): void {
   if (!isReturnPath(path)) return;
   try {
-    storage()?.setItem(KEY, JSON.stringify({ path, at: now }));
+    storage()?.setItem(KEY, JSON.stringify({ path, at: now, owner }));
   } catch {
     // Full or refused: nothing to remember, nothing broken.
   }
 }
 
-/** The remembered page, once — it's forgotten as it's read — or `null`. */
-export function takeReturnPath(now: number = Date.now()): string | null {
+/**
+ * The remembered page for `owner` (the signed-in Clerk user id), once — it's forgotten as it's read
+ * — or `null`. A page remembered for someone else is forgotten, never given.
+ */
+export function takeReturnPath(owner: string | null, now: number = Date.now()): string | null {
   const store = storage();
   if (!store) return null;
   let raw: string | null = null;
@@ -64,11 +83,23 @@ export function takeReturnPath(now: number = Date.now()): string | null {
   }
   if (raw === null) return null;
   try {
-    const { path, at } = JSON.parse(raw) as { path?: unknown; at?: unknown };
+    const kept = JSON.parse(raw) as { path?: unknown; at?: unknown; owner?: unknown };
+    const { path, at } = kept;
     if (typeof path !== 'string' || typeof at !== 'number') return null;
+    // Anything but a string owner (none, `null`) is a signed-out visitor's page: anyone's.
+    if (typeof kept.owner === 'string' && kept.owner !== owner) return null;
     if (now - at > RETURN_PATH_MAX_AGE_MS || at > now) return null;
     return isReturnPath(path) ? path : null;
   } catch {
     return null;
+  }
+}
+
+/** Forgets the remembered page, whoever it was for. */
+export function forgetReturnPath(): void {
+  try {
+    storage()?.removeItem(KEY);
+  } catch {
+    // Refused storage holds nothing to forget.
   }
 }

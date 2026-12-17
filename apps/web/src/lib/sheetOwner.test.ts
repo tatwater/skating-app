@@ -2,6 +2,7 @@ import { renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { tabsHub } from '@/test/tabsHub';
 import { accountScoped, resetAccountOwnerForTests } from './accountScoped';
+import { rememberReturnPath, takeReturnPath } from './returnPath';
 import { useSheetOwnerBinding, useSignOut } from './sheetOwner';
 import { askOtherTabs, setUnsavedChannelForTests } from './unsavedElsewhere';
 
@@ -111,5 +112,16 @@ describe('useSignOut', () => {
     const { result } = renderHook(() => useSignOut());
     await result.current();
     expect(order).toEqual(['signOut after 1 forgets']);
+  });
+
+  it('forgets the page the person was on their way to before signing out (Settings’ Sign out)', async () => {
+    rememberReturnPath('/report/r1', 'user_a');
+    let kept: string | null = 'unread';
+    auth.signOut.mockImplementation(async () => {
+      kept = takeReturnPath('user_a');
+    });
+    const { result } = renderHook(() => useSignOut());
+    await result.current();
+    expect(kept).toBeNull();
   });
 });

@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
+  forgetReturnPath,
   isReturnPath,
   RETURN_PATH_MAX_AGE_MS,
   rememberReturnPath,
@@ -40,26 +41,26 @@ describe('isReturnPath', () => {
 
 describe('remember and take', () => {
   it('gives the page back once, then forgets it', () => {
-    rememberReturnPath('/report/r1', T);
-    expect(takeReturnPath(T + 1000)).toBe('/report/r1');
-    expect(takeReturnPath(T + 2000)).toBeNull();
+    rememberReturnPath('/report/r1', null, T);
+    expect(takeReturnPath(null, T + 1000)).toBe('/report/r1');
+    expect(takeReturnPath(null, T + 2000)).toBeNull();
   });
 
   it('never remembers a page that isn’t one', () => {
-    rememberReturnPath('//evil.example', T);
-    expect(takeReturnPath(T)).toBeNull();
+    rememberReturnPath('//evil.example', null, T);
+    expect(takeReturnPath(null, T)).toBeNull();
   });
 
   it('forgets a page after half an hour', () => {
-    rememberReturnPath('/report/r1', T);
-    expect(takeReturnPath(T + RETURN_PATH_MAX_AGE_MS + 1)).toBeNull();
-    rememberReturnPath('/report/r1', T);
-    expect(takeReturnPath(T + RETURN_PATH_MAX_AGE_MS)).toBe('/report/r1');
+    rememberReturnPath('/report/r1', null, T);
+    expect(takeReturnPath(null, T + RETURN_PATH_MAX_AGE_MS + 1)).toBeNull();
+    rememberReturnPath('/report/r1', null, T);
+    expect(takeReturnPath(null, T + RETURN_PATH_MAX_AGE_MS)).toBe('/report/r1');
   });
 
   it('refuses a stamp from the future', () => {
-    rememberReturnPath('/report/r1', T + 60_000);
-    expect(takeReturnPath(T)).toBeNull();
+    rememberReturnPath('/report/r1', null, T + 60_000);
+    expect(takeReturnPath(null, T)).toBeNull();
   });
 
   it.each([
@@ -68,19 +69,39 @@ describe('remember and take', () => {
     ['another site written in by hand', JSON.stringify({ path: '//evil.example', at: T })],
   ])('reads %s as nothing', (_, raw) => {
     sessionStorage.setItem('gli-return-to', raw);
-    expect(takeReturnPath(T)).toBeNull();
+    expect(takeReturnPath(null, T)).toBeNull();
   });
 
   it('carries on without storage', () => {
     const spy = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
       throw new Error('QuotaExceededError');
     });
-    expect(() => rememberReturnPath('/report/r1', T)).not.toThrow();
+    expect(() => rememberReturnPath('/report/r1', null, T)).not.toThrow();
     spy.mockRestore();
     const get = vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
       throw new Error('SecurityError');
     });
-    expect(takeReturnPath(T)).toBeNull();
+    expect(takeReturnPath(null, T)).toBeNull();
     get.mockRestore();
+  });
+
+  it('gives a signed-out visitor’s page to whoever signs in', () => {
+    rememberReturnPath('/report/r1', null, T);
+    expect(takeReturnPath('user_b', T)).toBe('/report/r1');
+  });
+
+  it('gives a skater’s page back to them alone, and forgets it when someone else reads', () => {
+    rememberReturnPath('/report/r1', 'user_a', T);
+    expect(takeReturnPath('user_b', T)).toBeNull();
+    expect(takeReturnPath('user_a', T)).toBeNull();
+    rememberReturnPath('/report/r1', 'user_a', T);
+    expect(takeReturnPath('user_a', T)).toBe('/report/r1');
+  });
+
+  it('forgets on request', () => {
+    rememberReturnPath('/report/r1', 'user_a', T);
+    forgetReturnPath();
+    expect(takeReturnPath('user_a', T)).toBeNull();
+    expect(() => forgetReturnPath()).not.toThrow();
   });
 });
