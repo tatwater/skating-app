@@ -1,5 +1,5 @@
 import type { HazardType } from '@skating/core';
-import { zonedInstant } from '@skating/core';
+import { polygonUnion, zonedInstant } from '@skating/core';
 
 import { MASCOMA_POLYGON } from '../../body/frame/mascomaFixtures';
 import type { MergePersonView, MergePinView, MergeShapes, MergeView } from './mergesModel';
@@ -241,10 +241,8 @@ const THIN: [number, number] = [-72.1655, 43.6438];
 const KEPT_THIN = poly(blob(THIN, 56, 36, 18, 11));
 const FOLDED_THIN = poly(blob(offset(THIN, 17, -7), 54, 33, 8, 29));
 /** The kept pin's outline while merged: both drawings as one (a stand-in for their union). */
-const UNION_THIN: GeoJSON.MultiPolygon = {
-  type: 'MultiPolygon',
-  coordinates: [KEPT_THIN.coordinates, FOLDED_THIN.coordinates],
-};
+/** The kept pin's stored footprint while merged: the true union of the two drawings, as the server folds it. */
+const UNION_THIN = polygonUnion([KEPT_THIN, FOLDED_THIN]) as GeoJSON.Polygon | GeoJSON.MultiPolygon;
 
 export const MASCOMA_OUTLINE = MASCOMA_POLYGON as GeoJSON.Polygon | GeoJSON.MultiPolygon;
 
@@ -252,6 +250,12 @@ export const THIN_SHAPES = {
   lakeId: MASCOMA_LAKE.id,
   kept: { drawn: KEPT_THIN, shown: UNION_THIN },
   folded: { drawn: FOLDED_THIN, shown: FOLDED_THIN },
+} as MergeShapes;
+/** The folded pin erased since: the kept pin alone, its own outline (a story draws Mascoma's). */
+export const ERASED_SHAPES = {
+  lakeId: MASCOMA_LAKE.id,
+  kept: { drawn: KEPT_THIN, shown: KEPT_THIN },
+  folded: null,
 } as MergeShapes;
 /** Apart: each pin's own outline again. */
 export const THIN_SHAPES_APART = {
@@ -279,10 +283,7 @@ export const RIDGE_SHAPES = {
   lakeId: MASCOMA_LAKE.id,
   kept: {
     drawn: KEPT_RIDGE,
-    shown: {
-      type: 'MultiPolygon',
-      coordinates: [KEPT_RIDGE.coordinates, FOLDED_RIDGE.coordinates],
-    },
+    shown: polygonUnion([KEPT_RIDGE, FOLDED_RIDGE]) as GeoJSON.Polygon | GeoJSON.MultiPolygon,
   },
   folded: { drawn: FOLDED_RIDGE, shown: FOLDED_RIDGE },
 } as MergeShapes;

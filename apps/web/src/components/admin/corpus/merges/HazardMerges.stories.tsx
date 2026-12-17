@@ -6,6 +6,7 @@ import type { Loadable } from '../../reads/consoleReads';
 import { MergesBoard } from './mergesBoard';
 import {
   DONE_ROWS,
+  ERASED_SHAPES,
   LAST_ROWS,
   MASCOMA_BY_SARAH,
   MASCOMA_DONE,
@@ -42,6 +43,7 @@ type Story = StoryObj<typeof meta>;
 
 function shapesOf(view: MergeView): Loadable<MergeShapes | null> {
   if (view.actionId === MASCOMA_RIDGE.actionId) return RIDGE_SHAPES;
+  if (view.actionId === SUNAPEE_ERASED.actionId) return ERASED_SHAPES;
   if (view.actionId !== MASCOMA_THIN.actionId) return null;
   return view.state.kind === 'unmerged' ? THIN_SHAPES_APART : THIN_SHAPES;
 }
@@ -176,6 +178,13 @@ export const Erased: Story = {
       'Erased after its author withdrew it',
     );
     await expect(unmergeIn(canvasElement)).toBeNull();
+    // The map names it, dimmed, and draws nothing of it.
+    const rows = [...canvasElement.querySelectorAll('[data-slot="map-legend-item"]')];
+    await expect(rows.map((r) => r.textContent)).toEqual([
+      'Kept · Jamie’s pin',
+      'Folded in · erased, not drawn',
+    ]);
+    await expect(rows[1]).toHaveAttribute('data-dim', '');
   },
 };
 

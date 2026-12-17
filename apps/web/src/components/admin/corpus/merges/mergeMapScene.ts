@@ -91,10 +91,15 @@ export function mergeMapScene({
               stroke: { kind: 'outline', style: apart ? 'pin' : 'pinFolded' },
             } satisfies InboxLegendRow,
           ]),
-    {
-      label: apart ? W.legendNowTwo : mode === 'then' ? W.legendThen : W.legendNow,
-      stroke: { kind: 'plate', style: 'hazardArea' },
-    },
+    // With the folded pin erased, the area is the kept pin's own: the board names only the two pins.
+    ...(folded === null
+      ? []
+      : [
+          {
+            label: apart ? W.legendNowTwo : mode === 'then' ? W.legendThen : W.legendNow,
+            stroke: { kind: 'plate', style: 'hazardArea' },
+          } satisfies InboxLegendRow,
+        ]),
   ];
   const lakeBox = lake === null ? null : boxOf(outlineCoords(lake));
   return {

@@ -337,7 +337,6 @@ describe('the map', () => {
     expect(erased?.legend).toEqual([
       { label: 'Kept · Rob’s pin', stroke: { kind: 'outline', style: 'pin' } },
       { label: 'Folded in · erased, not drawn', stroke: { kind: 'none' } },
-      { label: 'On the map now · as one pin', stroke: { kind: 'plate', style: 'hazardArea' } },
     ]);
   });
   it('draws nothing with no drawing to frame', () => {
