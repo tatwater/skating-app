@@ -5,18 +5,21 @@ import { HEAD_MAP_GROW, HEAD_MAP_MIN_SPAN_M } from '../map/headMapScene';
 import { MERGES_WORDS as W } from './mergesWords';
 
 /**
- * **What a hazard merge's map draws** (Co2), pure, over the console map's own vocabulary — no new
- * style, as the Pre-Season Pass's head maps (`passMapScene`):
+ * **What a hazard merge's map draws** (Co2), pure, over the console map's own styles — the two
+ * pins told apart by line, as the boards draw them:
  *
  * - **The lake's shore** as the body, when its read gave it; it is the reach.
- * - **What the map draws now** as a footprint plate: the kept pin's union while merged (*On the map
- *   now · as one pin*), each pin's own once apart (*two pins*); on a past winter, *as it was shown*.
- * - **Each pin's own drawing** over it: the kept pin's in the bright dashed ink (a candidate's), the
- *   folded pin's in the quiet one (a neighbor's) — so the two read apart without a color.
+ * - **What the map draws now** as the hazard red (`hazardArea`): the kept pin's union while merged,
+ *   one area (*On the map now · as one pin*); each pin's own once apart, two (*two pins*); on a past
+ *   winter, *as it was shown*.
+ * - **Each pin's own drawing** over it: while merged, the kept pin's solid in the bright ink
+ *   (`pin`) and the folded pin's dashed in the quiet one (`pinFolded`); once apart, both solid.
+ * - **A pin erased since** is not drawn: its legend row says so, dimmed, with no layer.
  * - **The frame**: both drawings with a fifth of their size round them, never under the head maps'
- *   100 m. A pin erased since is not drawn; its words are the inspector's.
+ *   100 m.
  *
- * Nothing here is about the ice (D3): every outline is what a skater drew, or the merge of two.
+ * Nothing here is about the ice (D3): every outline is what a skater drew, or the merge of two, and
+ * the red is where a hazard pin is drawn — never what the ice is.
  */
 
 type Outline = GeoJSON.Polygon | GeoJSON.MultiPolygon;
@@ -36,7 +39,7 @@ export type MergeMapInput = {
 const outline = (
   id: string,
   geometry: Outline,
-  style: 'body' | 'footprint' | 'candidate' | 'neighbor',
+  style: 'body' | 'hazardArea' | 'pin' | 'pinFolded',
 ): MapItem => ({
   kind: 'outline',
   id,
@@ -64,9 +67,9 @@ export function mergeMapScene({
   const shown = apart ? [kept?.shown ?? null, folded?.shown ?? null] : [kept?.shown ?? keptDrawn];
   const items: MapItem[] = [
     ...(lake === null ? [] : [outline('lake', lake, 'body')]),
-    ...shown.flatMap((g, i) => (g === null ? [] : [outline(`now:${i}`, g, 'footprint')])),
-    ...(keptDrawn === null ? [] : [outline('kept', keptDrawn, 'candidate')]),
-    ...(foldedDrawn === null ? [] : [outline('folded', foldedDrawn, 'neighbor')]),
+    ...shown.flatMap((g, i) => (g === null ? [] : [outline(`now:${i}`, g, 'hazardArea')])),
+    ...(foldedDrawn === null ? [] : [outline('folded', foldedDrawn, apart ? 'pin' : 'pinFolded')]),
+    ...(keptDrawn === null ? [] : [outline('kept', keptDrawn, 'pin')]),
   ];
   const legend: InboxLegendRow[] = [
     ...(keptDrawn === null
@@ -74,20 +77,23 @@ export function mergeMapScene({
       : [
           {
             label: apart ? W.legendOwn(names.kept) : W.legendKept(names.kept),
-            stroke: { kind: 'outline', style: 'candidate' },
+            stroke: { kind: 'outline', style: 'pin' },
           } satisfies InboxLegendRow,
         ]),
-    ...(foldedDrawn === null
-      ? []
-      : [
-          {
-            label: apart ? W.legendOwnAgain(names.folded) : W.legendFolded(names.folded),
-            stroke: { kind: 'outline', style: 'neighbor' },
-          } satisfies InboxLegendRow,
-        ]),
+    ...(folded === null
+      ? // The folded pin erased since: named, never drawn.
+        [{ label: W.legendErased, stroke: { kind: 'none' } } satisfies InboxLegendRow]
+      : foldedDrawn === null
+        ? []
+        : [
+            {
+              label: apart ? W.legendOwnAgain(names.folded) : W.legendFolded(names.folded),
+              stroke: { kind: 'outline', style: apart ? 'pin' : 'pinFolded' },
+            } satisfies InboxLegendRow,
+          ]),
     {
       label: apart ? W.legendNowTwo : mode === 'then' ? W.legendThen : W.legendNow,
-      stroke: { kind: 'outline', style: 'footprint' },
+      stroke: { kind: 'plate', style: 'hazardArea' },
     },
   ];
   const lakeBox = lake === null ? null : boxOf(outlineCoords(lake));

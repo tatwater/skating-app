@@ -81,10 +81,18 @@ interface Captioned {
 
 // ── Output ───────────────────────────────────────────────────────────────────────────────────
 
-/** A legend row: its words and the stroke it names, by the map's own style (never a color). */
+/**
+ * A legend row: its words and the stroke it names, by the map's own style (never a color) — an
+ * outline's line, a line, an outline's fill (`plate`: an area shaded with no line of its own), or
+ * `none`: something the map does not draw (a pin erased since), a dimmed row with no layer.
+ */
 export interface InboxLegendRow {
   label: string;
-  stroke: { kind: 'outline'; style: MapOutlineStyle } | { kind: 'line'; style: MapLineStyle };
+  stroke:
+    | { kind: 'outline'; style: MapOutlineStyle }
+    | { kind: 'line'; style: MapLineStyle }
+    | { kind: 'plate'; style: MapOutlineStyle }
+    | { kind: 'none' };
 }
 
 export interface InboxMapView {

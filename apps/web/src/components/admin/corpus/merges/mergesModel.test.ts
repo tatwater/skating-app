@@ -272,16 +272,17 @@ describe('the map', () => {
       mode: 'merged',
       names,
     });
+    // Told apart by line: the kept pin solid, the folded one dashed, the area as one in red.
     expect(scene?.scene.items.map((i) => [i.id, 'style' in i ? i.style : null])).toEqual([
       ['lake', 'body'],
-      ['now:0', 'footprint'],
-      ['kept', 'candidate'],
-      ['folded', 'neighbor'],
+      ['now:0', 'hazardArea'],
+      ['folded', 'pinFolded'],
+      ['kept', 'pin'],
     ]);
-    expect(scene?.legend.map((l) => l.label)).toEqual([
-      'Kept · Rob’s pin',
-      'Folded in · Pat’s pin',
-      'On the map now · as one pin',
+    expect(scene?.legend).toEqual([
+      { label: 'Kept · Rob’s pin', stroke: { kind: 'outline', style: 'pin' } },
+      { label: 'Folded in · Pat’s pin', stroke: { kind: 'outline', style: 'pinFolded' } },
+      { label: 'On the map now · as one pin', stroke: { kind: 'plate', style: 'hazardArea' } },
     ]);
     // The reach takes in the lake; the frame is the pins'.
     const { frame, reach } = scene as NonNullable<typeof scene>;
@@ -298,23 +299,45 @@ describe('the map', () => {
       mode: 'apart',
       names,
     });
-    expect(apart?.scene.items.filter((i) => i.id.startsWith('now:')).length).toBe(2);
-    expect(apart?.legend.map((l) => l.label)).toEqual([
-      'Rob’s pin · its own outline',
-      'Pat’s pin · its own outline again',
-      'On the map now · two pins',
+    // Both outlines solid, two shaded areas.
+    expect(apart?.scene.items.map((i) => [i.id, 'style' in i ? i.style : null])).toEqual([
+      ['now:0', 'hazardArea'],
+      ['now:1', 'hazardArea'],
+      ['folded', 'pin'],
+      ['kept', 'pin'],
+    ]);
+    expect(apart?.legend).toEqual([
+      { label: 'Rob’s pin · its own outline', stroke: { kind: 'outline', style: 'pin' } },
+      { label: 'Pat’s pin · its own outline again', stroke: { kind: 'outline', style: 'pin' } },
+      { label: 'On the map now · two pins', stroke: { kind: 'plate', style: 'hazardArea' } },
     ]);
     expect(apart?.reach).toBeNull();
     const then = mergeMapScene({
       lake: null,
       kept: THIN_SHAPES.kept,
-      folded: null,
+      folded: THIN_SHAPES.folded,
       mode: 'then',
       names,
     });
     expect(then?.legend.map((l) => l.label)).toEqual([
       'Kept · Rob’s pin',
+      'Folded in · Pat’s pin',
       'As it was shown · one pin',
+    ]);
+  });
+  it('an erased pin: its row dimmed with no layer, nothing of it drawn', () => {
+    const erased = mergeMapScene({
+      lake: null,
+      kept: THIN_SHAPES.kept,
+      folded: null,
+      mode: 'merged',
+      names,
+    });
+    expect(erased?.scene.items.map((i) => i.id)).toEqual(['now:0', 'kept']);
+    expect(erased?.legend).toEqual([
+      { label: 'Kept · Rob’s pin', stroke: { kind: 'outline', style: 'pin' } },
+      { label: 'Folded in · erased, not drawn', stroke: { kind: 'none' } },
+      { label: 'On the map now · as one pin', stroke: { kind: 'plate', style: 'hazardArea' } },
     ]);
   });
   it('draws nothing with no drawing to frame', () => {

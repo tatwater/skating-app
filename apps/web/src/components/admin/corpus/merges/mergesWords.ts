@@ -105,6 +105,7 @@ export const MERGES_WORDS = {
   legendOwn: (name: string) => `${name}’s pin · its own outline`,
   legendOwnAgain: (name: string) => `${name}’s pin · its own outline again`,
   legendNowTwo: 'On the map now · two pins',
+  legendErased: 'Folded in · erased, not drawn',
   /** The bar: Unmerge, then the reason and the confirm. */
   unmerge: 'Unmerge',
   whatUnmerge: 'Open the reason and the confirm: both pins go back on the map, each its own.',
@@ -125,7 +126,6 @@ export const MERGES_WORDS = {
   itemFailed: 'This merge didn’t load.',
   mapFailed: 'The map for this merge didn’t load.',
   countFailed: 'The season’s count didn’t load.',
-  tryAgain: 'Try again',
   missing: 'That merge isn’t on record.',
   /** Accessible names. */
   listLabel: 'Hazard merges',

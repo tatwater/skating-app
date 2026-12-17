@@ -8,12 +8,12 @@ import {
   useRef,
   useState,
 } from 'react';
-
+import { Avatar } from '@/components/kit/avatar';
 import { ListEnd } from '@/components/kit/list-end';
-import { PersonLockup } from '@/components/kit/person-lockup';
 import { RetryNote } from '@/components/kit/retry-note';
 import { SkeletonText } from '@/components/kit/skeleton';
 import { Table, TableCell, TableHead, TableRow } from '@/components/kit/table';
+import { PersonName, personNameClass } from '@/components/PersonName';
 import { KEYS_PASS_THROUGH } from '@/lib/keys';
 import { useLoadAhead } from '@/lib/loadAhead';
 import { cn } from '@/lib/utils';
@@ -317,7 +317,20 @@ function MergeRow({
         <span data-slot="merge-state" className="flex min-w-0 flex-col gap-(--space-0_5)">
           <span>{state.word}</span>
           {state.by !== null ? (
-            <PersonLockup name={state.line} size="sm" />
+            // The lockup's small size, its circle from the full name (the inspector's initials) and
+            // its words the first name the column has room for.
+            <span
+              data-slot="merge-state-by"
+              className="inline-flex min-w-0 items-center gap-(--space-2) text-assist leading-list whitespace-nowrap"
+            >
+              <Avatar
+                name={state.by.name}
+                size="sm"
+                aria-hidden="true"
+                className={cn('self-center', personNameClass)}
+              />
+              <PersonName className="min-w-0 truncate text-fg2">{state.line}</PersonName>
+            </span>
           ) : (
             <span className="truncate text-assist text-fg3">{state.line}</span>
           )}

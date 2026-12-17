@@ -12,6 +12,7 @@ import { MergesTable } from './MergesTable';
 import {
   CRYSTAL_LEAD,
   CURRENT,
+  MASCOMA_BY_SARAH,
   MASCOMA_DONE,
   MASCOMA_OUTLINE,
   MASCOMA_RIDGE,
@@ -80,6 +81,21 @@ describe('the list', () => {
     fireEvent.mouseDown(row);
     fireEvent.click(row);
     expect(onOpen).toHaveBeenCalledWith(MASCOMA_THIN.actionId);
+  });
+
+  it('names who unmerged a row by first name, their circle the inspector’s initials', () => {
+    const { container } = render(
+      <MergesTable
+        list={{ status: 'done', rows: [MASCOMA_BY_SARAH], pages: 1 }}
+        emptyWords="None yet"
+        selectedId={null}
+        onOpen={() => {}}
+        timeZone={ZONE}
+      />,
+    );
+    const by = container.querySelector('[data-slot="merge-state-by"]') as HTMLElement;
+    expect(by).toHaveTextContent(/^SBSarah$/);
+    expect(by.querySelector('[aria-hidden="true"]')).toHaveTextContent('SB');
   });
 
   it('says where it stands: loading, more on its way, empty, failed', () => {

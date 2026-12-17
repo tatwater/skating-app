@@ -1,17 +1,11 @@
 import { api } from '@skating/convex/api';
 import type { Id } from '@skating/convex/dataModel';
-import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
+import { type ReactNode, useEffect, useMemo, useState } from 'react';
 import { useTickingNow } from '../../body/tabs/tabParts';
-import {
-  isFailed,
-  type Loadable,
-  type ReadFailure,
-  read,
-  useConsoleReadSet,
-} from '../../reads/consoleReads';
+import { isFailed, type Loadable, read, useConsoleReadSet } from '../../reads/consoleReads';
 import { joinChain, useJoinedPages } from '../../reads/joinChain';
 import { useChainedPages } from '../../reads/useChainedPages';
-import { sayRefusal } from '../../said';
+import { useFailureToast } from '../../reads/useFailureToast';
 import { useMinuteNow } from '../../shell/presence';
 import { useMachineryReadClock } from '../readClock';
 import { cronRunFacts } from '../runs/diagnosisFacts';
@@ -312,21 +306,7 @@ function joinLines(pages: readonly Loadable<CronRunLogPage>[] | null) {
 }
 
 /**
- * A failed read's toast, once per failure (D268: errors are toasts, never inline), with *Try again*.
- * Keyed by what failed, so a failure that stands doesn't toast again on every render. (Imagery's
- * attempt log reads through it too.)
+ * The shared failed-read toast (`reads/useFailureToast`), re-exported where Machinery's pages have
+ * always imported it from.
  */
-export function useFailureToast(failure: ReadFailure | null, title: string, key: string) {
-  const failing = failure !== null && !failure.pending;
-  // The latest retry, read when pressed: a failure handed back afresh is the same failure.
-  const retry = useRef<() => void>(() => {});
-  retry.current = failure?.retry ?? (() => {});
-  useEffect(() => {
-    if (!failing) return;
-    sayRefusal({
-      id: `cron-read:${key}`,
-      title,
-      action: { label: CRON_WORDS.tryAgain, onAction: () => retry.current() },
-    });
-  }, [failing, key, title]);
-}
+export { useFailureToast };

@@ -242,6 +242,30 @@ describe('legendItem', () => {
       { label: 'The recorded skate · 11 Oct', ink: 'var(--fg2)', width: 1.5, dash: null },
     ]);
   });
+
+  it('names an area by its fill, and a row with no layer dimmed in the faint dotted rule', () => {
+    expect(legendItem({ label: 'Now', stroke: { kind: 'plate', style: 'hazardArea' } })).toEqual({
+      label: 'Now',
+      ink: 'var(--bad-wash)',
+      width: 0,
+      dash: null,
+      fill: 'var(--bad-wash)',
+    });
+    // A plate of a style with no fill is its line.
+    expect(legendItem({ label: 'Pin', stroke: { kind: 'plate', style: 'pin' } })).toEqual({
+      label: 'Pin',
+      ink: 'var(--fg)',
+      width: 1.4,
+      dash: null,
+    });
+    expect(legendItem({ label: 'Gone', stroke: { kind: 'none' } })).toEqual({
+      label: 'Gone',
+      ink: 'var(--fg3)',
+      width: 1.2,
+      dash: [1.5, 2.4],
+      dim: true,
+    });
+  });
 });
 
 describe('the live embed', () => {

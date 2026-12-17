@@ -4,6 +4,7 @@ import {
   seasonOf,
   seasonStartMs,
 } from '@skating/core';
+import type { ConvexError } from 'convex/values';
 import { convexTest } from 'convex-test';
 import { describe, expect, test } from 'vitest';
 import { api } from './_generated/api';
@@ -447,6 +448,10 @@ describe('Unmerge from the list, and its Undo', () => {
     const lone = await alex.as.mutation(api.hazards.create, createArgs(lake));
     await expect(
       mod.as.mutation(api.hazards.unmerge, { hazardId: lone, reason: 'x' }),
-    ).rejects.toThrow(new RegExp(`^.*${UNMERGE_APART}$`));
+    ).rejects.toSatisfy(
+      (e: unknown) =>
+        (e as ConvexError<{ code: string; message: string }>).data.code === 'overtaken' &&
+        (e as ConvexError<{ code: string; message: string }>).data.message === UNMERGE_APART,
+    );
   });
 });

@@ -1,6 +1,6 @@
 import type { LayerSpecification } from 'maplibre-gl';
 import { CONTOUR_LAYER_ID } from '@/lib/contourMap';
-import { type BodyMapPalette, FIELD_DOT_RADIUS } from './bodyMapPalette';
+import { type BodyMapPalette, FIELD_DOT_RADIUS, OUTLINE_STYLES } from './bodyMapPalette';
 import { LINE_ORDER, OUTLINE_ORDER } from './bodyScene';
 
 /**
@@ -22,7 +22,8 @@ export const DOT_SOURCE = 'body-console-dots';
  * this order and nowhere else, so no call picks its own "before" id:
  *
  * 1. `basemap` — the style's own layers (water, roads, its labels): under everything of the console's.
- * 2. `fills` — the body's water and the footprints (the opaque raise the shoreline sits on).
+ * 2. `fills` — every style with a fill: the body's water and the footprints (the opaque raise the
+ *    shoreline sits on), then a hazard's area over the water.
  * 3. `raster` — an imagery pass (Imagery's lit pass, by the skater app's reveal), **above the body's
  *    fill and under every line**, as the Imagery board draws it: the photograph inside the shore,
  *    the shore drawn over it. Anchored before the first layer of the next band (`rasterAnchor`).
@@ -61,7 +62,8 @@ const styleIs = (style: string) => ['==', ['get', 'style'], style];
 function bandLayers(band: MapBand, palette: BodyMapPalette | null): LayerSpecification[] {
   switch (band) {
     case 'fills':
-      return OUTLINE_ORDER.filter((style) => style === 'body' || style === 'footprint').map(
+      // Every style with a fill: the water, the footprints, a hazard's area (over the water).
+      return OUTLINE_ORDER.filter((style) => OUTLINE_STYLES[style].fill !== null).map(
         (style): LayerSpecification => {
           const p = palette?.outline[style];
           return {

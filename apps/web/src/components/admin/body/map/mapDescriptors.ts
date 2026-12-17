@@ -47,7 +47,19 @@ export type MapOutlineStyle =
    * An outline that is not ours yet (the Inbox): a catalog's candidate for an admit, or a skater's
    * drawing over a known body. Dashed in the bright ink, drawn over the shore it is weighed against.
    */
-  | 'candidate';
+  | 'candidate'
+  /**
+   * A hazard pin's own drawing, as its skater drew it (Corpus's hazard merges): solid in the bright
+   * ink, over the shore — the pin a merge kept, or either pin once the two are apart.
+   */
+  | 'pin'
+  /** A hazard pin folded into another by a merge: its drawing dashed in the quiet ink. */
+  | 'pinFolded'
+  /**
+   * Where the map draws a hazard now — a pin's shown outline, or a merge's union: the hazard red as a
+   * plate over the water, with no line of its own (the pins' drawings are the lines).
+   */
+  | 'hazardArea';
 
 /** How a line is drawn. */
 export type MapLineStyle =

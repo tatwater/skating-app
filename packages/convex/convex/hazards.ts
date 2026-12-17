@@ -968,6 +968,15 @@ export const UNMERGE_GONE = 'That pin is gone. It was erased after its author wi
 export const UNMERGE_APART = 'These two are already apart.';
 
 /**
+ * A refusal because the page was overtaken — a colleague unmerged the pair first, or the pin was
+ * erased since — not because the press was wrong: the console says it in the amber of a warning,
+ * not the red of a failure (`said`'s `OVERTAKEN`).
+ */
+function overtaken(message: string): ConvexError<{ code: 'overtaken'; message: string }> {
+  return new ConvexError({ code: 'overtaken', message });
+}
+
+/**
  * Who took a pin out of its merge, for the refusal of a second press: the newest `unmerge_hazards`
  * row on it — out of `survivorId`'s merge when one is named — and its actor's name. One index read
  * and one profile; `null` when no person's unmerge is recorded.
@@ -1006,17 +1015,17 @@ export async function unmergeImpl(
   if (reason.trim().length === 0) throw new ConvexError('A reason is required');
   // Fetched raw, not through `resolveHazardSurvivor` — the whole point is to act on the tombstone.
   const loser = await ctx.db.get(hazardId);
-  if (!loser) throw new ConvexError(UNMERGE_GONE);
+  if (!loser) throw overtaken(UNMERGE_GONE);
   if (
     loser.mergedIntoHazardId === undefined ||
     (survivorId !== undefined && loser.mergedIntoHazardId !== survivorId)
   ) {
     const by = await unmergedBy(ctx, hazardId, survivorId);
-    throw new ConvexError(by === null ? UNMERGE_APART : `${UNMERGE_APART} ${by} unmerged them.`);
+    throw overtaken(by === null ? UNMERGE_APART : `${UNMERGE_APART} ${by} unmerged them.`);
   }
   const actionId = await unmergeHazard(ctx, loser, { actorId: actor._id, reason });
   /* v8 ignore next — `unmergeHazard` answers null only for a pin not merged, refused above */
-  if (actionId === null) throw new ConvexError(UNMERGE_APART);
+  if (actionId === null) throw overtaken(UNMERGE_APART);
   return actionId;
 }
 

@@ -8,7 +8,12 @@ import { BodyMapPane, type BodyMapPaneProps, LAYER_LABELS } from '../../body/map
 import { BodyMapStill } from '../../body/map/BodyMapStill';
 import { floorZoom, MAX_ZOOM } from '../../body/map/bodyMapFraming';
 import type { BodyMapMode } from '../../body/map/bodyMapPalette';
-import { LINE_STYLES, OUTLINE_STYLES, tokenVar } from '../../body/map/bodyMapPalette';
+import {
+  LINE_STYLES,
+  NOT_DRAWN_STYLE,
+  OUTLINE_STYLES,
+  tokenVar,
+} from '../../body/map/bodyMapPalette';
 import { type DrawnScene, drawScene, layerSwitches } from '../../body/map/bodyScene';
 import { type AerialLoad, useStillAerial } from '../../body/map/consoleAerial';
 import type { BodyMapLayer, BodyMapScene } from '../../body/map/mapDescriptors';
@@ -86,15 +91,20 @@ function useEmbedDrawn(scene: BodyMapScene) {
 
 /** A legend row's swatch, from the very style table the map paints from. */
 export function legendItem(row: InboxLegendRow): MapLegendItem {
+  const { stroke } = row;
   const spec =
-    row.stroke.kind === 'outline'
-      ? OUTLINE_STYLES[row.stroke.style]
-      : LINE_STYLES[row.stroke.style];
+    stroke.kind === 'none'
+      ? NOT_DRAWN_STYLE
+      : stroke.kind === 'line'
+        ? LINE_STYLES[stroke.style]
+        : OUTLINE_STYLES[stroke.style];
   return {
     label: row.label,
     ink: tokenVar(spec.line),
     width: spec.width,
     dash: spec.dash ? spec.dash.map((d) => d * spec.width) : null,
+    ...(stroke.kind === 'plate' && spec.fill !== null && { fill: tokenVar(spec.fill) }),
+    ...(stroke.kind === 'none' && { dim: true }),
   };
 }
 

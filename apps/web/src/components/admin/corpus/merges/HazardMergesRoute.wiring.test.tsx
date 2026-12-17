@@ -153,18 +153,22 @@ describe('Hazard merges, wired', () => {
     await waitFor(() => expect(writesTo(UNMERGE)[0]?.args.reason).toBe('No reason given'));
   });
 
-  it('says a refusal in a toast and keeps the bar open over what was typed', async () => {
+  it('says a refusal in an amber toast and keeps the bar open over what was typed', async () => {
+    // Someone unmerged it first: the page was overtaken, not wrong.
     h.writeAnswers[UNMERGE] = () => {
-      throw new ConvexError('These two are already apart. Sarah unmerged them.');
+      throw new ConvexError({
+        code: 'overtaken',
+        message: 'These two are already apart. Sarah unmerged them.',
+      });
     };
     open(THIN);
     fireEvent.click(within(inspector()).getByRole('button', { name: /^Unmerge/ }));
     const field = within(inspector()).getByRole('textbox');
     fireEvent.change(field, { target: { value: 'Two' } });
     fireEvent.keyDown(field, { key: 'Enter', ctrlKey: true });
-    expect(
-      (await screen.findAllByText(/These two are already apart. Sarah unmerged them./)).length,
-    ).toBeGreaterThan(0);
+    const said = await screen.findAllByText(/These two are already apart. Sarah unmerged them./);
+    expect(said.length).toBeGreaterThan(0);
+    expect(said[0]?.closest('[data-type]')).toHaveAttribute('data-type', 'warn');
     expect((within(inspector()).getByRole('textbox') as HTMLInputElement).value).toBe('Two');
   });
 

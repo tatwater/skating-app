@@ -109,6 +109,10 @@ export const OUTLINE_ORDER: readonly MapOutlineStyle[] = [
   'neighbor',
   'footprint',
   'body',
+  // Over the water: a hazard's area, then the pins' drawings over it (a merge's map).
+  'hazardArea',
+  'pinFolded',
+  'pin',
   // Over the shore: a candidate is weighed against the body it lies on.
   'candidate',
 ];
