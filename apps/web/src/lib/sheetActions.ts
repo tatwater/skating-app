@@ -198,6 +198,8 @@ function webEffects(convex: ConvexReactClient, share?: ShareOptions) {
     removeBlob: async (storageId: string) => {
       await convex.mutation(api.photos.removeBlob, { storageId: storageId as Id<'_storage'> });
     },
+    canPostHazards: async () =>
+      (await convex.query(api.profiles.current, {}))?.canPostHazards !== false,
     createPhotoRow: async (input: {
       storageId: string;
       thumbStorageId: string;

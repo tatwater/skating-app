@@ -60,7 +60,11 @@ export interface DraftPhoto {
   takenAtMs?: number;
   /** A Post-pool photo the author sent to the put-in or the lot instead of a Report (A10-7): filed as an access photo after the Post lands. */
   attachTo?: AccessPhotoTarget;
-  /** Flush checkpoint for an `attachTo` photo: the access row is filed (or refused and skipped). */
+  /**
+   * Flush checkpoint for an `attachTo` photo: `true`, the access row is filed (or refused and
+   * skipped); `false`, a limit left it out after the Post landed (B07-2), and the person was told.
+   * Either way it is settled and never sent again.
+   */
   attachedAccess?: boolean;
   fullStorageId?: string;
   thumbStorageId?: string;
@@ -160,6 +164,11 @@ export interface PostDraft {
   status: DraftStatus;
   /** Set when `status === 'error'` — the permanent reason, surfaced in the drafts list. */
   errorMessage?: string;
+  /**
+   * A limit's own words while it holds this Post in the queue (B07-2): set by the flush that met the
+   * refusal, cleared by the next one. What the queue says in place of "sending now".
+   */
+  limitMessage?: string;
   title?: string;
   body?: string;
   /** Never empty — a Post requires a Report (D186); the sheet cannot save one without. */
@@ -486,6 +495,13 @@ export interface PostFlushEffects {
    * waits for nothing to collect it.
    */
   removeBlob?(storageId: string): Promise<void>;
+  /**
+   * Whether the author may post hazards (`profiles.canPostHazards`, absent ⇒ yes), asked only of a
+   * Post whose content would file one: the server never counts a restricted author's Post as filing
+   * a hazard (`lib/reportWrite.postFilesHazard`), so neither does the flush. Absent, or an answer
+   * that fails, reads as yes — the reading that never holds a hazard back (D3).
+   */
+  canPostHazards?(): Promise<boolean>;
   /** Create the photo row (`photos.create`); returns its photoId. */
   createPhotoRow(input: {
     storageId: string;
@@ -563,7 +579,10 @@ export type PostFlushResult =
  */
 export function postFilesHazard(
   reports: readonly { input: Pick<ReportInput, 'sightings'>; attachHazardIds: readonly string[] }[],
+  /** The author's `canPostHazards`: a restricted author files none, as on the server. */
+  canPostHazards = true,
 ): boolean {
+  if (!canPostHazards) return false;
   return reports.some(
     ({ input, attachHazardIds }) =>
       attachHazardIds.length > 0 ||
@@ -620,6 +639,7 @@ export async function flushPost(
     await save({
       status: d.status === 'creating' ? 'creating' : 'uploading',
       errorMessage: undefined,
+      limitMessage: undefined,
     });
 
     // Pass one — every Report resolved, validated, its hazards claimed and the rules asked, before
@@ -722,8 +742,16 @@ export async function flushPost(
     // hold a hazard back, so the photos still to go are left out of this create — the draft keeps
     // them, so a create refused after all still sends them later — and the Post goes now. The
     // person hears how many in the result's `notice`.
-    const holdsHazard = postFilesHazard(checked);
-    let leftOut: DraftPhoto[] = [];
+    //
+    // **And every photo still without its row, once the create was sent.** That create went with
+    // the photos it had; one sent now would never be attached (the server answers the retry with
+    // the Post it already has), so it is left out and counted in the notice, never uploaded.
+    const mayPostHazards = postFilesHazard(checked)
+      ? ((await effects.canPostHazards?.().catch(() => true)) ?? true)
+      : true;
+    const holdsHazard = postFilesHazard(checked, mayPostHazards);
+    /** The ids of the Report photos left out of this create (`leftOut` is a count of them). */
+    const leftOutIds = new Set<string>();
     const prepared: Parameters<PostFlushEffects['createPost']>[0]['reports'] = [];
     for (const { report, input, waterBodyId, attachHazardIds } of checked) {
       let r = report;
@@ -734,9 +762,10 @@ export async function flushPost(
       const photoIds: string[] = [];
       for (const photo of r.photos) {
         let p = photo;
-        if (p.photoId === undefined && leftOut.length > 0) {
-          // A limit refused one already: the rest would be refused too, and wait with the draft.
-          leftOut = [...leftOut, p];
+        if (p.photoId === undefined && (createSent || leftOutIds.size > 0)) {
+          // The create went without it, or a limit refused one already (the rest would be refused
+          // too): left out, and the draft keeps it in case the create waits after all.
+          leftOutIds.add(p.id);
           continue;
         }
         if (p.photoId === undefined) {
@@ -768,7 +797,7 @@ export async function flushPost(
           } catch (error) {
             if (!holdsHazard || limitRefusalIn(error) === null) throw error;
             // The checkpoint stands: the half that landed is the draft's, should the create wait.
-            leftOut = [...leftOut, r.photos.find((q) => q.id === p.id) ?? p];
+            leftOutIds.add(p.id);
           }
         } else {
           photoIds.push(p.photoId);
@@ -815,16 +844,25 @@ export async function flushPost(
       throw error;
     }
     const { postId, reportIds } = created;
-    await save({ postId, reportIds });
-    // The photos a limit left out (above) are not this Post's: free the halves that landed.
-    if (leftOut.length > 0 && effects.removeBlob) {
-      for (const p of leftOut) {
-        if (p.photoId !== undefined) continue;
-        for (const id of [p.fullStorageId, p.thumbStorageId]) {
-          if (id !== undefined) await effects.removeBlob(id).catch(() => {});
-        }
-      }
-    }
+    // The photos left out (above) are not this Post's: the halves that landed are freed, and the
+    // same save that records the Post forgets them, so no later step or retry can name a file
+    // that is gone (one `uploadPhoto` would otherwise skip, and a photo row would point at).
+    const freed: string[] = [];
+    const reports = d.reports.map((r) => ({
+      ...r,
+      photos: r.photos.map((p) => {
+        if (!leftOutIds.has(p.id) || p.photoId !== undefined) return p;
+        if (p.fullStorageId === undefined && p.thumbStorageId === undefined) return p;
+        if (p.fullStorageId !== undefined) freed.push(p.fullStorageId);
+        if (p.thumbStorageId !== undefined) freed.push(p.thumbStorageId);
+        const { fullStorageId: _full, thumbStorageId: _thumb, ...kept } = p;
+        return kept;
+      }),
+    }));
+    await save({ postId, reportIds, ...(freed.length > 0 ? { reports } : {}) });
+    for (const id of freed) await effects.removeBlob?.(id).catch(() => {});
+    /** The pool's photos a limit left out (step 8): the Post is live, so they don't fail it. */
+    let poolLeftOut = 0;
 
     // 7. The condition alerts (D197 / §7.2), now that each Report has an id to be their provenance.
     //    Checkpointed by reason so a retry files only what is missing. A server refusal on one — a
@@ -857,53 +895,84 @@ export async function flushPost(
     // 8. The Post's own photos that went to a put-in or a lot (A10-7): uploaded like a Report's,
     //    checkpointed the same way, then attached as an access photo (A06d) — a refusal (the cap, a
     //    launch a moderator hid since) is skipped, as a condition alert's is: the Post is live.
+    //    **A limit's refusal here leaves the photo out** (B07-2): the Post is live, so it is never
+    //    failed for a launch photo. That photo and the rest of the pool are settled as not sent
+    //    (`attachedAccess: false`), the halves that landed freed in the save that forgets them, and
+    //    the person told in the notice.
     if (effects.attachAccessPhoto) {
       for (const photo of d.photos ?? []) {
         const target = photo.attachTo;
-        if (target === undefined || photo.attachedAccess === true) continue;
+        if (target === undefined || photo.attachedAccess !== undefined) continue;
         let p = photo;
         const savePool = async (): Promise<void> => {
           await save({ photos: (d.photos ?? []).map((q) => (q.id === p.id ? p : q)) });
         };
-        if (p.photoId === undefined) {
-          let fullStorageId = p.fullStorageId;
-          if (fullStorageId === undefined) {
-            fullStorageId = await effects.uploadPhoto(p.fullUri);
-            p = { ...p, fullStorageId };
-            await savePool();
-          }
-          let thumbStorageId = p.thumbStorageId;
-          if (thumbStorageId === undefined) {
-            thumbStorageId = await effects.uploadPhoto(p.thumbUri);
-            p = { ...p, thumbStorageId };
-            await savePool();
-          }
-          // Never placed and never located: it documents a launch, whose location is the launch's.
-          const photoId = await effects.createPhotoRow({
-            storageId: fullStorageId,
-            thumbStorageId,
-            placeOnMap: false,
-          });
-          p = { ...p, photoId };
+        if (poolLeftOut > 0) {
+          poolLeftOut += 1;
+          p = { ...p, attachedAccess: false };
           await savePool();
+          continue;
         }
         try {
-          await effects.attachAccessPhoto({ photoId: p.photoId as string, target });
+          if (p.photoId === undefined) {
+            let fullStorageId = p.fullStorageId;
+            if (fullStorageId === undefined) {
+              fullStorageId = await effects.uploadPhoto(p.fullUri);
+              p = { ...p, fullStorageId };
+              await savePool();
+            }
+            let thumbStorageId = p.thumbStorageId;
+            if (thumbStorageId === undefined) {
+              thumbStorageId = await effects.uploadPhoto(p.thumbUri);
+              p = { ...p, thumbStorageId };
+              await savePool();
+            }
+            // Never placed and never located: it documents a launch, whose location is the launch's.
+            const photoId = await effects.createPhotoRow({
+              storageId: fullStorageId,
+              thumbStorageId,
+              placeOnMap: false,
+            });
+            p = { ...p, photoId };
+            await savePool();
+          }
+          try {
+            await effects.attachAccessPhoto({ photoId: p.photoId as string, target });
+          } catch (error) {
+            if (classifyFlushError(error) === 'transient') throw error;
+          }
+          p = { ...p, attachedAccess: true };
+          await savePool();
         } catch (error) {
-          if (classifyFlushError(error) === 'transient') throw error;
+          if (limitRefusalIn(error) === null) throw error;
+          poolLeftOut += 1;
+          const halves =
+            p.photoId === undefined
+              ? [p.fullStorageId, p.thumbStorageId].filter((id): id is string => id !== undefined)
+              : [];
+          if (p.photoId === undefined) {
+            const { fullStorageId: _full, thumbStorageId: _thumb, ...kept } = p;
+            p = kept;
+          }
+          p = { ...p, attachedAccess: false };
+          await savePool();
+          for (const id of halves) await effects.removeBlob?.(id).catch(() => {});
         }
-        p = { ...p, attachedAccess: true };
-        await savePool();
       }
     }
 
     await save({ status: 'done' });
+    // Everything that didn't go: the Report photos left out of the create, and the pool's a limit
+    // held at step 8, whichever flush settled them — so a retry still tells the person.
+    const leftOut =
+      d.reports.reduce((n, r) => n + r.photos.filter((p) => p.photoId === undefined).length, 0) +
+      (d.photos ?? []).filter((p) => p.attachTo !== undefined && p.attachedAccess === false).length;
     return {
       ok: true,
       draft: d,
       postId,
       reportIds,
-      ...(leftOut.length > 0 ? { notice: photosLeftOutWords('post', leftOut.length) } : {}),
+      ...(leftOut > 0 ? { notice: photosLeftOutWords('post', leftOut) } : {}),
     };
   } catch (error) {
     const kind = classifyFlushError(error);
@@ -918,6 +987,7 @@ export async function flushPost(
     await save({
       status: kind === 'permanent' ? 'error' : sentUnanswered ? 'creating' : 'pending',
       errorMessage: kind === 'permanent' ? message : undefined,
+      limitMessage: refusal !== null ? refusal.message : undefined,
     });
     return { ok: false, draft: d, kind, message, ...(refusal !== null ? { refusal } : {}) };
   }
@@ -933,6 +1003,17 @@ export const WAITING_TO_SEND_COPY = {
     "No signal. Everything here is saved on your phone and sends on its own when you're back in range — it's safe to close the app.",
   online: 'Back online — sending now. Anything that needs attention stays here until you fix it.',
 } as const;
+
+/**
+ * The *Waiting to send* line for the queue as it stands: offline, the promise; online, a limit's own
+ * words while one holds a queued Post (B07-2: it isn't sending now, and says when it can), else
+ * "sending now".
+ */
+export function waitingToSendLine(drafts: readonly PostDraft[], offline: boolean): string {
+  if (offline) return WAITING_TO_SEND_COPY.offline;
+  const held = drafts.find((d) => isFlushable(d) && d.limitMessage !== undefined);
+  return held?.limitMessage ?? WAITING_TO_SEND_COPY.online;
+}
 
 /** A queued Post's one-line label: its title, else its lakes in the author's order. */
 export function postDraftLabel(draft: PostDraft): string {

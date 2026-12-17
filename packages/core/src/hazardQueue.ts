@@ -286,8 +286,15 @@ export async function flushHazardItem(
     await effects.persist(current);
   };
 
+  /**
+   * The hazard's create was sent once and its answer never came (`creating`, kept through the
+   * retry like a Post's): it went with the photos it had, so one without its row now is left off
+   * rather than uploaded for a pin the server answers with as it already stands.
+   */
+  const createSent = item.kind === 'hazard' && item.status === 'creating';
+
   try {
-    await save({ status: 'uploading', errorMessage: undefined });
+    await save({ status: createSent ? 'creating' : 'uploading', errorMessage: undefined });
 
     if (current.kind === CONFIRMATION_VOTE_KIND) {
       await save({ status: 'creating' });
@@ -330,12 +337,13 @@ export async function flushHazardItem(
     // 3. Photos, checkpointing each id the instant it lands so a partial failure keeps what uploaded.
     //    **A photo limit never holds the hazard** (B07-2, D3): from the first photo a limit refuses,
     //    the rest are left off and the hazard goes now. A hazard takes no photos once posted, so
-    //    those don't wait for it; the person is told how many (the result's `notice`).
+    //    those don't wait for it; the person is told how many (the result's `notice`). Once the
+    //    create was sent (`createSent`), every photo still without its row is left off the same way.
     const photoIds: string[] = [];
     const leftOff: DraftPhoto[] = [];
     for (const original of h.photos) {
       let p = original;
-      if (p.photoId === undefined && leftOff.length > 0) {
+      if (p.photoId === undefined && (createSent || leftOff.length > 0)) {
         leftOff.push(p);
         continue;
       }
@@ -387,14 +395,20 @@ export async function flushHazardItem(
         : {}),
     });
     // The server id is checkpointed on the row: a hazard's row outlives its flush while a draft
-    // bundles it (a confirmation returned above — it carries the id it voted on already).
-    await save({ status: 'done', hazardId });
-    // The halves of a left-off photo that landed belong to nothing now.
-    for (const p of leftOff) {
-      for (const id of [p.fullStorageId, p.thumbStorageId]) {
-        if (id !== undefined) await effects.removeBlob?.(id).catch(() => {});
-      }
-    }
+    // bundles it (a confirmation returned above — it carries the id it voted on already). The
+    // halves of a left-off photo that landed belong to nothing now: the same save forgets them, then
+    // they are freed, so the kept row never names a file that is gone.
+    const offIds = new Set(leftOff.map((p) => p.id));
+    const freed: string[] = [];
+    const photos = (current as QueuedHazard).photos.map((p) => {
+      if (!offIds.has(p.id)) return p;
+      if (p.fullStorageId !== undefined) freed.push(p.fullStorageId);
+      if (p.thumbStorageId !== undefined) freed.push(p.thumbStorageId);
+      const { fullStorageId: _full, thumbStorageId: _thumb, ...kept } = p;
+      return kept;
+    });
+    await save({ status: 'done', hazardId, ...(freed.length > 0 ? { photos } : {}) });
+    for (const id of freed) await effects.removeBlob?.(id).catch(() => {});
     return {
       ok: true,
       item: current,
@@ -404,8 +418,11 @@ export async function flushHazardItem(
   } catch (error) {
     const kind = classifyFlushError(error);
     const message = error instanceof Error ? error.message : String(error);
+    // A hazard create sent and never answered stays `creating`: the one fact the retry reads to
+    // leave its unsent photos off (`createSent`). Still flushable.
+    const sentUnanswered = current.kind === 'hazard' && current.status === 'creating';
     await save({
-      status: kind === 'permanent' ? 'error' : 'pending',
+      status: kind === 'permanent' ? 'error' : sentUnanswered ? 'creating' : 'pending',
       errorMessage: kind === 'permanent' ? message : undefined,
     });
     return { ok: false, item: current, kind, message };

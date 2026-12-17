@@ -11,14 +11,17 @@ import {
   isFlushable,
   type PostDraft,
   type PostFlushEffects,
+  type PostFlushResult,
   postDraftFromLegacy,
   postDraftLabel,
   postDraftPhotoUris,
   type ReportDraft,
   referencedHazardLocalIds,
   referencedTrackIds,
+  WAITING_TO_SEND_COPY,
+  waitingToSendLine,
 } from './draftQueue';
-import { limitRefusal } from './rateLimits';
+import { limitRefusal, photosLeftOutWords } from './rateLimits';
 import { emptyReportForm, type ReportFormState } from './reportForm';
 
 const NOW = Date.UTC(2026, 0, 10);
@@ -1169,6 +1172,23 @@ describe('flushPost — a limit’s refusal (B07-2)', () => {
     expect(late.calls.posts).toEqual([]);
   });
 
+  it('the queue says the limit’s own words while it holds a Post, never "sending now"', async () => {
+    const { effects } = makeEffects({
+      createPost: async () => {
+        throw limitError();
+      },
+    });
+    const held = await flushPost(draftWith({}), effects, NOW);
+    const words = limitRefusal('report', NOW + HOUR_MS, NOW).message;
+    expect(held.draft.limitMessage).toBe(words);
+    expect(waitingToSendLine([draftWith({ id: 'other' }), held.draft], false)).toBe(words);
+    expect(waitingToSendLine([held.draft], true)).toBe(WAITING_TO_SEND_COPY.offline);
+    // The next flush that gets through clears it.
+    const sent = await flushPost(held.draft, makeEffects().effects, NOW);
+    expect(sent.draft.limitMessage).toBeUndefined();
+    expect(waitingToSendLine([draftWith({})], false)).toBe(WAITING_TO_SEND_COPY.online);
+  });
+
   it('a draft found in `creating` and then refused by the limit was never written: back to `pending`', async () => {
     const { effects } = makeEffects({
       createPost: async () => {
@@ -1216,7 +1236,7 @@ describe('flushPost — a limit’s refusal (B07-2)', () => {
     expect(calls.reports[0]?.photoIds).toHaveLength(1);
     expect(calls.reports[0]?.attachHazardIds).toEqual(['srv-1']);
     expect(res.notice).toBe(
-      "Your post is up. 2 photos didn't go with it, since you've added a lot of photos this hour. You can add them later by editing your report.",
+      "Your post is up. 2 photos didn't go with it, since you've added a lot of photos this hour. You can add them from your photos later by editing your report.",
     );
     expect(freed).toEqual(['storage-p2-full']);
     // Asked once: the third photo was never tried.
@@ -1265,5 +1285,264 @@ describe('flushPost — a limit’s refusal (B07-2)', () => {
     expect(postFilesHazard([input([{ type: 'open' }]), input(['open'])])).toBe(false);
     expect(postFilesHazard([input([{ type: 'frozen', where: { sector: 'S' } }])])).toBe(false);
     expect(postFilesHazard([])).toBe(false);
+    // An author whose hazards are restricted files none, as the server reads it.
+    expect(postFilesHazard([{ input: {}, attachHazardIds: ['h1'] }], false)).toBe(false);
+  });
+
+  it('a restricted author’s post is held by a photo limit like any plain post, as the server would hold it', async () => {
+    let asked = 0;
+    const { effects, calls } = makeEffects({
+      uploadPhoto: async () => {
+        throw limitError('photoUpload');
+      },
+      canPostHazards: async () => {
+        asked++;
+        return false;
+      },
+    });
+    const draft = draftWith({}, { hazardRefs: [{ hazardId: 'srv-1' }], photos: [photo('p1')] });
+    const res = await flushPost(draft, effects, NOW);
+    expect(res).toMatchObject({ ok: false, kind: 'transient', refusal: { limit: 'photoUpload' } });
+    expect(calls.posts).toEqual([]);
+    expect(asked).toBe(1);
+    // Never asked of a post that files no hazard by its content; an answer that fails reads as yes.
+    const plain = makeEffects({
+      canPostHazards: async () => {
+        asked++;
+        return true;
+      },
+    });
+    await flushPost(draftWith({}), plain.effects, NOW);
+    expect(asked).toBe(1);
+    const failing = makeEffects({
+      uploadPhoto: async () => {
+        throw limitError('photoUpload');
+      },
+      canPostHazards: async () => {
+        throw new TypeError('Failed to fetch');
+      },
+      removeBlob: async () => {},
+    });
+    const sent = await flushPost(draft, failing.effects, NOW);
+    expect(sent.ok).toBe(true);
+  });
+});
+
+// ── B07-2: what a live Post's left-out photos leave behind ─────────────────────────────────────
+
+describe('flushPost — left-out photos after the create (B07-2, D3)', () => {
+  const launch = (id: string): DraftPhoto => ({
+    id,
+    fullUri: `${id}-full`,
+    thumbUri: `${id}-thumb`,
+    placeOnMap: false,
+    attachTo: { kind: 'put_in', id: 'launch-1' },
+  });
+  /** Every storage id a draft still names, on its Reports and in its pool. */
+  const named = (d: PostDraft): string[] =>
+    [...d.reports.flatMap((r) => r.photos), ...(d.photos ?? [])].flatMap((p) =>
+      [p.fullStorageId, p.thumbStorageId].filter((id): id is string => id !== undefined),
+    );
+
+  it('a launch photo the limit refuses after the Post landed is left out, not a failed post', async () => {
+    const freed: string[] = [];
+    let uploads = 0;
+    const { effects, calls } = makeEffects({
+      // The Report's first photo goes; the second's thumbnail is refused, and so is the pool's.
+      uploadPhoto: async (uri) => {
+        if (++uploads >= 4) throw limitError('photoUpload');
+        return `storage-${uri}`;
+      },
+      removeBlob: async (id) => {
+        freed.push(id);
+      },
+      attachAccessPhoto: async () => {},
+    });
+    const draft = draftWith(
+      { photos: [launch('l1'), launch('l2')] },
+      { hazardRefs: [{ hazardId: 'srv-1' }], photos: [photo('p1'), photo('p2')] },
+    );
+    const res = await flushPost(draft, effects, NOW);
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+    expect(calls.posts).toHaveLength(1);
+    expect(res.draft.status).toBe('done');
+    expect(res.notice).toBe(photosLeftOutWords('post', 3));
+    expect(freed).toEqual(['storage-p2-full']);
+    expect(res.draft.photos?.map((p) => p.attachedAccess)).toEqual([false, false]);
+    // The save that freed a file forgot it first: no later draft names it.
+    const at = calls.persisted.findIndex((d) => d.postId !== undefined);
+    for (const d of calls.persisted.slice(at)) expect(named(d)).not.toContain('storage-p2-full');
+  });
+
+  it('a failure after the create: the retry uploads nothing left out, and still says what didn’t go', async () => {
+    let uploads = 0;
+    let attaches = 0;
+    const { effects, calls } = makeEffects({
+      uploadPhoto: async (uri) => {
+        // The Report's second photo is refused whole; the pool's photo goes.
+        if (uri.startsWith('p2')) throw limitError('photoUpload');
+        uploads++;
+        return `storage-${uri}`;
+      },
+      removeBlob: async () => {},
+      attachAccessPhoto: async () => {
+        if (++attaches === 1) throw new TypeError('Failed to fetch');
+      },
+      createPost: async (input) => {
+        calls.posts.push(input);
+        return { postId: 'post-1', reportIds: ['report-1'] };
+      },
+    });
+    const draft = draftWith(
+      { photos: [launch('l1')] },
+      { hazardRefs: [{ hazardId: 'srv-1' }], photos: [photo('p1'), photo('p2')] },
+    );
+    const first = await flushPost(draft, effects, NOW);
+    expect(first).toMatchObject({ ok: false, kind: 'transient' });
+    if (first.ok) return;
+    expect(first.draft.postId).toBe('post-1');
+    const uploadsBefore = uploads;
+    const second = await flushPost(first.draft, effects, NOW);
+    expect(second.ok).toBe(true);
+    if (!second.ok) return;
+    expect(uploads).toBe(uploadsBefore);
+    expect(second.notice).toBe(photosLeftOutWords('post', 1));
+    // The retry's create carried exactly what the first did; the server answered with the same Post.
+    expect(calls.posts[1]?.reports[0]?.photoIds).toEqual(calls.posts[0]?.reports[0]?.photoIds);
+  });
+
+  it('a create answered but its answer lost: the retry leaves the unsent photos out and frees their halves', async () => {
+    const freed: string[] = [];
+    let landed = false;
+    let uploads = 0;
+    const { effects, calls } = makeEffects({
+      uploadPhoto: async (uri) => {
+        if (++uploads >= 4) throw limitError('photoUpload');
+        return `storage-${uri}`;
+      },
+      removeBlob: async (id) => {
+        freed.push(id);
+      },
+      createPost: async (input) => {
+        calls.posts.push(input);
+        if (!landed) {
+          landed = true;
+          throw new TypeError('Failed to fetch');
+        }
+        return { postId: 'post-1', reportIds: ['report-1'] };
+      },
+    });
+    const draft = draftWith(
+      {},
+      { hazardRefs: [{ hazardId: 'srv-1' }], photos: [photo('p1'), photo('p2')] },
+    );
+    const first = await flushPost(draft, effects, NOW);
+    expect(first).toMatchObject({ ok: false, kind: 'transient' });
+    if (first.ok) return;
+    expect(first.draft.status).toBe('creating');
+    const second = await flushPost(first.draft, effects, NOW);
+    expect(second.ok).toBe(true);
+    if (!second.ok) return;
+    expect(uploads).toBe(4); // nothing more went up for the live Post
+    expect(second.notice).toBe(photosLeftOutWords('post', 1));
+    expect(freed).toEqual(['storage-p2-full']);
+    expect(named(second.draft)).not.toContain('storage-p2-full');
+  });
+
+  // Mutation-checked: dropping `createSent` from the left-out test, the cleared ids from the save
+  // that frees them, or the limit catch at step 8 each fails a run of this.
+  it('wherever a failure falls: a live Post never ends as an error, no freed file is named again, and the person is told (property)', async () => {
+    await fc.assert(
+      fc.asyncProperty(
+        fc.integer({ min: 0, max: 3 }),
+        fc.integer({ min: 0, max: 2 }),
+        fc.integer({ min: 0, max: 14 }),
+        fc.integer({ min: 0, max: 30 }),
+        fc.boolean(),
+        fc.boolean(),
+        async (reportPhotos, poolPhotos, refuseFrom, failAt, lostAnswer, clears) => {
+          const removed = new Set<string>();
+          const server: { photoIds: string[] | null; attached: string[] } = {
+            photoIds: null,
+            attached: [],
+          };
+          let calls = 0;
+          let uploads = 0;
+          let seq = 0;
+          let failed = false;
+          /** Which flush this is: with `clears`, the photo limit's window has emptied after the first. */
+          let flush = 0;
+          /** One transient failure, at the `failAt`-th call to the outside world. */
+          const maybeFail = () => {
+            if (!failed && calls++ === failAt) {
+              failed = true;
+              throw new TypeError('Failed to fetch');
+            }
+          };
+          const effects: PostFlushEffects = {
+            resolveBody: async () => 'wb-1',
+            uploadPhoto: async () => {
+              maybeFail();
+              if (uploads++ >= refuseFrom && !(clears && flush > 0))
+                throw limitError('photoUpload');
+              return `s-${seq++}`;
+            },
+            createPhotoRow: async (input) => {
+              maybeFail();
+              expect(removed.has(input.storageId) || removed.has(input.thumbStorageId)).toBe(false);
+              return `row-${seq++}`;
+            },
+            createPost: async (input) => {
+              const reportsIn = input.reports;
+              const lands = () => {
+                if (server.photoIds === null) server.photoIds = reportsIn[0]?.photoIds ?? [];
+              };
+              if (!failed && calls === failAt && lostAnswer) {
+                calls++;
+                failed = true;
+                lands();
+                throw new TypeError('Failed to fetch');
+              }
+              maybeFail();
+              lands();
+              return { postId: 'post-1', reportIds: ['report-1'] };
+            },
+            attachAccessPhoto: async ({ photoId }) => {
+              maybeFail();
+              if (!server.attached.includes(photoId)) server.attached.push(photoId);
+            },
+            removeBlob: async (id) => {
+              removed.add(id);
+            },
+            persist: async (d) => {
+              for (const id of named(d)) expect(removed.has(id)).toBe(false);
+            },
+          };
+          let d = draftWith(
+            {
+              photos: Array.from({ length: poolPhotos }, (_, i) => launch(`l${i}`)),
+            },
+            {
+              hazardRefs: [{ hazardId: 'srv-1' }],
+              photos: Array.from({ length: reportPhotos }, (_, i) => photo(`p${i}`)),
+            },
+          );
+          let res: PostFlushResult | null = null;
+          for (flush = 0; flush < 4; flush++) {
+            res = await flushPost(d, effects, NOW);
+            d = res.draft;
+            if (res.ok) break;
+            expect(res.kind).toBe('transient');
+          }
+          expect(res?.ok).toBe(true);
+          if (!res?.ok) return;
+          const didntGo =
+            reportPhotos + poolPhotos - (server.photoIds?.length ?? 0) - server.attached.length;
+          expect(res.notice).toBe(didntGo > 0 ? photosLeftOutWords('post', didntGo) : undefined);
+        },
+      ),
+      { numRuns: 300 },
+    );
   });
 });

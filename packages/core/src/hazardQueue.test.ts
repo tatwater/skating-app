@@ -189,7 +189,20 @@ describe('flushHazardItem — hazards', () => {
   });
 
   // A dropped connection must not park the item — that's what the next flush is for.
-  it('returns to pending on a transient failure', async () => {
+  it('returns to pending on a transient failure before the create', async () => {
+    const { eff } = effects({
+      uploadPhoto: vi.fn(async () => {
+        throw new Error('network request failed');
+      }),
+    });
+    const result = await flushHazardItem(hazard({ photos: photos(1) }), eff, NOW);
+    expect(result).toMatchObject({ ok: false, kind: 'transient' });
+    expect(result.item.status).toBe('pending');
+    expect(result.item.errorMessage).toBeUndefined();
+  });
+
+  // A create sent and never answered may have landed: the mark is what the retry reads (B07-2).
+  it('stays `creating` on a transient failure of the create itself, and is still flushable', async () => {
     const { eff } = effects({
       createHazard: vi.fn(async () => {
         throw new Error('network request failed');
@@ -197,8 +210,8 @@ describe('flushHazardItem — hazards', () => {
     });
     const result = await flushHazardItem(hazard(), eff, NOW);
     expect(result).toMatchObject({ ok: false, kind: 'transient' });
-    expect(result.item.status).toBe('pending');
-    expect(result.item.errorMessage).toBeUndefined();
+    expect(result.item.status).toBe('creating');
+    expect(isHazardItemFlushable(result.item)).toBe(true);
   });
 
   it('parks on a server rejection', async () => {
@@ -367,7 +380,7 @@ describe('flushHazardItem — confirmations', () => {
 // ── B07-2: a photo limit never holds a hazard (D3) ──────────────────────────────────────────────
 
 import fc from 'fast-check';
-import { limitRefusal } from './rateLimits';
+import { limitRefusal, photosLeftOutWords } from './rateLimits';
 
 function photoLimit(): Error {
   return Object.assign(new Error('rate_limited'), {
@@ -444,6 +457,114 @@ describe('flushHazardItem — a photo limit (B07-2, D3)', () => {
           if (result.ok) expect(result.notice !== undefined).toBe(sent.length < count);
         },
       ),
+    );
+  });
+
+  it('a create answered but its answer lost: the retry uploads nothing, frees the halves, and says so', async () => {
+    let landed = false;
+    let uploads = 0;
+    const freed: string[] = [];
+    const { eff, persisted } = effects({
+      uploadPhoto: vi.fn(async (uri: string) => {
+        if (++uploads >= 2) throw photoLimit();
+        return `storage-${uri}`;
+      }),
+      createHazard: vi.fn(async () => {
+        if (!landed) {
+          landed = true;
+          throw new Error('network request failed');
+        }
+        return 'hazard1';
+      }),
+      removeBlob: vi.fn(async (id: string) => {
+        freed.push(id);
+      }),
+    });
+    const first = await flushHazardItem(hazard({ photos: photos(2) }), eff, NOW);
+    expect(first).toMatchObject({ ok: false, kind: 'transient' });
+    expect(first.item.status).toBe('creating');
+    const second = await flushHazardItem(first.item, eff, NOW);
+    expect(second).toMatchObject({ ok: true, hazardId: 'hazard1' });
+    expect(uploads).toBe(2);
+    expect(second.ok && second.notice).toBe(photosLeftOutWords('hazard', 2));
+    expect(freed).toEqual(['storage-p0-full']);
+    const last = persisted.at(-1) as QueuedHazard;
+    expect(last.photos.flatMap((p) => [p.fullStorageId, p.thumbStorageId])).not.toContain(
+      'storage-p0-full',
+    );
+  });
+
+  it('wherever a failure falls: the hazard is sent, never an error, no freed file named, and the person told (property)', async () => {
+    await fc.assert(
+      fc.asyncProperty(
+        fc.integer({ min: 0, max: 4 }),
+        fc.integer({ min: 0, max: 10 }),
+        fc.integer({ min: 0, max: 16 }),
+        fc.boolean(),
+        fc.boolean(),
+        async (count, refuseFrom, failAt, lostAnswer, clears) => {
+          const removed = new Set<string>();
+          const sent: { photoIds: string[] | null } = { photoIds: null };
+          let calls = 0;
+          let uploads = 0;
+          let seq = 0;
+          let failed = false;
+          let flush = 0;
+          const maybeFail = () => {
+            if (!failed && calls++ === failAt) {
+              failed = true;
+              throw new Error('network request failed');
+            }
+          };
+          const { eff } = effects({
+            uploadPhoto: vi.fn(async () => {
+              maybeFail();
+              if (uploads++ >= refuseFrom && !(clears && flush > 0)) throw photoLimit();
+              return `s-${seq++}`;
+            }),
+            createPhotoRow: vi.fn(async (input: { storageId: string; thumbStorageId: string }) => {
+              maybeFail();
+              expect(removed.has(input.storageId) || removed.has(input.thumbStorageId)).toBe(false);
+              return `row-${seq++}`;
+            }),
+            createHazard: vi.fn(async (input: { photoIds: string[] }) => {
+              if (!failed && calls === failAt && lostAnswer) {
+                calls++;
+                failed = true;
+                sent.photoIds ??= input.photoIds;
+                throw new Error('network request failed');
+              }
+              maybeFail();
+              sent.photoIds ??= input.photoIds;
+              return 'hazard1';
+            }),
+            removeBlob: vi.fn(async (id: string) => {
+              removed.add(id);
+            }),
+            persist: vi.fn(async (item: HazardQueueItem) => {
+              for (const p of (item as QueuedHazard).photos) {
+                expect(removed.has(p.fullStorageId ?? '')).toBe(false);
+                expect(removed.has(p.thumbStorageId ?? '')).toBe(false);
+              }
+            }),
+          });
+          let item: HazardQueueItem = hazard({ photos: photos(count) });
+          let result: Awaited<ReturnType<typeof flushHazardItem>> | null = null;
+          for (flush = 0; flush < 3; flush++) {
+            result = await flushHazardItem(item, eff, NOW);
+            item = result.item;
+            if (result.ok) break;
+            expect(result.kind).toBe('transient');
+          }
+          expect(result?.ok).toBe(true);
+          if (!result?.ok) return;
+          const didntGo = count - (sent.photoIds?.length ?? 0);
+          expect(result.notice).toBe(
+            didntGo > 0 ? photosLeftOutWords('hazard', didntGo) : undefined,
+          );
+        },
+      ),
+      { numRuns: 300 },
     );
   });
 

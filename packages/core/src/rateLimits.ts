@@ -298,13 +298,16 @@ const PERSON_WORDS: Readonly<Record<LimitAction, (when: string) => string>> = {
 /**
  * What a person hears when a hazard, or a post that files one, went up without the photos a limit
  * held back (B07-2, D3): the hazard never waits for its pictures. A hazard can't take photos after
- * it is posted, so those are gone; a report's can be added by editing it.
+ * it is posted, so those are gone; a report's can be added by editing it. The app's own copies are
+ * freed with the sent draft, so the words point at the person's own photos: every photo either app
+ * takes comes from them (the phone's library picker, its share sheet and the library scan; the
+ * web's file picker and Google Photos), never from a camera of the app's own.
  */
 export function photosLeftOutWords(what: 'hazard' | 'post', count: number): string {
   const which = count === 1 ? 'One photo' : `${count} photos`;
   return what === 'hazard'
     ? `Your hazard is up. ${which} didn't go with it, since you've added a lot of hazard photos this hour.`
-    : `Your post is up. ${which} didn't go with it, since you've added a lot of photos this hour. You can add ${count === 1 ? 'it' : 'them'} later by editing your report.`;
+    : `Your post is up. ${which} didn't go with it, since you've added a lot of photos this hour. You can add ${count === 1 ? 'it' : 'them'} from your photos later by editing your report.`;
 }
 
 /** What a person hears when the cost can never fit (a post holding more reports than a day allows). */
