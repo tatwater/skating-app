@@ -21,6 +21,14 @@
  * existence checks on exact index prefixes — complete answers, at most {@link HOLD_COST} — and a
  * caller that already holds the row passes it in (`refreshClockOf`) rather than reading it again. A
  * Post's members, whose hold is the Post's too, follow in `erasure.refreshMemberClocks`.
+ *
+ * **Held back** (Ma284, D463). A clock a hold stopped is cleared, which leaves nothing on the item to
+ * tell it from one never withdrawn, so the writer that stops it keeps one small row in
+ * `erasureHolds` beside it, in the same transaction ({@link refreshClockOf}): Machinery › Privacy
+ * counts those. It never decides anything — the clock is computed exactly as before, and the row
+ * follows the answer. The writes here that set a clock or park an item ({@link recordEraseFailure},
+ * {@link unparkOnProgress}) act only on items whose clock was running or that are parked, which have
+ * no row; `packages/guards`' `eraseClockWriters.test.ts` holds the list of clock writers.
  */
 
 import { nextEraseAt, WITHDRAWN_ERASE_MS } from '@skating/core';
@@ -54,6 +62,26 @@ export type ErasableDoc =
 export function isErasable(targetType: string): targetType is Erasable {
   return Object.hasOwn(ERASABLE, targetType);
 }
+
+/**
+ * The kinds a hold can keep back, in Privacy's order: nothing files a verdict or a flag on a flag or a
+ * request ({@link isHeld}), so those two are never held back and have no `erasureHolds` row.
+ */
+export const HOLDABLE = [
+  'report',
+  'post',
+  'comment',
+  'hazard',
+  'accessAlert',
+] as const satisfies readonly Erasable[];
+export type Holdable = (typeof HOLDABLE)[number];
+
+export function isHoldable(type: Erasable): type is Holdable {
+  return (HOLDABLE as readonly string[]).includes(type);
+}
+
+/** What keeping an item's held-back row reads and writes at worst: the row, then one write. */
+export const HELD_ROW_COST = 2 * ROW_MAX.erasureHold;
 
 /**
  * Whether an access alert's own author took it back — who retracted it, whatever the row says about
@@ -115,15 +143,16 @@ const EMPTIED = -WITHDRAWN_ERASE_MS;
 /**
  * What deciding an item's hold reads, at worst: a standing-verdict check and two flag checks per
  * target it consults (a Report consults its Post's too). Only `first()` existence checks on an exact
- * index prefix — complete answers, each one row.
+ * index prefix — complete answers, each one row. A kind a hold can keep back adds its held-back row
+ * ({@link HELD_ROW_COST}), which the clock's writer reads and writes beside the clock.
  */
 const DIRECT_HOLD = ROW_MAX.verdict + 2 * ROW_MAX.contentFlag;
 export const HOLD_COST: Record<Erasable, number> = {
-  report: 2 * DIRECT_HOLD,
-  post: DIRECT_HOLD,
-  comment: DIRECT_HOLD,
-  hazard: DIRECT_HOLD,
-  accessAlert: DIRECT_HOLD,
+  report: 2 * DIRECT_HOLD + HELD_ROW_COST,
+  post: DIRECT_HOLD + HELD_ROW_COST,
+  comment: DIRECT_HOLD + HELD_ROW_COST,
+  hazard: DIRECT_HOLD + HELD_ROW_COST,
+  accessAlert: DIRECT_HOLD + HELD_ROW_COST,
   contentFlag: 0,
   waterBodyRequest: 0,
 };
@@ -216,6 +245,36 @@ export function postHoldOf(ctx: QueryCtx, budget: ReadBudget, postId: Id<'posts'
  */
 type Known = { postHeld?: boolean; releasing?: boolean };
 
+/**
+ * A Post whose Reports are still listed waits for them (`isHeld`), not for a decision or a flag: it is
+ * not held back itself — its held Reports are, each with its own row.
+ */
+const waitsForItsReports = (type: Erasable, doc: ErasableDoc): boolean =>
+  type === 'post' && (doc as Doc<'posts'>).reportIds.length > 0;
+
+/**
+ * The clock `doc` should carry now, given what holds it, and whether a decision or an open flag is
+ * what stops it (`heldBack`: Privacy's *Held back*). Writes nothing.
+ */
+export async function clockStateOf(
+  ctx: QueryCtx,
+  budget: ReadBudget,
+  type: Erasable,
+  doc: ErasableDoc,
+  now: number,
+  known: Known = {},
+): Promise<{ eraseAt: number | undefined; heldBack: boolean }> {
+  // Parked after failing too often: off the clock whatever its holds do meanwhile, so only the
+  // daily retry (`erasure.retryParkedDaily`) or a manual release (`erasure.retryParked`) tries it.
+  if (doc.eraseParkedAt !== undefined) return { eraseAt: undefined, heldBack: false };
+  const withdrawnAt = withdrawnAtOf(type, doc);
+  const held = withdrawnAt !== undefined && (await isHeld(ctx, budget, type, doc, known));
+  return {
+    eraseAt: nextEraseAt({ withdrawnAt, held, current: doc.eraseAt, now }),
+    heldBack: held && !waitsForItsReports(type, doc),
+  };
+}
+
 /** The clock `doc` should carry now, given what holds it. Writes nothing. */
 export async function clockOf(
   ctx: QueryCtx,
@@ -225,12 +284,93 @@ export async function clockOf(
   now: number,
   known: Known = {},
 ): Promise<number | undefined> {
-  // Parked after failing too often: off the clock whatever its holds do meanwhile, so only the
-  // daily retry (`erasure.retryParkedDaily`) or a manual release (`erasure.retryParked`) tries it.
-  if (doc.eraseParkedAt !== undefined) return undefined;
-  const withdrawnAt = withdrawnAtOf(type, doc);
-  const held = withdrawnAt !== undefined && (await isHeld(ctx, budget, type, doc, known));
-  return nextEraseAt({ withdrawnAt, held, current: doc.eraseAt, now });
+  return (await clockStateOf(ctx, budget, type, doc, now, known)).eraseAt;
+}
+
+/**
+ * **The held-back row follows the clock's answer** (Ma284): there while `heldBack`, gone otherwise,
+ * written only when that changes. `doc` is the item as the caller passes it to the clock — its stored
+ * clock (`eraseAt`) the one this transaction found — so the row is read only where one could stand: an
+ * item is held back now, or its clock was stopped (a row stands only beside a stopped clock, and never
+ * for a Post still waiting on its Reports, whose list never grows). At most {@link HELD_ROW_COST}.
+ */
+async function keepHeldRow(
+  ctx: MutationCtx,
+  budget: ReadBudget,
+  type: Erasable,
+  doc: ErasableDoc,
+  heldBack: boolean,
+): Promise<void> {
+  if (!isHoldable(type)) return;
+  if (!heldBack && (doc.eraseAt !== undefined || waitsForItsReports(type, doc))) return;
+  const row = await budget.one('erasureHold', () =>
+    ctx.db
+      .query('erasureHolds')
+      .withIndex('by_target', (q) => q.eq('targetType', type).eq('targetId', doc._id))
+      .first(),
+  );
+  if (heldBack && row === null) {
+    budget.touch('erasureHold');
+    await ctx.db.insert('erasureHolds', { targetType: type, targetId: doc._id });
+  } else if (!heldBack && row !== null) {
+    budget.touch('erasureHold');
+    await ctx.db.delete(row._id);
+  }
+}
+
+/**
+ * An item's held-back row dropped with the item, for a writer that deletes content outside erasure
+ * (the Inbox seed's clear). Erasure itself needs none: it erases only an item whose clock ran, which
+ * has no row. At most {@link HELD_ROW_COST}.
+ */
+export async function dropHeldRow(
+  ctx: MutationCtx,
+  budget: ReadBudget,
+  type: Erasable,
+  id: string,
+): Promise<void> {
+  if (!isHoldable(type)) return;
+  const row = await budget.one('erasureHold', () =>
+    ctx.db
+      .query('erasureHolds')
+      .withIndex('by_target', (q) => q.eq('targetType', type).eq('targetId', id))
+      .first(),
+  );
+  if (row === null) return;
+  budget.touch('erasureHold');
+  await ctx.db.delete(row._id);
+}
+
+/**
+ * The held-back row an item should have, from the item as it stands, for the backfill
+ * (`erasureHolds:backfill`): a stopped clock on a withdrawn, unparked item that a decision or an open
+ * flag holds now. Never moves the clock — an item whose stored clock disagrees with its holds keeps
+ * it, and keeps the row that clock implies. At most {@link HOLD_COST} for its kind.
+ */
+export async function syncHeldRowOf(
+  ctx: MutationCtx,
+  budget: ReadBudget,
+  type: Erasable,
+  doc: ErasableDoc,
+): Promise<boolean> {
+  if (!isHoldable(type)) return false;
+  const stopped =
+    doc.eraseAt === undefined &&
+    doc.eraseParkedAt === undefined &&
+    withdrawnAtOf(type, doc) !== undefined &&
+    !waitsForItsReports(type, doc);
+  const heldBack = stopped && (await isHeld(ctx, budget, type, doc));
+  const row = await budget.one('erasureHold', () =>
+    ctx.db
+      .query('erasureHolds')
+      .withIndex('by_target', (q) => q.eq('targetType', type).eq('targetId', doc._id))
+      .first(),
+  );
+  if (heldBack === (row !== null)) return false;
+  budget.touch('erasureHold');
+  if (row === null) await ctx.db.insert('erasureHolds', { targetType: type, targetId: doc._id });
+  else await ctx.db.delete(row._id);
+  return true;
 }
 
 /**
@@ -250,7 +390,9 @@ export async function refreshClockOf(
   alongside?: Record<string, unknown>,
 ): Promise<number | undefined> {
   // Only what it may pass on: a `Known` value carrying `releasing` would still be assignable here.
-  const next = await clockOf(ctx, budget, type, doc, now, { postHeld: known.postHeld });
+  const { eraseAt: next, heldBack } = await clockStateOf(ctx, budget, type, doc, now, {
+    postHeld: known.postHeld,
+  });
   if (next !== doc.eraseAt || alongside !== undefined) {
     budget.touch(type);
     await ctx.db.patch(doc._id as Id<(typeof ERASABLE)[Erasable]>, {
@@ -258,6 +400,8 @@ export async function refreshClockOf(
       eraseAt: next,
     });
   }
+  // Held back (Ma284): its row follows the answer, in this same transaction.
+  await keepHeldRow(ctx, budget, type, doc, heldBack);
   return next;
 }
 

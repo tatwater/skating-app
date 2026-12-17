@@ -12,6 +12,7 @@ import {
   FRESH_PARKED,
   HEAD,
   NO_SETTLEMENTS,
+  NOT_COUNTED_HEAD,
   NOTHING_PARKED,
   NOW,
   PARKED,
@@ -34,6 +35,7 @@ import {
   failedLockupOf,
   flowOf,
   headStatsOf,
+  heldStatOf,
   kindRowsOf,
   owedRowsOf,
   type PrivacyReads,
@@ -149,11 +151,17 @@ describe('the counts', () => {
 });
 
 describe('the head', () => {
-  it('the four numbers: waiting, erased and settled over 30 UTC days, the consent record', () => {
+  it('the five numbers: waiting, held back, erased and settled over 30 UTC days, the consent record', () => {
     const stats = headStatsOf(HEAD, statesOf(), ZONE);
-    expect(stats.map((s) => s.key)).toEqual(['waiting', 'erased', 'settled', 'consent']);
-    const [waiting, erased, settled, consent] = stats;
+    expect(stats.map((s) => s.key)).toEqual(['waiting', 'held', 'erased', 'settled', 'consent']);
+    const [waiting, held, erased, settled, consent] = stats;
     expect(waiting).toMatchObject({ value: '9', unit: 'items', sub: 'First due Tue 20 Oct' });
+    expect(held).toMatchObject({
+      label: 'Held back',
+      value: '2',
+      unit: 'items',
+      sub: 'A decision or a flag keeps them',
+    });
     expect(erased?.label).toBe(P.HEAD_ERASED);
     expect(erased?.sub).toMatch(/comments · \d+ reports/);
     expect(settled?.unit).toBe(P.DELETED);
@@ -169,21 +177,44 @@ describe('the head', () => {
   it('capped and short: 100+, at least N, a day not counted', () => {
     const stats = headStatsOf(CAPPED_HEAD, statesOf(PRIVACY_SUMMARY, FLOOR_DAYS), ZONE);
     expect(stats[0]?.value).toBe('104+');
-    expect(stats[1]?.value).toMatch(/^at least /);
-    expect(stats[1]?.sub).toBe(P.DAYS_NOT_COUNTED);
+    expect(stats[2]?.value).toMatch(/^at least /);
     expect(stats[2]?.sub).toBe(P.DAYS_NOT_COUNTED);
+    expect(stats[3]?.sub).toBe(P.DAYS_NOT_COUNTED);
+  });
+
+  it('held back: a floor where a kind was capped, one item, none, and not counted yet as —', () => {
+    expect(heldStatOf({ ...HEAD, held: { n: 100, capped: true } })).toMatchObject({
+      value: '100+',
+      unit: 'items',
+      sub: P.HELD_WHY,
+    });
+    expect(heldStatOf({ ...HEAD, held: { n: 1, capped: false } })).toMatchObject({
+      value: '1',
+      unit: 'item',
+    });
+    expect(heldStatOf(EMPTY_HEAD)).toMatchObject({ value: '0', sub: P.NOTHING_HELD });
+    // The server can't count it whole yet: never a number short of the truth.
+    expect(heldStatOf(NOT_COUNTED_HEAD)).toEqual({
+      key: 'held',
+      label: P.HEAD_HELD,
+      value: '—',
+      tone: 'dim',
+      sub: P.NOT_COUNTED_YET,
+    });
+    expect(heldStatOf(undefined)).toMatchObject({ value: '—', tone: 'dim' });
+    expect(heldStatOf(undefined).sub).toBeUndefined();
   });
 
   it('nothing waiting, nobody finalized; records due', () => {
     const empty = headStatsOf(EMPTY_HEAD, statesOf(), ZONE);
     expect(empty[0]?.sub).toBe(P.NOTHING_WAITING);
-    expect(empty[3]?.sub).toBe(P.NONE_CUT_YET);
+    expect(empty[4]?.sub).toBe(P.NONE_CUT_YET);
     const due = headStatsOf(
       { ...HEAD, consent: { ...HEAD.consent, due: { n: 1, capped: false } } },
       statesOf(),
       ZONE,
     );
-    expect(due[3]).toMatchObject({ value: '1', unit: 'record', sub: P.PURGE_NEXT_MORNING });
+    expect(due[4]).toMatchObject({ value: '1', unit: 'record', sub: P.PURGE_NEXT_MORNING });
   });
 });
 
@@ -324,8 +355,29 @@ describe('by kind, parked, the lockups', () => {
       'Requests',
       'Access alerts',
     ]);
-    expect(rows[0]).toMatchObject({ waiting: '2', due: '0', nextDue: 'Tue 20 Oct', lit: true });
-    expect(rows[1]).toMatchObject({ nextDue: '', lit: false });
+    expect(rows[0]).toMatchObject({
+      waiting: '2',
+      due: '0',
+      held: '1',
+      nextDue: 'Tue 20 Oct',
+      lit: true,
+    });
+    expect(rows[1]).toMatchObject({ held: '0', nextDue: '', lit: false });
+    expect(rows.map((r) => r.held)).toEqual(['1', '0', '0', '1', '0', '0', '0']);
+  });
+
+  it('By kind: held lights a kind with nothing waiting, and is — while not counted', () => {
+    const onlyHeld = kindRowsOf(
+      {
+        ...EMPTY_HEAD,
+        kinds: EMPTY_HEAD.kinds.map((k) =>
+          k.kind === 'post' ? { ...k, held: { n: 100, capped: true } } : k,
+        ),
+      },
+      ZONE,
+    );
+    expect(onlyHeld[1]).toMatchObject({ held: '100+', lit: true });
+    expect(kindRowsOf(NOT_COUNTED_HEAD, ZONE).map((r) => r.held)).toEqual(Array(7).fill('—'));
   });
 
   it('parked items: oldest first, a retried one Earlier and Failed again, a fresh one Not yet', () => {

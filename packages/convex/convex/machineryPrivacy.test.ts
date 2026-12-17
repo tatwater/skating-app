@@ -2,8 +2,9 @@
  * **Machinery › Privacy's own reads** (B01-8i, board 6.11): `head` (what each kind has waiting out its
  * 30 days and due now, the next due, the consent record's purges and readings) and `settlements` (the
  * photo settlements owed): the gate, the caller's clock, the optional-index traps, the caps, and —
- * as a property — the head's totals are the kinds' sums, capped when any kind is. No person is named:
- * an uploader is an id.
+ * as a property — the head's totals are the kinds' sums, capped when any kind is; and *Held back*
+ * (Ma284): not counted until its rows' backfill has finished, then each kind's rows as the clock's
+ * writer keeps them. No person is named: an uploader is an id.
  */
 
 import { MACHINERY_READ_SLACK_MS } from '@skating/core';
@@ -11,7 +12,7 @@ import { getDocumentSize } from 'convex/values';
 import { convexTest } from 'convex-test';
 import fc from 'fast-check';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
-import { api } from './_generated/api';
+import { api, internal } from './_generated/api';
 import type { Id } from './_generated/dataModel';
 import { READING_TTL_MS } from './consent';
 import { NOTIFICATION_PREF_DEFAULTS } from './lib/enums';
@@ -272,6 +273,8 @@ describe('head', () => {
       waiting: { n: 2, capped: false },
       due: { n: 2, capped: false },
       nextDueAt: T0 + DAY,
+      // Not counted until the held-back backfill has run.
+      held: null,
     });
     expect(head.waiting).toEqual({ n: 3, capped: false });
     expect(head.due).toEqual({ n: 2, capped: false });
@@ -396,6 +399,7 @@ describe('head', () => {
       waiting: { n: PRIVACY_HEAVY_CAP, capped: true },
       due: { n: 3, capped: false },
       nextDueAt: T0 + DAY,
+      held: null,
     });
   });
 
@@ -482,6 +486,177 @@ describe('the counts sum (property)', () => {
       ),
       { numRuns: 15 },
     );
+  });
+});
+
+describe('held back (Ma284)', () => {
+  /** The held-back rows' backfill, run to its end as after the deploy. */
+  async function backfilled(t: T) {
+    await t.mutation(internal.erasureHolds.backfill, {});
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+  }
+  const heldOf = (head: { kinds: { kind: string; held: unknown }[] }) =>
+    Object.fromEntries(head.kinds.map((k) => [k.kind, k.held]));
+  const none = { n: 0, capped: false };
+
+  test('not counted until the backfill has run to its end: null, never a number short of the truth', async () => {
+    const t = harness();
+    const as = await admin(t);
+    // A row the live writer made after the deploy, before the backfill ran.
+    await t.run((ctx) => ctx.db.insert('erasureHolds', { targetType: 'comment', targetId: 'c1' }));
+    let head = await as.query(api.machineryPrivacy.head, { now: T0 });
+    expect(head.held).toBeNull();
+    expect(head.kinds.every((k) => k.held === null)).toBe(true);
+    // A run under way (its first pass, the rest still scheduled) is not an end.
+    await t.mutation(internal.erasureHolds.backfill, { pageSize: 1 });
+    head = await as.query(api.machineryPrivacy.head, { now: T0 });
+    expect(head.held).toBeNull();
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+    head = await as.query(api.machineryPrivacy.head, { now: T0 });
+    expect(head.held).toEqual({ n: 1, capped: false });
+    expect(heldOf(head)).toEqual({
+      report: none,
+      post: none,
+      comment: { n: 1, capped: false },
+      hazard: none,
+      // Nothing holds a flag or a request: none, read or not.
+      contentFlag: none,
+      waterBodyRequest: none,
+      accessAlert: none,
+    });
+  });
+
+  test('each kind its own items a decision or a flag holds; a Post waiting on its Reports is not one', async () => {
+    const t = harness();
+    const as = await admin(t);
+    await seedProfile(t, 'author');
+    await seedProfile(t, 'other');
+    await seedProfile(t, 'mod', 'moderator');
+    const author = t.withIdentity({ subject: 'author' });
+    const other = t.withIdentity({ subject: 'other' });
+    const mod = t.withIdentity({ subject: 'mod' });
+    const authorId = (
+      await t.run((ctx) =>
+        ctx.db
+          .query('profiles')
+          .filter((q) => q.eq(q.field('clerkUserId'), 'author'))
+          .first(),
+      )
+    )?._id as Id<'profiles'>;
+    const body = await seedBody(t);
+    const { postId, reportIds, hazardId } = await t.run(async (ctx) => {
+      const ids: Id<'reports'>[] = [];
+      for (let i = 0; i < 2; i++) {
+        ids.push(
+          await ctx.db.insert('reports', {
+            authorId,
+            waterBodyId: body,
+            point: { lat: 0.4, lng: 0.8 },
+            skateEndTime: T0 - DAY,
+            reportTime: T0 - DAY,
+            source: 'native' as const,
+            iceTypes: [{ type: 'black_ice' as const }],
+            surfaceTags: [],
+            photoIds: [],
+            moderationStatus: 'visible' as const,
+            hazardIdsCreated: [],
+            createdAt: T0 - DAY,
+            updatedAt: T0 - DAY,
+          }),
+        );
+      }
+      const postId = await ctx.db.insert('posts', {
+        authorId,
+        reportIds: ids,
+        photoIds: [],
+        title: 'Morey',
+        body: 'early',
+        latestSkateEndTime: T0 - DAY,
+        moderationStatus: 'visible',
+        createdAt: T0 - DAY,
+        updatedAt: T0 - DAY,
+      });
+      for (const id of ids) await ctx.db.patch(id, { postId });
+      const hazardId = await ctx.db.insert('hazards', {
+        waterBodyId: body,
+        type: 'pressure_ridge' as const,
+        geometryKind: 'point_radius' as const,
+        geometry: { type: 'Point' as const, coordinates: [0.5, 0.5] },
+        radiusMeters: 30,
+        bbox: { minLat: 0.4, minLng: 0.4, maxLat: 0.6, maxLng: 0.6 },
+        createdByUserId: authorId,
+        photoIds: [],
+        status: 'active' as const,
+        moderationStatus: 'visible' as const,
+        firstReportedAt: T0 - DAY,
+        lastConfirmedAt: T0 - DAY,
+        confirmCount: 0,
+        goneCount: 0,
+        createdAt: T0 - DAY,
+      });
+      return { postId, reportIds: ids, hazardId };
+    });
+    await backfilled(t);
+    const commentId = await author.mutation(api.comments.create, {
+      reportId: reportIds[0] as Id<'reports'>,
+      body: 'rude',
+    });
+    // A decision on the Post holds both its Reports once their author deletes it; the Post waits.
+    await mod.mutation(api.moderation.setModerationStatus, {
+      targetType: 'post',
+      targetId: postId,
+      status: 'hidden',
+      reason: 'off topic',
+    });
+    await author.mutation(api.posts.remove, { postId });
+    // A comment deleted under an open flag.
+    const flagId = await other.mutation(api.contentFlags.flag, {
+      targetType: 'comment',
+      targetId: commentId,
+      reason: 'harassment',
+    });
+    await author.mutation(api.comments.remove, { commentId });
+    // A hazard withdrawn with nothing holding it: waiting, not held.
+    await author.mutation(api.hazardWithdrawal.withdraw, { hazardId });
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+    let head = await as.query(api.machineryPrivacy.head, { now: T0 });
+    expect(heldOf(head)).toMatchObject({
+      report: { n: 2, capped: false },
+      post: none,
+      comment: { n: 1, capped: false },
+      hazard: none,
+    });
+    expect(head.held).toEqual({ n: 3, capped: false });
+    expect(head.kinds.find((k) => k.kind === 'hazard')?.waiting).toEqual({ n: 1, capped: false });
+    // The flag dismissed: the comment's 30 days run again, and it is no longer held back.
+    await mod.mutation(api.moderation.resolveFlag, {
+      flagId,
+      resolution: 'dismissed',
+      reason: 'not harassment',
+    });
+    head = await as.query(api.machineryPrivacy.head, { now: T0 });
+    expect(head.held).toEqual({ n: 2, capped: false });
+    // Counts and kinds only.
+    for (const name of ['author', 'other', 'Person'])
+      expect(JSON.stringify(head)).not.toContain(name);
+  });
+
+  test('a kind past its cap is a floor, and so is the total', async () => {
+    const t = harness();
+    const as = await admin(t);
+    await backfilled(t);
+    await t.run(async (ctx) => {
+      for (let i = 0; i <= PRIVACY_COUNT_CAP; i++) {
+        await ctx.db.insert('erasureHolds', { targetType: 'report', targetId: `r${i}` });
+      }
+      await ctx.db.insert('erasureHolds', { targetType: 'hazard', targetId: 'h' });
+    });
+    const head = await as.query(api.machineryPrivacy.head, { now: T0 });
+    expect(heldOf(head)).toMatchObject({
+      report: { n: PRIVACY_COUNT_CAP, capped: true },
+      hazard: { n: 1, capped: false },
+    });
+    expect(head.held).toEqual({ n: PRIVACY_COUNT_CAP + 1, capped: true });
   });
 });
 

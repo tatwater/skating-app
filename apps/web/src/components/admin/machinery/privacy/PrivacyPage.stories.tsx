@@ -10,6 +10,7 @@ import {
   FAILED_SUMMARY,
   FLOOR_DAYS,
   LATE_SUMMARY,
+  NOT_COUNTED_HEAD,
   PARKED,
   PARKED_SUMMARY,
   SETTLEMENTS,
@@ -22,7 +23,7 @@ import * as P from './privacyWords';
  * cron pieces' clock (14:12 on Wed 14 Oct 2026, New York): the erasure all well (the board's
  * default), two items parked, the photo settlement mid-way with one parked, the consent record's
  * purge, and the States board's strips (not recorded yet, failed three times, late, a read failed, a
- * press refused, a press landing, capped counts); in both modes, and at a phone's 360. Counts, kinds
+ * press refused, a press landing, capped counts, held back not counted yet); in both modes, and at a phone's 360. Counts, kinds
  * and short ids only: no person is named anywhere on the page.
  */
 const meta = {
@@ -66,6 +67,8 @@ export const Erasure: Story = {
     await expect(slot(canvasElement, 'family-kicker')).toHaveTextContent('5 crons · on Convex');
     // The head: waiting, erased and settled over 30 UTC days, the consent record; Retention →.
     await expect(slot(canvasElement, 'head-waiting')).toHaveTextContent('First due Tue 20 Oct');
+    await expect(slot(canvasElement, 'head-held')).toHaveTextContent(`${P.HEAD_HELD}2 items`);
+    await expect(slot(canvasElement, 'head-held')).toHaveTextContent(P.HELD_WHY);
     await expect(slot(canvasElement, 'head-erased')).toHaveTextContent(P.HEAD_ERASED);
     await expect(slot(canvasElement, 'head-settled')).toHaveTextContent(
       'kept · still in use or held',
@@ -84,6 +87,13 @@ export const Erasure: Story = {
     await expect(detail).toHaveAttribute('data-job', erase);
     await expect(slot(detail, 'stat-dueNow')).toHaveTextContent(P.NOTHING_PAST_30);
     await expect(all(detail, 'kind-row')).toHaveLength(7);
+    // By kind's Held: a Report and a hazard a decision or a flag keeps.
+    await expect(slot(detail, 'privacy-by-kind')).toHaveTextContent(P.HELD);
+    const held = (kind: string) =>
+      must(detail.querySelector(`[data-slot="kind-row"][data-kind="${kind}"]`)).children[3];
+    await expect(held('report')).toHaveTextContent('1');
+    await expect(held('hazard')).toHaveTextContent('1');
+    await expect(held('comment')).toHaveTextContent('0');
     await expect(all(detail, 'stays-row')).toHaveLength(3);
     const bar = slot(detail, 'family-actions');
     await expect(slot(bar, 'schedule-only')).toHaveTextContent(
@@ -283,3 +293,21 @@ export const CappedHead: Story = {
   },
 };
 export const CappedHeadLight: Story = { ...CappedHead, ...light };
+
+/**
+ * States · just after the deploy that brought *Held back*: what was held before it is still being
+ * filled in, so the head and By kind say it isn't counted yet — never a smaller number.
+ */
+export const HeldNotCountedYet: Story = {
+  args: { head: NOT_COUNTED_HEAD, initialJob: erase },
+  play: async ({ canvasElement }) => {
+    const head = slot(canvasElement, 'head-held');
+    await expect(head).toHaveTextContent('—');
+    await expect(head).toHaveTextContent(P.NOT_COUNTED_YET);
+    const rows = all(detailOf(canvasElement), 'kind-row');
+    await expect(rows.map((r) => r.children[3]?.textContent)).toEqual(Array(7).fill('—'));
+    // Waiting reads as ever.
+    await expect(slot(canvasElement, 'head-waiting')).toHaveTextContent('9');
+  },
+};
+export const HeldNotCountedYetLight: Story = { ...HeldNotCountedYet, ...light };

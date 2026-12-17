@@ -195,16 +195,17 @@ const n = (x: number) => ({ n: x, capped: false });
 export const HEAD: PrivacyHeadRead = {
   answeredAt: NOW,
   kinds: [
-    { kind: 'report', waiting: n(2), due: none, nextDueAt: local(10, 20, 9, 12) },
-    { kind: 'post', waiting: none, due: none, nextDueAt: null },
-    { kind: 'comment', waiting: n(5), due: none, nextDueAt: local(10, 21, 16, 2) },
-    { kind: 'hazard', waiting: n(1), due: none, nextDueAt: local(11, 6, 8, 30) },
-    { kind: 'contentFlag', waiting: none, due: none, nextDueAt: null },
-    { kind: 'waterBodyRequest', waiting: none, due: none, nextDueAt: null },
-    { kind: 'accessAlert', waiting: n(1), due: none, nextDueAt: local(11, 7, 12, 0) },
+    { kind: 'report', waiting: n(2), due: none, held: n(1), nextDueAt: local(10, 20, 9, 12) },
+    { kind: 'post', waiting: none, due: none, held: none, nextDueAt: null },
+    { kind: 'comment', waiting: n(5), due: none, held: none, nextDueAt: local(10, 21, 16, 2) },
+    { kind: 'hazard', waiting: n(1), due: none, held: n(1), nextDueAt: local(11, 6, 8, 30) },
+    { kind: 'contentFlag', waiting: none, due: none, held: none, nextDueAt: null },
+    { kind: 'waterBodyRequest', waiting: none, due: none, held: none, nextDueAt: null },
+    { kind: 'accessAlert', waiting: n(1), due: none, held: none, nextDueAt: local(11, 7, 12, 0) },
   ],
   waiting: n(9),
   due: none,
+  held: n(2),
   firstDueAt: local(10, 20, 9, 12),
   consent: {
     due: none,
@@ -222,12 +223,23 @@ export const CAPPED_HEAD: PrivacyHeadRead = {
   waiting: { n: 104, capped: true },
 };
 
+/**
+ * Just after the deploy that brought *Held back*: what was held before it is still being filled in,
+ * so the server counts none of it yet.
+ */
+export const NOT_COUNTED_HEAD: PrivacyHeadRead = {
+  ...HEAD,
+  kinds: HEAD.kinds.map((k) => ({ ...k, held: null })),
+  held: null,
+};
+
 /** A fresh deployment: nothing withdrawn, no account finalized. */
 export const EMPTY_HEAD: PrivacyHeadRead = {
   answeredAt: NOW,
-  kinds: HEAD.kinds.map((k) => ({ ...k, waiting: none, due: none, nextDueAt: null })),
+  kinds: HEAD.kinds.map((k) => ({ ...k, waiting: none, due: none, held: none, nextDueAt: null })),
   waiting: none,
   due: none,
+  held: none,
   firstDueAt: null,
   consent: { due: none, firstPurgeAt: null, readingsDue: none },
 };
