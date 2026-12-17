@@ -1,6 +1,6 @@
 import { api } from '@skating/convex/api';
 import type { FeatureFlagKey, FeatureFlagValues } from '@skating/core';
-import { useQuery } from 'convex/react';
+import { useQueries } from 'convex/react';
 import { createContext, createElement, type ReactNode, useContext } from 'react';
 
 export type { FeatureFlagKey } from '@skating/core';
@@ -39,8 +39,22 @@ const FlagsContext = createContext<FeatureFlagValues | undefined>(undefined);
  * Reads every flag once, for the whole app. Mounted in `AppProviders`, inside Convex: one
  * subscription instead of one per caller, and a caller outside it (a story) gets its fallback.
  */
+/**
+ * The one read, as a stable spec (`useQueries` re-subscribes on a new object). `useQueries`, not
+ * `useQuery`: an error comes back as a value rather than thrown into render, so a flags read that
+ * fails — the website deployed before the backend that answers it, a function that throws — takes
+ * no page down with it. Every flag then reads its fallback, as while the read is in flight.
+ */
+const FLAGS_READ = { flags: { query: api.featureFlags.current, args: {} } } as const;
+
+/** What came back, if it is the flags: anything else (an error, a stranger shape) reads as none. */
+function flagsOf(value: unknown): FeatureFlagValues | undefined {
+  if (value === null || typeof value !== 'object' || value instanceof Error) return undefined;
+  return value as FeatureFlagValues;
+}
+
 export function FeatureFlagsProvider({ children }: { children: ReactNode }) {
-  const values = useQuery(api.featureFlags.current, {});
+  const values = flagsOf(useQueries(FLAGS_READ).flags);
   return createElement(FlagsContext.Provider, { value: values }, children);
 }
 
@@ -50,6 +64,6 @@ export function FeatureFlagsProvider({ children }: { children: ReactNode }) {
  * keeps the "flash of the wrong variant" a tri-state would cause out of the call sites.
  */
 export function useFeatureFlag(flag: FeatureFlagKey, fallback: boolean): boolean {
-  const values = useContext(FlagsContext);
-  return values?.[flag] ?? fallback;
+  const value = useContext(FlagsContext)?.[flag];
+  return typeof value === 'boolean' ? value : fallback;
 }

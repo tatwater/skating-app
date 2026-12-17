@@ -5,14 +5,18 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { FEATURE_FLAGS, FeatureFlagsProvider, useFeatureFlag } from './featureFlags';
 
 const mocks = vi.hoisted(() => ({
-  values: undefined as Record<string, boolean> | undefined,
+  values: undefined as unknown,
   useQuery: vi.fn(),
+  specs: new Set<unknown>(),
 }));
 
+// `useQueries` hands an error back as a value, as the real client does for a function that is
+// missing (the website deployed before the backend) or that throws.
 vi.mock('convex/react', () => ({
-  useQuery: (...args: unknown[]) => {
-    mocks.useQuery(...args);
-    return mocks.values;
+  useQueries: (spec: unknown) => {
+    mocks.useQuery(spec);
+    mocks.specs.add(spec);
+    return { flags: mocks.values };
   },
 }));
 
@@ -23,6 +27,38 @@ const inApp = ({ children }: { children: ReactNode }) => (
 beforeEach(() => {
   mocks.values = undefined;
   mocks.useQuery.mockClear();
+  mocks.specs.clear();
+});
+
+describe('a flags read that fails', () => {
+  it.each([
+    [
+      'missing (the website deployed before the backend)',
+      new Error('Could not find public function for featureFlags:current'),
+    ],
+    ['throwing', new Error('[CONVEX Q(featureFlags:current)] Server Error')],
+    ['answering something else', 'nonsense'],
+    ['answering null', null],
+  ])('%s: the page renders and every flag reads its fallback', (_label, answer) => {
+    mocks.values = answer;
+    const on = renderHook(() => useFeatureFlag('gpx-import', true), { wrapper: inApp });
+    expect(on.result.current).toBe(true);
+    const off = renderHook(() => useFeatureFlag('gpx-import', false), { wrapper: inApp });
+    expect(off.result.current).toBe(false);
+  });
+
+  it('a non-boolean value for one flag reads that flag’s fallback', () => {
+    mocks.values = { 'gpx-import': 'yes' };
+    expect(
+      renderHook(() => useFeatureFlag('gpx-import', false), { wrapper: inApp }).result.current,
+    ).toBe(false);
+  });
+
+  it('asks with one stable spec, so a render never re-subscribes', () => {
+    const hook = renderHook(() => useFeatureFlag('gpx-import', false), { wrapper: inApp });
+    hook.rerender();
+    expect(mocks.specs.size).toBe(1);
+  });
 });
 
 describe('useFeatureFlag', () => {
