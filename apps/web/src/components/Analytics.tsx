@@ -3,12 +3,12 @@ import { api } from '@skating/convex/api';
 import { useConvexAuth, useQuery } from 'convex/react';
 import { useEffect } from 'react';
 import {
+  analyticsConfigured,
   analyticsDecision,
   analyticsStartedFor,
   startAnalytics,
   stopAnalytics,
 } from '../lib/analyticsClient';
-import { isConfigured } from '../lib/env';
 
 /**
  * **Product analytics, on a yes only** (D235, B07-4). Renders nothing: it reads who is signed
@@ -34,10 +34,10 @@ export function AnalyticsBridge() {
   const convexReady = !isLoading && isAuthenticated;
   const profile = useQuery(
     api.profiles.current,
-    isConfigured.posthog && isSignedIn && convexReady ? {} : 'skip',
+    analyticsConfigured() && isSignedIn && convexReady ? {} : 'skip',
   );
   const decision = analyticsDecision({
-    configured: isConfigured.posthog,
+    configured: analyticsConfigured(),
     authLoaded: isLoaded,
     signedIn: Boolean(isSignedIn),
     userId,

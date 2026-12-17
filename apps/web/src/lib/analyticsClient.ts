@@ -1,7 +1,7 @@
 import { analyticsAllowed } from '@skating/core';
 import type { PostHog } from 'posthog-js';
 import { useSyncExternalStore } from 'react';
-import { env } from './env';
+import { env, isConfigured } from './env';
 import { posthogOptions } from './posthogOptions';
 
 /**
@@ -19,6 +19,15 @@ import { posthogOptions } from './posthogOptions';
  *
  * Components read the live client through {@link useAnalyticsClient}; `null` means "send nothing".
  */
+
+/**
+ * **Whether this build can count anything at all**: a PostHog token was built in. The one check
+ * behind both starting PostHog (`AnalyticsBridge`) and asking the question (the welcome step and
+ * the strip), so a build that can't count never asks, and nothing is saved for it.
+ */
+export function analyticsConfigured(): boolean {
+  return isConfigured.posthog;
+}
 
 /** What the bridge should do, given what it knows so far. */
 export type AnalyticsDecision =

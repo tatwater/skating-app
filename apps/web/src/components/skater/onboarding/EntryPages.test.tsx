@@ -39,7 +39,21 @@ const m = vi.hoisted(() => ({
   signOut: vi.fn(async () => undefined),
   capture: vi.fn(),
   reload: vi.fn(),
+  /** Whether this build carries a PostHog token (`analyticsConfigured`): on unless a test says not. */
+  posthog: true,
 }));
+vi.mock('@/lib/env', async (load) => {
+  const real = await load<typeof import('@/lib/env')>();
+  return {
+    ...real,
+    isConfigured: {
+      ...real.isConfigured,
+      get posthog() {
+        return m.posthog;
+      },
+    },
+  };
+});
 vi.mock('convex/react', () => ({ ...convexReact, useAction: () => m.suggest }));
 vi.mock('../../kit/toast', async (original) => ({
   ...(await original<typeof import('../../kit/toast')>()),
@@ -552,6 +566,19 @@ describe('/know-before-you-go', () => {
 describe('/welcome', () => {
   describe('the analytics ask', () => {
     const UNASKED = { ...LIVE, welcomeStep: 'home', analyticsConsent: undefined };
+
+    afterEach(() => {
+      m.posthog = true;
+    });
+
+    it('is never asked in a build with no PostHog token: Home comes straight away, nothing saved', () => {
+      m.posthog = false;
+      fakes.queries.set('profiles:current', UNASKED);
+      render(<WelcomePage step="home" onStep={vi.fn()} />);
+      expect(screen.queryByRole('heading', { name: ANALYTICS_CONSENT_COPY.heading })).toBeNull();
+      expect(screen.getByRole('heading', { name: 'Where are you based?' })).toBeInTheDocument();
+      expect(mutation('analyticsConsent:set')).not.toHaveBeenCalled();
+    });
 
     it('comes first, unnumbered, with Yes and No side by side and neither chosen', () => {
       fakes.queries.set('profiles:current', UNASKED);

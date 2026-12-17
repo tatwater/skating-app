@@ -17,8 +17,10 @@ import { useAction, useMutation, useQuery } from 'convex/react';
 import { useEffect, useRef, useState } from 'react';
 
 import { useAnalytics } from '@/lib/analytics';
+import { analyticsConfigured } from '@/lib/analyticsClient';
 import { carryAccount, carryHomeTown, useEntryStore } from '@/lib/entryHold';
 import { useSignOut } from '@/lib/sheetOwner';
+
 import { AnalyticsStep } from '../analytics/AnalyticsAsk';
 import { useAnalyticsAnswer } from '../analytics/useAnalyticsAnswer';
 import { useLocateRead } from '../settings/currentPosition';
@@ -275,8 +277,9 @@ export function WelcomePage({
     if (current !== undefined && current !== asked) onStep(current, { replace: true });
   }, [current, asked, onStep]);
   if (!profile) return null;
-  // Asked once, first, before Home (B07-4): its own question, unnumbered, gone once answered.
-  if (analyticsAnswerDue(profile)) return <WelcomeAnalytics />;
+  // Asked once, first, before Home (B07-4): its own question, unnumbered, gone once answered —
+  // and never in a build that can't count anything (`analyticsConfigured`), where nothing is saved.
+  if (analyticsConfigured() && analyticsAnswerDue(profile)) return <WelcomeAnalytics />;
   return shown === 'home' ? (
     <WelcomeHome />
   ) : (

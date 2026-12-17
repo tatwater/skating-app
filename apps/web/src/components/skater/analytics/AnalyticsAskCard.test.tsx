@@ -6,8 +6,21 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { convexReact, fakes, resetFakes } from '../testMocks';
 
-const m = vi.hoisted(() => ({ toast: vi.fn() }));
+const m = vi.hoisted(() => ({ toast: vi.fn(), posthog: true }));
 vi.mock('convex/react', () => convexReact);
+// Whether this build carries a PostHog token (`analyticsConfigured`): on unless a test says not.
+vi.mock('@/lib/env', async (load) => {
+  const real = await load<typeof import('@/lib/env')>();
+  return {
+    ...real,
+    isConfigured: {
+      ...real.isConfigured,
+      get posthog() {
+        return m.posthog;
+      },
+    },
+  };
+});
 vi.mock('../../kit/toast', () => ({ toast: m.toast }));
 
 import { ANALYTICS_LATER_KEY, AnalyticsAskCard, forgetAnalyticsLater } from './AnalyticsAskCard';
@@ -26,6 +39,7 @@ const set = () => {
 beforeEach(() => {
   resetFakes();
   m.toast.mockClear();
+  m.posthog = true;
   forgetAnalyticsLater();
 });
 
@@ -50,6 +64,14 @@ describe('AnalyticsAskCard', () => {
     fakes.queries.set('profiles:current', profile);
     const { container } = render(<AnalyticsAskCard />);
     expect(container).toBeEmptyDOMElement();
+  });
+
+  it('never asks in a build with no PostHog token, and saves nothing', () => {
+    m.posthog = false;
+    fakes.queries.set('profiles:current', { _id: 'p1' });
+    const { container } = render(<AnalyticsAskCard />);
+    expect(container).toBeEmptyDOMElement();
+    expect(set()).not.toHaveBeenCalled();
   });
 
   it('asks a suspended account too: an answer on analytics is not a contribution', () => {

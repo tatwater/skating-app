@@ -3,6 +3,7 @@ import { analyticsAnswerDue, isLockedOut } from '@skating/core';
 import { useQuery } from 'convex/react';
 import { useState } from 'react';
 
+import { analyticsConfigured } from '@/lib/analyticsClient';
 import { removeKey, sessionStore } from '@/stores/storage';
 
 import { AnalyticsCard } from './AnalyticsAsk';
@@ -42,12 +43,14 @@ export function forgetAnalyticsLater(): void {
  * until either answer saves or the skater says *Not now*. Not while the account waits out its
  * deletion or is banned — a yes would be refused either way (a banned account's no is still in
  * Settings). A suspended account is asked like any other: an answer here is not a contribution.
+ * Never in a build with no PostHog token (`analyticsConfigured`): there is nothing to say yes to.
  */
 export function AnalyticsAskCard() {
   const profile = useQuery(api.profiles.current, {});
   const { busy, answer } = useAnalyticsAnswer();
   const [later, setLater] = useState<string | null>(laterFor);
   if (
+    !analyticsConfigured() ||
     !profile ||
     profile.deletionRequestedAt !== undefined ||
     isLockedOut(profile) ||
