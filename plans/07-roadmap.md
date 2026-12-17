@@ -1073,7 +1073,7 @@ the founder can keep building on dev without risking what they see.*
 - The repository settings in the plan's §9, applied by the founder or on his word
 
 ## Phase B08 — Every email in one voice: the HUD library, our own sign-in codes, and reports shared to the groups
-🟡 **In progress** 2026-12-14 · [plan](./phases/B08-email-redesign.md) · D442 D443 D444 D445 D446 D447 D448 D451 D452
+🟡 **In progress** 2026-12-14 · [plan](./phases/B08-email-redesign.md) · D442 D443 D444 D445 D446 D447 D448 D451 D452 D456 D457 D459 D460
 
 Every email Gli sends moves onto one library in the HUD style the founder designed in Paper, with a
 dark mode and a REF that is a real row in a send log, so a support conversation can find the exact
@@ -1085,11 +1085,15 @@ off for one person. Gli joins the four groups as one address and keeps their mai
 archive that nothing reads yet, counted by day on Machinery › Notifications. *Every email looks
 like Gli, and a skater's report can reach the group they already read.*
 
+#### Deferred
+- ⚪ **Sharing to groups on the phone** — the web has it; the phone doesn't yet → [`phase-B04`](./phases/B04-skater-contributions.md)
+
 #### Owed
 - Gli's member address (`gli@post.skate.report`) joined to the four groups
 - On dev, after B08-3a deploys: `GROUP_MEMBER_EMAIL` set, the four groups seeded, the two test groups added (phase §16)
 - Clerk's per-template switches on dev, after a second account proves the path (the next dev sign-in gets both emails)
 - Sentry's missing report of the dev crash: a content blocker, or no DSN on Vercel
+- For sharing (B08-3b) on dev: Resend's `post.skate.report` verified for sending, Clerk allowing a second email per account, the two test groups added (phase §10, §17)
 
 ## Deferred register
 

@@ -179,6 +179,9 @@ Each entry: the date, where it was found, what is wrong or missing, and where th
 - **2026-12-16 · found by** the same scoping — the phone has no Feedback door: the web's skater shell
   files feedback into the Support lane, and the phone offers only the support screen. Whether the
   phone gets its own, and where it sits, is a skater-app question. *Not yet planned.*
+- **2026-12-16 · found by** B08-3b — sharing a post to the skating groups isn't in the mobile app
+  yet: the web's report sheet, own-report view and Settings have it (B08 §17), the phone has none of
+  the three. *Not yet planned.*
 
 ---
 
