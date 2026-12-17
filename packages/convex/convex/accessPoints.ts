@@ -73,7 +73,7 @@ import { MAX_ACCESS_ROWS_PER_BODY, MAX_PUT_IN_ROWS_SCANNED } from './lib/accessL
 import { checkedReason, readSnapshot, writeAudit, writeSnapshot } from './lib/audit';
 import { hasCapability, requireCapability, requireContributor } from './lib/auth';
 import { resolveSurvivor } from './lib/bodies';
-import { queueLibraryRefresh, refreshBodyLibrary } from './lib/bodyLibrary';
+import { linkAuditRow, queueLibraryRefresh, refreshBodyLibrary } from './lib/bodyLibrary';
 import { ACCESS_ALERT_TARGETS, ACCESS_AMENITIES, APPROACH_KINDS } from './lib/enums';
 import {
   assertOwnedPhotos,
@@ -1411,6 +1411,20 @@ export async function setOfficialParkingImpl(
     },
     createdAt: now,
   });
+  // The audit hook linked the row to the bodies the lot serves now; a body this edit took out is
+  // linked too, so the change shows in its History (at most `MAX_LOT_LAKES` links, one small row each).
+  await linkAuditRow(
+    ctx,
+    {
+      actionId,
+      action: 'set_parking_area',
+      targetType: 'parkingArea',
+      targetId: parkingAreaId,
+      createdAt: now,
+      actorId: actor._id,
+    },
+    unlinked,
+  );
   // Each walk as it was, for the undo to give back (a path can be long: kept beside the row).
   if (walksTaken.length > 0) {
     await writeSnapshot(ctx, actionId, { putIns: walksTaken } satisfies LotEditSnapshot);

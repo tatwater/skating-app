@@ -998,6 +998,35 @@ describe('a body taken out of a lot’s Serves', () => {
     expect((await t.run((ctx) => ctx.db.get(putIns[1])))?.parkingAreaId).toBeUndefined();
   });
 
+  test('shows in the History of the body taken out as well as the one kept, and so does its undo', async () => {
+    const s = await seeded();
+    const { t, mod, a, b } = s;
+    const edit = await takeOutB(s);
+    const shows = async (waterBodyId: Id<'waterBodies'>, actionId: Id<'moderationActions'>) =>
+      (await mod.as.query(api.bodyConsole.history, { waterBodyId })).entries.some(
+        (e) => e.id === actionId,
+      );
+    expect(await shows(a, edit._id)).toBe(true);
+    expect(await shows(b, edit._id)).toBe(true);
+    // Who on the body taken out names the moderator who took it out.
+    const links = await t.run((ctx) =>
+      ctx.db
+        .query('auditBodyLinks')
+        .withIndex('by_action', (q) => q.eq('actionId', edit._id))
+        .collect(),
+    );
+    expect(links.map((l) => [l.waterBodyId, l.actor]).sort()).toEqual(
+      [
+        [a, mod.id],
+        [b, mod.id],
+      ].sort(),
+    );
+    await mod.as.mutation(api.undo.run, { actionId: edit._id });
+    const undo = await newestOn(t, s.lotId);
+    expect(await shows(a, undo._id)).toBe(true);
+    expect(await shows(b, undo._id)).toBe(true);
+  });
+
   test('a new put-in on that body imported later is left off the lot too, with no walk from it', async () => {
     const s = await seeded();
     const { t, b, lotId } = s;
