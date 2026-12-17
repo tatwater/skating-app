@@ -33,7 +33,6 @@ import type { Doc, Id } from './_generated/dataModel';
 import { internalMutation, mutation, query } from './_generated/server';
 import { startAndSchedule } from './groupShares';
 import { requireContributor, requireProfile } from './lib/auth';
-import { latestShareOf } from './lib/groupShares';
 import {
   bodyInfoFor,
   loadFeedViewer,
@@ -41,6 +40,7 @@ import {
   servedFeedSeason,
   toPostCard,
 } from './lib/feedCards';
+import { latestShareOf } from './lib/groupShares';
 import { refreshPostSearchText } from './lib/postSync';
 import { createPost, editPostWords, postArgs } from './lib/reportWrite';
 import { authorRemovePost } from './moderation';

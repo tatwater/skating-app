@@ -24,7 +24,12 @@ import type { Id } from './_generated/dataModel';
 import { type ActionCtx, internalAction } from './_generated/server';
 import { clerkAddressState, clerkEmailLookup } from './lib/clerkEmail';
 import { groupMemberAddress } from './lib/groupMail';
-import { type ClaimedMap, claimedMapSvg, type ShareClaim } from './lib/groupShares';
+import {
+  type ClaimedMap,
+  claimedMapSvg,
+  mapDeleteDelayMs,
+  type ShareClaim,
+} from './lib/groupShares';
 import { sendHud } from './lib/hudMail';
 import type { SendOutcome } from './lib/resend';
 import { sentOutcomeOf } from './lib/sentEmails';
@@ -108,7 +113,19 @@ async function storeMap(
     if (!kept) return 'lost';
   } catch {
     console.warn('group share: a map was not attached; its file is deleted');
-    await ctx.storage.delete(storageId).catch(() => undefined);
+    try {
+      await ctx.storage.delete(storageId);
+    } catch {
+      // Storage refused too: a retrying job holds the file's only pointer until it goes.
+      await ctx.scheduler
+        .runAfter(mapDeleteDelayMs(0), internal.groupShares.deleteMapFiles, {
+          storageIds: [storageId],
+          attempt: 1,
+        })
+        .catch(() =>
+          console.error('group share: an unattached map file could not be scheduled for deletion'),
+        );
+    }
     return null;
   }
   return await ctx.storage.getUrl(storageId);

@@ -20,6 +20,7 @@ import {
   claimedMapSvg,
   GROUP_SHARE_SEND_LIMIT_MS,
   GROUP_SHARE_WATCH_MS,
+  MAP_DELETE_ATTEMPTS,
   SHARE_REFUSAL_WORDS,
 } from './lib/groupShares';
 import schema from './schema';
@@ -34,6 +35,16 @@ vi.mock('@resvg/resvg-wasm', () => ({
     }
   },
 }));
+// Storage refusing a delete, for the ids a test names; everything else deletes as it does.
+const refuse = vi.hoisted(() => new Set<string>());
+vi.mock('./lib/storageBlobs', async (load) => {
+  const real = await load<typeof import('./lib/storageBlobs')>();
+  return {
+    ...real,
+    deleteStoredBlob: (ctx: Parameters<typeof real.deleteStoredBlob>[0], id: string) =>
+      refuse.has(id) ? Promise.resolve('refused') : real.deleteStoredBlob(ctx, id as never),
+  };
+});
 vi.mock('node:module', () => ({ createRequire: () => ({ resolve: () => '/wasm' }) }));
 vi.mock('node:fs', () => ({ readFileSync: () => new Uint8Array() }));
 
@@ -136,6 +147,10 @@ async function runDue(t: T, to: number) {
     const args = due.args[0] as never;
     if (due.name === 'groupShareSend:send') await t.action(internal.groupShareSend.send, args);
     else if (due.name === 'groupShares:watch') await t.mutation(internal.groupShares.watch, args);
+    else if (due.name === 'groupShares:dropReportMaps')
+      await t.mutation(internal.groupShares.dropReportMaps, args);
+    else if (due.name === 'groupShares:deleteMapFiles')
+      await t.mutation(internal.groupShares.deleteMapFiles, args);
   }
   vi.setSystemTime(Math.max(to, Date.now()));
 }
@@ -803,6 +818,11 @@ describe('the claim’s map and facts', () => {
         ...(bare ? {} : { activityId, hazardIdsCreated: hazards, photoIds }),
         subAreaId,
         subAreaName: 'North Bay',
+        // Chips located in the bay (its name read for the email) and in one that's gone.
+        iceTypes: [
+          { type: 'black_ice', where: { subAreaId, sector: 'N' } },
+          { type: 'snow_ice', where: { subAreaId: 'not-a-bay' } },
+        ],
         putInId,
         point: { lat: 43.62, lng: -72.18 },
         place: { town: 'Enfield' } as Doc<'reports'>['place'],
@@ -843,6 +863,10 @@ describe('the claim’s map and facts', () => {
     expect(shown.hazards).toBe(3);
     expect(shown.photos).toBe(2);
     expect(shown.map?.alt).toBe('Map of Mascoma Lake with the skate’s track');
+    expect(shown.facts).toContainEqual({
+      label: 'Ice types',
+      value: 'Black ice, north end of North Bay; Snow ice',
+    });
     expect(shown.map?.waterBodyId).toBe(w.mascoma);
     // The put-in drawn and named only when shown; the track's ends trimmed when it isn't.
     expect(shown.facts).toContainEqual({ label: 'Put-in', value: 'Shaker Bridge launch, Enfield' });
@@ -1172,6 +1196,127 @@ describe('deletion', () => {
     await w.t.mutation(internal.groupShares.dropReportMaps, { postId, reportId: b });
     await w.t.mutation(internal.groupShares.dropReportMaps, { postId, reportId: a });
     expect((await w.t.run((ctx) => ctx.db.get(shareId)))?.maps).toBeUndefined();
+  });
+
+  test('an erased report’s map that storage refuses stays listed and is tried again', async () => {
+    const w = await world();
+    const { postId, reportIds } = await post(w, { bodies: [w.mascoma] });
+    const [a] = reportIds as [Id<'reports'>];
+    const file = await w.t.run((ctx) => ctx.storage.store(new Blob(['a'])));
+    const shareId = await w.t.run((ctx) =>
+      ctx.db.insert('groupShares', {
+        postId,
+        authorId: w.pat.id,
+        status: 'sent',
+        day: groupShareDayOf(NOW),
+        createdAt: NOW,
+        sendAfter: NOW,
+        maps: [{ reportId: a, storageId: file }],
+      }),
+    );
+    refuse.add(file);
+    try {
+      await w.t.mutation(internal.groupShares.dropReportMaps, { postId, reportId: a });
+      expect((await w.t.run((ctx) => ctx.db.get(shareId)))?.maps).toEqual([
+        { reportId: a, storageId: file },
+      ]);
+      expect((await jobs(w.t)).some((j) => j.name === 'groupShares:dropReportMaps')).toBe(true);
+      // Still refused at the next try: it waits longer and tries again.
+      await runDue(w.t, NOW + 2 * MIN);
+      expect(await w.t.run((ctx) => ctx.storage.getUrl(file))).not.toBeNull();
+      refuse.delete(file);
+      await runDue(w.t, NOW + 60 * MIN);
+      expect(await w.t.run((ctx) => ctx.storage.getUrl(file))).toBeNull();
+      expect((await w.t.run((ctx) => ctx.db.get(shareId)))?.maps).toBeUndefined();
+    } finally {
+      refuse.clear();
+    }
+  });
+
+  test('the retries stop after the last attempt, leaving the file listed for the erase', async () => {
+    const w = await world();
+    const { postId, reportIds } = await post(w, { bodies: [w.mascoma] });
+    const [a] = reportIds as [Id<'reports'>];
+    const file = await w.t.run((ctx) => ctx.storage.store(new Blob(['a'])));
+    await w.t.run((ctx) =>
+      ctx.db.insert('groupShares', {
+        postId,
+        authorId: w.pat.id,
+        status: 'sent',
+        day: groupShareDayOf(NOW),
+        createdAt: NOW,
+        sendAfter: NOW,
+        maps: [{ reportId: a, storageId: file }],
+      }),
+    );
+    refuse.add(file);
+    try {
+      await w.t.mutation(internal.groupShares.dropReportMaps, {
+        postId,
+        reportId: a,
+        attempt: MAP_DELETE_ATTEMPTS - 1,
+      });
+      expect((await jobs(w.t)).some((j) => j.name === 'groupShares:dropReportMaps')).toBe(false);
+      expect(logged.some((l) => l.includes('still not deleted'))).toBe(true);
+    } finally {
+      refuse.clear();
+    }
+  });
+
+  test('a map file no share lists is deleted, retried while storage refuses it', async () => {
+    const w = await world();
+    const file = await w.t.run((ctx) => ctx.storage.store(new Blob(['a'])));
+    refuse.add(file);
+    try {
+      await w.t.mutation(internal.groupShares.deleteMapFiles, { storageIds: [file], attempt: 1 });
+      expect(await w.t.run((ctx) => ctx.storage.getUrl(file))).not.toBeNull();
+      const next = (await jobs(w.t)).find((j) => j.name === 'groupShares:deleteMapFiles');
+      expect(next?.args[0]).toMatchObject({ storageIds: [file], attempt: 2 });
+      refuse.delete(file);
+      await runDue(w.t, NOW + 60 * MIN);
+      expect(await w.t.run((ctx) => ctx.storage.getUrl(file))).toBeNull();
+      // At the last attempt it gives up and says so.
+      const other = await w.t.run((ctx) => ctx.storage.store(new Blob(['b'])));
+      refuse.add(other);
+      await w.t.mutation(internal.groupShares.deleteMapFiles, {
+        storageIds: [other],
+        attempt: MAP_DELETE_ATTEMPTS - 1,
+      });
+      expect(logged.some((l) => l.includes('unlisted map file'))).toBe(true);
+    } finally {
+      refuse.clear();
+    }
+  });
+
+  test('a map stored after its share is gone, and refused, is handed to the retry job', async () => {
+    const w = await world();
+    const { postId, reportIds } = await post(w, { bodies: [w.mascoma] });
+    const [a] = reportIds as [Id<'reports'>];
+    const shareId = await w.t.run((ctx) =>
+      ctx.db.insert('groupShares', {
+        postId,
+        authorId: w.pat.id,
+        status: 'waiting',
+        day: groupShareDayOf(NOW),
+        createdAt: NOW,
+        sendAfter: NOW,
+      }),
+    );
+    await w.t.run((ctx) => ctx.db.delete(shareId));
+    const file = await w.t.run((ctx) => ctx.storage.store(new Blob(['a'])));
+    refuse.add(file);
+    try {
+      const kept = await w.t.mutation(internal.groupShares.attachMaps, {
+        shareId,
+        claimedAt: NOW,
+        maps: [{ reportId: a, storageId: file }],
+      });
+      expect(kept).toBe(false);
+      const next = (await jobs(w.t)).find((j) => j.name === 'groupShares:deleteMapFiles');
+      expect(next?.args[0]).toMatchObject({ storageIds: [file], attempt: 1 });
+    } finally {
+      refuse.clear();
+    }
   });
 
   test('a deletion request clears the group reply address with the sign-in one', async () => {

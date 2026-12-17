@@ -43,6 +43,7 @@ import {
   type SkateQuality,
   type Suitability,
 } from './types';
+import { describeWhere, whereCoversBody } from './where';
 import { dayKeyIn } from './zonedTime';
 
 /** How long a share waits before it sends, so the skater can still cancel it. */
@@ -254,30 +255,59 @@ const chipNote = (chip: ChipInput<string>): string | undefined => {
   return note ? note : undefined;
 };
 
-/** A chip list as one row: one chip keeps its note apart; several read "Black ice, Snow ice near the inlet". */
+/**
+ * Where a chip is about, in words ("north end", "the head of Malletts Bay"), or nothing for the whole
+ * lake. A sighting is never left reading as the whole lake when its place can't be put in words — a
+ * bay whose name isn't known, a tap with no name — so it says "part of the lake", as the app does
+ * (`describeSighting`, D210).
+ */
+function chipPlace(
+  chip: ChipInput<string>,
+  bayNames: Readonly<Record<string, string>>,
+  sighting: boolean,
+): string | undefined {
+  if (typeof chip === 'string' || chip.where === undefined) return undefined;
+  const place = describeWhere(chip.where, bayNames);
+  if (place) return place;
+  return sighting && !whereCoversBody(chip.where) ? 'part of the lake' : undefined;
+}
+
+/**
+ * A chip list as one row, each chip with its place: one chip keeps its note apart ("Frozen over,
+ * north end" + " after noon"); several read "Black ice, north end; Snow ice near the inlet" — a
+ * semicolon between chips once any chip carries a place, so the place's comma can't run into the
+ * next chip.
+ */
 function chipFact(
   label: string,
   chips: readonly ChipInput<string>[] | undefined,
   word: (key: string) => string,
+  bayNames: Readonly<Record<string, string>>,
+  sighting = false,
 ): ShareFact | null {
   const list = (chips ?? []).filter((c) => chipType(c) !== '');
   if (list.length === 0) return null;
+  const named = (c: ChipInput<string>): string => {
+    const place = chipPlace(c, bayNames, sighting);
+    return place !== undefined ? `${word(chipType(c))}, ${place}` : word(chipType(c));
+  };
   if (list.length === 1) {
     const only = list[0] as ChipInput<string>;
     const note = chipNote(only);
     // The email draws a note straight after its value, so it carries its own space.
     return {
       label,
-      value: word(chipType(only)),
+      value: named(only),
       ...(note !== undefined ? { note: ` ${note}` } : {}),
     };
   }
+  const placed = list.some((c) => chipPlace(c, bayNames, sighting) !== undefined);
   const value = list
     .map((c) => {
       const note = chipNote(c);
-      return note !== undefined ? `${word(chipType(c))} ${note}` : word(chipType(c));
+      return note !== undefined ? `${named(c)} ${note}` : named(c);
     })
-    .join(', ');
+    .join(placed ? '; ' : ', ');
   return { label, value };
 }
 
@@ -288,7 +318,10 @@ function chipFact(
  * field the report left blank is left out, so a sparse report reads as one line or none. The
  * author's words throughout, never ours about the ice (D3).
  */
-export function groupShareFacts(words: ShareReportWords): ShareFact[] {
+export function groupShareFacts(
+  words: ShareReportWords,
+  bayNames: Readonly<Record<string, string>> = {},
+): ShareFact[] {
   const rows: ShareFact[] = [];
   const push = (row: ShareFact | null) => {
     if (row !== null && row.value.trim() !== '') rows.push(row);
@@ -296,9 +329,17 @@ export function groupShareFacts(words: ShareReportWords): ShareFact[] {
   if (words.observedFrom !== undefined && words.observedFrom !== 'on_ice') {
     push({ label: 'Seen', value: OBSERVED_FROM_LABELS[words.observedFrom] });
   }
-  push(chipFact('Saw', words.sightings, (k) => SIGHTING_LABELS[k as Sighting] ?? humanizeEnum(k)));
-  push(chipFact('Ice types', words.iceTypes, humanizeEnum));
-  push(chipFact('Surface', words.surfaceTags, humanizeEnum));
+  push(
+    chipFact(
+      'Saw',
+      words.sightings,
+      (k) => SIGHTING_LABELS[k as Sighting] ?? humanizeEnum(k),
+      bayNames,
+      true,
+    ),
+  );
+  push(chipFact('Ice types', words.iceTypes, humanizeEnum, bayNames));
+  push(chipFact('Surface', words.surfaceTags, humanizeEnum, bayNames));
   const readings = (words.iceThickness?.readings ?? [])
     .map((r) => formatThicknessReading(r))
     .filter((r): r is string => r !== null);

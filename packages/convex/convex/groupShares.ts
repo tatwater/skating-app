@@ -21,10 +21,13 @@ import {
   attachMaps as attachShareMaps,
   cancelShare,
   claimShare,
+  deleteOrphanMapFiles,
   dropReportMaps as dropErasedReportMaps,
   finishShare,
   GROUP_SHARE_WATCH_MS,
   latestShareOf,
+  MAP_DELETE_ATTEMPTS,
+  mapDeleteDelayMs,
   outlineOf,
   postReports,
   releaseShare,
@@ -189,8 +192,40 @@ export const outline = internalQuery({
 
 /** An erased report's maps, off every share of its post (`erasure.eraseReport` schedules it). */
 export const dropReportMaps = internalMutation({
-  args: { postId: v.id('posts'), reportId: v.id('reports') },
-  handler: (ctx, { postId, reportId }) => dropErasedReportMaps(ctx, postId, reportId),
+  args: { postId: v.id('posts'), reportId: v.id('reports'), attempt: v.optional(v.number()) },
+  handler: async (ctx, { postId, reportId, attempt = 0 }) => {
+    const stayed = await dropErasedReportMaps(ctx, postId, reportId);
+    if (stayed === 0) return;
+    // Storage refused a file: the share still lists it, and this job tries it again.
+    if (attempt + 1 >= MAP_DELETE_ATTEMPTS) {
+      console.error(
+        `group share: ${stayed} erased report map file(s) still not deleted; left listed`,
+      );
+      return;
+    }
+    await ctx.scheduler.runAfter(mapDeleteDelayMs(attempt), internal.groupShares.dropReportMaps, {
+      postId,
+      reportId,
+      attempt: attempt + 1,
+    });
+  },
+});
+
+/** Map files no share lists, deleted with retries (see `lib/groupShares.deleteOrphanMapFiles`). */
+export const deleteMapFiles = internalMutation({
+  args: { storageIds: v.array(v.id('_storage')), attempt: v.number() },
+  handler: async (ctx, { storageIds, attempt }) => {
+    const stayed = await deleteOrphanMapFiles(ctx, storageIds);
+    if (stayed.length === 0) return;
+    if (attempt + 1 >= MAP_DELETE_ATTEMPTS) {
+      console.error(`group share: ${stayed.length} unlisted map file(s) still not deleted`);
+      return;
+    }
+    await ctx.scheduler.runAfter(mapDeleteDelayMs(attempt), internal.groupShares.deleteMapFiles, {
+      storageIds: stayed,
+      attempt: attempt + 1,
+    });
+  },
 });
 
 /** A share's watch: see `lib/groupShares.watchShare`. */

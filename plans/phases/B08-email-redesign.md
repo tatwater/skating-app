@@ -447,11 +447,19 @@ test group 2 New Hampshire's; any admin can change a group's states on the Group
   refused at once (*This post can't be shared*), rather than counting down and failing.
 - **A map that won't draw** (resvg, storage or the attach failing) leaves its section without one,
   and its hazards are named in the facts instead, so a hazard never drops out of the email. Each map
-  is on the share the moment it's stored; one stored and not attached is deleted by the send.
+  is on the share the moment it's stored; one stored and not attached is deleted by the send, and
+  one storage won't delete then is handed to a job that tries again (its arguments the file's only
+  pointer), as is one stored after its share was gone.
 - **Maps go with what they show.** An erased report's map leaves every share of its post (in a job
   of its own, as the post's own re-derive is); one storage won't delete stays pointed at — kept on
-  the share, the post's erase retrying it, the account's erase stopping its page for the finalize
-  tick to re-drive — never dropped with its only pointer. A moderator's removal leaves the map be.
+  the share, the report's job trying again (a minute, then four times longer each time up to six
+  hours, eight tries), the post's erase retrying it, the account's erase stopping its page for the
+  finalize tick to re-drive — never dropped with its only pointer. A moderator's removal leaves the
+  map be.
+- **Each chip says where.** A sighting, ice type or surface chip carries its place, as the app says
+  it ("Frozen over, north end"; "Black ice, north end of Malletts Bay; Snow ice"), the bay's name read
+  at the claim; a sighting whose place can't be put in words reads "part of the lake", never as the
+  whole lake (D210).
 - **The reply address at send time.** A chosen one goes out while Clerk still holds it verified;
   Clerk unreachable keeps it; Clerk saying no — unverified, or no longer on the account at all — falls
   back to the sign-in address, from the profile or else Clerk. With none at all the share fails (*no

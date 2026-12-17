@@ -72,6 +72,8 @@ const NOT_PHOTO_BLOBS: Record<string, string> = {
   // share, a claim that no longer stands, the post's erase, the account's — goes through it.
   'lib/groupShares.ts:deleteShareMapFiles': 'a group share’s map file',
   'groupShareSend.ts:storeMap': 'a group share’s map file the send stored and couldn’t attach',
+  'lib/groupShares.ts:deleteOrphanMapFiles':
+    'a group share’s map file no share lists (the send’s, refused at its first delete), retried',
 };
 
 /** The honest delete itself (`lib/storageBlobs`), which every blob delete above goes through. */
@@ -201,6 +203,8 @@ const STORAGE_ID_TAKERS: Record<string, string> = {
   'basemap.ts:getServingUrl': 'internal: the operator resolves an uploaded basemap’s URL',
   'groupShares.ts:attachMaps':
     'internal, the send’s own just-stored map files: kept on its share while the claim stands, else deleted at once',
+  'groupShares.ts:deleteMapFiles':
+    'internal, only ever scheduled by the send or attachMaps with map files they stored themselves and couldn’t delete',
   'emailImages.ts:attach':
     'internal, the keep run’s own file: refuses one not tagged with the row (notOurs), untouched',
 };

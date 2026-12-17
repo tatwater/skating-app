@@ -243,6 +243,50 @@ describe('a report’s words', () => {
   });
 });
 
+describe('where each chip was seen', () => {
+  test('a chip keeps its place, as the app says it', () => {
+    expect(
+      groupShareFacts({
+        sightings: [{ type: 'frozen', where: { sector: 'N' } }],
+        iceTypes: [{ type: 'black_ice', where: { sector: 'N' }, note: 'by the dam' }],
+        surfaceTags: [],
+      }),
+    ).toEqual([
+      { label: 'Saw', value: 'Frozen over, north end' },
+      { label: 'Ice types', value: 'Black ice, north end', note: ' by the dam' },
+    ]);
+  });
+
+  test('a bay is named when its name is known; several placed chips split on semicolons', () => {
+    const facts = groupShareFacts(
+      {
+        iceTypes: [
+          { type: 'black_ice', where: { subAreaId: 'bay1', sector: 'N' } },
+          { type: 'snow_ice' },
+        ],
+        surfaceTags: [],
+      },
+      { bay1: 'Malletts Bay' },
+    );
+    expect(facts).toEqual([
+      { label: 'Ice types', value: 'Black ice, north end of Malletts Bay; Snow ice' },
+    ]);
+  });
+
+  test('a sighting whose place can’t be put in words never reads as the whole lake', () => {
+    expect(
+      groupShareFacts({
+        sightings: [{ type: 'frozen', where: { subAreaId: 'unknown' } }],
+        iceTypes: [{ type: 'black_ice', where: { subAreaId: 'unknown' } }],
+        surfaceTags: [],
+      }),
+    ).toEqual([
+      { label: 'Saw', value: 'Frozen over, part of the lake' },
+      { label: 'Ice types', value: 'Black ice' },
+    ]);
+  });
+});
+
 describe('the track’s length', () => {
   test('to a tenth of a mile, nothing under one', () => {
     expect(trackMiles([])).toBeNull();

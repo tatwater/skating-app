@@ -51,6 +51,7 @@ import {
 } from '@skating/core';
 import type { GroupPostInput, GroupPostSection } from '@skating/email';
 import type { LineString, MultiPolygon, Polygon } from 'geojson';
+import { internal } from '../_generated/api';
 import type { Doc, Id } from '../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../_generated/server';
 import { isDevDeployment } from './deployment';
@@ -405,6 +406,27 @@ function hazardPoint(geometry: Doc<'hazards'>['geometry']): LngLat | null {
 }
 
 /** A sub-area's outer ring, when it is still listed. */
+/**
+ * The names of the bays a report's chips are located in ("Black ice, north end of Malletts Bay"),
+ * so the email says where each was seen, as the app does. Bounded by the report's own chips; a bay
+ * since removed keeps no name and its chip reads without it.
+ */
+async function chipBayNames(
+  ctx: QueryCtx,
+  chips: readonly (string | { where?: { subAreaId?: string } })[],
+): Promise<Record<string, string>> {
+  const names: Record<string, string> = {};
+  for (const chip of chips) {
+    const id = typeof chip === 'string' ? undefined : chip.where?.subAreaId;
+    if (id === undefined || id in names) continue;
+    const normalized = ctx.db.normalizeId('waterBodySubAreas', id);
+    const bay = normalized ? await ctx.db.get(normalized) : null;
+    names[id] = bay && bay.removedAt === undefined ? bay.name : '';
+  }
+  for (const id of Object.keys(names)) if (names[id] === '') delete names[id];
+  return names;
+}
+
 async function subAreaRing(
   ctx: QueryCtx,
   subAreaId: Id<'waterBodySubAreas'> | undefined,
@@ -502,12 +524,17 @@ async function sectionFor(
     ...(report.conditions !== undefined ? { conditions: report.conditions } : {}),
     ...(putIn !== undefined ? { putIn } : {}),
   };
+  const bays = await chipBayNames(ctx, [
+    ...(report.sightings ?? []),
+    ...report.iceTypes,
+    ...report.surfaceTags,
+  ]);
   // Hazards the map can't show (there is no map) are named in the facts instead.
   const named =
     hazards.length > 0
-      ? groupShareFacts({ ...words, hazardTypes: hazards.map((h) => h.type) })
+      ? groupShareFacts({ ...words, hazardTypes: hazards.map((h) => h.type) }, bays)
       : null;
-  const facts = !drawn && named !== null ? named : groupShareFacts(words);
+  const facts = !drawn && named !== null ? named : groupShareFacts(words, bays);
   const miles = track && drawn ? trackMiles(track) : null;
   const base = webBase();
   const bodyId = body.doc?._id ?? report.waterBodyId;
@@ -688,12 +715,25 @@ async function dropMaps(
   ctx: MutationCtx,
   share: Doc<'groupShares'>,
   which: (map: ShareMap) => boolean = () => true,
-): Promise<void> {
+): Promise<number> {
   const maps = share.maps ?? [];
   const going = maps.filter(which);
-  if (going.length === 0) return;
-  const left = [...maps.filter((m) => !which(m)), ...(await deleteShareMapFiles(ctx, going))];
+  if (going.length === 0) return 0;
+  const stayed = await deleteShareMapFiles(ctx, going);
+  const left = [...maps.filter((m) => !which(m)), ...stayed];
   await ctx.db.patch(share._id, { maps: left.length > 0 ? left : undefined });
+  return stayed.length;
+}
+
+/**
+ * **Trying again to delete a map file** that storage refused: {@link MAP_DELETE_ATTEMPTS} tries,
+ * a minute after the first and four times longer each time, never more than six hours apart
+ * (about a day and a half in all). Past that the file is left to the post's or the account's
+ * erase, which deletes every map its shares still list, and the log says so.
+ */
+export const MAP_DELETE_ATTEMPTS = 8;
+export function mapDeleteDelayMs(attempt: number): number {
+  return Math.min(60_000 * 4 ** attempt, 6 * 60 * 60 * 1000);
 }
 
 /**
@@ -720,12 +760,28 @@ export async function dropReportMaps(
   ctx: MutationCtx,
   postId: Id<'posts'>,
   reportId: Id<'reports'>,
-): Promise<void> {
+): Promise<number> {
   const shares = await ctx.db
     .query('groupShares')
     .withIndex('by_post', (q) => q.eq('postId', postId))
     .take(REPORT_MAP_SHARES);
-  for (const share of shares) await dropMaps(ctx, share, (m) => m.reportId === reportId);
+  let stayed = 0;
+  for (const share of shares) stayed += await dropMaps(ctx, share, (m) => m.reportId === reportId);
+  return stayed;
+}
+
+/**
+ * **Map files no share lists** (a map stored by a send whose share was gone by the attach, or one
+ * the send couldn't attach and couldn't delete): deleted here, the ids that stayed returned for the
+ * caller to try again. The scheduled job's arguments are their only pointer until then.
+ */
+export async function deleteOrphanMapFiles(
+  ctx: MutationCtx,
+  storageIds: readonly Id<'_storage'>[],
+): Promise<Id<'_storage'>[]> {
+  const stayed: Id<'_storage'>[] = [];
+  for (const id of storageIds) if ((await deleteStoredBlob(ctx, id)) !== null) stayed.push(id);
+  return stayed;
 }
 
 /**
@@ -744,6 +800,12 @@ export async function attachMaps(
     const kept = await deleteShareMapFiles(ctx, maps);
     if (share && kept.length > 0)
       await ctx.db.patch(shareId, { maps: [...(share.maps ?? []), ...kept] });
+    else if (kept.length > 0)
+      // No share left to list them on: the retry job's arguments hold them until they go.
+      await ctx.scheduler.runAfter(mapDeleteDelayMs(0), internal.groupShares.deleteMapFiles, {
+        storageIds: kept.map((m) => m.storageId),
+        attempt: 1,
+      });
     return false;
   }
   await ctx.db.patch(shareId, { maps: [...(share.maps ?? []), ...maps] });
