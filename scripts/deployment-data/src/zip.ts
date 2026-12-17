@@ -32,6 +32,7 @@ const CENTRAL = 0x02014b50;
 const LOCAL = 0x04034b50;
 const DESCRIPTOR = 0x08074b50;
 const MAX32 = 0xffffffff;
+const BATCH = 1 << 20;
 
 async function readAt(fh: FileHandle, position: number, length: number): Promise<Buffer> {
   const buf = Buffer.alloc(length);
@@ -223,13 +224,25 @@ export class ZipWriter {
     let crc = 0;
     let size = 0;
     let compressedSize = 0;
+    // Rows arrive one line at a time; they go to the deflater in batches of about 1 MiB.
     async function* bytes() {
-      for await (const piece of typeof content === 'string' ? [content] : content) {
-        const buf = typeof piece === 'string' ? Buffer.from(piece, 'utf8') : piece;
+      let batch: Buffer[] = [];
+      let batched = 0;
+      const flush = () => {
+        const buf = Buffer.concat(batch, batched);
         crc = crc32(buf, crc);
         size += buf.length;
-        yield buf;
+        batch = [];
+        batched = 0;
+        return buf;
+      };
+      for await (const piece of typeof content === 'string' ? [content] : content) {
+        const buf = typeof piece === 'string' ? Buffer.from(piece, 'utf8') : piece;
+        batch.push(buf);
+        batched += buf.length;
+        if (batched >= BATCH) yield flush();
       }
+      if (batched > 0) yield flush();
     }
     await pipeline(
       bytes,

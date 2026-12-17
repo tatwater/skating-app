@@ -31,6 +31,8 @@ export interface Source {
 }
 
 const TABLE_NAME = /^[A-Za-z][A-Za-z0-9_]*$/;
+/** A name in a deployment's mapping: its own tables, and system tables such as `_file_storage`. */
+const MAPPED_NAME = /^_?[A-Za-z][A-Za-z0-9_]*$/;
 const ATTEMPTS = 4;
 
 function sourceUrl(source: Source): string {
@@ -103,7 +105,7 @@ export async function readTableNumbers(source: Source): Promise<TableNumbers> {
     const n = Number(number);
     if (
       typeof name !== 'string' ||
-      !TABLE_NAME.test(name) ||
+      !MAPPED_NAME.test(name) ||
       !Number.isInteger(n) ||
       n <= 0 ||
       out.has(name)

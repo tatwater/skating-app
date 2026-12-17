@@ -1,0 +1,108 @@
+# deployment-data
+
+What crosses between the two Convex deployments (B07 §2, §3, §5): the seed that fills production
+from a snapshot of dev once, the refresh that copies production's refresh set onto dev, `verify`
+and the census that check them, and the environment preflight. Every table's ruling lives in
+`packages/convex/rulings/tableRulings.ts`; this package applies it.
+
+**Nothing here writes to a deployment.** Each command reads a file or a deployment and writes a new
+file, refusing a path that exists. Imports and exports are the Convex CLI's, run by the founder (or
+B07-5's workflow) on the files these commands write.
+
+**Output is counts only.** B07-5 runs the refresh in a public repository's workflow, so no command
+prints a row, a name, an email or an id. The one exception is a profile id in a crossing row that is
+neither the founder's nor one to re-point: the census lists each (it is the founder's call), and the
+seed stops naming it.
+
+## Commands, in the order the launch runs them
+
+Run from the repository root with `pnpm --filter @skating/deployment-data <command> -- …`.
+
+1. **Preflight** (§3.1): the variables a tier needs against the names set on a deployment.
+
+   ```sh
+   pnpm --filter @skating/deployment-data preflight -- --tier production --prod
+   pnpm --filter @skating/deployment-data preflight -- --tier dev --deployment dev
+   ```
+
+   It runs `convex env list --names-only` from `packages/convex` and reads only lines that are names;
+   no value reaches it. Fails on a required name that is unset or a proof-only knob that is set; warns
+   on a name the code doesn't read, a half-set pair, and `DEV_WRITES_SHARED_DATA` on production; and
+   always prints the one check it can't make (Clerk's delivery stays on while `AUTH_FROM_EMAIL` is
+   unset). The list is `src/variables.ts`; `packages/guards` holds it equal to what the backend reads.
+
+2. **Snapshot of dev** (§3.2.6), after the quiesce and clean-up of §3.2: `convex export --path
+   dev.zip` without `--include-file-storage`. The filter stops on `_components/` (delete the dead
+   components first) and on `_storage/`.
+
+3. **Census** (§3.2.4), over the snapshot:
+
+   ```sh
+   pnpm --filter @skating/deployment-data census -- --snapshot dev.zip --founder <id> --repoint <id,id>
+   ```
+
+   Every profile reference a crossing row would carry, grouped by profile; any id but the founder's
+   and the staff he re-points is listed with its role on dev. Exits 2 while anything would stop the
+   seed (an unknown id, a reference to a row that won't cross, a pending group message).
+
+4. **Seed** (§3.3):
+
+   ```sh
+   pnpm --filter @skating/deployment-data seed -- --snapshot dev.zip --out seed.zip \
+     --founder <id> --repoint <id,id> --target-empty
+   ```
+
+   `--target-empty` before production's first deploy; otherwise `--target-tables <file>` from the
+   `tables` command. `--founder-clerk <subject>` writes production's Clerk subject onto his row if it is
+   known. Then the founder runs `convex import --prod seed.zip`, the first deploy, `convex export
+   --prod --path prod.zip`, and:
+
+5. **Verify** (§3.3.3): `verify -- --expected seed.zip --actual prod.zip` compares every table's rows,
+   ids, creation times, content (key order aside, numbers as written) and table number. Exit 1 on any
+   difference.
+
+6. **Refresh** (§5, B07-5), with production's key in `CONVEX_DEPLOY_KEY` for the read and dev's for
+   `tables`:
+
+   ```sh
+   CONVEX_DEPLOY_KEY=<dev's> pnpm --filter @skating/deployment-data tables -- --url <dev url> --out dev-tables.json
+   CONVEX_DEPLOY_KEY=<production's> pnpm --filter @skating/deployment-data refresh -- \
+     --url <production url> --target-tables dev-tables.json --out refresh.zip
+   ```
+
+   Then `convex import --replace refresh.zip` on dev. Only the refresh set is ever asked for: the
+   allowlist is checked in the function that builds each request, and an answer naming another table
+   stops the run. `verify -- --expected prod.zip --actual dev.zip --tables <the set>
+   --refresh-transforms` compares production with dev afterwards.
+
+## What the files look like (read from a local backend's export, 2026-12-17)
+
+- `_tables/documents.jsonl` lists `{"name","id"}` for every table; a fresh deployment's schema push
+  numbers its tables from 10001 in name order. A row's id carries its table's number.
+- Each table has `documents.jsonl` and `generated_schema.jsonl`, the latter exactly `"uniform"`.
+  Without it the import refuses `$bytes`; with it, the import reads `2.0` as a float and `2` as an
+  int64, so a float field rewritten as `2` fails the schema. The filter writes rows as read unless it
+  changes them, and then through a parse that keeps every number's text.
+- Entries are deflated with data descriptors and ZIP64 extra fields.
+- `import --replace` with a table whose number differs on the target **replaces the table under the
+  incoming number** (proven: `regionStats` moved from 10116 to 10300, its id kept). So the commands
+  stop only when an incoming number belongs to *another* table on the target, naming both.
+
+## The proof (throwaway local backends, 2026-12-17)
+
+- A synthetic dev snapshot with one case of every row rule, cascade, transform, re-point (declared
+  fields and `any` fields) and refusal, imported into an empty backend and exported from it, so the
+  filter read a real export. The census and the seed stopped on the unknown moderator until he was
+  re-pointed, and on a pending group message; the seed then imported into an empty backend, a schema
+  push validated every carried row, and `verify` found all 153 tables equal (27 rows).
+- The refresh read 63 tables from that backend into a ZIP, `import --replace` put it on a second
+  backend holding the seed plus a dev-only row, and `verify --refresh-transforms` found all 63 equal;
+  seed-only tables were untouched.
+- At size: a 113 MB `weatherDays` (172,000 rows, 40 MB zipped). Seed 3 s, 212 MB peak; import into an
+  empty backend, schema push and `verify` equal (13 s, 238 MB). Refresh of the 63 tables over the sync
+  endpoint 14 s, 758 MB peak (each sync page is parsed whole); `import --replace` and `verify` equal.
+
+Not proven here: the sync endpoint and the table mapping on a **cloud** deployment with a view-only
+key (the rehearsal of 2026-12-15 read cloud pages with an admin key), and a refresh while production
+is writing (each table is read to `upToDate` on its own, so two tables can be read at different
+moments).
