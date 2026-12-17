@@ -182,6 +182,10 @@ Each entry: the date, where it was found, what is wrong or missing, and where th
 - **2026-12-16 · found by** B08-3b — sharing a post to the skating groups isn't in the mobile app
   yet: the web's report sheet, own-report view and Settings have it (B08 §17), the phone has none of
   the three. *Not yet planned.*
+- **2026-12-16 · found by** the founder, reviewing B08-3b's boards — a report can't be opened any
+  wider than the side panel. The panel keeps the lake's map in view, which matters, so a wider view
+  is the founder's "live with it and see how it feels" for now; it's for Review 4 (the redesign) to
+  weigh. *Not yet planned.*
 
 ---
 
