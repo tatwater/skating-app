@@ -313,7 +313,7 @@ the one where you live or work (in the UK, the Information Commissioner's Office
   for **30 days** so you can change your mind about the account itself; after that the deletion
   is final: your date of birth, connected-account tokens, notifications, favorites and
   unpublished recordings are erased and your login is removed, and we ask PostHog to delete
-  whatever it recorded under your account's ID if you had said yes to usage analytics. If that
+  whatever it recorded under your account's ID. If that
   request can't go through at first, we keep trying, and someone on our side follows it up by hand.
 - **The record of what you agreed to is kept apart, and longer.** It keeps the name, email, and date
   of birth your account had at each acceptance, unlinked from your account, for **six years after your
