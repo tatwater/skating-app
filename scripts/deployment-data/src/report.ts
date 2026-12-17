@@ -7,6 +7,7 @@
 import type { RefreshReport } from './refresh';
 import {
   AUDIT_DANGLING,
+  danglingAdvice,
   incompleteAudit,
   incompleteAuditMessage,
   type SeedReport,
@@ -100,7 +101,9 @@ export function formatCensus(
     for (const [field, n] of [...fields].sort()) lines.push(`  ${field.padEnd(48)} ${pad(n, 7)}`);
   }
   if (order.length === 0) lines.push('no profile reference in a crossing row');
-  for (const [k, n] of report.dangling) lines.push(`dangling after the filter: ${k}: ${n}`);
+  for (const [k, n] of report.dangling) {
+    lines.push(`dangling after the filter: ${k}: ${n}: ${danglingAdvice(k)}`);
+  }
   lines.push(drawingsLine(report));
   if (staffDrawingsAtStake(report)) lines.push(staffDrawingsMessage(report));
   else if (report.staffDrawings.drawings > 0) {

@@ -134,12 +134,17 @@ describe('the commands', () => {
     });
     const census = await run('census', '--snapshot', snap, '--founder', F);
     expect(census.code).toBe(2);
-    expect(census.lines).toContain(
-      'dangling after the filter: seasonWatchSettings.sentinels[].waterBodyId → waterBodies: 1',
+    expect(census.lines).toContainEqual(
+      expect.stringMatching(
+        /^dangling after the filter: seasonWatchSettings\.sentinels\[\]\.waterBodyId → waterBodies: 1: take it off the season watch’s sentinels on dev .*; or pass --clean-references to census and seed/,
+      ),
     );
     expect(census.lines.at(-1)).toMatch(
       /^census: 0 unknown profile id\(s\), 1 dangling field\(s\)/,
     );
+    // With the flag, the census treats it as a refresh does and finds nothing.
+    const cleaned = await run('census', '--snapshot', snap, '--founder', F, '--clean-references');
+    expect(cleaned.code).toBe(0);
   });
 
   test('arguments are checked before anything runs', async () => {

@@ -709,19 +709,7 @@ export const UNRULED_DANGLING =
  * and that `--clean-references` treats it as a refresh does.
  */
 export function danglingMessage(dangling: ReadonlyMap<string, number>): string[] {
-  const lines = [...dangling].sort().map(([k, n]) => {
-    const field = k.split(' → ')[0] as string;
-    const on = ON_A_DROPPED_ROW[field];
-    const what =
-      on?.onDev !== undefined
-        ? `${on.onDev}; or pass --clean-references to census and seed, which ${
-            on.treat === 'drop' ? 'leaves the row on dev too' : 'takes the entry out of its list'
-          }, counted, as a refresh does`
-        : k.endsWith('→ moderationActions')
-          ? 'see below'
-          : UNRULED_DANGLING;
-    return `${k}: ${n}: ${what}`;
-  });
+  const lines = [...dangling].sort().map(([k, n]) => `${k}: ${n}: ${danglingAdvice(k)}`);
   const parts = [
     `${dangling.size} field(s) reference rows that didn't cross:\n  ${lines.join('\n  ')}`,
   ];
@@ -729,6 +717,17 @@ export function danglingMessage(dangling: ReadonlyMap<string, number>): string[]
     parts.push(AUDIT_DANGLING);
   }
   return parts;
+}
+
+/** What to do about one dangling field (`table.path → target`), as the census and the seed say it. */
+export function danglingAdvice(key: string): string {
+  const on = ON_A_DROPPED_ROW[key.split(' → ')[0] as string];
+  if (on?.onDev !== undefined) {
+    return `${on.onDev}; or pass --clean-references to census and seed, which ${
+      on.treat === 'drop' ? 'leaves the row on dev too' : 'takes the entry out of its list'
+    }, counted, as a refresh does`;
+  }
+  return key.endsWith('→ moderationActions') ? 'see below' : UNRULED_DANGLING;
 }
 
 /** Whether the census or the seed found drawings by uncarried staff and they weren't accepted as lost. */
