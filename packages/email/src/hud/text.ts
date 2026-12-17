@@ -109,7 +109,11 @@ function block(b: HudBlock): string {
     }
     case 'legend': {
       const shown = [b.track, b.hazards, b.photos].filter((c): c is string => !!c);
-      const lines = shown.length > 0 ? [`On the map: ${shown.join(', ')}`] : [];
+      // "On the map" only when the map holds something besides photos: a photo count alone may
+      // stand under no map at all.
+      const onMap = b.track !== undefined || b.hazards !== undefined;
+      const lines =
+        shown.length > 0 ? [onMap ? `On the map: ${shown.join(', ')}` : shown.join(', ')] : [];
       if (b.link) lines.push(`${b.link.label}: ${b.link.href}`);
       return lines.join('\n');
     }

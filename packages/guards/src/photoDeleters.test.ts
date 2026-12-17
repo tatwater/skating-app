@@ -71,6 +71,7 @@ const NOT_PHOTO_BLOBS: Record<string, string> = {
   // A shared post's map PNGs (B08-3b): drawn by the send, never a photo; every caller — a failed
   // share, a claim that no longer stands, the post's erase, the account's — goes through it.
   'lib/groupShares.ts:deleteShareMapFiles': 'a group share’s map file',
+  'groupShareSend.ts:storeMap': 'a group share’s map file the send stored and couldn’t attach',
 };
 
 /** The honest delete itself (`lib/storageBlobs`), which every blob delete above goes through. */

@@ -778,7 +778,14 @@ async function erasePrivate(
       .query('groupShares')
       .withIndex('by_author', (q) => q.eq('authorId', userId))
       .take(size);
-    for (const share of shares) await deleteShareMapFiles(ctx, share.maps ?? []);
+    for (const share of shares) {
+      const kept = await deleteShareMapFiles(ctx, share.maps ?? []);
+      // A file storage won't delete: this page rolls back with its pointer intact, the chain stops,
+      // and the finalize tick re-drives it later (every stage is idempotent), rather than dropping
+      // the only pointer to a map of their skate, or looping on it at once.
+      if (kept.length > 0)
+        throw new Error('A group share’s map could not be deleted; retried later');
+    }
     await drain(shares);
   }
   // A *From Google Photos* in flight holds a live one-hour token (A10-8, D207).

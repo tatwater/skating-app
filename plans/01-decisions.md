@@ -12757,8 +12757,10 @@ shared post's email carries a map of that report:
   pins (seven-segment digits, so the renderer needs no font), in one light palette for both modes.
   The lake's and the put-in's names sit just outside the image, in the email's own text. A report
   whose map would show nothing but the outline gets no map; the legend lists only what's there.
-- **How.** Core draws the SVG; the send rasterizes it with resvg (WebAssembly, an external package,
-  not bundled) and stores one PNG per report, once per share. The maps go with the post and with the
+- **How.** The claim reads what each map shows; the send reads the lake's outline and draws the SVG
+  (core's), off the claim mutation's one-second clock, rasterizes it with resvg (WebAssembly, an
+  external package, not bundled) and stores one PNG per report, once per share. A map that won't draw
+  leaves its hazards named in the section's facts. The maps go with their report, the post and the
   account; a share that fails sending nothing drops them, and one whose outcome is unknown keeps them.
 
 Built in B08-3b. The proof: a two-lake map about 34 KB, drawn in about 50 ms after a 13 ms start.

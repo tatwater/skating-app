@@ -9,14 +9,17 @@
  * - **Cancel** ({@link cancelShare}): while it waits and no send has claimed it.
  * - **Claim** ({@link claimShare}): the send's re-check, as a mutation. Stamps `claimedAt` (from then
  *   on a cancel is refused), checks everything again — the post and every report still there and
- *   visible, nothing in it under an open flag or a moderator's hide, the author still allowed, a
- *   group still to send to — and builds the email's words and each report's map from the post as it
- *   is now, so an edit made in the window goes out. A check that fails fails the share.
+ *   visible, nothing in it under an open flag (a photo or hazard a moderator hid is left off, as the
+ *   app leaves it), the author still allowed, a
+ *   group still to send to — and reads the email's words and what each report's map shows from the
+ *   post as it is now, so an edit made in the window goes out (the send draws the maps, off the
+ *   mutation's clock: {@link ClaimedMap}). A check that fails fails the share.
  * - **Finish** ({@link finishShare}) and **the watch** ({@link watchShare}): support's pattern (a
  *   send that dies never leaves a share waiting for good; an answer that never came is
  *   `outcomeUnknown`, never sent again).
- * - **Deletion**: a share's maps go with a failed share (here), with the post (`erasure.erasePost`)
- *   and with the author's account (`accountDeletion`'s erase stage).
+ * - **Deletion**: a share's maps go with a failed share (here), with their report
+ *   (`erasure.eraseReport`, {@link dropReportMaps}), with the post (`erasure.erasePost`) and with the
+ *   author's account (`accountDeletion`'s erase stage). A file storage won't delete stays pointed at.
  *
  * Nothing here logs an address, a name or a subject: outcomes only.
  */
@@ -159,14 +162,18 @@ export async function sharesOn(
   return { held: rows.filter((r) => holdsShareSlot(r.status)).length, rows: rows.length };
 }
 
+/** How many shares are left on a day with these rows: none once the day's rows are all written. */
+export function sharesLeftOf({ held, rows }: { held: number; rows: number }): number {
+  return rows >= GROUP_SHARE_ROWS_PER_DAY ? 0 : sharesLeftToday(held);
+}
+
 /** How many shares `authorId` has left today. */
 export async function sharesLeftFor(
   ctx: QueryCtx,
   authorId: Id<'profiles'>,
   now: number,
 ): Promise<number> {
-  const { held, rows } = await sharesOn(ctx, authorId, groupShareDayOf(now));
-  return rows > GROUP_SHARE_ROWS_PER_DAY ? 0 : sharesLeftToday(held);
+  return sharesLeftOf(await sharesOn(ctx, authorId, groupShareDayOf(now)));
 }
 
 /** The post's newest share, or `null`. */
@@ -237,6 +244,8 @@ export async function startShare(
   if (!mayShare(profile, now)) return refused('notAllowed');
   const reports = await postReports(ctx, post);
   if (!postVisible(post, reports)) return refused('notVisible');
+  // What the claim would fail for (an open flag on the post or anything in it), refused up front.
+  if (await underReview(ctx, post, reports)) return refused('notVisible');
   const { groups } = await groupsForLakes(
     ctx,
     reports.map((r) => r.waterBodyId),
@@ -245,8 +254,7 @@ export async function startShare(
   const latest = await latestShareOf(ctx, post._id);
   if (latest && holdsShareSlot(latest.status)) return refused('already');
   const day = groupShareDayOf(now);
-  const { held, rows } = await sharesOn(ctx, profile._id, day);
-  if (rows >= GROUP_SHARE_ROWS_PER_DAY || sharesLeftToday(held) === 0) return refused('dayFull');
+  if (sharesLeftOf(await sharesOn(ctx, profile._id, day)) === 0) return refused('dayFull');
   const sendAfter = now + GROUP_SHARE_WINDOW_MS;
   const shareId = await ctx.db.insert('groupShares', {
     postId: post._id,
@@ -275,13 +283,30 @@ export async function cancelShare(
 
 // ── The claim ────────────────────────────────────────────────────────────────────────────────────
 
-/** One report's section, before its map is drawn: the words, and the map as an SVG to rasterize. */
+/**
+ * A report's map, as the claim read it: all but the lake's outline. The send reads the outline
+ * (`groupShares.outline`) and draws it — core's `shareMapSvg`, in the Node action, off the claim's
+ * clock: ten big lakes' outlines are too much drawing for one mutation's second.
+ */
+export interface ClaimedMap {
+  /** The lake whose outline frames it (merges followed). */
+  waterBodyId: Id<'waterBodies'>;
+  /** The skate, put-in, hazards, pins and sub-area, by the privacy rules. */
+  input: Omit<ShareMapInput, 'outline'>;
+  /** The map's words for a screen reader. */
+  alt: string;
+}
+
+/** One report's section, before its map is drawn: the words, and what the map shows. */
 export interface ClaimedSection extends Omit<GroupPostSection, 'map'> {
   reportId: Id<'reports'>;
-  /** The map, as an SVG document (core's `shareMapSvg`), when one is drawn. */
-  svg?: string;
-  /** The map's words for a screen reader. */
-  mapAlt?: string;
+  /** The map to draw, when the report has more to show than the lake's outline. */
+  map?: ClaimedMap;
+  /**
+   * The facts with the hazards named, for when the map isn't drawn after all (the send's rasterize
+   * or store failed): a hazard the map would have shown is never left out of the email.
+   */
+  factsWithoutMap?: GroupPostSection['facts'];
 }
 
 /** What the send needs, read in the claim's one transaction. */
@@ -318,6 +343,38 @@ async function hasOpenFlag(
       )
       .first();
     if (flag) return true;
+  }
+  return false;
+}
+
+/**
+ * Whether the post, a report in it, or a photo or hazard the app still shows has an open flag: the
+ * claim fails a share for it, so the start refuses it too. Point reads, bounded by the post's ten
+ * reports and their own photos and hazards.
+ */
+async function underReview(
+  ctx: QueryCtx,
+  post: Doc<'posts'>,
+  reports: readonly Doc<'reports'>[],
+): Promise<boolean> {
+  if (await hasOpenFlag(ctx, 'post', post._id)) return true;
+  for (const report of reports) {
+    if (await hasOpenFlag(ctx, 'report', report._id)) return true;
+    for (const id of report.photoIds) {
+      const photo = await ctx.db.get(id);
+      if (photo?.moderationStatus === 'visible' && (await hasOpenFlag(ctx, 'photo', id)))
+        return true;
+    }
+    for (const id of report.hazardIdsCreated) {
+      const hazard = await ctx.db.get(id);
+      if (
+        hazard?.moderationStatus === 'visible' &&
+        hazard.authorDeletedAt === undefined &&
+        (await hasOpenFlag(ctx, 'hazard', id))
+      ) {
+        return true;
+      }
+    }
   }
   return false;
 }
@@ -369,7 +426,7 @@ async function subAreaRing(
 const webBase = (): string => (process.env.WEB_APP_URL ?? '').replace(/\/+$/, '');
 
 /** Why a report's section can't go: the claim fails the share with it. */
-type SectionRefusal = Extract<GroupShareFailedWhy, 'flagged' | 'moderated'>;
+type SectionRefusal = Extract<GroupShareFailedWhy, 'flagged'>;
 
 /**
  * One report's section, read now: its words, its thumbnails and its map. The privacy rules are the
@@ -384,24 +441,23 @@ async function sectionFor(
   if (await hasOpenFlag(ctx, 'report', report._id)) return 'flagged';
   const body = await bodyInfoFor(ctx, report.waterBodyId, cache);
   const shown = report.showPutIn !== false;
-  // The report's own hazards: a moderated one stops the share; one its author deleted or that has
-  // ended is left off.
+  // The report's own hazards, as the app shows them: one its author deleted, a moderator hid or that
+  // has ended is left off; one under an open flag stops the share.
   const hazards: { at: LngLat; type: HazardType }[] = [];
   for (const id of report.hazardIdsCreated) {
     const hazard = await ctx.db.get(id);
     if (!hazard || hazard.authorDeletedAt !== undefined) continue;
-    if (hazard.moderationStatus !== 'visible') return 'moderated';
+    if (hazard.moderationStatus !== 'visible') continue;
     if (await hasOpenFlag(ctx, 'hazard', hazard._id)) return 'flagged';
     if (hazard.status !== 'active') continue;
     const at = hazardPoint(hazard.geometry);
     if (at) hazards.push({ at, type: hazard.type });
   }
-  // The photos: a moderated one stops the share (`photoVisible` is the moderation gate); a purged
-  // one has no picture left and is left off.
+  // The photos, as the app shows them: one a moderator hid or removed (purged ones included) is left
+  // off, as `resolvePhotoUrls` leaves it; one under an open flag stops the share.
   for (const id of report.photoIds) {
     const photo = await ctx.db.get(id);
-    if (!photo) continue;
-    if (photo.moderationStatus !== 'visible') return 'moderated';
+    if (photo?.moderationStatus !== 'visible') continue;
     if (await hasOpenFlag(ctx, 'photo', photo._id)) return 'flagged';
   }
   const photos = (await resolvePhotoUrls(ctx, report.photoIds)).filter((p) => p.thumbUrl !== null);
@@ -418,19 +474,15 @@ async function sectionFor(
       if (kept) track = kept.coordinates.map((p) => [p[0] as number, p[1] as number] as LngLat);
     }
   }
-  const outline =
-    body.doc && (body.doc.polygon.type === 'Polygon' || body.doc.polygon.type === 'MultiPolygon')
-      ? (body.doc.polygon as unknown as Polygon | MultiPolygon)
-      : null;
-  const input: ShareMapInput = {
-    outline,
+  const input: Omit<ShareMapInput, 'outline'> = {
     subArea: await subAreaRing(ctx, report.subAreaId),
     track,
     putIn: shown ? [report.point.lng, report.point.lat] : null,
     hazards: hazards.map((h) => h.at),
     photos: pins,
   };
-  const frame = shareMapFrame(input);
+  // Whether there's a map at all turns on the skate and the pins alone, never the outline.
+  const drawn = shareMapFrame({ ...input, outline: null }) !== null;
   let putIn: string | undefined;
   if (shown && report.putInId !== undefined) {
     const site = await ctx.db.get(report.putInId);
@@ -440,7 +492,7 @@ async function sectionFor(
         : undefined;
     if (name) putIn = report.place?.town ? `${name}, ${report.place.town}` : name;
   }
-  const facts = groupShareFacts({
+  const words = {
     ...(report.observedFrom !== undefined ? { observedFrom: report.observedFrom } : {}),
     ...(report.sightings !== undefined ? { sightings: report.sightings } : {}),
     iceTypes: report.iceTypes,
@@ -449,10 +501,14 @@ async function sectionFor(
     ...(report.snow !== undefined ? { snow: report.snow } : {}),
     ...(report.conditions !== undefined ? { conditions: report.conditions } : {}),
     ...(putIn !== undefined ? { putIn } : {}),
-    // Hazards the map can't show (there is no map) are named in the facts instead.
-    ...(frame === null && hazards.length > 0 ? { hazardTypes: hazards.map((h) => h.type) } : {}),
-  });
-  const miles = track && frame ? trackMiles(track) : null;
+  };
+  // Hazards the map can't show (there is no map) are named in the facts instead.
+  const named =
+    hazards.length > 0
+      ? groupShareFacts({ ...words, hazardTypes: hazards.map((h) => h.type) })
+      : null;
+  const facts = !drawn && named !== null ? named : groupShareFacts(words);
+  const miles = track && drawn ? trackMiles(track) : null;
   const base = webBase();
   const bodyId = body.doc?._id ?? report.waterBodyId;
   const section: ClaimedSection = {
@@ -463,7 +519,7 @@ async function sectionFor(
     end: report.skateEndTime,
     calls: groupShareCalls(report),
     ...(miles !== null ? { trackMiles: miles } : {}),
-    hazards: frame ? hazards.length : 0,
+    hazards: drawn ? hazards.length : 0,
     photos: photos.length,
     exploreHref: `${base}/water/${bodyId}`,
     ...(report.notes?.trim() ? { notes: report.notes.trim() } : {}),
@@ -476,9 +532,13 @@ async function sectionFor(
     facts,
     reportHref: `${base}/report/${report._id}`,
   };
-  if (frame) {
-    section.svg = shareMapSvg(input, frame);
-    section.mapAlt = `Map of ${body.name}${track ? ' with the skate’s track' : ''}`;
+  if (drawn) {
+    section.map = {
+      waterBodyId: bodyId,
+      input,
+      alt: `Map of ${body.name}${track ? ' with the skate’s track' : ''}`,
+    };
+    if (named !== null) section.factsWithoutMap = named;
   }
   return section;
 }
@@ -568,6 +628,28 @@ export async function claimShare(
   };
 }
 
+/** A lake's outline, for its map: `null` when it has no usable polygon. */
+export async function outlineOf(
+  ctx: QueryCtx,
+  waterBodyId: Id<'waterBodies'>,
+): Promise<Polygon | MultiPolygon | null> {
+  const body = await ctx.db.get(waterBodyId);
+  const polygon = body?.polygon;
+  return polygon && (polygon.type === 'Polygon' || polygon.type === 'MultiPolygon')
+    ? (polygon as unknown as Polygon | MultiPolygon)
+    : null;
+}
+
+/** A report's map as an SVG document, with its lake's outline; `null` when there's nothing to draw. */
+export function claimedMapSvg(
+  map: ClaimedMap,
+  outline: Polygon | MultiPolygon | null,
+): string | null {
+  const input: ShareMapInput = { ...map.input, outline };
+  const frame = shareMapFrame(input);
+  return frame === null ? null : shareMapSvg(input, frame);
+}
+
 /** Whether a send's answer for `claimedAt` may still land: the share is still that claim's. */
 function claimStands(
   share: Doc<'groupShares'> | null,
@@ -580,27 +662,70 @@ function claimStands(
   );
 }
 
-/** Delete every map a share holds and clear the list. */
+type ShareMap = NonNullable<Doc<'groupShares'>['maps']>[number];
+
 /**
  * **The one delete of a share's map files**: PNGs the send drew, never a photo's (the guards'
- * `photoDeleters` list says so). Every path that lets a map go comes through here.
+ * `photoDeleters` list says so). Every path that lets a map go comes through here. Answers the maps
+ * whose file is still there (`deleteStoredBlob`'s failure): the caller keeps pointing at those, so
+ * a later pass can delete them, and never drops its only pointer to a file.
  */
-export async function deleteShareMapFiles(
+export async function deleteShareMapFiles<M extends { storageId: string }>(
   ctx: MutationCtx,
-  maps: ReadonlyArray<{ storageId: string }>,
+  maps: readonly M[],
+): Promise<M[]> {
+  const kept: M[] = [];
+  for (const map of maps) {
+    const failure = await deleteStoredBlob(ctx, map.storageId as Id<'_storage'>);
+    if (failure !== null) kept.push(map);
+  }
+  if (kept.length > 0) console.warn(`group share: ${kept.length} map file(s) not deleted; kept`);
+  return kept;
+}
+
+/** Delete a share's maps (all of them, or those `which` picks), keeping any whose file stayed. */
+async function dropMaps(
+  ctx: MutationCtx,
+  share: Doc<'groupShares'>,
+  which: (map: ShareMap) => boolean = () => true,
 ): Promise<void> {
-  for (const map of maps) await deleteStoredBlob(ctx, map.storageId as Id<'_storage'>);
+  const maps = share.maps ?? [];
+  const going = maps.filter(which);
+  if (going.length === 0) return;
+  const left = [...maps.filter((m) => !which(m)), ...(await deleteShareMapFiles(ctx, going))];
+  await ctx.db.patch(share._id, { maps: left.length > 0 ? left : undefined });
 }
 
-async function dropMaps(ctx: MutationCtx, share: Doc<'groupShares'>): Promise<void> {
-  await deleteShareMapFiles(ctx, share.maps ?? []);
-  if (share.maps !== undefined) await ctx.db.patch(share._id, { maps: undefined });
-}
-
-/** **A share, gone**: its maps' files, then its row (the post's erase and the account's). */
-export async function deleteShare(ctx: MutationCtx, share: Doc<'groupShares'>): Promise<void> {
-  await deleteShareMapFiles(ctx, share.maps ?? []);
+/**
+ * **A share, gone** (the post's erase): its maps' files, then its row. `false` when a file stayed:
+ * the row is kept, holding only those, for the erase's next pass.
+ */
+export async function deleteShare(ctx: MutationCtx, share: Doc<'groupShares'>): Promise<boolean> {
+  const kept = await deleteShareMapFiles(ctx, share.maps ?? []);
+  if (kept.length > 0) {
+    await ctx.db.patch(share._id, { maps: kept });
+    return false;
+  }
   await ctx.db.delete(share._id);
+  return true;
+}
+
+/**
+ * **An erased report's maps** (`erasure.eraseReport`): every share of its post drops the map drawn
+ * of it, so a report gone from the app is gone from the email's picture too. The post's share rows
+ * are few (one live at a time, the day's rows bounded); read at most {@link REPORT_MAP_SHARES}.
+ */
+export const REPORT_MAP_SHARES = 200;
+export async function dropReportMaps(
+  ctx: MutationCtx,
+  postId: Id<'posts'>,
+  reportId: Id<'reports'>,
+): Promise<void> {
+  const shares = await ctx.db
+    .query('groupShares')
+    .withIndex('by_post', (q) => q.eq('postId', postId))
+    .take(REPORT_MAP_SHARES);
+  for (const share of shares) await dropMaps(ctx, share, (m) => m.reportId === reportId);
 }
 
 /**
@@ -615,7 +740,10 @@ export async function attachMaps(
 ): Promise<boolean> {
   const share = await ctx.db.get(shareId);
   if (!claimStands(share, claimedAt) || share.status !== 'waiting') {
-    await deleteShareMapFiles(ctx, maps);
+    // A file that stayed is kept on the share (it outlives this claim), so its erase still finds it.
+    const kept = await deleteShareMapFiles(ctx, maps);
+    if (share && kept.length > 0)
+      await ctx.db.patch(shareId, { maps: [...(share.maps ?? []), ...kept] });
     return false;
   }
   await ctx.db.patch(shareId, { maps: [...(share.maps ?? []), ...maps] });

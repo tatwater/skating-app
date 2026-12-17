@@ -9,13 +9,15 @@
  * scheduler is driven by hand ({@link runDue}), each job at its time.
  */
 
-import { GROUP_SHARE_WINDOW_MS, groupShareDayOf } from '@skating/core';
+import { GROUP_SHARE_WINDOW_MS, groupShareDayOf, POST_MAX_REPORTS } from '@skating/core';
 import { convexTest } from 'convex-test';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { api, internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
+import { MAX_TRACK_POINTS } from './gpsActivities';
 import { DEV_HOST } from './lib/deployment';
 import {
+  claimedMapSvg,
   GROUP_SHARE_SEND_LIMIT_MS,
   GROUP_SHARE_WATCH_MS,
   SHARE_REFUSAL_WORDS,
@@ -392,6 +394,37 @@ describe('post and share', () => {
     expect(logged.join('\n')).toContain('a map was not drawn');
   });
 
+  test('a map that won’t draw still names its hazards, in the facts', async () => {
+    const w = await world();
+    draw.fails = true;
+    const { reportIds } = await post(w, { share: true });
+    await w.t.run(async (ctx) => {
+      const hazardId = await ctx.db.insert('hazards', {
+        waterBodyId: w.mascoma,
+        type: 'thin_ice' as const,
+        geometryKind: 'point_radius' as const,
+        geometry: { type: 'Point', coordinates: [-72.15, 43.625] },
+        radiusMeters: 30,
+        bbox: { minLat: 43.6, minLng: -72.2, maxLat: 43.64, maxLng: -72.1 },
+        createdByUserId: w.pat.id,
+        photoIds: [],
+        status: 'active' as const,
+        moderationStatus: 'visible' as const,
+        firstReportedAt: NOW,
+        lastConfirmedAt: NOW,
+        confirmCount: 1,
+        goneCount: 0,
+        createdAt: NOW,
+      });
+      await ctx.db.patch(reportIds[0] as Id<'reports'>, { hazardIdsCreated: [hazardId] });
+    });
+    await runDue(w.t, NOW + 30 * MIN);
+    expect(sent).toHaveLength(1);
+    expect(sent[0]?.html).not.toContain('Map of Mascoma Lake');
+    expect(sent[0]?.text).toMatch(/Hazards\W+Thin ice/i);
+    expect(sent[0]?.text).not.toContain('On the map');
+  });
+
   test('with no mail service set up, the share fails as unconfigured and nothing goes', async () => {
     const w = await world();
     vi.stubEnv('RESEND_API_KEY', '');
@@ -482,6 +515,26 @@ describe('the window', () => {
       expect(view?.share?.status).toBe('failed');
       expect(view?.offer?.left).toBe(3);
     }
+  });
+
+  test('an open flag already there when they share is refused at the start, with the post kept', async () => {
+    const w = await world();
+    const { postId } = await post(w);
+    const flagger = await person(w.t, 'clerk_flagger_start');
+    await w.t.run((ctx) =>
+      ctx.db.insert('contentFlags', {
+        flaggerId: flagger.id,
+        targetType: 'post',
+        targetId: postId,
+        reason: 'spam',
+        status: 'open',
+        createdAt: NOW,
+      }),
+    );
+    await expect(w.pat.as.mutation(api.groupShares.share, { postId })).rejects.toThrow(
+      'This post can’t be shared.',
+    );
+    expect(await shares(w.t)).toHaveLength(0);
   });
 
   test('a moderator’s hide, a deletion or the author barred stops it', async () => {
@@ -618,7 +671,7 @@ describe('on dev', () => {
 
 describe('the claim’s map and facts', () => {
   /** A post on Mascoma with everything a map can show, its put-in shown or not. */
-  async function full(w: World, showPutIn: boolean, bare = false) {
+  async function full(w: World, showPutIn: boolean, bare = false, moderated = false) {
     const { postId, reportIds } = await post(w);
     const reportId = reportIds[0] as Id<'reports'>;
     await w.t.run(async (ctx) => {
@@ -687,11 +740,20 @@ describe('the claim’s map and facts', () => {
         ),
         await hazard({ type: 'Point', coordinates: [Number.NaN, 43.62] }),
         await hazard({ type: 'LineString', coordinates: [] }),
+        // A moderator hid it: left off, as the app leaves it, and the share still goes.
+        ...(moderated
+          ? [
+              await hazard(
+                { type: 'Point', coordinates: [-72.14, 43.62] },
+                { moderationStatus: 'hidden' },
+              ),
+            ]
+          : []),
       ];
-      const photo = (placeOnMap: boolean) =>
+      const photo = (placeOnMap: boolean, moderationStatus: 'visible' | 'removed' = 'visible') =>
         Promise.all([stored(), stored()]).then(([storageId, thumbStorageId]) =>
           ctx.db.insert('photos', {
-            moderationStatus: 'visible' as const,
+            moderationStatus,
             storageId,
             thumbStorageId,
             uploaderId: w.pat.id,
@@ -700,7 +762,11 @@ describe('the claim’s map and facts', () => {
             createdAt: NOW,
           }),
         );
-      const photoIds = [await photo(true), await photo(false)];
+      const photoIds = [
+        await photo(true),
+        await photo(false),
+        ...(moderated ? [await photo(true, 'removed')] : []),
+      ];
       const subAreaId = await ctx.db.insert('waterBodySubAreas', {
         waterBodyId: w.mascoma,
         name: 'North Bay',
@@ -759,7 +825,14 @@ describe('the claim’s map and facts', () => {
     const claim = await w.t.mutation(internal.groupShares.claim, { shareId });
     const section = claim?.email.sections[0];
     if (!section) throw new Error('no section');
-    return section;
+    // Drawn as the send draws it: with the lake's outline, read apart from the claim.
+    const svg = section.map
+      ? claimedMapSvg(
+          section.map,
+          await w.t.query(internal.groupShares.outline, { waterBodyId: section.map.waterBodyId }),
+        )
+      : null;
+    return { ...section, svg };
   }
 
   test('the track, hazards, pins and sub-area are drawn; a hidden put-in clips the track', async () => {
@@ -769,11 +842,12 @@ describe('the claim’s map and facts', () => {
     // Three hazards with a point to draw (an ended, a deleted and a pointless one left off).
     expect(shown.hazards).toBe(3);
     expect(shown.photos).toBe(2);
-    expect(shown.mapAlt).toBe('Map of Mascoma Lake with the skate’s track');
+    expect(shown.map?.alt).toBe('Map of Mascoma Lake with the skate’s track');
+    expect(shown.map?.waterBodyId).toBe(w.mascoma);
     // The put-in drawn and named only when shown; the track's ends trimmed when it isn't.
     expect(shown.facts).toContainEqual({ label: 'Put-in', value: 'Shaker Bridge launch, Enfield' });
     expect(hidden.facts.map((f) => f.label)).not.toContain('Put-in');
-    const rects = (svg: string | undefined) => (svg?.match(/<rect /g) ?? []).length;
+    const rects = (svg: string | null) => (svg?.match(/<rect /g) ?? []).length;
     expect(rects(shown.svg) - rects(hidden.svg)).toBe(1);
     expect(shown.trackMiles).toBeGreaterThan(hidden.trackMiles ?? Number.POSITIVE_INFINITY);
     const trimmed = (shown.trackMiles ?? 0) - (hidden.trackMiles ?? 0);
@@ -781,11 +855,28 @@ describe('the claim’s map and facts', () => {
     expect(trimmed).toBeLessThan(0.35);
   });
 
+  test('a photo or hazard a moderator hid is left off, and the share still goes', async () => {
+    const w = await world();
+    const section = await full(w, true, false, true);
+    expect(section.hazards).toBe(3);
+    expect(section.photos).toBe(2);
+    expect(section.thumbs).toHaveLength(2);
+  });
+
+  test('the hazards are named in the facts only for a section left without its map', async () => {
+    const w = await world();
+    const section = await full(w, true);
+    expect(section.facts.map((f) => f.label)).not.toContain('Hazards');
+    expect(section.factsWithoutMap).toContainEqual({ label: 'Hazards', value: 'Pressure ridge' });
+    const bare = await full(w, true, true);
+    expect(bare).not.toHaveProperty('factsWithoutMap');
+  });
+
   test('with nothing of the skate to draw, the sub-area frames the map, dashed', async () => {
     const w = await world();
     const bare = await full(w, true, true);
     expect(bare.svg).toContain('stroke-dasharray');
-    expect(bare.mapAlt).toBe('Map of Mascoma Lake');
+    expect(bare.map?.alt).toBe('Map of Mascoma Lake');
     expect(bare).not.toHaveProperty('trackMiles');
   });
 });
@@ -801,6 +892,22 @@ describe('the send and its watch', () => {
     expect(row?.maps).toBeUndefined();
     expect((await w.pat.as.query(api.groupShares.forPost, { postId }))?.offer?.left).toBe(3);
     expect((await sentLog(w.t))[0]).toMatchObject({ kind: 'groupPost', outcome: 'rejected' });
+  });
+
+  test('a rate-limited send lets the claim go, and the watch sends it again', async () => {
+    const w = await world();
+    resendStatus = 429;
+    await post(w, { share: true });
+    await runDue(w.t, NOW + 11 * MIN);
+    expect(sent).toHaveLength(0);
+    const [held] = await shares(w.t);
+    expect(held).toMatchObject({ status: 'waiting' });
+    expect(held?.claimedAt).toBeUndefined();
+    expect(held?.maps).toBeUndefined();
+    resendStatus = 200;
+    await runDue(w.t, NOW + 60 * MIN);
+    expect(sent).toHaveLength(1);
+    expect((await shares(w.t))[0]).toMatchObject({ status: 'sent' });
   });
 
   test('an answer that never came is outcomeUnknown, keeps its maps, and is never sent again', async () => {
@@ -918,7 +1025,101 @@ describe('the send and its watch', () => {
     await post(w, { share: true });
     await runDue(w.t, NOW + 60 * MIN);
     expect(sent[0]?.reply_to).toBe('pat@example.test');
+
+    // Removed from the account since: Clerk answers without it, so the sign-in one.
+    sent.length = 0;
+    clerkVerified = { 'pat@example.test': true };
+    await post(w, { share: true });
+    await runDue(w.t, NOW + 90 * MIN);
+    expect(sent[0]?.reply_to).toBe('pat@example.test');
   });
+});
+
+// ── The worst case ──────────────────────────────────────────────────────────────────────────────
+
+describe('the claim at its edge', () => {
+  test('ten reports on ten big lakes, each with the longest track: claimed and drawn inside the limits', async () => {
+    const w = await world();
+    // A big lake's outline: rings of 8,000 points (a ring is one Convex array), the shore ragged so
+    // the simplification has work to do. One ring each is the most a ten-report post can be made on:
+    // with two, `posts.create`'s own reads pass Convex's 16 MiB, so no bigger post exists to claim.
+    // The claim reads each lake once, where the create reads it more; the drawing is the send's.
+    const RINGS = 1;
+    const PER_RING = 8_000;
+    const lakes: Id<'waterBodies'>[] = [];
+    for (let k = 0; k < POST_MAX_REPORTS; k++) {
+      const polygons: number[][][][] = [];
+      for (let p = 0; p < RINGS; p++) {
+        const ring: number[][] = [];
+        const cx = -72.15 + (p % 2) * 0.06;
+        const cy = 43.62 + Math.floor(p / 2) * 0.03;
+        for (let i = 0; i < PER_RING; i++) {
+          const a = (i / PER_RING) * Math.PI * 2;
+          const r = 1 + 0.02 * Math.sin(i * 7.3) + 0.01 * Math.cos(i * 1.7);
+          ring.push([cx + 0.03 * r * Math.cos(a), cy + 0.012 * r * Math.sin(a)]);
+        }
+        ring.push(ring[0] as number[]);
+        polygons.push([ring]);
+      }
+      lakes.push(
+        await w.t.run((ctx) =>
+          ctx.db.insert('waterBodies', {
+            ...lakeRow(`Big Lake ${k}`, ['NH']),
+            polygon: { type: 'MultiPolygon' as const, coordinates: polygons },
+          }),
+        ),
+      );
+    }
+    const { postId, reportIds } = await post(w, { bodies: lakes });
+    await w.t.run(async (ctx) => {
+      for (const [k, reportId] of reportIds.entries()) {
+        const activityId = await ctx.db.insert('gpsActivities', {
+          userId: w.pat.id,
+          provider: 'native' as const,
+          providerActivityId: `edge-${k}`,
+          sportType: 'IceSkate',
+          startTime: NOW - 2 * 60 * MIN,
+          detectedAt: NOW,
+          promptState: 'converted' as const,
+          linkedReportId: reportId,
+          path: {
+            type: 'LineString' as const,
+            coordinates: Array.from({ length: MAX_TRACK_POINTS }, (_, i) => [
+              -72.19 + (i / MAX_TRACK_POINTS) * 0.08,
+              43.62 + 0.008 * Math.sin(i / 40),
+            ]),
+          },
+        });
+        await ctx.db.patch(reportId, { activityId, showPutIn: false });
+      }
+    });
+    const shareId = await w.t.run((ctx) =>
+      ctx.db.insert('groupShares', {
+        postId,
+        authorId: w.pat.id,
+        status: 'waiting' as const,
+        day: groupShareDayOf(NOW),
+        createdAt: NOW,
+        sendAfter: NOW,
+      }),
+    );
+    const claim = await w.t.mutation(internal.groupShares.claim, { shareId });
+    expect(claim?.email.sections).toHaveLength(POST_MAX_REPORTS);
+    expect(claim?.email.sections.every((x) => x.map !== undefined)).toBe(true);
+    // The result goes back to the action: well under Convex's limit on a function's value.
+    expect(JSON.stringify(claim).length).toBeLessThan(4 * 1024 * 1024);
+    // And the send draws all ten, each lake read on its own (the claim let go, so it claims again).
+    await w.t.mutation(internal.groupShares.release, {
+      shareId,
+      claimedAt: claim?.claimedAt as number,
+    });
+    sent.length = 0;
+    await w.t.action(internal.groupShareSend.send, { shareId });
+    expect(sent).toHaveLength(1);
+    const row = await w.t.run((ctx) => ctx.db.get(shareId));
+    expect(row).toMatchObject({ status: 'sent' });
+    expect(row?.maps).toHaveLength(POST_MAX_REPORTS);
+  }, 120_000);
 });
 
 // ── Deletion ────────────────────────────────────────────────────────────────────────────────────
@@ -938,6 +1139,39 @@ describe('deletion', () => {
     });
     expect(await shares(w.t)).toHaveLength(0);
     expect(await w.t.run((ctx) => ctx.storage.getUrl(storageId))).toBeNull();
+  });
+
+  test('an erased report’s map leaves every share of its post; the others’ stay', async () => {
+    const w = await world();
+    const { postId, reportIds } = await post(w, { bodies: [w.mascoma, w.crystal] });
+    const [a, b] = reportIds as [Id<'reports'>, Id<'reports'>];
+    const [fileA, fileB] = await w.t.run((ctx) =>
+      Promise.all([ctx.storage.store(new Blob(['a'])), ctx.storage.store(new Blob(['b']))]),
+    );
+    const shareId = await w.t.run((ctx) =>
+      ctx.db.insert('groupShares', {
+        postId,
+        authorId: w.pat.id,
+        status: 'sent',
+        day: groupShareDayOf(NOW),
+        createdAt: NOW,
+        sendAfter: NOW,
+        maps: [
+          { reportId: a, storageId: fileA },
+          { reportId: b, storageId: fileB },
+        ],
+      }),
+    );
+    await w.t.mutation(internal.groupShares.dropReportMaps, { postId, reportId: a });
+    expect((await w.t.run((ctx) => ctx.db.get(shareId)))?.maps).toEqual([
+      { reportId: b, storageId: fileB },
+    ]);
+    expect(await w.t.run((ctx) => ctx.storage.getUrl(fileA))).toBeNull();
+    expect(await w.t.run((ctx) => ctx.storage.getUrl(fileB))).not.toBeNull();
+    // The last one, and the list goes; a report with no map changes nothing.
+    await w.t.mutation(internal.groupShares.dropReportMaps, { postId, reportId: b });
+    await w.t.mutation(internal.groupShares.dropReportMaps, { postId, reportId: a });
+    expect((await w.t.run((ctx) => ctx.db.get(shareId)))?.maps).toBeUndefined();
   });
 
   test('a deletion request clears the group reply address with the sign-in one', async () => {

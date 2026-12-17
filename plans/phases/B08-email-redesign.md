@@ -417,7 +417,8 @@ test group 2 New Hampshire's; any admin can change a group's states on the Group
   both modes, since an email client may invert a dark image badly.
 - **No map, sometimes.** A report whose map would show only its outline (no track, no put-in shown,
   no hazards, no placed photos) gets none, and its legend lists only what the map has. With no map,
-  its hazards are a fact row instead.
+  its hazards are a fact row instead, and the plain text gives its photo count without "On the map".
+  A skater with no name to go by reads as "The skater" where a sentence or a label starts.
 - **The switch** is like the other rights: absent means on, and an admin's switch-off applies to
   staff too (sharing is a skater's act, unlike flagging, D222). Switching it off fails a share still
   waiting.
@@ -430,13 +431,33 @@ test group 2 New Hampshire's; any admin can change a group's states on the Group
   and the post opens as usual, the refusal a toast. A retry of the same post (a lost answer) answers
   with the share its first try started, not with *already shared*.
 - **The claim** reads everything the email needs in one transaction (sections, facts, photos' URLs,
-  map inputs, groups, the reply address), so what goes out is what was true at the claim. A send that
-  reached some groups and not others counts as sent. One that failed sending nothing drops its maps;
-  one whose answer never came is *outcome unknown*, keeps its maps (the email may hold their links),
-  gives the slot back, and the Report view says it may have gone out.
+  map inputs, groups, the reply address), so what goes out is what was true at the claim. It doesn't
+  draw the maps: at the edge (ten reports on lakes of 8,000-point outlines, each with an 8,192-point
+  track) drawing them took the claim to 918 ms in the test harness, against a mutation's one second.
+  The send reads each lake's outline in its own query and draws in the Node action; the claim is
+  404 ms there now, and reads each lake once where `posts.create` reads it several times (lakes of
+  two such rings already take a ten-report post's create past Convex's 16 MiB, so no bigger post
+  exists to claim). A send that reached some groups and not others counts as sent. One that failed
+  sending nothing drops its maps; one whose answer never came is *outcome unknown*, keeps its maps
+  (the email may hold their links), gives the slot back, and the Report view says it may have gone
+  out. One Resend rate-limited, sending nothing, lets the claim go and the watch sends it again.
+- **What's left off, and what stops it.** A photo or hazard a moderator hid is left off the email,
+  as the app leaves it off the report; a hidden or deleted post or report stops the share. An open
+  flag on anything in it stops it too, and one already there when the skater presses *Share* is
+  refused at once (*This post can't be shared*), rather than counting down and failing.
+- **A map that won't draw** (resvg, storage or the attach failing) leaves its section without one,
+  and its hazards are named in the facts instead, so a hazard never drops out of the email. Each map
+  is on the share the moment it's stored; one stored and not attached is deleted by the send.
+- **Maps go with what they show.** An erased report's map leaves every share of its post (in a job
+  of its own, as the post's own re-derive is); one storage won't delete stays pointed at — kept on
+  the share, the post's erase retrying it, the account's erase stopping its page for the finalize
+  tick to re-drive — never dropped with its only pointer. A moderator's removal leaves the map be.
 - **The reply address at send time.** A chosen one goes out while Clerk still holds it verified;
-  Clerk unreachable keeps it; Clerk saying no falls back to the sign-in address, from the profile or
-  else Clerk. With none at all the share fails (*no address*).
+  Clerk unreachable keeps it; Clerk saying no — unverified, or no longer on the account at all — falls
+  back to the sign-in address, from the profile or else Clerk. With none at all the share fails (*no
+  address*). *Send a new code* begins the change again, so its window restarts with the new code.
+- **The export** leaves out the group reply address and a pending one, as it leaves out `email`; a
+  share is a delivery record, like the send log, and isn't in it.
 - **Times in the email** are US Eastern, the groups' own zone; the subject has no date and the byline
   has the day (Dec 16, 2026 is a Wednesday; the mock's "Tue" was the mock's).
 - **The caution line** reads "one skater's report from one outing", where the mock said "one

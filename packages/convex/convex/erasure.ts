@@ -1629,6 +1629,11 @@ async function eraseReport(
       postId: report.postId,
       reportId: report._id,
     });
+    // The map a share to the skating groups drew of it (B08-3b) goes with it, in a job of its own.
+    await ctx.scheduler.runAfter(0, internal.groupShares.dropReportMaps, {
+      postId: report.postId,
+      reportId: report._id,
+    });
   }
   return true;
 }
@@ -1723,7 +1728,9 @@ async function erasePost(ctx: MutationCtx, tick: Tick, post: Doc<'posts'>): Prom
     throw new ConvexError('A post is erased only after its reports');
   }
   if (!(await eraseRevisions(ctx, tick, 'post', post._id, TAIL.post))) return false;
-  // Its shares to the skating groups (B08-3b), with the maps each one stored.
+  // Its shares to the skating groups (B08-3b), with the maps each one stored. A share kept because
+  // storage wouldn't delete one of its maps holds the post for the next pass (and is retried then).
+  let kept = false;
   const shares = await drain(
     tick,
     'groupShare',
@@ -1733,9 +1740,11 @@ async function erasePost(ctx: MutationCtx, tick: Tick, post: Doc<'posts'>): Prom
         .query('groupShares')
         .withIndex('by_post', (q) => q.eq('postId', post._id))
         .take(n),
-    (share) => deleteShare(ctx, share),
+    async (share) => {
+      if (!(await deleteShare(ctx, share))) kept = true;
+    },
   );
-  if (!shares) return false;
+  if (!shares || kept) return false;
   tick.reads.touch('post');
   await ctx.db.delete(post._id);
   return true;

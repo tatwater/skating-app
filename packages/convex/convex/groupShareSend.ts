@@ -2,8 +2,8 @@
 
 /**
  * **A share's send** (B08 §8, §17; D451, D457), scheduled at its `sendAfter`: claim it (the claim
- * re-checks everything and reads the post as it is now), draw each report's map — the claim's SVG,
- * rasterized here by resvg (WebAssembly, an external package: `convex.json`) and stored once per
+ * re-checks everything and reads the post as it is now), draw each report's map — from what the
+ * claim read and its lake's outline, as an SVG (core's `shareMapSvg`), rasterized here by resvg (WebAssembly, an external package: `convex.json`) and stored once per
  * share — then send the whole post to each group: from "Pat Skater via Gli" at
  * `GROUP_MEMBER_EMAIL`, replies to the skater, under an idempotency key per share and group, each
  * send logged as `groupPost` with the author's profile. Sent when any group took it; otherwise
@@ -21,10 +21,10 @@ import { type GroupPostSection, groupPostEmail } from '@skating/email';
 import { v } from 'convex/values';
 import { internal } from './_generated/api';
 import type { Id } from './_generated/dataModel';
-import { internalAction } from './_generated/server';
-import { clerkAddressVerified, clerkEmailLookup } from './lib/clerkEmail';
+import { type ActionCtx, internalAction } from './_generated/server';
+import { clerkAddressState, clerkEmailLookup } from './lib/clerkEmail';
 import { groupMemberAddress } from './lib/groupMail';
-import type { ShareClaim } from './lib/groupShares';
+import { type ClaimedMap, claimedMapSvg, type ShareClaim } from './lib/groupShares';
 import { sendHud } from './lib/hudMail';
 import type { SendOutcome } from './lib/resend';
 import { sentOutcomeOf } from './lib/sentEmails';
@@ -52,14 +52,16 @@ export async function rasterize(svg: string): Promise<Uint8Array> {
   return png;
 }
 
-/** Where replies go: the chosen address while Clerk still has it verified, else the sign-in one. */
+/**
+ * Where replies go: the chosen address while Clerk still has it verified (or can't say: it was
+ * verified when it was set), else the sign-in one — when Clerk has it unverified, or no longer has it.
+ */
 async function replyAddress(
   claim: ShareClaim,
 ): Promise<{ kind: 'found'; address: string } | { kind: 'none' } | { kind: 'error' }> {
   if (claim.replyTo !== null && claim.replyChosen) {
-    // `null` is Clerk unreachable: the address was verified when it was set, so it stands.
-    const verified = await clerkAddressVerified(claim.clerkUserId, claim.replyTo);
-    if (verified !== false) return { kind: 'found', address: claim.replyTo };
+    const state = await clerkAddressState(claim.clerkUserId, claim.replyTo);
+    if (state === 'verified' || state === null) return { kind: 'found', address: claim.replyTo };
   } else if (claim.replyTo !== null) {
     return { kind: 'found', address: claim.replyTo };
   }
@@ -67,6 +69,49 @@ async function replyAddress(
   const lookup = await clerkEmailLookup(claim.clerkUserId);
   if (lookup.kind === 'error') return { kind: 'error' };
   return lookup.kind === 'found' ? { kind: 'found', address: lookup.email } : { kind: 'none' };
+}
+
+/**
+ * One map: drawn with its lake's outline (read now, one lake per read), rasterized, stored, and on
+ * the share at once (so no file is ever stored that nothing
+ * points at for longer than one step). Its address, or `null` when it won't draw, store or attach
+ * (a file stored but not attached is deleted here), or `lost` when the claim no longer stands.
+ */
+async function storeMap(
+  ctx: ActionCtx,
+  shareId: Id<'groupShares'>,
+  claimedAt: number,
+  reportId: Id<'reports'>,
+  map: ClaimedMap,
+): Promise<string | null | 'lost'> {
+  let storageId: Id<'_storage'>;
+  try {
+    const outline = await ctx.runQuery(internal.groupShares.outline, {
+      waterBodyId: map.waterBodyId,
+    });
+    const svg = claimedMapSvg(map, outline);
+    if (svg === null) return null;
+    const png = await rasterize(svg);
+    storageId = await ctx.storage.store(
+      new Blob([png as Uint8Array<ArrayBuffer>], { type: 'image/png' }),
+    );
+  } catch (err) {
+    console.warn('group share: a map was not drawn', err instanceof Error ? err.name : 'error');
+    return null;
+  }
+  try {
+    const kept = await ctx.runMutation(internal.groupShares.attachMaps, {
+      shareId,
+      claimedAt,
+      maps: [{ reportId, storageId }],
+    });
+    if (!kept) return 'lost';
+  } catch {
+    console.warn('group share: a map was not attached; its file is deleted');
+    await ctx.storage.delete(storageId).catch(() => undefined);
+    return null;
+  }
+  return await ctx.storage.getUrl(storageId);
 }
 
 export const send = internalAction({
@@ -97,50 +142,34 @@ export const send = internalAction({
       await fail('noAddress');
       return;
     }
-    // The maps: drawn, stored, and on the share before any email can carry their addresses.
+    // The maps: each drawn, stored, and on the share before any email can carry its address. A
+    // map that won't draw, store or attach leaves its section without one (its hazards named in the
+    // facts instead); the words still go.
     const sections: GroupPostSection[] = [];
-    const stored: Array<{ reportId: Id<'reports'>; storageId: Id<'_storage'> }> = [];
-    for (const { reportId, svg, mapAlt, ...words } of claim.email.sections) {
+    for (const { reportId, map, factsWithoutMap, ...words } of claim.email.sections) {
       const section: GroupPostSection = { ...words };
-      if (svg !== undefined) {
-        try {
-          const png = await rasterize(svg);
-          const storageId = await ctx.storage.store(
-            new Blob([png as Uint8Array<ArrayBuffer>], { type: 'image/png' }),
-          );
-          stored.push({ reportId, storageId });
-          const src = await ctx.storage.getUrl(storageId);
-          if (src !== null) {
-            section.map = {
-              src,
-              alt: mapAlt ?? `Map of ${words.lake}`,
-              width: SHARE_MAP_WIDTH,
-              height: SHARE_MAP_HEIGHT,
-            };
-          }
-        } catch (err) {
-          // A map that won't draw leaves its section without one; the words still go.
-          console.warn(
-            'group share: a map was not drawn',
-            err instanceof Error ? err.name : 'error',
-          );
+      if (map !== undefined) {
+        const drawn = await storeMap(ctx, shareId, claimedAt, reportId, map);
+        if (drawn === 'lost') return; // the claim no longer stands; its maps are already handled
+        if (drawn !== null) {
+          section.map = {
+            src: drawn,
+            alt: map.alt,
+            width: SHARE_MAP_WIDTH,
+            height: SHARE_MAP_HEIGHT,
+          };
+        } else if (factsWithoutMap !== undefined) {
+          section.facts = factsWithoutMap;
         }
       }
       sections.push(section);
-    }
-    if (stored.length > 0) {
-      const kept = await ctx.runMutation(internal.groupShares.attachMaps, {
-        shareId,
-        claimedAt,
-        maps: stored,
-      });
-      if (!kept) return; // the claim no longer stands; its maps are already deleted
     }
     const content = groupPostEmail({ ...claim.email, sections });
     const from = groupSenderFrom(claim.displayName, member);
     const sentTo: Id<'skatingGroups'>[] = [];
     let unknown = false;
     let unconfigured = false;
+    let rateLimited = false;
     for (const group of claim.groups) {
       const refCode = mintRefCode();
       let outcome: SendOutcome;
@@ -172,6 +201,7 @@ export const send = internalAction({
       if (outcome.kind === 'accepted') sentTo.push(group.id);
       else if (outcome.kind === 'unknown') unknown = true;
       else if (outcome.code === 'unconfigured') unconfigured = true;
+      else if (outcome.code === 'rateLimited') rateLimited = true;
     }
     if (sentTo.length > 0) {
       await ctx.runMutation(internal.groupShares.finish, {
@@ -179,6 +209,11 @@ export const send = internalAction({
         claimedAt,
         finish: { kind: 'sent', groupIds: sentTo, replyTo: reply.address },
       });
+      return;
+    }
+    if (!unknown && !unconfigured && rateLimited) {
+      // Resend said "not now" and sent nothing: let the claim go, and the watch sends again.
+      await ctx.runMutation(internal.groupShares.release, { shareId, claimedAt });
       return;
     }
     await fail(unknown ? 'outcomeUnknown' : unconfigured ? 'unconfigured' : 'sendFailed');

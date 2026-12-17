@@ -270,7 +270,11 @@ export function GroupReplies() {
       }
       onResend={() =>
         void guard(async () => {
-          await pending?.prepareVerification({ strategy: 'email_code' });
+          if (!pending) return;
+          // Begun again first, so the change's window restarts with the new code and its email
+          // reads as the group reply address's.
+          await begin({ address: pending.emailAddress });
+          await pending.prepareVerification({ strategy: 'email_code' });
         }, 'We couldn’t send a new code.')
       }
       onVerify={(code) =>

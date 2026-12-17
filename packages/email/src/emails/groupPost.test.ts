@@ -161,6 +161,17 @@ describe('its words', () => {
     const spec = groupPostEmail({ ...GROUP_POST_TWO_LAKES, sections: [noMap as GroupPostSection] });
     expect(kinds(spec.blocks)).toContain('legend');
     expect(kinds(spec.blocks)).not.toContain('image');
+    // With no map, the text says how many photos, and never "on the map".
+    const text = renderHudText(spec);
+    expect(text).toContain('5 photos');
+    expect(text).not.toContain('On the map');
+  });
+
+  it('a skater with no name to go by starts the footer and the calls with a capital', () => {
+    const spec = groupPostEmail({ ...GROUP_POST_TWO_LAKES, first: 'the skater' });
+    expect(spec.footer.text).toMatch(/^The skater posted this from Gli/);
+    expect(renderHudText(spec)).toContain('The skater’s call: ');
+    expect(JSON.stringify(spec)).toContain('See the skater’s report on');
   });
 
   it('a possessive for a name ending in s', () => {

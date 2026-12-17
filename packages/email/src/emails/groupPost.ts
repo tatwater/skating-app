@@ -71,8 +71,11 @@ export interface GroupPostInput {
 }
 
 /** The footer's sentence: why it came, and the caution every group post carries (D3). */
+/** A name or "the skater" at the start of a sentence or a label. */
+const upperFirst = (words: string): string => words.charAt(0).toUpperCase() + words.slice(1);
+
 export function groupPostFooter(first: string): string {
-  return `${first} posted this from Gli and chose to share it here. This is one skater’s report from one outing. Ice changes fast, so check it yourself before you head out.`;
+  return `${upperFirst(first)} posted this from Gli and chose to share it here. This is one skater’s report from one outing. Ice changes fast, so check it yourself before you head out.`;
 }
 
 /** "Pat's", "James'". */
@@ -180,7 +183,7 @@ function sectionBlocks(input: GroupPostInput, section: GroupPostSection, n: numb
       head: sectionHead(n, section),
       time: sectionClock(section, input.timeZone),
       ...(section.calls.who !== undefined || section.calls.rating !== undefined
-        ? { calls: { label: `${possessive(input.first)} call`, ...section.calls } }
+        ? { calls: { label: `${upperFirst(possessive(input.first))} call`, ...section.calls } }
         : {}),
     },
   ];

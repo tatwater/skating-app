@@ -151,7 +151,10 @@ describe('the row, wired', () => {
     expect(user.createEmailAddress).toHaveBeenCalledWith({ email: 'kate.skates@example.test' });
     expect(SENT).toHaveBeenCalledWith({ strategy: 'email_code' });
     await userEvent.click(screen.getByRole('button', { name: 'Send a new code' }));
-    expect(SENT).toHaveBeenCalledTimes(2);
+    await waitFor(() => expect(SENT).toHaveBeenCalledTimes(2));
+    // Begun again with the new code, so the change's window starts over.
+    expect(begin).toHaveBeenLastCalledWith({ address: 'kate.skates@example.test' });
+    expect(begin).toHaveBeenCalledTimes(2);
     await typeCode('123456');
     await userEvent.click(screen.getByRole('button', { name: 'Verify' }));
     await waitFor(() => expect(m.confirm).toHaveBeenCalledWith({}));

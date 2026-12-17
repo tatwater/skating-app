@@ -286,6 +286,10 @@ export const collect = internalQuery({
       emailKey: _emailKey,
       // Nor the copy of it a deletion request keeps for the account erase alone (B06).
       deletionEmailKey: _deletionEmailKey,
+      // Nor the group reply address and the one waiting on its code (B08-3b, D460): delivery
+      // addresses on the account, the same rule as `email`.
+      groupReplyEmail: _groupReplyEmail,
+      groupReplyPendingEmail: _groupReplyPendingEmail,
       ...exportableProfile
     } = profile;
 

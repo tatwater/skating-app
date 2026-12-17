@@ -335,6 +335,10 @@ describe('collect — what a bundle carries', () => {
       ctx.db.patch(user.id, {
         ...profileEmailFields(ADDRESS),
         emailUnsubscribeSecret: 'unsub-secret-value',
+        // The group reply address and one waiting on its code (B08-3b): delivery addresses too.
+        groupReplyEmail: 'exporter.groups@example.com',
+        groupReplyPendingEmail: 'exporter.next@example.com',
+        groupReplyPendingAt: 1,
       }),
     );
     const stored = await t.run((ctx) => ctx.db.get(user.id));
@@ -423,6 +427,8 @@ describe('collect — what a bundle carries', () => {
     // Neither field under any name anywhere in the bundle, and the address in no case at all.
     expect(bundle).not.toMatch(/"email(?:Key)?"\s*:/i);
     expect(bundle.toLowerCase()).not.toContain('exporter@example.com');
+    expect(bundle).not.toContain('exporter.groups@example.com');
+    expect(bundle).not.toContain('exporter.next@example.com');
     expect(bundle).not.toContain('unsub-secret-value');
     // No key to an image's bytes, and no id of its row, under any name.
     expect(bundle).not.toContain(storageId);

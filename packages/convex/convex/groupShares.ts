@@ -9,15 +9,23 @@ import { GROUP_SHARE_FAILED_WHYS } from '@skating/core';
 import { ConvexError, v } from 'convex/values';
 import { internal } from './_generated/api';
 import type { Id } from './_generated/dataModel';
-import { internalMutation, type MutationCtx, mutation, query } from './_generated/server';
+import {
+  internalMutation,
+  internalQuery,
+  type MutationCtx,
+  mutation,
+  query,
+} from './_generated/server';
 import { getCurrentProfile, requireContributor } from './lib/auth';
 import {
   attachMaps as attachShareMaps,
   cancelShare,
   claimShare,
+  dropReportMaps as dropErasedReportMaps,
   finishShare,
   GROUP_SHARE_WATCH_MS,
   latestShareOf,
+  outlineOf,
   postReports,
   releaseShare,
   type ShareOffer,
@@ -171,6 +179,18 @@ export const finish = internalMutation({
 export const release = internalMutation({
   args: { shareId: v.id('groupShares'), claimedAt: v.number() },
   handler: (ctx, { shareId, claimedAt }) => releaseShare(ctx, shareId, claimedAt),
+});
+
+/** A lake's outline, for the send's map (read apart from the claim, so one lake per read). */
+export const outline = internalQuery({
+  args: { waterBodyId: v.id('waterBodies') },
+  handler: (ctx, { waterBodyId }) => outlineOf(ctx, waterBodyId),
+});
+
+/** An erased report's maps, off every share of its post (`erasure.eraseReport` schedules it). */
+export const dropReportMaps = internalMutation({
+  args: { postId: v.id('posts'), reportId: v.id('reports') },
+  handler: (ctx, { postId, reportId }) => dropErasedReportMaps(ctx, postId, reportId),
 });
 
 /** A share's watch: see `lib/groupShares.watchShare`. */

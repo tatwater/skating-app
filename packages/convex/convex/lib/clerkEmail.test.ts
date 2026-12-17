@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
-import { clerkAddressVerified, clerkEmailForSubject } from './clerkEmail';
+import { clerkAddressState, clerkAddressVerified, clerkEmailForSubject } from './clerkEmail';
 
 function reply(status: number, body: unknown): Response {
   return {
@@ -87,6 +87,10 @@ describe('clerkAddressVerified', () => {
     expect(await clerkAddressVerified('user_1', ' pat@example.test')).toBe(true);
     expect(await clerkAddressVerified('user_1', 'new@example.test')).toBe(false);
     expect(await clerkAddressVerified('user_1', 'other@example.test')).toBeNull();
+    // The state tells an address the account no longer has from Clerk not answering.
+    expect(await clerkAddressState('user_1', 'pat@example.test')).toBe('verified');
+    expect(await clerkAddressState('user_1', 'new@example.test')).toBe('unverified');
+    expect(await clerkAddressState('user_1', 'other@example.test')).toBe('absent');
     vi.stubGlobal(
       'fetch',
       vi.fn(async () => Response.json({})),
@@ -107,5 +111,6 @@ describe('clerkAddressVerified', () => {
     expect(await clerkAddressVerified('', 'pat@example.test')).toBeNull();
     vi.stubEnv('CLERK_SECRET_KEY', '');
     expect(await clerkAddressVerified('user_1', 'pat@example.test')).toBeNull();
+    expect(await clerkAddressState('user_1', 'pat@example.test')).toBeNull();
   });
 });
