@@ -325,7 +325,7 @@ prod at the cutover. Every step can be undone, and nothing here runs until the p
 4. **Clerk's delivery off**, one template at a time, re-running its row of step 3 after each:
    Customization → Emails → *Verification code*, *Primary email address changed* and *Account
    locked* → "Delivered by Clerk" off. *Sign in from new device* is switched off, not replaced.
-   Whether these switches need Clerk Pro is unconfirmed (B07 §10).
+   The founder is on Clerk Pro (2026-12-16), so the switches are available (B07 §10).
 5. **Switching back:** turn "Delivered by Clerk" on again for each template, then unset
    `AUTH_FROM_EMAIL` so a skater doesn't get two. A code already sent stays valid either way.
 
