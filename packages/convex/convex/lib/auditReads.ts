@@ -11,6 +11,7 @@ import type { Doc, Id } from '../_generated/dataModel';
 import type { QueryCtx } from '../_generated/server';
 import type { ModerationAction, ModerationTargetType } from './audit';
 import { personRowOf, rowlessProfile } from './peopleRows';
+import { type ReadBudget, ROW_MAX, type RowKind, type WaveCost } from './readBudget';
 
 /**
  * **The name an audit row's target goes by**, for the feed (S5): a body's from its stored library
@@ -26,19 +27,33 @@ export async function auditTargetLabel(
   return typeof light === 'object' && light !== null ? rowlessLabel(ctx, light.rowless) : light;
 }
 
+/** What a label read goes through: as is, or charged to a page's budget. */
+type LabelRead = <T>(kind: RowKind, get: () => Promise<T>) => Promise<T>;
+const asIs: LabelRead = (_kind, get) => get();
+
+/** What {@link lightLabel} reads at worst for a target type; `null` for a kind with no label. */
+function labelCost(targetType: ModerationTargetType): WaveCost | null {
+  if (targetType === 'waterbody') return { bytes: ROW_MAX.bodyLibraryRow, reads: 1 };
+  if (targetType === 'user') return { bytes: ROW_MAX.personRow, reads: 1 };
+  return null;
+}
+
 /** A target's label from its light row — or, for a person with no People row yet, whose profile. */
 async function lightLabel(
   ctx: QueryCtx,
   targetType: ModerationTargetType,
   targetId: string,
+  read: LabelRead = asIs,
 ): Promise<string | null | { rowless: Id<'profiles'> }> {
   if (targetType === 'waterbody') {
     const id = ctx.db.normalizeId('waterBodies', targetId);
     if (id === null) return null;
-    const row = await ctx.db
-      .query('bodyLibraryRows')
-      .withIndex('by_body', (q) => q.eq('waterBodyId', id).eq('scope', SCOPE_ALL))
-      .first();
+    const row = await read('bodyLibraryRow', () =>
+      ctx.db
+        .query('bodyLibraryRows')
+        .withIndex('by_body', (q) => q.eq('waterBodyId', id).eq('scope', SCOPE_ALL))
+        .first(),
+    );
     return row?.name ?? null;
   }
   if (targetType === 'user') {
@@ -46,7 +61,7 @@ async function lightLabel(
     // row, and a profile can weigh a whole document.
     const id = ctx.db.normalizeId('profiles', targetId);
     if (id === null) return null;
-    const row = await personRowOf(ctx, id);
+    const row = await read('personRow', () => personRowOf(ctx, id));
     return row ? row.displayName.trim() || row.username : { rowless: id };
   }
   return null;
@@ -88,6 +103,53 @@ export async function auditTargetLabels(
     light.map((l) => (typeof l === 'object' && l !== null ? rowlessLabel(ctx, l.rowless) : l)),
   );
   return new Map(keys.map((key, i) => [key, labels[i] ?? null]));
+}
+
+/**
+ * **{@link auditTargetLabels} with every read charged to `budget`** (Bo46): each distinct target's
+ * light row in page order, in waves, at its worst case and then what it weighs; `cutAt` is the first
+ * row whose target the budget had no room to name (`rows.length` when every one was), and no label
+ * past it is read. A person with no People row yet is named from their profile while the request's
+ * budget lasts (`rowlessProfile`), then left unnamed, as on every page.
+ */
+export async function auditTargetLabelsWithin(
+  ctx: QueryCtx,
+  rows: readonly { targetType: ModerationTargetType; targetId: string }[],
+  budget: ReadBudget,
+): Promise<{ labels: Map<string, string | null>; cutAt: number }> {
+  const asked = new Map<
+    string,
+    { targetType: ModerationTargetType; targetId: string; at: number }
+  >();
+  rows.forEach((row, at) => {
+    const key = targetKey(row);
+    if (!asked.has(key)) asked.set(key, { ...row, at });
+  });
+  const items = [...asked].filter(([, t]) => labelCost(t.targetType) !== null);
+  const light = await budget.waves<
+    (typeof items)[number],
+    string | null | { rowless: Id<'profiles'> } | 'cut'
+  >(
+    items,
+    ([, t]) => labelCost(t.targetType) as WaveCost,
+    ([, t], share) =>
+      lightLabel(ctx, t.targetType, t.targetId, (kind, get) => share.read(kind, get)),
+    () => 'cut',
+  );
+  let cutAt = rows.length;
+  const labels = new Map<string, string | null>([...asked.keys()].map((key) => [key, null]));
+  const rowless: { key: string; id: Id<'profiles'> }[] = [];
+  items.forEach(([key, t], k) => {
+    const got = light[k];
+    if (got === 'cut') cutAt = Math.min(cutAt, t.at);
+    else if (typeof got === 'object' && got !== null) rowless.push({ key, id: got.rowless });
+    else labels.set(key, got ?? null);
+  });
+  const named = await Promise.all(rowless.map(({ id }) => rowlessLabel(ctx, id)));
+  rowless.forEach(({ key }, k) => {
+    labels.set(key, named[k] ?? null);
+  });
+  return { labels, cutAt };
 }
 
 /** The key {@link auditTargetLabels} files a target under. */

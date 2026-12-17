@@ -15,9 +15,15 @@ import {
 } from '@skating/core';
 import { zoneOrViewer } from '@/lib/viewerZone';
 import { MONTHS, utcDayMonth } from '../../../shell/timeWords';
-import { dayMonth, statusDate } from '../../frame/bodyModel';
+import { dayMonth, firstName, statusDate } from '../../frame/bodyModel';
 import { drawingOf, type HazardDrawing, type Shaped } from './hazardDrawing';
-import { CROSSING_WORDS, HAZARDS_WORDS, SHAPE_WORDS, wordsContext } from './hazardsWords';
+import {
+  CROSSING_WORDS,
+  HAZARDS_WORDS,
+  SHAPE_WORDS,
+  TAKEDOWN_WORDS,
+  wordsContext,
+} from './hazardsWords';
 
 /**
  * Body › Hazards' arithmetic. Pure, with `now` passed in.
@@ -228,6 +234,108 @@ export function archivedRows(hazards: readonly HazardInput[]): ArchivedRow[] {
       place: h.subAreaName ?? null,
       lastSeen: dayMonth(h.lastConfirmedAt),
     }));
+}
+
+// ── Taken down ──────────────────────────────────────────────────────────────────────────────────
+
+/** `hazardTakedowns.listForBody`'s answer, as the tab reads it. */
+export type TakenDownPage = {
+  rows: readonly {
+    hazardId: string;
+    type: string;
+    subArea: string | null;
+    reportedAt: number;
+    reportedBy: TakedownPerson | null;
+    status: string;
+    withdrawnAt: number | null;
+    eraseAt: number | null;
+    decision: {
+      kind: 'hidden' | 'removed';
+      at: number | null;
+      by: TakedownPerson | null;
+      reason: string | null;
+    } | null;
+    restore: { ok: boolean };
+  }[];
+  capped: boolean;
+};
+
+/** A person a taken-down row names: a skater who drew a pin, or the staffer who decided. */
+type TakedownPerson = { name: string; deleted: boolean };
+
+/** One taken-down pin, as the tab draws it: its words, already written. */
+export type TakenDownRow = {
+  id: string;
+  /** "Thin ice". */
+  type: string;
+  /** Its sub-area, when it was drawn in one. */
+  place: string | null;
+  /** *Reported 12 Jan 2027 by Sam*. */
+  reported: string;
+  /** How it came down: the decision, or its author's withdrawal. */
+  down: string;
+  /** The decision's reason, quoted; `null` when none is shown. */
+  reason: string | null;
+  /** A withdrawn pin's erasure; an archived pin's note; else `null`. */
+  note: string | null;
+  /** The server offers Restore for it. */
+  restorable: boolean;
+};
+
+export type TakenDownRows = { rows: readonly TakenDownRow[]; capped: boolean };
+
+/** A person by first name; a deleted account by the tombstone's name. */
+const nameOf = (p: TakedownPerson | null): string | null =>
+  p === null ? null : p.deleted ? p.name : firstName(p.name);
+
+/**
+ * The taken-down pins in words, newest first (the server's order), dates in the viewer's zone. A
+ * withdrawal is said as its author's, and a decision that also holds a withdrawn pin after it; a
+ * reason only where the server sent one (the viewer reads History). `now` says whether a withdrawn
+ * pin's erasure day has passed (the sweep may not have reached it yet).
+ */
+export function takenDownRows(page: TakenDownPage, now: number, timeZone?: string): TakenDownRows {
+  return {
+    capped: page.capped,
+    rows: page.rows.map((r) => {
+      const type = hazardTypeLabel(r.type);
+      const author = nameOf(r.reportedBy);
+      const decision =
+        r.decision === null
+          ? null
+          : TAKEDOWN_WORDS.decision(
+              r.decision.kind,
+              r.decision.at === null ? null : statusDate(r.decision.at, timeZone),
+              nameOf(r.decision.by),
+            );
+      const withdrawn =
+        r.withdrawnAt === null
+          ? null
+          : TAKEDOWN_WORDS.withdrawn(statusDate(r.withdrawnAt, timeZone), author);
+      return {
+        id: r.hazardId,
+        type,
+        place: r.subArea,
+        reported: TAKEDOWN_WORDS.reported(statusDate(r.reportedAt, timeZone), author),
+        down:
+          [withdrawn, decision].filter((p) => p !== null).join(' · ') || TAKEDOWN_WORDS.notOnMap,
+        reason:
+          r.decision?.reason == null || r.decision.reason.trim() === ''
+            ? null
+            : TAKEDOWN_WORDS.reason(r.decision.reason.trim()),
+        note:
+          r.withdrawnAt !== null
+            ? TAKEDOWN_WORDS.toBeErased(
+                r.eraseAt === null ? null : statusDate(r.eraseAt, timeZone),
+                r.eraseAt !== null && r.eraseAt <= now,
+              )
+            : r.status === 'archived'
+              ? TAKEDOWN_WORDS.archived
+              : null,
+        restorable: r.restore.ok,
+      };
+    }),
+  };
 }
 
 // ── Known features ──────────────────────────────────────────────────────────────────────────────

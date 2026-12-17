@@ -69,10 +69,18 @@ import {
   mergeLoadOf,
 } from './lib/mergeLoad';
 import { OPEN_FLAG_STATUSES } from './lib/openFlags';
-import { readInWaves } from './lib/readBudget';
+import {
+  CHARGED_QUERY_BUDGET,
+  DOC_MAX,
+  headFirst,
+  ROW_MAX,
+  readInWaves,
+  requestBudget,
+  type WaveCost,
+} from './lib/readBudget';
 import { readerZone, readerZoneArg } from './lib/readerZone';
 import { QUEUE_CAP } from './lib/requestDecisions';
-import { type UndoState, undoStates } from './lib/undo';
+import { CUT, type Cut, type UndoState, undoStatesWithin } from './lib/undo';
 import type { UndoViewer } from './lib/undoTypes';
 import { historyCursorV, literals } from './lib/validators';
 import { bayClashes, subAreasForBody } from './subAreas';
@@ -91,7 +99,11 @@ type PersonView = { userId: Id<'profiles'>; username: string; displayName: strin
 
 async function personOf(ctx: QueryCtx, id: Id<'profiles'> | undefined): Promise<PersonView> {
   if (id === undefined) return null;
-  const p = await ctx.db.get(id);
+  return personViewOf(await ctx.db.get(id));
+}
+
+/** A person as History names them, from their profile (`null` once gone). */
+function personViewOf(p: Doc<'profiles'> | null): PersonView {
   return p ? { userId: p._id, username: p.username, displayName: p.displayName } : null;
 }
 
@@ -281,15 +293,20 @@ const HISTORY_MAX = 100;
 const HISTORY_ABSORBED = 50;
 /**
  * Bytes a history keeps in hand while it walks the absorbed bodies (each is its polygon, up to a
- * document's 1 MiB): the next one, and the audit rows and their people after it.
+ * document's 1 MiB) and places a *What* page's rows: the next body, the page's headroom
+ * ({@link HISTORY_HEADROOM}), and its first row read whole at its worst — the row, its undoing row,
+ * its target's newest, its content (a photo's withdrawal too) and its actor, each up to a document
+ * (Bo46: `headFirst`) — with the rest of the page's rows read from what is left.
  */
-const HISTORY_BYTES_RESERVE = 6 * 1024 * 1024;
+const HISTORY_BYTES_RESERVE = 8 * 1024 * 1024;
 
 /**
  * The bodies merged into this one — and into those, hop by hop, since a body that absorbed others
  * can itself be merged later while its absorbed keep pointing at it. Up to
  * {@link HISTORY_ABSORBED}, and only while the read can afford another body after the rest of the
- * history; either stop says `truncated`.
+ * history — the page's reserve ({@link HISTORY_BYTES_RESERVE}) past the links it will read of the body
+ * and of every body kept, at their worst, so those reads never eat into the page's first row (a long
+ * chain once could, and its History failed). Either stop says `truncated`.
  */
 async function absorbedInto(
   ctx: QueryCtx,
@@ -305,10 +322,11 @@ async function absorbedInto(
     for await (const b of children) {
       if (seen.has(b._id)) continue;
       if (ids.length >= HISTORY_ABSORBED) return { ids, truncated: true };
+      const m = await ctx.meta.getTransactionMetrics();
+      const links = (LINKS_OWN_MAX + (ids.length + 1) * LINKS_ABSORBED_MAX) * LINK_ROW_MAX;
+      if (m.bytesRead.remaining < HISTORY_BYTES_RESERVE + links) return { ids, truncated: true };
       seen.add(b._id);
       ids.push(b._id);
-      const m = await ctx.meta.getTransactionMetrics();
-      if (m.bytesRead.remaining < HISTORY_BYTES_RESERVE) return { ids, truncated: true };
     }
   }
   return { ids, truncated: false };
@@ -316,8 +334,9 @@ async function absorbedInto(
 
 /**
  * **A body's history** — every audit row that concerns it (`auditBodyLinks`: rows on the body, its
- * bays, landmarks, put-ins, known features, requests, place names and flags, and the lots that serve
- * it) and the same of every body merged into it, newest first; each row with who acted (`null` for
+ * bays, landmarks, put-ins, known features, requests, place names and flags, the lots that serve
+ * it, and its hazards, patterns, Reports, posts, comments, photos and access alerts) and the same of
+ * every body merged into it, newest first; each row with who acted (`null` for
  * the machine), what it was made through, and whether the viewer can undo it. One indexed range per
  * body in the merge chain (up to {@link HISTORY_ABSORBED}). `action` narrows to one verb in the
  * index; `bodyOnly` to rows on the body itself. `capped` means only that more rows exist than
@@ -354,6 +373,22 @@ const FILTER_SCAN_ABSORBED = 60;
 const TIE_TAKE = 200;
 /** Rounds a filtered page reads, past its first, while it is short and more is left (one body). */
 const FILTER_ROUNDS = 3;
+
+/**
+ * The most a link (`auditBodyLinks`) weighs: four ids, a verb, a target kind, a flag and two numbers
+ * — about 300 bytes as Convex counts them, rounded up.
+ */
+const LINK_ROW_MAX = 384;
+/**
+ * The links a page reads of one body merged in, at most: the cursor's tie, a page and the tie at its
+ * last instant ({@link bodyLinksPage}, its take at most a page and one past it).
+ */
+const LINKS_ABSORBED_MAX = 2 * TIE_TAKE + HISTORY_MAX + 1;
+/**
+ * And of the body itself, once a body is merged in (a chain reads one round): a filtered page's scan,
+ * with both ties.
+ */
+const LINKS_OWN_MAX = 2 * TIE_TAKE + FILTER_SCAN;
 /**
  * Audit rows a *What* page reads at most to place links written before links carried their target
  * kind (`auditLinks:backfillActors` fills them; until it has, a removal's kind is its row's).
@@ -516,57 +551,176 @@ export async function historyPage(
     if (next === null) break;
     cursor = next;
   }
+  // **The page's rows, read by what they really weigh** (Bo46): an audit row can weigh up to a
+  // document (its metadata is uncapped), so a page of them — each read once for the page, its undo
+  // state's reads, its actor — can't be sized by count. Every read from here is charged to the
+  // request's budget, opened at what the transaction has left; the first row is read whole by itself
+  // (`headFirst`), and the page ends before the first row the rest can't read whole.
+  const meter = await ctx.meta.getTransactionMetrics();
+  requestBudget(
+    ctx,
+    Math.max(0, Math.min(CHARGED_QUERY_BUDGET, meter.bytesRead.remaining - HISTORY_HEADROOM)),
+  );
+  const links = kept.slice(0, n);
+  const people = new Map<string, PersonView>();
+  const whole = await headFirst(links, (some, head) =>
+    historyRowsWhole(ctx, viewer, some, inHand, people, head),
+  );
+  if (whole.length < links.length) {
+    // Cut: the next page starts past the last row shown (the head always is), so *Older* moves on
+    // and the rows after it, ties included, are the next page's first.
+    const last = whole[whole.length - 1] as Whole;
+    next = { at: last.link.createdAt, id: last.link.actionId };
+  }
   const capped = absorbed.truncated || next !== null;
-  const newest = kept;
-  // **The page's rows at once, never one after another** (B01-3h): every row's reads — its actor
-  // (once a page per person), its undo state's few indexed reads and any refusal check — run
-  // concurrently, so the page costs a few rounds whatever its length. The refusal checks share the
-  // request's budget by reserving before they read, in page order (`undoStates`), so running them
-  // together keeps the accounting exact; the actors' reads charge nothing.
-  const people = new Map<string, Promise<PersonView>>();
-  const actorOf = (id: Id<'profiles'> | undefined) => {
-    const key = id ?? '';
-    let found = people.get(key);
-    if (found === undefined) {
-      found = personOf(ctx, id);
-      people.set(key, found);
-    }
-    return found;
-  };
-  const rows = (
-    await Promise.all(
-      newest
-        .slice(0, n)
-        .map((link) =>
-          inHand.has(link.actionId) ? inHand.get(link.actionId) : ctx.db.get(link.actionId),
-        ),
-    )
-  ).filter((row): row is Doc<'moderationActions'> => row !== null && row !== undefined);
-  // The page's undo states in one reading (`undoStates`): its refusal checks in page order.
-  const [actors, undos] = await Promise.all([
-    Promise.all(rows.map((row) => actorOf(row.actorId))),
-    undoStates(ctx, viewer, rows),
-  ]);
-  const entries = rows.map((row, i) => {
-    const actor = actors[i] as PersonView;
-    const undo = undos[i] as UndoState;
-    return {
-      id: row._id,
-      action: row.action,
-      targetType: row.targetType,
-      targetId: row.targetId,
-      reason: row.reason,
-      ...(row.metadata !== undefined ? { metadata: row.metadata } : {}),
-      createdAt: row.createdAt,
-      actor,
-      ...(row.undoesActionId !== undefined ? { undoesActionId: row.undoesActionId } : {}),
-      // What the actor made the write through (D256), as History reads it everywhere.
-      ...(row.via !== undefined ? { via: row.via } : {}),
-      undo,
-    };
+  const entries = whole.flatMap(({ row, undo }) => {
+    if (row === null) return [];
+    return [
+      {
+        id: row._id,
+        action: row.action,
+        targetType: row.targetType,
+        targetId: row.targetId,
+        reason: row.reason,
+        ...(row.metadata !== undefined ? { metadata: row.metadata } : {}),
+        createdAt: row.createdAt,
+        actor: people.get(row.actorId ?? '') ?? null,
+        ...(row.undoesActionId !== undefined ? { undoesActionId: row.undoesActionId } : {}),
+        // What the actor made the write through (D256), as History reads it everywhere.
+        ...(row.via !== undefined ? { via: row.via } : {}),
+        undo: undo as UndoState,
+      },
+    ];
   });
   /** Where the next *Older* page starts; `null` when this page reached the end. */
   return { entries, capped, next };
+}
+
+/**
+ * What a History page keeps of the transaction's read past its own budget: what no step of it
+ * charges — who else holds a grant (`lib/grantHolders`, bounded by the bytes really left), and the
+ * slack between the plan's worst cases and the backend's own count.
+ */
+const HISTORY_HEADROOM = DOC_MAX;
+
+/** One row of a History page read whole: its link, its audit row (`null` once gone), its undo state. */
+interface Whole {
+  link: LinkRow;
+  row: Doc<'moderationActions'> | null;
+  undo: UndoState | null;
+}
+
+/**
+ * What a page's rows leave of its budget for the steps after them: one row's undoing row, its
+ * target's newest and its content, each at a document — so the steps after the rows always have room
+ * to go on a row at a time.
+ */
+const HISTORY_FOLLOW = 3 * DOC_MAX;
+
+/** A read the page holds already (a *What* lookup's row): reserved at nothing. */
+const IN_HAND: WaveCost = { bytes: 0, reads: 0 };
+const AUDIT_ROW: WaveCost = { bytes: ROW_MAX.moderationAction, reads: 1 };
+const PROFILE: WaveCost = { bytes: ROW_MAX.profile, reads: 1 };
+
+/**
+ * **The leading run of `links` read whole within the request's budget** (Bo46) — each row's audit
+ * row (once: a *What* lookup's row is taken from `inHand`, and its undo state never reads it again),
+ * its undo state (`undoStatesWithin`: every read it makes charged, in page order), and its actor
+ * (each person once a page, into `people`: read in the wave of the first link naming them, or after
+ * the undo step for a link from before links carried their actor). Each step's reads go in page order, in waves, each at
+ * its worst case and then charged what it weighs; the run ends before the first row a step had no
+ * room for, so which rows a page shows depends only on the data. `head`: `links` is the page's first
+ * row alone, whose undo check past the budget says "check elsewhere" rather than end the page.
+ */
+async function historyRowsWhole(
+  ctx: QueryCtx,
+  viewer: UndoViewer,
+  links: readonly LinkRow[],
+  inHand: ReadonlyMap<string, Doc<'moderationActions'> | null>,
+  people: Map<string, PersonView>,
+  head: boolean,
+): Promise<Whole[]> {
+  const budget = requestBudget(ctx);
+  // The rows leave room for the steps after them (the head's is in the page's reserve): a page of
+  // heavy rows reads its rows' undo states — a row at a time, if it must — rather than end at its
+  // first row.
+  const aside = head ? 0 : Math.max(0, Math.min(HISTORY_FOLLOW, budget.bytes));
+  budget.setAside(aside);
+  // Each actor a link names is read with the first link naming it, in that link's wave: no round of
+  // its own (the links carry their actor; a link from before they did is named after the undo step).
+  const actorWith = new Map<string, string>();
+  for (const link of links) {
+    const id = link.actor;
+    if (id === undefined || id === 'machine' || people.has(id)) continue;
+    if (![...actorWith.values()].includes(id)) actorWith.set(link.actionId, id);
+  }
+  const read = await budget
+    .waves<LinkRow, Doc<'moderationActions'> | null | Cut>(
+      links,
+      (link) => {
+        const row = inHand.has(link.actionId) ? IN_HAND : AUDIT_ROW;
+        return actorWith.has(link.actionId)
+          ? { bytes: row.bytes + PROFILE.bytes, reads: row.reads + 1 }
+          : row;
+      },
+      async (link, share): Promise<Doc<'moderationActions'> | null> => {
+        const actor = actorWith.get(link.actionId);
+        const [row] = await Promise.all([
+          inHand.has(link.actionId)
+            ? Promise.resolve(inHand.get(link.actionId) ?? null)
+            : share.read('moderationAction', () => ctx.db.get(link.actionId)),
+          actor === undefined
+            ? undefined
+            : share
+                .read('profile', () => ctx.db.get(actor as Id<'profiles'>))
+                .then((p) => {
+                  people.set(actor, personViewOf(p));
+                }),
+        ]);
+        return row;
+      },
+      () => CUT,
+    )
+    .finally(() => budget.release(aside));
+  let end = read.indexOf(CUT);
+  if (end < 0) end = links.length;
+  const rows = read.slice(0, end) as (Doc<'moderationActions'> | null)[];
+  const present = rows.flatMap((row, i) => (row === null ? [] : [{ row, i }]));
+  const undos = await undoStatesWithin(
+    ctx,
+    viewer,
+    present.map((p) => p.row),
+    // The head's own state, when its row is the page's first and still there.
+    { head: head && present[0]?.i === 0 },
+  );
+  const states = new Array<UndoState | null>(rows.length).fill(null);
+  present.forEach(({ i }, k) => {
+    const undo = undos[k];
+    if (undo === CUT) end = Math.min(end, i);
+    else states[i] = undo as UndoState;
+  });
+  // Each actor once a page, in page order: the people a page names never turn on settling order.
+  const asked = new Map<string, number>();
+  rows.slice(0, end).forEach((row, i) => {
+    const key = row?.actorId;
+    if (key !== undefined && !people.has(key) && !asked.has(key)) asked.set(key, i);
+  });
+  const actors = [...asked];
+  const named = await budget.waves<[string, number], PersonView | Cut>(
+    actors,
+    () => PROFILE,
+    async ([id], share) =>
+      personViewOf(await share.read('profile', () => ctx.db.get(id as Id<'profiles'>))),
+    () => CUT,
+  );
+  actors.forEach(([id, i], k) => {
+    const person = named[k];
+    if (person === CUT) end = Math.min(end, i);
+    else people.set(id, person as PersonView);
+  });
+  return rows
+    .slice(0, end)
+    .map((row, i) => ({ link: links[i] as LinkRow, row, undo: states[i] ?? null }));
 }
 
 /** History's order over links: newest first, ids descending on a tie. */

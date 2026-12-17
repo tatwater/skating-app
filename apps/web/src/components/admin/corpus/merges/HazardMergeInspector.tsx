@@ -26,6 +26,7 @@ import {
   overlapPct,
   pinFacts,
   subAreaOf,
+  townOf,
   typeWord,
   unmergeWhat,
 } from './mergesModel';
@@ -35,8 +36,8 @@ import { ReasonBar } from './ReasonBar';
 /**
  * **One hazard merge, from props** (the board's inspector): inside the shared frame —
  *
- * - **Head**: *Hazard merge*, where it is (the lake, its sub-area, the winter when it is a past one),
- *   and *Open in Body →*.
+ * - **Head**: *Hazard merge*, where it is (the lake, its sub-area, the town the hazard's center is
+ *   in, the winter when it is a past one), and *Open in Body →*.
  * - **The map** (the caller's: its reads, its failure).
  * - **The two pins side by side**, *Kept* and *Folded in*: who drew each (a deleted account by the
  *   tombstone's name), the type each skater chose — on each pin, since pins fold by family and the
@@ -176,6 +177,7 @@ export function HazardMergeInspector({
   const where = [
     lakeName(view),
     subAreaOf(view),
+    townOf(view),
     isPast(view, current) ? W.season(view.season) : null,
   ].filter((p): p is string => p !== null);
   const state = view.state;

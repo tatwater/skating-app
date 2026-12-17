@@ -23,8 +23,11 @@ import {
   type BBox,
   distanceToPolygonMeters,
   haversineMeters,
+  isValidCoord,
   type LatLng,
+  pointInPolygon,
   polygonBBox,
+  representativePoint,
   ringSelfIntersects,
 } from './geometry';
 import type { HazardType } from './types';
@@ -425,5 +428,79 @@ export function isValidHazardShape(shape: HazardShape): boolean {
       // costs exactly what one 1,600-vertex ring does.
       return positions <= HAZARD_MAX_VERTICES;
     }
+  }
+}
+
+/** A stored position as a point: two finite numbers on the globe, else `null`. */
+function positionPoint(p: unknown): LatLng | null {
+  if (!Array.isArray(p)) return null;
+  const [lng, lat] = p as unknown[];
+  if (typeof lng !== 'number' || typeof lat !== 'number') return null;
+  const at = { lat, lng };
+  return isValidCoord(at) ? at : null;
+}
+
+/**
+ * The point halfway along a drawn line, by its length on the ground — on the line itself, between
+ * the two vertices it falls between. A line of one usable vertex is that vertex; one with none,
+ * `null`.
+ */
+function lineMidpoint(coordinates: unknown): LatLng | null {
+  if (!Array.isArray(coordinates)) return null;
+  const points: LatLng[] = [];
+  for (const p of coordinates) {
+    const at = positionPoint(p);
+    if (at === null) return null;
+    points.push(at);
+  }
+  const first = points[0];
+  if (first === undefined) return null;
+  const legs = points.slice(1).map((b, i) => haversineMeters(points[i] as LatLng, b));
+  let left = legs.reduce((sum, m) => sum + m, 0) / 2;
+  for (const [i, m] of legs.entries()) {
+    const a = points[i] as LatLng;
+    const b = points[i + 1] as LatLng;
+    if (left <= m) {
+      const t = m === 0 ? 0 : left / m;
+      return { lat: a.lat + (b.lat - a.lat) * t, lng: a.lng + (b.lng - a.lng) * t };
+    }
+    left -= m;
+  }
+  return points[points.length - 1] ?? first;
+}
+
+/**
+ * **Where a hazard is, as one point on what its skater drew** (Co43: the town a merge is in) — the
+ * right point for each authoring primitive, never the stored footprint's box center, which for a bent
+ * line or a crescent can fall on the shore or across it:
+ *
+ * - a **point** (`point_radius`): the point itself, the radius's center;
+ * - a **line**: the point halfway along it, on the line;
+ * - an **area**: its centroid when that is inside it, else a point on its surface (Turf's
+ *   `pointOnFeature`, as {@link representativePoint}) — inside the drawn area either way.
+ *
+ * `null` when the stored geometry holds no usable point (a ring that encloses nothing, a NaN, an
+ * unknown type): the caller leaves out whatever it would have placed, never guesses.
+ */
+export function hazardCenterPoint(geometry: unknown): LatLng | null {
+  const g = geometry as { type?: unknown; coordinates?: unknown } | null | undefined;
+  switch (g?.type) {
+    case 'Point':
+      return positionPoint(g.coordinates);
+    case 'LineString':
+      return lineMidpoint(g.coordinates);
+    case 'Polygon':
+    case 'MultiPolygon': {
+      try {
+        const area = g as Polygon | MultiPolygon;
+        const at = representativePoint(area);
+        // A ring that encloses nothing has no inside to hold a point: none.
+        return isValidCoord(at) && pointInPolygon(at, area) ? at : null;
+      } catch {
+        return null;
+      }
+    }
+    default:
+      return null;
   }
 }

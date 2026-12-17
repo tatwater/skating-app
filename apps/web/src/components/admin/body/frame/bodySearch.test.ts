@@ -24,9 +24,10 @@ describe('validateBodySearch', () => {
     expect(validateBodySearch({ tab: 3 })).toEqual({});
   });
 
-  it('keeps a History kind the body offers, and drops one its History can never fill', () => {
+  it('keeps a History kind the body offers, Hazards included, and drops a person’s', () => {
     expect(validateBodySearch({ hwhat: 'access' })).toEqual({ hwhat: 'access' });
-    expect(validateBodySearch({ hwhat: 'hazards' })).toEqual({});
+    expect(validateBodySearch({ hwhat: 'hazards' })).toEqual({ hwhat: 'hazards' });
+    expect(validateBodySearch({ hwhat: 'discipline' })).toEqual({});
   });
 
   it('keeps a lit address of a kind and an id, and drops anything else', () => {

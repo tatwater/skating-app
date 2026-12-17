@@ -239,6 +239,7 @@ export async function writeAudit(
     targetType: row.targetType,
     targetId: row.targetId,
     createdAt: at,
+    ...(row.metadata !== undefined ? { metadata: row.metadata } : {}),
   });
   for (const open of CAPTURES.get(ctx) ?? []) open.push({ actionId: id, action: row.action });
   return id;

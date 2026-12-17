@@ -64,17 +64,46 @@ describe('history groups', () => {
     expect(personHistoryGroupOf('set_moderator_towns')).toBeNull();
   });
 
-  it('offers on a body only the kinds its History can fill', () => {
-    // A hazard's, a pattern's rows are never linked to a body's History: never offered there.
+  it('offers every kind on a body, Hazards included, now its rows are linked', () => {
     expect(BODY_HISTORY_OFFERED).toEqual([
       'names',
       'data',
       'places',
       'access',
       'standing',
+      'hazards',
       'record',
     ]);
-    expect(BODY_HISTORY_OFFERED).not.toContain('hazards');
+  });
+
+  it('places what became of a post, a pin or an alert by its target', () => {
+    for (const verb of ['author_delete', 'erase', 'overturn_verdict']) {
+      expect(groupNeedsTarget(verb)).toBe(true);
+      for (const target of ['report', 'post', 'comment', 'photo', 'contentFlag']) {
+        expect(bodyHistoryGroupOf(verb, target)).toBe('record');
+      }
+      expect(bodyHistoryGroupOf(verb, 'hazard')).toBe('hazards');
+      expect(bodyHistoryGroupOf(verb, 'hazardRecurrence')).toBe('hazards');
+      expect(bodyHistoryGroupOf(verb, 'accessAlert')).toBe('access');
+      // A request's erasure stays where it was, and an unknown target places it nowhere yet.
+      expect(bodyHistoryGroupOf(verb, 'waterBodyRequest')).toBe('record');
+      expect(bodyHistoryGroupOf(verb, undefined)).toBeNull();
+    }
+    for (const [verb, target, group] of [
+      ['hide', 'post', 'record'],
+      ['remove', 'comment', 'record'],
+      ['restore', 'photo', 'record'],
+      ['purge_photo', 'photo', 'record'],
+      ['hide', 'accessAlert', 'access'],
+      ['retract_access_alert', 'accessAlert', 'access'],
+      ['author_resolve_access_alert', 'accessAlert', 'access'],
+      ['suppress_recurrence', 'hazardRecurrence', 'hazards'],
+      ['unmerge_hazards', 'hazard', 'hazards'],
+    ] as const) {
+      expect(bodyHistoryGroupOf(verb, target)).toBe(group);
+    }
+    // A person's History keeps them all under The record.
+    expect(personHistoryGroupOf('erase')).toBe('record');
   });
 
   it('labels every group and tells the two lists apart', () => {

@@ -15,6 +15,7 @@ import {
   useConsoleReadSet,
 } from '@/components/admin/reads/consoleReads';
 import { ReadNote } from '@/components/admin/reads/ReadNote';
+import { useFailureToast } from '@/components/admin/reads/useFailureToast';
 import { useMinuteNow } from '@/components/admin/shell/presence';
 import { useUndo } from '@/components/admin/shell/undo';
 import { useRole } from '@/lib/useRole';
@@ -46,10 +47,11 @@ import {
   type FeatureInput,
   featureRows,
   hazardRows,
+  takenDownRows,
   type Winters,
   wintersFrom,
 } from './hazardsModel';
-import { FOLD_WORDS } from './hazardsWords';
+import { FOLD_WORDS, TAKEDOWN_WORDS } from './hazardsWords';
 import { type FeatureToolRow, useFeatureTask } from './useFeatureTask';
 
 /** `hazards.foldedInto`'s answer: the lit hazard's merged reports (GR47). */
@@ -71,7 +73,12 @@ type DecisionAnswer = { actionId: string; undoable: boolean; undoNeedsReason?: b
  *   own `hazards`. The window is the season (1 July on), through the whole of today, counted in
  *   the viewer's own days (the read is asked in their zone);
  * - **the known features** (`bodyFeatures.listForBody`) and the recurrence patterns still waiting
- *   (`recurrence.listForBodyAdmin`, `body.read`).
+ *   (`recurrence.listForBodyAdmin`, `body.read`);
+ * - **the pins taken down** that winter (`hazardTakedowns.listForBody`, `content.read`, Bo45): hidden
+ *   or removed by a moderator, or withdrawn by their author — drawn apart from the lake's reports,
+ *   never counted among them, each with *Restore* where the server offers it (the record sheet's own
+ *   write, `moderation.setModerationStatus` to `visible`, `content.moderate`; this winter only), its
+ *   receipt's Undo the takedown again.
  *
  * Demote writes `bodyFeatures.demote` (`corpus.preIce`) with its reason, announced to the shell's
  * Undo on the write's own row. The lit hazard's merged reports (`hazards.foldedInto`, read only while
@@ -119,6 +126,10 @@ function HazardsReads({ bodyId: id, lit: framed = null, onLitChange }: BodyTabPr
     features: read(api.bodyFeatures.listForBody, { waterBodyId }),
     // Where the lake's patterns wait (GR49): in this season's pass and for next July's.
     waiting: can('body.read') ? read(api.recurrence.waitingCountForBody, { waterBodyId }) : null,
+    // The pins taken down this winter (Bo45): hidden content, for staff who read it in full.
+    takenDown: can('content.read')
+      ? read(api.hazardTakedowns.listForBody, { waterBodyId, season })
+      : null,
     // The lit hazard's merged reports (GR47): read only while one is lit.
     folded:
       can('body.read') && litHazard !== null
@@ -143,6 +154,7 @@ function HazardsReads({ bodyId: id, lit: framed = null, onLitChange }: BodyTabPr
   });
   const demote = useMutation(api.bodyFeatures.demote);
   const unmerge = useMutation(api.hazards.unmerge);
+  const setStatus = useMutation(api.moderation.setModerationStatus);
   const { announce } = useUndo();
   const hold = useBodyHold();
   const navigate = useNavigate();
@@ -155,7 +167,13 @@ function HazardsReads({ bodyId: id, lit: framed = null, onLitChange }: BodyTabPr
     onSaved: (featureId) => setLit(featureLit(featureId)),
   });
   const featureView = useMemo(() => readOf(features, (f) => withGlyphs(f)), [features]);
-  const { hazards, withArchived, waiting, folded } = got;
+  const { hazards, withArchived, waiting, folded, takenDown } = got;
+  // A failed read is a toast too (D268), with its words in place, as Corpus's Hazard merges says one.
+  useFailureToast(
+    isFailed(takenDown) ? takenDown : null,
+    TAKEDOWN_WORDS.failed,
+    `hazards-taken-down:${id}:${season}`,
+  );
   // The day-by-day reads take the day's start: a new day is a new read, which keeps the winter it had
   // until its fresh answer lands rather than going back to a skeleton once an hour.
   // Held for its zone too: an answer counted on another zone's days is never drawn on this one's.
@@ -212,6 +230,38 @@ function HazardsReads({ bodyId: id, lit: framed = null, onLitChange }: BodyTabPr
       winters={winters}
       patternsWaiting={can('body.read') ? patternsWaitingOf(readState(waiting)) : null}
       folded={litHazard === null ? null : foldedOf(folded as Loadable<FoldedAnswer> | undefined)}
+      takenDown={
+        takenDown === null
+          ? null
+          : readOf(takenDown, (page) => takenDownRows(page, ageNow, timeZone))
+      }
+      {...(can('content.moderate')
+        ? {
+            onRestore: (pinId: string) => {
+              let answer: DecisionAnswer | null = null;
+              return sendFor(hold, {
+                body: waterBodyId,
+                write: async () => {
+                  // A give-back: no reason asked (the record sheet's Restore, D226).
+                  answer = await setStatus({
+                    targetType: 'hazard',
+                    targetId: pinId,
+                    status: 'visible',
+                  });
+                  return answer;
+                },
+                receipt: (subject) =>
+                  announce({
+                    title: TAKEDOWN_WORDS.receipt,
+                    target: { targetType: 'hazard', targetId: pinId },
+                    subject,
+                    ...undoOfAnswer(answer),
+                  }),
+                what: TAKEDOWN_WORDS.what,
+              });
+            },
+          }
+        : {})}
       onRetry={retry}
       retryPending={pending}
       // The lake's patterns in the Recurrence lane, found by its id (GR49).

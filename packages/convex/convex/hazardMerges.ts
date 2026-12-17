@@ -27,7 +27,8 @@
  *   (`isDone` says when the season is through).
  * - {@link seasonCount}: the same range, at most {@link MERGE_COUNT_CAP} + 1 rows, never their pins:
  *   past the cap the count is a floor, said `capped` (*1,000+ merges*), never a wrong number.
- * - {@link item}: one row, read as the list reads it — what the inspector draws, live.
+ * - {@link item}: one row, read as the list reads it — what the inspector draws, live — and the town
+ *   the hazard's center is in (Co43), resolved on this one row, never stored.
  * - {@link shapes}: the two pins' outlines for the inspector's map, apart from the item so a map that
  *   fails to load leaves the pins named.
  *
@@ -41,6 +42,7 @@
 import {
   DELETED_DISPLAY_NAME,
   type HazardType,
+  hazardCenterPoint,
   isBrowsableSeason,
   SCOPE_ALL,
   type Season,
@@ -52,6 +54,7 @@ import { v } from 'convex/values';
 import type { MultiPolygon, Polygon } from 'geojson';
 import type { Doc, Id } from './_generated/dataModel';
 import { type QueryCtx, query } from './_generated/server';
+import { type PointTown, townAtPoint } from './adminAreas';
 import { requireCapability } from './lib/auth';
 import { drawnFootprintOf } from './lib/hazardMerge';
 import {
@@ -353,6 +356,19 @@ async function viewOf(
   reads: Reads,
   row: Doc<'moderationActions'>,
 ): Promise<HazardMergeView> {
+  return (await pinsAndView(ctx, reads, row)).view;
+}
+
+/** {@link viewOf}, with the two pins it read (`null` each once erased). */
+async function pinsAndView(
+  ctx: QueryCtx,
+  reads: Reads,
+  row: Doc<'moderationActions'>,
+): Promise<{
+  view: HazardMergeView;
+  survivor: Doc<'hazards'> | null;
+  loser: Doc<'hazards'> | null;
+}> {
   const meta = metaOf(row);
   const loser = await reads.hazard(row.targetId);
   const survivor = await reads.hazard(meta.survivorId);
@@ -361,7 +377,7 @@ async function viewOf(
   const kept = await pinOf(reads, survivor);
   const folded = await pinOf(reads, loser);
   const state = await stateOf(ctx, reads, row, loser);
-  return {
+  const view: HazardMergeView = {
     actionId: row._id,
     mergedAt: row.createdAt,
     season: seasonOf(row.createdAt),
@@ -382,6 +398,7 @@ async function viewOf(
     folded,
     state,
   };
+  return { view, survivor, loser };
 }
 
 /** Whether a row's state is the one the filter keeps (an erased pin reads as still merged). */
@@ -525,15 +542,33 @@ async function mergeRow(ctx: QueryCtx, actionId: string): Promise<Doc<'moderatio
   return row !== null && isAutomaticMerge(row) ? row : null;
 }
 
-/** **One merge, as the inspector draws it** — live, so an unmerge from anywhere redraws it. */
+/** One merge as the inspector draws it: the list's row, and the town the hazard is in. */
+export type HazardMergeItem = HazardMergeView & {
+  /**
+   * The town that contains the hazard's center (the founder, 2026-12-17): the kept pin's own drawing
+   * — its point, the middle of its line, a point inside its area (core's `hazardCenterPoint`) — or
+   * the folded pin's once the kept one is erased. Never the lake's town: a lake can lie in several.
+   * `null` when there is no usable point, no town contains it, or the read's budget ran out first.
+   */
+  town: PointTown | null;
+};
+
+/**
+ * **One merge, as the inspector draws it** — live, so an unmerge from anywhere redraws it. The town
+ * is resolved here, on the one row, so nothing is stored or backfilled: a cell read per ladder rung
+ * and a boundary or two (`adminAreas.townAtPoint`), within the request's budget after the row.
+ */
 export const item = query({
   args: { actionId: v.string() },
-  handler: async (ctx, { actionId }): Promise<HazardMergeView | null> => {
+  handler: async (ctx, { actionId }): Promise<HazardMergeItem | null> => {
     await requireCapability(ctx, 'corpus.read');
     const row = await mergeRow(ctx, actionId);
-    return row === null
-      ? null
-      : viewOf(ctx, new Reads(ctx, requestBudget(ctx, CHARGED_QUERY_BUDGET)), row);
+    if (row === null) return null;
+    const budget = requestBudget(ctx, CHARGED_QUERY_BUDGET);
+    const { view, survivor, loser } = await pinsAndView(ctx, new Reads(ctx, budget), row);
+    const center = hazardCenterPoint((survivor ?? loser)?.geometry);
+    const town = center === null ? null : await townAtPoint(ctx, center, budget);
+    return { ...view, town: town ?? null };
   },
 });
 

@@ -565,6 +565,140 @@ describe('hazardMerges.item and shapes', () => {
   });
 });
 
+/** A town boundary from a box ([west, south, east, north]), as the boundary import takes it. */
+function townRow(
+  externalId: string,
+  name: string,
+  state: string,
+  [west, south, east, north]: [number, number, number, number],
+) {
+  return {
+    externalId,
+    name,
+    level: 'town' as const,
+    state,
+    polygon: {
+      type: 'Polygon' as const,
+      coordinates: [
+        [
+          [west, south],
+          [east, south],
+          [east, north],
+          [west, north],
+          [west, south],
+        ],
+      ],
+    },
+    bbox: { minLat: south, minLng: west, maxLat: north, maxLng: east },
+    centroid: { lat: (south + north) / 2, lng: (west + east) / 2 },
+  };
+}
+
+describe('hazardMerges.item — the town the hazard is in (Co43)', () => {
+  // The kept pin is drawn at 0.5° east; the folded one 5 m east of it, across a town line between.
+  const LINE = 0.5 + 2.5 / 111_320;
+
+  test('the town that holds the kept pin’s own point, never the lake’s', async () => {
+    const t = convexTest(schema, modules);
+    const mod = await seedUser(t, 'mod', 'moderator');
+    const lake = await seedBody(t, 'Mascoma Lake');
+    await t.mutation(internal.adminAreas.importCanonical, {
+      areas: [
+        townRow('relation/enfield', 'Enfield', 'NH', [0.4, 0.4, LINE, 0.6]),
+        townRow('relation/lebanon', 'Lebanon', 'NH', [LINE, 0.4, 0.6, 0.6]),
+        // The lake's own box center is here: a body's town is not the hazard's.
+        townRow('relation/canaan', 'Canaan', 'NH', [0, 0, 0.4, 0.4]),
+      ],
+    });
+    const { actionId, kept } = await seedMerge(t, lake);
+    expect(await mod.as.query(api.hazardMerges.item, { actionId })).toMatchObject({
+      town: { name: 'Enfield', state: 'NH' },
+    });
+    // The kept pin erased: the folded pin's point, across the line.
+    await t.run((ctx) => ctx.db.delete(kept));
+    expect((await mod.as.query(api.hazardMerges.item, { actionId }))?.town).toEqual({
+      name: 'Lebanon',
+      state: 'NH',
+    });
+  });
+
+  test('a line’s town is at the middle of the line, not the end it starts from', async () => {
+    const t = convexTest(schema, modules);
+    const mod = await seedUser(t, 'mod', 'moderator');
+    const lake = await seedBody(t);
+    await t.mutation(internal.adminAreas.importCanonical, {
+      areas: [
+        townRow('relation/west', 'Westshore', 'VT', [0, 0, 0.5, 1]),
+        townRow('relation/east', 'Eastshore', 'VT', [0.5, 0, 1, 1]),
+      ],
+    });
+    const { actionId, kept } = await seedMerge(t, lake);
+    // Redrawn as a line from the west town far into the east one: its middle is in the east.
+    await t.run((ctx) =>
+      ctx.db.patch(kept, {
+        geometryKind: 'line',
+        geometry: {
+          type: 'LineString',
+          coordinates: [
+            [0.49, 0.5],
+            [0.7, 0.5],
+          ],
+        },
+      }),
+    );
+    expect((await mod.as.query(api.hazardMerges.item, { actionId }))?.town).toEqual({
+      name: 'Eastshore',
+      state: 'VT',
+    });
+  });
+
+  test('no town holds the point, or no pin is left: the town is left out', async () => {
+    const t = convexTest(schema, modules);
+    const mod = await seedUser(t, 'mod', 'moderator');
+    const lake = await seedBody(t);
+    const { actionId, kept, folded } = await seedMerge(t, lake);
+    expect((await mod.as.query(api.hazardMerges.item, { actionId }))?.town).toBeNull();
+    await t.mutation(internal.adminAreas.importCanonical, {
+      areas: [townRow('relation/far', 'Faraway', 'ME', [5, 5, 6, 6])],
+    });
+    expect((await mod.as.query(api.hazardMerges.item, { actionId }))?.town).toBeNull();
+    await t.run(async (ctx) => {
+      await ctx.db.delete(kept);
+      await ctx.db.delete(folded);
+    });
+    expect((await mod.as.query(api.hazardMerges.item, { actionId }))?.town).toBeNull();
+  });
+
+  test('a town near the document limit is read whole, within the budget', async () => {
+    const t = convexTest(schema, modules);
+    const mod = await seedUser(t, 'mod', 'moderator');
+    const lake = await seedBody(t);
+    // A town boundary near the document limit: its box, and six small islands of 7,500 points each.
+    const island = (k: number) => {
+      const ring = Array.from({ length: 7_500 }, (_, j) => {
+        const a = (2 * Math.PI * j) / 7_500;
+        return [0.42 + k * 0.004 + 0.001 * Math.cos(a), 0.42 + 0.001 * Math.sin(a)];
+      });
+      return [[...ring, ring[0] as number[]]];
+    };
+    const heavyTown = townRow('relation/big', 'Bigtown', 'NH', [0.4, 0.4, 0.6, 0.6]);
+    const traced = {
+      type: 'MultiPolygon' as const,
+      coordinates: [heavyTown.polygon.coordinates, ...[0, 1, 2, 3, 4, 5].map(island)],
+    };
+    await t.mutation(internal.adminAreas.importCanonical, {
+      areas: [{ ...heavyTown, polygon: traced }],
+    });
+    const weight = await t.run(async (ctx) =>
+      getDocumentSize((await ctx.db.query('adminAreas').first()) as never),
+    );
+    expect(weight).toBeGreaterThan(700_000);
+    const { actionId } = await seedMerge(t, lake);
+    const got = await mod.as.query(api.hazardMerges.item, { actionId });
+    expect(got?.town).toEqual({ name: 'Bigtown', state: 'NH' });
+  });
+});
+
 describe('Unmerge from the list, and its Undo', () => {
   test('a second press on a pair already apart is refused, naming who', async () => {
     const t = convexTest(schema, modules);

@@ -2,6 +2,8 @@ import { convexTest } from 'convex-test';
 import type { Polygon } from 'geojson';
 import { describe, expect, test } from 'vitest';
 import { api, internal } from './_generated/api';
+import { townAtPoint } from './adminAreas';
+import { CHARGED_QUERY_BUDGET, ReadBudget, ROW_MAX } from './lib/readBudget';
 import schema from './schema';
 
 const modules = import.meta.glob('./**/*.*s');
@@ -153,6 +155,40 @@ describe('adminAreas.resolvePlace', () => {
     const t = convexTestWithGeo();
     const place = await t.query(api.adminAreas.resolvePlace, { point: { lat: 0.5, lng: 0.5 } });
     expect(place).toBeNull();
+  });
+});
+
+describe('adminAreas.townAtPoint (Co43): the town, read within a budget', () => {
+  test('the town that holds the point, as resolvePlace finds it; none outside every town', async () => {
+    const t = convexTestWithGeo();
+    await seedAreas(t);
+    const at = (lat: number, lng: number, budget = new ReadBudget(CHARGED_QUERY_BUDGET)) =>
+      t.run((ctx) => townAtPoint(ctx, { lat, lng }, budget));
+    expect(await at(0.5, 0.5)).toEqual({ name: 'Burlington', state: 'VT' });
+    // In the county, in no town: no town, never the county's name.
+    expect(await at(1.5, 1.5)).toBeNull();
+    expect(await at(50, 50)).toBeNull();
+  });
+
+  test('a budget that can’t afford a boundary reads none and says so: undefined, never a guess', async () => {
+    const t = convexTestWithGeo();
+    await seedAreas(t);
+    // Room for the cells, not for a boundary at its worst.
+    // (`t.run` hands `undefined` back as `null`, so the test names it.)
+    const short = (budget: ReadBudget) =>
+      t.run(async (ctx) => (await townAtPoint(ctx, { lat: 0.5, lng: 0.5 }, budget)) ?? 'short');
+    expect(await short(new ReadBudget(ROW_MAX.adminArea - 1))).toBe('short');
+    // No room even for a cell's rows.
+    expect(await short(new ReadBudget(0))).toBe('short');
+  });
+
+  test('every read is charged: a boundary at what it weighs, the cells at theirs', async () => {
+    const t = convexTestWithGeo();
+    await seedAreas(t);
+    const budget = new ReadBudget(CHARGED_QUERY_BUDGET);
+    await t.run((ctx) => townAtPoint(ctx, { lat: 0.5, lng: 0.5 }, budget));
+    expect(budget.bytes).toBeLessThan(CHARGED_QUERY_BUDGET);
+    expect(budget.bytes).toBeGreaterThan(CHARGED_QUERY_BUDGET - 64 * 1024);
   });
 });
 

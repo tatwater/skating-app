@@ -83,6 +83,7 @@ export const MASCOMA_THIN = merge({
   }),
   folded: pin('hz_pat', 'thin_ice', PAT, at(2026, 10, 13, 8, 52), { subArea: 'North basin' }),
   state: { kind: 'merged' },
+  town: { name: 'Enfield', state: 'NH' },
 });
 
 export const CRYSTAL_LEAD = merge({
@@ -125,6 +126,7 @@ export const MASCOMA_RIDGE = merge({
     subArea: 'North basin',
   }),
   state: { kind: 'merged' },
+  town: { name: 'Enfield', state: 'NH' },
 });
 
 /** Last winter on Sunapee: the folded pin's skater has deleted their account. */
@@ -137,6 +139,7 @@ export const SUNAPEE_CRACK = merge({
   kept: pin('hz_jamie', 'wet_crack', JAMIE, at(2026, 1, 24, 15, 10), { confirms: 1 }),
   folded: pin('hz_gone', 'wet_crack', GONE, at(2026, 1, 25, 9, 18)),
   state: { kind: 'merged' },
+  town: { name: 'Sunapee', state: 'NH' },
 });
 
 /** The same, its folded pin erased since (its author withdrew it). */

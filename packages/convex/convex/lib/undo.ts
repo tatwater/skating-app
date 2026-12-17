@@ -22,12 +22,12 @@ import type { Doc, Id } from '../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../_generated/server';
 import { asUndoOf, composed, fitComposed } from './audit';
 import { hasCapability } from './auth';
-import { authorDeletedRefusal, contentFactsOn } from './authorDeletion';
+import { authorDeletedRefusal, contentFactsCost, contentFactsOn } from './authorDeletion';
 import { reopenTask, withReopening } from './corpusTasks';
 import { ownContentRefusal } from './ownContent';
 import { type PersonWrite, refusalFor, writeRefusal } from './peopleCan';
 import { factsOfRow, personRowOf, rowlessProfile } from './peopleRows';
-import { ROW_MAX, requestBudget, type WaveCost } from './readBudget';
+import { type ReadBudget, ROW_MAX, requestBudget, type Share, type WaveCost } from './readBudget';
 import { supportRefusalError } from './supportThread';
 import { undoHandlers } from './undoHandlers';
 import { UNDO_POLICY, type UndoRule, undoCapability, WORKSTREAM_MODE } from './undoPolicy';
@@ -64,58 +64,121 @@ function handlerFor(row: Doc<'moderationActions'>): UndoHandler | null {
  */
 const UNDO_TAG_READ = 16;
 
+/** One audit row read at its worst: what each of the engine's audit-row reads reserves on a page. */
+const AUDIT_ROW: WaveCost = { bytes: ROW_MAX.moderationAction, reads: 1 };
+
+/** Whether `tagged`, a row tagged as undoing `row`, is the undo's own row: on the same target. */
+const onTargetOf = (tagged: Doc<'moderationActions'>, row: Doc<'moderationActions'>) =>
+  tagged.targetType === row.targetType && tagged.targetId === row.targetId;
+
+/** The newest row tagged as undoing `id`, older than `before` when given: one read. */
+function newestTag(
+  ctx: QueryCtx | MutationCtx,
+  share: Share,
+  id: Id<'moderationActions'>,
+  before?: number,
+): Promise<Doc<'moderationActions'> | null> {
+  return share.read('moderationAction', () =>
+    ctx.db
+      .query('moderationActions')
+      .withIndex('by_undoes', (q) => {
+        const tagged = q.eq('undoesActionId', id);
+        return before === undefined ? tagged : tagged.lt('_creationTime', before);
+      })
+      .order('desc')
+      .first(),
+  );
+}
+
 /**
  * The row that undid `row`, if one did: **the undo's own row on the same target**, not the first row
  * the undo happened to write. An undo writes its cascade first (a Post's undo moves its members, each
  * with a row tagged as undoing the Post's), and its own row last, so the newest tagged row on the
- * target is the one. With no tagged row on the target in the read, the newest tagged row stands in:
- * it still says the row was undone, which is what the state decides. `lib/undoChains` follows a
- * chain of undos link by link through this.
+ * target is the one. With no tagged row on the target among the newest {@link UNDO_TAG_READ}, the
+ * newest tagged row stands in: it still says the row was undone, which is what the state decides.
+ * `lib/undoChains` follows a chain of undos link by link through this. The newest tagged row is read
+ * first, alone — almost always the answer — and the rest only when it is on another target.
  */
 export async function undoRowOf(
   ctx: QueryCtx | MutationCtx,
   row: Doc<'moderationActions'>,
 ): Promise<Doc<'moderationActions'> | null> {
-  const tagged = await ctx.db
+  const first = await newestTag(ctx, FREE, row._id);
+  if (first === null || onTargetOf(first, row)) return first;
+  const rest = await ctx.db
     .query('moderationActions')
-    .withIndex('by_undoes', (q) => q.eq('undoesActionId', row._id))
+    .withIndex('by_undoes', (q) =>
+      q.eq('undoesActionId', row._id).lt('_creationTime', first._creationTime),
+    )
     .order('desc')
-    .take(UNDO_TAG_READ);
-  return (
-    tagged.find((r) => r.targetType === row.targetType && r.targetId === row.targetId) ??
-    tagged[0] ??
-    null
-  );
+    .take(UNDO_TAG_READ - 1);
+  return rest.find((r) => onTargetOf(r, row)) ?? first;
 }
 
-const NEWEST = new WeakMap<object, Map<string, Promise<Doc<'moderationActions'> | null>>>();
+/** Each target's newest audit row, as a query has learned it (a mutation reads afresh). */
+const NEWEST = new WeakMap<object, Map<string, Doc<'moderationActions'> | null>>();
+
+const targetKeyOf = (row: Pick<Doc<'moderationActions'>, 'targetType' | 'targetId'>) =>
+  `${row.targetType}\u0001${row.targetId}`;
 
 /**
- * The newest audit row on a target — read once a query however many History lines ask (a mutation
- * reads afresh: its own writes move it).
+ * **The newest audit row on a target, never re-reading a row in hand** (Bo46). `inHand` is the
+ * newest of the rows the caller already holds on that target: only a row created after it is read
+ * (an empty range when it is the newest — the usual case, a page's own row — so a row is read for its
+ * page once, never again for its undo state); none found, `inHand` is the newest.
  */
-function newestOnTarget(
+async function newestAfter(
   ctx: QueryCtx | MutationCtx,
-  targetType: Doc<'moderationActions'>['targetType'],
-  targetId: string,
-): Promise<Doc<'moderationActions'> | null> {
-  const read = () =>
+  share: Share,
+  inHand: Doc<'moderationActions'>,
+): Promise<Doc<'moderationActions'>> {
+  const later = await share.read('moderationAction', () =>
     ctx.db
       .query('moderationActions')
-      .withIndex('by_target', (q) => q.eq('targetType', targetType).eq('targetId', targetId))
+      .withIndex('by_target', (q) =>
+        q
+          .eq('targetType', inHand.targetType)
+          .eq('targetId', inHand.targetId)
+          .gt('_creationTime', inHand._creationTime),
+      )
       .order('desc')
-      .first();
-  if ('insert' in ctx.db) return read();
-  const seen = NEWEST.get(ctx) ?? new Map<string, Promise<Doc<'moderationActions'> | null>>();
-  NEWEST.set(ctx, seen);
-  const key = `${targetType}\u0001${targetId}`;
-  let found = seen.get(key);
-  if (found === undefined) {
-    found = read();
-    seen.set(key, found);
-  }
-  return found;
+      .first(),
+  );
+  return later ?? inHand;
 }
+
+/** A row of a page its budget had no room to read whole: the page ends before it (Bo46). */
+export const CUT: unique symbol = Symbol('cut');
+export type Cut = typeof CUT;
+
+/** A read handed through as is, charged to nothing: the engine's reads when no page budget runs them. */
+const FREE: Share = {
+  read: (_kind, get) => get(),
+  take: (_kind, _n, read) => read(),
+};
+
+/**
+ * How one step of the engine's reads runs over its items, in page order: all at once, uncharged
+ * ({@link undoStates}) — or in waves over the request's budget ({@link undoStatesWithin}), each item
+ * admitted at its declared worst case and charged what it really weighs, every item from the first
+ * the budget can't reserve answered {@link CUT} (`ReadBudget.waves`: the same items for the same
+ * data, whatever order reads settle in).
+ */
+type Steps = <T, R>(
+  items: readonly T[],
+  cost: (item: T) => WaveCost,
+  read: (item: T, share: Share) => Promise<R>,
+) => Promise<(R | Cut)[]>;
+
+const allAtOnce: Steps = (items, _cost, read) => Promise.all(items.map((item) => read(item, FREE)));
+const inWaves =
+  (budget: ReadBudget): Steps =>
+  <T, R>(
+    items: readonly T[],
+    cost: (item: T) => WaveCost,
+    read: (item: T, share: Share) => Promise<R>,
+  ) =>
+    budget.waves<T, R | Cut>(items, cost, read, () => CUT);
 
 /**
  * Whether `row` can be undone by `viewer`, and if not, why — {@link undoStates} for one row. `list`
@@ -147,18 +210,22 @@ function personRefusalFor(why: string, viewer: UndoViewer, audience: Audience): 
 /**
  * **Whether each row of a page can be undone by `viewer`, and if not, why** (B01-3h) — the one
  * reading every History, feed and People page takes for its rows, in a handful of rounds whatever the
- * page's length:
+ * page's length. Its reads run in steps, each over every row still standing at once:
  *
- * 1. Every row at once, up to its refusal: the policy and the handler (no read), then the undoing
- *    row and the target's newest together (the newest once a query per target), the blocked rule,
- *    an author's deletion, a person's write rule, the viewer's capability and leaving. A person with
- *    no People row yet has their profile read from the request's budget **in page order**, after
- *    every row's first step, so which ones the budget reaches never depends on settling order.
+ * 1. The policy and the handler (no read); then the undoing row and the target's newest together —
+ *    the newest once a query per target, and never a row the caller holds (`newestAfter`); the
+ *    blocked rule; an author's deletion (each content item once); a person's write rule, from their
+ *    People row (each person once), the viewer's capability and leaving. A person with no People row
+ *    yet has their profile read from the request's budget **in page order**, after every row's first
+ *    step, so which ones the budget reaches never depends on settling order.
  * 2. The rows still standing whose verb checks the row as it stands, **in page order**, in waves
  *    over the request's budget (`ReadBudget.waves`): each refusal reserves its declared worst case
  *    before it reads; the rows past what the budget can reserve say "check elsewhere"
  *    ({@link UNDO_CHECKED_ELSEWHERE}). Which ones depends only on the data, never on which promise
  *    settles first — the same page every time.
+ *
+ * The first step's reads are charged to nothing here: a page that must stop before the read limit
+ * by what its rows really weigh takes {@link undoStatesWithin}, the same rule with every read charged.
  */
 export async function undoStates(
   ctx: QueryCtx | MutationCtx,
@@ -168,17 +235,305 @@ export async function undoStates(
   scope: UndoScope = 'list',
   audience: Audience = 'read',
 ): Promise<UndoState[]> {
-  const before = await Promise.all(
-    rows.map((row) => stateBeforeRefusal(ctx, viewer, row, audience)),
+  return (await statesOf(ctx, viewer, rows, scope, audience, null)) as UndoState[];
+}
+
+/**
+ * **A page's undo states, every read charged to the request's budget** (Bo46) — {@link undoStates}'
+ * rule, step for step, for a page whose rows can weigh up to the document limit: each step's reads
+ * are admitted in page order, in waves over `requestBudget(ctx)` (which the caller opened at what the
+ * page may read), each at its declared worst case and then charged what it really weighs. A row
+ * whose state the budget can't read whole — its undoing row, its target's newest, its content, its
+ * person, its refusal — is {@link CUT}, and so is every row after it: the page ends before it and the
+ * next page reads it with a budget of its own. So no row is drawn with an answer the undo's own write
+ * would give differently, nor with "check elsewhere" for want of room. The one read that never cuts
+ * is the search past the newest undoing row for the undo's own (rare, and cosmetic: which row the
+ * state names, never whether it was undone).
+ *
+ * With `head` (`rows` is the page's first row alone: `headFirst`), a check the budget can't reserve
+ * answers as {@link undoStates} does — "check elsewhere", "open the person" — rather than cut: a page
+ * always moves on, and a refusal that declares more than a page can ever reserve would otherwise
+ * hold its *Older* in place for good. Its other reads are the page's to leave room for.
+ */
+export async function undoStatesWithin(
+  ctx: QueryCtx,
+  viewer: UndoViewer,
+  rows: readonly Doc<'moderationActions'>[],
+  { scope = 'list', head = false }: { scope?: UndoScope; head?: boolean } = {},
+): Promise<(UndoState | Cut)[]> {
+  const out = await statesOf(ctx, viewer, rows, scope, 'read', {
+    budget: requestBudget(ctx),
+    head,
+  });
+  const first = out.indexOf(CUT);
+  if (first >= 0) out.fill(CUT, first);
+  return out;
+}
+
+/** What the person rule asks of a row on a person, once their People row is read. */
+interface PersonAsk {
+  id: Id<'profiles'>;
+  write: () => PersonWrite;
+}
+
+/**
+ * {@link undoStates}' steps; with `cuts`, every read charged to its budget in page order and a row
+ * the budget can't read whole {@link CUT} (rows past a cut are read no further) — but for a page's
+ * head, whose checks past the budget answer as without it ({@link undoStatesWithin}).
+ */
+async function statesOf(
+  ctx: QueryCtx | MutationCtx,
+  viewer: UndoViewer,
+  rows: readonly Doc<'moderationActions'>[],
+  scope: UndoScope,
+  audience: Audience,
+  cuts: { budget: ReadBudget; head: boolean } | null,
+): Promise<(UndoState | Cut)[]> {
+  const budget = cuts?.budget ?? null;
+  // Whether a check past the budget cuts this row, or answers as an uncharged page does.
+  const cutsRow = (index: number) => cuts !== null && !(cuts.head && index === 0);
+  const steps = budget === null ? allAtOnce : inWaves(budget);
+  const out = new Array<UndoState | Cut | undefined>(rows.length);
+  const handlers = new Array<UndoHandler | undefined>(rows.length);
+  // The first row cut: nothing at or after it is read further.
+  let cutAt = rows.length;
+  const cut = (index: number) => {
+    cutAt = Math.min(cutAt, index);
+  };
+  const standing = () =>
+    rows.flatMap((row, index) =>
+      index < cutAt && out[index] === undefined
+        ? [{ row, index, handler: handlers[index] as UndoHandler }]
+        : [],
+    );
+
+  // The policy and the handler: no read.
+  rows.forEach((row, index) => {
+    const rule = UNDO_POLICY[row.action];
+    if (rule.undo.kind === 'none') out[index] = { state: 'unavailable', why: rule.undo.why };
+    else if (rule.undo.kind === 'later') {
+      out[index] = {
+        state: 'unavailable',
+        why: `Undo for this arrives with ${WORKSTREAM_MODE[rule.undo.workstream]}.`,
+      };
+    } else {
+      const handler = handlerFor(row);
+      if (handler) handlers[index] = handler;
+      else out[index] = { state: 'unavailable', why: 'Undo for this is not built yet.' };
+    }
+  });
+
+  // The undoing row and the target's newest, in one step (B01-3h): a target's newest once a query,
+  // however many lines share it, and past the newest row the caller holds on it (Bo46).
+  const isQuery = !('insert' in ctx.db);
+  const known = isQuery
+    ? (NEWEST.get(ctx) ?? new Map<string, Doc<'moderationActions'> | null>())
+    : null;
+  if (known) NEWEST.set(ctx, known);
+  const inHand = new Map<string, Doc<'moderationActions'>>();
+  for (const row of rows) {
+    const held = inHand.get(targetKeyOf(row));
+    if (held === undefined || row._creationTime > held._creationTime) {
+      inHand.set(targetKeyOf(row), row);
+    }
+  }
+  const newest = new Map<string, Doc<'moderationActions'> | null>(known ?? []);
+  type First = { tag: number } | { target: string; index: number };
+  const firstItems: First[] = [];
+  for (const { row, index } of standing()) {
+    firstItems.push({ tag: index });
+    const key = targetKeyOf(row);
+    if (!newest.has(key)) {
+      newest.set(key, null);
+      firstItems.push({ target: key, index });
+    }
+  }
+  const firstReads = await steps(
+    firstItems,
+    () => AUDIT_ROW,
+    (item, share): Promise<Doc<'moderationActions'> | null> =>
+      'tag' in item
+        ? newestTag(ctx, share, (rows[item.tag] as Doc<'moderationActions'>)._id)
+        : newestAfter(ctx, share, inHand.get(item.target) as Doc<'moderationActions'>),
+  );
+  const tags = new Map<number, Doc<'moderationActions'> | null>();
+  firstItems.forEach((item, k) => {
+    const got = firstReads[k];
+    if (got === CUT) cut('tag' in item ? item.tag : item.index);
+    else if ('tag' in item) tags.set(item.tag, got ?? null);
+    else {
+      newest.set(item.target, got ?? null);
+      known?.set(item.target, got ?? null);
+    }
+  });
+
+  // The undo's own row, past a newest tagged row on another target (rare): one older tagged row at a
+  // time to {@link UNDO_TAG_READ}, or all at once uncharged. Out of room, the newest stands in.
+  const deeper = standing().filter(({ row, index }) => {
+    const tag = tags.get(index);
+    return tag !== undefined && tag !== null && !onTargetOf(tag, row);
+  });
+  if (budget === null) {
+    await Promise.all(
+      deeper.map(async ({ row, index }) => {
+        tags.set(index, await undoRowOf(ctx, row));
+      }),
+    );
+  } else {
+    let searching = deeper.map(({ row, index }) => ({
+      row,
+      index,
+      last: tags.get(index) as Doc<'moderationActions'>,
+    }));
+    for (let n = 1; n < UNDO_TAG_READ && searching.length > 0; n++) {
+      const got = await steps(
+        searching,
+        () => AUDIT_ROW,
+        ({ row, last }, share) => newestTag(ctx, share, row._id, last._creationTime),
+      );
+      searching = searching.flatMap((s, k) => {
+        const tag = got[k];
+        if (tag === CUT || tag === null || tag === undefined) return [];
+        if (onTargetOf(tag, s.row)) {
+          tags.set(s.index, tag);
+          return [];
+        }
+        return [{ ...s, last: tag }];
+      });
+    }
+  }
+
+  // Undone, overtaken, blocked: no read.
+  for (const { row, index, handler } of standing()) {
+    const undoneBy = tags.get(index);
+    if (undoneBy) {
+      out[index] = { state: 'undone', byActionId: undoneBy._id };
+      continue;
+    }
+    // A row about one part of a shared target (a ticket's note or reply) is held current by its own
+    // refusal, which reads that part (`UndoHandler.overtakenByTarget`). A row that erases its target
+    // overtakes nothing: the target's own refusal says what became of it (B06: a conversation an
+    // admin's Erase is erasing is refused as that, coded — never "something changed this since").
+    const latest = newest.get(targetKeyOf(row)) ?? null;
+    if (
+      handler.overtakenByTarget !== false &&
+      latest &&
+      latest._id !== row._id &&
+      latest._creationTime > row._creationTime &&
+      !SAYS_ITS_OWN_REFUSAL.has(latest.action)
+    ) {
+      out[index] = { state: 'overtaken', byActionId: latest._id };
+      continue;
+    }
+    const blocked = handler.blocked?.(row, viewer) ?? null;
+    if (blocked) out[index] = { state: 'unavailable', why: blocked };
+  }
+
+  // Content its author deleted stays as the deletion left it (D248). The author's own row usually
+  // overtakes the takedown above; a withdrawal stamped with no row of its own (a backfill) doesn't,
+  // so the undo would be offered and then refused — read the stamp, and give the refusal here. The
+  // same read says who wrote it: an undo is a decision on it, never its author's (D269) — rows from
+  // before that rule, where a moderator acted on their own content, included. Each item read once.
+  const contentItems: { key: string; index: number; row: Doc<'moderationActions'> }[] = [];
+  const contentAsked = new Set<string>();
+  for (const { row, index } of standing()) {
+    const key = targetKeyOf(row);
+    if (contentFactsCost(row.targetType) === null || contentAsked.has(key)) continue;
+    contentAsked.add(key);
+    contentItems.push({ key, index, row });
+  }
+  const contentReads = await steps(
+    contentItems,
+    ({ row }) => contentFactsCost(row.targetType) as WaveCost,
+    ({ row }, share) =>
+      contentFactsOn(ctx as QueryCtx, row.targetType, row.targetId, (kind, get) =>
+        share.read(kind, get),
+      ),
+  );
+  const facts = new Map<string, Awaited<ReturnType<typeof contentFactsOn>>>();
+  contentItems.forEach(({ key, index }, k) => {
+    const got = contentReads[k];
+    if (got === CUT || got === undefined) cut(index);
+    else facts.set(key, got);
+  });
+  for (const { row, index } of standing()) {
+    const content = facts.get(targetKeyOf(row));
+    if (content === undefined) continue;
+    if (content.authorDeletedAt !== undefined) {
+      out[index] = {
+        state: 'unavailable',
+        why: authorDeletedRefusal(meta(row).priorStatus, true),
+      };
+      continue;
+    }
+    const own = ownContentRefusal(viewer, content.authorId);
+    if (own !== null) out[index] = { state: 'unavailable', why: own };
+  }
+
+  // A change to a person is refused through the same rule its forward write uses (`lib/peopleCan`):
+  // an account being deleted, or deleted, can't be disciplined back or forth — so History never
+  // offers an undo the write would turn down. The person's facts come from their light People row,
+  // each person's once (a profile can weigh a whole document, and History asks once a line).
+  const asks = new Map<number, PersonAsk>();
+  for (const { row, index, handler } of standing()) {
+    const personWrite = handler.personWrite;
+    if (row.targetType !== 'user' || personWrite === undefined) continue;
+    const id = ctx.db.normalizeId('profiles', row.targetId);
+    if (!id) out[index] = { state: 'unavailable', why: 'This account no longer exists.' };
+    else asks.set(index, { id, write: () => personWrite(row) });
+  }
+  const personItems: { id: Id<'profiles'>; index: number }[] = [];
+  const personAsked = new Set<string>();
+  for (const [index, { id }] of asks) {
+    if (personAsked.has(id)) continue;
+    personAsked.add(id);
+    personItems.push({ id, index });
+  }
+  const personReads = await steps(
+    personItems,
+    () => ({ bytes: ROW_MAX.personRow, reads: 1 }),
+    ({ id }, share) => share.read('personRow', () => personRowOf(ctx as QueryCtx, id)),
+  );
+  const lights = new Map<string, Doc<'peopleRows'> | null>();
+  personItems.forEach(({ id, index }, k) => {
+    const got = personReads[k];
+    if (got === CUT || got === undefined) cut(index);
+    else lights.set(id, got);
+  });
+  // The write rule on each person's row, every line at once (its reads — who else holds a grant — are
+  // once a query, and bounded by the transaction's own bytes: `lib/grantHolders`).
+  const before = new Array<Standing | RowlessPending | undefined>(rows.length);
+  await Promise.all(
+    standing().map(async ({ row, index, handler }) => {
+      const ask = asks.get(index);
+      const light = ask === undefined ? undefined : lights.get(ask.id);
+      if (ask === undefined) {
+        before[index] = afterPersonRule(viewer, UNDO_POLICY[row.action], row, handler);
+        return;
+      }
+      // Someone with no row yet (before the rows backfill) is read in full, charged to the request's
+      // budget; a query reads each such person once, however many rows name them.
+      const rest = afterPersonRule(viewer, UNDO_POLICY[row.action], row, handler);
+      if (light === null || light === undefined) {
+        before[index] = { rowless: ask.id, write: ask.write, handler, row, rest };
+        return;
+      }
+      const why = await writeRefusal(ctx, viewer, factsOfRow(light), ask.write());
+      before[index] =
+        why !== null
+          ? { state: 'unavailable', why: personRefusalFor(why, viewer, audience) }
+          : withAlreadyBack(rest, handler, row, { light });
+    }),
   );
   // Started in page order, all at once: `rowlessProfile` charges as it starts, so the same page
   // reads the same people whatever order the first step's reads settled in.
   const first = await Promise.all(
-    before.map((state) =>
-      'rowless' in state ? afterRowlessProfile(ctx, viewer, state, audience) : state,
+    before.map((state, index) =>
+      state !== undefined && 'rowless' in state
+        ? afterRowlessProfile(ctx, viewer, state, audience, cutsRow(index))
+        : state,
     ),
   );
-  const out = new Array<UndoState>(rows.length);
   const pending: {
     index: number;
     row: Doc<'moderationActions'>;
@@ -189,6 +544,11 @@ export async function undoStates(
     cost: WaveCost;
   }[] = [];
   first.forEach((state, index) => {
+    if (state === undefined || index >= cutAt) return;
+    if (state === CUT) {
+      cut(index);
+      return;
+    }
     const row = rows[index] as Doc<'moderationActions'>;
     if ('handler' in state) {
       // A row whose check reads nothing (`refusalCost` says `null`) is decided here, never queued.
@@ -217,8 +577,9 @@ export async function undoStates(
       }
     } else out[index] = state;
   });
+  const queued = pending.filter(({ index }) => index < cutAt);
   const checked = await requestBudget(ctx).waves(
-    pending,
+    queued,
     ({ cost }) => cost,
     async ({ row, handler, own, profile, back }, share): Promise<UndoState> => {
       const read = undoReader(ctx, share, scope);
@@ -232,12 +593,16 @@ export async function undoStates(
         ? { state: 'unavailable', why }
         : { state: 'available', needsReason: undoNeedsReason(row) };
     },
-    (): UndoState => ({ state: 'unavailable', why: UNDO_CHECKED_ELSEWHERE }),
+    ({ index }): UndoState | Cut =>
+      cutsRow(index) ? CUT : { state: 'unavailable', why: UNDO_CHECKED_ELSEWHERE },
   );
-  pending.forEach(({ index }, k) => {
-    out[index] = checked[k] as UndoState;
+  queued.forEach(({ index }, k) => {
+    const got = checked[k] as UndoState | Cut;
+    if (got === CUT) cut(index);
+    else out[index] = got;
   });
-  return out;
+  // Every row answered (`Array.from`: a row cut before any step answered it is a hole in `out`).
+  return Array.from(out, (state, index) => (index >= cutAt || state === undefined ? CUT : state));
 }
 
 /**
@@ -308,10 +673,12 @@ async function afterRowlessProfile(
   viewer: UndoViewer,
   pending: RowlessPending,
   audience: Audience,
-): Promise<Standing> {
+  /** A page that cuts (`undoStatesWithin`): out of room, the row is {@link CUT}, never "open the person". */
+  cuts: boolean,
+): Promise<Standing | Cut> {
   const target = await rowlessProfile(ctx, pending.rowless);
   // Once a page of such rows has spent the budget, the rest say so rather than read past the limit.
-  if (target === undefined) return { state: 'unavailable', why: UNDO_NEEDS_ROWS };
+  if (target === undefined) return cuts ? CUT : { state: 'unavailable', why: UNDO_NEEDS_ROWS };
   if (!target) return { state: 'unavailable', why: 'This account no longer exists.' };
   const why = await writeRefusal(ctx, viewer, target, pending.write());
   if (why !== null) return { state: 'unavailable', why: personRefusalFor(why, viewer, audience) };
@@ -325,71 +692,6 @@ async function afterRowlessProfile(
 const SAYS_ITS_OWN_REFUSAL: ReadonlySet<Doc<'moderationActions'>['action']> = new Set([
   'erase_support_conversation',
 ]);
-
-/** A row's undo state up to its refusal check, or up to a rowless person's profile read. */
-async function stateBeforeRefusal(
-  ctx: QueryCtx | MutationCtx,
-  viewer: UndoViewer,
-  row: Doc<'moderationActions'>,
-  audience: Audience,
-): Promise<Standing | RowlessPending> {
-  const rule = UNDO_POLICY[row.action];
-  if (rule.undo.kind === 'none') return { state: 'unavailable', why: rule.undo.why };
-  if (rule.undo.kind === 'later') {
-    return {
-      state: 'unavailable',
-      why: `Undo for this arrives with ${WORKSTREAM_MODE[rule.undo.workstream]}.`,
-    };
-  }
-  const handler = handlerFor(row);
-  if (!handler) return { state: 'unavailable', why: 'Undo for this is not built yet.' };
-
-  // Both reads at once, and a target's newest row once a query, however many lines share it (B01-3h).
-  const [undoneBy, newest] = await Promise.all([
-    undoRowOf(ctx, row),
-    newestOnTarget(ctx, row.targetType, row.targetId),
-  ]);
-  if (undoneBy) return { state: 'undone', byActionId: undoneBy._id };
-  // A row about one part of a shared target (a ticket's note or reply) is held current by its own
-  // refusal, which reads that part (`UndoHandler.overtakenByTarget`). A row that erases its target
-  // overtakes nothing: the target's own refusal says what became of it (B06: a conversation an admin's
-  // Erase is erasing is refused as that, coded — never "something changed this since").
-  if (
-    handler.overtakenByTarget !== false &&
-    newest &&
-    newest._id !== row._id &&
-    newest._creationTime > row._creationTime &&
-    !SAYS_ITS_OWN_REFUSAL.has(newest.action)
-  ) {
-    return { state: 'overtaken', byActionId: newest._id };
-  }
-
-  const blocked = handler.blocked?.(row, viewer) ?? null;
-  if (blocked) return { state: 'unavailable', why: blocked };
-  // Content its author deleted stays as the deletion left it (D248). The author's own row usually
-  // overtakes the takedown above; a withdrawal stamped with no row of its own (a backfill) doesn't,
-  // so the undo would be offered and then refused — read the stamp, and give the refusal here. The
-  // same read says who wrote it: an undo is a decision on it, never its author's (D269) — rows
-  // from before that rule, where a moderator acted on their own content, included.
-  const content = await contentFactsOn(ctx, row.targetType, row.targetId);
-  if (content.authorDeletedAt !== undefined) {
-    return { state: 'unavailable', why: authorDeletedRefusal(meta(row).priorStatus, true) };
-  }
-  const own = ownContentRefusal(viewer, content.authorId);
-  if (own !== null) return { state: 'unavailable', why: own };
-  // A change to a person is refused through the same rule its forward write uses (`lib/peopleCan`):
-  // an account being deleted, or deleted, can't be disciplined back or forth — so History never
-  // offers an undo the write would turn down. Someone with no People row yet is decided after
-  // every row's first step, in page order (`undoStates`); what follows stands once they pass.
-  const person = await personUndoRefusal(ctx, viewer, row, handler);
-  if (typeof person === 'string') {
-    return { state: 'unavailable', why: personRefusalFor(person, viewer, audience) };
-  }
-  const rest = afterPersonRule(viewer, rule, row, handler);
-  if (person === null) return rest;
-  if ('light' in person) return withAlreadyBack(rest, handler, row, person);
-  return { ...person, rest };
-}
 
 /** The checks after a person's write rule: the viewer's capability and leaving, then the refusal. */
 function afterPersonRule(
@@ -430,32 +732,6 @@ export function undoNeedsReason(row: Doc<'moderationActions'>): boolean {
 /** Why an undo on someone without a People row can't be checked on this page (before the backfill). */
 export const UNDO_NEEDS_ROWS =
   'This can be checked once the People rows are built; open the person to undo it.';
-
-/**
- * Why an undo on a person can't run now: the refusal the forward write of the state it puts back
- * would give (`writeRefusal`, on the handler's own `personWrite`) — one rule, never a parallel list.
- * The person's facts come from their light People row (a profile can weigh a whole document, and
- * History asks once a line); a person with no row yet is read in full — not here, but by
- * {@link afterRowlessProfile}, in page order, so the profiles a page's budget reaches are the same
- * every time. Past the write rule, the row it read is handed on, for whether the person already
- * stands where the undo would put them ({@link withAlreadyBack}, D270).
- */
-async function personUndoRefusal(
-  ctx: QueryCtx | MutationCtx,
-  viewer: UndoViewer,
-  row: Doc<'moderationActions'>,
-  handler: UndoHandler,
-): Promise<string | null | { light: Doc<'peopleRows'> } | Omit<RowlessPending, 'rest'>> {
-  const personWrite = handler.personWrite;
-  if (row.targetType !== 'user' || personWrite === undefined) return null;
-  const id = ctx.db.normalizeId('profiles', row.targetId);
-  if (!id) return 'This account no longer exists.';
-  const light = await personRowOf(ctx, id);
-  // Someone with no row yet (before the rows backfill) is read in full, charged to the request's
-  // budget; a query reads each such person once, however many rows name them.
-  if (!light) return { rowless: id, write: () => personWrite(row), handler, row };
-  return (await writeRefusal(ctx, viewer, factsOfRow(light), personWrite(row))) ?? { light };
-}
 
 /** Undo `actionId` as `actor` (already gated by the caller), with `reason` when one is needed. */
 export async function runUndo(

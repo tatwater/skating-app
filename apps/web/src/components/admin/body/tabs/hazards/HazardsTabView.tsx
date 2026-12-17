@@ -5,6 +5,7 @@ import {
   createContext,
   type ReactNode,
   useContext,
+  useEffect,
   useRef,
   useState,
 } from 'react';
@@ -54,6 +55,7 @@ import {
   lineSummary,
   seasonChoices,
   seasonWord,
+  type TakenDownRows,
   type WinterLine,
   type Winters,
 } from './hazardsModel';
@@ -61,6 +63,7 @@ import {
   CROSSING_WORDS,
   FOLD_WORDS,
   HAZARDS_WORDS,
+  TAKEDOWN_WORDS,
   VOTE_WORDS,
   wordsContext,
 } from './hazardsWords';
@@ -150,6 +153,18 @@ export type HazardsTabViewProps = Omit<ComponentProps<'div'>, 'children'> & {
    * stays open over the reason).
    */
   onUnmerge?: (pinId: string, reason: string) => Promise<boolean>;
+  /**
+   * The pins taken down in the winter on screen (`hazardTakedowns.listForBody`, Bo45): hidden or
+   * removed by a moderator, or withdrawn by their author — none on the map, none counted above.
+   * `null` (or absent) when the viewer can't read them: not drawn.
+   */
+  takenDown?: Read<TakenDownRows> | null;
+  /**
+   * Restore a taken-down pin (the record sheet's own write) — this winter only, and only
+   * a row the server offers it on. Absent: not drawn. Resolves whether it landed (a refusal is a
+   * toast).
+   */
+  onRestore?: (pinId: string) => Promise<boolean>;
   /** Run every failed read again. Absent: no *Try again*. */
   onRetry?: () => void;
   /** The failed reads were tried again; their fresh answers aren't in (the notes say so). */
@@ -188,6 +203,8 @@ export function HazardsTabView({
   patternsWaiting,
   folded = null,
   onUnmerge,
+  takenDown = null,
+  onRestore,
   onRetry,
   retryPending = false,
   onOpenRecurrence,
@@ -209,6 +226,8 @@ export function HazardsTabView({
   const edit = current && !tasked ? onEditShape : undefined;
   // A merged report comes apart this winter only: a past winter is a record.
   const unmerge = current ? onUnmerge : undefined;
+  // A taken-down pin comes back this winter only, as a merged report comes apart.
+  const restore = current ? onRestore : undefined;
   const [demoting, setDemoting] = useState<FeatureRowWithGlyph | null>(null);
   const [unmerging, setUnmerging] = useState<FoldedRow | null>(null);
 
@@ -332,6 +351,19 @@ export function HazardsTabView({
                 </Collapsible>
               )}
             </div>
+          )}
+          {/* Below what is on the lake and what was archived, never among them: none of it is on
+              the map, and none is counted in the section's figure. */}
+          {/* Its own read: drawn when the lake's reports couldn't be read too, so a failure
+              there never hides what was taken down. */}
+          {takenDown !== null && hazards !== undefined && (
+            <TakenDownGroup
+              rows={takenDown}
+              current={current}
+              season={season}
+              onRetry={onRetry}
+              onRestore={restore}
+            />
           )}
         </Section>
 
@@ -855,6 +887,164 @@ function ArchivedList({ rows }: { rows: Read<readonly ArchivedRow[]> }) {
         </li>
       ))}
     </ul>
+  );
+}
+
+/**
+ * **The pins taken down** (Bo45): a group of its own under the lake's reports, collapsed, its count a
+ * floor when the read stopped short. Each row says what and where, who reported it, how it came down
+ * (a moderator's decision, with its reason; or its author's withdrawal, with its erasure), and that
+ * it is not on the map; *Restore* where the server offers it. Drawn once the read holds rows, or
+ * failed (its note outside the group, as the archived one's); nothing while it loads or holds none.
+ */
+function TakenDownGroup({
+  rows,
+  current,
+  season,
+  onRetry,
+  onRestore,
+}: {
+  rows: Read<TakenDownRows>;
+  current: boolean;
+  season: Season;
+  onRetry: (() => void) | undefined;
+  onRestore: ((pinId: string) => Promise<boolean>) | undefined;
+}) {
+  // Per row: one Restore in flight never holds back another pin's.
+  const [busy, setBusy] = useState<ReadonlySet<string>>(() => new Set());
+  const listed = rows !== undefined && rows !== 'error' && rows.rows.length > 0;
+  const group = useRef<HTMLDivElement | null>(null);
+  // **A restored row leaves; focus doesn't fall to the page with it.** The pins as last drawn, and
+  // the one whose Restore was pressed: once its row has gone and focus with it, the next row's
+  // Restore takes focus, else the one before, else the group's head.
+  const shown = useRef<readonly string[]>([]);
+  const refocus = useRef<string | null>(null);
+  const ids = listed ? rows.rows.map((r) => r.id) : [];
+  useEffect(() => {
+    const before = shown.current;
+    shown.current = ids;
+    const gone = refocus.current;
+    if (gone === null || ids.includes(gone)) return;
+    refocus.current = null;
+    const active = document.activeElement;
+    const root = group.current;
+    const lost =
+      active === null || active === document.body || (root !== null && active.contains(root));
+    if (!lost || root === null) return;
+    const at = before.indexOf(gone);
+    const near = [...before.slice(at + 1), ...before.slice(0, Math.max(0, at)).reverse()];
+    const target =
+      near
+        .map((id) =>
+          root.querySelector<HTMLElement>(
+            `[data-pin-id="${CSS.escape(id)}"] [data-slot="taken-down-restore"]`,
+          ),
+        )
+        .find((el) => el !== null) ??
+      root.querySelector<HTMLElement>('[data-slot="taken-down-restore"]') ??
+      root.querySelector<HTMLElement>('[data-slot="collapsible-trigger"]') ??
+      // The last pin restored: the group has gone, and focus stays where it was.
+      root;
+    target.focus();
+  });
+  return (
+    <div ref={group} data-slot="taken-down" tabIndex={-1} className="flex flex-col outline-none">
+      <TabRetryNote data-slot="taken-down-failed" onRetry={onRetry}>
+        {rows === 'error' ? TAKEDOWN_WORDS.failed : null}
+      </TabRetryNote>
+      {listed && (
+        <Collapsible>
+          <CollapsibleTrigger count={TAKEDOWN_WORDS.count(rows.rows.length, rows.capped)}>
+            {TAKEDOWN_WORDS.group(current, season)}
+          </CollapsibleTrigger>
+          <CollapsibleContent>
+            <p
+              data-slot="taken-down-note"
+              className="m-0 py-(--space-1_5) text-assist leading-(--lead-list) text-fg3"
+            >
+              {TAKEDOWN_WORDS.offMap}
+            </p>
+            <ul aria-label="Pins taken down" className="m-0 flex list-none flex-col p-0">
+              {rows.rows.map((r) => {
+                const what = r.place === null ? r.type : `${r.type}, ${r.place}`;
+                return (
+                  <li
+                    key={r.id}
+                    data-pin-id={r.id}
+                    data-slot="taken-down-row"
+                    className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-(--space-3) border-0 border-b border-dotted border-line py-(--space-1_5) last:border-b-0"
+                  >
+                    <span className="flex min-w-0 flex-col gap-px">
+                      {/* The kicker a report on the lake wears, in the quiet ink, its state the
+                          one fact that matters here: it is not on the map. */}
+                      <span
+                        data-slot="taken-down-kicker"
+                        className="text-kick leading-(--lead-snug) font-semibold tracking-kick text-fg3 uppercase"
+                      >
+                        {r.type} · <span data-slot="taken-down-tag">{TAKEDOWN_WORDS.notOnMap}</span>
+                      </span>
+                      <span className="truncate text-row leading-(--lead-snug) text-fg2">
+                        {r.place ?? r.type}
+                      </span>
+                      <span className="text-assist leading-(--lead-snug) text-fg3">
+                        {r.reported}
+                      </span>
+                      <span
+                        data-slot="taken-down-how"
+                        className="text-assist leading-(--lead-snug) text-fg2"
+                      >
+                        {r.down}
+                        {r.reason !== null && <span className="text-fg3"> · {r.reason}</span>}
+                      </span>
+                      {r.note !== null && (
+                        <span className="text-assist leading-(--lead-snug) text-fg3">{r.note}</span>
+                      )}
+                    </span>
+                    {onRestore !== undefined && r.restorable && (
+                      <Button
+                        size="xs"
+                        data-slot="taken-down-restore"
+                        aria-label={TAKEDOWN_WORDS.restoreLabel(what)}
+                        loading={busy.has(r.id)}
+                        onClick={() => {
+                          if (busy.has(r.id)) return;
+                          setBusy((b) => new Set(b).add(r.id));
+                          refocus.current = r.id;
+                          // Refused: said in its toast; landed: the read moves the row on its own.
+                          void onRestore(r.id)
+                            .catch(() => false)
+                            .then((landed) => {
+                              // Refused: the row stays, and its button keeps focus.
+                              if (!landed && refocus.current === r.id) refocus.current = null;
+                            })
+                            .finally(() =>
+                              setBusy((b) => {
+                                const next = new Set(b);
+                                next.delete(r.id);
+                                return next;
+                              }),
+                            );
+                        }}
+                      >
+                        {TAKEDOWN_WORDS.restore}
+                      </Button>
+                    )}
+                  </li>
+                );
+              })}
+            </ul>
+            {rows.capped && (
+              <p
+                data-slot="taken-down-capped"
+                className="m-0 pt-(--space-1_5) text-assist leading-(--lead-list) text-fg3"
+              >
+                {TAKEDOWN_WORDS.capped(rows.rows.length, current)}
+              </p>
+            )}
+          </CollapsibleContent>
+        </Collapsible>
+      )}
+    </div>
   );
 }
 

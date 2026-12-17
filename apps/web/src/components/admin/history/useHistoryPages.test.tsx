@@ -4,8 +4,14 @@ import { BODY_HISTORY_OFFERED } from '@skating/core';
 import { act, fireEvent, render, renderHook, screen } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { resetConsoleReads } from '../reads/consoleReads';
-import { HistoryFilterPanel } from './HistoryFilterParts';
-import { HISTORY_WORDS, type HistoryFilter, NO_FILTER } from './historyFilter';
+import { HistoryFilterPanel, HistoryOlderFoot } from './HistoryFilterParts';
+import {
+  filteredHead,
+  HISTORY_WORDS,
+  type HistoryFilter,
+  NO_FILTER,
+  shownWords,
+} from './historyFilter';
 import { useHistoryFilterUrl, useHistoryPages } from './useHistoryPages';
 
 const mocks = vi.hoisted(() => ({
@@ -91,6 +97,60 @@ describe('History’s pages', () => {
       capped: false,
     });
     expect(result.current.older).toBeNull();
+  });
+
+  // The server ends a page by weight, not by count: a page of heavy rows is shorter than the limit and
+  // still says where the next starts; a filter that read its whole allowance finding nothing is an
+  // empty page that does too. Neither is the end of the list, and neither is "nothing matches".
+  it('a short page and an empty capped page still lead on: Older reads past them', () => {
+    const ARGS50 = { ...ARGS, limit: 50 };
+    const filter: HistoryFilter = { ...NO_FILTER, what: 'names' };
+    const at = (before?: { at: number; id: string }) =>
+      JSON.stringify({ ...ARGS50, group: 'names', ...(before && { before }) });
+    mocks.answers.set(at(), page([row('a', 30), row('b', 30)], { at: 30, id: 'b' }));
+    mocks.answers.set(at({ at: 30, id: 'b' }), page([], { at: 25, id: '' }));
+    mocks.answers.set(at({ at: 25, id: '' }), page([row('c', 20)], null));
+    const { result, rerender } = renderHook(() =>
+      useHistoryPages({
+        query: api.bodyConsole.history,
+        args: ARGS50,
+        base: page([], null) as never,
+        rowsOf: (p) => p.entries as unknown as { id: string; createdAt: number }[],
+        filter,
+        setFilter: () => {},
+        now: 0,
+        timeZone: 'UTC',
+        failedId: 'x',
+      }),
+    );
+    expect(result.current.view).toEqual({ rows: [row('a', 30), row('b', 30)], capped: true });
+    expect(result.current.older).not.toBeNull();
+    act(() => result.current.older?.());
+    rerender();
+    // The empty page adds nothing, says the list goes on, and offers Older again.
+    expect(result.current.view).toEqual({ rows: [row('a', 30), row('b', 30)], capped: true });
+    expect(result.current.olderPending).toBe(false);
+    expect(result.current.older).not.toBeNull();
+    act(() => result.current.older?.());
+    rerender();
+    expect(result.current.view).toEqual({
+      rows: [row('a', 30), row('b', 30), row('c', 20)],
+      capped: false,
+    });
+    expect(result.current.older).toBeNull();
+  });
+
+  it('an empty capped first page is neither a count nor "nothing matches": it says how many it shows', () => {
+    const filter: HistoryFilter = { ...NO_FILTER, what: 'names' };
+    mocks.answers.set(JSON.stringify({ ...ARGS, group: 'names' }), page([], { at: 25, id: '' }));
+    const { result } = setup(filter, page([], null));
+    expect(result.current.view).toEqual({ rows: [], capped: true });
+    expect(result.current.older).not.toBeNull();
+    expect(filteredHead({ shown: 0, capped: true, total: null, filtered: true })).toBeNull();
+    render(<HistoryOlderFoot shown={0} onOlder={result.current.older} pending={false} />);
+    expect(screen.getByText(shownWords(0))).toBeTruthy();
+    expect(screen.getByRole('button', { name: HISTORY_WORDS.older })).toBeTruthy();
+    expect(screen.queryByText(HISTORY_WORDS.noMatch)).toBeNull();
   });
 
   it('holds the rows drawn while an Older page is on its way', () => {

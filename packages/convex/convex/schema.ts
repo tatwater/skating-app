@@ -3911,6 +3911,14 @@ export default defineSchema({
     // instead. (Greptile, PR #35 — the same shape as A01's `listInViewport` and `listPromotionCandidates`
     // before it: the bound has to be in the index, not after it.)
     .index('by_water_body_first_reported', ['waterBodyId', 'firstReportedAt'])
+    // The Body console's taken-down pins (Bo45, `hazardTakedowns.listForBody`): one lake's hidden or
+    // removed pins of one season, newest first — a range per status, so the pins still up are never
+    // read to find the few that aren't. Every field is required, so nothing sorts as `undefined`.
+    .index('by_water_body_moderation_first_reported', [
+      'waterBodyId',
+      'moderationStatus',
+      'firstReportedAt',
+    ])
     // The region map's hazard marks (B03 §11, `listInViewport`): this season's live pins, one range.
     // Every field is required, so nothing sorts as `undefined` ahead of the range.
     .index('by_status_moderation_first_reported', ['status', 'moderationStatus', 'firstReportedAt'])
@@ -7597,7 +7605,9 @@ export default defineSchema({
   /**
    * **One row per (audit row, body it concerns)** — written by `writeAudit` with the resolver the
    * library refresh uses (`bodiesOfTarget`): the body itself, or the body a bay, landmark, put-in,
-   * feature, request, place name or flag belongs to, or every body a lot serves. A link table rather
+   * feature, request, place name or flag belongs to, or every body a lot serves; and (Bo44) the body
+   * of a hazard, pattern, Report, comment, photo or access alert, or of a Post's members, the one the
+   * row recorded first. A link table rather
    * than a field on the audit row because a lot's row concerns every body it serves, and an array
    * can't be indexed. A body's History is then one indexed range per body in its merge chain.
    * `self` is a row on the body itself (its own `waterbody` target).

@@ -24,17 +24,13 @@ export const BODY_HISTORY_GROUPS = [
 export type BodyHistoryGroup = (typeof BODY_HISTORY_GROUPS)[number];
 
 /**
- * **The kinds a body's History offers**: only those its links can fill. A body's History holds the
- * rows `auditBodyLinks` ties to it — on the body, its bays, landmarks, put-ins, features, requests,
- * place names, flags on it and the lots that serve it — never a row on a hazard, a pattern, a report,
- * a post, a comment, a photo or an access alert. So *Hazards* is never offered here (it could only
- * ever be empty), and *Access* and *The record* hold what is linked. The founder wants those rows
- * linked, as a follow-up (2026-12-16, register Bo44): new link writes and a backfill, then *Hazards*
- * is offered here again.
+ * **The kinds a body's History offers**: every kind. A body's History holds the rows
+ * `auditBodyLinks` ties to it — on the body, its bays, landmarks, put-ins, features, requests, place
+ * names, flags on it and the lots that serve it, and (register Bo44, the founder's yes of
+ * 2026-12-16) on its hazards and patterns, its Reports, Posts, comments and photos, and its access
+ * alerts — so *Hazards* is offered again, and *Access* and *The record* hold those rows too.
  */
-export const BODY_HISTORY_OFFERED: readonly BodyHistoryGroup[] = BODY_HISTORY_GROUPS.filter(
-  (g) => g !== 'hazards',
-);
+export const BODY_HISTORY_OFFERED: readonly BodyHistoryGroup[] = BODY_HISTORY_GROUPS;
 
 /** The kinds of change on a person, in the order the control shows them. */
 export const PERSON_HISTORY_GROUPS = ['discipline', 'standing', 'role', 'record'] as const;
@@ -57,6 +53,20 @@ export const HISTORY_GROUP_LABELS: Record<HistoryGroup, string> = {
 
 /** The verbs every target shares: their group is their target's. */
 const SHARED_VERBS: ReadonlySet<string> = new Set(['hide', 'remove', 'restore']);
+
+/**
+ * **What happens to what a person posted, wherever it was**: an author's own takedown, an erasure and
+ * an overturned verdict. On a body they are *The record*'s, but for a hazard or a pattern (*Hazards*)
+ * and an access alert (*Access*), where staff look for what became of the pin or the alert.
+ */
+const CONTENT_VERBS: ReadonlySet<string> = new Set(['author_delete', 'erase', 'overturn_verdict']);
+
+/** A content verb's body group, by its target, past *The record* (see {@link CONTENT_VERBS}). */
+const CONTENT_GROUP_BY_TARGET: Readonly<Record<string, BodyHistoryGroup>> = {
+  hazard: 'hazards',
+  hazardRecurrence: 'hazards',
+  accessAlert: 'access',
+};
 
 /** A body's group for a shared verb, by what it acted on. */
 const BODY_GROUP_BY_TARGET: Readonly<Record<string, BodyHistoryGroup>> = {
@@ -145,10 +155,8 @@ const BODY_GROUP_BY_VERB: Readonly<Record<string, BodyHistoryGroup>> = {
   unsuppress_recurrence: 'hazards',
   promote_recurrence: 'hazards',
   recompute_recurrence: 'hazards',
-  // What skaters posted, and the flags on it.
-  author_delete: 'record',
-  overturn_verdict: 'record',
-  erase: 'record',
+  // What skaters posted, and the flags on it (`author_delete`, `erase` and `overturn_verdict` by
+  // their target: `CONTENT_VERBS`).
   purge_photo: 'record',
   leave_hidden: 'record',
   resolve_flag: 'record',
@@ -183,8 +191,8 @@ const PERSON_GROUP_BY_VERB: Readonly<Record<string, PersonHistoryGroup>> = {
 
 /**
  * The group a row on a body's History falls in, or `null` for none (it shows under *Everything*
- * only). `targetType` decides for the shared verbs; `undefined` (a row whose target isn't known
- * yet) puts a shared verb in no group.
+ * only). `targetType` decides for the shared verbs and the content verbs; `undefined` (a row whose
+ * target isn't known yet) puts either in no group.
  */
 export function bodyHistoryGroupOf(
   action: string,
@@ -192,6 +200,9 @@ export function bodyHistoryGroupOf(
 ): BodyHistoryGroup | null {
   if (SHARED_VERBS.has(action)) {
     return targetType === undefined ? null : (BODY_GROUP_BY_TARGET[targetType] ?? null);
+  }
+  if (CONTENT_VERBS.has(action)) {
+    return targetType === undefined ? null : (CONTENT_GROUP_BY_TARGET[targetType] ?? 'record');
   }
   return BODY_GROUP_BY_VERB[action] ?? null;
 }
@@ -203,7 +214,7 @@ export function personHistoryGroupOf(action: string): PersonHistoryGroup | null 
 
 /** Whether a verb's body group can turn on its target (so a row must be read to place it). */
 export function groupNeedsTarget(action: string): boolean {
-  return SHARED_VERBS.has(action);
+  return SHARED_VERBS.has(action) || CONTENT_VERBS.has(action);
 }
 
 export function isBodyHistoryGroup(value: unknown): value is BodyHistoryGroup {

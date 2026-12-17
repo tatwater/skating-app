@@ -26,6 +26,7 @@ import { ADMIN_AREA_LADDER, syncAdminAreaCells } from './lib/cellIndex';
 import { ADMIN_AREA_LEVELS } from './lib/enums';
 import { addAreaChange, emptyMarks, enqueueGeoMarks } from './lib/geoMarks';
 import { noteAdminAreasChanged } from './lib/geoStale';
+import type { ReadBudget } from './lib/readBudget';
 import { bbox, geoJson, latLng, literals } from './lib/validators';
 
 /** An admin-boundary row as the offline `scripts/admin-areas` pipeline prepares it. */
@@ -225,25 +226,89 @@ async function findContainingArea(
   level: 'town' | 'county' | 'state',
   point: { lat: number; lng: number },
 ): Promise<Doc<'adminAreas'> | null> {
+  // Unbudgeted, every read is made: never `undefined`.
+  return (await containingAreaWith(ctx, level, point, UNBOUNDED)) ?? null;
+}
+
+/**
+ * How {@link containingAreaWith} makes its two reads: a cell's rows and a boundary. Either may answer
+ * `undefined` — not read, because the caller's budget can't afford it — and the lookup stops there.
+ */
+type AreaReads = {
+  cells: (
+    n: number,
+    read: (n: number) => Promise<Doc<'adminAreaCells'>[]>,
+  ) => Promise<Doc<'adminAreaCells'>[] | undefined>;
+  area: (
+    read: () => Promise<Doc<'adminAreas'> | null>,
+  ) => Promise<Doc<'adminAreas'> | null | undefined>;
+};
+
+const UNBOUNDED: AreaReads = { cells: (n, read) => read(n), area: (read) => read() };
+
+/** {@link findContainingArea}, its reads made through `reads`: `undefined` when one was refused. */
+async function containingAreaWith(
+  ctx: QueryCtx,
+  level: 'town' | 'county' | 'state',
+  point: { lat: number; lng: number },
+  reads: AreaReads,
+): Promise<Doc<'adminAreas'> | null | undefined> {
   for (const z of allLevels(ADMIN_AREA_LADDER)) {
     const cell = cellForPoint(point, z);
-    const rows = await ctx.db
-      .query('adminAreaCells')
-      .withIndex('by_cell', (q) =>
-        q.eq('z', cell.z).eq('x', cell.x).eq('y', cell.y).eq('level', level),
-      )
-      .take(AREA_CELL_CAP);
+    const rows = await reads.cells(AREA_CELL_CAP, (n) =>
+      ctx.db
+        .query('adminAreaCells')
+        .withIndex('by_cell', (q) =>
+          q.eq('z', cell.z).eq('x', cell.x).eq('y', cell.y).eq('level', level),
+        )
+        .take(n),
+    );
+    if (rows === undefined) return undefined;
     if (rows.length === AREA_CELL_CAP) {
       console.warn(
         `findContainingArea hit the ${AREA_CELL_CAP}-row cap for ${level} at rung ${z}; a containing area may have been missed (A01).`,
       );
     }
     for (const row of rows) {
-      const area = await ctx.db.get(row.adminAreaId);
+      const area = await reads.area(() => ctx.db.get(row.adminAreaId));
+      if (area === undefined) return undefined;
       if (area && pointInArea(point, area)) return area;
     }
   }
   return null;
+}
+
+/** A town as a where line names it: its own name and its state's two letters ("Enfield", "NH"). */
+export type PointTown = { name: string; state: string };
+
+/**
+ * **The town a point is in, read within a budget** (Co43: the town on Corpus's Hazard merges) — the
+ * same cell lookup and containment test as {@link resolvePlaceForCoord}'s town (one level, so no
+ * county or state reads), each read admitted by `budget` at its worst first: a cell's rows at
+ * `areaCell`, a boundary at a whole document (its polygon is uncapped). `null` when no town contains
+ * the point; `undefined` when the budget ran out first, which a caller says the same way — no town.
+ *
+ * Its cost: at most one cell read per ladder rung ({@link ADMIN_AREA_LADDER}, ten), each up to
+ * {@link AREA_CELL_CAP} small rows, and a boundary read per candidate until one contains the point —
+ * the towns whose indexed cells hold it, which tile without overlapping: in practice one to a few.
+ */
+export async function townAtPoint(
+  ctx: QueryCtx,
+  point: { lat: number; lng: number },
+  budget: ReadBudget,
+): Promise<PointTown | null | undefined> {
+  const area = await containingAreaWith(ctx, 'town', point, {
+    cells: (n, read) =>
+      budget.affordsRead('areaCell', n)
+        ? budget.takeWeighed('areaCell', n, read)
+        : Promise.resolve(undefined),
+    area: (read) => budget.measured('adminArea', read),
+  });
+  return area === undefined
+    ? undefined
+    : area === null
+      ? null
+      : { name: area.name, state: area.state };
 }
 
 /**
