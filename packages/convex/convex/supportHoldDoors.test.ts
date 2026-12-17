@@ -474,6 +474,18 @@ describe('the July clear passes a conversation kept for a legal reason by', () =
     expect(left.some((r) => r._id === free)).toBe(false);
   });
 
+  test('an appeal that is also held is counted as a legal hold, not as a held appeal', async () => {
+    const w = await world();
+    await w.t.run((ctx) => ctx.db.patch(w.skater.id, { status: 'banned' }));
+    // Both standing appeals (an account question from a banned account); only the first is held.
+    const both = await w.ticket({ status: 'resolved', resolvedAt: OLD, category: 'account' });
+    await w.hold(both);
+    const appeal = await w.ticket({ status: 'resolved', resolvedAt: OLD + 1, category: 'account' });
+    const pass = await w.t.run((ctx) => clearPass(ctx, { now: NOW, cursor: null }));
+    expect(pass).toMatchObject({ erased: 0, held: 1, legalHolds: 1, more: false });
+    expect((await w.tickets()).map((r) => r._id)).toEqual([both, appeal]);
+  });
+
   test('the cron reports it: kept for a legal hold, and hold records cleared', async () => {
     const w = await world();
     const id = await w.ticket({ status: 'resolved', resolvedAt: OLD });
