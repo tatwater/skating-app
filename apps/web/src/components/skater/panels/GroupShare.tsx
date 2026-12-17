@@ -9,6 +9,7 @@ import { ConvexError } from 'convex/values';
 import { type ReactNode, useEffect, useState } from 'react';
 import { Button } from '@/components/kit/button';
 import { toast } from '@/components/kit/toast';
+import { useShareDay } from '@/lib/shareDay';
 import { cn } from '@/lib/utils';
 import { clockLabel, dayLabel } from './panelTime';
 
@@ -273,7 +274,8 @@ function useTick(active: boolean): number {
 /** **The author's share block** on their own report: reads the post's share, shares and cancels. */
 export function GroupShare({ postId }: { postId: string }) {
   const id = postId as Id<'posts'>;
-  const state = useQuery(api.groupShares.forPost, { postId: id });
+  const day = useShareDay();
+  const state = useQuery(api.groupShares.forPost, { postId: id, day });
   const share = useMutation(api.groupShares.share);
   const cancel = useMutation(api.groupShares.cancel);
   const [busy, setBusy] = useState(false);

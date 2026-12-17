@@ -266,7 +266,10 @@ describe('ReportPanel', () => {
     fakes.queries.set('profiles:current', { _id: 'u1', status: 'active', displayName: 'Pat' });
     const { unmount } = renderPanel();
     expect(await screen.findByText('Share to a skating group')).toBeInTheDocument();
-    expect(fakes.calls).toContainEqual({ name: 'groupShares:forPost', args: { postId: 'post1' } });
+    expect(fakes.calls).toContainEqual({
+      name: 'groupShares:forPost',
+      args: { postId: 'post1', day: expect.any(Number) },
+    });
     unmount();
     fakes.calls = [];
     fakes.queries.set('profiles:current', { _id: 'u2', status: 'active', displayName: 'Kate' });

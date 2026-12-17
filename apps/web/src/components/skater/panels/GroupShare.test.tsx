@@ -221,7 +221,10 @@ describe('the block, wired', () => {
     await waitFor(() => expect(share).toHaveBeenCalledTimes(3));
     expect(share).toHaveBeenLastCalledWith({ postId: 'post1' });
     expect(m.toast).toHaveBeenCalledTimes(2);
-    expect(fakes.calls).toContainEqual({ name: 'groupShares:forPost', args: { postId: 'post1' } });
+    expect(fakes.calls).toContainEqual({
+      name: 'groupShares:forPost',
+      args: { postId: 'post1', day: expect.any(Number) },
+    });
   });
 
   it('cancels a waiting share, and toasts when it’s too late', async () => {

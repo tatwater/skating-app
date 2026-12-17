@@ -427,7 +427,8 @@ test group 2 New Hampshire's; any admin can change a group's states on the Group
   live share per post (waiting or sent), shared again only after a cancel or a failure (the Report
   view's *Couldn't be shared* state offers no button, as the board draws it, so a second try is from
   the server's side only); and 20 share rows a person a day, canceled ones included, so cancel and
-  share again can't run up rows.
+  share again can't run up rows. A page left open past midnight (US Eastern) asks its share reads
+  again, so "0 left today" turns back to three without a reload; the count is always the server's.
 - **"Post and share"** never refuses the post: a share refused at the post comes back with its words
   and the post opens as usual, the refusal a toast. A retry of the same post (a lost answer) answers
   with the share its first try started, not with *already shared*.

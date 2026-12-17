@@ -35,6 +35,7 @@ import { INK_PRIMARY } from '@/components/skater/styles';
 import { useAnalytics } from '@/lib/analytics';
 import { useBodyOutlines } from '@/lib/bodyOutlines';
 import { useFeatureFlag } from '@/lib/featureFlags';
+import { useShareDay } from '@/lib/shareDay';
 import { postSheetOnWeb, type ShareAnswer, saveSheetEditOnWeb } from '@/lib/sheetActions';
 import { addSheetPhoto } from '@/lib/sheetPhotos';
 import { useResendOnReconnect } from '@/lib/sheetReconnect';
@@ -157,9 +158,10 @@ function Sheet({ post, exits }: { post: PostSheet; exits: ReportSheetExits }) {
       [...new Set(post.reports.flatMap((r) => r.sheet.waterBodyId ?? []))] as Id<'waterBodies'>[],
     [post.reports],
   );
+  const shareDay = useShareDay();
   const shareOffer = useQuery(
     api.groupShares.sheetOffer,
-    !editing && lakeIds.length > 0 ? { waterBodyIds: lakeIds } : 'skip',
+    !editing && lakeIds.length > 0 ? { waterBodyIds: lakeIds, day: shareDay } : 'skip',
   );
   const sharing = !editing && sheetShares(shareOffer, shareTicked);
   shareRef.current = sharing;

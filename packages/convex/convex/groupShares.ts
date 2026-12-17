@@ -104,11 +104,18 @@ export const cancel = mutation({
 });
 
 /**
+ * `day`, on both share reads, is the page's US Eastern day (`useShareDay`): never read, it only makes
+ * a new day a new read, so the day's three are counted again at midnight. Convex re-runs a read on a
+ * change to what it read or to its arguments, never on the clock; the count itself is the server's.
+ */
+const pageDay = v.optional(v.number());
+
+/**
  * **The post's share, for its author** (9.1–9.4): the newest share, and the offer for another.
  * `null` for anyone else, and when there is nothing to show (sharing off, no group, never shared).
  */
 export const forPost = query({
-  args: { postId: v.id('posts') },
+  args: { postId: v.id('posts'), day: pageDay },
   handler: async (
     ctx,
     { postId },
@@ -133,7 +140,7 @@ export const forPost = query({
 
 /** **The sheet's offer** (the New Report sheet's checkbox): the groups the lakes chosen go to. */
 export const sheetOffer = query({
-  args: { waterBodyIds: v.array(v.id('waterBodies')) },
+  args: { waterBodyIds: v.array(v.id('waterBodies')), day: pageDay },
   handler: async (ctx, { waterBodyIds }): Promise<ShareOffer | null> => {
     const profile = await getCurrentProfile(ctx);
     if (!profile || waterBodyIds.length === 0) return null;
