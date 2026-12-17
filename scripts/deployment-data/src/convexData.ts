@@ -21,6 +21,7 @@
  */
 
 import { link, rm, stat, unlink } from 'node:fs/promises';
+import { join } from 'node:path';
 import { REFRESH_TABLES } from '@skating/convex/tableRulings';
 import {
   ANSI,
@@ -31,9 +32,10 @@ import {
   refuseIgnored,
   runCli,
 } from './preflight';
-import { openSnapshot, rowsOf } from './snapshot';
+import { openSnapshot, rowsOf, TABLES_ENTRY } from './snapshot';
 import { Stop } from './stop';
 import type { Tier } from './variables';
+import { ZipWriter } from './zip';
 
 const exists = (path: string) =>
   stat(path).then(
@@ -241,5 +243,70 @@ export async function importDeployment(
     }
     const added = /Added (\d+) documents/.exec(done.stderr);
     return { ...proven, added: added ? Number(added[1]) : null };
+  });
+}
+
+/**
+ * **Empties production before its first deploy** (B07 §3, a cutover abandoned after the seed's
+ * import): the CLI's `import --replace-all` of a ZIP that lists no table, which on a deployment with
+ * no schema deletes every table. The seed's import keeps the empty-tables mode, which refuses a table
+ * that exists even when it holds no rows, so the tables must go, not only their rows.
+ *
+ * Production only, and only while it has never been deployed (`convex function-spec` lists no
+ * function): after the first deploy the cutover is done, and emptying production is a new decision
+ * for the founder, never this command. Says what it is about to delete before it does, and ends by
+ * listing production's tables again.
+ */
+export async function emptyProduction(
+  deployment: string,
+  run: CliRunner = runCli,
+  print: (line: string) => void = () => undefined,
+): Promise<{ type: string; name: string }> {
+  return inCliFolder(async (dir) => {
+    const proven = await proveDeployment(deployment, 'production', dir, run);
+    const where = `${proven.type} deployment ${proven.name}`;
+    const spec = await run(['function-spec', '--deployment', deployment], dir);
+    refuseIgnored(spec.stderr);
+    if (spec.code !== 0) throw failure('convex function-spec', spec.code, spec.stderr);
+    let functions: unknown;
+    try {
+      functions = (JSON.parse(spec.stdout) as { functions?: unknown }).functions;
+    } catch {
+      functions = undefined;
+    }
+    if (!Array.isArray(functions)) {
+      throw new Stop(`couldn’t tell whether ${where} has been deployed; nothing was done`);
+    }
+    if (functions.length > 0) {
+      throw new Stop(
+        `${where} has been deployed (it lists ${functions.length} function(s)): the cutover is past its first deploy, so emptying it is the founder’s new decision, not this command’s; nothing was done`,
+      );
+    }
+    const before = await countTables(deployment, dir, run);
+    print(
+      `about to delete every table on ${where}, which has never been deployed: it lists ${before ?? 'an unknown number of'} table(s)`,
+    );
+    const empty = join(dir, 'empty.zip');
+    const zip = await ZipWriter.create(empty);
+    await zip.add(TABLES_ENTRY, '');
+    await zip.finish();
+    // `--yes`: a replace asks to confirm what it deletes, which the child can't answer.
+    const done = await run(
+      ['import', '--deployment', deployment, '--replace-all', '--yes', empty],
+      dir,
+    );
+    refuseIgnored(done.stderr);
+    if (done.code !== 0) {
+      const stop = failure('convex import --replace-all', done.code, done.stderr);
+      stop.message = `${stop.message}\n${afterFailure(importOutcome(done.stderr.replace(ANSI, '')), where, false, before, null)}`;
+      throw stop;
+    }
+    const after = await countTables(deployment, dir, run);
+    if (after !== 0) {
+      throw new Stop(
+        `the import ended, but ${where} lists ${after ?? 'an unknown number of'} table(s): look at its dashboard (another import may have been running)`,
+      );
+    }
+    return proven;
   });
 }

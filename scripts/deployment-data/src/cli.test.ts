@@ -161,7 +161,13 @@ describe('the commands', () => {
       ).rejects.toThrow('name the deployment by its own name');
     }
     // The commands that reach a deployment take the tier and its own name, like the preflight.
-    for (const command of ['export-data', 'import-data', 'run-function', 'set-variables']) {
+    for (const command of [
+      'export-data',
+      'import-data',
+      'empty-production',
+      'run-function',
+      'set-variables',
+    ]) {
       await expect(run(command, '--tier', 'production', '--prod')).rejects.toThrow(
         '--prod is refused',
       );
@@ -181,6 +187,9 @@ describe('the commands', () => {
     await expect(
       run('import-data', '--tier', 'dev', '--deployment', 'x-y-1', '--file', join(dir, 'no.zip')),
     ).rejects.toThrow(`no file to import at ${join(dir, 'no.zip')}`);
+    await expect(run('empty-production', '--tier', 'dev', '--deployment', 'x-y-1')).rejects.toThrow(
+      'empty-production is for production alone',
+    );
     // run-function: a function by its name and a JSON object, before the deployment is asked.
     await expect(run('run-function', '--tier', 'dev', '--deployment', 'x-y-1')).rejects.toThrow(
       '--function is required',

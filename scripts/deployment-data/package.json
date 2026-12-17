@@ -6,7 +6,7 @@
   "exports": {
     "./variables": "./src/variables.ts"
   },
-  "description": "What crosses between deployments (B07 §2, §3): the seed and refresh filter over Convex snapshot ZIPs, their verify and census, and the environment preflight. Makes and reads files; import-data, run-function and set-variables write to a deployment, the one each names and proves.",
+  "description": "What crosses between deployments (B07 §2, §3): the seed and refresh filter over Convex snapshot ZIPs, their verify and census, and the environment preflight. Makes and reads files; import-data, empty-production, run-function and set-variables write to a deployment, the one each names and proves.",
   "scripts": {
     "check-types": "tsc --noEmit",
     "test": "vitest run --coverage",
@@ -19,6 +19,7 @@
     "preflight": "tsx src/cli.ts preflight",
     "export-data": "tsx src/cli.ts export-data",
     "import-data": "tsx src/cli.ts import-data",
+    "empty-production": "tsx src/cli.ts empty-production",
     "run-function": "tsx src/cli.ts run-function",
     "set-variables": "tsx src/cli.ts set-variables"
   },

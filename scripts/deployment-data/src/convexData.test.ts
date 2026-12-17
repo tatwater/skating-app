@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import {
   checkImportFile,
+  emptyProduction,
   exportDeployment,
   importDeployment,
   importOutcome,
@@ -345,5 +346,102 @@ describe('import-data', () => {
       stderr: '',
     }));
     expect((await importDeployment('happy-animal-123', 'dev', file, quiet.run)).added).toBeNull();
+  });
+});
+
+describe('empty-production', () => {
+  const spec = (functions: unknown[]): Answer => ({
+    code: 0,
+    stdout: JSON.stringify({ url: 'https://x', functions }),
+    stderr: '',
+  });
+  const tables = (n: number): Answer => ({
+    code: 0,
+    stdout: Array.from({ length: n }, (_, i) => `table${i}`).join('\n'),
+    stderr: '',
+  });
+  /** Production before its first deploy: lists `before` tables, then `after` once emptied. */
+  function production(answers: { spec?: Answer; importing?: Answer; after?: Answer } = {}) {
+    let listed = 0;
+    const seen: { args: readonly string[]; files: string[] }[] = [];
+    const run: CliRunner = async (args, cwd) => {
+      seen.push({ args, files: await readdir(cwd) });
+      if (args[0] === 'env')
+        return { code: 0, stdout: '', stderr: notFound('prod', 'happy-animal-123') };
+      if (args[0] === 'function-spec') return answers.spec ?? spec([]);
+      if (args[0] === 'data') return listed++ === 0 ? tables(153) : (answers.after ?? noTables);
+      return answers.importing ?? { code: 0, stdout: '', stderr: '✔ Added 0 documents.\n' };
+    };
+    return { run, seen };
+  }
+
+  test('proves production, checks it was never deployed, says what it deletes, and replaces all with nothing', async () => {
+    const { run, seen } = production();
+    const said: string[] = [];
+    expect(await emptyProduction('happy-animal-123', run, (l) => said.push(l))).toEqual({
+      type: 'prod',
+      name: 'happy-animal-123',
+    });
+    expect(said).toEqual([
+      'about to delete every table on prod deployment happy-animal-123, which has never been deployed: it lists 153 table(s)',
+    ]);
+    const importing = seen.find((s) => s.args[0] === 'import');
+    expect(importing?.args.slice(0, 5)).toEqual([
+      'import',
+      '--deployment',
+      'happy-animal-123',
+      '--replace-all',
+      '--yes',
+    ]);
+    // The ZIP it imports lists no table, and is written in the CLI's own folder.
+    expect(importing?.files.sort()).toEqual(['empty.zip', 'package.json']);
+    expect(seen.map((s) => s.args[0])).toEqual(['env', 'function-spec', 'data', 'import', 'data']);
+  });
+
+  test('refuses a deployed production, a dev deployment, and a spec it can’t read, before deleting anything', async () => {
+    const deployed = production({ spec: spec([{ identifier: 'a.js:b' }]) });
+    await expect(emptyProduction('happy-animal-123', deployed.run)).rejects.toThrow(
+      'prod deployment happy-animal-123 has been deployed (it lists 1 function(s)): the cutover is past its first deploy',
+    );
+    expect(deployed.seen.map((s) => s.args[0])).not.toContain('import');
+    for (const answer of [
+      { code: 0, stdout: 'not json', stderr: '' },
+      { code: 0, stdout: '{}', stderr: '' },
+    ]) {
+      const unread = production({ spec: answer });
+      await expect(emptyProduction('happy-animal-123', unread.run)).rejects.toThrow(
+        'couldn’t tell whether prod deployment happy-animal-123 has been deployed; nothing was done',
+      );
+    }
+    const failing = production({ spec: { code: 1, stdout: '', stderr: 'boom\n' } });
+    await expect(emptyProduction('happy-animal-123', failing.run)).rejects.toThrow(
+      'convex function-spec failed (exit 1): boom',
+    );
+    const dev = fakeCli('dev', 'happy-animal-123', async () => {
+      throw new Error('never asked');
+    });
+    await expect(emptyProduction('happy-animal-123', dev.run)).rejects.toThrow(
+      'is a dev deployment, not production; nothing was done',
+    );
+  });
+
+  test('a failed or overtaken emptying says so, and never that production is empty', async () => {
+    const running = production({
+      importing: {
+        code: 1,
+        stdout: '',
+        stderr: 'WARNING: Import is continuing to run on the server.\n',
+      },
+    });
+    const error = (await emptyProduction('happy-animal-123', running.run).catch(
+      (e: unknown) => e,
+    )) as Error;
+    expect(error.message).toContain(
+      'The import is still running on prod deployment happy-animal-123',
+    );
+    const left = production({ after: tables(2) });
+    await expect(emptyProduction('happy-animal-123', left.run)).rejects.toThrow(
+      'the import ended, but prod deployment happy-animal-123 lists 2 table(s): look at its dashboard',
+    );
   });
 });

@@ -1,14 +1,14 @@
 /**
  * The commands (see the README for their order). Each reads files or a deployment and writes a new
- * file, and none overwrites a file that exists; `import-data`, `run-function` and `set-variables` write to
- * a deployment, the one each names and proves (`convexData.ts`, `byHand.ts`).
+ * file, and none overwrites a file that exists; `import-data`, `empty-production`, `run-function` and
+ * `set-variables` write to a deployment, the one each names and proves (`convexData.ts`, `byHand.ts`).
  */
 
 import { writeFile } from 'node:fs/promises';
 import { parseArgs } from 'node:util';
 import { checkNames, functionArgs, readValues, runFunction, setVariables } from './byHand';
 import { runCensus } from './census';
-import { exportDeployment, importDeployment } from './convexData';
+import { emptyProduction, exportDeployment, importDeployment } from './convexData';
 import { inputPath, outputPath } from './paths';
 import { comparePreflight, formatPreflight, readDeployment } from './preflight';
 import { runRefresh } from './refresh';
@@ -45,6 +45,9 @@ const USAGE = `usage: pnpm --filter @skating/deployment-data <command> -- [optio
   import-data --tier <production|dev> --deployment <name> --file <file.zip>
             convex import into the deployment named and proven: onto production a seed, into
             empty tables only; onto dev a refresh's ZIP, replacing the tables it lists.
+  empty-production --tier production --deployment <name>
+            Deletes every table on production, only while it has never been deployed (a cutover
+            abandoned after the seed's import), so the seed can be imported again.
   run-function --tier <production|dev> --deployment <name> --function <module:export>
             [--args <json object>]
             convex run on the deployment named and proven; prints its result.
@@ -270,6 +273,13 @@ export async function main(
       print(
         `imported into ${done.type} deployment ${done.name}: ${done.added ?? 'an unreported number of'} documents added`,
       );
+      return 0;
+    }
+    case 'empty-production': {
+      if (tierOf(values) !== 'production')
+        throw new Stop('empty-production is for production alone');
+      const done = await emptyProduction(need(values, 'deployment'), undefined, print);
+      print(`${done.type} deployment ${done.name} is empty: it lists no tables`);
       return 0;
     }
     case 'run-function': {
