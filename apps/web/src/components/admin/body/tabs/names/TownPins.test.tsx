@@ -6,8 +6,10 @@ import { stubJsdomAnimations } from '../jsdomStubs';
 import { NamesView } from './NamesView';
 import { MASCOMA_NAMES, MASCOMA_NEAR, MASCOMA_PINS } from './namesFixtures';
 import {
+  FOUND_CAPPED_WORDS,
   FULL_WORDS,
   milesWords,
+  NEAR_CAPPED_WORDS,
   type PinsData,
   type PinsProps,
   pinCountWords,
@@ -273,6 +275,40 @@ describe('Names › Location with pins', () => {
       />,
     );
     expect(within(picker).getByText('Couldn’t be read')).toBeTruthy();
+  });
+
+  it('says when a read stopped early, under the towns it found or in place of none to offer', async () => {
+    const { rerender } = render(
+      <NamesView
+        data={MASCOMA_NAMES}
+        pins={props({ pickerOpen: true, near: { ...MASCOMA_NEAR, capped: true } })}
+      />,
+    );
+    const picker = await screen.findByRole('dialog', { name: 'Pin a town' });
+    expect(within(picker).getByText(NEAR_CAPPED_WORDS)).toBeTruthy();
+    expect(within(picker).getAllByRole('button', { name: 'Pin' }).length).toBeGreaterThan(0);
+    // Every match found is already pinned, but more may exist: no *No town to offer*.
+    rerender(
+      <NamesView
+        data={MASCOMA_NAMES}
+        pins={props({
+          pickerOpen: true,
+          search: 'Han',
+          found: { towns: [{ ...MASCOMA_NEAR.towns[0], key: HANOVER.key } as never], capped: true },
+        })}
+      />,
+    );
+    expect(within(picker).getByText(FOUND_CAPPED_WORDS)).toBeTruthy();
+    expect(within(picker).queryByText('No town to offer')).toBeNull();
+    expect(within(picker).queryByText(NEAR_CAPPED_WORDS)).toBeNull();
+    // A read that found them all says nothing more.
+    rerender(
+      <NamesView
+        data={MASCOMA_NAMES}
+        pins={props({ pickerOpen: true, near: { ...MASCOMA_NEAR, capped: false } })}
+      />,
+    );
+    expect(within(picker).queryByText(NEAR_CAPPED_WORDS)).toBeNull();
   });
 
   it('holds the button at eight pins, with why', () => {

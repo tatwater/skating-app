@@ -106,6 +106,10 @@ export function stateNote(state: string, data: PinsData): string | null {
 export const pinCountWords = (n: number, max: number): string => `${n} of ${max} pins`;
 
 export const FULL_WORDS = 'A body holds eight pins at most. Unpin one first.';
+/** Under the near towns when the read stopped before every one (`bodyPins.townsNear`'s `capped`). */
+export const NEAR_CAPPED_WORDS = 'Not every nearby town fits here. Search by name for the rest.';
+/** Under a search's matches when it stopped before every one (`bodyPins.findTowns`' `capped`). */
+export const FOUND_CAPPED_WORDS = 'There may be more matches. Type more of the name to narrow it.';
 
 /** The Towns row: the rule's towns, then each pin with who pinned it and when, and its ×. */
 export function PinnedTowns({
@@ -314,28 +318,46 @@ function TownPicker({
     </Button>
   );
   const typed = pins.search.trim() !== '';
-  const offers = (read: Loadable<{ towns: readonly TownOffer[]; capped: boolean }> | null) =>
-    read === undefined ? (
-      <LoadingLine width="10rem" />
-    ) : read === null ? null : isFailed(read) ? (
-      <CouldntRead />
-    ) : read.towns.filter((t) => !pinned.has(t.key)).length === 0 ? (
-      <span className="px-(--space-3) py-(--space-2) text-assist text-fg3">No town to offer</span>
-    ) : (
-      <ul className="m-0 flex list-none flex-col p-0">
-        {read.towns
-          .filter((t) => !pinned.has(t.key))
-          .map((t) => (
-            <Offer
-              key={t.key}
-              name={t.name}
-              state={t.state}
-              line={`${t.meters === null ? 'A loaded town' : `No shore · ${milesWords(t.meters)}`}${adds(t.state)}`}
-              action={action(t)}
-            />
-          ))}
-      </ul>
+  // A read that stopped early says so under what it found — and in place of *No town to offer*,
+  // which would read as all there is.
+  const offers = (
+    read: Loadable<{ towns: readonly TownOffer[]; capped: boolean }> | null,
+    cappedWords: string,
+  ) => {
+    if (read === undefined) return <LoadingLine width="10rem" />;
+    if (read === null) return null;
+    if (isFailed(read)) return <CouldntRead />;
+    const open = read.towns.filter((t) => !pinned.has(t.key));
+    return (
+      <>
+        {open.length > 0 ? (
+          <ul className="m-0 flex list-none flex-col p-0">
+            {open.map((t) => (
+              <Offer
+                key={t.key}
+                name={t.name}
+                state={t.state}
+                line={`${t.meters === null ? 'A loaded town' : `No shore · ${milesWords(t.meters)}`}${adds(t.state)}`}
+                action={action(t)}
+              />
+            ))}
+          </ul>
+        ) : read.capped ? null : (
+          <span className="px-(--space-3) py-(--space-2) text-assist text-fg3">
+            No town to offer
+          </span>
+        )}
+        {read.capped && (
+          <span
+            data-slot="town-offers-capped"
+            className="px-(--space-3) py-(--space-2) text-assist text-fg3"
+          >
+            {cappedWords}
+          </span>
+        )}
+      </>
     );
+  };
   return (
     <div data-slot="town-picker" className="flex max-h-[28rem] flex-col overflow-y-auto">
       <div className="border-0 border-b border-solid border-line p-(--space-2_5)">
@@ -349,12 +371,12 @@ function TownPicker({
       {typed ? (
         <>
           <Kicker>Matches</Kicker>
-          {offers(pins.found)}
+          {offers(pins.found, FOUND_CAPPED_WORDS)}
         </>
       ) : (
         <>
           <Kicker>Near this body</Kicker>
-          {offers(pins.near)}
+          {offers(pins.near, NEAR_CAPPED_WORDS)}
         </>
       )}
       <Kicker>Already this body’s</Kicker>

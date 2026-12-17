@@ -5,7 +5,7 @@ import { must } from '@/components/kit/storyKit';
 import { InspectorFrame } from '../tabStoryFrame';
 import { NamesView } from './NamesView';
 import { MASCOMA_NAMES, MASCOMA_NEAR, MASCOMA_PINS } from './namesFixtures';
-import type { PinsData, PinsProps } from './TownPins';
+import { NEAR_CAPPED_WORDS, type PinsData, type PinsProps } from './TownPins';
 
 /**
  * Boards *5.4.2 Names | Pin a Town* and *| Pins | States*: the Location block with Mascoma Lake's
@@ -15,9 +15,15 @@ import type { PinsData, PinsProps } from './TownPins';
 
 const NOW = Date.UTC(2026, 10, 12, 12);
 
-type Args = { data: PinsProps['data']; onPin?: PinsProps['onPin']; onUnpin?: PinsProps['onUnpin'] };
+type Args = {
+  data: PinsProps['data'];
+  onPin?: PinsProps['onPin'];
+  onUnpin?: PinsProps['onUnpin'];
+  /** The near read stopped before every town (`bodyPins.townsNear`'s `capped`). */
+  nearCapped?: boolean;
+};
 
-function Pins({ data, onPin, onUnpin }: Args) {
+function Pins({ data, onPin, onUnpin, nearCapped }: Args) {
   const [pickerOpen, setPickerOpen] = useState(false);
   const [search, setSearch] = useState('');
   return (
@@ -26,7 +32,7 @@ function Pins({ data, onPin, onUnpin }: Args) {
         data={MASCOMA_NAMES}
         pins={{
           data,
-          near: MASCOMA_NEAR,
+          near: nearCapped ? { ...MASCOMA_NEAR, capped: true } : MASCOMA_NEAR,
           found:
             search.trim() === ''
               ? null
@@ -90,6 +96,20 @@ export const Picker: Story = {
     await waitFor(() => expect(within(picker).getByText('Matches')).toBeVisible());
     await userEvent.click(within(picker).getByRole('button', { name: 'Pin' }));
     await expect(args.onPin).toHaveBeenCalledWith(expect.objectContaining({ name: 'Norwich' }));
+  },
+};
+
+/** A near read that stopped early says so under the towns it found. */
+export const PickerCapped: Story = {
+  args: { nearCapped: true },
+  play: async ({ canvasElement }) => {
+    await userEvent.click(
+      within(location(canvasElement)).getByRole('button', { name: 'Pin a town' }),
+    );
+    const body = within(canvasElement.ownerDocument.body);
+    const picker = await body.findByRole('dialog', { name: 'Pin a town' });
+    await waitFor(() => expect(within(picker).getByText(NEAR_CAPPED_WORDS)).toBeVisible());
+    await expect(within(picker).getByText('No shore · 0.3 mi from the water')).toBeVisible();
   },
 };
 
