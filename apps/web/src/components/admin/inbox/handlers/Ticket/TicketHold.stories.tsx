@@ -18,6 +18,7 @@ import { forgetTicketDrafts } from './ticketDrafts';
 import {
   HOLD_NOTE,
   SAM_HELD,
+  SAM_HELD_FORMER_ADMIN,
   SAM_HELD_GONE,
   SAM_HELD_MODERATOR,
   SAM_HOLDABLE,
@@ -173,6 +174,18 @@ export const Held: Story = {
       expect(slot(canvasElement, 'ticket-hold-lift')).toHaveTextContent(W.liftHold);
       expect(slot(canvasElement, 'ticket-erase')).toBeNull();
     });
+  },
+};
+
+/** Kept by an admin no longer here: the byline says "a former staffer", never a blank. */
+export const HeldByFormerAdmin: Story = {
+  render: () => <Frame item={SAM_HELD_FORMER_ADMIN} />,
+  play: async ({ canvasElement }) => {
+    await waitFor(() =>
+      expect(must(slot(canvasElement, 'ticket-hold-by'))).toHaveTextContent(
+        /^Kept by a former staffer · /,
+      ),
+    );
   },
 };
 

@@ -966,6 +966,11 @@ export const SAM_HELD = {
     liftHold: null,
   },
 } as TicketItem;
+/** Kept by an admin no longer here: the byline names nobody. */
+export const SAM_HELD_FORMER_ADMIN = {
+  ...SAM_HELD,
+  ticket: { ...SAM_HELD.ticket, legalHold: { ...SAM_HOLD, placedBy: null } },
+} as TicketItem;
 /** Kept past its account: a closed record — no reply, and the lift erases it. */
 export const SAM_HELD_GONE = {
   ...SAM_EMAILED,

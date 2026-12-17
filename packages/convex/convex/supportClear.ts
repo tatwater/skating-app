@@ -295,9 +295,9 @@ export const strays = internalMutation({
 
 /**
  * **The cron, and each July continuation** (core's `RETENTION_COUNTS`: `erased`, `held`,
- * `legalHolds`, `finished`, `holdRecords`, `passes`). The tick closes a stray pass the last run still owed that died
- * (`settleCutOffPass`), schedules {@link strays} when a stopped erase is waiting, and runs its July
- * pass inline whatever the strays do. The tick reports its own pass, keeping the stray pass it owes;
+ * `legalHolds`, `finished`, `holdRecords`, `passes`). The tick closes a stray pass the last run still
+ * owed that died (`settleCutOffPass`), schedules {@link strays} when a stopped erase is waiting, and
+ * runs its July pass inline whatever the strays do. The tick reports its own pass, keeping the stray pass it owes;
  * a continuation adds its pass to the tick's run. While a July pass leaves work, the next is
  * scheduled with the same clock.
  */

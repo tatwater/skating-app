@@ -79,7 +79,7 @@ export function TicketHold({
           <span className="text-body font-medium text-fg1">{W.holdTitle}</span>
           {hold.placedAt !== null && (
             <span data-slot="ticket-hold-by" className="text-assist leading-list text-fg3">
-              {W.holdBy(by ?? '', dayTime(hold.placedAt, timeZone))}
+              {W.holdBy(by, dayTime(hold.placedAt, timeZone))}
             </span>
           )}
           {gone && (

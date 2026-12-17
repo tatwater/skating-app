@@ -57,6 +57,7 @@ const PREFS = {
   nearbyReportDigest: false,
   greatReportNearby: false,
   moderatorDecision: false,
+  supportEmailReceived: false,
 };
 
 const HELD = {
@@ -435,6 +436,18 @@ describe('an admin’s Erase never takes a conversation kept for a legal reason'
     const rows = await w.t.run((ctx) => ctx.db.query('supportInbound').collect());
     expect(rows.map((r) => r.ticketId)).toEqual(held);
     expect((await w.tickets()).every((r) => r.erasingAt === undefined)).toBe(true);
+  });
+
+  test('an unconfirmed sender’s only other conversations held: the confirm doesn’t say the address has others to erase', async () => {
+    const w = await world();
+    await w.hold(await w.emailed());
+    await w.hold(await w.emailed(), 'accountGone');
+    const pressed = await w.emailed({ emailAuth: 'fail' });
+    const scope = () => w.admin.as.query(api.supportErase.scope, { ticketId: pressed });
+    expect(await scope()).toMatchObject({ others: null, othersNotOffered: false });
+    // One that could be erased, behind the held ones in the address's order: now it says so.
+    await w.emailed();
+    expect(await scope()).toMatchObject({ others: null, othersNotOffered: true });
   });
 
   test('more than fifty held: the confirm says “50+”', async () => {

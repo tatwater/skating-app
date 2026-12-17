@@ -210,8 +210,11 @@ export const TICKET_WORDS = {
   // ── A legal hold (an admin's) ──────────────────────────────────────────────────────────────
   /** Drafts for the founder's pass. The panel, where the Erase lever sits. */
   holdTitle: 'Kept for a legal reason',
-  /** Coined: the panel's byline — "Kept by Sam Lee · 16 Dec 09:12". */
-  holdBy: (name: string, at: string) => `Kept by ${name} · ${at}`,
+  /**
+   * Coined: the panel's byline — "Kept by Sam Lee · 16 Dec 09:12"; a placer no longer here, as
+   * Machinery's list says it, "a former staffer".
+   */
+  holdBy: (name: string | null, at: string) => `Kept by ${name ?? 'a former staffer'} · ${at}`,
   holdWhy: 'Why it’s kept',
   holdAccountGone:
     'The account this came from has been deleted. We’re keeping this conversation only because of the hold.',
