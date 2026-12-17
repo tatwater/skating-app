@@ -69,6 +69,7 @@ import {
   mergeLoadOf,
 } from './lib/mergeLoad';
 import { OPEN_FLAG_STATUSES } from './lib/openFlags';
+import { readInWaves } from './lib/readBudget';
 import { readerZone, readerZoneArg } from './lib/readerZone';
 import { QUEUE_CAP } from './lib/requestDecisions';
 import { type UndoState, undoStates } from './lib/undo';
@@ -664,11 +665,13 @@ export const historyActors = query({
         after = link.actor;
       }
     }
+    // Each person once, bounded in bytes: a person past the read limit is left out (`capped`).
+    const ids = [...found].filter((id): id is Id<'profiles'> => id !== MACHINE_ACTOR);
+    const read = await readInWaves(ctx, ids, (id) => personOf(ctx, id));
     const people: { userId: Id<'profiles'>; username: string; displayName: string }[] = [];
-    for (const id of found) {
-      if (id === MACHINE_ACTOR) continue;
-      const person = await personOf(ctx, id as Id<'profiles'>);
-      if (person !== null) people.push(person);
+    for (const person of read) {
+      if (person === undefined) capped = true;
+      else if (person !== null) people.push(person);
     }
     people.sort((a, b) => a.displayName.localeCompare(b.displayName));
     return { people, machine: found.has(MACHINE_ACTOR), capped };

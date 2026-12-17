@@ -38,6 +38,7 @@ const NOTIF_PREFS = {
   nearbyReportDigest: false,
   greatReportNearby: false,
   moderatorDecision: false,
+  supportEmailReceived: false,
 };
 
 function rect(x0: number, y0: number, x1: number, y1: number): Polygon {
@@ -353,5 +354,68 @@ describe('finding a town', () => {
     });
     expect(found.towns).toHaveLength(10);
     expect(found.capped).toBe(true);
+  });
+});
+
+describe('bounded in bytes', () => {
+  const HEAVY = 'x'.repeat(900_000);
+
+  test('who pinned reads its rows to a weight, and a pin past them reads as unknown', async () => {
+    const { t, id } = await seeded();
+    const sarah = await person(t, 'admin', 'Sarah Lin');
+    await sarah.as.mutation(api.waterBodies.setModeratorTowns, {
+      waterBodyId: id,
+      townKeys: [NORTH_EAST],
+      expected: [],
+    });
+    // Eighteen later pin writes that weigh near a document each (an old row's uncapped reason):
+    // read whole, they'd pass the 16 MiB a query may read.
+    for (let i = 1; i <= 18; i++) {
+      await t.run((ctx) =>
+        ctx.db.insert('moderationActions', {
+          action: 'set_moderator_towns',
+          targetType: 'waterbody',
+          targetId: id,
+          actorId: sarah.id,
+          reason: HEAVY,
+          metadata: {
+            moderatorTownKeys: [NORTH_EAST],
+            prev: { moderatorTownKeys: [NORTH_EAST] },
+          },
+          createdAt: NOW + i * 60_000,
+        }),
+      );
+    }
+    const read = await sarah.as.query(api.bodyPins.pins, { waterBodyId: id });
+    expect(read.pins.map((p) => p.key)).toEqual([NORTH_EAST]);
+    expect(read.pins[0]?.pinnedAt).toBeNull();
+    expect(read.pins[0]?.pinnedBy).toBeNull();
+  });
+
+  test('a town search stops before a range its rows could carry past the read limit', async () => {
+    const { t } = await seeded();
+    const admin = await person(t);
+    // Town rows carry their boundaries, uncapped: eleven near a document each in two states.
+    for (const [state, prefix] of [
+      ['NY', '36'],
+      ['VT', '50'],
+    ] as const) {
+      for (let i = 0; i < 11; i++) {
+        await town(
+          t,
+          `Heavy ${i}`,
+          state,
+          `tiger/${prefix}027777${String(i).padStart(2, '0')}`,
+          rect(0, 0, 1, 1),
+          { outline: false, fullName: HEAVY },
+        );
+      }
+    }
+    const found = await admin.as.query(api.bodyPins.findTowns, {
+      search: 'Heavy',
+      states: ['NY', 'VT'],
+    });
+    expect(found.capped).toBe(true);
+    expect(found.towns).toHaveLength(10);
   });
 });

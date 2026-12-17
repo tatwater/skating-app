@@ -82,6 +82,7 @@ import {
   photoVisible,
   resolvePhotoUrls,
 } from './lib/photoAccess';
+import { DOC_MAX, readInWaves } from './lib/readBudget';
 import { activateOnEvidence } from './lib/standing';
 import { latLng, literals } from './lib/validators';
 import { resolveSubAreaForPutIn } from './subAreas';
@@ -1837,6 +1838,8 @@ export async function restorePutInWalks(
 
 /** Put-ins and alerts a lot card lists at most. */
 const LOT_CARD_ROWS = 50;
+/** The bytes the card's put-ins may weigh at most, as they really weigh. */
+const LOT_CARD_BYTES = 2 * DOC_MAX;
 
 /**
  * **One lot, as the Access tab's lot card reads it** (B01, boards *5.4.4 Access | Edit a Lot* and
@@ -1844,7 +1847,8 @@ const LOT_CARD_ROWS = 50;
  * asserted, each by its library name), the put-ins that walk from it, and the live alerts on it with
  * their authors — and `expected`, the state an edit or a removal is built on. `null` for a lot that
  * no longer exists. Bounded: the links to `MAX_LOT_LAKES`, the put-ins and alerts to
- * {@link LOT_CARD_ROWS} (`putInsCapped` past it).
+ * {@link LOT_CARD_ROWS} (`putInsCapped` past it), the put-ins in bytes to {@link LOT_CARD_BYTES}, and
+ * the bodies' names and the people in bytes ({@link readInWaves}).
  */
 export const lotCard = query({
   args: { parkingAreaId: v.id('parkingAreas') },
@@ -1852,76 +1856,8 @@ export const lotCard = query({
     const viewer = await requireCapability(ctx, 'body.read');
     const lot = await ctx.db.get(parkingAreaId);
     if (lot === null) return null;
-    const people = new Map<string, Promise<LotPerson>>();
-    const personOf = (id: Id<'profiles'>) => {
-      let found = people.get(id);
-      if (found === undefined) {
-        found = ctx.db
-          .get(id)
-          .then((p) =>
-            p ? { userId: p._id, username: p.username, displayName: p.displayName } : null,
-          );
-        people.set(id, found);
-      }
-      return found;
-    };
-    const nameOf = async (waterBodyId: Id<'waterBodies'>) =>
-      (
-        await ctx.db
-          .query('bodyLibraryRows')
-          .withIndex('by_body', (q) => q.eq('waterBodyId', waterBodyId).eq('scope', '*'))
-          .first()
-      )?.name ?? null;
-    // As the edit reads them (`MAX_ACCESS_ROWS_PER_BODY`), so `expected` is the state it compares.
-    const links = await ctx.db
-      .query('parkingAreaBodies')
-      .withIndex('by_parking_area', (q) => q.eq('parkingAreaId', lot._id))
-      .take(MAX_ACCESS_ROWS_PER_BODY);
-    const bodies = await Promise.all(
-      links.map(async (l) => ({
-        id: l.waterBodyId,
-        name: await nameOf(l.waterBodyId),
-        inferred: l.inferred,
-      })),
-    );
-    const putInRows = await ctx.db
-      .query('putIns')
-      .withIndex('by_parking_area', (q) => q.eq('parkingAreaId', lot._id))
-      .take(LOT_CARD_ROWS + 1);
-    const putIns = await Promise.all(
-      putInRows.slice(0, LOT_CARD_ROWS).map(async (p) => ({
-        id: p._id,
-        name: p.name ?? null,
-        waterBodyId: p.waterBodyId,
-        bodyName: bodies.find((b) => b.id === p.waterBodyId)?.name ?? (await nameOf(p.waterBodyId)),
-        walkMeters: p.approachMeters === undefined ? null : Math.round(p.approachMeters),
-        atLeast: p.approachRouted === false,
-      })),
-    );
-    const now = Date.now();
-    const live: Doc<'accessAlerts'>[] = [];
-    for (const status of ['official', 'active'] as const) {
-      const rows = await ctx.db
-        .query('accessAlerts')
-        .withIndex('by_parking_area_status_kind_expires_at', (q) =>
-          q.eq('parkingAreaId', lot._id).eq('status', status),
-        )
-        .order('desc')
-        .take(LOT_CARD_ROWS);
-      live.push(...rows.filter((a) => status === 'official' || (a.expiresAt ?? 0) > now));
-    }
-    const alerts = await Promise.all(
-      live.slice(0, LOT_CARD_ROWS).map(async (a) => ({
-        id: a._id,
-        reason: a.reason,
-        note: a.note ?? null,
-        createdAt: a.createdAt,
-        official: a.status === 'official',
-        author: await personOf(a.createdByUserId),
-      })),
-    );
     // Who last set the lot's fields: its newest edit by a person — History's to say (`audit.read`),
-    // as who pinned a body is.
+    // as who pinned a body is. Read first with the lot's newest row: one audit row each.
     const edit = hasCapability(viewer, 'audit.read')
       ? await ctx.db
           .query('moderationActions')
@@ -1934,6 +1870,84 @@ export const lotCard = query({
           .order('desc')
           .first()
       : null;
+    const newest = await newestLotRow(ctx, lot._id);
+    // As the edit reads them (`MAX_ACCESS_ROWS_PER_BODY`), so `expected` is the state it compares.
+    const links = await ctx.db
+      .query('parkingAreaBodies')
+      .withIndex('by_parking_area', (q) => q.eq('parkingAreaId', lot._id))
+      .take(MAX_ACCESS_ROWS_PER_BODY);
+    // A put-in's name and catalog id are uncapped: its rows read as they really weigh, to
+    // {@link LOT_CARD_BYTES} (one page), and `putInsCapped` past it as past the count.
+    const putInPage = await ctx.db
+      .query('putIns')
+      .withIndex('by_parking_area', (q) => q.eq('parkingAreaId', lot._id))
+      .paginate({ cursor: null, numItems: LOT_CARD_ROWS + 1, maximumBytesRead: LOT_CARD_BYTES });
+    const putInRows = putInPage.page;
+    const now = Date.now();
+    const live: Doc<'accessAlerts'>[] = [];
+    for (const status of ['official', 'active'] as const) {
+      const rows = await ctx.db
+        .query('accessAlerts')
+        .withIndex('by_parking_area_status_kind_expires_at', (q) =>
+          q.eq('parkingAreaId', lot._id).eq('status', status),
+        )
+        .order('desc')
+        .take(LOT_CARD_ROWS);
+      live.push(...rows.filter((a) => status === 'official' || (a.expiresAt ?? 0) > now));
+    }
+    const shownAlerts = live.slice(0, LOT_CARD_ROWS);
+    // Each body's library name and each person once, bounded in bytes (a library row's name and a
+    // profile are uncapped): one past the read limit reads as not on record.
+    const bodyIds = [
+      ...new Set([
+        ...links.map((l) => l.waterBodyId),
+        ...putInRows.slice(0, LOT_CARD_ROWS).map((p) => p.waterBodyId),
+      ]),
+    ];
+    const names = await readInWaves(
+      ctx,
+      bodyIds,
+      async (waterBodyId) =>
+        (
+          await ctx.db
+            .query('bodyLibraryRows')
+            .withIndex('by_body', (q) => q.eq('waterBodyId', waterBodyId).eq('scope', '*'))
+            .first()
+        )?.name ?? null,
+    );
+    const nameOf = new Map(bodyIds.map((id, i) => [id, names[i] ?? null]));
+    const personIds = [
+      ...new Set([
+        ...shownAlerts.map((a) => a.createdByUserId),
+        ...(edit?.actorId === undefined ? [] : [edit.actorId]),
+      ]),
+    ];
+    const persons = await readInWaves(ctx, personIds, async (id): Promise<LotPerson> => {
+      const p = await ctx.db.get(id);
+      return p ? { userId: p._id, username: p.username, displayName: p.displayName } : null;
+    });
+    const personOf = new Map(personIds.map((id, i) => [id as string, persons[i] ?? null]));
+    const bodies = links.map((l) => ({
+      id: l.waterBodyId,
+      name: nameOf.get(l.waterBodyId) ?? null,
+      inferred: l.inferred,
+    }));
+    const putIns = putInRows.slice(0, LOT_CARD_ROWS).map((p) => ({
+      id: p._id,
+      name: p.name ?? null,
+      waterBodyId: p.waterBodyId,
+      bodyName: nameOf.get(p.waterBodyId) ?? null,
+      walkMeters: p.approachMeters === undefined ? null : Math.round(p.approachMeters),
+      atLeast: p.approachRouted === false,
+    }));
+    const alerts = shownAlerts.map((a) => ({
+      id: a._id,
+      reason: a.reason,
+      note: a.note ?? null,
+      createdAt: a.createdAt,
+      official: a.status === 'official',
+      author: personOf.get(a.createdByUserId) ?? null,
+    }));
     return {
       id: lot._id,
       name: lot.name ?? null,
@@ -1946,14 +1960,14 @@ export const lotCard = query({
       edited:
         edit?.actorId === undefined
           ? null
-          : { at: edit.createdAt, by: await personOf(edit.actorId) },
+          : { at: edit.createdAt, by: personOf.get(edit.actorId) ?? null },
       bodies,
       putIns,
-      putInsCapped: putInRows.length > LOT_CARD_ROWS,
+      putInsCapped: putInRows.length > LOT_CARD_ROWS || !putInPage.isDone,
       alerts,
       expected: {
         ...lotStateOf(lot, links),
-        asOf: (await newestLotRow(ctx, lot._id))?.createdAt ?? null,
+        asOf: newest?.createdAt ?? null,
       },
     };
   },

@@ -30,6 +30,7 @@ import { hasCapability, requireCapability } from './lib/auth';
 import { resolveSurvivor } from './lib/bodies';
 import { geoFactsOf, pinnedFactsFor, placesOf, townRowsOf } from './lib/bodyGeo';
 import { simplifiedRing } from './lib/outline';
+import { bytesAfford, DOC_MAX, readInWaves } from './lib/readBudget';
 import { ruleStatesOf } from './waterBodies';
 
 /** How far from the water a town may lie and still be offered as near (about five miles). */
@@ -42,6 +43,11 @@ export const NEAR_OUTLINES = 120;
 const BODY_RING_POINTS = 96;
 /** A pin's own rows read to say who pinned it and when (newest first). */
 const PIN_ROWS = 40;
+/**
+ * And the bytes they may weigh at most, as they really weigh (an audit row's worst is a document's):
+ * a page of pin writes stops there, and a pin it didn't reach reads as unknown.
+ */
+const PIN_BYTES = 2 * DOC_MAX;
 /** States a search reaches at most, and towns it returns at most. */
 export const FIND_STATES = 4;
 export const FIND_TOWNS = 10;
@@ -78,19 +84,20 @@ export const pins = query({
     const facts = await pinnedFactsFor(ctx, keys);
     const byKey = new Map(facts.pinnedTowns.map((p) => [p.key, p]));
     const added = hasCapability(viewer, 'audit.read') ? await whoPinned(ctx, body._id, keys) : null;
-    const people = new Map<string, Promise<PersonView>>();
-    const personOf = (id: Id<'profiles'>) => {
-      let found = people.get(id);
-      if (found === undefined) {
-        found = ctx.db
-          .get(id)
-          .then((p) =>
-            p ? { userId: p._id, username: p.username, displayName: p.displayName } : null,
-          );
-        people.set(id, found);
-      }
-      return found;
-    };
+    // Who pinned them, each person once, bounded in bytes (a person past the read limit: unknown).
+    const ids = [
+      ...new Set(
+        keys.flatMap((key) => {
+          const actorId = added?.get(key)?.actorId;
+          return actorId === undefined ? [] : [actorId];
+        }),
+      ),
+    ];
+    const read = await readInWaves(ctx, ids, async (id) => {
+      const p = await ctx.db.get(id);
+      return p ? { userId: p._id, username: p.username, displayName: p.displayName } : null;
+    });
+    const people = new Map<string, PersonView>(ids.map((id, i) => [id, read[i] ?? null]));
     const out = [];
     for (const key of keys) {
       const town = byKey.get(key);
@@ -103,7 +110,7 @@ export const pins = query({
         /** A "not defined" water unit an undo put back: never listed as a town (`bodyGeo`). */
         openWater: isUndefinedSubdivision(key),
         pinnedAt: row?.at ?? null,
-        pinnedBy: row?.actorId === undefined || row === null ? null : await personOf(row.actorId),
+        pinnedBy: row?.actorId === undefined ? null : (people.get(row.actorId) ?? null),
       });
     }
     return {
@@ -118,15 +125,16 @@ export const pins = query({
 });
 
 /**
- * Each pinned key's newest adding row among the body's {@link PIN_ROWS} newest pin writes: the row
- * whose list holds it and whose previous list didn't. A key added before them reads as unknown.
+ * Each pinned key's newest adding row among the body's {@link PIN_ROWS} newest pin writes, read to
+ * {@link PIN_BYTES} as they really weigh (one page): the row whose list holds it and whose previous
+ * list didn't. A key added before them reads as unknown.
  */
 async function whoPinned(
   ctx: QueryCtx,
   waterBodyId: Id<'waterBodies'>,
   keys: readonly string[],
 ): Promise<Map<string, { at: number; actorId: Id<'profiles'> | undefined }>> {
-  const rows = await ctx.db
+  const { page: rows } = await ctx.db
     .query('moderationActions')
     .withIndex('by_target_action', (q) =>
       q
@@ -135,7 +143,7 @@ async function whoPinned(
         .eq('action', 'set_moderator_towns'),
     )
     .order('desc')
-    .take(PIN_ROWS);
+    .paginate({ cursor: null, numItems: PIN_ROWS, maximumBytesRead: PIN_BYTES });
   const found = new Map<string, { at: number; actorId: Id<'profiles'> | undefined }>();
   for (const row of rows) {
     const m = row.metadata as
@@ -237,12 +245,17 @@ export const townsNear = query({
       if (meters <= NEAR_TOWN_METERS) measured.push({ id: outline.adminAreaId, meters });
     }
     measured.sort((a, b) => a.meters - b.meters);
+    // A town row carries its boundary (no writer caps its size): read bounded in bytes, the nearest
+    // first, and a town past the read limit left out (`capped`).
+    const nearest = measured.slice(0, NEAR_TOWNS);
+    const rows = await readInWaves(ctx, nearest, ({ id }) => ctx.db.get(id));
     const towns: TownToPin[] = [];
-    for (const { id, meters } of measured.slice(0, NEAR_TOWNS)) {
-      const town = await ctx.db.get(id);
-      const offer = town === null ? null : offerOf(town, Math.round(meters));
+    nearest.forEach(({ meters }, i) => {
+      const town = rows[i];
+      if (town === undefined) capped = true;
+      const offer = town == null ? null : offerOf(town, Math.round(meters));
       if (offer !== null) towns.push(offer);
-    }
+    });
     return { towns, capped };
   },
 });
@@ -297,8 +310,14 @@ export const findTowns = query({
     const towns: TownToPin[] = [];
     const seen = new Set<string>();
     let capped = false;
-    for (const state of codes) {
+    ranges: for (const state of codes) {
       for (const prefix of prefixes) {
+        // A town row carries its boundary, no writer capping its size: a range starts only while
+        // every row it may read fits the transaction's read limit at its worst (`capped` past it).
+        if (!(await bytesAfford(ctx, (FIND_TOWNS + 1) * DOC_MAX))) {
+          capped = true;
+          break ranges;
+        }
         const rows = await ctx.db
           .query('adminAreas')
           .withIndex('by_level_state_name', (q) =>

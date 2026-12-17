@@ -31619,9 +31619,33 @@ and re-ran at 100, then 45 and 30 (4.5 MB and 3.0 MB). Without the guard that pa
     hold: it read 1,400 documents (2.5 MB) and wrote 457 (1.1 MB).
 - **A lot removal's undo stays refused whole** while a put-in crosses the hike-in line, as built.
 
-**Merge order.** This branch is stacked on the Machinery pages, which sit on the People record
-links (`b01/people-record-links`). Those links gave the person route its own search
-(`validatePersonSearch`, keeping `record`) and `personPath`. On the restack, History's `h*` params
+**Bytes, not just rows (on the rebase onto main, 2026-12-16).** The Machinery review's lesson —
+a cap on rows is not a cap on bytes — read against this branch's own reads. History's pages
+already read their audit rows against the transaction's bytes (the *What* lookups) or a weighed
+budget (a person's History), `auditLinks:backfillActors` stops and halves on the bytes left, and a
+link row is a few fixed fields. Four reads took rows that can weigh up to a document by count
+alone, and now read by weight:
+- *Who pinned* (`bodyPins.pins`): the pin writes as one page to 2 MiB as they weigh (an old row's
+  reason predates the cap); a pin past them reads as unknown.
+- *Find a town* (`bodyPins.findTowns`): a town row carries its boundary, which no writer caps; a
+  state's range starts only while eleven at their worst still fit, and says capped past it.
+- *Who* (`bodyConsole.historyActors`), the lot card's people and bodies' names, and *towns near the
+  water*'s eight towns: one row an item, read in waves each only as wide as the bytes left afford
+  at a document's weight (`lib/readBudget`'s `readInWaves`); an item past them is left out
+  (`capped`) or reads as not on record.
+- The lot card's put-ins (a put-in's name and catalog id are uncapped): one page to 2 MiB as they
+  weigh, `putInsCapped` past it.
+
+Each has a test with rows near a document's weight that passed the read limit before. The import's
+scan of removed lots (501 `parkingAreas` rows) stays a count: both lot writers cap the name and the
+catalog id (B01-3h), so a lot row is small. A lot edit or removal still reads its put-ins by count
+(at most 101): a put-in's walk is capped and its name is an OSM name, and a read past the limit
+would refuse the write whole.
+
+**Merge order.** This branch was stacked on the Machinery pages, which sat on the People record
+links (`b01/people-record-links`); all three merged first (#265–#267), and it rebased onto main,
+its one conflict the decisions log's order (D456, D457, D458). Those links gave the person route
+its own search (`validatePersonSearch`, keeping `record`) and `personPath`. On the restack, History's `h*` params
 moved there from the People list's search: one entry each in `OWN_PARAMS`
 (`people/record/recordFollow.ts`), whose checks now see the whole search, since a range holds only
 with both its days. So `personPath` carries them on a followed link's way back, and Back lands on the

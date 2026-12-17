@@ -39,6 +39,7 @@ const NOTIF_PREFS = {
   nearbyReportDigest: false,
   greatReportNearby: false,
   moderatorDecision: false,
+  supportEmailReceived: false,
 };
 
 let seq = 0;
@@ -346,6 +347,25 @@ describe('a body’s History, filtered', () => {
     const past = await viewer.as.query(api.bodyConsole.historyActors, { waterBodyId: id });
     expect(past.people).toHaveLength(24);
     expect(past.capped).toBe(true);
+  });
+
+  test('Who reads its people within the transaction’s bytes, and says capped past them', async () => {
+    const t = harness();
+    const viewer = await person(t, 'Viewer');
+    const id = await lake(t);
+    // Twenty staffers whose names weigh near a document each: read whole, past the read limit.
+    const heavy = [];
+    for (let i = 0; i < 20; i++) heavy.push(await person(t, `${i} ${'x'.repeat(900_000)}`));
+    await log(
+      t,
+      'waterbody',
+      id,
+      heavy.map((s, i) => ({ action: 'set_water_body_name', at: NOW - i * MIN, actorId: s.id })),
+    );
+    const who = await viewer.as.query(api.bodyConsole.historyActors, { waterBodyId: id });
+    expect(who.capped).toBe(true);
+    expect(who.people.length).toBeGreaterThan(0);
+    expect(who.people.length).toBeLessThan(20);
   });
 
   test('a kind read from its rows reads a bounded number a page, and Older goes on from there', async () => {

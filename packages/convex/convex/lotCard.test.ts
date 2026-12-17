@@ -28,6 +28,7 @@ const NOTIF_PREFS = {
   nearbyReportDigest: false,
   greatReportNearby: false,
   moderatorDecision: false,
+  supportEmailReceived: false,
 };
 
 async function person(t: T, subject: string, role: 'member' | 'moderator' = 'moderator') {
@@ -387,6 +388,69 @@ describe('the lot card', () => {
       state: 'unavailable',
       why: 'This lot serves more bodies than undo can check. Edit it by hand.',
     });
+  });
+
+  test('reads within the transaction’s bytes however much its put-ins and people weigh', async () => {
+    const { t, mod, a, lotId } = await seeded();
+    const HEAVY = 'x'.repeat(900_000);
+    // Put-ins whose OSM names weigh near a document each, and alerts by people who do too: read
+    // whole, they'd pass the 16 MiB a query may read.
+    for (let i = 0; i < 6; i++) {
+      await t.run((ctx) =>
+        ctx.db.insert('putIns', {
+          waterBodyId: a,
+          coord: { lat: 44.0102, lng: -72 },
+          name: HEAVY,
+          source: 'osm',
+          status: 'visible',
+          parkingAreaId: lotId,
+          createdAt: Date.now(),
+        }),
+      );
+    }
+    for (let i = 0; i < 16; i++) {
+      const author = await t.run((ctx) =>
+        ctx.db.insert('profiles', {
+          clerkUserId: `heavy-${i}`,
+          displayName: HEAVY,
+          username: `heavy-${i}`,
+          driveTimePrefMinutes: 60,
+          profileVisibility: 'public' as const,
+          notificationPrefs: NOTIF_PREFS,
+          dateOfBirth: Date.UTC(1990, 0, 1),
+          reputationPoints: 0,
+          role: 'member' as const,
+          status: 'active' as const,
+          createdAt: Date.now(),
+        }),
+      );
+      await t.run((ctx) =>
+        ctx.db.insert('accessAlerts', {
+          targetType: 'parking_area' as const,
+          parkingAreaId: lotId,
+          waterBodyId: a,
+          reason: 'not_plowed' as const,
+          kind: 'blocker' as const,
+          createdByUserId: author,
+          createdAt: Date.now(),
+          expiresAt: Date.now() + 86_400_000,
+          season: 2026,
+          status: 'active' as const,
+          confirmCount: 0,
+          denyCount: 0,
+        }),
+      );
+    }
+    const card = await mod.as.query(api.accessPoints.lotCard, { parkingAreaId: lotId });
+    // The put-ins stop at their bytes and say so; the light ones first in the index came in whole.
+    expect(card?.putInsCapped).toBe(true);
+    expect(card?.putIns.length).toBeLessThan(8);
+    expect(card?.putIns[0]?.name).toBe('Town Beach');
+    // Every alert is listed; the authors past the read limit read as not on record.
+    expect(card?.alerts).toHaveLength(17);
+    const named = card?.alerts.filter((x) => x.author !== null).length ?? 0;
+    expect(named).toBeGreaterThan(0);
+    expect(named).toBeLessThan(17);
   });
 
   test('two lot states compare by value, amenities and bodies in any order', () => {
