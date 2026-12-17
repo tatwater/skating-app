@@ -122,6 +122,7 @@ export * from './latestFeed';
 export * from './ledger';
 export * from './ledgerMoney';
 export * from './legal/hashLedger';
+export * from './legal/markdown';
 export * from './legal/privacyNotice';
 export * from './legal/terms';
 export * from './libraryGrid';
