@@ -29,14 +29,32 @@ const h = vi.hoisted(() => ({
   capture: vi.fn(),
   openWebDoor: vi.fn(),
   postSheetOnWeb: vi.fn(),
+  /** What Convex says about the sign-in: settable, so a token landing late re-renders. */
+  auth: { isAuthenticated: true, isLoading: false },
+  heard: new Set<() => void>(),
 }));
+function convexAuthIs(isAuthenticated: boolean) {
+  h.auth = { isAuthenticated, isLoading: !isAuthenticated };
+  for (const tell of h.heard) tell();
+}
 
 vi.mock('@/lib/analytics', () => ({ useAnalytics: () => ({ capture: h.capture }) }));
-vi.mock('convex/react', () => ({
-  useConvex: () => ({}),
-  useConvexAuth: () => ({ isAuthenticated: true, isLoading: false }),
-  useQuery: () => ({ showPutInDefault: true }),
-}));
+vi.mock('convex/react', async () => {
+  const { useSyncExternalStore } = await import('react');
+  return {
+    useConvex: () => ({}),
+    useConvexAuth: () =>
+      useSyncExternalStore(
+        (tell) => {
+          h.heard.add(tell);
+          return () => h.heard.delete(tell);
+        },
+        () => h.auth,
+      ),
+    useQuery: (_ref: unknown, args: unknown) =>
+      args === 'skip' ? undefined : { showPutInDefault: true },
+  };
+});
 vi.mock('@/lib/sheetDoors', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/sheetDoors')>()),
   openWebDoor: (...args: unknown[]) => h.openWebDoor(...args),
@@ -116,6 +134,7 @@ function freshSheet(waterBodyId?: string): PostSheet {
 
 let live: Set<string>;
 beforeEach(() => {
+  h.auth = { isAuthenticated: true, isLoading: false };
   window.localStorage.clear();
   live = stubObjectUrls();
   installFakeStore();
@@ -192,6 +211,24 @@ describe('opening', () => {
     );
     await screen.findByTestId('sheet');
     expect(opened()).toEqual([]);
+  });
+
+  it('a cold edit link waits for the sign-in token: never "not yours", never a blank sheet', async () => {
+    // Before the token lands, `reports.get` answers a signed-out caller with nothing (B07-2); the
+    // door is not opened until Convex says the caller is signed in.
+    convexAuthIs(false);
+    h.openWebDoor.mockImplementation(async (_c, params: { edit?: string }) => ({
+      ...freshSheet('b1'),
+      mode: { kind: 'edit', reportId: params.edit },
+    }));
+    renderAt('/?post=r1');
+    await screen.findByText('Explore');
+    expect(h.openWebDoor).not.toHaveBeenCalled();
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.queryByTestId('sheet')).toBeNull();
+    act(() => convexAuthIs(true));
+    await waitFor(() => expect(screen.getByTestId('sheet')).toHaveAttribute('data-mode', 'edit'));
+    expect(h.openWebDoor).toHaveBeenCalledOnce();
   });
 
   it('says so when the edit door names a report that is not the viewer’s', async () => {
