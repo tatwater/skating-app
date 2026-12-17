@@ -15,6 +15,7 @@ import {
 } from '@/components/kit/table';
 import { cn } from '@/lib/utils';
 import type { FamilyStatView } from '../family/familyModel';
+import * as F from '../family/familyWords';
 import { CopyIdButton, ParkedTable, ReadFailedSection } from '../family/ParkedTable';
 import type {
   FlowStepView,
@@ -70,7 +71,7 @@ export function PrivacyHead({
   );
 }
 
-/** *By kind*: each erasable kind's waiting, due and next due; a kind with none is dim. */
+/** *By kind*: each erasable kind's waiting, due, held back and next due; a kind with none is dim. */
 export function ByKindSection({ rows }: { rows: readonly KindRowView[] }) {
   return (
     <Section data-slot="privacy-by-kind" title={P.BY_KIND}>
@@ -80,6 +81,7 @@ export function ByKindSection({ rows }: { rows: readonly KindRowView[] }) {
             <TableHead>{P.KIND}</TableHead>
             <TableHead align="end">{P.WAITING}</TableHead>
             <TableHead align="end">{P.DUE_NOW}</TableHead>
+            <TableHead align="end">{P.HELD}</TableHead>
             <TableHead className={WIDE_ONLY}>{P.NEXT_DUE}</TableHead>
           </TableRow>
         </TableHeader>
@@ -94,6 +96,13 @@ export function ByKindSection({ rows }: { rows: readonly KindRowView[] }) {
               </TableCell>
               <TableCell align="end" mono className={cn(r.due === '0' && 'text-fg3')}>
                 {r.due}
+              </TableCell>
+              <TableCell
+                align="end"
+                mono
+                className={cn((r.held === '0' || r.held === F.UNKNOWN) && 'text-fg3')}
+              >
+                {r.held}
               </TableCell>
               <TableCell mono className={cn('whitespace-nowrap', WIDE_ONLY)}>
                 {r.nextDue}

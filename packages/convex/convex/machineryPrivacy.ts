@@ -11,11 +11,13 @@
  * - **`settlements({ now })`** — the photo settlements owed: each uploader's place in the queue (its
  *   step, the photos it is working through, its tries, since when), parked or not, capped.
  *
- * **What it doesn't count: held back.** An item a decision or an open flag holds has its clock
- * cleared (`lib/eraseClock`), and nothing indexes "withdrawn and held" across the corpus: the
- * withdrawals mirror (`contentWithdrawals`) knows only a standing decision, and only per person. The
- * count needs the mirror widened with the clock (an open question for the founder), so the page draws
- * none rather than one that undercounts.
+ * **Held back** (Ma284, D463): per kind, the withdrawn items a decision or an open flag keeps from
+ * their erasure — their clock is cleared, so the count reads the small rows the clock's writer keeps
+ * beside it (`erasureHolds`, `lib/eraseClock`), one range a kind a hold can keep back; a flag or a
+ * request is never held back and reads 0 unread. Until the rows' backfill has run to its end
+ * (`erasureHolds:backfill`, its one row's `done`) the rows of what was held before them may be
+ * missing, so `held` is `null` — the page says it isn't counted yet — never a number short of the
+ * truth.
  *
  * **The bounds.** Each range is counted to a cap and one past it (*N+*). The kinds whose rows are small
  * (a comment, a flag, an access alert) are counted to {@link PRIVACY_COUNT_CAP}; the four whose rows
@@ -30,7 +32,8 @@
  * 1. **every range's first row** — which the plan has room for even at the document limit each
  *    ({@link PRIVACY_FIRST_ROWS_WORST}, ~10 MiB): so no range ever reads as empty for want of budget,
  *    and each kind's next due is always its own;
- * 2. **the small-rowed ranges to their caps**, the consent purge's and the terms readings' with them;
+ * 2. **the small-rowed ranges to their caps**, the consent purge's, the terms readings' and the
+ *    held-back rows' with them;
  * 3. **the large-rowed ranges a row at a time in turn** (`inTurn`), with what is left.
  *
  * A range the budget stopped is capped, a floor (*N+*, with N at least its first row), as a range past
@@ -44,9 +47,10 @@ import { v } from 'convex/values';
 import type { Doc, Id } from './_generated/dataModel';
 import { type QueryCtx, query } from './_generated/server';
 import { READING_TTL_MS } from './consent';
+import { runRowOf } from './erasureHolds';
 import { MAX_ATTEMPTS } from './lib/attempts';
 import { requireCapability } from './lib/auth';
-import { ERASABLE, type Erasable } from './lib/eraseClock';
+import { ERASABLE, type Erasable, HOLDABLE, type Holdable, isHoldable } from './lib/eraseClock';
 import {
   CHARGED_QUERY_BUDGET,
   inTurn,
@@ -85,6 +89,11 @@ export type PrivacyKindView = {
   due: CappedCount;
   /** When the first waiting item falls due, or `null` with none waiting. */
   nextDueAt: number | null;
+  /**
+   * Withdrawn, its clock stopped by a decision or an open flag — `null` until the held-back rows'
+   * backfill has finished (not counted yet). Always 0 for a kind nothing can hold (a flag, a request).
+   */
+  held: CappedCount | null;
 };
 
 export type PrivacyHeadView = {
@@ -93,6 +102,8 @@ export type PrivacyHeadView = {
   /** The kinds summed (capped when any kind is). */
   waiting: CappedCount;
   due: CappedCount;
+  /** The kinds' held back, summed; `null` while not counted yet. */
+  held: CappedCount | null;
   /** The earliest of the kinds' next dues. */
   firstDueAt: number | null;
   consent: {
@@ -150,13 +161,27 @@ export function sumCapped(counts: readonly CappedCount[]): CappedCount {
 
 /**
  * What `head`'s first rows weigh at worst: each kind's two ranges, the consent purge's range and its
- * first purge, the terms readings' range. Under {@link CHARGED_QUERY_BUDGET}, so the first pass never
- * throws (a test holds it).
+ * first purge, the terms readings' range, the held-back backfill's row and each holdable kind's
+ * held-back range. Under {@link CHARGED_QUERY_BUDGET}, so the first pass never throws (a test holds
+ * it).
  */
 export const PRIVACY_FIRST_ROWS_WORST =
   PRIVACY_KINDS.reduce((sum, { kind }) => sum + 2 * ROW_MAX[kind], 0) +
   2 * ROW_MAX.consentRecord +
-  ROW_MAX.termsReading;
+  ROW_MAX.termsReading +
+  ROW_MAX.small +
+  HOLDABLE.length * ROW_MAX.erasureHold;
+
+/** One holdable kind's held-back rows, as a walk (`targetId` is unique within a kind). */
+function heldWalk(ctx: QueryCtx, kind: Holdable) {
+  const rows = () => ctx.db.query('erasureHolds');
+  return new RangeWalk<Doc<'erasureHolds'>>('erasureHold', PRIVACY_COUNT_CAP + 1, (last, n) =>
+    (last === undefined
+      ? rows().withIndex('by_target', (q) => q.eq('targetType', kind))
+      : rows().withIndex('by_target', (q) => q.eq('targetType', kind).gt('targetId', last.targetId))
+    ).take(n),
+  );
+}
 
 /** An erasable row, typed as one table: every erasable table has the same `by_erase_at`. */
 type Clocked = Doc<'reports'>;
@@ -203,10 +228,13 @@ export const head = query({
     await requireCapability(ctx, 'machinery.read');
     const now = nowOf(args.now);
     const budget = new ReadBudget(CHARGED_QUERY_BUDGET);
+    // Held back is counted only once the backfill has filled in what was held before its rows.
+    const counted = (await budget.one('small', () => runRowOf(ctx)))?.done === true;
     const walked = PRIVACY_KINDS.map(({ kind, cap }) => ({
       kind,
       cap,
       ...kindWalks(ctx, kind, cap, now),
+      held: counted && isHoldable(kind) ? heldWalk(ctx, kind) : null,
     }));
     const consent = () => ctx.db.query('consentRecords');
     const purgeTied = (last: Doc<'consentRecords'>) =>
@@ -260,6 +288,8 @@ export const head = query({
       ...walked.filter((k) => k.cap !== PRIVACY_HEAVY_CAP).flatMap((k) => [k.waiting, k.due]),
       purges,
       readings,
+      // Every kind's held-back rows are small, a heavy kind's too.
+      ...walked.flatMap((k) => (k.held === null ? [] : [k.held])),
     ];
     // 1. Every range's first row, which the plan holds room for (`PRIVACY_FIRST_ROWS_WORST`).
     for (const walk of small) await walk.first(budget);
@@ -274,11 +304,17 @@ export const head = query({
       budget,
       heavy.flatMap((k) => [k.waiting, k.due]),
     );
-    const kinds: PrivacyKindView[] = walked.map(({ kind, cap, waiting, due }) => ({
+    const kinds: PrivacyKindView[] = walked.map(({ kind, cap, waiting, due, held }) => ({
       kind,
       waiting: waiting.counted(cap),
       due: due.counted(cap),
       nextDueAt: waiting.rows[0]?.eraseAt ?? null,
+      // Nothing holds a flag or a request: none, without a read.
+      held: !counted
+        ? null
+        : held === null
+          ? { n: 0, capped: false }
+          : held.counted(PRIVACY_COUNT_CAP),
     }));
     const dues = kinds.flatMap((k) => (k.nextDueAt === null ? [] : [k.nextDueAt]));
     const firstPurge = purges.rows[0] ?? later.rows[0] ?? null;
@@ -287,6 +323,7 @@ export const head = query({
       kinds,
       waiting: sumCapped(kinds.map((k) => k.waiting)),
       due: sumCapped(kinds.map((k) => k.due)),
+      held: counted ? sumCapped(kinds.map((k) => k.held ?? { n: 0, capped: false })) : null,
       firstDueAt: dues.length === 0 ? null : Math.min(...dues),
       consent: {
         due: purges.counted(PRIVACY_COUNT_CAP),

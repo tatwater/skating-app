@@ -57,6 +57,7 @@ import { queueSummaryRefresh } from './lib/bodySummary';
 import { ADMIN_AREA_LADDER } from './lib/cellIndex';
 import { bumpContributionCount, visibleDelta } from './lib/contributionCounts';
 import { dropBodyTasks } from './lib/corpusTasks';
+import { dropHeldRow, HELD_ROW_COST } from './lib/eraseClock';
 import { GEO_ROWS_TAKE, syncGeoCells } from './lib/geoCells';
 import {
   bodySource,
@@ -2565,6 +2566,16 @@ class Sweep {
     this.budget.spend(bytes);
   }
 
+  /**
+   * Make sure a writer that charges its own reads has `bytes` of room and one write left, or stop the
+   * call here, where the clear resumes; the write is counted at its worst. Spends nothing itself, so
+   * the writer's own charge is the only one.
+   */
+  room(bytes: number): void {
+    if (!this.budget.affords(bytes) || this.writes >= CLEAR_WRITES_PER_CALL) throw new OutOfRoom();
+    this.writes++;
+  }
+
   /** The first row of a read, charged as it really weighs; `null` when there is none. */
   async first<D>(kind: RowKind, read: () => Promise<D | null>): Promise<D | null> {
     if (!this.budget.affordsRead(kind) || this.writes >= CLEAR_WRITES_PER_CALL)
@@ -2790,6 +2801,9 @@ async function dropContentSides(
   // The person's Deleted-list row, through its one writer (an author-deleted report has one).
   s.need(WITHDRAWAL_DROP_COST);
   await dropWithdrawal(s.ctx, targetType, id as Id<'reports'>, s.budget);
+  // Its held-back row (Ma284), through the clock's module, which keeps it.
+  s.room(HELD_ROW_COST);
+  await dropHeldRow(s.ctx, s.budget, targetType, id);
 
   await s.drain(
     'contentFlags',

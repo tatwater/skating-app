@@ -154,10 +154,10 @@ const unknown = (key: string, label: string, sub?: string): Stat => ({
 });
 
 /**
- * **The head's numbers.** *Waiting out 30 days* and *Consent records* from `machineryPrivacy.head`
- * (`—` while it isn't in); *Erased* and *Photos settled* from the scaffold's 30-day totals of the
- * erasure and the settlement (*at least N* where a day wasn't counted; `—` while the day reads aren't
- * in). *Held back* is not drawn: nothing indexes it yet (the server's note).
+ * **The head's numbers.** *Waiting out 30 days*, *Held back* and *Consent records* from
+ * `machineryPrivacy.head` (`—` while it isn't in; *Held back* `—`, *Not counted yet*, until the server
+ * can count it whole); *Erased* and *Photos settled* from the scaffold's 30-day totals of the erasure
+ * and the settlement (*at least N* where a day wasn't counted; `—` while the day reads aren't in).
  */
 export function headStatsOf(
   head: PrivacyHeadRead | undefined,
@@ -179,6 +179,7 @@ export function headStatsOf(
           : P.firstDue(weekdayDayMonth(head.firstDueAt, timeZone)),
     });
   }
+  out.push(heldStatOf(head));
   const erase = crons.find((c) => c.job === 'erase withdrawn content');
   if (erase === undefined || !erase.counted) {
     out.push(unknown('erased', P.HEAD_ERASED));
@@ -232,6 +233,23 @@ export function headStatsOf(
     );
   }
   return out;
+}
+
+/**
+ * *Held back*: the withdrawn items a decision or an open flag keeps from their erasure, a floor
+ * (*100+*) where a kind's count was capped. `—` while the read isn't in, and `—` with *Not counted
+ * yet* while the server says it can't count it whole yet — never a number short of the truth.
+ */
+export function heldStatOf(head: PrivacyHeadRead | undefined): Stat {
+  if (head === undefined) return unknown('held', P.HEAD_HELD);
+  if (head.held === null) return unknown('held', P.HEAD_HELD, P.NOT_COUNTED_YET);
+  return {
+    key: 'held',
+    label: P.HEAD_HELD,
+    value: cappedWords(head.held),
+    unit: P.itemsUnit(head.held.n, head.held.capped),
+    sub: head.held.n === 0 ? P.NOTHING_HELD : P.HELD_WHY,
+  };
 }
 
 // ── A row's sub-line ────────────────────────────────────────────────────────────────────────────
@@ -442,21 +460,27 @@ export type KindRowView = {
   label: string;
   waiting: string;
   due: string;
+  /** Held back by a decision or a flag; `—` while not counted yet. */
+  held: string;
   /** *Tue 20 Oct*, or `''` with none waiting. */
   nextDue: string;
-  /** Anything waiting or due: the row's name is lit, else dim. */
+  /** Anything waiting, due or held: the row's name is lit, else dim. */
   lit: boolean;
 };
 
-/** *By kind*: every erasable kind in the board's order, its waiting and due, and its next due day. */
+/**
+ * *By kind*: every erasable kind in the board's order, its waiting, due and held back, and its next
+ * due day.
+ */
 export function kindRowsOf(head: PrivacyHeadRead, timeZone?: string): KindRowView[] {
   return head.kinds.map((k) => ({
     kind: k.kind,
     label: P.KIND_WORDS[k.kind]?.many ?? k.kind,
     waiting: cappedWords(k.waiting),
     due: cappedWords(k.due),
+    held: k.held === null ? F.UNKNOWN : cappedWords(k.held),
     nextDue: k.nextDueAt === null ? '' : weekdayDayMonth(k.nextDueAt, timeZone),
-    lit: k.waiting.n > 0 || k.due.n > 0,
+    lit: k.waiting.n > 0 || k.due.n > 0 || (k.held?.n ?? 0) > 0,
   }));
 }
 

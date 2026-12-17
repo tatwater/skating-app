@@ -59,6 +59,7 @@ import type * as dataExport from "../dataExport.js";
 import type * as emailImages from "../emailImages.js";
 import type * as emailImagesKeep from "../emailImagesKeep.js";
 import type * as erasure from "../erasure.js";
+import type * as erasureHolds from "../erasureHolds.js";
 import type * as expensiveRuns from "../expensiveRuns.js";
 import type * as featureMembers from "../featureMembers.js";
 import type * as geoCensus from "../geoCensus.js";
@@ -428,6 +429,7 @@ declare const fullApi: ApiFromModules<{
   emailImages: typeof emailImages;
   emailImagesKeep: typeof emailImagesKeep;
   erasure: typeof erasure;
+  erasureHolds: typeof erasureHolds;
   expensiveRuns: typeof expensiveRuns;
   featureMembers: typeof featureMembers;
   geoCensus: typeof geoCensus;
