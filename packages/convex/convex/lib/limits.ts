@@ -46,6 +46,13 @@ import { internal } from '../_generated/api';
 import type { Doc, Id } from '../_generated/dataModel';
 import type { ActionCtx, MutationCtx, QueryCtx } from '../_generated/server';
 
+/**
+ * What `limits.take` throws for a signed-in caller with no profile yet: nobody to count the act
+ * against. A caller with something already held to show (the weather panel's `passesOrHeld`) reads
+ * it as a refusal like a limit's.
+ */
+export const NO_PROFILE_TO_COUNT = 'Not authenticated';
+
 /** Moderators and admins: never held to a person's limit. */
 export function limitExempt(profile: Pick<Doc<'profiles'>, 'role'>): boolean {
   return roleMeets(profile.role, 'moderator');

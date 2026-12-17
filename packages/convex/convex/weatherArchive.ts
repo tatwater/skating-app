@@ -64,6 +64,7 @@ import {
   HARD_FREEZE_NIGHT_F,
   isActive,
   isCompleteDay,
+  isLimitRefusal,
   type LocalHourlyWeather,
   localDateToDayMs,
   localDayMsAt,
@@ -99,6 +100,7 @@ import { apiCallDayMs, meterOpenMeteo, openMeteoCallWeight } from './lib/apiMete
 import { liveSubAreaOf } from './lib/bodies';
 import { chainStepSafely, openChainBranch, openChainRun } from './lib/chainRun';
 import { WEATHER_DAY_SOURCES } from './lib/enums';
+import { NO_PROFILE_TO_COUNT } from './lib/limits';
 import { isListed } from './lib/listing';
 import { OpenMeteoPacer, openMeteoGet } from './lib/openMeteo';
 import { errorClassOf } from './lib/readBudget';
@@ -3533,16 +3535,23 @@ export interface WeatherDaysResult {
 }
 
 /**
- * Whether `gate` lets the fetch go. Any refusal it gives is `false`, since the caller has rows to show:
- * a limit's, the ceiling's, or a signed-in caller with no profile yet to count the fetch against (the
- * limiter's `Not authenticated`), who still sees what the archive holds. Anything else is thrown.
+ * Whether `gate` (`personWeatherGate`) lets the fetch go. `false` for exactly the three refusals it
+ * gives, since the caller has rows to show: the person's weather limit (`weatherMiss`), Open-Meteo's
+ * ceiling, or a signed-in caller with no profile yet to count the fetch against
+ * ({@link NO_PROFILE_TO_COUNT}), who still sees what the archive holds. Anything else is thrown.
  */
-async function passesOrHeld(gate: () => Promise<void>): Promise<boolean> {
+export async function passesOrHeld(gate: () => Promise<void>): Promise<boolean> {
   try {
     await gate();
     return true;
   } catch (err) {
-    if (err instanceof ConvexError) return false;
+    if (err instanceof ConvexError) {
+      const data: unknown = err.data;
+      if (isLimitRefusal(data) && (data.limit === 'weatherMiss' || data.limit === 'open-meteo')) {
+        return false;
+      }
+      if (data === NO_PROFILE_TO_COUNT) return false;
+    }
     throw err;
   }
 }

@@ -1,15 +1,18 @@
 import { weatherCellFor } from '@skating/core';
+import { ConvexError } from 'convex/values';
 import { convexTest } from 'convex-test';
 import type { Polygon } from 'geojson';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { api, internal } from './_generated/api';
 import type { Id } from './_generated/dataModel';
+import { NO_PROFILE_TO_COUNT } from './lib/limits';
 import * as recurringWork from './lib/recurringWork';
 import { profileFor } from './limits.testing';
 import schema from './schema';
 import {
   APPEND_PAST_DAYS,
   HOURLY_ROW_VERSION,
+  passesOrHeld,
   RECONCILE_DEBOUNCE_MS,
   reconcileSatisfiedBy,
   SEASON_OPEN_PAST_DAYS,
@@ -2294,6 +2297,24 @@ describe('weatherArchive: a person’s fetch is limited; what is held still show
       .action(api.weatherArchive.getWeatherDaysForBody, { waterBodyId, days: 7 });
     expect(fetchMock.mock.calls.length).toBe(calls);
     expect(held?.days.map((d) => d.dayMs)).toEqual(first?.days.map((d) => d.dayMs));
+  });
+
+  test('held for exactly the gate’s three refusals; anything else is thrown', async () => {
+    const refusing = (data: unknown) => async () => {
+      throw new ConvexError(data as string);
+    };
+    const refusal = (limit: string) => ({ code: 'rate_limited', message: 'Not now.', limit });
+    await expect(passesOrHeld(async () => {})).resolves.toBe(true);
+    await expect(passesOrHeld(refusing(refusal('weatherMiss')))).resolves.toBe(false);
+    await expect(passesOrHeld(refusing(refusal('open-meteo')))).resolves.toBe(false);
+    await expect(passesOrHeld(refusing(NO_PROFILE_TO_COUNT))).resolves.toBe(false);
+    await expect(passesOrHeld(refusing(refusal('comment')))).rejects.toThrow();
+    await expect(passesOrHeld(refusing('Water body not found'))).rejects.toThrow();
+    await expect(
+      passesOrHeld(async () => {
+        throw new Error('boom');
+      }),
+    ).rejects.toThrow('boom');
   });
 
   test('past the limit, a cell with nothing held is refused before Open-Meteo is asked', async () => {

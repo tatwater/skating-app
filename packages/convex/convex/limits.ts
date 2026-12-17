@@ -7,7 +7,7 @@ import { CEILING_PROVIDERS, LIMIT_ACTIONS, type LimitRefusal } from '@skating/co
 import { ConvexError, v } from 'convex/values';
 import { internalMutation, internalQuery, type MutationCtx } from './_generated/server';
 import { getCurrentProfile } from './lib/auth';
-import { ceilingRefusalNow, tryTakeLimit } from './lib/limits';
+import { ceilingRefusalNow, NO_PROFILE_TO_COUNT, tryTakeLimit } from './lib/limits';
 import { literals } from './lib/validators';
 import { type ChainPage, type ChainPageResult, runChainTick } from './retentionChain';
 
@@ -22,7 +22,7 @@ export const take = internalMutation({
     // Any status counts: a suspended person may still read the weather, and is counted doing it.
     // The act's own gate (its `requireProfile`) is the action's, not the limiter's.
     const profile = await getCurrentProfile(ctx);
-    if (profile === null) throw new ConvexError('Not authenticated');
+    if (profile === null) throw new ConvexError(NO_PROFILE_TO_COUNT);
     return await tryTakeLimit(ctx, profile, action, cost ?? 1);
   },
 });
