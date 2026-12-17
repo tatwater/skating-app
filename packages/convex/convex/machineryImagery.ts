@@ -501,7 +501,8 @@ export const page = query({
           ? null
           : (!fly.ok && fly.missing.length > 0) || (!r2.ok && r2.missing.length > 0)
             ? 'missing'
-            : (!fly.ok && (fly.invalid ?? []).length > 0) || (!r2.ok && (r2.invalid ?? []).length > 0)
+            : (!fly.ok && (fly.invalid ?? []).length > 0) ||
+                (!r2.ok && (r2.invalid ?? []).length > 0)
               ? 'invalid'
               : 'productionNames',
       noTier: deploymentTier() === null,
