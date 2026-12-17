@@ -1,5 +1,6 @@
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import {
+  faArrowsRotate,
   faArrowUpRightFromSquare,
   faBoxArchive,
   faEngine,
@@ -37,15 +38,15 @@ import {
   SeasonTape,
   type SeasonTapeProps,
 } from '@/components/kit/top-bar-parts';
-import type { ConsoleMode, LegacyPage } from './consoleNav';
+import { type ConsoleMode, type LegacyPage, REFRESH_PAGE } from './consoleNav';
 
 /**
  * The console's frame, drawn from props: the kit `AppShell` filled with the console's rail, top
  * bar and status bar. `ConsoleLayout` is the same thing wired to the router, the role and Convex;
  * this half takes no hook of either, so a story draws it as a board.
  *
- * - **The rail** lists the modes built so far (never a placeholder for one to come), then
- *   **Legacy**: one item that opens a menu of the old pages still standing, so nothing the old
+ * - **The rail** lists the modes built so far (never a placeholder for one to come), on dev its
+ *   **Refresh** page, then **Legacy**: one item that opens a menu of the old pages still standing, so nothing the old
  *   console could do is out of reach while the new one fills in. The app item (a new tab) and the
  *   viewer sit at its foot. Every entry arrives already gated by the caller (D217); G then a
  *   mode's letter goes to it, G then L opens Legacy, G then A opens the app. The viewer's circle
@@ -82,6 +83,11 @@ export type ConsoleShellProps = {
   legacy: readonly LegacyPage[];
   /** A Legacy menu item was chosen. */
   onLegacy: (page: LegacyPage) => void;
+  /**
+   * Dev's Refresh page, below the modes: given only on dev, to a viewer who may read it (the caller
+   * gates it); `current` while it's open.
+   */
+  refresh?: { current: boolean };
   /** The router's link for a rail mode (`<Link to={to} />`); a plain anchor otherwise. */
   linkFor?: (to: string) => ReactElement;
   /** Where the app item opens, in a new tab. */
@@ -122,6 +128,7 @@ export function ConsoleShell({
   modes,
   legacy,
   onLegacy,
+  refresh,
   linkFor,
   appHref = '/',
   account,
@@ -171,6 +178,17 @@ export function ConsoleShell({
                 {...(linkFor !== undefined ? { render: linkFor(m.to) } : { href: m.to })}
               />
             ))}
+            {refresh !== undefined && (
+              <ShellRailItem
+                goKey={REFRESH_PAGE.goKey}
+                name={REFRESH_PAGE.name}
+                icon={<FontAwesomeIcon icon={faArrowsRotate} />}
+                current={refresh.current}
+                {...(linkFor !== undefined
+                  ? { render: linkFor(REFRESH_PAGE.to) }
+                  : { href: REFRESH_PAGE.to })}
+              />
+            )}
             {legacy.length > 0 && <LegacyItem pages={legacy} onChoose={onLegacy} />}
           </>
         }

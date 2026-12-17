@@ -39,3 +39,29 @@ describe('the stories’ fake server refuses in the server’s own words', () =>
     });
   }
 });
+
+/**
+ * The Refresh page's story board mirrors `devRefresh.ts`'s `REFRESH_REFUSALS` the same way: the web
+ * can't import a Convex module, so the mirror is held to the sentence here.
+ */
+const REFRESH_SERVER = read('packages/convex/convex/devRefresh.ts');
+const REFRESH_STORIES = read('apps/web/src/components/admin/refresh/refreshBoard.tsx');
+
+/** A refusal's sentence in `REFRESH_REFUSALS` (`key: '…',`), or `null`. */
+function refusal(source: string, key: string): string | null {
+  const m = new RegExp(`\\b${key}:\\s*'([^']*)'`).exec(source);
+  return m === null ? null : (m[1] as string);
+}
+
+describe('the Refresh board refuses in the server’s own words', () => {
+  for (const [mirror, key] of [
+    ['BUSY_REFUSED', 'busy'],
+    ['GITHUB_REFUSED', 'github'],
+  ] as const) {
+    it(`${mirror} is REFRESH_REFUSALS.${key}`, () => {
+      const said = refusal(REFRESH_SERVER, key);
+      expect(said, `REFRESH_REFUSALS.${key} in devRefresh.ts`).not.toBeNull();
+      expect(exported(REFRESH_STORIES, mirror), `${mirror} in refreshBoard.tsx`).toBe(said);
+    });
+  }
+});

@@ -34,6 +34,7 @@ import { Route as AdminInboxRouteImport } from './routes/admin.inbox'
 import { Route as AdminMachineryRouteImport } from './routes/admin.machinery'
 import { Route as AdminPeopleRouteImport } from './routes/admin.people'
 import { Route as AdminRecurrenceRouteImport } from './routes/admin.recurrence'
+import { Route as AdminRefreshRouteImport } from './routes/admin.refresh'
 import { Route as AdminSeasonsRouteImport } from './routes/admin.seasons'
 import { Route as AdminTuningRouteImport } from './routes/admin.tuning'
 import { Route as GooglePhotosCallbackRouteImport } from './routes/google-photos.callback'
@@ -191,6 +192,11 @@ const AdminPeopleRoute = AdminPeopleRouteImport.update({
 const AdminRecurrenceRoute = AdminRecurrenceRouteImport.update({
   id: '/recurrence',
   path: '/recurrence',
+  getParentRoute: () => AdminRoute,
+} as any)
+const AdminRefreshRoute = AdminRefreshRouteImport.update({
+  id: '/refresh',
+  path: '/refresh',
   getParentRoute: () => AdminRoute,
 } as any)
 const AdminSeasonsRoute = AdminSeasonsRouteImport.update({
@@ -390,6 +396,7 @@ export interface FileRoutesByFullPath {
   '/admin/machinery': typeof AdminMachineryRouteWithChildren
   '/admin/people': typeof AdminPeopleRouteWithChildren
   '/admin/recurrence': typeof AdminRecurrenceRoute
+  '/admin/refresh': typeof AdminRefreshRoute
   '/admin/seasons': typeof AdminSeasonsRoute
   '/admin/tuning': typeof AdminTuningRoute
   '/google-photos/callback': typeof GooglePhotosCallbackRoute
@@ -446,6 +453,7 @@ export interface FileRoutesByTo {
   '/admin/inbox': typeof AdminInboxRoute
   '/admin/people': typeof AdminPeopleRouteWithChildren
   '/admin/recurrence': typeof AdminRecurrenceRoute
+  '/admin/refresh': typeof AdminRefreshRoute
   '/admin/seasons': typeof AdminSeasonsRoute
   '/admin/tuning': typeof AdminTuningRoute
   '/google-photos/callback': typeof GooglePhotosCallbackRoute
@@ -508,6 +516,7 @@ export interface FileRoutesById {
   '/admin/machinery': typeof AdminMachineryRouteWithChildren
   '/admin/people': typeof AdminPeopleRouteWithChildren
   '/admin/recurrence': typeof AdminRecurrenceRoute
+  '/admin/refresh': typeof AdminRefreshRoute
   '/admin/seasons': typeof AdminSeasonsRoute
   '/admin/tuning': typeof AdminTuningRoute
   '/google-photos/callback': typeof GooglePhotosCallbackRoute
@@ -571,6 +580,7 @@ export interface FileRouteTypes {
     | '/admin/machinery'
     | '/admin/people'
     | '/admin/recurrence'
+    | '/admin/refresh'
     | '/admin/seasons'
     | '/admin/tuning'
     | '/google-photos/callback'
@@ -627,6 +637,7 @@ export interface FileRouteTypes {
     | '/admin/inbox'
     | '/admin/people'
     | '/admin/recurrence'
+    | '/admin/refresh'
     | '/admin/seasons'
     | '/admin/tuning'
     | '/google-photos/callback'
@@ -688,6 +699,7 @@ export interface FileRouteTypes {
     | '/admin/machinery'
     | '/admin/people'
     | '/admin/recurrence'
+    | '/admin/refresh'
     | '/admin/seasons'
     | '/admin/tuning'
     | '/google-photos/callback'
@@ -917,6 +929,13 @@ declare module '@tanstack/react-router' {
       path: '/recurrence'
       fullPath: '/admin/recurrence'
       preLoaderRoute: typeof AdminRecurrenceRouteImport
+      parentRoute: typeof AdminRoute
+    }
+    '/admin/refresh': {
+      id: '/admin/refresh'
+      path: '/refresh'
+      fullPath: '/admin/refresh'
+      preLoaderRoute: typeof AdminRefreshRouteImport
       parentRoute: typeof AdminRoute
     }
     '/admin/seasons': {
@@ -1263,6 +1282,7 @@ interface AdminRouteChildren {
   AdminMachineryRoute: typeof AdminMachineryRouteWithChildren
   AdminPeopleRoute: typeof AdminPeopleRouteWithChildren
   AdminRecurrenceRoute: typeof AdminRecurrenceRoute
+  AdminRefreshRoute: typeof AdminRefreshRoute
   AdminSeasonsRoute: typeof AdminSeasonsRoute
   AdminTuningRoute: typeof AdminTuningRoute
   AdminIndexRoute: typeof AdminIndexRoute
@@ -1285,6 +1305,7 @@ const AdminRouteChildren: AdminRouteChildren = {
   AdminMachineryRoute: AdminMachineryRouteWithChildren,
   AdminPeopleRoute: AdminPeopleRouteWithChildren,
   AdminRecurrenceRoute: AdminRecurrenceRoute,
+  AdminRefreshRoute: AdminRefreshRoute,
   AdminSeasonsRoute: AdminSeasonsRoute,
   AdminTuningRoute: AdminTuningRoute,
   AdminIndexRoute: AdminIndexRoute,

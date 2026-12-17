@@ -305,3 +305,25 @@ export const ModeratorRail: Story = {
     await expect(within(rail(canvasElement)).queryByRole('link', { name: /Machinery/ })).toBeNull();
   },
 };
+
+/** Dev's rail: Refresh after the modes and before Legacy, lit on its page. */
+export const DevRefresh: Story = {
+  render: () => <Console current="" refresh={{ current: true }} />,
+  globals: { surface: 'admin', mode: 'dark' },
+  play: async ({ canvasElement }) => {
+    const modes = rail(canvasElement);
+    const refresh = within(modes).getByRole('link', { name: /Refresh/ });
+    await expect(refresh).toHaveAttribute('href', '#/admin/refresh');
+    await expect(refresh).toHaveAttribute('aria-current', 'page');
+    const names = within(modes)
+      .getAllByRole('link')
+      .map((l) => l.textContent ?? '');
+    const at = (name: string) => names.findIndex((n) => n.includes(name));
+    await expect(at('Refresh')).toBe(at('Machinery') + 1);
+  },
+};
+
+export const DevRefreshLight: Story = {
+  ...DevRefresh,
+  globals: { surface: 'admin', mode: 'light' },
+};
