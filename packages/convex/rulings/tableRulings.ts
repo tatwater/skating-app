@@ -48,16 +48,19 @@ export type TransformName =
   | 'scrubFounderProfile'
   | 'dropSummaryBackfillRun'
   | 'resetOpenJobCursor'
-  | 'clearUncarriedBay';
+  | 'clearUncarriedRefs';
+
+/** When a row rule or a transform applies: at the seed only, or at the seed and every refresh. */
+export type AppliesAt = 'seed' | 'both';
 
 export interface TableRuling {
   ruling: Ruling;
   /** In the refresh set: read from production and replaced whole on dev. */
   refresh: boolean;
-  /** The seed's row rule, when only some rows cross. */
-  rows?: RowRuleName;
+  /** The row rule, when only some rows cross, and when it applies. */
+  rows?: { name: RowRuleName; on: AppliesAt };
   /** A rewrite as rows cross, and when it applies. */
-  transform?: { name: TransformName; on: 'seed' | 'both' };
+  transform?: { name: TransformName; on: AppliesAt };
   /**
    * Every field that holds a profile id, nested ones included (`a.b`, `a[].b`), in a carried or
    * seed-only table: at the seed each is re-pointed to the founder's profile (§2.4).
@@ -89,6 +92,30 @@ export const AUDIT_CARRY_TARGETS = [
 ] as const;
 
 /**
+ * The table each audit target names by id, or `null` for a target named by something else (an imagery
+ * season by its season string). The seed keeps an audit row only while its target crosses, so every
+ * row a row rule, a cascade or a transform drops in one of these tables takes its audit rows with it.
+ */
+export const AUDIT_TARGET_TABLES = {
+  waterbody: 'waterBodies',
+  waterBodySubArea: 'waterBodySubAreas',
+  bodyFeature: 'bodyFeatures',
+  bodyLandmark: 'bodyLandmarks',
+  corpusPlaceName: 'corpusPlaceNames',
+  corpusTask: 'corpusTasks',
+  putIn: 'putIns',
+  parkingArea: 'parkingAreas',
+  imagerySeason: null,
+  importRun: 'importRuns',
+  ledgerInvoice: 'ledgerInvoices',
+  ledgerRate: 'ledgerRates',
+  skatingGroup: 'skatingGroups',
+} as const satisfies Record<
+  (typeof AUDIT_CARRY_TARGETS)[number] | 'skatingGroup',
+  TableNames | null
+>;
+
+/**
  * Constants the row rules need, copied here so the filter needn't load Convex modules; the test
  * checks each against its source.
  */
@@ -105,33 +132,64 @@ export const RULE_CONSTANTS = {
 
 /**
  * Edges from a carried or seed-only table into one that doesn't cross the same way, each with why it
- * may dangle. Keyed `table.path`. Profile-id fields are declared on their tables instead (production's
- * later actors don't exist on dev; dev's readers tolerate a missing actor).
+ * may dangle and where: `both` at the seed and on dev after a refresh, `refresh` on dev only — the
+ * seed still checks such an edge, since at the seed its target crosses. Keyed `table.path`.
+ * Profile-id fields are declared on their tables instead (production's later actors don't exist on
+ * dev; dev's readers tolerate a missing actor).
  */
-export const MAY_DANGLE: Readonly<Record<string, string>> = {
-  'bodyFeatures.promotedFromHazardId':
-    'the sighting a feature was promoted from is a person’s and stays; the feature reads without it',
-  'putIns.originReportId':
-    'only the legacy report-made put-ins hold one, and the seed drops those rows',
-  'waterBodyRequests.activityId': 'only machine-filed asks carry, and they name no skate',
-  'waterBodyRequests.reportId': 'only machine-filed asks carry, and they name no report',
-  'profiles.travelBase.expiryJobId': 'a scheduled job never crosses; the founder’s scrub clears it',
-  'waterBodies.reviewSettled[].actionId':
-    'audit rows carry once; on dev a refreshed body names production’s later actions',
-  'waterBodies.unmergeActionId':
-    'audit rows carry once; on dev a refreshed body names production’s later actions',
-  'waterBodySubAreas.refitSettled.actionId':
-    'audit rows carry once; on dev a refreshed bay names production’s later actions',
-  'bodyFeatures.linkActionId':
-    'audit rows carry once; on dev a refreshed feature names production’s later actions',
-  'corpusTasks.decisionActionId':
-    'audit rows carry once; on dev a refreshed task names production’s later actions',
-  'importRuns.markedFailed.actionId':
-    'audit rows carry once; on dev a refreshed run names production’s later actions',
-  'importRuns.stallWait.actionId':
-    'audit rows carry once; on dev a refreshed run names production’s later actions',
-  'importRuns.stopRequest.actionId':
-    'audit rows carry once; on dev a refreshed run names production’s later actions',
+export const MAY_DANGLE: Readonly<Record<string, { why: string; at: 'both' | 'refresh' }>> = {
+  'bodyFeatures.promotedFromHazardId': {
+    why: 'the sighting a feature was promoted from is a person’s and stays; the feature reads without it',
+    at: 'both',
+  },
+  'putIns.originReportId': {
+    why: 'cleared as a put-in crosses (clearUncarriedRefs): a hidden suppression keeps only its coordinate',
+    at: 'both',
+  },
+  'waterBodyRequests.activityId': {
+    why: 'only machine-filed asks carry, and they name no skate',
+    at: 'both',
+  },
+  'waterBodyRequests.reportId': {
+    why: 'only machine-filed asks carry, and they name no report',
+    at: 'both',
+  },
+  'profiles.travelBase.expiryJobId': {
+    why: 'a scheduled job never crosses; the founder’s scrub clears it',
+    at: 'both',
+  },
+  'waterBodies.reviewSettled[].actionId': {
+    why: 'audit rows carry once; on dev a refreshed body names production’s later actions',
+    at: 'refresh',
+  },
+  'waterBodies.unmergeActionId': {
+    why: 'audit rows carry once; on dev a refreshed body names production’s later actions',
+    at: 'refresh',
+  },
+  'waterBodySubAreas.refitSettled.actionId': {
+    why: 'audit rows carry once; on dev a refreshed bay names production’s later actions',
+    at: 'refresh',
+  },
+  'bodyFeatures.linkActionId': {
+    why: 'audit rows carry once; on dev a refreshed feature names production’s later actions',
+    at: 'refresh',
+  },
+  'corpusTasks.decisionActionId': {
+    why: 'audit rows carry once; on dev a refreshed task names production’s later actions',
+    at: 'refresh',
+  },
+  'importRuns.markedFailed.actionId': {
+    why: 'audit rows carry once; on dev a refreshed run names production’s later actions',
+    at: 'refresh',
+  },
+  'importRuns.stallWait.actionId': {
+    why: 'audit rows carry once; on dev a refreshed run names production’s later actions',
+    at: 'refresh',
+  },
+  'importRuns.stopRequest.actionId': {
+    why: 'audit rows carry once; on dev a refreshed run names production’s later actions',
+    at: 'refresh',
+  },
 };
 
 const carry = (why: string, more: Partial<TableRuling> = {}): TableRuling => ({
@@ -156,7 +214,9 @@ const leave = (why: string): TableRuling => ({ ruling: 'leave', refresh: false, 
 export const TABLE_RULINGS = {
   // ── The corpus and what is derived from it ─────────────────────────────────────────────────────
   waterBodies: carry('the corpus, and every staff corpus decision (D311)', {
-    rows: 'noForeignDrawnBodies',
+    // A person's drawing (a shape from their GPS path, the name they typed, who drew it) stays with
+    // its deployment: dropped at the seed and on every refresh (D464). One switch if ruled otherwise.
+    rows: { name: 'noForeignDrawnBodies', on: 'both' },
     profileFields: [
       'createdByUserId',
       'removedByUserId',
@@ -207,7 +267,7 @@ export const TABLE_RULINGS = {
     profileFields: ['addedByUserId', 'demotedByUserId'],
   }),
   corpusTasks: carry('machine-raised corpus questions and staff decisions on them (D311)', {
-    rows: 'noPreSeasonPassTasks',
+    rows: { name: 'noPreSeasonPassTasks', on: 'both' },
     profileFields: ['decidedByUserId'],
   }),
   corpusTaskCounts: carry('tallies of the tasks; corpusTaskJobs:repair settles them after a copy'),
@@ -218,8 +278,8 @@ export const TABLE_RULINGS = {
 
   // ── Access ─────────────────────────────────────────────────────────────────────────────────────
   putIns: carry('OSM launches, staff launches and staff suppressions', {
-    rows: 'noLegacyReportPutIns',
-    transform: { name: 'clearUncarriedBay', on: 'seed' },
+    rows: { name: 'noLegacyReportPutIns', on: 'both' },
+    transform: { name: 'clearUncarriedRefs', on: 'both' },
     profileFields: ['createdByUserId'],
   }),
   parkingAreas: carry('OSM lots and staff lots', { profileFields: ['createdByUserId'] }),
@@ -303,37 +363,37 @@ export const TABLE_RULINGS = {
 
   // ── Staff, the audit history and requests ──────────────────────────────────────────────────────
   profiles: seedOnly('a person; only the founder’s row crosses, scrubbed (§2.4)', {
-    rows: 'founderProfileOnly',
+    rows: { name: 'founderProfileOnly', on: 'seed' },
     transform: { name: 'scrubFounderProfile', on: 'seed' },
     profileFields: ['moderatedByUserId'],
   }),
   moderationActions: seedOnly('the audit rows behind carried corpus and ledger decisions', {
-    rows: 'corpusAndLedgerAudit',
+    rows: { name: 'corpusAndLedgerAudit', on: 'seed' },
     profileFields: ['actorId', 'undoTopActorId'],
     anyFields: ['metadata'],
   }),
   auditSnapshots: seedOnly('what carried actions replaced, never a merge’s change set', {
-    rows: 'ofCarriedActionsNoMerge',
+    rows: { name: 'ofCarriedActionsNoMerge', on: 'seed' },
     anyFields: ['payload'],
   }),
   auditBodyLinks: seedOnly('the carried audit rows indexed by body', {
-    rows: 'ofCarriedActions',
+    rows: { name: 'ofCarriedActions', on: 'seed' },
     profileFields: ['actor'],
   }),
   waterBodyRequests: seedOnly('machine-filed bay asks carry; a skater’s ask stays', {
-    rows: 'machineFiledRequests',
+    rows: { name: 'machineFiledRequests', on: 'seed' },
     profileFields: ['requesterId', 'decidedByUserId'],
   }),
 
   // ── The group archive, carried once (§2.5) ─────────────────────────────────────────────────────
   skatingGroups: seedOnly('the real groups carry once with their archive; test groups stay', {
-    rows: 'realGroupsOnly',
+    rows: { name: 'realGroupsOnly', on: 'seed' },
   }),
   groupMail: seedOnly('the archive carries once at the seed, and dev’s is then deleted', {
-    rows: 'carriedGroupMail',
+    rows: { name: 'carriedGroupMail', on: 'seed' },
   }),
   groupMailDays: seedOnly('the archive’s day counts, carried with it once', {
-    rows: 'carriedGroupDays',
+    rows: { name: 'carriedGroupDays', on: 'seed' },
   }),
   groupMailDeletes: leave('a deletion by address as it runs on this deployment'),
   groupShares: leave('a person’s share of a post, with its map files in storage'),

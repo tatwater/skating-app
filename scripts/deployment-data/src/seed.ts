@@ -10,14 +10,22 @@
  *
  * It stops, naming tables, fields and counts — never a row — on: a layout it doesn't know; a table
  * the schema doesn't hold, or a schema table the snapshot lacks; a table number the target uses for
- * another table; a pending group message; a profile id in a crossing row that is neither the
- * founder's nor one to re-point (with that id, the only id it ever prints); and a reference, after
- * the filter, to a row that didn't cross. The census (`census.ts`) runs the same pass without an
- * output and reports instead of stopping.
+ * another table; dev not quiet (§3.2: every condition, each with its count, in one stop); a chunked
+ * audit snapshot it can't read whole; a profile id in a crossing row that is neither the founder's
+ * nor one to re-point (with that id, the only id it ever prints); and a reference, after the filter,
+ * to a row that didn't cross. The census (`census.ts`) runs the same pass without an output and
+ * reports instead of stopping.
+ *
+ * **What an audit row may be about.** An audit row crosses only while its target does: every row a
+ * row rule, a cascade or a transform drops in a table an audit row can target
+ * (`AUDIT_TARGET_TABLES`) is found in the first read, by the same functions the write applies, and its
+ * audit rows (with their snapshots and body links) stay too.
  */
 
+import { countAddressOf, removedCountDeltas } from '@skating/convex/libraryCounts';
 import schema from '@skating/convex/schema';
 import {
+  AUDIT_TARGET_TABLES,
   MAY_DANGLE,
   RULE_CONSTANTS,
   rulingOf,
@@ -26,6 +34,7 @@ import {
 } from '@skating/convex/tableRulings';
 import { fieldPaths, type ValidatorJson } from '@skating/convex/validatorPaths';
 import { tableNumberOf } from './ids';
+import { ID_IN_TEXT } from './idsInText';
 import {
   mapEveryString,
   mapStringsAt,
@@ -37,9 +46,8 @@ import {
 } from './json';
 import {
   auditRowCarries,
-  BODY_BOUND_TARGETS,
-  bodyStaysOnDev,
   cascades,
+  isPersonsDrawing,
   ROW_RULES,
   type SeedContext,
   TRANSFORMS,
@@ -96,7 +104,10 @@ export interface SeedReport {
   byProfile: Map<string, Map<string, number>>;
   /** Profile references by field: `table.field` → founder / re-pointed / unknown counts. */
   profileRefs: Map<string, { founder: number; repointed: number; unknown: number }>;
-  pendingGroupMail: number;
+  /** Dev not quiet (§3.2): each condition the snapshot shows, with its count. */
+  notQuiet: Map<string, number>;
+  /** Count rows of the Bodies library moved or dropped to take the dropped bodies' rows out. */
+  libraryCountsAdjusted: number;
   droppedBodies: number;
   droppedBays: number;
   seedProfiles: number;
@@ -118,7 +129,9 @@ interface TablePlan {
 function planFor(table: string, ruling: TableRuling): TablePlan {
   const edges: TablePlan['edges'] = [];
   for (const p of fieldPaths(tables[table]?.validator.json ?? { type: 'missing' })) {
-    const allowed = Object.hasOwn(MAY_DANGLE, `${table}.${p.path}`);
+    // An edge excused on dev alone (`at: 'refresh'`) is still checked here: at the seed its target
+    // crosses, so a dangling one is a fault.
+    const allowed = MAY_DANGLE[`${table}.${p.path}`]?.at === 'both';
     if (p.kind === 'id' && p.table !== 'profiles' && SEED_TABLES.has(p.table) && !allowed) {
       edges.push({ path: p.path, target: p.table });
     }
@@ -131,11 +144,63 @@ function planFor(table: string, ruling: TableRuling): TablePlan {
   };
 }
 
+/** The conditions of §3.2's quiesce the snapshot can show, by what the operator would check on dev. */
+const QUIET = {
+  pendingGroupMail: 'groupMail rows pending',
+  unmergeLocks: 'water bodies locked by an unmerge (unmergeActionId set)',
+  runningImports: 'importRuns rows running',
+  openAttempts: 'imageryAttempts still cutting',
+  emailQueues: 'imagery seasons with mail queued (emailQueue not empty)',
+  libraryQueue: 'bodyLibraryQueue rows (not drained)',
+  geoMarkQueue: 'bodyGeoMarkQueue rows (not drained)',
+} as const;
+
+/** Whether the write would drop this row: its row rule, a cascade, or a transform that drops it. */
+export function dropsAtSeed(
+  table: string,
+  ruling: TableRuling,
+  line: string,
+  row: Row,
+  ctx: SeedContext,
+): boolean {
+  if (ruling.rows && !ROW_RULES[ruling.rows.name](row, ctx)) return true;
+  if (cascades(table, row, ctx)) return true;
+  if (ruling.transform) {
+    return TRANSFORMS[ruling.transform.name](parseLossless(line, table), ctx) === 'dropped';
+  }
+  return false;
+}
+
+/** The re-point ids as given, refusing one given twice or one that isn't another staff profile. */
+function checkRepoint(
+  repoint: readonly string[],
+  founder: string,
+  role: ReadonlyMap<string, string>,
+  seedProfiles: ReadonlySet<string>,
+): Set<string> {
+  // Named by its place in the argument, never by id: a mistyped id may be a skater's. The census
+  // numbers them the same way.
+  for (const [i, id] of repoint.entries()) {
+    const first = repoint.indexOf(id);
+    if (first !== i) throw new Stop(`re-point ${i + 1} (as given) repeats re-point ${first + 1}`);
+    const r = role.get(id);
+    if (id === founder || seedProfiles.has(id) || (r !== 'admin' && r !== 'moderator')) {
+      throw new Stop(`re-point ${i + 1} (as given) isn’t another staff profile in the snapshot`);
+    }
+  }
+  return new Set(repoint);
+}
+
 /** The first read: the context the row rules need. Stops on a founder or re-point it can't vouch for. */
 export async function readContext(
   snapshot: Snapshot,
   options: Pick<SeedOptions, 'founder' | 'repoint' | 'founderClerkUserId'>,
-): Promise<{ ctx: SeedContext; pendingGroupMail: number; roles: ReadonlyMap<string, string> }> {
+): Promise<{
+  ctx: SeedContext;
+  notQuiet: Map<string, number>;
+  roles: ReadonlyMap<string, string>;
+  libraryDeltas: Map<string, number>;
+}> {
   const role = new Map<string, string>();
   const seedProfiles = new Set<string>();
   for await (const line of rowsOf(snapshot, 'profiles')) {
@@ -147,31 +212,39 @@ export async function readContext(
   if (role.get(options.founder) !== 'admin' || seedProfiles.has(options.founder)) {
     throw new Stop('the founder’s profile isn’t an admin profile in the snapshot');
   }
-  const repoint = new Set(options.repoint);
-  for (const id of repoint) {
-    const r = role.get(id);
-    if (id === options.founder || seedProfiles.has(id) || (r !== 'admin' && r !== 'moderator')) {
-      // Named by its place in the argument, never by id: a mistyped id may be a skater's.
-      const place = [...repoint].indexOf(id) + 1;
-      throw new Stop(`re-point ${place} (as given) isn’t another staff profile in the snapshot`);
-    }
-  }
+  const repoint = checkRepoint(options.repoint, options.founder, role, seedProfiles);
   const carriedStaff = new Set([options.founder, ...repoint]);
+
+  const notQuiet = new Map<string, number>();
+  const notice = (what: keyof typeof QUIET, n = 1) =>
+    notQuiet.set(QUIET[what], (notQuiet.get(QUIET[what]) ?? 0) + n);
 
   const carriedGroups = new Set<string>();
   for await (const line of rowsOf(snapshot, 'skatingGroups')) {
     const g = parseRow(line, 'skatingGroups');
     if (g.test === false) carriedGroups.add(g._id as string);
   }
-  let pendingGroupMail = 0;
   for await (const line of rowsOf(snapshot, 'groupMail')) {
-    if (parseRow(line, 'groupMail').status === 'pending') pendingGroupMail++;
+    if (parseRow(line, 'groupMail').status === 'pending') notice('pendingGroupMail');
   }
+  for await (const line of rowsOf(snapshot, 'importRuns')) {
+    if (parseRow(line, 'importRuns').status === 'running') notice('runningImports');
+  }
+  for await (const line of rowsOf(snapshot, 'imageryAttempts')) {
+    if (parseRow(line, 'imageryAttempts').verdict === 'cutting') notice('openAttempts');
+  }
+  for await (const line of rowsOf(snapshot, 'imageryIngestSeasons')) {
+    const queue = parseRow(line, 'imageryIngestSeasons').emailQueue;
+    if (Array.isArray(queue) && queue.length > 0) notice('emailQueues');
+  }
+  for await (const _ of rowsOf(snapshot, 'bodyLibraryQueue')) notice('libraryQueue');
+  for await (const _ of rowsOf(snapshot, 'bodyGeoMarkQueue')) notice('geoMarkQueue');
 
   const droppedBodies = new Set<string>();
   for await (const line of rowsOf(snapshot, 'waterBodies')) {
     const b = parseRow(line, 'waterBodies');
-    if (bodyStaysOnDev(b, carriedStaff)) droppedBodies.add(b._id as string);
+    if (isPersonsDrawing(b, carriedStaff)) droppedBodies.add(b._id as string);
+    if (b.unmergeActionId !== undefined) notice('unmergeLocks');
   }
   const droppedBays = new Set<string>();
   if (droppedBodies.size > 0) {
@@ -180,19 +253,38 @@ export async function readContext(
       if (droppedBodies.has(bay.waterBodyId as string)) droppedBays.add(bay._id as string);
     }
   }
-  // Rows an audit row can be about that go with a dropped body: their audit rows stay too.
-  const droppedTargets = new Set<string>([...droppedBodies, ...droppedBays]);
-  if (droppedBodies.size > 0) {
-    for (const table of BODY_BOUND_TARGETS) {
-      for await (const line of rowsOf(snapshot, table)) {
-        const r = parseRow(line, table);
-        if (cascades(table, r, { droppedBodies, droppedBays })) droppedTargets.add(r._id as string);
-      }
+
+  const ctx: SeedContext = {
+    founder: options.founder,
+    repoint,
+    carriedStaff,
+    seedProfiles,
+    keptActions: new Set(),
+    mergeActions: new Set(),
+    droppedBodies,
+    droppedBays,
+    carriedGroups,
+    ...(options.founderClerkUserId !== undefined
+      ? { founderClerkUserId: options.founderClerkUserId }
+      : {}),
+  };
+
+  // Every row the write would drop in a table an audit row can be about, by the write's own rules:
+  // its audit rows stay with it. Derived from the rulings, so a new row rule can't be missed.
+  const droppedTargets = new Set<string>();
+  const auditTables = new Set<string>(
+    Object.values(AUDIT_TARGET_TABLES).filter((t): t is NonNullable<typeof t> => t !== null),
+  );
+  for (const table of auditTables) {
+    const ruling = rulingOf(table) as TableRuling;
+    for await (const line of rowsOf(snapshot, table)) {
+      const r = parseRow(line, table);
+      if (dropsAtSeed(table, ruling, line, r, ctx)) droppedTargets.add(r._id as string);
     }
   }
 
-  const keptActions = new Set<string>();
-  const mergeActions = new Set<string>();
+  const keptActions = ctx.keptActions as Set<string>;
+  const mergeActions = ctx.mergeActions as Set<string>;
   for await (const line of rowsOf(snapshot, 'moderationActions')) {
     const a = parseRow(line, 'moderationActions');
     if (!auditRowCarries(a, { seedProfiles, carriedGroups })) continue;
@@ -201,24 +293,81 @@ export async function readContext(
     if (a.action === RULE_CONSTANTS.mergeAction) mergeActions.add(a._id as string);
   }
 
+  // The dropped bodies' library rows come out of the library's counts as they cross.
+  const libraryRows = new Map<string, Row[]>();
+  if (droppedBodies.size > 0) {
+    for await (const line of rowsOf(snapshot, 'bodyLibraryRows')) {
+      const r = parseRow(line, 'bodyLibraryRows');
+      const body = r.waterBodyId as string;
+      if (!droppedBodies.has(body)) continue;
+      libraryRows.set(body, [...(libraryRows.get(body) ?? []), r]);
+    }
+  }
+  const libraryDeltas = removedCountDeltas([...libraryRows.values()] as unknown as Parameters<
+    typeof removedCountDeltas
+  >[0]);
+
   return {
-    ctx: {
-      founder: options.founder,
-      repoint,
-      carriedStaff,
-      seedProfiles,
-      keptActions,
-      mergeActions,
-      droppedBodies,
-      droppedBays,
-      carriedGroups,
-      ...(options.founderClerkUserId !== undefined
-        ? { founderClerkUserId: options.founderClerkUserId }
-        : {}),
-    },
-    pendingGroupMail,
+    ctx,
+    notQuiet,
     roles: new Map([...role].map(([id, r]) => [id, seedProfiles.has(id) ? 'seed' : r])),
+    libraryDeltas,
   };
+}
+
+/**
+ * A chunked audit snapshot (`lib/audit.ts`: a long payload split into `{ chunk, of }` parts) is read
+ * whole for its profile ids: each is re-pointed inside the part that holds it. Stops on a snapshot
+ * missing a part, or one with a profile id split across two parts, which no part could re-point.
+ */
+export async function checkChunkedSnapshots(
+  snapshot: Snapshot,
+  ctx: Pick<SeedContext, 'keptActions' | 'mergeActions'>,
+  profilesNumber: number,
+): Promise<void> {
+  const parts = new Map<string, Map<number, { chunk: string; of: number }>>();
+  for await (const line of rowsOf(snapshot, 'auditSnapshots')) {
+    const r = parseRow(line, 'auditSnapshots');
+    const action = r.actionId as string;
+    if (!ctx.keptActions.has(action) || ctx.mergeActions.has(action)) continue;
+    const payload = r.payload as { chunk?: unknown; of?: unknown } | null;
+    if (payload === null || typeof payload !== 'object' || typeof payload.chunk !== 'string')
+      continue;
+    const mine = parts.get(action) ?? new Map();
+    mine.set(Number(r.part), { chunk: payload.chunk, of: Number(payload.of) });
+    parts.set(action, mine);
+  }
+  let incomplete = 0;
+  let split = 0;
+  for (const mine of parts.values()) {
+    const of = [...mine.values()][0]?.of ?? 0;
+    const ordered = Array.from({ length: of }, (_, i) => mine.get(i));
+    if (of < 1 || mine.size !== of || ordered.some((p) => p === undefined || p.of !== of)) {
+      incomplete++;
+      continue;
+    }
+    const chunks = ordered.map((p) => (p as { chunk: string }).chunk);
+    const ends: number[] = [];
+    let at = 0;
+    for (const c of chunks) {
+      at += c.length;
+      ends.push(at);
+    }
+    const text = chunks.join('');
+    for (const m of text.matchAll(ID_IN_TEXT)) {
+      if (tableNumberOf(m[1] as string) !== profilesNumber) continue;
+      const start = m.index;
+      const end = start + m[0].length;
+      // Inside one part only if no part ends strictly between its opening and closing quotes.
+      if (ends.some((e) => e > start && e < end)) split++;
+    }
+  }
+  if (incomplete > 0 || split > 0) {
+    const said: string[] = [];
+    if (incomplete > 0) said.push(`${incomplete} chunked audit snapshot(s) missing a part`);
+    if (split > 0) said.push(`${split} profile id(s) split across two parts of a chunked snapshot`);
+    throw new Stop(`auditSnapshots: ${said.join('; ')}; the seed can’t re-point them`);
+  }
 }
 
 /** Checks the snapshot's tables against the schema: no orphan, none missing. */
@@ -227,12 +376,14 @@ export function checkTablesAgainstSchema(snapshot: Snapshot): void {
   const orphans = [...listed].filter((t) => rulingOf(t) === undefined);
   if (orphans.length > 0) {
     throw new Stop(
-      `the snapshot holds tables the schema doesn't (delete them on dev first): ${orphans.join(', ')}`,
+      `the snapshot holds tables the schema doesn't: ${orphans.join(', ')}. Your checkout may be older than dev: pull main first. If main lacks them too, they are dev's orphans: delete them on dev (§3.2), then take the snapshot again`,
     );
   }
   const missing = Object.keys(tables).filter((t) => !listed.has(t));
   if (missing.length > 0) {
-    throw new Stop(`the snapshot lacks schema tables (deploy dev first): ${missing.join(', ')}`);
+    throw new Stop(
+      `the snapshot lacks schema tables: ${missing.join(', ')}. Your checkout may be newer than dev: check out the commit dev runs. A dev deploy is announced before it happens, never made to fix this`,
+    );
   }
 }
 
@@ -272,10 +423,34 @@ export function repointRow(
   }
   for (const path of plan.anyFields) {
     if (!Object.hasOwn(row, path)) continue;
-    const mapped = mapEveryString(row[path], visit(`${table}.${path}`));
+    const field = `${table}.${path}`;
+    const chunk = chunkOf(row[path]);
+    if (chunk !== null) {
+      // A part of a chunked snapshot: JSON text, whose ids are found inside it
+      // (`checkChunkedSnapshots` has refused any split across two parts).
+      const text = chunk.chunk.replace(ID_IN_TEXT, (whole, id: string) => {
+        const to = visit(field)(id);
+        return to === id ? whole : `"${to}"`;
+      });
+      if (apply && text !== chunk.chunk) (row[path] as Row).chunk = text;
+      continue;
+    }
+    const mapped = mapEveryString(row[path], visit(field));
     if (apply) row[path] = mapped;
   }
   return changes;
+}
+
+/** An audit snapshot's part, `{ chunk, of }`, or null for any other value. */
+function chunkOf(value: unknown): { chunk: string } | null {
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) return null;
+  const v = value as { chunk?: unknown; of?: unknown };
+  return typeof v.chunk === 'string' && v.of !== undefined ? (v as { chunk: string }) : null;
+}
+
+/** A count, written as the export writes a float (`2.0`). */
+function countText(n: number): unknown {
+  return (JSON as unknown as { rawJSON(t: string): unknown }).rawJSON(`${n}.0`);
 }
 
 /**
@@ -294,12 +469,14 @@ export async function runSeed(
   checkNumbers(snapshot.tables, options.target);
   const profilesNumber = snapshot.tables.find((t) => t.name === 'profiles')?.number as number;
 
-  const { ctx, pendingGroupMail, roles } = await readContext(snapshot, options);
-  if (pendingGroupMail > 0 && stopOnFindings) {
+  const { ctx, notQuiet, roles, libraryDeltas } = await readContext(snapshot, options);
+  if (notQuiet.size > 0 && stopOnFindings) {
+    const lines = [...notQuiet].map(([what, n]) => `${what}: ${n}`);
     throw new Stop(
-      `groupMail holds ${pendingGroupMail} pending message(s); take the snapshot once none is pending`,
+      `dev wasn't quiet when the snapshot was taken (§3.2); settle each, then take it again:\n  ${lines.join('\n  ')}`,
     );
   }
+  await checkChunkedSnapshots(snapshot, ctx, profilesNumber);
 
   const report: SeedReport = {
     tables: new Map(),
@@ -308,7 +485,8 @@ export async function runSeed(
     byProfile: new Map(),
     dangling: new Map(),
     profileRefs: new Map(),
-    pendingGroupMail,
+    notQuiet,
+    libraryCountsAdjusted: 0,
     droppedBodies: ctx.droppedBodies.size,
     droppedBays: ctx.droppedBays.size,
     seedProfiles: ctx.seedProfiles.size,
@@ -365,7 +543,7 @@ export async function runSeed(
         count.rowsIn++;
         if (!plan) continue;
         let row = parseRow(line, name);
-        if (ruling.rows && !ROW_RULES[ruling.rows](row, ctx)) {
+        if (ruling.rows && !ROW_RULES[ruling.rows.name](row, ctx)) {
           count.byRule++;
           continue;
         }
@@ -412,6 +590,24 @@ export async function runSeed(
           },
           needsRepoint,
         );
+        if (name === 'bodyLibraryCounts' && libraryDeltas.size > 0) {
+          // The dropped bodies' rows come out of the tallies; a count that reaches zero goes.
+          const d = libraryDeltas.get(
+            countAddressOf(row as { lane: string; scope: string; key: string }),
+          );
+          if (d !== undefined) {
+            const n = Number(parseRow(line, name).count) + d;
+            report.libraryCountsAdjusted++;
+            if (n <= 0) {
+              count.byTransform++;
+              continue;
+            }
+            if (!changed) row = parseLossless(line, name);
+            row.count = countText(n);
+            changed = true;
+            count.transformed++;
+          }
+        }
         const text = changed ? stringifyRow(row) : line;
         for (const edge of plan.edges) {
           for (const v of valuesAt(row, edge.path)) {

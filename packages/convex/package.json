@@ -13,6 +13,7 @@
     },
     "./schema": "./convex/schema.ts",
     "./tableRulings": "./rulings/tableRulings.ts",
+    "./libraryCounts": "./rulings/libraryCounts.ts",
     "./validatorPaths": "./rulings/validatorPaths.ts",
     "./test/aerialBuildE2E/*": "./test/aerialBuildE2E/*.json"
   },

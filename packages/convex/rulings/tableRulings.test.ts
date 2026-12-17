@@ -4,6 +4,7 @@ import schema from '../convex/schema';
 import { SUMMARY_BACKFILL_CAMPAIGN } from '../convex/waterBodies';
 import {
   AUDIT_CARRY_TARGETS,
+  AUDIT_TARGET_TABLES,
   MAY_DANGLE,
   REFRESH_TABLES,
   RULE_CONSTANTS,
@@ -90,6 +91,34 @@ describe('the table ruling', () => {
     expect(unexplained).toEqual([]);
     // Every listed edge exists, and is one that needs the list.
     expect(Object.keys(MAY_DANGLE).filter((k) => !edges.has(k))).toEqual([]);
+  });
+
+  test('an edge excused on dev alone is one the seed can check: its target crosses at the seed', () => {
+    for (const [key, { at }] of Object.entries(MAY_DANGLE)) {
+      const [table = '', ...rest] = key.split('.');
+      const target = pathsOf(table).find((p) => p.kind === 'id' && p.path === rest.join('.'));
+      const crossesAtSeed = target?.kind === 'id' && crosses(target.table);
+      expect(at === 'refresh', key).toBe(crossesAtSeed);
+    }
+  });
+
+  test('a rule or transform applied on every refresh sits on a refreshed table', () => {
+    for (const [table, r] of Object.entries(rulings)) {
+      if (r.rows?.on === 'both' || r.transform?.on === 'both') expect(r.refresh, table).toBe(true);
+    }
+  });
+
+  test('every audit target names a table that crosses, or none', () => {
+    const literals = pathsOf('moderationActions').flatMap((p) =>
+      p.path === 'targetType' && p.kind === 'literal' ? [p.value as string] : [],
+    );
+    expect(Object.keys(AUDIT_TARGET_TABLES).sort()).toEqual(
+      [...AUDIT_CARRY_TARGETS, 'skatingGroup'].sort(),
+    );
+    for (const [target, table] of Object.entries(AUDIT_TARGET_TABLES)) {
+      expect(literals, target).toContain(target);
+      if (table !== null) expect(crosses(table), target).toBe(true);
+    }
   });
 
   test('every file-storage field sits in a leave table', () => {

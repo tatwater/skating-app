@@ -37,6 +37,7 @@ export function formatSeed(report: SeedReport): string[] {
   lines.push(
     `drawn bodies left on dev: ${report.droppedBodies} (their bays ${report.droppedBays}); Inbox-seed profiles: ${report.seedProfiles}`,
   );
+  lines.push(`library counts adjusted for the dropped bodies: ${report.libraryCountsAdjusted}`);
   return lines;
 }
 
@@ -70,15 +71,12 @@ export function formatCensus(
   }
   if (order.length === 0) lines.push('no profile reference in a crossing row');
   for (const [k, n] of report.dangling) lines.push(`dangling after the filter: ${k}: ${n}`);
-  if (report.pendingGroupMail > 0) {
-    lines.push(
-      `groupMail: ${report.pendingGroupMail} pending message(s); the seed refuses until none is`,
-    );
-  }
+  for (const [what, n] of report.notQuiet)
+    lines.push(`not quiet (§3.2): ${what}: ${n}; the seed refuses until it is settled`);
   lines.push(
-    report.unknownProfiles.size === 0 && report.dangling.size === 0 && report.pendingGroupMail === 0
+    report.unknownProfiles.size === 0 && report.dangling.size === 0 && report.notQuiet.size === 0
       ? 'census clean: the seed would run with these ids'
-      : `census: ${report.unknownProfiles.size} unknown profile id(s), ${report.dangling.size} dangling field(s)`,
+      : `census: ${report.unknownProfiles.size} unknown profile id(s), ${report.dangling.size} dangling field(s), ${report.notQuiet.size} condition(s) not quiet`,
   );
   return lines;
 }

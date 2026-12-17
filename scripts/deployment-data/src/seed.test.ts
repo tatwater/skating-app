@@ -1,4 +1,5 @@
 import { join } from 'node:path';
+import { countAddressOf, removedCountDeltas } from '@skating/convex/libraryCounts';
 import { SEED_TABLES } from '@skating/convex/tableRulings';
 import fc from 'fast-check';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
@@ -44,6 +45,7 @@ const A4 = idOf('moderationActions', 4); // by a seed profile
 const A5 = idOf('moderationActions', 5); // a merge by F
 const A6 = idOf('moderationActions', 6); // on a real group
 const A7 = idOf('moderationActions', 7); // on a test group
+const A8 = idOf('moderationActions', 8); // an import run marked failed by S
 const SCHEDULED = '10000aaaaaaaaaaaaaaaaaaaaaaaaaaaa';
 
 function fixture(overrides: Record<string, (Record<string, unknown> | string)[]> = {}) {
@@ -84,7 +86,7 @@ function fixture(overrides: Record<string, (Record<string, unknown> | string)[]>
     waterBodies: [
       row('waterBodies', 1, {
         source: 'osm',
-        reviewSettled: [{ actionId: A2, at: 1 }], // an action that doesn't cross: allowed to dangle
+        reviewSettled: [{ actionId: A1, at: 1 }],
         area: float('12.0'),
       }),
       row('waterBodies', 2, { source: 'user', createdByUserId: S }),
@@ -171,6 +173,12 @@ function fixture(overrides: Record<string, (Record<string, unknown> | string)[]>
         action: 'restore',
         actorId: F,
       }),
+      row('moderationActions', 8, {
+        targetType: 'importRun',
+        targetId: idOf('importRuns', 2),
+        action: 'mark_failed',
+        actorId: S,
+      }),
     ],
     auditSnapshots: [
       row('auditSnapshots', 1, {
@@ -200,7 +208,7 @@ function fixture(overrides: Record<string, (Record<string, unknown> | string)[]>
           { command: 'pnpm load /Users/someone/data/x.json', bytes: float('2.0') },
           { name: 'no command' },
         ],
-        markedFailed: { byUserId: S, actionId: A2 },
+        markedFailed: { byUserId: S, actionId: A8 },
       }),
     ],
     corpusTaskJobRuns: [
@@ -259,7 +267,7 @@ describe('the seed', () => {
     // A feature naming a dropped bay goes with it, even on a body that crosses.
     expect(await ids('bodyFeatures')).toEqual([idOf('bodyFeatures', 1)]);
     expect(await ids('corpusTasks')).toEqual([idOf('corpusTasks', 1)]);
-    expect(await ids('moderationActions')).toEqual([A1, A5, A6]);
+    expect(await ids('moderationActions')).toEqual([A1, A5, A6, A8]);
     for (const left of [A2, A3, A4, A7]) expect(await ids('moderationActions')).not.toContain(left);
     expect(await ids('auditSnapshots')).toEqual([idOf('auditSnapshots', 1)]);
     expect(await ids('auditBodyLinks')).toEqual([
@@ -315,14 +323,14 @@ describe('the seed', () => {
     });
     expect(c('bodyFeatures')).toMatchObject({ cascaded: 2, repointed: 1 });
     expect(c('importRuns')).toMatchObject({ byTransform: 1, transformed: 1, repointed: 1 });
-    expect(c('moderationActions')).toMatchObject({ rowsOut: 3, repointed: 4 });
+    expect(c('moderationActions')).toMatchObject({ rowsOut: 4, repointed: 5 });
     expect(c('reports')).toMatchObject({ ruling: 'leave', rowsIn: 1, rowsOut: 0 });
     expect(report.droppedBodies).toBe(1);
     expect(report.droppedBays).toBe(1);
     expect(report.seedProfiles).toBe(1);
     expect(report.unknownProfiles.size).toBe(0);
     expect(report.dangling.size).toBe(0);
-    expect(formatSeed(report).at(-2)).toMatch(/tables listed/);
+    expect(formatSeed(report).at(-3)).toMatch(/tables listed/);
   });
 
   test('lists every table with its number, a schema for each, and the README', async () => {
@@ -381,7 +389,7 @@ describe('the seed', () => {
     const actions = (await tableRows(outPath, 'moderationActions')).map(
       (l) => parseRow(l, 'a')._id,
     );
-    expect(actions).toEqual([A1, A5, A6]);
+    expect(actions).toEqual([A1, A5, A6, A8]);
     expect((await tableRows(outPath, 'auditSnapshots')).join('')).not.toContain('pond');
   });
 
@@ -393,6 +401,9 @@ describe('the seed', () => {
       ],
       bodyGeoLinks: [row('bodyGeoLinks', 1, { waterBodyId: B1, neighborId: B3 })],
       bodyFeatures: [row('bodyFeatures', 9, { waterBodyId: B1, addedByUserId: U })],
+      // An action id the rulings excuse only on the refresh is checked here: at the seed its action
+      // crosses, unless it is about something else entirely.
+      importRuns: [row('importRuns', 2, { campaignId: 'c1', markedFailed: { actionId: A2 } })],
     });
     const error = (await seed(spec).catch((e: unknown) => e)) as Error;
     expect(error).toBeInstanceOf(Stop);
@@ -400,17 +411,190 @@ describe('the seed', () => {
       [
         "1 profile id(s) in crossing rows are neither the founder's nor one to re-point:",
         `  ${U}, admin (bodyFeatures.addedByUserId 1)`,
-        "2 field(s) reference rows that didn't cross:",
+        "3 field(s) reference rows that didn't cross:",
         '  bodyGeoLinks.neighborId → waterBodies: 1',
         '  corpusTasks.pairedWaterBodyId → waterBodies: 2',
+        '  importRuns.markedFailed.actionId → moderationActions: 1',
       ].join('\n'),
     );
   });
 
-  test('refuses a pending group message', async () => {
-    const spec = fixture();
-    spec.groupMail = [row('groupMail', 9, { groupId: G1, status: 'pending' })];
-    await expect(seed(spec)).rejects.toThrow('1 pending message');
+  test('refuses a dev that was not quiet, naming every condition with its count in one stop', async () => {
+    const spec = fixture({
+      groupMail: [
+        row('groupMail', 9, { groupId: G1, status: 'pending' }),
+        row('groupMail', 10, { groupId: G1, status: 'pending' }),
+      ],
+      importRuns: [row('importRuns', 9, { campaignId: 'c', status: 'running' })],
+      imageryAttempts: [
+        row('imageryAttempts', 1, { verdict: 'cutting' }),
+        row('imageryAttempts', 2, { verdict: 'settled' }),
+      ],
+      imageryIngestSeasons: [
+        row('imageryIngestSeasons', 1, { emailQueue: [{ to: 'x' }] }),
+        row('imageryIngestSeasons', 2, { emailQueue: [] }),
+      ],
+      bodyLibraryQueue: [row('bodyLibraryQueue', 1, { waterBodyId: B1 })],
+      bodyGeoMarkQueue: [row('bodyGeoMarkQueue', 1, { waterBodyId: B1 })],
+    });
+    spec.waterBodies = [
+      ...(spec.waterBodies ?? []),
+      row('waterBodies', 9, { source: 'osm', unmergeActionId: A5 }),
+    ];
+    const error = (await seed(spec).catch((e: unknown) => e)) as Error;
+    expect(error).toBeInstanceOf(Stop);
+    expect(error.message).toBe(
+      [
+        "dev wasn't quiet when the snapshot was taken (§3.2); settle each, then take it again:",
+        '  groupMail rows pending: 2',
+        '  importRuns rows running: 1',
+        '  imageryAttempts still cutting: 1',
+        '  imagery seasons with mail queued (emailQueue not empty): 1',
+        '  bodyLibraryQueue rows (not drained): 1',
+        '  bodyGeoMarkQueue rows (not drained): 1',
+        '  water bodies locked by an unmerge (unmergeActionId set): 1',
+      ].join('\n'),
+    );
+  });
+
+  test('audit rows about any row the seed drops stay with it: pass tasks, place names, put-ins, runs', async () => {
+    const CT2 = idOf('corpusTasks', 2); // a pattern task
+    const CT3 = idOf('corpusTasks', 3); // a candidate task
+    const PN1 = idOf('corpusPlaceNames', 1); // a place name on the dropped body B3
+    const PI2 = idOf('putIns', 2); // a derived, visible put-in
+    const RUN1 = idOf('importRuns', 1); // the summary backfill run, dropped by its transform
+    const targets = [
+      ['corpusTask', CT2],
+      ['corpusTask', CT3],
+      ['corpusPlaceName', PN1],
+      ['putIn', PI2],
+      ['importRun', RUN1],
+    ] as const;
+    const spec = fixture({
+      corpusPlaceNames: [row('corpusPlaceNames', 1, { name: 'Mill Pond', waterBodyId: B3 })],
+    });
+    targets.forEach(([targetType, targetId], i) => {
+      const action = idOf('moderationActions', 40 + i);
+      spec.moderationActions.push(
+        row('moderationActions', 40 + i, { targetType, targetId, action: 'restore', actorId: S }),
+      );
+      spec.auditSnapshots.push(
+        row('auditSnapshots', 40 + i, { actionId: action, payload: { said: `gone ${i}` } }),
+      );
+      spec.auditBodyLinks.push(
+        row('auditBodyLinks', 40 + i, { actionId: action, waterBodyId: B1, actor: S }),
+      );
+    });
+    const { outPath } = await seed(spec);
+    const ids = async (t: string) => (await tableRows(outPath, t)).map((l) => parseRow(l, t)._id);
+    expect(await ids('moderationActions')).toEqual([A1, A5, A6, A8]);
+    expect((await tableRows(outPath, 'auditSnapshots')).join('')).not.toContain('gone');
+    expect(await ids('auditBodyLinks')).toEqual([
+      idOf('auditBodyLinks', 1),
+      idOf('auditBodyLinks', 3),
+    ]);
+    expect(await ids('corpusPlaceNames')).toEqual([]);
+  });
+
+  test('a chunked audit snapshot is re-pointed inside its parts, and stops when it can’t be', async () => {
+    const text = JSON.stringify({ before: { decidedByUserId: S, note: 'x'.repeat(40) } });
+    const at = text.indexOf(S);
+    const parts = (cuts: number[], keep = cuts.length + 1) => {
+      const edges = [0, ...cuts, text.length];
+      return edges.slice(0, -1).flatMap((from, i) =>
+        i < keep
+          ? [
+              row('auditSnapshots', 50 + i, {
+                actionId: A1,
+                part: i,
+                payload: { chunk: text.slice(from, edges[i + 1]), of: edges.length - 1 },
+              }),
+            ]
+          : [],
+      );
+    };
+    // Cut well clear of the id: each part is re-pointed on its own, and the whole reads as before.
+    const clean = await seed(fixture({ auditSnapshots: parts([at + S.length + 5]) }));
+    const written = (await tableRows(clean.outPath, 'auditSnapshots')).map(
+      (l) => (parseRow(l, 'a').payload as { chunk: string }).chunk,
+    );
+    expect(JSON.parse(written.join(''))).toEqual({
+      before: { decidedByUserId: F, note: 'x'.repeat(40) },
+    });
+    // Cut through the id, or lose a part: refused.
+    await expect(seed(fixture({ auditSnapshots: parts([at + 3]) }))).rejects.toThrow(
+      'auditSnapshots: 1 profile id(s) split across two parts of a chunked snapshot',
+    );
+    // Cut right after its opening quote: still split.
+    await expect(seed(fixture({ auditSnapshots: parts([at]) }))).rejects.toThrow('split');
+    await expect(seed(fixture({ auditSnapshots: parts([at + S.length + 5], 1) }))).rejects.toThrow(
+      'auditSnapshots: 1 chunked audit snapshot(s) missing a part',
+    );
+  });
+
+  test('takes the dropped drawings’ rows out of the library’s counts', async () => {
+    const libraryRow = (n: number, waterBodyId: string, scope: string, bodyClass: string) =>
+      row('bodyLibraryRows', n, {
+        waterBodyId,
+        scope,
+        lane: 'catalog',
+        standing: 'listed',
+        name: 'Pond',
+        nameKey: 'pond',
+        aliases: [],
+        searchText: 'pond',
+        bodyClass,
+        classKey: bodyClass,
+        states: ['VT'],
+        outline: 'polygon',
+        hasPutIns: false,
+        reports: 0,
+        everReported: false,
+        completeHave: 0,
+        completeOf: 6,
+        curated: false,
+        asks: 0,
+        intake: false,
+        awaitingEnrichment: false,
+        missing: [],
+      });
+    type Rows = Parameters<typeof removedCountDeltas>[0] extends Iterable<infer R> ? R : never;
+    const b1 = [libraryRow(1, B1, '*', 'lake'), libraryRow(2, B1, 'VT', 'lake')];
+    const b3 = [libraryRow(3, B3, '*', 'reservoir'), libraryRow(4, B3, 'VT', 'reservoir')];
+    const total = new Map<string, number>();
+    for (const rows of [b1, b3]) {
+      for (const [address, d] of removedCountDeltas([rows as unknown as Rows]))
+        total.set(address, (total.get(address) ?? 0) - d);
+    }
+    const counts = [...total].map(([address, count], i) => {
+      const [lane, scope, key] = address.split('\u0001');
+      return row('bodyLibraryCounts', i + 1, { lane, scope, key, count: float(`${count}.0`) });
+    });
+    // A count no dropped body touched stays as written.
+    counts.push(
+      row('bodyLibraryCounts', 99, { lane: 'catalog', scope: 'NH', key: 'k', count: float('7.0') }),
+    );
+    const { outPath, report } = await seed(
+      fixture({ bodyLibraryRows: [...b1, ...b3], bodyLibraryCounts: counts }),
+    );
+    const left = new Map<string, string>();
+    for (const l of await tableRows(outPath, 'bodyLibraryCounts')) {
+      const r = parseRow(l, 'c');
+      left.set(countAddressOf(r as { lane: string; scope: string; key: string }), l);
+    }
+    const onlyB1 = new Map(
+      [...removedCountDeltas([b1 as unknown as Rows])].map(([a, d]) => [a, -d] as const),
+    );
+    for (const [address, n] of onlyB1) expect(left.get(address)).toContain(`"count":${n}.0`);
+    expect(left.get('catalog\u0001NH\u0001k')).toContain('"count":7.0');
+    expect(left.size).toBe(onlyB1.size + 1);
+    // Every count the dropped drawing touched: moved, or dropped where only it was counted.
+    const touched = removedCountDeltas([b3 as unknown as Rows]).size;
+    expect(report.libraryCountsAdjusted).toBe(touched);
+    expect(formatSeed(report)).toContain(
+      `library counts adjusted for the dropped bodies: ${touched}`,
+    );
+    expect(await tableRows(outPath, 'bodyLibraryRows')).toHaveLength(2);
   });
 
   test('refuses a founder who is not an admin, and a re-point that is not other staff', async () => {
@@ -420,6 +604,9 @@ describe('the seed', () => {
       (e: unknown) => e,
     )) as Error;
     expect(error.message).toBe('re-point 2 (as given) isn’t another staff profile in the snapshot');
+    await expect(seed(fixture(), options({ repoint: [S, S] }))).rejects.toThrow(
+      're-point 2 (as given) repeats re-point 1',
+    );
     await expect(seed(fixture(), options({ repoint: [F] }))).rejects.toThrow('re-point');
     await expect(seed(fixture(), options({ repoint: [idOf('profiles', 99)] }))).rejects.toThrow(
       're-point',
@@ -447,13 +634,13 @@ describe('the seed', () => {
       numbers: new Map([...NUMBERS, ['follows', 20_000]]),
     });
     await expect(runSeed(orphan, options(), null)).rejects.toThrow(
-      "tables the schema doesn't (delete them on dev first): follows",
+      "the snapshot holds tables the schema doesn't: follows. Your checkout may be older than dev: pull main first",
     );
     const missing = await writeSnapshot(path(), {
       tables: SCHEMA_TABLES.filter((t) => t !== 'regionStats'),
     });
     await expect(runSeed(missing, options(), null)).rejects.toThrow(
-      'lacks schema tables (deploy dev first): regionStats',
+      'the snapshot lacks schema tables: regionStats. Your checkout may be newer than dev: check out the commit dev runs. A dev deploy is announced before it happens, never made to fix this',
     );
   });
 
@@ -482,10 +669,14 @@ describe('the census', () => {
     expect(text).toContain(
       'dangling after the filter: corpusTasks.pairedWaterBodyId → waterBodies: 1',
     );
-    expect(text).toContain('1 pending message');
+    expect(text).toContain(
+      'not quiet (§3.2): groupMail rows pending: 1; the seed refuses until it is settled',
+    );
     expect(text).not.toContain(F);
     expect(text).not.toContain(S);
-    expect(lines.at(-1)).toBe('census: 1 unknown profile id(s), 1 dangling field(s)');
+    expect(lines.at(-1)).toBe(
+      'census: 1 unknown profile id(s), 1 dangling field(s), 1 condition(s) not quiet',
+    );
 
     const clean = await runCensus(await writeSnapshot(path(), { rows: fixture() }), {
       founder: F,
@@ -593,83 +784,134 @@ describe('the re-point walk (property)', () => {
 });
 
 describe('the reference closure (property)', () => {
-  test('whatever bodies skaters drew, nothing that crosses names a row that did not', async () => {
+  /** Every id-shaped string anywhere in a value, keys included. */
+  function idsIn(value: unknown, out: string[] = []): string[] {
+    if (typeof value === 'string') {
+      if (tableNumberOf(value) !== null) out.push(value);
+    } else if (Array.isArray(value)) {
+      for (const v of value) idsIn(v, out);
+    } else if (value !== null && typeof value === 'object') {
+      for (const [k, v] of Object.entries(value)) {
+        idsIn(k, out);
+        idsIn(v, out);
+      }
+    }
+    return out;
+  }
+
+  test('whatever skaters drew and whatever the audit trail is about, nothing that crosses names a row that did not', async () => {
     await fc.assert(
       fc.asyncProperty(
         fc.array(
           fc.record({
             drawnBy: fc.constantFrom(null, F, S, K),
             bays: fc.nat(2),
-            putIns: fc.nat(2),
+            putIns: fc.array(fc.constantFrom('osm', 'derived', 'hidden'), { maxLength: 2 }),
             features: fc.nat(2),
+            placeName: fc.boolean(),
+            tasks: fc.array(fc.constantFrom('reason', 'pattern', 'candidate'), { maxLength: 2 }),
           }),
-          {
-            minLength: 1,
-            maxLength: 6,
-          },
+          { minLength: 1, maxLength: 6 },
         ),
         async (bodies) => {
           const spec = fixture();
-          spec.waterBodies = [];
-          spec.waterBodySubAreas = [];
-          spec.putIns = [];
-          spec.bodyFeatures = [];
-          spec.corpusTasks = [];
-          spec.auditBodyLinks = [];
+          // The fixture's own bodies stay (its audit rows are about them); the rest is generated.
+          for (const t of [
+            'waterBodySubAreas',
+            'putIns',
+            'bodyFeatures',
+            'corpusTasks',
+            'corpusPlaceNames',
+            'auditBodyLinks',
+          ])
+            spec[t as keyof typeof spec] = [];
+          const rows = spec as unknown as Record<string, Record<string, unknown>[]>;
           let k = 100;
           const bays: string[] = [];
+          // Each row an audit row can be about gets one, with its body link and its snapshot.
+          const audited = (targetType: string, targetId: string, body: string) => {
+            const n = ++k;
+            const action = idOf('moderationActions', n);
+            rows.moderationActions?.push(
+              row('moderationActions', n, { targetType, targetId, action: 'restore', actorId: S }),
+            );
+            rows.auditBodyLinks?.push(
+              row('auditBodyLinks', n, { actionId: action, waterBodyId: body, actor: S }),
+            );
+            rows.auditSnapshots?.push(
+              row('auditSnapshots', n, { actionId: action, payload: { about: targetId, by: S } }),
+            );
+          };
+          const add = (table: string, targetType: string, body: string, fields: object) => {
+            const n = ++k;
+            rows[table]?.push(row(table, n, fields as Record<string, unknown>));
+            audited(targetType, idOf(table, n), body);
+            return idOf(table, n);
+          };
           bodies.forEach((b, i) => {
             const body = idOf('waterBodies', 100 + i);
-            spec.waterBodies.push(
+            rows.waterBodies?.push(
               row(
                 'waterBodies',
                 100 + i,
                 b.drawnBy ? { source: 'user', createdByUserId: b.drawnBy } : { source: 'osm' },
               ),
             );
+            audited('waterbody', body, body);
             for (let j = 0; j < b.bays; j++) {
-              spec.waterBodySubAreas.push(
-                row('waterBodySubAreas', ++k, { waterBodyId: body, createdByUserId: F }),
-              );
-              bays.push(idOf('waterBodySubAreas', k));
-            }
-            for (let j = 0; j < b.putIns; j++) {
-              // A put-in may name any bay, even another body's.
-              const bay = bays[(k + j) % Math.max(bays.length, 1)];
-              spec.putIns.push(
-                row('putIns', ++k, {
+              bays.push(
+                add('waterBodySubAreas', 'waterBodySubArea', body, {
                   waterBodyId: body,
-                  source: 'osm',
-                  status: 'visible',
-                  ...(bay ? { subAreaId: bay } : {}),
+                  createdByUserId: F,
                 }),
               );
             }
+            b.putIns.forEach((kind, j) => {
+              // A put-in may name any bay, even another body's.
+              const bay = bays[(k + j) % Math.max(bays.length, 1)];
+              add('putIns', 'putIn', body, {
+                waterBodyId: body,
+                source: kind === 'osm' ? 'osm' : 'derived',
+                status: kind === 'hidden' ? 'hidden' : 'visible',
+                ...(kind === 'osm' ? {} : { originReportId: idOf('reports', 1) }),
+                ...(bay ? { subAreaId: bay } : {}),
+              });
+            });
             for (let j = 0; j < b.features; j++) {
-              spec.bodyFeatures.push(
-                row('bodyFeatures', ++k, { waterBodyId: body, addedByUserId: F }),
-              );
+              add('bodyFeatures', 'bodyFeature', body, { waterBodyId: body, addedByUserId: F });
             }
+            if (b.placeName) {
+              add('corpusPlaceNames', 'corpusPlaceName', body, {
+                name: `Pond ${i}`,
+                waterBodyId: body,
+              });
+            }
+            for (const kind of b.tasks)
+              add('corpusTasks', 'corpusTask', body, { kind, waterBodyId: body });
           });
           const { outPath } = await seed(spec, options());
           const out = await openSnapshot(outPath);
           const present = new Set<string>();
-          for (const t of ['waterBodies', 'waterBodySubAreas']) {
-            for await (const l of rowsOf(out, t)) present.add(parseRow(l, t)._id as string);
-          }
-          for (const t of ['waterBodySubAreas', 'putIns', 'bodyFeatures']) {
-            for await (const l of rowsOf(out, t)) {
-              const r = parseRow(l, t);
-              expect(present.has(r.waterBodyId as string)).toBe(true);
-              if (r.subAreaId !== undefined) expect(present.has(r.subAreaId as string)).toBe(true);
-              expect(JSON.stringify(r)).not.toContain(K);
+          const written: Record<string, unknown>[] = [];
+          for (const t of out.tables) {
+            for await (const l of rowsOf(out, t.name)) {
+              const r = parseRow(l, t.name);
+              present.add(r._id as string);
+              written.push(r);
             }
           }
-          // A skater's drawing never crosses; staff and catalog bodies always do.
-          const kept = bodies.filter((b) => b.drawnBy !== K).length;
-          let written = 0;
-          for await (const _ of rowsOf(out, 'waterBodies')) written++;
-          expect(written).toBe(kept);
+          // Every id anywhere in a crossing row, an audit row's string target included, names a row
+          // that crossed; and no skater is named anywhere.
+          for (const r of written) {
+            for (const id of idsIn(r)) expect(present.has(id), `${id} in ${r._id}`).toBe(true);
+            expect(JSON.stringify(r)).not.toContain(K);
+          }
+          // A skater's drawing never crosses; staff and catalog bodies always do (the fixture's own
+          // three of four among them).
+          const kept = bodies.filter((b) => b.drawnBy !== K).length + 3;
+          let bodiesOut = 0;
+          for await (const _ of rowsOf(out, 'waterBodies')) bodiesOut++;
+          expect(bodiesOut).toBe(kept);
         },
       ),
       { numRuns: 12 },

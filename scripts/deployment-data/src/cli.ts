@@ -127,7 +127,7 @@ export async function main(
         print(line);
       return report.unknownProfiles.size === 0 &&
         report.dangling.size === 0 &&
-        report.pendingGroupMail === 0
+        report.notQuiet.size === 0
         ? 0
         : 2;
     }
