@@ -1079,7 +1079,6 @@ keeps building on dev without risking what they see.*
 - ⚪ **The lawyer's review** of the notice and terms — no longer gates the web launch (D468); Ma174 rides with it
 
 #### Owed
-- In3 and Ma27, the dev runs approved 2026-12-17
 - The cutover walked with the founder after B07-5 (the plan's §3): his items first, including the production Clerk instance, `gliapp.co` and the tiles' domain, and production's own Cloudflare token
 - `support@skate.report` receiving mail on production before the revised terms and privacy notice go live
 - Google's verification submitted once production is live (`docs/google-oauth-verification.md`)

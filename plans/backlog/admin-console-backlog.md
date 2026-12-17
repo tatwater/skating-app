@@ -22,12 +22,12 @@ Bo26, Pe14, Pe20, Sh3). Terminal words are *done*, *closed*, *moot*, *built*, *a
 
 | Bucket | Rows |
 |---|---:|
-| Before launch | 4 |
-| Founder's — gates launch | 1 |
+| Before launch | 3 |
+| Founder's — gates launch | 0 |
 | Founder's — the rest | 54 |
-| Sometime | 199 |
+| Sometime | 200 |
 | Can't tell | 1 |
-| **Total** | **259** |
+| **Total** | **258** |
 
 Thirty rows the first sort found already done or moot were closed in the register by #244.
 
@@ -38,6 +38,8 @@ dev, so no first production load runs), and Ma44, In2 and Ma174 moved from *gate
 rest*. The table above counts the rows this file sorts. Rows registered after #248 (among them
 Bo43, Bo47, Bo48, Co43, Ma285, Ma287, Ma289–Ma291 and Pe30–Pe35) aren't sorted here yet, and the
 register wasn't re-counted mechanically on 2026-12-17, so the register's own open count may differ.
+Later the same day (B07-1) In3 and Ma27 closed on their dev runs (the evidence is in each register
+row and B07 §12), and In32, which In3's run found, was sorted under *Sometime*.
 
 Sizes are for code rows and are this sort's, not the register's line estimates: **S** is under
 an hour of build time, **M** is one PR, **L** is several. A `group` tags rows that are one piece of
@@ -52,7 +54,7 @@ work.
   id, read its *Status* cell, and count the non-terminal ones plus the *done …, X still open* kind.
   The total must equal the table above.
 
-## Before launch (4)
+## Before launch (3)
 
 Code and dev checks that should land before the first prod init. Ma76's and Ma91's cadence is
 ruled (D465, 2026-12-17) and builds in B07-1; Ma281's words wait on the founder.
@@ -61,7 +63,6 @@ ruled (D465, 2026-12-17) and builds in B07-1; Ma281's words wait on the founder.
 |---|---|---|---|---|
 | Ma76 | The Bodies library's drift repair alone costs ≈75 MB a day of database I/O (≈2.2 GB a month; dev measured ≈3.7 GB), past the free plan's 1 GB | Prod pays the same cron I/O with no users. Skip bodies unchanged since their last refresh, read a slimmer row, or slow it; the cadence half rides with the founder's Ma91 call | M | `cron-cost` |
 | Ma91 | Dev's measured cron cost is ≈15 GB a month of database I/O, mostly drift repairs every 2–3 minutes | Ruled 2026-12-17 (D465, B07 §2.3): the Bodies library repair laps the corpus every 7 days and the Corpus tasks repair runs hourly, both on production only; the Inbox repair runs hourly on both. The build lands with Ma76 in B07-1 | S | `cron-cost` |
-| In3 | Check a photo takedown, restore and removal end to end on dev, the old link answering 404 | The only check that a taken-down photo's URL really stops serving, and it has never run. A dev operator run: re-apply the seed with photos, then take one down | S | `dev-readings` |
 | Ma281 | An author's delete is erased for good 30 days later unless a moderator holds it, and nothing a skater reads says so | D248: the report delete confirmation (web and mobile), a comment's *Delete* (which asks nothing first) and `PRIVACY.md` must say so. Words at the founder's copy pass | M |  |
 
 Of the rows #244 added, only Ma281 is here. Ma276–Ma280 are under Sometime: each is a remainder
@@ -71,17 +72,18 @@ a hung cut's Machine is destroyed at the hour), and each register row lands "if"
 cold day the bay and filter appends together reach ≈547 weighted calls a minute against the
 provider's 600.
 
-In3 is a dev operator run (approved 2026-12-17), with no PR unless it fails. Ma76 and Ma91 build
+In3 passed on dev on 2026-12-17 and is closed. Ma76 and Ma91 build
 in B07-1, and Ma281 in B07-3 once its words are settled; `PRIVACY.md` already carries the 30-day
 text (#264). (Ma213 and Ma214, the geo narrow, closed in their own PR, #248.)
 
-## Founder's — gates launch (1)
+## Founder's — gates launch (0)
 
-Settled before the first prod init. The store launch's rows are under *the rest*.
+Settled before the first prod init. The store launch's rows are under *the rest*. Ma27, the last,
+closed on 2026-12-17: the action limits measured on dev, 30 minutes and 25 (`"use node"`), and the
+windows that wait on them corrected in B07-1.
 
 | id | the row | what he does or decides |
 |---|---|---|
-| Ma27 | The real cloud action time limit (10 or 30 min) is unmeasured, and the leases assume 30 | Approved 2026-12-17: one sleeping-action run on dev; leases are rechecked against what it finds (an S build if they change) |
 
 ## Founder's — the rest (54)
 
@@ -190,7 +192,7 @@ Grouped by what he does. *Build after* is the size of the code that follows his 
 | Ma92 | ORS's isochrone quota isn't the directions endpoint's 2,000/day; Health needs the real figure | Read the isochrone daily and per-minute quota off the ORS dashboard and type it on the ledger's Rates/limits (limits are founder-typed since #207) | — |
 | Ma127 | Whether R2's daily-average GB-month pricing matches Cloudflare's bill is unverified | Compare the first R2 invoice with the ledger's estimate once the meter runs | — |
 | Ma136 | R2's live analytics query is unverified (bucketName may not be a dimension) | Ma124's token is set on dev (read 2026-12-17) and the meter has written rows since 2026-12-02; an agent reads the logs and fixes one query if refused | S |
-## Sometime (199)
+## Sometime (200)
 
 Nothing here is a launch risk: each is polish, a staff-only edge, a cost saving that's bounded
 today, a dev-only reading, or conditional on a trigger the row names. Grouped by area.
@@ -408,7 +410,7 @@ The `group` tags, as the PRs they'd make (sizes summed loosely):
 | Ma279 | The cutter (`scripts/imagery/cut-granule.sh`) has no deadline of its own, so a hung cut ends only at the pump's hour (`HUNG_CUT_MS`) with no exit to record | Bounded since Ma32 (#244): the pump destroys a cut's Machine at the hour. A `timeout` in the image would end it sooner and say why | S | `cut-deadline` |
 | Ma280 | A backfill's Machine (`fan-out.sh`, auto-destroy on) is bounded by nothing: the pump's sweep leaves it alone, so a hung one runs until destroyed by hand | Backfills are operator runs, watched, and not a prod-init step; the cost is one Machine's minutes. Ma279's deadline would bound it too | S | `cut-deadline` |
 
-### Inbox (4)
+### Inbox (5)
 
 | id | the row | why it can wait | size | group |
 |---|---|---|---|---|
@@ -416,6 +418,7 @@ The `group` tags, as the PRs they'd make (sizes summed loosely):
 | In16 | Test gaps left by the Inbox wave: the carried `via`, alert verdicts and restore-and-dismiss in the heavy-rows matrix, and one-shot layout reads | Test-only debt. Nothing in the product is wrong because of it | M | `inbox-tidy` |
 | In18 | Known Inbox limits: a row's permissions don't see a drawn bay's reach, an unfiled own ask is caught only by the write, undo reopens at most 500, and later flags close after the toast | Recorded as accepted limits. Each one fails safe: the write refuses, or the toast says so | — |  |
 | In31 | A drawn-body item doesn't show nearby drawings, the drawing's distance or the skate's distance | No read serves them (no grep hits in convex or the inbox UI) | M |  |
+| In32 | A restored photo's public file serves its rotation tag (`gli-rotation=<attempt id>`) in its content type | Found by In3's dev run (2026-12-17). It names an internal attempt id, nothing about a person, and the image still serves as an image | S |  |
 
 ### Inbox / Bodies (1)
 
